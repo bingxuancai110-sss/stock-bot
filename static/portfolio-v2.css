@@ -306,3 +306,63 @@
 #stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-more[open]{flex-basis:100%}
 #stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-extra{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
 #stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-tags :is(a,summary):active{outline:1px solid currentColor;outline-offset:-2px}
+
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-tags {
+  display: block;
+  position: relative;
+  margin: 2px 0 10px;
+}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-tags.has-more {
+  min-height: 36px;
+}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-tags.has-more > a {
+  max-width: calc(100% - 8.2rem);
+}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-tags a span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-more summary {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-height: 32px;
+  background: transparent;
+}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-more[open] summary {
+  background: var(--ui-surface-soft,#edf3f6);
+  border-color: currentColor;
+}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-extra {
+  display: grid;
+  gap: 9px;
+  padding: 9px;
+  margin-top: 12px;
+  border: 1px solid var(--ui-line,#dbe4e9);
+  border-radius: 10px;
+}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-more:only-child {
+  padding-top: 34px;
+}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-watch {
+  color: var(--ui-muted,#536671);
+  font-size: .75rem;
+}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-watch p {
+  margin: 3px 0 7px;
+}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes p2-concept-enter {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  #stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-more[open] .p2-concept-extra {
+    animation: p2-concept-enter 200ms ease-out both;
+  }
+}

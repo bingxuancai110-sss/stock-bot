@@ -87,13 +87,16 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
                       expected="2026-11-27", roster_confirmed=True)
     with app.test_client() as client:
         page = client.get("/web/industry-map").get_data(as_text=True)
-        assert 'class="im-tile up"' in page and 'class="im-tile down"' in page
+        assert 'class="im-tile up"' in page
+        assert page.count('data-im-key=') <= 12
+        assert '#im-rotation' in page and '進階篩選' in page
         assert '四象限產業輪動及歷史軌跡' in page
         key = catalogue.stock_tags["2308"][0][0]
         details = client.get(f"/web/industry-map?group={key}&days=5").get_data(as_text=True)
         assert '完整成分股' in details and '2308' in details
         assert 'data-im-fav=' in details
-        match = client.get("/web/industry-map?q=2308&kind=concept").get_data(as_text=True)
+        match = "".join(client.get(f"/web/industry-map?q=2308&kind=concept&page={page}").get_data(as_text=True)
+                        for page in (1, 2))
         assert key in match
         unavailable = client.get("/web/industry-map?days=60").get_data(as_text=True)
         assert '有效 0/' in unavailable
