@@ -39,9 +39,10 @@ def tag_links(catalogue, code, *, compact=False):
                      mode="verified" if status == "production_verified" else "candidate")
         style = ('' if compact else ' style="border:1px solid currentColor;border-radius:18px;'
                   'padding:5px 9px;font-size:.78rem;text-decoration:none"')
-        badge = {"初步分類": "初步"}.get(STATES[status], STATES[status]) if compact else STATES[status]
-        return (f'<a{style} data-app-nav="1" href="{escape(target)}">'
-                f'<span>#{escape(name)}</span> <small title="{STATES[status]}">{badge}</small></a>')
+        badge = "" if compact else f' <small>{STATES[status]}</small>'
+        title = f' title="{escape(name)} · {STATES[status]}"' if compact else ""
+        return (f'<a{style}{title} data-app-nav="1" href="{escape(target)}">'
+                f'<span>#{escape(name)}</span>{badge}</a>')
 
     if not compact:
         return ('<div class="im-stock-tags" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">'
@@ -51,12 +52,22 @@ def tag_links(catalogue, code, *, compact=False):
     # are still available with a visibly different status.
     priority = {"production_verified": 0, "watch_unverified": 2}
     ordered = sorted(tags, key=lambda item: priority.get(item[2], 1))
-    visible = "".join(map(link, ordered[:2]))
-    remaining = ordered[2:]
-    more = (f'<details class="p2-concept-more"><summary aria-label="其餘 {len(remaining)} 個概念標籤">'
-            f'＋{len(remaining)}</summary><div class="p2-concept-extra">'
-            + "".join(map(link, remaining)) + '</div></details>') if remaining else ""
-    return f'<div class="p2-concept-tags" aria-label="概念股標籤">{visible}{more}</div>'
+    classifications = [item for item in ordered if item[2] != "watch_unverified"]
+    tentative = [item for item in ordered if item[2] == "watch_unverified"]
+    primary = link(classifications[0]) if classifications else ""
+    remaining = classifications[1:]
+    count = len(remaining) + len(tentative)
+    if not count:
+        return f'<div class="p2-concept-tags" aria-label="概念股標籤">{primary}</div>'
+    label = f'其他題材 ＋{count}' if primary else f'待核對題材 ＋{count}'
+    extra = '<div class="p2-concept-links">' + "".join(map(link, remaining)) + '</div>' if remaining else ""
+    if tentative:
+        extra += ('<div class="p2-concept-watch"><b>待核對</b>'
+                  '<p>題材關聯尚缺可核對的來源，未納入族群統計。</p>'
+                  '<div class="p2-concept-links">' + "".join(map(link, tentative)) + '</div></div>')
+    return (f'<div class="p2-concept-tags has-more" aria-label="概念股標籤">{primary}'
+            f'<details class="p2-concept-more"><summary>{label}</summary>'
+            f'<div class="p2-concept-extra">{extra}</div></details></div>')
 
 
 def select(name, choices, value, label):
@@ -73,11 +84,15 @@ def controls(args, *, window, kind, mode, weight, sort, query, group=""):
         select("weight", [("equal", "等權"), ("cap", "市值加權")], weight, "權重"),
         select("sort", LABELS.items(), sort, "排序"),
     ]
-    if group:
-        options.insert(0, f'<input type="hidden" name="group" value="{escape(group)}">')
+    group_field = f'<input type="hidden" name="group" value="{escape(group)}">' if group else ""
+    advanced_open = " open" if mode != "candidate" or weight != "equal" or sort != "return" else ""
     return f"""<form class="im-controls" action="{PATH}" method="get">
+      {group_field}
       <div class="im-search"><input name="q" aria-label="搜尋" placeholder="搜尋概念、名稱或股票代號"
-        value="{escape(query)}"><button type="submit">套用</button></div><div class="im-selects">{''.join(options)}</div>
+        value="{escape(query)}"><button type="submit">套用</button></div>
+      <div class="im-selects">{''.join(options[:2])}</div>
+      <details class="im-advanced"{advanced_open}><summary>進階篩選</summary>
+        <div class="im-selects">{''.join(options[2:])}</div></details>
     </form>"""
 
 
@@ -126,37 +141,53 @@ def rotation_chart(series):
     if not ready:
         return '<div class="im-empty">相同期間至少需要多一個完整交易日，才能判斷動能變化。</div>'
     marks, chips, summaries = [], [], []
-    available = [p for _, _, trail in ready for p in trail if p["momentum"] is not None]
+    available = [p for _, _, trail in ready for p in trail[-4:] if p["momentum"] is not None]
     x_limit = _scale_limit(p["relative"] for p in available)
     y_limit = _scale_limit(p["momentum"] for p in available)
     regions = dict(zip(QUADRANTS, ("leading", "improving", "weakening", "lagging")))
     cx, cy, dx, dy = 193, 139, 141, 101
 
     for i, (name, link, trail) in enumerate(ready):
+        trail = trail[-4:]
         current = trail[-1]
         region = regions[current["quadrant"]]
         point = lambda p: (cx + dx * p["relative"] / x_limit, cy - dy * p["momentum"] / y_limit)
         paths = "".join(_polyline(line, "im-trail-line") for line in _chart_runs(
             point(p) if p["momentum"] is not None else None for p in trail))
-        history_dots = "".join(
-            f'<circle class="im-trail-dot" cx="{x:.2f}" cy="{y:.2f}" r="3"><title>{escape(p["day"])}：'
-            f'{pct(p["relative"], " pp")} / {pct(p["momentum"], " pp")}</title></circle>'
-            for p in trail[:-1] if p["momentum"] is not None for x, y in [point(p)]
-        )
+        waypoints = [p for p in trail if p["momentum"] is not None]
+        history_dots = []
+        date_steps = []
+        for index, day_point in enumerate(waypoints, 1):
+            px, py = point(day_point)
+            latest = day_point is current
+            history_dots.append(
+                f'<circle class="im-trail-dot" cx="{px:.2f}" cy="{py:.2f}" r="7"/>'
+                f'<text class="im-step-number" x="{px:.2f}" y="{py + 3:.2f}" text-anchor="middle">{index}</text>')
+            date_steps.append(
+                f'<li><b>{index}</b><span>{escape(day_point["day"][5:])} · {day_point["quadrant"]}'
+                f'{"（最新）" if latest else ""}</span></li>')
+        history = ""
+        if len(waypoints) > 1:
+            history = (
+                '<button class="im-trail-toggle" type="button" data-im-trail-toggle aria-expanded="false">顯示近期變化</button>'
+                '<div class="im-trail-reading" data-im-trail-reading hidden>'
+                '<small>依日期從舊到新。缺資料的日期不連線。</small>'
+                '<ol>' + "".join(date_steps) + '</ol></div>')
         x, y = point(current)
         marks.append(f'<g class="im-rotation-group {region}" data-im-series="{i}">'
-                     f'<g class="im-trail">{paths}{history_dots}</g>'
+                     f'<g class="im-trail">{paths}</g>'
                      f'<circle class="im-rotation-hit" data-im-pick="{i}" cx="{x:.2f}" cy="{y:.2f}" r="13">'
                      f'<title>{escape(name)} · {current["quadrant"]}</title></circle>'
-                     f'<circle class="im-current-dot" cx="{x:.2f}" cy="{y:.2f}" r="5.5"/></g>')
+                     f'<circle class="im-current-dot" cx="{x:.2f}" cy="{y:.2f}" r="5.5"/>'
+                     f'<g class="im-trail">{"".join(history_dots)}</g></g>')
         chips.append(f'<button type="button" class="im-chart-chip {region}" data-im-pick="{i}" '
                      f'aria-pressed="false"><i></i>{escape(name)}</button>')
         summaries.append(f'<div class="im-rotation-read" data-im-reading="{i}" hidden><div>'
                          f'<small>{escape(current["day"])} · {current["quadrant"]}</small>'
                          f'<strong>{escape(name)}</strong></div><div><small>相對大盤</small>'
-                         f'<b>{pct(current["relative"], " pp")}</b></div><div><small>動能變化</small>'
-                         f'<b>{pct(current["momentum"], " pp")}</b></div>'
-                         f'<a href="{escape(link)}" data-app-nav="1">看族群 ›</a></div>')
+                         f'<b>{pct(current["relative"], " 百分點")}</b></div><div><small>較前一交易日</small>'
+                         f'<b>{pct(current["momentum"], " 百分點")}</b></div>'
+                         f'<a href="{escape(link)}" data-app-nav="1">看族群 ›</a>{history}</div>')
 
     grid = []
     for step in (-1, -.5, 0, .5, 1):
@@ -167,6 +198,8 @@ def rotation_chart(series):
         grid.append(f'<text x="44" y="{y+3:g}" text-anchor="end">{step * y_limit:g}</text>')
     return (
         '<div class="im-interactive im-rotation" data-im-rotation>'
+        '<p class="im-rotation-guide"><b>越右越強，越上越有起色。</b>'
+        '<span>左右看跑贏或跑輸大盤，上下看這個差距是否比前一交易日改善。</span></p>'
         '<svg viewBox="0 0 360 284" class="im-chart im-rotation-plot" role="img" '
         'aria-label="四象限產業輪動及歷史軌跡">'
         '<rect class="im-zone improving" x="52" y="38" width="141" height="101"/>'
@@ -179,9 +212,9 @@ def rotation_chart(series):
         '<text class="im-zone-label" x="60" y="230">落後</text><text class="im-zone-label" x="307" y="230">轉弱</text>'
         + "".join(marks) +
         '<text class="im-axis-label" x="193" y="275" text-anchor="middle">相對大盤（百分點）</text></svg>'
-        '<div class="im-chart-chips" aria-label="選擇顯示軌跡的族群">'
+        '<div class="im-chart-chips" aria-label="選擇要查看的族群">'
         + "".join(chips) +
-        '</div><div class="im-rotation-summary" aria-live="polite"><small data-im-hint>點選圓點或下方族群，查看歷史軌跡。</small>'
+        '</div><div class="im-rotation-summary" aria-live="polite"><small data-im-hint>每個圓點代表一個族群的最新位置，點一下看數值。</small>'
         + "".join(summaries) + '</div></div>'
     )
 
@@ -265,9 +298,10 @@ def board_query(options):
 def home(catalogue, days, options, page):
     groups = board(catalogue, days, **options)
     shift = options["window"]
-    page_count = max(1, ceil(len(groups)/30))
+    page_size = 12
+    page_count = max(1, ceil(len(groups)/page_size))
     page = min(page, page_count)
-    shown = groups[(page-1)*30:page*30]
+    shown = groups[(page-1)*page_size:page*page_size]
     args = board_query(options)
     tiles = []
     for key, group, row in shown:
@@ -275,7 +309,7 @@ def home(catalogue, days, options, page):
         intensity = min(34, 9 + 2.5 * abs(value or 0))
         ratio = "—" if row["up_ratio"] is None else f'{row["up_ratio"]:.0f}%'
         tiles.append(f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
-                     f'href="{escape(url(group=key, page=page, **args))}" data-im-key="{key}">'
+                     f'href="{escape(url(group=key, page=page, **args))}" data-im-key="{key}" title="{escape(group.name)}">'
                      f'<span>{escape(group.name)}</span><strong>{pct(value)}</strong>'
                      f'<small>有效 {row["valid"]}/{row["count"]} · 上漲 {ratio}</small></a>')
     pool = [item for item in groups if item[2]["relative"] is not None]
@@ -289,13 +323,15 @@ def home(catalogue, days, options, page):
                      f'<span>{escape(group.name)}</span><b class="{tone(row[options["sort"]])}">'
                      f'{money(row["turnover"]) if options["sort"] == "turnover" else pct(row[options["sort"]], " pp" if options["sort"] == "relative" else "%")}</b></a></li>'
                      for key, group, row in groups[:8] if row[options["sort"]] is not None)
-    return (f'<section class="im-section" data-im-board="{escape(url(page=page, **args))}"><header><div><h2>市場熱力圖</h2><small>{len(groups)} 個族群</small></div>'
+    return ('<nav class="im-jumps" aria-label="產業地圖區塊">'
+            '<a href="#im-heat">熱力圖</a><a href="#im-rotation">輪動圖</a><a href="#im-ranking">排行</a></nav>'
+            f'<section id="im-heat" class="im-section" data-im-board="{escape(url(page=page, **args))}"><header><div><h2 tabindex="-1">市場熱力圖</h2><small>{len(groups)} 個族群</small></div>'
             '<div class="im-legend"><i></i>跌 <span>漲</span></div></header>'
             '<div class="im-grid">' + ("".join(tiles) or '<div class="im-empty">沒有符合條件的族群。</div>') +
-            f'</div><div class="im-pager">{pager}</div></section>'
-            '<section class="im-section"><header><div><h2>輪動四象限</h2><small>相對強弱兩端代表族群 · 最近 7 個交易日</small></div></header>'
+            f'</div><div class="im-pager"><span>第 {page} / {page_count} 頁</span>{pager}</div></section>'
+            '<section id="im-rotation" class="im-section"><header><div><h2 tabindex="-1">輪動四象限</h2><small>顯示相對最強與最弱的代表族群</small></div></header>'
             + rotation_chart(trails) + '</section>'
-            '<section class="im-section"><header><h2>族群排行</h2></header>'
+            '<section id="im-ranking" class="im-section"><header><h2 tabindex="-1">族群排行</h2></header>'
             + (f'<ol class="im-rank">{leader}</ol>' if leader else '<div class="im-empty">此期間的有效行情不足。</div>')
             + '</section>')
 
@@ -374,7 +410,7 @@ def details(catalogue, days, key, options, inst, page, source_code):
             f'<button type="button" class="im-fav" data-im-fav="{key}" aria-pressed="false">☆ 收藏</button></header>'
             f'{focus_link}<div class="im-metrics">{card}</div>{ranks}</section>'
             f'<section class="im-section"><h2>近 30 個交易日的區間績效</h2><small>紅線：族群報酬 · 藍線：相對大盤（百分點）</small>{line_chart(points)}</section>'
-            f'<section class="im-section"><h2>輪動軌跡</h2>{rotation_chart([(group.name, url(group=key), trajectory)])}</section>'
+            f'<section class="im-section"><h2>族群強弱與動能</h2>{rotation_chart([(group.name, url(group=key), trajectory)])}</section>'
             f'<section class="im-section"><h2>完整成分股</h2><table class="im-table"><thead><tr><th>股票</th><th>關聯狀態</th><th>區間漲跌</th></tr></thead>'
             f'<tbody>{"".join(tr)}</tbody></table></section>'
             f'<section class="im-section"><h2>相關概念</h2><div class="im-related">{neighbors or "—"}</div></section>')
@@ -412,14 +448,14 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     if is_live:
         delay = "只計入三分鐘內有成交的快取樣本"
     update = f'{escape(last_day or "—")} {style} · 有效行情 {covered:,}/{len(catalogue.stocks):,} 檔'
-    favs = '<section class="im-rail"><b>收藏</b><div data-im-favorites>尚未收藏族群</div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=3">'
+    favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=5">'
             f'<div id="industry-map" class="im-wrap"><section class="im-hero">'
-            f'<div class="im-eyebrow">TAIWAN MARKET MAP</div><h1>產業地圖</h1>'
             f'<p>{update}</p><small>{escape(delay)} · 更新 {stamp}</small></section>'
-            f'<div class="im-roster">{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
-            f' · {len(catalogue.pending)} 檔待補題材</div>{controls_html}{favs}{body}'
+            f'{controls_html}{favs}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
+            f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
+            f' · {len(catalogue.pending)} 檔待補題材。</p>'
             '<p>個股區間報酬＝每日交易所參考漲跌幅連乘。採除權息調整參考價，未另外加入或再投資現金股息。'
             '等權是有效個股區間報酬平均。市值加權用區間前一交易日之收盤價 × 當日可得已發行股數。'
             '停牌、缺價、新上市未滿區間及缺市值權重，均排除並顯示樣本數。</p>'

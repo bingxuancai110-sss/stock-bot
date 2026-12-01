@@ -21,7 +21,7 @@
           link.textContent = String(name);
           list.append(link);
         });
-      if (!list.childElementCount) list.textContent = "尚未收藏族群";
+      list.closest(".im-rail").hidden = !list.childElementCount;
     }
     const button = root.querySelector("[data-im-fav]");
     if (button) {
@@ -46,6 +46,8 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", render);
   else render();
   function pickRotation(root, value) {
+    const expanded = root.querySelector('[data-im-trail-toggle][aria-expanded="true"]');
+    if (expanded) setTrail(root, expanded, false);
     root.classList.toggle("has-pick", value !== "");
     root.dataset.imSelected = value;
     root.querySelectorAll("button[data-im-pick]").forEach((button) => {
@@ -58,6 +60,12 @@
       reading.hidden = reading.dataset.imReading !== value;
     });
     root.querySelector("[data-im-hint]").hidden = value !== "";
+  }
+  function setTrail(root, button, visible) {
+    root.classList.toggle("shows-trail", visible);
+    button.setAttribute("aria-expanded", String(visible));
+    button.textContent = visible ? "收起近期變化" : "顯示近期變化";
+    button.nextElementSibling.hidden = !visible;
   }
   function pickDate(root, index) {
     const input = root.querySelector("input[type=range]");
@@ -90,6 +98,11 @@
     });
   }
   document.addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-im-trail-toggle]");
+    if (toggle) {
+      setTrail(toggle.closest("[data-im-rotation]"), toggle, toggle.getAttribute("aria-expanded") === "false");
+      return;
+    }
     const target = event.target.closest("[data-im-rotation] [data-im-pick]");
     if (target) {
       const root = target.closest("[data-im-rotation]");
@@ -164,7 +177,7 @@
         observer.unobserve(entry.target);
       }
     }, {threshold: 0.1, rootMargin: "0px 0px -22px 0px"});
-    root.querySelectorAll(".im-tile, .im-section:not([data-im-board]):not(.im-detail)").forEach((item) => {
+    root.querySelectorAll(".im-tile, .im-section:not([data-im-board]):not(.im-detail), .im-related").forEach((item) => {
       // Already seen content stays steady when returning to a lower scroll position.
       if (item.getBoundingClientRect().bottom > 0 && !item.classList.contains("im-reveal")) {
         scrollObserver.observe(item);
@@ -202,6 +215,20 @@
   document.addEventListener("click", (event) => {
     const link = event.target.closest("#industry-map a[href]");
     if (!link) return;
+    const jumps = link.closest(".im-jumps");
+    if (jumps) {
+      const section = document.getElementById(link.hash.slice(1));
+      if (!section) return;
+      event.preventDefault();
+      jumps.querySelectorAll("a").forEach((item) => item.removeAttribute("aria-current"));
+      link.setAttribute("aria-current", "location");
+      const previous = jumps.parentElement.querySelector(".im-jump-target");
+      if (previous) previous.classList.remove("im-jump-target");
+      section.classList.add("im-jump-target");
+      section.querySelector("h2").focus({preventScroll: true});
+      section.scrollIntoView({block: "start", behavior: reduceMotion.matches ? "instant" : "smooth"});
+      return;
+    }
     if (link.classList.contains("im-source-jump")) {
       const row = document.getElementById(link.hash.slice(1));
       if (!row) return;

@@ -56,6 +56,7 @@
     var selector='h2,h3,.more-group-title,.hv2-feature-heading,.portfolio-trend-title,.us-section-head,.wb-d-section-head,.wb-row-main,.hv2-feature-launcher a>span,.more-item>span:not(.more-icon),.rank-primary-line .name,.us-rank-name,.us-study-title,[data-ui-reveal],'+revealCharts;
     function safe(section){
       return !section.closest('form,[role=alert],[role=status],[aria-live="assertive"]') &&
+        !(section.matches('h2,h3') && section.closest('#industry-map,.position-card-title')) &&
         (section.matches('.wb-row-main')||!section.closest('button,summary')) &&
         (section.matches(revealCharts)||!section.querySelector('svg,canvas')) &&
         !section.matches('[data-home-sensitive],[data-position-price],[data-position-net],[data-position-pct]') &&
