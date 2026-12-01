@@ -336,7 +336,48 @@ def home(catalogue, days, options, page):
             + '</section>')
 
 
-def details(catalogue, days, key, options, inst, page, source_code):
+def concept_strength(catalogue, days, window, page):
+    sort = "relative" if window == 5 else "return"
+    options = dict(mode="candidate", kind="concept", window=window, weight="equal", sort=sort, query="")
+    groups = [item for item in board(catalogue, days, **options) if item[2][sort] is not None]
+    size = 12
+    page_count = max(1, ceil(len(groups) / size))
+    page = min(page_count, page)
+    start = (page - 1) * size
+    query = dict(view="concept-strength", days=window)
+    segments = []
+    for days_value, label in ((1, "今日漲跌"), (5, "5 日相對大盤")):
+        target = escape(url(view="concept-strength", days=days_value))
+        current = ' aria-current="page"' if window == days_value else ""
+        segments.append(f'<a data-app-nav="1" href="{target}"{current}>{label}</a>')
+    rows = []
+    for rank, (key, group, values) in enumerate(groups[start:start + size], start + 1):
+        value = values[sort]
+        measure = pct(value, " 百分點" if window == 5 else "%")
+        samples = (f'上漲 {values["up"]}/{values["valid"]} 檔 · '
+                   f'有效 {values["valid"]}/{values["count"]} 檔')
+        target = escape(url(group=key, page=page, **query))
+        rows.append(
+            f'<li><a data-app-nav="1" href="{target}" data-im-key="{key}">'
+            f'<span class="im-concept-rank">{rank}</span><span class="im-concept-name">'
+            f'<strong>{escape(group.name)}</strong><small>{samples}</small></span>'
+            f'<b class="{tone(value)}">{measure}</b><span aria-hidden="true">›</span></a></li>')
+    pager = " ".join(
+        f'<a data-app-nav="1" href="{escape(url(page=target, **query))}">{label}</a>'
+        for target, label in ((page - 1, "‹ 上一頁"), (page + 1, "下一頁 ›"))
+        if 1 <= target <= page_count)
+    heading = "今日漲跌排行" if window == 1 else "近 5 日相對大盤排行"
+    note = "按族群等權漲跌幅排序" if window == 1 else "正值代表跑贏大盤，負值代表落後大盤"
+    listing = (f'<ol class="im-concept-list" start="{start + 1}">{"".join(rows)}</ol>' if rows else
+               '<p class="im-empty">這個期間的有效行情不足。</p>')
+    return (f'<section class="im-section im-concept" data-im-board="{escape(url(page=page, **query))}">'
+            f'<nav class="im-view-tabs" aria-label="概念排行期間">{"".join(segments)}</nav>'
+            f'<header><div><h2>{heading}</h2><small>{note}</small></div></header>{listing}'
+            + (f'<div class="im-pager"><span>第 {page} / {page_count} 頁</span>{pager}</div>'
+               if page_count > 1 else "") + '</section>')
+
+
+def details(catalogue, days, key, options, inst, page, source_code, from_strength=False):
     group = catalogue.groups[key]
     focused = source_code if source_code in group.members else ""
     eligible = catalogue.codes([key], options["mode"])
@@ -404,8 +445,10 @@ def details(catalogue, days, key, options, inst, page, source_code):
     focus_link = (f'<a class="im-source-jump" href="#im-source-{escape(focused)}">'
                   f'<span>從個股進入</span><b>{escape(catalogue.stocks[focused][0])} {escape(focused)}</b>'
                   '<span>查看成分 ↓</span></a>') if focused else ""
-    back = escape(url(page=page, **board_query(options)))
-    return (f'<section class="im-section im-detail"><header><div><a href="{back}" data-app-nav="1">‹ 返回熱力圖</a>'
+    back_args = dict(view="concept-strength", days=options["window"]) if from_strength else board_query(options)
+    back = escape(url(page=page, **back_args))
+    back_label = "返回概念排行" if from_strength else "返回熱力圖"
+    return (f'<section class="im-section im-detail"><header><div><a href="{back}" data-app-nav="1">‹ {back_label}</a>'
             f'<h2>{title}</h2><small>{escape(status or "動能資料待累積")}</small></div>'
             f'<button type="button" class="im-fav" data-im-fav="{key}" aria-pressed="false">☆ 收藏</button></header>'
             f'{focus_link}<div class="im-metrics">{card}</div>{ranks}</section>'
@@ -437,22 +480,35 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
         key = ""
     if key:
         options["kind"] = catalogue.groups[key].kind
+    strength = args.get("view") == "concept-strength" and (not key or options["kind"] == "concept")
+    if strength:
+        options.update(window=5 if options["window"] == 5 else 1, mode="candidate", weight="equal")
     last_day = days[-1]["day"] if days else None
     covered = len(set(days[-1]["quotes"]).intersection(catalogue.stocks)) if days else 0
     stamp = escape(updated or "尚未同步")
     delay = "已達最近收盤日" if last_day and last_day == expected else "等待完整收盤資料"
-    body = details(catalogue, days, key, options, inst, page, args.get("focus", "")) if key else home(catalogue, days, options, page)
-    controls_html = controls(args, **options, group=key)
+    if key:
+        body = details(catalogue, days, key, options, inst, page, args.get("focus", ""), from_strength=strength)
+    elif strength:
+        body = concept_strength(catalogue, days, options["window"], page)
+    else:
+        body = home(catalogue, days, options, page)
+    controls_html = controls(args, **options, group=key) if not strength else ""
     is_live = bool(days and days[-1].get("intraday"))
     style = "盤中共享快取" if is_live else "收盤"
     if is_live:
         delay = "只計入三分鐘內有成交的快取樣本"
     update = f'{escape(last_day or "—")} {style} · 有效行情 {covered:,}/{len(catalogue.stocks):,} 檔'
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=5">'
+    tabs = ""
+    if not key:
+        tabs = ('<nav class="im-view-tabs im-primary-tabs" aria-label="產業地圖檢視">'
+                f'<a data-app-nav="1" href="{PATH}"{"" if strength else " aria-current=page"}>市場總覽</a>'
+                f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>概念強弱</a></nav>')
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=6">'
             f'<div id="industry-map" class="im-wrap"><section class="im-hero">'
             f'<p>{update}</p><small>{escape(delay)} · 更新 {stamp}</small></section>'
-            f'{controls_html}{favs}{body}'
+            f'{tabs}{controls_html}{favs}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
             f' · {len(catalogue.pending)} 檔待補題材。</p>'
