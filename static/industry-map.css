@@ -131,6 +131,15 @@
 .im-view-tabs a:active { box-shadow: inset 0 0 0 2px var(--im-line); }
 .im-primary-tabs { margin-block: 10px; }
 .im-concept .im-view-tabs { margin-bottom: 13px; }
+.im-concept-scope {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  font-size: .77rem;
+}
+.im-concept-scope a { color: var(--im-accent); padding-block: 4px; font-weight: 750; }
 .im-concept-list { margin: 0; padding: 0; list-style: none; }
 .im-concept-list li + li { border-top: 1px solid var(--im-line); }
 .im-concept-list a {

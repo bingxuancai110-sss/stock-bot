@@ -336,18 +336,21 @@ def home(catalogue, days, options, page):
             + '</section>')
 
 
-def concept_strength(catalogue, days, window, page):
+def concept_strength(catalogue, days, window, page, small_sample=False):
     sort = "relative" if window == 5 else "return"
     options = dict(mode="candidate", kind="concept", window=window, weight="equal", sort=sort, query="")
-    groups = [item for item in board(catalogue, days, **options) if item[2][sort] is not None]
+    ranked = [item for item in board(catalogue, days, **options) if item[2][sort] is not None]
+    groups = [item for item in ranked if (item[2]["valid"] < 3) == small_sample]
     size = 12
     page_count = max(1, ceil(len(groups) / size))
     page = min(page_count, page)
     start = (page - 1) * size
     query = dict(view="concept-strength", days=window)
+    if small_sample:
+        query["sample"] = "small"
     segments = []
     for days_value, label in ((1, "今日漲跌"), (5, "5 日相對大盤")):
-        target = escape(url(view="concept-strength", days=days_value))
+        target = escape(url(**dict(query, days=days_value)))
         current = ' aria-current="page"' if window == days_value else ""
         segments.append(f'<a data-app-nav="1" href="{target}"{current}>{label}</a>')
     rows = []
@@ -368,16 +371,24 @@ def concept_strength(catalogue, days, window, page):
         if 1 <= target <= page_count)
     heading = "今日漲跌排行" if window == 1 else "近 5 日相對大盤排行"
     note = "按族群等權漲跌幅排序" if window == 1 else "正值代表跑贏大盤，負值代表落後大盤"
+    alternate = dict(view="concept-strength", days=window)
+    if not small_sample:
+        alternate["sample"] = "small"
+    scope_link = escape(url(**alternate))
+    scope = "有效 1–2 檔" if small_sample else "至少 3 檔有效成分"
+    link_label = "返回主排行" if small_sample else "看小樣本題材"
     listing = (f'<ol class="im-concept-list" start="{start + 1}">{"".join(rows)}</ol>' if rows else
                '<p class="im-empty">這個期間的有效行情不足。</p>')
     return (f'<section class="im-section im-concept" data-im-board="{escape(url(page=page, **query))}">'
             f'<nav class="im-view-tabs" aria-label="概念排行期間">{"".join(segments)}</nav>'
-            f'<header><div><h2>{heading}</h2><small>{note}</small></div></header>{listing}'
+            f'<header><div><h2>{heading}</h2><small>{note}</small></div></header>'
+            f'<div class="im-concept-scope"><small>{scope} · {len(groups)} 個題材</small>'
+            f'<a data-app-nav="1" href="{scope_link}">{link_label} ›</a></div>{listing}'
             + (f'<div class="im-pager"><span>第 {page} / {page_count} 頁</span>{pager}</div>'
                if page_count > 1 else "") + '</section>')
 
 
-def details(catalogue, days, key, options, inst, page, source_code, from_strength=False):
+def details(catalogue, days, key, options, inst, page, source_code, from_strength=False, small_sample=False):
     group = catalogue.groups[key]
     focused = source_code if source_code in group.members else ""
     eligible = catalogue.codes([key], options["mode"])
@@ -446,6 +457,8 @@ def details(catalogue, days, key, options, inst, page, source_code, from_strengt
                   f'<span>從個股進入</span><b>{escape(catalogue.stocks[focused][0])} {escape(focused)}</b>'
                   '<span>查看成分 ↓</span></a>') if focused else ""
     back_args = dict(view="concept-strength", days=options["window"]) if from_strength else board_query(options)
+    if from_strength and small_sample:
+        back_args["sample"] = "small"
     back = escape(url(page=page, **back_args))
     back_label = "返回概念排行" if from_strength else "返回熱力圖"
     return (f'<section class="im-section im-detail"><header><div><a href="{back}" data-app-nav="1">‹ {back_label}</a>'
@@ -481,6 +494,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     if key:
         options["kind"] = catalogue.groups[key].kind
     strength = args.get("view") == "concept-strength" and (not key or options["kind"] == "concept")
+    small_sample = args.get("sample") == "small"
     if strength:
         options.update(window=5 if options["window"] == 5 else 1, mode="candidate", weight="equal")
     last_day = days[-1]["day"] if days else None
@@ -488,9 +502,10 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     stamp = escape(updated or "尚未同步")
     delay = "已達最近收盤日" if last_day and last_day == expected else "等待完整收盤資料"
     if key:
-        body = details(catalogue, days, key, options, inst, page, args.get("focus", ""), from_strength=strength)
+        body = details(catalogue, days, key, options, inst, page, args.get("focus", ""),
+                       from_strength=strength, small_sample=small_sample)
     elif strength:
-        body = concept_strength(catalogue, days, options["window"], page)
+        body = concept_strength(catalogue, days, options["window"], page, small_sample=small_sample)
     else:
         body = home(catalogue, days, options, page)
     controls_html = controls(args, **options, group=key) if not strength else ""
@@ -505,7 +520,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
         tabs = ('<nav class="im-view-tabs im-primary-tabs" aria-label="產業地圖檢視">'
                 f'<a data-app-nav="1" href="{PATH}"{"" if strength else " aria-current=page"}>市場總覽</a>'
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>概念強弱</a></nav>')
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=6">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=7">'
             f'<div id="industry-map" class="im-wrap"><section class="im-hero">'
             f'<p>{update}</p><small>{escape(delay)} · 更新 {stamp}</small></section>'
             f'{tabs}{controls_html}{favs}{body}'
