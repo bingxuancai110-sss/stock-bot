@@ -28983,6 +28983,8 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
     if(a.target&&a.target!=='_self')return;
     if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
     const u=new URL(a.href,location.href);
+    if(a.getAttribute('href').trim().startsWith('#')||
+       (u.hash&&u.pathname===location.pathname&&u.search===location.search))return;
     if(u.origin!==location.origin)return;
     if(!u.pathname.startsWith('/web/'))return;
     if(u.href===location.href)return;
