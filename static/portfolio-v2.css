@@ -297,3 +297,12 @@
   display:none!important;
   content:none!important;
 }
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-tags{display:flex;align-items:flex-start;flex-wrap:wrap;gap:5px;margin:0 0 8px;min-width:0}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 :is(.p2-concept-tags a,.p2-concept-more summary){display:inline-flex;align-items:center;gap:4px;max-width:100%;min-height:27px;padding:3px 7px;border:1px solid var(--ui-line,#dbe4e9);border-radius:7px;background:var(--ui-surface-soft,#edf3f6);color:var(--ui-ink,#233d4a);font-size:.71rem;font-weight:700;text-decoration:none;line-height:1.25;overflow-wrap:anywhere}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-tags small{flex:none;color:var(--ui-muted,#536671);font-size:.62rem}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-more{margin:0;border:0;padding:0;background:none;min-width:0}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-more summary{list-style:none;cursor:pointer;min-width:36px;justify-content:center}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-more summary::-webkit-details-marker{display:none}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-more[open]{flex-basis:100%}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-extra{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-tags :is(a,summary):active{outline:1px solid currentColor;outline-offset:-2px}

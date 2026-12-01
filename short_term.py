@@ -1769,6 +1769,10 @@ def create_blueprint(*, login, service):
     @bp.route('/web/api/workbench/short-term')
     @login
     def short_term(uid):
+        if service is None:
+            response = jsonify(ok=True, state="paused", rows=[], meta={"building": False, "signals_current": False})
+            response.headers["Cache-Control"] = "no-store"
+            return response
         try:
             code = request.args.get('code')
             if code is not None:

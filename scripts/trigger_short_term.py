@@ -36,6 +36,8 @@ def main():
             if not verify:raise
             result={'ok':False,'state':'unavailable','error':type(exc).__name__}
         print(json.dumps(result,ensure_ascii=False),flush=True)
+        if result.get('state') == 'paused':
+            return
         if not verify:
             monitor = result.get('monitor')
             if monitor:
