@@ -1,0 +1,468 @@
+"""Read-only web and LINE presentation for the Taiwan industry map."""
+from datetime import datetime, timezone, timedelta
+from html import escape
+from math import ceil, floor, log10
+from urllib.parse import urlencode
+
+from industry_map import (QUADRANTS, STATES, WINDOWS, benchmark_return, period_metrics,
+                          quadrant, stock_indicators, summarize)
+
+PATH = "/web/industry-map"
+LABELS = {"return": "漲跌幅", "relative": "相對大盤", "turnover": "成交金額", "up_ratio": "上漲占比"}
+TAIPEI = timezone(timedelta(hours=8))
+
+
+def url(**query):
+    return PATH + ("?" + urlencode(query) if query else "")
+
+
+def pct(value, suffix="%"):
+    return "—" if value is None else f"{value:+.2f}{suffix}"
+
+
+def money(value):
+    return "—" if value is None else f"{value / 1e8:,.2f} 億"
+
+
+def tone(value):
+    return "up" if value is not None and value > 0 else "down" if value is not None and value < 0 else "flat"
+
+
+def tag_links(catalogue, code, *, compact=False):
+    tags = catalogue.stock_tags.get(code, ())
+    if not tags:
+        return ""
+
+    def link(item):
+        key, name, status = item
+        target = url(group=key, focus=code,
+                     mode="verified" if status == "production_verified" else "candidate")
+        style = ('' if compact else ' style="border:1px solid currentColor;border-radius:18px;'
+                  'padding:5px 9px;font-size:.78rem;text-decoration:none"')
+        badge = {"初步分類": "初步"}.get(STATES[status], STATES[status]) if compact else STATES[status]
+        return (f'<a{style} data-app-nav="1" href="{escape(target)}">'
+                f'<span>#{escape(name)}</span> <small title="{STATES[status]}">{badge}</small></a>')
+
+    if not compact:
+        return ('<div class="im-stock-tags" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">'
+                + "".join(map(link, tags)) + '</div>')
+
+    # Verified and initial classifications take precedence; tentative links
+    # are still available with a visibly different status.
+    priority = {"production_verified": 0, "watch_unverified": 2}
+    ordered = sorted(tags, key=lambda item: priority.get(item[2], 1))
+    visible = "".join(map(link, ordered[:2]))
+    remaining = ordered[2:]
+    more = (f'<details class="p2-concept-more"><summary aria-label="其餘 {len(remaining)} 個概念標籤">'
+            f'＋{len(remaining)}</summary><div class="p2-concept-extra">'
+            + "".join(map(link, remaining)) + '</div></details>') if remaining else ""
+    return f'<div class="p2-concept-tags" aria-label="概念股標籤">{visible}{more}</div>'
+
+
+def select(name, choices, value, label):
+    options = "".join(f'<option value="{escape(str(key))}"{" selected" if key == value else ""}>{escape(title)}</option>'
+                      for key, title in choices)
+    return f'<label>{label}<select name="{name}">{options}</select></label>'
+
+
+def controls(args, *, window, kind, mode, weight, sort, query, group=""):
+    options = [
+        select("days", [(n, "今日" if n == 1 else f"{n} 日") for n in WINDOWS], window, "期間"),
+        select("kind", [("industry", "大類產業"), ("concept", "細分概念")], kind, "分類"),
+        select("mode", [("candidate", "含初步分類"), ("verified", "僅已驗證")], mode, "驗證狀態"),
+        select("weight", [("equal", "等權"), ("cap", "市值加權")], weight, "權重"),
+        select("sort", LABELS.items(), sort, "排序"),
+    ]
+    if group:
+        options.insert(0, f'<input type="hidden" name="group" value="{escape(group)}">')
+    return f"""<form class="im-controls" action="{PATH}" method="get">
+      <div class="im-search"><input name="q" aria-label="搜尋" placeholder="搜尋概念、名稱或股票代號"
+        value="{escape(query)}"><button type="submit">套用</button></div><div class="im-selects">{''.join(options)}</div>
+    </form>"""
+
+
+def history(days, codes, window, weight, points=7):
+    end_points = range(max(1, len(days) - points), len(days) + 1)
+    result = []
+    previous = None
+    for stop in end_points:
+        active = days[:stop]
+        value = summarize(codes, period_metrics(active, codes, window, weight),
+                          benchmark_return(active, window))
+        relative = value["relative"]
+        momentum = relative - previous if relative is not None and previous is not None else None
+        result.append({"day": active[-1]["day"], "relative": relative, "momentum": momentum,
+                       "return": value["return"], "quadrant": quadrant(relative, momentum)})
+        previous = relative
+    return result[-points:]
+
+
+def _chart_runs(points):
+    run = []
+    for point in points:
+        if point is not None:
+            run.append(point)
+        elif run:
+            yield run
+            run = []
+    if run:
+        yield run
+
+
+def _polyline(points, classes):
+    coords = " ".join(f"{x:.2f},{y:.2f}" for x, y in points)
+    return f'<polyline class="{classes}" points="{coords}" fill="none"/>'
+
+
+def _scale_limit(values):
+    top = max(.25, *(abs(v) for v in values))
+    unit = 10 ** floor(log10(top))
+    return ceil(top / unit) * unit
+
+
+def rotation_chart(series):
+    ready = [(name, link, trail) for name, link, trail in series
+             if trail and trail[-1]["momentum"] is not None]
+    if not ready:
+        return '<div class="im-empty">相同期間至少需要多一個完整交易日，才能判斷動能變化。</div>'
+    marks, chips, summaries = [], [], []
+    available = [p for _, _, trail in ready for p in trail if p["momentum"] is not None]
+    x_limit = _scale_limit(p["relative"] for p in available)
+    y_limit = _scale_limit(p["momentum"] for p in available)
+    regions = dict(zip(QUADRANTS, ("leading", "improving", "weakening", "lagging")))
+    cx, cy, dx, dy = 193, 139, 141, 101
+
+    for i, (name, link, trail) in enumerate(ready):
+        current = trail[-1]
+        region = regions[current["quadrant"]]
+        point = lambda p: (cx + dx * p["relative"] / x_limit, cy - dy * p["momentum"] / y_limit)
+        paths = "".join(_polyline(line, "im-trail-line") for line in _chart_runs(
+            point(p) if p["momentum"] is not None else None for p in trail))
+        history_dots = "".join(
+            f'<circle class="im-trail-dot" cx="{x:.2f}" cy="{y:.2f}" r="3"><title>{escape(p["day"])}：'
+            f'{pct(p["relative"], " pp")} / {pct(p["momentum"], " pp")}</title></circle>'
+            for p in trail[:-1] if p["momentum"] is not None for x, y in [point(p)]
+        )
+        x, y = point(current)
+        marks.append(f'<g class="im-rotation-group {region}" data-im-series="{i}">'
+                     f'<g class="im-trail">{paths}{history_dots}</g>'
+                     f'<circle class="im-rotation-hit" data-im-pick="{i}" cx="{x:.2f}" cy="{y:.2f}" r="13">'
+                     f'<title>{escape(name)} · {current["quadrant"]}</title></circle>'
+                     f'<circle class="im-current-dot" cx="{x:.2f}" cy="{y:.2f}" r="5.5"/></g>')
+        chips.append(f'<button type="button" class="im-chart-chip {region}" data-im-pick="{i}" '
+                     f'aria-pressed="false"><i></i>{escape(name)}</button>')
+        summaries.append(f'<div class="im-rotation-read" data-im-reading="{i}" hidden><div>'
+                         f'<small>{escape(current["day"])} · {current["quadrant"]}</small>'
+                         f'<strong>{escape(name)}</strong></div><div><small>相對大盤</small>'
+                         f'<b>{pct(current["relative"], " pp")}</b></div><div><small>動能變化</small>'
+                         f'<b>{pct(current["momentum"], " pp")}</b></div>'
+                         f'<a href="{escape(link)}" data-app-nav="1">看族群 ›</a></div>')
+
+    grid = []
+    for step in (-1, -.5, 0, .5, 1):
+        x, y = cx + dx * step, cy - dy * step
+        kind = "im-zero" if step == 0 else "im-gridline"
+        grid.append(f'<path class="{kind}" d="M{x:g} 38V240 M52 {y:g}H334"/>')
+        grid.append(f'<text x="{x:g}" y="256" text-anchor="middle">{step * x_limit:g}</text>')
+        grid.append(f'<text x="44" y="{y+3:g}" text-anchor="end">{step * y_limit:g}</text>')
+    return (
+        '<div class="im-interactive im-rotation" data-im-rotation>'
+        '<svg viewBox="0 0 360 284" class="im-chart im-rotation-plot" role="img" '
+        'aria-label="四象限產業輪動及歷史軌跡">'
+        '<rect class="im-zone improving" x="52" y="38" width="141" height="101"/>'
+        '<rect class="im-zone leading" x="193" y="38" width="141" height="101"/>'
+        '<rect class="im-zone lagging" x="52" y="139" width="141" height="101"/>'
+        '<rect class="im-zone weakening" x="193" y="139" width="141" height="101"/>'
+        + "".join(grid) +
+        '<text class="im-axis-label" x="52" y="23">動能變化（百分點）</text>'
+        '<text class="im-zone-label" x="60" y="54">改善</text><text class="im-zone-label" x="307" y="54">領先</text>'
+        '<text class="im-zone-label" x="60" y="230">落後</text><text class="im-zone-label" x="307" y="230">轉弱</text>'
+        + "".join(marks) +
+        '<text class="im-axis-label" x="193" y="275" text-anchor="middle">相對大盤（百分點）</text></svg>'
+        '<div class="im-chart-chips" aria-label="選擇顯示軌跡的族群">'
+        + "".join(chips) +
+        '</div><div class="im-rotation-summary" aria-live="polite"><small data-im-hint>點選圓點或下方族群，查看歷史軌跡。</small>'
+        + "".join(summaries) + '</div></div>'
+    )
+
+
+def line_chart(points):
+    if len(points) < 2 or not any(a is not None or b is not None for _, a, b in points):
+        return '<div class="im-empty">可比較的歷史報酬不足。</div>'
+    values = [v for _, a, b in points for v in (a, b) if v is not None] + [0]
+    low, high = min(values), max(values)
+    pad = max(.08, (high - low) * .10)
+    low, high = low - pad, high + pad
+    y = lambda v: 164 - 136 * (v - low) / (high - low)
+    x = lambda day: 49 + 288 * day / (len(points) - 1)
+    series = []
+    for column, kind in ((1, "returns"), (2, "relative")):
+        positions = [(x(i), y(row[column])) if row[column] is not None else None
+                     for i, row in enumerate(points)]
+        series.extend(_polyline(run, f"im-history-line {kind}") for run in _chart_runs(positions) if len(run) > 1)
+        series.extend(f'<circle class="im-history-mark {kind}" cx="{px:.2f}" cy="{py:.2f}" r="3"/>'
+                      for pos in positions if pos is not None for px, py in [pos])
+    grid = []
+    for i in range(5):
+        value = low + (high - low) * i / 4
+        yy = y(value)
+        grid.append(f'<path class="im-gridline" d="M49 {yy:.2f}H337"/>'
+                    f'<text x="42" y="{yy+3:.2f}" text-anchor="end">{value:.1f}</text>')
+    grid.append(f'<path class="im-zero" d="M49 {y(0):.2f}H337"/>')
+    for i in sorted({0, (len(points)-1)//2, len(points)-1}):
+        grid.append(f'<text x="{x(i):.2f}" y="183" text-anchor="middle">{escape(points[i][0][5:])}</text>')
+    readouts = []
+    for index, (day, a, b) in enumerate(points):
+        readouts.append(
+            f'<div class="im-history-read" data-im-history-value="{index}" data-x="{x(index):.2f}" '
+            f'data-y-a="{y(a) if a is not None else ""}" data-y-b="{y(b) if b is not None else ""}"'
+            f'{" hidden" if index != len(points)-1 else ""}><small>{escape(day)}</small>'
+            f'<span><i class="im-series-key returns"></i> 族群報酬 <b>{pct(a)}</b></span>'
+            f'<span><i class="im-series-key relative"></i> 相對大盤 <b>{pct(b, " pp")}</b></span></div>'
+        )
+    return (
+        '<div class="im-interactive" data-im-history><div class="im-history-readings" aria-live="polite">'
+        + "".join(readouts) + '</div>'
+        '<svg class="im-chart im-history-plot" viewBox="0 0 360 196" role="img" '
+        'aria-label="族群績效與相對大盤歷史走勢">'
+        + "".join(grid) + "".join(series) +
+        '<path class="im-history-cursor" data-im-history-guide d="M337 24V164"/>'
+        '<circle class="im-history-focus returns" data-im-history-a r="4" hidden/>'
+        '<circle class="im-history-focus relative" data-im-history-b r="4" hidden/>'
+        '</svg>'
+        f'<label class="im-history-slider">選擇交易日<input type="range" min="0" max="{len(points)-1}" '
+        f'value="{len(points)-1}" step="1" aria-label="選擇交易日"></label></div>'
+    )
+
+
+def comparable(days, window, weight, codes):
+    metrics = period_metrics(days, codes, window, weight)
+    return metrics, benchmark_return(days, window)
+
+
+def board(catalogue, days, *, mode, kind, window, weight, sort, query):
+    metrics, reference = comparable(days, window, weight, catalogue.stocks)
+    found = {code for code, record in catalogue.stocks.items()
+             if query and any(query in part.casefold() for part in (code, record[0]))}
+    groups = []
+    for key, group in catalogue.groups.items():
+        if group.kind != kind or (query and query not in group.name.casefold()
+                                  and query not in group.category.casefold()
+                                  and not found.intersection(group.members)):
+            continue
+        eligible = catalogue.codes([key], mode)
+        summary = summarize(eligible, metrics, reference)
+        groups.append((key, group, summary))
+    groups.sort(key=lambda item: (item[2][sort] is None, -(item[2][sort] or 0), item[1].name))
+    return groups
+
+
+def board_query(options):
+    return dict(days=options["window"], weight=options["weight"], mode=options["mode"],
+                kind=options["kind"], sort=options["sort"], q=options["query"])
+
+
+def home(catalogue, days, options, page):
+    groups = board(catalogue, days, **options)
+    shift = options["window"]
+    page_count = max(1, ceil(len(groups)/30))
+    page = min(page, page_count)
+    shown = groups[(page-1)*30:page*30]
+    args = board_query(options)
+    tiles = []
+    for key, group, row in shown:
+        value = row["return"]
+        intensity = min(34, 9 + 2.5 * abs(value or 0))
+        ratio = "—" if row["up_ratio"] is None else f'{row["up_ratio"]:.0f}%'
+        tiles.append(f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
+                     f'href="{escape(url(group=key, page=page, **args))}" data-im-key="{key}">'
+                     f'<span>{escape(group.name)}</span><strong>{pct(value)}</strong>'
+                     f'<small>有效 {row["valid"]}/{row["count"]} · 上漲 {ratio}</small></a>')
+    pool = [item for item in groups if item[2]["relative"] is not None]
+    strongest = sorted(pool, key=lambda item: item[2]["relative"], reverse=True)
+    picked = strongest[:6] + [item for item in strongest[-6:] if item not in strongest[:6]]
+    trails = [(g.name, url(group=key, page=page, **args), history(days, catalogue.codes([key], options["mode"]),
+                                                     shift, options["weight"])) for key, g, _ in picked]
+    pager = " ".join(f'<a data-app-nav="1" href="{escape(url(page=n, **args))}">{label}</a>'
+                     for label, n in (("‹ 上一頁", page-1), ("下一頁 ›", page+1)) if 1 <= n <= page_count)
+    leader = "".join(f'<li><a href="{escape(url(group=key, page=page, **args))}" data-app-nav="1">'
+                     f'<span>{escape(group.name)}</span><b class="{tone(row[options["sort"]])}">'
+                     f'{money(row["turnover"]) if options["sort"] == "turnover" else pct(row[options["sort"]], " pp" if options["sort"] == "relative" else "%")}</b></a></li>'
+                     for key, group, row in groups[:8] if row[options["sort"]] is not None)
+    return (f'<section class="im-section" data-im-board="{escape(url(page=page, **args))}"><header><div><h2>市場熱力圖</h2><small>{len(groups)} 個族群</small></div>'
+            '<div class="im-legend"><i></i>跌 <span>漲</span></div></header>'
+            '<div class="im-grid">' + ("".join(tiles) or '<div class="im-empty">沒有符合條件的族群。</div>') +
+            f'</div><div class="im-pager">{pager}</div></section>'
+            '<section class="im-section"><header><div><h2>輪動四象限</h2><small>相對強弱兩端代表族群 · 最近 7 個交易日</small></div></header>'
+            + rotation_chart(trails) + '</section>'
+            '<section class="im-section"><header><h2>族群排行</h2></header>'
+            + (f'<ol class="im-rank">{leader}</ol>' if leader else '<div class="im-empty">此期間的有效行情不足。</div>')
+            + '</section>')
+
+
+def details(catalogue, days, key, options, inst, page, source_code):
+    group = catalogue.groups[key]
+    focused = source_code if source_code in group.members else ""
+    eligible = catalogue.codes([key], options["mode"])
+    metrics, benchmark = comparable(days, options["window"], options["weight"], eligible)
+    score = summarize(eligible, metrics, benchmark)
+    sample = {code: stock_indicators(days, code) for code in eligible}
+    ma = []
+    for n in (5, 20, 60):
+        values = [r[n] for r in sample.values() if n in r]
+        ma.append("—" if not values else f"{sum(values)/len(values):.0%}（{len(values)} 檔）")
+    ratios = [r["volume_ratio"] for r in sample.values() if "volume_ratio" in r]
+    latest = days[-1]["quotes"] if days else {}
+    lots = [inst.get(code, {}) for code in eligible if code in latest]
+    flow = [optional for column in ("foreign", "trust", "dealer")
+            for optional in [sum(x[column] for x in lots if x.get(column) is not None)
+                             if any(x.get(column) is not None for x in lots) else None]]
+    boxes = [
+        ("族群報酬", pct(score["return"])), ("相對大盤", pct(score["relative"], " pp")),
+        ("漲 / 跌 / 平", " / ".join(str(score[n]) if score[n] is not None else "—" for n in ("up","down","flat"))),
+        ("有效成分", f'{score["valid"]} / {score["count"]}'),
+        ("區間成交額", money(score["turnover"])),
+        ("相對成交量", f"{sum(ratios)/len(ratios):.2f}×（{len(ratios)} 檔）" if ratios else "—"),
+        *[(f"站上 MA{n}", v) for n, v in zip((5,20,60), ma)],
+        *[(f"{name}淨買賣", f"{value:+,.0f} 張" if value is not None else "—")
+          for name, value in zip(("外資", "投信", "自營商"), flow)],
+    ]
+    members = sorted(group.members, key=lambda c: (c not in metrics, -(metrics.get(c,{}).get("return") or 0), c))
+    ranked = [code for code in members if code in metrics]
+    ranks = ""
+    if ranked:
+        leaders = [(label, ranked[index]) for label, index in (("領漲", 0), ("落後", -1))]
+        ranks = '<div class="im-top-stocks">' + "".join(
+            f'<a href="/web/market?code={escape(code)}" data-app-nav="1"><small>{label}</small> '
+            f'<b>{escape(catalogue.stocks[code][0])} {escape(code)}</b> '
+            f'<strong class="{tone(metrics[code]["return"])}">{pct(metrics[code]["return"])}</strong></a>'
+            for label, code in leaders) + '</div>'
+    tr = []
+    for code in members:
+        name = catalogue.stocks[code][0]
+        edge = group.members[code]
+        status = STATES[edge[0]] if edge else "大類成分"
+        source = f'<small>{escape(edge[1])}</small>' if edge and edge[1] else ""
+        if edge and edge[2].startswith("https://"):
+            source += f' <a href="{escape(edge[2])}" rel="noopener noreferrer" target="_blank">證據</a>'
+        value = metrics.get(code, {}).get("return")
+        mark = f' id="im-source-{escape(code)}" class="im-source-member"' if code == focused else ""
+        badge = '<small class="im-source-badge">來源股票</small>' if code == focused else ""
+        tr.append(f'<tr{mark}><td><a data-app-nav="1" href="/web/market?code={escape(code)}">'
+                  f'<b>{escape(name)}</b> {escape(code)}</a>{badge}</td>'
+                  f'<td>{status}{source}</td><td class="{tone(value)}">{pct(value)}</td></tr>')
+    shared = {}
+    for code in group.members:
+        for related, _, _ in catalogue.stock_tags.get(code, ()):
+            if related != key:
+                shared[related] = shared.get(related, 0) + 1
+    neighbors = "".join(f'<a data-app-nav="1" href="{escape(url(group=g, mode=options["mode"]))}">'
+                        f'#{escape(catalogue.groups[g].name)}</a>'
+                        for g in sorted(shared, key=lambda g: (-shared[g], g))[:8])
+    trajectory = history(days, eligible, options["window"], options["weight"])
+    trend = history(days, eligible, options["window"], options["weight"], points=30)
+    points = [(p["day"], p["return"], p["relative"]) for p in trend]
+    status = trajectory[-1]["quadrant"] if trajectory else None
+    title = escape(group.name)
+    card = "".join(f'<div><small>{caption}</small><strong>{value}</strong></div>' for caption, value in boxes)
+    focus_link = (f'<a class="im-source-jump" href="#im-source-{escape(focused)}">'
+                  f'<span>從個股進入</span><b>{escape(catalogue.stocks[focused][0])} {escape(focused)}</b>'
+                  '<span>查看成分 ↓</span></a>') if focused else ""
+    back = escape(url(page=page, **board_query(options)))
+    return (f'<section class="im-section im-detail"><header><div><a href="{back}" data-app-nav="1">‹ 返回熱力圖</a>'
+            f'<h2>{title}</h2><small>{escape(status or "動能資料待累積")}</small></div>'
+            f'<button type="button" class="im-fav" data-im-fav="{key}" aria-pressed="false">☆ 收藏</button></header>'
+            f'{focus_link}<div class="im-metrics">{card}</div>{ranks}</section>'
+            f'<section class="im-section"><h2>近 30 個交易日的區間績效</h2><small>紅線：族群報酬 · 藍線：相對大盤（百分點）</small>{line_chart(points)}</section>'
+            f'<section class="im-section"><h2>輪動軌跡</h2>{rotation_chart([(group.name, url(group=key), trajectory)])}</section>'
+            f'<section class="im-section"><h2>完整成分股</h2><table class="im-table"><thead><tr><th>股票</th><th>關聯狀態</th><th>區間漲跌</th></tr></thead>'
+            f'<tbody>{"".join(tr)}</tbody></table></section>'
+            f'<section class="im-section"><h2>相關概念</h2><div class="im-related">{neighbors or "—"}</div></section>')
+
+
+def parse_options(args):
+    values = {"kind": ("industry", "concept"), "mode": ("candidate", "verified"),
+              "weight": ("equal", "cap"), "sort": tuple(LABELS)}
+    options = {key: args.get(key) if args.get(key) in valid else valid[0] for key, valid in values.items()}
+    try:
+        n = int(args.get("days", 1))
+        page = max(1, int(args.get("page", 1)))
+    except (TypeError, ValueError):
+        n, page = 1, 1
+    options["window"] = n if n in WINDOWS else 1
+    options["query"] = str(args.get("q", ""))[:64].strip().casefold()
+    return options, page
+
+
+def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_confirmed=False):
+    options, page = parse_options(args)
+    key = args.get("group", "")
+    if key not in catalogue.groups:
+        key = ""
+    if key:
+        options["kind"] = catalogue.groups[key].kind
+    last_day = days[-1]["day"] if days else None
+    covered = len(set(days[-1]["quotes"]).intersection(catalogue.stocks)) if days else 0
+    stamp = escape(updated or "尚未同步")
+    delay = "已達最近收盤日" if last_day and last_day == expected else "等待完整收盤資料"
+    body = details(catalogue, days, key, options, inst, page, args.get("focus", "")) if key else home(catalogue, days, options, page)
+    controls_html = controls(args, **options, group=key)
+    is_live = bool(days and days[-1].get("intraday"))
+    style = "盤中共享快取" if is_live else "收盤"
+    if is_live:
+        delay = "只計入三分鐘內有成交的快取樣本"
+    update = f'{escape(last_day or "—")} {style} · 有效行情 {covered:,}/{len(catalogue.stocks):,} 檔'
+    favs = '<section class="im-rail"><b>收藏</b><div data-im-favorites>尚未收藏族群</div></section>' if not key else ""
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=3">'
+            f'<div id="industry-map" class="im-wrap"><section class="im-hero">'
+            f'<div class="im-eyebrow">TAIWAN MARKET MAP</div><h1>產業地圖</h1>'
+            f'<p>{update}</p><small>{escape(delay)} · 更新 {stamp}</small></section>'
+            f'<div class="im-roster">{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
+            f' · {len(catalogue.pending)} 檔待補題材</div>{controls_html}{favs}{body}'
+            '<details class="im-method"><summary>計算方式與資料說明</summary>'
+            '<p>個股區間報酬＝每日交易所參考漲跌幅連乘。採除權息調整參考價，未另外加入或再投資現金股息。'
+            '等權是有效個股區間報酬平均。市值加權用區間前一交易日之收盤價 × 當日可得已發行股數。'
+            '停牌、缺價、新上市未滿區間及缺市值權重，均排除並顯示樣本數。</p>'
+            '<p>相對強度＝族群區間報酬 − 同期間加權指數報酬。動能＝當日相對強度 − 前一交易日相對強度。'
+            '軌跡以本版成分回看，同一股票在同族群只計一次。待驗證題材僅供查詢。成交額、相對量及法人淨買賣分項顯示。</p></details></div>')
+
+
+def line_text(catalogue, days, message, base_url):
+    raw = message.strip()
+    query = raw[1:] if raw.startswith("#") else raw.removeprefix("概念股").strip()
+    if raw.startswith(("#", "概念股")):
+        options = dict(mode="candidate", kind="concept", window=1, weight="equal", sort="return", query=query.casefold())
+        items = board(catalogue, days, **options)
+        exact = next((item for item in items if item[1].name.casefold() == query.casefold()), None)
+        if exact:
+            key, group, row = exact
+            codes = list(group.members)[:8]
+            return (f'#{group.name}｜{row["count"]} 檔初步或已驗證成分\n'
+                    f'{pct(row["return"])}｜有效 {row["valid"]} 檔\n'
+                    + "、".join(f'{catalogue.stocks[c][0]} {c}' for c in codes) +
+                    f'\n{base_url}{url(group=key, mode="candidate")}')
+        return ("題材搜尋：" + (query or "請輸入名稱，例如 #儲能系統") + "\n"
+                + "\n".join(g.name for _, g, _ in items[:8]) + f'\n{base_url}{url(kind="concept", q=query)}')
+    groups = board(catalogue, days, mode="candidate", kind="industry", window=1,
+                   weight="equal", sort="return", query="")
+    label = days[-1]["day"] if days else "等待收盤快照"
+    if raw in ("產業轉強", "產業轉弱"):
+        wanted = raw[-2:]
+        candidates = []
+        for key, group, info in groups:
+            trail = history(days, catalogue.codes([key], "candidate"), 1, "equal")
+            latest = trail[-1] if trail else {}
+            previous = trail[-2] if len(trail) > 1 else {}
+            momentum, before = latest.get("momentum"), previous.get("momentum")
+            if momentum is None or before is None:
+                continue
+            if (wanted == "轉強" and before <= 0 < momentum) or (wanted == "轉弱" and before >= 0 > momentum):
+                candidates.append((group.name, momentum))
+        candidates.sort(key=lambda row: -abs(row[1]))
+        lines = [f'{name} {pct(value, " pp")}' for name, value in candidates[:6]]
+    else:
+        eligible = [(g.name, row["return"]) for _, g, row in groups if row["return"] is not None]
+        lines = [f'{name} {pct(value)}' for name, value in eligible[:5]]
+        if len(eligible) > 5:
+            lines += ["— 後段 —"] + [f'{name} {pct(value)}' for name, value in eligible[-5:]]
+    return f'{raw}｜{label}\n' + ("\n".join(lines) or "尚無符合條件的資料。") + f'\n{base_url}{PATH}'

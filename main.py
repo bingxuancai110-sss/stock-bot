@@ -4489,7 +4489,7 @@ def preserve_web_token(markup):
 
 
 _web_preload_lock = threading.Lock()
-WEB_PRELOAD_PATHS = {"/web/positions", "/web/market", "/web/leaderboard", "/web/us-rotation", "/web/more", "/web/workbench"}
+WEB_PRELOAD_PATHS = {"/web/positions", "/web/market", "/web/leaderboard", "/web/more", "/web/workbench"}
 
 
 def _is_web_preload():
@@ -4572,7 +4572,7 @@ def web_login_required(view):
             "/web/compare": ("比較", "compare", ["正在讀取自選清單…", "正在抓報價與估值…", "正在整理對照表…"], False),
             "/web/settings": ("設定", "settings", ["正在讀取設定…", "正在整理你的偏好…"], False),
             "/web/more": ("更多", "more", ["正在讀取功能清單…", "正在整理可用功能…"], False),
-            "/web/us-rotation": ("美股輪動", "us_rotation", ["正在讀取產業快照…", "正在整理相對強度…"], False),
+            "/web/us-rotation": ("美股輪動", "more", ["正在讀取產業快照…", "正在整理相對強度…"], False),
             "/web/watchlist": ("自選股", "watchlist", ["正在讀取自選股…", "正在整理行情…", "正在完成自選股頁面…"], False),
             "/web/leaderboard/history": ("排行榜歷史", "leaderboard", ["正在讀取歷史排名…", "正在整理賽季資料…"], False),
             "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股快照…", "正在整理走勢資料…"], False),
@@ -11203,6 +11203,7 @@ RADAR_LIGHT_SCAN_RESERVE_MB = 40  # bounded single-process scans; rechecked betw
 # substantially more headroom than the lightweight Radar cache refresh so its
 # deep-history batches cannot push the 512 MiB web instance into an OOM restart.
 SHORT_TERM_SCAN_RESERVE_MB = 192
+SHORT_TERM_SCAN_ENABLED = os.environ.get("SHORT_TERM_SCAN_ENABLED") == "1"
 
 
 def _reclaim_market_scan_memory():
@@ -16549,6 +16550,16 @@ def _parse_official_close_trade_date(value):
         return None
 
 
+def _archive_industry_close(market, day, rows, benchmark):
+    try:
+        store = globals().get("_industry_map_store")
+        if store:
+            eligible = store.roster if store.roster_day and store.roster_day <= day else {}
+            store.archive(market, day, rows, benchmark, eligible)
+    except Exception as exc:
+        print("產業地圖保存暫緩：" + type(exc).__name__, flush=True)
+
+
 def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
     """Load same-day official closing quotes from TWSE/TPEx only after market close."""
     current = now or taiwan_now()
@@ -16564,7 +16575,8 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
                          attempt_snapshot_checked_day=None, attempt_marker_checked_day=None)
         if wanted and wanted.issubset(state.get("quotes") or {}):
             return {code: dict(state["quotes"][code]) for code in wanted}
-        if not wanted and market == "twse" and state.get("taiex"):
+        if (not wanted and market == "twse" and state.get("taiex")
+                and requested_codes is not None):
             return {}
         if state.get("attempt_snapshot_checked_day") != day:
             try:
@@ -16578,7 +16590,7 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
                     if isinstance(saved_payload.get("taiex"), dict):
                         state["taiex"] = dict(saved_payload["taiex"])
                     if (wanted and wanted.issubset(state["quotes"])) or (not wanted and
-                            (market == "tpex" or state.get("taiex"))):
+                            (market == "tpex" or state.get("taiex"))) and requested_codes is not None:
                         state["attempt_snapshot_checked_day"] = day
                         return {code: dict(state["quotes"][code]) for code in wanted} if wanted else {}
             except Exception as exc:
@@ -16605,6 +16617,7 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
         try:
             headers = {"User-Agent": "Mozilla/5.0", "Accept-Language": "zh-TW,zh;q=0.9"}
             quotes = {}
+            market_rows = {}
             taiex = None
             if market == "twse":
                 response = requests.get(
@@ -16645,8 +16658,6 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
                         if len(row) <= max(ci, pi, di, si):
                             continue
                         code = str(row[ci] or "").strip()
-                        if requested_codes is not None and code not in wanted:
-                            continue
                         close = _taiex_live_number(row[pi])
                         change = _taiex_live_number(row[di])
                         sign_text = re.sub(r"<[^>]*>", "", str(row[si] or "")).strip()
@@ -16656,15 +16667,17 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
                         previous = close - change
                         if previous <= 0:
                             continue
-                        quotes[code] = {"close": close, "previous_close": previous,
+                        market_rows[code] = {"close": close, "previous_close": previous,
                                         "pct": change / previous * 100,
                                         "close_date": day, "close_time": "13:30",
                                         "updated_at": f"{current.date().isoformat()} 13:30",
                                         "quote_updated_at": current.isoformat(), "fetched_at": current.isoformat(),
                                         "trade_at": f"{current.date().isoformat()} 13:30:00",
                                         "has_live_trade_price": True, "close_is_final": True,
+                                        "volume": _taiex_live_number(row[fields.index("成交股數")]) if "成交股數" in fields and len(row) > fields.index("成交股數") else None,
+                                        "turnover": _taiex_live_number(row[fields.index("成交金額")]) if "成交金額" in fields and len(row) > fields.index("成交金額") else None,
                                         "source": "TWSE MI_INDEX 官方正式收盤"}
-                if not quotes and (wanted or not taiex):
+                if not market_rows and (wanted or not taiex):
                     raise ValueError("TWSE MI_INDEX 未提供可用個股收盤價")
             else:
                 response = requests.get(
@@ -16685,8 +16698,6 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
                         if len(row) <= max(ci, pi, di):
                             continue
                         code = str(row[ci] or "").strip()
-                        if requested_codes is not None and code not in wanted:
-                            continue
                         close = _taiex_live_number(row[pi])
                         change = _taiex_live_number(row[di])
                         if not code or not close or close <= 0 or change is None:
@@ -16694,16 +16705,23 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
                         previous = close - change
                         if previous <= 0:
                             continue
-                        quotes[code] = {"close": close, "previous_close": previous,
+                        market_rows[code] = {"close": close, "previous_close": previous,
                                         "pct": change / previous * 100,
                                         "close_date": day, "close_time": "13:30",
                                         "updated_at": f"{current.date().isoformat()} 13:30",
                                         "quote_updated_at": current.isoformat(), "fetched_at": current.isoformat(),
                                         "trade_at": f"{current.date().isoformat()} 13:30:00",
                                         "has_live_trade_price": True, "close_is_final": True,
+                                        "volume": _taiex_live_number(row[fields.index("成交股數")]) if "成交股數" in fields and len(row) > fields.index("成交股數") else None,
+                                        "turnover": _taiex_live_number(row[fields.index("成交金額(元)")]) if "成交金額(元)" in fields and len(row) > fields.index("成交金額(元)") else None,
+                                        "issued_shares": _taiex_live_number(row[fields.index("發行股數")]) if "發行股數" in fields and len(row) > fields.index("發行股數") else None,
                                         "source": "TPEx 官方日收盤"}
-                if wanted and not quotes:
+                if wanted and not market_rows:
                     raise ValueError("TPEx 官方收盤資料尚無今日行情")
+            quotes = {code: item for code, item in market_rows.items()
+                      if requested_codes is None or code in wanted}
+            if not market_rows and (market == "tpex" or not taiex):
+                raise ValueError("交易所未提供可用收盤資料")
             state["quotes"].update(quotes)
             if taiex:
                 state["taiex"] = taiex
@@ -16715,6 +16733,7 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
                     snapshot_key, {"day": day, "quotes": state["quotes"], "taiex": state.get("taiex")},
                     data_date=current.date(), source_meta={"source": market.upper() + " official daily close", "day": day})
                 _delete_shared_data_snapshot(attempt_key)
+                _archive_industry_close(market, current.date().isoformat(), market_rows, (taiex or {}).get("pct"))
             except Exception as exc:
                 print("⚠️ 保存官方盤後行情快照失敗 %s：%s" % (market, type(exc).__name__), flush=True)
             return {code: dict(state["quotes"][code]) for code in wanted if code in state["quotes"]} if wanted else {}
@@ -21733,6 +21752,10 @@ def _do_daily_snapshot(core_only_recovery=False):
         except Exception as exc:
             print(f"❌ 產業近期表現快照失敗: {exc}")
             ind_perf_saved = 0
+        try:
+            _record_industry_market_close()
+        except Exception as exc:
+            print("產業地圖盤後更新暫緩：" + type(exc).__name__, flush=True)
         _job_mark_progress(job_name, "watchlist", 0, 0)
         progress = {"stage": "watchlist", "index": 0, "total": 0}
         current_stage = "watchlist"
@@ -23279,6 +23302,7 @@ def build_menu_flex(is_admin_user=False):
         ("市場動態", "#3A6EA5", "#E8EFF7", [
             ("盤前", "美股、殖利率、VIX 與自選摘要"),
             ("解盤", "盤後大盤與三大法人資金"),
+            ("產業地圖", "台股族群強弱與概念標籤"),
         ]),
         ("網頁版", "#6B4E9E", "#EFEAF7", [
             ("網頁", "組合分析、交易紀錄、選股成效"),
@@ -26996,7 +27020,7 @@ def render_page(title, body, nav_active=None, user_name=None):
     """所有網頁共用的外框。用字串組裝就好，這個規模不需要模板引擎。"""
     # 盤前是獨立頁面，不能因為底部沒有專屬分頁就誤亮「今日」。
     active_nav = nav_active
-    primary_nav_keys = {"portfolio", "market", "positions", "screener", "leaderboard", "us_rotation"}
+    primary_nav_keys = {"portfolio", "market", "positions", "screener", "leaderboard", "industry_map"}
     more_on = bool(active_nav and active_nav not in primary_nav_keys)
     nav_items = [
         ("/web/portfolio", "今日", "portfolio", "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"),
@@ -27004,7 +27028,7 @@ def render_page(title, body, nav_active=None, user_name=None):
         ("/web/positions", "持股", "positions", "M4 5h16v14H4zM8 9h8M8 13h5"),
         ("/web/workbench", "選股", "screener", "M10.8 18a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4zM16 16l5 5"),
         ("/web/leaderboard", "排行榜", "leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20"),
-        ("/web/us-rotation", "美股輪動", "us_rotation", "M4 18l5-5 4 3 7-9M15 7h5v5"),
+        ("/web/industry-map", "產業地圖", "industry_map", "M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"),
     ]
 
     def nav_link(href, label, key, icon_path):
@@ -28796,13 +28820,14 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
 <script defer src="/static/ui-feedback.js?v=20261125-2"></script>
 <script defer src="/static/app-experience.js?v=20261125-4"></script>
 <link rel="stylesheet" href="/static/short-term.css?v=20261126-8">
-<script defer src="/static/short-term.js?v=20261127-4"></script>
+{('<script defer src="/static/short-term.js?v=20261127-4"></script>' if SHORT_TERM_SCAN_ENABLED else '')}
 <script defer src="/static/notification-center.js?v=4"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261127-3">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
+<script defer src="/static/industry-map.js?v=3"></script>
 <script defer src="/static/position-allocation.js?v=20261126-3"></script>
 <script defer src="/static/fugle-live.js?v=20261126-1"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -29092,7 +29117,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
   setInterval(preloadNotifications, 60000);
   var preloadTargets = {{
     '/web/positions': 'id="portfolio-v2"', '/web/market': 'id="market-page"',
-    '/web/leaderboard': 'id="rankTabs"', '/web/us-rotation': 'id="us-radar"',
+    '/web/leaderboard': 'id="rankTabs"',
     '/web/more': 'class="more-hero"', '/web/workbench': 'id="stockbot-workbench"'
   }};
   function appViewKey(href) {{
@@ -29106,13 +29131,13 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
     '/web/portfolio':'portfolio','/web/positions':'positions','/web/workbench':'screener',
     '/web/leaderboard':'leaderboard','/web/trades':'trades','/web/compare':'compare',
     '/web/settings':'settings','/web/more':'more','/web/chips':'screener','/web/etf':'more','/web/watchlist':'watchlist',
-    '/web/market':'market','/web/us-rotation':'us_rotation','/web/notifications':'notifications'
+    '/web/market':'market','/web/industry-map':'industry_map','/web/us-rotation':'more','/web/notifications':'notifications'
   }};
   var appTitles = {{
     '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股',
     '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/compare':'比較',
     '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人','/web/etf':'ETF 專區','/web/watchlist':'名單儀表板',
-    '/web/market':'看盤','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股研究','/web/notifications':'通知台'
+    '/web/market':'看盤','/web/industry-map':'產業地圖','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股研究','/web/notifications':'通知台'
   }};
   // 賣出後走勢：定義在殼層而不是片段裡。
   // 片段內的腳本標籤在這個環境不會執行（實測過三版都沒用）。
@@ -29286,7 +29311,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
 
   function preloadDataPath(path) {{
     if (path === '/web/workbench') return '/web/api/workbench/source?source=' + encodeURIComponent('黑馬');
-    if (path === '/web/us-rotation') return '/web/api/us-rotation';
+
     return '';
   }}
 
@@ -32352,7 +32377,7 @@ def web_notifications(uid):
     finally:
         if conn is not None:
             release_db_connection(conn)
-    if "short" in allowed:
+    if "short" in allowed and SHORT_TERM_SCAN_ENABLED:
         try:
             recovered, history_ready = recover_short_history(
                 lambda: _short_term_snapshot_store.load(KEY, max_age_seconds=14 * 86400),
@@ -32922,7 +32947,7 @@ def web_positions(uid):
         if succeeded is None:
             succeeded = str(message or "").lstrip().startswith("✅")
         body = (
-            '<link rel="stylesheet" href="/static/portfolio-v2.css?v=20261105-4">'
+            '<link rel="stylesheet" href="/static/portfolio-v2.css?v=20261129-1">'
             f'<section class="p2-trade-result {"waiting" if pending else "success" if succeeded else "error"}" role="status">'
             f'<span class="p2-result-mark" aria-hidden="true">{"…" if pending else "✓" if succeeded else "!"}</span>'
             f'<h2>{"結果待確認" if pending else "記帳完成" if succeeded else "操作未完成"}</h2>'
@@ -33365,6 +33390,7 @@ def web_positions(uid):
       <span class="{day_cls}{' is-limit-board' if limit_state in ('up', 'down') else ''}" data-position-pct="1" data-limit-state="{limit_state or ''}" data-limit-known="{'1' if limit_known else '0'}" data-limit-label="{'漲停' if limit_state == 'up' else '跌停' if limit_state == 'down' else ''}">{price['pct']:+.2f}%</span><em class="p2-list-return {net_cls}" data-position-net-pct data-home-sensitive>{net_pct_text}</em>
     </div>
   </div>
+  {_industry_stock_tags(str(p["code"]), compact=True)}
   <div class="position-card-primary">
     <div><small>今日損益</small><b class="{day_cls}" data-position-day-pl="1" data-home-sensitive>{day_pl:+,.0f}</b></div>
     <div><small>市值</small><b data-position-value data-home-sensitive>{value:,.0f}</b></div>
@@ -33414,6 +33440,7 @@ def web_positions(uid):
     <div class="position-card-title"><span class="position-card-code">{html.escape(str(p['code']))}</span><div><h3>{html.escape(str(p['code']))}</h3><small><span data-home-sensitive>{p['shares']:,} 股</span> · 查無行情</small></div></div>
     <div class="position-card-price"><b data-position-price="1">—</b><span class="flat" data-position-pct="1">—</span></div>
   </div>
+  {_industry_stock_tags(str(p["code"]), compact=True)}
   <div class="position-card-primary">
     <div><small>成本／股</small><b data-home-sensitive>{p['cost']:,.2f}</b></div>
     <div><small>市值</small><b>—</b></div>
@@ -33628,7 +33655,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     _p2_history_html = "".join(_p2_history_rows) or '<li class="p2-empty">目前沒有可辨識的已出清持股紀錄。</li>'
 
     body = f"""
-<link rel="stylesheet" href="/static/portfolio-v2.css?v=20261105-4">
+<link rel="stylesheet" href="/static/portfolio-v2.css?v=20261129-1">
 <div id="portfolio-v2">
 {holding_card_css}
 {f'<div class="msg">{msg}</div>' if msg else ''}
@@ -41426,6 +41453,7 @@ def web_market(uid):
     }}
 </style><main class="market-page" id="market-page"><header class="market-welcome"><span class="market-eyebrow">TAIWAN STOCK BOT / MARKET</span><div style="display:flex;align-items:center;justify-content:space-between"><h2>個股看盤</h2></div></header>{search}
     <section class="market-quote-head"><div class="market-name-block"><h3>{html.escape(name)} <small>{html.escape(code)}</small></h3><small>{change_notice}・{html.escape(latest_text)}</small></div><div class="market-current">{price_text}<small class="{change_cls}">{html.escape(change_text)}</small></div></section>
+    {_industry_stock_tags(code)}
     <section class="market-chart-card" aria-label="互動 K 線圖"><div class="market-fullscreen-head"><span>{html.escape(name)}　{html.escape(code)}・{ {'day':'日','week':'週','year':'年'}[period] } K 線</span><button type="button" class="market-fullscreen-close" id="market-fullscreen-close" hidden aria-label="關閉全螢幕圖表">完成</button></div><div class="market-chart-toolbar"><button class="market-theme-toggle" id="market-theme-toggle" type="button">深色模式</button><div class="market-ma-toggles" role="group" aria-label="移動平均線"><button type="button" data-ma-toggle="5" aria-pressed="true">MA5</button><button type="button" data-ma-toggle="20" aria-pressed="true">MA20</button><button type="button" data-ma-toggle="60" aria-pressed="false">MA60</button></div><small class="market-data-note">{ {'day':'日','week':'週','year':'年'}[period] }線・{'近 3 個月・' if period == 'day' else ''}紅漲綠跌</small><div class="market-zoom-tools" role="group" aria-label="圖表縮放"><button type="button" data-chart-zoom="in" aria-label="放大圖表">＋</button><button type="button" data-chart-zoom="out" aria-label="縮小圖表">－</button><button type="button" data-chart-zoom="reset">重設</button></div><button type="button" class="market-fullscreen-button" id="market-fullscreen-open" aria-pressed="false" aria-label="全螢幕檢視 K 線圖">全螢幕</button></div><nav class="market-ranges" aria-label="K線週期">{period_tabs}</nav><div class="market-draw-tools" aria-label="圖表標線工具"><button type="button" data-draw-mode="horizontal">＋水平線</button><button type="button" data-draw-mode="trendline">╱趨勢線</button><button type="button" data-draw-mode="move">↔ 移動</button><button type="button" id="market-delete-drawing">刪除選取</button><span class="market-drawing-status" id="market-drawing-status">藍色為我的標線；支撐壓力為參考</span></div>
     <div class="market-ohlc" id="market-ohlc"><span class="date" data-field="date">{html.escape(latest_text)}</span><span>開 <b data-field="open">—</b></span><span>高 <b data-field="high">—</b></span><span>低 <b data-field="low">—</b></span><span>收 <b data-field="close">—</b></span><span>量 <b data-field="volume">—</b></span></div>{chart_svg}
     <div class="market-under-chart"><span>拖動圖表查看 OHLC 與成交量・{html.escape(auto_level_note)}</span><span>資料來源：Yahoo Finance</span></div></section>
@@ -41676,7 +41704,7 @@ def web_stock_analysis(uid):
         .sa-wrap ul{{padding-left:19px;margin:0;color:#758176;font-size:12px;line-height:1.9}}.sa-wrap li::marker{{color:#829a7e}}.sa-wrap .sa-note{{margin-bottom:16px}}
         @media(max-width:680px){{.sa-hero{{padding:18px 16px 16px;border-radius:19px;margin-top:8px}}.sa-top{{display:block}}.sa-back{{display:inline-flex;margin-top:13px}}.sa-hero h1{{font-size:24px}}.sa-price-row{{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:16px}}.sa-price-row>div:first-child{{grid-column:1/-1}}.sa-price-row>div{{padding:11px;border-radius:13px}}.sa-price-row strong{{font-size:29px}}.sa-price-row b{{font-size:15px}}.sa-grid{{grid-template-columns:1fr;gap:0}}.sa-card{{padding:15px;border-radius:16px;margin-bottom:12px}}.sa-card h2{{font-size:16px;margin-bottom:13px}}.sa-metric{{padding:11px;border-radius:12px}}.sa-metric b{{font-size:15px}}.sa-source{{font-size:10px}}}}
         </style>
-        <div class="sa-wrap"><section class="sa-hero"><div class="sa-top"><div><div class="sa-kicker">STOCK ANALYSIS / 個股研究</div><h1>{html.escape(name)} <small>{html.escape(code)}</small></h1><p>{html.escape(industry_name(industry) if industry else "產業分類待確認")} · 基本面、籌碼與技術面</p></div><a class="sa-back" href="/web/portfolio">← 返回持股總覽</a></div>
+        <div class="sa-wrap"><section class="sa-hero"><div class="sa-top"><div><div class="sa-kicker">STOCK ANALYSIS / 個股研究</div><h1>{html.escape(name)} <small>{html.escape(code)}</small></h1><p>{html.escape(industry_name(industry) if industry else "產業分類待確認")} · 基本面、籌碼與技術面</p>{_industry_stock_tags(code)}</div><a class="sa-back" href="/web/portfolio">← 返回持股總覽</a></div>
         <div class="sa-price-row"><div><span>最新可用價格</span><strong>{fmt(price)}</strong><b style="color:{'#b5443c' if (pct or 0)>0 else '#26734e' if (pct or 0)<0 else '#526458'}">{html.escape(change)}</b></div><div><span>當日高</span><b>{fmt(stock.get("high"))}</b></div><div><span>當日低</span><b>{fmt(stock.get("low"))}</b></div><div><span>成交量</span><b>{fmt(stock.get("volume"),0)}</b></div></div>
         <div class="sa-source">資料來源：{html.escape(source)} · 資料時間：{html.escape(update_at)} · 缺值不以推測補上</div></section>
         <div class="sa-grid">{card("我的持股",personal)}{card("五大因子評分",score_html)}</div>
@@ -48091,6 +48119,8 @@ def _check_market_freshness(now):
     if not (intraday or closing) or not is_twse_trading_day(today):
         return {"state": "outside_session"}
     if intraday:
+        if not SHORT_TERM_SCAN_ENABLED:
+            return {"state": "paused", "target": "short_term", "date": today.isoformat()}
         status = _short_term_service.monitor_intraday()
         return dict(status, target="short_term", date=today.isoformat())
     if closing:
@@ -48151,7 +48181,7 @@ def _market_monitor_tick():
     try:
         status = _run_market_monitor()
         now = taiwan_now()
-        if (now.hour >= 17 or ((now.hour, now.minute) >= (14, 20) and status.get("target") == "leaderboard"
+        if SHORT_TERM_SCAN_ENABLED and (now.hour >= 17 or ((now.hour, now.minute) >= (14, 20) and status.get("target") == "leaderboard"
                                 and status["state"] == "fresh")) and is_twse_trading_day(now.date()):
             interval = 120
             _short_term_service.trigger = "收盤自動續掃"
@@ -48176,9 +48206,11 @@ def cron_short_term_live():
     if request.method == "POST" and request.headers.get("X-Stockbot-Monitor") == "1":
         status = _run_market_monitor()
         if status["state"] != "outside_session" or taiwan_now().hour < 14:
-            if status.get("target") == "leaderboard" and status["state"] == "fresh" and taiwan_now().hour >= 14:
+            if SHORT_TERM_SCAN_ENABLED and status.get("target") == "leaderboard" and status["state"] == "fresh" and taiwan_now().hour >= 14:
                 _short_term_service.payload(schedule=True, quote_only=True)
             return jsonify(ok=status["state"] not in {"stalled", "unavailable"}, monitor=status)
+    if not SHORT_TERM_SCAN_ENABLED:
+        return jsonify(ok=True, state="paused", building=False, complete=False, note="短線掃描暫停")
     service = globals().get("_short_term_service")
     if service is None:
         return jsonify(ok=False, state="unavailable"), 503
@@ -50250,7 +50282,7 @@ def render_workbench_body(initial_tab=""):
   <div class="wb-pulse" id="wb-pulse"><span>資料狀態</span><b>快照優先</b><i></i><i></i><em>先看已保存資料；個股與 ETF 分開比較，不混在同一榜單。</em></div>
   <div class="wb-asset-tabs" id="wb-asset-tabs" aria-label="工作台專區"><button type="button" class="on" data-asset="stock">個股</button><button type="button" data-asset="etf">ETF 專區</button><button type="button" data-asset="lab">🧪 策略研究</button></div>
   <div class="wb-tabs" id="wb-tabs" aria-label="選股資料來源"></div>
-  <section id="wb-short-term" hidden aria-label="短線交易計畫"></section>
+  <section id="wb-short-term" hidden aria-label="短線交易計畫">{'' if SHORT_TERM_SCAN_ENABLED else '<div class="wb-empty"><b>短線暫停更新</b><small>先前已保存的通知可在通知台查看。</small></div>'}</section>
   <div class="wb-tools"><label><span>⌕</span><input id="wb-search" placeholder="搜尋代號、名稱或產業" autocomplete="off"></label><button type="button" id="wb-filter">篩選條件</button><button type="button" id="wb-refresh">重新整理</button></div>
   <div class="wb-filter-panel" id="wb-filter-panel" hidden><div><b>當日漲跌</b><button type="button" data-dir="all" class="on">不限</button><button type="button" data-dir="up">上漲</button><button type="button" data-dir="down">下跌</button></div></div><div class="wb-mobile-sort" id="wb-mobile-sort" aria-label="排序方式"><span>排序</span><button type="button" data-sort="score" class="on">分數</button><button type="button" data-sort="change_pct">漲跌</button><button type="button" data-sort="institutional_lots">法人</button></div>
   <div class="wb-meta"><span id="wb-count">正在讀取…</span><span id="wb-note"></span></div>
@@ -54899,6 +54931,17 @@ def handle_message(event):
     text_upper = text.upper()
     pure_code = normalize_code(text)  # 保留主動式ETF的英文尾碼，如 00981A
 
+    if text in ("產業地圖", "產業排行", "產業轉強", "產業轉弱", "概念股") or text.startswith("概念股 ") or (text.startswith("#") and len(text) <= 65):
+        allowed, _ = rate_limit_ok(user_id, "normal")
+        if allowed:
+            from industry_map_ui import line_text
+            catalogue, days, _, _, _ = _industry_map_store.snapshot()
+            reply = line_text(catalogue, days, text, public_web_base_url())
+        else:
+            reply = "請稍後再查詢產業地圖。"
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply))
+        return
+
     if text in ("名單", "使用者名單", "使用者", "VIP", "月線提醒管理", "月線提醒測試", "名單詳情"):
         if text == "名單詳情" and is_admin(user_id) and getattr(event.source, "type", "") == "user":
             payload = {"type": "text", "text": build_admin_user_list_report(status="all", limit=10)}
@@ -55870,6 +55913,126 @@ def _short_term_display_quotes(codes, stock_meta, intraday, scan=False):
     return result
 
 
+from industry_map_store import IndustryStore
+_industry_map_store = IndustryStore(
+    lambda: _taiex_reduction_connect(connect_timeout=4), lambda conn: conn.close(),
+    is_twse_trading_day, safe=_background_work_memory_safe)
+
+
+def _industry_expected_close(now=None):
+    now = now or taiwan_now()
+    day = now.date() if _taiwan_post_close(now) else now.date() - timedelta(days=1)
+    for _ in range(20):
+        if is_twse_trading_day(day):
+            return day.isoformat()
+        day -= timedelta(days=1)
+    return ""
+
+
+def _record_industry_market_close():
+    """Use the existing daily snapshot slot and its single shared exchange feeds."""
+    if not _background_work_memory_safe(reserve_mb=80):
+        return
+    now = taiwan_now()
+    store = _industry_map_store
+    if store.roster_day is None:
+        store.snapshot()
+    if not store.roster_day or (now.date() - date.fromisoformat(store.roster_day)).days >= 7:
+        try:
+            _refresh_industry_roster()
+        except Exception as exc:
+            print("產業地圖官方名冊暫緩：" + type(exc).__name__, flush=True)
+    for market in ("twse", "tpex"):
+        if store.written.get(market) != now.date().isoformat():
+            _fetch_official_daily_close_market(market, now=now, requested_codes=None)
+
+
+def _refresh_industry_roster():
+    from industry_map import ROSTER_KEY
+    endpoints = (("上市", f"{TWSE_BASE}/opendata/t187ap03_L"),
+                 ("上櫃", f"{TPEX_BASE}/mopsfin_t187ap03_O"))
+    responses = fetch_json_bulk([endpoint for _, endpoint in endpoints])
+    roster = {}
+    for market, endpoint in endpoints:
+        entries = {}
+        for row in responses.get(endpoint) or []:
+            code = _pick(row, "公司代號", "SecuritiesCompanyCode")
+            if not re.fullmatch(r"[1-9]\d{3}", code) or code.startswith("91"):
+                continue
+            names = ("公司簡稱", "CompanyAbbreviation", "公司名稱", "CompanyName")
+            value = _pick(row, "已發行普通股數或TDR原股發行股數", "OrdinaryShares",
+                          "IssuedCommonShares", "NumberOfSharesIssued", "已發行普通股數")
+            shares = int(value.replace(",", "")) if value.replace(",", "").isdigit() else None
+            industry = _pick(row, "產業別", "SecuritiesIndustryCode")
+            entries[code] = [_pick(row, *names) or code, market,
+                             industry_name(industry) if industry else "其他", shares]
+        if len(entries) < (800 if market == "上市" else 650) or entries.keys() & roster.keys():
+            return
+        roster.update(entries)
+    day = taiwan_today().isoformat()
+    _industry_map_store.write(ROSTER_KEY, day, roster, replace=True)
+    _industry_map_store.roster_day, _industry_map_store.roster = day, roster
+
+
+def _industry_live_overlay(days, now):
+    from industry_map import number
+    if not _is_taiwan_intraday_window(now) or not is_twse_trading_day(now.date()):
+        return days, None
+    session = now.date().isoformat()
+    expected = _industry_expected_close(now)
+    if not days or days[-1]["day"] != expected or _TWSE_MIS_CACHE.get("day") != session:
+        return days, None
+    with _realtime_cache_lock:
+        cached = dict(_TWSE_MIS_CACHE.get("data") or {})
+    current = {}
+    timestamps = []
+    for code, quote_row in cached.items():
+        if (str(quote_row.get("close_date") or "").replace("-", "") != session.replace("-", "")
+                or not quote_row.get("has_live_trade_price") or quote_row.get("close_is_final")):
+            continue
+        try:
+            stamp = datetime.strptime(quote_row["trade_at"], "%Y%m%d %H:%M:%S").replace(tzinfo=TW_TZ)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not 0 <= (now - stamp).total_seconds() <= 180:
+            continue
+        px, change = number(quote_row.get("close")), number(quote_row.get("pct"))
+        if px is not None and px > 0 and change is not None and change > -100:
+            current[code] = [change, px, number(quote_row.get("volume")), None, None]
+            timestamps.append(stamp)
+    if not current:
+        return days, None
+    with _realtime_cache_lock:
+        index_cache = dict(_taiex_intraday_cache)
+    benchmark = number((index_cache.get("data") or {}).get("pct")) if (
+        index_cache.get("day") in (session, session.replace("-", "")) and
+        0 <= time.time() - float(index_cache.get("at") or 0) <= 180) else None
+    return days + [dict(day=session, quotes=current, benchmark=benchmark, intraday=True)], max(timestamps)
+
+
+@app.get("/web/industry-map")
+@web_login_required
+def web_industry_map(uid):
+    from industry_map_ui import render
+    catalogue, days, inst, updated, roster_confirmed = _industry_map_store.snapshot()
+    now = taiwan_now()
+    days, live_at = _industry_live_overlay(days, now)
+    if live_at:
+        inst, updated = {}, live_at
+    return respond_page("產業地圖", render(
+        catalogue, days, inst, request.args,
+        expected=now.date().isoformat() if live_at else _industry_expected_close(now),
+        updated=as_taiwan_datetime(updated).strftime("%m/%d %H:%M") if updated else None,
+        roster_confirmed=roster_confirmed), "industry_map")
+
+
+def _industry_stock_tags(code, *, compact=False):
+    from industry_map import base_catalogue
+    from industry_map_ui import tag_links
+    cached = _industry_map_store.cached
+    return tag_links(cached[0] if cached else base_catalogue(), code, compact=compact)
+
+
 from notification_center import save_short_events
 from short_term import ShortTermService, create_blueprint as create_short_term_blueprint, market_suffix as short_term_market_suffix
 _short_term_snapshot_store = _taiex_reduction_store(short_term=True)
@@ -55890,7 +56053,7 @@ _short_term_service = ShortTermService(
         codes, rng="3mo", force_refresh=True, market_map=markets,
         include_history=True, cache_result=False, workers=2),
     category=lambda code, industry: stock_category(code, {code: industry}),
-    equity=lambda code: bool(re.fullmatch(r"[1-9]\d{3}", code)) and not is_etf(code))
+    equity=lambda code: bool(re.fullmatch(r"[1-9]\d{3}", code)) and not is_etf(code)) if SHORT_TERM_SCAN_ENABLED else None
 app.register_blueprint(create_short_term_blueprint(
     login=web_login_required, service=_short_term_service))
 

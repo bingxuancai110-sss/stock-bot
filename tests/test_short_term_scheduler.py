@@ -23,6 +23,7 @@ def test_independent_scheduler_authentication_session_and_ack(monkeypatch,author
         taiwan_now=lambda:datetime(2026,11,19,10 if in_session else 8),
         is_twse_trading_day=lambda d:True,
         _is_taiwan_intraday_window=lambda:in_session,_short_term_service=service)
+    ns['SHORT_TERM_SCAN_ENABLED'] = True
     install(ns,'cron_short_term_live')
     app=Flask(__name__);app.add_url_rule('/trigger',view_func=ns['cron_short_term_live'],methods=['POST'])
     result=app.test_client().post('/trigger')
@@ -82,6 +83,7 @@ def test_monitor_resumes_missing_close_after_evening_restart_without_a_page():
               taiwan_now=lambda: datetime(2026, 11, 25, 22, 5),
               is_twse_trading_day=lambda _: True, _short_term_service=service,
               threading=Mock(Timer=timer))
+    ns['SHORT_TERM_SCAN_ENABLED'] = True
     install(ns, '_market_monitor_tick')
     ns['_market_monitor_tick']()
     service.payload.assert_called_once_with(schedule=True, quote_only=True)
@@ -100,6 +102,7 @@ def test_close_scheduler_and_read_only_status(monkeypatch,method,hour,trading,ex
     ns=dict(request=request,jsonify=jsonify,abort=abort,os=os,DEFAULT_WEB_BASE_URL='https://stock-bot-6xct.onrender.com',
         _is_taiwan_intraday_window=lambda:False,_short_term_service=service,
         taiwan_now=lambda:datetime(2026,11,19,hour),is_twse_trading_day=lambda d:trading)
+    ns['SHORT_TERM_SCAN_ENABLED'] = True
     install(ns,'cron_short_term_live')
     app=Flask(__name__);app.add_url_rule('/trigger',view_func=ns['cron_short_term_live'],methods=['POST','GET'])
     result=app.test_client().open('/trigger',method=method)
@@ -138,8 +141,38 @@ def test_authenticated_manual_close_rebuild_keeps_schedule_guards(monkeypatch,au
     ns=dict(request=request,jsonify=jsonify,abort=abort,os=os,DEFAULT_WEB_BASE_URL='https://stock-bot-6xct.onrender.com',
         _is_taiwan_intraday_window=lambda:False,_short_term_service=service,
         taiwan_now=lambda:datetime(2026,11,20,hour),is_twse_trading_day=lambda d:trading)
+    ns['SHORT_TERM_SCAN_ENABLED'] = True
     install(ns,'cron_short_term_live');app=Flask(__name__)
     app.add_url_rule('/trigger',view_func=ns['cron_short_term_live'],methods=['POST'])
     result=app.test_client().post('/trigger',headers={'X-Stockbot-Manual-Close':'1'} if manual else {})
     assert result.status_code==(202 if accepted else 200 if auth else 403)
     assert service.payload.called==accepted
+
+
+def test_pause_blocks_scan_and_preserves_leaderboard_monitor(monkeypatch):
+    from short_term import create_blueprint
+
+    monkeypatch.setattr(taiex_cron_auth, 'authorized', Mock(return_value=True))
+    service = Mock()
+    clock = Mock(return_value=datetime(2026, 12, 1, 10))
+    monitor = Mock(return_value={'state': 'fresh', 'target': 'leaderboard'})
+    ns = dict(request=request, jsonify=jsonify, abort=abort, os=os,
+              DEFAULT_WEB_BASE_URL='https://stock-bot-6xct.onrender.com',
+              SHORT_TERM_SCAN_ENABLED=False, _short_term_service=service,
+              taiwan_now=clock, is_twse_trading_day=lambda _: True,
+              _run_market_monitor=monitor)
+    install(ns, 'cron_short_term_live')
+    install(ns, '_check_market_freshness')
+    assert ns['_check_market_freshness'](clock())['state'] == 'paused'
+    app = Flask(__name__)
+    app.add_url_rule('/trigger', view_func=ns['cron_short_term_live'], methods=['GET', 'POST'])
+    app.register_blueprint(create_blueprint(
+        login=lambda view: lambda: view('test-user'), service=None))
+    client = app.test_client()
+    assert client.get('/trigger').json['state'] == 'paused'
+    assert client.post('/trigger').json['state'] == 'paused'
+    assert client.get('/web/api/workbench/short-term?refresh=1').json['state'] == 'paused'
+    clock.return_value = datetime(2026, 12, 1, 14)
+    assert client.post('/trigger', headers={'X-Stockbot-Monitor': '1'}).json['monitor']['target'] == 'leaderboard'
+    service.assert_not_called()
+    service.payload.assert_not_called()

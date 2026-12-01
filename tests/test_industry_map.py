@@ -1,0 +1,112 @@
+from datetime import date
+from pathlib import Path
+import re
+
+import pytest
+from flask import Flask, request
+
+from industry_map import Catalogue, base_catalogue, catalogue_source, contiguous_days, period_metrics, quadrant, summarize
+from industry_map_store import bundled_seed
+from industry_map_ui import line_text, render, tag_links
+
+
+@pytest.fixture(scope="module")
+def seed():
+    return bundled_seed()
+
+
+@pytest.fixture(scope="module")
+def catalogue(seed):
+    return Catalogue(catalogue_source(), seed["roster"])
+
+
+def test_attachment_and_official_roster_cross_checks(catalogue, seed):
+    source = catalogue_source()
+    assert len(source["stocks"]) == len(catalogue.stocks) == 1987
+    assert len({(r[0], r[1]) for r in source["memberships"]}) == 3021
+    assert not any(r[4] == "production_verified" for r in source["memberships"])
+    assert sum(group.kind == "concept" for group in catalogue.groups.values()) == 486
+    assert len(catalogue.pending) == 32
+    sessions = {row["day"]: row["quotes"] for row in seed["days"]}
+    assert len(sessions) == 6
+    assert len(set(catalogue.stocks).intersection(sessions["2026-11-27"])) == 1949
+    assert sessions["2026-11-27"]["2330"][1] == 2180
+    assert len(set(catalogue.stocks).intersection(sessions["2026-11-30"])) == 1959
+
+
+def test_multiplicative_returns_exclude_missing_and_weight_at_period_start():
+    rows = [
+        {"quotes": {"A": [0, 10, 20, 30, 100], "B": [0, 20, 50, 60, 100]}},
+        {"quotes": {"A": [10, 11, 25, 35, 100], "B": [0, 20, 50, 60, 100]}},
+        {"quotes": {"A": [-10, 9.9, 20, 30, 100]}},
+    ]
+    data = period_metrics(rows, ["A", "B", "B"], 2, "cap")
+    assert set(data) == {"A"}
+    assert data["A"]["return"] == pytest.approx(-1)
+    assert data["A"]["weight"] == 1000
+    assert summarize({"A","B"}, data, 2)["relative"] == pytest.approx(-3)
+    assert summarize({"A","B"}, data, 2)["valid"] == 1
+    assert period_metrics(rows, ["A", "B"], 5) == {}
+
+
+def test_missing_session_breaks_chain_and_rotation_is_mathematical():
+    days = [("2026-11-23", 23), ("2026-11-25", 25), ("2026-11-26", 26)]
+    assert contiguous_days(days, lambda d: d.weekday() < 5) == [25, 26]
+    assert [quadrant(x, y) for x,y in [(1,1),(-1,1),(1,-1),(-1,-1),(None,0)]] == [
+        "領先","改善","轉弱","落後",None]
+
+
+def test_verified_candidate_and_watch_groups_do_not_mix():
+    raw = {"version": "1", "review": [], "stocks": [
+        ["2330", "A", "上市", "晶圓"], ["2308", "B", "上市", "晶圓"]],
+        "memberships": [["2330", "t_111111111111", "題材", "技術", "candidate_unverified", "來源", "", ""],
+                        ["2308", "t_111111111111", "題材", "技術", "watch_unverified", "來源", "", ""]]}
+    catalogue = Catalogue(raw)
+    concept = "t_111111111111"
+    official = next(k for k in catalogue.groups if k.startswith("i_"))
+    assert catalogue.codes([official, concept], "candidate") == {"2330","2308"}
+    assert catalogue.codes([concept], "candidate") == {"2330"}
+    assert not catalogue.codes([concept], "verified")
+    edits = [{"action":"upsert","ticker":"2308","theme_id":concept,"theme":"題材","category":"技術",
+              "status":"production_verified","source":"公司正式公告"}]
+    with pytest.raises(ValueError):
+        Catalogue(raw, edits=edits)
+    edits[0].update(evidence_url="https://example.test/company-release", verified_at="2026-11-29")
+    edits.append({"action":"rename","theme_id":concept,"theme":"新題材","category":"技術"})
+    verified = Catalogue(raw, edits=edits)
+    assert verified.codes([concept], "verified") == {"2308"}
+    assert verified.groups[concept].name == "新題材"
+    assert "待驗證" in tag_links(catalogue, "2308")
+
+
+def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
+    app = Flask(__name__)
+    @app.get("/web/industry-map")
+    def view():
+        return render(catalogue, seed["days"][:-1], {}, request.args,
+                      expected="2026-11-27", roster_confirmed=True)
+    with app.test_client() as client:
+        page = client.get("/web/industry-map").get_data(as_text=True)
+        assert 'class="im-tile up"' in page and 'class="im-tile down"' in page
+        assert '四象限產業輪動及歷史軌跡' in page
+        key = catalogue.stock_tags["2308"][0][0]
+        details = client.get(f"/web/industry-map?group={key}&days=5").get_data(as_text=True)
+        assert '完整成分股' in details and '2308' in details
+        assert 'data-im-fav=' in details
+        match = client.get("/web/industry-map?q=2308&kind=concept").get_data(as_text=True)
+        assert key in match
+        unavailable = client.get("/web/industry-map?days=60").get_data(as_text=True)
+        assert '有效 0/' in unavailable
+    assert "https://bot.test/web/industry-map" in line_text(catalogue, seed["days"], "產業排行", "https://bot.test")
+    assert "待驗證" in (Path(__file__).resolve().parents[1] / "industry_map_ui.py").read_text(encoding="utf-8")
+
+
+def test_existing_bot_wiring_keeps_us_rotation_in_more_and_uses_live_cache():
+    source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
+    section = source.split("    nav_items = [", 1)[1].split("    ]", 1)[0]
+    assert '/web/industry-map' in section and '/web/us-rotation' not in section
+    more = source.split("def web_more(uid):", 1)[1].split("\ndef ", 1)[0]
+    assert '/web/us-rotation' in more
+    live = source.split("def _industry_live_overlay(", 1)[1].split("@app.get", 1)[0]
+    assert "_TWSE_MIS_CACHE" in live
+    assert not re.search(r"requests\.|_fetch_twse_mis_quotes\(", live)

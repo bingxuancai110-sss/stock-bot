@@ -1,0 +1,161 @@
+"""Compact, once-per-market close archive on the existing BOT snapshot store."""
+from base64 import b64decode, b64encode
+from datetime import date, datetime
+import json
+from threading import Lock
+import time
+import zlib
+
+from industry_map import (ARCHIVE_PREFIX, DATA, ROSTER_KEY, Catalogue, base_catalogue,
+                          catalogue_source, contiguous_days, number, pack_market)
+
+
+class IndustryStore:
+    def __init__(self, connect, release, trading_day, safe=None):
+        self.connect = connect
+        self.release = release
+        self.trading_day = trading_day
+        self.safe = safe
+        self.roster_day = None
+        self.roster = {}
+        self.lock = Lock()
+        self.loaded_at = -float("inf")
+        self.cached = None
+        self.written = {}
+
+    def write(self, key, day, payload, *, replace=False):
+        packed = b64encode(zlib.compress(json.dumps(
+            payload, ensure_ascii=False, separators=(",", ":")).encode(), level=3)).decode("ascii")
+        clause = ("DO UPDATE SET payload=EXCLUDED.payload, data_date=EXCLUDED.data_date,"
+                  " computed_at=NOW() WHERE shared_data_snapshots.data_date <= EXCLUDED.data_date"
+                  if replace else "DO NOTHING")
+        conn = self.connect()
+        try:
+            with conn, conn.cursor() as cur:
+                cur.execute("SET LOCAL statement_timeout=4000")
+                cur.execute("""
+                    INSERT INTO shared_data_snapshots(snapshot_key, data_date, payload)
+                    VALUES (%s, %s, %s::jsonb) ON CONFLICT (snapshot_key) """ + clause,
+                    (key, day, json.dumps({"packed": packed})))
+            self.loaded_at = -float("inf")
+            print("產業地圖快照 %s %s bytes" % (key, len(packed)), flush=True)
+        finally:
+            self.release(conn)
+
+    @staticmethod
+    def unpack(payload):
+        return json.loads(zlib.decompress(b64decode(payload["packed"])))
+
+    def archive(self, market, day, quotes, benchmark, roster):
+        key = ARCHIVE_PREFIX + market + ":" + day
+        if self.written.get(market) == day:
+            return False
+        # Check market response breadth before publishing a completed slice.
+        tag = "上市" if market == "twse" else "上櫃"
+        count = sum(row[1] == tag for row in base_catalogue().stocks.values())
+        selected = {code: q for code, q in quotes.items()
+                    if len(code) == 4 and code.isascii() and code.isdigit() and code[0] != "0"}
+        issued = {code: row[3] for code, row in roster.items() if len(row) > 3}
+        data = pack_market(selected, session=day, issued=issued)
+        if len(data) < .75 * count:
+            return False
+        self.write(key, day, {"day": day, "quotes": data, "benchmark": number(benchmark)})
+        self.written[market] = day
+        return True
+
+    def snapshot(self):
+        now = time.monotonic()
+        if now - self.loaded_at < 180 and self.cached is not None:
+            return self.cached
+        if not self.lock.acquire(blocking=False):
+            return self.cached or (base_catalogue(), [], {}, None, False)
+        try:
+            if self.safe and not self.safe(reserve_mb=80):
+                self.loaded_at = now - 155
+                return self.cached or (base_catalogue(), [], {}, None, False)
+            self.cached = self.read()
+            self.loaded_at = now
+            return self.cached
+        except Exception as exc:
+            print("產業地圖讀取暫緩：" + type(exc).__name__, flush=True)
+            self.loaded_at = now - 155
+            return self.cached or (base_catalogue(), [], {}, None, False)
+        finally:
+            self.lock.release()
+
+    def read(self):
+        conn = self.connect()
+        try:
+            with conn, conn.cursor() as cur:
+                cur.execute("SET LOCAL statement_timeout=4000")
+                previous = self.cached[1] if self.cached else []
+                after = previous[-1]["day"] if previous else None
+                cur.execute("""
+                    SELECT snapshot_key, data_date, computed_at, payload FROM shared_data_snapshots
+                    WHERE snapshot_key = %s
+                       OR (snapshot_key LIKE %s AND data_date >= CURRENT_DATE - 110
+                            AND data_date <= CURRENT_DATE
+                            AND (%s::date IS NULL OR data_date > %s::date))
+                    ORDER BY data_date DESC LIMIT 145
+                """, (ROSTER_KEY, ARCHIVE_PREFIX + "%", after, after))
+                roster = None
+                roster_day = None
+                rows = {}
+                stamps = {}
+                for key, day, timestamp, raw in cur.fetchall():
+                    if key == ROSTER_KEY:
+                        candidate = self.unpack(raw)
+                        if 0 <= (date.today() - day).days <= 45 and candidate:
+                            roster = candidate
+                            roster_day = day.isoformat()
+                        continue
+                    payload = self.unpack(raw)
+                    market = key[len(ARCHIVE_PREFIX):].partition(":")[0]
+                    if day.isoformat() != payload.get("day") or market not in ("twse", "tpex"):
+                        continue
+                    rows.setdefault(day.isoformat(), {})[market] = payload
+                    self.written[market] = max(day.isoformat(), self.written.get(market, ""))
+                    stamps[day.isoformat()] = max(stamps.get(day.isoformat(), timestamp), timestamp)
+                combined = {
+                    day: {"day": day, "benchmark": markets["twse"]["benchmark"],
+                          "quotes": {**markets["twse"]["quotes"], **markets["tpex"]["quotes"]}}
+                    for day, markets in rows.items() if {"twse", "tpex"} <= markets.keys()
+                }
+                combined = {**{item["day"]: item for item in previous}, **combined}
+                if not previous:
+                    seed = bundled_seed()
+                    combined = {**{item["day"]: item for item in seed["days"]}, **combined}
+                    if roster is None:
+                        roster, roster_day = seed["roster"], seed["roster_day"]
+                    self.roster, self.roster_day = roster or {}, roster_day
+                elif roster:
+                    self.roster, self.roster_day = roster, roster_day
+                roster = self.roster or None
+                days = contiguous_days(combined.items(), self.trading_day)
+                inst = {}
+                if days:
+                    cur.execute("""
+                        SELECT code, foreign_net_lots, trust_net_lots, dealer_net_lots
+                        FROM inst_history WHERE trade_date=%s
+                    """, (days[-1]["day"],))
+                    inst = {code: dict(foreign=foreign, trust=trust, dealer=dealer)
+                            for code, foreign, trust, dealer in cur.fetchall()}
+                override = DATA / "industry_concept_edits.json"
+                edits = json.loads(override.read_text(encoding="utf-8-sig")) if override.exists() else []
+                catalogue = Catalogue(catalogue_source(), roster=roster, edits=edits) if roster else base_catalogue()
+                updated = stamps.get(days[-1]["day"]) if days else None
+                if updated is None and days:
+                    old = self.cached[3] if self.cached and previous else None
+                    seed_time = bundled_seed()["verified_at"] if not previous else None
+                    updated = old or (datetime.fromisoformat(seed_time) if seed_time else None)
+                return catalogue, days, inst, updated, roster is not None
+        finally:
+            self.release(conn)
+
+def bundled_seed():
+    path = DATA / "industry_official_seed.json.gz"
+    if not path.exists():
+        return {"days": [], "roster": {}, "roster_day": None, "verified_at": None}
+    import gzip
+    with gzip.open(path, "rt", encoding="utf-8") as stream:
+        return json.load(stream)
