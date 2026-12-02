@@ -88,13 +88,11 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
     with app.test_client() as client:
         page = client.get("/web/industry-map").get_data(as_text=True)
         assert 'class="im-tile up"' in page
-        assert page.count('data-im-key=') <= 12
+        assert page.count('class="im-tile ') <= 12
         assert '進階篩選' in page and 'id="im-heat"' in page
-        assert 'id="im-rotation"' not in page and 'id="im-ranking"' not in page
-        rotation = client.get("/web/industry-map?view=rotation").get_data(as_text=True)
-        assert '四象限產業輪動及歷史軌跡' in rotation and 'id="im-heat"' not in rotation
-        ranking = client.get("/web/industry-map?view=ranking").get_data(as_text=True)
-        assert 'id="im-ranking"' in ranking and 'id="im-heat"' not in ranking
+        assert 'id="im-rotation"' in page and 'id="im-ranking"' in page
+        assert '四象限產業輪動及歷史軌跡' in page
+        assert all(f'href="#im-{section}"' in page for section in ("heat", "rotation", "ranking"))
         key = catalogue.stock_tags["2308"][0][0]
         details = client.get(f"/web/industry-map?group={key}&days=5").get_data(as_text=True)
         assert '完整成分股' in details and '2308' in details

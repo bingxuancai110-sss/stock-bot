@@ -104,6 +104,7 @@ def controls(args, *, window, kind, mode, weight, sort, query, group=""):
                    f'<input type="hidden" name="sort" value="{escape(sort)}">'
                    f'<input type="hidden" name="page" value="{escape(str(args.get("page", 1)))}">'
                    f'<input type="hidden" name="q" value="{escape(query)}">'
+                   f'<input type="hidden" name="rank_page" value="{escape(str(args.get("rank_page", 1)))}">'
                    if group else "")
     advanced_open = " open" if mode != "candidate" or weight != "equal" or (not group and sort != "return") else ""
     search = (f'<input type="search" name="q" aria-label="搜尋題材、公司名稱或股票代號" '
@@ -322,74 +323,81 @@ def board_query(options):
 BOARD_VIEWS = {"heat": "熱力圖", "rotation": "輪動圖", "ranking": "排行"}
 
 
-def home(catalogue, days, options, page, view="heat"):
+def home(catalogue, days, options, page, rank_page=1):
     groups = board(catalogue, days, **options)
-    args = dict(board_query(options), view=view)
-    tabs = "".join(
-        f'<a data-app-nav="1" href="{escape(url(**dict(args, view=key)))}"'
-        f'{" aria-current=page" if key == view else ""}>{label}</a>'
-        for key, label in BOARD_VIEWS.items()
-    )
-    nav = f'<nav class="im-view-tabs im-board-tabs" aria-label="市場總覽檢視">{tabs}</nav>'
-
-    if view == "rotation":
-        strongest = sorted((item for item in groups if item[2]["relative"] is not None),
-                           key=lambda item: item[2]["relative"], reverse=True)
-        picked = strongest[:4] + strongest[max(4, len(strongest)-4):]
-        trails = [
-            (group.name, url(group=key, **args), history(
-                days, catalogue.codes([key], options["mode"]), options["window"], options["weight"]))
-            for key, group, _ in picked
-        ]
-        return (nav + f'<section id="im-rotation" class="im-section" data-im-board="{escape(url(**args))}">'
-                '<header><div><h2>輪動四象限</h2><small>相對大盤最強與最弱的代表族群</small></div></header>'
-                + rotation_chart(trails) + '</section>')
-
-    metric = options["sort"]
-    if view == "ranking":
-        groups = [item for item in groups if item[2][metric] is not None]
+    args = board_query(options)
     page_size = 12
     page_count = max(1, ceil(len(groups) / page_size))
     page = min(page, page_count)
-    offset = (page - 1) * page_size
-    shown = groups[offset:offset + page_size]
-    pager = " ".join(f'<a data-app-nav="1" href="{escape(url(page=n, **args))}">{label}</a>'
-                     for label, n in (("‹ 上一頁", page-1), ("下一頁 ›", page+1)) if 1 <= n <= page_count)
-    paging = f'<div class="im-pager"><span>第 {page} / {page_count} 頁</span>{pager}</div>' if page_count > 1 else ""
-    board_url = escape(url(page=page, **args))
-    rows = []
-    for rank, (key, group, row) in enumerate(shown, offset + 1):
-        target = escape(url(group=key, page=page, **args))
-        name = escape(group.name)
-        breadth = f'上漲 {row["up"]}/{row["valid"]} 檔' if row["valid"] else '行情不足'
-        samples = f'{breadth} · 有效 {row["valid"]}/{row["count"]}'
-        if view == "ranking":
-            value = row[metric]
-            label = money(value) if metric == "turnover" else pct(value, " pp" if metric == "relative" else "%")
-            color = tone(value) if metric in ("return", "relative") else "flat"
-            rows.append(f'<li><a href="{target}" data-app-nav="1" data-im-key="{key}">'
-                        f'<span class="im-concept-rank">{rank}</span><span class="im-concept-name">'
-                        f'<strong>{name}</strong><small>{samples}</small></span>'
-                        f'<b class="{color}">{label}</b><span aria-hidden="true">›</span></a></li>')
-        else:
-            value = row["return"]
-            intensity = min(56, 7 + 5 * abs(value or 0))
-            rows.append(f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
-                        f'href="{target}" data-im-key="{key}" title="{name}">'
-                        f'<span>{name}</span><strong>{pct(value)}</strong><small>{samples}</small>'
-                        '<i class="im-tile-arrow" aria-hidden="true">›</i></a>')
-
-    listing = "".join(rows)
+    metric = options["sort"]
+    ranked = [item for item in groups if item[2][metric] is not None]
+    rank_count = max(1, ceil(len(ranked) / page_size))
+    rank_page = min(rank_page, rank_count)
+    current = dict(args, page=page, rank_page=rank_page)
+    board_url = escape(url(**current))
     empty = '<p class="im-empty">沒有符合條件的族群行情。</p>'
-    if view == "ranking":
-        content = f'<ol class="im-concept-list" start="{offset + 1}">{listing}</ol>' if rows else empty
-        return (nav + f'<section id="im-ranking" class="im-section" data-im-board="{board_url}">'
-                f'<header><div><h2>族群排行</h2><small>{len(groups)} 個族群 · 依{LABELS[metric]}排序</small></div></header>'
-                f'{content}{paging}</section>')
-    return (nav + f'<section id="im-heat" class="im-section" data-im-board="{board_url}">'
-            f'<header><div><h2>市場熱力圖</h2><small>{len(groups)} 個族群</small></div>'
-            '<div class="im-legend" aria-label="綠色表示下跌，紅色表示上漲"><span>跌</span><i></i><span>漲</span></div></header>'
-            f'<div class="im-grid">{listing or empty}</div>{paging}</section>')
+
+    def pager(number, count, param, section):
+        if count <= 1:
+            return ""
+        links = " ".join(
+            f'<a data-app-nav="1" href="{escape(url(**dict(current, **{param: target})))}#{section}">{label}</a>'
+            for label, target in (("‹ 上一頁", number - 1), ("下一頁 ›", number + 1))
+            if 1 <= target <= count
+        )
+        return f'<div class="im-pager"><span>第 {number} / {count} 頁</span>{links}</div>'
+
+    def samples(row):
+        breadth = f'上漲 {row["up"]}/{row["valid"]} 檔' if row["valid"] else "行情不足"
+        return f'{breadth} · 有效 {row["valid"]}/{row["count"]}'
+
+    tiles = []
+    for key, group, row in groups[(page - 1)*page_size:page*page_size]:
+        value = row["return"]
+        intensity = min(56, 7 + 5 * abs(value or 0))
+        name = escape(group.name)
+        target = escape(url(group=key, view="heat", **current))
+        tiles.append(f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
+                     f'href="{target}" data-im-key="{key}" title="{name}">'
+                     f'<span>{name}</span><strong>{pct(value)}</strong><small>{samples(row)}</small>'
+                     '<i class="im-tile-arrow" aria-hidden="true">›</i></a>')
+
+    strongest = sorted((item for item in groups if item[2]["relative"] is not None),
+                       key=lambda item: item[2]["relative"], reverse=True)
+    picked = strongest[:4] + strongest[max(4, len(strongest)-4):]
+    trails = [
+        (group.name, url(group=key, view="rotation", **current), history(
+            days, catalogue.codes([key], options["mode"]), options["window"], options["weight"]))
+        for key, group, _ in picked
+    ]
+
+    rows = []
+    offset = (rank_page - 1) * page_size
+    for rank, (key, group, row) in enumerate(ranked[offset:offset + page_size], offset + 1):
+        value = row[metric]
+        label = money(value) if metric == "turnover" else pct(value, " pp" if metric == "relative" else "%")
+        color = tone(value) if metric in ("return", "relative") else "flat"
+        target = escape(url(group=key, view="ranking", **current))
+        rows.append(f'<li><a href="{target}" data-app-nav="1" data-im-key="{key}">'
+                    f'<span class="im-concept-rank">{rank}</span><span class="im-concept-name">'
+                    f'<strong>{escape(group.name)}</strong><small>{samples(row)}</small></span>'
+                    f'<b class="{color}">{label}</b><span aria-hidden="true">›</span></a></li>')
+    rank_list = f'<ol class="im-concept-list" start="{offset + 1}">{"".join(rows)}</ol>' if rows else empty
+    jumps = "".join(f'<a href="#im-{key}">{label}</a>' for key, label in BOARD_VIEWS.items())
+    return (
+        f'<div class="im-market-board" data-im-board="{board_url}">'
+        f'<nav class="im-jumps im-board-tabs" aria-label="跳至產業地圖區塊">{jumps}</nav>'
+        '<section id="im-heat" class="im-section"><header><div>'
+        f'<h2 tabindex="-1">市場熱力圖</h2><small>{len(groups)} 個族群</small></div>'
+        '<div class="im-legend" aria-label="綠色表示下跌，紅色表示上漲"><span>跌</span><i></i><span>漲</span></div></header>'
+        f'<div class="im-grid">{"".join(tiles) or empty}</div>{pager(page, page_count, "page", "im-heat")}</section>'
+        '<section id="im-rotation" class="im-section"><header><div>'
+        '<h2 tabindex="-1">輪動四象限</h2><small>相對大盤最強與最弱的代表族群</small></div></header>'
+        f'{rotation_chart(trails)}</section>'
+        '<section id="im-ranking" class="im-section"><header><div>'
+        f'<h2 tabindex="-1">族群排行</h2><small>{len(ranked)} 個族群 · 依{LABELS[metric]}排序</small></div></header>'
+        f'{rank_list}{pager(rank_page, rank_count, "rank_page", "im-ranking")}</section></div>'
+    )
 
 
 CONCEPT_BATCH = 20
@@ -472,7 +480,7 @@ def concept_strength(catalogue, days, window, page, small_sample=False):
 
 
 def details(catalogue, days, key, options, inst, page, source_code, *,
-            from_strength=False, small_sample=False, filters="", freshness="", view="heat"):
+            from_strength=False, small_sample=False, filters="", freshness="", view="heat", rank_page=1):
     group = catalogue.groups[key]
     focused = source_code if source_code in group.members else ""
     eligible = catalogue.codes([key], options["mode"])
@@ -554,10 +562,10 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
     focus_link = (f'<a class="im-source-jump" href="#im-source-{escape(focused)}">'
                   f'<span>從個股進入</span><b>{escape(catalogue.stocks[focused][0])} {escape(focused)}</b>'
                   '<span>查看成分 ↓</span></a>') if focused else ""
-    back_args = dict(view="concept-strength", days=options["window"]) if from_strength else dict(board_query(options), view=view)
+    back_args = dict(view="concept-strength", days=options["window"]) if from_strength else dict(board_query(options), rank_page=rank_page)
     if from_strength and small_sample:
         back_args["sample"] = "small"
-    back = escape(url(page=page, **back_args))
+    back = escape(url(page=page, **back_args) + ("" if from_strength else f"#im-{view}"))
     back_label = "返回概念排行" if from_strength else f"返回{BOARD_VIEWS[view]}"
     period = "今日" if options["window"] == 1 else f'近 {options["window"]} 個交易日'
     weight = "等權" if options["weight"] == "equal" else "市值加權"
@@ -618,16 +626,20 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     freshness = (f'<div class="im-freshness"><p><b>{style}</b> <time>{escape(last_day or "—")}</time></p>'
                  f'<small>更新 {stamp} · 有效 {covered:,}/{len(catalogue.official_codes):,} 檔</small>'
                  f'<small class="im-freshness-note">{escape(delay)}</small></div>')
+    try:
+        rank_page = max(1, int(args.get("rank_page", 1)))
+    except (TypeError, ValueError):
+        rank_page = 1
     if key:
         filters = ('<details class="im-detail-filter"><summary>調整期間與統計方式</summary>'
                    f'{controls_html}</details>') if controls_html else ""
         body = details(catalogue, days, key, options, inst, page, args.get("focus", ""),
-                       from_strength=strength, small_sample=small_sample, filters=filters, freshness=freshness, view=view)
+                       from_strength=strength, small_sample=small_sample, filters=filters, freshness=freshness, view=view, rank_page=rank_page)
         controls_html = freshness = ""
     elif strength:
         body = concept_strength(catalogue, days, options["window"], page, small_sample=small_sample)
     else:
-        body = home(catalogue, days, options, page, view)
+        body = home(catalogue, days, options, page, rank_page)
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
     tabs = ""
     if not key:
