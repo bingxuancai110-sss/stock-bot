@@ -170,6 +170,7 @@
     const category = board.querySelector("[data-im-rank-category]");
     const order = board.querySelector("[data-im-rank-order]");
     const scope = board.querySelector("[data-im-rank-scope]");
+    const refine = board.querySelector(".im-rank-refine");
     const more = board.querySelector("[data-im-rank-more]");
     const all = board.querySelector("[data-im-rank-all]");
     const count = board.querySelector("[data-im-rank-count]");
@@ -203,6 +204,10 @@
       board.querySelector("[data-im-rank-heading]").textContent = current.heading;
       board.querySelector("[data-im-rank-note]").textContent = current.note;
       count.textContent = rows.length ? `顯示 ${visible} / ${rows.length} 個題材` : "沒有符合條件且有有效行情的題材。";
+      if (refine) {
+        const filters = [category.value, scope.value === "small" ? "小樣本" : ""].filter(Boolean);
+        refine.querySelector("summary").textContent = filters.length ? filters.join(" · ") : "篩選範圍";
+      }
       more.hidden = all.hidden = visible >= rows.length;
       periods.forEach((button) =>
         button.setAttribute("aria-pressed", String(button.dataset.imRankPeriod === period)));

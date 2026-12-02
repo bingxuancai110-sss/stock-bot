@@ -98,15 +98,23 @@ def controls(args, *, window, kind, mode, weight, sort, query, group=""):
         select("weight", [("equal", "等權"), ("cap", "市值加權")], weight, "權重"),
         select("sort", LABELS.items(), sort, "排序"),
     ]
-    group_field = f'<input type="hidden" name="group" value="{escape(group)}">' if group else ""
-    advanced_open = " open" if mode != "candidate" or weight != "equal" or sort != "return" else ""
-    return f"""<form class="im-controls" action="{PATH}" method="get">
+    group_field = (f'<input type="hidden" name="group" value="{escape(group)}">'
+                   f'<input type="hidden" name="sort" value="{escape(sort)}">'
+                   f'<input type="hidden" name="page" value="{escape(str(args.get("page", 1)))}">'
+                   f'<input type="hidden" name="q" value="{escape(query)}">'
+                   if group else "")
+    advanced_open = " open" if mode != "candidate" or weight != "equal" or (not group and sort != "return") else ""
+    search = (f'<input type="search" name="q" aria-label="搜尋題材、公司名稱或股票代號" '
+              f'placeholder="搜尋題材、公司或股票代號" value="{escape(query)}">' if not group else "")
+    visible_options = options[:1] if group else options[:2]
+    advanced_options = options[2:-1] if group else options[2:]
+    return f"""<form class="im-controls{" im-detail-controls" if group else ""}" action="{PATH}" method="get">
       {group_field}
-      <div class="im-search"><input name="q" aria-label="搜尋" placeholder="搜尋概念、名稱或股票代號"
-        value="{escape(query)}"><button type="submit">套用</button></div>
-      <div class="im-selects">{''.join(options[:2])}</div>
+      {search}
+      <div class="im-control-row"><div class="im-selects">{''.join(visible_options)}</div>
+        <button type="submit">套用</button></div>
       <details class="im-advanced"{advanced_open}><summary>進階篩選</summary>
-        <div class="im-selects">{''.join(options[2:])}</div></details>
+        <div class="im-selects">{''.join(advanced_options)}</div></details>
     </form>"""
 
 
@@ -325,7 +333,7 @@ def home(catalogue, days, options, page):
         tiles.append(f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
                      f'href="{escape(url(group=key, page=page, **args))}" data-im-key="{key}" title="{escape(group.name)}">'
                      f'<span>{escape(group.name)}</span><strong>{pct(value)}</strong>'
-                     f'<small>有效 {row["valid"]}/{row["count"]} · 上漲 {ratio}</small></a>')
+                     f'<small>上漲 {ratio}<br>有效 {row["valid"]}/{row["count"]} 檔</small></a>')
     pool = [item for item in groups if item[2]["relative"] is not None]
     strongest = sorted(pool, key=lambda item: item[2]["relative"], reverse=True)
     picked = strongest[:6] + [item for item in strongest[-6:] if item not in strongest[:6]]
@@ -340,14 +348,15 @@ def home(catalogue, days, options, page):
     return ('<nav class="im-jumps" aria-label="產業地圖區塊">'
             '<a href="#im-heat">熱力圖</a><a href="#im-rotation">輪動圖</a><a href="#im-ranking">排行</a></nav>'
             f'<section id="im-heat" class="im-section" data-im-board="{escape(url(page=page, **args))}"><header><div><h2 tabindex="-1">市場熱力圖</h2><small>{len(groups)} 個族群</small></div>'
-            '<div class="im-legend"><i></i>跌 <span>漲</span></div></header>'
+            '<div class="im-legend" aria-label="綠色表示下跌，紅色表示上漲"><span>跌</span><i></i><span>漲</span></div></header>'
             '<div class="im-grid">' + ("".join(tiles) or '<div class="im-empty">沒有符合條件的族群。</div>') +
-            f'</div><div class="im-pager"><span>第 {page} / {page_count} 頁</span>{pager}</div></section>'
+            '</div>' + (f'<div class="im-pager"><span>第 {page} / {page_count} 頁</span>{pager}</div>'
+                       if page_count > 1 else '') + '</section><div class="im-market-analysis">'
             '<section id="im-rotation" class="im-section"><header><div><h2 tabindex="-1">輪動四象限</h2><small>顯示相對最強與最弱的代表族群</small></div></header>'
             + rotation_chart(trails) + '</section>'
             '<section id="im-ranking" class="im-section"><header><h2 tabindex="-1">族群排行</h2></header>'
             + (f'<ol class="im-rank">{leader}</ol>' if leader else '<div class="im-empty">此期間的有效行情不足。</div>')
-            + '</section>')
+            + '</section></div>')
 
 
 CONCEPT_BATCH = 20
@@ -403,19 +412,21 @@ def concept_strength(catalogue, days, window, page, small_sample=False):
         f'<section class="im-section im-concept" data-im-board="{url(view="concept-strength")}" '
         f'data-im-rankings="{payload}" data-im-period="{window}" data-im-scope="{scope}" '
         f'data-im-limit="{limit}" data-im-batch="{CONCEPT_BATCH}">'
-        '<div class="im-view-tabs" role="group" aria-label="概念排行期間" data-im-rank-controls hidden>'
-        f'<button type="button" data-im-rank-period="1" aria-pressed="{str(window == 1).lower()}">今日漲跌</button>'
-        f'<button type="button" data-im-rank-period="5" aria-pressed="{str(window == 5).lower()}">5 日相對大盤</button></div>'
         f'<header><div><h2 data-im-rank-heading>{current["heading"]}</h2>'
         f'<small data-im-rank-note>{current["note"]}</small></div></header>'
+        '<div class="im-view-tabs im-rank-periods" role="group" aria-label="概念排行期間" data-im-rank-controls hidden>'
+        f'<button type="button" data-im-rank-period="1" aria-pressed="{str(window == 1).lower()}">今日漲跌</button>'
+        f'<button type="button" data-im-rank-period="5" aria-pressed="{str(window == 5).lower()}">5 日相對大盤</button></div>'
         '<div class="im-rank-filters" data-im-rank-controls hidden>'
         '<input type="search" placeholder="搜尋題材或分類" aria-label="搜尋題材或分類" data-im-rank-search>'
-        '<select aria-label="題材分類" data-im-rank-category><option value="">全部分類</option></select>'
+        '<details class="im-rank-refine"><summary>篩選範圍</summary><div>'
+        '<label>題材分類<select data-im-rank-category><option value="">全部分類</option></select></label>'
+        '<label>有效成分<select data-im-rank-scope><option value="main">至少 3 檔</option>'
+        '<option value="small">1–2 檔</option></select></label></div></details></div>'
+        '<div class="im-ranking-toolbar" data-im-rank-controls hidden>'
+        '<p class="im-concept-scope" role="status" data-im-rank-count></p>'
         '<select aria-label="強弱排序" data-im-rank-order><option value="strong">最強優先</option>'
-        '<option value="weak">最弱優先</option></select>'
-        '<select aria-label="樣本範圍" data-im-rank-scope><option value="main">至少 3 檔有效成分</option>'
-        '<option value="small">小樣本（1–2 檔）</option></select></div>'
-        '<p class="im-concept-scope" role="status" data-im-rank-count hidden></p>'
+        '<option value="weak">最弱優先</option></select></div>'
         f'<ol class="im-concept-list" data-im-rank-list>{fallback}</ol>'
         '<div class="im-rank-actions" data-im-rank-controls hidden>'
         '<button type="button" data-im-rank-more>顯示更多</button>'
@@ -424,7 +435,8 @@ def concept_strength(catalogue, days, window, page, small_sample=False):
     )
 
 
-def details(catalogue, days, key, options, inst, page, source_code, from_strength=False, small_sample=False):
+def details(catalogue, days, key, options, inst, page, source_code, *,
+            from_strength=False, small_sample=False, filters="", freshness=""):
     group = catalogue.groups[key]
     focused = source_code if source_code in group.members else ""
     eligible = catalogue.codes([key], options["mode"])
@@ -455,7 +467,7 @@ def details(catalogue, days, key, options, inst, page, source_code, from_strengt
     ranked = [code for code in members if code in metrics]
     ranks = ""
     if ranked:
-        leaders = [(label, ranked[index]) for label, index in (("領漲", 0), ("落後", -1))]
+        leaders = [("表現最佳", ranked[0]), ("表現最弱", ranked[-1])] if len(ranked) > 1 else [("有行情成分", ranked[0])]
         ranks = '<div class="im-top-stocks">' + "".join(
             f'<a href="/web/market?code={escape(code)}" data-app-nav="1"><small>{label}</small> '
             f'<b>{escape(catalogue.stocks[code][0])} {escape(code)}</b> '
@@ -471,14 +483,17 @@ def details(catalogue, days, key, options, inst, page, source_code, from_strengt
             source += f' <a href="{escape(edge[2])}" rel="noopener noreferrer" target="_blank">證據</a>'
         reason = catalogue.reasons.get((code, key), "")
         if reason:
-            source += (f'<details class="im-membership-reason"><summary>判定理由</summary>'
-                       f'<small>{escape(reason)}</small></details>')
+            source += f'<small>{escape(reason)}</small>'
+        if source:
+            source = ('<details class="im-membership-reason"><summary>判定理由與來源</summary>'
+                      f'{source}</details>')
         value = metrics.get(code, {}).get("return")
         mark = f' id="im-source-{escape(code)}" class="im-source-member"' if code == focused else ""
         badge = '<small class="im-source-badge">來源股票</small>' if code == focused else ""
         tr.append(f'<tr{mark}><td><a data-app-nav="1" href="/web/market?code={escape(code)}">'
-                  f'<b>{escape(name)}</b> {escape(code)}</a>{badge}</td>'
-                  f'<td>{status}{source}</td><td class="{tone(value)}">{pct(value)}</td></tr>')
+                  f'<b>{escape(name)}</b><small>{escape(code)}</small></a>{badge}</td>'
+                  f'<td><span class="im-member-status">{status}</span>{source}</td>'
+                  f'<td class="{tone(value)}">{pct(value)}</td></tr>')
     shared = {}
     for code in group.members:
         for related, _, _ in catalogue.stock_tags.get(code, ()):
@@ -492,7 +507,12 @@ def details(catalogue, days, key, options, inst, page, source_code, from_strengt
     points = [(p["day"], p["return"], p["relative"]) for p in trend]
     status = trajectory[-1]["quadrant"] if trajectory else None
     title = escape(group.name)
-    card = "".join(f'<div><small>{caption}</small><strong>{value}</strong></div>' for caption, value in boxes)
+    def metric_cards(values):
+        return "".join(f'<div><small>{caption}</small><strong class="{color}">{value}</strong></div>'
+                       for (caption, value), color in values)
+
+    primary = metric_cards(zip(boxes[:4], (tone(score["return"]), tone(score["relative"]), "", "")))
+    secondary = metric_cards((box, "") for box in boxes[4:])
     focus_link = (f'<a class="im-source-jump" href="#im-source-{escape(focused)}">'
                   f'<span>從個股進入</span><b>{escape(catalogue.stocks[focused][0])} {escape(focused)}</b>'
                   '<span>查看成分 ↓</span></a>') if focused else ""
@@ -501,13 +521,19 @@ def details(catalogue, days, key, options, inst, page, source_code, from_strengt
         back_args["sample"] = "small"
     back = escape(url(page=page, **back_args))
     back_label = "返回概念排行" if from_strength else "返回熱力圖"
-    return (f'<section class="im-section im-detail"><header><div><a href="{back}" data-app-nav="1">‹ {back_label}</a>'
-            f'<h2>{title}</h2><small>{escape(status or "動能資料待累積")}</small></div>'
+    period = "今日" if options["window"] == 1 else f'近 {options["window"]} 個交易日'
+    return (f'<a class="im-back" href="{back}" data-app-nav="1">‹ {back_label}</a>'
+            f'<section class="im-section im-detail"><header><div><h2>{title}</h2>'
+            f'<small>{period} · {escape(status or "動能資料待累積")}</small></div>'
             f'<button type="button" class="im-fav" data-im-fav="{key}" aria-pressed="false">☆ 收藏</button></header>'
-            f'{focus_link}<div class="im-metrics">{card}</div>{ranks}</section>'
-            f'<section class="im-section"><h2>近 30 個交易日的區間績效</h2><small>紅線：族群報酬 · 藍線：相對大盤（百分點）</small>{line_chart(points)}</section>'
-            f'<section class="im-section"><h2>族群強弱與動能</h2>{rotation_chart([(group.name, url(group=key), trajectory)])}</section>'
-            f'<section class="im-section"><h2>完整成分股</h2><table class="im-table"><thead><tr><th>股票</th><th>關聯狀態</th><th>區間漲跌</th></tr></thead>'
+            f'{freshness}<div class="im-metrics im-primary-metrics">{primary}</div>{focus_link}{ranks}{filters}</section>'
+            '<details class="im-section im-detail-extra"><summary>趨勢、成交與法人</summary>'
+            '<h3>近 30 個交易日的區間績效</h3><small>紅線：族群報酬 · 藍線：相對大盤（百分點）</small>'
+            f'{line_chart(points)}<h3>族群強弱與動能</h3>{rotation_chart([(group.name, url(group=key), trajectory)])}'
+            f'<h3>成交、均線與法人</h3><div class="im-metrics">{secondary}</div></details>'
+            f'<section class="im-section"><header><div><h2>完整成分股</h2>'
+            f'<small>{len(members)} 檔關聯股票</small></div></header>'
+            '<table class="im-table"><thead><tr><th>股票</th><th>關聯狀態</th><th>區間漲跌</th></tr></thead>'
             f'<tbody>{"".join(tr)}</tbody></table></section>'
             f'<section class="im-section"><h2>相關概念</h2><div class="im-related">{neighbors or "—"}</div></section>')
 
@@ -541,29 +567,32 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     covered = len(set(days[-1]["quotes"]).intersection(catalogue.official_codes)) if days else 0
     stamp = escape(updated or "尚未同步")
     delay = "已達最近收盤日" if last_day and last_day == expected else "等待完整收盤資料"
+    controls_html = controls(args, **options, group=key) if not strength else ""
+    is_live = bool(days and days[-1].get("intraday"))
+    style = "盤中行情" if is_live else "收盤行情"
+    if is_live:
+        delay = "只計入三分鐘內有成交的快取樣本"
+    freshness = (f'<div class="im-freshness"><p><b>{style}</b> <time>{escape(last_day or "—")}</time></p>'
+                 f'<small>更新 {stamp} · 有效 {covered:,}/{len(catalogue.official_codes):,} 檔</small>'
+                 f'<small class="im-freshness-note">{escape(delay)}</small></div>')
     if key:
+        filters = ('<details class="im-detail-filter"><summary>調整期間與統計方式</summary>'
+                   f'{controls_html}</details>') if controls_html else ""
         body = details(catalogue, days, key, options, inst, page, args.get("focus", ""),
-                       from_strength=strength, small_sample=small_sample)
+                       from_strength=strength, small_sample=small_sample, filters=filters, freshness=freshness)
+        controls_html = freshness = ""
     elif strength:
         body = concept_strength(catalogue, days, options["window"], page, small_sample=small_sample)
     else:
         body = home(catalogue, days, options, page)
-    controls_html = controls(args, **options, group=key) if not strength else ""
-    is_live = bool(days and days[-1].get("intraday"))
-    style = "盤中共享快取" if is_live else "收盤"
-    if is_live:
-        delay = "只計入三分鐘內有成交的快取樣本"
-    update = f'{escape(last_day or "—")} {style} · 有效行情 {covered:,}/{len(catalogue.official_codes):,} 檔'
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
     tabs = ""
     if not key:
         tabs = ('<nav class="im-view-tabs im-primary-tabs" aria-label="產業地圖檢視">'
                 f'<a data-app-nav="1" href="{PATH}"{"" if strength else " aria-current=page"}>市場總覽</a>'
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>概念強弱</a></nav>')
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=8">'
-            f'<div id="industry-map" class="im-wrap"><section class="im-hero">'
-            f'<p>{update}</p><small>{escape(delay)} · 更新 {stamp}</small></section>'
-            f'{tabs}{controls_html}{favs}{body}'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=9">'
+            f'<div id="industry-map" class="im-wrap">{tabs}{freshness}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
             f' · {len(catalogue.pending)} 檔待補題材。</p>'
