@@ -1,6 +1,6 @@
 ﻿PR,原始題材,股票代號,公司名稱,Pass/Fail/Needs Review,信心,證據級別,V3對照題材,公司/交易所/主管機關證據URL,查核理由及受惠界線,原候選來源,重複/合併註記
 233,5G通訊供應鏈,6285,啟碁,Pass,High,公司官方產品／投資人資料,5G通訊設備（產品關聯）,https://www.wnc.com.tw/uploads/files/shares/ir-presentation/IR_Presentation_tc_20241108.pdf#page=11,啟碁官方投資人簡報將5G FWA列為寬頻接取產品／關鍵技術，足以確認產品關聯；來源未證明特定客戶訂單、出貨或營收占比，不據此判定受惠。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
-233,5G通訊供應鏈,6465,,Needs Review,Low,,,,PR #233 引用第三方題材清單，僅作候選線索；V3 尚無公司／交易所一手資料確認此公司在該概念下的直接產品或供貨，故維持待查。未據此推定受惠。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
+233,5G通訊供應鏈,6465,,Needs Review,Medium,公司官方產品／新聞資料,車載資通訊與衛星定位（未見5G產品證據）,https://www.atrack.com.tw/tw/about,威潤官方介紹定位為車載資通訊及追蹤產品；其官方產品新聞可見LTE型設備，但目前引用的一手資料未確認5G產品／供貨。不能僅因車聯網題材推定5G關聯或受惠，列待覆核。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
 233,5G通訊供應鏈,6470,,Pass,High,公司官方產品頁／永續報告,5G通訊設備（5G CPE）,https://www.u-media.com.tw/tw/5gcpe,公司官方5G CPE產品頁列示5G終端產品；可確認產品關聯，未證明產品營收占比或未來受惠幅度。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
 233,5G通訊供應鏈,8097,,Needs Review,Low,,,,PR #233 引用第三方題材清單，僅作候選線索；V3 尚無公司／交易所一手資料確認此公司在該概念下的直接產品或供貨，故維持待查。未據此推定受惠。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
 233,5G通訊供應鏈,8176,,Needs Review,Medium,公司官方投資人資料（歷史／規劃）,5G通訊設備（規劃中）,https://www.zcom.com.tw/tw/nianbao/110nianbao.pdf#page=112,公司年報提及5G／AIoT及產品規劃，資料屬較早期策略敘述，未確認當前量產、出貨或營收，不能標成已確認供應商或受惠股。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
@@ -23,7 +23,7 @@
 233,5G通訊供應鏈,6792,,Needs Review,Low,,,,PR #233 引用第三方題材清單，僅作候選線索；V3 尚無公司／交易所一手資料確認此公司在該概念下的直接產品或供貨，故維持待查。未據此推定受惠。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
 233,5G通訊供應鏈,6906,,Needs Review,Low,,,,PR #233 引用第三方題材清單，僅作候選線索；V3 尚無公司／交易所一手資料確認此公司在該概念下的直接產品或供貨，故維持待查。未據此推定受惠。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
 233,5G通訊供應鏈,3045,,Pass,High,公司官方公司介紹／年報,5G電信服務,https://corp.taiwanmobile.com.tw/company-profile/company-profile.html,台灣大哥大官方公司介紹說明5G網路及電信服務；屬服務營運商，不是設備供應證據，僅確認題材業務關聯。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
-233,5G通訊供應鏈,6163,,Needs Review,Low,,,,PR #233 引用第三方題材清單，僅作候選線索；V3 尚無公司／交易所一手資料確認此公司在該概念下的直接產品或供貨，故維持待查。未據此推定受惠。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
+233,5G通訊供應鏈,6163,,Needs Review,Medium,公司官方新聞稿／股東會資料（專網專案）,5G專網系統整合／應用服務,https://www.hwacom.com/web/bbs/board.php?bo_table=news&page=4&wr_id=317,華電聯網官方展會新聞及股東會資料支持其5G專網建置、整合與應用服務參與；屬系統整合／服務商，不是5G設備元件供應商。專案提及不足以證明持續性營收或獲利受惠，保留覆核。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
 233,5G通訊供應鏈,2332,,Pass,High,公司官方新聞稿／產品公告,5G通訊設備（5G/4G路由器）,https://www.dlink.com/tw/zh/press-centre/press-releases/2026/july/28/dtw_g572-launch,D-Link官方公告推出5G NR路由器，直接證明產品關聯；產品公告本身不證明實際出貨規模或營收貢獻。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
 233,5G通訊供應鏈,3221,,Needs Review,Low,,,,PR #233 引用第三方題材清單，僅作候選線索；V3 尚無公司／交易所一手資料確認此公司在該概念下的直接產品或供貨，故維持待查。未據此推定受惠。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
 233,5G通訊供應鏈,7812,,Needs Review,Low,,,,PR #233 引用第三方題材清單，僅作候選線索；V3 尚無公司／交易所一手資料確認此公司在該概念下的直接產品或供貨，故維持待查。未據此推定受惠。,https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/5G.md,
