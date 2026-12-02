@@ -207,11 +207,11 @@ def rotation_chart(series):
                      f'<g class="im-trail">{"".join(history_dots)}</g></g>')
         chips.append(f'<button type="button" class="im-chart-chip {region}" data-im-pick="{i}" '
                      f'aria-pressed="false"><i></i>{escape(name)}</button>')
-        summaries.append(f'<div class="im-rotation-read" data-im-reading="{i}" hidden><div>'
+        summaries.append(f'<div class="im-rotation-read" data-im-reading="{i}" hidden><div class="im-rotation-title">'
                          f'<small>{escape(current["day"])} · {current["quadrant"]}</small>'
                          f'<strong>{escape(name)}</strong></div><div><small>相對大盤</small>'
-                         f'<b>{pct(current["relative"], " 百分點")}</b></div><div><small>較前一交易日</small>'
-                         f'<b>{pct(current["momentum"], " 百分點")}</b></div>'
+                         f'<b>{pct(current["relative"], "")}<span> 百分點</span></b></div><div><small>較前一交易日</small>'
+                         f'<b>{pct(current["momentum"], "")}<span> 百分點</span></b></div>'
                          f'<a href="{escape(link)}" data-app-nav="1">看族群 ›</a>{history}</div>')
 
     grid = []
@@ -648,7 +648,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 '<strong>市場總覽</strong></a>'
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
                 '<strong>概念強弱</strong></a></nav>')
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=11">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=12">'
             f'<div id="industry-map" class="im-wrap">{tabs}{freshness}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
