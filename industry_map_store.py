@@ -1,6 +1,6 @@
 """Compact, once-per-market close archive on the existing BOT snapshot store."""
 from base64 import b64decode, b64encode
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import json
 from threading import Lock
 import time
@@ -8,7 +8,7 @@ import zlib
 
 from industry_map import (ARCHIVE_PREFIX, DATA, ROSTER_KEY, Catalogue, base_catalogue,
                           catalogue_edits,
-                          catalogue_source, contiguous_days, number, pack_market)
+                          catalogue_source, contiguous_days, daily_industry_rotation, number, pack_market)
 
 
 class IndustryStore:
@@ -23,6 +23,69 @@ class IndustryStore:
         self.loaded_at = -float("inf")
         self.cached = None
         self.written = {}
+        self.rotation_lock = Lock()
+        self.rotation_cache = None
+
+    def latest_rotation(self, cur, day, stamp):
+        """Read one adjacent closing pair for notifications and keep only the summary."""
+        cached = self.rotation_cache
+        key = day, stamp
+        if cached and cached[0] == key and time.monotonic() < cached[1]:
+            return cached[2]
+        if not self.rotation_lock.acquire(blocking=False):
+            return None
+        try:
+            cached = self.rotation_cache
+            if cached and cached[0] == key and time.monotonic() < cached[1]:
+                return cached[2]
+            result = self._read_rotation(cur, day)
+            self.rotation_cache = (key, time.monotonic() + (3600 if result else 180), result)
+            return result
+        finally:
+            self.rotation_lock.release()
+
+    def _read_rotation(self, cur, day):
+        current = date.fromisoformat(day)
+        previous = current - timedelta(days=1)
+        for _ in range(14):
+            if self.trading_day(previous):
+                break
+            previous -= timedelta(days=1)
+        else:
+            return None
+        days = [previous.isoformat(), day]
+        keys = {ARCHIVE_PREFIX + market + ":" + item: (item, market)
+                for item in days for market in ("twse", "tpex")}
+        cur.execute("""
+            SELECT snapshot_key, data_date, payload
+            FROM shared_data_snapshots
+            WHERE snapshot_key = ANY(%s)
+        """, ([ROSTER_KEY, *keys],))
+        roster = self.roster
+        pairs = {item: {} for item in days}
+        for snapshot_key, snapshot_date, raw in cur.fetchall():
+            if snapshot_key == ROSTER_KEY:
+                if 0 <= (date.today() - snapshot_date).days <= 45:
+                    roster = self.unpack(raw) or roster
+                continue
+            expected, market = keys[snapshot_key]
+            payload = self.unpack(raw)
+            if snapshot_date.isoformat() == expected and payload.get("day") == expected:
+                pairs[expected][market] = payload
+        complete = {
+            item: {"day": item, "benchmark": pair["twse"]["benchmark"],
+                   "quotes": {**pair["twse"]["quotes"], **pair["tpex"]["quotes"]}}
+            for item, pair in pairs.items() if {"twse", "tpex"} <= pair.keys()
+        }
+        if not roster or len(complete) < 2:
+            seed = bundled_seed()
+            roster = roster or seed["roster"]
+            for entry in seed["days"]:
+                if entry["day"] in pairs:
+                    complete.setdefault(entry["day"], entry)
+        if not all(item in complete for item in days):
+            return None
+        return daily_industry_rotation(roster or base_catalogue().stocks, [complete[item] for item in days])
 
     def write(self, key, day, payload, *, replace=False):
         packed = b64encode(zlib.compress(json.dumps(
@@ -39,6 +102,7 @@ class IndustryStore:
                     VALUES (%s, %s, %s::jsonb) ON CONFLICT (snapshot_key) """ + clause,
                     (key, day, json.dumps({"packed": packed})))
             self.loaded_at = -float("inf")
+            self.rotation_cache = None
             print("產業地圖快照 %s %s bytes" % (key, len(packed)), flush=True)
         finally:
             self.release(conn)

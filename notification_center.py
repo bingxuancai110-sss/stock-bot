@@ -146,6 +146,10 @@ def render_panel(category, events, labels, unavailable, page, visible):
         badge = labels[kind]
         title = event["title"]
         detail = f'<p>{escape(event.get("detail") or "")}</p>'
+        if kind == "industry_map" and event.get("rotation"):
+            from industry_map_ui import rotation_callouts
+
+            detail += '<p>相對大盤較前一交易日的變化</p>' + rotation_callouts(event["rotation"])
         if category == "all" and kind in ("market", "industry_map"):
             label, source = CATEGORIES[kind]
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
@@ -243,6 +247,10 @@ html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab]:
 }
 .notice-center-tabs a:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
 @media(max-width:540px){.notice-center-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.notice-center .im-rotation-callouts{list-style:none;padding:0;margin:8px 0}
+.notice-center .im-rotation-callouts li{display:grid;grid-template-columns:4em minmax(0,1fr) auto;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--ui-line)}
+.notice-center .im-rotation-callouts li a{overflow-wrap:anywhere}
+.notice-center .im-rotation-callouts li b{font-size:.8rem;white-space:nowrap}
 .notice-center h2{margin:20px 0 8px;padding-inline:3px}
 .notice-center article,.notice-center-empty{margin:0 0 8px;padding:14px 16px;border-radius:15px;
   background:var(--ui-surface,#fff);border:1px solid var(--ui-line,#d3dee5)}

@@ -304,6 +304,30 @@ def quadrant(relative, momentum):
                       1 if momentum >= 0 else 2 if relative >= 0 else 3)]
 
 
+def daily_industry_rotation(stocks, days):
+    """Rank official industries by the change in their one-day lead over TAIEX."""
+    if len(days) < 2:
+        return None
+    previous, current = days[-2:]
+    if previous["benchmark"] is None or current["benchmark"] is None:
+        return None
+    groups = {}
+    for code, record in stocks.items():
+        groups.setdefault(record[2], []).append(code)
+    metrics = [period_metrics([day], stocks, 1) for day in (previous, current)]
+    changes = []
+    for name, codes in groups.items():
+        before = summarize(codes, metrics[0], previous["benchmark"])["relative"]
+        now = summarize(codes, metrics[1], current["benchmark"])["relative"]
+        if before is not None and now is not None:
+            changes.append((name, round(now - before, 2)))
+    if not changes:
+        return None
+    better = sorted((row for row in changes if row[1] > 0), key=lambda row: (-row[1], row[0]))
+    worse = sorted((row for row in changes if row[1] < 0), key=lambda row: (row[1], row[0]))
+    return {"day": current["day"], "improving": better[:1], "weakening": worse[:2]}
+
+
 def contiguous_days(rows, trading_day):
     """Stop at a missing whole-trading-day snapshot; never shrink a return window."""
     rows = {str(day): payload for day, payload in rows}

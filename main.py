@@ -32377,6 +32377,15 @@ def web_notifications(uid):
                 conn.rollback()
                 unavailable.append(kind)
                 print(f"通知台 {kind} 讀取失敗：{type(exc).__name__}", flush=True)
+        industry_feed = feeds.get("industry_map")
+        if conn is not None and industry_feed:
+            day, event = industry_feed[0]
+            try:
+                with conn.cursor() as cur:
+                    event["rotation"] = _industry_map_store.latest_rotation(cur, day, event.get("observed_at"))
+            except Exception as exc:
+                conn.rollback()
+                print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
     except Exception as exc:
         unavailable = [kind for kind in allowed if kind not in feeds]
         print(f"通知台讀取失敗：{type(exc).__name__}", flush=True)

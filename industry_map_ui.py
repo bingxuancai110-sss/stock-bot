@@ -6,7 +6,7 @@ from math import ceil, floor, log10
 from urllib.parse import urlencode
 
 from industry_map import (QUADRANTS, STATES, WINDOWS, benchmark_return, period_metrics,
-                          quadrant, stock_indicators, summarize)
+                          daily_industry_rotation, industry_id, quadrant, stock_indicators, summarize)
 
 PATH = "/web/industry-map"
 LABELS = {"return": "漲跌幅", "relative": "相對大盤", "turnover": "成交金額", "up_ratio": "上漲占比"}
@@ -318,6 +318,31 @@ def board(catalogue, days, *, mode, kind, window, weight, sort, query):
 def board_query(options):
     return dict(days=options["window"], weight=options["weight"], mode=options["mode"],
                 kind=options["kind"], sort=options["sort"], q=options["query"])
+
+
+def rotation_callouts(rotation):
+    rows = []
+    for key, label, color in (("improving", "改善最快", "up"), ("weakening", "轉弱", "down")):
+        for name, delta in rotation[key]:
+            href = escape(url(group=industry_id(name), view="rotation"))
+            rows.append(
+                f'<li><small>{label}</small><a data-app-nav="1" href="{href}">{escape(name)} ›</a>'
+                f'<b class="{color}">{pct(delta, " 百分點")}</b></li>'
+            )
+    return f'<ul class="im-rotation-callouts">{"".join(rows)}</ul>' if rows else '<p>相對強度與前一交易日持平。</p>'
+
+
+def daily_rotation_section(catalogue, days):
+    stocks = {code: catalogue.stocks[code] for code in catalogue.official_codes}
+    rotation = daily_industry_rotation(stocks, days)
+    if not rotation:
+        return ('<section class="im-section im-daily-rotation"><h2>收盤輪動摘要</h2>'
+                '<p class="im-empty">需要連續兩個交易日的產業收盤與大盤資料。</p></section>')
+    return (
+        '<section class="im-section im-daily-rotation"><header><div><h2>收盤輪動摘要</h2>'
+        f'<small>{escape(rotation["day"])} · 相對大盤較前一交易日的變化</small></div></header>'
+        f'{rotation_callouts(rotation)}</section>'
+    )
 
 
 BOARD_VIEWS = {"heat": "熱力圖", "rotation": "輪動圖", "ranking": "排行"}
@@ -648,8 +673,9 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 '<strong>市場總覽</strong></a>'
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
                 '<strong>概念強弱</strong></a></nav>')
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=13">'
-            f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
+    rotation_summary = daily_rotation_section(catalogue, days) if not key and not strength else ""
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=14">'
+            f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{rotation_summary}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
             f' · {len(catalogue.pending)} 檔待補題材。</p>'
