@@ -5310,5 +5310,23 @@
     "status": "candidate_unverified",
     "source": "My-TW-Coverage MIT供應鏈清單（2026-03）｜下游",
     "evidence_url": "https://github.com/Timeverse/My-TW-Coverage/blob/master/themes/電動車.md"
+  },
+  {
+    "action": "remove",
+    "ticker": "2618",
+    "theme_id": "t_bbb159b9d83c",
+    "reason": "航空客運公司；沒有AI伺服器產品或供應證據，從AI伺服器供應鏈移除。"
+  },
+  {
+    "action": "remove",
+    "ticker": "2646",
+    "theme_id": "t_bbb159b9d83c",
+    "reason": "航空客運公司；沒有AI伺服器產品或供應證據，從AI伺服器供應鏈移除。"
+  },
+  {
+    "action": "remove",
+    "ticker": "7711",
+    "theme_id": "t_73adf7d38486",
+    "reason": "公司主業為伺服器/主機板系統，HBM為系統需求端元件；未見公司供應或製造HBM證據，從HBM移除。"
   }
 ]
