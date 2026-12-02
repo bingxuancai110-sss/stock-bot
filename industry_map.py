@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from functools import lru_cache
 from hashlib import sha256
+import csv
 import json
 from math import isfinite, prod
 from pathlib import Path
@@ -19,6 +20,20 @@ STATES = {
     "production_verified": "已驗證",
 }
 QUADRANTS = ("領先", "改善", "轉弱", "落後")
+V3_CATEGORY = {
+    "asic": "半導體", "biotech": "生技醫療", "client": "供應鏈觀察",
+    "cooling": "AI基礎建設", "defense": "國防航太", "fab": "半導體",
+    "grid": "能源與電網", "leo": "高速光網通", "machine": "機器人與工業",
+    "memory": "記憶體儲存", "optical": "高速光網通", "passive": "被動與機電元件",
+    "pcb": "PCB電子材料", "power": "AI基礎建設", "robot": "機器人與工業",
+    "semi": "半導體", "server": "AI基礎建設", "software": "AI軟體與消費電子",
+    "test": "半導體", "theme": "其他新興",
+}
+V3_EXCLUDED = {
+    "excluded", "excluded_indirect", "excluded_insufficient_evidence",
+    "excluded_no_theme_product_evidence", "excluded_scope_mismatch",
+}
+V3_IMPORTED_AT = "2026-12-02"
 
 
 def number(value):
@@ -52,6 +67,9 @@ class Catalogue:
             self.stocks = {code: tuple(values[:3]) for code, values in roster.items()}
         self.groups = {}
         self.stock_tags = defaultdict(list)
+        self.rank_eligible = {}
+        self.reasons = {}
+        self.official_codes = set(self.stocks)
         edges = {(item[0], item[1]): item[2:] for item in raw["memberships"]}
         for edit in edits:
             action = edit["action"]
@@ -87,17 +105,26 @@ class Catalogue:
                     date.fromisoformat(verified_at)
                     if not evidence.startswith("https://"):
                         raise ValueError("verified membership requires source and verification date")
+                rank_eligible = edit.get("rank_eligible", True)
+                if not isinstance(rank_eligible, bool):
+                    raise ValueError("rank eligibility must be boolean")
+                if code not in self.stocks and edit.get("company_name"):
+                    self.stocks[code] = (edit["company_name"], "題材名冊", "產業分類待確認")
                 edges[code, key] = [edit["theme"], edit["category"], status,
-                                    edit["source"], evidence, verified_at]
+                                    edit["source"], evidence, verified_at, rank_eligible,
+                                    edit.get("reason", "")]
             else:
                 raise ValueError("unknown concept edit")
-        for code, (_, _, label) in self.stocks.items():
+        for code in self.official_codes:
+            _, _, label = self.stocks[code]
             key = industry_id(label)
             self.groups.setdefault(key, Group(label, label, "industry", {})).members[code] = None
         for (code, key), values in edges.items():
             if code not in self.stocks:
                 continue
-            name, category, status, source, evidence, checked = values
+            name, category, status, source, evidence, checked = values[:6]
+            rank_eligible = values[6] if len(values) > 6 else True
+            reason = values[7] if len(values) > 7 else ""
             group = self.groups.setdefault(key, Group(name, category, "concept", {}))
             if (name, category) != (group.name, group.category):
                 # The import can contain source categories that differ for a shared
@@ -105,6 +132,10 @@ class Catalogue:
                 if group.name != name:
                     raise ValueError("one concept ID has multiple names")
             group.members[code] = (status, source, evidence, checked)
+            if not rank_eligible:
+                self.rank_eligible[code, key] = False
+            if reason:
+                self.reasons[code, key] = reason
             self.stock_tags[code].append((key, name, status))
         self.pending = sorted(set(self.stocks) - self.stock_tags.keys())
 
@@ -113,8 +144,9 @@ class Catalogue:
         for key in keys:
             group = self.groups[key]
             result.update(code for code, edge in group.members.items()
-                          if edge is None or edge[0] == "production_verified" or (
-                              mode == "candidate" and edge[0] != "watch_unverified"))
+                          if self.rank_eligible.get((code, key), True) and (
+                              edge is None or edge[0] == "production_verified" or (
+                                  mode == "candidate" and edge[0] != "watch_unverified")))
         return result
 
 
@@ -125,9 +157,76 @@ def catalogue_source():
 
 @lru_cache(maxsize=1)
 def base_catalogue():
+    return Catalogue(catalogue_source(), edits=catalogue_edits())
+
+
+def catalogue_edits():
+    """Apply reviewed maintainer edits, then the authoritative V3 topic rows."""
     override = DATA / "industry_concept_edits.json"
     edits = json.loads(override.read_text(encoding="utf-8-sig")) if override.exists() else []
-    return Catalogue(catalogue_source(), edits=edits)
+    path = DATA / "industry_concepts_v3.csv"
+    if not path.exists():
+        return edits
+
+    raw = catalogue_source()
+    existing_by_name = {}
+    for item in raw["memberships"]:
+        existing_by_name.setdefault(item[2], set()).add(item[1])
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    topic_ids = {}
+    topic_names = {}
+    for row in rows:
+        topic, name = row["題材ID"].strip(), row["題材名稱"].strip()
+        topic_ids.setdefault(topic, set()).add(name)
+        topic_names.setdefault(name, set()).add(topic)
+    if any(len(names) != 1 for names in topic_ids.values()) or any(len(ids) != 1 for ids in topic_names.values()):
+        raise ValueError("V3 concept names and IDs must map one-to-one")
+
+    # The V3 list is complete for these exact labels, so replace stale rows for
+    # matching catalogue groups rather than showing a duplicate or obsolete list.
+    v3_to_key = {}
+    for topic, names in topic_ids.items():
+        name = next(iter(names))
+        old_ids = existing_by_name.get(name, set())
+        if len(old_ids) > 1:
+            raise ValueError("V3 concept name maps to multiple existing IDs")
+        key = next(iter(old_ids)) if old_ids else "t_" + sha256(topic.encode()).hexdigest()[:12]
+        v3_to_key[topic] = key
+        if old_ids:
+            edits.append({"action": "remove", "theme_id": key})
+
+    for row in rows:
+        topic = row["題材ID"].strip()
+        name = row["題材名稱"].strip()
+        code = row["股票代號"].strip()
+        judgement = row["查核判定"].strip()
+        eligibility = row["排名資格"].strip() == "是"
+        if judgement in V3_EXCLUDED:
+            continue
+
+        source_url = row["來源"].strip()
+        is_https = source_url.startswith("https://")
+        if judgement == "verified_in_scope" and is_https:
+            status = "production_verified"
+        elif judgement == "promote_candidate" or (judgement == "verified_in_scope" and eligibility):
+            status = "candidate_unverified"
+        else:
+            status = "watch_unverified"
+        category = V3_CATEGORY.get(topic.partition(".")[0], "其他新興")
+        source = f"V3｜證據 {row['證據級別'].strip()}｜{judgement}"
+        if source_url and not is_https:
+            source += f"｜原始來源 {source_url}"
+        edit = {
+            "action": "upsert", "ticker": code, "theme_id": v3_to_key[topic],
+            "theme": name, "category": category, "status": status,
+            "source": source, "evidence_url": source_url if is_https else "",
+            "verified_at": V3_IMPORTED_AT if status == "production_verified" else "",
+            "rank_eligible": eligibility, "reason": row["判定理由"].strip(),
+            "company_name": row["公司名稱"].strip(),
+        }
+        edits.append(edit)
+    return edits
 
 
 def pack_market(quotes, *, session, issued):

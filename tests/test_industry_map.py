@@ -113,3 +113,40 @@ def test_existing_bot_wiring_keeps_us_rotation_in_more_and_uses_live_cache():
     live = source.split("def _industry_live_overlay(", 1)[1].split("@app.get", 1)[0]
     assert "_TWSE_MIS_CACHE" in live
     assert not re.search(r"requests\.|_fetch_twse_mis_quotes\(", live)
+
+
+def test_v3_membership_and_rank_eligibility_match_source():
+    import csv
+
+    from industry_map import DATA
+
+    catalogue = base_catalogue()
+    with (DATA / "industry_concepts_v3.csv").open(encoding="utf-8-sig", newline="") as source:
+        rows = list(csv.DictReader(source))
+
+    groups_by_name = {}
+    for key, group in catalogue.groups.items():
+        if group.kind == "concept":
+            groups_by_name.setdefault(group.name, []).append(key)
+    ranked_by_key = {}
+    for row in rows:
+        name, code = row["題材名稱"], row["股票代號"]
+        matching = groups_by_name.get(name, [])
+        if row["查核判定"].startswith("excluded"):
+            assert all(code not in catalogue.groups[key].members for key in matching)
+            continue
+        assert len(matching) == 1
+        key = matching[0]
+        assert code in catalogue.groups[key].members
+        if key not in ranked_by_key:
+            ranked_by_key[key] = catalogue.codes([key], "candidate")
+        assert (code in ranked_by_key[key]) == (row["排名資格"] == "是")
+        assert (key, name) in [(tag_key, tag_name) for tag_key, tag_name, _ in catalogue.stock_tags[code]]
+
+    assert sum(map(len, ranked_by_key.values())) == 353
+    assert "7707" in catalogue.stocks and "7707" not in catalogue.official_codes
+    tags = tag_links(catalogue, "2308", compact=True)
+    assert "不排名" in tags
+    assert "其他題材" in tags
+    key = groups_by_name["BBU 延伸題材"][0]
+    assert "判定理由" in render(catalogue, [], {}, {"group": key, "focus": "2308"})

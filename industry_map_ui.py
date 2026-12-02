@@ -28,6 +28,13 @@ def tone(value):
     return "up" if value is not None and value > 0 else "down" if value is not None and value < 0 else "flat"
 
 
+def membership_label(catalogue, code, key, status):
+    label = STATES[status]
+    if not catalogue.rank_eligible.get((code, key), True) and status != "watch_unverified":
+        label += "・不納排名"
+    return label
+
+
 def tag_links(catalogue, code, *, compact=False):
     tags = catalogue.stock_tags.get(code, ())
     if not tags:
@@ -35,12 +42,18 @@ def tag_links(catalogue, code, *, compact=False):
 
     def link(item):
         key, name, status = item
+        label = membership_label(catalogue, code, key, status)
         target = url(group=key, focus=code,
                      mode="verified" if status == "production_verified" else "candidate")
         style = ('' if compact else ' style="border:1px solid currentColor;border-radius:18px;'
                   'padding:5px 9px;font-size:.78rem;text-decoration:none"')
-        badge = "" if compact else f' <small>{STATES[status]}</small>'
-        title = f' title="{escape(name)} · {STATES[status]}"' if compact else ""
+        if compact:
+            eligible = catalogue.rank_eligible.get((code, key), True)
+            compact_label = ("待驗證" if status == "watch_unverified" else "不排名")
+            badge = f' <small>{compact_label}</small>' if not eligible else ""
+        else:
+            badge = f' <small>{label}</small>'
+        title = f' title="{escape(name)} · {label}"' if compact else ""
         return (f'<a{style}{title} data-app-nav="1" href="{escape(target)}">'
                 f'<span>#{escape(name)}</span>{badge}</a>')
 
@@ -429,10 +442,14 @@ def details(catalogue, days, key, options, inst, page, source_code, from_strengt
     for code in members:
         name = catalogue.stocks[code][0]
         edge = group.members[code]
-        status = STATES[edge[0]] if edge else "大類成分"
+        status = membership_label(catalogue, code, key, edge[0]) if edge else "大類成分"
         source = f'<small>{escape(edge[1])}</small>' if edge and edge[1] else ""
         if edge and edge[2].startswith("https://"):
             source += f' <a href="{escape(edge[2])}" rel="noopener noreferrer" target="_blank">證據</a>'
+        reason = catalogue.reasons.get((code, key), "")
+        if reason:
+            source += (f'<details class="im-membership-reason"><summary>判定理由</summary>'
+                       f'<small>{escape(reason)}</small></details>')
         value = metrics.get(code, {}).get("return")
         mark = f' id="im-source-{escape(code)}" class="im-source-member"' if code == focused else ""
         badge = '<small class="im-source-badge">來源股票</small>' if code == focused else ""
@@ -498,7 +515,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     if strength:
         options.update(window=5 if options["window"] == 5 else 1, mode="candidate", weight="equal")
     last_day = days[-1]["day"] if days else None
-    covered = len(set(days[-1]["quotes"]).intersection(catalogue.stocks)) if days else 0
+    covered = len(set(days[-1]["quotes"]).intersection(catalogue.official_codes)) if days else 0
     stamp = escape(updated or "尚未同步")
     delay = "已達最近收盤日" if last_day and last_day == expected else "等待完整收盤資料"
     if key:
@@ -513,7 +530,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     style = "盤中共享快取" if is_live else "收盤"
     if is_live:
         delay = "只計入三分鐘內有成交的快取樣本"
-    update = f'{escape(last_day or "—")} {style} · 有效行情 {covered:,}/{len(catalogue.stocks):,} 檔'
+    update = f'{escape(last_day or "—")} {style} · 有效行情 {covered:,}/{len(catalogue.official_codes):,} 檔'
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
     tabs = ""
     if not key:
@@ -531,7 +548,9 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
             '等權是有效個股區間報酬平均。市值加權用區間前一交易日之收盤價 × 當日可得已發行股數。'
             '停牌、缺價、新上市未滿區間及缺市值權重，均排除並顯示樣本數。</p>'
             '<p>相對強度＝族群區間報酬 − 同期間加權指數報酬。動能＝當日相對強度 − 前一交易日相對強度。'
-            '軌跡以本版成分回看，同一股票在同族群只計一次。待驗證題材僅供查詢。成交額、相對量及法人淨買賣分項顯示。</p></details></div>')
+            '題材成份依 V3 查核欄位分類；只有「排名資格」為是的項目納入族群統計。排除項目保留於來源檔，'
+            '未列在官方普通股名冊的題材股票不併入官方產業分類。</p>'
+            '<p>軌跡以本版成分回看，同一股票在同族群只計一次。待驗證題材僅供查詢。成交額、相對量及法人淨買賣分項顯示。</p></details></div>')
 
 
 def line_text(catalogue, days, message, base_url):
@@ -544,7 +563,7 @@ def line_text(catalogue, days, message, base_url):
         if exact:
             key, group, row = exact
             codes = list(group.members)[:8]
-            return (f'#{group.name}｜{row["count"]} 檔初步或已驗證成分\n'
+            return (f'#{group.name}｜關聯 {len(group.members)} 檔；排名資格 {row["count"]} 檔\n'
                     f'{pct(row["return"])}｜有效 {row["valid"]} 檔\n'
                     + "、".join(f'{catalogue.stocks[c][0]} {c}' for c in codes) +
                     f'\n{base_url}{url(group=key, mode="candidate")}')

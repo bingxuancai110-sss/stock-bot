@@ -7,6 +7,7 @@ import time
 import zlib
 
 from industry_map import (ARCHIVE_PREFIX, DATA, ROSTER_KEY, Catalogue, base_catalogue,
+                          catalogue_edits,
                           catalogue_source, contiguous_days, number, pack_market)
 
 
@@ -140,9 +141,8 @@ class IndustryStore:
                     """, (days[-1]["day"],))
                     inst = {code: dict(foreign=foreign, trust=trust, dealer=dealer)
                             for code, foreign, trust, dealer in cur.fetchall()}
-                override = DATA / "industry_concept_edits.json"
-                edits = json.loads(override.read_text(encoding="utf-8-sig")) if override.exists() else []
-                catalogue = Catalogue(catalogue_source(), roster=roster, edits=edits) if roster else base_catalogue()
+                catalogue = Catalogue(catalogue_source(), roster=roster,
+                                      edits=catalogue_edits()) if roster else base_catalogue()
                 updated = stamps.get(days[-1]["day"]) if days else None
                 if updated is None and days:
                     old = self.cached[3] if self.cached and previous else None
