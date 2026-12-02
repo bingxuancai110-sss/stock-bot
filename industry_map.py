@@ -8,6 +8,7 @@ import csv
 import json
 from math import isfinite, prod
 from pathlib import Path
+import re
 
 DATA = Path(__file__).with_name("data")
 WINDOWS = (1, 5, 10, 20, 60)
@@ -28,12 +29,18 @@ V3_CATEGORY = {
     "pcb": "PCB電子材料", "power": "AI基礎建設", "robot": "機器人與工業",
     "semi": "半導體", "server": "AI基礎建設", "software": "AI軟體與消費電子",
     "test": "半導體", "theme": "其他新興",
+    "5g": "高速光網通", "datacenter": "AI基礎建設", "litho": "半導體",
+    "network": "高速光網通", "optics": "高速光網通", "packaging": "半導體",
+    "substrate": "PCB電子材料", "thermal": "AI基礎建設",
 }
 V3_EXCLUDED = {
     "excluded", "excluded_indirect", "excluded_insufficient_evidence",
     "excluded_no_theme_product_evidence", "excluded_scope_mismatch",
 }
 V3_IMPORTED_AT = "2026-12-02"
+# This former V3 label is absent from the replacement and also exists in V2.
+V3_RETIRED_LABELS = {"人形機器人"}
+V3_HTTPS_SOURCE = re.compile(r"""https://[^\s；，、。｜【】<>"']+""")
 
 
 def number(value):
@@ -172,6 +179,10 @@ def catalogue_edits():
     existing_by_name = {}
     for item in raw["memberships"]:
         existing_by_name.setdefault(item[2], set()).add(item[1])
+    overrides_by_name = {}
+    for edit in edits:
+        if edit["action"] in {"upsert", "rename"}:
+            overrides_by_name.setdefault(edit["theme"], set()).add(edit["theme_id"])
     with path.open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
     topic_ids = {}
@@ -180,21 +191,31 @@ def catalogue_edits():
         topic, name = row["題材ID"].strip(), row["題材名稱"].strip()
         topic_ids.setdefault(topic, set()).add(name)
         topic_names.setdefault(name, set()).add(topic)
-    if any(len(names) != 1 for names in topic_ids.values()) or any(len(ids) != 1 for ids in topic_names.values()):
-        raise ValueError("V3 concept names and IDs must map one-to-one")
+    if any(len(names) != 1 for names in topic_ids.values()):
+        raise ValueError("A V3 concept ID must have one name")
+    memberships = {(row["題材名稱"].strip(), row["股票代號"].strip()) for row in rows}
+    if len(memberships) != len(rows):
+        raise ValueError("Duplicate stock membership for a V3 concept")
+
+    for name in sorted(V3_RETIRED_LABELS - topic_names.keys()):
+        for key in sorted(existing_by_name.get(name, set()) | overrides_by_name.get(name, set())):
+            edits.append({"action": "remove", "theme_id": key})
 
     # The V3 list is complete for these exact labels, so replace stale rows for
     # matching catalogue groups rather than showing a duplicate or obsolete list.
     v3_to_key = {}
-    for topic, names in topic_ids.items():
-        name = next(iter(names))
+    for name, ids in topic_names.items():
         old_ids = existing_by_name.get(name, set())
         if len(old_ids) > 1:
             raise ValueError("V3 concept name maps to multiple existing IDs")
+        # Retain established theme.* IDs when the source adds another ID for the same label.
+        topic = min(ids, key=lambda value: (not value.startswith("theme."), value))
         key = next(iter(old_ids)) if old_ids else "t_" + sha256(topic.encode()).hexdigest()[:12]
-        v3_to_key[topic] = key
-        if old_ids:
-            edits.append({"action": "remove", "theme_id": key})
+        category = V3_CATEGORY.get(topic.partition(".")[0], "其他新興")
+        for alias in ids:
+            v3_to_key[alias] = key, category
+        for old_key in sorted(old_ids | overrides_by_name.get(name, set())):
+            edits.append({"action": "remove", "theme_id": old_key})
 
     for row in rows:
         topic = row["題材ID"].strip()
@@ -205,22 +226,23 @@ def catalogue_edits():
         if judgement in V3_EXCLUDED:
             continue
 
-        source_url = row["來源"].strip()
-        is_https = source_url.startswith("https://")
-        if judgement == "verified_in_scope" and is_https:
+        source_text = row["來源"].strip()
+        match = V3_HTTPS_SOURCE.search(source_text)
+        source_url = match.group() if match else ""
+        if judgement == "verified_in_scope" and source_url:
             status = "production_verified"
         elif judgement == "promote_candidate" or (judgement == "verified_in_scope" and eligibility):
             status = "candidate_unverified"
         else:
             status = "watch_unverified"
-        category = V3_CATEGORY.get(topic.partition(".")[0], "其他新興")
+        key, category = v3_to_key[topic]
         source = f"V3｜證據 {row['證據級別'].strip()}｜{judgement}"
-        if source_url and not is_https:
-            source += f"｜原始來源 {source_url}"
+        if source_text and source_text != source_url:
+            source += f"｜原始來源 {source_text}"
         edit = {
-            "action": "upsert", "ticker": code, "theme_id": v3_to_key[topic],
+            "action": "upsert", "ticker": code, "theme_id": key,
             "theme": name, "category": category, "status": status,
-            "source": source, "evidence_url": source_url if is_https else "",
+            "source": source, "evidence_url": source_url,
             "verified_at": V3_IMPORTED_AT if status == "production_verified" else "",
             "rank_eligible": eligibility, "reason": row["判定理由"].strip(),
             "company_name": row["公司名稱"].strip(),

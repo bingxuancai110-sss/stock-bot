@@ -147,7 +147,8 @@ def test_v3_membership_and_rank_eligibility_match_source():
         assert (key, name) in [(tag_key, tag_name) for tag_key, tag_name, _ in catalogue.stock_tags[code]]
 
     assert sum(map(len, ranked_by_key.values())) == sum(row["排名資格"] == "是" for row in rows)
-    assert "7707" in catalogue.stocks and "7707" not in catalogue.official_codes
+    assert catalogue.official_codes == {row[0] for row in catalogue_source()["stocks"]}
+    assert "人形機器人" not in groups_by_name
     tags = tag_links(catalogue, "2308", compact=True)
     assert "不排名" in tags
     assert "其他題材" in tags

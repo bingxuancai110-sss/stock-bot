@@ -1,5 +1,9 @@
 # V3 題材名單整合
 
+自 2026-12-02 起，正式執行名單採用使用者提供的 `industry_concepts_v3_verified_only_20261202.csv`，原檔 SHA-256 為 `a1cc43a2ddb290c13db797afe9a14dfc68ea50cf0ec47caa05482924e02c27ef`。檔案涵蓋 358 檔股票和 633 筆關聯，當中 478 筆有排行資格。同名的 5 組來源 ID 在頁面合成單一題材，因此 148 個來源 ID 顯示為 143 個題材。純 HTTP 的來源仍依原有規則保留為初步分類。
+
+## 之前的資料來源（Round 8）
+
 `data/industry_concepts_v3.csv` 是從使用者提供的 `V3.0_internet_reverse_search_checkpoint_20261202_round8.zip` 中的 `audit.sqlite` 匯出的執行用名單。來源壓縮檔 SHA-256 為 `67b003822c039736e5fd5c406aa6128bc2ecbd125c49dc123a1349b4883d5cdb`。依資料包 README 的規則，以 SQLite 為準。資料包中的 CSV 少了 15 筆關聯，其中 6 筆有排名資格。
 
 資料包仍有 1 項待查任務。聯發科（2454）截圖底部有兩個標籤被導覽列遮住，資料庫未指定其題材 ID。本次匯入只使用資料庫已記錄的題材關聯。
