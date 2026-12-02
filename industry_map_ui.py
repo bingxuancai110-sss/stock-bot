@@ -427,6 +427,9 @@ def concept_strength(catalogue, days, window, page, small_sample=False):
         '<p class="im-concept-scope" role="status" data-im-rank-count></p>'
         '<select aria-label="強弱排序" data-im-rank-order><option value="strong">最強優先</option>'
         '<option value="weak">最弱優先</option></select></div>'
+        '<div class="im-rank-columns" data-im-rank-controls hidden aria-hidden="true">'
+        '<span>名次</span><span>題材</span>'
+        f'<span data-im-rank-unit>{"相對大盤" if window == 5 else "漲跌幅"}</span></div>'
         f'<ol class="im-concept-list" data-im-rank-list>{fallback}</ol>'
         '<div class="im-rank-actions" data-im-rank-controls hidden>'
         '<button type="button" data-im-rank-more>顯示更多</button>'
@@ -488,11 +491,13 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
             source = ('<details class="im-membership-reason"><summary>判定理由與來源</summary>'
                       f'{source}</details>')
         value = metrics.get(code, {}).get("return")
+        included = code in eligible
+        status_class = "im-member-included" if included else "im-member-reference"
         mark = f' id="im-source-{escape(code)}" class="im-source-member"' if code == focused else ""
         badge = '<small class="im-source-badge">來源股票</small>' if code == focused else ""
         tr.append(f'<tr{mark}><td><a data-app-nav="1" href="/web/market?code={escape(code)}">'
                   f'<b>{escape(name)}</b><small>{escape(code)}</small></a>{badge}</td>'
-                  f'<td><span class="im-member-status">{status}</span>{source}</td>'
+                  f'<td><span class="im-member-status {status_class}">{status}</span>{source}</td>'
                   f'<td class="{tone(value)}">{pct(value)}</td></tr>')
     shared = {}
     for code in group.members:
@@ -522,9 +527,10 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
     back = escape(url(page=page, **back_args))
     back_label = "返回概念排行" if from_strength else "返回熱力圖"
     period = "今日" if options["window"] == 1 else f'近 {options["window"]} 個交易日'
+    weight = "等權" if options["weight"] == "equal" else "市值加權"
     return (f'<a class="im-back" href="{back}" data-app-nav="1">‹ {back_label}</a>'
             f'<section class="im-section im-detail"><header><div><h2>{title}</h2>'
-            f'<small>{period} · {escape(status or "動能資料待累積")}</small></div>'
+            f'<small>{period} · {weight} · {escape(status or "動能資料待累積")}</small></div>'
             f'<button type="button" class="im-fav" data-im-fav="{key}" aria-pressed="false">☆ 收藏</button></header>'
             f'{freshness}<div class="im-metrics im-primary-metrics">{primary}</div>{focus_link}{ranks}{filters}</section>'
             '<details class="im-section im-detail-extra"><summary>趨勢、成交與法人</summary>'
@@ -532,7 +538,7 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
             f'{line_chart(points)}<h3>族群強弱與動能</h3>{rotation_chart([(group.name, url(group=key), trajectory)])}'
             f'<h3>成交、均線與法人</h3><div class="im-metrics">{secondary}</div></details>'
             f'<section class="im-section"><header><div><h2>完整成分股</h2>'
-            f'<small>{len(members)} 檔關聯股票</small></div></header>'
+            f'<small>{len(members)} 檔關聯 · {len(eligible)} 檔納入本設定的統計範圍</small></div></header>'
             '<table class="im-table"><thead><tr><th>股票</th><th>關聯狀態</th><th>區間漲跌</th></tr></thead>'
             f'<tbody>{"".join(tr)}</tbody></table></section>'
             f'<section class="im-section"><h2>相關概念</h2><div class="im-related">{neighbors or "—"}</div></section>')
@@ -588,10 +594,12 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
     tabs = ""
     if not key:
-        tabs = ('<nav class="im-view-tabs im-primary-tabs" aria-label="產業地圖檢視">'
-                f'<a data-app-nav="1" href="{PATH}"{"" if strength else " aria-current=page"}>市場總覽</a>'
-                f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>概念強弱</a></nav>')
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=9">'
+        tabs = ('<nav class="im-primary-tabs" aria-label="產業地圖檢視">'
+                f'<a data-app-nav="1" href="{PATH}"{"" if strength else " aria-current=page"}>'
+                '<strong>市場總覽</strong><small>產業熱力圖、輪動</small><span aria-hidden="true">›</span></a>'
+                f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
+                '<strong>概念強弱</strong><small>題材排行、搜尋</small><span aria-hidden="true">›</span></a></nav>')
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=10">'
             f'<div id="industry-map" class="im-wrap">{tabs}{freshness}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'

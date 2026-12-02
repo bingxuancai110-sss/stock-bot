@@ -174,6 +174,8 @@
     const more = board.querySelector("[data-im-rank-more]");
     const all = board.querySelector("[data-im-rank-all]");
     const count = board.querySelector("[data-im-rank-count]");
+    const rankColumns = board.querySelector(".im-rank-columns");
+    const rankUnit = board.querySelector("[data-im-rank-unit]");
     const periods = board.querySelectorAll("[data-im-rank-period]");
     const restored = saved?.ranking || {};
     let period = Object.hasOwn(rankings, restored.period) ? restored.period : board.dataset.imPeriod;
@@ -203,12 +205,14 @@
       list.replaceChildren(...rows.slice(0, visible).map((row) => rankingRow(row, period, scope.value)));
       board.querySelector("[data-im-rank-heading]").textContent = current.heading;
       board.querySelector("[data-im-rank-note]").textContent = current.note;
+      if (rankUnit) rankUnit.textContent = period === "5" ? "相對大盤" : "漲跌幅";
       count.textContent = rows.length ? `顯示 ${visible} / ${rows.length} 個題材` : "沒有符合條件且有有效行情的題材。";
       if (refine) {
         const filters = [category.value, scope.value === "small" ? "小樣本" : ""].filter(Boolean);
         refine.querySelector("summary").textContent = filters.length ? filters.join(" · ") : "篩選範圍";
       }
       more.hidden = all.hidden = visible >= rows.length;
+      if (rankColumns) rankColumns.hidden = rows.length === 0;
       periods.forEach((button) =>
         button.setAttribute("aria-pressed", String(button.dataset.imRankPeriod === period)));
     }
@@ -234,7 +238,7 @@
       period, limit, search: search.value, category: category.value, order: order.value, scope: scope.value
     }));
     draw();
-    board.querySelectorAll("[data-im-rank-controls], [data-im-rank-count]").forEach((element) => {
+    board.querySelectorAll("[data-im-rank-controls]:not(.im-rank-columns)").forEach((element) => {
       element.hidden = false;
     });
   }
