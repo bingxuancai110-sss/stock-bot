@@ -209,7 +209,7 @@ leo.rf,衛星射頻與天線元件,3152,璟德,A,verified_in_scope,否,https://w
 leo.rf,衛星射頻與天線元件,3491,昇達科,A,verified_in_scope,否,https://www.umt-tw.com/,昇達科官方產品包含衛星通訊微波/毫米波元件與模組，屬直接產品。
 leo.rf,衛星射頻與天線元件,5222,全訊,A,verified_in_scope,否,https://www.transcominc.com.tw/Chinese/index.php,全訊官方產品為微波功率放大器、低雜訊放大器及MMIC，應用明列通訊衛星，屬直接產品。
 leo.rf,衛星射頻與天線元件,6136,富爾特,W,indirect_watch_only,否,https://www.fourthlink.com.tw/,富爾特以通訊/射頻零組件及模組為主，本次查核未取得低軌衛星專用產品或出貨證據，列W觀察，不排名。
-leo.pcb,衛星／地面站 PCB,2313,華通,B,verified_in_scope,是,https://www.moneydj.com/KMDJ/news/newsviewer.aspx?a=04b8440d-e506-4c63-8c83-3b50617fbd3b,華通官網廠區資料將衛星通訊列為主力產品應用；MoneyDJ 2026-03-06報導公司表示主要衛星客戶所用太空PCB多由華通供應，另一客戶低軌衛星板亦由其供應。具體直接商業產品證據，列B並可參與衛星PCB題材排名；不延伸為特定客戶標籤或市場份額精確數字。
+leo.pcb,衛星／地面站 PCB,2313,華通,B,verified_in_scope,否,https://www.compeq.com.tw/doc/ent_csr/3eebc2c2-4d57-11ef-a9ba-005056a9c86d/20250102_143340_cn.pdf#page=33,華通官方永續報告的產品應用包含太空衛星通訊電路板，並列衛星及終端機用途，確認產品類別與題材相符；此為產品應用證據，未確認具名衛星客戶或該題材營收貢獻，故排名資格否。
 leo.pcb,衛星／地面站 PCB,2355,敬鵬,B,promote_candidate,是,https://www.moneydj.com/kmdj/news/newsviewer.aspx?a=DB7AED7B-197D-40A3-95D6-6B4E79D548BC,MoneyDJ 2026-11-30引述敬鵬法說，現有航太產品涵蓋地面端及衛星端，承接高單價、小批量產品；敬鵬官方法說簡報另列AI基建/航太2026Q3應用營收9%，但不拆衛星占比。確認已有衛星端PCB商業業務，以B納入排名；不推定LEO專用或高量產能。
 leo.pcb,衛星／地面站 PCB,2367,燿華,B,promote_candidate,是,https://money.udn.com/money/amp/story/5612/9590590,經濟日報2026-06-26引述燿華法說，LEO產品已穩定量產，約佔營收15–20%，主要為地面接收設備；衛星本體相關板仍在樣品開發。只將已量產的地面接收設備PCB列為B級正式成分及排名資格，衛星本體仍保留P階段，不混為一談。
 leo.pcb,衛星／地面站 PCB,2368,金像電,P,candidate_retained,否,https://www.moneydj.com/KMDJ/news/newsviewer.aspx?a=544a0448-c01e-473e-8e84-0c093fdfd199,B5G政府專案報導記載金像電參與衛星地面接收設備PCB共同研發，2023年底成果為設備雛形；2026年12月2日產業報導仍將金像電明確標示為衛星地面設備研發/驗證。未找到商業訂單、量產或出貨證據，維持P且不參與排名。
