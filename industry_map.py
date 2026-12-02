@@ -22,7 +22,7 @@ STATES = {
 QUADRANTS = ("領先", "改善", "轉弱", "落後")
 V3_CATEGORY = {
     "asic": "半導體", "biotech": "生技醫療", "client": "供應鏈觀察",
-    "cooling": "AI基礎建設", "defense": "國防航太", "fab": "半導體",
+    "cooling": "AI基礎建設", "defense": "國防航太", "ev": "汽車與移動", "fab": "半導體",
     "grid": "能源與電網", "leo": "高速光網通", "machine": "機器人與工業",
     "memory": "記憶體儲存", "optical": "高速光網通", "passive": "被動與機電元件",
     "pcb": "PCB電子材料", "power": "AI基礎建設", "robot": "機器人與工業",
