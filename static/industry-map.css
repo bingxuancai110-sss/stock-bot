@@ -391,3 +391,53 @@
   }
   .im-primary-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+/* Keep the controls compact so the active market view starts above the fold. */
+#industry-map {
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+  scroll-margin-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+#industry-map [data-im-board] a {
+  scroll-margin-block-end: calc(96px + env(safe-area-inset-bottom));
+}
+#industry-map .im-primary-tabs a {
+  display: flex;
+  min-height: 44px;
+  padding: 7px;
+  align-items: center;
+  justify-content: center;
+}
+#industry-map .im-freshness {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding-block: 6px;
+}
+#industry-map .im-freshness-note { width: 100%; }
+#industry-map .im-controls { display: grid; gap: 6px; padding: 9px; }
+#industry-map .im-control-row { align-items: end; }
+#industry-map .im-advanced summary { padding-block: 3px; }
+#industry-map .im-board-tabs { margin-top: 10px; }
+#industry-map .im-board-tabs a { min-height: 44px; }
+#industry-map .im-tile {
+  position: relative;
+  min-height: 96px;
+  padding: 10px 20px 9px 10px;
+}
+#industry-map .im-tile.up {
+  background: color-mix(in srgb, #ef877d var(--heat), var(--im-paper));
+}
+#industry-map .im-tile.down {
+  background: color-mix(in srgb, #63c3a4 var(--heat), var(--im-paper));
+}
+#industry-map .im-tile strong { font-size: 1.25rem; line-height: 1.15; }
+#industry-map .im-tile small { color: var(--im-ink, var(--ui-ink, #203642)); }
+.im-tile-arrow {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  font-style: normal;
+}
+.im-grid > .im-empty { grid-column: 1 / -1; }
+.im-secondary-metrics { margin-top: 10px; }
