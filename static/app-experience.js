@@ -15,8 +15,11 @@
       link.classList.toggle('experience-nav-target',match);
     });
     var target=inner.querySelector('a.on');if(!target){cursor.hidden=true;return;}
-    cursor.hidden=false;var a=target.getBoundingClientRect(),b=inner.getBoundingClientRect();
-    cursor.style.width=a.width+'px';cursor.style.height=a.height+'px';cursor.style.transform='translate3d('+(a.left-b.left)+'px,'+(a.top-b.top)+'px,0)';
+    // Measure before the floating bar's scroll scale is applied.
+    cursor.hidden=false;
+    cursor.style.width=target.offsetWidth+'px';
+    cursor.style.height=target.offsetHeight+'px';
+    cursor.style.transform='translate3d('+target.offsetLeft+'px,'+target.offsetTop+'px,0)';
     requestAnimationFrame(function(){if(nav&&nav.isConnected)nav.classList.add('experience-nav-ready');});
   }
   function scheduleNav(){if(!navFrame)navFrame=requestAnimationFrame(syncNav);}

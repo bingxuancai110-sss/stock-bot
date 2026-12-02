@@ -28829,13 +28829,13 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=20261105-8">
 <link rel="stylesheet" href="/static/app-experience.css?v=20261127-1">
 <script defer src="/static/ui-feedback.js?v=20261201-1"></script>
-<script defer src="/static/app-experience.js?v=20261125-4"></script>
+<script defer src="/static/app-experience.js?v=20261202-1"></script>
 <link rel="stylesheet" href="/static/short-term.css?v=20261126-8">
 {('<script defer src="/static/short-term.js?v=20261127-4"></script>' if SHORT_TERM_SCAN_ENABLED else '')}
 <script defer src="/static/notification-center.js?v=4"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
-<link rel="stylesheet" href="/static/app-polish.css?v=20261127-3">
+<link rel="stylesheet" href="/static/app-polish.css?v=20261202-1">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
 <script defer src="/static/industry-map.js?v=8"></script>
