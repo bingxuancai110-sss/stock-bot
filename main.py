@@ -27030,8 +27030,6 @@ def render_page(title, body, nav_active=None, user_name=None):
     """所有網頁共用的外框。用字串組裝就好，這個規模不需要模板引擎。"""
     # 盤前是獨立頁面，不能因為底部沒有專屬分頁就誤亮「今日」。
     active_nav = nav_active
-    primary_nav_keys = {"portfolio", "market", "positions", "screener", "leaderboard", "industry_map"}
-    more_on = bool(active_nav and active_nav not in primary_nav_keys)
     nav_items = [
         ("/web/portfolio", "今日", "portfolio", "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"),
         ("/web/market", "看盤", "market", "M3 18l6-6 4 3 8-9M15 6h6v6"),
@@ -27040,13 +27038,15 @@ def render_page(title, body, nav_active=None, user_name=None):
         ("/web/leaderboard", "排行榜", "leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20"),
         ("/web/industry-map", "產業地圖", "industry_map", "M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"),
     ]
+    primary_nav_keys = {key for _, _, key, _ in nav_items}
+    more_on = bool(active_nav and active_nav not in primary_nav_keys)
 
     def nav_link(href, label, key, icon_path):
         selected = key == active_nav or (key == "more" and more_on)
         classes = "on" if selected else ""
         current = ' aria-current="page"' if selected else ""
         refresh = ' data-fresh-nav="1"' if href == "/web/portfolio" else ""
-        return (f'<a href="{href}" class="{classes}"{current}{refresh} data-app-nav="1" '
+        return (f'<a href="{href}" class="{classes}"{current}{refresh} data-app-nav="1" data-app-nav-key="{key}" '
                 f'aria-label="{label}"><svg class="app-nav-icon" viewBox="0 0 24 24" '
                 f'aria-hidden="true"><path d="{icon_path}"/></svg><span>{label}</span></a>')
 
@@ -29251,18 +29251,18 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
   }}
   function setAppNavState(path) {{
     var key = appRouteKeys[path] || '';
-    var primaryKeys = {{portfolio:1,market:1,positions:1,screener:1,leaderboard:1,us_rotation:1}};
-    var selectedKey = key ? (primaryKeys[key] ? key : 'more') : '';
+    var links = Array.from(document.querySelectorAll('[data-app-nav-key]'));
+    var selectedKey = key ? (links.some(function(link) {{ return link.dataset.appNavKey === key; }}) ? key : 'more') : '';
     document.body.dataset.appView = key || 'page';
-    document.querySelectorAll('[data-app-nav="1"]').forEach(function(link) {{
-      var linkPath = new URL(link.href, window.location.href).pathname;
-      var linkKey = appRouteKeys[linkPath] || '';
-      var navKey = linkPath === '/web/more' ? 'more' : (primaryKeys[linkKey] ? linkKey : (linkKey ? 'more' : ''));
-      var active = link.closest('.app-bottom-nav,.top-nav') ? !!selectedKey && navKey === selectedKey :
-        link.classList.contains('app-notice-link') && path === linkPath;
+    function select(link, active) {{
       link.classList.toggle('on', active);
       if (active) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current');
+    }}
+    links.forEach(function(link) {{
+      select(link, !!selectedKey && link.dataset.appNavKey === selectedKey);
     }});
+    var bell = document.querySelector('.app-notice-link');
+    if (bell) select(bell, path === new URL(bell.href, window.location.href).pathname);
     var h1 = document.querySelector('.app-header h1');
     if (h1 && appTitles[path]) h1.textContent = appTitles[path];
     if (appTitles[path]) document.title = appTitles[path] + '｜台股 BOT';
