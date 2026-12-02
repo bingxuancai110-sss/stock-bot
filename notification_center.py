@@ -1,33 +1,25 @@
-"""Persist short-term alerts and render saved market and personal changes."""
+"""Render saved market and personal notifications."""
 from datetime import timedelta
 from contextlib import closing
 from hashlib import sha256
 from html import escape
 import json
-import threading
-import time
-from urllib.parse import urlencode
 
 
 CATEGORIES = {
-    "short": ("短線", "/web/workbench?tab=短線"),
+    "market": ("市場", "/web/premarket"),
+    "industry_map": ("產業地圖", "/web/industry-map"),
     "radar": ("雷達", "/web/workbench?tab=雷達"),
     "blackhorse": ("黑馬", "/web/workbench?tab=黑馬"),
     "watchlist": ("自選股", "/web/watchlist"),
 }
 DAILY_CATEGORIES = {
+    "market": ("market",),
     "radar": ("radar", "breakout"),
     "blackhorse": ("blackhorse",),
     "watchlist": ("watchlist", "watchlist_position"),
 }
-ACTIONS = {
-    "long": {"entry": "進場", "exit": "出場", "add": "加碼", "reduce": "減碼"},
-    "short": {"entry": "放空", "exit": "全部回補", "add": "加空", "reduce": "部分回補"},
-}
-SHORT_PREFIX = "notification-center:short:"
 RADAR_PREFIX = "notification-center:radar:"
-_history_lock = threading.Lock()
-_history_cache = None
 BELL = ('<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" '
         'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
         '<path d="M18 8a6 6 0 0 0-12 0c0 7-2 7-2 9h16c0-2-2-2-2-9M10 21h4"/></svg>')
@@ -38,39 +30,13 @@ def notification_scope(uid):
 
 
 def notification_id(day, kind, event):
-    if event.get("recovered"):
-        return ""
-    if kind == "short":
-        identity = (day, kind, event["direction"], event["code"], event["type"], event["provisional"])
-    else:
-        identity = (day, kind, event["title"], event.get("detail"))
+    identity = (day, kind, event["title"], event.get("detail"))
     return sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()[:20]
 
 
 def notification_ids(events):
     ids = dict.fromkeys(notification_id(*event) for event in events)
-    ids.pop("", None)
     return " ".join(ids)
-
-
-def save_short_events(connect, snapshot, today):
-    day = today.isoformat()
-    events = {}
-    for item in snapshot.get("alerts", []):
-        direction = item.get("direction", "long")
-        action = ACTIONS.get(direction, {}).get(item.get("type"))
-        if item.get("date") != day or not action or not item.get("observed_at"):
-            continue
-        provisional = bool(item.get("provisional"))
-        if provisional != bool(snapshot.get("intraday")):
-            continue
-        key = "|".join((direction, item["code"], item["type"], str(provisional)))
-        event = {field: item.get(field) for field in (
-            "name", "code", "stop", "target", "type", "observed_at", "signal_quote_at", "spread")}
-        event.update(direction=direction, action=action, provisional=provisional,
-                     price=item.get("first_signal_price", item.get("price")))
-        events[key] = event
-    save_events(connect, SHORT_PREFIX, today, events)
 
 
 def save_events(connect, prefix, today, events):
@@ -90,16 +56,23 @@ def save_events(connect, prefix, today, events):
 
 def read_events(cur, category, uid, today):
     since = today - timedelta(days=13)
-    if category == "short":
-        keys = [SHORT_PREFIX + (since + timedelta(days=i)).isoformat() for i in range(14)]
+    if category == "industry_map":
+        from industry_map import ARCHIVE_PREFIX
+
+        keys = [ARCHIVE_PREFIX + market + ":" + (since + timedelta(days=i)).isoformat()
+                for i in range(14) for market in ("twse", "tpex")]
+        # Read just the dates of completed market pairs, without opening the quote payloads.
         cur.execute("""
-            SELECT s.data_date, event.value FROM shared_data_snapshots s
-            CROSS JOIN LATERAL jsonb_each(s.payload) AS event
-            WHERE s.snapshot_key = ANY(%s)
-            ORDER BY s.data_date DESC, event.value->>'observed_at' DESC, event.key
-            LIMIT 120
-        """, (keys,))
-        return [(str(day), event) for day, event in cur.fetchall()]
+            SELECT data_date, MAX(computed_at) FROM shared_data_snapshots
+            WHERE snapshot_key = ANY(%s) AND data_date BETWEEN %s AND %s
+            GROUP BY data_date
+            HAVING COUNT(DISTINCT split_part(snapshot_key, ':', 4)) = 2
+            ORDER BY data_date DESC
+        """, (keys, since, today))
+        return [(str(day), {"title": "產業地圖收盤資料已更新",
+                            "detail": "上市、上櫃收盤資料已存齊。",
+                            "observed_at": saved.isoformat() if saved else ""})
+                for day, saved in cur.fetchall()]
     if category == "radar":
         keys = [RADAR_PREFIX + (since + timedelta(days=i)).isoformat() for i in range(14)]
         cur.execute("""
@@ -125,58 +98,13 @@ def read_events(cur, category, uid, today):
     return [(str(day), {"title": title, "detail": detail}) for day, title, detail in cur.fetchall()]
 
 
-def recover_short_history(load_snapshot, memory_safe, today):
-    """Read confirmed replay history from the latest saved closing snapshot."""
-    global _history_cache
-    if _history_cache and _history_cache[0] == today and time.monotonic() - _history_cache[1] < 120:
-        return _history_cache[2], True
-    if not _history_lock.acquire(blocking=False):
-        return [], False
-    try:
-        if not memory_safe(reserve_mb=112):
-            return [], False
-        snap = load_snapshot()
-        payload = (snap or {}).get("payload") or {}
-        since = (today - timedelta(days=13)).isoformat()
-        until = today.isoformat()
-        events = []
-        for direction, rows in (
-            ("long", payload.get("all_rows", payload.get("rows", []))),
-            ("short", payload.get("short_rows", [])),
-        ):
-            for row in rows:
-                for event in row.get("signals", []):
-                    day = event.get("date") or ""
-                    action = ACTIONS[direction].get(event.get("type"))
-                    if not action or not since <= day <= until or event.get("provisional"):
-                        continue
-                    record = {key: event.get(key) for key in ("price", "stop", "target", "type")}
-                    record.update(code=row["code"], name=row.get("name"), direction=direction,
-                                  action=action, provisional=False, recovered=True)
-                    events.append((day, record))
-        events.sort(key=lambda item: (item[0], item[1]["code"]), reverse=True)
-        events = events[:120]
-        _history_cache = (today, time.monotonic(), events)
-        return events, True
-    finally:
-        _history_lock.release()
-
-
-def merge_short_history(archived, recovered):
-    def identity(day, item):
-        return day, item["direction"], item["code"], item["type"], item["provisional"]
-    merged = {identity(day, event): (day, event) for day, event in recovered}
-    merged.update((identity(day, event), (day, event)) for day, event in archived)
-    return sorted(merged.values(), key=lambda pair: (
-        pair[0], pair[1].get("observed_at") or "", pair[1]["code"]), reverse=True)[:120]
-
-
-def _price(value):
-    return f"{float(value):,.2f}" if value is not None else "—"
-
-
-def render_center(category, feeds, unavailable=(), history_ready=True, page=1):
-    labels = {"all": "全部", **{key: label for key, (label, _) in CATEGORIES.items()}}
+def render_center(category, feeds, unavailable=(), page=1, *, allowed=None):
+    categories = {key: value for key, value in CATEGORIES.items() if allowed is None or key in allowed}
+    labels = {"all": "全部", **{key: label for key, (label, _) in categories.items()}}
+    feeds = {key: feed for key, feed in feeds.items() if key in categories}
+    unavailable = [key for key in unavailable if key in categories]
+    if category not in labels:
+        category = "all"
     counts = {key: min(len(feed), 120) for key, feed in feeds.items()}
     counts["all"] = sum(counts.values())
     tabs = "".join(
@@ -190,7 +118,7 @@ def render_center(category, feeds, unavailable=(), history_ready=True, page=1):
     events.sort(key=lambda row: (row[0], row[2].get("observed_at") or ""), reverse=True)
     panels = "".join(
         render_panel(kind, [row for row in events if kind == "all" or row[1] == kind],
-                     labels, unavailable, history_ready, page if kind == category else 1,
+                     labels, unavailable, page if kind == category else 1,
                      visible=kind == category)
         for kind in labels
     )
@@ -203,7 +131,7 @@ def render_center(category, feeds, unavailable=(), history_ready=True, page=1):
     </section>'''
 
 
-def render_panel(category, events, labels, unavailable, history_ready, page, visible):
+def render_panel(category, events, labels, unavailable, page, visible):
     page_size = 30
     pages = max(1, (len(events) + page_size - 1) // page_size)
     page = min(page, pages)
@@ -216,38 +144,19 @@ def render_panel(category, events, labels, unavailable, history_ready, page, vis
             last_day = day
         link = ""
         badge = labels[kind]
-        if kind == "short":
-            title = f'{event.get("name") or event["code"]} {event["code"]}'
-            state = ("歷史重播" if event.get("recovered") else
-                     "盤中暫定" if event["provisional"] else "收盤確認")
-            observed = str(event.get("observed_at") or "")
-            clock = observed[11:19]
-            summary = f'{state} · {clock}' if clock else state
-            badge = event["action"]
-            levels = "".join(f'<div><dt>{caption}</dt><dd>{_price(event.get(key))}</dd></div>'
-                             for caption, key in (("訊號價", "price"), ("硬停損", "stop"), ("目標參考", "target")))
-            detail = f'<dl>{levels}</dl>'
-            if event.get("spread") is not None and not event["provisional"]:
-                detail += f'<p>每股價差 {float(event["spread"]):+,.2f}</p>'
-            quote_link = "/web/workbench?" + urlencode({
-                "tab": "短線", "st_code": event["code"], "st_direction": event["direction"],
-                "st_date": day, "st_action": event["type"], "st_live": int(event["provisional"]),
-            })
-            link = f'<a class="notice-chart-link" data-app-nav="1" href="{escape(quote_link)}">查看短線 K 線 ›</a>'
-        else:
-            title = event["title"]
-            detail = f'<p>{escape(event.get("detail") or "")}</p>'
-            summary = ""
+        title = event["title"]
+        detail = f'<p>{escape(event.get("detail") or "")}</p>'
+        if category == "all" and kind in ("market", "industry_map"):
+            label, source = CATEGORIES[kind]
+            link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
         notice_id = notification_id(day, kind, event)
         cards.append(f'<article data-kind="{kind}" data-notice-id="{notice_id}"><div class="notice-card-meta"><b>{escape(badge)}</b>'
-                     f'<small>{escape(summary)}</small></div><h3>{escape(title)}</h3>{detail}{link}</article>')
+                     f'</div><h3>{escape(title)}</h3>{detail}{link}</article>')
     notes = []
     relevant_errors = [key for key in unavailable if category in ("all", key)]
     if relevant_errors:
         missing = "、".join(labels[key] for key in relevant_errors)
         notes.append(f'{missing}暫時讀取失敗，可重新整理。')
-    if not history_ready and category in ("all", "short"):
-        notes.append('短線歷史快照暫未補讀，可重新整理。')
     if not cards and not notes:
         notes.append('這個分類最近 14 天沒有紀錄。')
     status = "".join(f'<p class="notice-center-empty" role="status">{escape(note)}</p>' for note in notes)
@@ -302,7 +211,7 @@ html body#stockbot-app:has(#app-page-content .notice-center) :is(#page-nav-loade
   color:var(--ui-muted,#556d7e);font-size:.86rem
 }
 .notice-center a{font-weight:750;color:inherit}
-.notice-center-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;
+.notice-center-tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;
   padding:5px;margin:10px 0 18px;border-radius:15px;background:var(--ui-surface,#fff);
   border:1px solid var(--ui-line,#d3dee5)}
 .notice-center-tabs a{display:grid;place-items:center;min-height:44px;text-decoration:none;border-radius:10px;font-size:.9rem}
@@ -333,6 +242,7 @@ html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab]:
   box-shadow:inset 0 0 0 2px currentColor!important
 }
 .notice-center-tabs a:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+@media(max-width:540px){.notice-center-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .notice-center h2{margin:20px 0 8px;padding-inline:3px}
 .notice-center article,.notice-center-empty{margin:0 0 8px;padding:14px 16px;border-radius:15px;
   background:var(--ui-surface,#fff);border:1px solid var(--ui-line,#d3dee5)}
