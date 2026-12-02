@@ -139,7 +139,34 @@
   padding: 7px 0;
   font-size: .77rem;
 }
-.im-concept-scope a { color: var(--im-accent); padding-block: 4px; font-weight: 750; }
+.im-concept [hidden] { display: none; }
+.im-concept .im-view-tabs button { flex: 1; }
+.im-concept .im-view-tabs button,
+.im-rank-filters :is(input,select),
+.im-rank-actions button {
+  min-height: 40px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--im-line);
+  border-radius: 8px;
+  background: var(--im-soft);
+  color: inherit;
+  font: inherit;
+}
+.im-concept .im-view-tabs button[aria-pressed="true"] {
+  background: var(--im-accent);
+  color: #fff;
+}
+.im-rank-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.im-rank-filters input { grid-column: 1 / -1; font-size: 16px; }
+.im-rank-filters select:last-child { grid-column: 1 / -1; }
+.im-rank-actions { display: flex; gap: 8px; margin-top: 10px; }
+.im-rank-actions button { flex: 1; }
 .im-concept-list { margin: 0; padding: 0; list-style: none; }
 .im-concept-list li + li { border-top: 1px solid var(--im-line); }
 .im-concept-list a {

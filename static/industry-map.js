@@ -132,6 +132,107 @@
   let scrollObserver = null;
   let pendingTile = "";
   let viewFrame = 0;
+  const rankingViews = new WeakMap();
+  function rankingRow(row, period, scope) {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    const params = new URLSearchParams({view: "concept-strength", days: period, group: row.key});
+    if (scope === "small") params.set("sample", "small");
+    link.href = "/web/industry-map?" + params;
+    link.dataset.appNav = "1";
+    link.dataset.imKey = row.key;
+    const rank = document.createElement("span");
+    rank.className = "im-concept-rank";
+    rank.textContent = row.rank;
+    const name = document.createElement("span");
+    name.className = "im-concept-name";
+    const title = document.createElement("strong");
+    title.textContent = row.name;
+    const samples = document.createElement("small");
+    samples.textContent = row.samples;
+    name.append(title, samples);
+    const value = document.createElement("b");
+    value.className = row.tone;
+    value.textContent = row.measure;
+    const arrow = document.createElement("span");
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "›";
+    link.append(rank, name, value, arrow);
+    item.append(link);
+    return item;
+  }
+  function initRanking(board, saved) {
+    if (!board || !board.dataset.imRankings || rankingViews.has(board)) return;
+    const rankings = JSON.parse(board.dataset.imRankings);
+    const rankingBatch = Number(board.dataset.imBatch);
+    const list = board.querySelector("[data-im-rank-list]");
+    const search = board.querySelector("[data-im-rank-search]");
+    const category = board.querySelector("[data-im-rank-category]");
+    const order = board.querySelector("[data-im-rank-order]");
+    const scope = board.querySelector("[data-im-rank-scope]");
+    const more = board.querySelector("[data-im-rank-more]");
+    const all = board.querySelector("[data-im-rank-all]");
+    const count = board.querySelector("[data-im-rank-count]");
+    const periods = board.querySelectorAll("[data-im-rank-period]");
+    const restored = saved?.ranking || {};
+    let period = Object.hasOwn(rankings, restored.period) ? restored.period : board.dataset.imPeriod;
+    let limit = Number.isFinite(restored.limit) ? restored.limit : Number(board.dataset.imLimit);
+    const categories = new Set();
+    for (const entry of Object.values(rankings)) {
+      for (const rows of Object.values(entry.scopes)) {
+        for (const row of rows) categories.add(row.category);
+      }
+    }
+    for (const label of [...categories].sort((a, b) => a.localeCompare(b, "zh-Hant"))) {
+      category.add(new Option(label, label));
+    }
+    search.value = typeof restored.search === "string" ? restored.search : "";
+    category.value = categories.has(restored.category) ? restored.category : "";
+    order.value = restored.order === "weak" ? "weak" : "strong";
+    scope.value = restored.scope === "small" || restored.scope === "main" ? restored.scope : board.dataset.imScope;
+    let visible = 0;
+    function draw() {
+      const current = rankings[period];
+      const query = search.value.trim().toLocaleLowerCase();
+      const rows = current.scopes[scope.value].filter((row) =>
+        (!category.value || row.category === category.value) &&
+        (!query || [row.name, row.category].some((value) => value.toLocaleLowerCase().includes(query))));
+      if (order.value === "weak") rows.reverse();
+      visible = Math.min(limit, rows.length);
+      list.replaceChildren(...rows.slice(0, visible).map((row) => rankingRow(row, period, scope.value)));
+      board.querySelector("[data-im-rank-heading]").textContent = current.heading;
+      board.querySelector("[data-im-rank-note]").textContent = current.note;
+      count.textContent = rows.length ? `顯示 ${visible} / ${rows.length} 個題材` : "沒有符合條件且有有效行情的題材。";
+      more.hidden = all.hidden = visible >= rows.length;
+      periods.forEach((button) =>
+        button.setAttribute("aria-pressed", String(button.dataset.imRankPeriod === period)));
+    }
+    function applyFilters() {
+      limit = rankingBatch;
+      draw();
+    }
+    function expand(nextLimit) {
+      const firstNew = visible;
+      limit = nextLimit;
+      draw();
+      list.children[firstNew]?.querySelector("a").focus();
+    }
+    periods.forEach((button) => button.addEventListener("click", () => {
+      period = button.dataset.imRankPeriod;
+      applyFilters();
+    }));
+    search.addEventListener("input", applyFilters);
+    [category, order, scope].forEach((field) => field.addEventListener("change", applyFilters));
+    more.addEventListener("click", () => expand(visible + rankingBatch));
+    all.addEventListener("click", () => expand(Number.MAX_SAFE_INTEGER));
+    rankingViews.set(board, () => ({
+      period, limit, search: search.value, category: category.value, order: order.value, scope: scope.value
+    }));
+    draw();
+    board.querySelectorAll("[data-im-rank-controls], [data-im-rank-count]").forEach((element) => {
+      element.hidden = false;
+    });
+  }
   function boards() {
     try {
       const saved = JSON.parse(sessionStorage.getItem(boardStorageKey) || "{}");
@@ -156,7 +257,8 @@
     saved[key] = {
       scroll: window.scrollY,
       pick: seriesGroup(rotation, rotation && rotation.dataset.imSelected),
-      tile: tile
+      tile: tile,
+      ranking: rankingViews.get(board)?.()
     };
     try {
       sessionStorage.setItem(boardStorageKey, JSON.stringify(Object.fromEntries(Object.entries(saved).slice(-8))));
@@ -191,6 +293,7 @@
     if (!root) return;
     const board = root.querySelector("[data-im-board]");
     const saved = board ? boards()[board.dataset.imBoard] : null;
+    initRanking(board, saved);
     if (saved) {
       const rotation = root.querySelector("[data-im-rotation]");
       if (rotation && saved.pick) {

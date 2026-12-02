@@ -1,6 +1,7 @@
 """Read-only web and LINE presentation for the Taiwan industry map."""
 from datetime import datetime, timezone, timedelta
 from html import escape
+import json
 from math import ceil, floor, log10
 from urllib.parse import urlencode
 
@@ -349,56 +350,78 @@ def home(catalogue, days, options, page):
             + '</section>')
 
 
+CONCEPT_BATCH = 20
+CONCEPT_PERIODS = {
+    1: ("今日漲跌排行", "按族群等權漲跌幅排序"),
+    5: ("近 5 日相對大盤排行", "正值代表跑贏大盤，負值代表落後大盤"),
+}
+
+
+def concept_rankings(catalogue, days):
+    rankings = {}
+    for window in CONCEPT_PERIODS:
+        sort = "relative" if window == 5 else "return"
+        groups = board(catalogue, days, mode="candidate", kind="concept", window=window,
+                       weight="equal", sort=sort, query="")
+        scopes = {"main": [], "small": []}
+        for key, group, values in groups:
+            value = values[sort]
+            if value is None:
+                continue
+            scope = "small" if values["valid"] < 3 else "main"
+            rows = scopes[scope]
+            rows.append({
+                "key": key, "name": group.name, "category": group.category,
+                "rank": len(rows) + 1,
+                "measure": pct(value, " 百分點" if window == 5 else "%"),
+                "tone": tone(value),
+                "samples": (f'上漲 {values["up"]}/{values["valid"]} 檔 · '
+                            f'有效 {values["valid"]}/{values["count"]} 檔'),
+            })
+        heading, note = CONCEPT_PERIODS[window]
+        rankings[window] = dict(heading=heading, note=note, scopes=scopes)
+    return rankings
+
+
 def concept_strength(catalogue, days, window, page, small_sample=False):
-    sort = "relative" if window == 5 else "return"
-    options = dict(mode="candidate", kind="concept", window=window, weight="equal", sort=sort, query="")
-    ranked = [item for item in board(catalogue, days, **options) if item[2][sort] is not None]
-    groups = [item for item in ranked if (item[2]["valid"] < 3) == small_sample]
-    size = 12
-    page_count = max(1, ceil(len(groups) / size))
-    page = min(page_count, page)
-    start = (page - 1) * size
+    rankings = concept_rankings(catalogue, days)
+    current = rankings[window]
+    scope = "small" if small_sample else "main"
+    rows = current["scopes"][scope]
+    limit = max(CONCEPT_BATCH, min(len(rows), page * CONCEPT_BATCH))
+    payload = escape(json.dumps(rankings, ensure_ascii=False, separators=(",", ":")))
     query = dict(view="concept-strength", days=window)
     if small_sample:
         query["sample"] = "small"
-    segments = []
-    for days_value, label in ((1, "今日漲跌"), (5, "5 日相對大盤")):
-        target = escape(url(**dict(query, days=days_value)))
-        current = ' aria-current="page"' if window == days_value else ""
-        segments.append(f'<a data-app-nav="1" href="{target}"{current}>{label}</a>')
-    rows = []
-    for rank, (key, group, values) in enumerate(groups[start:start + size], start + 1):
-        value = values[sort]
-        measure = pct(value, " 百分點" if window == 5 else "%")
-        samples = (f'上漲 {values["up"]}/{values["valid"]} 檔 · '
-                   f'有效 {values["valid"]}/{values["count"]} 檔')
-        target = escape(url(group=key, page=page, **query))
-        rows.append(
-            f'<li><a data-app-nav="1" href="{target}" data-im-key="{key}">'
-            f'<span class="im-concept-rank">{rank}</span><span class="im-concept-name">'
-            f'<strong>{escape(group.name)}</strong><small>{samples}</small></span>'
-            f'<b class="{tone(value)}">{measure}</b><span aria-hidden="true">›</span></a></li>')
-    pager = " ".join(
-        f'<a data-app-nav="1" href="{escape(url(page=target, **query))}">{label}</a>'
-        for target, label in ((page - 1, "‹ 上一頁"), (page + 1, "下一頁 ›"))
-        if 1 <= target <= page_count)
-    heading = "今日漲跌排行" if window == 1 else "近 5 日相對大盤排行"
-    note = "按族群等權漲跌幅排序" if window == 1 else "正值代表跑贏大盤，負值代表落後大盤"
-    alternate = dict(view="concept-strength", days=window)
-    if not small_sample:
-        alternate["sample"] = "small"
-    scope_link = escape(url(**alternate))
-    scope = "有效 1–2 檔" if small_sample else "至少 3 檔有效成分"
-    link_label = "返回主排行" if small_sample else "看小樣本題材"
-    listing = (f'<ol class="im-concept-list" start="{start + 1}">{"".join(rows)}</ol>' if rows else
-               '<p class="im-empty">這個期間的有效行情不足。</p>')
-    return (f'<section class="im-section im-concept" data-im-board="{escape(url(page=page, **query))}">'
-            f'<nav class="im-view-tabs" aria-label="概念排行期間">{"".join(segments)}</nav>'
-            f'<header><div><h2>{heading}</h2><small>{note}</small></div></header>'
-            f'<div class="im-concept-scope"><small>{scope} · {len(groups)} 個題材</small>'
-            f'<a data-app-nav="1" href="{scope_link}">{link_label} ›</a></div>{listing}'
-            + (f'<div class="im-pager"><span>第 {page} / {page_count} 頁</span>{pager}</div>'
-               if page_count > 1 else "") + '</section>')
+    fallback = "".join(
+        f'<li><a href="{escape(url(group=row["key"], **query))}">'
+        f'<span class="im-concept-rank">{row["rank"]}</span><span class="im-concept-name">'
+        f'<strong>{escape(row["name"])}</strong><small>{row["samples"]}</small></span>'
+        f'<b class="{row["tone"]}">{row["measure"]}</b></a></li>' for row in rows[:CONCEPT_BATCH]
+    )
+    return (
+        f'<section class="im-section im-concept" data-im-board="{url(view="concept-strength")}" '
+        f'data-im-rankings="{payload}" data-im-period="{window}" data-im-scope="{scope}" '
+        f'data-im-limit="{limit}" data-im-batch="{CONCEPT_BATCH}">'
+        '<div class="im-view-tabs" role="group" aria-label="概念排行期間" data-im-rank-controls hidden>'
+        f'<button type="button" data-im-rank-period="1" aria-pressed="{str(window == 1).lower()}">今日漲跌</button>'
+        f'<button type="button" data-im-rank-period="5" aria-pressed="{str(window == 5).lower()}">5 日相對大盤</button></div>'
+        f'<header><div><h2 data-im-rank-heading>{current["heading"]}</h2>'
+        f'<small data-im-rank-note>{current["note"]}</small></div></header>'
+        '<div class="im-rank-filters" data-im-rank-controls hidden>'
+        '<input type="search" placeholder="搜尋題材或分類" aria-label="搜尋題材或分類" data-im-rank-search>'
+        '<select aria-label="題材分類" data-im-rank-category><option value="">全部分類</option></select>'
+        '<select aria-label="強弱排序" data-im-rank-order><option value="strong">最強優先</option>'
+        '<option value="weak">最弱優先</option></select>'
+        '<select aria-label="樣本範圍" data-im-rank-scope><option value="main">至少 3 檔有效成分</option>'
+        '<option value="small">小樣本（1–2 檔）</option></select></div>'
+        '<p class="im-concept-scope" role="status" data-im-rank-count hidden></p>'
+        f'<ol class="im-concept-list" data-im-rank-list>{fallback}</ol>'
+        '<div class="im-rank-actions" data-im-rank-controls hidden>'
+        '<button type="button" data-im-rank-more>顯示更多</button>'
+        '<button type="button" data-im-rank-all>展開全部</button></div>'
+        '<noscript><p>啟用 JavaScript 可搜尋及展開完整排行。</p></noscript></section>'
+    )
 
 
 def details(catalogue, days, key, options, inst, page, source_code, from_strength=False, small_sample=False):
@@ -537,7 +560,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
         tabs = ('<nav class="im-view-tabs im-primary-tabs" aria-label="產業地圖檢視">'
                 f'<a data-app-nav="1" href="{PATH}"{"" if strength else " aria-current=page"}>市場總覽</a>'
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>概念強弱</a></nav>')
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=7">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=8">'
             f'<div id="industry-map" class="im-wrap"><section class="im-hero">'
             f'<p>{update}</p><small>{escape(delay)} · 更新 {stamp}</small></section>'
             f'{tabs}{controls_html}{favs}{body}'
