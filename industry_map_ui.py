@@ -480,7 +480,7 @@ def concept_strength(catalogue, days, window, page, small_sample=False):
 
 
 def details(catalogue, days, key, options, inst, page, source_code, *,
-            from_strength=False, small_sample=False, filters="", freshness="", view="heat", rank_page=1):
+            from_strength=False, small_sample=False, filters="", view="heat", rank_page=1):
     group = catalogue.groups[key]
     focused = source_code if source_code in group.members else ""
     eligible = catalogue.codes([key], options["mode"])
@@ -573,7 +573,7 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
             f'<section class="im-section im-detail"><header><div><h2>{title}</h2>'
             f'<small>{period} · {weight} · {escape(status or "動能資料待累積")}</small></div>'
             f'<button type="button" class="im-fav" data-im-fav="{key}" aria-pressed="false">☆ 收藏</button></header>'
-            f'{freshness}<div class="im-metrics im-primary-metrics">{primary}</div>{focus_link}{ranks}{filters}</section>'
+            f'<div class="im-metrics im-primary-metrics">{primary}</div>{focus_link}{ranks}{filters}</section>'
             '<details class="im-section im-detail-extra"><summary>績效走勢與輪動</summary>'
             '<h3>近 30 個交易日的區間績效</h3><small>紅線：族群報酬 · 藍線：相對大盤（百分點）</small>'
             f'{line_chart(points)}<h3>族群強弱與動能</h3>{rotation_chart([(group.name, url(group=key), trajectory)])}'
@@ -619,13 +619,13 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     stamp = escape(updated or "尚未同步")
     delay = "已達最近收盤日" if last_day and last_day == expected else "等待完整收盤資料"
     controls_html = controls(args, **options, group=key) if not strength else ""
-    is_live = bool(days and days[-1].get("intraday"))
-    style = "盤中行情" if is_live else "收盤行情"
-    if is_live:
-        delay = "只計入三分鐘內有成交的快取樣本"
-    freshness = (f'<div class="im-freshness"><p><b>{style}</b> <time>{escape(last_day or "—")}</time></p>'
-                 f'<small>更新 {stamp} · 有效 {covered:,}/{len(catalogue.official_codes):,} 檔</small>'
-                 f'<small class="im-freshness-note">{escape(delay)}</small></div>')
+    freshness = (
+        '<div class="im-freshness">'
+        '<p class="im-update-schedule"><b>收盤後更新</b> · 交易日約 13:45 開始，延遲時約 16:45 再試（台灣時間）</p>'
+        f'<p><b>資料日</b> <time>{escape(last_day or "—")}</time></p>'
+        f'<small>最近同步 {stamp} · 有效 {covered:,}/{len(catalogue.official_codes):,} 檔</small>'
+        f'<small class="im-freshness-note">{escape(delay)}</small></div>'
+    )
     try:
         rank_page = max(1, int(args.get("rank_page", 1)))
     except (TypeError, ValueError):
@@ -634,8 +634,8 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
         filters = ('<details class="im-detail-filter"><summary>調整期間與統計方式</summary>'
                    f'{controls_html}</details>') if controls_html else ""
         body = details(catalogue, days, key, options, inst, page, args.get("focus", ""),
-                       from_strength=strength, small_sample=small_sample, filters=filters, freshness=freshness, view=view, rank_page=rank_page)
-        controls_html = freshness = ""
+                       from_strength=strength, small_sample=small_sample, filters=filters, view=view, rank_page=rank_page)
+        controls_html = ""
     elif strength:
         body = concept_strength(catalogue, days, options["window"], page, small_sample=small_sample)
     else:
@@ -648,8 +648,8 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 '<strong>市場總覽</strong></a>'
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
                 '<strong>概念強弱</strong></a></nav>')
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=12">'
-            f'<div id="industry-map" class="im-wrap">{tabs}{freshness}{favs}{controls_html}{body}'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=13">'
+            f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
             f' · {len(catalogue.pending)} 檔待補題材。</p>'

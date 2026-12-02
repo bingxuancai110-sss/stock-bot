@@ -1,6 +1,5 @@
 from datetime import date
 from pathlib import Path
-import re
 
 import pytest
 from flask import Flask, request
@@ -107,15 +106,16 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
     assert "待驗證" in (Path(__file__).resolve().parents[1] / "industry_map_ui.py").read_text(encoding="utf-8")
 
 
-def test_existing_bot_wiring_keeps_us_rotation_in_more_and_uses_live_cache():
+def test_existing_bot_wiring_keeps_us_rotation_in_more_and_reads_closes_only():
     source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
     section = source.split("    nav_items = [", 1)[1].split("    ]", 1)[0]
     assert '/web/industry-map' in section and '/web/us-rotation' not in section
     more = source.split("def web_more(uid):", 1)[1].split("\ndef ", 1)[0]
     assert '/web/us-rotation' in more
-    live = source.split("def _industry_live_overlay(", 1)[1].split("@app.get", 1)[0]
-    assert "_TWSE_MIS_CACHE" in live
-    assert not re.search(r"requests\.|_fetch_twse_mis_quotes\(", live)
+    route = source.split("def web_industry_map(uid):", 1)[1].split("\ndef ", 1)[0]
+    assert "_industry_map_store.snapshot()" in route
+    assert "_industry_expected_close()" in route
+    assert "_industry_live_overlay" not in source
 
 
 def test_v3_membership_and_rank_eligibility_match_source():

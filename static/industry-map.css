@@ -370,7 +370,6 @@
 .im-detail header { align-items: flex-start; margin-bottom: 2px; }
 .im-detail header h2 { font-size: clamp(1.2rem, 3vw, 1.55rem); overflow-wrap: anywhere; }
 .im-fav { flex: none; }
-.im-detail .im-freshness { padding-bottom: 10px; }
 .im-primary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .im-primary-metrics > div { min-width: 0; padding: 11px; }
 .im-primary-metrics small { color: var(--im-muted); }
@@ -453,6 +452,14 @@
   padding-block: 6px;
 }
 #industry-map .im-freshness-note { width: 100%; }
+#industry-map .im-update-schedule {
+  flex-basis: 100%;
+  margin-bottom: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--im-line);
+  border-radius: 9px;
+  background: var(--im-soft);
+}
 #industry-map .im-controls { display: grid; gap: 6px; padding: 9px; }
 #industry-map .im-control-row { align-items: end; }
 #industry-map .im-advanced summary { padding-block: 3px; }

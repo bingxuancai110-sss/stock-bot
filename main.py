@@ -55987,54 +55987,14 @@ def _refresh_industry_roster():
     _industry_map_store.roster_day, _industry_map_store.roster = day, roster
 
 
-def _industry_live_overlay(days, now):
-    from industry_map import number
-    if not _is_taiwan_intraday_window(now) or not is_twse_trading_day(now.date()):
-        return days, None
-    session = now.date().isoformat()
-    expected = _industry_expected_close(now)
-    if not days or days[-1]["day"] != expected or _TWSE_MIS_CACHE.get("day") != session:
-        return days, None
-    with _realtime_cache_lock:
-        cached = dict(_TWSE_MIS_CACHE.get("data") or {})
-    current = {}
-    timestamps = []
-    for code, quote_row in cached.items():
-        if (str(quote_row.get("close_date") or "").replace("-", "") != session.replace("-", "")
-                or not quote_row.get("has_live_trade_price") or quote_row.get("close_is_final")):
-            continue
-        try:
-            stamp = datetime.strptime(quote_row["trade_at"], "%Y%m%d %H:%M:%S").replace(tzinfo=TW_TZ)
-        except (KeyError, TypeError, ValueError):
-            continue
-        if not 0 <= (now - stamp).total_seconds() <= 180:
-            continue
-        px, change = number(quote_row.get("close")), number(quote_row.get("pct"))
-        if px is not None and px > 0 and change is not None and change > -100:
-            current[code] = [change, px, number(quote_row.get("volume")), None, None]
-            timestamps.append(stamp)
-    if not current:
-        return days, None
-    with _realtime_cache_lock:
-        index_cache = dict(_taiex_intraday_cache)
-    benchmark = number((index_cache.get("data") or {}).get("pct")) if (
-        index_cache.get("day") in (session, session.replace("-", "")) and
-        0 <= time.time() - float(index_cache.get("at") or 0) <= 180) else None
-    return days + [dict(day=session, quotes=current, benchmark=benchmark, intraday=True)], max(timestamps)
-
-
 @app.get("/web/industry-map")
 @web_login_required
 def web_industry_map(uid):
     from industry_map_ui import render
     catalogue, days, inst, updated, roster_confirmed = _industry_map_store.snapshot()
-    now = taiwan_now()
-    days, live_at = _industry_live_overlay(days, now)
-    if live_at:
-        inst, updated = {}, live_at
     return respond_page("產業地圖", render(
         catalogue, days, inst, request.args,
-        expected=now.date().isoformat() if live_at else _industry_expected_close(now),
+        expected=_industry_expected_close(),
         updated=as_taiwan_datetime(updated).strftime("%m/%d %H:%M") if updated else None,
         roster_confirmed=roster_confirmed), "industry_map")
 
