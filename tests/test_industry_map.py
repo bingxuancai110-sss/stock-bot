@@ -28,7 +28,8 @@ def test_attachment_and_official_roster_cross_checks(catalogue, seed):
     assert sum(group.kind == "concept" for group in catalogue.groups.values()) == 486
     assert len(catalogue.pending) == 32
     sessions = {row["day"]: row["quotes"] for row in seed["days"]}
-    assert len(sessions) == 6
+    assert len(sessions) == 7
+    assert len(sessions["2026-12-01"]) == 1962
     assert len(set(catalogue.stocks).intersection(sessions["2026-11-27"])) == 1949
     assert sessions["2026-11-27"]["2330"][1] == 2180
     assert len(set(catalogue.stocks).intersection(sessions["2026-11-30"])) == 1959

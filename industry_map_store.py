@@ -58,9 +58,11 @@ class IndustryStore:
                     if len(code) == 4 and code.isascii() and code.isdigit() and code[0] != "0"}
         issued = {code: row[3] for code, row in roster.items() if len(row) > 3}
         data = pack_market(selected, session=day, issued=issued)
-        if len(data) < .75 * count:
+        reference = number(benchmark)
+        if len(data) < .75 * count or (market == "twse" and reference is None):
+            print(f"產業地圖快照待補 {market} {day} 行情={len(data)} 大盤={reference is not None}", flush=True)
             return False
-        self.write(key, day, {"day": day, "quotes": data, "benchmark": number(benchmark)})
+        self.write(key, day, {"day": day, "quotes": data, "benchmark": reference})
         self.written[market] = day
         return True
 

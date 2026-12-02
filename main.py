@@ -16555,9 +16555,10 @@ def _archive_industry_close(market, day, rows, benchmark):
         store = globals().get("_industry_map_store")
         if store:
             eligible = store.roster if store.roster_day and store.roster_day <= day else {}
-            store.archive(market, day, rows, benchmark, eligible)
+            return store.archive(market, day, rows, benchmark, eligible)
     except Exception as exc:
         print("產業地圖保存暫緩：" + type(exc).__name__, flush=True)
+    return False
 
 
 def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
@@ -16571,7 +16572,7 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
     with _OFFICIAL_DAILY_CLOSE_LOCK:
         state = _OFFICIAL_DAILY_CLOSE_CACHE[market]
         if state.get("day") != day:
-            state.update(day=day, quotes={}, taiex=None, retry_after=0.0,
+            state.update(day=day, quotes={}, taiex=None, retry_after=0.0, market_complete=False,
                          attempt_snapshot_checked_day=None, attempt_marker_checked_day=None)
         if wanted and wanted.issubset(state.get("quotes") or {}):
             return {code: dict(state["quotes"][code]) for code in wanted}
@@ -16587,6 +16588,7 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
                     state["quotes"].update({str(code): dict(value) for code, value in
                                             (saved_payload.get("quotes") or {}).items()
                                             if isinstance(value, dict)})
+                    state["market_complete"] = saved_payload.get("market_complete") is True
                     if isinstance(saved_payload.get("taiex"), dict):
                         state["taiex"] = dict(saved_payload["taiex"])
                     if (wanted and wanted.issubset(state["quotes"])) or (not wanted and
@@ -16596,6 +16598,10 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
             except Exception as exc:
                 print("⚠️ 讀取官方盤後行情快照失敗 %s：%s" % (market, type(exc).__name__), flush=True)
             state["attempt_snapshot_checked_day"] = day
+        if requested_codes is None and state.get("market_complete"):
+            benchmark = (state.get("taiex") or {}).get("pct")
+            if _archive_industry_close(market, current.date().isoformat(), state["quotes"], benchmark):
+                return {}
         now_epoch = time.time()
         if now_epoch < float(state.get("retry_after") or 0):
             return {}
@@ -16723,6 +16729,8 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
             if not market_rows and (market == "tpex" or not taiex):
                 raise ValueError("交易所未提供可用收盤資料")
             state["quotes"].update(quotes)
+            if requested_codes is None and market_rows:
+                state["market_complete"] = True
             if taiex:
                 state["taiex"] = taiex
             state["retry_after"] = 0.0
@@ -16730,12 +16738,13 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
                 _OFFICIAL_DAILY_CLOSE_CACHE["twse"]["taiex"] = taiex or state.get("taiex")
             try:
                 _save_shared_data_snapshot(
-                    snapshot_key, {"day": day, "quotes": state["quotes"], "taiex": state.get("taiex")},
+                    snapshot_key, {"day": day, "quotes": state["quotes"], "taiex": state.get("taiex"),
+                                   "market_complete": bool(state.get("market_complete"))},
                     data_date=current.date(), source_meta={"source": market.upper() + " official daily close", "day": day})
                 _delete_shared_data_snapshot(attempt_key)
-                _archive_industry_close(market, current.date().isoformat(), market_rows, (taiex or {}).get("pct"))
             except Exception as exc:
                 print("⚠️ 保存官方盤後行情快照失敗 %s：%s" % (market, type(exc).__name__), flush=True)
+            _archive_industry_close(market, current.date().isoformat(), market_rows, (taiex or {}).get("pct"))
             return {code: dict(state["quotes"][code]) for code in wanted if code in state["quotes"]} if wanted else {}
         except Exception as exc:
             retry_after = time.time() + OFFICIAL_DAILY_CLOSE_RETRY_SECONDS
@@ -21476,6 +21485,12 @@ def _do_daily_snapshot(core_only_recovery=False):
         _job_mark_progress(job_name, current_stage, 0, progress.get("total"))
         return f"{today} 尚未到 13:30 正式收盤時間，暫不建立每日組合／排行榜快照。"
 
+    # Save both official market closes independently of the heavier optional stages.
+    try:
+        _record_industry_market_close()
+    except Exception as exc:
+        print("產業地圖盤後更新暫緩：" + type(exc).__name__, flush=True)
+
     # Check signals before optional, expensive snapshot stages.
     print(_run_taiex_reduction_alerts(), flush=True)
 
@@ -21752,10 +21767,6 @@ def _do_daily_snapshot(core_only_recovery=False):
         except Exception as exc:
             print(f"❌ 產業近期表現快照失敗: {exc}")
             ind_perf_saved = 0
-        try:
-            _record_industry_market_close()
-        except Exception as exc:
-            print("產業地圖盤後更新暫緩：" + type(exc).__name__, flush=True)
         _job_mark_progress(job_name, "watchlist", 0, 0)
         progress = {"stage": "watchlist", "index": 0, "total": 0}
         current_stage = "watchlist"
