@@ -384,6 +384,65 @@
 .im-rank-actions button { min-height: 44px; font-size: .88rem; }
 .im-rank-actions button:first-child { background: var(--im-accent); color: #fff; }
 .im-concept-list li { scroll-margin-block: 96px 88px; }
+#industry-map, #industry-map .im-concept { width: 100%; min-width: 0; }
+#industry-map .im-trend-guide { margin: 9px 0 2px; color: var(--im-muted); font-size: .75rem; }
+.im-concept-group > summary {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) minmax(46px, 84px) auto .75rem;
+  align-items: center;
+  gap: 6px;
+  min-height: 64px;
+  padding: 8px 3px;
+  list-style: none;
+  cursor: pointer;
+}
+.im-concept-group > summary::-webkit-details-marker { display: none; }
+.im-concept-group > summary > b { font-size: .92rem; font-variant-numeric: tabular-nums; }
+.im-concept-group > summary:focus-visible { outline: 2px solid var(--im-accent); outline-offset: -2px; }
+.im-concept-group > summary:is(:active, .im-returned-tile),
+.im-concept-group[open] > summary { background: var(--im-soft); border-radius: 8px; }
+.im-concept-group[open] .im-concept-chevron { transform: rotate(180deg); }
+.im-concept-chevron { color: var(--im-muted); text-align: center; }
+.im-concept-trend { display: block; width: 100%; height: auto; color: var(--im-accent); }
+.im-concept-trend path { fill: none; stroke: currentColor; stroke-width: 1.7; }
+.im-concept-trend .im-trend-zero { color: var(--im-muted); opacity: .48; stroke-dasharray: 3 3; stroke-width: 1; }
+.im-concept-trend .im-trend-dot { fill: currentColor; stroke: var(--im-paper); stroke-width: .7; }
+.im-concept-stocks { margin: 2px 0 9px 1.25rem; padding: 0 8px; border-inline-start: 2px solid var(--im-line); }
+.im-concept-reading { display: grid; gap: 4px; padding: 8px 0; }
+.im-concept-reading output { color: var(--im-muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.im-concept-reading .im-concept-trend { max-height: 112px; }
+.im-concept-reading input { width: 100%; min-height: 30px; accent-color: var(--im-accent); }
+.im-constituent-head, #industry-map .im-concept-stocks .im-constituent-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(4.25em, auto) minmax(4.75em, auto);
+  align-items: center;
+  gap: 6px;
+  padding: 7px 0;
+  font-variant-numeric: tabular-nums;
+}
+.im-constituent-head { font-size: .7rem; color: var(--im-muted); }
+.im-constituent-head > :nth-child(n+2), .im-constituent-row > b { text-align: right; }
+#industry-map .im-concept-stocks .im-constituent-row {
+  border-top: 1px solid var(--im-line);
+  min-height: 44px;
+  font-size: .78rem;
+}
+.im-constituent-row strong, .im-constituent-row small { display: block; overflow-wrap: anywhere; }
+.im-constituent-row small { color: var(--im-muted); }
+#industry-map .im-concept-stocks .im-concept-detail {
+  display: flex; align-items: center; min-height: 44px; padding: 0;
+  color: var(--im-accent); font-weight: 750; font-size: .8rem;
+}
+@media (max-width: 420px) {
+  .im-concept-group > summary {
+    grid-template-columns: 1.15rem minmax(0, 1fr) minmax(28px, 50px) auto .55rem;
+    gap: 4px;
+  }
+  .im-concept-name strong { font-size: .85rem; }
+  .im-concept-name small { font-size: .67rem; }
+  .im-concept-group > summary > b { font-size: .81rem; }
+  .im-concept-stocks { margin-inline-start: .6rem; }
+}
 
 .im-back {
   display: inline-flex;

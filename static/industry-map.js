@@ -133,14 +133,123 @@
   let pendingTile = "";
   let viewFrame = 0;
   const rankingViews = new WeakMap();
-  function rankingRow(row, period, scope) {
+  const quoteFormat = new Intl.NumberFormat("zh-TW", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  function conceptTrend(points, tone, cursor = null) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 100 30");
+    svg.setAttribute("class", "im-concept-trend " + tone);
+    svg.setAttribute("aria-hidden", "true");
+    const values = points.map(([, value]) => value).filter(Number.isFinite);
+    if (values.length < 2) return svg;
+    const floor = Math.min(0, ...values);
+    const range = Math.max(0.01, Math.max(0, ...values) - floor);
+    const x = (index) => 2 + index * 96 / (points.length - 1);
+    const y = (value) => 27 - (value - floor) / range * 24;
+    const baseline = document.createElementNS(svg.namespaceURI, "path");
+    baseline.setAttribute("class", "im-trend-zero");
+    baseline.setAttribute("d", `M2 ${y(0)} H98`);
+    const line = document.createElementNS(svg.namespaceURI, "path");
+    let start = true;
+    const path = points.map(([, value], index) => {
+      if (!Number.isFinite(value)) { start = true; return ""; }
+      const point = `${start ? "M" : "L"}${x(index)} ${y(value)}`;
+      start = false;
+      return point;
+    }).join(" ");
+    line.setAttribute("d", path);
+    svg.append(baseline, line);
+    if (cursor) {
+      const dot = document.createElementNS(svg.namespaceURI, "circle");
+      dot.setAttribute("class", "im-trend-dot");
+      dot.setAttribute("r", "2");
+      svg.append(dot);
+      cursor.update = (index) => {
+        const value = points[index][1];
+        dot.style.display = Number.isFinite(value) ? "" : "none";
+        if (Number.isFinite(value)) {
+          dot.setAttribute("cx", x(index));
+          dot.setAttribute("cy", y(value));
+        }
+      };
+    }
+    return svg;
+  }
+  function conceptStockPanel(row, href, quotes, period) {
+    const panel = document.createElement("div");
+    panel.className = "im-concept-stocks";
+    const points = row.trend || [];
+    if (points.filter(([, value]) => Number.isFinite(value)).length >= 2) {
+      const trend = document.createElement("div");
+      trend.className = "im-concept-reading";
+      const reading = document.createElement("output");
+      const range = document.createElement("input");
+      range.type = "range";
+      range.min = "0";
+      range.max = String(points.length - 1);
+      range.value = range.max;
+      range.setAttribute("aria-label", "查看交易日強弱");
+      const cursor = {};
+      const chart = conceptTrend(points, row.tone, cursor);
+      function readDate() {
+        const index = Number(range.value);
+        const [date, value] = points[index];
+        const measure = Number.isFinite(value)
+          ? `${value > 0 ? "+" : ""}${value.toFixed(2)}${period === "5" ? " 百分點" : "%"}`
+          : "資料不足";
+        reading.textContent = `${date} · ${measure}`;
+        range.setAttribute("aria-valuetext", reading.textContent);
+        cursor.update(index);
+      }
+      readDate();
+      range.addEventListener("input", readDate);
+      trend.append(reading, chart, range);
+      panel.append(trend);
+    }
+    const heading = document.createElement("div");
+    heading.className = "im-constituent-head";
+    for (const label of ["成分股", "收盤價", "當日漲跌"]) {
+      const cell = document.createElement("span");
+      cell.textContent = label;
+      heading.append(cell);
+    }
+    panel.append(heading);
+    for (const code of quotes.groups[row.key] || []) {
+      const [name, close, change] = quotes.stocks[code];
+      const link = document.createElement("a");
+      link.className = "im-constituent-row";
+      link.href = "/web/market?" + new URLSearchParams({code});
+      link.dataset.appNav = "1";
+      const stock = document.createElement("span");
+      const title = document.createElement("strong");
+      title.textContent = name;
+      const symbol = document.createElement("small");
+      symbol.textContent = code;
+      stock.append(title, symbol);
+      const price = document.createElement("b");
+      price.textContent = Number.isFinite(close) ? quoteFormat.format(close) : "—";
+      const move = document.createElement("b");
+      move.className = change > 0 ? "up" : change < 0 ? "down" : "flat";
+      move.textContent = Number.isFinite(change) ? `${change > 0 ? "+" : ""}${change.toFixed(2)}%` : "—";
+      link.append(stock, price, move);
+      panel.append(link);
+    }
+    const detail = document.createElement("a");
+    detail.className = "im-concept-detail";
+    detail.href = href;
+    detail.dataset.appNav = "1";
+    detail.textContent = "查看完整走勢與族群分析 ›";
+    panel.append(detail);
+    return panel;
+  }
+  function rankingRow(row, period, scope, quotes, expanded) {
     const item = document.createElement("li");
-    const link = document.createElement("a");
+    const group = document.createElement("details");
+    group.className = "im-concept-group";
+    const summary = document.createElement("summary");
+    summary.className = "im-concept-summary";
     const params = new URLSearchParams({view: "concept-strength", days: period, group: row.key});
     if (scope === "small") params.set("sample", "small");
-    link.href = "/web/industry-map?" + params;
-    link.dataset.appNav = "1";
-    link.dataset.imKey = row.key;
+    summary.dataset.imKey = row.key;
     const rank = document.createElement("span");
     rank.className = "im-concept-rank";
     rank.textContent = row.rank;
@@ -155,15 +264,26 @@
     value.className = row.tone;
     value.textContent = row.measure;
     const arrow = document.createElement("span");
+    arrow.className = "im-concept-chevron";
     arrow.setAttribute("aria-hidden", "true");
-    arrow.textContent = "›";
-    link.append(rank, name, value, arrow);
-    item.append(link);
+    arrow.textContent = "⌄";
+    summary.append(rank, name, conceptTrend(row.trend || [], row.tone), value, arrow);
+    group.append(summary);
+    function fill() {
+      if (group.open && group.childElementCount === 1) {
+        group.append(conceptStockPanel(row, "/web/industry-map?" + params, quotes, period));
+      }
+    }
+    group.open = expanded;
+    fill();
+    group.addEventListener("toggle", fill);
+    item.append(group);
     return item;
   }
   function initRanking(board, saved) {
     if (!board || !board.dataset.imRankings || rankingViews.has(board)) return;
     const rankings = JSON.parse(board.dataset.imRankings);
+    const quotes = JSON.parse(board.dataset.imConceptQuotes || '{"groups":{},"stocks":{}}');
     const rankingBatch = Number(board.dataset.imBatch);
     const list = board.querySelector("[data-im-rank-list]");
     const search = board.querySelector("[data-im-rank-search]");
@@ -174,7 +294,6 @@
     const more = board.querySelector("[data-im-rank-more]");
     const all = board.querySelector("[data-im-rank-all]");
     const count = board.querySelector("[data-im-rank-count]");
-    const rankColumns = board.querySelector(".im-rank-columns");
     const rankUnit = board.querySelector("[data-im-rank-unit]");
     const periods = board.querySelectorAll("[data-im-rank-period]");
     const restored = saved?.ranking || {};
@@ -194,6 +313,9 @@
     order.value = restored.order === "weak" ? "weak" : "strong";
     scope.value = restored.scope === "small" || restored.scope === "main" ? restored.scope : board.dataset.imScope;
     let visible = 0;
+    const openGroups = () => [...list.querySelectorAll("details[open] > summary")]
+      .map((summary) => summary.dataset.imKey);
+    let restoredGroups = new Set(Array.isArray(restored.expanded) ? restored.expanded : []);
     function draw() {
       const current = rankings[period];
       const query = search.value.trim().toLocaleLowerCase();
@@ -202,17 +324,21 @@
         (!query || [row.name, row.category].some((value) => value.toLocaleLowerCase().includes(query))));
       if (order.value === "weak") rows.reverse();
       visible = Math.min(limit, rows.length);
-      list.replaceChildren(...rows.slice(0, visible).map((row) => rankingRow(row, period, scope.value)));
+      const expanded = new Set([...restoredGroups, ...openGroups()]);
+      restoredGroups.clear();
+      list.replaceChildren(...rows.slice(0, visible).map((row) =>
+        rankingRow(row, period, scope.value, quotes, expanded.has(row.key))));
       board.querySelector("[data-im-rank-heading]").textContent = current.heading;
       board.querySelector("[data-im-rank-note]").textContent = current.note;
-      if (rankUnit) rankUnit.textContent = period === "5" ? "相對大盤" : "漲跌幅";
+      if (rankUnit) rankUnit.textContent = period === "5"
+        ? "近 20 個交易日 · 5 日相對強弱走勢"
+        : "近 20 個交易日 · 每日漲跌走勢";
       count.textContent = rows.length ? `顯示 ${visible} / ${rows.length} 個題材` : "沒有符合條件且有有效行情的題材。";
       if (refine) {
         const filters = [category.value, scope.value === "small" ? "小樣本" : ""].filter(Boolean);
         refine.querySelector("summary").textContent = filters.length ? filters.join(" · ") : "篩選範圍";
       }
       more.hidden = all.hidden = visible >= rows.length;
-      if (rankColumns) rankColumns.hidden = rows.length === 0;
       periods.forEach((button) =>
         button.setAttribute("aria-pressed", String(button.dataset.imRankPeriod === period)));
     }
@@ -224,7 +350,7 @@
       const firstNew = visible;
       limit = nextLimit;
       draw();
-      list.children[firstNew]?.querySelector("a").focus();
+      list.children[firstNew]?.querySelector("summary")?.focus();
     }
     periods.forEach((button) => button.addEventListener("click", () => {
       period = button.dataset.imRankPeriod;
@@ -235,7 +361,8 @@
     more.addEventListener("click", () => expand(visible + rankingBatch));
     all.addEventListener("click", () => expand(Number.MAX_SAFE_INTEGER));
     rankingViews.set(board, () => ({
-      period, limit, search: search.value, category: category.value, order: order.value, scope: scope.value
+      period, limit, search: search.value, category: category.value, order: order.value,
+      scope: scope.value, expanded: openGroups()
     }));
     draw();
     board.querySelectorAll("[data-im-rank-controls]:not(.im-rank-columns)").forEach((element) => {
