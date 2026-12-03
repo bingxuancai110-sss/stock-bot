@@ -542,10 +542,22 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
     score = summarize(eligible, metrics, benchmark)
     sample = {code: stock_indicators(days, code) for code in eligible}
     ma = []
+    history_notes = {}
+
+    def history_gap(label, required, missing):
+        history_notes[label] = (f"已有 {len(days)}／{required} 個交易日"
+                                if len(days) < required else missing)
+        return "—"
+
     for n in (5, 20, 60):
         values = [r[n] for r in sample.values() if n in r]
-        ma.append("—" if not values else f"{sum(values)/len(values):.0%}（{len(values)} 檔）")
+        label = f"站上 MA{n}"
+        value = (f"{sum(values)/len(values):.0%}（{len(values)} 檔）" if values
+                 else history_gap(label, n, "成分股缺少連續收盤價"))
+        ma.append((label, value))
     ratios = [r["volume_ratio"] for r in sample.values() if "volume_ratio" in r]
+    relative_volume = (f"{sum(ratios)/len(ratios):.2f}×（{len(ratios)} 檔）" if ratios
+                       else history_gap("相對成交量", 21, "成分股缺少可比較的成交量"))
     latest = days[-1]["quotes"] if days else {}
     lots = [inst.get(code, {}) for code in eligible if code in latest]
     flow = [optional for column in ("foreign", "trust", "dealer")
@@ -556,8 +568,8 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
         ("漲 / 跌 / 平", " / ".join(str(score[n]) if score[n] is not None else "—" for n in ("up","down","flat"))),
         ("有效成分", f'{score["valid"]} / {score["count"]}'),
         ("區間成交額", money(score["turnover"])),
-        ("相對成交量", f"{sum(ratios)/len(ratios):.2f}×（{len(ratios)} 檔）" if ratios else "—"),
-        *[(f"站上 MA{n}", v) for n, v in zip((5,20,60), ma)],
+        ("相對成交量", relative_volume),
+        *ma,
         *[(f"{name}淨買賣", f"{value:+,.0f} 張" if value is not None else "—")
           for name, value in zip(("外資", "投信", "自營商"), flow)],
     ]
@@ -608,8 +620,13 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
     status = trajectory[-1]["quadrant"] if trajectory else None
     title = escape(group.name)
     def metric_cards(values):
-        return "".join(f'<div><small>{caption}</small><strong class="{color}">{("資料不足" if value == "—" else value)}</strong></div>'
-                       for (caption, value), color in values)
+        cards = []
+        for (caption, value), color in values:
+            note = history_notes.get(caption)
+            display = "待補歷史" if note else "資料不足" if value == "—" else value
+            note_html = f'<small class="im-metric-history">{note}</small>' if note else ""
+            cards.append(f'<div><small>{caption}</small><strong class="{color}">{display}</strong>{note_html}</div>')
+        return "".join(cards)
 
     primary = metric_cards(zip(boxes[:4], (tone(score["return"]), tone(score["relative"]), "", "")))
     secondary = metric_cards((box, "") for box in boxes[4:])
@@ -704,7 +721,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
                 '<strong>概念強弱</strong></a></nav>')
     rotation_summary = daily_rotation_section(catalogue, days) if not key and not strength else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=18">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=19">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{rotation_summary}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
