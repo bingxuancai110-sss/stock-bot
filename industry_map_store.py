@@ -7,8 +7,8 @@ import time
 import zlib
 
 from industry_map import (ARCHIVE_PREFIX, DATA, ROSTER_KEY, Catalogue, base_catalogue,
-                          catalogue_edits,
-                          catalogue_source, contiguous_days, daily_industry_rotation, number, pack_market)
+                          catalogue_edits, catalogue_source, contiguous_days,
+                          daily_concept_rotation, number, pack_market)
 
 
 class IndustryStore:
@@ -85,7 +85,9 @@ class IndustryStore:
                     complete.setdefault(entry["day"], entry)
         if not all(item in complete for item in days):
             return None
-        return daily_industry_rotation(roster or base_catalogue().stocks, [complete[item] for item in days])
+        catalogue = (Catalogue(catalogue_source(), roster=roster, edits=catalogue_edits())
+                     if roster else base_catalogue())
+        return daily_concept_rotation(catalogue, [complete[item] for item in days])
 
     def write(self, key, day, payload, *, replace=False):
         packed = b64encode(zlib.compress(json.dumps(

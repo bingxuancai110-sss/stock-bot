@@ -134,35 +134,41 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None):
 
 
 def render_industry_rotation(rotation):
-    from industry_map import industry_id
-    from industry_map_ui import pct, rotation_callouts, url
+    from industry_map_ui import pct, url
 
     def ranking(key, label, tone, crossing=False):
         rows = []
         for row in rotation[key]:
             name = row["name"]
-            href = escape(url(group=industry_id(name), view="rotation"))
+            href = escape(url(group=row["key"], kind="concept", mode="verified", days=1))
             value = (f'{pct(row["before"], "")} → {pct(row["current"], "")}' if crossing
                      else pct(row["return"]))
-            rows.append(f'<li><a data-app-nav="1" href="{href}">{escape(name)} ›</a>'
+            samples = (f'有效 {row["valid_before"]}→{row["valid_current"]}/{row["count"]} 檔'
+                       if crossing else f'{escape(row["category"])} · 上漲 {row["up"]}/{row["valid"]} 檔')
+            rows.append(f'<li><span><a data-app-nav="1" href="{href}">#{escape(name)} ›</a>'
+                        f'<small>{samples}</small></span>'
                         f'<b class="{tone}">{value}</b></li>')
         count = f' {rotation[key + "_count"]} 個' if crossing else ""
-        entries = f'<ul>{"".join(rows)}</ul>' if rows else '<p>無</p>'
+        entries = f'<ul>{"".join(rows)}</ul>' if rows else '<p>目前沒有符合樣本條件的概念。</p>'
         return f'<div><h5>{label}{count}</h5>{entries}</div>'
 
+    more = escape(url(kind="concept", mode="verified", days=1, sort="return"))
     return (
-        '<h4>當日產業漲跌</h4><div class="notice-rotation-ranks">'
-        + ranking("gainers", "領漲", "up")
-        + ranking("losers", "領跌", "down")
+        '<h4>細分概念股漲跌</h4>'
+        f'<p>概念至少 {rotation["min_valid"]} 檔已驗證成分有收盤資料；共 {rotation["sampled_count"]} 個概念納入。</p>'
+        '<div class="notice-rotation-ranks">'
+        + ranking("gainers", "領漲概念", "up")
+        + ranking("losers", "領跌概念", "down")
         + '</div><h4>相對大盤翻轉</h4><p>前一交易日 → 本日（百分點）</p>'
         '<div class="notice-rotation-ranks">'
-        + ranking("cross_up", "跑輸轉跑贏", "up", crossing=True)
-        + ranking("cross_down", "跑贏轉跑輸", "down", crossing=True)
-        + '</div><h4>相對強度變化</h4><div class="notice-rotation-breadth">'
+        + ranking("cross_up", "跑輸轉跑贏概念", "up", crossing=True)
+        + ranking("cross_down", "跑贏轉跑輸概念", "down", crossing=True)
+        + '</div><h4>概念相對強度方向</h4><div class="notice-rotation-breadth">'
         f'<span>改善 <b>{rotation["improving_count"]}</b></span>'
         f'<span>轉弱 <b>{rotation["weakening_count"]}</b></span>'
         f'<span>持平 <b>{rotation["flat_count"]}</b></span></div>'
-        + rotation_callouts(rotation, show_comparison=True)
+        f'<p>跨日比較 {rotation["compared_count"]} 個概念；樣本不足 3 檔的族群不列入排行。</p>'
+        f'<a class="notice-rotation-link" data-app-nav="1" href="{more}">查看完整細分概念排行 <span aria-hidden="true">›</span></a>'
     )
 
 
@@ -183,9 +189,9 @@ def render_panel(category, events, labels, unavailable, page, visible):
         detail = f'<p>{escape(event.get("detail") or "")}</p>'
         rotation = event.get("rotation") if kind == "industry_map" else None
         if rotation:
-            title = "收盤產業輪動"
+            title = "收盤概念股輪動"
             detail = render_industry_rotation(rotation)
-            link = '<a class="notice-rotation-link" data-app-nav="1" href="/web/industry-map">查看完整產業地圖 <span aria-hidden="true">›</span></a>'
+            link = ""
         elif category == "all" and kind in ("market", "industry_map"):
             label, source = CATEGORIES[kind]
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
@@ -312,6 +318,8 @@ html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab]:
 .notice-rotation-ranks ul{list-style:none;margin:4px 0 0;padding:0}
 .notice-rotation-ranks li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 6px;
   padding:5px 0;border-top:1px solid var(--ui-line,#d3dee5);font-size:.78rem}
+.notice-rotation-ranks li>span{display:grid;gap:2px;min-width:0}
+.notice-rotation-ranks li small{font-size:.7rem;color:var(--ui-muted,#556d7e)}
 .notice-rotation-ranks a{overflow-wrap:anywhere}.notice-rotation-ranks li b{white-space:nowrap}
 .notice-center :is(.notice-rotation-ranks,.im-rotation-callouts) .up{color:#aa3430}
 .notice-center :is(.notice-rotation-ranks,.im-rotation-callouts) .down{color:#167361}

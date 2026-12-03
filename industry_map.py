@@ -364,6 +364,62 @@ def daily_industry_rotation(stocks, days):
             "flat_count": len(changes) - len(better) - len(worse)}
 
 
+def daily_concept_rotation(catalogue, days, min_valid=3):
+    """Rank verified fine-grained concepts from two completed daily snapshots."""
+    if len(days) < 2:
+        return None
+    previous, current = days[-2:]
+    if previous["benchmark"] is None or current["benchmark"] is None:
+        return None
+    metrics = [period_metrics([day], catalogue.stocks, 1) for day in (previous, current)]
+    returns, changes = [], []
+    for key, group in catalogue.groups.items():
+        if group.kind != "concept":
+            continue
+        members = catalogue.codes([key], "verified")
+        if len(members) < min_valid:
+            continue
+        before = summarize(members, metrics[0], previous["benchmark"])
+        now = summarize(members, metrics[1], current["benchmark"])
+        if now["valid"] < min_valid or now["return"] is None:
+            continue
+        returns.append({
+            "key": key, "name": group.name, "category": group.category,
+            "return": round(now["return"], 2), "relative": round(now["relative"], 2),
+            "valid": now["valid"], "count": now["count"], "up": now["up"],
+        })
+        if before["valid"] < min_valid or before["relative"] is None or now["relative"] is None:
+            continue
+        before_relative = round(before["relative"], 2) or 0
+        current_relative = round(now["relative"], 2) or 0
+        changes.append({
+            "key": key, "name": group.name, "category": group.category,
+            "delta": round(current_relative - before_relative, 2),
+            "before": before_relative, "current": current_relative,
+            "valid_before": before["valid"], "valid_current": now["valid"],
+            "count": now["count"],
+        })
+    better = sorted((row for row in changes if row["delta"] > 0),
+                    key=lambda row: (-row["delta"], row["name"]))
+    worse = sorted((row for row in changes if row["delta"] < 0),
+                   key=lambda row: (row["delta"], row["name"]))
+    gainers = sorted((row for row in returns if row["return"] > 0),
+                     key=lambda row: (-row["return"], row["name"]))
+    losers = sorted((row for row in returns if row["return"] < 0),
+                    key=lambda row: (row["return"], row["name"]))
+    cross_up = [row for row in better if row["before"] < 0 < row["current"]]
+    cross_down = [row for row in worse if row["current"] < 0 < row["before"]]
+    return {
+        "day": current["day"], "min_valid": min_valid,
+        "sampled_count": len(returns), "compared_count": len(changes),
+        "gainers": gainers[:3], "losers": losers[:3],
+        "cross_up": cross_up[:3], "cross_down": cross_down[:3],
+        "cross_up_count": len(cross_up), "cross_down_count": len(cross_down),
+        "improving_count": len(better), "weakening_count": len(worse),
+        "flat_count": len(changes) - len(better) - len(worse),
+    }
+
+
 def contiguous_days(rows, trading_day):
     """Stop at a missing whole-trading-day snapshot; never shrink a return window."""
     rows = {str(day): payload for day, payload in rows}
