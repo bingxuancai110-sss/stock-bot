@@ -27098,9 +27098,10 @@ def render_page(title, body, nav_active=None, user_name=None):
             )
     from notification_center import BELL, HEADER_CSS, notification_scope
     if header_user and title != "登入台股 BOT":
+        notice_current = ' aria-current="page"' if title == "通知台" else ""
         notice_link = preserve_web_token(
             f'<a class="app-notice-link" href="/web/notifications" data-app-nav="1" '
-            f'data-notice-scope="{notification_scope(header_user)}" aria-label="通知台" title="通知台">'
+            f'data-notice-scope="{notification_scope(header_user)}" aria-label="通知台" title="通知台"{notice_current}>'
             f'{BELL}<span class="app-notice-dot" aria-hidden="true" hidden></span></a>')
         header_google_button = ('<div class="app-header-actions" role="group" aria-label="帳號與通知">'
                                 + preserve_web_token(header_google_button) + notice_link + '</div>')
@@ -29093,6 +29094,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
   var appNavKey = null;
   var appNavSeq = 0;
   var appNavController = null;
+  var homeBehindNotices = null;
   var preloadedPages = new Map(), preloadAttempted = new Set();
   var preloadView = location.pathname;
   var preloadedData = new Map();
@@ -29185,6 +29187,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
       }});
   }};
   function upgradePreviewFragment(pathname, search) {{
+    if (homeBehindNotices) return;
     // The staged document already owns its detail request, including retries.
     if (appContent.querySelector('#detail-status')) return;
     // 片段導覽沒有「先給預覽、再補完整」的機制——拿到什麼就顯示什麼。
@@ -29215,11 +29218,13 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
         }})
         .then(function (html) {{
           if (!previewIsCurrent() || html.indexOf('AUTH_EXPIRED') >= 0) return;
-          document.dispatchEvent(new CustomEvent('stockbot:pageleaving'));
-          appContent.innerHTML = html;
-          executeFragmentScripts(appContent);
+          var host = homeBehindNotices && homeBehindNotices.content.contains(preview)
+            ? homeBehindNotices.content : appContent;
+          if (host === appContent) document.dispatchEvent(new CustomEvent('stockbot:pageleaving'));
+          host.innerHTML = html;
+          executeFragmentScripts(host);
           document.dispatchEvent(new CustomEvent('stockbot:pagecontentready'));
-          if (window.StockBotUI && pathname === '/web/portfolio') {{
+          if (host === appContent && window.StockBotUI && pathname === '/web/portfolio') {{
             var restored = window.StockBotUI.restoreView(appCurrentViewKey);
             if (restored) window.scrollTo({{top:restored, behavior:'instant'}});
           }}
@@ -29254,7 +29259,8 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
   function setAppNavState(path) {{
     var key = appRouteKeys[path] || '';
     var links = Array.from(document.querySelectorAll('[data-app-nav-key]'));
-    var selectedKey = key ? (links.some(function(link) {{ return link.dataset.appNavKey === key; }}) ? key : 'more') : '';
+    var selectedKey = path === '/web/notifications' ? 'portfolio' :
+      (key ? (links.some(function(link) {{ return link.dataset.appNavKey === key; }}) ? key : 'more') : '');
     document.body.dataset.appView = key || 'page';
     function select(link, active) {{
       link.classList.toggle('on', active);
@@ -29454,11 +29460,35 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
   }});
   window.addEventListener('pagehide', resetPagePreloads);
 
+  function restoreHomeFromNotices(target, pushState) {{
+    var saved = homeBehindNotices;
+    if (!saved || target.pathname !== '/web/portfolio') return false;
+    var token = target.searchParams.get('t');
+    if (token && token !== new URL(saved.url).searchParams.get('t')) return false;
+    if (pushState && history.state && history.state.stockbotHomeNotices) {{
+      if (!saved.returning) {{
+        saved.returning = true;
+        history.back();
+      }}
+      return true;
+    }}
+    cancelAppPageRequest();
+    homeBehindNotices = null;
+    appContent.replaceChildren(...saved.content.childNodes);
+    if (pushState) history.replaceState({{stockbotApp:true}}, '', saved.url);
+    appCurrentViewKey = appViewKey(target.href);
+    setAppNavState(target.pathname);
+    document.dispatchEvent(new CustomEvent('stockbot:pagecontentready'));
+    window.scrollTo({{top:saved.scrollY, behavior:'instant'}});
+    return true;
+  }}
+
   function switchAppPage(rawHref, pushState) {{
     if (!appContent) {{ window.location.assign(rawHref); return; }}
     var target = new URL(rawHref, window.location.href);
     var key = appViewKey(target.href);
     var sameOrigin = target.origin === location.origin;
+    if (sameOrigin && restoreHomeFromNotices(target, pushState)) return;
     if (pushState && sameOrigin && appNavBusy && appNavKey === key) return;
     var savedPage = sameOrigin && preloadedPages.get(key);
     var warmFragment = savedPage && savedPage.expiresAt > performance.now() ? savedPage.fragment : '';
@@ -29473,7 +29503,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
       preloadJob.interrupted = true;
       preloadJob.controller.abort();
     }}
-    if (window.StockBotUI) window.StockBotUI.captureView(appCurrentViewKey);
+    if (window.StockBotUI && !homeBehindNotices) window.StockBotUI.captureView(appCurrentViewKey);
     if (!appRouteKeys[target.pathname]) {{
       if (appNavBusy) cancelAppPageRequest();
       var fullRouteTitle = appTitles[target.pathname] || '頁面';
@@ -29560,18 +29590,40 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
           preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + 30000}});
           preloadAttempted.add(key);
         }}
-        document.dispatchEvent(new CustomEvent('stockbot:pageleaving'));
-        appContent.innerHTML = fragment;
+        var fromHome = appCurrentViewKey.split('?')[0] === '/web/portfolio';
+        var notices = target.pathname === '/web/notifications';
+        var fragmentHost = appContent;
+        if (notices && (fromHome || homeBehindNotices)) {{
+          if (!homeBehindNotices) {{
+            var home = document.createElement('div');
+            home.hidden = true;
+            homeBehindNotices = {{content:home, url:new URL(appCurrentViewKey, location.href).href,
+              scrollY:window.scrollY}};
+            home.append(...appContent.childNodes);
+            var panel = document.createElement('div');
+            appContent.append(home, panel);
+            homeBehindNotices.panel = panel;
+          }}
+          fragmentHost = homeBehindNotices.panel;
+        }} else {{
+          homeBehindNotices = null;
+          document.dispatchEvent(new CustomEvent('stockbot:pageleaving'));
+        }}
+        fragmentHost.innerHTML = fragment;
         // 伺服器已回傳並插入頁面主內容時，先收起覆蓋卡片；大型頁面腳本隨後初始化，
         // 避免文字與資料已可見，載入卡仍蓋在畫面上造成「明明載入完卻卡住」的錯覺。
         if (window.finishPageNavLoader) window.finishPageNavLoader();
         hideLocalPageLoading();
         target.searchParams.delete('fragment');
-        if (pushState) history.pushState({{stockbotApp:true,scrollY:0}}, '', target.pathname + target.search);
+        if (pushState) {{
+          var state = {{stockbotApp:true, scrollY:0, stockbotHomeNotices:!!homeBehindNotices}};
+          var method = homeBehindNotices && !fromHome ? 'replaceState' : 'pushState';
+          history[method](state, '', target.pathname + target.search);
+        }}
         appCurrentViewKey = appViewKey(target.href);
         setAppNavState(target.pathname);
         appContent.dataset.appTabDirection = tabDirection;
-        executeFragmentScripts(appContent);
+        executeFragmentScripts(fragmentHost);
         if (target.pathname !== '/web/portfolio') {{
             upgradePreviewFragment(target.pathname, target.search);
         }}
@@ -29592,7 +29644,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
           console.info('[台股 BOT] 頁面切換完成', target.pathname, navElapsed + 'ms');
         }} catch (ignore) {{}}
         // Restore only after the actual fragment and its controls are ready.
-        var restoredScroll = window.StockBotUI ? window.StockBotUI.restoreView(appCurrentViewKey) : 0;
+        var restoredScroll = window.StockBotUI && !homeBehindNotices ? window.StockBotUI.restoreView(appCurrentViewKey) : 0;
         window.scrollTo({{top:restoredScroll, behavior:'instant'}});
       }})
       .catch(function(error) {{
@@ -30214,6 +30266,7 @@ def render_loading_shell(title, nav_active, stages, note="", staged=False):
     }}
     setTimeout(function () {{
       var content = document.getElementById('content');
+      if (!content) return;
       content.innerHTML = html;
       // 重要：LINE 直連先進入 Loader，再把 fragment 塞進 DOM。
       // innerHTML 不會自動執行其中的 <script>，這正是「朋友從首頁可以按、
@@ -30237,13 +30290,14 @@ def render_loading_shell(title, nav_active, stages, note="", staged=False):
       if ({staged_literal}) {{
         var status = document.getElementById('detail-status');
         if (status) status.style.display = 'block';
-        var detailParams = new URLSearchParams(window.location.search);
+        var stagedUrl = new URL(url, window.location.href);
+        var detailParams = stagedUrl.searchParams;
         detailParams.set('fragment', '1');
         detailParams.set('detail', '1');
         // detail 請求不能沿用 fast=1，否則後端會再次回傳預覽殼，
         // 永遠不會進入完整內容／背景完成判斷。
         detailParams.delete('fast');
-        var detailUrl = window.location.pathname + '?' + detailParams.toString();
+        var detailUrl = stagedUrl.href;
         var detailAttempt = 0;
         function loadDetail() {{
           detailAttempt += 1;
@@ -32409,7 +32463,7 @@ def web_notifications(uid):
         if conn is not None:
             release_db_connection(conn)
     response = make_response(respond_page(
-        "通知台", render_center(category, feeds, unavailable, page, allowed=allowed), None))
+        "通知台", render_center(category, feeds, unavailable, page, allowed=allowed), "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
