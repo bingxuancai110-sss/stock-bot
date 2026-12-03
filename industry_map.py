@@ -438,6 +438,8 @@ def daily_concept_rotation(catalogue, days, min_valid=3):
     cross_down = [row for row in worse if row["current"] < 0 < row["before"]]
     return {
         "day": current["day"], "min_valid": min_valid,
+        "benchmark": current["benchmark"],
+        "outperforming_count": sum(row["relative"] > 0 for row in returns),
         "sampled_count": len(returns), "compared_count": len(changes),
         "gainers": gainers[:3], "losers": losers[:3],
         "cross_up": cross_up[:3], "cross_down": cross_down[:3],

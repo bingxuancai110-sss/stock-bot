@@ -134,40 +134,47 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None):
 
 
 def render_industry_rotation(rotation):
-    from industry_map_ui import pct, url
+    from industry_map_ui import pct, tone, url
 
-    def ranking(key, label, tone, crossing=False):
+    def signed(value, suffix="%"):
+        return f'<span class="notice-signed" data-tone="{tone(value)}">{pct(value, suffix)}</span>'
+
+    def ranking(key, label, empty, crossing=False):
         rows = []
         for row in rotation[key]:
             name = row["name"]
             href = escape(url(group=row["key"], kind="concept", mode="verified", days=1))
-            value = (f'{pct(row["before"], "")} → {pct(row["current"], "")}' if crossing
-                     else pct(row["return"]))
+            value = (f'{signed(row["before"], "")} <span class="notice-rotation-arrow">→</span> '
+                     f'{signed(row["current"], "")}' if crossing else signed(row["return"]))
             samples = (f'有效 {row["valid_before"]}→{row["valid_current"]}/{row["count"]} 檔'
                        if crossing else f'{escape(row["category"])} · 上漲 {row["up"]}/{row["valid"]} 檔')
             rows.append(f'<li><span><a data-app-nav="1" href="{href}">#{escape(name)} ›</a>'
                         f'<small>{samples}</small></span>'
-                        f'<b class="{tone}">{value}</b></li>')
+                        f'<b>{value}</b></li>')
         count = f' {rotation[key + "_count"]} 個' if crossing else ""
-        entries = f'<ul>{"".join(rows)}</ul>' if rows else '<p>目前沒有符合樣本條件的概念。</p>'
+        eligible = rotation["compared_count" if crossing else "sampled_count"]
+        entries = (f'<ul>{"".join(rows)}</ul>' if rows else
+                   f'<p>{empty if eligible else "有效樣本不足。"}</p>')
         return f'<div><h5>{label}{count}</h5>{entries}</div>'
 
     more = escape(url(kind="concept", mode="verified", days=1, sort="return"))
     return (
-        '<h4>細分概念股漲跌</h4>'
-        f'<p>概念至少 {rotation["min_valid"]} 檔已驗證成分有收盤資料；共 {rotation["sampled_count"]} 個概念納入。</p>'
+        '<div class="notice-market-context">'
+        f'<span>加權指數 <b>{signed(rotation["benchmark"])}</b></span>'
+        f'<span>跑贏大盤 <b>{rotation["outperforming_count"]}/{rotation["sampled_count"]} 個概念</b></span>'
+        '</div><h4>細分概念股漲跌</h4>'
         '<div class="notice-rotation-ranks">'
-        + ranking("gainers", "領漲概念", "up")
-        + ranking("losers", "領跌概念", "down")
+        + ranking("gainers", "領漲概念", "今天沒有上漲概念。")
+        + ranking("losers", "領跌概念", "今天沒有下跌概念。")
         + '</div><h4>相對大盤翻轉</h4><p>前一交易日 → 本日（百分點）</p>'
         '<div class="notice-rotation-ranks">'
-        + ranking("cross_up", "跑輸轉跑贏概念", "up", crossing=True)
-        + ranking("cross_down", "跑贏轉跑輸概念", "down", crossing=True)
+        + ranking("cross_up", "跑輸轉跑贏", "今天沒有轉為跑贏的概念。", crossing=True)
+        + ranking("cross_down", "跑贏轉跑輸", "今天沒有轉為跑輸的概念。", crossing=True)
         + '</div><h4>概念相對強度方向</h4><div class="notice-rotation-breadth">'
         f'<span>改善 <b>{rotation["improving_count"]}</b></span>'
         f'<span>轉弱 <b>{rotation["weakening_count"]}</b></span>'
         f'<span>持平 <b>{rotation["flat_count"]}</b></span></div>'
-        f'<p>跨日比較 {rotation["compared_count"]} 個概念；樣本不足 3 檔的族群不列入排行。</p>'
+        f'<p>跨日比較 {rotation["compared_count"]} 個概念。每組至少 {rotation["min_valid"]} 檔已驗證成分有收盤資料。</p>'
         f'<a class="notice-rotation-link" data-app-nav="1" href="{more}">查看完整細分概念排行 <span aria-hidden="true">›</span></a>'
     )
 
@@ -321,8 +328,14 @@ html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab]:
 .notice-rotation-ranks li>span{display:grid;gap:2px;min-width:0}
 .notice-rotation-ranks li small{font-size:.7rem;color:var(--ui-muted,#556d7e)}
 .notice-rotation-ranks a{overflow-wrap:anywhere}.notice-rotation-ranks li b{white-space:nowrap}
-.notice-center :is(.notice-rotation-ranks,.im-rotation-callouts) .up{color:#aa3430}
-.notice-center :is(.notice-rotation-ranks,.im-rotation-callouts) .down{color:#167361}
+.notice-center article .notice-signed[data-tone=up]{color:#aa3430;-webkit-text-fill-color:currentColor}
+.notice-center article .notice-signed[data-tone=down]{color:#167361;-webkit-text-fill-color:currentColor}
+.notice-center article .notice-rotation-arrow{color:var(--ui-muted,#556d7e);-webkit-text-fill-color:currentColor}
+.notice-market-context{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:8px;margin:10px 0 0}
+.notice-market-context>span{display:grid;gap:3px;padding:8px 10px;border-radius:9px;
+  background:var(--ui-surface-soft,#edf2f8);color:var(--ui-muted,#556d7e);font-size:.76rem}
+.notice-market-context b{color:var(--ui-ink,#18374a);font-size:.89rem;font-variant-numeric:tabular-nums}
 .notice-rotation-breadth{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
 .notice-rotation-breadth span{padding:7px 4px;text-align:center;border-radius:8px;background:var(--ui-surface-soft,#edf2f8);font-size:.79rem}
 .notice-rotation-breadth b{font-variant-numeric:tabular-nums}
