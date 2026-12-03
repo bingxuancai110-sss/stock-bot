@@ -207,14 +207,26 @@
     }
     const heading = document.createElement("div");
     heading.className = "im-constituent-head";
-    for (const label of ["成分股", "收盤價", "當日漲跌"]) {
+    const fiveDay = period === "5";
+    for (const label of ["成分股", "收盤價", fiveDay ? "近 5 日漲跌" : "當日漲跌"]) {
       const cell = document.createElement("span");
       cell.textContent = label;
       heading.append(cell);
     }
     panel.append(heading);
-    for (const code of quotes.groups[row.key] || []) {
-      const [name, close, change] = quotes.stocks[code];
+    const changeIndex = fiveDay ? 3 : 2;
+    const changeFor = (code) => {
+      const value = quotes.stocks[code][changeIndex];
+      return Number.isFinite(value) ? value : -Infinity;
+    };
+    const members = [...(quotes.groups[row.key] || [])].sort((a, b) =>
+      changeFor(b) - changeFor(a) || a.localeCompare(b));
+    let hasMissing = false;
+    for (const code of members) {
+      const stockQuote = quotes.stocks[code];
+      const [name, close] = stockQuote;
+      const change = stockQuote[changeIndex];
+      hasMissing ||= !Number.isFinite(change);
       const link = document.createElement("a");
       link.className = "im-constituent-row";
       link.href = "/web/market?" + new URLSearchParams({code});
@@ -232,6 +244,11 @@
       move.textContent = Number.isFinite(change) ? `${change > 0 ? "+" : ""}${change.toFixed(2)}%` : "—";
       link.append(stock, price, move);
       panel.append(link);
+    }
+    if (fiveDay && hasMissing) {
+      const note = document.createElement("small");
+      note.textContent = "— 表示該股缺少完整 5 日行情";
+      panel.append(note);
     }
     const detail = document.createElement("a");
     detail.className = "im-concept-detail";

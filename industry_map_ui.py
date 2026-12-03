@@ -487,14 +487,14 @@ def concept_stock_quotes(catalogue, days, rankings):
             for rows in entry["scopes"].values() for row in rows}
     groups, quotes = {}, {}
     for key in sorted(keys):
-        members = catalogue.codes([key], "candidate")
-        groups[key] = sorted(members, key=lambda code: (
-            code not in latest, -latest[code][0] if code in latest else 0, code))
-        for code in groups[key]:
-            if code not in quotes:
-                quote = latest.get(code)
-                quotes[code] = [catalogue.stocks[code][0], quote[1] if quote else None,
-                                quote[0] if quote else None]
+        groups[key] = sorted(catalogue.codes([key], "candidate"))
+    codes = {code for members in groups.values() for code in members}
+    five_day = period_metrics(days, codes, 5)
+    for code in sorted(codes):
+        quote = latest.get(code)
+        interval = five_day.get(code)
+        quotes[code] = [catalogue.stocks[code][0], quote[1] if quote else None,
+                        quote[0] if quote else None, round(interval["return"], 7) if interval else None]
     return {"groups": groups, "stocks": quotes}
 
 
