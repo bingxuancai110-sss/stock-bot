@@ -23465,7 +23465,7 @@ body{background:var(--paper);color:var(--ink);line-height:1.55;
 .tabs a{background:#E7EEF5;color:#35536F;border:1px solid transparent;border-radius:9px;padding:8px 14px;font-weight:600;transition:.18s ease}
 .tabs a.on{background:#1769B0;color:#fff;border-color:#1769B0;box-shadow:0 3px 9px rgba(23,105,176,.20)}
 button{border-radius:9px;background:#173A5E;box-shadow:0 2px 6px rgba(23,58,94,.12)}
-button:hover{background:#0F2E4D}
+@media(hover:hover) and (pointer:fine){button:hover{background:#0F2E4D}}
 input,select{border-radius:8px;border-color:#CFDCE8;background:#FBFDFF}
 input:focus,select:focus{outline:2px solid rgba(23,105,176,.25);border-color:#1769B0}
 .callout{border-left:4px solid var(--brass);background:#F7FAFD;border-radius:10px}
@@ -23748,7 +23748,7 @@ input,select{width:100%;padding:9px 10px;font-size:14px;background:#FDFDFC;
 input:focus,select:focus{outline:2px solid var(--brass);outline-offset:-1px}
 button{margin-top:12px;padding:10px 20px;font-size:14px;font-family:inherit;
   background:var(--ink);color:var(--paper);border:0;border-radius:2px;cursor:pointer}
-button:hover{background:#000}
+@media(hover:hover) and (pointer:fine){button:hover{background:#000}}
 .del{background:#FFF;color:var(--ink-soft);font-size:11.5px;
   padding:3px 10px;margin:0;border:1px solid var(--rule);border-radius:2px;
   cursor:pointer;line-height:1.4}
@@ -24162,7 +24162,8 @@ button[disabled],input[disabled],select[disabled]{opacity:.58;cursor:wait}
 	.section-head{margin-top:26px}.section-head h2{font-size:18px;font-weight:800;color:var(--ink)}
 	.callout,.chips-meta,.hint,.msg,.dist{background:#EEF5FB;border-left-color:#527A9B;color:var(--ink-soft)}
 	input,select{background:#FFF;border-color:#CAD7E5;border-radius:7px}input:focus,select:focus{outline-color:#6E8BA8}
-	button{background:#355B7B;color:#FFF;border-radius:7px}button:hover{background:#274865}
+	button{background:#355B7B;color:#FFF;border-radius:7px}
+	@media(hover:hover) and (pointer:fine){button:hover{background:#274865}}
 	.form.add,form.add,.sellpanel{background:#EEF3F8;border-radius:12px;border:1px solid #D9E2EC}
 	.rows,.row,.rank-card,.chips-row,.more-item{border-color:#E5EBF1}
 	.rank-tabs{background:#E8EFF6}.rank-tabs a.on{background:#FFF;color:#274865}.rank-mine{background:#EEF5FB;border-left-color:#527A9B}
@@ -28823,11 +28824,11 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
 @media(prefers-reduced-motion:reduce){{#app-page-content.app-page-enter :is(.daily-fast-hero,.daily-hero,.home-portfolio-card,.daily-fast-card,.portfolio-chart-card,.daily-operation-report,.position-card,.position-fast-card,.holding-card,.rank-situation,.rank-spotlight,.rank-card,.wb-row,.wb-row-wrap,.more-group,.trade-row,.watchlist-row),#app-page-content.app-page-enter .market-chart-card,.market-page-enter .market-chart-card,.market-chart-card.is-fullscreen,.app-bottom-nav a.on{{animation:none!important;transition:none!important;transform:none!important}}}}
 </style>
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
-<link rel="stylesheet" href="/static/ui-feedback.css?v=20261125-2">
+<link rel="stylesheet" href="/static/ui-feedback.css?v=20261203-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=20261115-2">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=20261105-8">
 <link rel="stylesheet" href="/static/app-experience.css?v=20261127-1">
-<script defer src="/static/ui-feedback.js?v=20261201-1"></script>
+<script defer src="/static/ui-feedback.js?v=20261203-1"></script>
 <script defer src="/static/app-experience.js?v=20261202-1"></script>
 <script defer src="/static/notification-center.js?v=4"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
@@ -29514,7 +29515,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
     if (window.StockBotUI && !warmFragment) window.StockBotUI.routeStart('正在開啟' + routeTitle + '…', target.pathname, controller ? function() {{
       controller.abort();
       if (inFlight) stopPagePreload();
-    }} : null, retry);
+    }} : null, retry, target.href);
     function requestPage() {{
       if (navSeq !== appNavSeq || (controller && controller.signal.aborted)) return Promise.resolve(null);
       if (target.pathname === '/web/workbench') {{

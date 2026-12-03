@@ -166,7 +166,13 @@
       error.appendChild(dismiss); old.content.before(error);
     }
   }
-  function routeStart(label, path, cancel, retry) {
+  function routeKey(href) {
+    var url = new URL(href, location.href);
+    ['fragment', '_nav', 'fast', 't'].forEach(function (key) { url.searchParams.delete(key); });
+    url.searchParams.sort();
+    return url.origin + url.pathname + url.search;
+  }
+  function routeStart(label, path, cancel, retry, href) {
     routeEnd(null); each(document, '.ui-feedback-route[data-state=error]', function (n) { n.remove(); });
     var content = root(); if (!content) return;
     content.classList.remove('ui-route-arrive');
@@ -174,7 +180,12 @@
     // top progress line and pending tab provide feedback without covering the
     // whole screen with a second skeleton card.
     content.classList.add('ui-route-pending'); content.setAttribute('aria-busy', 'true');
-    each(document, 'a[data-app-nav]', function (a) { if (new URL(a.href, location.href).pathname === path) { a.classList.add('ui-nav-pending'); a.setAttribute('aria-busy', 'true'); } });
+    var destination = routeKey(href || path || location.href);
+    each(document, 'a[data-app-nav]', function (a) {
+      if (routeKey(a.href) !== destination) return;
+      a.classList.add('ui-nav-pending');
+      a.setAttribute('aria-busy', 'true');
+    });
     var state = { box: null, content: content, timer: 0, path:path }; route = state;
     document.dispatchEvent(new CustomEvent('stockbot:routepending',{detail:{label:label,path:path}}));
     state.timer = setTimeout(function () {

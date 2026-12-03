@@ -696,13 +696,16 @@ body#stockbot-app #page-nav-progress-card.show:not(.stock-analysis-loader) #page
   font-size:11px!important;font-weight:500!important;
 }
 body#stockbot-app #page-nav-progress-card.show:not(.stock-analysis-loader) #page-nav-progress-time:before{display:none!important}
-body#stockbot-app .ui-feedback-route[data-state=waiting]{
+body#stockbot-app .ui-feedback-route:is([data-state=waiting],[data-state=error]){
   position:fixed;z-index:2147483000;right:16px;left:auto;
   bottom:calc(82px + env(safe-area-inset-bottom,0px));
   width:min(340px,calc(100vw - 32px));margin:0;box-sizing:border-box;
   border:1px solid var(--sb-app-line,#dce5e3);border-radius:10px;
   background:var(--sb-app-surface,#fff);box-shadow:0 2px 8px rgba(20,35,45,.06);
 }
+body#stockbot-app .ui-feedback-route[data-state=error]{border-color:#d7ab92}
+body#stockbot-app .ui-feedback-route button{min-height:44px}
+body#stockbot-app .ui-feedback-route[data-state=error] button + button{margin-inline-start:6px}
 body#stockbot-app .ui-feedback-route[data-state=waiting] .ui-route-elapsed{
   color:var(--sb-app-muted,#687d89);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap;
 }
