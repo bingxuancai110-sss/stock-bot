@@ -533,6 +533,75 @@ def concept_strength(catalogue, days, window, page, small_sample=False):
     )
 
 
+def indicator_charts(days, eligible, inst, turnover, period):
+    readings = [stock_indicators(days, code) for code in eligible]
+    latest = days[-1]["quotes"] if days else {}
+
+    def unavailable(required, reason):
+        message = f"已有 {len(days)}／{required} 個交易日" if len(days) < required else reason
+        return f'<small class="im-indicator-empty">{message}</small>'
+
+    def bar(width, color="", extra=""):
+        return (f'<div class="im-indicator-track {extra}" aria-hidden="true">'
+                f'<i class="{color}" style="--im-bar:{width:.3f}%"></i></div>')
+
+    averages = []
+    for n in (5, 20, 60):
+        values = [row[n] for row in readings if n in row]
+        if values:
+            above = sum(values)
+            share = 100 * above / len(values)
+            body = (f'<b>{share:.0f}% <small>{above}／{len(values)} 檔</small></b>'
+                    f'{bar(share)}')
+        else:
+            body = unavailable(n, "缺少連續收盤價")
+        averages.append(f'<div class="im-indicator-row"><span>{n} 日線</span>{body}</div>')
+
+    ratios = [row["volume_ratio"] for row in readings if "volume_ratio" in row]
+    if ratios:
+        ratio = sum(ratios) / len(ratios)
+        ceiling = max(2, ceil(ratio))
+        label = "低於均量" if round(ratio, 2) < 1 else "高於均量" if round(ratio, 2) > 1 else "接近均量"
+        volume = (
+            f'<div class="im-indicator-heading"><span>相對成交量</span><b>{ratio:.2f} 倍'
+            f' <small>{label} · {len(ratios)} 檔</small></b></div>'
+            f'<div class="im-volume-scale" style="--im-reference:{100 / ceiling:.3f}%">'
+            f'{bar(ratio / ceiling * 100)}'
+            f'<div class="im-volume-labels" aria-hidden="true"><span>0</span>'
+            f'<span>1 倍</span><span>{ceiling} 倍</span></div></div>'
+        )
+    else:
+        volume = '<div class="im-indicator-heading"><span>相對成交量</span>' + unavailable(
+            21, "缺少可比較的成交量") + '</div>'
+
+    lots = [inst.get(code, {}) for code in eligible if code in latest]
+    flows = []
+    for column, name in (("foreign", "外資"), ("trust", "投信"), ("dealer", "自營商")):
+        values = [row[column] for row in lots if row.get(column) is not None]
+        flows.append((name, sum(values) if values else None))
+    maximum = max(1, max((abs(value) for _, value in flows if value is not None), default=0))
+    institutions = []
+    for name, value in flows:
+        if value is None:
+            body = '<small class="im-indicator-empty">尚無同日資料</small>'
+        else:
+            color = tone(value)
+            body = f'<b class="{color}">{value:+,.0f} 張</b>{bar(abs(value) / maximum * 50, color, "im-zero-track")}'
+        institutions.append(f'<div class="im-indicator-row"><span>{name}</span>{body}</div>')
+    return (
+        '<div class="im-indicator-charts">'
+        '<section><h3>成交活絡度</h3>'
+        f'<div class="im-indicator-heading"><span>{period}成交額</span>'
+        f'<b>{money(turnover) if turnover is not None else "資料不足"}</b></div>{volume}'
+        '<small>1 倍代表前 20 個交易日均量</small></section>'
+        '<section><h3>站上均線的成分股</h3>'
+        f'{"".join(averages)}</section>'
+        '<section><h3>收盤法人動向</h3>'
+        '<div class="im-flow-labels"><span>← 賣超</span><span>0</span><span>買超 →</span></div>'
+        f'{"".join(institutions)}</section></div>'
+    )
+
+
 def details(catalogue, days, key, options, inst, page, source_code, *,
             from_strength=False, small_sample=False, filters="", view="heat", rank_page=1):
     group = catalogue.groups[key]
@@ -540,38 +609,10 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
     eligible = catalogue.codes([key], options["mode"])
     metrics, benchmark = comparable(days, options["window"], options["weight"], eligible)
     score = summarize(eligible, metrics, benchmark)
-    sample = {code: stock_indicators(days, code) for code in eligible}
-    ma = []
-    history_notes = {}
-
-    def history_gap(label, required, missing):
-        history_notes[label] = (f"已有 {len(days)}／{required} 個交易日"
-                                if len(days) < required else missing)
-        return "—"
-
-    for n in (5, 20, 60):
-        values = [r[n] for r in sample.values() if n in r]
-        label = f"站上 MA{n}"
-        value = (f"{sum(values)/len(values):.0%}（{len(values)} 檔）" if values
-                 else history_gap(label, n, "成分股缺少連續收盤價"))
-        ma.append((label, value))
-    ratios = [r["volume_ratio"] for r in sample.values() if "volume_ratio" in r]
-    relative_volume = (f"{sum(ratios)/len(ratios):.2f}×（{len(ratios)} 檔）" if ratios
-                       else history_gap("相對成交量", 21, "成分股缺少可比較的成交量"))
-    latest = days[-1]["quotes"] if days else {}
-    lots = [inst.get(code, {}) for code in eligible if code in latest]
-    flow = [optional for column in ("foreign", "trust", "dealer")
-            for optional in [sum(x[column] for x in lots if x.get(column) is not None)
-                             if any(x.get(column) is not None for x in lots) else None]]
     boxes = [
         ("族群報酬", pct(score["return"])), ("相對大盤", pct(score["relative"], " pp")),
         ("漲 / 跌 / 平", " / ".join(str(score[n]) if score[n] is not None else "—" for n in ("up","down","flat"))),
         ("有效成分", f'{score["valid"]} / {score["count"]}'),
-        ("區間成交額", money(score["turnover"])),
-        ("相對成交量", relative_volume),
-        *ma,
-        *[(f"{name}淨買賣", f"{value:+,.0f} 張" if value is not None else "—")
-          for name, value in zip(("外資", "投信", "自營商"), flow)],
     ]
     members = sorted(group.members, key=lambda c: (c not in metrics, -(metrics.get(c,{}).get("return") or 0), c))
     ranked = [code for code in members if code in metrics]
@@ -619,17 +660,10 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
     points = [(p["day"], p["return"], p["relative"]) for p in trend]
     status = trajectory[-1]["quadrant"] if trajectory else None
     title = escape(group.name)
-    def metric_cards(values):
-        cards = []
-        for (caption, value), color in values:
-            note = history_notes.get(caption)
-            display = "待補歷史" if note else "資料不足" if value == "—" else value
-            note_html = f'<small class="im-metric-history">{note}</small>' if note else ""
-            cards.append(f'<div><small>{caption}</small><strong class="{color}">{display}</strong>{note_html}</div>')
-        return "".join(cards)
-
-    primary = metric_cards(zip(boxes[:4], (tone(score["return"]), tone(score["relative"]), "", "")))
-    secondary = metric_cards((box, "") for box in boxes[4:])
+    colors = (tone(score["return"]), tone(score["relative"]), "", "")
+    primary = "".join(
+        f'<div><small>{caption}</small><strong class="{color}">{value if value != "—" else "資料不足"}</strong></div>'
+        for (caption, value), color in zip(boxes, colors))
     focus_link = (f'<a class="im-source-jump" href="#im-source-{escape(focused)}">'
                   f'<span>從個股進入</span><b>{escape(catalogue.stocks[focused][0])} {escape(focused)}</b>'
                   '<span>查看成分 ↓</span></a>') if focused else ""
@@ -639,6 +673,7 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
     back = escape(url(page=page, **back_args) + ("" if from_strength else f"#im-{view}"))
     back_label = "返回概念排行" if from_strength else f"返回{BOARD_VIEWS[view]}"
     period = "今日" if options["window"] == 1 else f'近 {options["window"]} 個交易日'
+    secondary = indicator_charts(days, eligible, inst, score["turnover"], period)
     weight = "等權" if options["weight"] == "equal" else "市值加權"
     return (f'<a class="im-back" href="{back}" data-app-nav="1">‹ {back_label}</a>'
             f'<section class="im-section im-detail"><header><div><h2>{title}</h2>'
@@ -649,7 +684,7 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
             '<h3>近 30 個交易日的區間績效</h3><small>紅線：族群報酬 · 藍線：相對大盤（百分點）</small>'
             f'{line_chart(points)}<h3>族群強弱與動能</h3>{rotation_chart([(group.name, url(group=key), trajectory)])}'
             '</details>'
-            f'<details class="im-section im-detail-extra"><summary>成交、均線與法人</summary><div class="im-metrics im-secondary-metrics">{secondary}</div></details>'
+            f'<details class="im-section im-detail-extra"><summary>成交、均線與法人圖表</summary>{secondary}</details>'
             f'<section class="im-section"><header><div><h2>完整成分股</h2>'
             f'<small>{len(members)} 檔關聯 · {len(eligible)} 檔納入本設定的統計範圍</small></div></header>'
             '<table class="im-table"><thead><tr><th>股票</th><th>關聯狀態</th><th>區間漲跌</th></tr></thead>'
@@ -721,7 +756,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
                 '<strong>概念強弱</strong></a></nav>')
     rotation_summary = daily_rotation_section(catalogue, days) if not key and not strength else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=19">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=20">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{rotation_summary}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
