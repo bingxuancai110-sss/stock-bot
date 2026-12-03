@@ -583,6 +583,11 @@
   border-radius: 12px; background: var(--im-paper);
 }
 .im-indicator-charts h3 { margin: 0 0 9px; font-size: .92rem; }
+.im-indicator-volume-trend { grid-column: 1 / -1; }
+.im-indicator-volume-trend h3 { margin-bottom: 3px; }
+.im-indicator-volume-trend .im-history-line.returns, .im-indicator-volume-trend .im-history-mark.returns,
+.im-indicator-volume-trend .im-history-focus.returns { --point: var(--im-accent); }
+.im-indicator-volume-trend .im-volume-reference { fill: var(--im-muted); }
 .im-indicator-charts small { color: var(--im-muted); font-size: .72rem; }
 .im-indicator-heading, .im-indicator-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 6px;

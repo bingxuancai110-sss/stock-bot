@@ -6,7 +6,8 @@ from math import ceil, floor, log10
 from urllib.parse import urlencode
 
 from industry_map import (QUADRANTS, STATES, WINDOWS, benchmark_return, period_metrics,
-                          daily_industry_rotation, industry_id, quadrant, stock_indicators, summarize)
+                          daily_industry_rotation, industry_id, quadrant, stock_indicators,
+                          stock_volume_ratio, summarize)
 
 PATH = "/web/industry-map"
 LABELS = {"return": "漲跌幅", "relative": "相對大盤", "turnover": "成交金額", "up_ratio": "上漲占比"}
@@ -243,13 +244,15 @@ def rotation_chart(series):
     )
 
 
-def line_chart(points):
+def line_chart(points, *, volume=False, samples=()):
     if len(points) < 2 or not any(a is not None or b is not None for _, a, b in points):
-        return '<div class="im-empty">可比較的歷史報酬不足。</div>'
-    values = [v for _, a, b in points for v in (a, b) if v is not None] + [0]
+        message = "可比較的歷史成交量不足。" if volume else "可比較的歷史報酬不足。"
+        return f'<div class="im-empty">{message}</div>'
+    reference = 1 if volume else 0
+    values = [v for _, a, b in points for v in (a, b) if v is not None] + [reference]
     low, high = min(values), max(values)
     pad = max(.08, (high - low) * .10)
-    low, high = low - pad, high + pad
+    low, high = max(0, low - pad) if volume else low - pad, high + pad
     y = lambda v: 164 - 136 * (v - low) / (high - low)
     x = lambda day: 49 + 288 * day / (len(points) - 1)
     series = []
@@ -263,25 +266,35 @@ def line_chart(points):
     for i in range(5):
         value = low + (high - low) * i / 4
         yy = y(value)
+        axis_value = f"{value:.1f}×" if volume else f"{value:.1f}"
         grid.append(f'<path class="im-gridline" d="M49 {yy:.2f}H337"/>'
-                    f'<text x="42" y="{yy+3:.2f}" text-anchor="end">{value:.1f}</text>')
-    grid.append(f'<path class="im-zero" d="M49 {y(0):.2f}H337"/>')
+                    f'<text x="42" y="{yy+3:.2f}" text-anchor="end">{axis_value}</text>')
+    grid.append(f'<path class="im-zero" d="M49 {y(reference):.2f}H337"/>')
+    if volume:
+        grid.append(f'<text class="im-volume-reference" x="335" y="{y(reference)-4:.2f}" '
+                    'text-anchor="end">1 倍均量</text>')
     for i in sorted({0, (len(points)-1)//2, len(points)-1}):
         grid.append(f'<text x="{x(i):.2f}" y="183" text-anchor="middle">{escape(points[i][0][5:])}</text>')
     readouts = []
     for index, (day, a, b) in enumerate(points):
+        if volume:
+            readout = (f'<span>相對成交量 <b>{f"{a:.2f} 倍" if a is not None else "資料不足"}</b></span>'
+                       f'<span>有效 {samples[index]} 檔</span>')
+        else:
+            readout = (f'<span><i class="im-series-key returns"></i> 族群報酬 <b>{pct(a)}</b></span>'
+                       f'<span><i class="im-series-key relative"></i> 相對大盤 <b>{pct(b, " pp")}</b></span>')
         readouts.append(
             f'<div class="im-history-read" data-im-history-value="{index}" data-x="{x(index):.2f}" '
             f'data-y-a="{y(a) if a is not None else ""}" data-y-b="{y(b) if b is not None else ""}"'
             f'{" hidden" if index != len(points)-1 else ""}><small>{escape(day)}</small>'
-            f'<span><i class="im-series-key returns"></i> 族群報酬 <b>{pct(a)}</b></span>'
-            f'<span><i class="im-series-key relative"></i> 相對大盤 <b>{pct(b, " pp")}</b></span></div>'
+            f'{readout}</div>'
         )
+    label = "相對成交量歷史走勢" if volume else "族群績效與相對大盤歷史走勢"
     return (
         '<div class="im-interactive" data-im-history><div class="im-history-readings" aria-live="polite">'
         + "".join(readouts) + '</div>'
         '<svg class="im-chart im-history-plot" viewBox="0 0 360 196" role="img" '
-        'aria-label="族群績效與相對大盤歷史走勢">'
+        f'aria-label="{label}">'
         + "".join(grid) + "".join(series) +
         '<path class="im-history-cursor" data-im-history-guide d="M337 24V164"/>'
         '<circle class="im-history-focus returns" data-im-history-a r="4" hidden/>'
@@ -588,6 +601,17 @@ def indicator_charts(days, eligible, inst, turnover, period):
             color = tone(value)
             body = f'<b class="{color}">{value:+,.0f} 張</b>{bar(abs(value) / maximum * 50, color, "im-zero-track")}'
         institutions.append(f'<div class="im-indicator-row"><span>{name}</span>{body}</div>')
+    volume_points, volume_samples = [], []
+    for end in range(max(21, len(days) - 9), len(days) + 1):
+        history = days[end-21:end]
+        values = [ratio for code in eligible if (ratio := stock_volume_ratio(history, code)) is not None]
+        volume_points.append((history[-1]["day"], sum(values) / len(values) if values else None, None))
+        volume_samples.append(len(values))
+    volume_trend = ""
+    if sum(value is not None for _, value, _ in volume_points) >= 2:
+        volume_trend = (f'<section class="im-indicator-volume-trend"><h3>近 {len(volume_points)} 個交易日量能</h3>'
+                        '<small>拖動滑桿看每日成交量倍數與有效家數</small>'
+                        f'{line_chart(volume_points, volume=True, samples=volume_samples)}</section>')
     return (
         '<div class="im-indicator-charts">'
         '<section><h3>成交活絡度</h3>'
@@ -598,7 +622,7 @@ def indicator_charts(days, eligible, inst, turnover, period):
         f'{"".join(averages)}</section>'
         '<section><h3>收盤法人動向</h3>'
         '<div class="im-flow-labels"><span>← 賣超</span><span>0</span><span>買超 →</span></div>'
-        f'{"".join(institutions)}</section></div>'
+        f'{"".join(institutions)}</section>{volume_trend}</div>'
     )
 
 
@@ -756,7 +780,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
                 '<strong>概念強弱</strong></a></nav>')
     rotation_summary = daily_rotation_section(catalogue, days) if not key and not strength else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=20">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=21">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{rotation_summary}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'

@@ -466,6 +466,18 @@ def contiguous_days(rows, trading_day):
     return list(reversed(picked))
 
 
+def stock_volume_ratio(days, code):
+    """Compare a completed session with the previous 20 completed sessions."""
+    if len(days) < 21 or any(day.get("intraday") for day in days[-21:]):
+        return None
+    quotes = [day["quotes"].get(code) for day in days[-21:]]
+    volumes = [quote[2] if quote else None for quote in quotes]
+    if any(volume is None or volume < 0 for volume in volumes):
+        return None
+    baseline = sum(volumes[:-1])
+    return 20 * volumes[-1] / baseline if baseline > 0 else None
+
+
 def stock_indicators(days, code):
     if not days or code not in days[-1]["quotes"]:
         return {}
@@ -482,8 +494,7 @@ def stock_indicators(days, code):
                 value /= 1 + item[0] / 100
                 values.append(value)
             result[n] = last[1] > sum(values) / n
-    if not days[-1].get("intraday") and last[2] is not None and len(points) >= 21:
-        prior = [p[2] for p in points[-21:-1] if p and p[2] is not None]
-        if len(prior) == 20 and sum(prior) > 0:
-            result["volume_ratio"] = 20 * last[2] / sum(prior)
+    volume_ratio = stock_volume_ratio(days, code)
+    if volume_ratio is not None:
+        result["volume_ratio"] = volume_ratio
     return result
