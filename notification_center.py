@@ -128,7 +128,7 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None):
       <a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1">↻ 重新整理</a></div></div>
       <nav class="notice-center-tabs" aria-label="通知分類">{tabs}</nav>
       {panels}
-    </section>'''
+    </section>{TODAY_NAV_COMPAT}'''
 
 
 def render_industry_rotation(rotation):
@@ -214,6 +214,24 @@ def render_panel(category, events, labels, unavailable, page, visible):
     return (f'<div data-notice-panel="{category}" data-count="{len(events)}" data-page="{page}" '
             f'data-notice-ids="{notification_ids(events)}"{hidden}>'
             f'{source_link}{status}{"".join(cards)}{pagination}</div>')
+
+
+# A fresh notification fragment can arrive in a home shell opened before its
+# route table was updated. Correct that shell's selection as soon as it mounts.
+TODAY_NAV_COMPAT = """
+<script>
+(() => {
+  if (location.pathname !== '/web/notifications') return;
+  document.querySelectorAll('.app-bottom-nav [data-app-nav-key], .top-nav [data-app-nav-key]').forEach(link => {
+    const today = link.dataset.appNavKey === 'portfolio';
+    link.classList.toggle('on', today);
+    if (today) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  window.StockBotExperience?.sync();
+})();
+</script>
+"""
 
 
 HEADER_CSS = """
