@@ -885,6 +885,8 @@ def refresh_us_indices():
                 pass
         if _QUOTE_DATES.get(symbol):
             payload[f"{symbol}_date"] = _QUOTE_DATES[symbol]
+        if _QUOTE_OBSERVED_AT.get(symbol):
+            payload[f"{symbol}_observed_at"] = _QUOTE_OBSERVED_AT[symbol]
     if not payload:
         return 0
     payload["captured_at"] = taiwan_now().strftime("%Y-%m-%d %H:%M")
@@ -977,6 +979,8 @@ def _current_market():
         # 快照裡會是前一個交易日的數字，沒有日期就看不出來。
         if _QUOTE_DATES.get(symbol):
             market[f"{symbol}_date"] = _QUOTE_DATES[symbol]
+        if _QUOTE_OBSERVED_AT.get(symbol):
+            market[f"{symbol}_observed_at"] = _QUOTE_OBSERVED_AT[symbol]
     return market
 
 
@@ -15869,7 +15873,10 @@ def fetch_quote(symbol):
         # 使用者分不出那是昨天的還是前天的——實際發生過。
         try:
             stamp = meta.get('regularMarketTime')
+            _QUOTE_OBSERVED_AT.pop(symbol, None)
+            _QUOTE_DATES.pop(symbol, None)
             if stamp:
+                _QUOTE_OBSERVED_AT[symbol] = datetime.fromtimestamp(int(stamp), timezone.utc).isoformat()
                 _QUOTE_DATES[symbol] = datetime.fromtimestamp(
                     int(stamp), timezone(timedelta(hours=-4))).strftime("%m/%d")
         except (TypeError, ValueError, OSError):
@@ -15923,6 +15930,7 @@ def _sticky_quote_put(code, close, updated_at, source):
 # 各代號最近一次取得報價的日期（美東時間），供畫面標示資料日。
 # 只是顯示用的輔助資料，抓不到就不標，不影響任何計算。
 _QUOTE_DATES = {}
+_QUOTE_OBSERVED_AT = {}
 
 # 盤前簡報要看的標的。想增減直接改這裡，格式是 (顯示名稱, Yahoo代號)
 BRIEF_INDICES = [
@@ -32439,7 +32447,7 @@ def web_home(uid):
 @app.route("/web/notifications")
 @web_login_required
 def web_notifications(uid):
-    from notification_center import CATEGORIES, read_events, render_center
+    from notification_center import CATEGORIES, read_events, read_us_close, render_center
     category = request.args.get("kind", "all")
     if category != "all" and category not in CATEGORIES:
         category = "all"
@@ -32448,6 +32456,7 @@ def web_notifications(uid):
     admin = is_admin(uid)
     allowed = [kind for kind in CATEGORIES if admin or _admin_feature_enabled(kind)]
     conn = None
+    us_close = None
     feeds, unavailable = {}, []
     try:
         conn = get_db_connection() if allowed else None
@@ -32459,6 +32468,13 @@ def web_notifications(uid):
                 conn.rollback()
                 unavailable.append(kind)
                 print(f"通知台 {kind} 讀取失敗：{type(exc).__name__}", flush=True)
+        if conn is not None and "market" in allowed:
+            try:
+                with conn.cursor() as cur:
+                    us_close = read_us_close(cur, today)
+            except Exception as exc:
+                conn.rollback()
+                print(f"通知台美股收盤讀取暫緩：{type(exc).__name__}", flush=True)
         industry_feed = feeds.get("industry_map")
         if conn is not None and industry_feed:
             day, event = industry_feed[0]
@@ -32475,7 +32491,8 @@ def web_notifications(uid):
         if conn is not None:
             release_db_connection(conn)
     response = make_response(respond_page(
-        "通知台", render_center(category, feeds, unavailable, page, allowed=allowed), "portfolio"))
+        "通知台", render_center(category, feeds, unavailable, page, allowed=allowed,
+                              us_close=us_close, short_term_enabled=SHORT_TERM_SCAN_ENABLED), "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -47903,22 +47920,40 @@ _SCREENER_REFRESH_LOCK = threading.Lock()
 
 
 def _archive_live_radar_changes(previous, rows):
-    from notification_center import RADAR_PREFIX, save_events
+    from notification_center import RADAR_PREFIX, radar_event_identity, save_events
+    from screener_freshness import date_text
     now = taiwan_now()
     before = previous.get("computed_at")
-    if not before:
+    if not before or not _is_taiwan_intraday_window(now):
         return
     local_before = before.replace(tzinfo=timezone.utc) if before.tzinfo is None else before
     if local_before.astimezone(now.tzinfo).date() != now.date():
         return
-    old = _normalise_pick_rows(previous["rows"][:50], "radar")
-    new = _normalise_pick_rows(rows[:50], "radar")
+    day = now.date().isoformat()
+    previous_rows = previous["rows"][:50]
+    prior_dated = {str(row.get("code") or "").strip() for row in previous_rows
+                   if date_text(row.get("quote_date")) == day}
+    old = _normalise_pick_rows(previous_rows, "radar")
+    new = _normalise_pick_rows([row for row in rows[:50]
+                               if date_text(row.get("quote_date")) == day], "radar")
+    if not old or not new:
+        return
+    names = {row["code"]: row["name"] for row in new}
     stamp = now.isoformat()
-    events = {
-        f"{stamp}|{item['event_key']}": dict(
-            title=item["title"], detail=f"盤中 {now:%H:%M} · {item['detail']}", observed_at=stamp)
-        for item in _radar_events(new, old)
-    }
+    events = {}
+    for item in _radar_events(new, old):
+        evidence = item["evidence"]
+        codes = evidence.get("codes") or [evidence.get("code")]
+        stocks = [{"code": code, "name": names[code]} for code in codes[:6] if code in names]
+        if item["event_key"] == "radar_entered":
+            detail = "相較上一批盤中雷達快照新增。"
+        else:
+            if evidence.get("code") not in prior_dated:
+                continue
+            detail = f'上一批 {evidence.get("old") or "無型態"} → 本批 {evidence.get("new") or "無型態"}'
+        events[radar_event_identity(item)] = dict(
+            title=item["title"], detail=detail, observed_at=stamp,
+            evidence=evidence, event_key=item["event_key"], stocks=stocks)
     save_events(lambda: _taiex_reduction_connect(connect_timeout=4), RADAR_PREFIX, now.date(), events)
 _SCREENER_REFRESH_RUNNING = {"blackhorse": False, "radar": False}
 _SCREENER_REFRESH_ERRORS = {}

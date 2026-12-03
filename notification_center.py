@@ -1,9 +1,13 @@
 """Render saved market and personal notifications."""
-from datetime import timedelta
+from datetime import date, datetime, timedelta, timezone
 from contextlib import closing
 from hashlib import sha256
 from html import escape
 import json
+from math import isfinite
+import re
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 
 CATEGORIES = {
@@ -20,6 +24,8 @@ DAILY_CATEGORIES = {
     "watchlist": ("watchlist", "watchlist_position"),
 }
 RADAR_PREFIX = "notification-center:radar:"
+US_INDICES = (("道瓊", "^DJI"), ("那斯達克", "^IXIC"), ("S&P 500", "^GSPC"), ("費城半導體", "^SOX"))
+TAIPEI = timezone(timedelta(hours=8))
 BELL = ('<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" '
         'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
         '<path d="M18 8a6 6 0 0 0-12 0c0 7-2 7-2 9h16c0-2-2-2-2-9M10 21h4"/></svg>')
@@ -37,6 +43,94 @@ def notification_id(day, kind, event):
 def notification_ids(events):
     ids = dict.fromkeys(notification_id(*event) for event in events)
     return " ".join(ids)
+
+
+def _day(value, reference=None):
+    text = str(value or "")
+    if re.fullmatch(r"\d{8}", text):
+        text = f"{text[:4]}-{text[4:6]}-{text[6:]}"
+    elif reference and re.fullmatch(r"\d{1,2}/\d{1,2}", text):
+        month, day = map(int, text.split("/"))
+        try:
+            candidate = date(reference.year, month, day)
+            return candidate if candidate <= reference else candidate.replace(year=reference.year - 1)
+        except ValueError:
+            return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        return None
+
+
+def _instant(value):
+    try:
+        stamp = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+        return stamp if stamp.tzinfo is not None else stamp.replace(tzinfo=timezone.utc)
+    except (ValueError, TypeError):
+        return None
+
+
+def _number(value):
+    try:
+        value = float(value)
+        return value if isfinite(value) else None
+    except (ValueError, TypeError):
+        return None
+
+
+def latest_us_close(snapshots, today):
+    """Select one completed US session and only use quotes from that session."""
+    ny = ZoneInfo("America/New_York")
+    by_day = {}
+    for source, saved, payload in snapshots:
+        if not isinstance(payload, dict) or not (stamp := _instant(saved)):
+            continue
+        market_time = stamp.astimezone(ny)
+        cutoff = market_time.date() - timedelta(days=market_time.hour < 16)
+        for name, symbol in US_INDICES:
+            observed = _instant(payload.get(f"{symbol}_observed_at"))
+            observed = observed.astimezone(ny) if observed else None
+            day = observed.date() if observed else _day(payload.get(f"{symbol}_date"), market_time.date())
+            close = _number(payload.get(f"{symbol}_close"))
+            if (not day or day.weekday() >= 5 or day > cutoff or day > today or
+                    (today - day).days >= 14 or close is None or close <= 0):
+                continue
+            quotes = by_day.setdefault(day, {})
+            quality = (observed is not None, stamp)
+            if symbol not in quotes or quality > quotes[symbol]["quality"]:
+                quotes[symbol] = dict(name=name, close=close, stamp=stamp, source=source,
+                                      pct=_number(payload.get(f"{symbol}_pct")), quality=quality)
+    if not by_day:
+        return None
+    day = max(by_day)
+    quotes = by_day[day]
+    stamp = max(quote["stamp"] for quote in quotes.values()).astimezone(TAIPEI)
+    return str(day), {
+        "title": "美股最近收盤", "detail": "美東交易日 " + str(day),
+        "us_close": [dict(name=name, **{k: v for k, v in quotes.get(symbol, {}).items()
+                                       if k in ("close", "pct", "source")}) for name, symbol in US_INDICES],
+        "observed_at": stamp.isoformat(),
+    }
+
+
+def read_us_close(cur, today):
+    cur.execute("""
+        SELECT '指數快照', computed_at, payload FROM shared_data_snapshots
+        WHERE snapshot_key = 'us_indices'
+        UNION ALL
+        SELECT '盤前快照', created_at AT TIME ZONE 'UTC', market FROM (
+            SELECT created_at, market FROM premarket_snapshots
+            WHERE snapshot_date BETWEEN %s AND %s
+            ORDER BY snapshot_date DESC LIMIT 5
+        ) brief
+    """, (today - timedelta(days=13), today))
+    return latest_us_close(cur.fetchall(), today)
+
+
+def radar_event_identity(event):
+    evidence = event.get("evidence") or {}
+    identity = [event["event_key"], evidence.get("codes"), evidence.get("old"), evidence.get("new")]
+    return sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()[:20]
 
 
 def save_events(connect, prefix, today, events):
@@ -76,13 +170,14 @@ def read_events(cur, category, uid, today):
     if category == "radar":
         keys = [RADAR_PREFIX + (since + timedelta(days=i)).isoformat() for i in range(14)]
         cur.execute("""
-            SELECT event_day, title, detail FROM (
-                SELECT snapshot_date AS event_day, NULL::text AS observed_at, title, detail, id::text AS event_id
+            SELECT event_day, title, detail, observed_at, evidence, event_key FROM (
+                SELECT snapshot_date AS event_day, NULL::text AS observed_at, title, detail,
+                       id::text AS event_id, evidence, event_key
                 FROM premarket_events
                 WHERE snapshot_date BETWEEN %s AND %s AND category = ANY(%s) AND user_id IS NULL
                 UNION ALL
                 SELECT s.data_date, event.value->>'observed_at', event.value->>'title',
-                       event.value->>'detail', event.key
+                       event.value->>'detail', event.key, event.value->'evidence', event.value->>'event_key'
                 FROM shared_data_snapshots s CROSS JOIN LATERAL jsonb_each(s.payload) AS event
                 WHERE s.snapshot_key = ANY(%s)
             ) feed
@@ -90,15 +185,29 @@ def read_events(cur, category, uid, today):
         """, (since, today, list(DAILY_CATEGORIES[category]), keys))
     else:
         cur.execute("""
-        SELECT snapshot_date, title, detail FROM premarket_events
+            SELECT snapshot_date, title, detail, NULL::text, evidence, event_key FROM premarket_events
         WHERE snapshot_date BETWEEN %s AND %s AND category = ANY(%s)
           AND user_id IS NOT DISTINCT FROM %s
         ORDER BY snapshot_date DESC, id DESC LIMIT 120
         """, (since, today, list(DAILY_CATEGORIES[category]), str(uid) if category == "watchlist" else None))
-    return [(str(day), {"title": title, "detail": detail}) for day, title, detail in cur.fetchall()]
+    events = []
+    seen = set()
+    for day, title, detail, observed_at, evidence, event_key in cur.fetchall():
+        if category == "radar" and observed_at:
+            # Older snapshots embedded the batch time in the text and used a new
+            # database key on every scan. Collapse identical historical messages.
+            comparable = re.sub(r"^盤中 \d\d:\d\d · ", "", detail or "")
+            key = (day, title, comparable, json.dumps(evidence or {}, ensure_ascii=False, sort_keys=True))
+            if key in seen:
+                continue
+            seen.add(key)
+        events.append((str(day), dict(title=title, detail=detail, observed_at=observed_at,
+                                      evidence=evidence or {}, event_key=event_key)))
+    return events
 
 
-def render_center(category, feeds, unavailable=(), page=1, *, allowed=None):
+def render_center(category, feeds, unavailable=(), page=1, *, allowed=None,
+                  us_close=None, short_term_enabled=True):
     categories = {key: value for key, value in CATEGORIES.items() if allowed is None or key in allowed}
     labels = {"all": "全部", **{key: label for key, (label, _) in categories.items()}}
     feeds = {key: feed for key, feed in feeds.items() if key in categories}
@@ -119,7 +228,7 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None):
     panels = "".join(
         render_panel(kind, [row for row in events if kind == "all" or row[1] == kind],
                      labels, unavailable, page if kind == category else 1,
-                     visible=kind == category)
+                     visible=kind == category, us_close=us_close if "market" in categories else None)
         for kind in labels
     )
     return f'''<style>{CENTER_CSS}</style><section class="notice-center" aria-label="通知台" data-notice-ids="{notification_ids(events)}">
@@ -127,7 +236,8 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None):
       <a class="notice-home-link" data-app-nav="1" href="/web/portfolio"><span aria-hidden="true">‹</span> 返回首頁</a>
       <div class="notice-tools"><button type="button" class="notice-mark-all" hidden>全部已讀</button>
       <a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1">↻ 重新整理</a></div></div>
-      <div class="notice-period"><strong>最近 14 天</strong><small data-notice-count aria-live="polite">本分類 {counts.get(category, 0)} 筆</small></div>
+      <div class="notice-period"><strong>最近 14 天</strong><small data-notice-count aria-live="polite">本分類 {counts.get(category, 0)} 筆</small>
+      {"" if short_term_enabled else '<small class="notice-paused">短線掃描已暫停</small>'}</div>
       <nav class="notice-center-tabs" aria-label="通知分類">{tabs}</nav>
       {panels}
     </section>{TODAY_NAV_COMPAT}'''
@@ -179,7 +289,52 @@ def render_industry_rotation(rotation):
     )
 
 
-def render_panel(category, events, labels, unavailable, page, visible):
+def render_us_close(snapshot):
+    if not snapshot:
+        return ('<article class="notice-us-close"><h3>美股最近收盤</h3>'
+                '<p>目前沒有交易日可核對的收盤快照。</p></article>')
+    day, event = snapshot
+    quotes = []
+    for quote in event["us_close"]:
+        price, change = quote.get("close"), quote.get("pct")
+        pct = f"{change:+.2f}%" if change is not None else "漲跌幅尚缺"
+        css = "up" if change is not None and change > 0 else "down" if change is not None and change < 0 else "flat"
+        value = f'<strong>{price:,.2f}</strong><span class="{css}">{pct}</span>' if price else '<span>本日尚缺報價</span>'
+        quotes.append(f'<div><dt>{escape(quote["name"])}</dt><dd>{value}</dd></div>')
+    stamp = _instant(event["observed_at"]).astimezone(TAIPEI)
+    sources = "、".join(sorted({quote["source"] for quote in event["us_close"] if "source" in quote}))
+    return (
+        '<article class="notice-us-close"><h3>美股最近收盤</h3>'
+        f'<p>美東交易日 {escape(day)} · 台灣時間 {stamp:%m/%d %H:%M} 已存檔</p>'
+        f'<dl>{"".join(quotes)}</dl><small>來源：{escape(sources)}</small>'
+        '<a class="notice-chart-link" data-app-nav="1" href="/web/us-rotation">查看美股輪動 ›</a></article>'
+    )
+
+
+def event_stock_links(event):
+    evidence = event.get("evidence")
+    if not isinstance(evidence, dict):
+        return ""
+    codes = evidence.get("codes")
+    if not isinstance(codes, list):
+        codes = [evidence.get("code")]
+    rows = event.get("stocks") or []
+    names = {str(row["code"]): row["name"] for row in rows
+             if isinstance(row, dict) and "code" in row and "name" in row}
+    links = []
+    for code in dict.fromkeys(str(code or "").strip() for code in codes):
+        if not re.fullmatch(r"[0-9A-Z]{4,8}", code):
+            continue
+        label = f'{names[code]} {code}' if code in names else code
+        href = escape("/web/market?" + urlencode({"code": code}))
+        links.append(f'<a data-app-nav="1" href="{href}">{escape(label)} ›</a>')
+    if not links:
+        return ""
+    extra = f'<small>另 {len(links)-6} 檔可至原頁查看</small>' if len(links) > 6 else ""
+    return f'<div class="notice-stocks">{"".join(links[:6])}{extra}</div>'
+
+
+def render_panel(category, events, labels, unavailable, page, visible, *, us_close=None):
     page_size = 30
     pages = max(1, (len(events) + page_size - 1) // page_size)
     page = min(page, pages)
@@ -193,7 +348,20 @@ def render_panel(category, events, labels, unavailable, page, visible):
         link = ""
         badge = labels[kind]
         title = event["title"]
-        detail = f'<p>{escape(event.get("detail") or "")}</p>'
+        text = event.get("detail") or ""
+        evidence = event.get("evidence")
+        if kind == "market" and isinstance(evidence, dict):
+            previous, current = _number(evidence.get("old")), _number(evidence.get("new"))
+            if previous is not None and current is not None:
+                text = f"前次快照 → 本次快照，單日漲跌幅差 {current - previous:+.2f} 個百分點。"
+        observed = _instant(event.get("observed_at"))
+        stamp = ""
+        if observed and kind == "radar":
+            stamp = f'<small>盤中 {observed.astimezone(TAIPEI):%H:%M}</small>'
+            text = re.sub(r"^盤中 \d\d:\d\d · ", "", text).replace("前一交易日不同", "上一批盤中快照不同")
+        detail = f'<p>{escape(text)}</p>'
+        if kind in ("radar", "blackhorse", "watchlist"):
+            detail += event_stock_links(event)
         rotation = event.get("rotation") if kind == "industry_map" else None
         if rotation:
             title = "收盤概念股輪動"
@@ -204,7 +372,7 @@ def render_panel(category, events, labels, unavailable, page, visible):
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
         notice_id = notification_id(day, kind, event)
         cards.append(f'<article data-kind="{kind}" data-notice-id="{notice_id}"><div class="notice-card-meta"><b>{escape(badge)}</b>'
-                     f'</div><h3>{escape(title)}</h3>{detail}{link}</article>')
+                     f'{stamp}</div><h3>{escape(title)}</h3>{detail}{link}</article>')
     notes = []
     relevant_errors = [key for key in unavailable if category in ("all", key)]
     if relevant_errors:
@@ -226,9 +394,10 @@ def render_panel(category, events, labels, unavailable, page, visible):
                 links.append(f'<a data-app-nav="1" href="/web/notifications?kind={category}&amp;page={number}">{caption}</a>')
         pagination = f'<nav class="notice-pagination" aria-label="通知分頁">第 {page} / {pages} 頁 {"".join(links)}</nav>'
     hidden = "" if visible else " hidden"
+    market_summary = render_us_close(us_close) if page == 1 and category == "market" else ""
     return (f'<div data-notice-panel="{category}" data-count="{len(events)}" data-page="{page}" '
             f'data-notice-ids="{notification_ids(events)}"{hidden}>'
-            f'{source_link}{status}{"".join(cards)}{pagination}</div>')
+            f'{market_summary}{source_link}{status}{"".join(cards)}{pagination}</div>')
 
 
 # A fresh notification fragment can arrive in a home shell opened before its
@@ -362,4 +531,12 @@ article[data-kind=watchlist] .notice-card-meta b{background:#f0eafa;color:#62428
 .notice-chart-link{display:inline-flex;align-items:center;min-height:44px;margin-bottom:-7px;font-size:.86rem}
 .notice-pagination{display:flex;align-items:center;gap:14px;margin:12px 0}
 .notice-pagination a{display:inline-flex;align-items:center;min-height:44px}
+.notice-period .notice-paused{border:1px solid var(--ui-line,#d3dee5);border-radius:8px;padding:4px 7px}
+.notice-us-close dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+.notice-us-close dd{display:grid;gap:2px}
+.notice-us-close dd span{font-size:.79rem}
+.notice-us-close .notice-chart-link{margin-inline-start:10px}
+.notice-stocks{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.notice-stocks a{display:inline-flex;align-items:center;min-height:32px;padding:3px 7px;
+  border-radius:7px;background:var(--ui-surface-soft,#e4eef5);font-size:.75rem;text-decoration:none}
 """
