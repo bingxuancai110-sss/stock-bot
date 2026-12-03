@@ -223,8 +223,7 @@ def rotation_chart(series):
         grid.append(f'<text x="44" y="{y+3:g}" text-anchor="end">{step * y_limit:g}</text>')
     return (
         '<div class="im-interactive im-rotation" data-im-rotation>'
-        '<p class="im-rotation-guide"><b>右側跑贏大盤，上方代表相對表現改善。</b>'
-        '<span>點選族群可比較最新位置與最近 4 個交易日的變化。</span></p>'
+        '<p class="im-rotation-guide">往右跑贏大盤，往上代表相對表現改善。</p>'
         '<svg viewBox="0 0 360 284" class="im-chart im-rotation-plot" role="img" '
         'aria-label="四象限產業輪動及歷史軌跡">'
         '<rect class="im-zone improving" x="52" y="38" width="141" height="101"/>'
@@ -239,7 +238,7 @@ def rotation_chart(series):
         '<text class="im-axis-label" x="193" y="275" text-anchor="middle">相對大盤（百分點）</text></svg>'
         '<div class="im-chart-chips" aria-label="選擇要查看的族群">'
         + "".join(chips) +
-        '</div><div class="im-rotation-summary" aria-live="polite"><small data-im-hint>每個圓點代表一個族群的最新位置，點一下看數值。</small>'
+        '</div><div class="im-rotation-summary" aria-live="polite"><small data-im-hint>點選族群看數值</small>'
         + "".join(summaries) + '</div></div>'
     )
 
@@ -647,14 +646,13 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     last_day = days[-1]["day"] if days else None
     covered = len(set(days[-1]["quotes"]).intersection(catalogue.official_codes)) if days else 0
     stamp = escape(updated or "尚未同步")
-    delay = "已達最近收盤日" if last_day and last_day == expected else "等待完整收盤資料"
+    pending = '' if last_day and last_day == expected else '<small class="im-freshness-note">等待完整收盤資料</small>'
     controls_html = controls(args, **options, group=key) if not strength else ""
     freshness = (
         '<div class="im-freshness">'
-        '<p class="im-update-schedule"><b>收盤後更新</b> · 交易日約 13:45 開始，延遲時約 16:45 再試（台灣時間）</p>'
-        f'<p><b>資料日</b> <time>{escape(last_day or "—")}</time></p>'
-        f'<small>最近同步 {stamp} · 有效 {covered:,}/{len(catalogue.official_codes):,} 檔</small>'
-        f'<small class="im-freshness-note">{escape(delay)}</small></div>'
+        f'<div class="im-freshness-reading"><p><b>{escape(last_day or "—")}</b> 收盤</p>'
+        f'<small>有效 {covered:,}/{len(catalogue.official_codes):,} 檔 · 同步 {stamp}</small>{pending}</div>'
+        '<small class="im-update-schedule">交易日約 13:45 更新 · 延遲時 16:45 重試（台灣時間）</small></div>'
     )
     try:
         rank_page = max(1, int(args.get("rank_page", 1)))
@@ -679,7 +677,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
                 '<strong>概念強弱</strong></a></nav>')
     rotation_summary = daily_rotation_section(catalogue, days) if not key and not strength else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=16">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=17">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{rotation_summary}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
