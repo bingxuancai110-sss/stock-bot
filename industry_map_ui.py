@@ -518,7 +518,7 @@ def concept_strength(catalogue, days, window, page, small_sample=False):
     )
     return (
         f'<section class="im-section im-concept" data-im-board="{url(view="concept-strength")}" '
-        f'data-im-rankings="{payload}" data-im-period="{window}" data-im-scope="{scope}" '
+        f'data-im-concept-rankings="{payload}" data-im-period="{window}" data-im-scope="{scope}" '
         f'data-im-concept-quotes="{quotes}" '
         f'data-im-limit="{limit}" data-im-batch="{CONCEPT_BATCH}">'
         f'<header><div><h2 data-im-rank-heading>{current["heading"]}</h2>'
@@ -543,6 +543,7 @@ def concept_strength(catalogue, days, window, page, small_sample=False):
         '<button type="button" data-im-rank-more>顯示更多</button>'
         '<button type="button" data-im-rank-all>展開全部</button></div>'
         '<noscript><p>啟用 JavaScript 可搜尋及展開完整排行。</p></noscript></section>'
+        '<script defer src="/static/industry-concepts.js?v=1"></script>'
     )
 
 
