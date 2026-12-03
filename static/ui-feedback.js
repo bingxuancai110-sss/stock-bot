@@ -195,7 +195,7 @@
       var clock=el('small','ui-route-elapsed',document.getElementById('page-nav-progress-time')?.textContent||'');
       clock.dataset.routeElapsed='';clock.setAttribute('aria-hidden','true');notice.appendChild(clock);
       var button = el('button', '', cancel ? '取消等待' : '收起提示'); button.type = 'button'; button.onclick = function () {
-        if (cancel) { cancel(); routeEnd(false, '已取消等待，原畫面仍可使用。', state.retry); }
+        if (cancel) { routeEnd(false, '已取消等待，原畫面仍可使用。', state.retry); cancel(); }
         else { if (notice.isConnected) notice.remove(); state.box = null; }
       };
       notice.appendChild(button); content.before(notice); state.box = notice;

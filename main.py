@@ -28828,7 +28828,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
 <link rel="stylesheet" href="/static/app-shell.css?v=20261115-2">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=20261105-8">
 <link rel="stylesheet" href="/static/app-experience.css?v=20261127-1">
-<script defer src="/static/ui-feedback.js?v=20261203-1"></script>
+<script defer src="/static/ui-feedback.js?v=20261203-2"></script>
 <script defer src="/static/app-experience.js?v=20261202-1"></script>
 <script defer src="/static/notification-center.js?v=4"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
@@ -29090,6 +29090,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
   // 都重建整張頁面。資料仍由每個既有 route／權杖 decorator 提供，未更改任何計算流程。
   var appContent = document.getElementById('app-page-content');
   var appNavBusy = false;
+  var appNavKey = null;
   var appNavSeq = 0;
   var appNavController = null;
   var preloadedPages = new Map(), preloadAttempted = new Set();
@@ -29107,7 +29108,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
     var controller = new AbortController();
     var timer = setTimeout(function() {{ controller.abort(); }}, 12000);
     noticeFetchedAt = performance.now();
-    var job = {{key:key, result:fetch(href, {{
+    var job = {{key:key, controller:controller, result:fetch(href, {{
       credentials:'same-origin', cache:'no-store', priority:'low', signal:controller.signal
     }}).then(function(response) {{
       return response.ok && !response.redirected ? response.text() : '';
@@ -29308,6 +29309,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
     if (appNavController) appNavController.abort();
     appNavController = null;
     appNavBusy = false;
+    appNavKey = null;
     appContent.removeAttribute('aria-busy');
     appContent.classList.remove('app-page-loading');
     if (window.StockBotUI) window.StockBotUI.routeEnd(null);
@@ -29457,12 +29459,14 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
     var target = new URL(rawHref, window.location.href);
     var key = appViewKey(target.href);
     var sameOrigin = target.origin === location.origin;
+    if (pushState && sameOrigin && appNavBusy && appNavKey === key) return;
     var savedPage = sameOrigin && preloadedPages.get(key);
     var warmFragment = savedPage && savedPage.expiresAt > performance.now() ? savedPage.fragment : '';
     if (savedPage && !warmFragment) preloadedPages.delete(key);
-    var inFlight = sameOrigin && preloadJob && preloadJob.key === key &&
-        !preloadJob.controller.signal.aborted ? preloadJob.fragmentResult : null;
-    if (sameOrigin && noticePreload && noticePreload.key === key) inFlight = noticePreload.result;
+    var matchingPreload = sameOrigin && [preloadJob, noticePreload].find(function(job) {{
+      return job && job.key === key && !job.controller.signal.aborted;
+    }});
+    var inFlight = matchingPreload && (matchingPreload.fragmentResult || matchingPreload.result);
     window.clearTimeout(preloadTimer);
     preloadTimer = 0;
     if (preloadJob && !warmFragment && !inFlight) {{
@@ -29496,6 +29500,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
     target.searchParams.delete('fast');
     var navSeq = ++appNavSeq;
     appNavBusy = true;
+    appNavKey = key;
     if (appNavController) {{ try {{ appNavController.abort(); }} catch (ignore) {{}} }}
     var controller = window.AbortController ? new AbortController() : null;
     appNavController = controller;
@@ -29513,8 +29518,9 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
     var retry = function() {{ switchAppPage(retryHref, pushState); }};
     if (window.StockBotUI && warmFragment) window.StockBotUI.routeEnd(null);
     if (window.StockBotUI && !warmFragment) window.StockBotUI.routeStart('正在開啟' + routeTitle + '…', target.pathname, controller ? function() {{
-      controller.abort();
-      if (inFlight) stopPagePreload();
+      if (navSeq !== appNavSeq) return;
+      if (matchingPreload) matchingPreload.controller.abort();
+      cancelAppPageRequest();
     }} : null, retry, target.href);
     function requestPage() {{
       if (navSeq !== appNavSeq || (controller && controller.signal.aborted)) return Promise.resolve(null);
@@ -29543,7 +29549,11 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
       .then(function(fragment) {{
         if (fragment === null) return;
         if (navSeq !== appNavSeq || (controller && controller.signal.aborted)) return;
-        if (fragment.indexOf('AUTH_EXPIRED') >= 0) {{ window.location.assign(target.pathname + target.search); return; }}
+        if (fragment.indexOf('AUTH_EXPIRED') >= 0) {{
+          target.searchParams.delete('fragment');
+          window.location.assign(target.pathname + target.search);
+          return;
+        }}
         if (!warmFragment && !inFlight && sameOrigin && preloadTargets[target.pathname] &&
             Array.from(target.searchParams.keys()).every(function(param) {{ return param === 'fragment' || param === 't'; }}) &&
             fragment.includes(preloadTargets[target.pathname])) {{
@@ -29620,7 +29630,12 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
       }})
       .finally(function() {{
         window.clearTimeout(routeLoadTimeoutId);
-        if (navSeq === appNavSeq) {{ appNavBusy = false; appNavController = null; schedulePagePreload(); }}
+        if (navSeq === appNavSeq) {{
+          appNavBusy = false;
+          appNavKey = null;
+          appNavController = null;
+          schedulePagePreload();
+        }}
       }});
   }}
   window.stockBotSwitchPage = switchAppPage;
