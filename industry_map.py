@@ -37,7 +37,7 @@ V3_EXCLUDED = {
     "excluded", "excluded_indirect", "excluded_insufficient_evidence",
     "excluded_no_theme_product_evidence", "excluded_scope_mismatch",
 }
-V3_IMPORTED_AT = "2026-12-02"
+V3_IMPORTED_AT = "2026-12-03"
 # This former V3 label is absent from the replacement and also exists in V2.
 V3_RETIRED_LABELS = {"人形機器人"}
 V3_HTTPS_SOURCE = re.compile(r"""https://[^\s；，、。｜【】<>"']+""")
@@ -73,6 +73,9 @@ class Catalogue:
         if roster:
             self.stocks = {code: tuple(values[:3]) for code, values in roster.items()}
         self.groups = {}
+        self.group_aliases = {}
+        self.group_alias_names = defaultdict(set)
+        self.v3_groups = set()
         self.stock_tags = defaultdict(list)
         self.rank_eligible = {}
         self.reasons = {}
@@ -80,7 +83,11 @@ class Catalogue:
         edges = {(item[0], item[1]): item[2:] for item in raw["memberships"]}
         for edit in edits:
             action = edit["action"]
-            if action == "merge":
+            if action == "alias":
+                target = edit["theme_id"]
+                self.group_alias_names[target].add(edit["name"].casefold())
+                self.group_aliases.update((key, target) for key in edit["legacy_ids"])
+            elif action == "merge":
                 source, target = edit["from"], edit["to"]
                 names = {key[1]: value[:2] for key, value in edges.items()}
                 if source == target or source not in names or target not in names:
@@ -103,6 +110,8 @@ class Catalogue:
                         del edges[item]
             elif action == "upsert":
                 code, key = edit["ticker"], edit["theme_id"]
+                if edit.get("v3"):
+                    self.v3_groups.add(key)
                 status = edit["status"]
                 evidence, verified_at = edit.get("evidence_url", ""), edit.get("verified_at", "")
                 if (status not in STATES or len(key) != 14 or not key.startswith("t_")
@@ -197,13 +206,18 @@ def catalogue_edits():
     if len(memberships) != len(rows):
         raise ValueError("Duplicate stock membership for a V3 concept")
 
-    for name in sorted(V3_RETIRED_LABELS - topic_names.keys()):
+    consolidation_path = DATA / "industry_concept_consolidation.json"
+    consolidation = (json.loads(consolidation_path.read_text(encoding="utf-8"))
+                     if consolidation_path.exists() else [])
+    retired_names = V3_RETIRED_LABELS | {item["from"] for item in consolidation}
+    for name in sorted(retired_names - topic_names.keys()):
         for key in sorted(existing_by_name.get(name, set()) | overrides_by_name.get(name, set())):
             edits.append({"action": "remove", "theme_id": key})
 
     # The V3 list is complete for these exact labels, so replace stale rows for
     # matching catalogue groups rather than showing a duplicate or obsolete list.
     v3_to_key = {}
+    keys_by_name = {}
     for name, ids in topic_names.items():
         old_ids = existing_by_name.get(name, set())
         if len(old_ids) > 1:
@@ -211,6 +225,7 @@ def catalogue_edits():
         # Retain established theme.* IDs when the source adds another ID for the same label.
         topic = min(ids, key=lambda value: (not value.startswith("theme."), value))
         key = next(iter(old_ids)) if old_ids else "t_" + sha256(topic.encode()).hexdigest()[:12]
+        keys_by_name[name] = key
         category = V3_CATEGORY.get(topic.partition(".")[0], "其他新興")
         for alias in ids:
             v3_to_key[alias] = key, category
@@ -246,8 +261,18 @@ def catalogue_edits():
             "verified_at": V3_IMPORTED_AT if status == "production_verified" else "",
             "rank_eligible": eligibility, "reason": row["判定理由"].strip(),
             "company_name": row["公司名稱"].strip(),
+            "v3": True,
         }
         edits.append(edit)
+
+    for item in consolidation:
+        name, target = item["from"], keys_by_name.get(item["to"])
+        if not target or name in keys_by_name:
+            continue
+        legacy_ids = (set(item["legacy_ids"]) | existing_by_name.get(name, set())
+                      | overrides_by_name.get(name, set()))
+        edits.append({"action": "alias", "name": name, "theme_id": target,
+                      "legacy_ids": sorted(legacy_ids)})
     return edits
 
 
@@ -375,6 +400,8 @@ def daily_concept_rotation(catalogue, days, min_valid=3):
     returns, changes = [], []
     for key, group in catalogue.groups.items():
         if group.kind != "concept":
+            continue
+        if catalogue.v3_groups and key not in catalogue.v3_groups:
             continue
         members = catalogue.codes([key], "verified")
         if len(members) < min_valid:

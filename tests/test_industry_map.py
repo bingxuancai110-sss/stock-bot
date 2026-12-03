@@ -149,8 +149,9 @@ def test_v3_membership_and_rank_eligibility_match_source():
     assert sum(map(len, ranked_by_key.values())) == sum(row["排名資格"] == "是" for row in rows)
     assert catalogue.official_codes == {row[0] for row in catalogue_source()["stocks"]}
     assert "人形機器人" not in groups_by_name
-    tags = tag_links(catalogue, "2308", compact=True)
-    assert "不排名" in tags
-    assert "其他題材" in tags
-    key = groups_by_name["BBU 延伸題材"][0]
-    assert "判定理由" in render(catalogue, [], {}, {"group": key, "focus": "2308"})
+    assert len(catalogue.v3_groups) == len(ranked_by_key)
+    assert "BBU 延伸題材" not in groups_by_name
+    key = groups_by_name["資料中心電源與備援（PSU／BBU／Power Shelf／800V HVDC）"][0]
+    old_key = "t_74994b0d8215"
+    assert catalogue.group_aliases[old_key] == key
+    assert "判定理由" in render(catalogue, [], {}, {"group": old_key, "focus": "2308"})

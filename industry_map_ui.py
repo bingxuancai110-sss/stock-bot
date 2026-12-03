@@ -297,14 +297,17 @@ def comparable(days, window, weight, codes):
     return metrics, benchmark_return(days, window)
 
 
-def board(catalogue, days, *, mode, kind, window, weight, sort, query):
+def board(catalogue, days, *, mode, kind, window, weight, sort, query, v3_only=False):
     metrics, reference = comparable(days, window, weight, catalogue.stocks)
     found = {code for code, record in catalogue.stocks.items()
              if query and any(query in part.casefold() for part in (code, record[0]))}
     groups = []
     for key, group in catalogue.groups.items():
+        if v3_only and catalogue.v3_groups and key not in catalogue.v3_groups:
+            continue
         if group.kind != kind or (query and query not in group.name.casefold()
                                   and query not in group.category.casefold()
+                                  and not any(query in name for name in catalogue.group_alias_names.get(key, ()))
                                   and not found.intersection(group.members)):
             continue
         eligible = catalogue.codes([key], mode)
@@ -441,7 +444,7 @@ def concept_rankings(catalogue, days):
     for window in CONCEPT_PERIODS:
         sort = "relative" if window == 5 else "return"
         groups = board(catalogue, days, mode="candidate", kind="concept", window=window,
-                       weight="equal", sort=sort, query="")
+                       weight="equal", sort=sort, query="", v3_only=True)
         scopes = {"main": [], "small": []}
         for key, group, values in groups:
             value = values[sort]
@@ -633,6 +636,8 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     options, page = parse_options(args)
     key = args.get("group", "")
     if key not in catalogue.groups:
+        key = catalogue.group_aliases.get(key, "")
+    if key not in catalogue.groups:
         key = ""
     if key:
         options["kind"] = catalogue.groups[key].kind
@@ -697,7 +702,10 @@ def line_text(catalogue, days, message, base_url):
     if raw.startswith(("#", "概念股")):
         options = dict(mode="candidate", kind="concept", window=1, weight="equal", sort="return", query=query.casefold())
         items = board(catalogue, days, **options)
-        exact = next((item for item in items if item[1].name.casefold() == query.casefold()), None)
+        exact = next((item for item in items if item[1].name.casefold() == options["query"]), None)
+        if exact is None:
+            exact = next((item for item in items if options["query"] in
+                          catalogue.group_alias_names.get(item[0], ())), None)
         if exact:
             key, group, row = exact
             codes = list(group.members)[:8]
