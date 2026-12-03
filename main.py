@@ -22,6 +22,7 @@ import threading
 from market_quotes import quote_freshness, prefer_quote
 from taiex_reduction import ReductionAlerts, push_text as push_reduction_text, render_admin as render_reduction_admin
 from taiex_line_cards import admin_action as taiex_line_admin_action
+from product_landing import render_product_landing
 import math
 import struct
 import zlib
@@ -1734,6 +1735,17 @@ ETF_PRODUCT_METADATA = {
 }
 
 # --- 首頁與健康檢查 ---
+@app.route("/about", methods=["GET"])
+def public_product_landing():
+    """Public shareable product introduction; contains no user-specific data."""
+    response = make_response(render_product_landing())
+    response.headers["Content-Type"] = "text/html; charset=utf-8"
+    response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=600"
+    response.headers["X-Robots-Tag"] = "index, follow"
+    response.headers["X-StockBot-UI-Version"] = UI_BUILD
+    return response
+
+
 @app.route("/", methods=["GET"])
 def home():
     # 已登入者直接回到個人首頁；未登入者才進入 Google 註冊／登入入口。
