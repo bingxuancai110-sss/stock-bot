@@ -679,7 +679,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
                 '<strong>概念強弱</strong></a></nav>')
     rotation_summary = daily_rotation_section(catalogue, days) if not key and not strength else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=15">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=16">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{rotation_summary}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
