@@ -319,7 +319,8 @@
 .im-market-analysis, .im-market-analysis > section { min-width: 0; }
 
 .im-concept .im-rank-periods { margin-bottom: 10px; }
-.im-rank-periods button { font-size: .86rem; font-weight: 700; }
+.im-concept .im-rank-periods:not([hidden]) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.im-rank-periods button { min-width: 0; padding-inline: 4px; font-size: .82rem; font-weight: 700; }
 .im-rank-filters { display: block; margin-top: 0; }
 .im-rank-filters input { width: 100%; min-height: 44px; font-size: 16px; }
 .im-rank-refine summary, .im-detail-filter summary {

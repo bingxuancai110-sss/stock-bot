@@ -447,15 +447,17 @@ def home(catalogue, days, options, page, rank_page=1):
 
 CONCEPT_BATCH = 20
 CONCEPT_PERIODS = {
-    1: ("概念股強弱", "族群等權漲跌幅"),
-    5: ("概念股強弱", "近 5 日報酬減同期大盤報酬"),
+    1: ("今日漲跌", "族群等權漲跌幅", "每日漲跌走勢", "當日漲跌"),
+    5: ("5 日相對大盤", "近 5 個交易日報酬減同期大盤報酬", "5 日相對強弱走勢", "近 5 日漲跌"),
+    20: ("近一月", "近 20 個交易日報酬減同期大盤報酬", "近一月相對強弱走勢", "近一月漲跌"),
 }
 
 
 def concept_rankings(catalogue, days):
     rankings = {}
-    for window in CONCEPT_PERIODS:
-        sort = "relative" if window == 5 else "return"
+    for index, (window, (_, note, trend_label, stock_label)) in enumerate(CONCEPT_PERIODS.items(), start=2):
+        sort = "return" if window == 1 else "relative"
+        suffix = "%" if window == 1 else " 百分點"
         groups = board(catalogue, days, mode="candidate", kind="concept", window=window,
                        weight="equal", sort=sort, query="", v3_only=True)
         scopes = {"main": [], "small": []}
@@ -470,14 +472,14 @@ def concept_rankings(catalogue, days):
             rows.append({
                 "key": key, "name": group.name, "category": group.category,
                 "rank": len(rows) + 1,
-                "measure": pct(value, " 百分點" if window == 5 else "%"),
+                "measure": pct(value, suffix),
                 "tone": tone(value),
                 "trend": [[p["day"], round(p[sort], 2) if p[sort] is not None else None] for p in trail],
                 "samples": (f'上漲 {values["up"]}/{values["valid"]} 檔 · '
                             f'有效 {values["valid"]}/{values["count"]} 檔'),
             })
-        heading, note = CONCEPT_PERIODS[window]
-        rankings[window] = dict(heading=heading, note=note, scopes=scopes)
+        rankings[window] = dict(note=note, scopes=scopes, suffix=suffix, stock_index=index,
+                                stock_label=stock_label, trend_label=f"近 20 個交易日 · {trend_label}")
     return rankings
 
 
@@ -489,16 +491,17 @@ def concept_stock_quotes(catalogue, days, rankings):
     for key in sorted(keys):
         groups[key] = sorted(catalogue.codes([key], "candidate"))
     codes = {code for members in groups.values() for code in members}
-    five_day = period_metrics(days, codes, 5)
+    intervals = [period_metrics(days, codes, n) for n in CONCEPT_PERIODS if n != 1]
     for code in sorted(codes):
         quote = latest.get(code)
-        interval = five_day.get(code)
         quotes[code] = [catalogue.stocks[code][0], quote[1] if quote else None,
-                        quote[0] if quote else None, round(interval["return"], 7) if interval else None]
+                        quote[0] if quote else None,
+                        *(round(interval[code]["return"], 7) if code in interval else None
+                          for interval in intervals)]
     return {"groups": groups, "stocks": quotes}
 
 
-def concept_strength(catalogue, days, window, page, small_sample=False):
+def concept_strength(catalogue, days, window, page, small_sample=False, explicit_period=False):
     rankings = concept_rankings(catalogue, days)
     current = rankings[window]
     scope = "small" if small_sample else "main"
@@ -510,6 +513,9 @@ def concept_strength(catalogue, days, window, page, small_sample=False):
     query = dict(view="concept-strength", days=window)
     if small_sample:
         query["sample"] = "small"
+    period_buttons = "".join(
+        f'<button type="button" data-im-rank-period="{n}" aria-pressed="{str(window == n).lower()}">{tab}</button>'
+        for n, (tab, _, _, _) in CONCEPT_PERIODS.items())
     fallback = "".join(
         f'<li><a href="{escape(url(group=row["key"], **query))}">'
         f'<span class="im-concept-rank">{row["rank"]}</span><span class="im-concept-name">'
@@ -518,14 +524,14 @@ def concept_strength(catalogue, days, window, page, small_sample=False):
     )
     return (
         f'<section class="im-section im-concept" data-im-board="{url(view="concept-strength")}" '
-        f'data-im-concept-rankings="{payload}" data-im-period="{window}" data-im-scope="{scope}" '
+        f'data-im-concept-periods="{payload}" data-im-period="{window}" data-im-scope="{scope}" '
+        f'data-im-explicit-period="{str(explicit_period).lower()}" '
         f'data-im-concept-quotes="{quotes}" '
         f'data-im-limit="{limit}" data-im-batch="{CONCEPT_BATCH}">'
-        f'<header><div><h2 data-im-rank-heading>{current["heading"]}</h2>'
+        f'<header><div><h2>概念股強弱</h2>'
         f'<small data-im-rank-note>{current["note"]}</small></div></header>'
         '<div class="im-view-tabs im-rank-periods" role="group" aria-label="概念排行期間" data-im-rank-controls hidden>'
-        f'<button type="button" data-im-rank-period="1" aria-pressed="{str(window == 1).lower()}">今日漲跌</button>'
-        f'<button type="button" data-im-rank-period="5" aria-pressed="{str(window == 5).lower()}">5 日相對大盤</button></div>'
+        f'{period_buttons}</div>'
         '<div class="im-rank-filters" data-im-rank-controls hidden>'
         '<input type="search" placeholder="搜尋題材或分類" aria-label="搜尋題材或分類" data-im-rank-search>'
         '<details class="im-rank-refine"><summary>篩選範圍</summary><div>'
@@ -543,7 +549,7 @@ def concept_strength(catalogue, days, window, page, small_sample=False):
         '<button type="button" data-im-rank-more>顯示更多</button>'
         '<button type="button" data-im-rank-all>展開全部</button></div>'
         '<noscript><p>啟用 JavaScript 可搜尋及展開完整排行。</p></noscript></section>'
-        '<script defer src="/static/industry-concepts.js?v=1"></script>'
+        '<script defer src="/static/industry-concepts.js?v=2"></script>'
     )
 
 
@@ -746,7 +752,8 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     strength = args.get("view") == "concept-strength" and (not key or options["kind"] == "concept")
     small_sample = args.get("sample") == "small"
     if strength:
-        options.update(window=5 if options["window"] == 5 else 1, mode="candidate", weight="equal")
+        options.update(window=options["window"] if options["window"] in CONCEPT_PERIODS else 1,
+                       mode="candidate", weight="equal")
     last_day = days[-1]["day"] if days else None
     covered = len(set(days[-1]["quotes"]).intersection(catalogue.official_codes)) if days else 0
     stamp = escape(updated or "尚未同步")
@@ -769,7 +776,8 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                        from_strength=strength, small_sample=small_sample, filters=filters, view=view, rank_page=rank_page)
         controls_html = ""
     elif strength:
-        body = concept_strength(catalogue, days, options["window"], page, small_sample=small_sample)
+        body = concept_strength(catalogue, days, options["window"], page, small_sample=small_sample,
+                                explicit_period=args.get("days") is not None)
     else:
         body = home(catalogue, days, options, page, rank_page)
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
@@ -781,7 +789,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
                 '<strong>概念強弱</strong></a></nav>')
     rotation_summary = daily_rotation_section(catalogue, days) if not key and not strength else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=21">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=22">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{rotation_summary}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'

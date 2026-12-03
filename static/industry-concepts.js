@@ -1,6 +1,6 @@
 (() => {
-  if (window.stockbotConceptRankingsReady) return;
-  window.stockbotConceptRankingsReady = true;
+  if (window.stockbotConceptPeriodsReady) return;
+  window.stockbotConceptPeriodsReady = true;
   const storageKey = "stockbot-industry-concept-rankings-v2";
   function restore() {
     try { return JSON.parse(sessionStorage.getItem(storageKey) || "{}") || {}; }
@@ -48,7 +48,7 @@
     }
     return svg;
   }
-  function conceptStockPanel(row, href, quotes, period) {
+  function conceptStockPanel(row, href, quotes, period, config) {
     const panel = document.createElement("div");
     panel.className = "im-concept-stocks";
     const points = row.trend || [];
@@ -68,7 +68,7 @@
         const index = Number(range.value);
         const [date, value] = points[index];
         const measure = Number.isFinite(value)
-          ? `${value > 0 ? "+" : ""}${value.toFixed(2)}${period === "5" ? " 百分點" : "%"}`
+          ? `${value > 0 ? "+" : ""}${value.toFixed(2)}${config.suffix}`
           : "資料不足";
         reading.textContent = `${date} · ${measure}`;
         range.setAttribute("aria-valuetext", reading.textContent);
@@ -81,14 +81,13 @@
     }
     const heading = document.createElement("div");
     heading.className = "im-constituent-head";
-    const fiveDay = period === "5";
-    for (const label of ["成分股", "收盤價", fiveDay ? "近 5 日漲跌" : "當日漲跌"]) {
+    for (const label of ["成分股", "收盤價", config.stock_label]) {
       const cell = document.createElement("span");
       cell.textContent = label;
       heading.append(cell);
     }
     panel.append(heading);
-    const changeIndex = fiveDay ? 3 : 2;
+    const changeIndex = config.stock_index;
     const changeFor = (code) => {
       const value = quotes.stocks[code][changeIndex];
       return Number.isFinite(value) ? value : -Infinity;
@@ -119,9 +118,9 @@
       link.append(stock, price, move);
       panel.append(link);
     }
-    if (fiveDay && hasMissing) {
+    if (period !== "1" && hasMissing) {
       const note = document.createElement("small");
-      note.textContent = "— 表示該股缺少完整 5 日行情";
+      note.textContent = `— 表示該股缺少完整 ${period} 日行情`;
       panel.append(note);
     }
     const detail = document.createElement("a");
@@ -132,7 +131,7 @@
     panel.append(detail);
     return panel;
   }
-  function rankingRow(row, period, scope, quotes, expanded) {
+  function rankingRow(row, period, scope, quotes, config, expanded) {
     const item = document.createElement("li");
     const group = document.createElement("details");
     group.className = "im-concept-group";
@@ -162,7 +161,7 @@
     group.append(summary);
     function fill() {
       if (group.open && group.childElementCount === 1) {
-        group.append(conceptStockPanel(row, "/web/industry-map?" + params, quotes, period));
+        group.append(conceptStockPanel(row, "/web/industry-map?" + params, quotes, period, config));
       }
     }
     group.open = expanded;
@@ -172,8 +171,8 @@
     return item;
   }
   function initRanking(board) {
-    if (!board || !board.dataset.imConceptRankings || rankingViews.has(board)) return;
-    const rankings = JSON.parse(board.dataset.imConceptRankings);
+    if (!board || !board.dataset.imConceptPeriods || rankingViews.has(board)) return;
+    const rankings = JSON.parse(board.dataset.imConceptPeriods);
     const quotes = JSON.parse(board.dataset.imConceptQuotes || '{"groups":{},"stocks":{}}');
     const rankingBatch = Number(board.dataset.imBatch);
     const list = board.querySelector("[data-im-rank-list]");
@@ -188,7 +187,10 @@
     const rankUnit = board.querySelector("[data-im-rank-unit]");
     const periods = board.querySelectorAll("[data-im-rank-period]");
     const restored = restore();
-    let period = Object.hasOwn(rankings, restored.period) ? restored.period : board.dataset.imPeriod;
+    let period = board.dataset.imPeriod;
+    if (board.dataset.imExplicitPeriod !== "true" && Object.hasOwn(rankings, restored.period)) {
+      period = String(restored.period);
+    }
     let limit = Number.isFinite(restored.limit) ? restored.limit : Number(board.dataset.imLimit);
     const categories = new Set();
     for (const entry of Object.values(rankings)) {
@@ -218,12 +220,9 @@
       const expanded = new Set([...restoredGroups, ...openGroups()]);
       restoredGroups.clear();
       list.replaceChildren(...rows.slice(0, visible).map((row) =>
-        rankingRow(row, period, scope.value, quotes, expanded.has(row.key))));
-      board.querySelector("[data-im-rank-heading]").textContent = current.heading;
+        rankingRow(row, period, scope.value, quotes, current, expanded.has(row.key))));
       board.querySelector("[data-im-rank-note]").textContent = current.note;
-      if (rankUnit) rankUnit.textContent = period === "5"
-        ? "近 20 個交易日 · 5 日相對強弱走勢"
-        : "近 20 個交易日 · 每日漲跌走勢";
+      if (rankUnit) rankUnit.textContent = current.trend_label;
       count.textContent = rows.length ? `顯示 ${visible} / ${rows.length} 個題材` : "沒有符合條件且有有效行情的題材。";
       if (refine) {
         const filters = [category.value, scope.value === "small" ? "小樣本" : ""].filter(Boolean);
@@ -261,7 +260,7 @@
     });
   }
   function currentBoard() {
-    return document.querySelector("[data-im-concept-rankings]");
+    return document.querySelector("[data-im-concept-periods]");
   }
   function init() { initRanking(currentBoard()); }
   function save() {
