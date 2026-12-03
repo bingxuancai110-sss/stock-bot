@@ -327,7 +327,7 @@ def quadrant(relative, momentum):
 
 
 def daily_industry_rotation(stocks, days):
-    """Rank official industries by the change in their one-day lead over TAIEX."""
+    """Summarize close-to-close returns and changes in the lead over TAIEX."""
     if len(days) < 2:
         return None
     previous, current = days[-2:]
@@ -338,16 +338,30 @@ def daily_industry_rotation(stocks, days):
         groups.setdefault(record[2], []).append(code)
     metrics = [period_metrics([day], stocks, 1) for day in (previous, current)]
     changes = []
+    returns = []
     for name, codes in groups.items():
         before = summarize(codes, metrics[0], previous["benchmark"])["relative"]
-        now = summarize(codes, metrics[1], current["benchmark"])["relative"]
+        summary = summarize(codes, metrics[1], current["benchmark"])
+        now = summary["relative"]
+        if summary["return"] is not None:
+            returns.append({"name": name, "return": round(summary["return"], 2)})
         if before is not None and now is not None:
-            changes.append((name, round(now - before, 2)))
+            before, now = round(before, 2) or 0, round(now, 2) or 0
+            changes.append({"name": name, "delta": round(now - before, 2), "before": before, "current": now})
     if not changes:
         return None
-    better = sorted((row for row in changes if row[1] > 0), key=lambda row: (-row[1], row[0]))
-    worse = sorted((row for row in changes if row[1] < 0), key=lambda row: (row[1], row[0]))
-    return {"day": current["day"], "improving": better[:1], "weakening": worse[:2]}
+    better = sorted((row for row in changes if row["delta"] > 0), key=lambda row: (-row["delta"], row["name"]))
+    worse = sorted((row for row in changes if row["delta"] < 0), key=lambda row: (row["delta"], row["name"]))
+    gainers = sorted((row for row in returns if row["return"] > 0), key=lambda row: (-row["return"], row["name"]))
+    losers = sorted((row for row in returns if row["return"] < 0), key=lambda row: (row["return"], row["name"]))
+    cross_up = [row for row in better if row["before"] < 0 < row["current"]]
+    cross_down = [row for row in worse if row["current"] < 0 < row["before"]]
+    return {"day": current["day"], "improving": better[:1], "weakening": worse[:2],
+            "gainers": gainers[:3], "losers": losers[:3],
+            "cross_up": cross_up[:3], "cross_down": cross_down[:3],
+            "cross_up_count": len(cross_up), "cross_down_count": len(cross_down),
+            "improving_count": len(better), "weakening_count": len(worse),
+            "flat_count": len(changes) - len(better) - len(worse)}
 
 
 def contiguous_days(rows, trading_day):

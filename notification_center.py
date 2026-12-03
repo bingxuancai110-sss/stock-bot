@@ -131,6 +131,39 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None):
     </section>'''
 
 
+def render_industry_rotation(rotation):
+    from industry_map import industry_id
+    from industry_map_ui import pct, rotation_callouts, url
+
+    def ranking(key, label, tone, crossing=False):
+        rows = []
+        for row in rotation[key]:
+            name = row["name"]
+            href = escape(url(group=industry_id(name), view="rotation"))
+            value = (f'{pct(row["before"], "")} → {pct(row["current"], "")}' if crossing
+                     else pct(row["return"]))
+            rows.append(f'<li><a data-app-nav="1" href="{href}">{escape(name)} ›</a>'
+                        f'<b class="{tone}">{value}</b></li>')
+        count = f' {rotation[key + "_count"]} 個' if crossing else ""
+        entries = f'<ul>{"".join(rows)}</ul>' if rows else '<p>無</p>'
+        return f'<div><h5>{label}{count}</h5>{entries}</div>'
+
+    return (
+        '<h4>當日產業漲跌</h4><div class="notice-rotation-ranks">'
+        + ranking("gainers", "領漲", "up")
+        + ranking("losers", "領跌", "down")
+        + '</div><h4>相對大盤翻轉</h4><p>前一交易日 → 本日（百分點）</p>'
+        '<div class="notice-rotation-ranks">'
+        + ranking("cross_up", "跑輸轉跑贏", "up", crossing=True)
+        + ranking("cross_down", "跑贏轉跑輸", "down", crossing=True)
+        + '</div><h4>相對強度變化</h4><div class="notice-rotation-breadth">'
+        f'<span>改善 <b>{rotation["improving_count"]}</b></span>'
+        f'<span>轉弱 <b>{rotation["weakening_count"]}</b></span>'
+        f'<span>持平 <b>{rotation["flat_count"]}</b></span></div>'
+        + rotation_callouts(rotation, show_comparison=True)
+    )
+
+
 def render_panel(category, events, labels, unavailable, page, visible):
     page_size = 30
     pages = max(1, (len(events) + page_size - 1) // page_size)
@@ -146,11 +179,12 @@ def render_panel(category, events, labels, unavailable, page, visible):
         badge = labels[kind]
         title = event["title"]
         detail = f'<p>{escape(event.get("detail") or "")}</p>'
-        if kind == "industry_map" and event.get("rotation"):
-            from industry_map_ui import rotation_callouts
-
-            detail += '<p>相對大盤較前一交易日的變化</p>' + rotation_callouts(event["rotation"])
-        if category == "all" and kind in ("market", "industry_map"):
+        rotation = event.get("rotation") if kind == "industry_map" else None
+        if rotation:
+            title = "收盤產業輪動"
+            detail = render_industry_rotation(rotation)
+            link = '<a class="notice-rotation-link" data-app-nav="1" href="/web/industry-map">查看完整產業地圖 <span aria-hidden="true">›</span></a>'
+        elif category == "all" and kind in ("market", "industry_map"):
             label, source = CATEGORIES[kind]
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
         notice_id = notification_id(day, kind, event)
@@ -165,7 +199,8 @@ def render_panel(category, events, labels, unavailable, page, visible):
         notes.append('這個分類最近 14 天沒有紀錄。')
     status = "".join(f'<p class="notice-center-empty" role="status">{escape(note)}</p>' for note in notes)
     source_link = ""
-    if category != "all":
+    if category != "all" and not (category == "industry_map" and any(
+            event.get("rotation") for _, _, event in events[page_start:page_start + page_size])):
         label, source = CATEGORIES[category]
         source_link = f'<a class="notice-chart-link" href="{source}">開啟{label} ›</a>'
     pagination = ""
@@ -237,7 +272,7 @@ html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab]{
   touch-action:manipulation
 }
 html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab][aria-current=page]{
-  background:var(--ui-ink,#18374a)!important;color:var(--ui-surface,#fff)!important
+  background:#e4eef5!important;color:#244b65!important;box-shadow:inset 0 0 0 1px #9bb6c9!important
 }
 html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab] small{
   color:inherit!important;-webkit-text-fill-color:currentColor!important;opacity:.86
@@ -247,10 +282,25 @@ html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab]:
 }
 .notice-center-tabs a:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
 @media(max-width:540px){.notice-center-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
-.notice-center .im-rotation-callouts{list-style:none;padding:0;margin:8px 0}
-.notice-center .im-rotation-callouts li{display:grid;grid-template-columns:4em minmax(0,1fr) auto;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--ui-line)}
+.notice-center article h4{margin:16px 0 6px;font-size:.92rem;color:inherit}
+.notice-rotation-ranks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0}
+.notice-rotation-ranks>div{min-width:0;padding:8px;border:1px solid var(--ui-line,#d3dee5);border-radius:9px}
+.notice-center .notice-rotation-ranks h5{margin:0;font-size:.76rem;color:var(--ui-muted,#556d7e)}
+.notice-rotation-ranks ul{list-style:none;margin:4px 0 0;padding:0}
+.notice-rotation-ranks li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 6px;
+  padding:5px 0;border-top:1px solid var(--ui-line,#d3dee5);font-size:.78rem}
+.notice-rotation-ranks a{overflow-wrap:anywhere}.notice-rotation-ranks li b{white-space:nowrap}
+.notice-center :is(.notice-rotation-ranks,.im-rotation-callouts) .up{color:#aa3430}
+.notice-center :is(.notice-rotation-ranks,.im-rotation-callouts) .down{color:#167361}
+.notice-rotation-breadth{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
+.notice-rotation-breadth span{padding:7px 4px;text-align:center;border-radius:8px;background:var(--ui-surface-soft,#edf2f8);font-size:.79rem}
+.notice-rotation-breadth b{font-variant-numeric:tabular-nums}
+.notice-center .im-rotation-callouts{list-style:none;padding:0;margin:8px 0 12px}
+.notice-center .im-rotation-callouts li{display:grid;grid-template-columns:4em minmax(0,1fr) auto;gap:3px 6px;align-items:center;padding:8px 0;border-top:1px solid var(--ui-line)}
 .notice-center .im-rotation-callouts li a{overflow-wrap:anywhere}
 .notice-center .im-rotation-callouts li b{font-size:.8rem;white-space:nowrap}
+.notice-center .im-rotation-comparison{grid-column:2/-1;font-size:.75rem;color:var(--ui-muted,#556d7e);font-variant-numeric:tabular-nums}
+.notice-center .notice-rotation-link{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 11px;border-radius:9px;text-decoration:none;background:#e4eef5;color:#244b65!important}
 .notice-center h2{margin:20px 0 8px;padding-inline:3px}
 .notice-center article,.notice-center-empty{margin:0 0 8px;padding:14px 16px;border-radius:15px;
   background:var(--ui-surface,#fff);border:1px solid var(--ui-line,#d3dee5)}

@@ -320,14 +320,19 @@ def board_query(options):
                 kind=options["kind"], sort=options["sort"], q=options["query"])
 
 
-def rotation_callouts(rotation):
+def rotation_callouts(rotation, *, show_comparison=False):
     rows = []
     for key, label, color in (("improving", "改善最快", "up"), ("weakening", "轉弱", "down")):
-        for name, delta in rotation[key]:
+        for row in rotation[key]:
+            name, delta = row["name"], row["delta"]
             href = escape(url(group=industry_id(name), view="rotation"))
+            comparison = ""
+            if show_comparison:
+                before, current = pct(row["before"], ""), pct(row["current"], "")
+                comparison = f'<span class="im-rotation-comparison">前一日 {before} → 本日 {current}</span>'
             rows.append(
                 f'<li><small>{label}</small><a data-app-nav="1" href="{href}">{escape(name)} ›</a>'
-                f'<b class="{color}">{pct(delta, " 百分點")}</b></li>'
+                f'<b class="{color}">{pct(delta, " 百分點")}</b>{comparison}</li>'
             )
     return f'<ul class="im-rotation-callouts">{"".join(rows)}</ul>' if rows else '<p>相對強度與前一交易日持平。</p>'
 
@@ -674,7 +679,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
                 '<strong>概念強弱</strong></a></nav>')
     rotation_summary = daily_rotation_section(catalogue, days) if not key and not strength else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=14">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=15">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{rotation_summary}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'

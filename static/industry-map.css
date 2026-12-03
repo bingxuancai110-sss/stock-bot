@@ -53,6 +53,21 @@
   color: #fff !important;
   border-color: #244b65 !important;
 }
+html body#stockbot-app #stockbot-shell #app-page-content #industry-map
+  .im-chart-chip:is(:active, .ui-pressed, [aria-pressed="true"]) {
+  background: #e4eef5 !important;
+  color: #193b50 !important;
+  -webkit-text-fill-color: #193b50 !important;
+  border-color: #8fadc1 !important;
+  box-shadow: inset 0 0 0 1px #8fadc1 !important;
+  filter: none !important;
+}
+html body#stockbot-app #stockbot-shell #app-page-content #industry-map
+  .im-chart-chip:is(:active, .ui-pressed) {
+  background: #d6e7f1 !important;
+  transform: none !important;
+}
+#industry-map .im-chart-chip[aria-pressed="true"] { font-weight: 800; }
 #industry-map .im-jumps a[aria-current="location"] {
   background: #244b65 !important;
   color: #fff !important;
