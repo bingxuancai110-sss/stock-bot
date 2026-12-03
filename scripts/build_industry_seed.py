@@ -88,6 +88,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path, help="Contains twse-roster.csv, tpex-roster.csv, twse-YYYYMMDD.json and tpex-YYYYMMDD.json")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--history-only", action="store_true",
+                        help="Write a streaming market history archive without the roster")
     args = parser.parse_args()
     source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
     mapping = ast.literal_eval(re.search(r"(?ms)^INDUSTRY_NAME_MAP = (\{.*?^\})", source)[1])
@@ -101,10 +103,18 @@ def main():
         days.append({"day": day, "benchmark": benchmark, "quotes": {**listed, **otc}})
     if not days:
         raise ValueError("no trading days were supplied")
-    result = {"days": days, "roster": roster, "roster_day": roster_day,
-              "verified_at": datetime.now(TAIPEI).isoformat()}
-    args.output.write_bytes(gzip.compress(json.dumps(
-        result, ensure_ascii=False, separators=(",", ":")).encode(), mtime=0))
+    verified_at = datetime.now(TAIPEI).isoformat()
+    with args.output.open("wb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as stream:
+        def write_row(row):
+            stream.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
+
+        if args.history_only:
+            write_row({"verified_at": verified_at})
+            for entry in reversed(days):
+                write_row(entry)
+        else:
+            write_row({"days": days, "roster": roster, "roster_day": roster_day,
+                       "verified_at": verified_at})
     print({"roster": len(roster), "coverage": [(row["day"], len(set(roster) & row["quotes"].keys()))
                                                     for row in days], "seed_bytes": args.output.stat().st_size})
 

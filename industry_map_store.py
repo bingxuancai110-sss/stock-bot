@@ -1,6 +1,7 @@
 """Compact, once-per-market close archive on the existing BOT snapshot store."""
 from base64 import b64decode, b64encode
 from datetime import date, datetime, timedelta
+import gzip
 import json
 from threading import Lock
 import time
@@ -191,9 +192,18 @@ class IndustryStore:
                     for day, markets in rows.items() if {"twse", "tpex"} <= markets.keys()
                 }
                 combined = {**{item["day"]: item for item in previous}, **combined}
+                backfill_time = None
+                backfill_latest = None
+                backfill_count = 0
                 if not previous:
                     seed = bundled_seed()
                     combined = {**{item["day"]: item for item in seed["days"]}, **combined}
+                    if len(contiguous_days(combined.items(), self.trading_day)) < 61:
+                        history, backfill_time = bundled_history(
+                            (date.today() - timedelta(days=110)).isoformat(), combined)
+                        backfill_latest = max(history, default=None)
+                        backfill_count = len(history)
+                        combined.update(history)
                     if roster is None:
                         roster, roster_day = seed["roster"], seed["roster_day"]
                     self.roster, self.roster_day = roster or {}, roster_day
@@ -215,15 +225,36 @@ class IndustryStore:
                 if updated is None and days:
                     old = self.cached[3] if self.cached and previous else None
                     seed_time = bundled_seed()["verified_at"] if not previous else None
-                    updated = old or (datetime.fromisoformat(seed_time) if seed_time else None)
+                    archived_at = backfill_time if days[-1]["day"] == backfill_latest else seed_time
+                    updated = old or (datetime.fromisoformat(archived_at) if archived_at else None)
+                if backfill_count and days:
+                    print(f"產業地圖歷史快照：補入 {backfill_count} 日，"
+                          f"有效連續 {len(days)} 日（{days[0]['day']} 至 {days[-1]['day']}）", flush=True)
                 return catalogue, days, inst, updated, roster is not None
         finally:
             self.release(conn)
+
+def bundled_history(earliest, existing):
+    """Read the one-time backfill without changing saved daily snapshots."""
+    path = DATA / "industry_official_history.jsonl.gz"
+    if not path.exists():
+        return {}, None
+    days = {}
+    with gzip.open(path, "rt", encoding="utf-8") as stream:
+        metadata = json.loads(next(stream))
+        for line in stream:
+            row = json.loads(line)
+            day = row["day"]
+            if day < earliest:
+                break
+            if day not in existing:
+                days[day] = row
+    return days, metadata["verified_at"]
+
 
 def bundled_seed():
     path = DATA / "industry_official_seed.json.gz"
     if not path.exists():
         return {"days": [], "roster": {}, "roster_day": None, "verified_at": None}
-    import gzip
     with gzip.open(path, "rt", encoding="utf-8") as stream:
         return json.load(stream)
