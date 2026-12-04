@@ -23,6 +23,7 @@ from market_quotes import quote_freshness, prefer_quote
 from taiex_reduction import ReductionAlerts, push_text as push_reduction_text, render_admin as render_reduction_admin
 from taiex_line_cards import admin_action as taiex_line_admin_action
 from product_landing import render_product_landing
+from leaderboard_view import render_member_holdings, render_strategy_details
 import math
 import struct
 import zlib
@@ -28864,7 +28865,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
 <script defer src="/static/notification-center.js?v=4"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
-<link rel="stylesheet" href="/static/app-polish.css?v=20261203-1">
+<link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
 <script defer src="/static/industry-map.js?v=11"></script>
@@ -38248,32 +38249,13 @@ def web_leaderboard(uid):
             return ('<div class="empty">這個榜還沒有資料。<br><br>'
                     '<span style="font-size:12.5px">加入後會先進入排隊觀察；'
                     '有效資料達標後才會出現正式名次。</span></div>')
-        champion_svg = '''<svg viewBox="0 0 48 48" role="img" aria-label="冠軍獎盃" xmlns="http://www.w3.org/2000/svg">
-  <path d="M14 8h20v10c0 7-4 12-10 14-6-2-10-7-10-14V8Z" fill="#C69A3A" stroke="#946A20" stroke-width="1.6"/>
-  <path d="M14 11H7v4c0 7 4 11 10 12M34 11h7v4c0 7-4 11-10 12" fill="none" stroke="#A77B2C" stroke-width="3.5" stroke-linecap="round"/>
-  <path d="M24 32v6M16 40h16" stroke="#946A20" stroke-width="3.5" stroke-linecap="round"/>
-  <path d="M24 3l2.1 4.2 4.6.7-3.3 3.2.8 4.6-4.2-2.2-4.2 2.2.8-4.6-3.3-3.2 4.6-.7L24 3Z" fill="#E4C16D"/>
-</svg>'''
         out = []
-        for i, r in enumerate(rows):
-            mine = " rank-mine" if str(r.get("user_id")) == str(uid) else ""
-            current_rank = i + 1
+        for current_rank, r in enumerate(rows, 1):
+            mine = str(r.get("user_id")) == str(uid)
             rank = f"#{current_rank}"
-            if current_rank == 1:
-                tier_class = " rank-champion"
-                honour = f'''<div class="rank-honour">
-  <span class="rank-honour-icon">{champion_svg}</span>
-  <div><b>本榜冠軍</b><small>本期排名第一・依所選期間</small></div>
-</div>'''
-            elif current_rank == 2:
-                tier_class = " rank-silver"
-                honour = ""
-            elif current_rank == 3:
-                tier_class = " rank-bronze"
-                honour = ""
-            else:
-                tier_class = ""
-                honour = ""
+            nickname = safe_html_text(r["nickname"])
+            is_bot = r.get("is_bot")
+            is_benchmark = is_bot and r.get("bot_mode") == "yaochi_00981a"
             main_v = r.get(key)
             # 某些機器人／經理人或快照在該榜單可能暫時沒有數值；
             # 排行榜頁不能因 None 與 0 比較而整頁 500。
@@ -38281,21 +38263,13 @@ def web_leaderboard(uid):
                 main_v_num = float(main_v) if main_v is not None else None
             except (TypeError, ValueError):
                 main_v_num = None
-            cls = "flat" if main_v_num == 0 else ("up" if (main_v_num is not None and main_v_num > 0) else "down")
+            return_text = f"{main_v_num:+.2f}%" if main_v_num is not None else "—"
+            cls = "flat" if main_v_num in (None, 0) else ("up" if main_v_num > 0 else "down")
             board_for_status = {"m30": "short", "ret": "long", "season_ret": "season", "month_ret": "month"}.get(key, "long")
             rank_state = status_map.get(
                 (board_for_status, str(r.get("user_id")).strip()),
                 _rank_status_from_previous(current_rank, []))
             movement = render_rank_status(rank_state)
-            # 內嵌重要樣式，避免後載入的主題 CSS 把正報酬誤染成綠色。
-            ret_inline_style = (
-                "color:#B42318 !important;background:#FEE4E2 !important;border:1px solid #F1A6A0 !important;"
-                if cls == "up" else
-                "color:#067647 !important;background:#D1FADF !important;border:1px solid #6CE9A6 !important;"
-                if cls == "down" else
-                "color:#344054 !important;background:#F2F4F7 !important;border:1px solid #D0D5DD !important;"
-            )
-
             # 三種榜各自看自己的樣本期間。
             if key == "m30":
                 span = r.get("m30_days") or 0
@@ -38349,234 +38323,29 @@ def web_leaderboard(uid):
             supporting.append(f'<span class="rank-meta-item"><em>持股</em>'
                               f'<b class="rank-meta-value">{holdings_text}</b></span>')
 
-            # 機器人：只準備明細內容，卡片本身沿用真人那一套。
-            # 先前另外寫了一份卡片 HTML，版面就跟真人不一致，
-            # 而且多維護一份沒有好處——差異只在明細裡放什麼。
-            bot_detail = None
-            if r.get("is_bot"):
-                bh = r.get("bot_holdings") or []
-                max_wt = max((x.get("weight") or 0) for x in bh) if bh else 0
-                initial_capital = float(r.get("initial_capital") or BOT_INITIAL_CAPITAL)
-                virtual_asset = r.get("virtual_asset")
-                asset_text = (f"{virtual_asset:,.0f}" if virtual_asset is not None else "尚未完成 D 方案模擬")
-                asset_ret = r.get("ret")
-                asset_ret_text = (f"{asset_ret:+.2f}%" if asset_ret is not None else "—")
-                bits = [
-                    f'<div class="bot-virtual-card">'
-                    f'<div><small>固定虛擬本金</small><b>NT$ {initial_capital:,.0f}</b></div>'
-                    f'<div><small>目前虛擬資產</small><b>NT$ {asset_text}</b></div>'
-                    f'<div><small>累積報酬</small><b class="num {"up" if (asset_ret or 0) >= 0 else "down"}">{asset_ret_text}</b></div>'
-                    f'<div><small>目前股票／現金</small><b>{float(r.get("invested_pct") or 0):.0f}% / {float(r.get("cash_pct") or 0):.0f}%</b></div>'
-                    f'</div>',
-                    f'<div class="bot-rule">'
-                    f'<b style="color:#274c77">策略實驗：D 方案</b><br>'
-                    f'{html.escape(str(r.get("bot_rule") or ""))}<br>'
-                    f'虛擬帳戶只用來把同一套報酬率換算成資產金額，不途中補資金；'
-                    f'不改變原本排行榜的報酬率口徑。<br>'
-                    f'跌幅達 {BOT_STOP_LOSS_PCT:.0f}% 即停損；5 檔時每檔 20%，6～10 檔等權配置，只有不足 5 檔時才會保留現金。<br>'
-                    f'這是機械化模擬，沒有滑價與零股限制，跟真人並列僅供對照。</div>']
-                if r.get("bot_mode") == "yaochi_00981a":
-                    etf_price = bh[0].get("etf_latest_price") if bh else None
-                    bot_detail = (
-                        '<div class="bot-rule"><b style="color:#274c77">🏆 瑤池金母｜00981A 經理人</b><br>'
-                        '以 00981A「主動統一台股增長」的實際還原後價格走勢作為對手績效線，100% 持有 ETF。<br>'
-                        '這是公開市場績效對照，不代表經理人的實際個人交易明細。'
-                        + (f'<br>最新可得價格：{float(etf_price):,.2f}' if etf_price is not None else '')
-                        + '</div>'
-                    )
-                    supporting.append('<span><em>PK 對手</em>00981A 經理人</span>')
-                    supporting.append('<span><em>策略</em>100% 持有 00981A</span>')
-                else:
-                    for x in bh:
-                        pct = x.get("pct")
-                        cls = "up" if (pct or 0) >= 0 else "down"
-                        left = int(x.get("days_left") or 0)
-                        lots_n = int(x.get("lots") or 1)
-                        wt = x.get("weight")
-                        meta = f'{lots_n} 次買進'
-                        meta += f'・還有 {left} 個交易日' if left > 0 else '・已到期'
-                        # 權重條：刻度用這批持倉的最大權重當滿格。
-                        # 不用固定刻度——實測連續上榜的標的可以到 39%，
-                        # 用 20% 當滿格會撐爆、用 100% 則所有條都很短。
-                        bar = ''
-                        if wt is not None and max_wt:
-                            bar = (f'<span class="bot-hold-bar">'
-                                   f'<i style="width:{min(100.0, wt / max_wt * 100):.1f}%">'
-                                   f'</i></span>')
-                        bits.append(
-                            f'<div class="bot-hold">'
-                            f'<span class="bot-hold-name">'
-                            f'{html.escape(str(x.get("name") or x["code"]))}'
-                            f'<small>{html.escape(str(x["code"]))}</small></span>'
-                            f'<span class="bot-hold-wt">'
-                            f'{("%.1f%%" % wt) if wt is not None else "—"}</span>'
-                            f'<span class="bot-hold-pct num {cls}">{pct:+.1f}%</span>'
-                            f'{bar}'
-                            f'<span class="bot-hold-meta">{meta}</span></div>')
-                if len(bits) > 1:
-                    bits.insert(1, '<div class="bot-hold bot-hold-head">'
-                                   '<span>標的</span><span>權重</span>'
-                                   '<span>報酬</span><span></span></div>')
-                else:
-                    bits.append('<div class="sub">目前沒有持倉（全部已到期賣出）。</div>')
-                # 不足 5 檔時，未配置的權重就是現金；直接列在持股清單底部，
-                # 不讓使用者只看到 4 檔股票卻不知道剩餘 20% 放在哪裡。
-                cash_pct = float(r.get("cash_pct") or 0.0)
-                if cash_pct > 0.05:
-                    bits.append(
-                        f'<div class="bot-cash-row">'
-                        f'<span class="bot-cash-name">現金 <small>未配置資金</small></span>'
-                        f'<span class="bot-cash-wt">{cash_pct:.1f}%</span>'
-                        f'<span class="bot-cash-note">保留現金</span>'
-                        f'</div>')
-                current_holdings_html = (f'<details class="rank-detail bot-hold-list" data-default-collapsed="1">'
-                              f'<summary>查看機器人目前持股（{len(bh)} 檔）</summary>'
-                              f'<div class="rank-detail-body"><div class="rank-detail-title">目前持股（{len(bh)} 檔）</div>{"".join(bits)}</div></details>')
-
-                hist = sim_history = r.get("bot_history") or []
-                # 歷史操作：最新賣出日 → 最舊，預設只呈現最近 5 筆；
-                # 完整紀錄再放進第二層展開，避免 80+ 筆交易擠成流水帳。
-                hist = sorted(hist, key=lambda tx: (str(tx.get("sell_date") or ""),
-                                                     str(tx.get("buy_date") or ""),
-                                                     str(tx.get("code") or "")), reverse=True)
-                def _render_history_tx(tx):
-                    hcls = "up" if (tx.get("return_pct") or 0) >= 0 else "down"
-                    bp = tx.get("buy_price")
-                    sp = tx.get("sell_price")
-                    rp = tx.get("return_pct")
-                    btxt = f'{bp:,.2f}' if isinstance(bp, (int,float)) else '—'
-                    stxt = f'{sp:,.2f}' if isinstance(sp, (int,float)) else '—'
-                    rtxt = f'{rp:+.2f}%' if isinstance(rp, (int,float)) else '—'
-                    sell_date = html.escape(str(tx.get("sell_date") or "—"))
-                    reason = html.escape(str(tx.get("exit_reason") or "—"))
-                    buy_reason = html.escape(str(tx.get("buy_reason") or "—"))
-                    buy_rank = tx.get("buy_rank")
-                    buy_score = tx.get("buy_score")
-                    buy_meta = []
-                    if buy_rank is not None:
-                        try:
-                            buy_meta.append(f"排名 #{int(buy_rank)}")
-                        except (TypeError, ValueError):
-                            pass
-                    if buy_score is not None:
-                        try:
-                            buy_meta.append(f"分數 {float(buy_score):.1f}")
-                        except (TypeError, ValueError):
-                            pass
-                    buy_meta_text = ("・".join(buy_meta)) if buy_meta else ""
-                    return (
-                        f'<div class="bot-history-timeline-item">'
-                        f'<div class="bot-history-dot" style="background:{"#D93025" if hcls == "up" else "#0B8F55" if hcls == "down" else "#8FA8C4"}"></div>'
-                        f'<div class="bot-history-left">'
-                        f'<div class="bot-history-date">{sell_date}</div>'
-                        f'<strong class="bot-history-pnl {hcls}">{rtxt}</strong>'
-                        f'<small>本筆報酬</small>'
-                        f'</div>'
-                        f'<div class="bot-history-content">'
-                        f'<div class="bot-history-row">'
-                        f'<div class="bot-history-main"><b>{html.escape(str(tx.get("name") or tx.get("code") or ""))}</b>'
-                        f'<small>{html.escape(str(tx.get("code") or ""))}</small></div>'
-                        f'<div class="bot-history-price">'
-
-                        f'<span class="bot-history-price-dates">{html.escape(str(tx.get("buy_date") or "—"))} → {sell_date}</span>'
-
-                        f'<span class="bot-history-price-values">買 {btxt} ／ 賣 {stxt}</span>'
-
-                        f'</div>' 
-                        f'<div class="bot-history-hold">持有 {int(tx.get("hold_days") or 0)} 日</div>'
-                        f'<div class="bot-history-reason">'
-                        f'<span class="bot-history-reason-buy">買入：{buy_reason}'
-                        f'{("・" + html.escape(buy_meta_text)) if buy_meta_text else ""}</span>'
-                        f'<span class="bot-history-reason {hcls}">換股／賣出：{reason}</span>'
-                        f'</div>'
-                        f'</div></div></div>')
-                recent_hist = hist[:5]
-                recent_rows = [_render_history_tx(tx) for tx in recent_hist]
-                all_rows = [_render_history_tx(tx) for tx in hist]
-                if hist:
-                    full_details = (
-                        f'<details class="bot-history-all">'
-                        f'<summary>查看全部歷史（{len(hist)} 筆）</summary>'
-                        f'<div class="bot-history-all-body">{"".join(all_rows)}</div>'
-                        f'</details>') if len(hist) > 5 else ''
-                    history_html = (f'<details class="rank-detail bot-history-list" data-default-collapsed="1">'
-                                    f'<summary>查看歷史操作（{len(hist)} 筆・含換股原因）</summary>'
-                                    f'<div class="rank-detail-body">'
-                                    f'<div class="rank-detail-title">最近 5 筆・最新賣出 → 最舊｜顯示買入與換股／賣出原因</div>'
-                                    f'<div class="bot-history-timeline">{"".join(recent_rows)}</div>'
-                                    f'{full_details}'
-                                    f'</div></details>')
-                else:
-                    history_html = (f'<details class="rank-detail bot-history-list" data-default-collapsed="1">'
-                                    f'<summary>查看歷史操作（0 筆）</summary>'
-                                    f'<div class="rank-detail-body"><div class="rank-detail-title">歷史操作（0 筆）</div><div class="sub">目前尚無已完成賣出交易；新的 D10 交易完成後會直接列在這裡。</div></div></details>')
-                bot_detail = current_holdings_html + history_html
-                if r.get("bot_mode") == "yaochi_00981a":
-                    etf_price = bh[0].get("etf_latest_price") if bh else None
-                    bot_detail = (
-                        '<div class="bot-rule"><b style="color:#274c77">🏆 瑤池金母｜00981A 經理人</b><br>'
-                        '以 00981A「主動統一台股增長」的實際還原後價格走勢作為對手績效線，100% 持有 ETF。<br>'
-                        '這是公開市場績效對照，不代表經理人的實際個人交易明細。'
-                        + (f'<br>最新可得價格：{float(etf_price):,.2f}' if etf_price is not None else '')
-                        + '</div>'
-                    )
-
-            d = r.get("detail")
-            if d:
-                detail_bits = []
-                b_ = d["biggest"]
-                # Keep the weight in its own element: a trailing text node can
-                # wrap or be clipped inside the mobile two-column detail layout.
-                biggest_name = safe_html_text(f'{b_["name"]}（{b_["code"]}）')
-                biggest_weight = float(b_.get("weight") or 0)
-                detail_bits.append(
-                    f'<span class="rank-detail-item rank-biggest-holding">'
-                    f'<em>最大持股</em><b class="rank-detail-value">{biggest_name}</b>'
-                    f'<strong class="rank-holding-weight">{biggest_weight:.0f}%</strong></span>')
-                best_two = d.get("best_two")
-                if not isinstance(best_two, list):
-                    # 相容舊快取 payload；新資料一律由 best_two 產生。
-                    best_two = d.get("best_three")
-                if not isinstance(best_two, list):
-                    best_two = [d["best"]] if d.get("best") else []
-                for best_rank, bs in enumerate(best_two[:2], 1):
-                    if not isinstance(bs, dict) or bs.get("ret") is None:
-                        continue
-                    bcls = "up" if bs["ret"] >= 0 else "down"
-                    best_name = safe_html_text(f'{bs["name"]}（{bs["code"]}）')
-                    detail_bits.append(
-                        f'<span class="rank-detail-item rank-best-holding">'
-                        f'<em>最佳 {best_rank}｜加入後報酬</em>'
-                        f'<b class="rank-detail-value">{best_name}</b>'
-                        f'<strong class="rank-detail-return {bcls}">{bs["ret"]:+.1f}%</strong></span>')
-                if d.get("top_industry"):
-                    nm, w2 = d["top_industry"]
-                    detail_bits.append(
-                        f'<span class="rank-detail-item rank-top-industry">'
-                        f'<em>最大產業</em><b class="rank-detail-value">{safe_html_text(str(nm))}</b>'
-                        f'<strong class="rank-holding-weight">{float(w2):.0f}%</strong></span>')
-                detail = (f'<details class="rank-detail"><summary>查看持股明細</summary>'
-                          f'<div class="rank-detail-body">{"".join(detail_bits)}</div></details>')
-            else:
-                detail = '<span class="rank-private">持股明細未公開</span>'
-            if bot_detail:
-                detail = bot_detail
-
+            detail = (render_strategy_details(r, BOT_INITIAL_CAPITAL, BOT_STOP_LOSS_PCT)
+                      if is_bot else render_member_holdings(r.get("detail")))
+            participant_label = ("ETF 對照" if is_benchmark else "策略機器人") if is_bot else ("我" if mine else "")
+            participant_tag = f'<small class="lb-participant">{participant_label}</small>' if participant_label else ""
             out.append(f"""
-<div class="rank-card{tier_class}{mine}">
-  {honour}
-  <div class="rank-row-main">
-    <div class="rank-primary-line">
-      <span class="rank-number">{rank}</span>
-      <span class="name">{safe_html_text(r['nickname'])}</span>
+<details class="lb-member" data-personal="{str(mine).lower()}" data-place="{current_rank}">
+  <summary class="lb-member-trigger">
+    <span class="lb-place">{rank}</span>
+    <span class="lb-name"><b>{nickname}</b>{participant_tag}</span>
+    <span class="lb-movement">{movement}</span>
+    <strong class="lb-return lb-performance {cls}">{return_text}</strong>
+    <span class="lb-chevron" aria-hidden="true"></span>
+  </summary>
+  <div class="lb-member-detail">
+    <div class="lb-detail-overview">
+      <div><span class="lb-muted">期間報酬</span><strong class="lb-performance {cls}">{return_text}</strong></div>
+      <div><span class="lb-muted">目前名次</span><strong>{rank}</strong>{movement}</div>
     </div>
-    <span class="rank-return num {cls}" style="{ret_inline_style}">{main_v:+.2f}%</span>
-    <span class="rank-movement">{movement}</span>
+    <section class="lb-detail-section"><h3>績效指標</h3><div class="lb-metrics">{''.join(supporting)}{span_html}</div></section>
+    {detail}
   </div>
-  <div class="rank-meta">{''.join(supporting)}{span_html}</div>
-  {detail}
-</div>""")
-        return f'<div class="rows rank-rows">{"".join(out)}</div>'
+</details>""")
+        return f'<div class="lb-standings"><div class="lb-columns" aria-hidden="true"><span>名次</span><span>參與者</span><span>升降</span><span>期間報酬</span></div>{"".join(out)}</div>'
 
     # 兩榜都先渲染好。資料本來就都算過了（build_leaderboard 同時回 short/long），
     # 原本卻只挑一榜輸出、切換靠 <a> 重新載入整頁——等於為了換個排序
@@ -38587,8 +38356,6 @@ def web_leaderboard(uid):
         "long": board_rows(boards["long"], "ret", rank_status_map),
         "season": board_rows(boards["season"], "season_ret", rank_status_map),
     }
-    board = board_html[active_board]
-
     situation_labels = {
         "short": "短線｜近 30 天",
         "long": "長線｜加入後累計",
@@ -38658,10 +38425,7 @@ def web_leaderboard(uid):
     leaderboard_guide_html = f'''<section class="rank-explainer" aria-label="排行榜規則說明">
   <details class="rank-explainer-details">
     <summary>
-      <span class="rank-explainer-kicker">HOW RANKING WORKS</span>
-      <span class="rank-explainer-summary-title">排行榜怎麼看？</span>
-      <span class="rank-explainer-summary-lead">先看懂期間、報酬率與排隊規則，再比較績效。</span>
-      <span class="rank-explainer-toggle">查看完整規則 <span aria-hidden="true">＋</span></span>
+      <span class="rank-explainer-summary-title">排行榜規則</span>
     </summary>
     <div class="rank-explainer-content">
       <p class="rank-explainer-lead">排名依所選榜單的期間報酬率排序；其他指標用來幫助你理解報酬背後的風險與穩定度。這不是獲利保證，也不代表未來績效。</p>
@@ -38684,7 +38448,7 @@ def web_leaderboard(uid):
   </details>
 </section>'''
     my_rank_html = f'''<section class="rank-situation">
-  <div class="rank-situation-title"><h2>🏆 我的排名戰況</h2>
+  <div class="rank-situation-title"><h2>我的排名</h2>
     <span class="rank-situation-badge" data-situation-badge="1">{situation_labels[active_board]}</span></div>
   {situation_panels}
 </section>'''
@@ -38721,18 +38485,18 @@ def web_leaderboard(uid):
     # 保留 data-board 讓 JS 知道該顯示哪一組。
     tabs = f"""
 <div class="tabs rank-tabs" id="rankTabs" role="group" aria-label="排行榜分類">
-  <button type="button" data-board="short" class="{'on' if active_board == 'short' else ''}">短線　近30天</button>
-  <button type="button" data-board="long" class="{'on' if active_board == 'long' else ''}">長線　累計</button>
-  <button type="button" data-board="season" class="{'on' if active_board == 'season' else ''}">賽季　本季</button>
+  <button type="button" data-board="short" class="{'on' if active_board == 'short' else ''}">短線 <small>近 30 天</small></button>
+  <button type="button" data-board="long" class="{'on' if active_board == 'long' else ''}">長線 <small>加入後累計</small></button>
+  <button type="button" data-board="season" class="{'on' if active_board == 'season' else ''}">賽季 <small>本季</small></button>
 </div>
 <div class="rank-switch-note" data-board-note="short" style="{' ' if active_board == 'short' else 'display:none'}">
-  短線：所有人統一比較近30天；重點看短期報酬、短期回檔、短期超額與短期穩定度。
+  比較所有人近 30 天的報酬。
 </div>
 <div class="rank-switch-note" data-board-note="long" style="{' ' if active_board == 'long' else 'display:none'}">
-  長線：從各自加入日後累計；重點看長期複利、長期最大回檔與長期穩定度。
+  比較各自加入後的累計報酬。
 </div>
 <div class="rank-switch-note" data-board-note="season" style="{' ' if active_board == 'season' else 'display:none'}">
-  賽季期間：{html.escape((all_boards.get('season_info') or leaderboard_season_info())['start'].strftime('%Y/%m/%d'))}–{html.escape((all_boards.get('season_info') or leaderboard_season_info())['end'].strftime('%Y/%m/%d'))}；本季重新計算，不納入本季開始前的歷史績效。
+  賽季期間：{html.escape((all_boards.get('season_info') or leaderboard_season_info())['start'].strftime('%Y/%m/%d'))}–{html.escape((all_boards.get('season_info') or leaderboard_season_info())['end'].strftime('%Y/%m/%d'))}
 </div>
 """
 
@@ -40495,10 +40259,18 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 
     body = f"""
 {f'<div class="msg">{msg}</div>' if msg else ''}
-{settlement_html}
-{leaderboard_guide_html}
-{my_rank_html}
-{tabs}
+<link rel="stylesheet" href="/static/leaderboard.css?v=1">
+<div id="leaderboard-page">
+<header class="lb-controls">
+  {tabs}
+  <div class="lb-source"><span>資料日 <b>{html.escape(leaderboard_data_date)}</b></span><span>{leaderboard_source}</span></div>
+</header>
+<details class="lb-personal">
+  <summary>我的排名 <span class="lb-chevron" aria-hidden="true"></span></summary>
+  {my_rank_html}
+</details>
+<section class="lb-section" aria-labelledby="lb-standings-title">
+<h2 id="lb-standings-title">榜單名次</h2>
 <div class="rank-list-caption" data-board-caption="short"
      style="{'' if is_short else 'display:none'}">
   <span>{len(boards["short"])} 位顯示中・依報酬排序</span></div>
@@ -40508,16 +40280,12 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 <div class="rank-list-caption" data-board-caption="season"
      style="{'' if active_board == 'season' else 'display:none'}">
   <span>{len(boards["season"])} 位顯示中・依本季報酬排序</span></div>
-<div class="rank-source-note">資料來源：{leaderboard_source}・資料日：{html.escape(leaderboard_data_date)}</div>
-<div class="mode-note">個股與 ETF 持股都納入會員整體績效；ETF 只計入實際價格／市值變化，不套用個股營收、PE 或法人評分。</div>
 <div data-board-panel="short" style="{' ' if active_board == 'short' else 'display:none'}">{board_html["short"]}</div>
 <div data-board-panel="long" style="{' ' if active_board == 'long' else 'display:none'}">{board_html["long"]}</div>
 <div data-board-panel="season" style="{' ' if active_board == 'season' else 'display:none'}">{board_html["season"]}</div>
-{waiting_html}
-{join_top_html}
-
-<div class="section-head"><h2>走勢比較</h2>
-  <span class="section-note">短期與長期分開看</span></div>
+</section>
+<section class="lb-section">
+<h2>走勢比較</h2>
 <div class="callout rank-chart-panel" data-rank-chart="short" style="padding:14px 15px 8px;{' ' if active_board == 'short' else 'display:none'}">
   <div style="font-weight:800;font-size:15px;margin-bottom:4px">短期｜近30天</div>
   <div class="sub" style="margin-bottom:10px">所有人從相同的30天區間重新歸零比較。</div>
@@ -40534,9 +40302,26 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   {season_chart}
 </div>
 
+</section>
 {history_html}
-
+{settlement_html}
+{waiting_html}
+{join_top_html}
 {settings_html}
+{leaderboard_guide_html}
+
+<dialog class="lb-sheet" aria-labelledby="lb-sheet-title">
+  <header class="lb-sheet-header">
+    <div><span class="lb-muted" data-lb-context></span><h2 id="lb-sheet-title"></h2></div>
+    <form method="dialog"><button type="submit" autofocus aria-label="關閉明細">完成</button></form>
+  </header>
+  <nav class="lb-sheet-jumps" aria-label="機器人明細" hidden>
+    <button type="button" data-lb-jump=".lb-detail-overview">概況</button>
+    <button type="button" data-lb-jump=".lb-holdings-section">持股</button>
+    <button type="button" data-lb-jump=".lb-history">歷史</button>
+  </nav>
+  <div class="lb-sheet-body"></div>
+</dialog>
 
 <script>
 (function () {{
@@ -40584,6 +40369,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   }});
 }})();
 </script>
+<script src="/static/leaderboard.js?v=1"></script>
 
 {history_assets}
 <details class="disclosure leaderboard-method"><summary>這些數字怎麼來的</summary>
@@ -40611,7 +40397,8 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   ・排行榜是給自己一個參照，不是比賽。看別人的數字之前，
     先確認自己的操作有沒有理由。</span>
 </div>
-</details>"""
+</details>
+</div>"""
     body += """<style id="app-native-board-v1">
 /* Make the leaderboard scan like one ranked list, while retaining all expanded detail. */
 body #app-page-content .legend .leaderboard-chart-toggle{appearance:none!important;display:inline-flex!important;align-items:center!important;gap:5px!important;margin:0!important;padding:4px 6px!important;border:1px solid transparent!important;border-radius:8px!important;background:transparent!important;color:inherit!important;font:inherit!important;font-size:10px!important;line-height:1.3!important;cursor:pointer!important;-webkit-tap-highlight-color:transparent!important}
