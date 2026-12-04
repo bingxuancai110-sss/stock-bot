@@ -581,6 +581,10 @@ html body#stockbot-app #stockbot-shell > .wrap > .app-header > .app-header-actio
 .app-header-actions a:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
 .app-notice-link .app-notice-dot{position:absolute;top:8px;right:7px;width:9px;height:9px;
   border-radius:50%;background:#d02139;box-shadow:0 0 0 2px var(--ui-surface,#fff);pointer-events:none}
+.app-notice-link .app-notice-dot[data-notice-count]{
+  top:3px;right:4px;width:auto;min-width:16px;height:16px;padding:0 3px;border-radius:9px;
+  display:grid;place-items:center;color:#fff;font-size:9px;font-weight:850;line-height:1;
+}
 .app-notice-link .app-notice-dot[hidden]{display:none!important}
 """
 

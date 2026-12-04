@@ -48,6 +48,8 @@
   function pickRotation(root, value) {
     const expanded = root.querySelector('[data-im-trail-toggle][aria-expanded="true"]');
     if (expanded) setTrail(root, expanded, false);
+    root.classList.remove("im-moving");
+    root.querySelectorAll(".im-day-animation").forEach(item => item.remove());
     root.classList.toggle("has-pick", value !== "");
     root.dataset.imSelected = value;
     root.querySelectorAll("button[data-im-pick]").forEach((button) => {
@@ -60,6 +62,54 @@
       reading.hidden = reading.dataset.imReading !== value;
     });
     root.querySelector("[data-im-hint]").hidden = value !== "";
+  }
+  let rotationFrame = 0;
+  function animateRotation(root, value) {
+    cancelAnimationFrame(rotationFrame);
+    root.querySelectorAll(".im-day-animation").forEach(item => item.remove());
+    if (reduceMotion.matches) return;
+    const series = Array.from(root.querySelectorAll("[data-im-from-x]"))
+      .find(item => item.dataset.imSeries === value);
+    if (!series) return;
+    const dot = series.querySelector(".im-current-dot");
+    const x = Number(dot.getAttribute("cx"));
+    const y = Number(dot.getAttribute("cy"));
+    const fromX = Number(series.dataset.imFromX);
+    const fromY = Number(series.dataset.imFromY);
+    if (Math.hypot(x - fromX, y - fromY) < 1) return;
+
+    const make = tag => document.createElementNS("http://www.w3.org/2000/svg", tag);
+    const group = make("g"), line = make("line"), moving = make("circle");
+    group.setAttribute("class", "im-day-animation");
+    group.setAttribute("aria-hidden", "true");
+    line.setAttribute("x1", fromX);
+    line.setAttribute("y1", fromY);
+    moving.setAttribute("r", "5.5");
+    group.append(line, moving);
+    series.append(group);
+    root.classList.add("im-moving");
+
+    function step(time, start) {
+      if (!group.isConnected) return;
+      const progress = Math.min(1, (time - start) / 450);
+      const eased = 1 - (1 - progress) ** 3;
+      const px = fromX + (x - fromX) * eased;
+      const py = fromY + (y - fromY) * eased;
+      line.setAttribute("x2", px);
+      line.setAttribute("y2", py);
+      moving.setAttribute("cx", px);
+      moving.setAttribute("cy", py);
+      if (progress < 1) rotationFrame = requestAnimationFrame(next => step(next, start));
+      else {
+        root.classList.remove("im-moving");
+        if (series.dataset.imCrossed === "true" && moving.animate) {
+          const pulse = moving.animate([{strokeWidth:7,opacity:.5},{strokeWidth:2,opacity:1}],
+            {duration:390,easing:"ease-out"});
+          pulse.finished.then(() => moving.remove(), () => moving.remove());
+        } else moving.remove();
+      }
+    }
+    step(performance.now(), performance.now());
   }
   function setTrail(root, button, visible) {
     root.classList.toggle("shows-trail", visible);
@@ -107,7 +157,9 @@
     if (target) {
       const root = target.closest("[data-im-rotation]");
       const value = target.dataset.imPick;
-      pickRotation(root, root.dataset.imSelected === value ? "" : value);
+      const next = root.dataset.imSelected === value ? "" : value;
+      pickRotation(root, next);
+      if (next) animateRotation(root, next);
       return;
     }
     const svg = event.target.closest("svg.im-history-plot");
@@ -132,6 +184,47 @@
   let scrollObserver = null;
   let pendingTile = "";
   let viewFrame = 0;
+  let heatTransition;
+  function heatTiles(board) {
+    const grid = board?.querySelector(".im-grid");
+    if (!grid) return new Map();
+    const base = grid.getBoundingClientRect();
+    return new Map(Array.from(grid.querySelectorAll(".im-tile[data-im-key]"), tile => {
+      const rect = tile.getBoundingClientRect();
+      return [tile.dataset.imKey, {tile, x:rect.left - base.left, y:rect.top - base.top,
+        color:getComputedStyle(tile).backgroundColor}];
+    }));
+  }
+  document.addEventListener("submit", event => {
+    const form = event.target.closest("#industry-map .im-controls:not(.im-detail-controls)");
+    const board = document.querySelector("#industry-map [data-im-window]");
+    if (!form || !board || typeof window.stockBotSwitchPage !== "function") return;
+    const target = new URL(form.action);
+    target.search = new URLSearchParams(new FormData(form));
+    const days = target.searchParams.get("days");
+    if (days === board.dataset.imWindow) return;
+    heatTransition = {days, tiles:reduceMotion.matches ? new Map() : heatTiles(board), expires:Date.now() + 60000};
+    event.preventDefault();
+    window.stockBotSwitchPage(target.href, true);
+  }, true);
+
+  function animateHeat(board) {
+    const pending = heatTransition;
+    heatTransition = null;
+    if (!pending || !board || pending.days !== board.dataset.imWindow ||
+        pending.expires < Date.now() || reduceMotion.matches) return;
+    for (const [key, next] of heatTiles(board)) {
+      const previous = pending.tiles.get(key);
+      if (!previous || !next.tile.animate) continue;
+      const x = previous.x - next.x, y = previous.y - next.y;
+      if (!x && !y && previous.color === next.color) continue;
+      next.tile.animate([
+        {transform:"translate(" + x + "px," + y + "px)", backgroundColor:previous.color},
+        {transform:"translate(0,0)", backgroundColor:next.color},
+      ], {duration:310,easing:"cubic-bezier(.2,.75,.25,1)"});
+    }
+  }
+
   function boards() {
     try {
       const saved = JSON.parse(sessionStorage.getItem(boardStorageKey) || "{}");
@@ -210,6 +303,7 @@
         window.scrollTo({top: Math.max(0, saved.scroll), behavior: "instant"});
       }
       revealOnScroll(root);
+      animateHeat(board);
     });
   }
   document.addEventListener("click", (event) => {

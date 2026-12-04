@@ -642,3 +642,9 @@
   .im-daily-rotation .im-rotation-callouts { grid-template-columns: 1fr; }
   .im-daily-rotation .im-rotation-callouts li { grid-template-columns: 4em minmax(0, 1fr) auto; }
 }
+
+#industry-map .im-day-animation { pointer-events:none }
+#industry-map .im-moving .im-rotation-group.is-active .im-current-dot { opacity:0 }
+#industry-map .im-day-animation line { stroke:var(--point); stroke-width:2; stroke-linecap:round }
+#industry-map .im-day-animation circle { fill:var(--point); stroke:var(--im-paper); stroke-width:1.8 }
+#industry-map .im-day-move { grid-column:1/-1; font-weight:750 }

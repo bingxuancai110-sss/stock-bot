@@ -20,15 +20,25 @@
       temporarySeen = seen;
       try { localStorage.setItem(key, JSON.stringify(seen)); } catch (_) {}
     }
-    const unread = ids.some(id => !seen.includes(id));
+    const seenIds = new Set(seen);
+    const unreadCount = ids.reduce((count, id) => count + Number(!seenIds.has(id)), 0);
+    const unread = unreadCount > 0;
+    const oldCount = dot.dataset.noticeCount;
+    dot.dataset.noticeCount = String(unreadCount);
+    dot.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
     dot.hidden = !unread;
-    bell.setAttribute('aria-label', unread ? '通知台，有未讀通知' : '通知台');
+    bell.setAttribute('aria-label', unread ? '通知台，' + unreadCount + ' 筆未讀通知' : '通知台');
+    if (unread && oldCount !== dot.dataset.noticeCount && dot.animate &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      dot.animate([{transform:'scale(.7)',opacity:.6},{transform:'scale(1.12)'},{transform:'scale(1)',opacity:1}],
+        {duration:260,easing:'ease-out'});
+    }
     const center = document.querySelector('#app-page-content .notice-center[data-notice-ids]');
     if (center) {
       const panels = Array.from(center.querySelectorAll('[data-notice-panel]'));
       center.querySelectorAll('[data-notice-tab]').forEach(tab => {
         const panel = panels.find(item => item.dataset.noticePanel === tab.dataset.noticeTab);
-        tab.dataset.unread = String(panel && fromElement(panel).some(id => !seen.includes(id)));
+        tab.dataset.unread = String(panel && fromElement(panel).some(id => !seenIds.has(id)));
       });
       const mark = center.querySelector('.notice-mark-all');
       if (mark) mark.hidden = !unread;

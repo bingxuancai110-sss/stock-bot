@@ -200,7 +200,13 @@ def rotation_chart(series):
                 '<small>圖上編號依日期排列，最大編號是最新位置。缺資料時斷線。</small>'
                 '<ol>' + "".join(date_steps) + '</ol></div>')
         x, y = point(current)
-        marks.append(f'<g class="im-rotation-group {region}" data-im-series="{i}">'
+        previous = trail[-2] if len(trail) > 1 else None
+        movement = ""
+        if previous and previous["momentum"] is not None:
+            px, py = point(previous)
+            movement = (f' data-im-from-x="{px:.2f}" data-im-from-y="{py:.2f}"'
+                        f' data-im-crossed="{str(previous["quadrant"] != current["quadrant"]).lower()}"')
+        marks.append(f'<g class="im-rotation-group {region}" data-im-series="{i}"{movement}>'
                      f'<g class="im-trail">{paths}</g>'
                      f'<circle class="im-rotation-hit" data-im-pick="{i}" cx="{x:.2f}" cy="{y:.2f}" r="13">'
                      f'<title>{escape(name)} · {current["quadrant"]}</title></circle>'
@@ -213,7 +219,10 @@ def rotation_chart(series):
                          f'<strong>{escape(name)}</strong></div><div><small>相對大盤</small>'
                          f'<b>{pct(current["relative"], "")}<span> 百分點</span></b></div><div><small>較前一交易日</small>'
                          f'<b>{pct(current["momentum"], "")}<span> 百分點</span></b></div>'
-                         f'<a href="{escape(link)}" data-app-nav="1">看族群 ›</a>{history}</div>')
+                         f'<a href="{escape(link)}" data-app-nav="1">看族群 ›</a>'
+                         + (f'<small class="im-day-move">{escape(previous["day"][5:])} {previous["quadrant"]} → '
+                            f'{escape(current["day"][5:])} {current["quadrant"]}</small>' if movement else "")
+                         + f'{history}</div>')
 
     grid = []
     for step in (-1, -.5, 0, .5, 1):
@@ -430,7 +439,7 @@ def home(catalogue, days, options, page, rank_page=1):
     rank_list = f'<ol class="im-concept-list" start="{offset + 1}">{"".join(rows)}</ol>' if rows else empty
     jumps = "".join(f'<a href="#im-{key}">{label}</a>' for key, label in BOARD_VIEWS.items())
     return (
-        f'<div class="im-market-board" data-im-board="{board_url}">'
+        f'<div class="im-market-board" data-im-board="{board_url}" data-im-window="{options["window"]}">'
         f'<nav class="im-jumps im-board-tabs" aria-label="跳至產業地圖區塊">{jumps}</nav>'
         '<section id="im-heat" class="im-section"><header><div>'
         f'<h2 tabindex="-1">市場熱力圖</h2><small>{len(groups)} 個族群</small></div>'
@@ -798,7 +807,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
                 '<strong>概念強弱</strong></a></nav>')
     rotation_summary = daily_rotation_section(catalogue, days) if not key and not strength else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=22">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=23">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{rotation_summary}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'

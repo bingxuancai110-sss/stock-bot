@@ -411,3 +411,16 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #rankTab
 html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #rankTabs button.on{background:var(--app-art-hero)!important;color:var(--app-art-on-hero)!important;box-shadow:none!important}
 html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #rankTabs button.on,html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #rankTabs button.on *{-webkit-text-fill-color:var(--app-art-on-hero)!important}
 @media(max-width:360px){html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #hv2 .home-impact-card{padding:12px!important}.home-market-stamp{font-size:10px}}
+
+/* Route and saved-snapshot feedback. No animation changes document layout. */
+.app-notice-exit{position:fixed;inset:0;z-index:22;overflow:hidden;pointer-events:none;background:var(--sb-app-surface,#f5f7f8)}
+html body#stockbot-app #app-page-content #wb-radar-arrivals:not([hidden]){
+  position:fixed;top:96px;left:0;right:0;margin-inline:auto;width:max-content;transform:none!important;z-index:20;
+  min-height:44px;max-width:calc(100vw - 32px);padding:8px 14px;
+  border:1px solid #95b5c9;border-radius:18px;background:#e9f4fa;color:#173e54;
+  box-shadow:0 5px 18px #173e5424;white-space:nowrap;font-weight:800
+}
+#wb-radar-arrivals[hidden]{display:none!important}
+#stockbot-workbench .wb-radar-reason{
+  display:block;font-size:12px;line-height:1.4;color:#204e66;font-weight:800
+}

@@ -25,7 +25,47 @@
     node.dataset.homeOriginal=text;
     node.textContent=window.__stockbotHomePrivacyMasked===true?'******':text;
   }
-  function redraw(stocks,names={}){
+  const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const cashAnimations=new WeakMap();
+  function arcState(slice){
+    return {strokeDasharray:slice.getAttribute('stroke-dasharray'),
+      strokeDashoffset:slice.getAttribute('stroke-dashoffset')};
+  }
+  function animateAllocation(box, previous, circumference){
+    cashAnimations.get(box)?.forEach(animation=>animation.cancel());
+    if(reduceMotion.matches)return;
+    const animations=[];
+    const svg=box.querySelector('svg');
+    const slices=Array.from(svg.querySelectorAll('[data-allocation-code]'));
+    const keyframes={duration:390,easing:'cubic-bezier(.2,.75,.25,1)'};
+    for(const slice of slices){
+      const next=arcState(slice);
+      const old=previous.get(slice.dataset.allocationCode)?.arc||
+        {strokeDasharray:'0 '+circumference,strokeDashoffset:next.strokeDashoffset};
+      if(slice.animate&&(next.strokeDasharray!==old.strokeDasharray||next.strokeDashoffset!==old.strokeDashoffset)){
+        animations.push(slice.animate([old,next],keyframes));
+      }
+    }
+    const cash=slices.find(slice=>slice.dataset.allocationCode==='cash');
+    const oldCash=previous.get('cash');
+    if(cash?.animate){
+      animations.push(cash.animate([{strokeWidth:14},{strokeWidth:18,offset:.58},{strokeWidth:14}],
+        {duration:510,easing:'ease-out'}));
+    }else if(oldCash?.slice.animate){
+      const ghost=oldCash.slice;
+      ghost.removeAttribute('data-allocation-code');
+      ghost.removeAttribute('tabindex');
+      ghost.removeAttribute('role');
+      ghost.setAttribute('aria-hidden','true');
+      ghost.style.pointerEvents='none';
+      svg.insertBefore(ghost,svg.lastElementChild);
+      const fade=ghost.animate([oldCash.arc,{strokeDasharray:'0 '+circumference,opacity:0}],keyframes);
+      fade.finished.then(()=>ghost.remove(),()=>ghost.remove());
+      animations.push(fade);
+    }
+    cashAnimations.set(box,animations);
+  }
+  function redraw(stocks,names={},cashChanged=false){
     const existing=document.querySelector('.position-allocation');
     if(existing?.dataset.allocationCash==='')return;
     const items=stocks.filter(item=>Number(item.value)>0);
@@ -34,10 +74,18 @@
     if(!existing&&!items.length)return;
     items.sort((a,b)=>b.value-a.value);
     const total=items.reduce((value,item)=>value+Number(item.value),0);
+    const oldSlices=Array.from(existing?.querySelectorAll('svg [data-allocation-code]')||[]);
+    const previous=cashChanged?new Map(oldSlices.map(slice=>[slice.dataset.allocationCode,{
+      slice,arc:arcState(slice),
+    }])):null;
+    const weights=new Map(items.map(item=>[item.code,item]));
+    const geometry=Array.from(new Set([...oldSlices.map(slice=>slice.dataset.allocationCode),...weights.keys()]))
+      .filter(code=>weights.has(code));
     const box=ensureAllocation(items,names),svg=box.querySelector('svg');
     const legend=box.querySelector('.position-allocation-legend'),circumference=2*Math.PI*40;
     let offset=0;
-    for(const item of items){
+    for(const code of geometry){
+      const item=weights.get(code);
       const selector=CSS.escape(item.code);
       const button=legend.querySelector('[data-allocation-select="'+selector+'"]');
       const slice=svg.querySelector('[data-allocation-code="'+selector+'"]');
@@ -45,13 +93,14 @@
       button.dataset.allocationWeight=weight;
       button.dataset.allocationValue=item.value;
       setPrivate(button.querySelector('b'),money(weight,1)+'%');
-      legend.append(button);
       slice.setAttribute('aria-label',button.dataset.allocationName+'，權重 '+money(weight,1)+'%');
       slice.setAttribute('stroke-dasharray',arc+' '+circumference);
       slice.setAttribute('stroke-dashoffset',-offset);
       svg.insertBefore(slice,svg.lastElementChild);
       offset+=arc;
     }
+    for(const item of items) legend.append(legend.querySelector('[data-allocation-select="'+CSS.escape(item.code)+'"]'));
+    if(previous)animateAllocation(box,previous,circumference);
     const selected=legend.querySelector('[aria-pressed=true]');
     const title=box.querySelector('[data-allocation-center-title]');
     if(title)title.textContent=selected?.dataset.allocationName||'總資產';
@@ -99,16 +148,25 @@
       document.dispatchEvent(new CustomEvent('stockbot:positionschanged'));
       if(!form.isConnected)return;
       const box=form.closest('.position-allocation');
+      const oldWeight=Number(box.querySelector('[data-allocation-select="cash"]')?.dataset.allocationWeight||0);
+      const cashChanged=Number(box.dataset.allocationCash)!==Number(data.cash);
       input.value=data.cash;
       box.dataset.allocationCash=data.cash;
+      status.textContent='已儲存';
       setPrivate(box.querySelector('[data-position-cash-balance]'),assetValue(data.cash));
       if(box.dataset.allocationReady==='true'){
         const stocks=Array.from(box.querySelectorAll('.allocation-item')).filter(item=>item.dataset.allocationSelect!=='cash')
           .map(item=>({code:item.dataset.allocationSelect,value:Number(item.dataset.allocationValue)}));
-        redraw(stocks);
+        redraw(stocks,{},cashChanged);
         box.querySelector('[data-allocation-reset]')?.click();
+        const newWeight=Number(box.querySelector('[data-allocation-select="cash"]')?.dataset.allocationWeight||0);
+        if(money(oldWeight,1)!==money(newWeight,1)){
+          const weights=document.createElement('span');
+          weights.setAttribute('data-home-sensitive','');
+          setPrivate(weights,money(oldWeight,1)+'% → '+money(newWeight,1)+'%');
+          status.append(' · 現金 ',weights);
+        }
       }
-      status.textContent='已儲存';
     }catch(error){
       status.textContent='暫時無法確認儲存，金額已保留，可以再試一次。';
     }finally{
