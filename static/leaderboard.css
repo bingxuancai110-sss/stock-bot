@@ -26,7 +26,7 @@
 
 html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #leaderboard-page #rankTabs {
   display: grid !important;
-  grid-template-columns: repeat(3,minmax(0,1fr)) !important;
+  grid-template-columns: repeat(4,minmax(0,1fr)) !important;
   gap: 4px !important;
   margin: 0 !important;
   padding: 4px !important;
@@ -451,3 +451,29 @@ html body#stockbot-app #app-page-content #leaderboard-page > :is(.leaderboard-hi
   color: var(--lb-muted);
 }
 #app-page-content #leaderboard-page .rank-explainer-details[open]>summary::after { content: "－"; }
+
+
+#app-page-content #leaderboard-page .lb-member[data-personal="true"] {
+  background: color-mix(in srgb, var(--lb-accent) 8%, var(--lb-surface)) !important;
+  box-shadow: inset 2px 0 var(--lb-accent) !important;
+}
+#app-page-content #leaderboard-page .lb-member.lb-rising {
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(105deg,
+    color-mix(in srgb, var(--lb-accent) 18%, var(--lb-surface)), var(--lb-surface)) !important;
+  box-shadow: inset 3px 0 var(--lb-accent), 0 6px 18px #0f273228 !important;
+}
+#leaderboard-page .lb-rise-label {
+  position: absolute;
+  inset: -11px 14px auto auto;
+  pointer-events: none;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: var(--lb-accent);
+  color: var(--app-art-on-hero, #fff);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

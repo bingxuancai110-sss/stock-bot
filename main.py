@@ -8797,6 +8797,8 @@ def save_leaderboard_rank_snapshots(snapshot_date=None):
         pass
     full_value = build_leaderboard(top_n=100, days=365, force_rebuild=True)
     boards, (series_map, market) = full_value
+    month_rows, _ = _build_current_month_board(boards, series_map, market, today=snapshot_date)
+    boards = {**boards, "month": month_rows}
     rows = []
     for board_name in ("short", "long", "season", "month"):
         for rank, row in enumerate(boards.get(board_name, []), start=1):
@@ -8899,6 +8901,7 @@ def get_rank_status_map(rank_inputs):
     boards = sorted({board for board, _user_id, _rank in inputs})
     conn = get_db_connection()
     previous_map = defaultdict(list)
+    today = taiwan_today()
     try:
         cur = conn.cursor()
         cur.execute('''
@@ -8912,10 +8915,12 @@ def get_rank_status_map(rank_inputs):
                 WHERE board = ANY(%s)
                   AND user_id = ANY(%s)
                   AND snapshot_date < %s
+                  AND (board <> 'month' OR snapshot_date >= %s)
+                  AND (board <> 'season' OR snapshot_date >= %s)
             ) ranked
             WHERE rn <= 8
             ORDER BY board, user_id, rn
-        ''', (boards, user_ids, taiwan_today()))
+        ''', (boards, user_ids, today, today.replace(day=1), leaderboard_season_info(today)['start']))
         for board, user_id, rank in cur.fetchall():
             previous_map[(str(board), str(user_id).strip())].append(rank)
         cur.close()
@@ -37598,8 +37603,9 @@ def leaderboard_month_info(today=None):
     end = date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
     return {"id": f"{today.year}-{today.month:02d}", "label": f"{today.year}/{today.month:02d} 月榜", "start": start, "end": end}
 
-def _build_current_month_board(base_boards, series_map, market):
-    info = leaderboard_month_info(); start = info["start"]; unique = {}
+def _build_current_month_board(base_boards, series_map, market, today=None):
+    today = today or taiwan_today()
+    info = leaderboard_month_info(today); start = info["start"]; unique = {}
     for bn in ("long", "short", "season", "waiting"):
         for r in (base_boards.get(bn) or []):
             uid=str(r.get("user_id") or "").strip()
@@ -37608,7 +37614,7 @@ def _build_current_month_board(base_boards, series_map, market):
         pts=[]
         for d,v in (curve or []):
             dd=_leaderboard_date(d)
-            if dd is not None and v is not None: pts.append((dd,float(v)))
+            if dd is not None and dd <= today and v is not None: pts.append((dd,float(v)))
         pts.sort(); inside=[x for x in pts if x[0]>=start]; before=[x for x in pts if x[0]<start]
         if not inside: return None,0
         base=before[-1][1] if before else inside[0][1]; end=inside[-1][1]
@@ -38114,25 +38120,18 @@ def web_leaderboard(uid):
             settlement_html = '''<section class="settlement-wrap">
   <div class="settlement-kicker">TODAY · SETTLEMENT</div>
   <h2>🏁 今日結算成績單</h2>
-  <p>今天是本期最後一個有效交易日。月榜只在結算成績單與歷史中保存；平時排行榜只保留「短線／長線／賽季」三種口徑。結算完成後，這一期會自動封存到「更多 → 排行榜歷史」。</p>
+  <p>今天是本期最後一個有效交易日。本月及本季成績將依各自的結算日封存。結算完成後，這一期會自動封存到「更多 → 排行榜歷史」。</p>
   ''' + ''.join(_cards) + '''
 </section>'''
     rank_inputs = []
-    for board_name in ("short", "long", "season"):
+    for board_name in ("short", "long", "season", "month"):
         for current_rank, row in enumerate(boards.get(board_name, []), 1):
             rank_inputs.append((board_name, row.get("user_id"), current_rank))
     rank_status_map = get_rank_status_map(rank_inputs)
     rank_status_done = time.monotonic()
     view = request.args.get("board", "short")
-    active_board = view if view in ("short", "long", "season") else "short"
+    active_board = view if view in ("short", "long", "season", "month") else "short"
     is_short = active_board == "short"
-    is_long = active_board == "long"
-    active_key = {"short": "m30", "long": "ret", "season": "season_ret", "month": "month_ret"}[active_board]
-    active_label = {
-        "short": "短線｜近 30 天",
-        "long": "長線｜加入後累計",
-        "season": f"賽季｜{(all_boards.get('season_info') or leaderboard_season_info()).get('label', '本季')}",
-    }[active_board]
 
     # ── 參加／退出 ──
     waiting_user_ids = {str(r.get("user_id")) for r in (boards.get("waiting") or [])}
@@ -38270,13 +38269,16 @@ def web_leaderboard(uid):
                 (board_for_status, str(r.get("user_id")).strip()),
                 _rank_status_from_previous(current_rank, []))
             movement = render_rank_status(rank_state)
-            # 三種榜各自看自己的樣本期間。
+            previous = rank_state.get("previous")
+            rise_attr = (f' data-lb-previous="{previous}"'
+                         if mine and isinstance(previous, int) and previous > current_rank else "")
+            # 各榜獨立顯示自己的有效樣本。
             if key == "m30":
                 span = r.get("m30_days") or 0
             elif key == "ret":
                 span = r.get("days") or 0
             else:
-                span = r.get("season_days") or 0
+                span = r.get("month_days" if key == "month_ret" else "season_days") or 0
             sample_note = '<small>樣本偏少・參考排名</small>' if span < 10 else ''
             span_html = (f'<span class="rank-meta-item rank-meta-sample">'
                          f'<em>有效樣本</em><b class="rank-meta-value">{span} 天{sample_note}</b></span>')
@@ -38328,7 +38330,7 @@ def web_leaderboard(uid):
             participant_label = ("ETF 對照" if is_benchmark else "策略機器人") if is_bot else ("我" if mine else "")
             participant_tag = f'<small class="lb-participant">{participant_label}</small>' if participant_label else ""
             out.append(f"""
-<details class="lb-member" data-personal="{str(mine).lower()}" data-place="{current_rank}">
+<details class="lb-member" data-personal="{str(mine).lower()}" data-place="{current_rank}"{rise_attr}>
   <summary class="lb-member-trigger">
     <span class="lb-place">{rank}</span>
     <span class="lb-name"><b>{nickname}</b>{participant_tag}</span>
@@ -38355,8 +38357,10 @@ def web_leaderboard(uid):
         "short": board_rows(boards["short"], "m30", rank_status_map),
         "long": board_rows(boards["long"], "ret", rank_status_map),
         "season": board_rows(boards["season"], "season_ret", rank_status_map),
+        "month": board_rows(boards["month"], "month_ret", rank_status_map),
     }
     situation_labels = {
+        "month": "月榜｜本月",
         "short": "短線｜近 30 天",
         "long": "長線｜加入後累計",
         "season": f"賽季｜{(all_boards.get('season_info') or leaderboard_season_info()).get('label', '本季')}",
@@ -38421,7 +38425,7 @@ def web_leaderboard(uid):
   </div>
 </div>'''
 
-    situation_panels = "".join(render_situation_panel(name) for name in ("short", "long", "season"))
+    situation_panels = "".join(render_situation_panel(name) for name in ("short", "long", "season", "month"))
     leaderboard_guide_html = f'''<section class="rank-explainer" aria-label="排行榜規則說明">
   <details class="rank-explainer-details">
     <summary>
@@ -38488,7 +38492,9 @@ def web_leaderboard(uid):
   <button type="button" data-board="short" class="{'on' if active_board == 'short' else ''}">短線 <small>近 30 天</small></button>
   <button type="button" data-board="long" class="{'on' if active_board == 'long' else ''}">長線 <small>加入後累計</small></button>
   <button type="button" data-board="season" class="{'on' if active_board == 'season' else ''}">賽季 <small>本季</small></button>
+  <button type="button" data-board="month" class="{'on' if active_board == 'month' else ''}">月榜 <small>本月</small></button>
 </div>
+<div class="rank-switch-note" data-board-note="month" style="{' ' if active_board == 'month' else 'display:none'}">比較本月累計報酬。</div>
 <div class="rank-switch-note" data-board-note="short" style="{' ' if active_board == 'short' else 'display:none'}">
   比較所有人近 30 天的報酬。
 </div>
@@ -38518,6 +38524,10 @@ def web_leaderboard(uid):
     season_chart = render_leaderboard_chart(
         series_map, market, season_chart_keys, highlight_key=my_curve_key,
         days_window=None, start_date=season_start)
+
+    month_chart = render_leaderboard_chart(
+        series_map, market, [str(r["user_id"]) for r in boards["month"]][:5],
+        highlight_key=my_curve_key, start_date=month_info["start"])
 
     history_assets = """<style>
 .settlement-wrap{margin:0 0 18px;padding:16px;border:1px solid #d8c28d;border-radius:20px;background:linear-gradient(145deg,#fff8dd,#fffdf7);box-shadow:0 8px 22px rgba(120,95,35,.08)}
@@ -40259,7 +40269,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 
     body = f"""
 {f'<div class="msg">{msg}</div>' if msg else ''}
-<link rel="stylesheet" href="/static/leaderboard.css?v=1">
+<link rel="stylesheet" href="/static/leaderboard.css?v=2">
 <div id="leaderboard-page">
 <header class="lb-controls">
   {tabs}
@@ -40283,6 +40293,9 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 <div data-board-panel="short" style="{' ' if active_board == 'short' else 'display:none'}">{board_html["short"]}</div>
 <div data-board-panel="long" style="{' ' if active_board == 'long' else 'display:none'}">{board_html["long"]}</div>
 <div data-board-panel="season" style="{' ' if active_board == 'season' else 'display:none'}">{board_html["season"]}</div>
+<div class="rank-list-caption" data-board-caption="month" style="{'' if active_board == 'month' else 'display:none'}">
+  <span>{len(boards["month"])} 位顯示中・依本月報酬排序</span></div>
+<div data-board-panel="month" style="{' ' if active_board == 'month' else 'display:none'}">{board_html["month"]}</div>
 </section>
 <section class="lb-section">
 <h2>走勢比較</h2>
@@ -40300,6 +40313,10 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   <div style="font-weight:800;font-size:15px;margin-bottom:4px">賽季｜本季</div>
   <div class="sub" style="margin-bottom:10px">{html.escape((all_boards.get('season_info') or leaderboard_season_info()).get('label', '本季'))}，從本季第一個有效交易日重新計算。</div>
   {season_chart}
+</div>
+<div class="callout rank-chart-panel" data-rank-chart="month" style="{' ' if active_board == 'month' else 'display:none'}">
+  <div style="font-weight:800;font-size:15px;margin-bottom:4px">月榜｜本月</div>
+  {month_chart}
 </div>
 
 </section>
@@ -40356,7 +40373,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
     }});
     var situationBadge = document.querySelector('[data-situation-badge]');
     if (situationBadge) {{
-      var labels = {{short:'短線｜近 30 天', long:'長線｜加入後累計', season:'賽季｜本季'}};
+      var labels = {{short:'短線｜近 30 天', long:'長線｜加入後累計', season:'賽季｜本季', month:'月榜｜本月'}};
       situationBadge.textContent = labels[board] || '';
     }}
     // 網址同步更新，重新整理或分享連結時停在同一榜；
@@ -40366,10 +40383,11 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
       u.searchParams.set('board', board);
       window.history.replaceState(window.history.state, '', u.toString());
     }} catch (ignore) {{}}
+    tabs.dispatchEvent(new CustomEvent('leaderboard:period', {{bubbles:true}}));
   }});
 }})();
 </script>
-<script src="/static/leaderboard.js?v=1"></script>
+<script src="/static/leaderboard.js?v=2"></script>
 
 {history_assets}
 <details class="disclosure leaderboard-method"><summary>這些數字怎麼來的</summary>
