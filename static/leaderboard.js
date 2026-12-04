@@ -107,33 +107,56 @@
     const bounds = row.getBoundingClientRect();
     const start = Math.max(bounds.height, origin.getBoundingClientRect().top - bounds.top);
     const lift = Math.min(start, Math.max(bounds.height, window.innerHeight - bounds.top - 55));
-    const duration = 760;
-    const timings = {duration, easing: 'cubic-bezier(.23,.76,.28,1)'};
-
+    const duration = 1120;
+    const timings = {duration, fill: 'both'};
+    const trigger = row.querySelector('.lb-member-trigger');
     const label = document.createElement('span');
+    const destination = document.createElement('span');
+    const sheen = document.createElement('span');
     label.className = 'lb-rise-label';
     label.setAttribute('aria-hidden', 'true');
     label.textContent = '#' + previous + ' → #' + place;
-    row.querySelector('.lb-member-trigger').append(label);
+    destination.className = 'lb-rise-label lb-rise-arrival';
+    destination.setAttribute('aria-hidden', 'true');
+    destination.textContent = '↑ ' + (previous - place) + ' 名';
+    sheen.className = 'lb-rise-sheen';
+    sheen.setAttribute('aria-hidden', 'true');
+    trigger.append(sheen, label, destination);
     row.classList.add('lb-rising');
 
-    const animations = crossed.map((other, offset) =>
-      other.animate([
-        { transform: 'translateY(' + -bounds.height * .55 + 'px)', opacity: .68 },
-        { transform: 'translate(' + (offset % 2 ? -8 : 8) + 'px, 4px)', opacity: .76, offset: .40 },
+    const animations = crossed.map((other, offset) => {
+      const side = (offset % 2 ? -1 : 1) * 10;
+      return other.animate([
+        { transform: 'translate(0, ' + -bounds.height + 'px)', opacity: .78, easing: 'ease-out' },
+        { transform: 'translate(' + side + 'px, ' + -bounds.height * .56 + 'px)', opacity: .63, offset: .24, easing: 'ease-out' },
+        { transform: 'translate(' + side / 3 + 'px, 2px)', opacity: .88, offset: .54, easing: 'ease-in-out' },
+        { transform: 'translate(0, 0)', opacity: 1, offset: .69 },
         { transform: 'translate(0, 0)', opacity: 1 },
-      ], timings)
-    );
+      ], timings);
+    });
+    const launch = 'translateY(' + lift + 'px) scale(.982)';
     const lead = row.animate([
-      { transform: 'translateY(' + lift + 'px) scale(.985)' },
-      { transform: 'translateY(-4px) scale(1.005)', offset: .78 },
+      { transform: launch },
+      { transform: launch, offset: .11, easing: 'cubic-bezier(.25,.75,.24,1)' },
+      { transform: 'translateY(-5px) scale(1.008)', offset: .58, easing: 'ease-out' },
+      { transform: 'translateY(0) scale(1)', offset: .70 },
       { transform: 'translateY(0) scale(1)' },
     ], timings);
-    animations.push(lead);
+    animations.push(lead, label.animate([
+      {opacity: 1}, {opacity: 1, offset: .55}, {opacity: 0, offset: .70}, {opacity: 0},
+    ], timings), destination.animate([
+      {opacity: 0, transform: 'translateY(5px) scale(.9)'},
+      {opacity: 0, transform: 'translateY(5px) scale(.9)', offset: .58},
+      {opacity: 1, transform: 'translateY(0) scale(1.05)', offset: .72},
+      {opacity: 1, transform: 'translateY(0) scale(1)', offset: .88},
+      {opacity: 0, transform: 'translateY(-3px) scale(1)'},
+    ], timings));
     cleanup = () => {
       animations.forEach(animation => animation.cancel());
       row.classList.remove('lb-rising');
+      sheen.remove();
       label.remove();
+      destination.remove();
     };
     lead.finished.then(cleanup, () => {});
   }
@@ -165,5 +188,8 @@
   }
 
   tabs.addEventListener('leaderboard:period', playPeriod);
+  page.addEventListener('click', event => {
+    if (event.target.closest('.lb-member-trigger')) cleanup();
+  });
   playPeriod();
 })();

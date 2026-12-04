@@ -477,3 +477,28 @@ html body#stockbot-app #app-page-content #leaderboard-page > :is(.leaderboard-hi
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+#leaderboard-page .lb-rise-arrival {
+  background: #e1f4f5;
+  color: #144e5d;
+  box-shadow: 0 2px 7px #0f273226;
+  border: 1px solid #9bc7ce;
+}
+#leaderboard-page .lb-rise-sheen {
+  position: absolute;
+  inset: 1px 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+#leaderboard-page .lb-rise-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 18%, #ffffff9e 49%, transparent 76%);
+  animation: lb-rise-sweep 450ms 580ms ease-out both;
+}
+@keyframes lb-rise-sweep {
+  from { transform: translateX(-102%); opacity: 0; }
+  25% { opacity: 1; }
+  to { transform: translateX(102%); opacity: 0; }
+}

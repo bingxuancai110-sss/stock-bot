@@ -40269,7 +40269,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 
     body = f"""
 {f'<div class="msg">{msg}</div>' if msg else ''}
-<link rel="stylesheet" href="/static/leaderboard.css?v=2">
+<link rel="stylesheet" href="/static/leaderboard.css?v=3">
 <div id="leaderboard-page">
 <header class="lb-controls">
   {tabs}
@@ -40387,7 +40387,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   }});
 }})();
 </script>
-<script src="/static/leaderboard.js?v=2"></script>
+<script src="/static/leaderboard.js?v=3"></script>
 
 {history_assets}
 <details class="disclosure leaderboard-method"><summary>這些數字怎麼來的</summary>
