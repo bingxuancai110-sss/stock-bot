@@ -405,16 +405,33 @@ def home(catalogue, days, options, page, rank_page=1):
         breadth = f'上漲 {row["up"]}/{row["valid"]} 檔' if row["valid"] else "行情不足"
         return f'{breadth} · 有效 {row["valid"]}/{row["count"]}'
 
-    tiles = []
-    for key, group, row in groups[(page - 1)*page_size:page*page_size]:
+    def tile(key, group, row, historical=False):
         value = row["return"]
         intensity = min(56, 7 + 5 * abs(value or 0))
         name = escape(group.name)
+        content = (f'<span>{name}</span><strong>{pct(value)}</strong><small>{samples(row)}</small>')
+        if historical:
+            return f'<div class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%">{content}</div>'
         target = escape(url(group=key, view="heat", **current))
-        tiles.append(f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
-                     f'href="{target}" data-im-key="{key}" title="{name}">'
-                     f'<span>{name}</span><strong>{pct(value)}</strong><small>{samples(row)}</small>'
-                     '<i class="im-tile-arrow" aria-hidden="true">›</i></a>')
+        return (f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
+                f'href="{target}" data-im-key="{key}" title="{name}">{content}'
+                '<i class="im-tile-arrow" aria-hidden="true">›</i></a>')
+
+    start = (page - 1) * page_size
+    tiles = [tile(*item) for item in groups[start:start + page_size]]
+    comparison = ""
+    if tiles and len(days) > options["window"]:
+        previous = board(catalogue, days[:-1], **options)[start:start + page_size]
+        if any(row["return"] is not None for _, _, row in previous):
+            old_day, new_day = escape(days[-2]["day"]), escape(days[-1]["day"])
+            comparison = (
+                f'<div class="im-deck-controls" data-im-deck-controls hidden>'
+                f'<span data-im-deck-label>最新交易日 · {new_day}</span>'
+                '<div><button type="button" data-im-deck-previous>看前日</button>'
+                '<button type="button" data-im-deck-replay>重播洗牌</button></div></div>'
+                f'<template data-im-deck="{old_day}" data-im-deck-latest="{new_day}">'
+                f'<div class="im-grid im-deck-previous">{"".join(tile(*item, historical=True) for item in previous)}</div></template>'
+            )
 
     strongest = sorted((item for item in groups if item[2]["relative"] is not None),
                        key=lambda item: item[2]["relative"], reverse=True)
@@ -444,7 +461,8 @@ def home(catalogue, days, options, page, rank_page=1):
         '<section id="im-heat" class="im-section"><header><div>'
         f'<h2 tabindex="-1">市場熱力圖</h2><small>{len(groups)} 個族群</small></div>'
         '<div class="im-legend" aria-label="綠色表示下跌，紅色表示上漲"><span>跌</span><i></i><span>漲</span></div></header>'
-        f'<div class="im-grid">{"".join(tiles) or empty}</div>{pager(page, page_count, "page", "im-heat")}</section>'
+        f'{comparison}<div class="im-deck-stage"><div class="im-grid im-deck-latest">{"".join(tiles) or empty}</div></div>'
+        f'{pager(page, page_count, "page", "im-heat")}</section>'
         '<section id="im-rotation" class="im-section"><header><div>'
         '<h2 tabindex="-1">輪動四象限</h2><small>相對大盤最強與最弱的代表族群</small></div></header>'
         f'{rotation_chart(trails)}</section>'
@@ -807,7 +825,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 f'<a data-app-nav="1" href="{url(view="concept-strength")}"{" aria-current=page" if strength else ""}>'
                 '<strong>概念強弱</strong></a></nav>')
     rotation_summary = daily_rotation_section(catalogue, days) if not key and not strength else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=23">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=24">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{rotation_summary}{favs}{controls_html}{body}'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'

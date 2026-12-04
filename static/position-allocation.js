@@ -37,7 +37,7 @@
     const animations=[];
     const svg=box.querySelector('svg');
     const slices=Array.from(svg.querySelectorAll('[data-allocation-code]'));
-    const keyframes={duration:390,easing:'cubic-bezier(.2,.75,.25,1)'};
+    const keyframes={duration:550,easing:'cubic-bezier(.2,.75,.25,1)'};
     for(const slice of slices){
       const next=arcState(slice);
       const old=previous.get(slice.dataset.allocationCode)?.arc||
@@ -49,8 +49,8 @@
     const cash=slices.find(slice=>slice.dataset.allocationCode==='cash');
     const oldCash=previous.get('cash');
     if(cash?.animate){
-      animations.push(cash.animate([{strokeWidth:14},{strokeWidth:18,offset:.58},{strokeWidth:14}],
-        {duration:510,easing:'ease-out'}));
+      animations.push(cash.animate([{strokeWidth:14},{strokeWidth:20,offset:.48},{strokeWidth:14}],
+        {duration:780,easing:'ease-out'}));
     }else if(oldCash?.slice.animate){
       const ghost=oldCash.slice;
       ghost.removeAttribute('data-allocation-code');

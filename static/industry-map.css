@@ -648,3 +648,27 @@
 #industry-map .im-day-animation line { stroke:var(--point); stroke-width:2; stroke-linecap:round }
 #industry-map .im-day-animation circle { fill:var(--point); stroke:var(--im-paper); stroke-width:1.8 }
 #industry-map .im-day-move { grid-column:1/-1; font-weight:750 }
+
+#industry-map .im-deck-controls:not([hidden]) {
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+  gap:6px 10px;margin:0 0 10px;color:var(--im-ink);font-size:.75rem;font-weight:800
+}
+#industry-map .im-deck-controls [hidden] { display:none!important }
+#industry-map .im-deck-controls>div { display:flex;gap:6px }
+#industry-map .im-deck-controls button {
+  min-height:44px;padding:5px 9px;border:1px solid var(--im-line);border-radius:9px;
+  background:var(--im-paper);color:var(--im-ink)!important;-webkit-text-fill-color:currentColor!important;
+  font-size:.75rem;font-weight:800
+}
+#industry-map .im-deck-controls button[data-im-deck-replay] {
+  background:#e9f3f9;color:#1d4660!important;border-color:#a0bbc9
+}
+#industry-map .im-deck-stage { position:relative }
+#industry-map .im-deck-stage.im-deck-active { overflow:clip }
+#industry-map .im-deck-previous { position:absolute;inset:0;z-index:2 }
+#industry-map .im-deck-active .im-tile { animation:none!important }
+#industry-map .im-deck-active .im-deck-previous { pointer-events:none }
+#industry-map .im-deck-active .im-deck-previous .im-tile {
+  box-shadow:0 5px 12px #17344722
+}
+#industry-map .im-deck-paused .im-deck-latest { visibility:hidden }

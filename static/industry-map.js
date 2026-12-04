@@ -212,7 +212,7 @@
     const pending = heatTransition;
     heatTransition = null;
     if (!pending || !board || pending.days !== board.dataset.imWindow ||
-        pending.expires < Date.now() || reduceMotion.matches) return;
+        pending.expires < Date.now() || reduceMotion.matches) return false;
     for (const [key, next] of heatTiles(board)) {
       const previous = pending.tiles.get(key);
       if (!previous || !next.tile.animate) continue;
@@ -223,6 +223,122 @@
         {transform:"translate(0,0)", backgroundColor:next.color},
       ], {duration:310,easing:"cubic-bezier(.2,.75,.25,1)"});
     }
+    return true;
+  }
+
+  let deckView;
+  const viewedDecks = new Set();
+  function clearDeck() {
+    if (!deckView) return;
+    deckView.observer?.disconnect();
+    deckView.reset();
+    deckView = null;
+  }
+
+  function initDeck(board, autoplay) {
+    clearDeck();
+    const template = board?.querySelector("template[data-im-deck]");
+    if (!template) return;
+    const section = template.closest("#im-heat");
+    const stage = section.querySelector(".im-deck-stage");
+    const latest = stage.querySelector(".im-deck-latest");
+    const controls = section.querySelector("[data-im-deck-controls]");
+    const label = controls.querySelector("[data-im-deck-label]");
+    const previousButton = controls.querySelector("[data-im-deck-previous]");
+    const replay = controls.querySelector("[data-im-deck-replay]");
+    const key = [board.dataset.imBoard, template.dataset.imDeck, template.dataset.imDeckLatest].join("|");
+    let previous, animations = [], revealTimer, run = 0;
+    const supported = typeof stage.animate === "function";
+
+    function updateLabel(showPrevious) {
+      label.textContent = (showPrevious ? "上一交易日 · " + template.dataset.imDeck :
+        "最新交易日 · " + template.dataset.imDeckLatest);
+      previousButton.textContent = showPrevious ? "看最新" : "看前日";
+      previousButton.setAttribute("aria-pressed", String(showPrevious));
+    }
+    function reset() {
+      run++;
+      clearTimeout(revealTimer);
+      animations.forEach(motion => motion.cancel());
+      animations = [];
+      previous?.remove();
+      previous = null;
+      latest.inert = false;
+      stage.classList.remove("im-deck-active", "im-deck-paused");
+      replay.disabled = false;
+      updateLabel(false);
+    }
+    function showPrevious() {
+      previous = template.content.firstElementChild.cloneNode(true);
+      latest.inert = true;
+      stage.append(previous);
+      updateLabel(true);
+    }
+    function play() {
+      reset();
+      viewedDecks.add(key);
+      if (viewedDecks.size > 32) viewedDecks.delete(viewedDecks.values().next().value);
+      if (!supported || reduceMotion.matches) return;
+      const sequence = run;
+      replay.disabled = true;
+      showPrevious();
+      previous.setAttribute("aria-hidden","true");
+      stage.classList.add("im-deck-active");
+      const bounds = stage.getBoundingClientRect();
+      const centerX = bounds.left + bounds.width / 2;
+      const centerY = bounds.top + Math.min(110, bounds.height / 2);
+      const oldCards = Array.from(previous.children);
+      const newCards = Array.from(latest.querySelectorAll(".im-tile"));
+      function pile(card, index, phase) {
+        const box = card.getBoundingClientRect();
+        const layer = index % 5 - 2;
+        const turn = (index % 2 ? -1 : 1) * (13 + index % 4 * 4);
+        const x = centerX - box.left - box.width / 2 + layer * 9 * phase;
+        const y = centerY - box.top - box.height / 2 + layer * 3;
+        return "translate(" + x + "px," + y + "px) rotate(" + turn + "deg) scale(.66)";
+      }
+      const oldStarts = oldCards.map((card, i) => pile(card, i, 1));
+      const newStarts = newCards.map((card, i) => pile(card, i, -1));
+
+      oldCards.forEach((card, i) => {
+        animations.push(card.animate([
+          {transform:"none",opacity:1},
+          {transform:oldStarts[i],opacity:1,offset:.72},
+          {transform:oldStarts[i],opacity:0}
+        ], {duration:470,delay:440 + Math.min(i,7)*16,fill:"both",easing:"cubic-bezier(.36,.1,.28,1)"}));
+      });
+      newCards.forEach((card, i) => {
+        animations.push(card.animate([
+          {transform:newStarts[i],opacity:0},
+          {transform:newStarts[i],opacity:1,offset:.24},
+          {transform:"translateY(-4px) rotate(0) scale(1.015)",opacity:1,offset:.84},
+          {transform:"none",opacity:1}
+        ], {duration:490,delay:783 + Math.min(i,8)*25,fill:"both",easing:"cubic-bezier(.18,.8,.26,1)"}));
+      });
+      revealTimer = setTimeout(() => { if (run === sequence) updateLabel(false); }, 930);
+      Promise.allSettled(animations.map(motion => motion.finished)).then(() => {
+        if (run === sequence) reset();
+      });
+    }
+
+    controls.hidden = false;
+    replay.hidden = !supported || reduceMotion.matches;
+    replay.onclick = play;
+    previousButton.onclick = () => {
+      if (previous) { reset(); return; }
+      showPrevious();
+      stage.classList.add("im-deck-paused");
+    };
+    deckView = {reset};
+    if (!autoplay || !supported || reduceMotion.matches || viewedDecks.has(key) ||
+        !("IntersectionObserver" in window)) return;
+    const observer = new IntersectionObserver((entries, watcher) => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      watcher.disconnect();
+      if (stage.isConnected && !previous && !stage.contains(document.activeElement) && !reduceMotion.matches) play();
+    }, {threshold:.65,rootMargin:"0px 0px -90px 0px"});
+    deckView.observer = observer;
+    observer.observe(controls);
   }
 
   function boards() {
@@ -279,6 +395,7 @@
   }
   function initBoardView() {
     stopReveal();
+    clearDeck();
     pendingTile = "";
     const root = document.querySelector("#industry-map");
     if (!root) return;
@@ -303,7 +420,7 @@
         window.scrollTo({top: Math.max(0, saved.scroll), behavior: "instant"});
       }
       revealOnScroll(root);
-      animateHeat(board);
+      initDeck(board, !animateHeat(board));
     });
   }
   document.addEventListener("click", (event) => {
@@ -343,10 +460,12 @@
   document.addEventListener("stockbot:pageleaving", () => {
     saveBoard();
     stopReveal();
+    clearDeck();
   });
   window.addEventListener("pagehide", () => {
     saveBoard();
     stopReveal();
+    clearDeck();
   });
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) initBoardView();

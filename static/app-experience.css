@@ -424,3 +424,10 @@ html body#stockbot-app #app-page-content #wb-radar-arrivals:not([hidden]){
 #stockbot-workbench .wb-radar-reason{
   display:block;font-size:12px;line-height:1.4;color:#204e66;font-weight:800
 }
+
+#stockbot-workbench #wb-radar-replay:not([hidden]) {
+  min-height:44px;padding:4px 10px;border-radius:9px;border:1px solid #9db8c8;
+  background:#eaf4fa;color:#1d4b63!important;-webkit-text-fill-color:currentColor!important;
+  font-size:12px;font-weight:800;white-space:nowrap
+}
+#stockbot-workbench #wb-radar-replay[hidden] {display:none!important}
