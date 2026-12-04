@@ -56090,12 +56090,22 @@ def _refresh_industry_roster():
 @web_login_required
 def web_industry_map(uid):
     from industry_map_ui import render
-    catalogue, days, inst, updated, roster_confirmed = _industry_map_store.snapshot()
-    return respond_page("產業地圖", render(
+    expected = _industry_expected_close()
+    catalogue, days, inst, updated, roster_confirmed = _industry_map_store.snapshot(
+        expected=expected, force=request.args.get("refresh") == "1")
+    published = None
+    if expected and (not days or days[-1]["day"] < expected):
+        try:
+            published = _industry_map_store.latest_completed_day(expected)
+        except Exception as exc:
+            print("產業地圖存檔日期讀取暫緩：" + type(exc).__name__, flush=True)
+    response = make_response(respond_page("產業地圖", render(
         catalogue, days, inst, request.args,
-        expected=_industry_expected_close(),
+        expected=expected, published=published,
         updated=as_taiwan_datetime(updated).strftime("%m/%d %H:%M") if updated else None,
-        roster_confirmed=roster_confirmed), "industry_map")
+        roster_confirmed=roster_confirmed), "industry_map"))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 def _industry_stock_tags(code, *, compact=False):

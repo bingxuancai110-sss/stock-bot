@@ -737,7 +737,7 @@ def parse_options(args):
     return options, page
 
 
-def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_confirmed=False):
+def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_confirmed=False, published=None):
     options, page = parse_options(args)
     key = args.get("group", "")
     if key not in catalogue.groups:
@@ -757,7 +757,16 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     last_day = days[-1]["day"] if days else None
     covered = len(set(days[-1]["quotes"]).intersection(catalogue.official_codes)) if days else 0
     stamp = escape(updated or "尚未同步")
-    pending = '' if last_day and last_day == expected else '<small class="im-freshness-note">等待完整收盤資料</small>'
+    pending = ""
+    if expected and (not last_day or last_day < expected):
+        if published and (not last_day or published > last_day):
+            message = f"{published} 收盤已存檔 · 本頁更新暫緩"
+        else:
+            message = f"等待 {expected} 完整收盤資料"
+        params = {key: args[key] for key in ("view", "days", "group", "kind", "mode", "weight",
+                                            "sort", "q", "sample", "focus") if key in args}
+        pending = (f'<small class="im-freshness-note">{escape(message)} '
+                   f'<a data-app-nav="1" href="{escape(url(refresh=1, **params))}">重新讀取 ›</a></small>')
     controls_html = controls(args, **options, group=key) if not strength else ""
     freshness = (
         '<div class="im-freshness">'

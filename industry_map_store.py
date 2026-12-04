@@ -12,6 +12,20 @@ from industry_map import (ARCHIVE_PREFIX, DATA, ROSTER_KEY, Catalogue, base_cata
                           daily_concept_rotation, number, pack_market)
 
 
+def completed_closes(cur, since, through):
+    keys = [ARCHIVE_PREFIX + market + ":" + (since + timedelta(days=i)).isoformat()
+            for i in range((through - since).days + 1) for market in ("twse", "tpex")]
+    cur.execute("""
+        SELECT data_date, MAX(computed_at) FROM shared_data_snapshots
+        WHERE snapshot_key = ANY(%s)
+          AND split_part(snapshot_key, ':', 5) = data_date::text
+        GROUP BY data_date
+        HAVING COUNT(DISTINCT split_part(snapshot_key, ':', 4)) = 2
+        ORDER BY data_date DESC
+    """, (keys,))
+    return cur.fetchall()
+
+
 class IndustryStore:
     def __init__(self, connect, release, trading_day, safe=None):
         self.connect = connect
@@ -22,6 +36,8 @@ class IndustryStore:
         self.roster = {}
         self.lock = Lock()
         self.loaded_at = -float("inf")
+        self.retry_after = -float("inf")
+        self.completed_cache = None
         self.cached = None
         self.written = {}
         self.rotation_lock = Lock()
@@ -105,6 +121,8 @@ class IndustryStore:
                     VALUES (%s, %s, %s::jsonb) ON CONFLICT (snapshot_key) """ + clause,
                     (key, day, json.dumps({"packed": packed})))
             self.loaded_at = -float("inf")
+            self.retry_after = -float("inf")
+            self.completed_cache = None
             self.rotation_cache = None
             print("產業地圖快照 %s %s bytes" % (key, len(packed)), flush=True)
         finally:
@@ -133,22 +151,48 @@ class IndustryStore:
         self.written[market] = day
         return True
 
-    def snapshot(self):
+    def latest_completed_day(self, expected):
+        cached = self.completed_cache
+        if cached and cached[0] == expected and time.monotonic() < cached[1]:
+            return cached[2]
+        day = date.fromisoformat(expected)
+        conn = self.connect()
+        try:
+            with conn, conn.cursor() as cur:
+                cur.execute("SET LOCAL statement_timeout=1500")
+                rows = completed_closes(cur, day - timedelta(days=6), day)
+                result = rows[0][0].isoformat() if rows else None
+                self.completed_cache = (expected, time.monotonic() + 20, result)
+                return result
+        finally:
+            self.release(conn)
+
+    def snapshot(self, *, expected=None, force=False):
         now = time.monotonic()
-        if now - self.loaded_at < 180 and self.cached is not None:
-            return self.cached
+        previous_days = self.cached[1] if self.cached else []
+        latest = previous_days[-1]["day"] if previous_days else None
+        behind = bool(expected and (not latest or latest < expected))
+        if now < self.retry_after or (not force and not behind and now - self.loaded_at < 180):
+            return self.cached or (base_catalogue(), [], {}, None, False)
         if not self.lock.acquire(blocking=False):
             return self.cached or (base_catalogue(), [], {}, None, False)
         try:
-            if self.safe and not self.safe(reserve_mb=80):
-                self.loaded_at = now - 155
+            # Updating a recent cache only decodes new market pairs and reuses
+            # its history. Reserve the larger budget for cold or long catch-up reads.
+            recent_cache = bool(latest and expected and
+                                0 <= (date.fromisoformat(expected) - date.fromisoformat(latest)).days <= 7)
+            if self.safe and not self.safe(reserve_mb=48 if recent_cache else 80):
+                self.retry_after = now + 25
                 return self.cached or (base_catalogue(), [], {}, None, False)
             self.cached = self.read()
             self.loaded_at = now
+            after = self.cached[1][-1]["day"] if self.cached[1] else ""
+            if expected and after < expected:
+                self.retry_after = now + 25
             return self.cached
         except Exception as exc:
             print("產業地圖讀取暫緩：" + type(exc).__name__, flush=True)
-            self.loaded_at = now - 155
+            self.retry_after = now + 25
             return self.cached or (base_catalogue(), [], {}, None, False)
         finally:
             self.lock.release()

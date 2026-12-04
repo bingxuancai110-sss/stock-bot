@@ -151,22 +151,12 @@ def save_events(connect, prefix, today, events):
 def read_events(cur, category, uid, today):
     since = today - timedelta(days=13)
     if category == "industry_map":
-        from industry_map import ARCHIVE_PREFIX
+        from industry_map_store import completed_closes
 
-        keys = [ARCHIVE_PREFIX + market + ":" + (since + timedelta(days=i)).isoformat()
-                for i in range(14) for market in ("twse", "tpex")]
-        # Read just the dates of completed market pairs, without opening the quote payloads.
-        cur.execute("""
-            SELECT data_date, MAX(computed_at) FROM shared_data_snapshots
-            WHERE snapshot_key = ANY(%s) AND data_date BETWEEN %s AND %s
-            GROUP BY data_date
-            HAVING COUNT(DISTINCT split_part(snapshot_key, ':', 4)) = 2
-            ORDER BY data_date DESC
-        """, (keys, since, today))
-        return [(str(day), {"title": "產業地圖收盤資料已更新",
+        return [(str(day), {"title": "產業地圖收盤快照已存檔",
                             "detail": "上市、上櫃收盤資料已存齊。",
                             "observed_at": saved.isoformat() if saved else ""})
-                for day, saved in cur.fetchall()]
+                for day, saved in completed_closes(cur, since, today)]
     if category == "radar":
         keys = [RADAR_PREFIX + (since + timedelta(days=i)).isoformat() for i in range(14)]
         cur.execute("""
@@ -211,6 +201,8 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None,
     categories = {key: value for key, value in CATEGORIES.items() if allowed is None or key in allowed}
     labels = {"all": "全部", **{key: label for key, (label, _) in categories.items()}}
     feeds = {key: feed for key, feed in feeds.items() if key in categories}
+    if "blackhorse" in feeds:
+        feeds["blackhorse"] = group_blackhorse(feeds["blackhorse"])
     unavailable = [key for key in unavailable if key in categories]
     if category not in labels:
         category = "all"
@@ -267,7 +259,8 @@ def render_industry_rotation(rotation):
                    f'<p>{empty if eligible else "有效樣本不足。"}</p>')
         return f'<div><h5>{label}{count}</h5>{entries}</div>'
 
-    more = escape(url(kind="concept", mode="verified", days=1, sort="return"))
+    more = escape(url(kind="concept", mode="verified", days=1, sort="return",
+                      refresh=1, closing=rotation["day"]))
     return (
         '<div class="notice-market-context">'
         f'<span>加權指數 <b>{signed(rotation["benchmark"])}</b></span>'
@@ -318,7 +311,7 @@ def event_stock_links(event):
     codes = evidence.get("codes")
     if not isinstance(codes, list):
         codes = [evidence.get("code")]
-    rows = event.get("stocks") or []
+    rows = event.get("stocks") or evidence.get("stocks") or []
     names = {str(row["code"]): row["name"] for row in rows
              if isinstance(row, dict) and "code" in row and "name" in row}
     links = []
@@ -334,6 +327,85 @@ def event_stock_links(event):
     return f'<div class="notice-stocks">{"".join(links[:6])}{extra}</div>'
 
 
+def group_blackhorse(feed):
+    """Combine the saved score and rank changes for one stock and session."""
+    groups, cards, seen = {}, [], set()
+    for day, event in feed:
+        event_key = event.get("event_key")
+        identity = (day, event_key or event["title"])
+        if identity in seen:
+            continue
+        seen.add(identity)
+        evidence = event.get("evidence") or {}
+        code = evidence.get("code")
+        metric = (event_key or "").removeprefix("blackhorse_").split("_", 1)[0]
+        if not code or metric not in ("score", "rank"):
+            cards.append((day, event))
+            continue
+        group_key = (day, str(code))
+        if group_key not in groups:
+            card = dict(event, changes={})
+            groups[group_key] = card
+            cards.append((day, card))
+        groups[group_key]["changes"][metric] = evidence
+    return cards[:120]
+
+
+def notice_comparison(label, old, new, *, unit="", direction="", mode="number"):
+    def display(value):
+        if value is None or value == "":
+            return "—"
+        return escape(str(value)) if mode == "text" else f"{value:,.2f}".rstrip("0").rstrip(".")
+
+    return (
+        f'<div class="notice-change"><span>{escape(label)}</span>'
+        f'<b>{display(old)} <i aria-hidden="true">→</i> {display(new)}{escape(unit)}</b>'
+        f'{f"<small>{escape(direction)}</small>" if direction else ""}</div>'
+    )
+
+
+def structured_notice(kind, event):
+    title, description, comparison = event["title"], event.get("detail") or "", []
+    evidence = event.get("evidence") or {}
+    event_key = event.get("event_key") or ""
+    before, after = evidence.get("old"), evidence.get("new")
+    if kind == "blackhorse" and event.get("changes"):
+        name = evidence.get("stock_name") or title.split(" 黑馬", 1)[0]
+        title = f'{name} {evidence["code"]}｜黑馬變動'
+        for metric, values in event["changes"].items():
+            old, new = _number(values.get("old")), _number(values.get("new"))
+            if old is None or new is None:
+                continue
+            if metric == "score":
+                label, unit, delta = "黑馬分數", " 分", new - old
+            else:
+                label, unit, delta = "黑馬排名", " 名", old - new
+            direction = "上升" if delta > 0 else "下降" if delta < 0 else "持平"
+            change = f'{direction} {abs(delta):g}{unit}' if delta else direction
+            comparison.append(notice_comparison(label, old, new, unit=unit, direction=change))
+        if comparison:
+            description = "前一交易日 → 本日"
+    elif kind == "radar" and event_key.startswith("breakout_") and isinstance(after, str):
+        comparison.append(notice_comparison("雷達型態", before or "無型態", after, mode="text"))
+        description = "上一批盤中快照 → 本批" if event.get("observed_at") else "前一交易日 → 本日"
+    elif kind == "watchlist" and isinstance(before, dict) and isinstance(after, dict):
+        fields = (("total", "綜合分數"),) if event_key.startswith("watch_score_") else (
+            ("support", "支撐"), ("resistance", "壓力"), ("position", "位階分數"))
+        for key, label in fields:
+            old, new = _number(before.get(key)), _number(after.get(key))
+            if old is not None and new is not None and old != new:
+                comparison.append(notice_comparison(label, old, new))
+        if comparison:
+            description = "前一交易日 → 本日"
+    elif kind == "market":
+        old, new = _number(before), _number(after)
+        if old is not None and new is not None:
+            comparison.append(notice_comparison("單日漲跌幅", old, new, unit="%",
+                                                direction=f"相差 {new - old:+.2f} 個百分點"))
+            description = "前次快照 → 本次快照"
+    return title, description, "".join(comparison)
+
+
 def render_panel(category, events, labels, unavailable, page, visible, *, us_close=None):
     page_size = 30
     pages = max(1, (len(events) + page_size - 1) // page_size)
@@ -347,19 +419,20 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
             last_day = day
         link = ""
         badge = labels[kind]
-        title = event["title"]
-        text = event.get("detail") or ""
-        evidence = event.get("evidence")
-        if kind == "market" and isinstance(evidence, dict):
-            previous, current = _number(evidence.get("old")), _number(evidence.get("new"))
-            if previous is not None and current is not None:
-                text = f"前次快照 → 本次快照，單日漲跌幅差 {current - previous:+.2f} 個百分點。"
+        if kind == "blackhorse":
+            badge = {"blackhorse_entered": "黑馬 · 新入榜", "blackhorse_exited": "黑馬 · 移出名單"}.get(
+                event.get("event_key"), "黑馬 · 分數與排名" if event.get("changes") else badge)
+        title, text, comparison = structured_notice(kind, event)
         observed = _instant(event.get("observed_at"))
         stamp = ""
         if observed and kind == "radar":
             stamp = f'<small>盤中 {observed.astimezone(TAIPEI):%H:%M}</small>'
             text = re.sub(r"^盤中 \d\d:\d\d · ", "", text).replace("前一交易日不同", "上一批盤中快照不同")
-        detail = f'<p>{escape(text)}</p>'
+        if observed and kind == "industry_map":
+            stamp = f'<small>{observed.astimezone(TAIPEI):%H:%M} 存檔</small>'
+        detail = f'<p>{escape(text)}</p>' if text else ""
+        if comparison:
+            detail += f'<div class="notice-changes">{comparison}</div>'
         if kind in ("radar", "blackhorse", "watchlist"):
             detail += event_stock_links(event)
         rotation = event.get("rotation") if kind == "industry_map" else None
@@ -367,7 +440,10 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
             title = "收盤概念股輪動"
             detail = render_industry_rotation(rotation)
             link = ""
-        elif category == "all" and kind in ("market", "industry_map"):
+        elif kind == "industry_map":
+            href = escape("/web/industry-map?" + urlencode({"refresh": 1, "closing": day}))
+            link = f'<a class="notice-chart-link" data-app-nav="1" href="{href}">查看產業地圖 ›</a>'
+        elif category == "all" and kind == "market":
             label, source = CATEGORIES[kind]
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
         notice_id = notification_id(day, kind, event)
@@ -492,11 +568,12 @@ html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab]:
 .notice-rotation-ranks>div{min-width:0;padding:8px;border:1px solid var(--ui-line,#d3dee5);border-radius:9px}
 .notice-center .notice-rotation-ranks h5{margin:0;font-size:.76rem;color:var(--ui-muted,#556d7e)}
 .notice-rotation-ranks ul{list-style:none;margin:4px 0 0;padding:0}
-.notice-rotation-ranks li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 6px;
+.notice-rotation-ranks li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:2px 6px;
   padding:5px 0;border-top:1px solid var(--ui-line,#d3dee5);font-size:.78rem}
 .notice-rotation-ranks li>span{display:grid;gap:2px;min-width:0}
 .notice-rotation-ranks li small{font-size:.7rem;color:var(--ui-muted,#556d7e)}
 .notice-rotation-ranks a{overflow-wrap:anywhere}.notice-rotation-ranks li b{white-space:nowrap}
+@media(max-width:560px){.notice-rotation-ranks{grid-template-columns:minmax(0,1fr)}}
 .notice-center article .notice-signed[data-tone=up]{color:#aa3430;-webkit-text-fill-color:currentColor}
 .notice-center article .notice-signed[data-tone=down]{color:#167361;-webkit-text-fill-color:currentColor}
 .notice-center article .notice-rotation-arrow{color:var(--ui-muted,#556d7e);-webkit-text-fill-color:currentColor}
@@ -539,4 +616,10 @@ article[data-kind=watchlist] .notice-card-meta b{background:#f0eafa;color:#62428
 .notice-stocks{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
 .notice-stocks a{display:inline-flex;align-items:center;min-height:32px;padding:3px 7px;
   border-radius:7px;background:var(--ui-surface-soft,#e4eef5);font-size:.75rem;text-decoration:none}
+.notice-changes{display:grid;gap:5px;margin-top:8px}
+.notice-change{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 7px;align-items:baseline;
+  padding:7px 9px;border-radius:8px;background:var(--ui-surface-soft,#edf2f8);font-size:.8rem}
+.notice-change i{font-style:normal;color:var(--ui-muted,#556d7e);padding-inline:2px}
+.notice-change b{font-variant-numeric:tabular-nums}
+.notice-change small{grid-column:2;text-align:right}
 """
