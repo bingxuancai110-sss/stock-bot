@@ -526,6 +526,8 @@ def _trade_date(rows):
 
 
 def _normalise_pick_rows(rows, mode):
+    from notification_center import BLACKHORSE_FACTORS, radar_stock_evidence
+
     result = []
     for rank, row in enumerate(rows or [], 1):
         code = str(row.get("code") or "").strip()
@@ -542,6 +544,10 @@ def _normalise_pick_rows(rows, mode):
             "pct": row.get("pct"),
             "mode": mode,
         })
+        if mode == "blackhorse":
+            result[-1]["factors"] = {key: row[key] for key in BLACKHORSE_FACTORS if row.get(key) is not None}
+        elif mode == "radar":
+            result[-1]["notice_stock"] = radar_stock_evidence(row, result[-1]["name"])
     return result
 
 
@@ -761,15 +767,18 @@ def _pick_events(today, yesterday):
         old_score, new_score = old[code].get("score"), new[code].get("score")
         if old_score is not None and new_score is not None:
             delta_score = new_score - old_score
+            evidence = {"code": code, "old": old_score, "new": new_score,
+                        "old_factors": old[code].get("factors", {}),
+                        "new_factors": new[code].get("factors", {})}
             if abs(delta_score) >= 15:
                 events.append(_event("S", "blackhorse", f"{new[code]['name']} 黑馬分數 {old_score} → {new_score}",
-                    "黑馬分數單日變化達 15 分以上。", f"blackhorse_score_{code}", {"code": code, "old": old_score, "new": new_score}))
+                    "黑馬分數單日變化達 15 分以上。", f"blackhorse_score_{code}", evidence))
             elif abs(delta_score) >= 8:
                 events.append(_event("A", "blackhorse", f"{new[code]['name']} 黑馬分數 {old_score} → {new_score}",
-                    "黑馬分數出現明顯變化。", f"blackhorse_score_{code}", {"code": code, "old": old_score, "new": new_score}))
+                    "黑馬分數出現明顯變化。", f"blackhorse_score_{code}", evidence))
             elif abs(delta_score) >= 3:
                 events.append(_event("B", "blackhorse", f"{new[code]['name']} 黑馬分數 {old_score} → {new_score}",
-                    "黑馬分數相較前一交易日有一般變化。", f"blackhorse_score_{code}", {"code": code, "old": old_score, "new": new_score}))
+                    "黑馬分數相較前一交易日有一般變化。", f"blackhorse_score_{code}", evidence))
         if abs(delta_rank) >= 1:
             level = "A" if abs(delta_rank) >= 3 else "B"
             events.append(_event(level, "blackhorse", f"{new[code]['name']} 黑馬排名上升 {delta_rank} 名" if delta_rank > 0 else f"{new[code]['name']} 黑馬排名下降 {abs(delta_rank)} 名",
@@ -794,7 +803,8 @@ def _radar_events(today, yesterday):
     entered = sorted(set(new) - set(old))
     if entered:
         names = "、".join(new[c]["name"] for c in entered[:4])
-        events.append(_event("A" if len(entered) < 3 else "S", "radar", f"雷達新增 {len(entered)} 檔訊號", names, "radar_entered", {"codes": entered}))
+        stocks = [new[c].get("notice_stock") or {"code": c, "name": new[c]["name"]} for c in entered]
+        events.append(_event("A" if len(entered) < 3 else "S", "radar", f"雷達新增 {len(entered)} 檔訊號", names, "radar_entered", {"codes": entered, "stocks": stocks}))
     for code in sorted(set(new) & set(old)):
         before, after = old[code].get("breakout"), new[code].get("breakout")
         if before != after and after:
@@ -47938,13 +47948,13 @@ def _archive_live_radar_changes(previous, rows):
                                if date_text(row.get("quote_date")) == day], "radar")
     if not old or not new:
         return
-    names = {row["code"]: row["name"] for row in new}
+    by_code = {row["code"]: row["notice_stock"] for row in new}
     stamp = now.isoformat()
     events = {}
     for item in _radar_events(new, old):
-        evidence = item["evidence"]
+        evidence = {key: value for key, value in item["evidence"].items() if key != "stocks"}
         codes = evidence.get("codes") or [evidence.get("code")]
-        stocks = [{"code": code, "name": names[code]} for code in codes[:6] if code in names]
+        stocks = [by_code[code] for code in codes if code in by_code]
         if item["event_key"] == "radar_entered":
             detail = "相較上一批盤中雷達快照新增。"
         else:

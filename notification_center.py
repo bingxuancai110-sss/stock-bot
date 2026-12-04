@@ -24,6 +24,10 @@ DAILY_CATEGORIES = {
     "watchlist": ("watchlist", "watchlist_position"),
 }
 RADAR_PREFIX = "notification-center:radar:"
+BLACKHORSE_FACTORS = {
+    "rev": "營收成長", "val": "估值", "mom": "產業動能",
+    "streak_score": "法人連續性", "chip": "籌碼／技術",
+}
 US_INDICES = (("道瓊", "^DJI"), ("那斯達克", "^IXIC"), ("S&P 500", "^GSPC"), ("費城半導體", "^SOX"))
 TAIPEI = timezone(timedelta(hours=8))
 BELL = ('<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" '
@@ -133,6 +137,12 @@ def radar_event_identity(event):
     return sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()[:20]
 
 
+def radar_stock_evidence(row, name):
+    return {"code": str(row.get("code") or "").strip(), "name": name,
+            **{key: row[key] for key in ("breakout", "radar_state", "vol_ratio", "pct",
+                                        "ma_cross", "macd_cross") if row.get(key) is not None}}
+
+
 def save_events(connect, prefix, today, events):
     if not events:
         return
@@ -160,14 +170,15 @@ def read_events(cur, category, uid, today):
     if category == "radar":
         keys = [RADAR_PREFIX + (since + timedelta(days=i)).isoformat() for i in range(14)]
         cur.execute("""
-            SELECT event_day, title, detail, observed_at, evidence, event_key FROM (
+            SELECT event_day, title, detail, observed_at, evidence, event_key, stocks FROM (
                 SELECT snapshot_date AS event_day, NULL::text AS observed_at, title, detail,
-                       id::text AS event_id, evidence, event_key
+                       id::text AS event_id, evidence, event_key, NULL::jsonb AS stocks
                 FROM premarket_events
                 WHERE snapshot_date BETWEEN %s AND %s AND category = ANY(%s) AND user_id IS NULL
                 UNION ALL
                 SELECT s.data_date, event.value->>'observed_at', event.value->>'title',
-                       event.value->>'detail', event.key, event.value->'evidence', event.value->>'event_key'
+                       event.value->>'detail', event.key, event.value->'evidence', event.value->>'event_key',
+                       event.value->'stocks'
                 FROM shared_data_snapshots s CROSS JOIN LATERAL jsonb_each(s.payload) AS event
                 WHERE s.snapshot_key = ANY(%s)
             ) feed
@@ -175,14 +186,14 @@ def read_events(cur, category, uid, today):
         """, (since, today, list(DAILY_CATEGORIES[category]), keys))
     else:
         cur.execute("""
-            SELECT snapshot_date, title, detail, NULL::text, evidence, event_key FROM premarket_events
+            SELECT snapshot_date, title, detail, NULL::text, evidence, event_key, NULL::jsonb FROM premarket_events
         WHERE snapshot_date BETWEEN %s AND %s AND category = ANY(%s)
           AND user_id IS NOT DISTINCT FROM %s
         ORDER BY snapshot_date DESC, id DESC LIMIT 120
         """, (since, today, list(DAILY_CATEGORIES[category]), str(uid) if category == "watchlist" else None))
     events = []
     seen = set()
-    for day, title, detail, observed_at, evidence, event_key in cur.fetchall():
+    for day, title, detail, observed_at, evidence, event_key, stocks in cur.fetchall():
         if category == "radar" and observed_at:
             # Older snapshots embedded the batch time in the text and used a new
             # database key on every scan. Collapse identical historical messages.
@@ -192,7 +203,7 @@ def read_events(cur, category, uid, today):
                 continue
             seen.add(key)
         events.append((str(day), dict(title=title, detail=detail, observed_at=observed_at,
-                                      evidence=evidence or {}, event_key=event_key)))
+                                      evidence=evidence or {}, event_key=event_key, stocks=stocks)))
     return events
 
 
@@ -249,7 +260,8 @@ def render_industry_rotation(rotation):
             value = (f'{signed(row["before"], "")} <span class="notice-rotation-arrow">→</span> '
                      f'{signed(row["current"], "")}' if crossing else signed(row["return"]))
             samples = (f'有效 {row["valid_before"]}→{row["valid_current"]}/{row["count"]} 檔'
-                       if crossing else f'{escape(row["category"])} · 上漲 {row["up"]}/{row["valid"]} 檔')
+                       if crossing else f'上漲 {row["up"]}/{row["valid"]} 檔 · '
+                                        f'相對大盤 {signed(row["relative"], " 個百分點")}')
             rows.append(f'<li><span><a data-app-nav="1" href="{href}">#{escape(name)} ›</a>'
                         f'<small>{samples}</small></span>'
                         f'<b>{value}</b></li>')
@@ -325,6 +337,58 @@ def event_stock_links(event):
         return ""
     extra = f'<small>另 {len(links)-6} 檔可至原頁查看</small>' if len(links) > 6 else ""
     return f'<div class="notice-stocks">{"".join(links[:6])}{extra}</div>'
+
+
+def radar_stock_rows(event):
+    evidence = event.get("evidence") or {}
+    rows = event.get("stocks") or evidence.get("stocks") or []
+    by_code = {row["code"]: row for row in rows if isinstance(row, dict) and isinstance(row.get("code"), str)}
+    codes = evidence.get("codes")
+    if not isinstance(codes, list):
+        codes = [evidence.get("code")]
+    items = []
+    for code in dict.fromkeys(str(value or "").strip() for value in codes):
+        if not re.fullmatch(r"[0-9A-Z]{4,8}", code):
+            continue
+        row = by_code.get(code, {})
+        signal = " · ".join(dict.fromkeys(str(row[key]) for key in ("breakout", "radar_state") if row.get(key)))
+        stats = []
+        if (change := _number(row.get("pct"))) is not None:
+            stats.append(f"漲跌 {change:+.2f}%")
+        if (volume := _number(row.get("vol_ratio"))) is not None and volume >= 0:
+            stats.append(f"量比 {volume:.2f} 倍")
+        crosses = [str(row[key]) for key in ("ma_cross", "macd_cross")
+                   if row.get(key) in ("黃金交叉", "死亡交叉", "MACD 金叉", "MACD 死叉")]
+        data = " · ".join(stats)
+        extra = f'<small>{escape(data)}</small>' if data else ""
+        if crosses:
+            extra += f'<small>另有 {escape("、".join(crosses))}（觀察標記）</small>'
+        name = escape(str(row.get("name") or ""))
+        heading = f'{name} <small>{escape(code)}</small>' if name else escape(code)
+        href = escape("/web/market?" + urlencode({"code": code}))
+        items.append(f'<li><a data-app-nav="1" href="{href}">{heading} ›</a>'
+                     f'<b>{escape(signal or "當時未保存型態明細")}</b>{extra}</li>')
+    if not items:
+        return ""
+    tail = (f'<details><summary>查看其餘 {len(items)-6} 檔</summary>'
+            f'<ul class="notice-signal-list">{"".join(items[6:])}</ul></details>') if len(items) > 6 else ""
+    return f'<ul class="notice-signal-list">{"".join(items[:6])}</ul>{tail}'
+
+
+def blackhorse_factor_notes(change):
+    before, after = change.get("old_factors") or {}, change.get("new_factors") or {}
+    movements = []
+    for key, label in BLACKHORSE_FACTORS.items():
+        a, b = _number(before.get(key)), _number(after.get(key))
+        if a is not None and b is not None and a != b:
+            movements.append((b - a, label, a, b))
+    if not movements:
+        return '<p class="notice-factor-note">此筆未保存可解釋分數變動的前後因子明細。</p>'
+    movements.sort(key=lambda row: (-abs(row[0]), row[1]))
+    rows = "".join(notice_comparison(label, a, b, unit=" 分",
+                                     direction=f"{'加分' if delta > 0 else '扣分'} {delta:+g} 分")
+                   for delta, label, a, b in movements)
+    return f'<h4>因子加減分</h4><div class="notice-changes">{rows}</div>'
 
 
 def group_blackhorse(feed):
@@ -433,8 +497,12 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         detail = f'<p>{escape(text)}</p>' if text else ""
         if comparison:
             detail += f'<div class="notice-changes">{comparison}</div>'
-        if kind in ("radar", "blackhorse", "watchlist"):
+        if kind == "radar" and event.get("event_key") == "radar_entered":
+            detail += radar_stock_rows(event)
+        elif kind in ("radar", "blackhorse", "watchlist"):
             detail += event_stock_links(event)
+        if kind == "blackhorse" and ("score" in event.get("changes", {})):
+            detail += blackhorse_factor_notes(event["changes"]["score"])
         rotation = event.get("rotation") if kind == "industry_map" else None
         if rotation:
             title = "收盤概念股輪動"
@@ -622,4 +690,9 @@ article[data-kind=watchlist] .notice-card-meta b{background:#f0eafa;color:#62428
 .notice-change i{font-style:normal;color:var(--ui-muted,#556d7e);padding-inline:2px}
 .notice-change b{font-variant-numeric:tabular-nums}
 .notice-change small{grid-column:2;text-align:right}
+.notice-signal-list{list-style:none;margin:8px 0;padding:0;display:grid;gap:5px}
+.notice-signal-list li{display:grid;gap:3px;padding:7px 9px;border-radius:8px;background:var(--ui-surface-soft,#edf2f8)}
+.notice-signal-list a{width:fit-content;font-size:.88rem}
+.notice-signal-list b{font-size:.8rem}
+.notice-center .notice-factor-note{font-size:.75rem}
 """
