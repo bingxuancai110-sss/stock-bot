@@ -63,9 +63,23 @@
     });
     root.querySelector("[data-im-hint]").hidden = value !== "";
   }
-  let rotationFrame = 0;
-  function animateRotation(root, value) {
-    cancelAnimationFrame(rotationFrame);
+  let stopRotation;
+  const shownRotations = new WeakSet();
+  function queueRotation(root, value, restart = false) {
+    stopRotation?.();
+    const plot = root.querySelector(".im-rotation-plot");
+    if (!plot || reduceMotion.matches || (shownRotations.has(root) && !restart)) return;
+    stopRotation = waitForReading([plot], () => {
+      stopRotation = animateRotation(root, value, () => shownRotations.add(root),
+        () => queueRotation(root, value, restart));
+    });
+  }
+  function clearRotation() {
+    stopRotation?.();
+    stopRotation = null;
+  }
+  function animateRotation(root, value, finish, retry) {
+    let frame, pulse;
     root.querySelectorAll(".im-day-animation").forEach(item => item.remove());
     if (reduceMotion.matches) return;
     const series = Array.from(root.querySelectorAll("[data-im-from-x]"))
@@ -87,10 +101,27 @@
     moving.setAttribute("r", "5.5");
     group.append(line, moving);
     series.append(group);
-    root.classList.add("im-moving");
+    series.classList.add("im-day-playing");
+    const plot = root.querySelector(".im-rotation-plot");
+    function stop() {
+      cancelAnimationFrame(frame);
+      pulse?.cancel();
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+      series.classList.remove("im-day-playing");
+      group.remove();
+    }
+    function check() {
+      if (plot.isConnected && !inReadingArea(plot)) {
+        stop();
+        retry();
+      }
+    }
+    window.addEventListener("scroll", check, {passive:true});
+    window.addEventListener("resize", check, {passive:true});
 
     function step(time, start) {
-      if (!group.isConnected) return;
+      if (!group.isConnected) { stop(); return; }
       const progress = Math.min(1, (time - start) / 450);
       const eased = 1 - (1 - progress) ** 3;
       const px = fromX + (x - fromX) * eased;
@@ -99,17 +130,22 @@
       line.setAttribute("y2", py);
       moving.setAttribute("cx", px);
       moving.setAttribute("cy", py);
-      if (progress < 1) rotationFrame = requestAnimationFrame(next => step(next, start));
+      if (progress < 1) frame = requestAnimationFrame(next => step(next, start));
       else {
-        root.classList.remove("im-moving");
+        series.classList.remove("im-day-playing");
+        window.removeEventListener("scroll", check);
+        window.removeEventListener("resize", check);
+        finish();
         if (series.dataset.imCrossed === "true" && moving.animate) {
-          const pulse = moving.animate([{strokeWidth:7,opacity:.5},{strokeWidth:2,opacity:1}],
+          pulse = moving.animate([{strokeWidth:7,opacity:.5},{strokeWidth:2,opacity:1}],
             {duration:390,easing:"ease-out"});
           pulse.finished.then(() => moving.remove(), () => moving.remove());
         } else moving.remove();
       }
     }
-    step(performance.now(), performance.now());
+    const start = performance.now();
+    step(start, start);
+    return stop;
   }
   function setTrail(root, button, visible) {
     root.classList.toggle("shows-trail", visible);
@@ -158,8 +194,9 @@
       const root = target.closest("[data-im-rotation]");
       const value = target.dataset.imPick;
       const next = root.dataset.imSelected === value ? "" : value;
+      clearRotation();
       pickRotation(root, next);
-      if (next) animateRotation(root, next);
+      if (next) queueRotation(root, next, true);
       return;
     }
     const svg = event.target.closest("svg.im-history-plot");
@@ -181,7 +218,7 @@
   else initCharts();
   const boardStorageKey = "stockbot-industry-board-v1";
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let scrollObserver = null;
+  let stopRevealWait, stopPeriod;
   let pendingTile = "";
   let viewFrame = 0;
   let heatTransition;
@@ -213,16 +250,26 @@
     heatTransition = null;
     if (!pending || !board || pending.days !== board.dataset.imWindow ||
         pending.expires < Date.now() || reduceMotion.matches) return false;
-    for (const [key, next] of heatTiles(board)) {
-      const previous = pending.tiles.get(key);
-      if (!previous || !next.tile.animate) continue;
-      const x = previous.x - next.x, y = previous.y - next.y;
-      if (!x && !y && previous.color === next.color) continue;
-      next.tile.animate([
-        {transform:"translate(" + x + "px," + y + "px)", backgroundColor:previous.color},
-        {transform:"translate(0,0)", backgroundColor:next.color},
-      ], {duration:310,easing:"cubic-bezier(.2,.75,.25,1)"});
+    const tiles = [...heatTiles(board).values()].map(entry => entry.tile);
+    function arm() {
+      stopPeriod = waitForReading(tiles, visible => {
+        const current = heatTiles(board);
+        const animations = [];
+        for (const tile of visible.slice(0,4)) {
+          const key = tile.dataset.imKey;
+          const previous = pending.tiles.get(key), next = current.get(key);
+          if (!previous || !next || !tile.animate) continue;
+          const x = previous.x - next.x, y = previous.y - next.y;
+          if (!x && !y && previous.color === next.color) continue;
+          animations.push(tile.animate([
+            {transform:"translate(" + x + "px," + y + "px)", backgroundColor:previous.color},
+            {transform:"translate(0,0)", backgroundColor:next.color},
+          ], {duration:330,easing:"cubic-bezier(.2,.75,.25,1)"}));
+        }
+        if (animations.length) stopPeriod = trackPlayback(visible, animations, () => {}, arm);
+      });
     }
+    arm();
     return true;
   }
 
@@ -555,26 +602,25 @@
   function stopReveal() {
     if (viewFrame) cancelAnimationFrame(viewFrame);
     viewFrame = 0;
-    if (scrollObserver) scrollObserver.disconnect();
-    scrollObserver = null;
+    stopRevealWait?.();
+    stopPeriod?.();
     stopRanking?.();
     stopSummary?.();
+    clearRotation();
   }
   function revealOnScroll(root) {
-    if (reduceMotion.matches || !("IntersectionObserver" in window)) return;
-    scrollObserver = new IntersectionObserver((entries, observer) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        entry.target.classList.add("im-reveal");
-        observer.unobserve(entry.target);
-      }
-    }, {threshold: 0.1, rootMargin: "0px 0px -22px 0px"});
-    root.querySelectorAll(".im-tile, .im-section:not([data-im-board]):not(.im-detail), .im-related").forEach((item) => {
-      // Already seen content stays steady when returning to a lower scroll position.
-      if (item.getBoundingClientRect().bottom > 0 && !item.classList.contains("im-reveal")) {
-        scrollObserver.observe(item);
-      }
-    });
+    let sections = Array.from(root.querySelectorAll(".im-section, .im-related")).filter(section =>
+      !section.classList.contains("im-reveal") &&
+      !section.matches("#im-heat, #im-ranking, .im-concept, .im-daily-rotation, .im-detail") &&
+      !section.querySelector("[data-im-rotation]"));
+    function arm() {
+      stopRevealWait = waitForReading(sections, visible => {
+        visible.forEach(section => section.classList.add("im-reveal"));
+        sections = sections.filter(section => !visible.includes(section));
+        arm();
+      });
+    }
+    arm();
   }
   function initBoardView() {
     stopReveal();
@@ -608,6 +654,10 @@
       initDeck(board, !animateHeat(board));
       armSummary(root);
       armRanking(root.querySelector("[data-im-movement]"));
+      const rotation = root.querySelector("[data-im-rotation]");
+      const sample = rotation?.dataset.imSelected ||
+        rotation?.querySelector("[data-im-from-x]")?.dataset.imSeries;
+      if (rotation && sample) queueRotation(rotation, sample);
     });
   }
   document.addEventListener("click", (event) => {
