@@ -475,21 +475,17 @@ def home(catalogue, days, options, page, rank_page=1):
                     f'<b class="{color}">{label}</b><span aria-hidden="true">›</span></a></li>')
     # Compare the full standings before slicing the visible page.
     current_ranks = {key: rank for rank, (key, _, _) in enumerate(ranked, 1)}
-    previous_fallers = [
-        (group.name, previous_ranks[key], current_ranks[key])
-        for key, group, _ in previous_groups
-        if key in previous_ranks and key in current_ranks and current_ranks[key] > previous_ranks[key]
-    ]
-    falling_out = next((move for move in previous_fallers if move[1] <= page_size < move[2]), None)
-    headline_fallers = previous_fallers[:1]
-    if falling_out and falling_out not in headline_fallers:
-        headline_fallers.append(falling_out)
-    prior_rows = "".join(
-        f'<li class="im-prior-rank-motion" data-im-from-rank="{before}" data-im-to-rank="{after}">'
-        f'<span>前一交易日第 {before} 名</span><strong>{escape(name)}</strong><b>↓ 最新第 {after} 名</b></li>'
-        for name, before, after in headline_fallers
+    falling_out = next(
+        ((group.name, previous_ranks[key], current_ranks[key]) for key, group, _ in previous_groups
+         if key in previous_ranks and key in current_ranks
+         and offset < previous_ranks[key] <= offset + page_size < current_ranks[key]),
+        None,
     )
-    prior_template = f'<template data-im-prior-ranks>{prior_rows}</template>' if prior_rows else ""
+    prior_note = ""
+    if falling_out:
+        name, before, after = falling_out
+        prior_note = (f'<p class="im-rank-outside"><strong>{escape(name)}</strong>'
+                      f'<span>第 {before} → 第 {after} 名</span></p>')
     rank_list = f'<ol class="im-concept-list" data-im-movement="market" start="{offset + 1}">{"".join(rows)}</ol>' if rows else empty
     jumps = "".join(f'<a href="#im-{key}">{label}</a>' for key, label in BOARD_VIEWS.items())
     return (
@@ -498,7 +494,7 @@ def home(catalogue, days, options, page, rank_page=1):
         '<section id="im-heat" class="im-section"><header><div>'
         f'<h2 tabindex="-1">市場熱力圖</h2><small>{len(groups)} 個族群</small></div>'
         '<div class="im-legend" aria-label="綠色表示下跌，紅色表示上漲"><span>跌</span><i></i><span>漲</span></div></header>'
-        f'{comparison}<div class="im-deck-stage" data-im-page-start="{start + 1}"><div class="im-grid im-deck-latest">{"".join(tiles) or empty}</div></div>'
+        f'{comparison}<div class="im-deck-stage"><div class="im-grid im-deck-latest">{"".join(tiles) or empty}</div></div>'
         f'{pager(page, page_count, "page", "im-heat")}</section>'
         '<section id="im-rotation" class="im-section"><header><div>'
         '<h2 tabindex="-1">輪動四象限</h2><small>相對大盤最強與最弱的代表族群</small></div></header>'
@@ -506,7 +502,7 @@ def home(catalogue, days, options, page, rank_page=1):
         '<section id="im-ranking" class="im-section"><header><div>'
         f'<h2 tabindex="-1">族群排行</h2><small>{len(ranked)} 個族群 · 依{LABELS[metric]}排序</small></div>'
         '</header>'
-        f'{rank_list}{prior_template}{pager(rank_page, rank_count, "rank_page", "im-ranking")}</section></div>'
+        f'{rank_list}{prior_note}{pager(rank_page, rank_count, "rank_page", "im-ranking")}</section></div>'
     )
 
 
@@ -891,7 +887,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=35">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=36">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<script defer src="/static/industry-concepts.js?v=3"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'

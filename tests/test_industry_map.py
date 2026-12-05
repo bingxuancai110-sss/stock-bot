@@ -122,9 +122,9 @@ def test_concept_view_defaults_to_today_and_keeps_explicit_period(seed, catalogu
 def test_market_rank_motion_keeps_previous_leader_that_fell_to_another_page(seed, catalogue):
     html = render(catalogue, seed["days"], {}, {"kind": "concept"})
     ranking = html.split('id="im-ranking"', 1)[1].split("</section>", 1)[0]
-    first_page, animation = ranking.split('<template data-im-prior-ranks>', 1)
+    first_page, outside = ranking.split('<p class="im-rank-outside">', 1)
     assert first_page.count('class="im-concept-rank"') == 12
-    assert 'data-im-from-rank="1" data-im-to-rank="21"' in animation
+    assert '第 1 → 第 21 名' in outside
 
 def test_existing_bot_wiring_keeps_us_rotation_in_more_and_reads_closes_only():
     source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")

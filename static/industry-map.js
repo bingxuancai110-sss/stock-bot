@@ -69,7 +69,7 @@
     const plot = root.querySelector(".im-rotation-plot");
     if (!plot) return;
     stopRotation = waitForReading([plot], () =>
-      animateRotation(root, value) || revealItems([plot]), plot);
+      animateRotation(root, value), plot);
   }
   function clearRotation() {
     stopRotation?.();
@@ -203,16 +203,6 @@
   let stopRevealWait;
   let pendingTile = "";
   let viewFrame = 0;
-  let heatTransition;
-  function heatTiles(board) {
-    const grid = board?.querySelector(".im-grid");
-    if (!grid) return new Map();
-    const base = grid.getBoundingClientRect();
-    return new Map(Array.from(grid.querySelectorAll(".im-tile[data-im-key]"), tile => {
-      const rect = tile.getBoundingClientRect();
-      return [tile.dataset.imKey, {x:rect.left - base.left, y:rect.top - base.top}];
-    }));
-  }
   document.addEventListener("submit", event => {
     const form = event.target.closest("#industry-map .im-controls:not(.im-detail-controls)");
     const board = document.querySelector("#industry-map [data-im-window]");
@@ -221,7 +211,6 @@
     target.search = new URLSearchParams(new FormData(form));
     const days = target.searchParams.get("days");
     if (days === board.dataset.imWindow) return;
-    heatTransition = {days, tiles:reduceMotion.matches ? new Map() : heatTiles(board), expires:Date.now() + 60000};
     event.preventDefault();
     window.stockBotSwitchPage(target.href, true);
   }, true);
@@ -270,7 +259,8 @@
         if (!nodes[0].isConnected) {stop();return;}
         if (document.hidden || nodes[0].closest('[aria-busy="true"], [hidden]')) return;
         const area = readingArea();
-        const top = repeatWithin?.getBoundingClientRect().top;
+        const sectionBounds = repeatWithin?.getBoundingClientRect();
+        const top = sectionBounds?.top;
         if (visit) {
           // Keep the same visit until the animated portion clears the viewport.
           if (top + visit.bottom >= area.top - 24 && top + visit.top <= area.bottom + 24) return;
@@ -278,6 +268,7 @@
           stopMotion = null;
           visit = null;
         }
+        if (sectionBounds && (sectionBounds.bottom < area.top || top > area.bottom)) return;
         const visible = targets.filter(node => inReadingArea(node, area));
         if (!visible.length) return;
         if (!repeatWithin) {
@@ -317,83 +308,42 @@
     return stop;
   }
 
-  function screenTravel(y, bounds, area, limit) {
-    // Keep the center of a moving item inside the actual view during its passage.
-    const center = (bounds.top + bounds.bottom) / 2;
-    if (y > 0) return Math.min(y, limit, Math.max(0, area.bottom - center - 6));
-    return Math.max(y, -limit, Math.min(0, area.top - center + 6));
-  }
+  function playGroupCue(items) {
+    const layers = [];
+    const animations = [];
+    const reduced = reduceMotion.matches;
+    items.slice(0, 6).forEach((item, index) => {
+      if (!item.animate) return;
+      const marker = item.querySelector(".im-rank-move");
+      const tone = marker || item.querySelector("b.up, b.down") || item;
+      const accent = document.createElement("i");
+      accent.className = "im-group-cue";
+      if (tone.classList.contains("up")) accent.classList.add("up");
+      if (tone.classList.contains("down")) accent.classList.add("down");
+      accent.setAttribute("aria-hidden", "true");
+      item.classList.add("im-cue-host");
+      item.append(accent);
+      layers.push([item, accent]);
 
-  function revealItems(items, offsets = null) {
-    const animations = items.slice(0, 2).map((item, index) => {
-      if (!item.animate) return null;
-      const delta = offsets?.get(item);
-      const reduced = reduceMotion.matches;
-      const x = reduced ? 0 : (delta?.x ?? 0);
-      const y = reduced ? 0 : (delta?.y ?? 16);
-      const cue = item.classList.contains("up") ? "#ad483e" :
-        item.classList.contains("down") ? "#28725e" : "#55778b";
-      return item.animate([
-        {transform:"translate(" + x + "px," + y + "px)",outlineColor:cue,opacity:reduced ? 1 : .72},
-        {transform:"translate(0,0)",outlineColor:cue,opacity:1,offset:.59},
-        {transform:"translate(0,0)",outlineColor:"transparent",opacity:1},
-      ], {duration:reduced ? 400 : 660,delay:index*45,fill:"both",easing:"ease-out"});
-    }).filter(Boolean);
-    items.slice(0, 2).forEach(item => item.classList.add("im-entry-cue"));
-    return settleMotion(animations, () =>
-      items.slice(0, 2).forEach(item => item.classList.remove("im-entry-cue")));
-  }
-
-  // Match the leaderboard's lead, yielding neighbors, and arrival cue.
-  function animateRankChange(item, neighbors, {x, y, from, to}) {
-    const up = from > to;
-    const vertical = Math.abs(y) >= 18;
-    const direction = Math.sign(vertical ? y : x);
-    const step = vertical ? Math.min(20, item.offsetHeight * .21) : Math.min(16, item.offsetWidth * .14);
-    const displaced = vertical ? [0, -direction * step] : [-direction * step, 0];
-    const translation = (left, top) => "translate(" + left + "px," + top + "px)";
-    const timing = {duration:980, fill:"both"};
-    const acrossRows = vertical && Math.abs(x) >= 18;
-    const marker = item.querySelector(".im-rank-move");
-    const badge = document.createElement("span");
-    badge.className = "im-motion-label";
-    badge.setAttribute("aria-hidden", "true");
-    badge.textContent = "#" + from + " → #" + to;
-    item.classList.add("im-rank-sliding", up ? "im-motion-up" : "im-motion-down");
-    marker?.classList.add("im-motion-marker");
-    marker?.append(badge);
-
-    const animations = neighbors.map((neighbor, index) => {
-      const strength = 1 - .16 * index;
-      return neighbor.animate([
-        {transform:"translate(0,0)",easing:"ease-out"},
-        {transform:translation(displaced[0]*strength,displaced[1]*strength),offset:.27,
-          easing:"cubic-bezier(.22,.68,.22,1)"},
-        {transform:"translate(0,0)",offset:.77},
-        {transform:"translate(0,0)"},
-      ], {...timing,delay:index*28});
-    });
-
-    const lead = item.animate([
-      {transform:translation(x,y),easing:"cubic-bezier(.23,.16,.29,.96)"},
-      {transform:translation(x*(acrossRows ? .62 : .40),y*(acrossRows ? .15 : .40)),offset:.43,
-        easing:"cubic-bezier(.2,.74,.28,1)"},
-      {transform:"translate(0,0)",offset:.76},
-      {transform:"translate(0,0)"},
-    ], timing);
-    lead.id = "industry-rank-move";
-    animations.push(lead);
-    if (marker) animations.push(badge.animate([
-      {opacity:0},{opacity:1,offset:.16},{opacity:1,offset:.69},{opacity:0,offset:.89},{opacity:0},
-    ], timing));    return {
-      animations,
-      reset() {
-        animations.forEach(animation => animation.cancel());
-        item.classList.remove("im-rank-sliding", "im-motion-up", "im-motion-down");
-        badge.remove();
-        marker?.classList.remove("im-motion-marker");
+      const timing = {duration:550, delay:index * 32, fill:"both", easing:"cubic-bezier(.22,.66,.28,1)"};
+      animations.push(accent.animate([
+        {opacity:0},{opacity:.9,offset:.24},{opacity:.65,offset:.57},{opacity:0}
+      ], timing));
+      if (marker && !reduced) {
+        const y = marker.classList.contains("down") ? -4 : 4;
+        animations.push(marker.animate([
+          {transform:"translateY(" + y + "px)",opacity:.72},
+          {transform:"translateY(0)",opacity:1,offset:.6},
+          {transform:"translateY(0)",opacity:1},
+        ], timing));
       }
-    };
+    });
+    return settleMotion(animations, () => {
+      layers.forEach(([item, accent]) => {
+        accent.remove();
+        item.classList.remove("im-cue-host");
+      });
+    });
   }
 
   let deckView;
@@ -415,8 +365,7 @@
     const label = controls?.querySelector("[data-im-deck-label]");
     const previousButton = controls?.querySelector("[data-im-deck-previous]");
     const cards = Array.from(latest.querySelectorAll(".im-tile"));
-    let previous, period = heatTransition;
-    heatTransition = null;
+    let previous;
 
     function updateLabel(showPrevious) {
       if (!previousButton || !label) return;
@@ -429,7 +378,7 @@
       previous?.remove();
       previous = null;
       latest.inert = false;
-      stage.classList.remove("im-deck-active", "im-deck-paused");
+      stage.classList.remove("im-deck-paused");
       updateLabel(false);
     }
     function showPrevious() {
@@ -439,51 +388,7 @@
       updateLabel(true);
     }
     function arm() {
-      deckView.stop = waitForReading(cards, play, stage);
-    }
-    function play(visible) {
-      if (!visible.length) return;
-      if (period) {
-        const lastPeriod = period;
-        period = null;
-        if (lastPeriod.days === board.dataset.imWindow && lastPeriod.expires >= Date.now() && !reduceMotion.matches) {
-          const current = heatTiles(board);
-          const area = readingArea();
-          const offsets = new Map();
-          for (const tile of visible) {
-            const before = lastPeriod.tiles.get(tile.dataset.imKey), after = current.get(tile.dataset.imKey);
-            if (!before || !after || (before.x === after.x && before.y === after.y)) continue;
-            offsets.set(tile, {x:before.x - after.x,
-              y:screenTravel(before.y - after.y, tile.getBoundingClientRect(), area, 95)});
-          }
-          if (offsets.size) return revealItems([...offsets.keys()], offsets);
-        }
-      }
-      const card = visible.find(item => item.hasAttribute("data-im-before"));
-      if (reduceMotion.matches || !card || !card.animate) return revealItems(visible);
-      const slots = cards.map(card => card.getBoundingClientRect());
-      const columns = slots.filter(slot => Math.abs(slot.top - slots[0].top) < 2).length;
-      const firstRank = Number(stage.dataset.imPageStart);
-      const rowHeight = (slots[columns]?.top - slots[0].top) || slots[0].height;
-      const area = readingArea();
-      const limit = Math.min(rowHeight * 1.6, (area.bottom - area.top) * .31);
-      stage.classList.add("im-deck-active");
-      const from = Number(card.dataset.imBefore), to = Number(card.dataset.imPlace);
-      const currentSlot = slots[to - firstRank];
-      const oldSlot = slots[from - firstRank];
-      const x = oldSlot ? oldSlot.left - currentSlot.left : 0;
-      const y = oldSlot ? oldSlot.top - currentSlot.top : Math.sign(from - to) * rowHeight;
-      const low = Math.min(from,to), high = Math.max(from,to);
-      const neighbors = cards.filter((other, index) => {
-        const rank = firstRank + index;
-        return other !== card && rank >= low && rank <= high && inReadingArea(other, area, true);
-      }).slice(0,4);
-      const travel = screenTravel(y, currentSlot, area, limit);
-      const motion = animateRankChange(card, neighbors, {x,y:travel,from,to});
-      return settleMotion(motion.animations, () => {
-        motion.reset();
-        stage.classList.remove("im-deck-active");
-      });
+      deckView.stop = waitForReading(cards, playGroupCue, stage);
     }
 
     if (previousButton && template) {
@@ -547,82 +452,16 @@
 
   let stopRanking, stopSummary;
   function armSummary(root) {
-    const section = root.querySelector(".im-daily-rotation");
-    const list = section?.querySelector(".im-rotation-callouts");
-    if (!list?.animate) return;
-    stopSummary = waitForReading([list], () => {
-      if (reduceMotion.matches) return revealItems(Array.from(list.children));
-      const animations = Array.from(list.children).map((card, index) => {
-        const value = card.querySelector("b");
-        const direction = value?.classList.contains("up") ? 1 : -1;
-        return card.animate([
-          {transform:"translateY(" + direction * 14 + "px)",opacity:.58},
-          {transform:"translateY(0)",opacity:1}
-        ], {duration:410,delay:index*75,fill:"backwards",easing:"cubic-bezier(.2,.76,.25,1)"});
-      });
-      return settleMotion(animations);
-    }, list);
+    const list = root.querySelector(".im-daily-rotation .im-rotation-callouts");
+    if (!list) return;
+    stopSummary = waitForReading(Array.from(list.children), playGroupCue, list);
   }
   function armRanking(list) {
     stopRanking?.();
     if (!list?.isConnected) return;
-    const section = list.closest(".im-section");
-    const prior = section?.querySelector("template[data-im-prior-ranks]");
-    const rows = Array.from(list.children).filter(row => row.matches("li:not(.im-prior-rank-motion)"));
+    const rows = Array.from(list.children);
     if (!rows.length) return;
-    function play(visible) {
-      if (!list.isConnected) return;
-      if (reduceMotion.matches || !list.animate) return revealItems(visible);
-      const row = visible.find(candidate => Number(candidate.dataset.imRankDelta));
-      const currentEnd = list.start + rows.length;
-      const departures = prior
-        ? Array.from(prior.content.cloneNode(true).children).filter(candidate => {
-            const place = Number(candidate.dataset.imToRank);
-            return !row || place < list.start || place >= currentEnd;
-          }).slice(0,1)
-        : [];
-      if (!row && !departures.length) return revealItems(visible);
-      const first = visible[0];
-      const origin = first.getBoundingClientRect().top - list.getBoundingClientRect().top;
-      const rowIsMoving = Boolean(row);
-      const animations = departures.map(row => {
-        row.style.top = Math.max(0, origin) + "px";
-        row.setAttribute("aria-hidden", "true");
-        list.append(row);
-        const fall = Math.min(148, 66 + (Number(row.dataset.imToRank) - Number(row.dataset.imFromRank)) * 10);
-        const motion = row.animate([
-          {transform:"translateY(0)",opacity:0},
-          {transform:"translateY(0)",opacity:1,offset:.13},
-          {transform:"translateY(0)",opacity:1,offset:.23},
-          {transform:"translateY(" + fall + "px)",opacity:0}
-        ], {duration:550,delay:rowIsMoving ? 770 : 0,fill:"both",easing:"cubic-bezier(.42,0,.58,1)"});
-        motion.id = "industry-prior-rank-fall";
-        return motion;
-      });
-      let move;
-      if (row) {
-        const delta = Number(row.dataset.imRankDelta);
-        const index = rows.indexOf(row);
-        const reversed = list.dataset.imMovementOrder === "weak";
-        const from = Number(row.dataset.imBefore) || Number(row.querySelector(".im-concept-rank")?.textContent) + delta;
-        const to = from - delta;
-        const oldIndex = index + (reversed ? -delta : delta);
-        const bounds = row.getBoundingClientRect();
-        const area = readingArea();
-        const limit = Math.max(bounds.height, Math.min(bounds.height*2.3, (area.bottom - area.top)*.32));
-        const y = rows[oldIndex]
-          ? rows[oldIndex].getBoundingClientRect().top - bounds.top : Math.sign(oldIndex-index)*limit;
-        const neighbors = rows.slice(Math.max(0,Math.min(index,oldIndex)), Math.max(index,oldIndex)+1)
-          .filter(other => other !== row && inReadingArea(other, area, true)).slice(0,4);
-        move = animateRankChange(row, neighbors, {x:0,y:screenTravel(y, bounds, area, limit),from,to});
-        animations.push(...move.animations);
-      }
-      return settleMotion(animations, () => {
-        departures.forEach(row => row.remove());
-        move?.reset();
-      });
-    }
-    stopRanking = waitForReading(rows, play, list);
+    stopRanking = waitForReading(rows, playGroupCue, list);
   }
   document.addEventListener("stockbot:industry-rankingdrawn", event => armRanking(event.target));
 
