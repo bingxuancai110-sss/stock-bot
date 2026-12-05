@@ -149,10 +149,15 @@
     if (Number.isInteger(row.previous_rank) && row.previous_rank !== row.rank) {
       const delta = row.previous_rank - row.rank;
       item.dataset.imRankDelta = delta;
-      const marker = document.createElement("small");
-      marker.className = "im-rank-move " + (delta > 0 ? "up" : "down");
-      marker.textContent = (delta > 0 ? "↑" : "↓") + Math.abs(delta);
-      marker.title = "前日第 " + row.previous_rank + " 名";
+      const marker = document.createElement("span");
+      const up = delta > 0;
+      const description = (up ? "名次上升" : "名次下降") +
+        "，前一交易日第 " + row.previous_rank + " 名，最新第 " + row.rank + " 名";
+      marker.className = "im-rank-move " + (up ? "up" : "down");
+      marker.textContent = up ? "↑" : "↓";
+      marker.title = description;
+      marker.setAttribute("role", "img");
+      marker.setAttribute("aria-label", description);
       rankCell.append(marker);
     }
     const name = document.createElement("span");

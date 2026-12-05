@@ -407,24 +407,31 @@ def home(catalogue, days, options, page, rank_page=1):
         breadth = f'上漲 {row["up"]}/{row["valid"]} 檔' if row["valid"] else "行情不足"
         return f'{breadth} · 有效 {row["valid"]}/{row["count"]}'
 
+    def rank_arrow(previous, current):
+        if previous is None or previous == current:
+            return ""
+        up = previous > current
+        direction = "名次上升" if up else "名次下降"
+        description = f"{direction}，前一交易日第 {previous} 名，最新第 {current} 名"
+        return (f'<span class="im-rank-move {"up" if up else "down"}" role="img" '
+                f'aria-label="{description}" title="{description}">{"↑" if up else "↓"}</span>')
+
     def tile(key, group, row, historical=False):
         prior = previous_ranks.get(key)
         rank = heat_ranks.get(key)
         change = prior - rank if prior is not None and not historical and row[metric] is not None else 0
         ranks = f' data-im-before="{prior}" data-im-place="{rank}"' if change else ""
-        badge = (f'<span class="im-rank-move {"up" if change > 0 else "down"}" '
-                 f'title="前一交易日第 {prior} 名 → 最新第 {rank} 名">'
-                 f'{"↑" if change > 0 else "↓"}{abs(change)} 名</span>' if change else "")
         value = row["return"]
         intensity = min(56, 7 + 5 * abs(value or 0))
         name = escape(group.name)
-        content = (f'<span>{name}</span><strong>{pct(value)}</strong><small>{samples(row)}</small>')
+        badge = rank_arrow(prior, rank) if change else ""
+        content = (f'<span class="im-tile-name"><span>{name}</span>{badge}</span>'
+                   f'<strong>{pct(value)}</strong><small>{samples(row)}</small>')
         if historical:
             return f'<div class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%">{content}</div>'
         target = escape(url(group=key, view="heat", **current))
         return (f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
-                f'href="{target}" data-im-key="{key}" title="{name}"{ranks}>{content}{badge}'
-                '<i class="im-tile-arrow" aria-hidden="true">›</i></a>')
+                f'href="{target}" data-im-key="{key}" title="{name}"{ranks}>{content}</a>')
 
     start = (page - 1) * page_size
     comparison = ""
@@ -464,9 +471,7 @@ def home(catalogue, days, options, page, rank_page=1):
         target = escape(url(group=key, view="ranking", **current))
         previous_rank = previous_ranks.get(key)
         delta = previous_rank - rank if previous_rank is not None else 0
-        movement = (f'<small class="im-rank-move {"up" if delta > 0 else "down"}"'
-                    f' title="前日第 {previous_rank} 名">{"↑" if delta > 0 else "↓"}{abs(delta)}</small>'
-                    if delta else "")
+        movement = rank_arrow(previous_rank, rank)
         previous_attr = (f' data-im-rank-delta="{delta}" data-im-before="{previous_rank}" '
                          f'data-im-place="{rank}"' if delta else "")
         rows.append(f'<li{previous_attr}><a href="{target}" data-app-nav="1" data-im-key="{key}">'
@@ -887,9 +892,9 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=36">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=37">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
-            '<script defer src="/static/industry-concepts.js?v=3"></script>'
+            '<script defer src="/static/industry-concepts.js?v=4"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
             f' · {len(catalogue.pending)} 檔待補題材。</p>'

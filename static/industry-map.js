@@ -325,18 +325,13 @@
       item.append(accent);
       layers.push([item, accent]);
 
-      const timing = {duration:550, delay:index * 32, fill:"both", easing:"cubic-bezier(.22,.66,.28,1)"};
+      const axis = item.matches(".im-concept-list > li") ? "Y" : "X";
+      const expand = amount => reduced ? "none" : "scale" + axis + "(" + amount + ")";
       animations.push(accent.animate([
-        {opacity:0},{opacity:.9,offset:.24},{opacity:.65,offset:.57},{opacity:0}
-      ], timing));
-      if (marker && !reduced) {
-        const y = marker.classList.contains("down") ? -4 : 4;
-        animations.push(marker.animate([
-          {transform:"translateY(" + y + "px)",opacity:.72},
-          {transform:"translateY(0)",opacity:1,offset:.6},
-          {transform:"translateY(0)",opacity:1},
-        ], timing));
-      }
+        {opacity:0,transform:expand(.52)},
+        {opacity:.88,transform:expand(1),offset:.42},
+        {opacity:0,transform:expand(1)}
+      ], {duration:560,delay:index * 22,fill:"both",easing:"cubic-bezier(.24,.61,.36,1)"}));
     });
     return settleMotion(animations, () => {
       layers.forEach(([item, accent]) => {
