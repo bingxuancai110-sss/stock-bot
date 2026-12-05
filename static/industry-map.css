@@ -698,3 +698,10 @@
   border:1px solid #9fbdce;border-radius:9px;background:#eaf4fa;font-size:.75rem;font-weight:850;white-space:nowrap
 }
 #industry-map [data-im-movement] {scroll-margin-top:108px}
+
+#industry-map .im-deck-active:not(.im-deck-latest-phase) .im-deck-latest > .im-tile:nth-child(n+5),
+#industry-map .im-deck-active.im-deck-latest-phase .im-deck-previous > .im-tile:nth-child(n+5) {visibility:hidden}
+#industry-map .im-daily-rotation .im-rotation-comparison {
+  display:block;grid-column:1/-1;font-size:.69rem;line-height:1.4;color:var(--im-muted)
+}
+#industry-map .im-daily-rotation .im-rotation-callouts a {text-wrap:pretty}

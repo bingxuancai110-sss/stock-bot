@@ -28873,7 +28873,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
-<script defer src="/static/industry-map.js?v=14"></script>
+<script defer src="/static/industry-map.js?v=15"></script>
 <script defer src="/static/position-allocation.js?v=20261204-2"></script>
 <script defer src="/static/fugle-live.js?v=20261126-1"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -29037,6 +29037,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
     // Notification categories switch within the mounted feed. The delegated
     // tab handler runs after this shell listener and does not navigate.
     if(a.hasAttribute('data-notice-tab')&&window.StockBotNotifications)return;
+    if(a.matches('[data-im-local-view]')&&a.closest('#industry-map[data-im-local-ready]'))return;
     window.__stockAnalysisNavPending=(u.pathname==='/web/stock-analysis');
     if(a.dataset && a.dataset.appNav === '1')return; // SPA／分頁導覽由 switchAppPage 統一顯示單一頂部進度條。
     const labels={{
@@ -29816,7 +29817,7 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
   // 造成按「確認送出」後卡在處理中、實際沒有送出。
   document.addEventListener('submit', function(e) {{
     var form = e.target;
-    if (!form) return;
+    if (!form || form.matches('#industry-map .im-controls')) return;
     if (form.matches('form.add, form.sellpanel, form[data-form-purpose="leaderboard-settlement"], form[data-settings-theme-form], form[data-position-cash-form]')) return;
     if (form.dataset.submitted === '1') {{
       e.preventDefault();

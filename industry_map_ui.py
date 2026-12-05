@@ -372,7 +372,7 @@ def daily_rotation_section(catalogue, days):
     return (
         '<section class="im-section im-daily-rotation"><header><div><h2>收盤輪動摘要</h2>'
         f'<small>{escape(rotation["day"])} · 相對大盤較前一交易日的變化</small></div></header>'
-        f'{rotation_callouts(rotation)}</section>'
+        f'{rotation_callouts(rotation, show_comparison=True)}</section>'
     )
 
 
@@ -865,7 +865,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=25">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=26">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<script defer src="/static/industry-concepts.js?v=3"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'

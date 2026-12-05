@@ -226,11 +226,55 @@
     return true;
   }
 
+  // Treat fixed chrome as outside the reading area and wait for scrolling to settle.
+  function inReadingArea(node) {
+    const bounds = node.getBoundingClientRect();
+    const header = document.querySelector(".app-header")?.getBoundingClientRect();
+    const nav = document.querySelector(".app-bottom-nav")?.getBoundingClientRect();
+    const top = Math.max(12, Math.min(130, header?.bottom || 0));
+    const bottom = Math.min(innerHeight - 12, nav?.top > top ? nav.top : innerHeight);
+    const shown = Math.min(bounds.bottom, bottom) - Math.max(bounds.top, top);
+    return bounds.height > 0 && shown >= Math.min(bounds.height * .75, 110);
+  }
+  function waitForReading(nodes, play) {
+    if (!nodes.length || reduceMotion.matches) return () => {};
+    let timer, observer;
+    const viewport = window.visualViewport;
+    function stop() {
+      clearTimeout(timer);
+      observer?.disconnect();
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      viewport?.removeEventListener("resize", schedule);
+      viewport?.removeEventListener("scroll", schedule);
+    }
+    function schedule() {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!nodes[0].isConnected || reduceMotion.matches) {stop();return;}
+        const visible = nodes.filter(inReadingArea);
+        if (!visible.length) return;
+        stop();
+        play(visible);
+      }, 240);
+    }
+    if ("IntersectionObserver" in window) {
+      observer = new IntersectionObserver(schedule, {threshold:[0,.5,.75,1]});
+      nodes.forEach(node=>observer.observe(node));
+    }
+    window.addEventListener("scroll", schedule, {passive:true});
+    window.addEventListener("resize", schedule, {passive:true});
+    viewport?.addEventListener("resize", schedule, {passive:true});
+    viewport?.addEventListener("scroll", schedule, {passive:true});
+    schedule();
+    return stop;
+  }
+
   let deckView;
   const viewedDecks = new Set();
   function clearDeck() {
     if (!deckView) return;
-    deckView.observer?.disconnect();
+    deckView.stop?.();
     deckView.reset();
     deckView = null;
   }
@@ -264,7 +308,7 @@
       previous?.remove();
       previous = null;
       latest.inert = false;
-      stage.classList.remove("im-deck-active", "im-deck-paused");
+      stage.classList.remove("im-deck-active", "im-deck-paused", "im-deck-latest-phase");
       replay.disabled = false;
       updateLabel(false);
     }
@@ -275,6 +319,7 @@
       updateLabel(true);
     }
     function play() {
+      deckView?.stop?.();
       reset();
       viewedDecks.add(key);
       if (viewedDecks.size > 32) viewedDecks.delete(viewedDecks.values().next().value);
@@ -287,12 +332,12 @@
       const bounds = stage.getBoundingClientRect();
       const centerX = bounds.left + bounds.width / 2;
       const centerY = bounds.top + Math.min(110, bounds.height / 2);
-      const oldCards = Array.from(previous.children);
-      const newCards = Array.from(latest.querySelectorAll(".im-tile"));
+      const oldCards = Array.from(previous.children).slice(0,4);
+      const newCards = Array.from(latest.querySelectorAll(".im-tile")).slice(0,4);
       function pile(card, index, phase) {
         const box = card.getBoundingClientRect();
         const layer = index % 5 - 2;
-        const turn = (index % 2 ? -1 : 1) * (13 + index % 4 * 4);
+        const turn = (index % 2 ? -1 : 1) * (8 + index * 2);
         const x = centerX - box.left - box.width / 2 + layer * 9 * phase;
         const y = centerY - box.top - box.height / 2 + layer * 3;
         return "translate(" + x + "px," + y + "px) rotate(" + turn + "deg) scale(.66)";
@@ -315,7 +360,11 @@
           {transform:"none",opacity:1}
         ], {duration:490,delay:783 + Math.min(i,8)*25,fill:"both",easing:"cubic-bezier(.18,.8,.26,1)"}));
       });
-      revealTimer = setTimeout(() => { if (run === sequence) updateLabel(false); }, 930);
+      revealTimer = setTimeout(() => {
+        if (run !== sequence) return;
+        stage.classList.add("im-deck-latest-phase");
+        updateLabel(false);
+      }, 910);
       Promise.allSettled(animations.map(motion => motion.finished)).then(() => {
         if (run === sequence) reset();
       });
@@ -323,22 +372,21 @@
 
     previousButton.hidden = false;
     replay.hidden = !supported || reduceMotion.matches;
-    replay.onclick = play;
+    replay.onclick = () => {
+      const first = latest.querySelector(".im-tile");
+      if (first && !inReadingArea(first)) first.scrollIntoView({block:"center",behavior:"instant"});
+      play();
+    };
     previousButton.onclick = () => {
       if (previous) { reset(); return; }
       showPrevious();
       stage.classList.add("im-deck-paused");
     };
     deckView = {reset};
-    if (!autoplay || !supported || reduceMotion.matches || viewedDecks.has(key) ||
-        !("IntersectionObserver" in window)) return;
-    const observer = new IntersectionObserver((entries, watcher) => {
-      if (!entries.some(entry => entry.isIntersecting)) return;
-      watcher.disconnect();
-      if (stage.isConnected && !previous && !stage.contains(document.activeElement) && !reduceMotion.matches) play();
-    }, {threshold:.28,rootMargin:"-76px 0px -88px 0px"});
-    deckView.observer = observer;
-    observer.observe(latest.querySelector(".im-tile") || controls);
+    if (!autoplay || !supported || reduceMotion.matches || viewedDecks.has(key)) return;
+    deckView.stop = waitForReading(Array.from(latest.querySelectorAll(".im-tile")).slice(0,2), () => {
+      if (!previous && !stage.contains(document.activeElement)) play();
+    });
   }
 
   const lastMarketView = new WeakMap();
@@ -348,7 +396,10 @@
     const target = requested === "market" ? lastMarketView.get(root) ||
       new URL(href).searchParams.get("kind") || "industry" : requested;
     const old = active.dataset.imActivePanel;
-    if (old === target) return true;
+    if (old === target) {
+      window.finishPageNavLoader?.();
+      return true;
+    }
     const prepared = root.querySelector('template[data-im-panel="' + target + '"]');
     if (!prepared) return false;
     saveBoard();
@@ -374,14 +425,33 @@
     const token = new URL(location.href).searchParams.get("t");
     if (token) state.searchParams.set("t", token);
     history.replaceState(history.state, "", state);
+    window.finishPageNavLoader?.();
     document.dispatchEvent(new CustomEvent("stockbot:pagecontentready"));
     return true;
   }
 
   const rankingRuns = new WeakMap();
-  let rankingWatcher;
+  let stopRanking, stopSummary;
+  const shownSummaries = new WeakSet();
+  function armSummary(root) {
+    const section = root.querySelector(".im-daily-rotation");
+    const list = section?.querySelector(".im-rotation-callouts");
+    if (!list?.animate || shownSummaries.has(section)) return;
+    stopSummary = waitForReading([list], () => {
+      shownSummaries.add(section);
+      Array.from(list.children).forEach((card, index) => {
+        const value = card.querySelector("b");
+        const direction = value?.classList.contains("up") ? 1 : -1;
+        card.animate([
+          {transform:"translateY(" + direction * 14 + "px)",opacity:.58},
+          {transform:"translateY(0)",opacity:1}
+        ], {duration:410,delay:index*75,fill:"backwards",easing:"cubic-bezier(.2,.76,.25,1)"});
+        value?.animate([{opacity:.35},{opacity:1}],{duration:360,delay:130+index*75,fill:"backwards"});
+      });
+    });
+  }
   function armRanking(list, replay = false) {
-    rankingWatcher?.disconnect();
+    stopRanking?.();
     if (!list?.isConnected) return;
     const button = list.closest(".im-section")?.querySelector("[data-im-replay-ranking]");
     const changed = Array.from(list.children).filter(row => Number(row.dataset.imRankDelta));
@@ -392,20 +462,16 @@
     const key = list.dataset.imMovementKey || "initial";
     if (!replay && rankingRuns.get(list) === key) return;
     if (replay) list.scrollIntoView({block:"start",behavior:"instant"});
-    const visible = row => {
-      const bounds = row.getBoundingClientRect();
-      return bounds.bottom > 115 && bounds.top < innerHeight - 85;
-    };
-    function play() {
+    function play(visible) {
       if (!list.isConnected || reduceMotion.matches) return;
       rankingRuns.set(list, key);
-      changed.filter(visible).slice(0,8).forEach((row, index) => {
+      visible.slice(0,4).forEach((row, index) => {
         row.getAnimations().forEach(animation => {
           if (animation.id === "industry-rank-move") animation.cancel();
         });
         const delta = Number(row.dataset.imRankDelta);
         const towards = list.dataset.imMovementOrder === "weak" ? -delta : delta;
-        const distance = Math.sign(towards) * Math.min(148,
+        const distance = Math.sign(towards) * Math.min(82,
           Math.abs(towards) * Math.max(25, row.getBoundingClientRect().height * .76));
         const tint = delta > 0 ? "#f8e5e1" : "#dff2eb";
         const motion = row.animate([
@@ -416,16 +482,10 @@
         motion.id = "industry-rank-move";
       });
     }
-    if (changed.some(visible)) { play(); return; }
-    if (!("IntersectionObserver" in window)) return;
-    if (replay) changed[0].scrollIntoView({block:"center",behavior:"instant"});
-    rankingWatcher = new IntersectionObserver((entries, observer) => {
-      if (!list.isConnected) {observer.disconnect();return;}
-      if (!entries.some(entry => entry.isIntersecting)) return;
-      observer.disconnect();
-      play();
-    }, {threshold:.35,rootMargin:"-95px 0px -85px 0px"});
-    changed.forEach(row => rankingWatcher.observe(row));
+    if (replay && !changed.some(inReadingArea)) {
+      changed[0].scrollIntoView({block:"center",behavior:"instant"});
+    }
+    stopRanking = waitForReading(changed, play);
   }
   document.addEventListener("stockbot:industry-rankingdrawn", event => armRanking(event.target));
 
@@ -464,7 +524,8 @@
     viewFrame = 0;
     if (scrollObserver) scrollObserver.disconnect();
     scrollObserver = null;
-    rankingWatcher?.disconnect();
+    stopRanking?.();
+    stopSummary?.();
   }
   function revealOnScroll(root) {
     if (reduceMotion.matches || !("IntersectionObserver" in window)) return;
@@ -488,6 +549,7 @@
     pendingTile = "";
     const root = document.querySelector("#industry-map");
     if (!root) return;
+    root.dataset.imLocalReady = "1";
     const board = root.querySelector("[data-im-board]");
     const saved = board ? boards()[board.dataset.imBoard] : null;
     if (saved) {
@@ -510,6 +572,7 @@
       }
       revealOnScroll(root);
       initDeck(board, !animateHeat(board));
+      armSummary(root);
       armRanking(root.querySelector("[data-im-movement]"));
     });
   }
