@@ -488,7 +488,7 @@ def home(catalogue, days, options, page, rank_page=1):
         name, before, after = falling_out
         prior_note = (f'<p class="im-rank-outside"><strong>{escape(name)}</strong>'
                       f'<span aria-label="名次 {before} 變為 {after}">{before} → {after}</span></p>')
-    rank_list = f'<ol class="im-concept-list" data-im-row-motion="market" start="{offset + 1}">{"".join(rows)}</ol>' if rows else empty
+    rank_list = f'<ol class="im-concept-list" data-im-rank-animation="market" start="{offset + 1}">{"".join(rows)}</ol>' if rows else empty
     jumps = "".join(f'<a href="#im-{key}">{label}</a>' for key, label in BOARD_VIEWS.items())
     return (
         f'<div class="im-market-board" data-im-board="{board_url}" data-im-window="{options["window"]}">'
@@ -616,7 +616,7 @@ def concept_strength(catalogue, days, window, page, small_sample=False, explicit
         '<option value="weak">最弱優先</option></select></div>'
         '<p class="im-trend-guide" data-im-rank-controls hidden data-im-rank-unit>'
         '近 20 個交易日走勢 · 點族群看成分股</p>'
-        f'<ol class="im-concept-list" data-im-rank-list data-im-row-motion="concept">{fallback}</ol>'
+        f'<ol class="im-concept-list" data-im-rank-list data-im-rank-animation="concept">{fallback}</ol>'
         '<div class="im-rank-actions" data-im-rank-controls hidden>'
         '<button type="button" data-im-rank-more>顯示更多</button>'
         '<button type="button" data-im-rank-all>展開全部</button></div>'
@@ -889,9 +889,9 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=42">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=43">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
-            '<script defer src="/static/industry-rank-motion.js?v=1"></script>'
+            '<script defer src="/static/industry-rank-motion.js?v=2"></script>'
             '<script defer src="/static/industry-concepts.js?v=6"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
