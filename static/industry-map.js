@@ -162,7 +162,7 @@
       ? Math.min(bounds.height * .64, (bottom - top) * .68)
       : Math.min(bounds.height * (playing ? .18 : .48), playing ? 24 : 92);
     const center = (bounds.top + bounds.bottom) / 2;
-    const item = !playing && node.matches(".im-tile, [data-im-movement] > li");
+    const item = !playing && node.matches(".im-tile");
     const room = Math.min(40, (bottom - top) * .15);
     return bounds.height > 0 && bottom > top && shown >= needed &&
       (!item || (center >= top + room && center <= bottom - room));
@@ -237,68 +237,6 @@
   }
 
   const motionTiming = {duration: 340, easing: "cubic-bezier(.2,.75,.3,1)"};
-
-  function playRanks(visible) {
-    const list = visible[0]?.parentElement;
-    if (reduceMotion.matches || list?.dataset.imFiltered === "true" ||
-        list?.dataset.imMovementOrder === "weak") return;
-
-    const viewport = readingArea();
-    const listBounds = list.getBoundingClientRect();
-    const area = {top:Math.max(viewport.top, listBounds.top),
-                  bottom:Math.min(viewport.bottom, listBounds.bottom)};
-    const slots = visible.map(row => ({
-      row,
-      bounds: row.getBoundingClientRect(),
-      before: Number(row.dataset.imBefore),
-      place: Number(row.dataset.imPlace),
-      available: !row.matches(":focus-within") && !row.querySelector(":scope > details[open]")
-    }));
-    // A single lead row makes the direction legible, as on the main leaderboard.
-    const ranked = slots.filter(slot => slot.available && slot.before && slot.place && slot.row.animate)
-      .sort((a,b) => Math.abs(b.before - b.place) - Math.abs(a.before - a.place));
-
-    for (const lead of ranked) {
-      const direction = Math.sign(lead.before - lead.place);
-      const index = slots.indexOf(lead);
-      let origin = index;
-      for (let step = 1; step <= Math.min(2, Math.abs(lead.before - lead.place)); step++) {
-        const candidate = slots[index + direction * step];
-        if (!candidate?.available || candidate.bounds.top < area.top ||
-            candidate.bounds.top + lead.bounds.height > area.bottom) break;
-        origin = index + direction * step;
-      }
-      const room = direction > 0 ? area.bottom - lead.bounds.bottom : lead.bounds.top - area.top;
-      const delta = origin !== index ? slots[origin].bounds.top - lead.bounds.top :
-        direction * Math.min(24, Math.max(0, room - 3));
-      if (Math.abs(delta) < 14) continue;
-
-      const top = Math.min(index, origin), bottom = Math.max(index, origin);
-      const crossed = slots.slice(top, bottom + 1).filter(slot => slot !== lead);
-      const timing = {duration:760, fill:"both"};
-      lead.row.classList.add("im-rank-journey", direction > 0 ? "im-rank-rise" : "im-rank-fall");
-      const animations = crossed.map(({row}, offset) => row.animate([
-        {transform:"translateY(" + (-direction * 8) + "px)", easing:"ease-out"},
-        {transform:"translate(" + (offset % 2 ? -3 : 3) + "px," + (-direction * 4) + "px)", offset:.32},
-        {transform:"none", offset:.76},
-        {transform:"none"}
-      ], timing));
-      animations.push(lead.row.animate([
-        {transform:"translateY(" + delta + "px) scale(.982)", easing:"cubic-bezier(.25,.75,.24,1)"},
-        {transform:"translateY(" + (-direction * 3) + "px)", offset:.62, easing:"ease-out"},
-        {transform:"none", offset:.76},
-        {transform:"none"}
-      ], timing));
-      const stop = settleMotion(animations, () => {
-        lead.row.classList.remove("im-rank-journey", "im-rank-rise", "im-rank-fall");
-        list.removeEventListener("pointerdown", stop);
-        list.removeEventListener("focusin", stop);
-      });
-      list.addEventListener("pointerdown", stop);
-      list.addEventListener("focusin", stop);
-      return stop;
-    }
-  }
 
   let deckView;
   function clearDeck() {
@@ -396,7 +334,7 @@
     return true;
   }
 
-  let stopRanking, stopSummary;
+  let stopSummary;
   function armSummary(root) {
     const list = root.querySelector(".im-daily-rotation .im-rotation-callouts");
     if (!list) return;
@@ -406,15 +344,6 @@
         value.animate([{opacity:.48}, {opacity:1}], {duration:220, easing:"ease-out"})));
     }, list);
   }
-  function armRanking(list) {
-    stopRanking?.();
-    if (!list?.isConnected) return;
-    const rows = Array.from(list.children);
-    if (!rows.length) return;
-    stopRanking = waitForReading(rows, playRanks, list);
-  }
-  document.addEventListener("stockbot:industry-rankingdrawn", event => armRanking(event.target));
-
   function boards() {
     try {
       const saved = JSON.parse(sessionStorage.getItem(boardStorageKey) || "{}");
@@ -449,7 +378,6 @@
     if (viewFrame) cancelAnimationFrame(viewFrame);
     viewFrame = 0;
     stopRevealWait?.();
-    stopRanking?.();
     stopSummary?.();
   }
   function revealOnScroll(root) {
@@ -502,7 +430,6 @@
       revealOnScroll(root);
       initDeck(board);
       armSummary(root);
-      armRanking(root.querySelector("[data-im-movement]"));
     });
   }
   document.addEventListener("click", (event) => {
