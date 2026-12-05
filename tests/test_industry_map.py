@@ -109,6 +109,14 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
     assert "待驗證" in (Path(__file__).resolve().parents[1] / "industry_map_ui.py").read_text(encoding="utf-8")
 
 
+def test_concept_view_defaults_to_month_and_keeps_explicit_period(seed, catalogue):
+    default = render(catalogue, seed["days"], {}, {"view": "concept-strength"})
+    explicit = render(catalogue, seed["days"], {}, {"view": "concept-strength", "days": "5"})
+    assert default.index('class="im-freshness"') < default.index('data-im-active-panel="strength"')
+    assert 'data-im-rank-period="20" aria-pressed="true"' in default
+    assert 'data-im-rank-period="5" aria-pressed="true"' in explicit
+
+
 def test_existing_bot_wiring_keeps_us_rotation_in_more_and_reads_closes_only():
     source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
     section = source.split("    nav_items = [", 1)[1].split("    ]", 1)[0]

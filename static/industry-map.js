@@ -72,7 +72,7 @@
     stopRotation = waitForReading([plot], () => {
       stopRotation = animateRotation(root, value, () => shownRotations.add(root),
         () => queueRotation(root, value, restart));
-    });
+    }, restart);
   }
   function clearRotation() {
     stopRotation?.();
@@ -273,7 +273,36 @@
     return true;
   }
 
-  // Treat fixed chrome as outside the reading area and wait for scrolling to settle.
+  // Restore operations can scroll the document before the user has read anything.
+  let readingView, readingScrolled = false, touchOrigin;
+  function noteReadingIntent(event) {
+    if (!readingView?.isConnected || readingScrolled || event && (!event.isTrusted || event.ctrlKey)) return;
+    if (event?.type === "wheel" && Math.abs(event.deltaY) < 1) return;
+    if (event?.type === "touchmove") {
+      const touch = event.touches[0];
+      if (!touch || !touchOrigin || event.touches.length !== 1) return;
+      const x = Math.abs(touch.clientX - touchOrigin.x), y = Math.abs(touch.clientY - touchOrigin.y);
+      if (y < 9 || y <= x) return;
+    }
+    readingScrolled = true;
+    document.dispatchEvent(new Event("stockbot:industry-reading"));
+  }
+  function beginReading(view) {
+    if (readingView === view) return;
+    readingView = view;
+    readingScrolled = false;
+    touchOrigin = null;
+  }
+  window.addEventListener("wheel", noteReadingIntent, {passive:true});
+  window.addEventListener("touchstart", event => {
+    const touch = event.touches[0];
+    touchOrigin = event.touches.length === 1 ? {x:touch.clientX,y:touch.clientY} : null;
+  }, {passive:true});
+  window.addEventListener("touchmove", noteReadingIntent, {passive:true});
+  document.addEventListener("keydown", event => {
+    if (["ArrowDown","ArrowUp","PageDown","PageUp","End","Home"," "].includes(event.key) &&
+        !event.target.closest("input,select,textarea,button,summary,[contenteditable]")) noteReadingIntent(event);
+  });
   function inReadingArea(node) {
     const bounds = node.getBoundingClientRect();
     const header = document.querySelector(".app-header")?.getBoundingClientRect();
@@ -287,7 +316,7 @@
     return bounds.height > 0 && shown >= Math.min(bounds.height * .9, (bottom - top) * .7)
       && bottom > top;
   }
-  function waitForReading(nodes, play) {
+  function waitForReading(nodes, play, manual = false) {
     if (!nodes.length || reduceMotion.matches) return () => {};
     let timer, observer;
     const viewport = window.visualViewport;
@@ -295,27 +324,32 @@
       clearTimeout(timer);
       observer?.disconnect();
       document.removeEventListener("visibilitychange", schedule);
+      document.removeEventListener("stockbot:industry-reading", schedule);
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
       viewport?.removeEventListener("resize", schedule);
       viewport?.removeEventListener("scroll", schedule);
     }
     function schedule() {
-      clearTimeout(timer);
+      if (timer || (!manual && !readingScrolled)) return;
+      const position = window.scrollY;
       timer = setTimeout(() => {
+        timer = 0;
         if (!nodes[0].isConnected || reduceMotion.matches) {stop();return;}
         if (document.hidden) return;
         const visible = nodes.filter(inReadingArea);
         if (!visible.length) return;
+        if (Math.abs(window.scrollY - position) > 35) {schedule();return;}
         stop();
         play(visible);
-      }, 520);
+      }, 230);
     }
     if ("IntersectionObserver" in window) {
       observer = new IntersectionObserver(schedule, {threshold:[0,.5,.75,1]});
       nodes.forEach(node=>observer.observe(node));
     }
     document.addEventListener("visibilitychange", schedule);
+    document.addEventListener("stockbot:industry-reading", schedule);
     window.addEventListener("scroll", schedule, {passive:true});
     window.addEventListener("resize", schedule, {passive:true});
     viewport?.addEventListener("resize", schedule, {passive:true});
@@ -469,6 +503,7 @@
   }
 
   const lastMarketView = new WeakMap();
+  let focusConceptTop = false;
   function activatePanel(root, requested, href) {
     const active = root.querySelector("[data-im-active-panel]");
     if (!active) return false;
@@ -504,6 +539,7 @@
     const token = new URL(location.href).searchParams.get("t");
     if (token) state.searchParams.set("t", token);
     history.replaceState(history.state, "", state);
+    focusConceptTop = target === "strength";
     window.finishPageNavLoader?.();
     document.dispatchEvent(new CustomEvent("stockbot:pagecontentready"));
     return true;
@@ -565,7 +601,7 @@
     if (replay && !changed.some(inReadingArea)) {
       changed[0].scrollIntoView({block:"center",behavior:"instant"});
     }
-    stopRanking = waitForReading(changed, play);
+    stopRanking = waitForReading(changed, play, replay);
   }
   document.addEventListener("stockbot:industry-rankingdrawn", event => armRanking(event.target));
 
@@ -632,6 +668,8 @@
     if (!root.closest('[aria-busy="true"]')) window.finishPageNavLoader?.();
     const board = root.querySelector("[data-im-board]");
     const saved = board ? boards()[board.dataset.imBoard] : null;
+    const resetConceptScroll = focusConceptTop;
+    focusConceptTop = false;
     if (saved) {
       const rotation = root.querySelector("[data-im-rotation]");
       if (rotation && saved.pick) {
@@ -647,9 +685,11 @@
     viewFrame = requestAnimationFrame(() => {
       viewFrame = 0;
       if (!root.isConnected) return;
-      if (saved && Number.isFinite(saved.scroll)) {
+      if (resetConceptScroll) window.scrollTo({top:0,behavior:"instant"});
+      else if (saved && Number.isFinite(saved.scroll)) {
         window.scrollTo({top: Math.max(0, saved.scroll), behavior: "instant"});
       }
+      beginReading(board || root);
       revealOnScroll(root);
       initDeck(board, !animateHeat(board));
       armSummary(root);
@@ -681,6 +721,7 @@
       if (previous) previous.classList.remove("im-jump-target");
       section.classList.add("im-jump-target");
       section.querySelector("h2").focus({preventScroll: true});
+      noteReadingIntent();
       section.scrollIntoView({block: "start", behavior: reduceMotion.matches ? "instant" : "smooth"});
       return;
     }

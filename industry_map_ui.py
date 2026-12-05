@@ -800,8 +800,8 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     strength = args.get("view") == "concept-strength" and (not key or options["kind"] == "concept")
     small_sample = args.get("sample") == "small"
     if strength:
-        options.update(window=options["window"] if options["window"] in CONCEPT_PERIODS else 1,
-                       mode="candidate", weight="equal")
+        period = options["window"] if args.get("days") and options["window"] in CONCEPT_PERIODS else 20
+        options.update(window=period, mode="candidate", weight="equal")
     last_day = days[-1]["day"] if days else None
     covered = len(set(days[-1]["quotes"]).intersection(catalogue.official_codes)) if days else 0
     stamp = escape(updated or "尚未同步")
@@ -838,7 +838,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
         market_options, _ = parse_options(args if not strength else {})
         market_links = {kind: url(**board_query(dict(market_options, kind=kind)))
                         for kind in ("industry", "concept")}
-        strength_link = url(view="concept-strength", days=options["window"]) if strength else url(view="concept-strength")
+        strength_link = url(view="concept-strength", days=options["window"]) if strength else url(view="concept-strength", days=20)
         tabs = ('<nav class="im-primary-tabs" aria-label="產業地圖檢視">'
                 f'<a data-im-local-view="market" href="{escape(market_links[market_options["kind"]])}"'
                 f'{"" if strength else " aria-current=page"}><strong>市場總覽</strong></a>'
@@ -858,8 +858,8 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                             + home(catalogue, days, selected, page if active == kind else 1,
                                    rank_page if active == kind else 1))
         panels["strength"] = concept_strength(
-            catalogue, days, options["window"] if strength else 1, page if strength else 1,
-            small_sample if strength else False, explicit_period=strength and args.get("days") is not None)
+            catalogue, days, options["window"] if strength else 20, page if strength else 1,
+            small_sample if strength else False, explicit_period=True)
         body = (f'<div data-im-active-panel="{active}">{panels.pop(active)}</div>'
                 + "".join(f'<template data-im-panel="{kind}">{content}</template>'
                           for kind, content in panels.items()))
