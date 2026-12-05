@@ -112,7 +112,7 @@
       group.remove();
     }
     function check() {
-      if (plot.isConnected && !inReadingArea(plot)) {
+      if (plot.isConnected && !inReadingArea(plot, readingArea(), true)) {
         stop();
         retry();
       }
@@ -286,25 +286,28 @@
     readingScrolled = true;
     document.dispatchEvent(new Event("stockbot:industry-reading"));
   }, {passive:true});
-  function inReadingArea(node) {
-    const bounds = node.getBoundingClientRect();
+  function readingArea() {
     const header = document.querySelector(".app-header")?.getBoundingClientRect();
     const nav = document.querySelector(".app-bottom-nav")?.getBoundingClientRect();
     const viewport = window.visualViewport;
     const viewportTop = viewport?.offsetTop || 0;
     const viewportBottom = viewportTop + (viewport?.height || innerHeight);
-    const top = Math.max(viewportTop, header?.bottom || 0) + 12;
-    const bottom = Math.min(viewportBottom, nav?.height && nav.top > top ? nav.top : viewportBottom) - 14;
+    const top = Math.max(viewportTop, header?.bottom || 0) + 8;
+    const bottom = Math.min(viewportBottom, nav?.height && nav.top > top ? nav.top : viewportBottom) - 10;
+    return {top, bottom};
+  }
+  function inReadingArea(node, {top, bottom} = readingArea(), playing = false) {
+    const bounds = node.getBoundingClientRect();
     const shown = Math.min(bounds.bottom, bottom) - Math.max(bounds.top, top);
-    return bounds.height > 0 && shown >= Math.min(bounds.height * .76, 156, (bottom - top) * .62)
-      && bottom > top;
+    const needed = Math.min(bounds.height * (playing ? .18 : .48), playing ? 24 : 92);
+    return bounds.height > 0 && bottom > top && shown >= needed;
   }
   function waitForReading(nodes, play, manual = false) {
     if (!nodes.length || reduceMotion.matches) return () => {};
-    let timer, observer;
+    let frame = 0, observer;
     const viewport = window.visualViewport;
     function stop() {
-      clearTimeout(timer);
+      cancelAnimationFrame(frame);
       observer?.disconnect();
       document.removeEventListener("visibilitychange", schedule);
       document.removeEventListener("stockbot:industry-reading", schedule);
@@ -314,21 +317,20 @@
       viewport?.removeEventListener("scroll", schedule);
     }
     function schedule() {
-      if (timer || (!manual && !readingScrolled)) return;
-      const position = window.scrollY;
-      timer = setTimeout(() => {
-        timer = 0;
+      if (frame || (!manual && !readingScrolled)) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
         if (!nodes[0].isConnected || reduceMotion.matches) {stop();return;}
         if (document.hidden) return;
-        const visible = nodes.filter(inReadingArea);
+        const area = readingArea();
+        const visible = nodes.filter(node => inReadingArea(node, area));
         if (!visible.length) return;
-        if (Math.abs(window.scrollY - position) > 35) {schedule();return;}
         stop();
         play(visible);
-      }, 145);
+      });
     }
     if ("IntersectionObserver" in window) {
-      observer = new IntersectionObserver(schedule, {threshold:[0,.5,.75,1]});
+      observer = new IntersectionObserver(schedule, {threshold:[0,.3,.5,1]});
       nodes.forEach(node=>observer.observe(node));
     }
     document.addEventListener("visibilitychange", schedule);
@@ -353,7 +355,8 @@
       if (cancel) animations.forEach(animation => animation.cancel());
     }
     function visible() {
-      return !document.hidden && nodes.some(node => node.isConnected && inReadingArea(node));
+      const area = readingArea();
+      return !document.hidden && nodes.some(node => node.isConnected && inReadingArea(node, area, true));
     }
     function check() {
       cancelAnimationFrame(frame);
@@ -447,18 +450,18 @@
         animations.push(card.animate([
           {transform:"perspective(420px) rotateX(0)",opacity:1},
           {transform:"perspective(420px) rotateX(-19deg) translateY(-4px)",opacity:0}
-        ], {duration:230,delay:460 + index*65,fill:"both",easing:"ease-in"}));
+        ], {duration:190,delay:95 + index*38,fill:"both",easing:"ease-in"}));
       });
       newCards.forEach((card, index) => {
         animations.push(card.animate([
           {transform:"perspective(420px) rotateX(19deg) translateY(6px)",opacity:0},
           {transform:"perspective(420px) rotateX(0)",opacity:1}
-        ], {duration:320,delay:620 + index*65,fill:"both",easing:"cubic-bezier(.2,.75,.25,1)"}));
+        ], {duration:240,delay:190 + index*38,fill:"both",easing:"cubic-bezier(.2,.75,.25,1)"}));
       });
       revealTimer = setTimeout(() => {
         stage.classList.add("im-deck-latest-phase");
         updateLabel(false);
-      }, 800);
+      }, 365);
       stopPlayback = trackPlayback(leadCards, animations, () => {
         viewedDecks.add(key);
         if (viewedDecks.size > 32) viewedDecks.delete(viewedDecks.values().next().value);
@@ -486,7 +489,40 @@
   }
 
   const lastMarketView = new WeakMap();
-  let focusConceptTop = false;
+  let alignedConcept, stopConceptAlignment;
+  function alignConceptEntry(root) {
+    stopConceptAlignment?.();
+    const tabs = root.querySelector(".im-primary-tabs");
+    const date = root.querySelector(".im-freshness");
+    const header = document.querySelector(".app-header");
+    if (!tabs || !date) return;
+    const input = new AbortController();
+    let observer, deadline;
+    function stop() {
+      input.abort();
+      clearTimeout(deadline);
+      observer?.disconnect();
+      stopConceptAlignment = null;
+    }
+    function align() {
+      const headerBottom = header?.getBoundingClientRect().bottom || 0;
+      const delta = tabs.getBoundingClientRect().top - headerBottom - 6;
+      if (Math.abs(delta) < 2) return;
+      window.scrollTo({top:Math.max(0, window.scrollY + delta), behavior:"instant"});
+      if (!readingScrolled) readingStart = window.scrollY;
+    }
+    const options = {signal:input.signal, capture:true, passive:true};
+    for (const event of ["touchstart", "pointerdown", "wheel", "keydown"]) {
+      window.addEventListener(event, stop, options);
+    }
+    if ("ResizeObserver" in window) {
+      observer = new ResizeObserver(align);
+      [tabs, date, header].filter(Boolean).forEach(node => observer.observe(node));
+    }
+    deadline = setTimeout(stop, 650);
+    stopConceptAlignment = stop;
+    align();
+  }
   function activatePanel(root, requested, href) {
     const active = root.querySelector("[data-im-active-panel]");
     if (!active) return false;
@@ -494,6 +530,7 @@
       new URL(href).searchParams.get("kind") || "industry" : requested;
     const old = active.dataset.imActivePanel;
     if (old === target) {
+      if (target === "strength") alignConceptEntry(root);
       window.finishPageNavLoader?.();
       return true;
     }
@@ -502,6 +539,7 @@
     saveBoard();
     document.dispatchEvent(new CustomEvent("stockbot:industry-panelleaving"));
     stopReveal();
+    stopConceptAlignment?.();
     clearDeck();
     if (old !== "strength") lastMarketView.set(root, old);
     const parked = document.createElement("template");
@@ -522,7 +560,7 @@
     const token = new URL(location.href).searchParams.get("t");
     if (token) state.searchParams.set("t", token);
     history.replaceState(history.state, "", state);
-    focusConceptTop = target === "strength";
+    if (target !== "strength") alignedConcept = null;
     window.finishPageNavLoader?.();
     document.dispatchEvent(new CustomEvent("stockbot:pagecontentready"));
     return true;
@@ -576,9 +614,9 @@
         const motion = row.animate([
           {transform:"translateY(0)",opacity:0},
           {transform:"translateY(0)",opacity:1,offset:.13},
-          {transform:"translateY(0)",opacity:1,offset:.38},
+          {transform:"translateY(0)",opacity:1,offset:.23},
           {transform:"translateY(" + fall + "px)",opacity:0}
-        ], {duration:860,delay:index*390,fill:"both",easing:"cubic-bezier(.42,0,.58,1)"});
+        ], {duration:650,delay:index*280,fill:"both",easing:"cubic-bezier(.42,0,.58,1)"});
         motion.id = "industry-prior-rank-fall";
         return motion;
       });
@@ -596,7 +634,7 @@
           {transform:"translateY(" + distance + "px) scale(.985)",opacity:.34,backgroundColor:tint},
           {transform:"translateY(" + (towards > 0 ? -5 : 5) + "px) scale(1.008)",opacity:1,backgroundColor:tint,offset:.66},
           {transform:"translateY(0) scale(1)",opacity:1,backgroundColor:"transparent"}
-        ], {duration:760,delay:(departures.length ? 410 : 0)+index*42,fill:departures.length ? "none" : "backwards",easing:"cubic-bezier(.2,.7,.23,1)"});
+        ], {duration:590,delay:(departures.length ? 180 : 0)+index*32,fill:departures.length ? "none" : "backwards",easing:"cubic-bezier(.2,.7,.23,1)"});
         motion.id = "industry-rank-move";
         return motion;
       }));
@@ -610,7 +648,7 @@
       });
       stopRanking = () => {stop();cleanup();};
     }
-    if (replay && !watched.some(inReadingArea)) {
+    if (replay && !watched.some(node => inReadingArea(node))) {
       watched[0].scrollIntoView({block:"center",behavior:"instant"});
     }
     stopRanking = waitForReading(watched, play, replay);
@@ -680,9 +718,8 @@
     if (!root.closest('[aria-busy="true"]')) window.finishPageNavLoader?.();
     const board = root.querySelector("[data-im-board]");
     const saved = board ? boards()[board.dataset.imBoard] : null;
-    const resetConceptScroll = focusConceptTop ||
-      (root.querySelector('[data-im-active-panel="strength"]') && readingView !== (board || root));
-    focusConceptTop = false;
+    const concept = root.querySelector('[data-im-active-panel="strength"] .im-concept');
+    const enteringConcept = concept && alignedConcept !== concept;
     if (saved) {
       const rotation = root.querySelector("[data-im-rotation]");
       if (rotation && saved.pick) {
@@ -698,13 +735,10 @@
     viewFrame = requestAnimationFrame(() => {
       viewFrame = 0;
       if (!root.isConnected) return;
-      if (resetConceptScroll) {
-        const tabs = root.querySelector(".im-primary-tabs");
-        const headerBottom = document.querySelector(".app-header")?.getBoundingClientRect().bottom || 0;
-        if (tabs) window.scrollTo({top: Math.max(0, window.scrollY + tabs.getBoundingClientRect().top - headerBottom + 2),
-          behavior:"instant"});
-      }
-      else if (saved && Number.isFinite(saved.scroll)) {
+      if (enteringConcept) {
+        alignConceptEntry(root);
+        alignedConcept = concept;
+      } else if (!concept && saved && Number.isFinite(saved.scroll)) {
         window.scrollTo({top: Math.max(0, saved.scroll), behavior: "instant"});
       }
       beginReading(board || root);
@@ -767,12 +801,16 @@
   }, true);
   document.addEventListener("stockbot:pageleaving", () => {
     saveBoard();
+    alignedConcept = null;
     stopReveal();
+    stopConceptAlignment?.();
     clearDeck();
   });
   window.addEventListener("pagehide", () => {
     saveBoard();
+    alignedConcept = null;
     stopReveal();
+    stopConceptAlignment?.();
     clearDeck();
   });
   window.addEventListener("pageshow", (event) => {
