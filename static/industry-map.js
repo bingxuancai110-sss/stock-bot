@@ -48,7 +48,6 @@
   function pickRotation(root, value) {
     const expanded = root.querySelector('[data-im-trail-toggle][aria-expanded="true"]');
     if (expanded) setTrail(root, expanded, false);
-    root.querySelectorAll(".im-day-animation").forEach(item => item.remove());
     root.classList.toggle("has-pick", value !== "");
     root.dataset.imSelected = value;
     root.querySelectorAll("button[data-im-pick]").forEach((button) => {
@@ -61,70 +60,6 @@
       reading.hidden = reading.dataset.imReading !== value;
     });
     root.querySelector("[data-im-hint]").hidden = value !== "";
-  }
-  let stopRotation;
-  function queueRotation(root, value) {
-    stopRotation?.();
-    const plot = root.querySelector(".im-rotation-plot");
-    if (!plot) return;
-    stopRotation = waitForReading([plot], () =>
-      animateRotation(root, value), plot);
-  }
-  function clearRotation() {
-    stopRotation?.();
-    stopRotation = null;
-  }
-  function animateRotation(root, values) {
-    if (reduceMotion.matches) return;
-    const samples = Array.isArray(values) ? values : [values];
-    const moves = [];
-    const make = tag => document.createElementNS("http://www.w3.org/2000/svg", tag);
-    for (const series of root.querySelectorAll("[data-im-from-x]")) {
-      if (!samples.includes(series.dataset.imSeries)) continue;
-      const dot = series.querySelector(".im-current-dot");
-      const x = Number(dot.getAttribute("cx")), y = Number(dot.getAttribute("cy"));
-      const fromX = Number(series.dataset.imFromX), fromY = Number(series.dataset.imFromY);
-      if (Math.hypot(x - fromX, y - fromY) < 1) continue;
-      const group = make("g"), line = make("line"), moving = make("circle");
-      group.setAttribute("class", "im-day-animation " +
-        (Number(series.dataset.imMomentum) < 0 ? "im-trail-down" : "im-trail-up"));
-      group.setAttribute("aria-hidden", "true");
-      line.setAttribute("x1", fromX);
-      line.setAttribute("y1", fromY);
-      moving.setAttribute("r", "5.5");
-      group.append(line, moving);
-      series.append(group);
-      series.classList.add("im-day-playing");
-      moves.push({series, group, line, moving, x, y, fromX, fromY});
-    }
-    if (!moves.length) return;
-    let frame;
-    function stop() {
-      cancelAnimationFrame(frame);
-      for (const {series, group} of moves) {
-        series.classList.remove("im-day-playing");
-        group.remove();
-      }
-    }
-    const start = performance.now();
-    function draw(time) {
-      const progress = Math.min(1, Math.max(0, (time - start) / 360));
-      const eased = 1 - (1 - progress) ** 3;
-      for (const {line, moving, x, y, fromX, fromY} of moves) {
-        const px = fromX + (x - fromX) * eased, py = fromY + (y - fromY) * eased;
-        line.setAttribute("x2", px);
-        line.setAttribute("y2", py);
-        moving.setAttribute("cx", px);
-        moving.setAttribute("cy", py);
-      }
-      if (progress < 1) frame = requestAnimationFrame(draw);
-      else for (const {series, moving} of moves) {
-        series.classList.remove("im-day-playing");
-        moving.remove();
-      }
-    }
-    draw(start);
-    return stop;
   }
   function setTrail(root, button, visible) {
     root.classList.toggle("shows-trail", visible);
@@ -173,9 +108,7 @@
       const root = target.closest("[data-im-rotation]");
       const value = target.dataset.imPick;
       const next = root.dataset.imSelected === value ? "" : value;
-      clearRotation();
       pickRotation(root, next);
-      if (next) queueRotation(root, next);
       return;
     }
     const svg = event.target.closest("svg.im-history-plot");
@@ -305,25 +238,25 @@
 
   const motionTiming = {duration: 340, easing: "cubic-bezier(.2,.75,.3,1)"};
 
-  function playHeat(cards, earlier, visible) {
-    if (reduceMotion.matches || !earlier.length) return;
+  function playHeat(visible) {
+    if (reduceMotion.matches) return;
     const animations = [], layers = [];
     for (const tile of visible.slice(0, 8)) {
-      if (!tile.animate || tile.matches(":focus-within")) continue;
-      const old = earlier[cards.indexOf(tile)];
-      if (!old || old.querySelector("strong")?.textContent === "—") continue;
-      const quote = tile.querySelector("strong")?.textContent;
-      if (old.dataset.imKey === tile.dataset.imKey && quote === old.querySelector("strong")?.textContent) continue;
-      // Blend the prior slot's color behind the latest numbers without duplicating any text.
+      const {imPriorHeat, imPriorTone} = tile.dataset;
+      if (!tile.animate || !imPriorHeat || tile.matches(":focus-within")) continue;
+      const currentHeat = tile.style.getPropertyValue("--heat");
+      if (imPriorHeat === currentHeat && tile.classList.contains(imPriorTone)) continue;
       const layer = document.createElement("i");
       layer.className = "im-heat-color";
-      if (old.classList.contains("up")) layer.classList.add("up");
-      if (old.classList.contains("down")) layer.classList.add("down");
-      layer.style.setProperty("--prior-heat", old.style.getPropertyValue("--heat"));
+      if (tile.classList.contains(imPriorTone)) layer.classList.add(imPriorTone);
+      layer.style.setProperty("--prior-heat", imPriorHeat);
       layer.setAttribute("aria-hidden", "true");
       tile.prepend(layer);
       layers.push(layer);
-      animations.push(layer.animate([{opacity:.7}, {opacity:0}], motionTiming));
+      animations.push(layer.animate([
+        {opacity:.82, transform:"scaleY(1)"},
+        {opacity:0, transform:"scaleY(0)"}
+      ], motionTiming));
     }
     return settleMotion(animations, () => layers.forEach(layer => layer.remove()));
   }
@@ -334,9 +267,11 @@
     for (const row of visible.slice(0, 8)) {
       const arrow = row.querySelector(":scope > a .im-rank-move, :scope > details > summary .im-rank-move");
       if (!arrow?.animate) continue;
-      animations.push(arrow.animate([{opacity:.5}, {opacity:1}], {
-        duration:240,easing:"ease-out"
-      }));
+      const from = arrow.classList.contains("down") ? -14 : 14;
+      animations.push(arrow.animate([
+        {opacity:.35, transform:"translateY(" + from + "px)"},
+        {opacity:1, transform:"translateY(0)"}
+      ], {duration:310, easing:"cubic-bezier(.17,.75,.28,1)"}));
     }
     return settleMotion(animations);
   }
@@ -360,7 +295,6 @@
     const label = controls?.querySelector("[data-im-deck-label]");
     const previousButton = controls?.querySelector("[data-im-deck-previous]");
     const cards = Array.from(latest.querySelectorAll(".im-tile"));
-    const earlier = Array.from(template?.content.querySelectorAll(".im-tile") || []);
     let previous;
 
     function updateLabel(showPrevious) {
@@ -384,7 +318,7 @@
       updateLabel(true);
     }
     function arm() {
-      deckView.stop = waitForReading(cards, visible => playHeat(cards, earlier, visible), stage);
+      deckView.stop = waitForReading(cards, playHeat, stage);
     }
 
     if (previousButton && template) {
@@ -501,7 +435,6 @@
     stopRevealWait?.();
     stopRanking?.();
     stopSummary?.();
-    clearRotation();
   }
   function revealOnScroll(root) {
     const charts = Array.from(root.querySelectorAll(".im-history-plot"));
@@ -554,20 +487,6 @@
       initDeck(board);
       armSummary(root);
       armRanking(root.querySelector("[data-im-movement]"));
-      const rotation = root.querySelector("[data-im-rotation]");
-      if (rotation) {
-        const movers = Array.from(rotation.querySelectorAll("[data-im-from-x]")).filter(series => {
-          const dot = series.querySelector(".im-current-dot");
-          return dot && Math.hypot(Number(dot.getAttribute("cx")) - Number(series.dataset.imFromX),
-            Number(dot.getAttribute("cy")) - Number(series.dataset.imFromY)) >= 1;
-        });
-        const selected = movers.find(series => series.dataset.imSeries === rotation.dataset.imSelected);
-        const sorted = movers.sort((a, b) => Number(b.dataset.imMomentum) - Number(a.dataset.imMomentum));
-        const improving = sorted.find(series => Number(series.dataset.imMomentum) > 0);
-        const weakening = sorted.findLast(series => Number(series.dataset.imMomentum) < 0);
-        queueRotation(rotation, selected ? [selected.dataset.imSeries] :
-          [improving?.dataset.imSeries, weakening?.dataset.imSeries].filter(Boolean));
-      }
     });
   }
   document.addEventListener("click", (event) => {

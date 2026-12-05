@@ -634,10 +634,6 @@
   .im-daily-rotation .im-rotation-callouts li { grid-template-columns: 4em minmax(0, 1fr) auto; }
 }
 
-#industry-map .im-day-animation { pointer-events:none }
-#industry-map .im-rotation-group.im-day-playing .im-current-dot { opacity:0 }
-#industry-map .im-day-animation line { stroke:var(--point); stroke-width:2; stroke-linecap:round }
-#industry-map .im-day-animation circle { fill:var(--point); stroke:var(--im-paper); stroke-width:1.8 }
 #industry-map .im-day-move { grid-column:1/-1; font-weight:750 }
 
 #industry-map .im-deck-controls:not([hidden]) {
@@ -672,6 +668,7 @@
 #industry-map .im-rank-ladder {
   display: grid;
   grid-template-columns: 1.55rem .8rem;
+  min-block-size: 2.05rem;
   align-items: center;
   gap: 2px;
   white-space: nowrap;
@@ -742,6 +739,7 @@ body:has(#app-page-content:not([aria-busy=true]) #industry-map) > :is(#page-nav-
   position: absolute;
   inset: 0;
   z-index: -1;
+  transform-origin: center bottom;
   background: var(--im-soft);
   border-radius: inherit;
   pointer-events: none;
@@ -760,5 +758,3 @@ body:has(#app-page-content:not([aria-busy=true]) #industry-map) > :is(#page-nav-
   margin: 0;
   padding-top: 4px;
 }
-#industry-map .im-trail-up { --point: var(--im-red); }
-#industry-map .im-trail-down { --point: var(--im-green); }

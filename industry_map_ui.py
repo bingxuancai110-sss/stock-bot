@@ -203,12 +203,8 @@ def rotation_chart(series):
                 '<ol>' + "".join(date_steps) + '</ol></div>')
         x, y = point(current)
         previous = trail[-2] if len(trail) > 1 else None
-        movement = ""
-        if previous and previous["momentum"] is not None:
-            px, py = point(previous)
-            movement = (f' data-im-from-x="{px:.2f}" data-im-from-y="{py:.2f}"'
-                        f' data-im-momentum="{current["momentum"]}"')
-        marks.append(f'<g class="im-rotation-group {region}" data-im-series="{i}"{movement}>'
+        has_previous = bool(previous and previous["momentum"] is not None)
+        marks.append(f'<g class="im-rotation-group {region}" data-im-series="{i}">'
                      f'<g class="im-trail">{paths}</g>'
                      f'<circle class="im-rotation-hit" data-im-pick="{i}" cx="{x:.2f}" cy="{y:.2f}" r="13">'
                      f'<title>{escape(name)} · {current["quadrant"]}</title></circle>'
@@ -223,7 +219,7 @@ def rotation_chart(series):
                          f'<b>{pct(current["momentum"], "")}<span> 百分點</span></b></div>'
                          f'<a href="{escape(link)}" data-app-nav="1">看族群 ›</a>'
                          + (f'<small class="im-day-move">{escape(previous["day"][5:])} {previous["quadrant"]} → '
-                            f'{escape(current["day"][5:])} {current["quadrant"]}</small>' if movement else "")
+                            f'{escape(current["day"][5:])} {current["quadrant"]}</small>' if has_previous else "")
                          + f'{history}</div>')
 
     grid = []
@@ -421,6 +417,9 @@ def home(catalogue, days, options, page, rank_page=1):
         rank = heat_ranks.get(key)
         change = prior - rank if prior is not None and not historical and row[metric] is not None else 0
         ranks = f' data-im-before="{prior}" data-im-place="{rank}"' if change else ""
+        prior_value = previous_returns.get(key)
+        prior_heat = (f' data-im-prior-heat="{min(56, 7 + 5 * abs(prior_value)):.1f}%"'
+                      f' data-im-prior-tone="{tone(prior_value)}"' if prior_value is not None else "")
         value = row["return"]
         intensity = min(56, 7 + 5 * abs(value or 0))
         name = escape(group.name)
@@ -432,11 +431,12 @@ def home(catalogue, days, options, page, rank_page=1):
                     f' data-im-key="{key}">{content}</div>')
         target = escape(url(group=key, view="heat", **current))
         return (f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
-                f'href="{target}" data-im-key="{key}" title="{name}"{ranks}>{content}</a>')
+                f'href="{target}" data-im-key="{key}" title="{name}"{ranks}{prior_heat}>{content}</a>')
 
     start = (page - 1) * page_size
     comparison = ""
     previous_groups = board(catalogue, days[:-1], **options) if len(days) > options["window"] else []
+    previous_returns = {key: row["return"] for key, _, row in previous_groups}
     heat_ranks = {key: rank for rank, (key, _, _) in enumerate(groups, 1)}
     previous_ranks = {key: rank for rank, (key, _, row) in enumerate(previous_groups, 1)
                       if row[metric] is not None}
@@ -893,7 +893,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=39">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=40">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<script defer src="/static/industry-concepts.js?v=6"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
