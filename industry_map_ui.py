@@ -465,6 +465,23 @@ def home(catalogue, days, options, page, rank_page=1):
                     f'<span class="im-rank-ladder"><span class="im-concept-rank">{rank}</span>{movement}</span><span class="im-concept-name">'
                     f'<strong>{escape(group.name)}</strong><small>{samples(row)}</small></span>'
                     f'<b class="{color}">{label}</b><span aria-hidden="true">›</span></a></li>')
+    # Compare the full standings before slicing the visible page.
+    current_ranks = {key: rank for rank, (key, _, _) in enumerate(ranked, 1)}
+    previous_fallers = [
+        (group.name, previous_ranks[key], current_ranks[key])
+        for key, group, _ in previous_groups
+        if key in previous_ranks and key in current_ranks and current_ranks[key] > previous_ranks[key]
+    ]
+    falling_out = next((move for move in previous_fallers if move[1] <= page_size < move[2]), None)
+    headline_fallers = previous_fallers[:1]
+    if falling_out and falling_out not in headline_fallers:
+        headline_fallers.append(falling_out)
+    prior_rows = "".join(
+        f'<li class="im-prior-rank-motion" data-im-from-rank="{before}" data-im-to-rank="{after}">'
+        f'<span>前一交易日第 {before} 名</span><strong>{escape(name)}</strong><b>↓ 最新第 {after} 名</b></li>'
+        for name, before, after in headline_fallers
+    )
+    prior_template = f'<template data-im-prior-ranks>{prior_rows}</template>' if prior_rows else ""
     rank_list = f'<ol class="im-concept-list" data-im-movement="market" start="{offset + 1}">{"".join(rows)}</ol>' if rows else empty
     jumps = "".join(f'<a href="#im-{key}">{label}</a>' for key, label in BOARD_VIEWS.items())
     return (
@@ -481,7 +498,7 @@ def home(catalogue, days, options, page, rank_page=1):
         '<section id="im-ranking" class="im-section"><header><div>'
         f'<h2 tabindex="-1">族群排行</h2><small>{len(ranked)} 個族群 · 依{LABELS[metric]}排序</small></div>'
         '<button type="button" class="im-replay-ranking" data-im-replay-ranking hidden>重播升降</button></header>'
-        f'{rank_list}{pager(rank_page, rank_count, "rank_page", "im-ranking")}</section></div>'
+        f'{rank_list}{prior_template}{pager(rank_page, rank_count, "rank_page", "im-ranking")}</section></div>'
     )
 
 
@@ -800,7 +817,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     strength = args.get("view") == "concept-strength" and (not key or options["kind"] == "concept")
     small_sample = args.get("sample") == "small"
     if strength:
-        period = options["window"] if args.get("days") and options["window"] in CONCEPT_PERIODS else 20
+        period = options["window"] if args.get("days") and options["window"] in CONCEPT_PERIODS else 1
         options.update(window=period, mode="candidate", weight="equal")
     last_day = days[-1]["day"] if days else None
     covered = len(set(days[-1]["quotes"]).intersection(catalogue.official_codes)) if days else 0
@@ -838,7 +855,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
         market_options, _ = parse_options(args if not strength else {})
         market_links = {kind: url(**board_query(dict(market_options, kind=kind)))
                         for kind in ("industry", "concept")}
-        strength_link = url(view="concept-strength", days=options["window"]) if strength else url(view="concept-strength", days=20)
+        strength_link = url(view="concept-strength", days=options["window"]) if strength else url(view="concept-strength", days=1)
         tabs = ('<nav class="im-primary-tabs" aria-label="產業地圖檢視">'
                 f'<a data-im-local-view="market" href="{escape(market_links[market_options["kind"]])}"'
                 f'{"" if strength else " aria-current=page"}><strong>市場總覽</strong></a>'
@@ -858,14 +875,14 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                             + home(catalogue, days, selected, page if active == kind else 1,
                                    rank_page if active == kind else 1))
         panels["strength"] = concept_strength(
-            catalogue, days, options["window"] if strength else 20, page if strength else 1,
+            catalogue, days, options["window"] if strength else 1, page if strength else 1,
             small_sample if strength else False, explicit_period=True)
         body = (f'<div data-im-active-panel="{active}">{panels.pop(active)}</div>'
                 + "".join(f'<template data-im-panel="{kind}">{content}</template>'
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=28">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=29">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<script defer src="/static/industry-concepts.js?v=3"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'

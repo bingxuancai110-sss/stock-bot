@@ -273,36 +273,19 @@
     return true;
   }
 
-  // Restore operations can scroll the document before the user has read anything.
-  let readingView, readingScrolled = false, touchOrigin;
-  function noteReadingIntent(event) {
-    if (!readingView?.isConnected || readingScrolled || event && (!event.isTrusted || event.ctrlKey)) return;
-    if (event?.type === "wheel" && Math.abs(event.deltaY) < 1) return;
-    if (event?.type === "touchmove") {
-      const touch = event.touches[0];
-      if (!touch || !touchOrigin || event.touches.length !== 1) return;
-      const x = Math.abs(touch.clientX - touchOrigin.x), y = Math.abs(touch.clientY - touchOrigin.y);
-      if (y < 9 || y <= x) return;
-    }
-    readingScrolled = true;
-    document.dispatchEvent(new Event("stockbot:industry-reading"));
-  }
+  // Record the position after route restoration, then use document scrolling on all input devices.
+  let readingView, readingScrolled = false, readingStart = 0;
   function beginReading(view) {
     if (readingView === view) return;
     readingView = view;
     readingScrolled = false;
-    touchOrigin = null;
+    readingStart = window.scrollY;
   }
-  window.addEventListener("wheel", noteReadingIntent, {passive:true});
-  window.addEventListener("touchstart", event => {
-    const touch = event.touches[0];
-    touchOrigin = event.touches.length === 1 ? {x:touch.clientX,y:touch.clientY} : null;
+  window.addEventListener("scroll", () => {
+    if (!readingView?.isConnected || readingScrolled || Math.abs(window.scrollY - readingStart) < 12) return;
+    readingScrolled = true;
+    document.dispatchEvent(new Event("stockbot:industry-reading"));
   }, {passive:true});
-  window.addEventListener("touchmove", noteReadingIntent, {passive:true});
-  document.addEventListener("keydown", event => {
-    if (["ArrowDown","ArrowUp","PageDown","PageUp","End","Home"," "].includes(event.key) &&
-        !event.target.closest("input,select,textarea,button,summary,[contenteditable]")) noteReadingIntent(event);
-  });
   function inReadingArea(node) {
     const bounds = node.getBoundingClientRect();
     const header = document.querySelector(".app-header")?.getBoundingClientRect();
@@ -313,7 +296,7 @@
     const top = Math.max(viewportTop, header?.bottom || 0) + 12;
     const bottom = Math.min(viewportBottom, nav?.height && nav.top > top ? nav.top : viewportBottom) - 14;
     const shown = Math.min(bounds.bottom, bottom) - Math.max(bounds.top, top);
-    return bounds.height > 0 && shown >= Math.min(bounds.height * .9, (bottom - top) * .7)
+    return bounds.height > 0 && shown >= Math.min(bounds.height * .76, 156, (bottom - top) * .62)
       && bottom > top;
   }
   function waitForReading(nodes, play, manual = false) {
@@ -342,7 +325,7 @@
         if (Math.abs(window.scrollY - position) > 35) {schedule();return;}
         stop();
         play(visible);
-      }, 230);
+      }, 145);
     }
     if ("IntersectionObserver" in window) {
       observer = new IntersectionObserver(schedule, {threshold:[0,.5,.75,1]});
@@ -567,10 +550,14 @@
   function armRanking(list, replay = false) {
     stopRanking?.();
     if (!list?.isConnected) return;
-    const button = list.closest(".im-section")?.querySelector("[data-im-replay-ranking]");
-    const changed = Array.from(list.children).filter(row => Number(row.dataset.imRankDelta));
+    const section = list.closest(".im-section");
+    const button = section?.querySelector("[data-im-replay-ranking]");
+    const prior = section?.querySelector("template[data-im-prior-ranks]");
+    const rows = Array.from(list.children).filter(row => row.matches("li:not(.im-prior-rank-motion)"));
+    const changed = rows.filter(row => Number(row.dataset.imRankDelta));
+    const watched = prior ? [...new Set([...rows.slice(0, 3), ...changed])] : changed;
     if (!button) return;
-    button.hidden = !changed.length || reduceMotion.matches || typeof list.animate !== "function";
+    button.hidden = !watched.length || reduceMotion.matches || typeof list.animate !== "function";
     if (button.hidden) return;
     button.onclick = () => armRanking(list, true);
     const key = list.dataset.imMovementKey || "initial";
@@ -578,8 +565,25 @@
     if (replay) list.scrollIntoView({block:"start",behavior:"instant"});
     function play(visible) {
       if (!list.isConnected || reduceMotion.matches) return;
-      const rows = visible.slice(0,4);
-      const animations = rows.map((row, index) => {
+      const departures = prior ? Array.from(prior.content.cloneNode(true).children) : [];
+      const first = visible[0];
+      const origin = first.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      const animations = departures.map((row, index) => {
+        row.style.top = Math.max(0, origin) + "px";
+        row.setAttribute("aria-hidden", "true");
+        list.append(row);
+        const fall = Math.min(148, 66 + (Number(row.dataset.imToRank) - Number(row.dataset.imFromRank)) * 10);
+        const motion = row.animate([
+          {transform:"translateY(0)",opacity:0},
+          {transform:"translateY(0)",opacity:1,offset:.13},
+          {transform:"translateY(0)",opacity:1,offset:.38},
+          {transform:"translateY(" + fall + "px)",opacity:0}
+        ], {duration:860,delay:index*390,fill:"both",easing:"cubic-bezier(.42,0,.58,1)"});
+        motion.id = "industry-prior-rank-fall";
+        return motion;
+      });
+      const movingRows = visible.filter(row => Number(row.dataset.imRankDelta)).slice(0,4);
+      animations.push(...movingRows.map((row, index) => {
         row.getAnimations().forEach(animation => {
           if (animation.id === "industry-rank-move") animation.cancel();
         });
@@ -592,16 +596,24 @@
           {transform:"translateY(" + distance + "px) scale(.985)",opacity:.34,backgroundColor:tint},
           {transform:"translateY(" + (towards > 0 ? -5 : 5) + "px) scale(1.008)",opacity:1,backgroundColor:tint,offset:.66},
           {transform:"translateY(0) scale(1)",opacity:1,backgroundColor:"transparent"}
-        ], {duration:760,delay:index*42,fill:"backwards",easing:"cubic-bezier(.2,.7,.23,1)"});
+        ], {duration:760,delay:(departures.length ? 410 : 0)+index*42,fill:departures.length ? "none" : "backwards",easing:"cubic-bezier(.2,.7,.23,1)"});
         motion.id = "industry-rank-move";
         return motion;
+      }));
+      const cleanup = () => departures.forEach(row => row.remove());
+      const stop = trackPlayback(visible, animations, () => {
+        cleanup();
+        rankingRuns.set(list, key);
+      }, () => {
+        cleanup();
+        armRanking(list);
       });
-      stopRanking = trackPlayback(rows, animations, () => rankingRuns.set(list, key), () => armRanking(list));
+      stopRanking = () => {stop();cleanup();};
     }
-    if (replay && !changed.some(inReadingArea)) {
-      changed[0].scrollIntoView({block:"center",behavior:"instant"});
+    if (replay && !watched.some(inReadingArea)) {
+      watched[0].scrollIntoView({block:"center",behavior:"instant"});
     }
-    stopRanking = waitForReading(changed, play, replay);
+    stopRanking = waitForReading(watched, play, replay);
   }
   document.addEventListener("stockbot:industry-rankingdrawn", event => armRanking(event.target));
 
@@ -668,7 +680,8 @@
     if (!root.closest('[aria-busy="true"]')) window.finishPageNavLoader?.();
     const board = root.querySelector("[data-im-board]");
     const saved = board ? boards()[board.dataset.imBoard] : null;
-    const resetConceptScroll = focusConceptTop;
+    const resetConceptScroll = focusConceptTop ||
+      (root.querySelector('[data-im-active-panel="strength"]') && readingView !== (board || root));
     focusConceptTop = false;
     if (saved) {
       const rotation = root.querySelector("[data-im-rotation]");
@@ -685,7 +698,12 @@
     viewFrame = requestAnimationFrame(() => {
       viewFrame = 0;
       if (!root.isConnected) return;
-      if (resetConceptScroll) window.scrollTo({top:0,behavior:"instant"});
+      if (resetConceptScroll) {
+        const tabs = root.querySelector(".im-primary-tabs");
+        const headerBottom = document.querySelector(".app-header")?.getBoundingClientRect().bottom || 0;
+        if (tabs) window.scrollTo({top: Math.max(0, window.scrollY + tabs.getBoundingClientRect().top - headerBottom + 2),
+          behavior:"instant"});
+      }
       else if (saved && Number.isFinite(saved.scroll)) {
         window.scrollTo({top: Math.max(0, saved.scroll), behavior: "instant"});
       }
@@ -695,9 +713,15 @@
       armSummary(root);
       armRanking(root.querySelector("[data-im-movement]"));
       const rotation = root.querySelector("[data-im-rotation]");
-      const sample = rotation?.dataset.imSelected ||
-        rotation?.querySelector("[data-im-from-x]")?.dataset.imSeries;
-      if (rotation && sample) queueRotation(rotation, sample);
+      if (rotation) {
+        const movers = Array.from(rotation.querySelectorAll("[data-im-from-x]")).filter(series => {
+          const dot = series.querySelector(".im-current-dot");
+          return dot && Math.hypot(Number(dot.getAttribute("cx")) - Number(series.dataset.imFromX),
+            Number(dot.getAttribute("cy")) - Number(series.dataset.imFromY)) >= 1;
+        });
+        const sample = movers.find(series => series.dataset.imSeries === rotation.dataset.imSelected) || movers[0];
+        if (sample) queueRotation(rotation, sample.dataset.imSeries);
+      }
     });
   }
   document.addEventListener("click", (event) => {
@@ -721,7 +745,6 @@
       if (previous) previous.classList.remove("im-jump-target");
       section.classList.add("im-jump-target");
       section.querySelector("h2").focus({preventScroll: true});
-      noteReadingIntent();
       section.scrollIntoView({block: "start", behavior: reduceMotion.matches ? "instant" : "smooth"});
       return;
     }

@@ -711,3 +711,27 @@ body:has(#app-page-content:not([aria-busy=true]) #industry-map) > :is(#page-nav-
   display:none!important
 }
 #industry-map .im-deck-active .im-deck-previous .im-tile {box-shadow:none}
+
+#industry-map .im-concept-list[data-im-movement] { position: relative; }
+#industry-map .im-prior-rank-motion {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 8px 12px;
+  pointer-events: none;
+  border: 1px solid #97c4b6;
+  border-radius: 12px;
+  background: #edf8f3;
+  color: #193c36;
+  box-shadow: 0 5px 14px #21443c26;
+}
+#industry-map .im-prior-rank-motion span { grid-column: 1; font-size: .73rem; }
+#industry-map .im-prior-rank-motion strong { grid-column: 1; overflow-wrap: anywhere; }
+#industry-map .im-prior-rank-motion b { grid-area: 1 / 2 / 3; color: #11604c; font-size: .86rem; }
+
+/* Leave clearance for the compact header when the concept tab opens. */
+#industry-map:has([data-im-active-panel="strength"]) > .im-freshness { margin-bottom: 24px; }

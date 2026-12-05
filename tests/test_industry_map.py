@@ -109,13 +109,20 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
     assert "待驗證" in (Path(__file__).resolve().parents[1] / "industry_map_ui.py").read_text(encoding="utf-8")
 
 
-def test_concept_view_defaults_to_month_and_keeps_explicit_period(seed, catalogue):
+def test_concept_view_defaults_to_today_and_keeps_explicit_period(seed, catalogue):
     default = render(catalogue, seed["days"], {}, {"view": "concept-strength"})
     explicit = render(catalogue, seed["days"], {}, {"view": "concept-strength", "days": "5"})
     assert default.index('class="im-freshness"') < default.index('data-im-active-panel="strength"')
-    assert 'data-im-rank-period="20" aria-pressed="true"' in default
+    assert 'data-im-rank-period="1" aria-pressed="true"' in default
     assert 'data-im-rank-period="5" aria-pressed="true"' in explicit
 
+
+def test_market_rank_motion_keeps_previous_leader_that_fell_to_another_page(seed, catalogue):
+    html = render(catalogue, seed["days"], {}, {"kind": "concept"})
+    ranking = html.split('id="im-ranking"', 1)[1].split("</section>", 1)[0]
+    first_page, animation = ranking.split('<template data-im-prior-ranks>', 1)
+    assert first_page.count('class="im-concept-rank"') == 12
+    assert 'data-im-from-rank="1" data-im-to-rank="21"' in animation
 
 def test_existing_bot_wiring_keeps_us_rotation_in_more_and_reads_closes_only():
     source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
