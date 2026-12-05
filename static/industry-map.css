@@ -731,25 +731,15 @@ body:has(#app-page-content:not([aria-busy=true]) #industry-map) > :is(#page-nav-
 #industry-map > .im-freshness[hidden],
 #industry-map:has(> [data-im-active-panel="strength"]) > .im-freshness { display: none !important; }
 
-#industry-map .im-deck-latest > .im-tile {
-  overflow: hidden;
-  isolation: isolate;
+#industry-map [data-im-movement] > .im-rank-journey {
+  position: relative;
+  z-index: 1;
+  border-radius: 10px;
+  background: var(--im-paper);
+  box-shadow: 0 4px 12px #152c3c24, inset 3px 0 var(--im-rank-accent);
 }
-#industry-map .im-heat-color {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  transform-origin: center bottom;
-  background: var(--im-soft);
-  border-radius: inherit;
-  pointer-events: none;
-}
-#industry-map .im-heat-color.up {
-  background: color-mix(in srgb, #ef877d var(--prior-heat), var(--im-paper));
-}
-#industry-map .im-heat-color.down {
-  background: color-mix(in srgb, #63c3a4 var(--prior-heat), var(--im-paper));
-}
+#industry-map .im-rank-rise { --im-rank-accent: #b3453b; }
+#industry-map .im-rank-fall { --im-rank-accent: #187356; }
 #industry-map .im-freshness {
   padding: 8px 10px;
   gap: 4px;

@@ -417,9 +417,6 @@ def home(catalogue, days, options, page, rank_page=1):
         rank = heat_ranks.get(key)
         change = prior - rank if prior is not None and not historical and row[metric] is not None else 0
         ranks = f' data-im-before="{prior}" data-im-place="{rank}"' if change else ""
-        prior_value = previous_returns.get(key)
-        prior_heat = (f' data-im-prior-heat="{min(56, 7 + 5 * abs(prior_value)):.1f}%"'
-                      f' data-im-prior-tone="{tone(prior_value)}"' if prior_value is not None else "")
         value = row["return"]
         intensity = min(56, 7 + 5 * abs(value or 0))
         name = escape(group.name)
@@ -431,12 +428,11 @@ def home(catalogue, days, options, page, rank_page=1):
                     f' data-im-key="{key}">{content}</div>')
         target = escape(url(group=key, view="heat", **current))
         return (f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
-                f'href="{target}" data-im-key="{key}" title="{name}"{ranks}{prior_heat}>{content}</a>')
+                f'href="{target}" data-im-key="{key}" title="{name}"{ranks}>{content}</a>')
 
     start = (page - 1) * page_size
     comparison = ""
     previous_groups = board(catalogue, days[:-1], **options) if len(days) > options["window"] else []
-    previous_returns = {key: row["return"] for key, _, row in previous_groups}
     heat_ranks = {key: rank for rank, (key, _, _) in enumerate(groups, 1)}
     previous_ranks = {key: rank for rank, (key, _, row) in enumerate(previous_groups, 1)
                       if row[metric] is not None}
@@ -893,7 +889,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=40">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=41">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<script defer src="/static/industry-concepts.js?v=6"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'

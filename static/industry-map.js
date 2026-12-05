@@ -206,9 +206,9 @@
           return;
         }
         const bounds = visible.map(node => node.getBoundingClientRect());
-        visit = {top:Math.min(...bounds.map(rect => rect.top))-top,
-          bottom:Math.max(...bounds.map(rect => rect.bottom))-top};
         stopMotion = play(visible);
+        if (stopMotion) visit = {top:Math.min(...bounds.map(rect => rect.top))-top,
+          bottom:Math.max(...bounds.map(rect => rect.bottom))-top};
       });
     }
     if ("IntersectionObserver" in window) {
@@ -238,48 +238,71 @@
 
   const motionTiming = {duration: 340, easing: "cubic-bezier(.2,.75,.3,1)"};
 
-  function playHeat(visible) {
-    if (reduceMotion.matches) return;
-    const animations = [], layers = [];
-    for (const tile of visible.slice(0, 8)) {
-      const {imPriorHeat, imPriorTone} = tile.dataset;
-      if (!tile.animate || !imPriorHeat || tile.matches(":focus-within")) continue;
-      const currentHeat = tile.style.getPropertyValue("--heat");
-      if (imPriorHeat === currentHeat && tile.classList.contains(imPriorTone)) continue;
-      const layer = document.createElement("i");
-      layer.className = "im-heat-color";
-      if (tile.classList.contains(imPriorTone)) layer.classList.add(imPriorTone);
-      layer.style.setProperty("--prior-heat", imPriorHeat);
-      layer.setAttribute("aria-hidden", "true");
-      tile.prepend(layer);
-      layers.push(layer);
-      animations.push(layer.animate([
-        {opacity:.82, transform:"scaleY(1)"},
-        {opacity:0, transform:"scaleY(0)"}
-      ], motionTiming));
-    }
-    return settleMotion(animations, () => layers.forEach(layer => layer.remove()));
-  }
-
   function playRanks(visible) {
-    if (reduceMotion.matches || visible[0]?.parentElement?.dataset.imFiltered === "true") return;
-    const animations = [];
-    for (const row of visible.slice(0, 8)) {
-      const arrow = row.querySelector(":scope > a .im-rank-move, :scope > details > summary .im-rank-move");
-      if (!arrow?.animate) continue;
-      const from = arrow.classList.contains("down") ? -14 : 14;
-      animations.push(arrow.animate([
-        {opacity:.35, transform:"translateY(" + from + "px)"},
-        {opacity:1, transform:"translateY(0)"}
-      ], {duration:310, easing:"cubic-bezier(.17,.75,.28,1)"}));
+    const list = visible[0]?.parentElement;
+    if (reduceMotion.matches || list?.dataset.imFiltered === "true" ||
+        list?.dataset.imMovementOrder === "weak") return;
+
+    const viewport = readingArea();
+    const listBounds = list.getBoundingClientRect();
+    const area = {top:Math.max(viewport.top, listBounds.top),
+                  bottom:Math.min(viewport.bottom, listBounds.bottom)};
+    const slots = visible.map(row => ({
+      row,
+      bounds: row.getBoundingClientRect(),
+      before: Number(row.dataset.imBefore),
+      place: Number(row.dataset.imPlace),
+      available: !row.matches(":focus-within") && !row.querySelector(":scope > details[open]")
+    }));
+    // A single lead row makes the direction legible, as on the main leaderboard.
+    const ranked = slots.filter(slot => slot.available && slot.before && slot.place && slot.row.animate)
+      .sort((a,b) => Math.abs(b.before - b.place) - Math.abs(a.before - a.place));
+
+    for (const lead of ranked) {
+      const direction = Math.sign(lead.before - lead.place);
+      const index = slots.indexOf(lead);
+      let origin = index;
+      for (let step = 1; step <= Math.min(2, Math.abs(lead.before - lead.place)); step++) {
+        const candidate = slots[index + direction * step];
+        if (!candidate?.available || candidate.bounds.top < area.top ||
+            candidate.bounds.top + lead.bounds.height > area.bottom) break;
+        origin = index + direction * step;
+      }
+      const room = direction > 0 ? area.bottom - lead.bounds.bottom : lead.bounds.top - area.top;
+      const delta = origin !== index ? slots[origin].bounds.top - lead.bounds.top :
+        direction * Math.min(24, Math.max(0, room - 3));
+      if (Math.abs(delta) < 14) continue;
+
+      const top = Math.min(index, origin), bottom = Math.max(index, origin);
+      const crossed = slots.slice(top, bottom + 1).filter(slot => slot !== lead);
+      const timing = {duration:760, fill:"both"};
+      lead.row.classList.add("im-rank-journey", direction > 0 ? "im-rank-rise" : "im-rank-fall");
+      const animations = crossed.map(({row}, offset) => row.animate([
+        {transform:"translateY(" + (-direction * 8) + "px)", easing:"ease-out"},
+        {transform:"translate(" + (offset % 2 ? -3 : 3) + "px," + (-direction * 4) + "px)", offset:.32},
+        {transform:"none", offset:.76},
+        {transform:"none"}
+      ], timing));
+      animations.push(lead.row.animate([
+        {transform:"translateY(" + delta + "px) scale(.982)", easing:"cubic-bezier(.25,.75,.24,1)"},
+        {transform:"translateY(" + (-direction * 3) + "px)", offset:.62, easing:"ease-out"},
+        {transform:"none", offset:.76},
+        {transform:"none"}
+      ], timing));
+      const stop = settleMotion(animations, () => {
+        lead.row.classList.remove("im-rank-journey", "im-rank-rise", "im-rank-fall");
+        list.removeEventListener("pointerdown", stop);
+        list.removeEventListener("focusin", stop);
+      });
+      list.addEventListener("pointerdown", stop);
+      list.addEventListener("focusin", stop);
+      return stop;
     }
-    return settleMotion(animations);
   }
 
   let deckView;
   function clearDeck() {
     if (!deckView) return;
-    deckView.stop?.();
     deckView.reset();
     deckView = null;
   }
@@ -294,7 +317,6 @@
     const controls = section.querySelector("[data-im-deck-controls]");
     const label = controls?.querySelector("[data-im-deck-label]");
     const previousButton = controls?.querySelector("[data-im-deck-previous]");
-    const cards = Array.from(latest.querySelectorAll(".im-tile"));
     let previous;
 
     function updateLabel(showPrevious) {
@@ -317,22 +339,16 @@
       stage.append(previous);
       updateLabel(true);
     }
-    function arm() {
-      deckView.stop = waitForReading(cards, playHeat, stage);
-    }
-
     if (previousButton && template) {
       previousButton.hidden = false;
       previousButton.onclick = () => {
-        if (previous) { reset(); arm(); return; }
-        deckView.stop?.();
+        if (previous) { reset(); return; }
         reset();
         showPrevious();
         stage.classList.add("im-deck-paused");
       };
     }
     deckView = {reset};
-    arm();
   }
 
   const lastMarketView = new WeakMap();
