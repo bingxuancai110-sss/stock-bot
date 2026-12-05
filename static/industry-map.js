@@ -366,15 +366,59 @@
     return stop;
   }
 
-  function animateRankMove(item, x, y, delta, delay = 0) {
-    const tint = delta > 0 ? "#f8dfdb" : "#dcefe6";
-    const animation = item.animate([
-      {transform:"translate(" + x + "px," + y + "px)", backgroundColor:tint},
-      {transform:"translate(0,0)", backgroundColor:tint, offset:.76},
-      {transform:"translate(0,0)", backgroundColor:getComputedStyle(item).backgroundColor}
-    ], {duration:560, delay, fill:"backwards", easing:"cubic-bezier(.2,.72,.22,1)"});
-    animation.id = "industry-rank-move";
-    return animation;
+  // Match the leaderboard's lead, yielding neighbors, and arrival cue.
+  function animateRankChange(item, neighbors, {x, y, from, to}) {
+    const up = from > to;
+    const tint = up ? "#f8dfdb" : "#dcefe6";
+    const direction = Math.sign(y || x);
+    const vertical = Math.abs(y) >= Math.abs(x);
+    const step = vertical ? Math.min(38, item.offsetHeight * .32) : Math.min(30, item.offsetWidth * .22);
+    const displaced = vertical ? [0, -direction * step] : [-direction * step, 0];
+    const translation = (left, top) => "translate(" + left + "px," + top + "px)";
+    const timing = {duration:940, fill:"both"};
+    const badge = document.createElement("span");
+    const arrival = document.createElement("span");
+    badge.className = "im-motion-label";
+    arrival.className = "im-motion-label im-motion-arrival";
+    badge.setAttribute("aria-hidden", "true");
+    arrival.setAttribute("aria-hidden", "true");
+    badge.textContent = "#" + from + " → #" + to;
+    arrival.textContent = (up ? "↑ " : "↓ ") + Math.abs(from - to) + " 名";
+    item.classList.add("im-rank-sliding", up ? "im-motion-up" : "im-motion-down");
+    item.append(badge, arrival);
+
+    const animations = neighbors.map(neighbor => neighbor.animate([
+      {transform:translation(...displaced),opacity:.8,easing:"ease-out"},
+      {transform:translation(displaced[0]*.58, displaced[1]*.58),opacity:.68,offset:.24},
+      {transform:"translate(0,0)", opacity:1, offset:.69},
+      {transform:"translate(0,0)", opacity:1},
+    ], timing));
+    const launch = translation(x,y) + " scale(.982)";
+    const base = getComputedStyle(item).backgroundColor;
+    const settle = vertical ? translation(0,-direction*5) : translation(-direction*5,0);
+    const lead = item.animate([
+      {transform:launch,backgroundColor:tint},
+      {transform:launch,backgroundColor:tint,offset:.11,easing:"cubic-bezier(.25,.75,.24,1)"},
+      {transform:settle + " scale(1.008)",backgroundColor:tint,offset:.58,easing:"ease-out"},
+      {transform:"translate(0,0) scale(1)",backgroundColor:tint,offset:.70},
+      {transform:"translate(0,0) scale(1)",backgroundColor:base},
+    ], timing);
+    lead.id = "industry-rank-move";
+    animations.push(lead, badge.animate([
+      {opacity:1},{opacity:1,offset:.55},{opacity:0,offset:.70},{opacity:0},
+    ], timing), arrival.animate([
+      {opacity:0,transform:"translateY(5px)"},{opacity:0,offset:.58},
+      {opacity:1,transform:"translateY(0)",offset:.72},{opacity:1,offset:.88},{opacity:0},
+    ], timing));
+    return {
+      animations,
+      reset() {
+        animations.forEach(animation => animation.cancel());
+        item.classList.remove("im-rank-sliding", "im-motion-up", "im-motion-down");
+        badge.remove();
+        arrival.remove();
+      }
+    };
   }
 
   let deckView;
@@ -398,7 +442,7 @@
     const previousButton = controls.querySelector("[data-im-deck-previous]");
     const replay = controls.querySelector("[data-im-deck-replay]");
     const key = [board.dataset.imBoard, template.dataset.imDeck, template.dataset.imDeckLatest].join("|");
-    let previous, animations = [], stopPlayback;
+    let previous, motion, stopPlayback;
     const cards = Array.from(latest.querySelectorAll(".im-tile"));
     const moving = cards.filter(card => card.hasAttribute("data-im-before"));
     const supported = typeof stage.animate === "function";
@@ -412,9 +456,8 @@
     function reset() {
       stopPlayback?.();
       stopPlayback = null;
-      animations.forEach(motion => motion.cancel());
-      animations = [];
-      cards.forEach(card => card.classList.remove("im-rank-sliding"));
+      motion?.reset();
+      motion = null;
       previous?.remove();
       previous = null;
       latest.inert = false;
@@ -444,15 +487,19 @@
       const limit = Math.min(rowHeight * 1.6, (area.bottom - area.top) * .31);
       replay.disabled = true;
       stage.classList.add("im-deck-active");
-      animations = visible.slice(0, 6).map((card, index) => {
-        const from = Number(card.dataset.imBefore), to = Number(card.dataset.imPlace);
-        const oldSlot = slots[from - firstRank], currentSlot = slots[to - firstRank];
-        const x = oldSlot ? oldSlot.left - currentSlot.left : 0;
-        const y = oldSlot ? oldSlot.top - currentSlot.top : Math.sign(from - to) * rowHeight;
-        card.classList.add("im-rank-sliding");
-        return animateRankMove(card, x, Math.max(-limit, Math.min(limit, y)), from - to, index * 22);
-      });
-      stopPlayback = trackPlayback([stage], animations, () => {
+      const card = visible[0];
+      const from = Number(card.dataset.imBefore), to = Number(card.dataset.imPlace);
+      const currentSlot = slots[to - firstRank];
+      const oldSlot = slots[from - firstRank];
+      const x = oldSlot ? oldSlot.left - currentSlot.left : 0;
+      const y = oldSlot ? oldSlot.top - currentSlot.top : Math.sign(from - to) * rowHeight;
+      const low = Math.min(from,to), high = Math.max(from,to);
+      const neighbors = cards.filter((other, index) => {
+        const rank = firstRank + index;
+        return other !== card && rank >= low && rank <= high && inReadingArea(other, area, true);
+      }).slice(0,4);
+      motion = animateRankChange(card, neighbors, {x,y:Math.max(-limit,Math.min(limit,y)),from,to});
+      stopPlayback = trackPlayback([stage], motion.animations, () => {
         viewedDecks.add(key);
         if (viewedDecks.size > 32) viewedDecks.delete(viewedDecks.values().next().value);
         reset();
@@ -582,22 +629,28 @@
         motion.id = "industry-prior-rank-fall";
         return motion;
       });
-      const movingRows = visible.filter(row => Number(row.dataset.imRankDelta)).slice(0,6);
-      const rowBounds = new Map(rows.map(row => [row, row.getBoundingClientRect()]));
-      animations.push(...movingRows.map((row, index) => {
+      const row = visible.find(candidate => Number(candidate.dataset.imRankDelta));
+      let move;
+      if (row) {
         const delta = Number(row.dataset.imRankDelta);
-        const towards = list.dataset.imMovementOrder === "weak" ? -delta : delta;
-        const bounds = rowBounds.get(row);
-        const previous = list.dataset.imMovement === "market"
-          ? rowBounds.get(rows[Number(row.dataset.imBefore) - list.start]) : null;
-        const y = previous ? previous.top - bounds.top : towards * bounds.height;
-        const cap = bounds.height * 2.3;
-        row.classList.add("im-rank-sliding");
-        return animateRankMove(row, 0, Math.max(-cap, Math.min(cap, y)), delta, index * 18);
-      }));
+        const index = rows.indexOf(row);
+        const reversed = list.dataset.imMovementOrder === "weak";
+        const from = Number(row.dataset.imBefore) || Number(row.querySelector(".im-concept-rank")?.textContent) + delta;
+        const to = from - delta;
+        const oldIndex = index + (reversed ? -delta : delta);
+        const bounds = row.getBoundingClientRect();
+        const area = readingArea();
+        const limit = Math.max(bounds.height, Math.min(bounds.height*2.3, (area.bottom - area.top)*.32));
+        const y = rows[oldIndex]
+          ? rows[oldIndex].getBoundingClientRect().top - bounds.top : Math.sign(oldIndex-index)*limit;
+        const neighbors = rows.slice(Math.max(0,Math.min(index,oldIndex)), Math.max(index,oldIndex)+1)
+          .filter(other => other !== row && inReadingArea(other, area, true)).slice(0,4);
+        move = animateRankChange(row, neighbors, {x:0,y:Math.max(-limit,Math.min(limit,y)),from,to});
+        animations.push(...move.animations);
+      }
       const cleanup = () => {
         departures.forEach(row => row.remove());
-        movingRows.forEach(row => row.classList.remove("im-rank-sliding"));
+        move?.reset();
       };
       const stop = trackPlayback(visible, animations, () => {
         cleanup();
