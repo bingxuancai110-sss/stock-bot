@@ -140,9 +140,21 @@
     const params = new URLSearchParams({view: "concept-strength", days: period, group: row.key});
     if (scope === "small") params.set("sample", "small");
     summary.dataset.imKey = row.key;
+    const rankCell = document.createElement("span");
+    rankCell.className = "im-rank-ladder";
     const rank = document.createElement("span");
     rank.className = "im-concept-rank";
     rank.textContent = row.rank;
+    rankCell.append(rank);
+    if (Number.isInteger(row.previous_rank) && row.previous_rank !== row.rank) {
+      const delta = row.previous_rank - row.rank;
+      item.dataset.imRankDelta = delta;
+      const marker = document.createElement("small");
+      marker.className = "im-rank-move " + (delta > 0 ? "up" : "down");
+      marker.textContent = (delta > 0 ? "↑" : "↓") + Math.abs(delta);
+      marker.title = "前日第 " + row.previous_rank + " 名";
+      rankCell.append(marker);
+    }
     const name = document.createElement("span");
     name.className = "im-concept-name";
     const title = document.createElement("strong");
@@ -157,7 +169,7 @@
     arrow.className = "im-concept-chevron";
     arrow.setAttribute("aria-hidden", "true");
     arrow.textContent = "⌄";
-    summary.append(rank, name, conceptTrend(row.trend || [], row.tone), value, arrow);
+    summary.append(rankCell, name, conceptTrend(row.trend || [], row.tone), value, arrow);
     group.append(summary);
     function fill() {
       if (group.open && group.childElementCount === 1) {
@@ -228,6 +240,9 @@
         const filters = [category.value, scope.value === "small" ? "小樣本" : ""].filter(Boolean);
         refine.querySelector("summary").textContent = filters.length ? filters.join(" · ") : "篩選範圍";
       }
+      list.dataset.imMovementKey = period + "|" + scope.value;
+      list.dataset.imMovementOrder = order.value;
+      list.dispatchEvent(new CustomEvent("stockbot:industry-rankingdrawn", {bubbles:true}));
       more.hidden = all.hidden = visible >= rows.length;
       periods.forEach((button) =>
         button.setAttribute("aria-pressed", String(button.dataset.imRankPeriod === period)));
@@ -271,6 +286,7 @@
   }
   document.addEventListener("stockbot:pagecontentready", init);
   document.addEventListener("stockbot:pageleaving", save);
+  document.addEventListener("stockbot:industry-panelleaving", save);
   window.addEventListener("pagehide", save);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();

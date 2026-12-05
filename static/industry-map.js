@@ -321,7 +321,7 @@
       });
     }
 
-    controls.hidden = false;
+    previousButton.hidden = false;
     replay.hidden = !supported || reduceMotion.matches;
     replay.onclick = play;
     previousButton.onclick = () => {
@@ -336,10 +336,98 @@
       if (!entries.some(entry => entry.isIntersecting)) return;
       watcher.disconnect();
       if (stage.isConnected && !previous && !stage.contains(document.activeElement) && !reduceMotion.matches) play();
-    }, {threshold:.65,rootMargin:"0px 0px -90px 0px"});
+    }, {threshold:.28,rootMargin:"-76px 0px -88px 0px"});
     deckView.observer = observer;
-    observer.observe(controls);
+    observer.observe(latest.querySelector(".im-tile") || controls);
   }
+
+  const lastMarketView = new WeakMap();
+  function activatePanel(root, requested, href) {
+    const active = root.querySelector("[data-im-active-panel]");
+    if (!active) return false;
+    const target = requested === "market" ? lastMarketView.get(root) ||
+      new URL(href).searchParams.get("kind") || "industry" : requested;
+    const old = active.dataset.imActivePanel;
+    if (old === target) return true;
+    const prepared = root.querySelector('template[data-im-panel="' + target + '"]');
+    if (!prepared) return false;
+    saveBoard();
+    document.dispatchEvent(new CustomEvent("stockbot:industry-panelleaving"));
+    stopReveal();
+    clearDeck();
+    if (old !== "strength") lastMarketView.set(root, old);
+    const parked = document.createElement("template");
+    parked.dataset.imPanel = old;
+    parked.content.append(...active.childNodes);
+    root.append(parked);
+    active.append(prepared.content);
+    prepared.remove();
+    active.dataset.imActivePanel = target;
+    root.querySelectorAll(".im-primary-tabs a[data-im-local-view]").forEach(link => {
+      const selected = (link.dataset.imLocalView === "strength") === (target === "strength");
+      if (selected) link.setAttribute("aria-current","page");
+      else link.removeAttribute("aria-current");
+    });
+    const board = active.querySelector("[data-im-board]");
+    const destination = target === "strength" ? href : board?.dataset.imBoard || href;
+    const state = new URL(destination, location.href);
+    const token = new URL(location.href).searchParams.get("t");
+    if (token) state.searchParams.set("t", token);
+    history.replaceState(history.state, "", state);
+    document.dispatchEvent(new CustomEvent("stockbot:pagecontentready"));
+    return true;
+  }
+
+  const rankingRuns = new WeakMap();
+  let rankingWatcher;
+  function armRanking(list, replay = false) {
+    rankingWatcher?.disconnect();
+    if (!list?.isConnected) return;
+    const button = list.closest(".im-section")?.querySelector("[data-im-replay-ranking]");
+    const changed = Array.from(list.children).filter(row => Number(row.dataset.imRankDelta));
+    if (!button) return;
+    button.hidden = !changed.length || reduceMotion.matches || typeof list.animate !== "function";
+    if (button.hidden) return;
+    button.onclick = () => armRanking(list, true);
+    const key = list.dataset.imMovementKey || "initial";
+    if (!replay && rankingRuns.get(list) === key) return;
+    if (replay) list.scrollIntoView({block:"start",behavior:"instant"});
+    const visible = row => {
+      const bounds = row.getBoundingClientRect();
+      return bounds.bottom > 115 && bounds.top < innerHeight - 85;
+    };
+    function play() {
+      if (!list.isConnected || reduceMotion.matches) return;
+      rankingRuns.set(list, key);
+      changed.filter(visible).slice(0,8).forEach((row, index) => {
+        row.getAnimations().forEach(animation => {
+          if (animation.id === "industry-rank-move") animation.cancel();
+        });
+        const delta = Number(row.dataset.imRankDelta);
+        const towards = list.dataset.imMovementOrder === "weak" ? -delta : delta;
+        const distance = Math.sign(towards) * Math.min(148,
+          Math.abs(towards) * Math.max(25, row.getBoundingClientRect().height * .76));
+        const tint = delta > 0 ? "#f8e5e1" : "#dff2eb";
+        const motion = row.animate([
+          {transform:"translateY(" + distance + "px) scale(.985)",opacity:.34,backgroundColor:tint},
+          {transform:"translateY(" + (towards > 0 ? -5 : 5) + "px) scale(1.008)",opacity:1,backgroundColor:tint,offset:.66},
+          {transform:"translateY(0) scale(1)",opacity:1,backgroundColor:"transparent"}
+        ], {duration:760,delay:index*42,fill:"backwards",easing:"cubic-bezier(.2,.7,.23,1)"});
+        motion.id = "industry-rank-move";
+      });
+    }
+    if (changed.some(visible)) { play(); return; }
+    if (!("IntersectionObserver" in window)) return;
+    if (replay) changed[0].scrollIntoView({block:"center",behavior:"instant"});
+    rankingWatcher = new IntersectionObserver((entries, observer) => {
+      if (!list.isConnected) {observer.disconnect();return;}
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      play();
+    }, {threshold:.35,rootMargin:"-95px 0px -85px 0px"});
+    changed.forEach(row => rankingWatcher.observe(row));
+  }
+  document.addEventListener("stockbot:industry-rankingdrawn", event => armRanking(event.target));
 
   function boards() {
     try {
@@ -376,6 +464,7 @@
     viewFrame = 0;
     if (scrollObserver) scrollObserver.disconnect();
     scrollObserver = null;
+    rankingWatcher?.disconnect();
   }
   function revealOnScroll(root) {
     if (reduceMotion.matches || !("IntersectionObserver" in window)) return;
@@ -421,11 +510,19 @@
       }
       revealOnScroll(root);
       initDeck(board, !animateHeat(board));
+      armRanking(root.querySelector("[data-im-movement]"));
     });
   }
   document.addEventListener("click", (event) => {
     const link = event.target.closest("#industry-map a[href]");
     if (!link) return;
+    if (link.dataset.imLocalView && event.button === 0 &&
+        !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey &&
+        activatePanel(link.closest("#industry-map"), link.dataset.imLocalView, link.href)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     const jumps = link.closest(".im-jumps");
     if (jumps) {
       const section = document.getElementById(link.hash.slice(1));

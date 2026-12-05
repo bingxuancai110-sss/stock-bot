@@ -88,7 +88,10 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
     with app.test_client() as client:
         page = client.get("/web/industry-map").get_data(as_text=True)
         assert 'class="im-tile up"' in page
-        assert page.count('class="im-tile ') <= 12
+        active_heat = page.split('class="im-grid im-deck-latest">', 1)[1].split('</div>', 1)[0]
+        assert 0 < active_heat.count('class="im-tile ') <= 12
+        assert 'data-im-panel="concept"' in page and 'data-im-panel="strength"' in page
+        assert f'data-im-deck="{seed["days"][-3]["day"]}"' in page
         assert '進階篩選' in page and 'id="im-heat"' in page
         assert 'id="im-rotation"' in page and 'id="im-ranking"' in page
         assert '四象限產業輪動及歷史軌跡' in page
@@ -113,7 +116,7 @@ def test_existing_bot_wiring_keeps_us_rotation_in_more_and_reads_closes_only():
     more = source.split("def web_more(uid):", 1)[1].split("\ndef ", 1)[0]
     assert '/web/us-rotation' in more
     route = source.split("def web_industry_map(uid):", 1)[1].split("\ndef ", 1)[0]
-    assert "_industry_map_store.snapshot()" in route
+    assert "_industry_map_store.snapshot(" in route
     assert "_industry_expected_close()" in route
     assert "_industry_live_overlay" not in source
 
