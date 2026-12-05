@@ -408,6 +408,13 @@ def home(catalogue, days, options, page, rank_page=1):
         return f'{breadth} · 有效 {row["valid"]}/{row["count"]}'
 
     def tile(key, group, row, historical=False):
+        prior = previous_ranks.get(key)
+        rank = heat_ranks.get(key)
+        change = prior - rank if prior is not None and not historical and row[metric] is not None else 0
+        ranks = f' data-im-before="{prior}" data-im-place="{rank}"' if change else ""
+        badge = (f'<span class="im-rank-move {"up" if change > 0 else "down"}" '
+                 f'title="前一交易日第 {prior} 名 → 最新第 {rank} 名">'
+                 f'{"↑" if change > 0 else "↓"}{abs(change)} 名</span>' if change else "")
         value = row["return"]
         intensity = min(56, 7 + 5 * abs(value or 0))
         name = escape(group.name)
@@ -416,15 +423,16 @@ def home(catalogue, days, options, page, rank_page=1):
             return f'<div class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%">{content}</div>'
         target = escape(url(group=key, view="heat", **current))
         return (f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
-                f'href="{target}" data-im-key="{key}" title="{name}">{content}'
+                f'href="{target}" data-im-key="{key}" title="{name}"{ranks}>{content}{badge}'
                 '<i class="im-tile-arrow" aria-hidden="true">›</i></a>')
 
     start = (page - 1) * page_size
-    tiles = [tile(*item) for item in groups[start:start + page_size]]
     comparison = ""
     previous_groups = board(catalogue, days[:-1], **options) if len(days) > options["window"] else []
+    heat_ranks = {key: rank for rank, (key, _, _) in enumerate(groups, 1)}
     previous_ranks = {key: rank for rank, (key, _, row) in enumerate(previous_groups, 1)
                       if row[metric] is not None}
+    tiles = [tile(*item) for item in groups[start:start + page_size]]
     if tiles:
         previous = previous_groups[start:start + page_size]
         if any(row["return"] is not None for _, _, row in previous):
@@ -433,7 +441,7 @@ def home(catalogue, days, options, page, rank_page=1):
                 f'<div class="im-deck-controls" data-im-deck-controls>'
                 f'<div class="im-deck-dates"><strong>前日 → 最新</strong><small>{old_day[5:]} → {new_day[5:]}</small></div>'
                 '<div><button type="button" data-im-deck-previous hidden>看前日</button>'
-                '<button type="button" data-im-deck-replay hidden>重播洗牌</button></div>'
+                '<button type="button" data-im-deck-replay hidden>重播升降</button></div>'
                 f'<span class="im-deck-label" data-im-deck-label>最新交易日 · {new_day}</span></div>'
                 f'<template data-im-deck="{old_day}" data-im-deck-latest="{new_day}">'
                 f'<div class="im-grid im-deck-previous">{"".join(tile(*item, historical=True) for item in previous)}</div></template>'
@@ -460,7 +468,8 @@ def home(catalogue, days, options, page, rank_page=1):
         movement = (f'<small class="im-rank-move {"up" if delta > 0 else "down"}"'
                     f' title="前日第 {previous_rank} 名">{"↑" if delta > 0 else "↓"}{abs(delta)}</small>'
                     if delta else "")
-        previous_attr = f' data-im-rank-delta="{delta}"' if delta else ""
+        previous_attr = (f' data-im-rank-delta="{delta}" data-im-before="{previous_rank}" '
+                         f'data-im-place="{rank}"' if delta else "")
         rows.append(f'<li{previous_attr}><a href="{target}" data-app-nav="1" data-im-key="{key}">'
                     f'<span class="im-rank-ladder"><span class="im-concept-rank">{rank}</span>{movement}</span><span class="im-concept-name">'
                     f'<strong>{escape(group.name)}</strong><small>{samples(row)}</small></span>'
@@ -490,7 +499,7 @@ def home(catalogue, days, options, page, rank_page=1):
         '<section id="im-heat" class="im-section"><header><div>'
         f'<h2 tabindex="-1">市場熱力圖</h2><small>{len(groups)} 個族群</small></div>'
         '<div class="im-legend" aria-label="綠色表示下跌，紅色表示上漲"><span>跌</span><i></i><span>漲</span></div></header>'
-        f'{comparison}<div class="im-deck-stage"><div class="im-grid im-deck-latest">{"".join(tiles) or empty}</div></div>'
+        f'{comparison}<div class="im-deck-stage" data-im-page-start="{start + 1}"><div class="im-grid im-deck-latest">{"".join(tiles) or empty}</div></div>'
         f'{pager(page, page_count, "page", "im-heat")}</section>'
         '<section id="im-rotation" class="im-section"><header><div>'
         '<h2 tabindex="-1">輪動四象限</h2><small>相對大盤最強與最弱的代表族群</small></div></header>'
@@ -833,8 +842,9 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
         pending = (f'<small class="im-freshness-note">{escape(message)} '
                    f'<a data-app-nav="1" href="{escape(url(refresh=1, **params))}">重新讀取 ›</a></small>')
     controls_html = controls(args, **options, group=key) if not strength else ""
+    freshness_hidden = " hidden" if strength and not key else ""
     freshness = (
-        '<div class="im-freshness">'
+        f'<div class="im-freshness"{freshness_hidden}>'
         f'<div class="im-freshness-reading"><p><b>{escape(last_day or "—")}</b> 收盤</p>'
         f'<small>有效 {covered:,}/{len(catalogue.official_codes):,} 檔 · 同步 {stamp}</small>{pending}</div>'
         '<small class="im-update-schedule">交易日約 13:45 更新 · 延遲時 16:45 重試（台灣時間）</small></div>'
@@ -882,7 +892,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=29">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=30">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<script defer src="/static/industry-concepts.js?v=3"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'

@@ -667,10 +667,6 @@
 #industry-map .im-deck-stage.im-deck-active { overflow:clip }
 #industry-map .im-deck-previous { position:absolute;inset:0;z-index:2 }
 #industry-map .im-deck-active .im-tile { animation:none!important }
-#industry-map .im-deck-active .im-deck-previous { pointer-events:none }
-#industry-map .im-deck-active .im-deck-previous .im-tile {
-  box-shadow:0 5px 12px #17344722
-}
 #industry-map .im-deck-paused .im-deck-latest { visibility:hidden }
 
 #industry-map .im-local-kinds {display:flex;gap:6px;margin:0 0 10px}
@@ -699,8 +695,6 @@
 }
 #industry-map [data-im-movement] {scroll-margin-top:108px}
 
-#industry-map .im-deck-active:not(.im-deck-latest-phase) .im-deck-latest > .im-tile:nth-child(n+5),
-#industry-map .im-deck-active.im-deck-latest-phase .im-deck-previous > .im-tile:nth-child(n+5) {visibility:hidden}
 #industry-map .im-daily-rotation .im-rotation-comparison {
   display:block;grid-column:1/-1;font-size:.69rem;line-height:1.4;color:var(--im-muted)
 }
@@ -710,7 +704,6 @@
 body:has(#app-page-content:not([aria-busy=true]) #industry-map) > :is(#page-nav-loader,#page-nav-progress-card) {
   display:none!important
 }
-#industry-map .im-deck-active .im-deck-previous .im-tile {box-shadow:none}
 
 #industry-map .im-concept-list[data-im-movement] { position: relative; }
 #industry-map .im-prior-rank-motion {
@@ -733,5 +726,10 @@ body:has(#app-page-content:not([aria-busy=true]) #industry-map) > :is(#page-nav-
 #industry-map .im-prior-rank-motion strong { grid-column: 1; overflow-wrap: anywhere; }
 #industry-map .im-prior-rank-motion b { grid-area: 1 / 2 / 3; color: #11604c; font-size: .86rem; }
 
-/* Leave clearance for the compact header when the concept tab opens. */
-#industry-map:has([data-im-active-panel="strength"]) > .im-freshness { margin-bottom: 24px; }
+#industry-map > .im-freshness[hidden],
+#industry-map:has(> [data-im-active-panel="strength"]) > .im-freshness { display: none !important; }
+
+#industry-map .im-tile .im-rank-move { width: max-content; }
+#industry-map .im-rank-sliding { position: relative; z-index: 1; }
+#industry-map li.im-rank-sliding { border-radius: 9px; box-shadow: 0 3px 10px #18394b13; }
+#industry-map .im-deck-active .im-rank-sliding { box-shadow: 0 4px 12px #18394b26; }

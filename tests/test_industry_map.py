@@ -90,6 +90,7 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
         assert 'class="im-tile up"' in page
         active_heat = page.split('class="im-grid im-deck-latest">', 1)[1].split('</div>', 1)[0]
         assert 0 < active_heat.count('class="im-tile ') <= 12
+        assert 'data-im-before=' in active_heat and 'data-im-place=' in active_heat
         assert 'data-im-panel="concept"' in page and 'data-im-panel="strength"' in page
         assert f'data-im-deck="{seed["days"][-3]["day"]}"' in page
         assert '進階篩選' in page and 'id="im-heat"' in page
@@ -112,7 +113,8 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
 def test_concept_view_defaults_to_today_and_keeps_explicit_period(seed, catalogue):
     default = render(catalogue, seed["days"], {}, {"view": "concept-strength"})
     explicit = render(catalogue, seed["days"], {}, {"view": "concept-strength", "days": "5"})
-    assert default.index('class="im-freshness"') < default.index('data-im-active-panel="strength"')
+    assert '<div class="im-freshness" hidden>' in default
+    assert '<div class="im-freshness" hidden>' in explicit
     assert 'data-im-rank-period="1" aria-pressed="true"' in default
     assert 'data-im-rank-period="5" aria-pressed="true"' in explicit
 
