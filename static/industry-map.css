@@ -738,8 +738,8 @@ body:has(#app-page-content:not([aria-busy=true]) #industry-map) > :is(#page-nav-
   position: absolute;
   inset: 1px;
   border-radius: 9px;
-  box-shadow: inset 0 0 0 1px var(--im-motion-tint);
-  opacity: .45;
+  box-shadow: inset 0 -2px 0 var(--im-motion-tint);
+  opacity: .57;
   pointer-events: none;
 }
 #industry-map .im-rank-sliding .im-motion-marker {
@@ -753,8 +753,8 @@ body:has(#app-page-content:not([aria-busy=true]) #industry-map) > :is(#page-nav-
   inset-inline-start: 0;
   width: max-content;
   min-width: 100%;
-  padding: 2px 4px;
-  border-radius: 4px;
+  padding: 2px 5px;
+  border-radius: 5px;
   background: var(--im-motion-paper);
   color: var(--im-motion-tint) !important;
   font: inherit;

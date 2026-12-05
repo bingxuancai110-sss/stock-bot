@@ -347,12 +347,13 @@
   // Match the leaderboard's lead, yielding neighbors, and arrival cue.
   function animateRankChange(item, neighbors, {x, y, from, to}) {
     const up = from > to;
-    const direction = Math.sign(Math.abs(y) >= Math.abs(x) ? y : x);
-    const vertical = Math.abs(y) >= Math.abs(x);
-    const step = vertical ? Math.min(23, item.offsetHeight * .23) : Math.min(21, item.offsetWidth * .16);
+    const vertical = Math.abs(y) >= 18;
+    const direction = Math.sign(vertical ? y : x);
+    const step = vertical ? Math.min(20, item.offsetHeight * .21) : Math.min(16, item.offsetWidth * .14);
     const displaced = vertical ? [0, -direction * step] : [-direction * step, 0];
     const translation = (left, top) => "translate(" + left + "px," + top + "px)";
-    const timing = {duration:940, fill:"both"};
+    const timing = {duration:980, fill:"both"};
+    const acrossRows = vertical && Math.abs(x) >= 18;
     const marker = item.querySelector(".im-rank-move");
     const badge = document.createElement("span");
     badge.className = "im-motion-label";
@@ -362,25 +363,29 @@
     marker?.classList.add("im-motion-marker");
     marker?.append(badge);
 
-    const animations = neighbors.map(neighbor => neighbor.animate([
-      {transform:"translate(0,0)",easing:"ease-out"},
-      {transform:translation(...displaced),offset:.25,easing:"cubic-bezier(.2,.72,.22,1)"},
-      {transform:"translate(0,0)",offset:.74},
-      {transform:"translate(0,0)"},
-    ], timing));
+    const animations = neighbors.map((neighbor, index) => {
+      const strength = 1 - .16 * index;
+      return neighbor.animate([
+        {transform:"translate(0,0)",easing:"ease-out"},
+        {transform:translation(displaced[0]*strength,displaced[1]*strength),offset:.27,
+          easing:"cubic-bezier(.22,.68,.22,1)"},
+        {transform:"translate(0,0)",offset:.77},
+        {transform:"translate(0,0)"},
+      ], {...timing,delay:index*28});
+    });
 
     const lead = item.animate([
-      {transform:translation(x,y),easing:"cubic-bezier(.32,.13,.21,1)"},
-      {transform:translation(x*.48,y*.48),offset:.31,easing:"cubic-bezier(.15,.65,.25,1)"},
-      {transform:"translate(0,0)",offset:.71},
+      {transform:translation(x,y),easing:"cubic-bezier(.23,.16,.29,.96)"},
+      {transform:translation(x*(acrossRows ? .62 : .40),y*(acrossRows ? .15 : .40)),offset:.43,
+        easing:"cubic-bezier(.2,.74,.28,1)"},
+      {transform:"translate(0,0)",offset:.76},
       {transform:"translate(0,0)"},
     ], timing);
     lead.id = "industry-rank-move";
     animations.push(lead);
     if (marker) animations.push(badge.animate([
-      {opacity:1},{opacity:1,offset:.55},{opacity:0,offset:.76},{opacity:0},
-    ], timing));
-    return {
+      {opacity:0},{opacity:1,offset:.16},{opacity:1,offset:.69},{opacity:0,offset:.89},{opacity:0},
+    ], timing));    return {
       animations,
       reset() {
         animations.forEach(animation => animation.cancel());
@@ -590,7 +595,7 @@
           {transform:"translateY(0)",opacity:1,offset:.13},
           {transform:"translateY(0)",opacity:1,offset:.23},
           {transform:"translateY(" + fall + "px)",opacity:0}
-        ], {duration:480,delay:rowIsMoving ? 580 : 0,fill:"both",easing:"cubic-bezier(.42,0,.58,1)"});
+        ], {duration:550,delay:rowIsMoving ? 770 : 0,fill:"both",easing:"cubic-bezier(.42,0,.58,1)"});
         motion.id = "industry-prior-rank-fall";
         return motion;
       });
