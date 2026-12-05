@@ -68,7 +68,8 @@
     stopRotation?.();
     const plot = root.querySelector(".im-rotation-plot");
     if (!plot) return;
-    stopRotation = waitForReading([plot], () => animateRotation(root, value), plot);
+    stopRotation = waitForReading([plot], () =>
+      animateRotation(root, value) || revealItems([plot]), plot);
   }
   function clearRotation() {
     stopRotation?.();
@@ -177,7 +178,7 @@
       const next = root.dataset.imSelected === value ? "" : value;
       clearRotation();
       pickRotation(root, next);
-      if (next) queueRotation(root, next);
+      queueRotation(root, next || value);
       return;
     }
     const svg = event.target.closest("svg.im-history-plot");
@@ -199,7 +200,7 @@
   else initCharts();
   const boardStorageKey = "stockbot-industry-board-v1";
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let stopRevealWait, stopPeriod;
+  let stopRevealWait;
   let pendingTile = "";
   let viewFrame = 0;
   let heatTransition;
@@ -209,8 +210,7 @@
     const base = grid.getBoundingClientRect();
     return new Map(Array.from(grid.querySelectorAll(".im-tile[data-im-key]"), tile => {
       const rect = tile.getBoundingClientRect();
-      return [tile.dataset.imKey, {tile, x:rect.left - base.left, y:rect.top - base.top,
-        color:getComputedStyle(tile).backgroundColor}];
+      return [tile.dataset.imKey, {x:rect.left - base.left, y:rect.top - base.top}];
     }));
   }
   document.addEventListener("submit", event => {
@@ -225,34 +225,6 @@
     event.preventDefault();
     window.stockBotSwitchPage(target.href, true);
   }, true);
-
-  function animateHeat(board) {
-    const pending = heatTransition;
-    heatTransition = null;
-    if (!pending || !board || pending.days !== board.dataset.imWindow ||
-        pending.expires < Date.now() || reduceMotion.matches) return false;
-    const tiles = [...heatTiles(board).values()].map(entry => entry.tile);
-    function arm() {
-      stopPeriod = waitForReading(tiles, visible => {
-        const current = heatTiles(board);
-        const animations = [];
-        for (const tile of visible.slice(0,4)) {
-          const key = tile.dataset.imKey;
-          const previous = pending.tiles.get(key), next = current.get(key);
-          if (!previous || !next || !tile.animate) continue;
-          const x = previous.x - next.x, y = previous.y - next.y;
-          if (!x && !y && previous.color === next.color) continue;
-          animations.push(tile.animate([
-            {transform:"translate(" + x + "px," + y + "px)", backgroundColor:previous.color},
-            {transform:"translate(0,0)", backgroundColor:next.color},
-          ], {duration:330,easing:"cubic-bezier(.2,.75,.25,1)"}));
-        }
-        if (animations.length) stopPeriod = trackPlayback(visible, animations, () => {}, arm);
-      });
-    }
-    arm();
-    return true;
-  }
 
   function readingArea() {
     const header = document.querySelector(".app-header")?.getBoundingClientRect();
@@ -270,10 +242,14 @@
     const needed = !playing && node.matches(".im-rotation-plot")
       ? Math.min(bounds.height * .64, (bottom - top) * .68)
       : Math.min(bounds.height * (playing ? .18 : .48), playing ? 24 : 92);
-    return bounds.height > 0 && bottom > top && shown >= needed;
+    const center = (bounds.top + bounds.bottom) / 2;
+    const item = !playing && node.matches(".im-tile, [data-im-movement] > li");
+    const room = Math.min(40, (bottom - top) * .15);
+    return bounds.height > 0 && bottom > top && shown >= needed &&
+      (!item || (center >= top + room && center <= bottom - room));
   }
   function waitForReading(nodes, play, repeatWithin) {
-    if (!nodes.length || reduceMotion.matches) return () => {};
+    if (!nodes.length) return () => {};
     let frame = 0, observer, visit, stopMotion;
     let targets = nodes;
     const viewport = window.visualViewport;
@@ -291,8 +267,8 @@
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (!nodes[0].isConnected || reduceMotion.matches) {stop();return;}
-        if (document.hidden) return;
+        if (!nodes[0].isConnected) {stop();return;}
+        if (document.hidden || nodes[0].closest('[aria-busy="true"], [hidden]')) return;
         const area = readingArea();
         const top = repeatWithin?.getBoundingClientRect().top;
         if (visit) {
@@ -329,42 +305,6 @@
     return stop;
   }
 
-  function trackPlayback(nodes, animations, finish, retry) {
-    let active = true, frame;
-    function stop(cancel = true) {
-      if (!active) return;
-      active = false;
-      cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", check);
-      window.removeEventListener("resize", check);
-      document.removeEventListener("visibilitychange", check);
-      if (cancel) animations.forEach(animation => animation.cancel());
-    }
-    function visible() {
-      const area = readingArea();
-      return !document.hidden && nodes.some(node => node.isConnected && inReadingArea(node, area, true));
-    }
-    function check() {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        if (!active || visible()) return;
-        stop();
-        retry();
-      });
-    }
-    window.addEventListener("scroll", check, {passive:true});
-    window.addEventListener("resize", check, {passive:true});
-    document.addEventListener("visibilitychange", check);
-    Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
-      if (!active) return;
-      const seen = visible();
-      stop(!seen);
-      if (seen) finish();
-      else retry();
-    });
-    return stop;
-  }
-
   function settleMotion(animations, cleanup) {
     let active = true;
     function stop() {
@@ -377,6 +317,33 @@
     return stop;
   }
 
+  function screenTravel(y, bounds, area, limit) {
+    // Keep the center of a moving item inside the actual view during its passage.
+    const center = (bounds.top + bounds.bottom) / 2;
+    if (y > 0) return Math.min(y, limit, Math.max(0, area.bottom - center - 6));
+    return Math.max(y, -limit, Math.min(0, area.top - center + 6));
+  }
+
+  function revealItems(items, offsets = null) {
+    const animations = items.slice(0, 2).map((item, index) => {
+      if (!item.animate) return null;
+      const delta = offsets?.get(item);
+      const reduced = reduceMotion.matches;
+      const x = reduced ? 0 : (delta?.x ?? 0);
+      const y = reduced ? 0 : (delta?.y ?? 16);
+      const cue = item.classList.contains("up") ? "#ad483e" :
+        item.classList.contains("down") ? "#28725e" : "#55778b";
+      return item.animate([
+        {transform:"translate(" + x + "px," + y + "px)",outlineColor:cue,opacity:reduced ? 1 : .72},
+        {transform:"translate(0,0)",outlineColor:cue,opacity:1,offset:.59},
+        {transform:"translate(0,0)",outlineColor:"transparent",opacity:1},
+      ], {duration:reduced ? 400 : 660,delay:index*45,fill:"both",easing:"ease-out"});
+    }).filter(Boolean);
+    items.slice(0, 2).forEach(item => item.classList.add("im-entry-cue"));
+    return settleMotion(animations, () =>
+      items.slice(0, 2).forEach(item => item.classList.remove("im-entry-cue")));
+  }
+
   // Match the leaderboard's lead, yielding neighbors, and arrival cue.
   function animateRankChange(item, neighbors, {x, y, from, to}) {
     const up = from > to;
@@ -385,7 +352,7 @@
     const step = vertical ? Math.min(23, item.offsetHeight * .23) : Math.min(21, item.offsetWidth * .16);
     const displaced = vertical ? [0, -direction * step] : [-direction * step, 0];
     const translation = (left, top) => "translate(" + left + "px," + top + "px)";
-    const timing = {duration:780, fill:"both"};
+    const timing = {duration:940, fill:"both"};
     const marker = item.querySelector(".im-rank-move");
     const badge = document.createElement("span");
     badge.className = "im-motion-label";
@@ -432,22 +399,22 @@
     deckView = null;
   }
 
-  function initDeck(board, skipFirst) {
+  function initDeck(board) {
     clearDeck();
-    const template = board?.querySelector("template[data-im-deck]");
-    if (!template) return;
-    const section = template.closest("#im-heat");
-    const stage = section.querySelector(".im-deck-stage");
+    const stage = board?.querySelector(".im-deck-stage");
+    if (!stage) return;
     const latest = stage.querySelector(".im-deck-latest");
+    const section = stage.closest("#im-heat");
+    const template = section.querySelector("template[data-im-deck]");
     const controls = section.querySelector("[data-im-deck-controls]");
-    const label = controls.querySelector("[data-im-deck-label]");
-    const previousButton = controls.querySelector("[data-im-deck-previous]");
-    let previous;
+    const label = controls?.querySelector("[data-im-deck-label]");
+    const previousButton = controls?.querySelector("[data-im-deck-previous]");
     const cards = Array.from(latest.querySelectorAll(".im-tile"));
-    const moving = cards.filter(card => card.hasAttribute("data-im-before"));
-    const supported = typeof stage.animate === "function";
+    let previous, period = heatTransition;
+    heatTransition = null;
 
     function updateLabel(showPrevious) {
+      if (!previousButton || !label) return;
       label.textContent = (showPrevious ? "上一交易日 · " + template.dataset.imDeck :
         "最新交易日 · " + template.dataset.imDeckLatest);
       previousButton.textContent = showPrevious ? "看最新" : "看前日";
@@ -467,14 +434,28 @@
       updateLabel(true);
     }
     function arm() {
-      if (!supported) return;
-      deckView.stop = waitForReading(moving, visible => {
-        if (skipFirst) {skipFirst = false;return;}
-        return play(visible);
-      }, stage);
+      deckView.stop = waitForReading(cards, play, stage);
     }
     function play(visible) {
-      if (!supported || reduceMotion.matches || !visible.length) return;
+      if (!visible.length) return;
+      if (period) {
+        const lastPeriod = period;
+        period = null;
+        if (lastPeriod.days === board.dataset.imWindow && lastPeriod.expires >= Date.now() && !reduceMotion.matches) {
+          const current = heatTiles(board);
+          const area = readingArea();
+          const offsets = new Map();
+          for (const tile of visible) {
+            const before = lastPeriod.tiles.get(tile.dataset.imKey), after = current.get(tile.dataset.imKey);
+            if (!before || !after || (before.x === after.x && before.y === after.y)) continue;
+            offsets.set(tile, {x:before.x - after.x,
+              y:screenTravel(before.y - after.y, tile.getBoundingClientRect(), area, 95)});
+          }
+          if (offsets.size) return revealItems([...offsets.keys()], offsets);
+        }
+      }
+      const card = visible.find(item => item.hasAttribute("data-im-before"));
+      if (reduceMotion.matches || !card || !card.animate) return revealItems(visible);
       const slots = cards.map(card => card.getBoundingClientRect());
       const columns = slots.filter(slot => Math.abs(slot.top - slots[0].top) < 2).length;
       const firstRank = Number(stage.dataset.imPageStart);
@@ -482,7 +463,6 @@
       const area = readingArea();
       const limit = Math.min(rowHeight * 1.6, (area.bottom - area.top) * .31);
       stage.classList.add("im-deck-active");
-      const card = visible[0];
       const from = Number(card.dataset.imBefore), to = Number(card.dataset.imPlace);
       const currentSlot = slots[to - firstRank];
       const oldSlot = slots[from - firstRank];
@@ -493,21 +473,24 @@
         const rank = firstRank + index;
         return other !== card && rank >= low && rank <= high && inReadingArea(other, area, true);
       }).slice(0,4);
-      const motion = animateRankChange(card, neighbors, {x,y:Math.max(-limit,Math.min(limit,y)),from,to});
+      const travel = screenTravel(y, currentSlot, area, limit);
+      const motion = animateRankChange(card, neighbors, {x,y:travel,from,to});
       return settleMotion(motion.animations, () => {
         motion.reset();
         stage.classList.remove("im-deck-active");
       });
     }
 
-    previousButton.hidden = false;
-    previousButton.onclick = () => {
-      if (previous) { reset(); arm(); return; }
-      deckView.stop?.();
-      reset();
-      showPrevious();
-      stage.classList.add("im-deck-paused");
-    };
+    if (previousButton && template) {
+      previousButton.hidden = false;
+      previousButton.onclick = () => {
+        if (previous) { reset(); arm(); return; }
+        deckView.stop?.();
+        reset();
+        showPrevious();
+        stage.classList.add("im-deck-paused");
+      };
+    }
     deckView = {reset};
     arm();
   }
@@ -563,6 +546,7 @@
     const list = section?.querySelector(".im-rotation-callouts");
     if (!list?.animate) return;
     stopSummary = waitForReading([list], () => {
+      if (reduceMotion.matches) return revealItems(Array.from(list.children));
       const animations = Array.from(list.children).map((card, index) => {
         const value = card.querySelector("b");
         const direction = value?.classList.contains("up") ? 1 : -1;
@@ -580,11 +564,10 @@
     const section = list.closest(".im-section");
     const prior = section?.querySelector("template[data-im-prior-ranks]");
     const rows = Array.from(list.children).filter(row => row.matches("li:not(.im-prior-rank-motion)"));
-    const changed = rows.filter(row => Number(row.dataset.imRankDelta));
-    const watched = prior ? [...new Set([...rows.slice(0, 3), ...changed])] : changed;
-    if (!watched.length || typeof list.animate !== "function") return;
+    if (!rows.length) return;
     function play(visible) {
-      if (!list.isConnected || reduceMotion.matches) return;
+      if (!list.isConnected) return;
+      if (reduceMotion.matches || !list.animate) return revealItems(visible);
       const row = visible.find(candidate => Number(candidate.dataset.imRankDelta));
       const currentEnd = list.start + rows.length;
       const departures = prior
@@ -593,6 +576,7 @@
             return !row || place < list.start || place >= currentEnd;
           }).slice(0,1)
         : [];
+      if (!row && !departures.length) return revealItems(visible);
       const first = visible[0];
       const origin = first.getBoundingClientRect().top - list.getBoundingClientRect().top;
       const rowIsMoving = Boolean(row);
@@ -625,7 +609,7 @@
           ? rows[oldIndex].getBoundingClientRect().top - bounds.top : Math.sign(oldIndex-index)*limit;
         const neighbors = rows.slice(Math.max(0,Math.min(index,oldIndex)), Math.max(index,oldIndex)+1)
           .filter(other => other !== row && inReadingArea(other, area, true)).slice(0,4);
-        move = animateRankChange(row, neighbors, {x:0,y:Math.max(-limit,Math.min(limit,y)),from,to});
+        move = animateRankChange(row, neighbors, {x:0,y:screenTravel(y, bounds, area, limit),from,to});
         animations.push(...move.animations);
       }
       return settleMotion(animations, () => {
@@ -633,7 +617,7 @@
         move?.reset();
       });
     }
-    stopRanking = waitForReading(watched, play, list);
+    stopRanking = waitForReading(rows, play, list);
   }
   document.addEventListener("stockbot:industry-rankingdrawn", event => armRanking(event.target));
 
@@ -671,7 +655,6 @@
     if (viewFrame) cancelAnimationFrame(viewFrame);
     viewFrame = 0;
     stopRevealWait?.();
-    stopPeriod?.();
     stopRanking?.();
     stopSummary?.();
     clearRotation();
@@ -720,7 +703,7 @@
         window.scrollTo({top: Math.max(0, saved.scroll), behavior: "instant"});
       }
       revealOnScroll(root);
-      initDeck(board, animateHeat(board));
+      initDeck(board);
       armSummary(root);
       armRanking(root.querySelector("[data-im-movement]"));
       const rotation = root.querySelector("[data-im-rotation]");
@@ -731,7 +714,7 @@
             Number(dot.getAttribute("cy")) - Number(series.dataset.imFromY)) >= 1;
         });
         const sample = movers.find(series => series.dataset.imSeries === rotation.dataset.imSelected) || movers[0];
-        if (sample) queueRotation(rotation, sample.dataset.imSeries);
+        queueRotation(rotation, sample?.dataset.imSeries);
       }
     });
   }

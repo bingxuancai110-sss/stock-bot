@@ -761,3 +761,8 @@ body:has(#app-page-content:not([aria-busy=true]) #industry-map) > :is(#page-nav-
   white-space: nowrap;
   pointer-events: none;
 }
+
+#industry-map .im-entry-cue {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
