@@ -669,19 +669,30 @@
 #industry-map .im-deck-controls .im-deck-dates {display:grid;gap:2px}
 #industry-map .im-deck-dates small {color:#405d70}
 #industry-map .im-deck-label {width:100%;font-size:.75rem;color:#264c61}
-#industry-map .im-rank-ladder {display:flex;align-items:center;justify-content:flex-start;gap:3px;white-space:nowrap}
+#industry-map .im-rank-ladder {
+  display: grid;
+  grid-template-columns: 1.55rem .8rem;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+}
 #industry-map .im-rank-move {
-  flex: none;
+  flex: 0 0 .8rem;
   display: inline-grid;
   place-items: center;
-  inline-size: .85em;
-  font-size: .82rem;
+  inline-size: .8rem;
+  block-size: 1.05rem;
+  overflow: hidden;
+  font-size: 0 !important;
   font-weight: 850;
   line-height: 1;
   color: #a33b32 !important;
   -webkit-text-fill-color: currentColor;
 }
+#industry-map .im-rank-move::before { content: "↑"; font-size: .78rem; }
 #industry-map .im-rank-move.down { color: #16604c !important; }
+#industry-map .im-rank-move.down::before { content: "↓"; }
 #industry-map .im-tile-name {
   display: flex;
   align-items: baseline;
@@ -724,21 +735,22 @@ body:has(#app-page-content:not([aria-busy=true]) #industry-map) > :is(#page-nav-
 #industry-map:has(> [data-im-active-panel="strength"]) > .im-freshness { display: none !important; }
 
 #industry-map .im-deck-latest > .im-tile {
-  position: relative;
   overflow: hidden;
+  isolation: isolate;
 }
-#industry-map .im-tile.im-heat-previous-face {
+#industry-map .im-heat-color {
   position: absolute;
-  inset: -1px;
-  z-index: 1;
+  inset: 0;
+  z-index: -1;
+  background: var(--im-soft);
+  border-radius: inherit;
   pointer-events: none;
-  min-height: 0;
 }
-#industry-map .im-heat-previous-face.up strong { color: var(--im-red); }
-#industry-map .im-heat-previous-face.down strong { color: var(--im-green); }
-#industry-map .im-heat-previous-face.flat strong { color: var(--im-ink); }
-#industry-map .im-deck-latest > .im-tile:is(:focus-within,:active) .im-heat-previous-face {
-  visibility: hidden;
+#industry-map .im-heat-color.up {
+  background: color-mix(in srgb, #ef877d var(--prior-heat), var(--im-paper));
+}
+#industry-map .im-heat-color.down {
+  background: color-mix(in srgb, #63c3a4 var(--prior-heat), var(--im-paper));
 }
 #industry-map .im-freshness {
   padding: 8px 10px;

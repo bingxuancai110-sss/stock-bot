@@ -412,9 +412,9 @@ def home(catalogue, days, options, page, rank_page=1):
             return ""
         up = previous > current
         direction = "名次上升" if up else "名次下降"
-        description = f"{direction}，前一交易日第 {previous} 名，最新第 {current} 名"
         return (f'<span class="im-rank-move {"up" if up else "down"}" role="img" '
-                f'aria-label="{description}" title="{description}">{"↑" if up else "↓"}</span>')
+                f'aria-label="{direction} {previous} → {current}" title="{previous} → {current}">'
+                f'{"↑" if up else "↓"}</span>')
 
     def tile(key, group, row, historical=False):
         prior = previous_ranks.get(key)
@@ -491,7 +491,7 @@ def home(catalogue, days, options, page, rank_page=1):
     if falling_out:
         name, before, after = falling_out
         prior_note = (f'<p class="im-rank-outside"><strong>{escape(name)}</strong>'
-                      f'<span>第 {before} → 第 {after} 名</span></p>')
+                      f'<span aria-label="名次 {before} 變為 {after}">{before} → {after}</span></p>')
     rank_list = f'<ol class="im-concept-list" data-im-movement="market" start="{offset + 1}">{"".join(rows)}</ol>' if rows else empty
     jumps = "".join(f'<a href="#im-{key}">{label}</a>' for key, label in BOARD_VIEWS.items())
     return (
@@ -893,9 +893,9 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=38">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=39">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
-            '<script defer src="/static/industry-concepts.js?v=5"></script>'
+            '<script defer src="/static/industry-concepts.js?v=6"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
             f' · {len(catalogue.pending)} 檔待補題材。</p>'

@@ -152,13 +152,12 @@
       item.dataset.imPlace = row.rank;
       const marker = document.createElement("span");
       const up = delta > 0;
-      const description = (up ? "名次上升" : "名次下降") +
-        "，前一交易日第 " + row.previous_rank + " 名，最新第 " + row.rank + " 名";
+      const places = row.previous_rank + " → " + row.rank;
       marker.className = "im-rank-move " + (up ? "up" : "down");
       marker.textContent = up ? "↑" : "↓";
-      marker.title = description;
+      marker.title = places;
       marker.setAttribute("role", "img");
-      marker.setAttribute("aria-label", description);
+      marker.setAttribute("aria-label", (up ? "名次上升 " : "名次下降 ") + places);
       rankCell.append(marker);
     }
     const name = document.createElement("span");

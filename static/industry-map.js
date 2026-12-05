@@ -305,67 +305,39 @@
 
   const motionTiming = {duration: 340, easing: "cubic-bezier(.2,.75,.3,1)"};
 
-  function shift(node, dx, dy) {
-    return node.animate([
-      {transform: "translate3d(" + dx + "px," + dy + "px,0)"},
-      {transform: "translate3d(0,0,0)"}
-    ], motionTiming);
-  }
-
-  function playHeat(cards, earlier, visible, onStart, onEnd) {
+  function playHeat(cards, earlier, visible) {
     if (reduceMotion.matches || !earlier.length) return;
-    const animations = [], faces = [];
+    const animations = [], layers = [];
     for (const tile of visible.slice(0, 8)) {
       if (!tile.animate || tile.matches(":focus-within")) continue;
       const old = earlier[cards.indexOf(tile)];
       if (!old || old.querySelector("strong")?.textContent === "—") continue;
       const quote = tile.querySelector("strong")?.textContent;
       if (old.dataset.imKey === tile.dataset.imKey && quote === old.querySelector("strong")?.textContent) continue;
-
-      // Turn over each visible slot in place. The old face is a picture of the
-      // same slot in the preceding session, not a second interactive link.
-      const face = old.cloneNode(true);
-      face.classList.add("im-heat-previous-face");
-      face.setAttribute("aria-hidden", "true");
-      face.inert = true;
-      tile.append(face);
-      faces.push(face);
-      animations.push(face.animate([
-        {transform:"translateY(0)"},
-        {transform:"translateY(-102%)"}
-      ], {...motionTiming, fill:"forwards"}));
+      // Blend the prior slot's color behind the latest numbers without duplicating any text.
+      const layer = document.createElement("i");
+      layer.className = "im-heat-color";
+      if (old.classList.contains("up")) layer.classList.add("up");
+      if (old.classList.contains("down")) layer.classList.add("down");
+      layer.style.setProperty("--prior-heat", old.style.getPropertyValue("--heat"));
+      layer.setAttribute("aria-hidden", "true");
+      tile.prepend(layer);
+      layers.push(layer);
+      animations.push(layer.animate([{opacity:.7}, {opacity:0}], motionTiming));
     }
-    if (!faces.length) return;
-    onStart();
-    return settleMotion(animations, () => {
-      faces.forEach(face => face.remove());
-      onEnd();
-    });
+    return settleMotion(animations, () => layers.forEach(layer => layer.remove()));
   }
 
   function playRanks(visible) {
-    if (reduceMotion.matches) return;
-    const list = visible[0]?.parentElement;
-    if (!list || list.dataset.imFiltered === "true") return;
-    const byPlace = new Map();
-    list.querySelectorAll(":scope > li .im-concept-rank").forEach(rank => {
-      byPlace.set(Number(rank.textContent), rank.closest("li"));
-    });
-    const positions = new Map(visible.map(row => [row, row.getBoundingClientRect()]));
+    if (reduceMotion.matches || visible[0]?.parentElement?.dataset.imFiltered === "true") return;
     const animations = [];
-    visible.slice(0, 8).forEach(row => {
-      const before = Number(row.dataset.imBefore), place = Number(row.dataset.imPlace);
-      const content = row.querySelector(":scope > a, :scope > details > summary");
-      if (!before || before === place || !content?.animate || row.matches(":focus-within") ||
-          row.querySelector(":scope > details[open]")) return;
-      const from = positions.get(byPlace.get(before)), to = positions.get(row);
-      const direction = Math.sign(before - place) * (list.dataset.imMovementOrder === "weak" ? -1 : 1);
-      const distance = from ? from.top - to.top : 0;
-      const name = content.querySelector(".im-concept-name");
-      // Keep the name inside its row even when the former rank is off screen.
-      const offset = distance ? Math.min(12, Math.abs(distance) * .34) : 9;
-      if (name?.animate) animations.push(shift(name, 0, direction * offset));
-    });
+    for (const row of visible.slice(0, 8)) {
+      const arrow = row.querySelector(":scope > a .im-rank-move, :scope > details > summary .im-rank-move");
+      if (!arrow?.animate) continue;
+      animations.push(arrow.animate([{opacity:.5}, {opacity:1}], {
+        duration:240,easing:"ease-out"
+      }));
+    }
     return settleMotion(animations);
   }
 
@@ -412,10 +384,7 @@
       updateLabel(true);
     }
     function arm() {
-      deckView.stop = waitForReading(cards, visible => playHeat(cards, earlier, visible, () => {
-        if (label) label.textContent = template.dataset.imDeck.slice(5) + " → " +
-          template.dataset.imDeckLatest.slice(5) + " 收盤比較";
-      }, () => updateLabel(false)), stage);
+      deckView.stop = waitForReading(cards, visible => playHeat(cards, earlier, visible), stage);
     }
 
     if (previousButton && template) {
