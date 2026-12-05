@@ -660,9 +660,6 @@
   background:var(--im-paper);color:var(--im-ink)!important;-webkit-text-fill-color:currentColor!important;
   font-size:.75rem;font-weight:800
 }
-#industry-map .im-deck-controls button[data-im-deck-replay] {
-  background:#e9f3f9;color:#1d4660!important;border-color:#a0bbc9
-}
 #industry-map .im-deck-stage { position:relative }
 #industry-map .im-deck-stage.im-deck-active { overflow:clip }
 #industry-map .im-deck-previous { position:absolute;inset:0;z-index:2 }
@@ -689,10 +686,6 @@
   background:#f8e5e1;border-radius:4px;padding:2px 3px;white-space:nowrap
 }
 #industry-map .im-rank-move.down {color:#16604c!important;background:#dff2eb}
-#industry-map .im-replay-ranking:not([hidden]) {
-  min-height:44px;padding:6px 8px;color:#21495f!important;-webkit-text-fill-color:currentColor!important;
-  border:1px solid #9fbdce;border-radius:9px;background:#eaf4fa;font-size:.75rem;font-weight:850;white-space:nowrap
-}
 #industry-map [data-im-movement] {scroll-margin-top:108px}
 
 #industry-map .im-daily-rotation .im-rotation-comparison {

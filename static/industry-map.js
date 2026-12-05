@@ -64,21 +64,17 @@
     root.querySelector("[data-im-hint]").hidden = value !== "";
   }
   let stopRotation;
-  const shownRotations = new WeakSet();
-  function queueRotation(root, value, restart = false) {
+  function queueRotation(root, value) {
     stopRotation?.();
     const plot = root.querySelector(".im-rotation-plot");
-    if (!plot || reduceMotion.matches || (shownRotations.has(root) && !restart)) return;
-    stopRotation = waitForReading([plot], () => {
-      stopRotation = animateRotation(root, value, () => shownRotations.add(root),
-        () => queueRotation(root, value, restart));
-    });
+    if (!plot) return;
+    stopRotation = waitForReading([plot], () => animateRotation(root, value), plot);
   }
   function clearRotation() {
     stopRotation?.();
     stopRotation = null;
   }
-  function animateRotation(root, value, finish, retry) {
+  function animateRotation(root, value) {
     let frame, pulse;
     root.querySelectorAll(".im-day-animation").forEach(item => item.remove());
     if (reduceMotion.matches) return;
@@ -102,24 +98,12 @@
     group.append(line, moving);
     series.append(group);
     series.classList.add("im-day-playing");
-    const plot = root.querySelector(".im-rotation-plot");
     function stop() {
       cancelAnimationFrame(frame);
       pulse?.cancel();
-      window.removeEventListener("scroll", check);
-      window.removeEventListener("resize", check);
       series.classList.remove("im-day-playing");
       group.remove();
     }
-    function check() {
-      if (plot.isConnected && !inReadingArea(plot, readingArea(), true)) {
-        stop();
-        retry();
-      }
-    }
-    window.addEventListener("scroll", check, {passive:true});
-    window.addEventListener("resize", check, {passive:true});
-
     function step(time, start) {
       if (!group.isConnected) { stop(); return; }
       const progress = Math.min(1, (time - start) / 450);
@@ -133,9 +117,6 @@
       if (progress < 1) frame = requestAnimationFrame(next => step(next, start));
       else {
         series.classList.remove("im-day-playing");
-        window.removeEventListener("scroll", check);
-        window.removeEventListener("resize", check);
-        finish();
         if (series.dataset.imCrossed === "true" && moving.animate) {
           pulse = moving.animate([{strokeWidth:7,opacity:.5},{strokeWidth:2,opacity:1}],
             {duration:390,easing:"ease-out"});
@@ -196,7 +177,7 @@
       const next = root.dataset.imSelected === value ? "" : value;
       clearRotation();
       pickRotation(root, next);
-      if (next) queueRotation(root, next, true);
+      if (next) queueRotation(root, next);
       return;
     }
     const svg = event.target.closest("svg.im-history-plot");
@@ -291,13 +272,15 @@
       : Math.min(bounds.height * (playing ? .18 : .48), playing ? 24 : 92);
     return bounds.height > 0 && bottom > top && shown >= needed;
   }
-  function waitForReading(nodes, play) {
+  function waitForReading(nodes, play, repeatWithin) {
     if (!nodes.length || reduceMotion.matches) return () => {};
-    let frame = 0, observer;
+    let frame = 0, observer, visit, stopMotion;
+    let targets = nodes;
     const viewport = window.visualViewport;
     function stop() {
       cancelAnimationFrame(frame);
       observer?.disconnect();
+      stopMotion?.();
       document.removeEventListener("visibilitychange", schedule);
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
@@ -311,10 +294,26 @@
         if (!nodes[0].isConnected || reduceMotion.matches) {stop();return;}
         if (document.hidden) return;
         const area = readingArea();
-        const visible = nodes.filter(node => inReadingArea(node, area));
+        const top = repeatWithin?.getBoundingClientRect().top;
+        if (visit) {
+          // Keep the same visit until the animated portion clears the viewport.
+          if (top + visit.bottom >= area.top - 24 && top + visit.top <= area.bottom + 24) return;
+          stopMotion?.();
+          stopMotion = null;
+          visit = null;
+        }
+        const visible = targets.filter(node => inReadingArea(node, area));
         if (!visible.length) return;
-        stop();
-        play(visible);
+        if (!repeatWithin) {
+          stop();
+          play(visible);
+          return;
+        }
+        targets = visible;
+        const bounds = visible.map(node => node.getBoundingClientRect());
+        visit = {top:Math.min(...bounds.map(rect => rect.top))-top,
+          bottom:Math.max(...bounds.map(rect => rect.bottom))-top};
+        stopMotion = play(visible);
       });
     }
     if ("IntersectionObserver" in window) {
@@ -366,6 +365,18 @@
     return stop;
   }
 
+  function settleMotion(animations, cleanup) {
+    let active = true;
+    function stop() {
+      if (!active) return;
+      active = false;
+      animations.forEach(animation => animation.cancel());
+      cleanup?.();
+    }
+    Promise.allSettled(animations.map(animation => animation.finished)).then(stop);
+    return stop;
+  }
+
   // Match the leaderboard's lead, yielding neighbors, and arrival cue.
   function animateRankChange(item, neighbors, {x, y, from, to}) {
     const up = from > to;
@@ -414,7 +425,6 @@
   }
 
   let deckView;
-  const viewedDecks = new Set();
   function clearDeck() {
     if (!deckView) return;
     deckView.stop?.();
@@ -422,7 +432,7 @@
     deckView = null;
   }
 
-  function initDeck(board, autoplay) {
+  function initDeck(board, skipFirst) {
     clearDeck();
     const template = board?.querySelector("template[data-im-deck]");
     if (!template) return;
@@ -432,9 +442,7 @@
     const controls = section.querySelector("[data-im-deck-controls]");
     const label = controls.querySelector("[data-im-deck-label]");
     const previousButton = controls.querySelector("[data-im-deck-previous]");
-    const replay = controls.querySelector("[data-im-deck-replay]");
-    const key = [board.dataset.imBoard, template.dataset.imDeck, template.dataset.imDeckLatest].join("|");
-    let previous, motion, stopPlayback;
+    let previous;
     const cards = Array.from(latest.querySelectorAll(".im-tile"));
     const moving = cards.filter(card => card.hasAttribute("data-im-before"));
     const supported = typeof stage.animate === "function";
@@ -446,15 +454,10 @@
       previousButton.setAttribute("aria-pressed", String(showPrevious));
     }
     function reset() {
-      stopPlayback?.();
-      stopPlayback = null;
-      motion?.reset();
-      motion = null;
       previous?.remove();
       previous = null;
       latest.inert = false;
       stage.classList.remove("im-deck-active", "im-deck-paused");
-      replay.disabled = false;
       updateLabel(false);
     }
     function showPrevious() {
@@ -464,12 +467,13 @@
       updateLabel(true);
     }
     function arm() {
-      if (!autoplay || !supported || reduceMotion.matches || viewedDecks.has(key)) return;
-      deckView.stop = waitForReading(moving, play);
+      if (!supported) return;
+      deckView.stop = waitForReading(moving, visible => {
+        if (skipFirst) {skipFirst = false;return;}
+        return play(visible);
+      }, stage);
     }
     function play(visible) {
-      deckView?.stop?.();
-      reset();
       if (!supported || reduceMotion.matches || !visible.length) return;
       const slots = cards.map(card => card.getBoundingClientRect());
       const columns = slots.filter(slot => Math.abs(slot.top - slots[0].top) < 2).length;
@@ -477,7 +481,6 @@
       const rowHeight = (slots[columns]?.top - slots[0].top) || slots[0].height;
       const area = readingArea();
       const limit = Math.min(rowHeight * 1.6, (area.bottom - area.top) * .31);
-      replay.disabled = true;
       stage.classList.add("im-deck-active");
       const card = visible[0];
       const from = Number(card.dataset.imBefore), to = Number(card.dataset.imPlace);
@@ -490,27 +493,14 @@
         const rank = firstRank + index;
         return other !== card && rank >= low && rank <= high && inReadingArea(other, area, true);
       }).slice(0,4);
-      motion = animateRankChange(card, neighbors, {x,y:Math.max(-limit,Math.min(limit,y)),from,to});
-      stopPlayback = trackPlayback([stage], motion.animations, () => {
-        viewedDecks.add(key);
-        if (viewedDecks.size > 32) viewedDecks.delete(viewedDecks.values().next().value);
-        reset();
-      }, () => {
-        reset();
-        arm();
+      const motion = animateRankChange(card, neighbors, {x,y:Math.max(-limit,Math.min(limit,y)),from,to});
+      return settleMotion(motion.animations, () => {
+        motion.reset();
+        stage.classList.remove("im-deck-active");
       });
     }
 
     previousButton.hidden = false;
-    replay.hidden = !supported || !moving.length || reduceMotion.matches;
-    replay.onclick = () => {
-      const area = readingArea();
-      if (!moving.some(card => inReadingArea(card, area))) {
-        moving[0]?.scrollIntoView({block:"center",behavior:"instant"});
-      }
-      deckView.stop?.();
-      deckView.stop = waitForReading(moving, play);
-    };
     previousButton.onclick = () => {
       if (previous) { reset(); arm(); return; }
       deckView.stop?.();
@@ -567,13 +557,11 @@
     return true;
   }
 
-  const rankingRuns = new WeakMap();
   let stopRanking, stopSummary;
-  const shownSummaries = new WeakSet();
   function armSummary(root) {
     const section = root.querySelector(".im-daily-rotation");
     const list = section?.querySelector(".im-rotation-callouts");
-    if (!list?.animate || shownSummaries.has(section)) return;
+    if (!list?.animate) return;
     stopSummary = waitForReading([list], () => {
       const animations = Array.from(list.children).map((card, index) => {
         const value = card.querySelector("b");
@@ -583,25 +571,18 @@
           {transform:"translateY(0)",opacity:1}
         ], {duration:410,delay:index*75,fill:"backwards",easing:"cubic-bezier(.2,.76,.25,1)"});
       });
-      stopSummary = trackPlayback([list], animations, () => shownSummaries.add(section), () => armSummary(root));
-    });
+      return settleMotion(animations);
+    }, list);
   }
-  function armRanking(list, replay = false) {
+  function armRanking(list) {
     stopRanking?.();
     if (!list?.isConnected) return;
     const section = list.closest(".im-section");
-    const button = section?.querySelector("[data-im-replay-ranking]");
     const prior = section?.querySelector("template[data-im-prior-ranks]");
     const rows = Array.from(list.children).filter(row => row.matches("li:not(.im-prior-rank-motion)"));
     const changed = rows.filter(row => Number(row.dataset.imRankDelta));
     const watched = prior ? [...new Set([...rows.slice(0, 3), ...changed])] : changed;
-    if (!button) return;
-    button.hidden = !watched.length || reduceMotion.matches || typeof list.animate !== "function";
-    if (button.hidden) return;
-    button.onclick = () => armRanking(list, true);
-    const key = list.dataset.imMovementKey || "initial";
-    if (!replay && rankingRuns.get(list) === key) return;
-    if (replay) list.scrollIntoView({block:"start",behavior:"instant"});
+    if (!watched.length || typeof list.animate !== "function") return;
     function play(visible) {
       if (!list.isConnected || reduceMotion.matches) return;
       const row = visible.find(candidate => Number(candidate.dataset.imRankDelta));
@@ -647,23 +628,12 @@
         move = animateRankChange(row, neighbors, {x:0,y:Math.max(-limit,Math.min(limit,y)),from,to});
         animations.push(...move.animations);
       }
-      const cleanup = () => {
+      return settleMotion(animations, () => {
         departures.forEach(row => row.remove());
         move?.reset();
-      };
-      const stop = trackPlayback(visible, animations, () => {
-        cleanup();
-        rankingRuns.set(list, key);
-      }, () => {
-        cleanup();
-        armRanking(list);
       });
-      stopRanking = () => {stop();cleanup();};
     }
-    if (replay && !watched.some(node => inReadingArea(node))) {
-      watched[0].scrollIntoView({block:"center",behavior:"instant"});
-    }
-    stopRanking = waitForReading(watched, play);
+    stopRanking = waitForReading(watched, play, list);
   }
   document.addEventListener("stockbot:industry-rankingdrawn", event => armRanking(event.target));
 
@@ -707,18 +677,14 @@
     clearRotation();
   }
   function revealOnScroll(root) {
-    let sections = Array.from(root.querySelectorAll(".im-section, .im-related")).filter(section =>
-      !section.classList.contains("im-reveal") &&
+    const sections = Array.from(root.querySelectorAll(".im-section, .im-related")).filter(section =>
       !section.matches("#im-heat, #im-ranking, .im-concept, .im-daily-rotation, .im-detail") &&
       !section.querySelector("[data-im-rotation]"));
-    function arm() {
-      stopRevealWait = waitForReading(sections, visible => {
-        visible.forEach(section => section.classList.add("im-reveal"));
-        sections = sections.filter(section => !visible.includes(section));
-        arm();
-      });
-    }
-    arm();
+    const observers = sections.map(section => waitForReading([section], () => {
+      section.classList.add("im-reveal");
+      return () => section.classList.remove("im-reveal");
+    }, section));
+    stopRevealWait = () => observers.forEach(stop => stop());
   }
   function initBoardView() {
     stopReveal();
@@ -754,7 +720,7 @@
         window.scrollTo({top: Math.max(0, saved.scroll), behavior: "instant"});
       }
       revealOnScroll(root);
-      initDeck(board, !animateHeat(board));
+      initDeck(board, animateHeat(board));
       armSummary(root);
       armRanking(root.querySelector("[data-im-movement]"));
       const rotation = root.querySelector("[data-im-rotation]");

@@ -440,8 +440,7 @@ def home(catalogue, days, options, page, rank_page=1):
             comparison = (
                 f'<div class="im-deck-controls" data-im-deck-controls>'
                 f'<div class="im-deck-dates"><strong>前日 → 最新</strong><small>{old_day[5:]} → {new_day[5:]}</small></div>'
-                '<div><button type="button" data-im-deck-previous hidden>看前日</button>'
-                '<button type="button" data-im-deck-replay hidden>重播升降</button></div>'
+                '<div><button type="button" data-im-deck-previous hidden>看前日</button></div>'
                 f'<span class="im-deck-label" data-im-deck-label>最新交易日 · {new_day}</span></div>'
                 f'<template data-im-deck="{old_day}" data-im-deck-latest="{new_day}">'
                 f'<div class="im-grid im-deck-previous">{"".join(tile(*item, historical=True) for item in previous)}</div></template>'
@@ -506,7 +505,7 @@ def home(catalogue, days, options, page, rank_page=1):
         f'{rotation_chart(trails)}</section>'
         '<section id="im-ranking" class="im-section"><header><div>'
         f'<h2 tabindex="-1">族群排行</h2><small>{len(ranked)} 個族群 · 依{LABELS[metric]}排序</small></div>'
-        '<button type="button" class="im-replay-ranking" data-im-replay-ranking hidden>重播升降</button></header>'
+        '</header>'
         f'{rank_list}{prior_template}{pager(rank_page, rank_count, "rank_page", "im-ranking")}</section></div>'
     )
 
@@ -604,7 +603,7 @@ def concept_strength(catalogue, days, window, page, small_sample=False, explicit
         f'data-im-limit="{limit}" data-im-batch="{CONCEPT_BATCH}">'
         f'<header><div><h2>概念股強弱</h2>'
         f'<small data-im-rank-note>{current["note"]}</small></div>'
-        '<button type="button" class="im-replay-ranking" data-im-replay-ranking hidden>重播升降</button></header>'
+        '</header>'
         '<div class="im-view-tabs im-rank-periods" role="group" aria-label="概念排行期間" data-im-rank-controls hidden>'
         f'{period_buttons}</div>'
         '<div class="im-rank-filters" data-im-rank-controls hidden>'
@@ -892,7 +891,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=32">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=33">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<script defer src="/static/industry-concepts.js?v=3"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
