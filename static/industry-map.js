@@ -369,46 +369,38 @@
   // Match the leaderboard's lead, yielding neighbors, and arrival cue.
   function animateRankChange(item, neighbors, {x, y, from, to}) {
     const up = from > to;
-    const tint = up ? "#f8dfdb" : "#dcefe6";
-    const direction = Math.sign(y || x);
+    const direction = Math.sign(Math.abs(y) >= Math.abs(x) ? y : x);
     const vertical = Math.abs(y) >= Math.abs(x);
-    const step = vertical ? Math.min(38, item.offsetHeight * .32) : Math.min(30, item.offsetWidth * .22);
+    const step = vertical ? Math.min(23, item.offsetHeight * .23) : Math.min(21, item.offsetWidth * .16);
     const displaced = vertical ? [0, -direction * step] : [-direction * step, 0];
     const translation = (left, top) => "translate(" + left + "px," + top + "px)";
-    const timing = {duration:940, fill:"both"};
+    const timing = {duration:780, fill:"both"};
+    const marker = item.querySelector(".im-rank-move");
     const badge = document.createElement("span");
-    const arrival = document.createElement("span");
     badge.className = "im-motion-label";
-    arrival.className = "im-motion-label im-motion-arrival";
     badge.setAttribute("aria-hidden", "true");
-    arrival.setAttribute("aria-hidden", "true");
     badge.textContent = "#" + from + " → #" + to;
-    arrival.textContent = (up ? "↑ " : "↓ ") + Math.abs(from - to) + " 名";
     item.classList.add("im-rank-sliding", up ? "im-motion-up" : "im-motion-down");
-    item.append(badge, arrival);
+    marker?.classList.add("im-motion-marker");
+    marker?.append(badge);
 
     const animations = neighbors.map(neighbor => neighbor.animate([
-      {transform:translation(...displaced),opacity:.8,easing:"ease-out"},
-      {transform:translation(displaced[0]*.58, displaced[1]*.58),opacity:.68,offset:.24},
-      {transform:"translate(0,0)", opacity:1, offset:.69},
-      {transform:"translate(0,0)", opacity:1},
+      {transform:"translate(0,0)",easing:"ease-out"},
+      {transform:translation(...displaced),offset:.25,easing:"cubic-bezier(.2,.72,.22,1)"},
+      {transform:"translate(0,0)",offset:.74},
+      {transform:"translate(0,0)"},
     ], timing));
-    const launch = translation(x,y) + " scale(.982)";
-    const base = getComputedStyle(item).backgroundColor;
-    const settle = vertical ? translation(0,-direction*5) : translation(-direction*5,0);
+
     const lead = item.animate([
-      {transform:launch,backgroundColor:tint},
-      {transform:launch,backgroundColor:tint,offset:.11,easing:"cubic-bezier(.25,.75,.24,1)"},
-      {transform:settle + " scale(1.008)",backgroundColor:tint,offset:.58,easing:"ease-out"},
-      {transform:"translate(0,0) scale(1)",backgroundColor:tint,offset:.70},
-      {transform:"translate(0,0) scale(1)",backgroundColor:base},
+      {transform:translation(x,y),easing:"cubic-bezier(.32,.13,.21,1)"},
+      {transform:translation(x*.48,y*.48),offset:.31,easing:"cubic-bezier(.15,.65,.25,1)"},
+      {transform:"translate(0,0)",offset:.71},
+      {transform:"translate(0,0)"},
     ], timing);
     lead.id = "industry-rank-move";
-    animations.push(lead, badge.animate([
-      {opacity:1},{opacity:1,offset:.55},{opacity:0,offset:.70},{opacity:0},
-    ], timing), arrival.animate([
-      {opacity:0,transform:"translateY(5px)"},{opacity:0,offset:.58},
-      {opacity:1,transform:"translateY(0)",offset:.72},{opacity:1,offset:.88},{opacity:0},
+    animations.push(lead);
+    if (marker) animations.push(badge.animate([
+      {opacity:1},{opacity:1,offset:.55},{opacity:0,offset:.76},{opacity:0},
     ], timing));
     return {
       animations,
@@ -416,7 +408,7 @@
         animations.forEach(animation => animation.cancel());
         item.classList.remove("im-rank-sliding", "im-motion-up", "im-motion-down");
         badge.remove();
-        arrival.remove();
+        marker?.classList.remove("im-motion-marker");
       }
     };
   }
@@ -612,10 +604,18 @@
     if (replay) list.scrollIntoView({block:"start",behavior:"instant"});
     function play(visible) {
       if (!list.isConnected || reduceMotion.matches) return;
-      const departures = prior ? Array.from(prior.content.cloneNode(true).children) : [];
+      const row = visible.find(candidate => Number(candidate.dataset.imRankDelta));
+      const currentEnd = list.start + rows.length;
+      const departures = prior
+        ? Array.from(prior.content.cloneNode(true).children).filter(candidate => {
+            const place = Number(candidate.dataset.imToRank);
+            return !row || place < list.start || place >= currentEnd;
+          }).slice(0,1)
+        : [];
       const first = visible[0];
       const origin = first.getBoundingClientRect().top - list.getBoundingClientRect().top;
-      const animations = departures.map((row, index) => {
+      const rowIsMoving = Boolean(row);
+      const animations = departures.map(row => {
         row.style.top = Math.max(0, origin) + "px";
         row.setAttribute("aria-hidden", "true");
         list.append(row);
@@ -625,11 +625,10 @@
           {transform:"translateY(0)",opacity:1,offset:.13},
           {transform:"translateY(0)",opacity:1,offset:.23},
           {transform:"translateY(" + fall + "px)",opacity:0}
-        ], {duration:650,delay:index*280,fill:"both",easing:"cubic-bezier(.42,0,.58,1)"});
+        ], {duration:480,delay:rowIsMoving ? 580 : 0,fill:"both",easing:"cubic-bezier(.42,0,.58,1)"});
         motion.id = "industry-prior-rank-fall";
         return motion;
       });
-      const row = visible.find(candidate => Number(candidate.dataset.imRankDelta));
       let move;
       if (row) {
         const delta = Number(row.dataset.imRankDelta);
