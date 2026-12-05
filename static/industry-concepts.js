@@ -148,7 +148,8 @@
     rankCell.append(rank);
     if (Number.isInteger(row.previous_rank) && row.previous_rank !== row.rank) {
       const delta = row.previous_rank - row.rank;
-      item.dataset.imRankDelta = delta;
+      item.dataset.imBefore = row.previous_rank;
+      item.dataset.imPlace = row.rank;
       const marker = document.createElement("span");
       const up = delta > 0;
       const description = (up ? "名次上升" : "名次下降") +
@@ -205,9 +206,6 @@
     const periods = board.querySelectorAll("[data-im-rank-period]");
     const restored = restore();
     let period = board.dataset.imPeriod;
-    if (board.dataset.imExplicitPeriod !== "true" && Object.hasOwn(rankings, restored.period)) {
-      period = String(restored.period);
-    }
     let limit = Number.isFinite(restored.limit) ? restored.limit : Number(board.dataset.imLimit);
     const categories = new Set();
     for (const entry of Object.values(rankings)) {
@@ -247,6 +245,7 @@
       }
       list.dataset.imMovementKey = period + "|" + scope.value;
       list.dataset.imMovementOrder = order.value;
+      list.dataset.imFiltered = String(Boolean(query || category.value));
       list.dispatchEvent(new CustomEvent("stockbot:industry-rankingdrawn", {bubbles:true}));
       more.hidden = all.hidden = visible >= rows.length;
       periods.forEach((button) =>

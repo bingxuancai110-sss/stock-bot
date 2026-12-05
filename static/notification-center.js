@@ -3,11 +3,39 @@
 
   let latestIds = [];
   let temporarySeen = [];
+  let knownScope, arrivals = new Set(), arrivalObserver;
+
+  function animateNewNotices(center) {
+    arrivalObserver?.disconnect();
+    if (!arrivals.size || !("IntersectionObserver" in window)) return;
+    arrivalObserver = new IntersectionObserver((entries, observer) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting || entry.intersectionRatio < .6) continue;
+        observer.unobserve(entry.target);
+        const {noticeId} = entry.target.closest("[data-notice-id]").dataset;
+        if (arrivals.delete(noticeId)) window.StockBotDashboardMotion?.signal(entry.target);
+      }
+    }, {threshold:.6, rootMargin:"-84px 0px -70px"});
+    center.querySelectorAll("[data-notice-panel]:not([hidden]) [data-notice-id]").forEach(card => {
+      const label = card.querySelector(".notice-card-meta");
+      if (label && arrivals.has(card.dataset.noticeId)) arrivalObserver.observe(label);
+    });
+  }
 
   function updateBell(ids, openedIds = []) {
     const bell = document.querySelector('.app-notice-link[data-notice-scope]');
     const dot = bell?.querySelector('.app-notice-dot');
     if (!dot) return;
+    if (knownScope !== bell.dataset.noticeScope) {
+      knownScope = bell.dataset.noticeScope;
+      arrivals.clear();
+      temporarySeen = [];
+    } else {
+      const previousIds = new Set(latestIds);
+      for (const id of ids) if (!previousIds.has(id)) arrivals.add(id);
+      const available = new Set(ids);
+      for (const id of arrivals) if (!available.has(id)) arrivals.delete(id);
+    }
     latestIds = ids;
     const key = 'stockbot-notices-seen:' + bell.dataset.noticeScope;
     let seen = temporarySeen;
@@ -56,6 +84,7 @@
       const visibleCards = center.querySelectorAll('[data-notice-panel]:not([hidden]) [data-notice-id]');
       const openIds = Array.from(visibleCards, card => card.dataset.noticeId).filter(Boolean);
       updateBell(fromElement(center), openIds);
+      animateNewNotices(center);
     }
   }
 
@@ -69,6 +98,7 @@
 
   document.addEventListener('DOMContentLoaded', markOpened);
   document.addEventListener('stockbot:pagecontentready', markOpened);
+  document.addEventListener('stockbot:pageleaving', () => arrivalObserver?.disconnect());
   window.addEventListener('pageshow', markOpened);
   window.addEventListener('storage', event => {
     if (event.key?.startsWith('stockbot-notices-seen:')) updateBell(latestIds);
@@ -96,8 +126,10 @@
       if (tab === link) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     });
+    const switched = selected.hidden;
     panels.forEach(panel => { panel.hidden = panel !== selected; });
     markOpened();
+    if (switched) window.StockBotDashboardMotion?.fade(selected);
     center.querySelector('[data-notice-count]').textContent = '本分類 ' + selected.dataset.count + ' 筆';
 
     const url = new URL(link.href);

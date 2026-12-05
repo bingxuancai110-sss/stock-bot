@@ -207,7 +207,7 @@ def rotation_chart(series):
         if previous and previous["momentum"] is not None:
             px, py = point(previous)
             movement = (f' data-im-from-x="{px:.2f}" data-im-from-y="{py:.2f}"'
-                        f' data-im-crossed="{str(previous["quadrant"] != current["quadrant"]).lower()}"')
+                        f' data-im-momentum="{current["momentum"]}"')
         marks.append(f'<g class="im-rotation-group {region}" data-im-series="{i}"{movement}>'
                      f'<g class="im-trail">{paths}</g>'
                      f'<circle class="im-rotation-hit" data-im-pick="{i}" cx="{x:.2f}" cy="{y:.2f}" r="13">'
@@ -428,7 +428,8 @@ def home(catalogue, days, options, page, rank_page=1):
         content = (f'<span class="im-tile-name"><span>{name}</span>{badge}</span>'
                    f'<strong>{pct(value)}</strong><small>{samples(row)}</small>')
         if historical:
-            return f'<div class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%">{content}</div>'
+            return (f'<div class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%"'
+                    f' data-im-key="{key}">{content}</div>')
         target = escape(url(group=key, view="heat", **current))
         return (f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
                 f'href="{target}" data-im-key="{key}" title="{name}"{ranks}>{content}</a>')
@@ -472,8 +473,8 @@ def home(catalogue, days, options, page, rank_page=1):
         previous_rank = previous_ranks.get(key)
         delta = previous_rank - rank if previous_rank is not None else 0
         movement = rank_arrow(previous_rank, rank)
-        previous_attr = (f' data-im-rank-delta="{delta}" data-im-before="{previous_rank}" '
-                         f'data-im-place="{rank}"' if delta else "")
+        previous_attr = (f' data-im-before="{previous_rank}" data-im-place="{rank}"'
+                         if delta else "")
         rows.append(f'<li{previous_attr}><a href="{target}" data-app-nav="1" data-im-key="{key}">'
                     f'<span class="im-rank-ladder"><span class="im-concept-rank">{rank}</span>{movement}</span><span class="im-concept-name">'
                     f'<strong>{escape(group.name)}</strong><small>{samples(row)}</small></span>'
@@ -846,7 +847,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     freshness = (
         f'<div class="im-freshness"{freshness_hidden}>'
         f'<div class="im-freshness-reading"><p><b>{escape(last_day or "—")}</b> 收盤</p>'
-        f'<small>有效 {covered:,}/{len(catalogue.official_codes):,} 檔 · 同步 {stamp}</small>{pending}</div>'
+        f'<small>{covered:,}/{len(catalogue.official_codes):,} 檔 · {stamp}</small>{pending}</div>'
         '<small class="im-update-schedule">交易日約 13:45 更新 · 延遲時 16:45 重試（台灣時間）</small></div>'
     )
     try:
@@ -892,9 +893,9 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=37">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=38">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
-            '<script defer src="/static/industry-concepts.js?v=4"></script>'
+            '<script defer src="/static/industry-concepts.js?v=5"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
             f' · {len(catalogue.pending)} 檔待補題材。</p>'

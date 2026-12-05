@@ -48,7 +48,6 @@
   function pickRotation(root, value) {
     const expanded = root.querySelector('[data-im-trail-toggle][aria-expanded="true"]');
     if (expanded) setTrail(root, expanded, false);
-    root.classList.remove("im-moving");
     root.querySelectorAll(".im-day-animation").forEach(item => item.remove());
     root.classList.toggle("has-pick", value !== "");
     root.dataset.imSelected = value;
@@ -75,58 +74,56 @@
     stopRotation?.();
     stopRotation = null;
   }
-  function animateRotation(root, value) {
-    let frame, pulse;
-    root.querySelectorAll(".im-day-animation").forEach(item => item.remove());
+  function animateRotation(root, values) {
     if (reduceMotion.matches) return;
-    const series = Array.from(root.querySelectorAll("[data-im-from-x]"))
-      .find(item => item.dataset.imSeries === value);
-    if (!series) return;
-    const dot = series.querySelector(".im-current-dot");
-    const x = Number(dot.getAttribute("cx"));
-    const y = Number(dot.getAttribute("cy"));
-    const fromX = Number(series.dataset.imFromX);
-    const fromY = Number(series.dataset.imFromY);
-    if (Math.hypot(x - fromX, y - fromY) < 1) return;
-
+    const samples = Array.isArray(values) ? values : [values];
+    const moves = [];
     const make = tag => document.createElementNS("http://www.w3.org/2000/svg", tag);
-    const group = make("g"), line = make("line"), moving = make("circle");
-    group.setAttribute("class", "im-day-animation");
-    group.setAttribute("aria-hidden", "true");
-    line.setAttribute("x1", fromX);
-    line.setAttribute("y1", fromY);
-    moving.setAttribute("r", "5.5");
-    group.append(line, moving);
-    series.append(group);
-    series.classList.add("im-day-playing");
+    for (const series of root.querySelectorAll("[data-im-from-x]")) {
+      if (!samples.includes(series.dataset.imSeries)) continue;
+      const dot = series.querySelector(".im-current-dot");
+      const x = Number(dot.getAttribute("cx")), y = Number(dot.getAttribute("cy"));
+      const fromX = Number(series.dataset.imFromX), fromY = Number(series.dataset.imFromY);
+      if (Math.hypot(x - fromX, y - fromY) < 1) continue;
+      const group = make("g"), line = make("line"), moving = make("circle");
+      group.setAttribute("class", "im-day-animation " +
+        (Number(series.dataset.imMomentum) < 0 ? "im-trail-down" : "im-trail-up"));
+      group.setAttribute("aria-hidden", "true");
+      line.setAttribute("x1", fromX);
+      line.setAttribute("y1", fromY);
+      moving.setAttribute("r", "5.5");
+      group.append(line, moving);
+      series.append(group);
+      series.classList.add("im-day-playing");
+      moves.push({series, group, line, moving, x, y, fromX, fromY});
+    }
+    if (!moves.length) return;
+    let frame;
     function stop() {
       cancelAnimationFrame(frame);
-      pulse?.cancel();
-      series.classList.remove("im-day-playing");
-      group.remove();
-    }
-    function step(time, start) {
-      if (!group.isConnected) { stop(); return; }
-      const progress = Math.min(1, (time - start) / 450);
-      const eased = 1 - (1 - progress) ** 3;
-      const px = fromX + (x - fromX) * eased;
-      const py = fromY + (y - fromY) * eased;
-      line.setAttribute("x2", px);
-      line.setAttribute("y2", py);
-      moving.setAttribute("cx", px);
-      moving.setAttribute("cy", py);
-      if (progress < 1) frame = requestAnimationFrame(next => step(next, start));
-      else {
+      for (const {series, group} of moves) {
         series.classList.remove("im-day-playing");
-        if (series.dataset.imCrossed === "true" && moving.animate) {
-          pulse = moving.animate([{strokeWidth:7,opacity:.5},{strokeWidth:2,opacity:1}],
-            {duration:390,easing:"ease-out"});
-          pulse.finished.then(() => moving.remove(), () => moving.remove());
-        } else moving.remove();
+        group.remove();
       }
     }
     const start = performance.now();
-    step(start, start);
+    function draw(time) {
+      const progress = Math.min(1, Math.max(0, (time - start) / 360));
+      const eased = 1 - (1 - progress) ** 3;
+      for (const {line, moving, x, y, fromX, fromY} of moves) {
+        const px = fromX + (x - fromX) * eased, py = fromY + (y - fromY) * eased;
+        line.setAttribute("x2", px);
+        line.setAttribute("y2", py);
+        moving.setAttribute("cx", px);
+        moving.setAttribute("cy", py);
+      }
+      if (progress < 1) frame = requestAnimationFrame(draw);
+      else for (const {series, moving} of moves) {
+        series.classList.remove("im-day-playing");
+        moving.remove();
+      }
+    }
+    draw(start);
     return stop;
   }
   function setTrail(root, button, visible) {
@@ -178,7 +175,7 @@
       const next = root.dataset.imSelected === value ? "" : value;
       clearRotation();
       pickRotation(root, next);
-      queueRotation(root, next || value);
+      if (next) queueRotation(root, next);
       return;
     }
     const svg = event.target.closest("svg.im-history-plot");
@@ -240,7 +237,6 @@
   function waitForReading(nodes, play, repeatWithin) {
     if (!nodes.length) return () => {};
     let frame = 0, observer, visit, stopMotion;
-    let targets = nodes;
     const viewport = window.visualViewport;
     function stop() {
       cancelAnimationFrame(frame);
@@ -269,14 +265,13 @@
           visit = null;
         }
         if (sectionBounds && (sectionBounds.bottom < area.top || top > area.bottom)) return;
-        const visible = targets.filter(node => inReadingArea(node, area));
+        const visible = nodes.filter(node => inReadingArea(node, area));
         if (!visible.length) return;
         if (!repeatWithin) {
           stop();
           play(visible);
           return;
         }
-        targets = visible;
         const bounds = visible.map(node => node.getBoundingClientRect());
         visit = {top:Math.min(...bounds.map(rect => rect.top))-top,
           bottom:Math.max(...bounds.map(rect => rect.bottom))-top};
@@ -308,37 +303,70 @@
     return stop;
   }
 
-  function playGroupCue(items) {
-    const layers = [];
-    const animations = [];
-    const reduced = reduceMotion.matches;
-    items.slice(0, 6).forEach((item, index) => {
-      if (!item.animate) return;
-      const marker = item.querySelector(".im-rank-move");
-      const tone = marker || item.querySelector("b.up, b.down") || item;
-      const accent = document.createElement("i");
-      accent.className = "im-group-cue";
-      if (tone.classList.contains("up")) accent.classList.add("up");
-      if (tone.classList.contains("down")) accent.classList.add("down");
-      accent.setAttribute("aria-hidden", "true");
-      item.classList.add("im-cue-host");
-      item.append(accent);
-      layers.push([item, accent]);
+  const motionTiming = {duration: 340, easing: "cubic-bezier(.2,.75,.3,1)"};
 
-      const axis = item.matches(".im-concept-list > li") ? "Y" : "X";
-      const expand = amount => reduced ? "none" : "scale" + axis + "(" + amount + ")";
-      animations.push(accent.animate([
-        {opacity:0,transform:expand(.52)},
-        {opacity:.88,transform:expand(1),offset:.42},
-        {opacity:0,transform:expand(1)}
-      ], {duration:560,delay:index * 22,fill:"both",easing:"cubic-bezier(.24,.61,.36,1)"}));
-    });
+  function shift(node, dx, dy) {
+    return node.animate([
+      {transform: "translate3d(" + dx + "px," + dy + "px,0)"},
+      {transform: "translate3d(0,0,0)"}
+    ], motionTiming);
+  }
+
+  function playHeat(cards, earlier, visible, onStart, onEnd) {
+    if (reduceMotion.matches || !earlier.length) return;
+    const animations = [], faces = [];
+    for (const tile of visible.slice(0, 8)) {
+      if (!tile.animate || tile.matches(":focus-within")) continue;
+      const old = earlier[cards.indexOf(tile)];
+      if (!old || old.querySelector("strong")?.textContent === "—") continue;
+      const quote = tile.querySelector("strong")?.textContent;
+      if (old.dataset.imKey === tile.dataset.imKey && quote === old.querySelector("strong")?.textContent) continue;
+
+      // Turn over each visible slot in place. The old face is a picture of the
+      // same slot in the preceding session, not a second interactive link.
+      const face = old.cloneNode(true);
+      face.classList.add("im-heat-previous-face");
+      face.setAttribute("aria-hidden", "true");
+      face.inert = true;
+      tile.append(face);
+      faces.push(face);
+      animations.push(face.animate([
+        {transform:"translateY(0)"},
+        {transform:"translateY(-102%)"}
+      ], {...motionTiming, fill:"forwards"}));
+    }
+    if (!faces.length) return;
+    onStart();
     return settleMotion(animations, () => {
-      layers.forEach(([item, accent]) => {
-        accent.remove();
-        item.classList.remove("im-cue-host");
-      });
+      faces.forEach(face => face.remove());
+      onEnd();
     });
+  }
+
+  function playRanks(visible) {
+    if (reduceMotion.matches) return;
+    const list = visible[0]?.parentElement;
+    if (!list || list.dataset.imFiltered === "true") return;
+    const byPlace = new Map();
+    list.querySelectorAll(":scope > li .im-concept-rank").forEach(rank => {
+      byPlace.set(Number(rank.textContent), rank.closest("li"));
+    });
+    const positions = new Map(visible.map(row => [row, row.getBoundingClientRect()]));
+    const animations = [];
+    visible.slice(0, 8).forEach(row => {
+      const before = Number(row.dataset.imBefore), place = Number(row.dataset.imPlace);
+      const content = row.querySelector(":scope > a, :scope > details > summary");
+      if (!before || before === place || !content?.animate || row.matches(":focus-within") ||
+          row.querySelector(":scope > details[open]")) return;
+      const from = positions.get(byPlace.get(before)), to = positions.get(row);
+      const direction = Math.sign(before - place) * (list.dataset.imMovementOrder === "weak" ? -1 : 1);
+      const distance = from ? from.top - to.top : 0;
+      const name = content.querySelector(".im-concept-name");
+      // Keep the name inside its row even when the former rank is off screen.
+      const offset = distance ? Math.min(12, Math.abs(distance) * .34) : 9;
+      if (name?.animate) animations.push(shift(name, 0, direction * offset));
+    });
+    return settleMotion(animations);
   }
 
   let deckView;
@@ -360,6 +388,7 @@
     const label = controls?.querySelector("[data-im-deck-label]");
     const previousButton = controls?.querySelector("[data-im-deck-previous]");
     const cards = Array.from(latest.querySelectorAll(".im-tile"));
+    const earlier = Array.from(template?.content.querySelectorAll(".im-tile") || []);
     let previous;
 
     function updateLabel(showPrevious) {
@@ -383,7 +412,10 @@
       updateLabel(true);
     }
     function arm() {
-      deckView.stop = waitForReading(cards, playGroupCue, stage);
+      deckView.stop = waitForReading(cards, visible => playHeat(cards, earlier, visible, () => {
+        if (label) label.textContent = template.dataset.imDeck.slice(5) + " → " +
+          template.dataset.imDeckLatest.slice(5) + " 收盤比較";
+      }, () => updateLabel(false)), stage);
     }
 
     if (previousButton && template) {
@@ -401,7 +433,6 @@
   }
 
   const lastMarketView = new WeakMap();
-  let activeConcept;
   function activatePanel(root, requested, href) {
     const active = root.querySelector("[data-im-active-panel]");
     if (!active) return false;
@@ -409,7 +440,6 @@
       new URL(href).searchParams.get("kind") || "industry" : requested;
     const old = active.dataset.imActivePanel;
     if (old === target) {
-      if (target === "strength") window.scrollTo({top:0,behavior:"instant"});
       window.finishPageNavLoader?.();
       return true;
     }
@@ -439,9 +469,11 @@
     const token = new URL(location.href).searchParams.get("t");
     if (token) state.searchParams.set("t", token);
     history.replaceState(history.state, "", state);
-    if (target !== "strength") activeConcept = null;
     window.finishPageNavLoader?.();
     document.dispatchEvent(new CustomEvent("stockbot:pagecontentready"));
+    if (active.animate && !reduceMotion.matches) {
+      active.animate([{opacity:.72}, {opacity:1}], {duration:150, easing:"ease-out"});
+    }
     return true;
   }
 
@@ -449,14 +481,18 @@
   function armSummary(root) {
     const list = root.querySelector(".im-daily-rotation .im-rotation-callouts");
     if (!list) return;
-    stopSummary = waitForReading(Array.from(list.children), playGroupCue, list);
+    stopSummary = waitForReading([list], () => {
+      if (reduceMotion.matches) return;
+      return settleMotion(Array.from(list.querySelectorAll(".im-rotation-comparison"), value =>
+        value.animate([{opacity:.48}, {opacity:1}], {duration:220, easing:"ease-out"})));
+    }, list);
   }
   function armRanking(list) {
     stopRanking?.();
     if (!list?.isConnected) return;
     const rows = Array.from(list.children);
     if (!rows.length) return;
-    stopRanking = waitForReading(rows, playGroupCue, list);
+    stopRanking = waitForReading(rows, playRanks, list);
   }
   document.addEventListener("stockbot:industry-rankingdrawn", event => armRanking(event.target));
 
@@ -499,13 +535,22 @@
     clearRotation();
   }
   function revealOnScroll(root) {
-    const sections = Array.from(root.querySelectorAll(".im-section, .im-related")).filter(section =>
-      !section.matches("#im-heat, #im-ranking, .im-concept, .im-daily-rotation, .im-detail") &&
-      !section.querySelector("[data-im-rotation]"));
-    const observers = sections.map(section => waitForReading([section], () => {
-      section.classList.add("im-reveal");
-      return () => section.classList.remove("im-reveal");
-    }, section));
+    const charts = Array.from(root.querySelectorAll(".im-history-plot"));
+    const observers = charts.map(chart => waitForReading([chart], () => {
+      if (reduceMotion.matches) return;
+      const animations = Array.from(chart.querySelectorAll(".im-history-line"), line => {
+        const length = line.getTotalLength();
+        const dash = line.getAttribute("stroke-dasharray");
+        if (dash || getComputedStyle(line).strokeDasharray !== "none") {
+          return line.animate([{opacity:.34}, {opacity:1}], motionTiming);
+        }
+        return line.animate([
+          {strokeDasharray: length + " " + length, strokeDashoffset: length},
+          {strokeDasharray: length + " " + length, strokeDashoffset: 0}
+        ], motionTiming);
+      });
+      return settleMotion(animations);
+    }, chart));
     stopRevealWait = () => observers.forEach(stop => stop());
   }
   function initBoardView() {
@@ -518,8 +563,6 @@
     if (!root.closest('[aria-busy="true"]')) window.finishPageNavLoader?.();
     const board = root.querySelector("[data-im-board]");
     const saved = board ? boards()[board.dataset.imBoard] : null;
-    const concept = root.querySelector('[data-im-active-panel="strength"] .im-concept');
-    const enteringConcept = concept && activeConcept !== concept;
     if (saved) {
       const rotation = root.querySelector("[data-im-rotation]");
       if (rotation && saved.pick) {
@@ -535,10 +578,7 @@
     viewFrame = requestAnimationFrame(() => {
       viewFrame = 0;
       if (!root.isConnected) return;
-      if (enteringConcept) {
-        window.scrollTo({top:0,behavior:"instant"});
-        activeConcept = concept;
-      } else if (!concept && saved && Number.isFinite(saved.scroll)) {
+      if (saved && Number.isFinite(saved.scroll)) {
         window.scrollTo({top: Math.max(0, saved.scroll), behavior: "instant"});
       }
       revealOnScroll(root);
@@ -552,8 +592,12 @@
           return dot && Math.hypot(Number(dot.getAttribute("cx")) - Number(series.dataset.imFromX),
             Number(dot.getAttribute("cy")) - Number(series.dataset.imFromY)) >= 1;
         });
-        const sample = movers.find(series => series.dataset.imSeries === rotation.dataset.imSelected) || movers[0];
-        queueRotation(rotation, sample?.dataset.imSeries);
+        const selected = movers.find(series => series.dataset.imSeries === rotation.dataset.imSelected);
+        const sorted = movers.sort((a, b) => Number(b.dataset.imMomentum) - Number(a.dataset.imMomentum));
+        const improving = sorted.find(series => Number(series.dataset.imMomentum) > 0);
+        const weakening = sorted.findLast(series => Number(series.dataset.imMomentum) < 0);
+        queueRotation(rotation, selected ? [selected.dataset.imSeries] :
+          [improving?.dataset.imSeries, weakening?.dataset.imSeries].filter(Boolean));
       }
     });
   }
@@ -600,13 +644,11 @@
   }, true);
   document.addEventListener("stockbot:pageleaving", () => {
     saveBoard();
-    activeConcept = null;
     stopReveal();
     clearDeck();
   });
   window.addEventListener("pagehide", () => {
     saveBoard();
-    activeConcept = null;
     stopReveal();
     clearDeck();
   });
