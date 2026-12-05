@@ -705,3 +705,9 @@
   display:block;grid-column:1/-1;font-size:.69rem;line-height:1.4;color:var(--im-muted)
 }
 #industry-map .im-daily-rotation .im-rotation-callouts a {text-wrap:pretty}
+
+/* A mounted industry view should not inherit the previous page's loader. */
+body:has(#app-page-content:not([aria-busy=true]) #industry-map) > :is(#page-nav-loader,#page-nav-progress-card) {
+  display:none!important
+}
+#industry-map .im-deck-active .im-deck-previous .im-tile {box-shadow:none}

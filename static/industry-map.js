@@ -231,10 +231,14 @@
     const bounds = node.getBoundingClientRect();
     const header = document.querySelector(".app-header")?.getBoundingClientRect();
     const nav = document.querySelector(".app-bottom-nav")?.getBoundingClientRect();
-    const top = Math.max(12, Math.min(130, header?.bottom || 0));
-    const bottom = Math.min(innerHeight - 12, nav?.top > top ? nav.top : innerHeight);
+    const viewport = window.visualViewport;
+    const viewportTop = viewport?.offsetTop || 0;
+    const viewportBottom = viewportTop + (viewport?.height || innerHeight);
+    const top = Math.max(viewportTop, header?.bottom || 0) + 12;
+    const bottom = Math.min(viewportBottom, nav?.height && nav.top > top ? nav.top : viewportBottom) - 14;
     const shown = Math.min(bounds.bottom, bottom) - Math.max(bounds.top, top);
-    return bounds.height > 0 && shown >= Math.min(bounds.height * .75, 110);
+    return bounds.height > 0 && shown >= Math.min(bounds.height * .9, (bottom - top) * .7)
+      && bottom > top;
   }
   function waitForReading(nodes, play) {
     if (!nodes.length || reduceMotion.matches) return () => {};
@@ -243,6 +247,7 @@
     function stop() {
       clearTimeout(timer);
       observer?.disconnect();
+      document.removeEventListener("visibilitychange", schedule);
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
       viewport?.removeEventListener("resize", schedule);
@@ -252,21 +257,58 @@
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (!nodes[0].isConnected || reduceMotion.matches) {stop();return;}
+        if (document.hidden) return;
         const visible = nodes.filter(inReadingArea);
         if (!visible.length) return;
         stop();
         play(visible);
-      }, 240);
+      }, 520);
     }
     if ("IntersectionObserver" in window) {
       observer = new IntersectionObserver(schedule, {threshold:[0,.5,.75,1]});
       nodes.forEach(node=>observer.observe(node));
     }
+    document.addEventListener("visibilitychange", schedule);
     window.addEventListener("scroll", schedule, {passive:true});
     window.addEventListener("resize", schedule, {passive:true});
     viewport?.addEventListener("resize", schedule, {passive:true});
     viewport?.addEventListener("scroll", schedule, {passive:true});
     schedule();
+    return stop;
+  }
+
+  function trackPlayback(nodes, animations, finish, retry) {
+    let active = true, frame;
+    function stop(cancel = true) {
+      if (!active) return;
+      active = false;
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+      document.removeEventListener("visibilitychange", check);
+      if (cancel) animations.forEach(animation => animation.cancel());
+    }
+    function visible() {
+      return !document.hidden && nodes.some(node => node.isConnected && inReadingArea(node));
+    }
+    function check() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!active || visible()) return;
+        stop();
+        retry();
+      });
+    }
+    window.addEventListener("scroll", check, {passive:true});
+    window.addEventListener("resize", check, {passive:true});
+    document.addEventListener("visibilitychange", check);
+    Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+      if (!active) return;
+      const seen = visible();
+      stop(!seen);
+      if (seen) finish();
+      else retry();
+    });
     return stop;
   }
 
@@ -291,7 +333,8 @@
     const previousButton = controls.querySelector("[data-im-deck-previous]");
     const replay = controls.querySelector("[data-im-deck-replay]");
     const key = [board.dataset.imBoard, template.dataset.imDeck, template.dataset.imDeckLatest].join("|");
-    let previous, animations = [], revealTimer, run = 0;
+    let previous, animations = [], revealTimer, stopPlayback;
+    const leadCards = Array.from(latest.querySelectorAll(".im-tile")).slice(0,2);
     const supported = typeof stage.animate === "function";
 
     function updateLabel(showPrevious) {
@@ -301,7 +344,8 @@
       previousButton.setAttribute("aria-pressed", String(showPrevious));
     }
     function reset() {
-      run++;
+      stopPlayback?.();
+      stopPlayback = null;
       clearTimeout(revealTimer);
       animations.forEach(motion => motion.cancel());
       animations = [];
@@ -318,55 +362,46 @@
       stage.append(previous);
       updateLabel(true);
     }
+    function arm() {
+      if (!autoplay || !supported || reduceMotion.matches || viewedDecks.has(key)) return;
+      deckView.stop = waitForReading(leadCards, () => {
+        if (!previous && !stage.contains(document.activeElement)) play();
+      });
+    }
     function play() {
       deckView?.stop?.();
       reset();
-      viewedDecks.add(key);
-      if (viewedDecks.size > 32) viewedDecks.delete(viewedDecks.values().next().value);
       if (!supported || reduceMotion.matches) return;
-      const sequence = run;
       replay.disabled = true;
       showPrevious();
       previous.setAttribute("aria-hidden","true");
       stage.classList.add("im-deck-active");
-      const bounds = stage.getBoundingClientRect();
-      const centerX = bounds.left + bounds.width / 2;
-      const centerY = bounds.top + Math.min(110, bounds.height / 2);
+
       const oldCards = Array.from(previous.children).slice(0,4);
       const newCards = Array.from(latest.querySelectorAll(".im-tile")).slice(0,4);
-      function pile(card, index, phase) {
-        const box = card.getBoundingClientRect();
-        const layer = index % 5 - 2;
-        const turn = (index % 2 ? -1 : 1) * (8 + index * 2);
-        const x = centerX - box.left - box.width / 2 + layer * 9 * phase;
-        const y = centerY - box.top - box.height / 2 + layer * 3;
-        return "translate(" + x + "px," + y + "px) rotate(" + turn + "deg) scale(.66)";
-      }
-      const oldStarts = oldCards.map((card, i) => pile(card, i, 1));
-      const newStarts = newCards.map((card, i) => pile(card, i, -1));
-
-      oldCards.forEach((card, i) => {
+      oldCards.forEach((card, index) => {
         animations.push(card.animate([
-          {transform:"none",opacity:1},
-          {transform:oldStarts[i],opacity:1,offset:.72},
-          {transform:oldStarts[i],opacity:0}
-        ], {duration:470,delay:440 + Math.min(i,7)*16,fill:"both",easing:"cubic-bezier(.36,.1,.28,1)"}));
+          {transform:"perspective(420px) rotateX(0)",opacity:1},
+          {transform:"perspective(420px) rotateX(-19deg) translateY(-4px)",opacity:0}
+        ], {duration:230,delay:460 + index*65,fill:"both",easing:"ease-in"}));
       });
-      newCards.forEach((card, i) => {
+      newCards.forEach((card, index) => {
         animations.push(card.animate([
-          {transform:newStarts[i],opacity:0},
-          {transform:newStarts[i],opacity:1,offset:.24},
-          {transform:"translateY(-4px) rotate(0) scale(1.015)",opacity:1,offset:.84},
-          {transform:"none",opacity:1}
-        ], {duration:490,delay:783 + Math.min(i,8)*25,fill:"both",easing:"cubic-bezier(.18,.8,.26,1)"}));
+          {transform:"perspective(420px) rotateX(19deg) translateY(6px)",opacity:0},
+          {transform:"perspective(420px) rotateX(0)",opacity:1}
+        ], {duration:320,delay:620 + index*65,fill:"both",easing:"cubic-bezier(.2,.75,.25,1)"}));
       });
       revealTimer = setTimeout(() => {
-        if (run !== sequence) return;
         stage.classList.add("im-deck-latest-phase");
         updateLabel(false);
-      }, 910);
-      Promise.allSettled(animations.map(motion => motion.finished)).then(() => {
-        if (run === sequence) reset();
+      }, 800);
+      stopPlayback = trackPlayback(leadCards, animations, () => {
+        viewedDecks.add(key);
+        if (viewedDecks.size > 32) viewedDecks.delete(viewedDecks.values().next().value);
+        reset();
+      }, () => {
+        reset();
+        arm();
       });
     }
 
@@ -383,10 +418,7 @@
       stage.classList.add("im-deck-paused");
     };
     deckView = {reset};
-    if (!autoplay || !supported || reduceMotion.matches || viewedDecks.has(key)) return;
-    deckView.stop = waitForReading(Array.from(latest.querySelectorAll(".im-tile")).slice(0,2), () => {
-      if (!previous && !stage.contains(document.activeElement)) play();
-    });
+    arm();
   }
 
   const lastMarketView = new WeakMap();
@@ -438,16 +470,15 @@
     const list = section?.querySelector(".im-rotation-callouts");
     if (!list?.animate || shownSummaries.has(section)) return;
     stopSummary = waitForReading([list], () => {
-      shownSummaries.add(section);
-      Array.from(list.children).forEach((card, index) => {
+      const animations = Array.from(list.children).map((card, index) => {
         const value = card.querySelector("b");
         const direction = value?.classList.contains("up") ? 1 : -1;
-        card.animate([
+        return card.animate([
           {transform:"translateY(" + direction * 14 + "px)",opacity:.58},
           {transform:"translateY(0)",opacity:1}
         ], {duration:410,delay:index*75,fill:"backwards",easing:"cubic-bezier(.2,.76,.25,1)"});
-        value?.animate([{opacity:.35},{opacity:1}],{duration:360,delay:130+index*75,fill:"backwards"});
       });
+      stopSummary = trackPlayback([list], animations, () => shownSummaries.add(section), () => armSummary(root));
     });
   }
   function armRanking(list, replay = false) {
@@ -464,8 +495,8 @@
     if (replay) list.scrollIntoView({block:"start",behavior:"instant"});
     function play(visible) {
       if (!list.isConnected || reduceMotion.matches) return;
-      rankingRuns.set(list, key);
-      visible.slice(0,4).forEach((row, index) => {
+      const rows = visible.slice(0,4);
+      const animations = rows.map((row, index) => {
         row.getAnimations().forEach(animation => {
           if (animation.id === "industry-rank-move") animation.cancel();
         });
@@ -480,7 +511,9 @@
           {transform:"translateY(0) scale(1)",opacity:1,backgroundColor:"transparent"}
         ], {duration:760,delay:index*42,fill:"backwards",easing:"cubic-bezier(.2,.7,.23,1)"});
         motion.id = "industry-rank-move";
+        return motion;
       });
+      stopRanking = trackPlayback(rows, animations, () => rankingRuns.set(list, key), () => armRanking(list));
     }
     if (replay && !changed.some(inReadingArea)) {
       changed[0].scrollIntoView({block:"center",behavior:"instant"});
@@ -550,6 +583,7 @@
     const root = document.querySelector("#industry-map");
     if (!root) return;
     root.dataset.imLocalReady = "1";
+    if (!root.closest('[aria-busy="true"]')) window.finishPageNavLoader?.();
     const board = root.querySelector("[data-im-board]");
     const saved = board ? boards()[board.dataset.imBoard] : null;
     if (saved) {
