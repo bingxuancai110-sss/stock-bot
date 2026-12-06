@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-ios-home-icon-candles"
+UI_BUILD = "v3-portfolio-return-accounting"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -5444,25 +5444,34 @@ def sell_position_all(user_id, code, sell_price=None, fee=None, tax=None,
         plan.append((lot, lot_sell_shares))
         remaining -= lot_sell_shares
 
+    # 同一次賣出只取一個成交價、算一次最低手續費。
+    try:
+        sell_price = _optional_trade_amount(sell_price, "賣出價格")
+        fee = _optional_trade_amount(fee, "手續費")
+        tax = _optional_trade_amount(tax, "證交稅")
+    except ValueError as exc:
+        return False, str(exc)
+    if sell_price is None:
+        sell_price = _estimate_sale_price(code)
+    if sell_price is None or sell_price <= 0:
+        return False, "請輸入有效成交價，目前無法取得預估賣價"
+    gross = sell_price * requested_shares
+    if fee is None:
+        fee = broker_fee(gross, *get_fee_settings(get_profile(user_id)))
+    if tax is None:
+        tax = gross * (TAX_RATE_ETF if is_etf(code) else TAX_RATE_STOCK)
+
     done, results = 0, []
-    remain_fee = fee
-    remain_tax = tax
-    for idx, (lot, shares) in enumerate(plan):
-        # 依股數比例分攤；最後一筆吃掉餘數，總額才不會因四捨五入而短少
-        if fee is None:
-            lot_fee = None
-        elif idx == len(plan) - 1:
-            lot_fee = round(remain_fee, 2)
-        else:
-            lot_fee = round(float(fee) * shares / requested_shares, 2)
-            remain_fee -= lot_fee
-        if tax is None:
-            lot_tax = None
-        elif idx == len(plan) - 1:
-            lot_tax = round(remain_tax, 2)
-        else:
-            lot_tax = round(float(tax) * shares / requested_shares, 2)
-            remain_tax -= lot_tax
+    allocated_fee = allocated_tax = 0.0
+    allocated_shares = 0
+    for lot, shares in plan:
+        allocated_shares += shares
+        fraction = allocated_shares / requested_shares
+        fee_through_lot = fee if allocated_shares == requested_shares else min(fee, round(fee * fraction, 2))
+        tax_through_lot = tax if allocated_shares == requested_shares else min(tax, round(tax * fraction, 2))
+        lot_fee = fee_through_lot - allocated_fee
+        lot_tax = tax_through_lot - allocated_tax
+        allocated_fee, allocated_tax = fee_through_lot, tax_through_lot
 
         ok, err, summary = sell_position(
             user_id, lot["id"], shares, sell_price=sell_price,
@@ -5485,6 +5494,28 @@ def normalize_sell_reason(raw):
     return v if v in SELL_REASONS else None
 
 
+def _optional_trade_amount(value, label):
+    if value in (None, ""):
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label}必須是有效數字")
+    if not math.isfinite(parsed) or parsed < 0:
+        raise ValueError(f"{label}必須是有效的非負數字")
+    return parsed
+
+
+def _estimate_sale_price(code):
+    try:
+        quote = get_realtime_stock(code)
+        price = _optional_trade_amount((quote or {}).get("close"), "賣出價格")
+        return price if price and price > 0 else None
+    except Exception as exc:
+        print(f"⚠️ 取得賣出市價失敗 {code}: {type(exc).__name__}")
+        return None
+
+
 def sell_position(user_id, pos_id, sell_shares,
                   sell_price=None, fee=None, tax=None, sell_reason=None):
     """原子化賣出：持股更新與已實現損益必須同時成功或同時回滾。
@@ -5503,21 +5534,10 @@ def sell_position(user_id, pos_id, sell_shares,
     if sell_shares <= 0:
         return False, "賣出股數必須大於 0", None
 
-    def parse_nonnegative(value, label):
-        if value is None or value == "":
-            return None
-        try:
-            parsed = float(value)
-        except (TypeError, ValueError):
-            raise ValueError(f"{label}必須是有效數字")
-        if not math.isfinite(parsed) or parsed < 0:
-            raise ValueError(f"{label}必須是有效的非負數字")
-        return parsed
-
     try:
-        sell_price = parse_nonnegative(sell_price, "賣出價格")
-        fee = parse_nonnegative(fee, "手續費")
-        tax = parse_nonnegative(tax, "證交稅")
+        sell_price = _optional_trade_amount(sell_price, "賣出價格")
+        fee = _optional_trade_amount(fee, "手續費")
+        tax = _optional_trade_amount(tax, "證交稅")
     except ValueError as exc:
         return False, str(exc), None
     if sell_price is not None and sell_price <= 0:
@@ -5546,19 +5566,14 @@ def sell_position(user_id, pos_id, sell_shares,
         finally:
             release_db_connection(lookup_conn)
 
-        try:
-            price_data = get_realtime_stock(code)
-            sell_price = price_data.get("close") if isinstance(price_data, dict) else None
-            sell_price = float(sell_price) if sell_price is not None else None
-        except Exception as exc:
-            print(f"⚠️ 取得賣出市價失敗 {code}: {exc}")
-            sell_price = None
+        sell_price = _estimate_sale_price(code)
         if sell_price is None or not math.isfinite(sell_price) or sell_price <= 0:
             return False, "目前查不到有效賣價，持股未變更；請稍後再試或手動輸入成交價", None
 
     if not math.isfinite(float(sell_price)) or float(sell_price) <= 0:
         return False, "賣出價格必須是有效且大於 0 的數字", None
     sell_price = float(sell_price)
+    fee_settings = get_fee_settings(get_profile(uid)) if fee is None else None
 
     conn = get_db_connection()
     try:
@@ -5588,7 +5603,7 @@ def sell_position(user_id, pos_id, sell_shares,
 
         gross = sell_shares * sell_price
         if fee is None:
-            fee = float(broker_fee(gross))
+            fee = broker_fee(gross, *fee_settings)
         if tax is None:
             tax = float(gross * (TAX_RATE_ETF if is_etf(code) else TAX_RATE_STOCK))
         if (not math.isfinite(fee) or fee < 0 or
@@ -8092,8 +8107,7 @@ def build_monthly_review_payload(user_id, month_key, logs=None, realized_trades=
     preceding = [item for item in ordered_snapshots
                  if (item.get("date") or date.min) < start]
     calculation_points = (preceding[-1:] + in_month) if in_month else []
-    realized_by_date = get_realized_by_date(user_id, days=1095)
-    portfolio_curve = compute_twr(calculation_points, realized=realized_by_date)
+    portfolio_curve = portfolio_return_curve(user_id, calculation_points)
     market_curve = taiex_series(calculation_points)
     portfolio_pct = portfolio_curve[-1][1] if len(portfolio_curve) >= 2 else None
     market_pct = market_curve[-1][1] if len(market_curve) >= 2 else None
@@ -8166,7 +8180,7 @@ def render_monthly_review(user_id, month_key, today=None):
         return f'<div class="monthly-metric"><small>{label}</small><b class="{cls}">{value:+,.1f}{suffix}</b></div>'
 
     performance = (
-        metric("組合時間加權報酬", payload.get("portfolio_pct")) +
+        metric("股票部位報酬估算", payload.get("portfolio_pct")) +
         metric("同期大盤", payload.get("market_pct")) +
         metric("超額報酬", payload.get("excess_pct")) +
         metric("已實現損益", payload.get("realized_pl"), suffix=" 元", neutral="尚無賣出紀錄"))
@@ -8175,7 +8189,7 @@ def render_monthly_review(user_id, month_key, today=None):
                      if payload.get("last_snapshot_date") else "尚無足夠組合快照，不顯示報酬比較")
     return f'''<section class="monthly-review">
   <div class="monthly-review-head"><div><h2>本月回顧</h2><small>{html.escape(title)}・{html.escape(status)}</small></div><span>{payload.get("operation_count", 0)} 筆操作</span></div>
-  <div class="monthly-review-note">每月最後一個日曆日更新。操作彙總取自操作日誌；組合與大盤只在已有連續收盤快照時依既有時間加權口徑計算。</div>
+  <div class="monthly-review-note">每月最後一個日曆日更新。操作彙總取自操作日誌；組合與大盤只在已有連續收盤快照時依收盤快照與交易紀錄估算。</div>
   <div class="monthly-action-grid">{action_html}</div>
   <div class="monthly-metrics">{performance}</div>
   <div class="monthly-review-foot">{html.escape(snapshot_note)}</div>
@@ -8569,84 +8583,94 @@ def leave_leaderboard(user_id):
         release_db_connection(conn)
 
 
-def get_realized_by_date(user_id, days=180):
-    """
-    取每日的賣出成本基礎與賣出金額，供 TWR 計算資金流用。
-    回傳 {日期: (賣掉部位的原始成本, 實際賣得金額)}
-    """
-    conn = get_db_connection()
+def get_realized_by_date(user_id, start_date):
+    """依賣出日取得成本與扣除費稅後的收入。未知資料保留 None。"""
+    conn = None
     try:
-        cur = conn.cursor()
-        cur.execute(
-            """
-            SELECT sold_on,
-                   SUM(shares * buy_cost),
-                   SUM(shares * sell_price)
-            FROM realized_trades
-            WHERE user_id = %s AND sold_on >= CURRENT_DATE - %s
-            GROUP BY sold_on
-            """,
-            (str(user_id).strip(), days))
-        rows = cur.fetchall()
-        cur.close()
-        return {r[0]: (float(r[1] or 0), float(r[2] or 0)) for r in rows}
-    except Exception as e:
-        print(f"❌ 讀取賣出紀錄失敗: {e}")
-        return {}
+        conn = get_db_connection()
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT sold_on, SUM(shares::double precision * buy_cost),
+                       CASE WHEN COUNT(net_proceeds) = COUNT(*) THEN SUM(net_proceeds) END
+                FROM (
+                    SELECT sold_on, shares, buy_cost,
+                           CASE
+                               WHEN fee IS NOT NULL AND tax IS NOT NULL
+                               THEN shares::double precision * sell_price - fee - tax
+                               WHEN realized_pl IS NOT NULL
+                               THEN shares::double precision * buy_cost + realized_pl
+                           END AS net_proceeds
+                    FROM realized_trades
+                    WHERE user_id = %s AND sold_on > %s
+                ) trades
+                GROUP BY sold_on
+                """,
+                (str(user_id).strip(), start_date),
+            )
+            return {day: (cost, proceeds) for day, cost, proceeds in cur.fetchall()}
+    except Exception as exc:
+        print(f"❌ 讀取賣出紀錄失敗: {type(exc).__name__}")
+        return None
     finally:
-        release_db_connection(conn)
+        if conn is not None:
+            release_db_connection(conn)
 
 
 def compute_twr(snaps, since=None, realized=None):
+    """股票部位收盤快照的時間加權估算，假設資金在區間末進出。
+
+    買進金額由持股成本變動加回已售持股成本推得。賣出手續費與稅
+    留在投資損益內，因此扣除的資金流使用賣出淨收入。
     """
-    時間加權報酬率（TWR）。
-
-    為什麼不能直接用「市值變化」：加碼會讓市值變大，但那是你自己投錢進去，
-    不是投資賺來的。要把資金進出扣掉才是真正的報酬：
-
-        單日報酬 = (今日市值 − 昨日市值 − 當日資金淨流入) ÷ 昨日市值
-
-    資金流不能只看成本變化。買進時「成本增加＝當下市值」沒問題，
-    但賣出時你拿回的是「市價」、成本卻是按「原始成本」減少——
-    賺錢的部位一賣，差額會被誤算成虧損（實測 +10% 會變成 0%）。
-    所以賣出的部分改用 realized_trades 裡的實際賣出金額：
-
-        當日買進金額 = 成本變化 + 當日賣掉部位的原始成本
-        資金淨流入   = 當日買進金額 − 當日實際賣得金額
-
-    回傳 [(日期, 累積報酬%)]，資料不足時回傳空清單。
-    """
-    realized = realized or {}
-    pts = [s for s in snaps if s.get("value") and s["value"] > 0]
-    if since:
-        pts = [s for s in pts if s["date"] >= since]
-    if len(pts) < 2:
+    if realized is None:
+        return []
+    pts = [s for s in snaps if s.get("value") is not None
+           and (since is None or s["date"] >= since)]
+    if len(pts) < 2 or not pts[0]["value"] > 0:
         return []
 
-    cum, out = 1.0, [(pts[0]["date"], 0.0)]
+    sales = iter(sorted(realized.items()))
+    sale = next(sales, None)
+    cumulative = 1.0
+    curve = [(pts[0]["date"], 0.0)]
     for prev, cur in zip(pts, pts[1:]):
-        sold_cost, proceeds = realized.get(cur["date"], (0.0, 0.0))
-        d_cost = (cur.get("cost") or 0) - (prev.get("cost") or 0)
-        bought = d_cost + sold_cost          # 還原出當日的買進金額
-        flow = bought - proceeds             # 淨流入（負數代表提領）
-        denom = prev["value"]
-        if denom <= 0:
-            continue
-        r = (cur["value"] - prev["value"] - flow) / denom
-        # 單日 ±35% 以上跳過不計入。
-        # 原本是 50%，但除權（配股）會讓股價機械性下跌而股數未同步更新：
-        # 1 股配 1 股跌 50% 恰在舊門檻邊界上，可能漏接；1 配 2 跌 67%。
-        # 那不是虧損，是股數還沒調整造成的假跌幅，計入會直接毀掉當期報酬。
-        # 代價是真實的單日大跌也會被跳過，但單日超過 35% 的真實波動極罕見，
-        # 而且那種日子本來就算不出可信的報酬。
-        if abs(r) > 0.35:
-            print(f"⚠️ TWR 跳過異常單日變化 {r * 100:.1f}%"
-                  f"（{prev.get('date')} → {cur.get('date')}）；"
-                  f"可能為除權息或持股資料變更")
-            continue
-        cum *= (1 + r)
-        out.append((cur["date"], (cum - 1) * 100))
-    return out
+        sold_cost = net_proceeds = 0.0
+        while sale is not None and sale[0] <= cur["date"]:
+            day, (cost, proceeds) = sale
+            if day > prev["date"]:
+                if cost is None or proceeds is None:
+                    return []
+                sold_cost += cost
+                net_proceeds += proceeds
+            sale = next(sales, None)
+        if prev.get("cost") is None or cur.get("cost") is None or prev["value"] <= 0:
+            return []
+        bought = cur["cost"] - prev["cost"] + sold_cost
+        # 允許舊有浮點金額的微小誤差。成本下降卻沒有相符賣出，
+        # 可能是庫存修正，不能視為投入負金額後繼續計算。
+        tolerance = max(0.01, max(abs(cur["cost"]), abs(prev["cost"]), sold_cost) * 2e-7)
+        if not math.isfinite(bought) or bought < -tolerance:
+            return []
+        flow = max(0.0, bought) - net_proceeds
+        factor = (cur["value"] - flow) / prev["value"]
+        if not math.isfinite(factor) or factor <= 0:
+            return []
+        cumulative *= factor
+        if not math.isfinite(cumulative):
+            return []
+        curve.append((cur["date"], (cumulative - 1.0) * 100))
+    return curve
+
+
+def portfolio_return_curve(user_id, snapshots, since=None):
+    if len(snapshots) < 2:
+        return []
+    start = snapshots[0]["date"]
+    if since is not None:
+        start = max(start, since)
+    sales = get_realized_by_date(user_id, start)
+    return compute_twr(snapshots, since=since, realized=sales)
 
 
 def taiex_series(snaps, since=None):
@@ -8697,10 +8721,12 @@ def max_drawdown(curve):
     """
     if len(curve) < 2:
         return None
-    peak, mdd = curve[0][1], 0.0
+    peak, mdd = 0.0, 0.0
     for _d, v in curve:
-        peak = max(peak, v)
-        mdd = max(mdd, peak - v)
+        value = 1 + v / 100.0
+        peak = max(peak, value)
+        if peak > 0:
+            mdd = max(mdd, (1 - value / peak) * 100)
     return mdd
 
 
@@ -9168,12 +9194,9 @@ def _load_persisted_leaderboard_page(allow_stale=False):
     if not allow_stale and not _leaderboard_snapshot_valid(shared):
         return None
     source_meta = shared.get("source_meta") or {}
-    # 相容舊版排行榜快照：舊快照沒有 etf_holdings，但排行榜核心欄位
-    # （報酬、天數、回檔、曲線）仍然完整可用。
-    # 不應因為 schema 版本變更就把既有快照判成「不存在」，否則新 worker
-    # 會立刻進入重型一年行情＋機器人模擬，使用者反而卡在「建立最新快照」。
+    # 舊版報酬未扣賣出費稅。由既有背景更新重新產生本版榜單。
     schema_version = source_meta.get("schema_version")
-    if schema_version not in (6, "6"):
+    if schema_version not in (7, "7"):
         return None
     payload = shared.get("payload") or {}
     boards = payload.get("boards") if isinstance(payload, dict) else None
@@ -9242,7 +9265,7 @@ def _save_persisted_leaderboard_page(value, data_date=None):
         {"boards": boards,
          "graph": {"series_map": series_map, "market": market}},
         data_date=data_date,
-        source_meta={"source": "leaderboard_build", "schema_version": 6,
+        source_meta={"source": "leaderboard_build", "schema_version": 7,
                      "top_n": 100, "days": 365, "member_count": len(boards.get("waiting", [])) +
                      len(boards.get("long", []))},
     )
@@ -9494,7 +9517,7 @@ def simulate_bot_portfolio(mode, days=365):
             if i == lot["buy_i"] + 1:
                 r -= fee_rate
             if lot.get("sell_i") == i:
-                r -= fee_rate + TAX_RATE_STOCK
+                r -= fee_rate + (TAX_RATE_ETF if is_etf(code) else TAX_RATE_STOCK)
             # 賣出日當天仍計入到收盤退出，然後不再放回 survivors。
             rets.append((lot, r))
             if lot.get("sell_i") is None:
@@ -9545,11 +9568,11 @@ def simulate_bot_portfolio(mode, days=365):
         sell_p = m.get(sell_date)
         if not buy_p or not sell_p:
             continue
-        gross_pct = (sell_p / buy_p - 1.0) * 100.0
-        net_pct = gross_pct - fee_rate * 100.0 - TAX_RATE_STOCK * 100.0
-        if sell_i == buy_i + 1:
-            # 買入日的手續費已在 NAV 的隔日報酬扣除；賣出日再扣一次。
-            net_pct = gross_pct - fee_rate * 200.0 - TAX_RATE_STOCK * 100.0
+        # 以買入含費成本為分母，買賣費用按各自成交金額計算。
+        buy_cost = buy_p * (1 + fee_rate)
+        sell_tax_rate = TAX_RATE_ETF if is_etf(code) else TAX_RATE_STOCK
+        sell_net = sell_p * (1 - fee_rate - sell_tax_rate)
+        net_pct = (sell_net / buy_cost - 1) * 100
         history.append({
             "code": code, "name": lot.get("name") or code,
             "buy_date": buy_date, "sell_date": sell_date,
@@ -9927,8 +9950,7 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
     rows, series_map, market = [], {}, []
     for uid, nick, joined, show in members:
         snaps = get_portfolio_snapshots(uid, days=days)
-        curve = compute_twr(snaps, since=joined,
-                            realized=get_realized_by_date(uid, days))
+        curve = portfolio_return_curve(uid, snaps, since=joined)
         mk = taiex_series(snaps, since=joined)
         if not market and mk:
             market = mk
@@ -33092,10 +33114,7 @@ def web_positions(uid):
             print("⚡ 持股頁命中前置 HTML 快取（跳過持股資料 DB 查詢）", flush=True)
             return respond_page("持股", _cached_positions_fast_body, "positions")
 
-    # POST 賣出一定要先讀手續費設定；GET 則等快取檢查後再讀，避免切頁時做不必要的 DB round-trip。
     fee_disc = min_fee = None
-    if request.method == "POST" and request.form.get("action") not in {"sell", "sell_all", "save_cash"}:
-        fee_disc, min_fee = get_fee_settings(get_profile(uid))
 
     msg = ""
     def trade_result_response(message, succeeded=None, pending=False):
@@ -33156,19 +33175,16 @@ def web_positions(uid):
                     ok, info = save_portfolio_target_weights(uid, submitted)
                     msg = ("✅ " if ok else "⚠️ ") + info
         elif action == "sell_all":
-            def numv(field, cast=float):
-                v = (request.form.get(field) or "").strip()
-                if not v:
-                    return None
-                try:
-                    return cast(v)
-                except ValueError:
-                    return None
+            shares_input = (request.form.get("sell_shares") or "").strip()
+            if not shares_input:
+                return trade_result_response("請輸入賣出股數。", succeeded=False)
             ok, info = sell_position_all(
                 uid, request.form.get("code"),
-                sell_price=numv("sell_price"), fee=numv("fee"), tax=numv("tax"),
+                sell_price=(request.form.get("sell_price") or "").strip(),
+                fee=(request.form.get("fee") or "").strip(),
+                tax=(request.form.get("tax") or "").strip(),
                 sell_reason=request.form.get("sell_reason"),
-                sell_shares=numv("sell_shares", int))
+                sell_shares=shares_input)
             if ok:
                 msg = (f"✅ 已賣出 {info['shares']:,} 股（FIFO：優先賣出最早買進的批次，"
                        f"共涉及 {info['lots']} 筆），已實現損益 "
@@ -33204,21 +33220,11 @@ def web_positions(uid):
                 fallback_created_at=request.form.get("delete_created_at"))
             msg = "已刪除這筆持股。" if ok else "刪除失敗：找不到完全匹配的持股資料，沒有改動任何持股。"
         elif action == "sell":
-            def num(field, cast=float):
-                """空字串代表「請幫我算」，回 None；填了才用使用者給的數字。"""
-                v = (request.form.get(field) or "").strip()
-                if not v:
-                    return None
-                try:
-                    return cast(v)
-                except ValueError:
-                    return None
-
-            sell_shares = num("sell_shares", int) or 0
             ok, err, summary = sell_position(
-                uid, request.form.get("id"), sell_shares,
-                sell_price=num("sell_price"),
-                fee=num("fee"), tax=num("tax"),
+                uid, request.form.get("id"), request.form.get("sell_shares"),
+                sell_price=(request.form.get("sell_price") or "").strip(),
+                fee=(request.form.get("fee") or "").strip(),
+                tax=(request.form.get("tax") or "").strip(),
                 sell_reason=request.form.get("sell_reason"))
             if not ok:
                 msg = err or "賣出失敗，請稍後再試。"
@@ -33322,7 +33328,7 @@ def web_positions(uid):
         tax_rate = TAX_RATE_ETF if is_etf(code) else TAX_RATE_STOCK
         px = f"{cur_price:.2f}" if cur_price else ""
         gross = (cur_price or 0) * max_shares
-        est_fee = round(broker_fee(gross)) if gross else 0
+        est_fee = round(broker_fee(gross, fee_disc, min_fee)) if gross else 0
         est_tax = round(gross * tax_rate) if gross else 0
         return f"""
 <details class="sellbox"><summary>{label}</summary>
@@ -33354,7 +33360,7 @@ def web_positions(uid):
   </div>
   <div class="sell-hint">
     成本 {lot_cost:,.2f}／股，全部賣出 {max_shares:,} 股。
-    手續費與證交稅留空會用牌價試算（{est_fee:,} 與 {est_tax:,}）；
+    手續費留空依你的費率設定估算，證交稅留空依商品類型估算（{est_fee:,} 與 {est_tax:,}）；
     填入對帳單上的實際金額，已實現損益才會跟券商對得起來。<br>
     賣出理由不影響任何計算，只用於之後回顧「哪一種理由的賣出事後看是對的」。
   </div>
@@ -33396,7 +33402,7 @@ def web_positions(uid):
         tax_rate = TAX_RATE_ETF if is_etf(code) else TAX_RATE_STOCK
         px = f"{cur_price:.2f}" if cur_price else ""
         gross = (cur_price or 0) * total
-        est_fee = round(broker_fee(gross)) if gross else 0
+        est_fee = round(broker_fee(gross, fee_disc, min_fee)) if gross else 0
         est_tax = round(gross * tax_rate) if gross else 0
         return f'''
 <details class="sellbox sellbox-all"><summary>全部賣出（{len(p.get("lots", []))} 筆・<span data-home-sensitive>{total:,} 股</span>）</summary>
@@ -33424,7 +33430,7 @@ def web_positions(uid):
   <div class="sell-hint">
     會先賣出最早買進的批次（FIFO）；若指定股數跨越多筆，系統會依各筆成本分別計算已實現損益。
     手續費與證交稅會依本次賣出股數分攤，總額等於你填的數字；
-    留空則以牌價試算（{est_fee:,} 與 {est_tax:,}）。<br>
+    留空就先估算整筆費稅，再按股數分攤（{est_fee:,} 與 {est_tax:,}）。<br>
     已實現損益仍以各筆自己的成本計算，分批紀錄不會消失。
   </div>
 </form>
@@ -33688,7 +33694,7 @@ def web_positions(uid):
 <section class="portfolio-chart-card portfolio-trend-card" id="portfolio-performance-section">
   <div class="section-head"><h2>組合 vs 加權指數</h2>
     <span class="section-note">相對起始日漲跌幅</span></div>
-  <details class="portfolio-chart-about"><summary>績效計算方式</summary><p class="portfolio-chart-note">同一張圖比較你的組合與台灣加權指數。組合採時間加權報酬，加碼與贖回不影響曲線；除權當天股價機械性下跌但股數尚未調整，那一天會持平不計入。若快照不足兩天，會明確顯示資料累積狀態。</p></details>
+  <details class="portfolio-chart-about"><summary>績效計算方式</summary><p class="portfolio-chart-note">同一張圖比較你的組合與台灣加權指數。組合按股票收盤市值與交易紀錄估算時間加權報酬。賣出使用扣除費稅後的收入，現金餘額與股息未納入。</p></details>
   <div class="portfolio-trend-body">{position_trend_html}</div>
 </section>"""
 
@@ -36718,7 +36724,7 @@ def render_portfolio_allocation_chart(holdings):
 <div class="portfolio-chart-footnote">面積代表目前組合權重；顏色代表今日股價變化。</div>
 </section>{js}'''
 
-def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, auth_token=""):
+def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, auth_token="", return_curve=None):
     """CSS-only 互動式組合 vs 加權指數走勢。
 
     五種期間與 benchmark 都在伺服器端一次算好；前端只用原生 radio/checkbox + CSS。
@@ -36728,29 +36734,11 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     if len(pts) < 2:
         return '<div class="empty">資料還在累積中，至少需要 2 天以上的快照才能畫出走勢。</div>'
 
-    try:
-        twr_curve = compute_twr([
-            {"date": p["date"], "value": p["value"], "cost": p.get("cost")}
-            for p in pts
-        ])
-    except Exception as exc:
-        print(f"⚠️ 走勢圖 TWR 計算失敗，改用市值變化: {exc}")
-        twr_curve = []
-
-    if len(twr_curve) >= 2:
-        by_date = {d: float(v) for d, v in twr_curve}
-        port_series = []
-        last = 0.0
-        for p in pts:
-            if p["date"] in by_date:
-                last = by_date[p["date"]]
-            port_series.append(last)
-    else:
-        base_value = float(pts[0]["value"] or 0)
-        port_series = [
-            ((float(p["value"] or 0) / base_value - 1) * 100) if base_value else 0.0
-            for p in pts
-        ]
+    by_date = dict(return_curve or [])
+    pts = [point for point in pts if point["date"] in by_date]
+    if len(pts) < 2:
+        return '<div class="empty">收盤快照或交易紀錄不足，暫時無法確認組合報酬。</div>'
+    port_series = [by_date[point["date"]] for point in pts]
 
     raw_data = []
     for i, p in enumerate(pts):
@@ -37168,7 +37156,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     checked = "" if show_benchmark else "checked"
     return f'''<section class="portfolio-trend-card" id="portfolio-trend">
 {css}
-  <div class="portfolio-trend-header"><div class="portfolio-trend-title"><h2>組合走勢</h2><p>TWR 報酬率・相對大盤績效</p></div><div class="portfolio-trend-status">TWR</div></div>
+  <div class="portfolio-trend-header"><div class="portfolio-trend-title"><h2>組合走勢</h2><p>股票部位報酬估算・相對大盤</p></div><div class="portfolio-trend-status">TWR</div></div>
   {radios}
   <div class="portfolio-trend-tabs" role="tablist" aria-label="績效期間"><label class="portfolio-trend-tab" for="trend-period-1w">1 週</label><label class="portfolio-trend-tab" for="trend-period-1m">1 個月</label><label class="portfolio-trend-tab" for="trend-period-3m">3 個月</label><label class="portfolio-trend-tab" for="trend-period-1y">1 年</label><label class="portfolio-trend-tab" for="trend-period-all">全部</label></div>
   <input class="trend-benchmark-toggle" type="checkbox" id="trend-benchmark" {checked}>
@@ -37204,8 +37192,10 @@ def render_portfolio_trend_chart_cached(user_id, requested_period="3m", show_ben
             _PORTFOLIO_TREND_HTML_CACHE.pop(key, None)
     started = time.monotonic()
     snapshots = get_portfolio_snapshots(uid_key, days=1095)
+    curve = portfolio_return_curve(uid_key, snapshots)
     rendered = render_trend_chart(snapshots, requested_period=period,
-                                  show_benchmark=bool(show_benchmark), auth_token=str(auth_token or ""))
+                                  show_benchmark=bool(show_benchmark), auth_token=str(auth_token or ""),
+                                  return_curve=curve)
     with _PORTFOLIO_TREND_HTML_CACHE_LOCK:
         _PORTFOLIO_TREND_HTML_CACHE[key] = {"at": time.monotonic(), "html": rendered}
         if len(_PORTFOLIO_TREND_HTML_CACHE) > _PORTFOLIO_TREND_HTML_CACHE_MAX:
@@ -37818,7 +37808,7 @@ def web_leaderboard(uid):
         return render_loading_shell(
             "排行榜", "leaderboard",
             ["正在讀取成員名單…", "正在計算每人的報酬率…", "正在整理排名…"],
-                note="報酬率以時間加權計算，加碼與贖回不影響結果；個股與 ETF 持股都會納入。")
+                note="以個股與 ETF 的收盤快照估算報酬，賣出費稅計入損益。")
 
     _leaderboard_fragment_cache_key = None
     if request.method == "GET" and wants_fragment() and request.args.get("refresh") != "1":
@@ -40441,8 +40431,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   ・<b>短線榜</b>比近 30 天，所有人區間一致；<b>長線榜</b>比加入後的累計，
     加得早的人天然佔優，所以務必連天數一起看。兩榜是兩種不同的能力，
     不該塞進同一個排行。<br>
-  ・報酬率用<b>時間加權</b>計算：加碼會讓市值變大但那不是賺來的，
-    程式會把資金進出扣掉，所以加碼或贖回都不影響名次。<br>
+  ・以<b>股票部位收盤快照</b>估算時間加權報酬，扣除買入與賣出的資金移動。賣出使用扣費稅後的收入，現金餘額與股息未納入。<br>
   ・一律從<b>加入排行榜那天</b>起算。用歷史成本的話，
     輸入三年前買的股票就能直接屠榜。<br>
   ・<b>最大回檔</b>是報酬曲線從高點到低點的最大跌幅。只看報酬會獎勵冒險——
@@ -48114,7 +48103,7 @@ def _check_market_freshness(now):
                     SELECT NOT EXISTS (SELECT 1 FROM leaderboard_members), (
                         SELECT s.computed_at FROM shared_data_snapshots AS s
                         WHERE s.snapshot_key = 'leaderboard_page' AND s.data_date = %s
-                          AND s.source_meta->>'schema_version' = '6'
+                          AND s.source_meta->>'schema_version' = '7'
                           AND jsonb_typeof(s.payload->'boards') = 'object'
                           AND jsonb_typeof(s.payload->'graph') = 'object'
                           AND NOT EXISTS (
