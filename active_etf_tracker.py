@@ -312,37 +312,63 @@ def render_list(data):
     quotes = data.get("quotes") or {}
     products = data.get("products") or {}
     history = data.get("history") or {}
+    close_day = data.get("close_day")
     order = sorted(products, key=lambda code: (-(quotes.get(code, {}).get("turnover") or 0), code))
     for code in order:
         p, q = products[code], quotes.get(code, {})
         n = next((x for x in reversed(history.get(code, [])) if x["day"] == q.get("day")), {})
         name = p.get("name", code)
-        meta = e(" · ".join(filter(None, (p.get("market"), p.get("kind"), q.get("day")))))
+        meta = [p.get("market"), p.get("kind")]
+        if not q.get("day"):
+            meta.append("行情待更新")
+        elif q["day"] != close_day:
+            meta.append(q["day"])
         sort_keys = " ".join(f'data-etf-{key}="{e(value)}"' for key, value in
                              {"price": q.get("close"), "change": q.get("pct"), "turnover": q.get("turnover"),
                               "volume": q.get("volume"), "premium": n.get("premium")}.items())
         shares = q.get("volume")
-        items.append(f'<tr data-etf-row data-etf-kind="{e(p.get("kind"))}" {sort_keys}>'
-                     f'<th scope="row"><a data-app-nav="1" href="{url(code)}"><strong>{e(code)}</strong> {e(name)}</a>'
-                     f'<small>{meta}</small></th><td>{format_value(q.get("close"))}</td>'
-                     f'<td>{signed(q.get("pct"))}<small>{signed(q.get("change"), "")}</small></td><td>{signed(n.get("premium"))}</td>'
-                     f'<td>{format_value(shares / 1000 if shares is not None else None, 1)}'
-                     f'<small>{money(q.get("turnover"))}</small></td></tr>')
+        lots = format_value(shares / 1000 if shares is not None else None, 1)
+        items.append(
+            f'<li data-etf-row data-etf-kind="{e(p.get("kind"))}" {sort_keys}>'
+            f'<a data-app-nav="1" class="etf-market-row" href="{url(code)}">'
+            '<div class="etf-market-main"><div class="etf-market-name" data-etf-name>'
+            f'<div><span class="etf-ticker">{e(code)}</span><small>{e(" · ".join(filter(None, meta)))}</small></div>'
+            f'<strong>{e(name)}</strong></div>'
+            f'<div class="etf-market-price"><strong>{format_value(q.get("close"))}</strong>'
+            f'<span>{signed(q.get("pct"))}</span></div><span class="etf-market-chevron" aria-hidden="true">›</span></div>'
+            '<div class="etf-market-stats">'
+            f'<div><small>成交量（張）</small><b>{lots}</b></div>'
+            f'<div><small>成交金額</small><b>{money(q.get("turnover"))}</b></div>'
+            f'<div><small>折溢價</small><b>{signed(n.get("premium"))}</b></div></div></a></li>'
+        )
+
+    latest_changes = [row["pct"] for row in quotes.values()
+                      if row.get("day") == close_day and row.get("pct") is not None]
+    up = sum(change > 0 for change in latest_changes)
+    down = sum(change < 0 for change in latest_changes)
     buttons = "".join(f'<option value="{key}">{label}</option>' for key, label in
                       (("turnover", "成交金額"), ("volume", "成交張數"), ("price", "收盤價"),
                        ("change", "漲跌幅"), ("premium", "折溢價")))
-    return f'''<section class="active-etf">
-    <div class="active-etf-head"><div><small>ETF TRACKER</small><h2>主動式 ETF 追蹤</h2>
-    <p>{e(data.get("close_day") or "待更新")} 收盤 · {len(products)} 檔</p></div>
-    <div><b>{sum(1 for row in quotes.values() if (row.get("pct") or 0)>0)}</b><small>上漲檔數</small></div></div>
-    <div class="active-etf-controls"><label>搜尋<input type="search" placeholder="代號或名稱" data-etf-search></label>
-    <label>分類<select data-etf-filter><option value="">全部</option><option>台股</option><option>海外股票</option><option>債券</option><option>未分類</option></select></label>
-    <label>排序<select data-etf-sort>{buttons}</select></label><button type="button" data-etf-direction aria-pressed="false">高到低</button></div>
+    market_date = f'<time datetime="{e(close_day)}">{e(close_day)} 收盤</time>' if close_day else '<span>收盤日期待更新</span>'
+    return f'''<section class="active-etf active-etf-market">
+    <div class="etf-market-summary">
+      <div class="etf-market-heading"><h2>主動 ETF 行情</h2>{market_date}</div>
+      <div class="etf-market-breadth">{metric("掛牌商品", str(len(products)))}
+        {metric("上漲", f'<span class="up">{up}</span>')}{metric("下跌", f'<span class="down">{down}</span>')}</div>
+    </div>
+    <div class="etf-market-tools">
+      <label class="etf-market-search"><span class="etf-sr">搜尋主動 ETF</span><input type="search"
+        placeholder="搜尋代號或基金名稱" data-etf-search></label>
+      <div class="etf-market-filters">
+        <label><span class="etf-sr">分類</span><select data-etf-filter><option value="">全部分類</option><option>台股</option>
+        <option>海外股票</option><option>債券</option><option>未分類</option></select></label>
+        <label><span class="etf-sr">排序欄位</span><select data-etf-sort>{buttons}</select></label>
+        <button type="button" data-etf-direction aria-pressed="false">高到低</button>
+      </div>
+    </div>
     <p class="active-etf-empty" data-etf-empty hidden>沒有符合條件的 ETF。</p>
-    <div class="active-etf-scroller"><table><thead><tr><th scope="col">基金</th><th scope="col">收盤</th><th scope="col">漲跌幅</th><th scope="col">折溢價</th><th scope="col">成交張數<small>成交金額</small></th></tr></thead>
-    <tbody>{"".join(items)}</tbody></table></div>
-    <footer>新掛牌商品隨官方名單及收盤資料更新。量採成交股數 ÷ 1,000。
-    <a href="https://www.twse.com.tw/zh/products/securities/etf/products/active-list.html">證交所</a> ·
+    <ul class="etf-market-list" aria-label="主動 ETF 行情清單">{"".join(items)}</ul>
+    <footer>資料來源：<a href="https://www.twse.com.tw/zh/products/securities/etf/products/active-list.html">證交所</a> ·
     <a href="https://www.tpex.org.tw/zh-tw/product/etf/product/active.html">櫃買中心</a></footer></section>'''
 
 
@@ -433,23 +459,40 @@ def render_detail(code, data, holdings, distributions, today, industry=None):
                  f'{e(nav.get("day") or "待更新")}</p>'
                  f'<a data-app-nav="1" href="{e(quote_link)}">開啟即時行情與 K 線 ›</a>')
     panel("overview", overview)
-    if len(holdings) >= 2:
-        old = holdings[-2]
-        changes = holding_changes(old, current)
-        metrics = "".join(metric(status, str(sum(x["status"] == status for x in changes)))
-                          for status in ("新增", "加碼", "減碼", "移除"))
-        rows = [f'<tr data-etf-change="{e(x["status"])}"><th>{e(x["name"])}<small>{e(x["code"])}</small></th>'
-                f'<td>{e(x["status"])}</td><td>{signed(x["delta"]/1000, "")}</td>'
-                f'<td>{signed(x["pct"])}</td><td>{format_value(x["weight"])}%<small>{signed(x["weight_diff"], " 個百分點")}</small></td></tr>'
-                for x in changes]
-        counts = f'<p class="etf-caption">投信揭露 {e(old["day"])} → {e(current["day"])}。股數差異可能包含公司行動或申贖影響。</p>'
-        selector = ('<label class="etf-caption">異動類別 <select data-etf-change-filter><option value="">全部</option>'
-                    '<option>新增</option><option>加碼</option><option>減碼</option><option>移除</option></select></label>')
-        panel("daily", counts + f'<div class="etf-metrics etf-daily-metrics">{metrics}</div>' +
-              (selector + table(("標的", "狀態", "增減張數", "股數變動", "最新權重"), rows)
-               if rows else '<p>兩期揭露的持股股數相同。</p>'))
-    else:
-        panel("daily", '<p>操作日報需要兩期投信持股揭露，目前尚未累積足夠資料。</p>')
+    old = holdings[-2] if len(holdings) >= 2 else None
+    changes = holding_changes(old, current) if old else []
+    categories = (("新增", "new"), ("加碼", "increase"), ("減碼", "reduce"), ("移除", "exit"))
+    counts = {label: 0 for label, _ in categories}
+    for row in changes:
+        counts[row["status"]] += 1
+    counters = "".join(
+        f'<button type="button" data-etf-change-button="{label}" class="etf-report-{tone}" aria-pressed="false"{" disabled" if not counts[label] else ""}>'
+        f'<small>{label}</small><b>{counts[label] if old else "—"}</b></button>'
+        for label, tone in categories
+    )
+    rows = [
+        f'<tr data-etf-change="{e(row["status"])}"><th scope="row">{e(row["name"])}<small>{e(row["code"])}</small></th>'
+        f'<td>{e(row["status"])}</td><td>{signed(row["delta"]/1000, "")}</td>'
+        f'<td>{signed(row["pct"])}</td><td>{format_value(row["weight"])}%'
+        f'<small>{signed(row["weight_diff"], " pp")}</small></td></tr>'
+        for row in changes
+    ]
+    if not rows:
+        empty = "兩期揭露的持股股數相同。" if old else "尚未取得兩期持股揭露，異動數值暫留空。"
+        rows.append(f'<tr><td class="etf-report-empty" colspan="5">{e(empty)}</td></tr>')
+    disclosure = f'{old["day"]} → {current["day"]}' if old else current["day"] if current else "持股揭露待更新"
+    aum = official_size if official_size is not None else nav.get("size")
+    size_label = "基金規模" if official_size is not None else "基金規模估算"
+    summary = metric(size_label, money(aum)) + metric("收盤折溢價", signed(nav.get("premium")))
+    price_note = f'收盤 {format_value(q.get("close"))} · 淨值 {format_value(nav.get("nav"))}'
+    panel("daily",
+          '<section class="etf-report"><div class="etf-section-heading"><div><h3>持股異動日報</h3>'
+          f'<p>{e(disclosure)}</p></div></div><div class="etf-report-summary">{summary}</div>'
+          f'<p class="etf-caption">{price_note}</p><div class="etf-report-counters" role="group" aria-label="篩選異動類別">{counters}</div>'
+          '<div class="etf-section-heading etf-holdings-heading"><h3>異動明細</h3>'
+          f'<span>{f"共 {len(changes)} 檔" if old else "待比對"}</span></div>'
+          '<div class="etf-report-table">' + table(("標的", "狀態", "增減張數", "變動幅度", "目前權重"), rows) +
+          '</div><p class="etf-caption">以投信兩期揭露股數比對，差異可能包含申贖或公司行動。pp 代表百分點。</p></section>')
     if current:
         holdings_rows = sorted(current["rows"].values(), key=lambda x: (-x["weight"], x["code"]))
         allocation_html = allocation([(x["name"], x["weight"]) for x in holdings_rows], "成分股")

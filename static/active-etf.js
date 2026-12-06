@@ -16,7 +16,7 @@
     let shown = 0;
     for (const row of rows) {
       row.hidden = (kind && row.dataset.etfKind !== kind) ||
-        (query && !row.querySelector('th').textContent.toUpperCase().includes(query));
+        (query && !row.querySelector('[data-etf-name]').textContent.toUpperCase().includes(query));
       if (!row.hidden) shown += 1;
       row.parentNode.append(row);
     }
@@ -28,11 +28,6 @@
   document.addEventListener('change', event => {
     const target = event.target;
     if (target.matches('[data-etf-sort],[data-etf-filter]')) filter(rootFor(target));
-    if (target.matches('[data-etf-change-filter]')) {
-      rootFor(target).querySelectorAll('[data-etf-change]').forEach(row => {
-        row.hidden = Boolean(target.value && row.dataset.etfChange !== target.value);
-      });
-    }
   });
   document.addEventListener('click', event => {
     const direction = event.target.closest('[data-etf-direction]');
@@ -50,6 +45,18 @@
       });
       root.querySelectorAll('[data-etf-allocation-view]').forEach(view => {
         view.hidden = view.dataset.etfAllocationView !== allocation.dataset.etfAllocation;
+      });
+      return;
+    }
+    const changeButton = event.target.closest('[data-etf-change-button]');
+    if (changeButton) {
+      const root = rootFor(changeButton);
+      const active = changeButton.getAttribute('aria-pressed') !== 'true';
+      root.querySelectorAll('[data-etf-change-button]').forEach(button => {
+        button.setAttribute('aria-pressed', button === changeButton && active);
+      });
+      root.querySelectorAll('[data-etf-change]').forEach(row => {
+        row.hidden = active && row.dataset.etfChange !== changeButton.dataset.etfChangeButton;
       });
       return;
     }
