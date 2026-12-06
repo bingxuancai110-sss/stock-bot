@@ -15,7 +15,7 @@ from zipfile import BadZipFile, ZipFile, is_zipfile
 import requests
 
 UA = {"User-Agent": "StockBot ETF disclosure reader/1.0"}
-CTBC = "https://www.ctbcinvestments.com.tw"
+CTBC = "https://www.ctbcinvestments.com"
 CAPITAL = "https://www.capitalfund.com.tw"
 FHW = "https://www.fhtrust.com.tw"
 NOMURA = "https://www.nomurafunds.com.tw"
@@ -28,7 +28,9 @@ KGI = "https://www.kgifund.com.tw/Fund/Detail?fundID=J024"
 SINOPAC = "https://sitc.sinopac.com/SinopacEtfs/Etfs/SinglePcf/"
 TAISHIN = "https://www.tsit.com.tw/ETF/Home/ETFSeriesDetail/"
 YUANTA = "https://www.yuantaetfs.com/tradeInfo/pcf/"
-SCHRODERS = "https://www.schroders.com/zh-tw/tw/individual/funds-and-strategies/ai-technology-taiwan-equity-active-etf/"
+SCHRODERS = ("https://www.schroders.com/zh-tw/tw/individual/fund-centre/etf/?"
+             "channel=etf&clientId=schdr&clientVersion=v1&externalId=SCHDR_F00002KHVY&fundName=AIETF"
+             "&language=zh-tw&location=tw&r=%2Ffund%2FSCHDR_F00002KHVY%2F")
 BLACKROCK = "https://www.blackrock.com/tw/products/349339/fund"
 MEGA = "https://www.megafunds.com.tw/MEGA/etf/trade_pcf.aspx"
 JPM = "https://am.jpmorgan.com/tw/zh/asset-management/twetf/"
@@ -152,6 +154,8 @@ def fuhhwa(code, name, today):
 
 
 def ctbc(code, name, today):
+    bond = code.endswith("D")
+    asset_class = "BOND" if bond else "STOCK"
     with requests.Session() as session:
         auth = decode(request(CTBC + "/API/home/AuthToken", params={"token": "www.ctbcinvestments.com"},
                               payload={}, session=session))
@@ -166,12 +170,12 @@ def ctbc(code, name, today):
                                       payload={"FID": fund, "StartDate": day.isoformat()}, session=session))
             data = response.get("Data") or {}
             assets = data.get("FundAssets") or []
-            groups = [g for g in data.get("FundAssetsDetail", []) if g.get("Code") == "STOCK"]
+            groups = [g for g in data.get("FundAssetsDetail", []) if g.get("Code") == asset_class]
             if assets and groups and groups[0].get("Data"):
                 item = assets[0]
                 return normalize(CTBC, item.get("資料日期"),
                                  ((r["code_"], r["name_"], r["qty_"], r["weights_"]) for r in groups[0]["Data"]),
-                                 item.get("基金淨資產"))
+                                 item.get("基金淨資產"), "face_value" if bond else "shares")
 
 
 def dynamic_stock_rows(detail):
@@ -468,7 +472,7 @@ HOME = {
     "中信": CTBC, "玉山": ESUN + "/ETF/trad-info", "安聯": ALLIANZ + "/list-trade",
     "第一金": FIRST, "聯博": "https://www.abfunds.com.tw/", "台新": TAISHIN,
     "永豐": SINOPAC, "富邦": FUBON, "凱基": KGI, "兆豐": MEGA, "元大": YUANTA,
-    "國泰": "https://www.cathaysite.com.tw/ETF", "摩根": JPM, "施羅德": SCHRODERS,
+    "國泰": "https://www.cathaysite.com.tw/ETF/product", "摩根": JPM, "施羅德": SCHRODERS,
     "貝萊德": BLACKROCK,
 }
 
@@ -486,6 +490,8 @@ def issuer_url(code, name):
     issuer = issuer_for(name)
     if issuer in {"台新", "元大", "永豐"}:
         return HOME[issuer] + code
+    if issuer == "國泰" and code == "00400A":
+        return "https://www.cathaysite.com.tw/fund-details/EEA"
     if issuer == "富邦":
         return FUBON + "?" + urlencode({"stkId": code, "lan": "TW"})
     return HOME.get(issuer, "")
