@@ -466,6 +466,37 @@ def blackrock(code, name, today):
     return snapshot
 
 
+def schroders(code, name, today):
+    if code != "00419A":
+        return None
+    api = "https://fev2-vite.schdr.eu-central-1.isgdigital.com/api/v1/getEtfPcfAndFundHoldings"
+    data = decode(request(api, params={"isin": isin(code), "externalId": "SCHDR_F00002KHVY",
+                                       "location": "tw", "channel": "etf", "language": "zh-tw"}))
+    detail = data.get("fxPcfSubscriptionRedemptionSection") or {}
+
+    def plain(value):
+        return unescape(re.sub(r"<[^>]*>", "", str(value))).strip()
+
+    assets = next((item for item in detail.get("subscriptionRedemption", {}).get("items", [])
+                   if item.get("attribute") == "netAssets"), {})
+    dated = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", str(assets.get("asOfDate", "")))
+    stocks = next((g for g in detail.get("holdings", {}).get("groups", [])
+                   if unescape(g.get("title", "")) == "股票"), {})
+    if not dated or [unescape(x) for x in stocks.get("columns", [])] != [
+        "股票代號", "股票名稱", "股數", "總金額", "權重 (%)"
+    ]:
+        return None
+    day, month, year = map(int, dated.groups())
+    total = numeric(plain(assets.get("value", "")).removeprefix("新台幣").strip())
+    rows = []
+    for code, label, shares, _, weight in stocks.get("rows", []):
+        tw_code = re.fullmatch(r"([0-9A-Z]{4,6})\.(?:TW|TWO)", plain(code))
+        if not tw_code:
+            return None
+        rows.append((tw_code[1], plain(label), plain(shares), plain(weight)))
+    return normalize(SCHRODERS, date(year, month, day).isoformat(), rows, total)
+
+
 HOME = {
     "統一": "https://www.ezmoney.com.tw/ETF",
     "群益": CAPITAL, "野村": NOMURA + "/ETFWEB", "復華": FHW + "/ETF",
@@ -477,7 +508,7 @@ HOME = {
 }
 
 READERS = {"群益": capital, "野村": nomura, "復華": fuhhwa, "中信": ctbc, "玉山": esun,
-           "安聯": allianz, "第一金": firstsec, "聯博": alliance, "兆豐": mega, "摩根": jpmorgan, "貝萊德": blackrock, "元大": yuanta}
+           "安聯": allianz, "第一金": firstsec, "聯博": alliance, "兆豐": mega, "摩根": jpmorgan, "貝萊德": blackrock, "元大": yuanta, "施羅德": schroders}
 HTML_ISSUERS = {"台新", "永豐", "富邦", "凱基"}
 
 
