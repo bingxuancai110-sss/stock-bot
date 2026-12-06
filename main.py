@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-notice-return-scroll"
+UI_BUILD = "v3-screener-analysis-drawer"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -28863,7 +28863,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
 <link rel="stylesheet" href="/static/ui-feedback.css?v=20261203-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=20261115-2">
-<link rel="stylesheet" href="/static/workbench-mobile.css?v=20261105-8">
+<link rel="stylesheet" href="/static/workbench-mobile.css?v=20261205-9">
 <link rel="stylesheet" href="/static/app-experience.css?v=20261204-4">
 <script defer src="/static/ui-feedback.js?v=20261203-2"></script>
 <script defer src="/static/app-experience.js?v=20261202-2"></script>
@@ -47684,7 +47684,8 @@ def compute_screener_rows(mode, inst=None, revenue=None, valuation=None,
                 continue
             # 不再用「當日漲幅至少 1.5%」硬切候選股；由突破、量能、位置與過熱扣分排序。
 
-            cum_yoy = revenue.get(code, {}).get("cum_yoy_pct")
+            revenue_snapshot = revenue.get(code) or {}
+            cum_yoy = revenue_snapshot.get("cum_yoy_pct")
             streak = streaks.get(code, 0)
             ind_code = ind_map.get(code)
             ind_txt = industry_name(ind_code) if ind_code else "未分類"
@@ -47719,7 +47720,9 @@ def compute_screener_rows(mode, inst=None, revenue=None, valuation=None,
                 "quote_date": observed_quote_date(price),
                 "rev": rev_score, "val": val_score, "mom": mom_score,
                 "streak": streak, "streak_score": streak_score, "chip": chip_tech,
-                "cum_yoy": cum_yoy, "pe": pe, "pb": pb, "yield": dy,
+                "cum_yoy": cum_yoy, "revenue_yoy": revenue_snapshot.get("yoy_pct"),
+                "revenue_period": revenue_snapshot.get("period"),
+                "pe": pe, "pb": pb, "yield": dy,
                 "peg": peg, "turnover": turnover, "caps": caps,
                 "category": sc["category"],
                 "cum_lots": info["cum_lots"], "buy_days": info["buy_days"],
@@ -47740,6 +47743,8 @@ def compute_screener_rows(mode, inst=None, revenue=None, valuation=None,
                 "chip_above": chip_above_ratio(price),
                 "pos": price.get("pos_vs_60d_high"),
                 "ma20": price.get("ma20"),
+                "ma60": price.get("ma60"),
+                "volume_shares": price.get("volume"),
                 "up_streak": price.get("up_streak", 0),
                 "data_quality": build_screener_data_quality(
                     cum_yoy, valuation.get(code, {}), industry_stats,
@@ -49532,6 +49537,9 @@ def _workbench_screener_rows(mode, snapshot=None):
                 "mom_desc": _workbench_text(raw.get("mom_desc"), ""),
                 "streak": _workbench_number(raw.get("streak") or raw.get("up_streak")),
                 "buy_days": _workbench_number(raw.get("buy_days"), 0),
+                "revenue_yoy": _workbench_number(raw.get("revenue_yoy")),
+                "revenue_period": _workbench_text(raw.get("revenue_period"), ""),
+                "volume_shares": _workbench_number(raw.get("volume_shares"), 0),
                 "vol_ratio": _workbench_number(raw.get("vol_ratio")),
                 "support": _workbench_number(raw.get("support")),
                 "resistance": _workbench_number(raw.get("resistance")),
@@ -51120,6 +51128,182 @@ function bindFactors(){
     }
   }
   document.addEventListener('stockbot:pageleaving',clearDetailMotion,{once:true});
+  function detailAnalysis(row,d,validationHtml){
+    var source=row.source, isEtf=source==='ETF', isChips=source==='籌碼';
+    function filled(v){return v!=null&&v!==''&&v!=='—'&&v!=='未標日期';}
+    function value(key){return filled(d[key])?d[key]:row[key];}
+    function numeric(v){
+      return filled(v)&&['number','string'].includes(typeof v)&&String(v).trim()&&Number.isFinite(Number(v))?Number(v):null;
+    }
+    function format(v,unit,digits,signed){
+      var n=numeric(v);
+      if(n===null)return filled(v)?String(v):null;
+      var text=n.toLocaleString('zh-TW',{maximumFractionDigits:digits??2});
+      return (signed&&n>0?'+':'')+text+(unit||'');
+    }
+    function tone(v){var n=numeric(v);return n>0?'up':n<0?'down':'flat';}
+    function heading(title,aside){
+      return '<div class="wb-analysis-heading"><h5>'+esc(title)+'</h5>'+(aside?'<small>'+esc(aside)+'</small>':'')+'</div>';
+    }
+    function empty(text){return '<p class="wb-analysis-empty">'+esc(text)+'</p>';}
+    function metrics(rows){
+      var items=rows.filter(function(row){return filled(row[1]);});
+      return items.length?'<dl class="wb-analysis-metrics">'+items.map(function(row){
+        return '<div><dt>'+esc(row[0])+'</dt><dd data-tone="'+(row[2]||'flat')+'">'+esc(String(row[1]))+'</dd></div>';
+      }).join('')+'</dl>':'';
+    }
+    function section(title,body,aside){
+      return body?'<section class="wb-analysis-block">'+heading(title,aside)+body+'</section>':'';
+    }
+    function diverging(rows,unit,digits){
+      var items=rows.filter(function(row){return numeric(row[1])!==null;});
+      if(!items.length)return '';
+      var max=Math.max(1,...items.map(function(row){return Math.abs(numeric(row[1]));}));
+      return '<dl class="wb-analysis-diverging">'+items.map(function(row){
+        var n=numeric(row[1]), width=50*Math.abs(n)/max;
+        return '<div data-tone="'+tone(n)+'"><dt>'+esc(row[0])+'</dt><dd>'+esc(format(n,unit,digits,true))+'</dd>'+
+          '<span class="wb-analysis-axis" aria-hidden="true"><i data-sign="'+(n<0?'negative':'positive')+'" style="--bar-width:'+width.toFixed(2)+'%"></i></span></div>';
+      }).join('')+'</dl>';
+    }
+    function metric(label,key,unit,digits,signed){
+      var raw=value(key);
+      return [label,format(raw,unit,digits,signed),signed?tone(raw):'flat'];
+    }
+
+    var fundamentals;
+    if(isEtf){
+      fundamentals=section('區間表現',metrics([
+        metric('區間報酬','return_pct','%',2,true),metric('大盤報酬','market_return_pct','%',2,true),
+        metric('相對大盤','excess_pct',' 百分點',2,true),metric('最大回撤','max_drawdown_pct','%',2,true),
+        metric('波動率','volatility_pct','%'),metric('樣本數','observations','',0)
+      ]),d.period_label)+section('配息與規模',metrics([
+        metric('年化配息率','annualized_yield_pct','%'),metric('實際觀察配息率','observed_yield_pct','%'),
+        metric('配息觀察天數','yield_coverage_days',' 天',0),metric('資產規模','asset_size_billion',' 億'),
+        metric('配息狀態','distribution_status'),metric('配息穩定度','distribution_stability_status')
+      ]));
+    }else if(source==='持股'){
+      fundamentals=section('持股與評分',metrics([
+        metric('持有股數','position_shares',' 股',0),metric('平均成本','average_cost'),metric('自選股綜合分數','score',' 分'),
+        metric('營收評分','revenue',' 分'),metric('估值評分','valuation',' 分'),
+        metric('位階評分','position',' 分'),metric('籌碼評分','chip',' 分')
+      ]),filled(d.source_date)?String(d.source_date):'');
+    }else{
+      fundamentals=section('營收年增',diverging([
+        ['最新單月',value('revenue_yoy')],['今年累計',value('cum_yoy')]
+      ],'%',2),filled(d.revenue_period)?String(d.revenue_period):'')+section('估值',metrics([
+        metric('本益比','pe',' 倍'),metric('股價淨值比','pb',' 倍'),
+        metric('本益成長比','peg'),metric('殖利率','yield','%')
+      ]));
+    }
+    fundamentals=fundamentals||empty(isEtf?'這份快照未保存 ETF 表現資料。':'這份快照未保存營收或估值。');
+
+    var netLabel=isChips&&d.group?(d.group+'淨張數'):source==='轉折'?'本期法人合計':'法人合計';
+    var chipBars=diverging([
+      [netLabel,value('institutional_lots')],['外資',value('foreign_lots')],
+      ['投信',value('trust_lots')],['自營商',value('dealer_lots')]
+    ],' 張',0);
+    var chips=section('法人買賣超',chipBars,filled(d.source_date)?String(d.source_date):'')+
+      section('籌碼明細',metrics([
+        metric('法人金額','institutional_amount',isChips?' 億':'',2,true),
+        ['方向變化',d.direction_change||d.event_type||d.flow],['法人共識',d.consensus],
+        metric('法人買超天數','buy_days',' 天',0),metric('籌碼快照價','snapshot_price')
+      ]));
+    chips=chips||empty('這份快照未保存法人買賣明細。');
+
+    var range='', price=numeric(row.price??d.price), floor=numeric(d.support), ceiling=numeric(d.resistance);
+    if(price!==null&&floor!==null&&ceiling!==null&&floor<ceiling){
+      var position=100*(price-floor)/(ceiling-floor);
+      var status=position<0?'低於支撐':position>100?'高於壓力':'位於支撐和壓力之間';
+      range='<figure class="wb-analysis-range"><figcaption><span>股價位階</span><strong>'+status+'</strong></figcaption>'+
+        '<div class="wb-analysis-range-track" aria-hidden="true"><i style="--range-position:'+Math.max(0,Math.min(100,position)).toFixed(2)+'%"></i></div>'+
+        '<div class="wb-analysis-range-labels"><span>支撐 '+esc(format(floor))+'</span><span>壓力 '+esc(format(ceiling))+'</span></div></figure>';
+    }
+    var change=row.change_pct??d.change_pct;
+    var trading=section('股價與成交',range+metrics([
+      ['目前價格',format(price)], [isEtf?(d.period_label||'區間漲跌'):'當日漲跌',format(change,'%',2,true),tone(change)],
+      ...(range?[]:[metric('支撐','support'),metric('壓力','resistance')]),
+      metric('距近期高點','high_distance_pct','%',2,true),
+      ...(!filled(value('high_distance_pct'))?[metric('距 60 日高點','pos','%',2,true)]:[]),
+      metric('月線','ma20'),metric('季線','ma60'),
+      metric('量能倍率','vol_ratio',' 倍'),
+      filled(value('volume_shares'))?metric('成交量','volume_shares',' 股',0):metric('成交量','volume'),
+      ...(!isChips?[metric('成交金額','turnover',' 億')]:[])
+    ]),filled(row.quote_date)?String(row.quote_date):'')||empty('這份快照未保存量價資料。');
+
+    var reasons=[d.signal,row.signal,d.state_reason,d.score_policy,d.plain_note,d.val_desc,d.mom_desc];
+    if(Array.isArray(d.reasons))reasons.push(...d.reasons);
+    if(Array.isArray(row.reasons))reasons.push(...row.reasons);
+    if(Array.isArray(d.invalid_reasons))reasons.push(...d.invalid_reasons);
+    reasons=Array.from(new Set(reasons.filter(function(item){return filled(item)&&typeof item==='string';}))).slice(0,12);
+    var reasonList=reasons.length?'<ul class="wb-analysis-reasons">'+reasons.map(function(reason){
+      return '<li>'+esc(reason)+'</li>';
+    }).join('')+'</ul>':empty('這份快照未保存入選原因。');
+    var quality=d.data_quality||{};
+    var coverage=numeric(quality.valid)!==null&&numeric(quality.total)>0
+      ? quality.valid+' / '+quality.total+' 項' : null;
+    var sourceInfo=metrics([
+      ['快照日期',d.source_date],['分數組成',d.score_breakdown],['資料完整度',coverage],
+      ['缺少資料',Array.isArray(quality.missing)?quality.missing.join('、'):null]
+    ]);
+    var evidence=section('入選依據',reasonList)+validationHtml+
+      (sourceInfo?'<details class="wb-analysis-disclosure"><summary>資料與評分口徑</summary>'+sourceInfo+'</details>':'');
+
+    var tabs=[
+      ['fundamental',isEtf?'ETF 表現':source==='持股'?'持股評分':'基本面',fundamentals],
+      ['institutional','法人籌碼',chips],
+      ['trading','量價',trading],
+      ['evidence','入選依據',evidence]
+    ];
+    var initial=isChips?'institutional':source==='轉折'?'evidence':'fundamental';
+    return '<div class="wb-analysis"><h4>個股分析</h4><div class="wb-analysis-tabs" role="tablist" aria-label="個股分析">'+
+      tabs.map(function(tab){
+        var selected=tab[0]===initial;
+        return '<button type="button" role="tab" id="wb-analysis-tab-'+tab[0]+'" aria-controls="wb-analysis-'+tab[0]+
+          '" aria-selected="'+selected+'" tabindex="'+(selected?'0':'-1')+'">'+tab[1]+'</button>';
+      }).join('')+'</div>'+tabs.map(function(tab){
+        return '<div role="tabpanel" id="wb-analysis-'+tab[0]+'" aria-labelledby="wb-analysis-tab-'+tab[0]+
+          '" tabindex="0"'+(tab[0]===initial?'':' hidden')+'>'+tab[2]+'</div>';
+      }).join('')+'</div>';
+  }
+  function bindDetailAnalysis(host,drawer){
+    var sheet=host.querySelector('.wb-analysis');
+    if(!sheet)return;
+    var tabs=Array.from(sheet.querySelectorAll('[role=tab]'));
+    function select(selected){
+      tabs.forEach(function(tab){
+        var active=tab===selected;
+        tab.setAttribute('aria-selected',String(active));
+        tab.tabIndex=active?0:-1;
+        sheet.querySelector('#'+tab.getAttribute('aria-controls')).hidden=!active;
+      });
+    }
+    tabs.forEach(function(tab,index){
+      tab.addEventListener('click',function(){select(tab);});
+      tab.addEventListener('keydown',function(event){
+        var next={'ArrowLeft':(index+tabs.length-1)%tabs.length,'ArrowRight':(index+1)%tabs.length,Home:0,End:tabs.length-1}[event.key];
+        if(next==null)return;
+        event.preventDefault();
+        select(tabs[next]);
+        tabs[next].focus({preventScroll:true});
+      });
+    });
+    if(!('IntersectionObserver' in window)||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    var animations=[];
+    var watcher=new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        var bar=entry.target.querySelector('i');
+        if(!entry.isIntersecting||entry.intersectionRatio<.65||!bar?.animate||document.hidden)return;
+        watcher.unobserve(entry.target);
+        animations.push(bar.animate([{transform:'scaleX(.12)'},{transform:'scaleX(1)'}],
+          {duration:380,easing:'cubic-bezier(.2,.7,.3,1)'}));
+      });
+    },{root:drawer,rootMargin:'-35px 0px -8px',threshold:.65});
+    sheet.querySelectorAll('.wb-analysis-axis').forEach(function(bar){watcher.observe(bar);});
+    detailMotionCleanups.push(function(){
+      watcher.disconnect();
+      animations.forEach(function(animation){animation.cancel();});
+    });
+  }
   function showDetail(row){
     clearDetailMotion();
     state.detailOpen=true;
@@ -51142,10 +51326,7 @@ function bindFactors(){
       function escv(v){return esc(txt(v))}
       function num(v){return v==null||v===''||isNaN(Number(v))?null:Number(v)}
       function pct(v){var n=num(v);return n==null?'—':(n>0?'+':'')+n.toFixed(1)+'%'}
-      function signed(v){var n=num(v);return n==null?'—':(n>0?'+':'')+n.toFixed(1)}
-      function fact(label,v,cls){if(v==null||v==='')return '';return '<div class="wb-d-fact '+(cls||'')+'"><small>'+esc(label)+'</small><b>'+escv(v)+'</b></div>'}
       function section(title,sub,body,cls){return '<section class="wb-d-section '+(cls||'')+'"><div class="wb-d-section-head"><h4>'+esc(title)+'</h4>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</div>'+body+'</section>'}
-      function list(items){var a=Array.isArray(items)?items.filter(function(x){return x!=null&&String(x).trim()}).slice(0,10):[];return a.length?'<ul class="wb-d-list">'+a.map(function(x){return '<li>'+escv(x)+'</li>'}).join('')+'</ul>':''}
       var src=txt(row.source||'選股'),name=txt(row.name||row.code||'標的'),code=txt(row.code||'—');
       var score=num(row.score!=null?row.score:d.score),price=num(row.price!=null?row.price:d.price),ch=num(row.change_pct!=null?row.change_pct:d.change_pct);
       var isRadar=src==='雷達';
@@ -51179,42 +51360,10 @@ function bindFactors(){
       var validationMode=src==='黑馬'?'blackhorse':src==='雷達'?'radar':src==='轉折'?'turning':'';
       var validationHtml=validationMode?'<details class="wb-score-validation" id="wbScoreValidation"><summary><span><b>分數 × 歷史股價表現</b><small>用實際歷史推薦測試這套分數</small></span><em>展開驗證</em></summary><div class="wb-score-validation-body"><div class="wb-sv-loading">點開後才計算，避免拖慢選股台。</div></div></details>':'';
 
-      /* 5. Why selected / decision basis */
-      var reasons=Array.isArray(d.reasons)?d.reasons:(Array.isArray(row.reasons)?row.reasons:[]);
-      var reasonParts=[];
-      if(d.val_desc)reasonParts.push('估值：'+d.val_desc);
-      if(d.mom_desc)reasonParts.push('產業動能：'+d.mom_desc);
-      if(d.signal)reasonParts.push('訊號：'+d.signal);
-      if(row.signal)reasonParts.push('訊號：'+row.signal);
-      var why=list(reasonParts.concat(reasons));
-      var whyHtml=why?section('為什麼進入／出現在這裡','只整理已保存的判斷依據',why):'';
-
-      /* 6. Fundamentals */
-      var fundamentalFacts='';
-      [['最新營收 YoY',d.revenue_yoy!=null?d.revenue_yoy:(row.revenue_yoy!=null?row.revenue_yoy:null)],['累計營收 YoY',d.cum_yoy!=null?d.cum_yoy:row.cum_yoy],['PE',d.pe!=null?d.pe:row.pe],['PEG',d.peg!=null?d.peg:row.peg],['殖利率',d.yield!=null?d.yield:row.yield],['PB',d.pb!=null?d.pb:row.pb],['成交金額',d.turnover!=null?d.turnover:row.turnover]].forEach(function(x){if(x[1]!=null&&x[1]!=='')fundamentalFacts+=fact(x[0],x[1]);});
-       if(src==='持股'){var holdingFacts='';[['持有股數',d.position_shares],['平均成本',d.average_cost],['評分日期',d.source_date],['自選股綜合分數',d.score],['營收評分',d.revenue],['估值評分',d.valuation],['位階評分',d.position],['籌碼評分',d.chip],['快照價格',d.snapshot_price],['支撐',d.support],['壓力',d.resistance]].forEach(function(x){if(x[1]!=null&&x[1]!=='')holdingFacts+=fact(x[0],x[1]);});if(holdingFacts)fundamentalFacts=holdingFacts;}
-       var fundamentalHtml=fundamentalFacts?section(src==='持股'?'持股與自選股評分':'基本面',src==='持股'?'分數來自已保存的自選股評分快照；沒有快照不自行補算':'只顯示目前快照已有的欄位','<div class="wb-d-facts wb-d-facts-compact">'+fundamentalFacts+'</div>'):'';
-
-      /* 7. Chips */
-      var chipFacts='';
-      [['法人近十日',row.institutional_lots!=null?row.institutional_lots:d.institutional_lots],['外資',d.foreign_lots],['投信',d.trust_lots],['法人金額',d.institutional_amount],['方向變化',d.direction_change],['快照價格',d.snapshot_price]].forEach(function(x){if(x[1]!=null&&x[1]!=='')chipFacts+=fact(x[0],x[1]);});
-      if(d.consensus)chipFacts+=fact('法人共識',d.consensus);
-      var chipHtml=chipFacts?section('籌碼變化','法人資料依已保存快照整理','<div class="wb-d-facts wb-d-facts-compact">'+chipFacts+'</div>'):'';
-
-      /* 8. Price position */
-      var posFacts='';
-      [['目前價格',price],['今日漲跌',pct(ch)],['距離近期高點',d.high_distance_pct!=null?d.high_distance_pct:(row.high_distance_pct!=null?row.high_distance_pct:null)],['支撐',d.support],['壓力',d.resistance],['量能倍率',d.vol_ratio],['成交量',d.volume]].forEach(function(x){if(x[1]!=null&&x[1]!=='')posFacts+=fact(x[0],x[1]);});
-      var posHtml=posFacts?section('股價位置','幫你把分數與價格位置放在一起看','<div class="wb-d-facts wb-d-facts-compact">'+posFacts+'</div>'):'';
-
-      /* Data explanation */
-      var explain=[];
-      function ex(title,v){if(v==null||v==='')return;explain.push('<div class="wb-d-explain-item"><b>'+esc(title)+'</b><p>'+escv(v)+'</p></div>')}
-      ex('資料日期',d.source_date);ex('估值說明',d.val_desc);ex('產業動能說明',d.mom_desc);ex('分數組成',d.score_breakdown);ex('資料完整度',d.data_quality);ex('資料原則','只使用目前已保存的原始資料；沒有保存的欄位不自行推測。');
-      var explainHtml=section('資料說明','這些內容來自目前保存快照',explain.length?'<div class="wb-d-explain">'+explain.join('')+'</div>':'<p class="wb-d-note">目前沒有額外文字說明。</p>');
-
-      host.innerHTML='<div class="wb-d-container">'+hero+changeHtml+factorHtml+whyHtml+fundamentalHtml+chipHtml+posHtml+explainHtml+validationHtml+'</div>';
-      if(typeof appendChipSection==='function')appendChipSection(row);
+      host.innerHTML='<div class="wb-d-container">'+hero+changeHtml+factorHtml+detailAnalysis(row,d,validationHtml)+'</div>';
+      appendChipSection(row,host.querySelector('#wb-analysis-institutional'));
       bindScoreValidation(validationMode,row);
+      bindDetailAnalysis(host,dr);
       /* 內容完成後再保證詳細頁仍在頂端。 */
       dr.scrollTop=0;
       host.scrollTop=0;
@@ -51289,12 +51438,11 @@ function bindFactors(){
       }).catch(function(e){box.dataset.loaded='';body.innerHTML='<div class="wb-sv-note">分數驗證載入失敗：'+esc(e&&e.message?e.message:e)+'</div>';});
     });
   }
-  function appendChipSection(row){
-    if(!row||!row.code||row.source==='ETF')return;
-    var host=document.getElementById('wb-detail');if(!host)return;
+  function appendChipSection(row,host){
+    if(!row||!row.code||row.source==='ETF'||!host)return;
     var box=document.createElement('details');
     box.className='wb-chip-dist';
-    box.innerHTML='<summary>套牢籌碼分布　<small>點開後載入</small></summary><div class="wb-chip-dist-body"><span class="wb-chip-dist-hint">以近三個月日K估算，展開才計算。</span></div>';
+    box.innerHTML='<summary>套牢籌碼分布 <small>近三個月</small></summary><div class="wb-chip-dist-body"></div>';
     host.appendChild(box);
     box.addEventListener('toggle',function(){
       if(!box.open||box.dataset.loaded)return;
