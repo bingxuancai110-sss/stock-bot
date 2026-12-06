@@ -42,6 +42,17 @@
       direction.textContent = asc ? '低到高' : '高到低';
       filter(rootFor(direction));
     }
+    const allocation = event.target.closest('[data-etf-allocation]');
+    if (allocation) {
+      const root = rootFor(allocation);
+      root.querySelectorAll('[data-etf-allocation]').forEach(button => {
+        button.setAttribute('aria-pressed', button === allocation);
+      });
+      root.querySelectorAll('[data-etf-allocation-view]').forEach(view => {
+        view.hidden = view.dataset.etfAllocationView !== allocation.dataset.etfAllocation;
+      });
+      return;
+    }
     const tab = event.target.closest('[data-etf-tab]');
     if (!tab) return;
     const root = rootFor(tab);

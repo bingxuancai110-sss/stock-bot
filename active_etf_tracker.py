@@ -369,7 +369,7 @@ def allocation(values, caption):
         end = min(100, start + weight)
         color = COLORS[i]
         stops.append(f"{color} {start:.3f}% {end:.3f}%")
-        legend.append(f'<li><i style="background:{color}"></i>{e(label)} {weight:.2f}%</li>')
+        legend.append(f'<li><i style="background:{color}"></i><span>{e(label)}</span><b>{weight:.2f}%</b></li>')
         start = end
     return (f'<div class="etf-allocation"><div class="etf-ring" aria-hidden="true" '
             f'style="background:conic-gradient({",".join(stops)})"><span>{e(caption)}</span></div>'
@@ -458,13 +458,34 @@ def render_detail(code, data, holdings, distributions, today, industry=None):
             for item in holdings_rows:
                 sector = industry(item["code"]) or "未分類"
                 sectors[sector] = sectors.get(sector, 0) + item["weight"]
-        sector_html = (f'<details><summary>查看產業分布</summary>{allocation(list(sectors.items()), "產業")}</details>'
-                       if sectors else "")
-        rows = [f'<tr><th>{e(x["name"])}<small>{e(x["code"])}</small></th>'
-                f'<td>{format_value(x["shares"]/1000,1)}</td><td>{format_value(x["value"],0)}<small>{e(x["currency"])}</small></td>'
-                f'<td>{format_value(x["weight"])}%</td></tr>' for x in holdings_rows]
-        panel("holdings", f'<p class="etf-caption">持股揭露 {e(current["day"])} · <a href="{e(current["source"])}">投信原始公告</a></p>' +
-              allocation_html + sector_html + table(("成分股", "張數", "持有市值", "權重"), rows))
+        sector_html = allocation(list(sectors.items()), "產業分布") if sectors.keys() - {"未分類"} else ""
+        controls = ""
+        if sector_html:
+            controls = (
+                '<div class="etf-allocation-switch" role="group" aria-label="配置圖分類">'
+                '<button type="button" data-etf-allocation="holdings" aria-pressed="true">成分股</button>'
+                '<button type="button" data-etf-allocation="sectors" aria-pressed="false">產業分布</button></div>'
+            )
+        chart_html = (
+            f'<div data-etf-allocation-view="holdings">{allocation_html}</div>'
+            + (f'<div data-etf-allocation-view="sectors" hidden>{sector_html}</div>' if sector_html else "")
+        )
+        rows = []
+        for item in holdings_rows:
+            lots = format_value(item["shares"] / 1000, 3).rstrip("0").rstrip(".")
+            weight = item["weight"]
+            rows.append(
+                f'<tr><th scope="row">{e(item["name"])}<small>{e(item["code"])}</small></th><td>{lots}</td>'
+                f'<td class="etf-weight"><b>{weight:.2f}%</b>'
+                f'<span class="etf-weight-track" aria-hidden="true"><i style="width:{min(weight, 100):.2f}%"></i></span></td>'
+                '<td class="etf-cost" aria-label="持有成本尚未提供">—</td></tr>'
+            )
+        panel("holdings",
+              '<section class="etf-composition"><div class="etf-section-heading"><div><h3>持股配置</h3>'
+              f'<p>投信揭露 <time datetime="{e(current["day"])}">{e(current["day"])}</time></p></div>'
+              f'<a href="{e(current["source"])}">原始公告 ↗</a></div>{controls}{chart_html}</section>'
+              f'<div class="etf-section-heading etf-holdings-heading"><h3>成分股明細</h3><span>{len(rows)} 檔</span></div>'
+              '<div class="etf-holdings-table">' + table(("成分股", "張數", "權重", "持有成本"), rows) + '</div>')
     else:
         panel("holdings", '<p>這檔 ETF 的投信持股資料尚未接入或尚未揭露。</p>')
     distributions = distributions or {}
@@ -494,6 +515,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None):
     else:
         panel("nav", '<p>目前沒有可配對的同日收盤與淨值。</p>')
     subtitle = " · ".join(filter(None, (p.get("market"), p.get("kind"), p.get("manager"))))
-    return (f'<section class="active-etf"><a class="active-etf-back" data-app-nav="1" href="{url()}">‹ 主動 ETF 清單</a>'
-            f'<header class="active-etf-head"><div><small>{e(code)} · {e(subtitle)}</small><h2>{e(p["name"])}</h2></div></header>'
+    return (f'<section class="active-etf active-etf-detail"><a class="active-etf-back" data-app-nav="1" href="{url()}">‹ 主動 ETF 清單</a>'
+            f'<header class="active-etf-head"><div><small>{e(code)} · {e(subtitle)}</small><h2>{e(p["name"])}</h2></div>'
+            f'<div class="etf-header-quote"><b>{format_value(q.get("close"))}</b><small>{signed(q.get("pct"))}</small></div></header>'
             f'<nav class="active-etf-panels" aria-label="ETF 明細">{buttons}</nav>{"".join(panels)}</section>')

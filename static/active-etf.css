@@ -33,3 +33,152 @@
 
 #stockbot-app .app-bottom-nav a[data-app-nav-key="active_etf"] span{font-size:.58rem!important;white-space:nowrap}
 .etf-daily-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+#stockbot-app #app-page-content .active-etf-detail .active-etf-head {
+  background: #173642;
+  min-height: 84px;
+}
+#stockbot-app #app-page-content .etf-header-quote {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#stockbot-app #app-page-content .etf-header-quote .up {
+  color: #ffaaa4 !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+#stockbot-app #app-page-content .etf-header-quote .down {
+  color: #87ddc3 !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+#stockbot-app #app-page-content .active-etf-panels {
+  gap: 3px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--ui-surface-soft, #edf2f5);
+}
+#stockbot-app #app-page-content .active-etf-panels button {
+  flex: 1 0 auto;
+  min-height: 42px;
+  margin: 0;
+  padding: 5px 8px;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+}
+#stockbot-app #app-page-content .active-etf-panels button[aria-pressed="true"],
+#stockbot-app #app-page-content .etf-allocation-switch button[aria-pressed="true"] {
+  background: #dceaf1 !important;
+  border: 1px solid #8facbd !important;
+  color: #244b65 !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+.etf-composition {
+  border: 1px solid var(--ui-line, #d3dee5);
+  border-radius: 16px;
+  background: var(--ui-surface, #fff);
+  padding: 14px 12px 4px;
+}
+.etf-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#stockbot-app #app-page-content .etf-section-heading h3 {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--ui-ink, #172c3a) !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+.etf-section-heading :is(p,a,span) {
+  margin: 4px 0 0;
+  font-size: .73rem;
+  color: var(--ui-muted, #536975);
+}
+.etf-section-heading a {white-space: nowrap;}
+.etf-holdings-heading {margin: 17px 2px 8px;}
+.etf-allocation-switch {
+  display: flex;
+  width: fit-content;
+  gap: 4px;
+  margin-top: 10px;
+}
+#stockbot-app #app-page-content .etf-allocation-switch button {
+  background: var(--ui-surface-soft, #edf2f5) !important;
+  color: var(--ui-ink, #172c3a) !important;
+  -webkit-text-fill-color: currentColor !important;
+  border: 1px solid transparent !important;
+  border-radius: 9px;
+  min-height: 44px;
+  padding: 4px 10px;
+  font-size: .74rem;
+}
+.etf-composition .etf-allocation {
+  display: grid;
+  grid-template-columns: minmax(78px, .72fr) minmax(0, 1.28fr);
+  gap: 9px 16px;
+  max-width: 470px;
+  margin: 0 auto;
+  padding: 12px 0;
+}
+.etf-composition .etf-ring {
+  width: min(100%, 140px);
+  height: auto;
+  aspect-ratio: 1;
+  justify-self: center;
+}
+.etf-composition .etf-ring span {
+  font-size: .66rem;
+  text-align: center;
+  line-height: 1.15;
+}
+.etf-composition .etf-legend li {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
+  gap: 3px 6px;
+  align-items: center;
+  padding: 3px 0;
+  font-variant-numeric: tabular-nums;
+}
+.etf-composition .etf-legend li span {overflow-wrap: anywhere;}
+.etf-composition .etf-legend b {white-space: nowrap;}
+#stockbot-app #app-page-content .etf-holdings-table table {
+  table-layout: fixed;
+  width: 100%;
+}
+#stockbot-app #app-page-content .etf-holdings-table :is(th,td) {
+  padding: 9px 6px;
+  line-height: 1.35;
+  background: transparent;
+}
+#stockbot-app #app-page-content .etf-holdings-table thead th {
+  background: var(--ui-surface-soft, #edf2f5);
+  text-align: right;
+}
+#stockbot-app #app-page-content .etf-holdings-table th:first-child {
+  width: 35%;
+  text-align: left;
+  padding-left: 10px;
+  overflow-wrap: anywhere;
+}
+.etf-holdings-table th:nth-child(2) {width: 23%;}
+.etf-holdings-table th:nth-child(3) {width: 21%;}
+.etf-holdings-table th:last-child {width: 21%;}
+.etf-weight-track {
+  display: block;
+  width: min(100%, 48px);
+  height: 3px;
+  margin: 4px 0 0 auto;
+  border-radius: 5px;
+  background: var(--ui-line, #d3dee5);
+}
+.etf-weight-track i {display: block; height: 100%; border-radius: inherit; background: #28798a;}
+#stockbot-app #app-page-content .etf-holdings-table td.etf-cost {
+  color: var(--ui-muted, #536975);
+}
+@media (max-width: 390px) {
+  #stockbot-app #app-page-content .active-etf-panels button {padding-inline: 5px;}
+  #stockbot-app #app-page-content .etf-holdings-table :is(th,td) {padding-inline: 4px;}
+  .etf-composition .etf-allocation {gap: 8px;}
+  .etf-composition .etf-legend li {font-size: .71rem;}
+}
