@@ -300,7 +300,7 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None,
     )
     return f'''<style>{CENTER_CSS}</style><section class="notice-center" aria-label="通知台" data-notice-ids="{notification_ids(events)}">
       <div class="notice-center-head">
-      <a class="notice-home-link" data-app-nav="1" href="/web/portfolio"><span aria-hidden="true">‹</span> 返回首頁</a>
+      <a class="notice-home-link" data-app-nav="1" href="/web/portfolio"><span aria-hidden="true">‹</span> <b data-notice-return-label>返回首頁</b></a>
       <div class="notice-tools"><button type="button" class="notice-mark-all" hidden>全部已讀</button>
       <a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1">↻ 重新整理</a></div></div>
       <div class="notice-period"><strong>最近 14 天</strong><small data-notice-count aria-live="polite">本分類 {counts.get(category, 0)} 筆</small>
@@ -701,7 +701,7 @@ html body#stockbot-app:has(#app-page-content .notice-center) :is(#page-nav-loade
   align-items:center;box-sizing:border-box;font-size:.86rem;border:1px solid var(--ui-line,#d3dee5);border-radius:12px;
   background:var(--ui-surface,#fff);text-decoration:none}
 .notice-center .notice-home-link{gap:6px;white-space:nowrap;color:#244b65;background:#e4eef5;border-color:#9bb6c9}
-.notice-home-link span{font-size:1.18rem;line-height:1}
+.notice-home-link [aria-hidden]{font-size:1.18rem;line-height:1}
 .notice-center-tabs a[data-notice-tab]{position:relative}
 .notice-center-tabs a[data-unread=true]::before{content:"";position:absolute;top:7px;right:6px;width:6px;height:6px;
   border-radius:50%;background:#d02139}

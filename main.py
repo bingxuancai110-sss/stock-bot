@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-detail-notice-motion"
+UI_BUILD = "v3-notice-return"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -28868,7 +28868,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/ui-feedback.js?v=20261203-2"></script>
 <script defer src="/static/app-experience.js?v=20261202-2"></script>
 <script defer src="/static/dashboard-motion.js?v=1"></script>
-<script defer src="/static/notification-center.js?v=7"></script>
+<script defer src="/static/notification-center.js?v=8"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
@@ -29132,7 +29132,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   var appNavKey = null;
   var appNavSeq = 0;
   var appNavController = null;
-  var homeBehindNotices = null;
+  var pageBehindNotices = null;
   var preloadedPages = new Map(), preloadAttempted = new Set();
   var preloadView = location.pathname;
   var preloadedData = new Map();
@@ -29225,7 +29225,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }});
   }};
   function upgradePreviewFragment(pathname, search) {{
-    if (homeBehindNotices) return;
+    if (pageBehindNotices) return;
     // The staged document already owns its detail request, including retries.
     if (appContent.querySelector('#detail-status')) return;
     // 片段導覽沒有「先給預覽、再補完整」的機制——拿到什麼就顯示什麼。
@@ -29256,8 +29256,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         }})
         .then(function (html) {{
           if (!previewIsCurrent() || html.indexOf('AUTH_EXPIRED') >= 0) return;
-          var host = homeBehindNotices && homeBehindNotices.content.contains(preview)
-            ? homeBehindNotices.content : appContent;
+          var host = pageBehindNotices && pageBehindNotices.content.contains(preview)
+            ? pageBehindNotices.content : appContent;
           if (host === appContent) document.dispatchEvent(new CustomEvent('stockbot:pageleaving'));
           host.innerHTML = html;
           executeFragmentScripts(host);
@@ -29297,8 +29297,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   function setAppNavState(path) {{
     var key = appRouteKeys[path] || '';
     var links = Array.from(document.querySelectorAll('[data-app-nav-key]'));
-    var selectedKey = path === '/web/notifications' ? 'portfolio' :
-      (key ? (links.some(function(link) {{ return link.dataset.appNavKey === key; }}) ? key : 'more') : '');
+    var selectedKey = path === '/web/notifications'
+      ? (appRouteKeys[noticeReturnUrl()?.pathname] || 'portfolio') : key;
+    if (selectedKey && !links.some(function(link) {{ return link.dataset.appNavKey === selectedKey; }})) selectedKey = 'more';
     document.body.dataset.appView = key || 'page';
     function select(link, active) {{
       link.classList.toggle('on', active);
@@ -29498,12 +29499,32 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   }});
   window.addEventListener('pagehide', resetPagePreloads);
 
-  function restoreHomeFromNotices(target, pushState) {{
-    var saved = homeBehindNotices;
-    if (!saved || target.pathname !== '/web/portfolio') return false;
-    var token = target.searchParams.get('t');
-    if (token && token !== new URL(saved.url).searchParams.get('t')) return false;
-    if (pushState && history.state && history.state.stockbotHomeNotices) {{
+  function noticeReturnUrl() {{
+    var value = pageBehindNotices?.url || history.state?.stockbotNoticeReturn;
+    if (!value) return null;
+    try {{
+      var url = new URL(value, location.origin);
+      return url.origin === location.origin && url.pathname.startsWith('/web/') &&
+        url.pathname !== '/web/notifications' ? url : null;
+    }} catch (ignore) {{ return null; }}
+  }}
+
+  function syncNoticeReturnLink() {{
+    var link = appContent?.querySelector('.notice-home-link');
+    var url = noticeReturnUrl();
+    if (!link || !url) return;
+    link.href = url.href;
+    var label = link.querySelector('[data-notice-return-label]');
+    if (label) label.textContent = appTitles[url.pathname] ? '返回' + appTitles[url.pathname] : '返回上一頁';
+  }}
+  document.addEventListener('DOMContentLoaded', syncNoticeReturnLink, {{once:true}});
+
+  function restorePageFromNotices(target, pushState) {{
+    var saved = pageBehindNotices;
+    if (!saved) return false;
+    var url = new URL(saved.url, location.origin);
+    if (appViewKey(target.href) !== appViewKey(url.href) || target.hash !== url.hash) return false;
+    if (pushState && history.state?.stockbotNoticeReturn) {{
       if (!saved.returning) {{
         saved.returning = true;
         history.back();
@@ -29511,7 +29532,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       return true;
     }}
     cancelAppPageRequest();
-    homeBehindNotices = null;
+    pageBehindNotices = null;
     if (saved.panel && saved.panel.animate && !prefersReducedMotion()) {{
       var bounds = saved.panel.getBoundingClientRect();
       var overlay = document.createElement('div');
@@ -29530,8 +29551,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if (pushState) history.replaceState({{stockbotApp:true}}, '', saved.url);
     appCurrentViewKey = appViewKey(target.href);
     setAppNavState(target.pathname);
-    document.dispatchEvent(new CustomEvent('stockbot:pagecontentready'));
+    window.StockBotExperience?.sync();
+    document.dispatchEvent(new CustomEvent('stockbot:noticesclosed'));
     window.scrollTo({{top:saved.scrollY, behavior:'instant'}});
+    requestAnimationFrame(function() {{
+      if (!appNavBusy && location.href === target.href && appCurrentViewKey === appViewKey(target.href))
+        window.scrollTo({{top:saved.scrollY, behavior:'instant'}});
+    }});
+    schedulePagePreload();
     return true;
   }}
 
@@ -29540,7 +29567,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var target = new URL(rawHref, window.location.href);
     var key = appViewKey(target.href);
     var sameOrigin = target.origin === location.origin;
-    if (sameOrigin && restoreHomeFromNotices(target, pushState)) return;
+    if (sameOrigin && restorePageFromNotices(target, pushState)) return;
     if (pushState && sameOrigin && appNavBusy && appNavKey === key) return;
     var savedPage = sameOrigin && preloadedPages.get(key);
     var warmFragment = savedPage && savedPage.expiresAt > performance.now() ? savedPage.fragment : '';
@@ -29555,7 +29582,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       preloadJob.interrupted = true;
       preloadJob.controller.abort();
     }}
-    if (window.StockBotUI && !homeBehindNotices) window.StockBotUI.captureView(appCurrentViewKey);
+    if (window.StockBotUI && !pageBehindNotices) window.StockBotUI.captureView(appCurrentViewKey);
     if (!appRouteKeys[target.pathname]) {{
       if (appNavBusy) cancelAppPageRequest();
       var fullRouteTitle = appTitles[target.pathname] || '頁面';
@@ -29642,24 +29669,25 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + 30000}});
           preloadAttempted.add(key);
         }}
-        var fromHome = appCurrentViewKey.split('?')[0] === '/web/portfolio';
         var notices = target.pathname === '/web/notifications';
         var fragmentHost = appContent;
         var noticeEntering = notices && appCurrentViewKey.split('?')[0] !== '/web/notifications';
-        if (notices && (fromHome || homeBehindNotices)) {{
-          if (!homeBehindNotices) {{
-            var home = document.createElement('div');
-            home.hidden = true;
-            homeBehindNotices = {{content:home, url:new URL(appCurrentViewKey, location.href).href,
-              scrollY:window.scrollY}};
-            home.append(...appContent.childNodes);
-            var panel = document.createElement('div');
-            appContent.append(home, panel);
-            homeBehindNotices.panel = panel;
-          }}
-          fragmentHost = homeBehindNotices.panel;
+        var previousNoticeReturn = !noticeEntering && notices ? noticeReturnUrl() : null;
+        var priorPage = pushState ? new URL(location.href) : noticeReturnUrl();
+        if (noticeEntering && priorPage && (pushState || appViewKey(priorPage.href) === appCurrentViewKey)) {{
+          var parked = document.createElement('div');
+          parked.hidden = true;
+          parked.inert = true;
+          var panel = document.createElement('div');
+          pageBehindNotices = {{content:parked, panel:panel,
+            url:priorPage.pathname + priorPage.search + priorPage.hash, scrollY:window.scrollY}};
+          parked.append(...appContent.childNodes);
+          appContent.append(parked, panel);
+        }}
+        if (notices && pageBehindNotices) {{
+          fragmentHost = pageBehindNotices.panel;
         }} else {{
-          homeBehindNotices = null;
+          pageBehindNotices = null;
           document.dispatchEvent(new CustomEvent('stockbot:pageleaving'));
         }}
         fragmentHost.innerHTML = fragment;
@@ -29669,12 +29697,15 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         hideLocalPageLoading();
         target.searchParams.delete('fragment');
         if (pushState) {{
-          var state = {{stockbotApp:true, scrollY:0, stockbotHomeNotices:!!homeBehindNotices}};
-          var method = homeBehindNotices && !fromHome ? 'replaceState' : 'pushState';
+          var state = {{stockbotApp:true, scrollY:0}};
+          if (notices && pageBehindNotices) state.stockbotNoticeReturn = pageBehindNotices.url;
+          else if (previousNoticeReturn) state.stockbotNoticeReturn = previousNoticeReturn.pathname + previousNoticeReturn.search + previousNoticeReturn.hash;
+          var method = notices && !noticeEntering ? 'replaceState' : 'pushState';
           history[method](state, '', target.pathname + target.search);
         }}
         appCurrentViewKey = appViewKey(target.href);
         setAppNavState(target.pathname);
+        if (notices) syncNoticeReturnLink();
         appContent.dataset.appTabDirection = tabDirection;
         executeFragmentScripts(fragmentHost);
         if (target.pathname !== '/web/portfolio') {{
@@ -29690,14 +29721,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         appNavBusy = false;
         appContent.removeAttribute('aria-busy');
         appContent.classList.remove('app-page-loading');
-        document.dispatchEvent(new CustomEvent('stockbot:pagecontentready'));
+        document.dispatchEvent(new CustomEvent(notices && pageBehindNotices ? 'stockbot:noticesready' : 'stockbot:pagecontentready'));
         if (window.StockBotUI) {{ window.StockBotUI.routeEnd(true); window.StockBotUI.scan(); }}
         try {{
           var navElapsed = Math.round((performance.now() - navStartedAt) * 10) / 10;
           console.info('[台股 BOT] 頁面切換完成', target.pathname, navElapsed + 'ms');
         }} catch (ignore) {{}}
         // Restore only after the actual fragment and its controls are ready.
-        var restoredScroll = window.StockBotUI && !homeBehindNotices ? window.StockBotUI.restoreView(appCurrentViewKey) : 0;
+        var restoredScroll = window.StockBotUI && !pageBehindNotices ? window.StockBotUI.restoreView(appCurrentViewKey) : 0;
         window.scrollTo({{top:restoredScroll, behavior:'instant'}});
         if (noticeEntering && fragmentHost.animate && !prefersReducedMotion()) {{
           fragmentHost.animate([{{transform:'translateX(76px)',opacity:.30}},{{transform:'translateX(0)',opacity:1}}],
@@ -29783,6 +29814,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var appLink = e.target.closest ? e.target.closest('a[data-app-nav="1"]') : null;
     if (!appLink || appLink.target === '_blank' || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    if (appLink.matches('.notice-home-link') && history.state?.stockbotNoticeReturn && noticeReturnUrl()) {{
+      if (!pageBehindNotices || !pageBehindNotices.returning) {{
+        if (pageBehindNotices) pageBehindNotices.returning = true;
+        history.back();
+      }}
+      return;
+    }}
     if (appContent && appLink.closest('.app-bottom-nav') && appLink.matches('[aria-current="page"]') &&
         appLink.pathname === location.pathname && appLink.pathname === appCurrentViewKey.split('?')[0]) {{
       if (appNavBusy) cancelAppPageRequest();
@@ -29792,6 +29830,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     switchAppPage(appLink.href, true);
   }}, true);
   window.addEventListener('popstate', function() {{
+    if (restorePageFromNotices(new URL(location.href), false)) return;
     if (appRouteKeys[window.location.pathname]) {{
       switchAppPage(window.location.href, false);
     }}

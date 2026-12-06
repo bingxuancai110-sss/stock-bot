@@ -136,10 +136,13 @@
 
   document.addEventListener('DOMContentLoaded', markOpened);
   document.addEventListener('stockbot:pagecontentready', markOpened);
-  document.addEventListener('stockbot:pageleaving', () => {
+  document.addEventListener('stockbot:noticesready', markOpened);
+  function closeNotices() {
     arrivalObserver?.disconnect();
     clearLeaderboardMotion();
-  });
+  }
+  document.addEventListener('stockbot:noticesclosed', closeNotices);
+  document.addEventListener('stockbot:pageleaving', closeNotices);
   window.addEventListener('pageshow', markOpened);
   window.addEventListener('storage', event => {
     if (event.key?.startsWith('stockbot-notices-seen:')) updateBell(latestIds);
