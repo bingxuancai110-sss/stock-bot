@@ -15,13 +15,18 @@ CATEGORIES = {
     "industry_map": ("產業地圖", "/web/industry-map"),
     "radar": ("雷達", "/web/workbench?tab=雷達"),
     "blackhorse": ("黑馬", "/web/workbench?tab=黑馬"),
-    "watchlist": ("自選股", "/web/watchlist"),
+    "leaderboard": ("排行榜", "/web/leaderboard"),
 }
 DAILY_CATEGORIES = {
     "market": ("market",),
     "radar": ("radar", "breakout"),
     "blackhorse": ("blackhorse",),
-    "watchlist": ("watchlist", "watchlist_position"),
+}
+LEADERBOARD_BOARDS = {
+    "short": ("短線", "近 30 天"),
+    "long": ("長線", "加入後累計"),
+    "season": ("賽季", "本季"),
+    "month": ("月榜", "本月"),
 }
 RADAR_PREFIX = "notification-center:radar:"
 BLACKHORSE_FACTORS = {
@@ -158,8 +163,67 @@ def save_events(connect, prefix, today, events):
         """, (prefix + today.isoformat(), today, json.dumps(events, ensure_ascii=False)))
 
 
+def _same_leaderboard_period(board, old_day, day):
+    if board == "month":
+        return (old_day.year, old_day.month) == (day.year, day.month)
+    if board == "season":
+        return (old_day.year, (old_day.month - 1) // 3) == (day.year, (day.month - 1) // 3)
+    return True
+
+
+def leaderboard_notices(rows, since):
+    """Group one member's published ranks by snapshot date. Compare within each board period."""
+    by_day = {}
+    previous = {}
+    for board, day, rank, return_pct in sorted(rows, key=lambda row: row[1]):
+        if board not in LEADERBOARD_BOARDS or not isinstance(rank, int) or rank < 1:
+            continue
+        earlier = previous.get(board)
+        previous[board] = (day, rank)
+        if day < since:
+            continue
+        same_period = earlier and _same_leaderboard_period(board, earlier[0], day)
+        old_rank = earlier[1] if same_period else None
+        if old_rank == rank:
+            continue
+        if old_rank is None:
+            status = "本期首次入榜" if earlier else "首次有排名"
+        elif old_rank > rank:
+            status = "升至第 1 名" if rank == 1 else "進入前三" if rank <= 3 < old_rank else ""
+        else:
+            status = ""
+        by_day.setdefault(day, {})[board] = {
+            "rank": rank, "old_rank": old_rank, "status": status,
+            "previous_day": str(earlier[0]) if same_period else "",
+            "return_pct": _number(return_pct),
+        }
+    return [(str(day), {"title": "我的排名變動", "leaderboard": changes})
+            for day, changes in sorted(by_day.items(), reverse=True)]
+
+
+def read_leaderboard_notices(cur, uid, since, today):
+    # At most 14 dates in the feed and one prior snapshot per board for comparison.
+    cur.execute("""
+        SELECT board.key, r.snapshot_date, r.rank, r.return_pct
+        FROM leaderboard_members m
+        CROSS JOIN unnest(%s::text[]) AS board(key)
+        CROSS JOIN LATERAL (
+            SELECT s.snapshot_date, s.rank, s.return_pct
+            FROM leaderboard_rank_snapshots s
+            WHERE s.board = board.key AND s.user_id = m.user_id
+              AND s.snapshot_date <= %s AND s.snapshot_date >= COALESCE(m.joined_on, DATE '1900-01-01')
+            ORDER BY s.snapshot_date DESC
+            LIMIT 15
+        ) r
+        WHERE m.user_id = %s
+    """, (list(LEADERBOARD_BOARDS), today, str(uid).strip()))
+    return leaderboard_notices(cur.fetchall(), since)
+
+
 def read_events(cur, category, uid, today):
     since = today - timedelta(days=13)
+    if category == "leaderboard":
+        return read_leaderboard_notices(cur, uid, since, today)
     if category == "industry_map":
         from industry_map_store import completed_closes
 
@@ -190,7 +254,7 @@ def read_events(cur, category, uid, today):
         WHERE snapshot_date BETWEEN %s AND %s AND category = ANY(%s)
           AND user_id IS NOT DISTINCT FROM %s
         ORDER BY snapshot_date DESC, id DESC LIMIT 120
-        """, (since, today, list(DAILY_CATEGORIES[category]), str(uid) if category == "watchlist" else None))
+        """, (since, today, list(DAILY_CATEGORIES[category]), None))
     events = []
     seen = set()
     for day, title, detail, observed_at, evidence, event_key, stocks in cur.fetchall():
@@ -452,15 +516,6 @@ def structured_notice(kind, event):
     elif kind == "radar" and event_key.startswith("breakout_") and isinstance(after, str):
         comparison.append(notice_comparison("雷達型態", before or "無型態", after, mode="text"))
         description = "上一批盤中快照 → 本批" if event.get("observed_at") else "前一交易日 → 本日"
-    elif kind == "watchlist" and isinstance(before, dict) and isinstance(after, dict):
-        fields = (("total", "綜合分數"),) if event_key.startswith("watch_score_") else (
-            ("support", "支撐"), ("resistance", "壓力"), ("position", "位階分數"))
-        for key, label in fields:
-            old, new = _number(before.get(key)), _number(after.get(key))
-            if old is not None and new is not None and old != new:
-                comparison.append(notice_comparison(label, old, new))
-        if comparison:
-            description = "前一交易日 → 本日"
     elif kind == "market":
         old, new = _number(before), _number(after)
         if old is not None and new is not None:
@@ -468,6 +523,35 @@ def structured_notice(kind, event):
                                                 direction=f"相差 {new - old:+.2f} 個百分點"))
             description = "前次快照 → 本次快照"
     return title, description, "".join(comparison)
+
+
+def render_leaderboard_notice(changes):
+    rows = []
+    for board, (label, window) in LEADERBOARD_BOARDS.items():
+        item = changes.get(board)
+        if not item:
+            continue
+        rank, old = item["rank"], item["old_rank"]
+        delta = old - rank if old is not None else 0
+        tone = "up" if delta > 0 else "down" if delta < 0 else "flat"
+        direction = f'{"上升" if delta > 0 else "下降"} {abs(delta)} 名' if delta else ""
+        status = " · ".join(part for part in (direction, item["status"]) if part)
+        previous = (f'<samp title="上次排名日期 {escape(item["previous_day"])}">#{old}</samp>'
+                    '<span aria-hidden="true">→</span>') if old is not None else ""
+        pct = item["return_pct"]
+        pct_tone = "up" if pct is not None and pct > 0 else "down" if pct is not None and pct < 0 else "flat"
+        result = f"{pct:+.2f}%" if pct is not None else "—"
+        rows.append(
+            f'<a class="notice-leaderboard-row" data-app-nav="1" href="/web/leaderboard?board={board}">'
+            f'<span class="notice-leaderboard-period"><strong>{label}</strong><small>{window}</small></span>'
+            f'<span class="notice-leaderboard-rank" data-tone="{tone}">'
+            f'<span>{previous}<strong aria-label="目前第 {rank} 名">#{rank}</strong></span>'
+            f'<small>{status}</small></span>'
+            f'<span class="notice-leaderboard-return"><small>期間報酬</small>'
+            f'<b class="notice-signed" data-tone="{pct_tone}">{result}</b></span>'
+            f'<span class="notice-leaderboard-chevron" aria-hidden="true">›</span></a>'
+        )
+    return '<div class="notice-leaderboard-rows">' + "".join(rows) + '</div>'
 
 
 def render_panel(category, events, labels, unavailable, page, visible, *, us_close=None):
@@ -499,10 +583,13 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
             detail += f'<div class="notice-changes">{comparison}</div>'
         if kind == "radar" and event.get("event_key") == "radar_entered":
             detail += radar_stock_rows(event)
-        elif kind in ("radar", "blackhorse", "watchlist"):
+        elif kind in ("radar", "blackhorse"):
             detail += event_stock_links(event)
         if kind == "blackhorse" and ("score" in event.get("changes", {})):
             detail += blackhorse_factor_notes(event["changes"]["score"])
+        if kind == "leaderboard":
+            stamp = '<small>已保存排名</small>'
+            detail = render_leaderboard_notice(event["leaderboard"])
         rotation = event.get("rotation") if kind == "industry_map" else None
         if rotation:
             title = "收盤概念股輪動"
@@ -523,13 +610,14 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         missing = "、".join(labels[key] for key in relevant_errors)
         notes.append(f'{missing}暫時讀取失敗，可重新整理。')
     if not cards and not notes:
-        notes.append('這個分類最近 14 天沒有紀錄。')
+        notes.append("最近 14 天沒有已保存的名次變動。首次入榜後，變動會顯示在這裡。"
+                     if category == "leaderboard" else "這個分類最近 14 天沒有紀錄。")
     status = "".join(f'<p class="notice-center-empty" role="status">{escape(note)}</p>' for note in notes)
     source_link = ""
     if category != "all" and not (category == "industry_map" and any(
             event.get("rotation") for _, _, event in events[page_start:page_start + page_size])):
         label, source = CATEGORIES[category]
-        source_link = f'<a class="notice-chart-link" href="{source}">開啟{label} ›</a>'
+        source_link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
     pagination = ""
     if pages > 1:
         links = []
@@ -671,7 +759,28 @@ html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab]:
 .notice-card-meta b{font-size:.78rem;padding:3px 8px;border-radius:7px;background:#edf2f8;color:#295874}
 article[data-kind=radar] .notice-card-meta b{background:#e8f2f0;color:#246459}
 article[data-kind=blackhorse] .notice-card-meta b{background:#fbf0df;color:#805018}
-article[data-kind=watchlist] .notice-card-meta b{background:#f0eafa;color:#62428a}
+article[data-kind=leaderboard] .notice-card-meta b{background:#f5ecd4;color:#795515}
+.notice-center article[data-kind=leaderboard] .notice-leaderboard-rows{margin-top:12px;border-top:1px solid var(--ui-line,#d3dee5)}
+.notice-center article[data-kind=leaderboard] a.notice-leaderboard-row{
+  display:grid;grid-template-columns:minmax(48px,1fr) minmax(76px,1.35fr) auto 8px;
+  align-items:center;gap:6px;padding:9px 0;min-height:56px;border-bottom:1px solid var(--ui-line,#d3dee5);
+  font-variant-numeric:tabular-nums;text-decoration:none;color:inherit}
+.notice-center article[data-kind=leaderboard] a.notice-leaderboard-row:last-child{border-bottom:0}
+.notice-center article[data-kind=leaderboard] a.notice-leaderboard-row:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.notice-center article[data-kind=leaderboard] a.notice-leaderboard-row:active{background:var(--ui-surface-soft,#edf2f8)}
+.notice-center .notice-leaderboard-row small{display:block;font-size:.69rem;font-weight:600;line-height:1.35}
+.notice-center .notice-leaderboard-period>strong{font-size:.88rem}
+.notice-center .notice-leaderboard-rank>span{display:flex;align-items:baseline;gap:4px;white-space:nowrap}
+.notice-center .notice-leaderboard-rank>span>strong{font-size:1.10rem}
+.notice-center .notice-leaderboard-rank samp,.notice-center .notice-leaderboard-rank>span>span{font:inherit;font-size:.75rem;color:var(--ui-muted,#556d7e)}
+.notice-center .notice-leaderboard-rank[data-tone=up] :is(strong,small){color:#aa3430}
+.notice-center .notice-leaderboard-rank[data-tone=down] :is(strong,small){color:#167361}
+.notice-center .notice-leaderboard-return{text-align:right;white-space:nowrap}
+.notice-center .notice-leaderboard-chevron{color:var(--ui-muted,#556d7e)}
+@media(max-width:360px){
+  .notice-center article[data-kind=leaderboard]{padding-inline:12px}
+  .notice-center article[data-kind=leaderboard] a.notice-leaderboard-row{grid-template-columns:minmax(42px,1fr) minmax(75px,1.25fr) auto 6px;gap:5px}
+}
 .notice-center dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0 2px}
 .notice-center dl div{background:var(--ui-page,#edf1f4);padding:6px;border-radius:8px}
 .notice-center dt{font-size:.72rem;color:var(--ui-muted,#556d7e)}

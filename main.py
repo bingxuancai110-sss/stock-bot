@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-workbench-factor-motion"
+UI_BUILD = "v3-leaderboard-notices"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -32486,6 +32486,8 @@ def web_home(uid):
 def web_notifications(uid):
     from notification_center import CATEGORIES, read_events, read_us_close, render_center
     category = request.args.get("kind", "all")
+    if category == "watchlist":
+        category = "leaderboard"
     if category != "all" and category not in CATEGORIES:
         category = "all"
     page = max(1, request.args.get("page", 1, type=int))
