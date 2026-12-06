@@ -214,53 +214,53 @@ def union_holdings(url, today):
     if not match:
         return None
     data = json.loads(unescape(match[1]))
-    assets = [item for item in data if item.get("AssetCode") == "ST" and isinstance(item.get("Details"), list)]
-    if not assets:
-        return None
-    dates = {day_text(a.get("EditDate")) for a in assets}
+    from etf_issuer_holdings import normalize
+
+    sections = {item.get("AssetCode"): item for item in data if item.get("Details")}
+    bond = "ST" not in sections and "BD" in sections
+    assets = sections.get("BD" if bond else "ST", {}).get("Details") or []
+    dates = {day_text(row.get("TranDate")) for row in assets}
     if len(dates) != 1:
         return None
     day = dates.pop()
     if not day or day > today:
         return None
-    rows = {}
-    for asset in assets:
-        for row in asset["Details"]:
-            code = str(row.get("DetailCode") or "").strip()
-            shares, weight = number(row.get("Share")), number(row.get("NavRate"))
-            if not code or shares is None or shares <= 0 or weight is None or weight < 0 or code in rows:
-                return None
-            rows[code] = {"code": code, "name": row.get("DetailName") or code,
-                          "shares": shares, "weight": weight, "value": number(row.get("Amount")),
-                          "currency": row.get("MoneyType") or ""}
-    if not rows or sum(row["weight"] for row in rows.values()) > 105:
-        return None
-    assets_value = next((number(item.get("Value")) for item in data
-                         if item.get("AssetCode") == "NAV" and item.get("MoneyType") == "NTD"
-                         and day_text(item.get("EditDate")) == day), None)
-    return {"day": day, "source": url, "rows": rows, "net_assets": assets_value}
+    assets_value = next((item.get("Value") for item in data if item.get("AssetCode") == "NAV"
+                         and item.get("MoneyType") == "NTD" and day_text(item.get("EditDate")) == day), None)
+    return normalize(url, day, ((r.get("DetailCode"), r.get("DetailName"), r.get("Share"), r.get("NavRate"))
+                                for r in assets), assets_value, unit="face_value" if bond else "shares")
 
 
-def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, links=None):
+def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, links=None, name=""):
+    from etf_issuer_holdings import fetch_issuer, has_reader, issuer_for
+
     key = f"active_etf_holdings:{code}"
+    old = (read_snapshot(key) or {}).get("payload") or {}
+    history = [item for item in old.get("history", [])
+               if "unit" in item or code in {"00981A", "00403A"}]
+    if not refresh or (name and not has_reader(name)):
+        return history
     with LOCK:
-        old = (read_snapshot(key) or {}).get("payload") or {}
-        history = old.get("history", [])
-        if not refresh or monotonic() - ISSUER_CACHE.get(code, -1e6) < 14400:
+        if monotonic() - ISSUER_CACHE.get(code, -1e6) < 14400:
             return history
         ISSUER_CACHE[code] = monotonic()
+
+    if not name or issuer_for(name) == "統一":
         links = links if links is not None else get_source(union_links, {}, "統一投信商品清單")
-        if code not in links:
-            return history
-        current = get_source(lambda: union_holdings(links[code], now.date().isoformat()), None, code)
-        if current:
-            updated = {item["day"]: item for item in history}
-            updated[current["day"]] = current
-            history = [updated[day] for day in sorted(updated)[-5:]]
-            if history != old.get("history"):
-                write_snapshot(key, {"history": history}, data_date=history[-1]["day"],
-                               source_meta={"url": links[code]})
+        current = (get_source(lambda: union_holdings(links[code], now.date().isoformat()), None, code)
+                   if code in links else None)
+    else:
+        current = get_source(lambda: fetch_issuer(code, name, now.date()), None, code)
+    if not current or current["day"] > now.date().isoformat():
         return history
+
+    updated = {item["day"]: item for item in history}
+    updated[current["day"]] = current
+    history = [updated[day] for day in sorted(updated)[-5:]]
+    if history != old.get("history"):
+        write_snapshot(key, {"history": history}, data_date=history[-1]["day"],
+                       source_meta={"url": history[-1]["source"]})
+    return history
 
 
 def holding_changes(previous, current):
@@ -272,7 +272,7 @@ def holding_changes(previous, current):
         if old_shares == new_shares:
             continue
         status = "新增" if not old_shares else "移除" if not new_shares else "加碼" if new_shares > old_shares else "減碼"
-        rows.append({"code": code, "name": (new or old)["name"], "status": status,
+        rows.append({"code": code, "display_code": (new or old).get("display_code", code), "name": (new or old)["name"], "status": status,
                      "delta": new_shares - old_shares,
                      "pct": (new_shares / old_shares - 1) * 100 if old_shares else None,
                      "weight": new.get("weight", 0), "weight_diff": new.get("weight", 0) - old.get("weight", 0)})
@@ -430,6 +430,8 @@ def chart(points):
 
 
 def render_detail(code, data, holdings, distributions, today, industry=None):
+    from etf_issuer_holdings import has_reader, issuer_url
+
     p = data["products"][code]
     q = data.get("quotes", {}).get(code, {})
     points = data.get("history", {}).get(code, [])
@@ -460,7 +462,14 @@ def render_detail(code, data, holdings, distributions, today, industry=None):
                  f'<a data-app-nav="1" href="{e(quote_link)}">開啟即時行情與 K 線 ›</a>')
     panel("overview", overview)
     old = holdings[-2] if len(holdings) >= 2 else None
+    bonded = bool(current and current.get("unit") == "face_value")
+    if old and old.get("unit", "shares") != current.get("unit", "shares"):
+        old = None
     changes = holding_changes(old, current) if old else []
+    quantity_scale = 1 if bonded else 1000
+    quantity_title = "面額" if bonded else "張數"
+    quantity_note = "持債面額" if bonded else "持股股數"
+    position_title = "債券成分" if bonded else "成分股"
     categories = (("新增", "new"), ("加碼", "increase"), ("減碼", "reduce"), ("移除", "exit"))
     counts = {label: 0 for label, _ in categories}
     for row in changes:
@@ -471,14 +480,14 @@ def render_detail(code, data, holdings, distributions, today, industry=None):
         for label, tone in categories
     )
     rows = [
-        f'<tr data-etf-change="{e(row["status"])}"><th scope="row">{e(row["name"])}<small>{e(row["code"])}</small></th>'
-        f'<td>{e(row["status"])}</td><td>{signed(row["delta"]/1000, "")}</td>'
+        f'<tr data-etf-change="{e(row["status"])}"><th scope="row">{e(row["name"])}<small>{e(row["display_code"])}</small></th>'
+        f'<td>{e(row["status"])}</td><td>{signed(row["delta"]/quantity_scale, "")}</td>'
         f'<td>{signed(row["pct"])}</td><td>{format_value(row["weight"])}%'
         f'<small>{signed(row["weight_diff"], " pp")}</small></td></tr>'
         for row in changes
     ]
     if not rows:
-        empty = "兩期揭露的持股股數相同。" if old else "尚未取得兩期持股揭露，異動數值暫留空。"
+        empty = f"兩期揭露的{quantity_note}相同。" if old else "尚未取得兩期投信揭露，異動數值暫留空。"
         rows.append(f'<tr><td class="etf-report-empty" colspan="5">{e(empty)}</td></tr>')
     disclosure = f'{old["day"]} → {current["day"]}' if old else current["day"] if current else "持股揭露待更新"
     aum = official_size if official_size is not None else nav.get("size")
@@ -491,11 +500,11 @@ def render_detail(code, data, holdings, distributions, today, industry=None):
           f'<p class="etf-caption">{price_note}</p><div class="etf-report-counters" role="group" aria-label="篩選異動類別">{counters}</div>'
           '<div class="etf-section-heading etf-holdings-heading"><h3>異動明細</h3>'
           f'<span>{f"共 {len(changes)} 檔" if old else "待比對"}</span></div>'
-          '<div class="etf-report-table">' + table(("標的", "狀態", "增減張數", "變動幅度", "目前權重"), rows) +
-          '</div><p class="etf-caption">以投信兩期揭露股數比對，差異可能包含申贖或公司行動。pp 代表百分點。</p></section>')
+          '<div class="etf-report-table">' + table(("標的", "狀態", "增減" + quantity_title, "變動幅度", "目前權重"), rows) +
+          f'</div><p class="etf-caption">以投信兩期揭露的{quantity_note}比對，差異可能包含申贖或公司行動。pp 代表百分點。</p></section>')
     if current:
         holdings_rows = sorted(current["rows"].values(), key=lambda x: (-x["weight"], x["code"]))
-        allocation_html = allocation([(x["name"], x["weight"]) for x in holdings_rows], "成分股")
+        allocation_html = allocation([(x["name"], x["weight"]) for x in holdings_rows], position_title)
         sectors = {}
         if industry:
             for item in holdings_rows:
@@ -515,22 +524,26 @@ def render_detail(code, data, holdings, distributions, today, industry=None):
         )
         rows = []
         for item in holdings_rows:
-            lots = format_value(item["shares"] / 1000, 3).rstrip("0").rstrip(".")
+            lots = format_value(item["shares"] / quantity_scale, 3).rstrip("0").rstrip(".")
             weight = item["weight"]
             rows.append(
-                f'<tr><th scope="row">{e(item["name"])}<small>{e(item["code"])}</small></th><td>{lots}</td>'
+                f'<tr><th scope="row">{e(item["name"])}<small>{e(item.get("display_code", item["code"]))}</small></th><td>{lots}</td>'
                 f'<td class="etf-weight"><b>{weight:.2f}%</b>'
                 f'<span class="etf-weight-track" aria-hidden="true"><i style="width:{min(weight, 100):.2f}%"></i></span></td>'
                 '<td class="etf-cost" aria-label="持有成本尚未提供">—</td></tr>'
             )
         panel("holdings",
-              '<section class="etf-composition"><div class="etf-section-heading"><div><h3>持股配置</h3>'
+              f'<section class="etf-composition"><div class="etf-section-heading"><div><h3>{position_title}配置</h3>'
               f'<p>投信揭露 <time datetime="{e(current["day"])}">{e(current["day"])}</time></p></div>'
               f'<a href="{e(current["source"])}">原始公告 ↗</a></div>{controls}{chart_html}</section>'
-              f'<div class="etf-section-heading etf-holdings-heading"><h3>成分股明細</h3><span>{len(rows)} 檔</span></div>'
-              '<div class="etf-holdings-table">' + table(("成分股", "張數", "權重", "持有成本"), rows) + '</div>')
+              f'<div class="etf-section-heading etf-holdings-heading"><h3>{position_title}明細</h3><span>{len(rows)} 檔</span></div>'
+              '<div class="etf-holdings-table">' + table(("標的" if bonded else "成分股", quantity_title, "權重", "持有成本"), rows) + '</div>')
     else:
-        panel("holdings", '<p>這檔 ETF 的投信持股資料尚未接入或尚未揭露。</p>')
+        source = issuer_url(code, p.get("name") or "")
+        status = ("尚未取得通過驗證的投信揭露，可稍後查看。" if has_reader(p.get("name") or "")
+                  else "這家投信的持股暫時需要到官網查詢。")
+        panel("holdings", f'<p>{status}</p>' +
+              (f'<a href="{e(source)}">投信原始公告 ↗</a>' if source else ""))
     distributions = distributions or {}
     records = distributions.get("records", [])
     trailing = [row for row in records if (today - timedelta(days=365)).isoformat() < row["ex_date"] <= today.isoformat()]

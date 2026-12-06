@@ -42203,14 +42203,24 @@ def _etf_route_guard(func):
 
 def _refresh_active_etf_after_close():
     from active_etf_tracker import dashboard, fetch_holdings, get_source, union_links
+    from etf_issuer_holdings import has_reader
+
     now = taiwan_now()
     data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot, refresh=True)
     if data.get("close_day") != now.date().isoformat():
         return "尚未取得本日官方收盤行情"
     links = get_source(union_links, {}, "統一投信商品清單")
-    for code in links.keys() & data.get("products", {}).keys():
-        fetch_holdings(code, now, _load_shared_data_snapshot, _save_shared_data_snapshot,
-                       refresh=True, links=links)
+
+    def refresh_product(product):
+        code, fund = product
+        name = fund.get("name") or ""
+        if has_reader(name):
+            fetch_holdings(code, now, _load_shared_data_snapshot, _save_shared_data_snapshot,
+                           refresh=True, links=links, name=name)
+
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="etf-issuer") as pool:
+        for _ in pool.map(refresh_product, data.get("products", {}).items()):
+            pass
     return "主動 ETF 盤後更新完成"
 
 
@@ -42230,8 +42240,17 @@ def web_active_etf(uid):
                 '<a data-app-nav="1" href="/web/active-etf?refresh=1">重新讀取商品清單 ›</a></section>')
     elif code:
         fund = data["products"][code]
-        holdings = fetch_holdings(code, now, _load_shared_data_snapshot, _save_shared_data_snapshot,
-                                  refresh=str(fund.get("name") or "").startswith("主動統一"))
+        from etf_issuer_holdings import has_reader
+
+        name = fund.get("name") or ""
+        holdings = fetch_holdings(code, now, _load_shared_data_snapshot, _save_shared_data_snapshot)
+        if has_reader(name) and (not holdings or holdings[-1]["day"] < (data.get("close_day") or "")):
+            def update_holdings():
+                history = fetch_holdings(code, now, _load_shared_data_snapshot, _save_shared_data_snapshot,
+                                         refresh=True, name=name)
+                return history[-1]["day"] if history else "投信持股待更新"
+
+            run_in_background(f"ETF持股:{code}", update_holdings)
         distribution = fetch_twse_etf_distribution_history().get(code)
         industries = get_industry_map() if holdings and data["products"][code].get("kind") == "台股" else {}
         body = render_detail(code, data, holdings, distribution, now.date(),
