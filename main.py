@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-notice-return"
+UI_BUILD = "v3-notice-return-scroll"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -29547,6 +29547,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       overlay.animate([{{opacity:1}},{{opacity:0}}], {{duration:270}});
       motion.finished.then(function() {{overlay.remove();}}, function() {{overlay.remove();}});
     }}
+    // Restore the stored scroll ourselves before the browser can apply its offset from the notices view.
+    var nativeScrollRestoration = history.scrollRestoration;
+    if (nativeScrollRestoration) history.scrollRestoration = 'manual';
+    appContent.classList.remove('app-page-enter','ui-route-arrive');
     appContent.replaceChildren(...saved.content.childNodes);
     if (pushState) history.replaceState({{stockbotApp:true}}, '', saved.url);
     appCurrentViewKey = appViewKey(target.href);
@@ -29555,7 +29559,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     document.dispatchEvent(new CustomEvent('stockbot:noticesclosed'));
     window.scrollTo({{top:saved.scrollY, behavior:'instant'}});
     requestAnimationFrame(function() {{
-      if (!appNavBusy && location.href === target.href && appCurrentViewKey === appViewKey(target.href))
+      if (location.href !== target.href) return;
+      if (nativeScrollRestoration) history.scrollRestoration = nativeScrollRestoration;
+      if (!appNavBusy && appCurrentViewKey === appViewKey(target.href))
         window.scrollTo({{top:saved.scrollY, behavior:'instant'}});
     }});
     schedulePagePreload();
@@ -29569,6 +29575,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var sameOrigin = target.origin === location.origin;
     if (sameOrigin && restorePageFromNotices(target, pushState)) return;
     if (pushState && sameOrigin && appNavBusy && appNavKey === key) return;
+    // Measure before navigation feedback changes the header size or browser scroll anchoring.
+    var noticeSource = sameOrigin && target.pathname === '/web/notifications' && location.pathname !== '/web/notifications'
+      ? {{url:new URL(location.href), scrollY:window.scrollY}} : null;
     var savedPage = sameOrigin && preloadedPages.get(key);
     var warmFragment = savedPage && savedPage.expiresAt > performance.now() ? savedPage.fragment : '';
     if (savedPage && !warmFragment) preloadedPages.delete(key);
@@ -29673,14 +29682,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         var fragmentHost = appContent;
         var noticeEntering = notices && appCurrentViewKey.split('?')[0] !== '/web/notifications';
         var previousNoticeReturn = !noticeEntering && notices ? noticeReturnUrl() : null;
-        var priorPage = pushState ? new URL(location.href) : noticeReturnUrl();
+        var priorPage = pushState ? noticeSource?.url : noticeReturnUrl();
         if (noticeEntering && priorPage && (pushState || appViewKey(priorPage.href) === appCurrentViewKey)) {{
           var parked = document.createElement('div');
           parked.hidden = true;
           parked.inert = true;
           var panel = document.createElement('div');
           pageBehindNotices = {{content:parked, panel:panel,
-            url:priorPage.pathname + priorPage.search + priorPage.hash, scrollY:window.scrollY}};
+            url:priorPage.pathname + priorPage.search + priorPage.hash, scrollY:noticeSource?.scrollY ?? window.scrollY}};
           parked.append(...appContent.childNodes);
           appContent.append(parked, panel);
         }}
