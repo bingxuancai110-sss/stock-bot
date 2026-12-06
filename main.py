@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-notification-read-state"
+UI_BUILD = "v3-active-etf-tracker"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -4546,7 +4546,7 @@ def web_login_required(view):
             '/web/leaderboard': 'leaderboard', '/web/workbench': 'screener',
             '/web/trades': 'trades', '/web/compare': 'compare',
             '/web/settings': 'settings', '/web/api/settings/theme': 'settings', '/web/more': 'more',
-            '/web/chips': 'chips', '/web/etf': 'etf',
+            '/web/chips': 'chips', '/web/etf': 'etf', '/web/active-etf': 'etf',
             '/web/watchlist': 'watchlist', '/web/premarket': 'premarket',
             '/web/us-rotation': 'us_rotation',
         }
@@ -27066,6 +27066,7 @@ def render_page(title, body, nav_active=None, user_name=None):
         ("/web/portfolio", "今日", "portfolio", "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"),
         ("/web/market", "看盤", "market", "M3 18l6-6 4 3 8-9M15 6h6v6"),
         ("/web/positions", "持股", "positions", "M4 5h16v14H4zM8 9h8M8 13h5"),
+        ("/web/active-etf", "主動ETF", "active_etf", "M4 5h16v14H4zM7 14l3-3 3 2 4-5M14 8h3v3"),
         ("/web/workbench", "選股", "screener", "M10.8 18a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4zM16 16l5 5"),
         ("/web/leaderboard", "排行榜", "leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20"),
         ("/web/industry-map", "產業地圖", "industry_map", "M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"),
@@ -27078,8 +27079,9 @@ def render_page(title, body, nav_active=None, user_name=None):
         classes = "on" if selected else ""
         current = ' aria-current="page"' if selected else ""
         refresh = ' data-fresh-nav="1"' if href == "/web/portfolio" else ""
+        accessible_label = "主動式 ETF" if key == "active_etf" else label
         return (f'<a href="{href}" class="{classes}"{current}{refresh} data-app-nav="1" data-app-nav-key="{key}" '
-                f'aria-label="{label}"><svg class="app-nav-icon" viewBox="0 0 24 24" '
+                f'aria-label="{accessible_label}"><svg class="app-nav-icon" viewBox="0 0 24 24" '
                 f'aria-hidden="true"><path d="{icon_path}"/></svg><span>{label}</span></a>')
 
     nav = ""
@@ -27313,7 +27315,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
   body .app-header,body header.app-header{position:relative!important;inset:auto!important;width:100%!important;max-width:760px!important;margin:0 auto 10px!important;padding-top:calc(env(safe-area-inset-top,0px) + 10px)!important;z-index:1!important;transform:none!important}
   body .app-header .page-back{position:relative!important;inset:auto!important;display:block!important;margin:0 0 8px!important}
   body .app-header .app-account-link{top:calc(env(safe-area-inset-top,0px) + 10px)!important}
-  body .app-bottom-nav .bottom-inner{grid-template-columns:repeat(7,minmax(0,1fr))!important;gap:2px!important}
+  body .app-bottom-nav .bottom-inner{grid-template-columns:repeat(8,minmax(0,1fr))!important;gap:2px!important}
 }
 '''
 
@@ -28856,8 +28858,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 @media(prefers-reduced-motion:reduce){{#app-page-content.app-page-enter :is(.daily-fast-hero,.daily-hero,.home-portfolio-card,.daily-fast-card,.portfolio-chart-card,.daily-operation-report,.position-card,.position-fast-card,.holding-card,.rank-situation,.rank-spotlight,.rank-card,.wb-row,.wb-row-wrap,.more-group,.trade-row,.watchlist-row),#app-page-content.app-page-enter .market-chart-card,.market-page-enter .market-chart-card,.market-chart-card.is-fullscreen,.app-bottom-nav a.on{{animation:none!important;transition:none!important;transform:none!important}}}}
 </style>
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
-<link rel="stylesheet" href="/static/ui-feedback.css?v=20261203-1">
-<link rel="stylesheet" href="/static/app-shell.css?v=20261115-2">
+<link rel="stylesheet" href="/static/ui-feedback.css?v=active-etf-1">
+<link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=20261206-10">
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261206-3"></script>
@@ -28865,6 +28867,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
+<link rel="stylesheet" href="/static/active-etf.css?v=1">
+<script defer src="/static/active-etf.js?v=1"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
@@ -29176,13 +29180,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   }}
   var appCurrentViewKey = appViewKey(window.location.href);
   var appRouteKeys = {{
-    '/web/portfolio':'portfolio','/web/positions':'positions','/web/workbench':'screener',
+    '/web/portfolio':'portfolio','/web/positions':'positions','/web/workbench':'screener','/web/active-etf':'active_etf',
     '/web/leaderboard':'leaderboard','/web/trades':'trades','/web/compare':'compare',
     '/web/settings':'settings','/web/more':'more','/web/chips':'screener','/web/etf':'more','/web/watchlist':'watchlist',
     '/web/market':'market','/web/industry-map':'industry_map','/web/us-rotation':'more','/web/notifications':'notifications'
   }};
   var appTitles = {{
-    '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股',
+    '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股','/web/active-etf':'主動式 ETF',
     '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/compare':'比較',
     '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人','/web/etf':'ETF 專區','/web/watchlist':'名單儀表板',
     '/web/market':'看盤','/web/industry-map':'產業地圖','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股研究','/web/notifications':'通知台'
@@ -42197,6 +42201,46 @@ def _etf_route_guard(func):
     return guarded
 
 
+def _refresh_active_etf_after_close():
+    from active_etf_tracker import dashboard, fetch_holdings, get_source, union_links
+    now = taiwan_now()
+    data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot, refresh=True)
+    if data.get("close_day") != now.date().isoformat():
+        return "尚未取得本日官方收盤行情"
+    links = get_source(union_links, {}, "統一投信商品清單")
+    for code in links.keys() & data.get("products", {}).keys():
+        fetch_holdings(code, now, _load_shared_data_snapshot, _save_shared_data_snapshot,
+                       refresh=True, links=links)
+    return "主動 ETF 盤後更新完成"
+
+
+@app.route("/web/active-etf")
+@web_login_required
+def web_active_etf(uid):
+    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, render_detail, render_list
+    code = str(request.args.get("code") or "").strip().upper()
+    if code and not ACTIVE_CODE.fullmatch(code):
+        abort(404)
+    if not wants_fragment():
+        return render_loading_shell("主動式 ETF", "active_etf", ["正在讀取官方 ETF 資料…"], staged=False)
+    now = taiwan_now()
+    data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot, refresh=True)
+    if not data.get("products") or (code and code not in data["products"]):
+        body = ('<section class="active-etf"><p>目前找不到這份官方資料。</p>'
+                '<a data-app-nav="1" href="/web/active-etf?refresh=1">重新讀取商品清單 ›</a></section>')
+    elif code:
+        fund = data["products"][code]
+        holdings = fetch_holdings(code, now, _load_shared_data_snapshot, _save_shared_data_snapshot,
+                                  refresh=str(fund.get("name") or "").startswith("主動統一"))
+        distribution = fetch_twse_etf_distribution_history().get(code)
+        industries = get_industry_map() if holdings and data["products"][code].get("kind") == "台股" else {}
+        body = render_detail(code, data, holdings, distribution, now.date(),
+                             industry=lambda symbol: industry_name(industries[symbol]) if symbol in industries else None)
+    else:
+        body = render_list(data)
+    return respond_page("主動式 ETF", body, "active_etf")
+
+
 @app.route("/web/etf")
 @web_login_required
 @_etf_route_guard
@@ -48061,7 +48105,11 @@ def cron_review_refresh():
     workflow = REPOSITORY + "/.github/workflows/review-refresh.yml@refs/heads/main"
     if not authorized(request.headers, request.args.get("token"), os.environ.get("CRON_SECRET"),
                       audience=audience, workflow=workflow):abort(403)
-    if request.method == "POST":build_workbench_review_payload()
+    if request.method == "POST":
+        build_workbench_review_payload()
+        etf_now = taiwan_now()
+        if etf_now.hour >= 19 and etf_now.weekday() < 5:
+            run_in_background("主動 ETF 盤後揭露", _refresh_active_etf_after_close)
     with _workbench_review_lock:cached = dict(_workbench_review_cache)
     building = bool(_WORKBENCH_REVIEW_REFRESH_RUNNING)
     fresh = _workbench_review_snapshot_complete(cached) and time.time()-float(cached.get("at") or 0)<_WORKBENCH_REVIEW_CACHE_SECONDS
