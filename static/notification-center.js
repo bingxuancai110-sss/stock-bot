@@ -5,6 +5,41 @@
   let temporarySeen = [];
   let knownScope, arrivals = new Set(), arrivalObserver;
 
+  let activeLeaderboardPanel, leaderboardObserver, leaderboardMotion;
+
+  function clearLeaderboardMotion() {
+    leaderboardObserver?.disconnect();
+    leaderboardMotion?.cancel();
+    activeLeaderboardPanel = null;
+  }
+
+  function highlightLeaderboard(panel) {
+    if (activeLeaderboardPanel === panel) return;
+    clearLeaderboardMotion();
+    activeLeaderboardPanel = panel;
+    const card = panel?.dataset.page === '1' && panel.querySelector('[data-notice-id]');
+    if (!card?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    function play() {
+      leaderboardObserver?.disconnect();
+      if (!card.isConnected || panel.hidden || document.hidden) return;
+      leaderboardMotion = card.animate([
+        {boxShadow:'inset 0 0 0 0 transparent'},
+        {boxShadow:'inset 0 0 0 2px rgba(56,116,152,.63)', offset:.28},
+        {boxShadow:'inset 0 0 0 0 transparent'}
+      ], {duration:580, easing:'ease-out'});
+    }
+    const anchor = card.querySelector('.notice-card-meta') || card;
+    if ('IntersectionObserver' in window) {
+      leaderboardObserver = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= .6)) play();
+      }, {threshold:.6, rootMargin:'-84px 0px -76px'});
+      leaderboardObserver.observe(anchor);
+    } else {
+      play();
+    }
+  }
+
   function animateNewNotices(center) {
     arrivalObserver?.disconnect();
     if (!arrivals.size || !("IntersectionObserver" in window)) return;
@@ -84,7 +119,10 @@
       const visibleCards = center.querySelectorAll('[data-notice-panel]:not([hidden]) [data-notice-id]');
       const openIds = Array.from(visibleCards, card => card.dataset.noticeId).filter(Boolean);
       updateBell(fromElement(center), openIds);
-      animateNewNotices(center);
+      const leaderboard = center.querySelector('[data-notice-panel="leaderboard"]:not([hidden])');
+      highlightLeaderboard(leaderboard);
+      if (leaderboard) arrivalObserver?.disconnect();
+      else animateNewNotices(center);
     }
   }
 
@@ -98,7 +136,10 @@
 
   document.addEventListener('DOMContentLoaded', markOpened);
   document.addEventListener('stockbot:pagecontentready', markOpened);
-  document.addEventListener('stockbot:pageleaving', () => arrivalObserver?.disconnect());
+  document.addEventListener('stockbot:pageleaving', () => {
+    arrivalObserver?.disconnect();
+    clearLeaderboardMotion();
+  });
   window.addEventListener('pageshow', markOpened);
   window.addEventListener('storage', event => {
     if (event.key?.startsWith('stockbot-notices-seen:')) updateBell(latestIds);
@@ -129,7 +170,7 @@
     const switched = selected.hidden;
     panels.forEach(panel => { panel.hidden = panel !== selected; });
     markOpened();
-    if (switched) window.StockBotDashboardMotion?.fade(selected);
+    if (switched && selected.dataset.noticePanel !== 'leaderboard') window.StockBotDashboardMotion?.fade(selected);
     center.querySelector('[data-notice-count]').textContent = '本分類 ' + selected.dataset.count + ' 筆';
 
     const url = new URL(link.href);
