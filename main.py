@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-shared-institutional-chart"
+UI_BUILD = "v3-route-transitions"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -28837,9 +28837,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/ui-feedback.css?v=20261203-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=20261115-2">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=20261206-10">
-<link rel="stylesheet" href="/static/app-experience.css?v=20261204-4">
-<script defer src="/static/ui-feedback.js?v=20261203-2"></script>
-<script defer src="/static/app-experience.js?v=20261202-2"></script>
+<link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
+<script defer src="/static/ui-feedback.js?v=20261206-3"></script>
+<script defer src="/static/app-experience.js?v=20261206-3"></script>
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=8"></script>
@@ -29332,6 +29332,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     appContent.removeAttribute('aria-busy');
     appContent.classList.remove('app-page-loading');
     if (window.StockBotUI) window.StockBotUI.routeEnd(null);
+    window.StockBotExperience?.finishNavigation?.();
     finishTopNavLoading();
   }}
 
@@ -29549,6 +29550,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var sameOrigin = target.origin === location.origin;
     if (sameOrigin && restorePageFromNotices(target, pushState)) return;
     if (pushState && sameOrigin && appNavBusy && appNavKey === key) return;
+    var routeChanged = sameOrigin && appCurrentViewKey.split('?')[0] !== target.pathname;
+    var tabDirection = routeChanged ? appTabDirection(target.pathname) : '';
     // Measure before navigation feedback changes the header size or browser scroll anchoring.
     var noticeSource = sameOrigin && target.pathname === '/web/notifications' && location.pathname !== '/web/notifications'
       ? {{url:new URL(location.href), scrollY:window.scrollY}} : null;
@@ -29571,12 +29574,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       var fullRouteTitle = appTitles[target.pathname] || '頁面';
       if (window.showPageNavLoader) window.showPageNavLoader('正在開啟' + fullRouteTitle, true, true);
       if (window.StockBotUI) window.StockBotUI.routeStart('正在開啟' + fullRouteTitle + '…', target.pathname);
+      if (routeChanged) window.StockBotExperience?.handoffNavigation?.(target.pathname, tabDirection);
       window.location.assign(target.pathname + target.search);
       return;
     }}
     function openWorkbenchDocument() {{
       target.searchParams.delete('fragment');
       target.searchParams.set('_nav', '1');
+      if (routeChanged) window.StockBotExperience?.handoffNavigation?.(target.pathname, tabDirection);
       if (pushState) window.location.assign(target.pathname + target.search);
       else window.location.replace(target.pathname + target.search);
     }}
@@ -29600,7 +29605,6 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var retryHref = target.pathname + (target.search ? '?' + target.searchParams.toString() : '');
     var requestUrl = target.pathname + '?' + target.searchParams.toString();
     var navStartedAt = performance.now();
-    var tabDirection = appTabDirection(target.pathname);
     var routeTitle = appTitles[target.pathname] || '頁面';
     if (!warmFragment && window.showPageNavLoader) window.showPageNavLoader('正在開啟' + routeTitle, true);
     var routeLoadTimedOut = false;
@@ -29614,6 +29618,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       if (matchingPreload) matchingPreload.controller.abort();
       cancelAppPageRequest();
     }} : null, retry, target.href);
+    if (warmFragment && routeChanged) window.StockBotExperience?.previewNavigation?.(target.pathname);
     function requestPage() {{
       if (navSeq !== appNavSeq || (controller && controller.signal.aborted)) return Promise.resolve(null);
       if (target.pathname === '/web/workbench') {{
@@ -29689,23 +29694,15 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         appCurrentViewKey = appViewKey(target.href);
         setAppNavState(target.pathname);
         if (notices) syncNoticeReturnLink();
-        appContent.dataset.appTabDirection = tabDirection;
         executeFragmentScripts(fragmentHost);
         if (target.pathname !== '/web/portfolio') {{
             upgradePreviewFragment(target.pathname, target.search);
-        }}
-        appContent.classList.remove('app-page-enter');
-        if (!window.StockBotUI && !prefersReducedMotion()) {{
-          window.requestAnimationFrame(function() {{
-            appContent.classList.add('app-page-enter');
-            window.setTimeout(function() {{ appContent.classList.remove('app-page-enter'); }}, 350);
-          }});
         }}
         appNavBusy = false;
         appContent.removeAttribute('aria-busy');
         appContent.classList.remove('app-page-loading');
         document.dispatchEvent(new CustomEvent(notices && pageBehindNotices ? 'stockbot:noticesready' : 'stockbot:pagecontentready'));
-        if (window.StockBotUI) {{ window.StockBotUI.routeEnd(true); window.StockBotUI.scan(); }}
+        if (window.StockBotUI) {{ window.StockBotUI.routeEnd(null); window.StockBotUI.scan(); }}
         try {{
           var navElapsed = Math.round((performance.now() - navStartedAt) * 10) / 10;
           console.info('[台股 BOT] 頁面切換完成', target.pathname, navElapsed + 'ms');
@@ -29713,6 +29710,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         // Restore only after the actual fragment and its controls are ready.
         var restoredScroll = window.StockBotUI && !pageBehindNotices ? window.StockBotUI.restoreView(appCurrentViewKey) : 0;
         window.scrollTo({{top:restoredScroll, behavior:'instant'}});
+        window.StockBotExperience?.finishNavigation?.(routeChanged && !notices ? appContent : null, tabDirection);
         if (noticeEntering && fragmentHost.animate && !prefersReducedMotion()) {{
           fragmentHost.animate([{{transform:'translateX(76px)',opacity:.30}},{{transform:'translateX(0)',opacity:1}}],
             {{duration:310,easing:'cubic-bezier(.2,.75,.25,1)'}});
@@ -29720,6 +29718,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }})
       .catch(function(error) {{
         if (navSeq !== appNavSeq) return;
+        window.StockBotExperience?.finishNavigation?.();
         if (window.StockBotUI) window.StockBotUI.routeEnd(false, routeLoadTimedOut ? '載入逾時，原畫面和資料仍保留。' : '頁面暫時無法開啟，原畫面和資料仍保留。', retry);
         if (error && error.name === 'AbortError' && !routeLoadTimedOut) {{
           if (window.finishPageNavLoader) window.finishPageNavLoader();
