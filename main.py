@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-route-transitions"
+UI_BUILD = "v3-ios-home-icon"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -27306,7 +27306,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="台股 BOT">
 <link rel="manifest" href="/web/manifest.json">
-<link rel="apple-touch-icon" href="/web/app-icon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png">
 <title>{title}｜台股 BOT</title>
 <style>{BASE_CSS}</style>
 <style>{page_extra_css}</style>
