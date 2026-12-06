@@ -1043,3 +1043,9 @@
 #wb-detail .wb-analysis :is(.wb-score-validation,.wb-chip-dist)>summary :is(small,em) {
   color:var(--analysis-muted);
 }
+#wb-detail .wb-analysis-institutional-chart {min-width:0;margin:12px 0 0}
+@media(max-width:550px) {
+  #stockbot-app .chips-vchart-head {align-items:flex-start;flex-wrap:wrap}
+  #stockbot-app .chips-vsvg {min-height:0}
+  #stockbot-app .chips-vchart-summary span {min-width:0;overflow-wrap:anywhere}
+}

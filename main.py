@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-screener-analysis-drawer"
+UI_BUILD = "v3-shared-institutional-chart"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -15143,38 +15143,11 @@ def render_chips_web_body(result):
             f'<p>{esc(note)}</p>{"".join(rows)}</section>')
     data_date = result.get("data_date") or payload.get("data_date") or "未標日期"
     source = result.get("source") or "未標來源"
-    chips_script = r'''<script>(function(){
-function esc(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');}
-function fmt(v){var n=Number(v)||0;return (n>0?'+':'')+Math.round(n).toLocaleString('zh-TW');}
-function draw(box,data,mode){
-  if(!Array.isArray(data)||!data.length){box.innerHTML='<div class="chips-chart-empty">目前沒有足夠的法人歷史資料。</div>';return;}
-  var rows=data.slice(-20), labels={total:'三大法人',foreign:'外資',trust:'投信',dealer:'自營商'};
-  var vals=rows.map(function(d){if(mode==='total')return (Number(d.foreign)||0)+(Number(d.trust)||0)+(Number(d.dealer)||0);return Number(d[mode])||0;});
-  var max=1;vals.forEach(function(v){max=Math.max(max,Math.abs(v));});
-  var w=760,h=350,p={l:58,r:18,t:28,b:48},pw=w-p.l-p.r,ph=h-p.t-p.b,step=pw/rows.length,barW=Math.min(22,step*0.58);
-  function y(v){return p.t+ph/2-(v/max)*(ph/2-8);}
-  var zero=y(0), svg='<svg class="chips-vsvg" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="近20日'+labels[mode]+'法人買賣超">';
-  [-max,-max/2,0,max/2,max].forEach(function(v){var yy=y(v);svg+='<line x1="'+p.l+'" y1="'+yy+'" x2="'+(w-p.r)+'" y2="'+yy+'" class="'+(v===0?'zero':'grid')+'"/><text x="'+(p.l-8)+'" y="'+(yy+4)+'" text-anchor="end" class="tick">'+fmt(v)+'</text>';});
-  svg+='<text x="'+(p.l+2)+'" y="'+(p.t-8)+'" class="axis-title">買超</text><text x="'+(p.l+2)+'" y="'+(h-p.b+26)+'" class="axis-title sell">賣超</text>';
-  rows.forEach(function(d,i){var v=vals[i],x=p.l+i*step+(step-barW)/2,yy=v>=0?y(v):zero,hh=Math.max(1,Math.abs(y(v)-zero)),cls=v>0?'buy':v<0?'sell':'flat';svg+='<rect x="'+x.toFixed(1)+'" y="'+yy.toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+hh.toFixed(1)+'" rx="5" class="'+cls+'"><title>'+esc(String(d.day||''))+'　'+esc(labels[mode])+' '+esc(fmt(v))+' 張</title></rect>';if(Math.abs(v)>=max*0.32||i>=rows.length-2){var ly=v>=0?yy-7:yy+15;svg+='<text x="'+(x+barW/2).toFixed(1)+'" y="'+ly.toFixed(1)+'" text-anchor="middle" class="value '+cls+'">'+esc(fmt(v))+'</text>';}if(i%2===0||i===rows.length-1){svg+='<text x="'+(x+barW/2).toFixed(1)+'" y="'+(h-17)+'" text-anchor="middle" class="date">'+esc(String(d.day||'').slice(5))+'</text>';}});
-  svg+='</svg>';
-  var latest=vals[vals.length-1]||0, prior=vals.length>1?vals[vals.length-2]||0:0, change=latest-prior;
-  box.innerHTML='<div class="chips-vchart-head"><div><b>'+esc(labels[mode])+' · 近20日</b><small>0 軸以上＝買超（紅）　0 軸以下＝賣超（綠）</small></div><strong class="'+(latest>=0?'buy-text':'sell-text')+'">最新 '+esc(fmt(latest))+' 張</strong></div><div class="chips-vchart">'+svg+'</div><div class="chips-vchart-summary"><span>最新交易日：<b>'+esc(String(rows[rows.length-1].day||'').replace(/-/g,'/'))+'</b></span><span>前一日：<b>'+esc(fmt(prior))+' 張</b></span><span>日變化：<b class="'+(change>=0?'buy-text':'sell-text')+'">'+esc(fmt(change))+' 張</b></span></div>';
-}
-function mount(details,data){
-  var body=details.querySelector('.chips-inline-chart-body'); if(!body)return;
-  var modes=[['total','三大法人'],['foreign','外資'],['trust','投信'],['dealer','自營商']];
-  body.innerHTML='<div class="chips-chart-tabs">'+modes.map(function(m,i){return '<button type="button" class="chips-chart-tab '+(i===0?'active':'')+'" data-mode="'+m[0]+'">'+m[1]+'</button>';}).join('')+'</div><div class="chips-chart-view"></div>';
-  var view=body.querySelector('.chips-chart-view');
-  body.querySelectorAll('.chips-chart-tab').forEach(function(btn){btn.addEventListener('click',function(){body.querySelectorAll('.chips-chart-tab').forEach(function(b){b.classList.remove('active');});btn.classList.add('active');draw(view,data,btn.dataset.mode);});});
-  draw(view,data,'total');
-}
-document.querySelectorAll('[data-chips-code]').forEach(function(d){d.addEventListener('toggle',function(){if(!d.open||d.dataset.loaded)return;d.dataset.loaded='1';var box=d.querySelector('.chips-inline-chart-body'),code=d.getAttribute('data-chips-code');fetch('/web/api/workbench/strategy-detail?code='+encodeURIComponent(code)+'&kind=institutional',{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(function(x){if(!x.ok)throw new Error(x.error||'載入失敗');mount(d,x.data||[]);}).catch(function(e){d.dataset.loaded='';box.innerHTML='<span>載入失敗：'+esc(String(e.message||e))+'</span>';});});});})();</script>'''
     return f'''<div class="tabs">\n  <a href="/web/screener?mode=blackhorse&view=list">黑馬</a>\n  <a href="/web/screener?mode=radar&view=list">雷達</a>\n  <a href="/web/chips" class="on">籌碼超人</a>\n  <a href="/web/screener?mode=review">成效</a>\n  <a href="/web/screener?mode=turning">轉折觀察</a>\n  <a href="/web/etf">ETF 專區</a>\n</div>\n<div class="chips-meta">資料來源：<b>{esc(str(source))}</b>　資料日：<b>{esc(str(data_date))}</b>　近 <b>{int(payload.get("actual_days") or 0)}</b> 個交易日</div>
 <div class="callout">億＝以整理當下可取得的真實股價，將法人近十日累計張數換算為億元；天數＝近十日站同方向的天數。這裡只看法人籌碼，不含基本面與估值。</div>
 {shift_section}
 {"".join(sections)}
-<div class="callout">認養需至少 6／10 天持續同向；單日爆量隔天就跑的不算。法人買不代表便宜，法人賣不代表公司變壞。以上為公開資料整理，不構成投資建議。</div>{chips_script}'''
+<div class="callout">認養需至少 6／10 天持續同向；單日爆量隔天就跑的不算。法人買不代表便宜，法人賣不代表公司變壞。以上為公開資料整理，不構成投資建議。</div>'''
 
 
 def get_cumulative_net_buy_for_codes(codes, days=10):
@@ -28863,11 +28836,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
 <link rel="stylesheet" href="/static/ui-feedback.css?v=20261203-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=20261115-2">
-<link rel="stylesheet" href="/static/workbench-mobile.css?v=20261205-9">
+<link rel="stylesheet" href="/static/workbench-mobile.css?v=20261206-10">
 <link rel="stylesheet" href="/static/app-experience.css?v=20261204-4">
 <script defer src="/static/ui-feedback.js?v=20261203-2"></script>
 <script defer src="/static/app-experience.js?v=20261202-2"></script>
 <script defer src="/static/dashboard-motion.js?v=1"></script>
+<script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=8"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
@@ -50432,34 +50406,6 @@ def render_workbench_body(initial_tab=""):
       function signedPct(v){var x=n(v);return x==null?'—':(x>=0?'+':'')+x.toFixed(1)+'%';}
       function escText(v){return esc(String(v==null?'':v));}
 
-      /*
-       * 籌碼：直接沿用「籌碼超人」同一套垂直 0 軸柱狀圖。
-       * 兩邊都使用同一個資料意義：0 軸以上買超、以下賣超；紅買綠賣。
-       */
-      if(kind==='institutional'){
-        var rows=data.slice(-20), labels={total:'三大法人',foreign:'外資',trust:'投信',dealer:'自營商'};
-        var modes=[['total','三大法人'],['foreign','外資'],['trust','投信'],['dealer','自營商']];
-        var w=760,h=360,p={l:58,r:18,t:34,b:50},pw=w-p.l-p.r,ph=h-p.t-p.b;
-        var viewMode='total';
-        function renderInstitutional(mode){
-          var vals=rows.map(function(d){return mode==='total'?(n(d.foreign)||0)+(n(d.trust)||0)+(n(d.dealer)||0):(n(d[mode])||0);});
-          var max=1;vals.forEach(function(v){max=Math.max(max,Math.abs(v));});
-          var step=pw/Math.max(1,rows.length),barW=Math.min(25,step*.62),zero=p.t+ph/2;
-          function y(v){return zero-(v/max)*(ph/2-10);}
-          var svg='<svg class="wb-d-tv-svg wb-d-inst-svg" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="近20日'+labels[mode]+'法人買賣超">';
-          [-max,-max/2,0,max/2,max].forEach(function(v){var yy=y(v);svg+='<line x1="'+p.l+'" y1="'+yy+'" x2="'+(w-p.r)+'" y2="'+yy+'" class="'+(v===0?'zero':'grid')+'"/><text x="'+(p.l-8)+'" y="'+(yy+4)+'" text-anchor="end" class="tick">'+fmt(v,0)+'</text>';});
-          svg+='<text x="'+p.l+'" y="'+(p.t-10)+'" class="axis-label">買超</text><text x="'+p.l+'" y="'+(h-p.b+26)+'" class="axis-label sell">賣超</text>';
-          rows.forEach(function(d,i){var v=vals[i],x=p.l+i*step+(step-barW)/2,yy=v>=0?y(v):zero,hh=Math.max(1,Math.abs(y(v)-zero)),cls=v>0?'buy':v<0?'sell':'flat';svg+='<rect x="'+x.toFixed(1)+'" y="'+yy.toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+hh.toFixed(1)+'" rx="5" class="'+cls+'"><title>'+escText(d.day)+'　'+escText(labels[mode])+' '+fmt(v,0)+' 張</title></rect>';if(Math.abs(v)>=max*.30||i>=rows.length-2){svg+='<text x="'+(x+barW/2).toFixed(1)+'" y="'+(v>=0?yy-7:yy+15)+'" text-anchor="middle" class="value '+cls+'">'+escText((v>=0?'+':'')+fmt(v,0))+'</text>';}if(i%2===0||i===rows.length-1){svg+='<text x="'+(x+barW/2).toFixed(1)+'" y="'+(h-16)+'" text-anchor="middle" class="date">'+escText(String(d.day||'').slice(5))+'</text>';}});
-          svg+='</svg>';
-          var latest=vals[vals.length-1]||0,prior=vals.length>1?vals[vals.length-2]||0:0,change=latest-prior;
-          var tabs=modes.map(function(m){return '<button type="button" class="wb-d-tv-tab '+(m[0]===mode?'active':'')+'" data-inst-mode="'+m[0]+'">'+m[1]+'</button>';}).join('');
-          host.innerHTML='<div class="wb-d-chart-title wb-d-tv-title"><div><b>籌碼動向 · 近20日</b><small>與「籌碼超人」使用完全相同的 0 軸法人柱狀圖；紅＝買超、綠＝賣超。</small></div><strong class="'+(latest>=0?'wb-up':'wb-down')+'">最新 '+escText((latest>=0?'+':'')+fmt(latest,0))+' 張</strong></div><div class="wb-d-tv-tabs">'+tabs+'</div><div class="wb-d-chart-wrap wb-d-inst-chart wb-d-tv-chart">'+svg+'</div><div class="wb-d-chart-summary wb-d-revenue-latest"><div><small>最新交易日</small><b>'+escText(String(rows[rows.length-1].day||'').replace(/-/g,'/'))+'</b></div><div><small>前一日</small><b>'+escText((prior>=0?'+':'')+fmt(prior,0))+' 張</b></div><div><small>日變化</small><b class="'+(change>=0?'wb-up':'wb-down')+'">'+escText((change>=0?'+':'')+fmt(change,0))+' 張</b></div></div>';
-          host.querySelectorAll('[data-inst-mode]').forEach(function(btn){btn.addEventListener('click',function(){renderInstitutional(btn.dataset.instMode||'total');});});
-        }
-        renderInstitutional(viewMode); return;
-      }
-
-      /* 股價趨勢：用近6個月日線畫成簡潔折線圖，讓使用者直接看到趨勢，而不是只看120D報酬。 */
       if(kind==='momentum'){
         var rows=data.slice(-120).filter(function(d){return n(d.close)!=null;});
         if(!rows.length){host.innerHTML='<div class="wb-d-chart-status">目前沒有足夠的股價歷史資料可畫圖。</div>';return;}
@@ -50509,7 +50455,13 @@ def render_workbench_body(initial_tab=""):
     }
     function bindLazyCharts(host){
       host.querySelectorAll('[data-lazy-chart]').forEach(function(btn){btn.addEventListener('click',function(){
-        var kind=btn.dataset.lazyChart,code=btn.dataset.code,box=btn.parentElement;btn.disabled=true;
+        var kind=btn.dataset.lazyChart,code=btn.dataset.code,box=btn.parentElement;
+        if(kind==='institutional'){
+          btn.remove();
+          window.StockBotInstitutionalChart.load(box,code,institutionalHistoryUrl(code));
+          return;
+        }
+        btn.disabled=true;
         var st=box.querySelector('.wb-d-chart-status'), timer=null, animTimer=null, progress=0, progressBox=null, bar=null, pctEl=null;
         if(kind==='revenue'||kind==='growth'){
           progressBox=document.createElement('div');progressBox.className='wb-d-progress';
@@ -50827,21 +50779,8 @@ def render_workbench_body(initial_tab=""):
     var signal=String(r.signal||''),directionClass=signal==='買轉賣'?'chip-buy-to-sell':signal==='賣轉買'?'chip-sell-to-buy':'chip-neutral';
     return '<div class="wb-chip-card"><button type="button" class="wb-row wb-chip-row" data-code="'+esc(r.code)+'" data-source="籌碼"><span class="wb-row-main"><span class="wb-tag 籌碼">籌碼</span><b class="wb-name">'+esc(r.code)+'　'+esc(r.name)+'</b><small class="wb-chip-direction '+directionClass+'">方向變化：'+esc(signal||'籌碼異動')+'</small><small class="wb-chip-note">'+esc(d.plain_note||'依已保存法人資料整理')+'</small><small class="wb-chip-split">'+esc(split.join('　')||sourceNote)+'</small></span><span class="wb-chip-amount"><b>'+(r.price==null?'快照價格 —':money(r.price))+'</b><small>最新快照價格</small></span><span class="wb-chip-meta"><b>'+(r.score==null?'綜合分數：不評分':esc(r.score))+'</b><small>'+esc(days||'已保存快照')+'　'+esc(amount||'金額未提供')+'</small></span><span>›</span></button><div class="wb-chip-chart"><button type="button" class="wb-chip-chart-btn" data-chip-chart="institutional" data-code="'+esc(r.code)+'">📊 查看近20日法人圖表</button><div class="wb-chip-chart-host" hidden></div></div></div>';
   }
-  function renderWorkbenchInstitutionalChart(host,data,mode){
-    if(!Array.isArray(data)||!data.length){host.innerHTML='<div class="wb-chip-chart-empty">目前沒有足夠的近20日法人資料。</div>';return;}
-    var rows=data.slice(-20), labels={total:'三大法人',foreign:'外資',trust:'投信',dealer:'自營商'};
-    var vals=rows.map(function(x){return mode==='total'?(Number(x.foreign)||0)+(Number(x.trust)||0)+(Number(x.dealer)||0):(Number(x[mode])||0);});
-    var max=1;vals.forEach(function(v){max=Math.max(max,Math.abs(v));});
-    var w=760,h=340,p={l:62,r:18,t:26,b:48},pw=w-p.l-p.r,ph=h-p.t-p.b,step=pw/Math.max(1,rows.length),barW=Math.min(24,step*.58);
-    function y(v){return p.t+ph/2-(v/max)*(ph/2-10);}
-    var zero=y(0),svg='<svg class="wb-chip-vsvg" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="近20日'+labels[mode]+'法人買賣超">';
-    [-max,-max/2,0,max/2,max].forEach(function(v){var yy=y(v);svg+='<line x1="'+p.l+'" y1="'+yy+'" x2="'+(w-p.r)+'" y2="'+yy+'" class="grid"></line><text x="'+(p.l-7)+'" y="'+(yy+4)+'" text-anchor="end" class="tick">'+(v>0?'+':'')+Math.round(v).toLocaleString('zh-TW')+'</text>';});
-    svg+='<line x1="'+p.l+'" y1="'+zero+'" x2="'+(w-p.r)+'" y2="'+zero+'" class="zero"></line>';
-    rows.forEach(function(x,i){var v=vals[i],cx=p.l+step*i+step/2,top=v>=0?y(v):zero,hh=Math.max(1,Math.abs(y(v)-zero));svg+='<rect x="'+(cx-barW/2)+'" y="'+top+'" width="'+barW+'" height="'+hh+'" rx="5" class="'+(v>0?'buy':v<0?'sell':'flat')+'"></rect>';if(Math.abs(v)>max*.045){var ty=v>=0?top-6:top+hh+13;svg+='<text x="'+cx+'" y="'+ty+'" text-anchor="middle" class="value '+(v>=0?'buy':'sell')+'">'+(v>0?'+':'')+Math.round(v).toLocaleString('zh-TW')+'</text>';}if(i===0||i===rows.length-1||i%4===0){svg+='<text x="'+cx+'" y="'+(h-17)+'" text-anchor="middle" class="date">'+esc(String(x.day||'').slice(5))+'</text>';}});
-    svg+='</svg>';
-    var latest=vals[vals.length-1]||0,prev=vals.length>1?vals[vals.length-2]||0:0,diff=latest-prev;
-    host.innerHTML='<div class="wb-chip-chart-wrap"><div class="wb-chip-chart-tabs">'+[['total','三大法人'],['foreign','外資'],['trust','投信'],['dealer','自營商']].map(function(t){return '<button type="button" class="wb-chip-chart-tab '+(t[0]===mode?'active':'')+'" data-wb-mode="'+t[0]+'">'+t[1]+'</button>';}).join('')+'</div><div class="wb-chip-vchart-head"><div><b>近20日'+labels[mode]+'</b><small>0 軸以上＝買超　｜　0 軸以下＝賣超</small></div><strong class="'+(latest>=0?'buy-text':'sell-text')+'">'+(latest>=0?'+':'')+Math.round(latest).toLocaleString('zh-TW')+' 張</strong></div><div class="wb-chip-vchart">'+svg+'</div><div class="wb-chip-vchart-summary"><span>最新日<b class="'+(latest>=0?'buy-text':'sell-text')+'">'+(latest>=0?'+':'')+Math.round(latest).toLocaleString('zh-TW')+' 張</b></span><span>前一日<b>'+((prev>=0?'+':'')+Math.round(prev).toLocaleString('zh-TW'))+' 張</b></span><span>日變化<b class="'+(diff>=0?'buy-text':'sell-text')+'">'+(diff>=0?'+':'')+Math.round(diff).toLocaleString('zh-TW')+' 張</b></span></div><div class="wb-chip-chart-note">資料來自已保存法人歷史；切換法人只改變圖表，不重新抓資料。</div></div>';
-    host.querySelectorAll('[data-wb-mode]').forEach(function(tab){tab.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();renderWorkbenchInstitutionalChart(host,data,tab.dataset.wbMode||'total');});});
+  function institutionalHistoryUrl(code){
+    return api('/web/api/workbench/strategy-detail?code='+encodeURIComponent(code)+'&kind=institutional');
   }
   function bindChipCharts(){
     rowsEl.querySelectorAll('[data-chip-chart]').forEach(function(btn){
@@ -50849,13 +50788,11 @@ def render_workbench_body(initial_tab=""):
         ev.preventDefault();ev.stopPropagation();
         var wrap=btn.parentElement,host=wrap.querySelector('.wb-chip-chart-host');
         if(!host)return;
-        if(!host.hidden){host.hidden=true;return;}
-        host.hidden=false;btn.disabled=true;btn.textContent='正在載入法人資料…';
-        fetch(api('/web/api/workbench/strategy-detail?code='+encodeURIComponent(btn.dataset.code)+'&kind=institutional'),{credentials:'same-origin',cache:'no-store'})
-          .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
-          .then(function(d){if(!d.ok)throw new Error(d.error||'載入失敗');renderWorkbenchInstitutionalChart(host,d.data||[],'total');})
-          .catch(function(e){host.innerHTML='<div class="wb-chip-chart-empty">圖表載入失敗：'+esc(String(e.message||e))+'</div>';})
-          .finally(function(){btn.disabled=false;btn.textContent='📊 隱藏近20日法人圖表';});
+        if(!host.hidden){host.hidden=true;btn.textContent='查看近20日法人圖表';return;}
+        host.hidden=false;
+        btn.textContent='隱藏近20日法人圖表';
+        var code=btn.dataset.code;
+        window.StockBotInstitutionalChart.load(host,code,institutionalHistoryUrl(code));
       });
     });
   }
@@ -51197,18 +51134,15 @@ function bindFactors(){
     }
     fundamentals=fundamentals||empty(isEtf?'這份快照未保存 ETF 表現資料。':'這份快照未保存營收或估值。');
 
-    var netLabel=isChips&&d.group?(d.group+'淨張數'):source==='轉折'?'本期法人合計':'法人合計';
-    var chipBars=diverging([
-      [netLabel,value('institutional_lots')],['外資',value('foreign_lots')],
-      ['投信',value('trust_lots')],['自營商',value('dealer_lots')]
-    ],' 張',0);
-    var chips=section('法人買賣超',chipBars,filled(d.source_date)?String(d.source_date):'')+
+    var chart=/^\d{4,6}$/.test(String(row.code||''))&&!isEtf
+      ? '<div class="wb-analysis-institutional-chart" data-analysis-institutional></div>' : '';
+    var chips=chart+
       section('籌碼明細',metrics([
         metric('法人金額','institutional_amount',isChips?' 億':'',2,true),
         ['方向變化',d.direction_change||d.event_type||d.flow],['法人共識',d.consensus],
         metric('法人買超天數','buy_days',' 天',0),metric('籌碼快照價','snapshot_price')
       ]));
-    chips=chips||empty('這份快照未保存法人買賣明細。');
+    chips=chips||empty('目前沒有法人買賣資料。');
 
     var range='', price=numeric(row.price??d.price), floor=numeric(d.support), ceiling=numeric(d.resistance);
     if(price!==null&&floor!==null&&ceiling!==null&&floor<ceiling){
@@ -51265,10 +51199,15 @@ function bindFactors(){
           '" tabindex="0"'+(tab[0]===initial?'':' hidden')+'>'+tab[2]+'</div>';
       }).join('')+'</div>';
   }
-  function bindDetailAnalysis(host,drawer){
+  function bindDetailAnalysis(host,drawer,row){
     var sheet=host.querySelector('.wb-analysis');
     if(!sheet)return;
     var tabs=Array.from(sheet.querySelectorAll('[role=tab]'));
+    var chart=sheet.querySelector('[data-analysis-institutional]');
+    function loadInstitutional(selected){
+      if(chart&&selected?.id==='wb-analysis-tab-institutional')
+        window.StockBotInstitutionalChart.load(chart,row.code,institutionalHistoryUrl(row.code));
+    }
     function select(selected){
       tabs.forEach(function(tab){
         var active=tab===selected;
@@ -51276,6 +51215,7 @@ function bindFactors(){
         tab.tabIndex=active?0:-1;
         sheet.querySelector('#'+tab.getAttribute('aria-controls')).hidden=!active;
       });
+      loadInstitutional(selected);
     }
     tabs.forEach(function(tab,index){
       tab.addEventListener('click',function(){select(tab);});
@@ -51287,6 +51227,7 @@ function bindFactors(){
         tabs[next].focus({preventScroll:true});
       });
     });
+    loadInstitutional(tabs.find(function(tab){return tab.getAttribute('aria-selected')==='true';}));
     if(!('IntersectionObserver' in window)||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
     var animations=[];
     var watcher=new IntersectionObserver(function(entries){
@@ -51363,7 +51304,7 @@ function bindFactors(){
       host.innerHTML='<div class="wb-d-container">'+hero+changeHtml+factorHtml+detailAnalysis(row,d,validationHtml)+'</div>';
       appendChipSection(row,host.querySelector('#wb-analysis-institutional'));
       bindScoreValidation(validationMode,row);
-      bindDetailAnalysis(host,dr);
+      bindDetailAnalysis(host,dr,row);
       /* 內容完成後再保證詳細頁仍在頂端。 */
       dr.scrollTop=0;
       host.scrollTop=0;
@@ -53144,7 +53085,12 @@ def web_workbench_strategy_detail(uid):
             ORDER BY trade_date DESC LIMIT 20
         """, (code,))
         rows=list(reversed(cur.fetchall())); cur.close(); release_db_connection(conn)
-        data=[{"day":str(d),"foreign":float(f or 0),"trust":float(t or 0),"dealer":float(de or 0),"net":float(total or 0)} for d,f,t,de,total in rows]
+        data = [
+            {"day": str(day), "foreign": _workbench_number(foreign),
+             "trust": _workbench_number(trust), "dealer": _workbench_number(dealer),
+             "net": _workbench_number(total)}
+            for day, foreign, trust, dealer, total in rows
+        ]
         return _workbench_json_response({"ok":True,"kind":kind,"code":code,"data":data,"note":"使用已保存法人歷史快照；點開才查詢，不影響研究室首屏。"})
     except Exception as exc:
         try: release_db_connection(conn)
