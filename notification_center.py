@@ -301,7 +301,7 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None,
     return f'''<style>{CENTER_CSS}</style><section class="notice-center" aria-label="通知台" data-notice-ids="{notification_ids(events)}">
       <div class="notice-center-head">
       <a class="notice-home-link" data-app-nav="1" href="/web/portfolio"><span aria-hidden="true">‹</span> <b data-notice-return-label>返回首頁</b></a>
-      <div class="notice-tools"><button type="button" class="notice-mark-all" hidden>全部已讀</button>
+      <div class="notice-tools"><button type="button" class="notice-mark-all" data-haptic="none" hidden>全部已讀</button>
       <a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1">↻ 重新整理</a></div></div>
       <div class="notice-period"><strong>最近 14 天</strong><small data-notice-count aria-live="polite">本分類 {counts.get(category, 0)} 筆</small>
       {"" if short_term_enabled else '<small class="notice-paused">短線掃描已暫停</small>'}</div>
@@ -700,6 +700,14 @@ html body#stockbot-app:has(#app-page-content .notice-center) :is(#page-nav-loade
 .notice-tools .notice-mark-all,.notice-refresh,.notice-home-link{padding:9px 10px;min-height:44px;display:inline-flex;
   align-items:center;box-sizing:border-box;font-size:.86rem;border:1px solid var(--ui-line,#d3dee5);border-radius:12px;
   background:var(--ui-surface,#fff);text-decoration:none}
+html body#stockbot-app #app-page-content .notice-tools button.notice-mark-all{
+  color:#244b65!important;-webkit-text-fill-color:#244b65!important;
+  background:#e4eef5!important;border:1px solid #9bb6c9!important;
+  opacity:1!important;font-weight:750;white-space:nowrap;cursor:pointer
+}
+html body#stockbot-app #app-page-content .notice-tools button.notice-mark-all:active{
+  background:#d4e5ef!important
+}
 .notice-center .notice-home-link{gap:6px;white-space:nowrap;color:#244b65;background:#e4eef5;border-color:#9bb6c9}
 .notice-home-link [aria-hidden]{font-size:1.18rem;line-height:1}
 .notice-center-tabs a[data-notice-tab]{position:relative}

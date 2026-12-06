@@ -2,7 +2,7 @@
   'use strict';
 
   let latestIds = [];
-  let temporarySeen = [];
+  let temporarySeen = new Set();
   let knownScope, arrivals = new Set(), arrivalObserver;
 
   let activeLeaderboardPanel, leaderboardObserver, leaderboardMotion;
@@ -64,7 +64,7 @@
     if (knownScope !== bell.dataset.noticeScope) {
       knownScope = bell.dataset.noticeScope;
       arrivals.clear();
-      temporarySeen = [];
+      temporarySeen = new Set();
     } else {
       const previousIds = new Set(latestIds);
       for (const id of ids) if (!previousIds.has(id)) arrivals.add(id);
@@ -73,17 +73,19 @@
     }
     latestIds = ids;
     const key = 'stockbot-notices-seen:' + bell.dataset.noticeScope;
-    let seen = temporarySeen;
+    const seenIds = new Set(temporarySeen);
     try {
       const saved = JSON.parse(localStorage.getItem(key) || '[]');
-      if (Array.isArray(saved)) seen = saved;
+      if (Array.isArray(saved)) {
+        for (const id of saved) seenIds.add(id);
+      }
     } catch (_) {}
-    if (openedIds.length) {
-      seen = Array.from(new Set([...openedIds, ...seen])).slice(0, 1000);
-      temporarySeen = seen;
-      try { localStorage.setItem(key, JSON.stringify(seen)); } catch (_) {}
+    if (openedIds.some(id => !seenIds.has(id))) {
+      const updated = Array.from(new Set([...openedIds, ...seenIds])).slice(0, 1000);
+      temporarySeen = new Set(updated);
+      try { localStorage.setItem(key, JSON.stringify(updated)); } catch (_) {}
+      for (const id of openedIds) seenIds.add(id);
     }
-    const seenIds = new Set(seen);
     const unreadCount = ids.reduce((count, id) => count + Number(!seenIds.has(id)), 0);
     const unread = unreadCount > 0;
     const oldCount = dot.dataset.noticeCount;
@@ -116,9 +118,9 @@
     const center = document.querySelector('#app-page-content .notice-center[data-notice-ids]');
     if (center) {
       window.finishPageNavLoader?.();
-      const visibleCards = center.querySelectorAll('[data-notice-panel]:not([hidden]) [data-notice-id]');
-      const openIds = Array.from(visibleCards, card => card.dataset.noticeId).filter(Boolean);
-      updateBell(fromElement(center), openIds);
+      const panel = center.querySelector('[data-notice-panel]:not([hidden])');
+      const openedIds = panel && !document.hidden ? fromElement(panel) : [];
+      updateBell(fromElement(center), openedIds);
       const leaderboard = center.querySelector('[data-notice-panel="leaderboard"]:not([hidden])');
       highlightLeaderboard(leaderboard);
       if (leaderboard) arrivalObserver?.disconnect();
@@ -128,6 +130,8 @@
 
   window.StockBotNotifications = {
     preview(fragment) {
+      // A background preload may complete after the notification page has opened.
+      if (document.querySelector('#app-page-content .notice-center[data-notice-ids]')) return;
       const doc = new DOMParser().parseFromString(fragment, 'text/html');
       const center = doc.querySelector('.notice-center[data-notice-ids]');
       if (center) updateBell(fromElement(center));
@@ -144,6 +148,9 @@
   document.addEventListener('stockbot:noticesclosed', closeNotices);
   document.addEventListener('stockbot:pageleaving', closeNotices);
   window.addEventListener('pageshow', markOpened);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) markOpened();
+  });
   window.addEventListener('storage', event => {
     if (event.key?.startsWith('stockbot-notices-seen:')) updateBell(latestIds);
   });
@@ -153,6 +160,8 @@
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const mark = event.target.closest?.('.notice-mark-all');
     if (mark) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
       const ids = fromElement(mark.closest('.notice-center'));
       updateBell(ids, ids);
       return;
