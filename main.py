@@ -12154,7 +12154,7 @@ def _load_shared_data_snapshot(snapshot_key, max_age_seconds=None):
 
 
 
-def _load_shared_data_snapshots_bulk(snapshot_keys):
+def _load_shared_data_snapshots_bulk(snapshot_keys, max_age_seconds=None):
     """一次 DB round-trip 讀取多個共享快照，並預熱既有單筆讀取會使用的記憶體快取。"""
     keys = list(dict.fromkeys(str(k).strip() for k in (snapshot_keys or []) if str(k).strip()))
     if not keys:
@@ -12166,7 +12166,8 @@ def _load_shared_data_snapshots_bulk(snapshot_keys):
     # 先從進程記憶體命中；只把缺失／過期的 key 交給資料庫。
     with _SHARED_SNAPSHOT_MEMORY_LOCK:
         for key in keys:
-            max_age = float(_SHARED_SNAPSHOT_MAX_AGE.get(key, 86400))
+            max_age = float(max_age_seconds if max_age_seconds is not None
+                            else _SHARED_SNAPSHOT_MAX_AGE.get(key, 86400))
             entry = _SHARED_SNAPSHOT_MEMORY_CACHE.get(key)
             cached = (entry or {}).get("value") or {}
             computed_at = cached.get("computed_at")
@@ -12217,7 +12218,8 @@ def _load_shared_data_snapshots_bulk(snapshot_keys):
             result[key] = None
             continue
         data_date, computed_at, payload, source_meta = row
-        max_age = float(_SHARED_SNAPSHOT_MAX_AGE.get(key, 86400))
+        max_age = float(max_age_seconds if max_age_seconds is not None
+                            else _SHARED_SNAPSHOT_MAX_AGE.get(key, 86400))
         try:
             if computed_at:
                 computed_at = (computed_at if computed_at.tzinfo
@@ -42201,33 +42203,129 @@ def _etf_route_guard(func):
     return guarded
 
 
-def _refresh_active_etf_after_close():
-    from active_etf_tracker import dashboard, fetch_holdings, get_source, union_links
-    from etf_issuer_holdings import has_reader
+ACTIVE_ETF_SYNC_JOB = "主動 ETF 盤後揭露"
+ACTIVE_ETF_SYNC_STATUS = "active_etf_holdings_sync_status"
+ACTIVE_ETF_HOLDINGS_MAX_AGE = 90 * 86400
+
+
+def _load_active_etf_holdings(key):
+    return _load_shared_data_snapshot(key, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
+
+
+def _active_etf_target_day(now):
+    day = now.date()
+    if now.hour < 17:
+        day -= timedelta(days=1)
+    while not is_twse_trading_day(day):
+        day -= timedelta(days=1)
+    return day.isoformat()
+
+
+def _active_etf_saved_dates(codes):
+    prefix = "active_etf_holdings:"
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT snapshot_key, data_date
+                FROM shared_data_snapshots
+                WHERE snapshot_key = ANY(%s) AND data_date IS NOT NULL
+                  AND computed_at >= NOW() - INTERVAL '90 days'
+                  AND (snapshot_key = ANY(%s) OR (payload->'history'-> -1) ? 'unit')
+            """, ([prefix + code for code in codes], [prefix + "00981A", prefix + "00403A"]))
+            return {key.removeprefix(prefix): str(day) for key, day in cur.fetchall()}
+    finally:
+        release_db_connection(conn)
+
+
+def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
+    from active_etf_tracker import dashboard, fetch_holdings, get_source, union_links, holdings_due
+    from etf_issuer_holdings import has_reader, issuer_for
 
     now = taiwan_now()
-    data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot, refresh=True)
-    if data.get("close_day") != now.date().isoformat():
-        return "尚未取得本日官方收盤行情"
-    links = get_source(union_links, {}, "統一投信商品清單")
+    target_day = target_day or _active_etf_target_day(now)
+    data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot)
+    if not data.get("products") or data.get("catalog_day") != now.date().isoformat():
+        data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot, refresh=True)
+    products = data.get("products") or {}
+    if not products:
+        return "尚未取得官方 ETF 名單"
+
+    saved_dates = _active_etf_saved_dates(products)
+    dates = {code: saved_dates.get(code) for code in products}
+    candidates = {}
+    unsupported = []
+    for code, fund in products.items():
+        name = fund.get("name") or ""
+        basis = dates[code]
+        if not has_reader(name):
+            unsupported.append(code)
+        elif (not basis or (not missing_only and basis < target_day)) and holdings_due(code):
+            candidates[code] = name
+
+    snapshots = _load_shared_data_snapshots_bulk(
+        [f"active_etf_holdings:{code}" for code in candidates],
+        max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
+    links = (get_source(union_links, {}, "統一投信商品清單")
+             if any(issuer_for(name) == "統一" for name in candidates.values()) else {})
+    deadline = time.monotonic() + 360
 
     def refresh_product(product):
-        code, fund = product
-        name = fund.get("name") or ""
-        if has_reader(name):
-            fetch_holdings(code, now, _load_shared_data_snapshot, _save_shared_data_snapshot,
-                           refresh=True, links=links, name=name)
+        code, name = product
+        if time.monotonic() >= deadline:
+            return code, dates[code]
+        cached = snapshots.get(f"active_etf_holdings:{code}")
+        if dates[code] and not cached:
+            return code, dates[code]
+        history = fetch_holdings(code, now, snapshots.get, _save_shared_data_snapshot,
+                                 refresh=True, links=links, name=name, target_day=target_day)
+        return code, history[-1]["day"] if history else dates[code]
 
-    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="etf-issuer") as pool:
-        for _ in pool.map(refresh_product, data.get("products", {}).items()):
-            pass
-    return "主動 ETF 盤後更新完成"
+    if candidates:
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="etf-issuer") as pool:
+            dates.update(pool.map(refresh_product, candidates.items()))
+
+    missing = sorted(code for code, basis in dates.items() if not basis and code not in unsupported)
+    lagging = {code: day for code, day in sorted(dates.items())
+               if day and day < target_day and code not in unsupported}
+    current = sum(bool(day and day >= target_day) for day in dates.values())
+    status = {"target_day": target_day, "total": len(products), "current": current,
+              "with_holdings": sum(bool(day) for day in dates.values()),
+              "pending": missing, "earlier_disclosures": lagging, "unsupported": sorted(unsupported),
+              "updated_at": taiwan_now().isoformat()}
+    if not _save_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, status, data_date=target_day):
+        return "主動 ETF 狀態保存失敗"
+    return (f"主動 ETF {target_day}：當期 {current}/{len(products)}，"
+            f"已取得 {status['with_holdings']}，待更新 {len(missing) + len(lagging)}，"
+            f"尚無來源 {len(unsupported)}")
+
+
+@app.route("/cron/active-etf-holdings", methods=["GET", "POST"])
+def cron_active_etf_holdings():
+    secret = os.environ.get("CRON_SECRET")
+    supplied = request.headers.get("X-Cron-Secret", "")
+    if not secret or not hmac.compare_digest(secret.encode(), supplied.encode()):
+        abort(403)
+    now = taiwan_now()
+    target = _active_etf_target_day(now)
+    status = (_load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=604800) or {}).get("payload")
+    if request.method == "GET":
+        return jsonify(ok=True, target_day=target, last_run=status)
+    if request.args.get("catch_up") != "1" and (now.hour < 17 or not is_twse_trading_day(now.date())):
+        return jsonify(ok=True, state="outside_session", target_day=target)
+    if status and status.get("target_day") == target and not status.get("pending") and not status.get("earlier_disclosures"):
+        return jsonify(ok=True, state="current", **status)
+
+    message = run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: _refresh_active_etf_after_close(target))
+    accepted = "已排入" in message or "本次略過" in message
+    return jsonify(ok=accepted, state="accepted" if accepted else "unavailable",
+                   target_day=target, message=message), 202 if accepted else 503
 
 
 @app.route("/web/active-etf")
 @web_login_required
 def web_active_etf(uid):
-    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, render_detail, render_list
+    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_list
     code = str(request.args.get("code") or "").strip().upper()
     if code and not ACTIVE_CODE.fullmatch(code):
         abort(404)
@@ -42243,10 +42341,10 @@ def web_active_etf(uid):
         from etf_issuer_holdings import has_reader
 
         name = fund.get("name") or ""
-        holdings = fetch_holdings(code, now, _load_shared_data_snapshot, _save_shared_data_snapshot)
-        if has_reader(name) and (not holdings or holdings[-1]["day"] < (data.get("close_day") or "")):
+        holdings = fetch_holdings(code, now, _load_active_etf_holdings, _save_shared_data_snapshot)
+        if has_reader(name) and holdings_due(code) and (not holdings or holdings[-1]["day"] < (data.get("close_day") or "")):
             def update_holdings():
-                history = fetch_holdings(code, now, _load_shared_data_snapshot, _save_shared_data_snapshot,
+                history = fetch_holdings(code, now, _load_active_etf_holdings, _save_shared_data_snapshot,
                                          refresh=True, name=name)
                 return history[-1]["day"] if history else "投信持股待更新"
 
@@ -42256,6 +42354,9 @@ def web_active_etf(uid):
         body = render_detail(code, data, holdings, distribution, now.date(),
                              industry=lambda symbol: industry_name(industries[symbol]) if symbol in industries else None)
     else:
+        sync = _load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
+        if not sync:
+            run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: _refresh_active_etf_after_close(missing_only=True))
         body = render_list(data)
     return respond_page("主動式 ETF", body, "active_etf")
 
@@ -48128,7 +48229,7 @@ def cron_review_refresh():
         build_workbench_review_payload()
         etf_now = taiwan_now()
         if etf_now.hour >= 19 and etf_now.weekday() < 5:
-            run_in_background("主動 ETF 盤後揭露", _refresh_active_etf_after_close)
+            run_in_background(ACTIVE_ETF_SYNC_JOB, _refresh_active_etf_after_close)
     with _workbench_review_lock:cached = dict(_workbench_review_cache)
     building = bool(_WORKBENCH_REVIEW_REFRESH_RUNNING)
     fresh = _workbench_review_snapshot_complete(cached) and time.time()-float(cached.get("at") or 0)<_WORKBENCH_REVIEW_CACHE_SECONDS

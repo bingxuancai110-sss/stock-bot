@@ -21,6 +21,8 @@ ACTIVE_CODE = re.compile(r"00\d{3}[AD]$")
 LOCK = Lock()
 CACHE = {"at": -1e6, "data": {}}
 ISSUER_CACHE = {}
+ISSUER_IN_FLIGHT = set()
+ISSUER_RETRY_SECONDS = 540
 COLORS = ("#087d85", "#356ea6", "#ae5934", "#7265a0", "#557687", "#63737d")
 
 
@@ -231,36 +233,51 @@ def union_holdings(url, today):
                                 for r in assets), assets_value, unit="face_value" if bond else "shares")
 
 
-def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, links=None, name=""):
+def holdings_due(code):
+    with LOCK:
+        return (code not in ISSUER_IN_FLIGHT
+                and monotonic() - ISSUER_CACHE.get(code, -1e6) >= ISSUER_RETRY_SECONDS)
+
+
+def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, links=None, name="", target_day=None):
     from etf_issuer_holdings import fetch_issuer, has_reader, issuer_for
 
     key = f"active_etf_holdings:{code}"
     old = (read_snapshot(key) or {}).get("payload") or {}
     history = [item for item in old.get("history", [])
                if "unit" in item or code in {"00981A", "00403A"}]
-    if not refresh or (name and not has_reader(name)):
+    if (not refresh or (name and not has_reader(name))
+            or (target_day and history and history[-1]["day"] >= target_day)):
         return history
     with LOCK:
-        if monotonic() - ISSUER_CACHE.get(code, -1e6) < 14400:
+        if (code in ISSUER_IN_FLIGHT or
+                monotonic() - ISSUER_CACHE.get(code, -1e6) < ISSUER_RETRY_SECONDS):
             return history
+        ISSUER_IN_FLIGHT.add(code)
         ISSUER_CACHE[code] = monotonic()
 
-    if not name or issuer_for(name) == "統一":
-        links = links if links is not None else get_source(union_links, {}, "統一投信商品清單")
-        current = (get_source(lambda: union_holdings(links[code], now.date().isoformat()), None, code)
-                   if code in links else None)
-    else:
-        current = get_source(lambda: fetch_issuer(code, name, now.date()), None, code)
-    if not current or current["day"] > now.date().isoformat():
-        return history
+    try:
+        if not name or issuer_for(name) == "統一":
+            links = links if links is not None else get_source(union_links, {}, "統一投信商品清單")
+            current = (get_source(lambda: union_holdings(links[code], now.date().isoformat()), None, code)
+                       if code in links else None)
+        else:
+            current = get_source(lambda: fetch_issuer(code, name, now.date()), None, code)
+        if not current or current["day"] > now.date().isoformat():
+            return history
 
-    updated = {item["day"]: item for item in history}
-    updated[current["day"]] = current
-    history = [updated[day] for day in sorted(updated)[-5:]]
-    if history != old.get("history"):
-        write_snapshot(key, {"history": history}, data_date=history[-1]["day"],
-                       source_meta={"url": history[-1]["source"]})
-    return history
+        updated = {item["day"]: item for item in history}
+        updated[current["day"]] = current
+        saved = [updated[day] for day in sorted(updated)[-5:]]
+        if saved != old.get("history") and write_snapshot(
+            key, {"history": saved}, data_date=saved[-1]["day"],
+            source_meta={"url": saved[-1]["source"]}
+        ) is False:
+            return history
+        return saved
+    finally:
+        with LOCK:
+            ISSUER_IN_FLIGHT.discard(code)
 
 
 def holding_changes(previous, current):
