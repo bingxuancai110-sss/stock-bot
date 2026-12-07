@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-close-refresh-retry"
+UI_BUILD = "v3-active-etf-dated-close"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -42358,7 +42358,9 @@ def web_active_etf(uid):
     if not wants_fragment():
         return render_loading_shell("主動式 ETF", "active_etf", ["正在讀取官方 ETF 資料…"], staged=False)
     now = taiwan_now()
-    data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot, refresh=True)
+    expected_day = _industry_expected_close(now)
+    data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
+                     refresh=True, target_day=expected_day)
     if not data.get("products") or (code and code not in data["products"]):
         body = ('<section class="active-etf"><p>目前找不到這份官方資料。</p>'
                 '<a data-app-nav="1" href="/web/active-etf?refresh=1">重新讀取商品清單 ›</a></section>')
@@ -42383,8 +42385,10 @@ def web_active_etf(uid):
         sync = _load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
         if not sync:
             run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: _refresh_active_etf_after_close(missing_only=True))
-        body = render_list(data)
-    return respond_page("主動式 ETF", body, "active_etf")
+        body = render_list(data, expected_day=expected_day)
+    response = make_response(respond_page("主動式 ETF", body, "active_etf"))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.route("/web/etf")

@@ -12,6 +12,7 @@ import requests
 
 CATALOG = "https://openapi.twse.com.tw/v1/opendata/t187ap47_L"
 TWSE_QUOTES = "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"
+TWSE_DATED_QUOTES = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
 TPEX_QUOTES = "https://www.tpex.org.tw/www/zh-tw/afterTrading/otc"
 NAV = "https://mis.twse.com.tw/stock/data/all_etf.txt"
 UNION = "https://www.ezmoney.com.tw/ETF/Fund/Info?"
@@ -98,6 +99,51 @@ def read_twse_quotes():
     return result
 
 
+def read_twse_dated_quotes(day):
+    payload = fetch(TWSE_DATED_QUOTES, date=day.replace("-", ""), type="ALLBUT0999", response="json").json()
+    if day_text(payload.get("date")) != day:
+        return {}
+    result = {}
+    columns = ("證券代號", "證券名稱", "收盤價", "漲跌價差", "成交股數", "成交金額", "漲跌(+/-)")
+    for table in payload.get("tables", []):
+        fields = [str(field).strip() for field in table.get("fields", [])]
+        if not set(columns).issubset(fields):
+            continue
+        offsets = [fields.index(field) for field in columns]
+        for row in table.get("data", []):
+            if len(row) <= max(offsets):
+                continue
+            code, name, close, change, volume, turnover, sign = (row[i] for i in offsets)
+            code = str(code).strip()
+            if not ACTIVE_CODE.fullmatch(code):
+                continue
+            change = number(change)
+            if change is not None and re.sub(r"<[^>]*>", "", str(sign)).strip() == "-":
+                change = -abs(change)
+            item = quote_row(code, name, close, change, volume, turnover, day, "上市")
+            if item:
+                result[code] = item
+    return result
+
+
+def saved_market_quotes(read_snapshot, market, day):
+    snapshot = (read_snapshot("official_daily_close_quotes:" + market) or {}).get("payload") or {}
+    if day_text(snapshot.get("day")) != day or snapshot.get("market_complete") is not True:
+        return {}
+    rows = {}
+    for code, quote in (snapshot.get("quotes") or {}).items():
+        if (not ACTIVE_CODE.fullmatch(code) or quote.get("close_is_final") is not True
+                or day_text(quote.get("close_date")) != day):
+            continue
+        close, previous = number(quote.get("close")), number(quote.get("previous_close"))
+        change = close - previous if close is not None and previous and previous > 0 else None
+        item = quote_row(code, None, close, change, quote.get("volume"), quote.get("turnover"),
+                         day, "上市" if market == "twse" else "上櫃")
+        if item:
+            rows[code] = item
+    return rows
+
+
 def read_tpex_quotes(day):
     payload = fetch(TPEX_QUOTES, **{"date": day.replace("-", "/"), "id": "", "response": "json",
                                   "type": "EW", "order": "0", "sort": "asc"}).json()
@@ -148,18 +194,24 @@ def save_points(history, items, limit):
         history[code] = [points[day] for day in sorted(points)[-limit:]]
 
 
-def refresh_dashboard(now, read_snapshot, write_snapshot):
+def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
     old = (read_snapshot(KEY) or {}).get("payload") or {}
     catalog = get_source(lambda: read_catalog(now.date().isoformat()), {}, "基金主檔")
-    twse = get_source(read_twse_quotes, {}, "上市收盤")
+    twse = {}
+    if target_day:
+        twse = get_source(lambda: saved_market_quotes(read_snapshot, "twse", target_day), {}, "上市收盤快照")
+        if not twse:
+            twse = get_source(lambda: read_twse_dated_quotes(target_day), {}, "上市指定日收盤")
+    if not twse:
+        twse = get_source(read_twse_quotes, {}, "上市收盤")
     nav = get_source(lambda: read_nav(now), {}, "淨值")
     close_day = max((row["day"] for row in twse.values()), default="")
-    if not close_day:
-        close_day = max((row["day"] for row in nav.values()), default="")
     close_day = max(close_day, old.get("close_day") or "")
     quotes = twse
-    if close_day:
-        quotes.update(get_source(lambda: read_tpex_quotes(close_day), {}, "上櫃收盤"))
+    otc_day = target_day or close_day
+    if otc_day:
+        otc = get_source(lambda: saved_market_quotes(read_snapshot, "tpex", otc_day), {}, "上櫃收盤快照")
+        quotes.update(otc or get_source(lambda: read_tpex_quotes(otc_day), {}, "上櫃收盤"))
     products = dict(old.get("products", {}))
     if catalog:
         products = {code: p for code, p in products.items() if p["market"] != "上市"}
@@ -172,6 +224,7 @@ def refresh_dashboard(now, read_snapshot, write_snapshot):
             products[code]["kind"] = "債券" if code.endswith("D") else "未分類"
         if row["day"] >= latest.get(code, {}).get("day", ""):
             latest[code] = row
+    close_day = max((row["day"] for row in latest.values()), default="")
     history = dict(old.get("history", {}))
     paired = {}
     for code, values in nav.items():
@@ -183,8 +236,11 @@ def refresh_dashboard(now, read_snapshot, write_snapshot):
     result = {"products": products, "quotes": latest, "history": history,
               "close_day": close_day, "catalog_day": now.date().isoformat() if catalog else old.get("catalog_day")}
     if products and result != old:
-        write_snapshot(KEY, result, data_date=close_day or now.date(),
-                       source_meta={"catalog": CATALOG, "quotes": [TWSE_QUOTES, TPEX_QUOTES], "nav": NAV})
+        saved = write_snapshot(KEY, result, data_date=close_day or now.date(),
+                               source_meta={"catalog": CATALOG, "quotes": [TWSE_DATED_QUOTES, TWSE_QUOTES, TPEX_QUOTES], "nav": NAV})
+        if saved and close_day:
+            count = sum(q["day"] == close_day for q in latest.values())
+            print(f"主動 ETF 行情快照 {close_day} 有效 {count}/{len(products)} 檔", flush=True)
     return result
 
 
@@ -196,12 +252,16 @@ def dashboard(now, read_snapshot, write_snapshot, refresh=False, target_day=None
         if not refresh:
             return CACHE["data"]
         data = CACHE["data"]
-        stale_close = bool(target_day and (data.get("close_day") or "") < target_day)
+        quotes = data.get("quotes") or {}
+        stale_close = bool(target_day and (
+            (data.get("close_day") or "") < target_day
+            or any((quotes.get(code, {}).get("day") or "") < target_day
+                   for code in data.get("products", {}))))
         interval = 300 if stale_close else 7200 if data.get("products") else 180
         if monotonic() - CACHE["at"] < interval:
             return CACHE["data"]
         CACHE["at"] = monotonic()
-        CACHE["data"] = refresh_dashboard(now, read_snapshot, write_snapshot)
+        CACHE["data"] = refresh_dashboard(now, read_snapshot, write_snapshot, target_day)
         return CACHE["data"]
 
 
@@ -327,7 +387,7 @@ def render_loading(code):
     return f'<section class="active-etf" data-active-etf-wait data-etf-code="{e(code)}"><p role="status">正在讀取官方 ETF 資料…</p><a data-app-nav="1" href="{url(code)}">重新讀取</a></section>'
 
 
-def render_list(data):
+def render_list(data, expected_day=None):
     items = []
     quotes = data.get("quotes") or {}
     products = data.get("products") or {}
@@ -370,13 +430,20 @@ def render_list(data):
                       (("turnover", "成交金額"), ("volume", "成交張數"), ("price", "收盤價"),
                        ("change", "漲跌幅"), ("premium", "折溢價")))
     market_date = f'<time datetime="{e(close_day)}">{e(close_day)} 收盤</time>' if close_day else '<span>收盤日期待更新</span>'
+    pending = ""
+    if expected_day and (close_day or "") < expected_day:
+        pending = f'<p class="active-etf-empty">{e(expected_day)} 收盤資料更新中，以下為最近可用行情。</p>'
+    elif close_day:
+        coverage = sum(q.get("day") == close_day for q in quotes.values())
+        if coverage < len(products):
+            pending = f'<p class="active-etf-empty">本日行情已更新 {coverage}/{len(products)} 檔，其餘顯示各自的行情日期。</p>'
     return f'''<section class="active-etf active-etf-market">
     <div class="etf-market-summary">
       <div class="etf-market-heading"><h2>主動 ETF 行情</h2>{market_date}</div>
       <div class="etf-market-breadth">{metric("掛牌商品", str(len(products)))}
         {metric("上漲", f'<span class="up">{up}</span>')}{metric("下跌", f'<span class="down">{down}</span>')}</div>
     </div>
-    <div class="etf-market-tools">
+    {pending}<div class="etf-market-tools">
       <label class="etf-market-search"><span class="etf-sr">搜尋主動 ETF</span><input type="search"
         placeholder="搜尋代號或基金名稱" data-etf-search></label>
       <div class="etf-market-filters">
