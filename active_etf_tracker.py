@@ -387,12 +387,13 @@ def render_loading(code):
     return f'<section class="active-etf" data-active-etf-wait data-etf-code="{e(code)}"><p role="status">正在讀取官方 ETF 資料…</p><a data-app-nav="1" href="{url(code)}">重新讀取</a></section>'
 
 
-def render_list(data, expected_day=None):
+def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None, previous_day=None):
     items = []
     quotes = data.get("quotes") or {}
     products = data.get("products") or {}
     history = data.get("history") or {}
     close_day = data.get("close_day")
+    disclosures = disclosures or {}
     order = sorted(products, key=lambda code: (-(quotes.get(code, {}).get("turnover") or 0), code))
     for code in order:
         p, q = products[code], quotes.get(code, {})
@@ -408,6 +409,7 @@ def render_list(data, expected_day=None):
                               "volume": q.get("volume"), "premium": n.get("premium")}.items())
         shares = q.get("volume")
         lots = format_value(shares / 1000 if shares is not None else None, 1)
+        audit = disclosures.get(code, {})
         items.append(
             f'<li data-etf-row data-etf-kind="{e(p.get("kind"))}" {sort_keys}>'
             f'<a data-app-nav="1" class="etf-market-row" href="{url(code)}">'
@@ -419,7 +421,8 @@ def render_list(data, expected_day=None):
             '<div class="etf-market-stats">'
             f'<div><small>成交量（張）</small><b>{lots}</b></div>'
             f'<div><small>成交金額</small><b>{money(q.get("turnover"))}</b></div>'
-            f'<div><small>折溢價</small><b>{signed(n.get("premium"))}</b></div></div></a></li>'
+            f'<div><small>折溢價</small><b>{signed(n.get("premium"))}</b></div></div></a>'
+            f'{render_disclosure(audit, holdings_day, previous_day)}</li>'
         )
 
     latest_changes = [row["pct"] for row in quotes.values()
@@ -437,13 +440,23 @@ def render_list(data, expected_day=None):
         coverage = sum(q.get("day") == close_day for q in quotes.values())
         if coverage < len(products):
             pending = f'<p class="active-etf-empty">本日行情已更新 {coverage}/{len(products)} 檔，其餘顯示各自的行情日期。</p>'
+    eligible = [(code, audit["changes"]) for code, audit in disclosures.items()
+                if code in products and audit.get("changes") is not None]
+    ranked = sorted(eligible, key=lambda item: (-item[1], item[0]))
+    ranking = "".join(
+        f'<li><a data-app-nav="1" href="{url(code)}">{e(products[code]["name"])} {e(code)}</a> · {count} 筆</li>'
+        for code, count in ranked
+    )
+    daily = (f'<details class="etf-disclosure"><summary>單日持股異動排行 · {len(ranked)}/{len(products)} 檔</summary>'
+             f'<p>{e(previous_day)} → {e(holdings_day)} · 按持有數量變動筆數排序</p>'
+             + (f'<ol>{ranking}</ol>' if ranking else '<p>尚無 ETF 存齊兩期可比對的揭露。</p>') + '</details>')
     return f'''<section class="active-etf active-etf-market">
     <div class="etf-market-summary">
       <div class="etf-market-heading"><h2>主動 ETF 行情</h2>{market_date}</div>
       <div class="etf-market-breadth">{metric("掛牌商品", str(len(products)))}
         {metric("上漲", f'<span class="up">{up}</span>')}{metric("下跌", f'<span class="down">{down}</span>')}</div>
     </div>
-    {pending}<div class="etf-market-tools">
+    {pending}{daily}<div class="etf-market-tools">
       <label class="etf-market-search"><span class="etf-sr">搜尋主動 ETF</span><input type="search"
         placeholder="搜尋代號或基金名稱" data-etf-search></label>
       <div class="etf-market-filters">
@@ -516,7 +529,29 @@ def chart(points):
             '<p class="etf-caption">藍線 收盤價 · 橙線 淨值 · 紅柱 溢價 · 綠柱 折價</p>')
 
 
-def render_detail(code, data, holdings, distributions, today, industry=None):
+def render_disclosure(audit, target_day, previous_day, *, opened=False):
+    latest = audit.get("latest") or {}
+    state = "可比對" if audit.get("changes") is not None else "待比對"
+    lines = []
+    for label, period, expected in (
+        ("已存入的最新持股", latest, None),
+        ("當期", audit.get("current"), target_day),
+        ("上一交易日", audit.get("previous"), previous_day),
+    ):
+        if not period:
+            lines.append(f'<li>{label}：{e(expected or "")} 尚未存入</li>')
+            continue
+        source = period.get("source") or ""
+        link = (f'<a href="{e(source)}" rel="noopener noreferrer">投信原始來源 ↗</a>'
+                if source.startswith("https://") else f'<small>{e(source or "來源未記錄")}</small>')
+        lines.append(f'<li>{label}：{e(period["day"])} · {e(period["count"])} 筆 · {link}</li>')
+    latest_label = f'{e(latest["day"])} · {e(latest["count"])} 筆' if latest else "尚無"
+    return (f'<details class="etf-disclosure"{" open" if opened else ""}><summary>已存持股 '
+            f'{latest_label} · {state}</summary><ul>{"".join(lines)}</ul></details>')
+
+
+def render_detail(code, data, holdings, distributions, today, industry=None, *,
+                  holdings_day=None, previous_day=None, audit=None):
     from etf_issuer_holdings import has_reader, issuer_url
 
     p = data["products"][code]
@@ -548,11 +583,14 @@ def render_detail(code, data, holdings, distributions, today, industry=None):
                  f'{e(nav.get("day") or "待更新")}</p>'
                  f'<a data-app-nav="1" href="{e(quote_link)}">開啟即時行情與 K 線 ›</a>')
     panel("overview", overview)
-    old = holdings[-2] if len(holdings) >= 2 else None
-    bonded = bool(current and current.get("unit") == "face_value")
-    if old and old.get("unit", "shares") != current.get("unit", "shares"):
+    by_day = {item["day"]: item for item in holdings}
+    report = by_day.get(holdings_day)
+    old = by_day.get(previous_day)
+    bonded = bool((report or current or {}).get("unit") == "face_value")
+    if not (audit and audit.get("changes") is not None and report and old
+            and report.get("unit", "shares") == old.get("unit", "shares")):
         old = None
-    changes = holding_changes(old, current) if old else []
+    changes = holding_changes(old, report) if old else []
     quantity_scale = 1 if bonded else 1000
     quantity_title = "面額" if bonded else "張數"
     quantity_note = "持債面額" if bonded else "持股股數"
@@ -574,16 +612,17 @@ def render_detail(code, data, holdings, distributions, today, industry=None):
         for row in changes
     ]
     if not rows:
-        empty = f"兩期揭露的{quantity_note}相同。" if old else "尚未取得兩期投信揭露，異動數值暫留空。"
+        empty = f"兩期揭露的{quantity_note}相同。" if old else "當期或上一交易日持股未存齊，或揭露單位不同。"
         rows.append(f'<tr><td class="etf-report-empty" colspan="5">{e(empty)}</td></tr>')
-    disclosure = f'{old["day"]} → {current["day"]}' if old else current["day"] if current else "持股揭露待更新"
+    disclosure = f'{previous_day} → {holdings_day}' if holdings_day and previous_day else "持股揭露待更新"
     aum = official_size if official_size is not None else nav.get("size")
     size_label = "基金規模" if official_size is not None else "基金規模估算"
     summary = metric(size_label, money(aum)) + metric("收盤折溢價", signed(nav.get("premium")))
     price_note = f'收盤 {format_value(q.get("close"))} · 淨值 {format_value(nav.get("nav"))}'
     panel("daily",
           '<section class="etf-report"><div class="etf-section-heading"><div><h3>持股異動日報</h3>'
-          f'<p>{e(disclosure)}</p></div></div><div class="etf-report-summary">{summary}</div>'
+          f'<p>{e(disclosure)}</p></div></div>{render_disclosure(audit or {}, holdings_day, previous_day, opened=True)}'
+          f'<div class="etf-report-summary">{summary}</div>'
           f'<p class="etf-caption">{price_note}</p><div class="etf-report-counters" role="group" aria-label="篩選異動類別">{counters}</div>'
           '<div class="etf-section-heading etf-holdings-heading"><h3>異動明細</h3>'
           f'<span>{f"共 {len(changes)} 檔" if old else "待比對"}</span></div>'

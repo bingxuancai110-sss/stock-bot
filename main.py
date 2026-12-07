@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-active-etf-dated-close"
+UI_BUILD = "v3-active-etf-holdings-audit"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -28869,7 +28869,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=3">
+<link rel="stylesheet" href="/static/active-etf.css?v=4">
 <script defer src="/static/active-etf.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
@@ -42221,6 +42221,66 @@ def _active_etf_target_day(now):
     return day.isoformat()
 
 
+def _active_etf_previous_day(target):
+    day = date.fromisoformat(target) - timedelta(days=1)
+    while not is_twse_trading_day(day):
+        day -= timedelta(days=1)
+    return day.isoformat()
+
+
+def _active_etf_disclosure_audit(codes, target, previous):
+    """Read compact evidence for each product directly from the persisted holdings."""
+    prefix = "active_etf_holdings:"
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                WITH periods AS (
+                    SELECT snapshot_key, item->>'day' AS day, item->>'source' AS source,
+                           COALESCE(item->>'unit', 'shares') AS unit, item->'rows' AS positions
+                    FROM shared_data_snapshots
+                    CROSS JOIN LATERAL jsonb_array_elements(payload->'history') AS h(item)
+                    WHERE snapshot_key = ANY(%s)
+                      AND computed_at >= NOW() - INTERVAL '90 days'
+                      AND (item ? 'unit' OR snapshot_key = ANY(%s))
+                      AND jsonb_typeof(item->'rows') = 'object'
+                      AND item->'rows' <> '{}'::jsonb
+                      AND NULLIF(item->>'source', '') IS NOT NULL
+                      AND NULLIF(item->>'day', '') IS NOT NULL
+                ), selected AS (
+                    SELECT DISTINCT ON (snapshot_key, day) *
+                    FROM periods
+                    ORDER BY snapshot_key, day
+                ), latest AS (
+                    SELECT DISTINCT ON (snapshot_key) *
+                    FROM selected
+                    ORDER BY snapshot_key, day DESC
+                )
+                SELECT l.snapshot_key,
+                       l.day, l.source, (SELECT count(*) FROM jsonb_object_keys(l.positions)),
+                       c.day, c.source, (SELECT count(*) FROM jsonb_object_keys(c.positions)),
+                       p.day, p.source, (SELECT count(*) FROM jsonb_object_keys(p.positions)),
+                       CASE WHEN c.day IS NOT NULL AND p.day IS NOT NULL AND c.unit = p.unit THEN (
+                           SELECT count(*) FROM jsonb_each(c.positions) AS a(symbol, holding)
+                           FULL JOIN jsonb_each(p.positions) AS b(symbol, holding) USING (symbol)
+                           WHERE COALESCE(a.holding->'shares', '0'::jsonb)
+                                 <> COALESCE(b.holding->'shares', '0'::jsonb)
+                       ) END
+                FROM latest l
+                LEFT JOIN selected c ON c.snapshot_key = l.snapshot_key AND c.day = %s
+                LEFT JOIN selected p ON p.snapshot_key = l.snapshot_key AND p.day = %s
+            """, ([prefix + code for code in codes], [prefix + "00981A", prefix + "00403A"], target, previous))
+            def evidence(day, source, count):
+                return {"day": day, "source": source, "count": count} if day else None
+
+            return {key.removeprefix(prefix): {
+                "latest": evidence(latest, ls, ln), "current": evidence(current, cs, cn),
+                "previous": evidence(prior, ps, pn), "changes": changes,
+            } for key, latest, ls, ln, current, cs, cn, prior, ps, pn, changes in cur.fetchall()}
+    finally:
+        release_db_connection(conn)
+
+
 def _active_etf_saved_dates(codes):
     prefix = "active_etf_holdings:"
     conn = get_db_connection()
@@ -42284,11 +42344,16 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
         with ThreadPoolExecutor(max_workers=2, thread_name_prefix="etf-issuer") as pool:
             dates.update(pool.map(refresh_product, candidates.items()))
 
+    previous = _active_etf_previous_day(target_day)
+    audit = _active_etf_disclosure_audit(products, target_day, previous)
+    dates = {code: (audit.get(code, {}).get("latest") or {}).get("day") for code in products}
     missing = sorted(code for code, basis in dates.items() if not basis and code not in unsupported)
     lagging = {code: day for code, day in sorted(dates.items())
                if day and day < target_day and code not in unsupported}
-    current = sum(bool(day and day >= target_day) for day in dates.values())
-    status = {"target_day": target_day, "quote_day": data.get("close_day"),
+    current = sum(bool(item.get("current")) for item in audit.values())
+    comparable = sum(item.get("changes") is not None for item in audit.values())
+    status = {"target_day": target_day, "previous_day": previous, "quote_day": data.get("close_day"),
+              "comparable": comparable,
               "total": len(products), "current": current,
               "with_holdings": sum(bool(day) for day in dates.values()),
               "pending": missing, "earlier_disclosures": lagging, "unsupported": sorted(unsupported),
@@ -42296,6 +42361,7 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
     if not _save_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, status, data_date=target_day):
         return "主動 ETF 狀態保存失敗"
     return (f"主動 ETF {target_day}：當期 {current}/{len(products)}，"
+            f"可比對上一交易日 {comparable} 檔，"
             f"已取得 {status['with_holdings']}，待更新 {len(missing) + len(lagging)}，"
             f"尚無來源 {len(unsupported)}")
 
@@ -42335,7 +42401,16 @@ def cron_active_etf_holdings():
     # The existing cron-job.org schedule sends an authenticated GET.
     # Use status=1 for read-only checks.
     if request.args.get("status") == "1":
-        return jsonify(ok=True, target_day=target, last_run=status)
+        from active_etf_tracker import ACTIVE_CODE, KEY
+        code = str(request.args.get("code") or "").strip().upper()
+        if code and not ACTIVE_CODE.fullmatch(code):
+            abort(400)
+        previous = _active_etf_previous_day(target)
+        products = ((_load_shared_data_snapshot(KEY) or {}).get("payload") or {}).get("products") or {}
+        codes = [code] if code else products
+        audit = _active_etf_disclosure_audit(codes, target, previous)
+        return jsonify(ok=True, target_day=target, previous_day=previous, last_run=status,
+                       disclosures={key: audit.get(key) for key in codes})
     _queue_industry_close_retry(now)
     if request.args.get("catch_up") != "1" and (now.hour < 17 or not is_twse_trading_day(now.date())):
         return jsonify(ok=True, state="outside_session", target_day=target)
@@ -42359,6 +42434,8 @@ def web_active_etf(uid):
         return render_loading_shell("主動式 ETF", "active_etf", ["正在讀取官方 ETF 資料…"], staged=False)
     now = taiwan_now()
     expected_day = _industry_expected_close(now)
+    holdings_day = _active_etf_target_day(now)
+    previous_day = _active_etf_previous_day(holdings_day)
     data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
                      refresh=True, target_day=expected_day)
     if not data.get("products") or (code and code not in data["products"]):
@@ -42379,13 +42456,17 @@ def web_active_etf(uid):
             run_in_background(f"ETF持股:{code}", update_holdings)
         distribution = fetch_twse_etf_distribution_history().get(code)
         industries = get_industry_map() if holdings and data["products"][code].get("kind") == "台股" else {}
+        audit = _active_etf_disclosure_audit([code], holdings_day, previous_day)
         body = render_detail(code, data, holdings, distribution, now.date(),
-                             industry=lambda symbol: industry_name(industries[symbol]) if symbol in industries else None)
+                             industry=lambda symbol: industry_name(industries[symbol]) if symbol in industries else None,
+                             holdings_day=holdings_day, previous_day=previous_day, audit=audit.get(code))
     else:
         sync = _load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
         if not sync:
             run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: _refresh_active_etf_after_close(missing_only=True))
-        body = render_list(data, expected_day=expected_day)
+        audit = _active_etf_disclosure_audit(data["products"], holdings_day, previous_day)
+        body = render_list(data, expected_day=expected_day, disclosures=audit,
+                           holdings_day=holdings_day, previous_day=previous_day)
     response = make_response(respond_page("主動式 ETF", body, "active_etf"))
     response.headers["Cache-Control"] = "private, no-store"
     return response

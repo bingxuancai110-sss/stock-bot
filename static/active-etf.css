@@ -324,3 +324,17 @@
   color: var(--ui-muted, #536975);
 }
 #stockbot-app #app-page-content .etf-report-table :is(th,td) {padding-inline: 5px;}
+
+.etf-disclosure {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-line, #dce4e8);
+  border-radius: 10px;
+  background: var(--ui-surface-soft, #f1f5f7);
+  font-size: .82rem;
+}
+.etf-disclosure summary { cursor: pointer; font-weight: 700; padding-block: 5px; }
+.etf-disclosure :is(ol, ul) { margin: 4px 0; padding-inline-start: 22px; }
+.etf-disclosure li { padding-block: 3px; overflow-wrap: anywhere; }
+.etf-disclosure p { margin: 5px 0; }
+.etf-market-list > li > .etf-disclosure { margin: 0 12px 9px; }
