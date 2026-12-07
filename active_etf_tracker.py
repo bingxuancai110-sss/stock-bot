@@ -188,14 +188,17 @@ def refresh_dashboard(now, read_snapshot, write_snapshot):
     return result
 
 
-def dashboard(now, read_snapshot, write_snapshot, refresh=False):
+def dashboard(now, read_snapshot, write_snapshot, refresh=False, target_day=None):
     # Serialize public source fetches and reuse one batch across users.
     with LOCK:
         if not CACHE["data"]:
             CACHE["data"] = (read_snapshot(KEY) or {}).get("payload") or {}
         if not refresh:
             return CACHE["data"]
-        if monotonic() - CACHE["at"] < (7200 if CACHE["data"].get("products") else 180):
+        data = CACHE["data"]
+        stale_close = bool(target_day and (data.get("close_day") or "") < target_day)
+        interval = 300 if stale_close else 7200 if data.get("products") else 180
+        if monotonic() - CACHE["at"] < interval:
             return CACHE["data"]
         CACHE["at"] = monotonic()
         CACHE["data"] = refresh_dashboard(now, read_snapshot, write_snapshot)

@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-active-etf-market-redesign"
+UI_BUILD = "v3-close-refresh"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -42244,9 +42244,8 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
 
     now = taiwan_now()
     target_day = target_day or _active_etf_target_day(now)
-    data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot)
-    if not data.get("products") or data.get("catalog_day") != now.date().isoformat():
-        data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot, refresh=True)
+    data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
+                     refresh=True, target_day=target_day)
     products = data.get("products") or {}
     if not products:
         return "尚未取得官方 ETF 名單"
@@ -42289,7 +42288,8 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
     lagging = {code: day for code, day in sorted(dates.items())
                if day and day < target_day and code not in unsupported}
     current = sum(bool(day and day >= target_day) for day in dates.values())
-    status = {"target_day": target_day, "total": len(products), "current": current,
+    status = {"target_day": target_day, "quote_day": data.get("close_day"),
+              "total": len(products), "current": current,
               "with_holdings": sum(bool(day) for day in dates.values()),
               "pending": missing, "earlier_disclosures": lagging, "unsupported": sorted(unsupported),
               "updated_at": taiwan_now().isoformat()}
@@ -42309,11 +42309,15 @@ def cron_active_etf_holdings():
     now = taiwan_now()
     target = _active_etf_target_day(now)
     status = (_load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=604800) or {}).get("payload")
-    if request.method == "GET":
+    # The existing cron-job.org schedule sends an authenticated GET.
+    # Use status=1 for read-only checks.
+    if request.args.get("status") == "1":
         return jsonify(ok=True, target_day=target, last_run=status)
+    _queue_industry_close_retry(now)
     if request.args.get("catch_up") != "1" and (now.hour < 17 or not is_twse_trading_day(now.date())):
         return jsonify(ok=True, state="outside_session", target_day=target)
-    if status and status.get("target_day") == target and not status.get("pending") and not status.get("earlier_disclosures"):
+    if (status and status.get("target_day") == target and (status.get("quote_day") or "") >= target
+            and not status.get("pending") and not status.get("earlier_disclosures")):
         return jsonify(ok=True, state="current", **status)
 
     message = run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: _refresh_active_etf_after_close(target))
@@ -48316,8 +48320,9 @@ def _run_market_monitor():
 def _market_monitor_tick():
     interval = 300
     try:
-        status = _run_market_monitor()
         now = taiwan_now()
+        _queue_industry_close_retry(now)
+        status = _run_market_monitor()
         if SHORT_TERM_SCAN_ENABLED and (now.hour >= 17 or ((now.hour, now.minute) >= (14, 20) and status.get("target") == "leaderboard"
                                 and status["state"] == "fresh")) and is_twse_trading_day(now.date()):
             interval = 120
@@ -56359,11 +56364,31 @@ def _industry_expected_close(now=None):
     return ""
 
 
-def _record_industry_market_close():
-    """Use the existing daily snapshot slot and its single shared exchange feeds."""
-    if not _background_work_memory_safe(reserve_mb=80):
+def _queue_industry_close_retry(now):
+    if not (14 <= now.hour < 22 and is_twse_trading_day(now.date())):
         return
+    day = now.date().isoformat()
+    store = _industry_map_store
+    if all(store.written.get(market) == day for market in ("twse", "tpex")):
+        return
+    try:
+        if store.latest_completed_day(day) == day:
+            # Both rows were validated and saved, possibly by another worker.
+            store.written.update(twse=day, tpex=day)
+            return
+    except Exception as exc:
+        print("產業地圖收盤補抓狀態暫緩：" + type(exc).__name__, flush=True)
+        return
+    run_in_background("產業地圖收盤補抓", _record_industry_market_close)
+
+
+def _record_industry_market_close():
+    """Archive both official market closes without running the full daily snapshot."""
+    if not _background_work_memory_safe(reserve_mb=80):
+        return "記憶體餘裕不足，稍後重試"
     now = taiwan_now()
+    if not _taiwan_post_close(now) or not is_twse_trading_day(now.date()):
+        return "非交易日收盤後"
     store = _industry_map_store
     if store.roster_day is None:
         store.snapshot()
@@ -56372,9 +56397,12 @@ def _record_industry_market_close():
             _refresh_industry_roster()
         except Exception as exc:
             print("產業地圖官方名冊暫緩：" + type(exc).__name__, flush=True)
+    day = now.date().isoformat()
     for market in ("twse", "tpex"):
-        if store.written.get(market) != now.date().isoformat():
+        if store.written.get(market) != day:
             _fetch_official_daily_close_market(market, now=now, requested_codes=None)
+    missing = [market.upper() for market in ("twse", "tpex") if store.written.get(market) != day]
+    return f"{day} 待補 {'、'.join(missing)}" if missing else f"{day} 上市與上櫃收盤皆已儲存"
 
 
 def _refresh_industry_roster():
