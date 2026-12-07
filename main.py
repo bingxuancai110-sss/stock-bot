@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
-UI_BUILD = "v3-close-refresh"
+UI_BUILD = "v3-close-refresh-retry"
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -42300,6 +42300,29 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
             f"尚無來源 {len(unsupported)}")
 
 
+def _active_etf_sync_current(status, target):
+    return bool(status and status.get("target_day") == target
+                and (status.get("quote_day") or "") >= target
+                and not status.get("pending") and not status.get("earlier_disclosures"))
+
+
+def _queue_active_etf_close_retry(now):
+    if not (17 <= now.hour < 22 and is_twse_trading_day(now.date())):
+        return
+    from active_etf_tracker import ISSUER_RETRY_SECONDS
+    saved = _load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=86400)
+    status = (saved or {}).get("payload")
+    target = now.date().isoformat()
+    if _active_etf_sync_current(status, target):
+        return
+    if status and status.get("target_day") == target:
+        last = datetime.fromisoformat(status["updated_at"])
+        if (now - last).total_seconds() < ISSUER_RETRY_SECONDS:
+            return
+    if _background_work_memory_safe(reserve_mb=80):
+        run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: _refresh_active_etf_after_close(target))
+
+
 @app.route("/cron/active-etf-holdings", methods=["GET", "POST"])
 def cron_active_etf_holdings():
     secret = os.environ.get("CRON_SECRET")
@@ -42316,8 +42339,7 @@ def cron_active_etf_holdings():
     _queue_industry_close_retry(now)
     if request.args.get("catch_up") != "1" and (now.hour < 17 or not is_twse_trading_day(now.date())):
         return jsonify(ok=True, state="outside_session", target_day=target)
-    if (status and status.get("target_day") == target and (status.get("quote_day") or "") >= target
-            and not status.get("pending") and not status.get("earlier_disclosures")):
+    if _active_etf_sync_current(status, target):
         return jsonify(ok=True, state="current", **status)
 
     message = run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: _refresh_active_etf_after_close(target))
@@ -48322,6 +48344,10 @@ def _market_monitor_tick():
     try:
         now = taiwan_now()
         _queue_industry_close_retry(now)
+        try:
+            _queue_active_etf_close_retry(now)
+        except Exception as exc:
+            print(f"主動 ETF 盤後補跑暫緩：{type(exc).__name__}", flush=True)
         status = _run_market_monitor()
         if SHORT_TERM_SCAN_ENABLED and (now.hour >= 17 or ((now.hour, now.minute) >= (14, 20) and status.get("target") == "leaderboard"
                                 and status["state"] == "fresh")) and is_twse_trading_day(now.date()):
