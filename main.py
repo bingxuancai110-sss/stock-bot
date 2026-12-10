@@ -28869,7 +28869,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=4">
+<link rel="stylesheet" href="/static/active-etf.css?v=report-updates-1">
 <script defer src="/static/active-etf.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
@@ -42459,7 +42459,8 @@ def web_active_etf(uid):
         audit = _active_etf_disclosure_audit([code], holdings_day, previous_day)
         body = render_detail(code, data, holdings, distribution, now.date(),
                              industry=lambda symbol: industry_name(industries[symbol]) if symbol in industries else None,
-                             holdings_day=holdings_day, previous_day=previous_day, audit=audit.get(code))
+                             holdings_day=holdings_day, previous_day=previous_day, audit=audit.get(code),
+                             initial_tab=request.args.get("tab", "overview"))
     else:
         sync = _load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
         if not sync:

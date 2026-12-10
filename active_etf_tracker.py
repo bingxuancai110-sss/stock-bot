@@ -379,8 +379,11 @@ def signed(value, suffix="%"):
     return f'<span class="{cls}">{value:+,.2f}{suffix}</span>'
 
 
-def url(code=None):
-    return "/web/active-etf" + ("?" + urlencode({"code": code}) if code else "")
+def url(code=None, *, tab=None):
+    params = {"code": code} if code else {}
+    if code and tab:
+        params["tab"] = tab
+    return "/web/active-etf" + ("?" + urlencode(params) if params else "")
 
 
 def render_loading(code):
@@ -443,13 +446,25 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
     eligible = [(code, audit["changes"]) for code, audit in disclosures.items()
                 if code in products and audit.get("changes") is not None]
     ranked = sorted(eligible, key=lambda item: (-item[1], item[0]))
-    ranking = "".join(
-        f'<li><a data-app-nav="1" href="{url(code)}">{e(products[code]["name"])} {e(code)}</a> · {count} 筆</li>'
-        for code, count in ranked
-    )
-    daily = (f'<details class="etf-disclosure"><summary>單日持股異動排行 · {len(ranked)}/{len(products)} 檔</summary>'
-             f'<p>{e(previous_day)} → {e(holdings_day)} · 按持有數量變動筆數排序</p>'
-             + (f'<ol>{ranking}</ol>' if ranking else '<p>尚無 ETF 存齊兩期可比對的揭露。</p>') + '</details>')
+    def reports(items):
+        return '<ul aria-label="可查看的操作日報">' + "".join(
+            f'<li><a data-app-nav="1" href="{e(url(code, tab="daily"))}">'
+            f'<span class="etf-report-fund"><small>{e(code)}</small><strong>{e(products[code]["name"])}</strong></span>'
+            f'<span class="etf-report-count">{f"{count} 筆異動" if count else "無異動"}</span>'
+            '<span aria-hidden="true">›</span></a></li>'
+            for code, count in items
+        ) + "</ul>"
+
+    daily = ""
+    if ranked:
+        extra = ranked[4:]
+        more = (f'<details><summary>查看其餘 {len(extra)} 檔操作日報</summary>{reports(extra)}</details>'
+                if extra else "")
+        daily = ('<section class="etf-report-updates" aria-labelledby="etf-report-updates-title">'
+                 '<div class="etf-market-heading"><h2 id="etf-report-updates-title">最新操作日報</h2>'
+                 f'<time datetime="{e(holdings_day)}">{e(holdings_day)}</time></div>'
+                 f'<p class="etf-caption">已出刊 {len(ranked)}／{len(products)} 檔</p>'
+                 f'{reports(ranked[:4])}{more}</section>')
     return f'''<section class="active-etf active-etf-market">
     <div class="etf-market-summary">
       <div class="etf-market-heading"><h2>主動 ETF 行情</h2>{market_date}</div>
@@ -551,7 +566,7 @@ def render_disclosure(audit, target_day, previous_day, *, opened=False):
 
 
 def render_detail(code, data, holdings, distributions, today, industry=None, *,
-                  holdings_day=None, previous_day=None, audit=None):
+                  holdings_day=None, previous_day=None, audit=None, initial_tab="overview"):
     from etf_issuer_holdings import has_reader, issuer_url
 
     p = data["products"][code]
@@ -561,11 +576,15 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     panels = []
     tabs = (("overview", "總覽"), ("daily", "操作日報"), ("holdings", "成分股"),
             ("dividend", "股利"), ("nav", "折溢價"))
-    buttons = "".join(f'<button type="button" data-etf-tab="{key}" aria-pressed="{str(i == 0).lower()}">{label}</button>'
-                      for i, (key, label) in enumerate(tabs))
+    if initial_tab not in dict(tabs):
+        initial_tab = "overview"
+    buttons = "".join(
+        f'<button type="button" data-etf-tab="{key}" aria-pressed="{str(key == initial_tab).lower()}">{label}</button>'
+        for key, label in tabs
+    )
 
     def panel(key, content):
-        panels.append(f'<div data-etf-panel="{key}"' + ("" if key == "overview" else " hidden") + f'>{content}</div>')
+        panels.append(f'<div data-etf-panel="{key}"' + ("" if key == initial_tab else " hidden") + f'>{content}</div>')
 
     quote_link = "/web/market?" + urlencode({"code": code})
     current = holdings[-1] if holdings else None
@@ -608,7 +627,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
         f'<tr data-etf-change="{e(row["status"])}"><th scope="row">{e(row["name"])}<small>{e(row["display_code"])}</small></th>'
         f'<td>{e(row["status"])}</td><td>{signed(row["delta"]/quantity_scale, "")}</td>'
         f'<td>{signed(row["pct"])}</td><td>{format_value(row["weight"])}%'
-        f'<small>{signed(row["weight_diff"], " pp")}</small></td></tr>'
+        f'<small aria-label="兩期權重差 {row["weight_diff"]:+.2f}%">{signed(row["weight_diff"])}</small></td></tr>'
         for row in changes
     ]
     if not rows:
@@ -627,7 +646,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
           '<div class="etf-section-heading etf-holdings-heading"><h3>異動明細</h3>'
           f'<span>{f"共 {len(changes)} 檔" if old else "待比對"}</span></div>'
           '<div class="etf-report-table">' + table(("標的", "狀態", "增減" + quantity_title, "變動幅度", "目前權重"), rows) +
-          f'</div><p class="etf-caption">以投信兩期揭露的{quantity_note}比對，差異可能包含申贖或公司行動。pp 代表百分點。</p></section>')
+          f'</div><p class="etf-caption">以投信兩期揭露的{quantity_note}比對，差異可能包含申贖或公司行動。目前權重下方的 % 為本期權重減上期權重。</p></section>')
     if current:
         holdings_rows = sorted(current["rows"].values(), key=lambda x: (-x["weight"], x["code"]))
         allocation_html = allocation([(x["name"], x["weight"]) for x in holdings_rows], position_title)

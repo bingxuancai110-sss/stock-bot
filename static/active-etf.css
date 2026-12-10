@@ -338,3 +338,27 @@
 .etf-disclosure li { padding-block: 3px; overflow-wrap: anywhere; }
 .etf-disclosure p { margin: 5px 0; }
 .etf-market-list > li > .etf-disclosure { margin: 0 12px 9px; }
+
+.etf-report-updates {
+  padding: 12px 14px 8px;
+  border: 1px solid var(--ui-line, #dce4e8);
+  border-radius: 14px;
+  background: var(--ui-surface, #fff);
+}
+.etf-report-updates .etf-caption { margin: 4px 0 6px; }
+.etf-report-updates ul { list-style: none; padding: 0; margin: 0; }
+.etf-report-updates li { border-top: 1px solid var(--ui-line, #dce4e8); }
+.etf-report-updates li > a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-block: 5px;
+  text-decoration: none;
+}
+.etf-report-fund { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; }
+.etf-report-fund strong { overflow-wrap: anywhere; }
+.etf-report-fund small, .etf-report-count { color: var(--ui-muted, #536975); font-size: .78rem; }
+.etf-report-count { white-space: nowrap; }
+.etf-report-updates summary { padding-block: 10px; cursor: pointer; font-size: .85rem; font-weight: 700; }
