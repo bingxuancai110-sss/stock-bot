@@ -22,6 +22,9 @@ async function main() {
           const file = path.join(repo, url.pathname.slice(1));
           return fs.existsSync(file) ? route.fulfill({path:file}) : route.fulfill({status:404});
         }
+        if (url.pathname === '/web/quote-lab/app-config' || url.pathname.startsWith('/web/api/')) {
+          return route.fulfill({json: {ok:false, available:false}});
+        }
         const entry = {'/web/portfolio':'home','/web/positions':'positions','/web/active-etf':url.searchParams.has('code')?'detail':'etf'}[url.pathname];
         if (!entry || route.request().headers()['x-stockbot-preload'] === '1') return route.fulfill({status:404});
         const fragment = url.searchParams.has('fragment');
@@ -82,6 +85,7 @@ async function main() {
         for (const rect of targets) assert.ok(rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.right <= width);
       }
       if (width === 390 && process.env.STOCKBOT_ETF_CAPTURE) {
+        await page.waitForFunction(() => !document.querySelector('[data-etf-nav]').hasAttribute('aria-busy'));
         await page.screenshot({path:process.env.STOCKBOT_ETF_CAPTURE});
       }
       await page.goto('https://fixture.test/web/active-etf?code=00981A');
@@ -95,6 +99,19 @@ async function main() {
         await page.goBack();
         await page.waitForURL('**/web/active-etf');
         assert.equal(await etfGroup.getAttribute('hidden'), null);
+      }
+      if (width === 390) {
+        await page.goto('https://fixture.test/web/positions');
+        hold = true;
+        release = null;
+        await entry.click();
+        await page.waitForFunction(() => !document.querySelector('[data-etf-nav]').hasAttribute('aria-busy'));
+        await etfGroup.getByRole('link', {name:'返回'}).click();
+        await page.waitForFunction(() => document.querySelector('[data-etf-nav-group="etf"]').hidden &&
+          !document.querySelector('[data-etf-nav]').hasAttribute('aria-busy'));
+        release?.();
+        assert.equal(new URL(page.url()).pathname, '/web/positions');
+        assert.equal(await page.locator('#app-page-content h2').textContent(), '持股');
       }
       assert.deepEqual(errors, []);
       assert.ok(requested.length < 8);

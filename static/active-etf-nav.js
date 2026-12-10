@@ -80,6 +80,11 @@
     }
   }
 
+  function focusDestination(row, target) {
+    const link = [...row.querySelectorAll("a")].find(item => item.pathname === target.pathname);
+    (link || row.querySelector("a"))?.focus({preventScroll:true});
+  }
+
   function request(target, push, navigate) {
     const bar = nav();
     if (!bar || target.origin !== location.origin) return false;
@@ -94,18 +99,20 @@
     if (to === "etf") {
       try { sessionStorage.setItem(storedReturn, safeReturn(location.href)); } catch (_) {}
     }
+    const old = group(from);
+    const next = group(to);
+    const focus = old.contains(document.activeElement);
     if (motion.matches || document.hidden || !bar.animate || !bar.getClientRects().length) {
+      if (focus) document.activeElement.blur();
       setMode(to);
+      if (focus) focusDestination(next, target);
       pending = target.pathname;
       navigate();
       return true;
     }
     const incoming = to === "etf";
-    const old = group(from);
-    const next = group(to);
     const main = group("main");
     const button = main.querySelector('[data-app-nav-key="active_etf"]');
-    const focus = old.contains(document.activeElement);
     const box = (incoming ? button : old.querySelector('[data-app-nav-key="active_etf"]')).getBoundingClientRect();
     const oldBounds = old.getBoundingClientRect();
     const storedHinge = Number(bar.dataset.etfHinge);
@@ -125,10 +132,7 @@
         pending = target.pathname;
         navigate();
         await phase(state, next, anchor, incoming ? 170 : 145, true);
-        if (focus && transition === state) {
-          const link = [...next.querySelectorAll("a")].find(item => item.pathname === target.pathname);
-          (link || next.querySelector("a"))?.focus({preventScroll:true});
-        }
+        if (focus && transition === state) focusDestination(next, target);
       } finally {
         if (settle(state) && !pending) setMode(modeOf(location));
       }

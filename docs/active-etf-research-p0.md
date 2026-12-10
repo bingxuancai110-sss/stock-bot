@@ -1,6 +1,6 @@
 # 主動式 ETF 研究中心 V1.1
 
-開發基準為 `febd581`，也是查核時 Render 正式服務執行的版本。正式服務使用單一 Free Python Web Service、Gunicorn 一個 worker 與四條 threads。GitHub `main` 會觸發正式自動部署，PR 預覽關閉。程式接上 PostgreSQL 的 `DATABASE_URL`，Render 工作區沒有該平台託管的 PostgreSQL 實例。外部資料庫供應商、免費容量和備份權限尚待確認。
+開發基準為 `febd581`，也是查核時 Render 正式服務執行的版本。正式服務使用單一 Free Python Web Service、Gunicorn 一個 worker 與四條 threads。GitHub `main` 會觸發正式自動部署，PR 預覽關閉。程式接上 PostgreSQL 的 `DATABASE_URL`，Render 工作區沒有該平台託管的 PostgreSQL 實例。外部資料庫供應商、免費容量和備份權限尚待確認。12/10 台灣時間 18:01–19:01 正式服務每 5 分鐘抽樣峰值約 440.5 MiB，距 512 MiB 上限約 71.5 MiB。這是原版服務的讀值，新版負載仍須另測。
 
 ## 保存與啟用
 
@@ -17,7 +17,7 @@
 
 ## 資料與重現測試
 
-12/10 的官方名單與收盤來源合計 51 檔，涉及 19 家投信。每家抽一檔，有 15 家成功，其中含海外股票及債券。國泰無已接入的讀取器，第一金逾時，永豐 TLS 失敗，兆豐發生 HTTP 錯誤。這是當次連線抽樣，個別錯誤仍需重查，來源未返回有效資料時保留上一期。統一投信 00981A 的 12/10 揭露有 50 筆，實際供隔離 PostgreSQL 及瀏覽器測試。官方檔案由測試當次取得，未將持股資料另行散布至 GitHub。
+12/10 的官方名單與收盤來源合計 51 檔，涉及 19 家投信。每家抽一檔，有 15 家首輪成功，其中含海外股票及債券。第一金和永豐補測成功，累計 17 家。國泰無已接入的讀取器，兆豐補測仍回 HTTP 503。這是當次連線抽樣，個別錯誤仍需重查，來源未返回有效資料時保留上一期。統一投信 00981A 的 12/10 揭露有 50 筆，實際供隔離 PostgreSQL 及瀏覽器測試。官方檔案由測試當次取得，未將持股資料另行散布至 GitHub。
 
 整合測試請將同日官方樣本存成 UTF-8 JSON，結構為 `{"fund":"00981A","disclosure":...}`，`disclosure` 使用現有 `union_holdings()` 原始結果。設定樣本路徑 `STOCKBOT_ETF_SOURCE_SAMPLE`、隔離資料庫連線 `STOCKBOT_ETF_TEST_DSN`，執行 `python -m unittest discover -s tests -p test_active_etf_history.py`。測試涵蓋遷移預覽、重跑、修訂、五期窗口以外保存、錯誤回滾及重連驗證。
 

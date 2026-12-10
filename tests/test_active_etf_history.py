@@ -5,6 +5,10 @@ import json
 import os
 from pathlib import Path
 import unittest
+from unittest.mock import Mock, patch
+
+import requests
+import active_etf_tracker
 
 from active_etf_history import normalized, read_attempts, record_attempt, save_disclosure
 from scripts.backfill_active_etf_history import backfill
@@ -19,6 +23,35 @@ class ValidationTest(unittest.TestCase):
             normalized({"day": "2026-12-10", "source": "https://official.invalid", "rows": {}}, cutoff)
         with self.assertRaises(ValueError):
             normalized({"day": "2026-12-10", "source": "http://official.invalid"}, cutoff)
+
+
+    def test_retry_metadata_and_persisting_outside_preview_window(self):
+        now = datetime(2026, 12, 10)
+        code = "00401A"
+        history = [{"day": f"2026-12-{day:02d}", "unit": "shares", "source": "https://official.invalid",
+                    "rows": {"2330": {"code": "2330", "name": "sample", "shares": 1, "weight": 90}}}
+                   for day in range(5, 10)]
+        older = {**history[0], "day": "2026-12-04"}
+        read = lambda key: {"payload": {"history": history}}
+        note, write = Mock(), Mock()
+        with patch.dict(active_etf_tracker.ISSUER_CACHE, clear=True), \
+             patch("etf_issuer_holdings.fetch_issuer", side_effect=requests.Timeout), \
+             patch("active_etf_tracker.print", create=True):
+            result = active_etf_tracker.fetch_holdings(
+                code, now, read, write, refresh=True, name="主動摩根台灣鑫收",
+                target_day="2026-12-10", archive=True, note_attempt=note,
+            )
+            self.assertEqual(result, history)
+            write.assert_not_called()
+            note.assert_called_once_with(code, "2026-12-10", "fetch_failed")
+        with patch.dict(active_etf_tracker.ISSUER_CACHE, clear=True), \
+             patch("etf_issuer_holdings.fetch_issuer", return_value=older):
+            result = active_etf_tracker.fetch_holdings(
+                code, now, read, write, refresh=True, name="主動摩根台灣鑫收", archive=True,
+            )
+            self.assertEqual(result, history)
+            self.assertEqual(write.call_args.kwargs["etf_observation"][1], older)
+            self.assertEqual(write.call_args.kwargs["data_date"], "2026-12-09")
 
 
 @unittest.skipUnless(os.getenv("STOCKBOT_ETF_TEST_DSN") and os.getenv("STOCKBOT_ETF_SOURCE_SAMPLE"),
