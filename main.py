@@ -12013,7 +12013,7 @@ _SHARED_SNAPSHOT_MAX_AGE = {
 
 
 def _save_shared_data_snapshot(snapshot_key, payload, data_date=None,
-                               source_meta=None):
+                               source_meta=None, *, etf_observation=None):
     """把可追溯的非即時資料保存到 Supabase；失敗不可阻塞原本流程。"""
     if not snapshot_key or payload is None:
         return False
@@ -12038,6 +12038,14 @@ def _save_shared_data_snapshot(snapshot_key, payload, data_date=None,
                         separators=(",", ":"),
                         default=lambda obj: obj.isoformat() if hasattr(obj, "isoformat") else str(obj))),
         )
+        if etf_observation:
+            from active_etf_history import record_attempt, save_disclosure
+
+            code, disclosure, cutoff, fetched_at, target = etf_observation
+            save_disclosure(cur, code, disclosure, cutoff, fetched_at=fetched_at)
+            if target:
+                state = "validated" if disclosure["day"] == target else "earlier_disclosure"
+                record_attempt(cur, code, target, state, disclosure["day"])
         conn.commit()
         cur.close()
         cached_value = {
@@ -27093,10 +27101,20 @@ def render_page(title, body, nav_active=None, user_name=None):
                + nav_link("/web/more", "更多", "more", "M5 5h14M5 12h14M5 19h14")
                + "</nav>")
 
-    bottom_nav = ('<nav class="app-bottom-nav" aria-label="主要導覽"><div class="bottom-inner">'
+    in_etf = active_nav == "active_etf"
+    hidden_group = ' hidden inert'
+    surface = '<span class="etf-nav-surface" aria-hidden="true"></span>'
+    return_link = nav_link("/web/portfolio?etf_return=1", "返回", "etf_return", "M15 5l-7 7 7 7")
+    return_link = return_link.replace('data-app-nav="1"', 'data-app-nav="1" data-etf-exit="1"')
+    radar_link = nav_link("/web/active-etf", "ETF雷達", "active_etf", nav_items[3][3])
+    radar_link = radar_link.replace('aria-label="主動式 ETF"', 'aria-label="ETF雷達"')
+    bottom_nav = ('<nav class="app-bottom-nav" data-etf-nav aria-label="'
+                  + ("主動式 ETF 導覽" if in_etf else "主要導覽") + '">'
+                  + '<div class="bottom-inner" data-etf-nav-group="main"' + (hidden_group if in_etf else "") + '>'
                   + "".join(nav_link(href, label, key, icon) for href, label, key, icon in nav_items)
                   + nav_link("/web/more", "更多", "more", "M5 5h14M5 12h14M5 19h14")
-                  + "</div></nav>")
+                  + surface + '</div><div class="bottom-inner" data-etf-nav-group="etf"' + ("" if in_etf else hidden_group) + '>'
+                  + return_link + radar_link + surface + '</div></nav>')
 
     # LINE WebView 偶爾不保留 cookie；導覽列也必須帶著有效 token，不能只有內容區帶。
     nav = preserve_web_token(nav)
@@ -28865,7 +28883,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=20261206-10">
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261206-3"></script>
-<script defer src="/static/app-experience.js?v=20261206-3"></script>
+<script defer src="/static/app-experience.js?v=etf-mode-1"></script>
+<link rel="stylesheet" href="/static/active-etf-nav.css?v=1">
+<script defer src="/static/active-etf-nav.js?v=1"></script>
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
@@ -29345,7 +29365,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   window.stockBotFinishPageLoading = finishTopNavLoading;
 
   function appTabDirection(path) {{
-    var tabs = Array.from(document.querySelectorAll('.app-bottom-nav .bottom-inner a'));
+    var tabs = Array.from(document.querySelectorAll('.app-bottom-nav .bottom-inner:not([hidden]) a'));
     var current = tabs.findIndex(function(tab) {{ return tab.matches('[aria-current="page"]'); }});
     var next = tabs.findIndex(function(tab) {{ return new URL(tab.href).pathname === path; }});
     return current >= 0 && next >= 0 && current !== next ? (next > current ? 'forward' : 'backward') : '';
@@ -29571,9 +29591,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     return true;
   }}
 
-  function switchAppPage(rawHref, pushState) {{
+  function switchAppPage(rawHref, pushState, etfNavHandled) {{
     if (!appContent) {{ window.location.assign(rawHref); return; }}
     var target = new URL(rawHref, window.location.href);
+    if (!etfNavHandled && window.StockBotEtfNav?.request(target, pushState, function() {{
+      switchAppPage(rawHref, pushState, true);
+    }})) return;
     var key = appViewKey(target.href);
     var sameOrigin = target.origin === location.origin;
     if (sameOrigin && restorePageFromNotices(target, pushState)) return;
@@ -29831,7 +29854,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }}
       return;
     }}
-    if (appContent && appLink.closest('.app-bottom-nav') && appLink.matches('[aria-current="page"]') &&
+    if (appLink.closest('.app-bottom-nav[data-etf-nav][aria-busy="true"]')) return;
+    if (appLink.dataset.etfExit === '1' && window.StockBotEtfNav) {{
+      switchAppPage(window.StockBotEtfNav.exitHref(appLink), true);
+      return;
+    }}
+    if (appContent && appLink.closest('.app-bottom-nav')
+        && (appLink.pathname !== '/web/active-etf' || appViewKey(appLink.href) === appCurrentViewKey) && appLink.matches('[aria-current="page"]') &&
         appLink.pathname === location.pathname && appLink.pathname === appCurrentViewKey.split('?')[0]) {{
       if (appNavBusy) cancelAppPageRequest();
       window.scrollTo({{top:0, behavior:prefersReducedMotion() ? 'instant' : 'smooth'}});
@@ -42208,6 +42237,36 @@ ACTIVE_ETF_SYNC_STATUS = "active_etf_holdings_sync_status"
 ACTIVE_ETF_HOLDINGS_MAX_AGE = 90 * 86400
 
 
+def _active_etf_history_enabled():
+    return os.environ.get("ACTIVE_ETF_HISTORY_ENABLED") == "1"
+
+
+def _save_active_etf_holdings(key, payload, **kwargs):
+    if not _active_etf_history_enabled():
+        kwargs.pop("etf_observation", None)
+    return _save_shared_data_snapshot(key, payload, **kwargs)
+
+
+def _record_active_etf_attempt(code, target, state):
+    if not target or not _active_etf_history_enabled():
+        return
+    from active_etf_history import record_attempt
+
+    conn = None
+    try:
+        conn = get_db_connection()
+        with conn.cursor() as cursor:
+            record_attempt(cursor, code, target, state, None)
+        conn.commit()
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        print(f"主動 ETF {code} 更新狀態未保存：{type(exc).__name__}", flush=True)
+    finally:
+        if conn:
+            release_db_connection(conn)
+
+
 def _load_active_etf_holdings(key):
     return _load_shared_data_snapshot(key, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
 
@@ -42336,8 +42395,9 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
         cached = snapshots.get(f"active_etf_holdings:{code}")
         if dates[code] and not cached:
             return code, dates[code]
-        history = fetch_holdings(code, now, snapshots.get, _save_shared_data_snapshot,
-                                 refresh=True, links=links, name=name, target_day=target_day)
+        history = fetch_holdings(code, now, snapshots.get, _save_active_etf_holdings,
+                                 refresh=True, links=links, name=name, target_day=target_day,
+                                 archive=_active_etf_history_enabled(), note_attempt=_record_active_etf_attempt)
         return code, history[-1]["day"] if history else dates[code]
 
     if candidates:
@@ -42409,8 +42469,18 @@ def cron_active_etf_holdings():
         products = ((_load_shared_data_snapshot(KEY) or {}).get("payload") or {}).get("products") or {}
         codes = [code] if code else products
         audit = _active_etf_disclosure_audit(codes, target, previous)
+        attempts = None
+        if _active_etf_history_enabled():
+            from active_etf_history import read_attempts
+
+            conn = get_db_connection()
+            try:
+                with conn.cursor() as cursor:
+                    attempts = read_attempts(cursor, codes, target)
+            finally:
+                release_db_connection(conn)
         return jsonify(ok=True, target_day=target, previous_day=previous, last_run=status,
-                       disclosures={key: audit.get(key) for key in codes})
+                       disclosures={key: audit.get(key) for key in codes}, attempts=attempts)
     _queue_industry_close_retry(now)
     if request.args.get("catch_up") != "1" and (now.hour < 17 or not is_twse_trading_day(now.date())):
         return jsonify(ok=True, state="outside_session", target_day=target)
@@ -42449,8 +42519,8 @@ def web_active_etf(uid):
         holdings = fetch_holdings(code, now, _load_active_etf_holdings, _save_shared_data_snapshot)
         if has_reader(name) and holdings_due(code) and (not holdings or holdings[-1]["day"] < (data.get("close_day") or "")):
             def update_holdings():
-                history = fetch_holdings(code, now, _load_active_etf_holdings, _save_shared_data_snapshot,
-                                         refresh=True, name=name)
+                history = fetch_holdings(code, now, _load_active_etf_holdings, _save_active_etf_holdings,
+                                         refresh=True, name=name, archive=_active_etf_history_enabled())
                 return history[-1]["day"] if history else "投信持股待更新"
 
             run_in_background(f"ETF持股:{code}", update_holdings)

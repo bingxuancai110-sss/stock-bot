@@ -1,5 +1,5 @@
 """Public active ETF disclosures. Keep quote dates and issuer disclosure dates separate."""
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from html import escape, unescape
 from math import isfinite
 import json
@@ -302,7 +302,8 @@ def holdings_due(code):
                 and monotonic() - ISSUER_CACHE.get(code, -1e6) >= ISSUER_RETRY_SECONDS)
 
 
-def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, links=None, name="", target_day=None):
+def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, links=None, name="", target_day=None,
+                   *, archive=False, note_attempt=None):
     from etf_issuer_holdings import fetch_issuer, has_reader, issuer_for
 
     key = f"active_etf_holdings:{code}"
@@ -320,21 +321,38 @@ def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, link
         ISSUER_CACHE[code] = monotonic()
 
     try:
-        if not name or issuer_for(name) == "統一":
-            links = links if links is not None else get_source(union_links, {}, "統一投信商品清單")
-            current = (get_source(lambda: union_holdings(links[code], now.date().isoformat()), None, code)
-                       if code in links else None)
-        else:
-            current = get_source(lambda: fetch_issuer(code, name, now.date()), None, code)
-        if not current or current["day"] > now.date().isoformat():
+        try:
+            if not name or issuer_for(name) == "統一":
+                links = links if links is not None else union_links()
+                current = union_holdings(links[code], now.date().isoformat()) if code in links else None
+            else:
+                current = fetch_issuer(code, name, now.date())
+            state = "unconfirmed"
+        except requests.RequestException as exc:
+            print(f"主動 ETF {code} 暫未更新：{type(exc).__name__}", flush=True)
+            current, state = None, "fetch_failed"
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            print(f"主動 ETF {code} 暫未更新：{type(exc).__name__}", flush=True)
+            current, state = None, "invalid"
+        if current and current["day"] > now.date().isoformat():
+            current, state = None, "invalid"
+        if not current:
+            if note_attempt:
+                note_attempt(code, target_day, state)
             return history
 
         updated = {item["day"]: item for item in history}
         updated[current["day"]] = current
         saved = [updated[day] for day in sorted(updated)[-5:]]
-        if saved != old.get("history") and write_snapshot(
+        metadata = {}
+        if archive:
+            metadata["etf_observation"] = (
+                code, current, now.date(), datetime.now(timezone.utc),
+                target_day if not target_day or current["day"] <= target_day else None,
+            )
+        if (archive or saved != old.get("history")) and write_snapshot(
             key, {"history": saved}, data_date=saved[-1]["day"],
-            source_meta={"url": saved[-1]["source"]}
+            source_meta={"url": saved[-1]["source"]}, **metadata
         ) is False:
             return history
         return saved
