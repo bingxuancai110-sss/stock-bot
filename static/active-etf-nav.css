@@ -1,7 +1,7 @@
 /* Reuse the floating shell; hide the inactive group from layout and focus. */
 html body#stockbot-app .app-bottom-nav[data-etf-nav] .bottom-inner[hidden] { display: none !important; }
 html body#stockbot-app .app-bottom-nav [data-etf-nav-group="etf"] {
-  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
 }
 html body#stockbot-app .app-bottom-nav [data-etf-nav-group="etf"] > a { min-height: 44px !important; }
 html body#stockbot-app .app-bottom-nav [data-etf-nav-group="etf"] > a:first-child .app-nav-icon path {

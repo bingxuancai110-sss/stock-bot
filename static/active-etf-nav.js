@@ -24,8 +24,9 @@
   function syncSelection() {
     if (location.pathname !== etfPath) return;
     const params = new URL(location.href).searchParams;
-    const selectedKey = params.get("view") === "reports" || params.get("tab") === "daily"
-      ? "etf_reports" : "active_etf";
+    const selectedKey = params.get("view") === "flows" ? "etf_flows"
+      : params.get("view") === "reports" || params.get("tab") === "daily"
+        ? "etf_reports" : "active_etf";
     group("etf")?.querySelectorAll("[data-app-nav-key]").forEach(link => {
       const active = link.dataset.appNavKey === selectedKey;
       link.classList.toggle("on", active);
@@ -81,7 +82,8 @@
     for (const link of row.querySelectorAll(":scope > a")) {
       const offset = hinge - link.offsetLeft - link.offsetWidth / 2;
       const open = {translate: "0px 0px", opacity: 1};
-      const shut = {translate: `${offset}px 0px`, opacity: 0};
+      const anchorLink = link.dataset.appNavKey === "active_etf";
+      const shut = {translate: `${offset}px 0px`, opacity: anchorLink ? .9 : 0};
       const delay = after ? Math.round(Math.min(Math.abs(offset) / 12, 20)) : 0;
       animations.push(play(state, link, after ? [shut, open] : [open, shut], duration - delay, delay));
     }

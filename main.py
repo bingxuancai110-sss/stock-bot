@@ -27101,13 +27101,14 @@ def render_page(title, body, nav_active=None, user_name=None):
     radar_link = nav_link("/web/active-etf", "ETF雷達", "active_etf", nav_items[3][3])
     radar_link = radar_link.replace('aria-label="主動式 ETF"', 'aria-label="ETF雷達"')
     reports_link = nav_link("/web/active-etf?view=reports", "操作日報", "etf_reports", "M6 3h9l3 3v15H6zM9 10h6m-6 4h6m-6 4h4")
+    flows_link = nav_link("/web/active-etf?view=flows", "資金流向", "etf_flows", "M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4")
     bottom_nav = ('<nav class="app-bottom-nav" data-etf-nav aria-label="'
                   + ("主動式 ETF 導覽" if in_etf else "主要導覽") + '">'
                   + '<div class="bottom-inner" data-etf-nav-group="main"' + (hidden_group if in_etf else "") + '>'
                   + "".join(nav_link(href, label, key, icon) for href, label, key, icon in nav_items)
                   + nav_link("/web/more", "更多", "more", "M5 5h14M5 12h14M5 19h14")
                   + surface + '</div><div class="bottom-inner" data-etf-nav-group="etf"' + ("" if in_etf else hidden_group) + '>'
-                  + return_link + radar_link + reports_link + surface + '</div></nav>')
+                  + return_link + radar_link + reports_link + flows_link + surface + '</div></nav>')
 
     # LINE WebView 偶爾不保留 cookie；導覽列也必須帶著有效 token，不能只有內容區帶。
     nav = preserve_web_token(nav)
@@ -28877,12 +28878,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261206-3"></script>
 <script defer src="/static/app-experience.js?v=etf-mode-reports-1"></script>
-<link rel="stylesheet" href="/static/active-etf-nav.css?v=1">
-<script defer src="/static/active-etf-nav.js?v=1"></script>
+<link rel="stylesheet" href="/static/active-etf-nav.css?v=2">
+<script defer src="/static/active-etf-nav.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-reports-page-1">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-reports-page-2">
 <script defer src="/static/active-etf.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
@@ -42452,11 +42453,19 @@ def web_active_etf(uid):
     from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_list, render_reports
     code = str(request.args.get("code") or "").strip().upper()
     reports_view = request.args.get("view") == "reports" and not code
-    title = "ETF 操作日報" if reports_view else "主動式 ETF"
+    flows_view = request.args.get("view") == "flows" and not code
+    title = "ETF 資金流向" if flows_view else "ETF 操作日報" if reports_view else "主動式 ETF"
     if code and not ACTIVE_CODE.fullmatch(code):
         abort(404)
     if not wants_fragment():
         return render_loading_shell(title, "active_etf", ["正在讀取官方 ETF 資料…"], staged=False)
+    if flows_view:
+        body = ('<section class="active-etf etf-report-index">'
+                '<header class="etf-market-summary"><h2>資金流向</h2>'
+                '<p class="etf-caption">資金流向統計尚未提供。</p></header>'
+                '<a class="active-etf-back" data-app-nav="1" href="/web/active-etf?view=reports">查看操作日報 ›</a>'
+                '</section>')
+        return respond_page(title, body, "active_etf")
     now = taiwan_now()
     expected_day = _industry_expected_close(now)
     holdings_day = _active_etf_target_day(now)

@@ -493,11 +493,16 @@ def render_reports(products, disclosures, holdings_day, previous_day):
     )
     content = (f'<div class="etf-report-index-list" role="list" aria-label="可查看的操作日報">{rows}</div>'
                if rows else '<p class="active-etf-empty">這一期尚無可查看的操作日報。</p>')
+    changed = sum(count > 0 for _, count in reports)
     return ('<section class="active-etf etf-report-index">'
             '<a class="active-etf-back" data-app-nav="1" href="/web/active-etf">‹ ETF 雷達</a>'
             '<header class="etf-market-summary"><div class="etf-market-heading"><h2>操作日報</h2>'
             f'<time datetime="{e(holdings_day)}">{e(holdings_day)}</time></div>'
-            f'<p class="etf-caption">比較 {e(previous_day)} 持股 · 已出刊 {len(reports)}／{len(products)} 檔</p>'
+            f'<p class="etf-caption">比較 {e(previous_day)} 揭露持股</p>'
+            '<div class="etf-report-index-summary">'
+            f'{metric("已出刊", f"{len(reports)}／{len(products)} 檔")}'
+            f'{metric("有異動", f"{changed} 檔")}'
+            '</div>'
             f'</header>{content}</section>')
 
 
