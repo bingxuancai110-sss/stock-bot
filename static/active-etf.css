@@ -339,26 +339,37 @@
 .etf-disclosure p { margin: 5px 0; }
 .etf-market-list > li > .etf-disclosure { margin: 0 12px 9px; }
 
-.etf-report-updates {
-  padding: 12px 14px 8px;
+.active-etf .etf-report-entry {
+  margin: 10px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  text-decoration: none;
+  min-height: 60px;
+}
+.etf-report-entry strong, .etf-report-entry small { display: block; }
+.etf-report-entry small { margin-top: 3px; color: var(--ui-muted, #536975); }
+.etf-report-entry-count, .etf-report-count { white-space: nowrap; font-size: .82rem; }
+.etf-report-entry-count { color: var(--ui-accent, #244b65); font-weight: 750; }
+.etf-report-index .etf-market-summary { margin: 0 0 10px; }
+.etf-report-index-list {
   border: 1px solid var(--ui-line, #dce4e8);
   border-radius: 14px;
   background: var(--ui-surface, #fff);
+  overflow: hidden;
 }
-.etf-report-updates .etf-caption { margin: 4px 0 6px; }
-.etf-report-updates ul { list-style: none; padding: 0; margin: 0; }
-.etf-report-updates li { border-top: 1px solid var(--ui-line, #dce4e8); }
-.etf-report-updates li > a {
+.etf-report-index-list > div + div { border-top: 1px solid var(--ui-line, #dce4e8); }
+.active-etf .etf-report-index-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding-block: 5px;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  color: inherit;
   text-decoration: none;
 }
-.etf-report-fund { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; }
+.etf-report-fund { display: flex; flex-direction: column; gap: 2px; }
 .etf-report-fund strong { overflow-wrap: anywhere; }
-.etf-report-fund small, .etf-report-count { color: var(--ui-muted, #536975); font-size: .78rem; }
-.etf-report-count { white-space: nowrap; }
-.etf-report-updates summary { padding-block: 10px; cursor: pointer; font-size: .85rem; font-weight: 700; }
+.etf-report-fund small, .etf-report-count { color: var(--ui-muted, #536975); }
