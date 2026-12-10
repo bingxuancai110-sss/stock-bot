@@ -27093,10 +27093,21 @@ def render_page(title, body, nav_active=None, user_name=None):
                + nav_link("/web/more", "更多", "more", "M5 5h14M5 12h14M5 19h14")
                + "</nav>")
 
-    bottom_nav = ('<nav class="app-bottom-nav" aria-label="主要導覽"><div class="bottom-inner">'
+    in_etf = active_nav == "active_etf"
+    hidden_group = ' hidden inert'
+    surface = '<span class="etf-nav-surface" aria-hidden="true"></span>'
+    return_link = nav_link("/web/portfolio?etf_return=1", "返回", "etf_return", "M15 5l-7 7 7 7")
+    return_link = return_link.replace('data-app-nav="1"', 'data-app-nav="1" data-etf-exit="1"')
+    radar_link = nav_link("/web/active-etf", "ETF雷達", "active_etf", nav_items[3][3])
+    radar_link = radar_link.replace('aria-label="主動式 ETF"', 'aria-label="ETF雷達"')
+    reports_link = nav_link("/web/active-etf?view=reports", "操作日報", "etf_reports", "M6 3h9l3 3v15H6zM9 10h6m-6 4h6m-6 4h4")
+    bottom_nav = ('<nav class="app-bottom-nav" data-etf-nav aria-label="'
+                  + ("主動式 ETF 導覽" if in_etf else "主要導覽") + '">'
+                  + '<div class="bottom-inner" data-etf-nav-group="main"' + (hidden_group if in_etf else "") + '>'
                   + "".join(nav_link(href, label, key, icon) for href, label, key, icon in nav_items)
                   + nav_link("/web/more", "更多", "more", "M5 5h14M5 12h14M5 19h14")
-                  + "</div></nav>")
+                  + surface + '</div><div class="bottom-inner" data-etf-nav-group="etf"' + ("" if in_etf else hidden_group) + '>'
+                  + return_link + radar_link + reports_link + surface + '</div></nav>')
 
     # LINE WebView 偶爾不保留 cookie；導覽列也必須帶著有效 token，不能只有內容區帶。
     nav = preserve_web_token(nav)
@@ -28865,11 +28876,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=20261206-10">
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261206-3"></script>
-<script defer src="/static/app-experience.js?v=20261206-3"></script>
+<script defer src="/static/app-experience.js?v=etf-mode-reports-1"></script>
+<link rel="stylesheet" href="/static/active-etf-nav.css?v=1">
+<script defer src="/static/active-etf-nav.js?v=1"></script>
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=report-updates-1">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-reports-page-1">
 <script defer src="/static/active-etf.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
@@ -29310,6 +29323,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     links.forEach(function(link) {{
       select(link, !!selectedKey && link.dataset.appNavKey === selectedKey);
     }});
+    window.StockBotEtfNav?.syncSelection?.();
     var bell = document.querySelector('.app-notice-link');
     if (bell) select(bell, path === new URL(bell.href, window.location.href).pathname);
     var h1 = document.querySelector('.app-header h1');
@@ -29345,7 +29359,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   window.stockBotFinishPageLoading = finishTopNavLoading;
 
   function appTabDirection(path) {{
-    var tabs = Array.from(document.querySelectorAll('.app-bottom-nav .bottom-inner a'));
+    var tabs = Array.from(document.querySelectorAll('.app-bottom-nav .bottom-inner:not([hidden]) a'));
     var current = tabs.findIndex(function(tab) {{ return tab.matches('[aria-current="page"]'); }});
     var next = tabs.findIndex(function(tab) {{ return new URL(tab.href).pathname === path; }});
     return current >= 0 && next >= 0 && current !== next ? (next > current ? 'forward' : 'backward') : '';
@@ -29571,9 +29585,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     return true;
   }}
 
-  function switchAppPage(rawHref, pushState) {{
+  function switchAppPage(rawHref, pushState, etfNavHandled) {{
     if (!appContent) {{ window.location.assign(rawHref); return; }}
     var target = new URL(rawHref, window.location.href);
+    if (!etfNavHandled && window.StockBotEtfNav?.request(target, pushState, function() {{
+      switchAppPage(rawHref, pushState, true);
+    }})) return;
     var key = appViewKey(target.href);
     var sameOrigin = target.origin === location.origin;
     if (sameOrigin && restorePageFromNotices(target, pushState)) return;
@@ -29831,7 +29848,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }}
       return;
     }}
-    if (appContent && appLink.closest('.app-bottom-nav') && appLink.matches('[aria-current="page"]') &&
+    if (appLink.closest('.app-bottom-nav[data-etf-nav][aria-busy="true"]')) return;
+    if (appLink.dataset.etfExit === '1' && window.StockBotEtfNav) {{
+      switchAppPage(window.StockBotEtfNav.exitHref(appLink), true);
+      return;
+    }}
+    if (appContent && appLink.closest('.app-bottom-nav')
+        && (appLink.pathname !== '/web/active-etf' || appViewKey(appLink.href) === appCurrentViewKey) && appLink.matches('[aria-current="page"]') &&
         appLink.pathname === location.pathname && appLink.pathname === appCurrentViewKey.split('?')[0]) {{
       if (appNavBusy) cancelAppPageRequest();
       window.scrollTo({{top:0, behavior:prefersReducedMotion() ? 'instant' : 'smooth'}});
@@ -42426,19 +42449,25 @@ def cron_active_etf_holdings():
 @app.route("/web/active-etf")
 @web_login_required
 def web_active_etf(uid):
-    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_list
+    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_list, render_reports
     code = str(request.args.get("code") or "").strip().upper()
+    reports_view = request.args.get("view") == "reports" and not code
+    title = "ETF 操作日報" if reports_view else "主動式 ETF"
     if code and not ACTIVE_CODE.fullmatch(code):
         abort(404)
     if not wants_fragment():
-        return render_loading_shell("主動式 ETF", "active_etf", ["正在讀取官方 ETF 資料…"], staged=False)
+        return render_loading_shell(title, "active_etf", ["正在讀取官方 ETF 資料…"], staged=False)
     now = taiwan_now()
     expected_day = _industry_expected_close(now)
     holdings_day = _active_etf_target_day(now)
     previous_day = _active_etf_previous_day(holdings_day)
     data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
-                     refresh=True, target_day=expected_day)
-    if not data.get("products") or (code and code not in data["products"]):
+                     refresh=not reports_view, target_day=expected_day)
+    if reports_view:
+        products = data.get("products") or {}
+        audit = _active_etf_disclosure_audit(products, holdings_day, previous_day) if products else {}
+        body = render_reports(products, audit, holdings_day, previous_day)
+    elif not data.get("products") or (code and code not in data["products"]):
         body = ('<section class="active-etf"><p>目前找不到這份官方資料。</p>'
                 '<a data-app-nav="1" href="/web/active-etf?refresh=1">重新讀取商品清單 ›</a></section>')
     elif code:
@@ -42468,7 +42497,7 @@ def web_active_etf(uid):
         audit = _active_etf_disclosure_audit(data["products"], holdings_day, previous_day)
         body = render_list(data, expected_day=expected_day, disclosures=audit,
                            holdings_day=holdings_day, previous_day=previous_day)
-    response = make_response(respond_page("主動式 ETF", body, "active_etf"))
+    response = make_response(respond_page(title, body, "active_etf"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 

@@ -443,28 +443,16 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
         coverage = sum(q.get("day") == close_day for q in quotes.values())
         if coverage < len(products):
             pending = f'<p class="active-etf-empty">本日行情已更新 {coverage}/{len(products)} 檔，其餘顯示各自的行情日期。</p>'
-    eligible = [(code, audit["changes"]) for code, audit in disclosures.items()
-                if code in products and audit.get("changes") is not None]
-    ranked = sorted(eligible, key=lambda item: (-item[1], item[0]))
-    def reports(items):
-        return '<ul aria-label="可查看的操作日報">' + "".join(
-            f'<li><a data-app-nav="1" href="{e(url(code, tab="daily"))}">'
-            f'<span class="etf-report-fund"><small>{e(code)}</small><strong>{e(products[code]["name"])}</strong></span>'
-            f'<span class="etf-report-count">{f"{count} 筆異動" if count else "無異動"}</span>'
-            '<span aria-hidden="true">›</span></a></li>'
-            for code, count in items
-        ) + "</ul>"
-
+    ranked = report_entries(products, disclosures)
     daily = ""
     if ranked:
-        extra = ranked[4:]
-        more = (f'<details><summary>查看其餘 {len(extra)} 檔操作日報</summary>{reports(extra)}</details>'
-                if extra else "")
-        daily = ('<section class="etf-report-updates" aria-labelledby="etf-report-updates-title">'
-                 '<div class="etf-market-heading"><h2 id="etf-report-updates-title">最新操作日報</h2>'
-                 f'<time datetime="{e(holdings_day)}">{e(holdings_day)}</time></div>'
-                 f'<p class="etf-caption">已出刊 {len(ranked)}／{len(products)} 檔</p>'
-                 f'{reports(ranked[:4])}{more}</section>')
+        names = "、".join(products[code]["name"] for code, _ in ranked[:2])
+        if len(ranked) > 2:
+            names += f"等 {len(ranked)} 檔"
+        daily = ('<a class="etf-market-summary etf-report-entry" data-app-nav="1" '
+                 'href="/web/active-etf?view=reports"><span><strong>最新操作日報</strong>'
+                 f'<small>{e(names)}</small></span>'
+                 f'<span class="etf-report-entry-count">{len(ranked)} 檔 ›</span></a>')
     return f'''<section class="active-etf active-etf-market">
     <div class="etf-market-summary">
       <div class="etf-market-heading"><h2>主動 ETF 行情</h2>{market_date}</div>
@@ -485,6 +473,32 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
     <ul class="etf-market-list" aria-label="主動 ETF 行情清單">{"".join(items)}</ul>
     <footer>資料來源：<a href="https://www.twse.com.tw/zh/products/securities/etf/products/active-list.html">證交所</a> ·
     <a href="https://www.tpex.org.tw/zh-tw/product/etf/product/active.html">櫃買中心</a></footer></section>'''
+
+
+def report_entries(products, disclosures):
+    return sorted(((code, audit["changes"]) for code, audit in disclosures.items()
+                   if code in products and audit.get("changes") is not None),
+                  key=lambda item: (-item[1], item[0]))
+
+
+def render_reports(products, disclosures, holdings_day, previous_day):
+    reports = report_entries(products, disclosures)
+    rows = "".join(
+        '<div role="listitem">'
+        f'<a class="etf-report-index-row" data-app-nav="1" href="{e(url(code, tab="daily"))}">'
+        f'<span class="etf-report-fund"><small>{e(code)}</small><strong>{e(products[code]["name"])}</strong></span>'
+        f'<span class="etf-report-count">{f"{count} 筆異動" if count else "無異動"}</span>'
+        '<span aria-hidden="true">›</span></a></div>'
+        for code, count in reports
+    )
+    content = (f'<div class="etf-report-index-list" role="list" aria-label="可查看的操作日報">{rows}</div>'
+               if rows else '<p class="active-etf-empty">這一期尚無可查看的操作日報。</p>')
+    return ('<section class="active-etf etf-report-index">'
+            '<a class="active-etf-back" data-app-nav="1" href="/web/active-etf">‹ ETF 雷達</a>'
+            '<header class="etf-market-summary"><div class="etf-market-heading"><h2>操作日報</h2>'
+            f'<time datetime="{e(holdings_day)}">{e(holdings_day)}</time></div>'
+            f'<p class="etf-caption">比較 {e(previous_day)} 持股 · 已出刊 {len(reports)}／{len(products)} 檔</p>'
+            f'</header>{content}</section>')
 
 
 def table(headers, rows):
@@ -716,7 +730,9 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     else:
         panel("nav", '<p>目前沒有可配對的同日收盤與淨值。</p>')
     subtitle = " · ".join(filter(None, (p.get("market"), p.get("kind"), p.get("manager"))))
-    return (f'<section class="active-etf active-etf-detail"><a class="active-etf-back" data-app-nav="1" href="{url()}">‹ 主動 ETF 清單</a>'
+    back_url = "/web/active-etf?view=reports" if initial_tab == "daily" else url()
+    back_label = "操作日報清單" if initial_tab == "daily" else "主動 ETF 清單"
+    return (f'<section class="active-etf active-etf-detail"><a class="active-etf-back" data-app-nav="1" href="{back_url}">‹ {back_label}</a>'
             f'<header class="active-etf-head"><div><small>{e(code)} · {e(subtitle)}</small><h2>{e(p["name"])}</h2></div>'
             f'<div class="etf-header-quote"><b>{format_value(q.get("close"))}</b><small>{signed(q.get("pct"))}</small></div></header>'
             f'<nav class="active-etf-panels" aria-label="ETF 明細">{buttons}</nav>{"".join(panels)}</section>')
