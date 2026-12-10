@@ -1,0 +1,33 @@
+/* Reuse the floating shell; hide the inactive group from layout and focus. */
+html body#stockbot-app .app-bottom-nav[data-etf-nav] .bottom-inner[hidden] { display: none !important; }
+html body#stockbot-app .app-bottom-nav [data-etf-nav-group="etf"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+html body#stockbot-app .app-bottom-nav [data-etf-nav-group="etf"] > a { min-height: 44px !important; }
+html body#stockbot-app .app-bottom-nav [data-etf-nav-group="etf"] > a:first-child .app-nav-icon path {
+  fill: none !important;
+  stroke: currentColor !important;
+}
+.app-bottom-nav[data-etf-nav][aria-busy="true"] .bottom-inner {
+  pointer-events:none !important;
+  transform:none !important;
+  transition:none !important;
+  background:transparent !important;
+  border-color:transparent !important;
+  box-shadow:none !important;
+  backdrop-filter:none !important;
+}
+.etf-nav-surface { display:none; }
+.app-bottom-nav[data-etf-nav][aria-busy="true"] .etf-nav-surface {
+  display:block;
+  position:absolute;
+  inset:0;
+  border:1px solid var(--sb-app-line,#dce5e3);
+  border-radius:inherit;
+  background:var(--sb-app-surface,#fff);
+  box-shadow:0 8px 24px rgba(24,43,60,.14);
+  pointer-events:none;
+  transform-origin:var(--etf-nav-hinge,50%) center;
+}
+.app-bottom-nav[data-etf-nav][aria-busy="true"] .app-nav-cursor { visibility:hidden; }
+.app-bottom-nav[data-etf-nav][aria-busy="true"] .bottom-inner > a.on { animation:none !important; }

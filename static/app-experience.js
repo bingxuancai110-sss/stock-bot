@@ -9,9 +9,9 @@
   var motion=matchMedia('(prefers-reduced-motion: reduce)');
   var phone=matchMedia('(max-width:760px)'), lastScrollY=null, turnY=0, direction=0;
   function syncNav(){
-    navFrame=0;nav=document.querySelector('.app-bottom-nav');inner=nav&&nav.querySelector('.bottom-inner');
+    navFrame=0;nav=document.querySelector('.app-bottom-nav');inner=nav&&nav.querySelector('.bottom-inner:not([hidden])');
     if(!inner)return;
-    if(!cursor||!cursor.isConnected){cursor=document.createElement('span');cursor.className='app-nav-cursor';cursor.setAttribute('aria-hidden','true');inner.appendChild(cursor);}
+    if(!cursor||cursor.parentNode!==inner){cursor?.remove();cursor=document.createElement('span');cursor.className='app-nav-cursor';cursor.setAttribute('aria-hidden','true');inner.appendChild(cursor);}
     inner.querySelectorAll('a').forEach(function(link){
       var match=!!pendingPath&&new URL(link.href,location.href).pathname===pendingPath;
       link.classList.toggle('experience-nav-target',match);
