@@ -1,0 +1,207 @@
+from datetime import date, timedelta
+from math import isclose
+
+from active_etf_intelligence import (detect_anomalies, divergence, forecast_research,
+                                     lifecycle, refresh_fund, replay_position, study_returns,
+                                     walk_forward_baseline)
+from active_etf_intelligence_ui import VIEWS, render_research
+
+
+def market_day(n):
+    return (date(2026, 12, 1) + timedelta(days=n)).isoformat()
+
+
+def positions(quantity, weight=5):
+    return {"2330": {"shares": quantity, "weight": weight}} if quantity else {}
+
+
+def market(n, price=100, *, volume=True):
+    return [0, 100, 1000 if volume else None, price * 1000 if volume else None, 10_000]
+
+
+def replay(quantities, quotes=None, units=None, weights=None):
+    observations = {market_day(n): positions(x, (weights or {}).get(n, 5))
+                    for n, x in quantities.items()}
+    previous = {day: market_day((date.fromisoformat(day) - date(2026, 12, 1)).days - 1)
+                for day in observations}
+    default_quotes = {day: market(n) for n, day in enumerate(observations)}
+    return replay_position("2330", observations, previous, quotes if quotes is not None else default_quotes,
+                           units if units is not None else {day: 1000 for day in observations})
+
+
+def test_history_start_and_mixed_position_weighting():
+    amounts = {0: 8000, 1: 8500, 2: 9000, 3: 4500}
+    ledger = replay(amounts, {market_day(0): market(0), market_day(1): market(1, 110),
+                             market_day(2): market(2, 90), market_day(3): market(3, 120)})
+    first, added, added_again, decreased = ledger["timeline"]
+    assert ledger["baseline"] == market_day(0) and first["unknown"] == 8000
+    assert isclose(added["coverage"], 500 / 8500 * 100)
+    assert added_again["average"] == 100
+    assert decreased["unknown"] == 4000 and decreased["tracked"] == 500
+    assert decreased["basis_value"] == 50_000
+    assert decreased["realized"] == ledger["realized"] == 10_000
+    assert decreased["unrealized"] == 0
+
+
+def test_observed_exit_reentry_and_dated_close_fallback():
+    ledger = replay({0: 0, 1: 1000, 2: 0, 3: 1000},
+                    {market_day(n): market(n, volume=n != 3) for n in range(4)})
+    start, exit_row, second = ledger["timeline"]
+    assert start["event"] == "新增" and start["observed_open"] == market_day(1)
+    assert exit_row["event"] == "完全退出" and exit_row["tracked"] == 0
+    assert second["cycle"] == 2 and second["first_cost"] == market_day(3)
+    assert second["price_source"] == "當日正式收盤" and second["average"] == 100
+
+
+def test_subscriptions_fund_split_and_stock_rebasing():
+    subscription = replay({0: 100, 1: 120}, units={market_day(0): 100, market_day(1): 120})["current"]
+    assert subscription["raw"] == 20 and subscription["adjusted"] == 0
+    assert subscription["flow_uncertain"] and subscription["tracked"] == 20
+    fund_split = replay({0: 100, 1: 100}, units={market_day(0): 100, market_day(1): 200})["current"]
+    assert fund_split["adjusted"] is None and fund_split["shares"] == 100 and fund_split["raw"] == 0
+    split = replay({0: 100, 1: 200}, {market_day(0): market(0), market_day(1): [0, 50, 1000, 50_000, 20_000]})
+    assert split["current"]["unknown"] == 200 and split["current"]["average"] is None
+    reduction = replay({0: 100, 1: 50}, {market_day(0): market(0), market_day(1): [0, 200, 1000, 200_000, 5000]})
+    assert reduction["current"]["raw"] is None and reduction["realized"] is None
+
+
+def test_missing_disclosure_and_unpriced_quantities():
+    ledger = replay({0: 100, 1: 200, 3: 250, 4: 300},
+                    {market_day(n): market(n) for n in [0, 1, 3]})
+    first, added, gap, unpriced = ledger["timeline"]
+    assert added["tracked"] == 100
+    assert gap["event"] == "揭露缺口" and gap["unknown"] == 250
+    assert unpriced["unpriced"] == 50 and unpriced["coverage"] == 0
+    assert unpriced["adjusted"] is None
+    assert unpriced["unknown"] + unpriced["unpriced"] + unpriced["tracked"] == unpriced["shares"]
+
+
+def test_revision_replay_is_idempotent_and_retains_earlier_basis():
+    def snapshot(day, qty, at):
+        return {"day": day, "source": "official", "unit": "shares", "obtained_at": at,
+                "rows": positions(qty)}
+
+    initial = snapshot(market_day(0), 100, "2026-12-01T18:00:00+08:00")
+    older = snapshot(market_day(1), 200, "2026-12-02T18:00:00+08:00")
+    revised = snapshot(market_day(1), 225, "2026-12-02T19:00:00+08:00")
+    quotes = lambda *_: {"2330": {market_day(0): market(0), market_day(1): market(1)}}
+    previous = lambda day: (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+    def build(raw, saved, result):
+        return refresh_fund("00981A", {"kind": "台股"}, raw, saved, "2026-12-02T20:00:00+08:00",
+                            quotes, previous, [], result)
+    archive, view = build({"history": [older, initial]}, {}, {})
+    amended, updated = build({"history": [revised], "revisions": [older]}, archive, view)
+    assert amended["disclosures"][market_day(1)][0]["snapshot"]["rows"]["2330"]["shares"] == 200
+    assert updated["baseline"] == market_day(0) and updated["ledgers"]["2330"]["current"]["tracked"] == 125
+    assert build({"history": [revised], "revisions": [older]}, amended, updated) == (amended, updated)
+
+
+def test_lifecycle_confirmation_and_anomaly_no_lookahead():
+    ledger = replay({0: 0, 1: 1000, 2: 1500, 3: 1600, 4: 0},
+                    weights={1: 3, 2: 4, 3: 5})
+    history = lifecycle(ledger["timeline"])
+    assert [x["phase"] for x in history["transitions"]] == ["初始建倉", "加速配置", "完全退出"]
+    values = {market_day(n): {"intensity": n, "changes": [], "comparable": 4, "observed": 4} for n in range(22)}
+    report = detect_anomalies(values)
+    assert report["events"][0]["day"] == market_day(20) and report["events"][0]["sample"] == 20
+    assert detect_anomalies(dict(list(values.items())[:21]))["events"] == report["events"][:1]
+    forecast = forecast_research(ledger, market_day(2))
+    assert forecast["comparable_days"] == 2 and forecast["probabilities"] is None
+
+
+def test_divergence_only_calls_opposed_adjusted_positions_adjusted():
+    left = replay({0: 100, 1: 120}, units={market_day(0): 100, market_day(1): 120})
+    right = replay({0: 100, 1: 80}, units={market_day(0): 100, market_day(1): 100})
+    assert divergence({"A": left, "B": right})[0]["basis"] == "raw"
+    left = replay({0: 100, 1: 120})
+    assert divergence({"A": left, "B": right})[0]["basis"] == "adjusted"
+
+
+def test_all_views_render_and_forecast_never_invents_probabilities():
+    product = {"00981A": {"name": "測試 ETF"}}
+    snapshot = {"ledgers": {"2330": replay({0: 100, 1: 150})}}
+    for view, label in VIEWS.items():
+        markup = render_research(view, "00981A", "2330", product, snapshot, {},
+                                 names={"2330": "測試股票"}, target=market_day(2), window=20, back="/web/active-etf")
+        assert f"<h2>{label}</h2>" in markup
+        assert "研究資料累積中" in markup if view == "forecast" else "主動 ETF" in markup
+
+
+def test_event_study_uses_only_complete_sessions_after_verified_availability():
+    days = [market_day(i) for i in range(10)]
+    events = [{"day": days[0], "available": None}, {"day": days[1], "available": days[2] + "T18:00:00+08:00"}]
+    quotes = {day: [2, 100] for day in days[3:8]}
+    quotes[days[2]] = [80, 100]
+    result = study_returns(events, days, quotes, {day: 1 for day in days})
+    assert set(result) == {days[1]} and set(result[days[1]]) == {5}
+    assert isclose(result[days[1]][5]["excess"], 100 * (1.02 ** 5 - 1.01 ** 5))
+    del quotes[days[4]]
+    assert not study_returns(events, days, quotes, {day: 1 for day in days})
+
+
+def test_walk_forward_excludes_a_label_not_known_at_the_cutoff():
+    dataset = [{"as_of": market_day(i) + "T18:00:00+08:00", "target": market_day(i + 1),
+                "actual_available": market_day(i + 1) + "T19:00:00+08:00", "actual_class": i % 3}
+               for i in range(61)]
+    assert walk_forward_baseline(dataset)["evaluated"] == 0
+    dataset.append({"as_of": market_day(62) + "T18:00:00+08:00", "target": market_day(63),
+                    "actual_available": market_day(63) + "T18:00:00+08:00", "actual_class": 0})
+    assert walk_forward_baseline(dataset)["evaluated"] == 1
+
+
+def test_research_background_batch_archives_and_publishes_only_complete_writes():
+    from datetime import datetime, timezone
+    from main_function_loader import functions_tree
+    from industry_map_store import IndustryStore
+
+    first, latest = market_day(0), market_day(1)
+    now = datetime(2026, 12, 2, 9, tzinfo=timezone.utc)
+    code = "00981A"
+    raw_key = "active_etf_holdings:" + code
+    raw = {raw_key: {"payload": {"history": [
+        {"day": first, "rows": positions(100), "unit": "shares", "source": "issuer"},
+        {"day": latest, "rows": positions(130), "unit": "shares", "source": "issuer"},
+    ]}}}
+    written = {}
+    fail_fund_once = True
+
+    def save(key, payload, **kwargs):
+        nonlocal fail_fund_once
+        if ":fund:" in key and fail_fund_once:
+            fail_fund_once = False
+            return False
+        written[key] = {"computed_at": now, "payload": payload}
+        return True
+
+    scope = dict(timezone=timezone, _load_shared_data_snapshot=lambda key, **_: written.get(key),
+                 _load_shared_data_snapshots_bulk=lambda keys, **_: raw, _save_shared_data_snapshot=save,
+                 _active_etf_previous_day=lambda day: (date.fromisoformat(day) - timedelta(days=1)).isoformat(),
+                 _etf_lookup_market=lambda *args, **kwargs: {"2330": {first: market(0), latest: market(1)}})
+    exec(compile(functions_tree({"_refresh_etf_intelligence"}), "main.py", "exec"), scope)
+    launch = scope["_refresh_etf_intelligence"]
+    data = {"products": {code: {"name": "測試 ETF", "kind": "台股"}}}
+    assert "未保存" in launch(data, latest, now)
+    assert all(not key.endswith(":index") for key in written)
+    assert "1/1" in launch(data, latest, now)
+    assert len(written) == 3
+    index = IndustryStore.unpack(written["active_etf_intelligence:v1:index"]["payload"])
+    assert index["funds"][code]["baseline"] == first and index["funds"][code]["priced"] == 1
+    assert index["positions"]["2330"][code]["current"]["tracked"] == 30
+    assert "已更新" in launch(data, latest, now)
+
+
+def test_anomaly_notice_is_opt_in_and_deduplicates_revisions():
+    from unittest.mock import Mock
+    from notification_center import notification_id, notification_scope, read_events
+
+    day = date(2026, 12, 11)
+    first = {"title": "異常", "detail": "第 90 百分位", "event_key": "00981A"}
+    revised = {**first, "detail": "第 95 百分位"}
+    assert notification_id(str(day), "etf_anomaly", first) == notification_id(str(day), "etf_anomaly", revised)
+    cur = Mock()
+    cur.fetchall.return_value = [(day, "00981A", first)]
+    assert read_events(cur, "etf_anomaly", "user-1", day) == [(str(day), first)]
+    sql, params = cur.execute.call_args.args
+    assert "preference.payload->>'enabled' = 'true'" in sql
+    assert params[0].endswith(notification_scope("user-1") + ":")
+    assert len(params[1]) == 14

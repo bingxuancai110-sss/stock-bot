@@ -1,4 +1,121 @@
 .active-etf{max-width:850px;margin:0 auto;color:var(--ui-ink,#172c3a)}
+.etfi {
+  --etfi-surface: var(--ui-surface, #fff);
+  --etfi-line: var(--ui-line, #dbe3eb);
+  --etfi-muted: var(--ui-muted, #64748b);
+  --etfi-blue: #397dba;
+  --etfi-navy: #183b56;
+  --etfi-positive: #c32e38;
+  --etfi-negative: #00765d;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.etfi-heading {
+  padding: 17px 18px 19px;
+  color: white;
+  background: var(--etfi-navy);
+  border-radius: 19px;
+}
+#stockbot-app #app-page-content .etfi-heading :is(small,h2) {
+  color: white;
+  -webkit-text-fill-color: white;
+}
+.etfi-heading small { opacity: .86; }
+.etfi-heading h2 { margin: 4px 0 0; font-size: clamp(1.24rem, 5.3vw, 1.7rem); }
+.etfi-tabs, .etfi-period, .etfi-links { display: grid; gap: 5px; margin: 10px 0; }
+.etfi-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.etfi-period { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.etfi-tabs a, .etfi-period a, .etfi-links a {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 3px;
+  border: 1px solid var(--ui-line, #dbe3eb);
+  border-radius: 9px;
+  background: var(--ui-surface, #fff);
+  color: inherit;
+  text-decoration: none;
+  text-align: center;
+  font-size: .8rem;
+  line-height: 1.28;
+}
+#stockbot-app #app-page-content .etfi :is(.etfi-tabs,.etfi-period) a[aria-current] {
+  background: var(--etfi-navy);
+  color: white;
+  -webkit-text-fill-color: white;
+}
+.etfi-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .72fr) auto;
+  gap: 7px;
+  align-items: end;
+  padding: 11px 12px;
+  border: 1px solid var(--etfi-line);
+  border-radius: 14px;
+  background: var(--etfi-surface);
+}
+.etfi-filters label { display: grid; gap: 4px; min-width: 0; color: var(--etfi-muted); font-size: .76rem; }
+#stockbot-app #app-page-content .etfi-filters :is(input,select,button) {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding-inline: 7px; font-size: max(.8rem, 16px);
+}
+.etfi-card, .etfi-entry {
+  min-width: 0;
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid var(--ui-line, #dbe3eb);
+  border-radius: 18px;
+  background: var(--ui-surface, #fff);
+  box-shadow: 0 2px 8px rgba(24, 59, 86, .045);
+}
+.etfi-card h3,.etfi-entry h3 { margin: 0 0 10px; font-size: 1rem; overflow-wrap: anywhere; }
+.etfi-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+.etfi-metric { min-width: 0; padding: 8px; border: 1px solid var(--etfi-line); border-radius: 10px; }
+.etfi-metric span,.etfi-note,.etfi-list small { color: var(--etfi-muted); font-size: .75rem; line-height: 1.5; }
+.etfi-metric strong { display: block; margin-top: 3px; overflow-wrap: anywhere; }
+#stockbot-app #app-page-content .etfi .etfi-up { color: var(--etfi-positive); -webkit-text-fill-color: currentColor; }
+#stockbot-app #app-page-content .etfi .etfi-down { color: var(--etfi-negative); -webkit-text-fill-color: currentColor; }
+.etfi-note { margin: 9px 0 0; overflow-wrap: anywhere; }
+.etfi-ring-layout { display: grid; grid-template-columns: minmax(78px, .65fr) minmax(0, 1.35fr); align-items: center; gap: 9px; }
+.etfi-ring {
+  aspect-ratio: 1;
+  width: min(100%,115px);
+  border-radius: 50%;
+  background: conic-gradient(var(--etfi-blue) var(--known), #b17621 0 var(--unpriced), #94a3b8 0);
+  display: grid;
+  place-items: center;
+}
+.etfi-ring > div { width: 72%; aspect-ratio: 1; display: grid; place-content: center; background: var(--etfi-surface); border-radius: 50%; text-align: center; }
+.etfi-ring :is(strong,span) { font-size: clamp(.58rem, 2.5vw, .8rem); }
+.etfi-list { list-style: none; margin: 0; padding: 0; }
+.etfi-list li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--etfi-line); font-size: .8rem; }
+.etfi-list li:last-child { border-bottom: 0; }
+.etfi-list small { display: block; }
+.etfi-list b { text-align: right; }
+.etfi-more > summary { min-height: 44px; padding: 10px 0; box-sizing: border-box; cursor: pointer; font-size: .82rem; }
+.etfi-alert button { min-height:44px; margin-top:8px; }
+.etfi-plot { margin: 0; }
+.etfi-plot svg { display:block; width:100%; height:auto; overflow:hidden; }
+.etfi-plot svg text { fill: var(--etfi-muted); font: 10px system-ui,sans-serif; }
+.etfi-plot svg path { fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.etfi-plot svg .etfi-gridline { stroke:var(--etfi-line); stroke-width:1; }
+.etfi-series-0 { stroke:var(--etfi-blue); }
+.etfi-series-1 { stroke:#b17621; }
+.etfi-plot figcaption { display:flex; flex-wrap:wrap; gap:8px; font-size:.75rem; color:var(--etfi-muted); }
+.etfi-plot figcaption span::before { content:""; display:inline-block; vertical-align:middle; width:12px; height:2px; margin-inline-end:4px; background:var(--etfi-blue); }
+.etfi-plot figcaption .etfi-key-1::before { background:#b17621; }
+.etfi-stages { list-style:none; padding:0; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; text-align:center; font-size:.68rem; }
+.etfi-stages span { display:grid; place-items:center; margin:0 auto 5px; width:27px; height:27px; border:1px solid var(--etfi-line); border-radius:50%; }
+.etfi-stages [aria-current] span { background:var(--etfi-navy); color:white; }
+.etfi-links a { grid-template-columns:minmax(0,1fr) auto; padding-inline:12px; text-align:start; justify-items:start; }
+@media (min-width: 560px) {
+  .etfi-tabs { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  .etfi-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .etfi-dual { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+}
+@media (prefers-color-scheme: dark) {
+  .etfi { --etfi-positive:#ff939a; --etfi-negative:#74dbbd; --etfi-blue:#77b8ef; }
+}
 .active-etf [hidden]{display:none!important}
 .active-etf-head{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:16px 18px;background:#173642;color:#fff;border-radius:18px}
 .active-etf-head h2,.active-etf-head p,.active-etf-head small,.active-etf-head b{color:#fff!important;-webkit-text-fill-color:#fff!important;margin:3px 0}
