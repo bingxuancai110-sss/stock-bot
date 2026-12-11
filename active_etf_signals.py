@@ -68,6 +68,11 @@ def sides(stock):
             sum(delta < 0 for delta in stock["funds"].values()))
 
 
+def signal_buttons(choices, selected):
+    return "".join(f'<button type="button" data-signal-choice="{key}" '
+                   f'aria-pressed="{str(key == selected).lower()}">{e(label)}</button>' for key, label in choices)
+
+
 def signal_history(items, coverage, products, *, by_fund=False):
     by_day = defaultdict(list)
     for item in items:
@@ -160,11 +165,12 @@ def render_signals(products, histories, days, quotes, *, filters):
             return f'<div class="signal-card signal-feature"><small>{label}</small><p>暫無可估算資料</p></div>'
         stock = stocks[symbol]
         pct = quotes.get(days[0], {}).get(symbol, (None, None))[1]
-        return ('<details class="signal-card signal-feature"><summary><div class="signal-feature-content">'
-                f'<small>{label}</small><strong title="{e(stock["name"])}">{e(stock["name"])}</strong>'
-                f'<small>{e(symbol)} · {signed(pct)}</small><b>{amount(net(stock))}</b>'
-                f'<div class="signal-feature-direction">{direction(*sides(stock))}</div>'
-                f'<span class="signal-disclosure-label">持股異動 <i aria-hidden="true">⌄</i></span></div></summary>'
+        buy, sell = sides(stock)
+        return ('<details class="signal-feature"><summary><div class="signal-feature-row">'
+                f'<span class="signal-feature-label">{label}</span>'
+                f'<div class="signal-feature-name"><strong>{e(stock["name"])}</strong><small>{e(symbol)} · {signed(pct)}</small></div>'
+                f'<div class="signal-feature-value"><b>{amount(net(stock))}</b><small>{buy} 增持 · {sell} 減持</small></div>'
+                '<span class="signal-feature-arrow" aria-hidden="true">⌄</span></div></summary>'
                 f'{stock_history(symbol)}</details>')
 
     positive, negative, split = [], [], []
@@ -176,12 +182,19 @@ def render_signals(products, histories, days, quotes, *, filters):
             positive.append(symbol)
         elif sell >= 2:
             negative.append(symbol)
-    consensus = sorted(positive + negative + split, key=lambda s: (-sum(sides(stocks[s])), -abs(net(stocks[s])), s))
-    agreement = "".join(
-        f'<details class="signal-inline"><summary class="signal-simple-row"><strong>{e(stocks[s]["name"])}'
-        f' <small>{e(s)}</small></strong><span>{direction(*sides(stocks[s]))}</span></summary>'
-        f'{stock_history(s)}</details>' for s in consensus[:3]
-    )
+    consensus_choices = (("bull", f"多方 {len(positive)}", positive), ("bear", f"空方 {len(negative)}", negative),
+                         ("split", f"分歧 {len(split)}", split))
+    consensus_tabs = signal_buttons([(key, label) for key, label, _ in consensus_choices], "bull")
+    consensus_panels = []
+    for key, _, symbols in consensus_choices:
+        ranked_symbols = sorted(symbols, key=lambda s: (-sum(sides(stocks[s])), -abs(net(stocks[s])), s))
+        entries = "".join(
+            f'<details class="signal-inline"><summary class="signal-simple-row"><strong>{e(stocks[s]["name"])}'
+            f' <small>{e(s)}</small></strong><span>{direction(*sides(stocks[s]))}</span></summary>'
+            f'{stock_history(s)}</details>' for s in ranked_symbols
+        )
+        entries = entries or '<p class="signal-note">這一類目前沒有個股。</p>'
+        consensus_panels.append(f'<div data-signal-panel="{key}"{"" if key == "bull" else " hidden"}>{entries}</div>')
     fund_rank = sorted((code for code, row in etfs.items() if row["net"]),
                        key=lambda code: (-abs(etfs[code]["net"]), code))
     fund_rank = ([code for code in fund_rank if etfs[code]["net"] > 0][:3]
@@ -234,27 +247,35 @@ def render_signals(products, histories, days, quotes, *, filters):
                "all": ("全部異動", sorted(stocks, key=lambda s: (-abs(net(stocks[s])), s)))}
     if mode not in choices:
         mode = "net-in"
-    tab_label, ranked = choices[mode]
-    if requested:
-        ranked = [s for s in ranked if requested in f'{s} {stocks[s]["name"]}'.casefold()]
-    displayed = ranked if filters.get("all") == "1" or requested else ranked[:5]
-    rank_rows = []
-    for i, symbol in enumerate(displayed, 1):
-        stock = stocks[symbol]
-        has_price = len(stock["items"]) > stock["missing"]
-        ranking_value = stock["in"] if mode == "gross-in" else -stock["out"] if mode == "gross-out" else net(stock)
-        estimate = amount(ranking_value) if has_price else "缺價"
-        gross_in = amount(stock["in"]) if has_price else "—"
-        gross_out = amount(-stock["out"]) if has_price else "—"
-        missing_note = f' · {stock["missing"]} 筆缺價' if stock["missing"] else ""
-        pct = quotes.get(days[0], {}).get(symbol, (None, None))[1]
-        rank_rows.append(
-            f'<details class="signal-inline"><summary class="signal-rank-row"><span>{i}</span><strong>{e(stock["name"])}'
-            f'<small>{e(symbol)} · {sides(stock)[0]} 增持／{sides(stock)[1]} 減持</small></strong>'
-            f'<span><b>{estimate}</b><small>{signed(stock["shares"] / 1000, " 張")} · {signed(pct)}</small></span></summary>'
-            f'<p class="etf-caption">排行期間 · 流入 {gross_in} · 流出 {gross_out}{missing_note}</p>'
-            f'{stock_history(symbol)}</details>'
-        )
+    def ranking_panel(rank_mode):
+        tab_label, ranked = choices[rank_mode]
+        if requested:
+            ranked = [s for s in ranked if requested in f'{s} {stocks[s]["name"]}'.casefold()]
+        displayed = ranked if filters.get("all") == "1" or requested else ranked[:5]
+        rank_rows = []
+        for i, symbol in enumerate(displayed, 1):
+            stock = stocks[symbol]
+            has_price = len(stock["items"]) > stock["missing"]
+            ranking_value = stock["in"] if rank_mode == "gross-in" else -stock["out"] if rank_mode == "gross-out" else net(stock)
+            estimate = amount(ranking_value) if has_price else "缺價"
+            gross_in = amount(stock["in"]) if has_price else "—"
+            gross_out = amount(-stock["out"]) if has_price else "—"
+            missing_note = f' · {stock["missing"]} 筆缺價' if stock["missing"] else ""
+            pct = quotes.get(days[0], {}).get(symbol, (None, None))[1]
+            rank_rows.append(
+                f'<details class="signal-inline"><summary class="signal-rank-row"><span>{i}</span><strong>{e(stock["name"])}'
+                f'<small>{e(symbol)} · {sides(stock)[0]} 增持／{sides(stock)[1]} 減持</small></strong>'
+                f'<span><b>{estimate}</b><small>{signed(stock["shares"] / 1000, " 張")} · {signed(pct)}</small></span></summary>'
+                f'<p class="etf-caption">排行期間 · 流入 {gross_in} · 流出 {gross_out}{missing_note}</p>'
+                f'{stock_history(symbol)}</details>'
+            )
+        show_all = ""
+        if len(displayed) < len(ranked):
+            href = e(link(sort=rank_mode, all="1"))
+            show_all = f'<a class="signal-all" data-app-nav="1" href="{href}#etf-signal-ranking">查看全部 {len(ranked)} 檔{e(tab_label)} ›</a>'
+        rows = "".join(rank_rows) or '<p class="signal-note">沒有符合這個條件的個股。</p>'
+        hidden = "" if rank_mode == mode else " hidden"
+        return f'<div data-signal-panel="{rank_mode}"{hidden}>{rows}{show_all}</div>'
 
     def options(values, current):
         return "".join(f'<option value="{e(value)}"{" selected" if value == current else ""}>{e(label)}</option>'
@@ -263,11 +284,11 @@ def render_signals(products, histories, days, quotes, *, filters):
     fund_options = options([("", "全部 ETF")] + sorted((c, f'{c} {p["name"]}') for c, p in products.items()), fund)
     issuer_options = options([("", "全部投信")] + [(s, s) for s in sorted(set(issuers.values()) - {""})], issuer)
     sort_options = options([(key, choice[0]) for key, choice in choices.items()], mode)
-    rank_tabs = "".join(
-        f'<a data-app-nav="1" aria-current="{str(mode == key).lower()}" '
-        f'href="{e(link(sort=key, all=None))}#etf-signal-ranking">{label} {len(rows)}</a>'
-        for key, label, rows in (("net-in", "淨買超", up), ("net-out", "淨賣超", down))
-    )
+    rank_choices = [("net-in", f"買超 {len(up)}"), ("net-out", f"賣超 {len(down)}")]
+    if mode not in {"net-in", "net-out"}:
+        rank_choices.append((mode, choices[mode][0]))
+    rank_tabs = signal_buttons(rank_choices, mode)
+    rankings = "".join(ranking_panel(key) for key, _ in rank_choices)
     basis = f'{days[5]} ～ {days[0]}' if five else days[0]
     splitbar = ""
     if inflow + outflow:
@@ -295,23 +316,20 @@ def render_signals(products, histories, days, quotes, *, filters):
         f'<div><small>合計增持</small><b>{amount(inflow) if valued else "—"}</b><small>{sum(s["in"] > 0 for s in stocks.values())} 檔個股有估值</small></div>'
         f'<div><small>合計減持</small><b>{amount(-outflow) if valued else "—"}</b><small>{sum(s["out"] > 0 for s in stocks.values())} 檔個股有估值</small></div>'
         f'<div><small>有異動 ETF</small><b>{len(etfs)} 檔</b><small>追蹤 {len(products)} 檔</small></div></div></section>'
-        f'<div class="signal-feature-grid">{feature(up[0] if up else None, "淨流入最多")}'
-        f'{feature(down[0] if down else None, "淨流出最多")}</div>'
-        '<section id="etf-signal-consensus" class="signal-card"><h3>多空共識</h3>'
-        '<div class="signal-metrics signal-consensus">'
-        f'<div><small>一致增持</small><b class="up">{len(positive)} 檔</b></div>'
-        f'<div><small>一致減持</small><b class="down">{len(negative)} 檔</b></div>'
-        f'<div><small>方向分歧</small><b>{len(split)} 檔</b></div></div>'
-        f'<p class="signal-note">參與 ETF 最多的個股 · 至少兩檔參與</p>{agreement or empty}</section>'
-        '<section id="etf-signal-funds" class="signal-card"><h3>ETF 誰買誰賣</h3>'
+        f'<section class="signal-card signal-feature-list" aria-label="流入與流出重點">{feature(up[0] if up else None, "淨流入最多")}'
+        f'{feature(down[0] if down else None, "淨流出最多")}</section>'
+        '<section id="etf-signal-consensus" class="signal-card" data-signal-switch><h3>多空共識</h3>'
+        f'<div class="signal-segments signal-choice-group" role="group" aria-label="共識方向">{consensus_tabs}</div>'
+        f'<p class="signal-note">至少兩檔 ETF 參與 · 依參與家數排序</p>{"".join(consensus_panels)}</section>'
+        '<details id="etf-signal-funds" class="signal-card signal-secondary"><summary>ETF 誰買誰賣</summary>'
         f'<p class="signal-note">各 ETF 揭露成分股淨變動估算</p>'
         '<div class="signal-fund-legend"><span class="down">淨減持</span><span class="up">淨增持</span></div>'
-        f'{"".join(fund_rows) or empty}</section>'
-        '<section id="etf-signal-streak" class="signal-card"><h3>連續增持</h3>'
+        f'{"".join(fund_rows) or empty}</details>'
+        '<details id="etf-signal-streak" class="signal-card signal-secondary"><summary>連續增持</summary>'
         f'<p class="signal-note">{streak_label}</p>'
-        f'{streak_rows or empty}</section>'
-        '<section id="etf-signal-ranking" class="signal-card"><h3>個股排行</h3>'
-        f'<nav class="signal-segments" aria-label="個股排行">{rank_tabs}</nav>'
+        f'{streak_rows or empty}</details>'
+        '<section id="etf-signal-ranking" class="signal-card" data-signal-switch><h3>個股排行</h3>'
+        f'<div class="signal-segments signal-choice-group" role="group" aria-label="個股排行">{rank_tabs}</div>'
         '<details class="signal-filters"' + (' open' if query or fund or issuer else '') + '><summary>搜尋與篩選</summary>'
         '<form class="etf-flow-filters" action="/web/active-etf" method="get"><input type="hidden" name="view" value="flows">'
         f'<input type="hidden" name="period" value="{5 if five else 1}">'
@@ -321,9 +339,7 @@ def render_signals(products, histories, days, quotes, *, filters):
         f'<label>排行<select name="sort">{sort_options}</select></label>'
         f'<button type="submit">套用</button><a data-app-nav="1" href="{e(link(q=None, fund=None, issuer=None, sort=None, all=None))}#etf-signal-ranking">清除</a>'
         '</form></details>'
-        f'{"".join(rank_rows) or empty}'
-        + (f'<a class="signal-all" data-app-nav="1" href="{e(link(all="1"))}#etf-signal-ranking">查看全部 {len(ranked)} 檔{e(tab_label)} ›</a>'
-           if len(displayed) < len(ranked) else '')
+        f'{rankings}'
         + '</section><details class="etf-flow-method"><summary>資料與估算口徑</summary>'
         '<p>金額為已揭露股數差 × 同日成交均價，缺價不納入金額。近 5 日以各日估算加總，'
         '只採五天均有前後期持股的 ETF，均價或揭露不足時依上方涵蓋率解讀。'

@@ -764,7 +764,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     report = by_day.get(holdings_day)
     old = by_day.get(previous_day)
     bonded = bool((report or current or {}).get("unit") == "face_value")
-    history_enabled = not bonded and p.get("kind") == "台股"
+    history_enabled = not bonded
     if not (audit and audit.get("changes") is not None and report and old
             and report.get("unit", "shares") == old.get("unit", "shares")):
         old = None
@@ -830,15 +830,16 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
         for item in holdings_rows:
             lots = format_value(item["shares"] / quantity_scale, 3).rstrip("0").rstrip(".")
             weight = item["weight"]
-            name = e(item["name"])
+            history_action = '<td class="etf-cost" aria-label="持有成本尚未提供">—</td>'
             if history_enabled:
                 href = url(code, tab="holdings", holding=item["code"])
-                name = f'<a data-app-nav="1" href="{e(href)}">{name} ›</a>'
+                history_action = (f'<td><a class="etf-holding-history-link" data-app-nav="1" href="{e(href)}" '
+                                  f'aria-label="{e(item["name"])}持股紀錄">紀錄 ›</a></td>')
             rows.append(
-                f'<tr><th scope="row">{name}<small>{e(item.get("display_code", item["code"]))}</small></th><td>{lots}</td>'
+                f'<tr><th scope="row">{e(item["name"])}<small>{e(item.get("display_code", item["code"]))}</small></th><td>{lots}</td>'
                 f'<td class="etf-weight"><b>{weight:.2f}%</b>'
                 f'<span class="etf-weight-track" aria-hidden="true"><i style="width:{min(weight, 100):.2f}%"></i></span></td>'
-                '<td class="etf-cost" aria-label="持有成本尚未提供">—</td></tr>'
+                f'{history_action}</tr>'
             )
         history_html = ""
         if history_enabled:
@@ -849,11 +850,13 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
                                 f'{e(item["name"])} {e(symbol)}</a></li>' for symbol, item in sorted(former.items()))
                 history_html += f'<details class="etf-former-holdings"><summary>查看曾持有的個股</summary><ul>{links}</ul></details>'
         panel("holdings",
-              history_html + f'<section class="etf-composition"><div class="etf-section-heading"><div><h3>{position_title}配置</h3>'
+              f'<section class="etf-composition"><div class="etf-section-heading"><div><h3>{position_title}配置</h3>'
               f'<p>投信揭露 <time datetime="{e(current["day"])}">{e(current["day"])}</time></p></div>'
               f'<a href="{e(current["source"])}">原始公告 ↗</a></div>{controls}{chart_html}</section>'
               f'<div class="etf-section-heading etf-holdings-heading"><h3>{position_title}明細</h3><span>{len(rows)} 檔</span></div>'
-              '<div class="etf-holdings-table">' + table(("標的" if bonded else "成分股", quantity_title, "權重", "持有成本"), rows) + '</div>')
+              '<div class="etf-holdings-table">' + table(("標的" if bonded else "成分股", quantity_title, "權重",
+                                                         "持股紀錄" if history_enabled else "持有成本"), rows)
+              + '</div>' + history_html)
     else:
         source = issuer_url(code, p.get("name") or "")
         status = ("尚未取得通過驗證的投信揭露，可稍後查看。" if has_reader(p.get("name") or "")

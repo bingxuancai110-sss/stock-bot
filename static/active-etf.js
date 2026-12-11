@@ -35,6 +35,23 @@
     if (target.matches('[data-etf-sort],[data-etf-filter]')) filter(rootFor(target));
   });
   document.addEventListener('click', event => {
+    const signalChoice = event.target.closest('[data-signal-choice]');
+    if (signalChoice) {
+      const section = signalChoice.closest('[data-signal-switch]');
+      const key = signalChoice.dataset.signalChoice;
+      section.querySelectorAll('[data-signal-choice]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button === signalChoice));
+      });
+      section.querySelectorAll('[data-signal-panel]').forEach(panel => {
+        panel.hidden = panel.dataset.signalPanel !== key;
+      });
+      return;
+    }
+    const signalJump = event.target.closest('.signal-jump a[href^="#etf-signal-"]');
+    if (signalJump) {
+      const target = document.getElementById(signalJump.hash.slice(1));
+      if (target?.matches('details')) target.open = true;
+    }
     const direction = event.target.closest('[data-etf-direction]');
     if (direction) {
       const asc = direction.getAttribute('aria-pressed') !== 'true';
