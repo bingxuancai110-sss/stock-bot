@@ -1,5 +1,10 @@
 (() => {
   const rootFor = target => target.closest('.active-etf');
+  document.addEventListener('stockbot:pagecontentready', () => {
+    const id = window.location.hash.slice(1);
+    if (!id.startsWith('etf-signal-')) return;
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({block: 'start'}));
+  });
   function filter(root) {
     const rows = [...root.querySelectorAll('[data-etf-row]')];
     if (!rows.length) return;

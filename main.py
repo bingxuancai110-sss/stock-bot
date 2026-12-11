@@ -27101,7 +27101,7 @@ def render_page(title, body, nav_active=None, user_name=None):
     radar_link = nav_link("/web/active-etf", "ETF雷達", "active_etf", nav_items[3][3])
     radar_link = radar_link.replace('aria-label="主動式 ETF"', 'aria-label="ETF雷達"')
     reports_link = nav_link("/web/active-etf?view=reports", "操作日報", "etf_reports", "M6 3h9l3 3v15H6zM9 10h6m-6 4h6m-6 4h4")
-    flows_link = nav_link("/web/active-etf?view=flows", "資金流向", "etf_flows", "M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4")
+    flows_link = nav_link("/web/active-etf?view=flows", "今日訊號", "etf_flows", "M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4")
     bottom_nav = ('<nav class="app-bottom-nav" data-etf-nav aria-label="'
                   + ("主動式 ETF 導覽" if in_etf else "主要導覽") + '">'
                   + '<div class="bottom-inner" data-etf-nav-group="main"' + (hidden_group if in_etf else "") + '>'
@@ -28883,8 +28883,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-reports-page-5">
-<script defer src="/static/active-etf.js?v=3"></script>
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-1">
+<script defer src="/static/active-etf.js?v=4"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
@@ -42452,14 +42452,75 @@ def cron_active_etf_holdings():
                    target_day=target, message=message), 202 if accepted else 503
 
 
+def _active_etf_signal_data(products, target):
+    from active_etf_tracker import day_text, number
+    from industry_map import ARCHIVE_PREFIX
+    from industry_map_store import IndustryStore
+
+    days = [target]
+    for _ in range(5):
+        days.append(_active_etf_previous_day(days[-1]))
+    prefix = "active_etf_holdings:"
+    keys = [prefix + code for code in products]
+    markets = ("twse", "tpex")
+    archives = {f"{ARCHIVE_PREFIX}{market}:{day}": day for day in days[:5] for market in markets}
+    histories = {}
+    quotes = {day: {} for day in days[:5]}
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT snapshot_key, item->>'day', item->'rows'
+                FROM shared_data_snapshots
+                CROSS JOIN LATERAL jsonb_array_elements(payload->'history') AS history(item)
+                WHERE snapshot_key = ANY(%s)
+                  AND item->>'day' = ANY(%s)
+                  AND (item->>'unit' = 'shares' OR
+                       (NOT (item ? 'unit') AND snapshot_key = ANY(%s)))
+                  AND jsonb_typeof(item->'rows') = 'object'
+                  AND item->'rows' <> '{}'::jsonb
+                  AND NULLIF(item->>'source', '') IS NOT NULL
+            """, (keys, days, [prefix + "00981A", prefix + "00403A"]))
+            for key, day, rows in cur.fetchall():
+                histories.setdefault(key.removeprefix(prefix), {})[day] = rows
+            cur.execute("""
+                SELECT snapshot_key, data_date, payload
+                FROM shared_data_snapshots
+                WHERE snapshot_key = ANY(%s)
+            """, (list(archives),))
+            for key, saved_date, raw in cur.fetchall():
+                day = archives[key]
+                if str(saved_date) != day:
+                    continue
+                payload = IndustryStore.unpack(raw)
+                if payload.get("day") != day:
+                    continue
+                for symbol, (pct, _, volume, turnover, *_) in payload["quotes"].items():
+                    quotes[day][symbol] = (turnover / volume if turnover and volume and turnover > 0 and volume > 0 else None, pct)
+    finally:
+        release_db_connection(conn)
+    for market in markets:
+        snapshot = _load_shared_data_snapshot(f"official_daily_close_quotes:{market}") or {}
+        payload = snapshot.get("payload") or {}
+        if day_text(payload.get("day")) != target:
+            continue
+        for symbol, row in (payload.get("quotes") or {}).items():
+            if row.get("close_is_final") is not True or day_text(row.get("close_date")) != target:
+                continue
+            volume, turnover = number(row.get("volume")), number(row.get("turnover"))
+            if turnover and volume and turnover > 0 and volume > 0:
+                quotes[target][symbol] = (turnover / volume, number(row.get("pct")))
+    return histories, days, quotes
+
+
 @app.route("/web/active-etf")
 @web_login_required
 def web_active_etf(uid):
-    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, holding_flow_prices, render_detail, render_flows, render_list, render_reports
+    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, holding_flow_prices, render_detail, render_list, render_reports
     code = str(request.args.get("code") or "").strip().upper()
     reports_view = request.args.get("view") == "reports" and not code
     flows_view = request.args.get("view") == "flows" and not code
-    title = "ETF 資金流向" if flows_view else "ETF 操作日報" if reports_view else "主動式 ETF"
+    title = "今日訊號" if flows_view else "ETF 操作日報" if reports_view else "主動式 ETF"
     if code and not ACTIVE_CODE.fullmatch(code):
         abort(404)
     if not wants_fragment():
@@ -42474,14 +42535,18 @@ def web_active_etf(uid):
         abort(404)
     data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
                      refresh=not (reports_view or flows_view or daily_view), target_day=expected_day)
-    if flows_view or reports_view:
+    if flows_view:
+        from active_etf_signals import render_signals
+
+        products = {symbol: item for symbol, item in (data.get("products") or {}).items()
+                    if item.get("kind") == "台股"}
+        histories, days, quotes = _active_etf_signal_data(products, holdings_day)
+        body = render_signals(products, histories, days, quotes, filters=request.args)
+    elif reports_view:
         products = data.get("products") or {}
-        if flows_view:
-            products = {symbol: item for symbol, item in products.items() if item.get("kind") == "台股"}
         audit = _active_etf_disclosure_audit(products, holdings_day, previous_day, include_positions=True) if products else {}
         prices = holding_flow_prices(_load_shared_data_snapshot, holdings_day)
-        body = (render_flows(products, audit, prices, holdings_day, previous_day, filters=request.args) if flows_view
-                else render_reports(products, audit, holdings_day, previous_day, prices))
+        body = render_reports(products, audit, holdings_day, previous_day, prices)
     elif not data.get("products") or (code and code not in data["products"]):
         body = ('<section class="active-etf"><p>目前找不到這份官方資料。</p>'
                 '<a data-app-nav="1" href="/web/active-etf?refresh=1">重新讀取商品清單 ›</a></section>')
