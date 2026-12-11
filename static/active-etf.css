@@ -588,3 +588,59 @@
 .signal-rank-row b { font-size: 1.06rem; }
 .signal-filters { margin-top: 10px; font-size: .82rem; }
 .signal-all { display: block; font-weight: 750; padding: 12px 0 0; }
+
+.etf-signals :is(.signal-inline, .signal-feature) > summary {
+  cursor: pointer;
+  list-style: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.etf-signals :is(.signal-inline, .signal-feature) > summary::-webkit-details-marker { display: none; }
+.signal-feature-grid { align-items: start; }
+.signal-feature-grid > details[open] { grid-column: 1 / -1; }
+.signal-feature > summary { display: grid; align-content: start; gap: 4px; }
+.signal-disclosure-label { font-size: .75rem; font-weight: 750; color: #244b65; }
+.signal-disclosure-label i { display: inline-block; margin-left: 3px; font-style: normal; }
+.signal-feature[open] .signal-disclosure-label i { transform: rotate(180deg); }
+.signal-inline > summary { position: relative; padding-right: 18px; }
+.signal-inline > summary::after {
+  content: "⌄";
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-54%);
+  color: #526674;
+}
+.signal-inline[open] > summary::after { transform: translateY(-46%) rotate(180deg); }
+.signal-history {
+  margin: 10px 0 4px;
+  padding: 10px;
+  border: 1px solid var(--ui-line, #dce4e8);
+  border-radius: 10px;
+  background: var(--ui-surface-soft, #f2f6f8);
+}
+.signal-history p { margin: 4px 0; font-size: .76rem; color: var(--ui-ink-soft, #526674); }
+.signal-history-day {
+  margin-top: 8px;
+  padding: 8px;
+  background: var(--ui-surface, #fff);
+  border-radius: 8px;
+}
+.signal-history-day ul { padding: 0; margin: 0; list-style: none; }
+.signal-history-day > header, .signal-history-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+  align-items: center;
+}
+.signal-history-entry {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  border-top: 1px solid var(--ui-line, #dce4e8);
+  margin-top: 6px;
+  padding-top: 6px;
+  font-size: .8rem;
+}
+.signal-history-entry strong { overflow-wrap: anywhere; }
+.signal-history :is(time,b) { font-weight: 750; font-variant-numeric: tabular-nums; }
+.signal-history small { display: block; font-size: .7rem; color: var(--ui-ink-soft, #526674); }
+.signal-history :is(header,.signal-history-entry) > :last-child { text-align: right; }
+.signal-history .etf-report-badge { text-wrap: nowrap; }

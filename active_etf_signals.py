@@ -3,7 +3,7 @@
 from collections import defaultdict
 from urllib.parse import urlencode
 
-from active_etf_tracker import e, holding_changes, report_badge, signed, table, url
+from active_etf_tracker import e, holding_changes, report_badge, signed
 
 
 def collect_periods(products, histories, days):
@@ -68,6 +68,42 @@ def sides(stock):
             sum(delta < 0 for delta in stock["funds"].values()))
 
 
+def signal_history(items, coverage, products, *, by_fund=False):
+    by_day = defaultdict(list)
+    for item in items:
+        by_day[item["day"]].append(item)
+    sections = []
+    for day, comparable in coverage.items():
+        changes = sorted(by_day[day], key=lambda item: (-abs(item["amount"] or 0), -abs(item["delta"]), item["fund"]))
+        priced = [item["amount"] for item in changes if item["amount"] is not None]
+        net_shares = sum(item["delta"] for item in changes)
+        day_amount = amount(sum(priced)) if priced else "—"
+        status = f'{comparable} 檔 ETF 可比' if comparable else "揭露待比對"
+        if changes and len(priced) < len(changes):
+            status += f' · {len(changes) - len(priced)} 筆缺價'
+        entries = []
+        for item in changes[:8] if by_fund else changes:
+            fund = item["fund"]
+            name, code = (item["name"], item["display_code"]) if by_fund else (products[fund]["name"], fund)
+            entries.append(
+                '<li class="signal-history-entry">'
+                f'<span><strong>{e(name)}</strong><small>{e(code)} · 權重 {signed(item["weight_diff"], " 個百分點")}</small></span>'
+                f'{report_badge(item["status"])}'
+                f'<span><b>{signed(item["delta"] / 1000, " 張")}</b><small>{amount(item["amount"])}</small></span></li>'
+            )
+        content = ('<ul>' + "".join(entries) + '</ul>' if entries else
+                   '<p>可比 ETF 無持股異動</p>' if comparable else '<p>缺少可配對的前後期持股</p>')
+        if by_fund and len(changes) > len(entries):
+            content += f'<p>共 {len(changes)} 筆異動 · 列出估算金額最大的 {len(entries)} 筆</p>'
+        sections.append(
+            f'<section class="signal-history-day"><header><div><time datetime="{e(day)}">{e(day)}</time>'
+            f'<small>{status}</small></div><div><b>{day_amount}</b>'
+            f'<small>{signed(net_shares / 1000, " 張") if changes else "—"}</small></div></header>{content}</section>'
+        )
+    return ('<div class="signal-history"><strong>' + ("近 5 日成分股異動" if by_fund else "近 5 日哪些 ETF 增減持")
+            + '</strong><p>依投信揭露日期排列 · 金額為估算</p>' + "".join(sections) + '</div>')
+
+
 def render_signals(products, histories, days, quotes, *, filters):
     from etf_issuer_holdings import issuer_for
 
@@ -80,8 +116,16 @@ def render_signals(products, histories, days, quotes, *, filters):
     fund = filters.get("fund", "")
     issuer = filters.get("issuer", "")
     issuers = {code: issuer_for(item["name"]) or "" for code, item in products.items()}
-    selected = {code for code in eligible if (not fund or code == fund) and (not issuer or issuers[code] == issuer)}
+    allowed = {code for code in products if (not fund or code == fund) and (not issuer or issuers[code] == issuer)}
+    selected = eligible & allowed
     stocks, etfs = aggregate(window, quotes, selected)
+    history_funds = selected if five else allowed
+    historical, _ = aggregate(recent, quotes, history_funds)
+    coverage = {day: len(history_funds & period.keys()) for day, period in recent}
+    fund_history = defaultdict(list)
+    for stock in historical.values():
+        for item in stock["items"]:
+            fund_history[item["fund"]].append(item)
     latest = sum(days[0] in histories.get(code, {}) for code in products)
     inflow = sum(stock["in"] for stock in stocks.values())
     outflow = sum(stock["out"] for stock in stocks.values())
@@ -99,8 +143,8 @@ def render_signals(products, histories, days, quotes, *, filters):
         params.update(changes)
         return "/web/active-etf?" + urlencode({"view": "flows", **{k: v for k, v in params.items() if v}})
 
-    def stock_link(symbol):
-        return link(q=symbol, sort="all", all=None) + "#etf-signal-ranking"
+    def stock_history(symbol):
+        return signal_history(historical.get(symbol, {}).get("items", []), coverage, products)
 
     def dots_for(buy, sell):
         dots = '<i class="positive"></i>' * min(buy, 6) + '<i class="negative"></i>' * min(sell, 6)
@@ -114,9 +158,11 @@ def render_signals(products, histories, days, quotes, *, filters):
             return f'<div class="signal-card signal-feature"><small>{label}</small><p>暫無可估算資料</p></div>'
         stock = stocks[symbol]
         pct = quotes.get(days[0], {}).get(symbol, (None, None))[1]
-        return (f'<a class="signal-card signal-feature" data-app-nav="1" href="{e(stock_link(symbol))}">'
+        return ('<details class="signal-card signal-feature"><summary>'
                 f'<small>{label}</small><strong>{e(stock["name"])}</strong><small>{e(symbol)} · {signed(pct)}</small>'
-                f'<b>{amount(net(stock))}</b>{direction(*sides(stock))}</a>')
+                f'<b>{amount(net(stock))}</b>{direction(*sides(stock))}'
+                f'<span class="signal-disclosure-label">持股異動 <i aria-hidden="true">⌄</i></span></summary>'
+                f'{stock_history(symbol)}</details>')
 
     positive, negative, split = [], [], []
     for symbol, stock in stocks.items():
@@ -129,8 +175,9 @@ def render_signals(products, histories, days, quotes, *, filters):
             negative.append(symbol)
     consensus = sorted(positive + negative + split, key=lambda s: (-sum(sides(stocks[s])), -abs(net(stocks[s])), s))
     agreement = "".join(
-        f'<a class="signal-simple-row" data-app-nav="1" href="{e(stock_link(s))}"><strong>{e(stocks[s]["name"])}'
-        f' <small>{e(s)}</small></strong><span>{direction(*sides(stocks[s]))}</span></a>' for s in consensus[:3]
+        f'<details class="signal-inline"><summary class="signal-simple-row"><strong>{e(stocks[s]["name"])}'
+        f' <small>{e(s)}</small></strong><span>{direction(*sides(stocks[s]))}</span></summary>'
+        f'{stock_history(s)}</details>' for s in consensus[:3]
     )
     fund_rank = sorted((code for code, row in etfs.items() if row["net"]),
                        key=lambda code: (-abs(etfs[code]["net"]), code))
@@ -143,17 +190,18 @@ def render_signals(products, histories, days, quotes, *, filters):
         top = row["largest"]
         tone = "positive" if row["net"] > 0 else "negative"
         fund_rows.append(
-            f'<a class="signal-fund-row" data-app-nav="1" href="{e(link(fund=code, sort="all", all="1"))}#etf-signal-ranking">'
+            '<details class="signal-inline"><summary class="signal-fund-row">'
             f'<strong>{e(products[code]["name"])} <small>{code}</small></strong><b>{amount(row["net"])}</b>'
             f'<span class="signal-fund-track {tone}"><i style="--bar-size:{50 * abs(row["net"]) / largest:.2f}%"></i></span>'
-            f'<small>最大一筆 {e(top["name"])} {amount(top["amount"])}</small></a>'
+            f'<small>最大一筆 {e(top["name"])} {amount(top["amount"])}</small></summary>'
+            + signal_history(fund_history[code], {day: int(code in period) for day, period in recent}, products, by_fund=True)
+            + '</details>'
         )
 
     running = defaultdict(int)
     alive = None
     streak_funds = set()
     streak_window = []
-    allowed = {code for code in products if (not fund or code == fund) and (not issuer or issuers[code] == issuer)}
     for length in range(len(recent), 1, -1):
         candidate = set.intersection(*(set(period) for _, period in recent[:length])) & allowed
         if candidate:
@@ -168,9 +216,9 @@ def render_signals(products, histories, days, quotes, *, filters):
     streaks = sorted((s for s, count in running.items() if count >= 2 and s in stocks),
                      key=lambda s: (-running[s], s))
     streak_rows = "".join(
-        f'<a class="signal-simple-row" data-app-nav="1" href="{e(stock_link(s))}"><strong>{e(stocks[s]["name"])}'
+        f'<details class="signal-inline"><summary class="signal-simple-row"><strong>{e(stocks[s]["name"])}'
         f' <small>{e(s)}</small></strong><span class="signal-streak">{dots_for(running[s], 0)}'
-        f'連 {running[s]} 日</span></a>' for s in streaks[:5]
+        f'連 {running[s]} 日</span></summary>{stock_history(s)}</details>' for s in streaks[:5]
     )
 
     choices = {"net-in": ("淨買超", up), "net-out": ("淨賣超", down),
@@ -190,14 +238,6 @@ def render_signals(products, histories, days, quotes, *, filters):
     rank_rows = []
     for i, symbol in enumerate(displayed, 1):
         stock = stocks[symbol]
-        details = []
-        for item in sorted(stock["items"], key=lambda row: (row["day"], abs(row["delta"])), reverse=True):
-            code = item["fund"]
-            href = url(code, tab="holdings", holding=symbol)
-            details.append(f'<tr><th scope="row"><a data-app-nav="1" href="{e(href)}">{e(products[code]["name"])}</a>'
-                           f'<small>{e(item["day"])} · {code}</small></th><td>{report_badge(item["status"])}</td>'
-                           f'<td>{signed(item["delta"] / 1000, "")}</td><td>{amount(item["amount"])}</td>'
-                           f'<td>{signed(item["weight_diff"], " pp")}</td></tr>')
         has_price = len(stock["items"]) > stock["missing"]
         ranking_value = stock["in"] if mode == "gross-in" else -stock["out"] if mode == "gross-out" else net(stock)
         estimate = amount(ranking_value) if has_price else "缺價"
@@ -206,10 +246,11 @@ def render_signals(products, histories, days, quotes, *, filters):
         missing_note = f' · {stock["missing"]} 筆缺價' if stock["missing"] else ""
         pct = quotes.get(days[0], {}).get(symbol, (None, None))[1]
         rank_rows.append(
-            f'<details><summary class="signal-rank-row"><span>{i}</span><strong>{e(stock["name"])}<small>{e(symbol)}</small></strong>'
+            f'<details class="signal-inline"><summary class="signal-rank-row"><span>{i}</span><strong>{e(stock["name"])}'
+            f'<small>{e(symbol)} · {sides(stock)[0]} 增持／{sides(stock)[1]} 減持</small></strong>'
             f'<span><b>{estimate}</b><small>{signed(stock["shares"] / 1000, " 張")} · {signed(pct)}</small></span></summary>'
-            f'<p class="etf-caption">{direction(*sides(stock))} · 流入 {gross_in} · 流出 {gross_out}{missing_note}</p>'
-            f'{table(("ETF／揭露日期", "異動", "增減張數", "估算", "權重變化"), details)}</details>'
+            f'<p class="etf-caption">排行期間 · 流入 {gross_in} · 流出 {gross_out}{missing_note}</p>'
+            f'{stock_history(symbol)}</details>'
         )
 
     def options(values, current):
