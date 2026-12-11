@@ -34,6 +34,8 @@ SCHRODERS = ("https://www.schroders.com/zh-tw/tw/individual/fund-centre/etf/?"
 BLACKROCK = "https://www.blackrock.com/tw/products/349339/fund"
 MEGA = "https://www.megafunds.com.tw/MEGA/etf/trade_pcf.aspx"
 JPM = "https://am.jpmorgan.com/tw/zh/asset-management/twetf/"
+PUBLIC_HOLDINGS = "https://popostock.cc/etf/"
+PUBLIC_HOLDINGS_CODES = {"00400A", "00996A"}
 
 
 def request(url, *, params=None, form=None, payload=None, session=None, headers=None):
@@ -336,6 +338,42 @@ def html_issuer(code, name, today, issuer):
         return normalize(source, matched[1], html_stocks(fragment, 0, 1, 2, 4 if issuer == "富邦" else 3),
                          unit="face_value" if code.endswith("D") else "shares")
 
+def parse_public_holdings(markup, source, code, today):
+    heading = re.search(r"<h1\b[^>]*>(.*?)</h1>", markup, re.S | re.I)
+    if not heading or not re.match(re.escape(code) + r"(?![A-Z0-9])",
+                                   unescape(re.sub(r"<[^>]*>", "", heading[1])).strip()):
+        return None
+    # The full holdings section carries its own as-of date, independent of the price and flow tables.
+    section = re.search(r"完整持股\s*[（(]\s*(\d{4}/\d{2}/\d{2})\s*[，,]\s*共\s*(\d+)\s*檔\s*[）)]",
+                        markup)
+    if not section or not (basis := disclosure_day(section[1])) or basis > today.isoformat():
+        return None
+    table = re.search(r"<table\b[^>]*>.*?</table>", markup[section.end():], re.S | re.I)
+    if not table:
+        return None
+
+    parser = TableRows()
+    parser.feed(table[0])
+    if not parser.rows or parser.rows[0] != ["#", "股票", "代號", "權重", "股數"]:
+        return None
+    body = parser.rows[1:]
+    if len(body) != int(section[2]) or any(
+            len(row) != 5 or not re.fullmatch(r"\d{4}[A-Z]?", row[2])
+            or not re.fullmatch(r"\d+(?:\.\d+)?%", row[3])
+            or not re.fullmatch(r"[\d,]+", row[4]) for row in body):
+        return None
+    return normalize(source, basis, ((row[2], row[1], row[4], row[3]) for row in body))
+
+
+def read_public_holdings(code, today):
+    source = f"{PUBLIC_HOLDINGS}{code}/"
+    return parse_public_holdings(request(source).text, source, code, today)
+
+
+def holdings_source_label(source):
+    return "公開持股彙整" if source.startswith(PUBLIC_HOLDINGS) else "投信原始公告"
+
+
 def mega(code, name, today):
     with requests.Session() as session:
         page = request(MEGA, session=session).text
@@ -530,7 +568,8 @@ def issuer_url(code, name):
 
 def has_reader(name):
     issuer = issuer_for(name)
-    return issuer == "統一" or issuer in READERS or issuer in HTML_ISSUERS
+    return (issuer == "統一" or issuer in READERS or issuer in HTML_ISSUERS
+            or name == "主動國泰動能高息")
 
 
 def fetch_issuer(code, name, today):
@@ -538,9 +577,23 @@ def fetch_issuer(code, name, today):
     if issuer in HTML_ISSUERS:
         return html_issuer(code, name, today, issuer)
     reader = READERS.get(issuer)
+    official = None
     if reader:
         try:
-            return reader(code, name, today)
+            official = reader(code, name, today)
+        except requests.RequestException:
+            if code not in PUBLIC_HOLDINGS_CODES:
+                raise
         except (IndexError, BadZipFile, ElementTree.ParseError) as exc:
             raise ValueError("Invalid public issuer disclosure") from exc
-    return None
+    if code not in PUBLIC_HOLDINGS_CODES or (official and official["day"] == today.isoformat()):
+        return official
+    try:
+        fallback = read_public_holdings(code, today)
+    except requests.RequestException:
+        if official:
+            return official
+        raise
+    if fallback and (not official or fallback["day"] > official["day"]):
+        return fallback
+    return official

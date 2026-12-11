@@ -42433,6 +42433,7 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
     current = sum(bool(item.get("current")) for item in audit.values())
     comparable = sum(item.get("changes") is not None for item in audit.values())
     status = {"target_day": target_day, "previous_day": previous, "quote_day": data.get("close_day"),
+              "catalog_checked": data.get("catalog_checked"),
               "comparable": comparable,
               "total": len(products), "current": current,
               "with_holdings": sum(bool(day) for day in dates.values()),
@@ -42451,9 +42452,28 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
 
 
 def _active_etf_sync_current(status, target):
+    from active_etf_tracker import catalog_is_current
+
     return bool(status and status.get("target_day") == target
+                and catalog_is_current(status.get("catalog_checked"), target)
                 and (status.get("quote_day") or "") >= target
                 and not status.get("pending") and not status.get("earlier_disclosures"))
+
+
+def _queue_active_etf_market_sync(now):
+    if not (9 <= now.hour < 17 and is_twse_trading_day(now.date())):
+        _queue_active_etf_close_retry(now)
+        return
+
+    from active_etf_tracker import KEY, catalog_check_due, catalog_is_current, refresh_catalog
+
+    if not catalog_check_due():
+        return
+    catalog = (_load_shared_data_snapshot(KEY) or {}).get("payload") or {}
+    if (not catalog_is_current(catalog.get("catalog_checked"), now.date().isoformat())
+            and _background_work_memory_safe(reserve_mb=80)):
+        run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: refresh_catalog(
+            taiwan_now(), _load_shared_data_snapshot, _save_shared_data_snapshot))
 
 
 def _queue_active_etf_close_retry(now):
@@ -48859,9 +48879,9 @@ def _market_monitor_tick():
         now = taiwan_now()
         _queue_industry_close_retry(now)
         try:
-            _queue_active_etf_close_retry(now)
+            _queue_active_etf_market_sync(now)
         except Exception as exc:
-            print(f"主動 ETF 盤後補跑暫緩：{type(exc).__name__}", flush=True)
+            print(f"主動 ETF 自動同步暫緩：{type(exc).__name__}", flush=True)
         status = _run_market_monitor()
         if SHORT_TERM_SCAN_ENABLED and (now.hour >= 17 or ((now.hour, now.minute) >= (14, 20) and status.get("target") == "leaderboard"
                                 and status["state"] == "fresh")) and is_twse_trading_day(now.date()):
