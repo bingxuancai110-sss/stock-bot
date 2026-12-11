@@ -11,6 +11,8 @@ from urllib.parse import urlencode
 
 import requests
 
+from etf_issuer_holdings import holdings_source_label
+
 CATALOG = "https://openapi.twse.com.tw/v1/opendata/t187ap47_L"
 TPEX_CATALOG = "https://info.tpex.org.tw/api/etfFilter"
 SITCA_NAV = "https://www.sitca.org.tw/MemberK0000/F/03/nav.csv"
@@ -399,7 +401,7 @@ def holdings_due(code):
 
 
 def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, links=None, name="", target_day=None):
-    from etf_issuer_holdings import fetch_issuer, has_reader, issuer_for
+    from etf_issuer_holdings import PUBLIC_HOLDINGS, fetch_issuer, has_reader, issuer_for
 
     key = f"active_etf_holdings:{code}"
     old = (read_snapshot(key) or {}).get("payload") or {}
@@ -426,6 +428,10 @@ def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, link
             return history
 
         updated = {item["day"]: item for item in history}
+        previous = updated.get(current["day"])
+        if (previous and current["source"].startswith(PUBLIC_HOLDINGS)
+                and not previous["source"].startswith(PUBLIC_HOLDINGS)):
+            return history
         updated[current["day"]] = current
         saved = [updated[day] for day in sorted(updated)[-HOLDINGS_HISTORY_LIMIT:]]
         if saved != old.get("history") and write_snapshot(
@@ -785,7 +791,7 @@ def render_disclosure(audit, target_day, previous_day, *, opened=False):
             lines.append(f'<li>{label}：{e(expected or "")} 尚未存入</li>')
             continue
         source = period.get("source") or ""
-        link = (f'<a href="{e(source)}" rel="noopener noreferrer">投信原始來源 ↗</a>'
+        link = (f'<a href="{e(source)}" rel="noopener noreferrer">{holdings_source_label(source)} ↗</a>'
                 if source.startswith("https://") else f'<small>{e(source or "來源未記錄")}</small>')
         lines.append(f'<li>{label}：{e(period["day"])} · {e(period["count"])} 筆 · {link}</li>')
     latest_label = f'{e(latest["day"])} · {e(latest["count"])} 筆' if latest else "尚未取得"
@@ -1014,7 +1020,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
         panel("holdings",
               f'<section class="etf-composition"><div class="etf-section-heading"><div><h3>{position_title}配置</h3>'
               f'<p>投信揭露 <time datetime="{e(current["day"])}">{e(current["day"])}</time></p></div>'
-              f'<a href="{e(current["source"])}">原始公告 ↗</a></div>{controls}{chart_html}</section>'
+              f'<a href="{e(current["source"])}">{holdings_source_label(current["source"])} ↗</a></div>{controls}{chart_html}</section>'
               f'<div class="etf-section-heading etf-holdings-heading"><h3>{position_title}明細</h3><span>{len(rows)} 檔</span></div>'
               '<div class="etf-holdings-table">' + table(("標的" if bonded else "成分股", quantity_title, "權重",
                                                          "持股紀錄" if history_enabled else "持有成本"), rows)
