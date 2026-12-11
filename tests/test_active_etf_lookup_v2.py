@@ -230,3 +230,46 @@ def test_active_etf_sync_requires_both_official_catalogs():
     assert current(status, day)
     status["pending"] = ["00423A"]
     assert not current(status, day)
+
+
+def test_public_holdings_requires_complete_dated_table():
+    from etf_issuer_holdings import parse_public_holdings
+
+    source = "https://popostock.cc/etf/00400A/"
+    markup = """
+    <h1>00400A 主動國泰動能高息</h1>
+    <h2>完整持股（2026/12/11，共 2 檔）</h2>
+    <table><tr><th>#</th><th>股票</th><th>代號</th><th>權重</th><th>股數</th></tr>
+    <tr><td>1</td><td><a>甲公司</a></td><td>1234</td><td>40.5%</td><td>1,002,123</td></tr>
+    <tr><td>2</td><td>乙公司</td><td>5678</td><td>50.2%</td><td>400,000</td></tr></table>
+    """
+    today = date(2026, 12, 11)
+    snapshot = parse_public_holdings(markup, source, "00400A", today)
+    assert snapshot["source"] == source and snapshot["day"] == today.isoformat()
+    assert snapshot["unit"] == "shares" and snapshot["rows"]["1234"]["shares"] == 1002123
+    for bad_markup in (markup.replace("共 2 檔", "共 3 檔"), markup.replace("2026/12/11", "2026/12/12"),
+                       markup.replace("400,000", "—"), markup.replace("5678", "1234")):
+        assert parse_public_holdings(bad_markup, source, "00400A", today) is None
+    assert parse_public_holdings(markup, source, "00996A", today) is None
+
+
+def test_mega_preserves_issuer_priority_and_uses_public_fallback(monkeypatch):
+    import requests
+
+    import etf_issuer_holdings as issuer
+
+    day = date(2026, 12, 11)
+    name = "主動兆豐台灣豐收"
+    official = {"day": day.isoformat(), "source": issuer.MEGA}
+    public = {"day": day.isoformat(), "source": issuer.PUBLIC_HOLDINGS + "00996A/"}
+    monkeypatch.setitem(issuer.READERS, "兆豐", lambda *_: official)
+    monkeypatch.setattr(issuer, "read_public_holdings", lambda *_: public)
+    assert issuer.fetch_issuer("00996A", name, day) is official
+
+    def unavailable(*_):
+        raise requests.HTTPError("403")
+
+    monkeypatch.setitem(issuer.READERS, "兆豐", unavailable)
+    assert issuer.fetch_issuer("00996A", name, day) is public
+    assert issuer.holdings_source_label(public["source"]) == "公開持股彙整"
+    assert issuer.has_reader("主動國泰動能高息")
