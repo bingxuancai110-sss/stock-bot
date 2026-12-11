@@ -149,3 +149,84 @@ def test_official_nav_stays_available_without_matching_close(monkeypatch):
     assert result["published_nav"]["00998A"]["day"] == prior
     assert "00998A" not in result["history"]
     assert result["history"]["00981A"][0]["nav"] == 19
+
+
+def test_active_etf_discovery_includes_new_listings_before_quotes_and_retries_failed_market(monkeypatch):
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    import requests
+
+    import active_etf_tracker as tracker
+
+    day, prior = "2026-12-11", "2026-12-10"
+    now = datetime.fromisoformat(day + "T09:05:00")
+    elapsed = 1000
+    calls = []
+    prior_quote = {"day": prior, "close": 20}
+    prior_nav = {"day": prior, "nav": 19}
+    saved = {"products": {"00998A": {"market": "上櫃"}}, "close_day": prior,
+             "quotes": {"00998A": prior_quote}, "published_nav": {"00998A": prior_nav}}
+
+    def read(key):
+        assert key == tracker.KEY
+        return {"payload": saved}
+
+    def write(key, payload, *, data_date, source_meta):
+        nonlocal saved
+        assert key == tracker.KEY and data_date == prior
+        assert source_meta["catalog"] == [tracker.CATALOG, tracker.TPEX_CATALOG]
+        saved = payload
+        return True
+
+    def fetch(url):
+        calls.append(url)
+        if url == tracker.CATALOG:
+            return SimpleNamespace(json=lambda: [
+                {"基金代號": "00423A", "基金簡稱": "主動統一測試", "基金類型": "主動式", "上市日期": "20261211"},
+                {"基金代號": "00424A", "基金類型": "主動式", "上市日期": "20261214"},
+                {"基金代號": "00425A", "基金類型": "被動式", "上市日期": "20261211"},
+            ])
+        if elapsed == 1000:
+            raise requests.Timeout()
+        return SimpleNamespace(json=lambda: {"data": [
+            {"stockNo": "00998A", "stockName": "主動復華金融股息", "listingDate": "20260415"},
+            {"stockNo": "00426D", "stockName": "主動統一測試債", "listingDate": "20261211"},
+        ]})
+
+    monkeypatch.setattr(tracker, "fetch", fetch)
+    monkeypatch.setattr(tracker, "CACHE", {"at": 0, "data": {}})
+    monkeypatch.setattr(tracker, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(tracker, "_catalog_checked_at", 0)
+    assert "00423A" in tracker.refresh_catalog(now, read, write)
+    assert set(saved["products"]) == {"00423A", "00998A"}
+    assert saved["quotes"] == {"00998A": prior_quote}
+    assert saved["published_nav"] == {"00998A": prior_nav}
+    assert not tracker.catalog_is_current(saved["catalog_checked"], day)
+    assert "行情待更新" in tracker.render_list(saved)
+    tracker.refresh_catalog(now, read, write)
+    assert calls == [tracker.CATALOG, tracker.TPEX_CATALOG]
+
+    elapsed += tracker.CATALOG_RETRY_SECONDS
+    assert "00426D" in tracker.refresh_catalog(now, read, write)
+    assert tracker.catalog_is_current(saved["catalog_checked"], day)
+    assert saved["products"]["00426D"]["market"] == "上櫃"
+    assert saved["products"]["00426D"]["kind"] == "債券"
+    assert calls == [tracker.CATALOG, tracker.TPEX_CATALOG, tracker.TPEX_CATALOG]
+
+
+def test_active_etf_sync_requires_both_official_catalogs():
+    from main_function_loader import functions_tree
+
+    scope = {}
+    exec(compile(functions_tree({"_active_etf_sync_current"}), "main.py", "exec"), scope)
+    current = scope["_active_etf_sync_current"]
+    day = "2026-12-11"
+    status = {"target_day": day, "quote_day": day}
+    assert not current(status, day)
+    status["catalog_checked"] = {"上市": day, "上櫃": "2026-12-10"}
+    assert not current(status, day)
+    status["catalog_checked"]["上櫃"] = day
+    assert current(status, day)
+    status["pending"] = ["00423A"]
+    assert not current(status, day)
