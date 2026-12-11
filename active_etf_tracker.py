@@ -398,13 +398,16 @@ def render_loading(code):
     return f'<section class="active-etf" data-active-etf-wait data-etf-code="{e(code)}"><p role="status">正在讀取官方 ETF 資料…</p><a data-app-nav="1" href="{url(code)}">重新讀取</a></section>'
 
 
-def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None, previous_day=None):
+def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None, previous_day=None,
+                performance_days=None, favorites=()):
     items = []
     quotes = data.get("quotes") or {}
     products = data.get("products") or {}
     history = data.get("history") or {}
     close_day = data.get("close_day")
     disclosures = disclosures or {}
+    performance_days = performance_days or {}
+    market_tiles = []
     order = sorted(products, key=lambda code: (-(quotes.get(code, {}).get("turnover") or 0), code))
     for code in order:
         p, q = products[code], quotes.get(code, {})
@@ -421,8 +424,18 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
         shares = q.get("volume")
         lots = format_value(shares / 1000 if shares is not None else None, 1)
         audit = disclosures.get(code, {})
+        prices = {row["day"]: number(row.get("close")) for row in history.get(code, [])}
+        performance = {f"period{span}": ((q["close"] / prices[basis] - 1) * 100
+                                         if q.get("close") and q.get("day") == close_day and prices.get(basis) else None)
+                       for span, basis in performance_days.items()}
+        sort_keys += " " + " ".join(f'data-etf-{key}="{e(value)}"' for key, value in
+                                     {**performance, "size": n.get("size")}.items())
+        market_tiles.append(dict(code=code, name=name, turnover=q.get("turnover") if q.get("day") == close_day else None,
+                                 size=n.get("size") if q.get("day") == close_day else None,
+                                 today=q.get("pct") if q.get("day") == close_day else None, **performance))
         items.append(
-            f'<li data-etf-row data-etf-kind="{e(p.get("kind"))}" {sort_keys}>'
+            f'<li data-etf-row data-etf-kind="{e(p.get("kind"))}" data-etf-disclosed="{int(bool(audit.get("current")))}" '
+            f'data-etf-favorite="{int(code in favorites)}" {sort_keys}>'
             f'<a data-app-nav="1" class="etf-radar-row" href="{url(code)}">'
             '<div class="etf-radar-fund" data-etf-name>'
             f'<strong>{e(name)}</strong><small>{e(code)} · {e(" · ".join(filter(None, meta)))}</small></div>'
@@ -436,9 +449,15 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
                       if row.get("day") == close_day and row.get("pct") is not None]
     up = sum(change > 0 for change in latest_changes)
     down = sum(change < 0 for change in latest_changes)
+    flat = len(latest_changes) - up - down
+    local = [code for code, p in products.items() if p.get("kind") == "台股"]
+    disclosed = sum(bool(disclosures.get(code, {}).get("current")) for code in local)
+    breadth = (f'<div class="etf2-breadth" aria-label="上漲 {up} 檔，下跌 {down} 檔，平盤 {flat} 檔">'
+               f'<i class="up" style="--count:{up}"></i><i class="down" style="--count:{down}"></i><i style="--count:{flat}"></i></div>' if latest_changes else "")
     buttons = "".join(f'<option value="{key}">{label}</option>' for key, label in
                       (("turnover", "成交金額"), ("volume", "成交張數"), ("price", "收盤價"),
-                       ("change", "漲跌幅"), ("premium", "折溢價")))
+                       ("change", "漲跌幅"), ("premium", "折溢價"), ("size", "基金規模"),
+                       ("period5", "近 5 日績效"), ("period20", "近 20 日績效"), ("period60", "近 60 日績效")))
     market_date = f'<time datetime="{e(close_day)}">{e(close_day)} 收盤</time>' if close_day else '<span>收盤日期待更新</span>'
     pending = ""
     if expected_day and (close_day or "") < expected_day:
@@ -452,14 +471,23 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
     if ranked:
         daily = ('<a class="etf-radar-report-link" data-app-nav="1" href="/web/active-etf?view=reports">'
                  f'<span>最新操作日報</span><strong>{len(ranked)} 檔有異動 ›</strong></a>')
-    return f'''<section class="active-etf active-etf-market etf-radar">
+    return f'''<section class="active-etf active-etf-market etf-radar etf2">
     <section class="etf-radar-overview">
       <header><h2>ETF 雷達</h2>{market_date}</header>
       <div class="etf-radar-breadth">{metric("掛牌", str(len(products)))}
-        {metric("上漲", f'<span class="up">{up}</span>')}{metric("下跌", f'<span class="down">{down}</span>')}</div>
+        {metric("上漲", f'<span class="up">{up if latest_changes else "—"}</span>')}
+        {metric("下跌", f'<span class="down">{down if latest_changes else "—"}</span>')}{metric("平盤", str(flat) if latest_changes else "—")}</div>
+      {breadth}<p class="etf-caption">台股型持股揭露 {disclosed}／{len(local)} 檔</p>
       {daily}
     </section>
-    {pending}<div class="etf-radar-tools">
+    {pending}<section class="etf2-card" data-etf-market-heat="{e(json.dumps(market_tiles, ensure_ascii=False))}">
+      <h3>ETF 市場熱力圖</h3><div class="etf-chart-controls">
+      <label>績效 <select data-etf-heat-metric><option value="today">今日漲跌幅</option><option value="period5">近 5 日</option>
+      <option value="period20">近 20 日</option><option value="period60">近 60 日</option></select></label>
+      <label>面積 <select data-etf-heat-area><option value="turnover">成交金額</option><option value="size">基金規模</option></select></label></div>
+      <div class="etf2-market-heatmap" data-etf-market-tiles></div><div class="etf-chart-controls" data-etf-heat-picker></div><div data-etf-market-selection aria-live="polite"></div>
+      <p class="etf-caption">期間績效採收盤價比較。灰斜線代表缺績效，缺面積資料的商品仍列於行情清單。</p>
+    </section><div class="etf-radar-tools">
       <label class="etf-market-search"><span class="etf-sr">搜尋主動 ETF</span><input type="search"
         placeholder="搜尋代號或基金名稱" data-etf-search></label>
       <div class="etf-radar-filters">
@@ -468,6 +496,9 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
         <label><span class="etf-sr">排序欄位</span><select data-etf-sort>{buttons}</select></label>
         <button type="button" data-etf-direction aria-pressed="false">高到低</button>
       </div>
+      <div class="etf-chart-controls"><label>揭露 <select data-etf-disclosure-filter><option value="">全部</option>
+      <option value="1">當期已揭露</option><option value="0">當期未揭露</option></select></label>
+      <label><input type="checkbox" data-etf-favorites-filter>只看自選</label><button type="button" data-etf-compact aria-pressed="false">精簡</button></div>
     </div>
     <p class="active-etf-empty" data-etf-empty hidden>沒有符合條件的 ETF。</p>
     <section class="etf-radar-results">

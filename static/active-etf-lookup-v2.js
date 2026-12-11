@@ -7,11 +7,35 @@
   const lots = value => value == null ? '—' : (value > 0 ? '+' : '') + number(value / 1000) + ' 張';
   const tone = value => value == null ? 'missing' : value > 0 ? 'up' : value < 0 ? 'down' : 'flat';
   const node = (tag, text, cls) => Object.assign(document.createElement(tag), {textContent: text, className: cls || ''});
+  const sum = values => {
+    const known = values.filter(value => value != null);
+    return known.length ? known.reduce((total,value)=>total+value,0) : null;
+  };
+  const key = state => state.metric === 'weight' ? 'weight' : state.metric === 'amount' ? state.basis + 'Amount' : state.basis;
+  const flow = (value,state) => state.metric === 'shares' ? lots(value) : value == null ? '—' :
+    (value > 0 ? '+' : '') + number(state.metric === 'amount' ? value/100000000 : value) + (state.metric === 'amount' ? ' 億' : ' 個百分點');
 
   function plot(root, state) {
     const canvas = root.querySelector('[data-v2-trend]');
     if (!canvas.offsetWidth) return;
-    const values = state.daily.slice(0, state.range).reverse();
+    const values = state.daily.slice(0, state.range).reverse().map(row=>({...row}));
+    const cohort = state.holders.filter(fund => values.every(row=>row.positions[fund]!=null && row.changes[fund]!=null));
+    let running=0;
+    for (const row of values) {
+      if (state.plot === 'cohort') row.total=cohort.length ? sum(cohort.map(fund=>row.positions[fund])) : null;
+      if (state.plot === 'cumulative') {
+        const change = cohort.length && cohort.every(fund=>row.changes[fund]?.adjusted!=null)
+          ? sum(cohort.map(fund=>row.changes[fund].adjusted)) : null;
+        row.total = change == null ? null : (running+=change);
+      }
+    }
+    if (state.plot === 'indexed') {
+      const first={...values[0]};
+      for(const row of values) {
+        row.close=row.close!=null && first.close ? 100*row.close/first.close : null;
+        row.total=row.total!=null && first.total ? 100*row.total/first.total : null;
+      }
+    }
     const w = canvas.clientWidth, h = canvas.clientHeight;
     const ratio = window.devicePixelRatio || 1;
     canvas.width = w * ratio;
@@ -21,11 +45,13 @@
     ctx.font = '10px system-ui';
     const pad = 43, top = 12, bottom = h - 28;
     const x = i => pad + i * (w - 2 * pad) / Math.max(1, values.length - 1);
-    ctx.strokeStyle = '#dce6ec';
+    const palette=getComputedStyle(root);
+    ctx.strokeStyle = palette.getPropertyValue('--etf-grid').trim() || '#dce6ec';
     for (const y of [top, (top + bottom) / 2, bottom]) {
       ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(w - pad, y); ctx.stroke();
     }
-    for (const [field, color, side, divisor] of [['close','#245f9b',0,1],['total','#b83239',1,1000]]) {
+    for (const [field, color, side, divisor] of [['close','#397dba',0,1],['total','#008f70',1,state.plot==='indexed'?1:1000]]) {
+      if(!root.querySelector('[data-etf-series="'+field+'"]').checked) continue;
       const present = values.flatMap(row => row[field] == null ? [] : [row[field] / divisor]);
       if (!present.length) continue;
       const lo = Math.min(...present), hi = Math.max(...present);
@@ -50,9 +76,39 @@
       });
     }
     ctx.fillStyle = '#526674'; ctx.textAlign = 'center';
+    const selected=values.length-1-state.selected;
+    if(values[selected]) {
+      ctx.strokeStyle=palette.getPropertyValue('--etf-mute').trim()||'#94a3b8';
+      ctx.beginPath();ctx.moveTo(x(selected),top);ctx.lineTo(x(selected),bottom);ctx.stroke();
+    }
     for (const index of new Set([0, Math.floor((values.length - 1) / 2), values.length - 1])) {
       if (values[index]) ctx.fillText(values[index].day.slice(5), x(index), h - 8);
     }
+  }
+
+  function timeline(root,state) {
+    const days=state.daily.slice(0,state.range);
+    const dateSelector=root.querySelector('[data-etf-event-date]');
+    const previousDate=dateSelector.value;
+    dateSelector.replaceChildren(Object.assign(node('option','全部'),{value:''}),...days.map(row=>Object.assign(node('option',row.day),{value:row.day})));
+    if(days.some(row=>row.day===previousDate)) dateSelector.value=previousDate;
+    const fund=root.querySelector('[data-etf-event-fund]').value;
+    const kind=root.querySelector('[data-etf-event-kind]').value;
+    const strength=Number(root.querySelector('[data-etf-event-strength]').value);
+    const entries=[];
+    for(const row of days) {
+      if(dateSelector.value && row.day!==dateSelector.value) continue;
+      if(row.blocked && !fund && (!kind || kind==='資料異常') && !strength) entries.push([row.day,'—','資料異常','暫停比較']);
+      for(const [code,change] of Object.entries(row.changes)) {
+        if((fund && code!==fund) || Math.abs(change.raw)<strength) continue;
+        const labels=[change.raw && change.status,change.weight && '配置變動',change.unitChange && '受益權單位變動'].filter(Boolean);
+        const event=kind ? (labels.includes(kind)?kind:null) : labels[0];
+        if(event) entries.push([row.day,code,event,lots(change.raw)]);
+      }
+    }
+    root.querySelector('[data-etf-event-list]').replaceChildren(...(entries.length?entries.slice(0,24).map(entry=>{
+      const item=node('li',''); item.append(...entry.map(value=>node('span',value)));return item;
+    }):[node('p','沒有符合條件的可比事件。')]));
   }
 
   function dayDetail(root, state) {
@@ -64,15 +120,18 @@
     detail.append(node('p', (row.blocked ? '疑似公司行動，暫停比較 · ' : '')
       + row.compared + ' 檔可比 · 當日揭露 ' + row.disclosed + ' 檔 · 收盤 '
       + number(row.close) + ' · 持有合計 ' + number(row.total == null ? null : row.total / 1000) + ' 張'));
-    const changed = Object.entries(row.deltas).filter(([, delta]) => delta)
-      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+    const changed = Object.entries(row.changes).filter(([fund, item]) => (!state.fund || fund===state.fund) && item[key(state)] !== 0)
+      .sort((a, b) => Math.abs(b[1][key(state)] || 0) - Math.abs(a[1][key(state)] || 0));
     if (!changed.length) {
-      detail.append(node('p', row.compared ? '可比 ETF 無異動。' : '當日沒有可用比較。'));
+      const message=state.fund && !row.changes[state.fund] ? '指定 ETF 當日不可比。' :
+        row.compared ? '可比 ETF 無異動。' : '當日沒有可用比較。';
+      detail.append(node('p', message));
     } else {
       const list = node('ul', '');
-      for (const [fund, value] of changed) {
+      for (const [fund, record] of changed) {
+        const value=record[key(state)];
         const item = node('li', '');
-        item.append(node('span', state.funds[fund] + ' ' + fund), node('b', lots(value), tone(value)));
+        item.append(node('span', state.funds[fund] + ' ' + fund + ' · '+record.status), node('b', flow(value,state), tone(value)));
         list.append(item);
       }
       detail.append(list);
@@ -80,11 +139,16 @@
     root.querySelector('[data-v2-heat-detail]').replaceChildren(...[...detail.children].map(item => item.cloneNode(true)));
     root.querySelectorAll('[data-v2-day]').forEach(button =>
       button.setAttribute('aria-pressed', String(Number(button.dataset.v2Day) === state.selected)));
+    const evidence=Object.values(row.changes).filter(item=>item.adjusted!=null);
+    const adjusted=sum(evidence.map(item=>item.adjusted));
+    const signal=evidence.length < 2 || row.pct == null ? '資料不足' : !adjusted || !row.pct ? '無方向訊號' :
+      adjusted>0 ? (row.pct>0?'順勢增持':'逆勢增持') : (row.pct>0?'上漲減持':'下跌減持');
+    root.querySelector('[data-etf-divergence]').textContent='股價與籌碼背離 · '+row.day+' · '+signal+' · '+evidence.length+' 檔規模可比';
     plot(root, state);
   }
 
   function charts(root, state) {
-    const daily = state.daily.slice(0, state.range);
+    const daily = state.daily.slice(0, state.range).map(row=>({...row,net:sum(Object.values(row.changes).map(item=>item[key(state)]))}));
     const bars = root.querySelector('[data-v2-bars]');
     const max = Math.max(1, ...daily.map(row => Math.abs(row.net || 0)));
     const coverage = daily.filter(row => row.net != null).length;
@@ -95,11 +159,11 @@
       const button = node('button', '', 'lookup-bar ' + tone(row.net));
       button.type = 'button';
       button.dataset.v2Day = daily.length - index - 1;
-      button.setAttribute('aria-label', row.day + ' ' + lots(row.net));
-      button.title = row.day + ' ' + lots(row.net);
+      button.setAttribute('aria-label', row.day + ' ' + flow(row.net,state));
+      button.title = row.day + ' ' + flow(row.net,state);
       const block = node('i', '');
       block.style.setProperty('--lookup-bar-size', Math.max(3, 34 * Math.abs(row.net || 0) / max) + '%');
-      if (daily.length <= 5) button.append(node('small', lots(row.net)));
+      if (daily.length <= 5) button.append(node('small', flow(row.net,state)));
       button.append(block);
       if (daily.length <= 5) button.append(node('time', row.day.slice(5)));
       columns.append(button);
@@ -108,6 +172,7 @@
     const dates = root.querySelector('[data-v2-date]');
     dates.parentElement.hidden = daily.length <= 5;
     dates.replaceChildren(...daily.map((row, index) => Object.assign(node('option', row.day), {value: index})));
+    if(root.querySelector('[data-v2-panel="changes"]').hidden) { dayDetail(root,state); return; }
     const heat = root.querySelector('[data-v2-heat]');
     const n = Math.min(5, daily.length);
     const start = Math.min(state.heatOffset, daily.length - n);
@@ -115,8 +180,9 @@
     const fundTotals = new Map();
     daily.forEach(row => Object.entries(row.deltas).forEach(([fund, value]) =>
       fundTotals.set(fund, (fundTotals.get(fund) || 0) + Math.abs(value))));
+    const onlyChanged=root.querySelector('[data-etf-changed]').checked;
     const funds = [...new Set([...fundTotals.keys(), ...state.holders])]
-      .filter(fund => fundTotals.get(fund) > 0 || state.holders.includes(fund))
+      .filter(fund => fundTotals.get(fund) > 0 || (!onlyChanged && state.holders.includes(fund)))
       .sort((a,b) => (fundTotals.get(b) || 0) - (fundTotals.get(a) || 0)).slice(0, 10);
     const nav = node('div', '', 'lookup-heat-nav');
     for (const [label, offset, disabled] of [['較早', start + n, start + n >= daily.length],
@@ -142,15 +208,17 @@
       label.scope = 'row'; row.append(label);
       for (const day of period) {
         const value = day.deltas[fund];
-        const button = node('button', value == null ? '—' : value > 0 ? '+' : value < 0 ? '−' : '0', tone(value));
+        const button = node('button', value == null ? '—' : (value > 0 ? '+' : '')+number(value/1000), tone(value));
         button.type = 'button';
         button.dataset.v2Day = daily.indexOf(day);
+        button.dataset.etfHeatFund = fund;
         button.setAttribute('aria-label', day.day + ' ' + state.funds[fund] + ' ' + lots(value));
         row.insertCell().append(button);
       }
     }
     heat.append(funds.length ? table : node('p', '這段期間沒有可比的持股異動。'));
     dayDetail(root, state);
+    timeline(root,state);
   }
 
   function rank(root) {
@@ -171,7 +239,7 @@
 
   function init(root) {
     if (!root || states.has(root)) return;
-    const state = {...JSON.parse(root.dataset.v2Data), range:5, selected:0, heatOffset:0};
+    const state = {...JSON.parse(root.dataset.v2Data), range:5, selected:0, heatOffset:0, metric:'shares', basis:'raw', plot:'absolute'};
     states.set(root, state);
     root.closest('.etf-lookup').classList.add('etf-lookup-v2');
     rank(root);
@@ -197,15 +265,20 @@
       root.querySelectorAll('.lookup-view-switch [data-v2-tab]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.v2Tab === tab)));
       root.querySelectorAll('[data-v2-panel]').forEach(panel => { panel.hidden = panel.dataset.v2Panel !== tab; });
       root.querySelector('[data-v2-shared]').hidden = !['overview','changes'].includes(tab);
-      plot(root,state);
+      if(tab==='changes') charts(root,state);
+      else plot(root,state);
     } else if (button?.dataset.v2Range) {
       state.range = Number(button.dataset.v2Range);
       state.selected = state.heatOffset = 0;
+      state.fund=undefined;
       root.querySelectorAll('[data-v2-range]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
       charts(root,state);
     } else if (button?.hasAttribute('data-v2-day')) {
       state.selected = Number(button.dataset.v2Day);
-      dayDetail(root,state);
+      state.fund = button.dataset.etfHeatFund;
+      const next=Math.floor(state.selected/5)*5;
+      if (!state.fund && state.range>5 && state.heatOffset!==next) { state.heatOffset=next; charts(root,state); }
+      else dayDetail(root,state);
     } else if (button?.hasAttribute('data-v2-heat')) {
       state.heatOffset = Number(button.dataset.v2Heat);
       charts(root,state);
@@ -214,6 +287,12 @@
       button.setAttribute('aria-expanded', String(open));
       button.textContent = open ? '收合清單' : '查看全部 ' + button.previousElementSibling.children.length + ' 檔';
       rank(root);
+    } else if (button?.hasAttribute('data-etf-fullscreen')) {
+      const card=button.closest('.lookup-card');
+      const open=card.classList.toggle('etf-plot-fullscreen');
+      button.textContent=open?'關閉全螢幕':'全螢幕';
+      button.setAttribute('aria-pressed',String(open));
+      plot(root,state);
     } else if (event.target.matches('[data-v2-trend]')) {
       const rect = event.target.getBoundingClientRect();
       const index = Math.round((event.clientX - rect.left - 43) / Math.max(1, rect.width - 86) * (state.range - 1));
@@ -226,10 +305,25 @@
     const root = event.target.closest('[data-v2-data]');
     if (!root) return;
     if (event.target.matches('[data-v2-rank]')) rank(root);
+    const state=states.get(root);
+    if (event.target.matches('[data-etf-metric],[data-etf-basis],[data-etf-changed]')) {
+      state.metric=root.querySelector('[data-etf-metric]').value;
+      state.basis=root.querySelector('[data-etf-basis]').value;
+      if(state.metric==='weight' && state.basis==='adjusted') {
+        state.basis='raw'; root.querySelector('[data-etf-basis]').value='raw';
+      }
+      charts(root,state);
+    }
+    if(event.target.matches('[data-etf-plot]')) { state.plot=event.target.value; plot(root,state); }
+    if(event.target.matches('[data-etf-series]')) plot(root,state);
+    if(event.target.matches('[data-etf-event-date],[data-etf-event-fund],[data-etf-event-kind],[data-etf-event-strength]')) timeline(root,state);
+    if(event.target.matches('[data-etf-concentration]')) root.querySelectorAll('[data-etf-concentration-panel]').forEach(panel=>{
+      panel.hidden=panel.dataset.etfConcentrationPanel!==event.target.value;
+    });
     if (event.target.matches('[data-v2-date]')) {
-      const state = states.get(root);
       state.selected = Number(event.target.value);
-      dayDetail(root, state);
+      state.fund=undefined; state.heatOffset=Math.floor(state.selected/5)*5;
+      charts(root, state);
     }
   });
 

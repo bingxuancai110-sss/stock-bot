@@ -101,3 +101,28 @@ def test_lookup_route_returns_holdings_when_market_archives_are_missing(monkeypa
     data = json.loads(html.unescape(re.search(r'data-v2-data="([^"]+)"', page)[1]))
     assert data["daily"][0]["close"] == 6720
     assert data["daily"][0]["net"] is None
+
+
+def test_dashboard_adjusted_flows_distinguish_issuance_exit_and_missing_prices():
+    from active_etf_metrics import adjusted_quantity, comparable_change, estimate_price
+
+    before = {"3443": {"shares": 10_000, "weight": 2}}
+    after = {"3443": {"shares": 12_000, "weight": 2.2}}
+    first = [0, 100, 0, 0, 900_000]
+    current = [5, 105, 100, 10_300, 900_000]
+    change = comparable_change(before, after, "3443", first, current, 1000, 1200)
+    assert change["raw"] == 2000 and change["adjusted"] == 0 and change["rawAmount"] == 206000
+    assert change["priceSource"] == "當日成交均價"
+    assert adjusted_quantity(10_000, 20_000, 1000, 2000) is None
+    assert available_metric_when_units_missing(before, after, first, current)
+    assert comparable_change(before, {}, "3443", first, current)["status"] == "完全退出"
+    assert comparable_change(before, None, "3443", first, current) is None
+    assert comparable_change(before, after, "3443", first, [0, 50, 100, 5_000, 1_800_000]) is None
+    assert estimate_price([1, 101]) == (101, "當日正式收盤")
+
+
+def available_metric_when_units_missing(before, after, first, current):
+    from active_etf_metrics import comparable_change
+
+    change = comparable_change(before, after, "3443", first, current, 1000, None)
+    return change["raw"] == 2000 and change["adjusted"] is None and change["adjustedAmount"] is None

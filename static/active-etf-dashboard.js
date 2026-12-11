@@ -1,0 +1,194 @@
+(() => {
+  const money = value => value == null ? '—' :
+    new Intl.NumberFormat('zh-TW', {maximumFractionDigits: 2}).format(value / 100000000) + ' 億';
+  const percent = value => value == null ? '—' : (value > 0 ? '+' : '') + value.toFixed(2) + '%';
+  const node = (name,text) => Object.assign(document.createElement(name), {textContent: text});
+  const observed = new WeakSet();
+  const trendRequests=new WeakMap();
+  let signalsReturn;
+
+  function boxes(items, x, y, w, h, place) {
+    if (items.length === 1) { place(items[0], x,y,w,h); return; }
+    const total = items.reduce((sum,item)=>sum+item.weight,0);
+    let split=1, sum=items[0].weight;
+    while (split < items.length-1 && sum+items[split].weight/2 < total/2) sum+=items[split++].weight;
+    const size=sum/total;
+    if (w >= h * 1.4) {
+      boxes(items.slice(0,split),x,y,w*size,h,place);
+      boxes(items.slice(split),x+w*size,y,w*(1-size),h,place);
+    } else {
+      boxes(items.slice(0,split),x,y,w,h*size,place);
+      boxes(items.slice(split),x,y+h*size,w,h*(1-size),place);
+    }
+  }
+
+  function draw(root) {
+    const area=root.querySelector('[data-etf-heat-area]').value;
+    const metric=root.querySelector('[data-etf-heat-metric]').value;
+    const tiles=root.querySelector('[data-etf-market-tiles]');
+    const details=root.querySelector('[data-etf-market-selection]');
+    details.replaceChildren();
+    const values=JSON.parse(root.dataset.etfMarketHeat).filter(row=>row[area]>0)
+      .map(row=>({...row,weight:row[area]})).sort((a,b)=>b.weight-a.weight);
+    tiles.replaceChildren();
+    if (!values.length) { tiles.append(node('p','沒有同日面積資料。')); return; }
+    const inspect=row=>{
+      const link=node('a','查看 ETF ›'); link.href='/web/active-etf?code='+encodeURIComponent(row.code);
+      link.dataset.appNav='1';
+      details.replaceChildren(node('strong',row.code+' '+row.name+' '+percent(row[metric])),
+        node('p','成交金額 '+money(row.turnover)+' · 基金規模 '+money(row.size)),link);
+    };
+    const picker=node('select',''); picker.setAttribute('aria-label','查看熱力圖 ETF');
+    picker.append(Object.assign(node('option','選擇 ETF 查看完整數字'),{value:''}));
+    values.forEach(row=>picker.append(Object.assign(node('option',row.code+' '+row.name),{value:row.code})));
+    picker.addEventListener('change',()=>{const row=values.find(item=>item.code===picker.value); if(row)inspect(row);});
+    root.querySelector('[data-etf-heat-picker]').replaceChildren(picker);
+    const scale=Math.max(1,...values.map(row=>Math.abs(row[metric]||0)));
+    boxes(values,0,0,100,100,(row,x,y,w,h)=>{
+      const pct=row[metric];
+      const clickable=w*tiles.clientWidth>=4400 && h*tiles.clientHeight>=4400;
+      const block=node(clickable?'button':'span', clickable?row.code+' '+percent(pct):'');
+      if(clickable)block.type='button'; else block.setAttribute('aria-hidden','true');
+      block.className=pct==null ? 'etf2-missing' : pct>0 ? 'up' : pct<0 ? 'down' : 'flat';
+      block.setAttribute('aria-label',row.code+' '+row.name+' '+percent(pct));
+      block.style.cssText='left:'+x+'%;top:'+y+'%;width:'+w+'%;height:'+h+'%;--intensity:'+Math.round(36+64*Math.abs(pct||0)/scale)+'%';
+      if(clickable)block.addEventListener('click',()=>inspect(row));
+      tiles.append(block);
+    });
+  }
+
+  function trend(root) {
+    const range = Number(root.querySelector('[data-etf-signal-span]').value);
+    const days = JSON.parse(root.dataset.etfSignalTrend).slice(0, range).reverse();
+    const canvas = root.querySelector('canvas');
+    const coverage = days.filter(day => day.value != null);
+    root.querySelector('[data-etf-net-coverage]').textContent = '有估算 '+coverage.length+'／'+range+' 個交易日。缺資料保留空白。';
+    const {width,height} = canvas.getBoundingClientRect();
+    if (!width || !height) return;
+    const dpr=window.devicePixelRatio||1;
+    canvas.width=width*dpr; canvas.height=height*dpr;
+    const ctx=canvas.getContext('2d'); ctx.scale(dpr,dpr);
+    const mid=height/2-8, x=i=>12+(i+.5)*(width-24)/days.length;
+    const styles=getComputedStyle(root);
+    const amplitude=Math.max(1,...coverage.map(day=>Math.abs(day.value)));
+    const top=mid-14;
+    ctx.fillStyle=styles.getPropertyValue('--etf-grid').trim()||'#dce6ec';
+    ctx.fillRect(12,mid,width-24,1);
+    let run=0;
+    const totals=days.map(day=>day.value==null?null:(run+=day.value));
+    const cumulative=Math.max(1,...totals.filter(value=>value!=null).map(Math.abs));
+    for(const [index,day] of days.entries()) {
+      const stripe=Math.max(1,(width-24)/days.length-3);
+      const size=day.value==null?0:day.value/amplitude*top;
+      const fill=day.value==null?'--etf-mute':size>0?'--etf-up':size<0?'--etf-down':'--etf-mute';
+      ctx.fillStyle=styles.getPropertyValue(fill).trim();
+      ctx.fillRect(x(index)-stripe/2,mid-Math.max(0,size),stripe, Math.max(1,Math.abs(size)));
+    }
+    ctx.strokeStyle='#397dba'; ctx.beginPath();
+    let last=false;
+    totals.forEach((value,i)=>{
+      if(value==null){last=false;return;}
+      const y=mid-value/cumulative*top;
+      if(last)ctx.lineTo(x(i),y); else ctx.moveTo(x(i),y);
+      last=true;
+    });ctx.stroke();
+    ctx.font='10px system-ui';ctx.textAlign='center';ctx.fillStyle=styles.getPropertyValue('--etf-text').trim();
+    for(const i of new Set([0,Math.floor(days.length/2),days.length-1])) if(days[i]) ctx.fillText(days[i].day.slice(5),Math.max(18,Math.min(width-18,x(i))),height-5);
+  }
+
+  async function extendTrend(root) {
+    const range=Number(root.querySelector('[data-etf-signal-span]').value);
+    trendRequests.get(root)?.abort();
+    if(JSON.parse(root.dataset.etfSignalTrend).length>=range) { trend(root); return; }
+    const controller=new AbortController();
+    trendRequests.set(root,controller);
+    const status=root.querySelector('[data-etf-net-coverage]');
+    status.textContent='讀取較長期間快照…';
+    const target=new URL(location.href);
+    target.searchParams.set('view','flows');
+    target.searchParams.set('fragment','1');
+    target.searchParams.set('trend',String(range));
+    try {
+      const response=await fetch(target,{signal:controller.signal});
+      if(response.redirected || !response.ok) throw new Error('trend');
+      const doc=new DOMParser().parseFromString(await response.text(),'text/html');
+      const data=doc.querySelector('[data-etf-signal-trend]')?.dataset.etfSignalTrend;
+      if(!data) throw new Error('trend');
+      if(controller.signal.aborted || !root.isConnected) return;
+      root.dataset.etfSignalTrend=data;
+      trend(root);
+    } catch(error) {
+      if(error.name!=='AbortError') status.textContent='暫時無法讀取這個期間，請切換區間後再試。';
+    }
+  }
+
+  function industry(root) {
+    const kind=root.querySelector('[data-etf-industry-kind]').value;
+    const basis=root.querySelector('[data-etf-industry-basis]').value;
+    const values=JSON.parse(root.dataset.etfIndustry).filter(row=>row.kind===kind&&row[basis]!=null)
+      .sort((a,b)=>Math.abs(b[basis])-Math.abs(a[basis])).slice(0,10);
+    const max=Math.max(1,...values.map(row=>Math.abs(row[basis])));
+    const detail=root.querySelector('[data-etf-industry-detail]');
+    detail.replaceChildren();
+    const rows=values.map(row=>{
+      const button=node('button','');button.type='button';
+      const label=node('span',row.label), bar=node('i',''), value=node('b',money(row[basis]));
+      bar.className=row[basis]>0?'up':'down';bar.style.setProperty('--extent',Math.abs(row[basis])*50/max+'%');
+      button.append(label,bar,value);
+      button.addEventListener('click',()=>{
+        const list=node('ul','');
+        row.stocks.filter(item=>item[basis]!=null).sort((a,b)=>Math.abs(b[basis])-Math.abs(a[basis])).slice(0,10).forEach(item=>{
+          const cell=node('li',''); const link=node('a',item.code+' '+item.name); link.href='/web/active-etf?view=lookup&q='+encodeURIComponent(item.code);
+          link.dataset.appNav='1'; cell.append(link,node('b',money(item[basis])));list.append(cell);
+        });
+        detail.replaceChildren(node('h4',row.label+' · '+row.count+' 檔 ETF'),list);
+      });
+      return button;
+    });
+    root.querySelector('[data-etf-industry-bars]').replaceChildren(...(rows.length?rows:[node('p','缺少可比資料。')]));
+  }
+
+  function render(root) {
+    if(root.hasAttribute('data-etf-market-heat')) draw(root);
+    else if(root.hasAttribute('data-etf-signal-trend')) trend(root);
+    else industry(root);
+  }
+
+  const observer = new IntersectionObserver(entries => entries.forEach(({target,isIntersecting})=>{
+    if(!isIntersecting) return;
+    observer.unobserve(target);
+    render(target);
+  }), {rootMargin:'120px'});
+  const init=()=> document.querySelectorAll('[data-etf-market-heat],[data-etf-signal-trend],[data-etf-industry]').forEach(root=>{
+    if (!observed.has(root)) { observed.add(root); observer.observe(root); }
+  });
+  document.addEventListener('stockbot:pagecontentready',init);
+  document.addEventListener('click',event=>{
+    const link=event.target.closest('.etf-signals a[href*="view=lookup"]');
+    if(!link) return;
+    const root=link.closest('.etf-signals');
+    signalsReturn={url:location.pathname+location.search, scroll:window.scrollY,
+      panels:[...root.querySelectorAll('details[id][open]')].map(item=>item.id),
+      choices:[...root.querySelectorAll('[id][data-signal-switch]')].flatMap(section=>{
+        const selection=section.querySelector('[data-signal-choice][aria-pressed="true"]');
+        return selection?[[section.id,selection.dataset.signalChoice]]:[];
+      })};
+  },true);
+  document.addEventListener('stockbot:pagecontentready',()=>{
+    if(!signalsReturn||signalsReturn.url!==location.pathname+location.search||!document.querySelector('.etf-signals'))return;
+    const {scroll,panels,choices}=signalsReturn;
+    signalsReturn=undefined;
+    panels.forEach(id=>{const panel=document.getElementById(id);if(panel)panel.open=true;});
+    choices.forEach(([id,key])=>{
+      const button=[...(document.getElementById(id)?.querySelectorAll('[data-signal-choice]')||[])].find(item=>item.dataset.signalChoice===key);
+      button?.click();
+    });
+    requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo({top:scroll,behavior:'instant'})));
+  });
+  document.addEventListener('change',event=>{
+    if(event.target.matches('[data-etf-heat-area],[data-etf-heat-metric]')) draw(event.target.closest('[data-etf-market-heat]'));
+    if(event.target.matches('[data-etf-signal-span]')) extendTrend(event.target.closest('[data-etf-signal-trend]'));
+    if(event.target.matches('[data-etf-industry-kind],[data-etf-industry-basis]')) industry(event.target.closest('[data-etf-industry]'));
+  });
+  init();
+})();

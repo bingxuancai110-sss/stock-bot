@@ -86,6 +86,8 @@
     if (!rows.length) return;
     const query = root.querySelector('[data-etf-search]').value.trim().toUpperCase();
     const kind = root.querySelector('[data-etf-filter]').value;
+    const disclosure = root.querySelector('[data-etf-disclosure-filter]')?.value;
+    const favorites = root.querySelector('[data-etf-favorites-filter]')?.checked;
     const sort = root.querySelector('[data-etf-sort]').value;
     const asc = root.querySelector('[data-etf-direction]').getAttribute('aria-pressed') === 'true';
     const key = 'etf' + sort[0].toUpperCase() + sort.slice(1);
@@ -97,6 +99,7 @@
     let shown = 0;
     for (const row of rows) {
       row.hidden = (kind && row.dataset.etfKind !== kind) ||
+        (disclosure && row.dataset.etfDisclosed !== disclosure) || (favorites && row.dataset.etfFavorite !== '1') ||
         (query && !row.querySelector('[data-etf-name]').textContent.toUpperCase().includes(query));
       if (!row.hidden) shown += 1;
       row.parentNode.append(row);
@@ -132,10 +135,18 @@
   });
   document.addEventListener('change', event => {
     const target = event.target;
-    if (target.matches('[data-etf-sort],[data-etf-filter]')) filter(rootFor(target));
+    if (target.matches('[data-etf-sort],[data-etf-filter],[data-etf-disclosure-filter],[data-etf-favorites-filter]')) filter(rootFor(target));
     if (target.matches('[data-lookup-sort],[data-lookup-scope]')) filterLookupHolders(rootFor(target), false);
   });
   document.addEventListener('click', event => {
+    const compact = event.target.closest('[data-etf-compact]');
+    if (compact) {
+      const enabled = compact.getAttribute('aria-pressed') !== 'true';
+      compact.setAttribute('aria-pressed', String(enabled));
+      compact.textContent = enabled ? '詳細' : '精簡';
+      rootFor(compact).classList.toggle('etf2-compact', enabled);
+      return;
+    }
     const lookupView = event.target.closest('[data-lookup-view]');
     if (lookupView) {
       const root = rootFor(lookupView);

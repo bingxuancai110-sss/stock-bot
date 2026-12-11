@@ -1,12 +1,15 @@
 """Signals from changes between dated issuer disclosures and official close archives."""
 
 from collections import defaultdict
+import json
 from urllib.parse import urlencode
 
+from active_etf_metrics import available_sum, comparable_change, nav_by_day
 from active_etf_tracker import e, holding_changes, report_badge, signed
 
 
-def collect_periods(products, histories, days):
+def collect_periods(products, histories, days, market=None, nav=None):
+    units = nav_by_day(nav or {})
     periods = []
     for day, previous in zip(days, days[1:]):
         period = {}
@@ -14,7 +17,21 @@ def collect_periods(products, histories, days):
             snapshots = histories.get(fund, {})
             current, prior = snapshots.get(day), snapshots.get(previous)
             if current and prior:
-                period[fund] = holding_changes({"rows": prior}, {"rows": current})
+                changes = holding_changes({"rows": prior}, {"rows": current})
+                if market is not None:
+                    points = units.get(fund, {})
+                    verified = []
+                    for row in changes:
+                        symbol = row["code"]
+                        metrics = comparable_change(prior, current, symbol, market.get(previous, {}).get(symbol),
+                                                   market.get(day, {}).get(symbol), points.get(previous, {}).get("units"),
+                                                   points.get(day, {}).get("units"))
+                        if metrics is not None:
+                            verified.append({**metrics, **row})
+                        else:
+                            verified.append({**row, "excluded": True})
+                    changes = verified
+                period[fund] = changes
         periods.append((day, period))
     return periods
 
@@ -25,9 +42,11 @@ def aggregate(periods, quotes, funds):
     for day, period in periods:
         for fund in sorted(funds & period.keys()):
             for change in period[fund]:
+                if change.get("excluded"):
+                    continue
                 symbol, delta = change["code"], change["delta"]
                 price = quotes.get(day, {}).get(symbol, (None, None))[0]
-                amount = delta * price if price else None
+                amount = change.get("rawAmount", delta * price if price else None)
                 item = dict(change, fund=fund, day=day, amount=amount)
                 stock = stocks.setdefault(symbol, {"name": change["name"], "items": [], "funds": defaultdict(int),
                                                    "in": 0, "out": 0, "shares": 0, "missing": 0})
@@ -172,10 +191,11 @@ def flow_concentration(stocks, inflow, outflow):
             '</details>') if rows else ""
 
 
-def render_signals(products, histories, days, quotes, *, filters):
+def render_signals(products, histories, days, quotes, *, filters, market=None, nav=None):
     from etf_issuer_holdings import issuer_for
+    from industry_map import base_catalogue
 
-    periods = collect_periods(products, histories, days)
+    periods = collect_periods(products, histories, days, market, nav)
     recent = periods[:5]
     cohort = set.intersection(*(set(period) for _, period in recent)) if len(recent) == 5 else set()
     five = filters.get("period") == "5"
@@ -358,14 +378,42 @@ def render_signals(products, histories, days, quotes, *, filters):
     empty = '<p class="signal-note">本期無符合條件的異動。</p>'
     streak_label = (f'固定比較 {len(streak_funds)} 檔 ETF · 最多觀察 {len(streak_window)} 日 · {len(streaks)} 檔連續 2 日以上'
                     if streak_funds else "目前沒有同一檔 ETF 能連續比較兩個交易日。")
+    trend = []
+    for day, period in periods:
+        records = [row for code in allowed & period.keys() for row in period[code]]
+        compared = len(allowed & period.keys())
+        observed = available_sum([row.get("rawAmount") for row in records]) if records else (0 if compared else None)
+        trend.append(dict(day=day, value=observed, compared=len(allowed & period.keys())))
+    catalog = base_catalogue()
+    groups = defaultdict(list)
+    for symbol, item in stocks.items():
+        industry = catalog.stocks.get(symbol, (None, None, "未分類"))[2]
+        for kind, label in [("industry", industry)] + [("concept", tag[1]) for tag in catalog.stock_tags.get(symbol, ()) if tag[2] == "production_verified" and catalog.rank_eligible.get((symbol, tag[0]), True)]:
+            groups[kind, label].append((symbol, item))
+    industry_rows = []
+    for (kind, label), entries in groups.items():
+        items = [row for _, s in entries for row in s["items"]]
+        industry_rows.append(dict(kind=kind, label=label, raw=available_sum([row["amount"] for row in items]),
+                                  adjusted=available_sum([row.get("adjustedAmount") for row in items]),
+                                  stocks=[dict(code=code, name=item["name"], raw=available_sum([row["amount"] for row in item["items"]]),
+                                               adjusted=available_sum([row.get("adjustedAmount") for row in item["items"]])) for code, item in entries],
+                                  count=len({row["fund"] for row in items})))
+    chart = (f'<section class="etf2-card" data-etf-signal-trend="{e(json.dumps(trend, ensure_ascii=False))}"><h3>籌碼流向趨勢</h3>'
+             '<div class="etf-chart-controls"><label>交易日 <select data-etf-signal-span><option>5</option><option>20</option><option>60</option></select></label></div>'
+             '<canvas data-etf-net-trend aria-label="每日淨異動與累計估算"></canvas><p data-etf-net-coverage class="etf-caption"></p></section>')
+    industry_chart = (f'<section class="etf2-card" data-etf-industry="{e(json.dumps(industry_rows, ensure_ascii=False))}"><h3>產業資金流向</h3>'
+                      '<div class="etf-chart-controls"><label>分類 <select data-etf-industry-kind><option value="industry">產業</option><option value="concept">已查核概念</option></select></label>'
+                      '<label>口徑 <select data-etf-industry-basis><option value="raw">原始異動</option><option value="adjusted">規模調整後</option></select></label></div>'
+                      '<div data-etf-industry-bars></div><div data-etf-industry-detail aria-live="polite"></div>'
+                      '<p class="etf-caption">金額皆為估算。概念可重疊，不加總為市場流向。</p></section>')
     return (
-        '<section class="active-etf etf-signals">'
+        '<section class="active-etf etf-signals etf2">'
         f'<header class="signal-heading"><div><h2>今日訊號</h2><p>{basis} · 盤後持股異動</p></div>'
         '<nav class="signal-segments" aria-label="期間">'
         f'<a data-app-nav="1" aria-current="{str(not five).lower()}" href="{e(link(period=None, all=None))}">今日</a>'
         f'<a data-app-nav="1" aria-current="{str(five).lower()}" href="{e(link(period="5", all=None))}">近 5 日</a></nav></header>'
         '<nav class="signal-jump" aria-label="快速跳轉">'
-        '<a href="#etf-signal-consensus">多空共識</a><a href="#etf-signal-funds">ETF 誰買誰賣</a>'
+        '<a href="#etf-signal-consensus">多空共識</a><a href="#etf-signal-funds">ETF 增減持</a>'
         '<a href="#etf-signal-streak">連續增持</a><a href="#etf-signal-ranking">個股排行</a></nav>'
         '<section class="signal-card signal-overview"><h3>主動 ETF 個股淨流向 <small>估算</small></h3>'
         f'<div class="signal-hero">{amount(inflow - outflow) if valued else "—"}</div>'
@@ -377,13 +425,14 @@ def render_signals(products, histories, days, quotes, *, filters):
         f'<div><small>合計增持</small><b>{amount(inflow) if valued else "—"}</b><small>{sum(s["in"] > 0 for s in stocks.values())} 檔個股有估值</small></div>'
         f'<div><small>合計減持</small><b>{amount(-outflow) if valued else "—"}</b><small>{sum(s["out"] > 0 for s in stocks.values())} 檔個股有估值</small></div>'
         f'<div><small>有異動 ETF</small><b>{len(etfs)} 檔</b><small>追蹤 {len(products)} 檔</small></div></div></section>'
+        f'{chart}{industry_chart}'
         f'<section class="signal-card signal-feature-list" aria-label="流入與流出重點">{feature(up[0] if up else None, "淨流入最多")}'
         f'{feature(down[0] if down else None, "淨流出最多")}</section>'
         f'{flow_concentration(stocks, inflow, outflow)}'
         '<section id="etf-signal-consensus" class="signal-card" data-signal-switch><h3>多空共識</h3>'
         f'<div class="signal-segments signal-choice-group" role="group" aria-label="共識方向">{consensus_tabs}</div>'
         f'<p class="signal-note">至少兩檔 ETF 參與 · 依參與家數排序</p>{"".join(consensus_panels)}</section>'
-        '<details id="etf-signal-funds" class="signal-card signal-secondary"><summary>ETF 誰買誰賣</summary>'
+        '<details id="etf-signal-funds" class="signal-card signal-secondary"><summary>ETF 增減持</summary>'
         f'<p class="signal-note">各 ETF 揭露成分股淨變動估算</p>'
         '<div class="signal-fund-legend"><span class="down">淨減持</span><span class="up">淨增持</span></div>'
         f'{"".join(fund_rows) or empty}</details>'

@@ -28884,9 +28884,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-15">
-<script defer src="/static/active-etf.js?v=12"></script>
-<script defer src="/static/active-etf-lookup-v2.js?v=1"></script>
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-16">
+<script defer src="/static/active-etf.js?v=13"></script>
+<script defer src="/static/active-etf-lookup-v2.js?v=2"></script>
+<script defer src="/static/active-etf-dashboard.js?v=1"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
@@ -42506,21 +42507,22 @@ def cron_active_etf_holdings():
                    target_day=target, message=message), 202 if accepted else 503
 
 
-def _active_etf_signal_data(products, target, read_snapshot=None):
+def _active_etf_signal_data(products, target, read_snapshot=None, *, horizon=5):
     from active_etf_tracker import day_text, number
     from industry_map import ARCHIVE_PREFIX
     from industry_map_store import IndustryStore
 
     read_snapshot = read_snapshot or _load_shared_data_snapshot
     days = [target]
-    for _ in range(5):
+    for _ in range(horizon):
         days.append(_active_etf_previous_day(days[-1]))
     prefix = "active_etf_holdings:"
     keys = [prefix + code for code in products]
     markets = ("twse", "tpex")
-    archives = {f"{ARCHIVE_PREFIX}{market}:{day}": day for day in days[:5] for market in markets}
+    archives = {f"{ARCHIVE_PREFIX}{market}:{day}": day for day in days for market in markets}
     histories = {}
-    quotes = {day: {} for day in days[:5]}
+    quotes = {day: {} for day in days}
+    market_quotes = {day: {} for day in days}
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
@@ -42550,6 +42552,7 @@ def _active_etf_signal_data(products, target, read_snapshot=None):
                 payload = IndustryStore.unpack(raw)
                 if payload.get("day") != day:
                     continue
+                market_quotes[day].update(payload["quotes"])
                 for symbol, (pct, _, volume, turnover, *_) in payload["quotes"].items():
                     quotes[day][symbol] = (turnover / volume if turnover and volume and turnover > 0 and volume > 0 else None, pct)
     finally:
@@ -42563,9 +42566,12 @@ def _active_etf_signal_data(products, target, read_snapshot=None):
             if row.get("close_is_final") is not True or day_text(row.get("close_date")) != target:
                 continue
             volume, turnover = number(row.get("volume")), number(row.get("turnover"))
+            close, pct = number(row.get("close")), number(row.get("pct"))
+            if close and close > 0 and pct is not None:
+                market_quotes[target][symbol] = [pct, close, volume, turnover, number(row.get("issued_shares"))]
             if turnover and volume and turnover > 0 and volume > 0:
                 quotes[target][symbol] = (turnover / volume, number(row.get("pct")))
-    return histories, days, quotes
+    return histories, days, quotes, market_quotes
 
 
 def _active_etf_lookup_disclosures(products, target, days, symbols):
@@ -42784,8 +42790,10 @@ def web_active_etf(uid):
 
         products = {symbol: item for symbol, item in (data.get("products") or {}).items()
                     if item.get("kind") == "台股"}
-        histories, days, quotes = _active_etf_signal_data(products, holdings_day, read_etf_snapshot)
-        body = render_signals(products, histories, days, quotes, filters=request.args)
+        horizon = request.args.get("trend", 5, type=int)
+        horizon = horizon if horizon in (20, 60) else 5
+        histories, days, quotes, market = _active_etf_signal_data(products, holdings_day, read_etf_snapshot, horizon=horizon)
+        body = render_signals(products, histories, days, quotes, filters=request.args, market=market, nav=data.get("history"))
     elif reports_view:
         products = data.get("products") or {}
         audit = _active_etf_disclosure_audit(products, holdings_day, previous_day, include_positions=True) if products else {}
@@ -42850,8 +42858,15 @@ def web_active_etf(uid):
         if not sync and not preload_view and not snapshot_refresh:
             run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: _refresh_active_etf_after_close(missing_only=True))
         audit = _active_etf_disclosure_audit(data["products"], holdings_day, previous_day)
-        body = render_list(data, expected_day=expected_day, disclosures=audit,
-                           holdings_day=holdings_day, previous_day=previous_day)
+        performance_days = {}
+        basis = data.get("close_day")
+        if basis:
+            for index in range(1, 61):
+                basis = _active_etf_previous_day(basis)
+                if index in (5, 20, 60):
+                    performance_days[index] = basis
+        body = render_list(data, expected_day=expected_day, disclosures=audit, holdings_day=holdings_day,
+                           previous_day=previous_day, performance_days=performance_days, favorites=get_user_watchlist(uid))
     stamp = (sync or {}).get("computed_at")
     clock = stamp.astimezone(now.tzinfo).strftime("%m/%d %H:%M") if stamp else "待同步"
     refresh_params = {key: request.args[key] for key in ("view", "code", "tab", "holding", "q", "period", "fund", "issuer", "sort", "all")
