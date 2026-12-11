@@ -104,14 +104,49 @@
     const count = root.querySelector('[data-etf-result-count]');
     if (count) count.textContent = `${shown} 檔`;
   }
+  function filterLookupHolders(root, expand) {
+    const list = root.querySelector('.lookup-holders');
+    if (!list) return;
+    const scope = root.querySelector('[data-lookup-scope]').value;
+    const metric = root.querySelector('[data-lookup-sort]').value;
+    list.dataset.lookupMetric = metric;
+    const rows = Array.from(list.querySelectorAll('[data-lookup-holder]'));
+    const matches = rows.filter(row => scope === 'all' || row.dataset[scope] === 'true');
+    matches.sort((a, b) => Number(b.dataset[metric]) - Number(a.dataset[metric]));
+    const maximum = Math.max(0, ...matches.map(row => Number(row.dataset[metric]))) || 1;
+    for (const row of rows) row.hidden = true;
+    matches.forEach((row, index) => {
+      row.hidden = !expand && index >= 5;
+      row.querySelector('.lookup-weight-track i').style.width = 100 * Number(row.dataset[metric]) / maximum + '%';
+      list.append(row);
+    });
+    const button = root.querySelector('[data-lookup-show-all]');
+    button.hidden = matches.length <= 5;
+    button.setAttribute('aria-expanded', String(expand));
+    button.textContent = expand ? '收合清單' : `查看全部 ${matches.length} 檔`;
+    root.querySelector('[data-lookup-no-holders]').hidden = matches.length > 0;
+  }
   document.addEventListener('input', event => {
     if (event.target.matches('[data-etf-search]')) filter(rootFor(event.target));
   });
   document.addEventListener('change', event => {
     const target = event.target;
     if (target.matches('[data-etf-sort],[data-etf-filter]')) filter(rootFor(target));
+    if (target.matches('[data-lookup-sort],[data-lookup-scope]')) filterLookupHolders(rootFor(target), false);
   });
   document.addEventListener('click', event => {
+    const lookupView = event.target.closest('[data-lookup-view]');
+    if (lookupView) {
+      const root = rootFor(lookupView);
+      root.querySelectorAll('[data-lookup-view]').forEach(button => button.setAttribute('aria-pressed', String(button === lookupView)));
+      root.querySelectorAll('[data-lookup-panel]').forEach(panel => { panel.hidden = panel.dataset.lookupPanel !== lookupView.dataset.lookupView; });
+      return;
+    }
+    const showHolders = event.target.closest('[data-lookup-show-all]');
+    if (showHolders) {
+      filterLookupHolders(rootFor(showHolders), showHolders.getAttribute('aria-expanded') !== 'true');
+      return;
+    }
     const lookupMatch = event.target.closest('.lookup-matches a, .lookup-shortcuts a');
     if (lookupMatch && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
       event.preventDefault();

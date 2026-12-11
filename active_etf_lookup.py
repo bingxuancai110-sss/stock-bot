@@ -59,18 +59,40 @@ def lots(shares):
     return format_value(shares / 1000, 3).rstrip("0").rstrip(".") if shares is not None else "—"
 
 
-def weight_chart(holders, products, target):
-    today = [(fund, number(position.get("weight"))) for fund, day, position in holders if day == target]
-    today = sorted(((fund, weight) for fund, weight in today if weight and 0 < weight <= 100),
-                   key=lambda item: (-item[1], item[0]))[:5]
-    if not today:
-        return ""
-    scale = today[0][1]
-    rows = "".join(f'<li><span>{e(products[fund]["name"])}</span>'
-                   f'<span class="lookup-weight-track" aria-hidden="true"><i style="width:{100 * weight / scale:.2f}%"></i></span>'
-                   f'<strong>{weight:.2f}%</strong></li>' for fund, weight in today)
-    return ('<figure class="lookup-chart"><figcaption>當日持有權重前五</figcaption>'
-            f'<ul class="lookup-weights">{rows}</ul></figure>')
+def holder_list(holders, products, symbol, target, changes):
+    if not holders:
+        return '<p class="lookup-empty">已取得的最新揭露未找到持有這檔股票的 ETF。</p>'
+    active_funds = {row[0] for _, _, rows in changes for row in rows}
+    ordered = sorted(holders, key=lambda item: (-(number(item[2].get("weight")) or 0), item[0]))
+    scale = max((number(item[2].get("weight")) or 0 for item in ordered), default=0) or 1
+    rows = []
+    for index, (fund, day, position) in enumerate(ordered):
+        weight = number(position.get("weight"))
+        shares = number(position.get("shares"))
+        fresh = day == target
+        tag = " · 近 5 日有異動" if fund in active_funds else ""
+        freshness = "當日" if fresh else day[5:].replace("-", "/") + " 揭露"
+        ratio = min(100, max(0, 100 * (weight or 0) / scale))
+        rows.append(
+            f'<li data-lookup-holder data-weight="{e(weight)}" data-shares="{e(shares)}"'
+            f' data-fresh="{str(fresh).lower()}" data-changed="{str(fund in active_funds).lower()}"{" hidden" if index >= 5 else ""}>'
+            f'<a data-app-nav="1" href="{e(url(fund, tab="holdings", holding=symbol))}">'
+            f'<span class="lookup-holder-name"><strong>{e(products[fund]["name"])}</strong>'
+            f'<small>{e(fund)} · {e(freshness + tag)}</small></span>'
+            f'<span class="lookup-holder-weight"><strong>{format_value(weight) + "%" if weight is not None else "—"}</strong>'
+            f'<small>{lots(shares)} 張</small></span>'
+            f'<span class="lookup-weight-track" aria-hidden="true"><i style="width:{ratio:.2f}%"></i></span></a></li>'
+        )
+    return (
+        '<div class="lookup-list-controls"><label>篩選<select data-lookup-scope><option value="all">全部揭露</option>'
+        '<option value="fresh">只看當日</option><option value="changed">近 5 日有異動</option></select></label>'
+        '<label>排序<select data-lookup-sort><option value="weight">持有權重</option>'
+        '<option value="shares">持有張數</option></select></label></div>'
+        f'<ul class="lookup-holders" aria-label="持有這檔股票的 ETF">{"".join(rows)}</ul>'
+        '<p data-lookup-no-holders class="etf-caption" hidden>沒有符合條件的 ETF。</p>'
+        f'<button type="button" class="lookup-show-all" data-lookup-show-all aria-expanded="false"'
+        f'{" hidden" if len(rows) <= 5 else ""}>查看全部 {len(rows)} 檔</button>'
+    )
 
 
 def change_chart(changes, selected):
@@ -122,17 +144,8 @@ def render_lookup(products, histories, days, query, *, token=None):
     symbol, name = matches[0]
     holders, changes, current, covered = lookup_positions(products, histories, symbol, days)
     reported_holders = sum(basis == days[0] for _, basis, _ in holders)
-    holder_rows = []
-    for fund, basis, position in holders:
-        weight = number(position.get("weight"))
-        holding_url = url(fund, tab="holdings", holding=symbol)
-        holder_rows.append(
-            f'<tr><th scope="row"><a data-app-nav="1" href="{e(holding_url)}">{e(products[fund]["name"])} ›</a>'
-            f'<small>{e(fund)}</small></th><td>{lots(number(position.get("shares")))}</td>'
-            f'<td>{format_value(weight) + "%" if weight is not None else "—"}</td>'
-            f'<td><time datetime="{e(basis)}">{e(basis[5:].replace("-", "/"))}</time>'
-            f'<small>{"當日" if basis == days[0] else "前期"}</small></td></tr>'
-        )
+    reported_shares = sum(number(position.get("shares")) or 0 for _, day, position in holders if day == days[0])
+    current_total = lots(reported_shares) + " 張" if current else "—"
 
     day_groups = []
     first_active = days[0]
@@ -157,14 +170,16 @@ def render_lookup(products, histories, days, query, *, token=None):
     result = (
         '<section class="lookup-card lookup-result"><div class="lookup-title">'
         f'<div><h3>{e(name)}</h3><span>{e(symbol)}</span></div><time datetime="{e(days[0])}">{e(days[0])}</time></div>'
-        f'<p class="etf-caption">已揭露當日持股 {current}／{len(products)} 檔 · 已取得近期揭露 {covered} 檔</p></section>'
-        '<section class="lookup-card"><h3>哪些 ETF 持有</h3>'
-        f'<p class="etf-caption">當日確認 {reported_holders} 檔 · 另 {len(holders) - reported_holders} 檔以前期揭露為準。'
-        '點 ETF 名稱可看持股走勢。</p>'
-        + weight_chart(holders, products, days[0])
-        + (table(("主動 ETF", "持有張數", "權重", "揭露日"), holder_rows) if holders else
-           '<p class="lookup-empty">各檔最新可用揭露未列入這檔股票。</p>')
-        + '</section><section class="lookup-card"><h3>近 5 日持股異動</h3>'
+        f'<div class="lookup-summary"><div><small>當日確認持有</small><strong>{reported_holders} 檔</strong></div>'
+        f'<div><small>當日揭露合計</small><strong>{current_total}</strong></div></div>'
+        f'<p class="etf-caption">當日已揭露 {current}／{len(products)} 檔 · 近期有揭露 {covered} 檔</p></section>'
+        '<div class="lookup-view-switch" role="group" aria-label="反查結果">'
+        f'<button type="button" data-lookup-view="holders" aria-pressed="true">持有 ETF · {len(holders)}</button>'
+        '<button type="button" data-lookup-view="changes" aria-pressed="false">近 5 日異動</button></div>'
+        '<section class="lookup-card" data-lookup-panel="holders"><h3>持有分布</h3>'
+        f'<p class="etf-caption">當日 {reported_holders} 檔 · 較早揭露 {len(holders) - reported_holders} 檔</p>'
+        + holder_list(holders, products, symbol, days[0], changes)
+        + '</section><section class="lookup-card" data-lookup-panel="changes" hidden><h3>近 5 日持股異動</h3>'
         + change_chart(changes, first_active)
         + '<p class="etf-caption">點日期看明細。僅計入有前後兩期揭露的 ETF。</p>'
         + "".join(day_groups) + '</section>'
