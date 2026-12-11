@@ -73,6 +73,28 @@ def signal_buttons(choices, selected):
                    f'aria-pressed="{str(key == selected).lower()}">{e(label)}</button>' for key, label in choices)
 
 
+def stock_contributors(items, products, date_label):
+    by_direction = {1: defaultdict(float), -1: defaultdict(float)}
+    for item in items:
+        value = item["amount"]
+        if value:
+            by_direction[1 if value > 0 else -1][item["fund"]] += abs(value)
+    rows = []
+    for direction, label in ((1, "增持最多"), (-1, "減持最多")):
+        totals = by_direction[direction]
+        if not totals:
+            continue
+        fund, value = min(totals.items(), key=lambda pair: (-pair[1], pair[0]))
+        share = 100 * value / sum(totals.values())
+        rows.append(f'<div class="signal-contributor-row"><div><small>{label}</small>'
+                    f'<strong>{e(products[fund]["name"])}</strong><small>{e(fund)}</small></div>'
+                    f'<div><b>{amount(direction * value)}</b><small>占同方向 {share:.0f}%</small></div></div>')
+    if not rows:
+        return ""
+    return (f'<section class="signal-contributors"><strong>哪些 ETF 主導這筆流向</strong>'
+            f'<p>{e(date_label)} · 以同方向可估算金額計算</p>{"".join(rows)}</section>')
+
+
 def signal_history(items, coverage, products, *, by_fund=False):
     by_day = defaultdict(list)
     for item in items:
@@ -94,7 +116,8 @@ def signal_history(items, coverage, products, *, by_fund=False):
                 '<tr class="signal-history-entry">'
                 f'<th scope="row">{e(name)}<small>{e(code)}</small></th>'
                 f'<td>{report_badge(item["status"])}<small>{signed(item["delta"] / 1000, " 張")}</small></td>'
-                f'<td><b>{amount(item["amount"])}</b><small>{signed(item["weight_diff"], " pp")}</small></td></tr>'
+                f'<td class="signal-estimate"><b>{amount(item["amount"])}</b>'
+                f'<small aria-label="權重差 {item["weight_diff"]:+.2f} 個百分點">{signed(item["weight_diff"])}</small></td></tr>'
             )
         content = ('<table class="signal-history-table"><thead><tr>'
                    f'<th scope="col">{"個股" if by_fund else "ETF"}</th><th scope="col">異動／張數</th>'
@@ -109,6 +132,23 @@ def signal_history(items, coverage, products, *, by_fund=False):
         )
     return ('<div class="signal-history"><strong>' + ("近 5 日成分股異動" if by_fund else "近 5 日哪些 ETF 增減持")
             + '</strong><p>依投信揭露日期排列 · 金額為估算</p>' + "".join(sections) + '</div>')
+
+
+def flow_concentration(stocks, inflow, outflow):
+    rows = []
+    for key, label, total, tone in (("in", "增持", inflow, "up"), ("out", "減持", outflow, "down")):
+        largest = sorted((row for row in stocks.values() if row[key] > 0),
+                         key=lambda row: (-row[key], row["name"]))[:3]
+        if not largest:
+            continue
+        share = 100 * sum(row[key] for row in largest) / total
+        names = "、".join(row["name"] for row in largest)
+        rows.append(f'<div class="signal-concentration-row"><div><strong>{label}金額前 {len(largest)} 檔</strong>'
+                    f'<b class="{tone}">{share:.0f}%</b></div><div class="signal-concentration-track {tone}" aria-hidden="true">'
+                    f'<i style="width:{share:.2f}%"></i></div><small>{e(names)}</small></div>')
+    return ('<details class="signal-card signal-secondary signal-concentration"><summary>資金集中度</summary>'
+            '<p class="signal-note">各方向前三大個股占同方向估算總額的比例。</p>' + "".join(rows) +
+            '</details>') if rows else ""
 
 
 def render_signals(products, histories, days, quotes, *, filters):
@@ -144,6 +184,7 @@ def render_signals(products, histories, days, quotes, *, filters):
     mode = filters.get("sort", "net-in")
     query = filters.get("q", "").strip()[:60]
     requested = " ".join(query.casefold().split())
+    basis = f'{days[5]} ～ {days[0]}' if five else days[0]
 
     def link(**changes):
         params = {key: filters.get(key) for key in ("period", "sort", "q", "fund", "issuer", "all")}
@@ -151,7 +192,8 @@ def render_signals(products, histories, days, quotes, *, filters):
         return "/web/active-etf?" + urlencode({"view": "flows", **{k: v for k, v in params.items() if v}})
 
     def stock_history(symbol):
-        return signal_history(historical.get(symbol, {}).get("items", []), coverage, products)
+        return (stock_contributors(stocks[symbol]["items"], products, basis)
+                + signal_history(historical.get(symbol, {}).get("items", []), coverage, products))
 
     def dots_for(buy, sell):
         dots = '<i class="positive"></i>' * min(buy, 6) + '<i class="negative"></i>' * min(sell, 6)
@@ -289,7 +331,6 @@ def render_signals(products, histories, days, quotes, *, filters):
         rank_choices.append((mode, choices[mode][0]))
     rank_tabs = signal_buttons(rank_choices, mode)
     rankings = "".join(ranking_panel(key) for key, _ in rank_choices)
-    basis = f'{days[5]} ～ {days[0]}' if five else days[0]
     splitbar = ""
     if inflow + outflow:
         buy_width = round(100 * inflow / (inflow + outflow), 2)
@@ -318,6 +359,7 @@ def render_signals(products, histories, days, quotes, *, filters):
         f'<div><small>有異動 ETF</small><b>{len(etfs)} 檔</b><small>追蹤 {len(products)} 檔</small></div></div></section>'
         f'<section class="signal-card signal-feature-list" aria-label="流入與流出重點">{feature(up[0] if up else None, "淨流入最多")}'
         f'{feature(down[0] if down else None, "淨流出最多")}</section>'
+        f'{flow_concentration(stocks, inflow, outflow)}'
         '<section id="etf-signal-consensus" class="signal-card" data-signal-switch><h3>多空共識</h3>'
         f'<div class="signal-segments signal-choice-group" role="group" aria-label="共識方向">{consensus_tabs}</div>'
         f'<p class="signal-note">至少兩檔 ETF 參與 · 依參與家數排序</p>{"".join(consensus_panels)}</section>'
