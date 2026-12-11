@@ -20,10 +20,14 @@ TPEX_QUOTES = "https://www.tpex.org.tw/www/zh-tw/afterTrading/otc"
 NAV = "https://mis.twse.com.tw/stock/data/all_etf.txt"
 UNION = "https://www.ezmoney.com.tw/ETF/Fund/Info?"
 UNION_INDEX = "https://www.ezmoney.com.tw/ETF/Transaction/RiskDisclosure?actionName=Estimate"
+DASHBOARD_SOURCES = {"catalog": [CATALOG, TPEX_CATALOG],
+                     "quotes": [TWSE_DATED_QUOTES, TWSE_QUOTES, TPEX_QUOTES], "nav": [SITCA_NAV, NAV]}
 KEY = "active_etf_dashboard_v1"
 ACTIVE_CODE = re.compile(r"00\d{3}[AD]$")
 LOCK = Lock()
 CACHE = {"at": -1e6, "data": {}}
+CATALOG_RETRY_SECONDS = 600
+_catalog_checked_at = -1e6
 ISSUER_CACHE = {}
 ISSUER_IN_FLIGHT = set()
 ISSUER_RETRY_SECONDS = 540
@@ -229,10 +233,52 @@ def save_points(history, items, limit):
         history[code] = [points[day] for day in sorted(points)[-limit:]]
 
 
+def _merge_catalog(old, today):
+    products = dict(old.get("products") or {})
+    checked = dict(old.get("catalog_checked") or {})
+    for market, read in (("上市", read_catalog), ("上櫃", read_tpex_catalog)):
+        if checked.get(market) == today:
+            continue
+        catalog = get_source(lambda: read(today), {}, f"{market}基金主檔")
+        if catalog:
+            products = {code: fund for code, fund in products.items() if fund["market"] != market}
+            products.update(catalog)
+            checked[market] = today
+    return products, checked
+
+
+def catalog_is_current(checked, day):
+    return all((checked or {}).get(market) == day for market in ("上市", "上櫃"))
+
+
+def catalog_check_due():
+    return monotonic() - _catalog_checked_at >= CATALOG_RETRY_SECONDS
+
+
+def refresh_catalog(now, read_snapshot, write_snapshot):
+    """Discover official listings before the first closing quote is available."""
+    global _catalog_checked_at
+    today = now.date().isoformat()
+    with LOCK:
+        old = (read_snapshot(KEY) or {}).get("payload") or {}
+        if catalog_is_current(old.get("catalog_checked"), today) or not catalog_check_due():
+            return "官方名單今日已查核或等待重試"
+        _catalog_checked_at = monotonic()
+        products, checked = _merge_catalog(old, today)
+        if checked == (old.get("catalog_checked") or {}):
+            return "官方名單尚未更新"
+        result = {**old, "products": products, "catalog_checked": checked}
+        if not write_snapshot(KEY, result, data_date=old.get("close_day") or today,
+                              source_meta=DASHBOARD_SOURCES):
+            return "官方名單保存失敗"
+        CACHE["data"] = result
+        added = sorted(products.keys() - (old.get("products") or {}).keys())
+        return f"追蹤 {len(products)} 檔，新加入 {'、'.join(added) if added else '0 檔'}"
+
+
 def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
     old = (read_snapshot(KEY) or {}).get("payload") or {}
-    catalog = get_source(lambda: read_catalog(now.date().isoformat()), {}, "基金主檔")
-    otc_catalog = get_source(lambda: read_tpex_catalog(now.date().isoformat()), {}, "上櫃基金主檔")
+    products, catalog_checked = _merge_catalog(old, now.date().isoformat())
     twse = {}
     if target_day:
         twse = get_source(lambda: saved_market_quotes(read_snapshot, "twse", target_day), {}, "上市收盤快照")
@@ -248,13 +294,6 @@ def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
     if otc_day:
         otc = get_source(lambda: saved_market_quotes(read_snapshot, "tpex", otc_day), {}, "上櫃收盤快照")
         quotes.update(otc or get_source(lambda: read_tpex_quotes(otc_day), {}, "上櫃收盤"))
-    products = dict(old.get("products", {}))
-    if catalog:
-        products = {code: p for code, p in products.items() if p["market"] != "上市"}
-    products.update(catalog)
-    if otc_catalog:
-        products = {code: p for code, p in products.items() if p["market"] != "上櫃"}
-        products.update(otc_catalog)
     old_quotes = old.get("quotes", {})
     latest = {code: q for code, q in old_quotes.items() if code in products}
     for code, row in quotes.items():
@@ -288,10 +327,10 @@ def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
                                 premium=(quote["close"] / values["nav"] - 1) * 100)
     save_points(history, paired, 90)
     result = {"products": products, "quotes": latest, "history": history, "published_nav": published_nav,
-              "close_day": close_day, "catalog_day": now.date().isoformat() if catalog else old.get("catalog_day")}
+              "close_day": close_day, "catalog_checked": catalog_checked}
     if products and result != old:
         saved = write_snapshot(KEY, result, data_date=close_day or now.date(),
-                               source_meta={"catalog": [CATALOG, TPEX_CATALOG], "quotes": [TWSE_DATED_QUOTES, TWSE_QUOTES, TPEX_QUOTES], "nav": [SITCA_NAV, NAV]})
+                               source_meta=DASHBOARD_SOURCES)
         if saved and close_day:
             count = sum(q["day"] == close_day for q in latest.values())
             print(f"主動 ETF 行情快照 {close_day} 有效 {count}/{len(products)} 檔", flush=True)
@@ -313,7 +352,8 @@ def dashboard(now, read_snapshot, write_snapshot, refresh=False, target_day=None
             (data.get("close_day") or "") < target_day
             or any((quotes.get(code, {}).get("day") or "") < target_day
                    for code in data.get("products", {}))))
-        interval = 300 if stale_close else 7200 if data.get("products") else 180
+        stale_catalog = not catalog_is_current(data.get("catalog_checked"), now.date().isoformat())
+        interval = 180 if not data.get("products") else 300 if stale_close or stale_catalog else 7200
         if monotonic() - CACHE["at"] < interval:
             return CACHE["data"]
         CACHE["at"] = monotonic()
