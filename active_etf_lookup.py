@@ -59,6 +59,39 @@ def lots(shares):
     return format_value(shares / 1000, 3).rstrip("0").rstrip(".") if shares is not None else "—"
 
 
+def weight_chart(holders, products, target):
+    today = [(fund, number(position.get("weight"))) for fund, day, position in holders if day == target]
+    today = sorted(((fund, weight) for fund, weight in today if weight and 0 < weight <= 100),
+                   key=lambda item: (-item[1], item[0]))[:5]
+    if not today:
+        return ""
+    scale = today[0][1]
+    rows = "".join(f'<li><span>{e(products[fund]["name"])}</span>'
+                   f'<span class="lookup-weight-track" aria-hidden="true"><i style="width:{100 * weight / scale:.2f}%"></i></span>'
+                   f'<strong>{weight:.2f}%</strong></li>' for fund, weight in today)
+    return ('<figure class="lookup-chart"><figcaption>當日持有權重前五</figcaption>'
+            f'<ul class="lookup-weights">{rows}</ul></figure>')
+
+
+def change_chart(changes, selected):
+    daily = [(day, sum(row[2] for row in rows) if comparable else None)
+             for day, comparable, rows in reversed(changes)]
+    maximum = max((abs(net) for _, net in daily if net is not None), default=0) or 1
+    bars = []
+    for day, net in daily:
+        tone = "up" if net is not None and net > 0 else "down" if net is not None and net < 0 else "flat"
+        value = signed(net / 1000, "") if net is not None and net else "0" if net is not None else "缺資料"
+        length = 42 * abs(net or 0) / maximum
+        bars.append(
+            f'<button type="button" data-lookup-day="{e(day)}" aria-pressed="{str(day == selected).lower()}">'
+            f'<span class="lookup-net-value">{value}</span><span class="lookup-net-track" aria-hidden="true">'
+            f'<i class="{tone}" style="--bar-height:{length:.2f}%"></i></span>'
+            f'<time datetime="{e(day)}">{e(day[5:].replace("-", "/"))}</time></button>'
+        )
+    return ('<figure class="lookup-chart"><figcaption>近五日淨異動 <small>張</small></figcaption>'
+            f'<div class="lookup-net-chart" role="group" aria-label="點日期查看明細">{"".join(bars)}</div></figure>')
+
+
 def render_lookup(products, histories, days, query, *, token=None):
     query = query.strip()[:40]
     token_field = f'<input type="hidden" name="t" value="{e(token)}">' if token else ""
@@ -102,7 +135,7 @@ def render_lookup(products, histories, days, query, *, token=None):
         )
 
     day_groups = []
-    first_active = next((day for day, _, rows in changes if rows), None)
+    first_active = days[0]
     for day, comparable, rows in changes:
         count_up = sum(row[2] > 0 for row in rows)
         count_down = len(rows) - count_up
@@ -115,11 +148,11 @@ def render_lookup(products, histories, days, query, *, token=None):
         )
         summary = f'{count_up} 增持 · {count_down} 減持' if rows else ("可比 ETF 無異動" if comparable else "待比對")
         day_groups.append(
-            f'<details class="lookup-day"{" open" if day == first_active else ""}><summary>'
-            f'<time datetime="{e(day)}">{e(day[5:].replace("-", "/"))}</time><span>{summary}</span></summary>'
+            f'<section class="lookup-day" data-lookup-disclosure="{e(day)}"{"" if day == first_active else " hidden"}>'
+            f'<header><time datetime="{e(day)}">{e(day[5:].replace("-", "/"))}</time><span>{summary}</span></header>'
             f'<p class="etf-caption">{comparable} 檔 ETF 可比</p>'
             + (table(("ETF", "異動／張數", "期末張數／權重"), detail) if detail else "")
-            + '</details>'
+            + '</section>'
         )
     result = (
         '<section class="lookup-card lookup-result"><div class="lookup-title">'
@@ -128,10 +161,12 @@ def render_lookup(products, histories, days, query, *, token=None):
         '<section class="lookup-card"><h3>哪些 ETF 持有</h3>'
         f'<p class="etf-caption">當日確認 {reported_holders} 檔 · 另 {len(holders) - reported_holders} 檔以前期揭露為準。'
         '點 ETF 名稱可看持股走勢。</p>'
+        + weight_chart(holders, products, days[0])
         + (table(("主動 ETF", "持有張數", "權重", "揭露日"), holder_rows) if holders else
            '<p class="lookup-empty">各檔最新可用揭露未列入這檔股票。</p>')
         + '</section><section class="lookup-card"><h3>近 5 日持股異動</h3>'
-          '<p class="etf-caption">依投信揭露比較相鄰交易日。缺少任一期揭露的 ETF 不計入。</p>'
+        + change_chart(changes, first_active)
+        + '<p class="etf-caption">點日期看明細。僅計入有前後兩期揭露的 ETF。</p>'
         + "".join(day_groups) + '</section>'
     )
     return opening + result + '</div></section>'

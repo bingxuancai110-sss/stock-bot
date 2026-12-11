@@ -12082,7 +12082,7 @@ def _delete_shared_data_snapshot(snapshot_key):
         release_db_connection(conn)
 
 
-def _load_shared_data_snapshot(snapshot_key, max_age_seconds=None):
+def _load_shared_data_snapshot(snapshot_key, max_age_seconds=None, *, bypass_memory=False):
     """讀取 Supabase 共享快照；先查短 TTL 記憶體快取，過期才回資料庫。"""
     key = str(snapshot_key)
     max_age = (_SHARED_SNAPSHOT_MAX_AGE.get(key, 86400)
@@ -12093,7 +12093,7 @@ def _load_shared_data_snapshot(snapshot_key, max_age_seconds=None):
     # 同時保留寫入／刪除時即時更新或失效的機制。
     with _SHARED_SNAPSHOT_MEMORY_LOCK:
         entry = _SHARED_SNAPSHOT_MEMORY_CACHE.get(key)
-        if entry and now_mono - entry.get("at", 0.0) <= min(_SHARED_SNAPSHOT_MEMORY_TTL, max_age):
+        if not bypass_memory and entry and now_mono - entry.get("at", 0.0) <= min(_SHARED_SNAPSHOT_MEMORY_TTL, max_age):
             cached = entry.get("value") or {}
             computed_at = cached.get("computed_at")
             try:
@@ -28884,8 +28884,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-10">
-<script defer src="/static/active-etf.js?v=8"></script>
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-11">
+<script defer src="/static/active-etf.js?v=9"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
@@ -29192,6 +29192,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   function appViewKey(href) {{
     var url = new URL(href, window.location.href);
     ['fragment','_nav','fast'].forEach(function(key) {{ url.searchParams.delete(key); }});
+    if (url.pathname === '/web/active-etf') url.searchParams.delete('snapshot');
     url.searchParams.sort();
     return url.pathname + url.search;
   }}
@@ -29622,8 +29623,17 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     }})) return;
     var key = appViewKey(target.href);
     var sameOrigin = target.origin === location.origin;
+    var refreshingEtf = sameOrigin && target.pathname === '/web/active-etf' && target.searchParams.get('snapshot') === '1';
+    var priorEtfStamp = refreshingEtf ? appContent.querySelector('[data-etf-snapshot-stamp]')?.dataset.etfSnapshotStamp : '';
     if (sameOrigin && restorePageFromNotices(target, pushState)) return;
     if (pushState && sameOrigin && appNavBusy && appNavKey === key) return;
+    if (refreshingEtf) {{
+      [preloadedPages, preloadAttempted].forEach(function(cache) {{
+        Array.from(cache.keys()).forEach(function(item) {{ if (item.split('?')[0] === '/web/active-etf') cache.delete(item); }});
+      }});
+      if (preloadJob && preloadJob.key.split('?')[0] === '/web/active-etf') preloadJob.controller.abort();
+      document.dispatchEvent(new CustomEvent('stockbot:etfsnapshotrefresh'));
+    }}
     var routeChanged = sameOrigin && appCurrentViewKey.split('?')[0] !== target.pathname;
     var tabDirection = routeChanged ? appTabDirection(target.pathname) : '';
     // Measure before navigation feedback changes the header size or browser scroll anchoring.
@@ -29755,16 +29765,24 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           document.dispatchEvent(new CustomEvent('stockbot:pageleaving'));
         }}
         fragmentHost.innerHTML = fragment;
+        if (refreshingEtf) {{
+          var stamp = fragmentHost.querySelector('[data-etf-snapshot-stamp]');
+          var feedback = fragmentHost.querySelector('[data-etf-refresh-feedback]');
+          if (feedback && stamp?.dataset.etfSnapshotStamp && priorEtfStamp && stamp.dataset.etfSnapshotStamp !== priorEtfStamp) {{
+            feedback.textContent = '已讀到較新的同步紀錄';
+          }}
+        }}
         // 伺服器已回傳並插入頁面主內容時，先收起覆蓋卡片；大型頁面腳本隨後初始化，
         // 避免文字與資料已可見，載入卡仍蓋在畫面上造成「明明載入完卻卡住」的錯覺。
         if (window.finishPageNavLoader) window.finishPageNavLoader();
         hideLocalPageLoading();
         target.searchParams.delete('fragment');
+        if (refreshingEtf) target.searchParams.delete('snapshot');
         if (pushState) {{
           var state = {{stockbotApp:true, scrollY:0}};
           if (notices && pageBehindNotices) state.stockbotNoticeReturn = pageBehindNotices.url;
           else if (previousNoticeReturn) state.stockbotNoticeReturn = previousNoticeReturn.pathname + previousNoticeReturn.search + previousNoticeReturn.hash;
-          var method = notices && !noticeEntering ? 'replaceState' : 'pushState';
+          var method = refreshingEtf || (notices && !noticeEntering) ? 'replaceState' : 'pushState';
           var signalAnchor = target.pathname === '/web/active-etf' && target.hash.startsWith('#etf-signal-') ? target.hash : '';
           history[method](state, '', target.pathname + target.search + signalAnchor);
         }}
@@ -42483,11 +42501,12 @@ def cron_active_etf_holdings():
                    target_day=target, message=message), 202 if accepted else 503
 
 
-def _active_etf_signal_data(products, target):
+def _active_etf_signal_data(products, target, read_snapshot=None):
     from active_etf_tracker import day_text, number
     from industry_map import ARCHIVE_PREFIX
     from industry_map_store import IndustryStore
 
+    read_snapshot = read_snapshot or _load_shared_data_snapshot
     days = [target]
     for _ in range(5):
         days.append(_active_etf_previous_day(days[-1]))
@@ -42531,7 +42550,7 @@ def _active_etf_signal_data(products, target):
     finally:
         release_db_connection(conn)
     for market in markets:
-        snapshot = _load_shared_data_snapshot(f"official_daily_close_quotes:{market}") or {}
+        snapshot = read_snapshot(f"official_daily_close_quotes:{market}") or {}
         payload = snapshot.get("payload") or {}
         if day_text(payload.get("day")) != target:
             continue
@@ -42615,12 +42634,18 @@ def web_active_etf(uid):
     previous_day = _active_etf_previous_day(holdings_day)
     daily_view = bool(code and request.args.get("tab") == "daily")
     preload_view = request.headers.get("X-StockBot-Preload") == "1"
+    snapshot_refresh = request.args.get("snapshot") == "1" and not preload_view
+
+    def read_etf_snapshot(key, max_age_seconds=None):
+        return _load_shared_data_snapshot(key, max_age_seconds=max_age_seconds, bypass_memory=snapshot_refresh)
+
     holding_symbol = str(request.args.get("holding") or "").strip().upper()
     if holding_symbol and not re.fullmatch(r"[0-9A-Z][0-9A-Z._:-]{0,31}", holding_symbol):
         abort(404)
-    data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
+    data = dashboard(now, read_etf_snapshot, _save_shared_data_snapshot,
                      refresh=request.args.get("refresh") == "1" and not preload_view,
-                     target_day=expected_day)
+                     target_day=expected_day, reload_saved=snapshot_refresh)
+    sync = read_etf_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
     if lookup_view:
         from active_etf_lookup import render_lookup
 
@@ -42637,12 +42662,12 @@ def web_active_etf(uid):
 
         products = {symbol: item for symbol, item in (data.get("products") or {}).items()
                     if item.get("kind") == "台股"}
-        histories, days, quotes = _active_etf_signal_data(products, holdings_day)
+        histories, days, quotes = _active_etf_signal_data(products, holdings_day, read_etf_snapshot)
         body = render_signals(products, histories, days, quotes, filters=request.args)
     elif reports_view:
         products = data.get("products") or {}
         audit = _active_etf_disclosure_audit(products, holdings_day, previous_day, include_positions=True) if products else {}
-        prices = holding_flow_prices(_load_shared_data_snapshot, holdings_day)
+        prices = holding_flow_prices(read_etf_snapshot, holdings_day)
         body = render_reports(products, audit, holdings_day, previous_day, prices)
     elif not data.get("products") or (code and code not in data["products"]):
         body = ('<section class="active-etf"><p>目前找不到這份官方資料。</p>'
@@ -42651,7 +42676,8 @@ def web_active_etf(uid):
         from industry_map import ARCHIVE_PREFIX
         from industry_map_store import IndustryStore
 
-        holdings = fetch_holdings(code, now, _load_active_etf_holdings, _save_shared_data_snapshot)
+        holdings = fetch_holdings(code, now, lambda key: read_etf_snapshot(key, ACTIVE_ETF_HOLDINGS_MAX_AGE),
+                                  _save_shared_data_snapshot)
         predecessors = {snapshot["day"]: _active_etf_previous_day(snapshot["day"]) for snapshot in holdings}
         stock_closes = {}
         if data["products"][code].get("kind") == "台股" and any(holding_symbol in snapshot["rows"] for snapshot in holdings):
@@ -42680,7 +42706,8 @@ def web_active_etf(uid):
         from etf_issuer_holdings import has_reader
 
         name = fund.get("name") or ""
-        holdings = fetch_holdings(code, now, _load_active_etf_holdings, _save_shared_data_snapshot)
+        holdings = fetch_holdings(code, now, lambda key: read_etf_snapshot(key, ACTIVE_ETF_HOLDINGS_MAX_AGE),
+                                  _save_shared_data_snapshot)
         if request.args.get("refresh") == "1" and not daily_view and has_reader(name) and holdings_due(code):
             def update_holdings():
                 history = fetch_holdings(code, now, _load_active_etf_holdings, _save_shared_data_snapshot,
@@ -42699,12 +42726,23 @@ def web_active_etf(uid):
                              holdings_day=holdings_day, previous_day=previous_day, audit=audit.get(code),
                              initial_tab=request.args.get("tab", "overview"))
     else:
-        sync = _load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
-        if not sync and not preload_view:
+        if not sync and not preload_view and not snapshot_refresh:
             run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: _refresh_active_etf_after_close(missing_only=True))
         audit = _active_etf_disclosure_audit(data["products"], holdings_day, previous_day)
         body = render_list(data, expected_day=expected_day, disclosures=audit,
                            holdings_day=holdings_day, previous_day=previous_day)
+    stamp = (sync or {}).get("computed_at")
+    clock = stamp.astimezone(now.tzinfo).strftime("%m/%d %H:%M") if stamp else "待同步"
+    refresh_params = {key: request.args[key] for key in ("view", "code", "tab", "holding", "q", "period", "fund", "issuer", "sort", "all")
+                      if request.args.get(key)}
+    refresh_href = "/web/active-etf?" + urlencode({**refresh_params, "snapshot": "1"})
+    refreshed = f"已讀取快照 {now:%H:%M}" if snapshot_refresh else ""
+    toolbar = (f'<div class="etf-snapshot-strip" data-etf-snapshot-stamp="{html.escape(stamp.isoformat() if stamp else "")}">'
+               f'<span>持股同步 {html.escape(clock)}<small data-etf-refresh-feedback role="status">{refreshed}</small></span>'
+               f'<a data-app-nav="1" data-etf-snapshot-refresh href="{html.escape(refresh_href)}">刷新快照</a></div>')
+    opening = body.find(">")
+    if opening >= 0:
+        body = body[:opening + 1] + toolbar + body[opening + 1:]
     response = make_response(respond_page(title, body, "active_etf"))
     response.headers["Cache-Control"] = "private, no-store"
     return response

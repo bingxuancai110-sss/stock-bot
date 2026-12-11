@@ -245,11 +245,13 @@ def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
     return result
 
 
-def dashboard(now, read_snapshot, write_snapshot, refresh=False, target_day=None):
+def dashboard(now, read_snapshot, write_snapshot, refresh=False, target_day=None, *, reload_saved=False):
     # Serialize public source fetches and reuse one batch across users.
     with LOCK:
-        if not CACHE["data"]:
-            CACHE["data"] = (read_snapshot(KEY) or {}).get("payload") or {}
+        if reload_saved or not CACHE["data"]:
+            saved = (read_snapshot(KEY) or {}).get("payload")
+            if saved:
+                CACHE["data"] = saved
         if not refresh:
             return CACHE["data"]
         data = CACHE["data"]
@@ -509,7 +511,6 @@ def render_reports(products, disclosures, holdings_day, previous_day, prices=Non
     prices = prices or {}
     reports = report_entries(products, disclosures)
     rows = []
-    totals = dict.fromkeys(REPORT_TONES, 0)
     for code, count in reports:
         evidence = disclosures[code]
         current, prior = evidence.get("current_rows"), evidence.get("prior_rows")
@@ -524,8 +525,6 @@ def render_reports(products, disclosures, holdings_day, previous_day, prices=Non
         )
         if not lines:
             continue
-        for row in changes:
-            totals[row["status"]] += 1
         detail = table(("標的", "狀態", "面額變化" if scale == 1 else "張數變化", "估算金額", "目前權重"), lines)
         rows.append(
             '<div role="listitem"><details><summary class="etf-report-index-row">'
@@ -538,18 +537,12 @@ def render_reports(products, disclosures, holdings_day, previous_day, prices=Non
     published = len(rows)
     content = (f'<div class="etf-report-index-list" role="list" aria-label="可查看的操作日報">{"".join(rows)}</div>'
                if rows else '<p class="active-etf-empty">這一期尚無已確認的持股異動日報。</p>')
-    full = ""
-    if published:
-        label = f"展開完整日報 · {published} 檔"
-        counts = " · ".join(f'{kind} {count}' for kind, count in totals.items() if count)
-        full = (f'<div class="etf-report-full"><button type="button" aria-expanded="false" data-etf-report-all="{label}">'
-                f'{label}</button><small>合計 {sum(totals.values())} 筆 · {counts}</small></div>')
     return ('<section class="active-etf etf-report-index">'
             '<a class="active-etf-back" data-app-nav="1" href="/web/active-etf">‹ ETF 雷達</a>'
             '<header class="etf-market-summary"><div class="etf-market-heading"><h2>操作日報</h2>'
             f'<time datetime="{e(holdings_day)}">{e(holdings_day)}</time></div>'
             f'<p class="etf-caption">{published} 檔有異動 · 比較 {e(previous_day)} 揭露持股</p>'
-            f'{full}</header>{content}</section>')
+            f'</header>{content}</section>')
 
 
 def table(headers, rows):

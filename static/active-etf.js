@@ -36,6 +36,12 @@
       results.innerHTML = cached.html;
       status.textContent = '';
       lastLookup = {target, key};
+      const refresh = root.querySelector('[data-etf-snapshot-refresh]');
+      if (refresh) {
+        const url = new URL(refresh.href);
+        url.searchParams.set('q', query);
+        refresh.href = url.href;
+      }
     } catch (error) {
       if (!controller.signal.aborted && root.isConnected) {
         status.textContent = error.message === 'session' ? '登入已失效，請重新登入後查詢。' : '暫時無法查詢，請稍後再試。';
@@ -48,6 +54,11 @@
     }
   }
   document.addEventListener('stockbot:pageleaving', () => lookupRequest?.abort());
+  document.addEventListener('stockbot:etfsnapshotrefresh', () => {
+    lookupRequest?.abort();
+    lookupCache.clear();
+    lastLookup = null;
+  });
   document.addEventListener('submit', event => {
     const form = event.target.closest('form.lookup-search');
     if (!form) return;
@@ -107,13 +118,14 @@
       searchLookup(rootFor(lookupMatch), new URL(lookupMatch.href));
       return;
     }
-    const allReports = event.target.closest('[data-etf-report-all]');
-    if (allReports) {
-      const root = rootFor(allReports);
-      const expanded = allReports.getAttribute('aria-expanded') !== 'true';
-      root.querySelectorAll('.etf-report-index-list > div > details').forEach(report => { report.open = expanded; });
-      allReports.setAttribute('aria-expanded', String(expanded));
-      allReports.textContent = expanded ? '收合完整日報' : allReports.dataset.etfReportAll;
+    const lookupDay = event.target.closest('[data-lookup-day]');
+    if (lookupDay) {
+      const root = rootFor(lookupDay);
+      const target = root.querySelector('[data-lookup-disclosure="' + lookupDay.dataset.lookupDay + '"]');
+      if (target) {
+        root.querySelectorAll('[data-lookup-day]').forEach(button => button.setAttribute('aria-pressed', String(button === lookupDay)));
+        root.querySelectorAll('[data-lookup-disclosure]').forEach(day => { day.hidden = day !== target; });
+      }
       return;
     }
     const holdingsJump = event.target.closest('[data-etf-overview-holdings]');
