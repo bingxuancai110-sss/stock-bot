@@ -28883,7 +28883,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-reports-page-4">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-reports-page-5">
 <script defer src="/static/active-etf.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
@@ -42469,6 +42469,9 @@ def web_active_etf(uid):
     holdings_day = _active_etf_target_day(now)
     previous_day = _active_etf_previous_day(holdings_day)
     daily_view = bool(code and request.args.get("tab") == "daily")
+    holding_symbol = str(request.args.get("holding") or "").strip().upper()
+    if holding_symbol and not re.fullmatch(r"[0-9A-Z]{4,10}", holding_symbol):
+        abort(404)
     data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
                      refresh=not (reports_view or flows_view or daily_view), target_day=expected_day)
     if flows_view or reports_view:
@@ -42477,7 +42480,7 @@ def web_active_etf(uid):
             products = {symbol: item for symbol, item in products.items() if item.get("kind") == "台股"}
         audit = _active_etf_disclosure_audit(products, holdings_day, previous_day, include_positions=True) if products else {}
         prices = holding_flow_prices(_load_shared_data_snapshot, holdings_day)
-        body = (render_flows(products, audit, prices, holdings_day, previous_day) if flows_view
+        body = (render_flows(products, audit, prices, holdings_day, previous_day, filters=request.args) if flows_view
                 else render_reports(products, audit, holdings_day, previous_day, prices))
     elif not data.get("products") or (code and code not in data["products"]):
         body = ('<section class="active-etf"><p>目前找不到這份官方資料。</p>'
@@ -42498,10 +42501,28 @@ def web_active_etf(uid):
         distribution = fetch_twse_etf_distribution_history().get(code)
         industries = get_industry_map() if holdings and data["products"][code].get("kind") == "台股" else {}
         audit = _active_etf_disclosure_audit([code], holdings_day, previous_day)
+        predecessors = {}
+        stock_closes = {}
+        if holding_symbol and any(holding_symbol in snapshot["rows"] for snapshot in holdings):
+            predecessors = {snapshot["day"]: _active_etf_previous_day(snapshot["day"]) for snapshot in holdings}
+            cached_quote = _homepage_global_history_cache([holding_symbol]).get(holding_symbol, {})
+            if not _history_from_quote(cached_quote) and len(holdings) > 1:
+                cached_quote = get_realtime_stocks_bulk(
+                    [holding_symbol], workers=1, rng="3mo", skip_mis=True, request_timeout=2
+                ).get(holding_symbol) or {}
+            stock_closes = {day.isoformat(): close for day, close in _history_from_quote(cached_quote)
+                            if day < now.date()}
+            for market in ("twse", "tpex"):
+                snapshot = (_load_shared_data_snapshot(f"official_daily_close_quotes:{market}") or {}).get("payload") or {}
+                quote = (snapshot.get("quotes") or {}).get(holding_symbol) or {}
+                close = quote.get("close")
+                if quote.get("close_is_final") is True and close:
+                    stock_closes[str(quote.get("close_date"))[:10]] = float(close)
         body = render_detail(code, data, holdings, distribution, now.date(),
                              industry=lambda symbol: industry_name(industries[symbol]) if symbol in industries else None,
                              holdings_day=holdings_day, previous_day=previous_day, audit=audit.get(code),
-                             initial_tab=request.args.get("tab", "overview"))
+                             initial_tab=request.args.get("tab", "overview"), holding_symbol=holding_symbol,
+                             trading_predecessors=predecessors, stock_closes=stock_closes)
     else:
         sync = _load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
         if not sync:

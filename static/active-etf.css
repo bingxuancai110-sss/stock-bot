@@ -417,3 +417,50 @@
 .etf-report-badge.etf-report-reduce { --report-bg: #e0f1eb; --report-ink: #176650; }
 .etf-flows .etf-report-index-list > details + details { border-top: 1px solid var(--ui-line, #dce4e8); }
 .etf-inline-report :is(th,td) { padding-inline: 5px; }
+
+.active-etf .etf-status-cell.etf-report-new { --report-bg: #f8f0da; --report-ink: #745415; }
+.active-etf .etf-status-cell.etf-report-increase { --report-bg: #fae8e5; --report-ink: #a3322d; }
+.active-etf .etf-status-cell.etf-report-reduce { --report-bg: #e0f1eb; --report-ink: #176650; }
+.active-etf .etf-status-cell.etf-report-exit { --report-bg: #e9edf0; --report-ink: #46525b; }
+.active-etf .active-etf-scroller td.etf-status-cell {
+  background: var(--report-bg) !important;
+}
+.active-etf .active-etf-scroller .etf-report-badge {
+  background: var(--report-bg, #e9edf0) !important;
+  color: var(--report-ink, #46525b) !important;
+  -webkit-text-fill-color: var(--report-ink, #46525b) !important;
+}
+.etf-flow-filters, .etf-flow-summary {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--ui-line, #dce4e8);
+  border-radius: 12px;
+  background: var(--ui-surface, #fff);
+}
+.etf-flow-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.etf-flow-filters label { min-width: 0; font-size: .76rem; }
+.etf-flow-filters :is(input, select) {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin-top: 4px;
+}
+.etf-flow-filters > a { align-self: center; justify-self: center; }
+.etf-flow-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.etf-flow-summary div { display: grid; gap: 4px; }
+.etf-flow-summary b { font-size: clamp(.8rem, 3.4vw, 1.12rem); }
+.etf-flows .etf-report-fund strong small { display: inline; }
+.etf-flow-method, .etf-former-holdings { margin: 12px 0; font-size: .85rem; }
+.etf-position-history {
+  margin: 12px 0 18px;
+  padding: 12px;
+  border: 1px solid var(--ui-line, #dce4e8);
+  border-radius: 12px;
+  background: var(--ui-surface, #fff);
+}
+.etf-position-history figure { margin: 12px 0; }
+.etf-position-history figcaption { display: flex; justify-content: space-between; font-weight: 700; }
+.etf-position-history table :is(th, td) { padding-inline: 5px; }

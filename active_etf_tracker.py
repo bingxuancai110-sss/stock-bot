@@ -24,6 +24,7 @@ CACHE = {"at": -1e6, "data": {}}
 ISSUER_CACHE = {}
 ISSUER_IN_FLIGHT = set()
 ISSUER_RETRY_SECONDS = 540
+HOLDINGS_HISTORY_LIMIT = 25
 COLORS = ("#087d85", "#356ea6", "#ae5934", "#7265a0", "#557687", "#63737d")
 
 
@@ -331,7 +332,7 @@ def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, link
 
         updated = {item["day"]: item for item in history}
         updated[current["day"]] = current
-        saved = [updated[day] for day in sorted(updated)[-5:]]
+        saved = [updated[day] for day in sorted(updated)[-HOLDINGS_HISTORY_LIMIT:]]
         if saved != old.get("history") and write_snapshot(
             key, {"history": saved}, data_date=saved[-1]["day"],
             source_meta={"url": saved[-1]["source"]}
@@ -379,10 +380,12 @@ def signed(value, suffix="%"):
     return f'<span class="{cls}">{value:+,.2f}{suffix}</span>'
 
 
-def url(code=None, *, tab=None):
+def url(code=None, *, tab=None, holding=None):
     params = {"code": code} if code else {}
     if code and tab:
         params["tab"] = tab
+    if code and holding:
+        params["holding"] = holding
     return "/web/active-etf" + ("?" + urlencode(params) if params else "")
 
 
@@ -507,10 +510,35 @@ def flow_amount(delta, price):
     return "—" if price is None else signed(delta * price / 100_000_000, " 億")
 
 
-def render_flows(products, disclosures, prices, day, previous):
+def render_flows(products, disclosures, prices, day, previous, *, filters=None):
+    filters = filters or {}
+    fund = filters.get("fund", "")
+    issuer = filters.get("issuer", "")
+    query = filters.get("q", "").strip()[:60]
+    mode = filters.get("sort", "net-in")
+    modes = {
+        "net-in": ("淨流入", lambda row: row["in"] - row["out"]),
+        "net-out": ("淨流出", lambda row: row["out"] - row["in"]),
+        "gross-in": ("總流入", lambda row: row["in"]),
+        "gross-out": ("總流出", lambda row: row["out"]),
+        "new": ("新建倉", lambda row: row["new"]),
+        "consensus": ("同步加碼", lambda row: row["buyers"] if row["buyers"] >= 2 and not row["sellers"] else 0),
+        "split": ("方向分歧", lambda row: row["buyers"] + row["sellers"] if row["buyers"] and row["sellers"] else 0),
+        "all": ("全部異動", lambda row: len(row["changes"])),
+    }
+    if mode not in modes:
+        mode = "net-in"
+    from etf_issuer_holdings import issuer_for
+    issuers = {code: issuer_for(item["name"]) or "" for code, item in products.items()}
+    if fund not in products:
+        fund = ""
+    if issuer not in issuers.values():
+        issuer = ""
+    scope = {code: item for code, item in products.items()
+             if (not fund or code == fund) and (not issuer or issuers[code] == issuer)}
     stocks = {}
-    covered = missing = 0
-    for code, _ in report_entries(products, disclosures):
+    covered, missing = 0, 0
+    for code, _ in report_entries(scope, disclosures):
         evidence = disclosures[code]
         current, prior = evidence.get("current_rows"), evidence.get("prior_rows")
         if not current or not prior or evidence.get("unit") != "shares":
@@ -518,10 +546,15 @@ def render_flows(products, disclosures, prices, day, previous):
         covered += 1
         for change in holding_changes({"rows": prior}, {"rows": current}):
             symbol = change["code"]
+            if query.casefold() not in f'{symbol} {change["name"]}'.casefold():
+                continue
             price = prices.get(symbol)
-            stock = stocks.setdefault(symbol, {"name": change["name"], "in": 0, "out": 0, "changes": []})
             delta = change["delta"]
-            stock["changes"].append((code, change["status"], delta, price))
+            stock = stocks.setdefault(symbol, {"name": change["name"], "in": 0, "out": 0,
+                                                "new": 0, "buyers": 0, "sellers": 0, "changes": []})
+            stock["changes"].append((code, change))
+            stock["buyers" if delta > 0 else "sellers"] += 1
+            stock["new"] += change["status"] == "新增"
             if price is None:
                 missing += 1
             elif delta > 0:
@@ -529,36 +562,65 @@ def render_flows(products, disclosures, prices, day, previous):
             else:
                 stock["out"] -= delta * price
 
-    def ranking(title, key, direction):
-        ranked = sorted(stocks.items(), key=lambda item: (-item[1][key], item[0]))
-        rows = []
-        for symbol, stock in ranked:
-            if stock[key] <= 0:
-                break
-            details = "".join(
-                f'<tr><th scope="row">{e(products[code]["name"])}<small>{e(code)}</small></th>'
-                f'<td>{report_badge(status)}</td><td>{signed(delta / 1000, "")}</td><td>{flow_amount(delta, price)}</td></tr>'
-                for code, status, delta, price in sorted(stock["changes"], key=lambda item: -abs(item[2]))
-            )
-            inflow, outflow = stock["in"], stock["out"]
-            rows.append(
-                '<details><summary class="etf-report-index-row">'
-                f'<span class="etf-report-fund"><strong>{e(stock["name"])}</strong><small>{e(symbol)} · '
-                f'流入 {flow_amount(inflow, 1)} ／ 流出 {flow_amount(-outflow, 1)}<br>'
-                f'淨額 {flow_amount(inflow - outflow, 1)}</small></span>'
-                f'{flow_amount(direction * stock[key], 1)}<span class="etf-report-chevron" aria-hidden="true">›</span></summary>'
-                f'<div class="etf-inline-report">{table(("主動 ETF", "狀態", "張數變化", "估算金額"), details)}</div></details>'
-            )
-        return (f'<section class="etf-report-index-list"><h3>{title}</h3>'
-                + ("".join(rows) or '<p class="etf-caption">目前無可估算資料。</p>') + '</section>')
+    def options(values, selected):
+        return "".join(f'<option value="{e(value)}"{" selected" if value == selected else ""}>{e(label)}</option>'
+                       for value, label in values)
 
+    inflow = sum(stock["in"] for stock in stocks.values())
+    outflow = sum(stock["out"] for stock in stocks.values())
+    has_valuations = any(symbol in prices for symbol in stocks)
+    summary = "".join(metric(label, flow_amount(amount, 1) if has_valuations else "—")
+                      for label, amount in (("流入估算", inflow), ("流出估算", -outflow), ("淨額估算", inflow - outflow)))
+    score = modes[mode][1]
+    ranked = sorted(stocks.items(), key=lambda item: (-score(item[1]), item[0]))
+    rows = []
+    for symbol, stock in ranked:
+        if score(stock) <= 0:
+            break
+        price = prices.get(symbol)
+        details = []
+        for code, change in sorted(stock["changes"], key=lambda item: -abs(item[1]["delta"])):
+            href = url(code, tab="holdings", holding=symbol)
+            status, delta = change["status"], change["delta"]
+            details.append(f'<tr><th scope="row"><a data-app-nav="1" href="{e(href)}">{e(products[code]["name"])} ›</a>'
+                           f'<small>{e(code)}</small></th><td class="etf-status-cell etf-report-{REPORT_TONES[status]}">{report_badge(status)}</td>'
+                           f'<td>{signed(delta / 1000, "")}</td><td>{flow_amount(delta, price)}</td>'
+                           f'<td>{signed(change["weight_diff"], " 個百分點")}</td></tr>')
+        gross_in, gross_out = stock["in"], stock["out"]
+        amount = gross_in if mode == "gross-in" else -gross_out if mode == "gross-out" else gross_in - gross_out
+        amount_label = "流入" if mode == "gross-in" else "流出" if mode == "gross-out" else "淨額"
+        rows.append(
+            '<details><summary class="etf-report-index-row">'
+            f'<span class="etf-report-fund"><strong>{e(stock["name"])} <small>{e(symbol)}</small></strong>'
+            f'<small>{stock["buyers"]} 檔增持 · {stock["sellers"]} 檔減持</small></span>'
+            f'<span><small>{amount_label}</small> {flow_amount(amount, 1) if price else "缺價"}</span>'
+            '<span class="etf-report-chevron" aria-hidden="true">›</span></summary>'
+            f'<div class="etf-inline-report"><p class="etf-caption">流入 {flow_amount(gross_in, 1) if price else "—"}'
+            f' · 流出 {flow_amount(-gross_out, 1) if price else "—"}</p>'
+            f'{table(("主動 ETF", "異動", "增減張數", "金額估算", "權重變化"), details)}</div></details>'
+        )
+    fund_options = options([("", "全部 ETF")] + sorted((code, f'{code} {item["name"]}') for code, item in products.items()), fund)
+    issuer_options = options([("", "全部投信")] + [(name, name) for name in sorted(set(issuers.values()) - {""})], issuer)
+    sort_options = options([(key, value[0]) for key, value in modes.items()], mode)
     return ('<section class="active-etf etf-report-index etf-flows">'
             '<header class="etf-market-summary"><div class="etf-market-heading"><h2>個股資金流向</h2>'
             f'<time datetime="{e(day)}">{e(day)}</time></div>'
-            f'<p class="etf-caption">可比較 {covered}／{len(products)} 檔台股型主動 ETF · {missing} 筆異動缺同日均價</p>'
-            f'<p class="etf-caption">{e(previous)} → {e(day)} · 持股股數變化 × 當日成交均價。'
-            '流入、流出各按金額大小排行；淨額＝流入減流出。持股變化可能含申贖或公司行動。</p></header>'
-            + ranking("個股流入排行", "in", 1) + ranking("個股流出排行", "out", -1) + '</section>')
+            f'<p class="etf-caption">{e(previous)} → {e(day)} · 已比對 {covered}／{len(scope)} 檔 ETF'
+            f' · {missing} 筆異動缺均價</p></header>'
+            '<form class="etf-flow-filters" action="/web/active-etf" method="get">'
+            '<input type="hidden" name="view" value="flows">'
+            f'<label>個股<input name="q" value="{e(query)}" placeholder="代號或名稱"></label>'
+            f'<label>ETF<select name="fund">{fund_options}</select></label>'
+            f'<label>投信<select name="issuer">{issuer_options}</select></label>'
+            f'<label>排行<select name="sort">{sort_options}</select></label>'
+            '<button type="submit">套用</button><a data-app-nav="1" href="/web/active-etf?view=flows">清除</a></form>'
+            f'<div class="etf-flow-summary">{summary}</div>'
+            f'<section class="etf-report-index-list"><h3>{e(modes[mode][0])} · {len(rows)} 檔</h3>'
+            + ("".join(rows) or '<p class="etf-caption">沒有符合條件的持股異動。</p>') + '</section>'
+            '<details class="etf-flow-method"><summary>估算與排行方式</summary>'
+            '<p>金額以揭露股數差乘當日成交均價估算，缺價不列入金額排行。'
+            '同步加碼指至少兩檔 ETF 增持，且沒有 ETF 減持。方向分歧指兩邊都有 ETF。'
+            '持股變動可能包含申贖或公司行動。</p></details></section>')
 
 
 def render_reports(products, disclosures, holdings_day, previous_day, prices=None):
@@ -572,7 +634,7 @@ def render_reports(products, disclosures, holdings_day, previous_day, prices=Non
         changes = holding_changes({"rows": prior}, {"rows": current}) if prior and current else []
         lines = "".join(
             f'<tr><th scope="row">{e(row["name"])}<small>{e(row["display_code"])}</small></th>'
-            f'<td>{report_badge(row["status"])}</td><td>{signed(row["delta"] / scale, "")}</td>'
+            f'<td class="etf-status-cell etf-report-{REPORT_TONES[row["status"]]}">{report_badge(row["status"])}</td><td>{signed(row["delta"] / scale, "")}</td>'
             f'<td>{flow_amount(row["delta"], prices.get(row["code"]) if scale == 1000 and products[code].get("kind") == "台股" else None)}</td>'
             f'<td>{format_value(row["weight"])}%</td></tr>'
             for row in changes
@@ -682,8 +744,76 @@ def render_disclosure(audit, target_day, previous_day, *, opened=False):
             f'{latest_label} · {state}</summary><ul>{"".join(lines)}</ul></details>')
 
 
+def render_holding_history(fund, symbol, holdings, predecessors, closes):
+    snapshots = sorted((s for s in holdings if s.get("unit", "shares") == "shares"
+                        and s.get("source") and s.get("rows")), key=lambda s: s["day"])
+    item = next((s["rows"][symbol] for s in reversed(snapshots) if symbol in s["rows"]), None)
+    if not item:
+        return '<p class="etf-caption">目前沒有這檔股票的持股揭露紀錄。</p>'
+    first = next(i for i, s in enumerate(snapshots) if symbol in s["rows"])
+    snapshots = snapshots[max(0, first - 1):]
+    predecessors, closes = predecessors or {}, closes or {}
+    points, events = [], []
+    last_day, last_shares = None, None
+    for snapshot in snapshots:
+        day = snapshot["day"]
+        holding = snapshot["rows"].get(symbol)
+        shares = holding["shares"] if holding else 0
+        adjacent = last_day is not None and predecessors.get(day) == last_day
+        points.append((day, shares / 1000, number(closes.get(day)), adjacent))
+        if not adjacent:
+            label = "首筆揭露" if last_day is None else "缺期，無法判定異動日"
+            change = "—"
+        elif shares != last_shares:
+            status = "新增" if last_shares == 0 else "移除" if shares == 0 else "加碼" if shares > last_shares else "減碼"
+            label = report_badge(status)
+            change = signed((shares - last_shares) / 1000, "")
+        else:
+            label, change = "無異動", "—"
+        weekday = "一二三四五六日"[date.fromisoformat(day).weekday()]
+        events.append(f'<tr><th scope="row">{e(day)}<small>週{weekday}</small></th><td>{label}</td>'
+                      f'<td>{change}</td><td>{format_value(shares / 1000)}</td>'
+                      f'<td>{format_value(number(closes.get(day)))}</td></tr>')
+        last_day, last_shares = day, shares
+
+    def trend(index, title, color):
+        values = [point[index] for point in points if point[index] is not None]
+        if not values:
+            return '<p class="etf-caption">目前未取得可對齊的個股收盤價。</p>'
+        low, high = min(values), max(values)
+        span = high - low
+        days = [(date.fromisoformat(p[0]) - date.fromisoformat(points[0][0])).days for p in points]
+        before = None
+        elements = []
+        for offset, point in zip(days, points):
+            value = point[index]
+            if value is None:
+                before = None
+                continue
+            x = 12 + 336 * offset / max(days[-1], 1)
+            y = 74 - 57 * (value - low) / span if span else 45
+            if before and point[3]:
+                px, py = before
+                elements.append(f'<path d="M{px:.1f},{py:.1f}H{x:.1f}V{y:.1f}" fill="none" stroke="{color}" stroke-width="2"/>'
+                                if index == 1 else f'<line x1="{px:.1f}" y1="{py:.1f}" x2="{x:.1f}" y2="{y:.1f}" stroke="{color}" stroke-width="2"/>')
+            elements.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.7" fill="{color}"><title>{e(point[0])} · {format_value(value)}</title></circle>')
+            before = x, y
+        return (f'<figure><figcaption>{title} <small>{format_value(low)} ～ {format_value(high)}</small></figcaption>'
+                f'<svg class="etf-nav-chart" viewBox="0 0 360 86" role="img" aria-label="{title}">'
+                '<path d="M12 74H348M12 17H348" stroke="#cbd7de" stroke-dasharray="4 4"/>'
+                + "".join(elements) + '</svg></figure>')
+
+    return ('<section class="etf-position-history" aria-label="個股持股歷程">'
+            f'<div class="etf-section-heading"><div><h3>{e(item["name"])} {e(symbol)} · 持股歷程</h3>'
+            f'<p>{e(points[0][0])} ～ {e(points[-1][0])} · {len(points)} 期揭露</p></div>'
+            f'<a data-app-nav="1" href="{e(url(fund, tab="holdings"))}">返回成分股</a></div>'
+            + trend(1, "期末持有張數", "#356ea6") + trend(2, "個股收盤價（元）", "#ae5934")
+            + table(("揭露日期", "持股異動", "增減張數", "持有張數", "收盤價"), reversed(events))
+            + '<p class="etf-caption">日期為投信揭露的持股基準日。缺期時走勢斷線，無法判定實際交易日。持股異動可能包含申贖或公司行動。</p></section>')
+
+
 def render_detail(code, data, holdings, distributions, today, industry=None, *,
-                  holdings_day=None, previous_day=None, audit=None, initial_tab="overview"):
+                  holdings_day=None, previous_day=None, audit=None, initial_tab="overview", holding_symbol=None, trading_predecessors=None, stock_closes=None):
     from etf_issuer_holdings import has_reader, issuer_url
 
     p = data["products"][code]
@@ -723,6 +853,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     report = by_day.get(holdings_day)
     old = by_day.get(previous_day)
     bonded = bool((report or current or {}).get("unit") == "face_value")
+    history_enabled = not bonded and p.get("kind") == "台股"
     if not (audit and audit.get("changes") is not None and report and old
             and report.get("unit", "shares") == old.get("unit", "shares")):
         old = None
@@ -742,7 +873,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     )
     rows = [
         f'<tr data-etf-change="{e(row["status"])}"><th scope="row">{e(row["name"])}<small>{e(row["display_code"])}</small></th>'
-        f'<td>{e(row["status"])}</td><td>{signed(row["delta"]/quantity_scale, "")}</td>'
+        f'<td>{report_badge(row["status"])}</td><td>{signed(row["delta"]/quantity_scale, "")}</td>'
         f'<td>{signed(row["pct"])}</td><td>{format_value(row["weight"])}%'
         f'<small aria-label="兩期權重差 {row["weight_diff"]:+.2f}%">{signed(row["weight_diff"])}</small></td></tr>'
         for row in changes
@@ -788,14 +919,28 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
         for item in holdings_rows:
             lots = format_value(item["shares"] / quantity_scale, 3).rstrip("0").rstrip(".")
             weight = item["weight"]
+            name = e(item["name"])
+            if history_enabled:
+                href = url(code, tab="holdings", holding=item["code"])
+                name = f'<a data-app-nav="1" href="{e(href)}">{name} ›</a>'
             rows.append(
-                f'<tr><th scope="row">{e(item["name"])}<small>{e(item.get("display_code", item["code"]))}</small></th><td>{lots}</td>'
+                f'<tr><th scope="row">{name}<small>{e(item.get("display_code", item["code"]))}</small></th><td>{lots}</td>'
                 f'<td class="etf-weight"><b>{weight:.2f}%</b>'
                 f'<span class="etf-weight-track" aria-hidden="true"><i style="width:{min(weight, 100):.2f}%"></i></span></td>'
                 '<td class="etf-cost" aria-label="持有成本尚未提供">—</td></tr>'
             )
+        history_html = ""
+        if history_enabled:
+            if holding_symbol:
+                history_html = render_holding_history(code, holding_symbol, holdings, trading_predecessors, stock_closes)
+            former = {symbol: item for snapshot in holdings if snapshot.get("unit", "shares") == "shares"
+                      for symbol, item in snapshot["rows"].items() if symbol not in current["rows"]}
+            if former:
+                links = "".join(f'<li><a data-app-nav="1" href="{e(url(code, tab="holdings", holding=symbol))}">'
+                                f'{e(item["name"])} {e(symbol)}</a></li>' for symbol, item in sorted(former.items()))
+                history_html += f'<details class="etf-former-holdings"><summary>查看曾持有的個股</summary><ul>{links}</ul></details>'
         panel("holdings",
-              f'<section class="etf-composition"><div class="etf-section-heading"><div><h3>{position_title}配置</h3>'
+              history_html + f'<section class="etf-composition"><div class="etf-section-heading"><div><h3>{position_title}配置</h3>'
               f'<p>投信揭露 <time datetime="{e(current["day"])}">{e(current["day"])}</time></p></div>'
               f'<a href="{e(current["source"])}">原始公告 ↗</a></div>{controls}{chart_html}</section>'
               f'<div class="etf-section-heading etf-holdings-heading"><h3>{position_title}明細</h3><span>{len(rows)} 檔</span></div>'
