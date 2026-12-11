@@ -42622,12 +42622,15 @@ def _etf_lookup_market(days, symbols, read_snapshot=None):
     results = {symbol: {} for symbol in symbols}
     for key, snapshot in _load_shared_data_snapshots_bulk(keys, max_age_seconds=120 * 86400).items():
         day = key.rsplit(":", 1)[-1]
-        if str(snapshot.get("data_date"))[:10] != day:
+        if not snapshot or str(snapshot.get("data_date"))[:10] != day:
             continue
-        payload = IndustryStore.unpack(snapshot["payload"])
-        if payload.get("day") != day:
+        try:
+            payload = IndustryStore.unpack(snapshot["payload"])
+        except (KeyError, TypeError, ValueError, zlib.error):
             continue
-        for symbol, row in payload["quotes"].items():
+        if not isinstance(payload, dict) or payload.get("day") != day:
+            continue
+        for symbol, row in (payload.get("quotes") or {}).items():
             if symbol in results:
                 results[symbol][day] = row
     for market in markets:
@@ -42806,7 +42809,7 @@ def web_active_etf(uid):
             archives = _load_shared_data_snapshots_bulk(keys, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
             for key, snapshot in archives.items():
                 basis = key.rsplit(":", 1)[-1]
-                if str(snapshot.get("data_date"))[:10] != basis:
+                if not snapshot or str(snapshot.get("data_date"))[:10] != basis:
                     continue
                 payload = IndustryStore.unpack(snapshot["payload"])
                 quote = payload["quotes"].get(holding_symbol)

@@ -54,3 +54,50 @@ def test_search_matches_and_notice_identity():
     first = {"title": "創意", "event_key": "3443", "detail": "1 檔增持"}
     later = {**first, "detail": "2 檔增持"}
     assert notification_id("2026-12-10", "etf_lookup", first) == notification_id("2026-12-10", "etf_lookup", later)
+
+
+def test_lookup_route_returns_holdings_when_market_archives_are_missing(monkeypatch):
+    import html
+    import json
+    import re
+    import zlib
+    from datetime import datetime
+    from urllib.parse import urlencode
+
+    from flask import Flask, abort, make_response, request
+
+    import active_etf_tracker
+    from industry_map import ARCHIVE_PREFIX
+    from main_function_loader import functions_tree
+
+    app = Flask(__name__)
+    day, prior = "2026-12-10", "2026-12-09"
+    product = {"00981A": {"name": "主動統一台股增長", "kind": "台股"}}
+    holdings = {"00981A": {day: {"3443": {"shares": 150_000, "weight": 3.56}}}}
+    live_quote = {"payload": {"day": day, "quotes": {"3443": {
+        "close_is_final": True, "close_date": day, "close": 6720, "pct": 0,
+    }}}}
+    monkeypatch.setattr(active_etf_tracker, "dashboard", lambda *args, **kwargs: {"products": product})
+    namespace = dict(abort=abort, request=request, make_response=make_response,
+                     html=html, re=re, zlib=zlib, urlencode=urlencode,
+                     wants_fragment=lambda: True, taiwan_now=lambda: datetime.fromisoformat(day),
+                     _industry_expected_close=lambda now: day, _active_etf_target_day=lambda now: day,
+                     _active_etf_previous_day=lambda current: (date.fromisoformat(current) - timedelta(days=1)).isoformat(),
+                     _load_shared_data_snapshot=lambda key, **options: live_quote if key == "official_daily_close_quotes:twse" else None,
+                     _save_shared_data_snapshot=lambda *args, **kwargs: None,
+                     _load_shared_data_snapshots_bulk=lambda keys, **opts: {
+                         key: {"data_date": prior, "payload": {"packed": "broken archive"}}
+                         if key == f"{ARCHIVE_PREFIX}twse:{prior}" else None for key in keys},
+                     ACTIVE_ETF_SYNC_STATUS="sync", ACTIVE_ETF_HOLDINGS_MAX_AGE=86400,
+                     _etf_lookup_names=lambda: {"3443": "創意電子"}, get_user_watchlist=lambda uid: [],
+                     _active_etf_lookup_disclosures=lambda *args: holdings,
+                     respond_page=lambda title, body, view: body)
+    exec(compile(functions_tree({"_etf_lookup_market", "web_active_etf"}), "main.py", "exec"), namespace)
+    app.add_url_rule("/web/active-etf", view_func=lambda: namespace["web_active_etf"]("test-user"))
+    response = app.test_client().get("/web/active-etf?view=lookup&fragment=1&q=3443")
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    assert "3443 創意電子" in page and "150 張" in page
+    data = json.loads(html.unescape(re.search(r'data-v2-data="([^"]+)"', page)[1]))
+    assert data["daily"][0]["close"] == 6720
+    assert data["daily"][0]["net"] is None
