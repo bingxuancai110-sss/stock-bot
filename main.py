@@ -29735,7 +29735,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           if (notices && pageBehindNotices) state.stockbotNoticeReturn = pageBehindNotices.url;
           else if (previousNoticeReturn) state.stockbotNoticeReturn = previousNoticeReturn.pathname + previousNoticeReturn.search + previousNoticeReturn.hash;
           var method = notices && !noticeEntering ? 'replaceState' : 'pushState';
-          history[method](state, '', target.pathname + target.search);
+          var signalAnchor = target.pathname === '/web/active-etf' && target.hash.startsWith('#etf-signal-') ? target.hash : '';
+          history[method](state, '', target.pathname + target.search + signalAnchor);
         }}
         appCurrentViewKey = appViewKey(target.href);
         setAppNavState(target.pathname);
