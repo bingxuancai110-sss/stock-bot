@@ -75,8 +75,8 @@
     const hinge = Math.max(0, Math.min(bounds.width, anchor - bounds.left));
     row.style.setProperty("--etf-nav-hinge", `${hinge}px`);
     const surface = row.querySelector(".etf-nav-surface");
-    const collapsed = {scale: "0.17 0.92", opacity: .74};
-    const expanded = {scale: "1 1", opacity: 1};
+    const collapsed = {transform: "scale3d(.28,.95,1)", opacity: .85};
+    const expanded = {transform: "scale3d(1,1,1)", opacity: 1};
     const frames = after ? [collapsed, expanded] : [expanded, collapsed];
     const animations = [play(state, surface, frames, duration)];
     for (const link of row.querySelectorAll(":scope > a")) {
@@ -84,8 +84,7 @@
       const open = {translate: "0px 0px", opacity: 1};
       const anchorLink = link.dataset.appNavKey === "active_etf";
       const shut = {translate: `${offset}px 0px`, opacity: anchorLink ? .9 : 0};
-      const delay = after ? Math.round(Math.min(Math.abs(offset) / 12, 20)) : 0;
-      animations.push(play(state, link, after ? [shut, open] : [open, shut], duration - delay, delay));
+      animations.push(play(state, link, after ? [shut, open] : [open, shut], duration));
     }
     let timeout;
     try {
@@ -142,13 +141,14 @@
     bar.setAttribute("aria-busy", "true");
     (async () => {
       try {
-        await phase(state, old, anchor, incoming ? 140 : 125, false);
+        await phase(state, old, anchor, 95, false);
         if (transition !== state) return;
         if (focus) document.activeElement.blur();
         setMode(to);
         pending = target.pathname;
+        const expansion = phase(state, next, anchor, 125, true);
         navigate();
-        await phase(state, next, anchor, incoming ? 170 : 145, true);
+        await expansion;
         if (focus && transition === state) focusDestination(next, target);
       } finally {
         if (settle(state) && !pending) setMode(modeOf(location));

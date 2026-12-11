@@ -481,16 +481,90 @@ def report_entries(products, disclosures):
                   key=lambda item: (-item[1], item[0]))
 
 
+def render_flows(data, expected_day, previous_trading_day):
+    products = {code: item for code, item in (data.get("products") or {}).items()
+                if item.get("kind") == "台股"}
+    history = data.get("history") or {}
+    points = {code: {point["day"]: point for point in history.get(code, [])}
+              for code in products}
+    days = sorted({day for series in points.values() for day in series if day <= expected_day}, reverse=True)
+    rows = []
+    day = expected_day
+    previous = previous_trading_day(day)
+    for candidate in days:
+        prior = previous_trading_day(candidate)
+        for code, series in points.items():
+            old, new = series.get(prior, {}), series.get(candidate, {})
+            start, end = number(old.get("units")), number(new.get("units"))
+            price, today_price = number(old.get("close")), number(new.get("close"))
+            if not all(value is not None and value > 0 for value in (start, end, price, today_price)):
+                continue
+            # Omit discontinuities consistent with a split or reverse split.
+            if (end / start >= 1.5 and today_price / price <= .75
+                    or end / start <= 2 / 3 and today_price / price >= 4 / 3):
+                continue
+            rows.append((code, end - start, (end - start) * price))
+        if rows:
+            day, previous = candidate, prior
+            break
+    inflow = sum(amount for _, _, amount in rows if amount > 0)
+    outflow = -sum(amount for _, _, amount in rows if amount < 0)
+
+    def amount_text(amount):
+        return f'<b class="{"up" if amount > 0 else "down" if amount < 0 else "flat"}">{("+" if amount > 0 else "−" if amount < 0 else "") + money(abs(amount))}</b>'
+
+    def ranking(title, positive):
+        found = sorted((row for row in rows if (row[2] > 0 if positive else row[2] < 0)),
+                       key=lambda row: (-abs(row[2]), row[0]))
+        items = "".join(
+            f'<a class="etf-report-index-row" data-app-nav="1" href="{e(url(code))}">'
+            f'<span class="etf-report-fund"><strong>{e(products[code]["name"])}</strong>'
+            f'<small>{e(code)} · {units:+,.0f} 單位</small></span>{amount_text(amount)}'
+            '<span aria-hidden="true">›</span></a>'
+            for code, units, amount in found
+        )
+        return (f'<section class="etf-report-index-list"><h3>{title}</h3>'
+                + (items or '<p class="etf-caption">樣本內無此方向的異動</p>') + '</section>')
+
+    summary = ('<small class="etf-caption">淨流向估算</small>' + amount_text(inflow - outflow) + '<div class="etf-report-index-summary">'
+               + metric("流入估算", amount_text(inflow)) + metric("流出估算", amount_text(-outflow))
+               + '</div>') if rows else '<p class="etf-caption">缺少相鄰交易日的發行單位與收盤資料。</p>'
+    rankings = (ranking("流入排行", True) + ranking("流出排行", False)) if rows else ''
+    return ('<section class="active-etf etf-report-index etf-flows">'
+            '<header class="etf-market-summary"><div class="etf-market-heading"><h2>主動 ETF 資金流向</h2>'
+            f'<time datetime="{e(day)}">{e(day)}</time></div>'
+            f'<p class="etf-caption">淨申贖估算 · 可比較 {len(rows)}／{len(products)} 檔台股型 ETF</p>'
+            f'{summary}<p class="etf-caption">以 {e(previous)} 至 {e(day)} 的發行單位變動乘以前一日收盤價。'
+            '金額代表基金層級的申贖估算，含實物申贖的可能；疑似分割的異常資料不納入。</p>'
+            f'</header>{rankings}</section>')
+
+
 def render_reports(products, disclosures, holdings_day, previous_day):
     reports = report_entries(products, disclosures)
-    rows = "".join(
-        '<div role="listitem">'
-        f'<a class="etf-report-index-row" data-app-nav="1" href="{e(url(code, tab="daily"))}">'
-        f'<span class="etf-report-fund"><small>{e(code)}</small><strong>{e(products[code]["name"])}</strong></span>'
-        f'<span class="etf-report-count">{f"{count} 筆異動" if count else "無異動"}</span>'
-        '<span aria-hidden="true">›</span></a></div>'
-        for code, count in reports
-    )
+    rows = []
+    for code, count in reports:
+        evidence = disclosures[code]
+        current, prior = evidence.get("current_rows"), evidence.get("prior_rows")
+        scale = 1 if evidence.get("unit") == "face_value" else 1000
+        changes = holding_changes({"rows": prior}, {"rows": current}) if prior and current else []
+        lines = "".join(
+            f'<tr><th scope="row">{e(row["name"])}<small>{e(row["display_code"])}</small></th>'
+            f'<td>{e(row["status"])}</td><td>{signed(row["delta"] / scale, "")}</td>'
+            f'<td>{format_value(row["weight"])}%</td></tr>'
+            for row in changes
+        )
+        detail = (table(("標的", "狀態", "面額變化" if scale == 1 else "張數變化", "目前權重"), lines)
+                  if lines else '<p class="etf-caption">兩期揭露持股無異動。</p>' if count == 0
+                  else '<p class="etf-caption">請開啟完整日報查看異動。</p>')
+        rows.append(
+            '<div role="listitem"><details><summary class="etf-report-index-row">'
+            f'<span class="etf-report-fund"><small>{e(code)}</small><strong>{e(products[code]["name"])}</strong></span>'
+            f'<span class="etf-report-count">{f"{count} 筆異動" if count else "無異動"}</span>'
+            '<span class="etf-report-chevron" aria-hidden="true">›</span></summary>'
+            f'<div class="etf-inline-report">{detail}'
+            f'<a data-app-nav="1" href="{e(url(code, tab="daily"))}">完整日報 ›</a></div></details></div>'
+        )
+    rows = "".join(rows)
     content = (f'<div class="etf-report-index-list" role="list" aria-label="可查看的操作日報">{rows}</div>'
                if rows else '<p class="active-etf-empty">這一期尚無可查看的操作日報。</p>')
     changed = sum(count > 0 for _, count in reports)

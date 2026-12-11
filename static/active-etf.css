@@ -393,3 +393,16 @@
 .etf-report-index-summary b {
   font-variant-numeric: tabular-nums;
 }
+
+.active-etf summary.etf-report-index-row { list-style: none; cursor: pointer; }
+.active-etf summary.etf-report-index-row::-webkit-details-marker { display: none; }
+.etf-report-index-list details[open] .etf-report-chevron { transform: rotate(90deg); }
+.etf-inline-report { padding: 0 12px 12px; }
+.etf-inline-report > a { display: inline-block; margin-top: 10px; }
+.etf-flows .etf-report-index-list { margin-top: 12px; }
+.etf-flows .etf-report-index-list > :is(h3, p) { margin: 12px; }
+.etf-flows .etf-report-index-list > a { border-top: 1px solid var(--ui-line, #dce4e8); }
+.etf-flows .etf-market-summary > b { font-size: clamp(1.6rem, 7vw, 2.5rem); }
+.etf-flows .etf-market-summary > small { display: block; margin: 10px 0 2px; }
+.etf-flows b.up { color: #a92c31; }
+.etf-flows b.down { color: #176650; }

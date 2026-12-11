@@ -31,3 +31,13 @@ html body#stockbot-app .app-bottom-nav [data-etf-nav-group="etf"] > a:first-chil
 }
 .app-bottom-nav[data-etf-nav][aria-busy="true"] .app-nav-cursor { visibility:hidden; }
 .app-bottom-nav[data-etf-nav][aria-busy="true"] .bottom-inner > a.on { animation:none !important; }
+
+html body#stockbot-app[data-app-view] .app-bottom-nav[data-etf-nav] [data-etf-nav-group="etf"] > a {
+  -webkit-tap-highlight-color: transparent;
+}
+html body#stockbot-app[data-app-view] .app-bottom-nav[data-etf-nav] [data-etf-nav-group="etf"] > a:not(.on):is(:active,.ui-nav-pending) {
+  background: rgba(70, 78, 74, .09) !important;
+  color: var(--sb-app-ink, #263831) !important;
+  box-shadow: none !important;
+}
+.app-bottom-nav[data-etf-nav][aria-busy="true"] .etf-nav-surface { box-shadow: none; }

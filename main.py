@@ -28877,13 +28877,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=20261206-10">
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261206-3"></script>
-<script defer src="/static/app-experience.js?v=etf-mode-reports-1"></script>
-<link rel="stylesheet" href="/static/active-etf-nav.css?v=2">
-<script defer src="/static/active-etf-nav.js?v=2"></script>
+<script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
+<link rel="stylesheet" href="/static/active-etf-nav.css?v=3">
+<script defer src="/static/active-etf-nav.js?v=3"></script>
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-reports-page-2">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-reports-page-3">
 <script defer src="/static/active-etf.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
@@ -42252,7 +42252,7 @@ def _active_etf_previous_day(target):
     return day.isoformat()
 
 
-def _active_etf_disclosure_audit(codes, target, previous):
+def _active_etf_disclosure_audit(codes, target, previous, *, include_positions=False):
     """Read compact evidence for each product directly from the persisted holdings."""
     prefix = "active_etf_holdings:"
     conn = get_db_connection()
@@ -42289,18 +42289,23 @@ def _active_etf_disclosure_audit(codes, target, previous):
                            FULL JOIN jsonb_each(p.positions) AS b(symbol, holding) USING (symbol)
                            WHERE COALESCE(a.holding->'shares', '0'::jsonb)
                                  <> COALESCE(b.holding->'shares', '0'::jsonb)
-                       ) END
+                       ) END,
+                       CASE WHEN %s AND c.unit = p.unit THEN c.positions END,
+                       CASE WHEN %s AND c.unit = p.unit THEN p.positions END, c.unit
                 FROM latest l
                 LEFT JOIN selected c ON c.snapshot_key = l.snapshot_key AND c.day = %s
                 LEFT JOIN selected p ON p.snapshot_key = l.snapshot_key AND p.day = %s
-            """, ([prefix + code for code in codes], [prefix + "00981A", prefix + "00403A"], target, previous))
+            """, ([prefix + code for code in codes], [prefix + "00981A", prefix + "00403A"],
+                  include_positions, include_positions, target, previous))
             def evidence(day, source, count):
                 return {"day": day, "source": source, "count": count} if day else None
 
             return {key.removeprefix(prefix): {
                 "latest": evidence(latest, ls, ln), "current": evidence(current, cs, cn),
                 "previous": evidence(prior, ps, pn), "changes": changes,
-            } for key, latest, ls, ln, current, cs, cn, prior, ps, pn, changes in cur.fetchall()}
+                "current_rows": current_rows, "prior_rows": prior_rows, "unit": unit,
+            } for key, latest, ls, ln, current, cs, cn, prior, ps, pn, changes,
+                  current_rows, prior_rows, unit in cur.fetchall()}
     finally:
         release_db_connection(conn)
 
@@ -42450,7 +42455,7 @@ def cron_active_etf_holdings():
 @app.route("/web/active-etf")
 @web_login_required
 def web_active_etf(uid):
-    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_list, render_reports
+    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_flows, render_list, render_reports
     code = str(request.args.get("code") or "").strip().upper()
     reports_view = request.args.get("view") == "reports" and not code
     flows_view = request.args.get("view") == "flows" and not code
@@ -42459,22 +42464,18 @@ def web_active_etf(uid):
         abort(404)
     if not wants_fragment():
         return render_loading_shell(title, "active_etf", ["正在讀取官方 ETF 資料…"], staged=False)
-    if flows_view:
-        body = ('<section class="active-etf etf-report-index">'
-                '<header class="etf-market-summary"><h2>資金流向</h2>'
-                '<p class="etf-caption">資金流向統計尚未提供。</p></header>'
-                '<a class="active-etf-back" data-app-nav="1" href="/web/active-etf?view=reports">查看操作日報 ›</a>'
-                '</section>')
-        return respond_page(title, body, "active_etf")
     now = taiwan_now()
     expected_day = _industry_expected_close(now)
     holdings_day = _active_etf_target_day(now)
     previous_day = _active_etf_previous_day(holdings_day)
+    daily_view = bool(code and request.args.get("tab") == "daily")
     data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
-                     refresh=not reports_view, target_day=expected_day)
-    if reports_view:
+                     refresh=not (reports_view or flows_view or daily_view), target_day=expected_day)
+    if flows_view:
+        body = render_flows(data, expected_day, _active_etf_previous_day)
+    elif reports_view:
         products = data.get("products") or {}
-        audit = _active_etf_disclosure_audit(products, holdings_day, previous_day) if products else {}
+        audit = _active_etf_disclosure_audit(products, holdings_day, previous_day, include_positions=True) if products else {}
         body = render_reports(products, audit, holdings_day, previous_day)
     elif not data.get("products") or (code and code not in data["products"]):
         body = ('<section class="active-etf"><p>目前找不到這份官方資料。</p>'
@@ -42485,7 +42486,7 @@ def web_active_etf(uid):
 
         name = fund.get("name") or ""
         holdings = fetch_holdings(code, now, _load_active_etf_holdings, _save_shared_data_snapshot)
-        if has_reader(name) and holdings_due(code) and (not holdings or holdings[-1]["day"] < (data.get("close_day") or "")):
+        if not daily_view and has_reader(name) and holdings_due(code) and (not holdings or holdings[-1]["day"] < (data.get("close_day") or "")):
             def update_holdings():
                 history = fetch_holdings(code, now, _load_active_etf_holdings, _save_shared_data_snapshot,
                                          refresh=True, name=name)

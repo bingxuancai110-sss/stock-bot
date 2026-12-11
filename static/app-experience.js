@@ -13,7 +13,7 @@
     if(!inner)return;
     if(!cursor||cursor.parentNode!==inner){cursor?.remove();cursor=document.createElement('span');cursor.className='app-nav-cursor';cursor.setAttribute('aria-hidden','true');inner.appendChild(cursor);}
     inner.querySelectorAll('a').forEach(function(link){
-      var match=!!pendingPath&&new URL(link.href,location.href).pathname===pendingPath;
+      var match=!!pendingPath&&pendingPath!=='/web/active-etf'&&!nav.hasAttribute('aria-busy')&&new URL(link.href,location.href).pathname===pendingPath;
       link.classList.toggle('experience-nav-target',match);
     });
     var active=inner.querySelector('a.on');
