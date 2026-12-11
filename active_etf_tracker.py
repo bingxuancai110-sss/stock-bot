@@ -631,12 +631,13 @@ def render_disclosure(audit, target_day, previous_day, *, opened=False):
             f'{latest_label} · {state}</summary><ul>{"".join(lines)}</ul></details>')
 
 
-def render_holding_history(fund, symbol, holdings, predecessors, closes):
+def render_holding_history(fund, symbol, holdings, predecessors, closes, *, fund_name=""):
     snapshots = sorted((s for s in holdings if s.get("unit", "shares") == "shares"
                         and s.get("source") and s.get("rows")), key=lambda s: s["day"])
     item = next((s["rows"][symbol] for s in reversed(snapshots) if symbol in s["rows"]), None)
     if not item:
-        return '<p class="etf-caption">目前沒有這檔股票的持股揭露紀錄。</p>'
+        return (f'<section class="active-etf"><a data-app-nav="1" href="{e(url(fund, tab="holdings"))}">‹ 成分股</a>'
+                '<p class="etf-caption">目前沒有這檔股票的持股揭露紀錄。</p></section>')
     first = next(i for i, s in enumerate(snapshots) if symbol in s["rows"])
     snapshots = snapshots[max(0, first - 1):]
     predecessors, closes = predecessors or {}, closes or {}
@@ -647,7 +648,8 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes):
         holding = snapshot["rows"].get(symbol)
         shares = holding["shares"] if holding else 0
         adjacent = last_day is not None and predecessors.get(day) == last_day
-        points.append((day, shares / 1000, number(closes.get(day)), adjacent))
+        delta = (shares - last_shares) / 1000 if adjacent else None
+        points.append((day, shares / 1000, number(closes.get(day)), adjacent, delta))
         if not adjacent:
             label = "首筆揭露" if last_day is None else "缺期，無法判定異動日"
             change = "—"
@@ -658,9 +660,9 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes):
         else:
             label, change = "無異動", "—"
         weekday = "一二三四五六日"[date.fromisoformat(day).weekday()]
-        events.append(f'<tr><th scope="row">{e(day)}<small>週{weekday}</small></th><td>{label}</td>'
-                      f'<td>{change}</td><td>{format_value(shares / 1000)}</td>'
-                      f'<td>{format_value(number(closes.get(day)))}</td></tr>')
+        events.append((delta != 0, f'<tr><th scope="row"><time datetime="{e(day)}">{e(day[2:].replace("-", "/"))}</time>'
+                       f'<small>週{weekday}</small></th><td>{label}<small>{change}</small></td>'
+                       f'<td><b>{format_value(shares / 1000)}</b></td><td>{format_value(number(closes.get(day)))}</td></tr>'))
         last_day, last_shares = day, shares
 
     def trend(index, title, color):
@@ -672,6 +674,8 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes):
         days = [(date.fromisoformat(p[0]) - date.fromisoformat(points[0][0])).days for p in points]
         before = None
         elements = []
+        bars = []
+        max_delta = max((abs(p[4]) for p in points if p[4] is not None), default=0) or 1
         for offset, point in zip(days, points):
             value = point[index]
             if value is None:
@@ -684,23 +688,43 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes):
                 elements.append(f'<path d="M{px:.1f},{py:.1f}H{x:.1f}V{y:.1f}" fill="none" stroke="{color}" stroke-width="2"/>'
                                 if index == 1 else f'<line x1="{px:.1f}" y1="{py:.1f}" x2="{x:.1f}" y2="{y:.1f}" stroke="{color}" stroke-width="2"/>')
             elements.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.7" fill="{color}"><title>{e(point[0])} · {format_value(value)}</title></circle>')
+            if index == 1 and point[4]:
+                height = 16 * abs(point[4]) / max_delta
+                tone = "#ae3439" if point[4] > 0 else "#156f59"
+                bars.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="99" y2="{99 - height if point[4] > 0 else 99 + height:.1f}"'
+                            f' stroke="{tone}" stroke-width="3"><title>{e(point[0])} · {point[4]:+,.2f} 張</title></line>')
             before = x, y
+        base = '<path d="M12 99H348" stroke="#cbd7de"/>' if index == 1 else ""
+        chart_height = 120 if index == 1 else 86
         return (f'<figure><figcaption>{title} <small>{format_value(low)} ～ {format_value(high)}</small></figcaption>'
-                f'<svg class="etf-nav-chart" viewBox="0 0 360 86" role="img" aria-label="{title}">'
+                f'<svg class="etf-nav-chart" viewBox="0 0 360 {chart_height}" role="img" aria-label="{title}">'
                 '<path d="M12 74H348M12 17H348" stroke="#cbd7de" stroke-dasharray="4 4"/>'
-                + "".join(elements) + '</svg></figure>')
+                + base + "".join(elements + bars) + '</svg>'
+                f'<p class="etf-chart-dates"><time>{e(points[0][0][5:])}</time><time>{e(points[-1][0][5:])}</time></p></figure>')
 
-    return ('<section class="etf-position-history" aria-label="個股持股歷程">'
-            f'<div class="etf-section-heading"><div><h3>{e(item["name"])} {e(symbol)} · 持股歷程</h3>'
-            f'<p>{e(points[0][0])} ～ {e(points[-1][0])} · {len(points)} 期揭露</p></div>'
-            f'<a data-app-nav="1" href="{e(url(fund, tab="holdings"))}">返回成分股</a></div>'
+    headings = ("揭露日期", "異動／張數", "持有張數", "收盤價")
+    changed = [row for visible, row in reversed(events) if visible]
+    close_day, last_close = next(((p[0], p[2]) for p in reversed(points) if p[2] is not None), ("", None))
+    return ('<section class="active-etf etf-stock-history" aria-label="個股持股歷程">'
+            f'<a class="active-etf-back" data-app-nav="1" href="{e(url(fund, tab="holdings"))}">‹ 返回成分股</a>'
+            '<section class="etf-position-history">'
+            f'<h2>{e(item["name"])} {e(symbol)}</h2><p class="etf-caption">{e(fund)} {e(fund_name)}'
+            f' · {e(points[0][0])} ～ {e(points[-1][0])}</p><div class="etf-history-kpis">'
+            + metric("最近揭露持有張數", format_value(points[-1][1]) + " 張")
+            + metric("收盤價" + (f" · {close_day[5:]}" if close_day else ""), format_value(last_close))
+            + '</div></section><section class="etf-position-history"><h3>持股走勢</h3>'
+            '<p class="etf-caption">藍線 持有張數 · 紅柱 增持 · 綠柱 減持</p>'
             + trend(1, "期末持有張數", "#356ea6") + trend(2, "個股收盤價（元）", "#ae5934")
-            + table(("揭露日期", "持股異動", "增減張數", "持有張數", "收盤價"), reversed(events))
-            + '<p class="etf-caption">日期為投信揭露的持股基準日。缺期時走勢斷線，無法判定實際交易日。持股異動可能包含申贖或公司行動。</p></section>')
+            + '</section><section class="etf-position-history"><h3>持股異動紀錄</h3>'
+            + table(headings, changed)
+            + f'<details class="etf-full-disclosure"><summary>查看全部 {len(events)} 期持股揭露</summary>'
+            + table(headings, (row for _, row in reversed(events))) + '</details>'
+            + '<p class="etf-caption">日期為投信揭露的持股基準日。缺期時走勢斷線。'
+              '持股異動可能包含申贖或公司行動。</p></section></section>')
 
 
 def render_detail(code, data, holdings, distributions, today, industry=None, *,
-                  holdings_day=None, previous_day=None, audit=None, initial_tab="overview", holding_symbol=None, trading_predecessors=None, stock_closes=None):
+                  holdings_day=None, previous_day=None, audit=None, initial_tab="overview"):
     from etf_issuer_holdings import has_reader, issuer_url
 
     p = data["products"][code]
@@ -818,8 +842,6 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
             )
         history_html = ""
         if history_enabled:
-            if holding_symbol:
-                history_html = render_holding_history(code, holding_symbol, holdings, trading_predecessors, stock_closes)
             former = {symbol: item for snapshot in holdings if snapshot.get("unit", "shares") == "shares"
                       for symbol, item in snapshot["rows"].items() if symbol not in current["rows"]}
             if former:

@@ -625,22 +625,53 @@
   background: var(--ui-surface, #fff);
   border-radius: 8px;
 }
-.signal-history-day ul { padding: 0; margin: 0; list-style: none; }
-.signal-history-day > header, .signal-history-entry {
+.signal-history-date {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 5px;
   align-items: center;
+  padding: 0 3px 8px;
 }
-.signal-history-entry {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  border-top: 1px solid var(--ui-line, #dce4e8);
-  margin-top: 6px;
-  padding-top: 6px;
-  font-size: .8rem;
+.etf-signals .signal-history-table {
+  display: table !important;
+  width: 100%;
+  max-width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: clamp(.67rem, 2.65vw, .82rem);
 }
-.signal-history-entry strong { overflow-wrap: anywhere; }
+.etf-signals .signal-history-table thead { display: table-header-group !important; }
+.etf-signals .signal-history-table tbody { display: table-row-group !important; }
+.etf-signals .signal-history-table tr { display: table-row !important; }
+.etf-signals .signal-history-table :is(th,td) {
+  display: table-cell !important;
+  padding: 7px 3px !important;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--ui-line, #dce4e8);
+}
+.etf-signals .signal-history-table thead th { background: #edf3f7; }
+.etf-signals .signal-history-table tr > :first-child { width: 38%; text-align: left !important; overflow-wrap: anywhere; }
+.etf-signals .signal-history-table tr > :not(:first-child) { width: 31%; text-align: right !important; }
 .signal-history :is(time,b) { font-weight: 750; font-variant-numeric: tabular-nums; }
-.signal-history small { display: block; font-size: .7rem; color: var(--ui-ink-soft, #526674); }
-.signal-history :is(header,.signal-history-entry) > :last-child { text-align: right; }
-.signal-history .etf-report-badge { text-wrap: nowrap; }
+.etf-signals .signal-history small { display: block !important; font-size: .68rem; color: var(--ui-ink-soft, #526674); }
+.signal-history-date > :last-child { text-align: right; }
+.etf-signals .signal-history-table .etf-report-badge { white-space: nowrap; }
+.etf-signals .signal-history-table .etf-report-badge {
+  background: var(--report-bg, #e9edf0) !important;
+  color: var(--report-ink, #46525b) !important;
+  -webkit-text-fill-color: var(--report-ink, #46525b) !important;
+}
+.etf-signals .signal-feature > summary::after { content: none !important; }
+.etf-signals .signal-feature-content { display: grid; gap: 4px; min-width: 0; }
+.etf-signals .signal-feature-content > :is(small,strong,b,div) { display: block !important; min-width: 0; }
+.etf-signals .signal-feature-content > strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: clamp(.85rem, 3.7vw, 1.1rem); }
+.etf-signals .signal-feature-content > b { white-space: nowrap; font-size: clamp(.93rem, 4.15vw, 1.5rem); }
+.etf-signals .signal-feature-direction small { display: block !important; }
+.etf-stock-history .etf-position-history { margin: 10px 0; }
+.etf-stock-history :is(h2,h3) { margin: 0 0 6px; }
+.etf-history-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.etf-history-kpis > div { padding: 8px; background: var(--ui-surface-soft, #edf2f5); border-radius: 8px; }
+.etf-history-kpis small, .etf-stock-history td small, .etf-stock-history th small { display: block !important; }
+.etf-stock-history .etf-chart-dates { display: flex; justify-content: space-between; margin: 0; font-size: .72rem; }
+.etf-stock-history .etf-full-disclosure { margin-top: 12px; }
+.etf-stock-history table { font-size: clamp(.73rem, 3vw, .9rem); }

@@ -86,19 +86,21 @@ def signal_history(items, coverage, products, *, by_fund=False):
             fund = item["fund"]
             name, code = (item["name"], item["display_code"]) if by_fund else (products[fund]["name"], fund)
             entries.append(
-                '<li class="signal-history-entry">'
-                f'<span><strong>{e(name)}</strong><small>{e(code)} · 權重 {signed(item["weight_diff"], " 個百分點")}</small></span>'
-                f'{report_badge(item["status"])}'
-                f'<span><b>{signed(item["delta"] / 1000, " 張")}</b><small>{amount(item["amount"])}</small></span></li>'
+                '<tr class="signal-history-entry">'
+                f'<th scope="row">{e(name)}<small>{e(code)}</small></th>'
+                f'<td>{report_badge(item["status"])}<small>{signed(item["delta"] / 1000, " 張")}</small></td>'
+                f'<td><b>{amount(item["amount"])}</b><small>{signed(item["weight_diff"], " pp")}</small></td></tr>'
             )
-        content = ('<ul>' + "".join(entries) + '</ul>' if entries else
+        content = ('<table class="signal-history-table"><thead><tr>'
+                   f'<th scope="col">{"個股" if by_fund else "ETF"}</th><th scope="col">異動／張數</th>'
+                   '<th scope="col">估算／權重差</th></tr></thead><tbody>' + "".join(entries) + '</tbody></table>' if entries else
                    '<p>可比 ETF 無持股異動</p>' if comparable else '<p>缺少可配對的前後期持股</p>')
         if by_fund and len(changes) > len(entries):
             content += f'<p>共 {len(changes)} 筆異動 · 列出估算金額最大的 {len(entries)} 筆</p>'
         sections.append(
-            f'<section class="signal-history-day"><header><div><time datetime="{e(day)}">{e(day)}</time>'
+            f'<section class="signal-history-day"><div class="signal-history-date"><div><time datetime="{e(day)}">{e(day)}</time>'
             f'<small>{status}</small></div><div><b>{day_amount}</b>'
-            f'<small>{signed(net_shares / 1000, " 張") if changes else "—"}</small></div></header>{content}</section>'
+            f'<small>{signed(net_shares / 1000, " 張") if changes else "—"}</small></div></div>{content}</section>'
         )
     return ('<div class="signal-history"><strong>' + ("近 5 日成分股異動" if by_fund else "近 5 日哪些 ETF 增減持")
             + '</strong><p>依投信揭露日期排列 · 金額為估算</p>' + "".join(sections) + '</div>')
@@ -158,10 +160,11 @@ def render_signals(products, histories, days, quotes, *, filters):
             return f'<div class="signal-card signal-feature"><small>{label}</small><p>暫無可估算資料</p></div>'
         stock = stocks[symbol]
         pct = quotes.get(days[0], {}).get(symbol, (None, None))[1]
-        return ('<details class="signal-card signal-feature"><summary>'
-                f'<small>{label}</small><strong>{e(stock["name"])}</strong><small>{e(symbol)} · {signed(pct)}</small>'
-                f'<b>{amount(net(stock))}</b>{direction(*sides(stock))}'
-                f'<span class="signal-disclosure-label">持股異動 <i aria-hidden="true">⌄</i></span></summary>'
+        return ('<details class="signal-card signal-feature"><summary><div class="signal-feature-content">'
+                f'<small>{label}</small><strong title="{e(stock["name"])}">{e(stock["name"])}</strong>'
+                f'<small>{e(symbol)} · {signed(pct)}</small><b>{amount(net(stock))}</b>'
+                f'<div class="signal-feature-direction">{direction(*sides(stock))}</div>'
+                f'<span class="signal-disclosure-label">持股異動 <i aria-hidden="true">⌄</i></span></div></summary>'
                 f'{stock_history(symbol)}</details>')
 
     positive, negative, split = [], [], []

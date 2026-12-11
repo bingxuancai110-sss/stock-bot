@@ -4,7 +4,7 @@
   const homePath = "/web/portfolio";
   const storedReturn = "stockbot-etf-return";
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  let transition = null;
+  let animation = null;
   let pending = null;
 
   const nav = () => document.querySelector(".app-bottom-nav[data-etf-nav]");
@@ -18,7 +18,13 @@
     const allowed = Array.from(group("main")?.querySelectorAll("a") || [], link => link.pathname);
     if (!allowed.includes(url.pathname)) return homePath;
     const code = url.searchParams.get("code");
-    return code && /^[0-9A-Z.]{1,12}$/.test(code) ? url.pathname + "?code=" + code : url.pathname;
+    const params = new URLSearchParams();
+    if (code && /^[0-9A-Z.]{1,12}$/i.test(code)) params.set("code", code);
+    for (const key of ["mode", "tab", "view", "sort", "period"]) {
+      const value = url.searchParams.get(key);
+      if (value && /^[a-z0-9_-]{1,32}$/i.test(value)) params.set(key, value);
+    }
+    return url.pathname + (params.size ? "?" + params : "");
   }
 
   function syncSelection() {
@@ -47,58 +53,21 @@
     window.StockBotExperience?.sync?.();
   }
 
-  function settle(state) {
-    if (transition !== state) return false;
-    transition = null;
-    for (const animation of state.animations) animation.cancel();
-    nav()?.removeAttribute("aria-busy");
-    return true;
-  }
-
   function reconcile() {
-    if (transition) settle(transition);
     pending = null;
     setMode(modeOf(location));
     syncSelection();
   }
 
-  function play(state, node, frames, duration, delay = 0) {
-    const animation = node.animate(frames, {
-      duration, delay, fill: "both", easing: "cubic-bezier(.23,.75,.27,1)"
-    });
-    state.animations.push(animation);
-    return animation.finished.catch(() => {});
-  }
-
-  async function phase(state, row, anchor, duration, after) {
-    const bounds = row.getBoundingClientRect();
-    const hinge = Math.max(0, Math.min(bounds.width, anchor - bounds.left));
-    row.style.setProperty("--etf-nav-hinge", `${hinge}px`);
-    const surface = row.querySelector(".etf-nav-surface");
-    const collapsed = {transform: "scale3d(.28,.95,1)", opacity: .85};
-    const expanded = {transform: "scale3d(1,1,1)", opacity: 1};
-    const frames = after ? [collapsed, expanded] : [expanded, collapsed];
-    const animations = [play(state, surface, frames, duration)];
-    for (const link of row.querySelectorAll(":scope > a")) {
-      const offset = hinge - link.offsetLeft - link.offsetWidth / 2;
-      const open = {translate: "0px 0px", opacity: 1};
-      const anchorLink = link.dataset.appNavKey === "active_etf";
-      const shut = {translate: `${offset}px 0px`, opacity: anchorLink ? .9 : 0};
-      animations.push(play(state, link, after ? [shut, open] : [open, shut], duration));
-    }
-    let timeout;
-    try {
-      await Promise.race([Promise.all(animations), new Promise(resolve => {
-        timeout = setTimeout(resolve, duration + 35);
-      })]);
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  function focusDestination(row, target) {
-    const link = [...row.querySelectorAll("a")].find(item => item.pathname === target.pathname);
-    (link || row.querySelector("a"))?.focus({preventScroll:true});
+  function reveal(row, mode) {
+    animation?.cancel();
+    animation = null;
+    if (motion.matches || document.hidden || !row?.animate) return;
+    const x = mode === "etf" ? 8 : -8;
+    animation = row.animate([
+      {opacity: .72, transform: `translate3d(${x}px,2px,0) scale(.975)`},
+      {opacity: 1, transform: "translate3d(0,0,0) scale(1)"}
+    ], {duration: 160, easing: "cubic-bezier(.2,.72,.25,1)"});
   }
 
   function request(target, push, navigate) {
@@ -108,7 +77,6 @@
       reconcile();
       return false;
     }
-    if (transition) return true;
     const from = selected();
     const to = modeOf(target);
     if (from === to) return false;
@@ -117,43 +85,17 @@
     }
     const old = group(from);
     const next = group(to);
-    const focus = old.contains(document.activeElement);
-    if (motion.matches || document.hidden || !bar.animate || !bar.getClientRects().length) {
-      if (focus) document.activeElement.blur();
-      setMode(to);
-      if (focus) focusDestination(next, target);
-      pending = target.pathname;
-      navigate();
-      return true;
-    }
-    const incoming = to === "etf";
-    const main = group("main");
-    const button = main.querySelector('[data-app-nav-key="active_etf"]');
-    const box = (incoming ? button : old.querySelector('[data-app-nav-key="active_etf"]')).getBoundingClientRect();
-    const oldBounds = old.getBoundingClientRect();
-    const storedHinge = Number(bar.dataset.etfHinge);
-    const hinge = !incoming && Number.isFinite(storedHinge) ? storedHinge
-      : Math.max(.12, Math.min(.88, (box.left + box.width / 2 - oldBounds.left) / oldBounds.width));
-    bar.dataset.etfHinge = String(hinge);
-    const anchor = oldBounds.left + oldBounds.width * hinge;
-    const state = {animations: []};
-    transition = state;
-    bar.setAttribute("aria-busy", "true");
-    (async () => {
-      try {
-        await phase(state, old, anchor, 95, false);
-        if (transition !== state) return;
-        if (focus) document.activeElement.blur();
-        setMode(to);
-        pending = target.pathname;
-        const expansion = phase(state, next, anchor, 125, true);
-        navigate();
-        await expansion;
-        if (focus && transition === state) focusDestination(next, target);
-      } finally {
-        if (settle(state) && !pending) setMode(modeOf(location));
-      }
-    })();
+    const focused = old.contains(document.activeElement) && document.activeElement.matches(":focus-visible");
+    const links = [...next.querySelectorAll("a")];
+    const destination = links.find(link => link.pathname === target.pathname &&
+      new URL(link.href).searchParams.get("view") === target.searchParams.get("view")) || links[0];
+    next.querySelectorAll("a.on").forEach(link => link.classList.remove("on"));
+    destination?.classList.add("on");
+    setMode(to);
+    if (focused) destination?.focus({preventScroll: true});
+    pending = target.pathname;
+    reveal(next, to);
+    navigate();
     return true;
   }
 
@@ -171,13 +113,15 @@
     const bar = nav();
     if (pending && bar && !document.body.classList.contains("app-route-pending")) {
       pending = null;
-      if (!transition) setMode(modeOf(location));
+      setMode(modeOf(location));
+      syncSelection();
     }
   });
   window.addEventListener("pageshow", reconcile);
-  window.addEventListener("popstate", reconcile);
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden && transition) reconcile();
+  window.addEventListener("popstate", () => {
+    const previous = selected();
+    reconcile();
+    if (selected() !== previous) reveal(group(selected()), selected());
   });
   window.StockBotEtfNav = {request, exitHref, syncSelection};
   setMode(modeOf(location));
