@@ -108,6 +108,24 @@
 .etfi-stages span { display:grid; place-items:center; margin:0 auto 5px; width:27px; height:27px; border:1px solid var(--etfi-line); border-radius:50%; }
 .etfi-stages [aria-current] span { background:var(--etfi-navy); color:white; }
 .etfi-links a { grid-template-columns:minmax(0,1fr) auto; padding-inline:12px; text-align:start; justify-items:start; }
+.etfi-detail-entry header { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:3px 12px; margin-bottom:10px; }
+.etfi-detail-entry h3 { margin:0; }
+.etfi-detail-entry small { color:var(--ui-muted,#64748b); font-size:.73rem; }
+.etfi-detail-links { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
+#stockbot-app #app-page-content .etfi-detail-links a {
+  position:relative; display:grid; align-content:center; gap:4px; min-width:0; min-height:68px;
+  padding:8px 18px 8px 8px; box-sizing:border-box; border:1px solid var(--ui-line,#dbe3eb);
+  border-radius:11px; background:var(--ui-surface-soft,#edf4f8); color:var(--ui-ink,#183b56);
+  font-size:.83rem; line-height:1.35; text-decoration:none;
+}
+.etfi-detail-links a > span { position:absolute; right:7px; top:50%; transform:translateY(-50%); color:var(--ui-blue,#397dba); }
+#stockbot-app #app-page-content .etfi-constituent-cost a {
+  display:inline-grid; align-content:center; justify-items:end; min-height:44px; min-width:67px;
+  text-align:right; color:inherit; text-decoration:none; font-variant-numeric:tabular-nums;
+}
+.etfi-constituent-cost small { white-space:nowrap; }
+.etf-holdings-table th .etf-holding-history-link { display:inline-flex; align-items:center; min-height:44px; margin-left:4px; font-size:.66rem; }
+.etfi-cost-note { margin:8px 0; }
 @media (min-width: 560px) {
   .etfi-tabs { grid-template-columns:repeat(6,minmax(0,1fr)); }
   .etfi-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }

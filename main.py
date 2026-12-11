@@ -28884,7 +28884,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-intelligence-1">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-intelligence-2">
 <script defer src="/static/active-etf.js?v=13"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=4"></script>
 <script defer src="/static/active-etf-dashboard.js?v=2"></script>
@@ -42582,6 +42582,28 @@ def _active_etf_sync_current(status, target):
                 and not status.get("pending") and not status.get("earlier_disclosures"))
 
 
+_etf_research_bootstrap_checked_at = -3600.0
+
+
+def _queue_etf_research_bootstrap(now):
+    """Enable the first backfill from persisted inputs even outside the after-close window."""
+    from active_etf_intelligence import ARCHIVE_AGE, PREFIX
+    from active_etf_tracker import KEY
+
+    global _etf_research_bootstrap_checked_at
+    tick = time.monotonic()
+    if tick - _etf_research_bootstrap_checked_at < 600:
+        return
+    _etf_research_bootstrap_checked_at = tick
+    if _load_shared_data_snapshot(PREFIX + "index", max_age_seconds=ARCHIVE_AGE):
+        return
+    status = (_load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=7 * 86400) or {}).get("payload") or {}
+    data = (_load_shared_data_snapshot(KEY, max_age_seconds=7 * 86400) or {}).get("payload") or {}
+    target = status.get("target_day")
+    if target and status.get("with_holdings") and data.get("products") and _background_work_memory_safe(reserve_mb=120):
+        run_in_background("ETF 研究快照", lambda: _refresh_etf_intelligence(data, target, now))
+
+
 def _queue_active_etf_market_sync(now):
     if not (9 <= now.hour < 17 and is_twse_trading_day(now.date())):
         _queue_active_etf_close_retry(now)
@@ -42965,6 +42987,8 @@ def web_active_etf(uid):
             back_url = back
         elif back == "lookup" and symbol:
             back_url = "/web/active-etf?" + urlencode({"view": "lookup", "q": symbol})
+        elif back == "holdings" and fund:
+            back_url = "/web/active-etf?" + urlencode({"code": fund, "tab": "holdings"})
         else:
             back_url = default_back
         alerts = None
@@ -43055,6 +43079,8 @@ def web_active_etf(uid):
     elif code:
         fund = data["products"][code]
         from etf_issuer_holdings import has_reader
+        from active_etf_intelligence import ARCHIVE_AGE, PREFIX
+        from industry_map_store import IndustryStore
 
         name = fund.get("name") or ""
         holdings = fetch_holdings(code, now, lambda key: read_etf_snapshot(key, ACTIVE_ETF_HOLDINGS_MAX_AGE),
@@ -43076,10 +43102,18 @@ def web_active_etf(uid):
             report_day = holdings[-1]["day"]
         report_previous = previous_day if report_day == holdings_day else _active_etf_previous_day(report_day)
         audit = _active_etf_disclosure_audit([code], report_day, report_previous)
+        research = None
+        if fund.get("kind") != "債券":
+            saved_research = read_etf_snapshot(PREFIX + f"fund:{code}", ARCHIVE_AGE)
+            if saved_research:
+                try:
+                    research = IndustryStore.unpack(saved_research["payload"])
+                except (ValueError, KeyError, TypeError, zlib.error):
+                    pass
         body = render_detail(code, data, holdings, distribution, now.date(),
                              industry=lambda symbol: industry_name(industries[symbol]) if symbol in industries else None,
                              holdings_day=report_day, previous_day=report_previous, audit=audit.get(code),
-                             initial_tab=request.args.get("tab", "overview"))
+                             initial_tab=request.args.get("tab", "overview"), research=research)
     else:
         if snapshot_refresh:
             _queue_active_etf_close_retry(now)
@@ -43111,11 +43145,11 @@ def web_active_etf(uid):
     body += """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
-  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-intelligence-1') return;
+  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-intelligence-2') return;
   const target = new URL(location.href);
-  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '19') return;
+  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '20') return;
   target.searchParams.delete('fragment');
-  target.searchParams.set('etf_ui', '19');
+  target.searchParams.set('etf_ui', '20');
   location.replace(target.href);
 })();
 </script>"""
@@ -49083,6 +49117,7 @@ def _market_monitor_tick():
         _queue_industry_close_retry(now)
         try:
             _queue_active_etf_market_sync(now)
+            _queue_etf_research_bootstrap(now)
         except Exception as exc:
             print(f"主動 ETF 自動同步暫緩：{type(exc).__name__}", flush=True)
         status = _run_market_monitor()
