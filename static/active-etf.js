@@ -209,7 +209,8 @@
     }
     const changeButton = event.target.closest('[data-etf-change-button]');
     if (changeButton) {
-      const root = rootFor(changeButton);
+      const root = changeButton.closest('.etf-inline-report, .etf-report');
+      if (!root) return;
       const active = changeButton.getAttribute('aria-pressed') !== 'true';
       root.querySelectorAll('[data-etf-change-button]').forEach(button => {
         button.setAttribute('aria-pressed', button === changeButton && active);

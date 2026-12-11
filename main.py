@@ -28884,8 +28884,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-13">
-<script defer src="/static/active-etf.js?v=10"></script>
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-14">
+<script defer src="/static/active-etf.js?v=11"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
@@ -42618,7 +42618,7 @@ def _active_etf_lookup_disclosures(products, target, days, query):
 @app.route("/web/active-etf")
 @web_login_required
 def web_active_etf(uid):
-    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, holding_flow_prices, render_detail, render_holding_history, render_list, render_reports
+    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_holding_history, render_list, render_reports
     code = str(request.args.get("code") or "").strip().upper()
     reports_view = request.args.get("view") == "reports" and not code
     flows_view = request.args.get("view") == "flows" and not code
@@ -42667,8 +42667,7 @@ def web_active_etf(uid):
     elif reports_view:
         products = data.get("products") or {}
         audit = _active_etf_disclosure_audit(products, holdings_day, previous_day, include_positions=True) if products else {}
-        prices = holding_flow_prices(read_etf_snapshot, holdings_day)
-        body = render_reports(products, audit, holdings_day, previous_day, prices)
+        body = render_reports(data, audit, holdings_day, previous_day)
     elif not data.get("products") or (code and code not in data["products"]):
         body = ('<section class="active-etf"><p>目前找不到這份官方資料。</p>'
                 '<a data-app-nav="1" href="/web/active-etf?refresh=1">重新讀取商品清單 ›</a></section>')

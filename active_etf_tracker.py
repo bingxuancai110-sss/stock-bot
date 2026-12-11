@@ -355,12 +355,15 @@ def holding_changes(previous, current):
         if old_shares == new_shares:
             continue
         status = "新增" if not old_shares else "移除" if not new_shares else "加碼" if new_shares > old_shares else "減碼"
+        old_weight = number(old.get("weight")) if old else 0
+        new_weight = number(new.get("weight")) if new else 0
         rows.append({"code": code, "display_code": (new or old).get("display_code", code), "name": (new or old)["name"], "status": status,
                      "delta": new_shares - old_shares,
                      "pct": (new_shares / old_shares - 1) * 100 if old_shares else None,
-                     "weight": new.get("weight", 0), "weight_diff": new.get("weight", 0) - old.get("weight", 0)})
+                     "weight": new_weight,
+                     "weight_diff": new_weight - old_weight if new_weight is not None and old_weight is not None else None})
     return sorted(rows, key=lambda row: (("新增", "加碼", "減碼", "移除").index(row["status"]),
-                                        -abs(row["weight_diff"]), row["code"]))
+                                        -abs(row["weight_diff"] or 0), row["code"]))
 
 
 def e(value):
@@ -481,51 +484,79 @@ def report_entries(products, disclosures):
                   key=lambda item: (-item[1], item[0]))
 
 
-REPORT_TONES = {"新增": "new", "加碼": "increase", "減碼": "reduce", "移除": "exit"}
+REPORT_TONES = {"新增": "new", "移除": "exit", "加碼": "increase", "減碼": "reduce"}
 
 
 def report_badge(status):
     return f'<span class="etf-report-badge etf-report-{REPORT_TONES[status]}">{e(status)}</span>'
 
 
-def holding_flow_prices(read_snapshot, day):
-    prices = {}
-    for market in ("twse", "tpex"):
-        payload = ((read_snapshot("official_daily_close_quotes:" + market) or {}).get("payload") or {})
-        if day_text(payload.get("day")) != day:
-            continue
-        for code, quote in (payload.get("quotes") or {}).items():
-            if quote.get("close_is_final") is not True or day_text(quote.get("close_date")) != day:
-                continue
-            turnover, volume = number(quote.get("turnover")), number(quote.get("volume"))
-            if turnover and volume and turnover > 0 and volume > 0:
-                prices[code] = turnover / volume
-    return prices
+def report_percent(value):
+    return "—" if value is None else f"{value:.2f}%"
 
 
-def flow_amount(delta, price):
-    return "—" if price is None else signed(delta * price / 100_000_000, " 億")
+def report_table(changes, bonded, empty):
+    scale = 1 if bonded else 1000
+    status_order = {status: index for index, status in enumerate(REPORT_TONES)}
+    rows = []
+    for row in sorted(changes, key=lambda item: (status_order[item["status"]], -abs(item["delta"]), item["code"])):
+        quantity = f'{row["delta"] / scale:+,.3f}'.rstrip("0").rstrip(".")
+        tone = "up" if row["delta"] > 0 else "down"
+        rows.append(
+            f'<tr data-etf-change="{e(row["status"])}"><th scope="row">{e(row["name"])}<small>{e(row["display_code"])}</small></th>'
+            f'<td>{report_badge(row["status"])}</td><td class="{tone}">{quantity}</td>'
+            f'<td>{report_percent(row["pct"])}</td><td>{report_percent(row["weight"])}'
+            f'<small title="本期權重減上期權重">{signed(row["weight_diff"])}</small></td></tr>'
+        )
+    if not rows:
+        rows.append(f'<tr><td class="etf-report-empty" colspan="5">{e(empty)}</td></tr>')
+    quantity_label = "面額變動" if bonded else "張數變動"
+    headings = ("標的", "狀態", quantity_label, "變動幅度", "目前權重")
+    return '<div class="etf-report-table">' + table(headings, rows, last_note="權重變動") + '</div>'
 
 
-def render_reports(products, disclosures, holdings_day, previous_day, prices=None):
-    prices = prices or {}
+def report_counters(changes, comparable):
+    counts = {label: 0 for label in REPORT_TONES}
+    for row in changes:
+        counts[row["status"]] += 1
+    return ('<div class="etf-report-counters" role="group" aria-label="篩選異動類別">' + "".join(
+        f'<button type="button" data-etf-change-button="{label}" class="etf-report-{tone}" aria-pressed="false"{" disabled" if not counts[label] else ""}>'
+        f'<small>{label}</small><b>{counts[label] if comparable else "—"}</b></button>'
+        for label, tone in REPORT_TONES.items()
+    ) + '</div>')
+
+
+def report_summary(data, code, day, previous_day, *, official_size=None, previous_official_size=None):
+    points = {row["day"]: row for row in data.get("history", {}).get(code, [])}
+    nav = points.get(day, {})
+    quote = data.get("quotes", {}).get(code, {})
+    close = quote.get("close") if quote.get("day") == day else nav.get("close")
+    size = official_size if official_size is not None else nav.get("size")
+    previous_size = previous_official_size if official_size is not None else points.get(previous_day, {}).get("size")
+    size_change = (size / previous_size - 1) * 100 if size is not None and previous_size else None
+    label = "基金規模" if official_size is not None else "基金規模估算"
+    change = f'<small>較前期 {signed(size_change)}</small>' if size_change is not None else ""
+    return (f'<div class="etf-report-summary"><div><small>{label}</small><b>{money(size)}</b>{change}</div>'
+            f'<div><small>收盤折溢價</small><b>{signed(nav.get("premium"))}</b>'
+            f'<small>收盤 {format_value(close)} · 淨值 {format_value(nav.get("nav"))}</small></div></div>')
+
+
+REPORT_COMPARISON = "變動幅度以上期為基準，新增以 — 顯示。權重變動為本期減上期，異動可能包含申贖或公司行動。"
+
+
+def render_reports(data, disclosures, holdings_day, previous_day):
+    products = data.get("products") or {}
     reports = report_entries(products, disclosures)
     rows = []
     for code, count in reports:
         evidence = disclosures[code]
         current, prior = evidence.get("current_rows"), evidence.get("prior_rows")
-        scale = 1 if evidence.get("unit") == "face_value" else 1000
+        bonded = evidence.get("unit") == "face_value"
         changes = holding_changes({"rows": prior}, {"rows": current}) if prior and current else []
-        lines = "".join(
-            f'<tr><th scope="row">{e(row["name"])}<small>{e(row["display_code"])}</small></th>'
-            f'<td class="etf-status-cell etf-report-{REPORT_TONES[row["status"]]}">{report_badge(row["status"])}</td><td>{signed(row["delta"] / scale, "")}</td>'
-            f'<td>{flow_amount(row["delta"], prices.get(row["code"]) if scale == 1000 and products[code].get("kind") == "台股" else None)}</td>'
-            f'<td>{format_value(row["weight"])}%</td></tr>'
-            for row in changes
-        )
-        if not lines:
+        if not changes:
             continue
-        detail = table(("標的", "狀態", "面額變化" if scale == 1 else "張數變化", "估算金額", "目前權重"), lines)
+        detail = (report_summary(data, code, holdings_day, previous_day) + report_counters(changes, True)
+                  + report_table(changes, bonded, ""))
         rows.append(
             '<div role="listitem"><details><summary class="etf-report-index-row">'
             f'<span class="etf-report-fund"><small>{e(code)}</small><strong>{e(products[code]["name"])}</strong></span>'
@@ -542,11 +573,14 @@ def render_reports(products, disclosures, holdings_day, previous_day, prices=Non
             '<header class="etf-market-summary"><div class="etf-market-heading"><h2>操作日報</h2>'
             f'<time datetime="{e(holdings_day)}">{e(holdings_day)}</time></div>'
             f'<p class="etf-caption">{published} 檔有異動 · 比較 {e(previous_day)} 揭露持股</p>'
-            f'</header>{content}</section>')
+            f'</header>{content}<p class="etf-caption">{REPORT_COMPARISON}</p></section>')
 
 
-def table(headers, rows):
-    columns = "".join(f'<th scope="col">{e(label)}</th>' for label in headers)
+def table(headers, rows, *, last_note=None):
+    columns = "".join(
+        f'<th scope="col">{e(label)}' + (f'<small>{e(last_note)}</small>' if last_note and index == len(headers) - 1 else "") + '</th>'
+        for index, label in enumerate(headers)
+    )
     return f'<div class="active-etf-scroller"><table><thead><tr>{columns}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
 
 
@@ -782,39 +816,18 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     quantity_title = "面額" if bonded else "張數"
     quantity_note = "持債面額" if bonded else "持股股數"
     position_title = "債券成分" if bonded else "成分股"
-    categories = (("新增", "new"), ("加碼", "increase"), ("減碼", "reduce"), ("移除", "exit"))
-    counts = {label: 0 for label, _ in categories}
-    for row in changes:
-        counts[row["status"]] += 1
-    counters = "".join(
-        f'<button type="button" data-etf-change-button="{label}" class="etf-report-{tone}" aria-pressed="false"{" disabled" if not counts[label] else ""}>'
-        f'<small>{label}</small><b>{counts[label] if old else "—"}</b></button>'
-        for label, tone in categories
-    )
-    rows = [
-        f'<tr data-etf-change="{e(row["status"])}"><th scope="row">{e(row["name"])}<small>{e(row["display_code"])}</small></th>'
-        f'<td>{report_badge(row["status"])}</td><td>{signed(row["delta"]/quantity_scale, "")}</td>'
-        f'<td>{signed(row["pct"])}</td><td>{format_value(row["weight"])}%'
-        f'<small aria-label="兩期權重差 {row["weight_diff"]:+.2f}%">{signed(row["weight_diff"])}</small></td></tr>'
-        for row in changes
-    ]
-    if not rows:
-        empty = f"兩期揭露的{quantity_note}相同。" if old else "當期或上一交易日持股未存齊，或揭露單位不同。"
-        rows.append(f'<tr><td class="etf-report-empty" colspan="5">{e(empty)}</td></tr>')
+    empty = f"兩期揭露的{quantity_note}相同。" if old else "當期或上一交易日持股未存齊，或揭露單位不同。"
     disclosure = f'{previous_day} → {holdings_day}' if holdings_day and previous_day else "持股揭露待更新"
-    aum = official_size if official_size is not None else nav.get("size")
-    size_label = "基金規模" if official_size is not None else "基金規模估算"
-    summary = metric(size_label, money(aum)) + metric("收盤折溢價", signed(nav.get("premium")))
-    price_note = f'收盤 {format_value(q.get("close"))} · 淨值 {format_value(nav.get("nav"))}'
+    summary = report_summary(data, code, holdings_day, previous_day, official_size=(report or {}).get("net_assets"),
+                             previous_official_size=(old or {}).get("net_assets"))
     panel("daily",
           '<section class="etf-report"><div class="etf-section-heading"><div><h3>持股異動日報</h3>'
           f'<p>{e(disclosure)}</p></div></div>{render_disclosure(audit or {}, holdings_day, previous_day, opened=True)}'
-          f'<div class="etf-report-summary">{summary}</div>'
-          f'<p class="etf-caption">{price_note}</p><div class="etf-report-counters" role="group" aria-label="篩選異動類別">{counters}</div>'
+          + summary + report_counters(changes, bool(old)) +
           '<div class="etf-section-heading etf-holdings-heading"><h3>異動明細</h3>'
           f'<span>{f"共 {len(changes)} 檔" if old else "待比對"}</span></div>'
-          '<div class="etf-report-table">' + table(("標的", "狀態", "增減" + quantity_title, "變動幅度", "目前權重"), rows) +
-          f'</div><p class="etf-caption">以投信兩期揭露的{quantity_note}比對，差異可能包含申贖或公司行動。目前權重下方的 % 為本期權重減上期權重。</p></section>')
+          + report_table(changes, bonded, empty) +
+          f'<p class="etf-caption">以投信兩期揭露的{quantity_note}比對。{REPORT_COMPARISON}</p></section>')
     if current:
         holdings_rows = sorted(current["rows"].values(), key=lambda x: (-x["weight"], x["code"]))
         allocation_html = allocation([(x["name"], x["weight"]) for x in holdings_rows], position_title)

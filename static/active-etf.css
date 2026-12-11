@@ -324,6 +324,17 @@
   color: var(--ui-muted, #536975);
 }
 #stockbot-app #app-page-content .etf-report-table :is(th,td) {padding-inline: 5px;}
+#stockbot-app #app-page-content .etf-report-table {margin-top: 9px;}
+#stockbot-app #app-page-content .etf-report-table table {table-layout: fixed; width: 100%; min-width: 0 !important;}
+#stockbot-app #app-page-content .etf-report-table :is(th,td) {
+  padding: 9px 3px !important;
+  font-size: clamp(.68rem, 2.75vw, .86rem) !important;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#stockbot-app #app-page-content .etf-report-table :is(th,td):first-child {width: 26%; text-align: left;}
+#stockbot-app #app-page-content .etf-report-table :is(th,td):nth-child(2) {width: 13%; text-align: center;}
+#stockbot-app #app-page-content .etf-report-table .etf-report-badge {border-radius: 99px; padding: 2px 4px; font-size: inherit !important;}
 
 .etf-disclosure {
   margin: 8px 0;

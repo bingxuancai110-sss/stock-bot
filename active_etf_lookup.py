@@ -79,24 +79,26 @@ def holder_list(holders, products, symbol, target, changes):
         weight = number(position.get("weight"))
         shares = number(position.get("shares"))
         fresh = day == target
-        tag = " · 近 5 日有異動" if fund in active_funds else ""
-        freshness = "當日" if fresh else day[5:].replace("-", "/") + " 揭露"
+        freshness = "" if fresh else " · " + day[5:].replace("-", "/") + " 揭露"
+        activity = '<span class="lookup-holder-activity">近 5 日有異動</span>' if fund in active_funds else ""
         ratio = min(100, max(0, 100 * (weight or 0) / scale))
         rows.append(
             f'<li data-lookup-holder data-weight="{e(weight)}" data-shares="{e(shares)}"'
             f' data-fresh="{str(fresh).lower()}" data-changed="{str(fund in active_funds).lower()}"{" hidden" if index >= 5 else ""}>'
             f'<a data-app-nav="1" href="{e(url(fund, tab="holdings", holding=symbol))}">'
             f'<span class="lookup-holder-name"><strong>{e(products[fund]["name"])}</strong>'
-            f'<small>{e(fund)} · {e(freshness + tag)}</small></span>'
-            f'<span class="lookup-holder-weight"><strong>{format_value(weight) + "%" if weight is not None else "—"}</strong>'
-            f'<small>{lots(shares)} 張</small></span>'
+            f'<small>{e(fund + freshness)}</small>{activity}</span>'
+            f'<span class="lookup-holder-shares">{lots(shares)}</span>'
+            f'<span class="lookup-holder-weight">{format_value(weight) + "%" if weight is not None else "—"}</span>'
             f'<span class="lookup-weight-track" aria-hidden="true"><i style="width:{ratio:.2f}%"></i></span></a></li>'
         )
     return (
+        '<details class="lookup-list-options"><summary>篩選與排序</summary>'
         '<div class="lookup-list-controls"><label>篩選<select data-lookup-scope><option value="all">全部揭露</option>'
         '<option value="fresh">只看當日</option><option value="changed">近 5 日有異動</option></select></label>'
         '<label>排序<select data-lookup-sort><option value="weight">持有權重</option>'
-        '<option value="shares">持有張數</option></select></label></div>'
+        '<option value="shares">持有張數</option></select></label></div></details>'
+        '<div class="lookup-holder-head" aria-hidden="true"><span>主動 ETF</span><span>張數</span><span>權重</span></div>'
         f'<ul class="lookup-holders" aria-label="持有這檔股票的 ETF">{"".join(rows)}</ul>'
         '<p data-lookup-no-holders class="etf-caption" hidden>沒有符合條件的 ETF。</p>'
         f'<button type="button" class="lookup-show-all" data-lookup-show-all aria-expanded="false"'
@@ -176,6 +178,7 @@ def render_lookup(products, histories, days, query, *, token=None):
             + (table(("ETF", "異動／張數", "期末張數／權重"), detail) if detail else "")
             + '</section>'
         )
+    active_count = len({row[0] for _, _, rows in changes for row in rows})
     result = (
         '<section class="lookup-card lookup-result"><div class="lookup-title">'
         f'<div><h3>{e(name)}</h3><span>{e(symbol)}</span></div><time datetime="{e(days[0])}">{e(days[0])}</time></div>'
@@ -184,7 +187,7 @@ def render_lookup(products, histories, days, query, *, token=None):
         f'<p class="etf-caption">當日已揭露 {current}／{len(products)} 檔 · 近期有揭露 {covered} 檔</p></section>'
         '<div class="lookup-view-switch" role="group" aria-label="反查結果">'
         f'<button type="button" data-lookup-view="holders" aria-pressed="true">持有 ETF · {len(holders)}</button>'
-        '<button type="button" data-lookup-view="changes" aria-pressed="false">近 5 日異動</button></div>'
+        f'<button type="button" data-lookup-view="changes" aria-pressed="false">近 5 日異動{f" · {active_count}" if active_count else ""}</button></div>'
         '<section class="lookup-card" data-lookup-panel="holders"><h3>持有分布</h3>'
         f'<p class="etf-caption">當日 {reported_holders} 檔 · 較早揭露 {len(holders) - reported_holders} 檔</p>'
         + holder_list(holders, products, symbol, days[0], changes)

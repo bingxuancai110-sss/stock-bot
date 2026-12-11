@@ -4,7 +4,7 @@
   display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap: 6px;
 }
 #app-page-content .etf-lookup .lookup-summary { margin: 8px 0 4px; }
-#app-page-content .etf-lookup .lookup-summary > div { padding: 7px; background: #eef4f7; border-radius: 7px; }
+#app-page-content .etf-lookup .lookup-summary > div { padding: 7px 0; border-top: 1px solid #dce6ed; }
 #app-page-content .etf-lookup .lookup-summary small { display: block !important; color: #526674; font-size: .7rem; }
 #app-page-content .etf-lookup .lookup-summary strong { display: block !important; overflow-wrap: anywhere; }
 #app-page-content .etf-lookup .lookup-view-switch { padding: 3px; background: #e8f0f4; border-radius: 9px; }
@@ -18,6 +18,8 @@ html body#stockbot-app #app-page-content .etf-lookup .lookup-view-switch button[
   border-color: #bad0de !important; background: #fff !important;
 }
 #app-page-content .etf-lookup .lookup-list-controls { margin: 4px 0 7px; }
+#app-page-content .etf-lookup .lookup-list-options { margin: 0 0 7px; }
+#app-page-content .etf-lookup .lookup-list-options > summary { padding: 7px 0; cursor: pointer; color: #294c60; font-size: .76rem; }
 #app-page-content .etf-lookup .lookup-list-controls label { min-width: 0; font-size: .71rem; color: #526674; }
 #app-page-content .etf-lookup .lookup-list-controls select {
   display: block !important; width: 100%; min-width: 0; min-height: 42px;
@@ -26,19 +28,20 @@ html body#stockbot-app #app-page-content .etf-lookup .lookup-view-switch button[
 #app-page-content .etf-lookup .lookup-holders { margin: 0 !important; padding: 0 !important; list-style: none !important; }
 #app-page-content .etf-lookup .lookup-holders > li { padding: 0 !important; margin: 0 !important; border-top: 1px solid #e0e8ed; }
 #app-page-content .etf-lookup .lookup-holders > li::before { content: none !important; }
-#app-page-content .etf-lookup .lookup-holders > li > a {
-  display: grid !important; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px;
-  align-items: start; padding: 9px 1px; text-decoration: none !important; color: #23475b !important;
+#app-page-content .etf-lookup :is(.lookup-holder-head,.lookup-holders > li > a) {
+  display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(3.8rem, 26%) minmax(3rem, 20%); gap: 2px 6px;
+  align-items: center; padding: 9px 1px; text-decoration: none !important; color: #23475b !important;
 }
+#app-page-content .etf-lookup .lookup-holder-head { color: #526674 !important; font-size: .71rem; padding: 6px 1px; }
+#app-page-content .etf-lookup .lookup-holder-head > :not(:first-child) { text-align: right; }
 #app-page-content .etf-lookup .lookup-holder-name { min-width: 0; overflow-wrap: anywhere; }
-#app-page-content .etf-lookup .lookup-holder-weight { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#app-page-content .etf-lookup .lookup-holders[data-lookup-metric="shares"] .lookup-holder-weight {
-  display: flex !important; flex-direction: column-reverse; align-items: flex-end;
+#app-page-content .etf-lookup :is(.lookup-holder-shares,.lookup-holder-weight) {
+  text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: clamp(.72rem, 3vw, .92rem);
 }
-#app-page-content .etf-lookup .lookup-holders[data-lookup-metric="shares"] .lookup-holder-weight small { font-size: .85rem; color: #23475b; font-weight: 750; }
-#app-page-content .etf-lookup .lookup-holders[data-lookup-metric="shares"] .lookup-holder-weight strong { font-size: .7rem; color: #526674; }
 #app-page-content .etf-lookup .lookup-holders :is(strong,small) { display: block !important; }
 #app-page-content .etf-lookup .lookup-holders small { margin-top: 2px; font-size: .7rem; color: #526674; }
-#app-page-content .etf-lookup .lookup-holders .lookup-weight-track { grid-column: 1 / -1; height: 4px; }
+#app-page-content .etf-lookup .lookup-holder-activity { display: inline-block; margin-top: 3px; padding: 0 4px; background: #edf4f8; color: #345a70; border-radius: 3px; font-size: .64rem; }
+#app-page-content .etf-lookup .lookup-holders .lookup-weight-track { grid-column: 3; height: 3px; }
+#app-page-content .etf-lookup .lookup-holders[data-lookup-metric="shares"] .lookup-weight-track { grid-column: 2; }
 #app-page-content .etf-lookup .lookup-show-all { width: 100%; min-height: 41px; margin-top: 8px !important; border-radius: 7px !important; }
 #app-page-content .etf-lookup :is([data-lookup-panel],[data-lookup-holder],[data-lookup-show-all],[data-lookup-no-holders])[hidden] { display: none !important; }
