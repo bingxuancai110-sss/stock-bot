@@ -28883,7 +28883,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-reports-page-3">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-reports-page-4">
 <script defer src="/static/active-etf.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
@@ -42455,7 +42455,7 @@ def cron_active_etf_holdings():
 @app.route("/web/active-etf")
 @web_login_required
 def web_active_etf(uid):
-    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_flows, render_list, render_reports
+    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, holding_flow_prices, render_detail, render_flows, render_list, render_reports
     code = str(request.args.get("code") or "").strip().upper()
     reports_view = request.args.get("view") == "reports" and not code
     flows_view = request.args.get("view") == "flows" and not code
@@ -42471,12 +42471,14 @@ def web_active_etf(uid):
     daily_view = bool(code and request.args.get("tab") == "daily")
     data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
                      refresh=not (reports_view or flows_view or daily_view), target_day=expected_day)
-    if flows_view:
-        body = render_flows(data, expected_day, _active_etf_previous_day)
-    elif reports_view:
+    if flows_view or reports_view:
         products = data.get("products") or {}
+        if flows_view:
+            products = {symbol: item for symbol, item in products.items() if item.get("kind") == "台股"}
         audit = _active_etf_disclosure_audit(products, holdings_day, previous_day, include_positions=True) if products else {}
-        body = render_reports(products, audit, holdings_day, previous_day)
+        prices = holding_flow_prices(_load_shared_data_snapshot, holdings_day)
+        body = (render_flows(products, audit, prices, holdings_day, previous_day) if flows_view
+                else render_reports(products, audit, holdings_day, previous_day, prices))
     elif not data.get("products") or (code and code not in data["products"]):
         body = ('<section class="active-etf"><p>目前找不到這份官方資料。</p>'
                 '<a data-app-nav="1" href="/web/active-etf?refresh=1">重新讀取商品清單 ›</a></section>')
