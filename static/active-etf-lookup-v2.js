@@ -98,17 +98,35 @@
     const entries=[];
     for(const row of days) {
       if(dateSelector.value && row.day!==dateSelector.value) continue;
-      if(row.blocked && !fund && (!kind || kind==='資料異常') && !strength) entries.push([row.day,'—','資料異常','暫停比較']);
+      if(row.blocked && !fund && (!kind || kind==='資料異常') && !strength) entries.push({day:row.day,label:'資料異常',value:'暫停比較'});
       for(const [code,change] of Object.entries(row.changes)) {
         if((fund && code!==fund) || Math.abs(change.raw)<strength) continue;
         const labels=[change.raw && change.status,change.weight && '配置變動',change.unitChange && '受益權單位變動'].filter(Boolean);
         const event=kind ? (labels.includes(kind)?kind:null) : labels[0];
-        if(event) entries.push([row.day,code,event,lots(change.raw)]);
+        if(event) {
+          const delta=event==='配置變動'?change.weight:event==='受益權單位變動'?change.unitChange:change.raw;
+          const value=event==='配置變動'?number(delta)+' 個百分點':event==='受益權單位變動'?number(delta)+' 單位':lots(delta);
+          entries.push({day:row.day,code,label:event,value,delta});
+        }
       }
     }
-    root.querySelector('[data-etf-event-list]').replaceChildren(...(entries.length?entries.slice(0,24).map(entry=>{
-      const item=node('li',''); item.append(...entry.map(value=>node('span',value)));return item;
-    }):[node('p','沒有符合條件的可比事件。')]));
+    const groups=[];
+    for(const entry of entries.slice(0,24)) {
+      let group=groups.at(-1);
+      if(group?.dateTime!==entry.day) {
+        group=node('li',''); group.dateTime=entry.day;
+        const heading=node('time',entry.day.slice(5).replace('-','/')); heading.dateTime=entry.day;
+        group.append(heading,node('ul','','lookup-event-rows')); groups.push(group);
+      }
+      const row=node('li','','lookup-event-row');
+      const fund=node('span','','lookup-event-fund');
+      fund.append(node('strong',state.funds[entry.code] || '行情資料'),node('small',entry.code || ''));
+      const label=node('span',entry.label,'lookup-event-tag '+tone(entry.delta));
+      row.append(fund,label,node('b',entry.value,'lookup-event-value '+tone(entry.delta)));
+      group.lastElementChild.append(row);
+    }
+    if(!groups.length) groups.push(node('li','沒有符合條件的可比事件。','lookup-event-empty'));
+    root.querySelector('[data-etf-event-list]').replaceChildren(...groups);
   }
 
   function dayDetail(root, state) {
@@ -120,10 +138,12 @@
     detail.append(node('p', (row.blocked ? '疑似公司行動，暫停比較 · ' : '')
       + row.compared + ' 檔可比 · 當日揭露 ' + row.disclosed + ' 檔 · 收盤 '
       + number(row.close) + ' · 持有合計 ' + number(row.total == null ? null : row.total / 1000) + ' 張'));
-    const changed = Object.entries(row.changes).filter(([fund, item]) => (!state.fund || fund===state.fund) && item[key(state)] !== 0)
+    const changed = Object.entries(row.changes).filter(([fund, item]) => (!state.fund || fund===state.fund) && item[key(state)] != null && item[key(state)] !== 0)
       .sort((a, b) => Math.abs(b[1][key(state)] || 0) - Math.abs(a[1][key(state)] || 0));
     if (!changed.length) {
+      const comparableValues=Object.entries(row.changes).some(([fund,item])=>(!state.fund||fund===state.fund)&&item[key(state)]!=null);
       const message=state.fund && !row.changes[state.fund] ? '指定 ETF 當日不可比。' :
+        row.compared && !comparableValues ? '所選口徑的資料不足。' :
         row.compared ? '可比 ETF 無異動。' : '當日沒有可用比較。';
       detail.append(node('p', message));
     } else {
@@ -137,8 +157,12 @@
       detail.append(list);
     }
     root.querySelector('[data-v2-heat-detail]').replaceChildren(...[...detail.children].map(item => item.cloneNode(true)));
-    root.querySelectorAll('[data-v2-day]').forEach(button =>
-      button.setAttribute('aria-pressed', String(Number(button.dataset.v2Day) === state.selected)));
+    root.querySelectorAll('[data-v2-day]').forEach(button => {
+      const sameDay=Number(button.dataset.v2Day)===state.selected;
+      const fund=button.dataset.etfHeatFund;
+      button.setAttribute('aria-pressed',String(sameDay && (!fund || fund===state.fund)));
+      if(fund) button.classList.toggle('heat-active-day',sameDay);
+    });
     const evidence=Object.values(row.changes).filter(item=>item.adjusted!=null);
     const adjusted=sum(evidence.map(item=>item.adjusted));
     const signal=evidence.length < 2 || row.pct == null ? '資料不足' : !adjusted || !row.pct ? '無方向訊號' :
@@ -193,18 +217,27 @@
       button.disabled = disabled;
       nav.append(button);
     }
-    heat.replaceChildren(nav, node('p', '紅：增持 · 綠：減持 · 灰：不可比 · 0：無變動', 'etf-caption'));
+    const legend=node('p','紅 增持 · 綠 減持 · 斜線 不可比 · 0 無變動','lookup-heat-legend');
+    heat.replaceChildren(legend);
+    if(daily.length>n) heat.append(nav);
     const table = node('table', '');
     const header = table.createTHead().insertRow();
-    for (const label of ['主動 ETF', ...period.map(row=>row.day.slice(5))]) {
-      const heading = node('th', label);
+    const fundHeading=node('th','主動 ETF');
+    fundHeading.scope='col';header.append(fundHeading);
+    for (const row of period) {
+      const heading = node('th', '');
       heading.scope = 'col';
+      const button=node('button',row.day.slice(5).replace('-','/'),'lookup-heat-date');
+      button.type='button';button.dataset.v2Day=daily.indexOf(row);
+      button.setAttribute('aria-label','查看 '+row.day+' 全部 ETF');
+      heading.append(button);
       header.append(heading);
     }
     const body = table.createTBody();
     for (const fund of funds) {
       const row = body.insertRow();
-      const label = node('th', state.funds[fund]);
+      const label = node('th', '');
+      label.append(node('strong',fund),node('small',state.funds[fund]));
       label.scope = 'row'; row.append(label);
       for (const day of period) {
         const value = day.deltas[fund];
@@ -216,7 +249,12 @@
         row.insertCell().append(button);
       }
     }
-    heat.append(funds.length ? table : node('p', '這段期間沒有可比的持股異動。'));
+    const viewport=node('div','','lookup-heat-scroll');
+    viewport.setAttribute('tabindex','0');
+    viewport.setAttribute('role','region');
+    viewport.setAttribute('aria-label','持股異動矩陣，可橫向滑動');
+    viewport.append(table);
+    heat.append(funds.length ? viewport : node('p', '這段期間沒有可比的持股異動。'));
     dayDetail(root, state);
     timeline(root,state);
   }

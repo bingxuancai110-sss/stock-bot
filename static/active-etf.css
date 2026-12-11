@@ -1199,3 +1199,40 @@ html body#stockbot-app #app-page-content .etf-lookup-v2 [data-v2-heat] button.mi
 #app-page-content .etf-chart-controls label {white-space:nowrap; max-width:100%;}
 #app-page-content .etf-chart-controls label > select {width:auto!important; min-width:0!important; max-width:100%; flex:0 1 auto;}
 #app-page-content .etf-chart-controls label > input[type="checkbox"] {inline-size:18px!important;block-size:18px!important;min-width:18px!important;min-height:18px!important;}
+/* ETF routes share an inset; prevent wide controls from expanding Safari's layout viewport. */
+html body#stockbot-app[data-app-view="active_etf"] #app-page-content {min-inline-size:0!important;max-inline-size:100%!important;}
+#app-page-content .active-etf {min-inline-size:0;max-inline-size:100%;margin-inline:auto;box-sizing:border-box;}
+#app-page-content .active-etf :is(.etf-radar-tools,.signal-card,.etf-inline-report,.etf2-card,.lookup-card) {min-inline-size:0;}
+#app-page-content .active-etf :is(.etf-radar-tools,.etf-chart-controls,.lookup-search,.etf-flow-filters,.lookup-section-title) :is(select,input:not([type="checkbox"])) {
+  max-inline-size:100%; min-inline-size:0;
+}
+@media(max-width:600px) {
+  html body#stockbot-app #app-page-content .active-etf :is(input[type="search"],select) {
+    font-size:16px!important; min-height:44px!important;
+  }
+}
+html body#stockbot-app #app-page-content .etf-radar .etf-radar-report-link,
+html body#stockbot-app #app-page-content .etf-radar .etf-radar-report-link :is(span,strong) {
+  color:#ebf5ff!important;-webkit-text-fill-color:#ebf5ff!important;
+}
+#app-page-content .etf-radar .etf-radar-report-link {min-height:44px;}
+#app-page-content .etf-radar .etf2-card {margin-block:0;}
+#app-page-content .etf2-market-heatmap {height:clamp(176px,51vw,244px);overflow:hidden;border-radius:11px;}
+html body#stockbot-app #app-page-content .etf2-market-heatmap :is(button,span) {
+  display:flex!important; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+  font-variant-numeric:tabular-nums;
+}
+html body#stockbot-app #app-page-content .etf2-market-heatmap :is(button,span) :is(strong,small) {
+  display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:inherit!important;-webkit-text-fill-color:inherit!important;
+}
+html body#stockbot-app #app-page-content .etf2-market-heatmap .etf2-other {
+  background:var(--etf-grid)!important;color:var(--etf-text)!important;-webkit-text-fill-color:var(--etf-text)!important;
+}
+#app-page-content .etf2-market-heatmap strong {font-size:clamp(.7rem,3.2vw,1rem);}
+#app-page-content .etf2-market-heatmap small {font-size:.68rem;}
+#app-page-content .etf2 [data-etf-heat-picker] select {width:100%; margin:0;}
+#app-page-content .etf2 [data-etf-market-selection]:not(:empty) {padding:9px 10px;border:1px solid var(--etf-grid);border-radius:9px;}
+#app-page-content .etf2 [data-etf-industry-bars] button > span {min-inline-size:0;overflow-wrap:anywhere;}
+#app-page-content .etf-report-index .etf-inline-report {padding-inline:clamp(8px,2vw,13px);}
+html body#stockbot-app #app-page-content .etf-report-table :is(th,td):not(:first-child) {font-variant-numeric:tabular-nums;}

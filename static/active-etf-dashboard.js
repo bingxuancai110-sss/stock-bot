@@ -7,18 +7,18 @@
   const trendRequests=new WeakMap();
   let signalsReturn;
 
-  function boxes(items, x, y, w, h, place) {
+  function boxes(items, x, y, w, h, aspect, place) {
     if (items.length === 1) { place(items[0], x,y,w,h); return; }
     const total = items.reduce((sum,item)=>sum+item.weight,0);
     let split=1, sum=items[0].weight;
     while (split < items.length-1 && sum+items[split].weight/2 < total/2) sum+=items[split++].weight;
     const size=sum/total;
-    if (w >= h * 1.4) {
-      boxes(items.slice(0,split),x,y,w*size,h,place);
-      boxes(items.slice(split),x+w*size,y,w*(1-size),h,place);
+    if (w * aspect >= h) {
+      boxes(items.slice(0,split),x,y,w*size,h,aspect,place);
+      boxes(items.slice(split),x+w*size,y,w*(1-size),h,aspect,place);
     } else {
-      boxes(items.slice(0,split),x,y,w,h*size,place);
-      boxes(items.slice(split),x,y+h*size,w,h*(1-size),place);
+      boxes(items.slice(0,split),x,y,w,h*size,aspect,place);
+      boxes(items.slice(split),x,y+h*size,w,h*(1-size),aspect,place);
     }
   }
 
@@ -44,13 +44,22 @@
     picker.addEventListener('change',()=>{const row=values.find(item=>item.code===picker.value); if(row)inspect(row);});
     root.querySelector('[data-etf-heat-picker]').replaceChildren(picker);
     const scale=Math.max(1,...values.map(row=>Math.abs(row[metric]||0)));
-    boxes(values,0,0,100,100,(row,x,y,w,h)=>{
+    const total=values.reduce((sum,row)=>sum+row.weight,0);
+    const major=values.filter((row,index)=>index<3 || (index<10 && row.weight>=total*.025));
+    const minor=values.slice(major.length);
+    const grouped=minor.length?[...major,{weight:minor.reduce((sum,row)=>sum+row.weight,0), count:minor.length}]:major;
+    boxes(grouped,0,0,100,100,tiles.clientWidth/Math.max(1,tiles.clientHeight),(row,x,y,w,h)=>{
       const pct=row[metric];
-      const clickable=w*tiles.clientWidth>=4400 && h*tiles.clientHeight>=4400;
-      const block=node(clickable?'button':'span', clickable?row.code+' '+percent(pct):'');
+      const clickable=!row.count && w*tiles.clientWidth>=4400 && h*tiles.clientHeight>=4400;
+      const block=node(clickable?'button':'span','');
+      if(row.count) block.append(node('small','其他 '+row.count+' 檔'));
+      else if(clickable) {
+        block.append(node('small',row.code),node('strong',percent(pct)));
+        if(w*tiles.clientWidth>=11500 && h*tiles.clientHeight>=6700) block.append(node('small',row.name));
+      }
       if(clickable)block.type='button'; else block.setAttribute('aria-hidden','true');
-      block.className=pct==null ? 'etf2-missing' : pct>0 ? 'up' : pct<0 ? 'down' : 'flat';
-      block.setAttribute('aria-label',row.code+' '+row.name+' '+percent(pct));
+      block.className=row.count?'etf2-other':pct==null ? 'etf2-missing' : pct>0 ? 'up' : pct<0 ? 'down' : 'flat';
+      if(clickable) block.setAttribute('aria-label',row.code+' '+row.name+' '+percent(pct));
       block.style.cssText='left:'+x+'%;top:'+y+'%;width:'+w+'%;height:'+h+'%;--intensity:'+Math.round(36+64*Math.abs(pct||0)/scale)+'%';
       if(clickable)block.addEventListener('click',()=>inspect(row));
       tiles.append(block);

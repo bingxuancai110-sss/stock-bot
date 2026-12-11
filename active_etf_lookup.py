@@ -222,7 +222,7 @@ def render_lookup(products, histories, days, query, *, names=None, quotes=None, 
                '<details class="lookup-favorites-list"><summary>我的收藏</summary>'
                f'<div class="lookup-shortcuts" aria-label="自選股">{shortcuts}</div></details>'
                '<div class="lookup-feedback" role="status"></div><div class="lookup-results" data-etf-lookup-results>' + STYLE)
-    end = '</div><script src="/static/active-etf-lookup-v2.js?v=2" defer></script></section>'
+    end = '</div><script src="/static/active-etf-lookup-v2.js?v=3" defer></script></section>'
     if not query:
         return opening + '<p class="etf-caption">輸入個股代號或名稱開始查詢。</p>' + end
     matches = lookup_matches(names, query)
@@ -259,23 +259,25 @@ def render_lookup(products, histories, days, query, *, names=None, quotes=None, 
             '<div data-v2-day-detail class="lookup-day-detail" aria-live="polite"></div>')
     compare_note = '<p class="etf-caption">只比較連續兩期有效揭露。灰色為不可比，股數變動可能包含申贖。遇到價格或股本疑似重設的日期會排除。</p>'
     plot = ('<section class="lookup-card"><h3>股價與 ETF 持有張數</h3><p class="etf-caption">'
-            '藍線：正式收盤（元） · 紅線：當日揭露合計（張）。兩線獨立刻度，揭露家數變動會影響合計。</p>'
+            '藍線為正式收盤價，綠線為 ETF 持有張數。兩線各有刻度，揭露家數變動會影響持有合計。</p>'
             '<div class="etf-chart-controls"><label>走勢 <select data-etf-plot><option value="absolute">原始值</option><option value="indexed">期初 100</option><option value="cohort">固定可比 ETF</option><option value="cumulative">累計規模調整後異動</option></select></label>'
             '<label><input type="checkbox" data-etf-series="close" checked>股價</label><label><input type="checkbox" data-etf-series="total" checked>持有</label>'
             '<button type="button" data-etf-fullscreen>全螢幕</button></div>'
             '<canvas class="lookup-trend" data-v2-trend aria-label="股價和持股雙軸走勢"></canvas><p data-etf-divergence class="etf-caption"></p></section>')
     tracking = ('<section class="lookup-card"><h3>ETF 持股異動熱力圖</h3><p class="etf-caption">點日期查看各 ETF 的揭露異動。</p>'
-                '<label class="etf-chart-controls"><input type="checkbox" data-etf-changed>只顯示有異動 ETF</label><div data-v2-heat aria-label="ETF 持股異動熱力圖"></div>'
+                '<label class="lookup-toggle"><span>只顯示有異動 ETF</span><input type="checkbox" role="switch" data-etf-changed></label>'
+                '<div data-v2-heat aria-label="ETF 持股異動熱力圖"></div>'
                 '<div data-v2-heat-detail class="lookup-day-detail" aria-live="polite"></div></section>')
     options = ''.join(f'<option value="{e(code)}">{e(code)} {e(products[code]["name"])}</option>'
                       for code in sorted(histories))
-    events = ('<section class="lookup-card"><h3>異動事件時間軸</h3><div class="etf-chart-controls">'
+    events = ('<section class="lookup-card lookup-events"><h3>異動事件時間軸</h3>'
+              '<details class="lookup-event-filters"><summary>篩選事件</summary><div class="etf-chart-controls">'
               f'<label>ETF <select data-etf-event-fund><option value="">全部</option>{options}</select></label>'
               '<label>事件 <select data-etf-event-kind><option value="">全部</option><option>新增</option><option>增持</option>'
               '<option>減持</option><option>完全退出</option><option>配置變動</option><option>受益權單位變動</option><option>資料異常</option></select></label>'
               '<label>日期 <select data-etf-event-date></select></label><label>至少 <select data-etf-event-strength><option value="0">不限</option>'
-              '<option value="10000">10 張</option><option value="100000">100 張</option></select></label></div>'
-              '<ul data-etf-event-list class="lookup-ledger"></ul></section>')
+              '<option value="10000">10 張</option><option value="100000">100 張</option></select></label></div></details>'
+              '<ol data-etf-event-list class="lookup-event-days"></ol></section>')
     encoded = e(json.dumps(dict(daily=daily, funds={code: p["name"] for code, p in products.items()},
                                 holders=[row["code"] for row in holders]),
                            ensure_ascii=False, separators=(",", ":")))
