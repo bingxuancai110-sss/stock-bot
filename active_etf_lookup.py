@@ -1,8 +1,17 @@
 """Reverse lookup from saved issuer disclosures."""
 
+from pathlib import Path
 from urllib.parse import urlencode
 
 from active_etf_tracker import e, format_value, number, report_badge, signed, table, url
+
+
+# A lookup can replace only the result inside an already-open app shell.
+LOOKUP_RESULT_STYLE = (
+    '<style>'
+    + Path(__file__).with_name('static').joinpath('active-etf-lookup-results.css').read_text(encoding='utf-8')
+    + '</style>'
+)
 
 
 def lookup_url(query):
@@ -184,4 +193,4 @@ def render_lookup(products, histories, days, query, *, token=None):
         + '<p class="etf-caption">點日期看明細。僅計入有前後兩期揭露的 ETF。</p>'
         + "".join(day_groups) + '</section>'
     )
-    return opening + result + '</div></section>'
+    return opening + LOOKUP_RESULT_STYLE + result + '</div></section>'
