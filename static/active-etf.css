@@ -902,3 +902,110 @@ html body#stockbot-app #app-page-content .etf-signals .signal-date-strip > butto
 #app-page-content .etf-lookup .lookup-day > summary > span { font-size: .78rem; color: #526674; margin-right: 16px; }
 #app-page-content .etf-lookup .lookup-matches { padding: 0; margin: 0; list-style: none; }
 #app-page-content .etf-lookup .lookup-matches a { min-height: 44px; padding: 5px 8px; border-bottom: 1px solid #dde6eb; text-decoration: none; }
+
+#app-page-content .etf-radar { display: grid !important; gap: 12px; }
+#app-page-content .etf-radar .etf-radar-overview {
+  background: #edf4f8;
+  border: 1px solid #c9dce5;
+  border-radius: 16px;
+  padding: clamp(13px, 4vw, 22px);
+}
+#app-page-content .etf-radar .etf-radar-overview > header,
+#app-page-content .etf-radar .etf-radar-report-link {
+  display: flex !important;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+#app-page-content .etf-radar .etf-radar-overview > header { min-height: 0 !important; padding: 0 !important; margin: 0 !important; }
+#app-page-content .etf-radar .etf-radar-overview h2 { margin: 0; font-size: clamp(1.3rem, 5.2vw, 1.8rem); }
+#app-page-content .etf-radar .etf-radar-overview time { font-size: .75rem; color: #526674; }
+#app-page-content .etf-radar .etf-radar-breadth {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+#app-page-content .etf-radar .etf-radar-breadth > div {
+  padding: 8px;
+  background: rgba(255,255,255,.72);
+  border-radius: 8px;
+}
+#app-page-content .etf-radar .etf-radar-breadth small { display: block !important; font-size: .72rem; color: #526674; }
+#app-page-content .etf-radar .etf-radar-breadth b { display: block !important; font-size: 1.16rem !important; }
+#app-page-content .etf-radar .etf-radar-report-link {
+  color: #245875 !important;
+  text-decoration: none !important;
+  border-top: 1px solid #c9dce5;
+  padding-top: 9px;
+  margin-top: 10px;
+  min-height: 38px;
+  font-size: .8rem;
+}
+#app-page-content .etf-radar .etf-radar-tools { display: grid !important; gap: 6px; }
+#app-page-content .etf-radar .etf-radar-filters {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 6px;
+}
+#app-page-content .etf-radar .etf-radar-filters :is(label,select) { min-width: 0; width: 100%; }
+#app-page-content .etf-radar .etf-radar-filters :is(select,button) {
+  min-height: 44px;
+  padding: 4px 7px !important;
+  font-size: .78rem !important;
+  white-space: nowrap;
+}
+#app-page-content .etf-radar .etf-radar-results { background: #fff; border: 1px solid #d8e3e8; border-radius: 14px; min-width: 0; }
+#app-page-content .etf-radar :is(.etf-radar-columns,.etf-radar-row) {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, .88fr) minmax(0, 1fr) !important;
+  column-gap: 7px;
+}
+#app-page-content .etf-radar .etf-radar-columns {
+  border-radius: 13px 13px 0 0;
+  background: #edf3f7;
+  padding: 9px 10px;
+  font-size: clamp(.64rem, 2.6vw, .77rem) !important;
+  font-weight: 750;
+  color: #45606f;
+}
+#app-page-content .etf-radar .etf-radar-columns small { font-size: .68rem; }
+#app-page-content .etf-radar .etf-radar-columns > span:not(:first-child) { text-align: right; }
+#app-page-content .etf-radar ul.etf-radar-list { padding: 0 !important; margin: 0 !important; list-style: none !important; }
+#app-page-content .etf-radar .etf-radar-list > li { border-top: 1px solid #dde6eb; margin: 0 !important; }
+#app-page-content .etf-radar .etf-radar-list > li[hidden] { display: none !important; }
+#app-page-content .etf-radar .etf-radar-list > li::before { content: none !important; }
+#app-page-content .etf-radar .etf-radar-row {
+  padding: 10px 10px 3px !important;
+  color: #1b3440 !important;
+  text-decoration: none !important;
+  align-items: start;
+}
+#app-page-content .etf-radar .etf-radar-row :is(.etf-radar-fund,.etf-radar-number) { min-width: 0; }
+#app-page-content .etf-radar .etf-radar-row :is(strong,small) { display: block !important; }
+#app-page-content .etf-radar .etf-radar-fund strong { font-size: .85rem !important; overflow-wrap: anywhere; }
+#app-page-content .etf-radar .etf-radar-row small { margin-top: 3px; font-size: .69rem !important; color: #526674; }
+#app-page-content .etf-radar .etf-radar-number { text-align: right; font-size: .81rem; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#app-page-content .etf-radar .etf-radar-meta {
+  grid-column: 1 / -1;
+  display: flex !important;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 5px 0 3px;
+  font-size: .69rem !important;
+  color: #526674;
+}
+#app-page-content .etf-radar .etf-radar-list .etf-disclosure {
+  margin: 0 10px 9px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#app-page-content .etf-radar .etf-radar-list .etf-disclosure > summary {
+  background: transparent !important;
+  padding: 5px 16px 4px 0 !important;
+  font-size: .71rem !important;
+  color: #526674 !important;
+}

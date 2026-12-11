@@ -26,6 +26,8 @@
       row.parentNode.append(row);
     }
     root.querySelector('[data-etf-empty]').hidden = shown > 0;
+    const count = root.querySelector('[data-etf-result-count]');
+    if (count) count.textContent = `${shown} 檔`;
   }
   document.addEventListener('input', event => {
     if (event.target.matches('[data-etf-search]')) filter(rootFor(event.target));

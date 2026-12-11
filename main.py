@@ -27102,13 +27102,14 @@ def render_page(title, body, nav_active=None, user_name=None):
     radar_link = radar_link.replace('aria-label="主動式 ETF"', 'aria-label="ETF雷達"')
     reports_link = nav_link("/web/active-etf?view=reports", "操作日報", "etf_reports", "M6 3h9l3 3v15H6zM9 10h6m-6 4h6m-6 4h4")
     flows_link = nav_link("/web/active-etf?view=flows", "今日訊號", "etf_flows", "M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4")
+    lookup_link = nav_link("/web/active-etf?view=lookup", "個股反查", "etf_lookup", "M10.8 18a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4zM16 16l5 5")
     bottom_nav = ('<nav class="app-bottom-nav" data-etf-nav aria-label="'
                   + ("主動式 ETF 導覽" if in_etf else "主要導覽") + '">'
                   + '<div class="bottom-inner" data-etf-nav-group="main"' + (hidden_group if in_etf else "") + '>'
                   + "".join(nav_link(href, label, key, icon) for href, label, key, icon in nav_items)
                   + nav_link("/web/more", "更多", "more", "M5 5h14M5 12h14M5 19h14")
                   + surface + '</div><div class="bottom-inner" data-etf-nav-group="etf"' + ("" if in_etf else hidden_group) + '>'
-                  + return_link + radar_link + reports_link + flows_link + surface + '</div></nav>')
+                  + return_link + radar_link + reports_link + flows_link + lookup_link + surface + '</div></nav>')
 
     # LINE WebView 偶爾不保留 cookie；導覽列也必須帶著有效 token，不能只有內容區帶。
     nav = preserve_web_token(nav)
@@ -28878,13 +28879,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261206-3"></script>
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
-<link rel="stylesheet" href="/static/active-etf-nav.css?v=4">
-<script defer src="/static/active-etf-nav.js?v=5"></script>
+<link rel="stylesheet" href="/static/active-etf-nav.css?v=5">
+<script defer src="/static/active-etf-nav.js?v=6"></script>
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-8">
-<script defer src="/static/active-etf.js?v=6"></script>
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-9">
+<script defer src="/static/active-etf.js?v=7"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
