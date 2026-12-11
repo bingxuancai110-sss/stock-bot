@@ -42849,12 +42849,18 @@ def web_active_etf(uid):
         distribution = (((distribution_snapshot or {}).get("payload") or
                          _etf_distribution_cache.get("data") or {}).get(code))
         industries = get_industry_map() if holdings and data["products"][code].get("kind") == "台股" else {}
-        audit = _active_etf_disclosure_audit([code], holdings_day, previous_day)
+        report_day = holdings_day
+        if holdings and holdings[-1]["day"] < holdings_day:
+            report_day = holdings[-1]["day"]
+        report_previous = previous_day if report_day == holdings_day else _active_etf_previous_day(report_day)
+        audit = _active_etf_disclosure_audit([code], report_day, report_previous)
         body = render_detail(code, data, holdings, distribution, now.date(),
                              industry=lambda symbol: industry_name(industries[symbol]) if symbol in industries else None,
-                             holdings_day=holdings_day, previous_day=previous_day, audit=audit.get(code),
+                             holdings_day=report_day, previous_day=report_previous, audit=audit.get(code),
                              initial_tab=request.args.get("tab", "overview"))
     else:
+        if snapshot_refresh:
+            _queue_active_etf_close_retry(now)
         if not sync and not preload_view and not snapshot_refresh:
             run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: _refresh_active_etf_after_close(missing_only=True))
         audit = _active_etf_disclosure_audit(data["products"], holdings_day, previous_day)

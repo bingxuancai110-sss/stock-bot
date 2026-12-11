@@ -126,3 +126,26 @@ def available_metric_when_units_missing(before, after, first, current):
 
     change = comparable_change(before, after, "3443", first, current, 1000, None)
     return change["raw"] == 2000 and change["adjusted"] is None and change["adjustedAmount"] is None
+
+
+def test_official_nav_stays_available_without_matching_close(monkeypatch):
+    from datetime import datetime
+    import active_etf_tracker as tracker
+
+    day, prior = "2026-12-11", "2026-12-10"
+    listings = {"00981A": {"market": "上市"}, "00998A": {"market": "上櫃"}}
+    closing = {code: {"day": day, "close": 20} for code in listings}
+    monkeypatch.setattr(tracker, "read_catalog", lambda today: {"00981A": listings["00981A"]})
+    monkeypatch.setattr(tracker, "read_tpex_catalog", lambda today: {"00998A": listings["00998A"]})
+    monkeypatch.setattr(tracker, "saved_market_quotes", lambda reader, market, basis:
+                        {code: closing[code] for code, item in listings.items() if item["market"] == ("上市" if market == "twse" else "上櫃")})
+    monkeypatch.setattr(tracker, "read_nav", lambda now: {code: {"day": day, "nav": 99} for code in listings})
+    monkeypatch.setattr(tracker, "read_sitca_nav", lambda today, products: {
+        ("00981A", day): {"day": day, "nav": 19, "source": tracker.SITCA_NAV},
+        ("00998A", prior): {"day": prior, "nav": 18, "source": tracker.SITCA_NAV},
+    })
+    result = tracker.refresh_dashboard(datetime.fromisoformat(day), lambda key: None, lambda *args, **kw: False, day)
+    assert len(result["products"]) == 2
+    assert result["published_nav"]["00998A"]["day"] == prior
+    assert "00998A" not in result["history"]
+    assert result["history"]["00981A"][0]["nav"] == 19

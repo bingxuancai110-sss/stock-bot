@@ -1,5 +1,6 @@
 """Public active ETF disclosures. Keep quote dates and issuer disclosure dates separate."""
 from datetime import date, datetime, timedelta
+import csv
 from html import escape, unescape
 from math import isfinite
 import json
@@ -11,6 +12,8 @@ from urllib.parse import urlencode
 import requests
 
 CATALOG = "https://openapi.twse.com.tw/v1/opendata/t187ap47_L"
+TPEX_CATALOG = "https://info.tpex.org.tw/api/etfFilter"
+SITCA_NAV = "https://www.sitca.org.tw/MemberK0000/F/03/nav.csv"
 TWSE_QUOTES = "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"
 TWSE_DATED_QUOTES = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
 TPEX_QUOTES = "https://www.tpex.org.tw/www/zh-tw/afterTrading/otc"
@@ -74,6 +77,37 @@ def read_catalog(today):
                         "kind": "債券" if code.endswith("D") else "海外股票" if "國外" in kind
                         or row.get("是否包含國外成分股") == "是" else "台股",
                         "listed": listed, "manager": row.get("基金經理人")}
+    return result
+
+
+def read_tpex_catalog(today):
+    result = {}
+    for row in fetch(TPEX_CATALOG).json()["data"]:
+        code = str(row.get("stockNo") or "").strip()
+        name = str(row.get("stockName") or "").strip()
+        listed = day_text(row.get("listingDate"))
+        if not ACTIVE_CODE.fullmatch(code) or not name.startswith("主動") or not listed or listed > today:
+            continue
+        kind = "債券" if code.endswith("D") else "海外股票" if code in {"00411A", "00998A"} else "未分類"
+        result[code] = dict(code=code, name=name, market="上櫃", kind=kind, listed=listed)
+    return result
+
+
+def read_sitca_nav(today, products):
+    response = fetch(SITCA_NAV)
+    try:
+        data = response.content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        data = response.content.decode("cp950")
+    reader = csv.DictReader(data.splitlines())
+    if not {"日期", "基金淨值", "幣別", "受益憑證代號"}.issubset(reader.fieldnames or []):
+        raise ValueError("SITCA daily NAV columns changed")
+    result = {}
+    for row in reader:
+        code = (row.get("受益憑證代號") or "").strip()
+        day, nav = day_text(row.get("日期")), number(row.get("基金淨值"))
+        if code in products and (row.get("幣別") or "").strip() == "TWD" and day and day <= today and nav and nav > 0:
+            result[code, day] = {"day": day, "nav": nav, "source": SITCA_NAV}
     return result
 
 
@@ -198,6 +232,7 @@ def save_points(history, items, limit):
 def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
     old = (read_snapshot(KEY) or {}).get("payload") or {}
     catalog = get_source(lambda: read_catalog(now.date().isoformat()), {}, "基金主檔")
+    otc_catalog = get_source(lambda: read_tpex_catalog(now.date().isoformat()), {}, "上櫃基金主檔")
     twse = {}
     if target_day:
         twse = get_source(lambda: saved_market_quotes(read_snapshot, "twse", target_day), {}, "上市收盤快照")
@@ -217,6 +252,9 @@ def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
     if catalog:
         products = {code: p for code, p in products.items() if p["market"] != "上市"}
     products.update(catalog)
+    if otc_catalog:
+        products = {code: p for code, p in products.items() if p["market"] != "上櫃"}
+        products.update(otc_catalog)
     old_quotes = old.get("quotes", {})
     latest = {code: q for code, q in old_quotes.items() if code in products}
     for code, row in quotes.items():
@@ -227,18 +265,33 @@ def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
             latest[code] = row
     close_day = max((row["day"] for row in latest.values()), default="")
     history = dict(old.get("history", {}))
+    published_nav = {code: point for code, point in (old.get("published_nav") or {}).items() if code in products}
+    nav_points = {(code, point["day"]): point for code, point in nav.items() if code in products}
+    official_nav = get_source(lambda: read_sitca_nav(now.date().isoformat(), products), {}, "公會正式淨值")
+    official_codes = {code for code, _ in official_nav} | {code for code, point in published_nav.items() if point.get("source") == SITCA_NAV}
+    nav_points = {key: point for key, point in nav_points.items() if key[0] not in official_codes or key in official_nav}
+    for key, point in official_nav.items():
+        nav_points[key] = {**nav_points.get(key, {}), **point}
     paired = {}
-    for code, values in nav.items():
+    for (code, day), values in sorted(nav_points.items()):
+        previous = published_nav.get(code, {})
+        if previous.get("day") == day:
+            values = ({**values, **previous} if previous.get("source") == SITCA_NAV and values.get("source") != SITCA_NAV
+                      else {**previous, **values})
+        if values.get("units"):
+            values = {**values, "size": values["units"] * values["nav"]}
+        if day >= published_nav.get(code, {}).get("day", ""):
+            published_nav[code] = values
         quote = latest.get(code)
-        if quote and quote["day"] == values["day"]:
+        if quote and quote["day"] == day:
             paired[code] = dict(values, close=quote["close"],
                                 premium=(quote["close"] / values["nav"] - 1) * 100)
     save_points(history, paired, 90)
-    result = {"products": products, "quotes": latest, "history": history,
+    result = {"products": products, "quotes": latest, "history": history, "published_nav": published_nav,
               "close_day": close_day, "catalog_day": now.date().isoformat() if catalog else old.get("catalog_day")}
     if products and result != old:
         saved = write_snapshot(KEY, result, data_date=close_day or now.date(),
-                               source_meta={"catalog": CATALOG, "quotes": [TWSE_DATED_QUOTES, TWSE_QUOTES, TPEX_QUOTES], "nav": NAV})
+                               source_meta={"catalog": [CATALOG, TPEX_CATALOG], "quotes": [TWSE_DATED_QUOTES, TWSE_QUOTES, TPEX_QUOTES], "nav": [SITCA_NAV, NAV]})
         if saved and close_day:
             count = sum(q["day"] == close_day for q in latest.values())
             print(f"主動 ETF 行情快照 {close_day} 有效 {count}/{len(products)} 檔", flush=True)
@@ -404,6 +457,7 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
     quotes = data.get("quotes") or {}
     products = data.get("products") or {}
     history = data.get("history") or {}
+    published = data.get("published_nav") or {}
     close_day = data.get("close_day")
     disclosures = disclosures or {}
     performance_days = performance_days or {}
@@ -441,7 +495,8 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
             f'<strong>{e(name)}</strong><small>{e(code)} · {e(" · ".join(filter(None, meta)))}</small></div>'
             f'<div class="etf-radar-number"><span>{format_value(q.get("close"))}</span><small>{signed(q.get("pct"))}</small></div>'
             f'<div class="etf-radar-number"><span>{money(q.get("turnover"))}</span><small>{lots + " 張" if shares is not None else "—"}</small></div>'
-            f'<div class="etf-radar-meta"><span>折溢價 {signed(n.get("premium"))}</span><span>查看 ETF ›</span></div></a>'
+            f'<div class="etf-radar-meta"><span>折溢價 {signed(n.get("premium"))}</span>'
+            f'<span>{"淨值 " + e(published[code]["day"][5:]) if code in published else "淨值待同步"} · 詳情 ›</span></div></a>'
             f'{render_disclosure(audit, holdings_day, previous_day)}</li>'
         )
 
@@ -452,6 +507,14 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
     flat = len(latest_changes) - up - down
     local = [code for code, p in products.items() if p.get("kind") == "台股"]
     disclosed = sum(bool(disclosures.get(code, {}).get("current")) for code in local)
+    coverage_totals = (
+        ("當日收盤", sum(quotes.get(code, {}).get("day") == close_day for code in products) if close_day else 0),
+        ("已有可用淨值", len(set(products) & set(published))),
+        ("當期持股", sum(bool(disclosures.get(code, {}).get("current")) for code in products)),
+        ("較早持股", sum(bool(disclosures.get(code, {}).get("latest")) and not disclosures[code].get("current") for code in products)),
+        ("尚無持股", sum(not disclosures.get(code, {}).get("latest") for code in products)),
+    )
+    coverage = ''.join(f'<li><span>{label}</span><b>{count}／{len(products)} 檔</b></li>' for label, count in coverage_totals)
     breadth = (f'<div class="etf2-breadth" aria-label="上漲 {up} 檔，下跌 {down} 檔，平盤 {flat} 檔">'
                f'<i class="up" style="--count:{up}"></i><i class="down" style="--count:{down}"></i><i style="--count:{flat}"></i></div>' if latest_changes else "")
     buttons = "".join(f'<option value="{key}">{label}</option>' for key, label in
@@ -478,6 +541,7 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
         {metric("上漲", f'<span class="up">{up if latest_changes else "—"}</span>')}
         {metric("下跌", f'<span class="down">{down if latest_changes else "—"}</span>')}{metric("平盤", str(flat) if latest_changes else "—")}</div>
       {breadth}<div class="etf-radar-coverage"><span>台股型持股揭露</span><b>{disclosed}／{len(local)} 檔</b></div>
+      <details class="etf-disclosure"><summary>全市場資料覆蓋</summary><ul>{coverage}</ul></details>
     </section>
     {daily}{pending}<div class="etf-radar-tools">
       <label class="etf-market-search"><span class="etf-sr">搜尋主動 ETF</span><input type="search"
@@ -684,7 +748,9 @@ def render_disclosure(audit, target_day, previous_day, *, opened=False):
         link = (f'<a href="{e(source)}" rel="noopener noreferrer">投信原始來源 ↗</a>'
                 if source.startswith("https://") else f'<small>{e(source or "來源未記錄")}</small>')
         lines.append(f'<li>{label}：{e(period["day"])} · {e(period["count"])} 筆 · {link}</li>')
-    latest_label = f'{e(latest["day"])} · {e(latest["count"])} 筆' if latest else "尚無"
+    latest_label = f'{e(latest["day"])} · {e(latest["count"])} 筆' if latest else "尚未取得"
+    if latest and target_day and latest["day"] < target_day:
+        state = "較早揭露"
     return (f'<details class="etf-disclosure"{" open" if opened else ""}><summary>已存持股 '
             f'{latest_label} · {state}</summary><ul>{"".join(lines)}</ul></details>')
 
@@ -789,6 +855,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     q = data.get("quotes", {}).get(code, {})
     points = data.get("history", {}).get(code, [])
     nav = next((row for row in reversed(points) if row["day"] == q.get("day")), {})
+    latest_nav = data.get("published_nav", {}).get(code) or nav
     panels = []
     tabs = (("overview", "總覽"), ("daily", "操作日報"), ("holdings", "成分股"),
             ("dividend", "股利"), ("nav", "折溢價"))
@@ -810,12 +877,13 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
         metric("漲跌幅", signed(q.get("pct"))),
         metric("收盤折溢價", signed(nav.get("premium"))),
         metric("成交金額", money(q.get("turnover"))),
-        metric("每單位淨值", format_value(nav.get("nav"), 4)),
+        metric("每單位淨值", format_value(latest_nav.get("nav"), 4)),
         metric("基金淨資產" if official_size is not None else "基金規模估算",
-               money(official_size if official_size is not None else nav.get("size"))),
+               money(official_size if official_size is not None else latest_nav.get("size"))),
     ]) + '</div>'
     overview += (f'<p class="etf-caption">行情 {e(q.get("day") or "待更新")} · 淨值揭露 '
-                 f'{e(nav.get("day") or "待更新")}</p>'
+                 f'{e(latest_nav.get("day") or "待更新")}'
+                 f'{" · 投信投顧公會" if latest_nav.get("source") == SITCA_NAV else ""}</p>'
                  f'<a data-app-nav="1" href="{e(quote_link)}">開啟即時行情與 K 線 ›</a>')
     if current and current.get("rows"):
         positions = sorted(current["rows"].values(), key=lambda item: (-(number(item.get("weight")) or 0), item["code"]))
@@ -942,7 +1010,12 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
               metric("區間最高", signed(max(premiums))) + metric("區間最低", signed(min(premiums))) +
               '</div>' + table(("日期", "收盤", "淨值", "折溢價"), rows))
     else:
-        panel("nav", '<p>目前沒有可配對的同日收盤與淨值。</p>')
+        if latest_nav:
+            basis = e(latest_nav["day"])
+            value = format_value(latest_nav["nav"], 4)
+            panel("nav", f'<p>最新可用淨值 {value} 元 · {basis}。同日收盤待配對，折溢價留空。</p>')
+        else:
+            panel("nav", '<p>目前尚未取得可用淨值。</p>')
     subtitle = " · ".join(filter(None, (p.get("market"), p.get("kind"), p.get("manager"))))
     back_url = "/web/active-etf?view=reports" if initial_tab == "daily" else url()
     back_label = "操作日報清單" if initial_tab == "daily" else "主動 ETF 清單"
