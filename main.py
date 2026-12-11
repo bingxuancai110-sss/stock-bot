@@ -28884,8 +28884,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-9">
-<script defer src="/static/active-etf.js?v=7"></script>
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-10">
+<script defer src="/static/active-etf.js?v=8"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
@@ -29415,11 +29415,26 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     return fetch(url, options);
   }};
 
+  function etfSnapshotView(url) {{
+    return url.pathname === '/web/active-etf' &&
+      !['refresh','q','holding','fund','issuer','period','sort','all'].some(function(key) {{ return url.searchParams.has(key); }});
+  }}
+
+  function rememberEtfSnapshot(key, fragment) {{
+    preloadedPages.delete(key);
+    preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + 300000}});
+    var etfKeys = Array.from(preloadedPages.keys()).filter(function(item) {{ return item.split('?')[0] === '/web/active-etf'; }});
+    if (etfKeys.length > 10) preloadedPages.delete(etfKeys[0]);
+  }}
+
   function pagePreloadCandidates() {{
-    return Object.keys(preloadTargets).map(function(path) {{
+    var inEtf = location.pathname === '/web/active-etf';
+    var targets = inEtf ? Array.from(document.querySelectorAll('[data-etf-nav-group="etf"] a'))
+      .map(function(link) {{ return new URL(link.href); }}).filter(etfSnapshotView) : Object.keys(preloadTargets).map(function(path) {{
       var link = document.querySelector('.app-bottom-nav a[data-app-nav="1"][href^="' + path + '"]');
       return link ? new URL(link.href) : null;
-    }}).filter(function(url) {{
+    }});
+    return targets.filter(function(url) {{
       if (!url || url.origin !== location.origin) return false;
       var key = appViewKey(url.href), saved = preloadedPages.get(key);
       return key !== appCurrentViewKey && !preloadAttempted.has(key) &&
@@ -29454,9 +29469,16 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       job.fragmentResult = fetch(url, preloadOptions)
         .then(function(response) {{ return response.ok && !response.redirected ? response.text() : ''; }})
         .then(function(fragment) {{
-          if (controller.signal.aborted || !fragment.includes(preloadTargets[url.pathname]) ||
+          var etf = etfSnapshotView(url);
+          var marker = etf ? 'class="active-etf ' : preloadTargets[url.pathname];
+          if (controller.signal.aborted || !marker || !fragment.includes(marker) ||
               fragment.includes('AUTH_EXPIRED')) return '';
-          preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + 30000}});
+          if (etf) {{
+            rememberEtfSnapshot(key, fragment);
+            preloadAttempted.delete(key);
+          }} else {{
+            preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + 30000}});
+          }}
           return fragment;
         }}).catch(function() {{ return ''; }});
       job.result = job.fragmentResult.then(function(fragment) {{
@@ -29489,7 +29511,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           if (job.interrupted) preloadAttempted.delete(key);
           schedulePagePreload();
         }});
-    }}, 1000);
+    }}, location.pathname === '/web/active-etf' ? 250 : 1000);
   }}
 
   function resetPagePreloads() {{
@@ -29503,8 +29525,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if (location.pathname === '/web/portfolio' && preloadView !== location.pathname) {{
       preloadAttempted.clear();
     }}
+    var etfContent = etfSnapshotView(new URL(location.href)) && appContent?.querySelector('.active-etf');
+    if (etfContent && !preloadedPages.has(appCurrentViewKey)) {{
+      rememberEtfSnapshot(appCurrentViewKey, etfContent.outerHTML);
+    }}
     preloadView = location.pathname;
-    schedulePagePreload();
+    if (etfContent) window.setTimeout(schedulePagePreload, 0);
+    else schedulePagePreload();
   }});
   document.addEventListener('stockbot:shorttermactive', stopPagePreload);
   document.addEventListener('stockbot:homedetailready', schedulePagePreload);
@@ -29698,7 +29725,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           window.location.assign(target.pathname + target.search);
           return;
         }}
-        if (!warmFragment && !inFlight && sameOrigin && preloadTargets[target.pathname] &&
+        if (!warmFragment && sameOrigin && etfSnapshotView(target) && fragment.includes('class="active-etf ')) {{
+          rememberEtfSnapshot(key, fragment);
+        }} else if (!warmFragment && !inFlight && sameOrigin && preloadTargets[target.pathname] &&
             Array.from(target.searchParams.keys()).every(function(param) {{ return param === 'fragment' || param === 't'; }}) &&
             fragment.includes(preloadTargets[target.pathname])) {{
           preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + 30000}});
@@ -42515,7 +42544,7 @@ def _active_etf_signal_data(products, target):
     return histories, days, quotes
 
 
-def _active_etf_lookup_disclosures(products, target, days):
+def _active_etf_lookup_disclosures(products, target, days, query):
     """Read only the six comparison dates and each fund's latest eligible reveal."""
     prefix = "active_etf_holdings:"
     keys = [prefix + code for code in products]
@@ -42542,10 +42571,23 @@ def _active_etf_lookup_disclosures(products, target, days):
                     SELECT *, row_number() OVER (PARTITION BY snapshot_key ORDER BY day DESC) AS recency
                     FROM recent
                 )
-                SELECT snapshot_key, day, positions FROM ranked
-                WHERE recency = 1 OR day = ANY(%s)
+                , chosen AS (
+                    SELECT snapshot_key, day, positions FROM ranked
+                    WHERE recency = 1 OR day = ANY(%s)
+                ), matching AS (
+                    SELECT DISTINCT entry.symbol
+                    FROM chosen
+                    CROSS JOIN LATERAL jsonb_each(positions) AS entry(symbol, holding)
+                    WHERE position(lower(%s) in lower(entry.symbol || ' ' ||
+                          COALESCE(entry.holding->>'name', ''))) > 0
+                )
+                SELECT snapshot_key, day, COALESCE((
+                    SELECT jsonb_object_agg(symbol, chosen.positions->symbol)
+                    FROM matching WHERE chosen.positions ? symbol
+                ), '{}'::jsonb)
+                FROM chosen
             """, (keys, (date.fromisoformat(target) - timedelta(days=90)).isoformat(),
-                  target, [prefix + "00981A", prefix + "00403A"], days))
+                  target, [prefix + "00981A", prefix + "00403A"], days, query))
             histories = {}
             for key, day, positions in cur.fetchall():
                 histories.setdefault(key.removeprefix(prefix), {})[day] = positions
@@ -42572,11 +42614,13 @@ def web_active_etf(uid):
     holdings_day = _active_etf_target_day(now)
     previous_day = _active_etf_previous_day(holdings_day)
     daily_view = bool(code and request.args.get("tab") == "daily")
+    preload_view = request.headers.get("X-StockBot-Preload") == "1"
     holding_symbol = str(request.args.get("holding") or "").strip().upper()
     if holding_symbol and not re.fullmatch(r"[0-9A-Z][0-9A-Z._:-]{0,31}", holding_symbol):
         abort(404)
     data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
-                     refresh=not (reports_view or flows_view or lookup_view or daily_view or holding_symbol), target_day=expected_day)
+                     refresh=request.args.get("refresh") == "1" and not preload_view,
+                     target_day=expected_day)
     if lookup_view:
         from active_etf_lookup import render_lookup
 
@@ -42586,7 +42630,7 @@ def web_active_etf(uid):
         for _ in range(5):
             days.append(_active_etf_previous_day(days[-1]))
         query = str(request.args.get("q") or "").strip()[:40]
-        histories = _active_etf_lookup_disclosures(products, holdings_day, days) if query else {}
+        histories = _active_etf_lookup_disclosures(products, holdings_day, days, query) if query else {}
         body = render_lookup(products, histories, days, query, token=request.args.get("t"))
     elif flows_view:
         from active_etf_signals import render_signals
@@ -42637,14 +42681,17 @@ def web_active_etf(uid):
 
         name = fund.get("name") or ""
         holdings = fetch_holdings(code, now, _load_active_etf_holdings, _save_shared_data_snapshot)
-        if not daily_view and has_reader(name) and holdings_due(code) and (not holdings or holdings[-1]["day"] < (data.get("close_day") or "")):
+        if request.args.get("refresh") == "1" and not daily_view and has_reader(name) and holdings_due(code):
             def update_holdings():
                 history = fetch_holdings(code, now, _load_active_etf_holdings, _save_shared_data_snapshot,
                                          refresh=True, name=name)
                 return history[-1]["day"] if history else "投信持股待更新"
 
             run_in_background(f"ETF持股:{code}", update_holdings)
-        distribution = fetch_twse_etf_distribution_history().get(code)
+        distribution_snapshot = _load_shared_data_snapshot(
+            ETF_DISTRIBUTION_SNAPSHOT_KEY, max_age_seconds=ETF_DISTRIBUTION_SHARED_MAX_AGE)
+        distribution = (((distribution_snapshot or {}).get("payload") or
+                         _etf_distribution_cache.get("data") or {}).get(code))
         industries = get_industry_map() if holdings and data["products"][code].get("kind") == "台股" else {}
         audit = _active_etf_disclosure_audit([code], holdings_day, previous_day)
         body = render_detail(code, data, holdings, distribution, now.date(),
@@ -42653,7 +42700,7 @@ def web_active_etf(uid):
                              initial_tab=request.args.get("tab", "overview"))
     else:
         sync = _load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
-        if not sync:
+        if not sync and not preload_view:
             run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: _refresh_active_etf_after_close(missing_only=True))
         audit = _active_etf_disclosure_audit(data["products"], holdings_day, previous_day)
         body = render_list(data, expected_day=expected_day, disclosures=audit,

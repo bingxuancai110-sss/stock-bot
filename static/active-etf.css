@@ -1009,3 +1009,46 @@ html body#stockbot-app #app-page-content .etf-signals .signal-date-strip > butto
   font-size: .71rem !important;
   color: #526674 !important;
 }
+#app-page-content .etf-lookup .lookup-results { display: grid !important; gap: 10px; min-width: 0; }
+#app-page-content .etf-lookup .lookup-feedback { color: #45606f; font-size: .78rem; }
+#app-page-content .etf-lookup .lookup-feedback:empty { display: none !important; }
+#app-page-content .etf-lookup .lookup-results[aria-busy="true"] { opacity: .75; }
+#app-page-content .active-etf .etf-report-full { margin-top: 10px; display: grid !important; gap: 5px; }
+#app-page-content .active-etf .etf-report-full > button {
+  min-height: 44px;
+  border-radius: 8px !important;
+  padding: 7px 12px !important;
+  background: #244b65 !important;
+  color: #fff !important;
+  -webkit-text-fill-color: #fff !important;
+}
+#app-page-content .active-etf .etf-report-full > small { font-size: .76rem; color: #526674; }
+#app-page-content .active-etf .etf-overview-holdings {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #d8e3e8;
+  border-radius: 12px;
+  background: #fff;
+}
+#app-page-content .active-etf .etf-overview-holdings-head {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+#app-page-content .active-etf .etf-overview-holdings-head h3 { margin: 0; }
+#app-page-content .active-etf .etf-overview-holdings-head :is(small,button) { font-size: .75rem !important; }
+#app-page-content .active-etf .etf-overview-holdings-head button { min-height: 40px; padding: 3px 7px !important; white-space: nowrap; }
+#app-page-content .active-etf .etf-overview-holdings ul { padding: 0 !important; margin: 6px 0 !important; list-style: none; }
+#app-page-content .active-etf .etf-overview-holdings li {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  border-bottom: 1px solid #e2e9ec;
+  padding: 6px 0 !important;
+  font-size: .81rem;
+}
+#app-page-content .active-etf .etf-overview-holdings li small { display: block !important; font-size: .7rem; color: #526674; }
+#app-page-content .active-etf .etf-overview-weight { display: block !important; height: 6px; background: #e7eff3; border-radius: 8px; }
+#app-page-content .active-etf .etf-overview-weight i { display: block; height: 100%; background: #356ea6; border-radius: 8px; }

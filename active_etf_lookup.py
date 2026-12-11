@@ -63,28 +63,28 @@ def render_lookup(products, histories, days, query, *, token=None):
     query = query.strip()[:40]
     token_field = f'<input type="hidden" name="t" value="{e(token)}">' if token else ""
     opening = ('<section class="active-etf etf-lookup">'
-               '<a class="active-etf-back" data-app-nav="1" href="/web/active-etf?view=flows">‹ 今日訊號</a>'
                '<header class="lookup-head"><h2>個股反查</h2><p>查台股型主動 ETF 的成分股與持股異動。</p>'
                '<form class="lookup-search" action="/web/active-etf" method="get" role="search">'
                f'<input type="hidden" name="view" value="lookup">{token_field}'
                f'<input type="search" name="q" maxlength="40" value="{e(query)}" aria-label="股票代號或名稱"'
                ' placeholder="輸入股票代號或名稱" enterkeyhint="search" autocomplete="off" required>'
-               '<button type="submit">查詢</button></form></header>')
+               '<button type="submit">查詢</button></form></header><div class="lookup-feedback" role="status"></div>'
+               '<div class="lookup-results" data-etf-lookup-results>')
     if not query:
         return (opening + '<div class="lookup-shortcuts" aria-label="查詢範例">'
-                + "".join(f'<a data-app-nav="1" href="{e(lookup_url(code))}">{label}</a>'
+                + "".join(f'<a href="{e(lookup_url(code))}">{label}</a>'
                           for code, label in (("2330", "2330 台積電"), ("2308", "2308 台達電"), ("3443", "3443 創意")))
-                + '</div></section>')
+                + '</div></div></section>')
     matches = lookup_matches(histories, query)
     if not matches:
         return (opening + '<p class="lookup-empty">在目前已儲存的揭露中找不到符合的股票。'
-                '可試完整股票代號或公司簡稱。</p></section>')
+                '可試完整股票代號或公司簡稱。</p></div></section>')
     if len(matches) > 1:
-        links = "".join(f'<li><a data-app-nav="1" href="{e(lookup_url(symbol))}">'
+        links = "".join(f'<li><a href="{e(lookup_url(symbol))}">'
                         f'<strong>{e(name)}</strong><span>{e(symbol)} ›</span></a></li>'
                         for symbol, name in matches[:30])
         more = '<p class="etf-caption">請輸入更完整的名稱或代號，縮小搜尋範圍。</p>' if len(matches) > 30 else ''
-        return opening + f'<ul class="lookup-matches">{links}</ul>{more}</section>'
+        return opening + f'<ul class="lookup-matches">{links}</ul>{more}</div></section>'
 
     symbol, name = matches[0]
     holders, changes, current, covered = lookup_positions(products, histories, symbol, days)
@@ -134,4 +134,4 @@ def render_lookup(products, histories, days, query, *, token=None):
           '<p class="etf-caption">依投信揭露比較相鄰交易日。缺少任一期揭露的 ETF 不計入。</p>'
         + "".join(day_groups) + '</section>'
     )
-    return opening + result + '</section>'
+    return opening + result + '</div></section>'

@@ -1,6 +1,70 @@
 (() => {
   const rootFor = target => target.closest('.active-etf');
+  const lookupCache = new Map();
+  let lastLookup;
+  let lookupRequest;
+  async function searchLookup(root, target) {
+    if (target.origin !== location.origin) return;
+    lookupRequest?.abort();
+    const controller = new AbortController();
+    lookupRequest = controller;
+    const results = root.querySelector('[data-etf-lookup-results]');
+    const status = root.querySelector('.lookup-feedback');
+    const query = target.searchParams.get('q')?.trim() || '';
+    if (!query) return;
+    root.querySelector('.lookup-search input[name="q"]').value = query;
+    target.searchParams.set('fragment', '1');
+    target.searchParams.sort();
+    const key = target.search;
+    results.setAttribute('aria-busy', 'true');
+    try {
+      let cached = lookupCache.get(key);
+      if (!cached || cached.until <= Date.now()) {
+        status.textContent = '查詢中…';
+        const response = await fetch(target, {credentials:'same-origin', cache:'no-store', signal:controller.signal});
+        if (response.status === 401) throw new Error('session');
+        if (!response.ok || response.redirected) throw new Error('request');
+        const fragment = document.createElement('template');
+        fragment.innerHTML = await response.text();
+        const next = fragment.content.querySelector('[data-etf-lookup-results]');
+        if (!next) throw new Error('fragment');
+        cached = {html: next.innerHTML, until: Date.now() + 300000};
+        lookupCache.set(key, cached);
+        if (lookupCache.size > 8) lookupCache.delete(lookupCache.keys().next().value);
+      }
+      if (controller.signal.aborted || !root.isConnected) return;
+      results.innerHTML = cached.html;
+      status.textContent = '';
+      lastLookup = {target, key};
+    } catch (error) {
+      if (!controller.signal.aborted && root.isConnected) {
+        status.textContent = error.message === 'session' ? '登入已失效，請重新登入後查詢。' : '暫時無法查詢，請稍後再試。';
+      }
+    } finally {
+      if (lookupRequest === controller) {
+        lookupRequest = null;
+        results.removeAttribute('aria-busy');
+      }
+    }
+  }
+  document.addEventListener('stockbot:pageleaving', () => lookupRequest?.abort());
+  document.addEventListener('submit', event => {
+    const form = event.target.closest('form.lookup-search');
+    if (!form) return;
+    event.preventDefault();
+    const target = new URL(form.action);
+    new FormData(form).forEach((value, name) => target.searchParams.set(name, value));
+    searchLookup(rootFor(form), target);
+  });
   document.addEventListener('stockbot:pagecontentready', () => {
+    const lookup = document.querySelector('#app-page-content .etf-lookup');
+    if (lookup && lastLookup && lookupCache.get(lastLookup.key)?.until > Date.now()) {
+      const form = lookup.querySelector('.lookup-search');
+      const auth = new FormData(form).get('t') || new URL(form.action).searchParams.get('t');
+      if (!form.elements.q.value && auth === lastLookup.target.searchParams.get('t')) {
+        searchLookup(lookup, new URL(lastLookup.target));
+      }
+    }
     const id = window.location.hash.slice(1);
     if (!id.startsWith('etf-signal-')) return;
     requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({block: 'start'}));
@@ -37,6 +101,26 @@
     if (target.matches('[data-etf-sort],[data-etf-filter]')) filter(rootFor(target));
   });
   document.addEventListener('click', event => {
+    const lookupMatch = event.target.closest('.lookup-matches a, .lookup-shortcuts a');
+    if (lookupMatch && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      searchLookup(rootFor(lookupMatch), new URL(lookupMatch.href));
+      return;
+    }
+    const allReports = event.target.closest('[data-etf-report-all]');
+    if (allReports) {
+      const root = rootFor(allReports);
+      const expanded = allReports.getAttribute('aria-expanded') !== 'true';
+      root.querySelectorAll('.etf-report-index-list > div > details').forEach(report => { report.open = expanded; });
+      allReports.setAttribute('aria-expanded', String(expanded));
+      allReports.textContent = expanded ? '收合完整日報' : allReports.dataset.etfReportAll;
+      return;
+    }
+    const holdingsJump = event.target.closest('[data-etf-overview-holdings]');
+    if (holdingsJump) {
+      rootFor(holdingsJump).querySelector('[data-etf-tab="holdings"]')?.click();
+      return;
+    }
     const signalChoice = event.target.closest('[data-signal-choice]');
     if (signalChoice) {
       const section = signalChoice.closest('[data-signal-switch]');

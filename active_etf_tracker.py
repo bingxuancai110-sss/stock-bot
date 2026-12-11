@@ -509,6 +509,7 @@ def render_reports(products, disclosures, holdings_day, previous_day, prices=Non
     prices = prices or {}
     reports = report_entries(products, disclosures)
     rows = []
+    totals = dict.fromkeys(REPORT_TONES, 0)
     for code, count in reports:
         evidence = disclosures[code]
         current, prior = evidence.get("current_rows"), evidence.get("prior_rows")
@@ -523,6 +524,8 @@ def render_reports(products, disclosures, holdings_day, previous_day, prices=Non
         )
         if not lines:
             continue
+        for row in changes:
+            totals[row["status"]] += 1
         detail = table(("標的", "狀態", "面額變化" if scale == 1 else "張數變化", "估算金額", "目前權重"), lines)
         rows.append(
             '<div role="listitem"><details><summary class="etf-report-index-row">'
@@ -535,12 +538,18 @@ def render_reports(products, disclosures, holdings_day, previous_day, prices=Non
     published = len(rows)
     content = (f'<div class="etf-report-index-list" role="list" aria-label="可查看的操作日報">{"".join(rows)}</div>'
                if rows else '<p class="active-etf-empty">這一期尚無已確認的持股異動日報。</p>')
+    full = ""
+    if published:
+        label = f"展開完整日報 · {published} 檔"
+        counts = " · ".join(f'{kind} {count}' for kind, count in totals.items() if count)
+        full = (f'<div class="etf-report-full"><button type="button" aria-expanded="false" data-etf-report-all="{label}">'
+                f'{label}</button><small>合計 {sum(totals.values())} 筆 · {counts}</small></div>')
     return ('<section class="active-etf etf-report-index">'
             '<a class="active-etf-back" data-app-nav="1" href="/web/active-etf">‹ ETF 雷達</a>'
             '<header class="etf-market-summary"><div class="etf-market-heading"><h2>操作日報</h2>'
             f'<time datetime="{e(holdings_day)}">{e(holdings_day)}</time></div>'
             f'<p class="etf-caption">{published} 檔有異動 · 比較 {e(previous_day)} 揭露持股</p>'
-            f'</header>{content}</section>')
+            f'{full}</header>{content}</section>')
 
 
 def table(headers, rows):
@@ -749,6 +758,23 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     overview += (f'<p class="etf-caption">行情 {e(q.get("day") or "待更新")} · 淨值揭露 '
                  f'{e(nav.get("day") or "待更新")}</p>'
                  f'<a data-app-nav="1" href="{e(quote_link)}">開啟即時行情與 K 線 ›</a>')
+    if current and current.get("rows"):
+        positions = sorted(current["rows"].values(), key=lambda item: (-(number(item.get("weight")) or 0), item["code"]))
+        leaders = [(item, number(item.get("weight"))) for item in positions[:5]]
+        leaders = [(item, weight) for item, weight in leaders if weight is not None and 0 < weight <= 100]
+        exposure = sum(weight for _, weight in leaders)
+        mini = "".join(
+            f'<li><span>{e(item["name"])}<small>{e(item.get("display_code") or item["code"])}</small></span>'
+            f'<span class="etf-overview-weight"><i style="width:{100 * weight / leaders[0][1]:.2f}%"></i></span>'
+            f'<b>{weight:.2f}%</b></li>' for item, weight in leaders
+        )
+        changes_count = (audit or {}).get("changes")
+        change_note = f'當期 {changes_count} 筆異動' if changes_count is not None else '當期異動待比對'
+        if mini and exposure <= 100.05:
+            overview += ('<section class="etf-overview-holdings"><div class="etf-overview-holdings-head"><div>'
+                         f'<h3>主要持股</h3><small>{e(current["day"])} 揭露 · {e(change_note)}</small></div>'
+                         '<button type="button" data-etf-overview-holdings>全部成分 ›</button></div>'
+                         f'<ul>{mini}</ul><p class="etf-caption">前 {len(leaders)} 大合計 {exposure:.2f}%</p></section>')
     panel("overview", overview)
     by_day = {item["day"]: item for item in holdings}
     report = by_day.get(holdings_day)
