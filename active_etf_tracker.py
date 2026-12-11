@@ -471,25 +471,26 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
     if ranked:
         daily = ('<a class="etf-radar-report-link" data-app-nav="1" href="/web/active-etf?view=reports">'
                  f'<span>最新操作日報</span><strong>{len(ranked)} 檔有異動 ›</strong></a>')
-    return f'''<section class="active-etf active-etf-market etf-radar etf2">
+    return f'''<section class="active-etf active-etf-market etf-radar etf2 etf-radar-home">
     <section class="etf-radar-overview">
-      <header><h2>ETF 雷達</h2>{market_date}</header>
+      <header><div><h2>ETF 雷達</h2>{market_date}</div></header>
       <div class="etf-radar-breadth">{metric("掛牌", str(len(products)))}
         {metric("上漲", f'<span class="up">{up if latest_changes else "—"}</span>')}
         {metric("下跌", f'<span class="down">{down if latest_changes else "—"}</span>')}{metric("平盤", str(flat) if latest_changes else "—")}</div>
-      {breadth}<p class="etf-caption">台股型持股揭露 {disclosed}／{len(local)} 檔</p>
-      {daily}
+      {breadth}<div class="etf-radar-coverage"><span>台股型持股揭露</span><b>{disclosed}／{len(local)} 檔</b></div>
     </section>
-    {pending}<section class="etf2-card" data-etf-market-heat="{e(json.dumps(market_tiles, ensure_ascii=False))}">
-      <h3>ETF 市場熱力圖</h3><div class="etf-chart-controls">
+    {daily}{pending}<div class="etf-radar-tools">
+      <label class="etf-market-search"><span class="etf-sr">搜尋主動 ETF</span><input type="search"
+        placeholder="搜尋代號或基金名稱" data-etf-search></label>
+      <details class="etf-radar-lens"><summary>市場熱力圖 <small>依成交金額或規模</small></summary>
+      <section class="etf2-card" data-etf-market-heat="{e(json.dumps(market_tiles, ensure_ascii=False))}">
+      <div class="etf-chart-controls">
       <label>績效 <select data-etf-heat-metric><option value="today">今日漲跌幅</option><option value="period5">近 5 日</option>
       <option value="period20">近 20 日</option><option value="period60">近 60 日</option></select></label>
       <label>面積 <select data-etf-heat-area><option value="turnover">成交金額</option><option value="size">基金規模</option></select></label></div>
       <div class="etf2-market-heatmap" data-etf-market-tiles></div><div class="etf-chart-controls" data-etf-heat-picker></div><div data-etf-market-selection aria-live="polite"></div>
       <p class="etf-caption">期間績效採收盤價比較。灰斜線代表缺績效，缺面積資料的商品仍列於行情清單。</p>
-    </section><div class="etf-radar-tools">
-      <label class="etf-market-search"><span class="etf-sr">搜尋主動 ETF</span><input type="search"
-        placeholder="搜尋代號或基金名稱" data-etf-search></label>
+      </section></details>
       <div class="etf-radar-filters">
         <label><span class="etf-sr">分類</span><select data-etf-filter><option value="">全部分類</option><option>台股</option>
         <option>海外股票</option><option>債券</option><option>未分類</option></select></label>

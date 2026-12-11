@@ -28884,9 +28884,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-17">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-18">
 <script defer src="/static/active-etf.js?v=13"></script>
-<script defer src="/static/active-etf-lookup-v2.js?v=3"></script>
+<script defer src="/static/active-etf-lookup-v2.js?v=4"></script>
 <script defer src="/static/active-etf-dashboard.js?v=2"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
@@ -42879,6 +42879,17 @@ def web_active_etf(uid):
     opening = body.find(">")
     if opening >= 0:
         body = body[:opening + 1] + toolbar + body[opening + 1:]
+    body += """<script data-etf-layout-version>
+(() => {
+  const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
+  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-signals-page-18') return;
+  const target = new URL(location.href);
+  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '18') return;
+  target.searchParams.delete('fragment');
+  target.searchParams.set('etf_ui', '18');
+  location.replace(target.href);
+})();
+</script>"""
     response = make_response(respond_page(title, body, "active_etf"))
     response.headers["Cache-Control"] = "private, no-store"
     return response

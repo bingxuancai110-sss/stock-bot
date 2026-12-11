@@ -200,3 +200,25 @@ html body#stockbot-app #app-page-content .etf-lookup-v2 .lookup-heat-scroll :is(
 html body#stockbot-app #app-page-content .etf-lookup-v2 .lookup-heat-scroll td button.missing {
   background:repeating-linear-gradient(135deg,#e5ebf0 0 2px,#f4f7f9 2px 5px)!important;
 }
+#app-page-content .etf-lookup-v2 .lookup-event-more > summary,
+#app-page-content .etf-lookup-v2 .lookup-manager-history > summary {
+  min-height:44px;align-content:center;cursor:pointer;font-size:.75rem!important;color:var(--etf-muted,#526674);
+}
+#app-page-content .etf-lookup-v2 .lookup-event-more {margin-top:2px;}
+#app-page-content .etf-lookup-v2 .lookup-manager-fund {
+  border-block-start:1px solid var(--etf-grid,#dce5ee);margin:0!important;
+}
+#app-page-content .etf-lookup-v2 .lookup-manager-fund > summary {
+  display:grid!important;grid-template-columns:minmax(0,1fr) auto 10px;align-items:center;gap:7px;
+  min-height:52px;padding:7px 0!important;cursor:pointer;list-style:none!important;
+}
+#app-page-content .etf-lookup-v2 .lookup-manager-fund > summary::-webkit-details-marker {display:none;}
+#app-page-content .etf-lookup-v2 .lookup-manager-fund > summary::after {content:"›";color:var(--etf-muted,#526674);}
+#app-page-content .etf-lookup-v2 .lookup-manager-fund[open] > summary::after {transform:rotate(90deg);}
+#app-page-content .etf-lookup-v2 .lookup-manager-fund > summary :is(strong,small) {display:block;}
+#app-page-content .etf-lookup-v2 .lookup-manager-fund > summary strong {font-size:.83rem!important;overflow-wrap:anywhere;}
+#app-page-content .etf-lookup-v2 .lookup-manager-fund > summary small {font-size:.68rem!important;color:var(--etf-muted,#526674);}
+#app-page-content .etf-lookup-v2 .lookup-manager-delta {font-size:.75rem!important;white-space:nowrap;font-variant-numeric:tabular-nums;}
+#app-page-content .etf-lookup-v2 .lookup-manager-group {border-top:1px solid var(--etf-grid,#dce5ee);}
+#app-page-content .etf-lookup-v2 .lookup-manager-group > summary {min-height:44px;align-content:center;cursor:pointer;font-size:.79rem!important;}
+#app-page-content .etf-lookup-v2 .lookup-manager-group > summary b {margin-inline-start:5px;color:var(--etf-muted,#526674);}

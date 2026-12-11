@@ -1236,3 +1236,30 @@ html body#stockbot-app #app-page-content .etf2-market-heatmap .etf2-other {
 #app-page-content .etf2 [data-etf-industry-bars] button > span {min-inline-size:0;overflow-wrap:anywhere;}
 #app-page-content .etf-report-index .etf-inline-report {padding-inline:clamp(8px,2vw,13px);}
 html body#stockbot-app #app-page-content .etf-report-table :is(th,td):not(:first-child) {font-variant-numeric:tabular-nums;}
+/* Radar home keeps the browse controls on the first screen. */
+html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-overview {
+  padding:14px!important;background:var(--etf-card,#fff)!important;border:1px solid var(--etf-grid,#dce5ee)!important;
+}
+html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-overview :is(h2,time) {
+  color:var(--etf-text,#142331)!important;-webkit-text-fill-color:var(--etf-text,#142331)!important;
+}
+#app-page-content .etf-radar-home .etf-radar-overview time {display:block;margin-top:3px;font-size:.72rem;}
+#app-page-content .etf-radar-home .etf-radar-breadth {gap:0;margin-top:9px;}
+#app-page-content .etf-radar-home .etf-radar-breadth > div {
+  padding:3px 6px;text-align:center;background:transparent;border-radius:0;
+}
+#app-page-content .etf-radar-home .etf-radar-breadth > div + div {border-left:1px solid var(--etf-grid,#dce5ee);}
+#app-page-content .etf-radar-home .etf-radar-breadth b {margin-top:2px;font-size:1.12rem!important;}
+#app-page-content .etf-radar-home .etf2-breadth {height:5px;margin:9px 0;}
+#app-page-content .etf-radar-home .etf-radar-coverage {display:flex;justify-content:space-between;gap:6px;font-size:.76rem;color:var(--etf-text,#142331);}
+html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-report-link,
+html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-report-link :is(span,strong) {
+  color:#fff!important;-webkit-text-fill-color:#fff!important;
+}
+html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-report-link {
+  margin:0;padding:6px 12px;border:0;background:#173b56;border-radius:11px;
+}
+#app-page-content .etf-radar-home .etf-radar-lens {background:var(--etf-card,#fff);border:1px solid var(--etf-grid,#dce5ee);border-radius:11px;}
+#app-page-content .etf-radar-home .etf-radar-lens > summary {min-height:44px;align-content:center;padding:7px 10px;cursor:pointer;}
+#app-page-content .etf-radar-home .etf-radar-lens > summary small {margin-inline-start:8px;color:var(--etf-muted,#64748b);}
+#app-page-content .etf-radar-home .etf-radar-lens .etf2-card {border:0;border-top:1px solid var(--etf-grid,#dce5ee);box-shadow:none;border-radius:0;}

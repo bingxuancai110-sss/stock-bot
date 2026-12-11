@@ -170,7 +170,7 @@ def distribution(products, histories, target, symbol, holders, daily):
 
 def managers(products, histories, days, quotes, symbol, nav, daily):
     day, before = days[:2]
-    details = []
+    groups = {"changed": [], "flat": [], "missing": []}
     ranked = sorted(histories, key=lambda code: (-abs(daily[0]["deltas"].get(code, 0)), code))
     for code in ranked:
         history = histories[code]
@@ -187,21 +187,29 @@ def managers(products, histories, days, quotes, symbol, nav, daily):
             scale_change = old_shares * (new_units / old_units - 1)
         residual = actual - scale_change if scale_change is not None else None
         cost, origin, ledger = estimated_cost(list(reversed(days)), history, quotes, symbol)
-        rows = "".join(f'<li><time>{e(basis[5:])}</time><span>{change_lots(delta)}</span><span>{lots(quantity)} 張</span>'
-                       f'<span>{format_value(price)}</span></li>' for basis, delta, quantity, price in ledger)
-        raw = change_lots(actual)
-        details.append(f'<details class="lookup-disclosure"><summary><span>{e(products[code]["name"])} <small>{e(code)}</small></span>'
-                       f'<span>{raw}</span></summary><div class="lookup-summary">'
+        def records(entries):
+            return "".join(f'<li><time datetime="{e(basis)}">{e(basis[5:])}</time><span>{change_lots(delta)}</span><span>{lots(quantity)} 張</span>'
+                           f'<span>{format_value(price)}</span></li>' for basis, delta, quantity, price in entries)
+
+        raw = "資料不足" if actual is None else "持股未變" if actual == 0 else change_lots(actual)
+        group = "missing" if actual is None else "flat" if actual == 0 else "changed"
+        rest = (f'<details class="lookup-manager-history"><summary>其餘 {len(ledger) - 4} 筆</summary>'
+                f'<ul class="lookup-ledger">{records(ledger[4:])}</ul></details>' if len(ledger) > 4 else "")
+        groups[group].append(f'<details class="lookup-manager-fund"><summary><span><strong>{e(products[code]["name"])}</strong><small>{e(code)}</small></span>'
+                       f'<span class="lookup-manager-delta">{raw}</span></summary><div class="lookup-summary">'
                        + metric("基金規模變化", signed((new_size / old_size - 1) * 100) if old_size and new_size else "—")
                        + metric("規模帶動張數", change_lots(scale_change))
                        + metric("調倉殘差推估", change_lots(residual))
                        + metric("推估持股成本", f"{format_value(cost)} 元" if cost is not None else "—")
                        + f'</div><h4>歷史成本帳本</h4><p class="etf-caption">{e("起算 " + origin if origin else "缺完整建倉基準或價格，暫無當期成本。")}</p>'
-                       + (f'<ul class="lookup-ledger"><li><span>日期</span><span>異動</span><span>期末</span><span>均價（元）</span></li>{rows}</ul>'
-                          if rows else '<p class="etf-caption">沒有可列出的異動。</p>') + '</details>')
-    return ('<section class="lookup-card"><h3>經理人動向</h3>'
-            '<p class="etf-caption">以發行單位變化估算規模影響，持股變動扣除後為調倉殘差。成本使用當日成交均價回推，需從完整揭露的零持股起算。</p>'
-            + ("".join(details) or '<p class="etf-caption">目前沒有持有或異動記錄。</p>') + '</section>')
+                       + (f'<ul class="lookup-ledger"><li><span>日期</span><span>異動</span><span>期末</span><span>均價（元）</span></li>{records(ledger[:4])}</ul>{rest}'
+                          if ledger else '<p class="etf-caption">沒有可列出的異動。</p>') + '</details>')
+    return ('<section class="lookup-card lookup-manager"><h3>經理人動向</h3>'
+            f'<p class="etf-caption">{e(day)} · {len(groups["changed"])} 檔有持股異動</p>'
+            + ("".join(groups["changed"]) or '<p class="etf-caption">當日沒有可比的持股異動。</p>')
+            + ''.join(f'<details class="lookup-manager-group"><summary>{label} <b>{len(groups[key])} 檔</b></summary>{"".join(groups[key])}</details>'
+                      for key, label in (("flat", "持股未變"), ("missing", "暫無可比資料")) if groups[key])
+            + '<details class="lookup-manager-history"><summary>推估方法</summary><p class="etf-caption">以發行單位變化估算規模影響。成本使用當日成交均價回推，從完整揭露的零持股起算。</p></details></section>')
 
 
 def render_lookup(products, histories, days, query, *, names=None, quotes=None, nav=None, favorites=(), token=None):
@@ -222,7 +230,7 @@ def render_lookup(products, histories, days, query, *, names=None, quotes=None, 
                '<details class="lookup-favorites-list"><summary>我的收藏</summary>'
                f'<div class="lookup-shortcuts" aria-label="自選股">{shortcuts}</div></details>'
                '<div class="lookup-feedback" role="status"></div><div class="lookup-results" data-etf-lookup-results>' + STYLE)
-    end = '</div><script src="/static/active-etf-lookup-v2.js?v=3" defer></script></section>'
+    end = '</div><script src="/static/active-etf-lookup-v2.js?v=4" defer></script></section>'
     if not query:
         return opening + '<p class="etf-caption">輸入個股代號或名稱開始查詢。</p>' + end
     matches = lookup_matches(names, query)
@@ -273,7 +281,7 @@ def render_lookup(products, histories, days, query, *, names=None, quotes=None, 
     events = ('<section class="lookup-card lookup-events"><h3>異動事件時間軸</h3>'
               '<details class="lookup-event-filters"><summary>篩選事件</summary><div class="etf-chart-controls">'
               f'<label>ETF <select data-etf-event-fund><option value="">全部</option>{options}</select></label>'
-              '<label>事件 <select data-etf-event-kind><option value="">全部</option><option>新增</option><option>增持</option>'
+              '<label>事件 <select data-etf-event-kind><option value="">持股異動</option><option value="all">全部</option><option>新增</option><option>增持</option>'
               '<option>減持</option><option>完全退出</option><option>配置變動</option><option>受益權單位變動</option><option>資料異常</option></select></label>'
               '<label>日期 <select data-etf-event-date></select></label><label>至少 <select data-etf-event-strength><option value="0">不限</option>'
               '<option value="10000">10 張</option><option value="100000">100 張</option></select></label></div></details>'

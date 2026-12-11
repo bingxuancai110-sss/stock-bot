@@ -98,11 +98,11 @@
     const entries=[];
     for(const row of days) {
       if(dateSelector.value && row.day!==dateSelector.value) continue;
-      if(row.blocked && !fund && (!kind || kind==='資料異常') && !strength) entries.push({day:row.day,label:'資料異常',value:'暫停比較'});
+      if(row.blocked && !fund && (!kind || kind==='all' || kind==='資料異常') && !strength) entries.push({day:row.day,label:'資料異常',value:'暫停比較'});
       for(const [code,change] of Object.entries(row.changes)) {
         if((fund && code!==fund) || Math.abs(change.raw)<strength) continue;
         const labels=[change.raw && change.status,change.weight && '配置變動',change.unitChange && '受益權單位變動'].filter(Boolean);
-        const event=kind ? (labels.includes(kind)?kind:null) : labels[0];
+        const event=kind==='all' ? labels[0] : kind ? (labels.includes(kind)?kind:null) : (change.raw ? change.status : null);
         if(event) {
           const delta=event==='配置變動'?change.weight:event==='受益權單位變動'?change.unitChange:change.raw;
           const value=event==='配置變動'?number(delta)+' 個百分點':event==='受益權單位變動'?number(delta)+' 單位':lots(delta);
@@ -111,19 +111,29 @@
       }
     }
     const groups=[];
+    entries.sort((left,right)=>right.day.localeCompare(left.day) || Math.abs(right.delta||0)-Math.abs(left.delta||0));
     for(const entry of entries.slice(0,24)) {
       let group=groups.at(-1);
       if(group?.dateTime!==entry.day) {
         group=node('li',''); group.dateTime=entry.day;
         const heading=node('time',entry.day.slice(5).replace('-','/')); heading.dateTime=entry.day;
-        group.append(heading,node('ul','','lookup-event-rows')); groups.push(group);
+        const remaining=node('details','','lookup-event-more');
+        remaining.append(node('summary',''),node('ul','','lookup-event-rows'));
+        group.append(heading,node('ul','','lookup-event-rows'),remaining); groups.push(group);
       }
       const row=node('li','','lookup-event-row');
       const fund=node('span','','lookup-event-fund');
       fund.append(node('strong',state.funds[entry.code] || '行情資料'),node('small',entry.code || ''));
       const label=node('span',entry.label,'lookup-event-tag '+tone(entry.delta));
       row.append(fund,label,node('b',entry.value,'lookup-event-value '+tone(entry.delta)));
-      group.lastElementChild.append(row);
+      const primary=group.children[1], remaining=group.children[2];
+      if(primary.children.length<3) primary.append(row);
+      else remaining.lastElementChild.append(row);
+    }
+    for(const group of groups) {
+      const remaining=group.children[2], count=remaining.lastElementChild.children.length;
+      remaining.hidden=!count;
+      remaining.firstElementChild.textContent='展開當日其餘 '+count+' 筆';
     }
     if(!groups.length) groups.push(node('li','沒有符合條件的可比事件。','lookup-event-empty'));
     root.querySelector('[data-etf-event-list]').replaceChildren(...groups);
