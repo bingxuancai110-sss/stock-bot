@@ -169,6 +169,8 @@ def distribution(products, histories, target, symbol, holders, daily):
 
 
 def managers(products, histories, days, quotes, symbol, nav, daily):
+    from active_etf_intelligence_ui import research_links
+
     day, before = days[:2]
     groups = {"changed": [], "flat": [], "missing": []}
     ranked = sorted(histories, key=lambda code: (-abs(daily[0]["deltas"].get(code, 0)), code))
@@ -206,6 +208,8 @@ def managers(products, histories, days, quotes, symbol, nav, daily):
                           if ledger else '<p class="etf-caption">沒有可列出的異動。</p>') + '</details>')
     return ('<section class="lookup-card lookup-manager"><h3>經理人動向</h3>'
             f'<p class="etf-caption">{e(day)} · {len(groups["changed"])} 檔有持股異動</p>'
+            + research_links(("cost", "cycle", "divergence"), fund=ranked[0] if ranked else "",
+                             symbol=symbol, back="lookup")
             + ("".join(groups["changed"]) or '<p class="etf-caption">當日沒有可比的持股異動。</p>')
             + ''.join(f'<details class="lookup-manager-group"><summary>{label} <b>{len(groups[key])} 檔</b></summary>{"".join(groups[key])}</details>'
                       for key, label in (("flat", "持股未變"), ("missing", "暫無可比資料")) if groups[key])

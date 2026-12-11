@@ -17,6 +17,7 @@ CATEGORIES = {
     "blackhorse": ("黑馬", "/web/workbench?tab=黑馬"),
     "leaderboard": ("排行榜", "/web/leaderboard"),
     "etf_lookup": ("ETF 自選", "/web/active-etf?view=lookup"),
+    "etf_anomaly": ("ETF 異常", "/web/active-etf?view=research&research=anomaly"),
 }
 DAILY_CATEGORIES = {
     "market": ("market",),
@@ -31,6 +32,8 @@ LEADERBOARD_BOARDS = {
 }
 RADAR_PREFIX = "notification-center:radar:"
 ETF_LOOKUP_PREFIX = "notification-center:etf-lookup:"
+ETF_ANOMALY_PREFIX = "notification-center:etf-anomaly:"
+ETF_ANOMALY_PREF_PREFIX = "notification-center:etf-anomaly-pref:"
 BLACKHORSE_FACTORS = {
     "rev": "營收成長", "val": "估值", "mom": "產業動能",
     "streak_score": "法人連續性", "chip": "籌碼／技術",
@@ -47,7 +50,7 @@ def notification_scope(uid):
 
 
 def notification_id(day, kind, event):
-    identity = ((day, kind, event["event_key"]) if kind == "etf_lookup" and event.get("event_key")
+    identity = ((day, kind, event["event_key"]) if kind in {"etf_lookup", "etf_anomaly"} and event.get("event_key")
                 else (day, kind, event["title"], event.get("detail")))
     return sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()[:20]
 
@@ -225,6 +228,17 @@ def read_leaderboard_notices(cur, uid, since, today):
 
 def read_events(cur, category, uid, today):
     since = today - timedelta(days=13)
+    if category == "etf_anomaly":
+        keys = [ETF_ANOMALY_PREFIX + (since + timedelta(days=i)).isoformat() for i in range(14)]
+        cur.execute("""
+            SELECT s.data_date, event.key, event.value
+            FROM shared_data_snapshots s
+            CROSS JOIN LATERAL jsonb_each(s.payload) AS event
+            JOIN shared_data_snapshots preference ON preference.snapshot_key = %s || event.key
+            WHERE s.snapshot_key = ANY(%s) AND preference.payload->>'enabled' = 'true'
+            ORDER BY s.data_date DESC, event.key LIMIT 120
+        """, (ETF_ANOMALY_PREF_PREFIX + notification_scope(uid) + ":", keys))
+        return [(str(day), {**event, "event_key": code}) for day, code, event in cur.fetchall()]
     if category == "etf_lookup":
         keys = [ETF_LOOKUP_PREFIX + (since + timedelta(days=i)).isoformat() for i in range(14)]
         cur.execute("""
@@ -613,6 +627,9 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         elif kind == "etf_lookup":
             href = escape("/web/active-etf?" + urlencode({"view": "lookup", "q": event["event_key"]}))
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{href}">查看個股反查 ›</a>'
+        elif kind == "etf_anomaly":
+            href = escape("/web/active-etf?" + urlencode({"view": "research", "research": "anomaly", "fund": event["event_key"]}))
+            link = f'<a class="notice-chart-link" data-app-nav="1" href="{href}">查看異常詳情 ›</a>'
         elif category == "all" and kind == "market":
             label, source = CATEGORIES[kind]
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'

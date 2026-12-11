@@ -432,10 +432,16 @@ def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, link
         if (previous and current["source"].startswith(PUBLIC_HOLDINGS)
                 and not previous["source"].startswith(PUBLIC_HOLDINGS)):
             return history
+        if previous and {k: v for k, v in previous.items() if k not in {"obtained_at", "published_at"}} == current:
+            return history
+        revisions = list(old.get("revisions") or [])
+        if previous:
+            revisions.append(previous)
+        current = {**current, "obtained_at": now.isoformat()}
         updated[current["day"]] = current
         saved = [updated[day] for day in sorted(updated)[-HOLDINGS_HISTORY_LIMIT:]]
         if saved != old.get("history") and write_snapshot(
-            key, {"history": saved}, data_date=saved[-1]["day"],
+            key, {"history": saved, "revisions": revisions}, data_date=saved[-1]["day"],
             source_meta={"url": saved[-1]["source"]}
         ) is False:
             return history
@@ -896,6 +902,7 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes, *, fund
 def render_detail(code, data, holdings, distributions, today, industry=None, *,
                   holdings_day=None, previous_day=None, audit=None, initial_tab="overview"):
     from etf_issuer_holdings import has_reader, issuer_url
+    from active_etf_intelligence_ui import research_links
 
     p = data["products"][code]
     q = data.get("quotes", {}).get(code, {})
@@ -1068,4 +1075,8 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     return (f'<section class="active-etf active-etf-detail"><a class="active-etf-back" data-app-nav="1" href="{back_url}">‹ {back_label}</a>'
             f'<header class="active-etf-head"><div><small>{e(code)} · {e(subtitle)}</small><h2>{e(p["name"])}</h2></div>'
             f'<div class="etf-header-quote"><b>{format_value(q.get("close"))}</b><small>{signed(q.get("pct"))}</small></div></header>'
-            f'<nav class="active-etf-panels" aria-label="ETF 明細">{buttons}</nav>{"".join(panels)}</section>')
+            f'<nav class="active-etf-panels" aria-label="ETF 明細">{buttons}</nav>{"".join(panels)}'
+            + ('<section class="etfi-entry"><h3>經理人情報</h3>'
+               + research_links(("dna", "anomaly", "forecast"), fund=code) + '</section>'
+               if p.get("kind") != "債券" else "")
+            + '</section>')
