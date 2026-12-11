@@ -40,10 +40,14 @@
       const section = signalChoice.closest('[data-signal-switch]');
       const key = signalChoice.dataset.signalChoice;
       section.querySelectorAll('[data-signal-choice]').forEach(button => {
-        button.setAttribute('aria-pressed', String(button === signalChoice));
+        if (button.closest('[data-signal-switch]') === section) {
+          button.setAttribute('aria-pressed', String(button === signalChoice));
+        }
       });
       section.querySelectorAll('[data-signal-panel]').forEach(panel => {
-        panel.hidden = panel.dataset.signalPanel !== key;
+        if (panel.closest('[data-signal-switch]') === section) {
+          panel.hidden = panel.dataset.signalPanel !== key;
+        }
       });
       return;
     }

@@ -73,7 +73,7 @@ def signal_buttons(choices, selected):
                    f'aria-pressed="{str(key == selected).lower()}">{e(label)}</button>' for key, label in choices)
 
 
-def stock_contributors(items, products, date_label):
+def stock_contributors(items, products):
     by_direction = {1: defaultdict(float), -1: defaultdict(float)}
     for item in items:
         value = item["amount"]
@@ -86,13 +86,13 @@ def stock_contributors(items, products, date_label):
             continue
         fund, value = min(totals.items(), key=lambda pair: (-pair[1], pair[0]))
         share = 100 * value / sum(totals.values())
-        rows.append(f'<div class="signal-contributor-row"><div><small>{label}</small>'
-                    f'<strong>{e(products[fund]["name"])}</strong><small>{e(fund)}</small></div>'
-                    f'<div><b>{amount(direction * value)}</b><small>占同方向 {share:.0f}%</small></div></div>')
+        rows.append(f'<div class="signal-contributor-row"><div class="signal-contributor-name">'
+                    f'<span>{label}</span><span>{e(products[fund]["name"])} · {e(fund)}</span></div>'
+                    f'<div class="signal-contributor-value"><span>{amount(direction * value)}</span>'
+                    f'<span>占同方向 {share:.0f}%</span></div></div>')
     if not rows:
         return ""
-    return (f'<section class="signal-contributors"><strong>哪些 ETF 主導這筆流向</strong>'
-            f'<p>{e(date_label)} · 以同方向可估算金額計算</p>{"".join(rows)}</section>')
+    return f'<div class="signal-contributors" aria-label="當日主導 ETF">{"".join(rows)}</div>'
 
 
 def signal_history(items, coverage, products, *, by_fund=False):
@@ -100,11 +100,25 @@ def signal_history(items, coverage, products, *, by_fund=False):
     for item in items:
         by_day[item["day"]].append(item)
     sections = []
-    for day, comparable in coverage.items():
+    buttons = []
+    up_days = down_days = comparable_days = 0
+    for index, (day, comparable) in enumerate(coverage.items()):
+        active = index == 0
         changes = sorted(by_day[day], key=lambda item: (-abs(item["amount"] or 0), -abs(item["delta"]), item["fund"]))
         priced = [item["amount"] for item in changes if item["amount"] is not None]
         net_shares = sum(item["delta"] for item in changes)
-        day_amount = amount(sum(priced)) if priced else "—"
+        net_amount = sum(priced) if priced else None
+        day_amount = amount(net_amount)
+        direction = (net_amount or 0) if by_fund else net_shares
+        tone = "up" if direction > 0 else "down" if direction < 0 else "flat"
+        description = ("缺揭露" if not comparable else "無異動" if not changes else
+                       "缺均價" if by_fund and not priced else "增持" if tone == "up" else "減持" if tone == "down" else "持平")
+        comparable_days += bool(comparable)
+        up_days += direction > 0
+        down_days += direction < 0
+        buttons.append(f'<button type="button" data-signal-choice="{e(day)}" aria-pressed="{str(active).lower()}" '
+                       f'aria-label="{e(day)} {description}"><time datetime="{e(day)}">{e(day[5:])}</time>'
+                       f'<span class="{tone}">{description}</span></button>')
         status = f'{comparable} 檔 ETF 可比' if comparable else "揭露待比對"
         if changes and len(priced) < len(changes):
             status += f' · {len(changes) - len(priced)} 筆缺價'
@@ -115,23 +129,31 @@ def signal_history(items, coverage, products, *, by_fund=False):
             entries.append(
                 '<tr class="signal-history-entry">'
                 f'<th scope="row">{e(name)}<small>{e(code)}</small></th>'
-                f'<td>{report_badge(item["status"])}<small>{signed(item["delta"] / 1000, " 張")}</small></td>'
-                f'<td class="signal-estimate"><b>{amount(item["amount"])}</b>'
-                f'<small aria-label="權重差 {item["weight_diff"]:+.2f} 個百分點">{signed(item["weight_diff"])}</small></td></tr>'
+                f'<td>{report_badge(item["status"])}<small>{signed(item["delta"] / 1000, " 張")}</small></td></tr>'
+                '<tr class="signal-history-estimate-row"><td colspan="2"><div class="signal-estimate-line">'
+                f'<span>估算 {amount(item["amount"])}</span>'
+                f'<span aria-label="權重差 {item["weight_diff"]:+.2f} 個百分點">權重差 {signed(item["weight_diff"])}</span></div></td></tr>'
             )
         content = ('<table class="signal-history-table"><thead><tr>'
                    f'<th scope="col">{"個股" if by_fund else "ETF"}</th><th scope="col">異動／張數</th>'
-                   '<th scope="col">估算／權重差</th></tr></thead><tbody>' + "".join(entries) + '</tbody></table>' if entries else
+                   '</tr></thead><tbody>' + "".join(entries) + '</tbody></table>' if entries else
                    '<p>可比 ETF 無持股異動</p>' if comparable else '<p>缺少可配對的前後期持股</p>')
         if by_fund and len(changes) > len(entries):
             content += f'<p>共 {len(changes)} 筆異動 · 列出估算金額最大的 {len(entries)} 筆</p>'
         sections.append(
-            f'<section class="signal-history-day"><div class="signal-history-date"><div><time datetime="{e(day)}">{e(day)}</time>'
-            f'<small>{status}</small></div><div><b>{day_amount}</b>'
-            f'<small>{signed(net_shares / 1000, " 張") if changes else "—"}</small></div></div>{content}</section>'
+            f'<section class="signal-history-day" data-signal-panel="{e(day)}"{"" if active else " hidden"}>'
+            f'<div class="signal-history-date"><div><time datetime="{e(day)}">{e(day)}</time>'
+            f'<small>{status}</small></div><div><span class="signal-day-amount">{day_amount}</span>'
+            f'<small>{signed(net_shares / 1000, " 張") if changes else "—"}</small></div></div>'
+            f'{"" if by_fund else stock_contributors(changes, products)}{content}</section>'
         )
-    return ('<div class="signal-history"><strong>' + ("近 5 日成分股異動" if by_fund else "近 5 日哪些 ETF 增減持")
-            + '</strong><p>依投信揭露日期排列 · 金額為估算</p>' + "".join(sections) + '</div>')
+    direction_summary = (f'<p class="signal-direction-summary">淨張數方向 · <span class="up">增持 {up_days} 日</span>'
+                         f' · <span class="down">減持 {down_days} 日</span> · {comparable_days}/{len(coverage)} 日可比</p>'
+                         if not by_fund else "")
+    return ('<div class="signal-history" data-signal-switch><strong>' + ("近 5 日成分股異動" if by_fund else "近 5 日哪些 ETF 增減持")
+            + '</strong><p>選日期查看當日揭露 · 金額為估算</p>' + direction_summary
+            + '<div class="signal-history-picker" role="group" aria-label="揭露日期">' + "".join(buttons) + '</div>'
+            + "".join(sections) + '</div>')
 
 
 def flow_concentration(stocks, inflow, outflow):
@@ -192,8 +214,7 @@ def render_signals(products, histories, days, quotes, *, filters):
         return "/web/active-etf?" + urlencode({"view": "flows", **{k: v for k, v in params.items() if v}})
 
     def stock_history(symbol):
-        return (stock_contributors(stocks[symbol]["items"], products, basis)
-                + signal_history(historical.get(symbol, {}).get("items", []), coverage, products))
+        return signal_history(historical.get(symbol, {}).get("items", []), coverage, products)
 
     def dots_for(buy, sell):
         dots = '<i class="positive"></i>' * min(buy, 6) + '<i class="negative"></i>' * min(sell, 6)
@@ -265,8 +286,8 @@ def render_signals(products, histories, days, quotes, *, filters):
         if candidate:
             streak_funds, streak_window = candidate, recent[:length]
             break
-    for basis, period in streak_window:
-        session, _ = aggregate([(basis, period)], {}, streak_funds)
+    for streak_day, period in streak_window:
+        session, _ = aggregate([(streak_day, period)], {}, streak_funds)
         increasing = {symbol for symbol, stock in session.items() if stock["shares"] > 0}
         alive = increasing if alive is None else alive & increasing
         for symbol in alive:
