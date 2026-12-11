@@ -113,8 +113,10 @@
   .etfi-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .etfi-dual { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 }
-@media (prefers-color-scheme: dark) {
-  .etfi { --etfi-positive:#ff939a; --etfi-negative:#74dbbd; --etfi-blue:#77b8ef; }
+:root[data-ui-theme="night"] .etfi {
+  --etfi-positive:#ff939a;
+  --etfi-negative:#74dbbd;
+  --etfi-blue:#77b8ef;
 }
 .active-etf [hidden]{display:none!important}
 .active-etf-head{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:16px 18px;background:#173642;color:#fff;border-radius:18px}
