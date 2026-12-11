@@ -796,3 +796,109 @@ html body#stockbot-app #app-page-content .etf-signals .signal-date-strip > butto
   font-weight: 800;
 }
 #app-page-content .etf-signals .signal-ledger .etf-report-badge { margin-left: 3px; padding: 2px 4px; font-size: .69rem !important; }
+
+#app-page-content .active-etf .signal-lookup-entry {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 13px;
+  border: 1px solid #cedee6;
+  border-radius: 12px;
+  background: #eef5f8;
+  color: #23485d !important;
+  -webkit-text-fill-color: #23485d !important;
+  text-decoration: none !important;
+}
+#app-page-content .active-etf .signal-lookup-entry small { display: block !important; font-size: .74rem; }
+#app-page-content .etf-lookup { display: grid !important; gap: 12px; }
+#app-page-content .etf-lookup .lookup-head {
+  border: 1px solid #c6dae3;
+  border-radius: 16px;
+  background: #edf4f7;
+  padding: clamp(14px, 4vw, 24px);
+}
+#app-page-content .etf-lookup .lookup-head h2 { margin: 0 0 4px; font-size: clamp(1.4rem, 5.5vw, 1.85rem); }
+#app-page-content .etf-lookup .lookup-head p { margin: 0 0 12px; color: #45606f; font-size: .84rem; }
+#app-page-content .etf-lookup form.lookup-search {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 66px !important;
+  gap: 6px;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+#app-page-content .etf-lookup .lookup-search input[type="search"] {
+  min-width: 0;
+  min-height: 46px;
+  width: 100%;
+  padding: 0 10px !important;
+  border: 1px solid #c9dbe3 !important;
+  border-radius: 8px !important;
+  background: #fff !important;
+  color: #1b3440 !important;
+  -webkit-text-fill-color: #1b3440 !important;
+  font-size: 16px !important;
+}
+#app-page-content .etf-lookup .lookup-search button {
+  display: grid !important;
+  place-items: center !important;
+  align-self: stretch;
+  min-width: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  line-height: 1.1 !important;
+  white-space: nowrap !important;
+  min-height: 46px;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: #23485d !important;
+  color: #fff !important;
+  -webkit-text-fill-color: #fff !important;
+}
+#app-page-content .etf-lookup .lookup-shortcuts { display: flex !important; flex-wrap: wrap; gap: 7px; }
+#app-page-content .etf-lookup .lookup-shortcuts a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 4px 10px;
+  border: 1px solid #cedee6;
+  border-radius: 8px;
+  background: #fff;
+  text-decoration: none;
+}
+#app-page-content .etf-lookup .lookup-card {
+  padding: clamp(10px, 3vw, 18px);
+  background: #fff;
+  border: 1px solid #d8e3e8;
+  border-radius: 14px;
+  min-width: 0;
+}
+#app-page-content .etf-lookup .lookup-result { border-left: 4px solid #285f76; }
+#app-page-content .etf-lookup .lookup-title,
+#app-page-content .etf-lookup .lookup-day > summary,
+#app-page-content .etf-lookup .lookup-matches a {
+  display: flex !important;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+#app-page-content .etf-lookup h3 { margin: 0 0 2px; }
+#app-page-content .etf-lookup .lookup-title time,
+#app-page-content .etf-lookup .lookup-title span { font-size: .78rem; color: #526674; }
+#app-page-content .etf-lookup .lookup-card p { margin: 6px 0 9px; }
+#app-page-content .etf-lookup .active-etf-scroller table { table-layout: fixed; width: 100%; min-width: 0 !important; }
+#app-page-content .etf-lookup .active-etf-scroller :is(th,td) {
+  padding: 8px 5px !important;
+  font-size: .78rem !important;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+#app-page-content .etf-lookup .active-etf-scroller tr > :first-child { width: 40%; }
+#app-page-content .etf-lookup .active-etf-scroller small { display: block !important; }
+#app-page-content .etf-lookup .active-etf-scroller th a { color: #244b65; text-decoration: none; }
+#app-page-content .etf-lookup .lookup-day { border-top: 1px solid #dde6eb; }
+#app-page-content .etf-lookup .lookup-day > summary { padding: 9px 2px; min-height: 42px; cursor: pointer; }
+#app-page-content .etf-lookup .lookup-day > summary > span { font-size: .78rem; color: #526674; margin-right: 16px; }
+#app-page-content .etf-lookup .lookup-matches { padding: 0; margin: 0; list-style: none; }
+#app-page-content .etf-lookup .lookup-matches a { min-height: 44px; padding: 5px 8px; border-bottom: 1px solid #dde6eb; text-decoration: none; }

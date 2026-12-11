@@ -28879,11 +28879,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/ui-feedback.js?v=20261206-3"></script>
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=4">
-<script defer src="/static/active-etf-nav.js?v=4"></script>
+<script defer src="/static/active-etf-nav.js?v=5"></script>
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-7">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-8">
 <script defer src="/static/active-etf.js?v=6"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
@@ -29892,7 +29892,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   // 造成按「確認送出」後卡在處理中、實際沒有送出。
   document.addEventListener('submit', function(e) {{
     var form = e.target;
-    if (!form || form.matches('#industry-map .im-controls')) return;
+    if (!form || form.matches('#industry-map .im-controls, form.lookup-search')) return;
     if (form.matches('form.add, form.sellpanel, form[data-form-purpose="leaderboard-settlement"], form[data-settings-theme-form], form[data-position-cash-form]')) return;
     if (form.dataset.submitted === '1') {{
       e.preventDefault();
@@ -42514,6 +42514,45 @@ def _active_etf_signal_data(products, target):
     return histories, days, quotes
 
 
+def _active_etf_lookup_disclosures(products, target, days):
+    """Read only the six comparison dates and each fund's latest eligible reveal."""
+    prefix = "active_etf_holdings:"
+    keys = [prefix + code for code in products]
+    if not keys:
+        return {}
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                WITH recent AS (
+                    SELECT DISTINCT ON (snapshot_key, item->>'day')
+                           snapshot_key, item->>'day' AS day, item->'rows' AS positions
+                    FROM shared_data_snapshots
+                    CROSS JOIN LATERAL jsonb_array_elements(payload->'history') WITH ORDINALITY AS history(item, ord)
+                    WHERE snapshot_key = ANY(%s)
+                      AND item->>'day' BETWEEN %s AND %s
+                      AND (item->>'unit' = 'shares' OR
+                           (NOT (item ? 'unit') AND snapshot_key = ANY(%s)))
+                      AND jsonb_typeof(item->'rows') = 'object'
+                      AND item->'rows' <> '{}'::jsonb
+                      AND NULLIF(item->>'source', '') IS NOT NULL
+                    ORDER BY snapshot_key, item->>'day', ord DESC
+                ), ranked AS (
+                    SELECT *, row_number() OVER (PARTITION BY snapshot_key ORDER BY day DESC) AS recency
+                    FROM recent
+                )
+                SELECT snapshot_key, day, positions FROM ranked
+                WHERE recency = 1 OR day = ANY(%s)
+            """, (keys, (date.fromisoformat(target) - timedelta(days=90)).isoformat(),
+                  target, [prefix + "00981A", prefix + "00403A"], days))
+            histories = {}
+            for key, day, positions in cur.fetchall():
+                histories.setdefault(key.removeprefix(prefix), {})[day] = positions
+            return histories
+    finally:
+        release_db_connection(conn)
+
+
 @app.route("/web/active-etf")
 @web_login_required
 def web_active_etf(uid):
@@ -42521,7 +42560,8 @@ def web_active_etf(uid):
     code = str(request.args.get("code") or "").strip().upper()
     reports_view = request.args.get("view") == "reports" and not code
     flows_view = request.args.get("view") == "flows" and not code
-    title = "今日訊號" if flows_view else "ETF 操作日報" if reports_view else "主動式 ETF"
+    lookup_view = request.args.get("view") == "lookup" and not code
+    title = "個股反查" if lookup_view else "今日訊號" if flows_view else "ETF 操作日報" if reports_view else "主動式 ETF"
     if code and not ACTIVE_CODE.fullmatch(code):
         abort(404)
     if not wants_fragment():
@@ -42535,8 +42575,19 @@ def web_active_etf(uid):
     if holding_symbol and not re.fullmatch(r"[0-9A-Z][0-9A-Z._:-]{0,31}", holding_symbol):
         abort(404)
     data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
-                     refresh=not (reports_view or flows_view or daily_view or holding_symbol), target_day=expected_day)
-    if flows_view:
+                     refresh=not (reports_view or flows_view or lookup_view or daily_view or holding_symbol), target_day=expected_day)
+    if lookup_view:
+        from active_etf_lookup import render_lookup
+
+        products = {symbol: item for symbol, item in (data.get("products") or {}).items()
+                    if item.get("kind") == "台股"}
+        days = [holdings_day]
+        for _ in range(5):
+            days.append(_active_etf_previous_day(days[-1]))
+        query = str(request.args.get("q") or "").strip()[:40]
+        histories = _active_etf_lookup_disclosures(products, holdings_day, days) if query else {}
+        body = render_lookup(products, histories, days, query, token=request.args.get("t"))
+    elif flows_view:
         from active_etf_signals import render_signals
 
         products = {symbol: item for symbol, item in (data.get("products") or {}).items()

@@ -367,6 +367,8 @@ def render_signals(products, histories, days, quotes, *, filters):
         '<nav class="signal-jump" aria-label="快速跳轉">'
         '<a href="#etf-signal-consensus">多空共識</a><a href="#etf-signal-funds">ETF 誰買誰賣</a>'
         '<a href="#etf-signal-streak">連續增持</a><a href="#etf-signal-ranking">個股排行</a></nav>'
+        '<a class="signal-lookup-entry" data-app-nav="1" href="/web/active-etf?view=lookup">'
+        '<span><strong>個股反查</strong><small>看哪些主動 ETF 持有這檔股票</small></span><span aria-hidden="true">›</span></a>'
         '<section class="signal-card signal-overview"><h3>主動 ETF 個股淨流向 <small>估算</small></h3>'
         f'<div class="signal-hero">{amount(inflow - outflow) if valued else "—"}</div>'
         f'<p class="signal-note">{latest}／{len(products)} 檔已揭露 {days[0]} 持股 · {len(selected)} 檔可比較'
