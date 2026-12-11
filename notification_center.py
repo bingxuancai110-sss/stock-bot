@@ -16,6 +16,7 @@ CATEGORIES = {
     "radar": ("雷達", "/web/workbench?tab=雷達"),
     "blackhorse": ("黑馬", "/web/workbench?tab=黑馬"),
     "leaderboard": ("排行榜", "/web/leaderboard"),
+    "etf_lookup": ("ETF 自選", "/web/active-etf?view=lookup"),
 }
 DAILY_CATEGORIES = {
     "market": ("market",),
@@ -29,6 +30,7 @@ LEADERBOARD_BOARDS = {
     "month": ("月榜", "本月"),
 }
 RADAR_PREFIX = "notification-center:radar:"
+ETF_LOOKUP_PREFIX = "notification-center:etf-lookup:"
 BLACKHORSE_FACTORS = {
     "rev": "營收成長", "val": "估值", "mom": "產業動能",
     "streak_score": "法人連續性", "chip": "籌碼／技術",
@@ -45,7 +47,8 @@ def notification_scope(uid):
 
 
 def notification_id(day, kind, event):
-    identity = (day, kind, event["title"], event.get("detail"))
+    identity = ((day, kind, event["event_key"]) if kind == "etf_lookup" and event.get("event_key")
+                else (day, kind, event["title"], event.get("detail")))
     return sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()[:20]
 
 
@@ -222,6 +225,15 @@ def read_leaderboard_notices(cur, uid, since, today):
 
 def read_events(cur, category, uid, today):
     since = today - timedelta(days=13)
+    if category == "etf_lookup":
+        keys = [ETF_LOOKUP_PREFIX + (since + timedelta(days=i)).isoformat() for i in range(14)]
+        cur.execute("""
+            SELECT s.data_date, w.code, s.payload->w.code
+            FROM shared_data_snapshots s JOIN watchlists w ON s.payload ? w.code
+            WHERE s.snapshot_key = ANY(%s) AND w.user_id = %s
+            ORDER BY s.data_date DESC, w.code LIMIT 120
+        """, (keys, str(uid)))
+        return [(str(day), {**event, "event_key": code}) for day, code, event in cur.fetchall()]
     if category == "leaderboard":
         return read_leaderboard_notices(cur, uid, since, today)
     if category == "industry_map":
@@ -598,6 +610,9 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         elif kind == "industry_map":
             href = escape("/web/industry-map?" + urlencode({"refresh": 1, "closing": day}))
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{href}">查看產業地圖 ›</a>'
+        elif kind == "etf_lookup":
+            href = escape("/web/active-etf?" + urlencode({"view": "lookup", "q": event["event_key"]}))
+            link = f'<a class="notice-chart-link" data-app-nav="1" href="{href}">查看個股反查 ›</a>'
         elif category == "all" and kind == "market":
             label, source = CATEGORIES[kind]
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'

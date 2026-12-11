@@ -54,6 +54,7 @@
     }
   }
   document.addEventListener('stockbot:pageleaving', () => lookupRequest?.abort());
+  document.addEventListener('stockbot:etflookupfavorite', () => lookupCache.clear());
   document.addEventListener('stockbot:etfsnapshotrefresh', () => {
     lookupRequest?.abort();
     lookupCache.clear();

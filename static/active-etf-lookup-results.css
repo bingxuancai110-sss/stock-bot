@@ -1,47 +1,120 @@
-#app-page-content .etf-lookup .lookup-summary,
-#app-page-content .etf-lookup .lookup-view-switch,
-#app-page-content .etf-lookup .lookup-list-controls {
-  display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap: 6px;
+/* Reverse lookup uses its own fragment-scoped styles so a cached shell can render it. */
+#app-page-content .etf-lookup-v2 {
+  width: 100%; max-width: min(850px, 100%); min-width: 0; box-sizing: border-box;
 }
-#app-page-content .etf-lookup .lookup-summary { margin: 8px 0 4px; }
-#app-page-content .etf-lookup .lookup-summary > div { padding: 7px 0; border-top: 1px solid #dce6ed; }
-#app-page-content .etf-lookup .lookup-summary small { display: block !important; color: #526674; font-size: .7rem; }
-#app-page-content .etf-lookup .lookup-summary strong { display: block !important; overflow-wrap: anywhere; }
-#app-page-content .etf-lookup .lookup-view-switch { padding: 3px; background: #e8f0f4; border-radius: 9px; }
-html body#stockbot-app #app-page-content .etf-lookup .lookup-view-switch button {
-  min-height: 43px; min-width: 0; padding: 3px 5px !important; margin: 0 !important;
-  border: 1px solid transparent !important; background: transparent !important; border-radius: 7px !important;
-  color: #294c60 !important; -webkit-text-fill-color: #294c60 !important;
-  font-size: .83rem !important; white-space: nowrap;
+#app-page-content .etf-lookup-v2 :is([data-v2-data],[data-v2-panel],[data-v2-shared],[data-v2-heat],.lookup-card) {
+  min-width: 0; max-width: 100%; box-sizing: border-box;
 }
-html body#stockbot-app #app-page-content .etf-lookup .lookup-view-switch button[aria-pressed="true"] {
-  border-color: #bad0de !important; background: #fff !important;
+#app-page-content .etf-lookup-v2 [data-v2-data] { display: grid !important; gap: 9px; }
+#app-page-content .etf-lookup-v2 :is([data-v2-panel],[data-v2-shared],[data-v2-roster] li)[hidden] { display:none !important; }
+#app-page-content .etf-lookup-v2 [data-v2-panel="changes"] > section + section { margin-top: 9px; }
+#app-page-content .etf-lookup-v2 .lookup-summary {
+  display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin: 10px 0;
 }
-#app-page-content .etf-lookup .lookup-list-controls { margin: 4px 0 7px; }
-#app-page-content .etf-lookup .lookup-list-options { margin: 0 0 7px; }
-#app-page-content .etf-lookup .lookup-list-options > summary { padding: 7px 0; cursor: pointer; color: #294c60; font-size: .76rem; }
-#app-page-content .etf-lookup .lookup-list-controls label { min-width: 0; font-size: .71rem; color: #526674; }
-#app-page-content .etf-lookup .lookup-list-controls select {
-  display: block !important; width: 100%; min-width: 0; min-height: 42px;
-  padding: 4px 7px !important; font-size: .77rem !important; border-radius: 7px !important;
+#app-page-content .etf-lookup-v2 .lookup-summary > div { background: #eef5f9; border-radius: 8px; padding: 7px; min-width:0; }
+#app-page-content .etf-lookup-v2 .lookup-summary :is(small,strong) { display: block !important; }
+#app-page-content .etf-lookup-v2 .lookup-summary small { color: #526674; font-size: .69rem; }
+#app-page-content .etf-lookup-v2 .lookup-summary strong { font-size: clamp(.82rem, 3.6vw, 1.05rem); overflow-wrap:anywhere; }
+#app-page-content .etf-lookup-v2 .lookup-coverage { font-size: .73rem; margin: 0; color:#526674; }
+#app-page-content .etf-lookup-v2 progress { width: 100%; display:block; accent-color:#286083; height: 6px; margin-top:4px; }
+#app-page-content .etf-lookup-v2 .lookup-view-switch {
+  display: grid !important; grid-template-columns: repeat(4,minmax(0,1fr)) !important; gap:2px;
+  background:#eaf2f7; padding:3px; border:1px solid #d6e4ed; border-radius:10px;
 }
-#app-page-content .etf-lookup .lookup-holders { margin: 0 !important; padding: 0 !important; list-style: none !important; }
-#app-page-content .etf-lookup .lookup-holders > li { padding: 0 !important; margin: 0 !important; border-top: 1px solid #e0e8ed; }
-#app-page-content .etf-lookup .lookup-holders > li::before { content: none !important; }
-#app-page-content .etf-lookup :is(.lookup-holder-head,.lookup-holders > li > a) {
-  display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(3.8rem, 26%) minmax(3rem, 20%); gap: 2px 6px;
-  align-items: center; padding: 9px 1px; text-decoration: none !important; color: #23475b !important;
+html body#stockbot-app #app-page-content .etf-lookup-v2 :is(.lookup-view-switch,.lookup-range,.lookup-heat-nav) button,
+html body#stockbot-app #app-page-content .etf-lookup-v2 :is([data-v2-more], .lookup-favorite button) {
+  min-width:0; max-width:100%; margin:0 !important; min-height:40px; padding:3px !important;
+  font-size:clamp(.66rem, 2.65vw, .84rem) !important; box-shadow:none !important;
+  background:#edf4f8 !important; color:#23485d !important; -webkit-text-fill-color:#23485d !important;
+  border:1px solid transparent !important; border-radius:7px !important; white-space:nowrap;
 }
-#app-page-content .etf-lookup .lookup-holder-head { color: #526674 !important; font-size: .71rem; padding: 6px 1px; }
-#app-page-content .etf-lookup .lookup-holder-head > :not(:first-child) { text-align: right; }
-#app-page-content .etf-lookup .lookup-holder-name { min-width: 0; overflow-wrap: anywhere; }
-#app-page-content .etf-lookup :is(.lookup-holder-shares,.lookup-holder-weight) {
-  text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: clamp(.72rem, 3vw, .92rem);
+html body#stockbot-app #app-page-content .etf-lookup-v2 :is(.lookup-view-switch,.lookup-range) button[aria-pressed="true"] {
+  background:#224e6a !important; color:#fff !important; -webkit-text-fill-color:#fff !important;
 }
-#app-page-content .etf-lookup .lookup-holders :is(strong,small) { display: block !important; }
-#app-page-content .etf-lookup .lookup-holders small { margin-top: 2px; font-size: .7rem; color: #526674; }
-#app-page-content .etf-lookup .lookup-holder-activity { display: inline-block; margin-top: 3px; padding: 0 4px; background: #edf4f8; color: #345a70; border-radius: 3px; font-size: .64rem; }
-#app-page-content .etf-lookup .lookup-holders .lookup-weight-track { grid-column: 3; height: 3px; }
-#app-page-content .etf-lookup .lookup-holders[data-lookup-metric="shares"] .lookup-weight-track { grid-column: 2; }
-#app-page-content .etf-lookup .lookup-show-all { width: 100%; min-height: 41px; margin-top: 8px !important; border-radius: 7px !important; }
-#app-page-content .etf-lookup :is([data-lookup-panel],[data-lookup-holder],[data-lookup-show-all],[data-lookup-no-holders])[hidden] { display: none !important; }
+#app-page-content .etf-lookup-v2 .lookup-title h3 { overflow-wrap:anywhere; }
+#app-page-content .etf-lookup-v2 .lookup-title > div { min-width:0; }
+#app-page-content .etf-lookup-v2 .lookup-favorite { margin:0; flex:none; }
+#app-page-content .etf-lookup-v2 .lookup-donut-card { display:flex !important; justify-content:space-between; align-items:center; gap:8px; }
+#app-page-content .etf-lookup-v2 .lookup-donut {
+  flex:none; display:grid; place-items:center; width:82px; aspect-ratio:1; border-radius:50%;
+  background:conic-gradient(#2871a4 var(--lookup-rate),#deebf4 0);
+}
+#app-page-content .etf-lookup-v2 .lookup-donut b { display:grid; place-items:center; width:76%; aspect-ratio:1; background:#fff; border-radius:50%; font-size:.84rem; }
+#app-page-content .etf-lookup-v2 .lookup-range { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; margin:8px 0 2px; }
+#app-page-content .etf-lookup-v2 .lookup-bars {color:#526674; font-size:.73rem;}
+#app-page-content .etf-lookup-v2 .lookup-bar-strip { display:grid; grid-template-columns:repeat(var(--lookup-columns), minmax(0,1fr)); gap:1px; height:126px; }
+html body#stockbot-app #app-page-content .etf-lookup-v2 .lookup-bar {
+  display:block !important; background:linear-gradient(transparent 49%, #d8e6ee 49%, #d8e6ee 51%, transparent 51%) !important;
+  min-width:0 !important; padding:0 !important; margin:0 !important; position:relative;
+  border:0 !important; border-radius:3px !important; box-shadow:none !important;
+}
+#app-page-content .etf-lookup-v2 .lookup-bar[aria-pressed="true"] {outline:1px solid #8baec6; z-index:1;}
+#app-page-content .etf-lookup-v2 .lookup-bar i { position:absolute; inset-inline:16%; height:var(--lookup-bar-size); border-radius:2px; background:#a9bac6; bottom:49%; }
+#app-page-content .etf-lookup-v2 .lookup-bar.up i {background:#be3c43; bottom:50%;}
+#app-page-content .etf-lookup-v2 .lookup-bar.down i {background:#20836b; bottom:auto; top:50%;}
+#app-page-content .etf-lookup-v2 .lookup-bar.missing i {background:#d9dfe4;}
+#app-page-content .etf-lookup-v2 .lookup-bar :is(small,time) {
+  display:block; position:absolute; inset-inline:0; text-align:center; white-space:nowrap;
+  color:#526674 !important; -webkit-text-fill-color:#526674 !important; font-size:clamp(.55rem, 2.2vw, .72rem);
+}
+#app-page-content .etf-lookup-v2 .lookup-bar small {top:0;}
+#app-page-content .etf-lookup-v2 .lookup-bar time {bottom:0;}
+#app-page-content .etf-lookup-v2 .lookup-day-detail {padding-top:8px; font-size:.78rem; }
+#app-page-content .etf-lookup-v2 .lookup-day-detail h4 {margin:0;}
+#app-page-content .etf-lookup-v2 :is(.lookup-day-detail ul,.lookup-roster,.lookup-ledger) {list-style:none !important; padding:0 !important; margin:0 !important;}
+#app-page-content .etf-lookup-v2 :is(.lookup-roster li,.lookup-day-detail li,.lookup-ledger li)::before {content:none !important;}
+#app-page-content .etf-lookup-v2 .lookup-day-detail li {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; border-top:1px solid #e0e9ef; padding:4px 0;}
+#app-page-content .etf-lookup-v2 .lookup-day-detail p {color:#526674;}
+#app-page-content .etf-lookup-v2 .lookup-section-title {display:flex!important; justify-content:space-between; align-items:center; gap:4px; min-height:0!important; padding:0 0 8px!important;}
+#app-page-content .etf-lookup-v2 .lookup-section-title label {font-size:.72rem; color:#526674;}
+#app-page-content .etf-lookup-v2 .lookup-section-title select {max-width:100%; min-height:40px; font-size:.72rem !important;}
+#app-page-content .etf-lookup-v2 :is(.lookup-roster-head,.lookup-roster a) {
+  display:grid!important; grid-template-columns:minmax(0,1fr) minmax(3.7rem,24%) minmax(2.6rem,18%);
+  align-items:start; gap:3px 6px; padding:7px 0; text-decoration:none!important; font-size:clamp(.72rem, 2.9vw, .9rem);
+}
+#app-page-content .etf-lookup-v2 .lookup-roster-head {background:#edf3f8; padding-inline:4px; color:#526674;}
+#app-page-content .etf-lookup-v2 .lookup-roster {counter-reset:lookup-row;}
+#app-page-content .etf-lookup-v2 .lookup-roster li {border-bottom:1px solid #e4edf3; padding:0; counter-increment:lookup-row;}
+#app-page-content .etf-lookup-v2 .lookup-roster a strong::before {content:counter(lookup-row) ". "; color:#526674;}
+#app-page-content .etf-lookup-v2 :is(.lookup-roster-head,.lookup-roster a) > :nth-child(n+2):not(.lookup-extra) {text-align:right; overflow-wrap:anywhere;}
+#app-page-content .etf-lookup-v2 .lookup-roster a > :first-child {overflow-wrap:anywhere;}
+#app-page-content .etf-lookup-v2 .lookup-roster small {display:block !important; color:#526674; font-size:.67rem;}
+#app-page-content .etf-lookup-v2 .lookup-roster .lookup-extra {grid-column:1/-1; font-variant-numeric:tabular-nums;}
+#app-page-content .etf-lookup-v2 .lookup-disclosure {border-top:1px solid #e0e9ef; margin-top:8px; font-size:.8rem;}
+#app-page-content .etf-lookup-v2 .lookup-disclosure summary {cursor:pointer; padding:9px 0; overflow-wrap:anywhere;}
+#app-page-content .etf-lookup-v2 .lookup-disclosure summary small {color:#526674;}
+#app-page-content .etf-lookup-v2 .lookup-ledger li {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; padding:6px 0; border-top:1px solid #e0e9ef;
+  font-size:.71rem; overflow-wrap:anywhere;
+}
+#app-page-content .etf-lookup-v2 .lookup-heat-nav {display:flex; justify-content:flex-end; gap:5px; margin-bottom:5px;}
+#app-page-content .etf-lookup-v2 [data-v2-heat] table {table-layout:fixed; min-width:0!important; width:100%;}
+#app-page-content .etf-lookup-v2 [data-v2-heat] :is(th,td) {padding:3px 1px !important; font-size:.64rem!important; text-align:center; overflow-wrap:anywhere; white-space:normal;}
+#app-page-content .etf-lookup-v2 [data-v2-heat] th:first-child {width:34%; text-align:left;}
+html body#stockbot-app #app-page-content .etf-lookup-v2 [data-v2-heat] td button {
+  width:100%; min-width:0!important; min-height:28px!important; margin:0!important; padding:0!important; border:0!important;
+  border-radius:4px!important; color:#526674!important; -webkit-text-fill-color:#526674!important; background:#edf1f5!important; box-shadow:none!important;
+}
+html body#stockbot-app #app-page-content .etf-lookup-v2 [data-v2-heat] button.up {background:#f4cbd0!important; color:#86232b!important; -webkit-text-fill-color:#86232b!important;}
+html body#stockbot-app #app-page-content .etf-lookup-v2 [data-v2-heat] button.down {background:#cbe9dd!important; color:#155c4a!important; -webkit-text-fill-color:#155c4a!important;}
+html body#stockbot-app #app-page-content .etf-lookup-v2 [data-v2-heat] button.missing {background:#e2e6ea!important;}
+#app-page-content .etf-lookup-v2 .lookup-trend {display:block; width:100%; height:180px; min-width:0;}
+html body#stockbot-app #app-page-content .etf-lookup-v2 button.lookup-donut {
+  min-height:0!important; padding:0!important; border:0!important; box-shadow:none!important;
+  border-radius:50%!important; background:conic-gradient(#2871a4 var(--lookup-rate),#deebf4 0)!important;
+}
+#app-page-content .etf-lookup-v2 .lookup-date-pick {font-size:.75rem; color:#526674;}
+#app-page-content .etf-lookup-v2 .lookup-date-pick select {font-size:.75rem!important; min-height:38px;}
+#app-page-content .etf-lookup-v2 .lookup-shortcuts:empty {display:none!important;}
+#app-page-content .etf-lookup-v2 .lookup-coverage progress {margin-bottom:8px;}
+#app-page-content .etf-lookup-v2 .lookup-day-detail :is(b,span) {overflow-wrap:anywhere;}
+#app-page-content .etf-lookup-v2 .lookup-day-detail .up {color:#a92c31!important;-webkit-text-fill-color:#a92c31!important;}
+#app-page-content .etf-lookup-v2 .lookup-day-detail .down {color:#176650!important;-webkit-text-fill-color:#176650!important;}
+#app-page-content .etf-lookup-v2 .lookup-missing {color:#6a7a87!important;-webkit-text-fill-color:#6a7a87!important;}
+html body#stockbot-app #app-page-content .etf-lookup-v2 .lookup-donut b {
+  color:#23485d!important; -webkit-text-fill-color:#23485d!important;
+}
+#app-page-content .etf-lookup-v2 .lookup-favorites-list {padding:0 2px; color:#345a70; font-size:.77rem;}
+#app-page-content .etf-lookup-v2 .lookup-favorites-list summary {cursor:pointer; padding:6px 0;}
+#app-page-content .etf-lookup-v2 .lookup-favorites-list .lookup-shortcuts:empty {display:block!important;}
+#app-page-content .etf-lookup-v2 .lookup-favorites-list .lookup-shortcuts:empty::after {content:"尚未收藏股票"; color:#6a7a87;}

@@ -28884,8 +28884,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-14">
-<script defer src="/static/active-etf.js?v=11"></script>
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-signals-page-15">
+<script defer src="/static/active-etf.js?v=12"></script>
+<script defer src="/static/active-etf-lookup-v2.js?v=1"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
@@ -42436,6 +42437,10 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
               "with_holdings": sum(bool(day) for day in dates.values()),
               "pending": missing, "earlier_disclosures": lagging, "unsupported": sorted(unsupported),
               "updated_at": taiwan_now().isoformat()}
+    try:
+        _save_etf_lookup_alerts(products, target_day, previous)
+    except Exception as exc:
+        print(f"ETF 自選通知更新失敗：{type(exc).__name__}", flush=True)
     if not _save_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, status, data_date=target_day):
         return "主動 ETF 狀態保存失敗"
     return (f"主動 ETF {target_day}：當期 {current}/{len(products)}，"
@@ -42563,8 +42568,8 @@ def _active_etf_signal_data(products, target, read_snapshot=None):
     return histories, days, quotes
 
 
-def _active_etf_lookup_disclosures(products, target, days, query):
-    """Read only the six comparison dates and each fund's latest eligible reveal."""
+def _active_etf_lookup_disclosures(products, target, days, symbols):
+    """Read the selected positions and disclosure evidence without loading full portfolios."""
     prefix = "active_etf_holdings:"
     keys = [prefix + code for code in products]
     if not keys:
@@ -42590,29 +42595,134 @@ def _active_etf_lookup_disclosures(products, target, days, query):
                     SELECT *, row_number() OVER (PARTITION BY snapshot_key ORDER BY day DESC) AS recency
                     FROM recent
                 )
-                , chosen AS (
-                    SELECT snapshot_key, day, positions FROM ranked
-                    WHERE recency = 1 OR day = ANY(%s)
-                ), matching AS (
-                    SELECT DISTINCT entry.symbol
-                    FROM chosen
-                    CROSS JOIN LATERAL jsonb_each(positions) AS entry(symbol, holding)
-                    WHERE position(lower(%s) in lower(entry.symbol || ' ' ||
-                          COALESCE(entry.holding->>'name', ''))) > 0
-                )
                 SELECT snapshot_key, day, COALESCE((
-                    SELECT jsonb_object_agg(symbol, chosen.positions->symbol)
-                    FROM matching WHERE chosen.positions ? symbol
+                    SELECT jsonb_object_agg(symbol, positions->symbol)
+                    FROM unnest(%s::text[]) AS wanted(symbol)
+                    WHERE positions ? symbol
                 ), '{}'::jsonb)
-                FROM chosen
-            """, (keys, (date.fromisoformat(target) - timedelta(days=90)).isoformat(),
-                  target, [prefix + "00981A", prefix + "00403A"], days, query))
+                FROM ranked
+                WHERE recency = 1 OR day = ANY(%s)
+            """, (keys, min(days), target, [prefix + "00981A", prefix + "00403A"], symbols, days))
             histories = {}
             for key, day, positions in cur.fetchall():
                 histories.setdefault(key.removeprefix(prefix), {})[day] = positions
             return histories
     finally:
         release_db_connection(conn)
+
+
+def _etf_lookup_market(days, symbols, read_snapshot=None):
+    from active_etf_tracker import day_text, number
+    from industry_map import ARCHIVE_PREFIX
+    from industry_map_store import IndustryStore
+
+    read_snapshot = read_snapshot or _load_shared_data_snapshot
+    markets = ("twse", "tpex")
+    keys = [f"{ARCHIVE_PREFIX}{market}:{day}" for day in days for market in markets]
+    results = {symbol: {} for symbol in symbols}
+    for key, snapshot in _load_shared_data_snapshots_bulk(keys, max_age_seconds=120 * 86400).items():
+        day = key.rsplit(":", 1)[-1]
+        if str(snapshot.get("data_date"))[:10] != day:
+            continue
+        payload = IndustryStore.unpack(snapshot["payload"])
+        if payload.get("day") != day:
+            continue
+        for symbol, row in payload["quotes"].items():
+            if symbol in results:
+                results[symbol][day] = row
+    for market in markets:
+        snapshot = (read_snapshot(f"official_daily_close_quotes:{market}") or {}).get("payload") or {}
+        day = day_text(snapshot.get("day"))
+        if day not in days:
+            continue
+        for symbol, row in (snapshot.get("quotes") or {}).items():
+            if symbol not in results or day in results[symbol]:
+                continue
+            if row.get("close_is_final") is not True or day_text(row.get("close_date")) != day:
+                continue
+            close, pct = number(row.get("close")), number(row.get("pct"))
+            if close and close > 0 and pct is not None:
+                results[symbol][day] = [pct, close, number(row.get("volume")),
+                                        number(row.get("turnover")), number(row.get("issued_shares"))]
+    return results
+
+
+def _save_etf_lookup_alerts(products, day, previous):
+    from active_etf_cost_ledger import comparable_quote, compare_positions
+    from notification_center import ETF_LOOKUP_PREFIX
+
+    products = {code: fund for code, fund in products.items() if fund.get("kind") == "台股"}
+    names = _etf_lookup_names()
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT DISTINCT code FROM watchlists")
+            symbols = {code for (code,) in cur.fetchall() if code in names}
+    finally:
+        release_db_connection(conn)
+    if not symbols:
+        return
+    days = [day, previous]
+    histories = _active_etf_lookup_disclosures(products, day, days, sorted(symbols))
+    market = _etf_lookup_market(days, symbols)
+    payload = {}
+    for code, quotes in market.items():
+        if not comparable_quote(quotes.get(previous), quotes.get(day)):
+            continue
+        up, down = 0, 0
+        for history in histories.values():
+            delta = compare_positions(history.get(previous), history.get(day), code, True)
+            if delta:
+                up += delta > 0
+                down += delta < 0
+        if up or down:
+            payload[code] = {
+                "title": f"{names[code]} {code}｜主動 ETF 持股異動",
+                "detail": f"{up} 檔增持 · {down} 檔減持。依可比投信揭露股數計算。",
+            }
+    _save_shared_data_snapshot(ETF_LOOKUP_PREFIX + day, payload, data_date=day)
+
+
+def _etf_lookup_names():
+    from industry_map import base_catalogue
+
+    names = {code: row[0] for code, row in base_catalogue().stocks.items() if row[1] in ("上市", "上櫃")}
+    catalogue = (_load_shared_data_snapshot("stock_info_map") or {}).get("payload") or {}
+    markets = catalogue.get("markets") or {}
+    names.update({code: name for code, name in (catalogue.get("names") or {}).items()
+                  if code in names or markets.get(code) in ("上市", "上櫃", ".TW", ".TWO")})
+    return {code: name for code, name in names.items()
+            if re.fullmatch(r"[1-9][0-9]{3}[A-Z]?", code) and name}
+
+
+@app.route("/web/active-etf/lookup-suggestions")
+@web_login_required
+def web_active_etf_lookup_suggestions(uid):
+    from active_etf_lookup import lookup_matches
+
+    return jsonify(lookup_matches(_etf_lookup_names(), str(request.args.get("q") or "").strip()[:40]))
+
+
+@app.route("/web/active-etf/lookup-favorite", methods=["POST"])
+@web_login_required
+def web_active_etf_lookup_favorite(uid):
+    from active_etf_lookup import lookup_url
+
+    if not valid_web_csrf(uid):
+        abort(403)
+    code = str(request.form.get("code") or "").strip()
+    save = request.form.get("save")
+    if code not in _etf_lookup_names() or save not in ("0", "1"):
+        abort(400)
+    changed = add_watchlist_db(uid, code) if save == "1" else remove_watchlist_db(uid, code)
+    if not changed:
+        abort(503)
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify({"saved": save == "1"})
+    target = lookup_url(code)
+    if request.args.get("t"):
+        target += "&" + urlencode({"t": request.args["t"]})
+    return redirect(target)
 
 
 @app.route("/web/active-etf")
@@ -42647,16 +42757,25 @@ def web_active_etf(uid):
                      target_day=expected_day, reload_saved=snapshot_refresh)
     sync = read_etf_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
     if lookup_view:
-        from active_etf_lookup import render_lookup
+        from active_etf_lookup import lookup_matches, render_lookup
 
         products = {symbol: item for symbol, item in (data.get("products") or {}).items()
                     if item.get("kind") == "台股"}
-        days = [holdings_day]
-        for _ in range(5):
-            days.append(_active_etf_previous_day(days[-1]))
+        names = _etf_lookup_names()
         query = str(request.args.get("q") or "").strip()[:40]
-        histories = _active_etf_lookup_disclosures(products, holdings_day, days, query) if query else {}
-        body = render_lookup(products, histories, days, query, token=request.args.get("t"))
+        matches = lookup_matches(names, query)
+        exact = [row for row in matches if query.casefold() in (row[0].casefold(), row[1].casefold())]
+        selected = exact or matches
+        days = [holdings_day]
+        histories, quotes = {}, {}
+        if len(selected) == 1:
+            symbol = selected[0][0]
+            for _ in range(60):
+                days.append(_active_etf_previous_day(days[-1]))
+            histories = _active_etf_lookup_disclosures(products, holdings_day, days, [symbol])
+            quotes = _etf_lookup_market(days, {symbol}, read_etf_snapshot)[symbol]
+        body = render_lookup(products, histories, days, query, names=names, quotes=quotes,
+                             nav=data.get("history"), favorites=get_user_watchlist(uid), token=request.args.get("t"))
     elif flows_view:
         from active_etf_signals import render_signals
 
