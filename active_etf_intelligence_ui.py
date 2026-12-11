@@ -27,6 +27,20 @@ def research_links(choices, fund="", symbol="", back=""):
         for view in choices) + '</div>'
 
 
+def detail_research_links(fund, snapshot):
+    items = (("dna", "操作指紋", "歷史配置風格"),
+             ("anomaly", "異常偵測", "異常事件與原因"),
+             ("forecast", "下一步推演", "模型驗證進度"))
+    cards = "".join(
+        f'<a data-app-nav="1" data-haptic="none" href="{e(link(view, fund))}">'
+        f'<strong>{title}</strong><small>{description}</small><span aria-hidden="true">›</span></a>'
+        for view, title, description in items
+    )
+    status = "資料至 " + snapshot["basis"] if snapshot.get("basis") else "首輪研究快照待同步"
+    return (f'<section class="etfi-entry etfi-detail-entry"><header><h3>經理人情報</h3>'
+            f'<small>{e(status)}</small></header><div class="etfi-detail-links">{cards}</div></section>')
+
+
 def value(amount, unit="", decimals=2):
     return "—" if amount is None else f"{amount:,.{decimals}f}{unit}"
 
@@ -268,7 +282,8 @@ def render_research(view, fund, symbol, products, snapshot, index, *, names, tar
                     metric("具取得時間的特徵", f'{len(features)} 筆'),
                     metric("基準模型樣本外驗證", f'{evaluation["evaluated"]} 筆'), metric("公開模型機率", "—"))
                     + note("模型須先完成時間序列樣本外驗證。"))
-    origin = "lookup" if "view=lookup" in back else back if back.endswith("view=flows") else ""
+    origin = ("lookup" if "view=lookup" in back else "holdings" if "tab=holdings" in back
+              else back if back.endswith("view=flows") else "")
     navigation = "".join(f'<a data-app-nav="1" data-etfi-replace="1" data-haptic="none" href="{e(link(key, fund, symbol, back=origin, window=window))}"'
                          f'{" aria-current=page" if key == view else ""}>{e(label)}</a>'
                          for key, label in VIEWS.items())

@@ -899,10 +899,27 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes, *, fund
               '持股異動可能包含申贖或公司行動。</p></section></section>')
 
 
+def constituent_cost_cell(fund, item, basis, research):
+    from active_etf_intelligence_ui import link
+
+    ledger = ((research.get("ledgers") or {}).get(item["code"]) or {}).get("current") or {}
+    aligned = (research.get("basis") == basis and ledger.get("day") == basis
+               and number(ledger.get("shares")) == number(item["shares"]))
+    cost = number(ledger.get("average")) if aligned else None
+    coverage = number(ledger.get("coverage")) if aligned else None
+    priced = cost is not None and cost > 0 and coverage is not None and 0 < coverage <= 100
+    amount = f"{format_value(cost)} 元" if priced else "—"
+    caption = f"覆蓋 {coverage:.1f}%" if priced else "成本未知" if aligned else "待同步"
+    target = e(link("cost", fund, item["code"], back="holdings"))
+    label = f'{item["name"]}估算成本帳本'
+    return (f'<td class="etfi-constituent-cost"><a data-app-nav="1" data-haptic="none" href="{target}"'
+            f' aria-label="{e(label)}"><strong>{amount}</strong><small>{caption} <span aria-hidden="true">›</span></small></a></td>')
+
+
 def render_detail(code, data, holdings, distributions, today, industry=None, *,
-                  holdings_day=None, previous_day=None, audit=None, initial_tab="overview"):
+                  holdings_day=None, previous_day=None, audit=None, initial_tab="overview", research=None):
     from etf_issuer_holdings import has_reader, issuer_url
-    from active_etf_intelligence_ui import research_links
+    from active_etf_intelligence_ui import detail_research_links
 
     p = data["products"][code]
     q = data.get("quotes", {}).get(code, {})
@@ -938,29 +955,15 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
                  f'{e(latest_nav.get("day") or "待更新")}'
                  f'{" · 投信投顧公會" if latest_nav.get("source") == SITCA_NAV else ""}</p>'
                  f'<a data-app-nav="1" href="{e(quote_link)}">開啟即時行情與 K 線 ›</a>')
-    if current and current.get("rows"):
-        positions = sorted(current["rows"].values(), key=lambda item: (-(number(item.get("weight")) or 0), item["code"]))
-        leaders = [(item, number(item.get("weight"))) for item in positions[:5]]
-        leaders = [(item, weight) for item, weight in leaders if weight is not None and 0 < weight <= 100]
-        exposure = sum(weight for _, weight in leaders)
-        mini = "".join(
-            f'<li><span>{e(item["name"])}<small>{e(item.get("display_code") or item["code"])}</small></span>'
-            f'<span class="etf-overview-weight"><i style="width:{100 * weight / leaders[0][1]:.2f}%"></i></span>'
-            f'<b>{weight:.2f}%</b></li>' for item, weight in leaders
-        )
-        changes_count = (audit or {}).get("changes")
-        change_note = f'當期 {changes_count} 筆異動' if changes_count is not None else '當期異動待比對'
-        if mini and exposure <= 100.05:
-            overview += ('<section class="etf-overview-holdings"><div class="etf-overview-holdings-head"><div>'
-                         f'<h3>主要持股</h3><small>{e(current["day"])} 揭露 · {e(change_note)}</small></div>'
-                         '<button type="button" data-etf-overview-holdings>全部成分 ›</button></div>'
-                         f'<ul>{mini}</ul><p class="etf-caption">前 {len(leaders)} 大合計 {exposure:.2f}%</p></section>')
+    if p.get("kind") != "債券":
+        overview += detail_research_links(code, research or {})
     panel("overview", overview)
     by_day = {item["day"]: item for item in holdings}
     report = by_day.get(holdings_day)
     old = by_day.get(previous_day)
     bonded = bool((report or current or {}).get("unit") == "face_value")
     history_enabled = not bonded
+    show_cost = history_enabled and p.get("kind") == "台股"
     if not (audit and audit.get("changes") is not None and report and old
             and report.get("unit", "shares") == old.get("unit", "shares")):
         old = None
@@ -1006,12 +1009,18 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
             lots = format_value(item["shares"] / quantity_scale, 3).rstrip("0").rstrip(".")
             weight = item["weight"]
             history_action = '<td class="etf-cost" aria-label="持有成本尚未提供">—</td>'
+            name = e(item["name"])
             if history_enabled:
                 href = url(code, tab="holdings", holding=item["code"])
-                history_action = (f'<td><a class="etf-holding-history-link" data-app-nav="1" href="{e(href)}" '
-                                  f'aria-label="{e(item["name"])}持股紀錄">紀錄 ›</a></td>')
+                record = (f'<a class="etf-holding-history-link" data-app-nav="1" href="{e(href)}" '
+                          f'aria-label="{name}持股紀錄">紀錄 ›</a>')
+                if show_cost:
+                    name += record
+                    history_action = constituent_cost_cell(code, item, current["day"], research or {})
+                else:
+                    history_action = f"<td>{record}</td>"
             rows.append(
-                f'<tr><th scope="row">{e(item["name"])}<small>{e(item.get("display_code", item["code"]))}</small></th><td>{lots}</td>'
+                f'<tr><th scope="row">{name}<small>{e(item.get("display_code", item["code"]))}</small></th><td>{lots}</td>'
                 f'<td class="etf-weight"><b>{weight:.2f}%</b>'
                 f'<span class="etf-weight-track" aria-hidden="true"><i style="width:{min(weight, 100):.2f}%"></i></span></td>'
                 f'{history_action}</tr>'
@@ -1024,13 +1033,16 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
                 links = "".join(f'<li><a data-app-nav="1" href="{e(url(code, tab="holdings", holding=symbol))}">'
                                 f'{e(item["name"])} {e(symbol)}</a></li>' for symbol, item in sorted(former.items()))
                 history_html += f'<details class="etf-former-holdings"><summary>查看曾持有的個股</summary><ul>{links}</ul></details>'
+        cost_note = ('<p class="etf-caption etfi-cost-note">估算成本以元／股顯示。覆蓋率是已估成本股數占目前持股的比例。</p>'
+                     if show_cost else "")
         panel("holdings",
               f'<section class="etf-composition"><div class="etf-section-heading"><div><h3>{position_title}配置</h3>'
               f'<p>投信揭露 <time datetime="{e(current["day"])}">{e(current["day"])}</time></p></div>'
               f'<a href="{e(current["source"])}">{holdings_source_label(current["source"])} ↗</a></div>{controls}{chart_html}</section>'
               f'<div class="etf-section-heading etf-holdings-heading"><h3>{position_title}明細</h3><span>{len(rows)} 檔</span></div>'
-              '<div class="etf-holdings-table">' + table(("標的" if bonded else "成分股", quantity_title, "權重",
-                                                         "持股紀錄" if history_enabled else "持有成本"), rows)
+              + cost_note + '<div class="etf-holdings-table">' + table(
+                  ("標的" if bonded else "成分股", quantity_title, "權重",
+                   "估算成本" if show_cost else "持股紀錄" if history_enabled else "持有成本"), rows)
               + '</div>' + history_html)
     else:
         source = issuer_url(code, p.get("name") or "")
@@ -1075,8 +1087,4 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     return (f'<section class="active-etf active-etf-detail"><a class="active-etf-back" data-app-nav="1" href="{back_url}">‹ {back_label}</a>'
             f'<header class="active-etf-head"><div><small>{e(code)} · {e(subtitle)}</small><h2>{e(p["name"])}</h2></div>'
             f'<div class="etf-header-quote"><b>{format_value(q.get("close"))}</b><small>{signed(q.get("pct"))}</small></div></header>'
-            f'<nav class="active-etf-panels" aria-label="ETF 明細">{buttons}</nav>{"".join(panels)}'
-            + ('<section class="etfi-entry"><h3>經理人情報</h3>'
-               + research_links(("dna", "anomaly", "forecast"), fund=code) + '</section>'
-               if p.get("kind") != "債券" else "")
-            + '</section>')
+            f'<nav class="active-etf-panels" aria-label="ETF 明細">{buttons}</nav>{"".join(panels)}</section>')

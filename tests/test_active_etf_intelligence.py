@@ -205,3 +205,57 @@ def test_anomaly_notice_is_opt_in_and_deduplicates_revisions():
     assert "preference.payload->>'enabled' = 'true'" in sql
     assert params[0].endswith(notification_scope("user-1") + ":")
     assert len(params[1]) == 14
+
+
+def test_detail_shows_same_disclosure_cost_and_links_to_stock_ledger():
+    from active_etf_tracker import render_detail
+
+    code, day = "00981A", market_day(1)
+    product = {"kind": "台股", "name": "測試 ETF"}
+    stock = {"code": "2330", "name": "測試股票", "shares": 8500, "weight": 8}
+    holdings = [{"day": day, "rows": {"2330": stock}, "source": "https://example.test", "unit": "shares"}]
+    ledger = {"day": day, "shares": 8500, "average": 100.12, "coverage": 500 / 8500 * 100}
+    research = {"basis": day, "ledgers": {"2330": {"current": ledger}}}
+    props = (code, {"products": {code: product}}, holdings, {}, date.fromisoformat(day))
+    page = render_detail(*props, initial_tab="holdings", research=research)
+    assert "主要持股" not in page and page.count("經理人情報") == 1
+    assert all(f"research={tab}" in page for tab in ("dna", "anomaly", "forecast"))
+    assert "100.12 元" in page and "覆蓋 5.9%" in page
+    assert "research=cost&amp;fund=00981A&amp;symbol=2330&amp;back=holdings" in page
+    assert "holding=2330" in page
+    assert "成本未知" in render_detail(*props, research={"basis": day, "ledgers": {
+        "2330": {"current": {**ledger, "average": None, "coverage": 0}}}})
+    assert "100.12 元" not in render_detail(*props, research={"basis": market_day(0), "ledgers": research["ledgers"]})
+    unknown = render_detail(*props, research={"basis": day, "ledgers": {"2330": {"current": {**ledger, "shares": 9000}}}})
+    assert "100.12 元" not in unknown and "待同步" in unknown
+
+
+def test_bootstrap_uses_latest_persisted_holdings_once_without_trading_day_guard():
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from active_etf_intelligence import PREFIX
+    from active_etf_tracker import KEY
+    from main_function_loader import functions_tree
+
+    friday = "2026-12-11"
+    weekend = datetime(2026, 12, 12, 2, tzinfo=timezone.utc)
+    snapshots = {KEY: {"payload": {"products": {"00981A": {}}}},
+                 "sync-status": {"payload": {"target_day": friday, "with_holdings": 50}}}
+    work = Mock()
+    now = 1000
+    scope = dict(time=SimpleNamespace(monotonic=lambda: now), _etf_research_bootstrap_checked_at=-3600,
+                 _load_shared_data_snapshot=lambda key, **kwargs: snapshots.get(key),
+                 ACTIVE_ETF_SYNC_STATUS="sync-status", _background_work_memory_safe=lambda **kwargs: True,
+                 run_in_background=work, _refresh_etf_intelligence=Mock())
+    exec(compile(functions_tree({"_queue_etf_research_bootstrap"}), "main.py", "exec"), scope)
+    scope["_queue_etf_research_bootstrap"](weekend)
+    work.assert_called_once()
+    work.call_args.args[1]()
+    scope["_refresh_etf_intelligence"].assert_called_once_with(snapshots[KEY]["payload"], friday, weekend)
+    scope["_queue_etf_research_bootstrap"](weekend)
+    now += 700
+    snapshots[PREFIX + "index"] = {"payload": {"packed": "exists"}}
+    scope["_queue_etf_research_bootstrap"](weekend)
+    work.assert_called_once()
