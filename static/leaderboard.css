@@ -526,10 +526,4 @@ html body#stockbot-app #app-page-content #leaderboard-page > :is(.leaderboard-hi
   #leaderboard-page .lb-return .lb-relative > span { flex-basis:100%; }
 }
 
-#app-page-content #leaderboard-page .lb-peer-chart > summary {
-  display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;
-  padding:8px 2px;list-style:none;cursor:pointer;font-size:14px;font-weight:700;
-  color:var(--lb-accent);border-top:1px solid var(--lb-line);
-}
-#leaderboard-page .lb-peer-chart > summary::-webkit-details-marker { display:none; }
-#leaderboard-page .lb-peer-chart[open] > summary .lb-chevron { transform:rotate(45deg); }
+#leaderboard-page .lb-long-chart-title { font-size:15px; font-weight:800; margin-bottom:8px; }

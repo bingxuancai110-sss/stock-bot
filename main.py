@@ -37614,77 +37614,56 @@ def web_trades(uid):
     return respond_page("交易紀錄", body, "trades")
 
 
-def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=None, days_window=None, start_date=None,
-                             *, show_earlier=False):
-    """繪製 user_id 索引的排行榜曲線。
+def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=None):
+    """Plot the long board and stitch the signed-in member's verified intervals."""
+    own_key = str(highlight_key) if highlight_key is not None else None
+    ordered_keys = list(dict.fromkeys(str(key) for key in top_keys))
+    if own_key in series_map:
+        ordered_keys = [own_key] + [key for key in ordered_keys if key != own_key]
 
-    短線榜若顯示「近 30 天」，走勢圖也必須使用完全相同的 30 天區間，
-    並把區間第一個有效點重新設為 0%，否則圖表會顯示加入日以來累計報酬，
-    造成排行榜 +4.2% 卻在圖上看到 +1.7% 的口徑不一致。
-    長線榜不傳 days_window，維持加入後累計口徑。
-    """
-    period_start = start_date if start_date is not None else (
-        taiwan_today() - timedelta(days=int(days_window)) if days_window is not None else None)
-
-    def rebase_curve(curve, cutoff=period_start):
-        curve = list(curve or [])
-        if cutoff is None:
-            return curve
-        seg = [(d, v) for d, v in curve if d >= cutoff]
-        if len(seg) < 2:
-            return []
-        base = seg[0][1]
-        if base <= -99.0:
-            return []
-        return [(d, ((1 + v / 100.0) / (1 + base / 100.0) - 1) * 100.0)
-                for d, v in seg]
-
-    def entry(key):
-        item = series_map.get(str(key))
-        if isinstance(item, dict):
-            return safe_html_text(item.get("nickname")), rebase_curve(item.get("curve") or [])
-        # 舊快取在部署切換期間可能仍存在，保留短暫相容性。
-        return safe_html_text(key), item or []
-
-    ordered_keys = [str(k) for k in (top_keys or [])]
-    if highlight_key and series_map.get(str(highlight_key)):
-        highlight_key = str(highlight_key)
-        ordered_keys = [highlight_key] + [
-            k for k in ordered_keys if k != highlight_key]
-        ordered_keys = ordered_keys[:4]
     lines = []
     for key in ordered_keys:
-        name, curve = entry(key)
-        if curve:
+        item = series_map.get(key)
+        if not item:
+            continue
+        name = safe_html_text(item.get("nickname") if isinstance(item, dict) else key)
+        curve = (item.get("curve") or []) if isinstance(item, dict) else item
+        if key == own_key and isinstance(item, dict):
+            joined = item.get("joined")
+            current_start = curve[0][0] if curve else None
+            earlier = [segment for segment in (item.get("history") or [])
+                       if segment and (current_start is None or segment[-1][0] < current_start)]
+            if earlier:
+                combined = []
+                growth = 1.0
+                for segment in sorted(earlier, key=lambda points: points[0][0]) + [curve]:
+                    eligible = [(day, value) for day, value in segment
+                                if (joined is None or day >= joined) and (not combined or day > combined[-1][0])]
+                    if len(eligible) < 2:
+                        continue
+                    baseline = 1 + eligible[0][1] / 100
+                    if baseline <= .01:
+                        continue
+                    combined.extend((day, (growth * (1 + value / 100) / baseline - 1) * 100)
+                                    for day, value in eligible)
+                    growth = 1 + combined[-1][1] / 100
+                if combined:
+                    curve = combined
+        if len(curve) >= 2:
             lines.append((key, name, curve))
-    earlier = []
-    own = series_map.get(str(highlight_key)) if show_earlier and highlight_key else None
-    if isinstance(own, dict):
-        cutoffs = [day for day in (period_start, own.get("joined")) if day]
-        cutoff = max(cutoffs) if cutoffs else None
-        current = own.get("curve") or []
-        previous_segments = (own.get("history") or [])
-        for segment in previous_segments:
-            if current and segment and segment[-1][0] >= current[0][0]:
-                continue
-            displayed = rebase_curve(segment, cutoff)
-            if len(displayed) >= 2:
-                earlier.append(displayed)
-    if not lines and not earlier and not chart_market:
-        return ('<div class="empty">還沒有足夠的每日快照可以畫圖。<br><br>'
-                '<span style="font-size:12.5px">每個交易日收盤後會存一次快照，'
-                '加入排行榜後累積 2 天以上就會出現走勢。</span></div>')
 
-    chart_market = rebase_curve(chart_market)
-    all_dates = sorted({d for _k, _n, c in lines for d, _v in c}
-                       | {d for d, _v in chart_market}
-                       | {d for segment in earlier for d, _v in segment})
+    chart_market = list(chart_market or [])
+    if chart_market:
+        baseline = 1 + chart_market[0][1] / 100
+        chart_market = ([(day, ((1 + value / 100) / baseline - 1) * 100) for day, value in chart_market]
+                        if baseline > .01 else [])
+    all_dates = sorted({day for _, _, curve in lines for day, _ in curve}
+                       | {day for day, _ in chart_market})
     if len(all_dates) < 2:
         return ('<div class="empty">資料還在累積中，'
                 '至少需要 2 天以上的快照才能畫出走勢。</div>')
 
-    vals = ([v for _k, _n, c in lines for _d, v in c] + [v for _d, v in chart_market]
-            + [v for segment in earlier for _d, v in segment])
+    vals = [0] + [v for _, _, curve in lines for _, v in curve] + [v for _, v in chart_market]
     lo, hi = min(vals), max(vals)
     if hi - lo < 1:
         lo, hi = lo - 1, hi + 1
@@ -37703,12 +37682,12 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
         p = "M " + " L ".join(f"{X(d):.1f},{Y(v):.1f}" for d, v in chart_market)
         ui_market_points = html.escape(json.dumps([{'x':round(X(d),1),'y':round(Y(v),1),'date':d.isoformat(),'value':v,'name':'加權指數'} for d,v in chart_market],ensure_ascii=False),quote=True)
         parts.append(f'<path class="leaderboard-chart-market" data-ui-points="{ui_market_points}" d="{p}" fill="none" stroke="#8799A8" '
-                     f'stroke-width="1.8" stroke-dasharray="5,5"/>')
+                     f'stroke-width="1.8"/>')
 
-    tints = ["#2A72A5", "#D8443E", "#138568", "#7867B7", "#C18A2C"]
+    tints = ["#2A72A5", "#D8443E", "#138568", "#7867B7", "#C18A2C", "#93446A", "#588246", "#3A8C9B"]
     legend = []
     for i, (key, name, curve) in enumerate(lines):
-        color = "#1E6B9D" if str(key) == str(highlight_key) else tints[i % len(tints)]
+        color = "#1E6B9D" if key == own_key else tints[i % len(tints)]
         p = "M " + " L ".join(f"{X(d):.1f},{Y(v):.1f}" for d, v in curve)
         series_key_attr = html.escape(str(key), quote=True)
         ui_points = html.escape(json.dumps([{'x':round(X(d),1),'y':round(Y(v),1),'date':d.isoformat(),'value':v,'name':name} for d,v in curve],ensure_ascii=False),quote=True)
@@ -37716,23 +37695,6 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
                      f'stroke-width="2"/>')
         legend.append(f'<button type="button" class="leaderboard-chart-toggle" data-series-toggle="{series_key_attr}" aria-pressed="true"><i style="background:{color}"></i>{name} '
                       f'{curve[-1][1]:+.1f}%</button>')
-    if earlier:
-        key_attr = html.escape(str(highlight_key), quote=True)
-        name = safe_html_text(own.get("nickname") or "我的績效")
-        for segment in earlier:
-            path = "M " + " L ".join(f"{X(day):.1f},{Y(value):.1f}" for day, value in segment)
-            ui = html.escape(json.dumps([
-                {"x": round(X(day), 1), "y": round(Y(value), 1), "date": day.isoformat(), "value": value,
-                 "name": name + "（歷史區間）"} for day, value in segment
-            ], ensure_ascii=False), quote=True)
-            parts.append(f'<path class="leaderboard-chart-series leaderboard-chart-earlier" data-series-key="{key_attr}" '
-                         f'data-ui-points="{ui}" d="{path}" fill="none" stroke="#1E6B9D" stroke-width="1.75" '
-                         f'stroke-dasharray="5,4"/>')
-        if not any(key == str(highlight_key) for key, _, _ in lines):
-            legend.append(f'<button type="button" class="leaderboard-chart-toggle" data-series-toggle="{key_attr}" '
-                          f'aria-pressed="true"><i style="background:#1E6B9D"></i>{name} · 歷史走勢</button>')
-        else:
-            legend.append('<span class="leaderboard-chart-market-toggle"><i style="background:#1E6B9D"></i>我的較早區間</span>')
     if chart_market:
         legend.append(f'<span class="leaderboard-chart-market-toggle"><i style="background:#8799A8"></i>'
                       f'大盤 {chart_market[-1][1]:+.1f}%</span>')
@@ -37789,8 +37751,6 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
         f'transform:translateX(-50%);white-space:nowrap">{label}</span>'
         for d, label in ticks)
 
-    segment_note = ('<p class="sub">藍色虛線是較早的可核對區間，各段從 0% 起算。缺口不連線，名次使用最新有效區間。</p>'
-                    if earlier else "")
     return f"""
 <svg class="ui-interactive-chart" viewBox="0 0 {W} {H}" width="100%" height="{H}" preserveAspectRatio="none"
      style="display:block">{''.join(axis_parts)}{''.join(parts)}</svg>
@@ -37799,7 +37759,7 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
 <div class="legend" style="margin-top:6px">{''.join(legend)}
   <span style="color:var(--ink-faint);margin-left:auto">
     {all_dates[0].strftime('%Y/%m/%d')} – {all_dates[-1].strftime('%Y/%m/%d')}</span>
-</div>{segment_note}"""
+</div>"""
 
 
 def leaderboard_month_info(today=None):
@@ -38749,42 +38709,9 @@ def web_leaderboard(uid):
 </div>
 """
 
-    # 直接沿用首頁的個人快照、報酬口徑與跨頁快取。
-    try:
-        my_trend_chart = render_portfolio_trend_chart_cached(
-            uid, requested_period="auto", auth_token=str(request.args.get("t") or ""))
-    except Exception as exc:
-        print(f"排行榜個人走勢載入失敗：{type(exc).__name__}", flush=True)
-        my_trend_chart = '<div class="empty">個人走勢暫時無法載入。</div>'
-
-    # 榜單參賽者比較維持排行榜各自的參賽起算日。
-    my_curve_key = (str(uid) if me and str(uid) in series_map else None)
-    short_chart_keys = [str(r["user_id"]) for r in boards["short"]][:5]
-    long_chart_keys = [str(r["user_id"]) for r in boards["long"]][:5]
-    short_chart = render_leaderboard_chart(
-        series_map, market, short_chart_keys, highlight_key=my_curve_key,
-        days_window=30)
-    long_chart = render_leaderboard_chart(
-        series_map, market, long_chart_keys, highlight_key=my_curve_key,
-        days_window=None)
-    season_chart_keys = [str(r["user_id"]) for r in boards["season"]][:5]
-    season_start = (all_boards.get("season_info") or leaderboard_season_info()).get("start")
-    season_chart = render_leaderboard_chart(
-        series_map, market, season_chart_keys, highlight_key=my_curve_key,
-        days_window=None, start_date=season_start)
-
-    month_chart = render_leaderboard_chart(
-        series_map, market, [str(r["user_id"]) for r in boards["month"]][:5],
-        highlight_key=my_curve_key, start_date=month_info["start"])
-
-    from portfolio_performance import render_monthly_performance_history
-
-    my_series = series_map.get(my_curve_key) or {}
-    my_history = ""
-    if my_series.get("snapshot_days"):
-        my_history = render_monthly_performance_history(
-            [{"date": day} for day in my_series["snapshot_days"]], my_series.get("history") or [],
-            taiwan_today(), title="我的歷史績效")
+    my_curve_key = str(uid) if me and str(uid) in series_map else None
+    long_chart_keys = [str(row["user_id"]) for row in boards["long"]]
+    long_chart = render_leaderboard_chart(series_map, market, long_chart_keys, highlight_key=my_curve_key)
 
     history_assets = """<style>
 .settlement-wrap{margin:0 0 18px;padding:16px;border:1px solid #d8c28d;border-radius:20px;background:linear-gradient(145deg,#fff8dd,#fffdf7);box-shadow:0 8px 22px rgba(120,95,35,.08)}
@@ -40466,39 +40393,6 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 
 </style>"""
 
-    history_data = get_leaderboard_historical_summary(months=6, seasons=4)
-    def render_history_table(items, empty_text):
-        if not items: return f'<div class="empty">{empty_text}</div>'
-        blocks=[]
-        for item in items:
-            all_rows = item['rows'] or []
-            visible_rows = all_rows[:5]
-            def _history_row(i, r):
-                cls = 'up' if r['return_pct'] >= 0 else 'down'
-                return (f'<div class="history-rank-row"><span class="history-rank">{i}</span>'
-                        f'<span class="history-name">{safe_html_text(r["nickname"])}</span>'
-                        f'<b class="num {cls}">{r["return_pct"]:+.2f}%</b></div>')
-            rows = ''.join(_history_row(i, r) for i, r in enumerate(visible_rows, 1))
-            rest_rows = all_rows[5:]
-            more_html = ''
-            if rest_rows:
-                more_rows = ''.join(_history_row(i, r) for i, r in enumerate(rest_rows, 6))
-                more_html = (f'<details class="history-more">'
-                             f'<summary>查看其餘 {len(rest_rows)} 名</summary>'
-                             f'<div class="history-more-body">{more_rows}</div></details>')
-            blocks.append(f'<div class="history-period"><div class="history-period-head"><b>{html.escape(item["period"])}</b><span>Top 5</span></div>{rows or "<div class=history-empty>資料不足</div>"}{more_html}</div>')
-        return '<div class="history-grid">'+''.join(blocks)+'</div>'
-    history_html = f"""<section class="leaderboard-history" id="leaderboard-history">
-  <div class="section-head"><h2>📚 歷史排行榜</h2><span class="section-note">已結算才會封存</span></div>
-  <div class="tabs history-tabs" id="historyTabs"><button type="button" class="on" data-history="months">月榜</button><button type="button" data-history="seasons">賽季榜</button></div>
-  <div class="history-panel" data-history-panel="months"><div class="history-note">最近 6 個已結算月份的期間報酬。</div>{render_history_table(history_data['months'],'目前還沒有足夠的月榜歷史快照。')}</div>
-  <div class="history-panel" data-history-panel="seasons" style="display:none"><div class="history-note">最近 4 個已結算賽季的期間報酬。</div>{render_history_table(history_data['seasons'],'目前還沒有足夠的賽季歷史快照。')}</div>
-</section>"""
-    # 已加入的人：設定收在下方，不佔版面。
-    # 還沒加入的人：把加入表單直接攤開放在最上面——
-    # 原本它是頁面最底下一個收合的 <details>，要滑過整份榜單與走勢圖
-    # 才看得到，而且看起來像一個不起眼的連結。實際發生過新成員
-    # 「找不到哪裡可以加入」而以為功能壞掉。
     settings_title = "修改排行榜設定" if me else "加入排行榜"
     settings_note = ("修改暱稱、持股公開範圍或退出排行榜"
                      if me else "從今天開始累積你的排名與報酬")
@@ -40526,7 +40420,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 
     body = f"""
 {f'<div class="msg">{msg}</div>' if msg else ''}
-<link rel="stylesheet" href="/static/leaderboard.css?v=5">
+<link rel="stylesheet" href="/static/leaderboard.css?v=6">
 <div id="leaderboard-page">
 <header class="lb-controls">
   {tabs}
@@ -40555,33 +40449,12 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 <div data-board-panel="month" style="{' ' if active_board == 'month' else 'display:none'}">{board_html["month"]}</div>
 </section>
 <section class="lb-section" aria-labelledby="lb-trend-title">
-<h2 id="lb-trend-title">我的走勢比較</h2>
-<div class="portfolio-trend-frame">{my_trend_chart}</div>
-<details class="lb-peer-chart">
-<summary>比較其他參賽者 <span class="lb-chevron" aria-hidden="true"></span></summary>
-<div class="callout rank-chart-panel" data-rank-chart="short" style="padding:14px 15px 8px;{' ' if active_board == 'short' else 'display:none'}">
-  <div style="font-weight:800;font-size:15px;margin-bottom:4px">短期｜近30天</div>
-  <div class="sub" style="margin-bottom:10px">所有人從相同的30天區間重新歸零比較。</div>
-  {short_chart}
-</div>
-<div class="callout rank-chart-panel" data-rank-chart="long" style="padding:14px 15px 8px;margin-top:12px;{' ' if active_board == 'long' else 'display:none'}">
-  <div style="font-weight:800;font-size:15px;margin-bottom:4px">長期｜加入後累計</div>
-  <div class="sub" style="margin-bottom:10px">從各自加入排行榜的日期開始計算，不受30天滾動區間影響。</div>
+<h2 id="lb-trend-title">走勢比較</h2>
+<div class="callout rank-chart-panel">
+  <div class="lb-long-chart-title">長期｜加入後累計</div>
   {long_chart}
 </div>
-<div class="callout rank-chart-panel" data-rank-chart="season" style="padding:14px 15px 8px;margin-top:12px;{' ' if active_board == 'season' else 'display:none'}">
-  <div style="font-weight:800;font-size:15px;margin-bottom:4px">賽季｜本季</div>
-  <div class="sub" style="margin-bottom:10px">{html.escape((all_boards.get('season_info') or leaderboard_season_info()).get('label', '本季'))}，從本季第一個有效交易日重新計算。</div>
-  {season_chart}
-</div>
-<div class="callout rank-chart-panel" data-rank-chart="month" style="{' ' if active_board == 'month' else 'display:none'}">
-  <div style="font-weight:800;font-size:15px;margin-bottom:4px">月榜｜本月</div>
-  {month_chart}
-</div>
-</details>
 </section>
-{my_history}
-{history_html}
 {settlement_html}
 {waiting_html}
 {join_top_html}
@@ -40625,9 +40498,6 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
           el.style.display =
             (el.getAttribute('data-board-' + kind) === board) ? '' : 'none';
         }});
-    }});
-    Array.prototype.forEach.call(document.querySelectorAll('[data-rank-chart]'), function (el) {{
-      el.style.display = (el.getAttribute('data-rank-chart') === board) ? '' : 'none';
     }});
     Array.prototype.forEach.call(document.querySelectorAll('[data-situation-panel]'), function (el) {{
       el.style.display = (el.getAttribute('data-situation-panel') === board) ? '' : 'none';

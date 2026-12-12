@@ -124,29 +124,34 @@ def test_monthly_history_distinguishes_saved_without_return_from_missing_snapsho
     assert "沒有已存快照" in october
 
 
-def test_leaderboard_draws_own_earlier_periods_without_mixing_season_returns():
+def test_leaderboard_draws_all_long_board_members_and_connects_own_verified_history():
+    import re
+
     source = Path("main.py").read_text(encoding="utf8")
     start = source.index("def render_leaderboard_chart(")
-    end = source.index("\ndef leaderboard_month_info(", start)
-    scope = {"safe_html_text": html.escape, "html": html, "json": json,
-             "taiwan_today": lambda: date(2026, 12, 12), "timedelta": timedelta}
+    end = source.index("def leaderboard_month_info(", start)
+    scope = {"safe_html_text": html.escape, "html": html, "json": json}
     exec(compile(source[start:end], "main.py", "exec"), scope)
     draw = scope["render_leaderboard_chart"]
-    series = {"me": {"nickname": "測試",
-                     "joined": date(2026, 8, 18),
-                     "curve": [(date(2026, 11, 19), 0), (date(2026, 12, 11), 12.87)],
-                     "history": [
-                         [(date(2026, 8, 18), 0), (date(2026, 9, 1), -1)],
-                         [(date(2026, 9, 28), 0), (date(2026, 10, 1), 2), (date(2026, 10, 14), 7)],
-                         [(date(2026, 11, 19), 0), (date(2026, 12, 11), 12.87)],
-                     ]}}
-    long = draw(series, [], ["me"], highlight_key="me", show_earlier=True)
-    season = draw(series, [], ["me"], highlight_key="me", start_date=date(2026, 10, 1), show_earlier=True)
-    assert long.count("leaderboard-chart-earlier") == 2
-    assert "2026-08-18" in long and "2026-09-01" in long
-    assert season.count("leaderboard-chart-earlier") == 1 and "2026-10-14" in season
-    assert "2026-09-28" not in season and "+12.9%" in season
-    assert "名次使用最新有效區間" in season
+    early = [(date(2026, 8, 18), 0), (date(2026, 9, 1), -10)]
+    mid = [(date(2026, 9, 28), 0), (date(2026, 10, 14), -20)]
+    recent = [(date(2026, 11, 19), 0), (date(2026, 12, 11), 10)]
+    series = {"me": {"nickname": "測試", "joined": early[0][0],
+                     "curve": recent, "history": [early, mid, recent]}}
+    for i in range(6):
+        series[f"peer-{i}"] = {"nickname": f"成員 {i}", "curve": recent, "history": [early]}
+    market = [(date(2026, 8, 17), 0), (date(2026, 12, 11), -19)]
+    markup = draw(series, market, list(series), highlight_key="me")
+    assert markup.count('class="leaderboard-chart-series"') == 7
+    assert '2026/08/17 – 2026/12/11' in markup
+    assert "leaderboard-chart-earlier" not in markup
+    match = re.search(r'<path class="leaderboard-chart-series" data-ui-points="([^"]*)" data-series-key="me" d="([^"]*)"', markup)
+    assert match.group(2).count("M ") == 1 and match.group(2).count("L ") == 5
+    points = json.loads(html.unescape(match.group(1)))
+    assert [p["date"] for p in points] == [day.isoformat() for day, _ in early + mid + recent]
+    assert [p["value"] for p in points] == pytest.approx([0, -10, -10, -28, -28, -20.8])
+    for peer in re.findall(r'<path class="leaderboard-chart-series" data-ui-points="([^"]*)" data-series-key="peer-[0-9]"', markup):
+        assert len(json.loads(html.unescape(peer))) == 2
 
 
 def test_portfolio_chart_connects_verified_returns_with_two_solid_series():
