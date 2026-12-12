@@ -5,6 +5,7 @@ from xml.sax.saxutils import escape
 
 from active_etf_charts import chart_tone, time_chart
 from active_etf_intelligence import compare_funds, divergence, forecast_research, lifecycle, walk_forward_baseline
+from notification_center import ETF_NOTICE_URL
 
 
 VIEWS = {
@@ -312,7 +313,7 @@ def render_research(view, fund, symbol, products, snapshot, index, *, names, tar
                     + note("模型須先完成時間序列樣本外驗證。"))
     origin = ("lookup" if "view=lookup" in back else "holding" if "holding=" in back
               else "holdings" if "tab=holdings" in back
-              else back if back.endswith("view=flows") else "")
+              else back if back in ("/web/active-etf?view=flows", ETF_NOTICE_URL) else "")
     navigation = "".join(f'<a data-app-nav="1" data-etfi-replace="1" data-haptic="none" href="{e(link(key, fund, symbol, back=origin, window=window))}"'
                          f'{" aria-current=page" if key == view else ""}>{e(label)}</a>'
                          for key, label in VIEWS.items())

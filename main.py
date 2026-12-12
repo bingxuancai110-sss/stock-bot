@@ -28884,7 +28884,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-cost-clarity-1">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-notice-1">
 <script defer src="/static/active-etf.js?v=13"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=5"></script>
 <script defer src="/static/active-etf-dashboard.js?v=3"></script>
@@ -32626,7 +32626,7 @@ def web_notifications(uid):
     category = request.args.get("kind", "all")
     if category == "watchlist":
         category = "leaderboard"
-    if category != "all" and category not in CATEGORIES:
+    if category not in ("all", "active_etf") and category not in CATEGORIES:
         category = "all"
     page = max(1, request.args.get("page", 1, type=int))
     today = taiwan_today()
@@ -42459,12 +42459,59 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
         print(f"ETF 自選通知更新失敗：{type(exc).__name__}", flush=True)
     if not _save_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, status, data_date=target_day):
         return "主動 ETF 狀態保存失敗"
+    try:
+        _save_etf_report_notice(products, target_day, audit)
+    except Exception as exc:
+        print(f"ETF 操作日報通知更新失敗：{type(exc).__name__}", flush=True)
     if _background_work_memory_safe(reserve_mb=120):
         run_in_background("ETF 研究快照", lambda: _refresh_etf_intelligence(data, target_day, now))
     return (f"主動 ETF {target_day}：當期 {current}/{len(products)}，"
             f"可比對上一交易日 {comparable} 檔，"
             f"已取得 {status['with_holdings']}，待更新 {len(missing) + len(lagging)}，"
             f"尚無來源 {len(unsupported)}")
+
+
+def _save_etf_report_notice(products, day, audit):
+    from active_etf_tracker import report_entries
+    from notification_center import ETF_REPORT_PREFIX
+
+    reports = report_entries(products, audit)
+    key = ETF_REPORT_PREFIX + day
+    payload = {
+        "title": f"{len(reports)} 檔主動 ETF 操作日報已更新",
+        "event_key": "daily",
+        "fund_count": len(reports), "total": len(products),
+        "comparable": sum(item.get("changes") is not None for item in audit.values()),
+        "disclosed": sum(bool(item.get("current")) for item in audit.values()),
+        "funds": [{"code": code, "name": products[code]["name"], "changes": count}
+                  for code, count in reports[:3]],
+    } if reports else {"empty": True}
+    if ((_load_shared_data_snapshot(key) or {}).get("payload") or {}) == payload:
+        return "ETF 操作日報通知已同步"
+    return ("ETF 操作日報通知已保存" if _save_shared_data_snapshot(key, payload, data_date=day)
+            else "ETF 操作日報通知保存失敗")
+
+
+_etf_report_notice_checked_at = -3600.0
+
+
+def _queue_etf_report_notice_seed(now):
+    from active_etf_tracker import KEY
+    from notification_center import ETF_REPORT_PREFIX
+
+    global _etf_report_notice_checked_at
+    tick = time.monotonic()
+    if tick - _etf_report_notice_checked_at < 600:
+        return
+    _etf_report_notice_checked_at = tick
+    status = (_load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=14 * 86400) or {}).get("payload") or {}
+    day = status.get("target_day")
+    if not day or not status.get("comparable") or _load_shared_data_snapshot(ETF_REPORT_PREFIX + day):
+        return
+    products = ((_load_shared_data_snapshot(KEY) or {}).get("payload") or {}).get("products") or {}
+    if products:
+        run_in_background("ETF 操作日報通知", lambda: _save_etf_report_notice(
+            products, day, _active_etf_disclosure_audit(products, day, _active_etf_previous_day(day))))
 
 
 def _refresh_etf_intelligence(data, target, now):
@@ -42897,6 +42944,7 @@ def _save_etf_lookup_alerts(products, day, previous):
             payload[code] = {
                 "title": f"{names[code]} {code}｜主動 ETF 持股異動",
                 "detail": f"{up} 檔增持 · {down} 檔減持。依可比投信揭露股數計算。",
+                "up": up, "down": down,
             }
     _save_shared_data_snapshot(ETF_LOOKUP_PREFIX + day, payload, data_date=day)
 
@@ -42968,6 +43016,7 @@ def web_active_etf_lookup_favorite(uid):
 @web_login_required
 def web_active_etf(uid):
     from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_holding_history, render_list, render_reports
+    from notification_center import ETF_NOTICE_URL
     code = str(request.args.get("code") or "").strip().upper()
     reports_view = request.args.get("view") == "reports" and not code
     flows_view = request.args.get("view") == "flows" and not code
@@ -42984,6 +43033,16 @@ def web_active_etf(uid):
     holdings_day = _active_etf_target_day(now)
     previous_day = _active_etf_previous_day(holdings_day)
     daily_view = bool(code and request.args.get("tab") == "daily")
+    requested_report = request.args.get("date")
+    if requested_report and (daily_view or reports_view):
+        try:
+            report_date = date.fromisoformat(requested_report)
+        except ValueError:
+            abort(400)
+        if not now.date() - timedelta(days=13) <= report_date <= date.fromisoformat(holdings_day):
+            abort(400)
+        holdings_day = report_date.isoformat()
+        previous_day = _active_etf_previous_day(holdings_day)
     preload_view = request.headers.get("X-StockBot-Preload") == "1"
     snapshot_refresh = request.args.get("snapshot") == "1" and not preload_view
 
@@ -43027,6 +43086,8 @@ def web_active_etf(uid):
         back = request.args.get("back")
         default_back = "/web/active-etf?" + urlencode({"code": fund}) if fund else "/web/active-etf"
         if back == "/web/active-etf?view=flows":
+            back_url = back
+        elif back == ETF_NOTICE_URL:
             back_url = back
         elif back == "lookup" and symbol:
             back_url = "/web/active-etf?" + urlencode({"view": "lookup", "q": symbol})
@@ -43144,7 +43205,7 @@ def web_active_etf(uid):
                          _etf_distribution_cache.get("data") or {}).get(code))
         industries = get_industry_map() if holdings and data["products"][code].get("kind") == "台股" else {}
         report_day = holdings_day
-        if holdings and holdings[-1]["day"] < holdings_day:
+        if holdings and holdings[-1]["day"] < holdings_day and not (daily_view and requested_report):
             report_day = holdings[-1]["day"]
         report_previous = previous_day if report_day == holdings_day else _active_etf_previous_day(report_day)
         audit = _active_etf_disclosure_audit([code], report_day, report_previous)
@@ -43178,24 +43239,26 @@ def web_active_etf(uid):
     stamp = (sync or {}).get("computed_at")
     clock = stamp.astimezone(now.tzinfo).strftime("%m/%d %H:%M") if stamp else "待同步"
     refresh_params = {key: request.args[key] for key in ("view", "code", "tab", "holding", "q", "period", "fund", "issuer",
-                                                        "sort", "all", "research", "symbol", "window", "back")
+                                                        "sort", "all", "research", "symbol", "window", "back", "date")
                       if request.args.get(key)}
     refresh_href = "/web/active-etf?" + urlencode({**refresh_params, "snapshot": "1"})
     refreshed = f"已讀取快照 {now:%H:%M}" if snapshot_refresh else ""
     toolbar = (f'<div class="etf-snapshot-strip" data-etf-snapshot-stamp="{html.escape(stamp.isoformat() if stamp else "")}">'
                f'<span>持股同步 {html.escape(clock)}<small data-etf-refresh-feedback role="status">{refreshed}</small></span>'
-               f'<a data-app-nav="1" data-etf-snapshot-refresh href="{html.escape(refresh_href)}">刷新快照</a></div>')
+               '<div class="etf-snapshot-actions">'
+               f'<a data-app-nav="1" href="{ETF_NOTICE_URL}">通知台</a>'
+               f'<a data-app-nav="1" data-etf-snapshot-refresh href="{html.escape(refresh_href)}">刷新快照</a></div></div>')
     opening = body.find(">")
     if opening >= 0:
         body = body[:opening + 1] + toolbar + body[opening + 1:]
     body += """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
-  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-cost-clarity-1') return;
+  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-notice-1') return;
   const target = new URL(location.href);
-  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '23') return;
+  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '24') return;
   target.searchParams.delete('fragment');
-  target.searchParams.set('etf_ui', '23');
+  target.searchParams.set('etf_ui', '24');
   location.replace(target.href);
 })();
 </script>"""
@@ -49164,6 +49227,7 @@ def _market_monitor_tick():
         try:
             _queue_active_etf_market_sync(now)
             _queue_etf_research_bootstrap(now)
+            _queue_etf_report_notice_seed(now)
         except Exception as exc:
             print(f"主動 ETF 自動同步暫緩：{type(exc).__name__}", flush=True)
         status = _run_market_monitor()
