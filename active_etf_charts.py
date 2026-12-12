@@ -71,7 +71,8 @@ def time_chart(rows, series, title, unit, *, steps=(), bars=False, signed=False,
                 width = max(1.4, min(19, slot * .67))
                 height = max(1.6, abs(py - y(0)))
                 tone = chart_tone(value) if signed else "warning"
-                marks.append(f'<rect class="etfc-fill-{tone}" x="{px - width / 2:.2f}" '
+                direction = "up" if value > 0 else "down" if value < 0 else "flat"
+                marks.append(f'<rect class="etfc-fill-{tone}" data-etf-bar="{direction}" x="{px - width / 2:.2f}" '
                              f'y="{min(py, y(0)):.2f}" width="{width:.2f}" height="{height:.2f}" rx="1.5">'
                              f'<title>{tooltip}</title></rect>')
                 continue
@@ -85,7 +86,7 @@ def time_chart(rows, series, title, unit, *, steps=(), bars=False, signed=False,
             if len(rows) <= 24 or not connected or i == len(rows) - 1:
                 marks.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="2.6"><title>{tooltip}</title></circle>')
             previous = value
-        trace = f'<path class="etfc-trace" d="{" ".join(commands)}"/>' if commands else ""
+        trace = f'<path class="etfc-trace" pathLength="1" d="{" ".join(commands)}"/>' if commands else ""
         drawings.append(f'<g class="etfc-series-{index}">{trace}{"".join(marks)}</g>')
 
     keys = (("up", "正值"), ("down", "負值")) if bars and signed else (

@@ -740,7 +740,7 @@ def metric(label, value):
     return f'<div><small>{e(label)}</small><b>{value}</b></div>'
 
 
-def allocation(values, caption):
+def allocation(values, caption, *, strip=False):
     positive = [(label, weight) for label, weight in values if weight > 0]
     first = sorted(positive, key=lambda x: -x[1])[:5]
     total = sum(weight for _, weight in positive)
@@ -749,13 +749,19 @@ def allocation(values, caption):
     shown = sum(weight for _, weight in first)
     if shown < 100:
         first.append(("其他／未列示", 100 - shown))
-    start, stops, legend = 0, [], []
+    start, stops, legend, segments = 0, [], [], []
     for i, (label, weight) in enumerate(first):
         end = min(100, start + weight)
         color = COLORS[i]
         stops.append(f"{color} {start:.3f}% {end:.3f}%")
         legend.append(f'<li><i style="background:{color}"></i><span>{e(label)}</span><b>{weight:.2f}%</b></li>')
+        segments.append(f'<i style="width:{end - start:.3f}%;background:{color}" aria-hidden="true"></i>')
         start = end
+    if strip:
+        summary = "、".join(f"{label} {weight:.2f}%" for label, weight in first)
+        return (f'<figure class="etf-allocation-strip" aria-label="{e(summary)}">'
+                '<figcaption>持股配置</figcaption>'
+                f'<div>{"".join(segments)}</div></figure>')
     return (f'<div class="etf-allocation"><div class="etf-ring" aria-hidden="true" '
             f'style="background:conic-gradient({",".join(stops)})"><span>{e(caption)}</span></div>'
             f'<ul class="etf-legend">{"".join(legend)}</ul></div>')
@@ -945,7 +951,9 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
           f'<p class="etf-caption">以投信兩期揭露的{quantity_note}比對。{REPORT_COMPARISON}</p></section>')
     if current:
         holdings_rows = sorted(current["rows"].values(), key=lambda x: (-x["weight"], x["code"]))
-        allocation_html = allocation([(x["name"], x["weight"]) for x in holdings_rows], position_title)
+        allocation_values = [(row["name"], row["weight"]) for row in holdings_rows]
+        allocation_html = allocation(allocation_values, position_title)
+        allocation_strip = allocation(allocation_values, position_title, strip=True)
         sectors = {}
         if industry:
             for item in holdings_rows:
@@ -1009,9 +1017,9 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
               f'<p>投信揭露 <time datetime="{e(current["day"])}">{e(current["day"])}</time></p></div>'
               f'<a href="{e(current["source"])}">{holdings_source_label(current["source"])} ↗</a></div>{controls}{chart_html}</section>'
               f'<div class="etf-section-heading etf-holdings-heading"><h3>{position_title}明細</h3><span>{len(rows)} 檔</span></div>'
-              + cost_note + f'<div class="etf-holdings-table{layout}">' + table(
+              + cost_note + f'<div class="etf-holdings-list">{allocation_strip}<div class="etf-holdings-table{layout}">' + table(
                   headings, rows, last_note="元／股" if show_cost else None)
-              + '</div>' + history_html)
+              + '</div></div>' + history_html)
     else:
         source = issuer_url(code, p.get("name") or "")
         status = ("尚未取得通過驗證的投信揭露，可稍後查看。" if has_reader(p.get("name") or "")
