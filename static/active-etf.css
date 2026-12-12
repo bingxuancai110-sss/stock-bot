@@ -1475,3 +1475,80 @@ html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-report-link 
 #app-page-content .etf-radar-home .etf-radar-lens > summary {min-height:44px;align-content:center;padding:7px 10px;cursor:pointer;}
 #app-page-content .etf-radar-home .etf-radar-lens > summary small {margin-inline-start:8px;color:var(--etf-muted,#64748b);}
 #app-page-content .etf-radar-home .etf-radar-lens .etf2-card {border:0;border-top:1px solid var(--etf-grid,#dce5ee);box-shadow:none;border-radius:0;}
+/* Chart motion stays on chart marks so axes, labels and touch targets remain still. */
+.etf-allocation-strip {
+  position: sticky;
+  top: 8px;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  background: var(--ui-surface, #fff);
+  border: 1px solid var(--ui-line, #dce4e8);
+  border-radius: 10px;
+}
+.etf-allocation-strip figcaption { font-size: .73rem; font-weight: 700; }
+.etf-allocation-strip > div {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ui-line, #dce4e8);
+}
+.etf-allocation-strip i { flex-shrink: 0; }
+@media (max-width: 760px) {
+  .etf-allocation-strip { top: calc(75px + env(safe-area-inset-top, 0px)); }
+}
+
+@property --etf-ring-sweep {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 360deg;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .etf-motion-visible:is(.etf-ring, .etf-concentration-ring, .lookup-donut, .etfi-ring) {
+    mask-image: conic-gradient(#000 var(--etf-ring-sweep), transparent 0);
+    animation: etf-motion-ring 440ms cubic-bezier(.2,.72,.25,1);
+  }
+  .etf-motion-visible .etfc-trace {
+    animation: etf-motion-line 400ms ease-out;
+  }
+  .etfc-figure .etf-motion-visible rect[data-etf-bar="up"] { transform-origin: center bottom; }
+  .etfc-figure .etf-motion-visible rect[data-etf-bar="down"] { transform-origin: center top; }
+  .etfc-figure .etf-motion-visible rect:is([data-etf-bar="up"],[data-etf-bar="down"]),
+  #app-page-content .etf-lookup-v2 .etf-motion-visible .lookup-bar:is(.up,.down) i {
+    transform-box: fill-box;
+    animation: etf-motion-vertical 320ms cubic-bezier(.2,.72,.25,1);
+  }
+  #app-page-content .etf-lookup-v2 .etf-motion-visible .lookup-bar.up i { transform-origin: center bottom; }
+  #app-page-content .etf-lookup-v2 .etf-motion-visible .lookup-bar.down i { transform-origin: center top; }
+  .etf-allocation-strip.etf-motion-visible i,
+  .etf-motion-visible .etfc-rank-track > i,
+  #app-page-content .etf2 [data-etf-industry-bars].etf-motion-visible i:is(.up,.down)::after {
+    transform-origin: left center;
+    animation: etf-motion-horizontal 320ms cubic-bezier(.2,.72,.25,1);
+  }
+  #app-page-content .etf2 [data-etf-industry-bars].etf-motion-visible i.down::after {
+    transform-origin: right center;
+  }
+  .etf-motion-visible.etf-allocation-strip > div {
+    animation: etf-motion-unfold 380ms cubic-bezier(.2,.72,.25,1);
+  }
+  .etfi-stages.etf-motion-visible [aria-current] span,
+  .etfc-validation.etf-motion-visible meter {
+    animation: etf-motion-highlight 300ms ease-out;
+  }
+  #app-page-content .active-etf :is([data-etf-tab], [data-v2-tab], [data-signal-choice], [data-etf-change-button], [data-etf-allocation]) {
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+  #app-page-content .etf-lookup-v2 [data-etf-heat-fund] { transition: outline-color 140ms ease; }
+}
+@keyframes etf-motion-ring { from { --etf-ring-sweep: 0deg; opacity: .6; } to { --etf-ring-sweep: 360deg; opacity: 1; } }
+@keyframes etf-motion-line { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+@keyframes etf-motion-vertical { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes etf-motion-horizontal { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes etf-motion-unfold { from { clip-path: inset(0 50% round 999px); } to { clip-path: inset(0 round 999px); } }
+@keyframes etf-motion-highlight { from { opacity: .35; } to { opacity: 1; } }

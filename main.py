@@ -29045,10 +29045,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-notice-1">
+<link rel="stylesheet" href="/static/active-etf.css?v=chart-motion-1">
 <script defer src="/static/active-etf.js?v=13"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=5"></script>
-<script defer src="/static/active-etf-dashboard.js?v=3"></script>
+<script defer src="/static/active-etf-dashboard.js?v=4"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
