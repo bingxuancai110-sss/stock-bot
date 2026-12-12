@@ -33,7 +33,7 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfol
 @media(prefers-reduced-motion:reduce){html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfolio-v2 :is(.position-card,[data-p2-view],.p2-card-actions button){transition:none!important}}
 @media(max-width:360px){html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfolio-v2 .position-card-grid>div{padding:10px!important}html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfolio-v2 [data-p2-view]{font-size:11px!important}}
 .portfolio-performance-history h3 { margin: 0 0 5px; }
-.portfolio-performance-history p,.portfolio-trend-segment-note { font-size:.83rem; color:var(--ui-muted,#526674); }
+.portfolio-performance-history p { font-size:.83rem; color:var(--ui-muted,#526674); }
 .portfolio-performance-history > p { margin:0 0 8px; }
 .portfolio-history-month { border-block-start:1px solid var(--ui-line,#dce5ea); }
 .portfolio-performance-history details > summary { display:flex; justify-content:space-between; align-items:center; gap:8px; min-height:44px; cursor:pointer; list-style:none; }
@@ -47,9 +47,13 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfol
 .portfolio-history-segment table { margin:0 0 8px; }
 .portfolio-performance-history .portfolio-history-dates { line-height:1.6; overflow-wrap:anywhere; margin:6px 0 10px; }
 
-.portfolio-trend-card .portfolio-trend-svg .trend-gap { stroke-dasharray:5 5; opacity:.6; stroke-linecap:butt; }
-.portfolio-trend-card .portfolio-trend-stat strong { white-space:nowrap!important; overflow-wrap:normal!important; word-break:normal!important; }
-@media(max-width:600px) {
-  .portfolio-trend-card .portfolio-trend-stat strong { font-size:clamp(12px,4vw,18px)!important; }
-  .portfolio-trend-card .portfolio-trend-stat:not(:first-child) { padding-inline:6px!important; }
+.portfolio-trend-svg .ui-chart-crosshair { stroke-dasharray:none; }
+.portfolio-trend-card .portfolio-trend-summary .portfolio-trend-stat strong {
+  white-space:nowrap!important; overflow-wrap:normal!important; word-break:normal!important;
+  font-size:clamp(17px,5vw,22px)!important;
 }
+.portfolio-trend-card .portfolio-trend-summary .portfolio-trend-stat small::before {
+  content:""; display:inline-block; width:9px; height:3px; margin-inline-end:6px;
+  border-radius:3px; background:#1a56db; vertical-align:middle;
+}
+.portfolio-trend-card .portfolio-trend-summary .market-stat small::before { background:#9ca3af; }
