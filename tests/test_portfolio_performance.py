@@ -185,3 +185,30 @@ def test_portfolio_relative_return_requires_same_date_index_close(index_close, m
                  {"date": d(2), "value": 1050, "taiex": index_close}]
     markup = render_test_portfolio_chart(snapshots, return_curve=[(d(1), 0), (d(2), 5)])
     assert message in markup
+
+
+def test_leaderboard_benchmark_uses_the_members_actual_valuation_dates():
+    source = Path("main.py").read_text(encoding="utf8")
+    start = source.index("def leaderboard_aligned_benchmark(")
+    end = source.index("\ndef web_leaderboard(", start)
+    scope = {"math": math, "timedelta": timedelta}
+    exec(compile(source[start:end], "main.py", "exec"), scope)
+    compare = scope["leaderboard_aligned_benchmark"]
+    render = scope["render_leaderboard_relative_return"]
+    aug, sep, oct_, today = (date(2026, m, 1) for m in (8, 9, 10, 11))
+    curve = [(sep, 0), (oct_, -10), (today, 5)]
+    market = {aug: 0, sep: 20, oct_: 0, today: 10}
+    long = compare(curve, market, "ret", 5, today, sep, today)
+    assert long[0] == pytest.approx(-8.33333333)
+    assert 'data-tone="up"' in render(long) and '+13.33' in render(long)
+    short = compare(curve, market, "m30", 5, today, sep, today)
+    assert short is None
+    month = compare(curve, market, "month_ret", 100 * (105 / 90 - 1), today, sep, today)
+    assert month[0] == pytest.approx(10)
+    assert month[1] == 6.67
+    season = compare(curve, market, "season_ret", 100 * (105 / 90 - 1), today, oct_, today)
+    assert season == month
+    assert compare(curve, {aug: 0, sep: 20, oct_: 0}, "ret", 5, today, sep, today) is None
+    assert compare(curve, market, "ret", 7, today, sep, today) is None
+    assert 'data-tone="down"' in render((10, -5)) and '落後加權' in render((10, -5))
+    assert '與加權持平' in render((5, 0))
