@@ -92,6 +92,10 @@
 .etfi-ring-layout .etfi-list li > div::before { content:""; position:absolute; inset-inline-start:0; top:.4em; width:7px; height:7px; border-radius:50%; background:#94a3b8; }
 .etfi-ring-layout .etfi-list li:first-child > div::before { background:var(--etfi-blue); }
 .etfi-ring-layout .etfi-list li:nth-child(2) > div::before { background:#b17621; }
+.etfi-cost-breakdown { grid-template-columns:minmax(82px,.55fr) minmax(0,1.45fr); margin-top:8px; }
+.etfi-cost-breakdown .etfi-list li { grid-template-columns:minmax(0,1fr); gap:2px; }
+.etfi-cost-breakdown .etfi-list b { text-align:left; padding-inline-start:12px; font-variant-numeric:tabular-nums; }
+.etfi-cost-comparison { margin:9px 0; color:var(--etfi-muted); font-size:.8rem; }
 .etfi-list { list-style: none; margin: 0; padding: 0; }
 .etfi-list li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--etfi-line); font-size: .8rem; }
 .etfi-list li:last-child { border-bottom: 0; }

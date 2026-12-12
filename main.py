@@ -28884,7 +28884,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-charts-1">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-cost-clarity-1">
 <script defer src="/static/active-etf.js?v=13"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=5"></script>
 <script defer src="/static/active-etf-dashboard.js?v=3"></script>
@@ -42468,25 +42468,51 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
 
 
 def _refresh_etf_intelligence(data, target, now):
-    from active_etf_intelligence import (ARCHIVE_AGE, PREFIX, divergence, full_disclosures, lifecycle,
-                                         pack, refresh_fund, study_returns)
+    from active_etf_intelligence import (ARCHIVE_AGE, HISTORY_BACKFILL_VERSION, PREFIX, divergence,
+                                         full_disclosures, lifecycle, pack, recover_disclosure_gaps,
+                                         refresh_fund, study_returns)
+    from active_etf_tracker import get_source, read_tpex_quotes, read_twse_dated_quotes
+    from etf_issuer_holdings import DATED_ISSUERS, issuer_for
     from industry_map_store import IndustryStore
     from notification_center import ETF_ANOMALY_PREFIX
 
     index_key = PREFIX + "index"
     index_snapshot = _load_shared_data_snapshot(index_key, max_age_seconds=ARCHIVE_AGE)
-    if index_snapshot and (now.astimezone(timezone.utc) - index_snapshot["computed_at"]).total_seconds() < 1800:
+    previous_meta = (index_snapshot or {}).get("source_meta") or {}
+    if (index_snapshot and previous_meta.get("history_backfill_version") == HISTORY_BACKFILL_VERSION
+            and (now.astimezone(timezone.utc) - index_snapshot["computed_at"]).total_seconds() < 1800):
         return "研究快照已更新，等候下次批次"
     universe = data.get("products") or {}
     raw = _load_shared_data_snapshots_bulk([f"active_etf_holdings:{code}" for code in universe],
                                            max_age_seconds=ARCHIVE_AGE)
-    relevant = set()
-    symbols = set()
-    for code in universe:
+    def load(key):
+        snap = _load_shared_data_snapshot(key, max_age_seconds=ARCHIVE_AGE)
+        return IndustryStore.unpack(snap["payload"]) if snap else {}
+
+    live = {}
+    archived = {}
+    for code, fund in universe.items():
         payload = ((raw.get(f"active_etf_holdings:{code}") or {}).get("payload")) or {}
-        live = full_disclosures(code, payload.get("history") or [])
-        relevant.update(live)
-        symbols.update(symbol for period in live.values() for symbol in period["rows"])
+        live[code] = full_disclosures(code, payload.get("history") or [])
+        if fund.get("kind") == "台股" and issuer_for(fund.get("name") or "") in DATED_ISSUERS:
+            archived[code] = load(PREFIX + f"input:{code}")
+    recent_sessions = [target]
+    for _ in range(10):
+        recent_sessions.append(_active_etf_previous_day(recent_sessions[-1]))
+    histories = {code: {**{day: entries[-1]["snapshot"] for day, entries in
+                           archived.get(code, {}).get("disclosures", {}).items()}, **days}
+                 for code, days in live.items()}
+    recovered, checked = recover_disclosure_gaps(universe, histories, recent_sessions,
+                                                  previous_meta.get("history_checked") or {}, target)
+    relevant, symbols_by_day = set(), {}
+    for code in universe:
+        disclosures = {**histories[code], **recovered.get(code, {})}
+        relevant.update(disclosures)
+        if universe[code].get("kind") == "台股":
+            for day, period in disclosures.items():
+                symbols_by_day.setdefault(day, set()).update(period["rows"])
+                symbols_by_day.setdefault(_active_etf_previous_day(day), set()).update(period["rows"])
+    symbols = set().union(*symbols_by_day.values())
     dates = sorted(relevant | {_active_etf_previous_day(day) for day in relevant})
     sessions = [target]
     while dates and sessions[-1] > dates[0]:
@@ -42500,9 +42526,21 @@ def _refresh_etf_intelligence(data, target, now):
             if points:
                 prices.setdefault(symbol, {}).update(points)
 
-    def load(key):
-        snap = _load_shared_data_snapshot(key, max_age_seconds=ARCHIVE_AGE)
-        return IndustryStore.unpack(snap["payload"]) if snap else {}
+    missing_counts = []
+    fallback_quotes = {}
+    for day in recent_sessions:
+        missing = {code for code in symbols_by_day.get(day, ()) if day not in prices.get(code, {})}
+        if missing:
+            missing_counts.append((day, missing))
+    for day, missing in missing_counts[:3]:
+        for reader in (read_twse_dated_quotes, read_tpex_quotes):
+            if not missing:
+                break
+            quotes = get_source(lambda: reader(day, symbols=missing), {}, f"歷史行情 {day}")
+            for code, row in quotes.items():
+                if row["pct"] is not None:
+                    fallback_quotes.setdefault(code, {})[day] = [row["pct"], row["close"], row["volume"], row["turnover"]]
+                    missing.discard(code)
 
     def get_quotes(calendar, wanted):
         days = set(calendar)
@@ -42515,14 +42553,16 @@ def _refresh_etf_intelligence(data, target, now):
     for code, fund in universe.items():
         payload = ((raw.get(f"active_etf_holdings:{code}") or {}).get("payload")) or {}
         input_key, result_key = PREFIX + f"input:{code}", PREFIX + f"fund:{code}"
-        before, latest = load(input_key), load(result_key)
+        before = archived.pop(code) if code in archived else load(input_key)
+        latest = load(result_key)
         points = list((data.get("history") or {}).get(code, []))
         published = (data.get("published_nav") or {}).get(code)
         if published:
             points.append(published)
         price_reader = get_quotes if fund.get("kind") == "台股" else lambda days, wanted: {}
         inputs, entry = refresh_fund(code, fund, payload, before, now.isoformat(), price_reader,
-                                     _active_etf_previous_day, points, latest)
+                                     _active_etf_previous_day, points, latest, recovered=recovered.get(code),
+                                     fallback_quotes=fallback_quotes if fund.get("kind") == "台股" else None)
         if not entry:
             continue
         if inputs != before and not _save_shared_data_snapshot(input_key, pack(inputs), data_date=entry["basis"]):
@@ -42568,8 +42608,10 @@ def _refresh_etf_intelligence(data, target, now):
     if (alerts or _load_shared_data_snapshot(alert_key)) and not _save_shared_data_snapshot(
             alert_key, alerts, data_date=target):
         return "ETF 異常通知保存失敗，下次批次重試"
-    if _save_shared_data_snapshot(index_key, pack(index), data_date=target):
-        return f"ETF 研究快照 {target} 完成 {len(summary)}/{len(universe)} 檔"
+    source_meta = {"history_backfill_version": HISTORY_BACKFILL_VERSION, "history_checked": checked}
+    if _save_shared_data_snapshot(index_key, pack(index), data_date=target, source_meta=source_meta):
+        recovered_count = sum(len(days) for days in recovered.values())
+        return f"ETF 研究快照 {target} 完成 {len(summary)}/{len(universe)} 檔，補齊 {recovered_count} 份投信快照"
     return "ETF 研究索引保存失敗，下次批次重試"
 
 
@@ -42587,7 +42629,7 @@ _etf_research_bootstrap_checked_at = -3600.0
 
 def _queue_etf_research_bootstrap(now):
     """Enable the first backfill from persisted inputs even outside the after-close window."""
-    from active_etf_intelligence import ARCHIVE_AGE, PREFIX
+    from active_etf_intelligence import ARCHIVE_AGE, HISTORY_BACKFILL_VERSION, PREFIX
     from active_etf_tracker import KEY
 
     global _etf_research_bootstrap_checked_at
@@ -42595,7 +42637,8 @@ def _queue_etf_research_bootstrap(now):
     if tick - _etf_research_bootstrap_checked_at < 600:
         return
     _etf_research_bootstrap_checked_at = tick
-    if _load_shared_data_snapshot(PREFIX + "index", max_age_seconds=ARCHIVE_AGE):
+    index = _load_shared_data_snapshot(PREFIX + "index", max_age_seconds=ARCHIVE_AGE) or {}
+    if (index.get("source_meta") or {}).get("history_backfill_version") == HISTORY_BACKFILL_VERSION:
         return
     status = (_load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=7 * 86400) or {}).get("payload") or {}
     data = (_load_shared_data_snapshot(KEY, max_age_seconds=7 * 86400) or {}).get("payload") or {}
@@ -43148,11 +43191,11 @@ def web_active_etf(uid):
     body += """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
-  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-charts-1') return;
+  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-cost-clarity-1') return;
   const target = new URL(location.href);
-  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '22') return;
+  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '23') return;
   target.searchParams.delete('fragment');
-  target.searchParams.set('etf_ui', '22');
+  target.searchParams.set('etf_ui', '23');
   location.replace(target.href);
 })();
 </script>"""
