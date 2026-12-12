@@ -15,8 +15,41 @@ from active_etf_tracker import number
 
 PREFIX = "active_etf_intelligence:v1:"
 VERSION = 1
+HISTORY_BACKFILL_VERSION = 1
 ARCHIVE_AGE = 10 * 365 * 86400
 CLASSES = ("增持", "無明顯異動", "減持")
+
+
+def recover_disclosure_gaps(products, histories, sessions, checked, target, *, limit=12):
+    """Try exact-date official sources before replaying the ledger. Existing disclosures win."""
+    from active_etf_tracker import get_source
+    from etf_issuer_holdings import DATED_ISSUERS, fetch_dated_holdings, issuer_for
+
+    available = {}
+    checked = {code: {day: tried for day, tried in days.items() if day in sessions}
+               for code, days in checked.items() if code in products}
+    candidates = []
+    for code, fund in products.items():
+        name = fund.get("name") or ""
+        if fund.get("kind") != "台股" or issuer_for(name) not in DATED_ISSUERS:
+            continue
+        days = histories.get(code) or {}
+        listed = fund.get("listed")
+        if not days and not listed:
+            continue
+        first, latest = (min(days), max(days)) if days else (listed, target)
+        for rank, day in enumerate(sessions):
+            if (day > latest or (day == latest and days) or day in days
+                    or (listed and day < listed) or checked.get(code, {}).get(day) == target):
+                continue
+            candidates.append((day < first, rank, code, day, name))
+    for _, _, code, day, name in sorted(candidates)[:limit]:
+        checked.setdefault(code, {})[day] = target
+        item = get_source(lambda: fetch_dated_holdings(code, name, day), None, f"{code} 歷史持股 {day}")
+        if item and item["day"] == day:
+            clean = {key: value for key, value in item.items() if key not in ("obtained_at", "published_at")}
+            available.setdefault(code, {}).update(full_disclosures(code, [clean]))
+    return available, checked
 
 
 def version_of(value):
@@ -439,11 +472,13 @@ def walk_forward_baseline(rows):
     }
 
 
-def refresh_fund(code, fund, raw, old_input, observed_at, get_quotes, previous_day, nav, old_result):
+def refresh_fund(code, fund, raw, old_input, observed_at, get_quotes, previous_day, nav, old_result, *,
+                 recovered=None, fallback_quotes=None):
     """Rebuild only when versioned fund/market inputs change. Prior inputs survive source retention."""
     versions = old_input.get("disclosures", {})
     for prior in raw.get("revisions") or []:
         versions = merge_inputs(versions, full_disclosures(code, [prior]), observed_at)
+    versions = merge_inputs(versions, {day: item for day, item in (recovered or {}).items() if day not in versions}, observed_at)
     versions = merge_inputs(versions, full_disclosures(code, raw.get("history") or []), observed_at)
     disclosures = {day: rows[-1]["snapshot"] for day, rows in versions.items()}
     if not disclosures:
@@ -455,11 +490,16 @@ def refresh_fund(code, fund, raw, old_input, observed_at, get_quotes, previous_d
     previous_quotes = old_input.get("quotes") or {}
     quotes, market_versions = {}, dict(old_input.get("market_versions") or {})
     market = get_quotes(calendar, symbols)
+    quote_days = set(calendar)
     for symbol in sorted(symbols):
-        quotes[symbol] = {**previous_quotes.get(symbol, {}), **market.get(symbol, {})}
+        prior = previous_quotes.get(symbol, {})
+        live_quotes = market.get(symbol, {})
+        supplements = {day: row for day, row in (fallback_quotes or {}).get(symbol, {}).items()
+                       if day in quote_days}
+        quotes[symbol] = {**supplements, **prior, **live_quotes}
         revisions = dict(market_versions.get(symbol) or {})
-        for day, new_quote in market.get(symbol, {}).items():
-            if new_quote == previous_quotes.get(symbol, {}).get(day):
+        for day, new_quote in quotes[symbol].items():
+            if new_quote == prior.get(day):
                 continue
             revisions[day] = [*revisions.get(day, []), {"observed_at": observed_at, "quote": new_quote}]
         if revisions:

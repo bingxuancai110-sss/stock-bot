@@ -95,32 +95,61 @@ def cost_view(ledger, comparison, title, window):
     total, tracked, unpriced = item["shares"], item["tracked"], item["unpriced"]
     coverage = item["coverage"] or 0
     unpriced_pct = unpriced / total * 100 if total else 0
-    ring = (f'<div class="etfi-ring" style="--known:{coverage:.4f}%;--unpriced:{coverage + unpriced_pct:.4f}%">'
-            f'<div><strong>{e(value(total, decimals=0))}</strong><span>總股數</span></div></div>')
+    ring = (f'<div class="etfi-ring" aria-hidden="true" style="--known:{coverage:.4f}%;--unpriced:{coverage + unpriced_pct:.4f}%">'
+            f'<div><strong>{value(item["coverage"], "%", 1)}</strong><span>可估成本</span></div></div>')
     events = [row for row in reversed(ledger["timeline"]) if row["event"] != "無異動"]
     view_rows = ledger["timeline"][-window:] if window else ledger["timeline"]
     distance = ((item["close"] / item["average"] - 1) * 100
                 if item["average"] and item["close"] else None)
+    difference = item["close"] - item["average"] if distance is not None else None
+    if difference is None:
+        chart_summary = "需要同日收盤價與可估成本，才能比較差距。"
+    elif difference == 0:
+        chart_summary = "收盤價與可估部位的每股成本相同。"
+    else:
+        direction = "高於" if difference > 0 else "低於"
+        chart_summary = f'收盤價{direction}可估成本 {abs(difference):,.2f} 元（{abs(distance):.2f}%）。'
+
+    def portion(label, detail, shares):
+        pct = shares / total * 100 if total else None
+        return label, detail, f'{value(shares, " 股", 0)} · {value(pct, "%", 1)}'
+
+    event_rows_data = []
+    for row in events:
+        delta = row.get("raw")
+        change = f'異動 {delta:+,.0f} 股' if delta is not None else "異動股數無法比對"
+        if row["event"] == "既有部位":
+            change = "首筆揭露"
+        source = row["price_source"]
+        event_rows_data.append((f'{row["day"]} · {row["event"]}',
+                                f'{change} · 週期 {row["cycle"]}' + (f' · {source}' if source else ""),
+                                f'期末 {value(row["shares"], " 股", 0)}'))
     comparison_rows = [(code, f'成本覆蓋 {value(row["coverage"], "%")}', value(row["average"], " 元"))
                        for code, row in sorted(comparison.items()) if row["shares"]]
     return (
-        card(title, grid(metric("已追蹤部位估算均價", value(item["average"], " 元")),
-                         metric("成本追蹤覆蓋", value(item["coverage"], "%")),
+        card(title, grid(metric("可估部位每股成本", value(item["average"], " 元")),
+                         metric("可估成本的持股比例", value(item["coverage"], "%")),
                          metric("該基準日正式收盤", value(item["close"], " 元")),
                          metric("股價與估算成本距離", value(distance, "%"), distance),
                          metric("估算未實現損益", value(item["unrealized"], " 元", 0), item["unrealized"]),
                          metric("已可估算實現損益", value(ledger.get("realized"), " 元", 0), ledger.get("realized")))
              + note(f'最早完整快照 {ledger["baseline"]} · 追蹤起點 {item["first_cost"] or "—"} · 部位基準 {item["day"]}'))
-        + card("部位結構", f'<div class="etfi-ring-layout">{ring}' +
-               list_rows((("已追蹤成本", "有市場參考價", value(tracked, " 股", 0)),
-                          ("新增但成本不可估", "缺可比性或同日行情", value(unpriced, " 股", 0)),
-                          ("歷史未知成本", "基準日既有部位或中斷後重設", value(item["unknown"], " 股", 0))))
+        + card("目前有多少持股能估成本",
+               note(f'目前持有 {value(total, " 股", 0)}。以下按能否估算成本分類。')
+               + f'<div class="etfi-ring-layout etfi-cost-breakdown">{ring}' +
+               list_rows((portion("已有價格可估", "有可比持股紀錄與當日市場價格", tracked),
+                          portion("新增但仍缺資料", "缺可比資料或當日市場價格", unpriced),
+                          portion("較早部位成本未知", "首次揭露時已持有，或期間資料中斷", item["unknown"])))
                + '</div>')
-        + card("股價與估算成本", time_chart(view_rows, (("close", "同日正式收盤"), ("average", "已追蹤部位均價")),
-                                         "收盤與成本走勢", "元／股", steps=("average",), continuity="continuous"))
-        + card("成本異動與持有週期", event_rows(
-            (f'{row["day"]} · {row["event"]}', f'週期 {row["cycle"]} · {row["price_source"] or "無可採估價"}',
-             value(row["shares"], " 股", 0)) for row in events) if events else note("目前沒有可列出的成本事件。"))
+        + card("股價與估算成本",
+               grid(metric("同日收盤價", value(item["close"], " 元")),
+                    metric("可估部位每股成本", value(item["average"], " 元")))
+               + f'<p class="etfi-cost-comparison">{e(chart_summary)}</p>'
+               + time_chart(view_rows, (("close", "收盤價"), ("average", "可估部位成本")),
+                            "收盤與成本走勢", "元／股", steps=("average",), continuity="continuous")
+               + note("橙線從首次能估成本的日期開始。資料中斷時保留空白。"))
+        + card("成本異動與持有週期", event_rows(event_rows_data)
+               if event_rows_data else note("目前沒有可列出的成本事件。"))
         + card("跨 ETF 持有成本", list_rows(comparison_rows) if comparison_rows else note("目前沒有同股的其他可查詢部位。"))
         + note("成本採市場均價或同日正式收盤估算。減持按比例分攤三類部位，股數變化可能包含申贖或實物移轉。")
     )

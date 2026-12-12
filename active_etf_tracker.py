@@ -140,7 +140,7 @@ def read_twse_quotes():
     return result
 
 
-def read_twse_dated_quotes(day):
+def read_twse_dated_quotes(day, *, symbols=None):
     payload = fetch(TWSE_DATED_QUOTES, date=day.replace("-", ""), type="ALLBUT0999", response="json").json()
     if day_text(payload.get("date")) != day:
         return {}
@@ -156,7 +156,7 @@ def read_twse_dated_quotes(day):
                 continue
             code, name, close, change, volume, turnover, sign = (row[i] for i in offsets)
             code = str(code).strip()
-            if not ACTIVE_CODE.fullmatch(code):
+            if (code not in symbols if symbols is not None else not ACTIVE_CODE.fullmatch(code)):
                 continue
             change = number(change)
             if change is not None and re.sub(r"<[^>]*>", "", str(sign)).strip() == "-":
@@ -185,7 +185,7 @@ def saved_market_quotes(read_snapshot, market, day):
     return rows
 
 
-def read_tpex_quotes(day):
+def read_tpex_quotes(day, *, symbols=None):
     payload = fetch(TPEX_QUOTES, **{"date": day.replace("-", "/"), "id": "", "response": "json",
                                   "type": "EW", "order": "0", "sort": "asc"}).json()
     if day_text(payload.get("date")) != day:
@@ -202,7 +202,7 @@ def read_tpex_quotes(day):
                 continue
             values = [row[i] for i in offsets]
             values[0] = str(values[0]).strip()
-            if ACTIVE_CODE.fullmatch(values[0]):
+            if (values[0] in symbols if symbols is not None else ACTIVE_CODE.fullmatch(values[0])):
                 item = quote_row(*values, day, "上櫃")
                 if item:
                     result[values[0]] = item

@@ -96,8 +96,8 @@ def normalize(source, ref_day, entries, size=None, unit="shares"):
     return {"day": day, "source": source, "rows": result, "net_assets": numeric(size), "unit": unit}
 
 
-def dated_candidates(today):
-    return (d for back in range(8) if (d := today - timedelta(days=back)).weekday() < 5)
+def dated_candidates(today, exact=False):
+    return (d for back in range(1 if exact else 8) if (d := today - timedelta(days=back)).weekday() < 5)
 
 
 @lru_cache(maxsize=12)
@@ -125,9 +125,9 @@ def capital(code, name, today):
                      for r in data.get("stocks", [])), meta.get("nav"))
 
 
-def nomura(code, name, today):
+def nomura(code, name, today, *, exact=False):
     api = NOMURA + "/API/ETFAPI/api/Fund/GetFundTradeInfo"
-    for day in dated_candidates(today):
+    for day in dated_candidates(today, exact):
         data = decode(request(api, payload={"Type": 1, "Keyword": "", "FundNo": code, "Date": day.isoformat()}))
         detail = data.get("Entries") or {}
         if detail.get("Stocks"):
@@ -136,11 +136,11 @@ def nomura(code, name, today):
                               for r in detail["Stocks"]), detail.get("CAnceTotalAv"))
 
 
-def fuhhwa(code, name, today):
+def fuhhwa(code, name, today, *, exact=False):
     fund = directory("復華", today).get(code)
     if not fund:
         return None
-    for day in dated_candidates(today):
+    for day in dated_candidates(today, exact):
         params = {"fundID": fund, "qDate": day.strftime("%Y/%m/%d")}
         items = decode(request(FHW + "/api/assets", params=params)).get("result") or []
         if items:
@@ -155,7 +155,7 @@ def fuhhwa(code, name, today):
                              item.get("pcf_FundNav"), "face_value" if bond else "shares")
 
 
-def ctbc(code, name, today):
+def ctbc(code, name, today, *, exact=False):
     bond = code.endswith("D")
     asset_class = "BOND" if bond else "STOCK"
     with requests.Session() as session:
@@ -167,7 +167,7 @@ def ctbc(code, name, today):
         fund = next((x.get("FID") for x in rows if x.get("ETF_ID") == code), None)
         if not fund:
             return None
-        for day in dated_candidates(today):
+        for day in dated_candidates(today, exact):
             response = decode(request(CTBC + "/API/etf/ETFHoldingWeight", params=params,
                                       payload={"FID": fund, "StartDate": day.isoformat()}, session=session))
             data = response.get("Data") or {}
@@ -205,7 +205,7 @@ def esun(code, name, today):
                      detail.get("CAnceTotalAv"))
 
 
-def allianz(code, name, today):
+def allianz(code, name, today, *, exact=False):
     api = ALLIANZ + "/webapi/api"
     page = ALLIANZ + "/list-trade"
     with requests.Session() as session:
@@ -222,7 +222,7 @@ def allianz(code, name, today):
         fund = next((x["FundNo"] for x in funds if str(x.get("SecuritiesCode") or "").strip() == code), None)
         if not fund:
             return None
-        for day in dated_candidates(today):
+        for day in dated_candidates(today, exact):
             result = decode(request(api + "/Fund/GetFundTradeInfo", session=session, headers=headers,
                                     payload={"Type": 1, "FundNo": fund, "Keyword": "", "Date": day.isoformat()}))
             detail = result.get("Entries") or {}
@@ -400,9 +400,9 @@ def mega(code, name, today):
         return normalize(MEGA, dates[1], rows)
 
 
-def jpmorgan(code, name, today):
+def jpmorgan(code, name, today, *, exact=False):
     api = "https://am.jpmorgan.com/FundsMarketingHandler/excel"
-    for day in dated_candidates(today):
+    for day in dated_candidates(today, exact):
         try:
             reply = request(api, params={"type": "holding_pcf", "cusip": isin(code), "country": "tw",
                                          "role": "twetf", "locale": "zh-TW", "date": day.isoformat()})
@@ -548,11 +548,20 @@ HOME = {
 READERS = {"群益": capital, "野村": nomura, "復華": fuhhwa, "中信": ctbc, "玉山": esun,
            "安聯": allianz, "第一金": firstsec, "聯博": alliance, "兆豐": mega, "摩根": jpmorgan, "貝萊德": blackrock, "元大": yuanta, "施羅德": schroders}
 HTML_ISSUERS = {"台新", "永豐", "富邦", "凱基"}
+DATED_ISSUERS = {"野村", "復華", "中信", "安聯", "摩根"}
 
 
 def issuer_for(name):
     base = name.removeprefix("主動")
     return next((issuer for issuer in HOME if base.startswith(issuer)), "")
+
+
+def fetch_dated_holdings(code, name, day):
+    issuer = issuer_for(name)
+    if issuer not in DATED_ISSUERS:
+        return None
+    snapshot = READERS[issuer](code, name, date.fromisoformat(day), exact=True)
+    return snapshot if snapshot and snapshot["day"] == day else None
 
 
 def issuer_url(code, name):

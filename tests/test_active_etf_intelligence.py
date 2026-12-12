@@ -146,6 +146,56 @@ def test_chart_gaps_and_directional_marks():
     assert dna_view({}, "A", 20).count("etfc-rank-track is-missing") == 6
 
 
+def test_cost_view_explains_coverage_gap_and_period_end_quantity():
+    from active_etf_intelligence_ui import cost_view
+
+    ledger = replay({0: 7_804_000, 1: 8_022_000})
+    output = cost_view(ledger, {}, "2330", 20)
+    assert "218,000 股 · 2.7%" in output and "7,804,000 股 · 97.3%" in output
+    assert "異動 +218,000 股" in output and "期末 8,022,000 股" in output
+    assert "收盤價與可估部位的每股成本相同" in output
+
+
+def test_backfill_prioritizes_gaps_and_only_uses_exact_disclosures(monkeypatch):
+    from active_etf_intelligence import recover_disclosure_gaps
+
+    code = "00980A"
+    days = [market_day(i) for i in range(5, -1, -1)]
+    products = {code: {"name": "主動野村臺灣優選", "kind": "台股", "listed": days[-2]}}
+    histories = {code: {days[0]: {}, days[2]: {}}}
+    requests = []
+
+    def read(code, name, day):
+        requests.append(day)
+        return {"day": day if day == days[1] else days[0], "source": "issuer",
+                "unit": "shares", "rows": positions(300), "obtained_at": "archive-read"}
+
+    monkeypatch.setattr("etf_issuer_holdings.fetch_dated_holdings", read)
+    recovered, checked = recover_disclosure_gaps(products, histories, days, {}, days[0], limit=2)
+    assert requests == [days[1], days[3]]
+    assert set(recovered[code]) == {days[1]}
+    assert "obtained_at" not in recovered[code][days[1]]
+    assert checked[code][days[3]] == days[0]
+    recover_disclosure_gaps(products, histories, days, checked, days[0])
+    assert requests == [days[1], days[3], days[4]]
+
+
+def test_backfill_replay_keeps_saved_market_evidence_and_reprices_missing_additions():
+    first, latest = market_day(0), market_day(1)
+    official = market(0)
+    snapshots = [{"day": day, "source": "issuer", "unit": "shares", "rows": positions(shares)}
+                 for day, shares in ((first, 100), (latest, 120))]
+    inputs, result = refresh_fund(
+        "00980A", {"kind": "台股"}, {"history": snapshots[1:]}, {"quotes": {"2330": {first: official}}},
+        "2026-12-12T09:00:00+08:00", lambda *_: {}, lambda _day: first, [], {},
+        recovered={first: snapshots[0]},
+        fallback_quotes={"2330": {first: [1, 200], latest: [0, 100, 1000, 100_000]}},
+    )
+    assert inputs["quotes"]["2330"][first] == official
+    assert result["ledgers"]["2330"]["current"]["tracked"] == 20
+    assert inputs["disclosures"][first][0]["observed_live"] is False
+
+
 def test_event_study_uses_only_complete_sessions_after_verified_availability():
     days = [market_day(i) for i in range(10)]
     events = [{"day": days[0], "available": None}, {"day": days[1], "available": days[2] + "T18:00:00+08:00"}]
@@ -189,13 +239,13 @@ def test_research_background_batch_archives_and_publishes_only_complete_writes()
         if ":fund:" in key and fail_fund_once:
             fail_fund_once = False
             return False
-        written[key] = {"computed_at": now, "payload": payload}
+        written[key] = {"computed_at": now, "payload": payload, "source_meta": kwargs.get("source_meta")}
         return True
 
     scope = dict(timezone=timezone, _load_shared_data_snapshot=lambda key, **_: written.get(key),
                  _load_shared_data_snapshots_bulk=lambda keys, **_: raw, _save_shared_data_snapshot=save,
                  _active_etf_previous_day=lambda day: (date.fromisoformat(day) - timedelta(days=1)).isoformat(),
-                 _etf_lookup_market=lambda *args, **kwargs: {"2330": {first: market(0), latest: market(1)}})
+                 _etf_lookup_market=lambda dates, *args, **kwargs: {"2330": {day: market(0) for day in dates}})
     exec(compile(functions_tree({"_refresh_etf_intelligence"}), "main.py", "exec"), scope)
     launch = scope["_refresh_etf_intelligence"]
     data = {"products": {code: {"name": "測試 ETF", "kind": "台股"}}}
@@ -256,7 +306,7 @@ def test_bootstrap_uses_latest_persisted_holdings_once_without_trading_day_guard
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from active_etf_intelligence import PREFIX
+    from active_etf_intelligence import HISTORY_BACKFILL_VERSION, PREFIX
     from active_etf_tracker import KEY
     from main_function_loader import functions_tree
 
@@ -277,6 +327,6 @@ def test_bootstrap_uses_latest_persisted_holdings_once_without_trading_day_guard
     scope["_refresh_etf_intelligence"].assert_called_once_with(snapshots[KEY]["payload"], friday, weekend)
     scope["_queue_etf_research_bootstrap"](weekend)
     now += 700
-    snapshots[PREFIX + "index"] = {"payload": {"packed": "exists"}}
+    snapshots[PREFIX + "index"] = {"source_meta": {"history_backfill_version": HISTORY_BACKFILL_VERSION}}
     scope["_queue_etf_research_bootstrap"](weekend)
     work.assert_called_once()
