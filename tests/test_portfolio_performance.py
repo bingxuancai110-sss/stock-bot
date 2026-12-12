@@ -153,6 +153,17 @@ def test_leaderboard_draws_all_long_board_members_and_connects_own_verified_hist
     for peer in re.findall(r'<path class="leaderboard-chart-series" data-ui-points="([^"]*)" data-series-key="peer-[0-9]"', markup):
         assert len(json.loads(html.unescape(peer))) == 2
 
+    short = draw(series, market, ["peer-0"], start_date=date(2026, 11, 11))
+    assert 'data-series-key="peer-0"' in short and 'data-series-key="peer-1"' not in short
+    assert "2026-08-18" not in short and "2026/11/19 – 2026/12/11" in short
+    season = draw(series, market, ["me"], highlight_key="me", start_date=date(2026, 10, 1))
+    assert "2026/10/14 – 2026/12/11" in season and "2026-09-28" not in season
+    month = draw(series, market, ["peer-0"], start_date=date(2026, 11, 1), include_previous_close=True)
+    market_json = re.search(r'<path class="leaderboard-chart-market" data-ui-points="([^"]*)"', month)
+    month_market = json.loads(html.unescape(market_json.group(1)))
+    assert month_market[0]["date"] == "2026-12-11"
+    assert month_market[0]["value"] == pytest.approx(-19)
+
 
 def test_portfolio_chart_connects_verified_returns_with_two_solid_series():
     early = [(date(2026, 8, 18), 0), (date(2026, 8, 19), 1.25)]
