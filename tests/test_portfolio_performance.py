@@ -118,3 +118,28 @@ def test_monthly_history_distinguishes_saved_without_return_from_missing_snapsho
     october = rendered.split("2026 年 10 月")[1].split("</details>")[0]
     assert "2 天收盤快照" in september and "暫無可核對的績效區間" in september
     assert "沒有已存快照" in october
+
+
+def test_leaderboard_draws_own_earlier_periods_without_mixing_season_returns():
+    source = Path("main.py").read_text(encoding="utf8")
+    start = source.index("def render_leaderboard_chart(")
+    end = source.index("\ndef leaderboard_month_info(", start)
+    scope = {"safe_html_text": html.escape, "html": html, "json": json,
+             "taiwan_today": lambda: date(2026, 12, 12), "timedelta": timedelta}
+    exec(compile(source[start:end], "main.py", "exec"), scope)
+    draw = scope["render_leaderboard_chart"]
+    series = {"me": {"nickname": "測試",
+                     "joined": date(2026, 8, 18),
+                     "curve": [(date(2026, 11, 19), 0), (date(2026, 12, 11), 12.87)],
+                     "history": [
+                         [(date(2026, 8, 18), 0), (date(2026, 9, 1), -1)],
+                         [(date(2026, 9, 28), 0), (date(2026, 10, 1), 2), (date(2026, 10, 14), 7)],
+                         [(date(2026, 11, 19), 0), (date(2026, 12, 11), 12.87)],
+                     ]}}
+    long = draw(series, [], ["me"], highlight_key="me", show_earlier=True)
+    season = draw(series, [], ["me"], highlight_key="me", start_date=date(2026, 10, 1), show_earlier=True)
+    assert long.count("leaderboard-chart-earlier") == 2
+    assert "2026-08-18" in long and "2026-09-01" in long
+    assert season.count("leaderboard-chart-earlier") == 1 and "2026-10-14" in season
+    assert "2026-09-28" not in season and "+12.9%" in season
+    assert "名次使用最新有效區間" in season

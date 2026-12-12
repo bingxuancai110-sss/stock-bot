@@ -9291,7 +9291,7 @@ def _load_persisted_leaderboard_page(allow_stale=False):
     source_meta = shared.get("source_meta") or {}
     # 舊快照可能混用除權前後股數與價格，由背景更新重算。
     schema_version = source_meta.get("schema_version")
-    if schema_version not in (9, "9"):
+    if schema_version not in (10, "10"):
         return None
     payload = shared.get("payload") or {}
     boards = payload.get("boards") if isinstance(payload, dict) else None
@@ -9311,36 +9311,32 @@ def _load_persisted_leaderboard_page(allow_stale=False):
     if not isinstance(raw_series_map, dict) or not isinstance(raw_market, list):
         return None
 
-    # JSONB 會把 date 與 tuple 還原成字串與 list；圖表與既有計算函式
-    # 仍以 date／(date, value) 工作，因此在讀取邊界一次還原，不改 UI 邏輯。
+    def decode_curve(points):
+        curve = []
+        for point in points or []:
+            if not isinstance(point, (list, tuple)) or len(point) < 2:
+                continue
+            day = _leaderboard_date(point[0])
+            try:
+                value = float(point[1])
+            except (TypeError, ValueError):
+                continue
+            if day and math.isfinite(value):
+                curve.append((day, value))
+        return curve
+
     series_map = {}
     for key, item in raw_series_map.items():
         if not isinstance(item, dict):
             continue
-        curve = []
-        for point in item.get("curve") or []:
-            if not isinstance(point, (list, tuple)) or len(point) < 2:
-                continue
-            parsed = _leaderboard_date(point[0])
-            if not parsed:
-                continue
-            try:
-                curve.append((parsed, float(point[1])))
-            except (TypeError, ValueError):
-                continue
-        series_map[str(key)] = {"nickname": str(item.get("nickname") or ""),
-                                "curve": curve}
-    market = []
-    for point in raw_market:
-        if not isinstance(point, (list, tuple)) or len(point) < 2:
-            continue
-        parsed = _leaderboard_date(point[0])
-        if not parsed:
-            continue
-        try:
-            market.append((parsed, float(point[1])))
-        except (TypeError, ValueError):
-            continue
+        series_map[str(key)] = {
+            "nickname": str(item.get("nickname") or ""),
+            "curve": decode_curve(item.get("curve")),
+            "history": [decode_curve(curve) for curve in item.get("history") or []],
+            "snapshot_days": [day for value in item.get("snapshot_days") or [] if (day := _leaderboard_date(value))],
+            "joined": _leaderboard_date(item.get("joined")),
+        }
+    market = decode_curve(raw_market)
     return {
         "value": (boards, (series_map, market)),
         "data_date": shared.get("data_date"),
@@ -9360,7 +9356,7 @@ def _save_persisted_leaderboard_page(value, data_date=None):
         {"boards": boards,
          "graph": {"series_map": series_map, "market": market}},
         data_date=data_date,
-        source_meta={"source": "leaderboard_build", "schema_version": 9,
+        source_meta={"source": "leaderboard_build", "schema_version": 10,
                      "top_n": 100, "days": 365, "member_count": len(boards.get("waiting", [])) +
                      len(boards.get("long", []))},
     )
@@ -10045,7 +10041,14 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
     rows, series_map, market = [], {}, []
     for uid, nick, joined, show in members:
         snaps = get_portfolio_snapshots(uid, days=days)
-        curve = portfolio_return_curve(uid, snaps, since=joined, refresh_prices=True)
+        history = []
+        latest_curve = portfolio_return_curve(uid, snaps, refresh_prices=True, segments=history)
+        curve = _rebase_period_curve(latest_curve, start_date=joined)
+        # Preserve dated evidence even for a member whose current interval is too short to rank.
+        series_map[str(uid)] = {
+            "nickname": str(nick), "curve": curve, "history": history,
+            "snapshot_days": [row["date"] for row in snaps], "joined": joined,
+        }
         mk = taiex_series(snaps, since=curve[0][0]) if len(curve) >= 2 else []
         if not market:
             market = taiex_series(snaps)
@@ -10089,8 +10092,6 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
             "m30_days": m30_days,
             "points": len(curve),
         })
-        # 用穩定且唯一的 user_id 作為曲線索引；暱稱可以重複，不能拿來當 key。
-        series_map[str(uid)] = {"nickname": str(nick), "curve": curve}
 
     # 機器人組合：讓使用者看得出「我自己操作，比無腦跟著推薦買還好嗎」。
     #
@@ -10193,8 +10194,9 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
             persisted_value, data_date=data_date)
         season_scores = [row["season_ret"] for row in value_boards.get("season", []) if row.get("season_ret") is not None]
         top_season = f"{max(season_scores):.2f}%" if season_scores else "無"
-        print(f"排行榜完整頁快照{'已保存' if saved_page else '保存失敗'}（資料日 {data_date}；賽季最高 {top_season}）",
-              flush=True)
+        historical_count = sum(len(entry.get("history") or []) for entry in series_map.values())
+        print(f"排行榜完整頁快照{'已保存' if saved_page else '保存失敗'}（資料日 {data_date}；"
+              f"賽季最高 {top_season}；已保存 {historical_count} 段可核對歷史）", flush=True)
     print("⏱️ 排行榜計算：完整計算 %.0fms" %
           ((time.monotonic() - build_started) * 1000))
     return value
@@ -28986,7 +28988,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/active-etf-lookup-v2.js?v=5"></script>
 <script defer src="/static/active-etf-dashboard.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
-<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-1">
+<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-2">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
@@ -37679,7 +37681,8 @@ def web_trades(uid):
     return respond_page("交易紀錄", body, "trades")
 
 
-def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=None, days_window=None, start_date=None):
+def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=None, days_window=None, start_date=None,
+                             *, show_earlier=False):
     """繪製 user_id 索引的排行榜曲線。
 
     短線榜若顯示「近 30 天」，走勢圖也必須使用完全相同的 30 天區間，
@@ -37687,11 +37690,11 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
     造成排行榜 +4.2% 卻在圖上看到 +1.7% 的口徑不一致。
     長線榜不傳 days_window，維持加入後累計口徑。
     """
-    def rebase_curve(curve):
+    period_start = start_date if start_date is not None else (
+        taiwan_today() - timedelta(days=int(days_window)) if days_window is not None else None)
+
+    def rebase_curve(curve, cutoff=period_start):
         curve = list(curve or [])
-        if len(curve) < 2:
-            return curve
-        cutoff = start_date if start_date is not None else (taiwan_today() - timedelta(days=int(days_window)) if days_window is not None else None)
         if cutoff is None:
             return curve
         seg = [(d, v) for d, v in curve if d >= cutoff]
@@ -37721,19 +37724,34 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
         name, curve = entry(key)
         if curve:
             lines.append((key, name, curve))
-    if not lines and not chart_market:
+    earlier = []
+    own = series_map.get(str(highlight_key)) if show_earlier and highlight_key else None
+    if isinstance(own, dict):
+        cutoffs = [day for day in (period_start, own.get("joined")) if day]
+        cutoff = max(cutoffs) if cutoffs else None
+        current = own.get("curve") or []
+        previous_segments = (own.get("history") or [])
+        for segment in previous_segments:
+            if current and segment and segment[-1][0] >= current[0][0]:
+                continue
+            displayed = rebase_curve(segment, cutoff)
+            if len(displayed) >= 2:
+                earlier.append(displayed)
+    if not lines and not earlier and not chart_market:
         return ('<div class="empty">還沒有足夠的每日快照可以畫圖。<br><br>'
                 '<span style="font-size:12.5px">每個交易日收盤後會存一次快照，'
                 '加入排行榜後累積 2 天以上就會出現走勢。</span></div>')
 
     chart_market = rebase_curve(chart_market)
     all_dates = sorted({d for _k, _n, c in lines for d, _v in c}
-                       | {d for d, _v in chart_market})
+                       | {d for d, _v in chart_market}
+                       | {d for segment in earlier for d, _v in segment})
     if len(all_dates) < 2:
         return ('<div class="empty">資料還在累積中，'
                 '至少需要 2 天以上的快照才能畫出走勢。</div>')
 
-    vals = [v for _k, _n, c in lines for _d, v in c] + [v for _d, v in chart_market]
+    vals = ([v for _k, _n, c in lines for _d, v in c] + [v for _d, v in chart_market]
+            + [v for segment in earlier for _d, v in segment])
     lo, hi = min(vals), max(vals)
     if hi - lo < 1:
         lo, hi = lo - 1, hi + 1
@@ -37765,6 +37783,23 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
                      f'stroke-width="2"/>')
         legend.append(f'<button type="button" class="leaderboard-chart-toggle" data-series-toggle="{series_key_attr}" aria-pressed="true"><i style="background:{color}"></i>{name} '
                       f'{curve[-1][1]:+.1f}%</button>')
+    if earlier:
+        key_attr = html.escape(str(highlight_key), quote=True)
+        name = safe_html_text(own.get("nickname") or "我的績效")
+        for segment in earlier:
+            path = "M " + " L ".join(f"{X(day):.1f},{Y(value):.1f}" for day, value in segment)
+            ui = html.escape(json.dumps([
+                {"x": round(X(day), 1), "y": round(Y(value), 1), "date": day.isoformat(), "value": value,
+                 "name": name + "（歷史區間）"} for day, value in segment
+            ], ensure_ascii=False), quote=True)
+            parts.append(f'<path class="leaderboard-chart-series leaderboard-chart-earlier" data-series-key="{key_attr}" '
+                         f'data-ui-points="{ui}" d="{path}" fill="none" stroke="#1E6B9D" stroke-width="1.75" '
+                         f'stroke-dasharray="5,4"/>')
+        if not any(key == str(highlight_key) for key, _, _ in lines):
+            legend.append(f'<button type="button" class="leaderboard-chart-toggle" data-series-toggle="{key_attr}" '
+                          f'aria-pressed="true"><i style="background:#1E6B9D"></i>{name} · 歷史走勢</button>')
+        else:
+            legend.append('<span class="leaderboard-chart-market-toggle"><i style="background:#1E6B9D"></i>我的較早區間</span>')
     if chart_market:
         legend.append(f'<span class="leaderboard-chart-market-toggle"><i style="background:#8799A8"></i>'
                       f'大盤 {chart_market[-1][1]:+.1f}%</span>')
@@ -37821,6 +37856,8 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
         f'transform:translateX(-50%);white-space:nowrap">{label}</span>'
         for d, label in ticks)
 
+    segment_note = ('<p class="sub">藍色虛線是較早的可核對區間，各段從 0% 起算。缺口不連線，名次使用最新有效區間。</p>'
+                    if earlier else "")
     return f"""
 <svg class="ui-interactive-chart" viewBox="0 0 {W} {H}" width="100%" height="{H}" preserveAspectRatio="none"
      style="display:block">{''.join(axis_parts)}{''.join(parts)}</svg>
@@ -37829,7 +37866,7 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
 <div class="legend" style="margin-top:6px">{''.join(legend)}
   <span style="color:var(--ink-faint);margin-left:auto">
     {all_dates[0].strftime('%Y/%m/%d')} – {all_dates[-1].strftime('%Y/%m/%d')}</span>
-</div>"""
+</div>{segment_note}"""
 
 
 def leaderboard_month_info(today=None):
@@ -38753,16 +38790,25 @@ def web_leaderboard(uid):
         days_window=30)
     long_chart = render_leaderboard_chart(
         series_map, market, long_chart_keys, highlight_key=my_curve_key,
-        days_window=None)
+        days_window=None, show_earlier=True)
     season_chart_keys = [str(r["user_id"]) for r in boards["season"]][:5]
     season_start = (all_boards.get("season_info") or leaderboard_season_info()).get("start")
     season_chart = render_leaderboard_chart(
         series_map, market, season_chart_keys, highlight_key=my_curve_key,
-        days_window=None, start_date=season_start)
+        days_window=None, start_date=season_start, show_earlier=True)
 
     month_chart = render_leaderboard_chart(
         series_map, market, [str(r["user_id"]) for r in boards["month"]][:5],
         highlight_key=my_curve_key, start_date=month_info["start"])
+
+    from portfolio_performance import render_monthly_performance_history
+
+    my_series = series_map.get(my_curve_key) or {}
+    my_history = ""
+    if my_series.get("snapshot_days"):
+        my_history = render_monthly_performance_history(
+            [{"date": day} for day in my_series["snapshot_days"]], my_series.get("history") or [],
+            taiwan_today(), title="我的歷史績效")
 
     history_assets = """<style>
 .settlement-wrap{margin:0 0 18px;padding:16px;border:1px solid #d8c28d;border-radius:20px;background:linear-gradient(145deg,#fff8dd,#fffdf7);box-shadow:0 8px 22px rgba(120,95,35,.08)}
@@ -40555,6 +40601,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 </div>
 
 </section>
+{my_history}
 {history_html}
 {settlement_html}
 {waiting_html}
@@ -40686,12 +40733,14 @@ body #app-page-content .rank-rows .rank-detail>summary{padding:8px 0 2px!importa
     var svg=panel&&panel.querySelector('svg.ui-interactive-chart');
     if(!svg)return;
     var key=button.getAttribute('data-series-toggle');
-    var line=Array.prototype.find.call(svg.querySelectorAll('.leaderboard-chart-series'),function(item){return item.getAttribute('data-series-key')===key;});
-    if(!line)return;
+    var lines=Array.prototype.filter.call(svg.querySelectorAll('.leaderboard-chart-series'),function(item){return item.getAttribute('data-series-key')===key;});
+    if(!lines.length)return;
     var show=button.getAttribute('aria-pressed')!=='true';
     button.setAttribute('aria-pressed',show?'true':'false');
-    line.style.display=show?'':'none';
-    line.setAttribute('aria-hidden',show?'false':'true');
+    lines.forEach(function(line){
+      line.style.display=show?'':'none';
+      line.setAttribute('aria-hidden',show?'false':'true');
+    });
   }
   document.addEventListener('click',toggleLeaderboardSeries,true);
 })();</script>"""
@@ -49283,7 +49332,7 @@ def _check_market_freshness(now):
                     SELECT NOT EXISTS (SELECT 1 FROM leaderboard_members), (
                         SELECT s.computed_at FROM shared_data_snapshots AS s
                         WHERE s.snapshot_key = 'leaderboard_page' AND s.data_date = %s
-                          AND s.source_meta->>'schema_version' = '9'
+                          AND s.source_meta->>'schema_version' = '10'
                           AND jsonb_typeof(s.payload->'boards') = 'object'
                           AND jsonb_typeof(s.payload->'graph') = 'object'
                           AND NOT EXISTS (

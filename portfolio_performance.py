@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from datetime import date
+from html import escape
 from math import isfinite
 import re
 
@@ -90,7 +91,7 @@ def repair_valuations(snapshots, actions, traded, official_close):
     return result, corrected, len(unresolved)
 
 
-def render_monthly_performance_history(snapshots, segments, today, *, months=12):
+def render_monthly_performance_history(snapshots, segments, today, *, months=12, title="歷史績效"):
     """Display saved snapshot coverage separately from reconcilable returns."""
     by_month = defaultdict(list)
     for point in snapshots:
@@ -140,9 +141,11 @@ def render_monthly_performance_history(snapshots, segments, today, *, months=12)
         if not rows:
             rows = ["<p>有快照，這個月暫無可核對的績效區間。</p>" if saved
                     else "<p>這個月沒有已存的組合收盤快照。</p>"]
+        saved_dates = (f'<p class="portfolio-history-dates">快照日期 {"、".join(f"{day:%m/%d}" for day in saved)}</p>'
+                       if saved else "")
         months_html.append(f'<details class="portfolio-history-month"><summary><b>{month:%Y 年 %m 月}</b>'
-                           f'<span>{status}</span></summary>{"".join(rows)}</details>')
+                           f'<span>{status}</span></summary>{"".join(rows)}{saved_dates}</details>')
 
     return ('<section class="portfolio-trend-card portfolio-performance-history" aria-label="歷史績效">'
-            '<h3>歷史績效</h3><p>每段從可核對的起點計算。展開月份可看當月保存情況及每日報酬。</p>'
+            f'<h3>{escape(title)}</h3><p>每段從可核對的起點計算。展開月份可看快照日期及能核對的每日報酬。</p>'
             + "".join(months_html) + '</section>')
