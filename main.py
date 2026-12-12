@@ -37949,6 +37949,46 @@ def get_leaderboard_historical_summary(months=6, seasons=4):
 
 @app.route("/web/leaderboard", methods=["GET", "POST"])
 @web_login_required
+def leaderboard_aligned_benchmark(curve, market_by_date, return_key, shown_return, today, season_start, month_start):
+    """Use the two valuation dates behind the displayed ranking return."""
+    if shown_return is None:
+        return None
+    points = list(curve or [])
+    if return_key == "m30":
+        points = [(day, value) for day, value in points if day >= today - timedelta(days=30)]
+    elif return_key == "season_ret":
+        points = [(day, value) for day, value in points if day >= season_start]
+    elif return_key == "month_ret":
+        before = [(day, value) for day, value in points if day < month_start]
+        points = before[-1:] + [(day, value) for day, value in points if month_start <= day <= today]
+    if len(points) < 2:
+        return None
+    start, start_value = points[0]
+    end, end_value = points[-1]
+    index_start, index_end = market_by_date.get(start), market_by_date.get(end)
+    if start >= end or index_start is None or index_end is None or min(start_value, index_start, index_end) <= -100:
+        return None
+    aligned_return = ((100 + end_value) / (100 + start_value) - 1) * 100
+    if not math.isclose(aligned_return, shown_return, rel_tol=0, abs_tol=.005):
+        return None
+    market_return = ((100 + index_end) / (100 + index_start) - 1) * 100
+    return market_return, round(shown_return - market_return, 2)
+
+
+def render_leaderboard_relative_return(comparison):
+    if comparison is None:
+        return ""
+    _, difference = comparison
+    if difference > 0:
+        tone, label, value = "up", "超額報酬", f"+{difference:.2f}"
+    elif difference < 0:
+        tone, label, value = "down", "落後加權", f"{abs(difference):.2f}"
+    else:
+        return '<span class="lb-relative" data-tone="flat">與加權持平</span>'
+    return (f'<span class="lb-relative" data-tone="{tone}"><span>{label}</span>'
+            f'<b>{value} <small>個百分點</small></b></span>')
+
+
 def web_leaderboard(uid):
     """
     全站績效排行榜。
@@ -38447,6 +38487,15 @@ def web_leaderboard(uid):
             detail = f"昨日 #{status['previous']}"
         return f'''<div class="my-rank-card"><small>{label}</small><b>{title}</b><span>{detail}</span></div>'''
 
+    return_keys = {"short": "m30", "long": "ret", "season": "season_ret", "month": "month_ret"}
+    market_by_date = dict(market or [])
+
+    def member_comparison(row, key, shown_return):
+        item = series_map.get(str(row.get("user_id") or "").strip()) or {}
+        curve = item.get("curve") if isinstance(item, dict) else item
+        return leaderboard_aligned_benchmark(curve, market_by_date, key, shown_return,
+                                             _today, season_info["start"], month_info["start"])
+
     def board_rows(rows, key, status_map):
         """用手機優先的簡潔卡片呈現榜單，明細只在使用者主動展開時讀取。"""
         if not rows:
@@ -38505,15 +38554,11 @@ def web_leaderboard(uid):
                 sc = "up" if r["m30"] >= 0 else "down"
                 supporting.append(f'<span class="rank-meta-item"><em>短線近 30 天</em>'
                                   f'<b class="rank-meta-value num {sc}">{r["m30"]:+.1f}%</b></span>')
-            excess_key = {"m30": "m30_excess", "ret": "long_excess", "season_ret": "season_excess", "month_ret": "month_excess"}.get(key, "long_excess")
-            mkt_key = {"m30": "mkt_ret", "ret": "mkt_ret", "season_ret": "season_mkt_ret", "month_ret": "month_mkt_ret"}.get(key, "mkt_ret")
-            ex = r.get(excess_key)
-            if ex is not None:
-                w = "贏" if ex >= 0 else "輸"
-                mkt = r.get(mkt_key)
-                mkt_txt = f"（大盤 {mkt:+.1f}%）" if mkt is not None else ""
-                supporting.append(f'<span class="rank-meta-item rank-meta-excess"><em>超額報酬</em>'
-                                  f'<b class="rank-meta-value">{w} {abs(ex):.1f}% {mkt_txt}</b></span>')
+            comparison = member_comparison(r, key, main_v_num)
+            relative_badge = render_leaderboard_relative_return(comparison)
+            if comparison is not None:
+                supporting.append(f'<span class="rank-meta-item rank-meta-excess"><em>加權指數 {comparison[0]:+.2f}%</em>'
+                                  f'{relative_badge}</span>')
             mdd_key = {"m30": "m30_mdd", "ret": "long_mdd", "season_ret": "season_mdd", "month_ret": "month_mdd"}.get(key, "long_mdd")
             mdd = r.get(mdd_key)
             if mdd is not None:
@@ -38540,7 +38585,7 @@ def web_leaderboard(uid):
     <span class="lb-place">{rank}</span>
     <span class="lb-name"><b>{nickname}</b>{participant_tag}</span>
     <span class="lb-movement">{movement}</span>
-    <strong class="lb-return lb-performance {cls}">{return_text}</strong>
+    <span class="lb-return"><strong class="lb-performance {cls}">{return_text}</strong>{relative_badge}</span>
     <span class="lb-chevron" aria-hidden="true"></span>
   </summary>
   <div class="lb-member-detail">
@@ -38594,7 +38639,7 @@ def web_leaderboard(uid):
                     f'<span class="rank-state-copy">{state_copy}</span>'
                     f'</div></div>')
 
-        key = {"short": "m30", "long": "ret", "season": "season_ret", "month": "month_ret"}[board_name]
+        key = return_keys[board_name]
         days_key = {"short": "m30_days", "long": "days", "season": "season_days", "month": "month_days"}[board_name]
         value = row.get(key)
         sample_days = int(row.get(days_key) or 0)
@@ -38604,13 +38649,8 @@ def web_leaderboard(uid):
         rank_move = render_rank_status(status) if status.get("delta") is not None else '<span class="rank-move muted">尚無前一日快照</span>'
         previous_txt = f"#{status['previous']}" if status.get("previous") else "—"
         previous_note = situation_labels[board_name] if status.get("previous") else "尚無前一日快照"
-        excess_key = {"short": "m30_excess", "long": "long_excess", "season": "season_excess", "month": "month_excess"}[board_name]
-        excess = row.get(excess_key)
-        if excess is None:
-            vs_txt, vs_cls = "尚無資料", "flat"
-        else:
-            vs_txt = f"贏 {abs(excess):.1f}%" if excess >= 0 else f"輸 {abs(excess):.1f}%"
-            vs_cls = "up" if excess >= 0 else "down"
+        comparison = member_comparison(row, key, value)
+        relative_badge = render_leaderboard_relative_return(comparison) or '<span>相對報酬暫缺</span>'
         period_label = {"short": "近 30 天", "long": "加入後", "season": "本季", "month": "本月"}[board_name]
         sample_note = f"樣本 {sample_days} 天｜參考排名" if sample_days < 10 else f"樣本 {sample_days} 天"
         if board_name == "season":
@@ -38618,17 +38658,28 @@ def web_leaderboard(uid):
             _season_start = _season_info["start"].strftime("%Y/%m/%d")
             _season_end = _season_info["end"].strftime("%Y/%m/%d")
             sample_note = f"{_season_start}–{_season_end}｜{sample_note}"
-        market_key = {"short": "mkt_ret", "long": "mkt_ret", "season": "season_mkt_ret", "month": "month_mkt_ret"}.get(board_name, "mkt_ret")
-        market_ret = row.get(market_key)
-        market_txt = f"大盤 {market_ret:+.1f}%" if market_ret is not None else "尚無大盤資料"
+        market_txt = f"加權指數 {comparison[0]:+.2f}%" if comparison is not None else "尚無同期大盤資料"
         return f'''<div class="rank-situation-panel" data-situation-panel="{board_name}" style="{panel_style}">
   <div class="rank-situation-grid">
     <div class="rank-situation-item"><small>目前排名</small><b>{rank_title}</b><span class="rank-situation-sub">{rank_move}</span></div>
     <div class="rank-situation-item"><small>{period_label}</small><b class="num {value_cls}">{value_txt}</b><span class="rank-situation-sub">{sample_note}</span></div>
     <div class="rank-situation-item"><small>昨日排名</small><b>{previous_txt}</b><span class="rank-situation-sub">{previous_note}</span></div>
-    <div class="rank-situation-item"><small>相對大盤</small><b class="{vs_cls}">{vs_txt}</b><span class="rank-situation-sub">{market_txt}</span></div>
+    <div class="rank-situation-item"><small>相對大盤</small>{relative_badge}<span class="rank-situation-sub">{market_txt}</span></div>
   </div>
 </div>'''
+
+    def render_my_chart_comparison(board_name):
+        row = my_rank[board_name].get("row")
+        if not row:
+            return ""
+        key = return_keys[board_name]
+        value = row.get(key)
+        comparison = member_comparison(row, key, value)
+        if comparison is None:
+            return ""
+        return (f'<div class="lb-chart-comparison"><span>我的報酬 <b>{value:+.2f}%</b></span>'
+                f'<span>同期加權 <b>{comparison[0]:+.2f}%</b></span>'
+                f'{render_leaderboard_relative_return(comparison)}</div>')
 
     situation_panels = "".join(render_situation_panel(name) for name in ("short", "long", "season", "month"))
     leaderboard_guide_html = f'''<section class="rank-explainer" aria-label="排行榜規則說明">
@@ -40483,7 +40534,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 
     body = f"""
 {f'<div class="msg">{msg}</div>' if msg else ''}
-<link rel="stylesheet" href="/static/leaderboard.css?v=3">
+<link rel="stylesheet" href="/static/leaderboard.css?v=4">
 <div id="leaderboard-page">
 <header class="lb-controls">
   {tabs}
@@ -40517,20 +40568,24 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   <div style="font-weight:800;font-size:15px;margin-bottom:4px">短期｜近30天</div>
   <div class="sub" style="margin-bottom:10px">所有人從相同的30天區間重新歸零比較。</div>
   {short_chart}
+  {render_my_chart_comparison("short")}
 </div>
 <div class="callout rank-chart-panel" data-rank-chart="long" style="padding:14px 15px 8px;margin-top:12px;{' ' if active_board == 'long' else 'display:none'}">
   <div style="font-weight:800;font-size:15px;margin-bottom:4px">長期｜加入後累計</div>
   <div class="sub" style="margin-bottom:10px">從各自加入排行榜的日期開始計算，不受30天滾動區間影響。</div>
   {long_chart}
+  {render_my_chart_comparison("long")}
 </div>
 <div class="callout rank-chart-panel" data-rank-chart="season" style="padding:14px 15px 8px;margin-top:12px;{' ' if active_board == 'season' else 'display:none'}">
   <div style="font-weight:800;font-size:15px;margin-bottom:4px">賽季｜本季</div>
   <div class="sub" style="margin-bottom:10px">{html.escape((all_boards.get('season_info') or leaderboard_season_info()).get('label', '本季'))}，從本季第一個有效交易日重新計算。</div>
   {season_chart}
+  {render_my_chart_comparison("season")}
 </div>
 <div class="callout rank-chart-panel" data-rank-chart="month" style="{' ' if active_board == 'month' else 'display:none'}">
   <div style="font-weight:800;font-size:15px;margin-bottom:4px">月榜｜本月</div>
   {month_chart}
+  {render_my_chart_comparison("month")}
 </div>
 
 </section>
