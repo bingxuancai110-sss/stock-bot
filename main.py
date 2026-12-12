@@ -8618,7 +8618,7 @@ def get_realized_by_date(user_id, start_date):
             release_db_connection(conn)
 
 
-def compute_twr(snaps, since=None, realized=None):
+def compute_twr(snaps, since=None, realized=None, *, segments=None):
     """Chain the latest verified return interval, with cash flow at interval end."""
     if realized is None:
         return []
@@ -8628,6 +8628,7 @@ def compute_twr(snaps, since=None, realized=None):
     cumulative = 1.0
     curve = []
     previous = None
+    prior_repricing = None
     for current in pts:
         day, value, cost = current["date"], current.get("value"), current.get("cost")
         sold_cost = net_proceeds = 0.0
@@ -8643,6 +8644,8 @@ def compute_twr(snaps, since=None, realized=None):
             sale = next(sales, None)
         if (current.get("performance_break") or value is None or cost is None
                 or not math.isfinite(value) or not math.isfinite(cost) or value <= 0):
+            if segments is not None and len(curve) >= 2:
+                segments.append(curve)
             previous, curve, cumulative = None, [], 1.0
             continue
         factor = None
@@ -8652,12 +8655,34 @@ def compute_twr(snaps, since=None, realized=None):
             if math.isfinite(bought) and bought >= -tolerance:
                 flow = max(0.0, bought) - net_proceeds
                 factor = (value - flow) / previous["value"]
+        # Older snapshots contain aggregate market value only. A sudden unit-basis
+        # change cannot be validated from those totals or turned into investment return.
+        if (previous and factor is not None and math.isfinite(factor) and factor > 0
+                and 0 < (day - previous["date"]).days <= 4
+                and (factor >= 1.7 or factor <= 1 / 1.7)):
+            recovering = bool(prior_repricing and (day - prior_repricing[0]).days <= 75
+                              and (factor > 1) != (prior_repricing[1] > 1)
+                              and .65 <= factor * prior_repricing[1] <= 1.45)
+            if recovering:
+                if segments is not None:
+                    del segments[prior_repricing[2]:]
+                curve, prior_repricing = [], None
+            else:
+                if segments is not None and len(curve) >= 2:
+                    segments.append(curve)
+                curve = []
+                prior_repricing = (day, factor, len(segments) if segments is not None else 0)
+            factor = None
         if factor is None or not math.isfinite(factor) or factor <= 0 or not math.isfinite(cumulative * factor):
+            if segments is not None and len(curve) >= 2:
+                segments.append(curve)
             cumulative, curve = 1.0, [(day, 0.0)]
         else:
             cumulative *= factor
             curve.append((day, (cumulative - 1.0) * 100))
         previous = current
+    if segments is not None and len(curve) >= 2:
+        segments.append(curve)
     return curve
 
 
@@ -8720,7 +8745,7 @@ def _portfolio_official_closes(symbol, days, *, refresh=False):
     return closes
 
 
-def portfolio_return_curve(user_id, snapshots, since=None, *, refresh_prices=False):
+def portfolio_return_curve(user_id, snapshots, since=None, *, refresh_prices=False, segments=None):
     from portfolio_performance import repair_valuations
 
     if len(snapshots) < 2:
@@ -8736,7 +8761,7 @@ def portfolio_return_curve(user_id, snapshots, since=None, *, refresh_prices=Fal
         print(f"組合歷史校正暫緩：{type(exc).__name__}", flush=True)
         return []
     sales = get_realized_by_date(user_id, start)
-    curve = compute_twr(normalized, since=since, realized=sales)
+    curve = compute_twr(normalized, since=since, realized=sales, segments=segments)
     if refresh_prices and (actions or (curve and curve[0][0] > start)):
         print(f"組合績效校正：除權紀錄 {len(actions)} 筆、重估 {repaired} 日、缺證據 {missing} 日、可比點 {len(curve)}",
               flush=True)
@@ -9266,7 +9291,7 @@ def _load_persisted_leaderboard_page(allow_stale=False):
     source_meta = shared.get("source_meta") or {}
     # 舊快照可能混用除權前後股數與價格，由背景更新重算。
     schema_version = source_meta.get("schema_version")
-    if schema_version not in (8, "8"):
+    if schema_version not in (9, "9"):
         return None
     payload = shared.get("payload") or {}
     boards = payload.get("boards") if isinstance(payload, dict) else None
@@ -9335,7 +9360,7 @@ def _save_persisted_leaderboard_page(value, data_date=None):
         {"boards": boards,
          "graph": {"series_map": series_map, "market": market}},
         data_date=data_date,
-        source_meta={"source": "leaderboard_build", "schema_version": 8,
+        source_meta={"source": "leaderboard_build", "schema_version": 9,
                      "top_n": 100, "days": 365, "member_count": len(boards.get("waiting", [])) +
                      len(boards.get("long", []))},
     )
@@ -10166,8 +10191,10 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
         )
         saved_page = _save_persisted_leaderboard_page(
             persisted_value, data_date=data_date)
-        print("⚡ 排行榜完整頁快照%s（資料日 %s）" %
-              ("已保存" if saved_page else "保存失敗", data_date))
+        season_scores = [row["season_ret"] for row in value_boards.get("season", []) if row.get("season_ret") is not None]
+        top_season = f"{max(season_scores):.2f}%" if season_scores else "無"
+        print(f"排行榜完整頁快照{'已保存' if saved_page else '保存失敗'}（資料日 {data_date}；賽季最高 {top_season}）",
+              flush=True)
     print("⏱️ 排行榜計算：完整計算 %.0fms" %
           ((time.monotonic() - build_started) * 1000))
     return value
@@ -28959,7 +28986,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/active-etf-lookup-v2.js?v=5"></script>
 <script defer src="/static/active-etf-dashboard.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
-<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261117-1">
+<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-1">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
@@ -36905,7 +36932,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     if len(pts) < 2:
         return '<div class="empty">收盤快照或交易紀錄不足，暫時無法確認組合報酬。</div>'
     port_series = [by_date[point["date"]] for point in pts]
-    coverage_note = (f'<p class="portfolio-trend-coverage">較早區間無法核對，績效從 {pts[0]["date"]} 起重新累積。</p>'
+    coverage_note = (f'<p class="portfolio-trend-coverage">較早區間無法核對，績效從 {pts[0]["date"]} 起重新累積。較早的資料可在下方依月份查看。</p>'
                      if pts[0]["date"] > first_snapshot else "")
 
     raw_data = []
@@ -37360,11 +37387,16 @@ def render_portfolio_trend_chart_cached(user_id, requested_period="3m", show_ben
         if entry:
             _PORTFOLIO_TREND_HTML_CACHE.pop(key, None)
     started = time.monotonic()
+    from portfolio_performance import render_monthly_performance_history
+
     snapshots = get_portfolio_snapshots(uid_key, days=1095)
-    curve = portfolio_return_curve(uid_key, snapshots)
+    segments = []
+    curve = portfolio_return_curve(uid_key, snapshots, segments=segments)
     rendered = render_trend_chart(snapshots, requested_period=period,
                                   show_benchmark=bool(show_benchmark), auth_token=str(auth_token or ""),
                                   return_curve=curve)
+    if snapshots:
+        rendered += render_monthly_performance_history(snapshots, segments, taiwan_today())
     with _PORTFOLIO_TREND_HTML_CACHE_LOCK:
         _PORTFOLIO_TREND_HTML_CACHE[key] = {"at": time.monotonic(), "html": rendered}
         if len(_PORTFOLIO_TREND_HTML_CACHE) > _PORTFOLIO_TREND_HTML_CACHE_MAX:
@@ -49251,7 +49283,7 @@ def _check_market_freshness(now):
                     SELECT NOT EXISTS (SELECT 1 FROM leaderboard_members), (
                         SELECT s.computed_at FROM shared_data_snapshots AS s
                         WHERE s.snapshot_key = 'leaderboard_page' AND s.data_date = %s
-                          AND s.source_meta->>'schema_version' = '8'
+                          AND s.source_meta->>'schema_version' = '9'
                           AND jsonb_typeof(s.payload->'boards') = 'object'
                           AND jsonb_typeof(s.payload->'graph') = 'object'
                           AND NOT EXISTS (
