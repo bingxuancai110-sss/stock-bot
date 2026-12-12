@@ -38668,19 +38668,6 @@ def web_leaderboard(uid):
   </div>
 </div>'''
 
-    def render_my_chart_comparison(board_name):
-        row = my_rank[board_name].get("row")
-        if not row:
-            return ""
-        key = return_keys[board_name]
-        value = row.get(key)
-        comparison = member_comparison(row, key, value)
-        if comparison is None:
-            return ""
-        return (f'<div class="lb-chart-comparison"><span>我的報酬 <b>{value:+.2f}%</b></span>'
-                f'<span>同期加權 <b>{comparison[0]:+.2f}%</b></span>'
-                f'{render_leaderboard_relative_return(comparison)}</div>')
-
     situation_panels = "".join(render_situation_panel(name) for name in ("short", "long", "season", "month"))
     leaderboard_guide_html = f'''<section class="rank-explainer" aria-label="排行榜規則說明">
   <details class="rank-explainer-details">
@@ -38762,10 +38749,15 @@ def web_leaderboard(uid):
 </div>
 """
 
-    # 走勢比較同時拆成「短期／近30天」與「長期／加入後累計」。
-    # 不再讓目前排行榜 tab 決定下面唯一一張圖，避免使用者切到長線後
-    # 看不到短線，或切到短線後看不到長期。兩張圖各自使用對應榜單的前 5 名，
-    # 並且都保留「我的曲線」與大盤基準。
+    # 直接沿用首頁的個人快照、報酬口徑與跨頁快取。
+    try:
+        my_trend_chart = render_portfolio_trend_chart_cached(
+            uid, requested_period="auto", auth_token=str(request.args.get("t") or ""))
+    except Exception as exc:
+        print(f"排行榜個人走勢載入失敗：{type(exc).__name__}", flush=True)
+        my_trend_chart = '<div class="empty">個人走勢暫時無法載入。</div>'
+
+    # 榜單參賽者比較維持排行榜各自的參賽起算日。
     my_curve_key = (str(uid) if me and str(uid) in series_map else None)
     short_chart_keys = [str(r["user_id"]) for r in boards["short"]][:5]
     long_chart_keys = [str(r["user_id"]) for r in boards["long"]][:5]
@@ -38774,12 +38766,12 @@ def web_leaderboard(uid):
         days_window=30)
     long_chart = render_leaderboard_chart(
         series_map, market, long_chart_keys, highlight_key=my_curve_key,
-        days_window=None, show_earlier=True)
+        days_window=None)
     season_chart_keys = [str(r["user_id"]) for r in boards["season"]][:5]
     season_start = (all_boards.get("season_info") or leaderboard_season_info()).get("start")
     season_chart = render_leaderboard_chart(
         series_map, market, season_chart_keys, highlight_key=my_curve_key,
-        days_window=None, start_date=season_start, show_earlier=True)
+        days_window=None, start_date=season_start)
 
     month_chart = render_leaderboard_chart(
         series_map, market, [str(r["user_id"]) for r in boards["month"]][:5],
@@ -40534,7 +40526,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 
     body = f"""
 {f'<div class="msg">{msg}</div>' if msg else ''}
-<link rel="stylesheet" href="/static/leaderboard.css?v=4">
+<link rel="stylesheet" href="/static/leaderboard.css?v=5">
 <div id="leaderboard-page">
 <header class="lb-controls">
   {tabs}
@@ -40562,32 +40554,31 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   <span>{len(boards["month"])} 位顯示中・依本月報酬排序</span></div>
 <div data-board-panel="month" style="{' ' if active_board == 'month' else 'display:none'}">{board_html["month"]}</div>
 </section>
-<section class="lb-section">
-<h2>走勢比較</h2>
+<section class="lb-section" aria-labelledby="lb-trend-title">
+<h2 id="lb-trend-title">我的走勢比較</h2>
+<div class="portfolio-trend-frame">{my_trend_chart}</div>
+<details class="lb-peer-chart">
+<summary>比較其他參賽者 <span class="lb-chevron" aria-hidden="true"></span></summary>
 <div class="callout rank-chart-panel" data-rank-chart="short" style="padding:14px 15px 8px;{' ' if active_board == 'short' else 'display:none'}">
   <div style="font-weight:800;font-size:15px;margin-bottom:4px">短期｜近30天</div>
   <div class="sub" style="margin-bottom:10px">所有人從相同的30天區間重新歸零比較。</div>
   {short_chart}
-  {render_my_chart_comparison("short")}
 </div>
 <div class="callout rank-chart-panel" data-rank-chart="long" style="padding:14px 15px 8px;margin-top:12px;{' ' if active_board == 'long' else 'display:none'}">
   <div style="font-weight:800;font-size:15px;margin-bottom:4px">長期｜加入後累計</div>
   <div class="sub" style="margin-bottom:10px">從各自加入排行榜的日期開始計算，不受30天滾動區間影響。</div>
   {long_chart}
-  {render_my_chart_comparison("long")}
 </div>
 <div class="callout rank-chart-panel" data-rank-chart="season" style="padding:14px 15px 8px;margin-top:12px;{' ' if active_board == 'season' else 'display:none'}">
   <div style="font-weight:800;font-size:15px;margin-bottom:4px">賽季｜本季</div>
   <div class="sub" style="margin-bottom:10px">{html.escape((all_boards.get('season_info') or leaderboard_season_info()).get('label', '本季'))}，從本季第一個有效交易日重新計算。</div>
   {season_chart}
-  {render_my_chart_comparison("season")}
 </div>
 <div class="callout rank-chart-panel" data-rank-chart="month" style="{' ' if active_board == 'month' else 'display:none'}">
   <div style="font-weight:800;font-size:15px;margin-bottom:4px">月榜｜本月</div>
   {month_chart}
-  {render_my_chart_comparison("month")}
 </div>
-
+</details>
 </section>
 {my_history}
 {history_html}
