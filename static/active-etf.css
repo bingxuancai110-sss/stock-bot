@@ -1552,3 +1552,23 @@ html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-report-link 
 @keyframes etf-motion-horizontal { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes etf-motion-unfold { from { clip-path: inset(0 50% round 999px); } to { clip-path: inset(0 round 999px); } }
 @keyframes etf-motion-highlight { from { opacity: .35; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .etf2-breadth.etf-motion-visible {
+    animation: etf-motion-breadth 360ms cubic-bezier(.2,.72,.25,1);
+  }
+  .etf-motion-visible[data-v2-roster] progress {
+    transform-origin: left center;
+    animation: etf-motion-horizontal 300ms cubic-bezier(.2,.72,.25,1);
+  }
+  #app-page-content .active-etf :is([data-etf-change-button], [data-v2-range], [data-v2-day], [data-etf-tab], [data-v2-tab]):active {
+    filter: brightness(.92);
+  }
+  .app-bottom-nav :is([data-etf-nav-group="etf"] a, [data-app-nav-key="active_etf"]) svg {
+    transition: transform 140ms ease-out;
+  }
+  .app-bottom-nav :is([data-etf-nav-group="etf"] a, [data-app-nav-key="active_etf"]):active svg {
+    transform: translateY(1px) scale(.88);
+  }
+}
+@keyframes etf-motion-breadth { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
