@@ -16,6 +16,7 @@ CATEGORIES = {
     "radar": ("雷達", "/web/workbench?tab=雷達"),
     "blackhorse": ("黑馬", "/web/workbench?tab=黑馬"),
     "leaderboard": ("排行榜", "/web/leaderboard"),
+    "etf_reports": ("操作日報", "/web/active-etf?view=reports"),
     "etf_lookup": ("ETF 自選", "/web/active-etf?view=lookup"),
     "etf_anomaly": ("ETF 異常", "/web/active-etf?view=research&research=anomaly"),
 }
@@ -32,8 +33,11 @@ LEADERBOARD_BOARDS = {
 }
 RADAR_PREFIX = "notification-center:radar:"
 ETF_LOOKUP_PREFIX = "notification-center:etf-lookup:"
+ETF_REPORT_PREFIX = "notification-center:etf-reports:"
 ETF_ANOMALY_PREFIX = "notification-center:etf-anomaly:"
 ETF_ANOMALY_PREF_PREFIX = "notification-center:etf-anomaly-pref:"
+ETF_NOTICE_TYPES = ("etf_reports", "etf_lookup", "etf_anomaly")
+ETF_NOTICE_URL = "/web/notifications?kind=active_etf"
 BLACKHORSE_FACTORS = {
     "rev": "營收成長", "val": "估值", "mom": "產業動能",
     "streak_score": "法人連續性", "chip": "籌碼／技術",
@@ -50,7 +54,7 @@ def notification_scope(uid):
 
 
 def notification_id(day, kind, event):
-    identity = ((day, kind, event["event_key"]) if kind in {"etf_lookup", "etf_anomaly"} and event.get("event_key")
+    identity = ((day, kind, event["event_key"]) if kind in ETF_NOTICE_TYPES and event.get("event_key")
                 else (day, kind, event["title"], event.get("detail")))
     return sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()[:20]
 
@@ -228,6 +232,13 @@ def read_leaderboard_notices(cur, uid, since, today):
 
 def read_events(cur, category, uid, today):
     since = today - timedelta(days=13)
+    if category == "etf_reports":
+        keys = [ETF_REPORT_PREFIX + (since + timedelta(days=i)).isoformat() for i in range(14)]
+        cur.execute("""
+            SELECT data_date, payload FROM shared_data_snapshots
+            WHERE snapshot_key = ANY(%s) AND payload ? 'title' ORDER BY data_date DESC
+        """, (keys,))
+        return [(str(day), event) for day, event in cur.fetchall()]
     if category == "etf_anomaly":
         keys = [ETF_ANOMALY_PREFIX + (since + timedelta(days=i)).isoformat() for i in range(14)]
         cur.execute("""
@@ -301,28 +312,35 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None,
                   us_close=None, short_term_enabled=True):
     categories = {key: value for key, value in CATEGORIES.items() if allowed is None or key in allowed}
     labels = {"all": "全部", **{key: label for key, (label, _) in categories.items()}}
+    tabs_labels = {key: label for key, label in labels.items() if key not in ETF_NOTICE_TYPES}
+    if any(kind in categories for kind in ETF_NOTICE_TYPES):
+        tabs_labels["active_etf"] = "主動式 ETF"
     feeds = {key: feed for key, feed in feeds.items() if key in categories}
     if "blackhorse" in feeds:
         feeds["blackhorse"] = group_blackhorse(feeds["blackhorse"])
     unavailable = [key for key in unavailable if key in categories]
-    if category not in labels:
+    if category in ETF_NOTICE_TYPES and category in categories:
+        category = "active_etf"
+    if category not in tabs_labels:
         category = "all"
     counts = {key: min(len(feed), 120) for key, feed in feeds.items()}
     counts["all"] = sum(counts.values())
+    counts["active_etf"] = sum(counts.get(kind, 0) for kind in ETF_NOTICE_TYPES)
     tabs = "".join(
         '<a href="/web/notifications?kind={}" data-notice-tab="{}" data-haptic="none"{}>{}<small>{}</small></a>'.format(
             key, key, ' aria-current="page"' if key == category else "",
             label, "—" if key in unavailable else counts.get(key, 0))
-        for key, label in labels.items()
+        for key, label in tabs_labels.items()
     )
     events = [(day, kind, event) for kind, feed in feeds.items()
               for day, event in feed]
     events.sort(key=lambda row: (row[0], row[2].get("observed_at") or ""), reverse=True)
     panels = "".join(
-        render_panel(kind, [row for row in events if kind == "all" or row[1] == kind],
+        render_panel(kind, [row for row in events if kind == "all" or row[1] == kind
+                            or (kind == "active_etf" and row[1] in ETF_NOTICE_TYPES)],
                      labels, unavailable, page if kind == category else 1,
                      visible=kind == category, us_close=us_close if "market" in categories else None)
-        for kind in labels
+        for kind in tabs_labels
     )
     return f'''<style>{CENTER_CSS}</style><section class="notice-center" aria-label="通知台" data-notice-ids="{notification_ids(events)}">
       <div class="notice-center-head">
@@ -580,6 +598,44 @@ def render_leaderboard_notice(changes):
     return '<div class="notice-leaderboard-rows">' + "".join(rows) + '</div>'
 
 
+def render_etf_notice(day, kind, event, badge):
+    day = escape(day)
+    params = {"view": "lookup", "q": event.get("event_key", "")}
+    action = "查看個股反查"
+    tone = "holdings"
+    details = f'<p>{escape(event["detail"])}</p>' if event.get("detail") else ""
+    if kind == "etf_reports":
+        params = {"view": "reports", "date": day}
+        action, tone = "查看當日操作日報", "reports"
+        summary = (("有異動", event["fund_count"]), ("可比對", event["comparable"]),
+                   ("當日揭露", f'{event["disclosed"]} / {event["total"]}'))
+        details = '<dl class="notice-etf-stats">' + "".join(
+            f'<div><dt>{label}</dt><dd>{escape(str(value))}</dd></div>' for label, value in summary
+        ) + '</dl>'
+        details += '<ul class="notice-etf-reports">' + "".join(
+            f'<li><a data-app-nav="1" href="{escape("/web/active-etf?" + urlencode({"code": fund["code"], "tab": "daily", "date": day}))}">'
+            f'<span><small>{escape(fund["code"])}</small><strong>{escape(fund["name"])}</strong></span>'
+            f'<b>{int(fund["changes"])} 筆異動</b><span aria-hidden="true">›</span></a></li>'
+            for fund in event.get("funds", [])
+        ) + '</ul>'
+    elif kind == "etf_anomaly":
+        params = {"view": "research", "research": "anomaly", "fund": event.get("event_key", ""),
+                  "back": ETF_NOTICE_URL}
+        action, tone = "查看異常詳情", "anomaly"
+    elif event.get("up") is not None and event.get("down") is not None:
+        details = ('<div class="notice-etf-directions">'
+                   f'<span data-direction="up">增持 <b>{int(event["up"])} 檔</b></span>'
+                   f'<span data-direction="down">減持 <b>{int(event["down"])} 檔</b></span></div>'
+                   '<p>依可比投信揭露的持股股數計算。</p>')
+    href = escape("/web/active-etf?" + urlencode(params))
+    return (f'<article class="notice-etf-card" data-etf-tone="{tone}" data-kind="{kind}"'
+            f' data-notice-id="{notification_id(day, kind, event)}">'
+            f'<div class="notice-card-meta"><b>{escape(badge)}</b><time datetime="{day}">{day}</time></div>'
+            f'<h3>{escape(event["title"])}</h3>{details}'
+            f'<a class="notice-etf-action" data-app-nav="1" href="{href}">{action}<span aria-hidden="true">›</span></a>'
+            '</article>')
+
+
 def render_panel(category, events, labels, unavailable, page, visible, *, us_close=None):
     page_size = 30
     pages = max(1, (len(events) + page_size - 1) // page_size)
@@ -591,6 +647,9 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         if day != last_day:
             cards.append(f'<h2>{escape(day)}</h2>')
             last_day = day
+        if kind in ETF_NOTICE_TYPES:
+            cards.append(render_etf_notice(day, kind, event, labels[kind]))
+            continue
         link = ""
         badge = labels[kind]
         if kind == "blackhorse":
@@ -624,12 +683,6 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         elif kind == "industry_map":
             href = escape("/web/industry-map?" + urlencode({"refresh": 1, "closing": day}))
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{href}">查看產業地圖 ›</a>'
-        elif kind == "etf_lookup":
-            href = escape("/web/active-etf?" + urlencode({"view": "lookup", "q": event["event_key"]}))
-            link = f'<a class="notice-chart-link" data-app-nav="1" href="{href}">查看個股反查 ›</a>'
-        elif kind == "etf_anomaly":
-            href = escape("/web/active-etf?" + urlencode({"view": "research", "research": "anomaly", "fund": event["event_key"]}))
-            link = f'<a class="notice-chart-link" data-app-nav="1" href="{href}">查看異常詳情 ›</a>'
         elif category == "all" and kind == "market":
             label, source = CATEGORIES[kind]
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
@@ -637,16 +690,22 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         cards.append(f'<article data-kind="{kind}" data-notice-id="{notice_id}"><div class="notice-card-meta"><b>{escape(badge)}</b>'
                      f'{stamp}</div><h3>{escape(title)}</h3>{detail}{link}</article>')
     notes = []
-    relevant_errors = [key for key in unavailable if category in ("all", key)]
+    relevant_errors = [key for key in unavailable if category in ("all", key)
+                       or (category == "active_etf" and key in ETF_NOTICE_TYPES)]
     if relevant_errors:
         missing = "、".join(labels[key] for key in relevant_errors)
         notes.append(f'{missing}暫時讀取失敗，可重新整理。')
     if not cards and not notes:
         notes.append("最近 14 天沒有已保存的名次變動。首次入榜後，變動會顯示在這裡。"
-                     if category == "leaderboard" else "這個分類最近 14 天沒有紀錄。")
+                     if category == "leaderboard" else "最近 14 天沒有主動式 ETF 通知。收藏個股或在 ETF 的異常偵測頁訂閱，即可看到相關通知。"
+                     if category == "active_etf" else "這個分類最近 14 天沒有紀錄。")
     status = "".join(f'<p class="notice-center-empty" role="status">{escape(note)}</p>' for note in notes)
     source_link = ""
-    if category != "all" and not (category == "industry_map" and any(
+    if category == "active_etf":
+        source_link = ('<div class="notice-etf-entry"><div><strong>主動式 ETF</strong>'
+                       '<small>操作日報、自選個股異動及已訂閱的異常</small></div>'
+                       '<a data-app-nav="1" href="/web/active-etf">ETF 雷達 ›</a></div>')
+    elif category != "all" and not (category == "industry_map" and any(
             event.get("rotation") for _, _, event in events[page_start:page_start + page_size])):
         label, source = CATEGORIES[category]
         source_link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
@@ -762,7 +821,44 @@ html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab]:
   box-shadow:inset 0 0 0 2px currentColor!important
 }
 .notice-center-tabs a:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+.notice-center-tabs:has([data-notice-tab=active_etf]){grid-template-columns:repeat(4,minmax(0,1fr))}
+.notice-center-tabs a[data-notice-tab=active_etf]{grid-column:span 2}
 @media(max-width:540px){.notice-center-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:540px){
+  .notice-center-tabs:has([data-notice-tab=active_etf]){grid-template-columns:repeat(3,minmax(0,1fr))}
+  .notice-center-tabs a[data-notice-tab=active_etf]{grid-column:1 / -1;grid-auto-flow:column;justify-content:center;gap:8px}
+}
+.notice-etf-entry,.notice-etf-card{
+  --notice-etf-accent:var(--ui-blue,#397dba);
+  --notice-etf-soft:color-mix(in srgb,var(--notice-etf-accent) 10%,var(--ui-surface,#fff));
+}
+.notice-etf-entry{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;
+  flex-wrap:wrap;padding:12px 14px;margin-bottom:12px;border-radius:15px;
+  border:1px solid var(--ui-line,#d3dee5);background:var(--notice-etf-soft)}
+.notice-etf-entry small{display:block;color:var(--ui-muted,#556d7e);font-size:.75rem}
+.notice-etf-entry a,.notice-etf-action{min-height:44px;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+.notice-etf-card[data-etf-tone=anomaly]{--notice-etf-accent:#9b651b}
+.notice-center article.notice-etf-card{padding:13px 14px;box-shadow:0 2px 10px #183b560a}
+.notice-etf-card .notice-card-meta b{background:var(--notice-etf-soft);color:var(--notice-etf-accent)}
+.notice-etf-card .notice-card-meta time{color:var(--ui-muted,#556d7e);font-size:.75rem;white-space:nowrap}
+.notice-etf-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:9px 0}
+.notice-etf-stats div{min-width:0;padding:7px 6px;background:var(--notice-etf-soft);border-radius:9px;text-align:center}
+.notice-etf-stats dt{font-size:.72rem;color:var(--ui-muted,#556d7e)}
+.notice-etf-stats dd{margin:2px 0 0;font-weight:750;white-space:nowrap;font-variant-numeric:tabular-nums}
+.notice-etf-card .notice-etf-reports{padding:0;margin:0;list-style:none}
+.notice-etf-reports a{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;
+  min-height:46px;gap:8px;border-bottom:1px solid var(--ui-line,#d3dee5);text-decoration:none}
+.notice-etf-reports a span:first-child{display:grid;min-width:0;gap:1px;overflow-wrap:anywhere}
+.notice-etf-reports a b{font-size:.78rem;white-space:nowrap}
+.notice-etf-card .notice-etf-action{width:100%;justify-content:space-between;margin-top:5px;color:var(--notice-etf-accent)}
+.notice-etf-directions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.notice-etf-directions span{border-radius:8px;padding:5px 9px;font-size:.8rem;color:var(--notice-etf-direction);
+  background:color-mix(in srgb,var(--notice-etf-direction) 11%,var(--ui-surface,#fff))}
+.notice-etf-directions [data-direction=up]{--notice-etf-direction:#ad3440}
+.notice-etf-directions [data-direction=down]{--notice-etf-direction:#08745c}
+:root[data-ui-theme=night] .notice-etf-card[data-etf-tone=anomaly]{--notice-etf-accent:#efb568}
+:root[data-ui-theme=night] .notice-etf-directions [data-direction=up]{--notice-etf-direction:#ff939a}
+:root[data-ui-theme=night] .notice-etf-directions [data-direction=down]{--notice-etf-direction:#74dbbd}
 .notice-center article h4{margin:16px 0 6px;font-size:.92rem;color:inherit}
 .notice-rotation-ranks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0}
 .notice-rotation-ranks>div{min-width:0;padding:8px;border:1px solid var(--ui-line,#d3dee5);border-radius:9px}

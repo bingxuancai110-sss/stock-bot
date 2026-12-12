@@ -276,6 +276,53 @@ def test_anomaly_notice_is_opt_in_and_deduplicates_revisions():
     assert len(params[1]) == 14
 
 
+def test_etf_notifications_group_without_duplicate_ids_and_link_to_the_report_date():
+    from notification_center import notification_id, render_center
+
+    day = "2026-12-10"
+    report = {"title": "1 檔主動 ETF 操作日報已更新", "event_key": "daily",
+              "fund_count": 1, "comparable": 2, "disclosed": 3, "total": 4,
+              "funds": [{"code": "00981A", "name": "主動統一台股增長", "changes": 5}]}
+    stock = {"title": "台積電持股異動", "event_key": "2330", "up": 3, "down": 1}
+    anomaly = {"title": "主動統一台股增長｜顯著異常", "event_key": "00981A"}
+    feeds = {"etf_reports": [(day, report)], "etf_lookup": [(day, stock)], "etf_anomaly": [(day, anomaly)]}
+    result = render_center("etf_lookup", feeds, allowed=feeds.keys())
+    all_ids = result.split('data-notice-ids="', 1)[1].split('"', 1)[0].split()
+    assert len(set(all_ids)) == len(all_ids) == 3
+    assert 'data-notice-tab="active_etf" data-haptic="none" aria-current="page"' in result
+    assert 'data-notice-tab="etf_lookup"' not in result
+    assert "view=reports&amp;date=2026-12-10" in result
+    assert "code=00981A&amp;tab=daily&amp;date=2026-12-10" in result
+    assert 'data-direction="up">增持 <b>3 檔</b>' in result
+    assert 'data-direction="down">減持 <b>1 檔</b>' in result
+    assert notification_id(day, "etf_reports", report) == notification_id(
+        day, "etf_reports", {**report, "title": "2 檔主動 ETF 操作日報已更新"})
+
+
+def test_report_notice_only_counts_real_comparable_changes_and_handles_retries():
+    from main_function_loader import functions_tree
+
+    saved = {}
+    writes = []
+
+    def store(key, payload, **kwargs):
+        saved[key] = {"payload": payload}
+        writes.append(payload)
+        return True
+
+    scope = {"_load_shared_data_snapshot": saved.get, "_save_shared_data_snapshot": store}
+    exec(compile(functions_tree({"_save_etf_report_notice"}), "main.py", "exec"), scope)
+    scope = scope["_save_etf_report_notice"]
+    products = {"A": {"name": "A 基金"}, "B": {"name": "B 基金"}, "C": {"name": "C 基金"}}
+    audit = {"A": {"current": {"day": market_day(1)}, "changes": 3},
+             "B": {"current": {"day": market_day(1)}, "changes": 0}, "C": {"changes": None}}
+    assert "已保存" in scope(products, market_day(1), audit)
+    assert "已同步" in scope(products, market_day(1), audit)
+    assert len(writes) == 1
+    assert writes[0]["comparable"] == 2 and writes[0]["disclosed"] == 2 and writes[0]["fund_count"] == 1
+    assert writes[0]["funds"] == [{"code": "A", "name": "A 基金", "changes": 3}]
+
+
 def test_detail_shows_same_disclosure_cost_and_links_to_holding_history():
     from active_etf_tracker import render_detail, render_holding_history
 

@@ -1233,9 +1233,10 @@ html body#stockbot-app #app-page-content .etf-signals .signal-date-strip > butto
   gap: 8px; border-bottom: 1px solid #d8e3e8; padding: 0 2px 4px; margin: 0 0 9px;
   font-size: .75rem; color: #526674;
 }
+.etf-snapshot-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:5px; }
 #app-page-content .active-etf .etf-snapshot-strip a {
-  display: inline-flex; align-items: center; min-height: 36px; padding: 0 8px;
-  border: 1px solid #d1e0e7; border-radius: 7px; color: #224a60 !important; text-decoration: none;
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px;
+  border: 1px solid var(--ui-line,#d1e0e7); border-radius: 8px; color: var(--ui-ink,#224a60) !important; text-decoration: none;
 }
 #app-page-content .active-etf [data-etf-refresh-feedback] { display: block !important; font-size: .69rem; color: #36665f; }
 #app-page-content .active-etf [data-etf-refresh-feedback]:empty { display: none !important; }

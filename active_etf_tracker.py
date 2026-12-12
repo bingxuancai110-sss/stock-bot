@@ -490,12 +490,14 @@ def signed(value, suffix="%"):
     return f'<span class="{cls}">{value:+,.2f}{suffix}</span>'
 
 
-def url(code=None, *, tab=None, holding=None):
+def url(code=None, *, tab=None, holding=None, report_day=None):
     params = {"code": code} if code else {}
     if code and tab:
         params["tab"] = tab
     if code and holding:
         params["holding"] = holding
+    if code and tab == "daily" and report_day:
+        params["date"] = report_day
     return "/web/active-etf" + ("?" + urlencode(params) if params else "")
 
 
@@ -713,7 +715,7 @@ def render_reports(data, disclosures, holdings_day, previous_day):
             f'<span class="etf-report-count">{count} 筆異動</span>'
             '<span class="etf-report-chevron" aria-hidden="true">›</span></summary>'
             f'<div class="etf-inline-report">{detail}'
-            f'<a data-app-nav="1" href="{e(url(code, tab="daily"))}">完整日報 ›</a></div></details></div>'
+            f'<a data-app-nav="1" href="{e(url(code, tab="daily", report_day=holdings_day))}">完整日報 ›</a></div></details></div>'
         )
     published = len(rows)
     content = (f'<div class="etf-report-index-list" role="list" aria-label="可查看的操作日報">{"".join(rows)}</div>'
@@ -1048,7 +1050,8 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
         else:
             panel("nav", '<p>目前尚未取得可用淨值。</p>')
     subtitle = " · ".join(filter(None, (p.get("market"), p.get("kind"), p.get("manager"))))
-    back_url = "/web/active-etf?view=reports" if initial_tab == "daily" else url()
+    back_url = ("/web/active-etf?" + urlencode({"view": "reports", "date": holdings_day})
+                if initial_tab == "daily" and holdings_day else url())
     back_label = "操作日報清單" if initial_tab == "daily" else "主動 ETF 清單"
     return (f'<section class="active-etf active-etf-detail"><a class="active-etf-back" data-app-nav="1" href="{back_url}">‹ {back_label}</a>'
             f'<header class="active-etf-head"><div><small>{e(code)} · {e(subtitle)}</small><h2>{e(p["name"])}</h2></div>'
