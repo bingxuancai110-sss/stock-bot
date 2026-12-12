@@ -3,6 +3,7 @@
 from urllib.parse import urlencode
 from xml.sax.saxutils import escape
 
+from active_etf_charts import chart_tone, time_chart
 from active_etf_intelligence import compare_funds, divergence, forecast_research, lifecycle, walk_forward_baseline
 
 
@@ -62,40 +63,6 @@ def note(message):
     return f'<p class="etfi-note">{e(message)}</p>'
 
 
-def plot(rows, series, label, *, steps=()):
-    values = [row[key] for row in rows for key, _ in series if row.get(key) is not None]
-    if not values:
-        return note("目前沒有可繪製的資料。")
-    low, high = min(values), max(values)
-    span = high - low or max(abs(high) * .08, 1)
-    segments = []
-    for index, (key, _) in enumerate(series):
-        commands, previous = [], None
-        for i, row in enumerate(rows):
-            item = row.get(key)
-            if item is None:
-                previous = None
-                continue
-            x = 44 + i / max(len(rows) - 1, 1) * 304
-            y = 116 - (item - low) / span * 88
-            if not previous:
-                commands.append(f"M{x:.1f},{y:.1f}h.1")
-            elif key in steps:
-                commands.append(f"H{x:.1f}V{y:.1f}")
-            else:
-                commands.append(f"L{x:.1f},{y:.1f}")
-            previous = item, x, y
-        segments.append(f'<path class="etfi-series-{index}" d="{" ".join(commands)}"/>')
-    labels = "".join(f'<span class="etfi-key-{i}">{e(name)}</span>' for i, (_, name) in enumerate(series))
-    return (f'<figure class="etfi-plot"><svg viewBox="0 0 360 143" role="img" aria-label="{e(label)}">'
-            f'<path class="etfi-gridline" d="M44 28H348M44 72H348M44 116H348"/>'
-            f'<text x="40" y="32" text-anchor="end">{e(value(high, decimals=1))}</text>'
-            f'<text x="40" y="120" text-anchor="end">{e(value(low, decimals=1))}</text>'
-            f'<text x="44" y="139">{e(rows[0]["day"][5:])}</text>'
-            f'<text x="348" y="139" text-anchor="end">{e(rows[-1]["day"][5:])}</text>'
-            f'{"".join(segments)}</svg><figcaption>{labels}</figcaption></figure>')
-
-
 def list_rows(items):
     return '<ul class="etfi-list">' + "".join(
         f'<li><div><strong>{e(title)}</strong><small>{e(detail)}</small></div><b>{e(total)}</b></li>'
@@ -149,8 +116,8 @@ def cost_view(ledger, comparison, title, window):
                           ("新增但成本不可估", "缺可比性或同日行情", value(unpriced, " 股", 0)),
                           ("歷史未知成本", "基準日既有部位或中斷後重設", value(item["unknown"], " 股", 0))))
                + '</div>')
-        + card("股價與估算成本", plot(view_rows, (("close", "同日正式收盤"), ("average", "已追蹤部位均價")),
-                                   "個股收盤價與已追蹤部位成本", steps=("average",)))
+        + card("股價與估算成本", time_chart(view_rows, (("close", "同日正式收盤"), ("average", "已追蹤部位均價")),
+                                         "收盤與成本走勢", "元／股", steps=("average",), continuity="continuous"))
         + card("成本異動與持有週期", event_rows(
             (f'{row["day"]} · {row["event"]}', f'週期 {row["cycle"]} · {row["price_source"] or "無可採估價"}',
              value(row["shares"], " 股", 0)) for row in events) if events else note("目前沒有可列出的成本事件。"))
@@ -159,34 +126,41 @@ def cost_view(ledger, comparison, title, window):
     )
 
 
-def cycle_view(ledger):
+def cycle_view(ledger, window):
     if not ledger:
         return card("目前配置階段", note("尚無可判定持有週期的完整快照。"))
     model = lifecycle(ledger["timeline"])
     phases = ("初始建倉", "加速配置", "穩定持有", "降低配置", "完全退出")
+    tones = ("up", "up", "neutral", "down", "down")
     track = '<ol class="etfi-stages">' + "".join(
-        f'<li{" aria-current=step" if stage == model["current"] else ""}><span>{i}</span>{stage}</li>'
-        for i, stage in enumerate(phases, 1)) + '</ol>'
+        f'<li class="etfc-tone-{tone}"{" aria-current=step" if stage == model["current"] else ""}><span>{i}</span>{stage}</li>'
+        for i, (stage, tone) in enumerate(zip(phases, tones), 1)) + '</ol>'
     current = ledger["current"]
     peak = model["peak"]
     gap = current["weight"] - peak if current["weight"] is not None and peak is not None else None
+    timeline = ledger["timeline"][-window:] if window else ledger["timeline"]
+    lots = [{"day": row["day"], "lots": row["adjusted"] / 1000 if row["adjusted"] is not None else None}
+            for row in timeline]
     return (card(model["current"], track + grid(metric("目前配置權重", value(current["weight"], "%")),
                  metric("距本輪高峰", value(gap, " 個百分點")), metric("成本覆蓋", value(current["coverage"], "%")),
                  metric("確認建倉日", current["observed_open"] or "—")))
-            + card("配置權重", plot(ledger["timeline"], (("weight", "占 ETF 資產比例"),), "配置權重變化"))
+            + card("配置走勢", time_chart(timeline, (("weight", "占 ETF 資產比例"),), "配置權重", "%", continuity="continuous")
+                   + time_chart(lots, (("lots", "規模調整後異動"),), "規模調整後異動", "張", bars=True, signed=True))
             + card("階段切換歷程", event_rows((row["phase"], row["reason"], row["day"])
                                             for row in reversed(model["transitions"])))
             + note("以公開配置行為分類。歷史首筆已有持股時，建倉日期留空。"))
 
 
-def anomaly_view(selected):
+def anomaly_view(selected, window):
     report = selected.get("anomalies") or {}
     events = report.get("events", [])
     count = report.get("eligible", 0)
     data = [{"day": day, "intensity": row["intensity"]} for day, row in sorted(selected.get("activity", {}).items())]
+    if window:
+        data = data[-window:]
     return (card("異常程度", grid(metric("可比配置日", f"{count} 日"), metric("異常事件", f"{len(events)} 件"))
                  + (note("至少需要 20 筆先前可比觀察，才能判定今日強度的歷史百分位。") if count <= 20 else ""))
-            + card("歷史配置調整強度", plot(data, (("intensity", "配置調整強度"),), "歷史配置調整強度"))
+            + card("歷史配置調整強度", time_chart(data, (("intensity", "配置調整強度"),), "每日調整強度", "%", bars=True))
             + card("異常事件時間軸", event_rows(
                 (f'{row["day"]} · {row["level"]}',
                  f'{row["reason"]} · {row["sample"]} 日基準 · {row["comparable"]}/{row["observed"]} 筆可比',
@@ -198,9 +172,15 @@ def dna_view(funds, fund, window):
     stats = compare_funds(funds, fund, window) if fund in funds else {"sample": 0, "peers": 0, "scores": {}}
     dimensions = (("trend", "趨勢追蹤"), ("contrarian", "逆勢布局"), ("top10", "持股集中"),
                   ("intensity", "操作活躍"), ("growth", "成長偏好"), ("volatility", "低波動偏好"))
+    rows = []
+    for key, title in dimensions:
+        score = stats["scores"].get(key, {}).get("score")
+        bar = f'<i style="--etfc-width:{score:.2f}%"></i>' if score is not None else ""
+        rows.append(f'<li><span>{title}</span><span class="etfc-rank-track{" is-missing" if score is None else ""}" '
+                    f'aria-hidden="true">{bar}</span><b>{value(score, decimals=0)}</b></li>')
+    axis = '<div class="etfc-rank-axis"><span>0</span><span>50</span><span>100</span></div>'
     return card("同類基金比較", note(f'本基金可觀察 {stats["sample"]} 日 · 同類基金 {stats["peers"]} 檔')
-                + grid(*(metric(title, value(stats["scores"].get(key, {}).get("score"), "／100", 0))
-                         for key, title in dimensions))
+                + axis + f'<ul class="etfc-rank" aria-label="操作指紋百分位">{"".join(rows)}</ul>'
                 + note("至少需要 20 筆有效觀察及 3 檔可比較同類基金，才能顯示百分位。"))
 
 
@@ -211,19 +191,34 @@ def divergence_view(ledgers, symbol, study):
     event = events[0]
     key = event["basis"]
     event_summary = f'{event["day"]} · {"規模調整後異動" if key == "adjusted" else "原始持股異動"}'
+    scale = max(abs(row[key]) for direction in ("up", "down") for _, row in event[direction])
+
     def side(direction, title):
-        return card(title, list_rows((fund, f'追蹤成本 {value(row["average"], " 元")} · 覆蓋 {value(row["coverage"], "%")}',
-                                      value(row[key] / 1000, " 張", 3)) for fund, row in event[direction]))
+        rows = []
+        for fund, row in sorted(event[direction], key=lambda item: -abs(item[1][key])):
+            lots = row[key] / 1000
+            rows.append(f'<li><strong>{e(fund)}</strong><b>{lots:+,.3f} 張</b>'
+                        f'<span class="etfc-rank-track" aria-hidden="true"><i style="--etfc-width:{100 * abs(row[key]) / scale:.2f}%"></i></span>'
+                        f'<small>估算成本 {value(row["average"], " 元")} · 覆蓋 {value(row["coverage"], "%")}</small></li>')
+        return f'<section class="etfi-card etfc-tone-{direction} etfc-divergence"><h3>{title} · {len(rows)} 檔</h3><ul>{"".join(rows)}</ul></section>'
     historical = []
     for period in (5, 20, 60):
         outcomes = [item[str(period)] for item in study.values() if str(period) in item]
         average = sum(row["excess"] for row in outcomes) / len(outcomes) if outcomes else None
-        historical.append((f"{period} 個交易日", f"{len(outcomes)} 筆已到期樣本", value(average, " 個百分點")))
+        historical.append((period, len(outcomes), average))
+    scale_history = max((abs(avg) for _, _, avg in historical if avg is not None), default=0) or 1
+    history = []
+    for period, count, average in historical:
+        color = chart_tone(average) if average is not None else "neutral"
+        bar = (f'<span class="etfc-rank-track" aria-hidden="true"><i style="--etfc-width:{100 * abs(average) / scale_history:.2f}%"></i></span>'
+               if average is not None else "")
+        history.append(f'<li class="etfc-tone-{color}"><strong>{period} 個交易日</strong><b>{value(average, " 個百分點")}</b>'
+                       f'{bar}<small>{count} 筆已到期樣本</small></li>')
     return (card(f"{symbol} · 配置分歧", note(event_summary)) + '<div class="etfi-dual">'
             + side("up", "增加配置") + side("down", "減少配置") + '</div>'
             + card("歷史分歧事件", event_rows((row["day"], "規模調整後異動" if row["basis"] == "adjusted" else "原始持股異動",
                                              f'{len(row["up"])}／{len(row["down"])} 檔') for row in events))
-            + card("事件後價格報酬 vs. 加權指數", list_rows(historical)
+            + card("事件後相對加權指數的報酬", f'<div class="etfc-divergence"><ul>{"".join(history)}</ul></div>'
                    + note("從有取得時間的事件後第一個完整交易日開始，缺行情及未到期樣本留空。")))
 
 
@@ -258,9 +253,9 @@ def render_research(view, fund, symbol, products, snapshot, index, *, names, tar
         body = cost_view(ledger, {code: item["current"] for code, item in positions.items()},
                          f"{symbol} {names.get(symbol, '')}".strip(), window)
     elif view == "cycle":
-        body = cycle_view(ledger)
+        body = cycle_view(ledger, window)
     elif view == "anomaly":
-        body = anomaly_view(snapshot)
+        body = anomaly_view(snapshot, window)
         if alerts is not None:
             action = "/web/active-etf/research-notification" + ("?" + urlencode({"t": token}) if token else "")
             detail = "已訂閱此 ETF" if alerts else "尚未訂閱此 ETF"
@@ -278,11 +273,16 @@ def render_research(view, fund, symbol, products, snapshot, index, *, names, tar
         state = forecast_research(ledger, target)
         features = (snapshot.get("features") or {}).get(symbol, {})
         evaluation = walk_forward_baseline(list(features.values())[-120:])
+        available, evaluated = evaluation["available"], evaluation["evaluated"]
+        progress = (f'<div class="etfc-validation"><label for="etfc-validation">可驗證特徵 {evaluated}／{available} 筆</label>'
+                    f'<meter id="etfc-validation" min="0" max="{available}" value="{evaluated}"></meter></div>'
+                    if available else "")
         body = card(state["state"], grid(metric("規模可比日", f'{state["comparable_days"]} 日'),
                     metric("具取得時間的特徵", f'{len(features)} 筆'),
-                    metric("基準模型樣本外驗證", f'{evaluation["evaluated"]} 筆'), metric("公開模型機率", "—"))
+                    metric("基準模型樣本外驗證", f'{evaluated} 筆'), metric("公開模型機率", "—")) + progress
                     + note("模型須先完成時間序列樣本外驗證。"))
-    origin = ("lookup" if "view=lookup" in back else "holdings" if "tab=holdings" in back
+    origin = ("lookup" if "view=lookup" in back else "holding" if "holding=" in back
+              else "holdings" if "tab=holdings" in back
               else back if back.endswith("view=flows") else "")
     navigation = "".join(f'<a data-app-nav="1" data-etfi-replace="1" data-haptic="none" href="{e(link(key, fund, symbol, back=origin, window=window))}"'
                          f'{" aria-current=page" if key == view else ""}>{e(label)}</a>'

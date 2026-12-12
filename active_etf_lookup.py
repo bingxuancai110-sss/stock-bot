@@ -82,7 +82,7 @@ def change_lots(value):
 
 
 def concentration(holders, products, symbol):
-    palette = ("#19486d", "#397dba", "#589ed0", "#83b6da", "#adcce3", "#cbd5e1")
+    palette = ("#215780", "#3785be", "#639acb", "#776bb6", "#b58041", "#8c9eac")
 
     def chart(field):
         rows = sorted((row for row in holders if row[field] is not None and row[field] > 0),
@@ -271,10 +271,12 @@ def render_lookup(products, histories, days, query, *, names=None, quotes=None, 
             '<div data-v2-day-detail class="lookup-day-detail" aria-live="polite"></div>')
     compare_note = '<p class="etf-caption">只比較連續兩期有效揭露。灰色為不可比，股數變動可能包含申贖。遇到價格或股本疑似重設的日期會排除。</p>'
     plot = ('<section class="lookup-card"><h3>股價與 ETF 持有張數</h3><p class="etf-caption">'
-            '藍線為正式收盤價，綠線為 ETF 持有張數。兩線各有刻度，揭露家數變動會影響持有合計。</p>'
+            '揭露家數變動會影響持有合計。</p>'
             '<div class="etf-chart-controls"><label>走勢 <select data-etf-plot><option value="absolute">原始值</option><option value="indexed">期初 100</option><option value="cohort">固定可比 ETF</option><option value="cumulative">累計規模調整後異動</option></select></label>'
             '<label><input type="checkbox" data-etf-series="close" checked>股價</label><label><input type="checkbox" data-etf-series="total" checked>持有</label>'
             '<button type="button" data-etf-fullscreen>全螢幕</button></div>'
+            '<div class="etfc-legend"><span><i class="etfc-fill-0"></i>股價 · 左軸</span>'
+            '<span><i class="etfc-fill-1"></i>持股 · 右軸</span></div>'
             '<canvas class="lookup-trend" data-v2-trend aria-label="股價和持股雙軸走勢"></canvas><p data-etf-divergence class="etf-caption"></p></section>')
     tracking = ('<section class="lookup-card"><h3>ETF 持股異動熱力圖</h3><p class="etf-caption">點日期查看各 ETF 的揭露異動。</p>'
                 '<label class="lookup-toggle"><span>只顯示有異動 ETF</span><input type="checkbox" role="switch" data-etf-changed></label>'

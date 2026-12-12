@@ -77,31 +77,49 @@
     const dpr=window.devicePixelRatio||1;
     canvas.width=width*dpr; canvas.height=height*dpr;
     const ctx=canvas.getContext('2d'); ctx.scale(dpr,dpr);
-    const mid=height/2-8, x=i=>12+(i+.5)*(width-24)/days.length;
+    const left=39, right=width-39, top=14, bottom=height-28;
+    const mid=(top+bottom)/2, x=i=>left+(i+.5)*(right-left)/days.length;
     const styles=getComputedStyle(root);
+    const color=name=>styles.getPropertyValue(name).trim();
     const amplitude=Math.max(1,...coverage.map(day=>Math.abs(day.value)));
-    const top=mid-14;
-    ctx.fillStyle=styles.getPropertyValue('--etf-grid').trim()||'#dce6ec';
-    ctx.fillRect(12,mid,width-24,1);
+    const format=new Intl.NumberFormat('zh-TW',{notation:'compact',maximumFractionDigits:1});
+    const axisNumber=value=>format.format(value/100000000);
+    const reach=mid-top;
     let run=0;
     const totals=days.map(day=>day.value==null?null:(run+=day.value));
     const cumulative=Math.max(1,...totals.filter(value=>value!=null).map(Math.abs));
+    const blue=color('--etfc-blue')||'#397dba';
+    ctx.font='10px system-ui';ctx.textBaseline='middle';
+    for(const fraction of [1,.5,0,-.5,-1]){
+      const y=mid-reach*fraction;
+      ctx.fillStyle=color(fraction===0?'--etf-mute':'--etf-grid');
+      ctx.fillRect(left,y,right-left,1);
+      if(Math.abs(fraction)===.5 || !coverage.length)continue;
+      ctx.textAlign='right';ctx.fillStyle=color('--etf-text');ctx.fillText(axisNumber(amplitude*fraction),left-4,y);
+      ctx.textAlign='left';ctx.fillStyle=blue;ctx.fillText(axisNumber(cumulative*fraction),right+4,y);
+    }
     for(const [index,day] of days.entries()) {
-      const stripe=Math.max(1,(width-24)/days.length-3);
-      const size=day.value==null?0:day.value/amplitude*top;
-      const fill=day.value==null?'--etf-mute':size>0?'--etf-up':size<0?'--etf-down':'--etf-mute';
-      ctx.fillStyle=styles.getPropertyValue(fill).trim();
+      if(day.value==null)continue;
+      const stripe=Math.max(1,Math.min(23,(right-left)/days.length*.7));
+      const size=day.value/amplitude*reach;
+      const fill=size>0?'--etf-up':size<0?'--etf-down':'--etf-mute';
+      ctx.fillStyle=color(fill);
       ctx.fillRect(x(index)-stripe/2,mid-Math.max(0,size),stripe, Math.max(1,Math.abs(size)));
     }
-    ctx.strokeStyle='#397dba'; ctx.beginPath();
+    ctx.strokeStyle=blue;ctx.lineWidth=2;ctx.lineJoin='round';ctx.beginPath();
     let last=false;
     totals.forEach((value,i)=>{
       if(value==null){last=false;return;}
-      const y=mid-value/cumulative*top;
+      const y=mid-value/cumulative*reach;
       if(last)ctx.lineTo(x(i),y); else ctx.moveTo(x(i),y);
       last=true;
     });ctx.stroke();
-    ctx.font='10px system-ui';ctx.textAlign='center';ctx.fillStyle=styles.getPropertyValue('--etf-text').trim();
+    if(days.length<=20)totals.forEach((value,i)=>{
+      if(value==null)return;
+      ctx.beginPath();ctx.arc(x(i),mid-value/cumulative*reach,2.4,0,Math.PI*2);
+      ctx.fillStyle=color('--etf-card');ctx.fill();ctx.stroke();
+    });
+    ctx.textAlign='center';ctx.fillStyle=color('--etf-text');
     for(const i of new Set([0,Math.floor(days.length/2),days.length-1])) if(days[i]) ctx.fillText(days[i].day.slice(5),Math.max(18,Math.min(width-18,x(i))),height-5);
   }
 
@@ -142,7 +160,7 @@
     const rows=values.map(row=>{
       const button=node('button','');button.type='button';
       const label=node('span',row.label), bar=node('i',''), value=node('b',money(row[basis]));
-      bar.className=row[basis]>0?'up':'down';bar.style.setProperty('--extent',Math.abs(row[basis])*50/max+'%');
+      bar.className=row[basis]>0?'up':row[basis]<0?'down':'flat';bar.style.setProperty('--extent',Math.abs(row[basis])*50/max+'%');
       button.append(label,bar,value);
       button.addEventListener('click',()=>{
         const list=node('ul','');

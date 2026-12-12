@@ -43,23 +43,34 @@
     const ctx = canvas.getContext('2d');
     ctx.scale(ratio, ratio);
     ctx.font = '10px system-ui';
-    const pad = 43, top = 12, bottom = h - 28;
-    const x = i => pad + i * (w - 2 * pad) / Math.max(1, values.length - 1);
+    const pad = 46, top = 14, bottom = h - 27;
+    const x = i => values.length===1 ? w/2 : pad + i * (w - 2 * pad) / Math.max(1, values.length - 1);
     const palette=getComputedStyle(root);
+    const read = name=>palette.getPropertyValue(name).trim();
+    const axis = new Intl.NumberFormat('zh-TW',{notation:'compact',maximumFractionDigits:1});
     ctx.strokeStyle = palette.getPropertyValue('--etf-grid').trim() || '#dce6ec';
-    for (const y of [top, (top + bottom) / 2, bottom]) {
+    for (const step of [0,.25,.5,.75,1]) {
+      const y=top+(bottom-top)*step;
       ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(w - pad, y); ctx.stroke();
     }
-    for (const [field, color, side, divisor] of [['close','#397dba',0,1],['total','#008f70',1,state.plot==='indexed'?1:1000]]) {
+    const selected=values.length-1-state.selected;
+    if(values[selected]) {
+      ctx.strokeStyle=read('--etf-mute')||'#94a3b8';
+      ctx.setLineDash([3,3]);
+      ctx.beginPath();ctx.moveTo(x(selected),top);ctx.lineTo(x(selected),bottom);ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    for (const [field, color, side, divisor] of [['close',read('--etfc-blue')||'#397dba',0,1],['total',read('--etfc-amber')||'#a76816',1,state.plot==='indexed'?1:1000]]) {
       if(!root.querySelector('[data-etf-series="'+field+'"]').checked) continue;
       const present = values.flatMap(row => row[field] == null ? [] : [row[field] / divisor]);
       if (!present.length) continue;
       const lo = Math.min(...present), hi = Math.max(...present);
       const y = value => hi === lo ? (top + bottom) / 2 : bottom - (value - lo) / (hi - lo) * (bottom - top);
       ctx.fillStyle = ctx.strokeStyle = color;
-      ctx.textAlign = side ? 'right' : 'left';
-      ctx.fillText(number(hi), side ? w - 1 : 1, top);
-      if (lo !== hi) ctx.fillText(number(lo), side ? w - 1 : 1, bottom);
+      ctx.textAlign = side ? 'left' : 'right';
+      const tickValues=lo===hi?[lo]:[hi,(lo+hi)/2,lo];
+      for(const tick of tickValues)ctx.fillText(axis.format(tick),side?w-pad+5:pad-5,y(tick)+3);
+      ctx.lineWidth=2;ctx.lineJoin='round';ctx.lineCap='round';
       ctx.beginPath();
       let previous = false;
       values.forEach((row, index) => {
@@ -71,16 +82,12 @@
       });
       ctx.stroke();
       values.forEach((row, index) => {
-        if (row[field] == null || (index !== state.range - 1 - state.selected && present.length > 12)) return;
-        ctx.beginPath(); ctx.arc(x(index), y(row[field] / divisor), 2, 0, Math.PI * 2); ctx.fill();
+        if (row[field] == null || (index !== selected && present.length > 12)) return;
+        ctx.beginPath(); ctx.arc(x(index), y(row[field] / divisor),index===selected?3.5:2.2,0,Math.PI*2);
+        ctx.fillStyle=read('--etf-card')||'#fff';ctx.fill();ctx.stroke();
       });
     }
-    ctx.fillStyle = '#526674'; ctx.textAlign = 'center';
-    const selected=values.length-1-state.selected;
-    if(values[selected]) {
-      ctx.strokeStyle=palette.getPropertyValue('--etf-mute').trim()||'#94a3b8';
-      ctx.beginPath();ctx.moveTo(x(selected),top);ctx.lineTo(x(selected),bottom);ctx.stroke();
-    }
+    ctx.fillStyle = read('--etf-text')||'#526674'; ctx.textAlign = 'center';
     for (const index of new Set([0, Math.floor((values.length - 1) / 2), values.length - 1])) {
       if (values[index]) ctx.fillText(values[index].day.slice(5), x(index), h - 8);
     }

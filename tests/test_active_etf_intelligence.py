@@ -127,6 +127,25 @@ def test_all_views_render_and_forecast_never_invents_probabilities():
         assert "研究資料累積中" in markup if view == "forecast" else "主動 ETF" in markup
 
 
+def test_chart_gaps_and_directional_marks():
+    from active_etf_charts import time_chart
+    from active_etf_intelligence_ui import divergence_view, dna_view
+
+    rows = [{"day": market_day(i), "move": move} for i, move in enumerate((12, None, -8, 0))]
+    chart = time_chart(rows, (("move", "異動"),), "異動", "張", bars=True, signed=True)
+    assert chart.count("<rect") == 3
+    assert 'class="etfc-fill-up" x=' in chart and 'class="etfc-fill-down" x=' in chart
+    assert 'class="etfc-fill-neutral" x=' in chart
+    trace = time_chart(rows, (("move", "異動"),), "異動", "張").split('class="etfc-trace" d="')[1].split('"')[0]
+    assert trace.count("M") == 2 and trace.count("L") == 1
+    assert "目前沒有可繪製的資料" in time_chart(rows[1:2], (("move", "異動"),), "異動", "張")
+
+    ledgers = {"A": replay({0: 100, 1: 120}), "B": replay({0: 100, 1: 80})}
+    markup = divergence_view(ledgers, "2330", {})
+    assert "etfc-tone-up etfc-divergence" in markup and "etfc-tone-down etfc-divergence" in markup
+    assert dna_view({}, "A", 20).count("etfc-rank-track is-missing") == 6
+
+
 def test_event_study_uses_only_complete_sessions_after_verified_availability():
     days = [market_day(i) for i in range(10)]
     events = [{"day": days[0], "available": None}, {"day": days[1], "available": days[2] + "T18:00:00+08:00"}]
