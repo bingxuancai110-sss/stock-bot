@@ -37947,8 +37947,6 @@ def get_leaderboard_historical_summary(months=6, seasons=4):
                 _LEADERBOARD_HISTORICAL_CACHE.pop(_old_key, None)
     return out
 
-@app.route("/web/leaderboard", methods=["GET", "POST"])
-@web_login_required
 def leaderboard_aligned_benchmark(curve, market_by_date, return_key, shown_return, today, season_start, month_start):
     """Use the two valuation dates behind the displayed ranking return."""
     if shown_return is None:
@@ -37989,6 +37987,8 @@ def render_leaderboard_relative_return(comparison):
             f'<b>{value} <small>個百分點</small></b></span>')
 
 
+@app.route("/web/leaderboard", methods=["GET", "POST"])
+@web_login_required
 def web_leaderboard(uid):
     """
     全站績效排行榜。

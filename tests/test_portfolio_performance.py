@@ -190,7 +190,7 @@ def test_portfolio_relative_return_requires_same_date_index_close(index_close, m
 def test_leaderboard_benchmark_uses_the_members_actual_valuation_dates():
     source = Path("main.py").read_text(encoding="utf8")
     start = source.index("def leaderboard_aligned_benchmark(")
-    end = source.index("\ndef web_leaderboard(", start)
+    end = source.index('\n@app.route("/web/leaderboard"', start)
     scope = {"math": math, "timedelta": timedelta}
     exec(compile(source[start:end], "main.py", "exec"), scope)
     compare = scope["leaderboard_aligned_benchmark"]
@@ -212,3 +212,14 @@ def test_leaderboard_benchmark_uses_the_members_actual_valuation_dates():
     assert compare(curve, market, "ret", 7, today, sep, today) is None
     assert 'data-tone="down"' in render((10, -5)) and '落後加權' in render((10, -5))
     assert '與加權持平' in render((5, 0))
+
+
+def test_leaderboard_route_registers_the_login_protected_page_handler():
+    lines = Path("main.py").read_text(encoding="utf8").splitlines()
+    route = '@app.route("/web/leaderboard", methods=["GET", "POST"])'
+    assert lines.count(route) == 1
+    index = lines.index(route)
+    assert lines[index + 1:index + 3] == [
+        "@web_login_required",
+        "def web_leaderboard(uid):",
+    ]
