@@ -28988,7 +28988,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/active-etf-lookup-v2.js?v=5"></script>
 <script defer src="/static/active-etf-dashboard.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
-<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-3">
+<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-4">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
@@ -33878,7 +33878,7 @@ def web_positions(uid):
     try:
         position_trend_html = render_portfolio_trend_chart_cached(
             uid,
-            requested_period=str(request.args.get("trend_period") or "3m"),
+            requested_period=str(request.args.get("trend_period") or "auto"),
             show_benchmark=str(request.args.get("trend_benchmark") or "1").lower() not in {"0", "false", "off", "no"},
             auth_token=str(request.args.get("t") or ""))
     except Exception as exc:
@@ -36918,7 +36918,7 @@ def render_portfolio_allocation_chart(holdings):
 <div class="portfolio-chart-footnote">面積代表目前組合權重；顏色代表今日股價變化。</div>
 </section>{js}'''
 
-def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, auth_token="", return_curve=None):
+def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, auth_token="", return_curve=None, *, verified_segments=None):
     """CSS-only 互動式組合 vs 加權指數走勢。
 
     五種期間與 benchmark 都在伺服器端一次算好；前端只用原生 radio/checkbox + CSS。
@@ -36928,22 +36928,19 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     if len(pts) < 2:
         return '<div class="empty">資料還在累積中，至少需要 2 天以上的快照才能畫出走勢。</div>'
 
-    first_snapshot = pts[0]["date"]
-    by_date = dict(return_curve or [])
-    pts = [point for point in pts if point["date"] in by_date]
-    if len(pts) < 2:
-        return '<div class="empty">收盤快照或交易紀錄不足，暫時無法確認組合報酬。</div>'
-    port_series = [by_date[point["date"]] for point in pts]
-    coverage_note = (f'<p class="portfolio-trend-coverage">較早區間無法核對，績效從 {pts[0]["date"]} 起重新累積。較早的資料可在下方依月份查看。</p>'
-                     if pts[0]["date"] > first_snapshot else "")
-
+    by_date = {day: (index, value)
+               for index, segment in enumerate(verified_segments or [return_curve or []])
+               for day, value in segment}
     raw_data = []
-    for i, p in enumerate(pts):
-        raw_data.append({
-            "date": p["date"].isoformat() if hasattr(p["date"], "isoformat") else str(p["date"]),
-            "port": round(float(port_series[i]), 6),
-            "taiex": round(float(p["taiex"]), 6) if p.get("taiex") else None,
-        })
+    for session, point in enumerate(pts):
+        day = point["date"]
+        if day not in by_date:
+            continue
+        segment, value = by_date[day]
+        raw_data.append({"date": day.isoformat(), "port": value, "taiex": point.get("taiex") or None,
+                         "segment": segment, "session": session})
+    if len(raw_data) < 2:
+        return '<div class="empty">收盤快照或交易紀錄不足，暫時無法確認組合報酬。</div>'
 
     def parse_date(v):
         try:
@@ -36956,16 +36953,12 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
         requested_period = "3m"
     period_labels = {"1w": "1 週", "1m": "1 個月", "3m": "3 個月", "1y": "1 年", "all": "全部"}
     period_order = ["1w", "1m", "3m", "1y", "all"]
-    last_date = next((parse_date(r["date"]) for r in reversed(raw_data) if parse_date(r["date"])), None)
-
     def period_rows(key):
-        if key == "all" or last_date is None:
-            return list(raw_data)
-        # 快照以有效台股交易日寫入；直接用交易日筆數，避免週末與休市日
-        # 令 1 週／1 個月圖表實際涵蓋期間不一致。
+        if key == "all":
+            return raw_data
         trading_sessions = {"1w": 5, "1m": 21, "3m": 63, "1y": 252}
-        rows = raw_data[-trading_sessions.get(key, 63):]
-        return rows if len(rows) >= 2 else raw_data[-2:]
+        cutoff = len(pts) - trading_sessions[key]
+        return [row for row in raw_data if row["session"] >= cutoff]
 
     def nice_step(span):
         if not math.isfinite(span) or span <= 0:
@@ -37010,13 +37003,19 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
             panels.append(f'<section class="portfolio-trend-panel panel-{key}"><div class="empty">{period_labels[key]}資料不足。</div></section>')
             continue
 
-        p0 = float(rows[0]["port"])
-        tbase = next((float(r["taiex"]) for r in rows if r.get("taiex") is not None), None)
         norm = []
-        for r in rows:
-            pv = ((1 + float(r["port"]) / 100) / (1 + p0 / 100) - 1) * 100
-            tv = ((float(r["taiex"]) / tbase) - 1) * 100 if tbase is not None and r.get("taiex") is not None else None
-            norm.append({"date": r["date"], "port": pv, "taiex": tv})
+        groups = []
+        for row in rows:
+            if not groups or row["segment"] != groups[-1][0]["segment"]:
+                groups.append([])
+            groups[-1].append(row)
+        for group in groups:
+            pbase = 1 + group[0]["port"] / 100
+            tbase = next((row["taiex"] for row in group if row["taiex"] is not None), None)
+            for row in group:
+                port = ((1 + row["port"] / 100) / pbase - 1) * 100
+                market = (row["taiex"] / tbase - 1) * 100 if tbase and row["taiex"] is not None else None
+                norm.append({**row, "port": port, "taiex": market})
 
         vals = [r["port"] for r in norm] + [r["taiex"] for r in norm if r["taiex"] is not None] + [0]
         vmin, vmax = min(vals), max(vals)
@@ -37033,10 +37032,13 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
         # 交易日越多，每日可用寬度會逐步縮小；一年／全部仍可左右滑動。
         point_px = {"1w": 58, "1m": 24, "3m": 19, "1y": 13, "all": 11}.get(key, 16)
         min_width = {"1w": 650, "1m": 650, "3m": 850, "1y": 1400, "all": 1550}.get(key, 850)
-        W = max(min_width, 110 + len(norm) * point_px)
+        fit_history = len(groups) > 1 and len(norm) <= 120
+        W = 660 if fit_history else max(min_width, 110 + len(norm) * point_px)
         H, ML, MR, MT, MB = 510, 76, 22, 28, 56  # V281.5：整體縮短約15%，保留足夠繪圖高度
         PW, PH = W - ML - MR, H - MT - MB
-        def x(i): return ML + (i / max(1, len(norm) - 1)) * PW
+        session_start = norm[0]["session"]
+        session_span = max(1, norm[-1]["session"] - session_start)
+        def x(i): return ML + (norm[i]["session"] - session_start) / session_span * PW
         def y(v): return MT + (1 - (v - lo) / max(1e-9, hi - lo)) * PH
         zero = y(0)
 
@@ -37062,12 +37064,20 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
                 if v is None:
                     started = False
                     continue
+                if i and r["segment"] != norm[i - 1]["segment"]:
+                    started = False
                 out.append(("L" if started else "M") + f" {x(i):.1f},{y(v):.1f}")
                 started = True
             return " ".join(out)
 
-        area_points = "".join(f" L {x(i):.1f},{y(r['port']):.1f}" for i, r in enumerate(norm))
-        area = f"M {x(0):.1f},{zero:.1f} L {x(0):.1f},{y(norm[0]['port']):.1f}{area_points} L {x(len(norm)-1):.1f},{zero:.1f} Z"
+        area_paths = []
+        offset = 0
+        for group in groups:
+            end = offset + len(group) - 1
+            points = "".join(f" L {x(i):.1f},{y(norm[i]['port']):.1f}" for i in range(offset, end + 1))
+            area_paths.append(f"M {x(offset):.1f},{zero:.1f}{points} L {x(end):.1f},{zero:.1f} Z")
+            offset = end + 1
+        area = " ".join(area_paths)
 
         label_count = 5 if len(norm) > 20 else min(5, len(norm))
         idxs = sorted(set(round(i * (len(norm) - 1) / max(1, label_count - 1)) for i in range(label_count)))
@@ -37174,22 +37184,24 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
             f'{market_endpoint_marker}'
             f'<line class="trend-crosshair" x1="{ML}" x2="{ML}" y1="{MT}" y2="{H-MB}"/>' f'{"".join(point_circles)}{"".join(endpoint_labels)}{"".join(dates)}</svg>'
         )
-        chart_inner = (
-            f'<div class="trend-chart-inner" style="width:{W}px;height:{H}px;min-width:{W}px">'
-            f'{svg}</div>'
-        )
+        chart_style = ("width:100%;height:clamp(220px,60vw,370px)" if fit_history
+                       else f"width:{W}px;height:{H}px;min-width:{W}px")
+        chart_inner = f'<div class="trend-chart-inner" style="{chart_style}">{svg}</div>'
 
         latest = norm[-1]
-        market_latest = next((r["taiex"] for r in reversed(norm) if r.get("taiex") is not None), None)
+        market_latest = latest["taiex"]
         excess = latest["port"] - market_latest if market_latest is not None else None
+        segment_note = ('<p class="portfolio-trend-segment-note">各段從 0% 起算・下方為最新一段</p>'
+                        if len(groups) > 1 else "")
         panels.append(
             f'''<section class="portfolio-trend-panel panel-{key}">
   <div class="portfolio-trend-range"><span>資料期間</span><b>{html.escape(fmt_date_full(norm[0]["date"]))} → {html.escape(fmt_date_full(norm[-1]["date"]))}</b></div>
   <div class="portfolio-trend-plot">{chart_inner}<div class="trend-point-hidden-data">{"".join(tooltips)}</div><div class="trend-modal-overlay" aria-hidden="true"></div><div class="trend-modal" role="dialog" aria-modal="true" aria-hidden="true"><div class="trend-modal-card"><div class="trend-modal-head"><div><span class="trend-modal-kicker">交易日</span><strong class="trend-modal-date"></strong></div><button type="button" class="trend-modal-close" aria-label="關閉">關閉</button></div><div class="trend-modal-status"></div><div class="trend-modal-metrics"><div><span>我的組合</span><b class="trend-modal-port"></b></div><div><span>加權指數</span><b class="trend-modal-market"></b></div><div><span>相對大盤</span><b class="trend-modal-excess"></b></div></div></div></div></div>
+  {segment_note}
   <div class="portfolio-trend-summary">
     <div class="portfolio-trend-stat portfolio-stat"><small>我的組合</small><strong class="port">{html.escape(fmt_pct(latest["port"]))}</strong></div>
     <div class="portfolio-trend-stat market-stat"><small>加權指數</small><strong class="market">{html.escape(fmt_pct(market_latest))}</strong></div>
-    <div class="portfolio-trend-stat excess-stat {perf_class(excess)}"><small>相對大盤</small><strong class="excess">{html.escape(fmt_pct(excess))}</strong><span class="excess-caption">{'▲ 領先大盤 ' + html.escape(fmt_pct(abs(excess))) + ' 個百分點' if excess is not None and excess > 0 else ('▼ 落後大盤 ' + html.escape(fmt_pct(abs(excess))) + ' 個百分點' if excess is not None and excess < 0 else '與大盤持平')}</span></div>
+    <div class="portfolio-trend-stat excess-stat {perf_class(excess)}"><small>相對大盤</small><strong class="excess">{html.escape(fmt_pct(excess))}</strong><span class="excess-caption">{'▲ 領先大盤 ' + html.escape(fmt_pct(abs(excess))) + ' 個百分點' if excess is not None and excess > 0 else ('▼ 落後大盤 ' + html.escape(fmt_pct(abs(excess))) + ' 個百分點' if excess is not None and excess < 0 else ('與大盤持平' if excess is not None else '同日指數暫缺'))}</span></div>
   </div>
 </section>'''
         )
@@ -37354,7 +37366,6 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     return f'''<section class="portfolio-trend-card" id="portfolio-trend">
 {css}
   <div class="portfolio-trend-header"><div class="portfolio-trend-title"><h2>組合走勢</h2><p>股票部位報酬估算・相對大盤</p></div><div class="portfolio-trend-status">TWR</div></div>
-  {coverage_note}
   {radios}
   <div class="portfolio-trend-tabs" role="tablist" aria-label="績效期間"><label class="portfolio-trend-tab" for="trend-period-1w">1 週</label><label class="portfolio-trend-tab" for="trend-period-1m">1 個月</label><label class="portfolio-trend-tab" for="trend-period-3m">3 個月</label><label class="portfolio-trend-tab" for="trend-period-1y">1 年</label><label class="portfolio-trend-tab" for="trend-period-all">全部</label></div>
   <input class="trend-benchmark-toggle" type="checkbox" id="trend-benchmark" {checked}>
@@ -37376,7 +37387,7 @@ def _clear_portfolio_trend_html_cache(user_id):
 def render_portfolio_trend_chart_cached(user_id, requested_period="3m", show_benchmark=True, auth_token=""):
     """同一使用者今日／持股共用已繪製的走勢圖；快取過期後才重新查快照並組 SVG。"""
     period = str(requested_period or "3m").lower()
-    if period not in {"1w", "1m", "3m", "1y", "all"}:
+    if period not in {"1w", "1m", "3m", "1y", "all", "auto"}:
         period = "3m"
     uid_key = str(user_id).strip()
     key = (uid_key, taiwan_today().isoformat(), period, bool(show_benchmark), str(auth_token or ""))
@@ -37389,18 +37400,14 @@ def render_portfolio_trend_chart_cached(user_id, requested_period="3m", show_ben
         if entry:
             _PORTFOLIO_TREND_HTML_CACHE.pop(key, None)
     started = time.monotonic()
-    from portfolio_performance import render_monthly_performance_history, render_portfolio_history_summary
 
     snapshots = get_portfolio_snapshots(uid_key, days=1095)
     segments = []
     curve = portfolio_return_curve(uid_key, snapshots, segments=segments)
-    rendered = render_trend_chart(snapshots, requested_period=period,
+    selected_period = ("all" if len(segments) > 1 else "3m") if period == "auto" else period
+    rendered = render_trend_chart(snapshots, requested_period=selected_period,
                                   show_benchmark=bool(show_benchmark), auth_token=str(auth_token or ""),
-                                  return_curve=curve)
-    if snapshots:
-        today = taiwan_today()
-        rendered = (render_portfolio_history_summary(snapshots, segments, curve, today)
-                    + rendered + render_monthly_performance_history(snapshots, segments, today))
+                                  return_curve=curve, verified_segments=segments)
     with _PORTFOLIO_TREND_HTML_CACHE_LOCK:
         _PORTFOLIO_TREND_HTML_CACHE[key] = {"at": time.monotonic(), "html": rendered}
         if len(_PORTFOLIO_TREND_HTML_CACHE) > _PORTFOLIO_TREND_HTML_CACHE_MAX:
@@ -47504,7 +47511,7 @@ def web_portfolio(uid):
         # 沒有目前持股，但可能有賣光的歷史紀錄或組合快照可看，
         # 不能因為現在空手就把已實現損益跟走勢圖也一起藏起來。
         trend_html_empty = render_portfolio_trend_chart_cached(
-            uid, requested_period=str(request.args.get("trend_period") or "3m"),
+            uid, requested_period=str(request.args.get("trend_period") or "auto"),
             show_benchmark=str(request.args.get("trend_benchmark") or "1").lower() not in {"0", "false", "off", "no"},
             auth_token=str(request.args.get("t") or ""))
         # 新手引導規則：只要目前沒有持股，就顯示歡迎／下一步引導。
@@ -47621,8 +47628,8 @@ def web_portfolio(uid):
     # 再把純字串傳進走勢圖 worker；否則 render_trend_chart() 在 worker 裡
     # 讀 request.args 會直接拋出「Working outside of request context」，
     # 最終讓 fragment 回 500，前端 Loader 就只會停在 97%。
-    requested_trend_period = str(request.args.get("trend_period") or "3m").lower()
-    if requested_trend_period not in {"1w", "1m", "3m", "1y", "all"}:
+    requested_trend_period = str(request.args.get("trend_period") or "auto").lower()
+    if requested_trend_period not in {"1w", "1m", "3m", "1y", "all", "auto"}:
         requested_trend_period = "3m"
     requested_trend_benchmark = str(request.args.get("trend_benchmark") or "1").lower() not in {"0", "false", "off", "no"}
     # Flask request 只能在主 request thread 使用；所有 request.args 都先取成純字串，
