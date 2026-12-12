@@ -88,3 +88,61 @@ def repair_valuations(snapshots, actions, traded, official_close):
         else:
             result.append(point)
     return result, corrected, len(unresolved)
+
+
+def render_monthly_performance_history(snapshots, segments, today, *, months=12):
+    """Display saved snapshot coverage separately from reconcilable returns."""
+    by_month = defaultdict(list)
+    for point in snapshots:
+        day = point["date"]
+        by_month[day.replace(day=1)].append(day)
+
+    month_keys = []
+    month = today.replace(day=1)
+    for _ in range(months):
+        month_keys.append(month)
+        month = date(month.year - 1, 12, 1) if month.month == 1 else month.replace(month=month.month - 1)
+
+    def performance_rows(month):
+        rows = []
+        for segment in segments:
+            indices = [i for i, (day, _) in enumerate(segment) if day.replace(day=1) == month]
+            if not indices:
+                continue
+            first, last = indices[0], indices[-1]
+            base_idx = max(0, first - 1)
+            if base_idx == last:
+                continue
+            before, start_value = segment[base_idx]
+            end, end_value = segment[last]
+            base = 1 + start_value / 100
+            if base <= 0:
+                continue
+            change = (1 + end_value / 100) / base * 100 - 100
+            tone = "up" if change > 0 else "down" if change < 0 else ""
+            readings = "".join(
+                f'<tr><td>{day:%m/%d}</td><td>{((1 + value / 100) / base * 100 - 100):+.2f}%</td></tr>'
+                for day, value in segment[first:last + 1]
+            )
+            rows.append(
+                f'<details class="portfolio-history-segment"><summary>'
+                f'<span>{before:%m/%d} 至 {end:%m/%d}</span><b data-tone="{tone}">{change:+.2f}%</b>'
+                f'</summary><table aria-label="{month:%Y 年 %m 月}可核對的每日報酬"><thead><tr><th>日期</th>'
+                f'<th>相對這段起點</th></tr></thead><tbody>{readings}</tbody></table></details>'
+            )
+        return rows
+
+    months_html = []
+    for month in month_keys:
+        saved = sorted(set(by_month[month]))
+        rows = performance_rows(month)
+        status = f"{len(saved)} 天收盤快照" if saved else "沒有已存快照"
+        if not rows:
+            rows = ["<p>有快照，這個月暫無可核對的績效區間。</p>" if saved
+                    else "<p>這個月沒有已存的組合收盤快照。</p>"]
+        months_html.append(f'<details class="portfolio-history-month"><summary><b>{month:%Y 年 %m 月}</b>'
+                           f'<span>{status}</span></summary>{"".join(rows)}</details>')
+
+    return ('<section class="portfolio-trend-card portfolio-performance-history" aria-label="歷史績效">'
+            '<h3>歷史績效</h3><p>每段從可核對的起點計算。展開月份可看當月保存情況及每日報酬。</p>'
+            + "".join(months_html) + '</section>')

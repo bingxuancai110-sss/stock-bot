@@ -84,3 +84,37 @@ def test_resumed_personal_curve_renders_with_the_verified_start(twr):
     assert 'id="portfolio-trend"' in markup
     assert "績效從 2026-09-02 起重新累積" in markup
     assert "暫時無法確認組合報酬" not in markup
+
+
+def test_repricing_gap_does_not_become_a_season_gain_or_erase_earlier_history(twr):
+    from portfolio_performance import render_monthly_performance_history
+
+    days = [date(2026, 8, 28), date(2026, 8, 31), date(2026, 9, 1), date(2026, 9, 2),
+            date(2026, 9, 3), date(2026, 10, 1), date(2026, 10, 14), date(2026, 10, 15),
+            date(2026, 11, 2), date(2026, 12, 11)]
+    values = [100, 103, 104, 36, 35, 33.36, 34, 70, 68, 66]
+    snaps = [{"date": day, "value": value, "cost": 100} for day, value in zip(days, values)]
+    segments = []
+    latest = twr(snaps, realized={}, segments=segments)
+    assert [segment[0][0] for segment in segments] == [days[0], days[7]]
+    assert latest == segments[-1]
+    assert latest[-1][1] == pytest.approx(100 * (66 / 70 - 1))
+    season = twr(snaps, since=days[5], realized={})
+    assert season[0][0] == days[7]
+    assert season[-1][1] == pytest.approx(latest[-1][1])
+    rendered = render_monthly_performance_history(snaps, segments, date(2026, 12, 12))
+    assert "2026 年 08 月" in rendered and "08/28 至 08/31" in rendered
+    assert "2026 年 09 月" in rendered and "08/31 至 09/01" in rendered
+    assert "2026 年 10 月" in rendered and "10/15 至 10/15" not in rendered
+    assert "2026 年 11 月" in rendered and "10/15 至 11/02" in rendered
+    assert "+97.84%" not in rendered
+
+
+def test_monthly_history_distinguishes_saved_without_return_from_missing_snapshots():
+    from portfolio_performance import render_monthly_performance_history
+
+    rendered = render_monthly_performance_history([snap(2, 340), snap(3, 350)], [], date(2026, 12, 12))
+    september = rendered.split("2026 年 09 月")[1].split("</details>")[0]
+    october = rendered.split("2026 年 10 月")[1].split("</details>")[0]
+    assert "2 天收盤快照" in september and "暫無可核對的績效區間" in september
+    assert "沒有已存快照" in october

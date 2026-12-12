@@ -32,3 +32,16 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfol
 @media(prefers-reduced-motion:no-preference){html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfolio-v2 .position-more[open]>.position-detail-body{animation:portfolio-detail-clarify 180ms ease-out}@keyframes portfolio-detail-clarify{from{opacity:.5}to{opacity:1}}}
 @media(prefers-reduced-motion:reduce){html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfolio-v2 :is(.position-card,[data-p2-view],.p2-card-actions button){transition:none!important}}
 @media(max-width:360px){html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfolio-v2 .position-card-grid>div{padding:10px!important}html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfolio-v2 [data-p2-view]{font-size:11px!important}}
+.portfolio-performance-history h3 { margin: 0 0 5px; }
+.portfolio-performance-history p,.portfolio-trend-coverage { font-size:.83rem; color:var(--ui-muted,#526674); }
+.portfolio-performance-history > p { margin:0 0 8px; }
+.portfolio-history-month { border-block-start:1px solid var(--ui-line,#dce5ea); }
+.portfolio-performance-history details > summary { display:flex; justify-content:space-between; align-items:center; gap:8px; min-height:44px; cursor:pointer; list-style:none; }
+.portfolio-performance-history summary::-webkit-details-marker { display:none; }
+.portfolio-performance-history summary::before { content:"›"; margin-inline-end:1px; }
+.portfolio-performance-history details[open] > summary::before { transform:rotate(90deg); }
+.portfolio-performance-history summary > :nth-child(2) { margin-inline-start:auto; }
+.portfolio-history-segment { padding-inline-start:12px; }
+.portfolio-history-segment [data-tone="up"] { color:var(--up,#b5303c); }
+.portfolio-history-segment [data-tone="down"] { color:var(--down,#08745c); }
+.portfolio-history-segment table { margin:0 0 8px; }
