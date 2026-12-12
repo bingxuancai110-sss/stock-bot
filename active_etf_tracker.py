@@ -740,7 +740,7 @@ def metric(label, value):
     return f'<div><small>{e(label)}</small><b>{value}</b></div>'
 
 
-def allocation(values, caption, *, strip=False):
+def allocation(values, caption, *, strip=False, morph=False):
     positive = [(label, weight) for label, weight in values if weight > 0]
     first = sorted(positive, key=lambda x: -x[1])[:5]
     total = sum(weight for _, weight in positive)
@@ -755,15 +755,18 @@ def allocation(values, caption, *, strip=False):
         color = COLORS[i]
         stops.append(f"{color} {start:.3f}% {end:.3f}%")
         legend.append(f'<li><i style="background:{color}"></i><span>{e(label)}</span><b>{weight:.2f}%</b></li>')
-        segments.append(f'<i style="width:{end - start:.3f}%;background:{color}" aria-hidden="true"></i>')
+        segments.append(f'<i style="width:{end - start:.3f}%;background:{color}" '
+                        f'data-etf-segment="{end:.3f}" aria-hidden="true"></i>')
         start = end
     if strip:
         summary = "、".join(f"{label} {weight:.2f}%" for label, weight in first)
         return (f'<figure class="etf-allocation-strip" aria-label="{e(summary)}">'
                 '<figcaption>持股配置</figcaption>'
                 f'<div>{"".join(segments)}</div></figure>')
-    return (f'<div class="etf-allocation"><div class="etf-ring" aria-hidden="true" '
-            f'style="background:conic-gradient({",".join(stops)})"><span>{e(caption)}</span></div>'
+    start_angle = "from 180deg," if morph else ""
+    marker = ' data-etf-morph-ring' if morph else ""
+    return (f'<div class="etf-allocation"><div class="etf-ring"{marker} aria-hidden="true" '
+            f'style="background:conic-gradient({start_angle}{",".join(stops)})"><span>{e(caption)}</span></div>'
             f'<ul class="etf-legend">{"".join(legend)}</ul></div>')
 
 
@@ -952,7 +955,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     if current:
         holdings_rows = sorted(current["rows"].values(), key=lambda x: (-x["weight"], x["code"]))
         allocation_values = [(row["name"], row["weight"]) for row in holdings_rows]
-        allocation_html = allocation(allocation_values, position_title)
+        allocation_html = allocation(allocation_values, position_title, morph=True)
         allocation_strip = allocation(allocation_values, position_title, strip=True)
         sectors = {}
         if industry:
