@@ -43351,11 +43351,11 @@ def web_active_etf(uid):
     body += """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
-  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-notice-1') return;
+  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'chart-motion-1') return;
   const target = new URL(location.href);
-  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '24') return;
+  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '25') return;
   target.searchParams.delete('fragment');
-  target.searchParams.set('etf_ui', '24');
+  target.searchParams.set('etf_ui', '25');
   location.replace(target.href);
 })();
 </script>"""
