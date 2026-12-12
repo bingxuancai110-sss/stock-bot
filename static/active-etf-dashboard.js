@@ -41,6 +41,7 @@
       link.dataset.appNav='1';
       details.replaceChildren(node('strong',row.code+' '+row.name+' '+percent(row[metric])),
         node('p','成交金額 '+money(row.turnover)+' · 基金規模 '+money(row.size)),link);
+      reveal(details, true);
     };
     const picker=node('select',''); picker.setAttribute('aria-label','查看熱力圖 ETF');
     picker.append(Object.assign(node('option','選擇 ETF 查看完整數字'),{value:''}));
@@ -196,6 +197,7 @@
           link.dataset.appNav='1'; cell.append(link,node('b',money(item[basis])));list.append(cell);
         });
         detail.replaceChildren(node('h4',row.label+' · '+row.count+' 檔 ETF'),list);
+        reveal(detail, true);
       });
       return button;
     });
@@ -247,7 +249,8 @@
   const chartSelectors = [
     '.etfc-figure svg', '.etf-ring', '.etf-concentration-ring', '.lookup-donut', '.etfi-ring',
     '.etfc-rank', '.etfc-divergence', '.etfi-stages', '.etf-allocation-strip',
-    '.lookup-bar-strip', '[data-etf-industry-bars]', '.etfc-validation',
+    '.lookup-bar-strip', '[data-etf-industry-bars]', '.etfc-validation', '.etf2-breadth',
+    '[data-v2-roster]',
   ].join(',');
   const panelSelectors = '[data-etf-panel],[data-v2-panel],[data-signal-panel],[data-etf-allocation-view]';
   const watched = new WeakSet();
@@ -257,12 +260,89 @@
   function reveal(element, restart = false) {
     if (reducedMotion.matches || !element.animate) return;
     if (restart) {
-      transitions.get(element)?.cancel();
-      transitions.set(element, element.animate([{opacity: .55}, {opacity: 1}], {duration: 240, easing: 'ease-out'}));
+      play(element, [{opacity: .55}, {opacity: 1}], 220);
       return;
     }
     element.classList.add('etf-motion-visible');
   }
+
+  function play(element, frames, duration = 180) {
+    if (!element?.animate || reducedMotion.matches) return;
+    transitions.get(element)?.cancel();
+    transitions.set(element, element.animate(frames, {
+      duration, easing: 'cubic-bezier(.2,.72,.25,1)',
+    }));
+  }
+
+  const reorderControls = '[data-etf-sort],[data-etf-filter],[data-etf-direction],'
+    + '[data-etf-disclosure-filter],[data-etf-favorites-filter],[data-etf-compact],'
+    + '[data-etf-change-button],[data-v2-rank],[data-v2-more]';
+  const rowSelector = '[data-etf-row],[data-etf-change],[data-v2-roster] > li';
+  const pendingReorder = new WeakMap();
+
+  function visibleRows(scope) {
+    const rows = [];
+    for (const row of scope.querySelectorAll(rowSelector)) {
+      if (row.closest('[hidden]')) continue;
+      const {top, bottom} = row.getBoundingClientRect();
+      if (bottom <= 0 || top >= window.innerHeight || bottom <= top) continue;
+      rows.push([row, top]);
+      if (rows.length === 12) break;
+    }
+    return rows;
+  }
+
+  function reorder(event) {
+    const control = event.target.closest(reorderControls);
+    if (!control || reducedMotion.matches || (event.type === 'click' && !control.matches('button'))) return;
+    const page = control.closest('.active-etf');
+    if (!page) return;
+    const scope = control.closest('.etf-inline-report,.etf-report,[data-v2-data]') || page;
+    const before = new Map(visibleRows(scope));
+    before.forEach((_, row) => transitions.get(row)?.cancel());
+    cancelAnimationFrame(pendingReorder.get(scope));
+    pendingReorder.set(scope, requestAnimationFrame(() => {
+      if (!scope.isConnected) return;
+      const after = visibleRows(scope);
+      for (const [row, top] of after) {
+        const previous = before.get(row);
+        if (previous === undefined) {
+          play(row, [{opacity: .55}, {opacity: 1}]);
+          continue;
+        }
+        const distance = previous - top;
+        if (Math.abs(distance) < 2) continue;
+        if (Math.abs(distance) > 150) play(row, [{opacity: .55}, {opacity: 1}]);
+        else play(row, [{transform: `translateY(${distance}px)`}, {transform: 'translateY(0)'}], 220);
+      }
+    }));
+  }
+
+  document.addEventListener('click', reorder, true);
+  document.addEventListener('change', reorder, true);
+
+  const lookupControls = '[data-v2-day],[data-v2-heat],[data-v2-date],[data-v2-trend],'
+    + '[data-etf-event-date],[data-etf-event-fund],[data-etf-event-kind],[data-etf-event-strength],'
+    + '[data-etf-plot],[data-etf-series]';
+  function lookupFeedback(event) {
+    const control = event.target.closest(lookupControls);
+    const lookup = control?.closest('[data-v2-data]');
+    if (!lookup || reducedMotion.matches) return;
+    const isChange = control.matches('input,select');
+    if (isChange !== (event.type === 'change')) return;
+    const selector = control.matches('[data-etf-plot],[data-etf-series]') ? '[data-v2-trend]'
+      : control.matches('[data-etf-event-date],[data-etf-event-fund],[data-etf-event-kind],[data-etf-event-strength]')
+        ? '[data-etf-event-list]'
+        : '[data-v2-day-detail],[data-v2-heat-detail],[data-etf-heat-fund][aria-pressed="true"]';
+    requestAnimationFrame(() => {
+      if (!lookup.isConnected) return;
+      lookup.querySelectorAll(selector).forEach(target => {
+        if (!target.closest('[hidden]')) reveal(target, true);
+      });
+    });
+  }
+  document.addEventListener('click', lookupFeedback, true);
+  document.addEventListener('change', lookupFeedback, true);
 
   const chartObserver = new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
@@ -330,7 +410,9 @@
     const details = event.target;
     if (!details.open || !details.matches('.active-etf details')) return;
     const summary = details.querySelector(':scope > summary');
-    if (summary?.matches('.etf-report-index-row') || details.matches('.signal-feature,.signal-inline,.lookup-manager-fund,.lookup-event-more')) {
+    if (summary?.matches('.etf-report-index-row') || details.matches(
+      '.signal-feature,.signal-inline,.lookup-manager-fund,.lookup-event-more,.lookup-disclosure,.etfi-more,.etf-holder-history',
+    )) {
       const body = summary?.nextElementSibling;
       if (body) reveal(body, true);
     }
