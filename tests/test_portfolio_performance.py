@@ -143,3 +143,20 @@ def test_leaderboard_draws_own_earlier_periods_without_mixing_season_returns():
     assert season.count("leaderboard-chart-earlier") == 1 and "2026-10-14" in season
     assert "2026-09-28" not in season and "+12.9%" in season
     assert "名次使用最新有效區間" in season
+
+
+def test_portfolio_chart_summary_distinguishes_older_snapshots_and_reconciled_returns():
+    from portfolio_performance import render_portfolio_history_summary
+
+    august = [(date(2026, 8, 18), 0), (date(2026, 8, 19), 1.25)]
+    november = [(date(2026, 11, 20), 0), (date(2026, 12, 11), 12.87)]
+    snapshots = [{"date": day} for day, _ in august + november] + [{"date": date(2026, 9, 1)}]
+    markup = render_portfolio_history_summary(snapshots, [august, november], november, date(2026, 12, 12))
+    assert "最早已存收盤快照 <strong>2026/08/18</strong>" in markup
+    assert "下方主圖從 2026/11/20 起算" in markup
+    assert "08 月</b><span>已存 2 天 · 可核對 2 天" in markup
+    assert "09 月</b><span>已存 1 天 · 可核對 0 天" in markup
+    assert "10 月</b><span>沒有已存快照" in markup
+    assert markup.count("<polyline") == 1 and "+1.25%" in markup and "+12.87%" not in markup
+    assert not render_portfolio_history_summary(
+        [{"date": day} for day, _ in november], [november], november, date(2026, 12, 12))
