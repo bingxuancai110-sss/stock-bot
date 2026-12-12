@@ -807,7 +807,7 @@ def render_disclosure(audit, target_day, previous_day, *, opened=False):
             f'{latest_label} · {state}</summary><ul>{"".join(lines)}</ul></details>')
 
 
-def render_holding_history(fund, symbol, holdings, predecessors, closes, *, fund_name=""):
+def render_holding_history(fund, symbol, holdings, predecessors, closes, *, fund_name="", show_cost=False):
     snapshots = sorted((s for s in holdings if s.get("unit", "shares") == "shares"
                         and s.get("source") and s.get("rows")), key=lambda s: s["day"])
     item = next((s["rows"][symbol] for s in reversed(snapshots) if symbol in s["rows"]), None)
@@ -881,6 +881,12 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes, *, fund
     headings = ("揭露日期", "異動／張數", "持有張數", "收盤價")
     changed = [row for visible, row in reversed(events) if visible]
     close_day, last_close = next(((p[0], p[2]) for p in reversed(points) if p[2] is not None), ("", None))
+    cost_link = ""
+    if show_cost:
+        from active_etf_intelligence_ui import link
+
+        target = e(link("cost", fund, symbol, back="holding"))
+        cost_link = f'<a class="etfi-history-ledger" data-app-nav="1" href="{target}">查看估算成本帳本 ›</a>'
     return ('<section class="active-etf etf-stock-history" aria-label="個股持股歷程">'
             f'<a class="active-etf-back" data-app-nav="1" href="{e(url(fund, tab="holdings"))}">‹ 返回成分股</a>'
             '<section class="etf-position-history">'
@@ -888,7 +894,7 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes, *, fund
             f' · {e(points[0][0])} ～ {e(points[-1][0])}</p><div class="etf-history-kpis">'
             + metric("最近揭露持有張數", format_value(points[-1][1]) + " 張")
             + metric("收盤價" + (f" · {close_day[5:]}" if close_day else ""), format_value(last_close))
-            + '</div></section><section class="etf-position-history"><h3>持股走勢</h3>'
+            + '</div>' + cost_link + '</section><section class="etf-position-history"><h3>持股走勢</h3>'
             '<p class="etf-caption">藍線 持有張數 · 紅柱 增持 · 綠柱 減持</p>'
             + trend(1, "期末持有張數", "#356ea6") + trend(2, "個股收盤價（元）", "#ae5934")
             + '</section><section class="etf-position-history"><h3>持股異動紀錄</h3>'
@@ -899,21 +905,16 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes, *, fund
               '持股異動可能包含申贖或公司行動。</p></section></section>')
 
 
-def constituent_cost_cell(fund, item, basis, research):
-    from active_etf_intelligence_ui import link
-
+def constituent_cost_cell(item, basis, research):
     ledger = ((research.get("ledgers") or {}).get(item["code"]) or {}).get("current") or {}
     aligned = (research.get("basis") == basis and ledger.get("day") == basis
                and number(ledger.get("shares")) == number(item["shares"]))
     cost = number(ledger.get("average")) if aligned else None
     coverage = number(ledger.get("coverage")) if aligned else None
     priced = cost is not None and cost > 0 and coverage is not None and 0 < coverage <= 100
-    amount = f"{format_value(cost)} 元" if priced else "—"
+    amount = format_value(cost) if priced else "—"
     caption = f"覆蓋 {coverage:.1f}%" if priced else "成本未知" if aligned else "待同步"
-    target = e(link("cost", fund, item["code"], back="holdings"))
-    label = f'{item["name"]}估算成本帳本'
-    return (f'<td class="etfi-constituent-cost"><a data-app-nav="1" data-haptic="none" href="{target}"'
-            f' aria-label="{e(label)}"><strong>{amount}</strong><small>{caption} <span aria-hidden="true">›</span></small></a></td>')
+    return f'<td class="etfi-constituent-cost"><strong>{amount}</strong><small>{caption}</small></td>'
 
 
 def render_detail(code, data, holdings, distributions, today, industry=None, *,
@@ -1008,22 +1009,23 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
         for item in holdings_rows:
             lots = format_value(item["shares"] / quantity_scale, 3).rstrip("0").rstrip(".")
             weight = item["weight"]
-            history_action = '<td class="etf-cost" aria-label="持有成本尚未提供">—</td>'
             name = e(item["name"])
+            symbol = e(item.get("display_code", item["code"]))
+            label = f"{name}<small>{symbol}</small>"
+            row_attr = ""
+            cost_cell = '<td class="etf-cost" aria-label="持有成本尚未提供">—</td>'
             if history_enabled:
                 href = url(code, tab="holdings", holding=item["code"])
-                record = (f'<a class="etf-holding-history-link" data-app-nav="1" href="{e(href)}" '
-                          f'aria-label="{name}持股紀錄">紀錄 ›</a>')
-                if show_cost:
-                    name += record
-                    history_action = constituent_cost_cell(code, item, current["day"], research or {})
-                else:
-                    history_action = f"<td>{record}</td>"
+                row_attr = ' class="etf-holding-row"'
+                label = (f'{name}<small>{symbol} <span aria-hidden="true">›</span></small>'
+                         f'<a class="etf-holding-row-link" data-app-nav="1" href="{e(href)}" '
+                         f'aria-label="{name} {symbol} 持股紀錄"></a>')
+                cost_cell = constituent_cost_cell(item, current["day"], research or {}) if show_cost else ""
             rows.append(
-                f'<tr><th scope="row">{name}<small>{e(item.get("display_code", item["code"]))}</small></th><td>{lots}</td>'
+                f'<tr{row_attr}><th scope="row">{label}</th><td>{lots}</td>'
                 f'<td class="etf-weight"><b>{weight:.2f}%</b>'
                 f'<span class="etf-weight-track" aria-hidden="true"><i style="width:{min(weight, 100):.2f}%"></i></span></td>'
-                f'{history_action}</tr>'
+                f'{cost_cell}</tr>'
             )
         history_html = ""
         if history_enabled:
@@ -1033,16 +1035,24 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
                 links = "".join(f'<li><a data-app-nav="1" href="{e(url(code, tab="holdings", holding=symbol))}">'
                                 f'{e(item["name"])} {e(symbol)}</a></li>' for symbol, item in sorted(former.items()))
                 history_html += f'<details class="etf-former-holdings"><summary>查看曾持有的個股</summary><ul>{links}</ul></details>'
-        cost_note = ('<p class="etf-caption etfi-cost-note">估算成本以元／股顯示。覆蓋率是已估成本股數占目前持股的比例。</p>'
+        cost_note = ('<p class="etf-caption etfi-cost-note">覆蓋率是目前持股中能估算成本的比例。成本只計入這部分。</p>'
                      if show_cost else "")
+        headings = ("標的" if bonded else "成分股", quantity_title, "權重")
+        layout = ""
+        if show_cost:
+            headings += ("估算成本",)
+            layout = " etf-holdings-with-cost"
+        elif bonded:
+            headings += ("持有成本",)
+        else:
+            layout = " etf-holdings-with-history"
         panel("holdings",
               f'<section class="etf-composition"><div class="etf-section-heading"><div><h3>{position_title}配置</h3>'
               f'<p>投信揭露 <time datetime="{e(current["day"])}">{e(current["day"])}</time></p></div>'
               f'<a href="{e(current["source"])}">{holdings_source_label(current["source"])} ↗</a></div>{controls}{chart_html}</section>'
               f'<div class="etf-section-heading etf-holdings-heading"><h3>{position_title}明細</h3><span>{len(rows)} 檔</span></div>'
-              + cost_note + '<div class="etf-holdings-table">' + table(
-                  ("標的" if bonded else "成分股", quantity_title, "權重",
-                   "估算成本" if show_cost else "持股紀錄" if history_enabled else "持有成本"), rows)
+              + cost_note + f'<div class="etf-holdings-table{layout}">' + table(
+                  headings, rows, last_note="元／股" if show_cost else None)
               + '</div>' + history_html)
     else:
         source = issuer_url(code, p.get("name") or "")

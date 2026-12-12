@@ -207,8 +207,8 @@ def test_anomaly_notice_is_opt_in_and_deduplicates_revisions():
     assert len(params[1]) == 14
 
 
-def test_detail_shows_same_disclosure_cost_and_links_to_stock_ledger():
-    from active_etf_tracker import render_detail
+def test_detail_shows_same_disclosure_cost_and_links_to_holding_history():
+    from active_etf_tracker import render_detail, render_holding_history
 
     code, day = "00981A", market_day(1)
     product = {"kind": "台股", "name": "測試 ETF"}
@@ -220,14 +220,16 @@ def test_detail_shows_same_disclosure_cost_and_links_to_stock_ledger():
     page = render_detail(*props, initial_tab="holdings", research=research)
     assert "主要持股" not in page and page.count("經理人情報") == 1
     assert all(f"research={tab}" in page for tab in ("dna", "anomaly", "forecast"))
-    assert "100.12 元" in page and "覆蓋 5.9%" in page
-    assert "research=cost&amp;fund=00981A&amp;symbol=2330&amp;back=holdings" in page
-    assert "holding=2330" in page
+    assert "<strong>100.12</strong>" in page and "覆蓋 5.9%" in page and "元／股" in page
+    assert 'class="etf-holding-row-link"' in page and "holding=2330" in page
+    assert "紀錄 ›" not in page and "research=cost" not in page
+    history = render_holding_history(code, "2330", holdings, {}, {}, show_cost=True)
+    assert "research=cost&amp;fund=00981A&amp;symbol=2330&amp;back=holding" in history
     assert "成本未知" in render_detail(*props, research={"basis": day, "ledgers": {
         "2330": {"current": {**ledger, "average": None, "coverage": 0}}}})
-    assert "100.12 元" not in render_detail(*props, research={"basis": market_day(0), "ledgers": research["ledgers"]})
+    assert "<strong>100.12</strong>" not in render_detail(*props, research={"basis": market_day(0), "ledgers": research["ledgers"]})
     unknown = render_detail(*props, research={"basis": day, "ledgers": {"2330": {"current": {**ledger, "shares": 9000}}}})
-    assert "100.12 元" not in unknown and "待同步" in unknown
+    assert "<strong>100.12</strong>" not in unknown and "待同步" in unknown
 
 
 def test_bootstrap_uses_latest_persisted_holdings_once_without_trading_day_guard():

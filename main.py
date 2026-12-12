@@ -28884,7 +28884,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-intelligence-2">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-intelligence-3">
 <script defer src="/static/active-etf.js?v=13"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=4"></script>
 <script defer src="/static/active-etf-dashboard.js?v=2"></script>
@@ -42989,6 +42989,8 @@ def web_active_etf(uid):
             back_url = "/web/active-etf?" + urlencode({"view": "lookup", "q": symbol})
         elif back == "holdings" and fund:
             back_url = "/web/active-etf?" + urlencode({"code": fund, "tab": "holdings"})
+        elif back == "holding" and fund and symbol:
+            back_url = "/web/active-etf?" + urlencode({"code": fund, "tab": "holdings", "holding": symbol})
         else:
             back_url = default_back
         alerts = None
@@ -43075,7 +43077,8 @@ def web_active_etf(uid):
                 if quote.get("close_is_final") is True and quote.get("close"):
                     stock_closes[str(quote.get("close_date"))[:10]] = quote["close"]
         body = render_holding_history(code, holding_symbol, holdings, predecessors, stock_closes,
-                                      fund_name=data["products"][code]["name"])
+                                      fund_name=data["products"][code]["name"],
+                                      show_cost=data["products"][code].get("kind") == "台股")
     elif code:
         fund = data["products"][code]
         from etf_issuer_holdings import has_reader
@@ -43145,11 +43148,11 @@ def web_active_etf(uid):
     body += """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
-  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-intelligence-2') return;
+  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-intelligence-3') return;
   const target = new URL(location.href);
-  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '20') return;
+  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '21') return;
   target.searchParams.delete('fragment');
-  target.searchParams.set('etf_ui', '20');
+  target.searchParams.set('etf_ui', '21');
   location.replace(target.href);
 })();
 </script>"""
