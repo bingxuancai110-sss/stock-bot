@@ -487,9 +487,10 @@
     const sweep = (1 - progress) * 2 * Math.PI;
     const length = blend(radius * 2 * Math.PI, barBox.width);
     const midpointX = blend(ringBox.left + outer, barBox.left + barBox.width / 2);
-    const midpointY = blend(
-      ringBox.top + outer - radius,
-      stickyTop + barBox.top - strip.getBoundingClientRect().top + barBox.height / 2,
+    const destinationY = stickyTop + barBox.top - strip.getBoundingClientRect().top + barBox.height / 2;
+    const midpointY = Math.max(
+      blend(ringBox.top + outer - radius, destinationY),
+      stickyTop + thickness / 2 + 4,
     );
     const curveRadius = length / sweep;
     function point(fraction, side) {
