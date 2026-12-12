@@ -8108,7 +8108,7 @@ def build_monthly_review_payload(user_id, month_key, logs=None, realized_trades=
                  if (item.get("date") or date.min) < start]
     calculation_points = (preceding[-1:] + in_month) if in_month else []
     portfolio_curve = portfolio_return_curve(user_id, calculation_points)
-    market_curve = taiex_series(calculation_points)
+    market_curve = taiex_series(calculation_points, since=portfolio_curve[0][0] if portfolio_curve else None)
     portfolio_pct = portfolio_curve[-1][1] if len(portfolio_curve) >= 2 else None
     market_pct = market_curve[-1][1] if len(market_curve) >= 2 else None
     last_snapshot = in_month[-1] if in_month else None
@@ -8480,6 +8480,7 @@ def save_portfolio_snapshot(user_id, total_value, total_cost, taiex_close):
         )
         conn.commit()
         cursor.close()
+        _clear_portfolio_trend_html_cache(user_id)
         return True
     except Exception as e:
         conn.rollback()
@@ -8618,59 +8619,128 @@ def get_realized_by_date(user_id, start_date):
 
 
 def compute_twr(snaps, since=None, realized=None):
-    """股票部位收盤快照的時間加權估算，假設資金在區間末進出。
-
-    買進金額由持股成本變動加回已售持股成本推得。賣出手續費與稅
-    留在投資損益內，因此扣除的資金流使用賣出淨收入。
-    """
+    """Chain the latest verified return interval, with cash flow at interval end."""
     if realized is None:
         return []
-    pts = [s for s in snaps if s.get("value") is not None
-           and (since is None or s["date"] >= since)]
-    if len(pts) < 2 or not pts[0]["value"] > 0:
-        return []
-
+    pts = [point for point in snaps if since is None or point["date"] >= since]
     sales = iter(sorted(realized.items()))
     sale = next(sales, None)
     cumulative = 1.0
-    curve = [(pts[0]["date"], 0.0)]
-    for prev, cur in zip(pts, pts[1:]):
+    curve = []
+    previous = None
+    for current in pts:
+        day, value, cost = current["date"], current.get("value"), current.get("cost")
         sold_cost = net_proceeds = 0.0
-        while sale is not None and sale[0] <= cur["date"]:
-            day, (cost, proceeds) = sale
-            if day > prev["date"]:
-                if cost is None or proceeds is None:
-                    return []
-                sold_cost += cost
-                net_proceeds += proceeds
+        complete = True
+        while sale is not None and sale[0] <= day:
+            sale_day, (sale_cost, proceeds) = sale
+            if previous and sale_day > previous["date"]:
+                if sale_cost is None or proceeds is None:
+                    complete = False
+                else:
+                    sold_cost += sale_cost
+                    net_proceeds += proceeds
             sale = next(sales, None)
-        if prev.get("cost") is None or cur.get("cost") is None or prev["value"] <= 0:
-            return []
-        bought = cur["cost"] - prev["cost"] + sold_cost
-        # 允許舊有浮點金額的微小誤差。成本下降卻沒有相符賣出，
-        # 可能是庫存修正，不能視為投入負金額後繼續計算。
-        tolerance = max(0.01, max(abs(cur["cost"]), abs(prev["cost"]), sold_cost) * 2e-7)
-        if not math.isfinite(bought) or bought < -tolerance:
-            return []
-        flow = max(0.0, bought) - net_proceeds
-        factor = (cur["value"] - flow) / prev["value"]
-        if not math.isfinite(factor) or factor <= 0:
-            return []
-        cumulative *= factor
-        if not math.isfinite(cumulative):
-            return []
-        curve.append((cur["date"], (cumulative - 1.0) * 100))
+        if (current.get("performance_break") or value is None or cost is None
+                or not math.isfinite(value) or not math.isfinite(cost) or value <= 0):
+            previous, curve, cumulative = None, [], 1.0
+            continue
+        factor = None
+        if previous and complete:
+            bought = cost - previous["cost"] + sold_cost
+            tolerance = max(.01, max(abs(cost), abs(previous["cost"]), sold_cost) * 2e-7)
+            if math.isfinite(bought) and bought >= -tolerance:
+                flow = max(0.0, bought) - net_proceeds
+                factor = (value - flow) / previous["value"]
+        if factor is None or not math.isfinite(factor) or factor <= 0 or not math.isfinite(cumulative * factor):
+            cumulative, curve = 1.0, [(day, 0.0)]
+        else:
+            cumulative *= factor
+            curve.append((day, (cumulative - 1.0) * 100))
+        previous = current
     return curve
 
 
-def portfolio_return_curve(user_id, snapshots, since=None):
+def _portfolio_performance_actions(user_id, start, end):
+    """Load approved historical share corrections and overlapping holding changes."""
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT code, ex_date, (applied_at AT TIME ZONE 'Asia/Taipei')::date,
+                       shares_before, shares_after, cost_before, cost_after
+                FROM exright_manual_adjustments
+                WHERE user_id = %s AND ex_date <= %s
+                  AND (applied_at AT TIME ZONE 'Asia/Taipei')::date >= %s
+                ORDER BY ex_date, applied_at
+            """, (str(user_id).strip(), end, start))
+            actions = cur.fetchall()
+            trades = {}
+            if actions:
+                cur.execute("""
+                    SELECT code, trade_date FROM position_change_logs
+                    WHERE user_id = %s AND code = ANY(%s) AND trade_date BETWEEN %s AND %s
+                      AND source IS DISTINCT FROM 'exright'
+                """, (str(user_id).strip(), sorted({row[0] for row in actions}),
+                      min(row[1] for row in actions), max(row[2] for row in actions)))
+                for code, day in cur.fetchall():
+                    trades.setdefault(code, set()).add(day)
+            return actions, trades
+    finally:
+        release_db_connection(conn)
+
+
+def _portfolio_official_closes(symbol, days, *, refresh=False):
+    from portfolio_performance import fetch_twse_stock_month
+
+    remaining = set(days)
+    closes = {}
+    archives = _etf_lookup_market([day.isoformat() for day in days], {symbol}).get(symbol, {})
+    for day in days:
+        row = archives.get(day.isoformat())
+        if row and len(row) > 1 and row[1] and row[1] > 0:
+            closes[day] = float(row[1])
+            remaining.discard(day)
+    for month in sorted({day.replace(day=1) for day in remaining}):
+        key = f"portfolio:official-close:{symbol}:{month.isoformat()}"
+        saved = _load_shared_data_snapshot(key, max_age_seconds=30 * 86400) or {}
+        payload = saved.get("payload") or {}
+        if not payload and refresh:
+            try:
+                payload = fetch_twse_stock_month(symbol, month)
+                if payload:
+                    _save_shared_data_snapshot(key, payload, data_date=month,
+                                               source_meta={"source": "TWSE STOCK_DAY"})
+            except (requests.RequestException, ValueError) as exc:
+                print(f"組合歷史收盤暫未取得：{type(exc).__name__}", flush=True)
+        for day in remaining:
+            close = payload.get(day.isoformat())
+            if close is not None and close > 0:
+                closes[day] = float(close)
+    return closes
+
+
+def portfolio_return_curve(user_id, snapshots, since=None, *, refresh_prices=False):
+    from portfolio_performance import repair_valuations
+
     if len(snapshots) < 2:
         return []
-    start = snapshots[0]["date"]
-    if since is not None:
-        start = max(start, since)
+    start = max(snapshots[0]["date"], since) if since is not None else snapshots[0]["date"]
+    try:
+        actions, trades = _portfolio_performance_actions(user_id, start, snapshots[-1]["date"])
+        normalized, repaired, missing = repair_valuations(
+            snapshots, actions, trades,
+            lambda symbol, days: _portfolio_official_closes(symbol, days, refresh=refresh_prices),
+        )
+    except Exception as exc:
+        print(f"組合歷史校正暫緩：{type(exc).__name__}", flush=True)
+        return []
     sales = get_realized_by_date(user_id, start)
-    return compute_twr(snapshots, since=since, realized=sales)
+    curve = compute_twr(normalized, since=since, realized=sales)
+    if refresh_prices and (actions or (curve and curve[0][0] > start)):
+        print(f"組合績效校正：除權紀錄 {len(actions)} 筆、重估 {repaired} 日、缺證據 {missing} 日、可比點 {len(curve)}",
+              flush=True)
+    return curve
 
 
 def taiex_series(snaps, since=None):
@@ -9194,9 +9264,9 @@ def _load_persisted_leaderboard_page(allow_stale=False):
     if not allow_stale and not _leaderboard_snapshot_valid(shared):
         return None
     source_meta = shared.get("source_meta") or {}
-    # 舊版報酬未扣賣出費稅。由既有背景更新重新產生本版榜單。
+    # 舊快照可能混用除權前後股數與價格，由背景更新重算。
     schema_version = source_meta.get("schema_version")
-    if schema_version not in (7, "7"):
+    if schema_version not in (8, "8"):
         return None
     payload = shared.get("payload") or {}
     boards = payload.get("boards") if isinstance(payload, dict) else None
@@ -9265,7 +9335,7 @@ def _save_persisted_leaderboard_page(value, data_date=None):
         {"boards": boards,
          "graph": {"series_map": series_map, "market": market}},
         data_date=data_date,
-        source_meta={"source": "leaderboard_build", "schema_version": 7,
+        source_meta={"source": "leaderboard_build", "schema_version": 8,
                      "top_n": 100, "days": 365, "member_count": len(boards.get("waiting", [])) +
                      len(boards.get("long", []))},
     )
@@ -9863,7 +9933,7 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
     now = time.time()
     with _leaderboard_cache_lock:
         cached = _leaderboard_cache.get(cache_key)
-        if cached and now - cached["at"] < LEADERBOARD_CACHE_SECONDS:
+        if not force_rebuild and cached and now - cached["at"] < LEADERBOARD_CACHE_SECONDS:
             print("⏱️ 排行榜計算：記憶體快取 %.0fms" %
                   ((time.monotonic() - build_started) * 1000))
             return cached["value"]
@@ -9950,10 +10020,10 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
     rows, series_map, market = [], {}, []
     for uid, nick, joined, show in members:
         snaps = get_portfolio_snapshots(uid, days=days)
-        curve = portfolio_return_curve(uid, snaps, since=joined)
-        mk = taiex_series(snaps, since=joined)
-        if not market and mk:
-            market = mk
+        curve = portfolio_return_curve(uid, snaps, since=joined, refresh_prices=True)
+        mk = taiex_series(snaps, since=curve[0][0]) if len(curve) >= 2 else []
+        if not market:
+            market = taiex_series(snaps)
 
         member_positions = positions_map.get(str(uid), [])
         etf_holdings = sum(1 for position in member_positions
@@ -36829,11 +36899,14 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     if len(pts) < 2:
         return '<div class="empty">資料還在累積中，至少需要 2 天以上的快照才能畫出走勢。</div>'
 
+    first_snapshot = pts[0]["date"]
     by_date = dict(return_curve or [])
     pts = [point for point in pts if point["date"] in by_date]
     if len(pts) < 2:
         return '<div class="empty">收盤快照或交易紀錄不足，暫時無法確認組合報酬。</div>'
     port_series = [by_date[point["date"]] for point in pts]
+    coverage_note = (f'<p class="portfolio-trend-coverage">較早區間無法核對，績效從 {pts[0]["date"]} 起重新累積。</p>'
+                     if pts[0]["date"] > first_snapshot else "")
 
     raw_data = []
     for i, p in enumerate(pts):
@@ -37252,6 +37325,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     return f'''<section class="portfolio-trend-card" id="portfolio-trend">
 {css}
   <div class="portfolio-trend-header"><div class="portfolio-trend-title"><h2>組合走勢</h2><p>股票部位報酬估算・相對大盤</p></div><div class="portfolio-trend-status">TWR</div></div>
+  {coverage_note}
   {radios}
   <div class="portfolio-trend-tabs" role="tablist" aria-label="績效期間"><label class="portfolio-trend-tab" for="trend-period-1w">1 週</label><label class="portfolio-trend-tab" for="trend-period-1m">1 個月</label><label class="portfolio-trend-tab" for="trend-period-3m">3 個月</label><label class="portfolio-trend-tab" for="trend-period-1y">1 年</label><label class="portfolio-trend-tab" for="trend-period-all">全部</label></div>
   <input class="trend-benchmark-toggle" type="checkbox" id="trend-benchmark" {checked}>
@@ -49177,7 +49251,7 @@ def _check_market_freshness(now):
                     SELECT NOT EXISTS (SELECT 1 FROM leaderboard_members), (
                         SELECT s.computed_at FROM shared_data_snapshots AS s
                         WHERE s.snapshot_key = 'leaderboard_page' AND s.data_date = %s
-                          AND s.source_meta->>'schema_version' = '7'
+                          AND s.source_meta->>'schema_version' = '8'
                           AND jsonb_typeof(s.payload->'boards') = 'object'
                           AND jsonb_typeof(s.payload->'graph') = 'object'
                           AND NOT EXISTS (
@@ -49219,10 +49293,24 @@ def _run_market_monitor():
     return status
 
 
+_leaderboard_performance_checked = False
+
+
+def _check_leaderboard_performance_refresh():
+    global _leaderboard_performance_checked
+    if _leaderboard_performance_checked:
+        return
+    if _load_persisted_leaderboard_page(allow_stale=True):
+        _leaderboard_performance_checked = True
+    elif _background_work_memory_safe(reserve_mb=100):
+        _maybe_refresh_leaderboard_background()
+
+
 def _market_monitor_tick():
     interval = 300
     try:
         now = taiwan_now()
+        _check_leaderboard_performance_refresh()
         _queue_industry_close_retry(now)
         try:
             _queue_active_etf_market_sync(now)
