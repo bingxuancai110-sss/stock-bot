@@ -522,11 +522,14 @@ html body#stockbot-app #app-page-content #leaderboard-page > :is(.leaderboard-hi
 #leaderboard-page .lb-return { display:grid;justify-items:end;gap:3px; }
 #leaderboard-page .lb-return > strong { white-space:nowrap!important; }
 #leaderboard-page .lb-return .lb-relative { justify-content:flex-end; }
-#leaderboard-page .lb-chart-comparison {
-  display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:6px 10px;
-  padding:12px 0 0;margin:12px 0 0;border-top:1px solid var(--lb-line);
-  color:var(--lb-muted);font-size:12px;font-variant-numeric:tabular-nums;
-}
 @media(max-width:540px){
   #leaderboard-page .lb-return .lb-relative > span { flex-basis:100%; }
 }
+
+#app-page-content #leaderboard-page .lb-peer-chart > summary {
+  display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;
+  padding:8px 2px;list-style:none;cursor:pointer;font-size:14px;font-weight:700;
+  color:var(--lb-accent);border-top:1px solid var(--lb-line);
+}
+#leaderboard-page .lb-peer-chart > summary::-webkit-details-marker { display:none; }
+#leaderboard-page .lb-peer-chart[open] > summary .lb-chevron { transform:rotate(45deg); }
