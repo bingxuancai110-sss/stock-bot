@@ -299,7 +299,7 @@
     });
   }
   function chartPoints(svg) {
-    if (svg.matches('.portfolio-trend-svg')) return Array.from(svg.querySelectorAll('.trend-hit-point')).map(function (point) { return { x: Number(point.getAttribute('cx')), y: Number(point.getAttribute('cy')), label: point.dataset.date, text: '組合 ' + point.dataset.port + ' · 加權 ' + point.dataset.market + ' · 相對 ' + point.dataset.excess, node: point }; });
+    if (svg.matches('.portfolio-trend-svg')) return Array.from(svg.querySelectorAll('.trend-hit-point')).map(function (point) { return { x: Number(point.getAttribute('cx')), y: Number(point.getAttribute('cy')), label: point.dataset.date, text: '組合 ' + point.dataset.port + ' · 加權 ' + point.dataset.market, node: point }; });
     var output = []; each(svg, '[data-ui-points]', function (path) { if (path.style.display === 'none') return; try { JSON.parse(path.dataset.uiPoints).forEach(function (p) { output.push({ x: p.x, y: p.y, label: p.date, text: p.name + ' ' + (p.value >= 0 ? '+' : '') + Number(p.value).toFixed(2) + '%', node: path }); }); } catch (_) {} }); return output;
   }
   function bindPortfolioPinch(svg,host,clear){
@@ -395,7 +395,7 @@
     var pointObserver=new MutationObserver(function(records){
       if(records.some(function(r){return r.type==='childList'||(r.target.matches&&r.target.matches('.trend-hit-point,[data-ui-points]'));}))cachedPoints=null;
     });
-    pointObserver.observe(svg,{subtree:true,childList:true,attributes:true,attributeFilter:['style','data-ui-points','cx','cy','data-date','data-port','data-market','data-excess']});
+    pointObserver.observe(svg,{subtree:true,childList:true,attributes:true,attributeFilter:['style','data-ui-points','cx','cy','data-date','data-port','data-market']});
     function clear() {
       values.hidden=true;guide.style.display=dot.style.display='none';shownGroup=null;
       if(activePoint){activePoint.classList.remove('ui-chart-point-active');activePoint=null;}

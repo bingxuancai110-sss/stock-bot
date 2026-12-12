@@ -28976,7 +28976,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=20261206-10">
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
-<script defer src="/static/ui-feedback.js?v=20261206-3"></script>
+<script defer src="/static/ui-feedback.js?v=20261212-1"></script>
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=5">
 <script defer src="/static/active-etf-nav.js?v=6"></script>
@@ -28988,7 +28988,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/active-etf-lookup-v2.js?v=5"></script>
 <script defer src="/static/active-etf-dashboard.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
-<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-5">
+<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-6">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
@@ -36975,27 +36975,6 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
         d = parse_date(v)
         return d.strftime("%Y/%m/%d") if d else str(v)
 
-    def perf_class(v):
-        """台股習慣：正報酬紅、負報酬綠；數值越大，視覺強度越高。"""
-        if v is None:
-            return "neutral"
-        try:
-            n = float(v)
-        except Exception:
-            return "neutral"
-        a = abs(n)
-        level = 1 if a >= 0.01 else 0
-        if a >= 5:
-            level = 4
-        elif a >= 2:
-            level = 3
-        elif a >= 0.5:
-            level = 2
-        elif a >= 0.01:
-            level = 1
-        direction = "up" if n > 0 else ("down" if n < 0 else "flat")
-        return f"{direction} intensity-{level}"
-
     panels = []
     for key in period_order:
         rows = period_rows(key)
@@ -37045,7 +37024,6 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
         session_span = max(1, norm[-1]["session"] - session_start)
         def x(i): return ML + (norm[i]["session"] - session_start) / session_span * PW
         def y(v): return MT + (1 - (v - lo) / max(1e-9, hi - lo)) * PH
-        zero = y(0)
 
         grid = []
         gv = lo
@@ -37069,29 +37047,9 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
                 if v is None:
                     started = False
                     continue
-                if i and r["segment"] != norm[i - 1]["segment"]:
-                    started = False
                 out.append(("L" if started else "M") + f" {x(i):.1f},{y(v):.1f}")
                 started = True
             return " ".join(out)
-
-        gap_positions = [i for i in range(1, len(norm)) if norm[i]["segment"] != norm[i - 1]["segment"]]
-
-        def gap_path(k):
-            return " ".join(
-                f"M {x(i - 1):.1f},{y(norm[i - 1][k]):.1f} H {x(i):.1f}"
-                for i in gap_positions
-                if norm[i - 1][k] is not None and norm[i][k] is not None
-            )
-
-        area_paths = []
-        offset = 0
-        for group in groups:
-            end = offset + len(group) - 1
-            points = "".join(f" L {x(i):.1f},{y(norm[i]['port']):.1f}" for i in range(offset, end + 1))
-            area_paths.append(f"M {x(offset):.1f},{zero:.1f}{points} L {x(end):.1f},{zero:.1f} Z")
-            offset = end + 1
-        area = " ".join(area_paths)
 
         label_count = 5 if len(norm) > 20 else min(5, len(norm))
         idxs = sorted(set(round(i * (len(norm) - 1) / max(1, label_count - 1)) for i in range(label_count)))
@@ -37103,102 +37061,25 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
 
 
         point_circles = []
-        tooltips = []
-
-        def point_state_for(excess):
-            if excess is None or abs(float(excess)) < 0.50:
-                return "neutral"
-            a = abs(float(excess))
-            level = 1 if a < 1.5 else (2 if a < 3 else (3 if a < 5 else 4))
-            return ("up" if excess > 0 else "down") + f" intensity-{level}"
-
         for i, r in enumerate(norm):
-            market = r.get("taiex")
-            excess = r["port"] - market if market is not None else None
-            state = point_state_for(excess)
-
-            # IMPORTANT: both visible and touch circles use the exact same x()/y()
-            # as path_for("port"). The large transparent circle is the touch target;
-            # because it lives inside the SVG, there is no CSS-to-SVG coordinate drift.
             px, py = x(i), y(r["port"])
-            # 可視圓點只負責呈現；真正的點擊區改用 HTML button 疊在 SVG 上。
-            # iOS Safari 對「SVG 透明 circle + 橫向 scroll」的觸控事件容易被 scroll 手勢吃掉，
-            # HTML button 會穩定很多，而且可以讓每個交易日各自有獨立 44px 觸控區。
-            # Safari 直接從首頁載入時，不再依賴「片段 script 是否成功初始化」。
-            # 可視圓點本身帶資料，外加一個 13px 的透明 SVG hit circle；拖曳由瀏覽器原生處理，
-            # 只有真正 click 才會呼叫全域 openPortfolioTrendPoint。
             date_txt = fmt_date_full(r["date"])
-            market_txt = fmt_pct(market) if market is not None else "資料暫缺"
-            excess_txt = fmt_pct(excess) if excess is not None else "—"
-            verdict = "▲ 累計跑贏大盤" if excess is not None and excess > 0.05 else ("▼ 累計跑輸大盤" if excess is not None and excess < -0.05 else "● 累計與大盤接近")
-            verdict_class = "up" if excess is not None and excess > 0.05 else ("down" if excess is not None and excess < -0.05 else "neutral")
-            label_txt = html.escape(date_txt + " " + verdict, quote=True)
             attrs = (
                 f'data-index="{i}" data-date="{html.escape(date_txt, quote=True)}" '
-                f'data-port="{html.escape(fmt_pct(r["port"]), quote=True)}" data-market="{html.escape(market_txt, quote=True)}" '
-                f'data-excess="{html.escape(excess_txt, quote=True)}" data-verdict="{html.escape(verdict, quote=True)}" data-state="{verdict_class}"'
+                f'data-port="{fmt_pct(r["port"])}" data-market="{fmt_pct(r["taiex"])}"'
             )
             point_circles.append(
-                f'<circle class="trend-hit-point" {attrs} cx="{px:.1f}" cy="{py:.1f}" r="13" fill="transparent" stroke="transparent" pointer-events="all" tabindex="0" role="button" aria-label="{label_txt}" onclick="window.openPortfolioTrendPoint(this)"></circle>'
-                f'<circle class="port-point {state}" {attrs} cx="{px:.1f}" cy="{py:.1f}" r="8" pointer-events="none"><title>{html.escape(date_txt)}</title></circle>'
-                f'<circle class="port-point-core {state}" data-index="{i}" cx="{px:.1f}" cy="{py:.1f}" r="3" pointer-events="none"/>'
+                f'<circle class="trend-hit-point" {attrs} cx="{px:.1f}" cy="{py:.1f}" r="13" fill="transparent" stroke="transparent" pointer-events="all" tabindex="0" role="button" aria-label="{html.escape(date_txt, quote=True)}" onclick="window.openPortfolioTrendPoint(this)"></circle>'
+                f'<circle class="port-point neutral" cx="{px:.1f}" cy="{py:.1f}" r="6" data-index="{i}" pointer-events="none"/>'
             )
-
-            if excess is not None and excess > 0.05:
-                verdict = "▲ 累計跑贏大盤"
-                verdict_class = "up"
-            elif excess is not None and excess < -0.05:
-                verdict = "▼ 累計跑輸大盤"
-                verdict_class = "down"
-            else:
-                verdict = "● 累計與大盤接近"
-                verdict_class = "neutral"
-
-            tooltips.append(
-                f'<div class="trend-point-tooltip-data" data-index="{i}" data-state="{verdict_class}" '
-                f'data-date="{html.escape(fmt_date_full(r["date"]))}" data-port="{html.escape(fmt_pct(r["port"]))}" '
-                f'data-market="{html.escape(fmt_pct(market) if market is not None else "資料暫缺")}" '
-                f'data-excess="{html.escape(fmt_pct(excess) if excess is not None else "—")}" '
-                f'data-verdict="{html.escape(verdict)}"></div>'
-            )
-
-        chart_data = html.escape(json.dumps(norm, ensure_ascii=False), quote=True)
-        chart_config = html.escape(json.dumps({
-            "W": W, "H": H, "ML": ML, "MR": MR, "MT": MT, "MB": MB, "lo": lo, "hi": hi
-        }, ensure_ascii=False), quote=True)
-
-        endpoint_labels = []
-        last_i = len(norm) - 1
-        last_port = norm[last_i]["port"]
-        # 加權指數有時比組合快照晚／早一個交易日回來；標示最後一筆有效大盤資料，
-        # 不把舊值假裝成最新交易日，也不因最後一天缺值而整條線看似消失。
-        last_market_i = next((j for j in range(last_i, -1, -1) if norm[j].get("taiex") is not None), None)
-        last_market = norm[last_market_i]["taiex"] if last_market_i is not None else None
-        market_path = path_for("taiex")
-        ey = max(MT + 5, y(last_port) - 23)
-        # 最新數值放在圖表下方的摘要卡，不覆蓋折線；避免兩個終點標籤重疊遮住走勢。
-        # 保留終點圓點，使用者仍可點擊各資料點查看當日數據。
-        endpoint_labels = []
-        market_endpoint_marker = ""
-        if last_market_i is not None and last_market is not None:
-            market_x = x(last_market_i)
-            market_y = y(last_market)
-            market_endpoint_marker = f'<circle class="market-layer market-endpoint-marker" cx="{market_x:.1f}" cy="{market_y:.1f}" r="7"/>'
-            # 不在折線區疊加「大盤」文字標籤，最新值已在圖表下方摘要區顯示。
-            # 這可避免組合線與大盤線靠近時被標籤遮擋。
 
         svg = (
-            f'<svg class="portfolio-trend-svg" viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img" aria-label="{period_labels[key]}組合與加權指數績效圖">'
-            f'<defs><linearGradient id="trend-area-{key}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#8b6934" stop-opacity=".18"/><stop offset="100%" stop-color="#8b6934" stop-opacity="0"/></linearGradient></defs>'
+            f'<svg class="portfolio-trend-svg" viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img" aria-label="{period_labels[key]}組合報酬與加權指數比較圖">'
             f'{"".join(grid)}'
-            f'<path class="port-area" d="{area}" fill="url(#trend-area-{key})"/>'
             f'<path class="port-line" d="{path_for("port")}"/>'
-            f'<path class="port-line trend-gap" d="{gap_path("port")}"/>'
-            f'<path class="market-layer market-line trend-gap" d="{gap_path("taiex")}"/>'
-            f'<path class="market-layer market-line-halo" d="{market_path}"/>'
-            f'<path class="market-layer market-line" d="{market_path}"/>'
-            f'{market_endpoint_marker}'
-            f'<line class="trend-crosshair" x1="{ML}" x2="{ML}" y1="{MT}" y2="{H-MB}"/>' f'{"".join(point_circles)}{"".join(endpoint_labels)}{"".join(dates)}</svg>'
+            f'<path class="market-layer market-line" d="{path_for("taiex")}"/>'
+            f'<line class="trend-crosshair" x1="{ML}" x2="{ML}" y1="{MT}" y2="{H-MB}"/>'
+            f'{"".join(point_circles)}{"".join(dates)}</svg>'
         )
         chart_style = ("width:100%;height:clamp(220px,60vw,370px)" if fit_history
                        else f"width:{W}px;height:{H}px;min-width:{W}px")
@@ -37206,18 +37087,13 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
 
         latest = norm[-1]
         market_latest = latest["taiex"]
-        excess = latest["port"] - market_latest if market_latest is not None else None
-        segment_note = ('<p class="portfolio-trend-segment-note">虛線是資料缺口，累計只計入可核對的區段</p>'
-                        if len(groups) > 1 else "")
         panels.append(
             f'''<section class="portfolio-trend-panel panel-{key}">
   <div class="portfolio-trend-range"><span>資料期間</span><b>{html.escape(fmt_date_full(norm[0]["date"]))} → {html.escape(fmt_date_full(norm[-1]["date"]))}</b></div>
-  <div class="portfolio-trend-plot">{chart_inner}<div class="trend-point-hidden-data">{"".join(tooltips)}</div><div class="trend-modal-overlay" aria-hidden="true"></div><div class="trend-modal" role="dialog" aria-modal="true" aria-hidden="true"><div class="trend-modal-card"><div class="trend-modal-head"><div><span class="trend-modal-kicker">交易日</span><strong class="trend-modal-date"></strong></div><button type="button" class="trend-modal-close" aria-label="關閉">關閉</button></div><div class="trend-modal-status"></div><div class="trend-modal-metrics"><div><span>我的組合</span><b class="trend-modal-port"></b></div><div><span>加權指數</span><b class="trend-modal-market"></b></div><div><span>相對大盤</span><b class="trend-modal-excess"></b></div></div></div></div></div>
-  {segment_note}
+  <div class="portfolio-trend-plot">{chart_inner}<div class="trend-modal-overlay" aria-hidden="true"></div><div class="trend-modal" role="dialog" aria-modal="true" aria-hidden="true"><div class="trend-modal-card"><div class="trend-modal-head"><div><span class="trend-modal-kicker">交易日</span><strong class="trend-modal-date"></strong></div><button type="button" class="trend-modal-close" aria-label="關閉">關閉</button></div><div class="trend-modal-metrics"><div><span>組合報酬</span><b class="trend-modal-port"></b></div><div><span>加權指數</span><b class="trend-modal-market"></b></div></div></div></div></div>
   <div class="portfolio-trend-summary">
-    <div class="portfolio-trend-stat portfolio-stat"><small>組合累計</small><strong class="port">{html.escape(fmt_pct(latest["port"]))}</strong></div>
-    <div class="portfolio-trend-stat market-stat"><small>同期加權</small><strong class="market">{html.escape(fmt_pct(market_latest))}</strong></div>
-    <div class="portfolio-trend-stat excess-stat {perf_class(excess)}"><small>相對大盤</small><strong class="excess">{html.escape(fmt_pct(excess))}</strong><span class="excess-caption">{'領先大盤' if excess is not None and excess > 0 else ('落後大盤' if excess is not None and excess < 0 else ('與大盤持平' if excess is not None else '同日指數暫缺'))}</span></div>
+    <div class="portfolio-trend-stat portfolio-stat"><small>組合報酬</small><strong class="port">{html.escape(fmt_pct(latest["port"]))}</strong></div>
+    <div class="portfolio-trend-stat market-stat"><small>加權指數</small><strong class="market">{html.escape(fmt_pct(market_latest))}</strong></div>
   </div>
 </section>'''
         )
@@ -37246,40 +37122,34 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
 .portfolio-trend-range{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin:2px 3px 11px;color:#8292a0;font-size:15px;font-weight:750}.portfolio-trend-range b{color:#5f7487;font-size:18px;font-weight:950}
 .portfolio-trend-plot{position:relative;border:0;border-radius:0;background:transparent;box-shadow:none;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x pan-y;scrollbar-width:thin}
 .trend-chart-inner{position:relative;flex:0 0 auto}.portfolio-trend-svg{display:block;width:100%;height:100%;touch-action:auto}
-.portfolio-trend-svg .grid{stroke:#dfe8ee;stroke-width:1}.portfolio-trend-svg .zero{stroke:#8498a8;stroke-width:1.5;stroke-dasharray:5 5}
+.portfolio-trend-svg .grid{stroke:#dfe8ee;stroke-width:1}.portfolio-trend-svg .zero{stroke:#8498a8;stroke-width:1.5}
 .portfolio-trend-svg .tick{fill:#5d7285;font-size:23px;font-weight:900}.portfolio-trend-svg .date{fill:#5d7285;font-size:20px;font-weight:900}
 .portfolio-trend-svg .port-line{fill:none;stroke:#8b6934;stroke-width:6;stroke-linecap:round;stroke-linejoin:round;filter:none}
-.portfolio-trend-svg .market-line{fill:none;stroke:#9aa29f;stroke-width:3;stroke-dasharray:9 7;stroke-linecap:round;stroke-linejoin:round}
+.portfolio-trend-svg .market-line{fill:none;stroke:#9aa29f;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .portfolio-trend-svg .port-point{stroke:#fff;stroke-width:2.4;vector-effect:non-scaling-stroke;paint-order:stroke fill}.portfolio-trend-svg .port-point-core{stroke:#fff;stroke-width:1.1;vector-effect:non-scaling-stroke}
 .portfolio-trend-svg .port-point.up.intensity-1{fill:#ef6a66}.portfolio-trend-svg .port-point.up.intensity-2{fill:#e53935}.portfolio-trend-svg .port-point.up.intensity-3{fill:#c91f1f}.portfolio-trend-svg .port-point.up.intensity-4{fill:#a90f0f}
 .portfolio-trend-svg .port-point.down.intensity-1{fill:#44b884}.portfolio-trend-svg .port-point.down.intensity-2{fill:#159a62}.portfolio-trend-svg .port-point.down.intensity-3{fill:#0d7c4e}.portfolio-trend-svg .port-point.down.intensity-4{fill:#075e3b}
 .portfolio-trend-svg .port-point.neutral{fill:#5d8099}.portfolio-trend-svg .port-point-core.up{fill:#fff}.portfolio-trend-svg .port-point-core.down{fill:#fff}.portfolio-trend-svg .port-point-core.neutral{fill:#fff}
 .portfolio-trend-svg .endpoint rect{stroke:#fff;stroke-width:2}.portfolio-trend-svg .endpoint text{font-size:17px;font-weight:950}.portfolio-trend-svg .port-end rect{fill:#8b6934}.portfolio-trend-svg .port-end text{fill:#fff}.portfolio-trend-svg .market-end rect{fill:#697572}.portfolio-trend-svg .market-end text{fill:#fff}
-.trend-hit-point{cursor:pointer;touch-action:manipulation}.trend-crosshair{display:none;stroke:#718797;stroke-width:2;stroke-dasharray:6 6;opacity:.62;pointer-events:none}.trend-selected-point{stroke-width:4!important}
+.trend-hit-point{cursor:pointer;touch-action:manipulation}.trend-crosshair{display:none;stroke:#718797;stroke-width:2;opacity:.62;pointer-events:none}.trend-selected-point{stroke-width:4!important}
 .trend-point-hidden-data,.trend-point-tooltip-data{display:none}
 .trend-modal-overlay{display:none;position:fixed;inset:0;z-index:9998;background:rgba(18,35,50,.10);pointer-events:none;will-change:auto}
 .trend-modal{display:none;position:fixed;z-index:9999;left:50%;top:50%;width:min(88vw,370px);transform:translate3d(-50%,-50%,0);box-sizing:border-box;contain:layout paint;pointer-events:auto}.trend-modal.open{display:block}
 .trend-modal-card{padding:20px 18px 18px;border:1px solid #d6e2ea;border-radius:22px;background:rgba(255,255,255,.985);box-shadow:0 24px 70px rgba(18,39,57,.25)}
 .trend-modal-head{display:flex;justify-content:space-between;align-items:center;gap:14px}.trend-modal-kicker{display:block;color:#8494a0;font-size:12px;font-weight:850;margin-bottom:2px}.trend-modal-head strong{display:block;color:#162b40;font-size:23px;font-weight:950}.trend-modal-close{border:0;border-radius:999px;padding:9px 13px;background:#eef3f6;color:#577087;font-size:14px;font-weight:900;cursor:pointer}
-.trend-modal-status{margin-top:14px;padding:11px 12px;border-radius:12px;text-align:center;font-size:15px;font-weight:950}.trend-modal-status.up{background:#ffdada;color:#c92323}.trend-modal-status.down{background:#d8f3e5;color:#117d4d}.trend-modal-status.neutral{background:#e1edf3;color:#4f728d}
-.trend-modal-metrics{margin-top:12px;border-top:1px solid #e6edf1}.trend-modal-metrics>div{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #edf1f3;color:#718494;font-size:14px;font-weight:800}.trend-modal-metrics b{font-size:20px;font-weight:950;font-variant-numeric:tabular-nums}.trend-modal-port{color:#8b6934}.trend-modal-market{color:#6d7977}.trend-modal-excess.up{color:#e53935}.trend-modal-excess.down{color:#159a62}.trend-modal-excess.neutral{color:#5d8099}
+.trend-modal-metrics{margin-top:12px;border-top:1px solid #e6edf1}.trend-modal-metrics>div{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #edf1f3;color:#718494;font-size:14px;font-weight:800}.trend-modal-metrics b{font-size:20px;font-weight:950;font-variant-numeric:tabular-nums}.trend-modal-port{color:#8b6934}.trend-modal-market{color:#6d7977}
 .trend-point-hint{margin:11px 3px 0;color:#7a8d9d;font-size:14px;line-height:1.5;font-weight:750}
 .portfolio-trend-summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
 .portfolio-trend-stat{position:relative;min-width:0;padding:14px 13px 13px;border:1px solid #dbe5eb;border-radius:18px;background:rgba(255,255,255,.94);box-shadow:0 7px 18px rgba(38,65,88,.045)}
 .portfolio-trend-stat small{display:block;color:#83929f;font-size:14px;font-weight:900}.portfolio-trend-stat strong{display:block;margin-top:6px;font-size:28px;line-height:1.03;font-variant-numeric:tabular-nums;font-weight:950}
 .portfolio-trend-stat strong.port{color:#8b6934}.portfolio-trend-stat.market-stat{color:#6d7977;background:#fbfcfc}.portfolio-trend-stat strong.market{color:#6d7977}
-.portfolio-trend-stat.excess-stat{grid-column:1/-1;min-height:104px;padding:15px 17px 14px}.portfolio-trend-stat.excess-stat small{font-size:14px}.portfolio-trend-stat.excess-stat strong{font-size:34px}
-.excess-caption{display:block;margin-top:7px;font-size:14px;font-weight:900;opacity:.88}
-.portfolio-trend-stat.up{color:#d62f2f}.portfolio-trend-stat.down{color:#17834a}.portfolio-trend-stat.flat{color:#6f7f8d}
-.portfolio-trend-stat.intensity-1{background:#fffafa;border-color:#f0cfcf}.portfolio-trend-stat.up.intensity-2{background:#fff3f3;border-color:#e9a7a7}.portfolio-trend-stat.up.intensity-3{background:#ffe5e5;border-color:#e97979;box-shadow:0 10px 25px rgba(214,47,47,.13)}.portfolio-trend-stat.up.intensity-4{background:#ffd4d4;border-color:#df4b4b;box-shadow:0 12px 28px rgba(214,47,47,.22)}
-.portfolio-trend-stat.down.intensity-1{background:#f7fcf9;border-color:#cfe8d9}.portfolio-trend-stat.down.intensity-2{background:#eefaf3;border-color:#a9dbbc}.portfolio-trend-stat.down.intensity-3{background:#dcf4e7;border-color:#65bd8a;box-shadow:0 10px 25px rgba(23,131,74,.13)}.portfolio-trend-stat.down.intensity-4{background:#c9eedb;border-color:#3fa66b;box-shadow:0 12px 28px rgba(23,131,74,.22)}
-.portfolio-trend-legend{display:flex;align-items:center;gap:17px;flex-wrap:wrap;margin:13px 3px 0;color:#6e8090;font-size:12px;font-weight:850}.portfolio-trend-legend span{display:inline-flex;align-items:center;gap:6px}.portfolio-trend-legend i{display:inline-block;width:22px;height:4px;border-radius:4px;background:#8b6934}.portfolio-trend-legend i.market{height:3px;background:repeating-linear-gradient(90deg,#949c98 0 7px,transparent 7px 11px)}.portfolio-trend-legend i.point-up{width:9px;height:9px;border-radius:50%;background:#d64a45}.portfolio-trend-legend i.point-down{width:9px;height:9px;border-radius:50%;background:#159a62}.portfolio-trend-legend i.point-neutral{width:9px;height:9px;border-radius:50%;background:#6f8799}
+.portfolio-trend-legend{display:flex;align-items:center;gap:17px;flex-wrap:wrap;margin:13px 3px 0;color:#6e8090;font-size:12px;font-weight:850}.portfolio-trend-legend span{display:inline-flex;align-items:center;gap:6px}.portfolio-trend-legend i{display:inline-block;width:22px;height:4px;border-radius:4px;background:#8b6934}.portfolio-trend-legend i.market{height:3px;background:#949c98}.portfolio-trend-legend i.point-up{width:9px;height:9px;border-radius:50%;background:#d64a45}.portfolio-trend-legend i.point-down{width:9px;height:9px;border-radius:50%;background:#159a62}.portfolio-trend-legend i.point-neutral{width:9px;height:9px;border-radius:50%;background:#6f8799}
 .portfolio-trend-note{margin:9px 3px 0;color:#8796a2;font-size:12px;line-height:1.55;font-weight:700}.portfolio-trend-plot:before{content:"← 左右滑動查看完整走勢 →";display:block;position:sticky;left:0;z-index:3;width:max-content;margin:8px auto -34px;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.92);border:1px solid #dce6ec;color:#718493;font-size:12px;font-weight:850;pointer-events:none}.trend-hit-point{cursor:pointer;touch-action:manipulation}
 @media(max-width:640px){
 .portfolio-trend-card{padding:19px 11px 17px;border-radius:23px;margin:16px 0}.portfolio-trend-header{gap:8px;margin-bottom:15px}.portfolio-trend-title h2{font-size:28px;letter-spacing:.015em}.portfolio-trend-title p{font-size:14px}.portfolio-trend-status{font-size:11px;padding:8px 9px}
 .portfolio-trend-tabs{gap:5px;padding-bottom:15px}.portfolio-trend-tab{min-height:47px;padding:8px 1px;font-size:16px;border-radius:15px}.portfolio-trend-current{font-size:14px}.portfolio-trend-current b{font-size:24px}.portfolio-trend-benchmark-label{min-height:46px;font-size:13px;padding:8px 10px}
 .portfolio-trend-range{font-size:14px}.portfolio-trend-range b{font-size:17px}.portfolio-trend-svg .tick{font-size:22px}.portfolio-trend-svg .date{font-size:19px}
-.portfolio-trend-summary{gap:8px;margin-top:12px}.portfolio-trend-stat{padding:13px 12px;border-radius:16px}.portfolio-trend-stat small{font-size:13px}.portfolio-trend-stat strong{font-size:27px}.portfolio-trend-stat.excess-stat{min-height:102px;padding:14px 15px}.portfolio-trend-stat.excess-stat strong{font-size:34px}.excess-caption{font-size:12px}
+.portfolio-trend-summary{gap:8px;margin-top:12px}.portfolio-trend-stat{padding:13px 12px;border-radius:16px}.portfolio-trend-stat small{font-size:13px}.portfolio-trend-stat strong{font-size:27px}
 }
 </style>
 '''
@@ -37346,10 +37216,6 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     modal.querySelector('.trend-modal-date').textContent=el.dataset.date||'';
     modal.querySelector('.trend-modal-port').textContent=el.dataset.port||'—';
     modal.querySelector('.trend-modal-market').textContent=el.dataset.market||'—';
-    var ex=modal.querySelector('.trend-modal-excess');
-    ex.textContent=el.dataset.excess||'—'; ex.className='trend-modal-excess '+(el.dataset.state||'neutral');
-    var st=modal.querySelector('.trend-modal-status');
-    st.textContent=el.dataset.verdict||'● 累計與大盤接近'; st.className='trend-modal-status '+(el.dataset.state||'neutral');
     var svg=panel.querySelector('.portfolio-trend-svg');
     if(svg){
       svg.querySelectorAll('.port-point').forEach(function(c){c.classList.remove('trend-selected-point');});
@@ -37387,7 +37253,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
   <input class="trend-benchmark-toggle" type="checkbox" id="trend-benchmark" {checked}>
  <div class="portfolio-trend-toolbar"><div class="portfolio-trend-current"><span>目前顯示</span> <b class="period-current-label period-label-1w">1 週</b><b class="period-current-label period-label-1m">1 個月</b><b class="period-current-label period-label-3m">3 個月</b><b class="period-current-label period-label-1y">1 年</b><b class="period-current-label period-label-all">全部</b></div><label class="portfolio-trend-benchmark-label" for="trend-benchmark"><span class="hide-text">隱藏加權指數</span><span class="show-text">顯示加權指數</span></label></div>
   <div class="portfolio-trend-panels">{"".join(panels)}</div>
-  <div class="portfolio-trend-legend"><span><i></i>我的組合</span><span><i class="market"></i>加權指數</span><span><i class="point-up"></i>跑贏</span><span><i class="point-down"></i>跑輸</span><span><i class="point-neutral"></i>接近大盤</span><span>點擊圓點查看該日累計績效</span></div>
+  <div class="portfolio-trend-legend"><span><i></i>我的組合</span><span><i class="market"></i>加權指數</span><span>點擊圓點查看該日累計績效</span></div>
   {trend_js}
 </section>'''
 
@@ -44633,7 +44499,7 @@ _HV2_TREND_CSS = r""".portfolio-trend-card{background:#fff!important;border:0!im
 .port-line{stroke:#1A56DB!important;stroke-width:2.6!important}
 .market-line{stroke:#9CA3AF!important;stroke-width:2!important;stroke-dasharray:none!important}
 .port-area{fill:#1A56DB!important;opacity:.07!important}
-.portfolio-trend-summary{display:grid!important;grid-template-columns:repeat(3,1fr)!important;gap:0!important;margin-top:14px!important}
+.portfolio-trend-summary{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:0!important;margin-top:14px!important}
 .portfolio-trend-stat{background:none!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:0 10px!important;border-left:1px solid #E5E7EB!important;min-width:0!important}
 .portfolio-trend-stat:first-child{border-left:0!important;padding-left:0!important}
 .portfolio-trend-stat small{font-size:12px!important;color:#6B7280!important;font-weight:600!important}

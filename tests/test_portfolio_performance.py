@@ -149,7 +149,7 @@ def test_leaderboard_draws_own_earlier_periods_without_mixing_season_returns():
     assert "名次使用最新有效區間" in season
 
 
-def test_portfolio_chart_compounds_verified_segments_and_marks_the_gap():
+def test_portfolio_chart_connects_verified_returns_with_two_solid_series():
     early = [(date(2026, 8, 18), 0), (date(2026, 8, 19), 1.25)]
     recent = [(date(2026, 12, 7), 0), (date(2026, 12, 11), 12.87)]
     gap = date(2026, 9, 1)
@@ -159,15 +159,16 @@ def test_portfolio_chart_compounds_verified_segments_and_marks_the_gap():
                                          verified_segments=[early, recent])
     import re
     all_panel = markup.split('<section class="portfolio-trend-panel panel-all">', 1)[1].split('</section>', 1)[0]
-    for kind in ("port-line", "market-layer market-line", "port-area"):
+    for kind in ("port-line", "market-layer market-line"):
         path = re.search(rf'<path class="{kind}" d="([^"]*)"', all_panel).group(1)
-        assert path.count("M ") == 2
+        assert path.count("M ") == 1 and path.count("L ") == 3
     assert '2026/08/18 → 2026/12/11' in all_panel
     assert 'data-date="2026/08/19" data-port="+1.25%"' in all_panel
     assert 'data-date="2026/12/07" data-port="+1.25%" data-market="+1.00%"' in all_panel
     assert 'data-date="2026/12/11" data-port="+14.28%" data-market="+1.98%"' in all_panel
-    assert re.search(r'<path class="port-line trend-gap" d="M [^"]+ H [^"]+"', all_panel)
-    assert '累計只計入可核對的區段' in all_panel
+    assert 'trend-gap' not in markup and 'stroke-dasharray' not in markup
+    assert '虛線' not in all_panel and '相對大盤' not in all_panel
+    assert all_panel.count('class="portfolio-trend-stat ') == 2
     assert '2026/09/01' not in all_panel
     assert '+14.28%' in all_panel
     assert 'portfolio-history-summary' not in markup
