@@ -605,7 +605,9 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
       <option value="period20">近 20 日</option><option value="period60">近 60 日</option></select></label>
       <label>面積 <select data-etf-heat-area><option value="turnover">成交金額</option><option value="size">基金規模</option></select></label></div>
       <div class="etf2-market-heatmap" data-etf-market-tiles></div><div class="etf-chart-controls" data-etf-heat-picker></div><div data-etf-market-selection aria-live="polite"></div>
-      <p class="etf-caption">期間績效採收盤價比較。灰斜線代表缺績效，缺面積資料的商品仍列於行情清單。</p>
+      <div class="etfc-legend"><span><i class="etfc-fill-up"></i>上漲</span><span><i class="etfc-fill-down"></i>下跌</span>
+      <span><i class="etfc-fill-neutral"></i>平盤</span><span><i class="etfc-hatched"></i>缺績效</span></div>
+      <p class="etf-caption">色越深，漲跌幅越大。期間績效採收盤價比較，缺面積資料的商品仍列於行情清單。</p>
       </section></details>
       <div class="etf-radar-filters">
         <label><span class="etf-sr">分類</span><select data-etf-filter><option value="">全部分類</option><option>台股</option>
@@ -760,28 +762,10 @@ def allocation(values, caption):
 def chart(points):
     if len(points) < 2:
         return '<p class="etf-caption">至少兩筆同日收盤與淨值資料後可繪製走勢。</p>'
-    all_values = [p[key] for p in points for key in ("close", "nav")]
-    low, high = min(all_values), max(all_values)
-    span = max(high - low, 0.01)
-    spread = max(max(abs(p["premium"]) for p in points), .01)
-    xs = [20 + i * 320 / (len(points) - 1) for i in range(len(points))]
-    lines = "".join(
-        f'<polyline fill="none" stroke="{color}" stroke-width="2.2" points="'
-        + " ".join(f'{x:.1f},{105 - (p[key] - low) / span * 87:.1f}' for x, p in zip(xs, points))
-        + '"/>'
-        for key, color in (("close", "#244b65"), ("nav", "#bc663d"))
-    )
-    bars = "".join(
-        f'<line x1="{x:.1f}" x2="{x:.1f}" y1="144" y2="{144 - p["premium"] / spread * 24:.1f}" '
-        f'stroke="{"#c2413b" if p["premium"] >= 0 else "#168066"}" stroke-width="3"><title>{e(p["day"])} '
-        f'{p["premium"]:+.2f}%</title></line>'
-        for x, p in zip(xs, points)
-    )
-    return (f'<svg class="etf-nav-chart" viewBox="0 0 360 182" role="img" aria-label="收盤、淨值與折溢價走勢">'
-            f'<path d="M20 105H340M20 144H340" stroke="#cbd7de" stroke-dasharray="4 4"/>'
-            f'{lines}{bars}<text x="18" y="178" font-size="11">{e(points[0]["day"][5:])}</text>'
-            f'<text x="342" y="178" font-size="11" text-anchor="end">{e(points[-1]["day"][5:])}</text></svg>'
-            '<p class="etf-caption">藍線 收盤價 · 橙線 淨值 · 紅柱 溢價 · 綠柱 折價</p>')
+    from active_etf_charts import time_chart
+
+    return (time_chart(points, (("close", "收盤價"), ("nav", "淨值")), "收盤與淨值", "元／單位")
+            + time_chart(points, (("premium", "折溢價"),), "折溢價", "%", bars=True, signed=True))
 
 
 def render_disclosure(audit, target_day, previous_day, *, opened=False):
@@ -841,42 +825,15 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes, *, fund
                        f'<td><b>{format_value(shares / 1000)}</b></td><td>{format_value(number(closes.get(day)))}</td></tr>'))
         last_day, last_shares = day, shares
 
-    def trend(index, title, color):
-        values = [point[index] for point in points if point[index] is not None]
-        if not values:
-            return '<p class="etf-caption">目前未取得可對齊的個股收盤價。</p>'
-        low, high = min(values), max(values)
-        span = high - low
-        days = [(date.fromisoformat(p[0]) - date.fromisoformat(points[0][0])).days for p in points]
-        before = None
-        elements = []
-        bars = []
-        max_delta = max((abs(p[4]) for p in points if p[4] is not None), default=0) or 1
-        for offset, point in zip(days, points):
-            value = point[index]
-            if value is None:
-                before = None
-                continue
-            x = 12 + 336 * offset / max(days[-1], 1)
-            y = 74 - 57 * (value - low) / span if span else 45
-            if before and point[3]:
-                px, py = before
-                elements.append(f'<path d="M{px:.1f},{py:.1f}H{x:.1f}V{y:.1f}" fill="none" stroke="{color}" stroke-width="2"/>'
-                                if index == 1 else f'<line x1="{px:.1f}" y1="{py:.1f}" x2="{x:.1f}" y2="{y:.1f}" stroke="{color}" stroke-width="2"/>')
-            elements.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.7" fill="{color}"><title>{e(point[0])} · {format_value(value)}</title></circle>')
-            if index == 1 and point[4]:
-                height = 16 * abs(point[4]) / max_delta
-                tone = "#ae3439" if point[4] > 0 else "#156f59"
-                bars.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="99" y2="{99 - height if point[4] > 0 else 99 + height:.1f}"'
-                            f' stroke="{tone}" stroke-width="3"><title>{e(point[0])} · {point[4]:+,.2f} 張</title></line>')
-            before = x, y
-        base = '<path d="M12 99H348" stroke="#cbd7de"/>' if index == 1 else ""
-        chart_height = 120 if index == 1 else 86
-        return (f'<figure><figcaption>{title} <small>{format_value(low)} ～ {format_value(high)}</small></figcaption>'
-                f'<svg class="etf-nav-chart" viewBox="0 0 360 {chart_height}" role="img" aria-label="{title}">'
-                '<path d="M12 74H348M12 17H348" stroke="#cbd7de" stroke-dasharray="4 4"/>'
-                + base + "".join(elements + bars) + '</svg>'
-                f'<p class="etf-chart-dates"><time>{e(points[0][0][5:])}</time><time>{e(points[-1][0][5:])}</time></p></figure>')
+    from active_etf_charts import time_chart
+
+    history_points = [{"day": day, "lots": lots, "close": close, "adjacent": adjacent, "delta": delta}
+                      for day, lots, close, adjacent, delta in points]
+    charts = (
+        time_chart(history_points, (("lots", "期末持有"),), "持有張數", "張", steps=("lots",), continuity="adjacent")
+        + time_chart(history_points, (("delta", "持股異動"),), "持股異動", "張", bars=True, signed=True)
+        + time_chart(history_points, (("close", "正式收盤"),), "個股收盤價", "元／股", continuity="adjacent")
+    )
 
     headings = ("揭露日期", "異動／張數", "持有張數", "收盤價")
     changed = [row for visible, row in reversed(events) if visible]
@@ -895,8 +852,7 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes, *, fund
             + metric("最近揭露持有張數", format_value(points[-1][1]) + " 張")
             + metric("收盤價" + (f" · {close_day[5:]}" if close_day else ""), format_value(last_close))
             + '</div>' + cost_link + '</section><section class="etf-position-history"><h3>持股走勢</h3>'
-            '<p class="etf-caption">藍線 持有張數 · 紅柱 增持 · 綠柱 減持</p>'
-            + trend(1, "期末持有張數", "#356ea6") + trend(2, "個股收盤價（元）", "#ae5934")
+            + charts
             + '</section><section class="etf-position-history"><h3>持股異動紀錄</h3>'
             + table(headings, changed)
             + f'<details class="etf-full-disclosure"><summary>查看全部 {len(events)} 期持股揭露</summary>'

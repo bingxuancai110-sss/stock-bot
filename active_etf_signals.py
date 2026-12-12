@@ -400,6 +400,8 @@ def render_signals(products, histories, days, quotes, *, filters, market=None, n
                                   count=len({row["fund"] for row in items})))
     chart = (f'<section class="etf2-card" data-etf-signal-trend="{e(json.dumps(trend, ensure_ascii=False))}"><h3>籌碼流向趨勢</h3>'
              '<div class="etf-chart-controls"><label>交易日 <select data-etf-signal-span><option>5</option><option>20</option><option>60</option></select></label></div>'
+             '<div class="etfc-legend"><span><i class="etfc-fill-up"></i><i class="etfc-fill-down"></i>每日估算 · 左軸（億）</span>'
+             '<span><i class="etfc-fill-0"></i>累計估算 · 右軸（億）</span></div>'
              '<canvas data-etf-net-trend aria-label="每日淨異動與累計估算"></canvas><p data-etf-net-coverage class="etf-caption"></p></section>')
     industry_chart = (f'<section class="etf2-card" data-etf-industry="{e(json.dumps(industry_rows, ensure_ascii=False))}"><h3>產業資金流向</h3>'
                       '<div class="etf-chart-controls"><label>分類 <select data-etf-industry-kind><option value="industry">產業</option><option value="concept">已查核概念</option></select></label>'
