@@ -28988,7 +28988,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/active-etf-lookup-v2.js?v=5"></script>
 <script defer src="/static/active-etf-dashboard.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
-<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-6">
+<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-7">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
@@ -37087,6 +37087,15 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
 
         latest = norm[-1]
         market_latest = latest["taiex"]
+        relative_return = '<p class="portfolio-trend-relative">相對報酬暫缺</p>'
+        if market_latest is not None:
+            difference = round(latest["port"] - market_latest, 2)
+            if difference > 0:
+                relative_return = f'<p class="portfolio-trend-relative"><span>超額報酬</span><strong data-tone="up">+{difference:.2f} 個百分點</strong></p>'
+            elif difference < 0:
+                relative_return = f'<p class="portfolio-trend-relative"><span>落後加權</span><strong data-tone="down">{abs(difference):.2f} 個百分點</strong></p>'
+            else:
+                relative_return = '<p class="portfolio-trend-relative">與加權指數持平</p>'
         panels.append(
             f'''<section class="portfolio-trend-panel panel-{key}">
   <div class="portfolio-trend-range"><span>資料期間</span><b>{html.escape(fmt_date_full(norm[0]["date"]))} → {html.escape(fmt_date_full(norm[-1]["date"]))}</b></div>
@@ -37095,6 +37104,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     <div class="portfolio-trend-stat portfolio-stat"><small>組合報酬</small><strong class="port">{html.escape(fmt_pct(latest["port"]))}</strong></div>
     <div class="portfolio-trend-stat market-stat"><small>加權指數</small><strong class="market">{html.escape(fmt_pct(market_latest))}</strong></div>
   </div>
+  {relative_return}
 </section>'''
         )
 

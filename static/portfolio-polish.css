@@ -57,3 +57,12 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfol
   border-radius:3px; background:#1a56db; vertical-align:middle;
 }
 .portfolio-trend-card .portfolio-trend-summary .market-stat small::before { background:#9ca3af; }
+
+.portfolio-trend-card .portfolio-trend-relative {
+  display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 10px;
+  margin:12px 0 0; padding-top:10px; border-top:1px solid var(--ui-line,#dce5ea);
+  color:var(--ui-muted,#526674); font-size:.875rem;
+}
+.portfolio-trend-relative strong { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.portfolio-trend-relative [data-tone="up"] { color:var(--up,#b5303c); }
+.portfolio-trend-relative [data-tone="down"] { color:var(--down,#08745c); }

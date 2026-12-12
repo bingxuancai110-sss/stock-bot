@@ -171,4 +171,17 @@ def test_portfolio_chart_connects_verified_returns_with_two_solid_series():
     assert all_panel.count('class="portfolio-trend-stat ') == 2
     assert '2026/09/01' not in all_panel
     assert '+14.28%' in all_panel
+    assert '超額報酬</span><strong data-tone="up">+12.30 個百分點' in all_panel
     assert 'portfolio-history-summary' not in markup
+
+
+@pytest.mark.parametrize(("index_close", "message"), [
+    (110, '落後加權</span><strong data-tone="down">5.00 個百分點'),
+    (105, '與加權指數持平'),
+    (None, '相對報酬暫缺'),
+])
+def test_portfolio_relative_return_requires_same_date_index_close(index_close, message):
+    snapshots = [{"date": d(1), "value": 1000, "taiex": 100},
+                 {"date": d(2), "value": 1050, "taiex": index_close}]
+    markup = render_test_portfolio_chart(snapshots, return_curve=[(d(1), 0), (d(2), 5)])
+    assert message in markup
