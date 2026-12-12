@@ -130,7 +130,11 @@ def test_leaderboard_draws_all_long_board_members_and_connects_own_verified_hist
     source = Path("main.py").read_text(encoding="utf8")
     start = source.index("def render_leaderboard_chart(")
     end = source.index("def leaderboard_month_info(", start)
-    scope = {"safe_html_text": html.escape, "html": html, "json": json}
+    scope = {"safe_html_text": html.escape, "html": html, "json": json, "math": math}
+    metrics_start = source.index("def leaderboard_verified_long_return(")
+    metrics_end = source.index("def _load_persisted_leaderboard_page(", metrics_start)
+    scope["max_drawdown"] = lambda points: 28.0
+    exec(compile(source[metrics_start:metrics_end], "main.py", "exec"), scope)
     exec(compile(source[start:end], "main.py", "exec"), scope)
     draw = scope["render_leaderboard_chart"]
     early = [(date(2026, 8, 18), 0), (date(2026, 9, 1), -10)]
@@ -139,7 +143,7 @@ def test_leaderboard_draws_all_long_board_members_and_connects_own_verified_hist
     series = {"me": {"nickname": "測試", "joined": early[0][0],
                      "curve": recent, "history": [early, mid, recent]}}
     for i in range(6):
-        series[f"peer-{i}"] = {"nickname": f"成員 {i}", "curve": recent, "history": [early]}
+        series[f"peer-{i}"] = {"nickname": f"成員 {i}", "curve": recent, "history": []}
     market = [(date(2026, 8, 17), 0), (date(2026, 12, 11), -19)]
     markup = draw(series, market, list(series), highlight_key="me")
     assert markup.count('class="leaderboard-chart-series"') == 7
@@ -150,6 +154,16 @@ def test_leaderboard_draws_all_long_board_members_and_connects_own_verified_hist
     points = json.loads(html.unescape(match.group(1)))
     assert [p["date"] for p in points] == [day.isoformat() for day, _ in early + mid + recent]
     assert [p["value"] for p in points] == pytest.approx([0, -10, -10, -28, -28, -20.8])
+    rows = [{"user_id": "me", "ret": 10.0}, {"user_id": "peer-0", "ret": 3.0}]
+    updated = scope["leaderboard_verified_long_rows"](rows, series, market)
+    assert [row["user_id"] for row in updated] == ["peer-0", "me"]
+    assert updated[-1]["ret"] == points[-1]["value"]
+    assert updated[-1]["long_verified_intervals"] == 3
+    assert updated[-1]["long_excess"] is None
+    assert rows[0]["ret"] == 10.0
+    matched_market = dict(zip([day for day, _ in early + mid + recent], [0, -5, 10, 0, 5, 6]))
+    _, aligned, _, _ = scope["leaderboard_verified_long_return"](series["me"], matched_market)
+    assert aligned == pytest.approx((.95 * (100 / 110) * (106 / 105) - 1) * 100)
     for peer in re.findall(r'<path class="leaderboard-chart-series" data-ui-points="([^"]*)" data-series-key="peer-[0-9]"', markup):
         assert len(json.loads(html.unescape(peer))) == 2
 

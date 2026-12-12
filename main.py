@@ -9276,6 +9276,66 @@ def _leaderboard_snapshot_valid(snapshot):
     return data_date <= today and (today - data_date).days <= 3
 
 
+def leaderboard_verified_long_return(item, market_by_date=None):
+    """Compound the observable intervals since joining and compare the same index intervals."""
+    latest = item.get("curve") or []
+    joined = item.get("joined")
+    previous = sorted(
+        (segment for segment in (item.get("history") or [])
+         if segment and (not latest or segment[-1][0] < latest[0][0])),
+        key=lambda segment: segment[0][0],
+    )
+    curve = []
+    growth = market_growth = 1.0
+    observed_days = 0
+    intervals = 0
+    for segment in previous + [latest]:
+        points = [(day, value) for day, value in segment
+                  if (joined is None or day >= joined) and (not curve or day > curve[-1][0])]
+        if len(points) < 2:
+            continue
+        start, baseline = points[0]
+        end = points[-1][0]
+        if baseline <= -99:
+            continue
+        curve.extend((day, (growth * (100 + value) / (100 + baseline) - 1) * 100)
+                     for day, value in points)
+        growth = 1 + curve[-1][1] / 100
+        observed_days += (end - start).days
+        intervals += 1
+        if market_growth is not None and market_by_date is not None:
+            first, last = market_by_date.get(start), market_by_date.get(end)
+            if first is None or last is None or first <= -100 or last <= -100:
+                market_growth = None
+            else:
+                market_growth *= (100 + last) / (100 + first)
+
+    benchmark = (market_growth - 1) * 100 if intervals and market_by_date is not None and market_growth is not None else None
+    return curve, benchmark, observed_days, intervals
+
+
+def leaderboard_verified_long_rows(rows, series_map, market):
+    market_by_date = dict(market or [])
+    updated = []
+    for row in rows or []:
+        item = series_map.get(str(row.get("user_id") or "").strip())
+        if not isinstance(item, dict) or not (item.get("joined") or item.get("history")):
+            updated.append(row)
+            continue
+        curve, benchmark, days, intervals = leaderboard_verified_long_return(item, market_by_date)
+        if not curve:
+            updated.append(row)
+            continue
+        value = curve[-1][1]
+        excess = value - benchmark if benchmark is not None else None
+        drawdown = max_drawdown(curve)
+        updated.append(dict(row, ret=value, days=days, mdd=drawdown, long_mdd=drawdown,
+                            mkt_ret=benchmark, long_mkt_ret=benchmark, excess=excess,
+                            long_excess=excess, long_verified_intervals=intervals))
+    return sorted(updated, key=lambda row: row["ret"] if row.get("ret") is not None else -math.inf,
+                  reverse=True)
+
+
 def _load_persisted_leaderboard_page(allow_stale=False):
     """讀取排行榜完整頁 payload。
 
@@ -9337,6 +9397,7 @@ def _load_persisted_leaderboard_page(allow_stale=False):
             "joined": _leaderboard_date(item.get("joined")),
         }
     market = decode_curve(raw_market)
+    boards["long"] = leaderboard_verified_long_rows(boards.get("long"), series_map, market)
     return {
         "value": (boards, (series_map, market)),
         "data_date": shared.get("data_date"),
@@ -10170,13 +10231,14 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
     long_all = sorted(scored, key=lambda r: r["ret"], reverse=True)
     short_all = sorted([r for r in scored if r["m30"] is not None],
                        key=lambda r: r["m30"], reverse=True)
-    long_board = long_all[:top_n]
     short_board = short_all[:top_n]
     waiting = [r for r in rows
                if r["ret"] is None
                or (r.get("points") or 0) < LEADERBOARD_MIN_SNAPSHOTS]
-    value_boards = {"long": long_board, "short": short_board, "waiting": waiting}
+    value_boards = {"long": long_all, "short": short_board, "waiting": waiting}
     _augment_leaderboard_period_metrics(value_boards, series_map, market)
+    long_all = leaderboard_verified_long_rows(long_all, series_map, market)
+    value_boards["long"] = long_all[:top_n]
     value = (value_boards, (series_map, market))
     data_date = _leaderboard_data_date(series_map, market)
     with _leaderboard_cache_lock:
@@ -37645,7 +37707,9 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
         name = safe_html_text(item.get("nickname") if isinstance(item, dict) else key)
         curve = (item.get("curve") or []) if isinstance(item, dict) else item
         shown_curve = period_returns(curve)
-        if key == own_key and isinstance(item, dict):
+        if start_date is None and isinstance(item, dict) and (item.get("joined") or item.get("history")):
+            shown_curve, _, _, _ = leaderboard_verified_long_return(item)
+        elif key == own_key and isinstance(item, dict):
             joined = item.get("joined")
             current_start = curve[0][0] if curve else None
             earlier = [segment for segment in (item.get("history") or [])
@@ -38464,6 +38528,9 @@ def web_leaderboard(uid):
     market_by_date = dict(market or [])
 
     def member_comparison(row, key, shown_return):
+        if key == "ret" and row.get("long_verified_intervals"):
+            market_return = row.get("long_mkt_ret")
+            return (market_return, round(shown_return - market_return, 2)) if market_return is not None else None
         item = series_map.get(str(row.get("user_id") or "").strip()) or {}
         curve = item.get("curve") if isinstance(item, dict) else item
         return leaderboard_aligned_benchmark(curve, market_by_date, key, shown_return,
@@ -38725,7 +38792,7 @@ def web_leaderboard(uid):
     my_curve_key = str(uid) if me and str(uid) in series_map else None
     chart_periods = {
         "short": ("短期｜近 30 天", _today - timedelta(days=30)),
-        "long": ("長期｜加入後累計", None),
+        "long": ("長期｜加入後可核對累計", None),
         "season": ("賽季｜本季", season_info["start"]),
         "month": ("月榜｜本月", month_info["start"]),
     }
@@ -40463,7 +40530,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   <span>{len(boards["short"])} 位顯示中・依報酬排序</span></div>
 <div class="rank-list-caption" data-board-caption="long"
      style="{'' if active_board == 'long' else 'display:none'}">
-  <span>{len(boards["long"])} 位顯示中・依加入後報酬排序</span></div>
+  <span>{len(boards["long"])} 位顯示中・依加入後可核對報酬排序</span></div>
 <div class="rank-list-caption" data-board-caption="season"
      style="{'' if active_board == 'season' else 'display:none'}">
   <span>{len(boards["season"])} 位顯示中・依本季報酬排序</span></div>
