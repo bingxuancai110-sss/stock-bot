@@ -46,3 +46,10 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfol
 .portfolio-history-segment [data-tone="down"] { color:var(--down,#08745c); }
 .portfolio-history-segment table { margin:0 0 8px; }
 .portfolio-performance-history .portfolio-history-dates { line-height:1.6; overflow-wrap:anywhere; margin:6px 0 10px; }
+
+.portfolio-trend-card .portfolio-trend-svg .trend-gap { stroke-dasharray:5 5; opacity:.6; stroke-linecap:butt; }
+.portfolio-trend-card .portfolio-trend-stat strong { white-space:nowrap!important; overflow-wrap:normal!important; word-break:normal!important; }
+@media(max-width:600px) {
+  .portfolio-trend-card .portfolio-trend-stat strong { font-size:clamp(12px,4vw,18px)!important; }
+  .portfolio-trend-card .portfolio-trend-stat:not(:first-child) { padding-inline:6px!important; }
+}

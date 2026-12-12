@@ -28988,7 +28988,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/active-etf-lookup-v2.js?v=5"></script>
 <script defer src="/static/active-etf-dashboard.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
-<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-4">
+<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-5">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
@@ -37009,13 +37009,18 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
             if not groups or row["segment"] != groups[-1][0]["segment"]:
                 groups.append([])
             groups[-1].append(row)
+        portfolio_growth = market_growth = 1.0
         for group in groups:
             pbase = 1 + group[0]["port"] / 100
-            tbase = next((row["taiex"] for row in group if row["taiex"] is not None), None)
+            tbase = group[0]["taiex"]
             for row in group:
-                port = ((1 + row["port"] / 100) / pbase - 1) * 100
-                market = (row["taiex"] / tbase - 1) * 100 if tbase and row["taiex"] is not None else None
+                port = (portfolio_growth * ((1 + row["port"] / 100) / pbase) - 1) * 100
+                market = None
+                if market_growth is not None and tbase and row["taiex"] is not None:
+                    market = (market_growth * (row["taiex"] / tbase) - 1) * 100
                 norm.append({**row, "port": port, "taiex": market})
+            portfolio_growth = 1 + norm[-1]["port"] / 100
+            market_growth = 1 + norm[-1]["taiex"] / 100 if norm[-1]["taiex"] is not None else None
 
         vals = [r["port"] for r in norm] + [r["taiex"] for r in norm if r["taiex"] is not None] + [0]
         vmin, vmax = min(vals), max(vals)
@@ -37070,6 +37075,15 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
                 started = True
             return " ".join(out)
 
+        gap_positions = [i for i in range(1, len(norm)) if norm[i]["segment"] != norm[i - 1]["segment"]]
+
+        def gap_path(k):
+            return " ".join(
+                f"M {x(i - 1):.1f},{y(norm[i - 1][k]):.1f} H {x(i):.1f}"
+                for i in gap_positions
+                if norm[i - 1][k] is not None and norm[i][k] is not None
+            )
+
         area_paths = []
         offset = 0
         for group in groups:
@@ -37116,7 +37130,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
             date_txt = fmt_date_full(r["date"])
             market_txt = fmt_pct(market) if market is not None else "資料暫缺"
             excess_txt = fmt_pct(excess) if excess is not None else "—"
-            verdict = "▲ 當日跑贏大盤" if excess is not None and excess > 0.05 else ("▼ 當日跑輸大盤" if excess is not None and excess < -0.05 else "● 當日與大盤接近")
+            verdict = "▲ 累計跑贏大盤" if excess is not None and excess > 0.05 else ("▼ 累計跑輸大盤" if excess is not None and excess < -0.05 else "● 累計與大盤接近")
             verdict_class = "up" if excess is not None and excess > 0.05 else ("down" if excess is not None and excess < -0.05 else "neutral")
             label_txt = html.escape(date_txt + " " + verdict, quote=True)
             attrs = (
@@ -37131,13 +37145,13 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
             )
 
             if excess is not None and excess > 0.05:
-                verdict = "▲ 當日跑贏大盤"
+                verdict = "▲ 累計跑贏大盤"
                 verdict_class = "up"
             elif excess is not None and excess < -0.05:
-                verdict = "▼ 當日跑輸大盤"
+                verdict = "▼ 累計跑輸大盤"
                 verdict_class = "down"
             else:
-                verdict = "● 當日與大盤接近"
+                verdict = "● 累計與大盤接近"
                 verdict_class = "neutral"
 
             tooltips.append(
@@ -37179,6 +37193,8 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
             f'{"".join(grid)}'
             f'<path class="port-area" d="{area}" fill="url(#trend-area-{key})"/>'
             f'<path class="port-line" d="{path_for("port")}"/>'
+            f'<path class="port-line trend-gap" d="{gap_path("port")}"/>'
+            f'<path class="market-layer market-line trend-gap" d="{gap_path("taiex")}"/>'
             f'<path class="market-layer market-line-halo" d="{market_path}"/>'
             f'<path class="market-layer market-line" d="{market_path}"/>'
             f'{market_endpoint_marker}'
@@ -37191,7 +37207,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
         latest = norm[-1]
         market_latest = latest["taiex"]
         excess = latest["port"] - market_latest if market_latest is not None else None
-        segment_note = ('<p class="portfolio-trend-segment-note">各段從 0% 起算・下方為最新一段</p>'
+        segment_note = ('<p class="portfolio-trend-segment-note">虛線是資料缺口，累計只計入可核對的區段</p>'
                         if len(groups) > 1 else "")
         panels.append(
             f'''<section class="portfolio-trend-panel panel-{key}">
@@ -37199,9 +37215,9 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
   <div class="portfolio-trend-plot">{chart_inner}<div class="trend-point-hidden-data">{"".join(tooltips)}</div><div class="trend-modal-overlay" aria-hidden="true"></div><div class="trend-modal" role="dialog" aria-modal="true" aria-hidden="true"><div class="trend-modal-card"><div class="trend-modal-head"><div><span class="trend-modal-kicker">交易日</span><strong class="trend-modal-date"></strong></div><button type="button" class="trend-modal-close" aria-label="關閉">關閉</button></div><div class="trend-modal-status"></div><div class="trend-modal-metrics"><div><span>我的組合</span><b class="trend-modal-port"></b></div><div><span>加權指數</span><b class="trend-modal-market"></b></div><div><span>相對大盤</span><b class="trend-modal-excess"></b></div></div></div></div></div>
   {segment_note}
   <div class="portfolio-trend-summary">
-    <div class="portfolio-trend-stat portfolio-stat"><small>我的組合</small><strong class="port">{html.escape(fmt_pct(latest["port"]))}</strong></div>
-    <div class="portfolio-trend-stat market-stat"><small>加權指數</small><strong class="market">{html.escape(fmt_pct(market_latest))}</strong></div>
-    <div class="portfolio-trend-stat excess-stat {perf_class(excess)}"><small>相對大盤</small><strong class="excess">{html.escape(fmt_pct(excess))}</strong><span class="excess-caption">{'▲ 領先大盤 ' + html.escape(fmt_pct(abs(excess))) + ' 個百分點' if excess is not None and excess > 0 else ('▼ 落後大盤 ' + html.escape(fmt_pct(abs(excess))) + ' 個百分點' if excess is not None and excess < 0 else ('與大盤持平' if excess is not None else '同日指數暫缺'))}</span></div>
+    <div class="portfolio-trend-stat portfolio-stat"><small>組合累計</small><strong class="port">{html.escape(fmt_pct(latest["port"]))}</strong></div>
+    <div class="portfolio-trend-stat market-stat"><small>同期加權</small><strong class="market">{html.escape(fmt_pct(market_latest))}</strong></div>
+    <div class="portfolio-trend-stat excess-stat {perf_class(excess)}"><small>相對大盤</small><strong class="excess">{html.escape(fmt_pct(excess))}</strong><span class="excess-caption">{'領先大盤' if excess is not None and excess > 0 else ('落後大盤' if excess is not None and excess < 0 else ('與大盤持平' if excess is not None else '同日指數暫缺'))}</span></div>
   </div>
 </section>'''
         )
@@ -37333,7 +37349,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     var ex=modal.querySelector('.trend-modal-excess');
     ex.textContent=el.dataset.excess||'—'; ex.className='trend-modal-excess '+(el.dataset.state||'neutral');
     var st=modal.querySelector('.trend-modal-status');
-    st.textContent=el.dataset.verdict||'● 當日與大盤接近'; st.className='trend-modal-status '+(el.dataset.state||'neutral');
+    st.textContent=el.dataset.verdict||'● 累計與大盤接近'; st.className='trend-modal-status '+(el.dataset.state||'neutral');
     var svg=panel.querySelector('.portfolio-trend-svg');
     if(svg){
       svg.querySelectorAll('.port-point').forEach(function(c){c.classList.remove('trend-selected-point');});
@@ -37371,7 +37387,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
   <input class="trend-benchmark-toggle" type="checkbox" id="trend-benchmark" {checked}>
  <div class="portfolio-trend-toolbar"><div class="portfolio-trend-current"><span>目前顯示</span> <b class="period-current-label period-label-1w">1 週</b><b class="period-current-label period-label-1m">1 個月</b><b class="period-current-label period-label-3m">3 個月</b><b class="period-current-label period-label-1y">1 年</b><b class="period-current-label period-label-all">全部</b></div><label class="portfolio-trend-benchmark-label" for="trend-benchmark"><span class="hide-text">隱藏加權指數</span><span class="show-text">顯示加權指數</span></label></div>
   <div class="portfolio-trend-panels">{"".join(panels)}</div>
-  <div class="portfolio-trend-legend"><span><i></i>我的組合</span><span><i class="market"></i>加權指數</span><span><i class="point-up"></i>跑贏</span><span><i class="point-down"></i>跑輸</span><span><i class="point-neutral"></i>接近大盤</span><span>點擊圓點查看每日相對大盤績效</span></div>
+  <div class="portfolio-trend-legend"><span><i></i>我的組合</span><span><i class="market"></i>加權指數</span><span><i class="point-up"></i>跑贏</span><span><i class="point-down"></i>跑輸</span><span><i class="point-neutral"></i>接近大盤</span><span>點擊圓點查看該日累計績效</span></div>
   {trend_js}
 </section>'''
 

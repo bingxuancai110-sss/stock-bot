@@ -149,7 +149,7 @@ def test_leaderboard_draws_own_earlier_periods_without_mixing_season_returns():
     assert "名次使用最新有效區間" in season
 
 
-def test_portfolio_chart_draws_independent_verified_segments_in_main_plot():
+def test_portfolio_chart_compounds_verified_segments_and_marks_the_gap():
     early = [(date(2026, 8, 18), 0), (date(2026, 8, 19), 1.25)]
     recent = [(date(2026, 12, 7), 0), (date(2026, 12, 11), 12.87)]
     gap = date(2026, 9, 1)
@@ -164,7 +164,10 @@ def test_portfolio_chart_draws_independent_verified_segments_in_main_plot():
         assert path.count("M ") == 2
     assert '2026/08/18 → 2026/12/11' in all_panel
     assert 'data-date="2026/08/19" data-port="+1.25%"' in all_panel
-    assert 'data-date="2026/12/07" data-port="+0.00%" data-market="+0.00%"' in all_panel
+    assert 'data-date="2026/12/07" data-port="+1.25%" data-market="+1.00%"' in all_panel
+    assert 'data-date="2026/12/11" data-port="+14.28%" data-market="+1.98%"' in all_panel
+    assert re.search(r'<path class="port-line trend-gap" d="M [^"]+ H [^"]+"', all_panel)
+    assert '累計只計入可核對的區段' in all_panel
     assert '2026/09/01' not in all_panel
-    assert '+12.87%' in all_panel
+    assert '+14.28%' in all_panel
     assert 'portfolio-history-summary' not in markup
