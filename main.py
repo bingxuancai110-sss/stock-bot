@@ -28988,7 +28988,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/active-etf-lookup-v2.js?v=5"></script>
 <script defer src="/static/active-etf-dashboard.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
-<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-7">
+<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
@@ -37091,9 +37091,9 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
         if market_latest is not None:
             difference = round(latest["port"] - market_latest, 2)
             if difference > 0:
-                relative_return = f'<p class="portfolio-trend-relative"><span>超額報酬</span><strong data-tone="up">+{difference:.2f} 個百分點</strong></p>'
+                relative_return = f'<p class="portfolio-trend-relative" data-tone="up"><span class="trend-relative-label"><span aria-hidden="true">↑</span> 超額報酬</span><strong>+{difference:.2f} <small>個百分點</small></strong></p>'
             elif difference < 0:
-                relative_return = f'<p class="portfolio-trend-relative"><span>落後加權</span><strong data-tone="down">{abs(difference):.2f} 個百分點</strong></p>'
+                relative_return = f'<p class="portfolio-trend-relative" data-tone="down"><span class="trend-relative-label"><span aria-hidden="true">↓</span> 落後加權</span><strong>{abs(difference):.2f} <small>個百分點</small></strong></p>'
             else:
                 relative_return = '<p class="portfolio-trend-relative">與加權指數持平</p>'
         panels.append(
@@ -37161,6 +37161,38 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
 .portfolio-trend-range{font-size:14px}.portfolio-trend-range b{font-size:17px}.portfolio-trend-svg .tick{font-size:22px}.portfolio-trend-svg .date{font-size:19px}
 .portfolio-trend-summary{gap:8px;margin-top:12px}.portfolio-trend-stat{padding:13px 12px;border-radius:16px}.portfolio-trend-stat small{font-size:13px}.portfolio-trend-stat strong{font-size:27px}
 }
+/* Include the component styles in fragments as well as full-page responses. */
+.portfolio-trend-frame{min-width:0;margin:12px 0 18px}
+:is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-summary{
+  display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important;margin:14px 0 0!important;
+}
+:is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-summary .portfolio-trend-stat{
+  min-width:0!important;padding:10px 8px!important;border:0!important;border-inline-start:2px solid #397dba!important;
+}
+:is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-summary .market-stat{border-inline-start-color:#94a3b8!important}
+:is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-summary small::before{content:none!important}
+:is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-summary .portfolio-trend-stat strong{
+  font-size:clamp(17px,5vw,23px)!important;font-variant-numeric:tabular-nums;
+  white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;
+}
+:is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-relative{
+  --trend-tone:#526674;--trend-tint:#526674;
+  display:flex!important;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px;
+  margin:10px 0 0!important;padding:11px 12px!important;border-radius:12px;
+  border:1px solid color-mix(in srgb,var(--trend-tint) 22%,transparent)!important;
+  background:color-mix(in srgb,var(--trend-tint) 8%,transparent)!important;
+  font-size:14px!important;font-weight:680;line-height:1.4;
+}
+:is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-relative[data-tone="up"]{--trend-tone:var(--up,#b5303c);--trend-tint:#d83b45}
+:is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-relative[data-tone="down"]{--trend-tone:var(--down,#08745c);--trend-tint:#008f70}
+:is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-relative,
+:is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-relative :is(span,strong,small){
+  color:var(--trend-tone)!important;-webkit-text-fill-color:currentColor!important;
+}
+:is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-relative strong{
+  font-size:clamp(16px,4.2vw,20px)!important;white-space:nowrap!important;font-variant-numeric:tabular-nums;
+}
+:is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-relative small{font-size:12px!important;font-weight:600}
 </style>
 '''
 
@@ -47484,7 +47516,7 @@ def web_portfolio(uid):
             body += f"""
 <div class="section-head"><h2>組合走勢</h2>
   <span class="section-note">相對起始日漲跌幅</span></div>
-<div class="callout" style="padding:14px 15px 4px">{trend_html_empty}</div>"""
+<div class="portfolio-trend-frame">{trend_html_empty}</div>"""
         _home_cp("RENDER_READY", body_bytes=len(body.encode("utf-8", errors="ignore")))
         return respond_page("今日", body, "portfolio")
 
@@ -48055,7 +48087,7 @@ def web_portfolio(uid):
 <div class="home-analysis-body">
 {industry_css}<div class="section-head"><h2>組合總覽</h2><span class="section-note">目前持倉摘要</span></div>
 <div class="totals"><div><div class="total-label">總市值</div><div class="total-value num">{total_value:,.0f}</div><div class="total-sub">{fmt_pct(pl_total)}</div></div><div><div class="total-label">持股檔數</div><div class="total-value num">{len(holdings)}</div><div class="total-sub">{len(by_industry)} 個產業</div></div><div><div class="total-label">最大單一持股</div><div class="total-value num">{top['weight']:.1f}%</div><div class="total-sub">{top['name']}</div></div></div>
-<div class="section-head"><h2>組合走勢</h2><span class="section-note">相對起始日漲跌幅</span></div><div class="callout" style="padding:14px 15px 4px">{trend_html}</div>
+<div class="section-head"><h2>組合走勢</h2><span class="section-note">相對起始日漲跌幅</span></div><div class="portfolio-trend-frame">{trend_html}</div>
 <details class="home-target-collapse" id="home-target-settings" data-home-view="allocation">
   <summary><span><b>目標配置</b></span><span class="home-target-summary-action">展開設定 ↓</span></summary>
   {today_target_allocation_html}
