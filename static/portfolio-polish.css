@@ -46,3 +46,12 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #portfol
 .portfolio-history-segment [data-tone="down"] { color:var(--down,#08745c); }
 .portfolio-history-segment table { margin:0 0 8px; }
 .portfolio-performance-history .portfolio-history-dates { line-height:1.6; overflow-wrap:anywhere; margin:6px 0 10px; }
+.portfolio-history-summary h3{margin:0 0 7px}
+.portfolio-history-summary p{margin:6px 0;color:var(--ui-muted,#526674);font-size:.83rem;line-height:1.55}
+.portfolio-history-summary ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:12px 0;padding:0;list-style:none}
+.portfolio-history-summary li{min-width:0;padding:7px 8px;border:1px solid var(--ui-line,#dce5ea);border-radius:8px;font-size:.78rem}
+.portfolio-history-summary li span{display:block;color:var(--ui-muted,#526674);line-height:1.45}
+.portfolio-history-preview summary{display:flex;justify-content:space-between;align-items:center;min-height:44px;gap:6px;cursor:pointer;font-weight:700}
+.portfolio-history-mini{margin:7px 0;padding:7px 9px;border:1px solid var(--ui-line,#dce5ea);border-radius:8px}
+.portfolio-history-mini figcaption{display:flex;justify-content:space-between;gap:8px;font-size:.77rem}
+.portfolio-history-mini svg{display:block;width:100%;color:var(--ui-line,#dce5ea)}

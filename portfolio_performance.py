@@ -149,3 +149,59 @@ def render_monthly_performance_history(snapshots, segments, today, *, months=12,
     return ('<section class="portfolio-trend-card portfolio-performance-history" aria-label="歷史績效">'
             f'<h3>{escape(title)}</h3><p>每段從可核對的起點計算。展開月份可看快照日期及能核對的每日報酬。</p>'
             + "".join(months_html) + '</section>')
+
+
+def render_portfolio_history_summary(snapshots, segments, recent_curve, today):
+    """Keep stored evidence and earlier verified returns visible before the latest chart."""
+    saved = sorted({point["date"] for point in snapshots})
+    if not saved:
+        return ""
+
+    recent_start = recent_curve[0][0] if len(recent_curve) >= 2 else None
+    earlier = [segment for segment in segments
+               if len(segment) >= 2 and (recent_start is None or segment[-1][0] < recent_start)]
+    if recent_start == saved[0] and not earlier:
+        return ""
+
+    verified_dates = {day for segment in segments for day, _ in segment}
+    tiles = []
+    month = today.replace(day=1)
+    months = []
+    for _ in range(6):
+        months.append(month)
+        month = date(month.year - 1, 12, 1) if month.month == 1 else month.replace(month=month.month - 1)
+    for month in reversed(months):
+        days = {day for day in saved if day.replace(day=1) == month}
+        count = len(days & verified_dates)
+        label = (f"已存 {len(days)} 天 · 可核對 {count} 天" if days else "沒有已存快照")
+        tiles.append(f'<li><b>{month:%m 月}</b><span>{label}</span></li>')
+
+    charts = []
+    for segment in earlier:
+        start, end = segment[0][0], segment[-1][0]
+        values = [value for _, value in segment]
+        low, high = min(0, min(values)), max(0, max(values))
+        span = high - low or 1
+        total_days = (end - start).days or 1
+        vertices = " ".join(f"{6 + (day - start).days * 268 / total_days:.1f},{39 - (value - low) * 32 / span:.1f}"
+                            for day, value in segment)
+        zero = 39 + low * 32 / span
+        delta = values[-1]
+        charts.append(
+            f'<figure class="portfolio-history-mini"><figcaption><span>{start:%Y/%m/%d}–{end:%m/%d}</span>'
+            f'<b>{delta:+.2f}%</b></figcaption>'
+            f'<svg viewBox="0 0 280 44" role="img" aria-label="{start:%m 月 %d 日}至{end:%m 月 %d 日}報酬走勢">'
+            f'<line x1="6" y1="{zero:.1f}" x2="274" y2="{zero:.1f}" stroke="currentColor" stroke-dasharray="3 4"/>'
+            f'<polyline points="{vertices}" fill="none" stroke="var(--ui-blue,#2870a7)" stroke-width="2"/></svg></figure>'
+        )
+
+    comparison = (f"下方主圖從 {recent_start:%Y/%m/%d} 起算。"
+                  if recent_start else "目前缺少能連續核對的近期報酬。")
+    historical = ('<details class="portfolio-history-preview"><summary>查看較早的績效走勢'
+                  f'<span>{len(charts)} 段</span></summary>'
+                  '<p>每段各自從 0% 開始，缺口保留。</p>' + "".join(charts) + '</details>'
+                  if charts else "<p>較早的日期仍可查已存快照，報酬以可核對的區間為準。</p>")
+    return ('<section class="portfolio-trend-card portfolio-history-summary" aria-label="歷史資料範圍">'
+            '<h3>較早的資料</h3>'
+            f'<p>最早已存收盤快照 <strong>{saved[0]:%Y/%m/%d}</strong>。{comparison}</p>'
+            f'<ul>{"".join(tiles)}</ul>{historical}</section>')

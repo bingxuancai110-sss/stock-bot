@@ -28988,7 +28988,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/active-etf-lookup-v2.js?v=5"></script>
 <script defer src="/static/active-etf-dashboard.js?v=3"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
-<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-2">
+<link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-3">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
@@ -37389,7 +37389,7 @@ def render_portfolio_trend_chart_cached(user_id, requested_period="3m", show_ben
         if entry:
             _PORTFOLIO_TREND_HTML_CACHE.pop(key, None)
     started = time.monotonic()
-    from portfolio_performance import render_monthly_performance_history
+    from portfolio_performance import render_monthly_performance_history, render_portfolio_history_summary
 
     snapshots = get_portfolio_snapshots(uid_key, days=1095)
     segments = []
@@ -37398,7 +37398,9 @@ def render_portfolio_trend_chart_cached(user_id, requested_period="3m", show_ben
                                   show_benchmark=bool(show_benchmark), auth_token=str(auth_token or ""),
                                   return_curve=curve)
     if snapshots:
-        rendered += render_monthly_performance_history(snapshots, segments, taiwan_today())
+        today = taiwan_today()
+        rendered = (render_portfolio_history_summary(snapshots, segments, curve, today)
+                    + rendered + render_monthly_performance_history(snapshots, segments, today))
     with _PORTFOLIO_TREND_HTML_CACHE_LOCK:
         _PORTFOLIO_TREND_HTML_CACHE[key] = {"at": time.monotonic(), "html": rendered}
         if len(_PORTFOLIO_TREND_HTML_CACHE) > _PORTFOLIO_TREND_HTML_CACHE_MAX:
