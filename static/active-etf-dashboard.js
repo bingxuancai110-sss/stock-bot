@@ -247,8 +247,8 @@
     if(event.target.matches('[data-etf-industry-kind],[data-etf-industry-basis]')) industry(event.target.closest('[data-etf-industry]'));
   });
   const chartSelectors = [
-    '.etfc-figure svg', '.etf-ring', '.etf-concentration-ring', '.lookup-donut', '.etfi-ring',
-    '.etfc-rank', '.etfc-divergence', '.etfi-stages', '.etf-allocation-strip',
+    '.etfc-figure svg', '.etf-ring:not([data-etf-morph-ring])', '.etf-concentration-ring', '.lookup-donut', '.etfi-ring',
+    '.etfc-rank', '.etfc-divergence', '.etfi-stages',
     '.lookup-bar-strip', '[data-etf-industry-bars]', '.etfc-validation', '.etf2-breadth',
     '[data-v2-roster]',
   ].join(',');
@@ -380,6 +380,7 @@
       const target = record.target;
       if (record.type === 'attributes') {
         if (record.oldValue !== null && target.matches(panelSelectors) && !target.hidden) reveal(target, true);
+        if (target.matches('[data-etf-panel],[data-etf-allocation-view]')) scheduleAllocationMorph();
         continue;
       }
       for (const added of record.addedNodes) {
@@ -399,6 +400,7 @@
     if (!content) return;
     changes.disconnect();
     const etf = content.querySelector('.active-etf');
+    mountAllocationMorph(etf);
     if (!etf) return;
     watchCharts(etf);
     changes.observe(etf, {
@@ -417,6 +419,104 @@
       if (body) reveal(body, true);
     }
   }, true);
+
+  const svgNamespace = 'http://www.w3.org/2000/svg';
+  let allocation;
+  let allocationFrame = 0;
+  const allocationResize = new ResizeObserver(() => scheduleAllocationMorph());
+
+  function mountAllocationMorph(page) {
+    const ring = page?.querySelector('[data-etf-morph-ring]');
+    const strip = page?.querySelector('.etf-allocation-strip');
+    if (ring && ring === allocation?.ring) return;
+    allocationResize.disconnect();
+    allocation?.svg.remove();
+    allocation?.strip.classList.remove('etf-morph-awaiting');
+    allocation = undefined;
+    if (!ring || !strip) return;
+    const track = strip.querySelector('div');
+    const svg = document.createElementNS(svgNamespace, 'svg');
+    svg.classList.add('etf-allocation-morph');
+    svg.setAttribute('aria-hidden', 'true');
+    const segments = Array.from(track.querySelectorAll('[data-etf-segment]'), item => {
+      const path = document.createElementNS(svgNamespace, 'path');
+      path.setAttribute('fill', item.style.backgroundColor);
+      svg.append(path);
+      return {end: Number(item.dataset.etfSegment) / 100, path};
+    });
+    allocation = {ring, strip, track, svg, segments, center: ring.querySelector('span')};
+    allocationResize.observe(ring);
+    allocationResize.observe(track);
+    allocationResize.observe(page);
+    scheduleAllocationMorph();
+  }
+
+  function scheduleAllocationMorph() {
+    if (!allocation || allocationFrame) return;
+    allocationFrame = requestAnimationFrame(() => {
+      allocationFrame = 0;
+      paintAllocationMorph();
+    });
+  }
+
+  function paintAllocationMorph() {
+    if (!allocation) return;
+    const {ring, strip, track, svg, segments, center} = allocation;
+    const ringBox = ring.getBoundingClientRect();
+    const barBox = track.getBoundingClientRect();
+    const ready = !reducedMotion.matches && ringBox.width > 0 && barBox.width > 0;
+    const stickyTop = parseFloat(getComputedStyle(strip).top) || 0;
+    const startLine = stickyTop + 42;
+    const listTop = strip.parentElement.getBoundingClientRect().top;
+    const travel = Math.max(1, listTop - ringBox.top + startLine - stickyTop);
+    const progress = ready ? Math.max(0, Math.min(1, (startLine - ringBox.top) / travel)) : 0;
+    const drawing = progress > 0 && progress < 1;
+    ring.classList.toggle('etf-morph-transparent', ready && progress > 0);
+    strip.classList.toggle('etf-morph-awaiting', ready && progress < 1);
+    center.style.opacity = drawing ? String(Math.max(0, 1 - progress * 3)) : '';
+    if (!drawing) {
+      svg.remove();
+      return;
+    }
+    if (!svg.isConnected) document.body.append(svg);
+    const blend = (start, end) => start + (end - start) * progress;
+    const outer = ringBox.width / 2;
+    const inner = center.getBoundingClientRect().width / 2;
+    const radius = (outer + inner) / 2;
+    const thickness = blend(outer - inner, barBox.height);
+    const sweep = (1 - progress) * 2 * Math.PI;
+    const length = blend(radius * 2 * Math.PI, barBox.width);
+    const midpointX = blend(ringBox.left + outer, barBox.left + barBox.width / 2);
+    const midpointY = blend(
+      ringBox.top + outer - radius,
+      stickyTop + barBox.top - strip.getBoundingClientRect().top + barBox.height / 2,
+    );
+    const curveRadius = length / sweep;
+    function point(fraction, side) {
+      const angle = (fraction - .5) * sweep;
+      const edge = side * thickness / 2;
+      // The squared sine avoids subtracting nearly equal numbers as the arc straightens.
+      const x = midpointX + (curveRadius + edge) * Math.sin(angle);
+      const y = midpointY + 2 * curveRadius * Math.sin(angle / 2) ** 2 - edge * Math.cos(angle);
+      return x.toFixed(2) + ',' + y.toFixed(2);
+    }
+    let start = 0;
+    for (const {end, path} of segments) {
+      const count = Math.max(1, Math.ceil((end - start) * 72));
+      const outside = [], inside = [];
+      for (let i = 0; i <= count; i++) {
+        const fraction = start + (end - start) * i / count;
+        outside.push(point(fraction, 1));
+        inside.push(point(fraction, -1));
+      }
+      path.setAttribute('d', 'M' + outside.concat(inside.reverse()).join('L') + 'Z');
+      start = end;
+    }
+  }
+
+  window.addEventListener('scroll', scheduleAllocationMorph, {passive: true});
+  window.addEventListener('resize', scheduleAllocationMorph);
+  reducedMotion.addEventListener('change', scheduleAllocationMorph);
   initChartMotion();
   init();
 })();
