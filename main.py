@@ -37614,8 +37614,24 @@ def web_trades(uid):
     return respond_page("交易紀錄", body, "trades")
 
 
-def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=None):
-    """Plot the long board and stitch the signed-in member's verified intervals."""
+def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=None, *,
+                             start_date=None, include_previous_close=False):
+    """Plot a board's time window and stitch the signed-in member's verified intervals."""
+    def period_returns(curve, *, reset_start=False):
+        points = list(curve or [])
+        if start_date is None and not reset_start:
+            return points
+        visible = points if start_date is None else [(day, value) for day, value in points if day >= start_date]
+        if not visible:
+            return []
+        first_value = visible[0][1]
+        if include_previous_close and start_date is not None:
+            first_value = next((value for day, value in reversed(points) if day < start_date), first_value)
+        baseline = 1 + first_value / 100
+        if baseline <= .01:
+            return []
+        return [(day, ((1 + value / 100) / baseline - 1) * 100) for day, value in visible]
+
     own_key = str(highlight_key) if highlight_key is not None else None
     ordered_keys = list(dict.fromkeys(str(key) for key in top_keys))
     if own_key in series_map:
@@ -37628,6 +37644,7 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
             continue
         name = safe_html_text(item.get("nickname") if isinstance(item, dict) else key)
         curve = (item.get("curve") or []) if isinstance(item, dict) else item
+        shown_curve = period_returns(curve)
         if key == own_key and isinstance(item, dict):
             joined = item.get("joined")
             current_start = curve[0][0] if curve else None
@@ -37639,24 +37656,20 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
                 for segment in sorted(earlier, key=lambda points: points[0][0]) + [curve]:
                     eligible = [(day, value) for day, value in segment
                                 if (joined is None or day >= joined) and (not combined or day > combined[-1][0])]
-                    if len(eligible) < 2:
+                    if start_date is None and len(eligible) < 2:
                         continue
-                    baseline = 1 + eligible[0][1] / 100
-                    if baseline <= .01:
+                    returns = period_returns(eligible, reset_start=True)
+                    if not returns:
                         continue
-                    combined.extend((day, (growth * (1 + value / 100) / baseline - 1) * 100)
-                                    for day, value in eligible)
+                    combined.extend((day, (growth * (1 + value / 100) - 1) * 100)
+                                    for day, value in returns)
                     growth = 1 + combined[-1][1] / 100
                 if combined:
-                    curve = combined
-        if len(curve) >= 2:
-            lines.append((key, name, curve))
+                    shown_curve = combined
+        if len(shown_curve) >= 2:
+            lines.append((key, name, shown_curve))
 
-    chart_market = list(chart_market or [])
-    if chart_market:
-        baseline = 1 + chart_market[0][1] / 100
-        chart_market = ([(day, ((1 + value / 100) / baseline - 1) * 100) for day, value in chart_market]
-                        if baseline > .01 else [])
+    chart_market = period_returns(chart_market, reset_start=True)
     all_dates = sorted({day for _, _, curve in lines for day, _ in curve}
                        | {day for day, _ in chart_market})
     if len(all_dates) < 2:
@@ -38710,8 +38723,21 @@ def web_leaderboard(uid):
 """
 
     my_curve_key = str(uid) if me and str(uid) in series_map else None
-    long_chart_keys = [str(row["user_id"]) for row in boards["long"]]
-    long_chart = render_leaderboard_chart(series_map, market, long_chart_keys, highlight_key=my_curve_key)
+    chart_periods = {
+        "short": ("短期｜近 30 天", _today - timedelta(days=30)),
+        "long": ("長期｜加入後累計", None),
+        "season": ("賽季｜本季", season_info["start"]),
+        "month": ("月榜｜本月", month_info["start"]),
+    }
+    chart_panels = []
+    for board_name, (chart_title, start_date) in chart_periods.items():
+        chart = render_leaderboard_chart(
+            series_map, market, [str(row["user_id"]) for row in boards[board_name]],
+            highlight_key=my_curve_key, start_date=start_date, include_previous_close=board_name == "month")
+        panel_style = "" if board_name == active_board else ' style="display:none"'
+        chart_panels.append(
+            f'<div class="callout rank-chart-panel" data-rank-chart="{board_name}"{panel_style}>'
+            f'<div class="lb-long-chart-title">{chart_title}</div>{chart}</div>')
 
     history_assets = """<style>
 .settlement-wrap{margin:0 0 18px;padding:16px;border:1px solid #d8c28d;border-radius:20px;background:linear-gradient(145deg,#fff8dd,#fffdf7);box-shadow:0 8px 22px rgba(120,95,35,.08)}
@@ -40450,10 +40476,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 </section>
 <section class="lb-section" aria-labelledby="lb-trend-title">
 <h2 id="lb-trend-title">走勢比較</h2>
-<div class="callout rank-chart-panel">
-  <div class="lb-long-chart-title">長期｜加入後累計</div>
-  {long_chart}
-</div>
+{"".join(chart_panels)}
 </section>
 {settlement_html}
 {waiting_html}
@@ -40498,6 +40521,9 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
           el.style.display =
             (el.getAttribute('data-board-' + kind) === board) ? '' : 'none';
         }});
+    }});
+    tabs.closest('#leaderboard-page').querySelectorAll('[data-rank-chart]').forEach(function (panel) {{
+      panel.style.display = panel.dataset.rankChart === board ? '' : 'none';
     }});
     Array.prototype.forEach.call(document.querySelectorAll('[data-situation-panel]'), function (el) {{
       el.style.display = (el.getAttribute('data-situation-panel') === board) ? '' : 'none';
