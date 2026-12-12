@@ -71,19 +71,23 @@ def test_twse_month_parser_requires_matching_fund_and_month():
     assert parse_twse_stock_month(payload, "2330", d(1)) == {}
 
 
-def test_resumed_personal_curve_renders_with_the_verified_start(twr):
+def render_test_portfolio_chart(*args, **kwargs):
     scope = {"math": math, "datetime": datetime, "timedelta": timedelta,
              "html": html, "json": json, "urlencode": urlencode}
     source = Path("main.py").read_text(encoding="utf8")
     start = source.index("def render_trend_chart(")
     end = source.index("\ndef _clear_portfolio_trend_html_cache(", start)
     exec(compile(source[start:end], "main.py", "exec"), scope)
+    return scope["render_trend_chart"](*args, **kwargs)
+
+
+def test_resumed_personal_curve_renders_with_the_verified_start(twr):
     snaps = [snap(1, 1000, 1000), snap(2, 800, 750), snap(3, 840, 750), snap(4, 880, 750)]
     curve = twr(snaps, realized={d(2): (250, None)})
-    markup = scope["render_trend_chart"](snaps, return_curve=curve)
+    markup = render_test_portfolio_chart(snaps, return_curve=curve)
     assert 'id="portfolio-trend"' in markup
-    assert "績效從 2026-09-02 起重新累積" in markup
-    assert "暫時無法確認組合報酬" not in markup
+    assert '2026/09/02 → 2026/09/04' in markup
+    assert '暫時無法確認組合報酬' not in markup
 
 
 def test_repricing_gap_does_not_become_a_season_gain_or_erase_earlier_history(twr):
@@ -145,18 +149,22 @@ def test_leaderboard_draws_own_earlier_periods_without_mixing_season_returns():
     assert "名次使用最新有效區間" in season
 
 
-def test_portfolio_chart_summary_distinguishes_older_snapshots_and_reconciled_returns():
-    from portfolio_performance import render_portfolio_history_summary
-
-    august = [(date(2026, 8, 18), 0), (date(2026, 8, 19), 1.25)]
-    november = [(date(2026, 11, 20), 0), (date(2026, 12, 11), 12.87)]
-    snapshots = [{"date": day} for day, _ in august + november] + [{"date": date(2026, 9, 1)}]
-    markup = render_portfolio_history_summary(snapshots, [august, november], november, date(2026, 12, 12))
-    assert "最早已存收盤快照 <strong>2026/08/18</strong>" in markup
-    assert "下方主圖從 2026/11/20 起算" in markup
-    assert "08 月</b><span>已存 2 天 · 可核對 2 天" in markup
-    assert "09 月</b><span>已存 1 天 · 可核對 0 天" in markup
-    assert "10 月</b><span>沒有已存快照" in markup
-    assert markup.count("<polyline") == 1 and "+1.25%" in markup and "+12.87%" not in markup
-    assert not render_portfolio_history_summary(
-        [{"date": day} for day, _ in november], [november], november, date(2026, 12, 12))
+def test_portfolio_chart_draws_independent_verified_segments_in_main_plot():
+    early = [(date(2026, 8, 18), 0), (date(2026, 8, 19), 1.25)]
+    recent = [(date(2026, 12, 7), 0), (date(2026, 12, 11), 12.87)]
+    gap = date(2026, 9, 1)
+    days = sorted([day for day, _ in early + recent] + [gap])
+    snapshots = [{"value": 1000, "date": day, "taiex": 100 + i} for i, day in enumerate(days)]
+    markup = render_test_portfolio_chart(snapshots, requested_period="all", return_curve=recent,
+                                         verified_segments=[early, recent])
+    import re
+    all_panel = markup.split('<section class="portfolio-trend-panel panel-all">', 1)[1].split('</section>', 1)[0]
+    for kind in ("port-line", "market-layer market-line", "port-area"):
+        path = re.search(rf'<path class="{kind}" d="([^"]*)"', all_panel).group(1)
+        assert path.count("M ") == 2
+    assert '2026/08/18 → 2026/12/11' in all_panel
+    assert 'data-date="2026/08/19" data-port="+1.25%"' in all_panel
+    assert 'data-date="2026/12/07" data-port="+0.00%" data-market="+0.00%"' in all_panel
+    assert '2026/09/01' not in all_panel
+    assert '+12.87%' in all_panel
+    assert 'portfolio-history-summary' not in markup
