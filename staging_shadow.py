@@ -173,6 +173,8 @@ def ready_app():
         with db_connect(DSN) as conn, conn.cursor() as cur:
             cur.execute("""SELECT EXISTS (SELECT 1 FROM shared_data_snapshots
                            WHERE snapshot_key LIKE 'active_etf_holdings:%')
+                           AND EXISTS (SELECT 1 FROM shared_data_snapshots
+                           WHERE snapshot_key LIKE 'active_etf_intelligence:v1:input:%')
                            AND EXISTS (SELECT 1 FROM screener_result_snapshots WHERE mode='blackhorse')""")
             if cur.fetchone()[0]:
                 return "Staging 已有市場快照"
@@ -190,6 +192,8 @@ def ready_app():
 
     @app.get("/staging/readiness")
     def stage_readiness():
+        from scripts.check_shadow_staging import evaluate
+
         with db_connect(DSN) as conn, conn.cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM shadow_batch WHERE status='completed'")
             count=cur.fetchone()[0]
@@ -197,9 +201,12 @@ def ready_app():
                            WHERE snapshot_key LIKE 'active_etf_holdings:%'),
                            EXISTS (SELECT 1 FROM screener_result_snapshots WHERE mode='blackhorse')""")
             holdings_loaded, factors_loaded = cur.fetchone()
+            sessions = evaluate(cur)
+        verified = sum(row["pass_session"] for row in sessions)
         return jsonify(environment="staging",database_ready=True,market_snapshot_connection=bool(SOURCE),
                        market_snapshots_loaded=holdings_loaded,factor_snapshot_loaded=factors_loaded,
-                       published_sessions=count)
+                       published_sessions=count,verified_sessions=verified,
+                       five_session_database_gate=len(sessions)==5 and verified==5)
 
     @app.post("/staging/sync")
     def stage_sync():

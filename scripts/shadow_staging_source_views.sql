@@ -17,6 +17,7 @@ WHERE snapshot_key IN ('active_etf_dashboard_v1','active_etf_holdings_sync_statu
                        'etf_distribution_history','industry-map:official-roster:v1',
                        'official_daily_close_quotes:twse','official_daily_close_quotes:tpex')
    OR snapshot_key LIKE 'active_etf_holdings:%'
+   OR snapshot_key LIKE 'active_etf_intelligence:v1:input:%'
    OR (snapshot_key LIKE 'industry-map:close:v1:%' AND data_date >= CURRENT_DATE - 95);
 CREATE OR REPLACE VIEW shadow_staging.factor_feed AS
 SELECT mode, snapshot_date, computed_at, rows_json
