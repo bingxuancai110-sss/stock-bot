@@ -15,7 +15,7 @@ def chart_tone(value):
     return "up" if value > 0 else "down" if value < 0 else "neutral"
 
 
-def time_chart(rows, series, title, unit, *, steps=(), bars=False, signed=False, continuity=None):
+def time_chart(rows, series, title, unit, *, steps=(), bars=False, signed=False, continuity=None, precision=2):
     columns = [[float(row[key]) if row.get(key) is not None and isfinite(row[key]) else None
                 for row in rows] for key, _ in series]
     known = [value for column in columns for value in column if value is not None]
@@ -66,7 +66,7 @@ def time_chart(rows, series, title, unit, *, steps=(), bars=False, signed=False,
                 previous = None
                 continue
             px, py = x(i), y(value)
-            tooltip = escape(f'{rows[i]["day"]} · {label} {value:,.2f} {unit}')
+            tooltip = escape(f'{rows[i]["day"]} · {label} {value:,.{precision}f} {unit}')
             if bars:
                 width = max(1.4, min(19, slot * .67))
                 height = max(1.6, abs(py - y(0)))
@@ -86,7 +86,7 @@ def time_chart(rows, series, title, unit, *, steps=(), bars=False, signed=False,
             if len(rows) <= 24 or not connected or i == len(rows) - 1:
                 marks.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="2.6"><title>{tooltip}</title></circle>')
             previous = value
-        trace = f'<path class="etfc-trace" pathLength="1" d="{" ".join(commands)}"/>' if commands else ""
+        trace = f'<path class="etfc-trace" d="{" ".join(commands)}" pathLength="1"/>' if commands else ""
         drawings.append(f'<g class="etfc-series-{index}">{trace}{"".join(marks)}</g>')
 
     keys = (("up", "正值"), ("down", "負值")) if bars and signed else (

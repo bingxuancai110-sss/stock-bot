@@ -782,6 +782,57 @@ def chart(points):
             + time_chart(points, (("premium", "折溢價"),), "折溢價", "%", bars=True, signed=True))
 
 
+def render_dividend(records, points, quote, market_day, today):
+    from active_etf_charts import time_chart
+
+    rows = sorted((row for row in records if row["ex_date"] <= today.isoformat()),
+                  key=lambda row: row["ex_date"])
+    if not rows:
+        return '<p>目前未取得配息公告。</p>'
+
+    def preceding_distributions(day):
+        cutoff = (date.fromisoformat(day) - timedelta(days=365)).isoformat()
+        return [row for row in rows if cutoff < row["ex_date"] <= day]
+
+    close = number(quote.get("close"))
+    latest_day = quote.get("day")
+    current_close = bool(close and close > 0 and latest_day and latest_day == market_day
+                         and latest_day <= today.isoformat())
+    basis = latest_day if current_close else today.isoformat()
+    trailing = preceding_distributions(basis)
+    total = sum(row["amount"] for row in trailing)
+    yield_pct = total / close * 100 if current_close and trailing else None
+
+    closes = {point["day"]: number(point.get("close")) for point in points if point["day"] <= basis}
+    if current_close:
+        closes[latest_day] = close
+    trend = []
+    for day, price in sorted(closes.items()):
+        preceding = preceding_distributions(day)
+        if price and price > 0 and preceding:
+            trend.append({"day": day, "yield": sum(row["amount"] for row in preceding) / price * 100})
+    cash_chart = (time_chart([{"day": row["ex_date"], "cash": row["amount"]} for row in trailing],
+                             (("cash", "每單位配息"),), "近 12 個月各次配息", "元／單位", bars=True, precision=4)
+                  if trailing else "")
+    yield_chart = (time_chart(trend, (("yield", "近 12 個月配息率"),), "配息率走勢", "%")
+                   if len(trend) > 1 else '<p class="etf-caption">歷史收盤資料不足，暫無配息率走勢。</p>')
+    pending = min((row for row in rows if (row.get("payment_date") or "") >= today.isoformat()),
+                  key=lambda row: row["payment_date"], default=None)
+    next_payment = (
+        f'<p class="etf-caption">公告發放日 <time datetime="{e(pending["payment_date"])}">'
+        f'{e(pending["payment_date"])}</time> · 每單位 {format_value(pending["amount"], 4)} 元'
+        f' · 除息日 {e(pending["ex_date"])}</p>' if pending else ""
+    )
+    table_rows = [f'<tr><th>{e(row["ex_date"])}</th><td>{format_value(row["amount"], 4)}</td>'
+                  f'<td>{e(row.get("payment_date") or "—")}</td></tr>' for row in reversed(rows)]
+    return ('<div class="etf-metrics">'
+            + metric("近 12 個月配息率", format_value(yield_pct) + ("%" if yield_pct is not None else ""))
+            + metric("每單位配息合計", format_value(total, 4)) + metric("配息次數", str(len(trailing)))
+            + '</div><p class="etf-caption">配息率為各日期往前 365 日已除息的配息合計，除以該日正式收盤價。'
+              '歷史走勢只使用已保存的收盤資料。配息採證交所公告的每單位原始金額，未調整分割。</p>'
+            + next_payment + cash_chart + yield_chart + table(("除息日", "元／單位", "發放日"), table_rows))
+
+
 def render_disclosure(audit, target_day, previous_day, *, opened=False):
     latest = audit.get("latest") or {}
     state = "可比對" if audit.get("changes") is not None else "待比對"
@@ -949,7 +1000,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
                              previous_official_size=(old or {}).get("net_assets"))
     panel("daily",
           '<section class="etf-report"><div class="etf-section-heading"><div><h3>持股異動日報</h3>'
-          f'<p>{e(disclosure)}</p></div></div>{render_disclosure(audit or {}, holdings_day, previous_day, opened=True)}'
+          f'<p>{e(disclosure)}</p></div></div>{render_disclosure(audit or {}, holdings_day, previous_day)}'
           + summary + report_counters(changes, bool(old)) +
           '<div class="etf-section-heading etf-holdings-heading"><h3>異動明細</h3>'
           f'<span>{f"共 {len(changes)} 檔" if old else "待比對"}</span></div>'
@@ -1032,20 +1083,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
                   else "這家投信的持股暫時需要到官網查詢。")
         panel("holdings", f'<p>{status}</p>' +
               (f'<a href="{e(source)}">投信原始公告 ↗</a>' if source else ""))
-    distributions = distributions or {}
-    records = distributions.get("records", [])
-    trailing = [row for row in records if (today - timedelta(days=365)).isoformat() < row["ex_date"] <= today.isoformat()]
-    total = sum(row["amount"] for row in trailing)
-    if records:
-        yield_pct = (total / q["close"] * 100) if q.get("close") and trailing and q.get("day") == data.get("close_day") else None
-        rows = [f'<tr><th>{e(x["ex_date"])}</th><td>{format_value(x["amount"],4)}</td><td>{e(x.get("payment_date") or "—")}</td></tr>'
-                for x in records]
-        panel("dividend", '<div class="etf-metrics">' + metric("近 12 個月配息率", format_value(yield_pct) + ("%" if yield_pct is not None else "")) +
-              metric("每單位配息合計", format_value(total, 4)) + metric("配息次數", str(len(trailing))) +
-              '</div><p class="etf-caption">已公告且已除息的近 365 日配息，除以最新收盤價。來源為證交所 ETF 配息清單。</p>' +
-              table(("除息日", "元／單位", "發放日"), rows))
-    else:
-        panel("dividend", '<p>目前未取得配息公告。</p>')
+    panel("dividend", render_dividend((distributions or {}).get("records", []), points, q, data.get("close_day"), today))
     if points:
         series = points[-90:]
         premiums = [row["premium"] for row in series]
