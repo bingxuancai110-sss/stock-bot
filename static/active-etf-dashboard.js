@@ -272,6 +272,7 @@
     '.lookup-bar-strip', '[data-etf-industry-bars]', '.etfc-validation', '.etf2-breadth',
     '[data-v2-roster]',
     '.signal-overview', '.signal-fund-track', '.signal-concentration-track',
+    '.lookup-ownership-track',
   ].join(',');
   const panelSelectors = '[data-etf-panel],[data-v2-panel],[data-signal-panel],[data-etf-allocation-view]';
   const watched = new WeakSet();
@@ -400,7 +401,11 @@
     for (const record of records) {
       const target = record.target;
       if (record.type === 'attributes') {
-        if (record.oldValue !== null && target.matches(panelSelectors) && !target.hidden) reveal(target, true);
+        if (record.oldValue !== null && target.matches(panelSelectors) && !target.hidden) {
+          if (target.matches('[data-v2-panel]')) {
+            play(target, [{opacity: .3, transform: 'translateY(9px)'}, {opacity: 1, transform: 'translateY(0)'}], 340);
+          } else reveal(target, true);
+        }
         if (target.matches('[data-etf-panel],[data-etf-allocation-view]')) scheduleAllocationMorph();
         continue;
       }

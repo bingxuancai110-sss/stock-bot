@@ -44,7 +44,13 @@ def test_lookup_coverage_and_periods_keep_missing_values():
     assert daily[0]["net"] == 2200 and daily[0]["compared"] == 1
     assert daily[1]["net"] is None and daily[-1]["total"] is None
     output = render_lookup(products, histories, days, "3443", names={"3443": "創意電子"}, quotes=quotes)
-    assert all(label in output for label in ("籌碼總覽", "持有分布", "異動追蹤", "經理人動向", "較早揭露仍持有", "尚未取得揭露"))
+    assert all(label in output for label in (
+        "籌碼總覽", "持有分布", "異動追蹤", "經理人動向", "沿用上次", "未取得持股資料",
+        "哪幾檔 ETF 持有最多？", "可比 1／5 日", "增持 · 1 檔 ETF", "減持 · 0 檔 ETF",
+    ))
+    assert output.count('class="lookup-roster" data-v2-roster') == 1
+    assert "當日 尚未揭露" in output
+    assert "共 2.2 張" in output
     assert "holding=3443" in output
 
 

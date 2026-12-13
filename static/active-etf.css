@@ -1610,3 +1610,16 @@ html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-report-link 
   from { opacity: .35; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  #app-page-content .etf-lookup-v2 .etf-motion-visible .lookup-bar:is(.up,.down) i {
+    animation-duration: 670ms;
+    animation-delay: var(--lookup-bar-delay, 0ms);
+    animation-fill-mode: backwards;
+  }
+  .lookup-ownership-track.etf-motion-visible i {
+    transform-origin: left center;
+    animation: etf-motion-horizontal 610ms cubic-bezier(.25,.65,.3,1) backwards;
+    animation-delay: calc(var(--order) * 36ms);
+  }
+}
