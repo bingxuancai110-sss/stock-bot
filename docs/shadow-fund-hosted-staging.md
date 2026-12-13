@@ -7,5 +7,6 @@
 - DATABASE_URL 使用獨立 Render Postgres 的 Internal Database URL。入口同時檢查 DB 主機及資料庫名稱。
 - SHADOW_STAGING_ACCESS 是此服務專用的存取密碼，設在 Render 環境變數。
 - SHADOW_STAGING_SOURCE_URL 是可唯讀 shadow_staging.snapshot_feed 和 shadow_staging.factor_feed 的來源連線。來源視圖定義在 scripts/shadow_staging_source_views.sql。內容僅包含市場報價、公開 ETF 持股與全市場五因子盤後快照。
-- POST /staging/sync 更新市場快照。POST /staging/run 更新快照後，再按當時台灣時間走相同的正式批次時窗。兩個端點都要求登入。由驗收排程於 18:50、19:00、19:15、19:30 喚醒。
+- Staging 第一次啟動時匯入市場資料。GET /staging/readiness 顯示是否已匯入持股及五因子快照。
+- 排程服務只需在各時段前喚醒 GET /health。Staging 依交易日曆在台灣時間 18:50、19:00、19:15、19:30 更新快照並排入帳本批次。POST /staging/sync 和 POST /staging/run 保留給已登入的驗收人員使用。
 - 免費 DB 有 30 天期限。匯出需保留的驗收資料。免費 Web Service 在工作時間才喚醒，節省工作區的共用時數。

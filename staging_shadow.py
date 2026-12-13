@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from hmac import compare_digest
 import os
 from pathlib import Path
+from threading import Lock, Timer
 from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, jsonify, redirect, request
@@ -16,6 +17,7 @@ ACCESS = os.environ.get("SHADOW_STAGING_ACCESS", "")
 DSN = os.environ.get("DATABASE_URL", "")
 SOURCE = os.environ.get("SHADOW_STAGING_SOURCE_URL", "")
 TEST_USER = "shadow-staging-review"
+STAGING_SLOTS = ((18, 50), (19, 0), (19, 15), (19, 30))
 
 
 def allowed_db(dsn):
@@ -95,6 +97,10 @@ def sync_source():
     """Pull from restricted, public-market-data-only views over a read-only session."""
     counts = {}
     with db_connect(SOURCE,read_only=True) as origin, db_connect(DSN) as stage:
+        with origin.cursor() as source:
+            source.execute("SELECT current_user, current_setting('transaction_read_only')")
+            if source.fetchone() != ("shadow_staging_reader", "on"):
+                raise RuntimeError("Staging requires the dedicated read-only source role")
         with origin.cursor(name="stage_snapshots") as source, stage.cursor() as target:
             source.itersize=12
             source.execute("""SELECT snapshot_key,data_date,computed_at,payload
@@ -123,6 +129,60 @@ def sync_source():
 def ready_app():
     app, main = initialize(DSN)
     guarded(app)
+    schedule_lock = Lock()
+    scheduled_day = None
+
+    def sync_and_queue(day):
+        with db_connect(DSN) as conn, conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM shadow_batch WHERE day=%s AND status='completed'", (day,))
+            if cur.fetchone():
+                return "影子基金已完成入帳"
+        try:
+            counts = sync_source()
+        except (psycopg2.Error, RuntimeError) as exc:
+            return f"Staging snapshot import failed: {type(exc).__name__} {getattr(exc, 'pgcode', '') or ''}"
+        now = main.taiwan_now()
+        queued = now.date() == day and main._queue_shadow_funds(now)
+        return {"imported": counts, "shadow_batch_queued": queued}
+
+    def queue_slot(target):
+        now = main.taiwan_now()
+        if (now.date(), now.hour, now.minute) == (target.date(), target.hour, target.minute):
+            main.run_in_background("Staging 市場快照同步", lambda: sync_and_queue(target.date()))
+
+    @app.before_request
+    def arm_staging_schedule():
+        nonlocal scheduled_day
+        if not SOURCE or request.path not in {"/health", "/staging/readiness"}:
+            return
+        now = main.taiwan_now()
+        with schedule_lock:
+            if scheduled_day == now.date() or not main.is_twse_trading_day(now.date()):
+                return
+            scheduled_day = now.date()
+            for hour, minute in STAGING_SLOTS:
+                target = now.replace(hour=hour, minute=minute, second=3, microsecond=0)
+                delay = (target - now).total_seconds()
+                if delay < -57:
+                    continue
+                timer = Timer(max(0, delay), queue_slot, args=(target,))
+                timer.daemon = True
+                timer.start()
+
+    def bootstrap_market_data():
+        with db_connect(DSN) as conn, conn.cursor() as cur:
+            cur.execute("""SELECT EXISTS (SELECT 1 FROM shared_data_snapshots
+                           WHERE snapshot_key LIKE 'active_etf_holdings:%')
+                           AND EXISTS (SELECT 1 FROM screener_result_snapshots WHERE mode='blackhorse')""")
+            if cur.fetchone()[0]:
+                return "Staging 已有市場快照"
+        try:
+            return sync_source()
+        except (psycopg2.Error, RuntimeError) as exc:
+            return f"Staging snapshot import failed: {type(exc).__name__} {getattr(exc, 'pgcode', '') or ''}"
+
+    if SOURCE:
+        main.run_in_background("Staging 初始市場快照", bootstrap_market_data)
 
     @app.get("/staging/wake")
     def stage_home():
@@ -133,7 +193,12 @@ def ready_app():
         with db_connect(DSN) as conn, conn.cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM shadow_batch WHERE status='completed'")
             count=cur.fetchone()[0]
+            cur.execute("""SELECT EXISTS (SELECT 1 FROM shared_data_snapshots
+                           WHERE snapshot_key LIKE 'active_etf_holdings:%'),
+                           EXISTS (SELECT 1 FROM screener_result_snapshots WHERE mode='blackhorse')""")
+            holdings_loaded, factors_loaded = cur.fetchone()
         return jsonify(environment="staging",database_ready=True,market_snapshot_connection=bool(SOURCE),
+                       market_snapshots_loaded=holdings_loaded,factor_snapshot_loaded=factors_loaded,
                        published_sessions=count)
 
     @app.post("/staging/sync")
@@ -147,9 +212,11 @@ def ready_app():
         # Actual operational time comes from BOT's Taiwan clock. No date overrides.
         if not SOURCE:
             return jsonify(error="snapshot_source_unconfigured"),503
-        sync_source()
-        queued=main._queue_shadow_funds(main.taiwan_now())
-        return jsonify(queued=queued),202 if queued else 200
+        now = main.taiwan_now()
+        if (now.hour, now.minute) not in STAGING_SLOTS or not main.is_twse_trading_day(now.date()):
+            return jsonify(queued=False,reason="outside_trading_slot")
+        queue_slot(now)
+        return jsonify(queued=True),202
 
     @app.get("/staging/acceptance")
     def stage_acceptance():
