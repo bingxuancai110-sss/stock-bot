@@ -1,0 +1,284 @@
+from base64 import b64encode
+import json
+import zlib
+from datetime import date, datetime, timedelta, timezone
+import os
+from pathlib import Path
+
+import pytest
+
+from shadow_fund import FUNDS, POLICY, account_fund, advance_episodes, allocation, point_change, rank_leaders, signals_by_stock
+from shadow_fund_inputs import normalize_session, verified_quote
+from shadow_fund_store import clock_slot, process_batch, read_funds, read_leaders
+from shadow_fund_ui import render_lab
+
+TZ = timezone(timedelta(hours=8))
+
+
+def _market():
+    return {"close": 100, "turnover20": 500_000_000, "volume20": 5_000_000, "coverage": 1,
+            "industry": "電子", "volatility": .015, "action_verified": True, "tradable": True,
+            "relative": .99, "return5": -.06, "relative5": .06}
+
+
+def _signal(score=95, keep=True):
+    return {"entry": True, "score": score, "keep": keep, "reason": "可驗證的測試訊號"}
+
+
+def test_units_share_actions_and_nav_must_match():
+    assert point_change(1000, 1500, 1000, 1500, 10, 5, stock_ratio=1) == (500, 0, 0)
+    assert point_change(1000, 2000, 1000, 2000, 10, 5, stock_ratio=2, fund_ratio=2) == (1000, 0, 0)
+    assert point_change(1000, 500, 1000, 1000, 10, 5, stock_ratio=.5)[2] == 0
+    assert point_change(1000, 2000, 1000, 2000, 10, 5, stock_ratio=1) is None
+    assert point_change(1000, 2000, 1000, 1000, None, 5, stock_ratio=1) is None
+    assert point_change(1000, 0, 1000, 1000, 10, 5, stock_ratio=None) is None
+
+
+def test_published_evidence_and_late_arrivals_are_distinguished():
+    day, previous = "2026-12-11", "2026-12-10"
+    clock = datetime(2026,12,11,19,0,tzinfo=TZ)
+    meta = {"listed": "2026-10-01"}
+    old = {"rows": {"2330":{"shares":100}}, "source":"issuer"}
+    visible = {"rows": {"2330":{"shares":110}}, "source":"issuer"}
+    late = {"rows": {"2330":{"shares":190}}, "source":"issuer"}
+    history = {"ETF": {day: [(clock.isoformat(),visible),((clock+timedelta(minutes=35)).isoformat(),late)],
+                       previous: [((clock-timedelta(days=1)).isoformat(),old)]}}
+    nav = {"ETF": {session: {"units":1000,"nav":10} for session in (previous,day)}}
+    rows, coverage, ready, _ = normalize_session(
+        day,previous,history,{"ETF":meta},nav,{"2330":dict(_market(),ratio=1)},clock,[previous,day])
+    assert len(rows) == 1 and rows[0]["raw"] == 10 and not rows[0]["new_layout"]
+    assert coverage["comparable"] == 1 and not ready
+    assert normalize_session(day,previous,{},{"ETF":meta},nav,{},clock,[previous,day])[0] == []
+
+
+def test_mature_leaders_ties_and_cooldown():
+    def new(etf):
+        return dict(etf=etf, symbol="2330", bps=23, new_layout=True, industry="電子")
+    episode = advance_episodes("2026-12-11",1,[new("A"),new("B")],{}, {})[0]
+    updated = advance_episodes("2026-12-15",3,[new("C")],{"2330":episode},{})[0]
+    assert [row["lag"] for row in updated["members"]] == [0,0,2]
+    assert rank_leaders([updated],9) == {}
+    ranked = rank_leaders([updated],10)
+    assert ranked["B"]["first_share"] == 50 and ranked["B"]["lead_days"] == 2
+    assert ranked["B"]["score"] is None
+    assert advance_episodes("2026-12-20",12,[new("C")],{"2330":updated},{})[0]["session"] == 1
+
+
+def test_five_strategy_eligibility_and_asof_five_factors():
+    symbols = {"2330","2454"}
+    def day(count):
+        return {"events":[dict(symbol="2330",etf=str(index),bps=20) for index in range(count)],
+                "observed": 4,"expected":4,"invalid":{}}
+    daily = [day(0)]*15+[day(4)]*5
+    episode = {"2330":{"session":15,"qualified":{"1":95},"reductions":[],
+                       "members":[{"lag":0,"bps":40},{"lag":2,"bps":20}]}}
+    market = {"2330":_market(), "2454":dict(_market(),return5=.09,relative5=-.09)}
+    result = signals_by_stock(daily,symbols,market,episode,{"2330":95},17,4)["2330"]
+    assert all(result[fund]["entry"] for fund in FUNDS)
+    assert result["SF05"]["factors"]["BOT"] == 28.5
+    missing = signals_by_stock(daily,symbols,market,episode,{},17,4)["2330"]["SF05"]
+    assert missing["score"] is None
+    expired = signals_by_stock(daily,symbols,market,episode,{"2330":95},35,4)["2330"]["SF02"]
+    assert not expired["entry"] and not expired["keep"]
+
+
+@pytest.mark.parametrize("fund", FUNDS)
+def test_fund_allocates_all_candidates_and_preserves_independent_cash(fund):
+    market = {str(i): dict(_market(),industry=str(i%10)) for i in range(35)}
+    signal = {code: {fund:_signal()} for code in market}
+    low_cash = allocation(fund,signal,market,{},dict(POLICY,cash_factor=.5))
+    high_cash = allocation(fund,signal,market,{},dict(POLICY,cash_factor=3))
+    assert len([row for row in low_cash.values() if row["target"] > 0]) == 35
+    assert 0 < sum(row["target"] for row in high_cash.values()) < sum(row["target"] for row in low_cash.values()) < 1
+    initial = {"cash":10_000_000,"positions":{}}
+    book, summary, positions, _, fills, _ = account_fund(
+        fund,initial,market,signal,"2026-12-11",rebalance=True,ready=True)
+    assert positions and initial["cash"] == 10_000_000
+    assert book["cash"] >= 0 and all(fill["price"] == 100 for fill in fills)
+    assert round(book["cash"] + sum(row["value"] for row in positions.values()), 2) == summary["assets"]
+    assert round(10_000_000-summary["assets"],2) == round(sum(row["fees"]+row["slippage"] for row in fills),2)
+
+
+def test_unknown_and_untradeable_preserve_positions_no_fake_exit():
+    state = {"cash":9_900_000,"positions":{"2330":{"qty":1000,"cost":100000,"close":100,"industry":"電子"}}}
+    result = account_fund("SF01",state,{"2330":dict(_market(),tradable=False)},{"2330":{"SF01":_signal(35,False)}},
+                          "2026-12-11",rebalance=False,ready=True)
+    assert result[2]["2330"]["qty"] == 1000 and not result[4]
+    outcome = account_fund("SF01",state,{},{},"2026-12-11",rebalance=False,ready=False)
+    assert outcome[1]["daily"] is None and "2330" in outcome[2] and not outcome[4]
+
+
+def test_cash_dividend_and_split_reconcile():
+    price = verified_quote([0,100,500,50000,1000],[-2,49,500,24500,2000],
+                           {"source":"verified","ratio":2,"cash":2,"pay_day":"2026-12-15"})
+    state = {"cash":9_900_000,"positions":{"2330":{"qty":1000,"cost":100000,"close":100,"industry":"電子"}}}
+    result = account_fund("SF01",state,{"2330":dict(_market(),**price)},{},"2026-12-11",rebalance=False,ready=False)
+    assert price["relative"] == 1 and result[2]["2330"]["qty"] == 2000
+    assert result[1]["assets"] == 10_000_000
+    assert result[0]["receivables"][0]["amount"] == 2000
+    today = dict(_market(),close=49)
+    payable = dict(result[0],positions=result[2])
+    next_result = account_fund("SF01",payable,{"2330":today},{},"2026-12-15",rebalance=False,ready=False)
+    assert next_result[1]["assets"] == 10_000_000 and not next_result[0]["receivables"]
+
+
+def test_recovery_clock_and_initial_browser_empty_state():
+    def clock(h,m):
+        return clock_slot(datetime(2026,12,11,h,m,tzinfo=TZ))
+    assert [clock(18,50),clock(19,0),clock(19,15),clock(19,30),clock(19,31)] == [
+        "preflight","primary","retry","final",None]
+    html = render_lab({})
+    assert all(fund in html for fund in FUNDS) and "尚未成立" in html and "19:00" in html
+
+
+@pytest.fixture
+def postgres():
+    dsn = os.getenv("SHADOW_TEST_DSN")
+    if not dsn:
+        pytest.skip("SHADOW_TEST_DSN is required for isolated PostgreSQL tests")
+    import psycopg2
+    conn = psycopg2.connect(dsn)
+    # Unique schema so the test cannot alter other data on the database.
+    from uuid import uuid4
+    from psycopg2 import sql
+    scope = sql.Identifier("test_shadow_" + uuid4().hex)
+    with conn:
+        with conn.cursor() as cursor:
+            cursor.execute(sql.SQL("CREATE SCHEMA {}").format(scope))
+            cursor.execute(sql.SQL("SET search_path TO {},public").format(scope))
+            cursor.execute("CREATE TABLE shared_data_snapshots(snapshot_key text primary key,data_date date,computed_at timestamptz,payload jsonb)")
+            cursor.execute("CREATE TABLE screener_result_snapshots(mode text,snapshot_date date,computed_at timestamptz,rows_json jsonb)")
+    migrations = Path(__file__).parents[1] / "migrations"
+    with conn.cursor() as cursor:
+        cursor.execute((migrations / "001_shadow_fund.sql").read_text(encoding="utf-8"))
+    try:
+        yield conn
+    finally:
+        conn.rollback()
+        with conn.cursor() as cursor:
+            cursor.execute((migrations / "001_shadow_fund_down.sql").read_text(encoding="utf-8"))
+            cursor.execute("SELECT to_regclass('shadow_batch')")
+            assert cursor.fetchone()[0] is None
+            cursor.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(scope))
+        conn.commit()
+        conn.close()
+
+
+def _stage_source(conn, days, *, fill=False):
+    from psycopg2.extras import Json
+    from industry_map_store import IndustryStore
+    more = ["00101A","00102A","00103A","00104A"]
+    last = days[-1]
+    now = datetime.fromisoformat(last).replace(hour=18, minute=50,tzinfo=TZ)
+    products = {etf:{"kind":"台股","listed":days[0]} for etf in more}
+    values = [{"day":day,"units":1_000_000,"nav":10} for day in days]
+    with conn:
+        with conn.cursor() as cursor:
+            def save(key, day, payload, found):
+                cursor.execute("""INSERT INTO shared_data_snapshots VALUES (%s,%s,%s,%s)
+                                  ON CONFLICT(snapshot_key) DO UPDATE SET payload=EXCLUDED.payload, computed_at=EXCLUDED.computed_at""",
+                               (key,day,found,Json(payload)))
+            save("active_etf_dashboard_v1",last,{"products":products,"history":{etf:values for etf in more}},now)
+            save("active_etf_holdings_sync_status",last,{"target_day":last,"current":4,"quote_day":last},now)
+            for etf in more:
+                history = []
+                for index, day in enumerate(days):
+                    if day==last and not fill:
+                        continue
+                    rows = {"2330":{"shares":10000+(max(0,index-46)*30000)},
+                            "2454":{"shares":20000}, "3008":{"shares":20000}}
+                    history.append({"day":day,"rows":rows,"unit":"shares","source":"issuer",
+                                    "obtained_at":datetime.fromisoformat(day).replace(hour=18,tzinfo=TZ).isoformat()})
+                save("active_etf_holdings:"+etf,last,{"history":history},now)
+            for index, day in enumerate(days):
+                prices = {"2330":[0,100,10000000,1000000000,1000000],
+                          "2454":[0,100,10000000,1000000000,1000000],
+                          "3008":[0,100,10000000,1000000000,1000000],
+                          "0050":[0,50,10000000,500000000,1000000]}
+                save(f"industry-map:close:v1:twse:{day}",day,{"packed":b64encode(zlib.compress(json.dumps({"day":day,"quotes":prices}).encode())).decode()},
+                     datetime.fromisoformat(day).replace(hour=16,tzinfo=TZ))
+            cursor.execute("""INSERT INTO screener_result_snapshots VALUES ('blackhorse',%s,%s,%s)""",
+                           (last,now,Json([dict(code="2330",score=99,rev=1,val=1,mom=1,streak_score=1,chip=1)])))
+
+
+def test_postgres_recovery_atomic_fills_reports_and_rollback(postgres):
+    def open_day(day):
+        return day.weekday() < 5
+    def previous(day):
+        prior = date.fromisoformat(day)-timedelta(days=1)
+        while not open_day(prior):
+            prior -= timedelta(days=1)
+        return prior.isoformat()
+    days = ["2026-12-11"]
+    for _ in range(50):
+        days.insert(0,previous(days[0]))
+    _stage_source(postgres,days,fill=False)
+    when = datetime(2026,12,11,19,0,tzinfo=TZ)
+    def run(at):
+        return process_batch(postgres,at,previous=previous,is_open=open_day,
+                             industry={"2330":"電子","2454":"電子","3008":"電子"},
+                             leader_on=True,funds_on=True)
+    assert run(when) == "waiting"
+    _stage_source(postgres,days,fill=True)
+    assert run(when.replace(minute=15)) == "completed"
+    assert run(when.replace(minute=30)) == "completed"
+    assert run(when+timedelta(days=1)) == "outside_session"
+    with postgres.cursor() as cursor:
+        model = read_funds(cursor)
+        assert set(model["latest"]) == set(FUNDS) and len(model["series"]) == 5
+        assert model["latest"]["SF01"]["fills"] > 0
+        assert model["latest"]["SF02"]["fills"] == 0
+        report = read_funds(cursor,fund="SF01",tab="report")
+        assert len(report["fills"]) == report["report"]["fills"]
+        assert all(row["effective_at"] == when.replace(minute=15).isoformat() and row["price_day"]==days[-1]
+                   for row in report["fills"])
+        events = read_leaders(cursor,symbol="2330")["observations"]
+        assert events and events[0]["raw"] != 0
+        assert "模擬成交帳本" in render_lab(report,"SF01","report")
+def test_postgres_five_sessions_and_publish_rollback(postgres, monkeypatch):
+    import shadow_fund_store as store
+
+    def session(day):
+        return day.weekday() < 5
+
+    def previous(day):
+        prior = date.fromisoformat(day)-timedelta(days=1)
+        while not session(prior):
+            prior -= timedelta(days=1)
+        return prior.isoformat()
+
+    def calendar(day):
+        dates = [day.isoformat()]
+        for _ in range(50):
+            dates.insert(0,previous(dates[0]))
+        return dates
+
+    start = date(2026,12,7)
+    for offset in range(5):
+        day = start+timedelta(days=offset)
+        dates = calendar(day)
+        _stage_source(postgres,dates,fill=True)
+        when = datetime.combine(day,datetime.min.time(),TZ).replace(hour=19)
+        options = dict(previous=previous,is_open=session,industry={},leader_on=True,funds_on=True)
+        if not offset:
+            original_book = store.store_book
+            def broken(*args):
+                original_book(*args)
+                if args[2] == "SF02":
+                    raise RuntimeError("rollback fixture")
+            with monkeypatch.context() as patch:
+                patch.setattr(store,"store_book",broken)
+                with pytest.raises(RuntimeError,match="rollback fixture"):
+                    store.process_batch(postgres,when,**options)
+            with postgres.cursor() as cursor:
+                cursor.execute("SELECT (SELECT count(*) FROM shadow_fund_day), (SELECT count(*) FROM shadow_fill)")
+                assert cursor.fetchone() == (0,0)
+            postgres.rollback()
+        assert store.process_batch(postgres,when,**options) == "completed"
+    with postgres.cursor() as cursor:
+        cursor.execute("SELECT fund,count(*) FROM shadow_fund_day GROUP BY fund")
+        assert dict(cursor.fetchall()) == dict.fromkeys(FUNDS,5)
+        cursor.execute("""SELECT sum(pg_total_relation_size(oid)) FROM pg_class
+                          WHERE relnamespace=current_schema()::regnamespace AND relkind='r' AND relname LIKE 'shadow_%'""")
+        added = cursor.fetchone()[0]
+        print(f"five-session isolated PostgreSQL tables including indexes: {added} bytes")

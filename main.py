@@ -4547,6 +4547,7 @@ def web_login_required(view):
             '/web/trades': 'trades', '/web/compare': 'compare',
             '/web/settings': 'settings', '/web/api/settings/theme': 'settings', '/web/more': 'more',
             '/web/chips': 'chips', '/web/etf': 'etf', '/web/active-etf': 'etf',
+            '/web/active-etf/shadow-funds.json': 'etf', '/web/active-etf/leader.json': 'etf',
             '/web/watchlist': 'watchlist', '/web/premarket': 'premarket',
             '/web/us-rotation': 'us_rotation',
         }
@@ -27264,13 +27265,17 @@ def render_page(title, body, nav_active=None, user_name=None):
     reports_link = nav_link("/web/active-etf?view=reports", "操作日報", "etf_reports", "M6 3h9l3 3v15H6zM9 10h6m-6 4h6m-6 4h4")
     flows_link = nav_link("/web/active-etf?view=flows", "今日訊號", "etf_flows", "M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4")
     lookup_link = nav_link("/web/active-etf?view=lookup", "個股反查", "etf_lookup", "M10.8 18a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4zM16 16l5 5")
+    shadow_nav_enabled = os.environ.get("SHADOW_FUNDS_V1", "").lower() in {"1", "true"}
+    shadow_link = (nav_link("/web/active-etf?view=shadow", "影子基金", "etf_shadow",
+                            "M4 4h16v16H4zM8 15v2m4-6v6m4-9v9") if shadow_nav_enabled else "")
+    shadow_nav_attr = ' data-etf-shadow-nav' if shadow_nav_enabled else ''
     bottom_nav = ('<nav class="app-bottom-nav" data-etf-nav aria-label="'
                   + ("主動式 ETF 導覽" if in_etf else "主要導覽") + '">'
                   + '<div class="bottom-inner" data-etf-nav-group="main"' + (hidden_group if in_etf else "") + '>'
                   + "".join(nav_link(href, label, key, icon) for href, label, key, icon in nav_items)
                   + nav_link("/web/more", "更多", "more", "M5 5h14M5 12h14M5 19h14")
-                  + surface + '</div><div class="bottom-inner" data-etf-nav-group="etf"' + ("" if in_etf else hidden_group) + '>'
-                  + return_link + radar_link + reports_link + flows_link + lookup_link + surface + '</div></nav>')
+                  + surface + '</div><div class="bottom-inner" data-etf-nav-group="etf"' + shadow_nav_attr + ("" if in_etf else hidden_group) + '>'
+                  + return_link + radar_link + reports_link + flows_link + lookup_link + shadow_link + surface + '</div></nav>')
 
     # LINE WebView 偶爾不保留 cookie；導覽列也必須帶著有效 token，不能只有內容區帶。
     nav = preserve_web_token(nav)
@@ -29041,7 +29046,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=5">
-<script defer src="/static/active-etf-nav.js?v=6"></script>
+<script defer src="/static/active-etf-nav.js?v=7"></script>
+<link rel="stylesheet" href="/static/shadow-fund.css?v=1">
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
@@ -43109,16 +43115,179 @@ def web_active_etf_lookup_favorite(uid):
     return redirect(target)
 
 
+def _shadow_read(reader, **options):
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            return reader(cursor, **options)
+    except psycopg2.errors.UndefinedTable:
+        return {}
+    finally:
+        release_db_connection(conn)
+
+
+def _shadow_params():
+    from shadow_fund import FUNDS
+    from shadow_fund_ui import TABS
+
+    fund = request.args.get("fund") or None
+    tab = request.args.get("lab_tab", "overview")
+    day = request.args.get("lab_day")
+    symbol = request.args.get("lab_symbol")
+    page = min(10000, max(1, request.args.get("lab_page", 1, type=int)))
+    span = request.args.get("lab_span", "all")
+    if ((fund and fund not in FUNDS) or tab not in TABS or (not fund and tab != "overview")
+            or (symbol and not re.fullmatch(r"[0-9]{4}", symbol))
+            or span not in {"1m", "3m", "6m", "all"}):
+        abort(404)
+    if day:
+        try:
+            if date.fromisoformat(day).isoformat() != day:
+                abort(400)
+        except ValueError:
+            abort(400)
+    return dict(fund=fund, tab=tab, day=day, symbol=symbol, page=page), span
+
+
+def _shadow_lab_payload():
+    from shadow_fund import DISCLAIMER
+    from shadow_fund_store import read_funds
+
+    options, span = _shadow_params()
+    limit = {"1m": 23, "3m": 66, "6m": 130, "all": 400}[span]
+    return _shadow_read(read_funds, **options, span=limit) or {"disclaimer": DISCLAIMER}, options, span
+
+
+@app.get("/web/active-etf/shadow-funds.json")
+@web_login_required
+def web_shadow_funds_api(uid):
+    from shadow_fund_store import enabled
+
+    if not enabled("shadow_funds_v1"):
+        abort(404)
+    model, _, _ = _shadow_lab_payload()
+    return jsonify(model), 200, {"Cache-Control": "private, no-store"}
+
+
+@app.get("/web/active-etf/leader.json")
+@web_login_required
+def web_etf_leader_api(uid):
+    from active_etf_tracker import ACTIVE_CODE
+    from shadow_fund_store import enabled, read_leaders
+
+    if not enabled("active_etf_leader_v1"):
+        abort(404)
+    etf, symbol = request.args.get("etf"), request.args.get("symbol")
+    window = request.args.get("window", 90, type=int)
+    page = min(10000,max(1,request.args.get("page",1,type=int)))
+    if ((etf and not ACTIVE_CODE.fullmatch(etf)) or (symbol and not re.fullmatch(r"[0-9]{4}", symbol))
+            or window not in (90,180) or (etf and symbol)):
+        abort(400)
+    model = _shadow_read(read_leaders, etf=etf, symbol=symbol, window=window, page=page,
+                         signals=request.args.get("signals") == "1")
+    return jsonify(model), 200, {"Cache-Control": "private, no-store"}
+
+
+def _queue_shadow_funds(now):
+    from shadow_fund_store import clock_slot, enabled, process_batch
+
+    leader = enabled("active_etf_leader_v1")
+    funds = enabled("shadow_funds_v1")
+    if not (leader or funds) or not clock_slot(now) or not is_twse_trading_day(now.date()):
+        return False
+    if not _background_work_memory_safe(reserve_mb=80):
+        return False
+
+    def process():
+        # Evaluate wall time inside the worker so a queued job cannot fill after cutoff.
+        started = taiwan_now()
+        if not clock_slot(started):
+            return "超出影子基金營運時段"
+        mapping = {symbol: industry_name(value) for symbol, value in get_industry_map().items()}
+        conn = get_db_connection()
+        try:
+            return process_batch(conn, taiwan_now(), previous=_active_etf_previous_day,
+                                 is_open=is_twse_trading_day, industry=mapping, leader_on=leader, funds_on=funds,
+                                 clock=taiwan_now)
+        finally:
+            release_db_connection(conn)
+
+    run_in_background("影子基金與領先者盤後批次", process)
+    return True
+
+
+_shadow_schedule_lock = threading.Lock()
+_shadow_scheduled_day = None
+
+
+def _arm_shadow_schedule(now):
+    """Arm the four local clock slots without increasing the market monitor cadence."""
+    from shadow_fund_store import clock_slot, enabled
+
+    if not (enabled("shadow_funds_v1") or enabled("active_etf_leader_v1")):
+        return
+    if not is_twse_trading_day(now.date()) or (now.hour, now.minute) > (19,30):
+        return
+    global _shadow_scheduled_day
+    with _shadow_schedule_lock:
+        if _shadow_scheduled_day == now.date():
+            return
+        _shadow_scheduled_day = now.date()
+
+    def run_slot():
+        try:
+            _queue_shadow_funds(taiwan_now())
+        except Exception as exc:
+            print(f"影子基金排程暫緩：{type(exc).__name__}", flush=True)
+
+    if clock_slot(now):
+        run_slot()
+    for hour, minute in ((18,50),(19,0),(19,15),(19,30)):
+        target = now.replace(hour=hour, minute=minute, second=5, microsecond=0)
+        wait = (target-now).total_seconds()
+        if wait > 0 and clock_slot(now) != clock_slot(target):
+            timer = threading.Timer(wait, run_slot)
+            timer.daemon = True
+            timer.start()
+
+
+@app.post("/cron/shadow-funds")
+def cron_shadow_funds():
+    secret = os.environ.get("CRON_SECRET")
+    supplied = request.headers.get("X-Cron-Secret", "")
+    if not secret or not hmac.compare_digest(secret.encode(), supplied.encode()):
+        abort(403)
+    queued = _queue_shadow_funds(taiwan_now())
+    return jsonify(queued=queued), 202 if queued else 200
+
+
 @app.route("/web/active-etf")
 @web_login_required
 def web_active_etf(uid):
     from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_holding_history, render_list, render_reports
     from notification_center import ETF_NOTICE_URL
+    from shadow_fund_store import enabled, read_leaders
+    from shadow_fund_ui import render_lab, render_leader
     code = str(request.args.get("code") or "").strip().upper()
     reports_view = request.args.get("view") == "reports" and not code
     flows_view = request.args.get("view") == "flows" and not code
     lookup_view = request.args.get("view") == "lookup" and not code
     research_view = request.args.get("view") == "research" and not code
+    leader_on = enabled("active_etf_leader_v1")
+    leader_window = request.args.get("leader_window", 90, type=int)
+    leader_window = 180 if leader_window == 180 else 90
+    leader_page = min(10000,max(1,request.args.get("lab_page",1,type=int)))
+    if request.args.get("view") == "shadow" and not code:
+        if not enabled("shadow_funds_v1"):
+            abort(404)
+        title = "影子基金"
+        if not wants_fragment():
+            return render_loading_shell(title, "active_etf", ["正在讀取影子基金帳本…"], staged=False)
+        model, options, span = _shadow_lab_payload()
+        body = render_lab(model, **options, span=span, names=_etf_lookup_names() if options["fund"] else {})
+        response = make_response(respond_page(title, body, "active_etf"))
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
     title = ("經理人情報" if research_view else "個股反查" if lookup_view else
              "今日訊號" if flows_view else "ETF 操作日報" if reports_view else "主動式 ETF")
     if code and not ACTIVE_CODE.fullmatch(code):
@@ -43224,6 +43393,9 @@ def web_active_etf(uid):
             quotes = _etf_lookup_market(days, {symbol}, read_etf_snapshot)[symbol]
         body = render_lookup(products, histories, days, query, names=names, quotes=quotes,
                              nav=data.get("history"), favorites=get_user_watchlist(uid), token=request.args.get("t"))
+        if leader_on and len(selected) == 1:
+            leader = _shadow_read(read_leaders, symbol=symbol, page=leader_page)
+            body = body.removesuffix("</section>") + render_leader(leader, symbol=symbol, page=leader_page) + "</section>"
     elif flows_view:
         from active_etf_signals import render_signals
         from active_etf_intelligence import ARCHIVE_AGE, PREFIX
@@ -43243,6 +43415,9 @@ def web_active_etf(uid):
                 body = body.removesuffix("</section>") + extra + "</section>"
             except (ValueError, KeyError, TypeError, zlib.error):
                 pass
+        if leader_on:
+            leader = _shadow_read(read_leaders, signals=True)
+            body = body.removesuffix("</section>") + render_leader(leader, signals=True) + "</section>"
     elif reports_view:
         products = data.get("products") or {}
         audit = _active_etf_disclosure_audit(products, holdings_day, previous_day, include_positions=True) if products else {}
@@ -43314,10 +43489,14 @@ def web_active_etf(uid):
                     research = IndustryStore.unpack(saved_research["payload"])
                 except (ValueError, KeyError, TypeError, zlib.error):
                     pass
+        leader_html = ""
+        if leader_on and fund.get("kind") == "台股":
+            leader = _shadow_read(read_leaders, etf=code, window=leader_window, page=leader_page)
+            leader_html = render_leader(leader, etf=code, window=leader_window, page=leader_page)
         body = render_detail(code, data, holdings, distribution, now.date(),
                              industry=lambda symbol: industry_name(industries[symbol]) if symbol in industries else None,
                              holdings_day=report_day, previous_day=report_previous, audit=audit.get(code),
-                             initial_tab=request.args.get("tab", "overview"), research=research)
+                             initial_tab=request.args.get("tab", "overview"), research=research, leader_html=leader_html)
     else:
         if snapshot_refresh:
             _queue_active_etf_close_retry(now)
@@ -49339,6 +49518,7 @@ def _market_monitor_tick():
             _queue_active_etf_market_sync(now)
             _queue_etf_research_bootstrap(now)
             _queue_etf_report_notice_seed(now)
+            _arm_shadow_schedule(now)
         except Exception as exc:
             print(f"主動 ETF 自動同步暫緩：{type(exc).__name__}", flush=True)
         status = _run_market_monitor()

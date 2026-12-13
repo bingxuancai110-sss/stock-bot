@@ -147,7 +147,12 @@ class IndustryStore:
         if len(data) < .75 * count or (market == "twse" and reference is None):
             print(f"產業地圖快照待補 {market} {day} 行情={len(data)} 大盤={reference is not None}", flush=True)
             return False
-        self.write(key, day, {"day": day, "quotes": data, "benchmark": reference})
+        payload = {"day": day, "quotes": data, "benchmark": reference}
+        if market == "twse" and "0050" in quotes:
+            benchmark_quote = pack_market({"0050": quotes["0050"]}, session=day, issued=issued).get("0050")
+            if benchmark_quote:
+                payload["etf_benchmark"] = benchmark_quote
+        self.write(key, day, payload)
         self.written[market] = day
         return True
 
