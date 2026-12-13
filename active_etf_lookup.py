@@ -83,41 +83,57 @@ def change_lots(value):
 
 def concentration(holders, products, symbol):
     palette = ("#215780", "#3785be", "#639acb", "#776bb6", "#b58041", "#8c9eac")
+    rows = sorted((row for row in holders if (row["shares"] or 0) > 0),
+                  key=lambda row: (-row["shares"], row["code"]))
+    total = sum(row["shares"] for row in rows)
+    heading = '<section class="lookup-card lookup-ownership"><h3>哪幾檔 ETF 持有最多？</h3>'
+    if not total:
+        return heading + '<p class="etf-caption">尚無可統計的當日持股張數。</p></section>'
 
-    def chart(field):
-        rows = sorted((row for row in holders if row[field] is not None and row[field] > 0),
-                      key=lambda row: (-row[field], row["code"]))
-        total = sum(row[field] for row in rows)
-        if not total:
-            return '<p class="etf-caption">當日已揭露持有資料不足。</p>'
-        items = [(products[row["code"]]["name"], row[field], row["code"]) for row in rows[:5]]
-        if len(rows) > 5:
-            items.append((f"其他 {len(rows) - 5} 檔", sum(row[field] for row in rows[5:]), None))
-        stops, legend = [], []
-        start = 0
-        for index, (label, value, code) in enumerate(items):
-            share = 100 * value / total
-            color = palette[index]
-            stops.append(f"{color} {start:.4f}% {start + share:.4f}%")
-            start += share
-            name = f'<a data-app-nav="1" href="{e(url(code, tab="holdings", holding=symbol))}">{e(code)}</a>' if code else e(label)
-            legend.append(f'<li><i style="--segment:{color}"></i><span>{name}</span><strong>{share:.2f}%</strong></li>')
-        center = lots(total) + " 張" if field == "shares" else money(total)
-        top_one = rows[0][field] / total * 100
-        top_two = sum(row[field] for row in rows[:2]) / total * 100
-        return (f'<div class="etf-concentration-chart"><div class="etf-concentration-ring" style="--segments:{",".join(stops)}"><b>{center}</b></div>'
-                f'<ul>{"".join(legend)}</ul></div><div class="lookup-summary">'
-                + metric("最大持有者占比", f'{top_one:.2f}%') + metric("前兩大持有者占比", f'{top_two:.2f}%') + '</div>')
+    items = [(row["code"], products[row["code"]]["name"], row["shares"]) for row in rows[:5]]
+    if len(rows) > 5:
+        items.append((None, f"其他 {len(rows) - 5} 檔", sum(row["shares"] for row in rows[5:])))
+    bands, entries = [], []
+    for index, (code, label, shares) in enumerate(items):
+        share = shares / total * 100
+        color = palette[index]
+        bands.append(f'<i style="--share:{share:.6f}%;--swatch:{color};--order:{index}"></i>')
+        name = (f'<a data-app-nav="1" href="{e(url(code, tab="holdings", holding=symbol))}">'
+                f'{e(label)} <small>{e(code)}</small></a>') if code else e(label)
+        entries.append(f'<li><i style="--swatch:{color}"></i><span>{name}</span>'
+                       f'<b>{share:.2f}%</b><small>{lots(shares)} 張</small></li>')
+    leader_pct = rows[0]["shares"] / total * 100
+    lead = f'{e(items[0][1])}持有最多，占 {leader_pct:.2f}%。'
+    if len(rows) > 1:
+        lead += f' 前兩檔合計占 {sum(row["shares"] for row in rows[:2]) / total * 100:.2f}%。'
+    return (heading + f'<p class="lookup-ownership-lead">{lead}</p>'
+            f'<p class="etf-caption">以當日已揭露、且有張數可統計的 {len(rows)} 檔主動 ETF 為範圍，共 {lots(total)} 張。</p>'
+            f'<div class="lookup-ownership-track" aria-hidden="true">{"".join(bands)}</div>'
+            f'<ul class="lookup-ownership-list">{"".join(entries)}</ul></section>')
 
-    return ('<section class="lookup-card"><h3>ETF 持股集中度</h3>'
-            '<p class="etf-caption">分母為當日已揭露持股。市值以當日正式收盤估算。</p>'
-            '<div class="etf-chart-controls"><label>占比依據 <select data-etf-concentration><option value="shares">張數</option><option value="value">市值</option></select></label></div>'
-            f'<div data-etf-concentration-panel="shares">{chart("shares")}</div>'
-            f'<div data-etf-concentration-panel="value" hidden>{chart("value")}</div></section>')
+
+def recent_activity(daily):
+    window = daily[:5]
+    available = [day for day in window if day["deltas"]]
+    if not available:
+        return ('<section class="lookup-card"><h3>近 5 日 ETF 動向</h3>'
+                '<p class="etf-caption">這段期間沒有可比較的持股紀錄。</p></section>')
+    added = {code for day in available for code, delta in day["deltas"].items() if delta > 0}
+    reduced = {code for day in available for code, delta in day["deltas"].items() if delta < 0}
+    gross_add = sum(delta for day in available for delta in day["deltas"].values() if delta > 0)
+    gross_reduce = sum(delta for day in available for delta in day["deltas"].values() if delta < 0)
+    net_up = sum(day["net"] is not None and day["net"] > 0 for day in available)
+    net_down = sum(day["net"] is not None and day["net"] < 0 for day in available)
+    return ('<section class="lookup-card lookup-activity"><h3>近 5 日 ETF 動向</h3>'
+            f'<p class="etf-caption">可比 {len(available)}／{len(window)} 日 · 淨增持 {net_up} 日 · 淨減持 {net_down} 日</p>'
+            '<div class="lookup-summary">'
+            + metric(f"增持 · {len(added)} 檔 ETF", change_lots(gross_add))
+            + metric(f"減持 · {len(reduced)} 檔 ETF", change_lots(gross_reduce))
+            + '</div><p class="etf-caption">張數來自每日可比持股。同一 ETF 若曾增持也曾減持，兩邊都會計入。</p></section>')
 
 
 def distribution(products, histories, target, symbol, holders, daily):
-    labels = '<div class="lookup-roster-head"><span>主動 ETF</span><span>張數</span><span>權重</span></div>'
+    labels = '<div class="lookup-roster-head"><span>主動 ETF</span><span>持有張數</span><span>基金內權重</span></div>'
     rows = []
     for row in sorted(holders, key=lambda row: (-(row["weight"] or 0), row["code"])):
         code = row["code"]
@@ -126,27 +142,35 @@ def distribution(products, histories, target, symbol, holders, daily):
         known_weights = [value for value in weight_changes if value is not None]
         fields = dict(weight=row["weight"], shares=row["shares"], value=row["value"],
                       change=sum(known_weights) if known_weights else None)
-        attrs = "".join(f' data-{key}="{e(value)}"' for key, value in fields.items())
+        attrs = "".join(f' data-{key}="{e(value)}"' for key, value in fields.items() if value is not None)
+        stale = row["day"] != target
+        freshness = "當日揭露" if not stale else "沿用上次"
+        five_samples = [day["deltas"][code] for day in daily[:5] if code in day["deltas"]]
         first = min(day for day, positions in histories[code].items() if symbol in positions)
         periods = []
         for count in (5, 20, 60):
             samples = [day["deltas"][code] for day in daily[:count] if code in day["deltas"]]
             periods.append(f'<li>{count} 日 · {len(samples)} 日可比 <b>{change_lots(sum(samples) if samples else None)}</b></li>')
         rows.append((row["day"], f'<li{attrs}><a data-app-nav="1" href="{e(url(code, tab="holdings", holding=symbol))}">'
-                     f'<span><strong>{e(products[code]["name"])}</strong><small>{e(code)} · {e(row["day"][5:])}</small></span>'
+                     f'<span><strong>{e(products[code]["name"])}</strong><small>{e(code)} · '
+                     f'<time datetime="{e(row["day"])}">{e(row["day"][5:].replace("-", "/"))}</time>'
+                     f' <span class="lookup-freshness{" is-prior" if stale else ""}">{freshness}</span></small></span>'
                      f'<span>{lots(row["shares"])}</span><span>{format_value(row["weight"]) + "%" if row["weight"] is not None else "—"}'
                      f'<progress max="100" value="{min(100, row["weight"] or 0)}" aria-label="基金配置權重"{" hidden" if row["weight"] is None else ""}></progress></span>'
-                     f'<small class="lookup-extra">市值 {money(row["value"])} · 最近一日 {change_lots(net)}</small></a>'
+                     f'<small class="lookup-extra">市值估算 {money(row["value"])} · '
+                     f'當日 {"尚未揭露" if stale else change_lots(net)}</small>'
+                     f'<small class="lookup-extra">近 5 日 {change_lots(sum(five_samples) if five_samples else None)}'
+                     f' · 可比 {len(five_samples)}／5 日</small></a>'
                      f'<details class="etf-holder-history"><summary>持股摘要</summary><p>首次觀察到持有 {e(first)}</p>'
                      f'<ul>{"".join(periods)}</ul></details></li>'))
-    current = [row for day, row in rows if day == target]
-    earlier = [row for day, row in rows if day != target]
+    current_count = sum(day == target for day, _ in rows)
+    earlier_count = len(rows) - current_count
     missing = [code for code in products if code not in histories]
     lag_without_position = [code for code, history in histories.items() if target not in history
                             and symbol not in history[max(history)]]
 
-    def group(entries, limit=None):
-        visible = len(entries) if limit is None else limit
+    def group(entries, limit):
+        visible = min(len(entries), limit)
         return (labels + f'<ol class="lookup-roster" data-v2-roster data-limit="{visible}">{"".join(entries)}</ol>'
                 + (f'<button type="button" data-v2-more aria-expanded="false">查看全部 {len(entries)} 檔</button>'
                    if len(entries) > visible else ""))
@@ -157,15 +181,16 @@ def distribution(products, histories, target, symbol, holders, daily):
         return (f'<details class="lookup-disclosure"><summary>{label} · {len(codes)} 檔</summary><p>'
                 + "、".join(e(products[code]["name"]) for code in codes) + '</p></details>')
 
-    return ('<section class="lookup-card"><header class="lookup-section-title"><h3>ETF 配置權重排行</h3>'
-            '<label>排序 <select data-v2-rank aria-label="持有分布排序"><option value="weight">持股權重</option>'
+    return ('<section class="lookup-card"><header class="lookup-section-title"><h3>持有這檔股票的 ETF</h3>'
+            '<label>排序 <select data-v2-rank aria-label="持有分布排序"><option value="weight">基金內權重</option>'
             '<option value="shares">持股張數</option><option value="value">持股市值</option>'
             '<option value="change">近 5 日權重變化</option></select></label></header>'
-            + (group(current, 5) if current else '<p class="etf-caption">當日揭露未確認有持有 ETF。</p>')
-            + (f'<details class="lookup-disclosure"><summary>較早揭露仍持有 · {len(earlier)} 檔</summary>{group(earlier)}</details>' if earlier else "")
-            + notice(lag_without_position, "較早揭露未列為成分")
-            + notice(missing, "尚未取得揭露")
-            + '<p class="etf-caption">市值以同日正式收盤估算。權重變化以近五日可比日的權重差加總，依絕對值排序。</p></section>')
+            + f'<p class="etf-caption">當日確認 {current_count} 檔 · {earlier_count} 檔沿用最新一期。'
+              '當日還沒公布的 ETF，張數和權重以該列日期為準。</p>'
+            + (group([row for _, row in rows], 6) if rows else '<p class="etf-caption">目前未在可用的持股揭露中找到這檔股票。</p>')
+            + notice(lag_without_position, "當日未公布，上一期未列入")
+            + notice(missing, "未取得持股資料")
+            + '<p class="etf-caption">基金內權重是這檔股票占單一 ETF 的比例。市值依各列揭露日的收盤價估算。</p></section>')
 
 
 def managers(products, histories, days, quotes, symbol, nav, daily):
@@ -234,7 +259,7 @@ def render_lookup(products, histories, days, query, *, names=None, quotes=None, 
                '<details class="lookup-favorites-list"><summary>我的收藏</summary>'
                f'<div class="lookup-shortcuts" aria-label="自選股">{shortcuts}</div></details>'
                '<div class="lookup-feedback" role="status"></div><div class="lookup-results" data-etf-lookup-results>' + STYLE)
-    end = '</div><script src="/static/active-etf-lookup-v2.js?v=4" defer></script></section>'
+    end = '</div><script src="/static/active-etf-lookup-v2.js?v=6" defer></script></section>'
     if not query:
         return opening + '<p class="etf-caption">輸入個股代號或名稱開始查詢。</p>' + end
     matches = lookup_matches(names, query)
@@ -315,7 +340,7 @@ def render_lookup(products, histories, days, query, *, names=None, quotes=None, 
             + panel("overview", '<section class="lookup-card lookup-donut-card"><div><h3>ETF 持股普及度</h3>'
                     f'<p class="etf-caption">{present} 檔持有／{current} 檔當日揭露</p></div>'
                     f'<button type="button" data-v2-tab="holders" class="lookup-donut" aria-label="查看持有分布" style="--lookup-rate:{rate or 0:.2f}%"><b>{format_value(rate, 1) + "%" if rate is not None else "—"}</b></button></section>')
-            + panel("holders", concentration(same_day, products, symbol)
+            + panel("holders", recent_activity(daily) + concentration(same_day, products, symbol)
                     + distribution(products, histories, days[0], symbol, holders, daily))
             + '<section data-v2-shared class="lookup-card"><h3>持股淨變動</h3>' + bars + compare_note + '</section>'
             + panel("changes", tracking + plot + events)

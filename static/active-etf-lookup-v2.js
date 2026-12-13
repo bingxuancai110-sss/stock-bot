@@ -204,6 +204,7 @@
       button.title = row.day + ' ' + flow(row.net,state);
       const block = node('i', '');
       block.style.setProperty('--lookup-bar-size', Math.max(3, 34 * Math.abs(row.net || 0) / max) + '%');
+      block.style.setProperty('--lookup-bar-delay', Math.round(170 * index / Math.max(1, daily.length - 1)) + 'ms');
       if (daily.length <= 5) button.append(node('small', flow(row.net,state)));
       button.append(block);
       if (daily.length <= 5) button.append(node('time', row.day.slice(5)));
@@ -317,12 +318,15 @@
     const button = event.target.closest('button');
     if (button?.dataset.v2Tab) {
       const tab = button.dataset.v2Tab;
+      const activeTab = root.querySelector('.lookup-view-switch [aria-pressed="true"]');
+      if (activeTab?.dataset.v2Tab === tab) return;
       root.querySelectorAll('.lookup-view-switch [data-v2-tab]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.v2Tab === tab)));
       root.querySelectorAll('[data-v2-panel]').forEach(panel => { panel.hidden = panel.dataset.v2Panel !== tab; });
       root.querySelector('[data-v2-shared]').hidden = !['overview','changes'].includes(tab);
       if(tab==='changes') charts(root,state);
       else plot(root,state);
     } else if (button?.dataset.v2Range) {
+      if (state.range === Number(button.dataset.v2Range)) return;
       state.range = Number(button.dataset.v2Range);
       state.selected = state.heatOffset = 0;
       state.fund=undefined;
@@ -372,9 +376,6 @@
     if(event.target.matches('[data-etf-plot]')) { state.plot=event.target.value; plot(root,state); }
     if(event.target.matches('[data-etf-series]')) plot(root,state);
     if(event.target.matches('[data-etf-event-date],[data-etf-event-fund],[data-etf-event-kind],[data-etf-event-strength]')) timeline(root,state);
-    if(event.target.matches('[data-etf-concentration]')) root.querySelectorAll('[data-etf-concentration-panel]').forEach(panel=>{
-      panel.hidden=panel.dataset.etfConcentrationPanel!==event.target.value;
-    });
     if (event.target.matches('[data-v2-date]')) {
       state.selected = Number(event.target.value);
       state.fund=undefined; state.heatOffset=Math.floor(state.selected/5)*5;

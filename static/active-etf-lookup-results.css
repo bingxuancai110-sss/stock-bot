@@ -222,3 +222,35 @@ html body#stockbot-app #app-page-content .etf-lookup-v2 .lookup-heat-scroll td b
 #app-page-content .etf-lookup-v2 .lookup-manager-group {border-top:1px solid var(--etf-grid,#dce5ee);}
 #app-page-content .etf-lookup-v2 .lookup-manager-group > summary {min-height:44px;align-content:center;cursor:pointer;font-size:.79rem!important;}
 #app-page-content .etf-lookup-v2 .lookup-manager-group > summary b {margin-inline-start:5px;color:var(--etf-muted,#526674);}
+#app-page-content .etf-lookup-v2 .lookup-ownership-lead { margin: 5px 0; line-height: 1.55; }
+#app-page-content .etf-lookup-v2 .lookup-ownership-track {
+  display: flex; gap: 1px; height: 12px; background: var(--etf-grid, #e4edf3);
+  border-radius: 99px; overflow: hidden; margin: 12px 0 5px;
+}
+#app-page-content .etf-lookup-v2 .lookup-ownership-track i {
+  flex: 0 1 var(--share); min-width: 0; background: var(--swatch);
+}
+#app-page-content .etf-lookup-v2 .lookup-ownership-list {
+  list-style: none !important; padding: 0 !important; margin: 0 !important;
+}
+#app-page-content .etf-lookup-v2 .lookup-ownership-list li {
+  display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center;
+  gap: 0 7px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--etf-grid, #e4edf3);
+}
+#app-page-content .etf-lookup-v2 .lookup-ownership-list li::before { content: none !important; }
+#app-page-content .etf-lookup-v2 .lookup-ownership-list li i {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--swatch);
+}
+#app-page-content .etf-lookup-v2 .lookup-ownership-list li > small {
+  grid-column: 3; text-align: right;
+}
+#app-page-content .etf-lookup-v2 .lookup-ownership-list a {
+  display: inline-block; overflow-wrap: anywhere;
+}
+#app-page-content .etf-lookup-v2 .lookup-ownership-list a small {
+  display: inline; color: var(--etf-mute, #64748b); white-space: nowrap;
+}
+#app-page-content .etf-lookup-v2 .lookup-freshness {
+  display: inline-block; font-size: .62rem; white-space: nowrap; color: var(--etf-blue, #215780);
+}
+#app-page-content .etf-lookup-v2 .lookup-freshness.is-prior { color: var(--etf-mute, #64748b); }
