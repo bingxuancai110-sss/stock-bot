@@ -939,7 +939,7 @@ def constituent_cost_cell(item, basis, research):
 
 
 def render_detail(code, data, holdings, distributions, today, industry=None, *,
-                  holdings_day=None, previous_day=None, audit=None, initial_tab="overview", research=None):
+                  holdings_day=None, previous_day=None, audit=None, initial_tab="overview", research=None, leader_html=""):
     from etf_issuer_holdings import has_reader, issuer_url
     from active_etf_intelligence_ui import detail_research_links
 
@@ -979,7 +979,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
                  f'<a data-app-nav="1" href="{e(quote_link)}">開啟即時行情與 K 線 ›</a>')
     if p.get("kind") != "債券":
         overview += detail_research_links(code, research or {})
-    panel("overview", overview)
+    panel("overview", overview + leader_html)
     by_day = {item["day"]: item for item in holdings}
     report = by_day.get(holdings_day)
     old = by_day.get(previous_day)

@@ -30,7 +30,8 @@
   function syncSelection() {
     if (location.pathname !== etfPath) return;
     const params = new URL(location.href).searchParams;
-    const selectedKey = params.get("view") === "lookup" ? "etf_lookup"
+    const selectedKey = params.get("view") === "shadow" ? "etf_shadow"
+      : params.get("view") === "lookup" ? "etf_lookup"
       : params.get("view") === "flows" ? "etf_flows"
       : params.get("view") === "reports" || params.get("tab") === "daily"
         ? "etf_reports" : "active_etf";
