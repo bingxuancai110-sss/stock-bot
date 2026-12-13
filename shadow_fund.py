@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 from math import isfinite, prod, sqrt
 
-VERSION = "shadow-1.2.0"
+VERSION = "shadow-1.2.1"
 EXECUTION_MODEL = "SAME_DAY_CLOSE_POST_DISCLOSURE"
 DISCLAIMER = "假設性模擬績效。盤後訊號以當日官方收盤價模擬成交，存在時點偏差。"
 FUNDS = {
@@ -311,10 +311,11 @@ def account_fund(fund, state, market, signals, day, *, rebalance, ready, policy=
     receivables = list(state.get("receivables", []))
     entries = []
     for item in receivables[:]:
-        if item["pay_day"] <= day:
+        if item.get("pay_day") and item["pay_day"] <= day:
             cash += money(item["amount"])
             realized += money(item["amount"])
-            entries.append(dict(symbol=item["symbol"], kind="cash_paid", amount=item["amount"]))
+            entries.append(dict(symbol=item["symbol"], kind="cash_paid", amount=item["amount"],
+                                cash_kind=item.get("cash_kind","dividend")))
             receivables.remove(item)
     unknown_marks = []
     for symbol, row in positions.items():
@@ -325,16 +326,19 @@ def account_fund(fund, state, market, signals, day, *, rebalance, ready, policy=
             unknown_marks.append(symbol)
             continue
         ratio = quote.get("ratio", 1)
+        quantity = Decimal(str(ratio)) * row["qty"]
+        if quantity != int(quantity):
+            row["unreconciled"] = day
+            unknown_marks.append(symbol)
+            continue
         dividend = quote.get("cash_per_share", 0)
         if dividend:
             amount = money(Decimal(str(dividend)) * row["qty"])
-            receivables.append(dict(symbol=symbol, amount=float(amount), pay_day=quote["pay_day"]))
+            receivables.append(dict(symbol=symbol, amount=float(amount), ex_day=day, pay_day=quote.get("pay_day"),
+                                    cash_kind=quote.get("cash_kind","dividend")))
             row["income"] = float(money(row.get("income", 0)) + amount)
             entries.append(dict(symbol=symbol, kind="cash_entitlement", amount=float(amount)))
         if ratio != 1:
-            quantity = Decimal(str(ratio)) * row["qty"]
-            if quantity != int(quantity):
-                raise ValueError("Unresolved fractional corporate action")
             entries.append(dict(symbol=symbol, kind="shares_adjusted", ratio=ratio, qty=int(quantity)))
             row["qty"] = int(quantity)
         row["close"] = quote["close"]
@@ -459,6 +463,8 @@ def account_fund(fund, state, market, signals, day, *, rebalance, ready, policy=
                    positions=len(positions), industries=dict(industry), drawdown=drawdown, mdd=mdd,
                    turnover=sum(row["gross"] for row in fills)/float(before_assets),
                    unrealized=sum(row["unrealized"] for row in positions.values()),
+                   outstanding_cash=sum(item["amount"] for item in receivables),
+                   payment_unconfirmed=sum(item["amount"] for item in receivables if not item.get("pay_day")),
                    status="暫估淨值" if unknown_marks else "已入帳" if fills else "今日無交易",
                    reason="行情或公司行動待核對" if unknown_marks else
                           "ETF 訊號資料不足" if not ready else "依策略、緩衝與成交限制檢查",

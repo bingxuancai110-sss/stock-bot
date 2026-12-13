@@ -132,6 +132,8 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
                              metric("今日報酬", pct(selected.get("daily")), tone(selected.get("daily"))),
                              metric("成立以來", pct(value), tone(value)),
                              metric("現金比例", pct(selected.get("cash_weight")).lstrip("+")),
+                             metric("應收股利", number(selected.get("outstanding_cash"),2)),
+                             metric("發放日待確認", number(selected.get("payment_unconfirmed"),2)),
                              metric("持有檔數", number(selected.get("positions"))),
                              metric("最大回撤", pct(selected.get("mdd")), tone(selected.get("mdd"))),
                              metric("已實現／未實現", number(selected.get("realized")) + "／" + number(selected.get("unrealized"))),

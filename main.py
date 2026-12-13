@@ -43189,6 +43189,7 @@ def web_etf_leader_api(uid):
 
 
 def _queue_shadow_funds(now):
+    from shadow_fund_actions import SOURCE_PREFIX, get_reports
     from shadow_fund_store import clock_slot, enabled, process_batch
 
     leader = enabled("active_etf_leader_v1")
@@ -43203,6 +43204,14 @@ def _queue_shadow_funds(now):
         started = taiwan_now()
         if not clock_slot(started):
             return "超出影子基金營運時段"
+        day = started.date().isoformat()
+        action_key = SOURCE_PREFIX + day
+        saved = (_load_shared_data_snapshot(action_key) or {}).get("payload") or {}
+        if not saved.get("coverage") or not all(saved["coverage"].values()):
+            from shadow_fund_store import read_open_symbols
+            priority = _shadow_read(read_open_symbols)
+            reports = get_reports(started.date(), priority=priority)
+            _save_shared_data_snapshot(action_key, reports, data_date=day)
         mapping = {symbol: industry_name(value) for symbol, value in get_industry_map().items()}
         conn = get_db_connection()
         try:

@@ -1,6 +1,6 @@
 """PostgreSQL transactions and read models for the Shadow Fund lab."""
 
-from datetime import datetime, time, timedelta
+from datetime import timedelta
 from hashlib import sha256
 from json import dumps
 from os import environ
@@ -146,7 +146,7 @@ def process_batch(conn, now, *, previous, is_open, industry, leader_on, funds_on
     if slot is None or not is_open(now.date()) or not (leader_on or funds_on):
         return "outside_session"
     day = now.date().isoformat()
-    cutoff = min(now, datetime.combine(now.date(), time(19, 30), now.tzinfo))
+    cutoff = now
     with conn:
         with conn.cursor() as cursor:
             cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
@@ -157,13 +157,18 @@ def process_batch(conn, now, *, previous, is_open, industry, leader_on, funds_on
             existing = cursor.fetchone()
             if existing and (existing[0] in {"completed", "incomplete"} or existing[1].get("slot") == slot):
                 return existing[0]
-            saved = read_saved(cursor, ("active_etf_dashboard_v1", "active_etf_holdings_sync_status"), cutoff)
+            from shadow_fund_actions import REPORTS, SOURCE_PREFIX
+            source_key = SOURCE_PREFIX + day
+            saved = read_saved(cursor, ("active_etf_dashboard_v1", "active_etf_holdings_sync_status", source_key), cutoff)
+            source_status = saved.get(source_key, (None,None,{}))[2].get("coverage", {})
+            official_ready = set(source_status) == set(REPORTS) and all(source_status.values())
             catalog = saved.get("active_etf_dashboard_v1", (None, None, {}))[2]
             sync = saved.get("active_etf_holdings_sync_status", (None, None, {}))[2]
             if slot == "preflight":
                 return persist_status(cursor, day, now, slot, "waiting",
                                       {"scan": sync.get("target_day"), "current": sync.get("current"),
-                                       "comparable": sync.get("comparable"), "quote_day": sync.get("quote_day")})
+                                       "comparable": sync.get("comparable"), "quote_day": sync.get("quote_day"),
+                                       "corporate_actions": source_status})
             if not catalog.get("products") or sync.get("target_day") != day:
                 if slot != "final":
                     return persist_status(cursor, day, now, slot, "waiting", {"reason": "等待既有掃描"})
@@ -179,8 +184,9 @@ def process_batch(conn, now, *, previous, is_open, industry, leader_on, funds_on
             market = markets[day]
             _, coverage, disclosure_ready, digest = normalize_session(
                 day, dates[-2], history, products, nav, market, cutoff, dates, fund_actions[day])
+            coverage["corporate_actions"] = source_status
             ready = bool(disclosure_ready and any(code != BENCHMARK for code in market)
-                         and sync.get("target_day") == day)
+                         and sync.get("target_day") == day and official_ready)
             digest = sha256(dumps([digest, market, factors], sort_keys=True).encode()).hexdigest()
             if not ready and slot != "final":
                 return persist_status(cursor, day, now, slot, "waiting", coverage, digest)
@@ -335,3 +341,9 @@ def read_leaders(cursor, *, etf=None, symbol=None, window=90, signals=False, pag
     if signals:
         events = [row for row in events if any(member["day"] == str(day) for member in row["members"])][:PAGE_SIZE]
     return dict(day=str(day), metrics=metrics, episodes=events)
+
+
+def read_open_symbols(cursor):
+    cursor.execute("""SELECT DISTINCT p.symbol FROM shadow_position_day p
+                      JOIN (SELECT fund,max(day) AS day FROM shadow_fund_day GROUP BY fund) latest USING (fund, day)""")
+    return {symbol for symbol, in cursor.fetchall()}

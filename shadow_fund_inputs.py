@@ -9,6 +9,7 @@ from math import log
 
 from active_etf_intelligence import full_disclosures
 from shadow_fund import POLICY, numeric, point_change, positive, total_return
+from shadow_fund_actions import SOURCE_PREFIX
 
 ACTION_SOURCE = "shadow:verified-actions:"
 BENCHMARK = "0050"
@@ -63,12 +64,13 @@ def market_session(cursor, day, cutoff, universe):
     from industry_map_store import IndustryStore
 
     action_key = ACTION_SOURCE + day
-    keys = [action_key, *(f"{ARCHIVE_PREFIX}{market}:{day}" for market in ("twse", "tpex")),
+    exchange_key = SOURCE_PREFIX + day
+    keys = [action_key, exchange_key, *(f"{ARCHIVE_PREFIX}{market}:{day}" for market in ("twse", "tpex")),
             *(f"official_daily_close_quotes:{market}" for market in ("twse", "tpex"))]
     records = read_saved(cursor, keys, cutoff)
     quotes = {}
     for key, (data_day, _, payload) in records.items():
-        if data_day != day or key == action_key:
+        if data_day != day or key in {action_key, exchange_key}:
             continue
         if key.startswith(ARCHIVE_PREFIX):
             saved = IndustryStore.unpack(payload)
@@ -82,7 +84,10 @@ def market_session(cursor, day, cutoff, universe):
                     quotes[symbol] = [row.get("pct"), row.get("close"), row.get("volume"),
                                       row.get("turnover"), row.get("issued_shares")]
     package = records.get(action_key)
-    actions = package[2] if package and package[0] == day else {}
+    manual = package[2] if package and package[0] == day else {}
+    source = records.get(exchange_key)
+    exchange = source[2] if source and source[0] == day else {}
+    actions = {key: {**exchange.get(key, {}), **manual.get(key, {})} for key in ("stocks", "funds")}
     return quotes, actions
 
 
@@ -101,10 +106,11 @@ def verified_quote(previous, current, action, *, allow_no_issue=False):
     if action:
         ratio, cash = positive(action.get("ratio")), numeric(action.get("cash"))
         pay_day = action.get("pay_day")
-        verified = bool(action.get("source") and ratio and cash is not None and cash >= 0
-                        and (not cash or pay_day))
-    relative = (close*ratio+cash)/old_close if verified and old_close else None
+        verified = bool(action.get("source") and not action.get("unverified") and ratio and cash is not None and cash >= 0)
+    reference = positive((action or {}).get("reference_before")) or old_close
+    relative = (close*ratio+cash)/reference if verified and reference else None
     return dict(close=close, relative=relative, ratio=ratio, cash_per_share=cash, pay_day=pay_day,
+                cash_kind=(action or {}).get("cash_kind") or "dividend",
                 action_verified=verified, tradable=bool(volume and verified),
                 limit_up=pct is None or pct >= 9.5, limit_down=pct is None or pct <= -9.5,
                 volume=volume, turnover=positive(current[3]))
@@ -199,14 +205,19 @@ def build_inputs(cursor, day, cutoff, catalog, industry, previous, held):
         normalized = {}
         for symbol, row in quotes.items():
             action = actions.get("stocks", {}).get(symbol)
-            if symbol == BENCHMARK and not action:
-                action = cash_actions.get(session)
+            if symbol == BENCHMARK:
+                split = actions.get("funds", {}).get(symbol)
+                distribution_action = cash_actions.get(session)
+                if split:
+                    action = dict(split, cash=0) if not distribution_action else {"unverified": "同日分割配息待核對"}
+                elif distribution_action:
+                    action = distribution_action
             item = verified_quote(past_quotes.get(symbol), row, action, allow_no_issue=symbol == BENCHMARK)
             if item:
                 normalized[symbol] = dict(item, industry=industry.get(symbol, "未分類"))
         market_days[session] = normalized
-        fund_actions[session] = {etf: data["ratio"] for etf, data in actions.get("funds", {}).items()
-                                 if data.get("source") and positive(data.get("ratio"))}
+        fund_actions[session] = {etf: positive(data.get("ratio")) if not data.get("unverified") else None
+                                 for etf, data in actions.get("funds", {}).items()}
         past_quotes = quotes
     market = market_days[day]
     benchmark5 = total_return([market_days[session].get(BENCHMARK) for session in dates[-5:]])

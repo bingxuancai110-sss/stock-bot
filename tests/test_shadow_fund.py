@@ -180,6 +180,8 @@ def _stage_source(conn, days, *, fill=False):
                                (key,day,found,Json(payload)))
             save("active_etf_dashboard_v1",last,{"products":products,"history":{etf:values for etf in more}},now)
             save("active_etf_holdings_sync_status",last,{"target_day":last,"current":4,"quote_day":last},now)
+            from shadow_fund_actions import REPORTS, SOURCE_PREFIX
+            save(SOURCE_PREFIX+last,last,{"coverage":dict.fromkeys(REPORTS,True)},now)
             for etf in more:
                 history = []
                 for index, day in enumerate(days):
@@ -278,7 +280,48 @@ def test_postgres_five_sessions_and_publish_rollback(postgres, monkeypatch):
     with postgres.cursor() as cursor:
         cursor.execute("SELECT fund,count(*) FROM shadow_fund_day GROUP BY fund")
         assert dict(cursor.fetchall()) == dict.fromkeys(FUNDS,5)
+        from scripts.check_shadow_staging import evaluate
+        staged = evaluate(cursor)
+        assert len(staged)==5 and all(row["pass_session"] for row in staged)
         cursor.execute("""SELECT sum(pg_total_relation_size(oid)) FROM pg_class
                           WHERE relnamespace=current_schema()::regnamespace AND relkind='r' AND relname LIKE 'shadow_%'""")
         added = cursor.fetchone()[0]
         print(f"five-session isolated PostgreSQL tables including indexes: {added} bytes")
+
+
+def test_public_action_evidence_cross_checks_dates_and_ratios():
+    from shadow_fund_actions import ex_action, mops_schedule, official_rows, reduction, split_action, twse_split_ratios
+
+    day=date(2026,12,10)
+    values=["2330","公司","期別","115/12/16","","","","7.00000137","","",
+            "115/12/10","116/01/07","","","","","115/11/25","17:13:12","新台幣10.0000元"]
+    html="<table>公司代號 除息交易日 現金股利發放日<tr>"+"".join(f"<td>{part}</td>" for part in values)+"</tr></table>"
+    assert mops_schedule(html,day) == {"2330":(7.00000137,"2027-01-07")}
+    assert mops_schedule(html,date(2026,12,11)) == {}
+    assert ex_action({"權/息":"權息","權值+息值":"7.00"},"twse_ex")["unverified"]
+    assert ex_action({"權/息":"息","權值+息值":"7.00"},"twse_ex")["cash"] == 7
+    table = ('<table id="myTable"><thead>分割(反分割)比率</thead><tr><td>2026/12/02</td>'
+             '<td>0053</td><td>元大科技市值</td><td>分割</td><td>2026/12/08</td>'
+             '<td>8.00000000</td><td>試算</td><td>請點選</td></tr></table>')
+    ratios=twse_split_ratios(table,date(2026,12,8))
+    assert split_action({}, "twse_split", ratios, "0053")["ratio"] == 8
+    assert split_action({}, "twse_split", {}, "0053")["unverified"]
+    detail = ("<tr><th>每壹仟股換發新股票:</th><td>550&nbsp;股</td></tr>"
+              "<tr><th>每股退還股款:</th><td>0 元/股</td></tr>"
+              "<tr><th>現金增資總股數:</th><td>NA</td></tr>")
+    assert reduction({"詳細資料":detail,"最後交易日之收盤價格":"21.55"},"tpex_reduction")["ratio"] == .55
+    with pytest.raises(ValueError):
+        official_rows({"stat":"Service unavailable"},"twse")
+
+
+def test_unconfirmed_payment_is_receivable_and_fractional_lot_pauses():
+    state={"cash":9900000,"positions":{"2330":{"qty":1000,"cost":100000,"close":100,"industry":"電子"}}}
+    quote=dict(_market(),close=98,cash_per_share=2,ratio=1,pay_day=None)
+    after=account_fund("SF01",state,{"2330":quote},{},"2026-12-11",rebalance=False,ready=False)
+    assert after[0]["cash"] == state["cash"]
+    assert after[1]["assets"] == 10_000_000 and after[1]["payment_unconfirmed"] == 2_000
+    updated=account_fund("SF01",dict(after[0],positions=after[2]),{"2330":dict(_market(),close=98)}, {},
+                         "2026-12-14",rebalance=False,ready=False)
+    assert updated[0]["cash"] == state["cash"] and updated[1]["outstanding_cash"] == 2_000
+    fractional=account_fund("SF01",state,{"2330":dict(quote,ratio=1.0005)},{},"2026-12-11",rebalance=False,ready=True)
+    assert fractional[1]["status"]=="暫估淨值" and not fractional[0]["receivables"] and not fractional[4]
