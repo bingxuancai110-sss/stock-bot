@@ -43,4 +43,24 @@ CREATE TABLE IF NOT EXISTS shadow_cash_event (
   fund TEXT NOT NULL, day DATE NOT NULL, sequence INTEGER NOT NULL, data JSONB NOT NULL,
   PRIMARY KEY (fund, day, sequence), FOREIGN KEY (fund, day) REFERENCES shadow_fund_day(fund, day)
 );
+
+-- These tables are accessed by the BOT's PostgreSQL connection only.
+DO $$
+DECLARE
+  ledger_table text;
+  api_role text;
+BEGIN
+  FOREACH ledger_table IN ARRAY ARRAY[
+    'shadow_batch', 'shadow_signal_day', 'shadow_etf_event', 'shadow_episode', 'shadow_leader_day',
+    'shadow_fund_day', 'shadow_position_day', 'shadow_decision', 'shadow_fill', 'shadow_cash_event'
+  ] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', ledger_table);
+    EXECUTE format('REVOKE ALL ON TABLE %I FROM PUBLIC', ledger_table);
+    FOR api_role IN
+      SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role')
+    LOOP
+      EXECUTE format('REVOKE ALL ON TABLE %I FROM %I', ledger_table, api_role);
+    END LOOP;
+  END LOOP;
+END $$;
 COMMIT;
