@@ -141,10 +141,20 @@
   document.addEventListener('click', event => {
     const compact = event.target.closest('[data-etf-compact]');
     if (compact) {
-      const enabled = compact.getAttribute('aria-pressed') !== 'true';
-      compact.setAttribute('aria-pressed', String(enabled));
-      compact.textContent = enabled ? '詳細' : '精簡';
-      rootFor(compact).classList.toggle('etf2-compact', enabled);
+      const expanded = compact.getAttribute('aria-expanded') !== 'true';
+      compact.setAttribute('aria-expanded', String(expanded));
+      compact.textContent = expanded ? '精簡' : '詳細';
+      const radar = rootFor(compact);
+      radar.classList.toggle('etf2-compact', !expanded);
+      if (!expanded) {
+        const disclosure = radar.querySelector('[data-etf-disclosure-filter]');
+        const favorite = radar.querySelector('[data-etf-favorites-filter]');
+        if (disclosure?.value || favorite?.checked) {
+          disclosure.value = '';
+          favorite.checked = false;
+          filter(radar);
+        }
+      }
       return;
     }
     const lookupView = event.target.closest('[data-lookup-view]');
