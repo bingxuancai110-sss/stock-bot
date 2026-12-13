@@ -86,7 +86,11 @@
     const left=39, right=width-39, top=14, bottom=height-28;
     const mid=(top+bottom)/2, x=i=>left+(i+.5)*(right-left)/days.length;
     const styles=getComputedStyle(root);
-    const color=name=>styles.getPropertyValue(name).trim();
+    const palette = new Map();
+    const color = name => {
+      if (!palette.has(name)) palette.set(name, styles.getPropertyValue(name).trim());
+      return palette.get(name);
+    };
     const amplitude=Math.max(1,...coverage.map(day=>Math.abs(day.value)));
     const format=new Intl.NumberFormat('zh-TW',{notation:'compact',maximumFractionDigits:1});
     const axisNumber=value=>format.format(value/100000000);
@@ -96,7 +100,7 @@
     const cumulative=Math.max(1,...totals.filter(value=>value!=null).map(Math.abs));
     const blue=color('--etfc-blue')||'#397dba';
     cancelAnimationFrame(trendFrames.get(canvas));
-    function paint(progress) {
+    function paint(elapsed) {
       ctx.clearRect(0, 0, width, height);
       ctx.font='10px system-ui';ctx.textBaseline='middle';
       for(const fraction of [1,.5,0,-.5,-1]){
@@ -108,6 +112,9 @@
         ctx.textAlign='left';ctx.fillStyle=blue;ctx.fillText(axisNumber(cumulative*fraction),right+4,y);
       }
       for(const [index,day] of days.entries()) {
+        const delay = days.length > 1 ? 160 * index / (days.length - 1) : 0;
+        const time = Math.max(0, Math.min(1, (elapsed - delay) / 620));
+        const progress = time * time * (3 - 2 * time);
         if(day.value==null || (!progress && day.value !== 0))continue;
         const stripe=Math.max(1,Math.min(23,(right-left)/days.length*.7));
         const size=day.value/amplitude*reach*progress;
@@ -117,7 +124,8 @@
       }
       ctx.save();
       ctx.beginPath();
-      ctx.rect(0, 0, left + (right - left) * progress, height);
+      const lineProgress = Math.max(0, Math.min(1, (elapsed - 200) / 700));
+      ctx.rect(0, 0, left + (right - left) * lineProgress, height);
       ctx.clip();
       ctx.strokeStyle=blue;ctx.lineWidth=2;ctx.lineJoin='round';ctx.beginPath();
       let last=false;
@@ -137,15 +145,15 @@
       for(const i of new Set([0,Math.floor(days.length/2),days.length-1])) if(days[i]) ctx.fillText(days[i].day.slice(5),Math.max(18,Math.min(width-18,x(i))),height-5);
     }
     if (reducedMotion.matches || !coverage.some(day => day.value !== 0)) {
-      paint(1);
+      paint(900);
       return;
     }
     const started = performance.now();
     const tick = now => {
       if (!canvas.isConnected) return;
-      const elapsed = reducedMotion.matches ? 1 : Math.min(1, (now - started) / 320);
-      paint(1 - (1 - elapsed) ** 3);
-      if (elapsed < 1) trendFrames.set(canvas, requestAnimationFrame(tick));
+      const elapsed = reducedMotion.matches ? 900 : Math.min(900, now - started);
+      paint(elapsed);
+      if (elapsed < 900) trendFrames.set(canvas, requestAnimationFrame(tick));
     };
     paint(0);
     trendFrames.set(canvas, requestAnimationFrame(tick));
@@ -215,8 +223,20 @@
     observer.unobserve(target);
     render(target);
   }), {threshold: 0.15});
-  const init=()=> document.querySelectorAll('[data-etf-market-heat],[data-etf-signal-trend],[data-etf-industry]').forEach(root=>{
-    if (!observed.has(root)) { observed.add(root); observer.observe(root); }
+  const signalObserver = new IntersectionObserver(entries => {
+    for (const {target, intersectionRatio} of entries) {
+      if (!target.isConnected) signalObserver.unobserve(target);
+      else if (intersectionRatio >= .55) {
+        signalObserver.unobserve(target);
+        trend(target.closest('[data-etf-signal-trend]'));
+      }
+    }
+  }, {threshold: .55});
+  const init=()=> document.querySelectorAll('[data-etf-market-heat],[data-etf-net-trend],[data-etf-industry]').forEach(root=>{
+    if (!observed.has(root)) {
+      observed.add(root);
+      (root.matches('[data-etf-net-trend]') ? signalObserver : observer).observe(root);
+    }
   });
   document.addEventListener('stockbot:pagecontentready',init);
   document.addEventListener('click',event=>{
@@ -251,6 +271,7 @@
     '.etfc-rank', '.etfc-divergence', '.etfi-stages',
     '.lookup-bar-strip', '[data-etf-industry-bars]', '.etfc-validation', '.etf2-breadth',
     '[data-v2-roster]',
+    '.signal-overview', '.signal-fund-track', '.signal-concentration-track',
   ].join(',');
   const panelSelectors = '[data-etf-panel],[data-v2-panel],[data-signal-panel],[data-etf-allocation-view]';
   const watched = new WeakSet();
