@@ -1,5 +1,6 @@
 """Isolated Render entry point for Shadow Fund acceptance."""
 
+from contextlib import contextmanager
 from hmac import compare_digest
 import os
 from pathlib import Path
@@ -57,11 +58,16 @@ def guarded(app):
     return app
 
 
+@contextmanager
 def db_connect(dsn, *, read_only=False):
     conn=psycopg2.connect(dsn,connect_timeout=6,sslmode="require")
-    if read_only:
-        conn.set_session(readonly=True)
-    return conn
+    try:
+        if read_only:
+            conn.set_session(readonly=True)
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def initialize(dsn):
@@ -72,14 +78,17 @@ def initialize(dsn):
                       SHORT_TERM_SCAN_ENABLED="0", DB_POOL_MIN="1", DB_POOL_MAX="4")
     os.environ.setdefault("LINE_CHANNEL_ACCESS_TOKEN","staging-disabled")
     os.environ.setdefault("LINE_CHANNEL_SECRET","staging-disabled")
-    from main import app, add_user_to_db
     import main
     migration=Path(__file__).parent/"migrations"/"001_shadow_fund.sql"
     with db_connect(dsn) as conn, conn.cursor() as cur:
         cur.execute(migration.read_text(encoding="utf-8"))
-    add_user_to_db(TEST_USER)
+        cur.execute(
+            "INSERT INTO users(user_id,display_name) VALUES (%s,%s) "
+            "ON CONFLICT(user_id) DO UPDATE SET display_name=EXCLUDED.display_name",
+            (TEST_USER,"Staging 驗收"),
+        )
     main.current_web_user = lambda: TEST_USER if authenticated() else None
-    return app, main
+    return main.app, main
 
 
 def sync_source():
