@@ -134,8 +134,9 @@ def test_chart_gaps_and_directional_marks():
     rows = [{"day": market_day(i), "move": move} for i, move in enumerate((12, None, -8, 0))]
     chart = time_chart(rows, (("move", "異動"),), "異動", "張", bars=True, signed=True)
     assert chart.count("<rect") == 3
-    assert 'class="etfc-fill-up" x=' in chart and 'class="etfc-fill-down" x=' in chart
-    assert 'class="etfc-fill-neutral" x=' in chart
+    assert 'class="etfc-fill-up" data-etf-bar="up"' in chart
+    assert 'class="etfc-fill-down" data-etf-bar="down"' in chart
+    assert 'class="etfc-fill-neutral" data-etf-bar="flat"' in chart
     trace = time_chart(rows, (("move", "異動"),), "異動", "張").split('class="etfc-trace" d="')[1].split('"')[0]
     assert trace.count("M") == 2 and trace.count("L") == 1
     assert "目前沒有可繪製的資料" in time_chart(rows[1:2], (("move", "異動"),), "異動", "張")
@@ -334,6 +335,9 @@ def test_detail_shows_same_disclosure_cost_and_links_to_holding_history():
     research = {"basis": day, "ledgers": {"2330": {"current": ledger}}}
     props = (code, {"products": {code: product}}, holdings, {}, date.fromisoformat(day))
     page = render_detail(*props, initial_tab="holdings", research=research)
+    daily = render_detail(*props, initial_tab="daily", holdings_day=day, previous_day=market_day(0))
+    assert '<details class="etf-disclosure"><summary>' in daily
+    assert '<details class="etf-disclosure" open>' not in daily
     assert "主要持股" not in page and page.count("經理人情報") == 1
     assert all(f"research={tab}" in page for tab in ("dna", "anomaly", "forecast"))
     assert "<strong>100.12</strong>" in page and "覆蓋 5.9%" in page and "元／股" in page
@@ -377,3 +381,21 @@ def test_bootstrap_uses_latest_persisted_holdings_once_without_trading_day_guard
     snapshots[PREFIX + "index"] = {"source_meta": {"history_backfill_version": HISTORY_BACKFILL_VERSION}}
     scope["_queue_etf_research_bootstrap"](weekend)
     work.assert_called_once()
+def test_dividend_chart_uses_each_days_close_and_shows_next_payment():
+    from datetime import date
+
+    from active_etf_tracker import render_dividend
+
+    records = [
+        {"ex_date": "2025-12-12", "amount": 1, "payment_date": None},
+        {"ex_date": "2026-12-10", "amount": .4444, "payment_date": "2026-12-29"},
+        {"ex_date": "2026-12-30", "amount": 10, "payment_date": None},
+    ]
+    points = [{"day": "2026-12-09", "close": 10}, {"day": "2026-12-10", "close": 20}]
+    rendered = render_dividend(records, points, {"day": "2026-12-11", "close": 20},
+                               "2026-12-11", date(2026, 12, 13))
+    assert "近 12 個月各次配息" in rendered and "配息率走勢" in rendered
+    assert "2026-12-09 · 近 12 個月配息率 10.00 %" in rendered
+    assert "2026-12-11 · 近 12 個月配息率 7.22 %" in rendered
+    assert "2026-12-10 · 每單位配息 0.4444 元／單位" in rendered
+    assert "2026-12-30" not in rendered and "公告發放日" in rendered
