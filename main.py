@@ -57922,15 +57922,16 @@ def _bootstrap_tw_research(attempt=0):
             retry.start()
 
 
-_tw_research_bootstrap_timer = threading.Timer(20, _bootstrap_tw_research)
-_tw_research_bootstrap_timer.daemon = True
-_tw_research_bootstrap_timer.start()
+if os.environ.get("SHADOW_STAGING_MODE") != "1":
+    _tw_research_bootstrap_timer = threading.Timer(20, _bootstrap_tw_research)
+    _tw_research_bootstrap_timer.daemon = True
+    _tw_research_bootstrap_timer.start()
 
-if os.environ.get("DATABASE_URL"):
-    _schedule_daily_snapshot_recovery()
-    _market_monitor_timer = threading.Timer(60, _market_monitor_tick)
-    _market_monitor_timer.daemon = True
-    _market_monitor_timer.start()
+    if os.environ.get("DATABASE_URL"):
+        _schedule_daily_snapshot_recovery()
+        _market_monitor_timer = threading.Timer(60, _market_monitor_tick)
+        _market_monitor_timer.daemon = True
+        _market_monitor_timer.start()
 
 
 if __name__ == "__main__":
