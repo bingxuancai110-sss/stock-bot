@@ -9,18 +9,26 @@ from active_etf_metrics import available_sum, comparable_change, nav_by_day
 from active_etf_tracker import e, holding_changes, report_badge, signed
 
 
-def signal_dates(target, previous, start=None, end=None):
+TREND_SPANS = (5, 10, 20, 60, 90, 120)
+
+
+def signal_calendar(target, previous, length):
     available = [target]
-    for _ in range(59):
+    for _ in range(length - 1):
         available.append(previous(available[-1]))
+    return available
+
+
+def signal_dates(target, previous, start=None, end=None):
+    available = signal_calendar(target, previous, 60)
     if start is None and end is None:
-        return available[:6], 1, available[-1]
+        return available[:6], 1, available
     end = end or start
     canonical = [date.fromisoformat(value).isoformat() for value in (start or "", end or "")]
     if canonical != [start, end] or not available[-1] <= start <= end <= target:
         raise ValueError("Invalid signal dates")
     selected = [day for day in available if start <= day <= end]
-    return selected + ([previous(selected[-1])] if selected else []), len(selected), available[-1]
+    return selected + ([previous(selected[-1])] if selected else []), len(selected), available
 
 
 def collect_periods(products, histories, days, market=None, nav=None):
@@ -206,7 +214,22 @@ def flow_concentration(stocks, inflow, outflow):
             '</details>') if rows else ""
 
 
-def render_signals(products, histories, days, quotes, *, filters, target, earliest, count, market=None, nav=None):
+def trend_series(periods, quotes, funds):
+    trend = []
+    for day, period in periods:
+        compared = funds & period.keys()
+        records = [row for code in compared for row in period[code]]
+        values = []
+        for row in records:
+            if not row.get("excluded"):
+                price = quotes.get(day, {}).get(row["code"], (None, None))[0]
+                values.append(row.get("rawAmount", row["delta"] * price if price else None))
+        observed = available_sum(values) if records else (0 if compared else None)
+        trend.append(dict(day=day, value=observed, compared=len(compared)))
+    return trend
+
+
+def render_signals(products, histories, days, quotes, *, filters, target, available, count, market=None, nav=None):
     from etf_issuer_holdings import issuer_for
     from industry_map import base_catalogue
 
@@ -398,12 +421,7 @@ def render_signals(products, histories, days, quotes, *, filters, target, earlie
     empty = '<p class="signal-note">本期無符合條件的異動。</p>'
     streak_label = (f'固定比較 {len(streak_funds)} 檔 ETF · 最多觀察 {len(streak_window)} 日 · {len(streaks)} 檔連續 2 日以上'
                     if streak_funds else "目前沒有同一檔 ETF 能連續比較兩個交易日。")
-    trend = []
-    for day, period in window:
-        records = [row for code in selected & period.keys() for row in period[code]]
-        compared = len(selected & period.keys())
-        observed = available_sum([row.get("rawAmount") for row in records]) if records else (0 if compared else None)
-        trend.append(dict(day=day, value=observed, compared=compared))
+    trend = trend_series(periods[:TREND_SPANS[-1]], quotes, allowed)
     catalog = base_catalogue()
     groups = defaultdict(list)
     for symbol, item in stocks.items():
@@ -418,10 +436,13 @@ def render_signals(products, histories, days, quotes, *, filters, target, earlie
                                   stocks=[dict(code=code, name=item["name"], raw=available_sum([row["amount"] for row in item["items"]]),
                                                adjusted=available_sum([row.get("adjustedAmount") for row in item["items"]])) for code, item in entries],
                                   count=len({row["fund"] for row in items})))
-    chart = (f'<section class="etf2-card" data-etf-signal-trend="{e(json.dumps(trend, ensure_ascii=False))}"><h3>籌碼流向趨勢</h3>'
+    spans = ''.join(f'<option value="{span}">{span} 日</option>' for span in TREND_SPANS)
+    chart = (f'<section class="etf2-card" data-etf-signal-trend="{e(json.dumps(trend, separators=(",", ":")))}"><h3>籌碼流向趨勢</h3>'
+             '<div class="etf-chart-controls"><label>交易日 '
+             f'<select data-etf-signal-span>{spans}</select></label></div>'
              '<div class="etfc-legend"><span><i class="etfc-fill-up"></i><i class="etfc-fill-down"></i>每日估算 · 左軸（億）</span>'
              '<span><i class="etfc-fill-0"></i>累計估算 · 右軸（億）</span></div>'
-             '<canvas data-etf-net-trend aria-label="每日淨異動與累計估算"></canvas><p data-etf-net-coverage class="etf-caption"></p></section>') if window else ""
+             '<canvas data-etf-net-trend aria-label="每日淨異動與累計估算"></canvas><p data-etf-net-coverage class="etf-caption" aria-live="polite"></p></section>') if trend else ""
     industry_chart = (f'<section class="etf2-card" data-etf-industry="{e(json.dumps(industry_rows, ensure_ascii=False))}"><h3>產業資金流向</h3>'
                       '<div class="etf-chart-controls"><label>分類 <select data-etf-industry-kind><option value="industry">產業</option><option value="concept">已查核概念</option></select></label>'
                       '<label>口徑 <select data-etf-industry-basis><option value="raw">原始異動</option><option value="adjusted">規模調整後</option></select></label></div>'
@@ -431,15 +452,23 @@ def render_signals(products, histories, days, quotes, *, filters, target, earlie
         return "".join(f'<input type="hidden" name="{key}" value="{e(filters[key])}">'
                        for key in keys if filters.get(key))
 
+    if not custom or start != end:
+        placeholder = f'<option value="" selected disabled>{e(basis if custom else "選擇交易日")}</option>'
+    else:
+        placeholder = ""
+    date_options = []
+    for value in available:
+        session = date.fromisoformat(value)
+        label = f'{session.month}月{session.day}日 週{"一二三四五六日"[session.weekday()]}'
+        selected_date = ' selected' if custom and start == end == value else ''
+        date_options.append(f'<option value="{value}"{selected_date}>{label}</option>')
     period_controls = (
         '<div class="signal-period-controls">'
         f'<a data-app-nav="1" class="signal-today" aria-current="{str(not custom).lower()}" href="{e(link(start=None, end=None, all=None))}">今日</a>'
-        f'<details class="signal-custom"><summary data-active="{str(custom).lower()}">自訂日期</summary>'
         '<form class="signal-date-form" method="get" action="/web/active-etf"><input type="hidden" name="view" value="flows">'
         + hidden_filters(("sort", "q", "fund", "issuer", "t"))
-        + f'<label>開始日期<input type="date" name="start" value="{e(start)}" min="{earliest}" max="{target}" required></label>'
-        f'<label>結束日期（選填）<input type="date" name="end" value="{e(end if custom else "")}" min="{earliest}" max="{target}"></label>'
-        '<button type="submit">套用日期</button></form></details></div>'
+        + f'<select name="start" aria-label="選擇交易日" data-etf-signal-day required>{placeholder}{"".join(date_options)}</select>'
+        '<noscript><button type="submit">查看</button></noscript></form></div>'
     )
     coverage_note = (f'{latest}／{len(products)} 檔已揭露 {latest_day} 持股 · {len(selected)} 檔可比較'
                      f' · 均價涵蓋 {price_days}／{len(window)} 日'

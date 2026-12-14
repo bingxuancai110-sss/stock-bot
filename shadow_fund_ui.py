@@ -1,6 +1,6 @@
 """Server-rendered ETF research panels and Shadow Fund views."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from html import escape
 from urllib.parse import urlencode
 from statistics import stdev
@@ -90,6 +90,31 @@ def comparisons(model, fund):
     return chart
 
 
+def batch_status(batch, latest):
+    status = batch.get("status")
+    label = {"completed": "日報已發布", "waiting": "等待資料確認", "incomplete": "資料不足，未進行模擬成交"}
+    stamp = " ".join(part for part in (batch.get("day"), batch.get("time")) if part)
+    coverage = batch.get("coverage") or {}
+    text = "等待首個有效交易日的盤後批次。"
+    details = ""
+    if status == "incomplete":
+        published = any(row.get("day") == batch.get("day") for row in latest.values())
+        text = "當日 0 筆模擬成交。" if published else "當日 0 筆模擬成交，未產出操作日報。"
+        reasons = Counter((coverage.get("rejected") or {}).values())
+        if coverage.get("expected"):
+            text = f'{coverage.get("comparable", 0)}／{coverage["expected"]} 檔 ETF 通過比對。{text}'
+        if reasons:
+            rows = ''.join(f'<li>{count} 檔 {h(reason)}</li>' for reason, count in reasons.most_common())
+            details = f'<details><summary>查看資料缺口</summary><ul>{rows}</ul></details>'
+    elif status == "waiting":
+        text = "備齊持股、基金單位數及行情後，依排程檢查。"
+    elif status == "completed":
+        text = "可進入各基金的操作日報查看當日成交與淨值。"
+    return (f'<aside class="sf-batch" data-status="{h(status or "pending")}" aria-label="盤後批次">'
+            f'<div><span>最近盤後批次</span><time>{h(stamp)}</time></div>'
+            f'<strong>{label.get(status, "尚無批次紀錄")}</strong><p>{text}</p>{details}</aside>')
+
+
 def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=None, span="all", names=None):
     names = names or {}
     latest = model.get("latest", {})
@@ -98,13 +123,13 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
     title, description = FUNDS[fund] if fund else ("影子基金研究室", "五檔獨立策略 · 每個交易日 19:00 更新")
     backlink = link("‹ 全部基金", view="shadow") if fund else ""
     body = (f'<section class="active-etf sf-lab">{backlink}<header class="sf-hero"><span>影子基金 · {h(fund or "動態信念配置")}</span>'
-            f'<h1>{h(title)}</h1><p>{h(description)}</p></header><aside class="sf-notice">{h(DISCLAIMER)}</aside>')
+            f'<h1>{h(title)}</h1><p>{h(description)}</p></header>{batch_status(batch, latest)}'
+            f'<aside class="sf-notice">{h(DISCLAIMER)}</aside>')
     if not fund:
         total = sum(row["assets"] for row in latest.values())
         metrics = metric("已成立基金總資產", "NT$ " + number(total) if latest else "尚未成立")
         metrics += metric("初始模擬本金合計", "NT$ " + number(len(FUNDS)*POLICY["starting_cash"]))
-        body += panel("基金總覽", f'<div class="sf-metrics">{metrics}</div>'
-                      f'<p class="sf-subtle">{h(batch.get("day",""))} {h({"completed":"當日結果已發布","waiting":"等待資料確認","incomplete":"資料不足"}.get(batch.get("status"),"等待首個有效交易日"))}</p>')
+        body += panel("基金總覽", f'<div class="sf-metrics">{metrics}</div>')
         cards = []
         for code, (label, rule) in FUNDS.items():
             row = latest.get(code, {})

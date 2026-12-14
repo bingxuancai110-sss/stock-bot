@@ -265,10 +265,12 @@ def read_funds(cursor, *, fund=None, tab="overview", day=None, symbol=None, page
     latest = {key: dict(summary, day=date, cash=state["cash"], realized=state.get("realized"),
                         costs=state.get("costs")) for key, date, state, summary in cursor.fetchall()}
     model = {"latest": latest, "disclaimer": DISCLAIMER}
-    cursor.execute("SELECT day::text,status,coverage FROM shadow_batch ORDER BY day DESC LIMIT 1")
+    cursor.execute("""SELECT day::text, status, coverage,
+                             to_char(completed_at AT TIME ZONE 'Asia/Taipei', 'HH24:MI')
+                      FROM shadow_batch ORDER BY day DESC LIMIT 1""")
     batch = cursor.fetchone()
     if batch:
-        model["batch"] = dict(day=batch[0], status=batch[1], coverage=batch[2])
+        model["batch"] = dict(day=batch[0], status=batch[1], coverage=batch[2], time=batch[3])
     if tab in {"overview", "performance"}:
         cursor.execute(f"""SELECT fund, day::text, summary FROM (
                           SELECT fund,day,summary,row_number() OVER(PARTITION BY fund ORDER BY day DESC) AS n
