@@ -37,7 +37,12 @@ V3_EXCLUDED = {
     "excluded", "excluded_indirect", "excluded_insufficient_evidence",
     "excluded_no_theme_product_evidence", "excluded_scope_mismatch",
 }
-V3_IMPORTED_AT = "2026-12-03"
+V3_IMPORTED_AT = "2026-12-12"
+V3_DISTINCT_TOPIC_IDS = {
+    ("leo.supply", "低軌衛星／衛星通訊供應鏈"): "leo.supply.orbit",
+    ("software.game", "遊戲開發／線上娛樂內容"): "software.game.development",
+    ("leisure.hotel", "飯店／住宿／旅館服務"): "leisure.hotel.lodging",
+}
 # This former V3 label is absent from the replacement and also exists in V2.
 V3_RETIRED_LABELS = {"人形機器人"}
 V3_HTTPS_SOURCE = re.compile(r"""https://[^\s；，、。｜【】<>"']+""")
@@ -194,14 +199,24 @@ def catalogue_edits():
             overrides_by_name.setdefault(edit["theme"], set()).add(edit["theme_id"])
     with path.open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
+    # Preserve established links when the source reuses an ID for a distinct label.
+    for row in rows:
+        topic = row["題材ID"].strip()
+        row["題材ID"] = V3_DISTINCT_TOPIC_IDS.get((topic, row["題材名稱"].strip()), topic)
     topic_ids = {}
     topic_names = {}
+    categories_by_name = defaultdict(set)
     for row in rows:
         topic, name = row["題材ID"].strip(), row["題材名稱"].strip()
         topic_ids.setdefault(topic, set()).add(name)
         topic_names.setdefault(name, set()).add(topic)
+        category = (row.get("上層產業") or "").strip()
+        if category:
+            categories_by_name[name].add(category)
     if any(len(names) != 1 for names in topic_ids.values()):
         raise ValueError("A V3 concept ID must have one name")
+    if any(len(categories) > 1 for categories in categories_by_name.values()):
+        raise ValueError("A V3 concept must have one parent category")
     memberships = {(row["題材名稱"].strip(), row["股票代號"].strip()) for row in rows}
     if len(memberships) != len(rows):
         raise ValueError("Duplicate stock membership for a V3 concept")
@@ -227,6 +242,7 @@ def catalogue_edits():
         key = next(iter(old_ids)) if old_ids else "t_" + sha256(topic.encode()).hexdigest()[:12]
         keys_by_name[name] = key
         category = V3_CATEGORY.get(topic.partition(".")[0], "其他新興")
+        category = next(iter(categories_by_name[name]), category)
         for alias in ids:
             v3_to_key[alias] = key, category
         for old_key in sorted(old_ids | overrides_by_name.get(name, set())):
@@ -237,6 +253,7 @@ def catalogue_edits():
         name = row["題材名稱"].strip()
         code = row["股票代號"].strip()
         judgement = row["查核判定"].strip()
+        grade = row["證據級別"].strip()
         eligibility = row["排名資格"].strip() == "是"
         if judgement in V3_EXCLUDED:
             continue
@@ -244,22 +261,32 @@ def catalogue_edits():
         source_text = row["來源"].strip()
         match = V3_HTTPS_SOURCE.search(source_text)
         source_url = match.group() if match else ""
-        if judgement == "verified_in_scope" and source_url:
+        if grade in {"P", "W", "U"} and not eligibility:
+            status = "watch_unverified"
+        elif judgement == "verified_in_scope" and source_url:
             status = "production_verified"
         elif judgement == "promote_candidate" or (judgement == "verified_in_scope" and eligibility):
             status = "candidate_unverified"
         else:
             status = "watch_unverified"
         key, category = v3_to_key[topic]
-        source = f"V3｜證據 {row['證據級別'].strip()}｜{judgement}"
+        source = f"V3｜證據 {grade}｜{judgement}"
         if source_text and source_text != source_url:
             source += f"｜原始來源 {source_text}"
+        notes = []
+        for column in ("公司關聯角色", "資料覆核狀態", "排名狀態"):
+            value = (row.get(column) or "").strip()
+            if value:
+                notes.append(f"{column}：{value}")
+        reason = "。".join([*notes, row["判定理由"].strip()])
+        checked = (row.get("查核日期") or "").strip()
         edit = {
             "action": "upsert", "ticker": code, "theme_id": key,
             "theme": name, "category": category, "status": status,
             "source": source, "evidence_url": source_url,
-            "verified_at": V3_IMPORTED_AT if status == "production_verified" else "",
-            "rank_eligible": eligibility, "reason": row["判定理由"].strip(),
+            "verified_at": (checked if checked and checked != "未標註" else V3_IMPORTED_AT)
+                           if status == "production_verified" else "",
+            "rank_eligible": eligibility, "reason": reason,
             "company_name": row["公司名稱"].strip(),
             "v3": True,
         }
