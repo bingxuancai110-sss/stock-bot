@@ -1,7 +1,7 @@
 """Signals from changes between dated issuer disclosures and official close archives."""
 
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 import json
 from urllib.parse import urlencode
 
@@ -10,6 +10,16 @@ from active_etf_tracker import e, holding_changes, report_badge, signed
 
 
 TREND_SPANS = (5, 10, 20, 60, 90, 120)
+SIGNAL_PRESETS = (("week", "本週"), ("month", "本月"))
+
+
+def signal_preset_start(target, period):
+    day = date.fromisoformat(target)
+    if period == "week":
+        return (day - timedelta(days=day.weekday())).isoformat()
+    if period == "month":
+        return day.replace(day=1).isoformat()
+    return None
 
 
 def signal_calendar(target, previous, length):
@@ -234,7 +244,9 @@ def render_signals(products, histories, days, quotes, *, filters, target, availa
     from industry_map import base_catalogue
 
     periods = collect_periods(products, histories, days, market, nav)
-    custom = bool(filters.get("start"))
+    preset = filters.get("period")
+    preset_start = signal_preset_start(target, preset)
+    custom = bool(filters.get("start") or preset_start)
     window = periods[:count]
     recent = (window if custom else periods)[:5]
     eligible = set.intersection(*(set(period) for _, period in window)) if window else set()
@@ -263,12 +275,12 @@ def render_signals(products, histories, days, quotes, *, filters, target, availa
     mode = filters.get("sort", "net-in")
     query = filters.get("q", "").strip()[:60]
     requested = " ".join(query.casefold().split())
-    start = filters.get("start") or target
-    end = filters.get("end") or start
+    start = preset_start or filters.get("start") or target
+    end = target if preset_start else filters.get("end") or start
     basis = start if start == end else f'{start} ～ {end}'
 
     def link(**changes):
-        params = {key: filters.get(key) for key in ("start", "end", "sort", "q", "fund", "issuer", "all")}
+        params = {key: filters.get(key) for key in ("start", "end", "period", "sort", "q", "fund", "issuer", "all")}
         params.update(changes)
         return "/web/active-etf?" + urlencode({"view": "flows", **{k: v for k, v in params.items() if v}})
 
@@ -466,15 +478,19 @@ def render_signals(products, histories, days, quotes, *, filters, target, availa
             options.append(f'<option value="{value}"{selected_date}>{caption}</option>')
         return f'<label>{label}<select name="{name}" required>{"".join(options)}</select></label>'
 
+    preset_links = "".join(
+        f'<a data-app-nav="1" aria-current="{str(preset == key if key else not custom).lower()}" '
+        f'href="{e(link(start=None, end=None, period=key, all=None))}">{label}</a>'
+        for key, label in ((None, "今日"), *SIGNAL_PRESETS)
+    )
     period_controls = (
-        '<div class="signal-period-controls">'
-        f'<a data-app-nav="1" class="signal-today" aria-current="{str(not custom).lower()}" href="{e(link(start=None, end=None, all=None))}">今日</a>'
-        f'<button type="button" data-etf-signal-range data-active="{str(custom).lower()}" '
+        f'<div class="signal-period-controls">{preset_links}'
+        f'<button type="button" data-etf-signal-range data-active="{str(custom and not preset_start).lower()}" '
         'aria-expanded="false" aria-controls="etf-signal-date-range">自訂日期</button></div>'
         '<form id="etf-signal-date-range" class="signal-date-form" method="get" action="/web/active-etf" hidden>'
         '<input type="hidden" name="view" value="flows">'
         + hidden_filters(("sort", "q", "fund", "issuer", "t"))
-        + date_select("start", "起日", start if custom else None)
+        + date_select("start", "起日", (window[-1][0] if window else start) if preset_start else filters.get("start"))
         + date_select("end", "迄日", end)
         + '<button type="submit">查看區間</button></form>'
     )
@@ -482,7 +498,7 @@ def render_signals(products, histories, days, quotes, *, filters, target, availa
     coverage_note = (f'{latest}／{len(products)} 檔已揭露 {latest_day} 持股 · {len(selected)} 檔可比較'
                      f' · 均價涵蓋 {price_days}／{len(window)} 日'
                      + (f' · {missing} 筆缺價' if missing else "") if window else "此區間沒有交易日。")
-    ranking_filters = hidden_filters(("start", "end", "t"))
+    ranking_filters = hidden_filters(("start", "end", "period", "t"))
     return (
         '<section class="active-etf etf-signals etf2">'
         f'<header class="signal-heading"><div><h2>今日訊號</h2><p>{basis_note}</p></div>'

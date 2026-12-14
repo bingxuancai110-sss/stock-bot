@@ -561,8 +561,9 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
     flat = len(latest_changes) - up - down
     local = [code for code, p in products.items() if p.get("kind") == "台股"]
     disclosed = sum(bool(disclosures.get(code, {}).get("current")) for code in local)
+    quote_coverage = sum(quotes.get(code, {}).get("day") == close_day for code in products) if close_day else 0
     coverage_totals = (
-        ("當日收盤", sum(quotes.get(code, {}).get("day") == close_day for code in products) if close_day else 0),
+        ("當日收盤", quote_coverage),
         ("已有可用淨值", len(set(products) & set(published))),
         ("當期持股", sum(bool(disclosures.get(code, {}).get("current")) for code in products)),
         ("較早持股", sum(bool(disclosures.get(code, {}).get("latest")) and not disclosures[code].get("current") for code in products)),
@@ -580,21 +581,24 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
     if expected_day and (close_day or "") < expected_day:
         pending = f'<p class="active-etf-empty">{e(expected_day)} 收盤資料更新中，以下為最近可用行情。</p>'
     elif close_day:
-        coverage = sum(q.get("day") == close_day for q in quotes.values())
-        if coverage < len(products):
-            pending = f'<p class="active-etf-empty">本日行情已更新 {coverage}/{len(products)} 檔，其餘顯示各自的行情日期。</p>'
+        if quote_coverage < len(products):
+            pending = '<p class="active-etf-empty">尚未更新的基金顯示各自最近的行情日期。</p>'
     ranked = report_entries(products, disclosures)
     daily = ""
     if ranked:
         daily = ('<a class="etf-radar-report-link" data-app-nav="1" href="/web/active-etf?view=reports">'
-                 f'<span>最新操作日報</span><strong>{len(ranked)} 檔有異動 ›</strong></a>')
+                 f'<span>最新操作日報 <small>{e(holdings_day)}</small></span><strong>{len(ranked)} 檔有異動 ›</strong></a>')
     return f'''<section class="active-etf active-etf-market etf-radar etf2 etf-radar-home etf2-compact">
     <section class="etf-radar-overview">
-      <header><div><h2>ETF 雷達</h2>{market_date}</div></header>
+      <header><h2>ETF 雷達</h2>{market_date}</header>
       <div class="etf-radar-breadth">{metric("掛牌", str(len(products)))}
         {metric("上漲", f'<span class="up">{up if latest_changes else "—"}</span>')}
         {metric("下跌", f'<span class="down">{down if latest_changes else "—"}</span>')}{metric("平盤", str(flat) if latest_changes else "—")}</div>
-      {breadth}<div class="etf-radar-coverage etf-radar-extra"><span>台股型持股揭露</span><b>{disclosed}／{len(local)} 檔</b></div>
+      {breadth}
+      <div class="etf-radar-status">
+        <div><small>收盤行情</small><b>{quote_coverage}／{len(products)} 檔</b></div>
+        <div><small>台股型持股揭露</small><b>{disclosed}／{len(local)} 檔</b></div>
+      </div>
       <details class="etf-disclosure"><summary>全市場資料覆蓋</summary><ul>{coverage_html}</ul></details>
     </section>
     {daily}{pending}<div class="etf-radar-tools">
