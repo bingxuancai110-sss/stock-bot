@@ -29051,7 +29051,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=signal-range-2">
+<link rel="stylesheet" href="/static/active-etf.css?v=signal-presets-1">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=6"></script>
 <script defer src="/static/active-etf-dashboard.js?v=12"></script>
@@ -43502,23 +43502,25 @@ def web_active_etf(uid):
             leader = _shadow_read(read_leaders, symbol=symbol, page=leader_page)
             body = body.removesuffix("</section>") + render_leader(leader, symbol=symbol, page=leader_page) + "</section>"
     elif flows_view:
-        from active_etf_signals import TREND_SPANS, render_signals, signal_calendar, signal_dates
+        from active_etf_signals import TREND_SPANS, render_signals, signal_calendar, signal_dates, signal_preset_start
         from active_etf_intelligence import ARCHIVE_AGE, PREFIX
         from active_etf_intelligence_ui import signal_research
         from industry_map_store import IndustryStore
 
         products = {symbol: item for symbol, item in (data.get("products") or {}).items()
                     if item.get("kind") == "台股"}
+        preset_start = signal_preset_start(holdings_day, request.args.get("period"))
         try:
             days, count, available = signal_dates(holdings_day, _active_etf_previous_day,
-                                                   request.args.get("start"), request.args.get("end"))
+                                                   preset_start or request.args.get("start"),
+                                                   holdings_day if preset_start else request.args.get("end"))
         except ValueError:
             abort(400)
         trend_days = signal_calendar(days[0], _active_etf_previous_day, TREND_SPANS[-1] + 1) if days else []
         histories, quotes, market = _active_etf_signal_data(products, trend_days, read_etf_snapshot)
         body = render_signals(products, histories, trend_days, quotes, filters=request.args, market=market,
                               nav=data.get("history"), target=holdings_day, available=available, count=count)
-        current_signals = not request.args.get("start") or request.args.get("start") == holdings_day
+        current_signals = not preset_start and request.args.get("start") in (None, holdings_day)
         source = read_etf_snapshot(PREFIX + "index", ARCHIVE_AGE) if current_signals else None
         if source:
             try:
@@ -43638,11 +43640,11 @@ def web_active_etf(uid):
     layout_guard = """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
-  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'signal-range-2') return;
+  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'signal-presets-1') return;
   const target = new URL(location.href);
-  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '33') return;
+  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '34') return;
   target.searchParams.delete('fragment');
-  target.searchParams.set('etf_ui', '33');
+  target.searchParams.set('etf_ui', '34');
   location.replace(target.href);
 })();
 </script>"""
