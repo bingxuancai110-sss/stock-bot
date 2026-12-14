@@ -9,6 +9,7 @@
   const node = (name,text) => Object.assign(document.createElement(name), {textContent: text});
   const observed = new WeakSet();
   let signalsReturn;
+  let trendSpan = '5';
 
   function boxes(items, x, y, w, h, aspect, place) {
     if (items.length === 1) { place(items[0], x,y,w,h); return; }
@@ -71,8 +72,10 @@
     reveal(tiles, true);
   }
 
-  function trend(root) {
-    const days = JSON.parse(root.dataset.etfSignalTrend).reverse();
+  function trend(root, animate = true) {
+    const span = root.querySelector('[data-etf-signal-span]');
+    span.value = trendSpan;
+    const days = JSON.parse(root.dataset.etfSignalTrend).slice(0, Number(trendSpan)).reverse();
     const canvas = root.querySelector('canvas');
     const coverage = days.filter(day => day.value != null);
     root.querySelector('[data-etf-net-coverage]').textContent = '有估算 '+coverage.length+'／'+days.length+' 個交易日。缺資料保留空白。';
@@ -142,7 +145,7 @@
       ctx.textAlign='center';ctx.fillStyle=color('--etf-text');
       for(const i of new Set([0,Math.floor(days.length/2),days.length-1])) if(days[i]) ctx.fillText(days[i].day.slice(5),Math.max(18,Math.min(width-18,x(i))),height-5);
     }
-    if (reducedMotion.matches || !coverage.some(day => day.value !== 0)) {
+    if (!animate || reducedMotion.matches || !coverage.some(day => day.value !== 0)) {
       paint(900);
       return;
     }
@@ -234,6 +237,11 @@
     requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo({top:scroll,behavior:'instant'})));
   });
   document.addEventListener('change',event=>{
+    if(event.target.matches('[data-etf-signal-day]') && event.target.value) event.target.form.requestSubmit();
+    if(event.target.matches('[data-etf-signal-span]')) {
+      trendSpan = event.target.value;
+      trend(event.target.closest('[data-etf-signal-trend]'), false);
+    }
     if(event.target.matches('[data-etf-heat-area],[data-etf-heat-metric]')) draw(event.target.closest('[data-etf-market-heat]'));
     if(event.target.matches('[data-etf-industry-kind],[data-etf-industry-basis]')) industry(event.target.closest('[data-etf-industry]'));
   });

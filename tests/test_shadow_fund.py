@@ -131,6 +131,15 @@ def test_recovery_clock_and_initial_browser_empty_state():
     assert all(fund in html for fund in FUNDS) and "尚未成立" in html and "19:00" in html
 
 
+def test_incomplete_batch_explains_absent_daily_report():
+    batch = dict(day="2026-12-14", status="incomplete", time="19:30",
+                 coverage={"expected": 27, "comparable": 0, "rejected": {"00419A": "基金單位數待核對"}})
+    for fund, tab in ((None, "overview"), ("SF01", "report")):
+        html = render_lab({"batch": batch}, fund, tab)
+        assert "2026-12-14 19:30" in html and "0／27 檔 ETF 通過比對" in html
+        assert "當日 0 筆模擬成交，未產出操作日報" in html and "基金單位數待核對" in html
+
+
 @pytest.fixture
 def postgres():
     dsn = os.getenv("SHADOW_TEST_DSN")

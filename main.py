@@ -29047,14 +29047,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=5">
 <script defer src="/static/active-etf-nav.js?v=7"></script>
-<link rel="stylesheet" href="/static/shadow-fund.css?v=1">
+<link rel="stylesheet" href="/static/shadow-fund.css?v=2">
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=signal-dates-1">
+<link rel="stylesheet" href="/static/active-etf.css?v=signal-picker-1">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=6"></script>
-<script defer src="/static/active-etf-dashboard.js?v=10"></script>
+<script defer src="/static/active-etf-dashboard.js?v=11"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
@@ -30173,13 +30173,6 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       var signalParams = new URLSearchParams(new FormData(form));
       if (!signalParams.has('t') && signalTarget.searchParams.has('t')) signalParams.set('t', signalTarget.searchParams.get('t'));
       if (signalParams.get('start') && !signalParams.get('end')) signalParams.set('end', signalParams.get('start'));
-      if (signalParams.get('start') > signalParams.get('end')) {{
-        var endingDate = form.elements.namedItem('end');
-        endingDate.setCustomValidity('結束日期必須在開始日期當天或之後。');
-        endingDate.reportValidity();
-        endingDate.setCustomValidity('');
-        return;
-      }}
       for (var [field, value] of [...signalParams]) {{ if (!value) signalParams.delete(field); }}
       signalTarget.search = signalParams.toString();
       if (form.matches('.etf-flow-filters')) signalTarget.hash = 'etf-signal-ranking';
@@ -42944,7 +42937,6 @@ def _active_etf_signal_data(products, days, read_snapshot=None):
     prefix = "active_etf_holdings:"
     keys = [prefix + code for code in products]
     markets = ("twse", "tpex")
-    archives = {f"{ARCHIVE_PREFIX}{market}:{day}": day for day in days for market in markets}
     histories = {}
     quotes = {day: {} for day in days}
     market_quotes = {day: {} for day in days}
@@ -42965,21 +42957,33 @@ def _active_etf_signal_data(products, days, read_snapshot=None):
             """, (keys, days, [prefix + "00981A", prefix + "00403A"]))
             for key, day, rows in cur.fetchall():
                 histories.setdefault(key.removeprefix(prefix), {})[day] = rows
-            cur.execute("""
-                SELECT snapshot_key, data_date, payload
-                FROM shared_data_snapshots
-                WHERE snapshot_key = ANY(%s)
-            """, (list(archives),))
-            for key, saved_date, raw in cur.fetchall():
-                day = archives[key]
-                if str(saved_date) != day:
-                    continue
-                payload = IndustryStore.unpack(raw)
-                if payload.get("day") != day:
-                    continue
-                market_quotes[day].update(payload["quotes"])
-                for symbol, (pct, _, volume, turnover, *_) in payload["quotes"].items():
-                    quotes[day][symbol] = (turnover / volume if turnover and volume and turnover > 0 and volume > 0 else None, pct)
+            symbols_by_day = defaultdict(set)
+            for day, previous in zip(days, days[1:]):
+                for holdings in histories.values():
+                    if day in holdings and previous in holdings:
+                        symbols_by_day[day].update(holdings[day], holdings[previous])
+                        symbols_by_day[previous].update(holdings[day], holdings[previous])
+            archives = {f"{ARCHIVE_PREFIX}{market}:{day}": day for day in symbols_by_day for market in markets}
+            archive_keys = list(archives)
+            for offset in range(0, len(archive_keys), 12):
+                cur.execute("""
+                    SELECT snapshot_key, data_date, payload
+                    FROM shared_data_snapshots
+                    WHERE snapshot_key = ANY(%s)
+                """, (archive_keys[offset:offset + 12],))
+                for key, saved_date, raw in cur.fetchall():
+                    day = archives[key]
+                    if str(saved_date) != day:
+                        continue
+                    payload = IndustryStore.unpack(raw)
+                    if payload.get("day") != day:
+                        continue
+                    for symbol, row in payload["quotes"].items():
+                        if symbol not in symbols_by_day[day]:
+                            continue
+                        market_quotes[day][symbol] = row
+                        pct, _, volume, turnover, *_ = row
+                        quotes[day][symbol] = (turnover / volume if turnover and volume and turnover > 0 and volume > 0 else None, pct)
     finally:
         release_db_connection(conn)
     for market in markets:
@@ -43492,7 +43496,7 @@ def web_active_etf(uid):
             leader = _shadow_read(read_leaders, symbol=symbol, page=leader_page)
             body = body.removesuffix("</section>") + render_leader(leader, symbol=symbol, page=leader_page) + "</section>"
     elif flows_view:
-        from active_etf_signals import render_signals, signal_dates
+        from active_etf_signals import TREND_SPANS, render_signals, signal_calendar, signal_dates
         from active_etf_intelligence import ARCHIVE_AGE, PREFIX
         from active_etf_intelligence_ui import signal_research
         from industry_map_store import IndustryStore
@@ -43500,13 +43504,14 @@ def web_active_etf(uid):
         products = {symbol: item for symbol, item in (data.get("products") or {}).items()
                     if item.get("kind") == "台股"}
         try:
-            days, count, earliest = signal_dates(holdings_day, _active_etf_previous_day,
-                                                 request.args.get("start"), request.args.get("end"))
+            days, count, available = signal_dates(holdings_day, _active_etf_previous_day,
+                                                   request.args.get("start"), request.args.get("end"))
         except ValueError:
             abort(400)
-        histories, quotes, market = _active_etf_signal_data(products, days, read_etf_snapshot)
-        body = render_signals(products, histories, days, quotes, filters=request.args, market=market,
-                              nav=data.get("history"), target=holdings_day, earliest=earliest, count=count)
+        trend_days = signal_calendar(days[0], _active_etf_previous_day, TREND_SPANS[-1] + 1) if days else []
+        histories, quotes, market = _active_etf_signal_data(products, trend_days, read_etf_snapshot)
+        body = render_signals(products, histories, trend_days, quotes, filters=request.args, market=market,
+                              nav=data.get("history"), target=holdings_day, available=available, count=count)
         current_signals = not request.args.get("start") or request.args.get("start") == holdings_day
         source = read_etf_snapshot(PREFIX + "index", ARCHIVE_AGE) if current_signals else None
         if source:
@@ -43627,11 +43632,11 @@ def web_active_etf(uid):
     layout_guard = """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
-  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'signal-dates-1') return;
+  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'signal-picker-1') return;
   const target = new URL(location.href);
-  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '30') return;
+  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '31') return;
   target.searchParams.delete('fragment');
-  target.searchParams.set('etf_ui', '30');
+  target.searchParams.set('etf_ui', '31');
   location.replace(target.href);
 })();
 </script>"""
