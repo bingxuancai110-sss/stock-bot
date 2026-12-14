@@ -20,7 +20,7 @@ def signal_calendar(target, previous, length):
 
 
 def signal_dates(target, previous, start=None, end=None):
-    available = signal_calendar(target, previous, 60)
+    available = signal_calendar(target, previous, TREND_SPANS[-1])
     if start is None and end is None:
         return available[:6], 1, available
     end = end or start
@@ -452,31 +452,40 @@ def render_signals(products, histories, days, quotes, *, filters, target, availa
         return "".join(f'<input type="hidden" name="{key}" value="{e(filters[key])}">'
                        for key in keys if filters.get(key))
 
-    if not custom or start != end:
-        placeholder = f'<option value="" selected disabled>{e(basis if custom else "選擇交易日")}</option>'
-    else:
-        placeholder = ""
     date_options = []
     for value in available:
         session = date.fromisoformat(value)
         label = f'{session.month}月{session.day}日 週{"一二三四五六日"[session.weekday()]}'
-        selected_date = ' selected' if custom and start == end == value else ''
-        date_options.append(f'<option value="{value}"{selected_date}>{label}</option>')
+        date_options.append((value, label))
+
+    def date_select(name, label, selection):
+        placeholder = '' if selection in available else ' selected'
+        options = [f'<option value="" disabled{placeholder}>選擇日期</option>']
+        for value, caption in date_options:
+            selected_date = ' selected' if value == selection else ''
+            options.append(f'<option value="{value}"{selected_date}>{caption}</option>')
+        return f'<label>{label}<select name="{name}" required>{"".join(options)}</select></label>'
+
     period_controls = (
         '<div class="signal-period-controls">'
         f'<a data-app-nav="1" class="signal-today" aria-current="{str(not custom).lower()}" href="{e(link(start=None, end=None, all=None))}">今日</a>'
-        '<form class="signal-date-form" method="get" action="/web/active-etf"><input type="hidden" name="view" value="flows">'
+        f'<button type="button" data-etf-signal-range data-active="{str(custom).lower()}" '
+        'aria-expanded="false" aria-controls="etf-signal-date-range">自訂日期</button></div>'
+        '<form id="etf-signal-date-range" class="signal-date-form" method="get" action="/web/active-etf" hidden>'
+        '<input type="hidden" name="view" value="flows">'
         + hidden_filters(("sort", "q", "fund", "issuer", "t"))
-        + f'<select name="start" aria-label="選擇交易日" data-etf-signal-day required>{placeholder}{"".join(date_options)}</select>'
-        '<noscript><button type="submit">查看</button></noscript></form></div>'
+        + date_select("start", "起日", start if custom else None)
+        + date_select("end", "迄日", end)
+        + '<button type="submit">查看區間</button></form>'
     )
+    basis_note = f'{basis} · {count} 個交易日' if custom else f'{basis} · 盤後持股異動'
     coverage_note = (f'{latest}／{len(products)} 檔已揭露 {latest_day} 持股 · {len(selected)} 檔可比較'
                      f' · 均價涵蓋 {price_days}／{len(window)} 日'
                      + (f' · {missing} 筆缺價' if missing else "") if window else "此區間沒有交易日。")
     ranking_filters = hidden_filters(("start", "end", "t"))
     return (
         '<section class="active-etf etf-signals etf2">'
-        f'<header class="signal-heading"><div><h2>今日訊號</h2><p>{basis} · 盤後持股異動</p></div>'
+        f'<header class="signal-heading"><div><h2>今日訊號</h2><p>{basis_note}</p></div>'
         f'{period_controls}</header>'
         '<nav class="signal-jump" aria-label="快速跳轉">'
         '<a href="#etf-signal-consensus">多空共識</a><a href="#etf-signal-funds">ETF 增減持</a>'
