@@ -8,7 +8,6 @@
   const percent = value => value == null ? '—' : (value > 0 ? '+' : '') + value.toFixed(2) + '%';
   const node = (name,text) => Object.assign(document.createElement(name), {textContent: text});
   const observed = new WeakSet();
-  const trendRequests=new WeakMap();
   let signalsReturn;
 
   function boxes(items, x, y, w, h, aspect, place) {
@@ -73,11 +72,10 @@
   }
 
   function trend(root) {
-    const range = Number(root.querySelector('[data-etf-signal-span]').value);
-    const days = JSON.parse(root.dataset.etfSignalTrend).slice(0, range).reverse();
+    const days = JSON.parse(root.dataset.etfSignalTrend).reverse();
     const canvas = root.querySelector('canvas');
     const coverage = days.filter(day => day.value != null);
-    root.querySelector('[data-etf-net-coverage]').textContent = '有估算 '+coverage.length+'／'+range+' 個交易日。缺資料保留空白。';
+    root.querySelector('[data-etf-net-coverage]').textContent = '有估算 '+coverage.length+'／'+days.length+' 個交易日。缺資料保留空白。';
     const {width,height} = canvas.getBoundingClientRect();
     if (!width || !height) return;
     const dpr=window.devicePixelRatio||1;
@@ -159,32 +157,6 @@
     trendFrames.set(canvas, requestAnimationFrame(tick));
   }
 
-  async function extendTrend(root) {
-    const range=Number(root.querySelector('[data-etf-signal-span]').value);
-    trendRequests.get(root)?.abort();
-    if(JSON.parse(root.dataset.etfSignalTrend).length>=range) { trend(root); return; }
-    const controller=new AbortController();
-    trendRequests.set(root,controller);
-    const status=root.querySelector('[data-etf-net-coverage]');
-    status.textContent='讀取較長期間快照…';
-    const target=new URL(location.href);
-    target.searchParams.set('view','flows');
-    target.searchParams.set('fragment','1');
-    target.searchParams.set('trend',String(range));
-    try {
-      const response=await fetch(target,{signal:controller.signal});
-      if(response.redirected || !response.ok) throw new Error('trend');
-      const doc=new DOMParser().parseFromString(await response.text(),'text/html');
-      const data=doc.querySelector('[data-etf-signal-trend]')?.dataset.etfSignalTrend;
-      if(!data) throw new Error('trend');
-      if(controller.signal.aborted || !root.isConnected) return;
-      root.dataset.etfSignalTrend=data;
-      trend(root);
-    } catch(error) {
-      if(error.name!=='AbortError') status.textContent='暫時無法讀取這個期間，請切換區間後再試。';
-    }
-  }
-
   function industry(root) {
     const kind=root.querySelector('[data-etf-industry-kind]').value;
     const basis=root.querySelector('[data-etf-industry-basis]').value;
@@ -263,7 +235,6 @@
   });
   document.addEventListener('change',event=>{
     if(event.target.matches('[data-etf-heat-area],[data-etf-heat-metric]')) draw(event.target.closest('[data-etf-market-heat]'));
-    if(event.target.matches('[data-etf-signal-span]')) extendTrend(event.target.closest('[data-etf-signal-trend]'));
     if(event.target.matches('[data-etf-industry-kind],[data-etf-industry-basis]')) industry(event.target.closest('[data-etf-industry]'));
   });
   const chartSelectors = [
