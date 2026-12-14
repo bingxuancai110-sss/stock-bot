@@ -29051,10 +29051,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=chart-motion-5">
+<link rel="stylesheet" href="/static/active-etf.css?v=signal-dates-1">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=6"></script>
-<script defer src="/static/active-etf-dashboard.js?v=9"></script>
+<script defer src="/static/active-etf-dashboard.js?v=10"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
@@ -29361,7 +29361,21 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   function appViewKey(href) {{
     var url = new URL(href, window.location.href);
     ['fragment','_nav','fast'].forEach(function(key) {{ url.searchParams.delete(key); }});
-    if (url.pathname === '/web/active-etf') url.searchParams.delete('snapshot');
+    if (url.pathname === '/web/active-etf') {{
+      ['snapshot','etf_ui','research_batch'].forEach(function(param) {{ url.searchParams.delete(param); }});
+      if (url.origin === location.origin && !url.searchParams.has('t')) {{
+        var etfTab = document.querySelector('.app-bottom-nav a[href^="/web/active-etf"]');
+        var shellToken = etfTab && new URL(etfTab.href).searchParams.get('t');
+        if (shellToken) url.searchParams.set('t', shellToken);
+      }}
+      if (url.searchParams.get('view') === 'flows' && url.searchParams.get('start') && !url.searchParams.get('end')) {{
+        url.searchParams.set('end', url.searchParams.get('start'));
+      }}
+      if (url.searchParams.get('view') === 'research') {{
+        ['symbol','back'].forEach(function(param) {{ if (!url.searchParams.get(param)) url.searchParams.delete(param); }});
+        if (url.searchParams.get('window') === '60') url.searchParams.delete('window');
+      }}
+    }}
     url.searchParams.sort();
     return url.pathname + url.search;
   }}
@@ -29586,20 +29600,22 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   }};
 
   function etfSnapshotView(url) {{
-    return url.pathname === '/web/active-etf' &&
-      !['refresh','q','holding','fund','issuer','period','sort','all'].some(function(key) {{ return url.searchParams.has(key); }});
+    if (url.pathname !== '/web/active-etf' || url.searchParams.has('refresh')) return false;
+    if (['research','flows'].includes(url.searchParams.get('view'))) return true;
+    return !['q','holding','fund','issuer','period','sort','all'].some(function(key) {{ return url.searchParams.has(key); }});
   }}
 
   function rememberEtfSnapshot(key, fragment) {{
     preloadedPages.delete(key);
     preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + 300000}});
     var etfKeys = Array.from(preloadedPages.keys()).filter(function(item) {{ return item.split('?')[0] === '/web/active-etf'; }});
-    if (etfKeys.length > 10) preloadedPages.delete(etfKeys[0]);
+    if (etfKeys.length > 21) preloadedPages.delete(etfKeys[0]);
   }}
 
   function pagePreloadCandidates() {{
     var inEtf = location.pathname === '/web/active-etf';
-    var targets = inEtf ? Array.from(document.querySelectorAll('[data-etf-nav-group="etf"] a'))
+    var targets = inEtf ? Array.from(document.querySelectorAll('.etfi-detail-links a,.etfi-tabs a,.etfi-period a'))
+      .concat(Array.from(document.querySelectorAll('[data-etf-nav-group="etf"] a')))
       .map(function(link) {{ return new URL(link.href); }}).filter(etfSnapshotView) : Object.keys(preloadTargets).map(function(path) {{
       var link = document.querySelector('.app-bottom-nav a[data-app-nav="1"][href^="' + path + '"]');
       return link ? new URL(link.href) : null;
@@ -29627,17 +29643,36 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       var url = pagePreloadCandidates()[0];
       if (!url) return;
       var key = appViewKey(url.href), controller = new AbortController();
-      var job = {{ key:key, controller:controller }};
+      var current = new URL(location.href);
+      var batchResearch = url.searchParams.get('view') === 'research' && (current.searchParams.get('view') !== 'research' ||
+        (current.searchParams.get('window') || '60') === (url.searchParams.get('window') || '60'));
+      var job = {{ key:key, controller:controller, research:batchResearch }};
       preloadJob = job;
       preloadAttempted.add(key);
       url.searchParams.set('fragment', '1');
+      if (batchResearch) url.searchParams.set('research_batch', '1');
       var deadline = window.setTimeout(function() {{ controller.abort(); }}, 9000);
       var preloadOptions = {{
         credentials:'same-origin', cache:'no-store', priority:'low', signal:controller.signal,
         headers:{{'X-StockBot-Preload':'1'}}
       }};
       job.fragmentResult = fetch(url, preloadOptions)
-        .then(function(response) {{ return response.ok && !response.redirected ? response.text() : ''; }})
+        .then(function(response) {{
+          if (!response.ok || response.redirected) return '';
+          if (!batchResearch) return response.text();
+          return response.json().then(function(packet) {{
+            if (controller.signal.aborted) return '';
+            for (var entry of packet.fragments || []) {{
+              if (!entry.html || entry.html.includes('AUTH_EXPIRED')) continue;
+              for (var href of entry.urls) {{
+                var related = new URL(href, location.origin);
+                if (url.searchParams.get('t')) related.searchParams.set('t', url.searchParams.get('t'));
+                rememberEtfSnapshot(appViewKey(related.href), entry.html);
+              }}
+            }}
+            return preloadedPages.get(key)?.fragment || '';
+          }});
+        }})
         .then(function(fragment) {{
           var etf = etfSnapshotView(url);
           var marker = etf ? 'class="active-etf ' : preloadTargets[url.pathname];
@@ -29681,7 +29716,16 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           if (job.interrupted) preloadAttempted.delete(key);
           schedulePagePreload();
         }});
-    }}, location.pathname === '/web/active-etf' ? 250 : 1000);
+    }}, location.pathname === '/web/active-etf' ? 0 : 1000);
+  }}
+
+  function sameResearchGroup(key, target) {{
+    var current = new URL(key, location.origin);
+    if (target.pathname !== current.pathname || target.searchParams.get('view') !== 'research') return false;
+    return ['fund','symbol','window','back','t'].every(function(field) {{
+      var fallback = field === 'window' ? '60' : '';
+      return (target.searchParams.get(field) || fallback) === (current.searchParams.get(field) || fallback);
+    }});
   }}
 
   function resetPagePreloads() {{
@@ -29792,6 +29836,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     }})) return;
     var key = appViewKey(target.href);
     var sameOrigin = target.origin === location.origin;
+    var etfView = target.pathname === '/web/active-etf' && target.searchParams.get('view');
+    var inlineEtf = sameOrigin && location.pathname === '/web/active-etf' &&
+      (etfView === 'research' || (etfView === 'flows' && appContent.querySelector('.etf-signals')));
+    var preserveEtfScroll = inlineEtf && (etfView === 'flows' || appContent.querySelector('.etfi')) && !target.hash;
+    var etfScroll = preserveEtfScroll ? window.scrollY : 0;
     var refreshingEtf = sameOrigin && target.pathname === '/web/active-etf' && target.searchParams.get('snapshot') === '1';
     var priorEtfStamp = refreshingEtf ? appContent.querySelector('[data-etf-snapshot-stamp]')?.dataset.etfSnapshotStamp : '';
     if (sameOrigin && restorePageFromNotices(target, pushState)) return;
@@ -29812,7 +29861,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var warmFragment = savedPage && savedPage.expiresAt > performance.now() ? savedPage.fragment : '';
     if (savedPage && !warmFragment) preloadedPages.delete(key);
     var matchingPreload = sameOrigin && [preloadJob, noticePreload].find(function(job) {{
-      return job && job.key === key && !job.controller.signal.aborted;
+      return job && (job.key === key || (job.research && sameResearchGroup(job.key, target))) && !job.controller.signal.aborted;
     }});
     var inFlight = matchingPreload && (matchingPreload.fragmentResult || matchingPreload.result);
     window.clearTimeout(preloadTimer);
@@ -29859,14 +29908,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var requestUrl = target.pathname + '?' + target.searchParams.toString();
     var navStartedAt = performance.now();
     var routeTitle = appTitles[target.pathname] || '頁面';
-    if (!warmFragment && window.showPageNavLoader) window.showPageNavLoader('正在開啟' + routeTitle, true);
+    if (!warmFragment && !inlineEtf && window.showPageNavLoader) window.showPageNavLoader('正在開啟' + routeTitle, true);
     var routeLoadTimedOut = false;
     var routeLoadTimeoutId = null;
     appContent.setAttribute('aria-busy', 'true');
     appContent.classList.add('app-page-loading');
     var retry = function() {{ switchAppPage(retryHref, pushState, false, replaceEtfResearch); }};
     if (window.StockBotUI && warmFragment) window.StockBotUI.routeEnd(null);
-    if (window.StockBotUI && !warmFragment) window.StockBotUI.routeStart('正在開啟' + routeTitle + '…', target.pathname, controller ? function() {{
+    if (window.StockBotUI && !warmFragment && !inlineEtf) window.StockBotUI.routeStart('正在開啟' + routeTitle + '…', target.pathname, controller ? function() {{
       if (navSeq !== appNavSeq) return;
       if (matchingPreload) matchingPreload.controller.abort();
       cancelAppPageRequest();
@@ -29887,7 +29936,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }});
     }}
     var routeFetchPromise = warmFragment ? Promise.resolve(warmFragment) : inFlight ?
-      inFlight.then(function(fragment) {{ return fragment || requestPage(); }}) : requestPage();
+      inFlight.then(function(fragment) {{ return preloadedPages.get(key)?.fragment ||
+        (matchingPreload.key === key && fragment) || requestPage(); }}) : requestPage();
     var routeTimeoutPromise = new Promise(function(resolve, reject) {{
       routeLoadTimeoutId = window.setTimeout(function() {{
         routeLoadTimedOut = true;
@@ -29976,7 +30026,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         }} catch (ignore) {{}}
         // Restore only after the actual fragment and its controls are ready.
         var restoredScroll = window.StockBotUI && !pageBehindNotices ? window.StockBotUI.restoreView(appCurrentViewKey) : 0;
-        window.scrollTo({{top:restoredScroll, behavior:'instant'}});
+        window.scrollTo({{top:preserveEtfScroll && pushState ? etfScroll : restoredScroll, behavior:'instant'}});
         window.StockBotExperience?.finishNavigation?.(routeChanged && !notices ? appContent : null, tabDirection);
         if (noticeEntering && fragmentHost.animate && !prefersReducedMotion()) {{
           fragmentHost.animate([{{transform:'translateX(76px)',opacity:.30}},{{transform:'translateX(0)',opacity:1}}],
@@ -30117,6 +30167,25 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   document.addEventListener('submit', function(e) {{
     var form = e.target;
     if (!form || form.matches('#industry-map .im-controls, form.lookup-search')) return;
+    if (form.matches('.signal-date-form, .etf-flow-filters')) {{
+      e.preventDefault();
+      var signalTarget = new URL(form.action);
+      var signalParams = new URLSearchParams(new FormData(form));
+      if (!signalParams.has('t') && signalTarget.searchParams.has('t')) signalParams.set('t', signalTarget.searchParams.get('t'));
+      if (signalParams.get('start') && !signalParams.get('end')) signalParams.set('end', signalParams.get('start'));
+      if (signalParams.get('start') > signalParams.get('end')) {{
+        var endingDate = form.elements.namedItem('end');
+        endingDate.setCustomValidity('結束日期必須在開始日期當天或之後。');
+        endingDate.reportValidity();
+        endingDate.setCustomValidity('');
+        return;
+      }}
+      for (var [field, value] of [...signalParams]) {{ if (!value) signalParams.delete(field); }}
+      signalTarget.search = signalParams.toString();
+      if (form.matches('.etf-flow-filters')) signalTarget.hash = 'etf-signal-ranking';
+      switchAppPage(signalTarget.href, true);
+      return;
+    }}
     if (form.matches('form.etfi-filters')) {{
       e.preventDefault();
       var destination = new URL(form.action);
@@ -42864,15 +42933,14 @@ def cron_active_etf_holdings():
                    target_day=target, message=message), 202 if accepted else 503
 
 
-def _active_etf_signal_data(products, target, read_snapshot=None, *, horizon=5):
+def _active_etf_signal_data(products, days, read_snapshot=None):
     from active_etf_tracker import day_text, number
     from industry_map import ARCHIVE_PREFIX
     from industry_map_store import IndustryStore
 
     read_snapshot = read_snapshot or _load_shared_data_snapshot
-    days = [target]
-    for _ in range(horizon):
-        days.append(_active_etf_previous_day(days[-1]))
+    if not days:
+        return {}, {}, {}
     prefix = "active_etf_holdings:"
     keys = [prefix + code for code in products]
     markets = ("twse", "tpex")
@@ -42917,18 +42985,19 @@ def _active_etf_signal_data(products, target, read_snapshot=None, *, horizon=5):
     for market in markets:
         snapshot = read_snapshot(f"official_daily_close_quotes:{market}") or {}
         payload = snapshot.get("payload") or {}
-        if day_text(payload.get("day")) != target:
+        quote_day = day_text(payload.get("day"))
+        if quote_day not in quotes:
             continue
         for symbol, row in (payload.get("quotes") or {}).items():
-            if row.get("close_is_final") is not True or day_text(row.get("close_date")) != target:
+            if row.get("close_is_final") is not True or day_text(row.get("close_date")) != quote_day:
                 continue
             volume, turnover = number(row.get("volume")), number(row.get("turnover"))
             close, pct = number(row.get("close")), number(row.get("pct"))
             if close and close > 0 and pct is not None:
-                market_quotes[target][symbol] = [pct, close, volume, turnover, number(row.get("issued_shares"))]
+                market_quotes[quote_day][symbol] = [pct, close, volume, turnover, number(row.get("issued_shares"))]
             if turnover and volume and turnover > 0 and volume > 0:
-                quotes[target][symbol] = (turnover / volume, number(row.get("pct")))
-    return histories, days, quotes, market_quotes
+                quotes[quote_day][symbol] = (turnover / volume, number(row.get("pct")))
+    return histories, quotes, market_quotes
 
 
 def _active_etf_lookup_disclosures(products, target, days, symbols):
@@ -43320,6 +43389,7 @@ def web_active_etf(uid):
         previous_day = _active_etf_previous_day(holdings_day)
     preload_view = request.headers.get("X-StockBot-Preload") == "1"
     snapshot_refresh = request.args.get("snapshot") == "1" and not preload_view
+    research_fragments = {}
 
     def read_etf_snapshot(key, max_age_seconds=None):
         return _load_shared_data_snapshot(key, max_age_seconds=max_age_seconds, bypass_memory=snapshot_refresh)
@@ -43333,7 +43403,7 @@ def web_active_etf(uid):
     sync = read_etf_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
     if research_view:
         from active_etf_intelligence import ARCHIVE_AGE, PREFIX
-        from active_etf_intelligence_ui import render_research
+        from active_etf_intelligence_ui import VIEWS, link as research_link, render_research
         from industry_map_store import IndustryStore
         from notification_center import ETF_ANOMALY_PREF_PREFIX, notification_scope
 
@@ -43342,6 +43412,7 @@ def web_active_etf(uid):
         symbol = request.args.get("symbol", "").strip().upper()[:32]
         if not re.fullmatch(r"[0-9A-Z][0-9A-Z._: -]{0,31}", symbol):
             symbol = ""
+        requested_symbol = symbol
         if fund not in products:
             fund = next(iter(products), "")
 
@@ -43358,6 +43429,7 @@ def web_active_etf(uid):
             ledgers = snapshot.get("ledgers", {})
             symbol = max(ledgers, key=lambda key: (ledgers[key]["current"]["weight"] or 0, key), default="")
         window = request.args.get("window", 60, type=int)
+        window = window if window in (0, 20, 60, 120) else 60
         back = request.args.get("back")
         default_back = "/web/active-etf?" + urlencode({"code": fund}) if fund else "/web/active-etf"
         if back == "/web/active-etf?view=flows":
@@ -43374,14 +43446,28 @@ def web_active_etf(uid):
             back_url = default_back
         alerts = None
         csrf = ""
-        if fund and request.args.get("research") == "anomaly":
+        batch_research = preload_view and request.args.get("research_batch") == "1"
+        selected_view = request.args.get("research")
+        if fund and (selected_view == "anomaly" or batch_research):
             preference = read_etf_snapshot(ETF_ANOMALY_PREF_PREFIX + notification_scope(uid) + ":" + fund, ARCHIVE_AGE)
             alerts = bool(((preference or {}).get("payload") or {}).get("enabled"))
             csrf = current_web_csrf_token()
-        body = render_research(request.args.get("research"), fund, symbol, products, snapshot, index,
-                               names=_etf_lookup_names(), target=holdings_day,
-                               window=window if window in (0, 20, 60, 120) else 60, back=back_url,
-                               alerts=alerts, csrf=csrf, token=request.args.get("t"))
+        names = _etf_lookup_names()
+
+        def research_body(view):
+            return render_research(view, fund, symbol, products, snapshot, index,
+                                   names=names, target=holdings_day, window=window, back=back_url,
+                                   alerts=alerts, csrf=csrf, token=request.args.get("t"))
+
+        if batch_research:
+            for view in VIEWS:
+                fragment = research_body(view)
+                urls = [research_link(view, fund, lookup_symbol, back=back or "", window=window)
+                        for lookup_symbol in dict.fromkeys((requested_symbol, symbol))]
+                research_fragments[view] = (urls, fragment)
+            body = research_fragments[selected_view if selected_view in VIEWS else "cost"][1]
+        else:
+            body = research_body(selected_view)
     elif lookup_view:
         from active_etf_lookup import lookup_matches, render_lookup
 
@@ -43406,25 +43492,30 @@ def web_active_etf(uid):
             leader = _shadow_read(read_leaders, symbol=symbol, page=leader_page)
             body = body.removesuffix("</section>") + render_leader(leader, symbol=symbol, page=leader_page) + "</section>"
     elif flows_view:
-        from active_etf_signals import render_signals
+        from active_etf_signals import render_signals, signal_dates
         from active_etf_intelligence import ARCHIVE_AGE, PREFIX
         from active_etf_intelligence_ui import signal_research
         from industry_map_store import IndustryStore
 
         products = {symbol: item for symbol, item in (data.get("products") or {}).items()
                     if item.get("kind") == "台股"}
-        horizon = request.args.get("trend", 5, type=int)
-        horizon = horizon if horizon in (20, 60) else 5
-        histories, days, quotes, market = _active_etf_signal_data(products, holdings_day, read_etf_snapshot, horizon=horizon)
-        body = render_signals(products, histories, days, quotes, filters=request.args, market=market, nav=data.get("history"))
-        source = read_etf_snapshot(PREFIX + "index", ARCHIVE_AGE)
+        try:
+            days, count, earliest = signal_dates(holdings_day, _active_etf_previous_day,
+                                                 request.args.get("start"), request.args.get("end"))
+        except ValueError:
+            abort(400)
+        histories, quotes, market = _active_etf_signal_data(products, days, read_etf_snapshot)
+        body = render_signals(products, histories, days, quotes, filters=request.args, market=market,
+                              nav=data.get("history"), target=holdings_day, earliest=earliest, count=count)
+        current_signals = not request.args.get("start") or request.args.get("start") == holdings_day
+        source = read_etf_snapshot(PREFIX + "index", ARCHIVE_AGE) if current_signals else None
         if source:
             try:
                 extra = signal_research(IndustryStore.unpack(source["payload"]))
                 body = body.removesuffix("</section>") + extra + "</section>"
             except (ValueError, KeyError, TypeError, zlib.error):
                 pass
-        if leader_on:
+        if leader_on and current_signals:
             leader = _shadow_read(read_leaders, signals=True)
             body = body.removesuffix("</section>") + render_leader(leader, signals=True) + "</section>"
     elif reports_view:
@@ -43523,7 +43614,7 @@ def web_active_etf(uid):
                            previous_day=previous_day, performance_days=performance_days, favorites=get_user_watchlist(uid))
     stamp = (sync or {}).get("computed_at")
     clock = stamp.astimezone(now.tzinfo).strftime("%m/%d %H:%M") if stamp else "待同步"
-    refresh_params = {key: request.args[key] for key in ("view", "code", "tab", "holding", "q", "period", "fund", "issuer",
+    refresh_params = {key: request.args[key] for key in ("view", "code", "tab", "holding", "q", "start", "end", "fund", "issuer",
                                                         "sort", "all", "research", "symbol", "window", "back", "date")
                       if request.args.get(key)}
     refresh_href = "/web/active-etf?" + urlencode({**refresh_params, "snapshot": "1"})
@@ -43533,21 +43624,31 @@ def web_active_etf(uid):
                '<div class="etf-snapshot-actions">'
                f'<a data-app-nav="1" href="{ETF_NOTICE_URL}">通知台</a>'
                f'<a data-app-nav="1" data-etf-snapshot-refresh href="{html.escape(refresh_href)}">刷新快照</a></div></div>')
-    opening = body.find(">")
-    if opening >= 0:
-        body = body[:opening + 1] + toolbar + body[opening + 1:]
-    body += """<script data-etf-layout-version>
+    layout_guard = """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
-  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'chart-motion-5') return;
+  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'signal-dates-1') return;
   const target = new URL(location.href);
-  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '29') return;
+  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '30') return;
   target.searchParams.delete('fragment');
-  target.searchParams.set('etf_ui', '29');
+  target.searchParams.set('etf_ui', '30');
   location.replace(target.href);
 })();
 </script>"""
-    response = make_response(respond_page(title, body, "active_etf"))
+
+    def with_toolbar(fragment, controls):
+        opening = fragment.index(">") + 1
+        return fragment[:opening] + controls + fragment[opening:] + layout_guard
+
+    if research_fragments:
+        packet = []
+        for urls, fragment in research_fragments.values():
+            bundle_refresh = urls[0] + "&snapshot=1"
+            controls = toolbar.replace(html.escape(refresh_href), html.escape(bundle_refresh))
+            packet.append({"urls": urls, "html": preserve_web_token(inject_csrf_inputs(with_toolbar(fragment, controls)))})
+        response = jsonify(fragments=packet)
+    else:
+        response = make_response(respond_page(title, with_toolbar(body, toolbar), "active_etf"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
