@@ -19,7 +19,10 @@ def test_signal_date_range_includes_predecessor_for_first_day():
     assert selected == ["2026-12-14", "2026-12-11", "2026-12-10"]
     assert count == 2
     assert signal_dates("2026-12-14", weekday_before, "2026-12-11")[:2] == (["2026-12-11", "2026-12-10"], 1)
-    assert signal_dates("2026-12-14", weekday_before, available[-1], "2026-12-14")[1] == 60
+    assert signal_dates("2026-12-14", weekday_before, available[-1], "2026-12-14")[1] == TREND_SPANS[-1]
+    assert signal_dates("2026-12-14", weekday_before, "2026-10-20", "2026-10-22")[0][:-1] == [
+        "2026-10-22", "2026-10-21", "2026-10-20",
+    ]
 
 
 def test_signal_date_input_rejects_invalid_ranges_and_keeps_weekends_empty():
@@ -31,17 +34,18 @@ def test_signal_date_input_rejects_invalid_ranges_and_keeps_weekends_empty():
     assert (selected, count) == ([], 0)
 
 
-def test_signal_native_picker_and_independent_chart_window():
+def test_signal_range_picker_and_independent_chart_window():
     target = "2026-12-14"
     start = "2026-12-11"
-    _, count, available = signal_dates(target, weekday_before, start)
-    snapshots = signal_calendar(start, weekday_before, TREND_SPANS[-1] + 1)
-    empty = render_signals({}, {}, snapshots, {}, filters={"start": start},
+    _, count, available = signal_dates(target, weekday_before, start, target)
+    snapshots = signal_calendar(target, weekday_before, TREND_SPANS[-1] + 1)
+    empty = render_signals({}, {}, snapshots, {}, filters={"start": start, "end": target},
                            target=target, available=available, count=count)
-    assert "data-etf-signal-day" in empty and "data-etf-signal-span" in empty
-    assert 'type="date"' not in empty and '套用日期' not in empty
-    assert '<p>2026-12-11 ·' in empty
+    assert "data-etf-signal-range" in empty and "data-etf-signal-span" in empty
+    assert 'name="start" required' in empty and 'name="end" required' in empty
+    assert '<p>2026-12-11 ～ 2026-12-14 · 2 個交易日' in empty
     assert '<option value="2026-12-11" selected>12月11日 週五</option>' in empty
+    assert '<option value="2026-12-14" selected>12月14日 週一</option>' in empty
     assert 'type="hidden" name="start" value="2026-12-11"' in empty
     trend = json.loads(unescape(empty.split('data-etf-signal-trend="', 1)[1].split('"', 1)[0]))
     assert [row["day"] for row in trend] == snapshots[:-1]

@@ -707,19 +707,26 @@
 .signal-heading p, .signal-note { font-size: .78rem; color: var(--ui-ink-soft, #526674); margin: 4px 0 0; }
 .signal-heading { flex-wrap: wrap; }
 .signal-period-controls { display: flex; gap: 6px; align-items: center; margin-inline-start: auto; max-inline-size: 100%; }
-.signal-period-controls .signal-today {
+.signal-period-controls :is(.signal-today, [data-etf-signal-range]) {
   display: grid; place-items: center; min-height: 44px; padding: 0 10px;
   color: var(--ui-ink, #243647); border-radius: 10px; font-size: .78rem; font-weight: 750;
+  border: 1px solid var(--ui-line, #dce4e8); background: var(--ui-surface, #fff);
   white-space: nowrap; text-decoration: none; cursor: pointer;
 }
-.signal-period-controls .signal-today[aria-current="true"] {
+.signal-period-controls :is([aria-current="true"], [data-active="true"], [aria-expanded="true"]) {
   background: var(--ui-surface-soft, #edf2f5); box-shadow: inset 0 0 0 1px var(--ui-line, #dce4e8);
 }
-.signal-period-controls .signal-date-form { min-inline-size: 0; margin: 0; }
-#app-page-content .signal-date-form select {
-  appearance: auto; box-sizing: border-box; width: auto; min-width: 0; max-width: 100%;
-  min-height: 44px; font-size: 1rem; padding: 0 10px;
+.signal-heading .signal-date-form:not([hidden]) {
+  flex: 1 0 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+  box-sizing: border-box; min-inline-size: 0; max-inline-size: 100%; margin: 0; padding: 12px;
+  border: 1px solid var(--ui-line, #dce4e8); border-radius: 14px; background: var(--ui-surface, #fff);
 }
+.signal-date-form label { display: grid; gap: 4px; min-inline-size: 0; font-size: .78rem; }
+#app-page-content .signal-date-form select {
+  appearance: auto; box-sizing: border-box; width: 100%; min-width: 0;
+  min-height: 44px; font-size: 1rem; padding: 0 8px;
+}
+.signal-date-form button { grid-column: 1 / -1; justify-self: end; min-height: 44px; }
 .signal-card {
   padding: clamp(12px, 3.8vw, 20px);
   background: var(--ui-surface, #fff);
