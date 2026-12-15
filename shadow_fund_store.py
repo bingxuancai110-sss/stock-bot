@@ -242,6 +242,22 @@ def persist_status(cursor, day, now, slot, status, coverage, digest=None):
     return status
 
 
+def record_skipped_close(conn, now, reason):
+    """Record a missed close without running the trading engine."""
+    coverage = Json({"slot": "final", "close_skipped": reason})
+    with conn:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT pg_try_advisory_xact_lock(%s)", (LOCK_ID,))
+            if not cursor.fetchone()[0]:
+                return
+            cursor.execute("""INSERT INTO shadow_batch (day, version, status, coverage, completed_at)
+                              VALUES (%s, %s, 'incomplete', %s, %s)
+                              ON CONFLICT (day) DO UPDATE
+                              SET status=EXCLUDED.status, coverage=shadow_batch.coverage || EXCLUDED.coverage,
+                                  completed_at=EXCLUDED.completed_at
+                              WHERE shadow_batch.status='waiting'""", (now.date(), VERSION, coverage, now))
+
+
 def store_book(cursor, day, fund, state, summary, positions, decisions, fills, entries, now):
     cursor.execute("INSERT INTO shadow_fund_day VALUES (%s,%s,%s,%s)", (day, fund, Json(state), Json(summary)))
     for table, records in (
@@ -265,7 +281,11 @@ def read_funds(cursor, *, fund=None, tab="overview", day=None, symbol=None, page
     latest = {key: dict(summary, day=date, cash=state["cash"], realized=state.get("realized"),
                         costs=state.get("costs")) for key, date, state, summary in cursor.fetchall()}
     model = {"latest": latest, "disclaimer": DISCLAIMER}
-    cursor.execute("""SELECT day::text, status, coverage,
+    cursor.execute("""SELECT day::text,
+                             CASE WHEN status='waiting' AND
+                                  (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Taipei') >= day + time '19:31'
+                                  THEN 'expired' ELSE status END,
+                             coverage,
                              to_char(completed_at AT TIME ZONE 'Asia/Taipei', 'HH24:MI')
                       FROM shadow_batch ORDER BY day DESC LIMIT 1""")
     batch = cursor.fetchone()

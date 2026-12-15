@@ -140,6 +140,16 @@ def test_incomplete_batch_explains_absent_daily_report():
         assert "當日 0 筆模擬成交，未產出操作日報" in html and "基金單位數待核對" in html
 
 
+def test_expired_batch_shows_last_check_and_missing_sources():
+    batch = dict(day="2026-12-15", status="expired", time="19:15",
+                 coverage={"expected": 27, "comparable": 15,
+                           "corporate_actions": {"listed": True, "otc": False}})
+    html = render_lab({"batch": batch})
+    assert "已過交易截止，尚無結案紀錄" in html
+    assert "15／27 檔 ETF 通過比對" in html
+    assert "公司行動報表已核對 1／2 份" in html
+
+
 @pytest.fixture
 def postgres():
     dsn = os.getenv("SHADOW_TEST_DSN")
