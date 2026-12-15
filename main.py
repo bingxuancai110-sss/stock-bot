@@ -43269,13 +43269,20 @@ def web_etf_leader_api(uid):
 
 def _queue_shadow_funds(now):
     from shadow_fund_actions import SOURCE_PREFIX, get_reports
-    from shadow_fund_store import clock_slot, enabled, process_batch
+    from shadow_fund_store import clock_slot, enabled, process_batch, record_skipped_close
 
     leader = enabled("active_etf_leader_v1")
     funds = enabled("shadow_funds_v1")
-    if not (leader or funds) or not clock_slot(now) or not is_twse_trading_day(now.date()):
+    slot = clock_slot(now)
+    if not (leader or funds) or not slot or not is_twse_trading_day(now.date()):
         return False
     if not _background_work_memory_safe(reserve_mb=80):
+        if slot == "final":
+            conn = get_db_connection()
+            try:
+                record_skipped_close(conn, now, "服務記憶體保護觸發，已跳過最後一輪")
+            finally:
+                release_db_connection(conn)
         return False
 
     def process():

@@ -92,20 +92,30 @@ def comparisons(model, fund):
 
 def batch_status(batch, latest):
     status = batch.get("status")
-    label = {"completed": "日報已發布", "waiting": "等待資料確認", "incomplete": "資料不足，未進行模擬成交"}
+    label = {"completed": "日報已發布", "waiting": "等待資料確認", "incomplete": "未進行模擬成交",
+             "expired": "已過交易截止，尚無結案紀錄"}
     stamp = " ".join(part for part in (batch.get("day"), batch.get("time")) if part)
     coverage = batch.get("coverage") or {}
     text = "等待首個有效交易日的盤後批次。"
     details = ""
-    if status == "incomplete":
+    if status in {"incomplete", "expired"}:
         published = any(row.get("day") == batch.get("day") for row in latest.values())
-        text = "當日 0 筆模擬成交。" if published else "當日 0 筆模擬成交，未產出操作日報。"
+        if status == "expired":
+            text = "目前沒有當日成交或日報紀錄，以下為最後一次檢查的結果。"
+        else:
+            text = "當日 0 筆模擬成交。" if published else "當日 0 筆模擬成交，未產出操作日報。"
         reasons = Counter((coverage.get("rejected") or {}).values())
         if coverage.get("expected"):
             text = f'{coverage.get("comparable", 0)}／{coverage["expected"]} 檔 ETF 通過比對。{text}'
-        if reasons:
-            rows = ''.join(f'<li>{count} 檔 {h(reason)}</li>' for reason, count in reasons.most_common())
-            details = f'<details><summary>查看資料缺口</summary><ul>{rows}</ul></details>'
+        rows = [f'<li>{count} 檔 {h(reason)}</li>' for reason, count in reasons.most_common()]
+        actions = coverage.get("corporate_actions") or {}
+        if actions and not all(actions.values()):
+            rows.append(f'<li>公司行動報表已核對 {sum(actions.values())}／{len(actions)} 份</li>')
+        reason = coverage.get("close_skipped") or coverage.get("reason")
+        if reason:
+            rows.insert(0, f'<li>{h(reason)}</li>')
+        if rows:
+            details = f'<details open><summary>查看原因</summary><ul>{"".join(rows)}</ul></details>'
     elif status == "waiting":
         text = "備齊持股、基金單位數及行情後，依排程檢查。"
     elif status == "completed":
