@@ -29048,7 +29048,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=5">
 <script defer src="/static/active-etf-nav.js?v=7"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=5">
-<script defer src="/static/dashboard-motion.js?v=1"></script>
+<script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v=signal-presets-1">
@@ -33462,7 +33462,7 @@ def web_positions(uid):
         if succeeded is None:
             succeeded = str(message or "").lstrip().startswith("✅")
         body = (
-            '<link rel="stylesheet" href="/static/portfolio-v2.css?v=20261129-2">'
+            '<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-3">'
             f'<section class="p2-trade-result {"waiting" if pending else "success" if succeeded else "error"}" role="status">'
             f'<span class="p2-result-mark" aria-hidden="true">{"…" if pending else "✓" if succeeded else "!"}</span>'
             f'<h2>{"結果待確認" if pending else "記帳完成" if succeeded else "操作未完成"}</h2>'
@@ -34157,7 +34157,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     _p2_history_html = "".join(_p2_history_rows) or '<li class="p2-empty">目前沒有可辨識的已出清持股紀錄。</li>'
 
     body = f"""
-<link rel="stylesheet" href="/static/portfolio-v2.css?v=20261129-2">
+<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-3">
 <div id="portfolio-v2">
 {holding_card_css}
 {f'<div class="msg">{msg}</div>' if msg else ''}
@@ -34177,7 +34177,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <div class="p2-holdings-toolbar"><label for="p2-sort">排序</label><select id="p2-sort" data-p2-sort aria-label="持股排序">
  <option value="weight">權重由高到低</option><option value="pl">損益金額</option><option value="pct">損益百分比</option><option value="value">持股市值</option><option value="name">股票名稱</option>
 </select></div>
-<div class="p2-list-columns" aria-hidden="true"><span>標的</span><span>現價</span><span>持有報酬</span></div>
+<div class="p2-list-columns" aria-hidden="true"><span>標的／權重</span><span>現價</span><span>持有報酬</span></div>
 <div class="rows">
 {''.join(rows_html) if rows_html else '<div class="empty">還沒有持股紀錄，用下方表單新增。</div>'}
 </div>
