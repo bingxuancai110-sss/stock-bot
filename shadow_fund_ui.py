@@ -100,12 +100,16 @@ def batch_checks(coverage):
     if actions:
         count = sum(value is True for value in actions.values())
         checks.append(("公司行動報表", count, len(actions), "需全數核對", count == len(actions)))
-    return "".join(
-        f'<div class="sf-check sf-reveal" data-pass="{int(ok)}"><b>{name}</b>'
-        f'<strong>{done} / {total}</strong><small>{hint}</small>'
-        f'<progress max="{total}" value="{done}" aria-label="{name}"></progress></div>'
+    if not checks:
+        return ""
+    tiles = "".join(
+        f'<div class="sf-check sf-reveal" data-pass="{int(ok)}">'
+        f'<span>{name}</span><strong>{done} <small>/ {total}</small></strong>'
+        f'<progress max="{total}" value="{done}" aria-label="{name}"></progress>'
+        f'<small>{hint}</small></div>'
         for name, done, total, hint, ok in checks
     )
+    return f'<div class="sf-check-grid">{tiles}</div>'
 
 
 def fund_card(code, label, rule, row):
@@ -142,12 +146,14 @@ def batch_status(batch, latest):
         else:
             text = "當日 0 筆模擬成交。" if published else "當日 0 筆模擬成交，未產出操作日報。"
         reasons = Counter((coverage.get("rejected") or {}).values())
-        if coverage.get("expected") and coverage.get("comparable") is not None:
-            text = f'{coverage.get("comparable", 0)}／{coverage["expected"]} 檔 ETF 通過比對。{text}'
         rows = [f'<li>{count} 檔 {h(reason)}</li>' for reason, count in reasons.most_common()]
         actions = coverage.get("corporate_actions") or {}
-        if actions and not all(actions.values()):
-            rows.append(f'<li>公司行動報表已核對 {sum(actions.values())}／{len(actions)} 份</li>')
+        action_labels = {"twse_ex": "上市除權息", "twse_reduction": "上市減資", "twse_split": "上市分割",
+                         "tpex_ex": "上櫃除權息", "tpex_reduction": "上櫃減資", "tpex_par_value": "上櫃面額變更",
+                         "tpex_split": "上櫃分割", "tpex_reverse_split": "上櫃反分割"}
+        missing = [action_labels.get(key, key) for key, verified in actions.items() if verified is not True]
+        if missing:
+            rows.append(f'<li>未核對報表：{h("、".join(missing))}</li>')
         reason = coverage.get("close_skipped") or coverage.get("reason")
         if reason:
             rows.insert(0, f'<li>{h(reason)}</li>')
@@ -165,10 +171,10 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
     latest = model.get("latest", {})
     batch = model.get("batch", {})
     selected = latest.get(fund, {})
-    title, description = FUNDS[fund] if fund else ("影子基金研究室", "五檔獨立策略 · 交易日 19:00 起核對 · 達標後發布")
+    title, description = FUNDS[fund] if fund else ("影子基金", "五檔模擬策略 · 交易日 19:00 起核對")
     backlink = link("‹ 全部基金", view="shadow") if fund else ""
-    body = (f'<section class="active-etf sf-lab">{backlink}<header class="sf-hero">'
-            f'<span>影子基金 · {h(fund or "動態信念配置")}</span>'
+    fund_tag = f'<span>{h(fund)} · 影子基金</span>' if fund else ""
+    body = (f'<section class="active-etf sf-lab">{backlink}<header class="sf-hero">{fund_tag}'
             f'<h1 style="color:#fff!important;-webkit-text-fill-color:#fff!important">{h(title)}</h1>'
             f'<p>{h(description)}</p></header>{batch_status(batch, latest)}'
             f'<aside class="sf-notice">{h(DISCLAIMER)}</aside>')
