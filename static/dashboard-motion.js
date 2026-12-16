@@ -100,12 +100,12 @@
     observePrices(page);
     observeSections(page, ".position-allocation-visual svg, .p2-weight-track > i", node => {
       if (node.matches("svg")) {
-        animate(node, [{opacity:.58, transform:"scale(.965)"}, {opacity:1, transform:"none"}], 240);
+        animate(node, [{opacity:.48, transform:"scale(.9) rotate(-12deg)"}, {opacity:1, transform:"none"}], 480);
       } else {
         animate(node, [
-          {opacity:.66, transformOrigin:"left center", transform:"scaleX(.72)"},
+          {opacity:.66, transformOrigin:"left center", transform:"scaleX(0)"},
           {opacity:1, transformOrigin:"left center", transform:"scaleX(1)"}
-        ], 240);
+        ], 420);
       }
     });
   }

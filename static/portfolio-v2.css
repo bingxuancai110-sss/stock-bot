@@ -366,3 +366,148 @@
     animation: p2-concept-enter 200ms ease-out both;
   }
 }
+
+/* Positions: isolate the portfolio controls from legacy cross-page themes. */
+@layer positions {
+  #portfolio-v2 {
+    --sheet:var(--ui-surface,#fff);
+    --ink-p:var(--ui-ink,#17344b);
+    --quiet:#586f83;
+    --edge:var(--ui-line,#dfe8ef);
+    --wash:color-mix(in srgb,var(--sheet),#528bc5 8%);
+    --action:#17486c;
+    --rise:#c72e42;
+    --fall:#00795e;
+    font-variant-numeric:tabular-nums!important;
+    padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))!important;
+  }
+  #portfolio-v2 :is(.totals,#portfolio-performance-section,.position-allocation,.rows,.target-allocation-disclosure,.p2-history-list,.p2-activity-list) {
+    border:1px solid var(--edge)!important;
+    border-radius:20px!important;
+    background:var(--sheet)!important;
+    box-shadow:0 5px 18px rgb(21 51 74 / .045)!important;
+  }
+  #portfolio-v2 :is(.totals,#portfolio-performance-section,.position-allocation) {margin:0 0 16px!important}
+  #portfolio-v2 .totals {overflow:hidden!important;align-items:stretch!important;padding:0!important}
+  #portfolio-v2 .totals>div {padding:14px 12px!important;border-color:var(--edge)!important;justify-content:flex-start!important}
+  #portfolio-v2 .totals>div:first-child {
+    background:url("today-contours.svg") right bottom/auto 88% no-repeat,radial-gradient(ellipse at 104% 112%,#187c8d,transparent 64%),linear-gradient(118deg,#102d47,#154771)!important;
+    padding:16px 20px 20px!important;
+    border:0!important;position:relative!important;
+  }
+  #portfolio-v2 .totals .total-label {color:var(--quiet)!important;font-size:12px!important;font-weight:600!important}
+  #portfolio-v2 .totals>div:first-child .total-label {color:#dceeff!important;min-height:22px!important;font-size:14px!important}
+  #portfolio-v2 .positions-privacy-toggle {position:absolute!important;top:6px!important;right:12px!important;width:44px!important;height:44px!important;background:transparent!important;border:0!important;color:white!important}
+  #portfolio-v2 .totals .total-value:not(.ui-number-source) {font-size:clamp(16px,4.7vw,23px)!important;letter-spacing:-.025em!important;line-height:1.25!important;color:var(--ink-p)!important}
+  #portfolio-v2 .totals>div:first-child .total-value:not(.ui-number-source) {font-size:clamp(28px,8.6vw,42px)!important;color:white!important;margin-top:6px!important}
+  #portfolio-v2 .totals .total-sub {color:var(--quiet)!important;line-height:1.45!important}
+  #portfolio-v2 .totals>div:first-child .total-sub {color:#c5dfef!important}
+  #portfolio-v2 .totals .total-value.up:not(.ui-number-source),#portfolio-v2 .up:not(.ui-number-source,.is-limit-board) {color:var(--rise)!important}
+  #portfolio-v2 .totals .total-value.down:not(.ui-number-source),#portfolio-v2 .down:not(.ui-number-source,.is-limit-board) {color:var(--fall)!important}
+  #portfolio-v2 :is(h2,h3,.position-card-title h3,.target-allocation-disclosure summary b,.portfolio-trend-range b) {color:var(--ink-p)!important;-webkit-text-fill-color:currentColor!important}
+  #portfolio-v2 h2 {font-size:18px!important;font-weight:720!important;letter-spacing:.01em!important}
+  #portfolio-v2 :is(.section-note,.position-card-title small,.p2-list-columns,.portfolio-trend-range span,.portfolio-trend-stat small,.position-card-grid small,.position-held-days,.p2-inline-code) {color:var(--quiet)!important}
+  #portfolio-v2 :is(.p2-primary-action,.p2-tabs button[aria-selected=true],.p2-card-actions [data-p2-buy],.target-allocation-foot button) {
+    background:linear-gradient(125deg,#215a82,#153b58)!important;color:white!important;-webkit-text-fill-color:white!important;border:0!important;box-shadow:0 3px 8px #10354c1c!important;border-radius:12px!important;
+  }
+  #portfolio-v2 :is(.p2-tabs,.portfolio-trend-tabs) {background:var(--wash)!important;border:0!important;border-radius:15px!important;padding:4px!important;gap:3px!important}
+  #portfolio-v2 :is(.p2-tabs button,.portfolio-trend-tab,.p2-primary-action,[data-allocation-reset],.allocation-item,.p2-card-actions>*) {min-height:44px!important;touch-action:manipulation}
+  #portfolio-v2 :is(.p2-tabs button[aria-selected=false],.portfolio-trend-tab) {color:var(--quiet)!important;-webkit-text-fill-color:currentColor!important;background:transparent!important;border:0!important}
+  #portfolio-v2 .p2-tabs button {font-size:clamp(11px,3.2vw,14px)!important;padding:6px 3px!important}
+  #portfolio-v2 :is(#trend-period-1w,#trend-period-1m,#trend-period-3m,#trend-period-1y,#trend-period-all):checked~.portfolio-trend-tabs label {
+    box-shadow:none!important
+  }
+  #portfolio-v2 #trend-period-1w:checked~.portfolio-trend-tabs [for=trend-period-1w],
+  #portfolio-v2 #trend-period-1m:checked~.portfolio-trend-tabs [for=trend-period-1m],
+  #portfolio-v2 #trend-period-3m:checked~.portfolio-trend-tabs [for=trend-period-3m],
+  #portfolio-v2 #trend-period-1y:checked~.portfolio-trend-tabs [for=trend-period-1y],
+  #portfolio-v2 #trend-period-all:checked~.portfolio-trend-tabs [for=trend-period-all] {
+    background:var(--sheet)!important;border-radius:11px!important;color:var(--ink-p)!important;box-shadow:0 2px 7px #153a551a!important;font-weight:750!important
+  }
+  #portfolio-v2 .trend-chart-inner {background:var(--wash)!important}
+  #portfolio-v2 .portfolio-trend-svg :is(.tick,.date) {transform-box:fill-box;transform-origin:center;transform:scaleX(.72);fill:var(--quiet)!important}
+  #portfolio-v2 .portfolio-trend-stat small::before {content:"";display:inline-block;background:#2864d2;border-radius:4px;width:9px;height:9px;margin-right:6px}
+  #portfolio-v2 .market-stat small::before {background:#94a0b2}
+  #portfolio-v2 .portfolio-trend-relative {border-radius:13px!important;padding:12px!important}
+  #portfolio-v2 .position-allocation-head {align-items:center!important;margin:0 0 10px!important}
+  #portfolio-v2 .position-allocation-visual {width:min(100%,180px)!important;margin:auto!important}
+  #portfolio-v2 .position-allocation-visual svg {width:100%!important;height:auto!important;display:block!important}
+  #portfolio-v2 .position-allocation-legend {gap:6px!important}
+  #portfolio-v2 .allocation-item {border-radius:11px!important;padding:8px!important;background:var(--wash)!important;color:var(--ink-p)!important;font-size:12px!important}
+  #portfolio-v2 .allocation-item[aria-pressed=true] {box-shadow:inset 0 0 0 2px #548cba!important}
+  #portfolio-v2 .p2-holdings-toolbar {gap:10px!important;margin:12px 0 8px!important}
+  #portfolio-v2 :is(select,input:not([type=radio],[type=checkbox],[type=hidden])) {border:1px solid var(--edge)!important;border-radius:12px!important;background-color:var(--sheet)!important;color:var(--ink-p)!important;min-height:44px!important}
+  #portfolio-v2 .p2-holdings-toolbar select {font-size:16px!important}
+  #portfolio-v2 .position-card {background:var(--sheet)!important;border-color:var(--edge)!important}
+  #portfolio-v2 .position-card:has(.position-more[open]) {background:var(--wash)!important;box-shadow:inset 3px 0 #397dba!important}
+  #portfolio-v2 .position-card-grid {gap:7px!important}
+  #portfolio-v2 .position-card-grid>div {background:var(--sheet)!important;border-radius:12px!important;padding:10px!important;border:1px solid var(--edge)!important}
+  #portfolio-v2 .p2-card-actions [data-p2-sell] {background:color-mix(in srgb,var(--sheet),var(--rise) 8%)!important;color:var(--rise)!important;-webkit-text-fill-color:currentColor!important;border:1px solid color-mix(in srgb,var(--sheet),var(--rise) 26%)!important}
+  #portfolio-v2 .p2-trade-sheet {background:var(--sheet)!important;color:var(--ink-p)!important}
+  #portfolio-v2 .p2-trade-dialog::backdrop {background:rgb(12 34 52 / .45);backdrop-filter:blur(5px)}
+  #portfolio-v2 .p2-weight-track {height:4px!important;background:var(--wash)!important;border-radius:8px!important}
+  #portfolio-v2 .p2-weight-track i {background:linear-gradient(90deg,#2c678f,#5badd0)!important;opacity:1!important}
+  #portfolio-v2:has(.is-privacy-hidden) .p2-weight-track {visibility:hidden!important}
+  #portfolio-v2 .target-allocation-disclosure>summary {background:var(--sheet)!important;gap:10px!important;min-height:54px!important}
+  #portfolio-v2 .target-allocation-total {margin-left:auto!important}
+  @media(max-width:700px){
+    #portfolio-v2 .p2-list-columns {padding:9px 15px!important;font-size:12px!important}
+    #portfolio-v2 :is(.p2-list-columns,.position-card-price) {--price-col:clamp(70px,21vw,96px);--return-col:clamp(68px,20vw,88px)}
+    #portfolio-v2 .p2-list-columns {grid-template-columns:minmax(0,1fr) var(--price-col) var(--return-col)!important}
+    #portfolio-v2 .position-card-price {grid-template-columns:var(--price-col) var(--return-col)!important}
+    #portfolio-v2 .position-card-top {padding:8px 0!important;gap:4px!important;min-height:60px!important}
+    #portfolio-v2 .position-card-title h3 {white-space:normal!important;overflow-wrap:anywhere!important;font-size:15px!important;line-height:1.35!important}
+    #portfolio-v2 .position-card-title small {display:flex!important;flex-wrap:wrap!important;gap:3px 6px!important}
+    #portfolio-v2 .position-card-price b {font-size:clamp(13px,3.75vw,16px)!important}
+    #portfolio-v2 .p2-list-return {font-size:clamp(12px,3.4vw,15px)!important}
+    #portfolio-v2 .position-card[data-sort-weight] .p2-weight-track {display:block!important;margin:2px 0 4px!important}
+    body[data-app-view=positions] .app-bottom-nav [data-etf-nav-group=main] a span {white-space:nowrap!important;font-size:clamp(9px,2.5vw,11px)!important}
+  }
+  @media(max-width:360px){
+    #portfolio-v2 .totals>div {padding:12px 7px!important}
+    #portfolio-v2 .p2-tabs button {font-size:11px!important}
+    #portfolio-v2 .allocation-item {padding:6px!important}
+  }
+  :root[data-ui-theme=night] #portfolio-v2 {--quiet:#b4c6d6;--rise:#ff929b;--fall:#69dbbd;--p2-ink:#e9f0f4;--p2-muted:#b4c6d6;--p2-line:#344653}
+  :root[data-ui-theme=night] body[data-app-view=positions] :is(.app-header,.app-header::before,.app-header::after,.bottom-inner) {background:#182430!important}
+  :root[data-ui-theme=night] body[data-app-view=positions] :is(.app-header h1,.dateline,.bottom-inner a) {color:#e9f0f4!important}
+  :root[data-ui-theme=night] #portfolio-v2 :is(.totals>div:not(:first-child),.position-cash,.position-cash summary,.portfolio-trend-card,.position-detail-body,.position-factors,.position-factors summary,.target-allocation-panel,.position-card-actions details) {background:var(--sheet)!important;color:var(--ink-p)!important}
+  :root[data-ui-theme=night] #portfolio-v2 :is(.position-allocation-center,.position-allocation-center *,.allocation-item *,.portfolio-trend-stat strong,.position-card-grid b:not(.up,.down),.p2-trade-sheet label) {color:#e9f0f4!important}
+  @media(prefers-reduced-motion:no-preference){
+    #portfolio-v2 .totals>div:first-child {animation:positions-tide .65s ease-out}
+    #portfolio-v2 .position-more[open] .position-detail-body,#portfolio-v2 .p2-trade-dialog[open] .p2-trade-sheet {animation:positions-in .22s ease-out}
+    #portfolio-v2 .allocation-item {transition:box-shadow .2s,background-color .2s}
+  }
+  @keyframes positions-in {from{opacity:0;transform:translateY(7px)}}
+  @keyframes positions-tide {from{background-position:115% bottom,center,center}}
+}
+@layer positions {
+  #portfolio-v2 .position-allocation-visual {height:auto!important;aspect-ratio:1;max-width:100%!important}
+  #portfolio-v2 .position-allocation-visual svg>circle:last-child {fill:var(--sheet)!important;stroke:var(--edge)!important}
+  #portfolio-v2 .position-allocation-center {padding:22%!important}
+  #portfolio-v2 .position-allocation-center small {font-size:10px!important}
+  #portfolio-v2 .position-allocation-center b {font-size:11px!important}
+  #portfolio-v2 .position-allocation-center strong {font-size:20px!important}
+  #portfolio-v2 :is(.p2-page-head h2,.position-allocation-head h2) {opacity:1!important;transform:none!important;animation:none!important}
+  #portfolio-v2 :is(.p2-page-head,.position-allocation-head) {opacity:1!important}
+  #portfolio-v2 .portfolio-chart-about summary {width:max-content!important;min-height:44px!important;padding:0 30px 0 12px!important;display:flex!important;align-items:center!important;color:var(--quiet)!important}
+  #portfolio-v2 .rows {overflow:clip!important}
+  #portfolio-v2 .target-allocation-disclosure>summary {border-radius:18px!important}
+  #portfolio-v2 .position-cash {border-color:var(--edge)!important;overflow:hidden!important}
+  #portfolio-v2 .position-cash summary span:last-child {color:var(--quiet)!important}
+  #portfolio-v2 .p2-trade-sheet button[type=submit] {background:var(--action)!important;color:white!important;border-radius:12px!important;min-height:44px!important}
+  #portfolio-v2 .p2-trade-preview {background:var(--wash)!important}
+  #portfolio-v2 .p2-trade-preview *,#portfolio-v2 .p2-holdings-toolbar label,#portfolio-v2 .p2-trade-sheet-head p {color:var(--quiet)!important}
+  #portfolio-v2 :is(.position-card-price,.portfolio-trend-relative) .up:not(.is-limit-board),#portfolio-v2 .portfolio-trend-relative[data-tone=up] * {-webkit-text-fill-color:var(--rise)!important}
+  #portfolio-v2 :is(.position-card-price,.portfolio-trend-relative) .down:not(.is-limit-board),#portfolio-v2 .portfolio-trend-relative[data-tone=down] * {-webkit-text-fill-color:var(--fall)!important}
+  :root[data-ui-theme=night] #portfolio-v2 .portfolio-trend-svg .port-line {stroke:#73baff!important}
+  :root[data-ui-theme=night] #portfolio-v2 .portfolio-stat small::before {background:#73baff}
+}
+@layer positions {
+  @media(min-width:701px) {
+    #portfolio-v2 .totals {display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;grid-template-rows:auto!important;height:auto!important;max-height:none!important}
+    #portfolio-v2 .totals>div {display:flex!important;flex-direction:column!important;grid-area:auto / span 2!important;position:relative!important;inset:auto!important;align-items:flex-start!important}
+    #portfolio-v2 .totals>div:first-child {grid-column:1/-1!important}
+    #portfolio-v2 .totals>div:nth-child(2),#portfolio-v2 .totals>div:nth-child(3) {grid-column:span 3!important}
+  }
+}
