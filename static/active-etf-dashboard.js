@@ -260,7 +260,7 @@
     '.lookup-bar-strip', '[data-etf-industry-bars]', '.etfc-validation', '.etf2-breadth',
     '[data-v2-roster]',
     '.signal-overview', '.signal-fund-track', '.signal-concentration-track',
-    '.lookup-ownership-track',
+    '.lookup-ownership-track', '.sf-lab .sf-reveal',
   ].join(',');
   const panelSelectors = '[data-etf-panel],[data-v2-panel],[data-signal-panel],[data-etf-allocation-view]';
   const watched = new WeakSet();

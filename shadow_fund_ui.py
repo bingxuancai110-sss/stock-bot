@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from html import escape
 from urllib.parse import urlencode
 from statistics import stdev
-from math import sqrt
+from math import ceil, sqrt
 
 from active_etf_charts import time_chart
 from shadow_fund import DISCLAIMER, FUNDS, POLICY, VERSION
@@ -67,7 +67,7 @@ def bars(allocation):
     parts = []
     for label, weight in sorted(allocation.items(), key=lambda row: -row[1]):
         progress = max(0, min(100, 100*weight))
-        parts.append(f'<div class="sf-bar"><span>{h(label)}</span><b>{progress:.2f}%</b>'
+        parts.append(f'<div class="sf-bar sf-reveal"><span>{h(label)}</span><b>{progress:.2f}%</b>'
                      f'<progress max="100" value="{progress:.5f}" aria-label="{h(label)}"></progress></div>')
     return "".join(parts) or '<p class="sf-subtle">沒有股票曝險。</p>'
 
@@ -90,6 +90,38 @@ def comparisons(model, fund):
     return chart
 
 
+def batch_checks(coverage):
+    expected, passed = coverage.get("expected"), coverage.get("comparable")
+    actions = coverage.get("corporate_actions") or {}
+    checks = []
+    if expected and passed is not None:
+        minimum = ceil(expected * POLICY["minimum_coverage"])
+        checks.append(("ETF 持股比對", passed, expected, f"門檻 {minimum} 檔", passed >= minimum))
+    if actions:
+        count = sum(value is True for value in actions.values())
+        checks.append(("公司行動報表", count, len(actions), "需全數核對", count == len(actions)))
+    return "".join(
+        f'<div class="sf-check sf-reveal" data-pass="{int(ok)}"><b>{name}</b>'
+        f'<strong>{done} / {total}</strong><small>{hint}</small>'
+        f'<progress max="{total}" value="{done}" aria-label="{name}"></progress></div>'
+        for name, done, total, hint, ok in checks
+    )
+
+
+def fund_card(code, label, rule, row):
+    value = row.get("cumulative")
+    result = (f'<strong class="{tone(value)}">{pct(value)}</strong><small>成立以來</small>'
+              if value is not None else f'<small>{"報酬待確認" if row else "尚未成立"}</small>')
+    stats = ""
+    if row:
+        stats = (f'<footer><span>淨值 <b>{number(row.get("nav"),3)}</b></span>'
+                 f'<span>現金 <b>{pct(row.get("cash_weight")).lstrip("+")}</b></span>'
+                 f'<time>{h(row.get("day",""))}</time></footer>')
+    return (f'<a class="sf-tile sf-reveal" data-code="{code}" data-app-nav="1" href="{href(view="shadow",fund=code)}">'
+            f'<div><small>{code}</small><b>{h(label)}</b></div><div>{result}</div>'
+            f'<p>{h(rule)}</p>{stats}</a>')
+
+
 def batch_status(batch, latest):
     status = batch.get("status")
     label = {"completed": "日報已發布", "waiting": "等待資料確認", "incomplete": "未進行模擬成交",
@@ -105,7 +137,7 @@ def batch_status(batch, latest):
         else:
             text = "當日 0 筆模擬成交。" if published else "當日 0 筆模擬成交，未產出操作日報。"
         reasons = Counter((coverage.get("rejected") or {}).values())
-        if coverage.get("expected"):
+        if coverage.get("expected") and coverage.get("comparable") is not None:
             text = f'{coverage.get("comparable", 0)}／{coverage["expected"]} 檔 ETF 通過比對。{text}'
         rows = [f'<li>{count} 檔 {h(reason)}</li>' for reason, count in reasons.most_common()]
         actions = coverage.get("corporate_actions") or {}
@@ -115,14 +147,14 @@ def batch_status(batch, latest):
         if reason:
             rows.insert(0, f'<li>{h(reason)}</li>')
         if rows:
-            details = f'<details open><summary>查看原因</summary><ul>{"".join(rows)}</ul></details>'
+            details = f'<details><summary>查看原因</summary><ul>{"".join(rows)}</ul></details>'
     elif status == "waiting":
         text = "備齊持股、基金單位數及行情後，依排程檢查。"
     elif status == "completed":
         text = "可進入各基金的操作日報查看當日成交與淨值。"
     return (f'<aside class="sf-batch" data-status="{h(status or "pending")}" aria-label="盤後批次">'
             f'<div><span>最近盤後批次</span><time>{h(stamp)}</time></div>'
-            f'<strong>{label.get(status, "尚無批次紀錄")}</strong><p>{text}</p>{details}</aside>')
+            f'<strong>{label.get(status, "尚無批次紀錄")}</strong><p>{text}</p>{batch_checks(coverage)}{details}</aside>')
 
 
 def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=None, span="all", names=None):
@@ -132,7 +164,10 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
     selected = latest.get(fund, {})
     title, description = FUNDS[fund] if fund else ("影子基金研究室", "五檔獨立策略 · 每個交易日 19:00 更新")
     backlink = link("‹ 全部基金", view="shadow") if fund else ""
-    body = (f'<section class="active-etf sf-lab">{backlink}<header class="sf-hero"><span>影子基金 · {h(fund or "動態信念配置")}</span>'
+    body = (f'<section class="active-etf sf-lab">{backlink}<header class="sf-hero">'
+            '<svg viewBox="0 0 140 120" aria-hidden="true" fill="none" stroke="currentColor">'
+            + "".join(f'<path pathLength="1" d="M4 {46+i*3} 70 {12+i*3} 136 {46+i*3} 70 {80+i*3}Z"/>' for i in range(12))
+            + '</svg>' + f'<span>影子基金 · {h(fund or "動態信念配置")}</span>'
             f'<h1>{h(title)}</h1><p>{h(description)}</p></header>{batch_status(batch, latest)}'
             f'<aside class="sf-notice">{h(DISCLAIMER)}</aside>')
     if not fund:
@@ -142,12 +177,7 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
         body += panel("基金總覽", f'<div class="sf-metrics">{metrics}</div>')
         cards = []
         for code, (label, rule) in FUNDS.items():
-            row = latest.get(code, {})
-            value = row.get("cumulative")
-            cards.append(f'<a class="sf-tile" data-app-nav="1" href="{href(view="shadow",fund=code)}">'
-                         f'<small>{code}</small><b>{h(label)} ›</b><strong class="{tone(value)}">{pct(value)}</strong>'
-                         f'<small>淨值 {number(row.get("nav"),3)} · 現金 {pct(row.get("cash_weight")).lstrip("+")}</small>'
-                         f'<p>{h(rule)}</p></a>')
+            cards.append(fund_card(code, label, rule, latest.get(code, {})))
         body += '<div class="sf-grid">' + "".join(cards) + "</div>"
     else:
         tabs = "".join(f'<a data-app-nav="1" aria-current="{"page" if key == tab else "false"}" '
@@ -156,6 +186,8 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
         if not selected:
             body += '<p class="sf-subtle">這檔基金尚未完成首個有效交易日批次。</p>'
 
+    if not latest and tab in {"overview", "performance", "positions", "report", "ledger"}:
+        return body + "</section>"
     if tab in {"overview", "performance"}:
         if fund:
             value = selected.get("cumulative")
@@ -251,7 +283,7 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
         timeline = [row for row in fills[:PAGE_SIZE] if row["action"] in {"新增","出清"}]
         if timeline:
             body += panel("新增與出清時間軸", '<ol class="sf-timeline">' + "".join(
-                f'<li><b>{h(row["symbol"])} {h(row["action"])}</b><small>{h(row["day"])}</small></li>'
+                f'<li class="sf-reveal"><b class="{tone(1 if row["action"]=="新增" else -1)}">{h(row["symbol"])} {h(row["action"])}</b><small>{h(row["day"])}</small></li>'
                 for row in timeline) + "</ol>")
     if fund and tab == "strategy":
         body += panel(f"策略 {VERSION}", f'<p>{h(description)}</p><div class="sf-metrics">'
