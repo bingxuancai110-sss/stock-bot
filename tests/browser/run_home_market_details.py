@@ -18,7 +18,7 @@ with sync_playwright() as p:
             posts.append(path); r.fulfill(status=403); return
         if path.startswith('/static/'):
             f = REPO / path.lstrip('/')
-            r.fulfill(body=f.read_text(encoding='utf-8'), content_type='text/css' if f.suffix == '.css' else 'application/javascript'); return
+            r.fulfill(body=f.read_text(encoding='utf-8'), content_type='image/svg+xml' if f.suffix == '.svg' else 'text/css' if f.suffix == '.css' else 'application/javascript'); return
         if '/api/' in path or path == '/web/quote-lab/app-config':
             r.fulfill(json={'ok': True, 'market_open': False, 'updates': []}); return
         r.fulfill(body=(ROOT / 'home.html').read_text(encoding='utf-8'), content_type='text/html')
@@ -48,9 +48,22 @@ with sync_playwright() as p:
     page.emulate_media(reduced_motion='reduce')
     page.reload();page.wait_for_selector('.home-market-details')
     check('reduced motion retains disclosure', page.locator('.home-market-details').count() == 1)
-    for width in (320, 390, 768, 1280):
+    for width in (320, 375, 390, 430, 768, 1280):
         page.set_viewport_size({'width': width, 'height': 844})
         check(f'homepage fits viewport {width}', page.evaluate('document.documentElement.scrollWidth<=innerWidth'))
+        check(f'shortcuts fit on one row {width}', page.locator('.hv2-feature-launcher a').evaluate_all(
+            '(links)=>links.length===4 && links.every(a=>a.offsetTop===links[0].offsetTop && a.scrollWidth<=a.clientWidth && a.offsetHeight>=44)'))
+        check(f'privacy control clears profit {width}', page.locator('.hv2-head').evaluate("""head=>{
+            const eye=head.querySelector('.hv2-eye').getBoundingClientRect();
+            const pnl=head.querySelector('.hv2-head-r b').getBoundingClientRect();
+            return eye.height>=44 && eye.width>=44 && (eye.right<=pnl.left || eye.bottom<=pnl.top);
+        }"""))
+    page.set_viewport_size({'width':390,'height':844})
+    for selector, attr in [('.hv2-eye','aria-pressed'), ('[data-home-impact-mode="stock"]','aria-pressed'),
+                           ('[data-hv2-sort="pnl"]','aria-pressed'), ('.hv2-hold-trigger','aria-expanded')]:
+        control=page.locator(selector).first
+        control.click()
+        check(f'homepage control {selector}', control.get_attribute(attr)=='true')
     if os.environ.get('STOCKBOT_RANK_LEGACY_CSS'):
         page.add_style_tag(path=os.environ['STOCKBOT_RANK_LEGACY_CSS'])
     page.evaluate("""()=>{

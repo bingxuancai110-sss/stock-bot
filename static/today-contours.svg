@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 160" fill="none" stroke="#88e6ff" stroke-width=".85">
+<defs><linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="white" stop-opacity=".65"/></linearGradient><mask id="veil"><rect width="420" height="160" fill="url(#fade)"/></mask></defs>
+<g mask="url(#veil)">
+<path d="M0 155 C170 245 235 48 320 104 S412 56 448 -28"/>
+<path d="M0 155 C170 237 235 57 320 108 S412 61 448 -22"/>
+<path d="M0 155 C170 229 235 66 320 112 S412 66 448 -16"/>
+<path d="M0 155 C170 221 235 75 320 116 S412 71 448 -10"/>
+<path d="M0 155 C170 213 235 84 320 120 S412 76 448 -4"/>
+<path d="M0 155 C170 205 235 93 320 124 S412 81 448 2"/>
+<path d="M0 155 C170 197 235 102 320 128 S412 86 448 8"/>
+<path d="M0 155 C170 189 235 111 320 132 S412 91 448 14"/>
+<path d="M0 155 C170 181 235 120 320 136 S412 96 448 20"/>
+<path d="M0 155 C170 173 235 129 320 140 S412 101 448 26"/>
+<path d="M0 155 C170 165 235 138 320 144 S412 106 448 32"/>
+<path d="M0 155 C170 157 235 147 320 148 S412 111 448 38"/>
+<path d="M0 155 C170 149 235 156 320 152 S412 116 448 44"/>
+<path d="M0 155 C170 141 235 165 320 156 S412 121 448 50"/>
+<path d="M0 155 C170 133 235 174 320 160 S412 126 448 56"/>
+<path d="M0 155 C170 125 235 183 320 164 S412 131 448 62"/>
+<path d="M0 155 C170 117 235 192 320 168 S412 136 448 68"/>
+</g></svg>
