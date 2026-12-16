@@ -130,10 +130,15 @@ def batch_status(batch, latest):
     coverage = batch.get("coverage") or {}
     text = "等待首個有效交易日的盤後批次。"
     details = ""
-    if status in {"incomplete", "expired"}:
+    if status in {"waiting", "incomplete", "expired"}:
         published = any(row.get("day") == batch.get("day") for row in latest.values())
         if status == "expired":
             text = "目前沒有當日成交或日報紀錄，以下為最後一次檢查的結果。"
+        elif status == "waiting":
+            text = "資料尚未達到成交門檻，達標後才會發布日報。"
+            next_check = {"preflight": "19:00", "primary": "19:15", "retry": "19:30"}.get(coverage.get("slot"))
+            if next_check:
+                text += f"下一次排程檢查為 {next_check}。"
         else:
             text = "當日 0 筆模擬成交。" if published else "當日 0 筆模擬成交，未產出操作日報。"
         reasons = Counter((coverage.get("rejected") or {}).values())
@@ -148,8 +153,6 @@ def batch_status(batch, latest):
             rows.insert(0, f'<li>{h(reason)}</li>')
         if rows:
             details = f'<details><summary>查看原因</summary><ul>{"".join(rows)}</ul></details>'
-    elif status == "waiting":
-        text = "備齊持股、基金單位數及行情後，依排程檢查。"
     elif status == "completed":
         text = "可進入各基金的操作日報查看當日成交與淨值。"
     return (f'<aside class="sf-batch" data-status="{h(status or "pending")}" aria-label="盤後批次">'
@@ -162,13 +165,12 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
     latest = model.get("latest", {})
     batch = model.get("batch", {})
     selected = latest.get(fund, {})
-    title, description = FUNDS[fund] if fund else ("影子基金研究室", "五檔獨立策略 · 每個交易日 19:00 更新")
+    title, description = FUNDS[fund] if fund else ("影子基金研究室", "五檔獨立策略 · 交易日 19:00 起核對 · 達標後發布")
     backlink = link("‹ 全部基金", view="shadow") if fund else ""
     body = (f'<section class="active-etf sf-lab">{backlink}<header class="sf-hero">'
-            '<svg viewBox="0 0 140 120" aria-hidden="true" fill="none" stroke="currentColor">'
-            + "".join(f'<path pathLength="1" d="M4 {46+i*3} 70 {12+i*3} 136 {46+i*3} 70 {80+i*3}Z"/>' for i in range(12))
-            + '</svg>' + f'<span>影子基金 · {h(fund or "動態信念配置")}</span>'
-            f'<h1>{h(title)}</h1><p>{h(description)}</p></header>{batch_status(batch, latest)}'
+            f'<span>影子基金 · {h(fund or "動態信念配置")}</span>'
+            f'<h1 style="color:#fff!important;-webkit-text-fill-color:#fff!important">{h(title)}</h1>'
+            f'<p>{h(description)}</p></header>{batch_status(batch, latest)}'
             f'<aside class="sf-notice">{h(DISCLAIMER)}</aside>')
     if not fund:
         total = sum(row["assets"] for row in latest.values())

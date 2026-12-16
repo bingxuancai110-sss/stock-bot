@@ -29047,7 +29047,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=5">
 <script defer src="/static/active-etf-nav.js?v=7"></script>
-<link rel="stylesheet" href="/static/shadow-fund.css?v=3">
+<link rel="stylesheet" href="/static/shadow-fund.css?v=4">
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>

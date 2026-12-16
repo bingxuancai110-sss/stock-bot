@@ -131,6 +131,19 @@ def test_recovery_clock_and_initial_browser_empty_state():
     assert all(fund in html for fund in FUNDS) and "尚未成立" in html and "19:00" in html
 
 
+def test_waiting_batch_explains_gates_without_a_full_width_hero_graphic():
+    batch = dict(day="2026-12-16", status="waiting", time="19:15",
+                 coverage={"slot": "retry", "expected": 27, "comparable": 15,
+                           "rejected": {"00406A": "基金單位數待核對"},
+                           "corporate_actions": {"listed": True, "otc": False}})
+    html = render_lab({"batch": batch})
+    assert "等待資料確認" in html and "下一次排程檢查為 19:30" in html
+    assert "門檻 21 檔" in html and "基金單位數待核對" in html
+    assert "公司行動報表已核對 1／2 份" in html
+    hero = html.split('class="sf-hero"', 1)[1].split("</header>", 1)[0]
+    assert "<svg" not in hero and "-webkit-text-fill-color:#fff!important" in hero
+
+
 def test_incomplete_batch_explains_absent_daily_report():
     batch = dict(day="2026-12-14", status="incomplete", time="19:30",
                  coverage={"expected": 27, "comparable": 0, "rejected": {"00419A": "基金單位數待核對"}})
