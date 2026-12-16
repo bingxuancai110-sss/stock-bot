@@ -100,12 +100,16 @@ def batch_checks(coverage):
     if actions:
         count = sum(value is True for value in actions.values())
         checks.append(("公司行動報表", count, len(actions), "需全數核對", count == len(actions)))
-    return "".join(
-        f'<div class="sf-check sf-reveal" data-pass="{int(ok)}"><b>{name}</b>'
-        f'<strong>{done} / {total}</strong><small>{hint}</small>'
-        f'<progress max="{total}" value="{done}" aria-label="{name}"></progress></div>'
+    if not checks:
+        return ""
+    tiles = "".join(
+        f'<div class="sf-check sf-reveal" data-pass="{int(ok)}">'
+        f'<span>{name}</span><strong>{done} <small>/ {total}</small></strong>'
+        f'<progress max="{total}" value="{done}" aria-label="{name}"></progress>'
+        f'<small>{hint}</small></div>'
         for name, done, total, hint, ok in checks
     )
+    return f'<div class="sf-check-grid">{tiles}</div>'
 
 
 def fund_card(code, label, rule, row):
@@ -130,26 +134,31 @@ def batch_status(batch, latest):
     coverage = batch.get("coverage") or {}
     text = "等待首個有效交易日的盤後批次。"
     details = ""
-    if status in {"incomplete", "expired"}:
+    if status in {"waiting", "incomplete", "expired"}:
         published = any(row.get("day") == batch.get("day") for row in latest.values())
         if status == "expired":
             text = "目前沒有當日成交或日報紀錄，以下為最後一次檢查的結果。"
+        elif status == "waiting":
+            text = "資料尚未達到成交門檻，達標後才會發布日報。"
+            next_check = {"preflight": "19:00", "primary": "19:15", "retry": "19:30"}.get(coverage.get("slot"))
+            if next_check:
+                text += f"下一次排程檢查為 {next_check}。"
         else:
             text = "當日 0 筆模擬成交。" if published else "當日 0 筆模擬成交，未產出操作日報。"
         reasons = Counter((coverage.get("rejected") or {}).values())
-        if coverage.get("expected") and coverage.get("comparable") is not None:
-            text = f'{coverage.get("comparable", 0)}／{coverage["expected"]} 檔 ETF 通過比對。{text}'
         rows = [f'<li>{count} 檔 {h(reason)}</li>' for reason, count in reasons.most_common()]
         actions = coverage.get("corporate_actions") or {}
-        if actions and not all(actions.values()):
-            rows.append(f'<li>公司行動報表已核對 {sum(actions.values())}／{len(actions)} 份</li>')
+        action_labels = {"twse_ex": "上市除權息", "twse_reduction": "上市減資", "twse_split": "上市分割",
+                         "tpex_ex": "上櫃除權息", "tpex_reduction": "上櫃減資", "tpex_par_value": "上櫃面額變更",
+                         "tpex_split": "上櫃分割", "tpex_reverse_split": "上櫃反分割"}
+        missing = [action_labels.get(key, key) for key, verified in actions.items() if verified is not True]
+        if missing:
+            rows.append(f'<li>未核對報表：{h("、".join(missing))}</li>')
         reason = coverage.get("close_skipped") or coverage.get("reason")
         if reason:
             rows.insert(0, f'<li>{h(reason)}</li>')
         if rows:
             details = f'<details><summary>查看原因</summary><ul>{"".join(rows)}</ul></details>'
-    elif status == "waiting":
-        text = "備齊持股、基金單位數及行情後，依排程檢查。"
     elif status == "completed":
         text = "可進入各基金的操作日報查看當日成交與淨值。"
     return (f'<aside class="sf-batch" data-status="{h(status or "pending")}" aria-label="盤後批次">'
@@ -162,13 +171,12 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
     latest = model.get("latest", {})
     batch = model.get("batch", {})
     selected = latest.get(fund, {})
-    title, description = FUNDS[fund] if fund else ("影子基金研究室", "五檔獨立策略 · 每個交易日 19:00 更新")
+    title, description = FUNDS[fund] if fund else ("影子基金", "五檔模擬策略 · 交易日 19:00 起核對")
     backlink = link("‹ 全部基金", view="shadow") if fund else ""
-    body = (f'<section class="active-etf sf-lab">{backlink}<header class="sf-hero">'
-            '<svg viewBox="0 0 140 120" aria-hidden="true" fill="none" stroke="currentColor">'
-            + "".join(f'<path pathLength="1" d="M4 {46+i*3} 70 {12+i*3} 136 {46+i*3} 70 {80+i*3}Z"/>' for i in range(12))
-            + '</svg>' + f'<span>影子基金 · {h(fund or "動態信念配置")}</span>'
-            f'<h1>{h(title)}</h1><p>{h(description)}</p></header>{batch_status(batch, latest)}'
+    fund_tag = f'<span>{h(fund)} · 影子基金</span>' if fund else ""
+    body = (f'<section class="active-etf sf-lab">{backlink}<header class="sf-hero">{fund_tag}'
+            f'<h1 style="color:#fff!important;-webkit-text-fill-color:#fff!important">{h(title)}</h1>'
+            f'<p>{h(description)}</p></header>{batch_status(batch, latest)}'
             f'<aside class="sf-notice">{h(DISCLAIMER)}</aside>')
     if not fund:
         total = sum(row["assets"] for row in latest.values())

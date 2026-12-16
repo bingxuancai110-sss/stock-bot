@@ -29047,7 +29047,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=5">
 <script defer src="/static/active-etf-nav.js?v=7"></script>
-<link rel="stylesheet" href="/static/shadow-fund.css?v=3">
+<link rel="stylesheet" href="/static/shadow-fund.css?v=5">
 <script defer src="/static/dashboard-motion.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
@@ -43379,7 +43379,9 @@ def web_active_etf(uid):
         if not wants_fragment():
             return render_loading_shell(title, "active_etf", ["正在讀取影子基金帳本…"], staged=False)
         model, options, span = _shadow_lab_payload()
-        body = render_lab(model, **options, span=span, names=_etf_lookup_names() if options["fund"] else {})
+        # The previous tab may still be using an older shell after deployment.
+        body = '<link rel="stylesheet" href="/static/shadow-fund.css?v=5">' + render_lab(
+            model, **options, span=span, names=_etf_lookup_names() if options["fund"] else {})
         response = make_response(respond_page(title, body, "active_etf"))
         response.headers["Cache-Control"] = "private, no-store"
         return response
