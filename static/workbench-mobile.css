@@ -1049,3 +1049,96 @@
   #stockbot-app .chips-vsvg {min-height:0}
   #stockbot-app .chips-vchart-summary span {min-width:0;overflow-wrap:anywhere}
 }
+
+/* Selection workspace. Keep visibility and data binding with the existing tabs. */
+@layer screener {
+  #stockbot-workbench {
+    --wb-paper:var(--ui-surface,#fff);
+    --wb-text:var(--ui-ink,#172f44);
+    --wb-secondary:#526b81;
+    --wb-border:var(--ui-line,#dbe5ee);
+    --wb-tint:color-mix(in srgb,var(--wb-paper),#4889c7 9%);
+    --wb-blue:#235b87;
+    --wb-positive:#c02c40;
+    --wb-negative:#007859;
+    font-variant-numeric:tabular-nums!important;
+  }
+  #stockbot-workbench .wb-asset-tabs {
+    background:url("today-contours.svg") right bottom/auto 130% no-repeat,linear-gradient(118deg,#102e49,#18577b)!important;
+    padding:6px!important;gap:4px!important;border-radius:18px!important;
+    margin:0 0 8px!important;border:0!important;box-shadow:0 5px 12px #13365018!important
+  }
+  #stockbot-workbench .wb-asset-tabs button {
+    border:0!important;border-radius:13px!important;min-height:44px!important;background:transparent!important;
+    color:#e2f2ff!important;-webkit-text-fill-color:currentColor!important;font-weight:600!important;font-size:14px!important
+  }
+  #stockbot-workbench .wb-asset-tabs button.on {background:#fff!important;color:#133f61!important;box-shadow:0 2px 6px #0e273b24!important}
+  #stockbot-workbench .wb-tabs {padding:0!important;margin:0 0 12px!important;border-color:var(--wb-border)!important}
+  #stockbot-workbench .wb-tabs button {font-size:14px!important;color:var(--wb-secondary)!important;min-height:44px!important}
+  #stockbot-workbench .wb-tabs button.on {color:var(--wb-blue)!important;font-weight:750!important;border-color:var(--wb-blue)!important}
+  #stockbot-workbench .wb-tools {gap:8px!important;padding:0!important;margin:0 0 10px!important}
+  #stockbot-workbench .wb-tools label {
+    background:var(--wb-paper)!important;border:1px solid var(--wb-border)!important;
+    padding:0 12px!important;border-radius:14px!important;min-height:46px!important;gap:10px!important
+  }
+  #stockbot-workbench .wb-tools label:focus-within {border-color:#4487b8!important;box-shadow:0 0 0 3px #397dba20!important}
+  #stockbot-workbench .wb-tools label>span {font-size:0!important;display:block!important;position:relative!important;flex:0 0 14px!important;width:14px!important;height:14px!important;border-radius:50%!important;border:2px solid var(--wb-secondary)!important;box-sizing:border-box!important}
+  #stockbot-workbench .wb-tools label>span::after {content:"";position:absolute;width:7px;height:2px;right:-6px;bottom:-3px;background:var(--wb-secondary);transform:rotate(45deg);border-radius:2px}
+  #stockbot-workbench #wb-search {background:transparent!important;box-shadow:none!important;border:0!important;padding:0 4px!important;color:var(--wb-text)!important;font-size:16px!important}
+  #stockbot-workbench #wb-search::placeholder {color:var(--wb-secondary)!important;font-size:14px!important}
+  #stockbot-workbench :is(.wb-tools button,.wb-mobile-sort button,.wb-filter-panel button) {
+    min-height:44px!important;border:1px solid var(--wb-border)!important;border-radius:12px!important;
+    color:var(--wb-secondary)!important;background:var(--wb-paper)!important;-webkit-text-fill-color:currentColor!important;font-size:13px!important
+  }
+  #stockbot-workbench :is(.wb-tools,.wb-mobile-sort,.wb-filter-panel) button.on {background:#194567!important;color:white!important;border-color:transparent!important}
+  #stockbot-workbench .wb-mobile-sort {margin:0!important;padding:0!important;gap:5px!important}
+  #stockbot-workbench .wb-meta {padding:10px 0!important;margin:0!important;gap:8px!important;color:var(--wb-secondary)!important}
+  #stockbot-workbench #wb-count {color:var(--wb-blue)!important;font-size:12px!important;font-weight:700!important;flex-shrink:0!important}
+  #stockbot-workbench #wb-note {text-align:right!important;line-height:1.5!important}
+  #stockbot-workbench .wb-row-wrap {
+    border:1px solid var(--wb-border)!important;border-radius:17px!important;
+    box-shadow:0 3px 10px #162e470a!important;background:var(--wb-paper)!important;
+    margin:0 0 10px!important;overflow:clip!important
+  }
+  #stockbot-workbench .wb-row-wrap>.wb-row {background:transparent!important;color:var(--wb-text)!important;font-variant-numeric:tabular-nums!important}
+  #stockbot-workbench .wb-row-wrap>.wb-row:active {background:var(--wb-tint)!important}
+  #stockbot-workbench .wb-row .wb-name {font-size:15px!important;font-weight:700!important;color:var(--wb-text)!important;letter-spacing:0!important}
+  #stockbot-workbench .wb-row :is(.wb-industry,.wb-fact-line,.wb-signal small) {color:var(--wb-secondary)!important}
+  #stockbot-workbench .wb-price-block .wb-num {font-family:inherit!important;font-size:16px!important;letter-spacing:-.015em!important;color:var(--wb-text)!important}
+  #stockbot-workbench .wb-row .wb-up {color:var(--wb-positive)!important}
+  #stockbot-workbench .wb-row .wb-down {color:var(--wb-negative)!important}
+  #stockbot-workbench .wb-row .wb-score-block {background:var(--wb-tint)!important;color:var(--wb-blue)!important;border-radius:12px!important;padding:7px 4px!important;text-align:center!important}
+  #stockbot-workbench .wb-row .wb-score-block b {color:var(--wb-blue)!important;font-size:18px!important}
+  #stockbot-workbench .wb-row-wrap details>summary {color:var(--wb-secondary)!important;background:transparent!important;min-height:44px!important}
+  #stockbot-workbench .wb-lab-hero {border:1px solid var(--wb-border)!important;background:var(--wb-tint)!important;border-radius:18px!important}
+  @media(max-width:600px){
+    #stockbot-workbench .wb-tools {grid-template-columns:1fr 1fr!important}
+    #stockbot-workbench .wb-tools label {grid-column:1/-1!important}
+    #stockbot-workbench .wb-tools button {width:100%!important;justify-content:center!important}
+    #stockbot-workbench .wb-mobile-sort button {flex:1!important}
+    #stockbot-workbench .wb-mobile-sort>span {font-size:12px!important;color:var(--wb-secondary)!important}
+    #stockbot-workbench .wb-row.wb-rich-row {grid-template-columns:minmax(0,1fr) minmax(70px,24%) 54px!important;gap:5px 10px!important;padding:13px!important}
+    #stockbot-workbench .wb-row .wb-score-block {align-self:start!important;align-items:center!important;justify-self:stretch!important}
+    body[data-app-view=screener] .app-bottom-nav [data-etf-nav-group=main] a span {white-space:nowrap!important;font-size:clamp(9px,2.5vw,11px)!important}
+  }
+  :root[data-ui-theme=night] #stockbot-workbench {--wb-secondary:#b7cada;--wb-blue:#90c9f8;--wb-positive:#ff909c;--wb-negative:#67dbb9}
+  :root[data-ui-theme=night] body[data-app-view=screener] :is(.app-header,.app-header::before,.app-header::after,.bottom-inner) {background:#182430!important}
+  :root[data-ui-theme=night] body[data-app-view=screener] :is(.app-header h1,.dateline,.bottom-inner a) {color:#e9f0f4!important}
+  :root[data-ui-theme=night] #stockbot-workbench :is(.wb-table,.wb-row-wrap details,.wb-filter-panel,.wb-tabs button) {background:var(--wb-paper)!important;color:var(--wb-secondary)!important}
+  @media(prefers-reduced-motion:no-preference){
+    #stockbot-workbench :is(.wb-tabs,.wb-asset-tabs,.wb-mobile-sort) button {transition:background-color .18s,color .18s,box-shadow .18s!important}
+    #stockbot-workbench .wb-filter-panel:not([hidden]),#stockbot-workbench .wb-row-wrap:nth-child(-n+6) {animation:wb-row-appear .22s ease-out}
+    #stockbot-workbench .wb-row-wrap:nth-child(2) {animation-duration:.27s}
+    #stockbot-workbench .wb-row-wrap:nth-child(3) {animation-duration:.32s}
+  }
+  @keyframes wb-row-appear {from{opacity:.45;transform:translateY(6px)}}
+}
+
+@layer screener {
+  #stockbot-workbench .wb-asset-tabs {align-items:center!important;min-height:0!important;height:auto!important;margin-top:6px!important}
+  #stockbot-workbench .wb-asset-tabs button {margin:0!important}
+  #stockbot-workbench .wb-tools>* {margin:0!important}
+  #stockbot-workbench :is(.wb-industry,.wb-signal,.wb-signal small,.wb-tabs button,#wb-count,#wb-count *,.wb-score,.wb-price-block .wb-num) {-webkit-text-fill-color:currentColor!important}
+  :root[data-ui-theme=night] #stockbot-workbench :is(.wb-signal,.wb-industry,.wb-tabs button,#wb-count,#wb-count *,.wb-score-block,.wb-score-block *,.wb-row-wrap summary small) {color:var(--wb-secondary)!important;-webkit-text-fill-color:#bfd2df!important}
+  :root[data-ui-theme=night] #stockbot-workbench :is(.wb-table,.wb-tabs button) {background:transparent!important}
+}
