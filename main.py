@@ -29041,7 +29041,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
 <link rel="stylesheet" href="/static/ui-feedback.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
-<link rel="stylesheet" href="/static/workbench-mobile.css?v=20261206-10">
+<link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-11">
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
