@@ -1,6 +1,8 @@
 """Public exchange corporate actions collected in the Shadow Fund preflight."""
 
+import csv
 from datetime import date
+from io import StringIO
 from html import unescape
 import re
 
@@ -69,6 +71,49 @@ def official_rows(payload, market):
     if any(not isinstance(row, list) or len(row) != len(fields) for row in rows):
         raise ValueError("Exchange report row is incomplete")
     return [dict(zip(fields, row)) for row in rows]
+
+
+def tpex_csv_rows(content, session, report):
+    try:
+        body = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        body = content.decode("cp950")
+    table = [row for row in csv.reader(StringIO(body)) if any(cell.strip() for cell in row)]
+    if len(table) < 4 or len(table[1]) != 1 or len(table[-1]) != 1:
+        raise ValueError("TPEx CSV is incomplete")
+    date_field = "除權息日期" if report == "tpex_ex" else "恢復買賣日期"
+    day_range = re.fullmatch(r"(資料日期|恢復買賣日期)[:：]([0-9/]+)至([0-9/]+)", table[1][0].strip())
+    count = re.fullmatch(r"共([0-9,]+)筆", table[-1][0].strip())
+    fields, data = table[2], table[3:-1]
+    if (not day_range or any(market_date(value) != session for value in day_range.groups()[1:])
+            or not count or int(count[1].replace(",", "")) != len(data)
+            or date_field not in fields or not {"代號", "股票代號", "證券代號"}.intersection(fields)):
+        raise ValueError("TPEx CSV did not confirm the requested session")
+    return official_rows({"fields": fields, "data": data}, "tpex_csv")
+
+
+def fetch_report_rows(session, report, url, market, get, timeout):
+    formatted = session.strftime("%Y%m%d" if market == "twse" else "%Y/%m/%d")
+    params = dict(startDate=formatted, endDate=formatted, response="json")
+    try:
+        response = get(url, params=params, timeout=timeout)
+        response.raise_for_status()
+        payload = response.json()
+        rows = official_rows(payload, market)
+        if market == "tpex":
+            requested = session.strftime("%Y%m%d")
+            if payload.get("date") != f"{requested}~{requested}":
+                raise ValueError("TPEx JSON returned a different date range")
+            fields = payload["tables"][0]["fields"]
+            if not {"除權息日期", "恢復買賣日期"}.intersection(fields):
+                raise ValueError("TPEx JSON date column is missing")
+        return rows
+    except (requests.RequestException, ValueError, TypeError, KeyError, IndexError):
+        if market != "tpex":
+            raise
+    response = get(url, params={**params, "response": "csv"}, timeout=timeout)
+    response.raise_for_status()
+    return tpex_csv_rows(response.content, session, report)
 
 
 def mops_schedule(html, session):
@@ -219,13 +264,9 @@ def get_reports(session, *, get=requests.get, timeout=(2.5,4.5), priority=(), pa
     payment_candidates = {}
     details_limit = 6
     for report, (url, market) in REPORTS.items():
-        formatted = session.strftime("%Y%m%d" if market == "twse" else "%Y/%m/%d")
-        params = dict(startDate=formatted,endDate=formatted,response="json")
         try:
-            response = get(url,params=params,timeout=timeout)
-            response.raise_for_status()
-            rows = official_rows(response.json(),market)
-        except (requests.RequestException, ValueError, TypeError, KeyError):
+            rows = fetch_report_rows(session, report, url, market, get, timeout)
+        except (requests.RequestException, ValueError, TypeError, KeyError, IndexError):
             package["coverage"][report] = False
             continue
         package["coverage"][report] = True

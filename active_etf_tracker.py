@@ -217,14 +217,22 @@ def read_nav(now):
             day = day_text(item.get("i"))
             stamp = str(item.get("j") or "")
             nav, units = number(item.get("f")), number(item.get("c"))
-            if (not ACTIVE_CODE.fullmatch(code) or not day or not nav or nav <= 0
-                    or day > now.date().isoformat() or stamp < "15:30"):
+            if (not ACTIVE_CODE.fullmatch(code) or not day or day > now.date().isoformat()
+                    or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]", stamp)):
+                continue
+            point = {"day": day, "time": stamp}
+            if units and units > 0 and units.is_integer():
+                point.update(units=units, units_source=NAV, units_change=None)
+                change = number(item.get("d"))
+                if change is not None and change.is_integer() and units - change > 0:
+                    point["units_change"] = change
+            if nav and nav > 0 and stamp >= "15:30":
+                point["nav"] = nav
+            if len(point) == 2:
                 continue
             previous = result.get(code, {})
             if (day, stamp) >= (previous.get("day", ""), previous.get("time", "")):
-                result[code] = {"day": day, "time": stamp, "nav": nav,
-                                "units": units, "units_change": number(item.get("d")),
-                                "size": units * nav if units is not None and units > 0 else None}
+                result[code] = point
     return result
 
 
@@ -319,6 +327,8 @@ def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
         if previous.get("day") == day:
             values = ({**values, **previous} if previous.get("source") == SITCA_NAV and values.get("source") != SITCA_NAV
                       else {**previous, **values})
+        if not values.get("nav"):
+            continue
         if values.get("units"):
             values = {**values, "size": values["units"] * values["nav"]}
         if day >= published_nav.get(code, {}).get("day", ""):

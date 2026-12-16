@@ -51,6 +51,53 @@ def test_published_evidence_and_late_arrivals_are_distinguished():
     assert normalize_session(day,previous,{},{"ETF":meta},nav,{},clock,[previous,day])[0] == []
 
 
+def test_early_exchange_units_are_paired_with_official_nav_and_previous_delta(monkeypatch):
+    from active_etf_tracker import NAV, SITCA_NAV, read_nav
+
+    day, previous = "2026-12-16", "2026-12-15"
+    clock = datetime(2026, 12, 16, 19, 0, tzinfo=TZ)
+    sample = {"a": "00406A", "c": "1100", "d": "100", "f": "999", "i": "20261216", "j": "13:34:45"}
+    response = type("Response", (), {"json": lambda self: {"a1": [{"msgArray": [sample]}]}})()
+    monkeypatch.setattr("active_etf_tracker.fetch", lambda url: response)
+    point = read_nav(clock)["00406A"]
+    assert point["units"] == 1100 and point["units_source"] == NAV and "nav" not in point
+    observed = {session: [(clock.isoformat(), {"rows": {"2330": {"shares": shares}}, "source": "issuer"})]
+                for session, shares in ((previous, 1000), (day, 1100))}
+    args = (day, previous, {"00406A": observed}, {"00406A": {"listed": previous}})
+    official = dict(point, source=SITCA_NAV, nav=10)
+    markets = {"2330": dict(_market(), ratio=1)}
+    for current, comparable in ((official, 1), (dict(official, units_change=None), 0),
+                                (dict(official, source=NAV), 0), (dict(official, day=previous), 0)):
+        rows, coverage, _, _ = normalize_session(*args, {"00406A": {day: current}},
+                                                 markets, clock, [previous, day])
+        assert coverage["comparable"] == comparable
+        if comparable:
+            assert rows[0]["raw"] == 100 and rows[0]["adjusted"] == pytest.approx(0)
+
+
+def test_tpex_falls_back_to_dated_csv_and_rejects_an_incomplete_file():
+    import requests
+    from shadow_fund_actions import REPORTS, fetch_report_rows, tpex_csv_rows
+
+    session = date(2026, 12, 16)
+    url, market = REPORTS["tpex_ex"]
+    content = ('櫃買除權息資訊\n資料日期:115/12/16至115/12/16\n除權息日期,代號,名稱\n'
+               '115/12/16,6488,環球晶\n共1筆\n').encode("cp950")
+    seen = []
+    def get(_url, params, **kwargs):
+        seen.append(params["response"])
+        if params["response"] == "json":
+            raise requests.Timeout()
+        return type("Response", (), {"raise_for_status": lambda self: None, "content": content})()
+    rows = fetch_report_rows(session, "tpex_ex", url, market, get, (1, 1))
+    assert seen == ["json", "csv"] and rows[0]["代號"] == "6488"
+    with pytest.raises(ValueError):
+        tpex_csv_rows(content, session - timedelta(days=1), "tpex_ex")
+    with pytest.raises(ValueError):
+        tpex_csv_rows(content.replace("共1筆".encode("cp950"), "共2筆".encode("cp950")),
+                      session, "tpex_ex")
+
+
 def test_mature_leaders_ties_and_cooldown():
     def new(etf):
         return dict(etf=etf, symbol="2330", bps=23, new_layout=True, industry="電子")

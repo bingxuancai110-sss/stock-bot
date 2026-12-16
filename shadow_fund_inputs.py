@@ -8,6 +8,7 @@ from statistics import pstdev
 from math import log
 
 from active_etf_intelligence import full_disclosures
+from active_etf_tracker import NAV, SITCA_NAV
 from shadow_fund import POLICY, numeric, point_change, positive, total_return
 from shadow_fund_actions import SOURCE_PREFIX
 
@@ -134,6 +135,13 @@ def normalize_session(day, previous, history, products, nav, prices, cutoff, cal
         units_before = positive(nav_before.get("units"))
         units = positive(nav_after.get("units"))
         value = positive(nav_after.get("nav"))
+        # MIS documents d as current minus previous trading-day issued units.
+        # Use it only for this observation, never to write a historical NAV point.
+        if (not units_before and units and nav_after.get("day") == day
+                and nav_after.get("units_source") == NAV and nav_after.get("source") == SITCA_NAV):
+            delta = numeric(nav_after.get("units_change"))
+            if delta is not None and delta.is_integer():
+                units_before = positive(units - delta)
         fund_ratio = (fund_actions or {}).get(etf, 1)
         if not all((units_before, units, value, positive(fund_ratio))) or not .5 < units/(units_before*fund_ratio) < 2:
             rejected[etf] = "基金單位數、淨值或基金分割尚未核對"
