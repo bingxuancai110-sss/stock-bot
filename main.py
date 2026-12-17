@@ -27241,13 +27241,12 @@ def render_page(title, body, nav_active=None, user_name=None):
     active_nav = nav_active
     nav_items = [
         ("/web/portfolio", "今日", "portfolio", "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"),
-        ("/web/compare", "個股比較", "compare", "M3 4v16h18M6 14l4-7 4 4 6-7M6 17l5-4 4 3 5-5"),
         ("/web/positions", "持股", "positions", "M4 5h16v14H4zM8 9h8M8 13h5"),
         ("/web/active-etf", "主動ETF", "active_etf", "M4 5h16v14H4zM7 14l3-3 3 2 4-5M14 8h3v3"),
         ("/web/workbench", "選股", "screener", "M10.8 18a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4zM16 16l5 5"),
-        ("/web/leaderboard", "排行榜", "leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20"),
-        ("/web/industry-map", "產業地圖", "industry_map", "M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"),
     ]
+    # 手機底部只放四個主分頁加「更多」，讓標籤維持可讀字級；
+    # 個股比較、排行榜、產業地圖改由「更多」進入，所在頁面會點亮「更多」。
     primary_nav_keys = {key for _, _, key, _ in nav_items}
     more_on = bool(active_nav and active_nav not in primary_nav_keys)
 
@@ -27273,7 +27272,8 @@ def render_page(title, body, nav_active=None, user_name=None):
     surface = '<span class="etf-nav-surface" aria-hidden="true"></span>'
     return_link = nav_link("/web/portfolio?etf_return=1", "返回", "etf_return", "M15 5l-7 7 7 7")
     return_link = return_link.replace('data-app-nav="1"', 'data-app-nav="1" data-etf-exit="1"')
-    radar_link = nav_link("/web/active-etf", "ETF雷達", "active_etf", nav_items[3][3])
+    radar_link = nav_link("/web/active-etf", "ETF雷達", "active_etf",
+                          next(icon for _, _, key, icon in nav_items if key == "active_etf"))
     radar_link = radar_link.replace('aria-label="主動式 ETF"', 'aria-label="ETF雷達"')
     reports_link = nav_link("/web/active-etf?view=reports", "操作日報", "etf_reports", "M6 3h9l3 3v15H6zM9 10h6m-6 4h6m-6 4h4")
     flows_link = nav_link("/web/active-etf?view=flows", "今日訊號", "etf_flows", "M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4")
@@ -27509,7 +27509,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
   body .app-header,body header.app-header{position:relative!important;inset:auto!important;width:100%!important;max-width:760px!important;margin:0 auto 10px!important;padding-top:calc(env(safe-area-inset-top,0px) + 10px)!important;z-index:1!important;transform:none!important}
   body .app-header .page-back{position:relative!important;inset:auto!important;display:block!important;margin:0 0 8px!important}
   body .app-header .app-account-link{top:calc(env(safe-area-inset-top,0px) + 10px)!important}
-  body .app-bottom-nav .bottom-inner{grid-template-columns:repeat(8,minmax(0,1fr))!important;gap:2px!important}
+  body .app-bottom-nav .bottom-inner{grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:2px!important}
 }
 '''
 
@@ -29052,10 +29052,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 @media(prefers-reduced-motion:reduce){{#app-page-content.app-page-enter :is(.daily-fast-hero,.daily-hero,.home-portfolio-card,.daily-fast-card,.portfolio-chart-card,.daily-operation-report,.position-card,.position-fast-card,.holding-card,.rank-situation,.rank-spotlight,.rank-card,.wb-row,.wb-row-wrap,.more-group,.trade-row,.watchlist-row),#app-page-content.app-page-enter .market-chart-card,.market-page-enter .market-chart-card,.market-chart-card.is-fullscreen,.app-bottom-nav a.on{{animation:none!important;transition:none!important;transform:none!important}}}}
 </style>
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
-<link rel="stylesheet" href="/static/ui-feedback.css?v=active-etf-1">
-<link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
-<link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-12">
-<link rel="stylesheet" href="/static/stock-compare.css?v=7">
+<link rel="stylesheet" href="/static/ui-feedback.css?v=nav5-1">
+<link rel="stylesheet" href="/static/app-shell.css?v=nav5-1">
+<link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-13">
+<link rel="stylesheet" href="/static/stock-compare.css?v=8">
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
@@ -29073,7 +29073,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=find-1217">
+<link rel="stylesheet" href="/static/today.css?v=find-1217-nav5">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -33480,7 +33480,7 @@ def web_positions(uid):
         if succeeded is None:
             succeeded = str(message or "").lstrip().startswith("✅")
         body = (
-            '<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-3">'
+            '<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-4">'
             f'<section class="p2-trade-result {"waiting" if pending else "success" if succeeded else "error"}" role="status">'
             f'<span class="p2-result-mark" aria-hidden="true">{"…" if pending else "✓" if succeeded else "!"}</span>'
             f'<h2>{"結果待確認" if pending else "記帳完成" if succeeded else "操作未完成"}</h2>'
@@ -34175,7 +34175,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     _p2_history_html = "".join(_p2_history_rows) or '<li class="p2-empty">目前沒有可辨識的已出清持股紀錄。</li>'
 
     body = f"""
-<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-3">
+<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-4">
 <div id="portfolio-v2">
 {holding_card_css}
 {f'<div class="msg">{msg}</div>' if msg else ''}
@@ -44022,7 +44022,9 @@ def web_more(uid):
 <div class="more-group">
   <div class="more-group-title">分析工具</div>
   <a class="more-item" href="/web/trim-planner"><span class="more-icon">◫</span><span><b>加減碼規劃</b><small>用我的持股試算減碼、回補與交易後比例</small></span><strong>›</strong></a>
+  <a class="more-item" href="/web/compare" data-app-nav="1"><span class="more-icon">⇄</span><span><b>個股比較</b><small>把自選股的報價、估值與法人並排對照</small></span><strong>›</strong></a>
   <a class="more-item" href="/web/leaderboard" data-app-nav="1"><span class="more-icon">▤</span><span><b>排行榜</b></span><strong>›</strong></a>
+  <a class="more-item" href="/web/industry-map" data-app-nav="1"><span class="more-icon">▦</span><span><b>產業地圖</b><small>看各產業與概念股的漲跌強弱</small></span><strong>›</strong></a>
   <a class="more-item" href="/web/us-rotation" data-app-nav="1"><span class="more-icon">↗</span><span><b>美股輪動</b><small>追蹐美國產業趨勢與台灣供應鏈</small></span><strong>›</strong></a>
   <a class="more-item" href="/web/workbench" data-app-nav="1"><span class="more-icon">⌕</span><span><b>智慧選股</b></span><strong>›</strong></a>
   <a class="more-item" href="/web/watchlist" data-app-nav="1"><span class="more-icon">▤</span><span><b>名單儀表板</b></span><strong>›</strong></a>

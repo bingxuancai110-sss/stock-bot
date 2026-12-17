@@ -87,7 +87,7 @@ body[data-app-view="portfolio"] {
 #home-analysis .total-value {font-size:clamp(15px,4.6vw,22px)!important}
 #home-analysis .section-head h2 {font-size:17px!important}
 #hv2 .hv2-journal-wrap .position-journal {border-radius:18px!important;background:var(--day-paper)!important;border:1px solid var(--day-edge)!important}
-body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a span {white-space:nowrap!important;font-size:clamp(9px,2.5vw,11px)!important;letter-spacing:-.03em!important}
+body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a span {white-space:nowrap!important;font-size:12px!important;letter-spacing:-.03em!important}
 @media(min-width:760px){
   #hv2 .hv2-feature-launcher>a {flex-direction:row!important;gap:10px!important;min-height:64px!important}
   #hv2 .home-impact-groups {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}

@@ -59,7 +59,7 @@ body#stockbot-app .app-bottom-nav {
   background: var(--sb-app-surface) !important; box-shadow: none !important;
   backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
 }
-html body#stockbot-app .app-bottom-nav .bottom-inner { display: grid !important; grid-template-columns: repeat(8,minmax(0,1fr)) !important; gap: 0 !important; width: min(100%,820px) !important; margin: 0 auto !important; }
+html body#stockbot-app .app-bottom-nav .bottom-inner { display: grid !important; grid-template-columns: repeat(5,minmax(0,1fr)) !important; gap: 0 !important; width: min(100%,820px) !important; margin: 0 auto !important; }
 body#stockbot-app .app-bottom-nav .bottom-inner > a {
   position: relative !important; display: flex !important; min-width: 0 !important; min-height: 55px !important; flex-direction: column !important;
   align-items: center !important; justify-content: center !important; gap: 3px !important; padding: 4px 2px !important;
@@ -1339,3 +1339,9 @@ body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-a
   body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-signal-distance {padding:0!important;margin:4px 0!important;border:0!important;background:transparent!important;font-size:11px!important}
   body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar :is(.us-signal-condition,.us-signal-date) {font-size:11px!important;line-height:1.6!important}
 }
+
+/* Five-tab bottom nav (今日・持股・主動ETF・選股・更多): wider cells keep labels readable on 320px phones.
+   Selector is deliberately specific so older per-page clamp(9px,…) label rules no longer shrink it. */
+html body#stockbot-app .app-bottom-nav .bottom-inner[data-etf-nav-group="main"] > a[data-app-nav-key] { gap: 4px !important; }
+html body#stockbot-app .app-bottom-nav .bottom-inner[data-etf-nav-group="main"] > a[data-app-nav-key] > span { font-size: 12px !important; letter-spacing: 0 !important; white-space: nowrap !important; line-height: 1.15 !important; }
+html body#stockbot-app .app-bottom-nav .bottom-inner[data-etf-nav-group="main"] > a[data-app-nav-key] > .app-nav-icon { width: 21px !important; height: 21px !important; }

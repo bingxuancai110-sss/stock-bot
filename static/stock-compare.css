@@ -1,5 +1,5 @@
 @layer compare {
-  body#stockbot-app .app-bottom-nav a[data-app-nav-key=compare] span {font-size:clamp(9px,2.5vw,12px)!important;white-space:nowrap!important}
+  body#stockbot-app .app-bottom-nav a[data-app-nav-key=compare] span {font-size:12px!important;white-space:nowrap!important}
   #stock-compare {
     --paper:var(--ui-surface,#fff);--ink:var(--ui-ink,#162f46);--muted:#516780;--edge:var(--ui-line,#d9e3ef);
     --line0:#2367c6;--line1:#b56509;--line2:#8657bf;--line3:#008588;--tint:color-mix(in srgb,var(--paper),#498ccb 9%);
@@ -67,7 +67,7 @@
   #stock-compare .pair-slot input::placeholder {color:var(--muted)!important;opacity:.9}
   #stock-compare .pair-go {display:flex!important;align-items:center;justify-content:center;gap:10px}
   #stock-compare .pair-go::after {content:'→';font-size:20px}
-  body#stockbot-app[data-app-view=compare] .app-bottom-nav [data-etf-nav-group=main] a span {white-space:nowrap!important;font-size:clamp(9px,2.5vw,11px)!important}
+  body#stockbot-app[data-app-view=compare] .app-bottom-nav [data-etf-nav-group=main] a span {white-space:nowrap!important;font-size:12px!important}
   @media(max-width:365px){
     #stock-compare .pair-slot {gap:2px!important;padding-left:6px!important}
     #stock-compare .pair-slot i {margin:0!important;width:6px;height:6px}
