@@ -5,7 +5,7 @@
   const storedReturn = "stockbot-etf-return";
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let animation = null;
-  let pending = null;
+
 
   const nav = () => document.querySelector(".app-bottom-nav[data-etf-nav]");
   const group = mode => nav()?.querySelector(`[data-etf-nav-group="${mode}"]`);
@@ -27,7 +27,7 @@
     return url.pathname + (params.size ? "?" + params : "");
   }
 
-  function syncSelection() {
+  function selectEtfTab() {
     if (location.pathname !== etfPath) return;
     const params = new URL(location.href).searchParams;
     const selectedKey = params.get("view") === "shadow" ? "etf_shadow"
@@ -41,64 +41,46 @@
       if (active) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
-    window.StockBotExperience?.sync?.();
   }
 
-  function setMode(mode) {
+  // The shell calls this after it commits content and history. A click, preload,
+  // cancellation or failed request must never change the visible navigation.
+  function syncSelection(animate = true) {
     const bar = nav();
-    if (!bar) return;
-    for (const key of ["main", "etf"]) {
-      const row = group(key);
-      row.hidden = row.inert = key !== mode;
-    }
+    const mode = modeOf(location);
+    const next = group(mode);
+    const old = group(mode === "etf" ? "main" : "etf");
+    if (!bar || !old || !next) return;
+    const changed = selected() !== mode;
+    const moveFocus = changed && old.contains(document.activeElement)
+      && document.activeElement.matches(":focus-visible");
+    old.hidden = old.inert = true;
+    next.hidden = next.inert = false;
     bar.setAttribute("aria-label", mode === "etf" ? "主動式 ETF 導覽" : "主要導覽");
+    selectEtfTab();
+    if (moveFocus) (next.querySelector("a.on") || next.querySelector("a"))?.focus({preventScroll:true});
     window.StockBotExperience?.sync?.();
+    if (changed && animate) reveal(next, mode);
   }
 
-  function reconcile() {
-    pending = null;
-    setMode(modeOf(location));
-    syncSelection();
+  function stopMotion() {
+    animation?.cancel();
+    animation = null;
   }
 
   function reveal(row, mode) {
-    animation?.cancel();
-    animation = null;
-    if (motion.matches || document.hidden || !row?.animate) return;
-    const x = mode === "etf" ? 8 : -8;
+    stopMotion();
+    if (motion.matches || document.hidden || !row.animate) return;
+    const x = mode === "etf" ? 12 : -12;
     animation = row.animate([
-      {opacity: .72, transform: `translate3d(${x}px,2px,0) scale(.975)`},
-      {opacity: 1, transform: "translate3d(0,0,0) scale(1)"}
-    ], {duration: 160, easing: "cubic-bezier(.2,.72,.25,1)"});
+      {opacity: .55, transform: `translate3d(${x}px,0,0)`},
+      {opacity: 1, transform: "translate3d(0,0,0)"}
+    ], {duration: 215, easing: "cubic-bezier(.2,.78,.25,1)"});
   }
 
-  function request(target, push, navigate) {
-    const bar = nav();
-    if (!bar || target.origin !== location.origin) return false;
-    if (!push) {
-      reconcile();
-      return false;
-    }
-    const from = selected();
-    const to = modeOf(target);
-    if (from === to) return false;
-    if (to === "etf") {
-      try { sessionStorage.setItem(storedReturn, safeReturn(location.href)); } catch (_) {}
-    }
-    const old = group(from);
-    const next = group(to);
-    const focused = old.contains(document.activeElement) && document.activeElement.matches(":focus-visible");
-    const links = [...next.querySelectorAll("a")];
-    const destination = links.find(link => link.pathname === target.pathname &&
-      new URL(link.href).searchParams.get("view") === target.searchParams.get("view")) || links[0];
-    next.querySelectorAll("a.on").forEach(link => link.classList.remove("on"));
-    destination?.classList.add("on");
-    setMode(to);
-    if (focused) destination?.focus({preventScroll: true});
-    pending = target.pathname;
-    reveal(next, to);
-    navigate();
-    return true;
+  function rememberReturn(target) {
+    if (target.origin !== location.origin || modeOf(target) !== "etf" || modeOf(location) === "etf") return;
+    try { sessionStorage.setItem(storedReturn, safeReturn(location.href)); } catch (_) {}
   }
 
   function exitHref(link) {
@@ -111,21 +93,9 @@
     return target.href;
   }
 
-  document.addEventListener("stockbot:routecomplete", () => {
-    const bar = nav();
-    if (pending && bar && !document.body.classList.contains("app-route-pending")) {
-      pending = null;
-      setMode(modeOf(location));
-      syncSelection();
-    }
-  });
-  window.addEventListener("pageshow", reconcile);
-  window.addEventListener("popstate", () => {
-    const previous = selected();
-    reconcile();
-    if (selected() !== previous) reveal(group(selected()), selected());
-  });
-  window.StockBotEtfNav = {request, exitHref, syncSelection};
-  setMode(modeOf(location));
-  syncSelection();
+  window.addEventListener("pagehide", stopMotion);
+  window.addEventListener("pageshow", () => syncSelection(false));
+  motion.addEventListener?.("change", stopMotion);
+  window.StockBotEtfNav = {rememberReturn, exitHref, syncSelection};
+  syncSelection(false);
 })();

@@ -1,5 +1,11 @@
 /* Reuse the floating shell; hide the inactive group from layout and focus. */
 html body#stockbot-app .app-bottom-nav[data-etf-nav] .bottom-inner[hidden] { display: none !important; }
+@layer navVisibility {
+  #stockbot-app .app-bottom-nav[data-etf-nav] .bottom-inner:is([hidden],[inert]) {
+    display: none !important;
+    pointer-events: none !important;
+  }
+}
 html body#stockbot-app .app-bottom-nav [data-etf-nav-group="etf"] {
   grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
 }
