@@ -60,7 +60,20 @@ with sync_playwright() as p:
             page.evaluate("""document.dispatchEvent(new Event('stockbot:pageleaving'));
               document.querySelector('main').innerHTML='<h2>單一段落</h2>';
               document.dispatchEvent(new Event('stockbot:pagecontentready'))""")
-            assert not trigger.count()
+            assert trigger.is_visible()
+            trigger.click()
+            assert page.locator('#sb-sections-title').inner_text() == '快速前往'
+            page.keyboard.press('Escape')
+            page.evaluate('''document.querySelector('main').innerHTML =
+              Array.from({length:8},(_,i)=>'<h2>研究'+i+'</h2>').join('')''')
+            trigger.click()
+            search = page.locator('.sb-sheet-search')
+            search.fill('研究6')
+            assert page.locator('.sb-sheet-list button:visible').all_text_contents() == ['研究6']
+            search.fill('沒有')
+            assert page.locator('.sb-sheet-list button:visible').count() == 0
+            search.fill('')
+            assert page.locator('.sb-sheet-list button:visible').count() == 9
         assert not errors, errors
         print(width, 'passed')
         page.close()

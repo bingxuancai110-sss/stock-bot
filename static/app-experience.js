@@ -173,8 +173,29 @@
   sheet.innerHTML = '<div class="sb-sheet-head"><strong id="sb-sections-title">本頁目錄</strong><span class="sb-sheet-count"></span><button type="button" aria-label="關閉目錄">×</button></div><div class="sb-sheet-list"></div>';
   document.body.append(sheet);
   const list = sheet.lastElementChild;
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.placeholder = '搜尋段落';
+  search.setAttribute('aria-label','搜尋段落');
+  search.className = 'sb-sheet-search';
+  const empty = document.createElement('p');
+  empty.textContent = '找不到符合的段落';
+  empty.setAttribute('role','status');
+  list.before(search,empty);
+  search.oninput = () => {
+    const key = search.value.trim().toLowerCase();
+    let matches = 0;
+    for (const row of list.children) {
+      row.hidden = !!key && !row.textContent.toLowerCase().includes(key);
+      if (!row.hidden) matches++;
+    }
+    empty.hidden = matches > 0;
+    list.scrollTop = 0;
+  };
+  search.onkeydown = e => {
+    if (e.key === 'Enter' && !e.isComposing) list.querySelector('button:not([hidden])')?.click();
+  };
   let trigger, track, frame, timer, page, header, items = [];
-  const observer = new MutationObserver(queue);
   const resize = new ResizeObserver(queue);
   function queue() {
     if (!mobile.matches && !trigger?.isConnected) return;
@@ -190,9 +211,12 @@
       if (el.matches('h2') && el.closest('.hv2-sec[aria-label]')) continue;
       const closed = el.closest('details:not([open])');
       if (closed && closed.querySelector('summary') !== el) continue;
-      const copy = el.cloneNode(true);
-      copy.querySelectorAll('button,svg,small,select,input,[hidden],[aria-hidden="true"],.section-note').forEach(n => n.remove());
-      const label = el.getAttribute('aria-label') || copy.textContent.replace(/\s+/g,' ').trim();
+      let label = el.getAttribute('aria-label');
+      if (!label) {
+        const copy = el.cloneNode(true);
+        copy.querySelectorAll('button,svg,small,select,input,[hidden],[aria-hidden="true"],.section-note').forEach(n => n.remove());
+        label = copy.textContent.replace(/\s+/g,' ').trim();
+      }
       if (!label || label.length > 32 || seen.has(label)) continue;
       seen.add(label);
       result.push({el,label});
@@ -208,23 +232,23 @@
   function refresh() {
     const title = header?.querySelector('h1');
     if (!page?.isConnected || !title || sheet.open) return;
-    items = mobile.matches && document.documentElement.scrollHeight > innerHeight + 120 ? sections() : [];
-    if (items.length < 2) {
-      if (trigger?.isConnected) trigger.replaceWith(trigger.textContent);
+    items = [];
+    if (!mobile.matches) {
+      if (trigger?.isConnected) trigger.remove();
       track?.remove();
       return;
     }
     if (!trigger?.isConnected) {
-      if (title.querySelector('a,button')) return;
+
       trigger = document.createElement('button');
       trigger.type = 'button';
       trigger.className = 'sb-outline-trigger';
-      trigger.textContent = title.textContent.trim();
-      trigger.setAttribute('aria-label',trigger.textContent+'，開啟本頁目錄');
+      trigger.innerHTML = '<span aria-hidden="true">☰</span> 目錄';
+      trigger.setAttribute('aria-label','目錄');
       trigger.setAttribute('aria-haspopup','dialog');
       trigger.setAttribute('aria-expanded','false');
       trigger.onclick = open;
-      title.replaceChildren(trigger);
+      header.append(trigger);
     }
     if (!track?.isConnected) {
       track = document.createElement('span');
@@ -237,10 +261,22 @@
   function open() {
     refresh();
     if (!trigger?.isConnected || document.body.classList.contains('app-route-pending')) return;
-    const top = header.getBoundingClientRect().bottom + 16;
+    items = sections();
+    const shortcuts = items.length < 2;
+    if (shortcuts) {
+      items = Array.from(document.querySelectorAll('.app-bottom-nav .bottom-inner:not([hidden]) a[data-app-nav]'))
+        .filter(link => link.getClientRects().length && !link.matches('[aria-current="page"],.on,[data-etf-exit]'))
+        .map(link => ({link,label:link.getAttribute('aria-label') || link.innerText.trim()}))
+        .filter(item => item.label);
+    }
+    sheet.querySelector('strong').textContent = shortcuts ? '快速前往' : '本頁目錄';
+    search.value = '';
+    search.hidden = shortcuts || items.length < 6;
+    empty.hidden = true;
+    const top = header.getBoundingClientRect().bottom + 20;
     let current = -1;
-    items.forEach(({el},i) => { if (el.getBoundingClientRect().top <= top) current = i; });
-    if (scrollY + innerHeight >= document.documentElement.scrollHeight - 2) current = items.length-1;
+    items.forEach(({el},i) => { if (el && el.getBoundingClientRect().top <= top) current = i; });
+    if (!shortcuts && scrollY + innerHeight >= document.documentElement.scrollHeight - 2) current = items.length-1;
     list.replaceChildren();
     for (const [i,item] of [{label:'回到頂端'}, ...items].entries()) {
       const row = document.createElement('button');
@@ -250,13 +286,18 @@
       if (i && i-1 === current) row.setAttribute('aria-current','location');
       row.onclick = () => {
         sheet.close();
+        if (item.link) { item.link.click(); return; }
         if (item.el && !item.el.getClientRects().length) return;
+        if (item.el && !reduced.matches && item.el.animate) {
+          item.el.animate([{backgroundColor:'rgba(55,145,196,.22)'},{backgroundColor:'transparent'}],
+            {delay:350,duration:950,easing:'ease-out'});
+        }
         const y = item.el ? item.el.getBoundingClientRect().top + scrollY - header.offsetHeight - 16 : 0;
         window.scrollTo({top:Math.max(0,y),behavior:reduced.matches?'instant':'smooth'});
       };
       list.append(row);
     }
-    sheet.querySelector('.sb-sheet-count').textContent = current < 0
+    sheet.querySelector('.sb-sheet-count').textContent = shortcuts ? '' : current < 0
       ? items.length+' 個段落' : '第 '+(current+1)+' / '+items.length+' 段';
     sheet.showModal();
     trigger.setAttribute('aria-expanded','true');
@@ -264,10 +305,10 @@
     list.scrollTop = active ? active.offsetTop - list.clientHeight/2 : 0;
   }
   function leave() {
-    observer.disconnect();resize.disconnect();clearTimeout(timer);
+    resize.disconnect();clearTimeout(timer);
     resetDrag();
     if (sheet.open) sheet.close();
-    if (trigger?.isConnected) trigger.replaceWith(trigger.textContent);
+    if (trigger?.isConnected) trigger.remove();
     track?.remove();page=null;
   }
   function attach() {
@@ -275,7 +316,6 @@
     page = document.getElementById('app-page-content');
     header = document.querySelector('.app-header');
     if (!page || !header) return;
-    observer.observe(page,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','open','aria-hidden']});
     resize.observe(page);
     refresh();
   }
