@@ -29073,7 +29073,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=impact-1217">
+<link rel="stylesheet" href="/static/today.css?v=touch-1217">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -45011,6 +45011,29 @@ _HV2_JS = r'''<script>
       card.classList.toggle('is-empty',!valid);
     });
   }
+  function formatImpactDetail(row){
+    var box=row.querySelector('[data-hv2-chart-detail]');
+    if(!box||box.querySelector('.impact-fact')||!box.textContent)return;
+    // Keep the original text, including separators, for live quote comparisons.
+    var parts=box.textContent.split(/([・；])/),fragment=document.createDocumentFragment();
+    parts.forEach(function(part,i){
+      var node=document.createElement('span');
+      if(i%2){node.hidden=true;}
+      else{
+        node.className='impact-fact';
+        var metric=part.match(/^(個股漲跌|佔你的組合|占你的組合|目前權重|今日已實現)( .+)$/);
+        if(metric){
+          node.append(metric[1]);
+          var value=document.createElement('b');
+          value.textContent=metric[2];
+          node.append(value);
+        }else node.classList.add('impact-note');
+      }
+      if(!node.childNodes.length)node.textContent=part;
+      fragment.append(node);
+    });
+    box.replaceChildren(fragment);
+  }
   function setImpactMode(mode){
     root.dataset.impactMode=mode;
     root.querySelectorAll('[data-home-impact-mode]').forEach(function(btn){btn.setAttribute('aria-pressed',btn.getAttribute('data-home-impact-mode')===mode?'true':'false');});
@@ -45018,6 +45041,7 @@ _HV2_JS = r'''<script>
     var rows=Array.prototype.slice.call(root.querySelectorAll('[data-home-chart-row]'));
     var mx=Math.max.apply(null,rows.map(function(row){return Math.abs(Number(row.getAttribute(mode==='stock'?'data-stock-pct':'data-contribution')))||0;}).concat([0.0001]));
     rows.forEach(function(row){
+      formatImpactDetail(row);
       var raw=Number(row.getAttribute(mode==='stock'?'data-stock-pct':'data-contribution')),strong=row.querySelector('strong'),bar=row.querySelector('.hv2-cbar i'),direction=raw>0?'up':raw<0?'down':'flat';
       writeText(strong,Number.isFinite(raw)?signed(raw)+(mode==='stock'?'%':' 個百分點'):'—');
       if(strong){strong.classList.remove('up','down','flat');strong.classList.add(direction);}
@@ -45053,7 +45077,7 @@ _HV2_JS = r'''<script>
       var first=group&&group.querySelector('[data-home-chart-row]');
       if(first){
         if(first.getAttribute('aria-expanded')!=='true')first.click();
-        first.focus({preventScroll:true});
+        if(ev.detail===0)first.focus({preventScroll:true});
         first.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
       }
       return;
