@@ -116,3 +116,31 @@
   @keyframes pairLift {from{transform:translateY(6px);opacity:.35}}
 }
 @layer compare { #stock-compare .pair-readout span {display:inline-block!important;width:45%!important;min-width:0!important;margin:3px 1%!important} }
+@layer compare {
+  #stock-compare .pair-progress {margin-top:14px!important;background:var(--tint);border-radius:14px;padding:14px!important;font-size:14px}
+  #stock-compare .pair-progress progress {width:100%;height:8px;accent-color:var(--line0);margin:10px 0!important;display:block}
+  #stock-compare .pair-progress ol {list-style:none;padding:0!important;margin:10px 0 0!important}
+  #stock-compare .pair-progress li {display:flex;align-items:center;gap:10px;min-height:31px;font-size:13px!important}
+  #stock-compare .pair-progress li span {margin-left:auto!important;font-size:12px;color:var(--muted)}
+  #stock-compare .pair-progress li::before {content:"";width:9px;height:9px;border-radius:50%;background:#94a3b8}
+  #stock-compare .pair-progress li[data-state=active]::before {background:var(--line0);box-shadow:0 0 0 4px #458add26}
+  #stock-compare .pair-progress li[data-state=done]::before {background:#069773}
+  #stock-compare .pair-progress li:is([data-state=empty],[data-state=failed])::before {background:#d48a19}
+  #stock-compare .pair-days {padding:14px 0!important;border-bottom:1px solid var(--edge);font-size:14px}
+  #stock-compare .pair-days span {font-size:12px}
+  #stock-compare .pair-strip {display:flex;gap:2px;margin:9px 0!important}
+  #stock-compare .pair-strip i {height:20px;border-radius:3px;flex:1;background:currentColor;color:#94a3b8}
+  #stock-compare .pair-strip i.rise {color:var(--up)!important}
+  #stock-compare .pair-strip i.fall {color:var(--down)!important}
+  #stock-compare .pair-pricing button {flex:auto;min-height:44px!important;font-size:12px!important;padding-inline:3px!important}
+  #stock-compare .pair-metric {display:grid;grid-template-columns:30% 1fr auto;align-items:center;font-size:13px;gap:9px;min-height:44px}
+  #stock-compare .pair-metric div {border-radius:5px;background:var(--tint)}
+  #stock-compare .pair-metric i {display:block;height:10px;border-radius:5px;transform-origin:left}
+  #stock-compare .pair-metric b {min-width:62px;text-align:right}
+  #stock-compare .pair-jump {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  @media(prefers-reduced-motion:no-preference){
+    #stock-compare .pair-metric i {animation:pairGrow .38s ease-out}
+    #stock-compare .pair-progress li[data-state=active]::before {animation:pairPulse .85s alternate infinite}
+  }
+  @keyframes pairPulse {to{opacity:.55;transform:scale(.85)}}
+}

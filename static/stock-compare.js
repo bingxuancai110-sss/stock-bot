@@ -99,3 +99,89 @@
   }
   for (const event of ['pointerdown','pointermove']) document.addEventListener(event,inspect,{passive:true});
 })();
+
+// Use confirmed server events for lamps. Only the time estimate is predictive.
+window.stockComparisonProgress = signal => {
+  const form = document.querySelector('#stock-compare .pair-form');
+  if (!form || !window.ReadableStream || !window.TextDecoder) return null;
+  form.querySelector('.pair-progress')?.remove();
+  const box = document.createElement('div');
+  box.className = 'pair-progress';
+  box.innerHTML = '<div class="pair-top" role="status"><b>連線中</b><span></span></div><progress max="1" value="0"></progress><small></small><ol></ol>';
+  form.append(box);
+  const button = form.querySelector('.pair-go');
+  const controls = [...form.querySelectorAll('input,button:not(:disabled)')];
+  controls.forEach(el => el.disabled=true);
+  button.textContent='比較中…';
+  const key='compare-duration-v1-'+[...form.querySelectorAll('input[name=codes]')].filter(el=>el.value.trim()).length;
+  let estimate=50, measured=false;
+  try {
+    const previous=Number(sessionStorage.getItem(key));
+    if (previous>0 && previous<120) {estimate=previous; measured=true;}
+  } catch {}
+  const start=performance.now();
+  const elapsed=()=>Math.ceil((performance.now()-start)/1000);
+  function tick() {
+    const spent=elapsed(), left=Math.ceil(estimate-spent);
+    box.querySelector('small').textContent='已等 '+spent+' 秒 · '+(left>0?'預估剩 '+left+' 秒'+(measured?'（依本次使用紀錄）':'（初估）'):'超出預估，仍在等候回應');
+  }
+  tick();
+  const timer=setInterval(tick,1000);
+  let finished=false;
+  function stop(error=false) {
+    clearInterval(timer);
+    if (finished) return;
+    finished=true;
+    controls.forEach(el=>el.disabled=false);
+    button.textContent='開始比較';
+    if (error) box.textContent='比較未完成。請重新按「開始比較」。';
+    else box.remove();
+  }
+  signal?.addEventListener('abort',()=>stop(true),{once:true});
+  requestAnimationFrame(()=>{
+    if(box.isConnected && box.getBoundingClientRect().bottom>innerHeight-120)
+      button.scrollIntoView({block:'center',behavior:'instant'});
+  });
+  function update(event) {
+    const ol=box.querySelector('ol');
+    if(event.labels) event.labels.forEach(label=>{
+      const row=document.createElement('li');
+      row.append(document.createTextNode(label),document.createElement('span'));
+      row.lastChild.textContent='等待中';
+      ol.append(row);
+    });
+    if(event.state) {
+      const row=ol.children[event.step];
+      row.dataset.state=event.state;
+      row.lastChild.textContent={done:'完成',active:'處理中',empty:'無資料',failed:'讀取失敗'}[event.state];
+    }
+    const count=ol.querySelectorAll('[data-state=done],[data-state=failed],[data-state=empty]').length;
+    box.querySelector('b').textContent='已處理 '+count+' / '+ol.children.length+' 項';
+    box.querySelector('progress').max=ol.children.length;
+    box.querySelector('progress').value=count;
+    box.querySelector('.pair-top span').textContent=ol.querySelector('[data-state=failed]')?'部分資料缺漏':'';
+  }
+  async function read(response) {
+    if(!response.headers.get('content-type')?.includes('application/x-ndjson')) return response.text();
+    const reader=response.body.getReader(), decoder=new TextDecoder();
+    let pending='', result='';
+    while(true) {
+      const {value,done}=await reader.read();
+      if(done) break;
+      const rows=(pending+decoder.decode(value,{stream:true})).split('\n');
+      pending=rows.pop();
+      for(const row of rows) {
+        if(!row) continue;
+        const event=JSON.parse(row);
+        update(event);
+        if(event.html) result=event.html;
+      }
+    }
+    if(!result) throw new Error('比較資料未完整傳回');
+    const issues=[...box.querySelectorAll('[data-state=failed]')].map(el=>el.firstChild.textContent);
+    if(issues.length) result=result.replace('</form>','</form><p class="pair-info">'+issues.join('、')+'讀取失敗，相關數據暫缺。</p>');
+    else try {sessionStorage.setItem(key,String(Math.max(1,elapsed())));} catch {}
+    return result;
+  }
+  return {read,stop};
+};

@@ -184,3 +184,89 @@ def context_cards(items, prices):
     <section class="pair-card"><h3>這幾檔走勢有多像？</h3><small>{period} · {len(data)-1} 組漲跌幅</small>
     {"".join(pairs) or '<p>可比較的漲跌資料不足。</p>'}
     <small>相關係數越接近 +1 越常同向，接近 −1 則反向。少於 10 組或價格無波動的組合不列入。歷史相關性會改變。</small></section>'''
+
+
+def comparison_stream(tasks, build):
+    """Emit work status as it happens, never infer progress from elapsed time."""
+    from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+    import logging
+
+    def emit(**data):
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+    yield emit(labels=[name for name, _ in tasks] + ["整理比較圖表"])
+    results = [None] * len(tasks)
+    pending = {}
+    queue = iter(enumerate(tasks))
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="compare")
+    try:
+        while True:
+            while len(pending) < 2:
+                job = next(queue, None)
+                if job is None:
+                    break
+                index, (_, fetch) = job
+                pending[pool.submit(fetch)] = index
+                yield emit(step=index, state="active")
+            if not pending:
+                break
+            ready, _ = wait(pending, timeout=8, return_when=FIRST_COMPLETED)
+            if not ready:
+                yield emit(waiting=True)
+            for future in ready:
+                index = pending.pop(future)
+                try:
+                    results[index] = future.result() or {}
+                    status = "done" if results[index] else "empty"
+                except Exception:
+                    logging.exception("Comparison source failed: %s", tasks[index][0])
+                    results[index] = {}
+                    status = "failed"
+                yield emit(step=index, state=status)
+        yield emit(step=len(tasks), state="active")
+        html = build(results).get_data(as_text=True)
+        yield emit(step=len(tasks), state="done", html=html)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def research_charts(items, prices):
+    data = common_prices(items, prices)[-21:]
+    risk = ""
+    if len(data) >= 3:
+        rows = []
+        for i, it in enumerate(items):
+            values = [row[i] for _, row in data]
+            moves = [100*(b/a-1) for a,b in zip(values, values[1:])]
+            n = len(moves)
+            up, down = sum(x>0 for x in moves), sum(x<0 for x in moves)
+            flat = n-up-down
+            worst = min(moves)
+            peak = max(values)
+            off = 100*(values[-1]/peak-1)
+            def tone(x):
+                return 'rise' if x>0 else 'fall' if x<0 else ''
+            rows.append(f'''<div class="pair-days">
+            <div class="pair-top"><b>{escape(it["name"])}</b><small>漲 {up}　平 {flat}　跌 {down}</small></div>
+            <div class="pair-strip">{"".join(f'<i class="{tone(x)}"></i>' for x in moves)}</div>
+            <div class="pair-top"><span>單日最低 <b class="{tone(worst)}">{worst:+.2f}%</b></span><span>距高點 <b>{off:.2f}%</b></span></div></div>''')
+        risk = f'''<section class="pair-card"><h3>誰比較常下跌？</h3>
+        <small>{data[0][0]} 至 {data[-1][0]} · {len(data)-1} 次變化</small>
+        {"".join(rows)}<small>由左到右，每格代表相鄰共同報價的漲跌。紅漲、綠跌、灰平。距高點是最新報價與這段期間最高報價的差距。</small></section>'''
+    tabs, panels = [], []
+    for key,label,unit,note in [
+        ("pe","本益比"," 倍","股價相當於近四季每股盈餘的幾倍。虧損或無有效本益比不列入。"),
+        ("pb","股價淨值比"," 倍","股價相當於每股淨值的幾倍。跨產業比較時，資產結構會影響倍數。"),
+        ("yield","殖利率","%","股利相對股價的比率，過去配息不代表未來配息。")]:
+        vals = [float(it[key]) if it.get(key) is not None else None for it in items]
+        vals = [v if v is not None and isfinite(v) and (v>0 or (v==0 and key=='yield')) else None for v in vals]
+        top = max([v for v in vals if v is not None] or [0]) or 1
+        selected = key=="pe"
+        tabs.append(f'<button type="button" data-window="{key}" aria-pressed="{str(selected).lower()}">{label}</button>')
+        bars = []
+        for item,v in zip(items,vals):
+            text = "—" if v is None else f"{v:.2f}{unit}"
+            bar = "" if v is None else f'<i style="width:{100*v/top:.3f}%;background:var(--line{item["slot"]})"></i>'
+            bars.append(f'<div class="pair-metric"><span>{escape(item["name"])}</span><div>{bar}</div><b>{text}</b></div>')
+        panels.append(f'<div data-chart="{key}" {"" if selected else "hidden"}>{"".join(bars)}<small>{note}</small></div>')
+    return risk + f'''<section class="pair-card"><h3>估值比較</h3><div class="pair-tabs pair-pricing">{"".join(tabs)}</div>{"".join(panels)}</section>'''
