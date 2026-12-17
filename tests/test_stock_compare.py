@@ -26,3 +26,11 @@ def test_flows_preserve_missing_and_zero():
     html = flows([dict(name='A',cum_lots=v) for v in [None,0,500,-250]])
     assert '>—</b>' in html and '>0</b>' in html
     assert 'width:50.000%' in html and 'width:25.000%' in html
+
+def test_relationship_and_insufficient_samples():
+    from stock_compare import relationship
+    values = list(range(10))
+    assert round(relationship(values, values), 5) == 1
+    assert round(relationship(values, values[::-1]), 5) == -1
+    assert relationship(values, [0]*10) is None
+    assert relationship(values[:9], values[:9]) is None

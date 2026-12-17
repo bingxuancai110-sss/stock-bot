@@ -29042,8 +29042,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/ui-feedback.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-12">
-<link rel="stylesheet" href="/static/stock-compare.css?v=1">
-<script defer src="/static/stock-compare.js?v=1"></script>
+<link rel="stylesheet" href="/static/stock-compare.css?v=2">
+<script defer src="/static/stock-compare.js?v=2"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
@@ -40774,7 +40774,7 @@ body #app-page-content .rank-rows .rank-detail>summary{padding:8px 0 2px!importa
 @app.route("/web/compare")
 @web_login_required
 def web_compare(uid):
-    from stock_compare import controls, flows, parse_codes, trend
+    from stock_compare import context_cards, controls, flows, parse_codes, trend
     from html import escape as esc
     codes = parse_codes(request.args.getlist("codes"), normalize_code)
     if not wants_fragment():
@@ -40813,7 +40813,8 @@ def web_compare(uid):
             "industry": industry_name(ind) if ind else "未分類",
             "close": pr["close"], "pct": pr.get("pct"),
             "pe": val.get("pe"), "pb": val.get("pb"), "yield": val.get("yield"),
-            "cum_yoy": rev.get("cum_yoy_pct"),
+            "cum_yoy": rev.get("cum_yoy_pct"), "period": rev.get("period"),
+            "yoy": rev.get("yoy_pct"), "mom": rev.get("mom_pct"),
             "pos": pr.get("pos_vs_60d_high"), "vol_ratio": pr.get("vol_ratio"),
             "streak": streaks.get(code) if code in cum_map else None, "cum_lots": cum_lots,
             "turnover": calc_turnover_billion(pr["close"], pr["volume"]) if pr.get("volume") is not None else None,
@@ -40847,6 +40848,9 @@ def web_compare(uid):
         row("現價", "close", lambda v: f"{v:,.2f}", better=None),
         row("今日", "pct", lambda v: f"{v:+.2f}%", better=None),
         row("產業", "industry", lambda v: esc(v), better=None),
+        row("營收月份", "period", lambda v: esc(str(v)), None),
+        row("單月年增", "yoy", lambda v: f"{v:+.1f}%", None),
+        row("單月月增", "mom", lambda v: f"{v:+.1f}%", None),
         row("營收年增", "cum_yoy", lambda v: f"{v:+.1f}%", "high", "累計"),
         row("本益比", "pe", lambda v: f"{v:.1f}", "low"),
         row("股價淨值比", "pb", lambda v: f"{v:.2f}", "low"),
@@ -40867,7 +40871,11 @@ def web_compare(uid):
         quotes += (f'<a data-app-nav="1" class="pair-quote" href="/web/market?code={it["code"]}" style="--series:var(--line{it["slot"]})">'
                    f'<span><i></i>{esc(it["name"])} <small>{it["code"]}</small></span>'
                    f'<b>{it["close"]:,.2f}</b><strong class="{tone}">{pct_text}</strong></a>')
-    return page(warning + f'<div class="pair-quotes">{quotes}</div>' + trend(items, price_map) + flows(items) + f"""
+    analytics = context_cards(items, price_map)
+    shortcuts = [("股價走勢","走勢"),("短中期","強弱"),("區間","位置"),("走勢有","連動")] if analytics else []
+    shortcuts.extend([("法人","法人"),("指標","財務")])
+    links = "".join(f'<button data-jump="{target}">{label}</button>' for target,label in shortcuts)
+    return page(warning + f'<div class="pair-quotes">{quotes}</div><div class="pair-jump">{links}</div>' + trend(items, price_map) + analytics + flows(items) + f"""
     <section class="pair-card"><div class="pair-top"><h3>指標對照</h3><small>左右滑動</small></div>
     <div class="cmp-wrap" tabindex="0"><table class="cmp"><thead><tr><th class="rk">指標</th>{head}</tr></thead>
     <tbody>{''.join(rows)}</tbody></table></div>
