@@ -450,3 +450,13 @@ html body#stockbot-app dialog.sb-sections button:is(:active,:focus-visible,[aria
   dialog.sb-sections[open]{animation:sb-sheet-up 230ms cubic-bezier(.2,.8,.2,1)}
   @keyframes sb-sheet-up{from{transform:translateY(100%)}to{transform:translateY(0)}}
 }
+/* Keep touch capture off the scrolling list. */
+.sb-sections .sb-sheet-head{position:relative;padding-top:16px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.sb-sections .sb-sheet-head::before{content:"";position:absolute;top:8px;left:50%;transform:translateX(-50%);width:38px;height:4px;border-radius:4px;background:var(--sheet-muted);opacity:.38}
+.sb-sections .sb-sheet-count{margin-right:auto;margin-left:10px;color:var(--sheet-muted);font:500 13px system-ui;font-variant-numeric:tabular-nums}
+dialog.sb-sections.sb-dragging[open]{animation:none;cursor:grabbing}
+.sb-sections .sb-sheet-list{padding-bottom:4px}
+.sb-sections .sb-sheet-list button[aria-current]::before{color:inherit;font-weight:750}
+@media(prefers-reduced-motion:no-preference){
+  .sb-sections .sb-sheet-list button{transition:background-color 160ms ease}
+}

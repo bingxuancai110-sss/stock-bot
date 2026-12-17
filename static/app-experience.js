@@ -170,7 +170,7 @@
   const sheet = document.createElement('dialog');
   sheet.className = 'sb-sections';
   sheet.setAttribute('aria-labelledby','sb-sections-title');
-  sheet.innerHTML = '<div class="sb-sheet-head"><strong id="sb-sections-title">本頁目錄</strong><button type="button" aria-label="關閉目錄">×</button></div><div class="sb-sheet-list"></div>';
+  sheet.innerHTML = '<div class="sb-sheet-head"><strong id="sb-sections-title">本頁目錄</strong><span class="sb-sheet-count"></span><button type="button" aria-label="關閉目錄">×</button></div><div class="sb-sheet-list"></div>';
   document.body.append(sheet);
   const list = sheet.lastElementChild;
   let trigger, track, frame, timer, page, header, items = [];
@@ -222,6 +222,7 @@
       trigger.textContent = title.textContent.trim();
       trigger.setAttribute('aria-label',trigger.textContent+'，開啟本頁目錄');
       trigger.setAttribute('aria-haspopup','dialog');
+      trigger.setAttribute('aria-expanded','false');
       trigger.onclick = open;
       title.replaceChildren(trigger);
     }
@@ -255,12 +256,16 @@
       };
       list.append(row);
     }
+    sheet.querySelector('.sb-sheet-count').textContent = current < 0
+      ? items.length+' 個段落' : '第 '+(current+1)+' / '+items.length+' 段';
     sheet.showModal();
+    trigger.setAttribute('aria-expanded','true');
     const active = list.querySelector('[aria-current]');
     list.scrollTop = active ? active.offsetTop - list.clientHeight/2 : 0;
   }
   function leave() {
     observer.disconnect();resize.disconnect();clearTimeout(timer);
+    resetDrag();
     if (sheet.open) sheet.close();
     if (trigger?.isConnected) trigger.replaceWith(trigger.textContent);
     track?.remove();page=null;
@@ -274,9 +279,71 @@
     resize.observe(page);
     refresh();
   }
-  sheet.querySelector('button').onclick = () => sheet.close();
-  sheet.onclick = e => { if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close(); };
-  sheet.onclose = queue;
+  // Only the header captures drags. The list retains native vertical scrolling.
+  const grip = sheet.firstElementChild;
+  let drag = null, settling = null, closing = false;
+  function resetDrag() {
+    drag = null;
+    closing = false;
+    settling?.cancel();
+    settling = null;
+    sheet.style.removeProperty('transform');
+    sheet.classList.remove('sb-dragging');
+  }
+  function settle(dismiss) {
+    if (!sheet.open || closing) return;
+    const start = getComputedStyle(sheet).transform;
+    resetDrag();
+    if (reduced.matches || !sheet.animate) {
+      if (dismiss) sheet.close();
+      return;
+    }
+    closing = dismiss;
+    const anim = sheet.animate([
+      {transform:start},
+      {transform:dismiss?'translateY(105%)':'translateY(0)'}
+    ], {duration:dismiss?185:230,easing:'cubic-bezier(.2,.75,.25,1)',fill:'forwards'});
+    settling = anim;
+    anim.onfinish = () => {
+      if (settling !== anim) return;
+      resetDrag();
+      if (dismiss) sheet.close();
+    };
+  }
+  grip.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0 || closing || e.target.closest('button')) return;
+    resetDrag();
+    grip.setPointerCapture(e.pointerId);
+    drag = {id:e.pointerId,y:e.clientY,time:e.timeStamp,height:sheet.offsetHeight};
+  });
+  grip.addEventListener('pointermove', e => {
+    if (drag?.id !== e.pointerId) return;
+    const dy = Math.max(0,e.clientY-drag.y);
+    sheet.classList.add('sb-dragging');
+    sheet.style.transform = 'translate3d(0,'+dy+'px,0)';
+  });
+  grip.addEventListener('pointerup', e => {
+    if (drag?.id !== e.pointerId) return;
+    const dy = e.clientY-drag.y;
+    const speed = dy/Math.max(1,e.timeStamp-drag.time);
+    settle(dy >= Math.min(108,drag.height*.28) || (dy > 36 && speed > .65));
+  });
+  grip.addEventListener('lostpointercapture', e => {
+    if (drag?.id === e.pointerId) settle(false);
+  });
+  sheet.querySelector('button').onclick = () => settle(true);
+  sheet.onclick = e => {
+    if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) settle(true);
+  };
+  sheet.onclose = () => {
+    if (sheet.open) return;
+    resetDrag();
+    trigger?.setAttribute('aria-expanded','false');
+    queue();
+  };
+  window.addEventListener('resize', () => {
+    if (sheet.open && !mobile.matches) sheet.close();
+  });
   document.addEventListener('stockbot:pageleaving',leave);
   for (const event of ['stockbot:pagecontentready','stockbot:page-ready','stockbot:noticesready']) document.addEventListener(event,attach);
   window.addEventListener('pageshow',attach);

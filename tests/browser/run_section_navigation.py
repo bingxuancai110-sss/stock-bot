@@ -27,6 +27,25 @@ with sync_playwright() as p:
             assert sheet.is_visible()
             assert sheet.bounding_box()['width'] <= width
             assert page.locator('.sb-sheet-list button').all_text_contents() == ['回到頂端','總覽','持股明細']
+            touch = page.context.new_cdp_session(page)
+            def swipe(distance):
+                page.wait_for_timeout(270)
+                box = page.locator('.sb-sheet-head').bounding_box()
+                x, y = width // 2, box['y'] + 14
+                def send(kind, offset):
+                    points = [] if kind == 'touchEnd' else [{'x': x, 'y': y + offset}]
+                    touch.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': points})
+                send('touchStart', 0)
+                for step in range(1, 6):
+                    send('touchMove', distance * step / 5)
+                send('touchEnd', distance)
+                page.wait_for_timeout(300)
+            swipe(25)
+            assert sheet.is_visible() and page.evaluate('scrollY') == 0
+            swipe(130)
+            assert not sheet.is_visible()
+            assert trigger.get_attribute('aria-expanded') == 'false'
+            trigger.click()
             page.keyboard.press("Escape")
             assert not sheet.is_visible()
             trigger.click()
@@ -35,6 +54,7 @@ with sync_playwright() as p:
             page.wait_for_timeout(750)
             assert 60 <= page.locator('h2').last.bounding_box()['y'] <= 100
             trigger.click()
+            assert '第 2 / 2 段' in page.locator('.sb-sheet-count').inner_text()
             page.locator('.sb-sheet-list button').first.click()
             page.wait_for_function('scrollY === 0')
             page.evaluate("""document.dispatchEvent(new Event('stockbot:pageleaving'));
