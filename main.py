@@ -1687,8 +1687,8 @@ def _disable_web_page_cache(response):
     return response
 
 
-line_bot_api = LineBotApi(os.environ.get("LINE_CHANNEL_ACCESS_TOKEN"))
-handler = WebhookHandler(os.environ.get("LINE_CHANNEL_SECRET"))
+line_bot_api = LineBotApi(os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", ""))
+handler = WebhookHandler(os.environ.get("LINE_CHANNEL_SECRET", ""))
 
 # --- 繁體中文名稱對照表（僅作為個股直接查詢時的備用名稱） ---
 STOCK_NAME_MAP = {
@@ -58139,11 +58139,18 @@ def _bootstrap_tw_research(attempt=0):
             retry.start()
 
 
-_tw_research_bootstrap_timer = threading.Timer(20, _bootstrap_tw_research)
-_tw_research_bootstrap_timer.daemon = True
-_tw_research_bootstrap_timer.start()
+# 本機開發時設 STOCKBOT_LOCAL_NO_BACKGROUND=1，避免本機與 Render 正式站
+# 同時跑收盤補建／市場監控等背景排程（重複寫資料庫或重複推播）。正式站不設定即維持原行為。
+_LOCAL_NO_BACKGROUND = os.environ.get("STOCKBOT_LOCAL_NO_BACKGROUND", "").strip() == "1"
+if _LOCAL_NO_BACKGROUND:
+    print("🧪 本機模式：已略過啟動時的背景排程（STOCKBOT_LOCAL_NO_BACKGROUND=1）", flush=True)
 
-if os.environ.get("DATABASE_URL"):
+if not _LOCAL_NO_BACKGROUND:
+    _tw_research_bootstrap_timer = threading.Timer(20, _bootstrap_tw_research)
+    _tw_research_bootstrap_timer.daemon = True
+    _tw_research_bootstrap_timer.start()
+
+if os.environ.get("DATABASE_URL") and not _LOCAL_NO_BACKGROUND:
     _schedule_daily_snapshot_recovery()
     _market_monitor_timer = threading.Timer(60, _market_monitor_tick)
     _market_monitor_timer.daemon = True
