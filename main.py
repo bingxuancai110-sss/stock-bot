@@ -29051,7 +29051,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=signal-presets-1">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-visual-35">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=6"></script>
 <script defer src="/static/active-etf-dashboard.js?v=13"></script>
@@ -43650,11 +43650,11 @@ def web_active_etf(uid):
     layout_guard = """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
-  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'signal-presets-1') return;
+  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-visual-35') return;
   const target = new URL(location.href);
-  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '34') return;
+  if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '35') return;
   target.searchParams.delete('fragment');
-  target.searchParams.set('etf_ui', '34');
+  target.searchParams.set('etf_ui', '35');
   location.replace(target.href);
 })();
 </script>"""
