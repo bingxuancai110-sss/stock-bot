@@ -161,3 +161,127 @@
   resumeNavigation();
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',arrive,{once:true});else arrive();
 })();
+/* Section navigation uses the current fragment only. */
+(() => {
+  if (window.stockBotSections || !window.HTMLDialogElement) return;
+  window.stockBotSections = true;
+  const mobile = matchMedia('(max-width:760px)');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const sheet = document.createElement('dialog');
+  sheet.className = 'sb-sections';
+  sheet.setAttribute('aria-labelledby','sb-sections-title');
+  sheet.innerHTML = '<div class="sb-sheet-head"><strong id="sb-sections-title">本頁目錄</strong><button type="button" aria-label="關閉目錄">×</button></div><div class="sb-sheet-list"></div>';
+  document.body.append(sheet);
+  const list = sheet.lastElementChild;
+  let trigger, track, frame, timer, page, header, items = [];
+  const observer = new MutationObserver(queue);
+  const resize = new ResizeObserver(queue);
+  function queue() {
+    if (!mobile.matches && !trigger?.isConnected) return;
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 100);
+  }
+  function sections() {
+    const result = [], seen = new Set();
+    for (const el of page.querySelectorAll('h2,.section-head,.daily-section-title,.wb-lab-section-head,.more-group-title,.hv2-sec[aria-label],.hv2-sum')) {
+      if (el.closest('[hidden],[inert],[aria-hidden="true"],dialog,[role="dialog"],template,nav') ||
+          !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
+      if (el.matches('.section-head') && el.querySelector('h2')) continue;
+      if (el.matches('h2') && el.closest('.hv2-sec[aria-label]')) continue;
+      const closed = el.closest('details:not([open])');
+      if (closed && closed.querySelector('summary') !== el) continue;
+      const copy = el.cloneNode(true);
+      copy.querySelectorAll('button,svg,small,select,input,[hidden],[aria-hidden="true"],.section-note').forEach(n => n.remove());
+      const label = el.getAttribute('aria-label') || copy.textContent.replace(/\s+/g,' ').trim();
+      if (!label || label.length > 32 || seen.has(label)) continue;
+      seen.add(label);
+      result.push({el,label});
+    }
+    return result;
+  }
+  function progress() {
+    frame = 0;
+    if (!track?.isConnected) return;
+    const max = document.documentElement.scrollHeight - innerHeight;
+    track.style.transform = 'scaleX('+Math.min(1,Math.max(0,scrollY / Math.max(1,max)))+')';
+  }
+  function refresh() {
+    const title = header?.querySelector('h1');
+    if (!page?.isConnected || !title || sheet.open) return;
+    items = mobile.matches && document.documentElement.scrollHeight > innerHeight + 120 ? sections() : [];
+    if (items.length < 2) {
+      if (trigger?.isConnected) trigger.replaceWith(trigger.textContent);
+      track?.remove();
+      return;
+    }
+    if (!trigger?.isConnected) {
+      if (title.querySelector('a,button')) return;
+      trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'sb-outline-trigger';
+      trigger.textContent = title.textContent.trim();
+      trigger.setAttribute('aria-label',trigger.textContent+'，開啟本頁目錄');
+      trigger.setAttribute('aria-haspopup','dialog');
+      trigger.onclick = open;
+      title.replaceChildren(trigger);
+    }
+    if (!track?.isConnected) {
+      track = document.createElement('span');
+      track.className = 'sb-reading-track';
+      track.setAttribute('aria-hidden','true');
+      header.append(track);
+    }
+    progress();
+  }
+  function open() {
+    refresh();
+    if (!trigger?.isConnected || document.body.classList.contains('app-route-pending')) return;
+    const top = header.getBoundingClientRect().bottom + 16;
+    let current = -1;
+    items.forEach(({el},i) => { if (el.getBoundingClientRect().top <= top) current = i; });
+    if (scrollY + innerHeight >= document.documentElement.scrollHeight - 2) current = items.length-1;
+    list.replaceChildren();
+    for (const [i,item] of [{label:'回到頂端'}, ...items].entries()) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.dataset.number = i ? String(i).padStart(2,'0') : '↑';
+      row.textContent = item.label;
+      if (i && i-1 === current) row.setAttribute('aria-current','location');
+      row.onclick = () => {
+        sheet.close();
+        if (item.el && !item.el.getClientRects().length) return;
+        const y = item.el ? item.el.getBoundingClientRect().top + scrollY - header.offsetHeight - 16 : 0;
+        window.scrollTo({top:Math.max(0,y),behavior:reduced.matches?'instant':'smooth'});
+      };
+      list.append(row);
+    }
+    sheet.showModal();
+    const active = list.querySelector('[aria-current]');
+    list.scrollTop = active ? active.offsetTop - list.clientHeight/2 : 0;
+  }
+  function leave() {
+    observer.disconnect();resize.disconnect();clearTimeout(timer);
+    if (sheet.open) sheet.close();
+    if (trigger?.isConnected) trigger.replaceWith(trigger.textContent);
+    track?.remove();page=null;
+  }
+  function attach() {
+    leave();
+    page = document.getElementById('app-page-content');
+    header = document.querySelector('.app-header');
+    if (!page || !header) return;
+    observer.observe(page,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','open','aria-hidden']});
+    resize.observe(page);
+    refresh();
+  }
+  sheet.querySelector('button').onclick = () => sheet.close();
+  sheet.onclick = e => { if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close(); };
+  sheet.onclose = queue;
+  document.addEventListener('stockbot:pageleaving',leave);
+  for (const event of ['stockbot:pagecontentready','stockbot:page-ready','stockbot:noticesready']) document.addEventListener(event,attach);
+  window.addEventListener('pageshow',attach);
+  window.addEventListener('pagehide',leave);
+  window.addEventListener('resize',queue,{passive:true});
+  window.addEventListener('scroll',() => {if (track?.isConnected && !frame) frame=requestAnimationFrame(progress);},{passive:true});
+  attach();
+})();
