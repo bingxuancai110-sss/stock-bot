@@ -1653,3 +1653,118 @@ html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-report-link 
     animation-delay: calc(var(--order) * 36ms);
   }
 }
+
+/* ETF page surfaces follow the app theme, including manual night mode. */
+#stockbot-app #app-page-content .active-etf {
+  --desk-ink:var(--ui-ink,#163249);
+  --desk-muted:var(--ui-ink-soft,#526879);
+  --desk-paper:var(--ui-surface,#fff);
+  --desk-edge:var(--ui-line,#dae5ed);
+  --desk-tint:color-mix(in srgb,#478ac1 8%,var(--desk-paper));
+  --desk-banner:radial-gradient(ellipse at 95% 0%,#317f9966,transparent 60%),linear-gradient(115deg,#122e49,#1c4969);
+  --desk-depth:0 4px 15px #102d4810;
+  font-variant-numeric:tabular-nums;
+}
+:root[data-ui-theme="night"] #stockbot-app #app-page-content .active-etf {
+  --etf-card:#182837; --etf-grid:#324858; --etf-text:#edf6ff; --etf-muted:#aec4d5;
+  --desk-paper:var(--etf-card); --desk-edge:var(--etf-grid); --desk-ink:var(--etf-text); --desk-muted:var(--etf-muted);
+  --sf-paper:var(--desk-paper); --sf-tint:#213a4c; --sf-ink:var(--desk-ink); --sf-line:var(--desk-edge); --sf-muted:var(--desk-muted);
+}
+body#stockbot-app #app-page-content .active-etf :is(.active-etf-head,.etfi-heading,.sf-hero,.etf-radar-report-link) {
+  background:var(--desk-banner)!important;
+  border-radius:16px; box-shadow:0 5px 14px #142f4b18;
+}
+body#stockbot-app #app-page-content .active-etf :is(.active-etf-head,.etfi-heading,.sf-hero) :is(h2,h1,small,p,b) {
+  color:#fff!important; -webkit-text-fill-color:currentColor!important;
+}
+#stockbot-app #app-page-content .active-etf :is(.signal-card,.etfi-entry,.etfi-card,.lookup-card,.etf-radar-results,.etf-market-summary,.etf-radar-overview) {
+  border-color:var(--desk-edge); box-shadow:var(--desk-depth); border-radius:17px;
+}
+#stockbot-app #app-page-content .active-etf :is(.signal-heading,.etfi-detail-entry) > :is(header,div:first-child),
+#stockbot-app #app-page-content .active-etf :is(.signal-heading,.signal-jump,.etfi-detail-entry header) {
+  min-height:0!important; padding-block:0!important; border:0!important;
+}
+#stockbot-app #app-page-content .active-etf :is(.signal-card,.etfi-card,.etfi-entry,.lookup-card,.sf-panel,.etf-market-heading,.lookup-head) > :is(h2,h3),
+#stockbot-app #app-page-content .active-etf .etfi-detail-entry header h3 {
+  color:var(--desk-ink)!important; font-weight:750!important; letter-spacing:.015em;
+}
+#stockbot-app #app-page-content .active-etf .etfi-detail-entry header {margin:0 0 12px!important}
+#stockbot-app #app-page-content .active-etf .etfi-detail-links a {
+  padding:12px 7px!important; align-content:start; border-radius:12px;
+  background:var(--desk-tint)!important; border:0!important; box-shadow:inset 0 3px var(--cue,#397dba)!important;
+}
+.etfi-detail-links a:nth-child(2) {--cue:#d79539}
+.etfi-detail-links a:nth-child(3) {--cue:#318e91}
+#stockbot-app #app-page-content .active-etf .etfi-detail-links a > span {top:20px;right:5px}
+#stockbot-app #app-page-content .active-etf .etfi-detail-links small {font-size:.69rem!important;line-height:1.5}
+#stockbot-app #app-page-content .active-etf :is(.active-etf-panels,.signal-period-controls,.lookup-view-switch,.etfi-period) {
+  padding:4px!important; gap:3px!important; background:var(--desk-tint)!important;
+  border:1px solid var(--desk-edge)!important; border-radius:14px!important;
+}
+#stockbot-app #app-page-content .active-etf :is(.active-etf-panels,.signal-period-controls,.lookup-view-switch,.etfi-period) > :is(button,a) {
+  margin:0!important; min-height:44px; padding-inline:3px!important; border:0!important;
+  background:transparent!important; color:var(--desk-muted)!important; -webkit-text-fill-color:currentColor!important;
+  border-radius:10px!important; box-shadow:none!important; text-decoration:none!important;
+}
+#stockbot-app #app-page-content .active-etf :is(.active-etf-panels,.signal-period-controls,.lookup-view-switch,.etfi-period,.etfi-tabs,.sf-tabs,.signal-segments) >
+:is(button,a):is([aria-current="true"],[aria-current="page"],[aria-pressed="true"],[data-active="true"],[aria-expanded="true"]) {
+  background:#204d70!important; color:#fff!important; -webkit-text-fill-color:#fff!important;
+  box-shadow:0 2px 5px #0c294529!important; border-color:transparent!important;
+}
+#stockbot-app #app-page-content .active-etf .signal-jump a {min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+#stockbot-app #app-page-content .active-etf .signal-metrics {margin-top:10px;gap:8px}
+#stockbot-app #app-page-content .active-etf .signal-metrics b {font-variant-numeric:tabular-nums}
+#stockbot-app #app-page-content .active-etf .etf-radar-overview {
+  background:linear-gradient(150deg,var(--desk-tint),var(--desk-paper) 65%)!important;
+}
+#stockbot-app #app-page-content .etf-radar-home .etf-radar-breadth b {font-size:1.35rem!important;line-height:1.3}
+#stockbot-app #app-page-content .etf-radar-home .etf2-breadth {height:7px;border-radius:99px;margin:12px 0}
+#stockbot-app #app-page-content .etf-radar-home .etf-radar-status > div {
+  background:var(--desk-tint);border:0;border-radius:11px;padding:9px 12px;
+}
+#stockbot-app #app-page-content .etf-radar-home .etf-radar-tools :is(input[type="search"],button,select) {
+  margin-block:0!important;min-height:44px; border-radius:11px!important;
+}
+#stockbot-app #app-page-content .etf-radar-home .etf-radar-row {align-items:center}
+#stockbot-app #app-page-content .etf-radar-home .etf-radar-fund + .etf-radar-number {font-size:1rem}
+#stockbot-app #app-page-content .etf-radar-home .etf-radar-number small :is(.up,.down,.flat) {
+  display:inline-block;border-radius:6px;padding:2px 6px;font-size:.75rem;
+  background:color-mix(in srgb,currentColor 9%,transparent);
+}
+#stockbot-app #app-page-content .active-etf :is(.etf-radar-results,.signal-card,.etf-market-summary,.etf-metrics>div,.lookup-card,.etfi-card,.etfi-entry) {
+  background-color:var(--desk-paper)!important; color:var(--desk-ink);
+}
+:root[data-ui-theme="night"] #stockbot-app #app-page-content .active-etf :is(.signal-card,.lookup-head,.etf-radar-columns,.etf-radar-row,.etf-radar-list>li,.etf-radar-results,.etf-metrics>div,.etfi-detail-links a,.sf-tile,.sf-panel) {
+  background:var(--desk-paper)!important; border-color:var(--desk-edge)!important;
+  color:var(--desk-ink)!important; -webkit-text-fill-color:currentColor!important;
+}
+:root[data-ui-theme="night"] #stockbot-app #app-page-content .active-etf :is(.etf-radar-status,.etf-radar-breadth,.etf-radar-fund,.lookup-head,.signal-heading,.etf-market-heading,.etf-metrics,.etfi-detail-entry,.sf-tile,.sf-panel) :is(small,strong,b,p,h2,span:not(.up,.down,.sf-up,.sf-down)) {
+  color:var(--desk-ink)!important; -webkit-text-fill-color:currentColor!important;
+}
+:root[data-ui-theme="night"] #stockbot-app #app-page-content .active-etf :is(.signal-card small,.signal-note,.etf-caption,.etf-radar-row small,.lookup-card small,.etfi-card small) {
+  color:var(--desk-muted)!important; -webkit-text-fill-color:currentColor!important;
+}
+:root[data-ui-theme="night"] #stockbot-app #app-page-content .active-etf :is(.up,.sf-up) {
+  color:#ff9299!important; -webkit-text-fill-color:currentColor!important;
+}
+:root[data-ui-theme="night"] #stockbot-app #app-page-content .active-etf :is(.down,.sf-down) {
+  color:#55d9b3!important; -webkit-text-fill-color:currentColor!important;
+}
+@keyframes etf-panel-enter {
+  from {opacity:.65;transform:translateY(6px)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  #app-page-content .active-etf :is([data-etf-panel],[data-v2-panel],[data-signal-panel]):not([hidden]) > :first-child:not([hidden]),
+  #app-page-content .active-etf details[open] > :is(.etf-inline-report,.etf2-card,ul),
+  #app-page-content .active-etf :is(.etfi-detail-links,.etfi-tabs) > a {
+    animation:etf-panel-enter 230ms cubic-bezier(.2,.8,.25,1) backwards;
+  }
+  .active-etf .etfi-detail-links a:nth-child(2) {animation-delay:45ms!important}
+  .active-etf .etfi-detail-links a:nth-child(3) {animation-delay:90ms!important}
+  #app-page-content .active-etf :is(.etf-radar-row,.etf-report-index-row,.etfi-detail-links a,.signal-jump a,.etfi-tabs a,.etfi-period a) {
+    transition:background-color 180ms,opacity 150ms,transform 180ms;
+  }
+  #app-page-content .active-etf :is(.etf-radar-row,.etf-report-index-row,.etfi-detail-links a,.signal-jump a,.etfi-tabs a,.etfi-period a):active {
+    transform:scale(.985);opacity:.8;
+  }
+}
