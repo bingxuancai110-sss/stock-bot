@@ -7,7 +7,7 @@ const playwright = require(process.env.STOCKBOT_PLAYWRIGHT_PACKAGE || 'playwrigh
 const repo = path.resolve(__dirname, '../..');
 const fixtures = process.env.STOCKBOT_UI_ARTIFACTS;
 const engine = process.argv[2] || 'chromium';
-const pages = { '/web/positions': 'positions', '/web/more': 'more', '/web/leaderboard': 'rank', '/web/portfolio': 'home', '/web/workbench': 'workbench', '/web/market': 'market', '/web/us-rotation': 'us_rotation' };
+const pages = { '/web/positions': 'positions', '/web/more': 'more', '/web/leaderboard': 'rank', '/web/portfolio': 'home', '/web/workbench': 'workbench', '/web/compare': 'compare', '/web/us-rotation': 'us_rotation' };
 
 async function run() {
   const browser = await playwright[engine].launch({ timeout: 15000 });
@@ -161,7 +161,7 @@ async function run() {
     await homeDetail.fulfill({ path: path.join(fixtures, 'home-fragment.html') });
     await page.locator('#hv2').waitFor();
 
-    for (const destination of ['/web/positions', '/web/market', '/web/leaderboard', '/web/us-rotation', '/web/more', '/web/workbench']) {
+    for (const destination of ['/web/positions', '/web/compare', '/web/leaderboard', '/web/us-rotation', '/web/more', '/web/workbench']) {
       if (!background.includes(destination)) {
         const ready = page.waitForEvent('requestfinished', request =>
           request.headers()['x-stockbot-preload'] === '1' && new URL(request.url()).pathname === destination);
@@ -169,7 +169,7 @@ async function run() {
         await ready;
       }
     }
-    assert.deepEqual(background, ['/web/positions', '/web/market', '/web/leaderboard', '/web/us-rotation', '/web/more', '/web/workbench']);
+    assert.deepEqual(background, ['/web/positions', '/web/compare', '/web/leaderboard', '/web/us-rotation', '/web/more', '/web/workbench']);
     if (!backgroundData.includes('/web/api/workbench/source')) {
       await page.waitForEvent('requestfinished', request => new URL(request.url()).pathname === '/web/api/workbench/source');
     }
@@ -178,7 +178,7 @@ async function run() {
     const priorFragments = fragments.length;
     const warmRoutes = [
       ['/web/positions', '.position-card'],
-      ['/web/market', '.market-chip-grid'],
+      ['/web/compare', '#stock-compare'],
       ['/web/leaderboard', '.rank-return'],
       ['/web/us-rotation', '#us-radar'],
       ['/web/more', '.more-group'],

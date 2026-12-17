@@ -4516,7 +4516,7 @@ def preserve_web_token(markup):
 
 
 _web_preload_lock = threading.Lock()
-WEB_PRELOAD_PATHS = {"/web/positions", "/web/market", "/web/leaderboard", "/web/more", "/web/workbench"}
+WEB_PRELOAD_PATHS = {"/web/positions", "/web/compare", "/web/leaderboard", "/web/more", "/web/workbench"}
 
 
 def _is_web_preload():
@@ -4597,7 +4597,7 @@ def web_login_required(view):
             "/web/chips": ("籌碼超人", "screener", ["正在讀取法人資料…", "正在整理資金方向…", "正在組裝籌碼分析…"], False),
             "/web/trades": ("交易紀錄", "trades", ["正在讀取交易紀錄…", "正在計算統計…"], False),
             "/web/leaderboard": ("排行榜", "leaderboard", ["正在讀取排行榜…", "正在整理績效資料…"], False),
-            "/web/compare": ("比較", "compare", ["正在讀取自選清單…", "正在抓報價與估值…", "正在整理對照表…"], False),
+            "/web/compare": ("個股比較", "compare", ["正在讀取自選清單…", "正在抓報價與估值…", "正在整理對照表…"], False),
             "/web/settings": ("設定", "settings", ["正在讀取設定…", "正在整理你的偏好…"], False),
             "/web/more": ("更多", "more", ["正在讀取功能清單…", "正在整理可用功能…"], False),
             "/web/us-rotation": ("美股輪動", "more", ["正在讀取產業快照…", "正在整理相對強度…"], False),
@@ -27228,7 +27228,7 @@ def render_page(title, body, nav_active=None, user_name=None):
     active_nav = nav_active
     nav_items = [
         ("/web/portfolio", "今日", "portfolio", "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"),
-        ("/web/market", "看盤", "market", "M3 18l6-6 4 3 8-9M15 6h6v6"),
+        ("/web/compare", "個股比較", "compare", "M3 4v16h18M6 14l4-7 4 4 6-7M6 17l5-4 4 3 5-5"),
         ("/web/positions", "持股", "positions", "M4 5h16v14H4zM8 9h8M8 13h5"),
         ("/web/active-etf", "主動ETF", "active_etf", "M4 5h16v14H4zM7 14l3-3 3 2 4-5M14 8h3v3"),
         ("/web/workbench", "選股", "screener", "M10.8 18a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4zM16 16l5 5"),
@@ -29042,6 +29042,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/ui-feedback.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-12">
+<link rel="stylesheet" href="/static/stock-compare.css?v=1">
+<script defer src="/static/stock-compare.js?v=1"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
@@ -29355,7 +29357,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   document.addEventListener('visibilitychange', preloadNotifications);
   setInterval(preloadNotifications, 60000);
   var preloadTargets = {{
-    '/web/positions': 'id="portfolio-v2"', '/web/market': 'id="market-page"',
+    '/web/positions': 'id="portfolio-v2"', '/web/compare': 'id="stock-compare"',
     '/web/leaderboard': 'id="rankTabs"',
     '/web/more': 'class="more-group"', '/web/workbench': 'id="stockbot-workbench"'
   }};
@@ -29389,7 +29391,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   }};
   var appTitles = {{
     '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股','/web/active-etf':'主動式 ETF',
-    '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/compare':'比較',
+    '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/compare':'個股比較',
     '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人','/web/etf':'ETF 專區','/web/watchlist':'名單儀表板',
     '/web/market':'看盤','/web/industry-map':'產業地圖','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股研究','/web/notifications':'通知台'
   }};
@@ -30165,7 +30167,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   // 造成按「確認送出」後卡在處理中、實際沒有送出。
   document.addEventListener('submit', function(e) {{
     var form = e.target;
-    if (!form || form.matches('#industry-map .im-controls, form.lookup-search')) return;
+    if (!form || form.matches('#industry-map .im-controls, form.lookup-search, #stock-compare form')) return;
     if (form.matches('.signal-date-form, .etf-flow-filters')) {{
       e.preventDefault();
       var signalTarget = new URL(form.action);
@@ -40772,53 +40774,21 @@ body #app-page-content .rank-rows .rank-detail>summary{padding:8px 0 2px!importa
 @app.route("/web/compare")
 @web_login_required
 def web_compare(uid):
-    """
-    個股比較。從 LINE 移過來的——並排比較天生是表格，
-    LINE 純文字要用縮排硬排，四檔就爆版；網頁一列一個指標才看得清楚。
-
-    預設帶入使用者的自選股，省得每次重打代號。
-    """
-    raw = request.args.get("codes", "")
-    codes = [normalize_code(c) for c in re.findall(r"\d{4,6}[A-Za-z]?", raw)]
-    codes = [c for c in dict.fromkeys(codes) if c][:4]
-
+    from stock_compare import controls, flows, parse_codes, trend
+    from html import escape as esc
+    codes = parse_codes(request.args.getlist("codes"), normalize_code)
     if not wants_fragment():
-        return render_loading_shell(
-            "比較", "compare",
-            ["正在讀取自選清單…", "正在抓報價與估值…", "正在整理對照表…"],
-            note="最多可同時比較 4 檔。")
-
+        return render_loading_shell("個股比較", "compare",
+            ["正在讀取自選清單…", "正在取得行情…", "正在整理走勢…"], note="最多可同時比較 4 檔。")
     watchlist = get_user_watchlist(uid)
     inst = dict(_t86_cache.get("data") or {})
+    form = controls(codes, [(c, short_company_name(stock_display_name(c, inst))) for c in watchlist[:20]])
 
-    # 選擇區：自選股一鍵勾選，不必記代號
-    picked = set(codes)
-    chips = []
-    for c in watchlist[:20]:
-        nm = short_company_name(stock_display_name(c, inst))
-        on = " on" if c in picked else ""
-        rest = [x for x in codes if x != c] if c in picked else codes + [c]
-        chips.append(f'<a class="tagchip{on}" '
-                     f'href="/web/compare?codes={"+".join(rest[:4])}">{nm}</a>')
-
-    form = f"""
-<div class="section-head"><h2>選擇比較標的</h2>
-  <span class="section-note">最多 4 檔</span></div>
-{f'<div class="chips">{"".join(chips)}</div>' if chips else ''}
-<form class="add" method="get" action="/web/compare">
-  <div class="fields">
-    <div><label>股票代號（空格分隔）</label>
-      <input name="codes" value="{' '.join(codes)}"
-             placeholder="2330 2454 6669" inputmode="numeric"></div>
-  </div>
-  <button type="submit">比較</button>
-</form>"""
+    def page(content):
+        return respond_page("個股比較", form + content + "</section>", "compare")
 
     if len(codes) < 2:
-        return respond_page("比較", form + """
-<div class="empty">選兩檔以上開始比較。<br><br>
-<span style="font-size:12.5px">會並排列出營收成長、估值、籌碼與位階，
-並標出每一項數字較優的那檔。</span></div>""", "compare")
+        return page('<div class="pair-info"><b>輸入 2 至 4 檔股票</b><p>每格一個代號，按下一步可接著輸入。比較同期間漲跌、最大回撤、法人動向和估值。</p></div>')
 
     revenue = fetch_monthly_revenue() or {}
     valuation = fetch_valuation() or {}
@@ -40828,35 +40798,31 @@ def web_compare(uid):
     price_map = get_realtime_stocks_bulk(codes)
 
     items, missing = [], []
-    for code in codes:
+    for slot, code in enumerate(codes):
         pr = price_map.get(code)
-        if not pr:
+        if not pr or not pr.get("close"):
             missing.append(code)
             continue
         val = valuation.get(code, {})
         rev = revenue.get(code, {})
-        cum_lots, _bd = cum_map.get(code, (0, 0))
+        cum_lots, buy_days = cum_map.get(code, (None, None))
         ind = ind_map.get(code)
         items.append({
-            "code": code,
+            "code": code, "slot": slot, "buy_days": buy_days,
             "name": short_company_name(stock_display_name(code, inst, pr["name"])),
             "industry": industry_name(ind) if ind else "未分類",
-            "close": pr["close"], "pct": pr["pct"],
+            "close": pr["close"], "pct": pr.get("pct"),
             "pe": val.get("pe"), "pb": val.get("pb"), "yield": val.get("yield"),
             "cum_yoy": rev.get("cum_yoy_pct"),
             "pos": pr.get("pos_vs_60d_high"), "vol_ratio": pr.get("vol_ratio"),
-            "streak": streaks.get(code, 0), "cum_lots": cum_lots,
-            "turnover": calc_turnover_billion(pr["close"], pr["volume"]),
+            "streak": streaks.get(code) if code in cum_map else None, "cum_lots": cum_lots,
+            "turnover": calc_turnover_billion(pr["close"], pr["volume"]) if pr.get("volume") is not None else None,
         })
 
+    warning = f'<p class="pair-info">查無行情或代號無效：{"、".join(map(esc, missing))}</p>' if missing else ""
     if len(items) < 2:
-        return respond_page("比較", form + f"""
-<div class="empty">可比較的標的不足。<br>
-查無行情：{'、'.join(missing)}</div>""", "compare")
-
-    n = len(items)
-    head = "".join(f'<th>{it["name"]}<span class="code">{it["code"]}</span></th>'
-                   for it in items)
+        return page(warning + '<p class="pair-info">有效行情不足兩檔，請改選其他股票。</p>')
+    head = "".join(f'<th>{esc(it["name"])}<span class="code">{it["code"]}</span></th>' for it in items)
 
     def row(label, key, fmt, better="high", note=""):
         """
@@ -40880,34 +40846,32 @@ def web_compare(uid):
     rows = [
         row("現價", "close", lambda v: f"{v:,.2f}", better=None),
         row("今日", "pct", lambda v: f"{v:+.2f}%", better=None),
-        row("產業", "industry", lambda v: v, better=None),
+        row("產業", "industry", lambda v: esc(v), better=None),
         row("營收年增", "cum_yoy", lambda v: f"{v:+.1f}%", "high", "累計"),
         row("本益比", "pe", lambda v: f"{v:.1f}", "low"),
         row("股價淨值比", "pb", lambda v: f"{v:.2f}", "low"),
         row("殖利率", "yield", lambda v: f"{v:.2f}%", "high"),
         row("距60日高", "pos", lambda v: f"{v:+.1f}%", "high"),
         row("法人連買", "streak", lambda v: f"{v} 日", "high"),
-        row("近10日買超", "cum_lots", lambda v: f"{v:+,}", "high", "張"),
+        row("買超天數", "buy_days", lambda v: f"{v} 日", "high", "近10日"),
+        row("法人淨買賣", "cum_lots", lambda v: f"{v:+,}", "high", "近10日・張"),
         row("量能倍數", "vol_ratio", lambda v: f"{v:.2f}", "high", "vs 20日"),
         row("成交金額", "turnover", lambda v: f"{v:.1f}", "high", "億"),
     ]
 
-    body = form + f"""
-<div class="section-head"><h2>比較</h2>
-  <span class="section-note">{n} 檔</span></div>
-<div class="cmp-wrap">
-<table class="cmp"><thead><tr><th class="rk"></th>{head}</tr></thead>
-<tbody>{''.join(rows)}</tbody></table>
-</div>
-{f'<div class="sub" style="margin-top:8px">查無行情：{"、".join(missing)}</div>' if missing else ''}
-<div class="callout" style="margin-top:18px">
-  <b>底色</b>代表該項數字較優，但<b>不代表整體較好</b>。<br>
-  <span style="font-size:12.5px;color:var(--ink-faint)">
-  哪一項重要取決於你要長抱還是短打——成長股本益比天生偏高、
-  價值股營收成長天生偏低，把兩者放在同一個標準下比較會得到誤導性的結論。<br>
-  缺資料的欄位不參與比較，不會被當成最好或最差。</span>
-</div>"""
-    return respond_page("比較", body, "compare")
+    quotes = ""
+    for it in items:
+        pct = it["pct"]
+        tone = "rise" if pct and pct > 0 else "fall" if pct else ""
+        pct_text = f"{pct:+.2f}%" if pct is not None else "—"
+        quotes += (f'<a data-app-nav="1" class="pair-quote" href="/web/market?code={it["code"]}" style="--series:var(--line{it["slot"]})">'
+                   f'<span><i></i>{esc(it["name"])} <small>{it["code"]}</small></span>'
+                   f'<b>{it["close"]:,.2f}</b><strong class="{tone}">{pct_text}</strong></a>')
+    return page(warning + f'<div class="pair-quotes">{quotes}</div>' + trend(items, price_map) + flows(items) + f"""
+    <section class="pair-card"><div class="pair-top"><h3>指標對照</h3><small>左右滑動</small></div>
+    <div class="cmp-wrap" tabindex="0"><table class="cmp"><thead><tr><th class="rk">指標</th>{head}</tr></thead>
+    <tbody>{''.join(rows)}</tbody></table></div>
+    <small>底色標示單項較高值，本益比和股價淨值比標示較低值。缺資料以「—」表示，不參與比較。</small></section>""")
 
 
 @app.route("/web/settings", methods=["GET", "POST"])
@@ -44023,7 +43987,6 @@ def web_more(uid):
   <a class="more-item" href="/web/workbench" data-app-nav="1"><span class="more-icon">⌕</span><span><b>智慧選股</b></span><strong>›</strong></a>
   <a class="more-item" href="/web/watchlist" data-app-nav="1"><span class="more-icon">▤</span><span><b>名單儀表板</b></span><strong>›</strong></a>
   <a class="more-item" href="/web/trades" data-app-nav="1"><span class="more-icon">▤</span><span><b>交易紀錄</b></span><strong>›</strong></a>
-  <a class="more-item" href="/web/compare" data-app-nav="1"><span class="more-icon">⌕</span><span><b>股票比較</b><small>最多 4 檔</small></span><strong>›</strong></a>
   <a class="more-item" href="/web/etf" data-app-nav="1"><span class="more-icon">▦</span><span><b>ETF 專區</b><small>主動式、高股息、市值型、主題型</small></span><strong>›</strong></a>
 </div>
 
@@ -45134,7 +45097,7 @@ def _render_home_v2(d):
   <section class="hv2-feature-section" aria-label="常用功能">
     <div class="hv2-feature-heading"><b>捷徑</b><a href="/web/more" data-app-nav="1">更多 <span aria-hidden="true">›</span></a></div>
     <div class="hv2-feature-launcher">
-      <a class="market" href="/web/market" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20"/></svg></i><span><b>個股看盤</b></span><em aria-hidden="true">›</em></a>
+      <a class="market" href="/web/compare" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20"/></svg></i><span><b>個股比較</b></span><em aria-hidden="true">›</em></a>
       <a class="holdings" href="/web/positions" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h17M7 15l4-5 3 2 6-7"/><circle cx="20" cy="5" r="1"/></svg></i><span><b>我的持股</b></span><em aria-hidden="true">›</em></a>
       <a class="screen" href="/web/workbench" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5M8 11h6m-3-3v6"/></svg></i><span><b>智慧選股</b></span><em aria-hidden="true">›</em></a>
       <a class="rank" href="/web/leaderboard" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4"/><path d="M2 21h20"/></svg></i><span><b>排行榜</b></span><em aria-hidden="true">›</em></a>

@@ -148,6 +148,13 @@ market_ns['get_realtime_stocks_bulk']=lambda codes,**kwargs:{code:dict(close=100
 root.joinpath('market-board.html').write_text(market_ns['web_market']('fixture-user'),encoding='utf-8')
 market_ns['respond_page'] = lambda title, body, nav_active=None: body
 root.joinpath('market-fragment.html').write_text(market_ns['web_market']('fixture-user'), encoding='utf-8')
+
+import sys
+sys.path.insert(0, str(repo))
+from stock_compare import controls
+compare = controls([], []) + "</section>"
+root.joinpath("compare-fragment.html").write_text(compare, encoding="utf-8")
+root.joinpath("compare.html").write_text(ns["render_page"]("個股比較", compare, "compare"), encoding="utf-8")
 # Extract scripts only after every page has been generated. A fresh artifact
 # directory must not depend on HTML left over from an earlier renderer run.
 preview_ns = dict(ns, get_positions=lambda _: positions,
