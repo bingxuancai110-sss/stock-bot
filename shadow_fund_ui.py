@@ -137,7 +137,8 @@ def batch_status(batch, latest):
     if status in {"waiting", "incomplete", "expired"}:
         published = any(row.get("day") == batch.get("day") for row in latest.values())
         if status == "expired":
-            text = "目前沒有當日成交或日報紀錄，以下為最後一次檢查的結果。"
+            text = ("19:30 最後一輪沒有留下結案紀錄，可能是服務重新部署或資料庫連線中斷。"
+                    "目前沒有當日成交或日報紀錄，以下為最後一次檢查的結果。")
         elif status == "waiting":
             text = "資料尚未達到成交門檻，達標後才會發布日報。"
             next_check = {"preflight": "19:00", "primary": "19:15", "retry": "19:30"}.get(coverage.get("slot"))

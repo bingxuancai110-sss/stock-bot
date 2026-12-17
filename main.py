@@ -1928,11 +1928,40 @@ _DB_CONN_LAST_RETURN = {}
 _DB_CONN_IDLE_PROBE_SECONDS = 30
 
 
+def _discard_idle_db_connections():
+    """關掉連線池裡所有閒置連線，讓下一次 getconn 重新建立。
+
+    2026-12-17 19:30 的影子基金補救批次：Supabase 那端同時斷掉閒置連線後，
+    池裡每一條都回「SSL error: decryption failed or bad record mac」。
+    舊版只重試 3 次，每次都借到另一條壞連線，整批因此失敗。
+    一條閒置連線壞掉時，其他同時閒置的多半也壞了，直接整批丟棄較穩。
+    借出中的連線不動。
+    """
+    lock = getattr(connection_pool, "_lock", None)
+    idle = getattr(connection_pool, "_pool", None)
+    if lock is None or not isinstance(idle, list):
+        return 0
+    with lock:
+        stale = list(idle)
+        idle[:] = []
+    for conn in stale:
+        with _DB_CONN_LOCK:
+            _DB_CONN_LAST_RETURN.pop(id(conn), None)
+        try:
+            conn.close()
+        except Exception:
+            pass
+    if stale:
+        print(f"♻️ 已丟棄 {len(stale)} 條閒置 DB 連線，下次借出時重新建立", flush=True)
+    return len(stale)
+
+
 def get_db_connection():
     """
     借一條連線。診斷模式會量測「排隊等 connection」的時間，
     這是目前要確認首頁 6~10 秒波動是否來自 connection pool 的關鍵。
     """
+    purged = False
     for _attempt in range(3):
         checkout_started = time.monotonic()
         try:
@@ -1982,6 +2011,9 @@ def get_db_connection():
                 connection_pool.putconn(conn, close=True)
             except Exception:
                 pass
+            if not purged:
+                purged = True
+                _discard_idle_db_connections()
             if _attempt < 2:
                 time.sleep(0.1 * (_attempt + 1))
     raise RuntimeError("無法取得資料庫連線")
@@ -29066,7 +29098,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-visual-35">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-visual-36">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=6"></script>
 <script defer src="/static/active-etf-dashboard.js?v=13"></script>
@@ -43270,6 +43302,61 @@ def web_etf_leader_api(uid):
     return jsonify(model), 200, {"Cache-Control": "private, no-store"}
 
 
+_SHADOW_DB_RETRY_DELAY_SECONDS = 5
+
+
+def _is_db_connection_failure(exc):
+    if isinstance(exc, (psycopg2.OperationalError, psycopg2.InterfaceError)):
+        return True
+    return isinstance(exc, RuntimeError) and "無法取得資料庫連線" in str(exc)
+
+
+def _run_shadow_batch_with_retry(run, *, slot, sleep=time.sleep):
+    """借連線跑一次盤後批次；遇到資料庫連線失敗時，換新連線再試一次。
+
+    process_batch 有 advisory lock，且同一 slot 已寫入就直接返回，重跑是冪等的。
+    最後一輪（19:30）兩次都失敗時，盡量寫下 incomplete 結案與原因，
+    讓影子基金頁顯示真正原因，而不是停在「尚無結案紀錄」。
+    """
+    from shadow_fund_store import record_skipped_close
+
+    last_error = None
+    for attempt in range(2):
+        conn = None
+        try:
+            conn = get_db_connection()
+            return run(conn)
+        except Exception as exc:
+            if not _is_db_connection_failure(exc):
+                raise
+            last_error = exc
+            print(f"⚠️ 影子基金批次資料庫連線失敗（第 {attempt + 1}/2 次）：{exc}", flush=True)
+            if conn is not None:
+                with _DB_CONN_LOCK:
+                    _DB_CONN_CHECKOUT.pop(id(conn), None)
+                try:
+                    connection_pool.putconn(conn, close=True)
+                except Exception:
+                    pass
+                conn = None
+            if attempt == 0:
+                _discard_idle_db_connections()
+                sleep(_SHADOW_DB_RETRY_DELAY_SECONDS)
+        finally:
+            if conn is not None:
+                release_db_connection(conn)
+    if slot == "final":
+        try:
+            conn = get_db_connection()
+            try:
+                record_skipped_close(conn, taiwan_now(), "最後一輪批次無法連上資料庫，重試後仍失敗")
+            finally:
+                release_db_connection(conn)
+        except Exception as exc:
+            print(f"⚠️ 影子基金最後一輪無法寫入結案原因：{exc}", flush=True)
+    raise last_error
+
+
 def _queue_shadow_funds(now):
     from shadow_fund_actions import SOURCE_PREFIX, get_reports
     from shadow_fund_store import clock_slot, enabled, process_batch, record_skipped_close
@@ -43302,13 +43389,11 @@ def _queue_shadow_funds(now):
             reports = get_reports(started.date(), priority=priority)
             _save_shared_data_snapshot(action_key, reports, data_date=day)
         mapping = {symbol: industry_name(value) for symbol, value in get_industry_map().items()}
-        conn = get_db_connection()
-        try:
-            return process_batch(conn, taiwan_now(), previous=_active_etf_previous_day,
-                                 is_open=is_twse_trading_day, industry=mapping, leader_on=leader, funds_on=funds,
-                                 clock=taiwan_now)
-        finally:
-            release_db_connection(conn)
+        return _run_shadow_batch_with_retry(
+            lambda conn: process_batch(conn, taiwan_now(), previous=_active_etf_previous_day,
+                                       is_open=is_twse_trading_day, industry=mapping, leader_on=leader,
+                                       funds_on=funds, clock=taiwan_now),
+            slot=clock_slot(started))
 
     run_in_background("影子基金與領先者盤後批次", process)
     return True
@@ -43652,7 +43737,7 @@ def web_active_etf(uid):
     layout_guard = """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
-  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-visual-35') return;
+  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-visual-36') return;
   const target = new URL(location.href);
   if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '35') return;
   target.searchParams.delete('fragment');
