@@ -62,6 +62,18 @@
   }, true);
 })();
 (() => {
+  document.addEventListener('click', e => {
+    const link = e.target.closest('#stock-compare .pair-jumps a');
+    if (!link || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const target = document.getElementById(link.hash.slice(1));
+    if (!target) return;
+    e.preventDefault();
+    const header = document.querySelector('.app-header');
+    const inset = Math.max(96, (header?.getBoundingClientRect().bottom || 0) + 12);
+    target.focus({preventScroll:true});
+    window.scrollBy({top:target.getBoundingClientRect().top - inset,
+      behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+  });
   function inspect(e) {
     const svg=e.target.closest?.('#stock-compare svg[data-series]');
     if (!svg || (e.type==='pointermove' && e.pointerType!=='mouse' && !e.buttons)) return;
