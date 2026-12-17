@@ -183,7 +183,7 @@ def test_official_twse_daily_report_parses_taiex_and_requested_stock_close():
             'twse':{'day':None,'quotes':{},'taiex':None,'retry_after':0,'attempt_snapshot_checked_day':None},
             'tpex':{'day':None,'quotes':{},'taiex':None,'retry_after':0,'attempt_snapshot_checked_day':None}},
         _load_shared_data_snapshot=Mock(return_value=None),_save_shared_data_snapshot=Mock(),
-        _delete_shared_data_snapshot=Mock(),_OFFICIAL_DAILY_CLOSE_RETRY_SECONDS=300,
+        _delete_shared_data_snapshot=Mock(),OFFICIAL_DAILY_CLOSE_RETRY_SECONDS=300,_archive_industry_close=Mock(return_value=True),
         re=__import__('re'),date=date)
     exec(official_daily_close_functions(),ns)
     quotes=ns['_fetch_official_daily_close_market']('twse',NOW,requested_codes=['2308'])
@@ -206,7 +206,7 @@ def test_official_tpex_daily_quote_uses_compact_roc_date():
             'twse':{'day':None,'quotes':{},'taiex':None,'retry_after':0,'attempt_snapshot_checked_day':None},
             'tpex':{'day':None,'quotes':{},'taiex':None,'retry_after':0,'attempt_snapshot_checked_day':None}},
         _load_shared_data_snapshot=Mock(return_value=None),_save_shared_data_snapshot=Mock(),
-        _delete_shared_data_snapshot=Mock(),_OFFICIAL_DAILY_CLOSE_RETRY_SECONDS=300,
+        _delete_shared_data_snapshot=Mock(),OFFICIAL_DAILY_CLOSE_RETRY_SECONDS=300,_archive_industry_close=Mock(return_value=True),
         re=__import__('re'),date=date)
     exec(official_daily_close_functions(),ns)
     quotes=ns['_fetch_official_daily_close_market']('tpex',NOW,requested_codes=['6488'])
@@ -227,7 +227,7 @@ def test_official_daily_stock_close_restores_same_day_saved_quotes_after_restart
             'twse':{'day':None,'quotes':{},'taiex':None,'retry_after':0,'attempt_snapshot_checked_day':None},
             'tpex':{'day':None,'quotes':{},'taiex':None,'retry_after':0,'attempt_snapshot_checked_day':None}},
         _load_shared_data_snapshot=load,_save_shared_data_snapshot=Mock(),
-        _delete_shared_data_snapshot=Mock(),_OFFICIAL_DAILY_CLOSE_RETRY_SECONDS=300,
+        _delete_shared_data_snapshot=Mock(),OFFICIAL_DAILY_CLOSE_RETRY_SECONDS=300,_archive_industry_close=Mock(return_value=True),
         re=__import__('re'),date=date)
     exec(official_daily_close_functions(),ns)
     assert ns['_fetch_official_daily_close_market']('twse',NOW,requested_codes=['2308'])['2308']['close']==120
@@ -245,7 +245,7 @@ def test_official_daily_close_retry_cooldown_restores_after_restart():
             'twse':{'day':None,'quotes':{},'taiex':None,'retry_after':0,'attempt_snapshot_checked_day':None},
             'tpex':{'day':None,'quotes':{},'taiex':None,'retry_after':0,'attempt_snapshot_checked_day':None}},
         _load_shared_data_snapshot=load,_save_shared_data_snapshot=Mock(),
-        _delete_shared_data_snapshot=Mock(),_OFFICIAL_DAILY_CLOSE_RETRY_SECONDS=300,
+        _delete_shared_data_snapshot=Mock(),OFFICIAL_DAILY_CLOSE_RETRY_SECONDS=300,_archive_industry_close=Mock(return_value=True),
         re=__import__('re'),date=date)
     exec(official_daily_close_functions(),ns)
     assert ns['_fetch_official_daily_close_market']('twse',NOW,requested_codes=['2308'])=={}
