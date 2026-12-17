@@ -195,6 +195,9 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 [data-impact-split]:not([hidden]){margin:14px 0 16px!important}
   #hv2 .hv2-ghead .hv2-cnt.is-limited::before{content:"前 "}
   #hv2 .hv2-finder{padding:0 13px!important;margin:12px 0!important}
+  #hv2 .hv2-finder input::-webkit-search-cancel-button{-webkit-appearance:none}
+  #hv2 .hv2-finder [data-hold-clear][hidden]{display:none!important}
+  #hv2 .hv2-finder [data-hold-clear]:not([hidden]){display:grid!important;place-items:center;min-height:44px!important;width:44px!important;flex:none;padding:0!important;margin:0!important;background:transparent!important;border:none!important;box-shadow:none!important;color:var(--day-ink)!important;font-size:13px!important}
   #hv2 .hv2-finder input::placeholder{color:var(--day-muted)!important;opacity:1!important}
   :root[data-ui-theme="night"] #hv2 :is(.hv2-more,.hv2-hold-name small,.hv2-sum){color:#b6d3eb!important;-webkit-text-fill-color:#b6d3eb!important}
 }
