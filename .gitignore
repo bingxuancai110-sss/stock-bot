@@ -1,0 +1,6 @@
+# 本機密鑰與虛擬環境（不要提交）
+.env
+.venv/
+__pycache__/
+*.pyc
+desktop.ini
