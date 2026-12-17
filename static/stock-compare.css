@@ -105,8 +105,6 @@
   #stock-compare .pair-scale i {position:absolute;top:50%;transform:translate(-50%,-50%);width:14px;height:14px;border-radius:50%;border:3px solid var(--paper);box-shadow:0 0 0 1px var(--series);background:var(--series)}
   #stock-compare .pair-avg {font-size:13px;margin-top:9px!important;color:var(--muted);text-align:center}
   #stock-compare .pair-card>small {display:block;line-height:1.6;margin-top:9px!important}
-  #stock-compare .pair-jump {display:flex;gap:6px;overflow:auto}
-  #stock-compare .pair-jump button {flex:1;min-height:44px!important;font-size:13px!important;padding:2px!important;color:var(--ink)!important;background:var(--tint)!important;border-radius:11px!important}
   @media(prefers-reduced-motion:no-preference){
     #stock-compare .pair-highlights div {animation:pairLift .28s ease-out}
     #stock-compare .pair-scale {animation:pairGrow .46s ease-out;transform-origin:left}
@@ -135,7 +133,6 @@
   #stock-compare .pair-metric div {border-radius:5px;background:var(--tint)}
   #stock-compare .pair-metric i {display:block;height:10px;border-radius:5px;transform-origin:left}
   #stock-compare .pair-metric b {min-width:62px;text-align:right}
-  #stock-compare .pair-jump {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
   @media(prefers-reduced-motion:no-preference){
     #stock-compare .pair-metric i {animation:pairGrow .38s ease-out}
     #stock-compare .pair-progress li[data-state=active]::before {animation:pairPulse .85s alternate infinite}
@@ -143,7 +140,6 @@
   @keyframes pairPulse {to{opacity:.55;transform:scale(.85)}}
 }
 @layer compare {
-  #stock-compare .pair-jump {grid-template-columns:repeat(3,minmax(0,1fr))}
   #stock-compare .pair-lab .pair-tabs {margin:12px 0!important}
   #stock-compare .pair-lab [data-chart]>small {display:block;margin-top:12px!important}
   #stock-compare .pair-lab .pair-key {grid-template-columns:minmax(0,1fr) 27% 26%;font-size:clamp(11px,3.5vw,14px)}
@@ -173,4 +169,25 @@
   #stock-compare .lab-history td.fall {background:color-mix(in srgb,var(--paper),var(--down) 6%)!important}
   #stock-compare .lab-fill {transform-origin:center;transform-box:view-box}
   @media(prefers-reduced-motion:no-preference){#stock-compare .lab-fill {animation:pairGrow .4s ease-out}}
+}
+@layer compare {
+  #stock-compare .pair-groups {position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));row-gap:12px;align-items:center}
+  #stock-compare .pair-groups::before {content:"";position:absolute;inset:0 0 auto;height:50px;background:var(--tint);border-radius:15px;box-shadow:inset 0 0 0 1px var(--edge)}
+  #stock-compare .pair-groups>input {position:absolute!important;opacity:0!important;width:1px!important;height:1px!important;pointer-events:none}
+  #stock-compare .pair-groups>label {display:grid!important;position:relative;place-items:center;min-height:44px!important;margin:3px!important;border-radius:12px;font-weight:650;font-size:15px;color:var(--muted)!important;cursor:pointer}
+  #stock-compare .pair-groups>input:checked+label {background:var(--ink)!important;color:var(--paper)!important;box-shadow:0 2px 5px #12345622}
+  #stock-compare .pair-groups>input:focus-visible+label {outline:2px solid var(--line0);outline-offset:1px}
+  #stock-compare .pair-panel {display:none!important;grid-column:1/-1;grid-template-columns:minmax(0,1fr);gap:12px}
+  #stock-compare #group-trend:checked~#panel-trend,
+  #stock-compare #group-risk:checked~#panel-risk,
+  #stock-compare #group-fund:checked~#panel-fund,
+  #stock-compare #group-finance:checked~#panel-finance {display:grid!important}
+  #stock-compare .pair-more>summary {color:var(--ink)!important;font-size:14px!important;font-weight:650}
+  #stock-compare .pair-panel .pair-more {border-top:1px solid var(--edge);margin:12px 0 0!important}
+  #stock-compare details.pair-card:not([open]) {padding-block:4px!important}
+  #stock-compare .pair-lab .pair-pricing button {padding:0 2px!important;white-space:nowrap;min-width:0!important}
+  @media(prefers-reduced-motion:no-preference){
+    #stock-compare .pair-panel {animation:pairLift .21s ease-out}
+    #stock-compare .pair-groups>label {transition:color .18s,background-color .18s}
+  }
 }

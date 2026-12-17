@@ -30,7 +30,7 @@ def controls(codes, watchlist):
     chips = "".join(f'<button type="button" data-pick="{escape(str(c))}" aria-pressed="{str(c in codes).lower()}">{escape(str(name))} <small>{escape(str(c))}</small></button>'
                     for c, name in watchlist)
     return f'''<section id="stock-compare">
-    <link rel="stylesheet" href="/static/stock-compare.css?v=5">
+    <link rel="stylesheet" href="/static/stock-compare.css?v=6">
     <form action="/web/compare" method="get" class="pair-form">
       <div class="pair-top"><h2>選擇個股</h2><button type="button" data-clear>清空</button></div>
       <div class="pair-fields">{fields}</div>
@@ -119,18 +119,18 @@ def trend(items, prices):
 
 
 def flows(items):
-    maximum = max(abs(it["cum_lots"] or 0) for it in items) or 1
+    maximum = max(abs(it.get("cum_lots") or 0) for it in items) or 1
     bars = []
     for it in items:
-        value = it["cum_lots"]
+        value = it.get("cum_lots")
         tone = "rise" if value and value>0 else "fall" if value else ""
         label = f"{value:+,}" if value else "0" if value == 0 else "—"
         bars.append(f'''<div class="pair-flow"><span>{escape(it["name"])}</span>
         <div><i class="{tone}" style="width:{50*abs(value or 0)/maximum:.3f}%"></i></div>
         <b class="{tone}">{label}</b></div>''')
-    return f'''<section class="pair-card"><div class="pair-top"><h3>近 10 日法人動向</h3><small>張</small></div>
+    return f'''
     <div class="pair-axis"><span class="fall">← 賣超</span><span class="rise">買超 →</span></div>
-    {"".join(bars)}<small>依最近 10 個交易日已收錄的法人資料加總。</small></section>'''
+    {"".join(bars)}'''
 
 
 def context_cards(items, prices):
@@ -164,9 +164,9 @@ def context_cards(items, prices):
     period = f'{data[0][0]} 至 {data[-1][0]}'
     return f'''<section class="pair-card"><h3>短中期漲跌</h3>
     <div class="pair-grid"><small>截至 {data[-1][0][5:]}</small><small>5 日</small><small>20 日</small><small>60 日</small></div>
-    {"".join(momentum)}<small>按共同報價計算，期間不足顯示 —。</small></section>
-    <section class="pair-card"><h3>股價在區間的哪裡？</h3><small>{period} · {len(data)} 筆報價</small>
-    {"".join(levels)}<details><summary>怎麼看位置與波動？</summary>圓點代表最後報價，越靠右越接近區間最高價。均線差距為正表示高於均價。日波動是相鄰報價漲跌幅的樣本標準差，至少需 10 筆漲跌資料。</details></section>'''
+    {"".join(momentum)}<small>按共同報價計算，期間不足顯示 —。</small>
+    <details class="pair-more"><summary>區間位置與均線距離</summary><small>{period} · {len(data)} 筆報價</small>
+    {"".join(levels)}<details><summary>怎麼看位置與波動？</summary>圓點代表最後報價，越靠右越接近區間最高價。均線差距為正表示高於均價。日波動是相鄰報價漲跌幅的樣本標準差，至少需 10 筆漲跌資料。</details></details></section>'''
 
 
 def comparison_stream(tasks, build):
@@ -213,7 +213,7 @@ def comparison_stream(tasks, build):
         pool.shutdown(wait=False, cancel_futures=True)
 
 
-def research_charts(items, prices):
+def daily_moves(items, prices):
     data = common_prices(items, prices)[-21:]
     risk = ""
     if len(data) >= 3:
@@ -233,9 +233,11 @@ def research_charts(items, prices):
             <div class="pair-top"><b>{escape(it["name"])}</b><small>漲 {up}　平 {flat}　跌 {down}</small></div>
             <div class="pair-strip">{"".join(f'<i class="{tone(x)}"></i>' for x in moves)}</div>
             <div class="pair-top"><span>單日最低 <b class="{tone(worst)}">{worst:+.2f}%</b></span><span>距高點 <b>{off:.2f}%</b></span></div></div>''')
-        risk = f'''<section class="pair-card"><h3>誰比較常下跌？</h3>
-        <small>{data[0][0]} 至 {data[-1][0]} · {len(data)-1} 次變化</small>
-        {"".join(rows)}<small>由左到右，每格代表相鄰共同報價的漲跌。紅漲、綠跌、灰平。距高點是最新報價與這段期間最高報價的差距。</small></section>'''
+        risk = "".join(rows)
+    return risk
+
+
+def valuation_chart(items):
     tabs, panels = [], []
     for key,label,unit,note in [
         ("pe","本益比"," 倍","股價相當於近四季每股盈餘的幾倍。虧損或無有效本益比不列入。"),
@@ -252,7 +254,7 @@ def research_charts(items, prices):
             bar = "" if v is None else f'<i style="width:{100*v/top:.3f}%;background:var(--line{item["slot"]})"></i>'
             bars.append(f'<div class="pair-metric"><span>{escape(item["name"])}</span><div>{bar}</div><b>{text}</b></div>')
         panels.append(f'<div data-chart="{key}" {"" if selected else "hidden"}>{"".join(bars)}<small>{note}</small></div>')
-    return risk + f'''<section class="pair-card"><h3>估值比較</h3><div class="pair-tabs pair-pricing">{"".join(tabs)}</div>{"".join(panels)}</section>'''
+    return f'''<section class="pair-card"><h3>估值比較</h3><div class="pair-tabs pair-pricing">{"".join(tabs)}</div>{"".join(panels)}</section>'''
 
 
 def _lab(title, sub, sections):
@@ -288,7 +290,7 @@ def _signed_bars(items, values, fmt, captions=None):
 
 
 def fund_lab(items):
-    sections = []
+    sections = [("total","合計",flows(items),"依已收錄的法人資料加總。")]
     for j,(key,label) in enumerate([("foreign","外資"),("trust","投信"),("dealer","自營商")]):
         values, captions = [], []
         for item in items:
@@ -300,7 +302,10 @@ def fund_lab(items):
                          "紅色向右為買超，綠色向左為賣超。按有資料的天數加總，天數不同時請留意。"))
     dates = [str(it["detail"][1]) for it in items if it.get("detail") and it["detail"][1]]
     end = f"截至 {max(dates)} · " if dates else ""
-    return _lab("三大法人拆解",end+"近 10 個交易日 · 淨買賣張數",sections)
+    tables = daily_institutions(items)
+    merged = [(key,label,chart+table,note)
+              for (key,label,chart,note),table in zip(sections,tables)]
+    return _lab("法人買賣超",end+"近 10 個交易日 · 張",merged)
 
 
 def growth_lab(items):
@@ -377,6 +382,7 @@ def risk_lab(items, prices):
                     "每個點都和當時為止的區間最高價相比。線回到 0% 代表重返高點或創新高。"),
                    ("swings","漲跌力道",'<div class="pair-axis"><span class="fall">平均跌幅</span><span class="rise">平均漲幅</span></div>'+"".join(swings),
                     "只計算上漲日或下跌日的平均幅度。平盤不計，沒有該方向的樣本顯示 —。")])
+    panels.append(("days","漲跌日",daily_moves(items, prices),"每格代表一次共同報價變化，左舊右新。紅漲、綠跌、灰平。"))
     return _lab("風險與報酬",f"{data[0][0]} 至 {data[-1][0]} · {len(data)-1} 次共同報價變化",panels)
 
 
@@ -389,7 +395,7 @@ def daily_institutions(items):
         histories.append({str(row[0]):row[1:] for row in history or []})
     dates = sorted(set().union(*histories), reverse=True)[:10]
     if not dates:
-        return '<section class="pair-card"><h3>逐日籌碼比較</h3><small>尚未取得每日法人資料。</small></section>'
+        return ['<small>尚未取得每日法人資料。</small>']*4
     heads = ''.join(f'<th scope="col">{escape(it["name"])}<small>{escape(it["code"])}</small></th>' for it in items)
     sections = []
     for idx,label in enumerate(("合計","外資","投信","自營商")):
@@ -405,5 +411,20 @@ def daily_institutions(items):
         body = f'''<div class="lab-scroll" tabindex="0" role="region" aria-label="{label}買賣超">
         <table class="lab-history"><thead><tr><th scope="col">日期</th>{heads}</tr></thead>
         <tbody>{"".join(rows)}</tbody></table></div>'''
-        sections.append((f"daily{idx}",label,body,"紅色為買超，綠色為賣超。0 表示持平，— 表示未取得。"))
-    return _lab("逐日籌碼比較",f"截至 {escape(dates[0])} · 單位為張 · 左右滑動對照",sections)
+        sections.append(f'<details class="pair-more"><summary>逐日明細 · {label}</summary>{body}<small>單位為張。0 表示持平，— 表示未取得。</small></details>')
+    return sections
+
+
+def comparison_groups(items, prices):
+    groups = [
+        ("trend", "走勢", trend(items, prices) + context_cards(items, prices)),
+        ("risk", "風險", risk_lab(items, prices) or '<p class="pair-info">至少需要 3 筆共同報價才能比較風險。</p>'),
+        ("fund", "法人", fund_lab(items)),
+        ("finance", "財務", valuation_chart(items) + growth_lab(items)),
+    ]
+    labels, panels = [], []
+    for i,(key,title,body) in enumerate(groups):
+        labels.append(f'<input type="radio" name="comparison-group" id="group-{key}" aria-controls="panel-{key}" {"checked" if not i else ""}>'
+                      f'<label for="group-{key}">{title}</label>')
+        panels.append(f'<div class="pair-panel" id="panel-{key}">{body}</div>')
+    return f'<div class="pair-groups" role="group" aria-label="比較項目">{"".join(labels+panels)}</div>'
