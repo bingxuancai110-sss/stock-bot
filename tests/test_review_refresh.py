@@ -13,9 +13,12 @@ from test_radar_admission import install
 ])
 def test_review_refresh_is_scoped_and_get_is_read_only(monkeypatch,authorized,method,building,status,state):
     auth=Mock(return_value=authorized);monkeypatch.setattr(taiex_cron_auth,'authorized',auth)
+    background=Mock()
     build=Mock()
     ns=dict(request=request,jsonify=jsonify,abort=abort,os=os,
         DEFAULT_WEB_BASE_URL='https://stock-bot-6xct.onrender.com',
+        taiwan_now=lambda:datetime(2026,12,17,19),run_in_background=background,
+        ACTIVE_ETF_SYNC_JOB="sync",_refresh_active_etf_after_close=Mock(),
         build_workbench_review_payload=build,_workbench_review_lock=threading.Lock(),
         _workbench_review_snapshot_complete=lambda data:True,
         _WORKBENCH_REVIEW_REFRESH_RUNNING=building,_WORKBENCH_REVIEW_CACHE_SECONDS=900,
@@ -29,6 +32,10 @@ def test_review_refresh_is_scoped_and_get_is_read_only(monkeypatch,authorized,me
         assert response.json['state']==state and response.json['modes']['turning']['samples']==8
     if authorized and method=='POST':build.assert_called_once()
     else:build.assert_not_called()
+    if authorized and method=='POST':
+        background.assert_called_once_with('sync',ns['_refresh_active_etf_after_close'])
+    else:
+        background.assert_not_called()
     assert auth.call_args.kwargs['workflow'].endswith('/review-refresh.yml@refs/heads/main')
 
 

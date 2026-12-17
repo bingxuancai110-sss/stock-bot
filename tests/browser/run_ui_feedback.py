@@ -415,7 +415,7 @@ with sync_playwright() as p:
  check('screener detail name contrasts with its light background',page.locator('#wb-detail .wb-d-hero h3').evaluate('(e)=>{const c=getComputedStyle(e).color.match(/[0-9]+/g).map(Number),b=getComputedStyle(e.closest(".wb-d-hero")).backgroundColor.match(/[0-9]+/g).map(Number);return Math.max(...c.slice(0,3))<100&&Math.min(...b.slice(0,3))>230}'))
  page.locator('#wb-close').click()
  check('screener close restores the list and hides the drawer',page.locator('#wb-drawer').get_attribute('aria-hidden')=='true' and not page.locator('#wb-drawer').evaluate('(e)=>e.classList.contains("open")') and page.locator('#wb-mask').is_hidden())
- check('screener assets use a three-part mobile selector',page.locator('#wb-asset-tabs').evaluate('(e)=>getComputedStyle(e).display==="grid"&&getComputedStyle(e).gridTemplateColumns.split(" ").length===3'))
+ check('screener assets use a two-part mobile selector',page.locator('#wb-asset-tabs').evaluate('(e)=>getComputedStyle(e).display==="grid"&&getComputedStyle(e).gridTemplateColumns.split(" ").length===2 && !e.querySelector("[data-asset=etf]")'))
  check('screener search spans above its compact action row',page.evaluate('(()=>{const w=document.querySelector("#stockbot-workbench .wb-tools"),l=w?.querySelector("label"),b=w?.querySelector("button"),lr=l?.getBoundingClientRect(),br=b?.getBoundingClientRect();return !!(w&&l&&b&&getComputedStyle(w).gridTemplateColumns.split(" ").length===2&&lr&&br&&lr.y<br.y&&parseFloat(getComputedStyle(b).minHeight)>=40)})()'))
  page.locator('#wb-filter').click()
  check('screener filter opens as wrapping touch controls',page.locator('#wb-filter-panel').evaluate('(e)=>!e.hidden&&getComputedStyle(e).display==="flex"&&getComputedStyle(e).flexWrap==="wrap"'))
