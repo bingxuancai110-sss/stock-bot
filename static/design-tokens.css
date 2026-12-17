@@ -1,0 +1,158 @@
+/* ==========================================================================
+   Stock Bot design tokens — the single source for color, radius, spacing,
+   shadow and motion. Every other stylesheet should read these names.
+
+   Layers (top to bottom):
+   1. Palette inputs  --sb-p-*   emitted per palette from WEB_UI_THEMES (main.py)
+   2. Canonical       --sb-color-*, --sb-radius-*, --sb-space-*, --sb-shadow-*
+   3. Dark mode       :root[data-color-mode="dark"] rewrites --sb-color-*.
+                      Dark palettes (night) supply exact --sb-d-* values;
+                      every other palette gets a dark variant tinted by its accent.
+   4. Legacy aliases  --ui-*, --paper, --card, --ink, ... used by older CSS.
+   ========================================================================== */
+
+:root {
+  /* ---- Scale: radius ---- */
+  --sb-radius-xs: 6px;
+  --sb-radius-sm: 8px;
+  --sb-radius-md: 12px;
+  --sb-radius-lg: 16px;
+  --sb-radius-xl: 20px;
+  --sb-radius-pill: 999px;
+
+  /* ---- Scale: spacing (4px grid) ---- */
+  --sb-space-1: 4px;
+  --sb-space-2: 8px;
+  --sb-space-3: 12px;
+  --sb-space-4: 16px;
+  --sb-space-5: 20px;
+  --sb-space-6: 24px;
+  --sb-space-8: 32px;
+  --sb-space-10: 40px;
+
+  /* ---- Motion ---- */
+  --sb-ease: cubic-bezier(.2, .7, .2, 1);
+  --sb-duration-fast: 150ms;
+  --sb-duration: 220ms;
+
+  /* ---- Color: light mode (defaults = mist palette) ---- */
+  color-scheme: light;
+  --sb-color-bg: var(--sb-p-bg, #F1F4F7);
+  --sb-color-surface: var(--sb-p-surface, #FFFFFF);
+  --sb-color-surface-2: var(--sb-p-surface-2, #E9EEF2);
+  --sb-color-ink: var(--sb-p-ink, #243647);
+  --sb-color-ink-2: var(--sb-p-ink-2, #586B7D);
+  --sb-color-ink-3: var(--sb-p-ink-3, #708092);
+  --sb-color-line: var(--sb-p-line, #DCE3E9);
+  --sb-color-line-soft: var(--sb-p-line-soft, #E8EDF1);
+  --sb-color-accent: var(--sb-p-accent, #244D68);
+  --sb-color-accent-soft: color-mix(in srgb, var(--sb-color-accent) 10%, var(--sb-color-surface));
+  --sb-color-accent-2: color-mix(in srgb, var(--sb-color-accent) 55%, #FFFFFF);
+  --sb-color-on-accent: #FFFFFF;
+  --sb-color-hero: var(--sb-p-hero, #244D68);
+  --sb-color-hero-2: var(--sb-p-hero-2, #356B86);
+  --sb-color-on-hero: #FFFFFF;
+  /* Taiwan market convention: red = up, green = down. */
+  --sb-color-up: #D83D35;
+  --sb-color-down: #0B8758;
+  --sb-color-up-soft: color-mix(in srgb, var(--sb-color-up) 10%, var(--sb-color-surface));
+  --sb-color-down-soft: color-mix(in srgb, var(--sb-color-down) 10%, var(--sb-color-surface));
+  --sb-color-warn: #9B6A24;
+  --sb-color-warn-soft: color-mix(in srgb, var(--sb-color-warn) 12%, var(--sb-color-surface));
+  --sb-color-focus: color-mix(in srgb, var(--sb-color-accent) 70%, #3B8BFF);
+  --sb-color-scrim: rgba(12, 20, 28, .42);
+
+  --sb-shadow-sm: 0 2px 8px rgba(23, 47, 69, .04);
+  --sb-shadow-md: 0 8px 24px rgba(23, 47, 69, .08);
+}
+
+/* ---- Color: dark mode ----
+   Neutral near-black base tinted by the palette accent, so every palette
+   keeps its character at night. A dark palette passes exact --sb-d-* values. */
+:root[data-color-mode="dark"] {
+  color-scheme: dark;
+  --sb-tint: var(--sb-p-accent, #244D68);
+  --sb-color-bg: var(--sb-d-bg, color-mix(in oklab, var(--sb-tint) 9%, #0C1117));
+  --sb-color-surface: var(--sb-d-surface, color-mix(in oklab, var(--sb-tint) 13%, #141B23));
+  --sb-color-surface-2: var(--sb-d-surface-2, color-mix(in oklab, var(--sb-tint) 18%, #1C252F));
+  --sb-color-ink: var(--sb-d-ink, #E8EEF2);
+  --sb-color-ink-2: var(--sb-d-ink-2, #BECAD3);
+  --sb-color-ink-3: var(--sb-d-ink-3, #97A6B1);
+  --sb-color-line: var(--sb-d-line, color-mix(in oklab, var(--sb-tint) 16%, #2D3843));
+  --sb-color-line-soft: var(--sb-d-line-soft, color-mix(in oklab, var(--sb-tint) 12%, #242E38));
+  --sb-color-accent: var(--sb-d-accent, color-mix(in oklab, var(--sb-tint) 52%, #E6F0F5));
+  --sb-color-accent-soft: color-mix(in srgb, var(--sb-color-accent) 16%, var(--sb-color-surface));
+  --sb-color-accent-2: color-mix(in srgb, var(--sb-color-accent) 70%, var(--sb-color-surface));
+  --sb-color-on-accent: #0C1117;
+  --sb-color-hero: var(--sb-d-hero, color-mix(in oklab, var(--sb-p-hero, #244D68) 62%, #0C1117));
+  --sb-color-hero-2: var(--sb-d-hero-2, color-mix(in oklab, var(--sb-p-hero-2, #356B86) 62%, #141B23));
+  --sb-color-up: #FF8892;
+  --sb-color-down: #65DFBF;
+  --sb-color-warn: #FFCD84;
+  --sb-color-scrim: rgba(0, 0, 0, .6);
+  --sb-shadow-sm: 0 1px 2px rgba(0, 0, 0, .35);
+  --sb-shadow-md: 0 8px 24px rgba(0, 0, 0, .45);
+}
+
+/* ---- Legacy aliases ----
+   Older layers (inline CSS in main.py, ui-feedback, app-shell, ...) define these
+   names on :root with !important. The attribute selector out-ranks plain :root,
+   so all of them now resolve to the canonical tokens above. */
+:root[data-ui-theme] {
+  --ui-page: var(--sb-color-bg) !important;
+  --ui-surface: var(--sb-color-surface) !important;
+  --ui-surface-soft: var(--sb-color-surface-2) !important;
+  --ui-surface-blue: var(--sb-color-accent-soft) !important;
+  --ui-ink: var(--sb-color-ink) !important;
+  --ui-muted: var(--sb-color-ink-2) !important;
+  --ui-subtle: var(--sb-color-ink-3) !important;
+  --ui-line: var(--sb-color-line) !important;
+  --ui-line-soft: var(--sb-color-line-soft) !important;
+  --ui-blue: var(--sb-color-accent) !important;
+  --ui-blue-strong: var(--sb-color-accent) !important;
+  --ui-blue-soft: var(--sb-color-surface-2) !important;
+  --ui-red: var(--sb-color-up) !important;
+  --ui-green: var(--sb-color-down) !important;
+  --ui-amber: var(--sb-color-warn) !important;
+  --ui-text: var(--sb-color-ink) !important;
+  --ui-ink-soft: var(--sb-color-ink-2) !important;
+  --ui-primary: var(--sb-color-accent) !important;
+  --ui-accent: var(--sb-color-accent) !important;
+  --ui-brand: var(--sb-color-accent) !important;
+  --ui-brand-strong: var(--sb-color-accent) !important;
+  --ui-up: var(--sb-color-up) !important;
+  --ui-down: var(--sb-color-down) !important;
+  --ui-radius: var(--sb-radius-lg) !important;
+  --ui-shadow: var(--sb-shadow-sm) !important;
+  --ui-radius-sm: var(--sb-radius-md) !important;
+  --ui-radius-md: var(--sb-radius-lg) !important;
+  --ui-radius-lg: var(--sb-radius-xl) !important;
+  --ui-shadow-card: var(--sb-shadow-sm) !important;
+  --ui-shadow-float: var(--sb-shadow-md) !important;
+  --ui-space-1: var(--sb-space-1) !important;
+  --ui-space-2: var(--sb-space-2) !important;
+  --ui-space-3: var(--sb-space-3) !important;
+  --ui-space-4: var(--sb-space-4) !important;
+  --ui-space-5: var(--sb-space-5) !important;
+
+  --paper: var(--sb-color-bg) !important;
+  --paper-2: var(--sb-color-surface-2) !important;
+  --card: var(--sb-color-surface) !important;
+  --ink: var(--sb-color-ink) !important;
+  --ink-soft: var(--sb-color-ink-2) !important;
+  --ink-faint: var(--sb-color-ink-3) !important;
+  --rule: var(--sb-color-line) !important;
+  --sep: var(--sb-color-line-soft) !important;
+  --up: var(--sb-color-up) !important;
+  --down: var(--sb-color-down) !important;
+  --brass: var(--sb-color-accent) !important;
+  --brass-2: var(--sb-color-accent-2) !important;
+  --hero: var(--sb-color-hero) !important;
+  --hero-soft: var(--sb-color-hero-2) !important;
+  --gold: var(--sb-color-warn) !important;
+  --radius: var(--sb-radius-lg) !important;
+
+  /* Component-level sets that predate the tokens. */
+  --app-art-hero: var(--sb-color-hero) !important;
+  --app-art-on-hero: var(--sb-color-on-hero) !important;
+}

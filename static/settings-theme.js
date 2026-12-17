@@ -14,14 +14,55 @@
       box.textContent = text;
     }
   }
+  var modes = ['light', 'dark', 'system'];
+  // Browser chrome follows the resolved page background in both modes.
+  function syncThemeColor() {
+    var meta = document.querySelector('meta[name="theme-color"]');
+    var color = getComputedStyle(document.documentElement).getPropertyValue('--sb-color-bg').trim();
+    if (meta && color) {
+      // color-mix() resolves to oklab()/color(); paint it once to read back sRGB.
+      var probe = document.createElement('i');
+      probe.style.color = color;
+      document.body.appendChild(probe);
+      var resolved = getComputedStyle(probe).color;
+      probe.remove();
+      var canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      var ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.fillStyle = resolved;
+      ctx.fillRect(0, 0, 1, 1);
+      var px = ctx.getImageData(0, 0, 1, 1).data;
+      meta.content = '#' + [px[0], px[1], px[2]].map(function (n) { return ('0' + n.toString(16)).slice(-2); }).join('');
+    }
+  }
+  function resolveMode() {
+    if (window.StockBotColorMode) window.StockBotColorMode.apply();
+    syncThemeColor();
+  }
   function apply(theme) {
     if (valid.indexOf(theme) !== -1) {
       document.documentElement.dataset.uiTheme = theme;
-      var option = document.querySelector('[data-settings-theme-form] input[value="' + theme + '"]');
-      var meta = document.querySelector('meta[name="theme-color"]');
-      if (meta && option && /^#[0-9a-f]{6}$/i.test(option.dataset.themeColor || '')) meta.content = option.dataset.themeColor;
+      resolveMode();
     }
   }
+  function setMode(mode) {
+    if (modes.indexOf(mode) === -1) return;
+    document.documentElement.dataset.colorPref = mode;
+    // Per-device preference: cookie lets the server render the right mode on first paint.
+    document.cookie = 'sb_color_mode=' + mode + ';path=/;max-age=31536000;SameSite=Lax' + (location.protocol === 'https:' ? ';Secure' : '');
+    resolveMode();
+  }
+  document.addEventListener('change', function (event) {
+    var input = event.target;
+    if (input && input.name === 'color_mode' && input.closest('[data-settings-color-mode]')) setMode(input.value);
+  });
+  if (window.matchMedia) {
+    var query = matchMedia('(prefers-color-scheme: dark)');
+    if (query.addEventListener) query.addEventListener('change', function () { setTimeout(syncThemeColor, 0); });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncThemeColor);
+  else syncThemeColor();
   function apiURL(form) {
     var url = new URL('/web/api/settings/theme', location.origin);
     var token = new URL(form.action, location.href).searchParams.get('t') || new URLSearchParams(location.search).get('t');
