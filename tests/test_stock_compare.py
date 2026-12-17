@@ -65,3 +65,27 @@ def test_daily_and_valuation_charts():
     html=research_charts(items,prices)
     assert '漲 0　平 1　跌 1' in html and '-20.00%' in html
     assert '12.00 倍' in html and '-2.00 倍' not in html
+
+
+def test_risk_panels_peak_recovery_and_flat_series():
+    from stock_compare import risk_lab
+    items = [dict(name=c, code=c, slot=i) for i,c in enumerate('AB')]
+    dates = [f'2026-01-{i:02d}' for i in range(1,12)]
+    prices = {'A':dict(close_dates=dates, closes=[100,80]+[100]*9),
+              'B':dict(close_dates=dates, closes=[100]*11)}
+    html = risk_lab(items, prices)
+    assert '-20.00%' in html and '+25.00%' in html
+    assert 'data-chart="map"' in html and 'data-chart="dip"' in html
+    prices['B']['closes'][0] = None
+    assert 'data-chart="map"' not in risk_lab(items, prices)
+
+
+def test_comparison_breakdown_missing_zero_and_signed_values():
+    from stock_compare import fund_lab, growth_lab
+    items = [dict(name='A',detail=('2026-01-01','2026-01-10',8,-12345,10,0,0,None),
+                  vol_ratio=1.5,period='202601',mom=-4.5)]
+    html = fund_lab(items)
+    assert '已收錄 8 日' in html and '-12,345' in html and '未取得' in html
+    assert '>+0<' in html and '>—<' in html
+    html = growth_lab(items)
+    assert '+50.0%' in html and '-4.5%' in html and '202601' in html
