@@ -15348,7 +15348,9 @@ def get_cumulative_net_buy_for_codes(codes, days=10, *, breakdown=False):
             , COUNT(h.total_net_lots), MIN(h.trade_date), MAX(h.trade_date),
               COUNT(h.foreign_net_lots), SUM(h.foreign_net_lots),
               COUNT(h.trust_net_lots), SUM(h.trust_net_lots),
-              COUNT(h.dealer_net_lots), SUM(h.dealer_net_lots)
+              COUNT(h.dealer_net_lots), SUM(h.dealer_net_lots),
+              json_agg(json_build_array(h.trade_date,h.total_net_lots,h.foreign_net_lots,
+                        h.trust_net_lots,h.dealer_net_lots) ORDER BY h.trade_date DESC)
         """ if breakdown else ""
         cursor.execute(
             """
@@ -29051,7 +29053,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/ui-feedback.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-12">
-<link rel="stylesheet" href="/static/stock-compare.css?v=4">
+<link rel="stylesheet" href="/static/stock-compare.css?v=5">
 <script defer src="/static/stock-compare.js?v=4"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
@@ -40827,7 +40829,7 @@ def web_compare(uid):
 
 def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, streaks, cum_map):
     from html import escape as esc
-    from stock_compare import context_cards, trend, flows, research_charts, risk_lab, fund_lab, growth_lab
+    from stock_compare import context_cards, trend, flows, research_charts, risk_lab, fund_lab, growth_lab, daily_institutions
     items, missing = [], []
     for slot, code in enumerate(codes):
         pr = price_map.get(code)
@@ -40845,7 +40847,7 @@ def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, s
             "industry": industry_name(ind) if ind else "未分類",
             "close": pr["close"], "pct": pr.get("pct"),
             "pe": val.get("pe"), "pb": val.get("pb"), "yield": val.get("yield"),
-            "cum_yoy": rev.get("cum_yoy_pct"), "period": rev.get("period"),
+            "cum_yoy": rev.get("cum_yoy_pct"), "period": _revenue_period_label(rev.get("period") or (_revenue_cache.get("period") if rev and revenue is _revenue_cache.get("data") else None)),
             "yoy": rev.get("yoy_pct"), "mom": rev.get("mom_pct"),
             "pos": pr.get("pos_vs_60d_high"), "vol_ratio": pr.get("vol_ratio"),
             "streak": streaks.get(code) if code in cum_map else None, "cum_lots": cum_lots,
@@ -40905,12 +40907,12 @@ def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, s
                    f'<b>{it["close"]:,.2f}</b><strong class="{tone}">{pct_text}</strong></a>')
     analytics = context_cards(items, price_map)
     risk = risk_lab(items, price_map)
-    shortcuts = [("股價走勢","走勢"),("風險與報酬","風險"),("短中期","強弱"),("區間","位置"),("走勢有","連動")] if analytics else []
+    shortcuts = [("股價走勢","走勢"),("風險與報酬","風險"),("短中期","強弱"),("區間","位置")] if analytics else []
     if analytics and not risk:
         shortcuts.pop(1)
-    shortcuts.extend([("法人","法人"),("估值比較","估值"),("營收與量能","營收"),("指標","指標")])
+    shortcuts.extend([("法人","法人"),("逐日籌碼","逐日"),("估值比較","估值"),("營收與量能","營收"),("指標","指標")])
     links = "".join(f'<button data-jump="{target}">{label}</button>' for target,label in shortcuts)
-    return page(warning + f'<div class="pair-quotes">{quotes}</div><div class="pair-jump">{links}</div>' + trend(items, price_map) + risk + research_charts(items, price_map) + analytics + flows(items) + fund_lab(items) + growth_lab(items) + f"""
+    return page(warning + f'<div class="pair-quotes">{quotes}</div><div class="pair-jump">{links}</div>' + trend(items, price_map) + risk + research_charts(items, price_map) + analytics + flows(items) + fund_lab(items) + daily_institutions(items) + growth_lab(items) + f"""
     <section class="pair-card"><div class="pair-top"><h3>指標對照</h3><small>左右滑動</small></div>
     <div class="cmp-wrap" tabindex="0"><table class="cmp"><thead><tr><th class="rk">指標</th>{head}</tr></thead>
     <tbody>{''.join(rows)}</tbody></table></div>

@@ -27,15 +27,6 @@ def test_flows_preserve_missing_and_zero():
     assert '>—</b>' in html and '>0</b>' in html
     assert 'width:50.000%' in html and 'width:25.000%' in html
 
-def test_relationship_and_insufficient_samples():
-    from stock_compare import relationship
-    values = list(range(10))
-    assert round(relationship(values, values), 5) == 1
-    assert round(relationship(values, values[::-1]), 5) == -1
-    assert relationship(values, [0]*10) is None
-    assert relationship(values[:9], values[:9]) is None
-
-
 def test_progress_stream_waits_for_sources_and_handles_missing_data():
     import json
     from flask import Flask, Response, stream_with_context
@@ -89,3 +80,23 @@ def test_comparison_breakdown_missing_zero_and_signed_values():
     assert '>+0<' in html and '>—<' in html
     html = growth_lab(items)
     assert '+50.0%' in html and '-4.5%' in html and '202601' in html
+
+def test_daily_institutions_align_by_date_and_preserve_gaps():
+    from stock_compare import daily_institutions
+    items = [dict(code="1234", name="A", detail=(None,)*8+([["2026-11-03", -7, 0, None, -7]],)),
+             dict(code="2345", name="B", detail=(None,)*8+([["2026-11-02", 5, 2, 3, 0]],))]
+    html = daily_institutions(items)
+    assert html.index("11/03") < html.index("11/02")
+    assert 'class="fall">-7</td><td class="">—' in html
+    assert 'class="">—</td><td class="rise">+5' in html
+    assert '>0</td>' in html and html.count('<table') == 4
+
+
+def test_signed_svg_directions_and_no_relationship():
+    from stock_compare import _signed_bars, context_cards
+    items = [dict(name=c,code=c,slot=i) for i,c in enumerate("AB")]
+    html = _signed_bars(items, [-100,50], "{:+,}")
+    assert 'x="0.000" y="6" width="50.000"' in html
+    assert 'x="50.000" y="6" width="25.000"' in html
+    prices = {c:dict(close_dates=["2026-01-01","2026-01-02"],closes=[9,10]) for c in "AB"}
+    assert "走勢有多像" not in context_cards(items, prices)

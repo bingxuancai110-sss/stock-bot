@@ -104,8 +104,6 @@
   #stock-compare .pair-scale {position:relative;height:6px;border-radius:8px;background:linear-gradient(90deg,var(--edge),var(--series));margin:13px 6px 8px!important}
   #stock-compare .pair-scale i {position:absolute;top:50%;transform:translate(-50%,-50%);width:14px;height:14px;border-radius:50%;border:3px solid var(--paper);box-shadow:0 0 0 1px var(--series);background:var(--series)}
   #stock-compare .pair-avg {font-size:13px;margin-top:9px!important;color:var(--muted);text-align:center}
-  #stock-compare .pair-linkage {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;font-size:14px;padding:13px 0!important;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
-  #stock-compare .pair-linkage small {background:var(--tint);padding:4px 7px!important;border-radius:8px}
   #stock-compare .pair-card>small {display:block;line-height:1.6;margin-top:9px!important}
   #stock-compare .pair-jump {display:flex;gap:6px;overflow:auto}
   #stock-compare .pair-jump button {flex:1;min-height:44px!important;font-size:13px!important;padding:2px!important;color:var(--ink)!important;background:var(--tint)!important;border-radius:11px!important}
@@ -153,13 +151,26 @@
   #stock-compare .lab-bar small {display:block;font-size:11px!important}
   #stock-compare .lab-bar b {text-align:right;min-width:68px}
   #stock-compare .lab-wings {grid-template-columns:auto minmax(0,1fr) auto;border:0;min-height:32px}
-  #stock-compare :is(.lab-bar,.lab-wings)>div {height:13px;border-radius:5px;background:var(--tint);position:relative}
-  #stock-compare :is(.lab-bar,.lab-wings)>div:before {content:"";position:absolute;left:50%;height:23px;top:-5px;width:1px;background:var(--muted);opacity:.55}
-  #stock-compare :is(.lab-bar,.lab-wings) i {display:block;position:absolute;height:100%;background:currentColor;transform-origin:left;left:50%;border-radius:0 5px 5px 0}
-  #stock-compare :is(.lab-bar,.lab-wings) i.fall {left:auto;right:50%;transform-origin:right;border-radius:5px 0 0 5px}
+  #stock-compare .lab-wings>div {height:13px;border-radius:5px;background:var(--tint);position:relative}
+  #stock-compare .lab-wings>div:before {content:"";position:absolute;left:50%;height:23px;top:-5px;width:1px;background:var(--muted);opacity:.55}
+  #stock-compare .lab-wings i {display:block;position:absolute;height:100%;background:currentColor;transform-origin:left;left:50%;border-radius:0 5px 5px 0}
+  #stock-compare .lab-wings i.fall {left:auto;right:50%;transform-origin:right;border-radius:5px 0 0 5px}
   @media(prefers-reduced-motion:no-preference){
-    #stock-compare :is(.lab-bar,.lab-wings) i {animation:pairGrow .4s ease-out}
+    #stock-compare .lab-wings i {animation:pairGrow .4s ease-out}
     #stock-compare .pair-lab circle {animation:pairLift .36s ease-out}
   }
 }
 @layer compare { #stock-compare .lab-bar {grid-template-columns:30% minmax(0,1fr) 27%} #stock-compare .lab-swing {padding:12px 0!important;border-bottom:1px solid var(--edge);font-size:14px} #stock-compare .lab-wings {grid-template-columns:23% minmax(0,1fr) 23%} #stock-compare .lab-wings span:last-child {text-align:right} }
+@layer compare {
+  #stock-compare .lab-scroll {overflow:auto;max-width:100%;border:1px solid var(--edge);border-radius:12px}
+  #stock-compare .lab-history {width:100%!important;border-spacing:0!important;border-collapse:separate!important;table-layout:auto!important;font-size:13px!important}
+  #stock-compare .lab-history :is(th,td) {min-width:78px;text-align:right!important;padding:11px 6px!important;white-space:nowrap!important;background:var(--paper)!important;border:0!important;border-bottom:1px solid var(--edge)!important;font-variant-numeric:tabular-nums}
+  #stock-compare .lab-history th {color:var(--ink)!important;font-size:12px!important}
+  #stock-compare .lab-history small {display:block;font-weight:400!important}
+  #stock-compare .lab-history tr th:first-child {position:sticky!important;left:0;z-index:1;min-width:50px;text-align:center!important;box-shadow:1px 0 var(--edge)}
+  #stock-compare .lab-history thead th {background:var(--tint)!important}
+  #stock-compare .lab-history td.rise {background:color-mix(in srgb,var(--paper),var(--up) 6%)!important}
+  #stock-compare .lab-history td.fall {background:color-mix(in srgb,var(--paper),var(--down) 6%)!important}
+  #stock-compare .lab-fill {transform-origin:center;transform-box:view-box}
+  @media(prefers-reduced-motion:no-preference){#stock-compare .lab-fill {animation:pairGrow .4s ease-out}}
+}

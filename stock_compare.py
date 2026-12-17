@@ -3,7 +3,6 @@ from datetime import date
 from html import escape
 from math import isfinite
 import re
-from itertools import combinations
 from statistics import stdev
 import json
 
@@ -31,6 +30,7 @@ def controls(codes, watchlist):
     chips = "".join(f'<button type="button" data-pick="{escape(str(c))}" aria-pressed="{str(c in codes).lower()}">{escape(str(name))} <small>{escape(str(c))}</small></button>'
                     for c, name in watchlist)
     return f'''<section id="stock-compare">
+    <link rel="stylesheet" href="/static/stock-compare.css?v=5">
     <form action="/web/compare" method="get" class="pair-form">
       <div class="pair-top"><h2>選擇個股</h2><button type="button" data-clear>清空</button></div>
       <div class="pair-fields">{fields}</div>
@@ -133,13 +133,6 @@ def flows(items):
     {"".join(bars)}<small>依最近 10 個交易日已收錄的法人資料加總。</small></section>'''
 
 
-def relationship(a, b):
-    if len(a) < 10 or len(a) != len(b) or not stdev(a) or not stdev(b):
-        return None
-    x, y = sum(a)/len(a), sum(b)/len(b)
-    return sum((v-x)*(w-y) for v,w in zip(a,b))/((len(a)-1)*stdev(a)*stdev(b))
-
-
 def context_cards(items, prices):
     data = common_prices(items, prices)
     if len(data)<2:
@@ -149,7 +142,7 @@ def context_cards(items, prices):
             return '<b>—</b>'
         tone = "rise" if v>0 else "fall" if v<0 else ""
         return f'<b class="{tone}" style="--heat:{min(19,4+abs(v)):.1f}%">{v:+.1f}%</b>'
-    momentum, levels, changes, pairs = [], [], [], []
+    momentum, levels, changes = [], [], []
     for i,it in enumerate(items):
         name = escape(it["name"])
         closes = [row[i] for _,row in data]
@@ -168,22 +161,12 @@ def context_cards(items, prices):
         <div class="pair-scale"><i style="left:{at:.2f}%"></i></div>
         <div class="pair-top"><small>低 {lo:,.2f}</small><b>{last:,.2f}</b><small>高 {hi:,.2f}</small></div>
         <div class="pair-avg">距 5 日線 {pct(gap(5))}　距 20 日線 {pct(gap(20))}</div></div>''')
-    for a,b in combinations(range(len(items)),2):
-        r = relationship(changes[a],changes[b])
-        if r is None:
-            continue
-        label = "高度同向" if r>=.7 else "偏同向" if r>=.3 else "偏反向" if r<=-.3 else "關聯較弱"
-        pairs.append(f'''<div class="pair-linkage"><span>{escape(items[a]["name"])} × {escape(items[b]["name"])}</span>
-        <strong>{r:+.2f}</strong><small>{label}</small></div>''')
     period = f'{data[0][0]} 至 {data[-1][0]}'
     return f'''<section class="pair-card"><h3>短中期漲跌</h3>
     <div class="pair-grid"><small>截至 {data[-1][0][5:]}</small><small>5 日</small><small>20 日</small><small>60 日</small></div>
     {"".join(momentum)}<small>按共同報價計算，期間不足顯示 —。</small></section>
     <section class="pair-card"><h3>股價在區間的哪裡？</h3><small>{period} · {len(data)} 筆報價</small>
-    {"".join(levels)}<details><summary>怎麼看位置與波動？</summary>圓點代表最後報價，越靠右越接近區間最高價。均線差距為正表示高於均價。日波動是相鄰報價漲跌幅的樣本標準差，至少需 10 筆漲跌資料。</details></section>
-    <section class="pair-card"><h3>這幾檔走勢有多像？</h3><small>{period} · {len(data)-1} 組漲跌幅</small>
-    {"".join(pairs) or '<p>可比較的漲跌資料不足。</p>'}
-    <small>相關係數越接近 +1 越常同向，接近 −1 則反向。少於 10 組或價格無波動的組合不列入。歷史相關性會改變。</small></section>'''
+    {"".join(levels)}<details><summary>怎麼看位置與波動？</summary>圓點代表最後報價，越靠右越接近區間最高價。均線差距為正表示高於均價。日波動是相鄰報價漲跌幅的樣本標準差，至少需 10 筆漲跌資料。</details></section>'''
 
 
 def comparison_stream(tasks, build):
@@ -290,8 +273,17 @@ def _signed_bars(items, values, fmt, captions=None):
         value = fmt.format(x) if x is not None else "—"
         caption = f'<small>{escape(str(captions[j]))}</small>' if captions else ''
         width = 50*abs(x or 0)/limit
-        bars.append(f'''<div class="lab-bar"><span>{label}{caption}</span>
-        <div><i class="{tone}" style="width:{width:.3f}%"></i></div><b class="{tone}">{value}</b></div>''')
+        if x is not None and x != 0:
+            width = max(.75, float(width))
+        start = 50-width if x and x<0 else 50
+        color = "var(--down,#008f70)" if x and x<0 else "var(--up,#d83b45)"
+        bars.append(f'''<div class="lab-bar" style="display:grid;grid-template-columns:30% minmax(0,1fr) 27%;align-items:center;gap:8px;min-height:58px">
+        <span>{label}{caption}</span>
+        <svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true" style="display:block;width:100%;height:24px">
+          <rect y="6" width="100" height="12" rx="4" fill="var(--tint,#eaf1f7)"/>
+          <rect class="lab-fill" x="{start:.3f}" y="6" width="{width:.3f}" height="12" rx="2" fill="{color}"/>
+          <path d="M50 1V23" stroke="var(--muted,#64748b)" opacity=".55"/>
+        </svg><b class="{tone}">{value}</b></div>''')
     return "".join(bars)
 
 
@@ -386,3 +378,32 @@ def risk_lab(items, prices):
                    ("swings","漲跌力道",'<div class="pair-axis"><span class="fall">平均跌幅</span><span class="rise">平均漲幅</span></div>'+"".join(swings),
                     "只計算上漲日或下跌日的平均幅度。平盤不計，沒有該方向的樣本顯示 —。")])
     return _lab("風險與報酬",f"{data[0][0]} 至 {data[-1][0]} · {len(data)-1} 次共同報價變化",panels)
+
+
+def daily_institutions(items):
+    """Display the same recent trading sessions for all stocks, preserving gaps."""
+    histories = []
+    for item in items:
+        detail = item.get("detail") or ()
+        history = detail[8] if len(detail)>8 else []
+        histories.append({str(row[0]):row[1:] for row in history or []})
+    dates = sorted(set().union(*histories), reverse=True)[:10]
+    if not dates:
+        return '<section class="pair-card"><h3>逐日籌碼比較</h3><small>尚未取得每日法人資料。</small></section>'
+    heads = ''.join(f'<th scope="col">{escape(it["name"])}<small>{escape(it["code"])}</small></th>' for it in items)
+    sections = []
+    for idx,label in enumerate(("合計","外資","投信","自營商")):
+        rows = []
+        for day in dates:
+            cells = []
+            for history in histories:
+                value = history[day][idx] if day in history else None
+                tone = "rise" if value and value>0 else "fall" if value else ""
+                text = f"{value:+,}" if value else "0" if value==0 else "—"
+                cells.append(f'<td class="{tone}">{text}</td>')
+            rows.append(f'<tr><th scope="row">{escape(day[5:].replace("-","/"))}</th>{"".join(cells)}</tr>')
+        body = f'''<div class="lab-scroll" tabindex="0" role="region" aria-label="{label}買賣超">
+        <table class="lab-history"><thead><tr><th scope="col">日期</th>{heads}</tr></thead>
+        <tbody>{"".join(rows)}</tbody></table></div>'''
+        sections.append((f"daily{idx}",label,body,"紅色為買超，綠色為賣超。0 表示持平，— 表示未取得。"))
+    return _lab("逐日籌碼比較",f"截至 {escape(dates[0])} · 單位為張 · 左右滑動對照",sections)
