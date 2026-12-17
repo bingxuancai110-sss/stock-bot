@@ -3,6 +3,9 @@ from datetime import date
 from html import escape
 from math import isfinite
 import re
+from itertools import combinations
+from statistics import stdev
+import json
 
 
 def parse_codes(values, normalize):
@@ -80,7 +83,7 @@ def trend(items, prices):
         high = max(.1, max(map(max, curves)))
         def y(v):
             return 13+136*(high-v)/(high-low)
-        marks, legend = [], []
+        marks, legend, losses = [], [], []
         for v in (high, (high+low)/2, low):
             marks.append(f'<path d="M49 {y(v):.2f}H326" stroke="var(--edge)"/><text x="45" y="{y(v)+4:.2f}" text-anchor="end">{v:.1f}%</text>')
         marks.append(f'<path d="M49 {y(0):.2f}H326" stroke="var(--muted)" opacity=".55"/>')
@@ -94,12 +97,21 @@ def trend(items, prices):
                 peak = max(peak, 1+value/100)
                 drawdown = min(drawdown, 100*((1+value/100)/peak-1))
             tone = "rise" if curve[-1]>0 else "fall" if curve[-1]<0 else ""
+            losses.append(drawdown)
             legend.append(f'<div class="pair-key" style="--series:{color}"><span><i></i>{escape(item["name"])} <small>{item["code"]}</small></span><b class="{tone}">{curve[-1]:+.2f}%</b><span>{drawdown:.2f}%</span></div>')
         gap = max(c[-1] for c in curves)-min(c[-1] for c in curves)
+        ends = [c[-1] for c in curves]
+        def leaders(values):
+            names = [escape(it["name"]) for it,v in zip(items,values) if round(v,2)==round(max(values),2)]
+            return "、".join(names) if len(names)<len(items) else "全部相同"
+        points_json = json.dumps([[d, [round(c[j],2) for c in curves]] for j,(d,_) in enumerate(data)])
         panels.append(f'''<div data-chart="{span}" {"" if selected else "hidden"}>
         <div class="pair-dates">{data[0][0]} 至 {data[-1][0]} · {len(data)} 筆共同報價</div>
-        <svg viewBox="0 0 336 176" role="img" aria-label="各股相對期初價格漲跌幅">
+        <div class="pair-highlights"><div>區間表現最高<strong>{leaders(ends)}</strong>{max(ends):+.2f}%</div>
+        <div>最大回撤最小<strong>{leaders(losses)}</strong>{max(losses):.2f}%</div></div>
+        <svg data-series='{points_json}' viewBox="0 0 336 176" role="img" aria-label="各股相對期初價格漲跌幅">
         {"".join(marks)}<text x="49" y="170">{data[0][0][5:]}</text><text x="187" y="170" text-anchor="middle">{data[span//2][0][5:] if span>1 else ""}</text><text x="326" y="170" text-anchor="end">{data[-1][0][5:]}</text></svg>
+        <div class="pair-readout">點選或左右滑動曲線，查看同日漲跌</div>
         <div class="pair-key pair-label"><span>個股</span><span>區間漲跌</span><span>最大回撤</span></div>
         {"".join(legend)}<p class="pair-gap">最高與最低漲跌幅相差 <b>{gap:.2f}</b> 個百分點</p></div>''')
     return f'''<section class="pair-card"><div class="pair-top"><h3>股價走勢</h3><div class="pair-tabs">{"".join(tabs)}</div></div>
@@ -119,3 +131,56 @@ def flows(items):
     return f'''<section class="pair-card"><div class="pair-top"><h3>近 10 日法人動向</h3><small>張</small></div>
     <div class="pair-axis"><span class="fall">← 賣超</span><span class="rise">買超 →</span></div>
     {"".join(bars)}<small>依最近 10 個交易日已收錄的法人資料加總。</small></section>'''
+
+
+def relationship(a, b):
+    if len(a) < 10 or len(a) != len(b) or not stdev(a) or not stdev(b):
+        return None
+    x, y = sum(a)/len(a), sum(b)/len(b)
+    return sum((v-x)*(w-y) for v,w in zip(a,b))/((len(a)-1)*stdev(a)*stdev(b))
+
+
+def context_cards(items, prices):
+    data = common_prices(items, prices)
+    if len(data)<2:
+        return ""
+    def pct(v):
+        if v is None:
+            return '<b>—</b>'
+        tone = "rise" if v>0 else "fall" if v<0 else ""
+        return f'<b class="{tone}" style="--heat:{min(19,4+abs(v)):.1f}%">{v:+.1f}%</b>'
+    momentum, levels, changes, pairs = [], [], [], []
+    for i,it in enumerate(items):
+        name = escape(it["name"])
+        closes = [row[i] for _,row in data]
+        last = closes[-1]
+        changes.append([100*(b/a-1) for a,b in zip(closes,closes[1:])])
+        def move(n):
+            return 100*(last/closes[-1-n]-1) if len(closes)>n else None
+        def gap(n):
+            return 100*(last*n/sum(closes[-n:])-1) if len(closes)>=n else None
+        momentum.append(f'<div class="pair-grid"><span>{name}</span>{pct(move(5))}{pct(move(20))}{pct(move(60))}</div>')
+        lo, hi = min(closes), max(closes)
+        at = (last-lo)/(hi-lo)*100 if hi>lo else 50
+        risk = f'{stdev(changes[-1]):.2f}%' if len(closes)>=11 else '—'
+        levels.append(f'''<div class="pair-level" style="--series:var(--line{it['slot']})">
+        <div class="pair-top"><b>{name}</b><small>日波動 {risk}</small></div>
+        <div class="pair-scale"><i style="left:{at:.2f}%"></i></div>
+        <div class="pair-top"><small>低 {lo:,.2f}</small><b>{last:,.2f}</b><small>高 {hi:,.2f}</small></div>
+        <div class="pair-avg">距 5 日線 {pct(gap(5))}　距 20 日線 {pct(gap(20))}</div></div>''')
+    for a,b in combinations(range(len(items)),2):
+        r = relationship(changes[a],changes[b])
+        if r is None:
+            continue
+        label = "高度同向" if r>=.7 else "偏同向" if r>=.3 else "偏反向" if r<=-.3 else "關聯較弱"
+        pairs.append(f'''<div class="pair-linkage"><span>{escape(items[a]["name"])} × {escape(items[b]["name"])}</span>
+        <strong>{r:+.2f}</strong><small>{label}</small></div>''')
+    period = f'{data[0][0]} 至 {data[-1][0]}'
+    return f'''<section class="pair-card"><h3>短中期漲跌</h3>
+    <div class="pair-grid"><small>截至 {data[-1][0][5:]}</small><small>5 日</small><small>20 日</small><small>60 日</small></div>
+    {"".join(momentum)}<small>按共同報價計算，期間不足顯示 —。</small></section>
+    <section class="pair-card"><h3>股價在區間的哪裡？</h3><small>{period} · {len(data)} 筆報價</small>
+    {"".join(levels)}<details><summary>怎麼看位置與波動？</summary>圓點代表最後報價，越靠右越接近區間最高價。均線差距為正表示高於均價。日波動是相鄰報價漲跌幅的樣本標準差，至少需 10 筆漲跌資料。</details></section>
+    <section class="pair-card"><h3>這幾檔走勢有多像？</h3><small>{period} · {len(data)-1} 組漲跌幅</small>
+    {"".join(pairs) or '<p>可比較的漲跌資料不足。</p>'}
+    <small>相關係數越接近 +1 越常同向，接近 −1 則反向。少於 10 組或價格無波動的組合不列入。歷史相關性會改變。</small></section>'''
