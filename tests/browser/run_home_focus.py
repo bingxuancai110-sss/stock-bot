@@ -35,6 +35,22 @@ with sync_playwright() as p:
     for side in ('positive','negative'):
         page.locator('[data-impact-card='+side+']').click()
         assert page.locator('[data-home-contribution-rows='+side+'] [data-hv2-chart-detail]').first.is_visible()
+    row = page.locator('[data-home-chart-row]').first
+    row.tap()
+    row.tap()
+    assert row.evaluate("el=>getComputedStyle(el).outlineStyle") == 'none'
+    detail = row.locator('[data-hv2-chart-detail]')
+    detail.evaluate("""el=>{
+        el.textContent='個股漲跌 +6.23%・佔你的組合 19.8%；行情 2026-12-17 13:30:00'
+        document.getElementById('hv2').dispatchEvent(new Event('home:contributionsupdated'))
+    }""")
+    assert detail.locator('.impact-fact').count()==3
+    assert detail.evaluate('el=>el.scrollWidth<=el.clientWidth')
+    row.screenshot(path=root/'detail.png')
+    row.focus()
+    page.keyboard.press('Tab')
+    page.keyboard.press('Shift+Tab')
+    assert row.evaluate("el=>el.matches(':focus-visible') && getComputedStyle(el).outlineStyle==='solid'")
     search = page.locator('[data-hold-search]')
     cards=page.locator('.hv2-hold:visible')
     search.fill('1007')
