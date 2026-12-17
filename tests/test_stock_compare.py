@@ -34,3 +34,34 @@ def test_relationship_and_insufficient_samples():
     assert round(relationship(values, values[::-1]), 5) == -1
     assert relationship(values, [0]*10) is None
     assert relationship(values[:9], values[:9]) is None
+
+
+def test_progress_stream_waits_for_sources_and_handles_missing_data():
+    import json
+    from flask import Flask, Response, stream_with_context
+    from stock_compare import comparison_stream
+    app = Flask(__name__)
+    def broken():
+        raise ValueError('fixture')
+    @app.get('/compare')
+    def compare():
+        def build(results):
+            assert results == [{"a":1}, {}, {}]
+            return Response("比較結果")
+        return Response(stream_with_context(comparison_stream(
+            [('行情',lambda:{"a":1}), ('營收',dict), ('法人',broken)],build)))
+    with app.test_client() as client:
+        rows = [json.loads(chunk) for chunk in client.get('/compare',buffered=False).response]
+        assert len(rows[0]['labels']) == 4
+        assert [r['state'] for r in rows[1:3]] == ['active','active']
+        assert {r['step']:r['state'] for r in rows[1:]} == {0:'done',1:'empty',2:'failed',3:'done'}
+        assert rows[-1]['html'] == '比較結果'
+
+
+def test_daily_and_valuation_charts():
+    from stock_compare import research_charts
+    items=[dict(name='A',slot=0,code='a',pe=12),dict(name='B',slot=1,code='b',pe=-2)]
+    prices={c:dict(close_dates=['2026-01-05','2026-01-06','2026-01-07'],closes=[10,10,8]) for c in ['a','b']}
+    html=research_charts(items,prices)
+    assert '漲 0　平 1　跌 1' in html and '-20.00%' in html
+    assert '12.00 倍' in html and '-2.00 倍' not in html

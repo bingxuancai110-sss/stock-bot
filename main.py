@@ -29042,8 +29042,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/ui-feedback.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-12">
-<link rel="stylesheet" href="/static/stock-compare.css?v=2">
-<script defer src="/static/stock-compare.js?v=2"></script>
+<link rel="stylesheet" href="/static/stock-compare.css?v=3">
+<script defer src="/static/stock-compare.js?v=3"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
@@ -29909,14 +29909,16 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var requestUrl = target.pathname + '?' + target.searchParams.toString();
     var navStartedAt = performance.now();
     var routeTitle = appTitles[target.pathname] || '頁面';
-    if (!warmFragment && !inlineEtf && window.showPageNavLoader) window.showPageNavLoader('正在開啟' + routeTitle, true);
+    if (!warmFragment && !inlineEtf && !(target.pathname === '/web/compare' && target.searchParams.has('codes')) && window.showPageNavLoader) window.showPageNavLoader('正在開啟' + routeTitle, true);
+    var compareProgress = !warmFragment && !inFlight && sameOrigin && target.pathname === '/web/compare' &&
+      target.searchParams.has('codes') && window.stockComparisonProgress?.(controller?.signal);
     var routeLoadTimedOut = false;
     var routeLoadTimeoutId = null;
     appContent.setAttribute('aria-busy', 'true');
     appContent.classList.add('app-page-loading');
     var retry = function() {{ switchAppPage(retryHref, pushState, replaceEtfResearch); }};
     if (window.StockBotUI && warmFragment) window.StockBotUI.routeEnd(null);
-    if (window.StockBotUI && !warmFragment && !inlineEtf) window.StockBotUI.routeStart('正在開啟' + routeTitle + '…', target.pathname, controller ? function() {{
+    if (window.StockBotUI && !warmFragment && !inlineEtf && !compareProgress) window.StockBotUI.routeStart('正在開啟' + routeTitle + '…', target.pathname, controller ? function() {{
       if (navSeq !== appNavSeq) return;
       if (matchingPreload) matchingPreload.controller.abort();
       cancelAppPageRequest();
@@ -29928,11 +29930,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         openWorkbenchDocument();
         return Promise.resolve(null);
       }}
-      return fetch(requestUrl, Object.assign({{credentials:'same-origin', cache:'no-store'}}, controller ? {{signal:controller.signal}} : {{}}))
+      return fetch(requestUrl, Object.assign({{credentials:'same-origin', cache:'no-store',headers:compareProgress ? {{'X-Compare-Progress':'1'}} : {{}}}}, controller ? {{signal:controller.signal}} : {{}}))
       .then(function(response) {{
         if (navSeq !== appNavSeq) return null;
         if (response.status === 401) {{ target.searchParams.delete('fragment'); window.location.assign(target.pathname + target.search); return null; }}
         if (!response.ok) throw new Error('HTTP ' + response.status);
+        if (compareProgress) return compareProgress.read(response);
         return response.text();
       }});
     }}
@@ -29944,10 +29947,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         routeLoadTimedOut = true;
         if (controller) controller.abort();
         reject(new Error('頁面載入逾時。'));
-      }}, 60000);
+      }}, compareProgress ? 120000 : 60000);
     }});
     Promise.race([routeFetchPromise, routeTimeoutPromise])
       .then(function(fragment) {{
+        if (compareProgress) compareProgress.stop();
         if (fragment === null) return;
         if (navSeq !== appNavSeq || (controller && controller.signal.aborted)) return;
         if (fragment.indexOf('AUTH_EXPIRED') >= 0) {{
@@ -30036,6 +30040,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }})
       .catch(function(error) {{
         if (navSeq !== appNavSeq) return;
+        if (compareProgress) compareProgress.stop(true);
         window.StockBotExperience?.finishNavigation?.();
         if (window.StockBotUI) window.StockBotUI.routeEnd(false, routeLoadTimedOut ? '載入逾時，原畫面和資料仍保留。' : '頁面暫時無法開啟，原畫面和資料仍保留。', retry);
         if (error && error.name === 'AbortError' && !routeLoadTimedOut) {{
@@ -40774,29 +40779,46 @@ body #app-page-content .rank-rows .rank-detail>summary{padding:8px 0 2px!importa
 @app.route("/web/compare")
 @web_login_required
 def web_compare(uid):
-    from stock_compare import context_cards, controls, flows, parse_codes, trend
+    from stock_compare import controls, parse_codes
     from html import escape as esc
     codes = parse_codes(request.args.getlist("codes"), normalize_code)
     if not wants_fragment():
         return render_loading_shell("個股比較", "compare",
             ["正在讀取自選清單…", "正在取得行情…", "正在整理走勢…"], note="最多可同時比較 4 檔。")
-    watchlist = get_user_watchlist(uid)
     inst = dict(_t86_cache.get("data") or {})
-    form = controls(codes, [(c, short_company_name(stock_display_name(c, inst))) for c in watchlist[:20]])
 
     def page(content):
+        watchlist = get_user_watchlist(uid)
+        form = controls(codes, [(c, short_company_name(stock_display_name(c, inst))) for c in watchlist[:20]])
         return respond_page("個股比較", form + content + "</section>", "compare")
 
     if len(codes) < 2:
         return page('<div class="pair-info"><b>輸入 2 至 4 檔股票</b><p>每格一個代號，按下一步可接著輸入。比較同期間漲跌、最大回撤、法人動向和估值。</p></div>')
 
-    revenue = fetch_monthly_revenue() or {}
-    valuation = fetch_valuation() or {}
-    ind_map = get_industry_map() or {}
-    streaks = get_consecutive_days_batch(codes)
-    cum_map = get_cumulative_net_buy_for_codes(codes, days=10)
-    price_map = get_realtime_stocks_bulk(codes)
+    from stock_compare import comparison_stream
+    tasks = [
+        ("行情與歷史價格", lambda: get_realtime_stocks_bulk(codes)),
+        ("月營收", lambda: fetch_monthly_revenue(homepage=True) or fetch_monthly_revenue()),
+        ("本益比與殖利率", fetch_valuation),
+        ("產業分類", get_industry_map),
+        ("法人連買", lambda: get_consecutive_days_batch(codes)),
+        ("近十日籌碼", lambda: get_cumulative_net_buy_for_codes(codes, days=10)),
+    ]
 
+    def build(results):
+        return compare_results(codes, inst, page, *results)
+
+    if request.headers.get("X-Compare-Progress") == "1":
+        from flask import Response, stream_with_context
+        return Response(stream_with_context(comparison_stream(tasks, build)),
+                        mimetype="application/x-ndjson",
+                        headers={"Cache-Control":"private, no-store, no-transform", "X-Accel-Buffering":"no"})
+    return build([fn() or {} for _, fn in tasks])
+
+
+def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, streaks, cum_map):
+    from html import escape as esc
+    from stock_compare import context_cards, trend, flows, research_charts
     items, missing = [], []
     for slot, code in enumerate(codes):
         pr = price_map.get(code)
@@ -40872,10 +40894,10 @@ def web_compare(uid):
                    f'<span><i></i>{esc(it["name"])} <small>{it["code"]}</small></span>'
                    f'<b>{it["close"]:,.2f}</b><strong class="{tone}">{pct_text}</strong></a>')
     analytics = context_cards(items, price_map)
-    shortcuts = [("股價走勢","走勢"),("短中期","強弱"),("區間","位置"),("走勢有","連動")] if analytics else []
-    shortcuts.extend([("法人","法人"),("指標","財務")])
+    shortcuts = [("股價走勢","走勢"),("下跌","風險"),("短中期","強弱"),("區間","位置"),("走勢有","連動")] if analytics else []
+    shortcuts.extend([("法人","法人"),("估值比較","估值"),("指標","財務")])
     links = "".join(f'<button data-jump="{target}">{label}</button>' for target,label in shortcuts)
-    return page(warning + f'<div class="pair-quotes">{quotes}</div><div class="pair-jump">{links}</div>' + trend(items, price_map) + analytics + flows(items) + f"""
+    return page(warning + f'<div class="pair-quotes">{quotes}</div><div class="pair-jump">{links}</div>' + trend(items, price_map) + research_charts(items, price_map) + analytics + flows(items) + f"""
     <section class="pair-card"><div class="pair-top"><h3>指標對照</h3><small>左右滑動</small></div>
     <div class="cmp-wrap" tabindex="0"><table class="cmp"><thead><tr><th class="rk">指標</th>{head}</tr></thead>
     <tbody>{''.join(rows)}</tbody></table></div>
