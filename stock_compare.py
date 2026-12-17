@@ -30,7 +30,7 @@ def controls(codes, watchlist):
     chips = "".join(f'<button type="button" data-pick="{escape(str(c))}" aria-pressed="{str(c in codes).lower()}">{escape(str(name))} <small>{escape(str(c))}</small></button>'
                     for c, name in watchlist)
     return f'''<section id="stock-compare">
-    <link rel="stylesheet" href="/static/stock-compare.css?v=6">
+    <link rel="stylesheet" href="/static/stock-compare.css?v=7">
     <form action="/web/compare" method="get" class="pair-form">
       <div class="pair-top"><h2>選擇個股</h2><button type="button" data-clear>清空</button></div>
       <div class="pair-fields">{fields}</div>
@@ -165,7 +165,7 @@ def context_cards(items, prices):
     return f'''<section class="pair-card"><h3>短中期漲跌</h3>
     <div class="pair-grid"><small>截至 {data[-1][0][5:]}</small><small>5 日</small><small>20 日</small><small>60 日</small></div>
     {"".join(momentum)}<small>按共同報價計算，期間不足顯示 —。</small>
-    <details class="pair-more"><summary>區間位置與均線距離</summary><small>{period} · {len(data)} 筆報價</small>
+    <details class="pair-more" open><summary>區間位置與均線距離</summary><small>{period} · {len(data)} 筆報價</small>
     {"".join(levels)}<details><summary>怎麼看位置與波動？</summary>圓點代表最後報價，越靠右越接近區間最高價。均線差距為正表示高於均價。日波動是相鄰報價漲跌幅的樣本標準差，至少需 10 筆漲跌資料。</details></details></section>'''
 
 
@@ -411,7 +411,7 @@ def daily_institutions(items):
         body = f'''<div class="lab-scroll" tabindex="0" role="region" aria-label="{label}買賣超">
         <table class="lab-history"><thead><tr><th scope="col">日期</th>{heads}</tr></thead>
         <tbody>{"".join(rows)}</tbody></table></div>'''
-        sections.append(f'<details class="pair-more"><summary>逐日明細 · {label}</summary>{body}<small>單位為張。0 表示持平，— 表示未取得。</small></details>')
+        sections.append(f'<details class="pair-more" open><summary>逐日明細 · {label}</summary>{body}<small>單位為張。0 表示持平，— 表示未取得。</small></details>')
     return sections
 
 
@@ -422,9 +422,8 @@ def comparison_groups(items, prices):
         ("fund", "法人", fund_lab(items)),
         ("finance", "財務", valuation_chart(items) + growth_lab(items)),
     ]
-    labels, panels = [], []
-    for i,(key,title,body) in enumerate(groups):
-        labels.append(f'<input type="radio" name="comparison-group" id="group-{key}" aria-controls="panel-{key}" {"checked" if not i else ""}>'
-                      f'<label for="group-{key}">{title}</label>')
-        panels.append(f'<div class="pair-panel" id="panel-{key}">{body}</div>')
-    return f'<div class="pair-groups" role="group" aria-label="比較項目">{"".join(labels+panels)}</div>'
+    links, sections = [], []
+    for key, title, body in groups:
+        links.append(f'<a href="#compare-{key}">{title}<span aria-hidden="true">↓</span></a>')
+        sections.append(f'<section class="pair-section" id="compare-{key}" aria-label="{title}" tabindex="-1">{body}</section>')
+    return '<nav class="pair-jumps" aria-label="跳至比較項目">' + "".join(links) + "</nav>" + "".join(sections)

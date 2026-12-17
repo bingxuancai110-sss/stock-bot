@@ -29053,8 +29053,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/ui-feedback.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-12">
-<link rel="stylesheet" href="/static/stock-compare.css?v=6">
-<script defer src="/static/stock-compare.js?v=6"></script>
+<link rel="stylesheet" href="/static/stock-compare.css?v=7">
+<script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
@@ -40906,7 +40906,7 @@ def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, s
                    f'<span><i></i>{esc(it["name"])} <small>{it["code"]}</small></span>'
                    f'<b>{it["close"]:,.2f}</b><strong class="{tone}">{pct_text}</strong></a>')
     return page(warning + f'<div class="pair-quotes">{quotes}</div>' + comparison_groups(items, price_map) + f"""
-    <details class="pair-card pair-more"><summary>完整指標對照 · {len(rows)} 項</summary>
+    <details class="pair-card pair-more" open><summary>完整指標對照 · {len(rows)} 項</summary>
     <div class="cmp-wrap" tabindex="0"><table class="cmp"><thead><tr><th class="rk">指標</th>{head}</tr></thead>
     <tbody>{''.join(rows)}</tbody></table></div>
     <small>底色標示單項較高值，本益比和股價淨值比標示較低值。缺資料以「—」表示，不參與比較。</small></details>""")

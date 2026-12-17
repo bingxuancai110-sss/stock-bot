@@ -171,23 +171,17 @@
   @media(prefers-reduced-motion:no-preference){#stock-compare .lab-fill {animation:pairGrow .4s ease-out}}
 }
 @layer compare {
-  #stock-compare .pair-groups {position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));row-gap:12px;align-items:center}
-  #stock-compare .pair-groups::before {content:"";position:absolute;inset:0 0 auto;height:50px;background:var(--tint);border-radius:15px;box-shadow:inset 0 0 0 1px var(--edge)}
-  #stock-compare .pair-groups>input {position:absolute!important;opacity:0!important;width:1px!important;height:1px!important;pointer-events:none}
-  #stock-compare .pair-groups>label {display:grid!important;position:relative;place-items:center;min-height:44px!important;margin:3px!important;border-radius:12px;font-weight:650;font-size:15px;color:var(--muted)!important;cursor:pointer}
-  #stock-compare .pair-groups>input:checked+label {background:var(--ink)!important;color:var(--paper)!important;box-shadow:0 2px 5px #12345622}
-  #stock-compare .pair-groups>input:focus-visible+label {outline:2px solid var(--line0);outline-offset:1px}
-  #stock-compare .pair-panel {display:none!important;grid-column:1/-1;grid-template-columns:minmax(0,1fr);gap:12px}
-  #stock-compare #group-trend:checked~#panel-trend,
-  #stock-compare #group-risk:checked~#panel-risk,
-  #stock-compare #group-fund:checked~#panel-fund,
-  #stock-compare #group-finance:checked~#panel-finance {display:grid!important}
+  #stock-compare .pair-jumps {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:4px!important;border-radius:16px;background:var(--tint)}
+  #stock-compare .pair-jumps a {display:flex;align-items:center;justify-content:center;gap:4px;min-height:44px!important;background:var(--paper);border-radius:12px;font-size:14px;font-weight:650;text-decoration:none!important;color:var(--ink)!important;box-shadow:0 1px 3px #12345610}
+  #stock-compare .pair-jumps a span {color:var(--line0);font-size:16px}
+  #stock-compare .pair-jumps a:active {background:var(--tint)}
+  #stock-compare .pair-section {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;scroll-margin-top:calc(100px + env(safe-area-inset-top))}
+  #stock-compare .pair-section:focus:not(:focus-visible) {outline:none}
   #stock-compare .pair-more>summary {color:var(--ink)!important;font-size:14px!important;font-weight:650}
-  #stock-compare .pair-panel .pair-more {border-top:1px solid var(--edge);margin:12px 0 0!important}
+  #stock-compare .pair-section .pair-more {border-top:1px solid var(--edge);margin:12px 0 0!important}
   #stock-compare details.pair-card:not([open]) {padding-block:4px!important}
   #stock-compare .pair-lab .pair-pricing button {padding:0 2px!important;white-space:nowrap;min-width:0!important}
   @media(prefers-reduced-motion:no-preference){
-    #stock-compare .pair-panel {animation:pairLift .21s ease-out}
-    #stock-compare .pair-groups>label {transition:color .18s,background-color .18s}
+    #stock-compare .pair-jumps a {transition:color .18s,background-color .18s}
   }
 }

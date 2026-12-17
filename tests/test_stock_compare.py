@@ -109,8 +109,10 @@ def test_comparison_groups_default_and_consistent_details():
     prices = {c:dict(close_dates=["2026-01-05","2026-01-06","2026-01-07"],
                      closes=[10,11,9]) for c in "AB"}
     html = comparison_groups(items, prices)
-    assert html.count('name="comparison-group"') == 4
-    assert 'aria-controls="panel-trend" checked' in html
+    assert 'type="radio"' not in html
+    for key in ('trend','risk','fund','finance'):
+        assert f'href="#compare-{key}"' in html and f'id="compare-{key}"' in html
+    assert html.count('<details class="pair-more" open>') == 5
     assert html.count('逐日明細 · ') == 4
     assert '逐日明細 · 外資' in html.split('data-chart="foreign"')[1].split('data-chart="trust"')[0]
     assert 'data-chart="days"' in html and '區間位置與均線距離' in html
