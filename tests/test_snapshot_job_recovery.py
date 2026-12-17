@@ -13,7 +13,7 @@ def db_context(connections, idle=None):
             time=SimpleNamespace(monotonic=lambda:100.0,sleep=Mock()),threading=threading,
             _DB_CONN_LOCK=threading.Lock(),_DB_CONN_CHECKOUT={},_DB_CONN_LAST_RETURN=idle or {},
             _DB_POOL_STARTED_AT=0,_DB_CONN_IDLE_PROBE_SECONDS=30,DB_DIAG_ENABLED=False)
-    install(ns,'get_db_connection');return ns
+    install(ns,'_discard_idle_db_connections');install(ns,'get_db_connection');return ns
 
 
 def test_idle_ssl_socket_is_discarded_before_business_query():

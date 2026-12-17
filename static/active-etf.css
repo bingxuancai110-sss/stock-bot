@@ -1339,8 +1339,15 @@ html body#stockbot-app #app-page-content .etf-lookup .lookup-net-chart button[ar
   --etf-mute:#94a3b8; --etf-grid:#dce5ee;
   min-width:0; max-width:min(850px,100%); font-variant-numeric:tabular-nums;
 }
+/* 深色只跟著網站主題（夜間）走；使用者選了淺色主題時，手機系統深色不可再把字改成淺色，
+   否則白底卡片上的基金名稱會變成接近白字（2026-12-17 實測 390px）。 */
+:root[data-ui-theme="night"] #app-page-content :is(.etf2,.etf-lookup-v2) {
+  --etf-page:#101a25; --etf-card:#182737; --etf-text:#e6eef6; --etf-muted:#a9bbcf;
+  --etf-navy:#234766; --etf-blue:#75b7ee; --etf-up:#ef6976; --etf-down:#51c7a9;
+  --etf-mute:#91a2b8; --etf-grid:#354a5c;
+}
 @media (prefers-color-scheme:dark) {
-  #app-page-content :is(.etf2,.etf-lookup-v2) {
+  :root:not([data-ui-theme]) #app-page-content :is(.etf2,.etf-lookup-v2) {
     --etf-page:#101a25; --etf-card:#182737; --etf-text:#e6eef6; --etf-muted:#a9bbcf;
     --etf-navy:#234766; --etf-blue:#75b7ee; --etf-up:#ef6976; --etf-down:#51c7a9;
     --etf-mute:#91a2b8; --etf-grid:#354a5c;
@@ -1418,18 +1425,29 @@ html body#stockbot-app #app-page-content .etf-lookup-v2 [data-v2-heat] button.mi
 #app-page-content .etf-lookup-v2 .etf-holder-history summary {min-height:44px;display:list-item;align-content:center;cursor:pointer;}
 #app-page-content .etf-lookup-v2 .etf-holder-history ul {padding-inline-start:0!important;}
 #app-page-content .etf-lookup-v2 .etf-holder-history li {display:flex;justify-content:space-between;gap:4px;min-height:24px;counter-increment:none;}
+:root[data-ui-theme="night"] #app-page-content .etf-lookup-v2 :is(.lookup-card,.lookup-head,.lookup-day-detail),
+:root[data-ui-theme="night"] #app-page-content .etf2 :is(.signal-card,.etf-radar-results) {
+  background:var(--etf-card)!important; color:var(--etf-text)!important; border-color:var(--etf-grid)!important;
+}
+:root[data-ui-theme="night"] #app-page-content .etf-lookup-v2 :is(.lookup-summary > div,.lookup-view-switch,.lookup-roster-head) {background:var(--etf-page)!important;border-color:var(--etf-grid)!important;}
+:root[data-ui-theme="night"] #app-page-content .etf-lookup-v2 :is(.lookup-card,.lookup-head,.lookup-day-detail) :is(h2,h3,h4,strong,p,small,time,label),
+:root[data-ui-theme="night"] #app-page-content .etf2 :is(.signal-card,.etf-radar-results) :is(h2,h3,h4,strong,p,small,time,label) {color:var(--etf-text)!important;-webkit-text-fill-color:var(--etf-text)!important;}
+:root[data-ui-theme="night"] #app-page-content .etf-lookup-v2 :is(.lookup-summary,.lookup-day-detail) :is(.down,.up),
+:root[data-ui-theme="night"] #app-page-content .etf2 :is(.signal-card,.etf-radar-results) :is(.down,.up) {color:var(--etf-tone)!important; -webkit-text-fill-color:var(--etf-tone)!important;}
+:root[data-ui-theme="night"] #app-page-content :is(.etf2,.etf-lookup-v2) .up {--etf-tone:var(--etf-up);}
+:root[data-ui-theme="night"] #app-page-content :is(.etf2,.etf-lookup-v2) .down {--etf-tone:var(--etf-down);}
 @media(prefers-color-scheme:dark){
-  #app-page-content .etf-lookup-v2 :is(.lookup-card,.lookup-head,.lookup-day-detail),
-  #app-page-content .etf2 :is(.signal-card,.etf-radar-results) {
+  :root:not([data-ui-theme]) #app-page-content .etf-lookup-v2 :is(.lookup-card,.lookup-head,.lookup-day-detail),
+  :root:not([data-ui-theme]) #app-page-content .etf2 :is(.signal-card,.etf-radar-results) {
     background:var(--etf-card)!important; color:var(--etf-text)!important; border-color:var(--etf-grid)!important;
   }
-  #app-page-content .etf-lookup-v2 :is(.lookup-summary > div,.lookup-view-switch,.lookup-roster-head) {background:var(--etf-page)!important;border-color:var(--etf-grid)!important;}
-  #app-page-content .etf-lookup-v2 :is(.lookup-card,.lookup-head,.lookup-day-detail) :is(h2,h3,h4,strong,p,small,time,label),
-  #app-page-content .etf2 :is(.signal-card,.etf-radar-results) :is(h2,h3,h4,strong,p,small,time,label) {color:var(--etf-text)!important;-webkit-text-fill-color:var(--etf-text)!important;}
-  #app-page-content .etf-lookup-v2 :is(.lookup-summary,.lookup-day-detail) :is(.down,.up),
-  #app-page-content .etf2 :is(.signal-card,.etf-radar-results) :is(.down,.up) {color:var(--etf-tone)!important; -webkit-text-fill-color:var(--etf-tone)!important;}
-  #app-page-content :is(.etf2,.etf-lookup-v2) .up {--etf-tone:var(--etf-up);}
-  #app-page-content :is(.etf2,.etf-lookup-v2) .down {--etf-tone:var(--etf-down);}
+  :root:not([data-ui-theme]) #app-page-content .etf-lookup-v2 :is(.lookup-summary > div,.lookup-view-switch,.lookup-roster-head) {background:var(--etf-page)!important;border-color:var(--etf-grid)!important;}
+  :root:not([data-ui-theme]) #app-page-content .etf-lookup-v2 :is(.lookup-card,.lookup-head,.lookup-day-detail) :is(h2,h3,h4,strong,p,small,time,label),
+  :root:not([data-ui-theme]) #app-page-content .etf2 :is(.signal-card,.etf-radar-results) :is(h2,h3,h4,strong,p,small,time,label) {color:var(--etf-text)!important;-webkit-text-fill-color:var(--etf-text)!important;}
+  :root:not([data-ui-theme]) #app-page-content .etf-lookup-v2 :is(.lookup-summary,.lookup-day-detail) :is(.down,.up),
+  :root:not([data-ui-theme]) #app-page-content .etf2 :is(.signal-card,.etf-radar-results) :is(.down,.up) {color:var(--etf-tone)!important; -webkit-text-fill-color:var(--etf-tone)!important;}
+  :root:not([data-ui-theme]) #app-page-content :is(.etf2,.etf-lookup-v2) .up {--etf-tone:var(--etf-up);}
+  :root:not([data-ui-theme]) #app-page-content :is(.etf2,.etf-lookup-v2) .down {--etf-tone:var(--etf-down);}
 }
 #app-page-content .etf-chart-controls label {white-space:nowrap; max-width:100%;}
 #app-page-content .etf-chart-controls label > select {width:auto!important; min-width:0!important; max-width:100%; flex:0 1 auto;}
