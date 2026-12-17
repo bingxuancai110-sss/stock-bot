@@ -62,12 +62,6 @@
   }, true);
 })();
 (() => {
-  document.addEventListener('click', e => {
-    const jump = e.target.closest('#stock-compare [data-jump]');
-    if (!jump) return;
-    const card = [...jump.closest('#stock-compare').querySelectorAll('h3')].find(h => h.textContent.includes(jump.dataset.jump));
-    if (card) window.scrollBy({top:card.getBoundingClientRect().top - 105,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});
-  });
   function inspect(e) {
     const svg=e.target.closest?.('#stock-compare svg[data-series]');
     if (!svg || (e.type==='pointermove' && e.pointerType!=='mouse' && !e.buttons)) return;

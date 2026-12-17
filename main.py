@@ -29053,8 +29053,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/ui-feedback.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-12">
-<link rel="stylesheet" href="/static/stock-compare.css?v=5">
-<script defer src="/static/stock-compare.js?v=4"></script>
+<link rel="stylesheet" href="/static/stock-compare.css?v=6">
+<script defer src="/static/stock-compare.js?v=6"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
@@ -40829,7 +40829,7 @@ def web_compare(uid):
 
 def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, streaks, cum_map):
     from html import escape as esc
-    from stock_compare import context_cards, trend, flows, research_charts, risk_lab, fund_lab, growth_lab, daily_institutions
+    from stock_compare import comparison_groups
     items, missing = [], []
     for slot, code in enumerate(codes):
         pr = price_map.get(code)
@@ -40905,18 +40905,11 @@ def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, s
         quotes += (f'<a data-app-nav="1" class="pair-quote" href="/web/market?code={it["code"]}" style="--series:var(--line{it["slot"]})">'
                    f'<span><i></i>{esc(it["name"])} <small>{it["code"]}</small></span>'
                    f'<b>{it["close"]:,.2f}</b><strong class="{tone}">{pct_text}</strong></a>')
-    analytics = context_cards(items, price_map)
-    risk = risk_lab(items, price_map)
-    shortcuts = [("股價走勢","走勢"),("風險與報酬","風險"),("短中期","強弱"),("區間","位置")] if analytics else []
-    if analytics and not risk:
-        shortcuts.pop(1)
-    shortcuts.extend([("法人","法人"),("逐日籌碼","逐日"),("估值比較","估值"),("營收與量能","營收"),("指標","指標")])
-    links = "".join(f'<button data-jump="{target}">{label}</button>' for target,label in shortcuts)
-    return page(warning + f'<div class="pair-quotes">{quotes}</div><div class="pair-jump">{links}</div>' + trend(items, price_map) + risk + research_charts(items, price_map) + analytics + flows(items) + fund_lab(items) + daily_institutions(items) + growth_lab(items) + f"""
-    <section class="pair-card"><div class="pair-top"><h3>指標對照</h3><small>左右滑動</small></div>
+    return page(warning + f'<div class="pair-quotes">{quotes}</div>' + comparison_groups(items, price_map) + f"""
+    <details class="pair-card pair-more"><summary>完整指標對照 · {len(rows)} 項</summary>
     <div class="cmp-wrap" tabindex="0"><table class="cmp"><thead><tr><th class="rk">指標</th>{head}</tr></thead>
     <tbody>{''.join(rows)}</tbody></table></div>
-    <small>底色標示單項較高值，本益比和股價淨值比標示較低值。缺資料以「—」表示，不參與比較。</small></section>""")
+    <small>底色標示單項較高值，本益比和股價淨值比標示較低值。缺資料以「—」表示，不參與比較。</small></details>""")
 
 
 @app.route("/web/settings", methods=["GET", "POST"])

@@ -50,10 +50,10 @@ def test_progress_stream_waits_for_sources_and_handles_missing_data():
 
 
 def test_daily_and_valuation_charts():
-    from stock_compare import research_charts
+    from stock_compare import daily_moves, valuation_chart
     items=[dict(name='A',slot=0,code='a',pe=12),dict(name='B',slot=1,code='b',pe=-2)]
     prices={c:dict(close_dates=['2026-01-05','2026-01-06','2026-01-07'],closes=[10,10,8]) for c in ['a','b']}
-    html=research_charts(items,prices)
+    html=daily_moves(items,prices)+valuation_chart(items)
     assert '漲 0　平 1　跌 1' in html and '-20.00%' in html
     assert '12.00 倍' in html and '-2.00 倍' not in html
 
@@ -85,7 +85,7 @@ def test_daily_institutions_align_by_date_and_preserve_gaps():
     from stock_compare import daily_institutions
     items = [dict(code="1234", name="A", detail=(None,)*8+([["2026-11-03", -7, 0, None, -7]],)),
              dict(code="2345", name="B", detail=(None,)*8+([["2026-11-02", 5, 2, 3, 0]],))]
-    html = daily_institutions(items)
+    html = "".join(daily_institutions(items))
     assert html.index("11/03") < html.index("11/02")
     assert 'class="fall">-7</td><td class="">—' in html
     assert 'class="">—</td><td class="rise">+5' in html
@@ -100,3 +100,17 @@ def test_signed_svg_directions_and_no_relationship():
     assert 'x="50.000" y="6" width="25.000"' in html
     prices = {c:dict(close_dates=["2026-01-01","2026-01-02"],closes=[9,10]) for c in "AB"}
     assert "走勢有多像" not in context_cards(items, prices)
+
+
+def test_comparison_groups_default_and_consistent_details():
+    from stock_compare import comparison_groups
+    items = [dict(name=c, code=c, slot=i, detail=(None,)*8+(
+        [["2026-01-07", 10, 11, 12, -13]],)) for i,c in enumerate("AB")]
+    prices = {c:dict(close_dates=["2026-01-05","2026-01-06","2026-01-07"],
+                     closes=[10,11,9]) for c in "AB"}
+    html = comparison_groups(items, prices)
+    assert html.count('name="comparison-group"') == 4
+    assert 'aria-controls="panel-trend" checked' in html
+    assert html.count('逐日明細 · ') == 4
+    assert '逐日明細 · 外資' in html.split('data-chart="foreign"')[1].split('data-chart="trust"')[0]
+    assert 'data-chart="days"' in html and '區間位置與均線距離' in html
