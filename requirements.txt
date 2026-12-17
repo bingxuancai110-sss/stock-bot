@@ -4,7 +4,12 @@ yfinance==0.2.38
 apscheduler==3.10.4
 gunicorn==22.0.0
 requests
-psycopg2-binary
+# Build psycopg2 from source so libpq links the system OpenSSL that Python's ssl
+# module uses. psycopg2-binary bundles its own libssl; with gunicorn threads plus
+# concurrent HTTPS downloads this matched the recurring "SSL error: decryption
+# failed or bad record mac" / "SSL SYSCALL error: EOF detected" in production.
+# See https://www.psycopg.org/docs/install.html (binary package, libssl conflicts).
+psycopg2==2.9.13
 google-genai
 google-auth>=2.0,<3.0
 
