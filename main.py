@@ -29073,7 +29073,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=touch-1217">
+<link rel="stylesheet" href="/static/today.css?v=find-1217">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=20261122-1"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -44978,15 +44978,25 @@ _HV2_JS = r'''<script>
   var holdings=root.querySelector('[data-hv2-holdings]');
   var finder=root.querySelector('[data-hold-search]');
   function normalizeName(v){return (v||'').normalize('NFKC').toLowerCase().replace(/台/g,'臺').trim();}
-  if(finder&&holdings)finder.addEventListener('input',function(){syncGroup(holdings);});
+  var clearSearch=root.querySelector('[data-hold-clear]');
+  if(finder&&holdings){
+    finder.addEventListener('input',function(){syncGroup(holdings);});
+    if(clearSearch)clearSearch.addEventListener('click',function(){
+      finder.value='';
+      syncGroup(holdings);
+      finder.focus({preventScroll:true});
+    });
+  }
   function itemSel(g){return g.hasAttribute('data-hv2-holdings')?'.hv2-hold':'.hv2-row';}
   function syncGroup(g){
     var b=g.querySelector('[data-hv2-more]');if(!b)return;
     var lim=parseInt(g.getAttribute('data-limit'),10)||3,items=g.querySelectorAll(itemSel(g)+'[data-hv2-item]'),n=items.length,open=g.classList.contains('is-open');
     if(g===holdings&&finder){
-      var term=normalizeName(finder.value),hits=0;
+      var terms=normalizeName(finder.value).split(/[\s,、;]+/).filter(Boolean),term=terms.length,hits=0;
+      if(clearSearch)clearSearch.hidden=!finder.value;
       items.forEach(function(item,index){
-        var match=normalizeName(item.dataset.name+' '+item.dataset.code).includes(term);
+        var label=normalizeName(item.dataset.name+' '+item.dataset.code);
+        var match=!term||terms.some(function(token){return label.includes(token);});
         if(match)hits++;
         item.hidden=term?!match:!open&&index>=lim;
       });
@@ -46400,7 +46410,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     _home_holdings_preview_html = (
         '<section class="hv2-sec" aria-label="首頁完整持股明細">'
         '<div class="hv2-st"><span class="hv2-h">我的持股</span><div class="hv2-seg" role="group" aria-label="持股排序"><button type="button" data-hv2-sort="weight" data-order="desc" class="is-active" aria-pressed="true">權重</button><button type="button" data-hv2-sort="pnl" aria-pressed="false">損益</button><button type="button" data-hv2-sort="name" aria-pressed="false">名稱</button></div></div>'
-        + ('<div class="hv2-finder"><input type="search" data-hold-search autocomplete="off" aria-label="搜尋我的持股" placeholder="搜尋名稱或代號"><span data-hold-count role="status"></span></div>' if _home_holding_rows else '')
+        + ('<div class="hv2-finder"><input type="search" data-hold-search autocomplete="off" aria-label="搜尋我的持股" placeholder="多檔搜尋，以空格分隔"><button type="button" data-hold-clear hidden aria-label="清除搜尋">清除</button><span data-hold-count role="status"></span></div>' if _home_holding_rows else '')
         + '<div class="hv2-th"><span>名稱</span><span>現價</span><span>今日</span><span>權重</span></div>'
         '<div class="hv2-group" data-hv2-group data-hv2-holdings data-limit="5"><div data-hv2-list data-hv2-rows>'
         + (''.join(_home_holding_rows) if _home_holding_rows else '<div class="hv2-empty">尚無持股資料。</div>')

@@ -55,6 +55,13 @@ with sync_playwright() as p:
     cards=page.locator('.hv2-hold:visible')
     search.fill('1007')
     assert cards.count()==1 and cards.first.get_attribute('data-code')=='1007'
+    clear=page.locator('[data-hold-clear]')
+    for query in ('１００７、00981a','1007 00981A','1007，00981A,1007'):
+        search.fill(query)
+        assert cards.count()==2
+    assert clear.bounding_box()['height']>=44
+    clear.tap()
+    assert cards.count()==5 and clear.is_hidden() and search.input_value()==''
     search.fill('不存在')
     assert cards.count()==0
     search.fill('')
