@@ -1626,6 +1626,46 @@ def _stockbot_start_request_timer():
         request.environ["stockbot_request_started_at"] = time.monotonic()
 
 
+def _web_session_cookie_kwargs():
+    return {"max_age": WEB_SESSION_DAYS * 86400, "path": "/", "httponly": True,
+            "samesite": "Lax", "secure": True}
+
+
+def _is_top_level_navigation():
+    mode = request.headers.get("Sec-Fetch-Mode")
+    if mode:
+        return mode == "navigate"
+    return "text/html" in (request.headers.get("Accept") or "")
+
+
+@app.before_request
+def _move_url_token_to_cookie():
+    """Old links, bookmarks and home-screen icons may still carry ?t=<session token>.
+
+    Swap it into the HttpOnly cookie once and redirect to the same page without
+    it, so the long-lived token stops showing in the address bar, history,
+    screenshots, Referer headers and access logs on every later page.
+    """
+    path = request.path or ""
+    if (request.method != "GET" or "t" not in request.args
+            or not (path == "/" or path.startswith("/web"))
+            or path == "/web/login" or path.startswith("/web/api")
+            or request.args.get("fragment") == "1"
+            or not _is_top_level_navigation()):
+        return None
+    from urllib.parse import urlencode as _urlencode
+    token = str(request.args.get("t") or "").strip()
+    kept = [(k, v) for k, v in request.args.items(multi=True)
+            if k not in ("t", "auth_recover")]
+    target = path + ("?" + _urlencode(kept) if kept else "")
+    response = redirect(target, code=302)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if token and resolve_web_token(token):
+        response.set_cookie("stockbot_token", token, **_web_session_cookie_kwargs())
+    return response
+
+
 @app.after_request
 def _disable_web_page_cache(response):
     """禁用動態 HTML 快取，並輸出總耗時供 Render 日誌與瀏覽器診斷。"""
@@ -1764,13 +1804,10 @@ def public_product_landing():
 @app.route("/", methods=["GET"])
 def home():
     # 已登入者直接回到個人首頁；未登入者才進入 Google 註冊／登入入口。
-    # t 參數需保留給無法穩定使用 Cookie 的 LINE WebView。
+    # 登入狀態只放在 HttpOnly cookie，不再把權杖帶進網址。
     uid = current_web_user()
     if uid:
         target = "/web/portfolio"
-        token = request.args.get("t") or request.cookies.get("stockbot_token")
-        if token:
-            target += "?t=" + quote(str(token), safe="")
     else:
         target = "/auth/choose?ui=v11-botanical-editorial"
     response = redirect(target)
@@ -1782,6 +1819,7 @@ def home():
 @app.route("/auth/logout", methods=["GET", "POST"])
 def auth_logout():
     """只清除目前瀏覽器的登入憑證，不刪除 BOT 帳號或任何投資資料。"""
+    _revoke_web_token(request.cookies.get("stockbot_token"))
     response = redirect("/auth/choose?logged_out=1", code=303 if request.method == "POST" else 302)
     response.delete_cookie("stockbot_token", path="/")
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -4519,31 +4557,46 @@ def resolve_web_token(token):
     return None
 
 
+def _revoke_web_token(token):
+    """登出時讓這個瀏覽器的權杖在資料庫失效，舊網址或外洩的權杖也無法再登入。"""
+    token = str(token or "").strip()
+    if not token:
+        return False
+    with _WEB_SESSION_CACHE_LOCK:
+        _WEB_SESSION_CACHE.pop(token, None)
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM web_sessions WHERE token = %s", (token,))
+        conn.commit()
+        cursor.close()
+        return True
+    except Exception as exc:
+        print(f"⚠️ 登出時撤銷網頁權杖失敗: {type(exc).__name__}")
+        try:
+            if conn is not None:
+                conn.rollback()
+        except Exception:
+            pass
+        return False
+    finally:
+        if conn is not None:
+            release_db_connection(conn)
+
+
 def current_web_user():
     """從網址參數或 cookie 取得目前登入者。網址參數優先，方便換裝置。"""
     return resolve_web_token(request.args.get("t") or request.cookies.get("stockbot_token"))
 
 
 def preserve_web_token(markup):
-    """LINE WebView 若不保留 cookie，仍讓同一個有效 token 跟著站內導覽走。"""
-    token = request.args.get("t") or request.cookies.get("stockbot_token")
-    if not token or not markup:
-        return markup
-    encoded = quote(str(token), safe="")
+    """Kept for callers; session tokens are no longer copied into page links.
 
-    def add_token(match):
-        prefix, href, closing = match.groups()
-        if not href.startswith("/web") or "t=" in href:
-            return match.group(0)
-        fragment = ""
-        if "#" in href:
-            href, frag = href.split("#", 1)
-            fragment = "#" + frag
-        separator = "&" if "?" in href else "?"
-        return f"{prefix}{href}{separator}t={encoded}{fragment}{closing}"
-
-    return re.sub(r'((?:href|action)=["\'])(/web[^"\']*)(["\'])',
-                  add_token, markup)
+    Links used to get ?t=<token> appended (even when the token came from the
+    HttpOnly cookie), which leaked it into URLs, history and access logs.
+    """
+    return markup
 
 
 
@@ -29311,21 +29364,22 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 
 <script>
 (function() {{
-  // LINE WebView 可能清掉 cookie；把有效網址 token 保存到同一個網域，
-  // 只有真正進入登入失效頁時才自動恢復，不干擾一般頁面。
+  // 登入權杖只放在 HttpOnly cookie。舊版曾把權杖存進 localStorage：
+  // 一律清掉；若此刻剛好是登入失效頁，就用 POST 本文（不放網址）把它換成
+  // cookie 一次，讓既有主畫面 App 不必重新登入。
   try {{
-    var query = new URLSearchParams(window.location.search);
-    var incomingToken = query.get('t');
-    if (incomingToken) localStorage.setItem('stockbot_web_token', incomingToken);
-    var loginText = (document.title + ' ' + document.body.innerText).slice(0, 600);
-    var isLoginPage = /需要登入|登入狀態已失效/.test(loginText);
     var savedToken = localStorage.getItem('stockbot_web_token');
-    var alreadyRecovered = query.get('auth_recover') === '1';
-    if (savedToken && isLoginPage && !alreadyRecovered) {{
-      window.location.replace(window.location.pathname + '?t=' + encodeURIComponent(savedToken) + '&auth_recover=1');
-      return;
+    if (savedToken) {{
+      localStorage.removeItem('stockbot_web_token');
+      var loginText = (document.title + ' ' + document.body.innerText).slice(0, 600);
+      if (/需要登入|登入狀態已失效/.test(loginText) && window.fetch) {{
+        fetch('/web/session/adopt', {{method: 'POST', credentials: 'same-origin',
+          headers: {{'Content-Type': 'application/json'}},
+          body: JSON.stringify({{token: savedToken}})}})
+          .then(function(r) {{ if (r.ok) window.location.reload(); }})
+          .catch(function() {{}});
+      }}
     }}
-    if (isLoginPage && alreadyRecovered) localStorage.removeItem('stockbot_web_token');
   }} catch (authError) {{
     // localStorage 在部分私密 WebView 可能被禁止，仍由 cookie／網址 token 工作。
   }}
@@ -30966,16 +31020,31 @@ def respond_page(title, body, nav_active):
 
 @app.route("/web/login")
 def web_login():
-    """帶 ?t=權杖進來；cookie 與網址 token 同時保留，適配 LINE WebView。"""
+    """帶 ?t=權杖進來：換成 HttpOnly cookie 後導向不含權杖的乾淨網址。"""
     token = request.args.get("t", "")
     uid = resolve_web_token(token)
     if not uid:
         return render_page("需要登入", NEED_LOGIN_HTML), 401
-    safe_token = quote(token, safe="")
-    resp = make_response(redirect(f"/web/portfolio?t={safe_token}"))
-    resp.set_cookie("stockbot_token", token,
-                    max_age=WEB_SESSION_DAYS * 86400,
-                    path="/", httponly=True, samesite="None", secure=True)
+    resp = make_response(redirect("/web/portfolio"))
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.set_cookie("stockbot_token", token, **_web_session_cookie_kwargs())
+    return resp
+
+
+@app.route("/web/session/adopt", methods=["POST"])
+def web_session_adopt():
+    """一次性遷移：舊版存在 localStorage 的權杖以 POST 本文換成 HttpOnly cookie。"""
+    origin = request.headers.get("Origin")
+    if origin and origin.rstrip("/") != request.host_url.rstrip("/"):
+        abort(403)
+    payload = request.get_json(silent=True) or {}
+    token = str(payload.get("token") or "").strip()
+    if not token or len(token) > 256 or not resolve_web_token(token):
+        return make_response("", 401)
+    resp = make_response("", 204)
+    resp.headers["Cache-Control"] = "no-store"
+    resp.set_cookie("stockbot_token", token, **_web_session_cookie_kwargs())
     return resp
 
 
@@ -32900,9 +32969,7 @@ def web_admin_maintenance_api():
 @web_login_required
 def web_home(uid):
     # 網頁預設入口固定進入「今日」；沒有持股時，今日頁仍會提供新增持股入口。
-    token = request.args.get("t")
-    suffix = f"?t={quote(token, safe='')}" if token else ""
-    return redirect(f"/web/portfolio{suffix}")
+    return redirect("/web/portfolio")
 
 
 @app.route("/web/notifications")
@@ -33527,9 +33594,7 @@ def web_positions(uid):
         if action == "save_cash":
             _, msg, _ = save_portfolio_cash(uid, request.form.get("portfolio_cash"))
             if not msg:
-                token = request.args.get("t")
-                token_query = "&t=" + quote(token, safe="") if token else ""
-                return redirect("/web/positions?cash_saved=1" + token_query + "#position-cash", 303)
+                return redirect("/web/positions?cash_saved=1#position-cash", 303)
         elif action == "save_target_weights":
             # Targets are personal preferences only; never modify position/trade tables.
             current_codes = {str(x.get("code") or "").strip()
@@ -40951,8 +41016,7 @@ def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, s
 def web_settings(uid):
     # 帳號與使用說明；已移除目前沒有實際用途的提醒門檻。
     msg = ""
-    _bind_token = request.args.get("t") or request.cookies.get("stockbot_token")
-    google_bind_href = "/auth/google?mode=bind" + ("&t=" + quote(str(_bind_token), safe="") if _bind_token else "")
+    google_bind_href = "/auth/google?mode=bind"
     if request.method == "POST":
         if not valid_web_csrf():
             return respond_page("設定", '<div class="msg">安全驗證已過期，請重新整理後再送出。</div>', "settings")
@@ -41107,9 +41171,6 @@ def web_market(uid):
         for key, label in (("day", "日線"), ("week", "週線"), ("year", "年線")))
     if not code:
         market_add_action = "/web/market/watchlist"
-        _market_auth_token = request.args.get("t") or request.cookies.get("stockbot_token")
-        if _market_auth_token:
-            market_add_action += "?t=" + quote(str(_market_auth_token), safe="")
         board_quotes = {}
         if tracked:
             try:
@@ -41610,9 +41671,6 @@ def web_market(uid):
         _period_urls = {}
         for _key in ("day", "week", "year"):
             _period_url = "/web/market?code=" + quote(code) + "&period=" + _key
-            _period_token = request.args.get("t") or request.cookies.get("stockbot_token")
-            if _period_token:
-                _period_url += "&t=" + quote(str(_period_token), safe="")
             _period_urls[_key] = _period_url
         market_period_script = '<script>(function(config){' + r'''
 (function(){
@@ -41725,11 +41783,7 @@ def web_market_add_watchlist(uid):
     if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or ""):
         return redirect("/web/market")
     add_watchlist_db(uid, code)
-    target = "/web/market"
-    token = request.args.get("t") or request.cookies.get("stockbot_token")
-    if token:
-        target += "?t=" + quote(str(token), safe="")
-    return redirect(target)
+    return redirect("/web/market")
 
 
 @app.route("/web/market/drawings", methods=["GET", "POST"])
@@ -42073,11 +42127,7 @@ def web_chips(uid):
         # 工作台的「籌碼」內容，避免 fetch 跟著 redirect 後拿到整份 HTML。
         if wants_fragment():
             return preserve_web_token(inject_csrf_inputs(render_workbench_body("籌碼")))
-        token = str(request.args.get("t") or "").strip()
-        target = "/web/workbench?tab=籌碼"
-        if token:
-            target += "&t=" + quote(token, safe="")
-        return redirect(target)
+        return redirect("/web/workbench?tab=籌碼")
     if not wants_fragment():
         return render_loading_shell(
             "籌碼超人", "screener",
@@ -55087,11 +55137,7 @@ def web_workbench_review(uid):
 def web_screener(uid):
     mode = request.args.get("mode", "blackhorse")
     if mode == "review" and request.args.get("legacy") != "1":
-        token = str(request.args.get("t") or "").strip()
-        target = "/web/workbench?tab=成效"
-        if token:
-            target += "&t=" + quote(token, safe="")
-        return redirect(target)
+        return redirect("/web/workbench?tab=成效")
     detail_request = request.args.get("detail") == "1"
     if mode == "turning":
         if not wants_fragment():
