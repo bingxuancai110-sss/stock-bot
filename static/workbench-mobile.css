@@ -1142,3 +1142,66 @@
   :root[data-ui-theme=night] #stockbot-workbench :is(.wb-signal,.wb-industry,.wb-tabs button,#wb-count,#wb-count *,.wb-score-block,.wb-score-block *,.wb-row-wrap summary small) {color:var(--wb-secondary)!important;-webkit-text-fill-color:#bfd2df!important}
   :root[data-ui-theme=night] #stockbot-workbench :is(.wb-table,.wb-tabs button) {background:transparent!important}
 }
+
+/* Keep the asset switch accessible while each workspace owns its own controls. */
+@layer screener {
+  #stockbot-workbench.wb-lab-active :is(.wb-tools,.wb-mobile-sort,.wb-meta,.wb-table,.wb-tabs,.wb-filter-panel,.wb-intro)[hidden] {display:none!important}
+  #stockbot-workbench .wb-lab-hero {
+    display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;
+    padding:0!important;background:none!important;box-shadow:none!important;border:0!important;margin:0 0 12px!important
+  }
+  #stockbot-workbench .wb-lab-hero h3 {margin:0!important;font-size:19px!important}
+  #stockbot-workbench #wb-lab-refresh {width:auto!important;min-height:44px!important;padding:0 14px!important;border:1px solid var(--wb-border)!important;background:var(--wb-paper)!important;color:var(--wb-blue)!important;border-radius:12px!important}
+  #stockbot-workbench .wb-lab-nav {gap:9px!important;margin:0 0 16px!important}
+  #stockbot-workbench .wb-lab-strategy {
+    display:flex!important;flex-direction:column!important;align-items:start!important;text-align:left!important;
+    gap:6px!important;padding:13px!important;margin:0!important;border-radius:16px!important;
+    background:var(--wb-paper)!important;border:1px solid var(--wb-border)!important;color:var(--wb-text)!important
+  }
+  #stockbot-workbench .wb-lab-strategy strong {font-size:15px!important}
+  #stockbot-workbench .wb-lab-strategy small {font-size:12px!important;line-height:1.5!important;color:var(--wb-secondary)!important}
+  #stockbot-workbench .wb-lab-strategy em {font:600 11px/1.6 system-ui!important;margin-top:auto!important;padding:1px 8px!important;background:var(--wb-tint)!important;border-radius:7px!important}
+  #stockbot-workbench .wb-lab-strategy.active {background:linear-gradient(125deg,#123652,#215c80)!important;box-shadow:0 5px 12px #16375522!important;border-color:transparent!important}
+  #stockbot-workbench .wb-lab-strategy.active :is(strong,small,em) {color:#fff!important;-webkit-text-fill-color:currentColor!important}
+  #stockbot-workbench .wb-lab-strategy.active em {background:#ffffff24!important}
+  #stockbot-workbench :is(.wb-lab-card) {
+    background:var(--wb-paper)!important;color:var(--wb-text)!important;border:1px solid var(--wb-border)!important;
+    border-radius:17px!important;box-shadow:0 3px 12px #102d4810!important;padding:14px!important
+  }
+  #stockbot-workbench #wb-asset-tabs {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  #stockbot-workbench .wb-lab-section-head {display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;gap:8px!important;padding-inline:0!important}
+  #stockbot-workbench .wb-lab-count {flex:none!important;white-space:nowrap!important;background:var(--wb-tint)!important}
+  :root[data-ui-theme=night] #stockbot-workbench :is(.wb-lab-pick,.wb-lab-metric,.wb-lab-note,.wb-lab-category,.wb-lab-table th,#wb-lab-refresh) {background:#203649!important;color:#dcecff!important;border-color:#345064!important}
+  :root[data-ui-theme=night] #stockbot-workbench :is(.wb-lab-pick,.wb-lab-metric,.wb-lab-category) :is(b,strong,small,span:not(.wb-up,.wb-down)) {color:#dcecff!important;-webkit-text-fill-color:currentColor!important}
+  #wb-drawer {
+    --sheet:var(--ui-surface,#fff);--sheet-text:var(--ui-ink,#152f43);--sheet-note:#516a80;
+    --sheet-edge:var(--ui-line,#dce6ef);--sheet-tint:color-mix(in srgb,var(--sheet),#579aca 9%);
+    background:var(--sheet)!important;color:var(--sheet-text)!important;font-variant-numeric:tabular-nums
+  }
+  #wb-drawer .wb-drawer-actions {min-height:0!important;padding-block:6px!important;background:var(--sheet)!important;border-color:var(--sheet-edge)!important}
+  #wb-drawer .wb-drawer-actions button {margin:0!important;min-height:44px!important;color:var(--sheet-text)!important}
+  #wb-detail .wb-d-hero-premium {
+    background:url("today-contours.svg") right bottom/auto 90% no-repeat,linear-gradient(120deg,#102d49,#18597a)!important;
+    padding:17px!important;border-radius:19px!important;border:0!important;box-shadow:0 5px 16px #1637551c!important
+  }
+  #wb-detail .wb-d-hero-premium :is(h3,b,.wb-d-price,.wb-d-label,.wb-d-score) {color:white!important;-webkit-text-fill-color:currentColor!important}
+  #wb-detail .wb-d-hero-premium :is(small,p,.wb-d-hero-meta,.wb-d-score span) {color:#d0e5f5!important;-webkit-text-fill-color:currentColor!important;font-size:12px!important}
+  #wb-detail .wb-d-hero-premium .wb-d-score {padding:9px 11px!important;border-radius:14px!important;background:#ffffff12!important;border:1px solid #ffffff38!important}
+  #wb-detail .wb-d-price .wb-up {color:#ffa7ad!important;-webkit-text-fill-color:currentColor!important}
+  #wb-detail .wb-d-price .wb-down {color:#72e8c2!important;-webkit-text-fill-color:currentColor!important}
+  #wb-detail .wb-d-section {background:var(--sheet)!important;border:1px solid var(--sheet-edge)!important;border-radius:16px!important;padding:14px!important}
+  #wb-detail :is(.wb-d-section h4,.wb-analysis h4,.wb-analysis-heading) {color:var(--sheet-text)!important;font-weight:700!important}
+  #wb-detail :is(.wb-d-empty-mini,.wb-analysis-tabs) {background:var(--sheet-tint)!important;color:var(--sheet-note)!important;border:0!important;border-radius:12px!important}
+  #wb-detail .wb-analysis-tabs {padding:4px!important}
+  #wb-detail .wb-analysis-tabs button {margin:0!important;border:0!important;background:transparent!important;color:var(--sheet-note)!important;border-radius:10px!important;min-height:44px!important}
+  #wb-detail .wb-analysis-tabs [aria-selected=true] {background:#214e70!important;color:#fff!important;box-shadow:0 2px 5px #0d294724!important}
+  :root[data-ui-theme=night] #wb-drawer {--sheet:#162635;--sheet-edge:#30485c;--sheet-text:#ebf5ff;--sheet-note:#b8ccdd}
+  :root[data-ui-theme=night] #wb-drawer :is(#wb-detail,.wb-d-container,.wb-analysis,.wb-analysis-block,.wb-analysis-empty,.wb-d-section-head,.wb-d-note) {background:var(--sheet)!important;color:var(--sheet-text)!important}
+  :root[data-ui-theme=night] #stockbot-workbench :is(.wb-lab-card h4,.wb-lab-hero h3,.wb-lab-strategy:not(.active) strong,.wb-lab-muted,.wb-lab-count,.wb-lab-strategy:not(.active) em) {color:var(--wb-text)!important}
+  @media(prefers-reduced-motion:no-preference) {
+    #wb-detail [role=tabpanel]:not([hidden]), #stockbot-workbench :is(.wb-lab-picks-card,.wb-lab-nav) {animation:wb-row-appear .24s ease-out}
+    #stockbot-workbench :is(.wb-lab-strategy,.wb-lab-pick) {transition:transform .17s ease,box-shadow .2s ease!important}
+    #stockbot-workbench :is(.wb-lab-strategy,.wb-lab-pick):active {transform:scale(.985)}
+  }
+  @media(prefers-reduced-motion:reduce) {#wb-drawer {transition:none!important}}
+}
