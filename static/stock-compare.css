@@ -1,0 +1,87 @@
+@layer compare {
+  body#stockbot-app .app-bottom-nav a[data-app-nav-key=compare] span {font-size:clamp(9px,2.5vw,12px)!important;white-space:nowrap!important}
+  #stock-compare {
+    --paper:var(--ui-surface,#fff);--ink:var(--ui-ink,#162f46);--muted:#516780;--edge:var(--ui-line,#d9e3ef);
+    --line0:#2367c6;--line1:#b56509;--line2:#8657bf;--line3:#008588;--tint:color-mix(in srgb,var(--paper),#498ccb 9%);
+    --up:#c83445;--down:#00775c;max-width:820px;margin:auto;display:grid;gap:14px;grid-template-columns:minmax(0,1fr);
+    color:var(--ink);font-variant-numeric:tabular-nums;padding-bottom:32px;
+  }
+  :root[data-ui-theme=night] #stock-compare {--paper:#172939;--ink:#edf5ff;--muted:#b7cbdf;--edge:#344e62;--line0:#73baff;--line1:#ffc169;--line2:#c79aff;--line3:#5bd3d1;--up:#ff8593;--down:#5dd9ae}
+  #stock-compare * {box-sizing:border-box;min-width:0}
+  #stock-compare :is(h2,h3,p,button,input) {margin:0!important;line-height:1.4!important}
+  #stock-compare :is(h2,h3) {font-size:18px!important;color:var(--ink)!important;font-weight:750!important}
+  #stock-compare :is(button,summary) {cursor:pointer;min-height:44px!important}
+  #stock-compare button {border:0!important;border-radius:11px!important;background:transparent!important;padding:0 10px!important;font-size:14px!important;color:var(--muted)!important;box-shadow:none!important}
+  #stock-compare :is(button,input,a,b,strong,small) {-webkit-text-fill-color:currentColor!important}
+  #stock-compare :is(.pair-form,.pair-info,.pair-card,.pair-quote) {padding:15px!important;border-radius:18px!important;border:1px solid var(--edge)!important;background:var(--paper)!important;box-shadow:0 4px 16px #1234560a!important;margin:0!important}
+  #stock-compare .pair-form {display:grid!important;gap:10px!important;padding-top:6px!important}
+  #stock-compare .pair-top {display:flex;justify-content:space-between;align-items:center;gap:6px}
+  #stock-compare :is(.pair-fields,.pair-quotes) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #stock-compare .pair-slot {display:flex;align-items:center;gap:6px;padding-left:11px!important;border:1px solid var(--edge);border-radius:12px;background:var(--tint)}
+  #stock-compare .pair-slot:focus-within {box-shadow:0 0 0 2px var(--series)}
+  #stock-compare :is(.pair-slot,.pair-key,.pair-quote) i {display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--series);margin-right:5px!important}
+  #stock-compare .pair-slot input {flex:1;width:100%!important;min-width:0!important;min-height:46px!important;border:0!important;padding:0!important;font-size:16px!important;background:transparent!important;color:var(--ink)!important;box-shadow:none!important;outline:0!important}
+  #stock-compare .pair-slot button {flex:0 0 44px;font-size:20px!important}
+  #stock-compare .pair-slot input:placeholder-shown+button {visibility:hidden}
+  #stock-compare .pair-quick {display:flex;gap:6px;overflow:auto;scrollbar-width:none}
+  #stock-compare .pair-quick button {flex:none;white-space:nowrap;border:1px solid var(--edge)!important}
+  #stock-compare button[aria-pressed=true] {color:#fff!important;background:#214e70!important}
+  #stock-compare .pair-go {background:url(today-contours.svg) right center/auto 180% no-repeat,linear-gradient(115deg,#112e48,#1c5c80)!important;color:#fff!important;font-weight:700!important;font-size:16px!important;min-height:48px!important}
+  #stock-compare .pair-msg {color:var(--up)!important;font-size:14px!important}
+  #stock-compare .pair-msg:empty,#stock-compare [hidden],#stock-compare.pair-editing > :not(form) {display:none!important}
+  #stock-compare .pair-info {font-size:14px;color:var(--muted);line-height:1.8}
+  #stock-compare .pair-quote {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;text-decoration:none!important;color:var(--ink)!important;gap:4px;padding:12px!important}
+  #stock-compare .pair-quote span {flex-basis:100%;font-size:14px;font-weight:650}
+  #stock-compare .pair-quote b {font-size:clamp(17px,4.8vw,22px)!important}
+  #stock-compare .pair-quote strong {font-size:13px!important}
+  #stock-compare :is(small,.pair-dates,.pair-label,details) {font-size:12px!important;line-height:1.6;color:var(--muted)!important}
+  #stock-compare .rise {color:var(--up)!important}
+  #stock-compare .fall {color:var(--down)!important}
+  #stock-compare .pair-tabs {display:flex;background:var(--tint);border-radius:11px}
+  #stock-compare .pair-tabs button {padding-inline:8px!important;font-size:13px!important;min-width:44px}
+  #stock-compare .pair-dates {margin:12px 0!important}
+  #stock-compare svg {display:block;width:100%;max-height:320px}
+  #stock-compare svg text {fill:var(--muted);font:11px system-ui}
+  #stock-compare .pair-key {display:grid;grid-template-columns:minmax(0,1fr) 23% 24%;text-align:right;gap:4px;align-items:center;padding:10px 0!important;font-size:14px;border-bottom:1px solid var(--edge)}
+  #stock-compare .pair-key span:first-child {text-align:left}
+  #stock-compare .pair-gap {margin-top:12px!important;padding:12px!important;border-radius:11px;background:var(--tint);font-size:14px}
+  #stock-compare summary {align-content:center;font-size:14px}
+  #stock-compare .pair-axis {display:flex;justify-content:space-between;font-size:12px;margin-top:12px!important}
+  #stock-compare .pair-flow {display:grid;grid-template-columns:26% 1fr 27%;align-items:center;gap:8px;padding:10px 0!important;font-size:14px}
+  #stock-compare .pair-flow b {text-align:right;overflow-wrap:anywhere}
+  #stock-compare .pair-flow div {height:20px;position:relative;background:linear-gradient(90deg,transparent 49.5%,var(--edge) 49.5% 50.5%,transparent 50.5%)}
+  #stock-compare .pair-flow i {position:absolute;top:4px;height:12px;background:currentColor;left:50%;transform-origin:left;border-radius:3px}
+  #stock-compare .pair-flow i.fall {right:50%;left:auto;transform-origin:right}
+  #stock-compare .cmp-wrap {overflow:auto;margin:12px 0!important}
+  #stock-compare table.cmp {width:100%;border-spacing:0;border-collapse:separate;background:var(--paper)!important}
+  #stock-compare .cmp :is(th,td) {padding:11px 8px!important;color:var(--ink)!important;background:var(--paper)!important;font-size:13px!important;white-space:nowrap!important;text-align:right;border-bottom:1px solid var(--edge)!important}
+  #stock-compare .cmp th.rk {position:sticky;left:0;z-index:1;text-align:left;box-shadow:1px 0 var(--edge)}
+  #stock-compare .cmp td.best {background:var(--tint)!important;color:var(--line0)!important;font-weight:750!important}
+  #stock-compare button[aria-pressed=true] small {color:#d6ebff!important}
+  #stock-compare .pair-top h3 {opacity:1!important;transform:none!important}
+  #stock-compare .pair-key span:first-child {overflow-wrap:anywhere}
+  #stock-compare .pair-quick {padding-bottom:3px!important}
+  #stock-compare .pair-info p {margin-top:6px!important;line-height:1.75!important}
+  #stock-compare .pair-quote span {overflow-wrap:anywhere}
+  #stock-compare .cmp .code {color:var(--muted)!important}
+  #stock-compare .pair-slot input::placeholder {color:var(--muted)!important;opacity:.9}
+  #stock-compare .pair-go {display:flex!important;align-items:center;justify-content:center;gap:10px}
+  #stock-compare .pair-go::after {content:'→';font-size:20px}
+  body#stockbot-app[data-app-view=compare] .app-bottom-nav [data-etf-nav-group=main] a span {white-space:nowrap!important;font-size:clamp(9px,2.5vw,11px)!important}
+  @media(max-width:365px){
+    #stock-compare .pair-slot {gap:2px!important;padding-left:6px!important}
+    #stock-compare .pair-slot i {margin:0!important;width:6px;height:6px}
+    #stock-compare .pair-slot input::placeholder {font-size:13px}
+    #stock-compare .pair-key {font-size:12px;grid-template-columns:1fr 24% 24%}
+    #stock-compare .pair-tabs button {padding:0 5px!important;font-size:12px!important}
+  }
+  @media(min-width:650px){#stock-compare :is(.pair-quotes,.pair-fields){grid-template-columns:repeat(4,minmax(0,1fr))}}
+  @media(prefers-reduced-motion:no-preference){
+    #stock-compare .pair-line {animation:pairTrace .62s ease-out}
+    #stock-compare .pair-flow i {animation:pairGrow .46s ease-out}
+    #stock-compare :is(button,.pair-quote) {transition:transform .18s,background-color .18s!important}
+    #stock-compare :is(button,.pair-quote):active {transform:scale(.97)}
+  }
+  @keyframes pairTrace {from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}
+  @keyframes pairGrow {from{transform:scaleX(0)}}
+}
