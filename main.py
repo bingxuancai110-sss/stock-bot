@@ -15336,7 +15336,7 @@ def render_chips_web_body(result):
 <div class="callout">認養需至少 6／10 天持續同向；單日爆量隔天就跑的不算。法人買不代表便宜，法人賣不代表公司變壞。以上為公開資料整理，不構成投資建議。</div>'''
 
 
-def get_cumulative_net_buy_for_codes(codes, days=10):
+def get_cumulative_net_buy_for_codes(codes, days=10, *, breakdown=False):
     """查指定股票近 N 個交易日的累計買超與買超天數。回傳 {code: (累計張數, 買超天數)}。"""
     codes = [str(c).strip() for c in codes]
     if not codes:
@@ -15344,6 +15344,12 @@ def get_cumulative_net_buy_for_codes(codes, days=10):
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
+        extra = """
+            , COUNT(h.total_net_lots), MIN(h.trade_date), MAX(h.trade_date),
+              COUNT(h.foreign_net_lots), SUM(h.foreign_net_lots),
+              COUNT(h.trust_net_lots), SUM(h.trust_net_lots),
+              COUNT(h.dealer_net_lots), SUM(h.dealer_net_lots)
+        """ if breakdown else ""
         cursor.execute(
             """
             WITH recent AS (
@@ -15353,6 +15359,7 @@ def get_cumulative_net_buy_for_codes(codes, days=10):
             SELECT h.code,
                    SUM(h.total_net_lots),
                    COUNT(*) FILTER (WHERE h.total_net_lots > 0)
+            """ + extra + """
             FROM inst_history h
             JOIN recent r ON h.trade_date = r.trade_date
             WHERE h.code = ANY(%s)
@@ -15362,6 +15369,8 @@ def get_cumulative_net_buy_for_codes(codes, days=10):
         )
         rows = cursor.fetchall()
         cursor.close()
+        if breakdown:
+            return {r[0]: (r[1], r[2] if r[3] else None, r[4:]) for r in rows}
         return {r[0]: (r[1] or 0, r[2] or 0) for r in rows}
     except Exception as e:
         print(f"❌ 查詢自選股累計買超失敗: {e}")
@@ -29042,8 +29051,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/ui-feedback.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-12">
-<link rel="stylesheet" href="/static/stock-compare.css?v=3">
-<script defer src="/static/stock-compare.js?v=3"></script>
+<link rel="stylesheet" href="/static/stock-compare.css?v=4">
+<script defer src="/static/stock-compare.js?v=4"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
 <script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
@@ -40802,7 +40811,7 @@ def web_compare(uid):
         ("本益比與殖利率", fetch_valuation),
         ("產業分類", get_industry_map),
         ("法人連買", lambda: get_consecutive_days_batch(codes)),
-        ("近十日籌碼", lambda: get_cumulative_net_buy_for_codes(codes, days=10)),
+        ("近十日籌碼", lambda: get_cumulative_net_buy_for_codes(codes, days=10, breakdown=True)),
     ]
 
     def build(results):
@@ -40818,7 +40827,7 @@ def web_compare(uid):
 
 def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, streaks, cum_map):
     from html import escape as esc
-    from stock_compare import context_cards, trend, flows, research_charts
+    from stock_compare import context_cards, trend, flows, research_charts, risk_lab, fund_lab, growth_lab
     items, missing = [], []
     for slot, code in enumerate(codes):
         pr = price_map.get(code)
@@ -40827,11 +40836,12 @@ def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, s
             continue
         val = valuation.get(code, {})
         rev = revenue.get(code, {})
-        cum_lots, buy_days = cum_map.get(code, (None, None))
+        cum_lots, buy_days, *detail = cum_map.get(code, (None, None))
         ind = ind_map.get(code)
         items.append({
             "code": code, "slot": slot, "buy_days": buy_days,
             "name": short_company_name(stock_display_name(code, inst, pr["name"])),
+            "detail": detail[0] if detail else None,
             "industry": industry_name(ind) if ind else "未分類",
             "close": pr["close"], "pct": pr.get("pct"),
             "pe": val.get("pe"), "pb": val.get("pb"), "yield": val.get("yield"),
@@ -40894,10 +40904,13 @@ def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, s
                    f'<span><i></i>{esc(it["name"])} <small>{it["code"]}</small></span>'
                    f'<b>{it["close"]:,.2f}</b><strong class="{tone}">{pct_text}</strong></a>')
     analytics = context_cards(items, price_map)
-    shortcuts = [("股價走勢","走勢"),("下跌","風險"),("短中期","強弱"),("區間","位置"),("走勢有","連動")] if analytics else []
-    shortcuts.extend([("法人","法人"),("估值比較","估值"),("指標","財務")])
+    risk = risk_lab(items, price_map)
+    shortcuts = [("股價走勢","走勢"),("風險與報酬","風險"),("短中期","強弱"),("區間","位置"),("走勢有","連動")] if analytics else []
+    if analytics and not risk:
+        shortcuts.pop(1)
+    shortcuts.extend([("法人","法人"),("估值比較","估值"),("營收與量能","營收"),("指標","指標")])
     links = "".join(f'<button data-jump="{target}">{label}</button>' for target,label in shortcuts)
-    return page(warning + f'<div class="pair-quotes">{quotes}</div><div class="pair-jump">{links}</div>' + trend(items, price_map) + research_charts(items, price_map) + analytics + flows(items) + f"""
+    return page(warning + f'<div class="pair-quotes">{quotes}</div><div class="pair-jump">{links}</div>' + trend(items, price_map) + risk + research_charts(items, price_map) + analytics + flows(items) + fund_lab(items) + growth_lab(items) + f"""
     <section class="pair-card"><div class="pair-top"><h3>指標對照</h3><small>左右滑動</small></div>
     <div class="cmp-wrap" tabindex="0"><table class="cmp"><thead><tr><th class="rk">指標</th>{head}</tr></thead>
     <tbody>{''.join(rows)}</tbody></table></div>

@@ -270,3 +270,119 @@ def research_charts(items, prices):
             bars.append(f'<div class="pair-metric"><span>{escape(item["name"])}</span><div>{bar}</div><b>{text}</b></div>')
         panels.append(f'<div data-chart="{key}" {"" if selected else "hidden"}>{"".join(bars)}<small>{note}</small></div>')
     return risk + f'''<section class="pair-card"><h3>估值比較</h3><div class="pair-tabs pair-pricing">{"".join(tabs)}</div>{"".join(panels)}</section>'''
+
+
+def _lab(title, sub, sections):
+    tabs, panels = [], []
+    for index, (key, label, body, note) in enumerate(sections):
+        tabs.append(f'<button type="button" data-window="{key}" aria-pressed="{str(not index).lower()}">{label}</button>')
+        panels.append(f'<div data-chart="{key}" {"" if not index else "hidden"}>{body}<small>{note}</small></div>')
+    return f'''<section class="pair-card pair-lab"><h3>{title}</h3><small>{sub}</small>
+    <div class="pair-tabs pair-pricing" role="group" aria-label="{title}">{"".join(tabs)}</div>{"".join(panels)}</section>'''
+
+
+def _signed_bars(items, values, fmt, captions=None):
+    limit = max((abs(x) for x in values if x is not None), default=0) or 1
+    bars = []
+    for j,(item,x) in enumerate(zip(items, values)):
+        label = escape(item["name"])
+        tone = "rise" if x and x>0 else "fall" if x else ""
+        value = fmt.format(x) if x is not None else "—"
+        caption = f'<small>{escape(str(captions[j]))}</small>' if captions else ''
+        width = 50*abs(x or 0)/limit
+        bars.append(f'''<div class="lab-bar"><span>{label}{caption}</span>
+        <div><i class="{tone}" style="width:{width:.3f}%"></i></div><b class="{tone}">{value}</b></div>''')
+    return "".join(bars)
+
+
+def fund_lab(items):
+    sections = []
+    for j,(key,label) in enumerate([("foreign","外資"),("trust","投信"),("dealer","自營商")]):
+        values, captions = [], []
+        for item in items:
+            info = item.get("detail")
+            count, net = info[2+2*j:4+2*j] if info else (0,None)
+            values.append(net if count else None)
+            captions.append(f"已收錄 {count} 日" if count else "未取得")
+        sections.append((key,label,_signed_bars(items,values,"{:+,}",captions),
+                         "紅色向右為買超，綠色向左為賣超。按有資料的天數加總，天數不同時請留意。"))
+    dates = [str(it["detail"][1]) for it in items if it.get("detail") and it["detail"][1]]
+    end = f"截至 {max(dates)} · " if dates else ""
+    return _lab("三大法人拆解",end+"近 10 個交易日 · 淨買賣張數",sections)
+
+
+def growth_lab(items):
+    sections = []
+    for key,label,note in [
+        ("yoy","單月年增","和去年同月比，減少季節性影響。"),
+        ("mom","單月月增","和上個月比，反映短期變化。"),
+        ("cum_yoy","累計年增","今年截至公布月份的累計營收，和去年同期比較。")]:
+        values = [it.get(key) for it in items]
+        periods = [it.get("period") or "月份未提供" for it in items]
+        sections.append((key,label,_signed_bars(items,values,"{:+.1f}%",periods),note+" 各股依最新公布月份列示。"))
+    values = [(float(it["vol_ratio"])-1)*100 if it.get("vol_ratio") is not None else None for it in items]
+    sections.append(("activity","量能",_signed_bars(items,values,"{:+.1f}%"),
+                     "相對 20 日均量的增減幅度。+50% 代表成交量是均量的 1.5 倍，盤中尚未累計全日。"))
+    return _lab("營收與量能","切換比較基準 · 中線為 0%",sections)
+
+
+def risk_lab(items, prices):
+    data = common_prices(items,prices)[-21:]
+    if len(data)<3:
+        return ""
+    stats = []
+    for i,item in enumerate(items):
+        prices_i = [row[i] for _,row in data]
+        moves = [100*(b/a-1) for a,b in zip(prices_i,prices_i[1:])]
+        gain = 100*(prices_i[-1]/prices_i[0]-1)
+        dips, high = [], 0
+        for price in prices_i:
+            high = max(high,price)
+            dips.append(100*(price/high-1))
+        ups = [m for m in moves if m>0]
+        downs = [m for m in moves if m<0]
+        stats.append((gain,stdev(moves),dips,sum(ups)/len(ups) if ups else None,
+                      sum(downs)/len(downs) if downs else None))
+    ceiling = max(.1,max(row[0] for row in stats))*1.12
+    floor = min(-.1,min(row[0] for row in stats))*1.12
+    right = max(.1,max(row[1] for row in stats))*1.12
+    depth = max(.1,-min(min(r[2]) for r in stats))
+    def y(v):
+        return 17+128*(ceiling-v)/(ceiling-floor)
+    def frame(top,mid,low):
+        return ''.join(f'<path d="M51 {yy}H320" stroke="var(--edge)"/><text x="45" y="{yy+4}" text-anchor="end">{v:.1f}%</text>'
+                       for yy,v in [(17,top),(81,mid),(145,low)])
+    scatter = [frame(ceiling,(ceiling+floor)/2,floor),f'<path d="M51 {y(0)}H320" stroke="var(--muted)" opacity=".65"/>']
+    curves = [frame(0,-depth/2,-depth)]
+    legend, draw, swings = [], [], []
+    length = max(abs(x) for row in stats for x in (row[3] or 0,row[4] or 0)) or 1
+    for it,(gain,vol,dips,up,down) in zip(items,stats):
+        c = f'var(--line{it["slot"]})'
+        name = escape(it["name"])
+        x = 51+269*vol/right
+        scatter.append(f'<circle cx="{x:.2f}" cy="{y(gain):.2f}" r="7" fill="{c}" fill-opacity=".78" stroke="var(--paper)" stroke-width="2"/>')
+        pts = " ".join(f"{51+269*j/(len(dips)-1):.2f},{17-128*d/depth:.2f}" for j,d in enumerate(dips))
+        curves.append(f'<polyline class="pair-line" fill="none" stroke="{c}" stroke-width="2.2" stroke-linejoin="round" pathLength="1" points="{pts}"/>')
+        start = f'<div class="pair-key" style="--series:{c}"><span><i></i>{name}</span>'
+        legend.append(start+f'<b class="{"rise" if gain>0 else "fall" if gain<0 else ""}">{gain:+.2f}%</b><span>{vol:.2f}%</span></div>')
+        draw.append(start+f'<b>{min(dips):.2f}%</b><span>{dips[-1]:.2f}%</span></div>')
+        plus = f"{up:+.2f}%" if up is not None else "—"
+        minus = f"{down:+.2f}%" if down is not None else "—"
+        swings.append(f'''<div class="lab-swing"><b>{name}</b>
+        <div class="lab-wings"><span class="fall">{minus}</span><div>
+        <i class="fall" style="width:{50*abs(down or 0)/length:.2f}%"></i>
+        <i class="rise" style="width:{50*(up or 0)/length:.2f}%"></i></div><span class="rise">{plus}</span></div></div>''')
+    def chart(title,marks,left,mid,end,cols,rows):
+        return f'''<svg viewBox="0 0 336 174" role="img" aria-label="{title}">{"".join(marks)}
+        <text x="51" y="166">{left}</text><text x="186" y="166" text-anchor="middle">{mid}</text>
+        <text x="320" y="166" text-anchor="end">{end}</text></svg>
+        <div class="pair-key pair-label"><span>個股</span><span>{cols[0]}</span><span>{cols[1]}</span></div>{"".join(rows)}'''
+    panels = []
+    if len(data)>=11:
+        panels.append(("map","風險報酬",chart("區間漲跌與日波動",scatter,"0%","日波動 →",f"{right:.2f}%",("漲跌","日波動"),legend),
+                       "越高代表區間漲幅越大，越右代表日波動越大。位置相近的圓點可能重疊，可對照下方數字。"))
+    panels.extend([("dip","回撤走勢",chart("距當時高點的跌幅",curves,data[0][0][5:],"",data[-1][0][5:],("最深","目前"),draw),
+                    "每個點都和當時為止的區間最高價相比。線回到 0% 代表重返高點或創新高。"),
+                   ("swings","漲跌力道",'<div class="pair-axis"><span class="fall">平均跌幅</span><span class="rise">平均漲幅</span></div>'+"".join(swings),
+                    "只計算上漲日或下跌日的平均幅度。平盤不計，沒有該方向的樣本顯示 —。")])
+    return _lab("風險與報酬",f"{data[0][0]} 至 {data[-1][0]} · {len(data)-1} 次共同報價變化",panels)
