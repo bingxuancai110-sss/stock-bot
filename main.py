@@ -29055,9 +29055,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-12">
 <link rel="stylesheet" href="/static/stock-compare.css?v=7">
 <script defer src="/static/stock-compare.js?v=7"></script>
-<link rel="stylesheet" href="/static/app-experience.css?v=20261206-5">
+<link rel="stylesheet" href="/static/app-experience.css?v=sections-1217">
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
-<script defer src="/static/app-experience.js?v=etf-mode-reports-2"></script>
+<script defer src="/static/app-experience.js?v=sections-1217"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=6">
 <script defer src="/static/active-etf-nav.js?v=8"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=5">
