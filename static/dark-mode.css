@@ -1,0 +1,93 @@
+/* ==========================================================================
+   Dark-mode repairs for components that still hard-code light colors.
+   Everything here reads design tokens from design-tokens.css; when a component
+   is migrated to tokens at its source, delete its line here.
+   Scope: :root[data-color-mode="dark"] only — light mode is untouched.
+   ========================================================================== */
+
+/* Raised surfaces that were #FFF / near-white. */
+:root[data-color-mode="dark"] body#stockbot-app :is(
+  .today-target-difference,
+  .redesigned-stepper,
+  .position-factor-loading,
+  .watch-dashboard-intro,
+  .us-source,
+  .loading-content > .msg
+) {
+  background: var(--sb-color-surface) !important;
+  border-color: var(--sb-color-line) !important;
+  color: var(--sb-color-ink) !important;
+}
+
+/* Inset / secondary surfaces (soft tints, inactive segments, chips). */
+:root[data-color-mode="dark"] body#stockbot-app #stockbot-shell #app-page-content :is(
+  .sellpanel,
+  .target-allocation-total,
+  .target-step,
+  button.del,
+  .us-periods,
+  .us-signal-distance,
+  .us-alert-badge,
+  .us-section-head .us-legend-button,
+  .notice-home-link,
+  .im-local-kinds a,
+  .watch-dashboard-form,
+  .settings-panel a[href*="/auth/google"]
+) {
+  background: var(--sb-color-surface-2) !important;
+  border-color: var(--sb-color-line) !important;
+  color: var(--sb-color-ink) !important;
+}
+
+/* Selected segment in a segmented control: raised surface + accent text,
+   instead of a white pill. */
+:root[data-color-mode="dark"] body#stockbot-app #stockbot-shell #app-page-content :is(
+  .im-local-kinds a[aria-current],
+  .im-local-kinds a.on,
+  .notice-center-tabs a[data-notice-tab][aria-current=page]
+) {
+  background: var(--sb-color-accent-soft) !important;
+  border-color: var(--sb-color-accent) !important;
+  color: var(--sb-color-accent) !important;
+  -webkit-text-fill-color: var(--sb-color-accent) !important;
+}
+
+/* Text that was dark-on-light and became dark-on-dark. */
+:root[data-color-mode="dark"] body#stockbot-app :is(
+  .hv2-sync b,
+  .total-sub,
+  .redesigned-target-value,
+  .today-target-bar-label b,
+  #today-target-sum,
+  .position-card-price b:not(.up, .down),
+  .us-alert-value,
+  .notice-home-link b,
+  .watch-dashboard-intro p,
+  .im-local-kinds strong,
+  .loading-content > .msg
+) {
+  color: var(--sb-color-ink) !important;
+  -webkit-text-fill-color: var(--sb-color-ink) !important;
+}
+:root[data-color-mode="dark"] body#stockbot-app #app-page-content .empty a {
+  color: var(--sb-color-accent) !important;
+}
+
+/* Status chips keep their meaning with a dark-safe tint. */
+:root[data-color-mode="dark"] body#stockbot-app .today-target-status.is-pending {
+  background: var(--sb-color-warn-soft) !important;
+  color: var(--sb-color-warn) !important;
+}
+
+:root[data-color-mode="dark"] body#stockbot-app .settings-logout-panel a {
+  background: var(--sb-color-up-soft) !important;
+  border-color: color-mix(in srgb, var(--sb-color-up) 35%, var(--sb-color-line)) !important;
+  color: var(--sb-color-up) !important;
+}
+
+/* Workbench asset switch sits on a dark hero gradient: in dark mode the
+   selected pill becomes a translucent lift instead of a white block. */
+:root[data-color-mode="dark"] #stockbot-workbench {
+  --wb-asset-on-bg: rgba(255, 255, 255, .16);
+  --wb-asset-on-ink: #FFFFFF;
+}

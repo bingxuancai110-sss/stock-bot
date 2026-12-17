@@ -2831,18 +2831,68 @@ init_db()
 
 
 WEB_UI_THEMES = {
-    "mist": {"label": "霧藍灰", "description": "清爽穩定，延續目前的深藍主視覺。", "page": "#F1F4F7", "surface": "#FFFFFF", "soft": "#E9EEF2", "ink": "#243647", "muted": "#708092", "line": "#DCE3E9", "brand": "#244D68", "hero": "#244D68"},
-    "warm": {"label": "暖白青綠", "description": "偏暖的底色搭配沉穩青綠。", "page": "#F5F3EE", "surface": "#FFFEFB", "soft": "#EBF1EC", "ink": "#2C3935", "muted": "#78827C", "line": "#E4E1D9", "brand": "#315F56", "hero": "#315F56"},
-    "stone": {"label": "淺石墨藍", "description": "低彩度灰藍，俐落、安靜。", "page": "#EFF1F3", "surface": "#FFFFFF", "soft": "#E8EAED", "ink": "#29333D", "muted": "#737C86", "line": "#DDE1E5", "brand": "#354B60", "hero": "#354B60"},
-    "night": {"label": "夜間深色", "description": "深藍黑底與柔和淺字，夜間瀏覽更舒適。", "page": "#101821", "surface": "#182430", "soft": "#223340", "ink": "#E9F0F4", "muted": "#A6B5C0", "line": "#344653", "brand": "#78B5D0", "hero": "#21485D"},
-    "forest": {"label": "森林綠", "description": "柔和灰綠底搭配森林綠，安定自然。", "page": "#EEF2EB", "surface": "#FBFCF8", "soft": "#E2EADE", "ink": "#26382D", "muted": "#687A6D", "line": "#D6DFD3", "brand": "#315F46", "hero": "#315F46"},
-    "sand": {"label": "暖沙金", "description": "奶油暖白與焦糖棕，溫潤而沉穩。", "page": "#F4EFE5", "surface": "#FFFDF8", "soft": "#EBE2D2", "ink": "#3D352A", "muted": "#817361", "line": "#E3D8C6", "brand": "#80613B", "hero": "#735633"},
-    "mono": {"label": "極簡黑白", "description": "黑白灰低干擾配色，聚焦資訊與數字。", "page": "#F1F1F1", "surface": "#FFFFFF", "soft": "#E7E7E7", "ink": "#222222", "muted": "#676767", "line": "#D5D5D5", "brand": "#292929", "hero": "#292929"},
-    "ocean": {"label": "海洋藍", "description": "深海藍綠與清透底色，冷靜俐落。", "page": "#EDF4F6", "surface": "#FBFEFF", "soft": "#DFEBEF", "ink": "#20343D", "muted": "#63777F", "line": "#D2E0E4", "brand": "#17677A", "hero": "#165166"},
-    "plum": {"label": "葡萄紫", "description": "低彩灰紫調，優雅沉靜且有辨識度。", "page": "#F1EFF5", "surface": "#FDFCFF", "soft": "#E7E2EE", "ink": "#302C39", "muted": "#777184", "line": "#DDD8E6", "brand": "#65517C", "hero": "#544267"},
-    "coral": {"label": "日落珊瑚", "description": "暖陶土主色帶來柔和明亮的活力。", "page": "#FBF0EB", "surface": "#FFFDFA", "soft": "#F2E1D9", "ink": "#3E302C", "muted": "#826F69", "line": "#EAD7CF", "brand": "#B95843", "hero": "#8B4639"},
-    "mint": {"label": "薄荷青", "description": "淡薄荷底與青瓷色，清新舒適。", "page": "#EDF4F1", "surface": "#FBFEFA", "soft": "#E0ECE7", "ink": "#233833", "muted": "#657A73", "line": "#D2E0D9", "brand": "#32756A", "hero": "#265F57"},
+    "mist": {"label": "霧藍灰", "description": "清爽穩定，延續目前的深藍主視覺。", "page": "#F1F4F7", "surface": "#FFFFFF", "soft": "#E9EEF2", "ink": "#243647", "muted": "#708092", "line": "#DCE3E9", "brand": "#244D68", "hero": "#244D68", "ink_soft": "#586B7D", "sep": "#E8EDF1", "hero_soft": "#356B86"},
+    "warm": {"label": "暖白青綠", "description": "偏暖的底色搭配沉穩青綠。", "page": "#F5F3EE", "surface": "#FFFEFB", "soft": "#EBF1EC", "ink": "#2C3935", "muted": "#78827C", "line": "#E4E1D9", "brand": "#315F56", "hero": "#315F56", "ink_soft": "#59665F", "sep": "#EAE8E1", "hero_soft": "#4E8877"},
+    "stone": {"label": "淺石墨藍", "description": "低彩度灰藍，俐落、安靜。", "page": "#EFF1F3", "surface": "#FFFFFF", "soft": "#E8EAED", "ink": "#29333D", "muted": "#737C86", "line": "#DDE1E5", "brand": "#354B60", "hero": "#354B60", "ink_soft": "#58616B", "sep": "#E7E9EC", "hero_soft": "#687E92"},
+    "night": {"label": "夜間深色", "description": "深藍黑底與柔和淺字，夜間瀏覽更舒適。", "page": "#101821", "surface": "#182430", "soft": "#223340", "ink": "#E9F0F4", "muted": "#A6B5C0", "line": "#344653", "brand": "#78B5D0", "hero": "#21485D", "ink_soft": "#C0CDD5", "sep": "#465965", "hero_soft": "#456B7D"},
+    "forest": {"label": "森林綠", "description": "柔和灰綠底搭配森林綠，安定自然。", "page": "#EEF2EB", "surface": "#FBFCF8", "soft": "#E2EADE", "ink": "#26382D", "muted": "#687A6D", "line": "#D6DFD3", "brand": "#315F46", "hero": "#315F46", "ink_soft": "#526257", "sep": "#E3E9E0", "hero_soft": "#4E7960"},
+    "sand": {"label": "暖沙金", "description": "奶油暖白與焦糖棕，溫潤而沉穩。", "page": "#F4EFE5", "surface": "#FFFDF8", "soft": "#EBE2D2", "ink": "#3D352A", "muted": "#817361", "line": "#E3D8C6", "brand": "#80613B", "hero": "#735633", "ink_soft": "#615646", "sep": "#ECE4D7", "hero_soft": "#967B57"},
+    "mono": {"label": "極簡黑白", "description": "黑白灰低干擾配色，聚焦資訊與數字。", "page": "#F1F1F1", "surface": "#FFFFFF", "soft": "#E7E7E7", "ink": "#222222", "muted": "#676767", "line": "#D5D5D5", "brand": "#292929", "hero": "#292929", "ink_soft": "#4D4D4D", "sep": "#E6E6E6", "hero_soft": "#555555"},
+    "ocean": {"label": "海洋藍", "description": "深海藍綠與清透底色，冷靜俐落。", "page": "#EDF4F6", "surface": "#FBFEFF", "soft": "#DFEBEF", "ink": "#20343D", "muted": "#63777F", "line": "#D2E0E4", "brand": "#17677A", "hero": "#165166", "ink_soft": "#4D626A", "sep": "#E3ECEF", "hero_soft": "#39778A"},
+    "plum": {"label": "葡萄紫", "description": "低彩灰紫調，優雅沉靜且有辨識度。", "page": "#F1EFF5", "surface": "#FDFCFF", "soft": "#E7E2EE", "ink": "#302C39", "muted": "#777184", "line": "#DDD8E6", "brand": "#65517C", "hero": "#544267", "ink_soft": "#595364", "sep": "#EAE7EF", "hero_soft": "#7A6990"},
+    "coral": {"label": "日落珊瑚", "description": "暖陶土主色帶來柔和明亮的活力。", "page": "#FBF0EB", "surface": "#FFFDFA", "soft": "#F2E1D9", "ink": "#3E302C", "muted": "#826F69", "line": "#EAD7CF", "brand": "#B95843", "hero": "#8B4639", "ink_soft": "#695751", "sep": "#F2E4DE", "hero_soft": "#B56657"},
+    "mint": {"label": "薄荷青", "description": "淡薄荷底與青瓷色，清新舒適。", "page": "#EDF4F1", "surface": "#FBFEFA", "soft": "#E0ECE7", "ink": "#233833", "muted": "#657A73", "line": "#D2E0D9", "brand": "#32756A", "hero": "#265F57", "ink_soft": "#4D625B", "sep": "#E3ECE7", "hero_soft": "#46847A"},
 }
+
+
+# Palettes that are dark by themselves always render in dark color mode.
+WEB_UI_DARK_PALETTES = {"night"}
+WEB_COLOR_MODES = {"light": "淺色", "dark": "深色", "system": "跟隨系統"}
+
+
+def build_palette_token_css(themes):
+    """Emit palette inputs (--sb-p-*) that static/design-tokens.css turns into
+    the canonical --sb-color-* tokens for light and dark mode."""
+    names = (("bg", "page"), ("surface", "surface"), ("surface-2", "soft"), ("ink", "ink"),
+             ("ink-2", "ink_soft"), ("ink-3", "muted"), ("line", "line"), ("line-soft", "sep"),
+             ("accent", "brand"), ("hero", "hero"), ("hero-2", "hero_soft"))
+    blocks = []
+    for key, theme in themes.items():
+        tokens = "".join(f"--sb-p-{token}:{theme[field]};" for token, field in names)
+        if key in WEB_UI_DARK_PALETTES:
+            # A dark palette is its own dark-mode variant: no derived colors.
+            tokens += "".join(f"--sb-d-{token}:{theme[field]};" for token, field in names)
+        blocks.append(f':root[data-ui-theme="{key}"]{{{tokens}}}')
+    return "\n".join(blocks)
+
+
+USER_UI_PALETTE_CSS = build_palette_token_css(WEB_UI_THEMES)
+
+
+COLOR_MODE_HEAD_SCRIPT = """<script>/* Resolve "follow system" before first paint; see static/settings-theme.js. */
+(function(){var d=document.documentElement,q=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)');
+function apply(){var p=d.dataset.colorPref,dark=d.dataset.uiTheme==='night'||p==='dark'||(p==='system'&&!!q&&q.matches);d.dataset.colorMode=dark?'dark':'light';}
+apply();if(q&&q.addEventListener)q.addEventListener('change',apply);window.StockBotColorMode={apply:apply};})();</script>"""
+DESIGN_TOKENS_CSS_HREF = "/static/design-tokens.css?v=20261217-1"
+
+
+def themed_standalone_page(page, uid):
+    """Give a standalone HTML template the account palette and color mode."""
+    theme = get_web_ui_theme(uid)
+    pref = web_color_mode_pref()
+    mode = "dark" if theme in WEB_UI_DARK_PALETTES or pref == "dark" else "light"
+    page = page.replace('<html lang="zh-Hant">',
+                        f'<html lang="zh-Hant" data-ui-theme="{theme}" data-color-pref="{pref}" data-color-mode="{mode}">', 1)
+    head = (COLOR_MODE_HEAD_SCRIPT + f'\n<style id="user-account-color-theme">{USER_UI_PALETTE_CSS}</style>'
+            f'\n<link rel="stylesheet" href="{DESIGN_TOKENS_CSS_HREF}">'
+            '\n<script defer src="/static/settings-theme.js?v=20261217-1"></script>')
+    return page.replace("<head>", "<head>\n" + head, 1)
+
+
+def web_color_mode_pref():
+    """Per-device display mode (light / dark / follow system), kept in a cookie."""
+    pref = (request.cookies.get("sb_color_mode") or "").strip() if has_request_context() else ""
+    return pref if pref in WEB_COLOR_MODES else "light"
 
 
 def _theme_preferences_store():
@@ -26690,106 +26740,9 @@ body #app-page-content .holding-card button:active {
 # V2 template: shared visual system and responsive shell. Feature components retain their
 # semantic classes and data/interaction behavior; this stylesheet standardizes presentation.
 USER_UI_THEME_CSS = r'''
-/* Per-account palette choice: color tokens and shared surfaces only. */
-:root[data-ui-theme="mist"] {
-  color-scheme: light;
-  --ui-page:#F1F4F7 !important; --paper:#F1F4F7 !important; --paper-2:#E9EEF2 !important;
-  --ui-surface:#FFFFFF !important; --card:#FFFFFF !important; --ui-surface-soft:#E9EEF2 !important;
-  --ui-ink:#243647 !important; --ink:#243647 !important; --ink-soft:#586B7D !important; --ink-faint:#708092 !important;
-  --ui-line:#DCE3E9 !important; --rule:#DCE3E9 !important; --sep:#E8EDF1 !important;
-  --ui-blue:#244D68 !important; --ui-blue-strong:#244D68 !important; --ui-blue-soft:#E9EEF2 !important;
-  --brass:#244D68 !important; --hero:#244D68 !important; --hero-soft:#356B86 !important;
-}
-:root[data-ui-theme="warm"] {
-  color-scheme: light;
-  --ui-page:#F5F3EE !important; --paper:#F5F3EE !important; --paper-2:#EBF1EC !important;
-  --ui-surface:#FFFEFB !important; --card:#FFFEFB !important; --ui-surface-soft:#EBF1EC !important;
-  --ui-ink:#2C3935 !important; --ink:#2C3935 !important; --ink-soft:#59665F !important; --ink-faint:#78827C !important;
-  --ui-line:#E4E1D9 !important; --rule:#E4E1D9 !important; --sep:#EAE8E1 !important;
-  --ui-blue:#315F56 !important; --ui-blue-strong:#315F56 !important; --ui-blue-soft:#EBF1EC !important;
-  --brass:#315F56 !important; --hero:#315F56 !important; --hero-soft:#4E8877 !important;
-}
-:root[data-ui-theme="stone"] {
-  color-scheme: light;
-  --ui-page:#EFF1F3 !important; --paper:#EFF1F3 !important; --paper-2:#E8EAED !important;
-  --ui-surface:#FFFFFF !important; --card:#FFFFFF !important; --ui-surface-soft:#E8EAED !important;
-  --ui-ink:#29333D !important; --ink:#29333D !important; --ink-soft:#58616B !important; --ink-faint:#737C86 !important;
-  --ui-line:#DDE1E5 !important; --rule:#DDE1E5 !important; --sep:#E7E9EC !important;
-  --ui-blue:#354B60 !important; --ui-blue-strong:#354B60 !important; --ui-blue-soft:#E8EAED !important;
-  --brass:#354B60 !important; --hero:#354B60 !important; --hero-soft:#687E92 !important;
-}
-:root[data-ui-theme="night"] {
-  color-scheme:dark;
-  --ui-page:#101821 !important; --paper:#101821 !important; --paper-2:#223340 !important;
-  --ui-surface:#182430 !important; --card:#182430 !important; --ui-surface-soft:#223340 !important;
-  --ui-ink:#E9F0F4 !important; --ink:#E9F0F4 !important; --ink-soft:#C0CDD5 !important; --ink-faint:#A6B5C0 !important;
-  --ui-line:#344653 !important; --rule:#344653 !important; --sep:#465965 !important;
-  --ui-blue:#78B5D0 !important; --ui-blue-strong:#78B5D0 !important; --ui-blue-soft:#223340 !important;
-  --brass:#78B5D0 !important; --hero:#21485D !important; --hero-soft:#456B7D !important;
-}
-:root[data-ui-theme="forest"] {
-  color-scheme:light;
-  --ui-page:#EEF2EB !important; --paper:#EEF2EB !important; --paper-2:#E2EADE !important;
-  --ui-surface:#FBFCF8 !important; --card:#FBFCF8 !important; --ui-surface-soft:#E2EADE !important;
-  --ui-ink:#26382D !important; --ink:#26382D !important; --ink-soft:#526257 !important; --ink-faint:#687A6D !important;
-  --ui-line:#D6DFD3 !important; --rule:#D6DFD3 !important; --sep:#E3E9E0 !important;
-  --ui-blue:#315F46 !important; --ui-blue-strong:#315F46 !important; --ui-blue-soft:#E2EADE !important;
-  --brass:#315F46 !important; --hero:#315F46 !important; --hero-soft:#4E7960 !important;
-}
-:root[data-ui-theme="sand"] {
-  color-scheme:light;
-  --ui-page:#F4EFE5 !important; --paper:#F4EFE5 !important; --paper-2:#EBE2D2 !important;
-  --ui-surface:#FFFDF8 !important; --card:#FFFDF8 !important; --ui-surface-soft:#EBE2D2 !important;
-  --ui-ink:#3D352A !important; --ink:#3D352A !important; --ink-soft:#615646 !important; --ink-faint:#817361 !important;
-  --ui-line:#E3D8C6 !important; --rule:#E3D8C6 !important; --sep:#ECE4D7 !important;
-  --ui-blue:#80613B !important; --ui-blue-strong:#80613B !important; --ui-blue-soft:#EBE2D2 !important;
-  --brass:#80613B !important; --hero:#735633 !important; --hero-soft:#967B57 !important;
-}
-:root[data-ui-theme="mono"] {
-  color-scheme:light;
-  --ui-page:#F1F1F1 !important; --paper:#F1F1F1 !important; --paper-2:#E7E7E7 !important;
-  --ui-surface:#FFFFFF !important; --card:#FFFFFF !important; --ui-surface-soft:#E7E7E7 !important;
-  --ui-ink:#222222 !important; --ink:#222222 !important; --ink-soft:#4D4D4D !important; --ink-faint:#676767 !important;
-  --ui-line:#D5D5D5 !important; --rule:#D5D5D5 !important; --sep:#E6E6E6 !important;
-  --ui-blue:#292929 !important; --ui-blue-strong:#292929 !important; --ui-blue-soft:#E7E7E7 !important;
-  --brass:#292929 !important; --hero:#292929 !important; --hero-soft:#555555 !important;
-}
-:root[data-ui-theme="ocean"] {
-  color-scheme:light;
-  --ui-page:#EDF4F6 !important; --paper:#EDF4F6 !important; --paper-2:#DFEBEF !important;
-  --ui-surface:#FBFEFF !important; --card:#FBFEFF !important; --ui-surface-soft:#DFEBEF !important;
-  --ui-ink:#20343D !important; --ink:#20343D !important; --ink-soft:#4D626A !important; --ink-faint:#63777F !important;
-  --ui-line:#D2E0E4 !important; --rule:#D2E0E4 !important; --sep:#E3ECEF !important;
-  --ui-blue:#17677A !important; --ui-blue-strong:#17677A !important; --ui-blue-soft:#DFEBEF !important;
-  --brass:#17677A !important; --hero:#165166 !important; --hero-soft:#39778A !important;
-}
-:root[data-ui-theme="plum"] {
-  color-scheme:light;
-  --ui-page:#F1EFF5 !important; --paper:#F1EFF5 !important; --paper-2:#E7E2EE !important;
-  --ui-surface:#FDFCFF !important; --card:#FDFCFF !important; --ui-surface-soft:#E7E2EE !important;
-  --ui-ink:#302C39 !important; --ink:#302C39 !important; --ink-soft:#595364 !important; --ink-faint:#777184 !important;
-  --ui-line:#DDD8E6 !important; --rule:#DDD8E6 !important; --sep:#EAE7EF !important;
-  --ui-blue:#65517C !important; --ui-blue-strong:#65517C !important; --ui-blue-soft:#E7E2EE !important;
-  --brass:#65517C !important; --hero:#544267 !important; --hero-soft:#7A6990 !important;
-}
-:root[data-ui-theme="coral"] {
-  color-scheme:light;
-  --ui-page:#FBF0EB !important; --paper:#FBF0EB !important; --paper-2:#F2E1D9 !important;
-  --ui-surface:#FFFDFA !important; --card:#FFFDFA !important; --ui-surface-soft:#F2E1D9 !important;
-  --ui-ink:#3E302C !important; --ink:#3E302C !important; --ink-soft:#695751 !important; --ink-faint:#826F69 !important;
-  --ui-line:#EAD7CF !important; --rule:#EAD7CF !important; --sep:#F2E4DE !important;
-  --ui-blue:#B95843 !important; --ui-blue-strong:#B95843 !important; --ui-blue-soft:#F2E1D9 !important;
-  --brass:#B95843 !important; --hero:#8B4639 !important; --hero-soft:#B56657 !important;
-}
-:root[data-ui-theme="mint"] {
-  color-scheme:light;
-  --ui-page:#EDF4F1 !important; --paper:#EDF4F1 !important; --paper-2:#E0ECE7 !important;
-  --ui-surface:#FBFEFA !important; --card:#FBFEFA !important; --ui-surface-soft:#E0ECE7 !important;
-  --ui-ink:#233833 !important; --ink:#233833 !important; --ink-soft:#4D625B !important; --ink-faint:#657A73 !important;
-  --ui-line:#D2E0D9 !important; --rule:#D2E0D9 !important; --sep:#E3ECE7 !important;
-  --ui-blue:#32756A !important; --ui-blue-strong:#32756A !important; --ui-blue-soft:#E0ECE7 !important;
-  --brass:#32756A !important; --hero:#265F57 !important; --hero-soft:#46847A !important;
-}
+/* Per-account palette surfaces. Palette tokens come from WEB_UI_THEMES via
+   build_palette_token_css(); every color here reads the shared --ui-* aliases
+   that static/design-tokens.css maps onto the canonical --sb-color-* tokens. */
 html[data-ui-theme] { min-height:100%; background:var(--ui-page) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) { background:var(--ui-page) !important; color:var(--ui-ink) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) .app-header {
@@ -27308,6 +27261,8 @@ def render_page(title, body, nav_active=None, user_name=None):
             '<div class="page-back"><a href="#" data-history-back="1" aria-label="回上一頁">‹ 上一頁</a></div>')
     header_user = current_web_user()
     page_theme = get_web_ui_theme(header_user) if header_user and title != "登入台股 BOT" else "mist"
+    color_pref = web_color_mode_pref() if title != "登入台股 BOT" else "light"
+    color_mode = "dark" if page_theme in WEB_UI_DARK_PALETTES or color_pref == "dark" else "light"
     # 右上角入口統一使用「註冊／登入 Google」文案，避免顯示「設定」。
     header_google_button = ""
     if title != "登入台股 BOT":
@@ -27514,8 +27469,9 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 '''
 
     return f"""<!DOCTYPE html>
-<html lang="zh-Hant" data-ui-theme="{page_theme}"><head>
+<html lang="zh-Hant" data-ui-theme="{page_theme}" data-color-pref="{color_pref}" data-color-mode="{color_mode}"><head>
 <meta charset="UTF-8">
+{COLOR_MODE_HEAD_SCRIPT}
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="{'#F3EEE3' if title == '登入台股 BOT' else WEB_UI_THEMES[page_theme]['page']}">
 <meta name="stockbot-ui-version" content="v2-template-refactor">
@@ -29051,31 +29007,34 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 #app-page-content .position-journal,#app-page-content .rank-chart-panel{{content-visibility:auto;contain-intrinsic-size:auto 360px}}
 @media(prefers-reduced-motion:reduce){{#app-page-content.app-page-enter :is(.daily-fast-hero,.daily-hero,.home-portfolio-card,.daily-fast-card,.portfolio-chart-card,.daily-operation-report,.position-card,.position-fast-card,.holding-card,.rank-situation,.rank-spotlight,.rank-card,.wb-row,.wb-row-wrap,.more-group,.trade-row,.watchlist-row),#app-page-content.app-page-enter .market-chart-card,.market-page-enter .market-chart-card,.market-chart-card.is-fullscreen,.app-bottom-nav a.on{{animation:none!important;transition:none!important;transform:none!important}}}}
 </style>
-<style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
+<style id="user-account-color-theme">{USER_UI_PALETTE_CSS}
+{USER_UI_THEME_CSS}</style>
+<link rel="stylesheet" href="{DESIGN_TOKENS_CSS_HREF}">
 <link rel="stylesheet" href="/static/ui-feedback.css?v=active-etf-1">
 <link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
-<link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-12">
-<link rel="stylesheet" href="/static/stock-compare.css?v=7">
+<link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-13">
+<link rel="stylesheet" href="/static/stock-compare.css?v=8">
 <script defer src="/static/stock-compare.js?v=7"></script>
-<link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
+<link rel="stylesheet" href="/static/app-experience.css?v=menu-1217d">
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
 <script defer src="/static/app-experience.js?v=menu-1217c"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=6">
 <script defer src="/static/active-etf-nav.js?v=8"></script>
-<link rel="stylesheet" href="/static/shadow-fund.css?v=5">
+<link rel="stylesheet" href="/static/shadow-fund.css?v=6">
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-visual-35">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-visual-36">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=6"></script>
 <script defer src="/static/active-etf-dashboard.js?v=13"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
-<link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=find-1217">
+<link rel="stylesheet" href="/static/app-polish.css?v=20261217-1">
+<link rel="stylesheet" href="/static/today.css?v=find-1217b">
+<link rel="stylesheet" href="/static/dark-mode.css?v=20261217-1">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
-<script defer src="/static/settings-theme.js?v=20261122-1"></script>
+<script defer src="/static/settings-theme.js?v=20261217-1"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261204-2"></script>
 <script defer src="/static/fugle-live.js?v=20261126-1"></script>
@@ -33480,7 +33439,7 @@ def web_positions(uid):
         if succeeded is None:
             succeeded = str(message or "").lstrip().startswith("✅")
         body = (
-            '<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-3">'
+            '<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-4">'
             f'<section class="p2-trade-result {"waiting" if pending else "success" if succeeded else "error"}" role="status">'
             f'<span class="p2-result-mark" aria-hidden="true">{"…" if pending else "✓" if succeeded else "!"}</span>'
             f'<h2>{"結果待確認" if pending else "記帳完成" if succeeded else "操作未完成"}</h2>'
@@ -34175,7 +34134,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     _p2_history_html = "".join(_p2_history_rows) or '<li class="p2-empty">目前沒有可辨識的已出清持股紀錄。</li>'
 
     body = f"""
-<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-3">
+<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-4">
 <div id="portfolio-v2">
 {holding_card_css}
 {f'<div class="msg">{msg}</div>' if msg else ''}
@@ -40937,6 +40896,10 @@ def web_settings(uid):
             msg = "此頁目前沒有可儲存的欄位。"
 
     selected_theme = get_web_ui_theme(uid)
+    selected_mode = web_color_mode_pref()
+    mode_options_html = "".join(
+        f'<label class="settings-mode-option"><input type="radio" name="color_mode" value="{key}"{" checked" if key == selected_mode else ""}><span>{label}</span></label>'
+        for key, label in WEB_COLOR_MODES.items())
     theme_options_html = "".join(
         f'''<label class="settings-theme-option">
           <input type="radio" name="ui_theme" data-theme-color="{theme['page']}" value="{key}"{' checked' if key == selected_theme else ''}>
@@ -40976,6 +40939,13 @@ def web_settings(uid):
 .settings-theme-swatches i{{flex:1;border-right:1px solid rgba(40,50,60,.08)}}
 .settings-theme-option-card>b{{display:block;font-size:12px;color:var(--ink)}}
 .settings-theme-option-card>small{{display:block;margin-top:4px;color:var(--ink-soft);font-size:10px;line-height:1.5}}
+.settings-mode-switch{{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:12px 0 18px;padding:4px;border:1px solid var(--sb-color-line);border-radius:var(--sb-radius-md);background:var(--sb-color-surface-2)}}
+.settings-mode-option{{position:relative;display:block;cursor:pointer}}
+.settings-mode-option>input{{position:absolute;opacity:0;pointer-events:none}}
+.settings-mode-option>span{{display:grid;place-items:center;min-height:40px;border-radius:var(--sb-radius-sm);font-size:13px;font-weight:800;color:var(--sb-color-ink-2)}}
+.settings-mode-option>input:checked+span{{background:var(--sb-color-surface);color:var(--sb-color-ink);box-shadow:var(--sb-shadow-sm)}}
+.settings-mode-option>input:focus-visible+span{{outline:2px solid var(--sb-color-focus);outline-offset:1px}}
+.settings-panel .settings-theme-heading{{margin-top:4px}}
 .settings-theme-save{{display:block;width:100%;margin-top:12px;padding:11px;border:0;border-radius:9px;background:var(--brass);color:#fff;font-weight:850;cursor:pointer}}
 @media(max-width:480px){{.settings-theme-grid{{grid-template-columns:1fr}}.settings-theme-option-card{{display:grid;grid-template-columns:68px 1fr;column-gap:10px;align-items:center}}.settings-theme-swatches{{grid-row:span 2;margin:0;height:42px;flex-direction:column}}.settings-theme-option-card>small{{margin-top:1px}}}}
 </style>
@@ -40983,7 +40953,10 @@ def web_settings(uid):
   {f'<div class="msg">{html.escape(msg)}</div>' if msg else ''}
   <section class="settings-panel" id="appearance">
     <div class="settings-panel-kicker">個人化外觀</div>
-    <h2>網站配色</h2>
+    <h2>顯示模式</h2>
+    <p>深色模式會依你選的配色自動調出對應的深色版本；「跟隨系統」會隨手機或電腦的深淺設定切換。此設定只存在這台裝置。</p>
+    <div class="settings-mode-switch" role="radiogroup" aria-label="顯示模式" data-settings-color-mode>{mode_options_html}</div>
+    <h2 class="settings-theme-heading">網站配色</h2>
     <p>選擇你喜歡的色調，套用到網站各頁。這項偏好會跟著你的帳號保存。</p>
     <form method="post" action="/web/settings#appearance" data-settings-theme-form>{csrf_hidden_input()}<input type="hidden" name="action" value="save_ui_theme">
       <div class="settings-theme-grid">{theme_options_html}</div>
@@ -43383,7 +43356,7 @@ def web_active_etf(uid):
             return render_loading_shell(title, "active_etf", ["正在讀取影子基金帳本…"], staged=False)
         model, options, span = _shadow_lab_payload()
         # The previous tab may still be using an older shell after deployment.
-        body = '<link rel="stylesheet" href="/static/shadow-fund.css?v=5">' + render_lab(
+        body = '<link rel="stylesheet" href="/static/shadow-fund.css?v=6">' + render_lab(
             model, **options, span=span, names=_etf_lookup_names() if options["fund"] else {})
         response = make_response(respond_page(title, body, "active_etf"))
         response.headers["Cache-Control"] = "private, no-store"
@@ -44184,6 +44157,7 @@ def web_trim_planner(uid):
             page = source.read()
         payload = json.dumps(bootstrap, ensure_ascii=False, separators=(",", ":"))
         payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+        page = themed_standalone_page(page, uid)
         page = page.replace("__BOT_BOOTSTRAP_JSON__", payload)
         page = page.replace("__BOT_PORTFOLIO_VALUE__", str(round(total)))
         page = page.replace("__BOT_RELATIVE_TREND_PANEL__", trend_panel)

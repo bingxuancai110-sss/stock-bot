@@ -18,6 +18,7 @@ THEMES = ast.literal_eval(re.search(r'(?ms)^WEB_UI_THEMES = (\{.*?^\})', SOURCE)
 def actual_settings(uid='fixture-user', theme='mist'):
     ns = dict(request=request, html=html, quote=quote, make_response=make_response,
         WEB_UI_THEMES=THEMES, get_web_ui_theme=lambda uid:theme,
+        WEB_COLOR_MODES={'light':'淺色','dark':'深色','system':'跟隨系統'}, web_color_mode_pref=lambda:'light',
         is_admin=lambda uid:False, valid_web_csrf=lambda:True,
         save_web_ui_theme=lambda uid,value:True,
         csrf_hidden_input=lambda:'<input type="hidden" name="csrf_token" value="fixture-csrf">',
@@ -115,14 +116,33 @@ def test_effective_default_only_when_database_read_succeeds_without_profile():
     assert ThemeStore(lambda:conn,lambda c:None,THEMES).read('owner') == 'mist'
 
 
+def generated_palette_css():
+    ns = {}
+    for name in ('WEB_UI_DARK_PALETTES', 'build_palette_token_css'):
+        node = next(n for n in ast.parse(SOURCE).body
+                    if getattr(n, 'name', None) == name
+                    or any(getattr(t, 'id', None) == name for t in getattr(n, 'targets', [])))
+        exec(compile(ast.Module(body=[node], type_ignores=[]), name, 'exec'), ns)
+    return ns['build_palette_token_css'](THEMES)
+
+
+def test_dark_palette_supplies_exact_dark_tokens_and_light_ones_derive():
+    css = generated_palette_css()
+    night = next(line for line in css.splitlines() if 'data-ui-theme="night"' in line)
+    mist = next(line for line in css.splitlines() if 'data-ui-theme="mist"' in line)
+    assert '--sb-d-bg:#101821' in night and '--sb-p-accent:#78B5D0' in night
+    assert '--sb-d-' not in mist and '--sb-p-bg:#F1F4F7' in mist
+
+
 def test_all_theme_catalog_entries_have_account_palette_css():
     assert len(THEMES) == 11
     for key, theme in THEMES.items():
         assert theme['label'] and theme['description']
         for color_key in ('page', 'surface', 'soft', 'ink', 'muted', 'line', 'brand', 'hero'):
             assert re.fullmatch(r'#[0-9A-Fa-f]{6}', theme[color_key])
-        if key not in {'mist', 'warm', 'stone'}:
-            assert f':root[data-ui-theme="{key}"]' in SOURCE
+    palette_css = generated_palette_css()
+    for key in THEMES:
+        assert f':root[data-ui-theme="{key}"]' in palette_css
     assert 'repeat(auto-fit,minmax(180px,1fr))' in SOURCE
 
 

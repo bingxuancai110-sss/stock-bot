@@ -144,15 +144,15 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
 #home-analysis .home-target-collapse>summary {display:flex!important;align-items:center!important;gap:8px!important;background:var(--day-soft)!important;padding:12px 30px 12px 12px!important}
 #home-analysis .totals {gap:6px!important}
 #home-analysis .total-value {overflow-wrap:anywhere!important}
-:root[data-ui-theme="night"] body[data-app-view="portfolio"] {--day-muted:#b4c7d7;--day-ink:#e9f0f4;--day-edge:#344653;--day-paper:#182430}
-:root[data-ui-theme="night"] body[data-app-view="portfolio"] :is(.app-header,.app-header::before,.app-header::after,.app-bottom-nav .bottom-inner,#hv2 .hv2-sec:has(>.hv2-cmp),#home-analysis .totals,#hv2 .hv2-journal-wrap .position-journal-row) {background:var(--day-paper)!important;border-color:var(--day-edge)!important}
-:root[data-ui-theme="night"] body[data-app-view="portfolio"] :is(.app-header h1,.app-bottom-nav .bottom-inner a,#hv2 .hv2-h,#hv2 h3,#hv2 .hv2-row-main b,#hv2 .hv2-hold-name b,#hv2 .hv2-c,#hv2 .hv2-facts b,#hv2 .hv2-chart-detail,#home-analysis h2,#home-analysis summary b,#home-analysis .total-value,#home-analysis .portfolio-trend-stat strong:is(.port,.market)) {color:var(--day-ink)!important}
-:root[data-ui-theme="night"] body[data-app-view="portfolio"] :is(.dateline,#hv2 .home-market-stamp,#hv2 .home-impact-number small,#hv2 .hv2-row-main small,#hv2 .hv2-sub,#home-analysis .total-label) {color:var(--day-muted)!important}
-:root[data-ui-theme="night"] #hv2 .home-market-details.is-pending .home-market-status {color:#ffcd84!important}
-:root[data-ui-theme="night"] #hv2 .home-impact-card.positive {--tone:#ff8892}
-:root[data-ui-theme="night"] #hv2 .home-impact-card.negative {--tone:#65dfbf}
-:root[data-ui-theme="night"] #hv2 :is(.num,.hv2-pill,strong,.home-impact-number).up {color:#ff8892!important}
-:root[data-ui-theme="night"] #hv2 :is(.num,.hv2-pill,strong,.home-impact-number).down {color:#65dfbf!important}
+:root[data-color-mode="dark"] body[data-app-view="portfolio"] {--day-muted:#b4c7d7;--day-ink:var(--sb-color-ink);--day-edge:var(--sb-color-line);--day-paper:var(--sb-color-surface)}
+:root[data-color-mode="dark"] body[data-app-view="portfolio"] :is(.app-header,.app-header::before,.app-header::after,.app-bottom-nav .bottom-inner,#hv2 .hv2-sec:has(>.hv2-cmp),#home-analysis .totals,#hv2 .hv2-journal-wrap .position-journal-row) {background:var(--day-paper)!important;border-color:var(--day-edge)!important}
+:root[data-color-mode="dark"] body[data-app-view="portfolio"] :is(.app-header h1,.app-bottom-nav .bottom-inner a,#hv2 .hv2-h,#hv2 h3,#hv2 .hv2-row-main b,#hv2 .hv2-hold-name b,#hv2 .hv2-c,#hv2 .hv2-facts b,#hv2 .hv2-chart-detail,#home-analysis h2,#home-analysis summary b,#home-analysis .total-value,#home-analysis .portfolio-trend-stat strong:is(.port,.market)) {color:var(--day-ink)!important}
+:root[data-color-mode="dark"] body[data-app-view="portfolio"] :is(.dateline,#hv2 .home-market-stamp,#hv2 .home-impact-number small,#hv2 .hv2-row-main small,#hv2 .hv2-sub,#home-analysis .total-label) {color:var(--day-muted)!important}
+:root[data-color-mode="dark"] #hv2 .home-market-details.is-pending .home-market-status {color:#ffcd84!important}
+:root[data-color-mode="dark"] #hv2 .home-impact-card.positive {--tone:#ff8892}
+:root[data-color-mode="dark"] #hv2 .home-impact-card.negative {--tone:#65dfbf}
+:root[data-color-mode="dark"] #hv2 :is(.num,.hv2-pill,strong,.home-impact-number).up {color:#ff8892!important}
+:root[data-color-mode="dark"] #hv2 :is(.num,.hv2-pill,strong,.home-impact-number).down {color:#65dfbf!important}
 }
 
 @layer today {
@@ -161,8 +161,8 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 [data-impact-split] span{font-size:11px;color:var(--day-muted)}
   #hv2 [data-side=positive]{color:#c63449!important}
   #hv2 [data-side=negative]{color:#00775f!important}
-  :root[data-ui-theme="night"] #hv2 [data-side=positive]{color:#ff8892!important}
-  :root[data-ui-theme="night"] #hv2 [data-side=negative]{color:#65dfbf!important}
+  :root[data-color-mode="dark"] #hv2 [data-side=positive]{color:#ff8892!important}
+  :root[data-color-mode="dark"] #hv2 [data-side=negative]{color:#65dfbf!important}
   #hv2 [data-impact-split]>i{display:block;height:8px;border-radius:8px;background:#00876d;overflow:hidden}
   #hv2 [data-impact-split]>i>i{display:block;background:#d83b45;width:var(--share);height:100%}
   #hv2 [data-impact-card][aria-disabled=false]{cursor:pointer;position:relative}
@@ -199,5 +199,5 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .hv2-finder [data-hold-clear][hidden]{display:none!important}
   #hv2 .hv2-finder [data-hold-clear]:not([hidden]){display:grid!important;place-items:center;min-height:44px!important;width:44px!important;flex:none;padding:0!important;margin:0!important;background:transparent!important;border:none!important;box-shadow:none!important;color:var(--day-ink)!important;font-size:13px!important}
   #hv2 .hv2-finder input::placeholder{color:var(--day-muted)!important;opacity:1!important}
-  :root[data-ui-theme="night"] #hv2 :is(.hv2-more,.hv2-hold-name small,.hv2-sum){color:#b6d3eb!important;-webkit-text-fill-color:#b6d3eb!important}
+  :root[data-color-mode="dark"] #hv2 :is(.hv2-more,.hv2-hold-name small,.hv2-sum){color:#b6d3eb!important;-webkit-text-fill-color:#b6d3eb!important}
 }
