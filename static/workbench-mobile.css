@@ -1119,7 +1119,7 @@
     #stockbot-workbench .wb-mobile-sort>span {font-size:12px!important;color:var(--wb-secondary)!important}
     #stockbot-workbench .wb-row.wb-rich-row {grid-template-columns:minmax(0,1fr) minmax(70px,24%) 54px!important;gap:5px 10px!important;padding:13px!important}
     #stockbot-workbench .wb-row .wb-score-block {align-self:start!important;align-items:center!important;justify-self:stretch!important}
-    body[data-app-view=screener] .app-bottom-nav [data-etf-nav-group=main] a span {white-space:nowrap!important;font-size:clamp(9px,2.5vw,11px)!important}
+    body[data-app-view=screener] .app-bottom-nav [data-etf-nav-group=main] a span {white-space:nowrap!important;font-size:12px!important}
   }
   :root[data-ui-theme=night] #stockbot-workbench {--wb-secondary:#b7cada;--wb-blue:#90c9f8;--wb-positive:#ff909c;--wb-negative:#67dbb9}
   :root[data-ui-theme=night] body[data-app-view=screener] :is(.app-header,.app-header::before,.app-header::after,.bottom-inner) {background:#182430!important}
