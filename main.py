@@ -1642,15 +1642,115 @@ def _redirect_to_canonical_host():
         return None
     from flask import redirect as _redirect
     query = request.query_string.decode("utf-8", "ignore")
-    # The login cookie belongs to the old host. Carry it once so the new host
-    # swaps it into its own HttpOnly cookie and strips it from the address.
+    local_target = request.path + ("?" + query if query else "")
+    target = _CANONICAL_BASE_URL + local_target
+    # The login cookie belongs to the old host. Instead of putting the long-lived
+    # token in the address (where access logs and history would keep it), hand the
+    # new host a one-time code that expires in 60 seconds; it issues its own cookie.
     token = request.cookies.get("stockbot_token")
     if (token and "t" not in request.args and request.method == "GET"
             and (request.path == "/" or request.path.startswith("/web"))):
-        query = (query + "&" if query else "") + urlencode({"t": token})
-    response = _redirect(_CANONICAL_BASE_URL + request.path + ("?" + query if query else ""), 308)
+        user_id = resolve_web_token(token)
+        code = _create_web_login_handoff(user_id) if user_id else None
+        if code:
+            target = (_CANONICAL_BASE_URL + "/web/session/handoff?"
+                      + urlencode({"code": code, "next": local_target}))
+    response = _redirect(target, 308)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+_WEB_LOGIN_HANDOFF_SECONDS = 60
+
+
+def _web_login_handoff_hash(code):
+    return hashlib.sha256(str(code).encode("utf-8")).hexdigest()
+
+
+def _create_web_login_handoff(user_id):
+    """Store a one-time code (hashed) that the new host can trade for a session."""
+    user_id = str(user_id or "").strip()
+    if not user_id:
+        return None
+    code = secrets.token_urlsafe(24)
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO web_login_handoffs (code_hash, user_id, expires_at) "
+            "VALUES (%s, %s, NOW() + make_interval(secs => %s))",
+            (_web_login_handoff_hash(code), user_id, _WEB_LOGIN_HANDOFF_SECONDS),
+        )
+        conn.commit()
+        cursor.close()
+        return code
+    except Exception as exc:
+        print(f"⚠️ 建立換網址登入轉換碼失敗: {type(exc).__name__}", flush=True)
+        try:
+            if conn is not None:
+                conn.rollback()
+        except Exception:
+            pass
+        return None
+    finally:
+        if conn is not None:
+            release_db_connection(conn)
+
+
+def _consume_web_login_handoff(code):
+    """Use a handoff code once; return its user_id, or None if unknown/used/expired."""
+    code = str(code or "").strip()
+    if not code or len(code) > 128:
+        return None
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "DELETE FROM web_login_handoffs WHERE code_hash = %s AND expires_at > NOW() "
+            "RETURNING user_id",
+            (_web_login_handoff_hash(code),),
+        )
+        row = cursor.fetchone()
+        conn.commit()
+        cursor.close()
+        return str(row[0]) if row and row[0] else None
+    except Exception as exc:
+        print(f"⚠️ 使用換網址登入轉換碼失敗: {type(exc).__name__}", flush=True)
+        try:
+            if conn is not None:
+                conn.rollback()
+        except Exception:
+            pass
+        return None
+    finally:
+        if conn is not None:
+            release_db_connection(conn)
+
+
+def _safe_local_next(value):
+    """Only same-site paths such as /web/positions?x=1; never //host or full URLs."""
+    value = str(value or "").strip()
+    if (not value.startswith("/") or value.startswith("//") or "\\" in value
+            or any(ord(ch) < 32 for ch in value)):
+        return "/web/portfolio"
+    return value
+
+
+@app.route("/web/session/handoff", methods=["GET"])
+def web_session_handoff():
+    """New host: trade the one-time code from the old host for this host's cookie."""
+    from flask import redirect as _redirect
+    response = _redirect(_safe_local_next(request.args.get("next")), 302)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    user_id = _consume_web_login_handoff(request.args.get("code"))
+    if user_id:
+        token = create_web_token(user_id)
+        if token:
+            response.set_cookie("stockbot_token", token, **_web_session_cookie_kwargs())
     return response
 
 
@@ -2463,6 +2563,15 @@ def init_db():
                 token TEXT PRIMARY KEY,
                 user_id TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT NOW(),
+                expires_at TIMESTAMP NOT NULL
+            )
+        ''')
+        # 搬到新網址時，舊網址發一次性轉換碼（只存雜湊、60 秒、用一次就失效），
+        # 新網址用它換發自己的登入 cookie，長期權杖不必出現在網址上。
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS web_login_handoffs (
+                code_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
                 expires_at TIMESTAMP NOT NULL
             )
         ''')
@@ -4479,6 +4588,62 @@ def safe_html_text(value):
     return html.escape(str(value or ""), quote=True)
 
 
+_WEB_TOKEN_HASH_PREFIX = "h:"
+
+
+def _web_token_key(token):
+    """資料庫只存權杖的 SHA-256；資料庫或備份外洩時，拿到的值無法直接登入。"""
+    return _WEB_TOKEN_HASH_PREFIX + hashlib.sha256(str(token).encode("utf-8")).hexdigest()
+
+
+def _web_token_lookup_keys(token):
+    """查詢用的鍵：雜湊值，加上尚未轉換的舊明文列。
+
+    權杖由 token_urlsafe 產生，不會含「:」。含「:」的輸入不拿去比對明文欄位，
+    否則拿到資料庫雜湊值的人可以直接把雜湊值當權杖用。"""
+    token = str(token or "").strip()
+    if not token:
+        return ()
+    if ":" in token:
+        return (_web_token_key(token),)
+    return (_web_token_key(token), token)
+
+
+def _hash_legacy_web_sessions():
+    """把舊的明文權杖列一次轉成雜湊；重複執行沒有影響。"""
+    if not os.environ.get("DATABASE_URL"):
+        return 0
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            UPDATE web_sessions
+            SET token = %s || encode(sha256(convert_to(token, 'UTF8')), 'hex')
+            WHERE token NOT LIKE %s
+            """,
+            (_WEB_TOKEN_HASH_PREFIX, _WEB_TOKEN_HASH_PREFIX + "%"),
+        )
+        converted = cursor.rowcount
+        conn.commit()
+        cursor.close()
+        if converted:
+            print(f"🔐 已把 {converted} 筆網頁登入權杖改存雜湊", flush=True)
+        return converted
+    except Exception as exc:
+        print(f"⚠️ 網頁登入權杖改存雜湊失敗: {type(exc).__name__}", flush=True)
+        try:
+            if conn is not None:
+                conn.rollback()
+        except Exception:
+            pass
+        return 0
+    finally:
+        if conn is not None:
+            release_db_connection(conn)
+
+
 def create_web_token(user_id):
     """產生一次性登入連結用的權杖。舊權杖不刪除，讓使用者可以多裝置同時登入。"""
     token = secrets.token_urlsafe(24)
@@ -4490,7 +4655,7 @@ def create_web_token(user_id):
             INSERT INTO web_sessions (token, user_id, expires_at)
             VALUES (%s, %s, NOW() + INTERVAL '%s days')
             """,
-            (token, str(user_id).strip(), WEB_SESSION_DAYS),
+            (_web_token_key(token), str(user_id).strip(), WEB_SESSION_DAYS),
         )
         conn.commit()
         cursor.close()
@@ -4518,21 +4683,37 @@ def resolve_web_token(token):
             return cached_session[1]
         if cached_session:
             _WEB_SESSION_CACHE.pop(str(token), None)
+    lookup_keys = _web_token_lookup_keys(token)
+    if not lookup_keys:
+        return None
+    token_key = lookup_keys[0]
     for attempt in range(2):
         conn = None
         try:
             conn = get_db_connection()
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT user_id, expires_at FROM web_sessions WHERE token = %s AND expires_at > NOW()",
-                (token,),
+                "SELECT token, user_id, expires_at FROM web_sessions "
+                "WHERE token = ANY(%s) AND expires_at > NOW() "
+                "ORDER BY (token = %s) DESC LIMIT 1",
+                (list(lookup_keys), token_key),
             )
             row = cursor.fetchone()
             # 有效使用者不需要重新登入：只要最近有使用網頁，就把權杖
             # 自動往後延長。這不是密碼登入，而是沿用 LINE 發出的
             # 一次性登入連結所建立的長期 session。
             if row:
-                user_id, expires_at = row
+                stored_key, user_id, expires_at = row
+                if stored_key != token_key:
+                    # 舊明文列：第一次用到時就地改存雜湊。
+                    try:
+                        cursor.execute(
+                            "UPDATE web_sessions SET token = %s WHERE token = %s",
+                            (token_key, stored_key),
+                        )
+                        conn.commit()
+                    except Exception:
+                        conn.rollback()
                 # 大多數登入權杖仍有數月效期，無須每個網頁/API 請求都再送一次 UPDATE。
                 # 只有即將進入 45 天內時才續期，節省一次遠端 DB round-trip。
                 needs_refresh = True
@@ -4550,11 +4731,11 @@ def resolve_web_token(token):
                             """
                             UPDATE web_sessions
                             SET expires_at = NOW() + INTERVAL '%s days'
-                            WHERE token = %s
+                            WHERE token = ANY(%s)
                               AND expires_at > NOW()
                               AND expires_at < NOW() + INTERVAL '45 days'
                             """,
-                            (WEB_SESSION_DAYS, token),
+                            (WEB_SESSION_DAYS, list(lookup_keys)),
                         )
                         conn.commit()
                     except Exception:
@@ -4606,7 +4787,8 @@ def _revoke_web_token(token):
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
-        cursor.execute("DELETE FROM web_sessions WHERE token = %s", (token,))
+        cursor.execute("DELETE FROM web_sessions WHERE token = ANY(%s)",
+                       (list(_web_token_lookup_keys(token)),))
         conn.commit()
         cursor.close()
         return True
@@ -22325,6 +22507,7 @@ RETENTION_DAYS = {
     "industry_momentum_history": ("snapshot_date", 1095),
     "web_sessions": ("expires_at", 0),           # 過期即可刪
     "oauth_login_states": ("expires_at", 0),      # OAuth state 短效且一次性
+    "web_login_handoffs": ("expires_at", 0),      # 換網址轉換碼，60 秒即過期
     "leaderboard_rank_snapshots": ("snapshot_date", 1095),
     "activity_log": ("occurred_at", 730),
     "line_event_dedup": ("received_at", 14),
@@ -58019,6 +58202,13 @@ if _stockbot_background_jobs_enabled():
     _tw_research_bootstrap_timer.start()
 else:
     print("⏸️ STOCKBOT_BACKGROUND_JOBS=0：這台伺服器不啟動開機背景排程", flush=True)
+
+if os.environ.get("DATABASE_URL"):
+    # 部署時新舊 process 會短暫並存；舊版只認明文權杖，等 10 分鐘舊版下線後
+    # 才把剩下的明文列一次改存雜湊（用到時也會個別轉換）。
+    _web_session_hash_timer = threading.Timer(600, _hash_legacy_web_sessions)
+    _web_session_hash_timer.daemon = True
+    _web_session_hash_timer.start()
 
 if os.environ.get("DATABASE_URL") and _stockbot_background_jobs_enabled():
     _schedule_daily_snapshot_recovery()

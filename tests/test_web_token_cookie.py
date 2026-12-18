@@ -1,4 +1,5 @@
 """Session tokens must live only in the HttpOnly cookie, never in page URLs."""
+import hashlib
 import re
 import threading
 from unittest.mock import MagicMock
@@ -23,7 +24,8 @@ def env():
     conn = MagicMock()
     ns = {
         "Flask": Flask, "request": request, "redirect": redirect, "make_response": make_response,
-        "abort": abort, "WEB_SESSION_DAYS": 180, "threading": threading,
+        "abort": abort, "WEB_SESSION_DAYS": 180, "threading": threading, "hashlib": hashlib,
+        "_WEB_TOKEN_HASH_PREFIX": "h:",
         "_WEB_SESSION_CACHE": {GOOD: (0, "u1")}, "_WEB_SESSION_CACHE_LOCK": threading.RLock(),
         "resolve_web_token": lambda token: "u1" if token == GOOD else None,
         "render_page": lambda title, body: f"<h1>{title}</h1>", "NEED_LOGIN_HTML": "",
@@ -31,7 +33,8 @@ def env():
     }
     for name in ("_web_session_cookie_kwargs", "_is_top_level_navigation",
                  "_move_url_token_to_cookie", "preserve_web_token", "web_login",
-                 "web_session_adopt", "_revoke_web_token"):
+                 "web_session_adopt", "_revoke_web_token", "_web_token_key",
+                 "_web_token_lookup_keys"):
         exec(_fn(name), ns)
     app = Flask(__name__)
     app.before_request(ns["_move_url_token_to_cookie"])
@@ -108,7 +111,8 @@ def test_logout_revokes_token_in_database(env):
     _, ns = env
     assert ns["_revoke_web_token"](GOOD) is True
     sql, params = ns["conn"].cursor.return_value.execute.call_args[0]
-    assert sql.startswith("DELETE FROM web_sessions") and params == (GOOD,)
+    assert sql.startswith("DELETE FROM web_sessions")
+    assert params == (["h:" + hashlib.sha256(GOOD.encode()).hexdigest(), GOOD],)
     assert GOOD not in ns["_WEB_SESSION_CACHE"]
     assert ns["_revoke_web_token"]("") is False
 
