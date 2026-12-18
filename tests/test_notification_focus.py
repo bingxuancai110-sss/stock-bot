@@ -73,7 +73,7 @@ def test_switches_are_drawn_so_site_styles_cannot_hide_state():
     assert "row.classList.toggle('is-on', !!el.checked)" in js
 
 
-def test_radar_batches_of_a_day_share_one_card_and_older_days_fold():
+def test_notices_are_one_line_rows_and_a_days_radar_batches_share_one():
     from datetime import datetime, timedelta, timezone
     from notification_center import render_panel
     tz = timezone(timedelta(hours=8))
@@ -85,7 +85,9 @@ def test_radar_batches_of_a_day_share_one_card_and_older_days_fold():
                                "stocks": [{"code": code, "name": "測試", "pct": 1.5, "breakout": "帶量上攻"}]})
     events = [batch("2026-12-18", 12, "2330"), batch("2026-12-18", 11, "2454"), batch("2026-12-17", 10, "2317")]
     html = render_panel("all", events, {"all": "全部", "radar": "雷達"}, [], 1, True)
-    today = html.split('<details class="notice-day">')[0]
-    assert today.count("<article") == 1 and "2 批 · 共 2 檔" in today
-    assert "12:05 · 漲跌 +1.50%" in today and "11:05" in today
-    assert '<details class="notice-day"><summary><b>2026-12-17</b><small>1 則</small>' in html
+    today, older = html.split("<h2>2026-12-17", 1)
+    # One row per notice, like a phone's notification list; details open on tap.
+    assert today.count('<article class="notice-row"') == 1 and "盤中雷達新增訊號（2 批）" in today
+    assert '<span class="nr-line">2 檔：測試、測試</span>' in today and "<time>12:05</time>" in today
+    assert "12:05 · 漲跌 +1.50%" in today and "<details><summary>" in today
+    assert older.count('<article class="notice-row"') == 1 and "notice-day" not in html
