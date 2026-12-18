@@ -99,6 +99,10 @@ _HOMEPAGE_JOURNAL_TTL = 60.0  # operation log only changes on a trade; mutations
 _WEB_FRAGMENT_CACHE = {}
 _WEB_FRAGMENT_CACHE_LOCK = threading.RLock()
 _WEB_FRAGMENT_CACHE_MAX = 96
+# 富果背景行情：每個開著的頁面每 15 秒問一次，每次 7 趟 DB（約 4 秒）。
+# 同一份行情與持股的計算結果短暫重用；持股／今日快取被清掉時一起清。
+_FUGLE_BG_VIEW_CACHE = {}
+_FUGLE_BG_VIEW_CACHE_SECONDS = 60.0
 
 # Trend chart content is identical across 今日／持股 when user, period and benchmark are identical.
 _PORTFOLIO_TREND_HTML_CACHE = {}
@@ -144,6 +148,10 @@ def _web_fragment_cache_clear(page=None, user_id=None):
                 if not isinstance(key, tuple) or not key or str(key[0]).strip() != user_id:
                     continue
             _WEB_FRAGMENT_CACHE.pop(cache_key, None)
+        if page is None or page.startswith(("positions", "portfolio")):
+            for cache_key in list(_FUGLE_BG_VIEW_CACHE):
+                if user_id is None or cache_key[0] == user_id:
+                    _FUGLE_BG_VIEW_CACHE.pop(cache_key, None)
 
 
 def _refresh_homepage_shared_data(shared_key, user_id, position_codes):
@@ -5279,6 +5287,7 @@ def web_login_required(view):
             "/web/watchlist": ("自選股", "watchlist", ["正在讀取自選股…", "正在整理行情…", "正在完成自選股頁面…"], False),
             "/web/leaderboard/history": ("排行榜歷史", "leaderboard", ["正在讀取歷史排名…", "正在整理賽季資料…"], False),
             "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股快照…", "正在整理走勢資料…"], False),
+            "/web/industry-map": ("產業地圖", "industry_map", ["正在讀取產業收盤資料…", "正在計算族群強弱…", "正在完成產業地圖…"], False),
         }
         # 選股工作台／screener 內有自己的特殊導覽與 redirect 邏輯，另外處理。
         shell_cfg = direct_shells.get(request.path)
@@ -58618,6 +58627,33 @@ def _refresh_industry_roster():
     _industry_map_store.roster_day, _industry_map_store.roster = day, roster
 
 
+_INDUSTRY_RENDER_CACHE = {}
+_INDUSTRY_RENDER_CACHE_LOCK = threading.Lock()
+_INDUSTRY_RENDER_CACHE_SECONDS = 1800.0
+_INDUSTRY_RENDER_CACHE_MAX = 24
+
+
+def _industry_render_cached(render, catalogue, days, inst, args, **kwargs):
+    """產業地圖內容與使用者無關（收藏在裝置端），資料只在收盤後變動。
+    60 天歷史在 Render 上組裝要 8～13 秒、輸出約 1.5 MB，同一份資料重算沒有意義。"""
+    key = (len(days), days[-1]["day"] if days else None, len(inst or {}),
+           len(getattr(catalogue, "groups", ()) or ()), len(getattr(catalogue, "stocks", ()) or ()),
+           tuple(sorted((k, tuple(args.getlist(k))) for k in args.keys()
+                        if k not in {"t", "fragment", "_nav", "refresh"})),
+           tuple(sorted(kwargs.items())))
+    now = time.monotonic()
+    with _INDUSTRY_RENDER_CACHE_LOCK:
+        hit = _INDUSTRY_RENDER_CACHE.get(key)
+    if hit and now - hit[0] < _INDUSTRY_RENDER_CACHE_SECONDS:
+        return hit[1]
+    body = render(catalogue, days, inst, args, **kwargs)
+    with _INDUSTRY_RENDER_CACHE_LOCK:
+        if len(_INDUSTRY_RENDER_CACHE) >= _INDUSTRY_RENDER_CACHE_MAX:
+            _INDUSTRY_RENDER_CACHE.pop(min(_INDUSTRY_RENDER_CACHE, key=lambda k: _INDUSTRY_RENDER_CACHE[k][0]))
+        _INDUSTRY_RENDER_CACHE[key] = (now, body)
+    return body
+
+
 @app.get("/web/industry-map")
 @web_login_required
 def web_industry_map(uid):
@@ -58631,8 +58667,8 @@ def web_industry_map(uid):
             published = _industry_map_store.latest_completed_day(expected)
         except Exception as exc:
             print("產業地圖存檔日期讀取暫緩：" + type(exc).__name__, flush=True)
-    response = make_response(respond_page("產業地圖", render(
-        catalogue, days, inst, request.args,
+    response = make_response(respond_page("產業地圖", _industry_render_cached(
+        render, catalogue, days, inst, request.args,
         expected=expected, published=published,
         updated=as_taiwan_datetime(updated).strftime("%m/%d %H:%M") if updated else None,
         roster_confirmed=roster_confirmed), "industry_map"))
@@ -58847,6 +58883,25 @@ def _apply_fugle_browser_quotes(uid, raw, market_raw=None, background=False):
                 market_open=_is_taiwan_intraday_window(now),note=home["quote_freshness"]["text"]))
 
 
+def _fugle_background_view(uid, rows):
+    import copy
+    import hashlib
+    import json
+    digest = hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest()
+    key = (str(uid).strip(), digest)
+    now = time.monotonic()
+    with _WEB_FRAGMENT_CACHE_LOCK:
+        hit = _FUGLE_BG_VIEW_CACHE.get(key)
+    if hit and now - hit[0] < _FUGLE_BG_VIEW_CACHE_SECONDS:
+        return copy.deepcopy(hit[1])
+    view = _apply_fugle_browser_quotes(uid, rows, background=True)
+    with _WEB_FRAGMENT_CACHE_LOCK:
+        for old in [k for k in _FUGLE_BG_VIEW_CACHE if k[0] == key[0]]:
+            _FUGLE_BG_VIEW_CACHE.pop(old, None)
+        _FUGLE_BG_VIEW_CACHE[key] = (now, copy.deepcopy(view))
+    return view
+
+
 from fugle_background import start_server_service
 _fugle_background_service = start_server_service(
     get_positions=get_positions, merge_positions=merge_positions,
@@ -58865,7 +58920,7 @@ app.register_blueprint(create_quote_lab_blueprint(
     valid_csrf=valid_web_csrf,
     apply_quotes=_apply_fugle_browser_quotes,
     background_service=_fugle_background_service,
-    apply_background=lambda uid, rows: _apply_fugle_browser_quotes(uid, rows, background=True),
+    apply_background=lambda uid, rows: _fugle_background_view(uid, rows),
 ))
 
 
