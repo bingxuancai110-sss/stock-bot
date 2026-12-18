@@ -520,10 +520,13 @@ def render_radar_day(day, events):
         items += radar_stock_items(event, f"{observed.astimezone(TAIPEI):%H:%M}" if observed else "")
     tail = (f'<details><summary>查看其餘 {len(items)-8} 檔</summary>'
             f'<ul class="notice-signal-list notice-radar-day">{"".join(items[8:])}</ul></details>') if len(items) > 8 else ""
-    notice_id = notification_id(day, "radar", events[0])
-    return (f'<article data-kind="radar" data-notice-id="{notice_id}"><div class="notice-card-meta"><b>雷達</b>'
-            f'<small>{len(events)} 批 · 共 {len(items)} 檔</small></div><h3>盤中雷達新增訊號</h3>'
-            f'<ul class="notice-signal-list notice-radar-day">{"".join(items[:8])}</ul>{tail}</article>')
+    names = list(dict(pair for event in events for pair in radar_names(event, pairs=True)).values())
+    line = f'{len(names)} 檔：' + "、".join(names[:5]) + ("…" if len(names) > 5 else "")
+    latest = _instant(events[0].get("observed_at"))
+    body = f'<ul class="notice-signal-list notice-radar-day">{"".join(items[:8])}</ul>{tail}'
+    return notice_row("radar", notification_id(day, "radar", events[0]), "雷達",
+                      f"盤中雷達新增訊號（{len(events)} 批）", line,
+                      f"{latest.astimezone(TAIPEI):%H:%M}" if latest else "", body)
 
 
 def radar_stock_items(event, at=""):
@@ -673,6 +676,31 @@ def render_leaderboard_notice(changes):
     return '<div class="notice-leaderboard-rows">' + "".join(rows) + '</div>'
 
 
+NOTICE_GLYPHS = {"radar": "雷", "blackhorse": "馬", "market": "盤", "industry_map": "產",
+                 "leaderboard": "榜", "etf_reports": "E", "etf_lookup": "E", "etf_anomaly": "E"}
+
+
+def notice_row(kind, notice_id, badge, title, line, at, body, extra=""):
+    """像手機通知列表：一則一行（圖示、標題、一句摘要、時間），點開才看完整內容。"""
+    glyph = NOTICE_GLYPHS.get(kind, "•")
+    clock = f'<time>{escape(at)}</time>' if at else ""
+    summary = f'<span class="nr-line">{escape(line)}</span>' if line else ""
+    return (f'<article class="notice-row" data-kind="{kind}" data-notice-id="{notice_id}"{extra}><details>'
+            f'<summary><span class="nr-icon" aria-hidden="true">{glyph}</span><span class="nr-main">'
+            f'<span class="notice-card-meta"><b>{escape(badge)}</b>{clock}</span>'
+            f'<strong class="nr-title">{escape(title)}</strong>{summary}</span></summary>'
+            f'<div class="nr-body">{body}</div></details></article>')
+
+
+def radar_names(event, pairs=False):
+    evidence = event.get("evidence") or {}
+    rows = event.get("stocks") or evidence.get("stocks") or []
+    names = {row.get("code"): row.get("name") for row in rows if isinstance(row, dict)}
+    codes = evidence.get("codes") if isinstance(evidence.get("codes"), list) else [evidence.get("code")]
+    found = [(code, str(names.get(code) or code)) for code in dict.fromkeys(codes) if code]
+    return found if pairs else [name for _, name in found]
+
+
 def render_etf_notice(day, kind, event, badge):
     day = escape(day)
     params = {"view": "lookup", "q": event.get("event_key", "")}
@@ -703,12 +731,12 @@ def render_etf_notice(day, kind, event, badge):
                    f'<span data-direction="down">減持 <b>{int(event["down"])} 檔</b></span></div>'
                    '<p>依可比投信揭露的持股股數計算。</p>')
     href = escape("/web/active-etf?" + urlencode(params))
-    return (f'<article class="notice-etf-card" data-etf-tone="{tone}" data-kind="{kind}"'
-            f' data-notice-id="{notification_id(day, kind, event)}">'
-            f'<div class="notice-card-meta"><b>{escape(badge)}</b><time datetime="{day}">{day}</time></div>'
-            f'<h3>{escape(event["title"])}</h3>{details}'
-            f'<a class="notice-etf-action" data-app-nav="1" href="{href}">{action}<span aria-hidden="true">›</span></a>'
-            '</article>')
+    line = (f'{event["fund_count"]} 檔 ETF 有異動' if kind == "etf_reports" and event.get("fund_count") is not None
+            else f'增持 {int(event["up"])} 檔、減持 {int(event["down"])} 檔'
+            if event.get("up") is not None and event.get("down") is not None else event.get("detail") or "")
+    body = (f'<div class="notice-etf-card" data-etf-tone="{tone}">{details}'
+            f'<a class="notice-etf-action" data-app-nav="1" href="{href}">{action}<span aria-hidden="true">›</span></a></div>')
+    return notice_row(kind, notification_id(day, kind, event), badge, event["title"], line, "", body)
 
 
 def render_panel(category, events, labels, unavailable, page, visible, *, us_close=None):
@@ -776,8 +804,17 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
             label, source = CATEGORIES[kind]
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
         notice_id = notification_id(day, kind, event)
-        cards.append(f'<article data-kind="{kind}" data-notice-id="{notice_id}"><div class="notice-card-meta"><b>{escape(badge)}</b>'
-                     f'{stamp}</div><h3>{escape(title)}</h3>{detail}{link}</article>')
+        at = f"{observed.astimezone(TAIPEI):%H:%M}" if observed and kind in ("radar", "industry_map") else ""
+        if kind == "radar" and event.get("event_key") == "radar_entered":
+            names = radar_names(event)
+            line = f'{len(names)} 檔：' + "、".join(names[:5]) + ("…" if len(names) > 5 else "") if names else text
+        elif kind == "leaderboard":
+            line = "點開看各榜名次變化"
+        elif rotation:
+            line = "點開看概念股漲跌排行"
+        else:
+            line = text
+        cards.append(notice_row(kind, notice_id, badge, title, line, at, detail + link))
     notes = []
     relevant_errors = [key for key in unavailable if category in ("all", key)
                        or (category == "active_etf" and key in ETF_NOTICE_TYPES)]
@@ -789,14 +826,10 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
                      if category == "leaderboard" else "最近 14 天沒有主動式 ETF 通知。收藏個股或在 ETF 的異常偵測頁訂閱，即可看到相關通知。"
                      if category == "active_etf" else "這個分類最近 14 天沒有紀錄。")
     status = "".join(f'<p class="notice-center-empty" role="status">{escape(note)}</p>' for note in notes)
-    # 只展開這一頁最新的一天，較早的日子收起來，點日期再展開。
+    # 一天一組，像手機的通知列表；每則一行，點開才看完整內容。
     cards = []
-    for index, (day, day_cards) in enumerate(blocks):
-        if index == 0:
-            cards.append(f'<h2>{escape(day)}</h2>' + "".join(day_cards))
-        else:
-            cards.append(f'<details class="notice-day"><summary><b>{escape(day)}</b>'
-                         f'<small>{days[day]} 則</small></summary>{"".join(day_cards)}</details>')
+    for day, day_cards in blocks:
+        cards.append(f'<h2>{escape(day)} <small>{days[day]} 則</small></h2><div class="notice-list">{"".join(day_cards)}</div>')
     source_link = ""
     if category == "active_etf":
         source_link = ('<div class="notice-etf-entry"><div><strong>主動式 ETF</strong>'
@@ -1044,6 +1077,36 @@ article[data-kind=leaderboard] .notice-card-meta b{background:#f5ecd4;color:#795
 .notice-center .notice-radar-day li{grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:2px 8px}
 .notice-center .notice-radar-day li>b{text-align:right;white-space:nowrap}
 .notice-center .notice-radar-day li>small{grid-column:1/-1}
+/* 手機通知列表 */
+.notice-center .notice-list{display:grid;gap:0;border-radius:16px;overflow:hidden;
+  border:1px solid var(--ui-line,#d3dee5);background:var(--ui-surface,#fff)}
+.notice-center article.notice-row{margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.notice-center article.notice-row+article.notice-row{border-top:1px solid var(--ui-line,#d3dee5)}
+.notice-row>details>summary{display:grid;grid-template-columns:38px minmax(0,1fr) 14px;align-items:center;gap:11px;
+  padding:11px 12px 11px 13px;list-style:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.notice-row>details>summary::-webkit-details-marker{display:none}
+.notice-row>details>summary::after{content:"›";font-size:1.25rem;line-height:1;color:var(--ui-muted,#556d7e);transition:transform .2s}
+.notice-row>details[open]>summary::after{transform:rotate(90deg)}
+.notice-row>details>summary:active{background:var(--ui-surface-soft,#edf2f8)}
+.notice-row .nr-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;font-weight:800;font-size:.95rem;
+  color:#fff;background:#3f6f95}
+.notice-row[data-kind=radar] .nr-icon{background:#2f8a78}
+.notice-row[data-kind=blackhorse] .nr-icon{background:#b0731f}
+.notice-row[data-kind=market] .nr-icon{background:#3e6fa8}
+.notice-row[data-kind=industry_map] .nr-icon{background:#7a5ea6}
+.notice-row[data-kind=leaderboard] .nr-icon{background:#a8842a}
+.notice-row[data-kind^=etf] .nr-icon{background:#397dba}
+.notice-row .nr-main{display:grid;gap:1px;min-width:0}
+.notice-center .notice-row .notice-card-meta{margin:0;gap:6px}
+.notice-center .notice-row .notice-card-meta b{padding:0;background:none!important;font-size:.74rem;color:var(--ui-muted,#556d7e)!important}
+.notice-center .notice-row .notice-card-meta time{font-size:.74rem;color:var(--ui-muted,#556d7e);font-variant-numeric:tabular-nums}
+.notice-row .nr-title{font-size:.95rem;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notice-row .nr-line{font-size:.82rem;line-height:1.35;color:var(--ui-muted,#556d7e);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notice-row .nr-body{padding:0 14px 14px 62px}
+.notice-row .nr-body>:first-child{margin-top:0}
+.notice-row .notice-etf-card{padding:0}
+.notice-center h2 small{font-weight:500;margin-inline-start:6px}
+@media(max-width:380px){.notice-row .nr-body{padding-left:14px}}
 .notice-center details.notice-day{margin:8px 0}
 .notice-center details.notice-day>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;
   min-height:48px;padding:0 14px;border-radius:13px;border:1px solid var(--ui-line,#d3dee5);
