@@ -5306,10 +5306,11 @@ def web_login_required(view):
         if not _is_web_preload():
             return view(uid, *args, **kwargs)
         if not _web_preload_lock.acquire(blocking=False):
-            return "", 429
+            # 只是另一個預載正在跑：請前端稍後再試，不用長時間暫停。
+            return "", 429, {"Retry-After": "8"}
         try:
             if not _background_work_memory_safe(reserve_mb=176):
-                return "", 429
+                return "", 429, {"Retry-After": "120"}
             return view(uid, *args, **kwargs)
         finally:
             _web_preload_lock.release()
@@ -29895,7 +29896,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   var preloadTimer = 0, preloadJob = null;
   // 伺服器記憶體吃緊時會對預先載入回 429；之後一段時間不再逐頁重試，
   // 免得每次都多佔一條連線、拖慢使用者真正點的那一頁。
-  var preloadPausedUntil = 0;
+  var preloadPausedUntil = 0, preloadRetryTimer = 0;
   var noticePreload = null, noticeFetchedAt = -Infinity;
   function preloadNotifications() {{
     var bell = document.querySelector('.app-notice-link[data-notice-scope]');
@@ -30244,7 +30245,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }};
       job.fragmentResult = fetch(url, preloadOptions)
         .then(function(response) {{
-          if (response.status === 429) preloadPausedUntil = performance.now() + 120000;
+          if (response.status === 429) {{
+            // 預載被伺服器暫緩：依 Retry-After 暫停，時間到再補抓這一頁。
+            var retryAfter = Math.min(120, Math.max(3, Number(response.headers.get('Retry-After')) || 120));
+            preloadPausedUntil = performance.now() + retryAfter * 1000;
+            job.retryAfter = retryAfter;
+          }}
           if (!response.ok || response.redirected) return '';
           if (!batchResearch) return response.text();
           return response.json().then(function(packet) {{
@@ -30301,6 +30307,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           window.clearTimeout(deadline);
           if (preloadJob === job) preloadJob = null;
           if (job.interrupted) preloadAttempted.delete(key);
+          if (job.retryAfter) {{
+            preloadAttempted.delete(key);
+            window.clearTimeout(preloadRetryTimer);
+            preloadRetryTimer = window.setTimeout(schedulePagePreload, job.retryAfter * 1000 + 50);
+          }}
           schedulePagePreload();
         }});
     }}, location.pathname === '/web/active-etf' ? 0 : 1000);
