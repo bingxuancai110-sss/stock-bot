@@ -12,7 +12,8 @@ def db_context(connections, idle=None):
     ns=dict(connection_pool=pool,pool=SimpleNamespace(PoolError=type('PoolError',(Exception,),{})),
             time=SimpleNamespace(monotonic=lambda:100.0,sleep=Mock()),threading=threading,
             _DB_CONN_LOCK=threading.Lock(),_DB_CONN_CHECKOUT={},_DB_CONN_LAST_RETURN=idle or {},
-            _DB_POOL_STARTED_AT=0,_DB_CONN_IDLE_PROBE_SECONDS=30,DB_DIAG_ENABLED=False)
+            _DB_POOL_STARTED_AT=0,_DB_CONN_IDLE_PROBE_SECONDS=30,DB_DIAG_ENABLED=False,
+            DB_POOL_FULL_WAIT_SECONDS=8.0)
     install(ns,'_discard_idle_db_connections');install(ns,'get_db_connection');return ns
 
 
@@ -131,3 +132,24 @@ def test_radar_quote_overrides_reach_history_calculation_without_refetching_mis(
     assert value['2330']['close']==100 and value['2308']['close']==90
     ns['_fetch_twse_mis_quotes'].assert_not_called()
     assert all(c.kwargs['include_mis'] is False for c in price.call_args_list)
+
+
+def test_full_pool_waits_for_a_free_connection_instead_of_failing():
+    conn=Mock(closed=0);ns=db_context([])
+    full=ns['pool'].PoolError('connection pool exhausted')
+    clock=iter([100.0+i*0.1 for i in range(200)])
+    ns['time']=SimpleNamespace(monotonic=lambda:next(clock),sleep=Mock())
+    ns['connection_pool'].getconn.side_effect=[full]*5+[conn]
+    ns['_DB_CONN_LAST_RETURN'][id(conn)]=200.0
+    assert ns['get_db_connection']() is conn
+    assert ns['connection_pool'].getconn.call_count==6
+
+
+def test_full_pool_gives_up_after_the_wait_limit():
+    ns=db_context([])
+    full=ns['pool'].PoolError('connection pool exhausted')
+    clock=iter([100.0+i for i in range(200)])
+    ns['time']=SimpleNamespace(monotonic=lambda:next(clock),sleep=Mock())
+    ns['connection_pool'].getconn.side_effect=[full]*50
+    with pytest.raises(type(full)):ns['get_db_connection']()
+    assert ns['connection_pool'].getconn.call_count<12
