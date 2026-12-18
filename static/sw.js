@@ -75,6 +75,40 @@ function networkWithOfflineFallback(request) {
   });
 }
 
+// ── 推播通知：伺服器送來的 JSON 是 {title, body, url, tag} ──
+self.addEventListener('push', function (event) {
+  var data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (e) {
+    data = {body: event.data ? event.data.text() : ''};
+  }
+  var title = data.title || '台股 BOT';
+  var options = {
+    body: data.body || '',
+    icon: '/static/app-icon-192.png',
+    badge: '/static/app-icon-192.png',
+    data: {url: (data.url && data.url.charAt(0) === '/') ? data.url : '/web/notifications'}
+  };
+  if (data.tag) { options.tag = data.tag; options.renotify = true; }
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  var target = new URL((event.notification.data && event.notification.data.url) || '/web/notifications',
+                       self.location.origin).href;
+  event.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(function (list) {
+    for (var i = 0; i < list.length; i++) {
+      var client = list[i];
+      if (client.url.indexOf(self.location.origin + '/web') === 0 && 'focus' in client) {
+        return client.focus().then(function (focused) {
+          return focused && 'navigate' in focused ? focused.navigate(target) : focused;
+        });
+      }
+    }
+    return self.clients.openWindow(target);
+  }));
+});
+
 self.addEventListener('fetch', function (event) {
   var request = event.request;
   if (request.method !== 'GET') return;

@@ -2575,6 +2575,36 @@ def init_db():
                 expires_at TIMESTAMP NOT NULL
             )
         ''')
+        # 主畫面 App 推播：每台裝置一筆訂閱；推播服務回 404/410 時自動刪除。
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS web_push_subscriptions (
+                endpoint TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                p256dh TEXT NOT NULL,
+                auth TEXT NOT NULL,
+                device TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                last_success_at TIMESTAMPTZ
+            )
+        ''')
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_web_push_subscriptions_user ON web_push_subscriptions (user_id)")
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS web_push_prefs (
+                user_id TEXT PRIMARY KEY,
+                line_too BOOLEAN NOT NULL DEFAULT TRUE
+            )
+        ''')
+        # 伺服器自己的設定值（目前只有推播用的 VAPID 金鑰；有 VAPID_PRIVATE_KEY 環境變數時優先用它）。
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS app_secrets (
+                name TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        ''')
+        # 不讓 Supabase 對外 API（anon／authenticated）讀到；伺服器以資料表擁有者連線不受影響。
+        for _push_table in ("web_push_subscriptions", "web_push_prefs", "app_secrets"):
+            cursor.execute(f"ALTER TABLE {_push_table} ENABLE ROW LEVEL SECURITY")
         # Google OAuth 身分綁定：只保存 provider 的唯一識別，不以 email 作為帳號主鍵。
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS user_auth_identities (
@@ -3263,7 +3293,15 @@ FEATURE_LABELS = {
 
 
 def _push_line_with_retry(user_id, message, max_attempts=3):
-    """LINE push 的有限重試：429/5xx/網路錯誤才重試，避免瞬間故障直接丟失通知。"""
+    """LINE push 的有限重試：429/5xx/網路錯誤才重試，避免瞬間故障直接丟失通知。
+
+    所有 LINE 推播都經過這裡，所以同一則通知也在這裡轉送到使用者已開啟推播的
+    主畫面 App。使用者選了「只用 App 通知」時不再送 LINE，省下 LINE 每月額度。"""
+    try:
+        if _mirror_line_push_to_web(user_id, message) and not _web_push_line_too(user_id):
+            return None
+    except Exception as exc:
+        print(f"⚠️ App 推播轉送失敗：{type(exc).__name__}", flush=True)
     last_exc = None
     for attempt in range(1, max_attempts + 1):
         try:
@@ -3282,6 +3320,190 @@ def _push_line_with_retry(user_id, message, max_attempts=3):
             time.sleep(delay)
     if last_exc:
         raise last_exc
+
+
+# ── 主畫面 App 推播（Web Push）──
+import web_push as _web_push
+
+# 只允許官方推播服務；訂閱網址由瀏覽器提供，不能讓它把伺服器導去打任意網址。
+_WEB_PUSH_ALLOWED_HOSTS = ("push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com",
+                           "notify.windows.com")
+_WEB_PUSH_CACHE_SECONDS = 60
+_WEB_PUSH_SUBS_CACHE = {}
+_WEB_PUSH_PREFS_CACHE = {}
+_WEB_PUSH_CACHE_LOCK = threading.Lock()
+_WEB_PUSH_KEY = {"key": None}
+_WEB_PUSH_KEY_LOCK = threading.Lock()
+_WEB_PUSH_SESSION = requests.Session()
+
+
+def _web_push_endpoint_allowed(endpoint):
+    try:
+        parsed = urlparse(str(endpoint or ""))
+    except Exception:
+        return False
+    host = (parsed.hostname or "").lower()
+    return (parsed.scheme == "https" and len(str(endpoint)) <= 1024 and
+            any(host == allowed or host.endswith("." + allowed) for allowed in _WEB_PUSH_ALLOWED_HOSTS))
+
+
+def _web_push_private_key():
+    """VAPID 私鑰：優先用環境變數 VAPID_PRIVATE_KEY，否則第一次使用時產生並存進資料庫。"""
+    if _WEB_PUSH_KEY["key"] is not None:
+        return _WEB_PUSH_KEY["key"]
+    with _WEB_PUSH_KEY_LOCK:
+        if _WEB_PUSH_KEY["key"] is not None:
+            return _WEB_PUSH_KEY["key"]
+        pem = (os.environ.get("VAPID_PRIVATE_KEY") or "").strip().replace("\\n", "\n")
+        if not pem:
+            conn = get_db_connection()
+            try:
+                cur = conn.cursor()
+                cur.execute("INSERT INTO app_secrets (name, value) VALUES ('vapid_private_pem', %s) "
+                            "ON CONFLICT (name) DO NOTHING", (_web_push.generate_vapid_private_pem(),))
+                cur.execute("SELECT value FROM app_secrets WHERE name = 'vapid_private_pem'")
+                pem = cur.fetchone()[0]
+                conn.commit()
+                cur.close()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                release_db_connection(conn)
+        _WEB_PUSH_KEY["key"] = _web_push.load_private_key(pem)
+        return _WEB_PUSH_KEY["key"]
+
+
+def _web_push_subject():
+    return _CANONICAL_BASE_URL or DEFAULT_WEB_BASE_URL
+
+
+def _web_push_forget(user_id):
+    with _WEB_PUSH_CACHE_LOCK:
+        _WEB_PUSH_SUBS_CACHE.pop(str(user_id), None)
+        _WEB_PUSH_PREFS_CACHE.pop(str(user_id), None)
+
+
+def _web_push_subscriptions(user_id):
+    uid = str(user_id or "").strip()
+    if not uid:
+        return []
+    now = time.monotonic()
+    with _WEB_PUSH_CACHE_LOCK:
+        cached = _WEB_PUSH_SUBS_CACHE.get(uid)
+        if cached and now - cached[0] < _WEB_PUSH_CACHE_SECONDS:
+            return list(cached[1])
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT endpoint, p256dh, auth, device FROM web_push_subscriptions "
+                    "WHERE user_id = %s ORDER BY created_at", (uid,))
+        subs = [{"endpoint": r[0], "p256dh": r[1], "auth": r[2], "device": r[3]} for r in cur.fetchall()]
+        conn.rollback()
+        cur.close()
+    finally:
+        release_db_connection(conn)
+    with _WEB_PUSH_CACHE_LOCK:
+        _WEB_PUSH_SUBS_CACHE[uid] = (now, subs)
+    return list(subs)
+
+
+def _web_push_line_too(user_id):
+    """使用者有開 App 推播時，LINE 是否也照送（預設照送）。"""
+    uid = str(user_id or "").strip()
+    now = time.monotonic()
+    with _WEB_PUSH_CACHE_LOCK:
+        cached = _WEB_PUSH_PREFS_CACHE.get(uid)
+        if cached and now - cached[0] < _WEB_PUSH_CACHE_SECONDS:
+            return cached[1]
+    value = True
+    try:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT line_too FROM web_push_prefs WHERE user_id = %s", (uid,))
+            row = cur.fetchone()
+            conn.rollback()
+            cur.close()
+            value = True if row is None else bool(row[0])
+        finally:
+            release_db_connection(conn)
+    except Exception:
+        value = True
+    with _WEB_PUSH_CACHE_LOCK:
+        _WEB_PUSH_PREFS_CACHE[uid] = (now, value)
+    return value
+
+
+def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subscriptions=None):
+    """送到這位使用者所有已開啟推播的裝置；失效的訂閱（404／410）直接刪除。"""
+    subs = subscriptions if subscriptions is not None else _web_push_subscriptions(user_id)
+    if not subs:
+        return 0
+    payload = _web_push.build_payload(title, body, url, tag)
+    key = _web_push_private_key()
+    sent, gone, delivered = 0, [], []
+    for sub in subs:
+        if not _web_push_endpoint_allowed(sub.get("endpoint")):
+            gone.append(sub.get("endpoint"))
+            continue
+        try:
+            status = _web_push.send(sub, payload, key, _web_push_subject(), session=_WEB_PUSH_SESSION)
+        except Exception as exc:
+            print(f"⚠️ App 推播送出失敗：{type(exc).__name__}", flush=True)
+            continue
+        if 200 <= status < 300:
+            sent += 1
+            delivered.append(sub["endpoint"])
+        elif status in (404, 410):
+            gone.append(sub["endpoint"])
+        else:
+            print(f"⚠️ App 推播服務回應 {status}", flush=True)
+    if gone or delivered:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            if gone:
+                cur.execute("DELETE FROM web_push_subscriptions WHERE endpoint = ANY(%s)", (gone,))
+            if delivered:
+                cur.execute("UPDATE web_push_subscriptions SET last_success_at = NOW() "
+                            "WHERE endpoint = ANY(%s)", (delivered,))
+            conn.commit()
+            cur.close()
+        except Exception:
+            conn.rollback()
+        finally:
+            release_db_connection(conn)
+        if gone:
+            _web_push_forget(user_id)
+    return sent
+
+
+def _line_message_text(message):
+    """把 LINE 訊息轉成推播文字：純文字取 text，Flex 卡片取 alt_text。"""
+    for attr in ("text", "alt_text"):
+        value = getattr(message, attr, None)
+        if value:
+            return str(value)
+    if isinstance(message, (list, tuple)):
+        return "\n".join(filter(None, (_line_message_text(m) for m in message)))
+    return ""
+
+
+def _mirror_line_push_to_web(user_id, message):
+    """有訂閱就在背景轉送一份到 App，回傳是否有訂閱（不等推播服務回應）。"""
+    subs = _web_push_subscriptions(user_id)
+    if not subs:
+        return False
+    text = _line_message_text(message).strip()
+    if not text:
+        return False
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    title = lines[0][:80] if lines else "台股 BOT"
+    body = "\n".join(lines[1:]) or title
+    threading.Thread(target=send_web_push, args=(user_id, title, body),
+                     kwargs={"subscriptions": subs}, daemon=True).start()
+    return True
 
 
 def send_line_test_notification(user_id):
@@ -31061,6 +31283,128 @@ def web_session_adopt():
     return resp
 
 
+def _same_origin_json_post():
+    origin = request.headers.get("Origin")
+    if origin and origin.rstrip("/") != request.host_url.rstrip("/"):
+        return False
+    return request.is_json
+
+
+def _push_json(data, status=200):
+    resp = make_response(jsonify(data), status)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/web/api/push/config")
+@web_login_required
+def web_push_config(uid):
+    try:
+        public_key = _web_push.vapid_public_key_b64(_web_push_private_key())
+    except Exception as exc:
+        print(f"⚠️ App 推播金鑰讀取失敗：{type(exc).__name__}", flush=True)
+        return _push_json({"ok": False}, 503)
+    return _push_json({"ok": True, "publicKey": public_key,
+                       "devices": len(_web_push_subscriptions(uid)),
+                       "lineToo": _web_push_line_too(uid)})
+
+
+@app.route("/web/api/push/subscribe", methods=["POST"])
+@web_login_required
+def web_push_subscribe(uid):
+    if not _same_origin_json_post():
+        abort(403)
+    sub = (request.get_json(silent=True) or {}).get("subscription") or {}
+    endpoint = str(sub.get("endpoint") or "")
+    keys = sub.get("keys") or {}
+    p256dh, auth = str(keys.get("p256dh") or ""), str(keys.get("auth") or "")
+    if not _web_push_endpoint_allowed(endpoint):
+        return _push_json({"ok": False, "error": "不支援的推播服務"}, 400)
+    try:
+        if len(_web_push.b64url_decode(p256dh)) != 65 or len(_web_push.b64url_decode(auth)) < 16:
+            raise ValueError
+    except Exception:
+        return _push_json({"ok": False, "error": "訂閱資料不完整"}, 400)
+    device = str(request.headers.get("User-Agent") or "")[:160]
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            INSERT INTO web_push_subscriptions (endpoint, user_id, p256dh, auth, device)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (endpoint) DO UPDATE
+              SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh,
+                  auth = EXCLUDED.auth, device = EXCLUDED.device
+        """, (endpoint, uid, p256dh, auth, device))
+        conn.commit()
+        cur.close()
+    except Exception as exc:
+        conn.rollback()
+        print(f"⚠️ App 推播訂閱失敗：{type(exc).__name__}", flush=True)
+        return _push_json({"ok": False}, 500)
+    finally:
+        release_db_connection(conn)
+    _web_push_forget(uid)
+    return _push_json({"ok": True, "devices": len(_web_push_subscriptions(uid))})
+
+
+@app.route("/web/api/push/unsubscribe", methods=["POST"])
+@web_login_required
+def web_push_unsubscribe(uid):
+    if not _same_origin_json_post():
+        abort(403)
+    endpoint = str((request.get_json(silent=True) or {}).get("endpoint") or "")
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM web_push_subscriptions WHERE endpoint = %s AND user_id = %s",
+                    (endpoint, uid))
+        conn.commit()
+        cur.close()
+    except Exception:
+        conn.rollback()
+        return _push_json({"ok": False}, 500)
+    finally:
+        release_db_connection(conn)
+    _web_push_forget(uid)
+    return _push_json({"ok": True, "devices": len(_web_push_subscriptions(uid))})
+
+
+@app.route("/web/api/push/prefs", methods=["POST"])
+@web_login_required
+def web_push_prefs(uid):
+    if not _same_origin_json_post():
+        abort(403)
+    line_too = bool((request.get_json(silent=True) or {}).get("lineToo", True))
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            INSERT INTO web_push_prefs (user_id, line_too) VALUES (%s, %s)
+            ON CONFLICT (user_id) DO UPDATE SET line_too = EXCLUDED.line_too
+        """, (uid, line_too))
+        conn.commit()
+        cur.close()
+    except Exception:
+        conn.rollback()
+        return _push_json({"ok": False}, 500)
+    finally:
+        release_db_connection(conn)
+    _web_push_forget(uid)
+    return _push_json({"ok": True, "lineToo": line_too})
+
+
+@app.route("/web/api/push/test", methods=["POST"])
+@web_login_required
+def web_push_test(uid):
+    if not _same_origin_json_post():
+        abort(403)
+    now = taiwan_now().strftime("%H:%M:%S")
+    sent = send_web_push(uid, "台股 BOT 測試通知",
+                         f"{now} 收到這則就代表手機推播已開啟。", "/web/notifications", "push-test")
+    return _push_json({"ok": sent > 0, "sent": sent})
+
+
 # ── 官方 LINE Login OAuth：使用 LINE Login Channel，不混用 Messaging API 憑證 ──
 def _line_login_configured():
     return bool((os.environ.get("LINE_LOGIN_CHANNEL_ID") or "").strip() and
@@ -33007,6 +33351,33 @@ def web_home(uid):
     return redirect("/web/portfolio")
 
 
+PUSH_SETTINGS_CARD_HTML = """<style>
+.push-card{max-width:760px;margin:0 auto 14px;padding:14px 16px;border:1px solid var(--rule,#D9E3EC);border-radius:16px;background:var(--card,#fff);color:var(--ink,#172B40)}
+.push-card-head{display:flex;align-items:center;gap:10px;font-weight:800;font-size:15px}
+.push-card-head img{width:28px;height:28px;border-radius:7px}
+.push-card p{margin:8px 0 10px;font-size:13px;line-height:1.7;color:var(--ink-soft,#52697E)}
+.push-card-actions{display:flex;flex-wrap:wrap;gap:8px}
+.push-card button{appearance:none;border:1px solid var(--rule,#D9E3EC);border-radius:10px;background:transparent;color:inherit;font-size:13px;font-weight:700;padding:8px 14px}
+.push-card button[data-push-enable]{background:var(--brass,#315E9B);border-color:transparent;color:#fff}
+.push-card label{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px}
+.push-card [hidden]{display:none!important}
+</style>
+<section class="push-card" id="push-settings-card">
+  <div class="push-card-head"><img src="/static/app-icon-192.png" alt="">手機推播</div>
+  <p data-push-status>正在讀取推播設定…</p>
+  <div class="push-card-actions">
+    <button type="button" data-push-enable hidden>開啟推播</button>
+    <button type="button" data-push-disable hidden>關閉這台裝置</button>
+  </div>
+  <div data-push-extra hidden>
+    <div class="push-card-actions" style="margin-top:8px"><button type="button" data-push-test>送一則測試通知</button></div>
+    <label><input type="checkbox" data-push-line-too checked> LINE 也同時發送（關掉可省 LINE 每月額度）</label>
+  </div>
+</section>
+<script src="/static/push-settings.js?v=1" defer></script>
+"""
+
+
 @app.route("/web/notifications")
 @web_login_required
 def web_notifications(uid):
@@ -33055,9 +33426,9 @@ def web_notifications(uid):
     finally:
         if conn is not None:
             release_db_connection(conn)
-    response = make_response(respond_page(
-        "通知台", render_center(category, feeds, unavailable, page, allowed=allowed,
-                              us_close=us_close, short_term_enabled=SHORT_TERM_SCAN_ENABLED), "portfolio"))
+    center_html = render_center(category, feeds, unavailable, page, allowed=allowed,
+                                us_close=us_close, short_term_enabled=SHORT_TERM_SCAN_ENABLED)
+    response = make_response(respond_page("通知台", PUSH_SETTINGS_CARD_HTML + center_html, "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
