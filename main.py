@@ -3095,9 +3095,46 @@ WEB_UI_THEME_ALIASES = {
 
 
 
+_WEB_UI_THEME_CACHE = {}
+_WEB_UI_THEME_CACHE_LOCK = threading.Lock()
+_WEB_UI_THEME_CACHE_SECONDS = 3600.0
+
+
+class _CachedThemeStore:
+    """每次 render_page 都要知道配色；以前每次都另開一條新 DB 連線查，
+    Render→Supabase 光握手加查詢就 2～3 秒，外框和內容片段各一次。
+    只有這個 process 會改配色（單一 worker），所以存檔時直接更新快取。"""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    def read(self, uid):
+        key = str(uid or "").strip()
+        now = time.monotonic()
+        with _WEB_UI_THEME_CACHE_LOCK:
+            hit = _WEB_UI_THEME_CACHE.get(key)
+        if hit and now - hit[0] < _WEB_UI_THEME_CACHE_SECONDS:
+            return hit[1]
+        theme = self.inner.read(uid)
+        with _WEB_UI_THEME_CACHE_LOCK:
+            _WEB_UI_THEME_CACHE[key] = (now, theme)
+        return theme
+
+    def save(self, uid, selected):
+        key = str(uid or "").strip()
+        with _WEB_UI_THEME_CACHE_LOCK:
+            _WEB_UI_THEME_CACHE.pop(key, None)
+        theme = self.inner.save(uid, selected)
+        with _WEB_UI_THEME_CACHE_LOCK:
+            _WEB_UI_THEME_CACHE[key] = (time.monotonic(), theme)
+        return theme
+
+
 def _theme_preferences_store():
     from settings_theme import ThemeStore
-    return ThemeStore(_taiex_reduction_connect, lambda conn: conn.close(), WEB_UI_THEMES, WEB_UI_THEME_ALIASES)
+    # 借用共用連線池，不再每次重新建立 TLS 連線。
+    return _CachedThemeStore(ThemeStore(get_db_connection, release_db_connection,
+                                        WEB_UI_THEMES, WEB_UI_THEME_ALIASES))
 
 
 def get_web_ui_theme(user_id):
@@ -3643,6 +3680,17 @@ def record_activity(user_id, feature, action="open", source="line", metadata=Non
                 release_db_connection(conn)
             except Exception as release_exc:
                 print(f"⚠️ 活動紀錄釋放連線失敗 {feature}: {release_exc}")
+
+
+_ACTIVITY_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="activity")
+
+
+def record_activity_in_background(user_id, feature, action="open", source="web"):
+    """網頁開頁的使用紀錄（INSERT＋UPDATE＋COMMIT，約 1.5 秒）不必讓使用者等。"""
+    try:
+        _ACTIVITY_EXECUTOR.submit(record_activity, user_id, feature, action, source)
+    except Exception as exc:
+        print(f"⚠️ 活動紀錄排程失敗 {feature}: {type(exc).__name__}")
 
 def _activity_feature_label(feature):
     return FEATURE_LABELS.get(str(feature), str(feature))
@@ -5155,7 +5203,7 @@ def web_login_required(view):
                 mode = request.args.get("mode", "blackhorse")
                 feature = "radar" if mode == "radar" else "blackhorse" if mode == "blackhorse" else "screener"
             if feature:
-                record_activity(uid, feature, action="open", source="web")
+                record_activity_in_background(uid, feature, action="open", source="web")
 
         # V226：LINE／外部瀏覽器直接打開完整端點時，先秒回首頁同款全螢幕 Loader。
         # 之前只有部分頁面自己呼叫 render_loading_shell；LINE 直接進入的
