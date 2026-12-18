@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=5" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=6" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 
@@ -53,12 +53,12 @@ def test_mode_is_off_lite_or_full_and_defaults_to_full():
     assert "return MODES.indexOf(saved) >= 0 ? saved : 'full';" in JS
     assert "current === 'off' ? ALWAYS : (current === 'lite' ? LITE : FULL) + ',' + ALWAYS" in JS
     # 精簡只有會送出或改資料的按鈕；底部分頁只在完整模式
-    lite = JS[JS.index("var LITE"):JS.index("var FULL")]
+    lite = JS[JS.index("var LITE"):JS.index("var CURATED")]
     assert ".app-bottom-nav a" not in lite and "[data-p2-buy]" in lite
 
 
 def test_switching_to_fewer_haptics_removes_the_covers():
-    assert "if (!sw.parentNode || !sw.parentNode.matches(selector) || skipped(sw.parentNode)) uncover(sw);" in JS
+    assert "if (!sw.parentNode || !sw.parentNode.matches(selector) || skipped(sw.parentNode) || tooBig(sw.parentNode)) uncover(sw);" in JS
     assert "if (current === 'off') { input.removeAttribute('switch');" in JS
 
 
@@ -80,7 +80,7 @@ def test_full_mode_covers_every_button_but_not_charts_or_the_pull_indicator():
                      ":not([href^=\"http\"])", ":not([target=\"_blank\"])"):
         assert selector in JS
     assert "var SKIP = '.sb-ptr,.ui-chart-readout,[data-no-haptic],[data-haptic=\"none\"],[data-v2-trend],svg';" in JS
-    assert "|| skipped(el)) return;" in JS
+    assert "|| skipped(el) || tooBig(el)) return;" in JS
     assert "!el.disabled && !skipped(el)" in JS
 
 
@@ -92,3 +92,10 @@ def test_ios_covers_buttons_lazily_as_they_come_near_the_screen():
 
 def test_cover_stays_transparent_even_under_page_opacity_rules():
     assert "sw.style.setProperty('opacity', '0.02', 'important');" in JS
+
+
+def test_ios_leaves_big_cards_and_rows_uncovered_so_the_page_still_scrolls():
+    # A finger that lands on a native switch drags the switch instead of scrolling the page.
+    assert "var FULL = CURATED + ',' + BROAD;" in JS
+    assert "function tooBig(el) { return !el.matches(CURATED) && !el.matches(ALWAYS) && !small(el); }" in JS
+    assert "r.height <= 52 && r.width * r.height <= 12000" in JS

@@ -36,7 +36,7 @@
     'form[action^="/web/positions"] button[type="submit"]'
   ].join(',');
   // 完整：再加上瀏覽時常點的分頁與切換。
-  var FULL = LITE + ',' + [
+  var CURATED = LITE + ',' + [
     '[data-haptic]',
     '.app-bottom-nav a',
     '.app-notice-link',
@@ -48,13 +48,23 @@
     '.chips-chart-tab',
     '#historyTabs button',
     '[data-allocation-select]',
-    '[data-allocation-reset]',
-    // 其餘所有按鈕、展開鈕與站內連結（外部連結、下載、另開分頁除外）。
+    '[data-allocation-reset]'
+  ].join(',');
+  // 其餘所有按鈕、展開鈕與站內連結（外部連結、下載、另開分頁除外）。
+  var BROAD = [
     'button:not([disabled])',
     'summary',
     '[role="button"]',
     'a[href]:not([target="_blank"]):not([download]):not([href^="http"]):not([href^="mailto:"]):not([href^="tel:"])'
   ].join(',');
+  var FULL = CURATED + ',' + BROAD;
+  // iPhone 的原生開關可以「拖」：手指按在開關上滑動時是在拖開關，頁面不會捲動。
+  // 所以 BROAD 只蓋小按鈕；卡片、整列連結、展開列這類大區塊不蓋（Android 照樣震）。
+  function tooBig(el) { return !el.matches(CURATED) && !el.matches(ALWAYS) && !small(el); }
+  function small(el) {
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.height <= 52 && r.width * r.height <= 12000;
+  }
   // 這些地方不蓋開關：圖表上的拖曳與讀值、下拉更新、明確標示不要震的元素、SVG 內的圖形。
   var SKIP = '.sb-ptr,.ui-chart-readout,[data-no-haptic],[data-haptic="none"],[data-v2-trend],svg';
   function skipped(el) { return !!el.closest(SKIP) && !el.matches(ALWAYS); }
@@ -153,7 +163,7 @@
   }
 
   function cover(el) {
-    if (el.__hxCover || el.closest('.hx-cover') || skipped(el)) return;
+    if (el.__hxCover || el.closest('.hx-cover') || skipped(el) || tooBig(el)) return;
     if (window.getComputedStyle(el).position === 'static') el.classList.add('hx-host');
     var sw = document.createElement('input');
     sw.type = 'checkbox';
@@ -195,7 +205,7 @@
     var current = mode(), selector = targets(current);
     // 換成較少震動的模式時，拿掉不再需要的開關。
     Array.prototype.forEach.call(document.querySelectorAll('input.hx-cover'), function (sw) {
-      if (!sw.parentNode || !sw.parentNode.matches(selector) || skipped(sw.parentNode)) uncover(sw);
+      if (!sw.parentNode || !sw.parentNode.matches(selector) || skipped(sw.parentNode) || tooBig(sw.parentNode)) uncover(sw);
     });
     Array.prototype.forEach.call(document.querySelectorAll(selector), function (el) {
       if (el.__hxCover || watched.has(el) || el.closest('.hx-cover')) return;
