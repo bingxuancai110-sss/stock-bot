@@ -131,7 +131,7 @@ def test_production_pool_uses_parallel_connect():
 
 def _industry_cache_fn():
     src = source()
-    block = re.search(r"(?ms)^def _industry_render_cached\(.*?(?=^@app)", src)[0]
+    block = re.search(r"(?ms)^def _industry_render_cached\(.*?(?=^def )", src)[0]
     ns = {"threading": threading, "time": time, "_INDUSTRY_RENDER_CACHE": {},
           "_INDUSTRY_RENDER_CACHE_LOCK": threading.Lock(), "_INDUSTRY_RENDER_CACHE_SECONDS": 1800.0,
           "_INDUSTRY_RENDER_CACHE_MAX": 24}
@@ -265,7 +265,7 @@ def test_notifications_read_categories_in_parallel_on_separate_connections():
     import threading as _threading
     from datetime import date
     src = source()
-    block = re.search(r"(?ms)^def _read_notice_feed\(.*?(?=^\S)", src)[0]
+    block = re.search(r'(?ms)^_NOTICE_USER_JOBS = .*?(?=^@app.route\("/web/notifications"\))', src)[0]
     active, peak, lock = [0], [0], _threading.Lock()
     released = []
 
@@ -294,7 +294,8 @@ def test_notifications_read_categories_in_parallel_on_separate_connections():
     old = sys.modules.get("notification_center")
     sys.modules["notification_center"] = fake
     try:
-        ns = {"get_db_connection": Conn, "release_db_connection": released.append}
+        ns = {"get_db_connection": Conn, "release_db_connection": released.append,
+              "threading": _threading, "time": time}
         exec(block, ns)
         from concurrent.futures import ThreadPoolExecutor as _Pool
         pool = _Pool(max_workers=3)
@@ -307,6 +308,20 @@ def test_notifications_read_categories_in_parallel_on_separate_connections():
             except RuntimeError:
                 results[job] = "failed"
         pool.shutdown()
+        assert len(released) == 4  # every connection goes back to the pool, failures too
+        # Shared feeds are reused for 60 s; a member's own feeds and refresh=1 always read.
+        calls = []
+        fake.read_events = lambda cur, kind, uid, today: calls.append((kind, uid)) or [("d", {"k": kind})]
+        day = date(2026, 12, 18)
+        ns["_NOTICE_SHARED_CACHE"].clear()
+        first = ns["_read_notice_feed"]("radar", "u1", day)
+        assert ns["_read_notice_feed"]("radar", "u2", day) is first
+        ns["_read_notice_feed"]("radar", "u2", day, True)
+        ns["_read_notice_feed"]("leaderboard", "u1", day)
+        ns["_read_notice_feed"]("leaderboard", "u1", day)
+        assert calls == [("radar", None), ("radar", None), ("leaderboard", "u1"), ("leaderboard", "u1")]
+        ns["_NOTICE_SHARED_CACHE"][("radar", str(day))] = (time.monotonic() - 61, first)
+        assert ns["_read_notice_feed"]("radar", "u1", day) is not first  # expired
     finally:
         if old is not None:
             sys.modules["notification_center"] = old
@@ -315,9 +330,9 @@ def test_notifications_read_categories_in_parallel_on_separate_connections():
     assert peak[0] >= 2  # categories really overlap
     assert results["market"][0][1]["title"] == "market" and results["bad"] == "failed"
     assert results["__us_close__"] == {"close": 1}
-    assert len(released) == 4  # every connection goes back to the pool, failures too
     route = re.search(r"(?ms)^def web_notifications\(.*?(?=^@app)", src)[0]
     assert "_NOTICE_READ_EXECUTOR.submit(_read_notice_feed" in route
+    assert '{**event, "rotation": rotation}' in route  # never writes into the shared cached event
 
 
 def test_page_skeleton_is_loaded_and_covers_the_main_tabs():
@@ -335,3 +350,96 @@ def test_page_skeleton_is_loaded_and_covers_the_main_tabs():
     assert "path === location.pathname" in js
     css = (root / "static" / "page-skeleton.css").read_text(encoding="utf-8")
     assert "prefers-reduced-motion" in css and "#app-page-content.sbk-on > :not(.sbk)" in css
+
+
+def _small_market(n_days=12):
+    import random
+    rnd = random.Random(7)
+    codes = [f"{1100 + i}" for i in range(40)]
+    days = []
+    for d in range(n_days):
+        quotes = {}
+        for c in codes:
+            if rnd.random() < 0.08:
+                continue  # a missing point must still exclude the stock
+            quotes[c] = [round(rnd.uniform(-4, 4), 7), 50.0 + d, 1000, 5000.0 if rnd.random() > .1 else None, 1e6]
+        days.append({"day": f"2026-11-{d + 1:02d}", "quotes": quotes, "benchmark": round(rnd.uniform(-1, 1), 3)})
+    return codes, days
+
+
+def test_industry_history_shares_market_metrics_without_changing_results():
+    import industry_map_ui as ui
+    from industry_map import period_metrics, summarize, benchmark_return, quadrant
+    codes, days = _small_market()
+
+    def reference(days, members, window, weight, points=7):
+        result, previous = [], None
+        for stop in range(max(1, len(days) - points), len(days) + 1):
+            active = days[:stop]
+            value = summarize(members, period_metrics(active, members, window, weight),
+                              benchmark_return(active, window))
+            rel = value["relative"]
+            mom = rel - previous if rel is not None and previous is not None else None
+            result.append({"day": active[-1]["day"], "relative": rel, "momentum": mom,
+                           "return": value["return"], "quadrant": quadrant(rel, mom)})
+            previous = rel
+        return result[-points:]
+
+    for members in (codes[:5], codes[10:25], ["9999"], codes):
+        for window, weight in ((1, "equal"), (3, "equal"), (5, "cap"), (20, "equal")):
+            for points in (7, 20):
+                assert ui.history(days, members, window, weight, points) == reference(days, members, window, weight, points)
+    # A different days list (new data) never reuses old numbers.
+    other = [dict(day, quotes={c: [q[0] * 2, *q[1:]] for c, q in day["quotes"].items()}) for day in days]
+    assert ui.history(other, codes, 3, "equal") == reference(other, codes, 3, "equal")
+
+
+def test_concept_rankings_are_built_once_per_data():
+    import industry_map_ui as ui
+    calls = []
+    real = ui.concept_rankings
+    ui.concept_rankings = lambda catalogue, days: calls.append(1) or {1: {"scopes": {"main": [], "small": []}}}
+    real_quotes = ui.concept_stock_quotes
+    ui.concept_stock_quotes = lambda catalogue, days, rankings: {"groups": {}, "stocks": {}}
+    try:
+        cat, days, other = object(), [], []
+        first = ui._concept_payload(cat, days)
+        assert ui._concept_payload(cat, days) is first and len(calls) == 1
+        ui._concept_payload(cat, other)  # new snapshot list -> rebuilt
+        ui._concept_payload(object(), other)  # new catalogue -> rebuilt
+        assert len(calls) == 3
+    finally:
+        ui.concept_rankings, ui.concept_stock_quotes = real, real_quotes
+        ui._CONCEPT_CACHE.update(source=None, value=None)
+
+
+def test_page_visits_prebuild_the_industry_map_in_the_background():
+    src = source()
+    block = re.search(r"(?ms)^def _warm_industry_map_in_background\(.*?(?=^@app)", src)[0]
+    started = threading.Event()
+    release = threading.Event()
+    built = []
+
+    def body(args):
+        built.append(dict(args))
+        started.set()
+        release.wait(2)
+
+    from concurrent.futures import ThreadPoolExecutor
+    ns = {"time": time, "threading": threading, "_INDUSTRY_WARM_EXECUTOR": ThreadPoolExecutor(1),
+          "_industry_warm_lock": threading.Lock(), "_industry_warm_next": 0.0,
+          "_INDUSTRY_WARM_SECONDS": 600.0, "_background_work_memory_safe": lambda reserve_mb: True,
+          "_industry_map_body": body}
+    exec(block, ns)
+    t = time.perf_counter()
+    assert ns["_warm_industry_map_in_background"]() is True
+    assert time.perf_counter() - t < 0.2  # the page never waits for the build
+    assert started.wait(2)
+    assert ns["_warm_industry_map_in_background"]() is False  # throttled while running / for 10 min
+    release.set()
+    ns["_INDUSTRY_WARM_EXECUTOR"].shutdown(wait=True)
+    assert built == [{}]  # the default page (no options)
+    hook = re.search(r"(?ms)^def _recover_daily_snapshot_after_restart\(.*?(?=^\S)", src)[0]
+    assert "_warm_industry_map_in_background()" in hook
+    route = src.split("def web_industry_map(uid):", 1)[1].split("\ndef ", 1)[0]
+    assert "_industry_map_body(request.args)" in route

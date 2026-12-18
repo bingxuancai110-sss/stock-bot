@@ -22241,6 +22241,8 @@ def _recover_daily_snapshot_after_restart():
     # database); it used to run here, before the page, every 30 s after 13:45.
     # Pages now only hand it to a background thread and never wait for it.
     _check_daily_snapshot_in_background()
+    if path != "web/industry-map":
+        _warm_industry_map_in_background()
     return None
 
 
@@ -33657,7 +33659,37 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 _NOTICE_READ_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="notice-read")
 
 
-def _read_notice_feed(job, uid, today):
+_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly"})
+_NOTICE_SHARED_CACHE = {}
+_NOTICE_SHARED_CACHE_LOCK = threading.Lock()
+_NOTICE_SHARED_SECONDS = 60.0
+
+
+def _read_notice_feed(job, uid, today, refresh=False):
+    """Read one category; feeds that are the same for every member are kept 60 s.
+
+    The radar feed alone is a ~1 s query. Members' own feeds (rank, ETF watch,
+    ETF anomaly preferences) are always read fresh. Callers must not mutate the
+    returned events: they are shared.
+    """
+    if job in _NOTICE_USER_JOBS:
+        return _read_notice_feed_fresh(job, uid, today)
+    key = (job, str(today))
+    now = time.monotonic()
+    if not refresh:
+        with _NOTICE_SHARED_CACHE_LOCK:
+            hit = _NOTICE_SHARED_CACHE.get(key)
+        if hit and now - hit[0] < _NOTICE_SHARED_SECONDS:
+            return hit[1]
+    value = _read_notice_feed_fresh(job, None, today)
+    with _NOTICE_SHARED_CACHE_LOCK:
+        for old in [k for k, v in _NOTICE_SHARED_CACHE.items() if now - v[0] >= _NOTICE_SHARED_SECONDS]:
+            _NOTICE_SHARED_CACHE.pop(old, None)
+        _NOTICE_SHARED_CACHE[key] = (now, value)
+    return value
+
+
+def _read_notice_feed_fresh(job, uid, today):
     """Read one notification category on its own pooled connection."""
     from notification_center import read_events, read_us_close
     conn = get_db_connection()
@@ -33665,6 +33697,8 @@ def _read_notice_feed(job, uid, today):
         with conn.cursor() as cur:
             if job == "__us_close__":
                 return read_us_close(cur, today)
+            if isinstance(job, tuple) and job[0] == "__rotation__":
+                return _industry_map_store.latest_rotation(cur, job[1], job[2])
             return read_events(cur, job, uid, today)
     except Exception:
         try:
@@ -33689,13 +33723,14 @@ def web_notifications(uid):
     today = taiwan_today()
     admin = is_admin(uid)
     allowed = [kind for kind in CATEGORIES if admin or _admin_feature_enabled(kind)]
-    conn = None
     us_close = None
     feeds, unavailable = {}, []
-    # 每一類各是一次遠端查詢（約 0.3～0.5 秒）；以前一類接一類查要 3 秒，
-    # 現在分三條連線同時查，結果與順序不變。
+    refresh = request.args.get("refresh") == "1"
+    # 每一類各是一次遠端查詢（約 0.3～1 秒）；以前一類接一類查要 3 秒，
+    # 現在分三條連線同時查，所有會員共用的類別再保留 60 秒，結果與順序不變。
     jobs = list(allowed) + (["__us_close__"] if "market" in allowed else [])
-    futures = [(job, _NOTICE_READ_EXECUTOR.submit(_read_notice_feed, job, uid, today)) for job in jobs]
+    futures = [(job, _NOTICE_READ_EXECUTOR.submit(_read_notice_feed, job, uid, today, refresh))
+               for job in jobs]
     for job, future in futures:
         try:
             value = future.result(timeout=20)
@@ -33710,23 +33745,15 @@ def web_notifications(uid):
             us_close = value
         else:
             feeds[job] = value
-    try:
-        industry_feed = feeds.get("industry_map")
-        conn = get_db_connection() if industry_feed else None
-        if conn is not None and industry_feed:
-            day, event = industry_feed[0]
-            try:
-                with conn.cursor() as cur:
-                    event["rotation"] = _industry_map_store.latest_rotation(cur, day, event.get("observed_at"))
-            except Exception as exc:
-                conn.rollback()
-                print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
-    except Exception as exc:
-        unavailable = [kind for kind in allowed if kind not in feeds]
-        print(f"通知台讀取失敗：{type(exc).__name__}", flush=True)
-    finally:
-        if conn is not None:
-            release_db_connection(conn)
+    industry_feed = feeds.get("industry_map")
+    if industry_feed:
+        day, event = industry_feed[0]
+        try:
+            rotation = _read_notice_feed(("__rotation__", day, event.get("observed_at")), None, today, refresh)
+            # The feed list is shared (cached); attach the summary to a copy.
+            feeds["industry_map"] = [(day, {**event, "rotation": rotation})] + list(industry_feed[1:])
+        except Exception as exc:
+            print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
     center_html = render_center(category, feeds, unavailable, page, allowed=allowed,
                                 us_close=us_close, short_term_enabled=SHORT_TERM_SCAN_ENABLED)
     response = make_response(respond_page("通知台", PUSH_SETTINGS_CARD_HTML + center_html, "portfolio"))
@@ -58717,24 +58744,70 @@ def _industry_render_cached(render, catalogue, days, inst, args, **kwargs):
     return body
 
 
-@app.get("/web/industry-map")
-@web_login_required
-def web_industry_map(uid):
+def _industry_map_body(args):
     from industry_map_ui import render
     expected = _industry_expected_close()
     catalogue, days, inst, updated, roster_confirmed = _industry_map_store.snapshot(
-        expected=expected, force=request.args.get("refresh") == "1")
+        expected=expected, force=args.get("refresh") == "1")
     published = None
     if expected and (not days or days[-1]["day"] < expected):
         try:
             published = _industry_map_store.latest_completed_day(expected)
         except Exception as exc:
             print("產業地圖存檔日期讀取暫緩：" + type(exc).__name__, flush=True)
-    response = make_response(respond_page("產業地圖", _industry_render_cached(
-        render, catalogue, days, inst, request.args,
+    return _industry_render_cached(
+        render, catalogue, days, inst, args,
         expected=expected, published=published,
         updated=as_taiwan_datetime(updated).strftime("%m/%d %H:%M") if updated else None,
-        roster_confirmed=roster_confirmed), "industry_map"))
+        roster_confirmed=roster_confirmed)
+
+
+_INDUSTRY_WARM_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="industry-warm")
+_industry_warm_lock = threading.Lock()
+_industry_warm_next = 0.0
+_INDUSTRY_WARM_SECONDS = 600.0
+
+
+def _warm_industry_map_in_background():
+    """Build the default industry map before anyone opens it.
+
+    A cold build (after a deploy, or once the day's close is archived) took
+    30-40 s on the small Render CPU while the visitor waited. A page visit now
+    starts it in the background at most every 10 minutes; when the render cache
+    already holds the current data this is a cheap cache hit.
+    """
+    global _industry_warm_next
+    if time.monotonic() < _industry_warm_next or not _industry_warm_lock.acquire(blocking=False):
+        return False
+    _industry_warm_next = time.monotonic() + _INDUSTRY_WARM_SECONDS
+
+    def run():
+        try:
+            if not _background_work_memory_safe(reserve_mb=80):
+                return
+            from werkzeug.datastructures import ImmutableMultiDict
+            started = time.perf_counter()
+            _industry_map_body(ImmutableMultiDict())
+            ms = (time.perf_counter() - started) * 1000
+            if ms > 1000:
+                print(f"⏱️ 產業地圖背景預建 {ms:.0f}ms", flush=True)
+        except Exception as exc:
+            print(f"產業地圖背景預建暫緩：{type(exc).__name__}", flush=True)
+        finally:
+            _industry_warm_lock.release()
+
+    try:
+        _INDUSTRY_WARM_EXECUTOR.submit(run)
+    except Exception:
+        _industry_warm_lock.release()
+        return False
+    return True
+
+
+@app.get("/web/industry-map")
+@web_login_required
+def web_industry_map(uid):
+    response = make_response(respond_page("產業地圖", _industry_map_body(request.args), "industry_map"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 

@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 from html import escape
 import json
 from math import ceil, floor, log10
+from threading import Lock
 from urllib.parse import urlencode
 
 from industry_map import (QUADRANTS, STATES, WINDOWS, benchmark_return, period_metrics,
@@ -124,13 +125,39 @@ def controls(args, *, window, kind, mode, weight, sort, query, group="", kind_ta
     </form>"""
 
 
+_MARKET_METRICS_LOCK = Lock()
+_MARKET_METRICS = {"days": None, "data": {}}
+
+
+def _market_metrics(days, stop, window, weight):
+    """Every stock's period result at one end point, shared by all groups.
+
+    A stock's compound return over a window does not depend on which group asks,
+    yet hundreds of groups x 7-20 end points recomputed it ~27,000 times per page.
+    Entries are tied to this exact days list (held, so its id cannot be reused).
+    """
+    key = (stop, window, weight)
+    with _MARKET_METRICS_LOCK:
+        if _MARKET_METRICS["days"] is days:
+            hit = _MARKET_METRICS["data"].get(key)
+            if hit is not None:
+                return hit
+    active = days[:stop]
+    metrics = period_metrics(active, active[-1]["quotes"].keys(), window, weight) if active else {}
+    with _MARKET_METRICS_LOCK:
+        if _MARKET_METRICS["days"] is not days:
+            _MARKET_METRICS["days"], _MARKET_METRICS["data"] = days, {}
+        _MARKET_METRICS["data"][key] = metrics
+    return metrics
+
+
 def history(days, codes, window, weight, points=7):
     end_points = range(max(1, len(days) - points), len(days) + 1)
     result = []
     previous = None
     for stop in end_points:
         active = days[:stop]
-        value = summarize(codes, period_metrics(active, codes, window, weight),
+        value = summarize(codes, _market_metrics(days, stop, window, weight),
                           benchmark_return(active, window))
         relative = value["relative"]
         momentum = relative - previous if relative is not None and previous is not None else None
@@ -572,15 +599,36 @@ def concept_stock_quotes(catalogue, days, rankings):
     return {"groups": groups, "stocks": quotes}
 
 
-def concept_strength(catalogue, days, window, page, small_sample=False, explicit_period=False):
+_CONCEPT_LOCK = Lock()
+_CONCEPT_CACHE = {"source": None, "value": None}
+
+
+def _concept_payload(catalogue, days):
+    """Rankings for every period plus their JSON; the same for all views and pages.
+
+    Tied to these exact catalogue and days objects (both held), so a new
+    snapshot or catalogue always recomputes.
+    """
+    with _CONCEPT_LOCK:
+        source = _CONCEPT_CACHE["source"]
+        if source is not None and source[0] is catalogue and source[1] is days:
+            return _CONCEPT_CACHE["value"]
     rankings = concept_rankings(catalogue, days)
+    payload = escape(json.dumps(rankings, ensure_ascii=False, separators=(",", ":")))
+    quotes = escape(json.dumps(concept_stock_quotes(catalogue, days, rankings),
+                               ensure_ascii=False, separators=(",", ":")))
+    value = (rankings, payload, quotes)
+    with _CONCEPT_LOCK:
+        _CONCEPT_CACHE["source"], _CONCEPT_CACHE["value"] = (catalogue, days), value
+    return value
+
+
+def concept_strength(catalogue, days, window, page, small_sample=False, explicit_period=False):
+    rankings, payload, quotes = _concept_payload(catalogue, days)
     current = rankings[window]
     scope = "small" if small_sample else "main"
     rows = current["scopes"][scope]
     limit = max(CONCEPT_BATCH, min(len(rows), page * CONCEPT_BATCH))
-    payload = escape(json.dumps(rankings, ensure_ascii=False, separators=(",", ":")))
-    quotes = escape(json.dumps(concept_stock_quotes(catalogue, days, rankings),
-                               ensure_ascii=False, separators=(",", ":")))
     query = dict(view="concept-strength", days=window)
     if small_sample:
         query["sample"] = "small"

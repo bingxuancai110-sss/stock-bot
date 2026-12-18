@@ -132,7 +132,7 @@ def test_existing_bot_wiring_keeps_us_rotation_in_more_and_reads_closes_only():
     assert '/web/industry-map' in section and '/web/us-rotation' not in section
     more = source.split("def web_more(uid):", 1)[1].split("\ndef ", 1)[0]
     assert '/web/us-rotation' in more
-    route = source.split("def web_industry_map(uid):", 1)[1].split("\ndef ", 1)[0]
+    route = source.split("def _industry_map_body(args):", 1)[1].split("\ndef ", 1)[0]
     assert "_industry_map_store.snapshot(" in route
     assert "_industry_expected_close()" in route
     assert "_industry_live_overlay" not in source
