@@ -27904,7 +27904,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <link rel="manifest" href="/web/manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=2">
 {IOS_SPLASH_LINKS}
-<script src="/static/haptics.js?v=1" defer></script>
+<script src="/static/haptics.js?v=2" defer></script>
 <title>{title}｜台股 BOT</title>
 <style>@layer sbstyle;</style>
 <style>{BASE_CSS}</style>
@@ -33466,7 +33466,7 @@ def web_home(uid):
     return redirect("/web/portfolio")
 
 
-PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=4">
+PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=5">
 <section class="push-card" id="push-settings-card" data-state="loading" aria-live="polite">
   <div class="push-hero">
     <div class="push-bell" aria-hidden="true">
