@@ -22237,10 +22237,45 @@ def _recover_daily_snapshot_after_restart():
     )
     if not is_page_navigation:
         return None
-    # Page navigation still only performs a throttled check and never waits for
-    # the recovery work itself to complete.
-    _recover_interrupted_daily_snapshot()
+    # The check itself is 4-5 database round trips (~3 s with the remote
+    # database); it used to run here, before the page, every 30 s after 13:45.
+    # Pages now only hand it to a background thread and never wait for it.
+    _check_daily_snapshot_in_background()
     return None
+
+
+_DAILY_SNAPSHOT_CHECK_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="snapshot-check")
+_daily_snapshot_check_lock = threading.Lock()
+_daily_snapshot_verified_until = 0.0
+_DAILY_SNAPSHOT_VERIFIED_SECONDS = 600.0
+
+
+def _check_daily_snapshot_in_background():
+    if time.monotonic() < _daily_snapshot_verified_until:
+        return False
+    if not _daily_snapshot_check_lock.acquire(blocking=False):
+        return False
+
+    def run():
+        global _daily_snapshot_verified_until
+        try:
+            now = taiwan_now()
+            verified = _recover_interrupted_daily_snapshot()
+            # Before 13:45 the function also returns True ("nothing to check yet");
+            # only a real "core snapshot complete" result may pause the checks.
+            if verified is True and (now.hour, now.minute) >= (13, 45):
+                _daily_snapshot_verified_until = time.monotonic() + _DAILY_SNAPSHOT_VERIFIED_SECONDS
+        except Exception as exc:
+            print(f"⚠️ 每日核心快照檢查暫緩：{type(exc).__name__}", flush=True)
+        finally:
+            _daily_snapshot_check_lock.release()
+
+    try:
+        _DAILY_SNAPSHOT_CHECK_EXECUTOR.submit(run)
+    except Exception:
+        _daily_snapshot_check_lock.release()
+        return False
+    return True
 
 
 @app.route("/job-status", methods=["POST", "GET"])
