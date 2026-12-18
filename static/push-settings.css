@@ -46,3 +46,8 @@
   font-size:14px;font-weight:700;padding:10px 16px}
 .push-link{appearance:none;border:0;background:none;color:var(--push-soft);font-size:13px;text-decoration:underline;padding:6px 0}
 @media (prefers-reduced-motion:reduce){.push-switch,.push-switch::after,.push-primary{transition:none}}
+
+/* 已開啟：卡片收成一行，右邊「設定」按鈕展開。 */
+.push-card .push-toggle{margin-inline-start:auto;flex:none;min-height:40px;padding:0 14px;border-radius:999px;
+  border:1px solid var(--push-line);background:transparent;color:var(--push-ink);font-weight:700;font-size:13px}
+.push-card[data-state="on"]:not([data-open="1"]){padding-block:12px}

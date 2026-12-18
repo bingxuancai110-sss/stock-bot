@@ -15,7 +15,14 @@
   var extra = card.querySelector('[data-push-extra]');
   var quietText = card.querySelector('[data-push-quiet-text]');
   var switches = card.querySelectorAll('[data-push-pref]');
+  var toggle = card.querySelector('[data-push-toggle]');
   var publicKey = '';
+  // 上次看到的狀態與設定存在這台手機上：打開頁面先照它畫，背景再核對，不用每次等「正在讀取」。
+  var MEMO = 'stockbot-push-card';
+  function recall() { try { return JSON.parse(localStorage.getItem(MEMO) || 'null'); } catch (e) { return null; } }
+  function remember(patch) {
+    try { localStorage.setItem(MEMO, JSON.stringify(Object.assign(recall() || {}, patch))); } catch (e) {}
+  }
 
   function show(el, on) { if (el) el.hidden = !on; }
   function say(text) { if (status) status.textContent = text; }
@@ -58,10 +65,15 @@
     show(benefits, state === 'off' || state === 'install');
     show(enableBtn, state === 'off');
     show(install, state === 'install');
-    show(extra, on);
+    // 已開啟時設定收起來，卡片只剩一行；按「設定」再展開。
+    var open = on && card.getAttribute('data-open') === '1';
+    show(extra, open);
+    show(toggle, on);
+    if (toggle) { toggle.setAttribute('aria-expanded', open ? 'true' : 'false'); toggle.textContent = open ? '收起' : '設定'; }
     if (title) title.textContent = on ? '手機通知' : '開啟手機通知';
+    if (state === 'on' || state === 'off') remember({state: state});
     say({
-      on: '這台裝置會直接跳出通知。下面可以選要收哪些。',
+      on: '這台裝置會直接跳出通知。',
       off: '免費、不用 LINE，像一般 App 一樣在手機上跳出提醒。',
       install: 'iPhone 要先把台股 BOT 加入主畫面，才能收通知：',
       unsupported: '這個瀏覽器不支援推播通知，請改用手機主畫面的台股 BOT。',
@@ -88,6 +100,7 @@
         if (!cfg.ok) throw new Error('config');
         publicKey = cfg.publicKey;
         applyConfig(cfg);
+        remember({cfg: cfg});
         return cfg;
       });
   }
@@ -97,11 +110,26 @@
     return;
   }
 
-  loadConfig()
-    .then(function () { return registration(); })
-    .then(function (reg) { return reg.pushManager.getSubscription(); })
-    .then(function (sub) { render(sub ? 'on' : 'off'); })
-    .catch(function () { render('error'); });
+  var memo = recall();
+  if (memo && memo.state) {
+    if (memo.cfg) { publicKey = memo.cfg.publicKey || ''; applyConfig(memo.cfg); }
+    render(memo.state);
+  }
+
+  // 已經註冊過就直接拿，不再重新註冊；設定和訂閱狀態同時查。
+  function currentSubscription() {
+    var existing = navigator.serviceWorker.getRegistration ? navigator.serviceWorker.getRegistration('/web/') : Promise.resolve(null);
+    return existing.then(function (reg) { return reg || registration(); })
+      .then(function (reg) { return reg.pushManager.getSubscription(); });
+  }
+  Promise.all([loadConfig(), currentSubscription()])
+    .then(function (both) { render(both[1] ? 'on' : 'off'); })
+    .catch(function () { if (!memo || !memo.state) render('error'); });
+
+  if (toggle) toggle.addEventListener('click', function () {
+    card.setAttribute('data-open', card.getAttribute('data-open') === '1' ? '0' : '1');
+    render('on');
+  });
 
   if (enableBtn) enableBtn.addEventListener('click', function () {
     enableBtn.disabled = true;
@@ -117,6 +145,7 @@
       if (!res.ok) throw new Error('save');
       return loadConfig().catch(function () { return null; });
     }).then(function () {
+      card.setAttribute('data-open', '1');
       render('on');
       say('開好了！每日簡報與持股異常已幫你打開，不想收的可以關掉。');
     }).catch(function (err) {
