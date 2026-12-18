@@ -7,6 +7,9 @@ from urllib.request import Request, urlopen
 from urllib.error import URLError
 
 ENDPOINT = 'https://stock-bot-6xct.onrender.com/cron/short-term-live'
+# The OIDC audience stays the original URL (the server checks it); requests go to STOCKBOT_BASE_URL when set.
+TARGET_BASE = (os.environ.get('STOCKBOT_BASE_URL') or 'https://stock-bot-6xct.onrender.com').rstrip('/')
+TARGET = TARGET_BASE + '/cron/short-term-live'
 
 
 def call(method):
@@ -18,7 +21,7 @@ def call(method):
     headers={'Authorization':'Bearer '+token}
     if method=='POST' and os.environ.get('VERIFY_COMPLETE')=='1':headers['X-Stockbot-Manual-Close']='1'
     elif method=='POST':headers['X-Stockbot-Monitor']='1'
-    req = Request(ENDPOINT, data=b'' if method=='POST' else None, headers=headers, method=method)
+    req = Request(TARGET, data=b'' if method=='POST' else None, headers=headers, method=method)
     with urlopen(req, timeout=45) as response:
         return json.load(response)
 

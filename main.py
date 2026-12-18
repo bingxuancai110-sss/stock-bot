@@ -1619,6 +1619,42 @@ def build_today_change_web_data(user_id):
 app = Flask(__name__)
 
 
+def _stockbot_background_jobs_enabled():
+    """STOCKBOT_BACKGROUND_JOBS=0 keeps a second copy of the server (for example
+    while moving to another Render region) from also running the timed jobs
+    that start with the process. Pages and /cron endpoints still work."""
+    return os.environ.get("STOCKBOT_BACKGROUND_JOBS", "1").strip() != "0"
+
+
+_CANONICAL_BASE_URL = (os.environ.get("CANONICAL_BASE_URL") or "").strip().rstrip("/")
+
+
+@app.before_request
+def _redirect_to_canonical_host():
+    """After a host move, send old bookmarks and home-screen icons to the new host.
+
+    Only page loads (GET/HEAD) move; POSTs such as LINE webhooks are left alone so
+    nothing is lost before their settings are switched to the new address."""
+    if not _CANONICAL_BASE_URL or request.method not in ("GET", "HEAD") or request.path == "/health":
+        return None
+    target_host = urlparse(_CANONICAL_BASE_URL).netloc
+    if not target_host or request.host == target_host:
+        return None
+    from flask import redirect as _redirect
+    query = request.query_string.decode("utf-8", "ignore")
+    # The login cookie belongs to the old host. Carry it once so the new host
+    # swaps it into its own HttpOnly cookie and strips it from the address.
+    token = request.cookies.get("stockbot_token")
+    if (token and "t" not in request.args and request.method == "GET"
+            and (request.path == "/" or request.path.startswith("/web"))):
+        query = (query + "&" if query else "") + urlencode({"t": token})
+    response = _redirect(_CANONICAL_BASE_URL + request.path + ("?" + query if query else ""), 308)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+
 @app.before_request
 def _stockbot_start_request_timer():
     """測量每次 /web 請求的伺服器總耗時，不記錄網址 token 或個人資料。"""
@@ -21604,7 +21640,7 @@ def _recover_daily_snapshot_after_restart():
     # Only a real top-level page navigation may recover a missed daily snapshot.
     # Render/cron health probes and LINE/API/static requests must stay side-effect
     # free: a /health ping used to start this heavy recovery job after a restart.
-    if _is_web_preload():
+    if not _stockbot_background_jobs_enabled() or _is_web_preload():
         return None
     path = (request.path or "").strip("/")
     if path == "web/positions" and request.args.get("preview") == "1" and request.args.get("fast") == "1" and request.args.get("fragment") == "1":
@@ -57979,9 +58015,12 @@ def _bootstrap_tw_research(attempt=0):
 
 _tw_research_bootstrap_timer = threading.Timer(20, _bootstrap_tw_research)
 _tw_research_bootstrap_timer.daemon = True
-_tw_research_bootstrap_timer.start()
+if _stockbot_background_jobs_enabled():
+    _tw_research_bootstrap_timer.start()
+else:
+    print("⏸️ STOCKBOT_BACKGROUND_JOBS=0：這台伺服器不啟動開機背景排程", flush=True)
 
-if os.environ.get("DATABASE_URL"):
+if os.environ.get("DATABASE_URL") and _stockbot_background_jobs_enabled():
     _schedule_daily_snapshot_recovery()
     _market_monitor_timer = threading.Timer(60, _market_monitor_tick)
     _market_monitor_timer.daemon = True

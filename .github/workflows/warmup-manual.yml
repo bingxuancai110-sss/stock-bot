@@ -17,4 +17,4 @@ jobs:
           test -n "$CRON_SECRET" || { echo 'CRON_SECRET is not configured'; exit 1; }
           curl --fail-with-body --silent --show-error --max-time 60 \
             --request POST --get --data-urlencode "token=$CRON_SECRET" \
-            https://stock-bot-6xct.onrender.com/cron/warmup
+            ${{ vars.STOCKBOT_BASE_URL || 'https://stock-bot-6xct.onrender.com' }}/cron/warmup
