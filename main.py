@@ -29596,7 +29596,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-polish.js?v=1"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=6">
 <script defer src="/static/active-etf-nav.js?v=8"></script>
-<link rel="stylesheet" href="/static/shadow-fund.css?v=5">
+<link rel="stylesheet" href="/static/shadow-fund.css?v=6">
+<script defer src="/static/shadow-fund.js?v=1"></script>
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
@@ -44121,6 +44122,26 @@ def _shadow_lab_payload():
     return _shadow_read(read_funds, **options, span=limit) or {"disclaimer": DISCLAIMER}, options, span
 
 
+def _shadow_fund_tabs(options, span):
+    """Read the model of every tab of one fund over a single connection."""
+    from shadow_fund import DISCLAIMER
+    from shadow_fund_store import read_funds
+    from shadow_fund_ui import TABS
+
+    limit = {"1m": 23, "3m": 66, "6m": 130, "all": 400}[span]
+
+    def reader(cursor):
+        models = {}
+        for key in TABS:
+            extra = ({k: options[k] for k in ("day", "symbol", "page")} if key == options["tab"]
+                     else {})
+            models[key] = read_funds(cursor, fund=options["fund"], tab=key, span=limit, **extra)
+        return models
+
+    models = _shadow_read(reader) or {}
+    return {key: models.get(key) or {"disclaimer": DISCLAIMER} for key in TABS}
+
+
 @app.get("/web/active-etf/shadow-funds.json")
 @web_login_required
 def web_shadow_funds_api(uid):
@@ -44316,10 +44337,17 @@ def web_active_etf(uid):
         title = "影子基金"
         if not wants_fragment():
             return render_loading_shell(title, "active_etf", ["正在讀取影子基金帳本…"], staged=False)
-        model, options, span = _shadow_lab_payload()
         # The previous tab may still be using an older shell after deployment.
-        body = '<link rel="stylesheet" href="/static/shadow-fund.css?v=5">' + render_lab(
-            model, **options, span=span, names=_etf_lookup_names() if options["fund"] else {})
+        body = '<link rel="stylesheet" href="/static/shadow-fund.css?v=6">'
+        options, span = _shadow_params()
+        if options["fund"]:
+            # Every tab in one response, so switching tabs needs no request.
+            from shadow_fund_ui import render_fund
+            body += render_fund(_shadow_fund_tabs(options, span), **options, span=span,
+                                names=_etf_lookup_names())
+        else:
+            model, options, span = _shadow_lab_payload()
+            body += render_lab(model, **options, span=span)
         response = make_response(respond_page(title, body, "active_etf"))
         response.headers["Cache-Control"] = "private, no-store"
         return response

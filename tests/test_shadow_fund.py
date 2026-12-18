@@ -404,3 +404,35 @@ def test_unconfirmed_payment_is_receivable_and_fractional_lot_pauses():
     assert updated[0]["cash"] == state["cash"] and updated[1]["outstanding_cash"] == 2_000
     fractional=account_fund("SF01",state,{"2330":dict(quote,ratio=1.0005)},{},"2026-12-11",rebalance=False,ready=True)
     assert fractional[1]["status"]=="暫估淨值" and not fractional[0]["receivables"] and not fractional[4]
+
+
+def test_fund_page_renders_every_tab_once_and_switches_without_reload():
+    from shadow_fund_ui import TABS, render_fund
+    batch = dict(day="2026-12-18", status="completed", time="19:01", coverage={})
+    latest = {"SF05": dict(day="2026-12-18", assets=10_000_000, nav=10, cumulative=0, daily=0,
+                           cash_weight=1, positions=0, founded="2026-12-17")}
+    models = {key: {"batch": batch, "latest": latest, "series": [], "positions": [], "fills": [],
+                    "decisions": [], "days": [], "report": {}} for key in TABS}
+    html = render_fund(models, "SF05", "positions")
+    assert html.count('class="sf-tabs"') == 1 and html.count("<section") == html.count("</section>")
+    for key in TABS:
+        assert f'data-sf-panel="{key}"' in html and f'data-sf-tab="{key}"' in html
+    panels = {key: html.split(f'data-sf-panel="{key}"', 1)[1].split('class="sf-tabpanel"', 1)[0] for key in TABS}
+    assert not panels["positions"].lstrip().startswith("hidden")
+    assert all(panels[key].lstrip().startswith("hidden") for key in TABS if key != "positions")
+    # Batch status only on the overview tab; key numbers first, the rest folded away.
+    assert "最近盤後批次" in panels["overview"] and "最近盤後批次" not in panels["ledger"]
+    assert 'class="sf-metrics sf-key"' in panels["overview"] and "更多數據" in panels["overview"]
+    assert "成分股與目標權重" in panels["positions"] and "模擬成交帳本" in panels["ledger"]
+
+
+def test_shadow_tab_script_takes_the_click_before_the_router():
+    script = open("static/shadow-fund.js", encoding="utf-8").read()
+    assert "window.addEventListener('click'" in script and "}, true);" in script
+    assert "history.replaceState(" in script and "event.stopPropagation();" in script
+    css = open("static/shadow-fund.css", encoding="utf-8").read()
+    assert "position:sticky;top:var(--sf-sticky-top,60px)" in css
+    assert ".sf-tabpanel[hidden] {display:none!important}" in css
+    main = open("main.py", encoding="utf-8").read()
+    assert '<script defer src="/static/shadow-fund.js?v=1"></script>' in main
+    assert "body += render_fund(_shadow_fund_tabs(options, span)" in main
