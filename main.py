@@ -29586,10 +29586,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/stock-compare.css?v=7">
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
-<script defer src="/static/ui-feedback.js?v=20261212-1"></script>
+<script defer src="/static/ui-feedback.js?v=20261218-1"></script>
 <script defer src="/static/app-experience.js?v=menu-1217c"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=1">
 <script defer src="/static/page-skeleton.js?v=1"></script>
+<link rel="stylesheet" href="/static/pull-refresh.css?v=1">
+<script defer src="/static/pull-refresh.js?v=1"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=6">
 <script defer src="/static/active-etf-nav.js?v=8"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=5">
@@ -30708,6 +30710,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       switchAppPage(window.location.href, false);
     }}
   }});
+  // 主畫面 App 沒有瀏覽器的下拉更新：static/pull-refresh.js 放開後呼叫這裡，只重抓目前頁面內容。
+  window.StockBotRefreshPage = function() {{
+    if (!appContent || !appRouteKeys[location.pathname]) {{ window.location.reload(); return; }}
+    var key = appViewKey(location.href);
+    preloadedPages.delete(key);
+    preloadAttempted.delete(key);
+    switchAppPage(location.href, false);
+  }};
 
   // 點擊後立即給回饋；不攔截錨點、下載與外部連結。
   document.addEventListener('click', function(e) {{

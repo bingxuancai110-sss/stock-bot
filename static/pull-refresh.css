@@ -1,0 +1,51 @@
+/* Pull-to-refresh indicator (static/pull-refresh.js). A pill under the app
+   header that follows the finger, fills a ring as you pull, flips its arrow
+   when letting go will refresh, spins while the page reloads and ends on a
+   tick. Colours come from the theme so night/terminal styles match. */
+.sb-ptr{
+  position:fixed;z-index:2147482000;left:50%;top:var(--sb-ptr-top,56px);
+  display:flex;align-items:center;gap:7px;
+  padding:6px 13px 6px 7px;border-radius:999px;
+  background:var(--st-surface,var(--sb-app-surface,#fff));
+  color:var(--st-ink,var(--sb-app-ink,#173248));
+  border:1px solid var(--st-line,var(--sb-app-line,#dde6ee));
+  box-shadow:0 8px 22px rgb(16 45 71 / .16),0 1px 3px rgb(16 45 71 / .08);
+  font-size:13px;font-weight:650;line-height:1;white-space:nowrap;
+  transform:translate3d(-50%,var(--sb-ptr-y,-52px),0) scale(calc(.86 + .14 * var(--sb-ptr-fade,0)));
+  opacity:0;pointer-events:none;will-change:transform,opacity;
+  -webkit-user-select:none;user-select:none;
+}
+.sb-ptr.is-active{opacity:var(--sb-ptr-fade,0)}
+.sb-ptr.is-refreshing,.sb-ptr.is-done,.sb-ptr.is-failed{opacity:1}
+.sb-ptr.is-settling{transition:transform 280ms cubic-bezier(.2,.8,.2,1),opacity 220ms ease}
+.sb-ptr-dial{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;
+  background:color-mix(in srgb,var(--st-accent,var(--sb-app-primary,#24677b)) 9%,transparent)}
+.sb-ptr-dial svg{display:block;width:22px;height:22px;overflow:visible}
+.sb-ptr-track{fill:none;stroke:currentColor;stroke-width:2.2;opacity:.12}
+.sb-ptr-ring{
+  fill:none;stroke:var(--st-accent,var(--sb-app-primary,#24677b));stroke-width:2.4;stroke-linecap:round;
+  stroke-dasharray:var(--sb-ptr-progress,0) 100;transform:rotate(-90deg);transform-origin:12px 12px;
+}
+.sb-ptr-arrow{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;
+  transform-origin:12px 12px;transition:transform 200ms cubic-bezier(.3,1.4,.5,1),opacity 120ms ease}
+.sb-ptr-check{fill:none;stroke:var(--st-accent,var(--sb-app-primary,#24677b));stroke-width:2.3;
+  stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:10;stroke-dashoffset:10;opacity:0}
+.sb-ptr.is-ready .sb-ptr-arrow{transform:rotate(180deg)}
+.sb-ptr.is-ready .sb-ptr-dial{animation:sb-ptr-pop 240ms cubic-bezier(.3,1.5,.5,1)}
+.sb-ptr.is-refreshing .sb-ptr-arrow{opacity:0}
+.sb-ptr.is-refreshing .sb-ptr-ring{stroke-dasharray:30 100;animation:sb-ptr-spin 760ms linear infinite}
+.sb-ptr.is-done .sb-ptr-arrow,.sb-ptr.is-failed .sb-ptr-arrow{opacity:0}
+.sb-ptr.is-done .sb-ptr-ring{stroke-dasharray:100 100;transition:stroke-dasharray 200ms ease}
+.sb-ptr.is-done .sb-ptr-check{opacity:1;animation:sb-ptr-tick 320ms 60ms cubic-bezier(.3,.9,.4,1) forwards}
+.sb-ptr.is-failed .sb-ptr-ring{stroke:var(--st-down,#b85c38);stroke-dasharray:100 100}
+.sb-ptr-status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@keyframes sb-ptr-spin{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
+@keyframes sb-ptr-tick{to{stroke-dashoffset:0}}
+@keyframes sb-ptr-pop{50%{transform:scale(1.14)}}
+@media (prefers-reduced-motion:reduce){
+  .sb-ptr.is-settling{transition:opacity 150ms ease}
+  .sb-ptr-arrow{transition:none}
+  .sb-ptr.is-ready .sb-ptr-dial{animation:none}
+  .sb-ptr.is-refreshing .sb-ptr-ring{animation:none;stroke-dasharray:100 100;opacity:.55}
+  .sb-ptr.is-done .sb-ptr-check{animation:none;stroke-dashoffset:0}
+}
