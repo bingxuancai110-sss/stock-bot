@@ -1,37 +1,55 @@
-/* Theme preference only: do not intercept holdings, trading, or other forms. */
+/* 網站風格：點一下就立即套用，並在背景自動儲存到帳號。只處理風格表單，不攔截其他表單。 */
 (function () {
   'use strict';
   if (window.StockBotThemeSettings) return;
   window.StockBotThemeSettings = true;
-  var valid = ['mist', 'warm', 'stone', 'night', 'forest', 'sand', 'mono', 'ocean', 'plum', 'coral', 'mint'];
+  var valid = ['mist', 'night', 'terminal', 'paper', 'vivid', 'mono'];
   var timeoutMs = 22000;
+  var switchTimer = null;
 
-  function status(form, state, text) {
-    if (window.StockBotUI) window.StockBotUI.formState(form, state, text);
-    else {
-      var box = form.querySelector('[data-theme-status]');
-      if (!box) { box = document.createElement('p'); box.dataset.themeStatus = '1'; box.setAttribute('role', 'status'); form.appendChild(box); }
-      box.textContent = text;
+  function statusBox(form) {
+    var box = form.querySelector('[data-theme-status]');
+    if (!box) {
+      box = document.createElement('span');
+      box.className = 'settings-theme-live';
+      box.dataset.themeStatus = '1';
+      box.setAttribute('role', 'status');
+      box.setAttribute('aria-live', 'polite');
+      form.appendChild(box);
     }
+    return box;
+  }
+  function status(form, state, text) {
+    var box = statusBox(form);
+    box.textContent = text;
+    box.dataset.state = state;
   }
   function apply(theme) {
-    if (valid.indexOf(theme) !== -1) {
-      document.documentElement.dataset.uiTheme = theme;
-      var option = document.querySelector('[data-settings-theme-form] input[value="' + theme + '"]');
-      var meta = document.querySelector('meta[name="theme-color"]');
-      if (meta && option && /^#[0-9a-f]{6}$/i.test(option.dataset.themeColor || '')) meta.content = option.dataset.themeColor;
-    }
+    if (valid.indexOf(theme) === -1) return;
+    var root = document.documentElement;
+    if (root.dataset.uiTheme === theme) return;
+    // 短暫打開過渡動畫，讓換風格看得出變化。
+    root.classList.add('sb-style-switching');
+    clearTimeout(switchTimer);
+    switchTimer = setTimeout(function () { root.classList.remove('sb-style-switching'); }, 400);
+    root.dataset.uiTheme = theme;
+    var option = document.querySelector('[data-settings-theme-form] input[value="' + theme + '"]');
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta && option && /^#[0-9a-f]{6}$/i.test(option.dataset.themeColor || '')) meta.content = option.dataset.themeColor;
   }
-  function apiURL(form) {
-    var url = new URL('/web/api/settings/theme', location.origin);
-    var token = new URL(form.action, location.href).searchParams.get('t') || new URLSearchParams(location.search).get('t');
-    if (token) url.searchParams.set('t', token);
-    return url;
+  function labelOf(form, theme) {
+    var option = form.querySelector('[name="ui_theme"][value="' + theme + '"]');
+    var label = option && option.closest('label') && option.closest('label').querySelector('b');
+    return label ? label.textContent : theme;
   }
-  async function request(form, method, body) {
+  function apiURL() {
+    return new URL('/web/api/settings/theme', location.origin);
+  }
+  async function request(method, body, signal) {
     var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+    if (signal) signal.addEventListener('abort', function () { controller.abort(); });
     try {
-      var response = await fetch(apiURL(form), {method: method, body: body, credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
+      var response = await fetch(apiURL(), {method: method, body: body, credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
       if (response.status === 401) { var auth = new Error('登入已失效，請重新登入後再儲存。'); auth.rejected = true; throw auth; }
       if (!(response.headers.get('Content-Type') || '').includes('application/json')) {
         var unreadable = new Error(response.status === 403 ? '無法使用此設定，請重新整理並確認登入狀態。' : '未收到可確認的設定結果。');
@@ -40,62 +58,80 @@
       }
       var data = await response.json();
       if (!response.ok || !data.ok || valid.indexOf(data.theme) === -1) {
-        var error = new Error(data.message || '暫時無法確認配色。');
+        var error = new Error(data.message || '暫時無法確認風格。');
         error.rejected = data.state === 'rejected'; throw error;
       }
       return data;
     } finally { clearTimeout(timer); }
   }
-  window.addEventListener('submit', async function (event) {
+
+  var pending = null;   // 目前這次儲存的 AbortController
+
+  async function save(form, desired) {
+    if (pending) pending.abort();
+    var mine = new AbortController();
+    pending = mine;
+    var body = new FormData(form);
+    body.set('ui_theme', desired);
+    status(form, 'loading', '已套用「' + labelOf(form, desired) + '」，正在儲存…');
+    try {
+      var data = await request('POST', body, mine.signal);
+      if (pending !== mine) return;
+      status(form, 'success', '已套用並儲存：' + data.label + '。');
+    } catch (error) {
+      if (pending !== mine) return;
+      if (error.rejected) {
+        status(form, 'error', error.message);
+        return;
+      }
+      // 回應掉了不代表沒存到：只讀取目前設定，不自動重送。
+      try {
+        var current = await request('GET');
+        if (pending !== mine) return;
+        if (current.theme === desired) status(form, 'success', '已套用並儲存：' + current.label + '。');
+        else status(form, 'error', '畫面已換成「' + labelOf(form, desired) + '」，但帳號裡存的還是「' + current.label + '」；再點一次即可重試。');
+      } catch (readError) {
+        if (pending !== mine) return;
+        status(form, 'waiting', '畫面已換好，但還沒確認是否存進帳號；網路恢復後再點一次即可。');
+      }
+    } finally {
+      if (pending === mine) pending = null;
+    }
+  }
+
+  function init(root) {
+    var forms = (root || document).querySelectorAll('form[data-settings-theme-form]');
+    forms.forEach(function (form) {
+      if (form.dataset.instant !== '1') form.dataset.instant = '1';
+    });
+  }
+
+  document.addEventListener('change', function (event) {
+    var input = event.target;
+    if (!input.matches || !input.matches('form[data-settings-theme-form] [name="ui_theme"]')) return;
+    var form = input.form;
+    form.dataset.instant = '1';
+    apply(input.value);
+    save(form, input.value);
+  });
+
+  // 沒有 JavaScript 時表單仍可正常送出；有 JavaScript 時改由上面的即時儲存處理。
+  window.addEventListener('submit', function (event) {
     var form = event.target;
     if (!form.matches('form[data-settings-theme-form]')) return;
     event.preventDefault();
-    // Own only this form before legacy document handlers can disable it.
     event.stopImmediatePropagation();
-    if (form.dataset.themeBusy === '1') return;
     var selected = form.querySelector('[name="ui_theme"]:checked');
-    if (!selected) { status(form, 'error', '請先選擇配色。'); return; }
-    var desired = selected.value, body = new FormData(form);
-    var button = form.querySelector('button[type="submit"]'), checking = form.dataset.themeCheck === '1';
-    var controls = Array.from(form.querySelectorAll('[name="ui_theme"],button[type="submit"]'));
-    var disabled = controls.map(function (control) { return control.disabled; });
-    form.dataset.themeBusy = '1';
-    controls.forEach(function (control) { control.disabled = true; });
-    if (button) button.textContent = checking ? '正在確認…' : '儲存中…';
-    status(form, 'loading', checking ? '正在讀取已保存的配色…' : '正在儲存配色…');
-    var unknown = false;
-    function finish(data) {
-      if (!form.isConnected) return;
-      apply(data.theme);
-      if (data.theme === desired) status(form, 'success', '已儲存：' + data.label + '。');
-      else status(form, 'error', '目前保存的是「' + data.label + '」，尚未確認你選擇的配色；可重新套用。');
-    }
-    try {
-      finish(await request(form, checking ? 'GET' : 'POST', checking ? undefined : body));
-    } catch (error) {
-      if (!form.isConnected) return;
-      if (error.rejected) status(form, 'error', error.message);
-      else {
-        // A dropped write response can still mean the server committed it.
-        // Read the saved state; never automatically resend the POST.
-        status(form, 'loading', '正在核對伺服器已保存的配色…');
-        if (button) button.textContent = '正在確認…';
-        try { finish(await request(form, 'GET')); }
-        catch (readError) {
-          if (readError.rejected) status(form, 'error', readError.message);
-          else {
-            unknown = true;
-            status(form, 'waiting', '儲存結果待確認。按「確認目前配色」只會讀取設定，不會重複送出。');
-          }
-        }
-      }
-    } finally {
-      delete form.dataset.themeBusy;
-      delete form.dataset.submitted;
-      form.classList.remove('tap-loading');
-      form.dataset.themeCheck = unknown ? '1' : '0';
-      controls.forEach(function (control, index) { control.disabled = disabled[index]; });
-      if (button) button.textContent = unknown ? '確認目前配色' : '套用並儲存配色';
-    }
+    if (selected) { apply(selected.value); save(form, selected.value); }
   }, true);
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { init(); });
+  else init();
+  // 站內換頁是用片段載入，設定頁出現時再初始化一次。
+  var queued = false;
+  new MutationObserver(function () {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(function () { queued = false; init(); });
+  }).observe(document.documentElement, {childList: true, subtree: true});
 })();

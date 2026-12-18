@@ -2901,23 +2901,25 @@ init_db()
 
 
 WEB_UI_THEMES = {
-    "mist": {"label": "霧藍灰", "description": "清爽穩定，延續目前的深藍主視覺。", "page": "#F1F4F7", "surface": "#FFFFFF", "soft": "#E9EEF2", "ink": "#243647", "muted": "#708092", "line": "#DCE3E9", "brand": "#244D68", "hero": "#244D68"},
-    "warm": {"label": "暖白青綠", "description": "偏暖的底色搭配沉穩青綠。", "page": "#F5F3EE", "surface": "#FFFEFB", "soft": "#EBF1EC", "ink": "#2C3935", "muted": "#78827C", "line": "#E4E1D9", "brand": "#315F56", "hero": "#315F56"},
-    "stone": {"label": "淺石墨藍", "description": "低彩度灰藍，俐落、安靜。", "page": "#EFF1F3", "surface": "#FFFFFF", "soft": "#E8EAED", "ink": "#29333D", "muted": "#737C86", "line": "#DDE1E5", "brand": "#354B60", "hero": "#354B60"},
-    "night": {"label": "夜間深色", "description": "深藍黑底與柔和淺字，夜間瀏覽更舒適。", "page": "#101821", "surface": "#182430", "soft": "#223340", "ink": "#E9F0F4", "muted": "#A6B5C0", "line": "#344653", "brand": "#78B5D0", "hero": "#21485D"},
-    "forest": {"label": "森林綠", "description": "柔和灰綠底搭配森林綠，安定自然。", "page": "#EEF2EB", "surface": "#FBFCF8", "soft": "#E2EADE", "ink": "#26382D", "muted": "#687A6D", "line": "#D6DFD3", "brand": "#315F46", "hero": "#315F46"},
-    "sand": {"label": "暖沙金", "description": "奶油暖白與焦糖棕，溫潤而沉穩。", "page": "#F4EFE5", "surface": "#FFFDF8", "soft": "#EBE2D2", "ink": "#3D352A", "muted": "#817361", "line": "#E3D8C6", "brand": "#80613B", "hero": "#735633"},
-    "mono": {"label": "極簡黑白", "description": "黑白灰低干擾配色，聚焦資訊與數字。", "page": "#F1F1F1", "surface": "#FFFFFF", "soft": "#E7E7E7", "ink": "#222222", "muted": "#676767", "line": "#D5D5D5", "brand": "#292929", "hero": "#292929"},
-    "ocean": {"label": "海洋藍", "description": "深海藍綠與清透底色，冷靜俐落。", "page": "#EDF4F6", "surface": "#FBFEFF", "soft": "#DFEBEF", "ink": "#20343D", "muted": "#63777F", "line": "#D2E0E4", "brand": "#17677A", "hero": "#165166"},
-    "plum": {"label": "葡萄紫", "description": "低彩灰紫調，優雅沉靜且有辨識度。", "page": "#F1EFF5", "surface": "#FDFCFF", "soft": "#E7E2EE", "ink": "#302C39", "muted": "#777184", "line": "#DDD8E6", "brand": "#65517C", "hero": "#544267"},
-    "coral": {"label": "日落珊瑚", "description": "暖陶土主色帶來柔和明亮的活力。", "page": "#FBF0EB", "surface": "#FFFDFA", "soft": "#F2E1D9", "ink": "#3E302C", "muted": "#826F69", "line": "#EAD7CF", "brand": "#B95843", "hero": "#8B4639"},
-    "mint": {"label": "薄荷青", "description": "淡薄荷底與青瓷色，清新舒適。", "page": "#EDF4F1", "surface": "#FBFEFA", "soft": "#E0ECE7", "ink": "#233833", "muted": "#657A73", "line": "#D2E0D9", "brand": "#32756A", "hero": "#265F57"},
+    "mist": {"label": "經典霧藍", "description": "目前的預設樣子：淺灰藍底、深藍主卡、圓角卡片。", "page": "#F1F4F7", "surface": "#FFFFFF", "soft": "#E9EEF2", "ink": "#243647", "muted": "#708092", "line": "#DCE3E9", "brand": "#244D68", "hero": "#244D68", "radius": 12, "font": "sans"},
+    "night": {"label": "夜間深色", "description": "深藍黑底配淺色字，晚上看盤不刺眼。", "page": "#0F161E", "surface": "#17212C", "soft": "#1F2C38", "ink": "#E8EFF4", "muted": "#8E9EAA", "line": "#2C3B48", "brand": "#7DB9D6", "hero": "#1D3B4D", "radius": 12, "font": "sans"},
+    "terminal": {"label": "交易終端", "description": "純黑底、琥珀色字、等寬字體與方角，像看盤終端機。", "page": "#050607", "surface": "#0C0F11", "soft": "#14191C", "ink": "#F1E9D6", "muted": "#8C846F", "line": "#2A2A22", "brand": "#FFB000", "hero": "#0C0F11", "radius": 2, "font": "mono"},
+    "paper": {"label": "財經報刊", "description": "米色紙張、襯線字、黑色細框，像在讀財經報紙。", "page": "#F2ECDF", "surface": "#FBF7EE", "soft": "#EDE5D4", "ink": "#1C1915", "muted": "#776E61", "line": "#1C1915", "brand": "#1C1915", "hero": "#1C1915", "radius": 0, "font": "serif"},
+    "vivid": {"label": "活力漸層", "description": "紫粉漸層主卡、大圓角、漂浮陰影，明亮有活力。", "page": "#F3F0FF", "surface": "#FFFFFF", "soft": "#EEE9FF", "ink": "#1F1A3D", "muted": "#7C76A0", "line": "#E4DDFB", "brand": "#6A4CF0", "hero": "#9A4DE6", "radius": 16, "font": "sans"},
+    "mono": {"label": "極簡黑白", "description": "純白底、黑色重點、沒有陰影，只留下數字。", "page": "#FFFFFF", "surface": "#FFFFFF", "soft": "#F4F4F4", "ink": "#111111", "muted": "#777777", "line": "#E2E2E2", "brand": "#111111", "hero": "#111111", "radius": 4, "font": "sans"},
 }
+
+# 舊版配色名稱（帳號裡可能還存著）對應到最接近的新風格。
+WEB_UI_THEME_ALIASES = {
+    "warm": "mist", "stone": "mist", "forest": "mist", "ocean": "mist", "mint": "mist",
+    "sand": "paper", "coral": "vivid", "plum": "vivid",
+}
+
 
 
 def _theme_preferences_store():
     from settings_theme import ThemeStore
-    return ThemeStore(_taiex_reduction_connect, lambda conn: conn.close(), WEB_UI_THEMES)
+    return ThemeStore(_taiex_reduction_connect, lambda conn: conn.close(), WEB_UI_THEMES, WEB_UI_THEME_ALIASES)
 
 
 def get_web_ui_theme(user_id):
@@ -26775,139 +26777,7 @@ body #app-page-content .holding-card button:active {
 # V2 template: shared visual system and responsive shell. Feature components retain their
 # semantic classes and data/interaction behavior; this stylesheet standardizes presentation.
 USER_UI_THEME_CSS = r'''
-/* Per-account palette choice: color tokens and shared surfaces only. */
-:root[data-ui-theme="mist"] {
-  color-scheme: light;
-  --ui-page:#F1F4F7 !important; --paper:#F1F4F7 !important; --paper-2:#E9EEF2 !important;
-  --ui-surface:#FFFFFF !important; --card:#FFFFFF !important; --ui-surface-soft:#E9EEF2 !important;
-  --ui-ink:#243647 !important; --ink:#243647 !important; --ink-soft:#586B7D !important; --ink-faint:#708092 !important;
-  --ui-line:#DCE3E9 !important; --rule:#DCE3E9 !important; --sep:#E8EDF1 !important;
-  --ui-blue:#244D68 !important; --ui-blue-strong:#244D68 !important; --ui-blue-soft:#E9EEF2 !important;
-  --brass:#244D68 !important; --hero:#244D68 !important; --hero-soft:#356B86 !important;
-}
-:root[data-ui-theme="warm"] {
-  color-scheme: light;
-  --ui-page:#F5F3EE !important; --paper:#F5F3EE !important; --paper-2:#EBF1EC !important;
-  --ui-surface:#FFFEFB !important; --card:#FFFEFB !important; --ui-surface-soft:#EBF1EC !important;
-  --ui-ink:#2C3935 !important; --ink:#2C3935 !important; --ink-soft:#59665F !important; --ink-faint:#78827C !important;
-  --ui-line:#E4E1D9 !important; --rule:#E4E1D9 !important; --sep:#EAE8E1 !important;
-  --ui-blue:#315F56 !important; --ui-blue-strong:#315F56 !important; --ui-blue-soft:#EBF1EC !important;
-  --brass:#315F56 !important; --hero:#315F56 !important; --hero-soft:#4E8877 !important;
-}
-:root[data-ui-theme="stone"] {
-  color-scheme: light;
-  --ui-page:#EFF1F3 !important; --paper:#EFF1F3 !important; --paper-2:#E8EAED !important;
-  --ui-surface:#FFFFFF !important; --card:#FFFFFF !important; --ui-surface-soft:#E8EAED !important;
-  --ui-ink:#29333D !important; --ink:#29333D !important; --ink-soft:#58616B !important; --ink-faint:#737C86 !important;
-  --ui-line:#DDE1E5 !important; --rule:#DDE1E5 !important; --sep:#E7E9EC !important;
-  --ui-blue:#354B60 !important; --ui-blue-strong:#354B60 !important; --ui-blue-soft:#E8EAED !important;
-  --brass:#354B60 !important; --hero:#354B60 !important; --hero-soft:#687E92 !important;
-}
-:root[data-ui-theme="night"] {
-  color-scheme:dark;
-  --ui-page:#101821 !important; --paper:#101821 !important; --paper-2:#223340 !important;
-  --ui-surface:#182430 !important; --card:#182430 !important; --ui-surface-soft:#223340 !important;
-  --ui-ink:#E9F0F4 !important; --ink:#E9F0F4 !important; --ink-soft:#C0CDD5 !important; --ink-faint:#A6B5C0 !important;
-  --ui-line:#344653 !important; --rule:#344653 !important; --sep:#465965 !important;
-  --ui-blue:#78B5D0 !important; --ui-blue-strong:#78B5D0 !important; --ui-blue-soft:#223340 !important;
-  --brass:#78B5D0 !important; --hero:#21485D !important; --hero-soft:#456B7D !important;
-}
-:root[data-ui-theme="forest"] {
-  color-scheme:light;
-  --ui-page:#EEF2EB !important; --paper:#EEF2EB !important; --paper-2:#E2EADE !important;
-  --ui-surface:#FBFCF8 !important; --card:#FBFCF8 !important; --ui-surface-soft:#E2EADE !important;
-  --ui-ink:#26382D !important; --ink:#26382D !important; --ink-soft:#526257 !important; --ink-faint:#687A6D !important;
-  --ui-line:#D6DFD3 !important; --rule:#D6DFD3 !important; --sep:#E3E9E0 !important;
-  --ui-blue:#315F46 !important; --ui-blue-strong:#315F46 !important; --ui-blue-soft:#E2EADE !important;
-  --brass:#315F46 !important; --hero:#315F46 !important; --hero-soft:#4E7960 !important;
-}
-:root[data-ui-theme="sand"] {
-  color-scheme:light;
-  --ui-page:#F4EFE5 !important; --paper:#F4EFE5 !important; --paper-2:#EBE2D2 !important;
-  --ui-surface:#FFFDF8 !important; --card:#FFFDF8 !important; --ui-surface-soft:#EBE2D2 !important;
-  --ui-ink:#3D352A !important; --ink:#3D352A !important; --ink-soft:#615646 !important; --ink-faint:#817361 !important;
-  --ui-line:#E3D8C6 !important; --rule:#E3D8C6 !important; --sep:#ECE4D7 !important;
-  --ui-blue:#80613B !important; --ui-blue-strong:#80613B !important; --ui-blue-soft:#EBE2D2 !important;
-  --brass:#80613B !important; --hero:#735633 !important; --hero-soft:#967B57 !important;
-}
-:root[data-ui-theme="mono"] {
-  color-scheme:light;
-  --ui-page:#F1F1F1 !important; --paper:#F1F1F1 !important; --paper-2:#E7E7E7 !important;
-  --ui-surface:#FFFFFF !important; --card:#FFFFFF !important; --ui-surface-soft:#E7E7E7 !important;
-  --ui-ink:#222222 !important; --ink:#222222 !important; --ink-soft:#4D4D4D !important; --ink-faint:#676767 !important;
-  --ui-line:#D5D5D5 !important; --rule:#D5D5D5 !important; --sep:#E6E6E6 !important;
-  --ui-blue:#292929 !important; --ui-blue-strong:#292929 !important; --ui-blue-soft:#E7E7E7 !important;
-  --brass:#292929 !important; --hero:#292929 !important; --hero-soft:#555555 !important;
-}
-:root[data-ui-theme="ocean"] {
-  color-scheme:light;
-  --ui-page:#EDF4F6 !important; --paper:#EDF4F6 !important; --paper-2:#DFEBEF !important;
-  --ui-surface:#FBFEFF !important; --card:#FBFEFF !important; --ui-surface-soft:#DFEBEF !important;
-  --ui-ink:#20343D !important; --ink:#20343D !important; --ink-soft:#4D626A !important; --ink-faint:#63777F !important;
-  --ui-line:#D2E0E4 !important; --rule:#D2E0E4 !important; --sep:#E3ECEF !important;
-  --ui-blue:#17677A !important; --ui-blue-strong:#17677A !important; --ui-blue-soft:#DFEBEF !important;
-  --brass:#17677A !important; --hero:#165166 !important; --hero-soft:#39778A !important;
-}
-:root[data-ui-theme="plum"] {
-  color-scheme:light;
-  --ui-page:#F1EFF5 !important; --paper:#F1EFF5 !important; --paper-2:#E7E2EE !important;
-  --ui-surface:#FDFCFF !important; --card:#FDFCFF !important; --ui-surface-soft:#E7E2EE !important;
-  --ui-ink:#302C39 !important; --ink:#302C39 !important; --ink-soft:#595364 !important; --ink-faint:#777184 !important;
-  --ui-line:#DDD8E6 !important; --rule:#DDD8E6 !important; --sep:#EAE7EF !important;
-  --ui-blue:#65517C !important; --ui-blue-strong:#65517C !important; --ui-blue-soft:#E7E2EE !important;
-  --brass:#65517C !important; --hero:#544267 !important; --hero-soft:#7A6990 !important;
-}
-:root[data-ui-theme="coral"] {
-  color-scheme:light;
-  --ui-page:#FBF0EB !important; --paper:#FBF0EB !important; --paper-2:#F2E1D9 !important;
-  --ui-surface:#FFFDFA !important; --card:#FFFDFA !important; --ui-surface-soft:#F2E1D9 !important;
-  --ui-ink:#3E302C !important; --ink:#3E302C !important; --ink-soft:#695751 !important; --ink-faint:#826F69 !important;
-  --ui-line:#EAD7CF !important; --rule:#EAD7CF !important; --sep:#F2E4DE !important;
-  --ui-blue:#B95843 !important; --ui-blue-strong:#B95843 !important; --ui-blue-soft:#F2E1D9 !important;
-  --brass:#B95843 !important; --hero:#8B4639 !important; --hero-soft:#B56657 !important;
-}
-:root[data-ui-theme="mint"] {
-  color-scheme:light;
-  --ui-page:#EDF4F1 !important; --paper:#EDF4F1 !important; --paper-2:#E0ECE7 !important;
-  --ui-surface:#FBFEFA !important; --card:#FBFEFA !important; --ui-surface-soft:#E0ECE7 !important;
-  --ui-ink:#233833 !important; --ink:#233833 !important; --ink-soft:#4D625B !important; --ink-faint:#657A73 !important;
-  --ui-line:#D2E0D9 !important; --rule:#D2E0D9 !important; --sep:#E3ECE7 !important;
-  --ui-blue:#32756A !important; --ui-blue-strong:#32756A !important; --ui-blue-soft:#E0ECE7 !important;
-  --brass:#32756A !important; --hero:#265F57 !important; --hero-soft:#46847A !important;
-}
-html[data-ui-theme] { min-height:100%; background:var(--ui-page) !important; }
-html[data-ui-theme] body:not(.auth-entry-page) { background:var(--ui-page) !important; color:var(--ui-ink) !important; }
-html[data-ui-theme] body:not(.auth-entry-page) .app-header {
-  background:var(--ui-page) !important; background-image:none !important;
-  border-color:var(--ui-line) !important; color:var(--ui-ink) !important;
-}
-html[data-ui-theme] body:not(.auth-entry-page) .app-header .eyebrow,
-html[data-ui-theme] body:not(.auth-entry-page) .section-head { color:var(--ui-blue) !important; }
-html[data-ui-theme] body:not(.auth-entry-page) .app-header h1,
-html[data-ui-theme] body:not(.auth-entry-page) .section-head h2,
-html[data-ui-theme] body:not(.auth-entry-page) .daily-section-title { color:var(--ui-ink) !important; }
-html[data-ui-theme] body:not(.auth-entry-page) :is(.card,.panel,.section-card,.stat-card,.position-card,.holding-card,.leaderboard-card,.trade-card,.daily-card,.more-group,.rank-spotlight,.chips-section,.position-journal,.position-history,.review-details,.portfolio-chart-card,.contribution-card,.rank-situation,.exright-card,.screener-fast-card,.turning-section,.rank-mine,.rank-honour,.history-period,.settings-panel) {
-  background:var(--ui-surface) !important; border-color:var(--ui-line) !important;
-}
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav,
-html[data-ui-theme] body:not(.auth-entry-page) .top-nav {
-  background:var(--ui-surface) !important; border-color:var(--ui-line) !important;
-}
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav a.on,
-html[data-ui-theme] body:not(.auth-entry-page) .top-nav a.on,
-html[data-ui-theme] body:not(.auth-entry-page) :is(.tabs a.on,.tab-button.active,.filter-chip.active,.history-tabs button.on,.wb-asset-tabs button.on) {
-  color:var(--ui-blue) !important; border-color:var(--ui-blue) !important;
-}
-html[data-ui-theme] body:not(.auth-entry-page) .daily-fast-hero,
-html[data-ui-theme] body:not(.auth-entry-page) .daily-fast-hero-copy,
-html[data-ui-theme] body:not(.auth-entry-page) .daily-hero,
-html[data-ui-theme] body:not(.auth-entry-page) .home-portfolio-card {
-  background:linear-gradient(132deg,var(--hero) 0%,var(--hero-soft) 100%) !important;
-}
-html[data-ui-theme] body:not(.auth-entry-page) :is(input,select,textarea) {
-  background:var(--ui-surface) !important; color:var(--ui-ink) !important; border-color:var(--ui-line) !important;
-}
-html[data-ui-theme] body:not(.auth-entry-page) :is(.settings-panel p,.section-note,.muted,.help-text,.section-subtitle) { color:var(--ink-soft) !important; }
+/* 網站風格的實際樣式在 static/theme-styles.css（@layer sbstyle）。 */
 '''
 
 
@@ -27611,6 +27481,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <link rel="manifest" href="/web/manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=2">
 <title>{title}｜台股 BOT</title>
+<style>@layer sbstyle;</style>
 <style>{BASE_CSS}</style>
 <style>{page_extra_css}</style>
 <style id="global-visual-refresh-v236">{GLOBAL_VISUAL_CSS}</style>
@@ -29151,7 +29022,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-visual-36">
+<link rel="stylesheet" href="/static/active-etf.css?v=etf-visual-37">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=6"></script>
 <script defer src="/static/active-etf-dashboard.js?v=13"></script>
@@ -29160,10 +29031,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
 <link rel="stylesheet" href="/static/today.css?v=find-1217">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
-<script defer src="/static/settings-theme.js?v=20261122-1"></script>
+<script defer src="/static/settings-theme.js?v=style-1218"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261204-2"></script>
 <script defer src="/static/fugle-live.js?v=20261126-1"></script>
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1218">
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -41026,18 +40898,37 @@ def web_settings(uid):
             if selected not in WEB_UI_THEMES:
                 msg = "請選擇有效的網站配色。"
             elif save_web_ui_theme(uid, selected):
-                msg = f"配色已儲存：{WEB_UI_THEMES[selected]['label']}。"
+                msg = f"風格已儲存：{WEB_UI_THEMES[selected]['label']}。"
             else:
                 msg = "配色保存結果尚未確認，請重新整理查看目前設定。"
         else:
             msg = "此頁目前沒有可儲存的欄位。"
 
     selected_theme = get_web_ui_theme(uid)
+    preview_fonts = {
+        "sans": '-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif',
+        "serif": '"Noto Serif TC","Songti TC","PMingLiU",Georgia,serif',
+        "mono": 'ui-monospace,"SF Mono",Menlo,Consolas,monospace',
+    }
+
+    def _style_preview_vars(key, theme):
+        hero = "linear-gradient(135deg,#6A4CF0,#B14BE0 55%,#F0609A)" if key == "vivid" else theme["hero"]
+        hero_ink = theme["brand"] if key == "terminal" else "#FFFFFF"
+        border = "1px solid " + (theme["brand"] if key == "terminal" else theme["line"])
+        return (f"--pv-page:{theme['page']};--pv-surface:{theme['surface']};--pv-soft:{theme['soft']};"
+                f"--pv-ink:{theme['ink']};--pv-muted:{theme['muted']};--pv-line:{theme['line']};"
+                f"--pv-brand:{theme['brand']};--pv-hero:{hero};--pv-hero-ink:{hero_ink};--pv-hero-border:{border};"
+                f"--pv-radius:{theme['radius']}px;--pv-font:{preview_fonts.get(theme['font'], preview_fonts['sans'])}")
+
     theme_options_html = "".join(
         f'''<label class="settings-theme-option">
           <input type="radio" name="ui_theme" data-theme-color="{theme['page']}" value="{key}"{' checked' if key == selected_theme else ''}>
           <span class="settings-theme-option-card">
-            <span class="settings-theme-swatches" aria-hidden="true"><i style="background:{theme['page']}"></i><i style="background:{theme['surface']}"></i><i style="background:{theme['brand']}"></i><i style="background:#D83D35"></i></span>
+            <span class="sty-pv" aria-hidden="true" style="{html.escape(_style_preview_vars(key, theme), quote=True)}">
+              <span class="sty-pv-hero"><em>組合市值</em><strong>1,284,500</strong><small class="sty-pv-up">+2.31%</small></span>
+              <span class="sty-pv-row"><span class="sty-pv-box"><em>台積電</em><strong class="sty-pv-up">1,085</strong></span><span class="sty-pv-box"><em>0050</em><strong class="sty-pv-down">198.4</strong></span></span>
+              <span class="sty-pv-nav"><i class="on"></i><i></i><i></i><i></i></span>
+            </span>
             <b>{theme['label']}</b><small>{theme['description']}</small>
           </span>
         </label>'''
@@ -41062,28 +40953,42 @@ def web_settings(uid):
 .settings-panel p{{margin:0;color:var(--ink-soft,#596257);font-size:13px;line-height:1.85}}
 .settings-panel .settings-admin-link{{display:block;margin-top:13px;padding:12px 14px;border:1px solid #d8d7cc;border-radius:8px;background:#f5f4ee;color:#334737;text-decoration:none;font-size:13px;font-weight:800;text-align:center}}
 .settings-muted{{font-size:12px!important;color:var(--ink-faint,#72766c)!important}}
-.settings-theme-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:14px}}
+.settings-theme-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:14px}}
 .settings-theme-option{{display:block;cursor:pointer;min-width:0}}
 .settings-theme-option>input{{position:absolute;opacity:0;pointer-events:none}}
 .settings-theme-option>input:focus-visible+.settings-theme-option-card{{outline:3px solid color-mix(in srgb,var(--brass) 28%,transparent);outline-offset:2px}}
 .settings-theme-option-card{{display:block;height:100%;padding:11px;border:1px solid var(--rule);border-radius:10px;background:var(--paper);transition:border-color .16s,box-shadow .16s}}
 .settings-theme-option>input:checked+.settings-theme-option-card{{border:2px solid var(--brass);padding:10px;box-shadow:0 0 0 2px color-mix(in srgb,var(--brass) 12%,transparent)}}
-.settings-theme-swatches{{display:flex;height:20px;overflow:hidden;border-radius:6px;margin-bottom:9px;border:1px solid var(--rule)}}
-.settings-theme-swatches i{{flex:1;border-right:1px solid rgba(40,50,60,.08)}}
+.sty-pv{{display:flex;flex-direction:column;gap:6px;padding:8px;margin-bottom:10px;border-radius:8px;background:var(--pv-page);border:1px solid rgba(127,127,127,.25);font-family:var(--pv-font);color:var(--pv-ink);pointer-events:none}}
+.sty-pv em{{display:block;font-style:normal;font-size:9px;line-height:1.3;opacity:.75}}
+.sty-pv strong{{display:block;font-size:14px;line-height:1.25;font-weight:800;font-variant-numeric:tabular-nums}}
+.sty-pv-hero{{display:block;padding:8px 9px;border-radius:var(--pv-radius);background:var(--pv-hero);color:var(--pv-hero-ink);border:var(--pv-hero-border)}}
+.sty-pv-hero small{{display:inline-block;margin-top:2px;font-size:10px;font-weight:800}}
+.sty-pv-hero .sty-pv-up{{color:inherit;opacity:.9}}
+.sty-pv-row{{display:grid;grid-template-columns:1fr 1fr;gap:6px}}
+.sty-pv-box{{display:block;padding:6px 7px;border-radius:var(--pv-radius);background:var(--pv-surface);border:1px solid var(--pv-line)}}
+.sty-pv-box em{{color:var(--pv-muted)}}
+.sty-pv .sty-pv-up{{color:#D83D35}}.sty-pv .sty-pv-down{{color:#0B8758}}
+.sty-pv-nav{{display:flex;justify-content:space-around;align-items:center;height:16px;border-radius:var(--pv-radius);background:var(--pv-surface);border:1px solid var(--pv-line)}}
+.sty-pv-nav i{{width:14px;height:5px;border-radius:3px;background:var(--pv-muted);opacity:.45}}
+.sty-pv-nav i.on{{background:var(--pv-brand);opacity:1}}
+.settings-theme-form[data-instant="1"] .settings-theme-save{{display:none}}
+.settings-theme-live{{display:block;min-height:20px;margin-top:10px;font-size:12px;color:var(--ink-soft)}}
 .settings-theme-option-card>b{{display:block;font-size:12px;color:var(--ink)}}
 .settings-theme-option-card>small{{display:block;margin-top:4px;color:var(--ink-soft);font-size:10px;line-height:1.5}}
 .settings-theme-save{{display:block;width:100%;margin-top:12px;padding:11px;border:0;border-radius:9px;background:var(--brass);color:#fff;font-weight:850;cursor:pointer}}
-@media(max-width:480px){{.settings-theme-grid{{grid-template-columns:1fr}}.settings-theme-option-card{{display:grid;grid-template-columns:68px 1fr;column-gap:10px;align-items:center}}.settings-theme-swatches{{grid-row:span 2;margin:0;height:42px;flex-direction:column}}.settings-theme-option-card>small{{margin-top:1px}}}}
+@media(max-width:480px){{.settings-theme-grid{{grid-template-columns:1fr 1fr}}.sty-pv strong{{font-size:12px}}}}
 </style>
 <div class="settings-page">
   {f'<div class="msg">{html.escape(msg)}</div>' if msg else ''}
   <section class="settings-panel" id="appearance">
     <div class="settings-panel-kicker">個人化外觀</div>
-    <h2>網站配色</h2>
-    <p>選擇你喜歡的色調，套用到網站各頁。這項偏好會跟著你的帳號保存。</p>
-    <form method="post" action="/web/settings#appearance" data-settings-theme-form>{csrf_hidden_input()}<input type="hidden" name="action" value="save_ui_theme">
+    <h2>網站風格</h2>
+    <p>點一下就會立刻換成那個風格，並自動存到你的帳號，不用重新整理。每個風格的顏色、字體、圓角都不一樣。</p>
+    <form class="settings-theme-form" method="post" action="/web/settings#appearance" data-settings-theme-form>{csrf_hidden_input()}<input type="hidden" name="action" value="save_ui_theme">
       <div class="settings-theme-grid">{theme_options_html}</div>
-      <button class="settings-theme-save" type="submit">套用並儲存配色</button>
+      <span class="settings-theme-live" data-theme-status role="status" aria-live="polite"></span>
+      <button class="settings-theme-save" type="submit">套用並儲存風格</button>
     </form>
   </section>
   <section class="settings-panel">
@@ -44167,7 +44072,7 @@ def web_more(uid):
 
 <div class="more-group">
   <div class="more-group-title">我的設定</div>
-  <a class="more-item" href="/web/settings#appearance"><span class="more-icon">◉</span><span><b>網站配色與帳號設定</b><small>選擇首頁色調，也可管理 Google 登入與 LINE 通知</small></span><strong>›</strong></a>
+  <a class="more-item" href="/web/settings#appearance"><span class="more-icon">◉</span><span><b>網站風格與帳號設定</b><small>點一下就換整站風格，也可管理 Google 登入與 LINE 通知</small></span><strong>›</strong></a>
 </div>
 
 <div class="more-group">

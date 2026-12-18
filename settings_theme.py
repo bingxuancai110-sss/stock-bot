@@ -3,8 +3,10 @@ from flask import Blueprint, jsonify, request
 
 
 class ThemeStore:
-    def __init__(self, connect, release, themes):
+    def __init__(self, connect, release, themes, aliases=None):
         self.connect, self.release, self.themes = connect, release, themes
+        # 舊配色名稱 → 新風格；讀取時換算，不改資料庫裡的值。
+        self.aliases = dict(aliases or {})
 
     def _query(self, uid, selected=None):
         uid = str(uid or "").strip()
@@ -25,6 +27,8 @@ class ThemeStore:
                 if selected is not None and not row:
                     raise ValueError("資料庫未回傳已儲存配色")
                 theme = str(row[0] or "mist").strip() if row else "mist"
+                if selected is None:
+                    theme = self.aliases.get(theme, theme)
                 if theme not in self.themes or (selected is not None and theme != selected):
                     raise ValueError("資料庫未確認指定配色")
             conn.commit()

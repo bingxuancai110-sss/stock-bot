@@ -176,12 +176,12 @@
   .etfi-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .etfi-dual { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 }
-:root[data-ui-theme="night"] .etfi {
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) .etfi {
   --etfi-positive:#ff939a;
   --etfi-negative:#74dbbd;
   --etfi-blue:#77b8ef;
 }
-:root[data-ui-theme="night"] .active-etf {
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) .active-etf {
   --etfc-blue:#79baf2; --etfc-amber:#efb568; --etfc-up:#ff939a; --etfc-down:#74dbbd;
 }
 @media(prefers-color-scheme:dark) {
@@ -1341,7 +1341,7 @@ html body#stockbot-app #app-page-content .etf-lookup .lookup-net-chart button[ar
 }
 /* 深色只跟著網站主題（夜間）走；使用者選了淺色主題時，手機系統深色不可再把字改成淺色，
    否則白底卡片上的基金名稱會變成接近白字（2026-12-17 實測 390px）。 */
-:root[data-ui-theme="night"] #app-page-content :is(.etf2,.etf-lookup-v2) {
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #app-page-content :is(.etf2,.etf-lookup-v2) {
   --etf-page:#101a25; --etf-card:#182737; --etf-text:#e6eef6; --etf-muted:#a9bbcf;
   --etf-navy:#234766; --etf-blue:#75b7ee; --etf-up:#ef6976; --etf-down:#51c7a9;
   --etf-mute:#91a2b8; --etf-grid:#354a5c;
@@ -1425,17 +1425,17 @@ html body#stockbot-app #app-page-content .etf-lookup-v2 [data-v2-heat] button.mi
 #app-page-content .etf-lookup-v2 .etf-holder-history summary {min-height:44px;display:list-item;align-content:center;cursor:pointer;}
 #app-page-content .etf-lookup-v2 .etf-holder-history ul {padding-inline-start:0!important;}
 #app-page-content .etf-lookup-v2 .etf-holder-history li {display:flex;justify-content:space-between;gap:4px;min-height:24px;counter-increment:none;}
-:root[data-ui-theme="night"] #app-page-content .etf-lookup-v2 :is(.lookup-card,.lookup-head,.lookup-day-detail),
-:root[data-ui-theme="night"] #app-page-content .etf2 :is(.signal-card,.etf-radar-results) {
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #app-page-content .etf-lookup-v2 :is(.lookup-card,.lookup-head,.lookup-day-detail),
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #app-page-content .etf2 :is(.signal-card,.etf-radar-results) {
   background:var(--etf-card)!important; color:var(--etf-text)!important; border-color:var(--etf-grid)!important;
 }
-:root[data-ui-theme="night"] #app-page-content .etf-lookup-v2 :is(.lookup-summary > div,.lookup-view-switch,.lookup-roster-head) {background:var(--etf-page)!important;border-color:var(--etf-grid)!important;}
-:root[data-ui-theme="night"] #app-page-content .etf-lookup-v2 :is(.lookup-card,.lookup-head,.lookup-day-detail) :is(h2,h3,h4,strong,p,small,time,label),
-:root[data-ui-theme="night"] #app-page-content .etf2 :is(.signal-card,.etf-radar-results) :is(h2,h3,h4,strong,p,small,time,label) {color:var(--etf-text)!important;-webkit-text-fill-color:var(--etf-text)!important;}
-:root[data-ui-theme="night"] #app-page-content .etf-lookup-v2 :is(.lookup-summary,.lookup-day-detail) :is(.down,.up),
-:root[data-ui-theme="night"] #app-page-content .etf2 :is(.signal-card,.etf-radar-results) :is(.down,.up) {color:var(--etf-tone)!important; -webkit-text-fill-color:var(--etf-tone)!important;}
-:root[data-ui-theme="night"] #app-page-content :is(.etf2,.etf-lookup-v2) .up {--etf-tone:var(--etf-up);}
-:root[data-ui-theme="night"] #app-page-content :is(.etf2,.etf-lookup-v2) .down {--etf-tone:var(--etf-down);}
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #app-page-content .etf-lookup-v2 :is(.lookup-summary > div,.lookup-view-switch,.lookup-roster-head) {background:var(--etf-page)!important;border-color:var(--etf-grid)!important;}
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #app-page-content .etf-lookup-v2 :is(.lookup-card,.lookup-head,.lookup-day-detail) :is(h2,h3,h4,strong,p,small,time,label),
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #app-page-content .etf2 :is(.signal-card,.etf-radar-results) :is(h2,h3,h4,strong,p,small,time,label) {color:var(--etf-text)!important;-webkit-text-fill-color:var(--etf-text)!important;}
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #app-page-content .etf-lookup-v2 :is(.lookup-summary,.lookup-day-detail) :is(.down,.up),
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #app-page-content .etf2 :is(.signal-card,.etf-radar-results) :is(.down,.up) {color:var(--etf-tone)!important; -webkit-text-fill-color:var(--etf-tone)!important;}
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #app-page-content :is(.etf2,.etf-lookup-v2) .up {--etf-tone:var(--etf-up);}
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #app-page-content :is(.etf2,.etf-lookup-v2) .down {--etf-tone:var(--etf-down);}
 @media(prefers-color-scheme:dark){
   :root:not([data-ui-theme]) #app-page-content .etf-lookup-v2 :is(.lookup-card,.lookup-head,.lookup-day-detail),
   :root:not([data-ui-theme]) #app-page-content .etf2 :is(.signal-card,.etf-radar-results) {
@@ -1683,7 +1683,7 @@ html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-report-link 
   --desk-depth:0 4px 15px #102d4810;
   font-variant-numeric:tabular-nums;
 }
-:root[data-ui-theme="night"] #stockbot-app #app-page-content .active-etf {
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #stockbot-app #app-page-content .active-etf {
   --etf-card:#182837; --etf-grid:#324858; --etf-text:#edf6ff; --etf-muted:#aec4d5;
   --desk-paper:var(--etf-card); --desk-edge:var(--etf-grid); --desk-ink:var(--etf-text); --desk-muted:var(--etf-muted);
   --sf-paper:var(--desk-paper); --sf-tint:#213a4c; --sf-ink:var(--desk-ink); --sf-line:var(--desk-edge); --sf-muted:var(--desk-muted);
@@ -1752,20 +1752,20 @@ body#stockbot-app #app-page-content .active-etf :is(.active-etf-head,.etfi-headi
 #stockbot-app #app-page-content .active-etf :is(.etf-radar-results,.signal-card,.etf-market-summary,.etf-metrics>div,.lookup-card,.etfi-card,.etfi-entry) {
   background-color:var(--desk-paper)!important; color:var(--desk-ink);
 }
-:root[data-ui-theme="night"] #stockbot-app #app-page-content .active-etf :is(.signal-card,.lookup-head,.etf-radar-columns,.etf-radar-row,.etf-radar-list>li,.etf-radar-results,.etf-metrics>div,.etfi-detail-links a,.sf-tile,.sf-panel) {
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #stockbot-app #app-page-content .active-etf :is(.signal-card,.lookup-head,.etf-radar-columns,.etf-radar-row,.etf-radar-list>li,.etf-radar-results,.etf-metrics>div,.etfi-detail-links a,.sf-tile,.sf-panel) {
   background:var(--desk-paper)!important; border-color:var(--desk-edge)!important;
   color:var(--desk-ink)!important; -webkit-text-fill-color:currentColor!important;
 }
-:root[data-ui-theme="night"] #stockbot-app #app-page-content .active-etf :is(.etf-radar-status,.etf-radar-breadth,.etf-radar-fund,.lookup-head,.signal-heading,.etf-market-heading,.etf-metrics,.etfi-detail-entry,.sf-tile,.sf-panel) :is(small,strong,b,p,h2,span:not(.up,.down,.sf-up,.sf-down)) {
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #stockbot-app #app-page-content .active-etf :is(.etf-radar-status,.etf-radar-breadth,.etf-radar-fund,.lookup-head,.signal-heading,.etf-market-heading,.etf-metrics,.etfi-detail-entry,.sf-tile,.sf-panel) :is(small,strong,b,p,h2,span:not(.up,.down,.sf-up,.sf-down)) {
   color:var(--desk-ink)!important; -webkit-text-fill-color:currentColor!important;
 }
-:root[data-ui-theme="night"] #stockbot-app #app-page-content .active-etf :is(.signal-card small,.signal-note,.etf-caption,.etf-radar-row small,.lookup-card small,.etfi-card small) {
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #stockbot-app #app-page-content .active-etf :is(.signal-card small,.signal-note,.etf-caption,.etf-radar-row small,.lookup-card small,.etfi-card small) {
   color:var(--desk-muted)!important; -webkit-text-fill-color:currentColor!important;
 }
-:root[data-ui-theme="night"] #stockbot-app #app-page-content .active-etf :is(.up,.sf-up) {
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #stockbot-app #app-page-content .active-etf :is(.up,.sf-up) {
   color:#ff9299!important; -webkit-text-fill-color:currentColor!important;
 }
-:root[data-ui-theme="night"] #stockbot-app #app-page-content .active-etf :is(.down,.sf-down) {
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #stockbot-app #app-page-content .active-etf :is(.down,.sf-down) {
   color:#55d9b3!important; -webkit-text-fill-color:currentColor!important;
 }
 @keyframes etf-panel-enter {
