@@ -28050,7 +28050,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <link rel="manifest" href="/web/manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=2">
 {IOS_SPLASH_LINKS}
-<script src="/static/haptics.js?v=8" defer></script>
+<script src="/static/haptics.js?v=9" defer></script>
 <title>{title}｜台股 BOT</title>
 <style>@layer sbstyle;</style>
 <style>{BASE_CSS}</style>
@@ -33629,7 +33629,7 @@ def web_home(uid):
     return redirect("/web/portfolio")
 
 
-PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=5">
+PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=6">
 <section class="push-card" id="push-settings-card" data-state="loading" aria-live="polite">
   <div class="push-hero">
     <div class="push-bell" aria-hidden="true">
@@ -33639,6 +33639,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
       <div class="push-title"><span data-push-title>手機通知</span><span class="push-badge" data-push-badge hidden>已開啟</span></div>
       <p class="push-sub" data-push-status>正在讀取通知設定…</p>
     </div>
+    <button type="button" class="push-toggle" data-push-toggle hidden aria-expanded="false">設定</button>
   </div>
 
   <ul class="push-benefits" data-push-benefits hidden>
@@ -33669,7 +33670,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=4" defer></script>
+<script src="/static/push-settings.js?v=5" defer></script>
 """
 
 

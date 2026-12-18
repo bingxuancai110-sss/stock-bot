@@ -66,7 +66,11 @@
     return r.width > 0 && r.height > 0 && r.height <= 52 && r.width * r.height <= 12000;
   }
   // 這些地方不蓋開關：圖表上的拖曳與讀值、下拉更新、明確標示不要震的元素、SVG 內的圖形。
-  var SKIP = '.sb-ptr,.ui-chart-readout,[data-no-haptic],[data-haptic="none"],[data-v2-trend],svg';
+  // 長清單裡一列一列的股票連結不蓋開關：手指常常就是放在那些字上開始滑，
+  // 蓋了開關會擋住捲動，還會被當成點擊（滑一滑就跳到看盤頁）。
+  var LIST_LINKS = '.notice-signal-list a,.notice-stocks a,a.notice-leaderboard-row,.im-rotation-callouts a,' +
+    '.notice-rotation-ranks a,.notice-etf-reports a';
+  var SKIP = '.sb-ptr,.ui-chart-readout,[data-no-haptic],[data-haptic="none"],[data-v2-trend],svg,' + LIST_LINKS;
   function skipped(el) { return !!el.closest(SKIP) && !el.matches(ALWAYS); }
   // 模式選擇按鈕本身永遠會震，選的當下就能感覺差別。
   var ALWAYS = '[data-hx-mode]';
@@ -179,9 +183,23 @@
     sw.style.setProperty('opacity', '0.02', 'important');
     sw.tabIndex = -1;
     sw.setAttribute('aria-hidden', 'true');
+    // 手指落在開關上再滑動時，iPhone 會把開關「拖」過去，也算一次點擊。
+    // 只有手指幾乎沒動、很快放開的才算真的點按，其餘當成捲動，不轉給按鈕。
+    var touch = null;
+    sw.addEventListener('touchstart', function (event) {
+      var t = event.touches[0];
+      touch = { x: t.clientX, y: t.clientY, at: Date.now(), moved: false };
+    }, { passive: true });
+    sw.addEventListener('touchmove', function (event) {
+      var t = event.touches[0];
+      if (touch && (Math.abs(t.clientX - touch.x) > 10 || Math.abs(t.clientY - touch.y) > 10)) touch.moved = true;
+    }, { passive: true });
     sw.addEventListener('click', function (event) {
       // 開關本身吃掉這次點擊（手機會震），再把點擊轉給底下的按鈕。
       event.stopPropagation();
+      var gesture = touch;
+      touch = null;
+      if (gesture && (gesture.moved || Date.now() - gesture.at > 600)) return;
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') return;
       setTimeout(function () { el.click(); }, 0);
     });
