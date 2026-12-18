@@ -457,3 +457,10 @@ def test_vectorized_market_metrics_match_period_metrics_exactly():
                 slow = period_metrics(days[:stop], codes, window, weight)
                 assert fast == slow
                 assert all(repr(fast[c]) == repr(slow[c]) for c in fast)
+
+
+def test_notifications_full_page_opens_with_the_loading_shell():
+    # Tapping a phone push opens /web/notifications as a whole page.
+    src = source()
+    shells = re.search(r"(?ms)direct_shells = \{.*?\n        \}", src)[0]
+    assert '"/web/notifications": ("通知台", "portfolio"' in shells
