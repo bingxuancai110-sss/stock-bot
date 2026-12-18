@@ -121,8 +121,17 @@
     node.classList.remove('is-refreshing');
     node.classList.add(failed ? 'is-failed' : 'is-done');
     setLabel(failed ? '更新失敗，保留原畫面' : '已更新');
+    buzz(failed ? 30 : [8, 60, 8]);
     status.textContent = failed ? '更新失敗，保留原畫面' : '頁面已更新';
     hideTimer = setTimeout(retract, failed ? 1600 : 700);
+  }
+
+  // Android only: a short buzz on release and a double tick when it's done.
+  // iPhone Safari has no vibration API and a drag never counts as a tap on a
+  // native switch (see static/haptics.js), so there the dial's pop is the cue.
+  function buzz(pattern) {
+    if (typeof navigator.vibrate !== 'function') return;
+    try { navigator.vibrate(pattern); } catch (ignore) {}
   }
 
   function onRouteComplete(event) { finish(event && event.detail ? event.detail.ok : undefined); }
@@ -184,7 +193,7 @@
     var pull = gesture.pull;
     gesture = null;
     if (state !== 'pulling') return;
-    if (pull >= READY && !busy()) refresh();
+    if (pull >= READY && !busy()) { buzz(12); refresh(); }
     else retract();
   }
 

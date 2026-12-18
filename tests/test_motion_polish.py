@@ -8,7 +8,7 @@ CSS = (ROOT / "static" / "motion-polish.css").read_text(encoding="utf-8")
 
 
 def test_motion_polish_is_loaded_after_pull_refresh():
-    pull = MAIN.index('<script defer src="/static/pull-refresh.js?v=1"></script>')
+    pull = MAIN.index('<script defer src="/static/pull-refresh.js?v=2"></script>')
     css = MAIN.index('<link rel="stylesheet" href="/static/motion-polish.css?v=1">')
     js = MAIN.index('<script defer src="/static/motion-polish.js?v=1"></script>')
     assert pull < css < js
@@ -40,3 +40,10 @@ def test_live_dot_pulses_only_during_market_hours():
     assert "/^盤中/.test(" in JS
     assert "is-pending" in JS
     assert "#hv2 .home-market-details.is-live .home-market-status::before{animation:sb-live-ring" in CSS
+
+
+def test_pull_refresh_buzzes_on_android_only_where_allowed():
+    js = (ROOT / "static" / "pull-refresh.js").read_text(encoding="utf-8")
+    assert "typeof navigator.vibrate !== 'function'" in js
+    assert "{ buzz(12); refresh(); }" in js
+    assert "buzz(failed ? 30 : [8, 60, 8]);" in js
