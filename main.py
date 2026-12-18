@@ -29588,7 +29588,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/stock-compare.css?v=7">
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
-<script defer src="/static/ui-feedback.js?v=20261218-1"></script>
+<script defer src="/static/ui-feedback.js?v=20261219-1"></script>
 <script defer src="/static/app-experience.js?v=menu-1219"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=1">
 <script defer src="/static/page-skeleton.js?v=1"></script>
@@ -29617,7 +29617,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/position-allocation.js?v=20261204-2"></script>
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-1">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-4">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
 <script defer src="/static/onboarding-tour.js?v=tour-2"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -44618,11 +44618,14 @@ def web_active_etf(uid):
                       if request.args.get(key)}
     refresh_href = "/web/active-etf?" + urlencode({**refresh_params, "snapshot": "1"})
     refreshed = f"已讀取快照 {now:%H:%M}" if snapshot_refresh else ""
-    toolbar = (f'<div class="etf-snapshot-strip" data-etf-snapshot-stamp="{html.escape(stamp.isoformat() if stamp else "")}">'
-               f'<span>持股同步 {html.escape(clock)}<small data-etf-refresh-feedback role="status">{refreshed}</small></span>'
+    # 同步狀態：綠點＝已同步，黃色標籤＝待同步；右邊兩顆小圓鈕（通知台、刷新快照），文字留給讀屏。
+    toolbar = (f'<div class="etf-snapshot-strip{" is-synced" if stamp else " is-pending"}" data-etf-snapshot-stamp="{html.escape(stamp.isoformat() if stamp else "")}">'
+               f'<span><i class="etf-sync-dot" aria-hidden="true"></i>持股同步 <b>{html.escape(clock)}</b><small data-etf-refresh-feedback role="status">{refreshed}</small></span>'
                '<div class="etf-snapshot-actions">'
-               f'<a data-app-nav="1" href="{ETF_NOTICE_URL}">通知台</a>'
-               f'<a data-app-nav="1" data-etf-snapshot-refresh href="{html.escape(refresh_href)}">刷新快照</a></div></div>')
+               f'<a data-app-nav="1" class="etf-strip-bell" href="{ETF_NOTICE_URL}" aria-label="通知台" title="通知台">'
+               '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>通知台</span></a>'
+               f'<a data-app-nav="1" class="etf-strip-refresh" data-etf-snapshot-refresh href="{html.escape(refresh_href)}" aria-label="刷新快照" title="刷新快照">'
+               '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg><span>刷新快照</span></a></div></div>')
     layout_guard = """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');

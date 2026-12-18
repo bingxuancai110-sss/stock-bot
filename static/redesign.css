@@ -40,6 +40,10 @@
 html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header {
   border-bottom:0 !important; box-shadow:none !important;
 }
+@media (max-width:699px) {
+  html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header { margin-bottom:6px !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell #app-page-content { padding-top:4px !important; }
+}
 html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header h1 {
   font-size:25px !important; font-weight:750 !important; letter-spacing:.005em !important; line-height:1.2 !important;
 }
@@ -178,4 +182,371 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.down,.neg,
 /* 頁面切換到達時：內容從旁邊滑進來（方向由 app-experience.js 決定），時間稍短、彈性收尾 */
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content { will-change:auto; }
 
+
+/* ───────── 4. 主動ETF（雷達與所有內頁共用） ───────── */
+/* 子分頁已在頁首下方，內容裡的「‹ ETF 雷達」返回連結重複了 */
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #app-page-content .active-etf > .active-etf-back { display:none !important; }
+
+/* 同步狀態列：綠點／黃色標籤＋兩顆小圓鈕 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etf-snapshot-strip {
+  border:0 !important; padding:0 2px !important; margin:0 !important; min-height:36px;
+  font-size:12.5px !important; color:var(--st-ink-faint) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-snapshot-strip > span { display:inline-flex !important; align-items:center; gap:6px; flex-wrap:wrap; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-snapshot-strip > span b {
+  font-family:var(--rd-num) !important; font-weight:600 !important; color:var(--st-ink-soft) !important; font-variant-numeric:tabular-nums;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-snapshot-strip .etf-sync-dot {
+  width:7px; height:7px; border-radius:50%; background:var(--st-down); box-shadow:0 0 0 3px var(--rd-down-soft); flex:none;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-snapshot-strip.is-pending > span {
+  height:28px; padding:0 10px; border-radius:999px; background:var(--rd-warn-soft); color:var(--rd-warn) !important; font-weight:600;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-snapshot-strip.is-pending > span b { color:inherit !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-snapshot-strip.is-pending .etf-sync-dot { background:var(--rd-warn); box-shadow:none; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-snapshot-actions { gap:8px !important; flex-wrap:nowrap !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etf-snapshot-strip .etf-snapshot-actions a {
+  width:36px !important; height:36px !important; min-height:36px !important; padding:0 !important; border:0 !important;
+  border-radius:50% !important; background:var(--st-surface) !important; box-shadow:var(--st-shadow) !important;
+  display:grid !important; place-items:center !important; color:var(--st-ink-soft) !important; position:relative;
+  transition:transform .14s var(--rd-ease) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-snapshot-actions a:active { transform:scale(.9) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-snapshot-actions a svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-snapshot-actions a > span {
+  position:absolute !important; width:1px !important; height:1px !important; overflow:hidden !important; clip:rect(0 0 0 0) !important; white-space:nowrap !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-snapshot-actions a.ui-nav-pending svg { animation:rd-spin .8s linear infinite; }
+@keyframes rd-spin { to { transform:rotate(360deg); } }
+
+/* 雷達卡：大數字＋紅綠比例條＋兩格淺底 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-overview {
+  padding:16px 16px 14px !important; border:0 !important; border-radius:var(--st-radius) !important;
+  background:var(--st-surface) !important; box-shadow:var(--st-shadow) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-overview > header {
+  display:flex !important; align-items:baseline !important; justify-content:space-between !important; margin:0 !important; padding:0 !important; border:0 !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-overview > header h2 { font-size:16px !important; font-weight:750 !important; margin:0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-overview > header time {
+  font-family:var(--rd-num) !important; font-size:12px !important; font-weight:500 !important; color:var(--st-ink-faint) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-breadth {
+  display:flex !important; align-items:flex-end !important; gap:20px !important; margin:12px 0 0 !important; padding:0 !important;
+  border:0 !important; background:transparent !important; grid-template-columns:none !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.etf-radar-total,.etf-radar-ud) { border:0 !important; padding:0 !important; background:transparent !important; box-shadow:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-total { display:flex !important; align-items:baseline !important; gap:4px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-total b {
+  font-family:var(--rd-num) !important; font-size:36px !important; font-weight:700 !important; line-height:1 !important;
+  letter-spacing:-.02em !important; color:var(--st-ink) !important; font-variant-numeric:tabular-nums;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-total small { font-size:12px !important; color:var(--st-ink-faint) !important; font-weight:400 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-ud { display:flex !important; gap:16px !important; margin-bottom:3px; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-ud > div {
+  display:block !important; padding:0 !important; border:0 !important; background:transparent !important; text-align:left !important; min-width:0 !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-ud > div::before,
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-ud > div::after { display:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-ud small { display:block !important; font-size:11px !important; color:var(--st-ink-faint) !important; font-weight:400 !important; margin:0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-ud b {
+  display:block !important; font-family:var(--rd-num) !important; font-size:19px !important; font-weight:700 !important; line-height:1.15 !important;
+  color:var(--st-ink) !important; font-variant-numeric:tabular-nums;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-ud b .flat { color:var(--st-ink-faint) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf2-breadth {
+  display:flex !important; height:8px !important; gap:2px !important; margin:13px 0 0 !important; border-radius:99px !important;
+  overflow:hidden !important; background:var(--st-soft) !important; border:0 !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf2-breadth i { flex:var(--count) 1 0 !important; height:100% !important; border-radius:0 !important; background:var(--st-line) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf2-breadth i.up { background:var(--st-up) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf2-breadth i.down { background:var(--st-down) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-status {
+  display:grid !important; grid-template-columns:1fr 1fr !important; gap:8px !important; margin:14px 0 0 !important; padding:0 !important; border:0 !important; background:transparent !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-status > div {
+  display:flex !important; justify-content:space-between !important; align-items:center !important; gap:6px;
+  padding:9px 12px !important; border:0 !important; border-radius:var(--st-radius-sm) !important; background:var(--st-soft) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-status small { font-size:11.5px !important; color:var(--st-ink-faint) !important; font-weight:400 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-status b {
+  font-family:var(--rd-num) !important; font-size:14px !important; font-weight:700 !important; color:var(--st-ink) !important; white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-status b em { font-style:normal !important; font-weight:500 !important; font-size:12px !important; color:var(--st-ink-faint) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-overview > details.etf-disclosure {
+  margin:10px 0 0 !important; padding:0 !important; border:0 !important; background:transparent !important; box-shadow:none !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-overview > details.etf-disclosure > summary {
+  font-size:12px !important; color:var(--st-ink-faint) !important; font-weight:500 !important; padding:4px 0 !important; background:transparent !important;
+}
+
+/* 操作日報入口：深色漸層卡 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar a.etf-radar-report-link {
+  display:flex !important; align-items:center !important; gap:12px !important; margin:0 !important; padding:14px 16px !important;
+  border:0 !important; border-radius:18px !important; background:var(--st-hero) !important; color:var(--st-hero-ink, #fff) !important;
+  box-shadow:0 8px 22px rgba(13,42,70,.2) !important; text-decoration:none !important; transition:transform .14s var(--rd-ease) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar a.etf-radar-report-link:active { transform:scale(.985) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-report-icon {
+  width:38px; height:38px; flex:none; border-radius:12px; display:grid; place-items:center; background:rgba(255,255,255,.13);
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-report-icon svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar a.etf-radar-report-link {
+  display:grid !important; grid-template-columns:38px minmax(0,1fr) 16px !important; grid-template-rows:auto auto !important;
+  column-gap:12px !important; row-gap:1px !important; align-items:center !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-report-link .etf-radar-report-icon { grid-column:1; grid-row:1 / span 2; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-report-link > span {
+  grid-column:2; grid-row:1; display:block !important; margin:0 !important; font-size:12px !important; font-weight:400 !important;
+  color:inherit !important; opacity:.66; text-align:left !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-report-link > span small { display:inline !important; font-family:var(--rd-num) !important; font-size:12px !important; color:inherit !important; margin-left:2px; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-report-link > strong {
+  grid-column:2; grid-row:2; display:block !important; margin:0 !important; font-size:15px !important; font-weight:700 !important; color:inherit !important; text-align:left !important; white-space:nowrap;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-report-link > strong b { font-family:var(--rd-num) !important; font-size:20px !important; margin-right:3px; color:inherit !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar-report-link > em { grid-column:3; grid-row:1 / span 2; font-style:normal; font-size:22px; line-height:1; opacity:.7; }
+
+/* 搜尋、分類、排序：一列搜尋＋一列膠囊般的下拉 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-tools { margin:6px 0 0 !important; padding:0 !important; border:0 !important; background:transparent !important; display:grid !important; gap:10px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-search-row { display:flex !important; gap:8px !important; margin:0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-market-search { flex:1 !important; position:relative !important; margin:0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-market-search input {
+  width:100% !important; height:44px !important; min-height:44px !important; padding:0 12px 0 40px !important; border:0 !important;
+  border-radius:14px !important; background:var(--st-surface) no-repeat 13px 50%/18px 18px !important; box-shadow:var(--st-shadow) !important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238495a6' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M16 16l4 4'/%3E%3C/svg%3E") !important;
+  font-size:15px !important; font-weight:400 !important; color:var(--st-ink) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-market-search input::placeholder { color:var(--st-ink-faint) !important; font-weight:400 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar :is([data-etf-compact],[data-etf-direction]) {
+  height:44px !important; min-height:44px !important; padding:0 14px !important; border:0 !important; border-radius:14px !important;
+  background:var(--st-surface) !important; color:var(--st-ink-soft) !important; box-shadow:var(--st-shadow) !important;
+  font-size:13.5px !important; font-weight:600 !important; white-space:nowrap !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar :is([data-etf-compact][aria-expanded="true"],[data-etf-direction][aria-pressed="true"]) {
+  background:var(--st-ink) !important; color:var(--st-page) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-filters {
+  display:grid !important; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto !important; gap:8px !important; margin:0 !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-filters label { margin:0 !important; min-width:0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-filters select {
+  width:100% !important; height:38px !important; min-height:38px !important; padding:0 30px 0 14px !important; border:0 !important;
+  border-radius:999px !important; background-color:var(--st-surface) !important; box-shadow:inset 0 0 0 1px var(--st-line) !important;
+  font-size:13.5px !important; font-weight:600 !important; color:var(--st-ink-soft) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-filters [data-etf-direction] { height:38px !important; min-height:38px !important; border-radius:999px !important; box-shadow:inset 0 0 0 1px var(--st-line) !important; }
+
+/* 基金清單：白卡＋細分隔線；右側價格＋紅綠膠囊 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-results {
+  margin-top:2px !important; border:0 !important; border-radius:var(--st-radius) !important; background:var(--st-surface) !important;
+  box-shadow:var(--st-shadow) !important; overflow:hidden !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-columns {
+  background:transparent !important; padding:12px 16px 6px !important; border:0 !important; border-radius:0 !important;
+  font-size:11.5px !important; font-weight:500 !important; color:var(--st-ink-faint) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-list > li { border-top:1px solid var(--st-sep) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-row { padding:12px 16px 10px !important; align-items:center !important; color:var(--st-ink) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-fund strong { font-size:15px !important; font-weight:600 !important; line-height:1.3 !important; color:var(--st-ink) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-fund small {
+  font-family:var(--rd-num) !important; font-size:12px !important; font-weight:400 !important; color:var(--st-ink-faint) !important; margin-top:2px !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number { font-weight:600 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > span {
+  display:block; font-family:var(--rd-num) !important; font-size:15.5px !important; font-weight:650 !important; color:var(--st-ink) !important; font-variant-numeric:tabular-nums;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > small {
+  display:inline-flex !important; justify-content:center; min-width:66px; margin-top:4px !important; padding:3px 8px !important; border-radius:8px !important;
+  font-family:var(--rd-num) !important; font-size:13px !important; font-weight:650 !important; font-variant-numeric:tabular-nums;
+  background:var(--st-soft) !important; color:var(--st-ink-faint) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > small.up { background:var(--rd-up-soft) !important; color:var(--st-up) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > small.down { background:var(--rd-down-soft) !important; color:var(--st-down) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-meta { color:var(--st-ink-faint) !important; font-size:11.5px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar > footer { font-size:11.5px !important; color:var(--st-ink-faint) !important; text-align:center !important; border:0 !important; margin-top:14px !important; }
+
+/* 內頁共用：標題卡、清單卡 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etf-market-summary {
+  padding:16px !important; border:0 !important; border-radius:var(--st-radius) !important; background:var(--st-surface) !important; box-shadow:var(--st-shadow) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etf-market-heading h2 { font-size:18px !important; font-weight:750 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etf-market-heading time { font-family:var(--rd-num) !important; font-size:12.5px !important; color:var(--st-ink-faint) !important; font-weight:500 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etf-caption { font-size:12px !important; font-weight:400 !important; color:var(--st-ink-faint) !important; line-height:1.6 !important; }
+
+/* 操作日報清單：每檔一列，右邊加碼／減碼小標籤 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-index-list {
+  margin-top:12px !important; border:0 !important; border-radius:var(--st-radius) !important; background:var(--st-surface) !important;
+  box-shadow:var(--st-shadow) !important; overflow:hidden !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-index-list > div + div { border-top:1px solid var(--st-sep) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-index-list details { border:0 !important; background:transparent !important; box-shadow:none !important; margin:0 !important; border-radius:0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf summary.etf-report-index-row {
+  display:grid !important; grid-template-columns:minmax(0,1fr) auto 18px !important; align-items:center !important; gap:10px !important;
+  min-height:62px !important; padding:10px 14px 10px 16px !important; border:0 !important; border-radius:0 !important;
+  background:transparent !important; box-shadow:none !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf summary.etf-report-index-row::after { display:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-fund { display:flex !important; flex-direction:column-reverse !important; gap:1px; min-width:0; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-fund strong { font-size:15px !important; font-weight:600 !important; color:var(--st-ink) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-fund small { font-family:var(--rd-num) !important; font-size:12px !important; color:var(--st-ink-faint) !important; font-weight:400 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-count {
+  display:flex !important; align-items:center; gap:4px; font-size:12px !important; color:var(--st-ink-faint) !important; font-weight:400 !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-count > b { font-family:var(--rd-num) !important; color:var(--st-ink) !important; font-weight:650 !important; margin-left:4px; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-count > i {
+  font-style:normal; font-size:11px; font-weight:600; padding:2px 6px; border-radius:6px; white-space:nowrap;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-count > i.etf-mix-up { background:var(--rd-up-soft); color:var(--st-up); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-count > i.etf-mix-down { background:var(--rd-down-soft); color:var(--st-down); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-chevron { color:var(--st-ink-faint) !important; font-size:20px !important; transition:transform .2s var(--rd-ease); text-align:center; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content details[open] > summary .etf-report-chevron { transform:rotate(90deg); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-index-list .etf-inline-report { padding:0 16px 16px !important; }
+@media (max-width:380px) {
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-count > i:nth-of-type(n+3) { display:none; }
+}
+
+
+/* 單檔 ETF：深色主卡＋分段切換＋卡內淺底指標格 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf-detail .active-etf-head {
+  padding:18px 18px 16px !important; border:0 !important; border-radius:22px !important; background:var(--st-hero) !important;
+  color:var(--st-hero-ink,#fff) !important; box-shadow:0 10px 26px rgba(13,42,70,.22) !important; align-items:center !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf-detail .active-etf-head small { color:inherit !important; opacity:.62; font-size:12px !important; font-weight:400 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf-detail .active-etf-head h2 { color:inherit !important; -webkit-text-fill-color:currentColor !important; font-size:19px !important; font-weight:700 !important; margin-top:3px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf-detail .etf-header-quote { text-align:right !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf-detail .etf-header-quote b {
+  display:block; font-family:var(--rd-num) !important; font-size:26px !important; font-weight:700 !important; letter-spacing:-.02em; color:inherit !important; font-variant-numeric:tabular-nums;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf-detail .etf-header-quote small {
+  display:inline-block !important; margin-top:4px; padding:3px 9px; border-radius:999px; background:rgba(255,255,255,.12);
+  font-family:var(--rd-num) !important; font-size:13px !important; font-weight:650 !important; opacity:1 !important; color:rgba(255,255,255,.8) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf-detail .etf-header-quote small span { color:inherit !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf-detail .etf-header-quote small.up { color:#FF9A9C !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf-detail .etf-header-quote small.down { color:#6BE3B0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .active-etf-panels {
+  display:flex !important; gap:0 !important; padding:3px !important; margin:12px 0 !important; border:0 !important; border-radius:13px !important;
+  background:color-mix(in srgb,var(--st-ink) 8%,transparent) !important; box-shadow:none !important; overflow-x:auto; scrollbar-width:none;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .active-etf-panels button {
+  flex:1 0 auto !important; min-height:34px !important; height:34px !important; padding:0 12px !important; border:0 !important; border-radius:10px !important;
+  background:transparent !important; color:var(--st-ink-soft) !important; box-shadow:none !important; font-size:13.5px !important; font-weight:550 !important; white-space:nowrap;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .active-etf-panels button[aria-pressed="true"] {
+  background:var(--st-surface) !important; color:var(--st-ink) !important; -webkit-text-fill-color:var(--st-ink) !important; font-weight:700 !important; box-shadow:0 1px 3px rgba(16,40,64,.14) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etf-metrics {
+  display:grid !important; grid-template-columns:repeat(3,minmax(0,1fr)) !important; gap:8px !important; padding:12px !important;
+  border:0 !important; border-radius:var(--st-radius) !important; background:var(--st-surface) !important; box-shadow:var(--st-shadow) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etf-metrics > div {
+  padding:10px 11px !important; border:0 !important; border-radius:var(--st-radius-sm) !important; background:var(--st-soft) !important; box-shadow:none !important; min-width:0;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etf-metrics small { display:block !important; font-size:11px !important; font-weight:400 !important; color:var(--st-ink-faint) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etf-metrics b {
+  display:block !important; margin-top:2px; font-family:var(--rd-num) !important; font-size:15px !important; font-weight:700 !important; color:var(--st-ink) !important;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; letter-spacing:-.01em;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf :is(.etf-metrics b,.etf-radar-ud b) .up { color:var(--st-up) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf :is(.etf-metrics b,.etf-radar-ud b) .down { color:var(--st-down) !important; }
+/* 內頁的段落卡片（日報、成分股、研究）：無框白卡 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf :is(.etf-report,.etf-composition,.etf2-card,.etfi-card,.etf-overview-holdings) {
+  border:0 !important; border-radius:var(--st-radius) !important; background:var(--st-surface) !important; box-shadow:var(--st-shadow) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etf-section-heading h3 { font-size:16px !important; font-weight:700 !important; }
+
+
+/* 分段切換（淺灰軌道＋白色選中）：今日訊號期間、個股反查的視角／區間、訊號類別 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf :is(.signal-period-controls,.lookup-view-switch,.lookup-range,.signal-segments,.etfi-period) {
+  display:flex !important; gap:0 !important; padding:3px !important; border:0 !important; border-radius:13px !important;
+  background:color-mix(in srgb,var(--st-ink) 8%,transparent) !important; box-shadow:none !important; overflow-x:auto; scrollbar-width:none;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf :is(.signal-period-controls,.lookup-view-switch,.lookup-range,.signal-segments,.etfi-period) > :is(a,button) {
+  flex:1 0 auto !important; display:inline-flex !important; align-items:center !important; justify-content:center !important;
+  min-height:34px !important; height:34px !important; padding:0 12px !important; margin:0 !important; border:0 !important; border-radius:10px !important;
+  background:transparent !important; color:var(--st-ink-soft) !important; box-shadow:none !important;
+  font-size:13.5px !important; font-weight:550 !important; white-space:nowrap; text-decoration:none !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf :is(.signal-period-controls,.lookup-view-switch,.lookup-range,.signal-segments,.etfi-period) > :is(a,button):is([aria-pressed="true"],[aria-current="true"],[aria-current="page"],[data-active="true"],.on,.active) {
+  background:var(--st-surface) !important; color:var(--st-ink) !important; -webkit-text-fill-color:var(--st-ink) !important; font-weight:700 !important; box-shadow:0 1px 3px rgba(16,40,64,.14) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf :is(.signal-period-controls,.lookup-view-switch,.lookup-range,.signal-segments,.etfi-period) > :is(a,button) * { color:inherit !important; -webkit-text-fill-color:currentColor !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf :is(.signal-period-controls,.lookup-view-switch,.lookup-range,.signal-segments,.etfi-period) > :is(a,button):not([aria-pressed="true"],[aria-current="true"],[aria-current="page"],[data-active="true"],.on,.active) { -webkit-text-fill-color:var(--st-ink-soft) !important; }
+/* 收藏鈕：柔和膠囊 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .active-etf .lookup-favorite button {
+  min-height:34px !important; height:34px !important; padding:0 14px !important; border:0 !important; border-radius:999px !important;
+  background:color-mix(in srgb,var(--st-accent) 12%,var(--st-surface)) !important; color:var(--st-accent) !important; -webkit-text-fill-color:var(--st-accent) !important;
+  box-shadow:none !important; font-size:13px !important; font-weight:650 !important; white-space:nowrap !important;
+}
+/* 跳到段落的連結：橫向膠囊 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .signal-jump {
+  display:flex !important; gap:8px !important; overflow-x:auto; scrollbar-width:none; padding:2px !important; margin:10px 0 !important;
+  border:0 !important; background:transparent !important; grid-template-columns:none !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .signal-jump a {
+  flex:none !important; display:inline-flex !important; align-items:center !important; height:32px !important; min-height:32px !important;
+  padding:0 14px !important; border:0 !important; border-radius:999px !important; background:var(--st-surface) !important;
+  box-shadow:inset 0 0 0 1px var(--st-line) !important; color:var(--st-ink-soft) !important; font-size:13px !important; font-weight:600 !important; text-decoration:none !important;
+}
+/* 訊號卡：拿掉左側色條，改白卡；指標格用淺底 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf :is(.signal-card,.etf2-card) {
+  border:0 !important; border-left:0 !important; border-radius:var(--st-radius) !important; background:var(--st-surface) !important; box-shadow:var(--st-shadow) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf :is(.signal-card,.etf2-card)::before { display:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf :is(.signal-card,.etf2-card) > h3 { font-size:16px !important; font-weight:700 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .signal-heading h2 { font-size:20px !important; font-weight:750 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .signal-heading p { font-size:12.5px !important; color:var(--st-ink-faint) !important; font-weight:400 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .signal-hero { font-family:var(--rd-num) !important; font-size:30px !important; font-weight:700 !important; letter-spacing:-.02em; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .signal-metrics { display:grid !important; grid-template-columns:repeat(3,minmax(0,1fr)) !important; gap:8px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .signal-metrics > div { padding:10px 11px !important; border:0 !important; border-radius:var(--st-radius-sm) !important; background:var(--st-soft) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .signal-metrics small { font-size:11px !important; color:var(--st-ink-faint) !important; font-weight:400 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .signal-metrics b { font-family:var(--rd-num) !important; font-size:16px !important; font-weight:700 !important; }
+/* 個股反查：搜尋卡 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .lookup-bar-strip > button[aria-pressed="true"] { box-shadow:inset 0 0 0 2px var(--st-accent) !important; }
+
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-lookup .lookup-head {
+  padding:16px !important; border:0 !important; border-radius:var(--st-radius) !important; background:var(--st-surface) !important; box-shadow:var(--st-shadow) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-lookup .lookup-head h2 { font-size:18px !important; font-weight:750 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-lookup .lookup-head p { font-size:12.5px !important; color:var(--st-ink-faint) !important; font-weight:400 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-lookup .lookup-search { display:flex !important; gap:8px !important; margin-top:12px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-lookup .lookup-search input:not([type="hidden"]) {
+  flex:1; height:44px !important; min-height:44px !important; padding:0 12px 0 40px !important; border:0 !important; border-radius:14px !important;
+  background:var(--st-soft) no-repeat 13px 50%/18px 18px !important; box-shadow:none !important; font-size:15px !important; font-weight:500 !important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238495a6' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M16 16l4 4'/%3E%3C/svg%3E") !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-lookup .lookup-search button { height:44px !important; min-height:44px !important; padding:0 18px !important; border-radius:14px !important; font-weight:650 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-lookup :is(.lookup-card) {
+  border:0 !important; border-radius:var(--st-radius) !important; background:var(--st-surface) !important; box-shadow:var(--st-shadow) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-lookup .lookup-favorites-list { border:0 !important; background:transparent !important; box-shadow:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-lookup .lookup-favorites-list > summary { background:transparent !important; border:0 !important; box-shadow:none !important; font-size:13px !important; color:var(--st-ink-faint) !important; font-weight:600 !important; }
+
+
+/* 經理人情報：篩選列與分頁格 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etfi-filters {
+  display:grid !important; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) auto !important; gap:8px !important; align-items:end !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etfi-filters label {
+  display:grid !important; gap:4px !important; min-width:0 !important; font-size:12px !important; font-weight:600 !important; color:var(--st-ink-soft) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .active-etf .etfi-filters :is(select,input) {
+  width:100% !important; min-width:0 !important; height:40px !important; min-height:40px !important; padding:0 12px !important;
+  border:0 !important; border-radius:12px !important; background:var(--st-soft) !important;
+  font-size:14px !important; font-weight:600 !important; color:var(--st-ink) !important; -webkit-text-fill-color:var(--st-ink) !important; box-shadow:none !important;
+  text-overflow:ellipsis !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etfi-filters input::placeholder { color:var(--st-ink-soft) !important; -webkit-text-fill-color:var(--st-ink-soft) !important; font-weight:500 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .active-etf .etfi-filters button {
+  height:40px !important; min-height:40px !important; padding:0 16px !important; border-radius:12px !important; font-size:14px !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etfi-tabs { gap:6px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etfi-tabs > :is(a,button) {
+  min-height:40px !important; border:0 !important; border-radius:12px !important; background:var(--st-surface) !important;
+  box-shadow:0 1px 2px rgba(16,40,64,.08) !important; font-size:13px !important; font-weight:600 !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .active-etf .etfi-tabs > :is(a,button):is([aria-current="page"],[aria-current="true"],[aria-pressed="true"],.on) {
+  background:var(--st-accent) !important; color:var(--st-on-accent) !important; -webkit-text-fill-color:var(--st-on-accent) !important; box-shadow:0 3px 10px color-mix(in srgb,var(--st-accent) 30%,transparent) !important;
+}
 }
