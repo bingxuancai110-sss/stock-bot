@@ -29596,8 +29596,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-polish.js?v=1"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=6">
 <script defer src="/static/active-etf-nav.js?v=8"></script>
-<link rel="stylesheet" href="/static/shadow-fund.css?v=6">
-<script defer src="/static/shadow-fund.js?v=1"></script>
+<link rel="stylesheet" href="/static/shadow-fund.css?v=7">
+<script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
@@ -44338,7 +44338,7 @@ def web_active_etf(uid):
         if not wants_fragment():
             return render_loading_shell(title, "active_etf", ["正在讀取影子基金帳本…"], staged=False)
         # The previous tab may still be using an older shell after deployment.
-        body = '<link rel="stylesheet" href="/static/shadow-fund.css?v=6">'
+        body = '<link rel="stylesheet" href="/static/shadow-fund.css?v=7">'
         options, span = _shadow_params()
         if options["fund"]:
             # Every tab in one response, so switching tabs needs no request.

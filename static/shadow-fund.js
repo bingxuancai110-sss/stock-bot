@@ -23,6 +23,7 @@
     });
     Array.prototype.forEach.call(nav.querySelectorAll('[data-sf-tab]'), function (item) {
       item.setAttribute('aria-current', item === link ? 'page' : 'false');
+      item.classList.toggle('is-on', item === link);
     });
     try {
       var url = new URL(link.href, location.href);
