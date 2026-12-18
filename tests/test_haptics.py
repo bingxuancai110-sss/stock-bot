@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=2" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=3" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 
@@ -21,13 +21,13 @@ def test_iphone_gets_a_near_transparent_native_switch_over_each_target():
     assert "event.stopPropagation();" in JS
     assert "setTimeout(function () { el.click(); }, 0);" in JS
     # 原地換頁後新按鈕也要蓋上
-    assert "new MutationObserver(rescan).observe(document.body, {childList: true, subtree: true});" in JS
+    assert "new MutationObserver(rescan).observe(document.body, { childList: true, subtree: true });" in JS
     # 不再用程式去切看不見的開關（iPhone 上不會震）
     assert "label.click()" not in JS
 
 
 def test_android_uses_vibrate_and_only_on_real_taps():
-    assert "navigator.vibrate(12)" in JS
+    assert "navigator.vibrate(current === 'lite' ? 16 : 12)" in JS
     assert "if (!event.isTrusted || !event.target.closest) return;" in JS
 
 
@@ -46,3 +46,30 @@ def test_targets_exist_in_the_pages():
     for marker in ('class="app-bottom-nav"', 'class="market-add-form"', "data-p2-buy=", "data-p2-sell",
                    'class="push-switch-input"', "data-push-enable"):
         assert marker in src, marker
+
+
+def test_mode_is_off_lite_or_full_and_defaults_to_full():
+    assert "var KEY = 'stockbot-haptics';" in JS
+    assert "return MODES.indexOf(saved) >= 0 ? saved : 'full';" in JS
+    assert "current === 'off' ? ALWAYS : (current === 'lite' ? LITE : FULL) + ',' + ALWAYS" in JS
+    # 精簡只有會送出或改資料的按鈕；底部分頁只在完整模式
+    lite = JS[JS.index("var LITE"):JS.index("var FULL")]
+    assert ".app-bottom-nav a" not in lite and "[data-p2-buy]" in lite
+
+
+def test_switching_to_fewer_haptics_removes_the_covers():
+    assert "if (!sw.parentNode || !sw.parentNode.matches(selector)) uncover(sw);" in JS
+    assert "if (current === 'off') { input.removeAttribute('switch');" in JS
+
+
+def test_settings_card_sits_under_the_notification_card():
+    assert "document.getElementById('push-settings-card')" in JS
+    assert "push.parentNode.insertBefore(card, push.nextSibling);" in JS
+    assert "data-hx-mode" in JS and "var ALWAYS = '[data-hx-mode]';" in JS
+
+
+def test_other_vibrations_follow_the_mode():
+    src = source()
+    assert "var hapticMode = window.StockBotHaptics ? window.StockBotHaptics.mode() : 'full';" in src
+    pull = (ROOT / "static" / "pull-refresh.js").read_text(encoding="utf-8")
+    assert "window.StockBotHaptics.mode() === 'off'" in pull

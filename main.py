@@ -28050,7 +28050,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <link rel="manifest" href="/web/manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=2">
 {IOS_SPLASH_LINKS}
-<script src="/static/haptics.js?v=2" defer></script>
+<script src="/static/haptics.js?v=3" defer></script>
 <title>{title}｜台股 BOT</title>
 <style>@layer sbstyle;</style>
 <style>{BASE_CSS}</style>
@@ -29591,7 +29591,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/page-skeleton.css?v=1">
 <script defer src="/static/page-skeleton.js?v=1"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=1">
-<script defer src="/static/pull-refresh.js?v=1"></script>
+<script defer src="/static/pull-refresh.js?v=3"></script>
+<link rel="stylesheet" href="/static/motion-polish.css?v=1">
+<script defer src="/static/motion-polish.js?v=1"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=6">
 <script defer src="/static/active-etf-nav.js?v=8"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=5">
@@ -29851,6 +29853,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   // iOS／部分 LINE WebView 不提供 vibrate；不支援時只保留視覺回饋，不報錯。
   function haptic(kind) {{
     if (prefersReducedMotion() || !navigator.vibrate) return;
+    var hapticMode = window.StockBotHaptics ? window.StockBotHaptics.mode() : 'full';
+    if (hapticMode === 'off' || (hapticMode === 'lite' && kind !== 'success' && kind !== 'error' && kind !== 'medium')) return;
     try {{
       var pattern = kind === 'success' ? [8, 35, 8]
                   : kind === 'error' ? [16, 35, 16]
