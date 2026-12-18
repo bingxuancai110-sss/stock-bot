@@ -438,6 +438,7 @@ def test_shadow_tab_script_takes_the_click_before_the_router():
     assert "body += render_fund(_shadow_fund_tabs(options, span)" in main
 
 
+
 def test_selected_tab_uses_its_own_class():
     from shadow_fund_ui import TABS, render_fund
     models = {key: {"latest": {}} for key in TABS}
