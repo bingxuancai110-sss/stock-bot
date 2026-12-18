@@ -434,5 +434,13 @@ def test_shadow_tab_script_takes_the_click_before_the_router():
     assert "position:sticky;top:var(--sf-sticky-top,60px)" in css
     assert ".sf-tabpanel[hidden] {display:none!important}" in css
     main = open("main.py", encoding="utf-8").read()
-    assert '<script defer src="/static/shadow-fund.js?v=1"></script>' in main
+    assert '<script defer src="/static/shadow-fund.js?v=2"></script>' in main
     assert "body += render_fund(_shadow_fund_tabs(options, span)" in main
+
+
+def test_selected_tab_uses_its_own_class():
+    from shadow_fund_ui import TABS, render_fund
+    models = {key: {"latest": {}} for key in TABS}
+    html = render_fund(models, "SF01", "ledger")
+    assert html.count('class="is-on"') == 1 and 'data-sf-tab="ledger" id="sf-tab-ledger" aria-controls="sf-panel-ledger" aria-current="page" class="is-on"' in html
+    assert "item.classList.toggle('is-on', item === link);" in open("static/shadow-fund.js", encoding="utf-8").read()

@@ -220,6 +220,7 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
             head += status
         tabs = "".join(f'<a data-app-nav="1" data-sf-tab="{key}" id="sf-tab-{key}" '
                        f'aria-controls="sf-panel-{key}" aria-current="{"page" if key == tab else "false"}" '
+                       f'class="{"is-on" if key == tab else ""}" '
                        f'href="{href(view="shadow",fund=fund,lab_tab=key)}">{label}</a>' for key, label in TABS.items())
         head += f'<nav class="sf-tabs" aria-label="基金內容">{tabs}</nav>'
         if part == "content" and tab == "overview":
