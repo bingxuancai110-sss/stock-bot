@@ -1,0 +1,40 @@
+/* 通知台上方的「手機通知」卡片。顏色沿用各網站風格的變數，沒有時用預設藍。 */
+.push-card{--push-brand:var(--brass,#315E9B);--push-ink:var(--ink,#172B40);--push-soft:var(--ink-soft,#52697E);--push-line:var(--rule,#D9E3EC);
+  max-width:760px;margin:0 auto 16px;padding:18px;border:1px solid var(--push-line);border-radius:20px;
+  background:var(--card,#fff);color:var(--push-ink);box-shadow:0 6px 22px rgba(16,24,40,.06)}
+.push-card [hidden]{display:none!important}
+.push-hero{display:flex;align-items:center;gap:14px}
+.push-bell{flex:0 0 auto;width:48px;height:48px;border-radius:14px;display:grid;place-items:center;
+  color:#fff;background:linear-gradient(135deg,var(--push-brand),color-mix(in srgb,var(--push-brand) 60%,#7FB2FF))}
+.push-card[data-state="on"] .push-bell{background:linear-gradient(135deg,#1F9D63,#46C98B)}
+.push-card[data-state="loading"] .push-bell{opacity:.55}
+.push-hero-text{min-width:0}
+.push-title{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:800;letter-spacing:.01em}
+.push-badge{font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;color:#137A4B;background:rgba(31,157,99,.14)}
+.push-sub{margin:4px 0 0;font-size:13px;line-height:1.6;color:var(--push-soft)}
+.push-benefits{list-style:none;margin:16px 0 14px;padding:0;display:grid;gap:8px}
+.push-benefits li{display:flex;gap:10px;align-items:baseline;font-size:13px;color:var(--push-soft);line-height:1.5}
+.push-benefits li b{flex:0 0 5.2em;color:var(--push-ink);font-weight:800}
+.push-primary{appearance:none;display:block;width:100%;min-height:50px;border:0;border-radius:14px;
+  background:var(--push-brand);color:#fff;font-size:16px;font-weight:800;letter-spacing:.02em;
+  box-shadow:0 8px 18px color-mix(in srgb,var(--push-brand) 30%,transparent);transition:transform .12s,opacity .12s}
+.push-primary:active{transform:scale(.98)}
+.push-primary:disabled{opacity:.6}
+.push-steps{margin:14px 0 2px;padding-left:20px;display:grid;gap:6px;font-size:13px;line-height:1.6;color:var(--push-soft)}
+.push-settings{margin-top:14px;border-top:1px solid var(--push-line)}
+.push-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid var(--push-line);cursor:pointer}
+.push-row span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.push-row b{font-size:14px;font-weight:700}
+.push-row small{font-size:12px;color:var(--push-soft)}
+.push-switch{appearance:none;-webkit-appearance:none;flex:0 0 auto;position:relative;width:51px;height:31px;margin:0;border-radius:999px;
+  background:color-mix(in srgb,var(--push-soft) 28%,transparent);transition:background .18s;cursor:pointer}
+.push-switch::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;
+  box-shadow:0 2px 5px rgba(0,0,0,.22);transition:transform .18s}
+.push-switch:checked{background:#34C759}
+.push-switch:checked::after{transform:translateX(20px)}
+.push-switch:disabled{opacity:.5}
+.push-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-top:14px}
+.push-secondary{appearance:none;border:1px solid var(--push-line);border-radius:12px;background:transparent;color:var(--push-ink);
+  font-size:14px;font-weight:700;padding:10px 16px}
+.push-link{appearance:none;border:0;background:none;color:var(--push-soft);font-size:13px;text-decoration:underline;padding:6px 0}
+@media (prefers-reduced-motion:reduce){.push-switch,.push-switch::after,.push-primary{transition:none}}

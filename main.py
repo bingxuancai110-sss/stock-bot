@@ -2594,6 +2594,9 @@ def init_db():
                 line_too BOOLEAN NOT NULL DEFAULT TRUE
             )
         ''')
+        # 使用者在 App 自己勾選的通知類型（只走 App 推播，不占 LINE 額度）。
+        cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS daily BOOLEAN NOT NULL DEFAULT FALSE")
+        cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS anomaly BOOLEAN NOT NULL DEFAULT FALSE")
         # 伺服器自己的設定值（目前只有推播用的 VAPID 金鑰；有 VAPID_PRIVATE_KEY 環境變數時優先用它）。
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS app_secrets (
@@ -4191,16 +4194,36 @@ def set_notify(user_id, flag: bool):
     return set_push_flags(user_id, notify=flag)
 
 def get_notify_users():
+    """每日推播名單：管理員開通的 LINE 名單，加上自己在 App 開啟「每日簡報」的人。
+
+    App 那一半只收有推播訂閱的人，而且他們的通知只走 App（見 _web_push_line_too），
+    所以不會占用 LINE 額度，也不受 PUSH_MAX_USERS 限制（見 _apply_line_push_quota）。"""
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT user_id FROM users WHERE notify = TRUE")
+        cursor.execute("""
+            SELECT user_id FROM users WHERE notify = TRUE
+            UNION
+            SELECT p.user_id FROM web_push_prefs p
+             WHERE p.daily AND EXISTS (SELECT 1 FROM web_push_subscriptions s WHERE s.user_id = p.user_id)
+            ORDER BY 1
+        """)
         ids = [row[0] for row in cursor.fetchall()]
         cursor.close()
         return ids
     except Exception as e:
-        print(f"❌ 讀取通知名單錯誤: {e}")
-        return []
+        # App 名單查不到時，至少讓原本的 LINE 名單照常推播。
+        print(f"⚠️ 讀取 App 通知名單失敗，改用 LINE 名單: {type(e).__name__}")
+        try:
+            conn.rollback()
+            cursor = conn.cursor()
+            cursor.execute("SELECT user_id FROM users WHERE notify = TRUE")
+            ids = [row[0] for row in cursor.fetchall()]
+            cursor.close()
+            return ids
+        except Exception as e2:
+            print(f"❌ 讀取通知名單錯誤: {e2}")
+            return []
     finally:
         release_db_connection(conn)
 
@@ -4243,14 +4266,31 @@ def get_anomaly_notify_users():
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("""SELECT user_id FROM users WHERE COALESCE(anomaly_notify, FALSE) = TRUE
-                           ORDER BY last_seen DESC NULLS LAST, user_id""")
+        # LINE 名單照舊；另外加上在 App 開啟「持股異常」且有推播訂閱的人（只走 App）。
+        cursor.execute("""
+            SELECT u.user_id FROM users u
+             WHERE COALESCE(u.anomaly_notify, FALSE) = TRUE
+                OR EXISTS (SELECT 1 FROM web_push_prefs p
+                            WHERE p.user_id = u.user_id AND p.anomaly
+                              AND EXISTS (SELECT 1 FROM web_push_subscriptions s
+                                           WHERE s.user_id = p.user_id))
+             ORDER BY u.last_seen DESC NULLS LAST, u.user_id""")
         ids = [row[0] for row in cursor.fetchall()]
         cursor.close()
         return ids
     except Exception as e:
-        print(f"❌ 讀取異常提醒名單錯誤: {e}")
-        return []
+        print(f"⚠️ 讀取 App 異常提醒名單失敗，改用 LINE 名單: {type(e).__name__}")
+        try:
+            conn.rollback()
+            cursor = conn.cursor()
+            cursor.execute("""SELECT user_id FROM users WHERE COALESCE(anomaly_notify, FALSE) = TRUE
+                               ORDER BY last_seen DESC NULLS LAST, user_id""")
+            ids = [row[0] for row in cursor.fetchall()]
+            cursor.close()
+            return ids
+        except Exception as e2:
+            print(f"❌ 讀取異常提醒名單錯誤: {e2}")
+            return []
     finally:
         release_db_connection(conn)
 
@@ -20619,6 +20659,32 @@ PUSH_MAX_USERS = PUSH_MONTHLY_QUOTA // PUSH_TRADING_DAYS   # ≈ 9 人
 
 ANOMALY_HARD_DAILY_CAP = int(os.environ.get("ANOMALY_HARD_DAILY_CAP", "8") or 8)
 
+
+def _uses_app_push_only(user_id):
+    """有 App 推播訂閱、而且不會再送 LINE 的人，不占 LINE 額度。"""
+    try:
+        return bool(_web_push_subscriptions(user_id)) and not _web_push_line_too(user_id)
+    except Exception:
+        return False
+
+
+def _apply_line_push_quota(users):
+    """LINE 額度上限只套用在真的要走 LINE 的人；只走 App 的人全部照送。
+
+    回傳 (要推播的名單, 因 LINE 上限被略過的人數)，名單維持原本順序。"""
+    users = list(users or [])
+    targets, line_count, over = [], 0, 0
+    for uid in users:
+        if _uses_app_push_only(uid):
+            targets.append(uid)
+        elif line_count < PUSH_MAX_USERS:
+            targets.append(uid)
+            line_count += 1
+        else:
+            over += 1
+    return targets, over
+
+
 def push_to_users(users, build_fn, label):
     """
     對名單推播，並在超過額度上限時只送前 N 位。
@@ -20627,8 +20693,7 @@ def push_to_users(users, build_fn, label):
     不會今天這幾個收到、明天換另幾個——後者更糟，因為每個人都只收到一半。
     回傳統計字串。
     """
-    over = max(0, len(users) - PUSH_MAX_USERS)
-    targets = users[:PUSH_MAX_USERS]
+    targets, over = _apply_line_push_quota(users)
 
     sent, failed, empty = 0, 0, 0
     for uid in targets:
@@ -20650,8 +20715,8 @@ def push_to_users(users, build_fn, label):
 
     result = f"{label} done. sent={sent}, failed={failed}, empty={empty}"
     if over:
-        warn = (f"⚠️ 已開通 {len(users)} 人，超過免費方案可負擔的 "
-                f"{PUSH_MAX_USERS} 人，本次只推播前 {PUSH_MAX_USERS} 位。"
+        warn = (f"⚠️ LINE 推播名單超過免費方案可負擔的 {PUSH_MAX_USERS} 人，"
+                f"本次略過 {over} 位 LINE 使用者（App 推播使用者不受影響）。"
                 f"請用「停用 N」減少開通人數。")
         print(warn)
         result += f" | {warn}"
@@ -21519,7 +21584,8 @@ def push_leaderboard_settlement_notifications(today=None):
     targets = _leaderboard_settlement_targets(today)
     sent = failed = skipped = 0
     period_ids = [p[1] for p in periods]
-    for uid in targets[:PUSH_MAX_USERS]:
+    quota_targets, over = _apply_line_push_quota(targets)
+    for uid in quota_targets:
         if _leaderboard_settlement_already_sent(today, uid):
             skipped += 1
             continue
@@ -21537,7 +21603,6 @@ def push_leaderboard_settlement_notifications(today=None):
         except Exception as exc:
             print(f"❌ 排行榜結算提醒推播失敗 {uid}: {exc}")
             failed += 1
-    over = max(0, len(targets) - PUSH_MAX_USERS)
     result = f"排行榜結算提醒完成：sent={sent}, failed={failed}, skipped={skipped}"
     if over:
         result += f"；通知名單 {len(targets)} 人超過目前推播上限 {PUSH_MAX_USERS} 人"
@@ -31313,10 +31378,31 @@ def web_push_config(uid):
         print(f"⚠️ App 推播金鑰讀取失敗：{type(exc).__name__}", flush=True)
         return _push_json({"ok": False}, 503)
     admin = bool(is_admin(uid))
+    daily, anomaly = _web_push_type_prefs(uid)
+    quiet_on, quiet_start, quiet_end = get_quiet_hours(uid)
     return _push_json({"ok": True, "publicKey": public_key,
                        "devices": len(_web_push_subscriptions(uid)),
+                       "daily": daily, "anomaly": anomaly,
+                       "quiet": bool(quiet_on), "quietStart": int(quiet_start), "quietEnd": int(quiet_end),
                        "canChooseLine": admin,
                        "lineToo": _web_push_line_too(uid) if admin else False})
+
+
+def _web_push_type_prefs(user_id):
+    """(每日簡報, 持股異常) 兩個 App 通知開關；沒有設定過時都是關。"""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT daily, anomaly FROM web_push_prefs WHERE user_id = %s", (str(user_id),))
+        row = cur.fetchone()
+        conn.rollback()
+        cur.close()
+        return (bool(row[0]), bool(row[1])) if row else (False, False)
+    except Exception:
+        conn.rollback()
+        return (False, False)
+    finally:
+        release_db_connection(conn)
 
 
 @app.route("/web/api/push/subscribe", methods=["POST"])
@@ -31346,6 +31432,11 @@ def web_push_subscribe(uid):
               SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh,
                   auth = EXCLUDED.auth, device = EXCLUDED.device
         """, (endpoint, uid, p256dh, auth, device))
+        # 第一次開啟推播時，每日簡報與持股異常預設打開；之後尊重使用者自己的選擇。
+        cur.execute("""
+            INSERT INTO web_push_prefs (user_id, daily, anomaly) VALUES (%s, TRUE, TRUE)
+            ON CONFLICT (user_id) DO NOTHING
+        """, (uid,))
         conn.commit()
         cur.close()
     except Exception as exc:
@@ -31383,25 +31474,36 @@ def web_push_unsubscribe(uid):
 @app.route("/web/api/push/prefs", methods=["POST"])
 @web_login_required
 def web_push_prefs(uid):
-    if not _same_origin_json_post() or not is_admin(uid):
+    """App 通知開關：每日簡報、持股異常、靜音時段人人可改；LINE 是否同時發送只有管理員能改。"""
+    if not _same_origin_json_post():
         abort(403)
-    line_too = bool((request.get_json(silent=True) or {}).get("lineToo", True))
-    conn = get_db_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute("""
-            INSERT INTO web_push_prefs (user_id, line_too) VALUES (%s, %s)
-            ON CONFLICT (user_id) DO UPDATE SET line_too = EXCLUDED.line_too
-        """, (uid, line_too))
-        conn.commit()
-        cur.close()
-    except Exception:
-        conn.rollback()
-        return _push_json({"ok": False}, 500)
-    finally:
-        release_db_connection(conn)
-    _web_push_forget(uid)
-    return _push_json({"ok": True, "lineToo": line_too})
+    data = request.get_json(silent=True) or {}
+    if "lineToo" in data and not is_admin(uid):
+        abort(403)
+    columns = {"daily": "daily", "anomaly": "anomaly", "lineToo": "line_too"}
+    updates = {col: bool(data[key]) for key, col in columns.items() if key in data}
+    if updates:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            names = list(updates)
+            cur.execute(
+                f"INSERT INTO web_push_prefs (user_id, {', '.join(names)}) "
+                f"VALUES (%s, {', '.join(['%s'] * len(names))}) "
+                f"ON CONFLICT (user_id) DO UPDATE SET "
+                + ", ".join(f"{n} = EXCLUDED.{n}" for n in names),
+                [uid] + [updates[n] for n in names])
+            conn.commit()
+            cur.close()
+        except Exception:
+            conn.rollback()
+            return _push_json({"ok": False}, 500)
+        finally:
+            release_db_connection(conn)
+        _web_push_forget(uid)
+    if "quiet" in data:
+        set_push_flags(uid, quiet_hours_enabled=bool(data["quiet"]))
+    return _push_json({"ok": True})
 
 
 @app.route("/web/api/push/test", methods=["POST"])
@@ -33361,30 +33463,47 @@ def web_home(uid):
     return redirect("/web/portfolio")
 
 
-PUSH_SETTINGS_CARD_HTML = """<style>
-.push-card{max-width:760px;margin:0 auto 14px;padding:14px 16px;border:1px solid var(--rule,#D9E3EC);border-radius:16px;background:var(--card,#fff);color:var(--ink,#172B40)}
-.push-card-head{display:flex;align-items:center;gap:10px;font-weight:800;font-size:15px}
-.push-card-head img{width:28px;height:28px;border-radius:7px}
-.push-card p{margin:8px 0 10px;font-size:13px;line-height:1.7;color:var(--ink-soft,#52697E)}
-.push-card-actions{display:flex;flex-wrap:wrap;gap:8px}
-.push-card button{appearance:none;border:1px solid var(--rule,#D9E3EC);border-radius:10px;background:transparent;color:inherit;font-size:13px;font-weight:700;padding:8px 14px}
-.push-card button[data-push-enable]{background:var(--brass,#315E9B);border-color:transparent;color:#fff}
-.push-card label{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px}
-.push-card [hidden]{display:none!important}
-</style>
-<section class="push-card" id="push-settings-card">
-  <div class="push-card-head"><img src="/static/app-icon-192.png" alt="">手機推播</div>
-  <p data-push-status>正在讀取推播設定…</p>
-  <div class="push-card-actions">
-    <button type="button" data-push-enable hidden>開啟推播</button>
-    <button type="button" data-push-disable hidden>關閉這台裝置</button>
+PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=3">
+<section class="push-card" id="push-settings-card" data-state="loading" aria-live="polite">
+  <div class="push-hero">
+    <div class="push-bell" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 3a6 6 0 0 0-6 6v3.4L4.3 15.3A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.7L18 12.4V9a6 6 0 0 0-6-6Zm0 19a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22Z" fill="currentColor"/></svg>
+    </div>
+    <div class="push-hero-text">
+      <div class="push-title"><span data-push-title>手機通知</span><span class="push-badge" data-push-badge hidden>已開啟</span></div>
+      <p class="push-sub" data-push-status>正在讀取通知設定…</p>
+    </div>
   </div>
-  <div data-push-extra hidden>
-    <div class="push-card-actions" style="margin-top:8px"><button type="button" data-push-test>送一則測試通知</button></div>
-    <label data-push-line-row hidden><input type="checkbox" data-push-line-too checked> 管理員：LINE 也同時發送（關掉可省 LINE 每月額度）</label>
+
+  <ul class="push-benefits" data-push-benefits hidden>
+    <li><b>盤前簡報</b>每天開盤前整理好自選股與大盤</li>
+    <li><b>持股異常</b>盤中急漲急跌、爆量第一時間通知</li>
+    <li><b>不用 LINE</b>像一般 App 一樣直接跳出來</li>
+  </ul>
+  <button type="button" class="push-primary" data-push-enable hidden>開啟手機通知</button>
+
+  <ol class="push-steps" data-push-install hidden>
+    <li>用 Safari 打開這個網站，按下方的「分享」按鈕</li>
+    <li>選「加入主畫面」，再從主畫面打開台股 BOT</li>
+    <li>回到這頁按「開啟手機通知」（需要 iOS 16.4 以上）</li>
+  </ol>
+
+  <div class="push-settings" data-push-extra hidden>
+    <label class="push-row"><span><b>每日盤前簡報與新聞</b><small>交易日早上一則</small></span>
+      <input type="checkbox" class="push-switch" data-push-pref="daily"></label>
+    <label class="push-row"><span><b>持股盤中異常</b><small>急漲急跌、爆量；同一檔有冷卻時間</small></span>
+      <input type="checkbox" class="push-switch" data-push-pref="anomaly"></label>
+    <label class="push-row"><span><b>夜間靜音</b><small data-push-quiet-text>23:00–07:00 不打擾</small></span>
+      <input type="checkbox" class="push-switch" data-push-pref="quiet"></label>
+    <label class="push-row" data-push-line-row hidden><span><b>管理員：LINE 也同時發送</b><small>關掉可省 LINE 每月額度</small></span>
+      <input type="checkbox" class="push-switch" data-push-pref="lineToo"></label>
+    <div class="push-foot">
+      <button type="button" class="push-secondary" data-push-test>送一則測試通知</button>
+      <button type="button" class="push-link" data-push-disable>關閉這台裝置的通知</button>
+    </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=2" defer></script>
+<script src="/static/push-settings.js?v=3" defer></script>
 """
 
 
