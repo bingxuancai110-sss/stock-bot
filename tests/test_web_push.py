@@ -215,11 +215,42 @@ def test_only_admins_can_keep_line_alongside_app_push():
 
 def test_line_choice_is_admin_only_in_api_and_card():
     src = source()
-    assert "if not _same_origin_json_post() or not is_admin(uid):" in src
+    assert 'if "lineToo" in data and not is_admin(uid):' in src
     assert '"canChooseLine": admin' in src
-    assert "<label data-push-line-row hidden>" in src
+    assert 'class="push-row" data-push-line-row hidden' in src
     js = (ROOT_STATIC / "push-settings.js").read_text(encoding="utf-8")
     assert "show(card.querySelector('[data-push-line-row]'), !!cfg.canChooseLine)" in js
+
+
+def _quota_ns(app_only_ids, max_users=2):
+    ns = {"PUSH_MAX_USERS": max_users,
+          "_web_push_subscriptions": lambda uid: [1] if uid in app_only_ids else [],
+          "_web_push_line_too": lambda uid: False}
+    exec(_fn("_uses_app_push_only"), ns)
+    exec(_fn("_apply_line_push_quota"), ns)
+    return ns["_apply_line_push_quota"]
+
+
+def test_app_only_users_are_not_capped_by_line_quota():
+    quota = _quota_ns(app_only_ids={"A1", "A2", "A3", "A4"}, max_users=2)
+    targets, over = quota(["L1", "A1", "L2", "A2", "L3", "A3", "A4", "L4"])
+    assert targets == ["L1", "A1", "L2", "A2", "A3", "A4"]
+    assert over == 2
+
+
+def test_everyone_can_choose_app_notification_types():
+    src = source()
+    body = _fn("web_push_prefs")
+    assert "abort(403)" in body and 'columns = {"daily": "daily", "anomaly": "anomaly", "lineToo": "line_too"}' in body
+    # App 勾選的人會進每日與異常名單，但必須真的有推播訂閱。
+    assert "WHERE p.daily AND EXISTS (SELECT 1 FROM web_push_subscriptions" in _fn("get_notify_users")
+    assert "p.anomaly" in _fn("get_anomaly_notify_users")
+    assert "ADD COLUMN IF NOT EXISTS daily BOOLEAN" in src
+    # 第一次開啟推播時兩種通知預設打開。
+    assert "INSERT INTO web_push_prefs (user_id, daily, anomaly) VALUES (%s, TRUE, TRUE)" in _fn("web_push_subscribe")
+    # push_to_users 與排行榜結算都改用新的額度函式
+    assert "_apply_line_push_quota(users)" in _fn("push_to_users")
+    assert "targets[:PUSH_MAX_USERS]" not in src
 
 
 def test_push_tables_are_hidden_from_the_public_api():
