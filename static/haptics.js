@@ -22,7 +22,7 @@
   var NOTES = {
     off: '都不震動。',
     lite: '只有重要操作會震：交易送出、買進賣出、加入自選、通知開關。',
-    full: '重要操作，加上底部分頁、頁面裡的分頁標籤與切換按鈕。'
+    full: '所有按鈕、展開鈕、分頁與站內連結都會震。'
   };
 
   // 精簡：會改資料或送出的動作。
@@ -48,8 +48,16 @@
     '.chips-chart-tab',
     '#historyTabs button',
     '[data-allocation-select]',
-    '[data-allocation-reset]'
+    '[data-allocation-reset]',
+    // 其餘所有按鈕、展開鈕與站內連結（外部連結、下載、另開分頁除外）。
+    'button:not([disabled])',
+    'summary',
+    '[role="button"]',
+    'a[href]:not([target="_blank"]):not([download]):not([href^="http"]):not([href^="mailto:"]):not([href^="tel:"])'
   ].join(',');
+  // 這些地方不蓋開關：圖表上的拖曳與讀值、下拉更新、明確標示不要震的元素、SVG 內的圖形。
+  var SKIP = '.sb-ptr,.ui-chart-readout,[data-no-haptic],[data-haptic="none"],[data-v2-trend],svg';
+  function skipped(el) { return !!el.closest(SKIP) && !el.matches(ALWAYS); }
   // 模式選擇按鈕本身永遠會震，選的當下就能感覺差別。
   var ALWAYS = '[data-hx-mode]';
 
@@ -126,7 +134,7 @@
       if (!event.isTrusted || !event.target.closest) return;
       var current = mode();
       var el = event.target.closest(targets(current) + (current === 'off' ? '' : ',.push-switch-input,label.push-row'));
-      if (el && !el.disabled) {
+      if (el && !el.disabled && !skipped(el)) {
         try { navigator.vibrate(current === 'lite' ? 16 : 12); } catch (ignore) {}
       }
     }, true);
@@ -145,7 +153,7 @@
   }
 
   function cover(el) {
-    if (el.__hxCover || el.closest('.hx-cover')) return;
+    if (el.__hxCover || el.closest('.hx-cover') || skipped(el)) return;
     if (window.getComputedStyle(el).position === 'static') el.classList.add('hx-host');
     var sw = document.createElement('input');
     sw.type = 'checkbox';
@@ -169,13 +177,30 @@
     if (el) { el.__hxCover = null; el.classList.remove('hx-host'); }
   }
 
+  // 排行榜一頁就有上千個展開鈕：只在按鈕捲到畫面附近（或展開後看得到）時才蓋開關。
+  var watched = new WeakSet();
+  var nearby = window.IntersectionObserver ? new IntersectionObserver(function (entries) {
+    var selector = targets(mode());
+    entries.forEach(function (entry) {
+      if (!entry.isIntersecting) return;
+      nearby.unobserve(entry.target);
+      watched.delete(entry.target);
+      if (entry.target.isConnected && entry.target.matches(selector)) cover(entry.target);
+    });
+  }, { rootMargin: '300px 0px' }) : null;
+
   function scanIOS() {
     var current = mode(), selector = targets(current);
     // 換成較少震動的模式時，拿掉不再需要的開關。
     Array.prototype.forEach.call(document.querySelectorAll('input.hx-cover'), function (sw) {
-      if (!sw.parentNode || !sw.parentNode.matches(selector)) uncover(sw);
+      if (!sw.parentNode || !sw.parentNode.matches(selector) || skipped(sw.parentNode)) uncover(sw);
     });
-    Array.prototype.forEach.call(document.querySelectorAll(selector), cover);
+    Array.prototype.forEach.call(document.querySelectorAll(selector), function (el) {
+      if (el.__hxCover || watched.has(el) || el.closest('.hx-cover')) return;
+      if (!nearby) { cover(el); return; }
+      watched.add(el);
+      nearby.observe(el);
+    });
     // 通知卡片的開關本來就是 checkbox：變成原生開關（會震），關閉模式就還原。
     Array.prototype.forEach.call(document.querySelectorAll('.push-switch-input'), function (input) {
       if (current === 'off') { input.removeAttribute('switch'); input.classList.remove('hx-native'); }
