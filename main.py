@@ -2077,7 +2077,48 @@ DB_POOL_MIN = int(os.environ.get("DB_POOL_MIN", str(min(8, DB_POOL_MAX))))
 if DB_POOL_MAX < DB_POOL_MIN:
     raise RuntimeError("DB_POOL_MAX 不可小於 DB_POOL_MIN。")
 
-connection_pool = psycopg2.pool.ThreadedConnectionPool(
+class _ParallelConnectPool(psycopg2.pool.ThreadedConnectionPool):
+    """psycopg2 原版在 pool lock 裡建立新連線，同時要連線的請求只能一條一條等。
+    Render 日誌（12/18）：閒置連線遇到 bad record mac 被整批丟棄後，
+    首頁的並行查詢排成約 1.25 秒一階的樓梯，共享資料等了 10～14 秒。
+    這裡在 lock 內只預留名額，真正的 TCP／TLS 握手在 lock 外並行。"""
+
+    def __init__(self, *args, **kwargs):
+        self._connecting = 0
+        super().__init__(*args, **kwargs)
+
+    def getconn(self, key=None):
+        with self._lock:
+            if self.closed:
+                raise psycopg2.pool.PoolError("connection pool is closed")
+            if key is None:
+                key = self._getkey()
+            if key in self._used:
+                return self._used[key]
+            if self._pool:
+                self._used[key] = conn = self._pool.pop()
+                self._rused[id(conn)] = key
+                return conn
+            if len(self._used) + self._connecting >= self.maxconn:
+                raise psycopg2.pool.PoolError("connection pool exhausted")
+            self._connecting += 1
+        try:
+            conn = psycopg2.connect(*self._args, **self._kwargs)
+        except BaseException:
+            with self._lock:
+                self._connecting -= 1
+            raise
+        with self._lock:
+            self._connecting -= 1
+            if self.closed:
+                conn.close()
+                raise psycopg2.pool.PoolError("connection pool is closed")
+            self._used[key] = conn
+            self._rused[id(conn)] = key
+        return conn
+
+
+connection_pool = _ParallelConnectPool(
     DB_POOL_MIN, DB_POOL_MAX,
     database=_url.path[1:],
     user=_url.username,
