@@ -6,7 +6,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-BASE = "https://stock-bot-6xct.onrender.com"
+AUDIENCE_BASE = "https://stock-bot-6xct.onrender.com"
+# The OIDC audience stays the original URL (the server checks it); requests go to STOCKBOT_BASE_URL when set.
+BASE = (os.environ.get("STOCKBOT_BASE_URL") or AUDIENCE_BASE).rstrip("/")
 PATH = "/cron/taiex-reduction"
 _token = None
 _issued = 0
@@ -17,7 +19,7 @@ def token():
     if _token and time.monotonic() - _issued < 120:
         return _token
     url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
-    url += ("&" if "?" in url else "?") + "audience=" + quote(BASE + PATH, safe="")
+    url += ("&" if "?" in url else "?") + "audience=" + quote(AUDIENCE_BASE + PATH, safe="")
     req = Request(url, headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
     with urlopen(req, timeout=15) as response:
         _token = json.load(response)["value"]

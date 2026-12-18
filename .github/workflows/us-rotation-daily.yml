@@ -17,6 +17,10 @@ permissions:
 concurrency:
   group: us-rotation-daily-sync
   cancel-in-progress: false
+env:
+  # Set the repository variable STOCKBOT_BASE_URL to move these calls to another host.
+  STOCKBOT_BASE_URL: ${{ vars.STOCKBOT_BASE_URL || 'https://stock-bot-6xct.onrender.com' }}
+
 jobs:
   sync:
     runs-on: ubuntu-latest

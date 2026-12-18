@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from us_rotation.daily_sync import AUDIENCE, PATH, encode_closed_history
 from us_rotation.providers import fetch_market_histories
 
-BASE = "https://stock-bot-6xct.onrender.com"
+BASE = (os.environ.get("STOCKBOT_BASE_URL") or "https://stock-bot-6xct.onrender.com").rstrip("/")
 
 
 def identity_token():

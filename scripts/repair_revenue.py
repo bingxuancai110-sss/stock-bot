@@ -13,9 +13,10 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from revenue_parser import parse_html
 
-BASE = "https://stock-bot-6xct.onrender.com"
 PATH = "/cron/revenue-repair"
-AUDIENCE = BASE + PATH
+# The OIDC audience stays the original URL (the server checks it); requests go to STOCKBOT_BASE_URL when set.
+AUDIENCE = "https://stock-bot-6xct.onrender.com" + PATH
+BASE = (os.environ.get("STOCKBOT_BASE_URL") or "https://stock-bot-6xct.onrender.com").rstrip("/")
 
 
 def token():
