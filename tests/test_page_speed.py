@@ -443,3 +443,17 @@ def test_page_visits_prebuild_the_industry_map_in_the_background():
     assert "_warm_industry_map_in_background()" in hook
     route = src.split("def web_industry_map(uid):", 1)[1].split("\ndef ", 1)[0]
     assert "_industry_map_body(request.args)" in route
+
+
+def test_vectorized_market_metrics_match_period_metrics_exactly():
+    import industry_map_ui as ui
+    from industry_map import period_metrics
+    codes, days = _small_market(30)
+    matrix = ui._market_matrix(days)
+    for window in (1, 2, 5, 20, 30):
+        for stop in range(1, len(days) + 1):
+            for weight in ("equal", "cap"):
+                fast = ui._matrix_period_metrics(matrix, days, stop, window, weight)
+                slow = period_metrics(days[:stop], codes, window, weight)
+                assert fast == slow
+                assert all(repr(fast[c]) == repr(slow[c]) for c in fast)
