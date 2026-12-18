@@ -236,6 +236,24 @@ def read_nav(now):
     return result
 
 
+MIS_UNITS_DAYS = 5
+
+
+def remember_mis_units(old, nav, products):
+    """Keep the issued units MIS reported for each of the last few trading days.
+
+    Only the unit fields are kept (no time stamp), so the saved snapshot does not
+    change on every refresh.
+    """
+    kept = {code: dict(days) for code, days in (old or {}).items() if code in products}
+    for code, point in nav.items():
+        if code in products and point.get("units"):
+            kept.setdefault(code, {})[point["day"]] = {
+                key: point[key] for key in ("units", "units_source", "units_change") if key in point}
+    return {code: {day: days[day] for day in sorted(days)[-MIS_UNITS_DAYS:]}
+            for code, days in kept.items() if days}
+
+
 def save_points(history, items, limit):
     for code, item in items.items():
         points = {x["day"]: x for x in history.get(code, [])}
@@ -316,11 +334,15 @@ def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
     history = dict(old.get("history", {}))
     published_nav = {code: point for code, point in (old.get("published_nav") or {}).items() if code in products}
     nav_points = {(code, point["day"]): point for code, point in nav.items() if code in products}
+    mis_units = remember_mis_units(old.get("mis_units"), nav, products)
     official_nav = get_source(lambda: read_sitca_nav(now.date().isoformat(), products), {}, "公會正式淨值")
     official_codes = {code for code, _ in official_nav} | {code for code, point in published_nav.items() if point.get("source") == SITCA_NAV}
     nav_points = {key: point for key, point in nav_points.items() if key[0] not in official_codes or key in official_nav}
     for key, point in official_nav.items():
-        nav_points[key] = {**nav_points.get(key, {}), **point}
+        # Some issuers report the official NAV to SITCA only after MIS has moved on
+        # to the next trading day; pair it with the units MIS showed for that day.
+        units = mis_units.get(key[0], {}).get(key[1], {})
+        nav_points[key] = {**units, **nav_points.get(key, {}), **point}
     paired = {}
     for (code, day), values in sorted(nav_points.items()):
         previous = published_nav.get(code, {})
@@ -339,7 +361,7 @@ def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
                                 premium=(quote["close"] / values["nav"] - 1) * 100)
     save_points(history, paired, 90)
     result = {"products": products, "quotes": latest, "history": history, "published_nav": published_nav,
-              "close_day": close_day, "catalog_checked": catalog_checked}
+              "close_day": close_day, "catalog_checked": catalog_checked, "mis_units": mis_units}
     if products and result != old:
         saved = write_snapshot(KEY, result, data_date=close_day or now.date(),
                                source_meta=DASHBOARD_SOURCES)
@@ -410,6 +432,33 @@ def holdings_due(code):
                 and monotonic() - ISSUER_CACHE.get(code, -1e6) >= ISSUER_RETRY_SECONDS)
 
 
+def skipped_dated_days(code, name, day, known, limit=3):
+    """Fetch the trading days just before `day` that the daily fetch never saw.
+
+    Only issuers whose site can be asked for a given day. The shadow fund needs
+    two consecutive disclosures, so a skipped day (a missed run, or the day the
+    野村／安聯 reader moved to same-day holdings) would otherwise drop the ETF.
+    """
+    from etf_issuer_holdings import DATED_ISSUERS, fetch_dated_holdings, issuer_for
+
+    if not name or issuer_for(name) not in DATED_ISSUERS or len(known) < 2:
+        return []
+    earliest = min(known)
+    found = []
+    cursor = date.fromisoformat(day)
+    for _ in range(limit):
+        cursor -= timedelta(days=1)
+        while cursor.weekday() >= 5:
+            cursor -= timedelta(days=1)
+        wanted = cursor.isoformat()
+        if wanted in known or wanted < earliest:
+            break
+        item = get_source(lambda: fetch_dated_holdings(code, name, wanted), None, f"{code} 補抓 {wanted} 持股")
+        if item:
+            found.append(item)
+    return found
+
+
 def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, links=None, name="", target_day=None):
     from etf_issuer_holdings import PUBLIC_HOLDINGS, fetch_issuer, has_reader, issuer_for
 
@@ -449,7 +498,9 @@ def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, link
             revisions.append(previous)
         current = {**current, "obtained_at": now.isoformat()}
         updated[current["day"]] = current
-        saved = [updated[day] for day in sorted(updated)[-HOLDINGS_HISTORY_LIMIT:]]
+        for item in skipped_dated_days(code, name, current["day"], updated):
+            updated[item["day"]] = {**item, "obtained_at": now.isoformat()}
+        saved =[updated[day] for day in sorted(updated)[-HOLDINGS_HISTORY_LIMIT:]]
         if saved != old.get("history") and write_snapshot(
             key, {"history": saved, "revisions": revisions}, data_date=saved[-1]["day"],
             source_meta={"url": saved[-1]["source"]}

@@ -100,6 +100,19 @@ def dated_candidates(today, exact=False):
     return (d for back in range(1 if exact else 8) if (d := today - timedelta(days=back)).weekday() < 5)
 
 
+def basket_dates(today, exact=False):
+    """Dates to ask 野村／安聯 for when the holdings at `today`'s close are wanted.
+
+    Both sites file a basket under the trading day it applies to, and that basket
+    lists the holdings at the previous trading day's close (Date=12/18 gives the
+    12/17 holdings). The next day's basket is posted in the afternoon (野村 by
+    16:30), so ask for the next weekdays first; up to three of them covers a
+    one- or two-day holiday. Until it is posted, fall back to the older baskets.
+    """
+    ahead = [d for step in range(1, 6) if (d := today + timedelta(days=step)).weekday() < 5][:3]
+    return ahead if exact else ahead + list(dated_candidates(today))
+
+
 @lru_cache(maxsize=12)
 def directory(issuer, asof):
     if issuer == "群益":
@@ -127,7 +140,7 @@ def capital(code, name, today):
 
 def nomura(code, name, today, *, exact=False):
     api = NOMURA + "/API/ETFAPI/api/Fund/GetFundTradeInfo"
-    for day in dated_candidates(today, exact):
+    for day in basket_dates(today, exact):
         data = decode(request(api, payload={"Type": 1, "Keyword": "", "FundNo": code, "Date": day.isoformat()}))
         detail = data.get("Entries") or {}
         if detail.get("Stocks"):
@@ -222,7 +235,7 @@ def allianz(code, name, today, *, exact=False):
         fund = next((x["FundNo"] for x in funds if str(x.get("SecuritiesCode") or "").strip() == code), None)
         if not fund:
             return None
-        for day in dated_candidates(today, exact):
+        for day in basket_dates(today, exact):
             result = decode(request(api + "/Fund/GetFundTradeInfo", session=session, headers=headers,
                                     payload={"Type": 1, "FundNo": fund, "Keyword": "", "Date": day.isoformat()}))
             detail = result.get("Entries") or {}

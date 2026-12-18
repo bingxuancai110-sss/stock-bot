@@ -279,3 +279,44 @@ def test_mega_preserves_issuer_priority_and_uses_public_fallback(monkeypatch):
     assert issuer.fetch_issuer("00996A", name, day) is public
     assert issuer.holdings_source_label(public["source"]) == "公開持股彙整"
     assert issuer.has_reader("主動國泰動能高息")
+
+
+def test_late_official_nav_still_gets_the_units_mis_showed_that_day(monkeypatch):
+    """兆豐 reports NAV to SITCA only after MIS has moved to the next day (00996A had no units)."""
+    from datetime import datetime
+    import active_etf_tracker as tracker
+
+    day = "2026-12-17"
+    listings = {"00996A": {"market": "上市"}}
+    monkeypatch.setattr(tracker, "read_catalog", lambda today: dict(listings))
+    monkeypatch.setattr(tracker, "read_tpex_catalog", lambda today: {})
+    monkeypatch.setattr(tracker, "saved_market_quotes", lambda reader, market, basis:
+                        {"00996A": {"day": day, "close": 9.3}} if market == "twse" else {})
+    # 1st refresh (evening of the 17th): MIS shows the 17th's units; SITCA has nothing yet.
+    mis = {"00996A": {"day": day, "time": "16:28:32", "units": 487399000.0, "units_source": tracker.NAV,
+                      "units_change": 0.0, "nav": 9.12}}
+    monkeypatch.setattr(tracker, "read_nav", lambda now: mis)
+    monkeypatch.setattr(tracker, "read_sitca_nav", lambda today, products: {})
+    saved = {}
+    first = tracker.refresh_dashboard(datetime.fromisoformat(day), lambda key: saved.get(key),
+                                      lambda key, value, **kw: saved.update({key: {"payload": value}}) or True, day)
+    assert first["mis_units"]["00996A"][day]["units"] == 487399000.0
+    assert "time" not in first["mis_units"]["00996A"][day]  # no churn on every refresh
+    # 2nd refresh (next morning): MIS already moved on, SITCA now has the 17th.
+    monkeypatch.setattr(tracker, "read_nav", lambda now: {"00996A": {"day": "2026-12-18", "time": "09:01:00",
+                                                                     "units": 487400000.0, "units_source": tracker.NAV}})
+    monkeypatch.setattr(tracker, "read_sitca_nav", lambda today, products: {
+        ("00996A", day): {"day": day, "nav": 9.28, "source": tracker.SITCA_NAV}})
+    second = tracker.refresh_dashboard(datetime.fromisoformat("2026-12-18T09:05:00"), lambda key: saved.get(key),
+                                       lambda key, value, **kw: saved.update({key: {"payload": value}}) or True, day)
+    point = {p["day"]: p for p in second["history"]["00996A"]}[day]
+    assert point["nav"] == 9.28 and point["units"] == 487399000.0 and point["source"] == tracker.SITCA_NAV
+    assert sorted(second["mis_units"]["00996A"]) == [day, "2026-12-18"]
+
+
+def test_mis_units_keep_only_recent_days():
+    import active_etf_tracker as tracker
+    old = {"00996A": {f"2026-12-{d:02d}": {"units": d} for d in range(1, 10)}, "00000A": {"2026-12-01": {"units": 1}}}
+    kept = tracker.remember_mis_units(old, {}, {"00996A": {}})
+    assert list(kept) == ["00996A"] and len(kept["00996A"]) == tracker.MIS_UNITS_DAYS
+    assert max(kept["00996A"]) == "2026-12-09"

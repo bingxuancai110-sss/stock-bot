@@ -5288,6 +5288,8 @@ def web_login_required(view):
             "/web/leaderboard/history": ("排行榜歷史", "leaderboard", ["正在讀取歷史排名…", "正在整理賽季資料…"], False),
             "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股快照…", "正在整理走勢資料…"], False),
             "/web/industry-map": ("產業地圖", "industry_map", ["正在讀取產業收盤資料…", "正在計算族群強弱…", "正在完成產業地圖…"], False),
+            # 點手機推播會直接整頁開啟通知台；先回外殼，內容讀好再放進來。
+            "/web/notifications": ("通知台", "portfolio", ["正在讀取最近 14 天通知…", "正在整理分類…"], False),
         }
         # 選股工作台／screener 內有自己的特殊導覽與 redirect 邏輯，另外處理。
         shell_cfg = direct_shells.get(request.path)
