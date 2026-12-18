@@ -4486,7 +4486,7 @@ import secrets
 import hmac
 import hashlib
 from functools import wraps
-from flask import make_response, redirect, url_for
+from flask import make_response, redirect, send_from_directory, url_for
 
 WEB_SESSION_DAYS = 180  # 網頁登入權杖有效 180 天；有效使用期間會自動續期
 _WEB_SESSION_CACHE = {}
@@ -27425,6 +27425,19 @@ def workbench_route_css():
     return response
 
 
+# 主畫面 App 的 iPhone 啟動畫面：iOS 只認尺寸完全相符的直式圖（CSS 寬×高×倍率）。
+_IOS_SPLASH_SIZES = [
+    (440, 956, 3), (430, 932, 3), (402, 874, 3), (393, 852, 3), (428, 926, 3),
+    (390, 844, 3), (375, 812, 3), (414, 896, 2), (375, 667, 2),
+]
+IOS_SPLASH_LINKS = "\n".join(
+    f'<link rel="apple-touch-startup-image" href="/static/splash/splash-{w * r}x{h * r}.png" '
+    f'media="(device-width: {w}px) and (device-height: {h}px) and '
+    f'(-webkit-device-pixel-ratio: {r}) and (orientation: portrait)">'
+    for w, h, r in _IOS_SPLASH_SIZES
+)
+
+
 def render_page(title, body, nav_active=None, user_name=None):
     """所有網頁共用的外框。用字串組裝就好，這個規模不需要模板引擎。"""
     # 盤前是獨立頁面，不能因為底部沒有專屬分頁就誤亮「今日」。
@@ -27593,6 +27606,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <meta name="apple-mobile-web-app-title" content="台股 BOT">
 <link rel="manifest" href="/web/manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=2">
+{IOS_SPLASH_LINKS}
 <title>{title}｜台股 BOT</title>
 <style>@layer sbstyle;</style>
 <style>{BASE_CSS}</style>
@@ -29371,6 +29385,15 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   }} catch (authError) {{
     // localStorage 在部分私密 WebView 可能被禁止，仍由 cookie／網址 token 工作。
   }}
+
+  // 主畫面 App：Service Worker 提供離線頁並快取帶版本號的靜態檔；頁面資料不快取。
+  try {{
+    if ('serviceWorker' in navigator && window.isSecureContext) {{
+      window.addEventListener('load', function() {{
+        navigator.serviceWorker.register('/web/sw.js', {{scope: '/web/'}}).catch(function() {{}});
+      }});
+    }}
+  }} catch (swError) {{}}
 
   function prefersReducedMotion() {{
     try {{ return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }}
@@ -32627,17 +32650,81 @@ def line_install_tutorial_image():
 
 @app.route('/web/manifest.json')
 def web_pwa_manifest():
+    # iPhone 啟動畫面在 IOS_SPLASH_LINKS；Android 用這裡的 background_color 與圖示。
     return jsonify({
+        "id": "/web/portfolio",
         "name": "台股 BOT",
         "short_name": "台股 BOT",
+        "lang": "zh-Hant-TW",
         "start_url": "/web/portfolio",
         "scope": "/web/",
         "display": "standalone",
+        "orientation": "portrait",
         "background_color": "#F4F7FA",
         "theme_color": "#315E9B",
         "description": "台股投資、持股、盤前、選股與行事曆工具",
-        "icons": [{"src":"/web/app-icon.svg","sizes":"192x192","type":"image/svg+xml","purpose":"any maskable"}]
+        "categories": ["finance"],
+        "icons": [
+            {"src": "/static/app-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/static/app-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/static/app-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+            {"src": "/web/app-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+        ],
+        # 長按主畫面圖示的快捷入口（Android／桌面 Chrome 支援；iPhone 目前不顯示）。
+        "shortcuts": [
+            {"name": "持股", "short_name": "持股", "url": "/web/positions",
+             "icons": [{"src": "/static/app-icon-192.png", "sizes": "192x192", "type": "image/png"}]},
+            {"name": "選股工作台", "short_name": "選股", "url": "/web/workbench",
+             "icons": [{"src": "/static/app-icon-192.png", "sizes": "192x192", "type": "image/png"}]},
+            {"name": "主動式 ETF", "short_name": "主動ETF", "url": "/web/active-etf",
+             "icons": [{"src": "/static/app-icon-192.png", "sizes": "192x192", "type": "image/png"}]},
+        ],
     })
+
+
+@app.route('/web/sw.js')
+def web_service_worker():
+    """Service Worker 必須從 /web/ 底下提供，才能管理整個 /web/ 範圍。"""
+    resp = send_from_directory(app.static_folder, 'sw.js', max_age=0)
+    resp.headers['Content-Type'] = 'application/javascript; charset=utf-8'
+    resp.headers['Cache-Control'] = 'no-cache'
+    resp.headers['Service-Worker-Allowed'] = '/web/'
+    return resp
+
+
+WEB_OFFLINE_HTML = """<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#F4F7FA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11161D" media="(prefers-color-scheme: dark)">
+<title>目前離線｜台股 BOT</title>
+<style>
+:root{color-scheme:light dark;--bg:#F4F7FA;--card:#fff;--ink:#172B40;--soft:#5B6F84;--line:#DCE4EC;--brand:#315E9B}
+@media(prefers-color-scheme:dark){:root{--bg:#11161D;--card:#18202A;--ink:#E7EDF4;--soft:#9AAABB;--line:#2A3542;--brand:#6F9BD6}}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif}
+main{min-height:100%;display:flex;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 24px) 22px calc(env(safe-area-inset-bottom,0px) + 24px)}
+.card{width:100%;max-width:360px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px 22px;text-align:center}
+img{width:64px;height:64px;border-radius:15px}h1{font-size:21px;margin:16px 0 8px}p{margin:0 0 20px;color:var(--soft);line-height:1.7;font-size:14px}
+button{appearance:none;border:0;border-radius:12px;background:var(--brand);color:#fff;font-size:16px;font-weight:700;padding:12px 26px;min-width:160px}
+small{display:block;margin-top:14px;color:var(--soft);font-size:12px}
+</style></head><body><main><div class="card">
+<img src="/static/app-icon-192.png" alt="">
+<h1>目前沒有網路連線</h1>
+<p>持股與行情需要連線才能顯示。<br>網路恢復後會自動重新載入。</p>
+<button type="button" onclick="location.reload()">重新整理</button>
+<small id="offline-status">等待網路恢復…</small>
+</div></main>
+<script>
+window.addEventListener('online',function(){document.getElementById('offline-status').textContent='已恢復連線，正在重新載入…';location.reload();});
+</script></body></html>"""
+
+
+@app.route('/web/offline')
+def web_offline_page():
+    """Service Worker 安裝時快取這頁；不含任何使用者資料，所以可以快取。"""
+    resp = make_response(WEB_OFFLINE_HTML)
+    resp.headers['Content-Type'] = 'text/html; charset=utf-8'
+    return resp
 
 @app.route('/web/app-icon.svg')
 def web_pwa_icon():
