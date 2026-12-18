@@ -53,7 +53,7 @@ def test_mode_is_off_lite_or_full_and_defaults_to_full():
     assert "return MODES.indexOf(saved) >= 0 ? saved : 'full';" in JS
     assert "current === 'off' ? ALWAYS : (current === 'lite' ? LITE : FULL) + ',' + ALWAYS" in JS
     # 精簡只有會送出或改資料的按鈕；底部分頁只在完整模式
-    lite = JS[JS.index("var LITE"):JS.index("var FULL")]
+    lite = JS[JS.index("var LITE"):JS.index("var CURATED")]
     assert ".app-bottom-nav a" not in lite and "[data-p2-buy]" in lite
 
 
