@@ -149,7 +149,7 @@
     if (old.content) { old.content.classList.remove('ui-route-pending'); old.content.removeAttribute('aria-busy'); }
     each(document, '.ui-nav-pending', function (n) { n.classList.remove('ui-nav-pending'); n.removeAttribute('aria-busy'); });
     if (old.box && old.box.isConnected) old.box.remove();
-    document.dispatchEvent(new CustomEvent('stockbot:routecomplete'));
+    document.dispatchEvent(new CustomEvent('stockbot:routecomplete',{detail:{ok:ok}}));
     if (ok === false && old.content && old.content.isConnected) {
       var error = el('div', 'ui-feedback-route'); error.dataset.state = 'error'; error.setAttribute('role', 'alert');
       error.appendChild(el('p', '', message || '頁面未能載入，保留原本內容。請再次點選分頁重試。'));
