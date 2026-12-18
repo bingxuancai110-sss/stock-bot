@@ -1,21 +1,32 @@
-/* 觸覺回饋：點重要按鈕時手機輕震一下。
+/* 觸覺回饋：點按鈕時手機輕震一下，可在通知台選「關閉／精簡／完整」。
  *
  * iPhone：Safari 沒有 navigator.vibrate，用程式去切開關也不會震（實機測過）；
- * 只有「手指真的拨到」Safari 內建的 <input type="checkbox" switch> 才會有系統觸感。
- * 所以在每個目標按鈕上蓋一個幾乎透明的原生開關：手指點按鈕時其實拨到開關（手機震），
- * 再把這次點擊轉給底下的按鈕，按鈕照原本的功能運作。
+ * 只有「手指真的拨到」Safari 內建的 <input type="checkbox" switch> 才會有系統觸感，
+ * 而且只有一種強度。所以在每個目標按鈕上蓋一個幾乎透明的原生開關：手指點按鈕時
+ * 其實拨到開關（手機震），再把這次點擊轉給底下的按鈕，按鈕照原本的功能運作。
+ * 模式只決定「哪些按鈕要蓋開關」。
  *
- * Android：直接用 navigator.vibrate。其他裝置什麼都不做。
- * 頁面要加新的觸覺按鈕：在元素上加 data-haptic 即可。
+ * Android：直接用 navigator.vibrate，精簡比完整震得稍重一點（只剩重要操作）。
+ * 頁面要加新的觸覺按鈕：在元素上加 data-haptic（完整模式才震）。
+ *
+ * 模式存在這台裝置（localStorage），預設「完整」。
  */
 (function () {
   'use strict';
   if (window.__stockbotHaptics) return;
   window.__stockbotHaptics = true;
 
-  var TARGETS = [
-    '[data-haptic]',
-    '.app-bottom-nav a',
+  var KEY = 'stockbot-haptics';
+  var MODES = ['off', 'lite', 'full'];
+  var LABELS = { off: '關閉', lite: '精簡', full: '完整' };
+  var NOTES = {
+    off: '都不震動。',
+    lite: '只有重要操作會震：交易送出、買進賣出、加入自選、通知開關。',
+    full: '重要操作，加上底部分頁、頁面裡的分頁標籤與切換按鈕。'
+  };
+
+  // 精簡：會改資料或送出的動作。
+  var LITE = [
     '[data-push-enable]',
     '[data-push-test]',
     '.market-add-form button[type="submit"]',
@@ -24,34 +35,117 @@
     '[data-p2-sell]',
     'form[action^="/web/positions"] button[type="submit"]'
   ].join(',');
+  // 完整：再加上瀏覽時常點的分頁與切換。
+  var FULL = LITE + ',' + [
+    '[data-haptic]',
+    '.app-bottom-nav a',
+    '.app-notice-link',
+    '[role="tab"]',
+    '.tabs button',
+    '.wb-tabs button',
+    '.wb-asset-tabs button',
+    '.portfolio-trend-tab',
+    '.chips-chart-tab',
+    '#historyTabs button',
+    '[data-allocation-select]',
+    '[data-allocation-reset]'
+  ].join(',');
+  // 模式選擇按鈕本身永遠會震，選的當下就能感覺差別。
+  var ALWAYS = '[data-hx-mode]';
+
+  function mode() {
+    var saved = null;
+    try { saved = localStorage.getItem(KEY); } catch (ignore) {}
+    return MODES.indexOf(saved) >= 0 ? saved : 'full';
+  }
+  function targets(current) {
+    return current === 'off' ? ALWAYS : (current === 'lite' ? LITE : FULL) + ',' + ALWAYS;
+  }
 
   var ua = navigator.userAgent || '';
   var isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 
-  if (!isIOS) {
-    if (typeof navigator.vibrate !== 'function') return;
-    document.addEventListener('click', function (event) {
-      if (!event.isTrusted || !event.target.closest) return;
-      var el = event.target.closest(TARGETS + ',.push-switch-input,label.push-row');
-      if (el && !el.disabled) {
-        try { navigator.vibrate(12); } catch (e) {}
-      }
-    }, true);
-    return;
+  window.StockBotHaptics = {
+    mode: mode,
+    setMode: function (next) {
+      if (MODES.indexOf(next) < 0) return;
+      try { localStorage.setItem(KEY, next); } catch (ignore) {}
+      rescan();
+      document.dispatchEvent(new CustomEvent('stockbot:hapticsmode', { detail: { mode: next } }));
+    }
+  };
+
+  /* ---- 通知台的設定卡 --------------------------------------------------- */
+  var cardStyle = document.createElement('style');
+  cardStyle.textContent =
+    '.hx-card{margin:14px 0 0;padding:16px;border:1px solid var(--rule,#D9E3EC);border-radius:16px;background:var(--st-surface,#fff);color:var(--ink,#172B40)}' +
+    '.hx-card h3{margin:0 0 2px;font-size:15px;font-weight:750}' +
+    '.hx-card p{margin:0;font-size:12px;line-height:1.5;color:var(--ink-soft,#52697E)}' +
+    '.hx-seg{position:relative;display:grid;grid-template-columns:repeat(3,1fr);margin:12px 0 8px;padding:3px;border-radius:12px;background:rgb(120 140 160 / .14)}' +
+    '.hx-seg::before{content:"";position:absolute;top:3px;bottom:3px;left:3px;width:calc((100% - 6px) / 3);border-radius:9px;background:var(--st-surface,#fff);' +
+    'box-shadow:0 1px 3px rgb(20 40 60 / .16);transform:translateX(calc(var(--hx-i,2) * 100%));transition:transform .24s cubic-bezier(.3,1.25,.5,1)}' +
+    '.hx-seg button{position:relative;z-index:1;min-height:36px;border:0;background:none;font:inherit;font-size:14px;font-weight:650;color:var(--ink-soft,#52697E);border-radius:9px}' +
+    '.hx-seg button[aria-pressed="true"]{color:var(--ink,#172B40)}' +
+    ':root[data-ui-theme="night"] .hx-seg::before{background:#2a3a4c}' +
+    '@media (prefers-reduced-motion:reduce){.hx-seg::before{transition:none}}';
+  document.head.appendChild(cardStyle);
+
+  function paintCard(card) {
+    var current = mode();
+    card.querySelector('.hx-seg').style.setProperty('--hx-i', String(MODES.indexOf(current)));
+    Array.prototype.forEach.call(card.querySelectorAll('[data-hx-mode]'), function (button) {
+      button.setAttribute('aria-pressed', button.dataset.hxMode === current ? 'true' : 'false');
+    });
+    card.querySelector('[data-hx-note]').textContent = NOTES[current] +
+      (isIOS ? ' iPhone 只有一種震動強度。' : '');
   }
 
-  var style = document.createElement('style');
-  style.textContent =
-    '.hx-host{position:relative}' +
-    'input.hx-cover{position:absolute!important;left:0!important;top:0!important;right:auto!important;bottom:auto!important;' +
-    'width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:none!important;' +
-    'margin:0!important;padding:0!important;border:0!important;opacity:.02!important;z-index:3!important;' +
-    'cursor:pointer;-webkit-tap-highlight-color:transparent;box-shadow:none!important;transform:none!important}';
-  document.head.appendChild(style);
+  function ensureCard() {
+    var push = document.getElementById('push-settings-card');
+    if (!push || document.getElementById('haptics-settings-card')) return;
+    var card = document.createElement('section');
+    card.className = 'hx-card';
+    card.id = 'haptics-settings-card';
+    card.innerHTML = '<h3>觸覺回饋</h3><p>點按鈕時手機輕震一下。只影響這台裝置。</p>' +
+      '<div class="hx-seg" role="group" aria-label="觸覺回饋">' +
+      MODES.map(function (m) { return '<button type="button" data-hx-mode="' + m + '">' + LABELS[m] + '</button>'; }).join('') +
+      '</div><p data-hx-note aria-live="polite"></p>';
+    card.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-hx-mode]');
+      if (!button) return;
+      window.StockBotHaptics.setMode(button.dataset.hxMode);
+      paintCard(card);
+    });
+    push.parentNode.insertBefore(card, push.nextSibling);
+    paintCard(card);
+  }
+
+  /* ---- Android：navigator.vibrate ------------------------------------- */
+  if (!isIOS && typeof navigator.vibrate === 'function') {
+    document.addEventListener('click', function (event) {
+      if (!event.isTrusted || !event.target.closest) return;
+      var current = mode();
+      var el = event.target.closest(targets(current) + (current === 'off' ? '' : ',.push-switch-input,label.push-row'));
+      if (el && !el.disabled) {
+        try { navigator.vibrate(current === 'lite' ? 16 : 12); } catch (ignore) {}
+      }
+    }, true);
+  }
+
+  /* ---- iPhone：透明原生開關 --------------------------------------------- */
+  if (isIOS) {
+    var style = document.createElement('style');
+    style.textContent =
+      '.hx-host{position:relative}' +
+      'input.hx-cover{position:absolute!important;left:0!important;top:0!important;right:auto!important;bottom:auto!important;' +
+      'width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:none!important;' +
+      'margin:0!important;padding:0!important;border:0!important;opacity:.02!important;z-index:3!important;' +
+      'cursor:pointer;-webkit-tap-highlight-color:transparent;box-shadow:none!important;transform:none!important}';
+    document.head.appendChild(style);
+  }
 
   function cover(el) {
     if (el.__hxCover || el.closest('.hx-cover')) return;
-    el.__hxCover = true;
     if (window.getComputedStyle(el).position === 'static') el.classList.add('hx-host');
     var sw = document.createElement('input');
     sw.type = 'checkbox';
@@ -65,20 +159,27 @@
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') return;
       setTimeout(function () { el.click(); }, 0);
     });
+    el.__hxCover = sw;
     el.appendChild(sw);
   }
 
-  function scan(root) {
-    if (!root || !root.querySelectorAll) return;
-    Array.prototype.forEach.call(root.querySelectorAll(TARGETS), cover);
+  function uncover(sw) {
+    var el = sw.parentNode;
+    sw.remove();
+    if (el) { el.__hxCover = null; el.classList.remove('hx-host'); }
   }
 
-  // 通知卡片的開關本來就是 checkbox：直接變成原生開關，透明地蓋在畫出來的開關上。
-  function nativeSwitches(root) {
-    if (!root || !root.querySelectorAll) return;
-    Array.prototype.forEach.call(root.querySelectorAll('.push-switch-input:not([switch])'), function (input) {
-      input.setAttribute('switch', '');
-      input.classList.add('hx-native');
+  function scanIOS() {
+    var current = mode(), selector = targets(current);
+    // 換成較少震動的模式時，拿掉不再需要的開關。
+    Array.prototype.forEach.call(document.querySelectorAll('input.hx-cover'), function (sw) {
+      if (!sw.parentNode || !sw.parentNode.matches(selector)) uncover(sw);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(selector), cover);
+    // 通知卡片的開關本來就是 checkbox：變成原生開關（會震），關閉模式就還原。
+    Array.prototype.forEach.call(document.querySelectorAll('.push-switch-input'), function (input) {
+      if (current === 'off') { input.removeAttribute('switch'); input.classList.remove('hx-native'); }
+      else if (!input.hasAttribute('switch')) { input.setAttribute('switch', ''); input.classList.add('hx-native'); }
     });
   }
 
@@ -88,15 +189,15 @@
     pending = true;
     (window.requestAnimationFrame || setTimeout)(function () {
       pending = false;
-      scan(document);
-      nativeSwitches(document);
+      ensureCard();
+      if (isIOS) scanIOS();
     });
   }
 
   function start() {
     rescan();
     // 頁面切換是原地換內容（不整頁重載），新出現的按鈕也要蓋上開關。
-    new MutationObserver(rescan).observe(document.body, {childList: true, subtree: true});
+    new MutationObserver(rescan).observe(document.body, { childList: true, subtree: true });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

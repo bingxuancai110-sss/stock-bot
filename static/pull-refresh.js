@@ -131,6 +131,7 @@
   // native switch (see static/haptics.js), so there the dial's pop is the cue.
   function buzz(pattern) {
     if (typeof navigator.vibrate !== 'function') return;
+    if (window.StockBotHaptics && window.StockBotHaptics.mode() === 'off') return;
     try { navigator.vibrate(pattern); } catch (ignore) {}
   }
 
