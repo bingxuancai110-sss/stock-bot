@@ -22,7 +22,7 @@ import threading
 from market_quotes import quote_freshness, prefer_quote
 from taiex_reduction import ReductionAlerts, push_text as push_reduction_text, render_admin as render_reduction_admin
 from taiex_line_cards import admin_action as taiex_line_admin_action
-from product_landing import render_product_landing
+from welcome_pages import render_about_page, render_welcome_page
 from leaderboard_view import render_member_holdings, render_strategy_details
 import math
 import struct
@@ -1793,7 +1793,7 @@ ETF_PRODUCT_METADATA = {
 @app.route("/about", methods=["GET"])
 def public_product_landing():
     """Public shareable product introduction; contains no user-specific data."""
-    response = make_response(render_product_landing())
+    response = make_response(render_about_page())
     response.headers["Content-Type"] = "text/html; charset=utf-8"
     response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=600"
     response.headers["X-Robots-Tag"] = "index, follow"
@@ -27306,131 +27306,6 @@ def render_page(title, body, nav_active=None, user_name=None):
     late_page_css = ""
     if title == "設定":
         late_page_css += "\n/* Keep the shared page transition; only neutralize duplicate headers on mobile. */\n.app-header{animation:none!important;transform:none!important;opacity:1!important;}\n.app-header + .app-header{display:none!important;}\n"
-    if title == "登入台股 BOT":
-        late_page_css = r'''
-/* v11: 登入入口——紙感、植物線條與編輯式排版；不顯示登入後導覽。 */
-body.auth-entry-page{background:#F4EFE4!important;color:#27382F!important;background-image:radial-gradient(ellipse at 12% 4%,rgba(173,124,86,.13),transparent 34%),radial-gradient(ellipse at 92% 32%,rgba(93,117,82,.12),transparent 33%),linear-gradient(145deg,#F7F3EA,#EEE9DC)!important;}
-body.auth-entry-page .wrap{width:min(calc(100% - 26px),1000px)!important;max-width:1000px!important;margin:0 auto!important;padding:16px 0 28px!important;box-sizing:border-box!important;}
-body.auth-entry-page .app-header,body.auth-entry-page .top-nav,body.auth-entry-page .app-bottom-nav,body.auth-entry-page .app-account-link{display:none!important;}
-body.auth-entry-page #app-page-content{padding:0!important;margin:0!important;}
-body.auth-entry-page #app-page-content .auth-landing{max-width:950px!important;margin:0 auto!important;padding:4px 2px 20px!important;color:#27382F!important;font-family:system-ui,-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif!important;}
-body.auth-entry-page #app-page-content .auth-masthead{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;padding:3px 4px 14px!important;border-bottom:1px solid #D4C9B7!important;color:#405446!important;font-size:10px!important;font-weight:900!important;letter-spacing:.15em!important;}
-body.auth-entry-page #app-page-content .auth-masthead-note{font-family:Georgia,"Noto Serif TC","Songti TC",serif!important;font-size:12px!important;letter-spacing:.04em!important;color:#777766!important;}
-body.auth-entry-page #app-page-content .auth-hero{position:relative!important;isolation:isolate!important;overflow:hidden!important;margin:17px 0 14px!important;padding:clamp(25px,5vw,48px)!important;border:1px solid #CFC1AA!important;border-radius:7px 38px 7px 38px!important;background:radial-gradient(ellipse at 94% 4%,rgba(140,157,112,.19),transparent 28%),linear-gradient(138deg,#FFFCF5 0%,#F2E8D8 61%,#E6E6D6 100%)!important;box-shadow:0 16px 34px rgba(70,62,44,.09)!important;color:#26372D!important;}
-body.auth-entry-page #app-page-content .auth-hero:before{content:""!important;position:absolute!important;z-index:-1!important;right:-55px!important;top:-105px!important;width:260px!important;height:260px!important;border:1px solid rgba(90,116,82,.30)!important;border-radius:46% 54% 51% 49%!important;transform:rotate(24deg)!important;box-shadow:0 0 0 15px rgba(90,116,82,.045),0 0 0 36px rgba(90,116,82,.028),0 0 0 60px rgba(169,103,78,.018)!important;}
-body.auth-entry-page #app-page-content .auth-hero:after{content:none!important;display:none!important}
-body.auth-entry-page #app-page-content .auth-brand{display:flex!important;align-items:center!important;gap:9px!important;color:#68785D!important;font-size:10px!important;font-weight:900!important;letter-spacing:.19em!important;text-transform:uppercase!important;}
-body.auth-entry-page #app-page-content .auth-brand:before{content:""!important;display:block!important;width:25px!important;border-top:1px solid #A9674E!important;}
-body.auth-entry-page #app-page-content .auth-hero h1{position:relative!important;max-width:680px!important;margin:21px 0 14px!important;color:#28382E!important;font-family:"Noto Serif TC","Songti TC","PMingLiU",serif!important;font-size:clamp(31px,6.4vw,53px)!important;font-weight:850!important;line-height:1.35!important;letter-spacing:.015em!important;}
-body.auth-entry-page #app-page-content .auth-hero h1 em{font-style:normal!important;color:#9D6047!important;}
-body.auth-entry-page #app-page-content .auth-hero p{position:relative!important;max-width:630px!important;margin:0!important;color:#435646!important;font-size:14px!important;line-height:1.95!important;font-weight:650!important;}
-body.auth-entry-page #app-page-content .auth-hero-caption{position:relative!important;display:flex!important;align-items:center!important;gap:10px!important;margin-top:23px!important;color:#707663!important;font-family:Georgia,"Noto Serif TC",serif!important;font-size:12px!important;letter-spacing:.04em!important;}
-body.auth-entry-page #app-page-content .auth-content{display:grid!important;grid-template-columns:minmax(0,1.02fr) minmax(0,.98fr)!important;gap:14px!important;align-items:stretch!important;}
-body.auth-entry-page #app-page-content .auth-panel{min-width:0!important;padding:clamp(17px,3vw,25px)!important;border:1px solid #D6D0C3!important;border-radius:22px 6px 22px 6px!important;background:rgba(255,253,248,.96)!important;box-shadow:0 8px 22px rgba(64,61,46,.055)!important;color:#2A3A30!important;}
-body.auth-entry-page #app-page-content .auth-panel-label{display:flex!important;align-items:center!important;gap:8px!important;margin-bottom:12px!important;color:#985D46!important;font-size:10px!important;font-weight:900!important;letter-spacing:.16em!important;}
-body.auth-entry-page #app-page-content .auth-panel-label:after{content:""!important;height:1px!important;flex:1!important;background:#E3D8C7!important;}
-body.auth-entry-page #app-page-content .auth-panel h2{margin:0 0 8px!important;color:#29372F!important;font-family:"Noto Serif TC","Songti TC","PMingLiU",serif!important;font-size:clamp(21px,3.8vw,26px)!important;line-height:1.45!important;font-weight:850!important;}
-body.auth-entry-page #app-page-content .auth-muted{margin:0!important;color:#4F6152!important;font-size:13px!important;line-height:1.85!important;font-weight:650!important;}
-body.auth-entry-page #app-page-content .auth-choice{display:flex!important;align-items:flex-start!important;gap:11px!important;margin-top:15px!important;padding:13px!important;border:1px solid #D9DCCE!important;border-radius:5px 15px 5px 15px!important;background:#F7F6EF!important;}
-body.auth-entry-page #app-page-content .auth-choice-icon{display:grid!important;place-items:center!important;flex:0 0 38px!important;width:38px!important;height:38px!important;border-radius:50%!important;background:#E7E9DD!important;color:#4D654B!important;font-size:19px!important;}
-body.auth-entry-page #app-page-content .auth-choice-title{margin:1px 0 4px!important;color:#28392E!important;font-size:14px!important;line-height:1.5!important;font-weight:900!important;}
-body.auth-entry-page #app-page-content .auth-choice-desc{margin:0!important;color:#4E6051!important;font-size:12px!important;line-height:1.75!important;font-weight:650!important;}
-body.auth-entry-page #app-page-content .auth-btn{display:flex!important;align-items:center!important;justify-content:center!important;gap:9px!important;min-height:49px!important;width:100%!important;box-sizing:border-box!important;margin-top:8px!important;padding:13px!important;text-decoration:none!important;text-align:center!important;border-radius:999px!important;font-size:14px!important;font-weight:900!important;transition:transform .15s ease,box-shadow .15s ease!important;}
-body.auth-entry-page #app-page-content .auth-btn-primary{color:#FFFDF7!important;background:#3E5B45!important;border:1px solid #3E5B45!important;box-shadow:0 7px 16px rgba(62,91,69,.16)!important;}
-body.auth-entry-page #app-page-content .auth-btn-secondary{color:#354F3A!important;background:#FFFEFA!important;border:1px solid #9EAF98!important;}
-body.auth-entry-page #app-page-content .auth-policy{margin:14px 4px 0!important;color:#596957!important;text-align:center!important;font-size:11px!important;line-height:1.85!important;}
-body.auth-entry-page #app-page-content .auth-feature-grid{display:grid!important;grid-template-columns:1fr 1fr!important;gap:9px!important;margin-top:16px!important;}
-body.auth-entry-page #app-page-content .auth-feature{min-width:0!important;padding:13px!important;border:1px solid #DFDACE!important;border-radius:5px 15px 5px 15px!important;background:#FCFAF5!important;}
-body.auth-entry-page #app-page-content .auth-feature b{display:block!important;margin-bottom:5px!important;color:#334A38!important;font-family:"Noto Serif TC","Songti TC",serif!important;font-size:13px!important;font-weight:900!important;}
-body.auth-entry-page #app-page-content .auth-feature span{display:block!important;color:#4D604F!important;font-size:11px!important;line-height:1.75!important;font-weight:650!important;}
-body.auth-entry-page #app-page-content .auth-install{display:flex!important;align-items:flex-start!important;gap:11px!important;margin-top:13px!important;padding:14px!important;border:1px solid #D2DCCB!important;border-left:3px solid #768767!important;border-radius:4px 13px 4px 13px!important;background:#EEF1E7!important;}
-body.auth-entry-page #app-page-content .auth-install b{display:block!important;margin-bottom:4px!important;color:#324A38!important;font-size:13px!important;font-weight:900!important;}
-body.auth-entry-page #app-page-content .auth-install p{margin:0!important;color:#4C604E!important;font-size:12px!important;line-height:1.8!important;font-weight:650!important;}
-body.auth-entry-page #app-page-content .auth-editorial-footer{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;margin:17px 2px 0!important;padding-top:12px!important;border-top:1px solid #D8CFBE!important;color:#626D5D!important;font-family:Georgia,"Noto Serif TC",serif!important;font-size:11px!important;line-height:1.75!important;}
-body.auth-entry-page #app-page-content .auth-editorial-footer strong{color:#596E50!important;}
-@media(max-width:700px){body.auth-entry-page .wrap{width:calc(100% - 22px)!important;padding-top:10px!important}body.auth-entry-page #app-page-content .auth-masthead{padding-bottom:11px!important;font-size:9px!important}body.auth-entry-page #app-page-content .auth-masthead-note{font-size:10px!important}body.auth-entry-page #app-page-content .auth-hero{margin:12px 0;padding:24px 19px 25px!important;border-radius:5px 24px 5px 24px!important}body.auth-entry-page #app-page-content .auth-hero h1{font-size:clamp(29px,7.7vw,41px)!important;margin-top:18px!important}body.auth-entry-page #app-page-content .auth-hero p{font-size:13px!important}body.auth-entry-page #app-page-content .auth-content{grid-template-columns:1fr!important;gap:12px!important}body.auth-entry-page #app-page-content .auth-panel{padding:18px!important}body.auth-entry-page #app-page-content .auth-editorial-footer{flex-wrap:wrap!important}}
-@media(max-width:360px){body.auth-entry-page #app-page-content .auth-masthead-note{display:none!important}body.auth-entry-page #app-page-content .auth-feature-grid{gap:7px!important}body.auth-entry-page #app-page-content .auth-feature{padding:10px!important}}
-/* v12: 少一點裝飾、多一點可讀性；移除突兀的彩色裝飾圖示。 */
-body.auth-entry-page{background:#F4F1E9!important;background-image:none!important;color:#29372F!important;}
-body.auth-entry-page #app-page-content .auth-hero{margin:14px 0!important;padding:clamp(23px,4.5vw,40px)!important;border:1px solid #D8D1C4!important;border-radius:10px!important;background:#F9F7F1!important;box-shadow:none!important;}
-body.auth-entry-page #app-page-content .auth-hero:before,body.auth-entry-page #app-page-content .auth-hero:after{content:none!important;display:none!important}
-body.auth-entry-page #app-page-content .auth-hero h1{margin-top:18px!important;font-weight:760!important;letter-spacing:0!important;line-height:1.42!important;}
-body.auth-entry-page #app-page-content .auth-hero p{max-width:570px!important;font-weight:500!important;line-height:1.9!important;color:#4F5B50!important;}
-body.auth-entry-page #app-page-content .auth-panel{border-radius:9px!important;background:#FFFEFA!important;box-shadow:none!important;border-color:#DDD7CB!important;}
-body.auth-entry-page #app-page-content .auth-choice{border-radius:7px!important;background:#F8F7F2!important;border-color:#E1DDD3!important;}
-body.auth-entry-page #app-page-content .auth-choice-icon{border-radius:7px!important;background:#EBECE4!important;color:#485B49!important;}
-body.auth-entry-page #app-page-content .auth-btn{border-radius:8px!important;box-shadow:none!important;}
-body.auth-entry-page #app-page-content .auth-btn-primary{background:#405744!important;border-color:#405744!important;}
-body.auth-entry-page #app-page-content .auth-btn-secondary{border-color:#C9CFC2!important;background:#fffefa!important;}
-body.auth-entry-page #app-page-content .auth-feature{border-radius:7px!important;background:#FAF9F4!important;}
-body.auth-entry-page #app-page-content .auth-feature-icon{margin-bottom:9px!important;padding-bottom:5px!important;border-bottom:1px solid #E5DED1!important;color:#9C6A51!important;font-family:Georgia,serif!important;font-size:11px!important;letter-spacing:.12em!important;font-weight:700!important;}
-body.auth-entry-page #app-page-content .auth-install{border-radius:7px!important;border-left-width:2px!important;background:#F4F4ED!important;}
-body.auth-entry-page #app-page-content .auth-install-icon{font-size:17px!important;color:#64745D!important;}
-body.auth-entry-page #app-page-content .auth-editorial-footer{font-family:system-ui,-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif!important;}
-@media(max-width:700px){body.auth-entry-page #app-page-content .auth-hero{padding:23px 19px!important;border-radius:9px!important}body.auth-entry-page #app-page-content .auth-panel{padding:17px!important}}
-'''
-    elif title == "今日" and ("welcome-editorial" in body or "data-empty-home-version" in body):
-        late_page_css = r'''
-/* v11: 無持股首頁的文藝式新手卡。此 CSS 在全站樣式之後載入，保證顏色不被覆蓋。 */
-body #app-page-content .welcome-editorial{position:relative!important;isolation:isolate!important;max-width:780px!important;margin:18px auto 30px!important;padding:clamp(22px,5vw,34px)!important;overflow:hidden!important;border:1px solid #D2C4AC!important;border-radius:7px 34px 7px 34px!important;background:radial-gradient(ellipse at 91% 7%,rgba(168,112,79,.11),transparent 28%),radial-gradient(ellipse at 0% 100%,rgba(111,132,91,.12),transparent 32%),linear-gradient(145deg,#FFFCF6 0%,#F4EBDD 60%,#EAE8D9 100%)!important;box-shadow:0 14px 32px rgba(64,60,43,.085)!important;color:#28382F!important;}
-body #app-page-content .welcome-editorial:before{content:""!important;position:absolute!important;z-index:-1!important;right:-42px!important;top:-74px!important;width:220px!important;height:220px!important;border:1px solid rgba(98,123,86,.28)!important;border-radius:47% 53% 46% 54%!important;transform:rotate(28deg)!important;box-shadow:0 0 0 14px rgba(103,125,92,.04),0 0 0 35px rgba(103,125,92,.028),0 0 0 58px rgba(169,103,78,.018)!important;}
-body #app-page-content .welcome-editorial:after{content:none!important;display:none!important}
-body #app-page-content .welcome-editorial-topline{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;position:relative!important;padding-bottom:13px!important;margin-bottom:21px!important;border-bottom:1px solid #DCD2C0!important;color:#65785C!important;font-size:10px!important;letter-spacing:.14em!important;font-weight:900!important;}
-body #app-page-content .welcome-editorial-topline span:last-child{font-family:Georgia,"Noto Serif TC",serif!important;letter-spacing:.04em!important;color:#985F46!important;font-weight:800!important;}
-body #app-page-content .welcome-editorial-kicker{display:flex!important;align-items:center!important;gap:8px!important;margin-bottom:11px!important;color:#955F47!important;font-size:10px!important;letter-spacing:.15em!important;font-weight:950!important;}
-body #app-page-content .welcome-editorial-kicker:before{content:""!important;width:23px!important;border-top:1px solid #A9674E!important;}
-body #app-page-content .welcome-editorial h2{position:relative!important;max-width:600px!important;margin:0 0 13px!important;color:#28382F!important;font-family:"Noto Serif TC","Songti TC","PMingLiU",serif!important;font-size:clamp(28px,5.8vw,39px)!important;line-height:1.42!important;font-weight:900!important;letter-spacing:.015em!important;}
-body #app-page-content .welcome-editorial h2 em{font-style:normal!important;color:#9C6047!important;}
-body #app-page-content .welcome-editorial-intro{position:relative!important;max-width:620px!important;margin:0 0 23px!important;padding-left:13px!important;border-left:2px solid #B77A5B!important;color:#394F40!important;font-size:13.5px!important;line-height:2!important;font-weight:700!important;}
-body #app-page-content .welcome-editorial-rule{display:flex!important;align-items:center!important;gap:10px!important;margin:0 0 13px!important;color:#626E5C!important;font-family:Georgia,"Noto Serif TC",serif!important;font-size:12px!important;font-weight:800!important;}
-body #app-page-content .welcome-editorial-rule:after{content:""!important;height:1px!important;flex:1!important;background:#DCD2C0!important;}
-body #app-page-content .welcome-editorial-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:11px!important;}
-body #app-page-content .welcome-editorial-action{display:flex!important;flex-direction:column!important;align-items:flex-start!important;gap:8px!important;min-width:0!important;min-height:160px!important;padding:16px 15px!important;border:1px solid #D3D6C8!important;border-radius:5px 17px 5px 17px!important;background:rgba(255,254,249,.90)!important;text-decoration:none!important;color:#293B30!important;transition:transform .15s,border-color .15s,background .15s!important;}
-body #app-page-content .welcome-editorial-action:hover{transform:translateY(-2px)!important;border-color:#8FA188!important;background:#FFFFFF!important;}
-body #app-page-content .welcome-editorial-icon{display:grid!important;place-items:center!important;width:36px!important;height:36px!important;border-radius:50%!important;background:#E7EBDD!important;color:#4E6948!important;font-size:20px!important;}
-body #app-page-content .welcome-editorial-action strong{font-family:"Noto Serif TC","Songti TC",serif!important;font-size:15px!important;line-height:1.5!important;font-weight:950!important;color:#293B30!important;}
-body #app-page-content .welcome-editorial-action small{color:#415746!important;font-size:12px!important;line-height:1.8!important;font-weight:700!important;}
-body #app-page-content .welcome-editorial-cta{margin-top:auto!important;padding-top:5px!important;color:#92583F!important;font-size:12px!important;font-weight:950!important;}
-body #app-page-content .welcome-editorial-install{display:flex!important;align-items:center!important;gap:12px!important;margin-top:12px!important;padding:14px!important;border:1px solid #CCD7C6!important;border-left:3px solid #78896A!important;border-radius:5px 15px 5px 15px!important;background:#EAF0E4!important;text-decoration:none!important;color:#2E4735!important;}
-body #app-page-content .welcome-editorial-install-icon{flex:0 0 auto!important;font-size:23px!important;color:#5E7655!important;}
-body #app-page-content .welcome-editorial-install-copy{flex:1!important;min-width:0!important;display:flex!important;flex-direction:column!important;gap:4px!important;}
-body #app-page-content .welcome-editorial-install-copy strong{font-size:13px!important;line-height:1.55!important;font-weight:950!important;color:#2F4735!important;}
-body #app-page-content .welcome-editorial-install-copy small{color:#405942!important;font-size:11.5px!important;line-height:1.8!important;font-weight:700!important;}
-body #app-page-content .welcome-editorial-install-cta{flex:0 0 auto!important;color:#8F553D!important;font-size:12px!important;font-weight:950!important;white-space:nowrap!important;}
-body #app-page-content .welcome-editorial-guide{margin-top:12px!important;border:1px solid #D8D4C7!important;border-radius:6px 14px 6px 14px!important;background:rgba(255,254,249,.86)!important;overflow:hidden!important;}
-body #app-page-content .welcome-editorial-guide summary{padding:14px!important;cursor:pointer!important;color:#334D3A!important;font-size:12.5px!important;font-weight:950!important;list-style:none!important;}
-body #app-page-content .welcome-editorial-guide summary:after{content:"＋"!important;float:right!important;color:#985F46!important;}
-body #app-page-content .welcome-editorial-guide[open] summary:after{content:"－"!important;}
-body #app-page-content .welcome-editorial-guide-body{padding:0 14px 12px!important;color:#3E5543!important;font-size:12px!important;line-height:1.9!important;font-weight:650!important;}
-body #app-page-content .welcome-editorial-guide-body p{margin:8px 0!important;}
-body #app-page-content .welcome-editorial-guide-body b{color:#2D4534!important;font-weight:950!important;}
-body #app-page-content .welcome-editorial-footnote{margin:15px 1px 0!important;padding-top:12px!important;border-top:1px solid #DCD2C0!important;color:#435744!important;font-size:11.5px!important;line-height:1.85!important;font-weight:700!important;}
-@media(max-width:520px){body #app-page-content .welcome-editorial{margin:13px auto 23px!important;padding:21px 16px 20px!important;border-radius:5px 24px 5px 24px!important}body #app-page-content .welcome-editorial-topline{font-size:9px!important;margin-bottom:18px!important}body #app-page-content .welcome-editorial h2{font-size:29px!important}body #app-page-content .welcome-editorial-intro{font-size:13px!important;margin-bottom:19px!important}body #app-page-content .welcome-editorial-actions{grid-template-columns:1fr!important;gap:9px!important}body #app-page-content .welcome-editorial-action{min-height:0!important;padding:14px!important;display:grid!important;grid-template-columns:35px minmax(0,1fr)!important;column-gap:10px!important;row-gap:4px!important}body #app-page-content .welcome-editorial-icon{grid-row:1/4!important}body #app-page-content .welcome-editorial-action strong,body #app-page-content .welcome-editorial-action small,body #app-page-content .welcome-editorial-cta{grid-column:2!important}body #app-page-content .welcome-editorial-cta{margin-top:1px!important}body #app-page-content .welcome-editorial-install{align-items:flex-start!important;gap:9px!important;padding:12px 11px!important}body #app-page-content .welcome-editorial-install-cta{font-size:11px!important;white-space:normal!important}body #app-page-content .welcome-editorial:after{content:none!important;display:none!important}}
-/* v12: 收掉生成感較重的幾何裝飾、漸層和浮起陰影，保留紙感與清楚的閱讀層次。 */
-body #app-page-content .welcome-editorial{isolation:auto!important;max-width:780px!important;margin:16px auto 26px!important;padding:clamp(21px,4.5vw,32px)!important;border:1px solid #D9D1C4!important;border-radius:10px!important;background:#F9F7F1!important;box-shadow:none!important;color:#29372F!important;}
-body #app-page-content .welcome-editorial:before,body #app-page-content .welcome-editorial:after{content:none!important;display:none!important}
-body #app-page-content .welcome-editorial-topline{padding-bottom:11px!important;margin-bottom:20px!important;color:#77796C!important;letter-spacing:.08em!important;font-weight:750!important;}
-body #app-page-content .welcome-editorial-topline span:last-child{color:#8E6A55!important;font-family:system-ui,-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif!important;font-weight:700!important;}
-body #app-page-content .welcome-editorial-kicker{color:#8C684F!important;font-weight:750!important;letter-spacing:.09em!important;}
-body #app-page-content .welcome-editorial h2{font-size:clamp(27px,5.1vw,36px)!important;font-weight:750!important;line-height:1.5!important;letter-spacing:0!important;}
-body #app-page-content .welcome-editorial-intro{padding-left:0!important;border-left:0!important;color:#4D5A4E!important;font-weight:500!important;line-height:1.9!important;}
-body #app-page-content .welcome-editorial-rule{color:#666B60!important;font-family:system-ui,-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif!important;font-size:12px!important;font-weight:700!important;}
-body #app-page-content .welcome-editorial-action{border:1px solid #DED9CF!important;border-radius:8px!important;background:#FFFEFA!important;box-shadow:none!important;transition:border-color .15s,background .15s!important;}
-body #app-page-content .welcome-editorial-action:hover{transform:none!important;border-color:#AEB7A5!important;background:#FFFFFF!important;}
-body #app-page-content .welcome-editorial-icon{display:block!important;width:auto!important;height:auto!important;padding:0 0 5px!important;border-radius:0!important;border-bottom:1px solid #E6DED2!important;background:transparent!important;color:#9A6A52!important;font-size:11px!important;letter-spacing:.14em!important;font-weight:750!important;}
-body #app-page-content .welcome-editorial-action strong{font-weight:800!important;letter-spacing:0!important;}
-body #app-page-content .welcome-editorial-action small{font-weight:500!important;color:#596257!important;line-height:1.8!important;}
-body #app-page-content .welcome-editorial-cta{font-weight:750!important;}
-body #app-page-content .welcome-editorial-install{border:1px solid #DCDDD1!important;border-left:2px solid #7C896F!important;border-radius:8px!important;background:#F4F4ED!important;}
-body #app-page-content .welcome-editorial-install-icon{font-size:17px!important;color:#66765E!important;}
-body #app-page-content .welcome-editorial-install-copy strong{font-weight:800!important;}
-body #app-page-content .welcome-editorial-install-copy small{color:#596257!important;font-weight:500!important;}
-body #app-page-content .welcome-editorial-guide{border-radius:8px!important;background:#FFFEFA!important;}
-body #app-page-content .welcome-editorial-guide summary{font-weight:750!important;}
-body #app-page-content .welcome-editorial-guide-body{font-weight:500!important;}
-body #app-page-content .welcome-editorial-footnote{color:#5B6256!important;font-weight:500!important;}
-@media(max-width:520px){body #app-page-content .welcome-editorial{padding:20px 16px!important;border-radius:9px!important}body #app-page-content .welcome-editorial h2{font-size:28px!important}body #app-page-content .welcome-editorial-icon{grid-row:1/4!important;width:auto!important;height:auto!important}body #app-page-content .welcome-editorial-actions{gap:8px!important}body #app-page-content .welcome-editorial-action{border-radius:7px!important}}
-'''
     elif title == "排行榜" and "rank-situation" in body:
         late_page_css = r'''
 /* v11: 排行榜閱讀性最後覆寫——深色字、無透明度、明確空白狀態。 */
@@ -29036,6 +28911,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/position-allocation.js?v=20261204-2"></script>
 <script defer src="/static/fugle-live.js?v=20261126-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218">
+<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
+<script defer src="/static/onboarding-tour.js?v=tour-2"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -29608,7 +29485,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         (appContent && appContent.querySelector('.wb-short-active')) ||
         !appContent || appContent.querySelector('.daily-fast-sync,[data-fast-preview]') ||
         appContent.querySelector('#loading:not(.is-complete)') ||
-        (location.pathname === '/web/portfolio' && !appContent.querySelector('#hv2,.welcome-editorial')) ||
+        (location.pathname === '/web/portfolio' && !appContent.querySelector('#hv2,.welcome-editorial,.sb-quest')) ||
         (connection && (connection.saveData || /2g$/.test(connection.effectiveType || '')))) return;
     if (!pagePreloadCandidates().length) return;
     preloadTimer = window.setTimeout(function() {{
@@ -31141,92 +31018,8 @@ def _bind_google_identity(user_id, identity):
 @app.route("/auth/choose")
 def auth_google_choose():
     '''未登入入口：提供清楚的 Google 註冊與登入，成功後再進入新手教學。'''
-    body = r'''<style>
-.auth-entry-page{background:#F3EEE3!important;color:#29372F!important;background-image:radial-gradient(ellipse at 6% 0%,rgba(194,169,120,.14),transparent 34%),radial-gradient(ellipse at 100% 35%,rgba(91,116,91,.10),transparent 28%)!important}
-.auth-entry-page .wrap{width:min(calc(100% - 28px),1040px)!important;max-width:1040px!important;margin:0 auto!important;padding:22px 0 32px!important;box-sizing:border-box!important}
-.auth-entry-page .app-header,.auth-entry-page .top-nav,.auth-entry-page .app-bottom-nav,.auth-entry-page .app-account-link{display:none!important}
-.auth-entry-page #app-page-content{padding:0!important;margin:0!important}
-.auth-landing{max-width:960px;margin:0 auto;color:#29372F;font-family:system-ui,-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif}
-.auth-masthead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 3px 14px;border-bottom:1px solid #D8CFBE;color:#405447;font-size:11px;font-weight:900;letter-spacing:.17em}
-.auth-masthead-brand{display:flex;align-items:center;gap:9px}
-.auth-masthead-dot{width:9px;height:9px;border-radius:50%;background:#A9674E;box-shadow:0 0 0 4px rgba(169,103,78,.12)}
-.auth-masthead-note{font-family:Georgia,"Noto Serif TC","Songti TC",serif;letter-spacing:.04em;font-size:12px;font-weight:600;color:#7B7869}
-.auth-hero{position:relative;isolation:isolate;overflow:hidden;margin:18px 0 15px;padding:clamp(24px,5vw,44px);border:1px solid #D5C9B5;border-radius:5px 28px 5px 28px;background:linear-gradient(133deg,#FBF8F0 0%,#F1E7D6 68%,#E8E4D4 100%);box-shadow:0 10px 28px rgba(68,61,44,.075)}
-.auth-hero:before{content:"";position:absolute;z-index:-1;width:260px;height:260px;right:-85px;top:-100px;border:1px solid rgba(87,111,85,.26);border-radius:48% 52% 50% 50%;transform:rotate(28deg);box-shadow:0 0 0 16px rgba(87,111,85,.035),0 0 0 38px rgba(87,111,85,.025)}
-.auth-hero:after{content:none!important;display:none!important}
-.auth-brand{display:flex;align-items:center;gap:9px;color:#6C775F;font-size:10px;line-height:1.5;font-weight:900;letter-spacing:.2em;text-transform:uppercase}
-.auth-brand:before{content:"";width:24px;border-top:1px solid #A9674E}
-.auth-hero h1{position:relative;max-width:690px;margin:20px 0 13px;color:#29372F;font-family:"Noto Serif TC","Songti TC","PMingLiU",serif;font-size:clamp(30px,6.2vw,52px);font-weight:800;line-height:1.32;letter-spacing:.015em}
-.auth-hero h1 em{font-style:normal;color:#9E5E47}
-.auth-hero p{position:relative;max-width:600px;margin:0;color:#536354;font-size:14px;line-height:1.95;font-weight:600}
-.auth-hero-caption{position:relative;display:flex;align-items:center;gap:10px;margin-top:23px;color:#6D725F;font-family:Georgia,"Noto Serif TC",serif;font-size:12px;letter-spacing:.04em}
-.auth-hero-caption:before{content:"";width:34px;height:1px;background:#A9674E}
-.auth-content{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:15px;align-items:stretch}
-.auth-panel{min-width:0;border:1px solid #DCD5C8;border-radius:20px 5px 20px 5px;background:rgba(255,253,248,.94);padding:clamp(17px,3vw,25px);box-shadow:0 5px 18px rgba(66,61,47,.045)}
-.auth-panel-label{display:flex;align-items:center;gap:8px;margin-bottom:12px;color:#9E5E47;font-size:10px;font-weight:900;letter-spacing:.16em}
-.auth-panel-label:after{content:"";height:1px;flex:1;background:#E3D9C8}
-.auth-panel h2{margin:0 0 8px;color:#29372F;font-family:"Noto Serif TC","Songti TC","PMingLiU",serif;font-size:clamp(20px,3.8vw,25px);line-height:1.45;font-weight:800;letter-spacing:.01em}
-.auth-muted{margin:0;color:#596858;font-size:13px;line-height:1.85;font-weight:600}
-.auth-choice{display:flex;align-items:flex-start;gap:11px;margin-top:15px;padding:13px;border:1px solid #D8DCCF;border-radius:12px;background:#F7F7F0}
-.auth-choice-icon{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border-radius:50%;background:#E7E9DC;color:#51654D;font-size:19px}
-.auth-choice-main{min-width:0;flex:1}
-.auth-choice-title{margin:1px 0 4px;color:#29372F;font-size:14px;line-height:1.5;font-weight:900}
-.auth-choice-desc{margin:0;color:#5B6A5C;font-size:12px;line-height:1.7;font-weight:600}
-.auth-btn{display:flex;align-items:center;justify-content:center;gap:9px;min-height:48px;width:100%;box-sizing:border-box;margin-top:8px;padding:13px;text-decoration:none!important;text-align:center;border-radius:999px;font-size:14px;font-weight:850;transition:transform .15s ease,box-shadow .15s ease}
-.auth-btn:hover{transform:translateY(-1px)}
-.auth-btn-primary{color:#FFFDF7!important;background:#405D49;border:1px solid #405D49;box-shadow:0 5px 14px rgba(64,93,73,.16)}
-.auth-btn-secondary{color:#405D49!important;background:#FFFEFA;border:1px solid #9EAF99}
-.auth-g{font-family:Arial,sans-serif;font-size:18px;font-weight:900;color:#4285F4;background:conic-gradient(from -45deg,#4285f4 0 25%,#34a853 0 50%,#fbbc05 0 75%,#ea4335 0);background-clip:text;-webkit-background-clip:text;color:transparent}
-.auth-policy{margin:14px 4px 0;color:#777A6D;text-align:center;font-size:11px;line-height:1.8}
-.auth-feature-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:16px}
-.auth-feature{min-width:0;padding:13px;border:1px solid #E0DBD0;border-radius:5px 14px 5px 14px;background:#FCFAF4}
-.auth-feature-icon{display:block;margin-bottom:8px;font-size:20px}
-.auth-feature b{display:block;margin-bottom:5px;color:#344A39;font-family:"Noto Serif TC","Songti TC",serif;font-size:13px;font-weight:900}
-.auth-feature span{display:block;color:#586657;font-size:11px;line-height:1.7;font-weight:600}
-.auth-install{display:flex;align-items:flex-start;gap:11px;margin-top:13px;padding:14px;border:1px solid #D4DCCB;border-left:3px solid #788766;border-radius:4px 13px 4px 13px;background:#EEF1E7}
-.auth-install-icon{flex:0 0 auto;font-size:22px}
-.auth-install b{display:block;margin-bottom:4px;color:#344A39;font-size:13px;font-weight:900}
-.auth-install p{margin:0;color:#566654;font-size:12px;line-height:1.75;font-weight:600}
-.auth-editorial-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 2px 0;padding-top:12px;border-top:1px solid #D8CFBE;color:#76796D;font-family:Georgia,"Noto Serif TC",serif;font-size:11px;line-height:1.7}
-.auth-editorial-footer strong{color:#6C775F;font-weight:800}
-@media(max-width:700px){.auth-entry-page .wrap{width:calc(100% - 22px)!important;padding-top:12px!important}.auth-masthead{padding-bottom:11px;font-size:9px}.auth-masthead-note{font-size:10px}.auth-hero{margin:12px 0;padding:24px 20px 25px;border-radius:4px 22px 4px 22px}.auth-hero h1{font-size:clamp(29px,7.8vw,41px);margin-top:18px}.auth-hero p{font-size:13px}.auth-content{grid-template-columns:1fr;gap:12px}.auth-panel{padding:18px}.auth-editorial-footer{flex-wrap:wrap}}
-@media(max-width:360px){.auth-masthead-note{display:none}.auth-feature-grid{gap:7px}.auth-feature{padding:10px}.auth-feature span{font-size:10.5px}}
-</style>
-<main class="auth-landing" aria-label="台股 BOT 登入與註冊">
-  <div class="auth-masthead"><span class="auth-masthead-brand"><i class="auth-masthead-dot"></i> TAIWAN STOCK BOT</span><span class="auth-masthead-note">持股紀錄・市場研究</span></div>
-  <section class="auth-hero">
-    <div class="auth-brand">持股管理 · 選股工具 · 績效紀錄</div>
-    <h1>整理持股與市場線索，<br><em>慢慢建立自己的投資方法。</em></h1>
-    <p>集中查看持股、選股線索與投資紀錄。先從一個功能開始，熟悉之後再慢慢整理自己的研究流程。</p>
-    <div class="auth-hero-caption">持股、選股、交易紀錄，從一處開始。</div>
-  </section>
-  <div class="auth-content">
-    <section class="auth-panel auth-login-panel">
-      <div class="auth-panel-label">01 / 開始使用</div>
-      <h2>你的投資日誌，<br>從這裡開始。</h2>
-      <p class="auth-muted">第一次來，建立新的投資空間；已經使用過，請登入原有帳號。兩種流程分開處理，避免不小心建立重複帳號。</p>
-      <div class="auth-choice"><div class="auth-choice-icon">＋</div><div class="auth-choice-main"><div class="auth-choice-title">第一次使用？建立新帳號</div><p class="auth-choice-desc">以尚未註冊的 Google 帳號建立新的台股 BOT 帳號。</p></div></div>
-      <a class="auth-btn auth-btn-primary" href="/auth/google?mode=register"><span class="auth-g">G</span> 使用 Google 註冊</a>
-      <div class="auth-choice"><div class="auth-choice-icon">→</div><div class="auth-choice-main"><div class="auth-choice-title">已經有台股 BOT 帳號？</div><p class="auth-choice-desc">登入原本註冊的 Google 帳號，接續使用既有的投資資料。</p></div></div>
-      <a class="auth-btn auth-btn-secondary" href="/auth/google?mode=login"><span class="auth-g">G</span> 使用 Google 登入</a>
-      <p class="auth-policy">登入只會開啟既有帳號；註冊只會建立新帳號。系統不會只因 Email 相同就自動合併帳號。</p>
-    </section>
-    <section class="auth-panel auth-feature-panel">
-      <div class="auth-panel-label">02 / 工作台一覽</div>
-      <h2>登入後，從常用功能開始。</h2>
-      <p class="auth-muted">新增持股後即可查看組合，也可以直接進入選股工作台。沒有持股也能先熟悉各項工具。</p>
-      <div class="auth-feature-grid">
-        <div class="auth-feature"><span class="auth-feature-icon">01</span><b>投資組合</b><span>追蹤持股、市值、損益與配置變化。</span></div>
-        <div class="auth-feature"><span class="auth-feature-icon">02</span><b>選股工作台</b><span>探索選股工具、黑馬股與籌碼線索。</span></div>
-        <div class="auth-feature"><span class="auth-feature-icon">03</span><b>績效排行榜</b><span>比較不同期間的投資表現與報酬曲線。</span></div>
-        <div class="auth-feature"><span class="auth-feature-icon">04</span><b>手機網頁 App</b><span>加到主畫面，像一般 App 一樣快速開啟。</span></div>
-      </div>
-      <div class="auth-install"><span class="auth-install-icon">↗</span><div><b>不用到 App Store 下載</b><p>登入後可依照 iPhone 或 Android 教學，把網站加入手機主畫面，方便隨時回來查看。</p></div></div>
-    </section>
-  </div>
-  <footer class="auth-editorial-footer"><span><strong>TAIWAN STOCK BOT</strong> · 你的投資研究空間</span><span>投資資訊僅供研究參考，不構成買賣建議。</span></footer>
-</main>'''
-    response = make_response(render_page("登入台股 BOT", body))
+    body = render_welcome_page(logged_out=request.args.get("logged_out") == "1")
+    response = make_response(body)
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     response.headers["X-StockBot-UI-Version"] = UI_BUILD
@@ -31410,6 +31203,9 @@ def auth_google_callback():
 
     # OAuth 成功後設置同一個 cookie 名稱，以新帳號 session 取代舊瀏覽器 session。
     resp = make_response(redirect("/web/portfolio"))
+    if intent == "register":
+        # 新帳號第一次進站自動播放新手導覽（static/onboarding-tour.js 看完後會清掉）。
+        resp.set_cookie("sb_tour", "pending", max_age=30 * 86400, path="/", samesite="Lax", secure=True)
     resp.set_cookie("stockbot_token", token,
                     max_age=WEB_SESSION_DAYS * 86400,
                     path="/", httponly=True, samesite="Lax", secure=True)
@@ -44082,6 +43878,7 @@ def web_more(uid):
 
 <div class="more-group">
   <div class="more-group-title">說明</div>
+  <a class="more-item" href="/web/portfolio?tour=1" data-sb-tour-start="1"><span class="more-icon">✦</span><span><b>重看新手導覽</b><small>一分鐘認識各分頁怎麼用</small></span><strong>›</strong></a>
   <a class="more-item" href="/web/leaderboard/history"><span class="more-icon">▤</span><span><b>排行榜歷史</b><small>月榜與賽季</small></span><strong>›</strong></a>
   <a class="more-item" href="/web/leaderboard#rules"><span class="more-icon">?</span><span><b>排行榜規則</b></span><strong>›</strong></a>
   <a class="more-item" href="/web/portfolio#sources"><span class="more-icon">◎</span><span><b>資料來源與使用說明</b></span><strong>›</strong></a>
@@ -47851,7 +47648,7 @@ def web_portfolio(uid):
             str(request.args.get("trend_benchmark") or "1"),
             tuple(sorted((k, tuple(request.args.getlist(k))) for k in request.args.keys()
                          if k not in {"t", "fragment", "_nav", "refresh", "fast", "detail"})),
-            "empty-home-welcome-v13-quiet-editorial-firstload-performance-v1")
+            "empty-home-quest-v14-firstload-performance-v1")
         _home_fast_ttl = 600.0 if _is_taiwan_intraday_window() else 900.0
         _cached_home_fast_body = (None if request.args.get("detail") == "1" else
                                   _web_fragment_cache_get("portfolio-fast", _home_fast_fragment_key, _home_fast_ttl))
@@ -47893,77 +47690,20 @@ def web_portfolio(uid):
             auth_token=str(request.args.get("t") or ""))
         # 新手引導規則：只要目前沒有持股，就顯示歡迎／下一步引導。
         # 不依賴「第一次登入」旗標，因此新註冊帳號與既有但尚未新增持股的帳號都能看見。
-        body = r"""<style>
-/* v13: 空持股新手首頁。只保留紙白底、清楚排版與細邊框；不使用星號貼圖或幾何裝飾。 */
-.welcome-editorial{position:relative;max-width:760px;margin:16px auto 25px;padding:clamp(20px,4.2vw,30px);overflow:hidden;border:1px solid #DED8CD;border-radius:11px;background:#FBF9F4;box-shadow:none;color:#29372F}
-.welcome-editorial:before,.welcome-editorial:after{content:none!important;display:none!important}
-.welcome-editorial-topline{display:flex;align-items:center;justify-content:space-between;gap:12px;position:relative;padding-bottom:12px;margin-bottom:19px;border-bottom:1px solid #E5DED2;color:#727569;font-size:10px;letter-spacing:.09em;font-weight:750}
-.welcome-editorial-topline span:last-child{font-family:system-ui,-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif;letter-spacing:.04em;color:#8D6C58;font-weight:700}
-.welcome-editorial-kicker{display:flex;align-items:center;gap:9px;margin-bottom:10px;color:#8F684F;font-size:11px;letter-spacing:.07em;font-weight:750}
-.welcome-editorial-kicker:before{content:"";width:22px;border-top:1px solid #B58A70}
-.welcome-editorial h2{position:relative;max-width:590px;margin:0 0 12px;color:#29372F;font-family:"Noto Serif TC","Songti TC","PMingLiU",serif;font-size:clamp(26px,4.9vw,35px);line-height:1.5;font-weight:760;letter-spacing:0}
-.welcome-editorial h2 em{font-style:normal;color:#98654D}
-.welcome-editorial-intro{position:relative;max-width:620px;margin:0 0 23px;color:#4F5B50;font-size:13.5px;line-height:1.95;font-weight:500}
-.welcome-editorial-rule{display:flex;align-items:center;gap:10px;margin:0 0 12px;color:#676B60;font-size:12px;font-weight:700}
-.welcome-editorial-rule:after{content:"";height:1px;flex:1;background:#E5DED2}
-.welcome-editorial-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
-.welcome-editorial-action{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;min-height:148px;padding:16px;border:1px solid #E1DCD2;border-radius:8px;background:#FFFEFB;text-decoration:none!important;color:#303E33!important;transition:border-color .15s,background .15s}
-.welcome-editorial-action:hover{border-color:#B9BBAE;background:#FFFFFF}
-.welcome-editorial-icon{display:block;width:auto;height:auto;padding:0 0 6px;border-bottom:1px solid #E9E1D6;border-radius:0;background:transparent;color:#9B7058;font-size:10px;letter-spacing:.12em;font-weight:750}
-.welcome-editorial-action strong{font-family:"Noto Serif TC","Songti TC",serif;font-size:15px;line-height:1.5;font-weight:800;letter-spacing:0}
-.welcome-editorial-action small{color:#596257;font-size:12px;line-height:1.8;font-weight:500}
-.welcome-editorial-cta{margin-top:auto;padding-top:4px;color:#8F5B43;font-size:12px;font-weight:750}
-.welcome-editorial-install{display:flex;align-items:center;gap:12px;margin-top:12px;padding:13px 14px;border:1px solid #E0DDD2;border-radius:8px;background:#F5F4EE;text-decoration:none!important;color:#354337!important}
-.welcome-editorial-install-icon{flex:0 0 auto;font-size:17px;color:#697661}
-.welcome-editorial-install-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
-.welcome-editorial-install-copy strong{font-size:13px;line-height:1.55;font-weight:800}
-.welcome-editorial-install-copy small{color:#5A6358;font-size:11.5px;line-height:1.75;font-weight:500}
-.welcome-editorial-install-cta{flex:0 0 auto;color:#8F5B43;font-size:12px;font-weight:750;white-space:nowrap}
-.welcome-editorial-guide{margin-top:11px;border:1px solid #E0DDD2;border-radius:8px;background:#FFFEFB;overflow:hidden}
-.welcome-editorial-guide summary{padding:13px 14px;cursor:pointer;color:#3D4B3E;font-size:12.5px;font-weight:750;list-style:none}
-.welcome-editorial-guide summary::-webkit-details-marker{display:none}
-.welcome-editorial-guide summary:after{content:"＋";float:right;color:#98654D}
-.welcome-editorial-guide[open] summary:after{content:"－"}
-.welcome-editorial-guide-body{padding:0 14px 12px;color:#4D5B4E;font-size:12px;line-height:1.85}
-.welcome-editorial-guide-body p{margin:7px 0}
-.welcome-editorial-footnote{margin:15px 1px 0;padding-top:12px;border-top:1px solid #E5DED2;color:#62675C;font-size:11.5px;line-height:1.8;font-weight:500}
-@media(max-width:520px){.welcome-editorial{margin:13px auto 22px;padding:20px 15px;border-radius:9px}.welcome-editorial-topline{font-size:9px;margin-bottom:17px}.welcome-editorial h2{font-size:28px;line-height:1.5}.welcome-editorial-intro{font-size:13px;margin-bottom:19px}.welcome-editorial-actions{grid-template-columns:1fr;gap:8px}.welcome-editorial-action{min-height:0;padding:13px;display:grid;grid-template-columns:30px minmax(0,1fr);column-gap:10px;row-gap:4px}.welcome-editorial-icon{grid-row:1/4;align-self:start;padding-top:2px;border:0}.welcome-editorial-action strong,.welcome-editorial-action small,.welcome-editorial-cta{grid-column:2}.welcome-editorial-cta{margin-top:1px}.welcome-editorial-install{align-items:flex-start;gap:9px;padding:12px 11px}.welcome-editorial-install-cta{font-size:11px;white-space:normal}}
-</style>
-<section class="welcome-editorial" data-empty-home-version="v13-quiet-editorial" aria-label="新手開始使用">
-  <div class="welcome-editorial-topline"><span>TAIWAN STOCK BOT · 投資筆記</span><span>新手指南</span></div>
-  <div class="welcome-editorial-kicker">開始前，先選一條路</div>
-  <h2>先記下持股與想法，<br><em>再慢慢整理自己的方法。</em></h2>
-  <p class="welcome-editorial-intro">可以先新增持股，也可以先逛選股工具。把看中的標的、持有理由和市場變化整理好，之後回頭看，會更清楚自己當初為什麼做決定。</p>
-  <div class="welcome-editorial-rule">選擇你的下一步</div>
-  <div class="welcome-editorial-actions">
-    <a class="welcome-editorial-action" href="/web/positions" data-app-nav="1">
-      <span class="welcome-editorial-icon" aria-hidden="true">01</span>
-      <strong>建立投資組合</strong>
-      <small>記錄持有的股票、買進成本和股數，之後查看損益與配置。</small>
-      <span class="welcome-editorial-cta">新增第一筆持股 →</span>
-    </a>
-    <a class="welcome-editorial-action" href="/web/workbench" data-app-nav="1">
-      <span class="welcome-editorial-icon" aria-hidden="true">02</span>
-      <strong>先探索選股工具</strong>
-      <small>先逛選股工作台，看看黑馬股、籌碼與技術條件。</small>
-      <span class="welcome-editorial-cta">前往選股工作台 →</span>
-    </a>
+        body = r"""<section class="sb-quest" data-empty-home-version="v14-quest" aria-labelledby="sb-quest-title">
+  <div class="sb-quest-hero">
+    <p class="sb-quest-kicker">新手任務</p>
+    <h2 id="sb-quest-title">歡迎來到台股 BOT，<br>完成這 4 步就上手了</h2>
+    <div class="sb-quest-meter" aria-hidden="true"><i data-sb-quest-bar></i></div>
+    <p class="sb-quest-count"><b data-sb-quest-done>0</b> / 4 已完成</p>
   </div>
-  <a class="welcome-editorial-install" href="/web/install" data-app-nav="1">
-    <span class="welcome-editorial-install-icon" aria-hidden="true">↗</span>
-    <span class="welcome-editorial-install-copy"><strong>把台股 BOT 加到手機主畫面</strong><small>依照 iPhone 或 Android 教學加入主畫面，下次就能直接開啟。</small></span>
-    <span class="welcome-editorial-install-cta">教我安裝 →</span>
-  </a>
-  <details class="welcome-editorial-guide">
-    <summary>再看看這個工作台有哪些功能</summary>
-    <div class="welcome-editorial-guide-body">
-      <p><b>投資組合：</b>新增持股後追蹤市值、損益與權重變化。</p>
-      <p><b>選股工作台：</b>使用選股工具、黑馬股與籌碼資訊探索市場。</p>
-      <p><b>績效排行榜：</b>自願加入不同期間的績效比較；完整持股明細不會自動公開，實際顯示依你的排行榜設定而定。</p>
-      <p><b>LINE 通知：</b>網站登入與 LINE 推播是不同設定，請到「更多」確認通知設定。</p>
-    </div>
-  </details>
-  <p class="welcome-editorial-footnote">還沒有新增持股。你可以先熟悉工具，準備好再建立組合；新增的資料會保存在自己的帳號。</p>
+  <ol class="sb-quest-list">
+    <li data-sb-task="tour"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>看一遍新手導覽</b><small>1 分鐘認識今日、持股、選股、主動 ETF 在哪裡。</small></span><a class="sb-quest-go" href="/web/portfolio?tour=1" data-sb-tour-start="1">開始</a></li>
+    <li data-sb-task="position"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>新增第一筆持股</b><small>輸入股票、股數和成本，損益與配置就會自動整理。</small></span><a class="sb-quest-go is-main" href="/web/positions" data-app-nav="1">新增</a></li>
+    <li data-sb-task="screener"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>逛一次選股工作台</b><small>看看黑馬股、籌碼與技術條件，點任一檔看理由。</small></span><a class="sb-quest-go" href="/web/workbench" data-app-nav="1">前往</a></li>
+    <li data-sb-task="install"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>加到手機主畫面</b><small>像 App 一樣一點就開，不用到 App Store 下載。</small></span><a class="sb-quest-go" href="/web/install">教我</a></li>
+  </ol>
+  <p class="sb-quest-foot">還沒有持股也沒關係，可以先逛逛工具。資料只保存在你自己的帳號。</p>
 </section>"""
         if trend_html_empty:
             body += f"""
@@ -47981,7 +47721,7 @@ def web_portfolio(uid):
                          for p in positions)),
             str(request.args.get("trend_period") or "3m"),
             str(request.args.get("trend_benchmark") or "1"),
-             "empty-home-welcome-v13-quiet-editorial-firstload-performance-v1")
+             "empty-home-quest-v14-firstload-performance-v1")
         # 首頁已載入完整摘要；短時間內切回先用既有內容，避免重新抓六份共享資料。
         _home_cache_ttl = 600.0 if _is_taiwan_intraday_window() else 900.0
         _cached_home_body = _web_fragment_cache_get(

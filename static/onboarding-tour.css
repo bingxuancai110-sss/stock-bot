@@ -1,0 +1,136 @@
+/*
+ * 新手導覽外觀。顏色全部取自網站風格變數 --st-*（theme-styles.css），六種風格與深色都會跟著變。
+ * 導覽元素掛在 body 最外層，不在 #app-page-content 裡，不受各頁 layer 規則影響。
+ */
+.sb-tour{
+  --t-surface:var(--st-surface,#fff); --t-ink:var(--st-ink,#243647); --t-soft-ink:var(--st-ink-soft,#586B7D);
+  --t-faint:var(--st-ink-faint,#708092); --t-line:var(--st-line,#DCE3E9); --t-soft:var(--st-soft,#E9EEF2);
+  --t-accent:var(--st-accent,#244D68); --t-accent-soft:var(--st-accent-soft,#E3ECF2); --t-on-accent:var(--st-on-accent,#fff);
+  --t-hero:var(--st-hero,linear-gradient(132deg,#244D68,#356B86)); --t-hero-ink:var(--st-hero-ink,#fff);
+  --t-radius:var(--st-radius,16px); --t-radius-sm:var(--st-radius-sm,10px);
+  --t-font:var(--st-font,-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif);
+  --t-head-font:var(--st-head-font,var(--t-font));
+  position:fixed; inset:0; z-index:2147483000; font-family:var(--t-font); color:var(--t-ink);
+  opacity:0; transition:opacity .22s ease; -webkit-tap-highlight-color:transparent;
+}
+.sb-tour.is-in{opacity:1}
+.sb-tour.is-leaving{opacity:0}
+html.sb-tour-open,html.sb-tour-open body{overflow:hidden}
+.sb-tour *{box-sizing:border-box}
+.sb-tour-backdrop{position:absolute; inset:0; background:rgba(10,20,30,.52); backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px)}
+.sb-tour.is-spot .sb-tour-backdrop{background:transparent; backdrop-filter:none; -webkit-backdrop-filter:none}
+
+/* ── 歡迎視窗／完成卡 ── */
+.sb-tour-welcome{
+  position:absolute; left:50%; top:50%; width:min(420px,calc(100vw - 28px)); max-height:calc(100dvh - 32px); overflow:auto;
+  transform:translate(-50%,-50%); padding:18px 0 20px; border-radius:calc(var(--t-radius) + 8px);
+  background:var(--t-surface); border:1px solid var(--t-line);
+  box-shadow:0 24px 70px rgba(5,15,25,.32); animation:sbTourPop .32s cubic-bezier(.2,.9,.3,1.15) both;
+}
+.sb-tour-welcome.is-leaving{animation:sbTourOut .18s ease both}
+.sb-tour-x{position:absolute; right:36px; top:28px; z-index:2; width:32px!important; height:32px!important; min-height:0!important; padding:0!important; border:0!important; border-radius:50%!important;
+  background:rgba(255,255,255,.16)!important; color:var(--t-hero-ink)!important; font-size:20px; line-height:1; cursor:pointer}
+.sb-tour-x:hover{background:rgba(255,255,255,.28)!important}
+.sb-tour-slides{display:flex; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; overscroll-behavior-x:contain}
+.sb-tour-slides::-webkit-scrollbar{display:none}
+.sb-tour-slide{flex:0 0 100%; scroll-snap-align:center; padding:6px 26px 4px; text-align:center}
+.sb-tour-art{position:relative; display:grid; place-items:center; width:100%; height:150px; margin:0 0 18px;
+  border-radius:var(--t-radius); background:var(--t-hero); color:var(--t-hero-ink); overflow:hidden}
+.sb-tour-art svg{position:relative; z-index:1; width:58px; height:58px; padding:14px; border-radius:20px;
+  background:rgba(255,255,255,.16); box-shadow:inset 0 0 0 1px rgba(255,255,255,.28);
+  fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; box-sizing:content-box}
+.sb-tour-art i{position:absolute; border-radius:50%; border:1px solid rgba(255,255,255,.18)}
+.sb-tour-art i:nth-of-type(1){width:220px; height:220px; right:-60px; top:-90px}
+.sb-tour-art i:nth-of-type(2){width:140px; height:140px; left:-40px; bottom:-70px; background:rgba(255,255,255,.06)}
+.sb-tour-art i:nth-of-type(3){width:10px; height:10px; left:22%; top:26%; background:rgba(255,255,255,.55); border:0}
+.sb-tour-art.is-done svg{background:rgba(255,255,255,.22)}
+.sb-tour-kicker{margin:0 0 6px; color:var(--t-accent); font-size:12px; font-weight:800; letter-spacing:.14em}
+.sb-tour-welcome h2{margin:0 0 10px; color:var(--t-ink); font-family:var(--t-head-font); font-size:22px; line-height:1.4; font-weight:800}
+.sb-tour-text{margin:0 auto; max-width:320px; color:var(--t-soft-ink); font-size:14.5px; line-height:1.8}
+.sb-tour-dots{display:flex; justify-content:center; gap:6px; margin:18px 0 16px}
+.sb-tour-dots button{all:unset; display:block; box-sizing:border-box; width:8px!important; height:8px!important; min-width:0!important; min-height:0!important; padding:0!important; margin:0!important;
+  border:0!important; border-radius:99px!important; background:var(--t-line)!important; box-shadow:none!important; cursor:pointer; transition:width .2s,background .2s}
+.sb-tour-dots button.on{width:22px!important; background:var(--t-accent)!important}
+.sb-tour-actions{display:flex; gap:10px; padding:0 22px}
+.sb-tour-actions .sb-tour-btn{flex:1}
+.sb-tour-btn{display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:0 18px;
+  border-radius:999px; border:1px solid transparent; font:inherit; font-size:14.5px; font-weight:800; text-decoration:none!important;
+  cursor:pointer; transition:transform .12s ease,filter .12s ease,background .12s}
+.sb-tour-btn:active{transform:scale(.97)}
+.sb-tour-btn.is-primary{background:var(--t-accent); color:var(--t-on-accent)!important; box-shadow:0 6px 16px rgba(20,40,60,.18)}
+.sb-tour-btn.is-primary:hover{filter:brightness(1.08)}
+.sb-tour-btn.is-ghost{background:var(--t-soft); color:var(--t-ink)!important; border-color:var(--t-line)}
+.sb-tour-btn:focus-visible,.sb-tour-x:focus-visible,.sb-tour-skip:focus-visible,.sb-tour-later:focus-visible,.sb-tour-dots button:focus-visible{
+  outline:3px solid color-mix(in srgb,var(--t-accent) 45%,transparent); outline-offset:2px}
+.sb-tour-finish{padding:22px 24px 16px; text-align:center}
+.sb-tour-finish-links{display:grid; gap:9px; margin-top:20px}
+.sb-tour-later{margin-top:10px; border:0; background:none; color:var(--t-faint); font:inherit; font-size:13px; font-weight:700; cursor:pointer; padding:8px}
+
+/* ── 聚光燈 ── */
+.sb-tour-spot{position:fixed; border-radius:calc(var(--t-radius-sm) + 4px); pointer-events:none;
+  box-shadow:0 0 0 3px var(--t-accent),0 0 0 9px color-mix(in srgb,var(--t-accent) 25%,transparent);
+  transition:left .32s cubic-bezier(.3,.8,.3,1),top .32s cubic-bezier(.3,.8,.3,1),width .32s,height .32s,opacity .2s}
+.sb-tour-dim{position:fixed;inset:0;background:rgba(10,20,30,.6);transition:clip-path .32s cubic-bezier(.3,.8,.3,1)}
+.sb-tour-spot:after{content:""; position:absolute; inset:-3px; border-radius:inherit; border:2px solid var(--t-accent); animation:sbTourPulse 1.6s ease-out infinite}
+.sb-tour-bubble{position:fixed; padding:16px 16px 14px; border-radius:var(--t-radius); background:var(--t-surface);
+  border:1px solid var(--t-line); box-shadow:0 18px 48px rgba(5,15,25,.3);
+  transition:left .32s cubic-bezier(.3,.8,.3,1),top .32s cubic-bezier(.3,.8,.3,1)}
+.sb-tour-bubble.is-in{animation:sbTourRise .28s ease both}
+.sb-tour-bubble-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:6px}
+.sb-tour-count{padding:3px 9px; border-radius:99px; background:var(--t-accent-soft); color:var(--t-accent); font-size:12px; font-weight:800}
+.sb-tour-skip{border:0; background:none; color:var(--t-faint); font:inherit; font-size:13px; font-weight:700; padding:6px 4px; cursor:pointer}
+.sb-tour-bubble h3{margin:2px 0 6px; color:var(--t-ink); font-family:var(--t-head-font); font-size:19px; font-weight:800}
+.sb-tour-bubble p{margin:0; color:var(--t-soft-ink); font-size:14.5px; line-height:1.75}
+.sb-tour-bubble-foot{display:flex; align-items:center; gap:8px; margin-top:14px}
+.sb-tour-bubble-foot .sb-tour-btn{min-height:40px; padding:0 16px; font-size:14px}
+.sb-tour-progress{display:flex; gap:5px; margin-right:auto}
+.sb-tour-progress i{width:6px; height:6px; border-radius:99px; background:var(--t-line)}
+.sb-tour-progress i.past{background:color-mix(in srgb,var(--t-accent) 45%,var(--t-line))}
+.sb-tour-progress i.on{width:18px; background:var(--t-accent)}
+.sb-tour-arrow{position:absolute; left:var(--sb-tour-arrow-x,50%); width:14px; height:14px; margin-left:-7px;
+  background:var(--t-surface); border:1px solid var(--t-line); transform:rotate(45deg)}
+.sb-tour-bubble[data-side="top"] .sb-tour-arrow{bottom:-8px; border-top:0; border-left:0}
+.sb-tour-bubble[data-side="bottom"] .sb-tour-arrow{top:-8px; border-bottom:0; border-right:0}
+.sb-tour-bubble[data-side="none"] .sb-tour-arrow{display:none}
+
+@keyframes sbTourPop{from{opacity:0; transform:translate(-50%,-46%) scale(.96)}to{opacity:1; transform:translate(-50%,-50%) scale(1)}}
+@keyframes sbTourOut{to{opacity:0; transform:translate(-50%,-52%) scale(.98)}}
+@keyframes sbTourRise{from{opacity:0; transform:translateY(6px)}to{opacity:1; transform:none}}
+@keyframes sbTourPulse{from{opacity:.9; transform:scale(1)}to{opacity:0; transform:scale(1.18)}}
+@media (prefers-reduced-motion:reduce){
+  .sb-tour,.sb-tour *{animation:none!important; transition:none!important}
+}
+/* 方角風格（交易終端、財經報刊）保留方角個性 */
+:root:is([data-ui-theme="terminal"],[data-ui-theme="paper"]) .sb-tour :is(.sb-tour-welcome,.sb-tour-bubble,.sb-tour-art,.sb-tour-btn,.sb-tour-spot,.sb-tour-count){border-radius:2px}
+
+/* ── 首頁「新手任務」卡（沒有持股時顯示）──
+ * 放在 @layer sbstyle 並加 !important：這一層在頁面最前面宣告，能壓過今日頁 layer 與深色風格的寬泛覆寫。 */
+@layer sbstyle {
+html body #app-page-content .sb-quest{max-width:760px!important;margin:14px auto 26px!important;padding:0!important;overflow:hidden!important;
+  border:1px solid var(--st-line,#DCE3E9)!important;border-radius:calc(var(--st-radius,16px) + 4px)!important;background:var(--st-surface,#fff)!important;
+  box-shadow:var(--st-shadow,0 6px 18px rgba(23,43,64,.05))!important;color:var(--st-ink,#243647)!important}
+html body #app-page-content .sb-quest-hero{position:relative!important;padding:22px 22px 18px!important;background:var(--st-hero,linear-gradient(132deg,#244D68,#356B86))!important;color:var(--st-hero-ink,#fff)!important;overflow:hidden!important}
+html body #app-page-content .sb-quest-hero:after{content:""!important;position:absolute!important;right:-70px!important;top:-90px!important;width:230px!important;height:230px!important;border-radius:50%!important;background:radial-gradient(circle,rgba(255,255,255,.16),transparent 65%)!important;pointer-events:none!important}
+html body #app-page-content .sb-quest-kicker{margin:0 0 6px!important;font-size:12px!important;font-weight:800!important;letter-spacing:.14em!important;color:inherit!important;opacity:.8!important}
+html body #app-page-content .sb-quest h2{margin:0 0 14px!important;padding:0!important;border:0!important;font-size:clamp(20px,4.6vw,25px)!important;line-height:1.4!important;font-weight:800!important;color:inherit!important;-webkit-text-fill-color:currentColor!important;background:none!important}
+html body #app-page-content .sb-quest-meter{height:8px!important;border-radius:99px!important;background:rgba(255,255,255,.22)!important;overflow:hidden!important}
+html body #app-page-content .sb-quest-meter i{display:block!important;height:100%!important;width:0;border-radius:inherit!important;background:#8EE4BA!important;transition:width .5s cubic-bezier(.3,.8,.3,1)!important}
+html body #app-page-content .sb-quest-count{margin:8px 0 0!important;font-size:13px!important;font-weight:700!important;color:inherit!important;opacity:.9!important}
+html body #app-page-content .sb-quest-count b{font-size:16px!important;color:inherit!important}
+html body #app-page-content .sb-quest-list{margin:0!important;padding:6px 0!important;list-style:none!important}
+html body #app-page-content .sb-quest-list li{display:flex!important;align-items:center!important;gap:13px!important;margin:0!important;padding:13px 18px!important;border-top:1px solid var(--st-sep,#E8EDF1)!important;background:transparent!important}
+html body #app-page-content .sb-quest-list li:first-child{border-top:0!important}
+html body #app-page-content .sb-quest-dot{position:relative!important;flex:0 0 26px!important;width:26px!important;height:26px!important;border-radius:50%!important;border:2px solid var(--st-line,#DCE3E9)!important;background:var(--st-surface,#fff)!important}
+html body #app-page-content .sb-quest-list li.is-done .sb-quest-dot{border-color:var(--st-down,#0B8758)!important;background:var(--st-down,#0B8758)!important}
+html body #app-page-content .sb-quest-list li.is-done .sb-quest-dot:after{content:""!important;position:absolute!important;left:7px!important;top:3px!important;width:6px!important;height:11px!important;border:solid #fff!important;border-width:0 2.5px 2.5px 0!important;transform:rotate(45deg)!important}
+html body #app-page-content .sb-quest-copy{flex:1!important;min-width:0!important;display:block!important}
+html body #app-page-content .sb-quest-copy b{display:block!important;font-size:15.5px!important;font-weight:800!important;color:var(--st-ink,#243647)!important}
+html body #app-page-content .sb-quest-copy small{display:block!important;margin-top:2px!important;font-size:13px!important;line-height:1.6!important;color:var(--st-ink-soft,#586B7D)!important}
+html body #app-page-content .sb-quest-list li.is-done .sb-quest-copy b{color:var(--st-ink-faint,#708092)!important;text-decoration:line-through!important;text-decoration-color:var(--st-line,#DCE3E9)!important}
+html body #app-page-content#app-page-content .sb-quest .sb-quest-go{flex:0 0 auto!important;display:inline-flex!important;align-items:center!important;min-height:36px!important;padding:0 15px!important;border-radius:999px!important;
+  border:1px solid var(--st-line,#DCE3E9)!important;background:var(--st-soft,#E9EEF2)!important;color:var(--st-ink,#243647)!important;-webkit-text-fill-color:currentColor!important;font-size:13.5px!important;font-weight:800!important;text-decoration:none!important}
+html body #app-page-content#app-page-content .sb-quest .sb-quest-go.is-main{background:var(--st-accent,#244D68)!important;border-color:var(--st-accent,#244D68)!important;color:var(--st-on-accent,#fff)!important}
+html body #app-page-content#app-page-content .sb-quest li.is-done .sb-quest-go{background:transparent!important;border-color:transparent!important;color:var(--st-ink-faint,#708092)!important}
+html body #app-page-content .sb-quest-foot{margin:0!important;padding:12px 18px 16px!important;border-top:1px solid var(--st-sep,#E8EDF1)!important;font-size:12.5px!important;line-height:1.7!important;color:var(--st-ink-faint,#708092)!important}
+html[data-ui-theme="terminal"] body #app-page-content .sb-quest :is(.sb-quest-go,.sb-quest-dot){border-radius:2px!important}
+}
