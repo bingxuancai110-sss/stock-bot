@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=3" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=4" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 
@@ -58,7 +58,7 @@ def test_mode_is_off_lite_or_full_and_defaults_to_full():
 
 
 def test_switching_to_fewer_haptics_removes_the_covers():
-    assert "if (!sw.parentNode || !sw.parentNode.matches(selector)) uncover(sw);" in JS
+    assert "if (!sw.parentNode || !sw.parentNode.matches(selector) || skipped(sw.parentNode)) uncover(sw);" in JS
     assert "if (current === 'off') { input.removeAttribute('switch');" in JS
 
 
@@ -73,3 +73,18 @@ def test_other_vibrations_follow_the_mode():
     assert "var hapticMode = window.StockBotHaptics ? window.StockBotHaptics.mode() : 'full';" in src
     pull = (ROOT / "static" / "pull-refresh.js").read_text(encoding="utf-8")
     assert "window.StockBotHaptics.mode() === 'off'" in pull
+
+
+def test_full_mode_covers_every_button_but_not_charts_or_the_pull_indicator():
+    for selector in ("'button:not([disabled])'", "'summary'", "'[role=\"button\"]'",
+                     ":not([href^=\"http\"])", ":not([target=\"_blank\"])"):
+        assert selector in JS
+    assert "var SKIP = '.sb-ptr,.ui-chart-readout,[data-no-haptic],[data-haptic=\"none\"],[data-v2-trend],svg';" in JS
+    assert "|| skipped(el)) return;" in JS
+    assert "!el.disabled && !skipped(el)" in JS
+
+
+def test_ios_covers_buttons_lazily_as_they_come_near_the_screen():
+    assert "new IntersectionObserver(" in JS
+    assert "rootMargin: '300px 0px'" in JS
+    assert "nearby.observe(el);" in JS
