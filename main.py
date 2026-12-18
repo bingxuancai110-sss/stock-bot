@@ -2070,6 +2070,7 @@ class _TimedConnection(psycopg2.extensions.connection):
 
 
 DB_POOL_MAX = int(os.environ.get("DB_POOL_MAX", "10"))
+DB_POOL_FULL_WAIT_SECONDS = 8.0
 # Render 日誌顯示同時使用 7-8 條連線時，尚未預熱的連線會在 pool lock 內依序建立，
 # 造成約 1.3 秒一階的排隊。預設預熱 8 條，避免一般頁面切換再臨時建立連線；
 # 如需控制 Supabase 連線上限，可透過 DB_POOL_MIN 環境變數覆寫。
@@ -2177,16 +2178,24 @@ def get_db_connection():
     這是目前要確認首頁 6~10 秒波動是否來自 connection pool 的關鍵。
     """
     purged = False
-    for _attempt in range(3):
-        checkout_started = time.monotonic()
+    # 連線池滿時排隊等別人歸還（最多 8 秒），不要 0.3 秒就放棄讓頁面少一塊資料。
+    full_deadline = time.monotonic() + DB_POOL_FULL_WAIT_SECONDS
+    full_logged = False
+    _attempt = 0
+    checkout_started = time.monotonic()
+    while _attempt < 3:
         try:
             conn = connection_pool.getconn()
         except pool.PoolError as e:
-            print(f"⚠️ DB 連線池暫滿（第 {_attempt + 1}/3 次）：{e}")
-            if _attempt < 2:
-                time.sleep(0.1 * (_attempt + 1))
+            if "exhausted" in str(e) and time.monotonic() < full_deadline:
+                if not full_logged:
+                    print(f"⚠️ DB 連線池暫滿，排隊等候：{e}", flush=True)
+                    full_logged = True
+                time.sleep(0.1)
                 continue
+            print(f"⚠️ DB 連線池暫滿，等候 {DB_POOL_FULL_WAIT_SECONDS:.0f} 秒仍無空位：{e}", flush=True)
             raise
+        _attempt += 1
         try:
             if conn.closed:
                 with _DB_CONN_LOCK:
@@ -2229,8 +2238,8 @@ def get_db_connection():
             if not purged:
                 purged = True
                 _discard_idle_db_connections()
-            if _attempt < 2:
-                time.sleep(0.1 * (_attempt + 1))
+            if _attempt < 3:
+                time.sleep(0.1 * _attempt)
     raise RuntimeError("無法取得資料庫連線")
 
 

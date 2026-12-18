@@ -83,7 +83,7 @@ def _namespace(connection_pool):
         threading=threading, _DB_CONN_LOCK=threading.Lock(), _DB_CONN_CHECKOUT={},
         _DB_CONN_LAST_RETURN={}, _DB_POOL_STARTED_AT=time.monotonic() - 3600,
         _DB_CONN_IDLE_PROBE_SECONDS=30, DB_DIAG_ENABLED=False, DB_DIAG_CONN_WARN_MS=100,
-        DB_POOL_MAX=10, _db_diag_context=lambda: ("-", "-"),
+        DB_POOL_MAX=10, DB_POOL_FULL_WAIT_SECONDS=8.0, _db_diag_context=lambda: ("-", "-"),
         _SHADOW_DB_RETRY_DELAY_SECONDS=5, taiwan_now=lambda: "2026-12-18T19:30:20",
     )
     module = _functions("_discard_idle_db_connections", "get_db_connection",
