@@ -1,0 +1,81 @@
+/* 切頁骨架畫面：點分頁後立刻出現「那一頁形狀」的閃光骨架，資料到了再換成真內容。
+ * 只負責外觀；顏色跟著「網站風格」的變數走，夜間風格也正確。 */
+#app-page-content.sbk-on > :not(.sbk) { display: none !important; }
+html body#stockbot-app #app-page-content.sbk-on { opacity: 1 !important; }
+body.sbk-showing #page-nav-progress-card { display: none !important; }
+
+.sbk {
+  --sbk-surface: var(--st-surface, #fff);
+  --sbk-soft: var(--st-soft, #E9EEF2);
+  --sbk-line: var(--st-line, #DCE3E9);
+  --sbk-ink: var(--st-ink-faint, #708092);
+  --sbk-r: var(--st-radius, 16px);
+  --sbk-shine: rgba(255, 255, 255, .62);
+  display: grid; gap: 12px; padding: 2px 0 28px;
+}
+:root[data-ui-theme="night"] .sbk, :root[data-ui-theme="terminal"] .sbk { --sbk-shine: rgba(255, 255, 255, .07); }
+
+.sbk-hint {
+  justify-self: center; display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  color: var(--sbk-ink); background: var(--sbk-surface); border: 1px solid var(--sbk-line);
+  animation: sbk-in .2s ease-out both;
+}
+.sbk-spin {
+  width: 12px; height: 12px; border-radius: 50%; flex: none;
+  border: 2px solid var(--sbk-line); border-top-color: var(--st-accent, #356B86);
+  animation: sbk-spin .7s linear infinite;
+}
+.sbk-body { display: grid; gap: 12px; }
+.sbk-body > * { animation: sbk-in .26s cubic-bezier(.2, .75, .25, 1) both; }
+.sbk-body > :nth-child(2) { animation-delay: .04s; }
+.sbk-body > :nth-child(3) { animation-delay: .08s; }
+.sbk-body > :nth-child(4) { animation-delay: .12s; }
+.sbk-body > :nth-child(5) { animation-delay: .16s; }
+.sbk-body > :nth-child(n+6) { animation-delay: .2s; }
+
+.sbk-card {
+  background: var(--sbk-surface); border: 1px solid var(--sbk-line); border-radius: var(--sbk-r);
+  padding: 14px; display: grid; gap: 9px;
+  box-shadow: var(--st-shadow, 0 1px 2px rgba(23, 43, 64, .04), 0 6px 18px rgba(23, 43, 64, .05));
+}
+.sbk-hero { background: var(--st-hero, linear-gradient(132deg, #244D68 0%, #356B86 100%)); border: 0; min-height: 124px; gap: 11px; }
+.sbk-hero .sbk-b { background: rgba(255, 255, 255, .2); }
+.sbk-hero .sbk-b::after { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .28), transparent); }
+
+.sbk-b { display: block; height: 12px; border-radius: 7px; background: var(--sbk-soft); position: relative; overflow: hidden; }
+.sbk-b::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--sbk-shine), transparent);
+  animation: sbk-sweep 1.3s ease-in-out infinite;
+}
+.sbk-title { height: 16px; }
+.sbk-num { height: 28px; width: 52%; border-radius: 9px; }
+.sbk-dot { width: 36px; height: 36px; border-radius: 50%; flex: none; }
+.sbk-sq { width: 36px; height: 36px; border-radius: 11px; flex: none; }
+.sbk-row { display: flex; align-items: center; gap: 12px; }
+.sbk-col { display: grid; gap: 8px; flex: 1; min-width: 0; }
+.sbk-end { justify-items: end; flex: .55; }
+.sbk-split { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.sbk-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sbk-three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.sbk-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.sbk-tiles .sbk-card { justify-items: center; padding: 12px 6px; }
+.sbk-chips { display: flex; gap: 8px; overflow: hidden; }
+.sbk-chip { height: 32px; width: 74px; border-radius: 999px; flex: none; }
+.sbk-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sbk-seg .sbk-b { height: 40px; border-radius: 12px; }
+.sbk-search { height: 44px; border-radius: 14px; }
+.sbk-heat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.sbk-heat .sbk-b { height: 66px; border-radius: 10px; }
+.sbk-list { display: grid; gap: 0; padding: 4px 14px; }
+.sbk-list > .sbk-row { padding: 12px 0; border-bottom: 1px solid var(--sbk-line); }
+.sbk-list > .sbk-row:last-child { border-bottom: 0; }
+
+@keyframes sbk-sweep { to { transform: translateX(100%); } }
+@keyframes sbk-spin { to { transform: rotate(360deg); } }
+@keyframes sbk-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sbk-b::after, .sbk-spin, .sbk-hint, .sbk-body > * { animation: none !important; }
+}

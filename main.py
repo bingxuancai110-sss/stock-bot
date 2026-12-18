@@ -29584,6 +29584,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
 <script defer src="/static/ui-feedback.js?v=20261212-1"></script>
 <script defer src="/static/app-experience.js?v=menu-1217c"></script>
+<link rel="stylesheet" href="/static/page-skeleton.css?v=1">
+<script defer src="/static/page-skeleton.js?v=1"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=6">
 <script defer src="/static/active-etf-nav.js?v=8"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=5">
@@ -33652,6 +33654,28 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 """
 
 
+_NOTICE_READ_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="notice-read")
+
+
+def _read_notice_feed(job, uid, today):
+    """Read one notification category on its own pooled connection."""
+    from notification_center import read_events, read_us_close
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            if job == "__us_close__":
+                return read_us_close(cur, today)
+            return read_events(cur, job, uid, today)
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        raise
+    finally:
+        release_db_connection(conn)
+
+
 @app.route("/web/notifications")
 @web_login_required
 def web_notifications(uid):
@@ -33668,24 +33692,27 @@ def web_notifications(uid):
     conn = None
     us_close = None
     feeds, unavailable = {}, []
-    try:
-        conn = get_db_connection() if allowed else None
-        for kind in allowed:
-            try:
-                with conn.cursor() as cur:
-                    feeds[kind] = read_events(cur, kind, uid, today)
-            except Exception as exc:
-                conn.rollback()
-                unavailable.append(kind)
-                print(f"通知台 {kind} 讀取失敗：{type(exc).__name__}", flush=True)
-        if conn is not None and "market" in allowed:
-            try:
-                with conn.cursor() as cur:
-                    us_close = read_us_close(cur, today)
-            except Exception as exc:
-                conn.rollback()
+    # 每一類各是一次遠端查詢（約 0.3～0.5 秒）；以前一類接一類查要 3 秒，
+    # 現在分三條連線同時查，結果與順序不變。
+    jobs = list(allowed) + (["__us_close__"] if "market" in allowed else [])
+    futures = [(job, _NOTICE_READ_EXECUTOR.submit(_read_notice_feed, job, uid, today)) for job in jobs]
+    for job, future in futures:
+        try:
+            value = future.result(timeout=20)
+        except Exception as exc:
+            if job == "__us_close__":
                 print(f"通知台美股收盤讀取暫緩：{type(exc).__name__}", flush=True)
+            else:
+                unavailable.append(job)
+                print(f"通知台 {job} 讀取失敗：{type(exc).__name__}", flush=True)
+            continue
+        if job == "__us_close__":
+            us_close = value
+        else:
+            feeds[job] = value
+    try:
         industry_feed = feeds.get("industry_map")
+        conn = get_db_connection() if industry_feed else None
         if conn is not None and industry_feed:
             day, event = industry_feed[0]
             try:
