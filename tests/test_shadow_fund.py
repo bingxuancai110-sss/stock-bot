@@ -423,7 +423,7 @@ def test_fund_page_renders_every_tab_once_and_switches_without_reload():
     # Batch status only on the overview tab; key numbers first, the rest folded away.
     assert "最近盤後批次" in panels["overview"] and "最近盤後批次" not in panels["ledger"]
     assert 'class="sf-metrics sf-key"' in panels["overview"] and "更多數據" in panels["overview"]
-    assert "成分股與目標權重" in panels["positions"] and "模擬成交帳本" in panels["ledger"]
+    assert "目前 100% 現金，沒有持股" in panels["positions"] and "模擬成交帳本" in panels["ledger"]
 
 
 def test_shadow_tab_script_takes_the_click_before_the_router():
@@ -445,3 +445,22 @@ def test_selected_tab_uses_its_own_class():
     html = render_fund(models, "SF01", "ledger")
     assert html.count('class="is-on"') == 1 and 'data-sf-tab="ledger" id="sf-tab-ledger" aria-controls="sf-panel-ledger" aria-current="page" class="is-on"' in html
     assert "item.classList.toggle('is-on', item === link);" in open("static/shadow-fund.js", encoding="utf-8").read()
+
+
+def test_warmup_card_counts_complete_days_and_replaces_empty_positions():
+    from shadow_fund_ui import TABS, render_fund
+    latest = {"SF01": dict(day="2026-12-18", assets=10_000_000, cash_weight=1, positions=0)}
+    models = {key: {"latest": latest, "ready_streak": 2, "positions": []} for key in TABS}
+    html = render_fund(models, "SF01", "overview")
+    positions = html.split('data-sf-panel="positions"', 1)[1].split('class="sf-tabpanel"', 1)[0]
+    assert "資料累積中" in positions and "還差 <b>8</b> 個交易日" in positions
+    assert "持股權重分布" not in positions
+    assert 'value="2"' in render_lab({"ready_streak": 2})
+    assert "資料累積中" not in render_lab({"ready_streak": 10})
+
+
+def test_report_time_is_readable_and_tab_script_ships_with_the_content():
+    from shadow_fund_ui import stamp
+    assert stamp("2026-12-18T19:01:00.633180+08:00") == "12/18 19:01"
+    main = open("main.py", encoding="utf-8").read()
+    assert "'<script defer src=\"/static/shadow-fund.js?v=2\"></script>')" in main

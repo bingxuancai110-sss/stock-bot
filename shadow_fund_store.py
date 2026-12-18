@@ -291,6 +291,14 @@ def read_funds(cursor, *, fund=None, tab="overview", day=None, symbol=None, page
     batch = cursor.fetchone()
     if batch:
         model["batch"] = dict(day=batch[0], status=batch[1], coverage=batch[2], time=batch[3])
+    # 連續幾個交易日的資料完整：策略要滿 10 天才開始評分建倉。
+    cursor.execute("SELECT ready FROM shadow_signal_day ORDER BY day DESC LIMIT 10")
+    streak = 0
+    for (ready,) in cursor.fetchall():
+        if not ready:
+            break
+        streak += 1
+    model["ready_streak"] = streak
     if tab in {"overview", "performance"}:
         cursor.execute(f"""SELECT fund, day::text, summary FROM (
                           SELECT fund,day,summary,row_number() OVER(PARTITION BY fund ORDER BY day DESC) AS n
