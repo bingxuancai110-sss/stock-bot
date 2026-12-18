@@ -1,0 +1,65 @@
+"""更多頁：只放底部分頁沒有的去處，分成工具、設定、說明三組。"""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = (ROOT / "main.py").read_text(encoding="utf-8")
+CSS = (ROOT / "static" / "more-page.css").read_text(encoding="utf-8")
+THEME = (ROOT / "static" / "theme-styles.css").read_text(encoding="utf-8")
+FUGLE = (ROOT / "static" / "fugle-live.js").read_text(encoding="utf-8")
+
+
+def render(admin):
+    start = SRC.index("def web_more(uid):")
+    end = SRC.index("def _trim_planner_relative_trend")
+    namespace = {"respond_page": lambda title, body, nav_active=None: body, "is_admin": lambda uid: admin}
+    exec(SRC[start:end], namespace)
+    return namespace["web_more"](1)
+
+
+def test_groups_are_tools_settings_help_and_admin_only_for_admins():
+    page = render(admin=False)
+    assert [part.split("</h2>")[0] for part in page.split("<h2>")[1:]] == ["工具", "設定", "說明"]
+    assert "管理員後台" not in page
+    assert "管理員後台" in render(admin=True)
+
+
+def test_no_entries_that_the_bottom_tabs_already_have():
+    page = render(admin=True)
+    for href in ('href="/web/leaderboard"', 'href="/web/workbench"', 'href="/web/active-etf"',
+                 'href="/web/positions"', 'href="/web/portfolio"'):
+        assert href not in page, href
+
+
+def test_every_row_has_one_icon_title_and_hint():
+    page = render(admin=True)
+    rows = page.count('class="mp-row"')
+    assert rows == 12
+    assert page.count('class="mp-icon"') == rows
+    assert page.count("<small>") == rows
+    # 舊的符號圖示不再出現
+    for glyph in ("◫", "▤", "⌕", "▦", "✦", "⚙"):
+        assert glyph not in page
+
+
+def test_settings_link_to_notifications_and_hide_install_in_the_app():
+    page = render(admin=False)
+    assert 'href="/web/notifications#push-settings-card"' in page
+    assert 'data-mp-install="1"' in page
+    assert "@media (display-mode:standalone){#app-page-content .mp-row[data-mp-install]{display:none}}" in CSS
+
+
+def test_quote_panel_goes_into_the_settings_group():
+    page = render(admin=False)
+    settings = page[page.index("<h2>設定</h2>"):page.index("<h2>說明</h2>")]
+    assert "<div data-fugle-slot></div>" in settings
+    assert "host.querySelector('[data-fugle-slot]')" in FUGLE
+    assert "/static/fugle-live.js?v=20261218-1" in SRC
+
+
+def test_rows_keep_plain_text_colours_in_dark_themes():
+    assert "#app-page-content a.mp-row { color:var(--st-ink) !important; }" in THEME
+    assert "html body#stockbot-app #app-page-content .mp-page .mp-group>h2{" in CSS
+
+
+def test_leaderboard_history_links_to_the_rules():
+    assert '<a href="/web/leaderboard#rules" data-app-nav="1">排行榜計分規則 ›</a>' in SRC

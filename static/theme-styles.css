@@ -273,3 +273,8 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme-option-card > small { color:var(--st-ink-soft) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme-option > input:checked + .settings-theme-option-card { border:2px solid var(--st-accent) !important; }
 }
+/* 更多頁的清單列是導覽列，不是內文連結：標題用一般文字色，說明用次要色。 */
+@layer sbstyle {
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) body:not(.auth-entry-page) #app-page-content a.mp-row { color:var(--st-ink) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) body:not(.auth-entry-page) #app-page-content a.mp-row .mp-text small { color:var(--st-ink-soft) !important; }
+}

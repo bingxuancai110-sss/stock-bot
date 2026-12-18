@@ -1,0 +1,24 @@
+/* 更多頁：三組清單（工具、設定、說明），每列一個圖示、標題、一句說明。
+   用 mp- 開頭的新 class，不沿用 .more-item，避免舊頁面樣式層層覆蓋。 */
+#app-page-content .mp-page{display:grid;gap:22px;padding:6px 0 18px}
+html body#stockbot-app #app-page-content .mp-page .mp-group>h2{margin:0 4px 8px!important;font-size:13px!important;font-weight:750!important;letter-spacing:.06em!important;line-height:1.3!important;color:var(--sb-app-muted,#6a7c8c)!important}
+#app-page-content .mp-list{overflow:hidden;border:1px solid var(--sb-app-line,#dfe7ee);border-radius:16px;background:var(--sb-app-surface,#fff)}
+#app-page-content .mp-row{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr) 16px;align-items:center;gap:12px;
+  min-height:62px;padding:10px 14px;color:var(--sb-app-ink,#172b40);text-decoration:none;-webkit-tap-highlight-color:transparent;
+  transition:background-color .16s ease}
+#app-page-content .mp-row+.mp-row::before{content:"";position:absolute;top:0;left:62px;right:0;border-top:1px solid var(--sb-app-line,#dfe7ee)}
+#app-page-content .mp-row:active{background:var(--sb-app-primary-soft,#eaf2f8)}
+@media (hover:hover){#app-page-content .mp-row:hover{background:var(--sb-app-primary-soft,#eaf2f8)}}
+#app-page-content .mp-icon{width:36px;height:36px;padding:8px;border-radius:11px;background:var(--sb-app-primary-soft,#eaf2f8);
+  fill:none;stroke:var(--sb-app-primary,#2b5f86);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#app-page-content .mp-text{display:grid;gap:2px;min-width:0}
+#app-page-content .mp-text b{font-size:15.5px;font-weight:700;line-height:1.3}
+#app-page-content .mp-text small{font-size:12.5px;line-height:1.35;color:var(--sb-app-muted,#6a7c8c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#app-page-content .mp-chevron{width:16px;height:16px;fill:none;stroke:var(--sb-app-muted,#9aa9b6);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* 已經從主畫面打開時，不用再教加入主畫面。 */
+@media (display-mode:standalone){#app-page-content .mp-row[data-mp-install]{display:none}}
+/* 富果行情（只有設定過的帳號看得到）收在設定組最後一列。 */
+#app-page-content [data-fugle-slot] #stockbot-fugle-panel{margin:0;border:0;border-top:1px solid var(--sb-app-line,#dfe7ee);border-radius:0;background:transparent;padding:6px 14px}
+#app-page-content [data-fugle-slot] #stockbot-fugle-panel>summary{display:flex;align-items:center;min-height:48px;font-size:13px;font-weight:650;color:var(--sb-app-muted,#6a7c8c)}
+#app-page-content [data-fugle-slot]:empty{display:none}
+:root[data-ui-theme="night"] #app-page-content .mp-row:active{background:rgb(255 255 255 / .06)}
