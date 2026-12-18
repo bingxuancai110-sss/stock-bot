@@ -3,6 +3,7 @@ from functools import lru_cache
 import hmac
 import hashlib
 import os
+import time
 import re
 from pathlib import Path
 
@@ -84,11 +85,22 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection, rele
                      apply_background=None):
     bp = Blueprint('quote_lab', __name__)
 
+    owner_cache = {}
+
     def check_owner(uid):
         if not (os.environ.get('FUGLE_TEST_USER_ID', '').strip() or
                 os.environ.get('FUGLE_TEST_USER_EMAIL', '').strip()):
             abort(404)
-        if not allowed_user(uid, get_db_connection, release_db_connection):
+        # 背景行情每 15 秒問一次；帳號對應的 Email 不會變，10 分鐘內不必每次查 DB。
+        key = (str(uid), os.environ.get('FUGLE_TEST_USER_ID', ''), os.environ.get('FUGLE_TEST_USER_EMAIL', ''))
+        hit = owner_cache.get(key)
+        if hit and time.monotonic() - hit[0] < 600:
+            allowed = hit[1]
+        else:
+            allowed = allowed_user(uid, get_db_connection, release_db_connection)
+            if allowed:  # 查詢失敗會回 False，不能把失敗記成 10 分鐘
+                owner_cache[key] = (time.monotonic(), allowed)
+        if not allowed:
             abort(403)
 
     def private(response):

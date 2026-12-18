@@ -127,3 +127,52 @@ def test_failed_connect_frees_its_slot():
 
 def test_production_pool_uses_parallel_connect():
     assert "connection_pool = _ParallelConnectPool(" in source()
+
+
+def _industry_cache_fn():
+    src = source()
+    block = re.search(r"(?ms)^def _industry_render_cached\(.*?(?=^@app)", src)[0]
+    ns = {"threading": threading, "time": time, "_INDUSTRY_RENDER_CACHE": {},
+          "_INDUSTRY_RENDER_CACHE_LOCK": threading.Lock(), "_INDUSTRY_RENDER_CACHE_SECONDS": 1800.0,
+          "_INDUSTRY_RENDER_CACHE_MAX": 24}
+    exec(block, ns)
+    return ns["_industry_render_cached"]
+
+
+def test_industry_map_is_rendered_once_per_data_and_options():
+    from werkzeug.datastructures import MultiDict
+    from types import SimpleNamespace
+    calls = []
+
+    def render(catalogue, days, inst, args, **kw):
+        calls.append(dict(args))
+        return "<div>%s</div>" % len(calls)
+
+    cached = _industry_cache_fn()
+    cat = SimpleNamespace(groups={"a": 1}, stocks={"2330": 1})
+    days = [{"day": "2026-12-17"}]
+    first = cached(render, cat, days, {}, MultiDict({"view": "heat"}), expected="2026-12-18")
+    assert cached(render, cat, days, {}, MultiDict({"view": "heat", "fragment": "1", "_nav": "1"}),
+                  expected="2026-12-18") == first
+    assert len(calls) == 1
+    cached(render, cat, days, {}, MultiDict({"view": "rank"}), expected="2026-12-18")
+    cached(render, cat, days + [{"day": "2026-12-18"}], {}, MultiDict({"view": "heat"}), expected="2026-12-18")
+    assert len(calls) == 3
+
+
+def test_industry_map_gets_the_instant_loading_frame():
+    wrapper = re.search(r"(?ms)^def web_login_required\(view\):.*?(?=^def )", source())[0]
+    assert '"/web/industry-map": ("產業地圖", "industry_map",' in wrapper
+
+
+def test_background_quotes_reuse_the_view_and_clear_on_holding_changes():
+    src = source()
+    assert "apply_background=lambda uid, rows: _fugle_background_view(uid, rows)," in src
+    clear = re.search(r"(?ms)^def _web_fragment_cache_clear\(.*?(?=^def )", src)[0]
+    assert 'page.startswith(("positions", "portfolio"))' in clear and "_FUGLE_BG_VIEW_CACHE.pop" in clear
+
+
+def test_owner_check_caches_only_a_positive_answer():
+    from pathlib import Path
+    ql = (Path(__file__).resolve().parents[1] / "quote_lab.py").read_text(encoding="utf-8")
+    assert "if allowed:" in ql and "owner_cache[key] = (time.monotonic(), allowed)" in ql
