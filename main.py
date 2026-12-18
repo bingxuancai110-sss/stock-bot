@@ -58546,7 +58546,8 @@ def _short_term_display_quotes(codes, stock_meta, intraday, scan=False):
 from industry_map_store import IndustryStore
 _industry_map_store = IndustryStore(
     lambda: _taiex_reduction_connect(connect_timeout=4), lambda conn: conn.close(),
-    is_twse_trading_day, safe=_background_work_memory_safe)
+    is_twse_trading_day, safe=_background_work_memory_safe,
+    probe_connect=get_db_connection, probe_release=release_db_connection)
 
 
 def _industry_expected_close(now=None):
