@@ -259,3 +259,79 @@ def test_snapshot_recovery_hook_hands_off_instead_of_querying():
     hook = re.search(r"(?ms)^def _recover_daily_snapshot_after_restart\(.*?(?=^\S)", source())[0]
     assert "_check_daily_snapshot_in_background()" in hook
     assert "_recover_interrupted_daily_snapshot()" not in hook
+
+
+def test_notifications_read_categories_in_parallel_on_separate_connections():
+    import threading as _threading
+    from datetime import date
+    src = source()
+    block = re.search(r"(?ms)^def _read_notice_feed\(.*?(?=^\S)", src)[0]
+    active, peak, lock = [0], [0], _threading.Lock()
+    released = []
+
+    class Cur:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    class Conn:
+        def cursor(self): return Cur()
+        def rollback(self): pass
+
+    def read_events(cur, kind, uid, today):
+        with lock:
+            active[0] += 1; peak[0] = max(peak[0], active[0])
+        time.sleep(0.15)
+        with lock:
+            active[0] -= 1
+        if kind == "bad":
+            raise RuntimeError("x")
+        return [(str(today), {"title": kind})]
+
+    import sys, types
+    fake = types.ModuleType("notification_center")
+    fake.read_events = read_events
+    fake.read_us_close = lambda cur, today: {"close": 1}
+    old = sys.modules.get("notification_center")
+    sys.modules["notification_center"] = fake
+    try:
+        ns = {"get_db_connection": Conn, "release_db_connection": released.append}
+        exec(block, ns)
+        from concurrent.futures import ThreadPoolExecutor as _Pool
+        pool = _Pool(max_workers=3)
+        jobs = ["market", "radar", "bad", "__us_close__"]
+        futures = [(j, pool.submit(ns["_read_notice_feed"], j, "u1", date(2026, 12, 18))) for j in jobs]
+        results = {}
+        for job, future in futures:
+            try:
+                results[job] = future.result(timeout=5)
+            except RuntimeError:
+                results[job] = "failed"
+        pool.shutdown()
+    finally:
+        if old is not None:
+            sys.modules["notification_center"] = old
+        else:
+            sys.modules.pop("notification_center", None)
+    assert peak[0] >= 2  # categories really overlap
+    assert results["market"][0][1]["title"] == "market" and results["bad"] == "failed"
+    assert results["__us_close__"] == {"close": 1}
+    assert len(released) == 4  # every connection goes back to the pool, failures too
+    route = re.search(r"(?ms)^def web_notifications\(.*?(?=^@app)", src)[0]
+    assert "_NOTICE_READ_EXECUTOR.submit(_read_notice_feed" in route
+
+
+def test_page_skeleton_is_loaded_and_covers_the_main_tabs():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    src = source()
+    assert '<script defer src="/static/page-skeleton.js?v=' in src
+    assert '<link rel="stylesheet" href="/static/page-skeleton.css?v=' in src
+    js = (root / "static" / "page-skeleton.js").read_text(encoding="utf-8")
+    for path in ("/web/portfolio", "/web/positions", "/web/industry-map", "/web/notifications",
+                 "/web/active-etf", "/web/leaderboard", "/web/workbench", "/web/more"):
+        assert "'" + path + "'" in js
+    # Hooks the existing route events, and only changes pages (not filters within a page).
+    assert "stockbot:routepending" in js and "stockbot:routecomplete" in js
+    assert "path === location.pathname" in js
+    css = (root / "static" / "page-skeleton.css").read_text(encoding="utf-8")
+    assert "prefers-reduced-motion" in css and "#app-page-content.sbk-on > :not(.sbk)" in css
