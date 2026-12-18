@@ -1,33 +1,31 @@
-/* Reuse the floating shell; hide the inactive group from layout and focus. */
-html body#stockbot-app .app-bottom-nav[data-etf-nav] .bottom-inner[hidden] { display: none !important; }
-@layer navVisibility {
-  #stockbot-app .app-bottom-nav[data-etf-nav] .bottom-inner:is([hidden],[inert]) {
-    display: none !important;
-    pointer-events: none !important;
-  }
+/* 主動ETF 子分頁：頁首下方的膠囊列。其他頁不顯示。 */
+.etf-subnav { display: none; }
+html body#stockbot-app .etf-subnav.is-active,
+html body#stockbot-app[data-app-view="active_etf"] .etf-subnav { display: block; }
+.etf-subnav { margin: 2px 0 10px; }
+.etf-subnav-track {
+  display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  padding: 2px 2px 4px; scroll-padding: 0 16px;
 }
-html body#stockbot-app .app-bottom-nav [data-etf-nav-group="etf"] {
-  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-}
-html body#stockbot-app .app-bottom-nav [data-etf-nav-group="etf"] > a { min-height: 44px !important; }
-html body#stockbot-app .app-bottom-nav [data-etf-nav-group="etf"] > a > span {
-  font-size: clamp(.62rem, 2.6vw, .77rem) !important;
-  white-space: nowrap !important;
-}
-html body#stockbot-app .app-bottom-nav [data-etf-nav-group="etf"] > a:first-child .app-nav-icon path {
-  fill: none !important;
-  stroke: currentColor !important;
-}
-.etf-nav-surface { display:none; }
-
-html body#stockbot-app[data-app-view] .app-bottom-nav[data-etf-nav] :is([data-etf-nav-group="etf"] > a, [data-app-nav-key="active_etf"]) {
+.etf-subnav-track::-webkit-scrollbar { display: none; }
+html body#stockbot-app .etf-subnav a {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  height: 34px; padding: 0 15px; border-radius: 999px;
+  background: var(--st-surface, #fff); color: var(--st-ink-soft, #4d6074);
+  box-shadow: inset 0 0 0 1px var(--st-line, #e3e9ef);
+  font-size: 13.5px; font-weight: 600; text-decoration: none; white-space: nowrap;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color .18s ease, color .18s ease, box-shadow .18s ease, transform .12s ease;
 }
-html body#stockbot-app[data-app-view] .app-bottom-nav[data-etf-nav] :is([data-etf-nav-group="etf"] > a, [data-app-nav-key="active_etf"]):not(.on):is(:active,.ui-nav-pending) {
-  background: rgba(70, 78, 74, .09) !important;
-  color: var(--sb-app-ink, #263831) !important;
-  box-shadow: none !important;
+html body#stockbot-app .etf-subnav a span { font: inherit; color: inherit; }
+html body#stockbot-app .etf-subnav a:active { transform: scale(.96); }
+html body#stockbot-app .etf-subnav a.on {
+  background: var(--st-ink, #0e2235); color: var(--st-page, #fff); box-shadow: none; font-weight: 700;
 }
-html body#stockbot-app[data-app-view] .app-bottom-nav[data-etf-nav] :is([data-etf-nav-group="etf"] > a, [data-app-nav-key="active_etf"]):active {
-  opacity: .7;
+@media (min-width: 700px) {
+  .etf-subnav { margin: 0 0 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html body#stockbot-app .etf-subnav a { transition: none; }
 }

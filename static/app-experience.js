@@ -243,7 +243,7 @@
       trigger = document.createElement('button');
       trigger.type = 'button';
       trigger.className = 'sb-outline-trigger';
-      trigger.innerHTML = '<span aria-hidden="true">☰</span> 目錄';
+      trigger.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg><span class="sb-outline-label">目錄</span>';
       trigger.setAttribute('aria-label','目錄');
       trigger.setAttribute('aria-haspopup','dialog');
       trigger.setAttribute('aria-expanded','false');

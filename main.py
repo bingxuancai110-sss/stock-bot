@@ -5306,10 +5306,11 @@ def web_login_required(view):
         if not _is_web_preload():
             return view(uid, *args, **kwargs)
         if not _web_preload_lock.acquire(blocking=False):
-            return "", 429
+            # 只是另一個預載正在跑：請前端稍後再試，不用長時間暫停。
+            return "", 429, {"Retry-After": "8"}
         try:
             if not _background_work_memory_safe(reserve_mb=176):
-                return "", 429
+                return "", 429, {"Retry-After": "120"}
             return view(uid, *args, **kwargs)
         finally:
             _web_preload_lock.release()
@@ -27883,16 +27884,16 @@ IOS_SPLASH_LINKS = "\n".join(
 
 def render_page(title, body, nav_active=None, user_name=None):
     """所有網頁共用的外框。用字串組裝就好，這個規模不需要模板引擎。"""
+    MORE_NAV_ICON = "M5 5h5.5v5.5H5zM13.5 5H19v5.5h-5.5zM5 13.5h5.5V19H5zM13.5 13.5H19V19h-5.5z"
     # 盤前是獨立頁面，不能因為底部沒有專屬分頁就誤亮「今日」。
     active_nav = nav_active
     nav_items = [
-        ("/web/portfolio", "今日", "portfolio", "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"),
-        ("/web/compare", "個股比較", "compare", "M3 4v16h18M6 14l4-7 4 4 6-7M6 17l5-4 4 3 5-5"),
-        ("/web/positions", "持股", "positions", "M4 5h16v14H4zM8 9h8M8 13h5"),
-        ("/web/active-etf", "主動ETF", "active_etf", "M4 5h16v14H4zM7 14l3-3 3 2 4-5M14 8h3v3"),
+        # 底部只留五格（今日／持股／主動ETF／選股／更多）；個股比較、排行榜、產業地圖
+        # 移到今日捷徑與「更多」頁的「常用」群組。
+        ("/web/portfolio", "今日", "portfolio", "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"),
+        ("/web/positions", "持股", "positions", "M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v10a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5zM3 10h18M16 15h2"),
+        ("/web/active-etf", "主動ETF", "active_etf", "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12l5-5"),
         ("/web/workbench", "選股", "screener", "M10.8 18a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4zM16 16l5 5"),
-        ("/web/leaderboard", "排行榜", "leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20"),
-        ("/web/industry-map", "產業地圖", "industry_map", "M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"),
     ]
     primary_nav_keys = {key for _, _, key, _ in nav_items}
     more_on = bool(active_nav and active_nav not in primary_nav_keys)
@@ -27911,34 +27912,35 @@ def render_page(title, body, nav_active=None, user_name=None):
     if nav_active:
         nav = ('<nav class="top-nav" aria-label="主要導覽">'
                + "".join(nav_link(href, label, key, icon) for href, label, key, icon in nav_items)
-               + nav_link("/web/more", "更多", "more", "M5 5h14M5 12h14M5 19h14")
+               + nav_link("/web/more", "更多", "more", MORE_NAV_ICON)
                + "</nav>")
 
-    in_etf = active_nav == "active_etf"
-    hidden_group = ' hidden inert'
-    surface = '<span class="etf-nav-surface" aria-hidden="true"></span>'
-    return_link = nav_link("/web/portfolio?etf_return=1", "返回", "etf_return", "M15 5l-7 7 7 7")
-    return_link = return_link.replace('data-app-nav="1"', 'data-app-nav="1" data-etf-exit="1"')
-    radar_link = nav_link("/web/active-etf", "ETF雷達", "active_etf", nav_items[3][3])
-    radar_link = radar_link.replace('aria-label="主動式 ETF"', 'aria-label="ETF雷達"')
-    reports_link = nav_link("/web/active-etf?view=reports", "操作日報", "etf_reports", "M6 3h9l3 3v15H6zM9 10h6m-6 4h6m-6 4h4")
-    flows_link = nav_link("/web/active-etf?view=flows", "今日訊號", "etf_flows", "M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4")
-    lookup_link = nav_link("/web/active-etf?view=lookup", "個股反查", "etf_lookup", "M10.8 18a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4zM16 16l5 5")
+    # 主動ETF 的子分頁改成頁首下方的一排膠囊；底部永遠是同一組五格，不再整排換掉。
+    def etf_chip(href, label, key):
+        return nav_link(href, label, key, "").replace('<svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d=""/></svg>', "")
     shadow_nav_enabled = os.environ.get("SHADOW_FUNDS_V1", "").lower() in {"1", "true"}
-    shadow_link = (nav_link("/web/active-etf?view=shadow", "影子基金", "etf_shadow",
-                            "M4 4h16v16H4zM8 15v2m4-6v6m4-9v9") if shadow_nav_enabled else "")
-    shadow_nav_attr = ' data-etf-shadow-nav' if shadow_nav_enabled else ''
-    bottom_nav = ('<nav class="app-bottom-nav" data-etf-nav aria-label="'
-                  + ("主動式 ETF 導覽" if in_etf else "主要導覽") + '">'
-                  + '<div class="bottom-inner" data-etf-nav-group="main"' + (hidden_group if in_etf else "") + '>'
+    etf_chips = [
+        etf_chip("/web/active-etf", "ETF 雷達", "active_etf").replace('aria-label="主動式 ETF"', 'aria-label="ETF 雷達"'),
+        etf_chip("/web/active-etf?view=reports", "操作日報", "etf_reports"),
+        etf_chip("/web/active-etf?view=flows", "今日訊號", "etf_flows"),
+        etf_chip("/web/active-etf?view=lookup", "個股反查", "etf_lookup"),
+    ]
+    if shadow_nav_enabled:
+        etf_chips.append(etf_chip("/web/active-etf?view=shadow", "影子基金", "etf_shadow"))
+    etf_subnav = ""
+    if nav_active and title != "登入台股 BOT":
+        etf_subnav = ('<nav class="etf-subnav" data-etf-subnav data-etf-nav-group="etf" aria-label="主動式 ETF 分頁">'
+                      '<div class="etf-subnav-track">' + "".join(etf_chips) + '</div></nav>')
+    bottom_nav = ('<nav class="app-bottom-nav" data-etf-nav aria-label="主要導覽">'
+                  + '<div class="bottom-inner" data-etf-nav-group="main">'
                   + "".join(nav_link(href, label, key, icon) for href, label, key, icon in nav_items)
-                  + nav_link("/web/more", "更多", "more", "M5 5h14M5 12h14M5 19h14")
-                  + surface + '</div><div class="bottom-inner" data-etf-nav-group="etf"' + shadow_nav_attr + ("" if in_etf else hidden_group) + '>'
-                  + return_link + radar_link + reports_link + flows_link + lookup_link + shadow_link + surface + '</div></nav>')
+                  + nav_link("/web/more", "更多", "more", MORE_NAV_ICON)
+                  + '</div></nav>')
 
     # LINE WebView 偶爾不保留 cookie；導覽列也必須帶著有效 token，不能只有內容區帶。
     nav = preserve_web_token(nav)
     bottom_nav = preserve_web_token(bottom_nav)
+    etf_subnav = preserve_web_token(etf_subnav)
     page_extra_css = WORKBENCH_ROUTE_CSS if title in WORKBENCH_PAGE_TITLES else ""
     workbench_route_link = ("" if title in WORKBENCH_PAGE_TITLES else
                             f'<link id="workbench-route-css" rel="stylesheet" media="not all" '
@@ -27948,6 +27950,7 @@ def render_page(title, body, nav_active=None, user_name=None):
         # 未登入入口不顯示任何登入後導覽元素；不能只靠視覺上縮小按鈕。
         nav = ""
         bottom_nav = ""
+        etf_subnav = ""
         page_extra_css += "\n.auth-entry-page .app-header,.auth-entry-page .top-nav,.auth-entry-page .app-bottom-nav,.auth-entry-page .app-account-link{display:none!important}\n.auth-entry-page .wrap{padding-bottom:28px!important}\n.auth-entry-page #app-page-content{padding-top:0!important}"
     body = inject_csrf_inputs(body)
     body = preserve_web_token(body)
@@ -28033,7 +28036,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
   body .app-header,body header.app-header{position:relative!important;inset:auto!important;width:100%!important;max-width:760px!important;margin:0 auto 10px!important;padding-top:calc(env(safe-area-inset-top,0px) + 10px)!important;z-index:1!important;transform:none!important}
   body .app-header .page-back{position:relative!important;inset:auto!important;display:block!important;margin:0 0 8px!important}
   body .app-header .app-account-link{top:calc(env(safe-area-inset-top,0px) + 10px)!important}
-  body .app-bottom-nav .bottom-inner{grid-template-columns:repeat(8,minmax(0,1fr))!important;gap:2px!important}
+  body .app-bottom-nav .bottom-inner{grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:2px!important}
 }
 '''
 
@@ -28050,7 +28053,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <link rel="manifest" href="/web/manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=2">
 {IOS_SPLASH_LINKS}
-<script src="/static/haptics.js?v=10" defer></script>
+<script src="/static/haptics.js?v=12" defer></script>
 <title>{title}｜台股 BOT</title>
 <style>@layer sbstyle;</style>
 <style>{BASE_CSS}</style>
@@ -29586,16 +29589,16 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/stock-compare.css?v=7">
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
-<script defer src="/static/ui-feedback.js?v=20261218-1"></script>
-<script defer src="/static/app-experience.js?v=menu-1217c"></script>
+<script defer src="/static/ui-feedback.js?v=20261219-1"></script>
+<script defer src="/static/app-experience.js?v=menu-1219"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=1">
 <script defer src="/static/page-skeleton.js?v=1"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=1">
 <script defer src="/static/pull-refresh.js?v=3"></script>
 <link rel="stylesheet" href="/static/motion-polish.css?v=1">
 <script defer src="/static/motion-polish.js?v=1"></script>
-<link rel="stylesheet" href="/static/active-etf-nav.css?v=6">
-<script defer src="/static/active-etf-nav.js?v=8"></script>
+<link rel="stylesheet" href="/static/active-etf-nav.css?v=7">
+<script defer src="/static/active-etf-nav.js?v=9"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=10">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=2"></script>
@@ -29615,6 +29618,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/position-allocation.js?v=20261204-2"></script>
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-7">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
 <script defer src="/static/onboarding-tour.js?v=tour-2"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -29812,6 +29816,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 }})();
 </script><div class="site-shell" id="stockbot-shell"><div class="wrap">
 {header_html}
+{etf_subnav}
 {nav}
 <main id="app-page-content" class="app-page-content">{body}</main>
 
@@ -29891,7 +29896,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   var preloadTimer = 0, preloadJob = null;
   // 伺服器記憶體吃緊時會對預先載入回 429；之後一段時間不再逐頁重試，
   // 免得每次都多佔一條連線、拖慢使用者真正點的那一頁。
-  var preloadPausedUntil = 0;
+  var preloadPausedUntil = 0, preloadRetryTimer = 0;
   var noticePreload = null, noticeFetchedAt = -Infinity;
   function preloadNotifications() {{
     var bell = document.querySelector('.app-notice-link[data-notice-scope]');
@@ -30240,7 +30245,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }};
       job.fragmentResult = fetch(url, preloadOptions)
         .then(function(response) {{
-          if (response.status === 429) preloadPausedUntil = performance.now() + 120000;
+          if (response.status === 429) {{
+            // 預載被伺服器暫緩：依 Retry-After 暫停，時間到再補抓這一頁。
+            var retryAfter = Math.min(120, Math.max(3, Number(response.headers.get('Retry-After')) || 120));
+            preloadPausedUntil = performance.now() + retryAfter * 1000;
+            job.retryAfter = retryAfter;
+          }}
           if (!response.ok || response.redirected) return '';
           if (!batchResearch) return response.text();
           return response.json().then(function(packet) {{
@@ -30297,6 +30307,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           window.clearTimeout(deadline);
           if (preloadJob === job) preloadJob = null;
           if (job.interrupted) preloadAttempted.delete(key);
+          if (job.retryAfter) {{
+            preloadAttempted.delete(key);
+            window.clearTimeout(preloadRetryTimer);
+            preloadRetryTimer = window.setTimeout(schedulePagePreload, job.retryAfter * 1000 + 50);
+          }}
           schedulePagePreload();
         }});
     }}, location.pathname === '/web/active-etf' ? 0 : 1000);
@@ -44614,11 +44629,14 @@ def web_active_etf(uid):
                       if request.args.get(key)}
     refresh_href = "/web/active-etf?" + urlencode({**refresh_params, "snapshot": "1"})
     refreshed = f"已讀取快照 {now:%H:%M}" if snapshot_refresh else ""
-    toolbar = (f'<div class="etf-snapshot-strip" data-etf-snapshot-stamp="{html.escape(stamp.isoformat() if stamp else "")}">'
-               f'<span>持股同步 {html.escape(clock)}<small data-etf-refresh-feedback role="status">{refreshed}</small></span>'
+    # 同步狀態：綠點＝已同步，黃色標籤＝待同步；右邊兩顆小圓鈕（通知台、刷新快照），文字留給讀屏。
+    toolbar = (f'<div class="etf-snapshot-strip{" is-synced" if stamp else " is-pending"}" data-etf-snapshot-stamp="{html.escape(stamp.isoformat() if stamp else "")}">'
+               f'<span><i class="etf-sync-dot" aria-hidden="true"></i>持股同步 <b>{html.escape(clock)}</b><small data-etf-refresh-feedback role="status">{refreshed}</small></span>'
                '<div class="etf-snapshot-actions">'
-               f'<a data-app-nav="1" href="{ETF_NOTICE_URL}">通知台</a>'
-               f'<a data-app-nav="1" data-etf-snapshot-refresh href="{html.escape(refresh_href)}">刷新快照</a></div></div>')
+               f'<a data-app-nav="1" class="etf-strip-bell" href="{ETF_NOTICE_URL}" aria-label="通知台" title="通知台">'
+               '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>通知台</span></a>'
+               f'<a data-app-nav="1" class="etf-strip-refresh" data-etf-snapshot-refresh href="{html.escape(refresh_href)}" aria-label="刷新快照" title="刷新快照">'
+               '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg><span>刷新快照</span></a></div></div>')
     layout_guard = """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
@@ -44988,8 +45006,8 @@ def web_leaderboard_history(uid):
 @web_login_required
 def web_more(uid):
     """一般使用者的工具、設定與說明：每列一個去處，不重複底部分頁已有的入口。"""
-    def row(href, icon, title, hint, extra=""):
-        return (f'<a class="mp-row" href="{href}"{extra}>'
+    def row(href, icon, title, hint, extra="", tint=""):
+        return (f'<a class="mp-row{" mp-" + tint if tint else ""}" href="{href}"{extra}>'
                 f'<svg class="mp-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{icon}"/></svg>'
                 f'<span class="mp-text"><b>{title}</b><small>{hint}</small></span>'
                 '<svg class="mp-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>')
@@ -44998,17 +45016,29 @@ def web_more(uid):
         return f'<div class="mp-group" role="group" aria-label="{title}"><h2>{title}</h2><div class="mp-list">{"".join(rows)}</div></div>'
 
     nav = ' data-app-nav="1"'
+    theme_label = html.escape(WEB_UI_THEMES.get(get_web_ui_theme(uid), {}).get("label", ""))
+    account = ('<a class="mp-account" href="/web/settings#appearance">'
+               '<span class="mp-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span>'
+               '<span class="mp-text"><b>我的帳號</b>'
+               f'<small>網站風格：{theme_label or "預設"}・Google／LINE 登入</small></span>'
+               '<svg class="mp-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>')
+    # 底部只剩五格：個股比較、排行榜、產業地圖放在最上面的「常用」。
+    frequent = group("常用", [
+        row("/web/compare", "M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20", "個股比較", "最多四檔走勢、估值一起比", nav, "blue"),
+        row("/web/leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20", "排行榜", "和其他人比報酬與穩定度", nav, "amber"),
+        row("/web/industry-map", "M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z", "產業地圖", "哪些族群在漲、資金往哪去", nav, "teal"),
+    ])
     tools = group("工具", [
-        row("/web/trim-planner", "M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4", "加減碼規劃", "試算減碼、回補後的持股比例"),
-        row("/web/watchlist", "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01", "名單儀表板", "自選名單的即時表現", nav),
-        row("/web/trades", "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", "交易紀錄", "買賣明細與已實現損益", nav),
-        row("/web/us-rotation", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z", "美股輪動", "美國產業趨勢與台灣供應鏈", nav),
-        row("/web/etf", "M12 3v9h9A9 9 0 1 1 12 3zM15 3.5A9 9 0 0 1 20.5 9H15z", "ETF 專區", "高股息、市值型、主題型", nav),
+        row("/web/trim-planner", "M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4", "加減碼規劃", "試算減碼、回補後的持股比例", "", "violet"),
+        row("/web/watchlist", "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01", "名單儀表板", "自選名單的即時表現", nav, "blue"),
+        row("/web/trades", "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", "交易紀錄", "買賣明細與已實現損益", nav, "slate"),
+        row("/web/us-rotation", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z", "美股輪動", "美國產業趨勢與台灣供應鏈", nav, "teal"),
+        row("/web/etf", "M12 3v9h9A9 9 0 1 1 12 3zM15 3.5A9 9 0 0 1 20.5 9H15z", "ETF 專區", "高股息、市值型、主題型", nav, "amber"),
     ])
     settings = group("設定", [
         row("/web/settings#appearance", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0", "外觀與帳號", "網站風格、Google 登入、LINE"),
-        row("/web/notifications#push-settings-card", "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4", "手機通知", "開關與通知種類", nav),
-        row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"'),
+        row("/web/notifications#push-settings-card", "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4", "手機通知", "開關與通知種類", nav, "rose"),
+        row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"', "slate"),
     ]).replace('</div></div>', '<div data-fugle-slot></div></div></div>')
     help_rows = group("說明", [
         row("/web/portfolio?tour=1", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z", "新手導覽", "一分鐘認識各分頁", ' data-sb-tour-start="1"'),
@@ -45017,10 +45047,10 @@ def web_more(uid):
     ])
     # 觸覺回饋的「關閉／精簡／完整」由 haptics.js 放進這個位置。
     feel = '<div class="mp-group" role="group" aria-label="觸覺回饋"><h2>觸覺回饋</h2><div id="haptics-slot"></div></div>'
-    body = '<div class="mp-page">' + tools + settings + feel + help_rows
+    body = '<div class="mp-page">' + account + frequent + tools + settings + feel + help_rows
     if is_admin(uid):
         body += group("管理員", [row("/web/admin", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", "管理員後台", "使用者、排程與資料狀態")])
-    body += '</div><link rel="stylesheet" href="/static/more-page.css?v=1">'
+    body += '</div><link rel="stylesheet" href="/static/more-page.css?v=2">'
     return respond_page("更多", body, nav_active="more")
 
 
@@ -46194,8 +46224,8 @@ def _render_home_v2(d):
     <div class="hv2-feature-heading"><b>捷徑</b><a href="/web/more" data-app-nav="1">更多 <span aria-hidden="true">›</span></a></div>
     <div class="hv2-feature-launcher">
       <a class="market" href="/web/compare" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20"/></svg></i><span><b>個股比較</b></span><em aria-hidden="true">›</em></a>
-      <a class="holdings" href="/web/positions" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h17M7 15l4-5 3 2 6-7"/><circle cx="20" cy="5" r="1"/></svg></i><span><b>我的持股</b></span><em aria-hidden="true">›</em></a>
-      <a class="screen" href="/web/workbench" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5M8 11h6m-3-3v6"/></svg></i><span><b>智慧選股</b></span><em aria-hidden="true">›</em></a>
+      <a class="holdings industry" href="/web/industry-map" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"/></svg></i><span><b>產業地圖</b></span><em aria-hidden="true">›</em></a>
+      <a class="screen watch" href="/web/watchlist" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></i><span><b>名單儀表板</b></span><em aria-hidden="true">›</em></a>
       <a class="rank" href="/web/leaderboard" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4"/><path d="M2 21h20"/></svg></i><span><b>排行榜</b></span><em aria-hidden="true">›</em></a>
     </div>
   </section>
