@@ -150,3 +150,32 @@ body#stockbot-app #app-page-content .sf-lab :is(.sf-panel h2,.sf-batch>strong,.s
   .sf-lab {background:#0e1e2b;border-radius:18px}
   .sf-lab .sf-notice {padding:4px 12px}
 }
+
+/* 基金頁：分頁列黏在標題列下方，點了只切換內容（static/shadow-fund.js）。 */
+#app-page-content .sf-lab .sf-tabs {
+  position:sticky;top:var(--sf-sticky-top,60px);z-index:6;margin:10px -4px;padding:6px 4px;
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;
+  background:color-mix(in srgb,var(--paper,#fff) 92%,transparent);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-radius:14px;
+  box-shadow:0 4px 14px rgba(20,47,75,.08);
+}
+#app-page-content .sf-lab .sf-tabs a {min-height:40px;padding:4px 2px;font-size:.78rem;border-radius:10px;justify-content:center}
+#app-page-content .sf-lab .sf-tabs a[aria-current="page"] {font-weight:700}
+.sf-tabpanel[hidden] {display:none!important}
+.sf-tabpanel>:first-child {margin-top:4px}
+@media(prefers-reduced-motion:no-preference) {
+  .sf-tabpanel:not([hidden]) {animation:sf-tab-in .22s ease-out}
+  @keyframes sf-tab-in {from {opacity:0;transform:translateY(4px)}}
+}
+/* 概況：四個重點數字放大，其餘收進「更多數據」。 */
+.sf-lab .sf-metrics.sf-key {grid-template-columns:repeat(2,minmax(0,1fr))}
+.sf-lab .sf-metrics.sf-key .sf-metric strong {font-size:clamp(1.05rem,5vw,1.35rem)}
+.sf-lab .sf-more {margin-top:10px}
+.sf-lab .sf-more summary {display:flex;align-items:center;min-height:44px;cursor:pointer;color:var(--sf-muted,#52677d);font-size:.85rem;list-style:none}
+.sf-lab .sf-more summary::-webkit-details-marker {display:none}
+.sf-lab .sf-more summary::after {content:'⌄';margin-inline-start:auto}
+.sf-lab .sf-more[open] summary::after {content:'⌃'}
+.sf-lab .sf-more .sf-metrics {grid-template-columns:repeat(3,minmax(0,1fr))}
+.sf-lab .sf-more .sf-metric {padding:8px}
+.sf-lab .sf-more .sf-metric strong {font-size:.92rem}
+@media(min-width:700px) {.sf-lab .sf-metrics.sf-key,.sf-lab .sf-more .sf-metrics {grid-template-columns:repeat(4,minmax(0,1fr))}}

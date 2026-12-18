@@ -167,7 +167,24 @@ def batch_status(batch, latest):
             f'<strong>{label.get(status, "尚無批次紀錄")}</strong><p>{text}</p>{batch_checks(coverage)}{details}</aside>')
 
 
-def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=None, span="all", names=None):
+def render_fund(models, fund, tab="overview", *, page=1, day=None, symbol=None, span="all", names=None):
+    """One page with every tab rendered; the tab bar switches panels without a reload.
+
+    Day, symbol and page only apply to the tab they were opened from.
+    """
+    head = render_lab(models[tab], fund, tab, span=span, names=names, part="head")
+    panels = []
+    for key in TABS:
+        options = dict(page=page, day=day, symbol=symbol) if key == tab else {}
+        content = render_lab(models[key], fund, key, span=span, names=names, part="content", **options)
+        hidden = "" if key == tab else " hidden"
+        panels.append(f'<div class="sf-tabpanel" id="sf-panel-{key}" role="tabpanel" '
+                      f'aria-labelledby="sf-tab-{key}" data-sf-panel="{key}"{hidden}>{content}</div>')
+    return head + "".join(panels) + "</section>"
+
+
+def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=None, span="all", names=None,
+               part="all"):
     names = names or {}
     latest = model.get("latest", {})
     batch = model.get("batch", {})
@@ -175,11 +192,21 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
     title, description = FUNDS[fund] if fund else ("影子基金", "五檔模擬策略 · 交易日 19:00 起核對")
     backlink = link("‹ 全部基金", view="shadow") if fund else ""
     fund_tag = f'<span>{h(fund)} · 影子基金</span>' if fund else ""
-    body = (f'<section class="active-etf sf-lab">{backlink}<header class="sf-hero">{fund_tag}'
+    head = (f'<section class="active-etf sf-lab">{backlink}<header class="sf-hero">{fund_tag}'
             f'<h1 style="color:#fff!important;-webkit-text-fill-color:#fff!important">{h(title)}</h1>'
-            f'<p>{h(description)}</p></header>{batch_status(batch, latest)}'
-            f'<aside class="sf-notice">{h(DISCLAIMER)}</aside>')
+            f'<p>{h(description)}</p></header>')
+    status = f'{batch_status(batch, latest)}<aside class="sf-notice">{h(DISCLAIMER)}</aside>'
+    body = ""
+
+    def done():
+        if part == "head":
+            return head
+        if part == "content":
+            return body
+        return head + body + "</section>"
+
     if not fund:
+        head += status
         total = sum(row["assets"] for row in latest.values())
         metrics = metric("已成立基金總資產", "NT$ " + number(total) if latest else "尚未成立")
         metrics += metric("初始模擬本金合計", "NT$ " + number(len(FUNDS)*POLICY["starting_cash"]))
@@ -189,25 +216,31 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
             cards.append(fund_card(code, label, rule, latest.get(code, {})))
         body += '<div class="sf-grid">' + "".join(cards) + "</div>"
     else:
-        tabs = "".join(f'<a data-app-nav="1" aria-current="{"page" if key == tab else "false"}" '
+        if part == "all":
+            head += status
+        tabs = "".join(f'<a data-app-nav="1" data-sf-tab="{key}" id="sf-tab-{key}" '
+                       f'aria-controls="sf-panel-{key}" aria-current="{"page" if key == tab else "false"}" '
                        f'href="{href(view="shadow",fund=fund,lab_tab=key)}">{label}</a>' for key, label in TABS.items())
-        body += f'<nav class="sf-tabs" aria-label="基金內容">{tabs}</nav>'
+        head += f'<nav class="sf-tabs" aria-label="基金內容">{tabs}</nav>'
+        if part == "content" and tab == "overview":
+            # 全分頁模式：批次狀態只放在總覽。
+            body += status
         if not selected:
             body += '<p class="sf-subtle">這檔基金尚未完成首個有效交易日批次。</p>'
 
     if not latest and tab in {"overview", "performance", "positions", "report", "ledger"}:
-        return body + "</section>"
+        return done()
     if tab in {"overview", "performance"}:
         if fund:
             value = selected.get("cumulative")
             returns = [row["daily"] for row in model.get("series", []) if row.get("daily") is not None]
             volatility = stdev(returns)*sqrt(252) if len(returns) >= 20 else None
             alpha = value-selected["benchmark"] if value is not None and selected.get("benchmark") is not None else None
-            facts = "".join((metric("資產總值", number(selected.get("assets"))),
-                             metric("單位淨值", number(selected.get("nav"),3)),
-                             metric("今日報酬", pct(selected.get("daily")), tone(selected.get("daily"))),
-                             metric("成立以來", pct(value), tone(value)),
-                             metric("現金比例", pct(selected.get("cash_weight")).lstrip("+")),
+            key_facts = "".join((metric("資產總值", number(selected.get("assets"))),
+                                 metric("成立以來", pct(value), tone(value)),
+                                 metric("今日報酬", pct(selected.get("daily")), tone(selected.get("daily"))),
+                                 metric("現金比例", pct(selected.get("cash_weight")).lstrip("+"))))
+            facts = "".join((metric("單位淨值", number(selected.get("nav"),3)),
                              metric("應收股利", number(selected.get("outstanding_cash"),2)),
                              metric("發放日待確認", number(selected.get("payment_unconfirmed"),2)),
                              metric("持有檔數", number(selected.get("positions"))),
@@ -217,7 +250,9 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
                              metric("當日換手率", pct(selected.get("turnover")).lstrip("+")),
                              metric("年化波動率", pct(volatility).lstrip("+")),
                              metric("相對 0050", (f"{alpha*100:+.2f} pp" if alpha is not None else "—"),tone(alpha))))
-            body += panel("基金概況", f'<div class="sf-metrics">{facts}</div>')
+            body += panel("基金概況", f'<div class="sf-metrics sf-key">{key_facts}</div>'
+                          f'<details class="sf-more"><summary>更多數據</summary>'
+                          f'<div class="sf-metrics">{facts}</div></details>')
         ranges = "".join(link(label, **({"fund": fund} if fund else {}), view="shadow", lab_tab=tab, lab_span=key)
                          for key,label in (("1m","1 月"),("3m","3 月"),("6m","6 月"),("all","成立以來")))
         body += panel("績效比較", f'<div class="sf-controls">{ranges}</div>{comparisons(model, fund)}')
@@ -301,7 +336,7 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
                       + '</div><p>信念強度按波動、流動性、揭露覆蓋及產業集中度調整。持股檔數與現金比例隨訊號變動。</p>'
                       '<p>初版硬性風險上限待確認：單股 8%、產業 30%。目前採動態風險折減。</p>'
                       '<p>一般基金在每週最後交易日調倉。領先布局基金可隨新訊號調整，所有基金每日檢查風險。</p>')
-    return body + "</section>"
+    return done()
 
 
 def render_leader(model, *, etf=None, symbol=None, window=90, signals=False, page=1):
