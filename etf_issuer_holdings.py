@@ -34,6 +34,7 @@ SCHRODERS = ("https://www.schroders.com/zh-tw/tw/individual/fund-centre/etf/?"
 BLACKROCK = "https://www.blackrock.com/tw/products/349339/fund"
 MEGA = "https://www.megafunds.com.tw/MEGA/etf/trade_pcf.aspx"
 JPM = "https://am.jpmorgan.com/tw/zh/asset-management/twetf/"
+CATHAY_API = "https://cwapi.cathaysite.com.tw/api"
 PUBLIC_HOLDINGS = "https://popostock.cc/etf/"
 PUBLIC_HOLDINGS_CODES = {"00400A", "00996A"}
 
@@ -121,6 +122,9 @@ def directory(issuer, asof):
     if issuer == "復華":
         rows = decode(request(FHW + "/api/fundList", params={"ec001": 3})).get("result", [])
         return {str(x["etf002"]).strip(): x["fundID"] for x in rows if x.get("etf002") and x.get("fundID")}
+    if issuer == "國泰":
+        rows = decode(request(CATHAY_API + "/ETF/GetETFList", params={"FundType": "", "PerPageCount": 9999, "status": 1})).get("result") or []
+        return {str(x["stockCode"]).strip(): x["fundCode"] for x in rows if x.get("stockCode") and x.get("fundCode")}
     if issuer == "玉山":
         rows = decode(request(ESUN + "/ETFAPI/GetETFFundSelectList", payload={"TypeID": 5542})).get("Entries", [])
         return {str(x["FundShortName"]).strip(): x["FundNo"] for x in rows if x.get("FundShortName") and x.get("FundNo")}
@@ -413,6 +417,29 @@ def mega(code, name, today):
         return normalize(MEGA, dates[1], rows)
 
 
+def cathay(code, name, today, *, exact=False):
+    """國泰投信官網「投資組合」：每日完整持股（股數＋權重），以 GetETFAssets 的 preDate 確認資料日。
+
+    GetETFDetailStockList 對未來的平日會回最近一份持股，所以先問淨資產 API 的資料日，
+    與查詢日相同才採用，避免把舊持股標成新日期。
+    """
+    fund = directory("國泰", today.isoformat()).get(code)
+    if not fund:
+        return None
+    for day in dated_candidates(today, exact):
+        params = {"FundCode": fund, "SearchDate": day.isoformat(), "status": 1}
+        assets = decode(request(CATHAY_API + "/ETF/GetETFAssets", params=params)).get("result") or {}
+        if disclosure_day(assets.get("preDate")) != day.isoformat():
+            continue
+        reply = request(CATHAY_API + "/ETF/GetETFDetailStockList", params=params)
+        rows = decode(reply).get("result") or []
+        snapshot = normalize(reply.url, day.isoformat(),
+                             ((r.get("stockCode"), r.get("stockName"), r.get("volumn"), r.get("weights"))
+                              for r in rows), assets.get("fundNav"))
+        if snapshot:
+            return snapshot
+    return None
+
 def jpmorgan(code, name, today, *, exact=False):
     api = "https://am.jpmorgan.com/FundsMarketingHandler/excel"
     for day in dated_candidates(today, exact):
@@ -559,9 +586,9 @@ HOME = {
 }
 
 READERS = {"群益": capital, "野村": nomura, "復華": fuhhwa, "中信": ctbc, "玉山": esun,
-           "安聯": allianz, "第一金": firstsec, "聯博": alliance, "兆豐": mega, "摩根": jpmorgan, "貝萊德": blackrock, "元大": yuanta, "施羅德": schroders}
+           "安聯": allianz, "第一金": firstsec, "聯博": alliance, "兆豐": mega, "摩根": jpmorgan, "貝萊德": blackrock, "元大": yuanta, "施羅德": schroders, "國泰": cathay}
 HTML_ISSUERS = {"台新", "永豐", "富邦", "凱基"}
-DATED_ISSUERS = {"野村", "復華", "中信", "安聯", "摩根"}
+DATED_ISSUERS = {"野村", "復華", "中信", "安聯", "摩根", "國泰"}
 
 
 def issuer_for(name):
