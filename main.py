@@ -29612,7 +29612,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/settings-theme.js?v=style-1218"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261204-2"></script>
-<script defer src="/static/fugle-live.js?v=20261126-1"></script>
+<script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218b">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
 <script defer src="/static/onboarding-tour.js?v=tour-2"></script>
@@ -44939,7 +44939,7 @@ def web_leaderboard_history(uid):
                 more=f'<details class="history-more"><summary>查看其餘 {len(rest)} 名</summary><div class="history-more-body">{rest_html}</div></details>'
             blocks.append(f'<div class="history-period"><div class="history-period-head"><b>{html.escape(item["period"])}</b><span>Top 5</span></div>{rows or "<div class=history-empty>資料不足</div>"}{more}</div>')
         return '<div class="history-grid">' + ''.join(blocks) + '</div>'
-    body=f'''<div class="more-hero"><div class="eyebrow">台股 BOT</div><h1>排行榜歷史</h1><p>只有完成月／季結算的成績才會封存到這裡；當期不會提前出現。</p></div>
+    body=f'''<div class="more-hero"><div class="eyebrow">台股 BOT</div><h1>排行榜歷史</h1><p>只有完成月／季結算的成績才會封存到這裡；當期不會提前出現。</p><p class="history-rules-link"><a href="/web/leaderboard#rules" data-app-nav="1">排行榜計分規則 ›</a></p></div>
 <section class="leaderboard-history" style="margin-top:0">
   <div class="tabs history-tabs" id="historyTabs"><button type="button" class="on" data-history="months">月榜</button><button type="button" data-history="seasons">賽季榜</button></div>
   <div class="history-panel" data-history-panel="months"><div class="history-note">最近 12 個已結算月份。</div>{render_history(history["months"],"目前還沒有已結算的月榜歷史。")}</div>
@@ -44952,40 +44952,38 @@ def web_leaderboard_history(uid):
 @app.route("/web/more")
 @web_login_required
 def web_more(uid):
-    """一般使用者的工具與說明中心。"""
-    body = """
-<div class="more-group">
-  <div class="more-group-title">分析工具</div>
-  <a class="more-item" href="/web/trim-planner"><span class="more-icon">◫</span><span><b>加減碼規劃</b><small>用我的持股試算減碼、回補與交易後比例</small></span><strong>›</strong></a>
-  <a class="more-item" href="/web/leaderboard" data-app-nav="1"><span class="more-icon">▤</span><span><b>排行榜</b></span><strong>›</strong></a>
-  <a class="more-item" href="/web/us-rotation" data-app-nav="1"><span class="more-icon">↗</span><span><b>美股輪動</b><small>追蹐美國產業趨勢與台灣供應鏈</small></span><strong>›</strong></a>
-  <a class="more-item" href="/web/workbench" data-app-nav="1"><span class="more-icon">⌕</span><span><b>智慧選股</b></span><strong>›</strong></a>
-  <a class="more-item" href="/web/watchlist" data-app-nav="1"><span class="more-icon">▤</span><span><b>名單儀表板</b></span><strong>›</strong></a>
-  <a class="more-item" href="/web/trades" data-app-nav="1"><span class="more-icon">▤</span><span><b>交易紀錄</b></span><strong>›</strong></a>
-  <a class="more-item" href="/web/etf" data-app-nav="1"><span class="more-icon">▦</span><span><b>ETF 專區</b><small>主動式、高股息、市值型、主題型</small></span><strong>›</strong></a>
-</div>
+    """一般使用者的工具、設定與說明：每列一個去處，不重複底部分頁已有的入口。"""
+    def row(href, icon, title, hint, extra=""):
+        return (f'<a class="mp-row" href="{href}"{extra}>'
+                f'<svg class="mp-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{icon}"/></svg>'
+                f'<span class="mp-text"><b>{title}</b><small>{hint}</small></span>'
+                '<svg class="mp-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>')
 
-<div class="more-group">
-  <div class="more-group-title">我的設定</div>
-  <a class="more-item" href="/web/settings#appearance"><span class="more-icon">◉</span><span><b>網站風格與帳號設定</b><small>點一下就換整站風格，也可管理 Google 登入與 LINE 通知</small></span><strong>›</strong></a>
-</div>
+    def group(title, rows):
+        return f'<section class="mp-group" aria-label="{title}"><h2>{title}</h2><div class="mp-list">{"".join(rows)}</div></section>'
 
-<div class="more-group">
-  <div class="more-group-title">手機使用</div>
-  <a class="more-item" href="/web/install"><span class="more-icon">⬚</span><span><b>加入主畫面</b><small>iPhone／Android</small></span><strong>›</strong></a>
-</div>
-
-<div class="more-group">
-  <div class="more-group-title">說明</div>
-  <a class="more-item" href="/web/portfolio?tour=1" data-sb-tour-start="1"><span class="more-icon">✦</span><span><b>重看新手導覽</b><small>一分鐘認識各分頁怎麼用</small></span><strong>›</strong></a>
-  <a class="more-item" href="/web/leaderboard/history"><span class="more-icon">▤</span><span><b>排行榜歷史</b><small>月榜與賽季</small></span><strong>›</strong></a>
-  <a class="more-item" href="/web/leaderboard#rules"><span class="more-icon">?</span><span><b>排行榜規則</b></span><strong>›</strong></a>
-  <a class="more-item" href="/web/portfolio#sources"><span class="more-icon">◎</span><span><b>資料來源與使用說明</b></span><strong>›</strong></a>
-</div>
-
-"""
+    nav = ' data-app-nav="1"'
+    tools = group("工具", [
+        row("/web/trim-planner", "M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4", "加減碼規劃", "試算減碼、回補後的持股比例"),
+        row("/web/watchlist", "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01", "名單儀表板", "自選名單的即時表現", nav),
+        row("/web/trades", "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", "交易紀錄", "買賣明細與已實現損益", nav),
+        row("/web/us-rotation", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z", "美股輪動", "美國產業趨勢與台灣供應鏈", nav),
+        row("/web/etf", "M12 3v9h9A9 9 0 1 1 12 3zM15 3.5A9 9 0 0 1 20.5 9H15z", "ETF 專區", "高股息、市值型、主題型", nav),
+    ])
+    settings = group("設定", [
+        row("/web/settings#appearance", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0", "外觀與帳號", "網站風格、Google 登入、LINE"),
+        row("/web/notifications#push-settings-card", "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4", "通知與觸覺回饋", "手機通知、按鈕震動", nav),
+        row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"'),
+    ]).replace('</div></section>', '<div data-fugle-slot></div></div></section>')
+    help_rows = group("說明", [
+        row("/web/portfolio?tour=1", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z", "新手導覽", "一分鐘認識各分頁", ' data-sb-tour-start="1"'),
+        row("/web/leaderboard/history", "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4m8-4h3a3 3 0 0 1-3 4M12 13v4m-4 4h8m-6-4h4", "排行榜歷史與規則", "月榜、賽季與計分方式"),
+        row("/web/portfolio#sources", "M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "資料來源", "行情、法人與 ETF 資料從哪來"),
+    ])
+    body = '<div class="mp-page">' + tools + settings + help_rows
     if is_admin(uid):
-        body += '<div class="more-group"><div class="more-group-title">管理員</div><a class="more-item" href="/web/admin"><span class="more-icon">⚙</span><span><b>管理員後台</b></span><strong>›</strong></a></div>'
+        body += group("管理員", [row("/web/admin", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", "管理員後台", "使用者、排程與資料狀態")])
+    body += '</div><link rel="stylesheet" href="/static/more-page.css?v=1">'
     return respond_page("更多", body, nav_active="more")
 
 
