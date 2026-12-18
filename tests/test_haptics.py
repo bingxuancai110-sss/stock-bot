@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=7" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=8" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 
@@ -62,9 +62,9 @@ def test_switching_to_fewer_haptics_removes_the_covers():
     assert "if (current === 'off') { input.removeAttribute('switch');" in JS
 
 
-def test_settings_card_sits_under_the_notification_card():
-    assert "document.getElementById('push-settings-card')" in JS
-    assert "push.parentNode.insertBefore(card, push.nextSibling);" in JS
+def test_settings_card_lives_on_the_more_page():
+    assert "document.getElementById('haptics-slot')" in JS and "slot.appendChild(card);" in JS
+    assert source().count('<div id="haptics-slot"></div>') == 1
     assert "data-hx-mode" in JS and "var ALWAYS = '[data-hx-mode]';" in JS
 
 

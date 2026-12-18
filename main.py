@@ -28050,7 +28050,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <link rel="manifest" href="/web/manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=2">
 {IOS_SPLASH_LINKS}
-<script src="/static/haptics.js?v=7" defer></script>
+<script src="/static/haptics.js?v=8" defer></script>
 <title>{title}｜台股 BOT</title>
 <style>@layer sbstyle;</style>
 <style>{BASE_CSS}</style>
@@ -29596,7 +29596,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-polish.js?v=1"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=6">
 <script defer src="/static/active-etf-nav.js?v=8"></script>
-<link rel="stylesheet" href="/static/shadow-fund.css?v=8">
+<link rel="stylesheet" href="/static/shadow-fund.css?v=9">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
@@ -35045,7 +35045,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 {f'<div class="msg">{msg}</div>' if msg else ''}
 {exright_html}
 {totals}
-{f'<div id="positions-quote-status" class="sub" style="margin:0 0 12px;{"" if _is_taiwan_intraday_window() else "display:none"}">歷史行情優先使用最近有效快取並在背景更新；盤中現價由官方 MIS 局部同步，約每 5 秒檢查一次。若官方報價暫缺，保留最後有效價格並顯示來源時間。</div>' if positions else ''}
+{f'<div id="positions-quote-status" class="sub" style="margin:0 0 12px;{"" if _is_taiwan_intraday_window() else "display:none"}">盤中現價約每 5 秒更新一次；證交所報價暫時沒回應時，先顯示最後一筆有效價格。</div>' if positions else ''}
 {portfolio_trend_html}
 {allocation_html}
 <section class="p2-holdings" aria-label="投資組合持股">
@@ -39188,9 +39188,9 @@ def web_leaderboard(uid):
     with _leaderboard_cache_lock:
         leaderboard_meta = dict(_leaderboard_cache.get((100, 365)) or {})
     if leaderboard_meta.get("source") == "persisted_stale":
-        leaderboard_source = "Supabase 快照（背景更新中）"
+        leaderboard_source = "已保存排名 · 背景更新中"
     elif leaderboard_meta.get("source") == "persisted":
-        leaderboard_source = "Supabase 持久化快照"
+        leaderboard_source = "已保存排名"
     else:
         leaderboard_source = "本次完整計算"
     leaderboard_data_date = leaderboard_meta.get("data_date") or _leaderboard_data_date(
@@ -44338,10 +44338,13 @@ def web_active_etf(uid):
         if not wants_fragment():
             return render_loading_shell(title, "active_etf", ["正在讀取影子基金帳本…"], staged=False)
         # The previous tab may still be using an older shell after deployment.
-        body = ('<link rel="stylesheet" href="/static/shadow-fund.css?v=8">'
+        body = ('<link rel="stylesheet" href="/static/shadow-fund.css?v=9">'
                 # A home-screen app keeps the shell it opened with; ship the tab script with the
                 # content so tabs switch in place even before that shell reloads.
-                '<script defer src="/static/shadow-fund.js?v=2"></script>')
+                '<script defer src="/static/shadow-fund.js?v=2"></script>'
+                # 切頁時外框依網址路徑把標題設成「主動式 ETF」；內容腳本在那之後才跑，這裡改回來。
+                '<script>(function(){var t=document.querySelector(".app-header h1");'
+                'if(t)t.textContent="影子基金";document.title="影子基金｜台股 BOT";})();</script>')
         options, span = _shadow_params()
         if options["fund"]:
             # Every tab in one response, so switching tabs needs no request.
@@ -45003,7 +45006,7 @@ def web_more(uid):
     ])
     settings = group("設定", [
         row("/web/settings#appearance", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0", "外觀與帳號", "網站風格、Google 登入、LINE"),
-        row("/web/notifications#push-settings-card", "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4", "通知與觸覺回饋", "手機通知、按鈕震動", nav),
+        row("/web/notifications#push-settings-card", "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4", "手機通知", "開關與通知種類", nav),
         row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"'),
     ]).replace('</div></div>', '<div data-fugle-slot></div></div></div>')
     help_rows = group("說明", [
@@ -45011,7 +45014,9 @@ def web_more(uid):
         row("/web/leaderboard/history", "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4m8-4h3a3 3 0 0 1-3 4M12 13v4m-4 4h8m-6-4h4", "排行榜歷史與規則", "月榜、賽季與計分方式"),
         row("/web/portfolio#sources", "M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "資料來源", "行情、法人與 ETF 資料從哪來"),
     ])
-    body = '<div class="mp-page">' + tools + settings + help_rows
+    # 觸覺回饋的「關閉／精簡／完整」由 haptics.js 放進這個位置。
+    feel = '<div class="mp-group" role="group" aria-label="觸覺回饋"><h2>觸覺回饋</h2><div id="haptics-slot"></div></div>'
+    body = '<div class="mp-page">' + tools + settings + feel + help_rows
     if is_admin(uid):
         body += group("管理員", [row("/web/admin", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", "管理員後台", "使用者、排程與資料狀態")])
     body += '</div><link rel="stylesheet" href="/static/more-page.css?v=1">'
@@ -55427,11 +55432,23 @@ def _build_strategy_lab_payload():
     }
 
 
+# 手機上的選股清單：一檔一張小卡。套牢籌碼分布在點開的詳細頁就有，清單裡不再每檔重複一列；
+# 沒有訊號時的空白列也拿掉。放在頁面內容裡，主畫面 App 的舊外框也會套用。
+WORKBENCH_COMPACT_CSS = """<style id="wb-compact-css">
+@media (max-width:640px){
+  #app-page-content .wb-row-wrap > .wb-chip-inline{display:none!important}
+  #app-page-content .wb-rich-row .wb-signal:empty{display:none!important}
+  #app-page-content .wb-row-wrap{margin-bottom:8px!important}
+  #app-page-content .wb-rich-row{padding-block:11px!important;min-height:0!important;row-gap:2px!important}
+}
+</style>"""
+
+
 @app.route("/web/workbench")
 @web_login_required
 def web_workbench(uid):
     """正式互動選股工作台：完整導覽使用 Loader；fragment 只回內容。"""
-    body = render_workbench_body(request.args.get("tab"))
+    body = render_workbench_body(request.args.get("tab")) + WORKBENCH_COMPACT_CSS
     if wants_fragment():
         return preserve_web_token(inject_csrf_inputs(body))
     return render_page("選股", body, nav_active="screener")

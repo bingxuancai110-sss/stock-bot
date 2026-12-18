@@ -18,7 +18,7 @@ def render(admin):
 
 def test_groups_are_tools_settings_help_and_admin_only_for_admins():
     page = render(admin=False)
-    assert [part.split("</h2>")[0] for part in page.split("<h2>")[1:]] == ["工具", "設定", "說明"]
+    assert [part.split("</h2>")[0] for part in page.split("<h2>")[1:]] == ["工具", "設定", "觸覺回饋", "說明"]
     assert "管理員後台" not in page
     assert "管理員後台" in render(admin=True)
 

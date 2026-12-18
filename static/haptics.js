@@ -1,4 +1,4 @@
-/* 觸覺回饋：點按鈕時手機輕震一下，可在通知台選「關閉／精簡／完整」。
+/* 觸覺回饋：點按鈕時手機輕震一下，可在「更多」頁選「關閉／精簡／完整」。
  *
  * iPhone：Safari 沒有 navigator.vibrate，用程式去切開關也不會震（實機測過）；
  * 只有「手指真的拨到」Safari 內建的 <input type="checkbox" switch> 才會有系統觸感，
@@ -119,8 +119,9 @@
   }
 
   function ensureCard() {
-    var push = document.getElementById('push-settings-card');
-    if (!push || document.getElementById('haptics-settings-card')) return;
+    // 設定放在「更多」頁的觸覺回饋區（#haptics-slot），不再擠在通知台的通知列表上方。
+    var slot = document.getElementById('haptics-slot');
+    if (!slot || document.getElementById('haptics-settings-card')) return;
     var card = document.createElement('section');
     card.className = 'hx-card';
     card.id = 'haptics-settings-card';
@@ -134,7 +135,7 @@
       window.StockBotHaptics.setMode(button.dataset.hxMode);
       paintCard(card);
     });
-    push.parentNode.insertBefore(card, push.nextSibling);
+    slot.appendChild(card);
     paintCard(card);
   }
 
