@@ -159,6 +159,8 @@
     sw.type = 'checkbox';
     sw.setAttribute('switch', '');
     sw.className = 'hx-cover';
+    // 寫在元素自己的 style 上：頁面樣式（例如選股頁已選分頁的 `button.on *{opacity:1!important}`）蓋不過它。
+    sw.style.setProperty('opacity', '0.02', 'important');
     sw.tabIndex = -1;
     sw.setAttribute('aria-hidden', 'true');
     sw.addEventListener('click', function (event) {

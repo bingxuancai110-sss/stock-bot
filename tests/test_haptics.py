@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=4" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=5" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 
@@ -88,3 +88,7 @@ def test_ios_covers_buttons_lazily_as_they_come_near_the_screen():
     assert "new IntersectionObserver(" in JS
     assert "rootMargin: '300px 0px'" in JS
     assert "nearby.observe(el);" in JS
+
+
+def test_cover_stays_transparent_even_under_page_opacity_rules():
+    assert "sw.style.setProperty('opacity', '0.02', 'important');" in JS
