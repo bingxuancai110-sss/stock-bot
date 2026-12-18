@@ -1,0 +1,13 @@
+/* static/motion-polish.js: while 今日 quotes are live (盤中…), the status dot
+   sends out a soft ring every couple of seconds. Closed or pending: still. */
+@keyframes sb-live-ring{
+  0%{box-shadow:0 0 0 0 rgb(0 154 130 / .5)}
+  70%{box-shadow:0 0 0 6px rgb(0 154 130 / 0)}
+  100%{box-shadow:0 0 0 0 rgb(0 154 130 / 0)}
+}
+#hv2 .home-market-details.is-live .home-market-status::before{animation:sb-live-ring 2.2s ease-out infinite}
+@media (prefers-reduced-motion:reduce){
+  #hv2 .home-market-details.is-live .home-market-status::before{animation:none}
+}
+/* The bell swings from its top, like a real bell, when a new notice arrives. */
+.app-notice-link svg{transform-origin:50% 12%}

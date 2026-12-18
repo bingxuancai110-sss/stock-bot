@@ -29592,6 +29592,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/page-skeleton.js?v=1"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=1">
 <script defer src="/static/pull-refresh.js?v=1"></script>
+<link rel="stylesheet" href="/static/motion-polish.css?v=1">
+<script defer src="/static/motion-polish.js?v=1"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=6">
 <script defer src="/static/active-etf-nav.js?v=8"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=5">
