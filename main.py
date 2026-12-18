@@ -3295,16 +3295,18 @@ FEATURE_LABELS = {
 }
 
 
-def _push_line_with_retry(user_id, message, max_attempts=3):
+def _push_line_with_retry(user_id, message, max_attempts=3, reply=False):
     """LINE push 的有限重試：429/5xx/網路錯誤才重試，避免瞬間故障直接丟失通知。
 
-    所有 LINE 推播都經過這裡，所以同一則通知也在這裡轉送到使用者已開啟推播的
-    主畫面 App。使用者選了「只用 App 通知」時不再送 LINE，省下 LINE 每月額度。"""
-    try:
-        if _mirror_line_push_to_web(user_id, message) and not _web_push_line_too(user_id):
-            return None
-    except Exception as exc:
-        print(f"⚠️ App 推播轉送失敗：{type(exc).__name__}", flush=True)
+    主動通知（盤前簡報、異常提醒…）也在這裡轉送到使用者已開啟推播的主畫面 App；
+    使用者只用 App 通知時不再送 LINE，省下 LINE 每月額度。
+    reply=True 是使用者在 LINE 查詢的回覆：一定送回 LINE，不轉送 App。"""
+    if not reply:
+        try:
+            if _mirror_line_push_to_web(user_id, message) and not _web_push_line_too(user_id):
+                return None
+        except Exception as exc:
+            print(f"⚠️ App 推播轉送失敗：{type(exc).__name__}", flush=True)
     last_exc = None
     for attempt in range(1, max_attempts + 1):
         try:
@@ -3530,7 +3532,7 @@ def send_line_test_notification(user_id):
             "如果你看到這則訊息，代表 LINE 主動推播正常。\n\n"
             "這只是測試，不會消耗你的異常提醒額度。"
         ))
-        _push_line_with_retry(uid, msg)
+        _push_line_with_retry(uid, msg, reply=True)
         return True, "測試通知已發送。請確認 LINE 是否收到。"
     except Exception as exc:
         print(f"❌ LINE 測試通知失敗 {uid}: {exc}")
@@ -21264,10 +21266,10 @@ def build_line_screener_message(user_id, mode, base_url=None,
             "radar", intraday=True, radar_deep_limit=48,
             on_complete=lambda: _push_line_with_retry(
                 user_id, build_line_screener_message(
-                    user_id, "radar", base_url, _completed_live_scan=True)),
+                    user_id, "radar", base_url, _completed_live_scan=True), reply=True),
             on_failure=lambda _exc: _push_line_with_retry(
                 user_id, TextSendMessage(
-                    text="❌ 雷達即時掃描未完成，公開行情資料源暫時無法回應；請稍後再輸入「雷達」重試。")))
+                    text="❌ 雷達即時掃描未完成，公開行情資料源暫時無法回應；請稍後再輸入「雷達」重試。"), reply=True))
         return _build_line_radar_pending_message(
             user_id, base_url, already_running=not started)
 
@@ -33463,7 +33465,7 @@ def web_home(uid):
     return redirect("/web/portfolio")
 
 
-PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=3">
+PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=4">
 <section class="push-card" id="push-settings-card" data-state="loading" aria-live="polite">
   <div class="push-hero">
     <div class="push-bell" aria-hidden="true">
@@ -33490,20 +33492,20 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 
   <div class="push-settings" data-push-extra hidden>
     <label class="push-row"><span><b>每日盤前簡報與新聞</b><small>交易日早上一則</small></span>
-      <input type="checkbox" class="push-switch" data-push-pref="daily"></label>
+      <input type="checkbox" class="push-switch-input" data-push-pref="daily"><i class="push-switch" aria-hidden="true"></i></label>
     <label class="push-row"><span><b>持股盤中異常</b><small>急漲急跌、爆量；同一檔有冷卻時間</small></span>
-      <input type="checkbox" class="push-switch" data-push-pref="anomaly"></label>
+      <input type="checkbox" class="push-switch-input" data-push-pref="anomaly"><i class="push-switch" aria-hidden="true"></i></label>
     <label class="push-row"><span><b>夜間靜音</b><small data-push-quiet-text>23:00–07:00 不打擾</small></span>
-      <input type="checkbox" class="push-switch" data-push-pref="quiet"></label>
+      <input type="checkbox" class="push-switch-input" data-push-pref="quiet"><i class="push-switch" aria-hidden="true"></i></label>
     <label class="push-row" data-push-line-row hidden><span><b>管理員：LINE 也同時發送</b><small>關掉可省 LINE 每月額度</small></span>
-      <input type="checkbox" class="push-switch" data-push-pref="lineToo"></label>
+      <input type="checkbox" class="push-switch-input" data-push-pref="lineToo"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-foot">
       <button type="button" class="push-secondary" data-push-test>送一則測試通知</button>
       <button type="button" class="push-link" data-push-disable>關閉這台裝置的通知</button>
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=3" defer></script>
+<script src="/static/push-settings.js?v=4" defer></script>
 """
 
 
@@ -56892,13 +56894,13 @@ def _line_async_query(user_id, feature, build_fn, reply_token, base_url=None,
             print(f"⚠️ LINE Reply 回傳失敗，改用 Push 備援 {user_id} {cfg['name']}: {type(reply_exc).__name__}: {reply_exc}")
             # 僅在 Reply API 失敗時才退回 Push；正常主動查詢不再固定消耗 Push 額度。
             for index, message in enumerate(reply_batch, 1):
-                _push_line_with_retry(user_id, message)
+                _push_line_with_retry(user_id, message, reply=True)
                 print(f"📤 LINE Push 備援送出 {user_id} {cfg['name']} {index}/{len(reply_batch)}")
 
         # LINE 單次 Reply 最多五則；超出的結果保留原有 Push 傳送能力。
         for index, message in enumerate(push_batch, 1):
             try:
-                _push_line_with_retry(user_id, message)
+                _push_line_with_retry(user_id, message, reply=True)
                 print(f"📤 LINE 超量分段 Push 送出 {user_id} {cfg['name']} {index}/{len(push_batch)}")
             except Exception as push_exc:
                 # 前五則已成功 Reply；額外分段失敗只記錄，不再補發錯誤訊息造成重複通知。
@@ -56943,7 +56945,7 @@ def _line_async_query(user_id, feature, build_fn, reply_token, base_url=None,
             except Exception as reply_exc:
                 print(f"⚠️ LINE 錯誤通知改用 Push 備援 {user_id}: {reply_exc}")
                 try:
-                    _push_line_with_retry(user_id, error_message)
+                    _push_line_with_retry(user_id, error_message, reply=True)
                 except Exception as push_exc:
                     print(f"❌ LINE 背景查詢失敗通知也送不出去 {user_id}: {push_exc}")
         finally:

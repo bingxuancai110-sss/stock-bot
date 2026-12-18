@@ -146,6 +146,59 @@ def read_us_close(cur, today):
     return latest_us_close(cur.fetchall(), today)
 
 
+NOTABLE_RADAR_STATES = ("真正帶量突破", "帶量上漲")
+NOTABLE_RADAR_VOLUME = 1.5
+
+
+def radar_stock_is_notable(row):
+    """通知台只留值得看的雷達訊號：真正帶量突破、帶量上漲、跌破，或量比 1.5 倍以上。
+
+    「價格強、量能普通」這類每批都會進進出出的弱訊號不再洗版；舊資料沒存明細的照留。"""
+    if not isinstance(row, dict):
+        return True
+    state = str(row.get("radar_state") or "")
+    breakout = str(row.get("breakout") or "")
+    volume = _number(row.get("vol_ratio"))
+    if not state and not breakout and volume is None:
+        return True
+    if "跌破" in breakout or any(mark in state for mark in NOTABLE_RADAR_STATES):
+        return True
+    return volume is not None and volume >= NOTABLE_RADAR_VOLUME
+
+
+def focus_radar_feed(events):
+    """把雷達「新增 N 檔」批次濾成重點：去掉弱訊號，同一天已通知過的股票不再重複出現。
+
+    events 為 read_events 的 (day, event) 清單、新到舊排序；回傳同樣格式與順序。"""
+    seen_by_day = {}
+    kept = []
+    for day, event in reversed(events):
+        if event.get("event_key") != "radar_entered":
+            kept.append((day, event))
+            continue
+        evidence = dict(event.get("evidence") or {})
+        rows = event.get("stocks") or evidence.get("stocks") or []
+        by_code = {str(row.get("code")): row for row in rows if isinstance(row, dict)}
+        codes = evidence.get("codes")
+        if not by_code or not isinstance(codes, list):
+            kept.append((day, event))
+            continue
+        seen = seen_by_day.setdefault(day, set())
+        focus = [str(code) for code in codes
+                 if str(code) not in seen and radar_stock_is_notable(by_code.get(str(code)))]
+        if not focus:
+            continue
+        seen.update(focus)
+        evidence["codes"] = focus
+        if "stocks" in evidence:
+            evidence["stocks"] = [by_code[code] for code in focus if code in by_code]
+        title = re.sub(r"新增 \d+ 檔", f"新增 {len(focus)} 檔", str(event.get("title") or ""))
+        kept.append((day, {**event, "title": title, "evidence": evidence,
+                           "stocks": [by_code[code] for code in focus if code in by_code]}))
+    kept.reverse()
+    return kept
+
+
 def radar_event_identity(event):
     evidence = event.get("evidence") or {}
     identity = [event["event_key"], evidence.get("codes"), evidence.get("old"), evidence.get("new")]
@@ -283,7 +336,7 @@ def read_events(cur, category, uid, today):
                 FROM shared_data_snapshots s CROSS JOIN LATERAL jsonb_each(s.payload) AS event
                 WHERE s.snapshot_key = ANY(%s)
             ) feed
-            ORDER BY event_day DESC, observed_at DESC NULLS LAST, event_id DESC LIMIT 120
+            ORDER BY event_day DESC, observed_at DESC NULLS LAST, event_id DESC LIMIT 400
         """, (since, today, list(DAILY_CATEGORIES[category]), keys))
     else:
         cur.execute("""
@@ -305,6 +358,9 @@ def read_events(cur, category, uid, today):
             seen.add(key)
         events.append((str(day), dict(title=title, detail=detail, observed_at=observed_at,
                                       evidence=evidence or {}, event_key=event_key, stocks=stocks)))
+    if category == "radar":
+        # 雷達一天掃幾十批，弱訊號與重複股票只留在雷達頁，通知台只放重點。
+        events = focus_radar_feed(events)[:120]
     return events
 
 

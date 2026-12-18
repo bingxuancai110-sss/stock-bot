@@ -20,6 +20,11 @@
   function show(el, on) { if (el) el.hidden = !on; }
   function say(text) { if (status) status.textContent = text; }
   function pad(h) { return (h < 10 ? '0' : '') + h + ':00'; }
+  // 開關旁邊同時標「開／關」，不只靠顏色分辨。
+  function mark(el) {
+    var row = el.closest('.push-row');
+    if (row) row.classList.toggle('is-on', !!el.checked);
+  }
 
   function post(url, body) {
     return fetch(url, {method: 'POST', credentials: 'same-origin',
@@ -69,6 +74,7 @@
     var values = {daily: cfg.daily, anomaly: cfg.anomaly, quiet: cfg.quiet, lineToo: cfg.lineToo};
     Array.prototype.forEach.call(switches, function (el) {
       el.checked = !!values[el.getAttribute('data-push-pref')];
+      mark(el);
     });
     if (quietText && cfg.quietStart != null) {
       quietText.textContent = pad(cfg.quietStart) + '–' + pad(cfg.quietEnd) + ' 不打擾';
@@ -153,11 +159,13 @@
       var body = {};
       body[key] = el.checked;
       el.disabled = true;
+      mark(el);
       post('/web/api/push/prefs', body).then(function (res) {
         if (!res.ok) throw new Error('save');
         say(labels[key] + (el.checked ? '：已開啟' : '：已關閉'));
       }).catch(function () {
         el.checked = !el.checked;
+        mark(el);
         say('設定沒有存到，請再試一次。');
       }).then(function () { el.disabled = false; });
     });
