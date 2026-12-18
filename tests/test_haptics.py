@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=6" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=7" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 
@@ -99,3 +99,10 @@ def test_ios_leaves_big_cards_and_rows_uncovered_so_the_page_still_scrolls():
     assert "var FULL = CURATED + ',' + BROAD;" in JS
     assert "function tooBig(el) { return !el.matches(CURATED) && !el.matches(ALWAYS) && !small(el); }" in JS
     assert "r.height <= 52 && r.width * r.height <= 12000" in JS
+
+
+def test_cover_never_grows_past_its_button():
+    # A static host makes the absolute cover fill the whole screen: no scrolling, vibrates everywhere.
+    assert "el.style.setProperty('position', 'relative', 'important');" in JS
+    assert "if (a.width > b.width + 4 || a.height > b.height + 4) uncover(sw);" in JS
+    assert "if (el.__hxPositioned) { el.style.removeProperty('position'); el.__hxPositioned = false; }" in JS

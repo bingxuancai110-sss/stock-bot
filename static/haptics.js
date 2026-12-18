@@ -164,7 +164,12 @@
 
   function cover(el) {
     if (el.__hxCover || el.closest('.hx-cover') || skipped(el) || tooBig(el)) return;
-    if (window.getComputedStyle(el).position === 'static') el.classList.add('hx-host');
+    if (window.getComputedStyle(el).position === 'static') {
+      el.classList.add('hx-host');
+      // 有些頁面樣式用 !important 把按鈕固定成 static，class 蓋不過；直接寫在元素上。
+      el.style.setProperty('position', 'relative', 'important');
+      el.__hxPositioned = true;
+    }
     var sw = document.createElement('input');
     sw.type = 'checkbox';
     sw.setAttribute('switch', '');
@@ -181,12 +186,19 @@
     });
     el.__hxCover = sw;
     el.appendChild(sw);
+    // 保險：開關一定要跟按鈕一樣大。若還是撐到整個畫面（會擋住捲動、到處都震），就拿掉。
+    var a = sw.getBoundingClientRect(), b = el.getBoundingClientRect();
+    if (a.width > b.width + 4 || a.height > b.height + 4) uncover(sw);
   }
 
   function uncover(sw) {
     var el = sw.parentNode;
     sw.remove();
-    if (el) { el.__hxCover = null; el.classList.remove('hx-host'); }
+    if (el) {
+      el.__hxCover = null;
+      el.classList.remove('hx-host');
+      if (el.__hxPositioned) { el.style.removeProperty('position'); el.__hxPositioned = false; }
+    }
   }
 
   // 排行榜一頁就有上千個展開鈕：只在按鈕捲到畫面附近（或展開後看得到）時才蓋開關。
