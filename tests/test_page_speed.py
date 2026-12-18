@@ -209,3 +209,53 @@ def test_industry_map_waits_for_a_new_close_with_a_light_check_only():
     store.completed_cache = ("2026-12-18", _time.monotonic() + 60, "2026-12-18")
     store.snapshot(expected="2026-12-18")
     assert reads == [1]  # a newer complete close triggers the real read
+
+
+def _snapshot_check_ns(recover, now):
+    import threading as _threading
+    from concurrent.futures import ThreadPoolExecutor as _Pool
+    src = source()
+    block = re.search(r"(?ms)^def _check_daily_snapshot_in_background\(.*?(?=^\S)", src)[0]
+    ns = {"time": time, "threading": _threading, "taiwan_now": lambda: now,
+          "_recover_interrupted_daily_snapshot": recover,
+          "_DAILY_SNAPSHOT_CHECK_EXECUTOR": _Pool(max_workers=1),
+          "_daily_snapshot_check_lock": _threading.Lock(),
+          "_daily_snapshot_verified_until": 0.0, "_DAILY_SNAPSHOT_VERIFIED_SECONDS": 600.0}
+    exec(block, ns)
+    return ns
+
+
+def test_page_visit_does_not_wait_for_the_daily_snapshot_check():
+    import threading as _threading
+    from datetime import datetime
+    gate, done = _threading.Event(), _threading.Event()
+
+    def recover():
+        gate.wait(5)
+        done.set()
+        return True
+
+    ns = _snapshot_check_ns(recover, datetime(2026, 12, 18, 14, 30))
+    started = time.monotonic()
+    assert ns["_check_daily_snapshot_in_background"]() is True
+    assert time.monotonic() - started < 0.5  # the request is not blocked
+    assert ns["_check_daily_snapshot_in_background"]() is False  # one check at a time
+    gate.set()
+    assert done.wait(5)
+    ns["_DAILY_SNAPSHOT_CHECK_EXECUTOR"].shutdown(wait=True)
+    assert ns["_daily_snapshot_verified_until"] > time.monotonic()  # verified: pause re-checks
+    assert ns["_check_daily_snapshot_in_background"]() is False
+
+
+def test_morning_true_does_not_pause_the_afternoon_check():
+    from datetime import datetime
+    ns = _snapshot_check_ns(lambda: True, datetime(2026, 12, 18, 10, 0))
+    assert ns["_check_daily_snapshot_in_background"]() is True
+    ns["_DAILY_SNAPSHOT_CHECK_EXECUTOR"].shutdown(wait=True)
+    assert ns["_daily_snapshot_verified_until"] == 0.0
+
+
+def test_snapshot_recovery_hook_hands_off_instead_of_querying():
+    hook = re.search(r"(?ms)^def _recover_daily_snapshot_after_restart\(.*?(?=^\S)", source())[0]
+    assert "_check_daily_snapshot_in_background()" in hook
+    assert "_recover_interrupted_daily_snapshot()" not in hook
