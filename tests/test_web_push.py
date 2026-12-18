@@ -1,0 +1,192 @@
+"""Web Push encryption (RFC 8291), VAPID (RFC 8292) and the LINE→App mirror."""
+import json
+import os
+import re
+import struct
+import threading
+import time
+from types import SimpleNamespace
+from urllib.parse import urlparse
+
+import jwt
+import pytest
+from cryptography.hazmat.primitives import hashes, hmac, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+import web_push
+from tests.main_function_loader import source
+
+
+def _hmac(key, data):
+    mac = hmac.HMAC(key, hashes.SHA256())
+    mac.update(data)
+    return mac.finalize()
+
+
+def _receiver():
+    """A browser-side key pair + auth secret, as PushManager.subscribe would create."""
+    private = ec.generate_private_key(ec.SECP256R1())
+    public = private.public_key().public_bytes(serialization.Encoding.X962,
+                                               serialization.PublicFormat.UncompressedPoint)
+    auth = os.urandom(16)
+    return private, public, auth
+
+
+def _decrypt(body, ua_private, ua_public, auth):
+    """Independent receiver-side implementation of RFC 8291 §3.4 / RFC 8188."""
+    salt = body[:16]
+    rs, idlen = struct.unpack(">IB", body[16:21])
+    as_public = body[21:21 + idlen]
+    ciphertext = body[21 + idlen:]
+    assert rs == 4096 and idlen == 65 and len(ciphertext) <= rs
+    as_key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), as_public)
+    ecdh = ua_private.exchange(ec.ECDH(), as_key)
+    ikm = _hmac(_hmac(auth, ecdh), b"WebPush: info\x00" + ua_public + as_public + b"\x01")
+    prk = _hmac(salt, ikm)
+    cek = _hmac(prk, b"Content-Encoding: aes128gcm\x00\x01")[:16]
+    nonce = _hmac(prk, b"Content-Encoding: nonce\x00\x01")[:12]
+    padded = AESGCM(cek).decrypt(nonce, ciphertext, None)
+    assert padded.endswith(b"\x02")
+    return padded[:-1]
+
+
+def test_payload_round_trips_through_an_independent_receiver():
+    ua_private, ua_public, auth = _receiver()
+    payload = web_push.build_payload("台積電 跌破均線", "2330 現價 1,020\n跌幅 -3.2%", "/web/positions", "anomaly")
+    body = web_push.encrypt_payload(payload, web_push.b64url_encode(ua_public), web_push.b64url_encode(auth))
+    data = json.loads(_decrypt(body, ua_private, ua_public, auth))
+    assert data == {"title": "台積電 跌破均線", "body": "2330 現價 1,020\n跌幅 -3.2%",
+                    "url": "/web/positions", "tag": "anomaly"}
+
+
+def test_each_message_uses_fresh_salt_and_sender_key():
+    _, ua_public, auth = _receiver()
+    a = web_push.encrypt_payload(b"x", web_push.b64url_encode(ua_public), web_push.b64url_encode(auth))
+    b = web_push.encrypt_payload(b"x", web_push.b64url_encode(ua_public), web_push.b64url_encode(auth))
+    assert a[:16] != b[:16] and a[21:86] != b[21:86]
+
+
+def test_bad_subscription_keys_are_rejected():
+    with pytest.raises(ValueError):
+        web_push.encrypt_payload(b"x", web_push.b64url_encode(b"\x04" * 10), web_push.b64url_encode(os.urandom(16)))
+
+
+def test_vapid_header_is_a_valid_es256_jwt_for_the_push_origin():
+    key = web_push.load_private_key(web_push.generate_vapid_private_pem())
+    header = web_push.vapid_authorization("https://web.push.apple.com/abc/def", key,
+                                          "https://stock-bot-6xct.onrender.com")
+    token = re.search(r"t=([^,]+)", header)[1]
+    k = re.search(r"k=(\S+)", header)[1]
+    assert k == web_push.vapid_public_key_b64(key) and len(web_push.b64url_decode(k)) == 65
+    claims = jwt.decode(token, key.public_key(), algorithms=["ES256"],
+                        audience="https://web.push.apple.com")
+    assert claims["sub"] == "https://stock-bot-6xct.onrender.com"
+    assert 0 < claims["exp"] - time.time() <= 24 * 3600
+
+
+def test_long_bodies_are_trimmed_and_urls_stay_local():
+    raw = web_push.build_payload("t", "長" * 5000, "https://evil.example/")
+    data = json.loads(raw)
+    assert len(raw) <= web_push.MAX_PAYLOAD and data["url"] == "/web/notifications"
+
+
+def test_send_posts_encrypted_body_with_required_headers():
+    ua_private, ua_public, auth = _receiver()
+    key = web_push.load_private_key(web_push.generate_vapid_private_pem())
+    seen = {}
+
+    class Session:
+        def post(self, url, data, headers, timeout):
+            seen.update(url=url, data=data, headers=headers)
+            return SimpleNamespace(status_code=201)
+
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/xyz",
+           "p256dh": web_push.b64url_encode(ua_public), "auth": web_push.b64url_encode(auth)}
+    assert web_push.send(sub, b'{"title":"hi"}', key, "https://x.example", session=Session()) == 201
+    assert seen["headers"]["Content-Encoding"] == "aes128gcm" and seen["headers"]["TTL"] == "86400"
+    assert _decrypt(seen["data"], ua_private, ua_public, auth) == b'{"title":"hi"}'
+    with pytest.raises(ValueError):
+        web_push.send(dict(sub, endpoint="http://fcm.googleapis.com/x"), b"x", key, "s", session=Session())
+
+
+# ── main.py wiring ──
+
+def _fn(name):
+    match = re.search(r'(?ms)^def ' + re.escape(name) + r'\b.*?(?=^def |^@|^class |^# ──|\Z)', source())
+    assert match, name
+    return match[0]
+
+
+@pytest.fixture
+def ns():
+    ns = {"urlparse": urlparse, "threading": threading, "time": time,
+          "_WEB_PUSH_ALLOWED_HOSTS": ("push.apple.com", "fcm.googleapis.com",
+                                      "push.services.mozilla.com", "notify.windows.com")}
+    for name in ("_web_push_endpoint_allowed", "_line_message_text", "_mirror_line_push_to_web",
+                 "_push_line_with_retry"):
+        exec(_fn(name), ns)
+    return ns
+
+
+@pytest.mark.parametrize("endpoint,ok", [
+    ("https://web.push.apple.com/QGx", True),
+    ("https://fcm.googleapis.com/fcm/send/abc", True),
+    ("https://updates.push.services.mozilla.com/wpush/v2/x", True),
+    ("https://evil.example/push.apple.com", False),
+    ("https://push.apple.com.evil.example/x", False),
+    ("http://web.push.apple.com/x", False),
+    ("https://169.254.169.254/latest", False),
+])
+def test_only_known_push_services_are_accepted(ns, endpoint, ok):
+    assert ns["_web_push_endpoint_allowed"](endpoint) is ok
+
+
+def test_line_messages_become_notification_text(ns):
+    text = ns["_line_message_text"]
+    assert text(SimpleNamespace(text="hello")) == "hello"
+    assert text(SimpleNamespace(alt_text="卡片摘要")) == "卡片摘要"
+    assert text([SimpleNamespace(text="a"), SimpleNamespace(alt_text="b")]) == "a\nb"
+
+
+def _wire(ns, subs, line_too):
+    calls = {"web": [], "line": []}
+    ns["_web_push_subscriptions"] = lambda uid: subs
+    ns["_web_push_line_too"] = lambda uid: line_too
+    ns["send_web_push"] = lambda uid, title, body, subscriptions=None: calls["web"].append((uid, title, body))
+    ns["line_bot_api"] = SimpleNamespace(push_message=lambda uid, msg: calls["line"].append(uid))
+    return calls
+
+
+def _join_threads():
+    for t in threading.enumerate():
+        if t is not threading.current_thread() and t.daemon:
+            t.join(timeout=2)
+
+
+def test_line_push_is_mirrored_to_the_app(ns):
+    calls = _wire(ns, [{"endpoint": "e"}], line_too=True)
+    ns["_push_line_with_retry"]("U1", SimpleNamespace(text="異常提醒\n2330 急跌"))
+    _join_threads()
+    assert calls["web"] == [("U1", "異常提醒", "2330 急跌")] and calls["line"] == ["U1"]
+
+
+def test_app_only_users_skip_line(ns):
+    calls = _wire(ns, [{"endpoint": "e"}], line_too=False)
+    ns["_push_line_with_retry"]("U1", SimpleNamespace(text="提醒"))
+    _join_threads()
+    assert calls["web"] and calls["line"] == []
+
+
+def test_users_without_app_push_still_get_line(ns):
+    calls = _wire(ns, [], line_too=False)
+    ns["_push_line_with_retry"]("U1", SimpleNamespace(text="提醒"))
+    assert calls["web"] == [] and calls["line"] == ["U1"]
+
+
+def test_push_tables_are_hidden_from_the_public_api():
+    src = source()
+    for table in ("web_push_subscriptions", "web_push_prefs", "app_secrets"):
+        assert f"CREATE TABLE IF NOT EXISTS {table}" in src
+    assert 'for _push_table in ("web_push_subscriptions", "web_push_prefs", "app_secrets")' in src
+    assert "ENABLE ROW LEVEL SECURITY" in src
