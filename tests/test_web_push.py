@@ -15,7 +15,10 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 import web_push
+from pathlib import Path
 from tests.main_function_loader import source
+
+ROOT_STATIC = Path(__file__).resolve().parents[1] / "static"
 
 
 def _hmac(key, data):
@@ -182,6 +185,41 @@ def test_users_without_app_push_still_get_line(ns):
     calls = _wire(ns, [], line_too=False)
     ns["_push_line_with_retry"]("U1", SimpleNamespace(text="提醒"))
     assert calls["web"] == [] and calls["line"] == ["U1"]
+
+
+def _line_too_ns(admin, row):
+    ns = {"time": time, "threading": threading, "_WEB_PUSH_CACHE_LOCK": threading.Lock(),
+          "_WEB_PUSH_PREFS_CACHE": {}, "_WEB_PUSH_CACHE_SECONDS": 60,
+          "is_admin": lambda uid: admin, "release_db_connection": lambda c: None}
+
+    class Cur:
+        def execute(self, *a):
+            pass
+
+        def fetchone(self):
+            return row
+
+        def close(self):
+            pass
+
+    ns["get_db_connection"] = lambda: SimpleNamespace(cursor=Cur, rollback=lambda: None)
+    exec(_fn("_web_push_line_too"), ns)
+    return ns["_web_push_line_too"]
+
+
+def test_only_admins_can_keep_line_alongside_app_push():
+    assert _line_too_ns(admin=False, row=(True,))("U1") is False
+    assert _line_too_ns(admin=True, row=None)("U1") is True
+    assert _line_too_ns(admin=True, row=(False,))("U1") is False
+
+
+def test_line_choice_is_admin_only_in_api_and_card():
+    src = source()
+    assert "if not _same_origin_json_post() or not is_admin(uid):" in src
+    assert '"canChooseLine": admin' in src
+    assert "<label data-push-line-row hidden>" in src
+    js = (ROOT_STATIC / "push-settings.js").read_text(encoding="utf-8")
+    assert "show(card.querySelector('[data-push-line-row]'), !!cfg.canChooseLine)" in js
 
 
 def test_push_tables_are_hidden_from_the_public_api():

@@ -59,6 +59,8 @@
     .then(function (cfg) {
       if (!cfg.ok) throw new Error('config');
       publicKey = cfg.publicKey;
+      // 只有管理員可以選 LINE 是否同時發送；一般使用者開了 App 推播就只走 App。
+      show(card.querySelector('[data-push-line-row]'), !!cfg.canChooseLine);
       if (lineToggle) lineToggle.checked = cfg.lineToo !== false;
       return registration().then(function (reg) { return reg.pushManager.getSubscription(); });
     })

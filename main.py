@@ -3409,8 +3409,16 @@ def _web_push_subscriptions(user_id):
 
 
 def _web_push_line_too(user_id):
-    """使用者有開 App 推播時，LINE 是否也照送（預設照送）。"""
+    """使用者有開 App 推播時，LINE 是否也照送。
+
+    LINE 免費額度很少，所以一般使用者開了 App 推播就只走 App；只有管理員
+    可以自己選擇 LINE 要不要同時發送（預設照送）。"""
     uid = str(user_id or "").strip()
+    try:
+        if not is_admin(uid):
+            return False
+    except Exception:
+        return False
     now = time.monotonic()
     with _WEB_PUSH_CACHE_LOCK:
         cached = _WEB_PUSH_PREFS_CACHE.get(uid)
@@ -31304,9 +31312,11 @@ def web_push_config(uid):
     except Exception as exc:
         print(f"⚠️ App 推播金鑰讀取失敗：{type(exc).__name__}", flush=True)
         return _push_json({"ok": False}, 503)
+    admin = bool(is_admin(uid))
     return _push_json({"ok": True, "publicKey": public_key,
                        "devices": len(_web_push_subscriptions(uid)),
-                       "lineToo": _web_push_line_too(uid)})
+                       "canChooseLine": admin,
+                       "lineToo": _web_push_line_too(uid) if admin else False})
 
 
 @app.route("/web/api/push/subscribe", methods=["POST"])
@@ -31373,7 +31383,7 @@ def web_push_unsubscribe(uid):
 @app.route("/web/api/push/prefs", methods=["POST"])
 @web_login_required
 def web_push_prefs(uid):
-    if not _same_origin_json_post():
+    if not _same_origin_json_post() or not is_admin(uid):
         abort(403)
     line_too = bool((request.get_json(silent=True) or {}).get("lineToo", True))
     conn = get_db_connection()
@@ -33371,10 +33381,10 @@ PUSH_SETTINGS_CARD_HTML = """<style>
   </div>
   <div data-push-extra hidden>
     <div class="push-card-actions" style="margin-top:8px"><button type="button" data-push-test>送一則測試通知</button></div>
-    <label><input type="checkbox" data-push-line-too checked> LINE 也同時發送（關掉可省 LINE 每月額度）</label>
+    <label data-push-line-row hidden><input type="checkbox" data-push-line-too checked> 管理員：LINE 也同時發送（關掉可省 LINE 每月額度）</label>
   </div>
 </section>
-<script src="/static/push-settings.js?v=1" defer></script>
+<script src="/static/push-settings.js?v=2" defer></script>
 """
 
 
