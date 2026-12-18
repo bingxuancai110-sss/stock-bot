@@ -215,6 +215,6 @@ body#stockbot-app #app-page-content .sf-lab :is(.sf-panel h2,.sf-batch>strong,.s
 .sf-lab .sf-quiet {margin:0}
 
 /* 分頁列：依字數分配寬度、字放大；窄螢幕可左右滑。 */
-#app-page-content .sf-lab .sf-tabs {display:flex!important;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#app-page-content .sf-lab .sf-tabs {display:flex!important;flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 #app-page-content .sf-lab .sf-tabs::-webkit-scrollbar {display:none}
-#app-page-content .sf-lab .sf-tabs a {flex:1 0 auto;padding:4px 8px;font-size:.86rem}
+#app-page-content .sf-lab .sf-tabs a {flex:1 0 auto;padding:4px 6px;font-size:.86rem}
