@@ -142,13 +142,69 @@ def _market_metrics(days, stop, window, weight):
             hit = _MARKET_METRICS["data"].get(key)
             if hit is not None:
                 return hit
-    active = days[:stop]
-    metrics = period_metrics(active, active[-1]["quotes"].keys(), window, weight) if active else {}
+            matrix = _MARKET_METRICS.get("matrix")
+        else:
+            matrix = None
+    if matrix is None:
+        matrix = _market_matrix(days)
+    metrics = _matrix_period_metrics(matrix, days, stop, window, weight)
     with _MARKET_METRICS_LOCK:
         if _MARKET_METRICS["days"] is not days:
             _MARKET_METRICS["days"], _MARKET_METRICS["data"] = days, {}
+        _MARKET_METRICS["matrix"] = matrix
         _MARKET_METRICS["data"][key] = metrics
     return metrics
+
+
+def _market_matrix(days):
+    """Day x stock arrays of growth factors and turnover; NaN marks a missing point."""
+    import numpy as np
+    codes = sorted({code for daily in days for code in daily["quotes"]})
+    index = {code: column for column, code in enumerate(codes)}
+    factors = np.full((len(days), len(codes)), np.nan)
+    turnover = np.full((len(days), len(codes)), np.nan)
+    present = np.zeros((len(days), len(codes)), dtype=bool)
+    traded = np.zeros((len(days), len(codes)), dtype=bool)
+    for row_index, daily in enumerate(days):
+        for code, row in daily["quotes"].items():
+            column = index[code]
+            factors[row_index, column] = 1 + row[0] / 100
+            present[row_index, column] = True
+            if row[3] is not None:
+                turnover[row_index, column] = row[3]
+                traded[row_index, column] = True
+    return codes, factors, turnover, present, traded
+
+
+def _matrix_period_metrics(matrix, days, stop, window, weight):
+    """Same result as period_metrics(days[:stop], <every stock>, window, weight).
+
+    Reducing along the day axis multiplies and adds one day after another, in
+    the same order as math.prod / sum, so the floats are identical.
+    """
+    import numpy as np
+    if stop < window or stop < 1:
+        return {}
+    codes, factors, turnover, present, traded = matrix
+    rows = slice(stop - window, stop)
+    valid = present[rows].all(axis=0)
+    growth = np.multiply.reduce(factors[rows], axis=0)
+    turnover_ok = traded[rows].all(axis=0)
+    turnover_sum = np.add.reduce(turnover[rows], axis=0)
+    before = days[stop - window - 1]["quotes"] if stop > window else {}
+    result = {}
+    for column in np.flatnonzero(valid).tolist():
+        code = codes[column]
+        prior = before.get(code)
+        cap = prior[1] * prior[4] if prior and prior[4] and prior[1] else None
+        if weight == "cap" and not cap:
+            continue
+        result[code] = {
+            "return": 100 * (float(growth[column]) - 1),
+            "weight": cap if weight == "cap" else 1,
+            "turnover": float(turnover_sum[column]) if turnover_ok[column] else None,
+        }
+    return result
 
 
 def history(days, codes, window, weight, points=7):
