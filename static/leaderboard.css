@@ -524,6 +524,9 @@ html body#stockbot-app #app-page-content #leaderboard-page > :is(.leaderboard-hi
 #leaderboard-page .lb-return .lb-relative { justify-content:flex-end; }
 @media(max-width:540px){
   #leaderboard-page .lb-return .lb-relative > span { flex-basis:100%; }
+  /* Two stacked lines: size the column by the wider line, not by both on one
+     line, so names keep their width instead of wrapping to three lines. */
+  #leaderboard-page .lb-return .lb-relative { display:inline-grid; justify-items:end; gap:1px; text-align:right; }
 }
 
 #leaderboard-page .lb-long-chart-title { font-size:15px; font-weight:800; margin-bottom:8px; }

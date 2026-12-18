@@ -27,8 +27,8 @@ body[data-app-view="portfolio"] {
 #hv2 .first .hv2-sub2 {display:block!important;margin-top:7px!important}
 #hv2 .first .hv2-px:not(.ui-number-source) {font-size:clamp(26px,8.2vw,40px)!important;line-height:1.25!important;letter-spacing:-.035em!important;color:white!important;margin-top:6px!important}
 #hv2 .first .hv2-head-r b {font-size:clamp(18px,5.4vw,26px)!important;margin-top:7px!important;color:white!important}
-#hv2 .first .up {color:#ffa69f!important}
-#hv2 .first .down {color:#80f0ca!important}
+#hv2 .first .up, #hv2 .first .hv2-head-r b.up {color:#ffa69f!important}
+#hv2 .first .down, #hv2 .first .hv2-head-r b.down {color:#80f0ca!important}
 #hv2 .first .hv2-eye {position:absolute!important;inset:-12px auto auto 46px!important;margin:0!important;width:44px!important;height:44px!important;background:transparent!important;box-shadow:none!important;border:0!important;color:#d0e4f4!important}
 #hv2 .hv2-eye svg {width:18px!important;height:18px!important}
 #hv2 .hv2-feature-section {padding:4px 0 14px!important;margin:0!important;border:none!important}

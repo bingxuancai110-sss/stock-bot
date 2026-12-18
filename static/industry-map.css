@@ -306,7 +306,7 @@
 .im-control-row .im-selects { flex: 1; min-width: 0; }
 .im-control-row select, .im-control-row button { min-height: 40px; }
 .im-control-row button { flex: none; }
-.im-section header { margin-bottom: 12px; }
+.im-section header { margin-bottom: 12px; padding: 0; } /* not the page-title header padding */
 .im-section header small { line-height: 1.45; }
 .im-tile { min-height: 103px; padding: 10px; gap: 4px; border-radius: 11px; }
 .im-tile span { font-size: .86rem; }

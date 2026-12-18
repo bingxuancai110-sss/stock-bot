@@ -993,7 +993,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=43">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=44">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<script defer src="/static/industry-rank-motion.js?v=2"></script>'
             '<script defer src="/static/industry-concepts.js?v=6"></script>'
