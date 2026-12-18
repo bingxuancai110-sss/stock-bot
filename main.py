@@ -27190,6 +27190,22 @@ body #app-page-content .holding-card button:active {
 }
 """
 
+from asset_versions import ACTIVE_ETF_CSS_VERSION
+WORKBENCH_PAGE_TITLES = {"選股工作台", "選股"}
+# 選股頁的專屬樣式另外提供成可快取的檔案：其他頁先載入但不套用（media="not all"），
+# 切到選股時只換內容、不重開整頁，也能拿到同一份樣式。
+WORKBENCH_ROUTE_CSS = WORKBENCH_CSS + WORKBENCH_TOUCH_CSS
+WORKBENCH_ROUTE_CSS_VERSION = hashlib.sha1(WORKBENCH_ROUTE_CSS.encode("utf-8")).hexdigest()[:10]
+
+
+@app.route("/assets/workbench-route.css")
+def workbench_route_css():
+    response = make_response(WORKBENCH_ROUTE_CSS)
+    response.headers["Content-Type"] = "text/css; charset=utf-8"
+    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
+
+
 def render_page(title, body, nav_active=None, user_name=None):
     """所有網頁共用的外框。用字串組裝就好，這個規模不需要模板引擎。"""
     # 盤前是獨立頁面，不能因為底部沒有專屬分頁就誤亮「今日」。
@@ -27248,7 +27264,10 @@ def render_page(title, body, nav_active=None, user_name=None):
     # LINE WebView 偶爾不保留 cookie；導覽列也必須帶著有效 token，不能只有內容區帶。
     nav = preserve_web_token(nav)
     bottom_nav = preserve_web_token(bottom_nav)
-    page_extra_css = (WORKBENCH_CSS + WORKBENCH_TOUCH_CSS) if title in {"選股工作台", "選股"} else ""
+    page_extra_css = WORKBENCH_ROUTE_CSS if title in WORKBENCH_PAGE_TITLES else ""
+    workbench_route_link = ("" if title in WORKBENCH_PAGE_TITLES else
+                            f'<link id="workbench-route-css" rel="stylesheet" media="not all" '
+                            f'href="/assets/workbench-route.css?v={WORKBENCH_ROUTE_CSS_VERSION}">')
     # 未登入入口是獨立的註冊／登入頁，不顯示登入後的底部分頁或「綁定 Google」按鈕，避免新使用者誤以為已登入。
     if title == "登入台股 BOT":
         # 未登入入口不顯示任何登入後導覽元素；不能只靠視覺上縮小按鈕。
@@ -27359,6 +27378,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <style>@layer sbstyle;</style>
 <style>{BASE_CSS}</style>
 <style>{page_extra_css}</style>
+{workbench_route_link}
 <style id="global-visual-refresh-v236">{GLOBAL_VISUAL_CSS}</style>
 <style id="v12-final-page-overrides">{late_page_css}</style>
 <style id="v274-visual-only-polish">{VISUAL_ONLY_POLISH_CSS}</style>
@@ -28897,7 +28917,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
-<link rel="stylesheet" href="/static/active-etf.css?v=etf-visual-37">
+<link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=6"></script>
 <script defer src="/static/active-etf-dashboard.js?v=13"></script>
@@ -29174,6 +29194,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   var preloadView = location.pathname;
   var preloadedData = new Map();
   var preloadTimer = 0, preloadJob = null;
+  // 伺服器記憶體吃緊時會對預先載入回 429；之後一段時間不再逐頁重試，
+  // 免得每次都多佔一條連線、拖慢使用者真正點的那一頁。
+  var preloadPausedUntil = 0;
   var noticePreload = null, noticeFetchedAt = -Infinity;
   function preloadNotifications() {{
     var bell = document.querySelector('.app-notice-link[data-notice-scope]');
@@ -29353,6 +29376,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       ? (appRouteKeys[noticeReturnUrl()?.pathname] || 'portfolio') : key;
     if (selectedKey && !links.some(function(link) {{ return link.dataset.appNavKey === selectedKey; }})) selectedKey = 'more';
     document.body.dataset.appView = key || 'page';
+    var workbenchCss = document.getElementById('workbench-route-css');
+    if (workbenchCss) workbenchCss.media = path === '/web/workbench' ? 'all' : 'not all';
     function select(link, active) {{
       link.classList.toggle('on', active);
       if (active) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current');
@@ -29366,6 +29391,16 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var h1 = document.querySelector('.app-header h1');
     if (h1 && appTitles[path]) h1.textContent = appTitles[path];
     if (appTitles[path]) document.title = appTitles[path] + '｜台股 BOT';
+  }}
+  // 選股頁樣式在其他頁先載入但不套用；切過去前確認已下載，避免內容先以無樣式出現。
+  function workbenchCssReady() {{
+    var link = document.getElementById('workbench-route-css');
+    if (!link || link.sheet) return Promise.resolve();
+    return new Promise(function(resolve) {{
+      link.addEventListener('load', resolve, {{once:true}});
+      link.addEventListener('error', resolve, {{once:true}});
+      window.setTimeout(resolve, 3000);
+    }});
   }}
   function showAppToast(message, kind) {{
     var old = document.querySelector('.app-ux-toast');
@@ -29481,6 +29516,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 
   function schedulePagePreload() {{
     var connection = navigator.connection;
+    if (performance.now() < preloadPausedUntil) return;
     if (preloadTimer || preloadJob || appNavBusy || document.hidden || !window.AbortController ||
         (appContent && appContent.querySelector('.wb-short-active')) ||
         !appContent || appContent.querySelector('.daily-fast-sync,[data-fast-preview]') ||
@@ -29509,6 +29545,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }};
       job.fragmentResult = fetch(url, preloadOptions)
         .then(function(response) {{
+          if (response.status === 429) preloadPausedUntil = performance.now() + 120000;
           if (!response.ok || response.redirected) return '';
           if (!batchResearch) return response.text();
           return response.json().then(function(packet) {{
@@ -29729,20 +29766,6 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       window.location.assign(target.pathname + target.search);
       return;
     }}
-    function openWorkbenchDocument() {{
-      target.searchParams.delete('fragment');
-      target.searchParams.set('_nav', '1');
-      if (routeChanged) window.StockBotExperience?.handoffNavigation?.(target.pathname, tabDirection);
-      if (pushState) window.location.assign(target.pathname + target.search);
-      else window.location.replace(target.pathname + target.search);
-    }}
-    if (target.pathname === '/web/workbench' && !warmFragment && !inFlight) {{
-      if (appNavBusy) cancelAppPageRequest();
-      if (window.showPageNavLoader) window.showPageNavLoader('正在開啟選股工作台', true, true);
-      if (window.StockBotUI) window.StockBotUI.routeStart('正在開啟選股工作台…', target.pathname);
-      openWorkbenchDocument();
-      return;
-    }}
     // V244：頁內切換只使用共用頂部進度線，避免全螢幕遮罩、浮動卡片與第二條進度條互相覆蓋。
     target.searchParams.set('fragment', '1');
     target.searchParams.delete('fast');
@@ -29774,10 +29797,6 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if (warmFragment && routeChanged) window.StockBotExperience?.previewNavigation?.(target.pathname);
     function requestPage() {{
       if (navSeq !== appNavSeq || (controller && controller.signal.aborted)) return Promise.resolve(null);
-      if (target.pathname === '/web/workbench') {{
-        openWorkbenchDocument();
-        return Promise.resolve(null);
-      }}
       return fetch(requestUrl, Object.assign({{credentials:'same-origin', cache:'no-store',headers:compareProgress ? {{'X-Compare-Progress':'1'}} : {{}}}}, controller ? {{signal:controller.signal}} : {{}}))
       .then(function(response) {{
         if (navSeq !== appNavSeq) return null;
@@ -29790,6 +29809,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var routeFetchPromise = warmFragment ? Promise.resolve(warmFragment) : inFlight ?
       inFlight.then(function(fragment) {{ return preloadedPages.get(key)?.fragment ||
         (matchingPreload.key === key && fragment) || requestPage(); }}) : requestPage();
+    if (target.pathname === '/web/workbench') routeFetchPromise = routeFetchPromise.then(function(fragment) {{
+      return fragment === null ? null : workbenchCssReady().then(function() {{ return fragment; }});
+    }});
     var routeTimeoutPromise = new Promise(function(resolve, reject) {{
       routeLoadTimeoutId = window.setTimeout(function() {{
         routeLoadTimedOut = true;
@@ -31312,7 +31334,20 @@ def _ensure_admin_feature_table():
         finally:
             release_db_connection(conn)
 
+_ADMIN_FEATURE_FLAGS_CACHE = {'at': -1e9, 'value': None}
+_ADMIN_FEATURE_FLAGS_CACHE_SECONDS = 15
+
 def _admin_feature_flags():
+    # 每個 /web 請求都會檢查功能開關；資料庫在遠端，每查一次約 0.6 秒。
+    # 同一個 process 內短暫重用結果，管理員改開關時會立刻清掉快取。
+    cached = _ADMIN_FEATURE_FLAGS_CACHE
+    if cached['value'] is not None and time.monotonic() - cached['at'] < _ADMIN_FEATURE_FLAGS_CACHE_SECONDS:
+        return {key: dict(info) for key, info in cached['value'].items()}
+    value = _load_admin_feature_flags()
+    _ADMIN_FEATURE_FLAGS_CACHE.update(at=time.monotonic(), value=value)
+    return {key: dict(info) for key, info in value.items()}
+
+def _load_admin_feature_flags():
     _ensure_admin_feature_table()
     conn = get_db_connection()
     try:
@@ -31333,6 +31368,12 @@ def _admin_feature_flags():
         release_db_connection(conn)
 
 def _set_admin_feature_flag(key, enabled, updated_by):
+    try:
+        return _store_admin_feature_flag(key, enabled, updated_by)
+    finally:
+        _ADMIN_FEATURE_FLAGS_CACHE.update(at=-1e9, value=None)
+
+def _store_admin_feature_flag(key, enabled, updated_by):
     if key not in _ADMIN_FEATURE_DEFAULTS: return False
     _ensure_admin_feature_table(); conn=get_db_connection()
     try:
@@ -32544,7 +32585,21 @@ def _ensure_maintenance_table():
         finally:
             if conn is not None: release_db_connection(conn)
 
+_MAINTENANCE_STATE_CACHE = {'at': -1e9, 'value': None}
+_MAINTENANCE_STATE_CACHE_SECONDS = 15
+
 def _maintenance_state():
+    # _enforce_web_maintenance 在每個 /web 請求前都會呼叫；短暫重用結果，
+    # 避免每次換頁都多等一次遠端資料庫來回。讀取失敗的結果不快取。
+    cached = _MAINTENANCE_STATE_CACHE
+    if cached['value'] is not None and time.monotonic() - cached['at'] < _MAINTENANCE_STATE_CACHE_SECONDS:
+        return dict(cached['value'])
+    value = _load_maintenance_state()
+    if value.get('ok'):
+        _MAINTENANCE_STATE_CACHE.update(at=time.monotonic(), value=dict(value))
+    return value
+
+def _load_maintenance_state():
     if not _ensure_maintenance_table(): return {"ok":False,"active":False,"enabled":False}
     conn=None
     try:
@@ -32561,6 +32616,12 @@ def _maintenance_state():
         if conn is not None: release_db_connection(conn)
 
 def _set_maintenance(enabled=True,scheduled_start=None,estimated_end=None,reason="",updated_by=""):
+    try:
+        return _store_maintenance(enabled, scheduled_start, estimated_end, reason, updated_by)
+    finally:
+        _MAINTENANCE_STATE_CACHE.update(at=-1e9, value=None)
+
+def _store_maintenance(enabled=True,scheduled_start=None,estimated_end=None,reason="",updated_by=""):
     if not _ensure_maintenance_table(): return False
     conn=None
     try:
@@ -43200,6 +43261,7 @@ def cron_shadow_funds():
 def web_active_etf(uid):
     from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_holding_history, render_list, render_reports
     from notification_center import ETF_NOTICE_URL
+    from asset_versions import ACTIVE_ETF_CSS_VERSION
     from shadow_fund_store import enabled, read_leaders
     from shadow_fund_ui import render_lab, render_leader
     code = str(request.args.get("code") or "").strip().upper()
@@ -43488,7 +43550,7 @@ def web_active_etf(uid):
     layout_guard = """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
-  if (!sheet || new URL(sheet.href).searchParams.get('v') === 'etf-visual-36') return;
+  if (!sheet || new URL(sheet.href).searchParams.get('v') === '""" + ACTIVE_ETF_CSS_VERSION + """') return;
   const target = new URL(location.href);
   if (target.pathname !== '/web/active-etf' || target.searchParams.get('etf_ui') === '35') return;
   target.searchParams.delete('fragment');
