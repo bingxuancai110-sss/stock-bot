@@ -65,7 +65,7 @@ def _phone_mock():
     """手機裡的「今日」頁示意（固定數字，非即時行情）。"""
     nav = "".join(
         f'<span class="{"on" if key == "home" else ""}">{_icon(key)}{label}</span>'
-        for key, label in (("home", "今日"), ("pos", "持股"), ("search", "選股"), ("etf", "主動ETF"), ("more", "更多"))
+        for key, label in (("home", "今日"), ("pos", "持股"), ("etf", "主動ETF"), ("search", "選股"), ("more", "更多"))
     )
     return f'''<div class="wl-visual" aria-hidden="true">
   <div class="wl-phone"><div class="wl-screen">
