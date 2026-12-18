@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=11" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=12" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 
@@ -79,7 +79,7 @@ def test_full_mode_covers_every_button_but_not_charts_or_the_pull_indicator():
     for selector in ("'button:not([disabled])'", "'summary'", "'[role=\"button\"]'",
                      ":not([href^=\"http\"])", ":not([target=\"_blank\"])"):
         assert selector in JS
-    assert "var SKIP = '.sb-ptr,.ui-chart-readout,[data-no-haptic],[data-haptic=\"none\"],[data-v2-trend],svg,' + LIST_LINKS;" in JS
+    assert "var SKIP = '.sb-ptr,.ui-chart-readout,[data-no-haptic],[data-haptic=\"none\"],[data-v2-trend],svg,' + CHARTS + ',' + LIST_LINKS;" in JS
     assert "|| skipped(el) || tooBig(el)) return;" in JS
     assert "!el.disabled && !skipped(el)" in JS
 
@@ -122,3 +122,10 @@ def test_push_card_draws_from_memory_and_checks_in_parallel():
     assert "navigator.serviceWorker.getRegistration('/web/')" in js
     assert "data-push-toggle" in js and 'data-push-toggle hidden' in source()
     assert "/static/push-settings.js?v=5" in source()
+
+
+def test_leaderboard_trend_chart_toggles_are_plain_taps():
+    # 排行榜走勢圖下方點使用者名稱就要切換線條，不能被透明開關變成長按。
+    for selector in ("[data-rank-chart]", ".rank-chart-panel", ".leaderboard-chart-toggle"):
+        assert selector in JS[JS.index("var CHARTS"):JS.index("var SKIP")]
+    assert "+ CHARTS +" in JS

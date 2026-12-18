@@ -70,7 +70,10 @@
   // 蓋了開關會擋住捲動，還會被當成點擊（滑一滑就跳到看盤頁）。
   var LIST_LINKS = '.notice-signal-list a,.notice-stocks a,a.notice-leaderboard-row,.im-rotation-callouts a,' +
     '.notice-rotation-ranks a,.notice-etf-reports a';
-  var SKIP = '.sb-ptr,.ui-chart-readout,[data-no-haptic],[data-haptic="none"],[data-v2-trend],svg,' + LIST_LINKS;
+  // 排行榜的走勢圖（線圖與下方每位使用者的顯示切換鈕）不蓋開關：蓋了之後 iPhone 上
+  // 點使用者名稱變成要「長按」才切換線條，也會擋到圖上的讀值手勢。
+  var CHARTS = '[data-rank-chart],.rank-chart-panel,.leaderboard-chart-toggle';
+  var SKIP = '.sb-ptr,.ui-chart-readout,[data-no-haptic],[data-haptic="none"],[data-v2-trend],svg,' + CHARTS + ',' + LIST_LINKS;
   function skipped(el) { return !!el.closest(SKIP) && !el.matches(ALWAYS); }
   // 模式選擇按鈕本身永遠會震，選的當下就能感覺差別。
   var ALWAYS = '[data-hx-mode]';
