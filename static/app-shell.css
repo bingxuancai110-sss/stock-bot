@@ -1339,3 +1339,7 @@ body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-a
   body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-signal-distance {padding:0!important;margin:4px 0!important;border:0!important;background:transparent!important;font-size:11px!important}
   body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar :is(.us-signal-condition,.us-signal-date) {font-size:11px!important;line-height:1.6!important}
 }
+
+/* 底部列標籤一律單行；四個字的「產業地圖」字稍小，跟「個股比較」一樣放得下。 */
+html body#stockbot-app .app-bottom-nav a[data-app-nav-key] > span { white-space: nowrap !important; }
+html body#stockbot-app .app-bottom-nav a[data-app-nav-key="industry_map"] > span { font-size: 9.4px !important; letter-spacing: -.02em !important; }

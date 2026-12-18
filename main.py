@@ -29581,7 +29581,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 </style>
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
 <link rel="stylesheet" href="/static/ui-feedback.css?v=active-etf-1">
-<link rel="stylesheet" href="/static/app-shell.css?v=active-etf-1">
+<link rel="stylesheet" href="/static/app-shell.css?v=layout-1218">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-12">
 <link rel="stylesheet" href="/static/stock-compare.css?v=7">
 <script defer src="/static/stock-compare.js?v=7"></script>
@@ -29603,13 +29603,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=find-1217">
+<link rel="stylesheet" href="/static/today.css?v=find-1218">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1218"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261204-2"></script>
 <script defer src="/static/fugle-live.js?v=20261126-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1218">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1218b">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
 <script defer src="/static/onboarding-tour.js?v=tour-2"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -41455,7 +41455,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
 
     body = f"""
 {f'<div class="msg">{msg}</div>' if msg else ''}
-<link rel="stylesheet" href="/static/leaderboard.css?v=6">
+<link rel="stylesheet" href="/static/leaderboard.css?v=7">
 <div id="leaderboard-page">
 <header class="lb-controls">
   {tabs}

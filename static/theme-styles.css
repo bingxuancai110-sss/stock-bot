@@ -178,6 +178,10 @@ html[data-ui-theme] body:not(.auth-entry-page) :is(input:not([type="radio"]):not
   background:var(--st-surface) !important; color:var(--st-ink) !important; border-color:var(--st-line) !important;
   border-radius:var(--st-radius-sm) !important;
 }
+/* 個股比較的代號欄：外框本身就是輸入框，裡面的 input 要透明，不然會浮出一塊白底。 */
+html[data-ui-theme] body:not(.auth-entry-page) #stock-compare .pair-slot input {
+  background:transparent !important; border-radius:0 !important;
+}
 html[data-ui-theme] body:not(.auth-entry-page) :is(.settings-panel p,.section-note,.muted,.help-text,.section-subtitle) { color:var(--st-ink-soft) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content a:not([class]) { color:var(--st-accent) !important; }
 
