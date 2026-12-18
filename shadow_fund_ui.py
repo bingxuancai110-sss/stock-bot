@@ -90,6 +90,31 @@ def comparisons(model, fund):
     return chart
 
 
+WARMUP_SESSIONS = 10  # signals_by_stock 需要連續 10 個完整交易日
+
+
+def warmup(model):
+    """資料還沒累積滿 10 個完整交易日前，說明為什麼全是現金、還差幾天。"""
+    streak = model.get("ready_streak")
+    if streak is None or streak >= WARMUP_SESSIONS:
+        return ""
+    left = WARMUP_SESSIONS - streak
+    return (f'<section class="sf-panel sf-warmup sf-reveal"><h2>資料累積中</h2>'
+            f'<div class="sf-warmup-count"><strong>{streak}</strong><small>/ {WARMUP_SESSIONS} 個完整交易日</small></div>'
+            f'<progress max="{WARMUP_SESSIONS}" value="{streak}" aria-label="資料累積進度"></progress>'
+            f'<p>策略要有連續 {WARMUP_SESSIONS} 個交易日的完整 ETF 持股資料才開始評分建倉，'
+            f'還差 <b>{left}</b> 個交易日。中間有一天資料不完整就重新累積；在這之前各基金都是 100% 現金。</p></section>')
+
+
+def stamp(value):
+    """把 ISO 時間轉成「12/18 19:01」。"""
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(value)).strftime("%m/%d %H:%M")
+    except ValueError:
+        return str(value or "")
+
+
 def batch_checks(coverage):
     expected, passed = coverage.get("expected"), coverage.get("comparable")
     actions = coverage.get("corporate_actions") or {}
@@ -206,7 +231,7 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
         return head + body + "</section>"
 
     if not fund:
-        head += status
+        head += status + warmup(model)
         total = sum(row["assets"] for row in latest.values())
         metrics = metric("已成立基金總資產", "NT$ " + number(total) if latest else "尚未成立")
         metrics += metric("初始模擬本金合計", "NT$ " + number(len(FUNDS)*POLICY["starting_cash"]))
@@ -225,7 +250,7 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
         head += f'<nav class="sf-tabs" aria-label="基金內容">{tabs}</nav>'
         if part == "content" and tab == "overview":
             # 全分頁模式：批次狀態只放在總覽。
-            body += status
+            body += status + warmup(model)
         if not selected:
             body += '<p class="sf-subtle">這檔基金尚未完成首個有效交易日批次。</p>'
 
@@ -269,7 +294,9 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
                         item["benchmark"] = 10*(1+row["benchmark"]) if row.get("benchmark") is not None else None
                 series = (("n",label),("benchmark","0050 含息（基期 10）")) if key=="nav" else (("n",label),)
                 body += panel(label, time_chart(values, series, label, unit))
-    if fund and tab == "positions":
+    if fund and tab == "positions" and not model.get("positions") and not symbol:
+        body += warmup(model) or panel("成分股", '<p class="sf-subtle">目前 100% 現金，沒有持股。</p>')
+    elif fund and tab == "positions":
         positions = model.get("positions", [])
         rows = []
         for row in positions[:PAGE_SIZE]:
@@ -309,8 +336,8 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
                 ("現金比例",pct(report.get("cash_weight")).lstrip("+")),("成交筆數",number(report.get("fills")))))
             body += panel("每日操作日報", f'<details><summary>選擇日報日期</summary><div class="sf-controls">{reports}</div></details>'
                           f'<p>{h(report_day or "")} · {h(report.get("status","尚無日報"))} · {h(report.get("reason",""))}</p>'
-                          f'<div class="sf-metrics">{facts}</div><small>{h(report.get("updated",""))} '
-                          f'{h(report.get("version",""))} {h((report.get("source_hash") or "")[:12])}</small>')
+                          f'<div class="sf-metrics">{facts}</div>'
+                          f'<small class="sf-meta">更新 {h(stamp(report.get("updated")))} · 策略版本 {h(report.get("version",""))}</small>')
             decision_list = model.get("decisions", [])
             rows = [(h(row["symbol"]),pct(row["previous"]).lstrip("+"),pct(row["target"]).lstrip("+"),
                      pct(row["actual"]).lstrip("+"),number(row.get("score"),1),h(row.get("status","")),

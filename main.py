@@ -29596,7 +29596,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-polish.js?v=1"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=6">
 <script defer src="/static/active-etf-nav.js?v=8"></script>
-<link rel="stylesheet" href="/static/shadow-fund.css?v=7">
+<link rel="stylesheet" href="/static/shadow-fund.css?v=8">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
@@ -44338,7 +44338,10 @@ def web_active_etf(uid):
         if not wants_fragment():
             return render_loading_shell(title, "active_etf", ["正在讀取影子基金帳本…"], staged=False)
         # The previous tab may still be using an older shell after deployment.
-        body = '<link rel="stylesheet" href="/static/shadow-fund.css?v=7">'
+        body = ('<link rel="stylesheet" href="/static/shadow-fund.css?v=8">'
+                # A home-screen app keeps the shell it opened with; ship the tab script with the
+                # content so tabs switch in place even before that shell reloads.
+                '<script defer src="/static/shadow-fund.js?v=2"></script>')
         options, span = _shadow_params()
         if options["fund"]:
             # Every tab in one response, so switching tabs needs no request.

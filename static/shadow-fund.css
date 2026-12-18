@@ -181,3 +181,16 @@ body#stockbot-app #app-page-content .sf-lab :is(.sf-panel h2,.sf-batch>strong,.s
 .sf-lab .sf-more .sf-metric {padding:8px}
 .sf-lab .sf-more .sf-metric strong {font-size:.92rem}
 @media(min-width:700px) {.sf-lab .sf-metrics.sf-key,.sf-lab .sf-more .sf-metrics {grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+/* 資料累積進度：還沒滿 10 個完整交易日前，說明為什麼全是現金。 */
+.sf-lab .sf-warmup {border-inline-start:4px solid var(--sf-wait,#c98a1b)}
+.sf-lab .sf-warmup-count {display:flex;align-items:baseline;gap:6px}
+.sf-lab .sf-warmup-count strong {font-size:2rem;line-height:1;color:var(--sf-wait,#c98a1b)}
+.sf-lab .sf-warmup progress {width:100%;height:8px;margin:8px 0 2px;accent-color:var(--sf-wait,#c98a1b)}
+.sf-lab .sf-warmup p {font-size:.85rem}
+.sf-lab .sf-meta {display:block;margin-top:8px}
+/* 「‹ 全部基金」做成按鈕，好點。 */
+#app-page-content .sf-lab > a[data-app-nav]:first-child {
+  display:inline-flex;align-items:center;min-height:36px;padding:0 12px;margin:4px 0 2px;border-radius:999px;
+  background:var(--sf-tint,#eaf1f8);color:var(--sf-ink,#23445e);text-decoration:none;font-size:.82rem;font-weight:600;
+}
