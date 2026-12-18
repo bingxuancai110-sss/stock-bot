@@ -423,7 +423,7 @@ def test_fund_page_renders_every_tab_once_and_switches_without_reload():
     # Batch status only on the overview tab; key numbers first, the rest folded away.
     assert "最近盤後批次" in panels["overview"] and "最近盤後批次" not in panels["ledger"]
     assert 'class="sf-metrics sf-key"' in panels["overview"] and "更多數據" in panels["overview"]
-    assert "目前 100% 現金，沒有持股" in panels["positions"] and "模擬成交帳本" in panels["ledger"]
+    assert "目前 100% 現金，沒有持股" in panels["positions"] and "沒有調倉與成交" in panels["ledger"]
 
 
 def test_shadow_tab_script_takes_the_click_before_the_router():
@@ -463,4 +463,24 @@ def test_report_time_is_readable_and_tab_script_ships_with_the_content():
     from shadow_fund_ui import stamp
     assert stamp("2026-12-18T19:01:00.633180+08:00") == "12/18 19:01"
     main = open("main.py", encoding="utf-8").read()
-    assert "'<script defer src=\"/static/shadow-fund.js?v=2\"></script>')" in main
+    assert "'<script defer src=\"/static/shadow-fund.js?v=2\"></script>'" in main
+
+
+def test_fund_list_is_one_ranking_table_sorted_by_return():
+    latest = {"SF01": dict(day="2026-12-18", assets=9_900_000, cumulative=-0.01, cash_weight=0.2, nav=9.9),
+              "SF03": dict(day="2026-12-18", assets=10_500_000, cumulative=0.05, cash_weight=0.1, nav=10.5)}
+    html = render_lab({"latest": latest, "ready_streak": 10})
+    assert "sf-tile" not in html and html.count('class="sf-rank-row') == 5
+    assert html.index('data-code="SF03"') < html.index('data-code="SF01"') < html.index('data-code="SF02"')
+    assert "未成立" in html and "現金 10.00%" in html
+
+
+def test_empty_report_says_why_instead_of_empty_tables():
+    from shadow_fund_ui import TABS, render_fund
+    latest = {"SF02": dict(day="2026-12-18", assets=10_000_000, cash_weight=1)}
+    models = {key: {"latest": latest, "ready_streak": 3, "report": {}, "fills": [], "decisions": []} for key in TABS}
+    html = render_fund(models, "SF02", "report")
+    report = html.split('data-sf-panel="report"', 1)[1].split('class="sf-tabpanel"', 1)[0]
+    assert "目前沒有紀錄" not in report and "滿 10 個完整交易日才開始建倉" in report
+    main = open("main.py", encoding="utf-8").read()
+    assert 'document.title="影子基金｜台股 BOT"' in main

@@ -192,6 +192,37 @@ def batch_status(batch, latest):
             f'<strong>{label.get(status, "尚無批次紀錄")}</strong><p>{text}</p>{batch_checks(coverage)}{details}</aside>')
 
 
+def fund_ranking(latest):
+    """五檔基金排成一張表：成立以來報酬由高到低，一檔一列，點了進基金頁。"""
+    def key(item):
+        value = latest.get(item[0], {}).get("cumulative")
+        return (value is None, -(value or 0), item[0])
+    rows = []
+    for rank, (code, (label, _)) in enumerate(sorted(FUNDS.items(), key=key), 1):
+        row = latest.get(code, {})
+        value = row.get("cumulative")
+        result = (f'<strong class="{tone(value)}">{pct(value)}</strong>' if value is not None
+                  else f'<strong>{"待確認" if row else "未成立"}</strong>')
+        cash = f'現金 {pct(row.get("cash_weight")).lstrip("+")}' if row.get("cash_weight") is not None else ""
+        nav = f' · 淨值 {number(row.get("nav"), 3)}' if row.get("nav") is not None else ""
+        rows.append(f'<a class="sf-rank-row sf-reveal" data-code="{code}" data-app-nav="1" '
+                    f'href="{href(view="shadow", fund=code)}"><span class="sf-rank-no">{rank}</span>'
+                    f'<span class="sf-rank-name"><b>{h(label)}</b><small>{code}{nav}</small></span>'
+                    f'<span class="sf-rank-ret">{result}<small>{cash}</small></span>'
+                    f'<span class="sf-rank-go" aria-hidden="true">›</span></a>')
+    day = max((row.get("day", "") for row in latest.values()), default="")
+    note = f'<small>成立以來報酬 · {h(day)}</small>' if day else '<small>成立以來報酬</small>'
+    return (f'<section class="sf-panel sf-ranking"><h2>基金排行</h2>{note}'
+            f'<div class="sf-rank-list">{"".join(rows)}</div></section>')
+
+
+def quiet_note(model, what):
+    """還沒有調倉或成交時，一句話說明原因，不放空表格。"""
+    reason = ("資料還在累積，滿 10 個完整交易日才開始建倉；在那之前" if warmup(model)
+              else "這段期間")
+    return f'<p class="sf-subtle sf-quiet">{reason}沒有{what}。</p>'
+
+
 def render_fund(models, fund, tab="overview", *, page=1, day=None, symbol=None, span="all", names=None):
     """One page with every tab rendered; the tab bar switches panels without a reload.
 
@@ -236,10 +267,7 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
         metrics = metric("已成立基金總資產", "NT$ " + number(total) if latest else "尚未成立")
         metrics += metric("初始模擬本金合計", "NT$ " + number(len(FUNDS)*POLICY["starting_cash"]))
         body += panel("基金總覽", f'<div class="sf-metrics">{metrics}</div>')
-        cards = []
-        for code, (label, rule) in FUNDS.items():
-            cards.append(fund_card(code, label, rule, latest.get(code, {})))
-        body += '<div class="sf-grid">' + "".join(cards) + "</div>"
+        body += fund_ranking(latest)
     else:
         if part == "all":
             head += status
@@ -342,16 +370,20 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
             rows = [(h(row["symbol"]),pct(row["previous"]).lstrip("+"),pct(row["target"]).lstrip("+"),
                      pct(row["actual"]).lstrip("+"),number(row.get("score"),1),h(row.get("status","")),
                      h(row.get("reason",""))) for row in decision_list[:PAGE_SIZE]]
-            body += panel("調倉決策｜公開持股推估", list_table(("股票","原權重","目標","實際","信念","結果","原因"),rows))
+            if rows:
+                body += panel("調倉決策｜公開持股推估", list_table(("股票","原權重","目標","實際","信念","結果","原因"),rows))
             if report.get("industries"):
                 body += panel("當日產業配置", bars(report["industries"]))
         fills = model.get("fills", [])
         rows = [(h(row["day"]),h(row["symbol"]),h(row["action"]),number(row["qty"]),
                  number(row["price"],2),number(row["gross"]),number(row["fees"]+row["tax"]+row["slippage"],2),
                  h(row["id"])) for row in fills[:PAGE_SIZE]]
-        body += panel("模擬成交帳本", list_table(("交易日","股票","操作","股數","當日收盤","成交額","費稅滑價","成交 ID"),rows)
-                      + pages(page,max((fills,model.get("decisions",[])),key=len),view="shadow",fund=fund,
-                              lab_tab=tab,**({"lab_day":day} if day else {})))
+        if not rows and not model.get("decisions"):
+            body += panel("調倉與成交" if tab == "report" else "模擬成交帳本", quiet_note(model, "調倉與成交"))
+        else:
+            body += panel("模擬成交帳本", list_table(("交易日","股票","操作","股數","當日收盤","成交額","費稅滑價","成交 ID"),rows)
+                          + pages(page,max((fills,model.get("decisions",[])),key=len),view="shadow",fund=fund,
+                                  lab_tab=tab,**({"lab_day":day} if day else {})))
         timeline = [row for row in fills[:PAGE_SIZE] if row["action"] in {"新增","出清"}]
         if timeline:
             body += panel("新增與出清時間軸", '<ol class="sf-timeline">' + "".join(

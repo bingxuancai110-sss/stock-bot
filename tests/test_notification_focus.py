@@ -71,3 +71,21 @@ def test_switches_are_drawn_so_site_styles_cannot_hide_state():
     assert ".push-switch-input:checked + .push-switch{background:#34C759}" in css
     js = (ROOT / "static" / "push-settings.js").read_text(encoding="utf-8")
     assert "row.classList.toggle('is-on', !!el.checked)" in js
+
+
+def test_radar_batches_of_a_day_share_one_card_and_older_days_fold():
+    from datetime import datetime, timedelta, timezone
+    from notification_center import render_panel
+    tz = timezone(timedelta(hours=8))
+
+    def batch(day, hour, code):
+        return (day, "radar", {"event_key": "radar_entered", "title": f"雷達新增 {code}",
+                               "observed_at": datetime(2026, 12, int(day[-2:]), hour, 5, tzinfo=tz).isoformat(),
+                               "evidence": {"codes": [code]},
+                               "stocks": [{"code": code, "name": "測試", "pct": 1.5, "breakout": "帶量上攻"}]})
+    events = [batch("2026-12-18", 12, "2330"), batch("2026-12-18", 11, "2454"), batch("2026-12-17", 10, "2317")]
+    html = render_panel("all", events, {"all": "全部", "radar": "雷達"}, [], 1, True)
+    today = html.split('<details class="notice-day">')[0]
+    assert today.count("<article") == 1 and "2 批 · 共 2 檔" in today
+    assert "12:05 · 漲跌 +1.50%" in today and "11:05" in today
+    assert '<details class="notice-day"><summary><b>2026-12-17</b><small>1 則</small>' in html

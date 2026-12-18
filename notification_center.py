@@ -504,6 +504,29 @@ def event_stock_links(event):
 
 
 def radar_stock_rows(event):
+    items = radar_stock_items(event)
+    if not items:
+        return ""
+    tail = (f'<details><summary>查看其餘 {len(items)-6} 檔</summary>'
+            f'<ul class="notice-signal-list">{"".join(items[6:])}</ul></details>') if len(items) > 6 else ""
+    return f'<ul class="notice-signal-list">{"".join(items[:6])}</ul>{tail}'
+
+
+def render_radar_day(day, events):
+    """同一天好幾批盤中雷達新增合成一張卡：每檔一行，最新的批次在上。"""
+    items = []
+    for event in events:
+        observed = _instant(event.get("observed_at"))
+        items += radar_stock_items(event, f"{observed.astimezone(TAIPEI):%H:%M}" if observed else "")
+    tail = (f'<details><summary>查看其餘 {len(items)-8} 檔</summary>'
+            f'<ul class="notice-signal-list notice-radar-day">{"".join(items[8:])}</ul></details>') if len(items) > 8 else ""
+    notice_id = notification_id(day, "radar", events[0])
+    return (f'<article data-kind="radar" data-notice-id="{notice_id}"><div class="notice-card-meta"><b>雷達</b>'
+            f'<small>{len(events)} 批 · 共 {len(items)} 檔</small></div><h3>盤中雷達新增訊號</h3>'
+            f'<ul class="notice-signal-list notice-radar-day">{"".join(items[:8])}</ul>{tail}</article>')
+
+
+def radar_stock_items(event, at=""):
     evidence = event.get("evidence") or {}
     rows = event.get("stocks") or evidence.get("stocks") or []
     by_code = {row["code"]: row for row in rows if isinstance(row, dict) and isinstance(row.get("code"), str)}
@@ -523,7 +546,7 @@ def radar_stock_rows(event):
             stats.append(f"量比 {volume:.2f} 倍")
         crosses = [str(row[key]) for key in ("ma_cross", "macd_cross")
                    if row.get(key) in ("黃金交叉", "死亡交叉", "MACD 金叉", "MACD 死叉")]
-        data = " · ".join(stats)
+        data = " · ".join(([at] if at else []) + stats)
         extra = f'<small>{escape(data)}</small>' if data else ""
         if crosses:
             extra += f'<small>另有 {escape("、".join(crosses))}（觀察標記）</small>'
@@ -532,11 +555,7 @@ def radar_stock_rows(event):
         href = escape("/web/market?" + urlencode({"code": code}))
         items.append(f'<li><a data-app-nav="1" href="{href}">{heading} ›</a>'
                      f'<b>{escape(signal or "當時未保存型態明細")}</b>{extra}</li>')
-    if not items:
-        return ""
-    tail = (f'<details><summary>查看其餘 {len(items)-6} 檔</summary>'
-            f'<ul class="notice-signal-list">{"".join(items[6:])}</ul></details>') if len(items) > 6 else ""
-    return f'<ul class="notice-signal-list">{"".join(items[:6])}</ul>{tail}'
+    return items
 
 
 def blackhorse_factor_notes(change):
@@ -697,12 +716,26 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
     pages = max(1, (len(events) + page_size - 1) // page_size)
     page = min(page, pages)
     page_start = (page - 1) * page_size
-    cards = []
+    page_events = events[page_start:page_start + page_size]
+    # 同一天的盤中雷達新增合成一張卡，不再一批一張、重複同一句說明。
+    radar_days = {}
+    for day, kind, event in page_events:
+        if kind == "radar" and event.get("event_key") == "radar_entered":
+            radar_days.setdefault(day, []).append(event)
+    days = {}
+    for day, *_ in page_events:
+        days[day] = days.get(day, 0) + 1
+    blocks, cards = [], []
     last_day = None
-    for day, kind, event in events[page_start:page_start + page_size]:
+    for day, kind, event in page_events:
         if day != last_day:
-            cards.append(f'<h2>{escape(day)}</h2>')
+            cards = []
+            blocks.append((day, cards))
             last_day = day
+        if kind == "radar" and len(radar_days.get(day, ())) > 1 and event.get("event_key") == "radar_entered":
+            if event is radar_days[day][0]:
+                cards.append(render_radar_day(day, radar_days[day]))
+            continue
         if kind in ETF_NOTICE_TYPES:
             cards.append(render_etf_notice(day, kind, event, labels[kind]))
             continue
@@ -756,6 +789,14 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
                      if category == "leaderboard" else "最近 14 天沒有主動式 ETF 通知。收藏個股或在 ETF 的異常偵測頁訂閱，即可看到相關通知。"
                      if category == "active_etf" else "這個分類最近 14 天沒有紀錄。")
     status = "".join(f'<p class="notice-center-empty" role="status">{escape(note)}</p>' for note in notes)
+    # 只展開這一頁最新的一天，較早的日子收起來，點日期再展開。
+    cards = []
+    for index, (day, day_cards) in enumerate(blocks):
+        if index == 0:
+            cards.append(f'<h2>{escape(day)}</h2>' + "".join(day_cards))
+        else:
+            cards.append(f'<details class="notice-day"><summary><b>{escape(day)}</b>'
+                         f'<small>{days[day]} 則</small></summary>{"".join(day_cards)}</details>')
     source_link = ""
     if category == "active_etf":
         source_link = ('<div class="notice-etf-entry"><div><strong>主動式 ETF</strong>'
@@ -1000,4 +1041,16 @@ article[data-kind=leaderboard] .notice-card-meta b{background:#f5ecd4;color:#795
 .notice-signal-list a{width:fit-content;font-size:.88rem}
 .notice-signal-list b{font-size:.8rem}
 .notice-center .notice-factor-note{font-size:.75rem}
+.notice-center .notice-radar-day li{grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:2px 8px}
+.notice-center .notice-radar-day li>b{text-align:right;white-space:nowrap}
+.notice-center .notice-radar-day li>small{grid-column:1/-1}
+.notice-center details.notice-day{margin:8px 0}
+.notice-center details.notice-day>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  min-height:48px;padding:0 14px;border-radius:13px;border:1px solid var(--ui-line,#d3dee5);
+  background:var(--ui-surface,#fff);list-style:none;cursor:pointer;font-size:.9rem}
+.notice-center details.notice-day>summary::-webkit-details-marker{display:none}
+.notice-center details.notice-day>summary::after{content:"›";font-size:1.2rem;color:var(--ui-muted,#556d7e);transition:transform .2s}
+.notice-center details.notice-day[open]>summary::after{transform:rotate(90deg)}
+.notice-center details.notice-day>summary small{margin-inline-start:auto;color:var(--ui-muted,#556d7e)}
+.notice-center details.notice-day[open]>summary{margin-bottom:8px}
 """
