@@ -39,8 +39,8 @@ def markup(fragment=False):
         rendered=result.get_data(as_text=True) if hasattr(result,'get_data') else result
     if fragment:return rendered
     return ('<!doctype html><html data-ui-theme="'+state['theme']+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<meta name="theme-color" content="'+THEMES[state['theme']]['page']+'"><style>'+base_css+theme_css+'</style>'
-        '<link rel="stylesheet" href="/static/ui-feedback.css"><link rel="stylesheet" href="/static/app-shell.css"></head>'
+        '<meta name="theme-color" content="'+THEMES[state['theme']]['page']+'"><style>@layer sbstyle;'+base_css+theme_css+'</style>'
+        '<link rel="stylesheet" href="/static/ui-feedback.css"><link rel="stylesheet" href="/static/app-shell.css"><link rel="stylesheet" href="/static/theme-styles.css"></head>'
         '<body id="stockbot-app" data-app-view="settings"><div id="stockbot-shell">'+rendered+'</div>'
         '<script src="/static/ui-feedback.js"></script><script>function haptic(){}\n'+legacy+'</script>'
         '<script src="/static/settings-theme.js"></script></body></html>')
@@ -83,36 +83,35 @@ with sync_playwright() as pw:
         assert condition,name
     def open_page():page.goto('https://fixture.test/web/settings');page.locator('[data-settings-theme-form]').wait_for()
     def choose(theme):page.locator('.settings-theme-option').filter(has=page.locator('input[value="'+theme+'"]')).click()
-    def submit():page.get_by_role('button',name='套用並儲存配色',exact=True).click()
-    def wait_enabled():page.wait_for_function('!document.querySelector(".settings-theme-save").disabled')
+    def status():return page.locator('[data-theme-status]').inner_text()
+    def wait_status(text):page.wait_for_function('(t)=>(document.querySelector("[data-theme-status]")||{}).textContent.includes(t)',arg=text)
 
-    open_page();choose('warm');submit();wait_enabled()
-    check('saves once despite legacy handler',state['posts']==1 and state['theme']=='warm')
-    check('applies actual palette and feedback',page.locator('html').get_attribute('data-ui-theme')=='warm' and '已儲存' in page.locator('.ui-form-status').inner_text())
-    check('saved palette changes visible canvas with existing styles',page.locator('body').evaluate('(el)=>getComputedStyle(el).backgroundColor')=='rgb(245, 243, 238)')
-    check('updates browser theme color',page.locator('meta[name="theme-color"]').get_attribute('content')==THEMES['warm']['page'])
-    page.reload();check('persisted on reload',page.locator('[value="warm"]').is_checked())
-    state['mode']='drop';choose('stone');submit();wait_enabled()
-    check('lost response reads saved state without duplicate POST',state['posts']==2 and state['reads']==1 and '已儲存' in page.locator('.ui-form-status').inner_text())
-    state['mode']='offline';choose('mist');submit();wait_enabled()
-    check('unknown result restores usable confirmation button',page.get_by_role('button',name='確認目前配色',exact=True).is_enabled())
-    posts=state['posts'];state['mode']='success';page.get_by_role('button',name='確認目前配色',exact=True).click();wait_enabled()
-    check('confirmation is GET only',state['posts']==posts and state['theme']=='stone')
-    state['mode']='html';submit();wait_enabled()
-    check('HTTP 200 HTML is not treated as saved','已儲存' not in page.locator('.ui-form-status').inner_text())
-    state['mode']='success';page.locator('[name="csrf_token"]').evaluate('(el)=>el.value="invalid"');submit();wait_enabled()
-    check('csrf rejection is clear and button usable','安全驗證' in page.locator('.ui-form-status').inner_text())
-    open_page();state['mode']='hold';choose('warm');before=state['posts'];submit()
-    page.wait_for_function('document.querySelector(".settings-theme-save").disabled')
-    page.locator('form[data-settings-theme-form]').evaluate('(f)=>f.requestSubmit()')
-    check('in-flight double submit blocked',state['posts']==before+1)
-    pending=state.pop('pending');fulfill(pending,response_for(pending.request));state['mode']='success';wait_enabled()
-    check('button always restored',page.get_by_role('button',name='套用並儲存配色',exact=True).is_enabled())
-    for theme in ('mist','stone','warm'):
+    open_page();choose('paper')
+    check('applies instantly on tap',page.locator('html').get_attribute('data-ui-theme')=='paper')
+    wait_status('已套用並儲存')
+    check('saves once without a save button',state['posts']==1 and state['theme']=='paper')
+    check('save button hidden when script runs',not page.locator('.settings-theme-save').is_visible())
+    page.wait_for_timeout(500)  # 等換風格的過渡動畫結束
+    check('style visibly changes canvas',page.locator('body').evaluate('(el)=>getComputedStyle(el).backgroundColor')=='rgb(242, 236, 223)')
+    check('style changes fonts',page.locator('body').evaluate('(el)=>getComputedStyle(el).fontFamily').startswith('"Noto Serif TC"'))
+    check('updates browser theme color',page.locator('meta[name="theme-color"]').get_attribute('content')==THEMES['paper']['page'])
+    page.reload();check('persisted on reload',page.locator('[value="paper"]').is_checked())
+    state['mode']='drop';choose('terminal');wait_status('已套用並儲存')
+    check('lost response reads saved state without duplicate POST',state['posts']==2 and state['reads']==1)
+    state['mode']='offline';choose('mist');wait_status('還沒確認')
+    check('offline keeps new look and says it is unconfirmed',page.locator('html').get_attribute('data-ui-theme')=='mist')
+    state['mode']='html';choose('vivid');page.wait_for_timeout(300)
+    check('HTTP 200 HTML is not treated as saved','已套用並儲存' not in status())
+    state['mode']='success';page.locator('[name="csrf_token"]').evaluate('(el)=>el.value="invalid"');choose('mono');wait_status('安全驗證')
+    check('csrf rejection is clear',True)
+    open_page();state['mode']='hold';choose('night');before=state['posts'];held=state.pop('pending',None)
+    state['mode']='success';choose('vivid');wait_status('已套用並儲存：活力漸層')
+    check('latest tap wins over an earlier slow save',page.locator('html').get_attribute('data-ui-theme')=='vivid' and state['theme']=='vivid')
+    for theme in ('mist','terminal','paper'):
         page.evaluate('''async()=>{document.dispatchEvent(new CustomEvent('stockbot:pageleaving'));document.querySelector('#app-page-content').innerHTML=await (await fetch('/web/settings?fragment=1')).text();}''')
-        choose(theme);before=state['posts'];submit();wait_enabled()
+        before=state['posts'];choose(theme);wait_status('已套用並儲存')
         check('fragment navigation '+theme,state['posts']==before+1 and page.locator('.app-header').count()==1)
-    page.set_viewport_size({'width':1280,'height':900});check('desktop choices remain usable',page.locator('[value="stone"]').count()==1)
+    page.set_viewport_size({'width':1280,'height':900});check('desktop choices remain usable',page.locator('[value="terminal"]').count()==1)
     page.set_viewport_size({'width':390,'height':844});page.screenshot(path=str(artifacts/(engine+'-settings.png')),full_page=True)
     check('no JavaScript errors',not errors)
     (artifacts/(engine+'-results.json')).write_text(json.dumps(checks,ensure_ascii=False,indent=2),encoding='utf-8')

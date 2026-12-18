@@ -1,0 +1,271 @@
+/*
+ * 網站風格（設定 → 網站風格）
+ * 每套風格不只換顏色，也換字體、圓角、陰影、主卡與導航的樣子。
+ * 全部規則都放在 @layer sbstyle 裡；這個 layer 在頁面最前面先宣告（USER_UI_THEME_CSS），
+ * 所以這裡的 !important 會壓過其他頁面樣式（含 today / positions / screener 等 layer）。
+ * 只改外觀屬性（顏色、背景、邊框、圓角、陰影、字體），不改版面尺寸與排列。
+ * 風格清單與說明在 main.py 的 WEB_UI_THEMES；新增風格時兩邊都要加。
+ */
+@layer sbstyle {
+
+/* ───────────── 1. 每套風格的變數 ───────────── */
+:root[data-ui-theme="mist"] {
+  color-scheme: light;
+  --st-page:#F1F4F7; --st-surface:#FFFFFF; --st-soft:#E9EEF2;
+  --st-ink:#243647; --st-ink-soft:#586B7D; --st-ink-faint:#708092;
+  --st-line:#DCE3E9; --st-sep:#E8EDF1;
+  --st-accent:#244D68; --st-accent-soft:#E3ECF2; --st-on-accent:#FFFFFF;
+  --st-hero:linear-gradient(132deg,#244D68 0%,#356B86 100%); --st-hero-ink:#FFFFFF;
+  --st-up:#D83D35; --st-down:#0B8758;
+  --st-font:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;
+  --st-head-font:var(--st-font); --st-num-font:var(--st-font);
+  --st-radius:16px; --st-radius-sm:10px; --st-border-w:1px;
+  --st-shadow:0 1px 2px rgba(23,43,64,.04),0 6px 18px rgba(23,43,64,.05);
+  --st-nav-bg:rgba(255,255,255,.94); --st-head-weight:800; --st-letter:0;
+}
+:root[data-ui-theme="night"] {
+  color-scheme: dark;
+  --st-page:#0F161E; --st-surface:#17212C; --st-soft:#1F2C38;
+  --st-ink:#E8EFF4; --st-ink-soft:#B9C7D1; --st-ink-faint:#8E9EAA;
+  --st-line:#2C3B48; --st-sep:#24323E;
+  --st-accent:#7DB9D6; --st-accent-soft:#1E3442; --st-on-accent:#0F161E;
+  --st-hero:linear-gradient(140deg,#1D3B4D 0%,#14283A 100%); --st-hero-ink:#E8EFF4;
+  --st-up:#FF6B61; --st-down:#3CCB8B;
+  --st-font:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;
+  --st-head-font:var(--st-font); --st-num-font:var(--st-font);
+  --st-radius:16px; --st-radius-sm:10px; --st-border-w:1px;
+  --st-shadow:0 1px 0 rgba(255,255,255,.03) inset,0 8px 24px rgba(0,0,0,.28);
+  --st-nav-bg:rgba(23,33,44,.94); --st-head-weight:750; --st-letter:0;
+}
+:root[data-ui-theme="terminal"] {
+  color-scheme: dark;
+  --st-page:#050607; --st-surface:#0C0F11; --st-soft:#14191C;
+  --st-ink:#F1E9D6; --st-ink-soft:#C4B99E; --st-ink-faint:#8C846F;
+  --st-line:#2A2A22; --st-sep:#1C1D18;
+  --st-accent:#FFB000; --st-accent-soft:#2A2109; --st-on-accent:#050607;
+  --st-hero:#0C0F11; --st-hero-ink:#FFB000;
+  --st-up:#FF4D4D; --st-down:#2EE58A;
+  --st-font:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"PingFang TC","Noto Sans TC","Microsoft JhengHei",monospace;
+  --st-head-font:var(--st-font); --st-num-font:var(--st-font);
+  --st-radius:3px; --st-radius-sm:2px; --st-border-w:1px;
+  --st-shadow:none;
+  --st-nav-bg:#0C0F11; --st-head-weight:700; --st-letter:.02em;
+}
+:root[data-ui-theme="paper"] {
+  color-scheme: light;
+  --st-page:#F2ECDF; --st-surface:#FBF7EE; --st-soft:#EDE5D4;
+  --st-ink:#1C1915; --st-ink-soft:#4A433A; --st-ink-faint:#776E61;
+  --st-line:#1C1915; --st-sep:#D8CFBD;
+  --st-accent:#1C1915; --st-accent-soft:#E7DECB; --st-on-accent:#FBF7EE;
+  --st-hero:#1C1915; --st-hero-ink:#FBF7EE;
+  --st-up:#B3261E; --st-down:#1E6B43;
+  --st-font:"Noto Serif TC","Songti TC","Source Han Serif TC","PMingLiU","AR PL UMing TW",Georgia,serif;
+  --st-head-font:"Noto Serif TC","Songti TC","Source Han Serif TC","PMingLiU","AR PL UMing TW",Georgia,serif;
+  --st-num-font:Georgia,"Times New Roman","Noto Serif TC",serif;
+  --st-radius:0px; --st-radius-sm:0px; --st-border-w:1px;
+  --st-shadow:none;
+  --st-nav-bg:#FBF7EE; --st-head-weight:900; --st-letter:.01em;
+}
+:root[data-ui-theme="vivid"] {
+  color-scheme: light;
+  --st-page:#F3F0FF; --st-surface:#FFFFFF; --st-soft:#EEE9FF;
+  --st-ink:#1F1A3D; --st-ink-soft:#4E4777; --st-ink-faint:#7C76A0;
+  --st-line:#E4DDFB; --st-sep:#EEE9FB;
+  --st-accent:#6A4CF0; --st-accent-soft:#ECE6FF; --st-on-accent:#FFFFFF;
+  --st-hero:linear-gradient(135deg,#6A4CF0 0%,#B14BE0 55%,#F0609A 100%); --st-hero-ink:#FFFFFF;
+  --st-up:#E5383B; --st-down:#14A06A;
+  --st-font:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;
+  --st-head-font:var(--st-font); --st-num-font:var(--st-font);
+  --st-radius:24px; --st-radius-sm:16px; --st-border-w:0px;
+  --st-shadow:0 2px 4px rgba(106,76,240,.06),0 12px 32px rgba(106,76,240,.13);
+  --st-nav-bg:rgba(255,255,255,.92); --st-head-weight:850; --st-letter:0;
+}
+:root[data-ui-theme="mono"] {
+  color-scheme: light;
+  --st-page:#FFFFFF; --st-surface:#FFFFFF; --st-soft:#F4F4F4;
+  --st-ink:#111111; --st-ink-soft:#444444; --st-ink-faint:#777777;
+  --st-line:#E2E2E2; --st-sep:#EEEEEE;
+  --st-accent:#111111; --st-accent-soft:#F0F0F0; --st-on-accent:#FFFFFF;
+  --st-hero:#111111; --st-hero-ink:#FFFFFF;
+  --st-up:#D62E2E; --st-down:#16824F;
+  --st-font:"Helvetica Neue",Helvetica,Arial,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;
+  --st-head-font:var(--st-font); --st-num-font:var(--st-font);
+  --st-radius:6px; --st-radius-sm:4px; --st-border-w:1px;
+  --st-shadow:none;
+  --st-nav-bg:#FFFFFF; --st-head-weight:700; --st-letter:-.01em;
+}
+
+/* 把風格變數接到網站原本在用的舊變數名稱 */
+:root[data-ui-theme] {
+  --ui-page:var(--st-page) !important; --paper:var(--st-page) !important; --paper-2:var(--st-soft) !important;
+  --ui-surface:var(--st-surface) !important; --card:var(--st-surface) !important; --ui-surface-soft:var(--st-soft) !important;
+  --ui-ink:var(--st-ink) !important; --ink:var(--st-ink) !important; --ink-soft:var(--st-ink-soft) !important; --ink-faint:var(--st-ink-faint) !important;
+  --ui-line:var(--st-line) !important; --rule:var(--st-line) !important; --sep:var(--st-sep) !important;
+  --ui-blue:var(--st-accent) !important; --ui-blue-strong:var(--st-accent) !important; --ui-blue-soft:var(--st-accent-soft) !important;
+  --brass:var(--st-accent) !important; --brass-2:var(--st-accent) !important;
+  --hero:var(--st-accent) !important; --hero-soft:var(--st-accent) !important;
+  --up:var(--st-up) !important; --down:var(--st-down) !important;
+  --radius:var(--st-radius) !important;
+}
+
+/* ───────────── 2. 共用：頁面、標題列、卡片、導航、按鈕、輸入框 ───────────── */
+html[data-ui-theme] { min-height:100%; background:var(--st-page) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) {
+  background:var(--st-page) !important; color:var(--st-ink) !important;
+  font-family:var(--st-font) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) :is(#app-page-content,.app-header,.app-bottom-nav) :where(*:not(svg):not(svg *)) { font-family:var(--st-font) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.sty-pv,.sty-pv *) { font-family:var(--pv-font) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) .app-header {
+  background:var(--st-page) !important; background-image:none !important;
+  border-color:var(--st-line) !important; color:var(--st-ink) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) :is(.app-header h1,.section-head h2,.daily-section-title,#app-page-content h1,#app-page-content h2,#app-page-content h3) {
+  font-family:var(--st-head-font) !important; letter-spacing:var(--st-letter) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) :is(.app-header h1,.section-head h2,.daily-section-title) { color:var(--st-ink) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) :is(.app-header .eyebrow,.section-head) { color:var(--st-accent) !important; }
+
+html[data-ui-theme] body:not(.auth-entry-page) :is(.card,.panel,.section-card,.stat-card,.position-card,.holding-card,.leaderboard-card,.trade-card,.daily-card,.more-group,.rank-spotlight,.chips-section,.position-journal,.position-history,.review-details,.portfolio-chart-card,.contribution-card,.rank-situation,.exright-card,.screener-fast-card,.turning-section,.rank-mine,.rank-honour,.history-period,.settings-panel,.home-onboarding,.home-start-card,.daily-fast-card,.welcome-editorial,.position-allocation,.p2-rows-card,#app-page-content .rows,#app-page-content .msg) {
+  background:var(--st-surface) !important; border-color:var(--st-line) !important;
+  border-width:var(--st-border-w) !important;
+  border-radius:var(--st-radius) !important; box-shadow:var(--st-shadow) !important;
+  color:var(--st-ink) !important;
+}
+
+/* 卡片裡的小卡、分頁列 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.welcome-editorial-action,.welcome-editorial-install) {
+  background:var(--st-soft) !important; border-color:var(--st-line) !important; border-radius:var(--st-radius-sm) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .p2-tabs { background:var(--st-soft) !important; border-radius:var(--st-radius-sm) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.welcome-editorial em,.welcome-editorial [class*="kicker"],.welcome-editorial [class*="accent"]) { color:var(--st-accent) !important; }
+
+/* 主卡（今日頁的組合總覽） */
+html[data-ui-theme] body:not(.auth-entry-page) :is(.daily-fast-hero,.daily-hero,.home-portfolio-card) {
+  background:var(--st-hero) !important; color:var(--st-hero-ink) !important;
+  border-radius:var(--st-radius) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) .daily-fast-hero-copy { background:transparent !important; }
+
+/* 底部導航與頂部分頁 */
+html[data-ui-theme] body:not(.auth-entry-page) :is(.app-bottom-nav,.top-nav) {
+  background:var(--st-nav-bg) !important; border-color:var(--st-line) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a { color:var(--st-ink-faint) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) :is(.app-bottom-nav a.on,.top-nav a.on) {
+  color:var(--st-on-accent) !important; background:var(--st-accent) !important; border-color:var(--st-accent) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) :is(.tabs a.on,.tab-button.active,.filter-chip.active,.history-tabs button.on,.wb-asset-tabs button.on) {
+  color:var(--st-on-accent) !important; background:var(--st-accent) !important; border-color:var(--st-accent) !important;
+}
+
+/* 頁面裡的主要按鈕、選中的分頁（原本寫死藍色漸層） */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(button,a):is([class*="primary"],[aria-selected="true"],[aria-pressed="true"],.on,.active) {
+  background:var(--st-accent) !important; color:var(--st-on-accent) !important; border-color:var(--st-accent) !important;
+  -webkit-text-fill-color:currentColor !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(button,a):is([class*="primary"],[aria-selected="true"],[aria-pressed="true"],.on,.active) * { color:inherit !important; -webkit-text-fill-color:currentColor !important; }
+:root[data-ui-theme="vivid"] body:not(.auth-entry-page) #app-page-content :is(button,a):is([class*="primary"],[aria-selected="true"],[aria-pressed="true"],.on,.active) {
+  background:linear-gradient(135deg,#6A4CF0,#C04FD8) !important;
+}
+
+/* 按鈕與輸入框 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.btn,.btn-primary,button[type="submit"]):not([class*="ghost"]):not([class*="secondary"]):not([class*="link"]) {
+  background:var(--st-accent) !important; color:var(--st-on-accent) !important; border-color:var(--st-accent) !important;
+  border-radius:var(--st-radius-sm) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) :is(input:not([type="radio"]):not([type="checkbox"]):not([type="range"]),select,textarea) {
+  background:var(--st-surface) !important; color:var(--st-ink) !important; border-color:var(--st-line) !important;
+  border-radius:var(--st-radius-sm) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) :is(.settings-panel p,.section-note,.muted,.help-text,.section-subtitle) { color:var(--st-ink-soft) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content a:not([class]) { color:var(--st-accent) !important; }
+
+/* 頂部的「目錄／Google／通知」按鈕 */
+html[data-ui-theme] body:not(.auth-entry-page) .app-header :is(a,button) {
+  background:var(--st-surface) !important; color:var(--st-ink) !important; border-color:var(--st-line) !important;
+}
+
+/* ───────────── 3. 深色風格（夜間、交易終端）：補白底元件 ───────────── */
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) body:not(.auth-entry-page) #app-page-content :is(
+  section,article,details,aside,
+  [class*="card"]:not([class*="hero"]):not([class*="icon"]),
+  [class*="panel"],[class*="notice"],[class*="empty"],[class*="guide"],[class*="onboard"],[class*="step"],
+  .msg,table,th,td) {
+  background-color:var(--st-surface) !important; border-color:var(--st-line) !important; color:var(--st-ink) !important;
+}
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) body:not(.auth-entry-page) #app-page-content :is(
+  [class*="card"],[class*="panel"],[class*="notice"],[class*="empty"],[class*="guide"],[class*="onboard"],[class*="step"],.msg,section,article,details) :is(h1,h2,h3,h4,h5,p,li,b,strong,small,label,dt,dd,em) {
+  color:inherit !important; -webkit-text-fill-color:currentColor !important;
+}
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) body:not(.auth-entry-page) #app-page-content :is(p,small,.muted,.section-note,.help-text) { color:var(--st-ink-soft) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) body:not(.auth-entry-page) #app-page-content a { color:var(--st-accent) !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) body:not(.auth-entry-page) :is(.app-bottom-nav,.top-nav,.etf-nav-surface) { background:var(--st-nav-bg) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) body:not(.auth-entry-page) :is(.app-bottom-nav,.etf-nav-surface) a:not(.on) { color:var(--st-ink-faint) !important; background:transparent !important; }
+
+/* 深色風格：淺色按鈕與連結卡片改成深色 */
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) body:not(.auth-entry-page) #app-page-content :is(a.ui-control,button.ui-control,summary.ui-control,a.btn):not(.on):not(.active):not([aria-pressed="true"]):not([aria-selected="true"]):not([type="submit"]) {
+  background-color:var(--st-soft) !important; background-image:none !important; color:var(--st-ink) !important; border-color:var(--st-line) !important;
+}
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) body:not(.auth-entry-page) #app-page-content :is(a.ui-control,button.ui-control,summary.ui-control,a.btn) :is(b,strong,span,small,em,p) {
+  color:inherit !important; -webkit-text-fill-color:currentColor !important;
+}
+
+/* ───────────── 4. 各風格自己的個性 ───────────── */
+
+/* 交易終端：方角、細框、等寬字、琥珀色標題、大寫英文小標 */
+:root[data-ui-theme="terminal"] body:not(.auth-entry-page) .app-header h1 { color:var(--st-accent) !important; text-transform:uppercase; }
+:root[data-ui-theme="terminal"] body:not(.auth-entry-page) #app-page-content :is(h1,h2,h3) { color:var(--st-accent) !important; -webkit-text-fill-color:currentColor !important; }
+:root[data-ui-theme="terminal"] body:not(.auth-entry-page) :is(.daily-fast-hero,.daily-hero,.home-portfolio-card) {
+  border:1px solid var(--st-accent) !important; box-shadow:0 0 0 1px rgba(255,176,0,.15),0 0 24px rgba(255,176,0,.08) !important;
+}
+:root[data-ui-theme="terminal"] body:not(.auth-entry-page) .app-bottom-nav { border-top:1px solid var(--st-accent) !important; border-radius:0 !important; }
+:root[data-ui-theme="terminal"] body:not(.auth-entry-page) .app-bottom-nav a.on { color:var(--st-on-accent) !important; background:var(--st-accent) !important; border-radius:0 !important; }
+
+/* 財經報刊：米色紙張、襯線字、方角、黑色細線框 */
+:root[data-ui-theme="paper"] body:not(.auth-entry-page) .app-header { border-bottom:3px double var(--st-ink) !important; }
+:root[data-ui-theme="paper"] body:not(.auth-entry-page) .app-header h1 { font-size:26px !important; }
+:root[data-ui-theme="paper"] body:not(.auth-entry-page) :is(.card,.panel,.section-card,.stat-card,.position-card,.holding-card,.leaderboard-card,.daily-card,.more-group,.settings-panel,.portfolio-chart-card,.contribution-card,.daily-fast-card) {
+  border:1px solid var(--st-ink) !important;
+}
+:root[data-ui-theme="paper"] body:not(.auth-entry-page) #app-page-content :is(h2,h3) { border-bottom:1px solid var(--st-sep); padding-bottom:4px; }
+:root[data-ui-theme="paper"] body:not(.auth-entry-page) .app-bottom-nav { border-top:2px solid var(--st-ink) !important; border-radius:0 !important; box-shadow:none !important; }
+:root[data-ui-theme="paper"] body:not(.auth-entry-page) .app-bottom-nav a.on { border-radius:0 !important; }
+
+/* 活力漸層：大圓角、漂浮陰影、無框、膠囊導航 */
+:root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-header h1 {
+  background:linear-gradient(90deg,#6A4CF0,#E0559D); -webkit-background-clip:text; background-clip:text;
+  -webkit-text-fill-color:transparent !important;
+}
+:root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-bottom-nav { border-radius:28px !important; border:0 !important; box-shadow:0 10px 30px rgba(106,76,240,.22) !important; }
+:root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-bottom-nav a.on { background:linear-gradient(135deg,#6A4CF0,#C04FD8) !important; border-radius:18px !important; }
+:root[data-ui-theme="vivid"] body:not(.auth-entry-page) #app-page-content :is(.btn,.btn-primary,button[type="submit"]):not([class*="ghost"]):not([class*="secondary"]):not([class*="link"]) {
+  background:linear-gradient(135deg,#6A4CF0,#C04FD8) !important; border-radius:999px !important; border:0 !important;
+}
+
+/* 極簡黑白：無陰影、細灰線、黑色重點 */
+:root[data-ui-theme="mono"] body:not(.auth-entry-page) .app-header { border-bottom:1px solid var(--st-ink) !important; }
+:root[data-ui-theme="mono"] body:not(.auth-entry-page) .app-bottom-nav { border-top:1px solid var(--st-ink) !important; border-radius:0 !important; box-shadow:none !important; }
+
+/* 切換風格時的過渡，讓變化看得出來又不刺眼 */
+html.sb-style-switching body, html.sb-style-switching body * {
+  transition:background-color .28s ease,color .28s ease,border-color .28s ease,border-radius .28s ease,box-shadow .28s ease !important;
+}
+}
+
+/* 設定頁的風格預覽：用每個選項自己的顏色，不受目前風格影響 */
+@layer sbstyle {
+html[data-ui-theme] body #app-page-content .sty-pv { color:var(--pv-ink) !important; background:var(--pv-page) !important; }
+html[data-ui-theme] body #app-page-content .sty-pv .sty-pv-hero { background:var(--pv-hero) !important; color:var(--pv-hero-ink) !important; border-radius:var(--pv-radius) !important; }
+html[data-ui-theme] body #app-page-content .sty-pv :is(.sty-pv-box,.sty-pv-nav) { background:var(--pv-surface) !important; border-color:var(--pv-line) !important; border-radius:var(--pv-radius) !important; }
+html[data-ui-theme] body #app-page-content .sty-pv :is(em,strong,small) { color:inherit !important; -webkit-text-fill-color:currentColor !important; }
+html[data-ui-theme] body #app-page-content .sty-pv .sty-pv-box em { color:var(--pv-muted) !important; }
+html[data-ui-theme] body #app-page-content .sty-pv .sty-pv-box .sty-pv-up { color:#D83D35 !important; }
+html[data-ui-theme] body #app-page-content .sty-pv .sty-pv-box .sty-pv-down { color:#0B8758 !important; }
+}
+@layer sbstyle {
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme-option-card { background:var(--st-surface) !important; border-color:var(--st-line) !important; border-radius:var(--st-radius-sm) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme-option-card > b { color:var(--st-ink) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme-option-card > small { color:var(--st-ink-soft) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme-option > input:checked + .settings-theme-option-card { border:2px solid var(--st-accent) !important; }
+}

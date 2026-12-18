@@ -64,27 +64,27 @@ def client(store=None):
 
 
 def test_authenticated_user_binding_and_persisted_acknowledgment():
-    http,store=client();store.save.return_value='warm';store.read.return_value='warm'
+    http,store=client();store.save.return_value='paper';store.read.return_value='paper'
     response=http.post('/web/api/settings/theme',headers={'X-Fixture-User':'owner'},
-        data={'ui_theme':'warm','csrf_token':'csrf-owner','user_id':'other'})
-    assert response.status_code == 200 and response.json['theme'] == 'warm'
-    store.save.assert_called_once_with('owner','warm')
+        data={'ui_theme':'paper','csrf_token':'csrf-owner','user_id':'other'})
+    assert response.status_code == 200 and response.json['theme'] == 'paper'
+    store.save.assert_called_once_with('owner','paper')
     assert response.json['state'] == 'saved' and response.headers['Cache-Control'] == 'no-store'
-    assert http.get('/web/api/settings/theme',headers={'X-Fixture-User':'owner'}).json['theme'] == 'warm'
+    assert http.get('/web/api/settings/theme',headers={'X-Fixture-User':'owner'}).json['theme'] == 'paper'
     store.read.assert_called_once_with('owner')
 
 
 def test_login_csrf_and_invalid_theme_are_rejected_without_writes():
     http,store=client()
-    assert http.post('/web/api/settings/theme',data={'ui_theme':'warm'}).status_code == 401
-    assert http.post('/web/api/settings/theme',headers={'X-Fixture-User':'owner'},data={'ui_theme':'warm','csrf_token':'csrf-other'}).status_code == 403
+    assert http.post('/web/api/settings/theme',data={'ui_theme':'paper'}).status_code == 401
+    assert http.post('/web/api/settings/theme',headers={'X-Fixture-User':'owner'},data={'ui_theme':'paper','csrf_token':'csrf-other'}).status_code == 403
     assert http.post('/web/api/settings/theme',headers={'X-Fixture-User':'owner'},data={'ui_theme':'bad','csrf_token':'csrf-owner'}).status_code == 400
     store.save.assert_not_called()
 
 
 def test_database_failure_is_unknown_instead_of_false_success_or_mist_default():
     http,store=client();store.save.side_effect=RuntimeError('connection lost');store.read.side_effect=RuntimeError('unavailable')
-    response=http.post('/web/api/settings/theme',headers={'X-Fixture-User':'owner'},data={'ui_theme':'warm','csrf_token':'csrf-owner'})
+    response=http.post('/web/api/settings/theme',headers={'X-Fixture-User':'owner'},data={'ui_theme':'paper','csrf_token':'csrf-owner'})
     assert response.status_code == 503 and response.json['state'] == 'unknown'
     response=http.get('/web/api/settings/theme',headers={'X-Fixture-User':'owner'})
     assert response.status_code == 503 and 'theme' not in response.json
@@ -92,18 +92,18 @@ def test_database_failure_is_unknown_instead_of_false_success_or_mist_default():
 
 def test_store_changes_only_theme_for_requested_user_and_commits_before_return():
     conn=MagicMock();cur=conn.cursor.return_value.__enter__.return_value
-    cur.fetchone.return_value=('stone',);release=Mock()
-    assert ThemeStore(lambda:conn,release,THEMES).save('owner','stone') == 'stone'
+    cur.fetchone.return_value=('terminal',);release=Mock()
+    assert ThemeStore(lambda:conn,release,THEMES).save('owner','terminal') == 'terminal'
     sql,params=cur.execute.call_args.args
-    assert params == ('owner','stone') and 'RETURNING ui_theme' in sql
+    assert params == ('owner','terminal') and 'RETURNING ui_theme' in sql
     assert 'positions' not in sql and 'ui_theme=EXCLUDED.ui_theme' in sql
     conn.commit.assert_called_once();release.assert_called_once_with(conn)
 
 
 def test_commit_failure_or_missing_returning_row_never_acknowledged():
     conn=MagicMock();cur=conn.cursor.return_value.__enter__.return_value
-    cur.fetchone.return_value=('warm',);conn.commit.side_effect=RuntimeError('lost commit response')
-    with pytest.raises(RuntimeError):ThemeStore(lambda:conn,lambda c:None,THEMES).save('owner','warm')
+    cur.fetchone.return_value=('paper',);conn.commit.side_effect=RuntimeError('lost commit response')
+    with pytest.raises(RuntimeError):ThemeStore(lambda:conn,lambda c:None,THEMES).save('owner','paper')
     conn.rollback.assert_called_once()
     conn=MagicMock();conn.cursor.return_value.__enter__.return_value.fetchone.return_value=None
     with pytest.raises(ValueError):ThemeStore(lambda:conn,lambda c:None,THEMES).save('owner','mist')
@@ -115,15 +115,27 @@ def test_effective_default_only_when_database_read_succeeds_without_profile():
     assert ThemeStore(lambda:conn,lambda c:None,THEMES).read('owner') == 'mist'
 
 
-def test_all_theme_catalog_entries_have_account_palette_css():
-    assert len(THEMES) == 11
+def test_all_styles_have_preview_data_and_their_own_css():
+    css = Path('static/theme-styles.css').read_text(encoding='utf-8')
+    assert set(THEMES) == {'mist', 'night', 'terminal', 'paper', 'vivid', 'mono'}
     for key, theme in THEMES.items():
         assert theme['label'] and theme['description']
         for color_key in ('page', 'surface', 'soft', 'ink', 'muted', 'line', 'brand', 'hero'):
             assert re.fullmatch(r'#[0-9A-Fa-f]{6}', theme[color_key])
-        if key not in {'mist', 'warm', 'stone'}:
-            assert f':root[data-ui-theme="{key}"]' in SOURCE
+        assert theme['font'] in {'sans', 'serif', 'mono'} and isinstance(theme['radius'], int)
+        assert f':root[data-ui-theme="{key}"]' in css
+    # 樣式層要在所有頁面樣式之前宣告，!important 才壓得過各頁 layer。
+    assert SOURCE.index('<style>@layer sbstyle;</style>') < SOURCE.index('<style>{BASE_CSS}</style>')
+    assert '/static/theme-styles.css' in SOURCE
     assert 'repeat(auto-fit,minmax(180px,1fr))' in SOURCE
+
+
+def test_old_palette_names_read_as_nearest_new_style():
+    aliases = ast.literal_eval(re.search(r'(?ms)^WEB_UI_THEME_ALIASES = (\{.*?^\})', SOURCE)[1])
+    assert set(aliases.values()) <= set(THEMES)
+    for old in ('warm', 'stone', 'forest', 'sand', 'ocean', 'plum', 'coral', 'mint'):
+        conn=MagicMock();conn.cursor.return_value.__enter__.return_value.fetchone.return_value=(old,)
+        assert ThemeStore(lambda:conn,lambda c:None,THEMES,aliases).read('owner') == aliases[old]
 
 
 def test_frontend_accepts_every_server_theme_key():
