@@ -29613,7 +29613,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261204-2"></script>
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1218b">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
 <script defer src="/static/onboarding-tour.js?v=tour-2"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -44960,7 +44960,7 @@ def web_more(uid):
                 '<svg class="mp-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>')
 
     def group(title, rows):
-        return f'<section class="mp-group" aria-label="{title}"><h2>{title}</h2><div class="mp-list">{"".join(rows)}</div></section>'
+        return f'<div class="mp-group" role="group" aria-label="{title}"><h2>{title}</h2><div class="mp-list">{"".join(rows)}</div></div>'
 
     nav = ' data-app-nav="1"'
     tools = group("工具", [
@@ -44974,7 +44974,7 @@ def web_more(uid):
         row("/web/settings#appearance", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0", "外觀與帳號", "網站風格、Google 登入、LINE"),
         row("/web/notifications#push-settings-card", "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4", "通知與觸覺回饋", "手機通知、按鈕震動", nav),
         row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"'),
-    ]).replace('</div></section>', '<div data-fugle-slot></div></div></section>')
+    ]).replace('</div></div>', '<div data-fugle-slot></div></div></div>')
     help_rows = group("說明", [
         row("/web/portfolio?tour=1", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z", "新手導覽", "一分鐘認識各分頁", ' data-sb-tour-start="1"'),
         row("/web/leaderboard/history", "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4m8-4h3a3 3 0 0 1-3 4M12 13v4m-4 4h8m-6-4h4", "排行榜歷史與規則", "月榜、賽季與計分方式"),
