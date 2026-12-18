@@ -58,3 +58,72 @@ def test_page_open_activity_log_does_not_block_the_page():
     assert 'record_activity_in_background(uid, feature, action="open", source="web")' in wrapper
     assert "record_activity(uid" not in wrapper
     assert "_ACTIVITY_EXECUTOR = ThreadPoolExecutor(max_workers=1" in src
+
+
+def _parallel_pool_class(connect):
+    import types
+    import psycopg2.pool
+    src = source()
+    block = re.search(r"(?ms)^class _ParallelConnectPool\(.*?(?=^connection_pool = )", src)[0]
+    ns = {"psycopg2": types.SimpleNamespace(pool=psycopg2.pool, connect=connect)}
+    exec(block, ns)
+    return ns["_ParallelConnectPool"]
+
+
+class FakeConn:
+    closed = 0
+
+    def close(self):
+        self.closed = 1
+
+
+def test_new_db_connections_are_opened_in_parallel_not_one_by_one():
+    def slow_connect(*a, **k):
+        time.sleep(0.3)
+        return FakeConn()
+
+    pool = _parallel_pool_class(slow_connect)(0, 10)
+    got = []
+    started = time.monotonic()
+    threads = [threading.Thread(target=lambda: got.append(pool.getconn())) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(got) == 6 and len({id(c) for c in got}) == 6
+    assert time.monotonic() - started < 1.0  # 一條一條建要 1.8 秒
+
+
+def test_pool_still_caps_connections_counting_ones_being_opened():
+    import psycopg2.pool
+    pool = _parallel_pool_class(lambda *a, **k: FakeConn())(0, 2)
+    a, b = pool.getconn(), pool.getconn()
+    try:
+        pool.getconn()
+        raise AssertionError("expected exhausted")
+    except psycopg2.pool.PoolError:
+        pass
+    pool.putconn(a)  # minconn=0：歸還即關閉，名額空出來
+    assert a.closed and isinstance(pool.getconn(), FakeConn)
+
+
+def test_failed_connect_frees_its_slot():
+    import psycopg2.pool
+    calls = []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("boom")
+        return FakeConn()
+
+    pool = _parallel_pool_class(flaky)(0, 1)
+    try:
+        pool.getconn()
+    except OSError:
+        pass
+    assert isinstance(pool.getconn(), FakeConn)
+
+
+def test_production_pool_uses_parallel_connect():
+    assert "connection_pool = _ParallelConnectPool(" in source()
