@@ -22,3 +22,27 @@ html body#stockbot-app #app-page-content .mp-page .mp-group>h2{margin:0 4px 8px!
 #app-page-content [data-fugle-slot] #stockbot-fugle-panel>summary{display:flex;align-items:center;min-height:48px;font-size:13px;font-weight:650;color:var(--sb-app-muted,#6a7c8c)}
 #app-page-content [data-fugle-slot]:empty{display:none}
 :root[data-ui-theme="night"] #app-page-content .mp-row:active{background:rgb(255 255 255 / .06)}
+/* 2026-12 新版：頂部帳號卡、圖示分色、列高更緊湊 */
+#app-page-content .mp-page{gap:20px}
+#app-page-content .mp-account{display:grid;grid-template-columns:48px minmax(0,1fr) 16px;align-items:center;gap:14px;
+  padding:14px 16px;border-radius:20px;background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 6px 18px rgba(16,40,64,.06));
+  color:var(--st-ink,#13283b);text-decoration:none;-webkit-tap-highlight-color:transparent;transition:transform .14s ease}
+#app-page-content .mp-account:active{transform:scale(.985)}
+#app-page-content .mp-avatar{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;
+  background:linear-gradient(135deg,#3a7bd5,#1c5a86);color:#fff}
+#app-page-content .mp-avatar svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round}
+#app-page-content .mp-account .mp-text b{font-size:17px}
+#app-page-content .mp-list{border:0;border-radius:20px;background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 6px 18px rgba(16,40,64,.06))}
+#app-page-content .mp-row{min-height:58px;padding:9px 16px}
+#app-page-content .mp-row+.mp-row::before{left:64px;border-top-color:var(--st-sep,#e9eef2)}
+#app-page-content .mp-text b{font-size:15px;font-weight:650}
+#app-page-content .mp-text small{font-size:12px;font-weight:400;color:var(--st-ink-faint,#8495a6)}
+#app-page-content .mp-icon{border-radius:11px}
+#app-page-content .mp-blue .mp-icon{background:#E3EDF8;stroke:#2766A8}
+#app-page-content .mp-amber .mp-icon{background:#FBEEDD;stroke:#B5701B}
+#app-page-content .mp-teal .mp-icon{background:#DDF2EE;stroke:#18806F}
+#app-page-content .mp-violet .mp-icon{background:#ECE7FA;stroke:#6A4FC0}
+#app-page-content .mp-rose .mp-icon{background:#FBE5E8;stroke:#C2384D}
+#app-page-content .mp-slate .mp-icon{background:#E8EDF2;stroke:#4D6074}
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #app-page-content :is(.mp-blue,.mp-amber,.mp-teal,.mp-violet,.mp-rose,.mp-slate) .mp-icon{background:rgb(255 255 255 / .07)}
+html body#stockbot-app #app-page-content .mp-page .mp-group>h2{font-size:12.5px!important;font-weight:600!important;letter-spacing:.04em!important;color:var(--st-ink-faint,#8495a6)!important}

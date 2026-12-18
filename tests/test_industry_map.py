@@ -129,9 +129,10 @@ def test_market_rank_motion_keeps_previous_leader_that_fell_to_another_page(seed
 def test_existing_bot_wiring_keeps_us_rotation_in_more_and_reads_closes_only():
     source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
     section = source.split("    nav_items = [", 1)[1].split("    ]", 1)[0]
-    assert '/web/industry-map' in section and '/web/us-rotation' not in section
+    assert '/web/industry-map' not in section and '/web/us-rotation' not in section
     more = source.split("def web_more(uid):", 1)[1].split("\ndef ", 1)[0]
-    assert '/web/us-rotation' in more
+    # 底部只剩五格：產業地圖放在「更多」的常用群組
+    assert '/web/us-rotation' in more and '/web/industry-map' in more
     route = source.split("def _industry_map_body(args):", 1)[1].split("\ndef ", 1)[0]
     assert "_industry_map_store.snapshot(" in route
     assert "_industry_expected_close()" in route

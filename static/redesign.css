@@ -1,0 +1,181 @@
+/*
+ * 2026-12 新版美術（照 project files 的 mockups/ 模擬圖）
+ * - 數字放大、Inter 等寬數字；說明文字細、淡
+ * - 卡片靠底色分層：白卡裡的小格用淺底，不再白卡疊白卡
+ * - 右上三顆圓形按鈕（目錄／鈴鐺／帳號）
+ * - 底欄五格，選中用淺色膠囊；膠囊會滑到新分頁
+ * - 漲跌色：紅漲綠跌，平盤灰
+ *
+ * 全部放在 @layer sbstyle（頁面最前面就宣告），所以 !important 會壓過各頁舊樣式。
+ * 選擇器都以 R = html[data-ui-theme] body:not(.auth-entry-page) 開頭：
+ * 與 theme-styles.css 的共用規則同權重（這份較晚載入，所以生效），
+ * 但比各風格專屬的 :root[data-ui-theme="terminal"] … 規則弱，六種風格的個性仍保留。
+ * 顏色一律用 --st-* 變數，跟著目前風格走。只改外觀，不動資料與計算。
+ */
+@layer sbstyle {
+
+/* ───────── 0. 字型與變數 ───────── */
+:root[data-ui-theme="mist"] {
+  --st-page:#EDF1F5; --st-soft:#F2F5F8;
+  --st-ink:#13283B; --st-ink-soft:#4D6074; --st-ink-faint:#8495A6;
+  --st-line:#E1E7ED; --st-sep:#E9EEF2;
+  --st-accent:#1F5A85; --st-accent-soft:#E2EDF6;
+  --st-hero:radial-gradient(120% 140% at 100% 100%,#1f6f8f 0%,rgba(31,111,143,0) 55%),linear-gradient(135deg,#0d2a46 0%,#16466b 100%);
+  --st-up:#E0383B; --st-down:#0F9D63;
+  --st-radius:20px; --st-radius-sm:12px;
+  --st-shadow:0 1px 2px rgba(16,40,64,.04),0 6px 18px rgba(16,40,64,.06);
+  --st-nav-bg:rgba(255,255,255,.96);
+}
+:root {
+  --rd-num:"Inter","SF Pro Display",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;
+  --rd-up-soft:color-mix(in srgb,var(--st-up,#E0383B) 12%,transparent);
+  --rd-down-soft:color-mix(in srgb,var(--st-down,#0F9D63) 13%,transparent);
+  --rd-warn:#B9790B; --rd-warn-soft:#FBF1DC;
+  --rd-ease:cubic-bezier(.22,.8,.24,1);
+  --rd-spring:cubic-bezier(.3,1.3,.5,1);
+}
+:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) { --rd-warn:#F2B544; --rd-warn-soft:rgba(242,181,68,.14); }
+
+/* ───────── 1. 頁首：標題、日期、三顆圓鈕 ───────── */
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header {
+  border-bottom:0 !important; box-shadow:none !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header h1 {
+  font-size:25px !important; font-weight:750 !important; letter-spacing:.005em !important; line-height:1.2 !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header .dateline {
+  font-family:var(--rd-num) !important; font-size:12.5px !important; font-weight:500 !important;
+  color:var(--st-ink-faint) !important; letter-spacing:.02em !important; font-variant-numeric:tabular-nums;
+}
+@media (max-width:699px) {
+  html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header .eyebrow { display:none !important; }
+}
+/* 帳號＋鈴鐺原本是一顆切成兩半的膠囊（鈴鐺方形白底會切掉右側圓角）：拆成獨立圓鈕 */
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header > .app-header-actions {
+  height:auto !important; border:0 !important; border-radius:0 !important; background:transparent !important;
+  box-shadow:none !important; gap:8px !important; overflow:visible !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header > .app-header-actions > a,
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header > .sb-outline-trigger {
+  width:40px !important; min-width:40px !important; height:40px !important; min-height:40px !important;
+  padding:0 !important; border:0 !important; border-radius:50% !important;
+  background:var(--st-surface) !important; color:var(--st-ink) !important;
+  box-shadow:var(--st-shadow) !important; display:grid !important; place-items:center !important;
+  position:relative !important; overflow:visible !important;
+  transition:transform .14s var(--rd-ease), box-shadow .18s ease !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header > .app-header-actions > a + a { border-inline-start:0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header > .app-header-actions > a:active,
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header > .sb-outline-trigger:active { transform:scale(.92) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header > .app-header-actions > a svg { width:20px !important; height:20px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header > .app-header-actions > a.app-notice-link[aria-current="page"] {
+  background:var(--st-accent-soft) !important; color:var(--st-accent) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header .app-notice-link .app-notice-dot {
+  top:8px !important; right:9px !important; width:8px !important; height:8px !important;
+  background:var(--st-up) !important; box-shadow:0 0 0 2px var(--st-surface) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header .app-notice-link .app-notice-dot[data-notice-count] {
+  top:2px !important; right:1px !important; width:auto !important; min-width:17px !important; height:17px !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header > .sb-outline-trigger svg {
+  width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header > .sb-outline-trigger .sb-outline-label {
+  position:absolute !important; width:1px !important; height:1px !important; overflow:hidden !important;
+  clip:rect(0 0 0 0) !important; white-space:nowrap !important;
+}
+
+/* ───────── 2. 底欄：五格＋會滑動的淺色膠囊 ───────── */
+@media (max-width:760px) {
+  html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav {
+    left:0 !important; right:0 !important; bottom:0 !important; width:auto !important; max-width:none !important;
+    margin:0 !important; transform:none !important;
+    padding:6px 8px calc(env(safe-area-inset-bottom,0px) + 6px) !important;
+    border:0 !important; border-top:1px solid var(--st-line) !important; border-radius:0 !important;
+    background:var(--st-nav-bg) !important; box-shadow:0 -6px 24px rgba(16,40,64,.05) !important;
+    -webkit-backdrop-filter:saturate(1.6) blur(16px) !important; backdrop-filter:saturate(1.6) blur(16px) !important;
+  }
+  html[data-ui-theme] body:not(.auth-entry-page).app-chrome-compact .app-bottom-nav { transform:none !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner {
+    grid-template-columns:repeat(5,minmax(0,1fr)) !important; gap:0 !important; width:100% !important;
+    max-width:520px !important; margin:0 auto !important; padding:0 !important;
+    background:transparent !important; border:0 !important; box-shadow:none !important;
+  }
+}
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a {
+  min-height:50px !important; padding:0 !important; gap:3px !important; border-radius:0 !important;
+  display:flex !important; flex-direction:column !important; align-items:center !important; justify-content:center !important;
+  background:transparent !important; box-shadow:none !important; border:0 !important;
+  color:var(--st-ink-faint) !important; -webkit-tap-highlight-color:transparent !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a::before,
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a::after { display:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a > span {
+  font-size:11px !important; font-weight:550 !important; letter-spacing:.01em !important; line-height:1.1 !important;
+  white-space:nowrap !important; color:inherit !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a .app-nav-icon {
+  width:23px !important; height:23px !important; padding:4px 16px !important; box-sizing:content-box !important;
+  border-radius:999px !important; fill:none !important; stroke:currentColor !important; stroke-width:1.8 !important;
+  stroke-linecap:round !important; stroke-linejoin:round !important; overflow:visible !important;
+  transition:transform .32s var(--rd-spring), stroke-width .2s ease !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a .app-nav-icon path { fill:none !important; stroke:currentColor !important; }
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on {
+  color:var(--st-accent) !important; background:transparent !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on > span { font-weight:750 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on .app-nav-icon { stroke-width:2.2 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a:active .app-nav-icon { transform:scale(.86) !important; transition-duration:.08s !important; }
+/* 選中膠囊：app-experience.js 的 .app-nav-cursor 會量好選中那格並滑過去，這裡只畫出圖示背後那顆 */
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .app-nav-cursor {
+  background:transparent !important; box-shadow:none !important; border-radius:0 !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .app-nav-cursor::before {
+  content:""; position:absolute; left:50%; top:calc(50% - 22px); width:56px; height:31px; margin-left:-28px;
+  border-radius:999px; background:var(--st-accent-soft);
+  transition:transform .3s var(--rd-spring), opacity .2s ease;
+}
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.experience-nav-ready .app-nav-cursor {
+  transition:transform .34s var(--rd-spring) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:is(.experience-nav-preview,.experience-nav-moving) .app-nav-cursor { background:transparent !important; box-shadow:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.experience-nav-moving .app-nav-cursor::before { transform:scaleX(1.18); }
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.experience-nav-preview .app-nav-cursor::before { opacity:.7; }
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.experience-nav-ready .bottom-inner > a.on,
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.experience-nav-ready.experience-nav-preview .bottom-inner > a.on { background:transparent !important; }
+/* 沒有 JS 量位置時（第一次畫面），選中那格自己畫膠囊 */
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:not(.experience-nav-ready) .bottom-inner > a.on .app-nav-icon { background:var(--st-accent-soft) !important; }
+@media (prefers-reduced-motion:reduce) {
+  html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav :is(.app-nav-cursor,.app-nav-cursor::before,.app-nav-icon) { transition:none !important; }
+}
+
+/* 主動ETF 子分頁膠囊在頁首下方：跟著風格。舊的全站 nav 樣式會加上下框線與內距，這裡清掉。 */
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .etf-subnav {
+  border:0 !important; padding:0 !important; margin:0 0 12px !important; background:transparent !important;
+  box-shadow:none !important; position:relative !important; top:auto !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .etf-subnav:not(.is-active) { display:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .etf-subnav a {
+  height:34px !important; min-height:0 !important; padding:0 15px !important; margin:0 !important;
+  border:0 !important; border-radius:999px !important;
+  background:var(--st-surface) !important; color:var(--st-ink-soft) !important;
+  box-shadow:inset 0 0 0 1px var(--st-line) !important;
+  font-size:13.5px !important; font-weight:600 !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .etf-subnav a.on {
+  background:var(--st-ink) !important; color:var(--st-page) !important; box-shadow:none !important; font-weight:700 !important;
+}
+
+/* ───────── 3. 共用：數字、漲跌色、說明文字 ───────── */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.num,.price,.pct,[class*="-price"],[class*="-pct"],[class*="-value"],[class*="-ret"],[class*="-amount"],time) {
+  font-variant-numeric:tabular-nums;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.up,.pos,.positive,.rise,.gain,.is-up,.text-up) { color:var(--st-up) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.down,.neg,.negative,.fall,.loss,.is-down,.text-down) { color:var(--st-down) !important; }
+
+/* 頁面切換到達時：內容從旁邊滑進來（方向由 app-experience.js 決定），時間稍短、彈性收尾 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content { will-change:auto; }
+
+}

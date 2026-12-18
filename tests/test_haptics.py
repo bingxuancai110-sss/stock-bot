@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=9" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=11" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 

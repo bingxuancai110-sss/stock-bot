@@ -197,6 +197,8 @@
     sw.addEventListener('click', function (event) {
       // 開關本身吃掉這次點擊（手機會震），再把點擊轉給底下的按鈕。
       event.stopPropagation();
+      // 開關每次都退回「關」：亮起的綠色開關即使只有 2% 透明度，在白底按鈕上也會浮出一塊淡色方框。
+      sw.checked = false;
       var gesture = touch;
       touch = null;
       if (gesture && (gesture.moved || Date.now() - gesture.at > 600)) return;
