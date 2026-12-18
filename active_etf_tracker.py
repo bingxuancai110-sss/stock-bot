@@ -541,7 +541,12 @@ def format_value(value, digits=2):
 
 
 def money(value):
-    return "—" if value is None else f"{value / 100_000_000:,.2f} 億" if abs(value) >= 100_000_000 else f"{value:,.0f} 元"
+    if value is None:
+        return "—"
+    if abs(value) >= 100_000_000:
+        return f"{value / 100_000_000:,.2f} 億"
+    # 千萬級的金額寫成「7,510 萬」，手機上的小格放得下；萬以下照原樣到元。
+    return f"{value / 10_000:,.0f} 萬" if abs(value) >= 1_000_000 else f"{value:,.0f} 元"
 
 
 def signed(value, suffix="%"):
@@ -608,7 +613,7 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
             f'<a data-app-nav="1" class="etf-radar-row" href="{url(code)}">'
             '<div class="etf-radar-fund" data-etf-name>'
             f'<strong>{e(name)}</strong><small>{e(code)}<span class="etf-radar-extra"> · {e(" · ".join(filter(None, meta)))}</span></small></div>'
-            f'<div class="etf-radar-number"><span>{format_value(q.get("close"))}</span><small>{signed(q.get("pct"))}</small></div>'
+            f'<div class="etf-radar-number"><span>{format_value(q.get("close"))}</span><small class="{tone(q.get("pct"))}">{signed(q.get("pct"))}</small></div>'
             f'<div class="etf-radar-number etf-radar-extra"><span>{money(q.get("turnover"))}</span><small>{lots + " 張" if shares is not None else "—"}</small></div>'
             f'<div class="etf-radar-meta"><span>折溢價 {signed(n.get("premium"))}</span>'
             f'<span>{"淨值 " + e(published[code]["day"][5:]) if code in published else "淨值待同步"} · 詳情 ›</span></div></a>'
@@ -648,17 +653,20 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
     daily = ""
     if ranked:
         daily = ('<a class="etf-radar-report-link" data-app-nav="1" href="/web/active-etf?view=reports">'
-                 f'<span>最新操作日報 <small>{e(holdings_day)}</small></span><strong>{len(ranked)} 檔有異動 ›</strong></a>')
+                 '<i class="etf-radar-report-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M10 13h6M10 17h6"/></svg></i>'
+                 f'<span>最新操作日報 <small>{e(holdings_day)}</small></span><strong><b>{len(ranked)}</b> 檔有加減碼異動</strong>'
+                 '<em aria-hidden="true">›</em></a>')
     return f'''<section class="active-etf active-etf-market etf-radar etf2 etf-radar-home etf2-compact">
     <section class="etf-radar-overview">
       <header><h2>ETF 雷達</h2>{market_date}</header>
-      <div class="etf-radar-breadth">{metric("掛牌", str(len(products)))}
-        {metric("上漲", f'<span class="up">{up if latest_changes else "—"}</span>')}
-        {metric("下跌", f'<span class="down">{down if latest_changes else "—"}</span>')}{metric("平盤", str(flat) if latest_changes else "—")}</div>
+      <div class="etf-radar-breadth">
+        <div class="etf-radar-total"><b>{len(products)}</b><small>檔掛牌</small></div>
+        <div class="etf-radar-ud">{metric("上漲", f'<span class="up">{up if latest_changes else "—"}</span>')}
+        {metric("下跌", f'<span class="down">{down if latest_changes else "—"}</span>')}{metric("平盤", f'<span class="flat">{flat}</span>' if latest_changes else "—")}</div></div>
       {breadth}
       <div class="etf-radar-status">
-        <div><small>收盤行情</small><b>{quote_coverage}／{len(products)} 檔</b></div>
-        <div><small>台股型持股揭露</small><b>{disclosed}／{len(local)} 檔</b></div>
+        <div><small>收盤行情</small><b>{quote_coverage}<em>／{len(products)}</em></b></div>
+        <div><small>台股型持股揭露</small><b>{disclosed}<em>／{len(local)}</em></b></div>
       </div>
       <details class="etf-disclosure"><summary>全市場資料覆蓋</summary><ul>{coverage_html}</ul></details>
     </section>
@@ -764,6 +772,16 @@ def report_summary(data, code, day, previous_day, *, official_size=None, previou
 REPORT_COMPARISON = "變動幅度以上期為基準，新增以 — 顯示。權重變動為本期減上期，異動可能包含申贖或公司行動。"
 
 
+def report_mix(changes):
+    """操作日報列表：每檔基金的新增／加碼／減碼／移除筆數，做成小標籤。"""
+    counts = {}
+    for row in changes:
+        counts[row["status"]] = counts.get(row["status"], 0) + 1
+    tones = {"新增": "up", "加碼": "up", "減碼": "down", "移除": "down"}
+    return "".join(f'<i class="etf-mix-{tones[status]}">{status} {counts[status]}</i>'
+                   for status in ("新增", "加碼", "減碼", "移除") if counts.get(status))
+
+
 def render_reports(data, disclosures, holdings_day, previous_day):
     products = data.get("products") or {}
     reports = report_entries(products, disclosures)
@@ -780,7 +798,7 @@ def render_reports(data, disclosures, holdings_day, previous_day):
         rows.append(
             '<div role="listitem"><details><summary class="etf-report-index-row">'
             f'<span class="etf-report-fund"><small>{e(code)}</small><strong>{e(products[code]["name"])}</strong></span>'
-            f'<span class="etf-report-count">{count} 筆異動</span>'
+            f'<span class="etf-report-count">{report_mix(changes)}<b>{count}</b> 筆</span>'
             '<span class="etf-report-chevron" aria-hidden="true">›</span></summary>'
             f'<div class="etf-inline-report">{detail}'
             f'<a data-app-nav="1" href="{e(url(code, tab="daily", report_day=holdings_day))}">完整日報 ›</a></div></details></div>'
@@ -802,6 +820,15 @@ def table(headers, rows, *, last_note=None):
         for index, label in enumerate(headers)
     )
     return f'<div class="active-etf-scroller"><table><thead><tr>{columns}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+
+
+def tone(value):
+    """紅漲綠跌：漲跌幅的顏色 class，平盤或缺值為 flat。"""
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return "flat"
+    return "up" if value > 0 else "down" if value < 0 else "flat"
 
 
 def metric(label, value):
@@ -1031,7 +1058,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     official_size = current.get("net_assets") if current and current["day"] == q.get("day") else None
     overview = '<div class="etf-metrics">' + "".join([
         metric("收盤價", format_value(q.get("close"))),
-        metric("漲跌幅", signed(q.get("pct"))),
+        metric("漲跌幅", f'<span class="{tone(q.get("pct"))}">{signed(q.get("pct"))}</span>'),
         metric("收盤折溢價", signed(nav.get("premium"))),
         metric("成交金額", money(q.get("turnover"))),
         metric("每單位淨值", format_value(latest_nav.get("nav"), 4)),
@@ -1172,5 +1199,5 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     back_label = "操作日報清單" if initial_tab == "daily" else "主動 ETF 清單"
     return (f'<section class="active-etf active-etf-detail"><a class="active-etf-back" data-app-nav="1" href="{back_url}">‹ {back_label}</a>'
             f'<header class="active-etf-head"><div><small>{e(code)} · {e(subtitle)}</small><h2>{e(p["name"])}</h2></div>'
-            f'<div class="etf-header-quote"><b>{format_value(q.get("close"))}</b><small>{signed(q.get("pct"))}</small></div></header>'
+            f'<div class="etf-header-quote"><b>{format_value(q.get("close"))}</b><small class="{tone(q.get("pct"))}">{signed(q.get("pct"))}</small></div></header>'
             f'<nav class="active-etf-panels" aria-label="ETF 明細">{buttons}</nav>{"".join(panels)}</section>')

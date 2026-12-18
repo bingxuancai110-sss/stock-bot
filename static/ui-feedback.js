@@ -265,7 +265,7 @@
       n.classList.toggle('ui-selected-control',isOn);
       if(classDriven)n.setAttribute('aria-pressed',String(isOn));
     });
-    each(document, 'a[data-app-nav]', function (a) { if (a.classList.contains('on')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    each(document, 'a[data-app-nav-key]', function (a) { if (a.classList.contains('on')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   }
   function prepareDetails(scope) { each(scope, 'details', function (d) { var summary = Array.from(d.children).find(function (x) { return x.tagName === 'SUMMARY'; }); if (summary) { d.classList.add('ui-disclosure'); summary.classList.add('ui-disclosure-summary'); summary.setAttribute('aria-expanded', String(d.open)); } }); }
   function animateSize(node, start, end) {
