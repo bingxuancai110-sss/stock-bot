@@ -21,6 +21,16 @@ input[switch]{transform:scale(1.4)}
 <div class="t"><div><b>E　按鈕（常駐的隱形開關）</b><small>頁面載入時就放好，點時切換它的 label</small></div><button id="e">點我</button></div>
 <label id="e-label" style="position:fixed;left:-100px;top:0;width:1px;height:1px;opacity:0;overflow:hidden" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
 
+<h1 style="margin-top:24px">第二輪</h1>
+<p>手指直接碰到開關才會震，所以試試把看不見的開關蓋在按鈕上面。</p>
+<div class="t"><div><b>F　按鈕（上面蓋透明開關）</b><small>點按鈕時其實點到開關</small></div>
+  <span style="position:relative;display:inline-block"><button id="f" type="button">點我</button><input type="checkbox" switch aria-hidden="true" tabindex="-1" class="cover" style="position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0.01"></span></div>
+<div class="t"><div><b>G　按鈕（上面蓋幾乎全透明開關）</b><small>同 F，但開關放大到蓋滿</small></div>
+  <span style="position:relative;display:inline-block;overflow:hidden;border-radius:12px"><button id="g" type="button">點我</button><input type="checkbox" switch aria-hidden="true" tabindex="-1" class="cover" style="position:absolute;left:0;top:0;width:100%;height:100%;margin:0;opacity:0.02;transform:scale(3);transform-origin:center"></span></div>
+<div class="t"><div><b>H　網站強制樣式下的開關</b><small>看它長得正不正常、拨了會不會震</small></div>
+  <input type="checkbox" switch style="border:1px solid #d8e1eb!important;border-radius:12px!important;background:#fff!important;min-height:42px"></div>
+<p id="log" style="font-size:13px"></p>
+
 <div id="info"></div>
 <script>
 (function () {
@@ -49,6 +59,13 @@ input[switch]{transform:scale(1.4)}
   });
   document.getElementById('e').addEventListener('click', function () {
     document.getElementById('e-label').click();
+  });
+  // 蓋在按鈕上的開關被點到時，代表按鈕也被按了
+  Array.prototype.forEach.call(document.querySelectorAll('.cover'), function (sw) {
+    sw.addEventListener('change', function () {
+      var btn = sw.parentNode.querySelector('button');
+      document.getElementById('log').textContent = btn.id.toUpperCase() + ' 按鈕有收到點擊 ' + new Date().toLocaleTimeString();
+    });
   });
   document.getElementById('info').textContent =
     'vibrate: ' + typeof navigator.vibrate + ' ｜ switch 支援: ' +
