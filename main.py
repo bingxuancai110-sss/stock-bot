@@ -33735,8 +33735,12 @@ def web_positions(uid):
                     return trade_result_response(msg if str(msg).startswith("✅") else "✅ " + msg)
 
     positions_data_started = time.monotonic()
+    # 持股頁原本依序等待 6～7 次資料庫往返與組合走勢（冷快取 2～11 秒）。
+    # 只依賴 uid 的讀取改為並行；request.args 先在主執行緒取成純字串。
+    _aux_pool = ThreadPoolExecutor(max_workers=3)
+    _target_weights_future = _aux_pool.submit(get_portfolio_target_weights, uid)
     positions = merge_positions(get_positions(uid))
-    target_weights = get_portfolio_target_weights(uid)
+    target_weights = _target_weights_future.result()
     positions_data_done = time.monotonic()
     _positions_fragment_cache_key = None
     if request.method == "GET" and wants_fragment() and request.args.get("refresh") != "1":
@@ -33753,8 +33757,17 @@ def web_positions(uid):
         _cached_positions_body = _web_fragment_cache_get(
             "positions", _positions_fragment_cache_key, _position_cache_ttl)
         if _cached_positions_body is not None:
+            _aux_pool.shutdown(wait=False)
             print("⚡ 持股頁命中個人 HTML 快取（持股 %s 檔）" % len(positions), flush=True)
             return respond_page("持股", _cached_positions_body, "positions")
+    _trend_period = str(request.args.get("trend_period") or "auto")
+    _trend_benchmark = str(request.args.get("trend_benchmark") or "1").lower() not in {"0", "false", "off", "no"}
+    _trend_future = _aux_pool.submit(
+        render_portfolio_trend_chart_cached, uid, requested_period=_trend_period,
+        show_benchmark=_trend_benchmark, auth_token="")
+    _realized_future = _aux_pool.submit(get_realized_trades, uid, 5000)
+    _cash_and_ignored_future = _aux_pool.submit(
+        lambda: (get_portfolio_cash(uid), get_exright_ignored(uid)))
     if fee_disc is None or min_fee is None:
         fee_disc, min_fee = get_fee_settings(get_profile(uid))
     inst_started = time.monotonic()
@@ -34083,9 +34096,13 @@ def web_positions(uid):
 
     _p2_active_codes = {str(p.get("code") or "").strip() for p in positions}
     try:
-        _p2_realized = get_realized_trades(uid, limit=5000)
+        _p2_realized = _realized_future.result()
     except Exception:
         _p2_realized = []
+    try:
+        _portfolio_cash, _exright_ignored = _cash_and_ignored_future.result()
+    except Exception:
+        _portfolio_cash, _exright_ignored = None, {}
     _p2_realized_total = sum(float(item.get("realized_pl") or 0) for item in _p2_realized
                              if item.get("realized_pl") is not None)
     _p2_priced_count = sum(1 for _p, _pr, _v, _c in enriched if _pr)
@@ -34122,17 +34139,13 @@ def web_positions(uid):
 
     allocation_html = render_position_allocation(
         allocation_items, total_value, sum(p["shares"] > 0 for p in positions),
-        get_portfolio_cash(uid), reopen=request.method == "POST" and request.form.get("action") == "save_cash")
+        _portfolio_cash, reopen=request.method == "POST" and request.form.get("action") == "save_cash")
     if request.args.get("cash_saved") == "1":
         msg = "現金餘額已儲存"
 
     # v194：移除組合配置圖；持股頁直接呈現持股明細與組合走勢。
     try:
-        position_trend_html = render_portfolio_trend_chart_cached(
-            uid,
-            requested_period=str(request.args.get("trend_period") or "auto"),
-            show_benchmark=str(request.args.get("trend_benchmark") or "1").lower() not in {"0", "false", "off", "no"},
-            auth_token=str(request.args.get("t") or ""))
+        position_trend_html = _trend_future.result()
     except Exception as exc:
         print(f"⚠️ 持股頁組合走勢載入失敗: {exc}")
         position_trend_html = '<div class="empty">組合走勢暫時無法載入，請稍後再試。</div>'
@@ -34149,7 +34162,7 @@ def web_positions(uid):
     exright_html = ""
     try:
         detected = detect_exright_adjustments(positions, price_map)
-        ignored = get_exright_ignored(uid)
+        ignored = _exright_ignored
         # 使用者明確按過「忽略」的同一配股率不會被自動套用。
         # 安全模式：還原價比值只能當作「候選事件」，不是官方配股公告。
         # 不在頁面載入時自動改動持股；歷史事件與未來事件都必須先核對券商實際股數。
@@ -34160,10 +34173,13 @@ def web_positions(uid):
                  if abs((ignored.get(x["code"]) or 0) - x["ratio"]) > 0.001]
         exright_html = render_exright_cards(found, csrf_hidden_input())
         # 存一份給首頁用。首頁的 fast 摘要不抓報價，沒有這份快取就無從提示。
-        _save_shared_data_snapshot(_exright_cache_key(uid),
-                                   {"items": detected}, data_date=taiwan_today())
+        # 給首頁用的快取寫入不必讓持股頁等待。
+        _aux_pool.submit(_save_shared_data_snapshot, _exright_cache_key(uid),
+                         {"items": detected}, data_date=taiwan_today())
     except Exception as exc:
         print(f"⚠️ 除權偵測失敗: {exc}")
+    finally:
+        _aux_pool.shutdown(wait=False)
 
     holding_card_css = """<style>
 .position-card{background:#fff;border:1px solid rgba(31,71,107,.14);border-radius:22px;padding:18px 18px 14px;margin:14px 0;box-shadow:0 10px 28px rgba(27,62,92,.07);overflow:hidden}
