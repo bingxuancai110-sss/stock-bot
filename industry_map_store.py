@@ -27,9 +27,12 @@ def completed_closes(cur, since, through):
 
 
 class IndustryStore:
-    def __init__(self, connect, release, trading_day, safe=None):
+    def __init__(self, connect, release, trading_day, safe=None, probe_connect=None, probe_release=None):
         self.connect = connect
         self.release = release
+        # 「有沒有新收盤」只是一個小查詢，可走連線池，不必每次新開一條遠端連線。
+        self.probe_connect = probe_connect or connect
+        self.probe_release = probe_release or release
         self.trading_day = trading_day
         self.safe = safe
         self.roster_day = None
@@ -161,16 +164,16 @@ class IndustryStore:
         if cached and cached[0] == expected and time.monotonic() < cached[1]:
             return cached[2]
         day = date.fromisoformat(expected)
-        conn = self.connect()
+        conn = self.probe_connect()
         try:
             with conn, conn.cursor() as cur:
                 cur.execute("SET LOCAL statement_timeout=1500")
                 rows = completed_closes(cur, day - timedelta(days=6), day)
                 result = rows[0][0].isoformat() if rows else None
-                self.completed_cache = (expected, time.monotonic() + 20, result)
+                self.completed_cache = (expected, time.monotonic() + 60, result)
                 return result
         finally:
-            self.release(conn)
+            self.probe_release(conn)
 
     def snapshot(self, *, expected=None, force=False):
         now = time.monotonic()
@@ -189,6 +192,17 @@ class IndustryStore:
             if self.safe and not self.safe(reserve_mb=48 if recent_cache else 80):
                 self.retry_after = now + 25
                 return self.cached or (base_catalogue(), [], {}, None, False)
+            if behind and not force and self.cached and latest and now - self.loaded_at < 180:
+                # 收盤後到存檔完成可能要好幾小時；這段期間先用小查詢確認
+                # 有沒有比快取更新的完整收盤，沒有就沿用快取，不重讀整份資料。
+                try:
+                    published = self.latest_completed_day(expected)
+                except Exception as exc:
+                    print("產業地圖收盤檢查暫緩：" + type(exc).__name__, flush=True)
+                    published = latest
+                if not published or published <= latest:
+                    self.retry_after = now + 60
+                    return self.cached
             self.cached = self.read()
             self.loaded_at = now
             after = self.cached[1][-1]["day"] if self.cached[1] else ""

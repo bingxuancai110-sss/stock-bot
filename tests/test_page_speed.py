@@ -176,3 +176,36 @@ def test_owner_check_caches_only_a_positive_answer():
     from pathlib import Path
     ql = (Path(__file__).resolve().parents[1] / "quote_lab.py").read_text(encoding="utf-8")
     assert "if allowed:" in ql and "owner_cache[key] = (time.monotonic(), allowed)" in ql
+
+
+def test_industry_map_waits_for_a_new_close_with_a_light_check_only():
+    import time as _time
+    from industry_map_store import IndustryStore
+    probes, reads = [], []
+
+    class Cur:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute(self, sql, params=None): probes.append(sql)
+        def fetchall(self): return []
+
+    class Conn:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def cursor(self): return Cur()
+
+    store = IndustryStore(lambda: (_ for _ in ()).throw(AssertionError("no full connect")), lambda c: None,
+                          lambda d: True, probe_connect=Conn, probe_release=lambda c: None)
+    cached = ("cat", [{"day": "2026-12-17"}], {}, None, True)
+    store.cached, store.loaded_at = cached, _time.monotonic()
+    store.read = lambda: reads.append(1) or cached
+    assert store.snapshot(expected="2026-12-18") is cached
+    assert reads == [] and probes  # only the small "is there a newer close" query ran
+    probes.clear()
+    assert store.snapshot(expected="2026-12-18") is cached
+    assert probes == [] and reads == []  # and it is not repeated on every visit
+
+    store.retry_after = -float("inf")
+    store.completed_cache = ("2026-12-18", _time.monotonic() + 60, "2026-12-18")
+    store.snapshot(expected="2026-12-18")
+    assert reads == [1]  # a newer complete close triggers the real read
