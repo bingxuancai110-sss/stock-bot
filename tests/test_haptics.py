@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=12" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=13" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 
@@ -19,7 +19,7 @@ def test_iphone_gets_a_near_transparent_native_switch_over_each_target():
     assert "opacity:.02!important" in JS
     # 開關吃掉原本的點擊，再轉給底下的按鈕：功能只跑一次
     assert "event.stopPropagation();" in JS
-    assert "setTimeout(function () { el.click(); }, 0);" in JS
+    assert "setTimeout(function () { if (el.isConnected) el.click(); }, 0);" in JS
     # 原地換頁後新按鈕也要蓋上
     assert "new MutationObserver(rescan).observe(document.body, { childList: true, subtree: true });" in JS
     # 不再用程式去切看不見的開關（iPhone 上不會震）
