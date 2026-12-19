@@ -36,10 +36,11 @@ def client(monkeypatch, rows=None, **extra):
     return app.test_client(),cur
 
 
-def test_closed_until_owner_configured(monkeypatch):
+def test_page_needs_login_but_not_owner_config(monkeypatch):
+    # 每位登入者都能用自己的金鑰；沒設擁有者時也不會查資料庫。
     c,cur=client(monkeypatch)
     assert c.get('/web/quote-lab').status_code==401
-    assert c.get('/web/quote-lab',headers={'X-Fixture-User':'owner'}).status_code==404
+    assert c.get('/web/quote-lab',headers={'X-Fixture-User':'anyone'}).status_code==200
     cur.execute.assert_not_called()
 
 
@@ -61,10 +62,10 @@ def test_background_snapshot_is_authenticated_owner_only_and_never_downloads(mon
     service.tick.assert_not_called()
 
 
-def test_uid_owner_only_and_no_store(monkeypatch):
+def test_any_signed_in_user_gets_page_with_no_store(monkeypatch):
     monkeypatch.setenv('FUGLE_TEST_USER_ID','owner')
     c,cur=client(monkeypatch)
-    assert c.get('/web/quote-lab',headers={'X-Fixture-User':'someone-else'}).status_code==403
+    assert c.get('/web/quote-lab',headers={'X-Fixture-User':'someone-else'}).status_code==200
     r=c.get('/web/quote-lab',headers={'X-Fixture-User':'owner'})
     assert r.status_code==200
     assert 'no-store' in r.headers['Cache-Control']
@@ -75,11 +76,12 @@ def test_uid_owner_only_and_no_store(monkeypatch):
     cur.execute.assert_not_called()
 
 
-def test_email_matches_existing_google_identity_and_not_any_signed_in_user(monkeypatch):
+def test_email_matches_existing_google_identity_for_background_owner(monkeypatch):
     monkeypatch.setenv('FUGLE_TEST_USER_EMAIL',' OWNER@EXAMPLE.TEST ')
     c,cur=client(monkeypatch,[('linked-line-or-google-owner',)])
-    assert c.get('/web/quote-lab',headers={'X-Fixture-User':'linked-line-or-google-owner'}).status_code==200
-    assert c.get('/web/quote-lab',headers={'X-Fixture-User':'other'}).status_code==403
+    service=Mock();service.enabled_for.return_value=True
+    assert c.get('/web/quote-lab/background',headers={'X-Fixture-User':'other'}).status_code==403
+    assert c.get('/web/quote-lab/background',headers={'X-Fixture-User':'linked-line-or-google-owner'}).status_code!=403
     assert cur.execute.call_args.args[1]==('owner@example.test',)
     assert "provider='google'" in cur.execute.call_args.args[0]
 
@@ -108,12 +110,12 @@ def test_explicit_uid_precedes_email_without_query(monkeypatch):
     get.assert_not_called()
 
 
-def test_holdings_endpoint_owner_only_and_positive_lots_merged(monkeypatch):
+def test_holdings_endpoint_is_per_user_and_positive_lots_merged(monkeypatch):
     monkeypatch.setenv('FUGLE_TEST_USER_ID','owner')
     c,cur=client(monkeypatch,[('2308','台達電'),('00981A','測試 ETF')])
     assert c.get('/web/quote-lab/holdings').status_code==401
-    assert c.get('/web/quote-lab/holdings',headers={'X-Fixture-User':'other'}).status_code==403
-    cur.execute.assert_not_called()
+    assert c.get('/web/quote-lab/holdings',headers={'X-Fixture-User':'other'}).status_code==200
+    assert cur.execute.call_args.args[1]==('other',)
     r=c.get('/web/quote-lab/holdings?uid=someone-else',headers={'X-Fixture-User':'owner'})
     assert r.status_code==200
     assert r.json['holdings']==[{'code':'2308','name':'台達電'},{'code':'00981A','name':'測試 ETF'}]

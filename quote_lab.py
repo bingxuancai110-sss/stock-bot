@@ -1,4 +1,4 @@
-"""Owner-only Fugle views; HTTP endpoints never accept provider credentials."""
+"""Fugle views: any signed-in user may connect their own key in the browser; the server-key background feed is owner-only. HTTP endpoints never accept provider credentials."""
 from functools import lru_cache
 import hmac
 import hashlib
@@ -112,13 +112,13 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection, rele
     @bp.route('/web/quote-lab', methods=['GET'])
     @web_login_required
     def page(uid):
-        check_owner(uid)
+        # 每位登入者都能用自己的富果金鑰（裝置直連）；伺服器金鑰背景更新只限擁有者。
         return private(make_response(render_page('個人行情測試', page_markup(), 'portfolio')))
 
     @bp.route('/web/quote-lab/holdings', methods=['GET'])
     @web_login_required
     def holdings(uid):
-        check_owner(uid)
+        # 每位登入者都能用自己的富果金鑰（裝置直連）；伺服器金鑰背景更新只限擁有者。
         conn = None
         try:
             conn = get_db_connection()
@@ -148,7 +148,7 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection, rele
     @bp.route('/web/quote-lab/app-config', methods=['GET'])
     @web_login_required
     def app_config(uid):
-        check_owner(uid)
+        # 每位登入者都能用自己的富果金鑰（裝置直連）；伺服器金鑰背景更新只限擁有者。
         if not callable(csrf_token):
             abort(503)
         return private(jsonify(ok=True, panel_html=page_markup(), csrf_token=csrf_token(uid),
@@ -177,7 +177,7 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection, rele
     @bp.route('/web/quote-lab/apply', methods=['POST'])
     @web_login_required
     def apply(uid):
-        check_owner(uid)
+        # 每位登入者都能用自己的富果金鑰（裝置直連）；伺服器金鑰背景更新只限擁有者。
         if request.content_length and request.content_length > 65536:
             abort(413)
         if not callable(valid_csrf) or not valid_csrf(uid):

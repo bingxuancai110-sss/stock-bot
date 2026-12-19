@@ -52,7 +52,9 @@ def test_apply_is_owner_and_csrf_bound_and_does_not_receive_provider_key(monkeyp
         csrf_token=lambda uid:'bound-'+uid,valid_csrf=lambda uid:request.form.get('csrf_token')=='bound-'+uid,apply_quotes=calc))
     c=app.test_client()
     assert c.get('/web/quote-lab/app-config').status_code==401
-    assert c.get('/web/quote-lab/app-config',headers={'X-User':'other'}).status_code==403
+    other=c.get('/web/quote-lab/app-config',headers={'X-User':'other'})
+    assert other.status_code==200 and other.json['background_enabled'] is False and other.json['csrf_token']=='bound-other'
+    assert other.json['storage_scope']!=c.get('/web/quote-lab/app-config',headers={'X-User':'owner'}).json['storage_scope']
     config=c.get('/web/quote-lab/app-config',headers={'X-User':'owner'})
     import hashlib
     assert config.json['storage_scope']==hashlib.sha256(b'stockbot-fugle-device:owner').hexdigest()
