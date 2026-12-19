@@ -4,4 +4,4 @@ A fragment that checks the shell's stylesheet version must compare against the
 same value the shell links, so keep it in one place.
 """
 
-ACTIVE_ETF_CSS_VERSION = "etf-visual-37"
+ACTIVE_ETF_CSS_VERSION = "etf-visual-38"

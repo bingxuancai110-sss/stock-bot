@@ -3137,17 +3137,20 @@ init_db()
 
 
 WEB_UI_THEMES = {
-    "mist": {"label": "經典霧藍", "description": "目前的預設樣子：淺灰藍底、深藍主卡、圓角卡片。", "page": "#F1F4F7", "surface": "#FFFFFF", "soft": "#E9EEF2", "ink": "#243647", "muted": "#708092", "line": "#DCE3E9", "brand": "#244D68", "hero": "#244D68", "radius": 12, "font": "sans"},
+    "mist": {"label": "經典霧藍", "description": "淺灰藍底、深藍主卡、白色圓角卡片，預設樣子。", "page": "#F1F4F7", "surface": "#FFFFFF", "soft": "#E9EEF2", "ink": "#243647", "muted": "#708092", "line": "#DCE3E9", "brand": "#244D68", "hero": "#244D68", "radius": 12, "font": "sans"},
     "night": {"label": "夜間深色", "description": "深藍黑底配淺色字，晚上看盤不刺眼。", "page": "#0F161E", "surface": "#17212C", "soft": "#1F2C38", "ink": "#E8EFF4", "muted": "#8E9EAA", "line": "#2C3B48", "brand": "#7DB9D6", "hero": "#1D3B4D", "radius": 12, "font": "sans"},
-    "terminal": {"label": "交易終端", "description": "純黑底、琥珀色字、等寬字體與方角，像看盤終端機。", "page": "#050607", "surface": "#0C0F11", "soft": "#14191C", "ink": "#F1E9D6", "muted": "#8C846F", "line": "#2A2A22", "brand": "#FFB000", "hero": "#0C0F11", "radius": 2, "font": "mono"},
-    "paper": {"label": "財經報刊", "description": "米色紙張、襯線字、黑色細框，像在讀財經報紙。", "page": "#F2ECDF", "surface": "#FBF7EE", "soft": "#EDE5D4", "ink": "#1C1915", "muted": "#776E61", "line": "#1C1915", "brand": "#1C1915", "hero": "#1C1915", "radius": 0, "font": "serif"},
-    "vivid": {"label": "活力漸層", "description": "紫粉漸層主卡、大圓角、漂浮陰影，明亮有活力。", "page": "#F3F0FF", "surface": "#FFFFFF", "soft": "#EEE9FF", "ink": "#1F1A3D", "muted": "#7C76A0", "line": "#E4DDFB", "brand": "#6A4CF0", "hero": "#9A4DE6", "radius": 16, "font": "sans"},
-    "mono": {"label": "極簡黑白", "description": "純白底、黑色重點、沒有陰影，只留下數字。", "page": "#FFFFFF", "surface": "#FFFFFF", "soft": "#F4F4F4", "ink": "#111111", "muted": "#777777", "line": "#E2E2E2", "brand": "#111111", "hero": "#111111", "radius": 4, "font": "sans"},
+    "paper": {"label": "財經報刊", "description": "米色紙張、襯線字、方角黑線框，像在讀財經報紙。", "page": "#F2ECDF", "surface": "#FBF7EE", "soft": "#EDE5D4", "ink": "#1C1915", "muted": "#776E61", "line": "#1C1915", "brand": "#1C1915", "hero": "#1C1915", "radius": 0, "font": "serif"},
+    "vivid": {"label": "活力漸層", "description": "淡紫粉底、紫粉漸層主卡與按鈕、大圓角。", "page": "#F3F0FF", "surface": "#FFFFFF", "soft": "#EEE9FF", "ink": "#1F1A3D", "muted": "#7C76A0", "line": "#E4DDFB", "brand": "#6A4CF0", "hero": "#9A4DE6", "radius": 16, "font": "sans"},
+    "glass": {"label": "毛玻璃", "description": "彩色光暈背景、半透明霧面卡片，像 iPhone 的控制中心。", "page": "#E9ECFA", "surface": "#FFFFFF", "soft": "#F1F2FD", "ink": "#1B2240", "muted": "#7C84A6", "line": "#FFFFFF", "brand": "#3D63F2", "hero": "#5A5FF0", "radius": 16, "font": "sans"},
+    "neon": {"label": "霓虹夜光", "description": "深紫夜色、青色重點、會發光的邊框，像夜晚的城市招牌。", "page": "#0A0820", "surface": "#141133", "soft": "#1C1842", "ink": "#F2F0FF", "muted": "#8A85B8", "line": "#3A3270", "brand": "#2DE2FF", "hero": "#2A1873", "radius": 14, "font": "sans"},
+    "pop": {"label": "漫畫方塊", "description": "奶油黃底、粗黑框、硬陰影、黃色按鈕，活潑好認。", "page": "#FFF3D1", "surface": "#FFFFFF", "soft": "#FFF8E6", "ink": "#111111", "muted": "#6B6355", "line": "#111111", "brand": "#111111", "hero": "#FFD43B", "radius": 12, "font": "sans"},
 }
+
 
 # 舊版配色名稱（帳號裡可能還存著）對應到最接近的新風格。
 WEB_UI_THEME_ALIASES = {
-    "warm": "mist", "stone": "mist", "forest": "mist", "ocean": "mist", "mint": "mist",
+    "warm": "mist", "stone": "mist", "forest": "mist", "ocean": "mist", "mint": "mist", "mono": "mist",
+    "terminal": "night",
     "sand": "paper", "coral": "vivid", "plum": "vivid",
 }
 
@@ -29607,7 +29610,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
 <script defer src="/static/ui-feedback.js?v=20261219-2"></script>
 <script defer src="/static/app-experience.js?v=menu-1219"></script>
-<link rel="stylesheet" href="/static/page-skeleton.css?v=1">
+<link rel="stylesheet" href="/static/page-skeleton.css?v=2">
 <script defer src="/static/page-skeleton.js?v=1"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=1">
 <script defer src="/static/pull-refresh.js?v=3"></script>
@@ -29630,14 +29633,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
 <link rel="stylesheet" href="/static/today.css?v=find-1218">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
-<script defer src="/static/settings-theme.js?v=style-1218"></script>
+<script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
 <script defer src="/static/fugle-live.js?v=20261219-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-17">
-<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-7">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-18">
+<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-8">
 <script defer src="/static/onboarding-tour.js?v=tour-7"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
@@ -42096,9 +42099,13 @@ def web_settings(uid):
     }
 
     def _style_preview_vars(key, theme):
-        hero = "linear-gradient(135deg,#6A4CF0,#B14BE0 55%,#F0609A)" if key == "vivid" else theme["hero"]
-        hero_ink = theme["brand"] if key == "terminal" else "#FFFFFF"
-        border = "1px solid " + (theme["brand"] if key == "terminal" else theme["line"])
+        hero = {
+            "vivid": "linear-gradient(135deg,#6A4CF0,#B14BE0 55%,#F0609A)",
+            "glass": "linear-gradient(135deg,#3D63F2,#785CF5 60%,#40BEE6)",
+            "neon": "radial-gradient(90% 120% at 100% 0%,rgba(255,61,201,.6),rgba(255,61,201,0) 60%),linear-gradient(135deg,#2A1873,#0F2E6E)",
+        }.get(key, theme["hero"])
+        hero_ink = "#111111" if key == "pop" else "#FFFFFF"
+        border = {"pop": "2px solid #111111", "neon": "1px solid #2DE2FF"}.get(key, "1px solid " + theme["line"])
         return (f"--pv-page:{theme['page']};--pv-surface:{theme['surface']};--pv-soft:{theme['soft']};"
                 f"--pv-ink:{theme['ink']};--pv-muted:{theme['muted']};--pv-line:{theme['line']};"
                 f"--pv-brand:{theme['brand']};--pv-hero:{hero};--pv-hero-ink:{hero_ink};--pv-hero-border:{border};"
@@ -45324,7 +45331,7 @@ def web_more(uid):
     body = '<div class="mp-page">' + account + frequent + tools + settings + feel + help_rows
     if is_admin(uid):
         body += group("管理員", [row("/web/admin", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", "管理員後台", "使用者、排程與資料狀態")])
-    body += '</div><link rel="stylesheet" href="/static/more-page.css?v=2">'
+    body += '</div><link rel="stylesheet" href="/static/more-page.css?v=3">'
     return respond_page("更多", body, nav_active="more")
 
 

@@ -44,5 +44,5 @@ html body#stockbot-app #app-page-content .mp-page .mp-group>h2{margin:0 4px 8px!
 #app-page-content .mp-violet .mp-icon{background:#ECE7FA;stroke:#6A4FC0}
 #app-page-content .mp-rose .mp-icon{background:#FBE5E8;stroke:#C2384D}
 #app-page-content .mp-slate .mp-icon{background:#E8EDF2;stroke:#4D6074}
-:root:is([data-ui-theme="night"],[data-ui-theme="terminal"]) #app-page-content :is(.mp-blue,.mp-amber,.mp-teal,.mp-violet,.mp-rose,.mp-slate) .mp-icon{background:rgb(255 255 255 / .07)}
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) #app-page-content :is(.mp-blue,.mp-amber,.mp-teal,.mp-violet,.mp-rose,.mp-slate) .mp-icon{background:rgb(255 255 255 / .07)}
 html body#stockbot-app #app-page-content .mp-page .mp-group>h2{font-size:12.5px!important;font-weight:600!important;letter-spacing:.04em!important;color:var(--st-ink-faint,#8495a6)!important}

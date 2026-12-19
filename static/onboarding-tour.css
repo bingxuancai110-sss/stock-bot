@@ -100,8 +100,8 @@ html.sb-tour-open,html.sb-tour-open body{overflow:hidden}
 @media (prefers-reduced-motion:reduce){
   .sb-tour,.sb-tour *{animation:none!important; transition:none!important}
 }
-/* 方角風格（交易終端、財經報刊）保留方角個性 */
-:root:is([data-ui-theme="terminal"],[data-ui-theme="paper"]) .sb-tour :is(.sb-tour-welcome,.sb-tour-bubble,.sb-tour-art,.sb-tour-btn,.sb-tour-spot,.sb-tour-count){border-radius:2px}
+/* 方角風格（財經報刊）保留方角個性 */
+:root[data-ui-theme="paper"] .sb-tour :is(.sb-tour-welcome,.sb-tour-bubble,.sb-tour-art,.sb-tour-btn,.sb-tour-spot,.sb-tour-count){border-radius:2px}
 
 /* ── 首頁「新手任務」卡（沒有持股時顯示）──
  * 放在 @layer sbstyle 並加 !important：這一層在頁面最前面宣告，能壓過今日頁 layer 與深色風格的寬泛覆寫。 */
@@ -132,7 +132,7 @@ html body #app-page-content#app-page-content .sb-quest .sb-quest-go{flex:0 0 aut
 html body #app-page-content#app-page-content .sb-quest .sb-quest-go.is-main{background:var(--st-accent,#244D68)!important;border-color:var(--st-accent,#244D68)!important;color:var(--st-on-accent,#fff)!important}
 html body #app-page-content#app-page-content .sb-quest li.is-done .sb-quest-go{background:transparent!important;border-color:transparent!important;color:var(--st-ink-faint,#708092)!important}
 html body #app-page-content .sb-quest-foot{margin:0!important;padding:12px 18px 16px!important;border-top:1px solid var(--st-sep,#E8EDF1)!important;font-size:12.5px!important;line-height:1.7!important;color:var(--st-ink-faint,#708092)!important}
-html[data-ui-theme="terminal"] body #app-page-content .sb-quest :is(.sb-quest-go,.sb-quest-dot){border-radius:2px!important}
+html[data-ui-theme="paper"] body #app-page-content .sb-quest :is(.sb-quest-go,.sb-quest-dot){border-radius:2px!important}
 }
 
 /* 導覽 v2：章節進度（今日／持股／主動ETF／選股／更多） */

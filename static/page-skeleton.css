@@ -13,7 +13,7 @@ body.sbk-showing #page-nav-progress-card { display: none !important; }
   --sbk-shine: rgba(255, 255, 255, .62);
   display: grid; gap: 12px; padding: 2px 0 28px;
 }
-:root[data-ui-theme="night"] .sbk, :root[data-ui-theme="terminal"] .sbk { --sbk-shine: rgba(255, 255, 255, .07); }
+:root[data-ui-theme="night"] .sbk, :root[data-ui-theme="neon"] .sbk { --sbk-shine: rgba(255, 255, 255, .07); }
 
 .sbk-hint {
   justify-self: center; display: inline-flex; align-items: center; gap: 8px;
