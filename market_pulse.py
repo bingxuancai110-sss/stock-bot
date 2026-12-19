@@ -370,7 +370,8 @@ PULSE_CSS = """
 #hv2 .mp2-side.l{justify-content:flex-end;padding-right:6px!important;border-right:1px solid var(--st-sep,#e3e9ef)}
 #hv2 .mp2-side.r{padding-left:6px!important}
 #hv2 .mp2-wr>.mp2-side:first-child{border-right:1px solid var(--st-sep,#e3e9ef)}
-#hv2 .mp2-side em{overflow:hidden;text-overflow:ellipsis}
+#hv2 .mp2-side em{flex:none}
+#hv2 .mp2-side i{flex:0 1 auto}
 #hv2 .mp2-tw{position:relative}
 #hv2 .mp2-ck{position:absolute!important;width:1px!important;height:1px!important;opacity:0;pointer-events:none;margin:0}
 #hv2 label.mp2-tile{cursor:pointer;-webkit-tap-highlight-color:transparent;border:1.5px solid transparent}
