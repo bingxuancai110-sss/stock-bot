@@ -8,7 +8,7 @@ from urllib.error import URLError
 
 ENDPOINT = 'https://stock-bot-6xct.onrender.com/cron/short-term-live'
 # The OIDC audience stays the original URL (the server checks it); requests go to STOCKBOT_BASE_URL when set.
-TARGET_BASE = (os.environ.get('STOCKBOT_BASE_URL') or 'https://stock-bot-6xct.onrender.com').rstrip('/')
+TARGET_BASE = (os.environ.get('STOCKBOT_BASE_URL') or 'https://stock-bot-sg.onrender.com').rstrip('/')
 TARGET = TARGET_BASE + '/cron/short-term-live'
 
 

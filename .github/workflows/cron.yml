@@ -11,4 +11,4 @@ jobs:
     steps:
       - name: Trigger Push API
         run: |
-          curl -X POST "${{ vars.STOCKBOT_BASE_URL || 'https://stock-bot-6xct.onrender.com' }}/cron/push-watchlist?token=${{ secrets.CRON_SECRET }}" --max-time 60
+          curl -X POST "${{ vars.STOCKBOT_BASE_URL || 'https://stock-bot-sg.onrender.com' }}/cron/push-watchlist?token=${{ secrets.CRON_SECRET }}" --max-time 60
