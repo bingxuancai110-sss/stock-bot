@@ -54,14 +54,28 @@
         '" opacity="' + (anySelected && !s.on ? .28 : 1) + '"/>';
     });
     state.svg.innerHTML = html;
-    stage.style.height = Math.ceil(maxY + sw / 2 + lerp(14, 8, kk)) + 'px';
-    var centerOpacity = Math.max(0, 1 - kk * 3) * clamp(reveal);
-    state.center.style.opacity = centerOpacity;
-    state.center.style.top = (ay + L / (2 * Math.PI) - 20) + 'px';
+    // 圓環時數字在圓心；攤成長條後移到長條下方一行。內容照抄原本圓心的三個欄位
+    // (position-allocation 維護)，點圖例時數字變了，ui-feedback 就會播數字滾動。
+    var bar = kk >= .5;
+    var barBottom = maxY + sw / 2;
+    stage.style.height = Math.ceil(barBottom + lerp(14, 8, kk) + lerp(0, 30, kk)) + 'px';
+    var centerOpacity = (kk < .5 ? Math.max(0, 1 - kk * 3) : Math.max(0, (kk - .66) * 3)) * clamp(reveal);
+    state.center.style.opacity = Math.min(1, centerOpacity);
+    state.center.classList.toggle('is-bar', bar);
+    state.center.style.top = (bar ? barBottom + 10 : ay + L / (2 * Math.PI) * sc - 27) + 'px';
     state.center.hidden = centerOpacity <= 0;
-    var total = state.box.querySelector('[data-allocation-center-value]');
-    state.centerValue.textContent = total ? total.textContent.replace(/\s*元$/, '') : '';
+    syncCenter(state);
     state.k = k;
+  }
+
+  function syncCenter(state) {
+    var box = state.box;
+    [['[data-allocation-center-title]', state.cTitle], ['[data-allocation-center-weight]', state.cWeight],
+     ['[data-allocation-center-value]', state.cValue]].forEach(function (pair) {
+      var src = box.querySelector(pair[0]), text = src ? src.textContent : '';
+      if (pair[1].textContent !== text) pair[1].textContent = text;
+      if (src && src.dataset.homeOriginal) pair[1].dataset.homeOriginal = src.dataset.homeOriginal;
+    });
   }
 
   function animate(state, from, to, ms, done) {
@@ -117,12 +131,14 @@
     stage.setAttribute('role', 'button');
     stage.tabIndex = 0;
     stage.setAttribute('aria-label', '切換圓環或長條顯示');
-    stage.innerHTML = '<svg aria-hidden="true"></svg><span class="alloc-unroll-center"><small>總資產</small><b data-home-sensitive></b></span>';
+    stage.innerHTML = '<svg aria-hidden="true"></svg><span class="alloc-unroll-center"><small></small><b data-home-sensitive></b><em data-home-sensitive></em></span>';
     chart.insertBefore(stage, body);
     box.classList.add('has-alloc-unroll');
     var state = { box: box, stage: stage, svg: stage.querySelector('svg'),
                   center: stage.querySelector('.alloc-unroll-center'),
-                  centerValue: stage.querySelector('.alloc-unroll-center b'), k: 0, played: false };
+                  cTitle: stage.querySelector('.alloc-unroll-center small'),
+                  cWeight: stage.querySelector('.alloc-unroll-center b'),
+                  cValue: stage.querySelector('.alloc-unroll-center em'), k: 0, played: false };
     box.__allocUnroll = state;
     draw(state, 0, 0);
     function activate() { if (state.played) toggle(state); else intro(state); }
@@ -135,6 +151,11 @@
         if (!state.busy) draw(state, state.k, state.played ? 1 : 0);
       }).observe(legend, { subtree: true, childList: true, attributes: true,
                            attributeFilter: ['data-allocation-weight', 'aria-pressed', 'style'] });
+    }
+    var srcCenter = box.querySelector('.position-allocation-center');
+    if (srcCenter && window.MutationObserver) {
+      new MutationObserver(function () { syncCenter(state); })
+        .observe(srcCenter, { subtree: true, childList: true, characterData: true });
     }
     if (window.ResizeObserver) new ResizeObserver(function () { if (state.played) draw(state, state.k, 1); }).observe(stage);
     if (window.IntersectionObserver && !reduce.matches) {
