@@ -29637,8 +29637,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-17">
-<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-4">
-<script defer src="/static/onboarding-tour.js?v=tour-4"></script>
+<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-5">
+<script defer src="/static/onboarding-tour.js?v=tour-5"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -49105,14 +49105,15 @@ def web_portfolio(uid):
         body = r"""<section class="sb-quest" data-empty-home-version="v14-quest" aria-labelledby="sb-quest-title">
   <div class="sb-quest-hero">
     <p class="sb-quest-kicker">新手任務</p>
-    <h2 id="sb-quest-title">歡迎來到台股 BOT，<br>完成這 4 步就上手了</h2>
+    <h2 id="sb-quest-title">歡迎來到台股 BOT，<br>完成這 5 步就上手了</h2>
     <div class="sb-quest-meter" aria-hidden="true"><i data-sb-quest-bar></i></div>
-    <p class="sb-quest-count"><b data-sb-quest-done>0</b> / 4 已完成</p>
+    <p class="sb-quest-count"><b data-sb-quest-done>0</b> / 5 已完成</p>
   </div>
   <ol class="sb-quest-list">
     <li data-sb-task="tour"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>看一遍新手導覽</b><small>14 步認識今日、持股、主動 ETF、選股在哪裡。</small></span><a class="sb-quest-go" href="/web/portfolio?tour=1" data-sb-tour-start="1">開始</a></li>
     <li data-sb-task="position"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>新增第一筆持股</b><small>輸入股票、股數和成本，損益與配置就會自動整理。</small></span><a class="sb-quest-go is-main" href="/web/positions" data-app-nav="1">新增</a></li>
     <li data-sb-task="screener"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>逛一次選股工作台</b><small>看看黑馬股、籌碼與技術條件，點任一檔看理由。</small></span><a class="sb-quest-go" href="/web/workbench" data-app-nav="1">前往</a></li>
+    <li data-sb-task="etf"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>看主動 ETF 雷達</b><small>經理人今天加碼、減碼了哪些股票，比例條一眼看出來。</small></span><a class="sb-quest-go" href="/web/active-etf" data-app-nav="1">前往</a></li>
     <li data-sb-task="install"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>加到手機主畫面</b><small>像 App 一樣一點就開，不用到 App Store 下載。</small></span><a class="sb-quest-go" href="/web/install">教我</a></li>
   </ol>
   <p class="sb-quest-foot">還沒有持股也沒關係，可以先逛逛工具。資料只保存在你自己的帳號。</p>

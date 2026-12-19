@@ -1,5 +1,6 @@
 /*
- * 新手導覽：歡迎視窗（3 張卡）+ 聚光灯 5 步。
+ * 新手導覽：第一頁（歡迎＋能幫你什麼＋五格地圖）→ 聚光燈 14 步。
+ * 新手任務：頂部置頂一條進度圈，點開是 5 件任務，「去做」直接跳到該步，完成會打勾。
  * - 新註冊帳號：伺服器設 cookie sb_tour=pending，第一次進站自動開始。
  * - 任何人：網址帶 ?tour=1，或點 [data-sb-tour-start] 按鈕可重看。
  * - 看完或跳過後記在 localStorage（同一台裝置不再自動出現），並清掉 cookie。
@@ -37,7 +38,8 @@
     { page: 'more', path: '/web/more', sel: ['.mp-group'], chapter: '更多', title: '常用與工具', text: '個股比較、排行榜、產業地圖、加減碼規劃、交易紀錄，都收在這裡。' },
     { page: 'more', path: '/web/more', sel: ['[data-sb-tour-start]', '.mp-page'], chapter: '更多', title: '換風格・重看導覽', text: '「外觀與帳號」可以換網站風格、切深色；想再看一次導覽，就從這裡。' }
   ];
-  var curTarget = null, navToken = 0;
+  var curTarget = null, navToken = 0, taskMode = null;
+  function skipIntro() { try { localStorage.setItem('sb_tour_intro_v1', '1'); } catch (e) {} }
 
   function done() { try { return localStorage.getItem(DONE_KEY) === '1'; } catch (e) { return false; } }
   function markDone() {
@@ -81,13 +83,15 @@
 
   function close(finished) {
     if (!root) return;
-    markDone();
+    if (!taskMode) markDone();
+    else { taskMode = null; skipIntro(); }
     clearUrlFlag();
     cancelAnimationFrame(rafId);
     window.removeEventListener('resize', place);
     window.removeEventListener('scroll', place, true);
     document.removeEventListener('keydown', onKey, true);
-    var r = root; root = null; step = -1;
+    var r = root; root = null; step = -1; curTarget = null; navToken++;
+    spot = bubble = dim = null; // 這些節點跟著 root 一起移除；下次開始要重建
     r.classList.add('is-leaving');
     setTimeout(function () { r.remove(); }, 220);
     document.documentElement.classList.remove('sb-tour-open');
@@ -101,7 +105,7 @@
   function onKey(e) {
     if (!root) return;
     if (e.key === 'Escape') { e.preventDefault(); close(false); return; }
-    if (step >= 0) {
+    if (step >= 0 && !taskMode) {
       if (e.key === 'ArrowRight') { e.preventDefault(); go(step + 1); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); go(step - 1); }
     }
@@ -115,60 +119,37 @@
     }
   }
 
-  /* ───── 歡迎視窗 ───── */
+  /* ───── 第一頁：歡迎、能幫你什麼、東西放在哪 ───── */
+  var HELPS = [
+    { icon: 'M3 17l5-5 4 4 8-8M14 8h6v6', title: '看懂大盤與持股', text: '總市值、今天賺賠、有沒有贏大盤' },
+    { icon: 'M4 5h16v14H4zM8 9h8M8 13h5', title: '記下買賣，自動算損益', text: '市值、配置比例、走勢都幫你整理' },
+    { icon: 'M10.8 18a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4zM16 16l5 5', title: '找線索', text: '選股分數、主動 ETF 經理人動向' }
+  ];
   function showWelcome() {
-    var steps = availableSteps();
-    var dialog = el('div', 'sb-tour-welcome');
+    var dialog = el('div', 'sb-tour-welcome sb-intro');
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
     dialog.setAttribute('aria-labelledby', 'sb-tour-welcome-title');
-    var track = el('div', 'sb-tour-slides');
-    SLIDES.forEach(function (s, i) {
-      var slide = el('section', 'sb-tour-slide',
-        '<div class="sb-tour-art">' + icon(s.icon) + '<i></i><i></i><i></i></div>' +
-        '<p class="sb-tour-kicker">' + s.kicker + '</p>' +
-        '<h2' + (i === 0 ? ' id="sb-tour-welcome-title"' : '') + '>' + s.title + '</h2>' +
-        '<p class="sb-tour-text">' + s.text + '</p>');
-      slide.setAttribute('aria-label', (i + 1) + ' / ' + SLIDES.length);
-      track.appendChild(slide);
-    });
-    var dots = el('div', 'sb-tour-dots');
-    SLIDES.forEach(function (_, i) {
-      var b = el('button', i === 0 ? 'on' : '');
-      b.type = 'button';
-      b.setAttribute('aria-label', '第 ' + (i + 1) + ' 張');
-      b.addEventListener('click', function () { track.scrollTo({ left: i * track.clientWidth, behavior: 'smooth' }); });
-      dots.appendChild(b);
-    });
-    var actions = el('div', 'sb-tour-actions');
-    var skip = el('button', 'sb-tour-btn is-ghost', '先跳過'); skip.type = 'button';
-    var next = el('button', 'sb-tour-btn is-primary', '下一張'); next.type = 'button';
-    actions.appendChild(skip); actions.appendChild(next);
-    dialog.appendChild(el('button', 'sb-tour-x', '<span aria-hidden="true">×</span>'));
-    dialog.lastChild.type = 'button';
-    dialog.lastChild.setAttribute('aria-label', '關閉導覽');
-    dialog.lastChild.addEventListener('click', function () { close(false); });
-    dialog.appendChild(track); dialog.appendChild(dots); dialog.appendChild(actions);
-
-    function current() { return Math.round(track.scrollLeft / Math.max(1, track.clientWidth)); }
-    function sync() {
-      var i = current();
-      Array.prototype.forEach.call(dots.children, function (d, k) { d.classList.toggle('on', k === i); d.setAttribute('aria-current', k === i ? 'step' : 'false'); });
-      var last = i >= SLIDES.length - 1;
-      next.textContent = last ? (steps.length ? '開始導覽 →' : '開始使用') : '下一張';
-    }
-    track.addEventListener('scroll', function () { cancelAnimationFrame(rafId); rafId = requestAnimationFrame(sync); }, { passive: true });
-    skip.addEventListener('click', function () { close(false); });
-    next.addEventListener('click', function () {
-      var i = current();
-      if (i < SLIDES.length - 1) { track.scrollTo({ left: (i + 1) * track.clientWidth, behavior: 'smooth' }); return; }
-      if (!steps.length) { close(true); return; }
+    dialog.innerHTML =
+      '<button type="button" class="sb-tour-x" aria-label="關閉導覽"><span aria-hidden="true">×</span></button>' +
+      '<header class="sb-intro-hero"><p>歡迎加入</p><h2 id="sb-tour-welcome-title">台股 BOT<br>你的投資工作台</h2>' +
+      '<span>先花 1 分鐘看看它能幫你做什麼、東西都放在哪。</span></header>' +
+      '<div class="sb-intro-body"><h3>它能幫你</h3><ul class="sb-intro-helps">' +
+      HELPS.map(function (h) { return '<li><i>' + icon(h.icon) + '</i><div><b>' + h.title + '</b><small>' + h.text + '</small></div></li>'; }).join('') +
+      '</ul><h3>東西都在最下面這 5 格</h3><div class="sb-intro-tabs">' +
+      ['今日', '持股', '主動ETF', '選股', '更多'].map(function (t) { return '<span>' + t + '</span>'; }).join('') +
+      '</div><p class="sb-intro-note">導覽會帶你一格一格走，每步都可以跳過。</p></div>' +
+      '<div class="sb-intro-actions"><button type="button" class="sb-tour-btn is-primary" data-act="go">開始導覽（約 1 分鐘）</button>' +
+      '<button type="button" class="sb-tour-btn is-ghost" data-act="later">我自己先逛逛</button>' +
+      '<p>之後隨時能從頂端的「新手任務」回來</p></div>';
+    dialog.querySelector('.sb-tour-x').addEventListener('click', function () { close(false); });
+    dialog.querySelector('[data-act="later"]').addEventListener('click', function () { close(false); });
+    dialog.querySelector('[data-act="go"]').addEventListener('click', function () {
       dialog.classList.add('is-leaving');
       setTimeout(function () { dialog.remove(); go(0); }, 180);
     });
     root.appendChild(dialog);
-    sync();
-    setTimeout(function () { next.focus(); }, 60);
+    setTimeout(function () { var b = dialog.querySelector('[data-act="go"]'); if (b) b.focus(); }, 60);
   }
 
   /* ───── 聚光燈 ───── */
@@ -232,6 +213,29 @@
       var idx = STEPS.map(function (x) { return x.chapter; }).indexOf(c), cur = c === s.chapter, past = idx < i && !cur && idx > -1 && STEPS.map(function (x) { return x.chapter; }).lastIndexOf(c) < i;
       return '<span class="' + (cur ? 'on' : (past ? 'past' : '')) + '">' + c + '</span>';
     }).join('');
+    if (taskMode) {
+      var tk = taskMode, n = TASKS.indexOf(tk) + 1;
+      bubble.setAttribute('aria-label', '任務 ' + n + ' / ' + TASKS.length + '：' + tk.title);
+      bubble.innerHTML =
+        '<span class="sb-task-chip">任務 ' + n + ' / ' + TASKS.length + '</span>' +
+        '<h3>' + tk.title + '</h3><p>' + tk.hint + '</p>' +
+        '<div class="sb-tour-bubble-foot is-task"><span>不想現在做？</span>' +
+        '<button type="button" class="sb-tour-btn is-ghost" data-act="later">稍後</button>' +
+        '<button type="button" class="sb-tour-btn is-primary" data-act="do">' + tk.cta + '</button></div>' +
+        '<span class="sb-tour-arrow" aria-hidden="true"></span>';
+      bubble.querySelector('[data-act="later"]').addEventListener('click', function () { close(false); });
+      bubble.querySelector('[data-act="do"]').addEventListener('click', function () {
+        var t = curTarget; close(false);
+        if (tk.id === 'position' && t) { try { (t.matches('a,button') ? t : (t.querySelector('a,button') || t)).click(); } catch (e) {} }
+        else remember(tk.id);
+        setTimeout(syncQuest, 80);
+      });
+      bubble.classList.remove('is-in'); void bubble.offsetWidth; bubble.classList.add('is-in');
+      bubble.querySelector('[data-act="do"]').focus({ preventScroll: true });
+      curTarget = null; spot.style.opacity = '0'; dim.style.clipPath = 'none'; place();
+      prepare(s, token, function (t) { curTarget = t; place(); });
+      return;
+    }
     bubble.setAttribute('aria-label', '導覽 ' + (i + 1) + ' / ' + STEPS.length + '：' + s.title);
     bubble.innerHTML =
       '<div class="sb-tour-chapters" aria-hidden="true">' + chs + '</div>' +
@@ -292,6 +296,7 @@
 
   function showFinish() {
     step = -1;
+    remember('tour');
     root.classList.remove('is-spot');
     if (spot) { spot.remove(); bubble.remove(); dim.remove(); spot = bubble = dim = null; }
     var card = el('div', 'sb-tour-welcome sb-tour-finish');
@@ -312,8 +317,9 @@
     setTimeout(function () { var a = card.querySelector('a'); if (a) a.focus(); }, 60);
   }
 
-  function start() {
+  function start(task) {
     if (root) return;
+    hideSheet();
     if (!document.querySelector('.app-bottom-nav, .top-nav')) return; // 未登入頁面不顯示
     lastFocus = document.activeElement;
     root = el('div', 'sb-tour');
@@ -325,47 +331,177 @@
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     requestAnimationFrame(function () { root && root.classList.add('is-in'); });
-    showWelcome();
+    syncPill();
+    if (task) { taskMode = task; go(task.step); }
+    else showWelcome();
   }
 
-  window.StockBotTour = { start: start, reset: function () { try { localStorage.removeItem(DONE_KEY); } catch (e) {} } };
+  window.StockBotTour = { start: function () { start(); }, reset: function () {
+    try { ['sb_tour_done_v1', 'sb_quest_hidden_v1', 'sb_quest_state_v1'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
+  } };
 
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-sb-tour-start]');
     if (!b) return;
     e.preventDefault();
-    // 「更多」頁的按鈕在主分頁之外，先確保底部導航可見再開始。
     start();
   });
 
-  /* ───── 首頁「新手任務」卡：依本機紀錄打勾 ───── */
-  var SEEN_PREFIX = 'sb_seen_';
+  /* ───── 新手任務：首頁任務卡 + 頂部置頂進度圈 ───── */
+  var SEEN_PREFIX = 'sb_seen_', ON_KEY = 'sb_quest_on_v1', HIDE_KEY = 'sb_quest_hidden_v1', STATE_KEY = 'sb_quest_state_v1';
+  // step = 「去做」要跳到導覽的哪一步（STEPS 的索引）；tour 直接開整段導覽，install 直接開安裝頁。
+  var TASKS = [
+    { id: 'tour', title: '看新手導覽', sub: '14 步認識每個分頁' },
+    { id: 'position', title: '新增第一筆持股', sub: '記一筆交易，損益才會開始算', step: 6, cta: '我來新增',
+      hint: '按右下的 ＋ 記錄買賣。只記錄在你的組合，不會送出任何券商委託。記完這一筆，任務就自動打勾。' },
+    { id: 'screener', title: '逛一次選股', sub: '點一檔看上榜理由', step: 11, cta: '知道了',
+      hint: '左邊是分數，下面的小標籤是為什麼上榜。點一列可以看完整分析。' },
+    { id: 'etf', title: '看主動 ETF 雷達', sub: '經理人今天加碼／減碼', step: 9, cta: '知道了',
+      hint: '主動式 ETF 今天整體漲跌、經理人加碼與減碼的檔數，比例條一眼看出來。' },
+    { id: 'install', title: '加到手機主畫面', sub: '像 App 一樣一點就開', href: '/web/install' }
+  ];
   function remember(key) { try { localStorage.setItem(SEEN_PREFIX + key, '1'); } catch (e) {} }
   function seen(key) { try { return localStorage.getItem(SEEN_PREFIX + key) === '1'; } catch (e) { return false; } }
+  function flag(key) { try { return localStorage.getItem(key) === '1'; } catch (e) { return false; } }
+  function setFlag(key) { try { localStorage.setItem(key, '1'); } catch (e) {} }
   function standalone() {
     return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
   }
-  function syncQuest() {
-    var box = document.querySelector('.sb-quest');
-    if (!box) return;
-    var state = { tour: done(), position: false, screener: seen('screener'), install: standalone() || seen('install') };
-    var n = 0;
-    box.querySelectorAll('[data-sb-task]').forEach(function (li) {
-      var ok = !!state[li.getAttribute('data-sb-task')];
-      li.classList.toggle('is-done', ok);
-      var go = li.querySelector('.sb-quest-go');
-      if (go && ok && !go.dataset.doneLabel) { go.dataset.doneLabel = '1'; go.textContent = '完成'; }
-      if (ok) n++;
-    });
-    var bar = box.querySelector('[data-sb-quest-bar]');
-    if (bar) bar.style.width = (n / 4 * 100) + '%'; // style 屬性變化不觸發 childList
-    var count = box.querySelector('[data-sb-quest-done]');
-    if (count && count.textContent !== String(n)) count.textContent = n;
+  function taskState() {
+    return { tour: seen('tour'), position: seen('position'), screener: seen('screener'), etf: seen('etf'), install: standalone() || seen('install') };
   }
+  function doneCount(state) { return TASKS.filter(function (t) { return state[t.id]; }).length; }
+
+  function syncQuest() {
+    var state = taskState();
+    var box = document.querySelector('.sb-quest');
+    if (box) {
+      var n = 0, total = 0;
+      box.querySelectorAll('[data-sb-task]').forEach(function (li) {
+        var ok = !!state[li.getAttribute('data-sb-task')];
+        li.classList.toggle('is-done', ok);
+        var go = li.querySelector('.sb-quest-go');
+        if (go && ok && !go.dataset.doneLabel) { go.dataset.doneLabel = '1'; go.textContent = '完成'; }
+        total++; if (ok) n++;
+      });
+      var bar = box.querySelector('[data-sb-quest-bar]');
+      if (bar) bar.style.width = (n / Math.max(1, total) * 100) + '%';
+      var count = box.querySelector('[data-sb-quest-done]');
+      if (count && count.textContent !== String(n)) count.textContent = n;
+    }
+    announce(state);
+    syncPill(state);
+    syncSheet(state);
+  }
+
+  // 任務從沒完成變完成：跳一個小提示。
+  function announce(state) {
+    var before = {};
+    try { before = JSON.parse(localStorage.getItem(STATE_KEY) || 'null') || null; } catch (e) { before = null; }
+    try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch (e) {}
+    if (!before || !flag(ON_KEY)) return;
+    TASKS.forEach(function (t) { if (state[t.id] && !before[t.id]) toast('完成「' + t.title + '」'); });
+  }
+  var toastEl = null, toastTimer = 0;
+  function toast(text) {
+    if (!toastEl) { toastEl = el('div', 'sb-qtoast'); toastEl.setAttribute('role', 'status'); document.body.appendChild(toastEl); }
+    toastEl.innerHTML = icon('M5 12.5l4.2 4.2L19 7') + '<span></span>';
+    toastEl.querySelector('span').textContent = text;
+    toastEl.classList.remove('is-in'); void toastEl.offsetWidth; toastEl.classList.add('is-in');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('is-in'); }, 2600);
+  }
+
+  function ring(n, total, size) {
+    var r = size / 2 - 3, c = 2 * Math.PI * r, part = c * n / total;
+    return '<svg class="sb-qring" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true">' +
+      '<circle cx="' + size / 2 + '" cy="' + size / 2 + '" r="' + r + '"/>' +
+      (n > 0 ? '<circle class="on" cx="' + size / 2 + '" cy="' + size / 2 + '" r="' + r + '" stroke-dasharray="' + part.toFixed(1) + ' ' + c.toFixed(1) + '"/>' : '') + '</svg>' +
+      '<b>' + n + '/' + total + '</b>';
+  }
+  function pillWanted(state) {
+    if (!flag(ON_KEY) || flag(HIDE_KEY) || root) return false;
+    if (doneCount(state) >= TASKS.length) return false;
+    return /^\/web\/(portfolio|positions|active-etf|workbench|more)\/?$/.test(location.pathname);
+  }
+  function syncPill(state) {
+    state = state || taskState();
+    var host = document.getElementById('app-page-content');
+    var pill = document.querySelector('.sb-qpill');
+    // 空持股的今日頁本身就是任務卡，不再重複放一條。
+    if (!host || !pillWanted(state) || host.querySelector('.sb-quest')) { if (pill) pill.remove(); return; }
+    var n = doneCount(state), next = TASKS.filter(function (t) { return !state[t.id]; })[0];
+    if (!pill || pill.parentNode !== host) {
+      if (pill) pill.remove();
+      // 用 div 而不是 button：各頁 layer 裡有大範圍的 button !important 樣式，會蓋掉這條。
+      pill = el('div', 'sb-qpill');
+      pill.setAttribute('role', 'button');
+      pill.tabIndex = 0;
+      pill.addEventListener('click', showSheet);
+      pill.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showSheet(); } });
+      host.insertBefore(pill, host.firstChild);
+    }
+    var html = '<span class="sb-qpill-ring">' + ring(n, TASKS.length, 40) + '</span>' +
+      '<span class="sb-qpill-text"><b>新手任務</b><small>下一步：' + next.title + '</small></span>' +
+      '<svg class="sb-qpill-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+    if (pill.dataset.html !== html) { pill.innerHTML = html; pill.dataset.html = html; }
+    pill.setAttribute('aria-label', '新手任務，已完成 ' + n + ' / ' + TASKS.length + '，下一步：' + next.title);
+  }
+
+  /* 任務清單（底部抽屜） */
+  var sheet = null;
+  function showSheet() {
+    if (sheet) return;
+    sheet = el('div', 'sb-qsheet');
+    sheet.innerHTML = '<div class="sb-qsheet-dim"></div><section class="sb-qsheet-card" role="dialog" aria-modal="true" aria-labelledby="sb-qsheet-title">' +
+      '<i class="sb-qsheet-grip" aria-hidden="true"></i><header><span class="sb-qsheet-ring"></span><div><h2 id="sb-qsheet-title">新手任務</h2>' +
+      '<p>完成 5 件事就上手，點「去做」會直接帶你過去</p></div></header><ol></ol>' +
+      '<footer><span>全部完成後這裡會自動收起</span><button type="button" data-act="hide">先不要顯示</button></footer></section>';
+    sheet.querySelector('.sb-qsheet-dim').addEventListener('click', hideSheet);
+    sheet.querySelector('[data-act="hide"]').addEventListener('click', function () { setFlag(HIDE_KEY); hideSheet(); syncPill(); });
+    sheet.addEventListener('keydown', function (e) { if (e.key === 'Escape') hideSheet(); });
+    sheet.querySelector('ol').addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-task]');
+      if (!b) return;
+      var t = TASKS.filter(function (x) { return x.id === b.getAttribute('data-task'); })[0];
+      hideSheet();
+      if (!t) return;
+      if (t.id === 'tour') { setTimeout(function () { start(); }, 120); return; }
+      if (t.href) { remember(t.id); location.href = t.href; return; }
+      setTimeout(function () { start(t); }, 120);
+    });
+    document.body.appendChild(sheet);
+    syncSheet();
+    requestAnimationFrame(function () { sheet && sheet.classList.add('is-in'); });
+    setTimeout(function () { var f = sheet && sheet.querySelector('[data-task]'); if (f) f.focus(); }, 80);
+  }
+  function hideSheet() {
+    if (!sheet) return;
+    var s0 = sheet; sheet = null;
+    s0.classList.remove('is-in');
+    setTimeout(function () { s0.remove(); }, 240);
+  }
+  function syncSheet(state) {
+    if (!sheet) return;
+    state = state || taskState();
+    sheet.querySelector('.sb-qsheet-ring').innerHTML = ring(doneCount(state), TASKS.length, 52);
+    sheet.querySelector('ol').innerHTML = TASKS.map(function (t) {
+      var ok = !!state[t.id];
+      return '<li class="' + (ok ? 'is-done' : '') + '"><span class="sb-qcheck" aria-hidden="true">' + (ok ? icon('M5 12.5l4.2 4.2L19 7') : '') + '</span>' +
+        '<div><b>' + t.title + '</b><small>' + t.sub + '</small></div>' +
+        (ok ? '<em>完成</em>' : '<button type="button" data-task="' + t.id + '">去做</button>') + '</li>';
+    }).join('');
+  }
+
   function noteVisit() {
-    var p = location.pathname;
+    var p = location.pathname, host = document.getElementById('app-page-content');
     if (p.indexOf('/web/workbench') === 0 || p.indexOf('/web/screener') === 0) remember('screener');
+    if (p.indexOf('/web/active-etf') === 0 && !/[?&]view=/.test(location.search)) remember('etf');
     if (p.indexOf('/web/install') === 0) remember('install');
+    // 有持股就算完成「新增第一筆持股」：持股清單有任何一檔，或今日頁不是空持股的任務卡。
+    if (host && (host.querySelector('[data-position-code]') || (p.indexOf('/web/portfolio') === 0 && host.querySelector('#hv2')))) remember('position');
+    // 空持股（任務卡）或新註冊：打開頂部的新手任務。
+    if (host && host.querySelector('.sb-quest')) setFlag(ON_KEY);
   }
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href]');
@@ -374,23 +510,23 @@
     if (h.indexOf('/web/workbench') === 0) remember('screener');
     if (h.indexOf('/web/install') === 0) remember('install');
   }, true);
-  // 首頁內容是分頁片段替換，不會重新載入整頁；用 MutationObserver 在任務卡出現時同步狀態。
+  // 頁面內容是片段替換，不會重新載入整頁；用 MutationObserver 在內容換了之後同步狀態。
   function watchQuest() {
     var host = document.getElementById('app-page-content') || document.body;
-    syncQuest();
+    noteVisit(); syncQuest();
     if (window.MutationObserver) {
       var t = 0;
       new MutationObserver(function () {
         clearTimeout(t);
-        t = setTimeout(function () { noteVisit(); syncQuest(); }, 60);
+        t = setTimeout(function () { noteVisit(); syncQuest(); }, 80);
       }).observe(host, { childList: true, subtree: true });
     }
   }
 
   function boot() {
-    noteVisit();
+    if (pending() || urlAsks()) setFlag(ON_KEY);
     watchQuest();
-    if (urlAsks() || (pending() && !done())) setTimeout(start, 450);
+    if (urlAsks() || (pending() && !done())) setTimeout(function () { start(); }, 450);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
