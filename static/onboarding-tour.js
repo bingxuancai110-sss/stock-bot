@@ -19,13 +19,25 @@
       text: '用選股工作台看黑馬、籌碼與轉折；主動式 ETF 每天買賣了什麼，也幫你整理好。' }
   ];
 
+  // 每一步：page = 底部導航的 key（要先切到那一頁）、sel = 要框起來的元件（依序嘗試）、text 說明。
+  // 找不到元件時（例如沒有持股、版面改了）就只顯示說明氣泡，不會卡住。
   var STEPS = [
-    { key: 'portfolio', title: '今日', text: '每天打開先看這裡：大盤狀況、你的持股今天漲跌，以及今天值得注意的事。' },
-    { key: 'positions', title: '持股', text: '在這裡新增第一筆持股。之後每次買賣都記一下，損益和配置會自動更新。' },
-    { key: 'screener', title: '選股', text: '選股工作台：用分數、籌碼與技術條件找標的，點任何一列就能看詳細理由。' },
-    { key: 'active_etf', title: '主動 ETF', text: '追蹤主動式 ETF 每天加碼、減碼了哪些股票，也能反查某檔股票被哪些 ETF 持有。' },
-    { key: 'more', title: '更多', text: '排行榜、交易紀錄、換網站風格、加到手機主畫面都在這裡。想重看導覽也是從這裡。' }
+    { page: 'portfolio', path: '/web/portfolio', sel: ['[data-home-privacy-card]', '#hv2 .hv2-sec.first', '#hv2 .hv2-sec'], chapter: '今日', title: '總市值與今日損益', text: '一進來先看你整體賺賠。點右上的眼睛，可以把金額藏起來。' },
+    { page: 'portfolio', path: '/web/portfolio', sel: ['.hv2-cmp', '.home-quote-quality'], chapter: '今日', title: '大盤對照', text: '加權指數、你的組合、相對大盤，一眼看出今天贏還是輸大盤。' },
+    { page: 'portfolio', path: '/web/portfolio', sel: ['.hv2-feature-section', '.hv2-feature-launcher'], chapter: '今日', title: '捷徑', text: '個股比較、我的持股、智慧選股、排行榜，一點就到。' },
+    { page: 'portfolio', path: '/web/portfolio', sel: ['.home-impact-section'], chapter: '今日', title: '今日組合貢獻', text: '今天是哪幾檔在賺、哪幾檔在拖累你的組合。' },
+    { page: 'positions', path: '/web/positions', sel: ['.p3-hero'], chapter: '持股', title: '組合 vs 加權走勢', text: '實線是你的組合，虛線是加權指數。可以切換 1月、3月、今年、1年、全部。' },
+    { page: 'positions', path: '/web/positions', sel: ['.position-allocation', '#portfolio-v2 .allocation'], chapter: '持股', title: '資產配置', text: '比例條含現金，點下面的標籤看那一檔佔多少。再下面有持有成本與已實現損益。' },
+    { page: 'positions', path: '/web/positions', sel: ['.p3-add', '[data-p2-add]'], chapter: '持股', title: '新增交易', text: '按 ＋ 記錄買賣。只記錄在你的組合裡，不會送出任何券商委託。' },
+    { page: 'positions', path: '/web/positions', sel: ['.p2-holdings', '#p2-panel-current'], chapter: '持股', title: '持股清單', text: '一行一檔，點一列展開看走勢與操作。可以依市值、今日漲跌、報酬率排序。' },
+    { page: 'active_etf', path: '/web/active-etf', sel: ['[data-etf-subnav]', '.etf-subnav'], chapter: '主動ETF', title: '五個分頁', text: '雷達、日報、訊號、反查、影子基金。往下滑時，它會收進標題列。' },
+    { page: 'active_etf', path: '/web/active-etf', sel: ['.etf-radar-overview', '.etf-radar-breadth', '.etf-radar', '.etf-radar-status'], chapter: '主動ETF', title: '雷達', text: '主動式 ETF 今天整體漲跌、經理人加碼與減碼的檔數，比例條一眼看出來。' },
+    { page: 'screener', path: '/web/workbench', sel: ['.wb-tabs', '.wb-asset-tabs'], chapter: '選股', title: '策略分類', text: '黑馬、雷達、轉折、籌碼……數字是符合條件的檔數，點了就切換。' },
+    { page: 'screener', path: '/web/workbench', sel: ['.wb-row-wrap', '.wb-rich-row', '.wb-row', '.wb-table'], chapter: '選股', title: '分數與理由', text: '左邊是分數，下面的小標籤是為什麼上榜。點一列可以看完整分析。' },
+    { page: 'more', path: '/web/more', sel: ['.mp-group'], chapter: '更多', title: '常用與工具', text: '個股比較、排行榜、產業地圖、加減碼規劃、交易紀錄，都收在這裡。' },
+    { page: 'more', path: '/web/more', sel: ['[data-sb-tour-start]', '.mp-page'], chapter: '更多', title: '換風格・重看導覽', text: '「外觀與帳號」可以換網站風格、切深色；想再看一次導覽，就從這裡。' }
   ];
+  var curTarget = null, navToken = 0;
 
   function done() { try { return localStorage.getItem(DONE_KEY) === '1'; } catch (e) { return false; } }
   function markDone() {
@@ -65,10 +77,7 @@
     for (var i = 0; i < list.length; i++) if (visible(list[i])) return list[i];
     return null;
   }
-  function availableSteps() {
-    // 導覽只介紹畫面上真的有的分頁（例如 5 格導航時沒有「個股比較」，這裡本來就沒列）。
-    return STEPS.filter(function (s) { return !!targetFor(s.key); });
-  }
+  function availableSteps() { return STEPS; }
 
   function close(finished) {
     if (!root) return;
@@ -184,38 +193,69 @@
     root.appendChild(spot); root.appendChild(bubble);
   }
 
+  function pathOf(href) { try { return new URL(href, location.href).pathname; } catch (e) { return ''; } }
+  function findTarget(sels) {
+    for (var k = 0; k < sels.length; k++) {
+      var list = document.querySelectorAll(sels[k]);
+      for (var j = 0; j < list.length; j++) if (visible(list[j]) && !root.contains(list[j])) return list[j];
+    }
+    return null;
+  }
+  // 切到該頁（已在該頁就不動），等元件出現（最多 6 秒），再捲到畫面中央。
+  function prepare(s, token, cb) {
+    var link = document.querySelector('.app-bottom-nav a[data-app-nav-key="' + s.page + '"], .top-nav a[data-app-nav-key="' + s.page + '"]');
+    var here = location.pathname.replace(/\/$/, '');
+    var want = (link && pathOf(link.getAttribute('href'))) || s.path;
+    if (link && pathOf(location.href) !== want && here.indexOf(s.path) !== 0) { try { link.click(); } catch (e) {} }
+    var t0 = Date.now();
+    (function poll() {
+      if (token !== navToken || !root) return;
+      var t = findTarget(s.sel);
+      if (t) {
+        var r = t.getBoundingClientRect(), tall = r.height > window.innerHeight * 0.5;
+        try { t.scrollIntoView({ block: tall ? 'start' : 'center', behavior: 'smooth' }); } catch (e) { t.scrollIntoView(); }
+        setTimeout(function () { if (token === navToken) cb(t); }, 420);
+      } else if (Date.now() - t0 > 6000) cb(null);
+      else setTimeout(poll, 140);
+    })();
+  }
+
   function go(i) {
-    var steps = availableSteps();
     if (i < 0) return;
-    if (i >= steps.length) { showFinish(); return; }
+    if (i >= STEPS.length) { showFinish(); return; }
     root.classList.add('is-spot');
     ensureSpot();
     step = i;
-    var s = steps[i];
-    var dots = steps.map(function (_, k) { return '<i class="' + (k === i ? 'on' : (k < i ? 'past' : '')) + '"></i>'; }).join('');
-    bubble.setAttribute('aria-label', '導覽 ' + (i + 1) + ' / ' + steps.length + '：' + s.title);
+    var s = STEPS[i], token = ++navToken;
+    var dots = STEPS.map(function (_, k) { return '<i class="' + (k === i ? 'on' : (k < i ? 'past' : '')) + '"></i>'; }).join('');
+    var chs = ['今日', '持股', '主動ETF', '選股', '更多'].map(function (c) {
+      var idx = STEPS.map(function (x) { return x.chapter; }).indexOf(c), cur = c === s.chapter, past = idx < i && !cur && idx > -1 && STEPS.map(function (x) { return x.chapter; }).lastIndexOf(c) < i;
+      return '<span class="' + (cur ? 'on' : (past ? 'past' : '')) + '">' + c + '</span>';
+    }).join('');
+    bubble.setAttribute('aria-label', '導覽 ' + (i + 1) + ' / ' + STEPS.length + '：' + s.title);
     bubble.innerHTML =
-      '<div class="sb-tour-bubble-head"><span class="sb-tour-count">' + (i + 1) + ' / ' + steps.length + '</span>' +
-      '<button type="button" class="sb-tour-skip">跳過</button></div>' +
+      '<div class="sb-tour-chapters" aria-hidden="true">' + chs + '</div>' +
+      '<div class="sb-tour-bubble-head"><span class="sb-tour-count">' + (i + 1) + ' / ' + STEPS.length + '</span>' +
+      '<button type="button" class="sb-tour-skip">跳過導覽</button></div>' +
       '<h3>' + s.title + '</h3><p>' + s.text + '</p>' +
       '<div class="sb-tour-bubble-foot"><div class="sb-tour-progress" aria-hidden="true">' + dots + '</div>' +
       (i > 0 ? '<button type="button" class="sb-tour-btn is-ghost" data-act="prev">上一步</button>' : '') +
-      '<button type="button" class="sb-tour-btn is-primary" data-act="next">' + (i === steps.length - 1 ? '完成' : '下一步') + '</button></div>' +
+      '<button type="button" class="sb-tour-btn is-primary" data-act="next">' + (i === STEPS.length - 1 ? '完成' : '下一步') + '</button></div>' +
       '<span class="sb-tour-arrow" aria-hidden="true"></span>';
     bubble.querySelector('.sb-tour-skip').addEventListener('click', function () { close(false); });
     bubble.querySelector('[data-act="next"]').addEventListener('click', function () { go(step + 1); });
     var prev = bubble.querySelector('[data-act="prev"]');
     if (prev) prev.addEventListener('click', function () { go(step - 1); });
     bubble.classList.remove('is-in'); void bubble.offsetWidth; bubble.classList.add('is-in');
-    place();
     bubble.querySelector('[data-act="next"]').focus({ preventScroll: true });
+    // 換頁中：先把聚光燈收起來，氣泡留在畫面中央
+    curTarget = null; spot.style.opacity = '0'; dim.style.clipPath = 'none'; place();
+    prepare(s, token, function (t) { curTarget = t; place(); });
   }
 
   function place() {
     if (!root || step < 0 || !spot) return;
-    var steps = availableSteps();
-    var s = steps[step];
-    var t = s && targetFor(s.key);
+    var t = curTarget && document.contains(curTarget) ? curTarget : null;
     var vw = window.innerWidth, vh = window.innerHeight;
     var bw = Math.min(340, vw - 24);
     bubble.style.width = bw + 'px';
@@ -227,7 +267,9 @@
       bubble.style.top = Math.round(vh / 2 - bubble.offsetHeight / 2) + 'px';
       return;
     }
-    var r = t.getBoundingClientRect(), pad = 6;
+    var r0 = t.getBoundingClientRect(), pad = 6;
+    var top0 = Math.max(r0.top, 8), bot0 = Math.min(r0.bottom, vh - 8);
+    var r = { left: r0.left, width: r0.width, top: top0, bottom: Math.max(bot0, top0 + 20), height: Math.max(bot0 - top0, 20) };
     spot.style.opacity = '1';
     spot.style.left = (r.left - pad) + 'px';
     spot.style.top = (r.top - pad) + 'px';
@@ -239,6 +281,7 @@
     var above = r.top - pad - 14 - bh > 8;
     var side = (r.top > vh / 2 && above) || !below ? 'top' : 'bottom';
     var top = side === 'top' ? r.top - pad - 14 - bh : r.bottom + pad + 14;
+    if (!below && !above) { side = 'none'; top = vh - bh - 12; }
     var cx = r.left + r.width / 2;
     var left = Math.max(12, Math.min(vw - bw - 12, cx - bw / 2));
     bubble.dataset.side = side;
