@@ -54299,6 +54299,8 @@ function bindFactors(){
     showDetail(row);
   },true);function restoreWorkbenchScroll(){var y=Number(document.body.dataset.wbScroll||state.returnScroll||0);document.body.style.position='';document.body.style.top='';document.body.style.left='';document.body.style.right='';document.body.style.width='';delete document.body.dataset.wbScroll;window.scrollTo(0,y);}
   function closeDrawer(e){
+    /* 換頁回來後舊的選股台腳本仍掛在 document 上：舊實例不得攔下事件，交給目前頁面的實例。 */
+    if(!root.isConnected)return false;
     if(e){e.preventDefault();e.stopPropagation();if(e.stopImmediatePropagation)e.stopImmediatePropagation();}
     if(!drawer.classList.contains('open'))return false;
     clearDetailMotion();
@@ -54322,6 +54324,7 @@ function bindFactors(){
   mask.onclick=function(e){return closeDrawer(e);};
   if(mask){mask.addEventListener('touchmove',function(e){e.preventDefault();e.stopPropagation();},{passive:false});}
   document.addEventListener('click',function(e){
+    if(!root.isConnected)return;
     var b=e.target&&e.target.closest?e.target.closest('#wb-close,#wb-back'):null;
     if(!b)return;
     e.preventDefault();e.stopPropagation();if(e.stopImmediatePropagation)e.stopImmediatePropagation();
@@ -54332,11 +54335,13 @@ function bindFactors(){
   (function(){
     var start=null;
     document.addEventListener('touchstart',function(e){
+      if(!root.isConnected){start=null;return;}
       var b=e.target&&e.target.closest?e.target.closest('#wb-close,#wb-back'):null;
       var t=e.touches&&e.touches[0];
       start=b&&t?{x:t.clientX,y:t.clientY,at:Date.now()}:null;
     },{capture:true,passive:true});
     document.addEventListener('touchend',function(e){
+      if(!root.isConnected)return;
       var b=e.target&&e.target.closest?e.target.closest('#wb-close,#wb-back'):null;
       var t=e.changedTouches&&e.changedTouches[0],s=start;start=null;
       if(!b||!s||!t)return;
