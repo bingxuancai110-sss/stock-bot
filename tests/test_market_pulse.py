@@ -37,7 +37,21 @@ def test_render_shows_each_part_and_fx_direction():
         [("2330", "台積電", 50.0), ("1303", "南亞", -20.0)], "12/18 收盤")
     page = market_pulse.render(pulse)
     assert "上漲 900" in page and "平 150" in page and "下跌 800" in page
-    assert "淨空單 104,631 口" in page
+    assert "<small>淨空</small><span data-mp2-count=\"104631\">104,631</span> 口" in page
     assert "台積電 <span class=\"mp2-up\">▲50.0" in page and "南亞 <span class=\"mp2-down\">▼20.0" in page
     assert "台幣貶值" in page
     assert "讀不到" in market_pulse.render(market_pulse.build_pulse(None, None, None, [], ""))
+
+
+def test_tiles_open_trend_charts_and_weights_not_links():
+    import market_pulse as mp
+    pulse = {"breadth": None,
+             "futures": {"day": "2026-12-18", "net": -104631, "change": -2696,
+                         "series": [("2026/12/%02d" % d, -100000 - d * 100) for d in range(1, 19)]},
+             "fx": {"rate": 33.071, "change": -0.028, "series": [("2026/12/%02d" % d, 33 + d / 100) for d in range(1, 19)]},
+             "lift": [("2330", "台積電", 12.3)] * 5, "drag": [("2317", "鴻海", -3.1)] * 5, "contrib_label": "12/18"}
+    out = mp.render(pulse)
+    assert 'for="mp2-ck-f"' in out and 'class="mp2-panel mp2-pf"' in out and "<svg class=\"mp2-chart\"" in out
+    assert 'for="mp2-ck-x"' in out and 'class="mp2-panel mp2-px"' in out
+    assert "<a " not in out
+    assert out.count('class="mp2-wr"') == 5

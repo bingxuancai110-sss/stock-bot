@@ -79,9 +79,9 @@ def fetch_foreign_futures(http, today: date):
         if end.weekday() >= 5:
             continue
         resp = http.post("https://www.taifex.com.tw/cht/3/futContractsDateDown",
-                         data={"queryStartDate": (end - timedelta(days=14)).strftime("%Y/%m/%d"),
+                         data={"queryStartDate": (end - timedelta(days=95)).strftime("%Y/%m/%d"),
                                "queryEndDate": end.strftime("%Y/%m/%d"), "commodityId": "TXF"},
-                         headers=_HEADERS, timeout=10)
+                         headers=_HEADERS, timeout=15)
         resp.raise_for_status()
         rows = parse_taifex_csv(resp.content.decode("big5", errors="ignore"))
         if rows:
@@ -90,24 +90,35 @@ def fetch_foreign_futures(http, today: date):
         return None
     day, net = rows[-1]
     prev = rows[-2][1] if len(rows) >= 2 else None
-    return {"day": day, "net": net, "change": (net - prev) if prev is not None else None}
+    return {"day": day, "net": net, "change": (net - prev) if prev is not None else None,
+            "series": rows[-60:]}
 
 
 # ───────────── Yahoo：美元兌台幣 ─────────────
 
 def fetch_usd_twd(http):
     resp = http.get("https://query1.finance.yahoo.com/v8/finance/chart/TWD=X",
-                    params={"range": "5d", "interval": "1d"}, headers=_HEADERS, timeout=8)
+                    params={"range": "3mo", "interval": "1d"}, headers=_HEADERS, timeout=8)
     resp.raise_for_status()
     result = (resp.json().get("chart") or {}).get("result") or []
     if not result:
         return None
-    closes = [c for c in ((result[0].get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
-              if c is not None]
-    if len(closes) < 2:
+    raw = ((result[0].get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
+    stamps = result[0].get("timestamp") or [None] * len(raw)
+    series = []
+    for ts, close in zip(stamps, raw):
+        if close is None:
+            continue
+        day = (datetime.utcfromtimestamp(ts) + timedelta(hours=8)).strftime("%Y/%m/%d") if ts else ""
+        if series and series[-1][0] == day:
+            series[-1] = (day, float(close))
+        else:
+            series.append((day, float(close)))
+    if len(series) < 2:
         return None
-    rate, prev = float(closes[-1]), float(closes[-2])
-    return {"rate": rate, "change": rate - prev, "pct": (rate / prev - 1) * 100 if prev else None}
+    rate, prev = series[-1][1], series[-2][1]
+    return {"rate": rate, "change": rate - prev, "pct": (rate / prev - 1) * 100 if prev else None,
+            "series": series[-60:]}
 
 
 # ───────────── 證交所：已發行股數 ─────────────
@@ -172,8 +183,8 @@ def top_codes(close_rows, shares, top=TOP_WEIGHTS):
 
 
 def build_pulse(board, futures, fx, contributions, contrib_label):
-    ups = sorted((c for c in contributions if c[2] > 0), key=lambda c: -c[2])[:3]
-    downs = sorted((c for c in contributions if c[2] < 0), key=lambda c: c[2])[:3]
+    ups = sorted((c for c in contributions if c[2] > 0), key=lambda c: -c[2])[:5]
+    downs = sorted((c for c in contributions if c[2] < 0), key=lambda c: c[2])[:5]
     return {
         "breadth": {"day": board["day"], "up": board["up"], "down": board["down"],
                     "flat": max(0, board["count"] - board["up"] - board["down"])} if board else None,
@@ -200,83 +211,202 @@ def _signed(value, digits=0, unit=""):
     return f'<span class="{cls}">{arrow}{abs(value):,.{digits}f}{unit}</span>'
 
 
+def trend_chart(series, fmt, label, invert_hint=""):
+    """近期走勢折線：series=[(日期, 值)] 由舊到新。"""
+    pts = [(d, v) for d, v in series or [] if v is not None]
+    if len(pts) < 2:
+        return '<p class="mp2-empty">歷史資料不足。</p>'
+    vals = [v for _, v in pts]
+    lo, hi = min(vals), max(vals)
+    pad = (hi - lo) * 0.12 or abs(hi) * 0.01 or 1
+    lo, hi = lo - pad, hi + pad
+    W, H, L, R, T, B = 320, 150, 44, 8, 10, 22
+    xs = [L + i * (W - L - R) / (len(pts) - 1) for i in range(len(pts))]
+    ys = [T + (hi - v) / (hi - lo) * (H - T - B) for v in vals]
+    line = " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs, ys))
+    area = f"{L},{H - B} {line} {xs[-1]:.1f},{H - B}"
+    grid = "".join(
+        f'<line x1="{L}" x2="{W - R}" y1="{T + f * (H - T - B):.1f}" y2="{T + f * (H - T - B):.1f}" class="g"/>'
+        f'<text x="{L - 4}" y="{T + f * (H - T - B) + 3:.1f}" text-anchor="end">{html.escape(fmt(hi - f * (hi - lo)))}</text>'
+        for f in (0, 0.5, 1))
+    mid = len(pts) // 2
+    xl = "".join(f'<text x="{xs[i]:.1f}" y="{H - 6}" text-anchor="{a}">{html.escape(_md(pts[i][0]))}</text>'
+                 for i, a in ((0, "start"), (mid, "middle"), (len(pts) - 1, "end")))
+    first, last = vals[0], vals[-1]
+    hi_i, lo_i = vals.index(max(vals)), vals.index(min(vals))
+    summary = (f'<div class="mp2-cs"><span>{html.escape(label)}</span>'
+               f'<span>{len(pts)} 個交易日：{html.escape(fmt(first))} → <b>{html.escape(fmt(last))}</b></span>'
+               f'<span>最高 {html.escape(fmt(vals[hi_i]))}（{html.escape(_md(pts[hi_i][0]))}）・'
+               f'最低 {html.escape(fmt(vals[lo_i]))}（{html.escape(_md(pts[lo_i][0]))}）</span>'
+               + (f'<span>{html.escape(invert_hint)}</span>' if invert_hint else "") + '</div>')
+    return (f'<svg class="mp2-chart" viewBox="0 0 {W} {H}" role="img" aria-label="{html.escape(label)}">{grid}'
+            f'<polygon points="{area}" class="a"/><polyline points="{line}" class="l"/>'
+            f'<circle cx="{xs[-1]:.1f}" cy="{ys[-1]:.1f}" r="3.5" class="d"/>{xl}</svg>{summary}')
+
+
+def _gauge(share):
+    """市場廣度半圓儀表：share＝上漲家數 ÷ (上漲＋下跌)，0.5 置中。"""
+    deg = -90 + 180 * max(0.0, min(1.0, share))
+    tone = "偏多" if share >= 0.55 else "偏空" if share <= 0.45 else "多空拉鋸"
+    cls = "mp2-up" if share >= 0.55 else "mp2-down" if share <= 0.45 else "mp2-flat"
+    return ('<div class="mp2-gauge" aria-hidden="true">'
+            '<svg viewBox="0 0 150 84" width="150" height="84">'
+            '<defs><linearGradient id="mp2g" x1="0" x2="1"><stop offset="0" style="stop-color:var(--st-down,#0B8F55)"/>'
+            '<stop offset=".5" stop-color="#d6dde4"/><stop offset="1" style="stop-color:var(--st-up,#D93025)"/></linearGradient></defs>'
+            '<path d="M12 76 A63 63 0 0 1 138 76" fill="none" stroke="url(#mp2g)" stroke-width="12" stroke-linecap="round"/>'
+            f'<g class="mp2-needle" style="--deg:{deg:.1f}deg"><line x1="75" y1="76" x2="75" y2="26" stroke-width="3" stroke-linecap="round"/></g>'
+            '<circle class="mp2-hub" cx="75" cy="76" r="6"/></svg>'
+            f'<b class="{cls}">{tone}</b><small>上漲家數佔比</small></div>')
+
+
 def render(pulse):
     if not pulse or not any([pulse.get("breadth"), pulse.get("futures"), pulse.get("fx"),
                              pulse.get("lift"), pulse.get("drag")]):
         return '<p class="mp2-empty">公開資料暫時讀不到，稍後會自動再試。</p>'
-    rows = []
+    parts = []
     b = pulse.get("breadth")
     if b:
         total = max(1, b["up"] + b["down"] + b["flat"])
         up_w, down_w = b["up"] / total * 100, b["down"] / total * 100
-        rows.append(
-            '<div class="mp2-row mp2-breadth">'
-            f'<span class="mp2-k">漲跌家數<small>{_md(b["day"])} 收盤</small></span>'
-            '<div class="mp2-bar-wrap">'
-            f'<div class="mp2-nums"><span class="mp2-up">上漲 {b["up"]:,}</span>'
-            f'<span class="mp2-flat">平 {b["flat"]:,}</span><span class="mp2-down">下跌 {b["down"]:,}</span></div>'
+        share = b["up"] / max(1, b["up"] + b["down"])
+        parts.append(
+            '<div class="mp2-top">' + _gauge(share) +
+            '<div class="mp2-breadth">'
+            f'<div class="mp2-n"><span>上漲</span><b class="mp2-up" data-mp2-count="{b["up"]}">{b["up"]:,}</b></div>'
             f'<div class="mp2-bar" aria-hidden="true"><i class="u" style="width:{up_w:.1f}%"></i>'
             f'<i class="f" style="width:{100 - up_w - down_w:.1f}%"></i><i class="d" style="width:{down_w:.1f}%"></i></div>'
+            f'<div class="mp2-n"><span>下跌</span><b class="mp2-down" data-mp2-count="{b["down"]}">{b["down"]:,}</b></div>'
+            f'<p class="mp2-note">上漲 {b["up"]:,}・平 {b["flat"]:,}・下跌 {b["down"]:,}・{_md(b["day"])} 收盤</p>'
             '</div></div>')
+    tiles, panels = [], []
     f = pulse.get("futures")
     if f:
-        side = "淨多單" if f["net"] > 0 else "淨空單" if f["net"] < 0 else "多空持平"
-        cls = "mp2-up" if f["net"] > 0 else "mp2-down" if f["net"] < 0 else "mp2-flat"
+        side = "淨多" if f["net"] > 0 else "淨空" if f["net"] < 0 else "持平"
         change = ""
         if f.get("change") is not None:
-            change = f'<small>較前日 {_signed(f["change"])} 口</small>'
-        rows.append(
-            '<div class="mp2-row">'
-            f'<span class="mp2-k">外資台指期<small>{_md(f["day"])} 未平倉</small></span>'
-            f'<span class="mp2-v"><b class="{cls}">{side} {abs(f["net"]):,} 口</b>{change}</span></div>')
-
-    def chips(items):
-        if not items:
-            return '<span class="mp2-flat">—</span>'
-        return "".join(
-            f'<a class="mp2-chip" href="/web/stock-analysis?code={html.escape(code)}" data-app-nav="1">'
-            f'{html.escape(name)} {_signed(points, 1)}</a>' for code, name, points in items)
-
-    if pulse.get("lift") or pulse.get("drag"):
-        rows.append(
-            '<div class="mp2-row mp2-weights">'
-            f'<span class="mp2-k">權值股<small>{html.escape(pulse.get("contrib_label") or "")}・估算</small></span>'
-            f'<div class="mp2-chips"><div><em>拉抬</em>{chips(pulse.get("lift"))}</div>'
-            f'<div><em>拖累</em>{chips(pulse.get("drag"))}</div></div></div>')
+            change = f'<span class="mp2-s">較前日 {_signed(f["change"])} 口</span>'
+        tiles.append(
+            f'<label class="mp2-tile" for="mp2-ck-f"><span class="mp2-tk">外資台指期・{_md(f["day"])} 未平倉</span>'
+            f'<b><small>{side}</small><span data-mp2-count="{abs(f["net"])}">{abs(f["net"]):,}</span> 口</b>{change}'
+            '<span class="mp2-more">看近期走勢</span></label>')
+        panels.append('<div class="mp2-panel mp2-pf">' + trend_chart(
+            f.get("series"), lambda v: f"{v / 10000:+.1f}萬" if abs(v) >= 10000 else f"{v:+,.0f}",
+            "外資台指期淨未平倉（口，負數＝淨空單）",
+            "線往下＝空單變多、往上＝空單回補。期交所每個交易日約 15:00 公布。") + '</div>')
     fx = pulse.get("fx")
     if fx:
         hint = "台幣貶值" if fx["change"] > 0 else "台幣升值" if fx["change"] < 0 else "持平"
-        rows.append(
-            '<div class="mp2-row">'
-            '<span class="mp2-k">美元兌台幣</span>'
-            f'<span class="mp2-v"><b>{fx["rate"]:.3f}</b><small>{_signed(fx["change"], 3)}・{hint}</small></span></div>')
-    return "".join(rows)
+        tiles.append(
+            '<label class="mp2-tile" for="mp2-ck-x"><span class="mp2-tk">美元兌台幣</span>'
+            f'<b>{fx["rate"]:.3f}</b><span class="mp2-s">{_signed(fx["change"], 3)}・{hint}</span>'
+            '<span class="mp2-more">看近期走勢</span></label>')
+        panels.append('<div class="mp2-panel mp2-px">' + trend_chart(
+            fx.get("series"), lambda v: f"{v:.2f}", "美元兌台幣匯率",
+            "線往上＝台幣貶值、往下＝台幣升值。Yahoo 匯價，約 5 分鐘更新。") + '</div>')
+    if tiles:
+        parts.append('<div class="mp2-tw"><input type="checkbox" id="mp2-ck-f" class="mp2-ck" aria-label="外資台指期走勢">'
+                     '<input type="checkbox" id="mp2-ck-x" class="mp2-ck" aria-label="匯率走勢">'
+                     f'<div class="mp2-tiles">{"".join(tiles)}</div>{"".join(panels)}</div>')
+
+    lift, drag = pulse.get("lift") or [], pulse.get("drag") or []
+    if lift or drag:
+        peak = max([abs(p) for _, _, p in lift + drag] or [1]) or 1
+
+        def side(item, up):
+            if not item:
+                return '<span class="mp2-side"></span>'
+            code, name, points = item
+            width = max(6.0, abs(points) / peak * 100)
+            label = f'{html.escape(name)} {_signed(points, 1)}'
+            return (f'<span class="mp2-side{" r" if up else " l"}" data-code="{html.escape(code)}">'
+                    + (f'<em>{label}</em><i style="--w:{width:.0f}%"></i>' if not up else f'<i style="--w:{width:.0f}%"></i><em>{label}</em>')
+                    + '</span>')
+        rows = []
+        for i in range(max(len(lift), len(drag))):
+            rows.append(f'<div class="mp2-wr" style="--i:{i}">{side(drag[i] if i < len(drag) else None, False)}'
+                        f'{side(lift[i] if i < len(lift) else None, True)}</div>')
+        parts.append(
+            '<div class="mp2-weights">'
+            f'<div class="mp2-wh"><b>權值股對指數貢獻</b><small>{html.escape(pulse.get("contrib_label") or "")}・點數估算</small></div>'
+            '<div class="mp2-wl"><span>拖累</span><span>拉抬</span></div>'
+            + "".join(rows) + '</div>')
+    return "".join(parts)
 
 
 PULSE_CSS = """
-#hv2 .mp2-sec{margin:0 0 12px;padding:14px 14px 6px;border-radius:var(--st-radius,16px);background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 4px 16px rgba(20,40,60,.06))}
-#hv2 .mp2-title{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 4px}
+#hv2 .mp2-sec{margin:0 0 12px;padding:14px 14px 12px;border-radius:var(--st-radius,16px);background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 4px 16px rgba(20,40,60,.06))}
+#hv2 .mp2-title{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 8px}
 #hv2 .mp2-title b{font-size:15px;font-weight:900;color:var(--st-ink,#1d2939)}
 #hv2 .mp2-title small{font-size:11px;color:var(--st-ink-faint,#94a3ae);font-weight:700}
-#hv2 .mp2-row{display:grid;grid-template-columns:88px minmax(0,1fr);gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--st-sep,#eef2f5)}
-#hv2 .mp2-title+.mp2-body .mp2-row:first-child{border-top:0}
-#hv2 .mp2-k{display:flex;flex-direction:column;font-size:13px;font-weight:800;color:var(--st-ink-soft,#344054);line-height:1.3}
-#hv2 .mp2-k small{font-size:10.5px;font-weight:700;color:var(--st-ink-faint,#94a3ae)}
-#hv2 .mp2-v{display:flex;flex-direction:column;align-items:flex-end;text-align:right;font-variant-numeric:tabular-nums}
-#hv2 .mp2-v b{font-size:15px;font-weight:900;color:var(--st-ink,#1d2939)}
-#hv2 .mp2-v small{font-size:11.5px;font-weight:700;color:var(--st-ink-faint,#7b8795)}
-#hv2 .mp2-nums{display:flex;justify-content:space-between;font-size:12.5px;font-weight:800;font-variant-numeric:tabular-nums}
-#hv2 .mp2-bar{display:flex;height:6px;margin-top:6px;border-radius:6px;overflow:hidden;background:var(--st-soft,#eef2f6)}
+#hv2 .mp2-top{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;align-items:center}
+#hv2 .mp2-gauge{display:flex;flex-direction:column;align-items:center}
+#hv2 .mp2-gauge svg{display:block;overflow:visible}
+#hv2 .mp2-needle{transform-origin:75px 76px;transform:rotate(var(--deg))}
+#hv2 .mp2-needle line{stroke:var(--st-ink,#1d2939)}
+#hv2 .mp2-hub{fill:var(--st-ink,#1d2939)}
+#hv2 .mp2-gauge b{font-size:15px;font-weight:900;margin-top:2px}
+#hv2 .mp2-gauge small{font-size:10.5px;font-weight:600;color:var(--st-ink-faint,#94a3ae)}
+#hv2 .mp2-n{display:flex;justify-content:space-between;align-items:baseline}
+#hv2 .mp2-n span{font-size:12px;font-weight:700;color:var(--st-ink-faint,#8b9bab)}
+#hv2 .mp2-n b{font-size:21px;font-weight:900;font-variant-numeric:tabular-nums}
+#hv2 .mp2-bar{display:flex;height:8px;margin:6px 0;border-radius:6px;overflow:hidden;background:var(--st-soft,#eef2f6)}
 #hv2 .mp2-bar i{display:block;height:100%}
-#hv2 .mp2-bar .u{background:var(--st-up,#D93025)}#hv2 .mp2-bar .d{background:var(--st-down,#0B8F55)}#hv2 .mp2-bar .f{background:transparent}
-#hv2 .mp2-weights{grid-template-columns:1fr;gap:7px}
-#hv2 .mp2-weights .mp2-k{flex-direction:row;align-items:baseline;gap:8px}
-#hv2 .mp2-chips{display:flex;flex-direction:column;gap:6px;min-width:0}
-#hv2 .mp2-chips>div{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;align-items:center;gap:5px}
-#hv2 .mp2-chips em{flex:none;width:30px;font-style:normal;font-size:11px;font-weight:800;color:var(--st-ink-faint,#7b8795)}
-#app-page-content #hv2 a.mp2-chip{padding:3px 8px!important;border-radius:999px!important;background:var(--st-soft,#f1f5f8)!important;color:var(--st-ink,#1d2939)!important;font-size:12.5px!important;line-height:1.5!important;font-weight:800;text-decoration:none;white-space:nowrap}
+#hv2 .mp2-bar .u{background:var(--st-up,#D93025);transform-origin:left}#hv2 .mp2-bar .d{background:var(--st-down,#0B8F55);transform-origin:right}#hv2 .mp2-bar .f{background:transparent}
+#hv2 .mp2-note{margin:4px 0 0;font-size:10.5px;font-weight:600;color:var(--st-ink-faint,#94a3ae)}
+#hv2 .mp2-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+#hv2 .mp2-tile{display:flex;flex-direction:column;padding:9px 11px;border-radius:12px;background:var(--st-soft,#f3f6f9);min-width:0}
+#hv2 .mp2-tk{font-size:10.5px;font-weight:700;color:var(--st-ink-faint,#8b9bab);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hv2 .mp2-tile b{font-size:18px;font-weight:900;color:var(--st-ink,#1d2939);font-variant-numeric:tabular-nums;margin-top:1px}
+#hv2 .mp2-tile b small{font-size:12px;font-weight:700;color:var(--st-ink-soft,#4d6074);margin-right:3px}
+#hv2 .mp2-s{font-size:11px;font-weight:700;color:var(--st-ink-faint,#7b8795)}
+#hv2 .mp2-weights{margin-top:12px}
+#hv2 .mp2-wh{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 2px}
+#hv2 .mp2-wh b{font-size:13px;font-weight:900;color:var(--st-ink,#1d2939)}
+#hv2 .mp2-wh small{font-size:10.5px;font-weight:700;color:var(--st-ink-faint,#94a3ae)}
+#hv2 .mp2-wl{display:grid;grid-template-columns:1fr 1fr;font-size:10.5px;font-weight:700;color:var(--st-ink-faint,#94a3ae);margin:0 0 2px}
+#hv2 .mp2-wl span:first-child{text-align:right;padding-right:8px}#hv2 .mp2-wl span:last-child{padding-left:8px}
+#hv2 .mp2-wr{display:grid;grid-template-columns:1fr 1fr;height:26px}
+#hv2 .mp2-side{display:flex;align-items:center;gap:6px;min-width:0;color:var(--st-ink,#1d2939);padding:0;overflow:hidden}
+#hv2 .mp2-side.l{justify-content:flex-end;padding-right:6px!important;border-right:1px solid var(--st-sep,#e3e9ef)}
+#hv2 .mp2-side.r{padding-left:6px!important}
+#hv2 .mp2-wr>.mp2-side:first-child{border-right:1px solid var(--st-sep,#e3e9ef)}
+#hv2 .mp2-side em{overflow:hidden;text-overflow:ellipsis}
+#hv2 .mp2-tw{position:relative}
+#hv2 .mp2-ck{position:absolute!important;width:1px!important;height:1px!important;opacity:0;pointer-events:none;margin:0}
+#hv2 label.mp2-tile{cursor:pointer;-webkit-tap-highlight-color:transparent;border:1.5px solid transparent}
+#hv2 .mp2-more{font-size:10.5px;font-weight:800;color:var(--st-accent,#2f6fdb);margin-top:3px}
+#hv2 .mp2-more::after{content:" ▾"}
+#hv2 #mp2-ck-f:checked~.mp2-tiles label[for=mp2-ck-f],#hv2 #mp2-ck-x:checked~.mp2-tiles label[for=mp2-ck-x]{border-color:var(--st-accent,#2f6fdb)}
+#hv2 #mp2-ck-f:checked~.mp2-tiles label[for=mp2-ck-f] .mp2-more::after,#hv2 #mp2-ck-x:checked~.mp2-tiles label[for=mp2-ck-x] .mp2-more::after{content:" ▴"}
+#hv2 .mp2-panel{display:none;margin-top:8px;padding:10px 10px 8px;border-radius:12px;background:var(--st-soft,#f3f6f9)}
+#hv2 #mp2-ck-f:checked~.mp2-pf,#hv2 #mp2-ck-x:checked~.mp2-px{display:block;animation:mp2-rise .3s ease both}
+#hv2 .mp2-chart{display:block;width:100%;height:auto}
+#hv2 .mp2-chart text{font-size:9.5px;font-weight:700;fill:var(--st-ink-faint,#8b9bab)}
+#hv2 .mp2-chart .g{stroke:var(--st-sep,#dfe6ec);stroke-width:1;stroke-dasharray:3 3}
+#hv2 .mp2-chart .a{fill:var(--st-accent,#2f6fdb);opacity:.1}
+#hv2 .mp2-chart .l{fill:none;stroke:var(--st-accent,#2f6fdb);stroke-width:2;stroke-linejoin:round}
+#hv2 .mp2-chart .d{fill:var(--st-accent,#2f6fdb)}
+#hv2 .mp2-cs{display:flex;flex-direction:column;gap:1px;margin-top:4px;font-size:11px;font-weight:600;color:var(--st-ink-soft,#4d6074)}
+#hv2 .mp2-cs span:first-child{font-weight:800;color:var(--st-ink,#1d2939)}
+#hv2 .mp2-cs span:last-child{color:var(--st-ink-faint,#8b9bab)}
+#hv2 .mp2-side em{font-style:normal;font-size:12px;font-weight:800;white-space:nowrap}
+#hv2 .mp2-side i{display:block;height:11px;border-radius:3px;width:calc(var(--w) * .45);min-width:5px}
+#hv2 .mp2-side.l i{background:var(--st-down,#0B8F55);transform-origin:right}
+#hv2 .mp2-side.r i{background:var(--st-up,#D93025);transform-origin:left}
 #hv2 .mp2-up{color:var(--st-up,#D93025)}#hv2 .mp2-down{color:var(--st-down,#0B8F55)}#hv2 .mp2-flat{color:var(--st-ink-faint,#94a3ae)}
 #hv2 .mp2-empty,#hv2 .mp2-loading{margin:6px 0 10px;color:var(--st-ink-faint,#94a3ae);font-size:12.5px}
+#hv2 .mp2-loading{min-height:180px}
+#hv2 .mp2-play .mp2-needle{animation:mp2-needle .95s cubic-bezier(.2,.9,.25,1.15) .15s both}
+#hv2 .mp2-play .mp2-bar .u,#hv2 .mp2-play .mp2-bar .d{animation:mp2-grow .7s ease .3s both}
+#hv2 .mp2-play .mp2-tile{animation:mp2-rise .4s ease both}
+#hv2 .mp2-play .mp2-tile:nth-child(1){animation-delay:.45s}#hv2 .mp2-play .mp2-tile:nth-child(2){animation-delay:.55s}
+#hv2 .mp2-play .mp2-side i{animation:mp2-grow .6s cubic-bezier(.2,.8,.3,1) both;animation-delay:calc(.65s + var(--i) * 80ms)}
+#hv2 .mp2-wr{--i:0}
+@keyframes mp2-needle{from{transform:rotate(-90deg)}to{transform:rotate(var(--deg))}}
+@keyframes mp2-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes mp2-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){#hv2 .mp2-play *{animation:none!important}}
+@media(max-width:360px){#hv2 .mp2-top{grid-template-columns:124px minmax(0,1fr);gap:10px}#hv2 .mp2-gauge svg{width:124px;height:70px}}
 """
 
 

@@ -1,25 +1,110 @@
-/* 今日頁「大盤多空」：頁面先出來，再向伺服器拿這張卡的內容，不拖慢首頁。 */
+/* 今日頁「大盤多空」與籌碼專區：頁面先出來，再向伺服器拿內容，不拖慢首頁。
+   進場動畫每天只播一次（指針、長條、數字），之後回來直接顯示結果。 */
 (function () {
   'use strict';
   if (window.StockBotMarketPulse) return;
-  var last = { at: 0, html: '' };
+  var cache = {};
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function today() {
+    var d = new Date();
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+  function firstTime(key) {
+    try {
+      var k = 'sb_anim_' + key;
+      if (localStorage.getItem(k) === today()) return false;
+      localStorage.setItem(k, today());
+      return true;
+    } catch (e) { return false; }
+  }
+  function countUp(root) {
+    root.querySelectorAll('[data-mp2-count]').forEach(function (el) {
+      var to = +el.getAttribute('data-mp2-count') || 0, t0 = performance.now(), dur = 900;
+      (function step(t) {
+        var p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+        el.textContent = Math.round(to * e).toLocaleString('en-US');
+        if (p < 1 && el.isConnected) requestAnimationFrame(step);
+      })(t0);
+    });
+  }
+  function play(box, cls, key, counts) {
+    if (reduce) return;
+    var go = function () {
+      if (!firstTime(key)) return;
+      box.classList.add(cls);
+      if (counts) countUp(box);
+      setTimeout(function () { box.classList.remove(cls); }, 2500);
+    };
+    // 卡片捲進畫面才播；還沒看到就先不算「今天播過」。
+    if (!('IntersectionObserver' in window)) { go(); return; }
+    var io = new IntersectionObserver(function (entries) {
+      if (entries.some(function (e) { return e.isIntersecting; })) { io.disconnect(); go(); }
+    }, { threshold: 0.35 });
+    io.observe(box);
+  }
+  function load(box, target, url, cls, key, counts, emptyHtml) {
+    var hit = cache[url];
+    var done = function (html) {
+      if (!target.isConnected) return;
+      target.innerHTML = html;
+      play(box, cls, key, counts);
+    };
+    if (hit && Date.now() - hit.at < 60000) { done(hit.html); return; }
+    fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
+      .then(function (r) { return r.ok ? r.text() : Promise.reject(r.status); })
+      .then(function (html) { cache[url] = { at: Date.now(), html: html }; done(html); })
+      .catch(function () { if (target.isConnected && emptyHtml) target.innerHTML = emptyHtml; });
+  }
   function fill() {
     var box = document.querySelector('[data-market-pulse]:not([data-mp2-loaded])');
-    if (!box) return;
-    var body = box.querySelector('[data-market-pulse-body]');
-    if (!body) return;
-    box.setAttribute('data-mp2-loaded', '1');
-    if (last.html && Date.now() - last.at < 60000) { body.innerHTML = last.html; return; }
-    fetch('/web/api/market-pulse', { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
-      .then(function (r) { return r.ok ? r.text() : Promise.reject(r.status); })
-      .then(function (html) {
-        last = { at: Date.now(), html: html };
-        if (body.isConnected) body.innerHTML = html;
-      })
-      .catch(function () {
-        if (body.isConnected) body.innerHTML = '<p class="mp2-empty">公開資料暫時讀不到，稍後再試。</p>';
-      });
+    if (box) {
+      var body = box.querySelector('[data-market-pulse-body]');
+      if (body) {
+        box.setAttribute('data-mp2-loaded', '1');
+        load(box, body, '/web/api/market-pulse', 'mp2-play', 'pulse', true,
+             '<p class="mp2-empty">公開資料暫時讀不到，稍後再試。</p>');
+      }
+    }
+    var chips = document.querySelector('[data-home-chips]:not([data-hc-loaded])');
+    if (chips) {
+      chips.setAttribute('data-hc-loaded', '1');
+      load(chips, chips, '/web/api/home-chips', 'hc-play', 'chips', false, '');
+    }
   }
+  // 休市日首頁右下角的「籌碼」泡泡：每個休市期間第一次進來彈一下，點開過就不再顯示小紅點。
+  function fab() {
+    var box = document.querySelector('[data-hc-fab]:not([data-hc-fab-ready])');
+    if (!box) return;
+    box.setAttribute('data-hc-fab-ready', '1');
+    var d = new Date();
+    if (d.getDay() === 0) d.setDate(d.getDate() - 1);
+    var key = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    var seen = '', bounced = '';
+    try { seen = localStorage.getItem('sb_hc_fab_seen') || ''; bounced = localStorage.getItem('sb_hc_fab_bounce') || ''; } catch (e) {}
+    if (seen === key) box.classList.add('seen');
+    if (bounced !== key && !reduce) {
+      box.classList.add('bounce');
+      try { localStorage.setItem('sb_hc_fab_bounce', key); } catch (e) {}
+    }
+    var toggle = box.querySelector('#hc-open');
+    if (toggle) toggle.addEventListener('change', function () {
+      if (!toggle.checked) return;
+      box.classList.add('seen');
+      try { localStorage.setItem('sb_hc_fab_seen', key); } catch (e) {}
+    });
+    // 按住面板頂端往下拉就收起來。
+    var startY = null;
+    box.querySelectorAll('[data-hc-grab]').forEach(function (grab) {
+      grab.addEventListener('touchstart', function (e) { startY = e.touches[0].clientY; }, { passive: true });
+      grab.addEventListener('touchmove', function (e) {
+        if (startY !== null && e.touches[0].clientY - startY > 60 && toggle) { toggle.checked = false; startY = null; }
+      }, { passive: true });
+      grab.addEventListener('touchend', function () { startY = null; }, { passive: true });
+    });
+  }
+  var baseFill = fill;
+  fill = function () { baseFill(); fab(); };
   window.StockBotMarketPulse = { fill: fill };
   document.addEventListener('stockbot:pagecontentready', fill);
   document.addEventListener('stockbot:homedetailready', fill);
