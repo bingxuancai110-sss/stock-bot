@@ -818,8 +818,7 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs > a {
     background:var(--st-page,#eaeff4) !important; transition:box-shadow .2s ease, background-color .2s ease !important;
   }
   html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-is-scrolled #stockbot-shell .etf-subnav.is-active {
-    background:var(--app-glass,rgba(255,255,255,.86)) !important;
-    -webkit-backdrop-filter:blur(18px) saturate(1.2) !important; backdrop-filter:blur(18px) saturate(1.2) !important;
+    background:var(--st-page,#eef2f6) !important;
     box-shadow:0 10px 22px -16px rgba(23,43,62,.32) !important;
   }
   /* 頁首和子選單要貼在一起：關掉頁首滑動時的縮小動畫、陰影與下方霧化 */
@@ -833,26 +832,26 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs > a {
     display:grid !important; grid-auto-flow:column !important; grid-auto-columns:1fr !important; gap:2px !important;
     width:100% !important; max-width:none !important; overflow:visible !important; padding:3px !important; box-sizing:border-box !important;
     border-radius:12px !important; background:var(--st-soft,#dde5ec) !important; transform-origin:0 0;
-    transition:width .42s cubic-bezier(.32,.72,0,1), transform .42s cubic-bezier(.32,.72,0,1), border-radius .42s cubic-bezier(.32,.72,0,1) !important; will-change:transform,width;
+    /* 只動 transform：寬度、高度不變，不觸發重新排版，iPhone 上才順。 */
+    transition:transform .42s cubic-bezier(.32,.72,0,1) !important; will-change:transform; backface-visibility:hidden;
   }
   html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav a {
     display:grid !important; place-items:center !important; min-width:0 !important; width:auto !important; height:34px !important; padding:0 2px !important;
     border-radius:9px !important; background:transparent !important; box-shadow:none !important; overflow:hidden !important;
     color:var(--st-ink-soft) !important; -webkit-text-fill-color:currentColor !important; font-size:12.5px !important; font-weight:600 !important; letter-spacing:0 !important;
-    transition:background-color .25s ease, color .25s ease, box-shadow .25s ease, height .42s cubic-bezier(.32,.72,0,1) !important;
+    transition:background-color .25s ease, color .25s ease, box-shadow .25s ease !important;
   }
   html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav a.on { background:var(--st-surface,#fff) !important; color:var(--st-ink) !important; box-shadow:0 1px 3px rgba(16,40,64,.16), 0 0 0 .5px rgba(16,40,64,.06) !important; font-weight:700 !important; }
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav a > :is(.etf-chip-l,.etf-chip-s) { grid-area:1/1; white-space:nowrap; transition:opacity .28s ease, transform .42s cubic-bezier(.32,.72,0,1); }
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav a > .etf-chip-s { display:block !important; opacity:0; transform:scale(.9); }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav a > :is(.etf-chip-l,.etf-chip-s) { grid-area:1/1; white-space:nowrap; transition:opacity .24s ease; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav a > .etf-chip-s { display:block !important; opacity:0; font-size:13.6px; transform:scaleX(1.586); }
   html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header :is(.eyebrow,h1,.dateline) { transition:opacity .3s ease, transform .42s cubic-bezier(.32,.72,0,1); }
   html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .wrap > .app-header :is(.eyebrow,h1,.dateline) { opacity:0 !important; transform:translateY(-8px); pointer-events:none !important; }
   html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav.is-active { transition:background-color .3s ease, box-shadow .3s ease !important; }
   html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav.is-active { z-index:810 !important; background:transparent !important; -webkit-backdrop-filter:none !important; backdrop-filter:none !important; box-shadow:none !important; pointer-events:none !important; }
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav-track { width:min(214px, calc(100vw - 176px)) !important; transform:translateY(-58px); border-radius:11px !important; pointer-events:auto !important; }
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a { height:32px !important; }
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a > .etf-chip-l { opacity:0; transform:scale(.85); }
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a > .etf-chip-s { opacity:1; transform:none; font-size:12.5px; }
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav-mini { pointer-events:auto !important; margin:-42px -16px 0 !important; padding:5px 16px !important; background:var(--app-glass,rgba(255,255,255,.9)) !important; -webkit-backdrop-filter:blur(18px) !important; backdrop-filter:blur(18px) !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav-track { transform:translate3d(0,-58px,0) scale(.58,.92); pointer-events:auto !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a > .etf-chip-l { opacity:0; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a > .etf-chip-s { opacity:1; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav-mini { pointer-events:auto !important; top:6px !important; }
   @media (prefers-reduced-motion:reduce) {
     html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header,
     html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header *,
@@ -864,7 +863,9 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs > a {
 html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini { display:none !important; cursor:pointer; }
 @media (max-width:760px) {
   html[data-ui-theme] body.etf-subnav-on.etf-mini-on:not(.auth-entry-page) #stockbot-shell .etf-subnav .etf-subnav-mini {
-    display:flex !important; align-items:center; gap:10px; margin:8px 2px 0; font-size:12px; line-height:1;
+    display:flex !important; align-items:center; gap:10px; font-size:12px; line-height:1;
+    /* 疊在子選單下方、不佔版面：出現／消失不會推動下面的內容，捲動位置才不會跳（原本會害收合來回閃）。 */
+    position:absolute !important; left:0; right:0; top:100%; margin:0 !important; padding:6px 18px 7px !important; background:var(--st-page,#eef2f6) !important; box-shadow:0 8px 14px -12px rgba(23,43,62,.35);
     color:var(--st-ink-faint) !important; -webkit-text-fill-color:var(--st-ink-faint) !important; text-decoration:none !important;
     animation:etf-mini-in .18s ease-out;
   }
