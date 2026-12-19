@@ -205,7 +205,7 @@
   }
   function pageBusy() {
     var c = document.getElementById('app-page-content');
-    return !!c && (c.getAttribute('aria-busy') === 'true' || !!c.querySelector('#loading:not(.is-complete)'));
+    return !!c && c.getAttribute('aria-busy') === 'true';
   }
   // 先把該頁抓好再切過去，等頁面真的載完、元件出現（最多 25 秒），再捲到畫面中央。
   function prepare(s, token, cb) {
@@ -226,7 +226,8 @@
       if (!settled) settledAt = 0;
       var t = settled ? findTarget(s.sel) : null;
       // 頁面已載完但這個元件不存在（例如還沒有持股）：再等 1.2 秒就直接顯示說明，不白等。
-      if (!t && settledAt && Date.now() - settledAt > 1200) { cb(null); return; }
+      // 同一頁的步驟不等；換頁的步驟頁面載完後最多再等 1.2 秒。
+      if (!t && settledAt && (!switching || Date.now() - settledAt > 1200)) { cb(null); return; }
       if (t) {
         var r = t.getBoundingClientRect(), tall = r.height > window.innerHeight * 0.5;
         try { t.scrollIntoView({ block: tall ? 'start' : 'center', behavior: 'smooth' }); } catch (e) { t.scrollIntoView(); }
@@ -286,7 +287,7 @@
       });
       bubble.classList.remove('is-in'); void bubble.offsetWidth; bubble.classList.add('is-in');
       curTarget = null; spot.style.opacity = '0'; dim.style.clipPath = 'none';
-      if (!onPage(s) || !findTarget(s.sel)) waiting(s);
+      if (!onPage(s)) waiting(s);
       place();
       prepare(s, token, ready);
       return;
@@ -308,7 +309,7 @@
     bubble.classList.remove('is-in'); void bubble.offsetWidth; bubble.classList.add('is-in');
     // 換頁中：先把聚光燈收起來，氣泡留在畫面中央只顯示「正在打開…」
     curTarget = null; spot.style.opacity = '0'; dim.style.clipPath = 'none';
-    if (!onPage(s) || !findTarget(s.sel)) waiting(s);
+    if (!onPage(s)) waiting(s);
     place();
     prepare(s, token, ready);
   }
