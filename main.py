@@ -35143,8 +35143,11 @@ def web_positions(uid):
         # 避免開啟頁面、快取重算或行情資料修訂時重複／錯誤調整真實持股。
         # 浮點不能用等號比：忽略時存的 2.9842 和這次算出的 2.9843
         # 其實是同一次除權，差 0.001 以內就當作同一筆。
+        # 近 30 天已調整過（官方公告自動調整或手動套用）的不再提示，免得重複加股。
+        recent_done = _recent_exright_codes(uid) if detected else set()
         found = [x for x in detected
-                 if abs((ignored.get(x["code"]) or 0) - x["ratio"]) > 0.001]
+                 if x["code"] not in recent_done
+                 and abs((ignored.get(x["code"]) or 0) - x["ratio"]) > 0.001]
         exright_html = render_exright_cards(found, csrf_hidden_input())
         # 存一份給首頁用。首頁的 fast 摘要不抓報價，沒有這份快取就無從提示。
         # 給首頁用的快取寫入不必讓持股頁等待。
@@ -59619,6 +59622,128 @@ def _refresh_company_events(extra_events=None):
     return _push_holding_events(added)
 
 
+def apply_official_exright(user_id, code, ex_date, ratio):
+    """依官方除權公告調整一位使用者的一檔持股；同一除權日只做一次，整段在同一個交易裡。
+
+    回傳 (before, after)；沒做任何事回 None。已手動套用過（近 20 天有除權調整紀錄）、
+    管理員補正過、或已自動套用過的都跳過，避免重複加股。
+    """
+    import exright_auto
+    user_id, code = str(user_id).strip(), str(code).strip()
+    exday = date.fromisoformat(str(ex_date)[:10])
+    rate = round(float(ratio), 6)
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM exright_auto_applied WHERE user_id=%s AND code=%s AND ex_date=%s LIMIT 1",
+                    (user_id, code, exday))
+        if cur.fetchone():
+            conn.rollback(); cur.close()
+            return None
+        cur.execute("SELECT 1 FROM exright_manual_adjustments WHERE user_id=%s AND code=%s AND ex_date=%s LIMIT 1",
+                    (user_id, code, exday))
+        if cur.fetchone():
+            conn.rollback(); cur.close()
+            return None
+        cur.execute("""SELECT 1 FROM position_change_logs WHERE user_id=%s AND code=%s AND source='exright'
+                       AND trade_date >= %s LIMIT 1""", (user_id, code, exday - timedelta(days=20)))
+        if cur.fetchone():
+            conn.rollback(); cur.close()
+            return None
+        cur.execute("""SELECT id, shares, cost, bought_on FROM positions
+                       WHERE user_id=%s AND code=%s AND COALESCE(shares,0) > 0 ORDER BY id FOR UPDATE""",
+                    (user_id, code))
+        plan, before, after = exright_auto.plan_lots(cur.fetchall(), exday, rate)
+        if not plan:
+            conn.rollback(); cur.close()
+            return None
+        for lot_id, shares, cost, new_shares, new_cost in plan:
+            cur.execute("UPDATE positions SET shares=%s, cost=%s, "
+                        "note = COALESCE(note || ' / ', '') || %s WHERE id=%s",
+                        (new_shares, new_cost,
+                         f"除權自動調整 {shares}股@{cost:.2f}→{new_shares}股@{new_cost:.2f}", lot_id))
+        cur.execute("""INSERT INTO position_change_logs
+                         (user_id, code, action, shares_delta, trade_price, trade_date, note, source)
+                       VALUES (%s, %s, 'add', %s, NULL, %s, %s, 'exright')""",
+                    (user_id, code, after - before, exday,
+                     f"除權自動調整（官方公告）：1 股變 {rate:.4f} 股（{before:,} → {after:,} 股，畸零股捨去，總成本不變）"))
+        cur.execute("INSERT INTO exright_auto_applied (user_id, code, ex_date, ratio) VALUES (%s,%s,%s,%s) "
+                    "ON CONFLICT DO NOTHING", (user_id, code, exday, round(rate, 4)))
+        conn.commit()
+        cur.close()
+        return before, after
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        release_db_connection(conn)
+
+
+def _recent_exright_codes(user_id, days=30):
+    """近期已做過除權調整（自動或手動）的代號；持股頁就不再跳「偵測到可能已除權」。"""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        since = taiwan_today() - timedelta(days=days)
+        cur.execute("""SELECT code FROM exright_auto_applied WHERE user_id=%s AND ex_date >= %s
+                       UNION SELECT code FROM position_change_logs
+                       WHERE user_id=%s AND source='exright' AND trade_date >= %s""",
+                    (str(user_id), since, str(user_id), since))
+        codes = {str(r[0]) for r in cur.fetchall()}
+        conn.rollback()
+        cur.close()
+        return codes
+    finally:
+        release_db_connection(conn)
+
+
+def _run_official_exrights(schedule=None):
+    """記下官方配股公告；除權日到了就幫除權前買進的持股自動調股數，並推播通知本人。"""
+    import exright_auto
+    now = taiwan_now()
+    today = now.date()
+    snap = _load_shared_data_snapshot(exright_auto.STORE_KEY)
+    store = (snap or {}).get("payload") if isinstance(snap, dict) else None
+    store = store if isinstance(store, dict) else {}
+    if schedule is None:
+        schedule = _exdiv_schedule()
+    store, changed = exright_auto.remember(store, schedule, now.isoformat(timespec="minutes"))
+    pruned = exright_auto.prune(store, today)
+    if changed or len(pruned.get("events", {})) != len(store.get("events", {})):
+        _save_shared_data_snapshot(exright_auto.STORE_KEY, pruned, data_date=today,
+                                   source_meta={"source": "TWSE TWT48U / TPEx 除權預告"})
+    applied = []
+    for ev in exright_auto.due(pruned, today):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT DISTINCT user_id FROM positions WHERE code=%s AND shares > 0", (ev["code"],))
+            users = [str(r[0]) for r in cur.fetchall()]
+            conn.rollback()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+        for user in users:
+            try:
+                result = apply_official_exright(user, ev["code"], ev["ex_date"], exright_auto.ratio_of(ev))
+            except Exception as exc:
+                print("⚠️ 除權自動調整失敗 %s：%s" % (ev["code"], type(exc).__name__), flush=True)
+                continue
+            if not result:
+                continue
+            applied.append((user, ev, result))
+            print("✅ 除權自動調整 %s %s→%s 股" % (ev["code"], result[0], result[1]), flush=True)
+            try:
+                if _web_push_subscriptions(user) and _web_push_event_prefs(user).get("evExdiv", True):
+                    title, body = exright_auto.push_text(ev, *result)
+                    send_web_push(user, title, body, "/web/positions", tag="exright-%s-%s" % (ev["code"], ev["ex_date"]))
+            except Exception as exc:
+                print("⚠️ 除權調整推播失敗：%s" % type(exc).__name__, flush=True)
+    if applied:
+        clear_leaderboard_cache(refresh=False)
+    return applied
+
+
 def _queue_company_events(now):
     if not (7 <= now.hour < 23) or _COMPANY_EVENTS_JOB["running"]:
         return
@@ -59631,6 +59756,10 @@ def _queue_company_events(now):
             _refresh_company_events()
         except Exception as exc:
             print("⚠️ 公司動態更新失敗：%s" % type(exc).__name__, flush=True)
+        try:
+            _run_official_exrights()
+        except Exception as exc:
+            print("⚠️ 除權自動調整檢查失敗：%s" % type(exc).__name__, flush=True)
         finally:
             _COMPANY_EVENTS_JOB["running"] = False
 

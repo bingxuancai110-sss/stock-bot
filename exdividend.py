@@ -1,7 +1,7 @@
 """除權息行事曆：持股頁「即將除權息」卡與除權息前一天提醒。
 
 來源：證交所 OpenAPI TWT48U_ALL（上市除權除息預告表）、櫃買 tpex_exright_prepost（上櫃）。
-只顯示與提醒，不寫入交易紀錄、不改持股或損益。預估金額＝目前股數 × 每股配息，
+只顯示與提醒；配股的股數調整由 exright_auto.py 在除權日處理。預估金額＝目前股數 × 每股配息，
 實際入帳以集保／券商為準（會扣匯費與二代健保補充保費）。
 """
 from __future__ import annotations
@@ -156,6 +156,8 @@ def render_card(rows, today: date):
     return (f'<style>{EX_CSS}</style><section class="exd-card" aria-label="即將除權息">'
             f'<div class="exd-head"><b>即將除權息</b><small>未來 {WINDOW_DAYS} 天・你的持股</small></div>'
             f'{"".join(items)}'
+            + ('<p class="exd-note">有配股的那幾檔，除權日當天會自動把股數加上去（總成本不變、畸零股捨去），'
+               '操作日誌會留一筆紀錄。</p>' if any(r["est_stock"] for r in rows) else '') +
             '<p class="exd-note">預估＝目前股數 × 每股配發，實際入帳會扣匯費與二代健保補充保費，以券商為準。'
             '資料來源：證交所／櫃買中心除權除息預告表。</p></section>')
 
