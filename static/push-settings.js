@@ -83,7 +83,8 @@
 
   function applyConfig(cfg) {
     show(card.querySelector('[data-push-line-row]'), !!cfg.canChooseLine);
-    var values = {daily: cfg.daily, anomaly: cfg.anomaly, quiet: cfg.quiet, lineToo: cfg.lineToo};
+    var values = {daily: cfg.daily, anomaly: cfg.anomaly, quiet: cfg.quiet, lineToo: cfg.lineToo,
+                  evExdiv: cfg.evExdiv, evMaterial: cfg.evMaterial, evConference: cfg.evConference, evInsider: cfg.evInsider};
     Array.prototype.forEach.call(switches, function (el) {
       el.checked = !!values[el.getAttribute('data-push-pref')];
       mark(el);
@@ -181,7 +182,8 @@
       .then(function () { testBtn.disabled = false; });
   });
 
-  var labels = {daily: '每日盤前簡報', anomaly: '持股異常提醒', quiet: '夜間靜音', lineToo: 'LINE 同時發送'};
+  var labels = {daily: '每日盤前簡報', anomaly: '持股異常提醒', quiet: '夜間靜音', lineToo: 'LINE 同時發送',
+                evExdiv: '快除權息', evMaterial: '重大訊息', evConference: '法說會', evInsider: '董監申報賣股'};
   Array.prototype.forEach.call(switches, function (el) {
     el.addEventListener('change', function () {
       var key = el.getAttribute('data-push-pref');

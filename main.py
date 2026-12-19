@@ -2655,6 +2655,9 @@ def init_db():
         # 使用者在 App 自己勾選的通知類型（只走 App 推播，不占 LINE 額度）。
         cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS daily BOOLEAN NOT NULL DEFAULT FALSE")
         cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS anomaly BOOLEAN NOT NULL DEFAULT FALSE")
+        # 持股事件（持股或自選股）各類推播，預設開啟，可在通知設定個別關掉。
+        for _ev_col in ("ev_exdiv", "ev_material", "ev_conference", "ev_insider"):
+            cursor.execute(f"ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS {_ev_col} BOOLEAN NOT NULL DEFAULT TRUE")
         # 伺服器自己的設定值（目前只有推播用的 VAPID 金鑰；有 VAPID_PRIVATE_KEY 環境變數時優先用它）。
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS app_secrets (
@@ -31688,10 +31691,33 @@ def web_push_config(uid):
     quiet_on, quiet_start, quiet_end = get_quiet_hours(uid)
     return _push_json({"ok": True, "publicKey": public_key,
                        "devices": len(_web_push_subscriptions(uid)),
-                       "daily": daily, "anomaly": anomaly,
+                       "daily": daily, "anomaly": anomaly, **_web_push_event_prefs(uid),
                        "quiet": bool(quiet_on), "quietStart": int(quiet_start), "quietEnd": int(quiet_end),
                        "canChooseLine": admin,
                        "lineToo": _web_push_line_too(uid) if admin else False})
+
+
+_EV_PUSH_COLUMNS = {"evExdiv": "ev_exdiv", "evMaterial": "ev_material",
+                    "evConference": "ev_conference", "evInsider": "ev_insider"}
+
+
+def _web_push_event_prefs(user_id):
+    """持股事件四個推播開關；沒設定過時都是開。"""
+    defaults = {key: True for key in _EV_PUSH_COLUMNS}
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT ev_exdiv, ev_material, ev_conference, ev_insider FROM web_push_prefs WHERE user_id = %s",
+                    (str(user_id),))
+        row = cur.fetchone()
+        conn.rollback()
+        cur.close()
+        return dict(zip(_EV_PUSH_COLUMNS, map(bool, row))) if row else defaults
+    except Exception:
+        conn.rollback()
+        return defaults
+    finally:
+        release_db_connection(conn)
 
 
 def _web_push_type_prefs(user_id):
@@ -31786,7 +31812,7 @@ def web_push_prefs(uid):
     data = request.get_json(silent=True) or {}
     if "lineToo" in data and not is_admin(uid):
         abort(403)
-    columns = {"daily": "daily", "anomaly": "anomaly", "lineToo": "line_too"}
+    columns = {"daily": "daily", "anomaly": "anomaly", "lineToo": "line_too", **_EV_PUSH_COLUMNS}
     updates = {col: bool(data[key]) for key, col in columns.items() if key in data}
     if updates:
         conn = get_db_connection()
@@ -33769,7 +33795,7 @@ def web_home(uid):
     return redirect("/web/portfolio")
 
 
-PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=6">
+PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=7">
 <section class="push-card" id="push-settings-card" data-state="loading" aria-live="polite">
   <div class="push-hero">
     <div class="push-bell" aria-hidden="true">
@@ -33800,6 +33826,15 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
       <input type="checkbox" class="push-switch-input" data-push-pref="daily"><i class="push-switch" aria-hidden="true"></i></label>
     <label class="push-row"><span><b>持股盤中異常</b><small>急漲急跌、爆量；同一檔有冷卻時間</small></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="anomaly"><i class="push-switch" aria-hidden="true"></i></label>
+    <div class="push-group-title">持股事件（持股或自選股）</div>
+    <label class="push-row"><span><b>快除權息</b><small>除權息前一天提醒</small></span>
+      <input type="checkbox" class="push-switch-input" data-push-pref="evExdiv"><i class="push-switch" aria-hidden="true"></i></label>
+    <label class="push-row"><span><b>重大訊息</b><small>公司發布重大訊息、庫藏股</small></span>
+      <input type="checkbox" class="push-switch-input" data-push-pref="evMaterial"><i class="push-switch" aria-hidden="true"></i></label>
+    <label class="push-row"><span><b>法說會</b><small>公布要開法說會時</small></span>
+      <input type="checkbox" class="push-switch-input" data-push-pref="evConference"><i class="push-switch" aria-hidden="true"></i></label>
+    <label class="push-row"><span><b>董監申報賣股</b><small>董監事、大股東申報轉讓持股</small></span>
+      <input type="checkbox" class="push-switch-input" data-push-pref="evInsider"><i class="push-switch" aria-hidden="true"></i></label>
     <label class="push-row"><span><b>夜間靜音</b><small data-push-quiet-text>23:00–07:00 不打擾</small></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="quiet"><i class="push-switch" aria-hidden="true"></i></label>
     <label class="push-row" data-push-line-row hidden><span><b>管理員：LINE 也同時發送</b><small>關掉可省 LINE 每月額度</small></span>
@@ -33810,14 +33845,14 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=5" defer></script>
+<script src="/static/push-settings.js?v=6" defer></script>
 """
 
 
 _NOTICE_READ_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="notice-read")
 
 
-_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly"})
+_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events"})
 _NOTICE_SHARED_CACHE = {}
 _NOTICE_SHARED_CACHE_LOCK = threading.Lock()
 _NOTICE_SHARED_SECONDS = 60.0
@@ -43105,7 +43140,7 @@ def web_stock_analysis(uid):
         .sa-hero{{position:relative;overflow:hidden;background:linear-gradient(145deg,#fffef9 0%,#f1f3e9 100%);color:var(--sa-ink);border:1px solid #dfe4d9;border-radius:24px;padding:25px;margin:12px 0 18px;box-shadow:0 12px 32px rgba(38,56,47,.075)}}.sa-hero:before{{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:linear-gradient(180deg,#355b43,#8ea58a,#b49a6b)}}
         .sa-top{{display:flex;justify-content:space-between;gap:16px;align-items:start}}.sa-kicker{{font-size:10px;letter-spacing:2.2px;color:#7a8c7e;font-weight:900}}.sa-hero h1{{font-size:29px;letter-spacing:-.7px;margin:9px 0 7px;color:#26382f}}.sa-hero h1 small{{font-size:15px;color:#758176;font-weight:700}}.sa-hero p{{color:#758176;margin:0;font-size:13px}}.sa-back{{white-space:nowrap;color:#47664f;text-decoration:none;border:1px solid #d5ddd2;background:#fffdf8;border-radius:999px;padding:10px 14px;font-size:12px;font-weight:800;box-shadow:0 2px 6px #26382f08}}
         .sa-price-row{{display:grid;grid-template-columns:2fr repeat(3,minmax(0,1fr));gap:10px;margin-top:21px}}.sa-price-row>div{{background:#fffefa;border:1px solid #e6e7df;border-radius:15px;padding:13px 14px;min-width:0}}.sa-price-row>div:first-child{{background:linear-gradient(145deg,#e8efe4,#f5f6ef);border-color:#d6e0d1}}.sa-price-row span{{display:block;font-size:11px;color:#7c877f;font-weight:650}}.sa-price-row strong{{display:block;font-size:clamp(28px,4vw,38px);letter-spacing:-1.1px;margin:7px 0;color:#26382f;font-weight:900;font-variant-numeric:tabular-nums}}.sa-price-row b{{display:block;font-size:17px;margin-top:8px;color:#526b58;overflow-wrap:anywhere}}.sa-source{{font-size:10px;color:#7d877d;margin-top:13px;line-height:1.7}}
-        .sa-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}}.sa-card{{position:relative;background:#fffefa;border:1px solid var(--sa-line);border-radius:20px;padding:20px;margin-bottom:15px;box-shadow:0 8px 24px rgba(38,56,47,.045);min-width:0}}.sa-card h2{{font-size:17px;letter-spacing:-.3px;margin:0 0 17px;color:#2f4636;display:flex;align-items:center;gap:10px;font-weight:900}}.sa-card h2:before{{content:"";display:inline-block;width:5px;height:19px;background:#78947b;border-radius:5px;flex:0 0 5px}}
+        .sa-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}}.sa-stack{{min-width:0}}.sa-card{{position:relative;background:#fffefa;border:1px solid var(--sa-line);border-radius:20px;padding:20px;margin-bottom:15px;box-shadow:0 8px 24px rgba(38,56,47,.045);min-width:0}}.sa-card h2{{font-size:17px;letter-spacing:-.3px;margin:0 0 17px;color:#2f4636;display:flex;align-items:center;gap:10px;font-weight:900}}.sa-card h2:before{{content:"";display:inline-block;width:5px;height:19px;background:#78947b;border-radius:5px;flex:0 0 5px}}
         .sa-chart{{display:block;width:100%;height:auto;background:linear-gradient(180deg,#fffefa,#f8faf5);border:1px solid #eef0e8;border-radius:15px;padding:8px}}.sa-metrics{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}}.sa-metric{{background:#f7f7f1;border:1px solid #ebebe3;border-radius:13px;padding:13px;min-width:0}}.sa-metric span{{display:block;color:#7c877f;font-size:11px;font-weight:650}}.sa-metric b{{display:block;font-size:17px;margin-top:7px;overflow-wrap:anywhere;color:#34473a;letter-spacing:-.2px}}.sa-metric small,.sa-note{{display:block;color:#838b82;font-size:10px;margin-top:6px;line-height:1.65}}
         .sa-score{{background:radial-gradient(circle at 100% 0%,rgba(180,154,107,.12),transparent 40%),linear-gradient(135deg,#eaf0e5,#f8f8f1);border:1px solid #dfe6d9;border-radius:17px;padding:18px;margin-bottom:12px}}.sa-score strong{{font-size:28px;color:#426c4e;letter-spacing:-.7px}}.sa-score p{{font-size:11px;color:#778277;margin:7px 0 0;line-height:1.65}}.sa-factor{{padding:13px 0;border-bottom:1px solid #eeeee7}}.sa-factor:last-child{{border-bottom:0}}.sa-factor>div{{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#46564a}}.sa-factor strong{{color:#557b62}}.sa-factor small{{font-size:10px;color:#858d84}}.sa-factor>i{{display:block;background:#e9ece5;height:7px;border-radius:99px;margin-top:8px;overflow:hidden}}.sa-factor em{{display:block;background:linear-gradient(90deg,#9bb59a,#557b62);height:100%;border-radius:99px}}.sa-factor p{{font-size:11px;color:#7b857a;line-height:1.65;margin:7px 0 0}}
         .sa-news{{padding:14px 0;border-bottom:1px solid #edede6}}.sa-news:last-child{{border-bottom:0}}.sa-news b{{font-size:13px;line-height:1.7;color:#34473a}}.sa-news div{{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:9px;font-size:10px;color:#899087}}.sa-news a{{color:#557b62;text-decoration:none;font-weight:850;background:#edf2e9;border-radius:999px;padding:6px 10px;white-space:nowrap}}.sa-empty{{background:#f8f8f3;border:1px dashed #d9ded3;border-radius:13px;padding:14px;color:#7c877f;font-size:12px;line-height:1.7}}
@@ -43118,7 +43153,7 @@ def web_stock_analysis(uid):
         <div class="sa-grid">{card("我的持股",personal)}{card("五大因子評分",score_html)}</div>
         {card("近一年價格走勢",chart)}
         <div class="sa-grid">{card("基本面與估值",fundamentals+_quarterly_section_html(code))}{card("技術面與關鍵價位",technical_html)}</div>
-        <div class="sa-grid">{card("法人籌碼",_chip_tabs_html(chips, code))}{card("近期相關新聞",news_html)}</div>
+        <div class="sa-grid">{card("法人籌碼",_chip_tabs_html(chips, code))}<div class="sa-stack">{card("公司動態",_company_events_placeholder(code))}{card("近期相關新聞",news_html)}</div></div>
         {card("閱讀分析時要注意",'<ul><li>評分是篩選參考，不代表未來報酬或買賣保證。</li><li>行情、財報、法人資料更新時間可能不同，請以來源資料為準。</li><li>資料不足時會明確標示，不會自動補成看多或看空結論。</li></ul>')}
         <p class="sa-note">獨立個股研究頁。技術指標與區間價位依可用歷史收盤價計算，不構成投資建議。</p></div>"""
         return respond_page(f"{name} 個股分析", body, "portfolio")
@@ -50973,6 +51008,10 @@ def _market_monitor_tick():
         now = taiwan_now()
         _check_leaderboard_performance_refresh()
         _queue_industry_close_retry(now)
+        try:
+            _queue_company_events(now)
+        except Exception as exc:
+            print(f"公司動態排程暫緩：{type(exc).__name__}", flush=True)
         try:
             _queue_active_etf_market_sync(now)
             _queue_etf_research_bootstrap(now)
@@ -59371,6 +59410,185 @@ def web_stock_quarterly(uid):
     response.headers["Content-Type"] = "text/html; charset=utf-8"
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+def _company_events_placeholder(code):
+    import company_events
+    return company_events.placeholder(code)
+
+
+_COMPANY_EVENTS_CACHE = {}
+_COMPANY_EVENTS_LOCK = threading.Lock()
+_COMPANY_EVENTS_JOB = {"at": 0.0, "conf_at": 0.0, "running": False}
+
+
+def _company_cached(key, ttl, loader):
+    hit = _COMPANY_EVENTS_CACHE.get(key)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    try:
+        value = loader()
+    except Exception as exc:
+        print("⚠️ 公司動態 %s 讀取失敗：%s" % (key, type(exc).__name__), flush=True)
+        return hit[1] if hit else None
+    with _COMPANY_EVENTS_LOCK:
+        _COMPANY_EVENTS_CACHE[key] = (time.time(), value)
+        if len(_COMPANY_EVENTS_CACHE) > 200:
+            for old in sorted(_COMPANY_EVENTS_CACHE, key=lambda k: _COMPANY_EVENTS_CACHE[k][0])[:50]:
+                _COMPANY_EVENTS_CACHE.pop(old, None)
+    return value
+
+
+def _company_event_store():
+    import company_events
+    snap = _load_shared_data_snapshot(company_events.STORE_KEY, max_age_seconds=60 * 86400)
+    return (snap or {}).get("payload") or {}
+
+
+def _company_conferences(today):
+    import company_events
+    return _company_cached("conferences", 6 * 3600,
+                           lambda: company_events.fetch_conferences(requests, today)) or []
+
+
+@app.get("/web/api/company-events")
+@web_login_required
+def web_company_events(uid):
+    """個股分析「公司動態」卡：重大訊息、法說會、董監申報轉讓、庫藏股。"""
+    import company_events
+    code = normalize_code(request.args.get("code", ""))
+    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or ""):
+        return make_response('<p class="ce-empty">參數不正確。</p>', 400)
+    today = taiwan_today()
+    material = _company_cached("material:" + code, 6 * 3600,
+                               lambda: company_events.fetch_company_material(requests, code, today)) or []
+    if today.month == 1:
+        last_year = date(today.year - 1, 12, 31)
+        material = material + (_company_cached("material_prev:" + code, 24 * 3600,
+                               lambda: company_events.fetch_company_material(requests, code, last_year)) or [])
+    store_events = list((_company_event_store().get("events") or {}).values())
+    known = {e["id"] for e in material}
+    material += [e for e in store_events if e.get("code") == code and e.get("kind") in ("material", "buyback")
+                 and e["id"] not in known]
+    insiders = [e for e in store_events if e.get("kind") == "insider"]
+    body = company_events.render_card(code, material, _company_conferences(today), insiders, today)
+    response = make_response(body)
+    response.headers["Content-Type"] = "text/html; charset=utf-8"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _holding_event_users(codes):
+    """{代號: {使用者}}：持股或自選股含這些代號的人。"""
+    if not codes:
+        return {}
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT code, user_id FROM positions WHERE code = ANY(%s) AND shares > 0
+            UNION SELECT code, user_id FROM watchlists WHERE code = ANY(%s)
+        """, (list(codes), list(codes)))
+        rows = cur.fetchall()
+        conn.rollback()
+        cur.close()
+    finally:
+        release_db_connection(conn)
+    out = {}
+    for code, user in rows:
+        out.setdefault(str(code), set()).add(str(user))
+    return out
+
+
+_EV_KIND_PREF = {"material": "evMaterial", "buyback": "evMaterial", "conference": "evConference",
+                 "insider": "evInsider", "exdiv": "evExdiv"}
+
+
+def _push_holding_events(added):
+    """把新的持股事件推給有開對應開關的人；子公司例行取得／處分有價證券只列通知不推播。"""
+    import company_events
+    worth = [e for e in added if not (e.get("kind") == "material" and "代子公司" in (e.get("title") or "")
+                                      and "有價證券" in (e.get("title") or ""))]
+    if not worth:
+        return 0
+    users_by_code = _holding_event_users({e["code"] for e in worth})
+    per_user = {}
+    for ev in worth:
+        for user in users_by_code.get(ev["code"], ()):
+            per_user.setdefault(user, []).append(ev)
+    sent = 0
+    for user, events in per_user.items():
+        try:
+            if not _web_push_subscriptions(user) or is_user_quiet_hours(user):
+                continue
+            prefs = _web_push_event_prefs(user)
+            events = [e for e in events if prefs.get(_EV_KIND_PREF.get(e["kind"], "evMaterial"), True)]
+            if not events:
+                continue
+            url = "/web/notifications?kind=holding_events"
+            if len(events) > 3:
+                names = "、".join(dict.fromkeys(e.get("name") or e["code"] for e in events))
+                sent += send_web_push(user, f"持股事件 {len(events)} 則", names[:120], url, tag="holding-events")
+                continue
+            for ev in events:
+                title, body = company_events.push_text(ev)
+                sent += send_web_push(user, title, body, url, tag="ev-" + ev["id"])
+        except Exception as exc:
+            print("⚠️ 持股事件推播失敗：%s" % type(exc).__name__, flush=True)
+    return sent
+
+
+def _refresh_company_events(extra_events=None):
+    """收新的重大訊息／董監申報轉讓／法說會進事件庫，並推播新事件。第一次建庫只存不推。"""
+    import company_events
+    now = taiwan_now()
+    today = now.date()
+    events = list(extra_events or [])
+    if extra_events is None:
+        try:
+            events += company_events.fetch_daily(requests)
+        except Exception as exc:
+            print("⚠️ 每日重大訊息／申報轉讓抓取失敗：%s" % type(exc).__name__, flush=True)
+        if time.time() - _COMPANY_EVENTS_JOB["conf_at"] > 6 * 3600:
+            try:
+                conf = company_events.fetch_conferences(requests, today)
+                _COMPANY_EVENTS_CACHE["conferences"] = (time.time(), conf)
+                # 已經開過的法說會不當成新事件，只把還沒開的收進事件庫。
+                events += [e for e in conf if e["day"] >= today.isoformat()]
+                _COMPANY_EVENTS_JOB["conf_at"] = time.time()
+            except Exception as exc:
+                print("⚠️ 法說會一覽抓取失敗：%s" % type(exc).__name__, flush=True)
+    if not events:
+        return 0
+    store = _company_event_store()
+    first_build = not store.get("events")
+    store, added = company_events.merge(store, events, today, seen_at=now.isoformat(timespec="minutes"))
+    if not added:
+        return 0
+    _save_shared_data_snapshot(company_events.STORE_KEY, store, data_date=today,
+                               source_meta={"source": "MOPS/TWSE/TPEx 公司動態"})
+    if first_build:
+        print("✅ 公司動態事件庫建立：%s 筆（第一次不推播）" % len(added), flush=True)
+        return 0
+    return _push_holding_events(added)
+
+
+def _queue_company_events(now):
+    if not (7 <= now.hour < 23) or _COMPANY_EVENTS_JOB["running"]:
+        return
+    if time.time() - _COMPANY_EVENTS_JOB["at"] < 20 * 60:
+        return
+    _COMPANY_EVENTS_JOB.update(at=time.time(), running=True)
+
+    def run():
+        try:
+            _refresh_company_events()
+        except Exception as exc:
+            print("⚠️ 公司動態更新失敗：%s" % type(exc).__name__, flush=True)
+        finally:
+            _COMPANY_EVENTS_JOB["running"] = False
+
+    threading.Thread(target=run, name="company-events", daemon=True).start()
 
 
 @app.get("/web/hot-rank")
