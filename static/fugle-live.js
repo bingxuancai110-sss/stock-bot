@@ -516,6 +516,12 @@
     // read/migrate its saved key when background mode is enabled.
     start.disabled=true;keyInput.disabled=true;stopButton.disabled=true;
     changeButton.disabled=true;rememberInput.disabled=true;
+    // 金鑰已在伺服器設定，瀏覽器端輸入欄與按鈕不會被使用；直接收起，
+    // 避免看起來像「按鈕按不下去」。
+    ['label[for="ql-key"]','#ql-key','#ql-key-help','#ql-remember-status','label[for="ql-symbols"]','#ql-symbols','#ql-symbol-help','.ql-controls'].forEach(sel=>{const el=$(sel);if(el)el.style.setProperty('display','none','important');});
+    [rememberInput,followInput].forEach(el=>{const label=el&&el.closest('label');if(label)label.style.setProperty('display','none','important');});
+    const serverNote=document.createElement('p');serverNote.className='ql-server-note';serverNote.textContent='富果 API Key 已存在伺服器，不需要在這裡輸入，也不用按啟用。要更換金鑰，請到 Render 後台更新 FUGLE_BACKGROUND_API_KEY 後重新部署。';
+    const modeStatus=$('#ql-mode-status');if(modeStatus)modeStatus.after(serverNote);
     text(panelLabel,'富果行情 · 伺服器背景更新');
     text($('#ql-message'),'關閉 App 後仍由伺服器定時更新；本頁只讀取完成的行情。');
     let backgroundTimer=null,backgroundController=null;

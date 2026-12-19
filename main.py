@@ -29605,7 +29605,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/stock-compare.css?v=7">
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
-<script defer src="/static/ui-feedback.js?v=20261219-1"></script>
+<script defer src="/static/ui-feedback.js?v=20261219-2"></script>
 <script defer src="/static/app-experience.js?v=menu-1219"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=1">
 <script defer src="/static/page-skeleton.js?v=1"></script>
@@ -29634,7 +29634,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
-<script defer src="/static/fugle-live.js?v=20261218-1"></script>
+<script defer src="/static/fugle-live.js?v=20261219-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-17">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-7">
@@ -42162,6 +42162,7 @@ def web_settings(uid):
 .settings-theme-option-card>small{{display:block;margin-top:4px;color:var(--ink-soft);font-size:10px;line-height:1.5}}
 .settings-theme-save{{display:block;width:100%;margin-top:12px;padding:11px;border:0;border-radius:9px;background:var(--brass);color:#fff;font-weight:850;cursor:pointer}}
 @media(max-width:480px){{.settings-theme-grid{{grid-template-columns:1fr 1fr}}.sty-pv strong{{font-size:12px}}}}
+/* 帳號按鈕要有 class：風格層會把沒有 class 的連結改成強調色，深底按鈕的字就看不見。 */#app-page-content a.settings-account-btn{{display:block;text-align:center;text-decoration:none;padding:12px 14px;border-radius:8px;font-weight:800;margin-top:12px;border:1px solid transparent}}#app-page-content a.settings-account-btn.is-primary{{background:#245779;color:#fff!important;-webkit-text-fill-color:#fff}}#app-page-content a.settings-account-btn.is-secondary{{margin-top:10px;background:#eef5fa;background:color-mix(in srgb,currentColor 9%,transparent);border-color:#c9dceb;border-color:color-mix(in srgb,currentColor 28%,transparent);color:#245779!important;-webkit-text-fill-color:#245779}}#app-page-content a.settings-account-btn.is-danger{{background:#fff5f4;background:color-mix(in srgb,currentColor 8%,transparent);border-color:#e7c4c0;border-color:color-mix(in srgb,currentColor 28%,transparent);color:#a33b32!important;-webkit-text-fill-color:#a33b32}}
 </style>
 <div class="settings-page">
   {f'<div class="msg">{html.escape(msg)}</div>' if msg else ''}
@@ -42179,14 +42180,14 @@ def web_settings(uid):
     <div class="settings-panel-kicker">帳號與跨裝置同步</div>
     <h2>帳號登入方式</h2>
     <p>登入是進入已存在的台股 BOT 帳號；綁定則是把 Google 登入方式連到目前帳號。兩者不同，請依需求選擇，系統不會自動合併帳號。</p>
-    <a href="/auth/google?mode=login" style="display:block;text-align:center;text-decoration:none;padding:12px 14px;border-radius:8px;background:#245779;color:#fff;font-weight:800;margin-top:12px">使用 Google 登入既有帳號</a>
-    <a href="{html.escape(google_bind_href, quote=True)}" style="display:block;text-align:center;text-decoration:none;padding:12px 14px;border-radius:8px;background:#eef5fa;border:1px solid #c9dceb;color:#245779;font-weight:800;margin-top:10px">綁定 Google 到目前帳號</a>
+    <a class="settings-account-btn is-primary" href="/auth/google?mode=login">使用 Google 登入既有帳號</a>
+    <a class="settings-account-btn is-secondary" href="{html.escape(google_bind_href, quote=True)}">綁定 Google 到目前帳號</a>
   </section>
   <section class="settings-panel settings-logout-panel">
     <div class="settings-panel-kicker">帳號安全</div>
     <h2>登出／切換帳號</h2>
     <p>只會登出這個瀏覽器，不會刪除台股 BOT 帳號、持股、交易紀錄、自選股或設定。要回到原帳號時，請使用原本綁定的 Google 帳號登入。</p>
-    <a href="/auth/logout" style="display:block;text-align:center;text-decoration:none;padding:12px 14px;border-radius:8px;background:#fff5f4;border:1px solid #e7c4c0;color:#a33b32;font-weight:800;margin-top:12px">登出目前帳號</a>
+    <a class="settings-account-btn is-danger" href="/auth/logout">登出目前帳號</a>
   </section>
   <section class="settings-panel">
     <div class="settings-panel-kicker">LINE 通知</div>
