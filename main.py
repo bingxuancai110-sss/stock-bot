@@ -43117,7 +43117,7 @@ def web_stock_analysis(uid):
         <div class="sa-source">資料來源：{html.escape(source)} · 資料時間：{html.escape(update_at)} · 缺值不以推測補上</div></section>
         <div class="sa-grid">{card("我的持股",personal)}{card("五大因子評分",score_html)}</div>
         {card("近一年價格走勢",chart)}
-        <div class="sa-grid">{card("基本面與估值",fundamentals)}{card("技術面與關鍵價位",technical_html)}</div>
+        <div class="sa-grid">{card("基本面與估值",fundamentals+_quarterly_section_html(code))}{card("技術面與關鍵價位",technical_html)}</div>
         <div class="sa-grid">{card("法人籌碼",_chip_tabs_html(chips, code))}{card("近期相關新聞",news_html)}</div>
         {card("閱讀分析時要注意",'<ul><li>評分是篩選參考，不代表未來報酬或買賣保證。</li><li>行情、財報、法人資料更新時間可能不同，請以來源資料為準。</li><li>資料不足時會明確標示，不會自動補成看多或看空結論。</li></ul>')}
         <p class="sa-note">獨立個股研究頁。技術指標與區間價位依可用歷史收盤價計算，不構成投資建議。</p></div>"""
@@ -59322,6 +59322,51 @@ def web_stock_chips(uid):
     except Exception as exc:
         print("⚠️ 籌碼小分頁 %s %s 失敗：%s" % (part, code, type(exc).__name__), flush=True)
         body = '<p class="ck-empty">資料暫時讀不到，稍後再試。</p>'
+    response = make_response(body)
+    response.headers["Content-Type"] = "text/html; charset=utf-8"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _quarterly_section_html(code):
+    import quarterly_financials
+    return quarterly_financials.section(code)
+
+
+_FIN_STORE = None
+_FIN_STORE_LOCK = threading.Lock()
+
+
+def _financial_store():
+    global _FIN_STORE
+    import quarterly_financials
+    with _FIN_STORE_LOCK:
+        if _FIN_STORE is None:
+            def load_many(keys):
+                found = _load_shared_data_snapshots_bulk(keys, max_age_seconds=3 * 365 * 86400) or {}
+                return {k: (v or {}).get("payload") for k, v in found.items() if v}
+
+            def save(key, payload, day):
+                _save_shared_data_snapshot(key, payload, data_date=day,
+                                           source_meta={"source": "MOPS t163sb04 綜合損益表", "key": key})
+
+            _FIN_STORE = quarterly_financials.FinancialStore(requests, load_many, save, taiwan_today)
+        return _FIN_STORE
+
+
+@app.get("/web/api/stock-quarterly")
+@web_login_required
+def web_stock_quarterly(uid):
+    """個股分析「基本面與估值」卡的季報 EPS 與三率（公開資訊觀測站）。"""
+    import quarterly_financials
+    code = normalize_code(request.args.get("code", ""))
+    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or ""):
+        return make_response('<p class="qf-empty">參數不正確。</p>', 400)
+    try:
+        body = quarterly_financials.render(_financial_store().quarters(code))
+    except Exception as exc:
+        print("⚠️ 季報 %s 失敗：%s" % (code, type(exc).__name__), flush=True)
+        body = '<p class="qf-empty">資料暫時讀不到，稍後再試。</p>'
     response = make_response(body)
     response.headers["Content-Type"] = "text/html; charset=utf-8"
     response.headers["Cache-Control"] = "private, no-store"
