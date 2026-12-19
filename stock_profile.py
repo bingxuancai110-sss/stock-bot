@@ -206,22 +206,33 @@ def _tag(text, tone=""):
     return f'<em class="spx-tag {tone}">{html.escape(text)}</em>'
 
 
-def render_tech(t):
+def _tg(tid, name, value_html, tag_html, plain):
+    """一顆可以點的指標：點了就把對應圖層畫到 K 線上。"""
+    return (f'<label class="spk-tg" for="spk-{tid}"><span class="spk-n">{html.escape(name)}</span>'
+            f'<b class="spk-v">{value_html}</b>{tag_html}'
+            f'<small class="spk-p">{html.escape(plain)}</small><em class="spk-hint"></em></label>')
+
+
+def _group(title, body):
+    """K 線下方一排小按鈕（只放名稱）；詳細說明卡另外放在說明區。"""
+    import re
+    pills = "".join(f'<label class="spk-pill" for="{tid}">{name}</label>'
+                    for tid, name in re.findall(r'<label class="spk-tg" for="([^"]+)"><span class="spk-n">([^<]+)</span>', body))
+    return f'<div class="spk-g"><span class="spk-gh">{html.escape(title)}</span>{pills}</div>'
+
+
+def render_tech(t, k=None):
     if not t:
         return '<p class="spx-empty">日線資料不足，暫時無法計算技術指標。</p>'
     last, mas = t["last"], t["mas"]
-    ma_cells = "".join(
-        _cell(f"MA{n}", f'<b class="{"spx-up" if mas[n] and last > mas[n] else "spx-down" if mas[n] else ""}">{_num(mas[n])}</b>',
-              "站上" if mas[n] and last > mas[n] else "跌破" if mas[n] else "資料不足")
-        for n in (5, 20, 60, 120, 240))
     rsi_v = t["rsi"]
     rsi_tag = (_tag("過熱", "u") if rsi_v is not None and rsi_v >= 70 else
                _tag("超賣", "d") if rsi_v is not None and rsi_v <= 30 else _tag("中性"))
-    k, d = t["k"], t["d"]
+    k_v, d_v = t["k"], t["d"]
     kd_tag = _tag("—")
-    if k is not None:
-        kd_tag = (_tag("高檔", "u") if k >= 80 else _tag("低檔", "d") if k <= 20 else
-                  _tag("K>D 偏多", "u") if k > d else _tag("K<D 偏空", "d"))
+    if k_v is not None:
+        kd_tag = (_tag("高檔", "u") if k_v >= 80 else _tag("低檔", "d") if k_v <= 20 else
+                  _tag("K>D 偏多", "u") if k_v > d_v else _tag("K<D 偏空", "d"))
     m = t["macd"]
     macd_tag = _tag("—")
     if m:
@@ -235,21 +246,561 @@ def render_tech(t):
     align = t["align"] or "資料不足"
     align_tone = "u" if align == "多頭排列" else "d" if align == "空頭排列" else ""
     vr = t["vol_ratio"]
+    ma_plain = {5: "約一週的平均成本，最敏感", 20: "約一個月（月線），短線多空分界",
+                60: "約一季（季線），中期趨勢", 120: "約半年（半年線）", 240: "約一年（年線），長期趨勢"}
+    ma_rows = "".join(
+        _tg(f"ma{n}", f"MA{n}", _num(mas[n]),
+            _tag("站上", "u") if mas[n] and last > mas[n] else _tag("跌破", "d") if mas[n] else _tag("資料不足"),
+            ma_plain[n]) for n in (5, 20, 60, 120, 240))
+    res = sup = None
+    marks = {}
+    if k:
+        res, sup, marks = k["res"], k["sup"], k["marks"]
+
+    def dist(val):
+        if val is None or not last:
+            return _tag("—")
+        pct = (val / last - 1) * 100
+        return _tag(f"距現價 {pct:+.1f}%", "u" if pct > 0 else "d" if pct < 0 else "")
+    level_rows = (
+        _tg("res", "壓力", _num(res), dist(res), "近 20 日最高價，漲到這附近常有人賣，不容易過")
+        + _tg("sup", "支撐", _num(sup), dist(sup), "近 20 日最低價，跌到這附近常有人買，跌破要小心")
+        + _tg("h52", "52 週高", _num(t["hi52"]), dist(t["hi52"]), "一年來最高價，突破代表創新高")
+        + _tg("l52", "52 週低", _num(t["lo52"]), dist(t["lo52"]), "一年來最低價")
+        + _tg("boll", "布林通道", f'{_num(b["low"] if b else None)} ~ {_num(b["up"] if b else None)}', boll_tag,
+              "股價大多在上下軌之間跑；碰上軌偏熱、碰下軌偏冷，通道變窄常是大行情前兆"))
+
+    def recent(key, up_word, down_word):
+        items = marks.get(key) or []
+        if not items:
+            return "近 90 日沒有", _tag("無")
+        j, d = items[-1][0], items[-1][-1] if key != "spike" else 1
+        ago = (len(k["c"]) - 1 - j) if k else 0
+        when = "今天" if ago == 0 else f"{ago} 個交易日前"
+        word = up_word if d > 0 else down_word
+        return f"{len(items)} 次", _tag(f"最近：{when}{word}", "u" if d > 0 else "d")
+    cross_v, cross_t = recent("cross", "金叉", "死叉")
+    kdx_v, kdx_t = recent("kdx", "向上交叉", "向下交叉")
+    brk_v, brk_t = recent("brk", "突破", "跌破")
+    gaps = marks.get("gap") or []
+    open_gaps = [g for g in gaps if g[3] is None]
+    gap_t = _tag(f"{len(open_gaps)} 個還沒補", "u" if open_gaps else "") if gaps else _tag("無")
+    spikes = marks.get("spike") or []
+    spike_t = _tag(f"最近 {spikes[-1][1]:.1f} 倍均量", "u") if spikes else _tag("無")
+    signal_rows = (
+        _tg("cross", "均線交叉", cross_v, cross_t, "5 日線往上穿過 20 日線叫「金叉」偏多；往下穿叫「死叉」偏空")
+        + _tg("kdx", "KD 交叉", kdx_v, kdx_t, "K 線往上穿過 D 線代表短線轉強，往下穿代表轉弱")
+        + _tg("brk", "突破／跌破", brk_v, brk_t, "收盤站上前 20 日最高叫突破、跌破前 20 日最低叫跌破")
+        + _tg("gap", "跳空缺口", f"{len(gaps)} 個", gap_t, "今天最低價比昨天最高價還高（或反過來）留下的空白，常被回補")
+        + _tg("spike", "爆量", f"{len(spikes)} 次", spike_t, "成交量超過 20 日均量 2 倍，代表有大資金進出"))
+    sub_rows = (
+        _tg("vma", "量能", "—" if vr is None else f"{vr:.2f} 倍", _tag("比 20 日均量"), "今天量比平常大還是小；價漲量增較健康")
+        + _tg("rsi", "RSI 14", _num(rsi_v, 1), rsi_tag, "0～100，70 以上買太多偏熱、30 以下賣太多偏冷")
+        + _tg("kd", "KD 9", f"{_num(k_v, 1)} / {_num(d_v, 1)}", kd_tag, "看短線強弱，80 以上高檔、20 以下低檔")
+        + _tg("macd", "MACD", f'{_num(m["dif"] if m else None)} / {_num(m["signal"] if m else None)}', macd_tag,
+              "看中期動能，柱子由綠翻紅代表轉強，由紅翻綠代表轉弱")
+        + _tg("bias", "乖離率", "—" if not mas[20] else f"{(last / mas[20] - 1) * 100:+.1f}%",
+              _tag("離 20 日線"), "股價離月線太遠，通常會被拉回來"))
+    pats = marks.get("pat") or []
+    pat_rows = _tg("pall", "全部型態", f"{len(pats)} 個", _tag("近 90 日"), "一次把下面所有型態都標到 K 線上")
+    for pid, pname, plain in PATTERNS:
+        found = [x for x in pats if x[1] == pid]
+        if found:
+            j, _, d, label = found[-1]
+            ago = len(k["c"]) - 1 - j
+            tag = _tag(f"最近：{'今天' if ago == 0 else f'{ago} 天前'}{label}", "u" if d > 0 else "d")
+        else:
+            tag = _tag("近 90 日沒出現")
+        pat_rows += _tg("pt" + pid, pname, f"{len(found)} 次", tag, plain)
+    chart = render_kline(k) if k else ""
     return (
+        f'<div class="spk">{kline_inputs()}'
         f'<div class="spx-sum">{_tag(align, align_tone)}{rsi_tag if rsi_v is not None else ""}{macd_tag if m else ""}</div>'
-        f'<div class="spx-grid5">{ma_cells}</div>'
-        '<div class="spx-ind">'
-        f'<div><span>RSI 14</span><b>{_num(rsi_v, 1)}</b>{rsi_tag}</div>'
-        f'<div><span>KD 9</span><b>{_num(k, 1)} / {_num(d, 1)}</b>{kd_tag}</div>'
-        f'<div><span>MACD</span><b>{_num(m["dif"] if m else None)} / {_num(m["signal"] if m else None)}</b>{macd_tag}</div>'
-        f'<div><span>布林 20</span><b>{_num(b["low"] if b else None)} ~ {_num(b["up"] if b else None)}</b>{boll_tag}</div>'
-        f'<div><span>量能</span><b>{"—" if vr is None else f"{vr:.2f} 倍"}</b>{_tag("比 20 日均量")}</div>'
-        '</div>'
-        f'<div class="spx-range"><div class="spx-range-h"><span>52 週高低</span>'
+        + chart +
+        '<p class="spk-tip">點下面的按鈕，就會畫在 K 線上並出現白話說明；再點一次收起來。</p>'
+        '<div class="spk-pills">'
+        + _group("均線", ma_rows) + _group("價位", level_rows)
+        + _group("K線型態", pat_rows)
+        + _group("訊號", signal_rows) + _group("副圖", sub_rows)
+        + '</div>'
+        '<input type="checkbox" class="spk-ck" id="spk-all" aria-label="顯示全部說明">'
+        '<div class="spk-ex">' + ma_rows + level_rows + pat_rows + signal_rows + sub_rows + '</div>'
+        '<label class="spk-allbtn" for="spk-all"></label>'
+        + '<div class="spx-range"><div class="spx-range-h"><span>52 週高低位置</span>'
         f'<small>低 {_num(t["lo52"])}・高 {_num(t["hi52"])}</small></div>'
         f'<div class="spx-scale"><i style="left:{t["pos52"]:.1f}%"></i></div></div>'
         '<p class="spx-note">指標依日線計算：RSI(14)、KD(9,3,3)、MACD(12,26,9)、布林(20,2σ)。'
-        '指標只描述過去價格，不是買賣訊號。</p>')
+        '指標只描述過去價格，不是買賣訊號。</p></div>')
+
+
+# ───────────── K 線（指標點了才畫） ─────────────
+
+def _ohlc(stock):
+    """對齊的 (dates, opens, highs, lows, closes, vols)；沒有開盤價就用前一天收盤。"""
+    closes = _clean(stock.get("closes"))
+    n = len(closes)
+
+    def fit(key, numeric=True):
+        raw = list(stock.get(key) or [])[-n:]
+        raw = ([None] * (n - len(raw))) + raw
+        return _clean(raw) if numeric else raw
+    dates = [str(d) for d in fit("close_dates", False)]
+    opens, highs, lows, vols = fit("opens"), fit("highs"), fit("lows"), fit("volumes", False)
+    rows, prev = [], None
+    for d, o, h, l, c, v in zip(dates, opens, highs, lows, closes, vols):
+        if not c:
+            continue
+        o = o or prev or c
+        h = max(x for x in (h, o, c) if x)
+        l = min(x for x in (l, o, c) if x)
+        rows.append((d if d != "None" else "", o, h, l, c, v if isinstance(v, (int, float)) and v > 0 else None))
+        prev = c
+    return [list(col) for col in zip(*rows)] if rows else [[], [], [], [], [], []]
+
+
+def _ma_series(values, n):
+    out, total = [None] * len(values), 0.0
+    for i, v in enumerate(values):
+        total += v
+        if i >= n:
+            total -= values[i - n]
+        if i >= n - 1:
+            out[i] = total / n
+    return out
+
+
+def _boll_series(closes, n=20):
+    up, mid, low = [None] * len(closes), [None] * len(closes), [None] * len(closes)
+    for i in range(n - 1, len(closes)):
+        sample = closes[i - n + 1:i + 1]
+        m = sum(sample) / n
+        sd = pstdev(sample)
+        up[i], mid[i], low[i] = m + 2 * sd, m, m - 2 * sd
+    return up, mid, low
+
+
+def _rsi_series(closes, n=14):
+    out = [None] * len(closes)
+    if len(closes) <= n:
+        return out
+    g = sum(max(0, b - a) for a, b in zip(closes[:n], closes[1:n + 1])) / n
+    l = sum(max(0, a - b) for a, b in zip(closes[:n], closes[1:n + 1])) / n
+    out[n] = 100.0 if l == 0 else 100 - 100 / (1 + g / l)
+    for i in range(n + 1, len(closes)):
+        a, b = closes[i - 1], closes[i]
+        g = (g * (n - 1) + max(0, b - a)) / n
+        l = (l * (n - 1) + max(0, a - b)) / n
+        out[i] = 100.0 if l == 0 else 100 - 100 / (1 + g / l)
+    return out
+
+
+def _kd_series(closes, highs, lows, n=9):
+    ks, ds = [None] * len(closes), [None] * len(closes)
+    k = d = 50.0
+    for i in range(n - 1, len(closes)):
+        hi, lo = max(highs[i - n + 1:i + 1]), min(lows[i - n + 1:i + 1])
+        rsv = (closes[i] - lo) / (hi - lo) * 100 if hi > lo else 50
+        k = k * 2 / 3 + rsv / 3
+        d = d * 2 / 3 + k / 3
+        ks[i], ds[i] = k, d
+    return ks, ds
+
+
+def _macd_series(closes):
+    n = len(closes)
+    if n < 35:
+        return [None] * n, [None] * n, [None] * n
+    e12, e26 = _ema(closes, 12), _ema(closes, 26)
+    dif = [a - b if a is not None and b is not None else None for a, b in zip(e12, e26)]
+    start = next(i for i, v in enumerate(dif) if v is not None)
+    sig_part = _ema(dif[start:], 9)
+    sig = [None] * start + sig_part
+    hist = [a - b if a is not None and b is not None else None for a, b in zip(dif, sig)]
+    return dif, sig, hist
+
+
+# K 線型態：(id, 名稱, 方向說明, 白話)
+PATTERNS = [
+    ("isl", "島狀反轉", "跳空上去又跳空下來（或反過來），中間幾根 K 棒像孤島。頂部出現偏空、底部出現偏多，是很強的轉折訊號"),
+    ("star", "流星（射擊之星）", "漲了一段後出現長上影線、小實體，代表衝高被賣回來，偏空"),
+    ("inv", "倒狀錘子", "跌了一段後出現長上影線、小實體，代表有人試著往上買，可能止跌"),
+    ("ham", "錘子", "跌了一段後出現長下影線、小實體，代表殺低有人接，偏多"),
+    ("hang", "吊人", "漲了一段後出現長下影線、小實體，看起來像錘子但出現在高檔，要小心"),
+    ("eng", "吞噬", "今天的實體把昨天整根包住：紅包黑叫多頭吞噬偏多，黑包紅叫空頭吞噬偏空"),
+    ("mstar", "晨星／夜星", "三根組合：長黑＋小實體＋長紅叫晨星（底部轉多）；長紅＋小實體＋長黑叫夜星（頭部轉空）"),
+    ("doji", "十字星", "開盤收盤幾乎一樣，多空拉鋸；出現在一段漲勢或跌勢後，常是變盤前兆"),
+    ("three", "紅三兵／黑三鴉", "連三根收高的紅 K 叫紅三兵（偏多）；連三根收低的黑 K 叫黑三鴉（偏空）"),
+]
+
+
+def detect_patterns(o, h, l, c, start=0):
+    """回傳 [(index, pattern_id, 方向 1/-1, 標籤)]，index 為原始序列位置。"""
+    out = []
+    n = len(c)
+    bodies = [abs(c[i] - o[i]) for i in range(n)]
+
+    def trend(i):
+        if i < 6:
+            return 0
+        if c[i - 1] > c[i - 6] * 1.03:
+            return 1
+        if c[i - 1] < c[i - 6] * 0.97:
+            return -1
+        return 0
+
+    def avg_body(i):
+        seg = bodies[max(0, i - 10):i] or [bodies[i]]
+        return sum(seg) / len(seg) or 1e-9
+    for i in range(max(1, start), n):
+        rng = h[i] - l[i]
+        if rng <= 0:
+            continue
+        body = bodies[i]
+        upper = h[i] - max(o[i], c[i])
+        lower = min(o[i], c[i]) - l[i]
+        tr = trend(i)
+        small = body <= rng * 0.35
+        if small and upper >= max(body, rng * 0.02) * 2 and lower <= rng * 0.15:
+            if tr > 0:
+                out.append((i, "star", -1, "流星"))
+            elif tr < 0:
+                out.append((i, "inv", 1, "倒錘"))
+        elif small and lower >= max(body, rng * 0.02) * 2 and upper <= rng * 0.15:
+            if tr < 0:
+                out.append((i, "ham", 1, "錘子"))
+            elif tr > 0:
+                out.append((i, "hang", -1, "吊人"))
+        elif body <= rng * 0.08 and rng >= c[i] * 0.012 and tr != 0:
+            out.append((i, "doji", -tr, "十字星"))
+        pb = bodies[i - 1]
+        if pb > 0 and body > pb and body >= avg_body(i) * 0.8:
+            if c[i - 1] < o[i - 1] and c[i] > o[i] and o[i] <= c[i - 1] and c[i] >= o[i - 1] and tr <= 0:
+                out.append((i, "eng", 1, "多頭吞噬"))
+            elif c[i - 1] > o[i - 1] and c[i] < o[i] and o[i] >= c[i - 1] and c[i] <= o[i - 1] and tr >= 0:
+                out.append((i, "eng", -1, "空頭吞噬"))
+        if i >= 2:
+            a, b = i - 2, i - 1
+            big = avg_body(a) * 1.1
+            if (c[a] < o[a] and bodies[a] >= big and bodies[b] <= bodies[a] * 0.4 and max(o[b], c[b]) <= c[a] * 1.003
+                    and c[i] > o[i] and c[i] >= (o[a] + c[a]) / 2):
+                out.append((i, "mstar", 1, "晨星"))
+            elif (c[a] > o[a] and bodies[a] >= big and bodies[b] <= bodies[a] * 0.4 and min(o[b], c[b]) >= c[a] * 0.997
+                    and c[i] < o[i] and c[i] <= (o[a] + c[a]) / 2):
+                out.append((i, "mstar", -1, "夜星"))
+            seq = (a, b, i)
+            if all(c[x] > o[x] and bodies[x] >= avg_body(x) * 0.6 for x in seq) and c[a] < c[b] < c[i] \
+                    and o[b] >= o[a] and o[i] >= o[b] and (not out or out[-1][1] != "three" or out[-1][0] < i - 2):
+                if not any(e[1] == "three" and e[0] == i - 1 for e in out):
+                    out.append((i, "three", 1, "紅三兵"))
+            elif all(c[x] < o[x] and bodies[x] >= avg_body(x) * 0.6 for x in seq) and c[a] > c[b] > c[i] \
+                    and o[b] <= o[a] and o[i] <= o[b]:
+                if not any(e[1] == "three" and e[0] == i - 1 for e in out):
+                    out.append((i, "three", -1, "黑三鴉"))
+        # 島狀反轉：i 為第二個缺口那天
+        for gap_at in range(max(1, i - 10), i):
+            gap_min = c[i] * 0.004
+            if l[gap_at] > h[gap_at - 1] + gap_min and h[i] < l[i - 1] - gap_min:
+                island_low = min(l[gap_at:i])
+                if island_low > max(h[gap_at - 1], h[i]):
+                    out.append((i, "isl", -1, "頂部島狀反轉"))
+                    break
+            if h[gap_at] < l[gap_at - 1] - gap_min and l[i] > h[i - 1] + gap_min:
+                island_high = max(h[gap_at:i])
+                if island_high < min(l[gap_at - 1], l[i]):
+                    out.append((i, "isl", 1, "底部島狀反轉"))
+                    break
+    return out
+
+
+_KN = 90  # K 線顯示的交易日數
+
+
+def kline_data(stock):
+    dates, o, h, l, c, v = _ohlc(stock)
+    if len(c) < 5:
+        return None
+    s = max(0, len(c) - _KN)
+    full = {"ma": {n: _ma_series(c, n) for n in (5, 20, 60, 120, 240)}, "boll": _boll_series(c),
+            "rsi": _rsi_series(c), "kd": _kd_series(c, h, l), "macd": _macd_series(c),
+            "vma": _ma_series([x or 0 for x in v], 20) if any(v) else [None] * len(c)}
+    cut = lambda arr: arr[s:]
+    look = min(20, len(c))
+    m5, m20 = full["ma"][5], full["ma"][20]
+    kk, dd = full["kd"]
+    vma = full["vma"]
+    marks = {"cross": [], "gap": [], "spike": [], "brk": [], "kdx": []}
+    for i in range(max(1, s), len(c)):
+        j = i - s
+        if m5[i] is not None and m20[i] is not None and m5[i - 1] is not None and m20[i - 1] is not None:
+            if m5[i - 1] <= m20[i - 1] and m5[i] > m20[i]:
+                marks["cross"].append((j, 1))
+            elif m5[i - 1] >= m20[i - 1] and m5[i] < m20[i]:
+                marks["cross"].append((j, -1))
+        if kk[i] is not None and kk[i - 1] is not None and dd[i - 1] is not None:
+            if kk[i - 1] <= dd[i - 1] and kk[i] > dd[i]:
+                marks["kdx"].append((j, 1))
+            elif kk[i - 1] >= dd[i - 1] and kk[i] < dd[i]:
+                marks["kdx"].append((j, -1))
+        if l[i] > h[i - 1]:
+            fill = next((t - s for t in range(i + 1, len(c)) if l[t] <= h[i - 1]), None)
+            marks["gap"].append((j, h[i - 1], l[i], fill, 1))
+        elif h[i] < l[i - 1]:
+            fill = next((t - s for t in range(i + 1, len(c)) if h[t] >= l[i - 1]), None)
+            marks["gap"].append((j, h[i], l[i - 1], fill, -1))
+        if v[i] and vma[i - 1] and v[i] >= vma[i - 1] * 2:
+            marks["spike"].append((j, v[i] / vma[i - 1]))
+        if i >= 21:
+            was_up = c[i - 1] > max(h[i - 21:i - 1])
+            was_down = c[i - 1] < min(l[i - 21:i - 1])
+            if c[i] > max(h[i - 20:i]) and not was_up:
+                marks["brk"].append((j, 1))
+            elif c[i] < min(l[i - 20:i]) and not was_down:
+                marks["brk"].append((j, -1))
+    marks["pat"] = [(i - s, pid, d, name) for i, pid, d, name in detect_patterns(o, h, l, c, max(1, s))]
+    bias = [(cv / mv - 1) * 100 if mv else None for cv, mv in zip(c, m20)]
+    return {"marks": marks, "bias": cut(bias),
+        "dates": cut(dates), "o": cut(o), "h": cut(h), "l": cut(l), "c": cut(c), "v": cut(v),
+        "ma": {n: cut(arr) for n, arr in full["ma"].items()},
+        "boll": tuple(cut(a) for a in full["boll"]), "rsi": cut(full["rsi"]),
+        "kd": tuple(cut(a) for a in full["kd"]), "macd": tuple(cut(a) for a in full["macd"]),
+        "vma": cut(full["vma"]),
+        "res": max(h[-look:]), "sup": min(l[-look:]),
+        "hi52": max(h[-240:]), "lo52": min(l[-240:]),
+    }
+
+
+def _poly(xs, vals, y, cls):
+    pts, segs = [], []
+    for x, val in zip(xs, vals):
+        if val is None:
+            if len(pts) > 1:
+                segs.append(pts)
+            pts = []
+            continue
+        pts.append(f"{x:.1f},{y(val):.1f}")
+    if len(pts) > 1:
+        segs.append(pts)
+    return "".join(f'<polyline class="{cls}" points="{" ".join(p)}"/>' for p in segs)
+
+
+def _fp(v):
+    return f"{v:,.0f}" if v >= 1000 else f"{v:,.1f}" if v >= 100 else f"{v:,.2f}"
+
+
+# (id, 名稱, 顏色 class)
+_MA_COLORS = {5: "m5", 20: "m20", 60: "m60", 120: "m120", 240: "m240"}
+
+
+def render_kline(k):
+    if not k:
+        return '<p class="spx-empty">日線資料不足，暫時畫不出 K 線。</p>'
+    n = len(k["c"])
+    W, L, R = 372, 4, 56
+    PT, PB = 8, 158          # 價格區
+    VT, VB = 166, 204        # 成交量區
+    pw = W - L - R
+    cw = pw / n
+    xs = [L + cw * (i + .5) for i in range(n)]
+    lo = min(k["l"])
+    hi = max(k["h"])
+    # 布林與 20/60 日線也納入範圍，打開時才不會跑出框；更遠的線用夾邊標示。
+    for arr in (k["boll"][0], k["boll"][2], k["ma"][20], k["ma"][60]):
+        vals = [x for x in arr if x is not None]
+        if vals:
+            lo, hi = min(lo, min(vals)), max(hi, max(vals))
+    pad = (hi - lo) * .12 or hi * .01 or 1
+    lo, hi = lo - pad, hi + pad
+    y = lambda val: PT + (hi - val) / (hi - lo) * (PB - PT)
+    parts = [f'<defs><clipPath id="spk-clip"><rect x="{L}" y="{PT}" width="{pw}" height="{PB - PT}"/></clipPath></defs>']
+    # 價格格線
+    for f in (0, .25, .5, .75, 1):
+        val = hi - f * (hi - lo)
+        yy = PT + f * (PB - PT)
+        parts.append(f'<line class="g" x1="{L}" x2="{W - R}" y1="{yy:.1f}" y2="{yy:.1f}"/>'
+                     f'<text class="ax" x="{W - R + 3}" y="{yy + 3:.1f}">{_fp(val)}</text>')
+    # 日期
+    for i in (0, n // 2, n - 1):
+        d = k["dates"][i] or ""
+        label = d[5:].replace("-", "/") if len(d) >= 10 else d
+        anchor = "start" if i == 0 else "end" if i == n - 1 else "middle"
+        parts.append(f'<text class="ax" x="{xs[i]:.1f}" y="{VB + 12}" text-anchor="{anchor}">{html.escape(label)}</text>')
+    # 布林（放在 K 棒底下）
+    up_b, mid_b, low_b = k["boll"]
+    band_pts = [(x, u, lw) for x, u, lw in zip(xs, up_b, low_b) if u is not None]
+    boll = ""
+    if band_pts:
+        poly = " ".join(f"{x:.1f},{y(u):.1f}" for x, u, _ in band_pts) + " " + \
+               " ".join(f"{x:.1f},{y(lw):.1f}" for x, _, lw in reversed(band_pts))
+        boll = (f'<polygon class="bb-f" points="{poly}"/>' + _poly(xs, up_b, y, "bb") +
+                _poly(xs, low_b, y, "bb") + _poly(xs, mid_b, y, "bb-m"))
+        last_u, last_l = up_b[-1], low_b[-1]
+        if last_u is not None:
+            boll += (f'<text class="tag bb-t" x="{W - R + 3}" y="{y(last_u) - 2:.1f}">上軌 {_fp(last_u)}</text>'
+                     f'<text class="tag bb-t" x="{W - R + 3}" y="{y(last_l) + 9:.1f}">下軌 {_fp(last_l)}</text>')
+            pos = (k["c"][-1] - last_l) / (last_u - last_l) * 100 if last_u > last_l else 50
+            boll += (f'<circle class="bb-dot" cx="{xs[-1]:.1f}" cy="{y(k["c"][-1]):.1f}" r="4"/>'
+                     f'<text class="tag bb-t" x="{xs[-1] - 6:.1f}" y="{PT + 10}" text-anchor="end">位置 {pos:.0f}%（0＝下軌、100＝上軌）</text>')
+    boll_tags = ""
+    if band_pts and up_b[-1] is not None:
+        boll_tags, boll = boll[boll.index('<text'):], boll[:boll.index('<text')]
+    parts.append(f'<g class="ov o-boll"><g clip-path="url(#spk-clip)">{boll}</g>{boll_tags}</g>')
+    # K 棒
+    bw = max(1.2, cw * .64)
+    candles = []
+    for x, o_, h_, l_, c_ in zip(xs, k["o"], k["h"], k["l"], k["c"]):
+        cls = "cu" if c_ >= o_ else "cd"
+        top, bot = y(max(o_, c_)), y(min(o_, c_))
+        candles.append(f'<g class="{cls}"><line x1="{x:.1f}" x2="{x:.1f}" y1="{y(h_):.1f}" y2="{y(l_):.1f}"/>'
+                       f'<rect x="{x - bw / 2:.1f}" y="{top:.1f}" width="{bw:.1f}" height="{max(.8, bot - top):.1f}"/></g>')
+    parts.append(f'<g class="candles">{"".join(candles)}</g>')
+    # 均線
+    for p, arr in k["ma"].items():
+        last = next((v for v in reversed(arr) if v is not None), None)
+        tag = ""
+        if last is not None:
+            ty = min(max(y(last), PT + 6), PB - 2)
+            tag = f'<text class="tag {_MA_COLORS[p]}" x="{W - R + 3}" y="{ty + 3:.1f}">MA{p} {_fp(last)}</text>'
+        parts.append(f'<g class="ov o-ma{p}"><g clip-path="url(#spk-clip)">{_poly(xs, arr, y, "ml " + _MA_COLORS[p])}</g>{tag}</g>')
+
+    # 水平關鍵價（超出畫面就貼邊並標箭頭）
+    def hline(cls, label, val):
+        yy = y(val)
+        arrow = ""
+        if yy < PT:
+            yy, arrow = PT + 1, "↑ "
+        elif yy > PB:
+            yy, arrow = PB - 1, "↓ "
+        return (f'<g class="ov {cls}"><line class="hl" x1="{L}" x2="{W - R}" y1="{yy:.1f}" y2="{yy:.1f}"/>'
+                f'<text class="tag" x="{L + 3}" y="{yy - 3 if yy > PT + 10 else yy + 10:.1f}">{arrow}{label} {_fp(val)}</text>'
+                f'<text class="tag" x="{W - R + 3}" y="{yy + 3:.1f}">{_fp(val)}</text></g>')
+    parts.append(hline("o-res", "壓力（近 20 日高）", k["res"]))
+    parts.append(hline("o-sup", "支撐（近 20 日低）", k["sup"]))
+    parts.append(hline("o-h52", "52 週高", k["hi52"]))
+    parts.append(hline("o-l52", "52 週低", k["lo52"]))
+    # 訊號標記
+    mk = k["marks"]
+
+    placed = {}
+
+    def flag(j, up, text, cls, lift=0, group="x"):
+        """在 K 棒上方/下方插旗；同一圖層裡互相避開，不疊字。"""
+        x = xs[j]
+        tw = len(text) * 8.2 + 2
+        tx = min(max(x, L + tw / 2), W - R - tw / 2)
+        boxes = placed.setdefault(group, [])
+        step = 0
+        while True:
+            if up > 0:
+                yy = y(k["l"][j]) + 9 + step * 11
+                ty0, ty1 = yy + 1, yy + 10
+            else:
+                yy = y(k["h"][j]) - 9 - step * 11
+                ty0, ty1 = yy - 11, yy - 2
+            if step >= 5 or not any(bx0 < tx + tw / 2 and bx1 > tx - tw / 2 and by0 < ty1 and by1 > ty0
+                                    for bx0, bx1, by0, by1 in boxes):
+                break
+            step += 1
+        boxes.append((tx - tw / 2, tx + tw / 2, ty0, ty1))
+        if up > 0:
+            return (f'<g class="{cls}"><path d="M{x:.1f} {y(k["l"][j]) + 2:.1f} l-3.5 5 h7z"/>'
+                    f'<text x="{tx:.1f}" y="{yy + 7:.1f}" text-anchor="middle">{text}</text></g>')
+        return (f'<g class="{cls}"><path d="M{x:.1f} {y(k["h"][j]) - 2:.1f} l-3.5 -5 h7z"/>'
+                f'<text x="{tx:.1f}" y="{yy - 3:.1f}" text-anchor="middle">{text}</text></g>')
+    parts.append('<g class="ov o-cross">' + "".join(
+        flag(j, d, "金叉" if d > 0 else "死叉", "mk-u" if d > 0 else "mk-d", group="cross") for j, d in mk["cross"]) + '</g>')
+    parts.append('<g class="ov o-kdx">' + "".join(
+        flag(j, d, "KD↑" if d > 0 else "KD↓", "mk-u" if d > 0 else "mk-d", group="kdx") for j, d in mk["kdx"]) + '</g>')
+    parts.append('<g class="ov o-brk">' + "".join(
+        flag(j, d, "突破" if d > 0 else "跌破", "mk-u" if d > 0 else "mk-d", group="brk") for j, d in mk["brk"]) + '</g>')
+    by_pid = {}
+    for j, pid, d, name in mk.get("pat", []):
+        by_pid.setdefault(pid, []).append(
+            flag(j, d, name, "mk-p " + ("mk-u" if d > 0 else "mk-d"), group="pat"))
+    for pid, _, _ in PATTERNS:
+        parts.append(f'<g class="ov o-pt o-pt{pid}">{"".join(by_pid.get(pid, []))}</g>')
+    gaps = []
+    label_gaps = {g[0] for g in [g for g in mk["gap"] if g[3] is None][-2:]}
+    for j, a, b, fill, d in mk["gap"]:
+        x0 = xs[j] - cw / 2
+        x1 = (xs[fill] if fill is not None else W - R)
+        gaps.append(f'<rect class="gap {"gu" if d > 0 else "gd"}" x="{x0:.1f}" y="{y(b):.1f}" width="{max(2, x1 - x0):.1f}" height="{max(1.5, y(a) - y(b)):.1f}"/>')
+        if fill is None and j in label_gaps:
+            gaps.append(f'<text class="tag gap-t" x="{W - R - 2:.1f}" y="{y(b) - 3 if d < 0 else y(a) + 9:.1f}" text-anchor="end">'
+                        f'{"向上" if d > 0 else "向下"}缺口 {_fp(a)}～{_fp(b)} 未補</text>')
+    parts.append(f'<g class="ov o-gap" clip-path="url(#spk-clip)">{"".join(gaps)}</g>')
+    # 成交量（張）
+    vols = [v or 0 for v in k["v"]]
+    vmax = max(vols + [x or 0 for x in k["vma"]]) or 1
+    vy = lambda val: VB - val / vmax * (VB - VT)
+    bars = "".join(f'<rect class="{"cu" if c_ >= o_ else "cd"}" x="{x - bw / 2:.1f}" y="{vy(v):.1f}" width="{bw:.1f}" height="{VB - vy(v):.1f}"/>'
+                   for x, v, o_, c_ in zip(xs, vols, k["o"], k["c"]) if v)
+    parts.append(f'<line class="g" x1="{L}" x2="{W - R}" y1="{VB}" y2="{VB}"/><g class="vol">{bars}</g>'
+                 f'<text class="ax" x="{W - R + 3}" y="{VT + 6}">量</text>')
+    parts.append('<g class="ov o-spike">' + "".join(
+        f'<g class="mk-s"><circle cx="{xs[j]:.1f}" cy="{vy(k["v"][j]) - 4:.1f}" r="2.6"/>'
+        f'<text x="{xs[j]:.1f}" y="{vy(k["v"][j]) - 8:.1f}" text-anchor="middle">爆量{r:.1f}倍</text></g>'
+        for j, r in mk["spike"][-4:]) + '</g>')
+    parts.append(f'<g class="ov o-vma">{_poly(xs, k["vma"], vy, "ml vma")}'
+                 f'<text class="tag vma-t" x="{W - R + 3}" y="{VT + 18}">20日均量</text></g>')
+    main = f'<svg class="spk-svg" viewBox="0 0 {W} {VB + 16}" role="img" aria-label="日 K 線">{"".join(parts)}</svg>'
+
+    # 副圖：RSI / KD / MACD
+    SH = 70
+
+    def sub(cls, title, body, guides):
+        g = "".join(f'<line class="g{" gd" if dash else ""}" x1="{L}" x2="{W - R}" y1="{gy:.1f}" y2="{gy:.1f}"/>'
+                    f'<text class="ax" x="{W - R + 3}" y="{gy + 3:.1f}">{txt}</text>' for gy, txt, dash in guides)
+        return (f'<div class="spk-sub {cls}"><div class="spk-sub-h">{title}</div>'
+                f'<svg class="spk-svg" viewBox="0 0 {W} {SH}">{g}{body}</svg></div>')
+    sy = lambda val, a, b: 6 + (b - val) / (b - a) * (SH - 12)
+    rsi_y = lambda val: sy(val, 0, 100)
+    subs = [sub("s-rsi", "RSI 14　70 以上偏熱、30 以下偏冷", _poly(xs, k["rsi"], rsi_y, "ml m20"),
+                [(rsi_y(70), "70", True), (rsi_y(50), "50", False), (rsi_y(30), "30", True)])]
+    kk, dd = k["kd"]
+    subs.append(sub("s-kd", '<i class="m5"></i>K　<i class="m60"></i>D　80 以上高檔、20 以下低檔',
+                    _poly(xs, kk, rsi_y, "ml m5") + _poly(xs, dd, rsi_y, "ml m60"),
+                    [(rsi_y(80), "80", True), (rsi_y(50), "50", False), (rsi_y(20), "20", True)]))
+    dif, sig, hist = k["macd"]
+    mvals = [abs(x) for x in dif + sig + hist if x is not None] or [1]
+    mm = max(mvals) or 1
+    my = lambda val: sy(val, -mm, mm)
+    hbars = "".join(f'<rect class="{"cu" if hv >= 0 else "cd"}" x="{x - bw / 2:.1f}" y="{min(my(0), my(hv)):.1f}" '
+                    f'width="{bw:.1f}" height="{max(.6, abs(my(hv) - my(0))):.1f}"/>'
+                    for x, hv in zip(xs, hist) if hv is not None)
+    subs.append(sub("s-macd", '<i class="m5"></i>DIF　<i class="m60"></i>訊號線　柱狀體＝DIF－訊號',
+                    hbars + _poly(xs, dif, my, "ml m5") + _poly(xs, sig, my, "ml m60"), [(my(0), "0", False)]))
+    bv = [abs(x) for x in k["bias"] if x is not None] or [1]
+    bm = max(bv) or 1
+    by = lambda val: sy(val, -bm, bm)
+    bbars = "".join(f'<rect class="{"cu" if bv_ >= 0 else "cd"}" x="{x - bw / 2:.1f}" y="{min(by(0), by(bv_)):.1f}" '
+                    f'width="{bw:.1f}" height="{max(.6, abs(by(bv_) - by(0))):.1f}"/>'
+                    for x, bv_ in zip(xs, k["bias"]) if bv_ is not None)
+    subs.append(sub("s-bias", "乖離率（股價離 20 日線幾 %）　太高容易拉回、太低容易反彈",
+                    bbars, [(by(0), "0%", False), (by(bm * .66), f"+{bm * .66:.0f}%", True), (by(-bm * .66), f"-{bm * .66:.0f}%", True)]))
+    return f'<div class="spx-kbox">{main}{"".join(subs)}</div>'
+
+
+# 點了才顯示的圖層：(id, 會打開的 class)
+_TOGGLES = ["ma5", "ma20", "ma60", "ma120", "ma240", "boll", "res", "sup", "h52", "l52",
+            "cross", "kdx", "brk", "gap", "spike", "vma", "rsi", "kd", "macd", "bias", "pall"] + \
+    ["pt" + p[0] for p in PATTERNS]
+_SUBS = ("rsi", "kd", "macd", "bias")
+
+
+def kline_inputs():
+    return "".join(f'<input type="checkbox" class="spk-ck" id="spk-{t}" aria-label="{t}">' for t in _TOGGLES)
+
+
+def kline_css():
+    rules = []
+    for t in _TOGGLES:
+        target = f".s-{t}" if t in _SUBS else ".o-pt" if t == "pall" else f".o-{t}"
+        rules.append(f"#spk-{t}:checked~.spx-kbox {target}{{display:{'block' if t in _SUBS else 'inline'}}}")
+        rules.append(f"#spk-{t}:checked~* label[for=spk-{t}]{{border-color:#2f6fdb!important;background:#eef4ff!important}}")
+        rules.append(f"#spk-{t}:checked~* label[for=spk-{t}] .spk-hint::after{{content:'已畫在 K 線上，點一下收起'}}")
+        rules.append(f"#spk-{t}:checked~.spk-ex label[for=spk-{t}]{{display:grid}}")
+        rules.append(f"#spk-{t}:checked~.spk-pills label[for=spk-{t}]{{color:#fff!important;background:#2f6fdb!important;border-color:#2f6fdb!important}}")
+    return "\n".join(rules)
 
 
 def render_inst_daily(rows):
@@ -391,4 +942,60 @@ SPX_CSS = """
 .spx-tags{display:flex;flex-wrap:wrap;gap:6px}
 .spx-more{margin-top:10px}.spx-more summary{font-size:12.5px;font-weight:800;color:#557b62;cursor:pointer}
 @media(max-width:520px){.spx-grid5{grid-template-columns:repeat(3,minmax(0,1fr))}.spx-grid4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.spk{position:relative}
+.spk-ck{position:absolute!important;width:1px!important;height:1px!important;opacity:0;pointer-events:none;margin:0;left:0;top:0}
+.spx-kbox{margin:4px 0 6px;border-radius:12px;background:#fbfcf8;border:1px solid #eef0e8;padding:6px 4px 4px}
+.spk-svg{display:block;width:100%;height:auto;overflow:visible}
+.spk-svg .g{stroke:#e8ebe3;stroke-width:.8}.spk-svg .gd{stroke-dasharray:3 3;stroke:#cfd5ca}
+.spk-svg .ax{font-size:8.5px;font-weight:700;fill:#8a948b}
+.spk-svg .cu line,.spk-svg line.cu{stroke:#d93025;stroke-width:1}.spk-svg .cu rect,.spk-svg rect.cu{fill:#d93025}
+.spk-svg .cd line,.spk-svg line.cd{stroke:#0b8f55;stroke-width:1}.spk-svg .cd rect,.spk-svg rect.cd{fill:#0b8f55}
+.spk-svg .vol rect{opacity:.45}
+.spk-svg .ov,.spx-kbox .spk-sub{display:none}
+.spk-svg .ml{fill:none;stroke-width:1.4;stroke-linejoin:round}
+.spk-svg .ml.m5{stroke:#f59e0b}.spk-svg .tag.m5{fill:#b7791f}
+.spk-svg .ml.m20{stroke:#2f6fdb}.spk-svg .tag.m20{fill:#2f6fdb}
+.spk-svg .ml.m60{stroke:#8b5cf6}.spk-svg .tag.m60{fill:#7c3aed}
+.spk-svg .ml.m120{stroke:#0e9aa7}.spk-svg .tag.m120{fill:#0e7f8a}
+.spk-svg .ml.m240{stroke:#64748b}.spk-svg .tag.m240{fill:#475569}
+.spk-svg .ml.vma{stroke:#f59e0b;stroke-dasharray:3 2}
+.spk-svg .tag{font-size:8.5px;font-weight:800;fill:#3d4b42;paint-order:stroke;stroke:#fbfcf8;stroke-width:2.5px;stroke-linejoin:round}
+.spk-svg .bb{fill:none;stroke:#c084fc;stroke-width:1.1}.spk-svg .bb-m{fill:none;stroke:#c084fc;stroke-width:1;stroke-dasharray:3 3}
+.spk-svg .bb-f{fill:#c084fc;opacity:.1}.spk-svg .bb-t{fill:#9333ea}.spk-svg .bb-dot{fill:#fff;stroke:#9333ea;stroke-width:2}
+.spk-svg .hl{stroke-width:1.2;stroke-dasharray:5 4}
+.spk-svg .o-res .hl{stroke:#d93025}.spk-svg .o-res .tag{fill:#b5443c}
+.spk-svg .o-sup .hl{stroke:#0b8f55}.spk-svg .o-sup .tag{fill:#26734e}
+.spk-svg .o-h52 .hl{stroke:#f59e0b}.spk-svg .o-h52 .tag{fill:#b7791f}
+.spk-svg .o-l52 .hl{stroke:#64748b}.spk-svg .o-l52 .tag{fill:#475569}
+.spk-svg .gap.gu{fill:#d93025;opacity:.16}.spk-svg .gap.gd{fill:#0b8f55;opacity:.16}.spk-svg .gap-t{fill:#5e6b61}
+.spk-svg .mk-u path{fill:#d93025}.spk-svg .mk-d path{fill:#0b8f55}
+.spk-svg .mk-u text,.spk-svg .mk-d text{font-size:8px;font-weight:900;paint-order:stroke;stroke:#fff;stroke-width:2.5px}
+.spk-svg .mk-u text{fill:#b5443c}.spk-svg .mk-d text{fill:#26734e}
+.spk-svg .mk-p text{font-size:8.5px}
+.spk-svg .mk-s circle{fill:#f59e0b}.spk-svg .mk-s text{font-size:7.5px;font-weight:900;fill:#b7791f;paint-order:stroke;stroke:#fff;stroke-width:2.5px}
+.spk-sub{margin-top:6px;border-top:1px solid #eef0e8;padding-top:4px}
+.spk-sub-h{font-size:11px;font-weight:800;color:#5e6b61;margin:0 2px 2px}
+.spk-sub-h i{display:inline-block;width:10px;height:3px;border-radius:2px;margin:0 3px 2px 0;vertical-align:middle}
+.spk-sub-h i.m5{background:#f59e0b}.spk-sub-h i.m60{background:#8b5cf6}
+.spk-tip{margin:4px 0 8px;font-size:11.5px;font-weight:700;color:#2f6fdb}
+.spk-pills{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}
+.spk-g{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.spk-gh{flex:0 0 52px;font-size:11px;font-weight:900;color:#8a948b}
+.spk-pill{display:inline-flex;align-items:center;min-height:30px;padding:0 11px;border-radius:999px;border:1.5px solid #e1e5dc;background:#fff;font-size:12px;font-weight:800;color:#3d4b42;cursor:pointer;-webkit-tap-highlight-color:transparent;white-space:nowrap}
+.spk-ex{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0 0 8px}
+.spk-ex .spk-tg{display:none}
+#spk-all:checked~.spk-ex .spk-tg{display:grid}
+.spk-allbtn{display:block;text-align:center;padding:8px;margin:0 0 10px;border-radius:10px;background:#f1f3ec;font-size:12px;font-weight:800;color:#4d5d52;cursor:pointer}
+.spk-allbtn::after{content:"看全部指標數值與說明 ▾"}
+#spk-all:checked~.spk-allbtn::after{content:"收起全部說明 ▴"}
+.spk-tg{display:grid;grid-template-columns:auto 1fr;grid-template-areas:"n v" "t t" "p p" "h h";gap:2px 6px;align-items:baseline;padding:8px 9px;border-radius:11px;border:1.5px solid #e6e9e1;background:#fff;cursor:pointer;-webkit-tap-highlight-color:transparent;min-width:0}
+.spk-n{grid-area:n;font-size:12px;font-weight:900;color:#26382f}
+.spk-v{grid-area:v;text-align:right;font-size:13px;font-weight:900;color:#26382f;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spk-tg .spx-tag{grid-area:t;justify-self:start;margin-top:2px;white-space:normal}
+.spk-p{grid-area:p;font-size:10.5px;line-height:1.4;font-weight:600;color:#7a857c;margin-top:2px}
+.spk-hint{grid-area:h;font-style:normal;font-size:10px;font-weight:800;color:#2f6fdb}
+.spk-hint::after{content:"點一下畫在 K 線上"}
+@media(min-width:760px){.spk-ex{grid-template-columns:repeat(3,minmax(0,1fr))}}
 """
+
+SPX_CSS += kline_css()

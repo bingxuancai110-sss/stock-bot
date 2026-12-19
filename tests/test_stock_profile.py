@@ -35,3 +35,26 @@ def test_industry_view_ranks_group_and_lists_peers():
     assert {p["code"] for p in view["peers"]} == {"A", "B", "C"}
     html = sp.render_industry(view)
     assert "第 1 / 2" in html and "20.0" in html
+
+
+def test_kline_overlays_hidden_until_toggled_and_patterns_detected():
+    import stock_profile as sp
+    # 造一段：先跌、出現錘子、再漲
+    closes, opens, highs, lows = [], [], [], []
+    price = 100.0
+    for i in range(60):
+        o = price
+        price = price * (0.99 if i < 30 else 1.01)
+        closes.append(price); opens.append(o)
+        highs.append(max(o, price) * 1.002); lows.append(min(o, price) * 0.998)
+    # 第 31 根：錘子（長下影線、小實體）
+    opens[30], closes[30], highs[30], lows[30] = 74.0, 74.2, 74.25, 71.0
+    stock = {"closes": closes, "opens": opens, "highs": highs, "lows": lows,
+             "volumes": [1000] * 60, "close_dates": [f"2026-10-{(i % 28) + 1:02d}" for i in range(60)]}
+    k = sp.kline_data(stock)
+    assert any(p[1] == "ham" for p in k["marks"]["pat"])
+    html = sp.render_tech(sp.technicals(stock), k)
+    assert 'id="spk-res"' in html and 'class="ov o-res"' in html
+    assert 'label class="spk-pill" for="spk-ptham"' in html
+    assert "#spk-res:checked~.spx-kbox .o-res{display:inline}" in sp.SPX_CSS
+    assert ".spk-svg .ov,.spx-kbox .spk-sub{display:none}" in sp.SPX_CSS

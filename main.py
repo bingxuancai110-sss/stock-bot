@@ -43253,7 +43253,8 @@ def web_stock_analysis(uid):
         {card("走勢與風險",_sp.render_moves(_sp.price_stats(stock)))}
         <style>{_sp.SPX_CSS}</style>
         <div class="sa-grid">{card("基本面與估值",fundamentals+_quarterly_section_html(code),"sa-fund")}{card("產業面",_stock_industry_placeholder(code),"sa-industry")}</div>
-        <div class="sa-grid">{card("法人籌碼",_chip_tabs_html(chips+_stock_inst_daily_html(code), code),"sa-chips")}{card("技術面與關鍵價位",_sp.render_tech(_sp.technicals(stock))+technical_html,"sa-tech")}</div>
+        {card("法人籌碼",_chip_tabs_html(chips+_stock_inst_daily_html(code), code),"sa-chips")}
+        {card("技術面・K 線",_sp.render_tech(_sp.technicals(stock),_sp.kline_data(stock)),"sa-tech")}
         <div class="sa-grid" id="sa-events">{card("公司動態",_company_events_placeholder(code))}{card("近期相關新聞",news_html)}</div>
         {card("閱讀分析時要注意",'<ul><li>評分是篩選參考，不代表未來報酬或買賣保證。</li><li>行情、財報、法人資料更新時間可能不同，請以來源資料為準。</li><li>資料不足時會明確標示，不會自動補成看多或看空結論。</li></ul>')}
         <p class="sa-note">獨立個股研究頁。技術指標與區間價位依可用歷史收盤價計算，不構成投資建議。</p></div>"""
@@ -59375,7 +59376,9 @@ def _build_market_pulse_html():
     board = market_pulse._cached("board", 600, lambda: hot_rank.get_board(naive_now, requests, store=store))
     days = hot_rank.collect_days(naive_now, requests, store, need=1)
     close_rows = days[0][1] if days else {}
-    futures = market_pulse._cached("futures", 1800, lambda: market_pulse.fetch_foreign_futures(requests, now.date()))
+    # 期交所約 15:00 公布當日三大法人；14～17 點縮短快取，新數字出來很快就換上。
+    futures_ttl = 300 if now.weekday() < 5 and 14 <= now.hour < 17 else 1800
+    futures = market_pulse._cached("futures", futures_ttl, lambda: market_pulse.fetch_foreign_futures(requests, now.date()))
     fx = market_pulse._cached("fx", 300, lambda: market_pulse.fetch_usd_twd(requests))
     shares = market_pulse._cached("shares", 86400, lambda: market_pulse.fetch_issued_shares(requests))
     taiex = fetch_taiex_summary() or {}
