@@ -29638,6 +29638,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
+<script defer src="/static/market-pulse.js?v=1"></script>
 <script defer src="/static/fugle-live.js?v=20261219-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-19">
@@ -46540,6 +46541,7 @@ def _render_home_v2(d):
     </div>
     <span class="hv2-src" data-home-market-freshness>{html.escape(d["market_status"])}</span>
   </section>
+  {_market_pulse_placeholder()}
 
 
   <div class="hv2-sync" aria-live="polite"><b data-home-live-title>{html.escape(d["sync_title"])}</b>　<span data-home-live-note>{html.escape(d["sync_detail"])}</span></div>
@@ -59208,6 +59210,68 @@ def _warm_industry_map_in_background():
         _industry_warm_lock.release()
         return False
     return True
+
+
+def _market_pulse_placeholder():
+    import market_pulse
+    return market_pulse.placeholder_html()
+
+
+_MARKET_PULSE_CACHE = {"at": 0.0, "html": None}
+_MARKET_PULSE_LOCK = threading.Lock()
+
+
+def _build_market_pulse_html():
+    """大盤多空卡內容：只讀公開資料，失敗的項目就不顯示。"""
+    import hot_rank
+    import market_pulse
+    now = taiwan_now()
+    naive_now = now.replace(tzinfo=None)
+    store = _HotRankDayStore()
+    board = market_pulse._cached("board", 600, lambda: hot_rank.get_board(naive_now, requests, store=store))
+    days = hot_rank.collect_days(naive_now, requests, store, need=1)
+    close_rows = days[0][1] if days else {}
+    futures = market_pulse._cached("futures", 1800, lambda: market_pulse.fetch_foreign_futures(requests, now.date()))
+    fx = market_pulse._cached("fx", 300, lambda: market_pulse.fetch_usd_twd(requests))
+    shares = market_pulse._cached("shares", 86400, lambda: market_pulse.fetch_issued_shares(requests))
+    taiex = fetch_taiex_summary() or {}
+    try:
+        index_prev = float(str(taiex.get("previous_close") or "").replace(",", ""))
+    except ValueError:
+        index_prev = None
+    live = None
+    label = (f"{int(days[0][0].month)}/{int(days[0][0].day)} 收盤" if days else "")
+    in_session = now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) < (13, 35)
+    if in_session and shares and close_rows:
+        try:
+            codes = market_pulse.top_codes(close_rows, shares)
+            quotes = _fetch_twse_mis_quotes(codes, {c: ".TW" for c in codes}, quick_mode=True) or {}
+            if len(quotes) >= len(codes) // 2:
+                live, label = quotes, "盤中"
+        except Exception as exc:
+            print("⚠️ 大盤多空即時權值股讀取失敗：%s" % type(exc).__name__, flush=True)
+    contributions = market_pulse.index_contributions(close_rows, shares, index_prev, live=live)
+    return market_pulse.render(market_pulse.build_pulse(board, futures, fx, contributions, label))
+
+
+@app.get("/web/api/market-pulse")
+@web_login_required
+def web_market_pulse(uid):
+    now = taiwan_now()
+    ttl = 60 if now.weekday() < 5 and 9 <= now.hour < 14 else 600
+    with _MARKET_PULSE_LOCK:
+        if _MARKET_PULSE_CACHE["html"] is None or time.time() - _MARKET_PULSE_CACHE["at"] > ttl:
+            try:
+                _MARKET_PULSE_CACHE.update(at=time.time(), html=_build_market_pulse_html())
+            except Exception as exc:
+                print("⚠️ 大盤多空整理失敗：%s" % type(exc).__name__, flush=True)
+                if _MARKET_PULSE_CACHE["html"] is None:
+                    return make_response('<p class="mp2-empty">公開資料暫時讀不到，稍後再試。</p>', 200)
+        body = _MARKET_PULSE_CACHE["html"]
+    response = make_response(body)
+    response.headers["Content-Type"] = "text/html; charset=utf-8"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.get("/web/hot-rank")
