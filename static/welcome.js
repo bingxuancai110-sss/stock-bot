@@ -11,6 +11,7 @@
     var cur = -1, timer = 0, auto = !reduce;
     function show(i, manual) {
       cur = i;
+      var scr = box.querySelector('.wl-screen'); if (scr) { scr.scrollLeft = 0; scr.scrollTop = 0; }
       slides.forEach(function (e, k) { e.classList.toggle('on', k === i); });
       btns.forEach(function (e, k) { e.classList.toggle('on', k === i); });
       caps.forEach(function (e, k) { e.classList.toggle('on', k === i); });

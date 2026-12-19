@@ -209,7 +209,9 @@ body.wl{margin:0;background:var(--wl-page);color:var(--wl-ink);font-family:var(-
 
 /* ── v3：真實截圖手機 ── */
 .wl-phone{width:276px;transform:none}
-.wl-screen{height:520px;background:#EAEFF4}
+.wl-screen{height:520px;background:#EAEFF4;overflow:hidden;overflow:clip}
+.wl-slide{left:0;right:0}
+.wl-slide .wl-shotimg{padding-top:14px}
 .wl-slide{position:absolute;inset:0 0 52px 0;opacity:0;transform:translateX(20px);transition:opacity .45s ease,transform .45s cubic-bezier(.2,.8,.2,1);pointer-events:none;overflow:hidden}
 .wl-slide.on{opacity:1;transform:none}
 .wl-shotimg{position:relative;width:100%;line-height:0;background:#EAEFF4}
