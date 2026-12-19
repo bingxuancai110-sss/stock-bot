@@ -29598,7 +29598,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/motion-polish.css?v=1">
 <script defer src="/static/motion-polish.js?v=1"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=7">
-<script defer src="/static/active-etf-nav.js?v=9"></script>
+<script defer src="/static/active-etf-nav.js?v=10"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=10">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=2"></script>
@@ -29618,7 +29618,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/position-allocation.js?v=20261204-2"></script>
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-7">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-8">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
 <script defer src="/static/onboarding-tour.js?v=tour-2"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -47387,10 +47387,12 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
                 _home_cost_by_code[_hc] = _cost_total
         except (TypeError, ValueError, OverflowError):
             pass
+    _home_max_weight = max(((_x["value"] / _home_preview_total * 100.0) for _x in _home_preview_rows), default=0.0) if _home_preview_total else 0.0
     for _row in _home_preview_rows:
         _price_text = f'{_row["price"]:,.2f}' if _row["price"] is not None else "—"
         _weight = (_row["value"] / _home_preview_total * 100.0) if _home_preview_total else 0.0
         _bar_width = min(100.0, max(0.0, _weight))
+        _meta_bar = min(100.0, max(0.0, _weight / _home_max_weight * 100.0)) if _home_max_weight > 0 else 0.0
         _cost = _home_cost_by_code.get(_row["code"])
         _pnl = (_row["value"] - _cost) if _cost is not None else None
         _pnl_sort = _pnl if _pnl is not None else -1e30
@@ -47403,7 +47405,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
                            " · 讀取 " + str(_hv2_q.get("fetched_at") or "時間未提供"))
         _home_holding_rows.append(
             f'<article class="hv2-hold" data-hv2-item data-code="{_code_attr}" data-shares="{_row["shares"]:.6f}" data-name="{_name_attr}" data-value="{_row["value"]:.2f}" data-weight="{_weight:.4f}" data-pnl="{_pnl_sort:.2f}">'
-            f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{html.escape(_row["code"])}</small></span>'
+            f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{html.escape(_row["code"])}</small><span class="hv2-hold-meta" aria-hidden="true"><span>{html.escape(_row["code"])}</span><i class="hv2-wbar"><i style="width:{_meta_bar:.1f}%"></i></i><span class="hv2-w">{_weight:.1f}%</span></span></span>'
             f'<span class="hv2-c px" data-home-holding-price>{_price_text}</span><span class="hv2-c" data-home-holding-day>{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</span><span class="hv2-c">{_weight:.1f}%</span></span><i class="hv2-bar"><i style="width:{_bar_width:.1f}%"></i></i></button>'
             f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>目前權重</small><b>{_weight:.1f}%</b></div></div>'
             f'<p class="hv2-sub" data-home-holding-source>{html.escape(_hv2_quote_info)}</p>'
@@ -52827,7 +52829,7 @@ def render_workbench_body(initial_tab=""):
 </style>
 <p class="wb-disclaimer">選股台專注市場選股與訊號；個人持股請到「持股」頁查看完整組合分析。進入選股台先顯示黑馬快照；其他分頁點到哪裡才讀哪一份已保存快照／推薦紀錄，不因切換分頁重新掃描市場。資料缺漏維持待確認，不以推測數字補足。</p>
 </section>
-<aside class="wb-drawer" id="wb-drawer" aria-hidden="true"><div class="wb-drawer-actions"><button type="button" id="wb-back">‹ 回到選股清單</button><button type="button" id="wb-close" aria-label="關閉">×</button></div><div id="wb-detail"></div></aside><div class="wb-mask" id="wb-mask" hidden></div>
+<aside class="wb-drawer" id="wb-drawer" aria-hidden="true"><div class="wb-drawer-actions"><button type="button" id="wb-back" data-no-haptic>‹ 回到選股清單</button><button type="button" id="wb-close" aria-label="關閉" data-no-haptic>×</button></div><div id="wb-detail"></div></aside><div class="wb-mask" id="wb-mask" hidden></div>
 
 
 
@@ -54325,6 +54327,24 @@ function bindFactors(){
     e.preventDefault();e.stopPropagation();if(e.stopImmediatePropagation)e.stopImmediatePropagation();
     if(!state.closingDrawer)closeDrawer(e);
   },true);
+  /* iPhone：詳情頁頂端的「回到選股清單」與 × 有時收不到 click（被觸覺開關或捲動手勢吃掉）。
+     手指放開時直接關閉；手指有移動（在捲動）就不算。 */
+  (function(){
+    var start=null;
+    document.addEventListener('touchstart',function(e){
+      var b=e.target&&e.target.closest?e.target.closest('#wb-close,#wb-back'):null;
+      var t=e.touches&&e.touches[0];
+      start=b&&t?{x:t.clientX,y:t.clientY,at:Date.now()}:null;
+    },{capture:true,passive:true});
+    document.addEventListener('touchend',function(e){
+      var b=e.target&&e.target.closest?e.target.closest('#wb-close,#wb-back'):null;
+      var t=e.changedTouches&&e.changedTouches[0],s=start;start=null;
+      if(!b||!s||!t)return;
+      if(Math.abs(t.clientX-s.x)>12||Math.abs(t.clientY-s.y)>12||Date.now()-s.at>800)return;
+      if(state.closingDrawer)return;
+      closeDrawer(e);
+    },{capture:true,passive:false});
+  })();
   /* v193：關閉詳細頁不得觸發重新抓價／render；盤中更新只由既有 timer 負責。 */
   document.addEventListener('visibilitychange',function(){});
   try {
