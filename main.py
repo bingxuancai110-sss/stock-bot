@@ -5295,6 +5295,7 @@ def web_login_required(view):
             "/web/leaderboard/history": ("排行榜歷史", "leaderboard", ["正在讀取歷史排名…", "正在整理賽季資料…"], False),
             "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股快照…", "正在整理走勢資料…"], False),
             "/web/industry-map": ("產業地圖", "industry_map", ["正在讀取產業收盤資料…", "正在計算族群強弱…", "正在完成產業地圖…"], False),
+            "/web/hot-rank": ("熱門排行", "hot_rank", ["正在讀取全市場收盤資料…", "正在整理漲跌與成交排行…"], False),
             # 點手機推播會直接整頁開啟通知台；先回外殼，內容讀好再放進來。
             "/web/notifications": ("通知台", "portfolio", ["正在讀取最近 14 天通知…", "正在整理分類…"], False),
         }
@@ -29639,7 +29640,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/alloc-unroll.js?v=2"></script>
 <script defer src="/static/fugle-live.js?v=20261219-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-18">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-19">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-8">
 <script defer src="/static/onboarding-tour.js?v=tour-7"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -29985,13 +29986,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     '/web/portfolio':'portfolio','/web/positions':'positions','/web/workbench':'screener','/web/active-etf':'active_etf',
     '/web/leaderboard':'leaderboard','/web/trades':'trades','/web/compare':'compare',
     '/web/settings':'settings','/web/more':'more','/web/chips':'screener','/web/etf':'more','/web/watchlist':'watchlist',
-    '/web/market':'market','/web/industry-map':'industry_map','/web/us-rotation':'more','/web/notifications':'notifications'
+    '/web/market':'market','/web/industry-map':'industry_map','/web/hot-rank':'hot_rank','/web/us-rotation':'more','/web/notifications':'notifications'
   }};
   var appTitles = {{
     '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股','/web/active-etf':'主動式 ETF',
     '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/compare':'個股比較',
     '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人','/web/etf':'ETF 專區','/web/watchlist':'名單儀表板',
-    '/web/market':'看盤','/web/industry-map':'產業地圖','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股研究','/web/notifications':'通知台'
+    '/web/market':'看盤','/web/industry-map':'產業地圖','/web/hot-rank':'熱門排行','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股研究','/web/notifications':'通知台'
   }};
   // 賣出後走勢：定義在殼層而不是片段裡。
   // 片段內的腳本標籤在這個環境不會執行（實測過三版都沒用）。
@@ -45307,6 +45308,7 @@ def web_more(uid):
     frequent = group("常用", [
         row("/web/compare", "M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20", "個股比較", "最多四檔走勢、估值一起比", nav, "blue"),
         row("/web/leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20", "排行榜", "和其他人比報酬與穩定度", nav, "amber"),
+        row("/web/hot-rank", "M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.2-3.9 2.4-5 .2 1.8 1 2.9 2.1 3.3C11 9 11.3 5.6 12 3z", "熱門排行", "全市場漲幅、跌幅、成交金額、爆量", nav, "rose"),
         row("/web/industry-map", "M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z", "產業地圖", "哪些族群在漲、資金往哪去", nav, "teal"),
     ])
     tools = group("工具", [
@@ -46504,6 +46506,7 @@ def _render_home_v2(d):
   <section class="hv2-feature-section" aria-label="常用功能">
     <div class="hv2-feature-heading"><b>捷徑</b><a href="/web/more" data-app-nav="1">更多 <span aria-hidden="true">›</span></a></div>
     <div class="hv2-feature-launcher">
+      <a class="hot" href="/web/hot-rank" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.2-3.9 2.4-5 .2 1.8 1 2.9 2.1 3.3C11 9 11.3 5.6 12 3z"/></svg></i><span><b>熱門排行</b></span><em aria-hidden="true">›</em></a>
       <a class="market" href="/web/compare" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20"/></svg></i><span><b>個股比較</b></span><em aria-hidden="true">›</em></a>
       <a class="holdings industry" href="/web/industry-map" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"/></svg></i><span><b>產業地圖</b></span><em aria-hidden="true">›</em></a>
       <a class="screen watch" href="/web/watchlist" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></i><span><b>名單儀表板</b></span><em aria-hidden="true">›</em></a>
@@ -46520,7 +46523,7 @@ def _render_home_v2(d):
   #hv2 .hv2-feature-launcher>a:active{{transform:scale(.98);border-color:#B9CCD8}}
   #hv2 .hv2-feature-launcher i{{display:grid;flex:none;place-items:center;width:39px;height:39px;border-radius:12px;background:#EAF2F7;color:#2B648A}}
   #hv2 .hv2-feature-launcher svg{{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}}
-  #hv2 .hv2-feature-launcher .market i{{background:#E9F3F8;color:#2B6D91}}#hv2 .hv2-feature-launcher .holdings i{{background:#EBF5F0;color:#328265}}#hv2 .hv2-feature-launcher .screen i{{background:#F1EDFA;color:#7858A5}}#hv2 .hv2-feature-launcher .rank i{{background:#FBF2E7;color:#B37B2D}}
+  #hv2 .hv2-feature-launcher .market i{{background:#E9F3F8;color:#2B6D91}}#hv2 .hv2-feature-launcher .holdings i{{background:#EBF5F0;color:#328265}}#hv2 .hv2-feature-launcher .screen i{{background:#F1EDFA;color:#7858A5}}#hv2 .hv2-feature-launcher .rank i{{background:#FBF2E7;color:#B37B2D}}#hv2 .hv2-feature-launcher .hot i{{background:#FCEDEC;color:#C2453A}}
   #hv2 .hv2-feature-launcher span{{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}}
   #hv2 .hv2-feature-launcher b{{font-size:12px;line-height:1.25;font-weight:900}}
   #hv2 .hv2-feature-launcher small{{overflow:hidden;color:#748697;font-size:9px;text-overflow:ellipsis;white-space:nowrap}}
@@ -59205,6 +59208,38 @@ def _warm_industry_map_in_background():
         _industry_warm_lock.release()
         return False
     return True
+
+
+@app.get("/web/hot-rank")
+@web_login_required
+def web_hot_rank(uid):
+    """全市場熱門排行：只讀證交所／櫃買官方收盤，不動任何既有計算。"""
+    import hot_rank
+    include_etf = request.args.get("etf") == "1"
+    tab = request.args.get("tab", "gain")
+    try:
+        board = hot_rank.get_board(taiwan_now().replace(tzinfo=None), requests,
+                                   store=_HotRankDayStore(), include_etf=include_etf)
+    except Exception as exc:
+        print("⚠️ 熱門排行讀取失敗：%s" % type(exc).__name__, flush=True)
+        board = None
+    response = make_response(respond_page("熱門排行", hot_rank.render_page_body(board, tab, include_etf), "hot_rank"))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+class _HotRankDayStore:
+    """每個交易日的全市場收盤存一份共享快照，重啟後不用重抓。"""
+    def load(self, day_key):
+        try:
+            snap = _load_shared_data_snapshot("hot_rank_day:" + day_key, max_age_seconds=14 * 86400)
+            return (snap or {}).get("payload") or None
+        except Exception:
+            return None
+
+    def save(self, day_key, rows, day):
+        _save_shared_data_snapshot("hot_rank_day:" + day_key, rows, data_date=day,
+                                   source_meta={"source": "TWSE MI_INDEX + TPEx otc", "day": day_key})
 
 
 @app.get("/web/industry-map")
