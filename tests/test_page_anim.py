@@ -8,7 +8,7 @@ NAV = (ROOT / "static" / "active-etf-nav.js").read_text(encoding="utf-8")
 
 def test_page_anim_is_loaded_with_current_version():
     assert '<script defer src="/static/page-anim.js?v=1"></script>' in MAIN
-    assert '/static/active-etf-nav.js?v=11' in MAIN
+    assert '/static/active-etf-nav.js?v=12' in MAIN
 
 
 def test_page_anim_respects_reduced_motion_and_plays_once_a_day():
@@ -26,6 +26,6 @@ def test_page_anim_never_changes_numbers_it_displays():
     assert "animFinal" in JS and "animFinal" in NAV
 
 
-def test_etf_summary_flies_in_once_when_it_appears():
-    assert "if (on && !was) flyIn(overview, mini);" in NAV
+def test_etf_dateline_shows_counts_and_restores():
+    assert "setDateline" in NAV
     assert "motion.matches" in NAV

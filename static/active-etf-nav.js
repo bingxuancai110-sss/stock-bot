@@ -42,6 +42,19 @@
 
   // 雷達頁：雷達卡滑出畫面後，子選單下方顯示一條「N 檔 ▲上漲 ▼下跌」摘要。
   let miniObserver = null;
+  // 頁首日期那行：雷達頁改顯示「12/18 收盤 · 51 檔 ▲20 ▼31」，離開雷達頁還原。
+  function setDateline(parts) {
+    const line = document.querySelector(".app-header .dateline");
+    if (!line) return;
+    if (!parts) {
+      if (line.dataset.etfOrig !== undefined) { line.innerHTML = line.dataset.etfOrig; delete line.dataset.etfOrig; }
+      return;
+    }
+    if (line.dataset.etfOrig === undefined) line.dataset.etfOrig = line.innerHTML;
+    const esc = v => String(v).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+    line.innerHTML = (parts.day ? esc(parts.day) + " 收盤 · " : "") + `<b>${esc(parts.total)}</b> 檔` +
+      (parts.up || parts.down ? ` <span class="up">▲ <b>${esc(parts.up)}</b></span> <span class="down">▼ <b>${esc(parts.down)}</b></span>` : "");
+  }
   function syncMini() {
     const nav = bar();
     if (miniObserver) { miniObserver.disconnect(); miniObserver = null; }
@@ -50,13 +63,14 @@
     let mini = nav.querySelector(".etf-subnav-mini");
     const overview = location.pathname === etfPath && keyFor(new URL(location.href)) === "active_etf"
       ? document.querySelector("#app-page-content .etf-radar-overview") : null;
-    if (!overview) { if (mini) mini.remove(); return; }
+    if (!overview) { if (mini) mini.remove(); setDateline(null); return; }
     // 進場動畫（page-anim.js）累加數字時，data-anim-final 放的是最終值。
     const text = sel => { const el = overview.querySelector(sel); return el ? (el.dataset.animFinal || el.textContent).trim() : ""; };
     const total = text(".etf-radar-total b");
     const up = text(".etf-radar-ud .up"), down = text(".etf-radar-ud .down");
     const day = text("header time").replace(/\s*收盤$/, "");
     const n = v => Number(v) || 0;
+    setDateline({day: day ? day.slice(5).replace("-", "/") : "", total, up, down});
     const sum = n(up) + n(down) || 1;
     if (!mini) {
       // 用 div 而非 <a>：子選單的連結樣式（膠囊、顯示方式）不該套到這條摘要上。
@@ -78,36 +92,9 @@
     if (!("IntersectionObserver" in window)) return;
     miniObserver = new IntersectionObserver(entries => {
       const entry = entries[entries.length - 1];
-      const on = !entry.isIntersecting && entry.boundingClientRect.top < 0;
-      const was = document.body.classList.contains("etf-mini-on");
-      document.body.classList.toggle("etf-mini-on", on);
-      if (on && !was) flyIn(overview, mini);
+      document.body.classList.toggle("etf-mini-on", !entry.isIntersecting && entry.boundingClientRect.top < 0);
     }, {rootMargin: "-130px 0px 0px 0px"});
     miniObserver.observe(overview);
-  }
-
-  // 雷達卡滑出畫面的瞬間：摘要條裡的數字與比例條從卡片原本的位置飛上來（0.28 秒，一次）。
-  // 只做位置動畫，不改文字；沒有動畫支援或開了減少動態時直接顯示。
-  function flyIn(overview, mini) {
-    if (motion.matches || document.hidden || !mini.animate) return;
-    const pairs = [
-      [".etf-radar-total b", "span:first-child b"],
-      [".etf-radar-ud .up", ".up b"],
-      [".etf-radar-ud .down", ".down b"],
-      [".etf2-breadth", ".mb"],
-    ];
-    pairs.forEach(([from, to]) => {
-      const a = overview.querySelector(from), b = mini.querySelector(to);
-      if (!a || !b) return;
-      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
-      if (!rb.width || !ra.width) return;
-      const dx = ra.left - rb.left, dy = ra.top - rb.top, sx = ra.width / rb.width, sy = ra.height / rb.height;
-      const bar = b.classList.contains("mb");
-      b.animate([
-        {transformOrigin: "0 0", transform: `translate(${dx}px,${dy}px) scale(${bar ? sx : Math.min(2.4, sx)},${bar ? Math.min(1.6, sy) : Math.min(2.4, sx)})`, opacity: .4},
-        {transformOrigin: "0 0", transform: "none", opacity: 1}],
-        {duration: 280, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards"});
-    });
   }
 
   // 舊版底部「返回」鈕已移除；保留介面給殼層呼叫，不再改動導覽。

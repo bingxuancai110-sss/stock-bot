@@ -823,17 +823,22 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs > a {
   /* 頁首和子選單要貼在一起：關掉頁首滑動時的縮小動畫、陰影與下方霧化 */
   html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header { transform:none !important; border-radius:0 !important; box-shadow:none !important; }
   html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header::after { display:none !important; }
-  /* 往下滑（手指往上推）：標題列往上收起，只剩子選單膠囊貼在最上面；往上滑就自動回來。
-   * 方向判斷沿用 app-experience.js 的 app-chrome-compact（滑過 78px 才收、往回 12px 就展開）。 */
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header,
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav.is-active {
-    transition:transform .26s cubic-bezier(.2,.8,.2,1), background-color .2s ease, box-shadow .2s ease !important;
-  }
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header > * { transition:opacity .18s ease !important; }
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .wrap > .app-header { transform:translateY(-72px) !important; }
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .wrap > .app-header > * { opacity:0 !important; pointer-events:none !important; }
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav.is-active { transform:translateY(-72px) !important; padding-top:6px !important; }
-  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a { height:30px !important; padding:0 13px !important; font-size:13px !important; }
+  /* 往下滑（手指往上推）：子選單的文字膠囊收成圖示膠囊，往上滑進標題列左側；標題淡出，右邊的圓鈕不動。
+   * 往上滑再展開。方向判斷沿用 app-experience.js 的 app-chrome-compact（滑過 78px 才收、往回 12px 就展開）。 */
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-track { display:inline-flex !important; max-width:100% !important; border-radius:999px !important; transition:background-color .26s ease, padding .26s ease !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav a { gap:0 !important; transition:padding .26s cubic-bezier(.2,.8,.2,1), width .26s cubic-bezier(.2,.8,.2,1), background-color .2s ease, color .2s ease !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav a > span { display:inline-block; max-width:9em; overflow:hidden; white-space:nowrap; transition:max-width .26s cubic-bezier(.2,.8,.2,1), opacity .18s ease; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav a > .etf-chip-ic { flex:none; width:0; height:18px; opacity:0; transition:width .26s cubic-bezier(.2,.8,.2,1), opacity .2s ease .06s; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header :is(.eyebrow,h1,.dateline) { transition:opacity .18s ease; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .wrap > .app-header :is(.eyebrow,h1,.dateline) { opacity:0 !important; pointer-events:none !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav.is-active { transform:translateY(-62px) !important; padding-top:6px !important; padding-bottom:0 !important; z-index:810 !important; background:transparent !important; -webkit-backdrop-filter:none !important; backdrop-filter:none !important; box-shadow:none !important; pointer-events:none !important; margin-bottom:10px !important; transition:transform .26s cubic-bezier(.2,.8,.2,1) !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav.is-active { transition:transform .26s cubic-bezier(.2,.8,.2,1), background-color .2s ease, box-shadow .2s ease !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav-track { background:var(--st-soft,#dde5ec) !important; padding:3px !important; pointer-events:auto !important; overflow:hidden !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a { height:34px !important; width:38px !important; padding:0 !important; justify-content:center !important; background:transparent !important; box-shadow:none !important; color:var(--st-ink-soft) !important; -webkit-text-fill-color:currentColor !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a.on { background:var(--st-surface,#fff) !important; color:var(--st-ink) !important; box-shadow:0 1px 3px rgba(16,40,64,.14) !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a > span { max-width:0; opacity:0; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a > .etf-chip-ic { width:19px; opacity:1; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav-mini { pointer-events:auto !important; margin:8px -16px 0 !important; padding:4px 16px !important; background:var(--app-glass,rgba(255,255,255,.9)) !important; -webkit-backdrop-filter:blur(18px) !important; backdrop-filter:blur(18px) !important; }
   @media (prefers-reduced-motion:reduce) {
     html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header,
     html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav.is-active { transition:none !important; }
@@ -855,6 +860,9 @@ html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .et
 html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini .mb i.up { background:var(--st-up); }
 html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini .mb i.down { background:var(--st-down); }
 html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini time { font-family:var(--rd-num,inherit); }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .app-header .dateline :is(.up,.up b) { color:var(--st-up) !important; -webkit-text-fill-color:var(--st-up) !important; font-weight:600; }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .app-header .dateline :is(.down,.down b) { color:var(--st-down) !important; -webkit-text-fill-color:var(--st-down) !important; font-weight:600; }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .app-header .dateline b { font-weight:700; }
 @keyframes etf-mini-in { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
 @media (prefers-reduced-motion:reduce) { html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini { animation:none !important; } }
 
