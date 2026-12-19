@@ -29637,7 +29637,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
-<script defer src="/static/fugle-live.js?v=20261219-1"></script>
+<script defer src="/static/fugle-live.js?v=20261219-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-18">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-8">

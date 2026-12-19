@@ -550,7 +550,7 @@
     window.StockBotFugle={active:()=>true,request:readBackground,resume:resumeBackground};
     readBackground();
   }else{
-    text($('#ql-mode-status'),'目前為裝置直連，關閉 App 會暫停；伺服器背景更新尚待啟用。');
+    text($('#ql-mode-status'),'裝置直連：使用你自己的富果金鑰與額度，金鑰只在這支手機和富果之間傳送；關閉 App 會暫停更新。');
     restoreSaved();
   }
 })();
