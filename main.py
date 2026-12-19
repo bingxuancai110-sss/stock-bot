@@ -29639,6 +29639,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
 <script defer src="/static/market-pulse.js?v=1"></script>
+<script defer src="/static/lazy-panels.js?v=1"></script>
 <script defer src="/static/fugle-live.js?v=20261219-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-19">
@@ -43117,7 +43118,7 @@ def web_stock_analysis(uid):
         <div class="sa-grid">{card("我的持股",personal)}{card("五大因子評分",score_html)}</div>
         {card("近一年價格走勢",chart)}
         <div class="sa-grid">{card("基本面與估值",fundamentals)}{card("技術面與關鍵價位",technical_html)}</div>
-        <div class="sa-grid">{card("法人籌碼",chips)}{card("近期相關新聞",news_html)}</div>
+        <div class="sa-grid">{card("法人籌碼",_chip_tabs_html(chips, code))}{card("近期相關新聞",news_html)}</div>
         {card("閱讀分析時要注意",'<ul><li>評分是篩選參考，不代表未來報酬或買賣保證。</li><li>行情、財報、法人資料更新時間可能不同，請以來源資料為準。</li><li>資料不足時會明確標示，不會自動補成看多或看空結論。</li></ul>')}
         <p class="sa-note">獨立個股研究頁。技術指標與區間價位依可用歷史收盤價計算，不構成投資建議。</p></div>"""
         return respond_page(f"{name} 個股分析", body, "portfolio")
@@ -59268,6 +59269,59 @@ def web_market_pulse(uid):
                 if _MARKET_PULSE_CACHE["html"] is None:
                     return make_response('<p class="mp2-empty">公開資料暫時讀不到，稍後再試。</p>', 200)
         body = _MARKET_PULSE_CACHE["html"]
+    response = make_response(body)
+    response.headers["Content-Type"] = "text/html; charset=utf-8"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _chip_tabs_html(institutional_html, code):
+    import chip_data
+    return chip_data.render_tabs(institutional_html, code)
+
+
+_CHIP_STORE = None
+_CHIP_STORE_LOCK = threading.Lock()
+
+
+def _chip_store():
+    global _CHIP_STORE
+    import chip_data
+    with _CHIP_STORE_LOCK:
+        if _CHIP_STORE is None:
+            def load_many(keys):
+                found = _load_shared_data_snapshots_bulk(keys, max_age_seconds=60 * 86400) or {}
+                return {k: (v or {}).get("payload") for k, v in found.items() if v}
+
+            def save(key, payload, day):
+                _save_shared_data_snapshot(key, payload, data_date=day,
+                                           source_meta={"source": "TWSE/TPEx/TDCC 籌碼", "key": key})
+
+            _CHIP_STORE = chip_data.ChipStore(requests, load_many, save,
+                                              lambda: taiwan_now().replace(tzinfo=None))
+        return _CHIP_STORE
+
+
+@app.get("/web/api/stock-chips")
+@web_login_required
+def web_stock_chips(uid):
+    """個股分析「法人籌碼」卡的融資券／大戶／外資小分頁（只讀公開資料）。"""
+    import chip_data
+    code = normalize_code(request.args.get("code", ""))
+    part = request.args.get("part", "")
+    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or "") or part not in ("margin", "qfii", "tdcc"):
+        return make_response('<p class="ck-empty">參數不正確。</p>', 400)
+    store = _chip_store()
+    try:
+        if part == "margin":
+            body = chip_data.render_margin(store.series("margin", code))
+        elif part == "qfii":
+            body = chip_data.render_qfii(store.series("qfii", code))
+        else:
+            body = chip_data.render_tdcc(store.tdcc_series(code))
+    except Exception as exc:
+        print("⚠️ 籌碼小分頁 %s %s 失敗：%s" % (part, code, type(exc).__name__), flush=True)
+        body = '<p class="ck-empty">資料暫時讀不到，稍後再試。</p>'
     response = make_response(body)
     response.headers["Content-Type"] = "text/html; charset=utf-8"
     response.headers["Cache-Control"] = "private, no-store"
