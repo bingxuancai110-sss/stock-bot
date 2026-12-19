@@ -33,17 +33,23 @@
   }
   function updateReveals(){
     revealFrame=0;if(document.hidden)return;
-    var edge=innerHeight-110, distance=Math.min(180,innerHeight*.24);
+    // Text fully above the bottom nav must be fully clear; only the part
+    // still under the nav (or below the screen) is faded.
+    var edge=revealEdge(), distance=Math.max(60,innerHeight-edge);
     var atEnd=scrollY+innerHeight>=document.documentElement.scrollHeight-4;
     var updates=[];
     revealActive.forEach(function(node){
       if(!node.isConnected||motion.matches){updates.push({node:node,done:true});return;}
-      var progress=Math.max(0,Math.min(1,(edge-node.getBoundingClientRect().top)/distance));
+      var progress=Math.max(0,Math.min(1,(edge-node.getBoundingClientRect().top)/(node.matches(revealCharts)?Math.min(180,innerHeight*.24):distance)));
       var minimum=node.matches(revealCharts)?0.4:0.08;
       updates.push({node:node,done:progress>=1||atEnd,opacity:String(minimum+(1-minimum)*progress)});
     });
     // Complete every geometry read before writing styles for this frame.
     updates.forEach(function(update){if(update.done)finishReveal(update.node);else if(update.node.style.getPropertyValue('--ui-reveal-opacity')!==update.opacity)update.node.style.setProperty('--ui-reveal-opacity',update.opacity);});
+  }
+  function revealEdge(){
+    var nav=document.querySelector('.app-bottom-nav'),top=nav&&nav.getClientRects().length?nav.getBoundingClientRect().top:0;
+    return (top>innerHeight*.5&&top<innerHeight?top:innerHeight-110)-12;
   }
   function scheduleReveals(){if(!revealFrame&&!document.hidden)revealFrame=requestAnimationFrame(updateReveals);}
   function prepareViewport(scope) {
@@ -71,7 +77,7 @@
       revealSeen.add(section);
       // Below-viewport editorial text and plots fade with their scroll position.
       // Quotes, plot controls/readouts and initially visible content stay immediate.
-      var start=innerHeight-110-(section.matches(revealCharts)?Math.min(180,innerHeight*.24):0);
+      var start=revealEdge()-(section.matches(revealCharts)?Math.min(180,innerHeight*.24):0);
       if(rect.top>start){
         section.style.setProperty('--ui-reveal-opacity',section.matches(revealCharts)?'.4':'.08');
         section.classList.add('ui-section-arrive');revealObserver.observe(section);
