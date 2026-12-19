@@ -29623,7 +29623,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/alloc-unroll.js?v=1"></script>
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-15">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-16">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
 <script defer src="/static/onboarding-tour.js?v=tour-2"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -52942,7 +52942,7 @@ def render_workbench_body(initial_tab=""):
 </style>
 <p class="wb-disclaimer">選股台專注市場選股與訊號；個人持股請到「持股」頁查看完整組合分析。進入選股台先顯示黑馬快照；其他分頁點到哪裡才讀哪一份已保存快照／推薦紀錄，不因切換分頁重新掃描市場。資料缺漏維持待確認，不以推測數字補足。</p>
 </section>
-<aside class="wb-drawer" id="wb-drawer" aria-hidden="true"><div class="wb-drawer-actions"><button type="button" id="wb-back" data-no-haptic>‹ 回到選股清單</button><button type="button" id="wb-close" aria-label="關閉" data-no-haptic>×</button></div><div id="wb-detail"></div></aside><div class="wb-mask" id="wb-mask" hidden></div>
+<aside class="wb-drawer" id="wb-drawer" aria-hidden="true"><div class="wb-drawer-actions"><button type="button" id="wb-back" data-haptic>‹ 回到選股清單</button><button type="button" id="wb-close" aria-label="關閉" data-haptic>×</button></div><div id="wb-detail"></div></aside><div class="wb-mask" id="wb-mask" hidden></div>
 
 
 
@@ -54440,6 +54440,8 @@ function bindFactors(){
     if(!root.isConnected)return;
     var b=e.target&&e.target.closest?e.target.closest('#wb-close,#wb-back'):null;
     if(!b)return;
+    /* iPhone 觸覺回饋：按鈕上蓋著透明開關，讓開關先震、再由它把點擊轉給按鈕。 */
+    if(e.target.classList&&e.target.classList.contains('hx-cover'))return;
     e.preventDefault();e.stopPropagation();if(e.stopImmediatePropagation)e.stopImmediatePropagation();
     if(!state.closingDrawer)closeDrawer(e);
   },true);
@@ -54455,6 +54457,7 @@ function bindFactors(){
     },{capture:true,passive:true});
     document.addEventListener('touchend',function(e){
       if(!root.isConnected)return;
+      if(e.target.classList&&e.target.classList.contains('hx-cover'))return;
       var b=e.target&&e.target.closest?e.target.closest('#wb-close,#wb-back'):null;
       var t=e.changedTouches&&e.changedTouches[0],s=start;start=null;
       if(!b||!s||!t)return;
