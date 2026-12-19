@@ -233,3 +233,11 @@ html[data-ui-theme="terminal"] body #app-page-content .sb-quest :is(.sb-quest-go
 .sb-qtoast.is-in{transform:translate(-50%,0); opacity:1}
 .sb-qtoast svg{width:16px; height:16px; fill:none; stroke:#7BE0A9; stroke-width:3; stroke-linecap:round; stroke-linejoin:round}
 @media (prefers-reduced-motion:reduce){#app-page-content > .sb-qpill,.sb-qsheet-card,.sb-qtoast{animation:none; transition:none}}
+
+/* ── 頁面還在載入：只顯示「正在打開…」，說明與按鈕先藏起來 ── */
+.sb-tour-wait{display:none; align-items:center; gap:10px; margin:4px 0 2px; font-size:15px; font-weight:600; color:var(--t-soft-ink)}
+.sb-tour-wait i{flex:0 0 18px; width:18px; height:18px; border-radius:50%; border:2.5px solid var(--t-line); border-top-color:var(--t-accent); animation:sbTourSpin .8s linear infinite}
+.sb-tour-bubble.is-waiting .sb-tour-wait{display:flex}
+.sb-tour-bubble.is-waiting > :not(.sb-tour-wait):not(.sb-tour-chapters):not(.sb-tour-bubble-head){display:none!important}
+@keyframes sbTourSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.sb-tour-wait i{animation-duration:2.4s}}

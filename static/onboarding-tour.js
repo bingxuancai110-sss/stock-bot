@@ -149,6 +149,7 @@
       setTimeout(function () { dialog.remove(); go(0); }, 180);
     });
     root.appendChild(dialog);
+    warmAll();
     setTimeout(function () { var b = dialog.querySelector('[data-act="go"]'); if (b) b.focus(); }, 60);
   }
 
@@ -182,23 +183,76 @@
     }
     return null;
   }
-  // 切到該頁（已在該頁就不動），等元件出現（最多 6 秒），再捲到畫面中央。
-  function prepare(s, token, cb) {
-    var link = document.querySelector('.app-bottom-nav a[data-app-nav-key="' + s.page + '"], .top-nav a[data-app-nav-key="' + s.page + '"]');
-    var here = location.pathname.replace(/\/$/, '');
+  function navLink(page) {
+    return document.querySelector('.app-bottom-nav a[data-app-nav-key="' + page + '"], .top-nav a[data-app-nav-key="' + page + '"]');
+  }
+  function onPage(s) {
+    var link = navLink(s.page), here = location.pathname.replace(/\/$/, '');
     var want = (link && pathOf(link.getAttribute('href'))) || s.path;
-    if (link && pathOf(location.href) !== want && here.indexOf(s.path) !== 0) { try { link.click(); } catch (e) {} }
-    var t0 = Date.now();
-    (function poll() {
+    return !link || pathOf(location.href) === want || here.indexOf(s.path) === 0;
+  }
+  // 背景先抓好某一頁（伺服器慢時，切過去就不用等）。
+  function prefetch(page) {
+    var link = navLink(page);
+    if (!link || !window.stockBotPrefetchPage) return Promise.resolve(false);
+    return window.stockBotPrefetchPage(link.href);
+  }
+  // 新手看第一頁時，依導覽順序把各分頁一頁一頁先抓好（一次一頁，不擠伺服器）。
+  function warmAll() {
+    var pages = [];
+    STEPS.forEach(function (x) { if (pages.indexOf(x.page) < 0 && !onPage(x)) pages.push(x.page); });
+    pages.reduce(function (chain, page) { return chain.then(function () { return root ? prefetch(page) : false; }); }, Promise.resolve());
+  }
+  function pageBusy() {
+    var c = document.getElementById('app-page-content');
+    return !!c && (c.getAttribute('aria-busy') === 'true' || !!c.querySelector('#loading:not(.is-complete)'));
+  }
+  // 先把該頁抓好再切過去，等頁面真的載完、元件出現（最多 25 秒），再捲到畫面中央。
+  function prepare(s, token, cb) {
+    var switching = !onPage(s);
+    if (switching) {
+      prefetch(s.page).then(function () {
+        if (token !== navToken || !root) return;
+        var link = navLink(s.page);
+        if (link && !onPage(s)) { try { link.click(); } catch (e) {} }
+        poll();
+      });
+    } else poll();
+    var t0 = Date.now(), settledAt = 0;
+    function poll() {
       if (token !== navToken || !root) return;
-      var t = findTarget(s.sel);
+      var settled = !pageBusy() && onPage(s);
+      if (settled && !settledAt) settledAt = Date.now();
+      if (!settled) settledAt = 0;
+      var t = settled ? findTarget(s.sel) : null;
+      // 頁面已載完但這個元件不存在（例如還沒有持股）：再等 1.2 秒就直接顯示說明，不白等。
+      if (!t && settledAt && Date.now() - settledAt > 1200) { cb(null); return; }
       if (t) {
         var r = t.getBoundingClientRect(), tall = r.height > window.innerHeight * 0.5;
         try { t.scrollIntoView({ block: tall ? 'start' : 'center', behavior: 'smooth' }); } catch (e) { t.scrollIntoView(); }
-        setTimeout(function () { if (token === navToken) cb(t); }, 420);
-      } else if (Date.now() - t0 > 6000) cb(null);
+        setTimeout(function () { if (token === navToken) cb(t); }, switching ? 480 : 380);
+      } else if (Date.now() - t0 > 25000) cb(null);
       else setTimeout(poll, 140);
-    })();
+    }
+  }
+  // 頁面還在載入時，說明先不出來，只顯示「正在打開…」。
+  function waiting(s) {
+    bubble.classList.add('is-waiting');
+    var w = bubble.querySelector('.sb-tour-wait');
+    if (!w) {
+      w = el('p', 'sb-tour-wait');
+      var head = bubble.querySelector('.sb-tour-bubble-head');
+      bubble.insertBefore(w, head ? head.nextSibling : bubble.firstChild);
+    }
+    w.innerHTML = '<i aria-hidden="true"></i>正在打開「' + s.chapter + '」…';
+  }
+  function ready(t) {
+    bubble.classList.remove('is-waiting');
+    curTarget = t; place();
+    var next = taskMode ? null : STEPS[step + 1];
+    if (next && next.page !== STEPS[step].page) prefetch(next.page);
+    var b = bubble.querySelector('[data-act="next"],[data-act="do"]');
+    if (b) b.focus({ preventScroll: true });
   }
 
   function go(i) {
@@ -231,9 +285,10 @@
         setTimeout(syncQuest, 80);
       });
       bubble.classList.remove('is-in'); void bubble.offsetWidth; bubble.classList.add('is-in');
-      bubble.querySelector('[data-act="do"]').focus({ preventScroll: true });
-      curTarget = null; spot.style.opacity = '0'; dim.style.clipPath = 'none'; place();
-      prepare(s, token, function (t) { curTarget = t; place(); });
+      curTarget = null; spot.style.opacity = '0'; dim.style.clipPath = 'none';
+      if (!onPage(s) || !findTarget(s.sel)) waiting(s);
+      place();
+      prepare(s, token, ready);
       return;
     }
     bubble.setAttribute('aria-label', '導覽 ' + (i + 1) + ' / ' + STEPS.length + '：' + s.title);
@@ -251,10 +306,11 @@
     var prev = bubble.querySelector('[data-act="prev"]');
     if (prev) prev.addEventListener('click', function () { go(step - 1); });
     bubble.classList.remove('is-in'); void bubble.offsetWidth; bubble.classList.add('is-in');
-    bubble.querySelector('[data-act="next"]').focus({ preventScroll: true });
-    // 換頁中：先把聚光燈收起來，氣泡留在畫面中央
-    curTarget = null; spot.style.opacity = '0'; dim.style.clipPath = 'none'; place();
-    prepare(s, token, function (t) { curTarget = t; place(); });
+    // 換頁中：先把聚光燈收起來，氣泡留在畫面中央只顯示「正在打開…」
+    curTarget = null; spot.style.opacity = '0'; dim.style.clipPath = 'none';
+    if (!onPage(s) || !findTarget(s.sel)) waiting(s);
+    place();
+    prepare(s, token, ready);
   }
 
   function place() {
