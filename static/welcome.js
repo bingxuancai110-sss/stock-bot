@@ -45,9 +45,32 @@
     });
   });
 
-  document.querySelectorAll('[data-wl-feature]').forEach(function (f) {
-    function tog() { var o = f.classList.toggle('is-open'); f.setAttribute('aria-expanded', o ? 'true' : 'false'); }
-    f.addEventListener('click', tog);
-    f.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tog(); } });
+  // 功能卡：點開彈出該頁完整畫面
+  var sheet = null, lastFocus = null;
+  function closeSheet() {
+    if (!sheet) return;
+    sheet.classList.remove('is-open'); document.documentElement.classList.remove('wl-sheet-open');
+    var s = sheet; sheet = null; setTimeout(function () { s.remove(); }, 260);
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+  function openSheet(card) {
+    var key = card.getAttribute('data-wl-shot'), title = card.getAttribute('data-wl-title') || '';
+    lastFocus = card;
+    sheet = document.createElement('div'); sheet.className = 'wl-sheet';
+    sheet.innerHTML = '<div class="wl-sheet-card" role="dialog" aria-modal="true" aria-label="' + title + '畫面">' +
+      '<div class="wl-sheet-head"><b>' + title + '</b><button type="button" class="wl-sheet-x" aria-label="關閉">×</button></div>' +
+      '<div class="wl-sheet-body"><div class="wl-sheet-phone"><img src="/static/about/' + key + '.jpg" alt="' + title + '頁面畫面"></div>' +
+      '<p class="wl-sheet-note">畫面為示範資料，登入後看到的是你自己的資料。</p></div>' +
+      '<div class="wl-sheet-foot"><a href="/auth/choose">開始使用 →</a></div></div>';
+    document.body.appendChild(sheet); document.documentElement.classList.add('wl-sheet-open');
+    sheet.addEventListener('click', function (e) { if (e.target === sheet) closeSheet(); });
+    sheet.querySelector('.wl-sheet-x').addEventListener('click', closeSheet);
+    requestAnimationFrame(function () { sheet && sheet.classList.add('is-open'); });
+    sheet.querySelector('.wl-sheet-x').focus();
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+  document.querySelectorAll('[data-wl-shot]').forEach(function (f) {
+    f.addEventListener('click', function () { openSheet(f); });
+    f.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSheet(f); } });
   });
 })();

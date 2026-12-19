@@ -5,8 +5,8 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-4"
-WELCOME_JS_VERSION = "wl-2"
+WELCOME_CSS_VERSION = "wl-5"
+WELCOME_JS_VERSION = "wl-3"
 
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
@@ -118,13 +118,18 @@ def _foot():
             '<a href="/about">認識台股 BOT →</a></footer>')
 
 
+SHOT_BY_ICON = {"home": "today", "pie": "positions", "search": "screener", "etf": "etf", "map": "more", "trophy": "more"}
+
+
 def _features(items, extra_class=""):
+    """功能卡：點一下彈出該頁的完整畫面（真實截圖）。"""
     cards = []
     for icon, title, text, bullets in items:
         bl = ("<ul>" + "".join(f"<li>{b}</li>" for b in bullets) + "</ul>") if bullets else ""
-        tap = ' data-wl-feature tabindex="0" role="button" aria-expanded="false"' if bullets else ""
-        chev = '<span class="wl-chev" aria-hidden="true"></span>' if bullets else ""
-        cards.append(f'<article class="wl-feature{" is-tap" if bullets else ""}"{tap}><span class="wl-icon">{_icon(icon)}</span>'
+        shot = SHOT_BY_ICON.get(icon, "")
+        tap = f' data-wl-shot="{shot}" data-wl-title="{title}" tabindex="0" role="button" aria-haspopup="dialog"' if shot else ""
+        chev = '<span class="wl-chev" aria-hidden="true"></span>' if shot else ""
+        cards.append(f'<article class="wl-feature{" is-tap" if shot else ""}"{tap}><span class="wl-icon">{_icon(icon)}</span>'
                      f'<div><h3>{title}</h3><p>{text}</p></div>{chev}{bl}</article>')
     return f'<div class="wl-features {extra_class}">' + "".join(cards) + "</div>"
 
