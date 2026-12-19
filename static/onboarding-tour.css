@@ -143,3 +143,93 @@ html[data-ui-theme="terminal"] body #app-page-content .sb-quest :is(.sb-quest-go
 .sb-tour-progress{flex-wrap:nowrap;gap:3px}
 .sb-tour-progress i{width:4px;height:4px;flex:none}
 .sb-tour-progress i.on{width:14px}
+
+/* ── 第一頁（v4）：歡迎＋能幫你什麼＋五格地圖 ── */
+.sb-intro{padding:0!important; overflow:hidden auto}
+.sb-intro .sb-tour-x{right:14px; top:14px}
+.sb-intro-hero{padding:26px 22px 22px; background:var(--t-hero); color:var(--t-hero-ink)}
+.sb-intro-hero p{margin:0 0 8px; font-size:13px; opacity:.85; letter-spacing:.04em}
+.sb-intro-hero h2{margin:0 0 10px; font:700 26px/1.25 var(--t-head-font); color:inherit}
+.sb-intro-hero span{display:block; font-size:14px; line-height:1.5; opacity:.9}
+.sb-intro-body{padding:16px 18px 4px}
+.sb-intro-body h3{margin:6px 0 10px; font-size:14px; font-weight:700; color:var(--t-ink)}
+.sb-intro-helps{list-style:none; margin:0 0 14px; padding:0; display:grid; gap:8px}
+.sb-intro-helps li{display:flex; align-items:center; gap:12px; padding:11px 12px; border-radius:var(--t-radius-sm); background:var(--t-soft)}
+.sb-intro-helps i{flex:0 0 36px; height:36px; display:grid; place-items:center; border-radius:10px; background:var(--t-surface); color:var(--t-accent)}
+.sb-intro-helps svg{width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+.sb-intro-helps b{display:block; font-size:15px; color:var(--t-ink)}
+.sb-intro-helps small{display:block; margin-top:2px; font-size:12.5px; color:var(--t-soft-ink)}
+.sb-intro-tabs{display:grid; grid-template-columns:repeat(5,1fr); gap:6px}
+.sb-intro-tabs span{padding:8px 0; border-radius:10px; background:var(--t-soft); text-align:center; font-size:12.5px; font-weight:600; color:var(--t-ink); white-space:nowrap}
+.sb-intro-note{margin:10px 0 0; font-size:12.5px; color:var(--t-faint)}
+.sb-intro-actions{display:grid; gap:8px; padding:16px 18px 18px}
+.sb-intro-actions .sb-tour-btn{width:100%; min-height:48px}
+.sb-intro-actions p{margin:2px 0 0; text-align:center; font-size:12px; color:var(--t-faint)}
+
+/* ── 單一任務氣泡 ── */
+.sb-task-chip{display:inline-block; margin-bottom:6px; padding:3px 9px; border-radius:99px; background:var(--t-accent-soft); color:var(--t-accent); font-size:12px; font-weight:700}
+.sb-tour-bubble-foot.is-task span{flex:1; font-size:12.5px; color:var(--t-faint)}
+
+/* ── 頂部置頂：新手任務進度條（插在 #app-page-content 最上面） ── */
+#app-page-content > .sb-qpill{
+  --t-surface:var(--st-surface,#fff); --t-ink:var(--st-ink,#243647); --t-soft-ink:var(--st-ink-soft,#586B7D);
+  --t-line:var(--st-line,#DCE3E9); --t-accent:var(--st-accent,#244D68); --t-soft:var(--st-soft,#E9EEF2);
+  position:relative; z-index:2;
+  display:flex!important; align-items:center; gap:12px; margin:8px 12px 12px!important; padding:9px 12px!important;
+  border:1px solid var(--t-line)!important; border-radius:16px!important; background:var(--t-surface)!important; color:var(--t-ink)!important;
+  box-shadow:0 6px 18px rgba(16,40,64,.08); cursor:pointer; text-align:left; -webkit-tap-highlight-color:transparent;
+  animation:sbQIn .32s cubic-bezier(.2,.9,.3,1) both;
+}
+#app-page-content > .sb-qpill:active{transform:scale(.985)}
+.sb-qpill-ring,.sb-qsheet-ring{position:relative; display:grid; place-items:center; flex:0 0 auto}
+.sb-qpill-ring{width:40px; height:40px}
+.sb-qsheet-ring{width:52px; height:52px}
+.sb-qring{position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg)}
+.sb-qring circle{fill:none; stroke:var(--t-soft,#E9EEF2); stroke-width:4}
+.sb-qring circle.on{stroke:#2E9E6B; stroke-linecap:round; transition:stroke-dasharray .5s ease}
+.sb-qpill-ring b,.sb-qsheet-ring b{position:relative; font:700 12px/1 Inter,var(--t-font,system-ui); color:var(--t-ink)}
+.sb-qsheet-ring b{font-size:15px}
+.sb-qpill-text{flex:1; min-width:0}
+.sb-qpill-text b{display:block; font-size:15px; color:var(--t-ink)}
+.sb-qpill-text small{display:block; margin-top:2px; font-size:12.5px; color:var(--t-soft-ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.sb-qpill-go{flex:0 0 18px; width:18px; height:18px; fill:none; stroke:var(--t-soft-ink); stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+@keyframes sbQIn{from{opacity:0; transform:translateY(-6px)}to{opacity:1; transform:none}}
+
+/* ── 任務清單抽屜 ── */
+.sb-qsheet{
+  --t-surface:var(--st-surface,#fff); --t-ink:var(--st-ink,#243647); --t-soft-ink:var(--st-ink-soft,#586B7D); --t-faint:var(--st-ink-faint,#708092);
+  --t-line:var(--st-line,#DCE3E9); --t-soft:var(--st-soft,#E9EEF2); --t-accent:var(--st-accent,#244D68); --t-on-accent:var(--st-on-accent,#fff);
+  position:fixed; inset:0; z-index:2147482900; font-family:var(--st-font,-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif); color:var(--t-ink)
+}
+.sb-qsheet *{box-sizing:border-box}
+.sb-qsheet-dim{position:absolute; inset:0; background:rgba(10,20,30,.42); opacity:0; transition:opacity .24s ease}
+.sb-qsheet-card{position:absolute; left:0; right:0; bottom:0; max-width:520px; margin:0 auto; max-height:86dvh; overflow:auto;
+  padding:10px 16px calc(16px + env(safe-area-inset-bottom,0px)); border-radius:22px 22px 0 0; background:var(--t-surface);
+  box-shadow:0 -12px 40px rgba(5,15,25,.22); transform:translateY(100%); transition:transform .28s cubic-bezier(.2,.9,.3,1)}
+.sb-qsheet.is-in .sb-qsheet-dim{opacity:1}
+.sb-qsheet.is-in .sb-qsheet-card{transform:none}
+.sb-qsheet-grip{display:block; width:40px; height:4px; margin:0 auto 12px; border-radius:4px; background:var(--t-line)}
+.sb-qsheet-card header{display:flex; align-items:center; gap:14px; margin-bottom:14px}
+.sb-qsheet-card h2{margin:0; font-size:20px; color:var(--t-ink)}
+.sb-qsheet-card header p{margin:3px 0 0; font-size:13px; color:var(--t-soft-ink)}
+.sb-qsheet-card ol{list-style:none; margin:0; padding:0; display:grid; gap:8px}
+.sb-qsheet-card li{display:flex; align-items:center; gap:12px; padding:12px; border-radius:14px; background:var(--t-soft)}
+.sb-qsheet-card li div{flex:1; min-width:0}
+.sb-qsheet-card li b{display:block; font-size:15px; color:var(--t-ink)}
+.sb-qsheet-card li small{display:block; margin-top:2px; font-size:12.5px; color:var(--t-soft-ink)}
+.sb-qcheck{flex:0 0 24px; width:24px; height:24px; display:grid; place-items:center; border-radius:50%; border:2px solid var(--t-line); background:var(--t-surface)}
+.sb-qsheet-card li.is-done .sb-qcheck{border-color:#2E9E6B; background:#2E9E6B; color:#fff}
+.sb-qcheck svg{width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:3; stroke-linecap:round; stroke-linejoin:round}
+.sb-qsheet-card li.is-done b{color:var(--t-soft-ink)}
+.sb-qsheet-card li em{font-style:normal; font-size:13px; color:var(--t-faint)}
+.sb-qsheet-card li button{flex:0 0 auto; min-height:34px; padding:0 14px; border:0; border-radius:99px; background:var(--t-accent); color:var(--t-on-accent); font:600 14px var(--st-font,inherit); cursor:pointer}
+.sb-qsheet-card footer{display:flex; justify-content:space-between; align-items:center; margin-top:12px; font-size:12.5px; color:var(--t-faint)}
+.sb-qsheet-card footer button{border:0; background:none; color:var(--t-faint); font:inherit; text-decoration:underline; cursor:pointer; padding:6px 0}
+
+/* ── 完成提示 ── */
+.sb-qtoast{position:fixed; left:50%; top:calc(env(safe-area-inset-top,0px) + 14px); z-index:2147483100; display:flex; align-items:center; gap:8px;
+  padding:10px 16px; border-radius:99px; background:#16324A; color:#fff; font:600 14px var(--st-font,-apple-system,"PingFang TC",sans-serif);
+  box-shadow:0 10px 30px rgba(5,15,25,.28); transform:translate(-50%,-140%); opacity:0; transition:transform .3s cubic-bezier(.2,.9,.3,1.2),opacity .2s ease; pointer-events:none}
+.sb-qtoast.is-in{transform:translate(-50%,0); opacity:1}
+.sb-qtoast svg{width:16px; height:16px; fill:none; stroke:#7BE0A9; stroke-width:3; stroke-linecap:round; stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){#app-page-content > .sb-qpill,.sb-qsheet-card,.sb-qtoast{animation:none; transition:none}}
