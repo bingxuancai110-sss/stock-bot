@@ -1,0 +1,43 @@
+"""今日頁大盤多空儀表：只讀公開資料，估算點數要算得對。"""
+import market_pulse
+
+
+def test_taifex_csv_keeps_only_foreign_txf_net_oi():
+    text = ("日期,商品名稱,身份別,多方交易口數,多空未平倉口數淨額\n"
+            "2026/12/17,臺股期貨,外資及陸資,1,-101935\n"
+            "2026/12/18,臺股期貨,自營商,1,-2171\n"
+            "2026/12/18,臺股期貨,外資及陸資,1,-104631\n")
+    assert market_pulse.parse_taifex_csv(text) == [("2026/12/17", -101935), ("2026/12/18", -104631)]
+
+
+def _row(close, change, market="上市", name="X"):
+    return {"name": name, "close": close, "change": change, "market": market}
+
+
+def test_contribution_uses_previous_cap_weight_and_skips_otc():
+    rows = {"A": _row(110, 10, name="甲"), "B": _row(90, -10, name="乙"), "C": _row(50, 5, market="上櫃")}
+    shares = {"A": 100, "B": 100, "C": 1000}
+    out = {code: pts for code, _, pts in market_pulse.index_contributions(rows, shares, 20000)}
+    # 前一日市值各半，A 漲 10%→ +1000 點，B 跌 10% → -1000 點
+    assert round(out["A"]) == 1000 and round(out["B"]) == -1000 and "C" not in out
+
+
+def test_live_quotes_use_close_cap_and_realtime_pct():
+    rows = {"A": _row(100, 0), "B": _row(100, 0)}
+    live = {"A": {"close": 102, "previous_close": 100}}
+    out = market_pulse.index_contributions(rows, {"A": 1, "B": 1}, 10000, live=live)
+    assert [(c, round(p)) for c, _, p in out] == [("A", 100)]
+
+
+def test_render_shows_each_part_and_fx_direction():
+    pulse = market_pulse.build_pulse(
+        {"day": "2026-12-18", "up": 900, "down": 800, "count": 1850},
+        {"day": "2026/12/18", "net": -104631, "change": -2696},
+        {"rate": 32.5, "change": 0.1, "pct": 0.3},
+        [("2330", "台積電", 50.0), ("1303", "南亞", -20.0)], "12/18 收盤")
+    page = market_pulse.render(pulse)
+    assert "上漲 900" in page and "平 150" in page and "下跌 800" in page
+    assert "淨空單 104,631 口" in page
+    assert "台積電 <span class=\"mp2-up\">▲50.0" in page and "南亞 <span class=\"mp2-down\">▼20.0" in page
+    assert "台幣貶值" in page
+    assert "讀不到" in market_pulse.render(market_pulse.build_pulse(None, None, None, [], ""))
