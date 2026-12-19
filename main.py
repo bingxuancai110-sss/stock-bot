@@ -29598,10 +29598,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/motion-polish.css?v=1">
 <script defer src="/static/motion-polish.js?v=1"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=7">
-<script defer src="/static/active-etf-nav.js?v=10"></script>
+<script defer src="/static/active-etf-nav.js?v=11"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=10">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=2"></script>
+<script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
