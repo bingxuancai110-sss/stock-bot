@@ -4865,6 +4865,7 @@ import hmac
 import hashlib
 from functools import wraps
 from flask import make_response, redirect, send_from_directory, url_for
+from flask import g as flask_g
 
 WEB_SESSION_DAYS = 180  # 網頁登入權杖有效 180 天；有效使用期間會自動續期
 _WEB_SESSION_CACHE = {}
@@ -5216,6 +5217,9 @@ def web_login_required(view):
     @wraps(view)
     def wrapper(*args, **kwargs):
         uid = current_web_user()
+        if uid:
+            # 外框用來分辨「這個分頁快取是誰的」，只放雜湊，不放原始帳號。
+            flask_g.web_uid = uid
         if not uid:
             # fragment 不能回完整 HTML 登入頁；否則 loading shell 會把整頁
             # 登入畫面塞進既有 content，造成 LINE WebView 看似突然跳頁。
@@ -27882,6 +27886,15 @@ IOS_SPLASH_LINKS = "\n".join(
 )
 
 
+def _shell_user_tag():
+    """分頁快取 (sessionStorage) 用的使用者標記：帳號雜湊前 12 碼，換帳號就不會讀到別人的快照。"""
+    try:
+        uid = flask_g.get("web_uid") if has_request_context() else None
+    except Exception:
+        uid = None
+    return hashlib.sha256(str(uid).encode("utf-8")).hexdigest()[:12] if uid else ""
+
+
 def render_page(title, body, nav_active=None, user_name=None):
     """所有網頁共用的外框。用字串組裝就好，這個規模不需要模板引擎。"""
     MORE_NAV_ICON = "M5 5h5.5v5.5H5zM13.5 5H19v5.5h-5.5zM5 13.5h5.5V19H5zM13.5 13.5H19V19h-5.5z"
@@ -29626,7 +29639,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/redesign.css?v=rd-17">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-4">
 <script defer src="/static/onboarding-tour.js?v=tour-4"></script>
-</head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
+</head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
     <div class="nav-loader-head">
@@ -30198,10 +30211,51 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 
   function rememberEtfSnapshot(key, fragment) {{
     preloadedPages.delete(key);
-    preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + 300000}});
+    preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + ETF_SNAPSHOT_TTL, etf:true}});
     var etfKeys = Array.from(preloadedPages.keys()).filter(function(item) {{ return item.split('?')[0] === '/web/active-etf'; }});
     if (etfKeys.length > 21) preloadedPages.delete(etfKeys[0]);
+    saveEtfStore();
   }}
+
+  // 主動ETF 快照另存一份在這個分頁的 sessionStorage：App 進背景、整頁重新載入後，
+  // 切回看過的分頁直接顯示，不必再向伺服器要一次（正式站每次 1–7 秒）。
+  // 只存快照 HTML，以帳號雜湊分開；「刷新快照」或換帳號就清掉。
+  var ETF_SNAPSHOT_TTL = 600000, ETF_STORE_KEY = 'sb_etf_snap_v1', ETF_STORE_MAX = 2400000;
+  var etfStoreUser = (document.body && document.body.dataset.sbUser) || '', etfStoreTimer = 0;
+  function isEtfKey(item) {{ return item.split('?')[0] === '/web/active-etf'; }}
+  function saveEtfStore() {{
+    if (!etfStoreUser) return;
+    window.clearTimeout(etfStoreTimer);
+    etfStoreTimer = window.setTimeout(function() {{
+      var items = {{}}, total = 0, nowWall = Date.now(), nowPerf = performance.now();
+      Array.from(preloadedPages.keys()).filter(isEtfKey).reverse().forEach(function(item) {{
+        var entry = preloadedPages.get(item), left = entry && entry.etf ? entry.expiresAt - nowPerf : 0;
+        if (left <= 0 || total + entry.fragment.length > ETF_STORE_MAX) return;
+        items[item] = {{html:entry.fragment, until:nowWall + left}};
+        total += entry.fragment.length;
+      }});
+      try {{ sessionStorage.setItem(ETF_STORE_KEY, JSON.stringify({{user:etfStoreUser, items:items}})); }}
+      catch (ignore) {{ clearEtfStore(); }}
+    }}, 250);
+  }}
+  function clearEtfStore() {{
+    window.clearTimeout(etfStoreTimer);
+    try {{ sessionStorage.removeItem(ETF_STORE_KEY); }} catch (ignore) {{}}
+  }}
+  function restoreEtfStore() {{
+    var store = null;
+    try {{ store = JSON.parse(sessionStorage.getItem(ETF_STORE_KEY) || 'null'); }} catch (ignore) {{}}
+    if (!store || !store.items) return;
+    if (!etfStoreUser || store.user !== etfStoreUser) {{ clearEtfStore(); return; }}
+    var nowWall = Date.now(), nowPerf = performance.now();
+    Object.keys(store.items).reverse().forEach(function(item) {{
+      var saved = store.items[item], left = saved && saved.html ? saved.until - nowWall : 0;
+      if (left > 0 && left <= ETF_SNAPSHOT_TTL && !preloadedPages.has(item)) {{
+        preloadedPages.set(item, {{fragment:saved.html, expiresAt:nowPerf + left, etf:true}});
+      }}
+    }});
+  }}
+  restoreEtfStore();
 
   function pagePreloadCandidates() {{
     var inEtf = location.pathname === '/web/active-etf';
@@ -30333,7 +30387,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 
   function resetPagePreloads() {{
     stopPagePreload();
-    preloadedPages.clear();
+    // 主動ETF 快照是盤後資料，不跟著持股或背景切換失效；只有「刷新快照」才清。
+    Array.from(preloadedPages.keys()).forEach(function(item) {{
+      if (!preloadedPages.get(item)?.etf) preloadedPages.delete(item);
+    }});
     preloadedData.clear();
     preloadAttempted.clear();
     noticeFetchedAt = -Infinity;
@@ -30450,6 +30507,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       [preloadedPages, preloadAttempted].forEach(function(cache) {{
         Array.from(cache.keys()).forEach(function(item) {{ if (item.split('?')[0] === '/web/active-etf') cache.delete(item); }});
       }});
+      clearEtfStore();
       if (preloadJob && preloadJob.key.split('?')[0] === '/web/active-etf') preloadJob.controller.abort();
       document.dispatchEvent(new CustomEvent('stockbot:etfsnapshotrefresh'));
     }}
@@ -30741,6 +30799,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var key = appViewKey(location.href);
     preloadedPages.delete(key);
     preloadAttempted.delete(key);
+    if (isEtfKey(key)) saveEtfStore();
     switchAppPage(location.href, false);
   }};
 
