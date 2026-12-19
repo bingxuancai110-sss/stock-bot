@@ -29637,8 +29637,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-17">
-<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-6">
-<script defer src="/static/onboarding-tour.js?v=tour-6"></script>
+<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-7">
+<script defer src="/static/onboarding-tour.js?v=tour-7"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
