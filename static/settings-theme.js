@@ -3,7 +3,7 @@
   'use strict';
   if (window.StockBotThemeSettings) return;
   window.StockBotThemeSettings = true;
-  var valid = ['mist', 'night', 'terminal', 'paper', 'vivid', 'mono'];
+  var valid = ['mist', 'night', 'paper', 'vivid', 'glass', 'neon', 'pop'];
   var timeoutMs = 22000;
   var switchTimer = null;
 
