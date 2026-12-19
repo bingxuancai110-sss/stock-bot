@@ -1090,4 +1090,18 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 @media (prefers-reduced-motion:reduce) { html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-chart-dot::after { animation:none; } }
 /* 深色主卡上，iPhone 觸覺用的透明開關（2% 不透明）會浮出淡方框：再乘一層 filter 讓它看不見，觸感照常。 */
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-hero input.hx-cover { filter:opacity(.04) !important; }
+
+/* rd-17 資產配置：圓心／長條下方的讀值 (總資產或選中那檔)；選中的圖例保持看得到，其他淡掉。 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center { display:flex; flex-direction:column; align-items:center; gap:1px; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center small { font-size:11px; max-width:96px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center b { font-size:18px !important; line-height:1.15; font-family:var(--rd-num, inherit); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center em { font-style:normal; font-size:11px; color:var(--sb-color-ink-faint,#8b9bab); font-variant-numeric:tabular-nums; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center.is-bar { flex-direction:row; justify-content:center; align-items:baseline; gap:8px; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center.is-bar small { max-width:none; font-size:12px; color:var(--sb-color-ink-soft,#5b6b7a); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center.is-bar b { font-size:16px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center.is-bar em { font-size:12px; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation .allocation-item { transition:opacity .2s ease; border-radius:8px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation .allocation-item, html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation .allocation-item :is(span,b) { color:var(--sb-color-ink,#0e2235) !important; -webkit-text-fill-color:var(--sb-color-ink,#0e2235) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation-legend:has([aria-pressed="true"]) .allocation-item:not([aria-pressed="true"]) { opacity:.42; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation .allocation-item[aria-pressed="true"] { background:var(--st-chip-bg, #eef3f7) !important; box-shadow:0 0 0 5px var(--st-chip-bg, #eef3f7) !important; }
 }

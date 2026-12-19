@@ -29619,11 +29619,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1218"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
-<script defer src="/static/position-allocation.js?v=20261219-1"></script>
-<script defer src="/static/alloc-unroll.js?v=1"></script>
+<script defer src="/static/position-allocation.js?v=20261219-2"></script>
+<script defer src="/static/alloc-unroll.js?v=2"></script>
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-16">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-17">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
 <script defer src="/static/onboarding-tour.js?v=tour-2"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -34341,7 +34341,7 @@ def render_position_allocation(allocation_items, total_value, held_count, cash_a
   <div class="p3-alloc-foot">{stats_html}{cash_form}</div>
   <p class="position-allocation-pending"{' hidden' if allocation_ready else ''}>資料尚未齊全，比例待確認。</p>
   <div class="position-allocation-chart"{' hidden' if not _arc_html else ''}>
-    <div class="position-allocation-body"><div class="position-allocation-visual"><svg viewBox="0 0 100 100" role="img" aria-label="持股與現金權重分布">{''.join(_arc_html)}<circle cx="50" cy="50" r="31" fill="#fff" stroke="#eef1f3" stroke-width=".5"/></svg><div class="position-allocation-center"><b data-allocation-center-title>總資產</b><strong data-allocation-center-weight data-home-sensitive>100.0%</strong><small data-allocation-center-value data-home-sensitive>{asset_total:,.0f} 元</small></div></div><div class="position-allocation-legend">{''.join(_legend_html)}</div></div>
+    <div class="position-allocation-body"><div class="position-allocation-visual"><svg viewBox="0 0 100 100" role="img" aria-label="持股與現金權重分布">{''.join(_arc_html)}<circle cx="50" cy="50" r="31" fill="#fff" stroke="#eef1f3" stroke-width=".5"/></svg><div class="position-allocation-center"><b data-allocation-center-title>總資產</b><strong data-allocation-center-weight data-home-sensitive>100.0%</strong><small data-allocation-center-value data-home-sensitive>{asset_total:,.0f} 元</small></div></div><div class="position-allocation-legend" data-no-haptic>{''.join(_legend_html)}</div></div>
     <div class="allocation-selection" aria-live="polite"><strong>點選圓環或名稱查看占比</strong></div>
   </div>
 </section>'''
