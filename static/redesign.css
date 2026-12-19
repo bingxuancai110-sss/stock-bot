@@ -402,6 +402,7 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-cou
 }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-count > i.etf-mix-up { background:var(--rd-up-soft); color:var(--st-up); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-count > i.etf-mix-down { background:var(--rd-down-soft); color:var(--st-down); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-count > i.etf-mix-exit { background:var(--st-soft,#e6ebf0); color:var(--st-ink-faint,#7b8794); -webkit-text-fill-color:var(--st-ink-faint,#7b8794); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-chevron { color:var(--st-ink-faint) !important; font-size:20px !important; transition:transform .2s var(--rd-ease); text-align:center; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content details[open] > summary .etf-report-chevron { transform:rotate(90deg); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-report-index-list .etf-inline-report { padding:0 16px 16px !important; }
