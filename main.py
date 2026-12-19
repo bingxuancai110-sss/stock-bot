@@ -34224,13 +34224,38 @@ def render_positions_fast_summary(uid, preview=False):
 </section>'''
 
 
-def _position_sparkline(price, points=63):
-    """持股清單的迷你走勢：用持股頁本來就有的近 3 個月日收盤（約 63 個交易日），和主卡預設期間一致。
+def _spark_day(value):
+    """收盤日期統一成 YYYYMMDD 字串（來源可能是 date、datetime 或字串）。"""
+    if hasattr(value, "strftime"):
+        return value.strftime("%Y%m%d")
+    digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+    return digits[:8] if len(digits) >= 8 else ""
 
+
+def _spark_series(price):
+    """(日期, 收盤) 配對；日期缺漏時日期給空字串，收盤不合理的點略過。"""
+    closes = (price or {}).get("closes") or []
+    dates = (price or {}).get("close_dates") or []
+    pairs = []
+    for i, c in enumerate(closes):
+        try:
+            c = float(c)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(c) or c <= 0:
+            continue
+        pairs.append((_spark_day(dates[i]) if i < len(dates) else "", round(c, 4)))
+    return pairs
+
+
+def _position_sparkline(price, points=63):
+    """持股清單的迷你走勢：預設近 3 個月日收盤（持股頁本來就有的序列）。
+
+    主卡切換期間時，前端用 data-p3-closes／data-p3-dates 重畫 1 個月或 3 個月；
+    今年／1 年／全部再向 /web/api/positions/sparklines 拿一年序列。
     沒有收盤序列就不畫（不補假線）。紅色＝期間上漲、綠色＝下跌。"""
-    closes = [float(c) for c in (price or {}).get("closes") or []
-              if isinstance(c, (int, float)) and math.isfinite(float(c)) and float(c) > 0]
-    closes = closes[-points:]
+    pairs = _spark_series(price)[-points:]
+    closes = [c for _d, c in pairs]
     if len(closes) < 5:
         return '<span class="p3-spark p3-spark-none" aria-hidden="true"></span>'
     lo, hi = min(closes), max(closes)
@@ -34240,7 +34265,9 @@ def _position_sparkline(price, points=63):
     path = " ".join(f"{pad + i * step:.1f},{pad + (1 - (c - lo) / span) * (h - 2 * pad):.1f}"
                     for i, c in enumerate(closes))
     tone = "up" if closes[-1] > closes[0] else "down" if closes[-1] < closes[0] else "flat"
-    return (f'<svg class="p3-spark {tone}" viewBox="0 0 72 26" preserveAspectRatio="none" aria-hidden="true">'
+    data = (f' data-p3-closes="{",".join(f"{c:g}" for c in closes)}"'
+            f' data-p3-dates="{",".join(d for d, _c in pairs)}"')
+    return (f'<svg class="p3-spark {tone}" viewBox="0 0 72 26" preserveAspectRatio="none" aria-hidden="true"{data}>'
             f'<polyline points="{path}"/></svg>')
 
 
@@ -35141,7 +35168,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </section>
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261105-5" defer></script>
-<script src="/static/positions-hero.js?v=1" defer></script>
+<script src="/static/positions-hero.js?v=2" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -35552,6 +35579,25 @@ body #app-page-content .position-card.allocation-focused{background:#F3F8FB!impo
         if _positions_fast_fragment_key is not None:
             _web_fragment_cache_put("positions-fast", _positions_fast_fragment_key, body)
     return respond_page("持股", body, "positions")
+
+
+@app.route("/web/api/positions/sparklines")
+@web_login_required
+def web_positions_sparklines(uid):
+    """持股清單迷你走勢的一年序列：主卡切到今年／1 年／全部時才載入（用一年日線，與個股損益走勢同一來源）。"""
+    try:
+        codes = sorted({str(p.get("code") or "").strip() for p in merge_positions(get_positions(uid))
+                        if str(p.get("code") or "").strip()})
+        quotes = get_realtime_stocks_bulk(codes, rng="1y") if codes else {}
+        series = {}
+        for code in codes:
+            pairs = _spark_series((quotes or {}).get(code))
+            if len(pairs) >= 5:
+                series[code] = {"d": [d for d, _c in pairs], "c": [c for _d, c in pairs]}
+        return jsonify(ok=True, series=series), 200, {"Cache-Control": "private, max-age=600"}
+    except Exception as exc:
+        print(f"⚠️ 持股迷你走勢一年序列失敗: {type(exc).__name__}", flush=True)
+        return jsonify(ok=False, series={}), 200, {"Cache-Control": "no-store"}
 
 
 @app.route("/web/api/positions/history")

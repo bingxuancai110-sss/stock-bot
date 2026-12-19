@@ -77,6 +77,63 @@
     });
   }
 
+
+  /* ---- 持股清單的迷你走勢跟著主卡期間 ---------------------------------- */
+  var yearSeries = null, yearLoading = null;
+  function sliceFor(period, dates, closes) {
+    var n = closes.length;
+    if (period === "1m") return closes.slice(Math.max(0, n - 21));
+    if (period === "ytd") {
+      var last = dates[n - 1] || "", year = last.slice(0, 4), out = [];
+      if (!year) return closes;
+      for (var i = 0; i < n; i++) if ((dates[i] || "").slice(0, 4) === year) out.push(closes[i]);
+      return out;
+    }
+    return closes; /* 3m：3 個月序列全部；1y／all：一年序列全部 */
+  }
+  function paintSpark(svg, values) {
+    if (!values || values.length < 2) return;
+    var lo = Math.min.apply(null, values), hi = Math.max.apply(null, values), span = (hi - lo) || 1;
+    var step = 68 / (values.length - 1);
+    var pts = values.map(function (c, i) { return (2 + i * step).toFixed(1) + "," + (2 + (1 - (c - lo) / span) * 22).toFixed(1); });
+    var line = svg.querySelector("polyline");
+    if (line) line.setAttribute("points", pts.join(" "));
+    var first = values[0], last = values[values.length - 1];
+    svg.classList.remove("up", "down", "flat");
+    svg.classList.add(last > first ? "up" : last < first ? "down" : "flat");
+  }
+  function loadYear() {
+    if (yearSeries) return Promise.resolve(yearSeries);
+    if (yearLoading) return yearLoading;
+    var token = "";
+    try { token = new URLSearchParams(location.search).get("t") || ""; } catch (e) {}
+    yearLoading = fetch("/web/api/positions/sparklines" + (token ? "?t=" + encodeURIComponent(token) : ""), {credentials: "same-origin"})
+      .then(function (r) { return r.ok ? r.json() : {series: {}}; })
+      .then(function (data) { yearSeries = (data && data.series) || {}; return yearSeries; })
+      .catch(function () { yearLoading = null; return {}; });
+    return yearLoading;
+  }
+  function updateSparks(app, period) {
+    var cards = app.querySelectorAll(".p3-card[data-position-code]");
+    function short() {
+      cards.forEach(function (card) {
+        var svg = card.querySelector("svg.p3-spark[data-p3-closes]");
+        if (!svg) return;
+        var closes = svg.dataset.p3Closes.split(",").map(Number), dates = (svg.dataset.p3Dates || "").split(",");
+        paintSpark(svg, sliceFor(period, dates, closes));
+      });
+    }
+    if (period === "1m" || period === "3m") { short(); return; }
+    loadYear().then(function (series) {
+      cards.forEach(function (card) {
+        var svg = card.querySelector("svg.p3-spark[data-p3-closes]"), item = series[card.dataset.positionCode];
+        if (!svg) return;
+        if (!item) { paintSpark(svg, svg.dataset.p3Closes.split(",").map(Number)); return; }
+        paintSpark(svg, sliceFor(period, item.d || [], item.c || []));
+      });
+    });
+  }
+
   function bindChart(app) {
     var box = app.querySelector("[data-p3-chart]");
     if (!box || box.dataset.p3Bound === "1") return;
@@ -89,12 +146,14 @@
     try { period = localStorage.getItem(KEY) || "3m"; } catch (e) {}
     if (keys.indexOf(period) < 0) period = keys.indexOf("3m") >= 0 ? "3m" : keys[keys.length - 1];
     drawChart(box, series, period, true);
+    if (period !== "3m") updateSparks(app, period);
     box.querySelectorAll("[data-p3-period]").forEach(function (b) {
       b.addEventListener("click", function () {
         if (b.disabled) return;
         period = b.dataset.p3Period;
         try { localStorage.setItem(KEY, period); } catch (e) {}
         drawChart(box, series, period, true);
+        updateSparks(app, period);
       });
     });
   }
