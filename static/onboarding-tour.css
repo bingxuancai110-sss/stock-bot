@@ -134,3 +134,12 @@ html body #app-page-content#app-page-content .sb-quest li.is-done .sb-quest-go{b
 html body #app-page-content .sb-quest-foot{margin:0!important;padding:12px 18px 16px!important;border-top:1px solid var(--st-sep,#E8EDF1)!important;font-size:12.5px!important;line-height:1.7!important;color:var(--st-ink-faint,#708092)!important}
 html[data-ui-theme="terminal"] body #app-page-content .sb-quest :is(.sb-quest-go,.sb-quest-dot){border-radius:2px!important}
 }
+
+/* 導覽 v2：章節進度（今日／持股／主動ETF／選股／更多） */
+.sb-tour-chapters{display:flex;gap:6px;margin:0 0 10px}
+.sb-tour-chapters span{flex:1;padding-bottom:4px;border-bottom:3px solid var(--t-line);text-align:center;color:var(--t-faint);font-size:11px;font-weight:800;transition:color .2s,border-color .2s}
+.sb-tour-chapters span.on{color:var(--t-accent);border-color:var(--t-accent)}
+.sb-tour-chapters span.past{border-color:color-mix(in srgb,var(--t-accent) 45%,var(--t-line))}
+.sb-tour-progress{flex-wrap:nowrap;gap:3px}
+.sb-tour-progress i{width:4px;height:4px;flex:none}
+.sb-tour-progress i.on{width:14px}

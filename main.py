@@ -29624,8 +29624,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-17">
-<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
-<script defer src="/static/onboarding-tour.js?v=tour-2"></script>
+<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-4">
+<script defer src="/static/onboarding-tour.js?v=tour-4"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -45200,7 +45200,7 @@ def web_more(uid):
         row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"', "slate"),
     ]).replace('</div></div>', '<div data-fugle-slot></div></div></div>')
     help_rows = group("說明", [
-        row("/web/portfolio?tour=1", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z", "新手導覽", "一分鐘認識各分頁", ' data-sb-tour-start="1"'),
+        row("/web/portfolio?tour=1", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z", "新手導覽", "14 步認識各分頁", ' data-sb-tour-start="1"'),
         row("/web/leaderboard/history", "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4m8-4h3a3 3 0 0 1-3 4M12 13v4m-4 4h8m-6-4h4", "排行榜歷史與規則", "月榜、賽季與計分方式"),
         row("/web/portfolio#sources", "M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "資料來源", "行情、法人與 ETF 資料從哪來"),
     ])
@@ -49023,7 +49023,7 @@ def web_portfolio(uid):
     <p class="sb-quest-count"><b data-sb-quest-done>0</b> / 4 已完成</p>
   </div>
   <ol class="sb-quest-list">
-    <li data-sb-task="tour"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>看一遍新手導覽</b><small>1 分鐘認識今日、持股、選股、主動 ETF 在哪裡。</small></span><a class="sb-quest-go" href="/web/portfolio?tour=1" data-sb-tour-start="1">開始</a></li>
+    <li data-sb-task="tour"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>看一遍新手導覽</b><small>14 步認識今日、持股、主動 ETF、選股在哪裡。</small></span><a class="sb-quest-go" href="/web/portfolio?tour=1" data-sb-tour-start="1">開始</a></li>
     <li data-sb-task="position"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>新增第一筆持股</b><small>輸入股票、股數和成本，損益與配置就會自動整理。</small></span><a class="sb-quest-go is-main" href="/web/positions" data-app-nav="1">新增</a></li>
     <li data-sb-task="screener"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>逛一次選股工作台</b><small>看看黑馬股、籌碼與技術條件，點任一檔看理由。</small></span><a class="sb-quest-go" href="/web/workbench" data-app-nav="1">前往</a></li>
     <li data-sb-task="install"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>加到手機主畫面</b><small>像 App 一樣一點就開，不用到 App Store 下載。</small></span><a class="sb-quest-go" href="/web/install">教我</a></li>
