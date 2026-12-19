@@ -29642,7 +29642,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
 <script defer src="/static/market-pulse.js?v=1"></script>
-<script defer src="/static/lazy-panels.js?v=1"></script>
+<script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261219-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-19">
@@ -35280,6 +35280,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <button type="button" class="p2-primary-action p3-add" data-p2-add aria-label="新增交易"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </div>
 <section class="p2-current-list" id="p2-panel-current" role="tabpanel" data-p2-panel="current">
+{_exdiv_placeholder()}
 <div class="p2-holdings-toolbar p3-sort" role="group" aria-label="持股排序">
  <button type="button" data-p3-sort="value" aria-pressed="true">市值</button><button type="button" data-p3-sort="day" aria-pressed="false">今日漲跌</button><button type="button" data-p3-sort="pct" aria-pressed="false">報酬率</button><button type="button" data-p3-sort="name" aria-pressed="false">名稱</button>
  <select id="p2-sort" data-p2-sort aria-label="持股排序" hidden>
@@ -59439,6 +59440,44 @@ def _company_cached(key, ttl, loader):
     return value
 
 
+def _exdiv_placeholder():
+    import exdividend
+    return exdividend.placeholder()
+
+
+def _exdiv_schedule():
+    import exdividend
+    return _company_cached("exdiv_schedule", 6 * 3600, lambda: exdividend.fetch_schedule(requests)) or []
+
+
+@app.get("/web/api/exdiv-upcoming")
+@web_login_required
+def web_exdiv_upcoming(uid):
+    """持股頁「即將除權息」卡：只列自己的持股；沒有就回空白。"""
+    import exdividend
+    body = ""
+    try:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT code, SUM(shares) FROM positions WHERE user_id = %s GROUP BY code HAVING SUM(shares) > 0",
+                        (str(uid),))
+            holdings = {str(code): int(shares) for code, shares in cur.fetchall()}
+            conn.rollback()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+        if holdings:
+            today = taiwan_today()
+            body = exdividend.render_card(exdividend.upcoming_for_positions(_exdiv_schedule(), holdings, today), today)
+    except Exception as exc:
+        print("⚠️ 即將除權息讀取失敗：%s" % type(exc).__name__, flush=True)
+    response = make_response(body)
+    response.headers["Content-Type"] = "text/html; charset=utf-8"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 def _company_event_store():
     import company_events
     snap = _load_shared_data_snapshot(company_events.STORE_KEY, max_age_seconds=60 * 86400)
@@ -59558,6 +59597,13 @@ def _refresh_company_events(extra_events=None):
                 _COMPANY_EVENTS_JOB["conf_at"] = time.time()
             except Exception as exc:
                 print("⚠️ 法說會一覽抓取失敗：%s" % type(exc).__name__, flush=True)
+        if now.hour >= 18:
+            try:
+                import exdividend
+                schedule = _exdiv_schedule()
+                events += exdividend.reminder_events(schedule, today, is_twse_trading_day)
+            except Exception as exc:
+                print("⚠️ 除權息提醒整理失敗：%s" % type(exc).__name__, flush=True)
     if not events:
         return 0
     store = _company_event_store()

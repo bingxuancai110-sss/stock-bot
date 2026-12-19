@@ -200,7 +200,7 @@ def merge(store, events, today: date, seen_at=None):
             continue
         ev = dict(ev)
         ev["seen"] = stamp
-        ev["notice_day"] = today.isoformat() if ev["kind"] == "conference" else ev["day"]
+        ev["notice_day"] = today.isoformat() if ev["kind"] in ("conference", "exdiv") else ev["day"]
         items[ev["id"]] = ev
         added.append(ev)
     cutoff = (today - timedelta(days=KEEP_DAYS)).isoformat()
