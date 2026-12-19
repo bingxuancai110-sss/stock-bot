@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 
 AUDIENCE_BASE = "https://stock-bot-6xct.onrender.com"
 # The OIDC audience stays the original URL (the server checks it); requests go to STOCKBOT_BASE_URL when set.
-BASE = (os.environ.get("STOCKBOT_BASE_URL") or AUDIENCE_BASE).rstrip("/")
+BASE = (os.environ.get("STOCKBOT_BASE_URL") or "https://stock-bot-sg.onrender.com").rstrip("/")
 PATH = "/cron/taiex-reduction"
 _token = None
 _issued = 0

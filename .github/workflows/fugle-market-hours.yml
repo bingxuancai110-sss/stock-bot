@@ -20,4 +20,4 @@ jobs:
         run: |
           curl --fail --silent --show-error \
             --retry 2 --retry-delay 10 --max-time 65 \
-            ${{ vars.STOCKBOT_BASE_URL || 'https://stock-bot-6xct.onrender.com' }}/health
+            ${{ vars.STOCKBOT_BASE_URL || 'https://stock-bot-sg.onrender.com' }}/health
