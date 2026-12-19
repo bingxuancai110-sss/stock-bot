@@ -92,10 +92,10 @@ def test_database_failure_is_unknown_instead_of_false_success_or_mist_default():
 
 def test_store_changes_only_theme_for_requested_user_and_commits_before_return():
     conn=MagicMock();cur=conn.cursor.return_value.__enter__.return_value
-    cur.fetchone.return_value=('terminal',);release=Mock()
-    assert ThemeStore(lambda:conn,release,THEMES).save('owner','terminal') == 'terminal'
+    cur.fetchone.return_value=('neon',);release=Mock()
+    assert ThemeStore(lambda:conn,release,THEMES).save('owner','neon') == 'neon'
     sql,params=cur.execute.call_args.args
-    assert params == ('owner','terminal') and 'RETURNING ui_theme' in sql
+    assert params == ('owner','neon') and 'RETURNING ui_theme' in sql
     assert 'positions' not in sql and 'ui_theme=EXCLUDED.ui_theme' in sql
     conn.commit.assert_called_once();release.assert_called_once_with(conn)
 
@@ -117,7 +117,7 @@ def test_effective_default_only_when_database_read_succeeds_without_profile():
 
 def test_all_styles_have_preview_data_and_their_own_css():
     css = Path('static/theme-styles.css').read_text(encoding='utf-8')
-    assert set(THEMES) == {'mist', 'night', 'terminal', 'paper', 'vivid', 'mono'}
+    assert set(THEMES) == {'mist', 'night', 'paper', 'vivid', 'glass', 'neon', 'pop'}
     for key, theme in THEMES.items():
         assert theme['label'] and theme['description']
         for color_key in ('page', 'surface', 'soft', 'ink', 'muted', 'line', 'brand', 'hero'):
