@@ -244,6 +244,15 @@ class ChipStore:
         self._ensure_worker()
         return out
 
+    def day_snapshots(self, kind, count=5):
+        """最近幾個交易日的全市場資料：[(日期, {code: [...]})] 由新到舊。"""
+        days = self.expected_days(count)
+        keys = [self._key(kind, d) for d in days]
+        self._hydrate(keys)
+        out = [(d, self.mem.get(k)) for d, k in zip(days, keys) if self.mem.get(k)]
+        self._ensure_worker()
+        return out[:count]
+
     def tdcc_latest(self, weeks=2):
         """最新幾週的全市場千張大戶資料：[(YYYYMMDD, {code: [...]})] 由新到舊。"""
         index_key = "chips_tdcc_index"
@@ -411,7 +420,7 @@ def render_tdcc(series):
 CHIPS_CSS = """
 .ck-tabs{position:relative}
 .ck-tabs>input{position:absolute;opacity:0;pointer-events:none}
-.ck-tabbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;margin:0 0 12px;border-radius:12px;background:var(--st-soft,#eef3f0)}
+.ck-tabbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;margin:0 0 12px;border-radius:12px;background:var(--st-soft,#eef3f0)}
 .ck-tabbar label{padding:8px 0;border-radius:9px;text-align:center;font-size:13.5px;font-weight:800;color:var(--st-ink-soft,#5d6b60);cursor:pointer}
 .ck-panel{display:none}
 #ck-t1:checked~.ck-tabbar label[for=ck-t1],#ck-t2:checked~.ck-tabbar label[for=ck-t2],#ck-t3:checked~.ck-tabbar label[for=ck-t3],#ck-t4:checked~.ck-tabbar label[for=ck-t4]{background:var(--st-surface,#fff);color:var(--st-ink,#26382f);box-shadow:0 2px 8px rgba(20,40,30,.08)}
@@ -440,10 +449,9 @@ def render_tabs(institutional_html, code):
     return (
         f'<style>{CHIPS_CSS}</style><div class="ck-tabs">'
         '<input type="radio" name="ck-tab" id="ck-t1" checked><input type="radio" name="ck-tab" id="ck-t2">'
-        '<input type="radio" name="ck-tab" id="ck-t3"><input type="radio" name="ck-tab" id="ck-t4">'
-        '<div class="ck-tabbar" role="tablist"><label for="ck-t1" data-no-haptic>法人</label><label for="ck-t2" data-no-haptic>融資券</label>'
-        '<label for="ck-t3" data-no-haptic>大戶</label><label for="ck-t4" data-no-haptic>外資</label></div>'
+        '<input type="radio" name="ck-tab" id="ck-t3">'
+        '<div class="ck-tabbar" role="tablist"><label for="ck-t1" data-no-haptic>三大法人</label><label for="ck-t2" data-no-haptic>融資融券</label>'
+        '<label for="ck-t3" data-no-haptic>大戶</label></div>'
         f'<div class="ck-panel ck-p1">{institutional_html}</div>'
         f'<div class="ck-panel ck-p2">{lazy("margin")}</div>'
-        f'<div class="ck-panel ck-p3">{lazy("tdcc")}</div>'
-        f'<div class="ck-panel ck-p4">{lazy("qfii")}</div></div>')
+        f'<div class="ck-panel ck-p3">{lazy("tdcc")}</div></div>')

@@ -222,10 +222,10 @@ _ITEM_LAYERS = {
     "ma": ["o-ma5", "o-ma20", "o-ma60"], "malong": ["o-ma120", "o-ma240"],
     "cross": ["o-cross", "o-ma5", "o-ma20"], "boll": ["o-boll"],
     "sr": ["o-res", "o-sup"], "y52": ["o-h52", "o-l52"], "gap": ["o-gap"], "brk": ["o-brk", "o-res", "o-sup"],
-    "pall": ["o-pt"], "vol": ["o-vma", "o-spike"], "rsi": ["s-rsi"], "kd": ["s-kd", "o-kdx"],
+    "vol": ["o-vma", "o-spike"], "rsi": ["s-rsi"], "kd": ["s-kd", "o-kdx"],
     "macd": ["s-macd"], "bias": ["s-bias", "o-ma20"],
 }
-_CATS = [("trend", "趨勢"), ("level", "價位"), ("pat", "型態"), ("ind", "指標")]
+_CATS = [("trend", "趨勢"), ("level", "價位"), ("ind", "指標")]
 
 
 def render_tech(t, k=None):
@@ -293,18 +293,7 @@ def render_tech(t, k=None):
          _tag(f"近 90 日共 {len(gaps)} 個"),
          "今天最低價比昨天最高價還高（或反過來），K 線中間就留下一段空白，叫<b>缺口</b>。"
          "沒被補回的缺口常變成支撐或壓力，圖上色塊就是缺口位置。")
-    # 型態：只列真的有出現的
     pats = marks.get("pat") or []
-    if pats:
-        item("pat", "pall", "全部", "全部 K 線型態", f"{len(pats)} 個", _tag("近 90 日"),
-             "把近 90 天找到的型態都標出來。<b>紅色▲偏多、綠色▼偏空</b>，點個別型態可以看說明。")
-    for pid, pname, plain in PATTERNS:
-        found = [x for x in pats if x[1] == pid]
-        if not found:
-            continue
-        j, _, d, label = found[-1]
-        item("pat", "pt" + pid, pname, pname, f"{len(found)} 次",
-             _tag(f"最近：{ago_text(j)}{label}・{'偏多' if d > 0 else '偏空'}", tone(d > 0)), html.escape(plain))
     vr = t["vol_ratio"]
     spikes = marks.get("spike") or []
     item("ind", "vol", "成交量", "成交量", "—" if vr is None else f"{vr:.2f} 倍",
@@ -327,51 +316,48 @@ def render_tech(t, k=None):
         item("ind", "bias", "乖離率", "乖離率", f"{bias_v:+.1f}%", _tag("離 20 日線"),
              "股價離月線多遠。<b>正太多</b>代表漲太急、容易拉回；<b>負太多</b>代表跌太急、容易反彈。")
 
-    # ── 目前重點：白話摘要，每句都能點 ──
-    points = []
-    if mas[20]:
-        pos = "上方" if last > mas[20] else "下方"
-        points.append(("ma", tone(last > mas[20]), f"股價在月線{pos}，均線{align}"))
-    if res and sup:
-        points.append(("sr", "", f"上面壓力 {_fp(res)}（{dist(res)}），下面支撐 {_fp(sup)}（{dist(sup)}）"))
-    recent_pat = [p for p in pats if n_days - 1 - p[0] <= 10]
-    if recent_pat:
-        j, pid, d, label = recent_pat[-1]
-        points.append(("pt" + pid, tone(d > 0), f"{ago_text(j)}出現「{label}」，{'偏多' if d > 0 else '偏空'}訊號"))
-    recent_brk = [x for x in brks if n_days - 1 - x[0] <= 5]
-    if recent_brk:
-        j, d = recent_brk[-1]
-        points.append(("brk", tone(d > 0), f"{ago_text(j)}{'突破近 20 日高點' if d > 0 else '跌破近 20 日低點'}"))
-    if rsi_v is not None and (rsi_v >= 70 or rsi_v <= 30):
-        points.append(("rsi", tone(rsi_v >= 70), f"RSI {rsi_v:.0f}，{'短線漲多偏熱' if rsi_v >= 70 else '短線跌深偏冷'}"))
-    elif k_v is not None:
-        points.append(("kd", tone(k_v > d_v), f"KD 指標：{'K 在 D 上面，短線偏強' if k_v > d_v else 'K 在 D 下面，短線偏弱'}"))
-    summary = "".join(f'<label class="spk-pt {cls}" for="spk-{tid}"><i></i><span>{html.escape(text)}</span><em></em></label>'
-                      for tid, cls, text in points[:4])
+    # ── 近期訊號清單：每一筆可以單獨標在 K 線上 ──
+    sigs = build_signals(k) if k else []
+    sig_rows = ""
+    for si, sg in enumerate(sigs):
+        cls = "u" if sg["d"] > 0 else "d" if sg["d"] < 0 else "f"
+        word = "偏多" if sg["d"] > 0 else "偏空" if sg["d"] < 0 else "留意"
+        sig_rows += (f'<label class="spk-sg" for="spk-s{si}"><i class="dot {cls}"></i>'
+                     f'<span class="sgm"><b>{html.escape(sg["name"])}</b><small>{_md_date(k, sg["j"])}・{ago_text(sg["j"])}</small></span>'
+                     f'<em class="{cls}">{word}</em><u></u></label>')
+    sig_block = ""
+    if sig_rows:
+        sig_block = ('<div class="spk-sigs"><div class="spk-sigh"><b>近期訊號</b><small>由新到舊・點一筆就標在 K 線上</small></div>'
+                     + sig_rows + '</div>')
+    else:
+        sig_block = '<div class="spk-sigs"><div class="spk-sigh"><b>近期訊號</b></div><p class="spk-none-t">近 90 日沒有出現明顯訊號。</p></div>'
+    extra_css = "".join(
+        f"#spk-s{si}:checked~.spx-kbox .{layer}{{display:inline}}"
+        for si, sg in enumerate(sigs) for layer in sg["layers"])
 
-    first_cat = "pat" if recent_pat else "trend"
     radios = '<input type="radio" name="spk" class="spk-ck" id="spk-none" checked aria-label="不畫">' + "".join(
-        f'<input type="radio" name="spk" class="spk-ck" id="spk-{tid}" aria-label="{tid}">'
-        for tid in list(_ITEM_LAYERS) + ["pt" + p[0] for p in PATTERNS])
-    cats = "".join(f'<input type="radio" name="spkc" class="spk-ck" id="spc-{c}"{" checked" if c == first_cat else ""} aria-label="{name}">'
+        f'<input type="radio" name="spk" class="spk-ck" id="spk-s{si}" aria-label="訊號 {si + 1}">' for si in range(len(sigs))
+    ) + "".join(f'<input type="radio" name="spk" class="spk-ck" id="spk-{tid}" aria-label="{tid}">' for tid in _ITEM_LAYERS)
+    cats = "".join(f'<input type="radio" name="spkc" class="spk-ck" id="spc-{c}"{" checked" if c == "trend" else ""} aria-label="{name}">'
                    for c, name in _CATS)
     tabs = "".join(f'<label class="spk-tab" for="spc-{c}">{name}</label>' for c, name in _CATS)
-    groups = "".join(f'<div class="spk-row r-{c}">{"".join(pills[c]) or "<span class=spk-none-t>近 90 日沒有出現</span>"}</div>'
+    groups = "".join(f'<div class="spk-row r-{c}">{"".join(pills[c]) or "<span class=spk-none-t>目前沒有資料</span>"}</div>'
                      for c, _ in _CATS)
-    chart = render_kline(k) if k else ""
+    chart = render_kline(k, sigs) if k else ""
     return (
-        f'<div class="spk">{radios}{cats}'
-        + (f'<div class="spk-sum"><div class="spk-sum-h">目前重點<small>點一句就畫在 K 線上</small></div>{summary}</div>' if summary else "")
+        f'<style>{extra_css}</style><div class="spk">{radios}{cats}'
+        '<input type="checkbox" class="spk-ck" id="spk-adv" aria-label="進階指標">'
         + chart
-        + '<p class="spk-hintbar">👆 點上面的重點，或下面的按鈕，就會畫在 K 線上</p>'
         + f'<div class="spk-cards">{"".join(cards)}</div>'
-        + f'<div class="spk-tabs">{tabs}</div><div class="spk-rows">{groups}</div>'
+        + sig_block
+        + '<label class="spk-advbtn" for="spk-adv"></label>'
+        + f'<div class="spk-adv"><div class="spk-tabs">{tabs}</div><div class="spk-rows">{groups}</div></div>'
         + '<p class="spx-note">指標依日線計算：RSI(14)、KD(9,3,3)、MACD(12,26,9)、布林(20,2σ)。'
-          'K 線型態由規則自動判斷，只描述過去價格，不是買賣訊號。</p>'
+          '訊號由規則自動判斷，只描述過去價格，不是買賣建議。</p>'
           '<script>(function(){document.querySelectorAll(".spk:not([data-spk])").forEach(function(r){'
           'r.setAttribute("data-spk","1");r.addEventListener("click",function(e){'
           'var l=e.target.closest&&e.target.closest("label[for^=spk-]");if(!l||!r.isConnected)return;'
-          'var i=document.getElementById(l.htmlFor);if(i&&i.checked&&i.id!=="spk-none"){e.preventDefault();'
+          'var i=document.getElementById(l.htmlFor);if(i&&i.type==="radio"&&i.checked&&i.id!=="spk-none"){e.preventDefault();'
           'document.getElementById("spk-none").checked=true;}});});})();</script></div>')
 
 
@@ -611,6 +597,41 @@ def kline_data(stock):
     }
 
 
+def _md_date(k, j):
+    d = k["dates"][j] or ""
+    return d[5:].replace("-", "/") if len(d) >= 10 else d
+
+
+def build_signals(k, limit=8):
+    """近期訊號清單（由新到舊）：每筆可以單獨標在 K 線上。"""
+    if not k:
+        return []
+    marks = k["marks"]
+    out = []
+    for j, _pid, d, name in marks["pat"]:
+        out.append({"j": j, "name": name, "d": d, "cat": "型態", "layers": ()})
+    for j, d in marks["cross"]:
+        out.append({"j": j, "name": "5/20 日線" + ("金叉" if d > 0 else "死叉"), "d": d, "cat": "均線", "layers": ("o-ma5", "o-ma20")})
+    for j, d in marks["kdx"]:
+        out.append({"j": j, "name": "KD " + ("向上交叉" if d > 0 else "向下交叉"), "d": d, "cat": "KD", "layers": ()})
+    for j, d in marks["brk"]:
+        out.append({"j": j, "name": "突破 20 日高" if d > 0 else "跌破 20 日低", "d": d, "cat": "價位", "layers": ()})
+    for j, a, b, fill, d in marks["gap"]:
+        if fill is None:
+            out.append({"j": j, "name": ("向上" if d > 0 else "向下") + "缺口未補", "d": d, "cat": "缺口", "layers": (),
+                        "gap": (a, b)})
+    for j, r in marks["spike"]:
+        out.append({"j": j, "name": f"爆量 {r:.1f} 倍", "d": 0, "cat": "量能", "layers": ()})
+    out.sort(key=lambda x: (-x["j"], x["cat"]))
+    seen, uniq = set(), []
+    for sg in out:
+        key = (sg["j"], sg["name"])
+        if key not in seen:
+            seen.add(key)
+            uniq.append(sg)
+    return uniq[:limit]
+
+
 def _poly(xs, vals, y, cls):
     pts, segs = [], []
     for x, val in zip(xs, vals):
@@ -633,7 +654,7 @@ def _fp(v):
 _MA_COLORS = {5: "m5", 20: "m20", 60: "m60", 120: "m120", 240: "m240"}
 
 
-def render_kline(k):
+def render_kline(k, sigs=()):
     if not k:
         return '<p class="spx-empty">日線資料不足，暫時畫不出 K 線。</p>'
     n = len(k["c"])
@@ -770,6 +791,24 @@ def render_kline(k):
             gaps.append(f'<text class="tag gap-t" x="{W - R - 2:.1f}" y="{y(b) - 3 if d < 0 else y(a) + 9:.1f}" text-anchor="end">'
                         f'{"向上" if d > 0 else "向下"}缺口 {_fp(a)}～{_fp(b)} 未補</text>')
     parts.append(f'<g class="ov o-gap" clip-path="url(#spk-clip)">{"".join(gaps)}</g>')
+    # 單一訊號標記（近期訊號清單點了才顯示）
+    for si, sg in enumerate(sigs):
+        j = sg["j"]
+        x = xs[j]
+        col = "#d93025" if sg["d"] > 0 else "#0b8f55" if sg["d"] < 0 else "#f59e0b"
+        g = ""
+        if sg.get("gap"):
+            ga, gb = sg["gap"]
+            g += (f'<rect x="{x - cw / 2:.1f}" y="{y(gb):.1f}" width="{W - R - x + cw / 2:.1f}" '
+                  f'height="{max(2.0, y(ga) - y(gb)):.1f}" fill="{col}" opacity=".28"/>')
+        g += (f'<rect x="{x - cw * 2.2:.1f}" y="{PT}" width="{cw * 4.4:.1f}" height="{PB - PT}" fill="{col}" opacity=".12" rx="3"/>'
+              f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{PT}" y2="{PB}" stroke="{col}" stroke-width="1" stroke-dasharray="3 3"/>')
+        label = f'{sg["name"]}・{_md_date(k, j)}'
+        lw = sum(10 if ord(ch) > 255 else 5.6 for ch in label) + 16
+        tx = min(max(x, L + lw / 2), W - R - lw / 2)
+        g += (f'<rect x="{tx - lw / 2:.1f}" y="{PT + 2}" width="{lw:.1f}" height="16" rx="8" fill="{col}"/>'
+              f'<text x="{tx:.1f}" y="{PT + 13.5}" text-anchor="middle" class="sg-t">{html.escape(label)}</text>')
+        parts.append(f'<g class="ov o-s{si}">{g}</g>')
     # 成交量（張）
     vols = [v or 0 for v in k["v"]]
     vmax = max(vols + [x or 0 for x in k["vma"]]) or 1
@@ -824,6 +863,12 @@ def render_kline(k):
 
 def kline_css():
     rules = []
+    for si in range(8):
+        rules.append(f"#spk-s{si}:checked~.spx-kbox .o-s{si}{{display:inline}}")
+        rules.append(f"#spk-s{si}:checked~.spk-sigs label[for=spk-s{si}]{{background:linear-gradient(90deg,rgba(47,111,219,.09),transparent)}}")
+        rules.append(f"#spk-s{si}:checked~.spk-sigs label[for=spk-s{si}] u{{background:#2f6fdb;color:#fff}}")
+        rules.append(f"#spk-s{si}:checked~.spk-sigs label[for=spk-s{si}] u::after{{content:'收起'}}")
+
     for tid, layers in list(_ITEM_LAYERS.items()) + [("pt" + p[0], ["o-pt" + p[0]]) for p in PATTERNS]:
         for layer in layers:
             disp = "block" if layer.startswith("s-") else "inline"
@@ -833,8 +878,8 @@ def kline_css():
         rules.append(f"#spk-{tid}:checked~.spk-sum label[for=spk-{tid}]{{background:#e8f0ff!important;color:#1d2939!important;border-radius:8px}}")
         rules.append(f"#spk-{tid}:checked~.spk-sum label[for=spk-{tid}] em::after{{content:'收起'}}")
     for c, _ in _CATS:
-        rules.append(f"#spc-{c}:checked~.spk-rows .r-{c}{{display:flex}}")
-        rules.append(f"#spc-{c}:checked~.spk-tabs label[for=spc-{c}]{{background:#fff;color:#1d2939;box-shadow:0 1px 4px rgba(0,0,0,.12)}}")
+        rules.append(f"#spc-{c}:checked~.spk-adv .r-{c}{{display:flex}}")
+        rules.append(f"#spc-{c}:checked~.spk-adv label[for=spc-{c}]{{background:#fff;color:#1d2939;box-shadow:0 1px 4px rgba(0,0,0,.12)}}")
     return "\n".join(rules)
 
 
@@ -1012,6 +1057,21 @@ SPX_CSS = """
 .spk-sub-h{font-size:11px;font-weight:800;color:#5e6b61;margin:0 2px 2px}
 .spk-sub-h i{display:inline-block;width:10px;height:3px;border-radius:2px;margin:0 3px 2px 0;vertical-align:middle}
 .spk-sub-h i.m5{background:#f59e0b}.spk-sub-h i.m60{background:#8b5cf6}
+.spk-sigs{margin:10px 0 6px;padding:2px 12px;border-radius:12px;background:var(--st-soft,#f3f6f9)}
+.spk-sigh{display:flex;justify-content:space-between;align-items:baseline;margin:10px 0 2px}
+.spk-sigh b{font-size:14px;font-weight:900;color:var(--st-ink,#1d2939)}.spk-sigh small{font-size:11px;color:var(--st-ink-faint,#8a948b)}
+.spk-sg{display:grid;grid-template-columns:10px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.spk-sg+.spk-sg{border-top:1px solid var(--st-sep,#e3e9ef)}
+.spk-sg .dot{width:9px;height:9px;border-radius:50%;background:#94a3b8}.spk-sg .dot.u{background:#d93025}.spk-sg .dot.d{background:#0b8f55}.spk-sg .dot.f{background:#f59e0b}
+.spk-sg .sgm b{display:block;font-size:14px;font-weight:800;color:var(--st-ink,#1d2939)}.spk-sg .sgm small{font-size:11.5px;color:var(--st-ink-faint,#8a948b);font-weight:600}
+.spk-sg em{font-style:normal;font-size:12px;font-weight:800}.spk-sg em.u{color:#d93025!important}.spk-sg em.d{color:#0b8f55!important}.spk-sg em.f{color:#b7791f!important}
+.spk-sg u{text-decoration:none;font-size:11.5px;font-weight:800;color:#2f6fdb;background:#e8f0ff;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.spk-sg u::after{content:"標在圖上"}
+.spk-advbtn{display:flex;justify-content:space-between;align-items:center;margin:8px 0;padding:11px 12px;border-radius:12px;background:var(--st-soft,#f3f6f9);font-size:13px;font-weight:800;color:var(--st-ink-soft,#4d6074);cursor:pointer}
+.spk-advbtn::before{content:"進階指標（均線、布林、RSI、KD、MACD…）"}.spk-advbtn::after{content:"▾"}
+#spk-adv:checked~.spk-advbtn::after{content:"▴"}
+.spk-adv{display:none}#spk-adv:checked~.spk-adv{display:block}
+.spk-svg .sg-t{font-size:9.5px;font-weight:800;fill:#fff;stroke:none}
 .spk-sum{margin:2px 0 8px;padding:10px 10px 6px;border-radius:12px;background:#f3f6fb;border:1px solid #e3e9f2}
 .spk-sum-h{font-size:13px;font-weight:900;color:#1d2939;margin:0 0 6px;display:flex;justify-content:space-between;align-items:baseline}
 .spk-sum-h small{font-size:10.5px;font-weight:700;color:#8a948b}

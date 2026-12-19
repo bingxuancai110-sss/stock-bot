@@ -54,6 +54,6 @@ def test_renders_ratio_and_tabs():
     margin = chip_data.render_margin([(date(2026, 12, 18), [20000, 500, 1000, -20])])
     assert "券資比" in margin and "5.00%" in margin
     tabs = chip_data.render_tabs("<div>法人</div>", "2330")
-    assert tabs.count("data-lazy-src") == 3 and "/web/api/stock-chips?code=2330&amp;part=margin" not in tabs
+    assert tabs.count("data-lazy-src") == 2 and "/web/api/stock-chips?code=2330&amp;part=margin" not in tabs
     assert "/web/api/stock-chips?code=2330&part=margin" in tabs
     assert "下週起就能看到變化" in chip_data.render_tdcc([("20261218", [84.08, 1467, 3397562])])
