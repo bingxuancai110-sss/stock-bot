@@ -27916,28 +27916,20 @@ def render_page(title, body, nav_active=None, user_name=None):
                + "</nav>")
 
     # 主動ETF 的子分頁改成頁首下方的一排膠囊；底部永遠是同一組五格，不再整排換掉。
-    _ETF_CHIP_ICONS = {
-        "active_etf": '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 12l5-5"/>',
-        "etf_reports": '<path d="M7 3h7l5 5v13H7z"/><path d="M10 13h6M10 17h6"/>',
-        "etf_flows": '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
-        "etf_lookup": '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
-        "etf_shadow": '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
-    }
-    def etf_chip(href, label, key):
-        # 子選單膠囊：文字版＋圖示版共用一組標記；往下滑時 CSS 把文字收掉只留圖示。
+    def etf_chip(href, label, key, short):
+        # 子選單：五顆等寬純文字按鈕。展開時顯示完整名稱，往下滑收進標題列時換成兩字短名。
         chip = nav_link(href, label, key, "").replace('<svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d=""/></svg>', "")
-        icon = ('<svg class="etf-chip-ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" '
-                'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + _ETF_CHIP_ICONS.get(key, "") + '</svg>')
-        return chip.replace("<span>", icon + "<span>", 1)
+        return chip.replace("<span>" + label + "</span>",
+                            '<span class="etf-chip-l">' + label + '</span><span class="etf-chip-s" aria-hidden="true">' + short + "</span>", 1)
     shadow_nav_enabled = os.environ.get("SHADOW_FUNDS_V1", "").lower() in {"1", "true"}
     etf_chips = [
-        etf_chip("/web/active-etf", "ETF 雷達", "active_etf").replace('aria-label="主動式 ETF"', 'aria-label="ETF 雷達"'),
-        etf_chip("/web/active-etf?view=reports", "操作日報", "etf_reports"),
-        etf_chip("/web/active-etf?view=flows", "今日訊號", "etf_flows"),
-        etf_chip("/web/active-etf?view=lookup", "個股反查", "etf_lookup"),
+        etf_chip("/web/active-etf", "ETF 雷達", "active_etf", "雷達").replace('aria-label="主動式 ETF"', 'aria-label="ETF 雷達"'),
+        etf_chip("/web/active-etf?view=reports", "操作日報", "etf_reports", "日報"),
+        etf_chip("/web/active-etf?view=flows", "今日訊號", "etf_flows", "訊號"),
+        etf_chip("/web/active-etf?view=lookup", "個股反查", "etf_lookup", "反查"),
     ]
     if shadow_nav_enabled:
-        etf_chips.append(etf_chip("/web/active-etf?view=shadow", "影子基金", "etf_shadow"))
+        etf_chips.append(etf_chip("/web/active-etf?view=shadow", "影子基金", "etf_shadow", "影子"))
     etf_subnav = ""
     if nav_active and title != "登入台股 BOT":
         etf_subnav = ('<nav class="etf-subnav" data-etf-subnav data-etf-nav-group="etf" aria-label="主動式 ETF 分頁">'
@@ -29631,7 +29623,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/alloc-unroll.js?v=1"></script>
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-11">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-15">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
 <script defer src="/static/onboarding-tour.js?v=tour-2"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -34232,7 +34224,43 @@ def render_positions_fast_summary(uid, preview=False):
 </section>'''
 
 
-def render_position_allocation(allocation_items, total_value, held_count, cash_amount, reopen=False):
+def _position_sparkline(price, points=30):
+    """持股清單的迷你走勢：用持股頁本來就有的近 3 個月日收盤，取最後約 30 個交易日。
+
+    沒有收盤序列就不畫（不補假線）。紅色＝期間上漲、綠色＝下跌。"""
+    closes = [float(c) for c in (price or {}).get("closes") or []
+              if isinstance(c, (int, float)) and math.isfinite(float(c)) and float(c) > 0]
+    closes = closes[-points:]
+    if len(closes) < 5:
+        return '<span class="p3-spark p3-spark-none" aria-hidden="true"></span>'
+    lo, hi = min(closes), max(closes)
+    span = (hi - lo) or 1.0
+    w, h, pad = 72.0, 26.0, 2.0
+    step = (w - 2 * pad) / (len(closes) - 1)
+    path = " ".join(f"{pad + i * step:.1f},{pad + (1 - (c - lo) / span) * (h - 2 * pad):.1f}"
+                    for i, c in enumerate(closes))
+    tone = "up" if closes[-1] > closes[0] else "down" if closes[-1] < closes[0] else "flat"
+    return (f'<svg class="p3-spark {tone}" viewBox="0 0 72 26" preserveAspectRatio="none" aria-hidden="true">'
+            f'<polyline points="{path}"/></svg>')
+
+
+_POSITION_ALLOCATION_COLORS = ["#1C5A86", "#5B8FD6", "#2FA37A", "#E0A33A",
+                               "#8165B5", "#3A8FA3", "#CF6A36", "#6E8498"]
+
+
+def position_allocation_colors(allocation_items, cash_amount):
+    """資產配置條與持股清單左邊色條用同一組顏色：依市值（含現金）由大到小配色。"""
+    items = list(allocation_items)
+    if cash_amount:
+        items.append({"code": "cash", "value": cash_amount})
+    items.sort(key=lambda item: item["value"], reverse=True)
+    return {str(item["code"]): ("#B9C5D0" if item["code"] == "cash"
+                                else _POSITION_ALLOCATION_COLORS[i % len(_POSITION_ALLOCATION_COLORS)])
+            for i, item in enumerate(items)}
+
+
+def render_position_allocation(allocation_items, total_value, held_count, cash_amount, reopen=False,
+                               total_cost=None, realized_total=None):
     allocation_ready = cash_amount is not None and len(allocation_items) == held_count
     asset_total = total_value + (cash_amount or 0)
     allocation_items = list(allocation_items)
@@ -34241,7 +34269,7 @@ def render_position_allocation(allocation_items, total_value, held_count, cash_a
     allocation_items.sort(key=lambda item: item["value"], reverse=True)
     cash_value = f"{cash_amount:,.2f}".rstrip("0").rstrip(".") if cash_amount is not None else "暫時無法讀取"
     cash_form = f'''<details id="position-cash" class="position-cash"{' open' if reopen else ''}>
-  <summary><b>現金餘額</b><span data-home-sensitive data-position-cash-balance>{cash_value}{' 元' if cash_amount is not None else ''}</span><span>編輯</span></summary>
+  <summary><b>現金<i>編輯</i></b><span data-home-sensitive data-position-cash-balance>{cash_value}{' 元' if cash_amount is not None else ''}</span><span>編輯</span></summary>
   <form method="post" action="/web/positions#position-cash" data-position-cash-form>
     {csrf_hidden_input()}<input type="hidden" name="action" value="save_cash">
     <label for="position-cash-input">台幣金額</label>
@@ -34251,8 +34279,7 @@ def render_position_allocation(allocation_items, total_value, held_count, cash_a
   </form>
 </details>'''
     if allocation_items and asset_total and allocation_ready:
-        _allocation_colors = ["#1C5A86", "#5B8FD6", "#2FA37A", "#E0A33A",
-                              "#8165B5", "#3A8FA3", "#CF6A36", "#6E8498"]
+        _allocation_colors = _POSITION_ALLOCATION_COLORS
         _circ = 2 * math.pi * 40
         _arc_offset = 0.0
         _arc_html, _legend_html = [], []
@@ -34276,9 +34303,15 @@ def render_position_allocation(allocation_items, total_value, held_count, cash_a
             _arc_offset += _arc_len
     else:
         _arc_html, _legend_html = [], []
+    stats_html = ""
+    if total_cost is not None:
+        stats_html = (f'<div class="p3-alloc-stats"><div><small>持有成本</small><b data-home-sensitive>{total_cost:,.0f}</b></div>'
+                      f'<div><small>已實現損益</small><b class="{"up" if (realized_total or 0) >= 0 else "down"}" data-home-sensitive>{(realized_total or 0):+,.0f}</b></div></div>')
+    asset_note = (f'<small class="p3-alloc-total">含現金 <span data-home-sensitive>{asset_total:,.0f}</span></small>'
+                  if allocation_ready and asset_total else "")
     return f'''<section class="position-allocation" data-allocation-ready="{str(allocation_ready).lower()}" data-allocation-cash="{cash_amount if cash_amount is not None else ''}" aria-label="資產配置互動圖表">
-  <div class="position-allocation-head"><h2>資產配置</h2><button type="button" data-allocation-reset{' hidden' if not _arc_html else ''}>顯示全部</button></div>
-  {cash_form}
+  <div class="position-allocation-head"><h2>資產配置</h2>{asset_note}<button type="button" data-allocation-reset{' hidden' if not _arc_html else ''}>顯示全部</button></div>
+  <div class="p3-alloc-foot">{stats_html}{cash_form}</div>
   <p class="position-allocation-pending"{' hidden' if allocation_ready else ''}>資料尚未齊全，比例待確認。</p>
   <div class="position-allocation-chart"{' hidden' if not _arc_html else ''}>
     <div class="position-allocation-body"><div class="position-allocation-visual"><svg viewBox="0 0 100 100" role="img" aria-label="持股與現金權重分布">{''.join(_arc_html)}<circle cx="50" cy="50" r="31" fill="#fff" stroke="#eef1f3" stroke-width=".5"/></svg><div class="position-allocation-center"><b data-allocation-center-title>總資產</b><strong data-allocation-center-weight data-home-sensitive>100.0%</strong><small data-allocation-center-value data-home-sensitive>{asset_total:,.0f} 元</small></div></div><div class="position-allocation-legend">{''.join(_legend_html)}</div></div>
@@ -34540,11 +34573,8 @@ def web_positions(uid):
             _aux_pool.shutdown(wait=False)
             print("⚡ 持股頁命中個人 HTML 快取（持股 %s 檔）" % len(positions), flush=True)
             return respond_page("持股", _cached_positions_body, "positions")
-    _trend_period = str(request.args.get("trend_period") or "auto")
-    _trend_benchmark = str(request.args.get("trend_benchmark") or "1").lower() not in {"0", "false", "off", "no"}
-    _trend_future = _aux_pool.submit(
-        render_portfolio_trend_chart_cached, uid, requested_period=_trend_period,
-        show_benchmark=_trend_benchmark, auth_token="")
+    # 主卡裡的組合 vs 加權指數走勢：和原本的走勢圖同一套報酬計算，只改成主卡內的小圖。
+    _trend_future = _aux_pool.submit(portfolio_trend_series_cached, uid)
     _realized_future = _aux_pool.submit(get_realized_trades, uid, 5000)
     _cash_and_ignored_future = _aux_pool.submit(
         lambda: (get_portfolio_cash(uid), get_exright_ignored(uid)))
@@ -34678,12 +34708,9 @@ def web_positions(uid):
     def lots_html(p, name, cur_price):
         """單筆就一組賣出面板＋刪除鍵；分批買進則每一筆各自可賣出或刪除。"""
         lots = p.get("lots", [])
-        if len(lots) <= 1:
-            if not lots:
-                return ""
-            l = lots[0]
-            return (sell_all_form(p, name, cur_price)
-                    + f'<div class="lot-actions">{delete_form(l["id"], name, l)}</div>')
+        if not lots:
+            return ""
+        # 持股頁新版：單筆也放進「N 筆買進批次」面板，由卡片上的連結開啟。
         items = "".join(
             f'<div class="lot">'
             f'<span class="num" data-home-sensitive>{l["shares"]:,}</span> 股　'
@@ -34692,7 +34719,7 @@ def web_positions(uid):
             f'<div class="lot-actions">{delete_form(l["id"], name, l)}</div>'
             f'</div>' for l in lots)
         return (sell_all_form(p, name, cur_price)
-                + f'<details class="lots"><summary>分 {len(lots)} 筆買進</summary>'
+                + f'<details class="lots"><summary>{len(lots)} 筆買進批次</summary>'
                   f'{items}</details>')
 
     rows_html, total_value, total_cost = [], 0.0, 0.0
@@ -34787,78 +34814,72 @@ def web_positions(uid):
                 except (TypeError, ValueError):
                     limit_state = None
             quote_stamp_safe = quote_stamp
+            code_attr = html.escape(str(p['code']), quote=True)
+            lot_count = len(p.get("lots") or []) or 1
             rows_html.append(f"""
-<article class="position-card" data-position-code="{html.escape(str(p['code']), quote=True)}"
- data-sort-value="{value:.2f}" data-sort-pl="{net_amt:.2f}" data-sort-pct="{pl:.4f}" data-sort-weight="{weight:.4f}" data-sort-name="{html.escape(str(name), quote=True)}">
-  <div class="position-card-top">
-    <div class="position-card-title">
-      <span class="position-card-code">{html.escape(str(p['code']))}</span>
-      <div><h3>{name}</h3><small><span class="p2-inline-code">{html.escape(str(p['code']))}</span><span class="position-lot-size" data-home-sensitive>{p['shares']:,} 股</span><span class="position-held-days">{f'持有 {held} 天' if held is not None else '持有天數未提供'}</span></small></div>
-    </div>
-    <div class="position-card-price">
-      <b class="num {day_cls}" data-position-price="1">{price['close']:,.2f}</b>
-      <span class="{day_cls}{' is-limit-board' if limit_state in ('up', 'down') else ''}" data-position-pct="1" data-limit-state="{limit_state or ''}" data-limit-known="{'1' if limit_known else '0'}" data-limit-label="{'漲停' if limit_state == 'up' else '跌停' if limit_state == 'down' else ''}">{price['pct']:+.2f}%</span><em class="p2-list-return {net_cls}" data-position-net-pct data-home-sensitive>{net_pct_text}</em>
-    </div>
-  </div>
-  <div class="position-card-primary">
-    <div><small>今日損益</small><b class="{day_cls}" data-position-day-pl="1" data-home-sensitive>{day_pl:+,.0f}</b></div>
-    <div><small>市值</small><b data-position-value data-home-sensitive>{value:,.0f}</b></div>
-    <div><small>未實現損益</small><b class="{net_cls}" data-position-net data-home-sensitive>{net_amt:+,.0f}</b><em data-position-net-pct data-home-sensitive>{net_pct_text}</em></div>
-  </div>
-  <div class="p2-weight-track" aria-label="持股權重 {weight:.1f}%"><i style="width:{min(100.0, weight):.1f}%"></i></div>
+<article class="position-card p3-card" data-position-code="{code_attr}" style="--p3c:__P3C_{code_attr}__"
+ data-sort-value="{value:.2f}" data-sort-pl="{net_amt:.2f}" data-sort-pct="{pl:.4f}" data-sort-day="{price['pct']:.4f}" data-sort-weight="{weight:.4f}" data-sort-name="{html.escape(str(name), quote=True)}">
   <details class="position-more">
-    <summary>查看詳細資料</summary>
-    <div class="position-detail-body">
-      <div class="position-card-grid">
-        <div><small>成本／股</small><b data-home-sensitive>{p['cost']:,.2f}</b></div>
-        <div><small>總持有成本</small><b data-home-sensitive>{cost_total:,.0f}</b></div>
-        <div><small>目前市值</small><b data-position-value data-home-sensitive>{value:,.0f}</b></div>
-        <div><small>估算賣出淨損益</small><b class="{net_cls}" data-position-net data-home-sensitive>{net_amt:+,.0f}</b><em data-position-net-pct data-home-sensitive>{net_pct_text}</em></div>
-        <div><small>目前權重</small><b data-position-weight data-home-sensitive>{weight:.1f}%</b></div>
-        <div><small>最近買進日期</small><b>{html.escape(_last_position_trade_text)}</b></div>
-        <div><small>行情</small><b class="position-quote-stamp" data-position-stamp="1">{quote_stamp_safe}</b></div>
-      </div>
-      <div class="position-card-weight"><span>組合權重</span><div><i style="width:{min(100.0, weight / 30.0 * 100):.1f}%"></i></div><b data-position-weight data-home-sensitive>{weight:.1f}%</b></div>
-      <div class="position-card-actions">
-        <div class="p2-card-actions"><button type="button" data-p2-buy="{html.escape(str(p['code']), quote=True)}">＋ 買進／加碼</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/market?code={html.escape(str(p['code']), quote=True)}">個股行情　›</a></div>
-        <details class="disclosure trend" data-code="{html.escape(str(p['code']), quote=True)}" ontoggle="window.loadPositionTrend(this)">
-          <summary>📈 損益走勢</summary>
-          <div class="trend-body"><div class="sub">展開後載入一年損益走勢…</div></div>
-        </details>
-        <details class="disclosure chipdist" data-code="{html.escape(str(p['code']), quote=True)}" ontoggle="window.loadPositionChips(this)">
-          <summary>🧱 套牢籌碼分布</summary>
-          <div class="chipdist-body"><div class="sub">展開後載入近三個月分布…</div></div>
-        </details>
-        {lots_html(p, name, price['close'])}
-      </div>
+  <summary class="position-card-top" aria-label="{html.escape(str(name), quote=True)} 展開買賣">
+    <div class="position-card-title">
+      <h3>{name}<span class="p3-code">{html.escape(str(p['code']))}</span></h3>
+      <small>未實現 <b class="{net_cls}" data-position-net data-home-sensitive>{net_amt:+,.0f}</b><span class="p3-dot"> · </span><em class="{net_cls}" data-position-net-pct data-home-sensitive>{net_pct_text}</em></small>
     </div>
+    {_position_sparkline(price)}
+    <div class="position-card-price">
+      <b class="num" data-position-price="1">{price['close']:,.2f}</b>
+      <span class="{day_cls}{' is-limit-board' if limit_state in ('up', 'down') else ''}" data-position-pct="1" data-limit-state="{limit_state or ''}" data-limit-known="{'1' if limit_known else '0'}" data-limit-label="{'漲停' if limit_state == 'up' else '跌停' if limit_state == 'down' else ''}">{price['pct']:+.2f}%</span>
+    </div>
+  </summary>
+  <div class="position-detail-body">
+    <div class="position-card-primary">
+      <div><small>股數</small><b data-home-sensitive>{p['shares']:,}</b></div>
+      <div><small>均價</small><b data-home-sensitive>{p['cost']:,.2f}</b></div>
+      <div><small>今日損益</small><b class="{day_cls}" data-position-day-pl="1" data-home-sensitive>{day_pl:+,.0f}</b></div>
+    </div>
+    <div class="position-card-actions">
+      <div class="p2-card-actions"><button type="button" class="p3-buy" data-p2-buy="{code_attr}">買進</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/market?code={code_attr}">個股行情</a></div>
+      <div class="p3-links"><button type="button" data-p3-open="trend">📈 損益走勢</button><button type="button" data-p3-open="chipdist">🧱 套牢籌碼</button><button type="button" data-p3-open="lots">{lot_count} 筆買進批次 ›</button></div>
+      <details class="disclosure trend" data-code="{code_attr}" ontoggle="window.loadPositionTrend(this)">
+        <summary>📈 損益走勢</summary>
+        <div class="trend-body"><div class="sub">展開後載入一年損益走勢…</div></div>
+      </details>
+      <details class="disclosure chipdist" data-code="{code_attr}" ontoggle="window.loadPositionChips(this)">
+        <summary>🧱 套牢籌碼分布</summary>
+        <div class="chipdist-body"><div class="sub">展開後載入近三個月分布…</div></div>
+      </details>
+      {lots_html(p, name, price['close'])}
+      <p class="p3-stamp">市值 <b data-position-value data-home-sensitive>{value:,.0f}</b> · 權重 <b data-position-weight data-home-sensitive>{weight:.1f}%</b> · <span class="position-quote-stamp" data-position-stamp="1">{quote_stamp_safe}</span></p>
+    </div>
+  </div>
   </details>
 </article>""")
         else:
             _noquote_target = target_weights.get(str(p.get("code") or ""))
             _noquote_target_html = (f'<div class="position-target-summary"><span>目標權重</span><b data-home-sensitive>{_noquote_target:.1f}%</b><em>目前權重待行情確認</em></div>'
                                     if _noquote_target is not None else '<div class="position-target-summary"><span>目標權重</span><b>尚未設定</b><em>目前權重待行情確認</em></div>')
+            code_attr = html.escape(str(p['code']), quote=True)
+            lot_count = len(p.get("lots") or []) or 1
             rows_html.append(f"""
-<article class="position-card position-card-noquote" data-position-code="{html.escape(str(p['code']), quote=True)}" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-weight="0" data-sort-name="{html.escape(str(p['code']), quote=True)}">
-  <div class="position-card-top">
-    <div class="position-card-title"><span class="position-card-code">{html.escape(str(p['code']))}</span><div><h3>{html.escape(str(p['code']))}</h3><small><span data-home-sensitive>{p['shares']:,} 股</span> · 查無行情</small></div></div>
-    <div class="position-card-price"><b data-position-price="1">—</b><span class="flat" data-position-pct="1">—</span></div>
-  </div>
-  <div class="position-card-primary">
-    <div><small>成本／股</small><b data-home-sensitive>{p['cost']:,.2f}</b></div>
-    <div><small>市值</small><b>—</b></div>
-    <div><small>行情</small><b class="flat">暫無</b></div>
-  </div>
-  <div class="p2-weight-track" aria-label="持股權重待行情確認"><i style="width:0%"></i></div>
+<article class="position-card p3-card position-card-noquote" data-position-code="{code_attr}" style="--p3c:#B9C5D0" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-day="0" data-sort-weight="0" data-sort-name="{code_attr}">
   <details class="position-more">
-    <summary>查看詳細資料</summary>
-    <div class="position-detail-body">
-      <div class="position-card-grid">
-        <div><small>成本／股</small><b data-home-sensitive>{p['cost']:,.2f}</b></div>
-        <div><small>行情狀態</small><b class="flat position-quote-stamp" data-position-stamp="1">暫無可驗證行情</b></div>
-      </div>
-      <div class="position-card-actions"><div class="p2-card-actions"><button type="button" class="p2-sell-action" data-p2-sell>賣出</button></div>{lots_html(p, p['code'], None)}</div>
+  <summary class="position-card-top" aria-label="{code_attr} 展開買賣">
+    <div class="position-card-title"><h3>{html.escape(str(p['code']))}</h3><small><span data-home-sensitive>{p['shares']:,} 股</span> · 查無行情</small></div>
+    <div class="position-card-price"><b data-position-price="1">—</b><span class="flat" data-position-pct="1">—</span></div>
+  </summary>
+  <div class="position-detail-body">
+    <div class="position-card-primary">
+      <div><small>股數</small><b data-home-sensitive>{p['shares']:,}</b></div>
+      <div><small>均價</small><b data-home-sensitive>{p['cost']:,.2f}</b></div>
+      <div><small>今日損益</small><b class="flat" data-position-day-pl="1">—</b></div>
     </div>
+    <div class="position-card-actions">
+      <div class="p2-card-actions"><button type="button" class="p3-buy" data-p2-buy="{code_attr}">買進</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/market?code={code_attr}">個股行情</a></div>
+      <div class="p3-links"><button type="button" data-p3-open="lots">{lot_count} 筆買進批次 ›</button></div>
+      {lots_html(p, p['code'], None)}
+      <p class="p3-stamp"><span class="flat position-quote-stamp" data-position-stamp="1">暫無可驗證行情</span></p>
+    </div>
+  </div>
   </details>
 </article>""")
 
@@ -34881,49 +34902,52 @@ def web_positions(uid):
     pl_total = (((total_value - total_fee - total_cost) / total_cost * 100)
                 if total_cost else None)
     pl_total_text = f"{pl_total:+.2f}%" if pl_total is not None else "—"
+    try:
+        _p3_series = _trend_future.result() or {}
+    except Exception as exc:
+        print(f"⚠️ 持股頁組合走勢載入失敗: {exc}")
+        _p3_series = {}
+    _p3_net_total = total_value - total_cost - total_fee
+    _p3_day_base = total_value - total_day_pl
+    _p3_day_pct = (total_day_pl / _p3_day_base * 100) if _p2_valuation_complete and _p3_day_base > 0 else None
+    _p3_series_json = json.dumps(_p3_series, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     totals = f"""
-<div class="totals" data-home-privacy-card data-home-privacy-label="持股金額與損益">
-  <div><div class="total-label">{'已確認市值' if not _p2_valuation_complete else '總市值'}<button type="button" class="positions-privacy-toggle" data-home-privacy-toggle aria-label="隱藏持股金額與損益" title="隱藏持股金額與損益" aria-pressed="false">
+<section class="totals p3-hero" data-home-privacy-card data-home-privacy-label="持股金額與損益">
+  <div class="p3-hero-head"><div class="total-label">{'已確認市值' if not _p2_valuation_complete else '總市值'}</div><button type="button" class="positions-privacy-toggle" data-home-privacy-toggle aria-label="隱藏持股金額與損益" title="隱藏持股金額與損益" aria-pressed="false">
          <svg class="eye-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3.2"/></svg>
          <svg class="eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.7 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.8M6.2 6.5C3.5 8.4 2 12 2 12s3.5 7 10 7a10.5 10.5 0 0 0 4-.8M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
        </button></div>
-       <div class="total-value num" data-fugle-total="value" data-home-sensitive data-home-original="{total_value:,.0f}">{f'{total_value:,.0f}' if _p2_priced_count else '—'}</div>
-       <div class="total-sub">{f'行情已確認 {_p2_priced_count} / {len(positions)} 檔' if not _p2_valuation_complete else '持有部位即時估值'}</div></div>
-  <div><div class="total-label">未實現損益</div>
-       <div data-fugle-total="net_pl" data-home-sensitive data-home-original="{total_value - total_cost - total_fee:+,.0f}" class="total-value num {('up' if total_value - total_cost - total_fee >= 0 else 'down') if _p2_valuation_complete else 'flat'}">
-         {f'{total_value - total_cost - total_fee:+,.0f}' if _p2_valuation_complete else '—'}</div>
-       <div class="total-sub" data-home-sensitive data-home-original="{f'報酬率 {pl_total:+.2f}%' if _p2_valuation_complete else '行情不完整，暫不計算'}" style="color:var(--ink-faint)">
-         {f'報酬率 {fmt_pct(pl_total)}' if _p2_valuation_complete else '行情不完整，暫不計算'}</div></div>
-  <div><div class="total-label">今日損益</div>
-       <div data-fugle-total="day_pl" data-home-sensitive data-home-original="{total_day_pl:+,.0f}" class="total-value num {'up' if total_day_pl >= 0 else 'down' if _p2_valuation_complete else 'flat'}">
-         {f'{total_day_pl:+,.0f}' if _p2_valuation_complete else '—'}</div>
-       <div class="total-sub" style="color:var(--ink-faint)">
-         {'今收 vs 昨收' if _p2_valuation_complete else '行情不完整，暫不計算'}</div></div>
-  <div><div class="total-label">持股檔數</div>
-       <div class="total-value num">{len(positions)}</div><div class="total-sub">行情 { _p2_priced_count } / { len(positions) } 檔・{html.escape(_p2_last_quote)}</div></div>
-  <div><div class="total-label">持有成本</div><div class="total-value num" data-home-sensitive>{total_cost:,.0f}</div><div class="total-sub">現有持股批次加總</div></div>
-  <div><div class="total-label">已實現損益</div><div class="total-value num {'up' if _p2_realized_total >= 0 else 'down'}" data-home-sensitive>{_p2_realized_total:+,.0f}</div><div class="total-sub">依正式賣出紀錄統計</div></div>
-</div>""" if positions else ""
+  <div class="p3-hero-value"><span class="total-value num" data-fugle-total="value" data-home-sensitive data-home-original="{total_value:,.0f}">{f'{total_value:,.0f}' if _p2_priced_count else '—'}</span><small>元</small></div>
+  {'' if _p2_valuation_complete else f'<p class="p3-hero-note">行情已確認 {_p2_priced_count} / {len(positions)} 檔，損益待行情齊全再計算</p>'}
+  <div class="p3-hero-tiles">
+    <div><div class="total-label">今日損益</div>
+      <b data-fugle-total="day_pl" data-home-sensitive data-home-original="{total_day_pl:+,.0f}" class="total-value num {('up' if total_day_pl >= 0 else 'down') if _p2_valuation_complete else 'flat'}">{f'{total_day_pl:+,.0f}' if _p2_valuation_complete else '—'}</b>
+      <em class="{'up' if (_p3_day_pct or 0) >= 0 else 'down'}" data-home-sensitive data-home-original="{'' if _p3_day_pct is None else f'{_p3_day_pct:+.2f}%'}">{'' if _p3_day_pct is None else f'{_p3_day_pct:+.2f}%'}</em></div>
+    <div><div class="total-label">未實現損益</div>
+      <b data-fugle-total="net_pl" data-home-sensitive data-home-original="{_p3_net_total:+,.0f}" class="total-value num {('up' if _p3_net_total >= 0 else 'down') if _p2_valuation_complete else 'flat'}">{f'{_p3_net_total:+,.0f}' if _p2_valuation_complete else '—'}</b>
+      <em class="total-sub" data-home-sensitive data-home-original="{f'報酬率 {pl_total:+.2f}%' if _p2_valuation_complete and pl_total is not None else ''}">{f'報酬率 {pl_total:+.2f}%' if _p2_valuation_complete and pl_total is not None else ''}</em></div>
+  </div>
+  <div class="p3-hero-chart" data-p3-chart>
+    <script type="application/json" data-p3-series>{_p3_series_json}</script>
+    <div class="p3-chart-plot" data-p3-plot>{'' if _p3_series else '<p class="p3-chart-empty">走勢資料累積中，收盤快照滿 2 天後會出現。</p>'}</div>
+    <div class="p3-chart-legend" data-p3-legend></div>
+    <div class="p3-chart-tabs" role="tablist" aria-label="走勢期間"{'' if _p3_series else ' hidden'}>{''.join(f'<button type="button" role="tab" data-p3-period="{k}" aria-selected="false"{"" if k in _p3_series else " disabled"}>{label}</button>' for k, label in (("1m", "1月"), ("3m", "3月"), ("ytd", "今年"), ("1y", "1年"), ("all", "全部")))}</div>
+  </div>
+</section>""" if positions else ""
 
     allocation_html = render_position_allocation(
         allocation_items, total_value, sum(p["shares"] > 0 for p in positions),
-        _portfolio_cash, reopen=request.method == "POST" and request.form.get("action") == "save_cash")
+        _portfolio_cash, reopen=request.method == "POST" and request.form.get("action") == "save_cash",
+        total_cost=total_cost if positions else None, realized_total=_p2_realized_total)
+    # 持股清單左邊色條＝資產配置條上同一檔的顏色。
+    _p3_colors = position_allocation_colors(allocation_items, _portfolio_cash)
+    def _p3_color_row(row):
+        for _code, _color in _p3_colors.items():
+            row = row.replace(f"__P3C_{html.escape(_code, quote=True)}__", _color)
+        return re.sub(r"__P3C_[^_]*__", "#B9C5D0", row)
+    rows_html = [_p3_color_row(row) for row in rows_html]
     if request.args.get("cash_saved") == "1":
         msg = "現金餘額已儲存"
-
-    # v194：移除組合配置圖；持股頁直接呈現持股明細與組合走勢。
-    try:
-        position_trend_html = _trend_future.result()
-    except Exception as exc:
-        print(f"⚠️ 持股頁組合走勢載入失敗: {exc}")
-        position_trend_html = '<div class="empty">組合走勢暫時無法載入，請稍後再試。</div>'
-    portfolio_trend_html = f"""
-<section class="portfolio-chart-card portfolio-trend-card" id="portfolio-performance-section">
-  <div class="section-head"><h2>組合 vs 加權指數</h2>
-    <span class="section-note">相對起始日漲跌幅</span></div>
-  <details class="portfolio-chart-about"><summary>績效計算方式</summary><p class="portfolio-chart-note">同一張圖比較你的組合與台灣加權指數。組合按股票收盤市值與交易紀錄估算時間加權報酬。賣出使用扣除費稅後的收入，現金餘額與股息未納入。</p></details>
-  <div class="portfolio-trend-body">{position_trend_html}</div>
-</section>"""
 
     # 除權偵測：股價已因除權下跌但股數還沒更新時，損益會顯示成大幅虧損。
     # 只提示不自動改——判斷錯會把使用者的持股資料弄壞，而他不一定馬上發現。
@@ -35065,17 +35089,20 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 {f'<div id="positions-quote-status" class="sub" style="margin:0 0 12px;{"" if _is_taiwan_intraday_window() else "display:none"}">盤中現價約每 5 秒更新一次；證交所報價暫時沒回應時，先顯示最後一筆有效價格。</div>' if positions else ''}
 {allocation_html}
 <section class="p2-holdings" aria-label="投資組合持股">
-<div class="p2-page-head"><div><h2>持股明細</h2><small>點開單一持股查看成本、分析與買賣記帳</small></div><button type="button" class="p2-primary-action" data-p2-add>＋ 新增交易</button></div>
-<div class="p2-tabs" role="tablist" aria-label="持股檢視">
- <button type="button" role="tab" aria-selected="true" aria-controls="p2-panel-current" data-p2-view="current">目前持股（{len(positions)}）</button>
- <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-history" data-p2-view="history">歷史持股（{len(_p2_history_groups)}）</button>
+<div class="p3-list-head">
+<div class="p2-tabs p3-tabs" role="tablist" aria-label="持股檢視">
+ <button type="button" role="tab" aria-selected="true" aria-controls="p2-panel-current" data-p2-view="current">持股<i>{len(positions)}</i></button>
+ <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-history" data-p2-view="history">已出清</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-activity" data-p2-view="activity">交易紀錄</button>
 </div>
+<button type="button" class="p2-primary-action p3-add" data-p2-add aria-label="新增交易"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+</div>
 <section class="p2-current-list" id="p2-panel-current" role="tabpanel" data-p2-panel="current">
-<div class="p2-holdings-toolbar"><label for="p2-sort">排序</label><select id="p2-sort" data-p2-sort aria-label="持股排序">
- <option value="weight">權重由高到低</option><option value="pl">損益金額</option><option value="pct">損益百分比</option><option value="value">持股市值</option><option value="name">股票名稱</option>
+<div class="p2-holdings-toolbar p3-sort" role="group" aria-label="持股排序">
+ <button type="button" data-p3-sort="value" aria-pressed="true">市值</button><button type="button" data-p3-sort="day" aria-pressed="false">今日漲跌</button><button type="button" data-p3-sort="pct" aria-pressed="false">報酬率</button><button type="button" data-p3-sort="name" aria-pressed="false">名稱</button>
+ <select id="p2-sort" data-p2-sort aria-label="持股排序" hidden>
+ <option value="value">持股市值</option><option value="day">今日漲跌</option><option value="pct">損益百分比</option><option value="name">股票名稱</option><option value="weight">權重由高到低</option><option value="pl">損益金額</option>
 </select></div>
-<div class="p2-list-columns" aria-hidden="true"><span>標的／權重</span><span>現價</span><span>持有報酬</span></div>
 <div class="rows">
 {''.join(rows_html) if rows_html else '<div class="empty">還沒有持股紀錄，用下方表單新增。</div>'}
 </div>
@@ -35083,7 +35110,6 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <section class="p2-history-list" id="p2-panel-history" role="tabpanel" data-p2-panel="history" hidden><h3>歷史持股</h3><p class="p2-subtitle">只列出目前沒有持股、且有正式賣出損益紀錄的標的。</p><ul class="p2-timeline">{_p2_history_html}</ul></section>
 <section class="p2-activity-list" id="p2-panel-activity" role="tabpanel" data-p2-panel="activity" hidden><h3>交易紀錄</h3><div class="p2-tabs p2-filter-tabs" role="group" aria-label="交易類型篩選"><button type="button" aria-pressed="true" data-p2-filter="all">全部</button><button type="button" aria-pressed="false" data-p2-filter="buy">買進</button><button type="button" aria-pressed="false" data-p2-filter="sell">賣出</button></div><div class="p2-history-filters"><label>股票<input type="search" data-p2-search placeholder="名稱或代號"></label><label>月份<input type="month" data-p2-month></label></div><ul class="p2-timeline" data-p2-timeline><li class="p2-empty">開啟分頁後載入你的交易紀錄…</li></ul></section>
 </section>
-{portfolio_trend_html}
 
 <dialog class="p2-trade-dialog" id="p2-trade-dialog" aria-labelledby="p2-trade-dialog-title">
 <section class="p2-trade-sheet">
@@ -35115,6 +35141,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </section>
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261105-5" defer></script>
+<script src="/static/positions-hero.js?v=1" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -38341,6 +38368,9 @@ def _clear_portfolio_trend_html_cache(user_id):
         for key in list(_PORTFOLIO_TREND_HTML_CACHE):
             if key and key[0] == uid_key:
                 _PORTFOLIO_TREND_HTML_CACHE.pop(key, None)
+        for key in list(_PORTFOLIO_TREND_SERIES_CACHE):
+            if key and key[0] == uid_key:
+                _PORTFOLIO_TREND_SERIES_CACHE.pop(key, None)
 
 
 def render_portfolio_trend_chart_cached(user_id, requested_period="3m", show_benchmark=True, auth_token=""):
@@ -38376,6 +38406,89 @@ def render_portfolio_trend_chart_cached(user_id, requested_period="3m", show_ben
                 _PORTFOLIO_TREND_HTML_CACHE.pop(old_key, None)
     print("⏱️ 組合走勢快取未命中：快照／SVG %.0fms" % ((time.monotonic() - started) * 1000), flush=True)
     return rendered
+
+
+_PORTFOLIO_TREND_SERIES_CACHE = {}
+
+
+def portfolio_trend_series(snapshots, return_curve=None, verified_segments=None):
+    """持股頁主卡走勢：和組合 vs 加權指數圖同一套報酬（同樣的分段串接），只輸出數列給前端畫。
+
+    回傳 {期間: [[日期, 組合%, 加權%或None], ...]}；期間 1m/3m/1y 依交易日數，ytd 從今年第一個交易日起。
+    """
+    pts = [s for s in snapshots if s.get("value") and s["value"] > 0]
+    if len(pts) < 2:
+        return {}
+    by_date = {day: (index, value)
+               for index, segment in enumerate(verified_segments or [return_curve or []])
+               for day, value in segment}
+    raw = []
+    for session, point in enumerate(pts):
+        day = point["date"]
+        if day not in by_date:
+            continue
+        segment, value = by_date[day]
+        raw.append({"date": day, "port": value, "taiex": point.get("taiex") or None,
+                    "segment": segment, "session": session})
+    if len(raw) < 2:
+        return {}
+
+    def chain(rows):
+        norm, groups = [], []
+        for row in rows:
+            if not groups or row["segment"] != groups[-1][0]["segment"]:
+                groups.append([])
+            groups[-1].append(row)
+        portfolio_growth = market_growth = 1.0
+        for group in groups:
+            pbase = 1 + group[0]["port"] / 100
+            tbase = group[0]["taiex"]
+            for row in group:
+                port = (portfolio_growth * ((1 + row["port"] / 100) / pbase) - 1) * 100
+                market = None
+                if market_growth is not None and tbase and row["taiex"] is not None:
+                    market = (market_growth * (row["taiex"] / tbase) - 1) * 100
+                norm.append([row["date"].isoformat(), round(port, 3),
+                             None if market is None else round(market, 3)])
+            portfolio_growth = 1 + norm[-1][1] / 100
+            market_growth = 1 + norm[-1][2] / 100 if norm[-1][2] is not None else None
+        return norm
+
+    out = {}
+    last_year = raw[-1]["date"].year
+    for key in ("1m", "3m", "ytd", "1y", "all"):
+        if key == "all":
+            rows = raw
+        elif key == "ytd":
+            rows = [row for row in raw if row["date"].year == last_year]
+        else:
+            cutoff = len(pts) - {"1m": 21, "3m": 63, "1y": 252}[key]
+            rows = [row for row in raw if row["session"] >= cutoff]
+        if len(rows) >= 2:
+            out[key] = chain(rows)
+    return out
+
+
+def portfolio_trend_series_cached(user_id):
+    """持股頁主卡用；與組合走勢圖共用快照與清除時機。"""
+    uid_key = str(user_id).strip()
+    key = (uid_key, taiwan_today().isoformat())
+    now = time.monotonic()
+    with _PORTFOLIO_TREND_HTML_CACHE_LOCK:
+        entry = _PORTFOLIO_TREND_SERIES_CACHE.get(key)
+        if entry and now - entry.get("at", 0.0) < _PORTFOLIO_TREND_HTML_CACHE_TTL:
+            return entry.get("data") or {}
+    snapshots = get_portfolio_snapshots(uid_key, days=1095)
+    segments = []
+    curve = portfolio_return_curve(uid_key, snapshots, segments=segments)
+    data = portfolio_trend_series(snapshots, curve, segments)
+    with _PORTFOLIO_TREND_HTML_CACHE_LOCK:
+        _PORTFOLIO_TREND_SERIES_CACHE[key] = {"at": time.monotonic(), "data": data}
+        if len(_PORTFOLIO_TREND_SERIES_CACHE) > _PORTFOLIO_TREND_HTML_CACHE_MAX:
+            for old_key, _entry in sorted(_PORTFOLIO_TREND_SERIES_CACHE.items(),
+                                          key=lambda item: item[1].get("at", 0.0))[:16]:
+                _PORTFOLIO_TREND_SERIES_CACHE.pop(old_key, None)
+    return data
 
 
 @app.route("/web/trades")
@@ -54299,6 +54412,8 @@ function bindFactors(){
     showDetail(row);
   },true);function restoreWorkbenchScroll(){var y=Number(document.body.dataset.wbScroll||state.returnScroll||0);document.body.style.position='';document.body.style.top='';document.body.style.left='';document.body.style.right='';document.body.style.width='';delete document.body.dataset.wbScroll;window.scrollTo(0,y);}
   function closeDrawer(e){
+    /* 換頁回來後舊的選股台腳本仍掛在 document 上：舊實例不得攔下事件，交給目前頁面的實例。 */
+    if(!root.isConnected)return false;
     if(e){e.preventDefault();e.stopPropagation();if(e.stopImmediatePropagation)e.stopImmediatePropagation();}
     if(!drawer.classList.contains('open'))return false;
     clearDetailMotion();
@@ -54322,6 +54437,7 @@ function bindFactors(){
   mask.onclick=function(e){return closeDrawer(e);};
   if(mask){mask.addEventListener('touchmove',function(e){e.preventDefault();e.stopPropagation();},{passive:false});}
   document.addEventListener('click',function(e){
+    if(!root.isConnected)return;
     var b=e.target&&e.target.closest?e.target.closest('#wb-close,#wb-back'):null;
     if(!b)return;
     e.preventDefault();e.stopPropagation();if(e.stopImmediatePropagation)e.stopImmediatePropagation();
@@ -54332,11 +54448,13 @@ function bindFactors(){
   (function(){
     var start=null;
     document.addEventListener('touchstart',function(e){
+      if(!root.isConnected){start=null;return;}
       var b=e.target&&e.target.closest?e.target.closest('#wb-close,#wb-back'):null;
       var t=e.touches&&e.touches[0];
       start=b&&t?{x:t.clientX,y:t.clientY,at:Date.now()}:null;
     },{capture:true,passive:true});
     document.addEventListener('touchend',function(e){
+      if(!root.isConnected)return;
       var b=e.target&&e.target.closest?e.target.closest('#wb-close,#wb-back'):null;
       var t=e.changedTouches&&e.changedTouches[0],s=start;start=null;
       if(!b||!s||!t)return;
