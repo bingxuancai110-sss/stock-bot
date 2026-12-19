@@ -55,7 +55,7 @@ def test_quote_panel_goes_into_the_settings_group():
     settings = page[page.index("<h2>設定</h2>"):page.index("<h2>說明</h2>")]
     assert "<div data-fugle-slot></div>" in settings
     assert "host.querySelector('[data-fugle-slot]')" in FUGLE
-    assert "/static/fugle-live.js?v=20261218-1" in SRC
+    assert "/static/fugle-live.js?v=20261219-1" in SRC
 
 
 def test_rows_keep_plain_text_colours_in_dark_themes():
