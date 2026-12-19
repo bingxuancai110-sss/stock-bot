@@ -29615,10 +29615,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1218"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
-<script defer src="/static/position-allocation.js?v=20261204-2"></script>
+<script defer src="/static/position-allocation.js?v=20261219-1"></script>
+<script defer src="/static/alloc-unroll.js?v=1"></script>
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-7">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-8">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
 <script defer src="/static/onboarding-tour.js?v=tour-2"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -34238,14 +34239,14 @@ def render_position_allocation(allocation_items, total_value, held_count, cash_a
   </form>
 </details>'''
     if allocation_items and asset_total and allocation_ready:
-        _allocation_colors = ["#2676A5", "#D84B45", "#14916C", "#8165B5",
-                              "#D29430", "#3A8FA3", "#CF6A36", "#6E8498"]
+        _allocation_colors = ["#1C5A86", "#5B8FD6", "#2FA37A", "#E0A33A",
+                              "#8165B5", "#3A8FA3", "#CF6A36", "#6E8498"]
         _circ = 2 * math.pi * 40
         _arc_offset = 0.0
         _arc_html, _legend_html = [], []
         for _i, _item in enumerate(allocation_items):
             _weight = _item["value"] / asset_total * 100
-            _color = "#5E7188" if _item["code"] == "cash" else _allocation_colors[_i % len(_allocation_colors)]
+            _color = "#B9C5D0" if _item["code"] == "cash" else _allocation_colors[_i % len(_allocation_colors)]
             _arc_len = _circ * max(0.0, min(100.0, _weight)) / 100.0
             _code_attr = html.escape(_item["code"], quote=True)
             _name_text = html.escape(_item["name"])
@@ -34787,7 +34788,6 @@ def web_positions(uid):
       <span class="{day_cls}{' is-limit-board' if limit_state in ('up', 'down') else ''}" data-position-pct="1" data-limit-state="{limit_state or ''}" data-limit-known="{'1' if limit_known else '0'}" data-limit-label="{'漲停' if limit_state == 'up' else '跌停' if limit_state == 'down' else ''}">{price['pct']:+.2f}%</span><em class="p2-list-return {net_cls}" data-position-net-pct data-home-sensitive>{net_pct_text}</em>
     </div>
   </div>
-  {_industry_stock_tags(str(p["code"]), compact=True)}
   <div class="position-card-primary">
     <div><small>今日損益</small><b class="{day_cls}" data-position-day-pl="1" data-home-sensitive>{day_pl:+,.0f}</b></div>
     <div><small>市值</small><b data-position-value data-home-sensitive>{value:,.0f}</b></div>
@@ -34807,11 +34807,6 @@ def web_positions(uid):
         <div><small>行情</small><b class="position-quote-stamp" data-position-stamp="1">{quote_stamp_safe}</b></div>
       </div>
       <div class="position-card-weight"><span>組合權重</span><div><i style="width:{min(100.0, weight / 30.0 * 100):.1f}%"></i></div><b data-position-weight data-home-sensitive>{weight:.1f}%</b></div>
-      {target_line_html}
-      <details class="position-factors" data-factor-code="{html.escape(str(p['code']), quote=True)}">
-        <summary class="position-factors-trigger">🧭 查看五大因子與目前狀況</summary>
-        <div class="position-factors-body"><div class="position-factor-loading">展開後載入最近保存的五大因子…</div></div>
-      </details>
       <div class="position-card-actions">
         <div class="p2-card-actions"><button type="button" data-p2-buy="{html.escape(str(p['code']), quote=True)}">＋ 買進／加碼</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/market?code={html.escape(str(p['code']), quote=True)}">個股行情　›</a></div>
         <details class="disclosure trend" data-code="{html.escape(str(p['code']), quote=True)}" ontoggle="window.loadPositionTrend(this)">
@@ -34837,14 +34832,12 @@ def web_positions(uid):
     <div class="position-card-title"><span class="position-card-code">{html.escape(str(p['code']))}</span><div><h3>{html.escape(str(p['code']))}</h3><small><span data-home-sensitive>{p['shares']:,} 股</span> · 查無行情</small></div></div>
     <div class="position-card-price"><b data-position-price="1">—</b><span class="flat" data-position-pct="1">—</span></div>
   </div>
-  {_industry_stock_tags(str(p["code"]), compact=True)}
   <div class="position-card-primary">
     <div><small>成本／股</small><b data-home-sensitive>{p['cost']:,.2f}</b></div>
     <div><small>市值</small><b>—</b></div>
     <div><small>行情</small><b class="flat">暫無</b></div>
   </div>
   <div class="p2-weight-track" aria-label="持股權重待行情確認"><i style="width:0%"></i></div>
-  {_noquote_target_html}
   <details class="position-more">
     <summary>查看詳細資料</summary>
     <div class="position-detail-body">
@@ -34852,10 +34845,6 @@ def web_positions(uid):
         <div><small>成本／股</small><b data-home-sensitive>{p['cost']:,.2f}</b></div>
         <div><small>行情狀態</small><b class="flat position-quote-stamp" data-position-stamp="1">暫無可驗證行情</b></div>
       </div>
-      <details class="position-factors" data-factor-code="{html.escape(str(p['code']), quote=True)}">
-        <summary class="position-factors-trigger">🧭 查看五大因子與目前狀況</summary>
-        <div class="position-factors-body"><div class="position-factor-loading">展開後載入最近保存的五大因子…</div></div>
-      </details>
       <div class="position-card-actions"><div class="p2-card-actions"><button type="button" class="p2-sell-action" data-p2-sell>賣出</button></div>{lots_html(p, p['code'], None)}</div>
     </div>
   </details>
@@ -35062,7 +35051,6 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 {exright_html}
 {totals}
 {f'<div id="positions-quote-status" class="sub" style="margin:0 0 12px;{"" if _is_taiwan_intraday_window() else "display:none"}">盤中現價約每 5 秒更新一次；證交所報價暫時沒回應時，先顯示最後一筆有效價格。</div>' if positions else ''}
-{portfolio_trend_html}
 {allocation_html}
 <section class="p2-holdings" aria-label="投資組合持股">
 <div class="p2-page-head"><div><h2>持股明細</h2><small>點開單一持股查看成本、分析與買賣記帳</small></div><button type="button" class="p2-primary-action" data-p2-add>＋ 新增交易</button></div>
@@ -35083,7 +35071,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <section class="p2-history-list" id="p2-panel-history" role="tabpanel" data-p2-panel="history" hidden><h3>歷史持股</h3><p class="p2-subtitle">只列出目前沒有持股、且有正式賣出損益紀錄的標的。</p><ul class="p2-timeline">{_p2_history_html}</ul></section>
 <section class="p2-activity-list" id="p2-panel-activity" role="tabpanel" data-p2-panel="activity" hidden><h3>交易紀錄</h3><div class="p2-tabs p2-filter-tabs" role="group" aria-label="交易類型篩選"><button type="button" aria-pressed="true" data-p2-filter="all">全部</button><button type="button" aria-pressed="false" data-p2-filter="buy">買進</button><button type="button" aria-pressed="false" data-p2-filter="sell">賣出</button></div><div class="p2-history-filters"><label>股票<input type="search" data-p2-search placeholder="名稱或代號"></label><label>月份<input type="month" data-p2-month></label></div><ul class="p2-timeline" data-p2-timeline><li class="p2-empty">開啟分頁後載入你的交易紀錄…</li></ul></section>
 </section>
-{(f'<details class="target-allocation-disclosure" id="target-allocation"><summary><span><b>調整目標持股比例</b><small>直接修改每檔目標；股票與 ETF 合計 100%</small></span><span class="target-allocation-total" data-target-total>尚未完成</span></summary><section class="target-allocation-panel"><form method="post" action="/web/positions#target-allocation" class="target-allocation-form" id="target-allocation-form">{csrf_hidden_input()}<input type="hidden" name="action" value="save_target_weights"><div class="target-allocation-list">' + ''.join(f'<label class="target-allocation-row"><span><b>{html.escape(stock_display_name(str(x.get("code") or "")))}</b><small>{html.escape(str(x.get("code") or ""))}</small></span><span class="target-allocation-input"><input type="number" name="target_weight_{html.escape(str(x.get("code") or ""), quote=True)}" min="0" max="100" step="0.1" inputmode="decimal" value="{target_weights.get(str(x.get("code") or ""), "")}" placeholder="0.0" required><i>%</i></span></label>' for x in sorted(positions, key=lambda z: str(z.get("code") or ""))) + '</div><div class="target-allocation-foot"><span>目標合計 <b id="target-allocation-sum">0.0%</b></span><button type="submit">儲存目標比例</button></div><p class="target-allocation-hint" id="target-allocation-hint">比例只保存為目標，不會自動交易。合計必須等於 100%。</p></form></section></details>' if positions else '')}
+{portfolio_trend_html}
 
 <dialog class="p2-trade-dialog" id="p2-trade-dialog" aria-labelledby="p2-trade-dialog-title">
 <section class="p2-trade-sheet">

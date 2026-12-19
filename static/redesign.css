@@ -774,4 +774,22 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs { fle
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs::-webkit-scrollbar { display:none; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs > a { flex:0 0 auto !important; white-space:nowrap !important; margin:0 !important; }
 
+
+/* ===== 持股頁：資產配置 圓環捲開成長條 (alloc-unroll.js) ===== */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll { display:flex !important; flex-direction:column !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll > .position-allocation-head { order:0; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll > .position-allocation-chart { order:1; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll > .position-allocation-pending { order:2; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll > .position-cash { order:3; margin:14px 0 0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll .position-allocation-visual,
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll .allocation-selection { display:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll .position-allocation-body { display:block !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll .position-allocation-legend { display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:2px 14px !important; margin-top:8px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll { position:relative; display:block; width:100%; height:150px; margin:4px 0 0; padding:0; border:0; background:none; cursor:pointer; -webkit-tap-highlight-color:transparent; outline:none; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll:focus-visible { box-shadow:0 0 0 2px var(--sb-color-accent,#1c5a86); border-radius:8px; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll svg { position:absolute; left:0; top:0; width:100%; height:100%; overflow:visible; display:block; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center { position:absolute; left:0; right:0; text-align:center; pointer-events:none; line-height:1.25; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center small { display:block; font-size:11px; color:var(--sb-color-ink-faint,#8b9bab); font-weight:400; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center b { font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; color:var(--sb-color-ink,#0e2235); }
+@media (prefers-reduced-motion: reduce) { html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll { height:auto; min-height:30px; } }
 }
