@@ -29948,8 +29948,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   var preloadTargets = {{
     '/web/positions': 'id="portfolio-v2"', '/web/compare': 'id="stock-compare"',
     '/web/leaderboard': 'id="rankTabs"',
-    '/web/more': 'class="more-group"', '/web/workbench': 'id="stockbot-workbench"'
+    '/web/more': 'class="mp-group"', '/web/workbench': 'id="stockbot-workbench"'
   }};
+  // 看過的頁面保留多久再重抓：底欄頁 3 分鐘（行情由 fugle-live 進頁後自己更新），主動ETF 快照 10 分鐘。
+  var PAGE_KEEP_TTL = 180000;
+  // 「今日」不預載（伺服器要算 6–9 秒），但看過一次後切回來直接用。
+  var revisitTargets = Object.assign({{'/web/portfolio': 'id="hv2"'}}, preloadTargets);
+  // 跟持股無關、可以存進分頁 sessionStorage 撐過整頁重新載入的頁面。
+  var storablePaths = {{'/web/active-etf':1, '/web/more':1, '/web/workbench':1}};
   function appViewKey(href) {{
     var url = new URL(href, window.location.href);
     ['fragment','_nav','fast'].forEach(function(key) {{ url.searchParams.delete(key); }});
@@ -30190,17 +30196,28 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   window.stockBotFetchPreloaded = function(url, options) {{
     var key = preloadDataKey(url);
     var saved = key && preloadedData.get(key);
-    if (saved) preloadedData.delete(key);
     if (saved && saved.expiresAt > performance.now()) return Promise.resolve(new Response(saved.body));
+    if (saved) preloadedData.delete(key);
     if (key && preloadJob && preloadJob.dataKey === key) {{
       return preloadJob.data.then(function(body) {{
         if (options.signal && options.signal.aborted) throw new DOMException('Aborted', 'AbortError');
         if (!body) return fetch(url, options);
-        preloadedData.delete(key);
         return new Response(body);
       }});
     }}
-    return fetch(url, options);
+    return fetch(url, options).then(function(response) {{
+      // 選股資料也留一份，切回選股不必再等一次；還在建置中的結果不留。
+      if (!key || !response.ok || response.redirected) return response;
+      response.clone().text().then(function(body) {{
+        try {{
+          var data = JSON.parse(body);
+          if (data.ok && Array.isArray(data.rows) && !(data.meta && data.meta.building)) {{
+            preloadedData.set(key, {{body:body, expiresAt:performance.now() + PAGE_KEEP_TTL}});
+          }}
+        }} catch (ignore) {{}}
+      }}).catch(function() {{}});
+      return response;
+    }});
   }};
 
   function etfSnapshotView(url) {{
@@ -30211,51 +30228,54 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 
   function rememberEtfSnapshot(key, fragment) {{
     preloadedPages.delete(key);
-    preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + ETF_SNAPSHOT_TTL, etf:true}});
+    preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + ETF_SNAPSHOT_TTL, etf:true, keep:true}});
     var etfKeys = Array.from(preloadedPages.keys()).filter(function(item) {{ return item.split('?')[0] === '/web/active-etf'; }});
     if (etfKeys.length > 21) preloadedPages.delete(etfKeys[0]);
-    saveEtfStore();
+    savePageStore();
   }}
 
-  // 主動ETF 快照另存一份在這個分頁的 sessionStorage：App 進背景、整頁重新載入後，
-  // 切回看過的分頁直接顯示，不必再向伺服器要一次（正式站每次 1–7 秒）。
-  // 只存快照 HTML，以帳號雜湊分開；「刷新快照」或換帳號就清掉。
-  var ETF_SNAPSHOT_TTL = 600000, ETF_STORE_KEY = 'sb_etf_snap_v1', ETF_STORE_MAX = 2400000;
-  var etfStoreUser = (document.body && document.body.dataset.sbUser) || '', etfStoreTimer = 0;
+  // 看過的主動ETF、更多、選股頁面另存一份在這個分頁的 sessionStorage：整頁重新載入後，
+  // 切回看過的頁面直接顯示，不必再向伺服器要一次（正式站每次 1–7 秒）。
+  // 今日、持股跟持股資料有關，只留在記憶體，重新載入就重抓。
+  // 以帳號雜湊分開；「刷新快照」或換帳號就清掉。
+  var ETF_SNAPSHOT_TTL = 600000, PAGE_STORE_KEY = 'sb_page_snap_v1', PAGE_STORE_MAX = 2400000;
+  var pageStoreUser = (document.body && document.body.dataset.sbUser) || '', pageStoreTimer = 0;
+  try {{ sessionStorage.removeItem('sb_etf_snap_v1'); }} catch (ignore) {{}}
   function isEtfKey(item) {{ return item.split('?')[0] === '/web/active-etf'; }}
-  function saveEtfStore() {{
-    if (!etfStoreUser) return;
-    window.clearTimeout(etfStoreTimer);
-    etfStoreTimer = window.setTimeout(function() {{
+  function savePageStore() {{
+    if (!pageStoreUser) return;
+    window.clearTimeout(pageStoreTimer);
+    pageStoreTimer = window.setTimeout(function() {{
       var items = {{}}, total = 0, nowWall = Date.now(), nowPerf = performance.now();
-      Array.from(preloadedPages.keys()).filter(isEtfKey).reverse().forEach(function(item) {{
-        var entry = preloadedPages.get(item), left = entry && entry.etf ? entry.expiresAt - nowPerf : 0;
-        if (left <= 0 || total + entry.fragment.length > ETF_STORE_MAX) return;
+      Array.from(preloadedPages.keys()).filter(function(item) {{ return storablePaths[item.split('?')[0]]; }}).reverse().forEach(function(item) {{
+        var entry = preloadedPages.get(item), left = entry && entry.keep ? entry.expiresAt - nowPerf : 0;
+        if (left <= 0 || total + entry.fragment.length > PAGE_STORE_MAX) return;
         items[item] = {{html:entry.fragment, until:nowWall + left}};
         total += entry.fragment.length;
       }});
-      try {{ sessionStorage.setItem(ETF_STORE_KEY, JSON.stringify({{user:etfStoreUser, items:items}})); }}
-      catch (ignore) {{ clearEtfStore(); }}
+      try {{ sessionStorage.setItem(PAGE_STORE_KEY, JSON.stringify({{user:pageStoreUser, items:items}})); }}
+      catch (ignore) {{ clearPageStore(); }}
     }}, 250);
   }}
-  function clearEtfStore() {{
-    window.clearTimeout(etfStoreTimer);
-    try {{ sessionStorage.removeItem(ETF_STORE_KEY); }} catch (ignore) {{}}
+  function clearPageStore() {{
+    window.clearTimeout(pageStoreTimer);
+    try {{ sessionStorage.removeItem(PAGE_STORE_KEY); }} catch (ignore) {{}}
   }}
-  function restoreEtfStore() {{
+  function restorePageStore() {{
     var store = null;
-    try {{ store = JSON.parse(sessionStorage.getItem(ETF_STORE_KEY) || 'null'); }} catch (ignore) {{}}
+    try {{ store = JSON.parse(sessionStorage.getItem(PAGE_STORE_KEY) || 'null'); }} catch (ignore) {{}}
     if (!store || !store.items) return;
-    if (!etfStoreUser || store.user !== etfStoreUser) {{ clearEtfStore(); return; }}
+    if (!pageStoreUser || store.user !== pageStoreUser) {{ clearPageStore(); return; }}
     var nowWall = Date.now(), nowPerf = performance.now();
     Object.keys(store.items).reverse().forEach(function(item) {{
       var saved = store.items[item], left = saved && saved.html ? saved.until - nowWall : 0;
-      if (left > 0 && left <= ETF_SNAPSHOT_TTL && !preloadedPages.has(item)) {{
-        preloadedPages.set(item, {{fragment:saved.html, expiresAt:nowPerf + left, etf:true}});
+      if (left > 0 && left <= ETF_SNAPSHOT_TTL && storablePaths[item.split('?')[0]] && !preloadedPages.has(item)) {{
+        preloadedPages.set(item, {{fragment:saved.html, expiresAt:nowPerf + left, etf:isEtfKey(item), keep:true}});
+        preloadAttempted.add(item);
       }}
     }});
   }}
-  restoreEtfStore();
+  restorePageStore();
 
   function pagePreloadCandidates() {{
     var inEtf = location.pathname === '/web/active-etf';
@@ -30334,7 +30354,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
             rememberEtfSnapshot(key, fragment);
             preloadAttempted.delete(key);
           }} else {{
-            preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + 30000}});
+            preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + PAGE_KEEP_TTL, keep:true}});
+            savePageStore();
           }}
           return fragment;
         }}).catch(function() {{ return ''; }});
@@ -30354,7 +30375,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
                 var ready = dataPath.indexOf('/workbench/') >= 0 ?
                   data.ok && Array.isArray(data.rows) && !(data.meta && data.meta.building) : data.ok !== false && data.snapshot;
                 if (!ready) return '';
-                preloadedData.set(job.dataKey, {{body:body, expiresAt:performance.now() + 30000}});
+                preloadedData.set(job.dataKey, {{body:body, expiresAt:performance.now() + PAGE_KEEP_TTL}});
                 return body;
               }}).catch(function() {{ return ''; }});
             return job.data.then(function() {{ return fragment; }});
@@ -30385,13 +30406,16 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     }});
   }}
 
-  function resetPagePreloads() {{
+  function resetPagePreloads(event) {{
     stopPagePreload();
-    // 主動ETF 快照是盤後資料，不跟著持股或背景切換失效；只有「刷新快照」才清。
+    // App 進背景或離開頁面：看過的頁面留著（各自有保留時間），只停掉進行中的預載。
+    // 持股有變動：今日、持股等頁面作廢；主動ETF 快照是盤後資料，只有「刷新快照」才清。
+    var backgrounded = event && (event.type === 'visibilitychange' || event.type === 'pagehide');
     Array.from(preloadedPages.keys()).forEach(function(item) {{
-      if (!preloadedPages.get(item)?.etf) preloadedPages.delete(item);
+      var entry = preloadedPages.get(item);
+      if (!(entry?.etf || (backgrounded && entry?.keep))) preloadedPages.delete(item);
     }});
-    preloadedData.clear();
+    if (!backgrounded) preloadedData.clear();
     preloadAttempted.clear();
     noticeFetchedAt = -Infinity;
   }}
@@ -30415,9 +30439,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   }});
   document.addEventListener('DOMContentLoaded', schedulePagePreload, {{once:true}});
   document.addEventListener('visibilitychange', function() {{
-    if (document.hidden) resetPagePreloads(); else schedulePagePreload();
+    if (document.hidden) resetPagePreloads({{type:'visibilitychange'}}); else schedulePagePreload();
   }});
   window.addEventListener('pagehide', resetPagePreloads);
+  // 送出任何表單（新增、賣出、修改持股或設定）後，今日／持股的舊畫面不能再拿來用。
+  document.addEventListener('submit', function() {{ resetPagePreloads(); savePageStore(); }}, true);
 
   function noticeReturnUrl() {{
     var value = pageBehindNotices?.url || history.state?.stockbotNoticeReturn;
@@ -30507,7 +30533,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       [preloadedPages, preloadAttempted].forEach(function(cache) {{
         Array.from(cache.keys()).forEach(function(item) {{ if (item.split('?')[0] === '/web/active-etf') cache.delete(item); }});
       }});
-      clearEtfStore();
+      clearPageStore();
       if (preloadJob && preloadJob.key.split('?')[0] === '/web/active-etf') preloadJob.controller.abort();
       document.dispatchEvent(new CustomEvent('stockbot:etfsnapshotrefresh'));
     }}
@@ -30604,11 +30630,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         }}
         if (!warmFragment && sameOrigin && etfSnapshotView(target) && fragment.includes('class="active-etf ')) {{
           rememberEtfSnapshot(key, fragment);
-        }} else if (!warmFragment && !inFlight && sameOrigin && preloadTargets[target.pathname] &&
-            Array.from(target.searchParams.keys()).every(function(param) {{ return param === 'fragment' || param === 't'; }}) &&
-            fragment.includes(preloadTargets[target.pathname])) {{
-          preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + 30000}});
+        }} else if (!warmFragment && !inFlight && sameOrigin && revisitTargets[target.pathname] &&
+            Array.from(target.searchParams.keys()).every(function(param) {{ return param === 'fragment' || param === 't' || param === '_nav'; }}) &&
+            fragment.includes(revisitTargets[target.pathname]) &&
+            !fragment.includes('data-fast-preview') && !fragment.includes('daily-fast-sync')) {{
+          preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + PAGE_KEEP_TTL, keep:true}});
           preloadAttempted.add(key);
+          savePageStore();
         }}
         var notices = target.pathname === '/web/notifications';
         var fragmentHost = appContent;
@@ -30799,7 +30827,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var key = appViewKey(location.href);
     preloadedPages.delete(key);
     preloadAttempted.delete(key);
-    if (isEtfKey(key)) saveEtfStore();
+    savePageStore();
     switchAppPage(location.href, false);
   }};
 
