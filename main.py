@@ -29637,8 +29637,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-17">
-<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-5">
-<script defer src="/static/onboarding-tour.js?v=tour-5"></script>
+<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-6">
+<script defer src="/static/onboarding-tour.js?v=tour-6"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -30192,6 +30192,33 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if (!keyUrl.searchParams.get('t')) keyUrl.searchParams.delete('t');
     return appViewKey(keyUrl.href);
   }}
+
+  // 新手導覽用：在背景先把下一個要介紹的頁面抓好，切過去直接顯示。
+  var prefetching = {{}};
+  window.stockBotPrefetchPage = function(href) {{
+    var url = new URL(href, location.href);
+    if (url.origin !== location.origin) return Promise.resolve(false);
+    var key = appViewKey(url.href), saved = preloadedPages.get(key);
+    if (saved && saved.expiresAt > performance.now()) return Promise.resolve(true);
+    if (key === appCurrentViewKey) return Promise.resolve(true);
+    if (prefetching[key]) return prefetching[key];
+    url.searchParams.set('fragment', '1');
+    prefetching[key] = fetch(url.pathname + url.search, {{credentials:'same-origin', cache:'no-store'}})
+      .then(function(response) {{ return response.ok && !response.redirected ? response.text() : ''; }})
+      .then(function(fragment) {{
+        if (!fragment || fragment.includes('AUTH_EXPIRED')) return false;
+        if (etfSnapshotView(url) && /class="active-etf[ "]/.test(fragment)) {{ rememberEtfSnapshot(key, fragment); return true; }}
+        var marker = revisitTargets[url.pathname];
+        if (!marker || !fragment.includes(marker) || fragment.includes('data-fast-preview') || fragment.includes('daily-fast-sync')) return false;
+        preloadedPages.set(key, {{fragment:fragment, expiresAt:performance.now() + PAGE_KEEP_TTL, keep:true}});
+        preloadAttempted.add(key);
+        savePageStore();
+        return true;
+      }})
+      .catch(function() {{ return false; }})
+      .finally(function() {{ delete prefetching[key]; }});
+    return prefetching[key];
+  }};
 
   window.stockBotFetchPreloaded = function(url, options) {{
     var key = preloadDataKey(url);
