@@ -823,6 +823,21 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs > a {
   /* 頁首和子選單要貼在一起：關掉頁首滑動時的縮小動畫、陰影與下方霧化 */
   html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header { transform:none !important; border-radius:0 !important; box-shadow:none !important; }
   html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header::after { display:none !important; }
+  /* 往下滑（手指往上推）：標題列往上收起，只剩子選單膠囊貼在最上面；往上滑就自動回來。
+   * 方向判斷沿用 app-experience.js 的 app-chrome-compact（滑過 78px 才收、往回 12px 就展開）。 */
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header,
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav.is-active {
+    transition:transform .26s cubic-bezier(.2,.8,.2,1), background-color .2s ease, box-shadow .2s ease !important;
+  }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header > * { transition:opacity .18s ease !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .wrap > .app-header { transform:translateY(-72px) !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .wrap > .app-header > * { opacity:0 !important; pointer-events:none !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav.is-active { transform:translateY(-72px) !important; padding-top:6px !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a { height:30px !important; padding:0 13px !important; font-size:13px !important; }
+  @media (prefers-reduced-motion:reduce) {
+    html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header,
+    html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav.is-active { transition:none !important; }
+  }
 }
 html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini { display:none !important; cursor:pointer; }
 @media (max-width:760px) {
