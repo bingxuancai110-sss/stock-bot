@@ -19,6 +19,7 @@ CATEGORIES = {
     "etf_reports": ("操作日報", "/web/active-etf?view=reports"),
     "etf_lookup": ("ETF 自選", "/web/active-etf?view=lookup"),
     "etf_anomaly": ("ETF 異常", "/web/active-etf?view=research&research=anomaly"),
+    "holding_events": ("持股事件", "/web/positions"),
 }
 DAILY_CATEGORIES = {
     "market": ("market",),
@@ -314,6 +315,8 @@ def read_events(cur, category, uid, today):
         return [(str(day), {**event, "event_key": code}) for day, code, event in cur.fetchall()]
     if category == "leaderboard":
         return read_leaderboard_notices(cur, uid, since, today)
+    if category == "holding_events":
+        return read_holding_events(cur, uid, since)
     if category == "industry_map":
         from industry_map_store import completed_closes
 
@@ -362,6 +365,27 @@ def read_events(cur, category, uid, today):
         # 雷達一天掃幾十批，弱訊號與重複股票只留在雷達頁，通知台只放重點。
         events = focus_radar_feed(events)[:120]
     return events
+
+
+def read_holding_events(cur, uid, since):
+    """持股或自選股的除權息、重大訊息、法說會、董監申報轉讓（公司動態事件庫）。"""
+    from company_events import STORE_KEY, events_for_codes, notice_event
+    if uid is None:
+        return []
+    cur.execute("""
+        SELECT code FROM positions WHERE user_id = %s AND shares > 0
+        UNION SELECT code FROM watchlists WHERE user_id = %s
+    """, (str(uid), str(uid)))
+    codes = {str(row[0]) for row in cur.fetchall()}
+    if not codes:
+        return []
+    cur.execute("SELECT payload FROM shared_data_snapshots WHERE snapshot_key = %s", (STORE_KEY,))
+    row = cur.fetchone()
+    store = row[0] if row else {}
+    if isinstance(store, str):
+        store = json.loads(store)
+    return [(ev.get("notice_day") or ev.get("day"), notice_event(ev))
+            for ev in events_for_codes(store, codes, since)][:120]
 
 
 def render_center(category, feeds, unavailable=(), page=1, *, allowed=None,
@@ -677,7 +701,7 @@ def render_leaderboard_notice(changes):
 
 
 NOTICE_GLYPHS = {"radar": "雷", "blackhorse": "馬", "market": "盤", "industry_map": "產",
-                 "leaderboard": "榜", "etf_reports": "E", "etf_lookup": "E", "etf_anomaly": "E"}
+                 "leaderboard": "榜", "holding_events": "事", "etf_reports": "E", "etf_lookup": "E", "etf_anomaly": "E"}
 
 
 def notice_row(kind, notice_id, badge, title, line, at, body, extra=""):
@@ -769,6 +793,8 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
             continue
         link = ""
         badge = labels[kind]
+        if kind == "holding_events":
+            badge = event.get("badge") or badge
         if kind == "blackhorse":
             badge = {"blackhorse_entered": "黑馬 · 新入榜", "blackhorse_exited": "黑馬 · 移出名單"}.get(
                 event.get("event_key"), "黑馬 · 分數與排名" if event.get("changes") else badge)
@@ -824,7 +850,8 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
     if not cards and not notes:
         notes.append("最近 14 天沒有已保存的名次變動。首次入榜後，變動會顯示在這裡。"
                      if category == "leaderboard" else "最近 14 天沒有主動式 ETF 通知。收藏個股或在 ETF 的異常偵測頁訂閱，即可看到相關通知。"
-                     if category == "active_etf" else "這個分類最近 14 天沒有紀錄。")
+                     if category == "active_etf" else "最近 14 天你的持股與自選股沒有除權息、重大訊息、法說會或董監申報轉讓。"
+                     if category == "holding_events" else "這個分類最近 14 天沒有紀錄。")
     status = "".join(f'<p class="notice-center-empty" role="status">{escape(note)}</p>' for note in notes)
     # 一天一組，像手機的通知列表；每則一行，點開才看完整內容。
     cards = []
