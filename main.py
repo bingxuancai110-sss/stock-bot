@@ -27916,28 +27916,20 @@ def render_page(title, body, nav_active=None, user_name=None):
                + "</nav>")
 
     # 主動ETF 的子分頁改成頁首下方的一排膠囊；底部永遠是同一組五格，不再整排換掉。
-    _ETF_CHIP_ICONS = {
-        "active_etf": '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 12l5-5"/>',
-        "etf_reports": '<path d="M7 3h7l5 5v13H7z"/><path d="M10 13h6M10 17h6"/>',
-        "etf_flows": '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
-        "etf_lookup": '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
-        "etf_shadow": '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
-    }
-    def etf_chip(href, label, key):
-        # 子選單膠囊：文字版＋圖示版共用一組標記；往下滑時 CSS 把文字收掉只留圖示。
+    def etf_chip(href, label, key, short):
+        # 子選單：五顆等寬純文字按鈕。展開時顯示完整名稱，往下滑收進標題列時換成兩字短名。
         chip = nav_link(href, label, key, "").replace('<svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d=""/></svg>', "")
-        icon = ('<svg class="etf-chip-ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" '
-                'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + _ETF_CHIP_ICONS.get(key, "") + '</svg>')
-        return chip.replace("<span>", icon + "<span>", 1)
+        return chip.replace("<span>" + label + "</span>",
+                            '<span class="etf-chip-l">' + label + '</span><span class="etf-chip-s" aria-hidden="true">' + short + "</span>", 1)
     shadow_nav_enabled = os.environ.get("SHADOW_FUNDS_V1", "").lower() in {"1", "true"}
     etf_chips = [
-        etf_chip("/web/active-etf", "ETF 雷達", "active_etf").replace('aria-label="主動式 ETF"', 'aria-label="ETF 雷達"'),
-        etf_chip("/web/active-etf?view=reports", "操作日報", "etf_reports"),
-        etf_chip("/web/active-etf?view=flows", "今日訊號", "etf_flows"),
-        etf_chip("/web/active-etf?view=lookup", "個股反查", "etf_lookup"),
+        etf_chip("/web/active-etf", "ETF 雷達", "active_etf", "雷達").replace('aria-label="主動式 ETF"', 'aria-label="ETF 雷達"'),
+        etf_chip("/web/active-etf?view=reports", "操作日報", "etf_reports", "日報"),
+        etf_chip("/web/active-etf?view=flows", "今日訊號", "etf_flows", "訊號"),
+        etf_chip("/web/active-etf?view=lookup", "個股反查", "etf_lookup", "反查"),
     ]
     if shadow_nav_enabled:
-        etf_chips.append(etf_chip("/web/active-etf?view=shadow", "影子基金", "etf_shadow"))
+        etf_chips.append(etf_chip("/web/active-etf?view=shadow", "影子基金", "etf_shadow", "影子"))
     etf_subnav = ""
     if nav_active and title != "登入台股 BOT":
         etf_subnav = ('<nav class="etf-subnav" data-etf-subnav data-etf-nav-group="etf" aria-label="主動式 ETF 分頁">'
@@ -29631,7 +29623,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/alloc-unroll.js?v=1"></script>
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-11">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-12">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
 <script defer src="/static/onboarding-tour.js?v=tour-2"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
