@@ -34224,8 +34224,8 @@ def render_positions_fast_summary(uid, preview=False):
 </section>'''
 
 
-def _position_sparkline(price, points=30):
-    """持股清單的迷你走勢：用持股頁本來就有的近 3 個月日收盤，取最後約 30 個交易日。
+def _position_sparkline(price, points=63):
+    """持股清單的迷你走勢：用持股頁本來就有的近 3 個月日收盤（約 63 個交易日），和主卡預設期間一致。
 
     沒有收盤序列就不畫（不補假線）。紅色＝期間上漲、綠色＝下跌。"""
     closes = [float(c) for c in (price or {}).get("closes") or []
