@@ -281,7 +281,7 @@ def render_stocks_page(groups, query="", message=""):
             f'<input type="search" name="q" value="{html.escape(query, quote=True)}" placeholder="輸入代號或名稱，例如 2330 或 台積電" '
             'autocomplete="off" enterkeyhint="search" aria-label="搜尋個股"><button type="submit">查詢</button></form>'
             f'{msg}{"".join(radios)}<div class="sk-tabs">{"".join(tabs)}</div>{"".join(panels)}'
-            '<p class="sk-foot">點一檔就進個股頁；上方「總覽／基本面／籌碼／動態」可以直接跳到想看的地方。'
+            '<p class="sk-foot">點一檔就進個股頁；上方「總覽／基本面／產業／籌碼／技術／動態」可以直接跳到想看的地方。'
             'EPS 年增＝最新一季 EPS 比去年同季；大戶週變化＝千張大戶持股比例本週比上週（百分點）。</p></div>')
 
 

@@ -43007,14 +43007,63 @@ def web_market_drawings(uid):
         release_db_connection(conn)
 
 
+def _stock_industry_placeholder(code):
+    return (f'<div data-lazy-src="/web/api/stock-industry?code={html.escape(code)}">'
+            '<p class="spx-empty">讀取產業資料中…</p></div>')
+
+
+def _stock_inst_daily_html(code):
+    """法人分頁底下的近 10 日逐日明細（inst_history，張）。"""
+    import stock_profile
+    try:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("""SELECT trade_date, foreign_net_lots, trust_net_lots, dealer_net_lots, total_net_lots
+                           FROM inst_history WHERE code=%s ORDER BY trade_date DESC LIMIT 10""", (code,))
+            rows = cur.fetchall()
+            conn.rollback()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+        return stock_profile.render_inst_daily(rows)
+    except Exception as exc:
+        print("⚠️ 個股法人逐日明細失敗：%s" % type(exc).__name__, flush=True)
+        return ""
+
+
+@app.get("/web/api/stock-industry")
+@web_login_required
+def web_stock_industry(uid):
+    """個股頁「產業面」：所屬產業強弱排名與同業比較（產業地圖收盤快照）。"""
+    import stock_profile
+    code = normalize_code(request.args.get("code", ""))
+    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or ""):
+        return make_response('<p class="spx-empty">參數不正確。</p>', 400)
+    try:
+        catalogue, days, _inst, _updated, _confirmed = _industry_map_store.snapshot(expected=_industry_expected_close())
+        if not days:
+            _warm_industry_map_in_background()
+        view = stock_profile.industry_view(catalogue, days, code, fetch_valuation() or {})
+        body = stock_profile.render_industry(view, _industry_stock_tags(code))
+    except Exception as exc:
+        print("⚠️ 個股產業面失敗 %s：%s" % (code, type(exc).__name__), flush=True)
+        body = '<p class="spx-empty">產業資料暫時讀不到，稍後再試。</p>'
+    response = make_response(body)
+    response.headers["Content-Type"] = "text/html; charset=utf-8"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 # 個股頁頂端固定分頁：點了直接跳到那一區，?tab=fund/chips/tdcc/events 進來就停在那裡。
 _SA_TABS_HTML = """<nav class="sa-tabs" aria-label="個股分頁" data-sa-tabs>
-<button type="button" data-sa-go="sa-overview" aria-current="true" data-no-haptic>總覽</button><button type="button" data-sa-go="sa-fund" data-no-haptic>基本面</button><button type="button" data-sa-go="sa-chips" data-no-haptic>籌碼</button><button type="button" data-sa-go="sa-events" data-no-haptic>動態</button></nav>
+<button type="button" data-sa-go="sa-overview" aria-current="true" data-no-haptic>總覽</button><button type="button" data-sa-go="sa-fund" data-no-haptic>基本面</button><button type="button" data-sa-go="sa-industry" data-no-haptic>產業</button><button type="button" data-sa-go="sa-chips" data-no-haptic>籌碼</button><button type="button" data-sa-go="sa-tech" data-no-haptic>技術</button><button type="button" data-sa-go="sa-events" data-no-haptic>動態</button></nav>
 <style>
 .sa-tabs{position:sticky;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:30;display:flex;gap:4px;margin:0 0 14px;padding:4px;border-radius:14px;background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 4px 16px rgba(20,40,60,.10)}
 #app-page-content .sa-tabs button{flex:1;height:34px!important;min-height:0!important;padding:0!important;border:0!important;border-radius:10px!important;background:transparent!important;color:#4d6074!important;-webkit-text-fill-color:#4d6074;font-size:13.5px!important;font-weight:700!important;box-shadow:none!important}
 #app-page-content .sa-tabs button[aria-current=true]{background:#0e2235!important;color:#fff!important;-webkit-text-fill-color:#fff}
-.sa-anchor{display:block;height:0;scroll-margin-top:64px}#sa-overview,#sa-events{scroll-margin-top:64px}
+#sa-overview,#sa-fund,#sa-industry,#sa-chips,#sa-tech,#sa-events{scroll-margin-top:var(--sa-stick,124px)}
+#app-page-content .sa-tabs button{font-size:12.5px!important}
 </style>
 <script>
 (function(){
@@ -43030,10 +43079,22 @@ _SA_TABS_HTML = """<nav class="sa-tabs" aria-label="個股分頁" data-sa-tabs>
   if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){if(!nav.isConnected){io.disconnect();return}
     if(Date.now()-lock<900)return;es.forEach(function(en){if(en.isIntersecting)mark(en.target.id)})},{rootMargin:'-70px 0px -60% 0px'});
     btns.forEach(function(b){var el=document.getElementById(b.getAttribute('data-sa-go'));if(el)io.observe(el)})}
+  // 標題列是 sticky，高度會在捲動時縮放；分頁列貼在它下面。
+  var head=document.querySelector('header.app-header'),ticking=0;
+  function stick(){ticking=0;if(!nav.isConnected){window.removeEventListener('scroll',onScroll);return}
+    var h=head?Math.max(0,head.getBoundingClientRect().bottom):0;nav.style.top=(h+6)+'px';
+    document.documentElement.style.setProperty('--sa-stick',(h+56)+'px')}
+  function onScroll(){if(!ticking){ticking=1;requestAnimationFrame(stick)}}
+  window.addEventListener('scroll',onScroll,{passive:true});stick();
   var tab=new URLSearchParams(location.search).get('tab');
-  var map={fund:'sa-fund',chips:'sa-chips',tdcc:'sa-chips',events:'sa-events'};
-  if(tab==='tdcc'){var r=document.getElementById('ck-t3');if(r){r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}))}}
-  if(map[tab])setTimeout(function(){go(map[tab],false)},60);
+  var map={fund:'sa-fund',industry:'sa-industry',chips:'sa-chips',tdcc:'sa-chips',tech:'sa-tech',events:'sa-events'};
+  if(map[tab])setTimeout(function(){
+    if(tab==='tdcc'){var r=document.getElementById('ck-t3');if(r){r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}))}}
+    go(map[tab],false);
+    // 上面的季報、產業等區塊是晚一點才載入的，高度會變；使用者還沒動之前再對齊兩次。
+    var moved=false,stop=function(){moved=true};
+    ['touchstart','wheel','keydown'].forEach(function(t){window.addEventListener(t,stop,{once:true,passive:true})});
+    [900,2200].forEach(function(ms){setTimeout(function(){if(!moved&&nav.isConnected)go(map[tab],false)},ms)})},80);
 })();
 </script>"""
 
@@ -43057,9 +43118,11 @@ def web_stock_analysis(uid):
         x = num(v)
         return f"{x:,.{digits}f}{suffix}" if x is not None else "資料不足"
 
-    def card(title, content):
-        return f'<section class="sa-card"><h2>{title}</h2>{content}</section>'
+    def card(title, content, cid=""):
+        id_attr = f' id="{cid}"' if cid else ""
+        return f'<section class="sa-card"{id_attr}><h2>{title}</h2>{content}</section>'
 
+    import stock_profile as _sp
     try:
         stock = get_realtime_stock(code, rng="1y") or {}
         if not stock:
@@ -43124,7 +43187,8 @@ def web_stock_analysis(uid):
             metric("股價淨值比 PB",fmt(valuation.get("pb",score.get("pb")),2," 倍")),
             metric("殖利率",fmt(valuation.get("yield",score.get("yield")),2,"%")),
             metric("單月營收年增",fmt(revenue.get("yoy_pct",revenue.get("monthly_yoy_pct")),2,"%"),str(revenue.get("period") or revenue.get("month") or "期別未提供")),
-            metric("累計營收年增",fmt(revenue.get("cum_yoy_pct",score.get("cum_yoy")),2,"%"))
+            metric("累計營收年增",fmt(revenue.get("cum_yoy_pct",score.get("cum_yoy")),2,"%")),
+            metric("單月營收月增",fmt(revenue.get("mom_pct"),2,"%"),"和上個月比")
         ])
 
         # 法人欄位名稱依 helper 回傳值解析，找不到就標示資料不足。
@@ -43144,16 +43208,13 @@ def web_stock_analysis(uid):
             metric("連續買超天數",fmt(score.get("streak"),0," 天"))
         ])
 
+        # 均線改由 stock_profile.render_tech 一起顯示（MA5～MA240），這裡只留近 20 日高低點。
         technical=[]
-        for label,n in [("MA5",5),("MA20",20),("MA60",60)]:
-            avg=sum(v for _,v in pts[-n:])/n if len(pts)>=n else None
-            rel=("現價高於均線" if price is not None and avg is not None and price>avg else "現價低於均線" if price is not None and avg is not None and price<avg else "均線資料不足")
-            technical.append(metric(label,fmt(avg),rel))
         if len(pts)>=20:
             support=min(v for _,v in pts[-20:]); resistance=max(v for _,v in pts[-20:])
         else: support=resistance=None
         technical += [metric("近 20 日區間低點",fmt(support),"支撐參考，不保證有效"),metric("近 20 日區間高點",fmt(resistance),"壓力參考，不保證有效")]
-        technical_html='<div class="sa-metrics">'+''.join(technical)+'</div><p class="sa-note">均線與區間價位由可用日線收盤價計算，不是保證支撐或目標價。</p>'
+        technical_html='<div class="sa-metrics">'+''.join(technical)+'</div><p class="sa-note">區間價位由可用日線收盤價計算，不是保證支撐或目標價。</p>'
 
         try: news=fetch_stock_news(name,max_items=8,within_hours=72,subject_name=name,known_names=_news_company_names([name])) or []
         except Exception as e:
@@ -43189,8 +43250,11 @@ def web_stock_analysis(uid):
         {_SA_TABS_HTML}
         <div class="sa-grid" id="sa-overview">{card("我的持股",personal)}{card("五大因子評分",score_html)}</div>
         {card("近一年價格走勢",chart)}
-        <span id="sa-fund" class="sa-anchor"></span><div class="sa-grid">{card("基本面與估值",fundamentals+_quarterly_section_html(code))}{card("技術面與關鍵價位",technical_html)}</div>
-        <span id="sa-chips" class="sa-anchor"></span><div class="sa-grid">{card("法人籌碼",_chip_tabs_html(chips, code))}<div class="sa-stack" id="sa-events">{card("公司動態",_company_events_placeholder(code))}{card("近期相關新聞",news_html)}</div></div>
+        {card("走勢與風險",_sp.render_moves(_sp.price_stats(stock)))}
+        <style>{_sp.SPX_CSS}</style>
+        <div class="sa-grid">{card("基本面與估值",fundamentals+_quarterly_section_html(code),"sa-fund")}{card("產業面",_stock_industry_placeholder(code),"sa-industry")}</div>
+        <div class="sa-grid">{card("法人籌碼",_chip_tabs_html(chips+_stock_inst_daily_html(code), code),"sa-chips")}{card("技術面與關鍵價位",_sp.render_tech(_sp.technicals(stock))+technical_html,"sa-tech")}</div>
+        <div class="sa-grid" id="sa-events">{card("公司動態",_company_events_placeholder(code))}{card("近期相關新聞",news_html)}</div>
         {card("閱讀分析時要注意",'<ul><li>評分是篩選參考，不代表未來報酬或買賣保證。</li><li>行情、財報、法人資料更新時間可能不同，請以來源資料為準。</li><li>資料不足時會明確標示，不會自動補成看多或看空結論。</li></ul>')}
         <p class="sa-note">獨立個股研究頁。技術指標與區間價位依可用歷史收盤價計算，不構成投資建議。</p></div>"""
         return respond_page(f"{name} 個股分析", body, "portfolio")
