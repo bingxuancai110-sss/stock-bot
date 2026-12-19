@@ -44,4 +44,10 @@
       });
     });
   });
+
+  document.querySelectorAll('[data-wl-feature]').forEach(function (f) {
+    function tog() { var o = f.classList.toggle('is-open'); f.setAttribute('aria-expanded', o ? 'true' : 'false'); }
+    f.addEventListener('click', tog);
+    f.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tog(); } });
+  });
 })();

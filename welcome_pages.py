@@ -5,8 +5,8 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-3"
-WELCOME_JS_VERSION = "wl-1"
+WELCOME_CSS_VERSION = "wl-4"
+WELCOME_JS_VERSION = "wl-2"
 
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
@@ -67,15 +67,15 @@ def _head(title, description, url_path):
 # blur = 要模糊的區塊 (上, 左, 寬, 高，單位 %)；fade = 從這個高度（%）往下漸層模糊。
 SHOTS = (
     ("today", "今日", "home", "打開先看總市值、今天賺賠、有沒有贏大盤",
-     [(21.5, 9, 47, 7)], 90),
+     [], 100),
     ("positions", "持股", "pos", "組合 vs 加權走勢、資產配置、一行一檔看損益",
-     [(9.2, 8, 84, 11)], 80),
+     [], 100),
     ("etf", "主動ETF", "etf", "51 檔主動 ETF 的漲跌雷達，經理人加減碼一眼看",
-     [], 73),
+     [], 100),
     ("screener", "選股", "search", "每一檔都有分數和上榜理由",
-     [], 70),
+     [], 100),
     ("more", "更多", "more", "排行榜、產業地圖、加減碼規劃、換風格都在這",
-     [], 92),
+     [], 100),
 )
 
 
@@ -102,7 +102,7 @@ def _phone_mock():
   <div class="wl-phone"><div class="wl-screen">{slides}<div class="wl-pnav">{nav}</div></div><span class="wl-finger" aria-hidden="true"></span></div>
   <div class="wl-caps" aria-live="polite">{caps}</div>
   <div class="wl-prog" aria-hidden="true">{prog}</div>
-  <p class="wl-demo-note">畫面為示範資料；部分內容已模糊，登入後看到的是你自己的資料。</p>
+  <p class="wl-demo-note">畫面為示範資料；登入後看到的是你自己的資料。</p>
 </div>'''
 
 
@@ -122,8 +122,10 @@ def _features(items, extra_class=""):
     cards = []
     for icon, title, text, bullets in items:
         bl = ("<ul>" + "".join(f"<li>{b}</li>" for b in bullets) + "</ul>") if bullets else ""
-        cards.append(f'<article class="wl-feature"><span class="wl-icon">{_icon(icon)}</span>'
-                     f'<div><h3>{title}</h3><p>{text}</p></div>{bl}</article>')
+        tap = ' data-wl-feature tabindex="0" role="button" aria-expanded="false"' if bullets else ""
+        chev = '<span class="wl-chev" aria-hidden="true"></span>' if bullets else ""
+        cards.append(f'<article class="wl-feature{" is-tap" if bullets else ""}"{tap}><span class="wl-icon">{_icon(icon)}</span>'
+                     f'<div><h3>{title}</h3><p>{text}</p></div>{chev}{bl}</article>')
     return f'<div class="wl-features {extra_class}">' + "".join(cards) + "</div>"
 
 
@@ -154,10 +156,10 @@ def render_welcome_page(logged_out=False):
     notice = ('<div class="wl-notice wl-rise">' + _icon("check")
               + '已登出。你的持股資料都還在，下次用同一個 Google 帳號登入即可。</div>') if logged_out else ""
     features = _features([
-        ("home", "今日總覽", "大盤、你的持股今天漲跌、要注意的事，打開就看到。", None),
-        ("pie", "持股與損益", "記下買賣，市值、損益、配置比例與走勢自動整理。", None),
-        ("search", "選股工作台", "分數、籌碼、技術轉折，每一檔都附上理由。", None),
-        ("etf", "主動 ETF 動向", "經理人今天加碼、減碼什麼，一眼看懂。", None),
+        ("home", "今日總覽", "總市值、今日損益、相對大盤，打開就看到。", ["總市值與今日損益", "加權指數對照", "今日組合貢獻"]),
+        ("pie", "持股與損益", "記下買賣，市值、損益、配置比例與走勢自動整理。", ["組合 vs 加權走勢", "資產配置", "交易紀錄"]),
+        ("search", "選股工作台", "分數、籌碼、技術轉折，每一檔都附上理由。", ["黑馬、雷達、轉折、籌碼", "分數與上榜理由", "篩選與搜尋"]),
+        ("etf", "主動 ETF 動向", "經理人今天加碼、減碼什麼，一眼看懂。", ["ETF 雷達", "操作日報與今日訊號", "個股反查、影子基金"]),
     ])
     return _head("台股 BOT｜登入或註冊", "台股 BOT：大盤、持股損益、選股與主動 ETF 動向整理在同一個地方。", "/auth/choose") + f'''
 <body class="wl">
@@ -249,7 +251,7 @@ def render_about_page():
   </section>
 
   <section class="wl-section" aria-labelledby="wl-screens-title">
-    <div class="wl-head"><p class="wl-eyebrow">內頁長這樣</p><h2 id="wl-screens-title">真實畫面，登入後換成你的資料</h2><p>以下是完成版內頁截圖（示範資料），部分內容已模糊。左右滑動看更多。</p></div>
+    <div class="wl-head"><p class="wl-eyebrow">內頁長這樣</p><h2 id="wl-screens-title">真實畫面，登入後換成你的資料</h2><p>以下是完成版內頁截圖（示範資料）。左右滑動看更多。</p></div>
     {_screens()}
   </section>
 

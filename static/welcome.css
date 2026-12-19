@@ -282,6 +282,17 @@ body.wl{margin:0;background:var(--wl-page);color:var(--wl-ink);font-family:var(-
   .wl-phone{width:250px}.wl-screen{height:470px}
   .wl-authcard{max-width:none}
 }
+/* 功能卡可點開 */
+.wl-feature.is-tap{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.wl-feature.is-tap:focus-visible{outline:3px solid #8EC1DB;outline-offset:2px}
+.wl-chev{position:absolute;right:18px;top:24px;width:10px;height:10px;border-right:2.5px solid var(--wl-faint);border-bottom:2.5px solid var(--wl-faint);transform:rotate(45deg);transition:transform .25s}
+.wl-feature.is-open .wl-chev{transform:rotate(-135deg);top:28px}
+@media (max-width:560px){
+  .wl-feature ul{display:grid;grid-column:1/-1;max-height:0;margin:0;overflow:hidden;opacity:0;transition:max-height .3s ease,opacity .25s,margin .3s}
+  .wl-feature.is-open ul{max-height:140px;margin-top:12px;opacity:1}
+  .wl-feature .wl-feature-body,.wl-feature>div{padding-right:22px}
+}
+@media (min-width:561px){.wl-feature.is-tap{cursor:default}.wl-chev{display:none}}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   .wl *{animation:none!important;transition:none!important}
