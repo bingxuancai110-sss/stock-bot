@@ -5299,6 +5299,7 @@ def web_login_required(view):
             "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股快照…", "正在整理走勢資料…"], False),
             "/web/industry-map": ("產業地圖", "industry_map", ["正在讀取產業收盤資料…", "正在計算族群強弱…", "正在完成產業地圖…"], False),
             "/web/hot-rank": ("熱門排行", "hot_rank", ["正在讀取全市場收盤資料…", "正在整理漲跌與成交排行…"], False),
+            "/web/stocks": ("個股", "stocks", ["正在讀取你的持股與自選股…", "正在整理基本面與籌碼重點…"], False),
             # 點手機推播會直接整頁開啟通知台；先回外殼，內容讀好再放進來。
             "/web/notifications": ("通知台", "portfolio", ["正在讀取最近 14 天通知…", "正在整理分類…"], False),
         }
@@ -29641,11 +29642,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
-<script defer src="/static/market-pulse.js?v=1"></script>
+<script defer src="/static/market-pulse.js?v=2"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261219-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-19">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-20">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-8">
 <script defer src="/static/onboarding-tour.js?v=tour-7"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -29991,13 +29992,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     '/web/portfolio':'portfolio','/web/positions':'positions','/web/workbench':'screener','/web/active-etf':'active_etf',
     '/web/leaderboard':'leaderboard','/web/trades':'trades','/web/compare':'compare',
     '/web/settings':'settings','/web/more':'more','/web/chips':'screener','/web/etf':'more','/web/watchlist':'watchlist',
-    '/web/market':'market','/web/industry-map':'industry_map','/web/hot-rank':'hot_rank','/web/us-rotation':'more','/web/notifications':'notifications'
+    '/web/market':'market','/web/industry-map':'industry_map','/web/hot-rank':'hot_rank','/web/stocks':'stocks','/web/us-rotation':'more','/web/notifications':'notifications'
   }};
   var appTitles = {{
     '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股','/web/active-etf':'主動式 ETF',
     '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/compare':'個股比較',
     '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人','/web/etf':'ETF 專區','/web/watchlist':'名單儀表板',
-    '/web/market':'看盤','/web/industry-map':'產業地圖','/web/hot-rank':'熱門排行','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股研究','/web/notifications':'通知台'
+    '/web/market':'看盤','/web/industry-map':'產業地圖','/web/hot-rank':'熱門排行','/web/stocks':'個股','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股研究','/web/notifications':'通知台'
   }};
   // 賣出後走勢：定義在殼層而不是片段裡。
   // 片段內的腳本標籤在這個環境不會執行（實測過三版都沒用）。
@@ -43006,6 +43007,37 @@ def web_market_drawings(uid):
         release_db_connection(conn)
 
 
+# 個股頁頂端固定分頁：點了直接跳到那一區，?tab=fund/chips/tdcc/events 進來就停在那裡。
+_SA_TABS_HTML = """<nav class="sa-tabs" aria-label="個股分頁" data-sa-tabs>
+<button type="button" data-sa-go="sa-overview" aria-current="true" data-no-haptic>總覽</button><button type="button" data-sa-go="sa-fund" data-no-haptic>基本面</button><button type="button" data-sa-go="sa-chips" data-no-haptic>籌碼</button><button type="button" data-sa-go="sa-events" data-no-haptic>動態</button></nav>
+<style>
+.sa-tabs{position:sticky;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:30;display:flex;gap:4px;margin:0 0 14px;padding:4px;border-radius:14px;background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 4px 16px rgba(20,40,60,.10)}
+#app-page-content .sa-tabs button{flex:1;height:34px!important;min-height:0!important;padding:0!important;border:0!important;border-radius:10px!important;background:transparent!important;color:#4d6074!important;-webkit-text-fill-color:#4d6074;font-size:13.5px!important;font-weight:700!important;box-shadow:none!important}
+#app-page-content .sa-tabs button[aria-current=true]{background:#0e2235!important;color:#fff!important;-webkit-text-fill-color:#fff}
+.sa-anchor{display:block;height:0;scroll-margin-top:64px}#sa-overview,#sa-events{scroll-margin-top:64px}
+</style>
+<script>
+(function(){
+  var nav=document.currentScript&&document.currentScript.previousElementSibling&&document.currentScript.previousElementSibling.previousElementSibling;
+  if(!nav||!nav.matches('[data-sa-tabs]'))nav=document.querySelector('[data-sa-tabs]');
+  if(!nav||nav.dataset.ready)return;nav.dataset.ready='1';
+  var btns=[].slice.call(nav.querySelectorAll('[data-sa-go]'));
+  function mark(id){btns.forEach(function(b){b.setAttribute('aria-current',b.getAttribute('data-sa-go')===id?'true':'false')})}
+  var lock=0;
+  function go(id,smooth){var el=document.getElementById(id);if(!el)return;mark(id);lock=Date.now();
+    el.scrollIntoView({behavior:smooth?'smooth':'auto',block:'start'});try{localStorage.setItem('sb_sa_tab',id)}catch(e){}}
+  nav.addEventListener('click',function(e){if(!nav.isConnected)return;var b=e.target.closest('[data-sa-go]');if(b)go(b.getAttribute('data-sa-go'),true)});
+  if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){if(!nav.isConnected){io.disconnect();return}
+    if(Date.now()-lock<900)return;es.forEach(function(en){if(en.isIntersecting)mark(en.target.id)})},{rootMargin:'-70px 0px -60% 0px'});
+    btns.forEach(function(b){var el=document.getElementById(b.getAttribute('data-sa-go'));if(el)io.observe(el)})}
+  var tab=new URLSearchParams(location.search).get('tab');
+  var map={fund:'sa-fund',chips:'sa-chips',tdcc:'sa-chips',events:'sa-events'};
+  if(tab==='tdcc'){var r=document.getElementById('ck-t3');if(r){r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}))}}
+  if(map[tab])setTimeout(function(){go(map[tab],false)},60);
+})();
+</script>"""
+
+
 @app.route("/web/stock-analysis")
 @web_login_required
 def web_stock_analysis(uid):
@@ -43154,10 +43186,11 @@ def web_stock_analysis(uid):
         <div class="sa-wrap"><section class="sa-hero"><div class="sa-top"><div><div class="sa-kicker">STOCK ANALYSIS / 個股研究</div><h1>{html.escape(name)} <small>{html.escape(code)}</small></h1><p>{html.escape(industry_name(industry) if industry else "產業分類待確認")} · 基本面、籌碼與技術面</p>{_industry_stock_tags(code)}</div><a class="sa-back" href="/web/portfolio">← 返回持股總覽</a></div>
         <div class="sa-price-row"><div><span>最新可用價格</span><strong>{fmt(price)}</strong><b style="color:{'#b5443c' if (pct or 0)>0 else '#26734e' if (pct or 0)<0 else '#526458'}">{html.escape(change)}</b></div><div><span>當日高</span><b>{fmt(stock.get("high"))}</b></div><div><span>當日低</span><b>{fmt(stock.get("low"))}</b></div><div><span>成交量</span><b>{fmt(stock.get("volume"),0)}</b></div></div>
         <div class="sa-source">資料來源：{html.escape(source)} · 資料時間：{html.escape(update_at)} · 缺值不以推測補上</div></section>
-        <div class="sa-grid">{card("我的持股",personal)}{card("五大因子評分",score_html)}</div>
+        {_SA_TABS_HTML}
+        <div class="sa-grid" id="sa-overview">{card("我的持股",personal)}{card("五大因子評分",score_html)}</div>
         {card("近一年價格走勢",chart)}
-        <div class="sa-grid">{card("基本面與估值",fundamentals+_quarterly_section_html(code))}{card("技術面與關鍵價位",technical_html)}</div>
-        <div class="sa-grid">{card("法人籌碼",_chip_tabs_html(chips, code))}<div class="sa-stack">{card("公司動態",_company_events_placeholder(code))}{card("近期相關新聞",news_html)}</div></div>
+        <span id="sa-fund" class="sa-anchor"></span><div class="sa-grid">{card("基本面與估值",fundamentals+_quarterly_section_html(code))}{card("技術面與關鍵價位",technical_html)}</div>
+        <span id="sa-chips" class="sa-anchor"></span><div class="sa-grid">{card("法人籌碼",_chip_tabs_html(chips, code))}<div class="sa-stack" id="sa-events">{card("公司動態",_company_events_placeholder(code))}{card("近期相關新聞",news_html)}</div></div>
         {card("閱讀分析時要注意",'<ul><li>評分是篩選參考，不代表未來報酬或買賣保證。</li><li>行情、財報、法人資料更新時間可能不同，請以來源資料為準。</li><li>資料不足時會明確標示，不會自動補成看多或看空結論。</li></ul>')}
         <p class="sa-note">獨立個股研究頁。技術指標與區間價位依可用歷史收盤價計算，不構成投資建議。</p></div>"""
         return respond_page(f"{name} 個股分析", body, "portfolio")
@@ -46543,10 +46576,12 @@ def _render_home_v2(d):
         </button></div>
     </div>
   </section>
+  {_home_chips_placeholder("top")}
 
   <section class="hv2-feature-section" aria-label="常用功能">
     <div class="hv2-feature-heading"><b>捷徑</b><a href="/web/more" data-app-nav="1">更多 <span aria-hidden="true">›</span></a></div>
     <div class="hv2-feature-launcher">
+      <a class="stocks" href="/web/stocks" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4M8.5 12.5l1.8-2 1.7 1.5 2-2.5"/></svg></i><span><b>個股</b></span><em aria-hidden="true">›</em></a>
       <a class="hot" href="/web/hot-rank" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.2-3.9 2.4-5 .2 1.8 1 2.9 2.1 3.3C11 9 11.3 5.6 12 3z"/></svg></i><span><b>熱門排行</b></span><em aria-hidden="true">›</em></a>
       <a class="market" href="/web/compare" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20"/></svg></i><span><b>個股比較</b></span><em aria-hidden="true">›</em></a>
       <a class="holdings industry" href="/web/industry-map" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"/></svg></i><span><b>產業地圖</b></span><em aria-hidden="true">›</em></a>
@@ -46582,6 +46617,7 @@ def _render_home_v2(d):
     <span class="hv2-src" data-home-market-freshness>{html.escape(d["market_status"])}</span>
   </section>
   {_market_pulse_placeholder()}
+  {_home_chips_placeholder("mid")}
 
 
   <div class="hv2-sync" aria-live="polite"><b data-home-live-title>{html.escape(d["sync_title"])}</b>　<span data-home-live-note>{html.escape(d["sync_detail"])}</span></div>
@@ -59764,6 +59800,182 @@ def _queue_company_events(now):
             _COMPANY_EVENTS_JOB["running"] = False
 
     threading.Thread(target=run, name="company-events", daemon=True).start()
+
+
+def _home_chips_on_top():
+    """休市日（週末、國定假日）籌碼專區移到首頁最上面；開盤日放在大盤多空下面。"""
+    try:
+        return not is_twse_trading_day(taiwan_today())
+    except Exception:
+        return taiwan_today().weekday() >= 5
+
+
+def _home_chips_placeholder(position):
+    import home_chips
+    # 休市日改成首頁右下角的懸浮泡泡（點開是面板），開盤日直接放在大盤多空下面。
+    if (position == "top") != _home_chips_on_top():
+        return ""
+    return home_chips.placeholder("fab" if position == "top" else position)
+
+
+def _inst_rows(days=25, codes=None):
+    """inst_history 近幾週的外資／投信買賣超（張）：[(code, date, name, foreign, trust)]。"""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        since = taiwan_today() - timedelta(days=days)
+        if codes:
+            cur.execute("""SELECT code, trade_date, name, foreign_net_lots, trust_net_lots FROM inst_history
+                           WHERE trade_date >= %s AND code = ANY(%s)""", (since, list(codes)))
+        else:
+            cur.execute("""SELECT code, trade_date, name, foreign_net_lots, trust_net_lots FROM inst_history
+                           WHERE trade_date >= %s AND code ~ '^[1-9][0-9]{3}$'""", (since,))
+        rows = cur.fetchall()
+        conn.rollback()
+        cur.close()
+        return rows
+    finally:
+        release_db_connection(conn)
+
+
+def _latest_close_rows():
+    import hot_rank
+    try:
+        days = hot_rank.collect_days(taiwan_now().replace(tzinfo=None), requests, _HotRankDayStore(), need=1)
+        return days[0][1] if days else {}
+    except Exception:
+        return {}
+
+
+_HOME_CHIPS_CACHE = {"at": 0.0, "html": None}
+_HOME_CHIPS_LOCK = threading.Lock()
+
+
+def _build_home_chips_html():
+    import home_chips
+    import market_pulse
+    shares = market_pulse._cached("shares", 86400, lambda: market_pulse.fetch_issued_shares(requests)) or {}
+    lock_day, lock = home_chips.lock_board(_inst_rows(), shares)
+    weeks = _chip_store().tdcc_latest(2)
+    close_rows = _latest_close_rows()
+    names = {code: (row or {}).get("name") for code, row in close_rows.items()}
+    try:
+        from industry_map import base_catalogue
+        for code, row in base_catalogue().stocks.items():
+            names.setdefault(code, row[0])
+    except Exception:
+        pass
+    big = home_chips.big_board(weeks[0][1], weeks[1][1], names) if len(weeks) >= 2 else []
+    return home_chips.render_zones(lock_day, lock, weeks[0][0] if weeks else None, big,
+                                   len(weeks) >= 2, sheet=_home_chips_on_top())
+
+
+@app.get("/web/api/home-chips")
+@web_login_required
+def web_home_chips(uid):
+    """首頁「法人鎖碼」「大戶增加」專區（全市場、公開資料，所有人共用一份）。"""
+    with _HOME_CHIPS_LOCK:
+        if _HOME_CHIPS_CACHE["html"] is None or time.time() - _HOME_CHIPS_CACHE["at"] > 600:
+            try:
+                _HOME_CHIPS_CACHE.update(at=time.time(), html=_build_home_chips_html())
+            except Exception as exc:
+                print("⚠️ 首頁籌碼專區整理失敗：%s" % type(exc).__name__, flush=True)
+                if _HOME_CHIPS_CACHE["html"] is None:
+                    return make_response("", 200)
+        body = _HOME_CHIPS_CACHE["html"]
+    response = make_response(body)
+    response.headers["Content-Type"] = "text/html; charset=utf-8"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _resolve_stock_query(query):
+    """代號或名稱 → 代號；找不到回空字串。"""
+    query = str(query or "").strip()
+    if not query:
+        return ""
+    m = re.search(r"(?<!\d)(\d{4,6}[A-Za-z]?)(?!\d)", query)
+    if m:
+        return normalize_code(m.group(1))
+    folded = query.casefold()
+    pools = [STOCK_NAME_MAP or {}, {c: (r or {}).get("name") for c, r in _latest_close_rows().items()}]
+    for pool in pools:
+        for code, name in pool.items():
+            if name and str(name).casefold() == folded:
+                return str(code)
+    for pool in pools:
+        for code, name in pool.items():
+            if name and folded in str(name).casefold():
+                return str(code)
+    return ""
+
+
+@app.get("/web/stocks")
+@web_login_required
+def web_stocks(uid):
+    """「個股」入口：搜尋任一檔，並列出持股／自選股的基本面與籌碼重點。"""
+    import home_chips
+    query = str(request.args.get("q") or "").strip()
+    message = ""
+    if query:
+        code = _resolve_stock_query(query)
+        if code:
+            return redirect(f"/web/stock-analysis?code={quote(code)}")
+        message = f"找不到「{query}」，請改用股票代號試試。"
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT code, SUM(shares) FROM positions WHERE user_id=%s GROUP BY code HAVING SUM(shares) > 0 "
+                    "ORDER BY SUM(shares * cost) DESC", (str(uid),))
+        holding = [str(r[0]) for r in cur.fetchall()]
+        cur.execute("SELECT code FROM watchlists WHERE user_id=%s ORDER BY code", (str(uid),))
+        watch = [str(r[0]) for r in cur.fetchall() if str(r[0]) not in holding]
+        conn.rollback()
+        cur.close()
+    finally:
+        release_db_connection(conn)
+    codes = holding + watch
+    close_rows = _latest_close_rows()
+    foreign5, inst_names = {}, {}
+    if codes:
+        try:
+            rows = _inst_rows(14, codes)
+            by_code = {}
+            for code, day, name, foreign, trust in rows:
+                by_code.setdefault(str(code), []).append((day, int(foreign or 0)))
+                inst_names[str(code)] = name
+            for code, items in by_code.items():
+                foreign5[code] = sum(v for _, v in sorted(items, reverse=True)[:5])
+        except Exception as exc:
+            print("⚠️ 個股頁法人資料失敗：%s" % type(exc).__name__, flush=True)
+    big = {}
+    try:
+        weeks = _chip_store().tdcc_latest(2)
+        if len(weeks) >= 2:
+            for code in codes:
+                a, b = weeks[0][1].get(code), weeks[1][1].get(code)
+                if a and b:
+                    big[code] = float(a[0]) - float(b[0])
+    except Exception as exc:
+        print("⚠️ 個股頁集保資料失敗：%s" % type(exc).__name__, flush=True)
+    fin = _financial_store()
+
+    def card(code):
+        quote_row = close_rows.get(code) or {}
+        name = quote_row.get("name") or inst_names.get(code) or STOCK_NAME_MAP.get(code, code)
+        try:
+            eps = home_chips.eps_yoy(fin.quarters(code))
+        except Exception:
+            eps = None
+        return home_chips.stock_card(code, short_company_name(name) if name else code,
+                                     quote_row, eps, foreign5.get(code), big.get(code))
+
+    groups = [("我的持股", "hold", [card(c) for c in holding], "還沒有持股；可以在上面搜尋任一檔。"),
+              ("自選股", "watch", [card(c) for c in watch], "還沒有自選股。")]
+    body = home_chips.render_stocks_page(groups, query, message)
+    response = make_response(respond_page("個股", body, "stocks"))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.get("/web/hot-rank")

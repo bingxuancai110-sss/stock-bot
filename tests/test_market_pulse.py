@@ -37,7 +37,7 @@ def test_render_shows_each_part_and_fx_direction():
         [("2330", "台積電", 50.0), ("1303", "南亞", -20.0)], "12/18 收盤")
     page = market_pulse.render(pulse)
     assert "上漲 900" in page and "平 150" in page and "下跌 800" in page
-    assert "淨空單 104,631 口" in page
+    assert "<small>淨空</small><span data-mp2-count=\"104631\">104,631</span> 口" in page
     assert "台積電 <span class=\"mp2-up\">▲50.0" in page and "南亞 <span class=\"mp2-down\">▼20.0" in page
     assert "台幣貶值" in page
     assert "讀不到" in market_pulse.render(market_pulse.build_pulse(None, None, None, [], ""))

@@ -244,6 +244,16 @@ class ChipStore:
         self._ensure_worker()
         return out
 
+    def tdcc_latest(self, weeks=2):
+        """最新幾週的全市場千張大戶資料：[(YYYYMMDD, {code: [...]})] 由新到舊。"""
+        index_key = "chips_tdcc_index"
+        self._hydrate([index_key])
+        days = sorted((self.mem.get(index_key) or {}).get("days") or [], reverse=True)[:weeks]
+        keys = [self._key("tdcc", d) for d in days]
+        self._hydrate(keys)
+        self._ensure_worker()
+        return [(d, self.mem.get(k) or {}) for d, k in zip(days, keys) if self.mem.get(k)]
+
     def _ensure_worker(self):
         with self.lock:
             if self.worker and self.worker.is_alive():

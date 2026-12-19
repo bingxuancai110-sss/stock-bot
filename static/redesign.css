@@ -1104,13 +1104,13 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation .allocation-item, html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation .allocation-item :is(span,b) { color:var(--sb-color-ink,#0e2235) !important; -webkit-text-fill-color:var(--sb-color-ink,#0e2235) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation-legend:has([aria-pressed="true"]) .allocation-item:not([aria-pressed="true"]) { opacity:.42; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation .allocation-item[aria-pressed="true"] { background:var(--st-chip-bg, #eef3f7) !important; box-shadow:0 0 0 5px var(--st-chip-bg, #eef3f7) !important; }
-/* 今日捷徑五顆（加了熱門排行）：手機一排五格，不換行。 */
+/* 今日捷徑六顆（個股、熱門排行…）：手機三格兩排，桌機一排六格。 */
 @media (max-width:699px){
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-feature-launcher { grid-template-columns:repeat(5,minmax(0,1fr)) !important; gap:5px !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-feature-launcher > a { padding-left:0 !important; padding-right:0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-feature-launcher { grid-template-columns:repeat(3,minmax(0,1fr)) !important; gap:6px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-feature-launcher > a { padding:8px 8px !important; min-height:56px !important; justify-content:flex-start !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-feature-launcher > a b { font-size:11.5px !important; letter-spacing:-.02em; white-space:nowrap !important; }
 }
 @media (min-width:700px){
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-feature-launcher { grid-template-columns:repeat(5,minmax(0,1fr)) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-feature-launcher { grid-template-columns:repeat(6,minmax(0,1fr)) !important; }
 }
 }
