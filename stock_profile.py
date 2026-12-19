@@ -206,131 +206,173 @@ def _tag(text, tone=""):
     return f'<em class="spx-tag {tone}">{html.escape(text)}</em>'
 
 
-def _tg(tid, name, value_html, tag_html, plain):
-    """一顆可以點的指標：點了就把對應圖層畫到 K 線上。"""
-    return (f'<label class="spk-tg" for="spk-{tid}"><span class="spk-n">{html.escape(name)}</span>'
-            f'<b class="spk-v">{value_html}</b>{tag_html}'
-            f'<small class="spk-p">{html.escape(plain)}</small><em class="spk-hint"></em></label>')
+def _card(tid, name, value_html, tag_html, plain):
+    """選中某一項時，K 線下方出現的說明卡。"""
+    return (f'<div class="spk-card" data-for="{tid}"><div class="spk-ch"><b>{html.escape(name)}</b>'
+            f'<span class="spk-v">{value_html}</span></div>{tag_html}'
+            f'<p class="spk-p">{plain}</p><label class="spk-x" for="spk-none">收起</label></div>')
 
 
-def _group(title, body):
-    """K 線下方一排小按鈕（只放名稱）；詳細說明卡另外放在說明區。"""
-    import re
-    pills = "".join(f'<label class="spk-pill" for="{tid}">{name}</label>'
-                    for tid, name in re.findall(r'<label class="spk-tg" for="([^"]+)"><span class="spk-n">([^<]+)</span>', body))
-    return f'<div class="spk-g"><span class="spk-gh">{html.escape(title)}</span>{pills}</div>'
+def _pill(tid, name):
+    return f'<label class="spk-pill" for="spk-{tid}">{html.escape(name)}</label>'
+
+
+# 每個選項會打開哪些圖層（.o-* 在 K 線上、.s-* 為副圖）
+_ITEM_LAYERS = {
+    "ma": ["o-ma5", "o-ma20", "o-ma60"], "malong": ["o-ma120", "o-ma240"],
+    "cross": ["o-cross", "o-ma5", "o-ma20"], "boll": ["o-boll"],
+    "sr": ["o-res", "o-sup"], "y52": ["o-h52", "o-l52"], "gap": ["o-gap"], "brk": ["o-brk", "o-res", "o-sup"],
+    "pall": ["o-pt"], "vol": ["o-vma", "o-spike"], "rsi": ["s-rsi"], "kd": ["s-kd", "o-kdx"],
+    "macd": ["s-macd"], "bias": ["s-bias", "o-ma20"],
+}
+_CATS = [("trend", "趨勢"), ("level", "價位"), ("pat", "型態"), ("ind", "指標")]
 
 
 def render_tech(t, k=None):
     if not t:
         return '<p class="spx-empty">日線資料不足，暫時無法計算技術指標。</p>'
     last, mas = t["last"], t["mas"]
-    rsi_v = t["rsi"]
-    rsi_tag = (_tag("過熱", "u") if rsi_v is not None and rsi_v >= 70 else
-               _tag("超賣", "d") if rsi_v is not None and rsi_v <= 30 else _tag("中性"))
-    k_v, d_v = t["k"], t["d"]
-    kd_tag = _tag("—")
-    if k_v is not None:
-        kd_tag = (_tag("高檔", "u") if k_v >= 80 else _tag("低檔", "d") if k_v <= 20 else
-                  _tag("K>D 偏多", "u") if k_v > d_v else _tag("K<D 偏空", "d"))
-    m = t["macd"]
-    macd_tag = _tag("—")
-    if m:
-        cross = m["prev_hist"] is not None and (m["prev_hist"] <= 0 < m["hist"] or m["prev_hist"] >= 0 > m["hist"])
-        macd_tag = (_tag("黃金交叉" if m["hist"] > 0 else "死亡交叉", "u" if m["hist"] > 0 else "d") if cross else
-                    _tag("柱狀體翻紅" if m["hist"] > 0 else "柱狀體翻綠", "u" if m["hist"] > 0 else "d"))
-    b = t["boll"]
-    boll_tag = _tag("—")
-    if b:
-        boll_tag = (_tag("貼近上軌", "u") if b["pos"] >= 85 else _tag("貼近下軌", "d") if b["pos"] <= 15 else _tag("通道中段"))
-    align = t["align"] or "資料不足"
-    align_tone = "u" if align == "多頭排列" else "d" if align == "空頭排列" else ""
-    vr = t["vol_ratio"]
-    ma_plain = {5: "約一週的平均成本，最敏感", 20: "約一個月（月線），短線多空分界",
-                60: "約一季（季線），中期趨勢", 120: "約半年（半年線）", 240: "約一年（年線），長期趨勢"}
-    ma_rows = "".join(
-        _tg(f"ma{n}", f"MA{n}", _num(mas[n]),
-            _tag("站上", "u") if mas[n] and last > mas[n] else _tag("跌破", "d") if mas[n] else _tag("資料不足"),
-            ma_plain[n]) for n in (5, 20, 60, 120, 240))
-    res = sup = None
-    marks = {}
-    if k:
-        res, sup, marks = k["res"], k["sup"], k["marks"]
+    marks = (k or {}).get("marks") or {}
+    n_days = len(k["c"]) if k else 0
+    res, sup = (k["res"], k["sup"]) if k else (None, None)
+
+    def ago_text(j):
+        ago = n_days - 1 - j
+        return "今天" if ago == 0 else "昨天" if ago == 1 else f"{ago} 個交易日前"
 
     def dist(val):
         if val is None or not last:
-            return _tag("—")
-        pct = (val / last - 1) * 100
-        return _tag(f"距現價 {pct:+.1f}%", "u" if pct > 0 else "d" if pct < 0 else "")
-    level_rows = (
-        _tg("res", "壓力", _num(res), dist(res), "近 20 日最高價，漲到這附近常有人賣，不容易過")
-        + _tg("sup", "支撐", _num(sup), dist(sup), "近 20 日最低價，跌到這附近常有人買，跌破要小心")
-        + _tg("h52", "52 週高", _num(t["hi52"]), dist(t["hi52"]), "一年來最高價，突破代表創新高")
-        + _tg("l52", "52 週低", _num(t["lo52"]), dist(t["lo52"]), "一年來最低價")
-        + _tg("boll", "布林通道", f'{_num(b["low"] if b else None)} ~ {_num(b["up"] if b else None)}', boll_tag,
-              "股價大多在上下軌之間跑；碰上軌偏熱、碰下軌偏冷，通道變窄常是大行情前兆"))
+            return ""
+        return f"{(val / last - 1) * 100:+.1f}%"
+    rsi_v, k_v, d_v, m, b = t["rsi"], t["k"], t["d"], t["macd"], t["boll"]
+    align = t["align"] or "資料不足"
+    tone = lambda up: "u" if up else "d"
 
-    def recent(key, up_word, down_word):
-        items = marks.get(key) or []
-        if not items:
-            return "近 90 日沒有", _tag("無")
-        j, d = items[-1][0], items[-1][-1] if key != "spike" else 1
-        ago = (len(k["c"]) - 1 - j) if k else 0
-        when = "今天" if ago == 0 else f"{ago} 個交易日前"
-        word = up_word if d > 0 else down_word
-        return f"{len(items)} 次", _tag(f"最近：{when}{word}", "u" if d > 0 else "d")
-    cross_v, cross_t = recent("cross", "金叉", "死叉")
-    kdx_v, kdx_t = recent("kdx", "向上交叉", "向下交叉")
-    brk_v, brk_t = recent("brk", "突破", "跌破")
+    # ── 各項說明卡（只會顯示被點的那一項）──
+    cards, pills = [], {c: [] for c, _ in _CATS}
+
+    def item(cat, tid, pill_name, card_name, value, tag_html, plain):
+        pills[cat].append(_pill(tid, pill_name))
+        cards.append(_card(tid, card_name, value, tag_html, plain))
+
+    above = [f"MA{n}" for n in (5, 20, 60) if mas[n] and last > mas[n]]
+    below = [f"MA{n}" for n in (5, 20, 60) if mas[n] and last <= mas[n]]
+    item("trend", "ma", "均線", "均線（5／20／60 日）", html.escape(align),
+         _tag(("站上 " + "、".join(above)) if above else "三條都跌破", tone(bool(above))) if mas[5] else "",
+         "均線是過去幾天的平均價格。<b>股價在均線上面</b>代表最近買的人多半賺錢、偏強；"
+         "<b>5 日線＞20 日線＞60 日線</b>叫多頭排列，反過來叫空頭排列。"
+         "橘線＝5 日、藍線＝20 日（月線）、紫線＝60 日（季線）。")
+    item("trend", "malong", "長期均線", "長期均線（120／240 日）",
+         f'{_num(mas[120])} / {_num(mas[240])}',
+         _tag("在年線之上", "u") if mas[240] and last > mas[240] else _tag("在年線之下", "d") if mas[240] else _tag("資料不足"),
+         "120 日線約半年、240 日線約一年（年線）。<b>股價在年線上面</b>通常代表長期趨勢還在往上。")
+    crosses = marks.get("cross") or []
+    item("trend", "cross", "均線交叉", "均線交叉", f"{len(crosses)} 次",
+         _tag(f"最近：{ago_text(crosses[-1][0])}{'金叉' if crosses[-1][1] > 0 else '死叉'}", tone(crosses[-1][1] > 0)) if crosses else _tag("近 90 日沒有"),
+         "<b>5 日線由下往上穿過 20 日線叫「金叉」</b>，短線轉強；由上往下穿叫「死叉」，短線轉弱。圖上的 ▲▼ 就是交叉的位置。")
+    if b:
+        pos_txt = "貼近上軌（偏熱）" if b["pos"] >= 85 else "貼近下軌（偏冷）" if b["pos"] <= 15 else "在通道中段"
+        item("trend", "boll", "布林通道", "布林通道", f'{_num(b["low"])} ~ {_num(b["up"])}',
+             _tag(f"位置 {b['pos']:.0f}%・{pos_txt}", "u" if b["pos"] >= 85 else "d" if b["pos"] <= 15 else ""),
+             "紫色帶狀是股價「正常會跑的範圍」。<b>碰到上緣</b>代表短線漲多、<b>碰到下緣</b>代表跌深；"
+             "帶子突然變很窄，常是大行情要來的前兆。")
+    item("level", "sr", "壓力・支撐", "壓力與支撐", f"{_num(res)} / {_num(sup)}",
+         _tag(f"壓力 {dist(res)}・支撐 {dist(sup)}"),
+         "<b>紅虛線＝壓力</b>（近 20 日最高價），漲到這附近常有人賣；"
+         "<b>綠虛線＝支撐</b>（近 20 日最低價），跌到這附近常有人買。跌破支撐要小心。")
+    item("level", "y52", "52 週高低", "52 週最高／最低", f'{_num(t["lo52"])} ~ {_num(t["hi52"])}',
+         _tag(f"在一年區間的 {t['pos52']:.0f}% 位置"),
+         "一年來的最高價和最低價。<b>越接近最高價</b>代表股價強勢；突破就是創一年新高。")
+    brks = marks.get("brk") or []
+    item("level", "brk", "突破・跌破", "突破／跌破", f"{len(brks)} 次",
+         _tag(f"最近：{ago_text(brks[-1][0])}{'突破' if brks[-1][1] > 0 else '跌破'}", tone(brks[-1][1] > 0)) if brks else _tag("近 90 日沒有"),
+         "<b>收盤站上前 20 天的最高價叫突破</b>，常是新一段漲勢的開始；跌破前 20 天最低價叫跌破，偏空。")
     gaps = marks.get("gap") or []
     open_gaps = [g for g in gaps if g[3] is None]
-    gap_t = _tag(f"{len(open_gaps)} 個還沒補", "u" if open_gaps else "") if gaps else _tag("無")
-    spikes = marks.get("spike") or []
-    spike_t = _tag(f"最近 {spikes[-1][1]:.1f} 倍均量", "u") if spikes else _tag("無")
-    signal_rows = (
-        _tg("cross", "均線交叉", cross_v, cross_t, "5 日線往上穿過 20 日線叫「金叉」偏多；往下穿叫「死叉」偏空")
-        + _tg("kdx", "KD 交叉", kdx_v, kdx_t, "K 線往上穿過 D 線代表短線轉強，往下穿代表轉弱")
-        + _tg("brk", "突破／跌破", brk_v, brk_t, "收盤站上前 20 日最高叫突破、跌破前 20 日最低叫跌破")
-        + _tg("gap", "跳空缺口", f"{len(gaps)} 個", gap_t, "今天最低價比昨天最高價還高（或反過來）留下的空白，常被回補")
-        + _tg("spike", "爆量", f"{len(spikes)} 次", spike_t, "成交量超過 20 日均量 2 倍，代表有大資金進出"))
-    sub_rows = (
-        _tg("vma", "量能", "—" if vr is None else f"{vr:.2f} 倍", _tag("比 20 日均量"), "今天量比平常大還是小；價漲量增較健康")
-        + _tg("rsi", "RSI 14", _num(rsi_v, 1), rsi_tag, "0～100，70 以上買太多偏熱、30 以下賣太多偏冷")
-        + _tg("kd", "KD 9", f"{_num(k_v, 1)} / {_num(d_v, 1)}", kd_tag, "看短線強弱，80 以上高檔、20 以下低檔")
-        + _tg("macd", "MACD", f'{_num(m["dif"] if m else None)} / {_num(m["signal"] if m else None)}', macd_tag,
-              "看中期動能，柱子由綠翻紅代表轉強，由紅翻綠代表轉弱")
-        + _tg("bias", "乖離率", "—" if not mas[20] else f"{(last / mas[20] - 1) * 100:+.1f}%",
-              _tag("離 20 日線"), "股價離月線太遠，通常會被拉回來"))
+    item("level", "gap", "跳空缺口", "跳空缺口", f"{len(open_gaps)} 個未補",
+         _tag(f"近 90 日共 {len(gaps)} 個"),
+         "今天最低價比昨天最高價還高（或反過來），K 線中間就留下一段空白，叫<b>缺口</b>。"
+         "沒被補回的缺口常變成支撐或壓力，圖上色塊就是缺口位置。")
+    # 型態：只列真的有出現的
     pats = marks.get("pat") or []
-    pat_rows = _tg("pall", "全部型態", f"{len(pats)} 個", _tag("近 90 日"), "一次把下面所有型態都標到 K 線上")
+    if pats:
+        item("pat", "pall", "全部", "全部 K 線型態", f"{len(pats)} 個", _tag("近 90 日"),
+             "把近 90 天找到的型態都標出來。<b>紅色▲偏多、綠色▼偏空</b>，點個別型態可以看說明。")
     for pid, pname, plain in PATTERNS:
         found = [x for x in pats if x[1] == pid]
-        if found:
-            j, _, d, label = found[-1]
-            ago = len(k["c"]) - 1 - j
-            tag = _tag(f"最近：{'今天' if ago == 0 else f'{ago} 天前'}{label}", "u" if d > 0 else "d")
-        else:
-            tag = _tag("近 90 日沒出現")
-        pat_rows += _tg("pt" + pid, pname, f"{len(found)} 次", tag, plain)
+        if not found:
+            continue
+        j, _, d, label = found[-1]
+        item("pat", "pt" + pid, pname, pname, f"{len(found)} 次",
+             _tag(f"最近：{ago_text(j)}{label}・{'偏多' if d > 0 else '偏空'}", tone(d > 0)), html.escape(plain))
+    vr = t["vol_ratio"]
+    spikes = marks.get("spike") or []
+    item("ind", "vol", "成交量", "成交量", "—" if vr is None else f"{vr:.2f} 倍",
+         _tag(f"爆量 {len(spikes)} 次" if spikes else "近 90 日沒爆量", "u" if spikes else ""),
+         "今天量是 20 日平均的幾倍。<b>價漲量增</b>比較健康；超過 2 倍叫<b>爆量</b>，代表有大資金進出，圖上會標出來。")
+    if rsi_v is not None:
+        item("ind", "rsi", "RSI", "RSI（強弱指標）", _num(rsi_v, 1),
+             _tag("偏熱", "u") if rsi_v >= 70 else _tag("偏冷", "d") if rsi_v <= 30 else _tag("中性"),
+             "0～100 分。<b>70 以上</b>代表最近買太多、容易拉回；<b>30 以下</b>代表賣太多、容易反彈。")
+    if k_v is not None:
+        item("ind", "kd", "KD", "KD（短線強弱）", f"K {_num(k_v, 1)}／D {_num(d_v, 1)}",
+             _tag("高檔", "u") if k_v >= 80 else _tag("低檔", "d") if k_v <= 20 else _tag("K>D 偏多", "u") if k_v > d_v else _tag("K<D 偏空", "d"),
+             "<b>K 線往上穿過 D 線</b>代表短線轉強（圖上 KD↑），往下穿代表轉弱（KD↓）。80 以上算高檔、20 以下算低檔。")
+    if m:
+        item("ind", "macd", "MACD", "MACD（中期動能）", f'{_num(m["dif"])} / {_num(m["signal"])}',
+             _tag("柱子紅色・轉強", "u") if m["hist"] > 0 else _tag("柱子綠色・轉弱", "d"),
+             "看中期力道。<b>柱子由綠翻紅</b>代表動能轉強，由紅翻綠代表轉弱；柱子越長力道越大。")
+    if mas[20]:
+        bias_v = (last / mas[20] - 1) * 100
+        item("ind", "bias", "乖離率", "乖離率", f"{bias_v:+.1f}%", _tag("離 20 日線"),
+             "股價離月線多遠。<b>正太多</b>代表漲太急、容易拉回；<b>負太多</b>代表跌太急、容易反彈。")
+
+    # ── 目前重點：白話摘要，每句都能點 ──
+    points = []
+    if mas[20]:
+        pos = "上方" if last > mas[20] else "下方"
+        points.append(("ma", tone(last > mas[20]), f"股價在月線{pos}，均線{align}"))
+    if res and sup:
+        points.append(("sr", "", f"上面壓力 {_fp(res)}（{dist(res)}），下面支撐 {_fp(sup)}（{dist(sup)}）"))
+    recent_pat = [p for p in pats if n_days - 1 - p[0] <= 10]
+    if recent_pat:
+        j, pid, d, label = recent_pat[-1]
+        points.append(("pt" + pid, tone(d > 0), f"{ago_text(j)}出現「{label}」，{'偏多' if d > 0 else '偏空'}訊號"))
+    recent_brk = [x for x in brks if n_days - 1 - x[0] <= 5]
+    if recent_brk:
+        j, d = recent_brk[-1]
+        points.append(("brk", tone(d > 0), f"{ago_text(j)}{'突破近 20 日高點' if d > 0 else '跌破近 20 日低點'}"))
+    if rsi_v is not None and (rsi_v >= 70 or rsi_v <= 30):
+        points.append(("rsi", tone(rsi_v >= 70), f"RSI {rsi_v:.0f}，{'短線漲多偏熱' if rsi_v >= 70 else '短線跌深偏冷'}"))
+    elif k_v is not None:
+        points.append(("kd", tone(k_v > d_v), f"KD 指標：{'K 在 D 上面，短線偏強' if k_v > d_v else 'K 在 D 下面，短線偏弱'}"))
+    summary = "".join(f'<label class="spk-pt {cls}" for="spk-{tid}"><i></i><span>{html.escape(text)}</span><em></em></label>'
+                      for tid, cls, text in points[:4])
+
+    first_cat = "pat" if recent_pat else "trend"
+    radios = '<input type="radio" name="spk" class="spk-ck" id="spk-none" checked aria-label="不畫">' + "".join(
+        f'<input type="radio" name="spk" class="spk-ck" id="spk-{tid}" aria-label="{tid}">'
+        for tid in list(_ITEM_LAYERS) + ["pt" + p[0] for p in PATTERNS])
+    cats = "".join(f'<input type="radio" name="spkc" class="spk-ck" id="spc-{c}"{" checked" if c == first_cat else ""} aria-label="{name}">'
+                   for c, name in _CATS)
+    tabs = "".join(f'<label class="spk-tab" for="spc-{c}">{name}</label>' for c, name in _CATS)
+    groups = "".join(f'<div class="spk-row r-{c}">{"".join(pills[c]) or "<span class=spk-none-t>近 90 日沒有出現</span>"}</div>'
+                     for c, _ in _CATS)
     chart = render_kline(k) if k else ""
     return (
-        f'<div class="spk">{kline_inputs()}'
-        f'<div class="spx-sum">{_tag(align, align_tone)}{rsi_tag if rsi_v is not None else ""}{macd_tag if m else ""}</div>'
-        + chart +
-        '<p class="spk-tip">點下面的按鈕，就會畫在 K 線上並出現白話說明；再點一次收起來。</p>'
-        '<div class="spk-pills">'
-        + _group("均線", ma_rows) + _group("價位", level_rows)
-        + _group("K線型態", pat_rows)
-        + _group("訊號", signal_rows) + _group("副圖", sub_rows)
-        + '</div>'
-        '<input type="checkbox" class="spk-ck" id="spk-all" aria-label="顯示全部說明">'
-        '<div class="spk-ex">' + ma_rows + level_rows + pat_rows + signal_rows + sub_rows + '</div>'
-        '<label class="spk-allbtn" for="spk-all"></label>'
-        + '<div class="spx-range"><div class="spx-range-h"><span>52 週高低位置</span>'
-        f'<small>低 {_num(t["lo52"])}・高 {_num(t["hi52"])}</small></div>'
-        f'<div class="spx-scale"><i style="left:{t["pos52"]:.1f}%"></i></div></div>'
-        '<p class="spx-note">指標依日線計算：RSI(14)、KD(9,3,3)、MACD(12,26,9)、布林(20,2σ)。'
-        '指標只描述過去價格，不是買賣訊號。</p></div>')
+        f'<div class="spk">{radios}{cats}'
+        + (f'<div class="spk-sum"><div class="spk-sum-h">目前重點<small>點一句就畫在 K 線上</small></div>{summary}</div>' if summary else "")
+        + chart
+        + '<p class="spk-hintbar">👆 點上面的重點，或下面的按鈕，就會畫在 K 線上</p>'
+        + f'<div class="spk-cards">{"".join(cards)}</div>'
+        + f'<div class="spk-tabs">{tabs}</div><div class="spk-rows">{groups}</div>'
+        + '<p class="spx-note">指標依日線計算：RSI(14)、KD(9,3,3)、MACD(12,26,9)、布林(20,2σ)。'
+          'K 線型態由規則自動判斷，只描述過去價格，不是買賣訊號。</p>'
+          '<script>(function(){document.querySelectorAll(".spk:not([data-spk])").forEach(function(r){'
+          'r.setAttribute("data-spk","1");r.addEventListener("click",function(e){'
+          'var l=e.target.closest&&e.target.closest("label[for^=spk-]");if(!l||!r.isConnected)return;'
+          'var i=document.getElementById(l.htmlFor);if(i&&i.checked&&i.id!=="spk-none"){e.preventDefault();'
+          'document.getElementById("spk-none").checked=true;}});});})();</script></div>')
 
 
 # ───────────── K 線（指標點了才畫） ─────────────
@@ -780,26 +822,19 @@ def render_kline(k):
     return f'<div class="spx-kbox">{main}{"".join(subs)}</div>'
 
 
-# 點了才顯示的圖層：(id, 會打開的 class)
-_TOGGLES = ["ma5", "ma20", "ma60", "ma120", "ma240", "boll", "res", "sup", "h52", "l52",
-            "cross", "kdx", "brk", "gap", "spike", "vma", "rsi", "kd", "macd", "bias", "pall"] + \
-    ["pt" + p[0] for p in PATTERNS]
-_SUBS = ("rsi", "kd", "macd", "bias")
-
-
-def kline_inputs():
-    return "".join(f'<input type="checkbox" class="spk-ck" id="spk-{t}" aria-label="{t}">' for t in _TOGGLES)
-
-
 def kline_css():
     rules = []
-    for t in _TOGGLES:
-        target = f".s-{t}" if t in _SUBS else ".o-pt" if t == "pall" else f".o-{t}"
-        rules.append(f"#spk-{t}:checked~.spx-kbox {target}{{display:{'block' if t in _SUBS else 'inline'}}}")
-        rules.append(f"#spk-{t}:checked~* label[for=spk-{t}]{{border-color:#2f6fdb!important;background:#eef4ff!important}}")
-        rules.append(f"#spk-{t}:checked~* label[for=spk-{t}] .spk-hint::after{{content:'已畫在 K 線上，點一下收起'}}")
-        rules.append(f"#spk-{t}:checked~.spk-ex label[for=spk-{t}]{{display:grid}}")
-        rules.append(f"#spk-{t}:checked~.spk-pills label[for=spk-{t}]{{color:#fff!important;background:#2f6fdb!important;border-color:#2f6fdb!important}}")
+    for tid, layers in list(_ITEM_LAYERS.items()) + [("pt" + p[0], ["o-pt" + p[0]]) for p in PATTERNS]:
+        for layer in layers:
+            disp = "block" if layer.startswith("s-") else "inline"
+            rules.append(f"#spk-{tid}:checked~.spx-kbox .{layer}{{display:{disp}}}")
+        rules.append(f"#spk-{tid}:checked~.spk-cards [data-for={tid}]{{display:block}}")
+        rules.append(f"#spk-{tid}:checked~* label[for=spk-{tid}]{{color:#fff!important;background:#2f6fdb!important;border-color:#2f6fdb!important}}")
+        rules.append(f"#spk-{tid}:checked~.spk-sum label[for=spk-{tid}]{{background:#e8f0ff!important;color:#1d2939!important;border-radius:8px}}")
+        rules.append(f"#spk-{tid}:checked~.spk-sum label[for=spk-{tid}] em::after{{content:'收起'}}")
+    for c, _ in _CATS:
+        rules.append(f"#spc-{c}:checked~.spk-rows .r-{c}{{display:flex}}")
+        rules.append(f"#spc-{c}:checked~.spk-tabs label[for=spc-{c}]{{background:#fff;color:#1d2939;box-shadow:0 1px 4px rgba(0,0,0,.12)}}")
     return "\n".join(rules)
 
 
@@ -977,25 +1012,33 @@ SPX_CSS = """
 .spk-sub-h{font-size:11px;font-weight:800;color:#5e6b61;margin:0 2px 2px}
 .spk-sub-h i{display:inline-block;width:10px;height:3px;border-radius:2px;margin:0 3px 2px 0;vertical-align:middle}
 .spk-sub-h i.m5{background:#f59e0b}.spk-sub-h i.m60{background:#8b5cf6}
-.spk-tip{margin:4px 0 8px;font-size:11.5px;font-weight:700;color:#2f6fdb}
-.spk-pills{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}
-.spk-g{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
-.spk-gh{flex:0 0 52px;font-size:11px;font-weight:900;color:#8a948b}
-.spk-pill{display:inline-flex;align-items:center;min-height:30px;padding:0 11px;border-radius:999px;border:1.5px solid #e1e5dc;background:#fff;font-size:12px;font-weight:800;color:#3d4b42;cursor:pointer;-webkit-tap-highlight-color:transparent;white-space:nowrap}
-.spk-ex{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0 0 8px}
-.spk-ex .spk-tg{display:none}
-#spk-all:checked~.spk-ex .spk-tg{display:grid}
-.spk-allbtn{display:block;text-align:center;padding:8px;margin:0 0 10px;border-radius:10px;background:#f1f3ec;font-size:12px;font-weight:800;color:#4d5d52;cursor:pointer}
-.spk-allbtn::after{content:"看全部指標數值與說明 ▾"}
-#spk-all:checked~.spk-allbtn::after{content:"收起全部說明 ▴"}
-.spk-tg{display:grid;grid-template-columns:auto 1fr;grid-template-areas:"n v" "t t" "p p" "h h";gap:2px 6px;align-items:baseline;padding:8px 9px;border-radius:11px;border:1.5px solid #e6e9e1;background:#fff;cursor:pointer;-webkit-tap-highlight-color:transparent;min-width:0}
-.spk-n{grid-area:n;font-size:12px;font-weight:900;color:#26382f}
-.spk-v{grid-area:v;text-align:right;font-size:13px;font-weight:900;color:#26382f;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.spk-tg .spx-tag{grid-area:t;justify-self:start;margin-top:2px;white-space:normal}
-.spk-p{grid-area:p;font-size:10.5px;line-height:1.4;font-weight:600;color:#7a857c;margin-top:2px}
-.spk-hint{grid-area:h;font-style:normal;font-size:10px;font-weight:800;color:#2f6fdb}
-.spk-hint::after{content:"點一下畫在 K 線上"}
-@media(min-width:760px){.spk-ex{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.spk-sum{margin:2px 0 8px;padding:10px 10px 6px;border-radius:12px;background:#f3f6fb;border:1px solid #e3e9f2}
+.spk-sum-h{font-size:13px;font-weight:900;color:#1d2939;margin:0 0 6px;display:flex;justify-content:space-between;align-items:baseline}
+.spk-sum-h small{font-size:10.5px;font-weight:700;color:#8a948b}
+.spk-pt{display:grid;grid-template-columns:10px 1fr auto;gap:8px;align-items:center;padding:7px 2px;border-top:1px solid #e6ebf2;cursor:pointer;-webkit-tap-highlight-color:transparent;font-size:13px;font-weight:700;color:#26382f;line-height:1.4}
+.spk-pt:first-of-type{border-top:0}
+.spk-pt i{width:8px;height:8px;border-radius:50%;background:#94a3b8}
+.spk-pt.u i{background:#d93025}.spk-pt.d i{background:#0b8f55}
+.spk-pt em{font-style:normal;font-size:11px;font-weight:900;color:#2f6fdb;white-space:nowrap}
+.spk-pt em::after{content:"看圖 ›"}
+.spk-sum label.spk-pt[for]{background:none!important;border-color:#e6ebf2!important;color:#26382f!important}
+.spk-hintbar{margin:6px 2px;font-size:12px;font-weight:800;color:#2f6fdb;display:none}
+#spk-none:checked~.spk-hintbar{display:block}
+.spk-cards{margin:6px 0 8px}
+.spk-card{display:none;padding:10px 12px;border-radius:12px;background:#fff;border:1.5px solid #2f6fdb;animation:spk-in .25s ease both}
+.spk-ch{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 4px}
+.spk-ch b{font-size:14px;font-weight:900;color:#1d2939}
+.spk-v{font-size:13px;font-weight:900;color:#26382f;font-variant-numeric:tabular-nums;text-align:right}
+.spk-p{margin:6px 0 4px;font-size:12.5px;line-height:1.6;font-weight:600;color:#4d5d52}
+.spk-p b{color:#1d2939}
+.spk-x{display:inline-block;font-size:11.5px;font-weight:800;color:#2f6fdb;cursor:pointer;padding:2px 0}
+.spk-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:3px;border-radius:11px;background:#eef1ea;margin:4px 0 8px}
+.spk-tab{text-align:center;padding:7px 0;border-radius:9px;font-size:13px;font-weight:800;color:#6b766d;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.spk-rows{margin:0 0 10px}
+.spk-row{display:none;flex-wrap:wrap;gap:6px}
+.spk-none-t{font-size:12px;color:#8a948b}
+.spk-pill{display:inline-flex;align-items:center;min-height:32px;padding:0 13px;border-radius:999px;border:1.5px solid #e1e5dc;background:#fff;font-size:12.5px;font-weight:800;color:#3d4b42;cursor:pointer;-webkit-tap-highlight-color:transparent;white-space:nowrap}
+@keyframes spk-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 """
 
 SPX_CSS += kline_css()
