@@ -206,7 +206,9 @@
       touch = null;
       if (gesture && (gesture.moved || Date.now() - gesture.at > 600)) return;
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') return;
-      setTimeout(function () { el.click(); }, 0);
+      // 站內換頁可能在這一瞬間就把按鈕換掉（已看過的頁面直接從快取顯示）。
+      // 這時按鈕已不在頁面上，再對它 click 會被當成一般連結，整頁重新載入。
+      setTimeout(function () { if (el.isConnected) el.click(); }, 0);
     });
     el.__hxCover = sw;
     el.appendChild(sw);
