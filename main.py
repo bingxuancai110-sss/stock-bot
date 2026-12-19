@@ -27916,8 +27916,19 @@ def render_page(title, body, nav_active=None, user_name=None):
                + "</nav>")
 
     # 主動ETF 的子分頁改成頁首下方的一排膠囊；底部永遠是同一組五格，不再整排換掉。
+    _ETF_CHIP_ICONS = {
+        "active_etf": '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 12l5-5"/>',
+        "etf_reports": '<path d="M7 3h7l5 5v13H7z"/><path d="M10 13h6M10 17h6"/>',
+        "etf_flows": '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+        "etf_lookup": '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+        "etf_shadow": '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+    }
     def etf_chip(href, label, key):
-        return nav_link(href, label, key, "").replace('<svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d=""/></svg>', "")
+        # 子選單膠囊：文字版＋圖示版共用一組標記；往下滑時 CSS 把文字收掉只留圖示。
+        chip = nav_link(href, label, key, "").replace('<svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d=""/></svg>', "")
+        icon = ('<svg class="etf-chip-ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" '
+                'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + _ETF_CHIP_ICONS.get(key, "") + '</svg>')
+        return chip.replace("<span>", icon + "<span>", 1)
     shadow_nav_enabled = os.environ.get("SHADOW_FUNDS_V1", "").lower() in {"1", "true"}
     etf_chips = [
         etf_chip("/web/active-etf", "ETF 雷達", "active_etf").replace('aria-label="主動式 ETF"', 'aria-label="ETF 雷達"'),
@@ -29598,10 +29609,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/motion-polish.css?v=1">
 <script defer src="/static/motion-polish.js?v=1"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=7">
-<script defer src="/static/active-etf-nav.js?v=9"></script>
+<script defer src="/static/active-etf-nav.js?v=12"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=10">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=2"></script>
+<script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
@@ -29615,10 +29627,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1218"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
-<script defer src="/static/position-allocation.js?v=20261204-2"></script>
+<script defer src="/static/position-allocation.js?v=20261219-1"></script>
+<script defer src="/static/alloc-unroll.js?v=1"></script>
 <script defer src="/static/fugle-live.js?v=20261218-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1218c">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-7">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-11">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-2">
 <script defer src="/static/onboarding-tour.js?v=tour-2"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -34238,14 +34251,14 @@ def render_position_allocation(allocation_items, total_value, held_count, cash_a
   </form>
 </details>'''
     if allocation_items and asset_total and allocation_ready:
-        _allocation_colors = ["#2676A5", "#D84B45", "#14916C", "#8165B5",
-                              "#D29430", "#3A8FA3", "#CF6A36", "#6E8498"]
+        _allocation_colors = ["#1C5A86", "#5B8FD6", "#2FA37A", "#E0A33A",
+                              "#8165B5", "#3A8FA3", "#CF6A36", "#6E8498"]
         _circ = 2 * math.pi * 40
         _arc_offset = 0.0
         _arc_html, _legend_html = [], []
         for _i, _item in enumerate(allocation_items):
             _weight = _item["value"] / asset_total * 100
-            _color = "#5E7188" if _item["code"] == "cash" else _allocation_colors[_i % len(_allocation_colors)]
+            _color = "#B9C5D0" if _item["code"] == "cash" else _allocation_colors[_i % len(_allocation_colors)]
             _arc_len = _circ * max(0.0, min(100.0, _weight)) / 100.0
             _code_attr = html.escape(_item["code"], quote=True)
             _name_text = html.escape(_item["name"])
@@ -34787,7 +34800,6 @@ def web_positions(uid):
       <span class="{day_cls}{' is-limit-board' if limit_state in ('up', 'down') else ''}" data-position-pct="1" data-limit-state="{limit_state or ''}" data-limit-known="{'1' if limit_known else '0'}" data-limit-label="{'漲停' if limit_state == 'up' else '跌停' if limit_state == 'down' else ''}">{price['pct']:+.2f}%</span><em class="p2-list-return {net_cls}" data-position-net-pct data-home-sensitive>{net_pct_text}</em>
     </div>
   </div>
-  {_industry_stock_tags(str(p["code"]), compact=True)}
   <div class="position-card-primary">
     <div><small>今日損益</small><b class="{day_cls}" data-position-day-pl="1" data-home-sensitive>{day_pl:+,.0f}</b></div>
     <div><small>市值</small><b data-position-value data-home-sensitive>{value:,.0f}</b></div>
@@ -34807,11 +34819,6 @@ def web_positions(uid):
         <div><small>行情</small><b class="position-quote-stamp" data-position-stamp="1">{quote_stamp_safe}</b></div>
       </div>
       <div class="position-card-weight"><span>組合權重</span><div><i style="width:{min(100.0, weight / 30.0 * 100):.1f}%"></i></div><b data-position-weight data-home-sensitive>{weight:.1f}%</b></div>
-      {target_line_html}
-      <details class="position-factors" data-factor-code="{html.escape(str(p['code']), quote=True)}">
-        <summary class="position-factors-trigger">🧭 查看五大因子與目前狀況</summary>
-        <div class="position-factors-body"><div class="position-factor-loading">展開後載入最近保存的五大因子…</div></div>
-      </details>
       <div class="position-card-actions">
         <div class="p2-card-actions"><button type="button" data-p2-buy="{html.escape(str(p['code']), quote=True)}">＋ 買進／加碼</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/market?code={html.escape(str(p['code']), quote=True)}">個股行情　›</a></div>
         <details class="disclosure trend" data-code="{html.escape(str(p['code']), quote=True)}" ontoggle="window.loadPositionTrend(this)">
@@ -34837,14 +34844,12 @@ def web_positions(uid):
     <div class="position-card-title"><span class="position-card-code">{html.escape(str(p['code']))}</span><div><h3>{html.escape(str(p['code']))}</h3><small><span data-home-sensitive>{p['shares']:,} 股</span> · 查無行情</small></div></div>
     <div class="position-card-price"><b data-position-price="1">—</b><span class="flat" data-position-pct="1">—</span></div>
   </div>
-  {_industry_stock_tags(str(p["code"]), compact=True)}
   <div class="position-card-primary">
     <div><small>成本／股</small><b data-home-sensitive>{p['cost']:,.2f}</b></div>
     <div><small>市值</small><b>—</b></div>
     <div><small>行情</small><b class="flat">暫無</b></div>
   </div>
   <div class="p2-weight-track" aria-label="持股權重待行情確認"><i style="width:0%"></i></div>
-  {_noquote_target_html}
   <details class="position-more">
     <summary>查看詳細資料</summary>
     <div class="position-detail-body">
@@ -34852,10 +34857,6 @@ def web_positions(uid):
         <div><small>成本／股</small><b data-home-sensitive>{p['cost']:,.2f}</b></div>
         <div><small>行情狀態</small><b class="flat position-quote-stamp" data-position-stamp="1">暫無可驗證行情</b></div>
       </div>
-      <details class="position-factors" data-factor-code="{html.escape(str(p['code']), quote=True)}">
-        <summary class="position-factors-trigger">🧭 查看五大因子與目前狀況</summary>
-        <div class="position-factors-body"><div class="position-factor-loading">展開後載入最近保存的五大因子…</div></div>
-      </details>
       <div class="position-card-actions"><div class="p2-card-actions"><button type="button" class="p2-sell-action" data-p2-sell>賣出</button></div>{lots_html(p, p['code'], None)}</div>
     </div>
   </details>
@@ -35062,7 +35063,6 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 {exright_html}
 {totals}
 {f'<div id="positions-quote-status" class="sub" style="margin:0 0 12px;{"" if _is_taiwan_intraday_window() else "display:none"}">盤中現價約每 5 秒更新一次；證交所報價暫時沒回應時，先顯示最後一筆有效價格。</div>' if positions else ''}
-{portfolio_trend_html}
 {allocation_html}
 <section class="p2-holdings" aria-label="投資組合持股">
 <div class="p2-page-head"><div><h2>持股明細</h2><small>點開單一持股查看成本、分析與買賣記帳</small></div><button type="button" class="p2-primary-action" data-p2-add>＋ 新增交易</button></div>
@@ -35083,7 +35083,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <section class="p2-history-list" id="p2-panel-history" role="tabpanel" data-p2-panel="history" hidden><h3>歷史持股</h3><p class="p2-subtitle">只列出目前沒有持股、且有正式賣出損益紀錄的標的。</p><ul class="p2-timeline">{_p2_history_html}</ul></section>
 <section class="p2-activity-list" id="p2-panel-activity" role="tabpanel" data-p2-panel="activity" hidden><h3>交易紀錄</h3><div class="p2-tabs p2-filter-tabs" role="group" aria-label="交易類型篩選"><button type="button" aria-pressed="true" data-p2-filter="all">全部</button><button type="button" aria-pressed="false" data-p2-filter="buy">買進</button><button type="button" aria-pressed="false" data-p2-filter="sell">賣出</button></div><div class="p2-history-filters"><label>股票<input type="search" data-p2-search placeholder="名稱或代號"></label><label>月份<input type="month" data-p2-month></label></div><ul class="p2-timeline" data-p2-timeline><li class="p2-empty">開啟分頁後載入你的交易紀錄…</li></ul></section>
 </section>
-{(f'<details class="target-allocation-disclosure" id="target-allocation"><summary><span><b>調整目標持股比例</b><small>直接修改每檔目標；股票與 ETF 合計 100%</small></span><span class="target-allocation-total" data-target-total>尚未完成</span></summary><section class="target-allocation-panel"><form method="post" action="/web/positions#target-allocation" class="target-allocation-form" id="target-allocation-form">{csrf_hidden_input()}<input type="hidden" name="action" value="save_target_weights"><div class="target-allocation-list">' + ''.join(f'<label class="target-allocation-row"><span><b>{html.escape(stock_display_name(str(x.get("code") or "")))}</b><small>{html.escape(str(x.get("code") or ""))}</small></span><span class="target-allocation-input"><input type="number" name="target_weight_{html.escape(str(x.get("code") or ""), quote=True)}" min="0" max="100" step="0.1" inputmode="decimal" value="{target_weights.get(str(x.get("code") or ""), "")}" placeholder="0.0" required><i>%</i></span></label>' for x in sorted(positions, key=lambda z: str(z.get("code") or ""))) + '</div><div class="target-allocation-foot"><span>目標合計 <b id="target-allocation-sum">0.0%</b></span><button type="submit">儲存目標比例</button></div><p class="target-allocation-hint" id="target-allocation-hint">比例只保存為目標，不會自動交易。合計必須等於 100%。</p></form></section></details>' if positions else '')}
+{portfolio_trend_html}
 
 <dialog class="p2-trade-dialog" id="p2-trade-dialog" aria-labelledby="p2-trade-dialog-title">
 <section class="p2-trade-sheet">
@@ -47387,10 +47387,12 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
                 _home_cost_by_code[_hc] = _cost_total
         except (TypeError, ValueError, OverflowError):
             pass
+    _home_max_weight = max(((_x["value"] / _home_preview_total * 100.0) for _x in _home_preview_rows), default=0.0) if _home_preview_total else 0.0
     for _row in _home_preview_rows:
         _price_text = f'{_row["price"]:,.2f}' if _row["price"] is not None else "—"
         _weight = (_row["value"] / _home_preview_total * 100.0) if _home_preview_total else 0.0
         _bar_width = min(100.0, max(0.0, _weight))
+        _meta_bar = min(100.0, max(0.0, _weight / _home_max_weight * 100.0)) if _home_max_weight > 0 else 0.0
         _cost = _home_cost_by_code.get(_row["code"])
         _pnl = (_row["value"] - _cost) if _cost is not None else None
         _pnl_sort = _pnl if _pnl is not None else -1e30
@@ -47403,7 +47405,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
                            " · 讀取 " + str(_hv2_q.get("fetched_at") or "時間未提供"))
         _home_holding_rows.append(
             f'<article class="hv2-hold" data-hv2-item data-code="{_code_attr}" data-shares="{_row["shares"]:.6f}" data-name="{_name_attr}" data-value="{_row["value"]:.2f}" data-weight="{_weight:.4f}" data-pnl="{_pnl_sort:.2f}">'
-            f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{html.escape(_row["code"])}</small></span>'
+            f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{html.escape(_row["code"])}</small><span class="hv2-hold-meta" aria-hidden="true"><span>{html.escape(_row["code"])}</span><i class="hv2-wbar"><i style="width:{_meta_bar:.1f}%"></i></i><span class="hv2-w">{_weight:.1f}%</span></span></span>'
             f'<span class="hv2-c px" data-home-holding-price>{_price_text}</span><span class="hv2-c" data-home-holding-day>{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</span><span class="hv2-c">{_weight:.1f}%</span></span><i class="hv2-bar"><i style="width:{_bar_width:.1f}%"></i></i></button>'
             f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>目前權重</small><b>{_weight:.1f}%</b></div></div>'
             f'<p class="hv2-sub" data-home-holding-source>{html.escape(_hv2_quote_info)}</p>'
@@ -52827,7 +52829,7 @@ def render_workbench_body(initial_tab=""):
 </style>
 <p class="wb-disclaimer">選股台專注市場選股與訊號；個人持股請到「持股」頁查看完整組合分析。進入選股台先顯示黑馬快照；其他分頁點到哪裡才讀哪一份已保存快照／推薦紀錄，不因切換分頁重新掃描市場。資料缺漏維持待確認，不以推測數字補足。</p>
 </section>
-<aside class="wb-drawer" id="wb-drawer" aria-hidden="true"><div class="wb-drawer-actions"><button type="button" id="wb-back">‹ 回到選股清單</button><button type="button" id="wb-close" aria-label="關閉">×</button></div><div id="wb-detail"></div></aside><div class="wb-mask" id="wb-mask" hidden></div>
+<aside class="wb-drawer" id="wb-drawer" aria-hidden="true"><div class="wb-drawer-actions"><button type="button" id="wb-back" data-no-haptic>‹ 回到選股清單</button><button type="button" id="wb-close" aria-label="關閉" data-no-haptic>×</button></div><div id="wb-detail"></div></aside><div class="wb-mask" id="wb-mask" hidden></div>
 
 
 
@@ -54325,6 +54327,24 @@ function bindFactors(){
     e.preventDefault();e.stopPropagation();if(e.stopImmediatePropagation)e.stopImmediatePropagation();
     if(!state.closingDrawer)closeDrawer(e);
   },true);
+  /* iPhone：詳情頁頂端的「回到選股清單」與 × 有時收不到 click（被觸覺開關或捲動手勢吃掉）。
+     手指放開時直接關閉；手指有移動（在捲動）就不算。 */
+  (function(){
+    var start=null;
+    document.addEventListener('touchstart',function(e){
+      var b=e.target&&e.target.closest?e.target.closest('#wb-close,#wb-back'):null;
+      var t=e.touches&&e.touches[0];
+      start=b&&t?{x:t.clientX,y:t.clientY,at:Date.now()}:null;
+    },{capture:true,passive:true});
+    document.addEventListener('touchend',function(e){
+      var b=e.target&&e.target.closest?e.target.closest('#wb-close,#wb-back'):null;
+      var t=e.changedTouches&&e.changedTouches[0],s=start;start=null;
+      if(!b||!s||!t)return;
+      if(Math.abs(t.clientX-s.x)>12||Math.abs(t.clientY-s.y)>12||Date.now()-s.at>800)return;
+      if(state.closingDrawer)return;
+      closeDrawer(e);
+    },{capture:true,passive:false});
+  })();
   /* v193：關閉詳細頁不得觸發重新抓價／render；盤中更新只由既有 timer 負責。 */
   document.addEventListener('visibilitychange',function(){});
   try {

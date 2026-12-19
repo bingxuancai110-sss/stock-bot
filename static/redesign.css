@@ -356,13 +356,15 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > span {
   display:block; font-family:var(--rd-num) !important; font-size:15.5px !important; font-weight:650 !important; color:var(--st-ink) !important; font-variant-numeric:tabular-nums;
 }
+/* 漲跌：只上色、不加框（與首頁持股一致） */
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > small {
-  display:inline-flex !important; justify-content:center; min-width:66px; margin-top:4px !important; padding:3px 8px !important; border-radius:8px !important;
+  display:block !important; min-width:0; margin-top:3px !important; padding:0 !important; border-radius:0 !important;
   font-family:var(--rd-num) !important; font-size:13px !important; font-weight:650 !important; font-variant-numeric:tabular-nums;
-  background:var(--st-soft) !important; color:var(--st-ink-faint) !important;
+  background:none !important; color:var(--st-ink-faint) !important;
 }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > small.up { background:var(--rd-up-soft) !important; color:var(--st-up) !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > small.down { background:var(--rd-down-soft) !important; color:var(--st-down) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > small :is(.up,.down,.flat,span) { display:inline !important; padding:0 !important; border-radius:0 !important; background:none !important; font-size:inherit !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > small.up, html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > small .up { color:var(--st-up) !important; -webkit-text-fill-color:var(--st-up) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > small.down, html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-number > small .down { color:var(--st-down) !important; -webkit-text-fill-color:var(--st-down) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar .etf-radar-meta { color:var(--st-ink-faint) !important; font-size:11.5px !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-radar > footer { font-size:11.5px !important; color:var(--st-ink-faint) !important; text-align:center !important; border:0 !important; margin-top:14px !important; }
 
@@ -699,15 +701,44 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2 .hv2-cmp b
 /* 組合貢獻空狀態：說明字變淡，不搶眼 */
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .home-impact-card.is-empty h3 { font-size:15px !important; font-weight:650 !important; color:var(--st-ink-soft) !important; -webkit-text-fill-color:var(--st-ink-soft) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .home-impact-card.is-empty .home-impact-number { opacity:.55; }
-/* 持股列：今日漲跌改成紅綠膠囊、價格 Inter */
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold .hv2-c { font-family:var(--rd-num,inherit) !important; font-variant-numeric:tabular-nums; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold [data-home-holding-day] .num {
-  display:inline-block !important; min-width:62px; padding:3px 7px !important; border-radius:8px !important; text-align:center !important;
-  font-family:var(--rd-num,inherit) !important; font-size:13px !important; font-weight:750 !important;
+/* 持股列（方案 A）：兩行排版。左＝名稱（不換行）＋代號＋權重條；右＝現價＋今日漲跌（只上色、不加框） */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-th { display:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold-trigger { position:relative !important; padding:12px 26px 12px 0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold-trigger::after {
+  content:"" !important; position:absolute !important; right:8px !important; top:50% !important; width:7px !important; height:7px !important;
+  border:solid var(--st-ink-faint) !important; border-width:0 2px 2px 0 !important; transform:translateY(-50%) rotate(-45deg) !important; transition:transform .18s ease !important;
+  background:none !important; opacity:.7 !important;
 }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold [data-home-holding-day] .num.up { background:color-mix(in srgb,var(--st-up,#d23c3c) 12%,transparent) !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold [data-home-holding-day] .num.down { background:color-mix(in srgb,var(--st-down,#14895a) 12%,transparent) !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold .hv2-hold-name b { font-size:15px !important; font-weight:700 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold-trigger[aria-expanded="true"]::after { transform:translateY(-70%) rotate(45deg) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold-trigger > .hv2-bar { display:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold .hv2-hold-line {
+  display:grid !important; grid-template-columns:minmax(0,1fr) auto !important; grid-template-rows:auto auto !important;
+  column-gap:12px !important; row-gap:3px !important; align-items:center !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold .hv2-hold-name { grid-column:1 !important; grid-row:1 / span 2 !important; min-width:0 !important; display:flex !important; flex-direction:column !important; gap:5px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold .hv2-hold-name b {
+  display:block !important; font-size:15px !important; font-weight:650 !important; line-height:1.3 !important;
+  white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; overflow-wrap:normal !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold .hv2-hold-name > small { display:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold .hv2-hold-meta {
+  display:flex !important; align-items:center !important; gap:8px !important; min-width:0 !important;
+  font-family:var(--rd-num,inherit) !important; font-size:12px !important; line-height:1 !important;
+  color:var(--st-ink-faint) !important; -webkit-text-fill-color:var(--st-ink-faint) !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold .hv2-wbar { display:block !important; flex:none !important; width:46px !important; height:4px !important; border-radius:9px !important; overflow:hidden !important; background:var(--st-soft) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold .hv2-wbar > i { display:block !important; height:100% !important; border-radius:9px !important; background:color-mix(in srgb,var(--st-accent) 55%,transparent) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold .hv2-w { font-weight:600 !important; color:var(--st-ink-soft) !important; -webkit-text-fill-color:var(--st-ink-soft) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold .hv2-c { font-family:var(--rd-num,inherit) !important; font-variant-numeric:tabular-nums !important; text-align:right !important; white-space:nowrap !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold [data-home-holding-price] { grid-column:2 !important; grid-row:1 !important; font-size:15px !important; font-weight:650 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold [data-home-holding-day] { grid-column:2 !important; grid-row:2 !important; font-size:13px !important; font-weight:650 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold .hv2-hold-line > .hv2-c:last-child { display:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold [data-home-holding-day] .num {
+  display:inline !important; min-width:0 !important; padding:0 !important; border-radius:0 !important; background:none !important; box-shadow:none !important;
+  font-family:var(--rd-num,inherit) !important; font-size:13px !important; font-weight:650 !important;
+}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold [data-home-holding-day] .up { color:var(--st-up,#d23c3c) !important; -webkit-text-fill-color:var(--st-up,#d23c3c) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .hv2-hold [data-home-holding-day] .down { color:var(--st-down,#14895a) !important; -webkit-text-fill-color:var(--st-down,#14895a) !important; }
 
 /* ───────── 7. 選股 ───────── */
 /* 模式＋檢視：同一列可橫向滑動的膠囊，中間細分隔線 */
@@ -774,4 +805,87 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs { fle
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs::-webkit-scrollbar { display:none; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs > a { flex:0 0 auto !important; white-space:nowrap !important; margin:0 !important; }
 
+
+/* ───────── 主動ETF：頁首＋子選單固定在上方（方案 A） ─────────
+ * 手機上頁首本來就固定；子選單接在頁首正下方一起固定。
+ * 雷達卡滑出畫面後，子選單下方多一條「51 檔 ▲20 ▼31」細條（active-etf-nav.js 產生）。 */
+@media (max-width:760px) {
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav.is-active {
+    position:sticky !important; top:calc(72px + env(safe-area-inset-top,0px)) !important; z-index:790 !important;
+    margin:-6px -16px 10px !important; padding:4px 16px 8px !important;
+    background:var(--st-page,#eaeff4) !important; transition:box-shadow .2s ease, background-color .2s ease !important;
+  }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-is-scrolled #stockbot-shell .etf-subnav.is-active {
+    background:var(--app-glass,rgba(255,255,255,.86)) !important;
+    -webkit-backdrop-filter:blur(18px) saturate(1.2) !important; backdrop-filter:blur(18px) saturate(1.2) !important;
+    box-shadow:0 10px 22px -16px rgba(23,43,62,.32) !important;
+  }
+  /* 頁首和子選單要貼在一起：關掉頁首滑動時的縮小動畫、陰影與下方霧化 */
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header { transform:none !important; border-radius:0 !important; box-shadow:none !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header::after { display:none !important; }
+  /* 往下滑（手指往上推）：子選單的文字膠囊收成圖示膠囊，往上滑進標題列左側；標題淡出，右邊的圓鈕不動。
+   * 往上滑再展開。方向判斷沿用 app-experience.js 的 app-chrome-compact（滑過 78px 才收、往回 12px 就展開）。 */
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-track { display:inline-flex !important; max-width:100% !important; border-radius:999px !important; transition:background-color .26s ease, padding .26s ease !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav a { gap:0 !important; transition:padding .26s cubic-bezier(.2,.8,.2,1), width .26s cubic-bezier(.2,.8,.2,1), background-color .2s ease, color .2s ease !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav a > span { display:inline-block; max-width:9em; overflow:hidden; white-space:nowrap; transition:max-width .26s cubic-bezier(.2,.8,.2,1), opacity .18s ease; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav a > .etf-chip-ic { flex:none; width:0; height:18px; opacity:0; transition:width .26s cubic-bezier(.2,.8,.2,1), opacity .2s ease .06s; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header :is(.eyebrow,h1,.dateline) { transition:opacity .18s ease; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .wrap > .app-header :is(.eyebrow,h1,.dateline) { opacity:0 !important; pointer-events:none !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav.is-active { transform:translateY(-62px) !important; padding-top:6px !important; padding-bottom:0 !important; z-index:810 !important; background:transparent !important; -webkit-backdrop-filter:none !important; backdrop-filter:none !important; box-shadow:none !important; pointer-events:none !important; margin-bottom:10px !important; transition:transform .26s cubic-bezier(.2,.8,.2,1) !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav.is-active { transition:transform .26s cubic-bezier(.2,.8,.2,1), background-color .2s ease, box-shadow .2s ease !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav-track { background:var(--st-soft,#dde5ec) !important; padding:3px !important; pointer-events:auto !important; overflow:hidden !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a { height:34px !important; width:38px !important; padding:0 !important; justify-content:center !important; background:transparent !important; box-shadow:none !important; color:var(--st-ink-soft) !important; -webkit-text-fill-color:currentColor !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a.on { background:var(--st-surface,#fff) !important; color:var(--st-ink) !important; box-shadow:0 1px 3px rgba(16,40,64,.14) !important; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a > span { max-width:0; opacity:0; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav a > .etf-chip-ic { width:19px; opacity:1; }
+  html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page).app-chrome-compact #stockbot-shell .etf-subnav-mini { pointer-events:auto !important; margin:8px -16px 0 !important; padding:4px 16px !important; background:var(--app-glass,rgba(255,255,255,.9)) !important; -webkit-backdrop-filter:blur(18px) !important; backdrop-filter:blur(18px) !important; }
+  @media (prefers-reduced-motion:reduce) {
+    html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .wrap > .app-header,
+    html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav.is-active { transition:none !important; }
+  }
+}
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini { display:none !important; cursor:pointer; }
+@media (max-width:760px) {
+  html[data-ui-theme] body.etf-subnav-on.etf-mini-on:not(.auth-entry-page) #stockbot-shell .etf-subnav .etf-subnav-mini {
+    display:flex !important; align-items:center; gap:10px; margin:8px 2px 0; font-size:12px; line-height:1;
+    color:var(--st-ink-faint) !important; -webkit-text-fill-color:var(--st-ink-faint) !important; text-decoration:none !important;
+    animation:etf-mini-in .18s ease-out;
+  }
+}
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini b { font-family:var(--rd-num,inherit); font-weight:700; font-size:13px; color:var(--st-ink); -webkit-text-fill-color:var(--st-ink); font-variant-numeric:tabular-nums; }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini .up, html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini .up b { color:var(--st-up) !important; -webkit-text-fill-color:var(--st-up) !important; }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini .down, html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini .down b { color:var(--st-down) !important; -webkit-text-fill-color:var(--st-down) !important; }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini .mb { flex:1; display:flex; gap:2px; height:5px; border-radius:9px; overflow:hidden; background:var(--st-soft); min-width:40px; }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini .mb i { display:block; height:100%; }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini .mb i.up { background:var(--st-up); }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini .mb i.down { background:var(--st-down); }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini time { font-family:var(--rd-num,inherit); }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .app-header .dateline :is(.up,.up b) { color:var(--st-up) !important; -webkit-text-fill-color:var(--st-up) !important; font-weight:600; }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .app-header .dateline :is(.down,.down b) { color:var(--st-down) !important; -webkit-text-fill-color:var(--st-down) !important; font-weight:600; }
+html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .app-header .dateline b { font-weight:700; }
+@keyframes etf-mini-in { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion:reduce) { html[data-ui-theme] body.etf-subnav-on:not(.auth-entry-page) #stockbot-shell .etf-subnav-mini { animation:none !important; } }
+
+/* 選股詳情頁頂端兩顆鈕：確保浮在最上層、可點，點擊不等雙擊判斷 */
+html[data-ui-theme] body:not(.auth-entry-page) #wb-drawer.open .wb-drawer-actions { position:relative !important; z-index:20 !important; pointer-events:auto !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #wb-drawer.open .wb-drawer-actions > button { position:relative !important; z-index:1 !important; pointer-events:auto !important; touch-action:manipulation !important; -webkit-user-select:none; user-select:none; }
+html[data-ui-theme] body:not(.auth-entry-page) #wb-drawer .wb-drawer-actions #wb-close { min-width:44px !important; }
+
+/* ===== 持股頁：資產配置 圓環捲開成長條 (alloc-unroll.js) ===== */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll { display:flex !important; flex-direction:column !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll > .position-allocation-head { order:0; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll > .position-allocation-chart { order:1; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll > .position-allocation-pending { order:2; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll > .position-cash { order:3; margin:14px 0 0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll .position-allocation-visual,
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll .allocation-selection { display:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll .position-allocation-body { display:block !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .position-allocation.has-alloc-unroll .position-allocation-legend { display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:2px 14px !important; margin-top:8px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll { position:relative; display:block; width:100%; height:150px; margin:4px 0 0; padding:0; border:0; background:none; cursor:pointer; -webkit-tap-highlight-color:transparent; outline:none; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll:focus-visible { box-shadow:0 0 0 2px var(--sb-color-accent,#1c5a86); border-radius:8px; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll svg { position:absolute; left:0; top:0; width:100%; height:100%; overflow:visible; display:block; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center { position:absolute; left:0; right:0; text-align:center; pointer-events:none; line-height:1.25; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center small { display:block; font-size:11px; color:var(--sb-color-ink-faint,#8b9bab); font-weight:400; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll-center b { font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; color:var(--sb-color-ink,#0e2235); }
+@media (prefers-reduced-motion: reduce) { html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content .alloc-unroll { height:auto; min-height:30px; } }
 }

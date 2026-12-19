@@ -1,0 +1,175 @@
+/*
+ * 持股頁「資產配置」：圓環捲開成長條。
+ * 只負責畫圖與動畫；權重、顏色、現金都讀 position-allocation.js 維護的圖例按鈕
+ * (data-allocation-weight 與色點)，不自己計算任何數字。
+ * 進入畫面時先顯示圓環，接著像捲尺一樣攤平成長條；點圖可以在圓環／長條之間切換。
+ */
+(function () {
+  'use strict';
+  if (window.StockBotAllocUnroll) return;
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  var reduce = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  var UNROLL_MS = 820, HOLD_MS = 380;
+
+  function ease(t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function clamp(t) { return Math.max(0, Math.min(1, t)); }
+
+  function segments(box) {
+    var acc = 0, out = [];
+    box.querySelectorAll('.position-allocation-legend [data-allocation-select]').forEach(function (btn) {
+      var w = Number(btn.dataset.allocationWeight || 0);
+      if (!(w > 0)) return;
+      var dot = btn.querySelector('i');
+      out.push({ code: btn.dataset.allocationSelect, color: dot ? dot.style.background : '#8b9bab',
+                 a: acc / 100, b: (acc + w) / 100, on: btn.getAttribute('aria-pressed') === 'true' });
+      acc += w;
+    });
+    if (acc > 0 && Math.abs(acc - 100) > .01) out.forEach(function (s) { s.a = s.a * 100 / acc; s.b = s.b * 100 / acc; });
+    return out;
+  }
+
+  // k: 0 = 圓環，1 = 長條。用曲率內插：一條長度 L 的帶子從整圈逐步攤平。
+  function draw(state, k, reveal) {
+    var stage = state.stage, W = stage.clientWidth || 320, L = W;
+    var kk = ease(clamp(k)), segs = segments(state.box);
+    var c = (1 - kk) * (2 * Math.PI / L) + 1e-6;
+    var sc = 1 - .42 * Math.sin(Math.PI * kk);
+    var ax = lerp(W / 2, (W - L * sc) / 2, kk);
+    var sw = lerp(20, 12, kk), gap = lerp(1.6, 2, kk), top = lerp(14, 8, kk);
+    var ay = top + sw / 2, maxY = ay;
+    var anySelected = segs.some(function (s) { return s.on; });
+    var html = '';
+    segs.forEach(function (s) {
+      var a = s.a * L + gap / 2, b = Math.min(s.b, reveal) * L - gap / 2;
+      if (b <= a) return;
+      var n = Math.max(4, Math.ceil((b - a) / 3)), d = '';
+      for (var i = 0; i <= n; i++) {
+        var u = a + (b - a) * i / n;
+        var x = ax + Math.sin(c * u) / c * sc, y = ay + (1 - Math.cos(c * u)) / c * sc;
+        if (y > maxY) maxY = y;
+        d += (i ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
+      }
+      html += '<path d="' + d + '" fill="none" stroke="' + s.color + '" stroke-width="' + sw.toFixed(2) +
+        '" opacity="' + (anySelected && !s.on ? .28 : 1) + '"/>';
+    });
+    state.svg.innerHTML = html;
+    stage.style.height = Math.ceil(maxY + sw / 2 + lerp(14, 8, kk)) + 'px';
+    var centerOpacity = Math.max(0, 1 - kk * 3) * clamp(reveal);
+    state.center.style.opacity = centerOpacity;
+    state.center.style.top = (ay + L / (2 * Math.PI) - 20) + 'px';
+    state.center.hidden = centerOpacity <= 0;
+    var total = state.box.querySelector('[data-allocation-center-value]');
+    state.centerValue.textContent = total ? total.textContent.replace(/\s*元$/, '') : '';
+    state.k = k;
+  }
+
+  function animate(state, from, to, ms, done) {
+    cancelAnimationFrame(state.raf);
+    state.busy = true;
+    var start = performance.now();
+    (function step(now) {
+      var p = clamp((now - start) / ms);
+      draw(state, lerp(from, to, p), 1);
+      if (p < 1) { state.raf = requestAnimationFrame(step); return; }
+      state.busy = false;
+      if (done) done();
+    })(start);
+  }
+
+  function legendIn(state) {
+    if (reduce.matches) return;
+    state.box.querySelectorAll('.position-allocation-legend .allocation-item').forEach(function (el, i) {
+      if (el.animate) el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 360, delay: i * 70, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+    });
+  }
+
+  function intro(state) {
+    if (state.played) return;
+    state.played = true;
+    if (reduce.matches) { draw(state, 1, 1); return; }
+    state.busy = true;
+    var start = performance.now();
+    (function grow(now) {
+      var p = clamp((now - start) / 520);
+      draw(state, 0, 1 - Math.pow(1 - p, 3));
+      if (p < 1) { state.raf = requestAnimationFrame(grow); return; }
+      state.timer = setTimeout(function () {
+        animate(state, 0, 1, UNROLL_MS, function () { legendIn(state); });
+      }, HOLD_MS);
+    })(start);
+  }
+
+  function toggle(state) {
+    if (reduce.matches) { draw(state, state.k >= .5 ? 0 : 1, 1); return; }
+    clearTimeout(state.timer);
+    animate(state, state.k, state.k >= .5 ? 0 : 1, UNROLL_MS * .8);
+  }
+
+  function setup(box) {
+    if (box.__allocUnroll) return;
+    var chart = box.querySelector('.position-allocation-chart');
+    var body = box.querySelector('.position-allocation-body');
+    if (!chart || !body) return;
+    var stage = document.createElement('div');
+    stage.className = 'alloc-unroll';
+    stage.setAttribute('role', 'button');
+    stage.tabIndex = 0;
+    stage.setAttribute('aria-label', '切換圓環或長條顯示');
+    stage.innerHTML = '<svg aria-hidden="true"></svg><span class="alloc-unroll-center"><small>總資產</small><b data-home-sensitive></b></span>';
+    chart.insertBefore(stage, body);
+    box.classList.add('has-alloc-unroll');
+    var state = { box: box, stage: stage, svg: stage.querySelector('svg'),
+                  center: stage.querySelector('.alloc-unroll-center'),
+                  centerValue: stage.querySelector('.alloc-unroll-center b'), k: 0, played: false };
+    box.__allocUnroll = state;
+    draw(state, 0, 0);
+    function activate() { if (state.played) toggle(state); else intro(state); }
+    stage.addEventListener('click', activate);
+    stage.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); } });
+    // 圖例、現金、即時行情改動權重時，用目前的形狀重畫，不重播動畫。
+    var legend = box.querySelector('.position-allocation-legend');
+    if (legend && window.MutationObserver) {
+      new MutationObserver(function () {
+        if (!state.busy) draw(state, state.k, state.played ? 1 : 0);
+      }).observe(legend, { subtree: true, childList: true, attributes: true,
+                           attributeFilter: ['data-allocation-weight', 'aria-pressed', 'style'] });
+    }
+    if (window.ResizeObserver) new ResizeObserver(function () { if (state.played) draw(state, state.k, 1); }).observe(stage);
+    if (window.IntersectionObserver && !reduce.matches) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) { if (e.isIntersecting) { io.disconnect(); intro(state); } });
+      }, { threshold: .45 });
+      io.observe(stage);
+    } else {
+      state.played = true;
+      draw(state, 1, 1);
+    }
+  }
+
+  function scan() {
+    document.querySelectorAll('.position-allocation[data-allocation-ready="true"]').forEach(setup);
+  }
+  window.StockBotAllocUnroll = {
+    scan: scan,
+    replay: function () {
+      var box = document.querySelector('.position-allocation.has-alloc-unroll');
+      var st = box && box.__allocUnroll;
+      if (!st) return;
+      cancelAnimationFrame(st.raf); clearTimeout(st.timer);
+      st.played = false; draw(st, 0, 0); intro(st);
+    }
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan); else scan();
+  document.addEventListener('stockbot:pagecontentready', scan);
+  // 持股頁內容是換頁時才插進來的；現金或行情補齊後才會標成 ready。
+  var pending = false;
+  if (window.MutationObserver) {
+    new MutationObserver(function () {
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(function () { pending = false; scan(); });
+    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-allocation-ready'] });
+  }
+})();
