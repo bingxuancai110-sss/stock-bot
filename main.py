@@ -21161,9 +21161,9 @@ def _morning_app_push(user_id):
             "url": "/web/portfolio?open=morning", "tag": "morning-brief"}
 
 
-def build_morning_push_message(user_id, base_url=None):
-    """盤前 LINE 訊息；同時帶一份給 App 通知用的內容（只有 App 訂閱者會用到）。"""
-    message = _build_morning_push_message_inner(user_id, base_url)
+def _morning_message_with_app_push(user_id):
+    """排程用：盤前 LINE 訊息，並附上給 App 通知用的內容（只有 App 訂閱者會用到）。"""
+    message = build_morning_push_message(user_id)
     try:
         app_push = _morning_app_push(user_id)
         if message is not None and app_push:
@@ -21173,7 +21173,7 @@ def build_morning_push_message(user_id, base_url=None):
     return message
 
 
-def _build_morning_push_message_inner(user_id, base_url=None):
+def build_morning_push_message(user_id, base_url=None):
     """建立盤前 LINE 訊息：事件、美股與總經摘要，完整分析由按鈕導向今日網頁。"""
     from taiex_morning import lines as ma20_lines, flex as ma20_flex
     ma20_brief = _morning_ma20_brief(user_id)
@@ -21946,7 +21946,7 @@ def cron_push_watchlist():
     _refresh_in_thread(_refresh_morning_bubble)  # 通知點開時，早報面板的資料已經備好
     return run_in_background(
         "盤前推播",
-        lambda: push_to_users(get_notify_users(), build_morning_push_message, "盤前推播")), 200
+        lambda: push_to_users(get_notify_users(), _morning_message_with_app_push, "盤前推播")), 200
 
 @app.route("/cron/detect-premarket-changes", methods=["POST", "GET"])
 def cron_detect_premarket_changes():
