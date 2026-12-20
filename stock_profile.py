@@ -681,8 +681,8 @@ def render_kline(k, sigs=(), cid="spk-clip"):
         return '<p class="spx-empty">日線資料不足，暫時畫不出 K 線。</p>'
     n = len(k["c"])
     W, L, R = 372, 4, 56
-    PT, PB = 8, 158          # 價格區
-    VT, VB = 166, 204        # 成交量區
+    PT, PB = 8, 184          # 價格區
+    VT, VB = 192, 232        # 成交量區
     pw = W - L - R
     cw = pw / n
     xs = [L + cw * (i + .5) for i in range(n)]
@@ -920,7 +920,7 @@ def render_kline(k, sigs=(), cid="spk-clip"):
     return f'<div class="spx-kbox">{main}{"".join(subs)}</div>'
 
 
-ZOOM_BARS = 40
+ZOOM_BARS = 30
 
 
 def _slice_k(k, a):
