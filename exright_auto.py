@@ -85,7 +85,7 @@ def _as_date(value):
         return None
 
 
-def plan_lots(lots, ex_date, ratio):
+def plan_lots(lots, ex_date, ratio, allow_reverse=False):
     """lots: [(id, shares, cost, bought_on)]。
 
     回傳 (計畫, 調整前股數, 調整後股數)；計畫是 [(id, 舊股數, 舊成本, 新股數, 新成本)]。
@@ -102,13 +102,20 @@ def plan_lots(lots, ex_date, ratio):
         if ex is not None and bought is not None and bought >= ex:
             continue
         eligible.append((lot_id, shares, cost))
-    if not eligible or not (1.0 < ratio <= 1.0 + MAX_STOCK_PER_SHARE):
+    low = 0.0 if allow_reverse else 1.0
+    if not eligible or not (low < ratio <= 1.0 + MAX_STOCK_PER_SHARE):
         return [], 0, 0
     eligible.sort(key=lambda r: (r[1], str(r[0])))  # 最大的一筆放最後拿餘數
     before = sum(r[1] for r in eligible)
     after = int(before * ratio + 1e-9)
-    if after <= before:
-        return [], before, before
+    if ratio >= 1.0:
+        if after <= before:
+            return [], before, before
+    else:  # 反分割：股數變少；任何一筆會變成 0 股就不自動調整（交給本人）
+        if after < 1 or after >= before:
+            return [], before, before
+        if any(int(after * shares / before) < 1 for _, shares, _ in eligible):
+            return [], before, before
     plan, allocated = [], 0
     for idx, (lot_id, shares, cost) in enumerate(eligible):
         if idx == len(eligible) - 1:
