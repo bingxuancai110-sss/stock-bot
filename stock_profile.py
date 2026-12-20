@@ -324,7 +324,9 @@ def render_tech(t, k=None):
         word = "偏多" if sg["d"] > 0 else "偏空" if sg["d"] < 0 else "留意"
         sig_rows += (f'<label class="spk-sg" for="spk-s{si}"><i class="dot {cls}"></i>'
                      f'<span class="sgm"><b>{html.escape(sg["name"])}</b><small>{_md_date(k, sg["j"])}・{ago_text(sg["j"])}</small></span>'
-                     f'<em class="{cls}">{word}</em><u></u></label>')
+                     f'<em class="{cls}">{word}</em><u></u></label>'
+                     f'<div class="sgx"><b>白話說明</b>{html.escape(sg.get("plain", ""))}'
+                     f'<small>技術訊號只是參考，不保證之後的走勢。</small></div>')
     sig_block = ""
     if sig_rows:
         sig_block = ('<div class="spk-sigs"><div class="spk-sigh"><b>近期訊號</b><small>由新到舊・點一筆就標在 K 線上</small></div>'
@@ -332,7 +334,7 @@ def render_tech(t, k=None):
     else:
         sig_block = '<div class="spk-sigs"><div class="spk-sigh"><b>近期訊號</b></div><p class="spk-none-t">近 90 日沒有出現明顯訊號。</p></div>'
     extra_css = "".join(
-        f"#spk-s{si}:checked~.spx-kbox .{layer}{{display:inline}}"
+        f"#spk-s{si}:checked~.spx-kbox .{layer}{{display:{'block' if layer.startswith('s-') else 'inline'}}}"
         for si, sg in enumerate(sigs) for layer in sg["layers"])
 
     radios = '<input type="radio" name="spk" class="spk-ck" id="spk-none" checked aria-label="不畫">' + "".join(
@@ -608,20 +610,34 @@ def build_signals(k, limit=8):
         return []
     marks = k["marks"]
     out = []
+    plain_pat = {p_[0]: p_[2] for p_ in PATTERNS}
     for j, _pid, d, name in marks["pat"]:
-        out.append({"j": j, "name": name, "d": d, "cat": "型態", "layers": ()})
+        out.append({"j": j, "name": name, "d": d, "cat": "型態", "layers": (),
+                    "plain": plain_pat.get(_pid, "") + "。" + ("這次判讀偏多。" if d > 0 else "這次判讀偏空。" if d < 0 else "這次屬於變盤提醒。")})
     for j, d in marks["cross"]:
-        out.append({"j": j, "name": "5/20 日線" + ("金叉" if d > 0 else "死叉"), "d": d, "cat": "均線", "layers": ("o-ma5", "o-ma20")})
+        out.append({"j": j, "name": "5/20 日線" + ("金叉" if d > 0 else "死叉"), "d": d, "cat": "均線", "layers": ("o-ma5", "o-ma20"),
+                    "plain": ("5 日線（短期平均價）由下往上穿過 20 日線（月線），代表最近買盤變強、短線轉強。" if d > 0 else
+                              "5 日線（短期平均價）由上往下穿過 20 日線（月線），代表最近賣壓變重、短線轉弱。") + "圖上藍、橘兩條線就是 5 日與 20 日線。"})
     for j, d in marks["kdx"]:
-        out.append({"j": j, "name": "KD " + ("向上交叉" if d > 0 else "向下交叉"), "d": d, "cat": "KD", "layers": ()})
+        out.append({"j": j, "name": "KD " + ("向上交叉" if d > 0 else "向下交叉"), "d": d, "cat": "KD", "layers": ("s-kd",),
+                    "plain": ("KD 是看「最近是買方強還是賣方強」的指標。K 線（短線反應快）由下往上穿過 D 線（慢線），代表買氣轉強、可能開始反彈；"
+                              "若發生在 20 以下的低檔，訊號比較可靠。" if d > 0 else
+                              "KD 是看「最近是買方強還是賣方強」的指標。K 線（短線反應快）由上往下穿過 D 線（慢線），代表買氣轉弱、可能開始回檔；"
+                              "若發生在 80 以上的高檔，訊號比較可靠。") + "下方小圖就是 K、D 兩條線，虛線標出交叉的那天。"})
     for j, d in marks["brk"]:
-        out.append({"j": j, "name": "突破 20 日高" if d > 0 else "跌破 20 日低", "d": d, "cat": "價位", "layers": ()})
+        out.append({"j": j, "name": "突破 20 日高" if d > 0 else "跌破 20 日低", "d": d, "cat": "價位", "layers": (),
+                    "plain": ("股價漲過了近 20 個交易日的最高點，表示上方沒有壓力了，常是新一波上漲的起點；但突破後若很快跌回去就是假突破。" if d > 0 else
+                              "股價跌破近 20 個交易日的最低點，表示下方支撐失守，容易再往下探；但若很快站回去就可能是假跌破。")})
     for j, a, b, fill, d in marks["gap"]:
         if fill is None:
             out.append({"j": j, "name": ("向上" if d > 0 else "向下") + "缺口未補", "d": d, "cat": "缺口", "layers": (),
-                        "gap": (a, b)})
+                        "gap": (a, b),
+                        "plain": "缺口就是兩天之間價格完全沒有成交的空白區（圖上色塊）。" + (
+                            "向上缺口代表一開盤就大漲，還沒有回補，下方色塊常成為支撐；若被跌回補掉，漲勢就弱了。" if d > 0 else
+                            "向下缺口代表一開盤就大跌，還沒有回補，上方色塊常成為壓力；若被漲回補掉，跌勢就緩了。")})
     for j, r in marks["spike"]:
-        out.append({"j": j, "name": f"爆量 {r:.1f} 倍", "d": 0, "cat": "量能", "layers": ()})
+        out.append({"j": j, "name": f"爆量 {r:.1f} 倍", "d": 0, "cat": "量能", "layers": (),
+                    "plain": "當天成交量是平常（20 日均量）的好幾倍，表示有大資金進出、市場很關注。爆量搭配上漲偏多、搭配下跌偏空，單看爆量本身只是「要變盤的提醒」。"})
     out.sort(key=lambda x: (-x["j"], x["cat"]))
     seen, uniq = set(), []
     for sg in out:
@@ -838,8 +854,15 @@ def render_kline(k, sigs=()):
     subs = [sub("s-rsi", "RSI 14　70 以上偏熱、30 以下偏冷", _poly(xs, k["rsi"], rsi_y, "ml m20"),
                 [(rsi_y(70), "70", True), (rsi_y(50), "50", False), (rsi_y(30), "30", True)])]
     kk, dd = k["kd"]
+    kd_marks = ""
+    for si, sg in enumerate(sigs):
+        if sg["cat"] == "KD":
+            xj = xs[sg["j"]]
+            col_ = "#d93025" if sg["d"] > 0 else "#0b8f55"
+            kd_marks += (f'<g class="ov o-s{si}"><rect x="{xj - cw * 2.2:.1f}" y="0" width="{cw * 4.4:.1f}" height="{SH}" fill="{col_}" opacity=".13"/>'
+                         f'<line x1="{xj:.1f}" x2="{xj:.1f}" y1="0" y2="{SH}" stroke="{col_}" stroke-width="1" stroke-dasharray="3 3"/></g>')
     subs.append(sub("s-kd", '<i class="m5"></i>K　<i class="m60"></i>D　80 以上高檔、20 以下低檔',
-                    _poly(xs, kk, rsi_y, "ml m5") + _poly(xs, dd, rsi_y, "ml m60"),
+                    _poly(xs, kk, rsi_y, "ml m5") + _poly(xs, dd, rsi_y, "ml m60") + kd_marks,
                     [(rsi_y(80), "80", True), (rsi_y(50), "50", False), (rsi_y(20), "20", True)]))
     dif, sig, hist = k["macd"]
     mvals = [abs(x) for x in dif + sig + hist if x is not None] or [1]
@@ -868,6 +891,7 @@ def kline_css():
         rules.append(f"#spk-s{si}:checked~.spk-sigs label[for=spk-s{si}]{{background:linear-gradient(90deg,rgba(47,111,219,.09),transparent)}}")
         rules.append(f"#spk-s{si}:checked~.spk-sigs label[for=spk-s{si}] u{{background:#2f6fdb;color:#fff}}")
         rules.append(f"#spk-s{si}:checked~.spk-sigs label[for=spk-s{si}] u::after{{content:'收起'}}")
+        rules.append(f"#spk-s{si}:checked~.spk-sigs label[for=spk-s{si}]+.sgx{{display:block}}")
 
     for tid, layers in list(_ITEM_LAYERS.items()) + [("pt" + p[0], ["o-pt" + p[0]]) for p in PATTERNS]:
         for layer in layers:
@@ -1067,6 +1091,9 @@ SPX_CSS = """
 .spk-sg em{font-style:normal;font-size:12px;font-weight:800}.spk-sg em.u{color:#d93025!important}.spk-sg em.d{color:#0b8f55!important}.spk-sg em.f{color:#b7791f!important}
 .spk-sg u{text-decoration:none;font-size:11.5px;font-weight:800;color:#2f6fdb;background:#e8f0ff;border-radius:999px;padding:4px 10px;white-space:nowrap}
 .spk-sg u::after{content:"標在圖上"}
+.sgx{display:none;margin:0 0 10px 19px;padding:9px 11px;border-radius:10px;background:var(--st-card,#fff);font-size:13px;line-height:1.6;color:var(--st-ink-soft,#4d6074);font-weight:600}
+.sgx b{display:block;font-size:11.5px;color:#2f6fdb;margin-bottom:2px}.sgx small{display:block;margin-top:4px;font-size:11px;color:var(--st-ink-faint,#8a948b)}
+.spk-sg+.sgx+.spk-sg{border-top:1px solid var(--st-sep,#e3e9ef)}
 .spk-advbtn{display:flex;justify-content:space-between;align-items:center;margin:8px 0;padding:11px 12px;border-radius:12px;background:var(--st-soft,#f3f6f9);font-size:13px;font-weight:800;color:var(--st-ink-soft,#4d6074);cursor:pointer}
 .spk-advbtn::before{content:"進階指標（均線、布林、RSI、KD、MACD…）"}.spk-advbtn::after{content:"▾"}
 #spk-adv:checked~.spk-advbtn::after{content:"▴"}

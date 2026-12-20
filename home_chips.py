@@ -10,7 +10,9 @@ from datetime import date
 
 LOCK_MIN_STREAK = 3
 LOCK_MIN_LOTS = 300
-TOP_N = 5
+TOP_N = 10
+LOCK_CAP = 60
+LOCK_KINDS = ("all", "foreign", "trust")
 
 
 def is_common_stock(code):
@@ -20,32 +22,37 @@ def is_common_stock(code):
 
 # ───────────── 計算 ─────────────
 
-def lock_board(rows, shares, top=TOP_N):
-    """rows: [(code, trade_date, name, foreign_lots, trust_lots)]（任意順序）。
+def lock_board(rows, shares, top=LOCK_CAP, prices=None):
+    """rows: [(code, trade_date, name, foreign_lots, trust_lots[, dealer_lots])]（任意順序）。
 
-    從最新交易日往回數，外資／投信各自連續買超的天數與累計張數；
-    鎖碼程度＝累計買超張數 ÷ 發行張數。回傳 (最新日, {"trust": [...], "foreign": [...]})，
-    每筆 {code, name, streak, lots, pct}。
+    從最新交易日往回數，三大法人合計／外資／投信各自連續買超的天數與累計張數；
+    鎖碼程度＝累計買超張數 ÷ 發行張數。prices={code: 最新收盤價} 時另估買超金額（億元）。
+    回傳 (最新日, {"all": [...], "foreign": [...], "trust": [...]})，
+    每筆 {code, name, streak, lots, pct, amt}，預設依 pct 排序（顯示端可改依張數／金額）。
     """
     by_code, days = {}, set()
-    for code, day, name, foreign, trust in rows or []:
+    for row in rows or []:
+        code, day, name, foreign, trust = row[:5]
+        dealer = row[5] if len(row) > 5 else 0
         code = str(code).strip()
         if not is_common_stock(code):
             continue
-        by_code.setdefault(code, {})[day] = (name, int(foreign or 0), int(trust or 0))
+        f_, t_, d_ = int(foreign or 0), int(trust or 0), int(dealer or 0)
+        by_code.setdefault(code, {})[day] = (name, f_, t_, f_ + t_ + d_)
         days.add(day)
+    out = {k: [] for k in LOCK_KINDS}
     if not days:
-        return None, {"trust": [], "foreign": []}
+        return None, out
     ordered = sorted(days, reverse=True)
     latest = ordered[0]
-    out = {"trust": [], "foreign": []}
     for code, per_day in by_code.items():
         if latest not in per_day:
             continue
         issued = (shares or {}).get(code)
         if not issued:
             continue
-        for kind, idx in (("foreign", 1), ("trust", 2)):
+        px = (prices or {}).get(code)
+        for kind, idx in (("all", 3), ("foreign", 1), ("trust", 2)):
             streak = lots = 0
             for day in ordered:
                 row = per_day.get(day)
@@ -55,7 +62,8 @@ def lock_board(rows, shares, top=TOP_N):
                 lots += row[idx]
             if streak >= LOCK_MIN_STREAK and lots >= LOCK_MIN_LOTS:
                 out[kind].append({"code": code, "name": per_day[latest][0] or code, "streak": streak,
-                                  "lots": lots, "pct": lots * 1000 / issued * 100})
+                                  "lots": lots, "pct": lots * 1000 / issued * 100,
+                                  "amt": (lots * 1000 * px / 1e8) if px else None})
     for kind in out:
         out[kind] = sorted(out[kind], key=lambda r: (-r["pct"], r["code"]))[:top]
     return latest, out
@@ -150,21 +158,51 @@ def _row(rank, code, name, sub, value, width, tab="chips", cls="hc-up"):
             f'<span class="hc-rt"><b class="{cls}">{value}</b><i><s style="--w:{max(0.04, min(1.0, width)):.3f}"></s></i></span></a>')
 
 
+_KIND_LABEL = {"all": "三大法人", "foreign": "外資", "trust": "投信"}
+_SORTS = (("p", "佔股本"), ("l", "張數"), ("a", "金額"))
+
+
+def _lock_sorted(items, sort):
+    if sort == "l":
+        key = lambda r: (-r["lots"], r["code"])
+    elif sort == "a":
+        items = [r for r in items if r.get("amt")]
+        key = lambda r: (-r["amt"], r["code"])
+    else:
+        key = lambda r: (-r["pct"], r["code"])
+    return sorted(items, key=key)[:TOP_N]
+
+
 def render_lock(day, board):
-    def rows(items, label):
-        if not items:
-            return '<p class="hc-empty">目前沒有連買 3 天以上的股票。</p>'
-        top = max(r["pct"] for r in items) or 1
-        return "".join(_row(i + 1, r["code"], r["name"], f'{label}連買 {r["streak"]} 天・{r["lots"]:,} 張',
-                            f'{r["pct"]:.2f}%', r["pct"] / top) for i, r in enumerate(items))
+    def rows(items, kind, sort):
+        picked = _lock_sorted(items or [], sort)
+        if not picked:
+            return '<p class="hc-empty">目前沒有連買 3 天以上的股票。</p>' if sort != "a" else \
+                '<p class="hc-empty">收盤價資料還沒到，暫時無法依金額排序。</p>'
+        label = _KIND_LABEL[kind]
+        val = {"p": lambda r: f'{r["pct"]:.2f}%', "l": lambda r: f'{r["lots"]:,} 張',
+               "a": lambda r: f'{r["amt"]:,.1f} 億'}[sort]
+        metric = {"p": "pct", "l": "lots", "a": "amt"}[sort]
+        top = max(r[metric] for r in picked) or 1
+        out = ""
+        for i, r in enumerate(picked):
+            sub = f'{label}連買 {r["streak"]} 天・{r["lots"]:,} 張' + (f'・約 {r["amt"]:,.1f} 億' if r.get("amt") else "")
+            out += _row(i + 1, r["code"], r["name"], sub, val(r), r[metric] / top)
+        return out
     when = f"資料至 {_md(day)}" if day else ""
+    kinds = "".join(f'<input type="radio" name="hc-lk" id="hc-k-{k[0]}"{" checked" if k == "all" else ""}>' for k in LOCK_KINDS)
+    sorts = "".join(f'<input type="radio" name="hc-ls" id="hc-s-{c}"{" checked" if c == "p" else ""}>' for c, _ in _SORTS)
+    ktabs = "".join(f'<label for="hc-k-{k[0]}" data-no-haptic>{_KIND_LABEL[k]}</label>' for k in LOCK_KINDS)
+    stabs = "".join(f'<label for="hc-s-{c}" data-no-haptic>{n}</label>' for c, n in _SORTS)
+    lists = "".join(f'<div class="hc-list hc-lst hc-l-{k[0]}{c}">{rows((board or {}).get(k), k, c)}</div>'
+                    for k in LOCK_KINDS for c, _ in _SORTS)
     return ('<section class="hc-card" aria-label="法人鎖碼">'
-            f'<div class="hc-h"><b>法人鎖碼</b><small>連買 3 天以上・依買超佔股本排序</small><span>{when}</span></div>'
-            '<div class="hc-seg"><input type="radio" name="hc-lock" id="hc-lt" checked><input type="radio" name="hc-lock" id="hc-lf">'
-            '<div class="hc-tabs"><label for="hc-lt" data-no-haptic>投信</label><label for="hc-lf" data-no-haptic>外資</label></div>'
-            f'<div class="hc-list hc-p1">{rows(board.get("trust"), "投信")}</div>'
-            f'<div class="hc-list hc-p2">{rows(board.get("foreign"), "外資")}</div></div>'
-            '<p class="hc-foot">鎖碼＝連續買超期間累計買超張數 ÷ 發行張數。資料：證交所三大法人買賣超（上市）。</p>'
+            f'<div class="hc-h"><b>法人鎖碼</b><small>連買 3 天以上・前 {TOP_N} 名</small><span>{when}</span></div>'
+            f'<div class="hc-seg">{kinds}{sorts}'
+            f'<div class="hc-tabs hc-ktabs">{ktabs}</div>'
+            f'<div class="hc-tabs hc-stabs"><em>排序</em>{stabs}</div>{lists}</div>'
+            '<p class="hc-foot">鎖碼＝連續買超期間累計買超張數 ÷ 發行張數；金額＝累計張數 × 最新收盤價估算。'
+            '資料：證交所三大法人買賣超（上市）。</p>'
             '</section>')
 
 
@@ -214,10 +252,19 @@ HC_CSS = """
 #hv2 :is(.hc-seg,.hc-zs,.hc-fab)>input{position:absolute!important;left:0!important;top:0!important;width:1px!important;height:1px!important;min-width:0!important;margin:0!important;padding:0!important;border:0!important;opacity:0;pointer-events:none;-webkit-appearance:none;appearance:none}
 #hv2 .hc-tabs{display:flex;gap:3px;padding:3px;border-radius:10px;background:var(--st-soft,#f1f5f8);margin:0 0 4px}
 #hv2 .hc-tabs label{flex:1;text-align:center;height:30px;line-height:30px;border-radius:8px;font-size:12.5px;font-weight:700;color:var(--st-ink-soft,#4d6074);cursor:pointer}
-#hv2 #hc-lt:checked~.hc-tabs label[for=hc-lt],#hv2 #hc-lf:checked~.hc-tabs label[for=hc-lf]{background:var(--st-surface,#fff);color:var(--st-ink,#1d2939);box-shadow:0 1px 3px rgba(0,0,0,.08)}
-#hv2 .hc-p2{display:none}
-#hv2 #hc-lf:checked~.hc-p1{display:none}
-#hv2 #hc-lf:checked~.hc-p2{display:block}
+#hv2 .hc-lst{display:none}
+#hv2 #hc-k-a:checked~#hc-s-p:checked~.hc-l-ap{display:block}
+#hv2 #hc-k-a:checked~#hc-s-l:checked~.hc-l-al{display:block}
+#hv2 #hc-k-a:checked~#hc-s-a:checked~.hc-l-aa{display:block}
+#hv2 #hc-k-f:checked~#hc-s-p:checked~.hc-l-fp{display:block}
+#hv2 #hc-k-f:checked~#hc-s-l:checked~.hc-l-fl{display:block}
+#hv2 #hc-k-f:checked~#hc-s-a:checked~.hc-l-fa{display:block}
+#hv2 #hc-k-t:checked~#hc-s-p:checked~.hc-l-tp{display:block}
+#hv2 #hc-k-t:checked~#hc-s-l:checked~.hc-l-tl{display:block}
+#hv2 #hc-k-t:checked~#hc-s-a:checked~.hc-l-ta{display:block}
+#hv2 #hc-k-a:checked~.hc-ktabs label[for=hc-k-a],#hv2 #hc-k-f:checked~.hc-ktabs label[for=hc-k-f],#hv2 #hc-k-t:checked~.hc-ktabs label[for=hc-k-t]{background:var(--st-surface,#fff);color:var(--st-ink,#1d2939);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+#hv2 #hc-s-p:checked~.hc-stabs label[for=hc-s-p],#hv2 #hc-s-l:checked~.hc-stabs label[for=hc-s-l],#hv2 #hc-s-a:checked~.hc-stabs label[for=hc-s-a]{background:var(--st-surface,#fff);color:var(--st-ink,#1d2939);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+#hv2 .hc-stabs{background:none;padding:0 0 4px}#hv2 .hc-stabs em{font-style:normal;font-size:11.5px;font-weight:700;color:var(--st-ink-faint,#94a3ae);line-height:30px;padding-right:4px}#hv2 .hc-stabs label{height:26px;line-height:26px;font-size:12px;background:var(--st-soft,#f1f5f8)}
 #app-page-content #hv2 a.hc-it{display:grid!important;grid-template-columns:18px minmax(0,1fr) auto!important;gap:10px!important;align-items:center!important;padding:8px 0!important;border-top:1px solid var(--st-sep,#eef2f5);text-decoration:none!important;color:inherit!important;background:none!important}
 #hv2 .hc-list a.hc-it:first-child{border-top:0}
 #hv2 .hc-rk{font-weight:900;font-size:13px;text-align:center;color:var(--st-ink-faint,#94a3ae);font-variant-numeric:tabular-nums}

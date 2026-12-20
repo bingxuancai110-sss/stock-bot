@@ -50,3 +50,23 @@ def test_margin_board_ranks_by_relative_drop():
     assert hc.margin_board(days[:2])[1] == []
     html = hc.render_zones(None, {"trust": [], "foreign": []}, None, [], False, sheet=True, margin=(d, items, 5))
     assert "融資減少" in html and 'id="hc-z3"' in html
+
+
+def test_lock_board_all_kind_amount_and_sort_modes():
+    d = [date(2026, 12, 16), date(2026, 12, 17), date(2026, 12, 18)]
+    rows = [("2330", x, "台積電", 300, 200, 100) for x in d]       # 三大法人每天 600
+    rows += [("2317", x, "鴻海", 100, 0, 0) for x in d]
+    day, board = hc.lock_board(rows, {"2330": 25_000_000, "2317": 1_000_000}, prices={"2330": 1000, "2317": 200})
+    assert [r["code"] for r in board["all"]] == ["2317", "2330"]       # 佔股本：鴻海較高
+    assert board["all"][1]["lots"] == 1800 and round(board["all"][1]["amt"], 2) == 18.0
+    assert [r["code"] for r in hc._lock_sorted(board["all"], "l")] == ["2330", "2317"]
+    assert [r["code"] for r in hc._lock_sorted(board["all"], "a")] == ["2330", "2317"]
+    page = hc.render_lock(day, board)
+    assert "hc-l-aa" in page and "三大法人" in page and "金額" in page
+
+
+def test_render_lock_limits_to_ten_rows():
+    d = [date(2026, 12, 16), date(2026, 12, 17), date(2026, 12, 18)]
+    rows = [(str(1100 + i), x, f"股{i}", 400, 0) for i in range(15) for x in d]
+    _, board = hc.lock_board(rows, {str(1100 + i): 1_000_000 for i in range(15)})
+    assert len(hc._lock_sorted(board["foreign"], "p")) == 10

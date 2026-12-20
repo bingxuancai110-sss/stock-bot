@@ -31,7 +31,9 @@ def head(name, code, price, pct, date_txt, mine=None):
         pc = _signed_cls(pnl)
         mine_html = (f'<div class="sp-mine"><span>持有 <b>{sh:,.0f}</b> 股</span>'
                      f'<span>損益 <b class="{pc}">{pnl:+.1f}%</b></span></div>')
-    return (f'<header class="sp-head"><div class="sp-nm"><h1>{html.escape(name)}</h1><span>{html.escape(code)}</span></div>'
+    back = ('<a class="sp-back" href="/web/stocks" data-no-haptic '
+            'onclick="if(history.length>1&&document.referrer){history.back();return false}">‹ 返回上一頁</a>')
+    return (f'<header class="sp-head">{back}<div class="sp-nm"><h1>{html.escape(name)}</h1><span>{html.escape(code)}</span></div>'
             f'<div class="sp-px"><b class="{cls}">{html.escape(px)}</b>{chg}<small>{html.escape(date_txt)}</small></div>'
             f'{mine_html}</header>')
 
@@ -47,7 +49,7 @@ def factors(score_total, rows):
         pct = 0 if v is None or not mx else max(0, min(100, v / mx * 100))
         tone = "hi" if pct >= 70 else "lo" if pct < 50 else ""
         bars += (f'<div class="sp-fr"><span>{html.escape(str(name))}</span><i><b class="{tone}" style="width:{pct:.0f}%"></b></i>'
-                 f'<em>{_num(v, 0)}</em></div>')
+                 f'<em>{_num(v, 0)}<small>/{_num(mx, 0)}</small></em></div>')
     head_ = ""
     if score_total is not None:
         head_ = f'<div class="sp-score"><b>{score_total:.0f}</b><span>/ 100</span></div>'
@@ -233,6 +235,7 @@ def fund_placeholder(code):
 PAGE_CSS = """
 .sp-wrap{max-width:760px;margin:0 auto}
 .sp-head{padding:4px 2px 2px}
+.sp-back{display:inline-block;margin:0 0 6px -4px;padding:6px 12px 6px 8px;border-radius:999px;background:var(--st-card,#fff);font-size:13.5px;font-weight:800;color:var(--st-accent,#1c5a86)!important;text-decoration:none;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .sp-nm{display:flex;align-items:baseline;gap:8px}
 .sp-nm h1{margin:0;font-size:22px;font-weight:900;color:var(--st-ink,#1d2939)}
 .sp-nm span{font-size:14px;font-weight:600;color:var(--st-ink-faint,#94a3ae)}
@@ -267,11 +270,11 @@ PAGE_CSS = """
 .sp-tiles b{font-size:14px;font-weight:900;font-variant-numeric:tabular-nums}
 .sp-score{display:flex;align-items:baseline;gap:6px;margin-bottom:6px}
 .sp-score b{font-size:28px;font-weight:900;color:var(--st-ink,#1d2939)}.sp-score span{font-size:12px;color:var(--st-ink-faint,#94a3ae)}
-.sp-fr{display:grid;grid-template-columns:78px 1fr 28px;gap:8px;align-items:center;padding:4px 0}
+.sp-fr{display:grid;grid-template-columns:78px 1fr 40px;gap:8px;align-items:center;padding:4px 0}
 .sp-fr span{white-space:nowrap;font-size:12.5px;font-weight:700;color:var(--st-ink-soft,#4d6074)}
 .sp-fr i{height:8px;border-radius:5px;background:var(--st-soft,#eef3f7);overflow:hidden}
 .sp-fr i b{display:block;height:100%;border-radius:5px;background:var(--st-accent,#1c5a86)}
-.sp-fr i b.hi{background:var(--st-up,#D93025)}.sp-fr i b.lo{background:var(--st-sep,#b8c4cf)}
+.sp-fr i b.hi{background:var(--st-up,#D93025)}.sp-fr i b.lo{background:#f2a33a}.sp-fr em small{font-size:10.5px;font-weight:700;color:var(--st-ink-faint,#94a3ae)}
 .sp-fr em{font-style:normal;font-size:13px;font-weight:900;text-align:right;font-variant-numeric:tabular-nums}
 .sp-empty,.sp-note,.sp-src{margin:4px 0;font-size:12px;line-height:1.6;color:var(--st-ink-faint,#94a3ae)}
 .sp-src{margin-top:8px;font-size:10.5px}
