@@ -47,7 +47,7 @@ def factors(score_total, rows):
         pct = 0 if v is None or not mx else max(0, min(100, v / mx * 100))
         tone = "hi" if pct >= 70 else "lo" if pct < 50 else ""
         bars += (f'<div class="sp-fr"><span>{html.escape(str(name))}</span><i><b class="{tone}" style="width:{pct:.0f}%"></b></i>'
-                 f'<em>{_num(v, 0)}</em></div>')
+                 f'<em>{_num(v, 0)}<small>/{_num(mx, 0)}</small></em></div>')
     head_ = ""
     if score_total is not None:
         head_ = f'<div class="sp-score"><b>{score_total:.0f}</b><span>/ 100</span></div>'
@@ -267,11 +267,11 @@ PAGE_CSS = """
 .sp-tiles b{font-size:14px;font-weight:900;font-variant-numeric:tabular-nums}
 .sp-score{display:flex;align-items:baseline;gap:6px;margin-bottom:6px}
 .sp-score b{font-size:28px;font-weight:900;color:var(--st-ink,#1d2939)}.sp-score span{font-size:12px;color:var(--st-ink-faint,#94a3ae)}
-.sp-fr{display:grid;grid-template-columns:78px 1fr 28px;gap:8px;align-items:center;padding:4px 0}
+.sp-fr{display:grid;grid-template-columns:78px 1fr 40px;gap:8px;align-items:center;padding:4px 0}
 .sp-fr span{white-space:nowrap;font-size:12.5px;font-weight:700;color:var(--st-ink-soft,#4d6074)}
 .sp-fr i{height:8px;border-radius:5px;background:var(--st-soft,#eef3f7);overflow:hidden}
 .sp-fr i b{display:block;height:100%;border-radius:5px;background:var(--st-accent,#1c5a86)}
-.sp-fr i b.hi{background:var(--st-up,#D93025)}.sp-fr i b.lo{background:var(--st-sep,#b8c4cf)}
+.sp-fr i b.hi{background:var(--st-up,#D93025)}.sp-fr i b.lo{background:#f2a33a}.sp-fr em small{font-size:10.5px;font-weight:700;color:var(--st-ink-faint,#94a3ae)}
 .sp-fr em{font-style:normal;font-size:13px;font-weight:900;text-align:right;font-variant-numeric:tabular-nums}
 .sp-empty,.sp-note,.sp-src{margin:4px 0;font-size:12px;line-height:1.6;color:var(--st-ink-faint,#94a3ae)}
 .sp-src{margin-top:8px;font-size:10.5px}
