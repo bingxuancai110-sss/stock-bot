@@ -1,5 +1,4 @@
-/* 今日頁「大盤多空」與籌碼專區：頁面先出來，再向伺服器拿內容，不拖慢首頁。
-   進場動畫每天只播一次（指針、長條、數字），之後回來直接顯示結果。 */
+/* 今日頁「大盤多空」與籌碼專區。進場動畫（指針、長條、數字）每次進首頁、卡片捲進畫面時播一次。 */
 (function () {
   'use strict';
   if (window.StockBotMarketPulse) return;
@@ -10,13 +9,14 @@
     var d = new Date();
     return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
   }
-  function firstTime(key) {
-    try {
-      var k = 'sb_anim_' + key;
-      if (localStorage.getItem(k) === today()) return false;
-      localStorage.setItem(k, today());
-      return true;
-    } catch (e) { return false; }
+  // 開場畫面還蓋著頁面時先等它退場，不然動畫在後面播完你就看不到。
+  function loaderGone() {
+    var l = document.getElementById('loading');
+    return !l || l.classList.contains('is-hidden') || l.classList.contains('is-complete') || getComputedStyle(l).display === 'none';
+  }
+  function whenReady(fn) {
+    var n = 0;
+    (function tick() { if (loaderGone() || ++n > 50) fn(); else setTimeout(tick, 100); })();
   }
   function countUp(root) {
     root.querySelectorAll('[data-mp2-count]').forEach(function (el) {
@@ -30,12 +30,11 @@
   }
   function play(box, cls, key, counts) {
     if (reduce) return;
-    var go = function () {
-      if (!firstTime(key)) return;
+    var go = function () { whenReady(function () {
       box.classList.add(cls);
       if (counts) countUp(box);
       setTimeout(function () { box.classList.remove(cls); }, 2500);
-    };
+    }); };
     // 卡片捲進畫面才播；還沒看到就先不算「今天播過」。
     if (!('IntersectionObserver' in window)) { go(); return; }
     var io = new IntersectionObserver(function (entries) {
