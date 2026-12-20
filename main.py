@@ -31622,7 +31622,8 @@ def render_loading_shell(title, nav_active, stages, note="", staged=False):
     shell = (shell
              .replace("{loader_title}", str(loader_title))
              .replace("{loader_status}", str(loader_status))
-             .replace("{loader_foot}", str(loader_foot)))
+             .replace("{loader_foot}", str(loader_foot))
+             .replace("{launch_scene_html}", launch_scene_html))
     # 骨架也要走 render_page，才會帶上樣式與導覽列。
     return render_page(title, shell, nav_active=nav_active)
 
@@ -59336,12 +59337,21 @@ def _market_pulse_ttl():
     return 60 if now.weekday() < 5 and 9 <= now.hour < 14 else 600
 
 
-def _refresh_market_pulse():
-    """重新整理大盤多空卡（同時只跑一份）；失敗時保留舊內容。回傳是否成功。"""
-    if not _MARKET_PULSE_REFRESH_LOCK.acquire(blocking=False):
+def _refresh_market_pulse(wait=False):
+    """重新整理大盤多空卡（同時只跑一份）；失敗時保留舊內容。回傳是否成功。
+
+    wait=True：別人正在建就等它建完（瀏覽器補抓時用，不要直接回「讀不到」）。
+    讀不到資料（空卡）不寫進快取，下次再試。"""
+    if not _MARKET_PULSE_REFRESH_LOCK.acquire(blocking=bool(wait)):
         return False
     try:
+        if wait:
+            with _MARKET_PULSE_LOCK:
+                if _MARKET_PULSE_CACHE["html"] is not None and time.time() - _MARKET_PULSE_CACHE["at"] < 30:
+                    return True
         html_ = _build_market_pulse_html()
+        if "mp2-empty" in html_ and "mp2-top" not in html_ and len(html_) < 400:
+            return False
         with _MARKET_PULSE_LOCK:
             _MARKET_PULSE_CACHE.update(at=time.time(), html=html_)
         return True
@@ -59411,7 +59421,7 @@ def web_market_pulse(uid):
     with _MARKET_PULSE_LOCK:
         body, at = _MARKET_PULSE_CACHE["html"], _MARKET_PULSE_CACHE["at"]
     if body is None:
-        _refresh_market_pulse()
+        _refresh_market_pulse(wait=True)
         with _MARKET_PULSE_LOCK:
             body = _MARKET_PULSE_CACHE["html"]
         if body is None:
@@ -59927,11 +59937,17 @@ _HOME_CHIPS_LOCK = threading.Lock()
 _HOME_CHIPS_REFRESH_LOCK = threading.Lock()
 
 
-def _refresh_home_chips():
-    if not _HOME_CHIPS_REFRESH_LOCK.acquire(blocking=False):
+def _refresh_home_chips(wait=False):
+    if not _HOME_CHIPS_REFRESH_LOCK.acquire(blocking=bool(wait)):
         return False
     try:
+        if wait:
+            with _HOME_CHIPS_LOCK:
+                if _HOME_CHIPS_CACHE["html"] is not None and time.time() - _HOME_CHIPS_CACHE["at"] < 30:
+                    return True
         html_ = _build_home_chips_html()
+        if not html_ or not html_.strip():
+            return False
         with _HOME_CHIPS_LOCK:
             _HOME_CHIPS_CACHE.update(at=time.time(), html=html_)
         return True
@@ -59972,7 +59988,7 @@ def web_home_chips(uid):
     with _HOME_CHIPS_LOCK:
         body, at = _HOME_CHIPS_CACHE["html"], _HOME_CHIPS_CACHE["at"]
     if body is None:
-        _refresh_home_chips()
+        _refresh_home_chips(wait=True)
         with _HOME_CHIPS_LOCK:
             body = _HOME_CHIPS_CACHE["html"]
         if body is None:
