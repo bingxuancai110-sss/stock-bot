@@ -45,7 +45,7 @@ def test_every_row_has_one_icon_title_and_hint():
 
 def test_settings_link_to_notifications_and_hide_install_in_the_app():
     page = render(admin=False)
-    assert 'href="/web/notifications#push-settings-card"' in page
+    assert 'href="/web/settings#notify"' in page
     assert 'data-mp-install="1"' in page
     assert "@media (display-mode:standalone){#app-page-content .mp-row[data-mp-install]{display:none}}" in CSS
 

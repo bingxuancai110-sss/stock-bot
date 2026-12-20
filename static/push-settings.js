@@ -1,4 +1,5 @@
-/* 通知台上方的「手機通知」卡片：開啟／關閉 App 推播、選通知類型、測試。
+/* 設定頁「通知」區：開啟／關閉 App 推播、選通知類型、靜音時段、測試。
+   每一列下方標「現在會送到哪裡」：開了 App 通知就走 App，沒開才走 LINE（要有連 LINE）。
    App 推播人人可用，不占 LINE 額度；「LINE 也同時發送」只有管理員看得到。 */
 (function () {
   'use strict';
@@ -16,7 +17,10 @@
   var quietText = card.querySelector('[data-push-quiet-text]');
   var switches = card.querySelectorAll('[data-push-pref]');
   var toggle = card.querySelector('[data-push-toggle]');
+  var hourPickers = card.querySelectorAll('[data-push-hour]');
+  var alwaysOpen = card.getAttribute('data-always-open') === '1';
   var publicKey = '';
+  var current = {};  // 最近一次的設定，開關切換後就地更新，重算每列的管道標籤
   // 上次看到的狀態與設定存在這台手機上：打開頁面先照它畫，背景再核對，不用每次等「正在讀取」。
   var MEMO = 'stockbot-push-card';
   function recall() { try { return JSON.parse(localStorage.getItem(MEMO) || 'null'); } catch (e) { return null; } }
@@ -65,10 +69,12 @@
     show(benefits, state === 'off' || state === 'install');
     show(enableBtn, state === 'off');
     show(install, state === 'install');
-    // 已開啟時設定收起來，卡片只剩一行；按「設定」再展開。
-    var open = on && card.getAttribute('data-open') === '1';
+    // 設定頁一律展開（沒開 App 通知也要看得到每種提醒走哪裡）；其他地方開啟後收成一行。
+    var open = alwaysOpen ? state !== 'loading' : (on && card.getAttribute('data-open') === '1');
     show(extra, open);
-    show(toggle, on);
+    show(toggle, on && !alwaysOpen);
+    show(testBtn, on);
+    show(disableBtn, on);
     if (toggle) { toggle.setAttribute('aria-expanded', open ? 'true' : 'false'); toggle.textContent = open ? '收起' : '設定'; }
     if (title) title.textContent = on ? '手機通知' : '開啟手機通知';
     if (state === 'on' || state === 'off') remember({state: state});
@@ -81,17 +87,66 @@
     }[state] || '');
   }
 
+  // 每種提醒現在會送到哪裡。伺服器的規則：帳號有任何一台 App 通知 → 走 App（管理員可加送 LINE）；
+  // 一台都沒有 → 走 LINE（帳號要連著 LINE）。每日簡報的 LINE 版要管理員開通。
+  function routes(cfg) {
+    var app = (cfg.devices || 0) > 0, line = !!cfg.lineLinked;
+    var viaApp = '走 App' + (cfg.lineToo && line ? '＋LINE' : '');
+    function pick(receiving, lineOk, offText) {
+      if (!receiving) return [offText || '不會收到', 'off'];
+      if (app) return [viaApp, 'app'];
+      if (line && lineOk) return ['走 LINE', 'line'];
+      return [offText || '開 App 通知才收得到', 'off'];
+    }
+    var dailyOff = cfg.daily && !app ? (line ? (cfg.lineRequested ? '開 App 通知才收得到；LINE 每日推播申請中'
+      : '開 App 通知才收得到；LINE 版需管理員開通') : '開 App 通知或綁定 LINE 才收得到') : '';
+    var out = {
+      daily: cfg.lineDaily ? pick(true, true) : pick(cfg.daily && app, false, dailyOff),
+      anomaly: cfg.lineAnomaly ? pick(true, true) : pick(cfg.anomaly && app, false, cfg.anomaly ? '開 App 通知才收得到' : ''),
+      leaderboard: app ? [viaApp, 'app'] : (line ? ['走 LINE', 'line'] : ['只在通知台顯示', 'off']),
+      exright: app ? ['走 App', 'app'] : ['只在持股頁顯示', 'off'],
+      taiex: cfg.taiex && line ? ['走 LINE', 'line'] : (cfg.taiex ? ['帳號沒連 LINE，收不到', 'off'] : ['不會收到', 'off'])
+    };
+    ['evExdiv', 'evMaterial', 'evConference', 'evInsider'].forEach(function (k) {
+      out[k] = !cfg[k] ? ['不會收到', 'off'] : (app ? ['走 App', 'app'] : ['開 App 通知才收得到', 'off']);
+    });
+    return out;
+  }
+
+  function drawChips() {
+    var r = routes(current);
+    Array.prototype.forEach.call(card.querySelectorAll('[data-push-chip]'), function (el) {
+      var v = r[el.getAttribute('data-push-chip')];
+      if (!v) return;
+      el.textContent = v[0];
+      el.setAttribute('data-kind', v[1]);
+    });
+  }
+
+  function drawQuiet() {
+    if (quietText && current.quietStart != null) {
+      quietText.textContent = pad(current.quietStart) + '–' + pad(current.quietEnd) + ' 不打擾';
+    }
+    Array.prototype.forEach.call(hourPickers, function (el) {
+      var v = current[el.getAttribute('data-push-hour')];
+      if (v != null) el.value = String(v);
+    });
+  }
+
   function applyConfig(cfg) {
+    current = Object.assign({}, cfg);
     show(card.querySelector('[data-push-line-row]'), !!cfg.canChooseLine);
-    var values = {daily: cfg.daily, anomaly: cfg.anomaly, quiet: cfg.quiet, lineToo: cfg.lineToo,
+    show(card.querySelector('[data-push-taiex-row]'), !!cfg.taiexApproved);
+    // 開關顯示「收不收」：LINE 那一半開著也算開。
+    var values = {daily: cfg.daily || cfg.lineDaily, anomaly: cfg.anomaly || cfg.lineAnomaly, quiet: cfg.quiet,
+                  lineToo: cfg.lineToo, taiex: cfg.taiex,
                   evExdiv: cfg.evExdiv, evMaterial: cfg.evMaterial, evConference: cfg.evConference, evInsider: cfg.evInsider};
     Array.prototype.forEach.call(switches, function (el) {
       el.checked = !!values[el.getAttribute('data-push-pref')];
       mark(el);
     });
-    if (quietText && cfg.quietStart != null) {
-      quietText.textContent = pad(cfg.quietStart) + '–' + pad(cfg.quietEnd) + ' 不打擾';
-    }
+    drawQuiet();
+    drawChips();
   }
 
   function loadConfig() {
@@ -106,10 +161,65 @@
       });
   }
 
+  function bindSettings() {
+    var labels = {daily: '每日盤前簡報', anomaly: '盤後持股異常', quiet: '靜音時段', lineToo: 'LINE 同時發送',
+                  taiex: '月線減碼提醒',
+                  evExdiv: '快除權息', evMaterial: '重大訊息', evConference: '法說會', evInsider: '董監申報賣股'};
+    function remember_current() { var m = recall(); if (m && m.cfg) remember({cfg: current}); }
+    Array.prototype.forEach.call(switches, function (el) {
+      el.addEventListener('change', function () {
+        var key = el.getAttribute('data-push-pref');
+        var body = {};
+        body[key] = el.checked;
+        el.disabled = true;
+        mark(el);
+        post('/web/api/push/prefs', body).then(function (res) {
+          if (!res.ok) throw new Error('save');
+          current[key] = el.checked;
+          // 關掉就是不收：伺服器同時關掉 LINE 那一半。
+          if (key === 'daily' && !el.checked) { current.lineDaily = false; current.lineRequested = false; }
+          if (key === 'anomaly' && !el.checked) current.lineAnomaly = false;
+          drawChips();
+          remember_current();
+          say(labels[key] + (el.checked ? '：已開啟' : '：已關閉'));
+        }).catch(function () {
+          el.checked = !el.checked;
+          mark(el);
+          say('設定沒有存到，請再試一次。');
+        }).then(function () { el.disabled = false; });
+      });
+    });
+
+    Array.prototype.forEach.call(hourPickers, function (el) {
+      el.addEventListener('change', function () {
+        var key = el.getAttribute('data-push-hour');
+        var before = current[key];
+        var body = {};
+        body[key] = parseInt(el.value, 10);
+        el.disabled = true;
+        post('/web/api/push/prefs', body).then(function (res) {
+          if (!res.ok) throw new Error('save');
+          current[key] = body[key];
+          drawQuiet();
+          remember_current();
+          say('靜音時段：' + pad(current.quietStart) + '–' + pad(current.quietEnd));
+        }).catch(function () {
+          if (before != null) el.value = String(before);
+          say('設定沒有存到，請再試一次。');
+        }).then(function () { el.disabled = false; });
+      });
+    });
+  }
+
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-    render(/iPhone|iPad/.test(navigator.userAgent) && !isStandalone() ? 'install' : 'unsupported');
+    var why = /iPhone|iPad/.test(navigator.userAgent) && !isStandalone() ? 'install' : 'unsupported';
+    render(why);
+    // 這台不能開 App 通知，但其他設定（走 LINE 的提醒、靜音）照樣可以改。
+    if (alwaysOpen) bindSettings();
+    loadConfig().then(function () { render(why); }).catch(function () {});
     return;
   }
+  bindSettings();
 
   var memo = recall();
   if (memo && memo.state) {
@@ -169,7 +279,7 @@
           return post('/web/api/push/unsubscribe', {endpoint: endpoint});
         });
       })
-      .then(function () { render('off'); })
+      .then(function () { render('off'); return loadConfig().catch(function () { return null; }); })
       .catch(function () { say('關閉失敗，請稍後再試。'); })
       .then(function () { disableBtn.disabled = false; });
   });
@@ -182,23 +292,4 @@
       .then(function () { testBtn.disabled = false; });
   });
 
-  var labels = {daily: '每日盤前簡報', anomaly: '持股異常提醒', quiet: '夜間靜音', lineToo: 'LINE 同時發送',
-                evExdiv: '快除權息', evMaterial: '重大訊息', evConference: '法說會', evInsider: '董監申報賣股'};
-  Array.prototype.forEach.call(switches, function (el) {
-    el.addEventListener('change', function () {
-      var key = el.getAttribute('data-push-pref');
-      var body = {};
-      body[key] = el.checked;
-      el.disabled = true;
-      mark(el);
-      post('/web/api/push/prefs', body).then(function (res) {
-        if (!res.ok) throw new Error('save');
-        say(labels[key] + (el.checked ? '：已開啟' : '：已關閉'));
-      }).catch(function () {
-        el.checked = !el.checked;
-        mark(el);
-        say('設定沒有存到，請再試一次。');
-      }).then(function () { el.disabled = false; });
-    });
-  });
 })();

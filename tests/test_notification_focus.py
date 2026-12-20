@@ -66,7 +66,7 @@ def test_line_query_replies_go_to_line_not_the_app():
 
 def test_switches_are_drawn_so_site_styles_cannot_hide_state():
     src = source()
-    assert src.count('class="push-switch-input" data-push-pref=') == 8
+    assert src.count('class="push-switch-input" data-push-pref=') == 9
     css = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
     assert ".push-switch-input:checked + .push-switch{background:#34C759}" in css
     js = (ROOT / "static" / "push-settings.js").read_text(encoding="utf-8")

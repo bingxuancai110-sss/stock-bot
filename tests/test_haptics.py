@@ -35,7 +35,7 @@ def test_notification_switches_become_native_switches_under_the_finger():
     assert "input.setAttribute('switch', '');" in JS
     assert ".push-card .push-switch-input.hx-native{" in CSS
     assert "pointer-events:auto" in CSS
-    assert '/static/push-settings.css?v=6' in source()
+    assert '/static/push-settings.css?v=8' in source()
 
 
 def test_targets_exist_in_the_pages():
@@ -121,7 +121,7 @@ def test_push_card_draws_from_memory_and_checks_in_parallel():
     assert "Promise.all([loadConfig(), currentSubscription()])" in js
     assert "navigator.serviceWorker.getRegistration('/web/')" in js
     assert "data-push-toggle" in js and 'data-push-toggle hidden' in source()
-    assert "/static/push-settings.js?v=5" in source()
+    assert "/static/push-settings.js?v=8" in source()
 
 
 def test_leaderboard_trend_chart_toggles_are_plain_taps():
