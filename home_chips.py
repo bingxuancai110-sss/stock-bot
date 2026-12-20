@@ -81,6 +81,46 @@ def big_board(latest, previous, names=None, top=TOP_N):
     return sorted(out, key=lambda r: (-r["diff"], r["code"]))[:top]
 
 
+def margin_board(days, names=None, top=TOP_N):
+    """days: [(日期, {code: [融資餘額, 融資增減, 融券餘額, 融券增減]})] 由新到舊（至少 3 日）。
+    近幾日融資持續減少＝散戶退場、籌碼變乾淨；依減少佔原餘額的比例排序。"""
+    if not days or len(days) < 3:
+        return None, []
+    latest = days[0][1]
+    out = []
+    for code, row in latest.items():
+        if not is_common_stock(code):
+            continue
+        try:
+            bal = float(row[0])
+            chg = 0.0
+            for _, snap in days:
+                chg += float((snap.get(code) or [0, 0])[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        before = bal - chg
+        if bal < 500 or before <= 0 or chg >= 0 or -chg < 300:
+            continue
+        out.append({"code": code, "name": (names or {}).get(code) or code, "bal": int(bal),
+                    "drop": int(-chg), "pct": -chg / before * 100})
+    return days[0][0], sorted(out, key=lambda r: (-r["pct"], r["code"]))[:top]
+
+
+def render_margin_zone(day, items, n_days):
+    when = f"資料至 {_md(day)}" if day else ""
+    if not items:
+        body = '<p class="hc-empty">融資資料還在累積（需要連續 3 個交易日以上），或近期沒有明顯減少的股票。</p>'
+    else:
+        top = max(r["pct"] for r in items) or 1
+        body = "".join(_row(i + 1, r["code"], r["name"], f'融資餘額 {r["bal"]:,} 張・減少 {r["drop"]:,} 張',
+                            f'-{r["pct"]:.1f}%', r["pct"] / top, cls="hc-down") for i, r in enumerate(items))
+    return ('<section class="hc-card" aria-label="融資減少">'
+            f'<div class="hc-h"><b>融資減少</b><small>近 {n_days} 日融資餘額下降最多（散戶退場）</small><span>{when}</span></div>'
+            f'<div class="hc-list">{body}</div>'
+            '<p class="hc-foot">融資減少代表借錢買股的散戶在退場，籌碼較乾淨；不代表股價一定上漲。資料：證交所融資融券統計。</p>'
+            '</section>')
+
+
 def eps_yoy(quarters):
     """quarters: [(年, 季, [營收, 毛利, 營益, 淨利, EPS])] 由舊到新；回傳最新一季 EPS 年增率 %。"""
     if not quarters or len(quarters) < 5:
@@ -147,15 +187,19 @@ def render_big(week, items, has_previous):
             '</section>')
 
 
-def render_zones(lock_day, lock, tdcc_week, big, has_previous, sheet=False):
+def render_zones(lock_day, lock, tdcc_week, big, has_previous, sheet=False, margin=None):
     lock_html = render_lock(lock_day, lock)
     big_html = render_big(tdcc_week, big, has_previous)
+    m_day, m_items, m_n = margin if margin else (None, [], 0)
+    margin_html = render_margin_zone(m_day, m_items, m_n)
     if not sheet:
-        return lock_html + big_html
-    # 休市日放在懸浮泡泡的面板裡：上面兩顆切換，一次看一區。
+        return lock_html + big_html + margin_html
+    # 休市日放在懸浮泡泡的面板裡：上面三顆切換，一次看一區。
     return ('<div class="hc-zs"><input type="radio" name="hc-z" id="hc-z1" checked><input type="radio" name="hc-z" id="hc-z2">'
-            '<div class="hc-tabs hc-ztabs"><label for="hc-z1" data-no-haptic>法人鎖碼</label><label for="hc-z2" data-no-haptic>大戶增加</label></div>'
-            f'<div class="hc-z hc-z-1">{lock_html}</div><div class="hc-z hc-z-2">{big_html}</div></div>')
+            '<input type="radio" name="hc-z" id="hc-z3">'
+            '<div class="hc-tabs hc-ztabs"><label for="hc-z1" data-no-haptic>法人鎖碼</label><label for="hc-z2" data-no-haptic>大戶增加</label>'
+            '<label for="hc-z3" data-no-haptic>融資減少</label></div>'
+            f'<div class="hc-z hc-z-1">{lock_html}</div><div class="hc-z hc-z-2">{big_html}</div><div class="hc-z hc-z-3">{margin_html}</div></div>')
 
 
 HC_CSS = """
@@ -195,8 +239,9 @@ HC_CSS = """
 @keyframes hc-bar{from{transform:scaleX(0)}to{transform:scaleX(var(--w))}}
 @media(prefers-reduced-motion:reduce){#hv2 .hc-play .hc-it,#hv2 .hc-play .hc-rt s{animation:none}}
 #hv2 .hc-ztabs{margin:0 0 10px}
-#hv2 #hc-z1:checked~.hc-ztabs label[for=hc-z1],#hv2 #hc-z2:checked~.hc-ztabs label[for=hc-z2]{background:var(--st-surface,#fff);color:var(--st-ink,#1d2939);box-shadow:0 1px 3px rgba(0,0,0,.08)}
-#hv2 .hc-z-2{display:none}#hv2 #hc-z2:checked~.hc-z-1{display:none}#hv2 #hc-z2:checked~.hc-z-2{display:block}
+#hv2 #hc-z1:checked~.hc-ztabs label[for=hc-z1],#hv2 #hc-z2:checked~.hc-ztabs label[for=hc-z2],#hv2 #hc-z3:checked~.hc-ztabs label[for=hc-z3]{background:var(--st-surface,#fff);color:var(--st-ink,#1d2939);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+#hv2 .hc-z-2,#hv2 .hc-z-3{display:none}#hv2 #hc-z2:checked~.hc-z-1,#hv2 #hc-z3:checked~.hc-z-1{display:none}#hv2 #hc-z2:checked~.hc-z-2,#hv2 #hc-z3:checked~.hc-z-3{display:block}
+#hv2 .hc-down{color:var(--st-down,#0B8F55)}#hv2 .hc-down+i s,#hv2 .hc-rt b.hc-down~i s{background:var(--st-down,#0B8F55)}
 #hv2 .hc-sheet .hc-card{box-shadow:none;padding:0;margin:0}
 #hv2 .hc-sheet .hc-card .hc-h b{display:none}
 #hv2 .hc-bubble{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 96px);z-index:900;display:flex;align-items:center;gap:6px;height:48px;padding:0 16px 0 12px;border-radius:24px;background:var(--st-ink,#0e2235);color:#fff;font-size:14px;font-weight:900;box-shadow:0 8px 24px rgba(14,34,53,.32);cursor:pointer;-webkit-tap-highlight-color:transparent}

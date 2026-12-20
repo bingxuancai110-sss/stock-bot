@@ -43012,24 +43012,56 @@ def _stock_industry_placeholder(code):
             '<p class="spx-empty">讀取產業資料中…</p></div>')
 
 
-def _stock_inst_daily_html(code):
-    """法人分頁底下的近 10 日逐日明細（inst_history，張）。"""
-    import stock_profile
+def _stock_inst_chart_html(code):
+    """籌碼卡「三大法人」：近 20 日外資／投信／自營商買賣超堆疊圖（inst_history，張）。"""
+    import stock_page
     try:
         conn = get_db_connection()
         try:
             cur = conn.cursor()
             cur.execute("""SELECT trade_date, foreign_net_lots, trust_net_lots, dealer_net_lots, total_net_lots
-                           FROM inst_history WHERE code=%s ORDER BY trade_date DESC LIMIT 10""", (code,))
+                           FROM inst_history WHERE code=%s ORDER BY trade_date DESC LIMIT 20""", (code,))
             rows = cur.fetchall()
             conn.rollback()
             cur.close()
         finally:
             release_db_connection(conn)
-        return stock_profile.render_inst_daily(rows)
+        return stock_page.inst_chart([(str(r[0]),) + tuple(r[1:]) for r in rows])
     except Exception as exc:
-        print("⚠️ 個股法人逐日明細失敗：%s" % type(exc).__name__, flush=True)
-        return ""
+        print("⚠️ 個股三大法人圖失敗：%s" % type(exc).__name__, flush=True)
+        return '<p class="sp-empty">三大法人資料暫時讀不到，稍後再試。</p>'
+
+
+@app.get("/web/api/stock-fund")
+@web_login_required
+def web_stock_fund(uid):
+    """個股頁「基本面」：月營收、EPS、三率圖表。"""
+    import stock_page
+    code = normalize_code(request.args.get("code", ""))
+    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or ""):
+        return make_response('<p class="sp-empty">參數不正確。</p>', 400)
+    rev_rows, quarters = [], []
+    try:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("""SELECT period, month_revenue, yoy_pct FROM revenue_history
+                           WHERE code=%s ORDER BY period DESC LIMIT 12""", (code,))
+            rev_rows = list(reversed(cur.fetchall()))
+            conn.rollback()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+    except Exception as exc:
+        print("⚠️ 個股月營收讀取失敗 %s：%s" % (code, type(exc).__name__), flush=True)
+    try:
+        quarters = _financial_store().quarters(code)
+    except Exception as exc:
+        print("⚠️ 個股季報讀取失敗 %s：%s" % (code, type(exc).__name__), flush=True)
+    response = make_response(stock_page.render_fund(rev_rows, quarters))
+    response.headers["Content-Type"] = "text/html; charset=utf-8"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.get("/web/api/stock-industry")
@@ -43057,9 +43089,9 @@ def web_stock_industry(uid):
 
 # 個股頁頂端固定分頁：點了直接跳到那一區，?tab=fund/chips/tdcc/events 進來就停在那裡。
 _SA_TABS_HTML = """<nav class="sa-tabs" aria-label="個股分頁" data-sa-tabs>
-<button type="button" data-sa-go="sa-overview" aria-current="true" data-no-haptic>總覽</button><button type="button" data-sa-go="sa-fund" data-no-haptic>基本面</button><button type="button" data-sa-go="sa-industry" data-no-haptic>產業</button><button type="button" data-sa-go="sa-chips" data-no-haptic>籌碼</button><button type="button" data-sa-go="sa-tech" data-no-haptic>技術</button><button type="button" data-sa-go="sa-events" data-no-haptic>動態</button></nav>
+<button type="button" data-sa-go="sa-overview" aria-current="true" data-no-haptic>總覽</button><button type="button" data-sa-go="sa-fund" data-no-haptic>基本面</button><button type="button" data-sa-go="sa-chips" data-no-haptic>籌碼</button><button type="button" data-sa-go="sa-tech" data-no-haptic>技術</button><button type="button" data-sa-go="sa-events" data-no-haptic>動態</button></nav>
 <style>
-.sa-tabs{position:sticky;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:30;display:flex;gap:4px;margin:0 0 14px;padding:4px;border-radius:14px;background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 4px 16px rgba(20,40,60,.10)}
+.sa-tabs{position:sticky;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:30;display:flex;gap:4px;margin:10px 0 0;padding:4px;border-radius:14px;background:var(--st-surface,rgba(255,255,255,.94));-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 4px 16px rgba(20,40,60,.10)}
 #app-page-content .sa-tabs button{flex:1;height:34px!important;min-height:0!important;padding:0!important;border:0!important;border-radius:10px!important;background:transparent!important;color:#4d6074!important;-webkit-text-fill-color:#4d6074;font-size:13.5px!important;font-weight:700!important;box-shadow:none!important}
 #app-page-content .sa-tabs button[aria-current=true]{background:#0e2235!important;color:#fff!important;-webkit-text-fill-color:#fff}
 #sa-overview,#sa-fund,#sa-industry,#sa-chips,#sa-tech,#sa-events{scroll-margin-top:var(--sa-stick,124px)}
@@ -43123,100 +43155,40 @@ def web_stock_analysis(uid):
         return f'<section class="sa-card"{id_attr}><h2>{title}</h2>{content}</section>'
 
     import stock_profile as _sp
+    import stock_page as _spg
     try:
         stock = get_realtime_stock(code, rng="1y") or {}
         if not stock:
             return respond_page("個股分析", '<section class="card">目前無法取得有效行情，請稍後重試。</section>', "portfolio")
         inst = dict(_t86_cache.get("data") or {})
         score = (compute_watchlist_scores([code]) or {}).get(code) or {}
-        bd = (get_investor_breakdown([code], days=10) or {}).get(code) or {}
-        revenue = (fetch_monthly_revenue() or {}).get(code) or {}
-        valuation = (fetch_valuation() or {}).get(code) or {}
-        industry = (get_industry_map() or {}).get(code)
         name = short_company_name(stock_display_name(code, inst, stock.get("name")))
         price, pct = num(stock.get("close") or stock.get("price")), num(stock.get("pct"))
         update_at = str(stock.get("updated_at") or stock.get("close_date") or stock.get("fetched_at") or "更新時間未提供")
         source = str(stock.get("source") or "來源未提供")
 
-        dates, closes = stock.get("close_dates") or [], stock.get("closes") or []
-        pts = [(str(dates[i]) if i < len(dates) else str(i+1), num(v)) for i,v in enumerate(closes)]
-        pts = [(d,v) for d,v in pts if v is not None and v > 0][-120:]
-        chart = '<div class="sa-empty">歷史價格序列不足，暫時無法繪製走勢圖。</div>'
-        if len(pts) > 1:
-            vals=[v for _,v in pts]; lo=min(vals); hi=max(vals); span=max(hi-lo,hi*.01,.01)
-            W,H,P=900,280,24
-            xy=[(P+i*(W-2*P)/(len(vals)-1),H-P-(v-lo)/span*(H-2*P)) for i,v in enumerate(vals)]
-            poly=" ".join(f"{x:.1f},{y:.1f}" for x,y in xy)
-            grid="".join(f'<line x1="{P}" y1="{y}" x2="{W-P}" y2="{y}" stroke="#e4edf5"/>' for y in [50,100,150,200,250])
-            inds=sorted(set([0,len(pts)//3,2*len(pts)//3,len(pts)-1]))
-            labels="".join(f'<text x="{xy[i][0]:.1f}" y="{H-3}" text-anchor="middle" fill="#71849a" font-size="13">{html.escape(pts[i][0][-5:])}</text>' for i in inds)
-            chart=f'<svg viewBox="0 0 {W} {H}" class="sa-chart" role="img" aria-label="歷史價格走勢">{grid}<polygon points="{P},{H-P} {poly} {W-P},{H-P}" fill="#e7f0e8"/><polyline points="{poly}" fill="none" stroke="#537b63" stroke-width="3.5" stroke-linejoin="round"/>{labels}</svg><div class="sa-note">近一年有效資料點 {len(pts)} 個；區間低點 {lo:,.2f}、高點 {hi:,.2f}</div>'
-
-        score_total=score.get("total")
-        factor_rows=[]
+        score_rows=[]
         for f in score.get("factors") or []:
-            v,mx=num(f.get("value")),num(f.get("max")) or 0
-            width=min(100,max(0,v/mx*100)) if v is not None and mx>0 else 0
-            details="；".join(str(x) for x in (f.get("details") or [])[:2] if x)
-            factor_rows.append(f'<div class="sa-factor"><div><b>{html.escape(str(f.get("name") or ""))}</b><strong>{fmt(v,1)} <small>/ {fmt(mx,0)}</small></strong></div><i><em style="width:{width:.1f}%"></em></i><p>{html.escape(details or "目前沒有可用的分項說明。")}</p></div>')
-        factors=''.join(factor_rows) or '<div class="sa-empty">目前沒有可用的五大因子分項資料，不以預設分數代替。</div>'
-        score_html=f'<div class="sa-score"><strong>{fmt(score_total,0," / 100") if score_total is not None else "暫無評分"}</strong><p>沿用 BOT 現行評分模型；分數是篩選參考，不代表未來獲利保證。</p></div>{factors}'
+            score_rows.append((str(f.get("name") or ""), num(f.get("value")), num(f.get("max")) or 0))
+        score_html=_spg.factors(num(score.get("total")), score_rows)
 
-        # 個人持倉查詢沿用 positions 表；若 schema 不同，頁面仍可顯示其他分析區。
-        personal='<div class="sa-empty">尚未取得這檔股票的個人持倉成本資料。</div>'
+        # 個人持倉：有持有才在版頭顯示一行
+        mine=None
         try:
             conn=get_db_connection()
             try:
                 cur=conn.cursor()
                 cur.execute("SELECT COALESCE(SUM(shares),0), COALESCE(SUM(shares*cost),0) FROM positions WHERE user_id=%s AND code=%s",(str(uid),code))
-                row=cur.fetchone(); cur.close()
+                row=cur.fetchone(); conn.rollback(); cur.close()
             finally:
                 release_db_connection(conn)
             shares=num(row[0] if row else 0) or 0; cost_total=num(row[1] if row else 0) or 0
             if shares>0 and cost_total>0 and price is not None:
-                avg=cost_total/shares; pnl=(price-avg)*shares; pctp=(price/avg-1)*100
-                color="#c62828" if pnl>=0 else "#16804a"
-                personal=f'<div class="sa-metrics"><div><span>持有股數</span><b>{shares:,.0f} 股</b></div><div><span>平均成本</span><b>{avg:,.2f}</b></div><div><span>持股市值</span><b>{shares*price:,.0f} 元</b></div><div><span>未實現損益</span><b style="color:{color}">{pnl:+,.0f} 元</b><small>{pctp:+.2f}%</small></div></div>'
+                mine=(shares,(price/(cost_total/shares)-1)*100)
         except Exception as e:
             print(f"⚠️ 個股分析持倉查詢失敗 {code}: {e}")
 
-        def metric(label,value,note=""):
-            return f'<div class="sa-metric"><span>{html.escape(label)}</span><b>{html.escape(str(value))}</b><small>{html.escape(note)}</small></div>'
-        fundamentals=''.join([
-            metric("本益比 PE",fmt(valuation.get("pe",score.get("pe")),2," 倍"),"官方歷史本益比，非預估本益比"),
-            metric("股價淨值比 PB",fmt(valuation.get("pb",score.get("pb")),2," 倍")),
-            metric("殖利率",fmt(valuation.get("yield",score.get("yield")),2,"%")),
-            metric("單月營收年增",fmt(revenue.get("yoy_pct",revenue.get("monthly_yoy_pct")),2,"%"),str(revenue.get("period") or revenue.get("month") or "期別未提供")),
-            metric("累計營收年增",fmt(revenue.get("cum_yoy_pct",score.get("cum_yoy")),2,"%")),
-            metric("單月營收月增",fmt(revenue.get("mom_pct"),2,"%"),"和上個月比")
-        ])
-
-        # 法人欄位名稱依 helper 回傳值解析，找不到就標示資料不足。
-        def first_num(keys):
-            for k in keys:
-                value = bd.get(k)
-                if isinstance(value, dict):
-                    value = value.get("cum")
-                if value is not None:
-                    return num(value)
-            return None
-        chips=''.join([
-            metric("外資近 10 日",fmt(first_num(["foreign","foreign_net","外資","外資買賣超"]),0," 張")),
-            metric("投信近 10 日",fmt(first_num(["trust","investment_trust","投信","投信買賣超"]),0," 張")),
-            metric("自營商近 10 日",fmt(first_num(["dealer","自營商","自營商買賣超"]),0," 張")),
-            metric("模型累計買超",fmt(score.get("cum_lots"),0," 張")),
-            metric("連續買超天數",fmt(score.get("streak"),0," 天"))
-        ])
-
-        # 均線改由 stock_profile.render_tech 一起顯示（MA5～MA240），這裡只留近 20 日高低點。
-        technical=[]
-        if len(pts)>=20:
-            support=min(v for _,v in pts[-20:]); resistance=max(v for _,v in pts[-20:])
-        else: support=resistance=None
-        technical += [metric("近 20 日區間低點",fmt(support),"支撐參考，不保證有效"),metric("近 20 日區間高點",fmt(resistance),"壓力參考，不保證有效")]
-        technical_html='<div class="sa-metrics">'+''.join(technical)+'</div><p class="sa-note">區間價位由可用日線收盤價計算，不是保證支撐或目標價。</p>'
-
-        try: news=fetch_stock_news(name,max_items=8,within_hours=72,subject_name=name,known_names=_news_company_names([name])) or []
+        try: news=fetch_stock_news(name,max_items=5,within_hours=72,subject_name=name,known_names=_news_company_names([name])) or []
         except Exception as e:
             print(f"⚠️ 個股分析新聞載入失敗 {code}: {e}"); news=[]
         news_html=''
@@ -43224,40 +43196,25 @@ def web_stock_analysis(uid):
             title=str(item.get("title") or "").strip()
             if not title: continue
             uri=_valid_news_uri(item.get("link"))
-            link=f'<a href="{html.escape(uri,quote=True)}" target="_blank" rel="noopener">閱讀原文 ↗</a>' if uri else ''
-            news_html+=f'<article class="sa-news"><b>{html.escape(title)}</b><div>{html.escape(str(item.get("source") or "來源未提供"))}{link}</div></article>'
-        if not news_html: news_html='<div class="sa-empty">目前沒有取得符合條件的相關新聞；不代表沒有消息。</div>'
+            src=html.escape(str(item.get("source") or ""))
+            news_html+=(f'<a class="sp-nw" href="{html.escape(uri,quote=True)}" target="_blank" rel="noopener"><b>{html.escape(title)}</b><small>{src}</small></a>' if uri
+                        else f'<div class="sp-nw"><b>{html.escape(title)}</b><small>{src}</small></div>')
 
-        change=f'{pct:+.2f}%' if pct is not None else '漲跌幅待確認'
-        change_color='#b5443c' if (pct or 0)>0 else '#26734e' if (pct or 0)<0 else '#526458'
+        date_txt=str(stock.get("close_date") or stock.get("updated_at") or "")[:10]
+        date_txt=(date_txt[5:].replace("-","/")+" 收盤") if len(date_txt)==10 else ""
+        tech_html=_sp.render_tech(_sp.technicals(stock),_sp.kline_data(stock))
         body=f"""
-        <style>
-        .sa-wrap{{--sa-ink:#26382f;--sa-muted:#778278;--sa-green:#557b62;--sa-green-dark:#355b43;--sa-line:#e1e4da;--sa-soft:#f6f6ef;max-width:1160px;margin:auto;color:var(--sa-ink);font-family:inherit;letter-spacing:-.01em}}
-        .sa-wrap *{{box-sizing:border-box}}
-        .sa-hero{{position:relative;overflow:hidden;background:linear-gradient(145deg,#fffef9 0%,#f1f3e9 100%);color:var(--sa-ink);border:1px solid #dfe4d9;border-radius:24px;padding:25px;margin:12px 0 18px;box-shadow:0 12px 32px rgba(38,56,47,.075)}}.sa-hero:before{{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:linear-gradient(180deg,#355b43,#8ea58a,#b49a6b)}}
-        .sa-top{{display:flex;justify-content:space-between;gap:16px;align-items:start}}.sa-kicker{{font-size:10px;letter-spacing:2.2px;color:#7a8c7e;font-weight:900}}.sa-hero h1{{font-size:29px;letter-spacing:-.7px;margin:9px 0 7px;color:#26382f}}.sa-hero h1 small{{font-size:15px;color:#758176;font-weight:700}}.sa-hero p{{color:#758176;margin:0;font-size:13px}}.sa-back{{white-space:nowrap;color:#47664f;text-decoration:none;border:1px solid #d5ddd2;background:#fffdf8;border-radius:999px;padding:10px 14px;font-size:12px;font-weight:800;box-shadow:0 2px 6px #26382f08}}
-        .sa-price-row{{display:grid;grid-template-columns:2fr repeat(3,minmax(0,1fr));gap:10px;margin-top:21px}}.sa-price-row>div{{background:#fffefa;border:1px solid #e6e7df;border-radius:15px;padding:13px 14px;min-width:0}}.sa-price-row>div:first-child{{background:linear-gradient(145deg,#e8efe4,#f5f6ef);border-color:#d6e0d1}}.sa-price-row span{{display:block;font-size:11px;color:#7c877f;font-weight:650}}.sa-price-row strong{{display:block;font-size:clamp(28px,4vw,38px);letter-spacing:-1.1px;margin:7px 0;color:#26382f;font-weight:900;font-variant-numeric:tabular-nums}}.sa-price-row b{{display:block;font-size:17px;margin-top:8px;color:#526b58;overflow-wrap:anywhere}}.sa-source{{font-size:10px;color:#7d877d;margin-top:13px;line-height:1.7}}
-        .sa-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}}.sa-stack{{min-width:0}}.sa-card{{position:relative;background:#fffefa;border:1px solid var(--sa-line);border-radius:20px;padding:20px;margin-bottom:15px;box-shadow:0 8px 24px rgba(38,56,47,.045);min-width:0}}.sa-card h2{{font-size:17px;letter-spacing:-.3px;margin:0 0 17px;color:#2f4636;display:flex;align-items:center;gap:10px;font-weight:900}}.sa-card h2:before{{content:"";display:inline-block;width:5px;height:19px;background:#78947b;border-radius:5px;flex:0 0 5px}}
-        .sa-chart{{display:block;width:100%;height:auto;background:linear-gradient(180deg,#fffefa,#f8faf5);border:1px solid #eef0e8;border-radius:15px;padding:8px}}.sa-metrics{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}}.sa-metric{{background:#f7f7f1;border:1px solid #ebebe3;border-radius:13px;padding:13px;min-width:0}}.sa-metric span{{display:block;color:#7c877f;font-size:11px;font-weight:650}}.sa-metric b{{display:block;font-size:17px;margin-top:7px;overflow-wrap:anywhere;color:#34473a;letter-spacing:-.2px}}.sa-metric small,.sa-note{{display:block;color:#838b82;font-size:10px;margin-top:6px;line-height:1.65}}
-        .sa-score{{background:radial-gradient(circle at 100% 0%,rgba(180,154,107,.12),transparent 40%),linear-gradient(135deg,#eaf0e5,#f8f8f1);border:1px solid #dfe6d9;border-radius:17px;padding:18px;margin-bottom:12px}}.sa-score strong{{font-size:28px;color:#426c4e;letter-spacing:-.7px}}.sa-score p{{font-size:11px;color:#778277;margin:7px 0 0;line-height:1.65}}.sa-factor{{padding:13px 0;border-bottom:1px solid #eeeee7}}.sa-factor:last-child{{border-bottom:0}}.sa-factor>div{{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#46564a}}.sa-factor strong{{color:#557b62}}.sa-factor small{{font-size:10px;color:#858d84}}.sa-factor>i{{display:block;background:#e9ece5;height:7px;border-radius:99px;margin-top:8px;overflow:hidden}}.sa-factor em{{display:block;background:linear-gradient(90deg,#9bb59a,#557b62);height:100%;border-radius:99px}}.sa-factor p{{font-size:11px;color:#7b857a;line-height:1.65;margin:7px 0 0}}
-        .sa-news{{padding:14px 0;border-bottom:1px solid #edede6}}.sa-news:last-child{{border-bottom:0}}.sa-news b{{font-size:13px;line-height:1.7;color:#34473a}}.sa-news div{{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:9px;font-size:10px;color:#899087}}.sa-news a{{color:#557b62;text-decoration:none;font-weight:850;background:#edf2e9;border-radius:999px;padding:6px 10px;white-space:nowrap}}.sa-empty{{background:#f8f8f3;border:1px dashed #d9ded3;border-radius:13px;padding:14px;color:#7c877f;font-size:12px;line-height:1.7}}
-        .sa-wrap ul{{padding-left:19px;margin:0;color:#758176;font-size:12px;line-height:1.9}}.sa-wrap li::marker{{color:#829a7e}}.sa-wrap .sa-note{{margin-bottom:16px}}
-        @media(max-width:680px){{.sa-hero{{padding:18px 16px 16px;border-radius:19px;margin-top:8px}}.sa-top{{display:block}}.sa-back{{display:inline-flex;margin-top:13px}}.sa-hero h1{{font-size:24px}}.sa-price-row{{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:16px}}.sa-price-row>div:first-child{{grid-column:1/-1}}.sa-price-row>div{{padding:11px;border-radius:13px}}.sa-price-row strong{{font-size:29px}}.sa-price-row b{{font-size:15px}}.sa-grid{{grid-template-columns:1fr;gap:0}}.sa-card{{padding:15px;border-radius:16px;margin-bottom:12px}}.sa-card h2{{font-size:16px;margin-bottom:13px}}.sa-metric{{padding:11px;border-radius:12px}}.sa-metric b{{font-size:15px}}.sa-source{{font-size:10px}}}}
-        </style>
-        <div class="sa-wrap"><section class="sa-hero"><div class="sa-top"><div><div class="sa-kicker">STOCK ANALYSIS / 個股研究</div><h1>{html.escape(name)} <small>{html.escape(code)}</small></h1><p>{html.escape(industry_name(industry) if industry else "產業分類待確認")} · 基本面、籌碼與技術面</p>{_industry_stock_tags(code)}</div><a class="sa-back" href="/web/portfolio">← 返回持股總覽</a></div>
-        <div class="sa-price-row"><div><span>最新可用價格</span><strong>{fmt(price)}</strong><b style="color:{'#b5443c' if (pct or 0)>0 else '#26734e' if (pct or 0)<0 else '#526458'}">{html.escape(change)}</b></div><div><span>當日高</span><b>{fmt(stock.get("high"))}</b></div><div><span>當日低</span><b>{fmt(stock.get("low"))}</b></div><div><span>成交量</span><b>{fmt(stock.get("volume"),0)}</b></div></div>
-        <div class="sa-source">資料來源：{html.escape(source)} · 資料時間：{html.escape(update_at)} · 缺值不以推測補上</div></section>
+        <style>{_spg.PAGE_CSS}{_sp.SPX_CSS}
+        .sp-nw{{display:block;padding:10px 0;text-decoration:none!important;color:var(--st-ink,#1d2939)!important}}.sp-nw+.sp-nw{{border-top:1px solid var(--st-sep,#e3e9ef)}}
+        .sp-nw b{{display:block;font-size:13.5px;font-weight:700;line-height:1.5}}.sp-nw small{{font-size:11px;color:var(--st-ink-faint,#94a3ae)}}</style>
+        <div class="sp-wrap">{_spg.head(name,code,price,pct,date_txt,mine)}
         {_SA_TABS_HTML}
-        <div class="sa-grid" id="sa-overview">{card("我的持股",personal)}{card("五大因子評分",score_html)}</div>
-        {card("近一年價格走勢",chart)}
-        {card("走勢與風險",_sp.render_moves(_sp.price_stats(stock)))}
-        <style>{_sp.SPX_CSS}</style>
-        <div class="sa-grid">{card("基本面與估值",fundamentals+_quarterly_section_html(code),"sa-fund")}{card("產業面",_stock_industry_placeholder(code),"sa-industry")}</div>
-        {card("法人籌碼",_chip_tabs_html(chips+_stock_inst_daily_html(code), code),"sa-chips")}
-        {card("技術面・K 線",_sp.render_tech(_sp.technicals(stock),_sp.kline_data(stock)),"sa-tech")}
-        <div class="sa-grid" id="sa-events">{card("公司動態",_company_events_placeholder(code))}{card("近期相關新聞",news_html)}</div>
-        {card("閱讀分析時要注意",'<ul><li>評分是篩選參考，不代表未來報酬或買賣保證。</li><li>行情、財報、法人資料更新時間可能不同，請以來源資料為準。</li><li>資料不足時會明確標示，不會自動補成看多或看空結論。</li></ul>')}
-        <p class="sa-note">獨立個股研究頁。技術指標與區間價位依可用歷史收盤價計算，不構成投資建議。</p></div>"""
+        <section class="sp-sec" id="sa-overview"><h2>綜合評分</h2><div class="sp-card">{score_html}</div></section>
+        <section class="sp-sec" id="sa-fund"><h2>基本面</h2>{_spg.fund_placeholder(code)}</section>
+        <section class="sp-sec" id="sa-chips"><h2>籌碼</h2><div class="sp-card">{_chip_tabs_html(_stock_inst_chart_html(code), code)}</div></section>
+        <section class="sp-sec" id="sa-tech"><h2>技術面</h2><div class="sp-card">{tech_html}</div></section>
+        <section class="sp-sec" id="sa-events"><h2>動態</h2><div class="sp-card">{_company_events_placeholder(code)}{('<div class="sp-news">'+news_html+'</div>') if news_html else ''}</div></section>
+        <p class="sp-foot">評分與技術訊號是篩選參考，不是買賣建議；資料來自證交所、櫃買、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div>"""
         return respond_page(f"{name} 個股分析", body, "portfolio")
     except Exception as exc:
         print(f"❌ 獨立個股分析頁失敗 {code}: {type(exc).__name__}: {exc}")
@@ -59933,8 +59890,11 @@ def _build_home_chips_html():
     except Exception:
         pass
     big = home_chips.big_board(weeks[0][1], weeks[1][1], names) if len(weeks) >= 2 else []
+    mdays = _chip_store().day_snapshots("margin", 5)
+    m_day, m_items = home_chips.margin_board(mdays, names)
     return home_chips.render_zones(lock_day, lock, weeks[0][0] if weeks else None, big,
-                                   len(weeks) >= 2, sheet=_home_chips_on_top())
+                                   len(weeks) >= 2, sheet=_home_chips_on_top(),
+                                   margin=(m_day, m_items, len(mdays)))
 
 
 @app.get("/web/api/home-chips")

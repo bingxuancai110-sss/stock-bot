@@ -35,3 +35,18 @@ def test_eps_yoy_compares_same_quarter_last_year():
     q = [(2025, 3, [0, 0, 0, 0, 10.0]), (2025, 4, [0, 0, 0, 0, 11]), (2026, 1, [0, 0, 0, 0, 12]),
          (2026, 2, [0, 0, 0, 0, 13]), (2026, 3, [0, 0, 0, 0, 15.0])]
     assert round(hc.eps_yoy(q)) == 50
+
+
+def test_margin_board_ranks_by_relative_drop():
+    import home_chips as hc
+    import datetime as dt
+    day = lambda n: dt.date(2026, 12, 19 - n)
+    days = [(day(i), {"2330": [10000, -200, 0, 0], "2317": [2000, -500, 0, 0], "9999": [100, -90, 0, 0],
+                      "0050": [9000, -900, 0, 0]}) for i in range(5)]
+    d, items = hc.margin_board(days, {"2317": "鴻海"})
+    assert d == day(0)
+    assert [r["code"] for r in items] == ["2317", "2330"]  # 比例大的在前；小餘額與非個股排除
+    assert items[0]["drop"] == 2500 and items[0]["name"] == "鴻海"
+    assert hc.margin_board(days[:2])[1] == []
+    html = hc.render_zones(None, {"trust": [], "foreign": []}, None, [], False, sheet=True, margin=(d, items, 5))
+    assert "融資減少" in html and 'id="hc-z3"' in html

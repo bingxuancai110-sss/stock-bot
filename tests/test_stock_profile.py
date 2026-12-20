@@ -55,9 +55,9 @@ def test_kline_overlays_hidden_until_toggled_and_patterns_detected():
     assert any(p[1] == "ham" for p in k["marks"]["pat"])
     html = sp.render_tech(sp.technicals(stock), k)
     assert 'id="spk-sr"' in html and 'class="ov o-res"' in html and 'id="spk-none" checked' in html
-    assert 'label class="spk-pill" for="spk-ptham"' in html
-    assert 'for="spk-ptstar"' not in html  # 沒出現的型態不列
-    assert "目前重點" in html
+    assert "近期訊號" in html and 'class="spk-sg" for="spk-s0"' in html and "錘子" in html
+    assert 'class="ov o-s0"' in html  # 每筆訊號各有自己的標記圖層，預設隱藏
+    assert "#spk-s0:checked~.spx-kbox .o-s0{display:inline}" in sp.SPX_CSS
     assert "#spk-sr:checked~.spx-kbox .o-res{display:inline}" in sp.SPX_CSS
     assert "#spk-sr:checked~.spk-cards [data-for=sr]{display:block}" in sp.SPX_CSS
     assert ".spk-svg .ov,.spx-kbox .spk-sub{display:none}" in sp.SPX_CSS
