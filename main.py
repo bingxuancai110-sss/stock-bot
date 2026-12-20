@@ -29720,8 +29720,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/fugle-live.js?v=20261219-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-20">
-<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-8">
-<script defer src="/static/onboarding-tour.js?v=tour-7"></script>
+<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
+<script defer src="/static/onboarding-tour.js?v=tour-9"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -29884,6 +29884,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     // tab handler runs after this shell listener and does not navigate.
     if(a.hasAttribute('data-notice-tab')&&window.StockBotNotifications)return;
     if(a.matches('[data-im-local-view]')&&a.closest('#industry-map[data-im-local-ready]'))return;
+    // 新手導覽按鈕在同一頁打開導覽卡、不換頁；不能叫出換頁計時，否則它永遠不會收起（曾卡 346 秒）。
+    if(a.closest('[data-sb-tour-start]'))return;
     window.__stockAnalysisNavPending=(u.pathname==='/web/stock-analysis');
     if(a.dataset && a.dataset.appNav === '1')return; // SPA／分頁導覽由 switchAppPage 統一顯示單一頂部進度條。
     const labels={{
@@ -45496,7 +45498,7 @@ def web_more(uid):
         row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"', "slate"),
     ]).replace('</div></div>', '<div data-fugle-slot></div></div></div>')
     help_rows = group("說明", [
-        row("/web/portfolio?tour=1", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z", "新手導覽", "14 步認識各分頁", ' data-sb-tour-start="1"'),
+        row("/web/portfolio?tour=1", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z", "新手導覽", "一步一步認識各分頁", ' data-sb-tour-start="1"'),
         row("/web/leaderboard/history", "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4m8-4h3a3 3 0 0 1-3 4M12 13v4m-4 4h8m-6-4h4", "排行榜歷史與規則", "月榜、賽季與計分方式"),
         row("/web/portfolio#sources", "M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "資料來源", "行情、法人與 ETF 資料從哪來"),
     ])
@@ -46658,12 +46660,13 @@ _HOME_FEEDBACK_STYLE = r'''<style>
 </style>'''
 
 
-def _render_home_v2(d):
-    """首頁 v2（看盤軟體版型）：純函式，只吃已算好的字串／數值。"""
-    return (_HV2_STYLE + _HOME_IMPACT_STYLE + _HOME_FEEDBACK_STYLE + f"""
-<div id="hv2" class="hv2">
-  <section class="hv2-sec first" data-home-privacy-card aria-label="我的投資">
-    <div class="hv2-head">
+def _hv2_head_html(d):
+    """總市值卡。沒有持股時同一張卡，改成「還沒有持股＋新增持股」。"""
+    if d.get("empty"):
+        return ('<div class="hv2-head hv2-head-empty"><div><span class="hv2-k">總市值</span>'
+                '<b class="hv2-px">0</b><span class="hv2-sub2">還沒有持股 · 記一筆就會開始算損益</span></div>'
+                '<a class="hv2-empty-add" href="/web/positions" data-app-nav="1">＋ 新增持股</a></div>')
+    return f"""    <div class="hv2-head">
       <div><span class="hv2-k">總市值</span>
         <b class="hv2-px" data-home-sensitive data-home-original="{d["total_value"]:,.0f}">{d["total_value"]:,.0f}</b>
         <span class="hv2-sub2">成本 <span data-home-sensitive data-home-original="{d["total_cost"]:,.0f}">{d["total_cost"]:,.0f}</span>　·　{d["holdings_count"]} 檔</span></div>
@@ -46672,7 +46675,28 @@ def _render_home_v2(d):
           <svg class="eye-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3.2"/></svg>
           <svg class="eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.7 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.8M6.2 6.5C3.5 8.4 2 12 2 12s3.5 7 10 7a10.5 10.5 0 0 0 4-.8M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
         </button></div>
-    </div>
+    </div>"""
+
+
+_HV2_EMPTY_STYLE = r"""<style>
+#app-page-content #hv2.hv2 .hv2-head-empty{display:flex!important;align-items:flex-start!important;justify-content:space-between!important;gap:12px!important}
+#app-page-content #hv2.hv2 .hv2-head-empty .hv2-sub2{white-space:normal!important}
+#app-page-content #hv2.hv2 a.hv2-empty-add{flex:none!important;display:inline-flex!important;align-items:center!important;min-height:36px!important;padding:0 14px!important;border-radius:99px!important;border:1px solid rgba(255,255,255,.32)!important;background:rgba(255,255,255,.16)!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font-size:13px!important;font-weight:800!important;text-decoration:none!important;white-space:nowrap!important}
+#app-page-content #hv2.hv2 a.hv2-empty-add:active{transform:scale(.97)!important}
+#hv2[data-home-empty] :is(.home-impact-section,[aria-label="首頁完整持股明細"],.hv2-journal-wrap,.hv2-fold[data-home-view=judgement],.home-quote-quality,.home-quote-refresh,.hv2-sync){display:none!important}
+#app-page-content:has(#hv2[data-home-empty]) :is(.home-analysis-disclosure,.today-target-section){display:none!important}
+</style>"""
+
+
+def _render_home_v2(d):
+    """首頁 v2（看盤軟體版型）：純函式，只吃已算好的字串／數值。"""
+    if d.get("empty"):
+        # 沒有持股也顯示跟大家一樣的首頁；只把「只跟持股有關、空的」區塊收起來。
+        d = dict(d, portfolio_html="—", relative_html="—")
+    return (_HV2_STYLE + (_HV2_EMPTY_STYLE if d.get("empty") else "") + _HOME_IMPACT_STYLE + _HOME_FEEDBACK_STYLE + f"""
+<div id="hv2" class="hv2"{' data-home-empty' if d.get("empty") else ''}>
+  <section class="hv2-sec first" data-home-privacy-card aria-label="我的投資">
+    {_hv2_head_html(d)}
   </section>
   {_home_chips_placeholder("top")}
 
@@ -46782,7 +46806,7 @@ def _hv2_official_closes():
 def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_total,
                            taiex=None, position_journal_html="", daily_context=None,
                            rank_status=None, daily_pretrade_exposure=None,
-                           realized_by_code=None, intraday_payload=None):
+                           realized_by_code=None, intraday_payload=None, empty=False):
 
 
     # 新版首頁上半部：先講今天，再提供完整分析入口。
@@ -48371,7 +48395,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         "impact_basis_notice": basis_notice, "impact_counts": impact_counts,
         "contribution_groups": contribution_html, "holdings_html": _home_holdings_preview_html,
         "journal_html": position_journal_html, "judgement_html": home_judgement_html,
-        "live_script": home_intraday_script})
+        "live_script": home_intraday_script, "empty": bool(empty)})
 
 
 def _homepage_quote_snapshot_key(uid):
@@ -49274,7 +49298,7 @@ def web_portfolio(uid):
             str(request.args.get("trend_benchmark") or "1"),
             tuple(sorted((k, tuple(request.args.getlist(k))) for k in request.args.keys()
                          if k not in {"t", "fragment", "_nav", "refresh", "fast", "detail"})),
-            "empty-home-quest-v14-firstload-performance-v1")
+            "newbie-card-v1-firstload-performance-v1")
         _home_fast_ttl = 600.0 if _is_taiwan_intraday_window() else 900.0
         _cached_home_fast_body = (None if request.args.get("detail") == "1" else
                                   _web_fragment_cache_get("portfolio-fast", _home_fast_fragment_key, _home_fast_ttl))
@@ -49307,38 +49331,6 @@ def web_portfolio(uid):
     # 會跳過原本的初始化，導致首頁／內部返回首頁出現 NameError。
     position_codes = [str(p.get("code") or "").strip() for p in positions]
     _home_fragment_cache_key = None
-    if not positions:
-        # 沒有目前持股，但可能有賣光的歷史紀錄或組合快照可看，
-        # 不能因為現在空手就把已實現損益跟走勢圖也一起藏起來。
-        trend_html_empty = render_portfolio_trend_chart_cached(
-            uid, requested_period=str(request.args.get("trend_period") or "auto"),
-            show_benchmark=str(request.args.get("trend_benchmark") or "1").lower() not in {"0", "false", "off", "no"},
-            auth_token=str(request.args.get("t") or ""))
-        # 新手引導規則：只要目前沒有持股，就顯示歡迎／下一步引導。
-        # 不依賴「第一次登入」旗標，因此新註冊帳號與既有但尚未新增持股的帳號都能看見。
-        body = r"""<section class="sb-quest" data-empty-home-version="v14-quest" aria-labelledby="sb-quest-title">
-  <div class="sb-quest-hero">
-    <p class="sb-quest-kicker">新手任務</p>
-    <h2 id="sb-quest-title">歡迎來到台股 BOT，<br>完成這 5 步就上手了</h2>
-    <div class="sb-quest-meter" aria-hidden="true"><i data-sb-quest-bar></i></div>
-    <p class="sb-quest-count"><b data-sb-quest-done>0</b> / 5 已完成</p>
-  </div>
-  <ol class="sb-quest-list">
-    <li data-sb-task="tour"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>看一遍新手導覽</b><small>14 步認識今日、持股、主動 ETF、選股在哪裡。</small></span><a class="sb-quest-go" href="/web/portfolio?tour=1" data-sb-tour-start="1">開始</a></li>
-    <li data-sb-task="position"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>新增第一筆持股</b><small>輸入股票、股數和成本，損益與配置就會自動整理。</small></span><a class="sb-quest-go is-main" href="/web/positions" data-app-nav="1">新增</a></li>
-    <li data-sb-task="screener"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>逛一次選股工作台</b><small>看看黑馬股、籌碼與技術條件，點任一檔看理由。</small></span><a class="sb-quest-go" href="/web/workbench" data-app-nav="1">前往</a></li>
-    <li data-sb-task="etf"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>看主動 ETF 雷達</b><small>經理人今天加碼、減碼了哪些股票，比例條一眼看出來。</small></span><a class="sb-quest-go" href="/web/active-etf" data-app-nav="1">前往</a></li>
-    <li data-sb-task="install"><span class="sb-quest-dot" aria-hidden="true"></span><span class="sb-quest-copy"><b>加到手機主畫面</b><small>像 App 一樣一點就開，不用到 App Store 下載。</small></span><a class="sb-quest-go" href="/web/install">教我</a></li>
-  </ol>
-  <p class="sb-quest-foot">還沒有持股也沒關係，可以先逛逛工具。資料只保存在你自己的帳號。</p>
-</section>"""
-        if trend_html_empty:
-            body += f"""
-<div class="section-head"><h2>組合走勢</h2>
-  <span class="section-note">相對起始日漲跌幅</span></div>
-<div class="portfolio-trend-frame">{trend_html_empty}</div>"""
-        _home_cp("RENDER_READY", body_bytes=len(body.encode("utf-8", errors="ignore")))
-        return respond_page("今日", body, "portfolio")
 
     if request.method == "GET" and wants_fragment() and request.args.get("refresh") != "1":
         _home_fragment_cache_key = (
@@ -49348,7 +49340,7 @@ def web_portfolio(uid):
                          for p in positions)),
             str(request.args.get("trend_period") or "3m"),
             str(request.args.get("trend_benchmark") or "1"),
-             "empty-home-quest-v14-firstload-performance-v1")
+             "newbie-card-v1-firstload-performance-v1")
         # 首頁已載入完整摘要；短時間內切回先用既有內容，避免重新抓六份共享資料。
         _home_cache_ttl = 600.0 if _is_taiwan_intraday_window() else 900.0
         _cached_home_body = _web_fragment_cache_get(
@@ -49826,7 +49818,8 @@ def web_portfolio(uid):
                                           rank_status=page_rank_status,
                                           daily_pretrade_exposure=daily_pretrade_exposure,
                                           realized_by_code=realized_by_code,
-                                          intraday_payload=homepage_intraday_payload)
+                                          intraday_payload=homepage_intraday_payload,
+                                          empty=not positions)
     except Exception as exc:
         # 首頁上半部渲染失敗時，不要讓整頁回 500。
         # 整頁 500 的話畫面只會顯示「頁面暫時無法切換」，
