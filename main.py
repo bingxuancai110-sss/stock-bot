@@ -59792,7 +59792,7 @@ def _refresh_company_events(extra_events=None):
     return _push_holding_events(added)
 
 
-def apply_official_exright(user_id, code, ex_date, ratio):
+def apply_official_exright(user_id, code, ex_date, ratio, label="除權", desc=None, allow_reverse=False):
     """依官方除權公告調整一位使用者的一檔持股；同一除權日只做一次，整段在同一個交易裡。
 
     回傳 (before, after)；沒做任何事回 None。已手動套用過（近 20 天有除權調整紀錄）、
@@ -59823,7 +59823,7 @@ def apply_official_exright(user_id, code, ex_date, ratio):
         cur.execute("""SELECT id, shares, cost, bought_on FROM positions
                        WHERE user_id=%s AND code=%s AND COALESCE(shares,0) > 0 ORDER BY id FOR UPDATE""",
                     (user_id, code))
-        plan, before, after = exright_auto.plan_lots(cur.fetchall(), exday, rate)
+        plan, before, after = exright_auto.plan_lots(cur.fetchall(), exday, rate, allow_reverse=allow_reverse)
         if not plan:
             conn.rollback(); cur.close()
             return None
@@ -59831,12 +59831,12 @@ def apply_official_exright(user_id, code, ex_date, ratio):
             cur.execute("UPDATE positions SET shares=%s, cost=%s, "
                         "note = COALESCE(note || ' / ', '') || %s WHERE id=%s",
                         (new_shares, new_cost,
-                         f"除權自動調整 {shares}股@{cost:.2f}→{new_shares}股@{new_cost:.2f}", lot_id))
+                         f"{label}自動調整 {shares}股@{cost:.2f}→{new_shares}股@{new_cost:.2f}", lot_id))
         cur.execute("""INSERT INTO position_change_logs
                          (user_id, code, action, shares_delta, trade_price, trade_date, note, source)
                        VALUES (%s, %s, 'add', %s, NULL, %s, %s, 'exright')""",
                     (user_id, code, after - before, exday,
-                     f"除權自動調整（官方公告）：1 股變 {rate:.4f} 股（{before:,} → {after:,} 股，畸零股捨去，總成本不變）"))
+                     f"{label}自動調整（官方公告）：{desc or '1 股變 %.4f 股' % rate}（{before:,} → {after:,} 股，畸零股捨去，總成本不變）"))
         cur.execute("INSERT INTO exright_auto_applied (user_id, code, ex_date, ratio) VALUES (%s,%s,%s,%s) "
                     "ON CONFLICT DO NOTHING", (user_id, code, exday, round(rate, 4)))
         conn.commit()
@@ -59914,6 +59914,56 @@ def _run_official_exrights(schedule=None):
     return applied
 
 
+def _run_official_splits(events=None):
+    """官方「ETF 分割／反分割」「變更面額」預告：恢復買賣日到了，幫之前買進的持股自動調股數並通知本人。"""
+    import split_auto
+    now = taiwan_now()
+    today = now.date()
+    snap = _load_shared_data_snapshot(split_auto.STORE_KEY)
+    store = (snap or {}).get("payload") if isinstance(snap, dict) else None
+    store = store if isinstance(store, dict) else {}
+    if events is None:
+        events = split_auto.fetch_upcoming(requests)
+    store, changed = split_auto.remember(store, events, now.isoformat(timespec="minutes"))
+    pruned = split_auto.prune(store, today)
+    if changed or len(pruned.get("events", {})) != len(store.get("events", {})):
+        _save_shared_data_snapshot(split_auto.STORE_KEY, pruned, data_date=today,
+                                   source_meta={"source": "TWSE 分割／變更面額預告表"})
+    applied = []
+    for ev in split_auto.due(pruned, today):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT DISTINCT user_id FROM positions WHERE code=%s AND shares > 0", (ev["code"],))
+            users = [str(r[0]) for r in cur.fetchall()]
+            conn.rollback()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+        for user in users:
+            try:
+                result = apply_official_exright(user, ev["code"], ev["ex_date"], ev["ratio"],
+                                                label=ev.get("kind") or "分割",
+                                                desc=split_auto.ratio_text(float(ev["ratio"])),
+                                                allow_reverse=True)
+            except Exception as exc:
+                print("⚠️ 分割自動調整失敗 %s：%s" % (ev["code"], type(exc).__name__), flush=True)
+                continue
+            if not result:
+                continue
+            applied.append((user, ev, result))
+            print("✅ %s自動調整 %s %s→%s 股" % (ev.get("kind"), ev["code"], result[0], result[1]), flush=True)
+            try:
+                if _web_push_subscriptions(user) and _web_push_event_prefs(user).get("evExdiv", True):
+                    title, body = split_auto.push_text(ev, *result)
+                    send_web_push(user, title, body, "/web/positions", tag="split-%s-%s" % (ev["code"], ev["ex_date"]))
+            except Exception as exc:
+                print("⚠️ 分割調整推播失敗：%s" % type(exc).__name__, flush=True)
+    if applied:
+        clear_leaderboard_cache(refresh=False)
+    return applied
+
+
 def _queue_company_events(now):
     if not (7 <= now.hour < 23) or _COMPANY_EVENTS_JOB["running"]:
         return
@@ -59930,6 +59980,10 @@ def _queue_company_events(now):
             _run_official_exrights()
         except Exception as exc:
             print("⚠️ 除權自動調整檢查失敗：%s" % type(exc).__name__, flush=True)
+        try:
+            _run_official_splits()
+        except Exception as exc:
+            print("⚠️ 分割自動調整檢查失敗：%s" % type(exc).__name__, flush=True)
         finally:
             _COMPANY_EVENTS_JOB["running"] = False
 
