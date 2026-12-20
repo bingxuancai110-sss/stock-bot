@@ -52,3 +52,29 @@
   border:1px solid var(--push-line);background:transparent;color:var(--push-ink);font-weight:700;font-size:13px}
 .push-card[data-state="on"]:not([data-open="1"]){padding-block:12px}
 .push-group-title{margin:16px 0 2px;color:var(--push-muted,#7b8795);font-size:12px;font-weight:800;letter-spacing:.02em}
+
+/* 設定頁「通知」區：每列下方標「現在會送到哪裡」。 */
+.push-card[data-always-open="1"]{max-width:none;margin:0}
+.push-rule{margin:12px 0 0;font-size:12px;line-height:1.7;color:var(--push-soft)}
+.push-ch{display:inline-flex;align-self:flex-start;align-items:center;margin-top:4px;padding:2px 8px;border-radius:999px;
+  font-style:normal;font-size:11px;font-weight:700;line-height:1.5;color:var(--push-soft);background:rgba(120,130,145,.12)}
+.push-ch:empty{display:none}
+.push-ch[data-kind="app"]{color:#1C5A86;background:rgba(28,90,134,.12)}
+.push-ch[data-kind="line"]{color:#078A3F;background:rgba(6,199,85,.14)}
+.push-ch[data-kind="app"]::before{content:"📱 "}
+.push-ch[data-kind="line"]::before{content:"💬 "}
+.push-ch.is-both{color:var(--push-soft)}
+.push-row.push-fixed{cursor:default}
+.push-row.push-fixed b::after{content:"固定"!important;color:var(--push-soft)!important;background:rgba(120,130,145,.14)!important}
+.push-hours{display:flex;gap:12px;padding:4px 0 12px;border-bottom:1px solid var(--push-line);font-size:13px;color:var(--push-soft)}
+.push-hours label{display:flex;align-items:center;gap:6px}
+.push-hours select{min-height:36px;padding:0 10px;border:1px solid var(--push-line);border-radius:10px;background:transparent;color:var(--push-ink);font-size:15px}
+
+/* 通知台上方的入口：點進設定頁「通知」區。 */
+.push-entry{display:flex;align-items:center;gap:12px;max-width:760px;margin:0 auto 14px;padding:12px 16px;border:1px solid var(--rule,#D9E3EC);
+  border-radius:16px;background:var(--card,#fff);color:var(--ink,#172B40);text-decoration:none}
+.push-entry-bell{flex:none;width:36px;height:36px;border-radius:11px;display:grid;place-items:center;color:#fff;background:var(--brass,#315E9B)}
+.push-entry-text{display:flex;flex-direction:column;min-width:0;flex:1}
+.push-entry-text b{font-size:15px;font-weight:800}
+.push-entry-text small{font-size:12px;color:var(--ink-soft,#52697E)}
+.push-entry-go{font-size:22px;color:var(--ink-soft,#52697E)}

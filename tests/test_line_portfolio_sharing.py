@@ -39,7 +39,10 @@ def functions(selected_tree):
     nodes = selected_tree.body
     for node in nodes:
         node.decorator_list = []
-    return compile(ast.Module(body=nodes, type_ignores=[]), "main.py", "exec")
+    # handle_message 現在會先看「綁定 LINE」指令、再把 LINE 換算成帳號；這裡的測試不涉及綁定，用直通版。
+    stubs = ast.parse("_handle_line_link_text = lambda event, uid, text: False\n"
+                      "_account_for_line = lambda uid: uid\n").body
+    return compile(ast.Module(body=stubs + nodes, type_ignores=[]), "main.py", "exec")
 
 
 @pytest.mark.parametrize("command", ["秉軒持股", "秉軒的持股", "高雄許光漢的持股", "秉軒操作日報"])

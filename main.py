@@ -2684,6 +2684,9 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_user_auth_identities_user
             ON user_auth_identities (user_id)
         ''')
+        # Google 等非 LINE 建立的帳號可以綁一個 LINE 收通知／在 LINE 查詢；只存對照，不搬資料。
+        import line_link as _line_link_tables
+        _line_link_tables.ensure_tables(cursor)
         # OAuth state 一次性使用且短效，支援登入與「已登入 LINE 帳號綁定 Google」兩種流程。
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS oauth_login_states (
@@ -3348,8 +3351,11 @@ def add_user_to_db(user_id):
     """
     uid = str(user_id).strip()
     name = None
+    chat_id = _line_chat_id(uid)
     try:
-        name = line_bot_api.get_profile(uid).display_name
+        # 綁了 LINE 的 Google 帳號不覆蓋原本的名稱（Email），只有 LINE 建立的帳號抓 LINE 名稱。
+        if chat_id == uid:
+            name = line_bot_api.get_profile(uid).display_name
     except Exception as e:
         print(f"⚠️ 取得使用者名稱失敗 {uid}: {e}")
 
@@ -3408,10 +3414,14 @@ def _push_line_with_retry(user_id, message, max_attempts=3, reply=False):
                 return None
         except Exception as exc:
             print(f"⚠️ App 推播轉送失敗：{type(exc).__name__}", flush=True)
+    # 帳號 ID 不一定是 LINE userId：Google 帳號要綁了 LINE 才送得到，沒綁就不送。
+    chat_id = _line_chat_id(user_id)
+    if not chat_id:
+        return None
     last_exc = None
     for attempt in range(1, max_attempts + 1):
         try:
-            return line_bot_api.push_message(str(user_id), message)
+            return line_bot_api.push_message(chat_id, message)
         except Exception as exc:
             last_exc = exc
             status = getattr(exc, "status_code", None)
@@ -3426,6 +3436,65 @@ def _push_line_with_retry(user_id, message, max_attempts=3, reply=False):
             time.sleep(delay)
     if last_exc:
         raise last_exc
+
+
+# ── 帳號 ↔ LINE 對照 ──
+import line_link as _line_link
+
+_LINE_MAP_CACHE_SECONDS = 30
+_LINE_MAP_CACHE = {}
+_LINE_MAP_LOCK = threading.Lock()
+_LINE_LINK_FAILS = _line_link.FailureGate()
+
+
+def _line_map_forget():
+    with _LINE_MAP_LOCK:
+        _LINE_MAP_CACHE.clear()
+
+
+def _line_map_lookup(kind, key, fetch):
+    now = time.monotonic()
+    with _LINE_MAP_LOCK:
+        hit = _LINE_MAP_CACHE.get((kind, key))
+        if hit and now - hit[0] < _LINE_MAP_CACHE_SECONDS:
+            return hit[1]
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        value = fetch(cur)
+        conn.rollback()
+        cur.close()
+    finally:
+        release_db_connection(conn)
+    with _LINE_MAP_LOCK:
+        _LINE_MAP_CACHE[(kind, key)] = (now, value)
+    return value
+
+
+def _line_chat_id(user_id):
+    """帳號要送 LINE 時的對象：LINE 建立的帳號就是自己，其他帳號看有沒有綁 LINE。"""
+    uid = str(user_id or "").strip()
+    if not uid or _line_link.is_line_native(uid):
+        return uid or None
+    try:
+        row = _line_map_lookup("account", uid, lambda cur: _line_link.link_for_account(cur, uid))
+        return str(row[0]) if row else None
+    except Exception as exc:
+        print(f"⚠️ 讀取 LINE 綁定失敗：{type(exc).__name__}", flush=True)
+        return None
+
+
+def _account_for_line(line_user_id):
+    """LINE 對話代表的帳號：綁到 Google 帳號時就是那個帳號，否則就是 LINE 自己。"""
+    line_uid = str(line_user_id or "").strip()
+    if not line_uid:
+        return line_uid
+    try:
+        account = _line_map_lookup("line", line_uid, lambda cur: _line_link.account_for_line(cur, line_uid))
+        return account or line_uid
+    except Exception as exc:
+        print(f"⚠️ 讀取 LINE 綁定失敗：{type(exc).__name__}", flush=True)
+        return line_uid
 
 
 # ── 主畫面 App 推播（Web Push）──
@@ -21778,7 +21847,7 @@ def _taiex_reduction_service():
         enabled=store.feature_enabled,
         official_history=lambda: official_history(taiwan_today(), store.load, store.save, requests.get),
         send=lambda uid, text, key: push_reduction_text(
-            os.environ.get("LINE_CHANNEL_ACCESS_TOKEN") or "", uid, text, key,
+            os.environ.get("LINE_CHANNEL_ACCESS_TOKEN") or "", _line_chat_id(uid) or uid, text, key,
             post=requests.post))
 
 
@@ -24256,7 +24325,7 @@ def start_loading_animation(user_id, seconds=60, max_attempts=3, timeout=(2.0, 5
     LINE 官方允許 5~60 秒，且重複呼叫會延長目前 Loading 的剩餘時間。
     """
     token = (os.environ.get("LINE_CHANNEL_ACCESS_TOKEN") or "").strip()
-    chat_id = str(user_id or "").strip()
+    chat_id = _line_chat_id(user_id) or ""
     if not token:
         print("❌ LINE Loading 無法啟動：LINE_CHANNEL_ACCESS_TOKEN 未設定")
         return False
@@ -31773,7 +31842,39 @@ def web_push_config(uid):
                        "daily": daily, "anomaly": anomaly, **_web_push_event_prefs(uid),
                        "quiet": bool(quiet_on), "quietStart": int(quiet_start), "quietEnd": int(quiet_end),
                        "canChooseLine": admin,
-                       "lineToo": _web_push_line_too(uid) if admin else False})
+                       "lineToo": _web_push_line_too(uid) if admin else False,
+                       **_notify_channel_state(uid)})
+
+
+def _notify_channel_state(uid):
+    """設定頁「通知」區要標每種提醒走 App 還是 LINE：LINE 有沒有連上、LINE 端的開關。"""
+    state = {"lineLinked": bool(_line_chat_id(uid)), "lineNative": _line_link.is_line_native(uid),
+             "lineDaily": False, "lineRequested": False, "lineAnomaly": False,
+             "taiexApproved": False, "taiex": False}
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT COALESCE(notify,FALSE), COALESCE(requested,FALSE), COALESCE(anomaly_notify,FALSE) "
+                    "FROM users WHERE user_id = %s", (str(uid),))
+        row = cur.fetchone()
+        if row:
+            state.update(lineDaily=bool(row[0]), lineRequested=bool(row[1]), lineAnomaly=bool(row[2]))
+        conn.rollback()
+        try:
+            cur.execute("SELECT enabled, approved FROM taiex_reduction_subscriptions WHERE user_id = %s", (str(uid),))
+            row = cur.fetchone()
+            if row and row[1]:
+                state.update(taiexApproved=True, taiex=bool(row[0]))
+        except Exception:
+            pass  # 還沒建過月線提醒的表＝沒有權限
+        conn.rollback()
+        cur.close()
+    except Exception as exc:
+        conn.rollback()
+        print(f"⚠️ 讀取通知管道失敗：{type(exc).__name__}", flush=True)
+    finally:
+        release_db_connection(conn)
+    return state
 
 
 _EV_PUSH_COLUMNS = {"evExdiv": "ev_exdiv", "evMaterial": "ev_material",
@@ -31914,6 +32015,37 @@ def web_push_prefs(uid):
         _web_push_forget(uid)
     if "quiet" in data:
         set_push_flags(uid, quiet_hours_enabled=bool(data["quiet"]))
+    hours = {}
+    for key, field in (("quietStart", "quiet_start"), ("quietEnd", "quiet_end")):
+        if key in data:
+            try:
+                value = int(data[key])
+            except (TypeError, ValueError):
+                abort(400)
+            if not 0 <= value <= 23:
+                abort(400)
+            hours[field] = value
+    if hours:
+        set_push_flags(uid, **hours)
+    # 關掉就是真的不收：LINE 那一半（每日推播、異常提醒）一起關。打開只開 App 那一半，
+    # LINE 每日推播仍是管理員開通制（LINE 每月額度有限）。
+    if data.get("daily") is False:
+        set_push_flags(uid, notify=False, requested=False)
+    if data.get("anomaly") is False:
+        set_push_flags(uid, anomaly_notify=False)
+    if "taiex" in data:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("UPDATE taiex_reduction_subscriptions SET enabled=%s, updated_at=NOW() "
+                        "WHERE user_id=%s AND approved=TRUE", (bool(data["taiex"]), uid))
+            conn.commit()
+            cur.close()
+        except Exception:
+            conn.rollback()
+            return _push_json({"ok": False}, 500)
+        finally:
+            release_db_connection(conn)
     return _push_json({"ok": True})
 
 
@@ -32019,7 +32151,8 @@ def auth_line_callback():
         print(f"LINE OAuth callback failed: {type(exc).__name__}")
         return render_page("LINE 登入暫時失敗", '<div class="msg">連線 LINE 驗證服務失敗，請稍後再試。</div>'), 503
     # 此應用既有帳號以 LINE userId 作為 user_id；沿用原 ID，避免建立另一份持股資料。
-    token = create_web_token(line_user_id)
+    # 這個 LINE 綁到 Google 帳號時，登入的是那個帳號。
+    token = create_web_token(_account_for_line(line_user_id))
     if not token:
         return render_page("LINE 登入暫時失敗", '<div class="msg">無法建立登入工作階段，請稍後再試。</div>'), 503
     resp = make_response(redirect("/web/portfolio"))
@@ -33819,8 +33952,18 @@ def web_home(uid):
     return redirect("/web/portfolio")
 
 
-PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=7">
-<section class="push-card" id="push-settings-card" data-state="loading" aria-live="polite">
+# 通知台上方只留一個入口：所有通知開關、走 App 或 LINE、靜音都集中在「設定 › 通知」。
+NOTIFY_SETTINGS_ENTRY_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=8">
+<a class="push-entry" href="/web/settings#notify" data-app-nav="1">
+  <span class="push-entry-bell" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3a6 6 0 0 0-6 6v3.4L4.3 15.3A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.7L18 12.4V9a6 6 0 0 0-6-6Zm0 19a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22Z" fill="currentColor"/></svg></span>
+  <span class="push-entry-text"><b>通知設定</b><small>手機通知、每種提醒走 App 或 LINE、靜音時段</small></span>
+  <span class="push-entry-go" aria-hidden="true">›</span>
+</a>
+"""
+
+
+PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=8">
+<section class="push-card" id="push-settings-card" data-state="loading" data-always-open="1" aria-live="polite">
   <div class="push-hero">
     <div class="push-bell" aria-hidden="true">
       <svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 3a6 6 0 0 0-6 6v3.4L4.3 15.3A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.7L18 12.4V9a6 6 0 0 0-6-6Zm0 19a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22Z" fill="currentColor"/></svg>
@@ -33834,7 +33977,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 
   <ul class="push-benefits" data-push-benefits hidden>
     <li><b>盤前簡報</b>每天開盤前整理好自選股與大盤</li>
-    <li><b>持股異常</b>盤中急漲急跌、爆量第一時間通知</li>
+    <li><b>持股異常</b>收盤後急漲急跌、爆量一次通知</li>
     <li><b>不用 LINE</b>像一般 App 一樣直接跳出來</li>
   </ul>
   <button type="button" class="push-primary" data-push-enable hidden>開啟手機通知</button>
@@ -33846,30 +33989,38 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
   </ol>
 
   <div class="push-settings" data-push-extra hidden>
-    <label class="push-row"><span><b>每日盤前簡報與新聞</b><small>交易日早上一則</small></span>
+    <p class="push-rule">開了 App 通知，下面的提醒都改走 App，不占 LINE 每月額度；沒開才走 LINE。每一列下方標的是「現在會送到哪裡」。</p>
+    <div class="push-group-title">每天</div>
+    <label class="push-row"><span><b>每日盤前簡報與新聞</b><small>交易日早上一則</small><em class="push-ch" data-push-chip="daily"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="daily"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>持股盤中異常</b><small>急漲急跌、爆量；同一檔有冷卻時間</small></span>
+    <label class="push-row"><span><b>盤後持股異常</b><small>收盤後一則，急漲急跌、爆量</small><em class="push-ch" data-push-chip="anomaly"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="anomaly"><i class="push-switch" aria-hidden="true"></i></label>
+    <div class="push-row push-fixed"><span><b>排行榜結算</b><small>有參加排行榜時，月榜、賽季結算各一則</small><em class="push-ch" data-push-chip="leaderboard"></em></span></div>
+    <label class="push-row" data-push-taiex-row hidden><span><b>月線減碼提醒</b><small>管理員已開通你的權限</small><em class="push-ch" data-push-chip="taiex"></em></span>
+      <input type="checkbox" class="push-switch-input" data-push-pref="taiex"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-group-title">持股事件（持股或自選股）</div>
-    <label class="push-row"><span><b>快除權息</b><small>除權息前一天提醒</small></span>
+    <label class="push-row"><span><b>快除權息</b><small>除權息前一天提醒</small><em class="push-ch" data-push-chip="evExdiv"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evExdiv"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>重大訊息</b><small>公司發布重大訊息、庫藏股</small></span>
+    <label class="push-row"><span><b>重大訊息</b><small>公司發布重大訊息、庫藏股</small><em class="push-ch" data-push-chip="evMaterial"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evMaterial"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>法說會</b><small>公布要開法說會時</small></span>
+    <label class="push-row"><span><b>法說會</b><small>公布要開法說會時</small><em class="push-ch" data-push-chip="evConference"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evConference"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>董監申報賣股</b><small>董監事、大股東申報轉讓持股</small></span>
+    <label class="push-row"><span><b>董監申報賣股</b><small>董監事、大股東申報轉讓持股</small><em class="push-ch" data-push-chip="evInsider"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evInsider"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>夜間靜音</b><small data-push-quiet-text>23:00–07:00 不打擾</small></span>
+    <div class="push-row push-fixed"><span><b>配股／分割自動調股數</b><small>股數有變動一定通知，不能關</small><em class="push-ch" data-push-chip="exright"></em></span></div>
+    <div class="push-group-title">不打擾</div>
+    <label class="push-row"><span><b>靜音時段</b><small data-push-quiet-text>23:00–07:00 不打擾</small><em class="push-ch is-both">LINE 和 App 都不發</em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="quiet"><i class="push-switch" aria-hidden="true"></i></label>
+    <div class="push-hours"><label>從 <select data-push-hour="quietStart" aria-label="靜音開始"><option value="0">00:00</option><option value="1">01:00</option><option value="2">02:00</option><option value="3">03:00</option><option value="4">04:00</option><option value="5">05:00</option><option value="6">06:00</option><option value="7">07:00</option><option value="8">08:00</option><option value="9">09:00</option><option value="10">10:00</option><option value="11">11:00</option><option value="12">12:00</option><option value="13">13:00</option><option value="14">14:00</option><option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20">20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="23">23:00</option></select></label><label>到 <select data-push-hour="quietEnd" aria-label="靜音結束"><option value="0">00:00</option><option value="1">01:00</option><option value="2">02:00</option><option value="3">03:00</option><option value="4">04:00</option><option value="5">05:00</option><option value="6">06:00</option><option value="7">07:00</option><option value="8">08:00</option><option value="9">09:00</option><option value="10">10:00</option><option value="11">11:00</option><option value="12">12:00</option><option value="13">13:00</option><option value="14">14:00</option><option value="15">15:00</option><option value="16">16:00</option><option value="17">17:00</option><option value="18">18:00</option><option value="19">19:00</option><option value="20">20:00</option><option value="21">21:00</option><option value="22">22:00</option><option value="23">23:00</option></select></label></div>
     <label class="push-row" data-push-line-row hidden><span><b>管理員：LINE 也同時發送</b><small>關掉可省 LINE 每月額度</small></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="lineToo"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-foot">
-      <button type="button" class="push-secondary" data-push-test>送一則測試通知</button>
+      <button type="button" class="push-secondary" data-push-test>送一則 App 測試通知</button>
       <button type="button" class="push-link" data-push-disable>關閉這台裝置的通知</button>
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=6" defer></script>
+<script src="/static/push-settings.js?v=8" defer></script>
 """
 
 
@@ -33973,7 +34124,7 @@ def web_notifications(uid):
             print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
     center_html = render_center(category, feeds, unavailable, page, allowed=allowed,
                                 us_close=us_close, short_term_enabled=SHORT_TERM_SCAN_ENABLED)
-    response = make_response(respond_page("通知台", PUSH_SETTINGS_CARD_HTML + center_html, "portfolio"))
+    response = make_response(respond_page("通知台", NOTIFY_SETTINGS_ENTRY_HTML + center_html, "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -42136,6 +42287,174 @@ def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, s
     <small>底色標示單項較高值，本益比和股價淨值比標示較低值。缺資料以「—」表示，不參與比較。</small></details>""")
 
 
+# ── 設定頁：綁定／解除 LINE ──
+_LINE_BOT_BASIC_ID = {"value": None, "at": 0.0}
+
+
+def _line_bot_basic_id():
+    """官方帳號的 @ID，用來做「打開 LINE 並帶入綁定碼」的連結；查不到就只給複製按鈕。"""
+    configured = (os.environ.get("LINE_BOT_BASIC_ID") or "").strip()
+    if configured:
+        return configured
+    cache = _LINE_BOT_BASIC_ID
+    if cache["value"] is not None and time.time() - cache["at"] < 6 * 3600:
+        return cache["value"]
+    value = ""
+    try:
+        value = str(getattr(line_bot_api.get_bot_info(), "basic_id", "") or "")
+    except Exception as exc:
+        print(f"⚠️ 讀取 LINE 官方帳號 ID 失敗：{type(exc).__name__}", flush=True)
+    cache.update(value=value, at=time.time())
+    return value
+
+
+def _settings_line_row_html(uid):
+    """設定頁「帳號」區的 LINE 列：LINE 建立的帳號、已綁定、尚未綁定三種。"""
+    if _line_link.is_line_native(uid):
+        return ('<div class="settings-line-row is-on"><span class="settings-line-ico">L</span>'
+                '<span class="settings-line-text"><b>LINE 已連 ✓</b><small>這個帳號就是從 LINE 建立的，提醒和查詢都會在 LINE 對話裡。</small></span></div>')
+    link = None
+    try:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            link = _line_link.link_for_account(cur, uid)
+            conn.rollback()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+    except Exception as exc:
+        print(f"⚠️ 讀取 LINE 綁定失敗：{type(exc).__name__}", flush=True)
+    if link:
+        name = html.escape(str(link[1] or "LINE"))
+        when = as_taiwan_datetime(link[2])
+        since = f" · {when:%Y/%m/%d} 綁定" if when else ""
+        return (f'<div class="settings-line-row is-on"><span class="settings-line-ico">L</span>'
+                f'<span class="settings-line-text"><b>LINE 已綁定 ✓</b><small>{name}{since}</small></span>'
+                f'<form method="post" action="/web/settings#account" class="settings-line-form">{csrf_hidden_input()}'
+                '<input type="hidden" name="action" value="unlink_line">'
+                '<button type="submit" class="settings-line-btn is-quiet">解除綁定</button></form></div>'
+                '<p class="settings-muted" style="margin-top:8px">解除只會拿掉「這個 LINE 對應這個帳號」，持股、紀錄、自選股全部保留，之後可以再綁。LINE 打「解除綁定」也可以。</p>')
+    return ('<div class="settings-line-row"><span class="settings-line-ico">L</span>'
+            '<span class="settings-line-text"><b>LINE 尚未綁定</b><small>收不到 LINE 通知，也不能在 LINE 查自己的自選股。</small></span>'
+            '<a class="settings-line-btn" href="/web/settings/line-link">綁定</a></div>')
+
+
+def _web_unlink_line(uid):
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        gone = _line_link.unlink_account(cur, uid)
+        conn.commit()
+        cur.close()
+    except Exception as exc:
+        conn.rollback()
+        print(f"❌ 解除 LINE 綁定失敗：{type(exc).__name__}", flush=True)
+        return "解除綁定沒有成功，請稍後再試。"
+    finally:
+        release_db_connection(conn)
+    _line_map_forget()
+    return "已解除 LINE 綁定；帳號資料都還在。" if gone else "這個帳號目前沒有綁定 LINE。"
+
+
+@app.route("/web/settings/line-link")
+@web_login_required
+def web_settings_line_link(uid):
+    """顯示 6 位數綁定碼（10 分鐘、一次性）。已有沒過期的碼就沿用，不會一進頁就作廢。"""
+    if _line_link.is_line_native(uid):
+        return respond_page("綁定 LINE", '<div class="msg">這個帳號本來就是用 LINE 建立的，不需要綁定。</div>'
+                            '<p><a href="/web/settings#account">← 回設定</a></p>', "settings")
+    now = taiwan_now()
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        if _line_link.link_for_account(cur, uid):
+            conn.rollback()
+            cur.close()
+            return redirect("/web/settings#account")
+        row = _line_link.active_code(cur, uid, now)
+        if row and request.args.get("new") != "1":
+            code, expires = str(row[0]), row[1]
+        else:
+            code, expires = _line_link.create_code(cur, uid, now)
+        conn.commit()
+        cur.close()
+    except Exception as exc:
+        conn.rollback()
+        print(f"❌ 產生 LINE 綁定碼失敗：{type(exc).__name__}", flush=True)
+        return respond_page("綁定 LINE", '<div class="msg">綁定碼暫時產生失敗，請稍後再試。</div>', "settings")
+    finally:
+        release_db_connection(conn)
+    seconds = max(0, int((expires - now).total_seconds()))
+    message = f"綁定 {code}"
+    basic_id = _line_bot_basic_id()
+    open_line = (f'<a class="ll-btn ll-line" href="https://line.me/R/oaMessage/{quote(basic_id)}/?{quote(message)}">打開 LINE 送出綁定碼</a>'
+                 '<p class="ll-muted ll-center">會自動帶入「' + html.escape(message) + '」，按送出即可</p>') if basic_id else (
+                 '<p class="ll-muted ll-center">到台股 BOT 的 LINE 對話，送出「' + html.escape(message) + '」</p>')
+    digits = "".join(f"<span>{d}</span>" for d in code)
+    body = f'''<style>
+.ll-wrap{{max-width:440px;margin:0 auto}}
+.ll-card{{margin:12px 0;padding:22px 20px;border:1px solid var(--rule,#e3e9ef);border-radius:20px;background:var(--paper,#fff);color:var(--ink,#0e2235)}}
+.ll-card h2{{margin:0;font-size:19px;font-weight:800}}
+.ll-muted{{margin:6px 0 0;font-size:12px;line-height:1.7;color:var(--ink-soft,#8b9bab)}}
+.ll-center{{text-align:center}}
+.ll-code{{display:flex;gap:8px;justify-content:center;margin:18px 0 8px}}
+.ll-code span{{width:44px;height:56px;border-radius:12px;background:var(--soft,#f3f6f9);display:grid;place-items:center;font:700 26px/1 Inter,-apple-system,sans-serif;font-variant-numeric:tabular-nums}}
+.ll-btn{{display:block;margin-top:14px;padding:13px;border-radius:12px;text-align:center;font-weight:800;font-size:15px;text-decoration:none;border:0;width:100%;cursor:pointer}}
+#app-page-content a.ll-line,a.ll-line{{background:#06C755;color:#fff}}
+.ll-copy{{background:var(--soft,#f3f6f9);color:var(--ink,#0e2235)}}
+.ll-note b{{display:block;font-size:13px}}
+</style>
+<div class="ll-wrap">
+  <section class="ll-card">
+    <h2>把 LINE 連到這個帳號</h2>
+    <p class="ll-muted">綁定後，沒開 App 通知的提醒會送到 LINE，也能在 LINE 查這個帳號的自選股。持股與紀錄不會搬動或合併。</p>
+    <div class="ll-code" aria-label="綁定碼 {code}">{digits}</div>
+    <p class="ll-muted ll-center" data-ll-status>綁定碼 · 剩 <b data-ll-left>{seconds // 60}:{seconds % 60:02d}</b> · 只能用一次</p>
+    {open_line}
+    <button type="button" class="ll-btn ll-copy" data-ll-copy="{html.escape(message, quote=True)}">複製「{html.escape(message)}」</button>
+    <a class="ll-btn ll-copy" href="/web/settings/line-link?new=1">重新產生一組</a>
+  </section>
+  <section class="ll-card ll-note">
+    <b>這個 LINE 已經有自己的持股？</b>
+    <p class="ll-muted">會被拒絕，避免兩份資料混在一起。請在 LINE 輸入「網頁」登入那個帳號，再到設定按「綁定 Google 到目前帳號」。</p>
+  </section>
+  <p class="ll-muted ll-center"><a href="/web/settings#account">← 回設定</a></p>
+</div>
+<script>
+(function () {{
+  var left = {seconds}, out = document.querySelector('[data-ll-left]');
+  var status = document.querySelector('[data-ll-status]');
+  var copy = document.querySelector('[data-ll-copy]');
+  if (copy) copy.addEventListener('click', function () {{
+    var text = copy.getAttribute('data-ll-copy');
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {{
+      copy.textContent = '已複製，到 LINE 貼上送出';
+    }}).catch(function () {{ copy.textContent = text; }});
+  }});
+  var tick = setInterval(function () {{
+    left -= 1;
+    if (left <= 0) {{ clearInterval(tick); if (status) status.textContent = '綁定碼已過期，請按「重新產生一組」。'; return; }}
+    if (out) out.textContent = Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2);
+  }}, 1000);
+  // 在 LINE 按完「確認綁定」回來，這頁自己跳回設定。
+  var poll = setInterval(function () {{
+    if (left <= 0) return clearInterval(poll);
+    fetch('/web/api/line-link/status', {{credentials: 'same-origin'}}).then(function (r) {{ return r.json(); }})
+      .then(function (d) {{ if (d && d.linked) {{ clearInterval(poll); location.href = '/web/settings#account'; }} }})
+      .catch(function () {{}});
+  }}, 4000);
+}})();
+</script>'''
+    return respond_page("綁定 LINE", body, "settings")
+
+
+@app.route("/web/api/line-link/status")
+@web_login_required
+def web_api_line_link_status(uid):
+    return _push_json({"linked": bool(_line_chat_id(uid)) and not _line_link.is_line_native(uid)})
+
+
 @app.route("/web/settings", methods=["GET", "POST"])
 @web_login_required
 def web_settings(uid):
@@ -42154,6 +42473,8 @@ def web_settings(uid):
                 msg = f"風格已儲存：{WEB_UI_THEMES[selected]['label']}。"
             else:
                 msg = "配色保存結果尚未確認，請重新整理查看目前設定。"
+        elif action == "unlink_line":
+            msg = _web_unlink_line(uid)
         else:
             msg = "此頁目前沒有可儲存的欄位。"
 
@@ -42210,6 +42531,16 @@ def web_settings(uid):
 .settings-panel p{{margin:0;color:var(--ink-soft,#596257);font-size:13px;line-height:1.85}}
 .settings-panel .settings-admin-link{{display:block;margin-top:13px;padding:12px 14px;border:1px solid #d8d7cc;border-radius:8px;background:#f5f4ee;color:#334737;text-decoration:none;font-size:13px;font-weight:800;text-align:center}}
 .settings-muted{{font-size:12px!important;color:var(--ink-faint,#72766c)!important}}
+.settings-line-row{{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border:1px dashed color-mix(in srgb,#06C755 55%,transparent);border-radius:12px}}
+.settings-line-row.is-on{{border-style:solid;border-color:var(--rule,#ded8cd)}}
+.settings-line-ico{{flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-weight:800;color:#078A3F;background:rgba(6,199,85,.14)}}
+.settings-line-text{{display:flex;flex-direction:column;min-width:0;flex:1}}
+.settings-line-text b{{font-size:15px}}
+.settings-line-text small{{font-size:12px;color:var(--ink-soft,#596257);line-height:1.6}}
+.settings-line-form{{margin:0}}
+#app-page-content a.settings-line-btn,.settings-line-btn{{flex:none;display:inline-block;padding:7px 14px;border-radius:999px;border:0;background:#06C755;color:#fff;font-weight:800;font-size:13px;text-decoration:none;cursor:pointer}}
+.settings-line-btn.is-quiet{{background:var(--soft,#f1f1ec);color:var(--ink-soft,#596257)}}
+.settings-notify-panel .push-card{{border:0;box-shadow:none;padding:6px 0 0;background:transparent}}
 .settings-theme-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:14px}}
 .settings-theme-option{{display:block;cursor:pointer;min-width:0}}
 .settings-theme-option>input{{position:absolute;opacity:0;pointer-events:none}}
@@ -42249,12 +42580,13 @@ def web_settings(uid):
       <button class="settings-theme-save" type="submit">套用並儲存風格</button>
     </form>
   </section>
-  <section class="settings-panel">
+  <section class="settings-panel" id="account">
     <div class="settings-panel-kicker">帳號與跨裝置同步</div>
     <h2>帳號登入方式</h2>
     <p>登入是進入已存在的台股 BOT 帳號；綁定則是把 Google 登入方式連到目前帳號。兩者不同，請依需求選擇，系統不會自動合併帳號。</p>
     <a class="settings-account-btn is-primary" href="/auth/google?mode=login">使用 Google 登入既有帳號</a>
     <a class="settings-account-btn is-secondary" href="{html.escape(google_bind_href, quote=True)}">綁定 Google 到目前帳號</a>
+    {_settings_line_row_html(uid)}
   </section>
   <section class="settings-panel settings-logout-panel">
     <div class="settings-panel-kicker">帳號安全</div>
@@ -42262,10 +42594,10 @@ def web_settings(uid):
     <p>只會登出這個瀏覽器，不會刪除台股 BOT 帳號、持股、交易紀錄、自選股或設定。要回到原帳號時，請使用原本綁定的 Google 帳號登入。</p>
     <a class="settings-account-btn is-danger" href="/auth/logout">登出目前帳號</a>
   </section>
-  <section class="settings-panel">
-    <div class="settings-panel-kicker">LINE 通知</div>
-    <h2>推播與靜音設定</h2>
-    <p>LINE 推播可直接在 Bot 對話中管理：輸入「推播開」或「推播關」調整每日盤前推播；輸入「靜音 23 07」設定靜音時段，輸入「靜音關」即可關閉。異常提醒依你的 Bot 權限與既有設定運作。</p>
+  <section class="settings-panel settings-notify-panel" id="notify">
+    <div class="settings-panel-kicker">通知</div>
+    <h2>通知要送到哪裡</h2>
+    {PUSH_SETTINGS_CARD_HTML}
   </section>
   {admin_users_panel}
   <section class="settings-panel">
@@ -45439,7 +45771,7 @@ def web_more(uid):
     ])
     settings = group("設定", [
         row("/web/settings#appearance", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0", "外觀與帳號", "網站風格、Google 登入、LINE"),
-        row("/web/notifications#push-settings-card", "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4", "手機通知", "開關與通知種類", nav, "rose"),
+        row("/web/settings#notify", "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4", "通知設定", "走 App 或 LINE、靜音時段", nav, "rose"),
         row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"', "slate"),
     ]).replace('</div></div>', '<div data-fugle-slot></div></div></div>')
     help_rows = group("說明", [
@@ -58151,11 +58483,149 @@ def handle_taiex_admin_postback(event):
     data = str(event.postback.data or "")
     if data.startswith("tr=1&"):
         _reply_taiex_line_card(event, _taiex_admin_line_action(event, data))
+    elif data.startswith("lk="):
+        _handle_line_link_postback(event, data)
+
+
+def _line_link_reply(event, text):
+    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=text))
+
+
+def _line_link_account_summary(cur, account):
+    """確認卡上用來認出帳號的資訊：遮罩 Email、持股與自選檔數（不含金額）。"""
+    cur.execute("SELECT email FROM user_auth_identities WHERE user_id = %s AND email IS NOT NULL "
+                "ORDER BY created_at LIMIT 1", (account,))
+    row = cur.fetchone()
+    email = _line_link.mask_email(row[0] if row else "")
+    cur.execute("SELECT COUNT(DISTINCT code) FROM positions WHERE user_id = %s AND shares > 0", (account,))
+    holdings = int((cur.fetchone() or [0])[0] or 0)
+    cur.execute("SELECT COUNT(*) FROM watchlists WHERE user_id = %s", (account,))
+    watch = int((cur.fetchone() or [0])[0] or 0)
+    return email, holdings, watch
+
+
+def _line_link_confirm_card(code, email, holdings, watch):
+    who = email or "（沒有 Email 的帳號）"
+    contents = {
+        "type": "bubble", "size": "kilo",
+        "body": {"type": "box", "layout": "vertical", "spacing": "md", "paddingAll": "18px", "contents": [
+            {"type": "text", "text": "確認綁定帳號", "weight": "bold", "size": "lg", "color": "#0E2235"},
+            {"type": "text", "text": "要把這個 LINE 綁到下面這個台股 BOT 帳號嗎？綁定後提醒會送到這裡，也能在這裡查這個帳號的自選股。持股與紀錄不會搬動或合併。",
+             "wrap": True, "size": "sm", "color": "#4D6074"},
+            {"type": "box", "layout": "vertical", "backgroundColor": "#F3F6F9", "cornerRadius": "10px",
+             "paddingAll": "10px", "contents": [
+                {"type": "text", "text": "帳號", "size": "xs", "color": "#8B9BAB"},
+                {"type": "text", "text": who, "weight": "bold", "size": "md", "color": "#0E2235", "wrap": True},
+                {"type": "text", "text": f"持股 {holdings} 檔 · 自選 {watch} 檔", "size": "xs", "color": "#8B9BAB"},
+            ]},
+            {"type": "button", "style": "primary", "color": "#06C755", "height": "sm",
+             "action": {"type": "postback", "label": "確認綁定", "data": f"lk=ok&c={code}", "displayText": "確認綁定"}},
+            {"type": "button", "style": "secondary", "height": "sm",
+             "action": {"type": "postback", "label": "不是我，取消", "data": f"lk=no&c={code}", "displayText": "不是我，取消"}},
+        ]},
+    }
+    return FlexSendMessage(alt_text="確認綁定台股 BOT 帳號", contents=contents)
+
+
+def _handle_line_link_text(event, line_uid, text):
+    """LINE 端的「綁定 123456」與「解除綁定」。有處理就回傳 True。"""
+    if getattr(event.source, "type", "user") != "user":
+        return False
+    code = _line_link.parse_bind_text(text)
+    if code:
+        if _LINE_LINK_FAILS.locked(line_uid):
+            _line_link_reply(event, _line_link.MESSAGES[_line_link.LOCKED])
+            return True
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            result, account = _line_link.claim(cur, code, line_uid, taiwan_now())
+            summary = _line_link_account_summary(cur, account) if result == _line_link.OK else None
+            conn.commit()
+            cur.close()
+        except Exception as exc:
+            conn.rollback()
+            print(f"❌ LINE 綁定碼處理失敗：{type(exc).__name__}", flush=True)
+            _line_link_reply(event, "綁定暫時失敗，請稍後再試。")
+            return True
+        finally:
+            release_db_connection(conn)
+        if result == _line_link.BAD_CODE:
+            _LINE_LINK_FAILS.fail(line_uid)
+        if result != _line_link.OK:
+            _line_link_reply(event, _line_link.MESSAGES.get(result, "綁定沒有成功，請稍後再試。"))
+            return True
+        _LINE_LINK_FAILS.clear(line_uid)
+        line_bot_api.reply_message(event.reply_token, _line_link_confirm_card(code, *summary))
+        return True
+    if _line_link.is_unbind_text(text):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            account = _line_link.unlink_line(cur, line_uid)
+            conn.commit()
+            cur.close()
+        except Exception as exc:
+            conn.rollback()
+            print(f"❌ LINE 解除綁定失敗：{type(exc).__name__}", flush=True)
+            _line_link_reply(event, "解除綁定暫時失敗，請稍後再試。")
+            return True
+        finally:
+            release_db_connection(conn)
+        _line_map_forget()
+        if account:
+            _line_link_reply(event, "已解除綁定。這個 LINE 不會再收到那個帳號的提醒；帳號的持股、紀錄、自選股都還在，之後可以在 App 設定重新綁定。")
+        else:
+            _line_link_reply(event, "這個 LINE 沒有綁定其他帳號，不需要解除。")
+        return True
+    return False
+
+
+def _handle_line_link_postback(event, data):
+    line_uid = str(event.source.user_id or "")
+    params = dict(part.split("=", 1) for part in data.split("&") if "=" in part)
+    action, code = params.get("lk"), str(params.get("c") or "")
+    if not re.fullmatch(r"\d{6}", code):
+        return
+    now = taiwan_now()
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        if action == "no":
+            _line_link.cancel(cur, code, line_uid, now)
+            conn.commit()
+            cur.close()
+            _line_link_reply(event, "已取消，這組綁定碼已作廢。如果不是你本人產生的，可以忽略。")
+            return
+        name = None
+        try:
+            name = line_bot_api.get_profile(line_uid).display_name
+        except Exception:
+            name = None
+        result, _account = _line_link.confirm(cur, code, line_uid, now, display_name=name)
+        conn.commit()
+        cur.close()
+    except Exception as exc:
+        conn.rollback()
+        print(f"❌ LINE 綁定確認失敗：{type(exc).__name__}", flush=True)
+        _line_link_reply(event, "綁定暫時失敗，請稍後再試。")
+        return
+    finally:
+        release_db_connection(conn)
+    _line_map_forget()
+    if result == _line_link.OK:
+        _line_link_reply(event, "✅ 綁定完成！之後沒開 App 通知的提醒會送到這裡，也可以直接在這裡查自選股。要解除時輸入「解除綁定」或到 App 設定。")
+    else:
+        _line_link_reply(event, _line_link.MESSAGES.get(result, "綁定沒有成功，請回 App 重新產生綁定碼。"))
 
 
 @handler.add(MessageEvent, message=TextMessage)
 def handle_message(event):
-    user_id = event.source.user_id
+    line_uid = event.source.user_id
+    if _handle_line_link_text(event, line_uid, event.message.text.strip()):
+        return
+    # 綁定了 Google 帳號的 LINE 就代表那個帳號：查詢、自選、網頁登入都用那個帳號。
+    user_id = _account_for_line(line_uid)
     flex_reply = None  # 若為 Flex 訊息（彩色選單），改用這個回覆
     admin_quick_reply = None
     text = event.message.text.strip()

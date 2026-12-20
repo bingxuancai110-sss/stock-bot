@@ -22,6 +22,7 @@ def actual_settings(uid='fixture-user', theme='mist'):
         save_web_ui_theme=lambda uid,value:True,
         csrf_hidden_input=lambda:'<input type="hidden" name="csrf_token" value="fixture-csrf">',
         inject_csrf_inputs=lambda body:body, preserve_web_token=lambda body:body,
+        _settings_line_row_html=lambda uid:'', _web_unlink_line=lambda uid:'', PUSH_SETTINGS_CARD_HTML='',
         render_page=lambda title,body,nav_active:'<header class="app-header"><h1>'+title+'</h1></header><main id="app-page-content">'+body+'</main>')
     for name in ('wants_fragment','respond_page','web_settings'):
         match=re.search(r'(?ms)^def '+name+r'\b.*?(?=^(?:def |class |@app\.|@web_login_required)|\Z)',SOURCE)

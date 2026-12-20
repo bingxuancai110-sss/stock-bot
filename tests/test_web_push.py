@@ -158,6 +158,8 @@ def _wire(ns, subs, line_too):
     ns["_web_push_line_too"] = lambda uid: line_too
     ns["send_web_push"] = lambda uid, title, body, subscriptions=None: calls["web"].append((uid, title, body))
     ns["line_bot_api"] = SimpleNamespace(push_message=lambda uid, msg: calls["line"].append(uid))
+    # Google 帳號綁了 LINE 就送到綁定的 LINE，沒綁就不送 LINE。
+    ns["_line_chat_id"] = lambda uid: {"google:1": "Ulinked"}.get(uid, None if uid.startswith("google:") else uid)
     return calls
 
 
@@ -185,6 +187,13 @@ def test_users_without_app_push_still_get_line(ns):
     calls = _wire(ns, [], line_too=False)
     ns["_push_line_with_retry"]("U1", SimpleNamespace(text="提醒"))
     assert calls["web"] == [] and calls["line"] == ["U1"]
+
+
+def test_linked_google_accounts_get_line_at_their_line_and_unlinked_ones_skip_it(ns):
+    calls = _wire(ns, [], line_too=False)
+    ns["_push_line_with_retry"]("google:1", SimpleNamespace(text="提醒"))
+    ns["_push_line_with_retry"]("google:2", SimpleNamespace(text="提醒"))
+    assert calls["line"] == ["Ulinked"]
 
 
 def _line_too_ns(admin, row):
