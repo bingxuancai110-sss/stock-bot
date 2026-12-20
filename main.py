@@ -29785,6 +29785,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
 <script defer src="/static/market-pulse.js?v=5"></script>
+<script defer src="/static/morning-brief.js?v=1"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261219-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
@@ -46976,6 +46977,7 @@ def _render_home_v2(d):
     {_hv2_head_html(d)}
   </section>
   {_home_chips_placeholder("top")}
+  {_morning_bubble_placeholder()}
 
   <section class="hv2-feature-section" aria-label="常用功能">
     <div class="hv2-feature-heading"><b>捷徑</b><a href="/web/more" data-app-nav="1">更多 <span aria-hidden="true">›</span></a></div>
@@ -60405,6 +60407,104 @@ def _queue_company_events(now):
             _COMPANY_EVENTS_JOB["running"] = False
 
     threading.Thread(target=run, name="company-events", daemon=True).start()
+
+
+_MORNING_CACHE = {"at": 0.0, "html": None}
+_MORNING_LOCK = threading.Lock()
+_MORNING_REFRESH_LOCK = threading.Lock()
+_MORNING_TTL = 900
+
+
+def _morning_bubble_visible(now=None):
+    """早報氣球只在開盤日 05:00–13:30（台北）出現；休市日由籌碼泡泡佔右下角。"""
+    now = now or taiwan_now()
+    try:
+        if not is_twse_trading_day(now.date()):
+            return False
+    except Exception:
+        if now.weekday() >= 5:
+            return False
+    return (5, 0) <= (now.hour, now.minute) < (13, 30)
+
+
+def _build_morning_bubble_html():
+    """早報面板內容：只讀公開行情，失敗的項目就不顯示。"""
+    import market_pulse
+    import morning_brief
+    symbols = [s for _l, s in BRIEF_INDICES] + [s for _l, s in BRIEF_MACRO] + ["TSM"]
+    raw = fetch_quotes_bulk(symbols)
+    labels = {s: l for l, s in BRIEF_INDICES + BRIEF_MACRO}
+    labels["TSM"] = "台積電 ADR"
+    quotes = {}
+    for symbol, quote in raw.items():
+        if quote:
+            close, pct, _diff = quote
+            quotes[symbol] = {"label": labels.get(symbol, symbol), "close": close, "pct": pct}
+    now = taiwan_now()
+    try:
+        futures = market_pulse._cached("futures", 1800, lambda: _futures_live_or_snapshot(now.date()))
+    except Exception:
+        futures = None
+    try:
+        fx = market_pulse._cached("fx", 300, lambda: market_pulse.fetch_usd_twd(requests))
+    except Exception:
+        fx = None
+    return morning_brief.render_sheet({
+        "quotes": quotes, "us_date": _QUOTE_DATES.get("^SOX") or _QUOTE_DATES.get("^IXIC"),
+        "futures": futures, "fx": fx,
+        "today": f"{now.month}/{now.day}（週{'一二三四五六日'[now.weekday()]}）",
+    })
+
+
+def _refresh_morning_bubble(wait=False):
+    if not _MORNING_REFRESH_LOCK.acquire(blocking=bool(wait)):
+        return False
+    try:
+        if wait:
+            with _MORNING_LOCK:
+                if _MORNING_CACHE["html"] is not None and time.time() - _MORNING_CACHE["at"] < 30:
+                    return True
+        html_ = _build_morning_bubble_html()
+        if not html_ or not html_.strip():
+            return False
+        with _MORNING_LOCK:
+            _MORNING_CACHE.update(at=time.time(), html=html_)
+        return True
+    except Exception as exc:
+        print("⚠️ 早報整理失敗：%s" % type(exc).__name__, flush=True)
+        return False
+    finally:
+        _MORNING_REFRESH_LOCK.release()
+
+
+def _morning_bubble_placeholder():
+    import morning_brief
+    if not _morning_bubble_visible():
+        return ""
+    with _MORNING_LOCK:
+        html_, at = _MORNING_CACHE["html"], _MORNING_CACHE["at"]
+    if html_ is None or time.time() - at > _MORNING_TTL:
+        _refresh_in_thread(_refresh_morning_bubble)
+    return morning_brief.placeholder(html_)
+
+
+@app.get("/web/api/morning-brief")
+@web_login_required
+def web_morning_brief(uid):
+    """早報面板內容（全市場公開資料，所有人共用一份）。"""
+    with _MORNING_LOCK:
+        body, at = _MORNING_CACHE["html"], _MORNING_CACHE["at"]
+    if body is None:
+        _refresh_morning_bubble(wait=True)
+        with _MORNING_LOCK:
+            body = _MORNING_CACHE["html"]
+        body = body or ""
+    elif time.time() - at > _MORNING_TTL:
+        _refresh_in_thread(_refresh_morning_bubble)
+    response = make_response(body)
+    response.headers["Content-Type"] = "text/html; charset=utf-8"
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 def _home_chips_on_top():
