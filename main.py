@@ -59842,17 +59842,18 @@ def _home_chips_placeholder(position):
     return home_chips.placeholder("fab" if position == "top" else position)
 
 
-def _inst_rows(days=25, codes=None):
+def _inst_rows(days=25, codes=None, with_dealer=False):
     """inst_history 近幾週的外資／投信買賣超（張）：[(code, date, name, foreign, trust)]。"""
     conn = get_db_connection()
     try:
         cur = conn.cursor()
         since = taiwan_today() - timedelta(days=days)
+        cols = "code, trade_date, name, foreign_net_lots, trust_net_lots" + (", dealer_net_lots" if with_dealer else "")
         if codes:
-            cur.execute("""SELECT code, trade_date, name, foreign_net_lots, trust_net_lots FROM inst_history
+            cur.execute(f"""SELECT {cols} FROM inst_history
                            WHERE trade_date >= %s AND code = ANY(%s)""", (since, list(codes)))
         else:
-            cur.execute("""SELECT code, trade_date, name, foreign_net_lots, trust_net_lots FROM inst_history
+            cur.execute(f"""SELECT {cols} FROM inst_history
                            WHERE trade_date >= %s AND code ~ '^[1-9][0-9]{3}$'""", (since,))
         rows = cur.fetchall()
         conn.rollback()
@@ -59879,9 +59880,10 @@ def _build_home_chips_html():
     import home_chips
     import market_pulse
     shares = market_pulse._cached("shares", 86400, lambda: market_pulse.fetch_issued_shares(requests)) or {}
-    lock_day, lock = home_chips.lock_board(_inst_rows(), shares)
-    weeks = _chip_store().tdcc_latest(2)
     close_rows = _latest_close_rows()
+    prices = {code: (row or {}).get("close") for code, row in close_rows.items() if (row or {}).get("close")}
+    lock_day, lock = home_chips.lock_board(_inst_rows(with_dealer=True), shares, prices=prices)
+    weeks = _chip_store().tdcc_latest(2)
     names = {code: (row or {}).get("name") for code, row in close_rows.items()}
     try:
         from industry_map import base_catalogue

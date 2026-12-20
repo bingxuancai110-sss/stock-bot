@@ -31,7 +31,9 @@ def head(name, code, price, pct, date_txt, mine=None):
         pc = _signed_cls(pnl)
         mine_html = (f'<div class="sp-mine"><span>持有 <b>{sh:,.0f}</b> 股</span>'
                      f'<span>損益 <b class="{pc}">{pnl:+.1f}%</b></span></div>')
-    return (f'<header class="sp-head"><div class="sp-nm"><h1>{html.escape(name)}</h1><span>{html.escape(code)}</span></div>'
+    back = ('<a class="sp-back" href="/web/stocks" data-no-haptic '
+            'onclick="if(history.length>1&&document.referrer){history.back();return false}">‹ 返回上一頁</a>')
+    return (f'<header class="sp-head">{back}<div class="sp-nm"><h1>{html.escape(name)}</h1><span>{html.escape(code)}</span></div>'
             f'<div class="sp-px"><b class="{cls}">{html.escape(px)}</b>{chg}<small>{html.escape(date_txt)}</small></div>'
             f'{mine_html}</header>')
 
@@ -233,6 +235,7 @@ def fund_placeholder(code):
 PAGE_CSS = """
 .sp-wrap{max-width:760px;margin:0 auto}
 .sp-head{padding:4px 2px 2px}
+.sp-back{display:inline-block;margin:0 0 6px -4px;padding:6px 12px 6px 8px;border-radius:999px;background:var(--st-card,#fff);font-size:13.5px;font-weight:800;color:var(--st-accent,#1c5a86)!important;text-decoration:none;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .sp-nm{display:flex;align-items:baseline;gap:8px}
 .sp-nm h1{margin:0;font-size:22px;font-weight:900;color:var(--st-ink,#1d2939)}
 .sp-nm span{font-size:14px;font-weight:600;color:var(--st-ink-faint,#94a3ae)}
