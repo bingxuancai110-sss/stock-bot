@@ -824,7 +824,7 @@ def render_kline(k, sigs=()):
             g += (f'<rect x="{gx0:.1f}" y="{gy0:.1f}" width="{W - R - gx0:.1f}" height="{gy1 - gy0:.1f}" fill="{col}" opacity=".3"/>'
                   f'<line x1="{gx0:.1f}" x2="{W - R}" y1="{gy0:.1f}" y2="{gy0:.1f}" stroke="{col}" stroke-width="1.2"/>'
                   f'<line x1="{gx0:.1f}" x2="{W - R}" y1="{gy1:.1f}" y2="{gy1:.1f}" stroke="{col}" stroke-width="1.2"/>'
-                  f'<text x="{gx0 - 3:.1f}" y="{(gy0 + gy1) / 2 + 3:.1f}" text-anchor="end" class="tag" fill="{col}" stroke="#fff" stroke-width="3" paint-order="stroke">缺口 {_fp(ga)}～{_fp(gb)}</text>')
+                  f'<text x="{gx0 - 3:.1f}" y="{(gy0 + gy1) / 2 + 3:.1f}" text-anchor="end" class="tag" fill="{col}" stroke="#fff" stroke-width="3" paint-order="stroke">{"向上" if sg["d"] > 0 else "向下"}缺口 {_fp(ga)}～{_fp(gb)}（未補）</text>')
         if sg.get("lvl") is not None:
             ly = y(sg["lvl"])
             lx0 = xs[max(0, j - 20)]
@@ -835,13 +835,14 @@ def render_kline(k, sigs=()):
             cy_ = (y(k["h"][j]) + y(k["l"][j])) / 2
             g += (f'<ellipse cx="{x:.1f}" cy="{cy_:.1f}" rx="{max(cw * 1.5, 6):.1f}" ry="{max((y(k["l"][j]) - y(k["h"][j])) / 2 + 6, 10):.1f}" '
                   f'fill="none" stroke="{col}" stroke-width="1.6"/>')
-        g += (f'<rect x="{x - cw * 2.2:.1f}" y="{PT}" width="{cw * 4.4:.1f}" height="{PB - PT}" fill="{col}" opacity=".10" rx="3"/>'
-              f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{PT}" y2="{PB}" stroke="{col}" stroke-width="1" stroke-dasharray="3 3"/>')
-        label = f'{sg["name"]}・{_md_date(k, j)}'
-        lw = sum(10 if ord(ch) > 255 else 5.6 for ch in label) + 16
-        tx = min(max(x, L + lw / 2), W - R - lw / 2)
-        g += (f'<rect x="{tx - lw / 2:.1f}" y="{PT + 2}" width="{lw:.1f}" height="16" rx="8" fill="{col}"/>'
-              f'<text x="{tx:.1f}" y="{PT + 13.5}" text-anchor="middle" class="sg-t">{html.escape(label)}</text>')
+        if not sg.get("gap"):
+            g += (f'<rect x="{x - cw * 2.2:.1f}" y="{PT}" width="{cw * 4.4:.1f}" height="{PB - PT}" fill="{col}" opacity=".10" rx="3"/>'
+                  f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{PT}" y2="{PB}" stroke="{col}" stroke-width="1" stroke-dasharray="3 3"/>')
+            label = f'{sg["name"]}・{_md_date(k, j)}'
+            lw = sum(10 if ord(ch) > 255 else 5.6 for ch in label) + 16
+            tx = min(max(x, L + lw / 2), W - R - lw / 2)
+            g += (f'<rect x="{tx - lw / 2:.1f}" y="{PT + 2}" width="{lw:.1f}" height="16" rx="8" fill="{col}"/>'
+                  f'<text x="{tx:.1f}" y="{PT + 13.5}" text-anchor="middle" class="sg-t">{html.escape(label)}</text>')
         parts.append(f'<g class="ov o-s{si}">{g}</g>')
     # 成交量（張）
     vols = [v or 0 for v in k["v"]]
