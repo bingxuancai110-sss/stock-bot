@@ -60459,11 +60459,13 @@ def _build_morning_bubble_html():
     """早報面板內容：只讀公開行情，失敗的項目就不顯示。"""
     import market_pulse
     import morning_brief
-    symbols = [s for _l, s in BRIEF_INDICES] + [s for _l, s in BRIEF_MACRO] + ["TSM"]
+    symbols = [s for _l, s in BRIEF_INDICES] + [s for _l, s in BRIEF_MACRO] + ["TSM", "^TWII", "2330.TW"]
     raw = fetch_quotes_bulk(symbols)
     series = _morning_series_bulk(symbols)
     labels = {s: l for l, s in BRIEF_INDICES + BRIEF_MACRO}
     labels["TSM"] = "台積電 ADR"
+    labels["^TWII"] = "加權指數"
+    labels["2330.TW"] = "台股 2330"
     quotes = {}
     for symbol, quote in raw.items():
         if quote:
@@ -60481,9 +60483,15 @@ def _build_morning_bubble_html():
         fx = None
     if fx and fx.get("series"):
         fx = dict(fx, series=list(fx["series"])[-22:])
+    try:
+        import money_flow
+        flows = market_pulse._cached("morning_flows", 900, lambda: money_flow.fetch_flows(requests, now.date()))
+    except Exception as exc:
+        print("⚠️ 早報資金面讀取失敗：%s" % type(exc).__name__, flush=True)
+        flows = None
     return morning_brief.render_sheet({
         "quotes": quotes, "us_date": _QUOTE_DATES.get("^SOX") or _QUOTE_DATES.get("^IXIC"),
-        "futures": futures, "fx": fx,
+        "futures": futures, "fx": fx, "flows": flows,
         "today": f"{now.month}/{now.day}（週{'一二三四五六日'[now.weekday()]}）",
     })
 

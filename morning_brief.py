@@ -81,9 +81,9 @@ def area_chart(series, fmt=lambda v: f"{v:,.2f}", ref=None, ref_label="", W=170,
             f'{marks}<circle cx="{xs[-1]:.1f}" cy="{ys[-1]:.1f}" r="2.8" fill="{color}" stroke="#fff" stroke-width="1.2"/>{axis}</svg>')
 
 
-def bar_chart(series, W=340, H=84):
+def bar_chart(series, W=340, H=84, color=None, avg=False, keep=40):
     """多空淨部位柱狀圖：零軸以上（淨多）紅、以下（淨空）綠。"""
-    pts = _clean(series)[-40:]
+    pts = _clean(series)[-keep:]
     if len(pts) < 2:
         return ""
     vals = [v for _, v in pts]
@@ -97,9 +97,14 @@ def bar_chart(series, W=340, H=84):
         y = T + (hi - max(v, 0)) / span * (H - T - B)
         h = max(0.8, abs(v) / span * (H - T - B))
         bars += (f'<rect x="{L + i * bw + 0.6:.1f}" y="{(y if v >= 0 else zero):.1f}" width="{max(1, bw - 1.2):.1f}" '
-                 f'height="{h:.1f}" rx="1" fill="{UP if v > 0 else DN}" opacity="{1 if i == len(vals) - 1 else .55}"/>')
+                 f'height="{h:.1f}" rx="1" fill="{color or (UP if v > 0 else DN)}" opacity="{1 if i == len(vals) - 1 else .55}"/>')
+    avg_svg = ""
+    if avg:
+        mean = sum(vals) / len(vals)
+        ay = T + (hi - mean) / span * (H - T - B)
+        avg_svg = (f'<line x1="{L}" x2="{W - R}" y1="{ay:.1f}" y2="{ay:.1f}" stroke="#F2A33A" stroke-width="1.3" stroke-dasharray="4 3"/>')
     return (f'<svg viewBox="0 0 {W} {H}" role="img" aria-hidden="true">'
-            f'<line x1="{L}" x2="{W - R}" y1="{zero:.1f}" y2="{zero:.1f}" stroke="#8B9BAB" stroke-width="1"/>{bars}'
+            f'<line x1="{L}" x2="{W - R}" y1="{zero:.1f}" y2="{zero:.1f}" stroke="#8B9BAB" stroke-width="1"/>{bars}{avg_svg}'
             f'<text x="{L}" y="{H - 3}" text-anchor="start">{escape(_md(pts[0][0]))}</text>'
             f'<text x="{W - R}" y="{H - 3}" text-anchor="end">{escape(_md(pts[-1][0]))}</text>'
             '</svg>')
@@ -159,6 +164,49 @@ def _card(label, value, pct, chart, sub="", wide=False):
             f'<div class="v"><b>{value}</b>{pct_html}</div>{chart}{sub_html}</div>')
 
 
+def _chip(name, value):
+    return (f'<span class="mb-chip">{escape(name)} <b style="color:{_color(value)}">{value:+,.1f} 億</b></span>')
+
+
+def _money_html(flows):
+    """資金面：三大法人買賣超、成交金額、融資餘額（證交所全市場統計，單位億元）。"""
+    if not flows:
+        return ""
+    out = []
+    inst = flows.get("inst") or []
+    if len(inst) >= 2:
+        day, last = inst[-1]
+        total_series = [(d, r["total"]) for d, r in inst]
+        foreign_series = [(d, r["foreign"]) for d, r in inst]
+        f_sum = sum(v for _, v in foreign_series)
+        out.append(
+            f'<div class="mb-ch wide"><small>三大法人合計買賣超（{escape(_md(day))}，億元）</small>'
+            f'<div class="v"><b style="color:{_color(last["total"])}">{last["total"]:+,.1f} 億</b></div>'
+            f'<div class="mb-chips">{_chip("外資", last["foreign"])}{_chip("投信", last["trust"])}{_chip("自營商", last["dealer"])}</div>'
+            f'{bar_chart(total_series, H=84, keep=12)}'
+            f'<div class="r"><span>近 {len(inst)} 個交易日・外資累計 {f_sum:+,.1f} 億</span></div></div>')
+    turn = flows.get("turnover") or []
+    if len(turn) >= 5:
+        last_t = turn[-1][1]
+        base = [v for _, v in turn[-6:-1]]
+        ratio = f"・為前五日均額的 {last_t / (sum(base) / len(base)) * 100:.0f}%" if base and sum(base) else ""
+        out.append(
+            f'<div class="mb-ch wide"><small>全市場成交金額（上市，億元）</small>'
+            f'<div class="v"><b>{last_t:,.0f} 億</b></div>'
+            f'{bar_chart(turn, H=84, color="#1c5a86", avg=True, keep=22)}'
+            f'<div class="r"><span>{escape(_md(turn[-1][0]))} 資料{ratio}・虛線＝近一個月平均</span></div></div>')
+    margin = flows.get("margin") or []
+    if len(margin) >= 3:
+        cur, prev = margin[-1][1], margin[-2][1]
+        first = margin[0][1]
+        out.append(_card("融資餘額（億元）", f"{cur:,.0f}", (cur / prev - 1) * 100 if prev else None,
+                         area_chart(margin, lambda x: f"{x:,.0f}", W=340, H=84),
+                         f"近 {len(margin)} 日{'增加' if cur >= first else '減少'} {abs(cur - first):,.0f} 億", wide=True))
+    if not out:
+        return ""
+    return f'<div class="mb-sec">資金面</div><div class="mb-cards">{"".join(out)}</div>'
+
+
 def render_sheet(data):
     """data: {'quotes': {symbol: {'label','close','pct','series'}}, 'us_date','futures','fx','today'}"""
     q = data.get("quotes") or {}
@@ -178,18 +226,28 @@ def render_sheet(data):
     head = (f'<div class="mb-head"><small>{date_text}'
             f'{f"・美股資料 {escape(us_date)} 收盤" if us_date else ""}</small></div>')
     compare = compare_chart([((q.get(s) or {}).get("label") or s, (q.get(s) or {}).get("series"))
-                             for s in ("^SOX", "^IXIC", "^GSPC", "^DJI")])
+                             for s in ("^SOX", "^IXIC", "^GSPC", "^DJI", "^TWII")])
     compare_html = (f'<div class="mb-sec">近一個月走勢對照（起點＝100）</div><div class="mb-cmp">{compare}</div>'
                     if compare else "")
     us = "".join((card("^SOX"), card("^IXIC"), card("^GSPC"), card("^DJI")))
     risk = "".join((card("^VIX", ref=20.0, ref_label="20"), card("^TNX", 3, "%"),
                     card("DX-Y.NYB"), card("BZ=F")))
-    tw = [card("TSM", label="台積電 ADR")]
+    tw = []
+    twii = q.get("^TWII") or {}
+    if twii.get("close") is not None:
+        tw.append(_card("台灣加權指數", f"{twii['close']:,.2f}", twii.get("pct"),
+                        area_chart(twii.get("series"), lambda x: f"{x:,.0f}", W=340, H=84),
+                        _range(twii.get("series"), lambda x: f"{x:,.0f}"), wide=True))
+    tw.append(card("TSM", label="台積電 ADR"))
     fx = data.get("fx") or {}
     if fx.get("rate") is not None:
         tw.append(_card("美元／台幣", f"{fx['rate']:.3f}", fx.get("pct"),
                         area_chart(fx.get("series"), lambda x: f"{x:.2f}"),
                         _range(fx.get("series"), lambda x: f"{x:.2f}")))
+    adr_vs = compare_chart([("台積電 ADR", (q.get("TSM") or {}).get("series")),
+                            ("台股 2330", (q.get("2330.TW") or {}).get("series"))], H=96)
+    if adr_vs:
+        tw.append(f'<div class="mb-ch wide"><small>台積電 ADR 與台股走勢對照（起點＝100）</small>{adr_vs}</div>')
     fut = data.get("futures") or {}
     if fut.get("net") is not None:
         chg = fut.get("change")
@@ -197,11 +255,13 @@ def render_sheet(data):
                + "・零軸以上淨多、以下淨空")
         tw.append(_card("外資台指期淨部位", f"{fut['net']:+,} 口", None, bar_chart(fut.get("series")),
                         sub, wide=True))
+    money = _money_html(data.get("flows"))
     return (head + compare_html
             + f'<div class="mb-sec">昨夜美股</div><div class="mb-cards">{us}</div>'
             + f'<div class="mb-sec">風險與商品</div><div class="mb-cards">{risk}</div>'
             + f'<div class="mb-sec">台股相關</div><div class="mb-cards">{"".join(tw)}</div>'
-            + '<p class="mb-note">資料來自公開行情（Yahoo、期交所），僅供參考，不是預測或買賣建議。</p>')
+            + money
+            + '<p class="mb-note">資料來自公開行情（Yahoo、證交所、期交所），僅供參考，不是預測或買賣建議。</p>')
 
 
 MB_CSS = """
@@ -242,6 +302,9 @@ MB_CSS = """
 #hv2 .mb-ch .v span{font-size:12px;font-weight:800}
 #hv2 .mb-ch .r{display:flex;justify-content:space-between;font-size:10.5px;color:var(--st-ink-faint,#8b9bab);margin-top:2px}
 #hv2 .mb-ch text,#hv2 .mb-cmp text{font-size:9px;fill:#8b9bab;font-family:Inter,sans-serif}
+#hv2 .mb-chips{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px}
+#hv2 .mb-chip{background:var(--st-surface,#fff);border-radius:10px;padding:3px 8px;font-size:11.5px;color:var(--st-ink-soft,#6b7c8e)}
+#hv2 .mb-chip b{font-family:Inter,sans-serif;font-weight:800}
 #hv2 .mb-note{font-size:11px;line-height:1.6;color:var(--st-ink-faint,#8b9bab);margin:14px 2px 4px}
 #hv2 .mb-empty{padding:24px 8px;text-align:center;color:var(--st-ink-faint,#8b9bab);font-size:13px}
 @media(min-width:700px){#hv2 .mb-sheet{left:50%;right:auto;width:520px;margin-left:-260px}}

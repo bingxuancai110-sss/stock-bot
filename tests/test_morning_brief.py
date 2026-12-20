@@ -12,7 +12,8 @@ def quotes():
             "^GSPC": q("S&P 500", 0.7, 6000, series(5900, 6000)), "^DJI": q("道瓊", 0.4, 44000, series(44500, 44000)),
             "TSM": q("台積電 ADR", 2.1, 200, series(190, 200)), "^VIX": q("VIX", -3.0, 14.0, series(18, 14)),
             "^TNX": q("10Y", -0.5, 4.18, series(4.3, 4.18)), "DX-Y.NYB": q("DXY", -0.1, 103.6, series(104, 103.6)),
-            "BZ=F": q("Brent", 0.8, 74.2, series(70, 74.2))}
+            "BZ=F": q("Brent", 0.8, 74.2, series(70, 74.2)),
+            "^TWII": q("加權指數", 0.6, 23000, series(22500, 23000)), "2330.TW": q("台股 2330", 1.0, 1100, series(1050, 1100))}
 
 
 def sheet():
@@ -24,7 +25,8 @@ def sheet():
 
 def test_sheet_is_charts_without_mood_or_individual_stocks():
     html = sheet()
-    assert html.count("<svg") >= 9
+    assert html.count("<svg") >= 11
+    assert "台灣加權指數" in html and "台積電 ADR 與台股走勢對照" in html
     assert "近一個月走勢對照" in html and "12/19 收盤" in html
     assert "外資台指期淨部位" in html and "-8,420 口" in html and "美元／台幣" in html
     for word in ("開盤偏", "氣氛", "鴻海", "持股", "除息", "買進", "賣出"):
@@ -54,3 +56,17 @@ def test_placeholder_shell():
     assert 'id="mb-open"' in loading and "data-mb-loaded" not in loading
     ready = mb.placeholder("<p>x</p>")
     assert 'data-mb-loaded="1"' in ready and "<p>x</p>" in ready
+
+
+def flows():
+    days = [f"2026/12/{i + 1:02d}" for i in range(10)]
+    return {"turnover": [(f"2026/11/{i + 1:02d}", 6000 + i * 100) for i in range(22)],
+            "inst": [(d, {"foreign": 50 - i * 12, "trust": 5.0, "dealer": -3.0, "total": 52 - i * 12}) for i, d in enumerate(days)],
+            "margin": [(d, 4200 + i * 3) for i, d in enumerate(days)]}
+
+
+def test_money_section_charts_and_colors():
+    html = mb.render_sheet({"quotes": quotes(), "flows": flows()})
+    assert "資金面" in html and "三大法人合計買賣超" in html and "全市場成交金額" in html and "融資餘額" in html
+    assert "外資累計" in html and "虛線＝近一個月平均" in html and "證交所" in html
+    assert mb.render_sheet({"quotes": quotes(), "flows": {}}).count("資金面") == 0
