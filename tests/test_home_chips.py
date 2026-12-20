@@ -70,3 +70,11 @@ def test_render_lock_limits_to_ten_rows():
     rows = [(str(1100 + i), x, f"股{i}", 400, 0) for i in range(15) for x in d]
     _, board = hc.lock_board(rows, {str(1100 + i): 1_000_000 for i in range(15)})
     assert len(hc._lock_sorted(board["foreign"], "p")) == 10
+
+
+def test_placeholder_inlines_prepared_body():
+    assert "data-hc-inline" not in hc.placeholder("after")
+    page = hc.placeholder("after", "<p>已備好</p>")
+    assert "已備好" in page and "data-hc-loaded" in page
+    fab = hc.placeholder("fab", "<p>已備好</p>")
+    assert "已備好" in fab and "data-hc-inline" in fab

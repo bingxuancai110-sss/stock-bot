@@ -61,3 +61,17 @@ def test_kline_overlays_hidden_until_toggled_and_patterns_detected():
     assert "#spk-sr:checked~.spx-kbox .o-res{display:inline}" in sp.SPX_CSS
     assert "#spk-sr:checked~.spk-cards [data-for=sr]{display:block}" in sp.SPX_CSS
     assert ".spk-svg .ov,.spx-kbox .spk-sub{display:none}" in sp.SPX_CSS
+
+
+def test_zoom_view_slices_window_and_keeps_signal_numbers():
+    import stock_profile as sp
+    n = 90
+    k = {"dates": [f"2026-01-{i % 28 + 1:02d}" for i in range(n)], "o": list(range(n)), "h": list(range(n)), "l": list(range(n)),
+         "c": list(range(n)), "v": [1] * n, "vma": [1] * n, "bias": [0] * n, "rsi": [50] * n,
+         "ma": {5: [1] * n}, "boll": ([1] * n,) * 3, "kd": ([1] * n,) * 2, "macd": ([1] * n,) * 3,
+         "marks": {"cross": [(80, 1)], "kdx": [(10, 1)], "brk": [], "spike": [(85, 2.5)], "gap": [(88, 1, 2, None, 1)], "pat": []}}
+    sigs = [{"j": 88, "name": "a"}, {"j": 10, "name": "b"}]
+    kz, zs, ok = sp.zoom_view(k, sigs)
+    assert len(kz["c"]) == sp.ZOOM_BARS and ok == [0]
+    assert zs[0]["j"] == 88 - (n - sp.ZOOM_BARS) and zs[1].get("skip")
+    assert kz["marks"]["kdx"] == [] and kz["marks"]["gap"][0][0] == 88 - (n - sp.ZOOM_BARS)

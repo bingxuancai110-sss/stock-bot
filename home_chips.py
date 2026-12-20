@@ -313,10 +313,13 @@ HC_CSS = """
 """
 
 
-def placeholder(position):
+def placeholder(position, body=None):
+    """body 有值＝伺服器已備好內容，直接嵌入。"""
+    inner = body or ""
+    ready = ' data-hc-loaded="1" data-hc-inline="1"' if body else ""
     if position != "fab":
         return (f'<style>{HC_CSS}</style>'
-                f'<div class="hc-wrap" data-home-chips data-pos="{position}"></div>')
+                f'<div class="hc-wrap" data-home-chips{ready} data-pos="{position}">{inner}</div>')
     return (f'<style>{HC_CSS}</style><div class="hc-fab" data-hc-fab>'
             '<input type="checkbox" id="hc-open" aria-label="打開週末籌碼特別版">'
             '<label for="hc-open" class="hc-bubble" data-no-haptic><svg viewBox="0 0 24 24" aria-hidden="true">'
@@ -325,7 +328,7 @@ def placeholder(position):
             '<div class="hc-sheet" role="dialog" aria-label="週末籌碼特別版"><div class="hc-grab" data-hc-grab></div>'
             '<div class="hc-sheet-h" data-hc-grab><div><b>週末籌碼特別版</b><small>休市日整理・點一檔看個股</small></div>'
             '<label for="hc-open" aria-label="關閉" data-no-haptic>✕</label></div>'
-            '<div class="hc-wrap" data-home-chips data-pos="fab"></div></div></div>')
+            '<div class="hc-wrap" data-home-chips'+ready+' data-pos="fab">'+inner+'</div></div></div>')
 
 
 # ───────────── 「個股」入口頁 ─────────────

@@ -23103,6 +23103,7 @@ def cron_warmup():
         if callable(refresh):
             run_in_background("美股輪動早晨備援",
                 lambda: _guarded_background_stage("美股輪動早晨備援", refresh, reserve_mb=112))
+    _refresh_in_thread(_warm_home_cards)
     return run_in_background("預熱快取", _do_warmup), 200
 
 
@@ -23232,6 +23233,15 @@ def _guarded_history_quotes(codes, rng, market_suffix=None):
     if not _background_work_memory_safe(reserve_mb=200):
         raise RuntimeError("歷史下載暫緩：記憶體不足，未發布部分排名")
     return quotes
+
+
+def _warm_home_cards():
+    """首頁大盤多空與籌碼專區：先在伺服器備好，使用者進首頁時直接是完整內容。"""
+    try:
+        _refresh_market_pulse()
+        _refresh_home_chips()
+    except Exception as exc:
+        print("⚠️ 首頁卡片預熱失敗：%s" % type(exc).__name__, flush=True)
 
 
 def _do_warmup():
@@ -29642,7 +29652,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
-<script defer src="/static/market-pulse.js?v=2"></script>
+<script defer src="/static/market-pulse.js?v=3"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261219-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
@@ -59316,13 +59326,48 @@ def _warm_industry_map_in_background():
     return True
 
 
-def _market_pulse_placeholder():
-    import market_pulse
-    return market_pulse.placeholder_html()
-
-
 _MARKET_PULSE_CACHE = {"at": 0.0, "html": None}
 _MARKET_PULSE_LOCK = threading.Lock()
+_MARKET_PULSE_REFRESH_LOCK = threading.Lock()
+
+
+def _market_pulse_ttl():
+    now = taiwan_now()
+    return 60 if now.weekday() < 5 and 9 <= now.hour < 14 else 600
+
+
+def _refresh_market_pulse():
+    """重新整理大盤多空卡（同時只跑一份）；失敗時保留舊內容。回傳是否成功。"""
+    if not _MARKET_PULSE_REFRESH_LOCK.acquire(blocking=False):
+        return False
+    try:
+        html_ = _build_market_pulse_html()
+        with _MARKET_PULSE_LOCK:
+            _MARKET_PULSE_CACHE.update(at=time.time(), html=html_)
+        return True
+    except Exception as exc:
+        print("⚠️ 大盤多空整理失敗：%s" % type(exc).__name__, flush=True)
+        return False
+    finally:
+        _MARKET_PULSE_REFRESH_LOCK.release()
+
+
+def _refresh_in_thread(fn):
+    t = threading.Thread(target=fn, daemon=True)
+    t.start()
+
+
+def _market_pulse_placeholder():
+    """首頁大盤多空：伺服器有現成快取就直接嵌進頁面（進來就是好的），過期則背景更新。"""
+    import market_pulse
+    with _MARKET_PULSE_LOCK:
+        html_, at = _MARKET_PULSE_CACHE["html"], _MARKET_PULSE_CACHE["at"]
+    if html_ is None:
+        _refresh_in_thread(_refresh_market_pulse)
+        return market_pulse.placeholder_html()
+    if time.time() - at > _market_pulse_ttl():
+        _refresh_in_thread(_refresh_market_pulse)
+    return market_pulse.placeholder_html(html_)
 
 
 def _build_market_pulse_html():
@@ -59363,17 +59408,16 @@ def _build_market_pulse_html():
 @app.get("/web/api/market-pulse")
 @web_login_required
 def web_market_pulse(uid):
-    now = taiwan_now()
-    ttl = 60 if now.weekday() < 5 and 9 <= now.hour < 14 else 600
     with _MARKET_PULSE_LOCK:
-        if _MARKET_PULSE_CACHE["html"] is None or time.time() - _MARKET_PULSE_CACHE["at"] > ttl:
-            try:
-                _MARKET_PULSE_CACHE.update(at=time.time(), html=_build_market_pulse_html())
-            except Exception as exc:
-                print("⚠️ 大盤多空整理失敗：%s" % type(exc).__name__, flush=True)
-                if _MARKET_PULSE_CACHE["html"] is None:
-                    return make_response('<p class="mp2-empty">公開資料暫時讀不到，稍後再試。</p>', 200)
-        body = _MARKET_PULSE_CACHE["html"]
+        body, at = _MARKET_PULSE_CACHE["html"], _MARKET_PULSE_CACHE["at"]
+    if body is None:
+        _refresh_market_pulse()
+        with _MARKET_PULSE_LOCK:
+            body = _MARKET_PULSE_CACHE["html"]
+        if body is None:
+            return make_response('<p class="mp2-empty">公開資料暫時讀不到，稍後再試。</p>', 200)
+    elif time.time() - at > _market_pulse_ttl():
+        _refresh_in_thread(_refresh_market_pulse)
     response = make_response(body)
     response.headers["Content-Type"] = "text/html; charset=utf-8"
     response.headers["Cache-Control"] = "private, no-store"
@@ -59841,7 +59885,11 @@ def _home_chips_placeholder(position):
     # 休市日改成首頁右下角的懸浮泡泡（點開是面板），開盤日直接放在大盤多空下面。
     if (position == "top") != _home_chips_on_top():
         return ""
-    return home_chips.placeholder("fab" if position == "top" else position)
+    with _HOME_CHIPS_LOCK:
+        html_, at = _HOME_CHIPS_CACHE["html"], _HOME_CHIPS_CACHE["at"]
+    if html_ is None or time.time() - at > 600:
+        _refresh_in_thread(_refresh_home_chips)
+    return home_chips.placeholder("fab" if position == "top" else position, html_)
 
 
 def _inst_rows(days=25, codes=None, with_dealer=False):
@@ -59876,6 +59924,22 @@ def _latest_close_rows():
 
 _HOME_CHIPS_CACHE = {"at": 0.0, "html": None}
 _HOME_CHIPS_LOCK = threading.Lock()
+_HOME_CHIPS_REFRESH_LOCK = threading.Lock()
+
+
+def _refresh_home_chips():
+    if not _HOME_CHIPS_REFRESH_LOCK.acquire(blocking=False):
+        return False
+    try:
+        html_ = _build_home_chips_html()
+        with _HOME_CHIPS_LOCK:
+            _HOME_CHIPS_CACHE.update(at=time.time(), html=html_)
+        return True
+    except Exception as exc:
+        print("⚠️ 首頁籌碼專區整理失敗：%s" % type(exc).__name__, flush=True)
+        return False
+    finally:
+        _HOME_CHIPS_REFRESH_LOCK.release()
 
 
 def _build_home_chips_html():
@@ -59906,14 +59970,15 @@ def _build_home_chips_html():
 def web_home_chips(uid):
     """首頁「法人鎖碼」「大戶增加」專區（全市場、公開資料，所有人共用一份）。"""
     with _HOME_CHIPS_LOCK:
-        if _HOME_CHIPS_CACHE["html"] is None or time.time() - _HOME_CHIPS_CACHE["at"] > 600:
-            try:
-                _HOME_CHIPS_CACHE.update(at=time.time(), html=_build_home_chips_html())
-            except Exception as exc:
-                print("⚠️ 首頁籌碼專區整理失敗：%s" % type(exc).__name__, flush=True)
-                if _HOME_CHIPS_CACHE["html"] is None:
-                    return make_response("", 200)
-        body = _HOME_CHIPS_CACHE["html"]
+        body, at = _HOME_CHIPS_CACHE["html"], _HOME_CHIPS_CACHE["at"]
+    if body is None:
+        _refresh_home_chips()
+        with _HOME_CHIPS_LOCK:
+            body = _HOME_CHIPS_CACHE["html"]
+        if body is None:
+            return make_response("", 200)
+    elif time.time() - at > 600:
+        _refresh_in_thread(_refresh_home_chips)
     response = make_response(body)
     response.headers["Content-Type"] = "text/html; charset=utf-8"
     response.headers["Cache-Control"] = "private, no-store"
@@ -60337,6 +60402,11 @@ def _bootstrap_tw_research(attempt=0):
             retry.daemon = True
             retry.start()
 
+
+_home_cards_warm_timer = threading.Timer(25, _warm_home_cards)
+_home_cards_warm_timer.daemon = True
+if _stockbot_background_jobs_enabled():
+    _home_cards_warm_timer.start()
 
 _tw_research_bootstrap_timer = threading.Timer(20, _bootstrap_tw_research)
 _tw_research_bootstrap_timer.daemon = True

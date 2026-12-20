@@ -411,9 +411,14 @@ PULSE_CSS = """
 """
 
 
-def placeholder_html():
+def placeholder_html(body=None):
+    """body 有值＝伺服器已備好內容，直接嵌入（不再顯示讀取中）。"""
+    if body:
+        inner, attrs = body, ' data-mp2-loaded="1" data-mp2-inline="1"'
+    else:
+        inner, attrs = '<p class="mp2-loading">正在讀取大盤多空資料…</p>', ""
     return (f'<style>{PULSE_CSS}</style>'
-            '<section class="mp2-sec" aria-label="大盤多空" data-market-pulse>'
+            f'<section class="mp2-sec" aria-label="大盤多空" data-market-pulse{attrs}>'
             '<div class="mp2-title"><b>大盤多空</b><small>公開資料</small></div>'
-            '<div class="mp2-body" data-market-pulse-body><p class="mp2-loading">正在讀取大盤多空資料…</p></div>'
+            f'<div class="mp2-body" data-market-pulse-body>{inner}</div>'
             '</section>')

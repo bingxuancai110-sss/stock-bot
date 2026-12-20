@@ -345,10 +345,15 @@ def render_tech(t, k=None):
     tabs = "".join(f'<label class="spk-tab" for="spc-{c}">{name}</label>' for c, name in _CATS)
     groups = "".join(f'<div class="spk-row r-{c}">{"".join(pills[c]) or "<span class=spk-none-t>目前沒有資料</span>"}</div>'
                      for c, _ in _CATS)
-    chart = render_kline(k, sigs) if k else ""
+    chart, zoom_ok = render_kline_pair(k, sigs) if k else ("", [])
+    for si in zoom_ok:
+        extra_css += (f"#spk-s{si}:checked~.spx-kbox-full{{display:none}}#spk-s{si}:checked~.spx-kbox-zoom{{display:block}}"
+                      f"#spk-s{si}:checked~#spk-full:checked~.spx-kbox-full{{display:block}}#spk-s{si}:checked~#spk-full:checked~.spx-kbox-zoom{{display:none}}"
+                      f"#spk-s{si}:checked~#spk-full:checked~.spx-kbox-full .spk-zm-back{{display:inline-block}}")
     return (
         f'<style>{extra_css}</style><div class="spk">{radios}{cats}'
         '<input type="checkbox" class="spk-ck" id="spk-adv" aria-label="進階指標">'
+        '<input type="checkbox" class="spk-ck" id="spk-full" aria-label="看全部">'
         + chart
         + f'<div class="spk-cards">{"".join(cards)}</div>'
         + sig_block
@@ -671,7 +676,7 @@ def _fp(v):
 _MA_COLORS = {5: "m5", 20: "m20", 60: "m60", 120: "m120", 240: "m240"}
 
 
-def render_kline(k, sigs=()):
+def render_kline(k, sigs=(), cid="spk-clip"):
     if not k:
         return '<p class="spx-empty">日線資料不足，暫時畫不出 K 線。</p>'
     n = len(k["c"])
@@ -691,7 +696,7 @@ def render_kline(k, sigs=()):
     pad = (hi - lo) * .12 or hi * .01 or 1
     lo, hi = lo - pad, hi + pad
     y = lambda val: PT + (hi - val) / (hi - lo) * (PB - PT)
-    parts = [f'<defs><clipPath id="spk-clip"><rect x="{L}" y="{PT}" width="{pw}" height="{PB - PT}"/></clipPath></defs>']
+    parts = [f'<defs><clipPath id="{cid}"><rect x="{L}" y="{PT}" width="{pw}" height="{PB - PT}"/></clipPath></defs>']
     # 價格格線
     for f in (0, .25, .5, .75, 1):
         val = hi - f * (hi - lo)
@@ -723,7 +728,7 @@ def render_kline(k, sigs=()):
     boll_tags = ""
     if band_pts and up_b[-1] is not None:
         boll_tags, boll = boll[boll.index('<text'):], boll[:boll.index('<text')]
-    parts.append(f'<g class="ov o-boll"><g clip-path="url(#spk-clip)">{boll}</g>{boll_tags}</g>')
+    parts.append(f'<g class="ov o-boll"><g clip-path="url(#{cid})">{boll}</g>{boll_tags}</g>')
     # K 棒
     bw = max(1.2, cw * .64)
     candles = []
@@ -740,7 +745,7 @@ def render_kline(k, sigs=()):
         if last is not None:
             ty = min(max(y(last), PT + 6), PB - 2)
             tag = f'<text class="tag {_MA_COLORS[p]}" x="{W - R + 3}" y="{ty + 3:.1f}">MA{p} {_fp(last)}</text>'
-        parts.append(f'<g class="ov o-ma{p}"><g clip-path="url(#spk-clip)">{_poly(xs, arr, y, "ml " + _MA_COLORS[p])}</g>{tag}</g>')
+        parts.append(f'<g class="ov o-ma{p}"><g clip-path="url(#{cid})">{_poly(xs, arr, y, "ml " + _MA_COLORS[p])}</g>{tag}</g>')
 
     # 水平關鍵價（超出畫面就貼邊並標箭頭）
     def hline(cls, label, val):
@@ -807,9 +812,11 @@ def render_kline(k, sigs=()):
         if fill is None and j in label_gaps:
             gaps.append(f'<text class="tag gap-t" x="{W - R - 2:.1f}" y="{y(b) - 3 if d < 0 else y(a) + 9:.1f}" text-anchor="end">'
                         f'{"向上" if d > 0 else "向下"}缺口 {_fp(a)}～{_fp(b)} 未補</text>')
-    parts.append(f'<g class="ov o-gap" clip-path="url(#spk-clip)">{"".join(gaps)}</g>')
+    parts.append(f'<g class="ov o-gap" clip-path="url(#{cid})">{"".join(gaps)}</g>')
     # 單一訊號標記（近期訊號清單點了才顯示）
     for si, sg in enumerate(sigs):
+        if sg.get("skip"):
+            continue
         j = sg["j"]
         x = xs[j]
         col = "#d93025" if sg["d"] > 0 else "#0b8f55" if sg["d"] < 0 else "#f59e0b"
@@ -857,6 +864,8 @@ def render_kline(k, sigs=()):
         f'<text x="{xs[j]:.1f}" y="{vy(k["v"][j]) - 8:.1f}" text-anchor="middle">爆量{r:.1f}倍</text></g>'
         for j, r in mk["spike"][-4:]) + '</g>')
     for si, sg in enumerate(sigs):
+        if sg.get("skip"):
+            continue
         if sg["cat"] == "量能":
             j = sg["j"]
             parts.append(f'<g class="ov o-s{si}"><rect x="{xs[j] - cw * 1.1:.1f}" y="{VT}" width="{cw * 2.2:.1f}" height="{VB - VT}" fill="#f59e0b" opacity=".25"/>'
@@ -880,6 +889,8 @@ def render_kline(k, sigs=()):
     kk, dd = k["kd"]
     kd_marks = ""
     for si, sg in enumerate(sigs):
+        if sg.get("skip"):
+            continue
         if sg["cat"] == "KD":
             xj = xs[sg["j"]]
             col_ = "#d93025" if sg["d"] > 0 else "#0b8f55"
@@ -906,6 +917,57 @@ def render_kline(k, sigs=()):
     subs.append(sub("s-bias", "乖離率（股價離 20 日線幾 %）　太高容易拉回、太低容易反彈",
                     bbars, [(by(0), "0%", False), (by(bm * .66), f"+{bm * .66:.0f}%", True), (by(-bm * .66), f"-{bm * .66:.0f}%", True)]))
     return f'<div class="spx-kbox">{main}{"".join(subs)}</div>'
+
+
+ZOOM_BARS = 40
+
+
+def _slice_k(k, a):
+    """取 K 線資料第 a 根之後的視窗（指標用完整資料算好再切，數值不變）。"""
+    z = dict(k)
+    for key in ("dates", "o", "h", "l", "c", "v", "vma", "bias", "rsi"):
+        z[key] = k[key][a:]
+    z["ma"] = {n_: arr[a:] for n_, arr in k["ma"].items()}
+    for key in ("boll", "kd", "macd"):
+        z[key] = tuple(arr[a:] for arr in k[key])
+    m = k["marks"]
+    z["marks"] = {
+        "cross": [(j - a, d) for j, d in m["cross"] if j >= a],
+        "kdx": [(j - a, d) for j, d in m["kdx"] if j >= a],
+        "brk": [(j - a, d) for j, d in m["brk"] if j >= a],
+        "spike": [(j - a, r) for j, r in m["spike"] if j >= a],
+        "gap": [(j - a, lo_, hi_, None if f_ is None else f_ - a, d) for j, lo_, hi_, f_, d in m["gap"] if j >= a],
+        "pat": [(j - a, pid, d, name) for j, pid, d, name in m["pat"] if j >= a],
+    }
+    return z
+
+
+def zoom_view(k, sigs, bars=ZOOM_BARS):
+    """點選訊號時用的拉近視窗：回傳 (視窗資料, 視窗內的訊號清單, 可拉近的訊號編號)。"""
+    n = len(k["c"])
+    a = max(0, n - bars)
+    zs, ok = [], []
+    for si, sg in enumerate(sigs):
+        if sg["j"] >= a:
+            zs.append(dict(sg, j=sg["j"] - a))
+            ok.append(si)
+        else:
+            zs.append(dict(sg, skip=True))
+    return _slice_k(k, a), zs, ok
+
+
+def render_kline_pair(k, sigs):
+    """完整 90 日圖 ＋ 拉近 40 日圖（點訊號時自動拉近，可切回全部）。"""
+    full = render_kline(k, sigs)
+    if not k or len(k["c"]) <= ZOOM_BARS + 5 or not sigs:
+        return full, []
+    kz, zs, ok = zoom_view(k, sigs)
+    if not ok:
+        return full, []
+    zoom = render_kline(kz, zs, cid="spk-clip-z")
+    full = full.replace('<div class="spx-kbox">', '<div class="spx-kbox spx-kbox-full"><label class="spk-zm spk-zm-back" for="spk-full">拉近看</label>', 1)
+    zoom = zoom.replace('<div class="spx-kbox">', f'<div class="spx-kbox spx-kbox-zoom"><label class="spk-zm" for="spk-full">看全部 {len(k["c"])} 天</label>', 1)
+    return full + zoom, ok
 
 
 def kline_css():
@@ -1072,7 +1134,8 @@ SPX_CSS = """
 @media(max-width:520px){.spx-grid5{grid-template-columns:repeat(3,minmax(0,1fr))}.spx-grid4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .spk{position:relative}
 .spk-ck{position:absolute!important;width:1px!important;height:1px!important;opacity:0;pointer-events:none;margin:0;left:0;top:0}
-.spx-kbox{margin:4px 0 6px;border-radius:12px;background:#fbfcf8;border:1px solid #eef0e8;padding:6px 4px 4px}
+.spx-kbox-zoom{display:none;animation:spk-zoom .38s cubic-bezier(.2,.8,.25,1)}@keyframes spk-zoom{from{opacity:.2;transform:scale(.96)}to{opacity:1;transform:none}}
+.spx-kbox{position:relative;margin:4px 0 6px;border-radius:12px;background:#fbfcf8;border:1px solid #eef0e8;padding:6px 4px 4px}
 .spk-svg{display:block;width:100%;height:auto;overflow:visible}
 .spk-svg .g{stroke:#e8ebe3;stroke-width:.8}.spk-svg .gd{stroke-dasharray:3 3;stroke:#cfd5ca}
 .spk-svg .ax{font-size:8.5px;font-weight:700;fill:#8a948b}
@@ -1080,6 +1143,7 @@ SPX_CSS = """
 .spk-svg .cd line,.spk-svg line.cd{stroke:#0b8f55;stroke-width:1}.spk-svg .cd rect,.spk-svg rect.cd{fill:#0b8f55}
 .spk-svg .vol rect{opacity:.45}
 .spk-svg .ov,.spx-kbox .spk-sub{display:none}
+.spk-zm{position:absolute;right:8px;top:8px;z-index:2;font-size:11.5px;font-weight:800;color:#2f6fdb;background:rgba(255,255,255,.92);border:1px solid #d6e2f7;border-radius:999px;padding:3px 10px;cursor:pointer;-webkit-tap-highlight-color:transparent}.spk-zm-back{display:none}
 .spk-svg .ml{fill:none;stroke-width:1.4;stroke-linejoin:round}
 .spk-svg .ml.m5{stroke:#f59e0b}.spk-svg .tag.m5{fill:#b7791f}
 .spk-svg .ml.m20{stroke:#2f6fdb}.spk-svg .tag.m20{fill:#2f6fdb}
