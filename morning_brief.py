@@ -1,36 +1,18 @@
 """App 首頁「早報」懸浮氣球：開盤前（開盤日 05:00–13:30）顯示，點開是半屏面板。
 
-只放大盤層級的公開資料（昨夜美股、風險指標、外資台指期、匯率），不含任何個股、
-持股或買賣建議。「開盤偏多／偏空」由固定公式算出，公式寫在面板最下方。
+全部是大盤層級的公開資料（昨夜美股、風險指標、外資台指期、匯率）加近期走勢圖，
+不含任何個股、持股或買賣建議。
 """
 from html import escape
 
-# 開盤氣氛公式：這四個標的的昨夜漲跌幅，用固定權重加權（缺哪個就把權重重新分配）。
-MOOD_WEIGHTS = (("^SOX", 0.40), ("^IXIC", 0.25), ("^GSPC", 0.15), ("TSM", 0.20))
-FORMULA_NOTE = ("氣氛指針＝費城半導體 40%、那斯達克 25%、S&P 500 15%、台積電 ADR 20% "
-                "的昨夜漲跌幅加權；≥ +1% 偏多、+0.3%～+1% 小幅偏多、±0.3% 內震盪，反向同理。"
-                "這只是照昨夜數字算的氣氛，不是預測，也不是買賣建議。")
+UP, DN, FLAT = "#E5383B", "#0F9D63", "#8B9BAB"
+LINE_COLORS = ("#1c5a86", "#E5383B", "#F2A33A", "#7A5CC8")
 
 
-def mood(pcts):
-    """pcts: {代號: 漲跌幅%或 None}。回傳 (加權漲跌幅, 標題, 指針 6~94)；資料全缺回 None。"""
-    got = [(w, pcts.get(sym)) for sym, w in MOOD_WEIGHTS if pcts.get(sym) is not None]
-    total = sum(w for w, _ in got)
-    if not got or total <= 0:
-        return None
-    score = sum(w * p for w, p in got) / total
-    if score >= 1.0:
-        title = "偏多"
-    elif score >= 0.3:
-        title = "小幅偏多"
-    elif score > -0.3:
-        title = "震盪"
-    elif score > -1.0:
-        title = "小幅偏空"
-    else:
-        title = "偏空"
-    pointer = max(6.0, min(94.0, 50.0 + 15.0 * score))
-    return score, title, pointer
+def _color(change):
+    if change is None or abs(change) < 1e-9:
+        return FLAT
+    return UP if change > 0 else DN
 
 
 def _cls(value):
@@ -47,76 +29,179 @@ def _num(value, digits=2, suffix=""):
     return "—" if value is None else f"{value:,.{digits}f}{suffix}"
 
 
-def _box(label, value_html, cls="", sub=""):
-    sub_html = f"<em>{escape(sub)}</em>" if sub else ""
-    return (f'<div class="mb-bx"><small>{escape(label)}</small>'
-            f'<b class="{cls}">{value_html}</b>{sub_html}</div>')
+def _md(day):
+    parts = str(day or "").replace("/", "-").split("-")
+    if len(parts) == 3:
+        return f"{int(parts[1])}/{int(parts[2])}"
+    return str(day or "")
+
+
+def _clean(series):
+    return [(d, float(v)) for d, v in (series or []) if v is not None]
+
+
+def _scale(vals, pad=0.1):
+    lo, hi = min(vals), max(vals)
+    span = (hi - lo) or abs(hi) * 0.01 or 1.0
+    return lo - span * pad, hi + span * pad
+
+
+def area_chart(series, fmt=lambda v: f"{v:,.2f}", ref=None, ref_label="", W=170, H=64):
+    """小型面積走勢圖：顏色看整段期間漲跌（紅漲綠跌），標出最高、最低與起訖日。"""
+    pts = _clean(series)
+    if len(pts) < 2:
+        return ""
+    vals = [v for _, v in pts]
+    allv = vals + ([ref] if ref is not None else [])
+    lo, hi = _scale(allv)
+    L, R, T, B = 2, 2, 6, 14
+    xs = [L + i * (W - L - R) / (len(pts) - 1) for i in range(len(pts))]
+
+    def y_of(v):
+        return T + (hi - v) / (hi - lo) * (H - T - B)
+
+    ys = [y_of(v) for v in vals]
+    color = _color(vals[-1] - vals[0])
+    line = " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs, ys))
+    area = f"{L},{H - B} {line} {xs[-1]:.1f},{H - B}"
+    gid = f"g{abs(hash((tuple(vals[:3]), color, W))) % 100000}"
+    ref_svg = ""
+    if ref is not None:
+        ry = y_of(ref)
+        ref_svg = (f'<line x1="{L}" x2="{W - R}" y1="{ry:.1f}" y2="{ry:.1f}" stroke="#8B9BAB" stroke-width="1" stroke-dasharray="3 3"/>'
+                   f'<text x="{W - R}" y="{ry - 2:.1f}" text-anchor="end">{escape(ref_label)}</text>')
+    marks = ""
+    axis = (f'<text x="{L}" y="{H - 3}" text-anchor="start">{escape(_md(pts[0][0]))}</text>'
+            f'<text x="{W - R}" y="{H - 3}" text-anchor="end">{escape(_md(pts[-1][0]))}</text>')
+    return (f'<svg viewBox="0 0 {W} {H}" role="img" aria-hidden="true"><defs>'
+            f'<linearGradient id="{gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="{color}" stop-opacity=".28"/>'
+            f'<stop offset="1" stop-color="{color}" stop-opacity="0"/></linearGradient></defs>'
+            f'{ref_svg}<polygon points="{area}" fill="url(#{gid})"/>'
+            f'<polyline points="{line}" fill="none" stroke="{color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>'
+            f'{marks}<circle cx="{xs[-1]:.1f}" cy="{ys[-1]:.1f}" r="2.8" fill="{color}" stroke="#fff" stroke-width="1.2"/>{axis}</svg>')
+
+
+def bar_chart(series, W=340, H=84):
+    """多空淨部位柱狀圖：零軸以上（淨多）紅、以下（淨空）綠。"""
+    pts = _clean(series)[-40:]
+    if len(pts) < 2:
+        return ""
+    vals = [v for _, v in pts]
+    lo, hi = min(min(vals), 0), max(max(vals), 0)
+    span = (hi - lo) or 1.0
+    L, R, T, B = 2, 2, 6, 14
+    zero = T + hi / span * (H - T - B)
+    bw = (W - L - R) / len(pts)
+    bars = ""
+    for i, v in enumerate(vals):
+        y = T + (hi - max(v, 0)) / span * (H - T - B)
+        h = max(0.8, abs(v) / span * (H - T - B))
+        bars += (f'<rect x="{L + i * bw + 0.6:.1f}" y="{(y if v >= 0 else zero):.1f}" width="{max(1, bw - 1.2):.1f}" '
+                 f'height="{h:.1f}" rx="1" fill="{UP if v > 0 else DN}" opacity="{1 if i == len(vals) - 1 else .55}"/>')
+    return (f'<svg viewBox="0 0 {W} {H}" role="img" aria-hidden="true">'
+            f'<line x1="{L}" x2="{W - R}" y1="{zero:.1f}" y2="{zero:.1f}" stroke="#8B9BAB" stroke-width="1"/>{bars}'
+            f'<text x="{L}" y="{H - 3}" text-anchor="start">{escape(_md(pts[0][0]))}</text>'
+            f'<text x="{W - R}" y="{H - 3}" text-anchor="end">{escape(_md(pts[-1][0]))}</text>'
+            '</svg>')
+
+
+def compare_chart(items, W=340, H=120):
+    """多條走勢疊在一起，起點都設成 100，直接比誰漲得多。items=[(名稱, series)]"""
+    rows = []
+    for name, series in items:
+        pts = _clean(series)
+        if len(pts) >= 2 and pts[0][1]:
+            rows.append((name, [(d, v / pts[0][1] * 100) for d, v in pts]))
+    if not rows:
+        return ""
+    allv = [v for _, p in rows for _, v in p]
+    lo, hi = _scale(allv + [100.0], 0.08)
+    L, R, T, B = 30, 4, 6, 14
+    n = max(len(p) for _, p in rows)
+
+    def y_of(v):
+        return T + (hi - v) / (hi - lo) * (H - T - B)
+
+    grid = ""
+    for f in (0, 0.5, 1):
+        v = hi - f * (hi - lo)
+        y = T + f * (H - T - B)
+        grid += (f'<line x1="{L}" x2="{W - R}" y1="{y:.1f}" y2="{y:.1f}" stroke="#E3E9EF" stroke-width="1"/>'
+                 f'<text x="{L - 3}" y="{y + 3:.1f}" text-anchor="end">{v:.0f}</text>')
+    base = y_of(100.0)
+    grid += f'<line x1="{L}" x2="{W - R}" y1="{base:.1f}" y2="{base:.1f}" stroke="#8B9BAB" stroke-width="1" stroke-dasharray="3 3"/>'
+    lines, legend = "", ""
+    for k, (name, pts) in enumerate(rows):
+        color = LINE_COLORS[k % len(LINE_COLORS)]
+        xs = [L + i * (W - L - R) / (len(pts) - 1) for i in range(len(pts))]
+        pl = " ".join(f"{x:.1f},{y_of(v):.1f}" for x, (_, v) in zip(xs, pts))
+        lines += (f'<polyline points="{pl}" fill="none" stroke="{color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>'
+                  f'<circle cx="{xs[-1]:.1f}" cy="{y_of(pts[-1][1]):.1f}" r="2.4" fill="{color}"/>')
+        legend += f'<span><i style="background:{color}"></i>{escape(name)} <b style="color:{_color(pts[-1][1] - 100)}">{pts[-1][1] - 100:+.1f}%</b></span>'
+    first = rows[0][1]
+    axis = (f'<text x="{L}" y="{H - 3}" text-anchor="start">{escape(_md(first[0][0]))}</text>'
+            f'<text x="{W - R}" y="{H - 3}" text-anchor="end">{escape(_md(first[-1][0]))}</text>')
+    return (f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="近一個月走勢對照">{grid}{lines}{axis}</svg>'
+            f'<div class="mb-leg">{legend}</div>')
+
+
+def _range(series, fmt):
+    vals = [v for _, v in _clean(series)]
+    if len(vals) < 2:
+        return ""
+    return f"近月 低 {fmt(min(vals))}・高 {fmt(max(vals))}"
+
+
+def _card(label, value, pct, chart, sub="", wide=False):
+    pct_html = f'<span class="{_cls(pct)}">{_pct(pct)}</span>' if pct is not None else ""
+    sub_html = f'<div class="r"><span>{escape(sub)}</span></div>' if sub else ""
+    return (f'<div class="mb-ch{" wide" if wide else ""}"><small>{escape(label)}</small>'
+            f'<div class="v"><b>{value}</b>{pct_html}</div>{chart}{sub_html}</div>')
 
 
 def render_sheet(data):
-    """data: {'quotes': {symbol: {'label','close','pct'}}, 'us_date', 'futures', 'fx', 'today'}"""
+    """data: {'quotes': {symbol: {'label','close','pct','series'}}, 'us_date','futures','fx','today'}"""
     q = data.get("quotes") or {}
-    pct = {s: (v or {}).get("pct") for s, v in q.items()}
-    result = mood(pct)
-    if result is None:
+    if not any((v or {}).get("close") is not None for v in q.values()):
         return ""
-    score, title, pointer = result
-    ups = [pct.get(s) for s in ("^DJI", "^IXIC", "^GSPC", "^SOX") if pct.get(s) is not None]
-    if ups:
-        n_up = sum(1 for p in ups if p > 0)
-        if n_up == len(ups):
-            sub = "昨夜美股四大指數全收紅"
-        elif n_up == 0:
-            sub = "昨夜美股四大指數全收黑"
-        else:
-            sub = f"昨夜美股四大指數 {n_up} 個收紅、{len(ups) - n_up} 個收黑"
-    else:
-        sub = "昨夜美股資料暫缺"
+
+    def card(sym, digits=2, suffix="", ref=None, ref_label="", label=None):
+        v = q.get(sym) or {}
+        if v.get("close") is None:
+            return ""
+        fmt = (lambda x: f"{x:,.{digits}f}{suffix}")
+        return _card(label or v.get("label") or sym, fmt(v["close"]), v.get("pct"),
+                     area_chart(v.get("series"), fmt, ref, ref_label), _range(v.get("series"), fmt))
+
     date_text = escape(str(data.get("today") or ""))
     us_date = data.get("us_date")
-    us_label = f"昨夜美股{f'（{escape(us_date)} 收盤）' if us_date else ''}"
-
-    def tile(label, sym):
-        p = pct.get(sym)
-        return f'<div class="mb-tile"><small>{escape(label)}</small><b>{_pct(p)}</b></div>'
-
-    def idx(sym, label=None):
-        v = q.get(sym) or {}
-        return _box(label or v.get("label") or sym, _pct(v.get("pct")), _cls(v.get("pct")),
-                    _num(v.get("close")) if v.get("close") is not None else "")
-
-    risk = []
-    vix = q.get("^VIX") or {}
-    risk.append(_box("VIX 恐慌指數", _num(vix.get("close")), _cls(vix.get("pct")), _pct(vix.get("pct"))))
-    tnx = q.get("^TNX") or {}
-    risk.append(_box("美國 10 年債", _num(tnx.get("close"), 3, "%"), _cls(tnx.get("pct")), _pct(tnx.get("pct"))))
-    dxy = q.get("DX-Y.NYB") or {}
-    risk.append(_box("美元指數", _num(dxy.get("close")), _cls(dxy.get("pct")), _pct(dxy.get("pct"))))
-    oil = q.get("BZ=F") or {}
-    risk.append(_box("布蘭特原油", _num(oil.get("close")), _cls(oil.get("pct")), _pct(oil.get("pct"))))
-
-    tw = []
-    fut = data.get("futures") or {}
-    if fut.get("net") is not None:
-        net = fut["net"]
-        chg = fut.get("change")
-        sub_f = f"{fut.get('day', '')}｜較前一日 {chg:+,} 口" if chg is not None else str(fut.get("day", ""))
-        tw.append(_box("外資台指期淨部位", f"{net:+,} 口", "mb-up" if net > 0 else ("mb-dn" if net < 0 else ""), sub_f))
+    head = (f'<div class="mb-head"><small>{date_text}'
+            f'{f"・美股資料 {escape(us_date)} 收盤" if us_date else ""}</small></div>')
+    compare = compare_chart([((q.get(s) or {}).get("label") or s, (q.get(s) or {}).get("series"))
+                             for s in ("^SOX", "^IXIC", "^GSPC", "^DJI")])
+    compare_html = (f'<div class="mb-sec">近一個月走勢對照（起點＝100）</div><div class="mb-cmp">{compare}</div>'
+                    if compare else "")
+    us = "".join((card("^SOX"), card("^IXIC"), card("^GSPC"), card("^DJI")))
+    risk = "".join((card("^VIX", ref=20.0, ref_label="20"), card("^TNX", 3, "%"),
+                    card("DX-Y.NYB"), card("BZ=F")))
+    tw = [card("TSM", label="台積電 ADR")]
     fx = data.get("fx") or {}
     if fx.get("rate") is not None:
-        tw.append(_box("美元／台幣", f"{fx['rate']:.3f}", "", _pct(fx.get("pct"))))
-    tw_html = (f'<div class="mb-sec">台股相關</div><div class="mb-g">{"".join(tw)}</div>' if tw else "")
-
-    return (
-        f'<div class="mb-hero"><div class="mb-d">{date_text}・盤前</div>'
-        f'<div class="mb-t">今天開盤{escape(title)}</div><div class="mb-s">{escape(sub)}</div>'
-        f'<div class="mb-meter"><i style="left:{pointer:.0f}%"></i></div>'
-        '<div class="mb-ml"><span>偏空</span><span>中性</span><span>偏多</span></div>'
-        f'<div class="mb-tiles">{tile("費半", "^SOX")}{tile("台積電 ADR", "TSM")}{tile("那斯達克", "^IXIC")}</div></div>'
-        f'<div class="mb-sec">{us_label}</div><div class="mb-g">'
-        f'{idx("^DJI")}{idx("^IXIC")}{idx("^GSPC")}{idx("^SOX")}</div>'
-        f'<div class="mb-sec">風險與商品</div><div class="mb-g">{"".join(risk)}</div>'
-        f'{tw_html}<p class="mb-note">{escape(FORMULA_NOTE)}</p>')
+        tw.append(_card("美元／台幣", f"{fx['rate']:.3f}", fx.get("pct"),
+                        area_chart(fx.get("series"), lambda x: f"{x:.2f}"),
+                        _range(fx.get("series"), lambda x: f"{x:.2f}")))
+    fut = data.get("futures") or {}
+    if fut.get("net") is not None:
+        chg = fut.get("change")
+        sub = (f"{_md(fut.get('day'))} 資料" + (f"・較前一日 {chg:+,} 口" if chg is not None else "")
+               + "・零軸以上淨多、以下淨空")
+        tw.append(_card("外資台指期淨部位", f"{fut['net']:+,} 口", None, bar_chart(fut.get("series")),
+                        sub, wide=True))
+    return (head + compare_html
+            + f'<div class="mb-sec">昨夜美股</div><div class="mb-cards">{us}</div>'
+            + f'<div class="mb-sec">風險與商品</div><div class="mb-cards">{risk}</div>'
+            + f'<div class="mb-sec">台股相關</div><div class="mb-cards">{"".join(tw)}</div>'
+            + '<p class="mb-note">資料來自公開行情（Yahoo、期交所），僅供參考，不是預測或買賣建議。</p>')
 
 
 MB_CSS = """
@@ -137,25 +222,26 @@ MB_CSS = """
 #hv2 .mb-sheet-h b{font-size:16px;font-weight:900;color:var(--st-ink,#1d2939)}
 #hv2 .mb-sheet-h label{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--st-soft,#f1f5f8);color:var(--st-ink-soft,#4d6074);font-size:15px;cursor:pointer}
 #hv2 .mb-body{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
-#hv2 .mb-hero{position:relative;padding:18px 16px 18px;border-radius:20px;color:#fff;overflow:hidden;background:radial-gradient(circle at 85% 20%,#ff9a8b 0,#ff6a6a 28%,transparent 55%),linear-gradient(160deg,#16466b,#0b2540)}
-#hv2 .mb-d{font-size:12px;opacity:.78}
-#hv2 .mb-t{font-size:30px;font-weight:900;letter-spacing:1px;margin:6px 0 2px;line-height:1.2}
-#hv2 .mb-s{font-size:13px;opacity:.92}
-#hv2 .mb-meter{margin-top:16px;height:10px;border-radius:6px;background:linear-gradient(90deg,#0F9D63,#ddd 50%,#E5383B);position:relative}
-#hv2 .mb-meter i{position:absolute;top:-5px;width:20px;height:20px;margin-left:-10px;border-radius:50%;background:#fff;border:4px solid #0b2540;box-shadow:0 0 0 3px rgba(255,255,255,.4)}
-#hv2 .mb-ml{display:flex;justify-content:space-between;font-size:11px;opacity:.8;margin-top:8px}
-#hv2 .mb-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
-#hv2 .mb-tile{background:rgba(255,255,255,.14);border-radius:14px;padding:8px 10px}
-#hv2 .mb-tile small{display:block;font-size:11px;opacity:.85}
-#hv2 .mb-tile b{font-size:16px;font-weight:800}
 #hv2 .mb-sec{font-size:12px;font-weight:700;color:var(--st-ink-faint,#8b9bab);margin:16px 2px 8px;display:flex;align-items:center;gap:6px}
 #hv2 .mb-sec:before{content:"";width:4px;height:12px;border-radius:2px;background:#1c5a86}
-#hv2 .mb-g{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-#hv2 .mb-bx{background:var(--st-soft,#f6f8fb);border-radius:14px;padding:10px 12px;min-width:0}
-#hv2 .mb-bx small{display:block;font-size:11.5px;color:var(--st-ink-soft,#6b7c8e)}
-#hv2 .mb-bx b{display:block;font-size:19px;font-weight:800;color:var(--st-ink,#1d2939)}
-#hv2 .mb-bx em{display:block;font-style:normal;font-size:11px;color:var(--st-ink-faint,#8b9bab);margin-top:2px}
 #hv2 .mb-up{color:var(--st-up,#e5383b)!important}#hv2 .mb-dn{color:var(--st-down,#0b8f55)!important}
+#hv2 .mb-head{padding:2px 2px 4px}
+#hv2 .mb-head b{display:block;font-size:20px;font-weight:900;color:var(--st-ink,#1d2939)}
+#hv2 .mb-head small{font-size:11.5px;color:var(--st-ink-faint,#8b9bab)}
+#hv2 .mb-cmp{background:var(--st-soft,#f6f8fb);border-radius:16px;padding:12px 12px 8px}
+#hv2 .mb-cmp svg,#hv2 .mb-ch svg{display:block;width:100%;height:auto}
+#hv2 .mb-leg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:11.5px;color:var(--st-ink-soft,#6b7c8e)}
+#hv2 .mb-leg i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
+#hv2 .mb-leg b{font-family:Inter,sans-serif;font-weight:800}
+#hv2 .mb-cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#hv2 .mb-ch{background:var(--st-soft,#f6f8fb);border-radius:14px;padding:10px 10px 6px;min-width:0}
+#hv2 .mb-ch.wide{grid-column:1/-1}
+#hv2 .mb-ch small{display:block;font-size:11.5px;color:var(--st-ink-soft,#6b7c8e)}
+#hv2 .mb-ch .v{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin:2px 0 4px}
+#hv2 .mb-ch .v b{font-size:18px;font-weight:800;color:var(--st-ink,#1d2939)}
+#hv2 .mb-ch .v span{font-size:12px;font-weight:800}
+#hv2 .mb-ch .r{display:flex;justify-content:space-between;font-size:10.5px;color:var(--st-ink-faint,#8b9bab);margin-top:2px}
+#hv2 .mb-ch text,#hv2 .mb-cmp text{font-size:9px;fill:#8b9bab;font-family:Inter,sans-serif}
 #hv2 .mb-note{font-size:11px;line-height:1.6;color:var(--st-ink-faint,#8b9bab);margin:14px 2px 4px}
 #hv2 .mb-empty{padding:24px 8px;text-align:center;color:var(--st-ink-faint,#8b9bab);font-size:13px}
 @media(min-width:700px){#hv2 .mb-sheet{left:50%;right:auto;width:520px;margin-left:-260px}}

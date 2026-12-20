@@ -60427,19 +60427,49 @@ def _morning_bubble_visible(now=None):
     return (5, 0) <= (now.hour, now.minute) < (13, 30)
 
 
+def _morning_series_bulk(symbols):
+    """近一個月日收盤 {代號: [(日期, 收盤)]}；抓不到的代號就沒有圖，不影響其他。"""
+    def one(symbol):
+        try:
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1mo&interval=1d"
+            res = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0"}).json()
+            result = (res.get("chart") or {}).get("result") or []
+            if not result:
+                return symbol, []
+            stamps = result[0].get("timestamp") or []
+            closes = ((result[0].get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
+            out = []
+            for ts, value in zip(stamps, closes):
+                if value is None:
+                    continue
+                day = datetime.fromtimestamp(int(ts), timezone.utc).strftime("%Y/%m/%d")
+                if out and out[-1][0] == day:
+                    out[-1] = (day, float(value))
+                else:
+                    out.append((day, float(value)))
+            return symbol, out
+        except Exception:
+            return symbol, []
+
+    with ThreadPoolExecutor(max_workers=min(8, len(symbols))) as ex:
+        return dict(ex.map(one, symbols))
+
+
 def _build_morning_bubble_html():
     """早報面板內容：只讀公開行情，失敗的項目就不顯示。"""
     import market_pulse
     import morning_brief
     symbols = [s for _l, s in BRIEF_INDICES] + [s for _l, s in BRIEF_MACRO] + ["TSM"]
     raw = fetch_quotes_bulk(symbols)
+    series = _morning_series_bulk(symbols)
     labels = {s: l for l, s in BRIEF_INDICES + BRIEF_MACRO}
     labels["TSM"] = "台積電 ADR"
     quotes = {}
     for symbol, quote in raw.items():
         if quote:
             close, pct, _diff = quote
-            quotes[symbol] = {"label": labels.get(symbol, symbol), "close": close, "pct": pct}
+            quotes[symbol] = {"label": labels.get(symbol, symbol), "close": close, "pct": pct,
+                              "series": series.get(symbol) or []}
     now = taiwan_now()
     try:
         futures = market_pulse._cached("futures", 1800, lambda: _futures_live_or_snapshot(now.date()))
@@ -60449,6 +60479,8 @@ def _build_morning_bubble_html():
         fx = market_pulse._cached("fx", 300, lambda: market_pulse.fetch_usd_twd(requests))
     except Exception:
         fx = None
+    if fx and fx.get("series"):
+        fx = dict(fx, series=list(fx["series"])[-22:])
     return morning_brief.render_sheet({
         "quotes": quotes, "us_date": _QUOTE_DATES.get("^SOX") or _QUOTE_DATES.get("^IXIC"),
         "futures": futures, "fx": fx,

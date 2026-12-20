@@ -1,48 +1,52 @@
 import morning_brief as mb
 
 
-def quotes(sox=1.3, ixic=1.1, gspc=0.7, tsm=2.1):
-    def q(label, pct, close=100.0):
-        return {"label": label, "close": close, "pct": pct}
-    return {"^SOX": q("費半", sox), "^IXIC": q("那斯達克", ixic), "^GSPC": q("S&P 500", gspc),
-            "^DJI": q("道瓊", 0.4), "TSM": q("台積電 ADR", tsm), "^VIX": q("VIX", -3.0, 14.0),
-            "^TNX": q("10Y", -0.5, 4.18), "DX-Y.NYB": q("DXY", -0.1, 103.6), "BZ=F": q("Brent", 0.8, 74.2)}
+def series(start, end, n=22):
+    return [(f"2026/12/{i + 1:02d}", start + (end - start) * i / (n - 1)) for i in range(n)]
 
 
-def test_mood_labels_follow_fixed_formula():
-    assert mb.mood({"^SOX": 2.0, "^IXIC": 1.5, "^GSPC": 1.0, "TSM": 2.5})[1] == "偏多"
-    assert mb.mood({"^SOX": 0.5, "^IXIC": 0.5, "^GSPC": 0.5, "TSM": 0.5})[1] == "小幅偏多"
-    assert mb.mood({"^SOX": 0.1, "^IXIC": -0.1, "^GSPC": 0.0, "TSM": 0.0})[1] == "震盪"
-    assert mb.mood({"^SOX": -0.6, "^IXIC": -0.6, "^GSPC": -0.6, "TSM": -0.6})[1] == "小幅偏空"
-    assert mb.mood({"^SOX": -2.0, "^IXIC": -2.0, "^GSPC": -2.0, "TSM": -2.0})[1] == "偏空"
+def quotes():
+    def q(label, pct, close, s):
+        return {"label": label, "close": close, "pct": pct, "series": s}
+    return {"^SOX": q("費半", 1.3, 5000, series(4800, 5000)), "^IXIC": q("那斯達克", 1.1, 19000, series(18500, 19000)),
+            "^GSPC": q("S&P 500", 0.7, 6000, series(5900, 6000)), "^DJI": q("道瓊", 0.4, 44000, series(44500, 44000)),
+            "TSM": q("台積電 ADR", 2.1, 200, series(190, 200)), "^VIX": q("VIX", -3.0, 14.0, series(18, 14)),
+            "^TNX": q("10Y", -0.5, 4.18, series(4.3, 4.18)), "DX-Y.NYB": q("DXY", -0.1, 103.6, series(104, 103.6)),
+            "BZ=F": q("Brent", 0.8, 74.2, series(70, 74.2))}
 
 
-def test_mood_reweights_missing_and_handles_all_missing():
-    assert mb.mood({"^SOX": 2.0})[0] == 2.0
-    assert mb.mood({}) is None
-    assert mb.mood({"^SOX": None}) is None
+def sheet():
+    return mb.render_sheet({"quotes": quotes(), "us_date": "12/19", "today": "12/22（週一）",
+                            "futures": {"net": -8420, "change": 1250, "day": "2026/12/19",
+                                        "series": [(f"2026/11/{i + 1:02d}", (-1) ** i * 3000 - 5000 + i * 50) for i in range(30)]},
+                            "fx": {"rate": 31.42, "pct": -0.1, "series": series(31.8, 31.42)}})
 
 
-def test_pointer_is_clamped():
-    assert mb.mood({"^SOX": 50})[2] == 94.0
-    assert mb.mood({"^SOX": -50})[2] == 6.0
-
-
-def test_sheet_has_market_info_and_no_individual_stocks():
-    html = mb.render_sheet({"quotes": quotes(), "us_date": "12/19", "today": "12/22（週一）",
-                            "futures": {"net": -8420, "change": 1250, "day": "2026/12/19"},
-                            "fx": {"rate": 31.42, "pct": -0.1}})
-    assert "今天開盤偏多" in html and "12/19 收盤" in html
+def test_sheet_is_charts_without_mood_or_individual_stocks():
+    html = sheet()
+    assert html.count("<svg") >= 9
+    assert "近一個月走勢對照" in html and "12/19 收盤" in html
     assert "外資台指期淨部位" in html and "-8,420 口" in html and "美元／台幣" in html
-    assert "不是預測" in html
-    for word in ("鴻海", "持股", "除息", "買進", "賣出"):
+    for word in ("開盤偏", "氣氛", "鴻海", "持股", "除息", "買進", "賣出"):
         assert word not in html
 
 
-def test_sheet_empty_without_quotes_and_color_convention():
+def test_up_is_red_and_down_is_green():
+    up = mb.area_chart(series(100, 110))
+    down = mb.area_chart(series(110, 100))
+    assert mb.UP in up and mb.DN not in up.split("</defs>")[1]
+    assert mb.DN in down and mb.UP not in down.split("</defs>")[1]
+
+
+def test_charts_survive_short_or_missing_data():
+    assert mb.area_chart([]) == "" and mb.area_chart([("2026/12/01", 1.0)]) == ""
+    assert mb.bar_chart([]) == "" and mb.compare_chart([("x", [])]) == ""
+    assert mb.area_chart([("2026/12/01", 5.0), ("2026/12/02", 5.0)]).startswith("<svg")
+
+
+def test_vix_reference_line_and_empty_quotes():
+    assert "stroke-dasharray" in mb.area_chart(series(18, 14), ref=20.0, ref_label="20")
     assert mb.render_sheet({"quotes": {}}) == ""
-    html = mb.render_sheet({"quotes": quotes(sox=-2, ixic=-2, gspc=-2, tsm=-2)})
-    assert "今天開盤偏空" in html and "mb-dn" in html
 
 
 def test_placeholder_shell():
