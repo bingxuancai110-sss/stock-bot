@@ -33,7 +33,7 @@ def actual_settings(uid='fixture-user', theme='mist'):
 
 def test_real_settings_fragment_never_includes_a_second_page_header():
     app=Flask(__name__)
-    with app.test_request_context('/web/settings?fragment=1'):
+    with app.test_request_context('/web/settings?s=appearance&fragment=1'):
         response=actual_settings()
         body=response.get_data(as_text=True)
         assert 'data-settings-theme-form' in body

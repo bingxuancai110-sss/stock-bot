@@ -32,7 +32,7 @@
   if(!root||root.dataset.ready==='1')return;
   const panel=document.createElement('details'),panelLabel=document.createElement('summary');panel.id='stockbot-fugle-panel';panelLabel.textContent='富果行情 · 尚未啟用';panel.append(panelLabel,root);
   let mountFrame=0;
-  function mount(){mountFrame=0;const host=document.getElementById('app-page-content');if(!host)return;document.querySelectorAll('#quote-lab').forEach(x=>{if(x!==root)x.remove();});panel.hidden=!/^\/web\/(more|quote-lab)\/?$/.test(location.pathname);panel.classList.toggle('is-compact',location.pathname!=='/web/quote-lab');const slot=panel.hidden?null:host.querySelector('[data-fugle-slot]');const parent=panel.hidden?document.body:(slot||host);if(panel.parentNode!==parent){if(panel.hidden||slot)parent.appendChild(panel);else parent.prepend(panel);}if(location.pathname==='/web/quote-lab')panel.open=true;}
+  function mount(){mountFrame=0;const host=document.getElementById('app-page-content');if(!host)return;document.querySelectorAll('#quote-lab').forEach(x=>{if(x!==root)x.remove();});const slotHere=host.querySelector('[data-fugle-slot]');panel.hidden=!(/^\/web\/(more|quote-lab)\/?$/.test(location.pathname)||(location.pathname==='/web/settings'&&slotHere));panel.classList.toggle('is-compact',location.pathname!=='/web/quote-lab');const slot=panel.hidden?null:slotHere;const parent=panel.hidden?document.body:(slot||host);if(panel.parentNode!==parent){if(panel.hidden||slot)parent.appendChild(panel);else parent.prepend(panel);}if(location.pathname==='/web/quote-lab')panel.open=true;}
   function queueMount(){if(!mountFrame)mountFrame=requestAnimationFrame(mount);}
   mount();
   root.dataset.ready='1';
