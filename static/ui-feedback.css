@@ -781,21 +781,50 @@ html body#stockbot-app a.ui-nav-pending::after{width:20px!important;height:3px!i
 html body#stockbot-app #app-page-content.ui-route-pending{opacity:.88!important;transition:opacity 180ms ease!important;pointer-events:auto}
 @media(prefers-reduced-motion:reduce){html body#stockbot-app #app-page-content.ui-route-pending{opacity:1!important;transition:none!important}html body#stockbot-app #app-page-content.ui-route-arrive,html body#stockbot-app a.ui-nav-pending::after{animation:none!important}}
 
-/* 品牌開場：App 圖示彈出、紅色走勢線自己畫出來 */
-#stockbot-app #stockbot-shell #app-page-content #loading .market-loader-visual{height:auto!important;margin:0 auto 26px!important}
-#stockbot-app #stockbot-shell #app-page-content #loading .sb-mark{position:relative;width:92px;height:92px;margin:0 auto;animation:sb-mark-pop .7s cubic-bezier(.2,1.2,.3,1) both}
-#stockbot-app #stockbot-shell #app-page-content #loading .sb-mark svg{display:block;border-radius:22px;box-shadow:0 12px 28px rgba(49,94,155,.32)}
-#stockbot-app #stockbot-shell #app-page-content #loading .sb-mark-halo{position:absolute;inset:-10px;border-radius:30px;border:2px solid rgba(49,94,155,.35);animation:sb-mark-halo 2.4s ease-out infinite}
-#stockbot-app #stockbot-shell #app-page-content #loading .sb-mark-bg{fill:#315E9B}
-#stockbot-app #stockbot-shell #app-page-content #loading .sb-mark-card{fill:#fff}
-#stockbot-app #stockbot-shell #app-page-content #loading .sb-mark-line{fill:none;stroke:#D93025;stroke-width:9;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:100;stroke-dashoffset:100;animation:sb-mark-draw 2.4s ease-in-out .3s infinite}
-#stockbot-app #stockbot-shell #app-page-content #loading .sb-mark-dot{fill:#D93025;opacity:0;animation:sb-mark-tip 2.4s ease-in-out .3s infinite;transform-origin:140px 64px}
-#stockbot-app #stockbot-shell #app-page-content #loading .market-loader-name{margin:0 0 16px;animation:sb-name-in .6s ease .25s both}
-#stockbot-app #stockbot-shell #app-page-content #loading .market-loader-name b{display:block;font-size:22px;font-weight:900;letter-spacing:.04em;color:var(--sb-app-ink,#1d3445)}
-#stockbot-app #stockbot-shell #app-page-content #loading .market-loader-name small{display:block;margin-top:3px;font-size:10px;font-weight:700;letter-spacing:.22em;color:var(--sb-app-muted,#687d89)}
-@keyframes sb-mark-pop{from{opacity:0;transform:scale(.6) translateY(8px)}to{opacity:1;transform:none}}
-@keyframes sb-mark-halo{0%{opacity:.7;transform:scale(.96)}100%{opacity:0;transform:scale(1.22)}}
-@keyframes sb-mark-draw{0%{stroke-dashoffset:100}55%,88%{stroke-dashoffset:0}100%{stroke-dashoffset:0;opacity:.2}}
-@keyframes sb-mark-tip{0%,50%{opacity:0;transform:scale(.3)}60%{opacity:1;transform:scale(1.35)}72%,88%{opacity:1;transform:scale(1)}100%{opacity:0}}
-@keyframes sb-name-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){#stockbot-app #stockbot-shell #app-page-content #loading :is(.sb-mark,.sb-mark-halo,.sb-mark-line,.sb-mark-dot,.market-loader-name){animation:none!important}#stockbot-app #stockbot-shell #app-page-content #loading .sb-mark-line{stroke-dashoffset:0}#stockbot-app #stockbot-shell #app-page-content #loading .sb-mark-dot{opacity:1}}
+/* 品牌開場 v2：深色漸層、走勢線與成交量柱 → 圖示浮現 → 品牌字（約 2.7 秒，載入完成即結束） */
+#stockbot-app #stockbot-shell #app-page-content #loading.market-loading-screen{background:radial-gradient(110% 70% at 50% 40%,#173a68 0%,#0a1c36 50%,#040c18 100%)!important;color:#fff!important;overflow:hidden!important}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx{position:fixed;inset:0;pointer-events:none}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-tks{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-around;padding:30px 0;-webkit-mask-image:radial-gradient(70% 60% at 50% 50%,transparent 22%,#000 90%);mask-image:radial-gradient(70% 60% at 50% 50%,transparent 22%,#000 90%);opacity:0;animation:sbx-fa 1.2s ease .1s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-tk{white-space:nowrap;overflow:hidden;font-size:11px;letter-spacing:.12em;color:rgba(190,215,255,.16)}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-tk>div{display:inline-block;animation:sbx-tk var(--sp) linear infinite;animation-direction:inherit}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-tk span{margin-right:34px}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-tk b{font-weight:600;margin-right:7px;color:rgba(190,215,255,.26)}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-pts i{position:absolute;border-radius:50%;opacity:0;animation:sbx-pt linear infinite}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-chart{position:absolute;left:0;width:100%;top:calc(50% - 120px);height:120px;overflow:visible;filter:drop-shadow(0 0 8px rgba(255,90,77,.5));transform-origin:50% 40%;animation:sbx-chart 1.15s ease-in-out forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-chart path{fill:none;stroke:#ff5a4d;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:620;stroke-dashoffset:620;animation:sbx-cdr .8s cubic-bezier(.5,0,.2,1) forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-vb{transform-box:fill-box;transform-origin:50% 100%;transform:scaleY(0);animation:sbx-vb .45s cubic-bezier(.2,1,.3,1) forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-glow{position:absolute;left:50%;top:50%;width:220px;height:220px;margin:-190px 0 0 -110px;border-radius:50%;background:radial-gradient(circle,rgba(80,140,230,.5),transparent 65%);opacity:0;animation:sbx-gl 1.6s ease-in-out .9s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-center{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;margin-bottom:34px}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-mark{position:relative;width:88px;height:88px;opacity:0;animation:sbx-mk .65s cubic-bezier(.16,1,.3,1) .95s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-mark svg{display:block;width:88px;height:88px;border-radius:21px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.18)}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-ring{position:absolute;top:0;width:96px;height:96px;margin-top:-4px;border-radius:25px;border:1px solid rgba(255,255,255,.55);opacity:0;animation:sbx-rg .9s ease-out 1.05s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-sheen{position:absolute;inset:0;border-radius:21px;overflow:hidden}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-sheen i{position:absolute;top:-20%;bottom:-20%;width:34%;left:-60%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.5),transparent);transform:skewX(-18deg);animation:sbx-sh .9s ease-in-out 2.1s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-ln{fill:none;stroke:#ee3a2d;stroke-width:9;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:100;stroke-dashoffset:100;animation:sbx-l2 .7s cubic-bezier(.45,0,.2,1) 1.25s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-name{display:flex;justify-content:center;gap:.14em;margin-top:22px;font-size:26px;font-weight:600;letter-spacing:.14em;color:#f4f7fb}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-name span{display:inline-block;opacity:0;filter:blur(8px);transform:translateY(6px);animation:sbx-ch .6s cubic-bezier(.16,1,.3,1) forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-hr{width:120px;height:1px;margin-top:12px;background:linear-gradient(90deg,transparent,#d8c08a,transparent);transform:scaleX(0);animation:sbx-hr .7s cubic-bezier(.16,1,.3,1) 1.7s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-sub{margin-top:11px;font-size:9.5px;font-weight:500;letter-spacing:.44em;padding-left:.44em;color:rgba(216,192,138,.85);opacity:0;animation:sbx-fa .6s ease 1.85s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-slogan{margin-top:14px;font-size:13px;font-weight:300;letter-spacing:.3em;padding-left:.3em;color:rgba(235,242,255,.78);opacity:0;animation:sbx-fa .7s ease 2.0s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .market-loader-inner{width:min(320px,86vw)!important}
+#stockbot-app #stockbot-shell #app-page-content #loading .market-loader-title{color:rgba(255,255,255,.55)!important;font-size:12px!important;font-weight:500!important;letter-spacing:.08em!important}
+#stockbot-app #stockbot-shell #app-page-content #loading .market-loader-status{color:rgba(255,255,255,.4)!important;font-size:11px!important;margin-top:4px!important}
+#stockbot-app #stockbot-shell #app-page-content #loading .market-loader-progress-row{margin-top:18px!important}
+#stockbot-app #stockbot-shell #app-page-content #loading .market-loader-bar{background:rgba(255,255,255,.12)!important}
+#stockbot-app #stockbot-shell #app-page-content #loading .market-loader-bar i{background:linear-gradient(90deg,transparent,#fff,transparent)!important}
+@keyframes sbx-fa{to{opacity:1}}
+@keyframes sbx-tk{to{transform:translateX(-50%)}}
+@keyframes sbx-pt{0%{opacity:0;transform:translateY(0)}15%{opacity:.8}85%{opacity:.5}100%{opacity:0;transform:translateY(-240px)}}
+@keyframes sbx-cdr{to{stroke-dashoffset:0}}
+@keyframes sbx-vb{to{transform:scaleY(1)}}
+@keyframes sbx-chart{0%,70%{opacity:1;transform:none}100%{opacity:0;transform:scale(.2,.5)}}
+@keyframes sbx-gl{0%{opacity:0;transform:scale(.5)}40%{opacity:.9;transform:scale(1)}100%{opacity:.45;transform:scale(1.1)}}
+@keyframes sbx-mk{0%{opacity:0;transform:scale(.88);filter:blur(10px)}100%{opacity:1;transform:none;filter:blur(0)}}
+@keyframes sbx-rg{0%{opacity:.8;transform:scale(1)}100%{opacity:0;transform:scale(2.3)}}
+@keyframes sbx-sh{0%{left:-60%}100%{left:140%}}
+@keyframes sbx-l2{to{stroke-dashoffset:0}}
+@keyframes sbx-ch{to{opacity:1;filter:blur(0);transform:none}}
+@keyframes sbx-hr{to{transform:scaleX(1)}}
+@media(prefers-reduced-motion:reduce){#stockbot-app #stockbot-shell #app-page-content #loading :is(.sbx-tks,.sbx-chart,.sbx-chart path,.sbx-vb,.sbx-glow,.sbx-mark,.sbx-ring,.sbx-sheen i,.sbx-ln,.sbx-name span,.sbx-hr,.sbx-sub,.sbx-slogan,.sbx-pts i,.sbx-tk>div){animation:none!important}#stockbot-app #stockbot-shell #app-page-content #loading :is(.sbx-mark,.sbx-name span,.sbx-sub,.sbx-slogan,.sbx-tks){opacity:1;filter:none;transform:none}#stockbot-app #stockbot-shell #app-page-content #loading .sbx-ln{stroke-dashoffset:0}#stockbot-app #stockbot-shell #app-page-content #loading .sbx-hr{transform:none}#stockbot-app #stockbot-shell #app-page-content #loading :is(.sbx-chart,.sbx-glow,.sbx-ring){display:none}}
+/* 載入完成：品牌畫面淡出，露出頁面 */
+#stockbot-app #stockbot-shell #app-page-content #loading.market-loading-screen.is-complete{opacity:0!important;transform:scale(1.015);transition:opacity .32s ease,transform .32s ease!important;pointer-events:none!important}

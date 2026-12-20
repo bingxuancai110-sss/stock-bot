@@ -55,3 +55,12 @@ def test_tiles_open_trend_charts_and_weights_not_links():
     assert 'for="mp2-ck-x"' in out and 'class="mp2-panel mp2-px"' in out
     assert "<a " not in out
     assert out.count('class="mp2-wr"') == 5
+
+
+def test_placeholder_inlines_prepared_body_and_marks_it_loaded():
+    import market_pulse
+    empty = market_pulse.placeholder_html()
+    assert "正在讀取大盤多空資料" in empty and "data-mp2-inline" not in empty
+    ready = market_pulse.placeholder_html('<div class="mp2-top">OK</div>')
+    assert "OK" in ready and "data-mp2-loaded" in ready and "data-mp2-inline" in ready
+    assert "正在讀取" not in ready

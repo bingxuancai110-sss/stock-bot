@@ -57,6 +57,11 @@
       .catch(function () { if (target.isConnected && emptyHtml) target.innerHTML = emptyHtml; });
   }
   function fill() {
+    // 伺服器已把內容嵌進頁面：不再等請求，只播進場動畫。
+    var pre = document.querySelector('[data-mp2-inline]:not([data-mp2-played])');
+    if (pre) { pre.setAttribute('data-mp2-played', '1'); play(pre, 'mp2-play', 'pulse', true); }
+    var preChips = document.querySelector('[data-hc-inline]:not([data-hc-played])');
+    if (preChips) { preChips.setAttribute('data-hc-played', '1'); play(preChips, 'hc-play', 'chips', false); }
     var box = document.querySelector('[data-market-pulse]:not([data-mp2-loaded])');
     if (box) {
       var body = box.querySelector('[data-market-pulse-body]');
