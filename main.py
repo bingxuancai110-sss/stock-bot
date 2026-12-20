@@ -42661,7 +42661,7 @@ def web_settings(uid):
             sh_back("進階") +
             '<section class="settings-panel"><div class="settings-panel-kicker">即時行情</div>'
             '<h2>富果即時行情</h2>'
-            '<p>自己輸入富果金鑰才會有盤中即時報價，金鑰只存在你這台裝置。</p>'
+            '<p>其他使用者要自己申請富果行情 API 金鑰，貼在下面的欄位即可開啟盤中即時報價，金鑰只存在你這台裝置。若你的帳號已由伺服器提供金鑰，下面會顯示「不需要在這裡輸入」。</p>'
             '<div data-fugle-slot></div></section>' +
             '<section class="settings-panel"><div class="settings-panel-kicker">交易紀錄說明</div>'
             '<h2>關於交易成本</h2>'
