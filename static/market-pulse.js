@@ -108,8 +108,30 @@
       grab.addEventListener('touchend', function () { startY = null; }, { passive: true });
     });
   }
+  // 盤中（週一至週五 9:00–13:35 台北時間）停在首頁時，每 60 秒靜靜換新大盤多空，不重播動畫。
+  function inSession() {
+    var t = new Date(Date.now() + (new Date().getTimezoneOffset() + 480) * 60000);
+    var m = t.getHours() * 60 + t.getMinutes();
+    return t.getDay() >= 1 && t.getDay() <= 5 && m >= 540 && m < 815;
+  }
+  var pulseTimer = null;
+  function autoRefresh() {
+    if (pulseTimer) return;
+    pulseTimer = setInterval(function () {
+      var body = document.querySelector('[data-market-pulse-body]');
+      if (!body || !body.isConnected) { clearInterval(pulseTimer); pulseTimer = null; return; }
+      if (document.hidden || !inSession()) return;
+      fetch('/web/api/market-pulse', { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
+        .then(function (r) { return r.ok ? r.text() : Promise.reject(r.status); })
+        .then(function (html) {
+          if (!body.isConnected || !html || html.indexOf('mp2-empty') !== -1) return;
+          cache['/web/api/market-pulse'] = { at: Date.now(), html: html };
+          body.innerHTML = html;
+        }).catch(function () {});
+    }, 60000);
+  }
   var baseFill = fill;
-  fill = function () { baseFill(); fab(); };
+  fill = function () { baseFill(); fab(); autoRefresh(); };
   window.StockBotMarketPulse = { fill: fill };
   document.addEventListener('stockbot:pagecontentready', fill);
   document.addEventListener('stockbot:homedetailready', fill);

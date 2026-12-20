@@ -21879,9 +21879,43 @@ def cron_fetch_t86():
     return run_in_background("抓法人資料", _do_fetch_t86), 200
 
 
+_FUTURES_SNAPSHOT_KEY = "taifex_foreign_futures:v1"
+
+
+def _store_foreign_futures():
+    """收盤後把外資台指期（含近 60 日走勢）存進資料庫；期交所約 15:00 公布。
+    首頁讀不到期交所時改用這份，重開機也不會遺失。回傳說明文字。"""
+    import market_pulse
+    try:
+        data = market_pulse.fetch_foreign_futures(requests, taiwan_now().date())
+    except Exception as exc:
+        return "外資期貨讀取失敗：%s" % type(exc).__name__
+    if not data:
+        return "外資期貨尚無資料"
+    _save_shared_data_snapshot(_FUTURES_SNAPSHOT_KEY, data, data_date=None,
+                               source_meta={"source": "TAIFEX 三大法人期貨", "day": str(data.get("day"))})
+    market_pulse._cache["futures"] = (time.time(), data)
+    _refresh_in_thread(_refresh_market_pulse)
+    return "外資期貨 %s 淨部位 %s 已存檔" % (data.get("day"), data.get("net"))
+
+
+def _futures_from_snapshot():
+    try:
+        snap = _load_shared_data_snapshot(_FUTURES_SNAPSHOT_KEY, max_age_seconds=10 * 86400)
+        payload = (snap or {}).get("payload") if isinstance(snap, dict) else None
+        if payload and payload.get("series"):
+            payload["series"] = [tuple(x) for x in payload["series"]]
+            return payload
+    except Exception:
+        pass
+    return None
+
+
 def _do_fetch_t86():
     # 清掉快取強制重抓，確保拿到今天最新公布的資料
     _t86_cache["cache_date"] = None
+    fut_note = _store_foreign_futures()
+    print("📈 " + fut_note, flush=True)
     data = fetch_institutional_data()
     if not data:
         return "無資料（非交易日或尚未公布）"
@@ -23103,6 +23137,8 @@ def cron_warmup():
         if callable(refresh):
             run_in_background("美股輪動早晨備援",
                 lambda: _guarded_background_stage("美股輪動早晨備援", refresh, reserve_mb=112))
+    if now.weekday() < 5 and now.hour >= 15:
+        _refresh_in_thread(_store_foreign_futures)
     _refresh_in_thread(_warm_home_cards)
     return run_in_background("預熱快取", _do_warmup), 200
 
@@ -29652,7 +29688,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
-<script defer src="/static/market-pulse.js?v=3"></script>
+<script defer src="/static/market-pulse.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261219-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
@@ -59392,7 +59428,7 @@ def _build_market_pulse_html():
     close_rows = days[0][1] if days else {}
     # 期交所約 15:00 公布當日三大法人；14～17 點縮短快取，新數字出來很快就換上。
     futures_ttl = 300 if now.weekday() < 5 and 14 <= now.hour < 17 else 1800
-    futures = market_pulse._cached("futures", futures_ttl, lambda: market_pulse.fetch_foreign_futures(requests, now.date()))
+    futures = market_pulse._cached("futures", futures_ttl, lambda: market_pulse.fetch_foreign_futures(requests, now.date()) or _futures_from_snapshot())
     fx = market_pulse._cached("fx", 300, lambda: market_pulse.fetch_usd_twd(requests))
     shares = market_pulse._cached("shares", 86400, lambda: market_pulse.fetch_issued_shares(requests))
     taiex = fetch_taiex_summary() or {}
