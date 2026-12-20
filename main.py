@@ -33603,63 +33603,8 @@ def web_pwa_icon():
 @app.route('/web/install')
 @web_login_required
 def web_install(uid):
-    body="""<style>
-.install-page{max-width:900px;margin:auto;padding:8px 10px 90px}.install-hero{background:linear-gradient(135deg,#F7FBFF,#fff);border:1px solid #D9E4EF;border-radius:22px;padding:22px;margin-bottom:14px}.install-hero .eyebrow{font-size:11px;letter-spacing:2px;color:#315E9B;font-weight:900}.install-hero h1{margin:7px 0;font-size:28px;color:#172033}.install-hero p{margin:0;color:#667085;line-height:1.7}.install-step{background:#fff;border:1px solid #E4E7EC;border-radius:18px;padding:18px;margin:12px 0;box-shadow:0 3px 12px rgba(16,24,40,.04)}.install-step-head{display:flex;align-items:center;gap:10px}.install-step-head h2{font-size:20px;margin:0;color:#172033}.install-num{width:32px;height:32px;border-radius:50%;background:#315E9B;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:900}.install-step p{margin:9px 0 0;color:#667085;line-height:1.7;font-size:13px}.install-shot{display:block;width:100%;max-width:710px;height:auto;margin:14px auto 0;border:1px solid #E1E7EE;border-radius:14px;background:#F8FAFC}.install-cover{padding:10px;background:#fff}.install-cover-shot{max-width:980px;margin:0 auto;border:0;border-radius:18px}@media print{.install-page{max-width:980px}.install-step{break-inside:avoid;page-break-inside:avoid}.install-shot{max-height:78vh;object-fit:contain}.install-divider{break-before:page}}.install-note{background:#FFF8E8;border:1px solid #F3E0B0;border-radius:14px;padding:12px;margin-top:12px;color:#705D2B;font-size:12px;line-height:1.65}.install-divider{height:1px;background:#E4E7EC;margin:24px 0}.install-badge{display:inline-block;padding:6px 10px;border-radius:999px;background:#EEF4FB;color:#315E9B;font-size:12px;font-weight:900;margin-bottom:8px}@media(max-width:640px){.install-page{padding:0 2px 90px}.install-hero{border-radius:15px;padding:17px}.install-hero h1{font-size:24px}.install-step{padding:14px}}
-</style>
-<div class='install-page'>
-  <div class='install-hero'>
-    <div class='eyebrow'>TAIWAN STOCK BOT · MOBILE</div>
-    <h1>📱 把台股 BOT 加到手機主畫面</h1>
-    <p>不用下載 App。iPhone 用 Safari、Android 用 Chrome（或你的預設瀏覽器）即可加入主畫面，之後像 App 一樣直接開啟。</p>
-  </div>
-  <div class='install-step install-cover'>
-    <img class='install-shot install-cover-shot' src='/line-assets/install/hero-v119.jpg?v=119' alt='台股 BOT iPhone 與 Android 加入主畫面完整教學'>
-  </div>
-
-  <div class='install-step'>
-    <div class='install-badge'>🍎 iPhone · Safari</div>
-    <div class='install-step-head'><span class='install-num'>1</span><h2>先用 Safari 開啟台股 BOT</h2></div>
-    <p>如果你現在在 LINE 裡，先用外部瀏覽器開啟。安裝主畫面時不要停留在 LINE 內建瀏覽器。</p>
-    <div style='margin-top:12px;padding:14px;border-radius:12px;background:#F5F8FC;color:#315E9B;font-weight:800;text-align:center'>LINE → Safari → 台股 BOT</div>
-  </div>
-  <div class='install-step'>
-    <div class='install-step-head'><span class='install-num'>2</span><h2>點 Safari 的「分享」</h2></div>
-    <p>看到台股 BOT 網頁後，點 Safari 的分享按鈕。下面直接使用台股 BOT 的實際 Safari 分享畫面。找到「加入主畫面」後點進去。</p>
-    <img class='install-shot' src='/line-assets/install/user-share-v121.png?v=121' alt='iPhone Safari 分享選單示意圖'>
-  </div>
-  <div class='install-step'>
-    <div class='install-step-head'><span class='install-num'>3</span><h2>選「加入主畫面」</h2></div>
-    <p>在分享選單找到「加入主畫面」。</p>
-    <img class='install-shot' src='/line-assets/install/user-iphone-addhome-v121.png?v=121' alt='iPhone 加入主畫面示意圖'>
-  </div>
-  <div class='install-step'>
-    <div class='install-step-head'><span class='install-num'>4</span><h2>按「加入」</h2></div>
-    <p>確認「打開為網頁 App」保持開啟，右上角按「加入」。完成後主畫面會出現台股 BOT。</p>
-  </div>
-
-  <div class='install-divider'></div>
-
-  <div class='install-step'>
-    <div class='install-badge'>🤖 Android · Chrome</div>
-    <div class='install-step-head'><span class='install-num'>1</span><h2>用 Chrome 開啟台股 BOT</h2></div>
-    <p>從 LINE 進入後，使用外部瀏覽器開啟；Android 通常會使用 Chrome，也可以使用手機設定的其他預設瀏覽器。</p>
-  </div>
-  <div class='install-step'>
-    <div class='install-step-head'><span class='install-num'>2</span><h2>點右上角「⋮」</h2></div>
-    <p>開啟 Chrome 選單，找到「加到主畫面」或「安裝應用程式」。不同手機與 Chrome 版本文字可能略有不同。</p>
-    <img class='install-shot' src='/line-assets/install/user-android-menu-v121.png?v=121' alt='Android Chrome 選單示意圖'>
-  </div>
-  <div class='install-step'>
-    <div class='install-step-head'><span class='install-num'>3</span><h2>選「加到主畫面」</h2></div>
-    <p>確認台股 BOT 名稱後按「加入」。</p>
-    <img class='install-shot' src='/line-assets/install/user-android-addhome-v121.png?v=121' alt='Android 加到主畫面示意圖'>
-  </div>
-  <div class='install-step'>
-    <div class='install-step-head'><span class='install-num'>4</span><h2>完成</h2></div>
-    <p>主畫面出現台股 BOT 後，以後直接點圖示即可使用。</p>
-  </div>
-  <div class='install-note'><b>💡 找不到「加入主畫面」？</b><br>不同 Android 品牌的選單名稱可能不同；先確認你是在 Chrome 或手機的預設外部瀏覽器，再從瀏覽器選單找「加到主畫面／安裝應用程式」。</div>
-</div>"""
+    import install_guide
+    body = install_guide.render()
     return render_page('加入主畫面教學',body,'more')
 
 

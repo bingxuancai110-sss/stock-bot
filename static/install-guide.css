@@ -1,0 +1,123 @@
+/*
+ * 加入主畫面教學（v2，2026-12-20）。
+ * 每一步都是畫出來的小手機畫面（不用真人截圖、不會過期），要點的地方用藍圈標出來。
+ * 放在 @layer sbstyle：這一層在頁面最前面宣告，能壓過各頁 layer 與深色風格對 a/button/h2 的寬泛覆寫。
+ */
+@layer sbstyle {
+html body .ig{
+  --ig-ink:var(--st-ink,#1D3346); --ig-soft:var(--st-ink-soft,#5B6D7E); --ig-faint:var(--st-ink-faint,#8592A0);
+  --ig-line:var(--st-line,#E2E8ED); --ig-bg:var(--st-soft,#EEF2F5); --ig-card:var(--st-surface,#fff);
+  --ig-accent:var(--st-accent,#1F5F86); --ig-accent-soft:var(--st-accent-soft,#E6EFF5); --ig-on:var(--st-on-accent,#fff);
+  --ig-hot:#2F7BF6;
+  max-width:560px!important; margin:0 auto!important; padding:4px 14px 96px!important;
+  font-family:var(--st-font,-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif)!important; color:var(--ig-ink)!important;
+}
+html body .ig *{box-sizing:border-box!important}
+html body .ig :is(h1,h2,h3,p){margin:0!important; padding:0!important; border:0!important; background:none!important; -webkit-text-fill-color:currentColor!important; letter-spacing:0!important}
+
+/* ── 開頭 ── */
+html body .ig-hero{display:flex!important; align-items:center!important; gap:16px!important; padding:18px!important; border-radius:22px!important;
+  background:var(--st-hero,linear-gradient(135deg,#112c47 0%,#173e5e 55%,#1d6b86 100%))!important; color:var(--st-hero-ink,#fff)!important; overflow:hidden!important; position:relative!important}
+html body .ig-hero h1{font-size:21px!important; line-height:1.35!important; font-weight:800!important; color:inherit!important}
+html body .ig-hero p{margin-top:6px!important; font-size:13.5px!important; line-height:1.6!important; color:inherit!important; opacity:.85}
+html body .ig-hero-icon{flex:0 0 64px!important; width:64px!important; height:64px!important; border-radius:16px!important; box-shadow:0 8px 20px rgba(0,0,0,.25),0 0 0 3px rgba(255,255,255,.18)!important; background:#fff!important}
+html body .ig-done{display:none!important; align-items:center!important; gap:10px!important; margin-top:12px!important; padding:12px 14px!important; border-radius:16px!important; background:#E7F6EE!important; color:#17633F!important; font-size:14px!important; font-weight:700!important}
+html body .ig.is-standalone .ig-done{display:flex!important}
+
+/* LINE 內建瀏覽器提醒 */
+html body .ig-line{display:none!important; margin-top:12px!important; padding:14px!important; border-radius:18px!important; background:#FFF6E5!important; border:1px solid #F3D9A4!important; color:#6B4A0E!important}
+html body .ig.is-line .ig-line{display:block!important}
+html body .ig-line b{display:block!important; font-size:15px!important; margin-bottom:4px!important}
+html body .ig-line p{font-size:13.5px!important; line-height:1.6!important}
+html body .ig-line button{margin-top:10px!important; min-height:38px!important; padding:0 16px!important; border:0!important; border-radius:99px!important; background:#6B4A0E!important; color:#fff!important; font:800 13.5px var(--st-font,inherit)!important; cursor:pointer!important}
+
+/* iPhone／Android 切換 */
+html body .ig-seg{display:grid!important; grid-template-columns:1fr 1fr!important; gap:4px!important; margin:14px 0 4px!important; padding:4px!important; border-radius:99px!important; background:var(--ig-bg)!important}
+html body .ig-seg button{min-height:40px!important; border:0!important; border-radius:99px!important; background:transparent!important; color:var(--ig-soft)!important; font:800 14.5px var(--st-font,inherit)!important; cursor:pointer!important; box-shadow:none!important}
+html body .ig-seg button[aria-pressed="true"]{background:var(--ig-card)!important; color:var(--ig-ink)!important; box-shadow:0 2px 8px rgba(20,40,60,.1)!important}
+html body .ig-detect{min-height:18px!important; margin:6px 4px 2px!important; font-size:12.5px!important; color:var(--ig-faint)!important; text-align:center!important}
+html body .ig-os{display:none!important}
+html body .ig[data-os="ios"] .ig-os[data-os="ios"],html body .ig[data-os="android"] .ig-os[data-os="android"]{display:block!important}
+
+/* ── 步驟 ── */
+html body .ig-steps{list-style:none!important; margin:10px 0 0!important; padding:0!important; counter-reset:ig}
+html body .ig-step{position:relative!important; display:grid!important; grid-template-columns:1fr 132px!important; gap:14px!important; align-items:center!important;
+  margin:0 0 12px!important; padding:16px 14px 16px 16px!important; border:1px solid var(--ig-line)!important; border-radius:20px!important; background:var(--ig-card)!important;
+  box-shadow:0 1px 0 rgba(20,40,60,.03),0 6px 16px rgba(20,40,60,.05)!important}
+html body .ig-num{display:inline-grid!important; place-items:center!important; width:26px!important; height:26px!important; border-radius:50%!important; background:var(--ig-accent)!important; color:var(--ig-on)!important; font:800 13px/1 Inter,var(--st-font,system-ui)!important}
+html body .ig-step .ig-h{display:block!important; margin-top:8px!important; font-size:16.5px!important; line-height:1.4!important; font-weight:800!important; color:var(--ig-ink)!important}
+html body .ig-step p{margin-top:5px!important; font-size:13px!important; line-height:1.6!important; color:var(--ig-soft)!important}
+html body .ig-step p small{display:block!important; margin-top:6px!important; font-size:12px!important; color:var(--ig-faint)!important}
+html body .ig-step b.k{display:inline-block!important; padding:0 6px!important; border-radius:6px!important; background:var(--ig-accent-soft)!important; color:var(--ig-accent)!important; font-weight:800!important}
+html body .ig-step.is-last{background:linear-gradient(135deg,#F2F8FF,#fff)!important}
+@media (max-width:360px){html body .ig-step{grid-template-columns:1fr 112px!important}}
+
+/* ── 畫出來的小手機 ── */
+html body .ig-ph{position:relative!important; width:132px!important; height:176px!important; border-radius:22px!important; border:5px solid #1E2530!important; background:#F4F5F7!important; overflow:hidden!important; font-family:-apple-system,"PingFang TC",sans-serif!important; color:#1C1C1E!important; box-shadow:0 8px 18px rgba(20,30,40,.16)!important}
+@media (max-width:360px){html body .ig-ph{width:112px!important; height:160px!important}}
+html body .ig-ph *{font-size:8px; line-height:1.25}
+html body .ig-ph .pg{position:absolute!important; inset:0!important; padding:10px 8px!important; background:linear-gradient(#EAF0F6,#F7F8FA)!important}
+html body .ig-ph .pg i{display:block!important; height:7px!important; margin:0 0 5px!important; border-radius:4px!important; background:#D7DFE7!important}
+html body .ig-ph .pg i.w6{width:60%!important} html body .ig-ph .pg i.w8{width:80%!important} html body .ig-ph .pg i.hero{height:30px!important; background:#2A5674!important; opacity:.85}
+/* 圈起來的按鈕 */
+html body .ig-ph .hot{position:relative!important; z-index:2!important; box-shadow:0 0 0 2px var(--ig-hot)!important; border-radius:8px!important; background:#fff!important}
+html body .ig-ph .hot::after{content:""!important; position:absolute!important; inset:-6px!important; border-radius:12px!important; border:2px solid var(--ig-hot)!important; opacity:0; animation:igPing 1.8s ease-out infinite}
+html body .ig-ph .tap{position:absolute!important; z-index:3!important; width:16px!important; height:16px!important; border-radius:50%!important; background:rgba(47,123,246,.35)!important; border:2px solid #fff!important; box-shadow:0 2px 6px rgba(0,0,0,.25)!important; animation:igTap 1.8s ease-in-out infinite}
+/* Safari 底部網址列 */
+html body .ig-ph .sf{position:absolute!important; left:6px!important; right:6px!important; bottom:8px!important; display:flex!important; align-items:center!important; gap:4px!important; height:24px!important; padding:0 4px 0 8px!important; border-radius:12px!important; background:rgba(255,255,255,.95)!important; box-shadow:0 2px 8px rgba(0,0,0,.12)!important}
+html body .ig-ph .sf span{flex:1!important; font-size:8px!important; color:#3A3A3C!important; text-align:center!important; white-space:nowrap!important}
+html body .ig-ph .sf .dots{flex:0 0 18px!important; height:18px!important; display:grid!important; place-items:center!important; border-radius:9px!important; font-size:11px!important; font-weight:900!important; color:#1C1C1E!important}
+/* 選單／分享面板 */
+html body .ig-ph .menu{position:absolute!important; left:8px!important; right:8px!important; bottom:36px!important; padding:4px!important; border-radius:10px!important; background:rgba(255,255,255,.97)!important; box-shadow:0 6px 18px rgba(0,0,0,.18)!important}
+html body .ig-ph .menu.top{top:22px!important; bottom:auto!important; left:auto!important; right:6px!important; width:82%!important}
+html body .ig-ph .row{display:flex!important; align-items:center!important; gap:5px!important; padding:5px 6px!important; border-radius:6px!important; color:#1C1C1E!important; white-space:nowrap!important}
+html body .ig-ph .row svg{flex:0 0 10px!important; width:10px!important; height:10px!important; fill:none!important; stroke:#1C1C1E!important; stroke-width:2!important; stroke-linecap:round!important; stroke-linejoin:round!important}
+html body .ig-ph .row.hot{font-weight:800!important}
+html body .ig-ph .sheet{position:absolute!important; left:0!important; right:0!important; bottom:0!important; top:38px!important; padding:8px 6px!important; border-radius:12px 12px 0 0!important; background:#F2F2F7!important; box-shadow:0 -4px 14px rgba(0,0,0,.12)!important}
+html body .ig-ph .sheet .ttl{display:flex!important; align-items:center!important; gap:5px!important; margin-bottom:6px!important; padding:0 2px!important; font-weight:700!important}
+html body .ig-ph .sheet .grp{padding:2px!important; border-radius:8px!important; background:#fff!important}
+/* 「加入主畫面」確認框 */
+html body .ig-ph .dlg{position:absolute!important; inset:0!important; background:#F2F2F7!important; padding:8px 6px!important}
+html body .ig-ph .dlg .bar{display:flex!important; gap:3px!important; white-space:nowrap!important; justify-content:space-between!important; align-items:center!important; margin-bottom:8px!important; font-weight:800!important}
+html body .ig-ph .dlg .bar em{font-style:normal!important; color:#8E8E93!important; font-weight:600!important}
+html body .ig-ph .dlg .add{padding:3px 5px!important; border-radius:9px!important; background:var(--ig-hot)!important; color:#fff!important; font-weight:800!important}
+html body .ig-ph .dlg .add.hot{background:var(--ig-hot)!important}
+html body .ig-ph .dlg .box{display:flex!important; gap:6px!important; align-items:center!important; padding:6px!important; border-radius:8px!important; background:#fff!important; margin-bottom:6px!important}
+html body .ig-ph .dlg .box img{width:24px!important; height:24px!important; border-radius:6px!important}
+html body .ig-ph .dlg .box b{display:block!important; font-size:9px!important}
+html body .ig-ph .dlg .box small{display:block!important; color:#8E8E93!important; font-size:7px!important}
+html body .ig-ph .dlg .tg{display:flex!important; justify-content:space-between!important; align-items:center!important; padding:6px!important; border-radius:8px!important; background:#fff!important; font-weight:600!important}
+html body .ig-ph .dlg .tg i{width:20px!important; height:12px!important; border-radius:6px!important; background:#34C759!important; position:relative!important}
+html body .ig-ph .dlg .tg i::after{content:""!important; position:absolute!important; right:1px!important; top:1px!important; width:10px!important; height:10px!important; border-radius:50%!important; background:#fff!important}
+/* Android：Chrome 頂部 */
+html body .ig-ph .ch{position:absolute!important; left:0!important; right:0!important; top:0!important; display:flex!important; align-items:center!important; gap:4px!important; height:22px!important; padding:0 4px 0 6px!important; background:#fff!important; border-bottom:1px solid #E5E7EB!important}
+html body .ig-ph .ch span{flex:1!important; height:13px!important; border-radius:7px!important; background:#F1F3F4!important; font-size:7px!important; color:#5F6368!important; padding:2px 6px!important; white-space:nowrap!important; overflow:hidden!important}
+html body .ig-ph .ch .kebab{flex:0 0 16px!important; height:16px!important; display:grid!important; place-items:center!important; font-size:11px!important; font-weight:900!important}
+html body .ig-ph .ch ~ .pg{top:22px!important}
+html body .ig-ph .adlg{position:absolute!important; left:8px!important; right:8px!important; top:50px!important; padding:9px!important; border-radius:12px!important; background:#fff!important; box-shadow:0 8px 22px rgba(0,0,0,.25)!important}
+html body .ig-ph .adlg b{display:block!important; font-size:9px!important; margin-bottom:6px!important}
+html body .ig-ph .adlg .app{display:flex!important; gap:5px!important; align-items:center!important; margin-bottom:8px!important}
+html body .ig-ph .adlg .app img{width:20px!important; height:20px!important; border-radius:5px!important}
+html body .ig-ph .adlg .btns{display:flex!important; justify-content:flex-end!important; gap:8px!important; font-weight:800!important; color:#1A73E8!important}
+html body .ig-ph .adlg .btns span{padding:3px 7px!important}
+/* 完成：主畫面 */
+html body .ig-ph.home{background:linear-gradient(160deg,#5B7FA6,#2D4A6B 60%,#1E3350)!important}
+html body .ig-ph .grid{position:absolute!important; inset:14px 10px!important; display:grid!important; grid-template-columns:repeat(4,1fr)!important; gap:8px 6px!important; align-content:start!important}
+html body .ig-ph .grid i{display:block!important; aspect-ratio:1!important; border-radius:6px!important; background:rgba(255,255,255,.28)!important}
+html body .ig-ph .grid .me{position:relative!important; display:block!important; aspect-ratio:1!important; border-radius:6px!important; box-shadow:0 0 0 2px #fff,0 0 12px 3px rgba(255,255,255,.55)!important; animation:igPop 2.4s ease-in-out infinite}
+html body .ig-ph .grid .me img{display:block!important; width:100%!important; height:100%!important; border-radius:6px!important}
+html body .ig-ph .grid .me + small{grid-column:span 1!important}
+html body .ig-ph .lbl{position:absolute!important; left:0!important; right:0!important; bottom:10px!important; text-align:center!important; color:#fff!important; font-size:8.5px!important; font-weight:700!important}
+
+/* 小提示 */
+html body .ig-help{margin-top:6px!important; padding:14px 16px!important; border-radius:18px!important; background:var(--ig-bg)!important}
+html body .ig-help b{display:block!important; font-size:14px!important; margin-bottom:6px!important; color:var(--ig-ink)!important}
+html body .ig-help li{margin:4px 0 0 18px!important; font-size:13px!important; line-height:1.6!important; color:var(--ig-soft)!important}
+html body .ig-help ul{margin:0!important; padding:0!important}
+
+@keyframes igPing{0%{opacity:.9; transform:scale(.92)}80%,100%{opacity:0; transform:scale(1.12)}}
+@keyframes igTap{0%,100%{transform:scale(1); opacity:.95}50%{transform:scale(.78); opacity:.7}}
+@keyframes igPop{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+@media (prefers-reduced-motion:reduce){html body .ig *{animation:none!important}}
+:root[data-ui-theme="paper"] body .ig :is(.ig-step,.ig-hero,.ig-help,.ig-seg,.ig-seg button){border-radius:3px!important}
+}
