@@ -78,10 +78,17 @@ def fetch_foreign_futures(http, today: date):
         end = today - timedelta(days=back)
         if end.weekday() >= 5:
             continue
-        resp = http.post("https://www.taifex.com.tw/cht/3/futContractsDateDown",
-                         data={"queryStartDate": (end - timedelta(days=95)).strftime("%Y/%m/%d"),
-                               "queryEndDate": end.strftime("%Y/%m/%d"), "commodityId": "TXF"},
-                         headers=_HEADERS, timeout=15)
+        resp = None
+        for attempt in range(2):  # 期交所從新加坡常讀取逾時：給 45 秒、失敗再試一次
+            try:
+                resp = http.post("https://www.taifex.com.tw/cht/3/futContractsDateDown",
+                                 data={"queryStartDate": (end - timedelta(days=95)).strftime("%Y/%m/%d"),
+                                       "queryEndDate": end.strftime("%Y/%m/%d"), "commodityId": "TXF"},
+                                 headers=_HEADERS, timeout=45)
+                break
+            except Exception:
+                if attempt:
+                    raise
         resp.raise_for_status()
         rows = parse_taifex_csv(resp.content.decode("big5", errors="ignore"))
         if rows:

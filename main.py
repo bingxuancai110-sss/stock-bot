@@ -21899,6 +21899,24 @@ def _store_foreign_futures():
     return "外資期貨 %s 淨部位 %s 已存檔" % (data.get("day"), data.get("net"))
 
 
+def _futures_live_or_snapshot(today):
+    """先讀期交所（成功就順手存檔），逾時或失敗改用資料庫裡最近一次的存檔。"""
+    import market_pulse
+    try:
+        data = market_pulse.fetch_foreign_futures(requests, today)
+    except Exception as exc:
+        print("⚠️ 外資期貨即時讀取失敗，改用存檔：%s" % type(exc).__name__, flush=True)
+        data = None
+    if data:
+        try:
+            _save_shared_data_snapshot(_FUTURES_SNAPSHOT_KEY, data, data_date=None,
+                                       source_meta={"source": "TAIFEX 三大法人期貨", "day": str(data.get("day"))})
+        except Exception:
+            pass
+        return data
+    return _futures_from_snapshot()
+
+
 def _futures_from_snapshot():
     try:
         snap = _load_shared_data_snapshot(_FUTURES_SNAPSHOT_KEY, max_age_seconds=10 * 86400)
@@ -59428,7 +59446,7 @@ def _build_market_pulse_html():
     close_rows = days[0][1] if days else {}
     # 期交所約 15:00 公布當日三大法人；14～17 點縮短快取，新數字出來很快就換上。
     futures_ttl = 300 if now.weekday() < 5 and 14 <= now.hour < 17 else 1800
-    futures = market_pulse._cached("futures", futures_ttl, lambda: market_pulse.fetch_foreign_futures(requests, now.date()) or _futures_from_snapshot())
+    futures = market_pulse._cached("futures", futures_ttl, lambda: _futures_live_or_snapshot(now.date()))
     fx = market_pulse._cached("fx", 300, lambda: market_pulse.fetch_usd_twd(requests))
     shares = market_pulse._cached("shares", 86400, lambda: market_pulse.fetch_issued_shares(requests))
     taiex = fetch_taiex_summary() or {}
