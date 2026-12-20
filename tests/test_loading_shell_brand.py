@@ -19,3 +19,15 @@ def test_inst_rows_regex_not_swallowed_by_fstring():
     start = src.index("def _inst_rows(")
     body = src[start:start + 1500]
     assert "[0-9]{{3}}" in body and "[0-9]{3}$" not in body
+
+
+def test_warrant_codes_are_not_collected():
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[1].joinpath("main.py").read_text(encoding="utf-8")
+    start = src.index("def _is_warrant_code(")
+    ns = {}
+    exec(src[start:src.index("def save_t86_history")], ns)
+    f = ns["_is_warrant_code"]
+    assert f("030001") and f("089999") and f("912000")
+    assert not f("006201") and not f("00400A") and not f("2330") and not f("00878")
+    assert src.count("_is_warrant_code(") >= 4  # 上市、上櫃解析與寫入各擋一次

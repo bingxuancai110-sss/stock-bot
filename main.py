@@ -12337,6 +12337,8 @@ def _fetch_t86_for_date(query_date):
         result = {}
         for row in rows:
             code = row[code_i].strip()
+            if _is_warrant_code(code):
+                continue
             name = row[name_i].strip()
             foreign_net = to_int(row[foreign_i]) if foreign_i is not None else 0
             trust_net = to_int(row[trust_i]) if trust_i is not None else 0
@@ -12359,6 +12361,12 @@ def _fetch_t86_for_date(query_date):
     except Exception as e:
         print(f"❌ 抓取三大法人資料錯誤（{query_date}）: {e}")
         return None
+
+def _is_warrant_code(code):
+    """權證：六位純數字且不是 00 開頭（006201 這類是 ETF，要保留）。不蒐集也不存。"""
+    code = str(code or "").strip()
+    return len(code) == 6 and code.isdigit() and not code.startswith("00")
+
 
 def save_t86_history(query_date, data):
     """
@@ -12384,6 +12392,7 @@ def save_t86_history(query_date, data):
             info.get("total_net_lots", 0),
         )
         for code, info in data.items()
+        if not _is_warrant_code(code)
     ]
 
     conn = get_db_connection()
@@ -16242,7 +16251,7 @@ def fetch_tpex_institutional():
     result = {}
     for row in rows:
         code = _pick(row, "SecuritiesCompanyCode", "Code")
-        if not code:
+        if not code or _is_warrant_code(code):
             continue
         name = _pick(row, "CompanyName", "Name")
 
