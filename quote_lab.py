@@ -60,7 +60,7 @@ def page_markup():
     <p id="ql-remember-status" class="ql-muted" role="status">尚未儲存金鑰；未勾選時僅在本次開啟期間使用。</p>
     <label class="ql-follow"><input id="ql-follow" type="checkbox" checked> 自動追蹤我的 BOT 持股</label>
     <label for="ql-symbols">串流優先代碼（最多 5 檔）</label>
-    <input id="ql-symbols" type="text" value="2308, 8996, 2383, 2368, 6442" spellcheck="false" autocomplete="off" aria-describedby="ql-symbol-help">
+    <input id="ql-symbols" type="text" value="" placeholder="自己填，例如 2330, 0050（可留空，由你的 BOT 持股自動帶入）" spellcheck="false" autocomplete="off" aria-describedby="ql-symbol-help">
     <p id="ql-symbol-help" class="ql-muted">追蹤模式會略過已不在 BOT 持股的代碼，保留現有串流名額，缺額自動從其他持股補上。其餘持股約每 15 秒查詢；持股較多時自動放慢。取消追蹤可保留原本手動測試模式。</p>
     <div class="ql-controls"><button type="button" id="ql-start">啟用富果行情</button><button type="button" id="ql-stop" disabled>停止連線</button><button type="button" id="ql-change-key">更換金鑰</button><button type="button" id="ql-forget">清除記錄</button></div>
   </section>
