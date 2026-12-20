@@ -207,6 +207,83 @@ def _money_html(flows):
     return f'<div class="mb-sec">資金面</div><div class="mb-cards">{"".join(out)}</div>'
 
 
+def _stock_link(code, name, tab="chips"):
+    return (f'<a class="mb-nm" href="/web/stock-analysis?code={escape(str(code))}&tab={tab}" data-app-nav="1">'
+            f'<b>{escape(str(name))}</b><small>{escape(str(code))}</small></a>')
+
+
+def _hbars(items, fmt, color, empty="目前沒有資料"):
+    """橫條排行：items=[(code, name, value, sub)]，條長依絕對值。"""
+    if not items:
+        return f'<p class="mb-empty" style="padding:8px">{escape(empty)}</p>'
+    top = max(abs(v) for _c, _n, v, _s in items) or 1
+    rows = ""
+    for code, name, value, sub in items:
+        w = max(4, min(100, abs(value) / top * 100))
+        rows += (f'<div class="mb-hb">{_stock_link(code, name)}'
+                 f'<span class="mb-bar"><s style="width:{w:.0f}%;background:{color}"></s></span>'
+                 f'<span class="mb-hv" style="color:{color}">{escape(fmt(value))}<small>{escape(sub)}</small></span></div>')
+    return rows
+
+
+def _focus_html(focus):
+    """今日焦點：昨天資金集中的個股、昨夜美股龍頭、重大訊息與總經新聞（全是已發生的事實）。"""
+    if not focus:
+        return ""
+    out = []
+    val = focus.get("value") or []
+    if val:
+        items = [(r["code"], r["name"], r["value"] / 1e8, f'{r["pct"]:+.2f}%' if r.get("pct") is not None else "")
+                 for r in val]
+        out.append(f'<div class="mb-ch wide"><small>成交金額最大（{escape(_md(focus.get("day")))}，億元）</small>'
+                   f'{_hbars(items, lambda v: f"{v:,.0f} 億", "#1c5a86")}</div>')
+    day = focus.get("inst_day")
+    buys, sells = focus.get("buys") or [], focus.get("sells") or []
+    if buys or sells:
+        b = [(r["code"], r["name"], r["amt"], f'{r["lots"]:+,} 張') for r in buys]
+        s = [(r["code"], r["name"], r["amt"], f'{r["lots"]:+,} 張') for r in sells]
+        out.append(f'<div class="mb-ch wide"><small>三大法人買超最多（{escape(_md(day))}，估算金額）</small>'
+                   f'{_hbars(b, lambda v: f"{v:+,.1f} 億", UP)}</div>')
+        out.append(f'<div class="mb-ch wide"><small>三大法人賣超最多（{escape(_md(day))}，估算金額）</small>'
+                   f'{_hbars(s, lambda v: f"{v:+,.1f} 億", DN)}</div>')
+    lock = focus.get("lock") or []
+    if lock:
+        rows = "".join(
+            f'<div class="mb-hb">{_stock_link(r["code"], r["name"])}<span></span>'
+            f'<span class="mb-hv" style="color:{UP}">連買 {r["streak"]} 天<small>累計 {r["lots"]:,} 張</small></span></div>'
+            for r in lock)
+        out.append(f'<div class="mb-ch wide"><small>三大法人連續買超（最新一天仍在買）</small>{rows}</div>')
+    us = focus.get("us") or []
+    if us:
+        chips = "".join(f'<span class="mb-chip">{escape(n)} <b style="color:{_color(p)}">{p:+.2f}%</b></span>'
+                        for n, p in us if p is not None)
+        out.append(f'<div class="mb-ch wide"><small>昨夜美股半導體龍頭</small><div class="mb-chips" style="margin-top:6px">{chips}</div></div>')
+    sec = f'<div class="mb-sec">昨天資金動向（個股）</div><div class="mb-cards">{"".join(out)}</div>' if out else ""
+    news = ""
+    evs = focus.get("events") or []
+    items = focus.get("news") or []
+    lines = ""
+    for ev in evs:
+        title = str(ev.get("title") or "")
+        title = title if len(title) <= 46 else title[:45] + "…"
+        lines += (f'<div class="mb-nw"><a href="/web/stock-analysis?code={escape(str(ev.get("code")))}" data-app-nav="1">'
+                  f'<b>{escape(str(ev.get("name") or ev.get("code")))}</b><small>{escape(str(ev.get("code")))}'
+                  f'・{escape(_md(ev.get("day")))} {escape(str(ev.get("time") or ""))}</small>'
+                  f'<span>{escape(title)}</span></a></div>')
+    for it in items:
+        src = f"（{it['source']}）" if it.get("source") else ""
+        inner = f'<b>總經</b><small>{escape(src)}</small><span>{escape(str(it["title"]))}</span>'
+        link = it.get("link")
+        lines += (f'<div class="mb-nw"><a href="{escape(link)}" target="_blank" rel="noopener noreferrer">{inner}</a></div>'
+                  if link else f'<div class="mb-nw"><a>{inner}</a></div>')
+    if lines:
+        news = f'<div class="mb-sec">重大訊息與新聞</div><div class="mb-ch wide">{lines}</div>'
+    if not (sec or news):
+        return ""
+    foot = '<p class="mb-note">以上都是昨天已發生的資料，不代表今天會延續，也不是買賣建議；法人金額為買賣超張數 × 收盤價的估算。</p>'
+    return sec + news + foot
+
+
 def render_sheet(data):
     """data: {'quotes': {symbol: {'label','close','pct','series'}}, 'us_date','futures','fx','today'}"""
     q = data.get("quotes") or {}
@@ -261,6 +338,7 @@ def render_sheet(data):
             + f'<div class="mb-sec">風險與商品</div><div class="mb-cards">{risk}</div>'
             + f'<div class="mb-sec">台股相關</div><div class="mb-cards">{"".join(tw)}</div>'
             + money
+            + _focus_html(data.get("focus"))
             + '<p class="mb-note">資料來自公開行情（Yahoo、證交所、期交所），僅供參考，不是預測或買賣建議。</p>')
 
 
@@ -305,6 +383,18 @@ MB_CSS = """
 #hv2 .mb-chips{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px}
 #hv2 .mb-chip{background:var(--st-surface,#fff);border-radius:10px;padding:3px 8px;font-size:11.5px;color:var(--st-ink-soft,#6b7c8e)}
 #hv2 .mb-chip b{font-family:Inter,sans-serif;font-weight:800}
+#hv2 .mb-hb{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.8fr) 78px;align-items:center;gap:8px;padding:7px 0;border-top:1px solid rgba(139,155,171,.18)}
+#hv2 .mb-hb:first-of-type{border-top:0}
+#hv2 .mb-nm{display:block;min-width:0;text-decoration:none;color:var(--st-ink,#1d2939)}
+#hv2 .mb-nm b{font-size:13.5px;font-weight:800}#hv2 .mb-nm small{display:inline;margin-left:4px;font-size:10.5px}
+#hv2 .mb-bar{display:block;height:8px;border-radius:4px;background:rgba(139,155,171,.15);overflow:hidden}
+#hv2 .mb-bar s{display:block;height:100%;border-radius:4px;text-decoration:none}
+#hv2 .mb-hv{text-align:right;font-family:Inter,"Noto Sans TC",sans-serif;font-weight:800;font-size:12.5px;white-space:nowrap}
+#hv2 .mb-hv small{display:block;font-size:10px;font-weight:600;color:var(--st-ink-faint,#8b9bab)}
+#hv2 .mb-nw{padding:9px 0;border-top:1px solid rgba(139,155,171,.18)}#hv2 .mb-nw:first-child{border-top:0}
+#hv2 .mb-nw a{display:block;text-decoration:none;color:var(--st-ink,#1d2939)}
+#hv2 .mb-nw b{font-size:13px;font-weight:800}#hv2 .mb-nw small{display:inline;margin-left:6px;font-size:10.5px}
+#hv2 .mb-nw span{display:block;font-size:12.5px;line-height:1.5;color:var(--st-ink-soft,#4d6074);margin-top:2px}
 #hv2 .mb-note{font-size:11px;line-height:1.6;color:var(--st-ink-faint,#8b9bab);margin:14px 2px 4px}
 #hv2 .mb-empty{padding:24px 8px;text-align:center;color:var(--st-ink-faint,#8b9bab);font-size:13px}
 @media(min-width:700px){#hv2 .mb-sheet{left:50%;right:auto;width:520px;margin-left:-260px}}

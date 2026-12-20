@@ -70,3 +70,29 @@ def test_money_section_charts_and_colors():
     assert "資金面" in html and "三大法人合計買賣超" in html and "全市場成交金額" in html and "融資餘額" in html
     assert "外資累計" in html and "虛線＝近一個月平均" in html and "證交所" in html
     assert mb.render_sheet({"quotes": quotes(), "flows": {}}).count("資金面") == 0
+
+
+def test_focus_section_lists_stocks_events_and_news_without_advice():
+    import morning_focus as mf
+    rows = [("2330", "2026-12-18", "台積電", 3000, 500, -100), ("2317", "2026-12-18", "鴻海", -9000, 0, 0),
+            ("2454", "2026-12-18", "聯發科", 100, 0, 0), ("0050", "2026-12-18", "元大台灣50", 999, 0, 0)]
+    day, buys, sells = mf.inst_money_board(rows, {"2330": 1000.0, "2317": 200.0, "2454": 1500.0}, {"2330": "台積電"})
+    assert day == "2026-12-18" and buys[0]["code"] == "2330" and round(buys[0]["amt"], 1) == 34.0
+    assert sells[0]["code"] == "2317" and round(sells[0]["amt"], 1) == -18.0
+    assert all(b["code"] != "0050" for b in buys)
+    events = [{"kind": "material", "code": "2330", "name": "台積電", "day": "2026-12-19", "time": "09:30", "title": "公告董事會決議" },
+              {"kind": "material", "code": "9999", "day": "2026-12-19", "title": "不在排名內"},
+              {"kind": "insider", "code": "2330", "day": "2026-12-19", "title": "董監轉讓"}]
+    picked = mf.pick_events(events, {"2330": 1}, "2026-12-17")
+    assert [e["code"] for e in picked] == ["2330"] and picked[0]["kind"] == "material"
+    focus = {"day": "2026-12-18", "value": [{"code": "2330", "name": "台積電", "value": 5e10, "pct": 1.2}],
+             "inst_day": day, "buys": buys, "sells": sells,
+             "lock": [{"code": "2330", "name": "台積電", "streak": 4, "lots": 9000}],
+             "us": [("輝達 NVDA", 1.5)], "events": picked,
+             "news": [{"title": "聯準會議息", "source": "X", "link": "https://example.com/a"}]}
+    html = mb.render_sheet({"quotes": quotes(), "focus": focus})
+    for text in ("昨天資金動向", "成交金額最大", "三大法人買超最多", "三大法人賣超最多", "連買 4 天",
+                 "輝達 NVDA", "重大訊息與新聞", "公告董事會決議", "聯準會議息", "不是買賣建議"):
+        assert text in html
+    assert 'rel="noopener noreferrer"' in html and "不在排名內" not in html
+    assert "建議買進" not in html and mb.render_sheet({"quotes": quotes(), "focus": {}}).count("昨天資金動向") == 0

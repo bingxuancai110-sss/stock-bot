@@ -60455,6 +60455,56 @@ def _morning_series_bulk(symbols):
         return dict(ex.map(one, symbols))
 
 
+def _build_morning_focus(now):
+    """早報「昨天資金動向（個股）」與重大訊息；每一項失敗就只是少一塊。"""
+    import hot_rank
+    import home_chips
+    import market_pulse
+    import morning_focus
+    focus = {}
+    naive_now = now.replace(tzinfo=None)
+    board = market_pulse._cached("board", 600, lambda: hot_rank.get_board(naive_now, requests, store=_HotRankDayStore()))
+    close_rows = _latest_close_rows()
+    prices = {code: (row or {}).get("close") for code, row in close_rows.items() if (row or {}).get("close")}
+    names = {code: (row or {}).get("name") for code, row in close_rows.items()}
+    rank = {}
+    if board:
+        focus["day"] = board.get("day")
+        focus["value"] = list(board.get("value") or [])[:5]
+        rank = {i["code"]: n for n, i in enumerate(board.get("value") or [], 1)}
+    rows = _inst_rows(days=12, with_dealer=True)
+    day, buys, sells = morning_focus.inst_money_board(rows, prices, names)
+    focus.update(inst_day=day, buys=buys, sells=sells)
+    try:
+        shares = market_pulse._cached("shares", 86400, lambda: market_pulse.fetch_issued_shares(requests)) or {}
+        _lock_day, lock = home_chips.lock_board(rows, shares, prices=prices)
+        focus["lock"] = (lock.get("all") or [])[:5]
+    except Exception:
+        focus["lock"] = []
+    try:
+        quotes = fetch_quotes_bulk([s for _l, s in BRIEF_STOCKS if s != "TSM"])
+        focus["us"] = [(label, (quotes.get(sym) or (None, None))[1]) for label, sym in BRIEF_STOCKS if sym != "TSM"]
+    except Exception:
+        focus["us"] = []
+    try:
+        store = _company_event_store()
+        values = sorted(((code, (row or {}).get("value") or 0) for code, row in (close_rows or {}).items()),
+                        key=lambda kv: -kv[1])[:100]
+        rank100 = {code: n for n, (code, _v) in enumerate(values, 1)}
+        since = (now.date() - timedelta(days=3)).isoformat()
+        focus["events"] = morning_focus.pick_events(
+            list((store.get("events") or {}).values()), rank100, since)
+        for ev in focus["events"]:
+            ev.setdefault("name", names.get(ev.get("code")))
+    except Exception:
+        focus["events"] = []
+    try:
+        focus["news"] = [dict(item, link=_valid_news_uri(item.get("link"))) for item in _morning_macro_news()]
+    except Exception:
+        focus["news"] = []
+    return focus
+
+
 def _build_morning_bubble_html():
     """早報面板內容：只讀公開行情，失敗的項目就不顯示。"""
     import market_pulse
@@ -60484,6 +60534,11 @@ def _build_morning_bubble_html():
     if fx and fx.get("series"):
         fx = dict(fx, series=list(fx["series"])[-22:])
     try:
+        focus = _build_morning_focus(now)
+    except Exception as exc:
+        print("⚠️ 早報焦點個股整理失敗：%s" % type(exc).__name__, flush=True)
+        focus = None
+    try:
         import money_flow
         flows = market_pulse._cached("morning_flows", 900, lambda: money_flow.fetch_flows(requests, now.date()))
     except Exception as exc:
@@ -60491,7 +60546,7 @@ def _build_morning_bubble_html():
         flows = None
     return morning_brief.render_sheet({
         "quotes": quotes, "us_date": _QUOTE_DATES.get("^SOX") or _QUOTE_DATES.get("^IXIC"),
-        "futures": futures, "fx": fx, "flows": flows,
+        "futures": futures, "fx": fx, "flows": flows, "focus": focus,
         "today": f"{now.month}/{now.day}（週{'一二三四五六日'[now.weekday()]}）",
     })
 
