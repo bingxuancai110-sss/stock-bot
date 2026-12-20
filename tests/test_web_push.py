@@ -176,6 +176,18 @@ def test_line_push_is_mirrored_to_the_app(ns):
     assert calls["web"] == [("U1", "異常提醒", "2330 急跌")] and calls["line"] == ["U1"]
 
 
+def test_morning_brief_gets_its_own_app_notification_that_opens_the_panel(ns):
+    calls = _wire(ns, [{"endpoint": "e"}], line_too=False)
+    ns["send_web_push"] = lambda uid, title, body, subscriptions=None, url=None, tag=None: calls["web"].append((uid, title, body, url, tag))
+    msg = SimpleNamespace(alt_text="🔥 今日值得注意\n月線",
+                          _app_push={"title": "盤前早報", "body": "昨夜美股：費城半導體 +1.30%",
+                                     "url": "/web/portfolio?open=morning", "tag": "morning-brief"})
+    ns["_push_line_with_retry"]("U1", msg)
+    _join_threads()
+    assert calls["web"] == [("U1", "盤前早報", "昨夜美股：費城半導體 +1.30%", "/web/portfolio?open=morning", "morning-brief")]
+    assert calls["line"] == []
+
+
 def test_app_only_users_skip_line(ns):
     calls = _wire(ns, [{"endpoint": "e"}], line_too=False)
     ns["_push_line_with_retry"]("U1", SimpleNamespace(text="提醒"))

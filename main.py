@@ -3678,6 +3678,12 @@ def _mirror_line_push_to_web(user_id, message):
     subs = _web_push_subscriptions(user_id)
     if not subs:
         return False
+    override = getattr(message, "_app_push", None)
+    if isinstance(override, dict) and override.get("title"):
+        threading.Thread(target=send_web_push, args=(user_id, override["title"], override.get("body", "")),
+                         kwargs={"subscriptions": subs, "url": override.get("url") or "/web/notifications",
+                                 "tag": override.get("tag")}, daemon=True).start()
+        return True
     text = _line_message_text(message).strip()
     if not text:
         return False
@@ -21141,6 +21147,32 @@ def _premarket_ma20_html(user_id):
     return render_ma20_html(_morning_ma20_brief(user_id))
 
 
+def _morning_app_push(user_id):
+    """App 手機通知版的盤前早報：一行昨夜美股事實，點開直接展開首頁的早報面板。"""
+    if not _morning_bubble_visible():
+        return None
+    parts = []
+    for item in _morning_macro_data():
+        if item.get("group") == "美股指數" and item.get("pct") is not None and item.get("label") in ("費城半導體", "那斯達克", "S&P 500"):
+            parts.append(f"{item['label']} {item['pct']:+.2f}%")
+    if not parts:
+        return None
+    return {"title": "盤前早報", "body": "昨夜美股：" + "・".join(parts) + "\n點開看資金面、個股與重大訊息",
+            "url": "/web/portfolio?open=morning", "tag": "morning-brief"}
+
+
+def _morning_message_with_app_push(user_id):
+    """排程用：盤前 LINE 訊息，並附上給 App 通知用的內容（只有 App 訂閱者會用到）。"""
+    message = build_morning_push_message(user_id)
+    try:
+        app_push = _morning_app_push(user_id)
+        if message is not None and app_push:
+            message._app_push = app_push
+    except Exception as exc:
+        print("⚠️ 早報 App 通知內容整理失敗：%s" % type(exc).__name__, flush=True)
+    return message
+
+
 def build_morning_push_message(user_id, base_url=None):
     """建立盤前 LINE 訊息：事件、美股與總經摘要，完整分析由按鈕導向今日網頁。"""
     from taiex_morning import lines as ma20_lines, flex as ma20_flex
@@ -21911,9 +21943,10 @@ def cron_push_watchlist():
         abort(403)
     if not _admin_feature_enabled('line_daily'):
         return "LINE 每日推播目前已由管理員關閉。", 200
+    _refresh_in_thread(_refresh_morning_bubble)  # 通知點開時，早報面板的資料已經備好
     return run_in_background(
         "盤前推播",
-        lambda: push_to_users(get_notify_users(), build_morning_push_message, "盤前推播")), 200
+        lambda: push_to_users(get_notify_users(), _morning_message_with_app_push, "盤前推播")), 200
 
 @app.route("/cron/detect-premarket-changes", methods=["POST", "GET"])
 def cron_detect_premarket_changes():
@@ -29785,7 +29818,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
 <script defer src="/static/market-pulse.js?v=5"></script>
-<script defer src="/static/morning-brief.js?v=1"></script>
+<script defer src="/static/morning-brief.js?v=2"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261219-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">

@@ -30,6 +30,15 @@
           body.removeAttribute('data-mb-loaded');
         });
     }
+    // 從早報通知點進來（?open=morning）：直接展開面板，並把網址上的記號拿掉。
+    try {
+      var url = new URL(location.href);
+      if (url.searchParams.get('open') === 'morning' && toggle) {
+        url.searchParams.delete('open');
+        history.replaceState(history.state, '', url.pathname + (url.search || '') + url.hash);
+        setTimeout(function () { toggle.checked = true; toggle.dispatchEvent(new Event('change')); }, 400);
+      }
+    } catch (e) {}
     if (toggle) toggle.addEventListener('change', function () {
       if (!toggle.checked) return;
       box.classList.add('seen');
