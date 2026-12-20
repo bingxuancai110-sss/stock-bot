@@ -59950,7 +59950,7 @@ def _inst_rows(days=25, codes=None, with_dealer=False):
                            WHERE trade_date >= %s AND code = ANY(%s)""", (since, list(codes)))
         else:
             cur.execute(f"""SELECT {cols} FROM inst_history
-                           WHERE trade_date >= %s AND code ~ '^[1-9][0-9]{3}$'""", (since,))
+                           WHERE trade_date >= %s AND code ~ '^[1-9][0-9]{{3}}$'""", (since,))
         rows = cur.fetchall()
         conn.rollback()
         cur.close()
