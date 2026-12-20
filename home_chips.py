@@ -373,6 +373,14 @@ def render_stocks_page(groups, query="", message=""):
             f'<input type="search" name="q" value="{html.escape(query, quote=True)}" placeholder="輸入代號或名稱，例如 2330 或 台積電" '
             'autocomplete="off" enterkeyhint="search" aria-label="搜尋個股"><button type="submit">查詢</button></form>'
             f'{msg}{"".join(radios)}<div class="sk-tabs">{"".join(tabs)}</div>{"".join(panels)}'
+            '<script>(function(){var f=document.currentScript.parentNode.querySelector(".sk-search");if(!f)return;'
+            'f.addEventListener("submit",function(e){if(!f.isConnected)return;var q=(f.q.value||"").trim();if(!q){e.preventDefault();return}'
+            'e.preventDefault();var b=f.querySelector("button");if(b)b.disabled=true;'
+            'fetch("/web/api/stock-resolve?q="+encodeURIComponent(q),{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(d){'
+            'if(b)b.disabled=false;if(d&&d.code){var a=document.createElement("a");a.href="/web/stock-analysis?code="+encodeURIComponent(d.code);'
+            'a.setAttribute("data-app-nav","1");a.hidden=true;f.appendChild(a);a.click();setTimeout(function(){a.remove()},50)}'
+            'else{var m=f.parentNode.querySelector(".sk-msg");if(!m){m=document.createElement("p");m.className="sk-msg";f.after(m)}'
+            'm.textContent="找不到「"+q+"」，請改用股票代號試試。"}}).catch(function(){if(b)b.disabled=false;f.submit()})},true)})();</script>'
             '<p class="sk-foot">點一檔就進個股頁；上方「總覽／基本面／產業／籌碼／技術／動態」可以直接跳到想看的地方。'
             'EPS 年增＝最新一季 EPS 比去年同季；大戶週變化＝千張大戶持股比例本週比上週（百分點）。</p></div>')
 

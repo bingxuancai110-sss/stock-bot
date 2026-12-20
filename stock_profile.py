@@ -612,7 +612,7 @@ def build_signals(k, limit=8):
     out = []
     plain_pat = {p_[0]: p_[2] for p_ in PATTERNS}
     for j, _pid, d, name in marks["pat"]:
-        out.append({"j": j, "name": name, "d": d, "cat": "型態", "layers": (),
+        out.append({"j": j, "name": name, "d": d, "cat": "型態", "layers": (), "pid": _pid,
                     "plain": plain_pat.get(_pid, "") + "。" + ("這次判讀偏多。" if d > 0 else "這次判讀偏空。" if d < 0 else "這次屬於變盤提醒。")})
     for j, d in marks["cross"]:
         out.append({"j": j, "name": "5/20 日線" + ("金叉" if d > 0 else "死叉"), "d": d, "cat": "均線", "layers": ("o-ma5", "o-ma20"),
@@ -626,6 +626,7 @@ def build_signals(k, limit=8):
                               "若發生在 80 以上的高檔，訊號比較可靠。") + "下方小圖就是 K、D 兩條線，虛線標出交叉的那天。"})
     for j, d in marks["brk"]:
         out.append({"j": j, "name": "突破 20 日高" if d > 0 else "跌破 20 日低", "d": d, "cat": "價位", "layers": (),
+                    "lvl": (max if d > 0 else min)([v for v in (k["h"] if d > 0 else k["l"])[max(0, j - 20):j] if v is not None] or [None]),
                     "plain": ("股價漲過了近 20 個交易日的最高點，表示上方沒有壓力了，常是新一波上漲的起點；但突破後若很快跌回去就是假突破。" if d > 0 else
                               "股價跌破近 20 個交易日的最低點，表示下方支撐失守，容易再往下探；但若很快站回去就可能是假跌破。")})
     for j, a, b, fill, d in marks["gap"]:
@@ -636,7 +637,7 @@ def build_signals(k, limit=8):
                             "向上缺口代表一開盤就大漲，還沒有回補，下方色塊常成為支撐；若被跌回補掉，漲勢就弱了。" if d > 0 else
                             "向下缺口代表一開盤就大跌，還沒有回補，上方色塊常成為壓力；若被漲回補掉，跌勢就緩了。")})
     for j, r in marks["spike"]:
-        out.append({"j": j, "name": f"爆量 {r:.1f} 倍", "d": 0, "cat": "量能", "layers": (),
+        out.append({"j": j, "name": f"爆量 {r:.1f} 倍", "d": 0, "cat": "量能", "layers": (), "r": r,
                     "plain": "當天成交量是平常（20 日均量）的好幾倍，表示有大資金進出、市場很關注。爆量搭配上漲偏多、搭配下跌偏空，單看爆量本身只是「要變盤的提醒」。"})
     out.sort(key=lambda x: (-x["j"], x["cat"]))
     seen, uniq = set(), []
@@ -815,9 +816,26 @@ def render_kline(k, sigs=()):
         g = ""
         if sg.get("gap"):
             ga, gb = sg["gap"]
-            g += (f'<rect x="{x - cw / 2:.1f}" y="{y(gb):.1f}" width="{W - R - x + cw / 2:.1f}" '
-                  f'height="{max(2.0, y(ga) - y(gb)):.1f}" fill="{col}" opacity=".28"/>')
-        g += (f'<rect x="{x - cw * 2.2:.1f}" y="{PT}" width="{cw * 4.4:.1f}" height="{PB - PT}" fill="{col}" opacity=".12" rx="3"/>'
+            gx0 = xs[max(0, j - 1)] - cw / 2
+            gy0, gy1 = y(gb), y(ga)
+            if gy1 - gy0 < 6:
+                mid_ = (gy0 + gy1) / 2
+                gy0, gy1 = mid_ - 3, mid_ + 3
+            g += (f'<rect x="{gx0:.1f}" y="{gy0:.1f}" width="{W - R - gx0:.1f}" height="{gy1 - gy0:.1f}" fill="{col}" opacity=".3"/>'
+                  f'<line x1="{gx0:.1f}" x2="{W - R}" y1="{gy0:.1f}" y2="{gy0:.1f}" stroke="{col}" stroke-width="1.2"/>'
+                  f'<line x1="{gx0:.1f}" x2="{W - R}" y1="{gy1:.1f}" y2="{gy1:.1f}" stroke="{col}" stroke-width="1.2"/>'
+                  f'<text x="{gx0 - 3:.1f}" y="{(gy0 + gy1) / 2 + 3:.1f}" text-anchor="end" class="tag" fill="{col}" stroke="#fff" stroke-width="3" paint-order="stroke">缺口 {_fp(ga)}～{_fp(gb)}</text>')
+        if sg.get("lvl") is not None:
+            ly = y(sg["lvl"])
+            lx0 = xs[max(0, j - 20)]
+            g += (f'<line x1="{lx0:.1f}" x2="{W - R}" y1="{ly:.1f}" y2="{ly:.1f}" stroke="{col}" stroke-width="1.4" stroke-dasharray="5 3"/>'
+                  f'<text x="{W - R + 3}" y="{ly + 3:.1f}" class="tag" fill="{col}">{_fp(sg["lvl"])}</text>'
+                  f'<text x="{lx0 + 2:.1f}" y="{ly - 4:.1f}" class="tag" fill="{col}">近 20 日{"高點" if sg["d"] > 0 else "低點"}</text>')
+        if sg["cat"] in ("型態", "價位") or sg.get("pid"):
+            cy_ = (y(k["h"][j]) + y(k["l"][j])) / 2
+            g += (f'<ellipse cx="{x:.1f}" cy="{cy_:.1f}" rx="{max(cw * 1.5, 6):.1f}" ry="{max((y(k["l"][j]) - y(k["h"][j])) / 2 + 6, 10):.1f}" '
+                  f'fill="none" stroke="{col}" stroke-width="1.6"/>')
+        g += (f'<rect x="{x - cw * 2.2:.1f}" y="{PT}" width="{cw * 4.4:.1f}" height="{PB - PT}" fill="{col}" opacity=".10" rx="3"/>'
               f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{PT}" y2="{PB}" stroke="{col}" stroke-width="1" stroke-dasharray="3 3"/>')
         label = f'{sg["name"]}・{_md_date(k, j)}'
         lw = sum(10 if ord(ch) > 255 else 5.6 for ch in label) + 16
@@ -837,6 +855,11 @@ def render_kline(k, sigs=()):
         f'<g class="mk-s"><circle cx="{xs[j]:.1f}" cy="{vy(k["v"][j]) - 4:.1f}" r="2.6"/>'
         f'<text x="{xs[j]:.1f}" y="{vy(k["v"][j]) - 8:.1f}" text-anchor="middle">爆量{r:.1f}倍</text></g>'
         for j, r in mk["spike"][-4:]) + '</g>')
+    for si, sg in enumerate(sigs):
+        if sg["cat"] == "量能":
+            j = sg["j"]
+            parts.append(f'<g class="ov o-s{si}"><rect x="{xs[j] - cw * 1.1:.1f}" y="{VT}" width="{cw * 2.2:.1f}" height="{VB - VT}" fill="#f59e0b" opacity=".25"/>'
+                         f'<text x="{min(xs[j], W - R - 30):.1f}" y="{VT + 10}" text-anchor="middle" class="tag" fill="#b7791f">量是平常的 {sg["r"]:.1f} 倍</text></g>')
     parts.append(f'<g class="ov o-vma">{_poly(xs, k["vma"], vy, "ml vma")}'
                  f'<text class="tag vma-t" x="{W - R + 3}" y="{VT + 18}">20日均量</text></g>')
     main = f'<svg class="spk-svg" viewBox="0 0 {W} {VB + 16}" role="img" aria-label="日 K 線">{"".join(parts)}</svg>'
