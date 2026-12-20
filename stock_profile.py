@@ -349,7 +349,7 @@ def render_tech(t, k=None):
     for si in zoom_ok:
         extra_css += (f"#spk-s{si}:checked~.spx-kbox-full{{display:none}}#spk-s{si}:checked~.spx-kbox-zoom{{display:block}}"
                       f"#spk-s{si}:checked~#spk-full:checked~.spx-kbox-full{{display:block}}#spk-s{si}:checked~#spk-full:checked~.spx-kbox-zoom{{display:none}}"
-                      f"#spk-s{si}:checked~#spk-full:checked~.spx-kbox-full .spk-zm-back{{display:inline-block}}")
+                      f"#spk-s{si}:checked~#spk-full:checked~.spx-kbox-full .spk-zm-back{{display:block}}")
     return (
         f'<style>{extra_css}</style><div class="spk">{radios}{cats}'
         '<input type="checkbox" class="spk-ck" id="spk-adv" aria-label="進階指標">'
@@ -681,8 +681,8 @@ def render_kline(k, sigs=(), cid="spk-clip"):
         return '<p class="spx-empty">日線資料不足，暫時畫不出 K 線。</p>'
     n = len(k["c"])
     W, L, R = 372, 4, 56
-    PT, PB = 8, 158          # 價格區
-    VT, VB = 166, 204        # 成交量區
+    PT, PB = 8, 184          # 價格區
+    VT, VB = 192, 232        # 成交量區
     pw = W - L - R
     cw = pw / n
     xs = [L + cw * (i + .5) for i in range(n)]
@@ -840,10 +840,11 @@ def render_kline(k, sigs=(), cid="spk-clip"):
                   f'<text x="{lx0 + 2:.1f}" y="{ly - 4:.1f}" class="tag" fill="{col}">近 20 日{"高點" if sg["d"] > 0 else "低點"}</text>')
         if sg["cat"] in ("型態", "價位") or sg.get("pid"):
             cy_ = (y(k["h"][j]) + y(k["l"][j])) / 2
-            g += (f'<ellipse cx="{x:.1f}" cy="{cy_:.1f}" rx="{max(cw * 1.5, 6):.1f}" ry="{max((y(k["l"][j]) - y(k["h"][j])) / 2 + 6, 10):.1f}" '
+            g += (f'<ellipse cx="{x:.1f}" cy="{cy_:.1f}" rx="{max(min(max(cw * 1.5, 6), W - R - x - 1), 3):.1f}" ry="{max((y(k["l"][j]) - y(k["h"][j])) / 2 + 6, 10):.1f}" '
                   f'fill="none" stroke="{col}" stroke-width="1.6"/>')
         if not sg.get("gap"):
-            g += (f'<rect x="{x - cw * 2.2:.1f}" y="{PT}" width="{cw * 4.4:.1f}" height="{PB - PT}" fill="{col}" opacity=".10" rx="3"/>'
+            hx0, hx1 = max(x - cw * 2.2, L), min(x + cw * 2.2, W - R)
+            g += (f'<rect x="{hx0:.1f}" y="{PT}" width="{hx1 - hx0:.1f}" height="{PB - PT}" fill="{col}" opacity=".10" rx="3"/>'
                   f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{PT}" y2="{PB}" stroke="{col}" stroke-width="1" stroke-dasharray="3 3"/>')
             label = f'{sg["name"]}・{_md_date(k, j)}'
             lw = sum(10 if ord(ch) > 255 else 5.6 for ch in label) + 16
@@ -919,7 +920,7 @@ def render_kline(k, sigs=(), cid="spk-clip"):
     return f'<div class="spx-kbox">{main}{"".join(subs)}</div>'
 
 
-ZOOM_BARS = 40
+ZOOM_BARS = 30
 
 
 def _slice_k(k, a):
@@ -1143,7 +1144,7 @@ SPX_CSS = """
 .spk-svg .cd line,.spk-svg line.cd{stroke:#0b8f55;stroke-width:1}.spk-svg .cd rect,.spk-svg rect.cd{fill:#0b8f55}
 .spk-svg .vol rect{opacity:.45}
 .spk-svg .ov,.spx-kbox .spk-sub{display:none}
-.spk-zm{position:absolute;right:8px;top:8px;z-index:2;font-size:11.5px;font-weight:800;color:#2f6fdb;background:rgba(255,255,255,.92);border:1px solid #d6e2f7;border-radius:999px;padding:3px 10px;cursor:pointer;-webkit-tap-highlight-color:transparent}.spk-zm-back{display:none}
+.spk-zm{display:block;width:max-content;margin:0 6px 4px auto;font-size:11.5px;font-weight:800;color:#2f6fdb;background:rgba(255,255,255,.92);border:1px solid #d6e2f7;border-radius:999px;padding:3px 10px;cursor:pointer;-webkit-tap-highlight-color:transparent}.spx-kbox .spk-zm-back{display:none}
 .spk-svg .ml{fill:none;stroke-width:1.4;stroke-linejoin:round}
 .spk-svg .ml.m5{stroke:#f59e0b}.spk-svg .tag.m5{fill:#b7791f}
 .spk-svg .ml.m20{stroke:#2f6fdb}.spk-svg .tag.m20{fill:#2f6fdb}
