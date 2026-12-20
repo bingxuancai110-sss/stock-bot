@@ -29820,7 +29820,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/market-pulse.js?v=5"></script>
 <script defer src="/static/morning-brief.js?v=2"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
-<script defer src="/static/fugle-live.js?v=20261219-2"></script>
+<script defer src="/static/fugle-live.js?v=20261220-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-20">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
@@ -33988,7 +33988,7 @@ def web_home(uid):
 
 # 通知台上方只留一個入口：所有通知開關、走 App 或 LINE、靜音都集中在「設定 › 通知」。
 NOTIFY_SETTINGS_ENTRY_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=8">
-<a class="push-entry" href="/web/settings#notify" data-app-nav="1">
+<a class="push-entry" href="/web/settings?s=notify" data-app-nav="1">
   <span class="push-entry-bell" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3a6 6 0 0 0-6 6v3.4L4.3 15.3A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.7L18 12.4V9a6 6 0 0 0-6-6Zm0 19a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22Z" fill="currentColor"/></svg></span>
   <span class="push-entry-text"><b>通知設定</b><small>手機通知、每種提醒走 App 或 LINE、靜音時段</small></span>
   <span class="push-entry-go" aria-hidden="true">›</span>
@@ -42557,6 +42557,131 @@ def web_settings(uid):
             '</section>'
         )
 
+    google_email = ""
+    try:
+        _conn = get_db_connection()
+        try:
+            _cur = _conn.cursor()
+            _cur.execute("SELECT email FROM user_auth_identities WHERE provider='google' AND user_id=%s "
+                         "AND email IS NOT NULL ORDER BY created_at LIMIT 1", (str(uid),))
+            _row = _cur.fetchone()
+            _conn.rollback()
+            _cur.close()
+            google_email = str(_row[0]) if _row and _row[0] else ""
+        finally:
+            release_db_connection(_conn)
+    except Exception:
+        google_email = ""
+    if "@" in google_email:
+        _name, _, _host = google_email.partition("@")
+        google_email = (_name[:2] + "***@" + _host)
+    line_state = "unknown"
+    try:
+        if _line_link.is_line_native(uid):
+            line_state = "native"
+        else:
+            _conn = get_db_connection()
+            try:
+                _cur = _conn.cursor()
+                line_state = "linked" if _line_link.link_for_account(_cur, uid) else "none"
+                _conn.rollback()
+                _cur.close()
+            finally:
+                release_db_connection(_conn)
+    except Exception:
+        line_state = "unknown"
+    line_badge = {"native": ("g", "LINE 帳號"), "linked": ("g", "已綁定"), "none": ("w", "未綁定")}.get(line_state, ("", ""))
+    google_badge = ('<span class="sh-badge g">已登入</span>' if google_email else '<span class="sh-badge w">未綁定</span>')
+    theme_label_now = html.escape(WEB_UI_THEMES.get(selected_theme, {}).get("label", ""))
+    msg_is_unlink = (request.method == "POST" and (request.form.get("action") or "") == "unlink_line")
+    section = (request.args.get("s") or "").strip()
+    if request.method == "POST":
+        section = {"save_ui_theme": "appearance", "unlink_line": "account"}.get((request.form.get("action") or "").strip(), section)
+    if section not in ("account", "notify", "appearance", "advanced"):
+        section = ""
+
+    def sh_row(href, ico, tint, title, hint, right=""):
+        return (f'<a class="sh-row" href="/web/settings?s={href}" data-app-nav="1">'
+                f'<span class="sh-ico sh-{tint}" aria-hidden="true">{ico}</span>'
+                f'<span class="sh-text"><b>{title}</b><small>{hint}</small></span>{right}'
+                '<span class="sh-chev" aria-hidden="true">›</span></a>')
+
+    def sh_back(title):
+        return (f'<div class="sh-top"><a class="sh-back" href="/web/settings" data-app-nav="1" aria-label="回到設定">‹</a>'
+                f'<h2>{title}</h2></div>')
+
+    logout_card = ('<div class="sh-card sh-logout"><a class="settings-account-btn is-danger" href="/auth/logout">登出目前帳號</a></div>'
+                   '<p class="settings-muted sh-note">只會登出這個瀏覽器，不會刪除帳號、持股、交易紀錄、自選股或設定。</p>')
+    if section == "account":
+        section_html = (
+            sh_back("帳號") +
+            '<section class="settings-panel" id="account">'
+            '<div class="settings-panel-kicker">登入方式</div>'
+            f'<h2>Google{" · " + html.escape(google_email) if google_email else ""}</h2>'
+            '<p>三件事不同：「登入」是進入已存在的帳號；「綁定」是替目前帳號多加一種登入方式；「登出」只離開這個瀏覽器。系統不會自動合併帳號，資料也不會被刪除。</p>'
+            '<a class="settings-account-btn is-primary" href="/auth/google?mode=login">使用 Google 登入既有帳號</a>'
+            f'<a class="settings-account-btn is-secondary" href="{html.escape(google_bind_href, quote=True)}">綁定 Google 到目前帳號</a>'
+            '</section>'
+            '<section class="settings-panel" id="line">'
+            '<div class="settings-panel-kicker">LINE</div>'
+            '<h2>LINE 連線</h2>'
+            f'{_settings_line_row_html(uid)}'
+            '</section>'
+            '<section class="settings-panel settings-logout-panel">'
+            '<div class="settings-panel-kicker">切換帳號</div>'
+            '<h2>登出／切換帳號</h2>'
+            '<p>要換帳號時先登出，再用另一個 Google 帳號登入。要回到原帳號，請用原本綁定的 Google 登入。</p>'
+            '<a class="settings-account-btn is-danger" href="/auth/logout">登出目前帳號</a>'
+            '</section>')
+    elif section == "notify":
+        section_html = (
+            sh_back("通知") +
+            '<section class="settings-panel settings-notify-panel" id="notify">'
+            '<div class="settings-panel-kicker">通知</div>'
+            '<h2>通知要送到哪裡</h2>'
+            f'{PUSH_SETTINGS_CARD_HTML}'
+            '</section>')
+    elif section == "appearance":
+        section_html = (
+            sh_back("外觀") +
+            '<section class="settings-panel" id="appearance">'
+            '<div class="settings-panel-kicker">個人化外觀</div>'
+            '<h2>網站風格</h2>'
+            '<p>點一下就會立刻換成那個風格，並自動存到你的帳號，不用重新整理。每個風格的顏色、字體、圓角都不一樣。</p>'
+            '<form class="settings-theme-form" method="post" action="/web/settings?s=appearance" data-settings-theme-form>'
+            f'{csrf_hidden_input()}<input type="hidden" name="action" value="save_ui_theme">'
+            f'<div class="settings-theme-grid">{theme_options_html}</div>'
+            '<span class="settings-theme-live" data-theme-status role="status" aria-live="polite"></span>'
+            '<button class="settings-theme-save" type="submit">套用並儲存風格</button>'
+            '</form></section>'
+            '<section class="settings-panel"><div class="settings-panel-kicker">這台裝置</div>'
+            '<h2>觸覺回饋</h2><div id="haptics-slot"></div></section>')
+    elif section == "advanced":
+        section_html = (
+            sh_back("進階") +
+            '<section class="settings-panel"><div class="settings-panel-kicker">即時行情</div>'
+            '<h2>富果即時行情</h2>'
+            '<p>自己輸入富果金鑰才會有盤中即時報價，金鑰只存在你這台裝置。</p>'
+            '<div data-fugle-slot></div></section>' +
+            '<section class="settings-panel"><div class="settings-panel-kicker">交易紀錄說明</div>'
+            '<h2>關於交易成本</h2>'
+            '<p>手續費與證交稅請在交易當下直接填寫：買進時填在「新增持股」的手續費欄，賣出時填在賣出面板。以對帳單上的實際金額為準，比用折扣推算準確。</p>'
+            '<p style="margin-top:10px">持股頁的「淨損益」是未實現的估計值，會依牌價手續費與證交稅試算；實際賣出時一律以你填寫的交易成本為準。</p></section>')
+    else:
+        section_html = (
+            '<script>(function(){var m={"#notify":"notify","#appearance":"appearance","#account":"account","#line":"account"},k=m[location.hash];if(k&&!/[?&]s=/.test(location.search))location.replace("/web/settings?s="+k)})()</script>'
+            '<div class="sh-sec">帳號</div><div class="sh-card">'
+            + sh_row("account", "G", "grey", "登入方式", f'Google{" · " + html.escape(google_email) if google_email else ""}', google_badge)
+            + sh_row("account", "L", "green", "LINE 綁定", "收 LINE 通知、在 LINE 查自選股",
+                     (f'<span class="sh-badge {line_badge[0]}">{line_badge[1]}</span>' if line_badge[1] else ""))
+            + '</div><div class="sh-sec">通知</div><div class="sh-card">'
+            + sh_row("notify", "🔔", "rose", "通知設定", "走 App 或 LINE、每種提醒的開關、靜音時段")
+            + '</div><div class="sh-sec">外觀</div><div class="sh-card">'
+            + sh_row("appearance", "🎨", "blue", "網站風格與觸覺回饋", "7 種風格點一下就換、點按震動", f'<span class="sh-val">{theme_label_now}</span>')
+            + '</div><div class="sh-sec">進階</div><div class="sh-card">'
+            + sh_row("advanced", "⚡", "amber", "富果即時行情與交易成本說明", "盤中即時報價、手續費怎麼填")
+            + '</div>' + logout_card
+            + (admin_users_panel or ""))
     body = f'''<style>
 .settings-page{{max-width:760px;margin:0 auto}}
 .settings-panel{{margin:12px 0;padding:18px;border:1px solid var(--rule,#ded8cd);border-radius:12px;background:var(--paper,#fffefa);color:var(--ink,#29372f)}}
@@ -42601,45 +42726,23 @@ def web_settings(uid):
 .settings-theme-save{{display:block;width:100%;margin-top:12px;padding:11px;border:0;border-radius:9px;background:var(--brass);color:#fff;font-weight:850;cursor:pointer}}
 @media(max-width:480px){{.settings-theme-grid{{grid-template-columns:1fr 1fr}}.sty-pv strong{{font-size:12px}}}}
 /* 帳號按鈕要有 class：風格層會把沒有 class 的連結改成強調色，深底按鈕的字就看不見。 */#app-page-content a.settings-account-btn{{display:block;text-align:center;text-decoration:none;padding:12px 14px;border-radius:8px;font-weight:800;margin-top:12px;border:1px solid transparent}}#app-page-content a.settings-account-btn.is-primary{{background:#245779;color:#fff!important;-webkit-text-fill-color:#fff}}#app-page-content a.settings-account-btn.is-secondary{{margin-top:10px;background:#eef5fa;background:color-mix(in srgb,currentColor 9%,transparent);border-color:#c9dceb;border-color:color-mix(in srgb,currentColor 28%,transparent);color:#245779!important;-webkit-text-fill-color:#245779}}#app-page-content a.settings-account-btn.is-danger{{background:#fff5f4;background:color-mix(in srgb,currentColor 8%,transparent);border-color:#e7c4c0;border-color:color-mix(in srgb,currentColor 28%,transparent);color:#a33b32!important;-webkit-text-fill-color:#a33b32}}
+.sh-sec{{margin:16px 4px 6px;font-size:13px;font-weight:600;letter-spacing:.04em;opacity:.65}}
+.sh-card{{overflow:hidden;border:1px solid var(--rule,#e3e9ef);border-radius:16px;background:var(--paper,#fff)}}
+#app-page-content a.sh-row{{display:flex;align-items:center;gap:12px;padding:12px 14px;color:inherit;text-decoration:none;border-top:1px solid var(--rule,#e3e9ef)}}
+.sh-card>a.sh-row:first-child{{border-top:0}}
+.sh-ico{{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:17px;background:#E8EDF2}}
+.sh-green{{background:rgba(6,199,85,.14);color:#078A3F}}.sh-rose{{background:#FBE5E8}}.sh-blue{{background:#E3EDF8}}.sh-amber{{background:#FBEEDD}}
+.sh-text{{flex:1;min-width:0;display:flex;flex-direction:column}}.sh-text b{{font-size:15px;font-weight:700}}.sh-text small{{font-size:12px;opacity:.65;line-height:1.5}}
+.sh-badge{{flex:none;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#E3EDF8;color:#1c5a86}}
+.sh-badge.g{{background:#E3F8EC;color:#078A3F}}.sh-badge.w{{background:#FBF1DC;color:#B27A0A}}
+.sh-val{{flex:none;font-size:12px;opacity:.7}}.sh-chev{{flex:none;opacity:.45;font-size:20px}}
+.sh-top{{display:flex;align-items:center;gap:10px;margin:4px 0 8px}}.sh-top h2{{margin:0;font-size:22px;font-weight:800}}
+#app-page-content a.sh-back{{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--paper,#fff);border:1px solid var(--rule,#e3e9ef);color:inherit;text-decoration:none;font-size:20px}}
+.sh-logout{{margin-top:16px;padding:12px}}.sh-note{{margin:8px 6px 0!important}}
 </style>
 <div class="settings-page">
   {f'<div class="msg">{html.escape(msg)}</div>' if msg else ''}
-  <section class="settings-panel" id="appearance">
-    <div class="settings-panel-kicker">個人化外觀</div>
-    <h2>網站風格</h2>
-    <p>點一下就會立刻換成那個風格，並自動存到你的帳號，不用重新整理。每個風格的顏色、字體、圓角都不一樣。</p>
-    <form class="settings-theme-form" method="post" action="/web/settings#appearance" data-settings-theme-form>{csrf_hidden_input()}<input type="hidden" name="action" value="save_ui_theme">
-      <div class="settings-theme-grid">{theme_options_html}</div>
-      <span class="settings-theme-live" data-theme-status role="status" aria-live="polite"></span>
-      <button class="settings-theme-save" type="submit">套用並儲存風格</button>
-    </form>
-  </section>
-  <section class="settings-panel" id="account">
-    <div class="settings-panel-kicker">帳號與跨裝置同步</div>
-    <h2>帳號登入方式</h2>
-    <p>登入是進入已存在的台股 BOT 帳號；綁定則是把 Google 登入方式連到目前帳號。兩者不同，請依需求選擇，系統不會自動合併帳號。</p>
-    <a class="settings-account-btn is-primary" href="/auth/google?mode=login">使用 Google 登入既有帳號</a>
-    <a class="settings-account-btn is-secondary" href="{html.escape(google_bind_href, quote=True)}">綁定 Google 到目前帳號</a>
-    {_settings_line_row_html(uid)}
-  </section>
-  <section class="settings-panel settings-logout-panel">
-    <div class="settings-panel-kicker">帳號安全</div>
-    <h2>登出／切換帳號</h2>
-    <p>只會登出這個瀏覽器，不會刪除台股 BOT 帳號、持股、交易紀錄、自選股或設定。要回到原帳號時，請使用原本綁定的 Google 帳號登入。</p>
-    <a class="settings-account-btn is-danger" href="/auth/logout">登出目前帳號</a>
-  </section>
-  <section class="settings-panel settings-notify-panel" id="notify">
-    <div class="settings-panel-kicker">通知</div>
-    <h2>通知要送到哪裡</h2>
-    {PUSH_SETTINGS_CARD_HTML}
-  </section>
-  {admin_users_panel}
-  <section class="settings-panel">
-    <div class="settings-panel-kicker">交易紀錄說明</div>
-    <h2>關於交易成本</h2>
-    <p>手續費與證交稅請在交易當下直接填寫：買進時填在「新增持股」的手續費欄，賣出時填在賣出面板。以對帳單上的實際金額為準，比用折扣推算準確。</p>
-    <p style="margin-top:10px">持股頁的「淨損益」是未實現的估計值，會依牌價手續費與證交稅試算；實際賣出時一律以你填寫的交易成本為準。</p>
-  </section>
+  {section_html}
 </div>'''
     return respond_page("設定", body, "settings")
 
@@ -45784,10 +45887,10 @@ def web_more(uid):
 
     nav = ' data-app-nav="1"'
     theme_label = html.escape(WEB_UI_THEMES.get(get_web_ui_theme(uid), {}).get("label", ""))
-    account = ('<a class="mp-account" href="/web/settings#appearance">'
+    account = ('<a class="mp-account" href="/web/settings" data-app-nav="1">'
                '<span class="mp-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span>'
-               '<span class="mp-text"><b>我的帳號</b>'
-               f'<small>網站風格：{theme_label or "預設"}・Google／LINE 登入</small></span>'
+               '<span class="mp-text"><b>我的帳號與設定</b>'
+               f'<small>帳號、通知、外觀・目前風格 {theme_label or "預設"}</small></span>'
                '<svg class="mp-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>')
     # 底部只剩五格：個股比較、排行榜、產業地圖放在最上面的「常用」。
     frequent = group("常用", [
@@ -45803,19 +45906,13 @@ def web_more(uid):
         row("/web/us-rotation", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z", "美股輪動", "美國產業趨勢與台灣供應鏈", nav, "teal"),
         row("/web/etf", "M12 3v9h9A9 9 0 1 1 12 3zM15 3.5A9 9 0 0 1 20.5 9H15z", "ETF 專區", "高股息、市值型、主題型", nav, "amber"),
     ])
-    settings = group("設定", [
-        row("/web/settings#appearance", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0", "外觀與帳號", "網站風格、Google 登入、LINE"),
-        row("/web/settings#notify", "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4", "通知設定", "走 App 或 LINE、靜音時段", nav, "rose"),
-        row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"', "slate"),
-    ]).replace('</div></div>', '<div data-fugle-slot></div></div></div>')
     help_rows = group("說明", [
+        row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"', "slate"),
         row("/web/portfolio?tour=1", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z", "新手導覽", "一步一步認識各分頁", ' data-sb-tour-start="1"'),
         row("/web/leaderboard/history", "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4m8-4h3a3 3 0 0 1-3 4M12 13v4m-4 4h8m-6-4h4", "排行榜歷史與規則", "月榜、賽季與計分方式"),
         row("/web/portfolio#sources", "M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "資料來源", "行情、法人與 ETF 資料從哪來"),
     ])
-    # 觸覺回饋的「關閉／精簡／完整」由 haptics.js 放進這個位置。
-    feel = '<div class="mp-group" role="group" aria-label="觸覺回饋"><h2>觸覺回饋</h2><div id="haptics-slot"></div></div>'
-    body = '<div class="mp-page">' + account + frequent + tools + settings + feel + help_rows
+    body = '<div class="mp-page">' + account + frequent + tools + help_rows
     if is_admin(uid):
         body += group("管理員", [row("/web/admin", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", "管理員後台", "使用者、排程與資料狀態")])
     body += '</div><link rel="stylesheet" href="/static/more-page.css?v=3">'

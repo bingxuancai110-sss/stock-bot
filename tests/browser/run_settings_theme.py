@@ -34,7 +34,7 @@ start=SOURCE.index("  document.addEventListener('submit',",SOURCE.index('// 一�
 legacy=SOURCE[start:SOURCE.index('  // 套牢籌碼',start)].replace('{{','{').replace('}}','}')
 
 def markup(fragment=False):
-    with app.test_request_context('/web/settings'+('?fragment=1' if fragment else '')):
+    with app.test_request_context('/web/settings?s=appearance'+('&fragment=1' if fragment else '')):
         result=actual_settings(theme=state['theme'])
         rendered=result.get_data(as_text=True) if hasattr(result,'get_data') else result
     if fragment:return rendered

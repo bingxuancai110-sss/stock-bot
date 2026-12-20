@@ -20,7 +20,7 @@ def render(admin):
 
 def test_groups_are_tools_settings_help_and_admin_only_for_admins():
     page = render(admin=False)
-    assert [part.split("</h2>")[0] for part in page.split("<h2>")[1:]] == ["常用", "工具", "設定", "觸覺回饋", "說明"]
+    assert [part.split("</h2>")[0] for part in page.split("<h2>")[1:]] == ["常用", "工具", "說明"]
     assert "管理員後台" not in page
     assert "管理員後台" in render(admin=True)
 
@@ -35,7 +35,7 @@ def test_no_entries_that_the_bottom_tabs_already_have():
 def test_every_row_has_one_icon_title_and_hint():
     page = render(admin=True)
     rows = page.count('class="mp-row')
-    assert rows == 16
+    assert rows == 14
     assert page.count('class="mp-icon"') == rows
     assert page.count("<small>") == rows + 1  # 帳號卡也有一行說明
     # 舊的符號圖示不再出現
@@ -45,17 +45,16 @@ def test_every_row_has_one_icon_title_and_hint():
 
 def test_settings_link_to_notifications_and_hide_install_in_the_app():
     page = render(admin=False)
-    assert 'href="/web/settings#notify"' in page
+    assert 'href="/web/settings"' in page  # 帳號與設定入口；通知等在設定首頁分類
     assert 'data-mp-install="1"' in page
     assert "@media (display-mode:standalone){#app-page-content .mp-row[data-mp-install]{display:none}}" in CSS
 
 
-def test_quote_panel_goes_into_the_settings_group():
-    page = render(admin=False)
-    settings = page[page.index("<h2>設定</h2>"):page.index("<h2>說明</h2>")]
-    assert "<div data-fugle-slot></div>" in settings
-    assert "host.querySelector('[data-fugle-slot]')" in FUGLE
-    assert "/static/fugle-live.js?v=20261219-2" in SRC
+def test_quote_panel_moved_to_settings_advanced_page():
+    assert "<div data-fugle-slot></div>" not in render(admin=False)
+    assert "<div data-fugle-slot></div>" in SRC[SRC.index("def web_settings(uid):"):]
+    assert "host.querySelector('[data-fugle-slot]')" in FUGLE or "slotHere=host.querySelector('[data-fugle-slot]')" in FUGLE
+    assert "/static/fugle-live.js?v=20261220-1" in SRC
 
 
 def test_rows_keep_plain_text_colours_in_dark_themes():
@@ -73,4 +72,4 @@ def test_account_card_and_frequent_pages_moved_off_the_bottom_bar():
     frequent = page[page.index("<h2>常用</h2>"):page.index("<h2>工具</h2>")]
     for href in ("/web/compare", "/web/leaderboard", "/web/industry-map"):
         assert f'href="{href}"' in frequent
-    assert "網站風格：霧藍" in page
+    assert "目前風格 霧藍" in page
