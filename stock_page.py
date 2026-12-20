@@ -32,7 +32,7 @@ def head(name, code, price, pct, date_txt, mine=None):
         mine_html = (f'<div class="sp-mine"><span>持有 <b>{sh:,.0f}</b> 股</span>'
                      f'<span>損益 <b class="{pc}">{pnl:+.1f}%</b></span></div>')
     back = ('<a class="sp-back" href="/web/stocks" data-no-haptic '
-            'onclick="if(history.length>1&&document.referrer){history.back();return false}">‹ 返回上一頁</a>')
+            'onclick="try{if(history.length>1&&((history.state&&history.state.stockbotApp)||document.referrer.indexOf(location.origin+\'/\')===0)){history.back();return false}}catch(e){}">‹ 返回上一頁</a>')
     return (f'<header class="sp-head">{back}<div class="sp-nm"><h1>{html.escape(name)}</h1><span>{html.escape(code)}</span></div>'
             f'<div class="sp-px"><b class="{cls}">{html.escape(px)}</b>{chg}<small>{html.escape(date_txt)}</small></div>'
             f'{mine_html}</header>')
