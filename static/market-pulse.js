@@ -107,11 +107,11 @@
       grab.addEventListener('touchend', function () { startY = null; }, { passive: true });
     });
   }
-  // 盤中（週一至週五 9:00–13:35 台北時間）停在首頁時，每 60 秒靜靜換新大盤多空，不重播動畫。
+  // 盤中（週一至週五 9:00–15:30 台北時間）停在首頁時，每 60 秒靜靜換新大盤多空，不重播動畫。
   function inSession() {
     var t = new Date(Date.now() + (new Date().getTimezoneOffset() + 480) * 60000);
     var m = t.getHours() * 60 + t.getMinutes();
-    return t.getDay() >= 1 && t.getDay() <= 5 && m >= 540 && m < 815;
+    return t.getDay() >= 1 && t.getDay() <= 5 && m >= 540 && m < 930;
   }
   var pulseTimer = null, lastPulseAt = Date.now(), pulseBusy = false;
   function refreshNow() {
