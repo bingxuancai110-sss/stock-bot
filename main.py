@@ -29818,7 +29818,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
 <script defer src="/static/market-pulse.js?v=5"></script>
-<script defer src="/static/morning-brief.js?v=3"></script>
+<script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261220-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
