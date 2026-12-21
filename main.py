@@ -47,6 +47,15 @@ from linebot.models import (MessageEvent, TextMessage, TextSendMessage,
 from datetime import datetime, timedelta, timezone, date
 from concurrent.futures import ThreadPoolExecutor
 
+# glibc gives every thread its own malloc arena; with gunicorn threads plus background
+# jobs the freed-but-unreturned memory in each arena added tens of MiB on a 512 MiB
+# instance. Two arenas is plenty for this workload (no effect on non-glibc systems).
+try:
+    import ctypes as _ctypes_arena
+    _ctypes_arena.CDLL(None).mallopt(-8, 2)  # M_ARENA_MAX
+except Exception:
+    pass
+
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
 UI_BUILD = "v3-industry-concepts-20261212"
@@ -12206,13 +12215,28 @@ def _background_work_memory_safe(reserve_mb=160):
     """Reclaim disposable caches, then measure again; never relax the reserve."""
     def used():
         total = _current_process_rss_bytes()
-        for path in ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes"):
+        # Container usage counts reclaimable file cache; the kernel drops it before any
+        # OOM kill. Use the working set (usage - inactive_file), like Kubernetes does.
+        for path, stat_path, stat_key in (
+                ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory.stat", "inactive_file"),
+                ("/sys/fs/cgroup/memory/memory.usage_in_bytes", "/sys/fs/cgroup/memory/memory.stat", "total_inactive_file")):
             try:
                 with open(path, "r", encoding="utf-8") as stream:
-                    total = max(total, int(stream.read().strip()))
-                break
+                    usage = int(stream.read().strip())
             except (OSError, ValueError):
                 continue
+            inactive = 0
+            try:
+                with open(stat_path, "r", encoding="utf-8") as stream:
+                    for line in stream:
+                        name, _, value = line.partition(" ")
+                        if name == stat_key:
+                            inactive = int(value.strip())
+                            break
+            except (OSError, ValueError):
+                inactive = 0
+            total = max(total, usage - inactive)
+            break
         return total / (1024 * 1024)
     try:
         rss_mb = used()
@@ -17490,6 +17514,16 @@ _TAIEX_OFFICIAL_CLOSE_CACHE = {
     "snapshot_checked_day": None,
 }
 TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS = 300
+# 13:30-15:30 is when official closes are published (TWSE ~13:55, TPEx ~14:03).
+# Retry quickly in that window so the daily snapshot is not delayed by a stale 5-minute cooldown.
+CLOSE_PUBLISH_RETRY_SECONDS = 60
+
+
+def _close_retry_seconds(default_seconds, now=None):
+    current = now if now is not None else taiwan_now()
+    if _taiwan_post_close(current) and (current.hour, current.minute) < (15, 30):
+        return min(float(default_seconds), float(CLOSE_PUBLISH_RETRY_SECONDS))
+    return float(default_seconds)
 TAIEX_OFFICIAL_CLOSE_SNAPSHOT_KEY = "taiex_official_close"
 TAIEX_OFFICIAL_CLOSE_ATTEMPT_KEY = "taiex_official_close_attempt"
 
@@ -17737,7 +17771,7 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
             _archive_industry_close(market, current.date().isoformat(), market_rows, (taiex or {}).get("pct"))
             return {code: dict(state["quotes"][code]) for code in wanted if code in state["quotes"]} if wanted else {}
         except Exception as exc:
-            retry_after = time.time() + OFFICIAL_DAILY_CLOSE_RETRY_SECONDS
+            retry_after = time.time() + _close_retry_seconds(OFFICIAL_DAILY_CLOSE_RETRY_SECONDS)
             state["retry_after"] = retry_after
             try:
                 _save_shared_data_snapshot(attempt_key, {"day": day, "retry_after_epoch": retry_after},
@@ -18007,7 +18041,7 @@ def _fetch_taiex_official_close_uncached(now=None):
             params={"ex_ch": "tse_t00.tw", "json": "1", "delay": "0",
                     "_": int(time.time() * 1000)},
             headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "zh-TW,zh;q=0.9"},
-            timeout=6)
+            timeout=(3, 5))
         response.raise_for_status()
         rows = response.json().get("msgArray") or []
         row = next((item for item in rows if isinstance(item, dict) and
@@ -18062,7 +18096,7 @@ def fetch_taiex_official_close(now=None):
         if cached:
             return cached
         if (state.get("running") or now_epoch < float(state.get("retry_after_epoch") or 0) or
-                now_epoch - float(state.get("attempt_at") or 0) < TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS):
+                now_epoch - float(state.get("attempt_at") or 0) < _close_retry_seconds(TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS, current)):
             return cached
         check_snapshot = state.get("snapshot_checked_day") != day
         state.update(running=True, attempt_at=now_epoch)
@@ -18115,7 +18149,7 @@ def fetch_taiex_official_close(now=None):
         if value is None:
             value = _fetch_taiex_official_close_uncached(current)
             if value is None:
-                retry_after = time.time() + TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS
+                retry_after = time.time() + _close_retry_seconds(TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS, current)
                 with _TAIEX_OFFICIAL_CLOSE_LOCK:
                     if _TAIEX_OFFICIAL_CLOSE_CACHE.get("day") == day:
                         _TAIEX_OFFICIAL_CLOSE_CACHE["retry_after_epoch"] = retry_after
@@ -22223,6 +22257,17 @@ def log_trigger_source(name):
         print(f"⚠️ 記錄觸發來源失敗: {e}")
 
 
+def _trim_freed_heap():
+    """Return already-freed glibc heap pages to the OS (live data is untouched)."""
+    try:
+        import ctypes
+        import gc
+        gc.collect()
+        ctypes.CDLL(None).malloc_trim(0)
+    except Exception:
+        pass
+
+
 def run_in_background(name, fn):
     """把耗時工作丟到序列背景佇列並立刻回應，避免工作互搶記憶體。"""
     if has_request_context():
@@ -22257,6 +22302,8 @@ def run_in_background(name, fn):
                 context.serial = previous_serial
             with _BACKGROUND_JOB_SUBMISSION_LOCK:
                 _BACKGROUND_JOB_QUEUED.discard(name)
+            # Hand freed download/JSON buffers back to the OS so the next job starts lean.
+            _trim_freed_heap()
 
     queued_at = time.time()
     try:
