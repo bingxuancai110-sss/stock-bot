@@ -231,7 +231,10 @@ def render_zones(lock_day, lock, tdcc_week, big, has_previous, sheet=False, marg
     m_day, m_items, m_n = margin if margin else (None, [], 0)
     margin_html = render_margin_zone(m_day, m_items, m_n)
     if not sheet:
-        return lock_html + big_html + margin_html
+        # 交易日首頁：整組收合，預設只露一條標題列，點開才展開，不擋住原本首頁。
+        return ('<details class="hc-fold"><summary data-no-haptic><b>法人籌碼排行</b>'
+                '<small>法人鎖碼・大戶增加・融資減少</small><i aria-hidden="true"></i></summary>'
+                f'<div class="hc-fold-b">{lock_html}{big_html}{margin_html}</div></details>')
     # 休市日放在懸浮泡泡的面板裡：上面三顆切換，一次看一區。
     return ('<div class="hc-zs"><input type="radio" name="hc-z" id="hc-z1" checked><input type="radio" name="hc-z" id="hc-z2">'
             '<input type="radio" name="hc-z" id="hc-z3">'
@@ -241,6 +244,15 @@ def render_zones(lock_day, lock, tdcc_week, big, has_previous, sheet=False, marg
 
 
 HC_CSS = """
+#hv2 .hc-fold{margin:0 0 12px;border-radius:var(--st-radius,16px);background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 4px 16px rgba(20,40,60,.06))}
+#hv2 .hc-fold>summary{list-style:none;display:flex;align-items:baseline;gap:8px;padding:13px 14px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#hv2 .hc-fold>summary::-webkit-details-marker{display:none}
+#hv2 .hc-fold>summary b{font-size:15px;font-weight:900;color:var(--st-ink,#1d2939)}
+#hv2 .hc-fold>summary small{font-size:11px;font-weight:600;color:var(--st-ink-faint,#94a3ae)}
+#hv2 .hc-fold>summary i{margin-left:auto;align-self:center;width:8px;height:8px;border-right:2px solid var(--st-ink-faint,#94a3ae);border-bottom:2px solid var(--st-ink-faint,#94a3ae);transform:rotate(45deg);transition:transform .2s}
+#hv2 .hc-fold[open]>summary i{transform:rotate(-135deg)}
+#hv2 .hc-fold-b{padding:0 10px}
+#hv2 .hc-fold .hc-card{box-shadow:none;border-top:1px solid var(--st-sep,#eef2f5);border-radius:0;margin:0;padding-left:4px;padding-right:4px}
 #hv2 .hc-wrap{margin:0 0 12px}
 #hv2 .hc-banner{margin:0 0 10px;padding:9px 12px;border-radius:12px;background:var(--st-accent-soft,#e2edf6);color:var(--st-accent,#1c5a86);font-size:12.5px;font-weight:600}
 #hv2 .hc-banner b{font-weight:900}
