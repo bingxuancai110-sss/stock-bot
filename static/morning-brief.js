@@ -9,6 +9,26 @@
     var key = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
     var seen = '', bounced = '';
     try { seen = localStorage.getItem('sb_mb_seen') || ''; bounced = localStorage.getItem('sb_mb_bounce') || ''; } catch (e) {}
+    var gone = '';
+    try { gone = localStorage.getItem('sb_mb_gone') || ''; } catch (e) {}
+    if (gone === key) box.classList.add('gone');
+    var toast = box.querySelector('[data-mb-toast]');
+    var toastTimer = null;
+    function dismiss() {
+      var t = box.querySelector('#mb-open'); if (t) t.checked = false;
+      box.classList.add('gone');
+      try { localStorage.setItem('sb_mb_gone', key); } catch (e) {}
+      if (toast) { toast.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { toast.classList.remove('on'); }, 5000); }
+    }
+    function undo() {
+      box.classList.remove('gone');
+      try { localStorage.removeItem('sb_mb_gone'); } catch (e) {}
+      if (toast) toast.classList.remove('on');
+    }
+    box.querySelectorAll('[data-mb-dismiss]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); dismiss(); });
+    });
+    var ub = box.querySelector('[data-mb-undo]'); if (ub) ub.addEventListener('click', undo);
     if (seen === key) box.classList.add('seen');
     if (bounced !== key && !reduce) {
       box.classList.add('bounce');
