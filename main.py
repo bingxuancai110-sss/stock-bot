@@ -59933,6 +59933,7 @@ def _warm_industry_map_in_background():
 _MARKET_PULSE_CACHE = {"at": 0.0, "html": None}
 _MARKET_PULSE_LOCK = threading.Lock()
 _MARKET_PULSE_REFRESH_LOCK = threading.Lock()
+_MARKET_PULSE_LAST_LIVE = {"day": "", "html": None}
 
 
 def _market_pulse_ttl():
@@ -60015,13 +60016,13 @@ def _build_market_pulse_html():
     live_window = now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) < (14, 30) and not breadth_today
     if live_window and shares and close_rows:
         try:
-            codes = market_pulse.top_codes(close_rows, shares)
+            codes = market_pulse.top_codes(close_rows, shares, top=20)
 
             def _mis_get(symbols):
                 resp = _twse_mis_session().get(
                     "https://mis.twse.com.tw/stock/api/getStockInfo.jsp",
                     params={"ex_ch": symbols, "json": "1", "_": int(time.time() * 1000)},
-                    timeout=(2.5, 4.5))
+                    timeout=(3.0, 5.0))
                 resp.raise_for_status()
                 return resp.json()
 
@@ -60030,13 +60031,22 @@ def _build_market_pulse_html():
                 latest = max((q.get("time") or "" for q in quotes.values()), default="")
                 live, label = quotes, "盤中 " + (latest[:5] or now.strftime("%H:%M"))
             else:
-                print("⚠️ 大盤多空盤中權值股只拿到 %s/%s 檔，先用收盤資料" % (len(quotes), len(codes)), flush=True)
+                print("⚠️ 大盤多空盤中權值股只拿到 %s/%s 檔" % (len(quotes), len(codes)), flush=True)
         except Exception as exc:
             print("⚠️ 大盤多空即時權值股讀取失敗：%s" % type(exc).__name__, flush=True)
+    if in_session and live is None and live_window:
+        # 盤中拿不到即時行情：不要拿昨天的點數冒充，沿用上一份盤中內容（沒有就顯示重試中）。
+        last = _MARKET_PULSE_LAST_LIVE
+        if last["day"] == today_text and last["html"]:
+            return last["html"]
+        return market_pulse.render(market_pulse.build_pulse(board, futures, fx, [], "", in_session=True))
     contributions = market_pulse.index_contributions(close_rows, shares, index_prev, live=live)
-    return market_pulse.render(market_pulse.build_pulse(
+    html_out = market_pulse.render(market_pulse.build_pulse(
         board, futures, fx, contributions, label,
         asof=now.strftime("%H:%M:%S"), in_session=bool(in_session)))
+    if in_session and live is not None and contributions:
+        _MARKET_PULSE_LAST_LIVE.update(day=today_text, html=html_out)
+    return html_out
 
 
 @app.get("/web/api/market-pulse")
@@ -60051,7 +60061,10 @@ def web_market_pulse(uid):
         if body is None:
             return make_response('<p class="mp2-empty">公開資料暫時讀不到，稍後再試。</p>', 200)
     elif time.time() - at > _market_pulse_ttl():
-        _refresh_in_thread(_refresh_market_pulse)
+        # 瀏覽器自己來要新的：等建完再回（約幾秒），不要回一份舊的又讓它多等一分鐘。
+        _refresh_market_pulse(wait=True)
+        with _MARKET_PULSE_LOCK:
+            body = _MARKET_PULSE_CACHE["html"] or body
     response = make_response(body)
     response.headers["Content-Type"] = "text/html; charset=utf-8"
     response.headers["Cache-Control"] = "private, no-store"

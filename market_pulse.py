@@ -203,17 +203,35 @@ def parse_mis_live(payload, today_key):
     return out
 
 
-def fetch_live_quotes(get, codes, today_key):
-    """一次抓權值股盤中報價；失敗回傳空 dict（呼叫端會退回收盤資料）。"""
-    symbols = "|".join(f"tse_{c}.tw_{today_key}" for c in codes)
-    for attempt in range(2):
-        try:
-            payload = get(symbols)
-            if str(payload.get("rtcode") or "0000") in ("0000", "0"):
-                return parse_mis_live(payload, today_key)
-        except Exception:
-            pass
-    return {}
+_live_sticky = {"day": "", "quotes": {}}
+LIVE_BATCH = 10          # MIS 一次要太多檔常常整批逾時，10 檔一批最穩
+LIVE_STICKY_SECONDS = 600
+
+
+def fetch_live_quotes(get, codes, today_key, deadline=14.0, clock=time.time):
+    """分批抓權值股盤中報價，抓到的記起來（10 分鐘內有效），這次沒抓到的先用上次的。
+
+    失敗回傳目前記得的（可能是空 dict，呼叫端會顯示重試中）。"""
+    if _live_sticky["day"] != today_key:
+        _live_sticky.update(day=today_key, quotes={})
+    start = clock()
+    for i in range(0, len(codes), LIVE_BATCH):
+        batch = codes[i:i + LIVE_BATCH]
+        symbols = "|".join(f"tse_{c}.tw_{today_key}" for c in batch)
+        for attempt in range(2):
+            if clock() - start > deadline:
+                break
+            try:
+                payload = get(symbols)
+                if str(payload.get("rtcode") or "0000") in ("0000", "0"):
+                    for code, quote in parse_mis_live(payload, today_key).items():
+                        _live_sticky["quotes"][code] = dict(quote, at=clock())
+                    break
+            except Exception:
+                pass
+    now = clock()
+    return {c: q for c, q in _live_sticky["quotes"].items()
+            if c in codes and now - q["at"] <= LIVE_STICKY_SECONDS}
 
 
 def top_codes(close_rows, shares, top=TOP_WEIGHTS):
