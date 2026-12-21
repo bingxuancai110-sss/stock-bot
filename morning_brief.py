@@ -351,9 +351,9 @@ MB_CSS = """
 #hv2 .mb-fab.bounce .mb-bubble{animation:mb-bounce 1.1s ease .6s both}
 @keyframes mb-bounce{0%{transform:translateY(30px) scale(.6);opacity:0}45%{transform:translateY(-8px) scale(1.04);opacity:1}65%{transform:translateY(0) scale(.98)}80%{transform:translateY(-3px)}100%{transform:none}}
 #hv2 .mb-scrim{position:fixed;inset:0;z-index:1000;background:rgba(10,20,30,.38);opacity:0;pointer-events:none;transition:opacity .25s}
-#hv2 .mb-sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;max-height:82vh;display:flex;flex-direction:column;padding:8px 14px calc(env(safe-area-inset-bottom,0px) + 16px);border-radius:22px 22px 0 0;background:var(--st-surface,#fff);box-shadow:0 -10px 30px rgba(10,20,30,.18);transform:translateY(105%);transition:transform .32s cubic-bezier(.2,.8,.25,1)}
+#hv2 .mb-sheet{position:fixed;left:0;right:0;bottom:0;z-index:1001;max-height:82vh;display:flex;flex-direction:column;padding:8px 14px calc(env(safe-area-inset-bottom,0px) + 16px);border-radius:22px 22px 0 0;background:var(--st-surface,#fff);box-shadow:0 -10px 30px rgba(10,20,30,.18);transform:translateY(105%);visibility:hidden;pointer-events:none;transition:transform .32s cubic-bezier(.2,.8,.25,1),visibility 0s linear .32s}
 #hv2 #mb-open:checked~.mb-scrim{opacity:1;pointer-events:auto}
-#hv2 #mb-open:checked~.mb-sheet{transform:none}
+#hv2 #mb-open:checked~.mb-sheet{transform:none;visibility:visible;pointer-events:auto;transition:transform .32s cubic-bezier(.2,.8,.25,1),visibility 0s}
 #hv2 #mb-open:checked~.mb-bubble{opacity:0;pointer-events:none}
 #hv2 .mb-grab{width:38px;height:5px;border-radius:3px;background:var(--st-sep,#d6dde4);margin:0 auto 8px}
 #hv2 .mb-sheet-h{display:flex;align-items:center;justify-content:space-between;margin:0 0 10px}
