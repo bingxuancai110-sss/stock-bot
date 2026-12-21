@@ -397,6 +397,14 @@ MB_CSS = """
 #hv2 .mb-nw span{display:block;font-size:12.5px;line-height:1.5;color:var(--st-ink-soft,#4d6074);margin-top:2px}
 #hv2 .mb-note{font-size:11px;line-height:1.6;color:var(--st-ink-faint,#8b9bab);margin:14px 2px 4px}
 #hv2 .mb-empty{padding:24px 8px;text-align:center;color:var(--st-ink-faint,#8b9bab);font-size:13px}
+#hv2 .mb-bubble{padding-right:8px}
+#hv2 .mb-x{margin-left:4px;width:28px;height:28px;border:0;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;font-size:12px;font-weight:900;line-height:28px;padding:0;cursor:pointer}
+#hv2 .mb-bye{margin:8px 0 6px;text-align:center;font-size:11px;font-weight:600;color:var(--st-ink-faint,#8b9bab)}
+#hv2 .mb-done{flex:none;height:46px;border:0;border-radius:14px;background:#0b2540;color:#fff;font-size:14.5px;font-weight:900;cursor:pointer}
+#hv2 .mb-fab.gone .mb-bubble{display:none}
+#hv2 .mb-toast{position:fixed;left:24px;right:24px;bottom:calc(env(safe-area-inset-bottom,0px) + 100px);z-index:1100;display:none;align-items:center;justify-content:center;gap:12px;padding:11px 14px;border-radius:12px;background:#1d2939;color:#fff;font-size:12.5px;font-weight:700}
+#hv2 .mb-toast.on{display:flex}
+#hv2 .mb-toast button{border:0;background:none;color:#8fd1ff;font-size:12.5px;font-weight:900;padding:0}
 @media(min-width:700px){#hv2 .mb-sheet{left:50%;right:auto;width:520px;margin-left:-260px}}
 @media(prefers-reduced-motion:reduce){#hv2 .mb-fab.bounce .mb-bubble{animation:none}#hv2 .mb-sheet{transition:none}}
 """
@@ -409,9 +417,12 @@ def placeholder(body=None):
     return (f'<style>{MB_CSS}</style><div class="mb-fab" data-mb-fab>'
             '<input type="checkbox" id="mb-open" aria-label="打開早報">'
             '<label for="mb-open" class="mb-bubble" data-no-haptic><svg viewBox="0 0 24 24" aria-hidden="true">'
-            '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/></svg>早報<i aria-hidden="true"></i></label>'
+            '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/></svg>早報<i aria-hidden="true"></i><button type="button" class="mb-x" data-mb-dismiss aria-label="收起今天的早報" data-no-haptic>✕</button></label>'
             '<label for="mb-open" class="mb-scrim" aria-hidden="true"></label>'
             '<div class="mb-sheet" role="dialog" aria-label="盤前早報"><div class="mb-grab" data-mb-grab></div>'
             '<div class="mb-sheet-h" data-mb-grab><b>盤前早報</b>'
             '<label for="mb-open" aria-label="關閉" data-no-haptic>✕</label></div>'
-            f'<div class="mb-body" data-mb-body{ready}>{inner}</div></div></div>')
+            f'<div class="mb-body" data-mb-body{ready}>{inner}</div>'
+            '<p class="mb-bye">今天不會再出現，下個開盤日 05:00 自動回來</p>'
+            '<button type="button" class="mb-done" data-mb-dismiss data-no-haptic>看完了，收起今天的早報</button></div>'
+            '<div class="mb-toast" data-mb-toast role="status">早報已收起，下個開盤日 05:00 回來 <button type="button" data-mb-undo data-no-haptic>復原</button></div></div>')
