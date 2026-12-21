@@ -29817,7 +29817,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
-<script defer src="/static/market-pulse.js?v=7"></script>
+<script defer src="/static/market-pulse.js?v=8"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261220-1"></script>
@@ -59933,7 +59933,6 @@ def _warm_industry_map_in_background():
 _MARKET_PULSE_CACHE = {"at": 0.0, "html": None}
 _MARKET_PULSE_LOCK = threading.Lock()
 _MARKET_PULSE_REFRESH_LOCK = threading.Lock()
-_MARKET_PULSE_LAST_LIVE = {"day": "", "html": None}
 
 
 def _market_pulse_ttl():
@@ -59981,6 +59980,8 @@ def _market_pulse_placeholder():
         return market_pulse.placeholder_html()
     if time.time() - at > _market_pulse_ttl():
         _refresh_in_thread(_refresh_market_pulse)
+    if html_ == "":
+        return ""
     return market_pulse.placeholder_html(html_, built_at=at)
 
 
@@ -60004,49 +60005,21 @@ def _build_market_pulse_html():
         index_prev = float(str(taiex.get("previous_close") or "").replace(",", ""))
     except ValueError:
         index_prev = None
-    live = None
     label = (f"{int(days[0][0].month)}/{int(days[0][0].day)} 收盤" if days else "")
     today_text = now.date().isoformat()
     breadth_today = bool(board and str(board.get("day") or "")[:10] == today_text)
     futures_today = bool(futures and str(futures.get("day") or "").replace("/", "-")[:10] == today_text)
-    # 開盤後到收盤資料（家數、外資期貨）齊全前，只顯示權值股貢獻；齊全後整張一起出現。
-    # 15:30 後不再等（資料源延遲時照常顯示最新可得資料）。
-    in_session = (now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) < (15, 30)
+    # 開盤日 9:00 起，收盤資料（家數、外資期貨）齊全前整張卡先不出現；齊全後一起出現。
+    # 15:30 後不再等（資料源延遲時照常顯示最新可得資料）；休市日照常顯示。
+    trading_today = _market_date_matches(taiex.get("date"), now.date())
+    in_session = (trading_today and now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) < (15, 30)
                   and not (breadth_today and futures_today))
-    live_window = now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) < (14, 30) and not breadth_today
-    if live_window and shares and close_rows:
-        try:
-            codes = market_pulse.top_codes(close_rows, shares, top=20)
-
-            def _mis_get(symbols):
-                resp = _twse_mis_session().get(
-                    "https://mis.twse.com.tw/stock/api/getStockInfo.jsp",
-                    params={"ex_ch": symbols, "json": "1", "_": int(time.time() * 1000)},
-                    timeout=(3.0, 5.0))
-                resp.raise_for_status()
-                return resp.json()
-
-            quotes = market_pulse.fetch_live_quotes(_mis_get, codes, taiwan_today().strftime("%Y%m%d"))
-            if len(quotes) >= max(1, len(codes) // 2):
-                latest = max((q.get("time") or "" for q in quotes.values()), default="")
-                live, label = quotes, "盤中 " + (latest[:5] or now.strftime("%H:%M"))
-            else:
-                print("⚠️ 大盤多空盤中權值股只拿到 %s/%s 檔" % (len(quotes), len(codes)), flush=True)
-        except Exception as exc:
-            print("⚠️ 大盤多空即時權值股讀取失敗：%s" % type(exc).__name__, flush=True)
-    if in_session and live is None and live_window:
-        # 盤中拿不到即時行情：不要拿昨天的點數冒充，沿用上一份盤中內容（沒有就顯示重試中）。
-        last = _MARKET_PULSE_LAST_LIVE
-        if last["day"] == today_text and last["html"]:
-            return last["html"]
-        return market_pulse.render(market_pulse.build_pulse(board, futures, fx, [], "", in_session=True))
-    contributions = market_pulse.index_contributions(close_rows, shares, index_prev, live=live)
-    html_out = market_pulse.render(market_pulse.build_pulse(
-        board, futures, fx, contributions, label,
-        asof=now.strftime("%H:%M:%S"), in_session=bool(in_session)))
-    if in_session and live is not None and contributions:
-        _MARKET_PULSE_LAST_LIVE.update(day=today_text, html=html_out)
-    return html_out
+    if in_session:
+        # 用戶決定：收盤資料（家數、外資期貨）齊全前整張卡先不出現，齊全後一起跳出來。
+        return ""
+    contributions = market_pulse.index_contributions(close_rows, shares, index_prev)
+    return market_pulse.render(market_pulse.build_pulse(
+        board, futures, fx, contributions, label, asof=now.strftime("%H:%M:%S")))
 
 
 @app.get("/web/api/market-pulse")

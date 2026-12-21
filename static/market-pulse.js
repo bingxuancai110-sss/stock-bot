@@ -46,6 +46,8 @@
     var hit = cache[url];
     var done = function (html) {
       if (!target.isConnected) return;
+      // 伺服器說「現在不顯示」（開盤中、收盤資料還沒齊）：整張卡拿掉。
+      if (!html || !html.trim()) { if (box.hasAttribute('data-market-pulse')) box.remove(); return; }
       target.innerHTML = html;
       play(box, cls, key, counts);
     };
@@ -122,7 +124,9 @@
       .then(function (r) { return r.ok ? r.text() : Promise.reject(r.status); })
       .then(function (html) {
         lastPulseAt = Date.now();
-        if (!body.isConnected || !html || html.indexOf('mp2-empty') !== -1) return;
+        if (!body.isConnected) return;
+        if (!html || !html.trim()) { var sec = body.closest('[data-market-pulse]'); if (sec) sec.remove(); return; }
+        if (html.indexOf('mp2-empty') !== -1) return;
         cache['/web/api/market-pulse'] = { at: Date.now(), html: html };
         body.innerHTML = html;
       }).catch(function () {}).then(function () { pulseBusy = false; });
