@@ -46,7 +46,7 @@ def test_missing_or_lagged_risk_is_not_reported_as_success(symbol):
 
 def test_stale_or_unknown_snapshot_time_is_visible():
     now = datetime(2026,11,11,6,tzinfo=timezone.utc)
-    assert "歷史快照" in freshness_warning({"fetched_at":"2026-11-06T07:00:00Z"}, now)
+    assert "歷史資料" in freshness_warning({"fetched_at":"2026-11-06T07:00:00Z"}, now)
     assert freshness_warning({"fetched_at":"2026-11-11T06:00:00Z"}, now) == ""
     assert "時間未確認" in freshness_warning({"fetched_at":None}, now)
 

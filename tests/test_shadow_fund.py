@@ -184,9 +184,9 @@ def test_waiting_batch_explains_gates_without_a_full_width_hero_graphic():
                            "rejected": {"00406A": "基金單位數待核對"},
                            "corporate_actions": {"listed": True, "otc": False}})
     html = render_lab({"batch": batch})
-    assert "等待資料確認" in html and "下一次排程檢查為 19:30" in html
-    assert "門檻 21 檔" in html and "基金單位數待核對" in html
-    assert "1 <small>/ 2</small>" in html
+    # 一般使用者只看到一句白話；覆蓋率、門檻與排程時間這些後台細節不顯示。
+    assert "資料確認中" in html and "確認完成後會自動更新" in html
+    assert "門檻 21 檔" not in html and "基金單位數待核對" not in html and "下一次排程" not in html
     hero = html.split('class="sf-hero"', 1)[1].split("</header>", 1)[0]
     assert "<svg" not in hero and "-webkit-text-fill-color:#fff!important" in hero
 
@@ -196,8 +196,8 @@ def test_incomplete_batch_explains_absent_daily_report():
                  coverage={"expected": 27, "comparable": 0, "rejected": {"00419A": "基金單位數待核對"}})
     for fund, tab in ((None, "overview"), ("SF01", "report")):
         html = render_lab({"batch": batch}, fund, tab)
-        assert "2026-12-14 19:30" in html and "0 <small>/ 27</small>" in html
-        assert "當日 0 筆模擬成交，未產出操作日報" in html and "基金單位數待核對" in html
+        assert "今天沒有模擬成交" in html and "2026-12-14" in html
+        assert "0 <small>/ 27</small>" not in html and "基金單位數待核對" not in html
 
 
 def test_expired_batch_shows_last_check_and_missing_sources():
@@ -205,9 +205,8 @@ def test_expired_batch_shows_last_check_and_missing_sources():
                  coverage={"expected": 27, "comparable": 15,
                            "corporate_actions": {"listed": True, "otc": False}})
     html = render_lab({"batch": batch})
-    assert "已過交易截止，尚無結案紀錄" in html
-    assert "15 <small>/ 27</small>" in html
-    assert "1 <small>/ 2</small>" in html
+    assert "今天還沒有結果" in html
+    assert "15 <small>/ 27</small>" not in html and "1 <small>/ 2</small>" not in html
 
 
 @pytest.fixture
@@ -421,7 +420,7 @@ def test_fund_page_renders_every_tab_once_and_switches_without_reload():
     assert not panels["positions"].lstrip().startswith("hidden")
     assert all(panels[key].lstrip().startswith("hidden") for key in TABS if key != "positions")
     # Batch status only on the overview tab; key numbers first, the rest folded away.
-    assert "最近盤後批次" in panels["overview"] and "最近盤後批次" not in panels["ledger"]
+    assert "最近更新" in panels["overview"] and "最近更新" not in panels["ledger"]
     assert 'class="sf-metrics sf-key"' in panels["overview"] and "更多數據" in panels["overview"]
     assert "目前 100% 現金，沒有持股" in panels["positions"] and "沒有調倉與成交" in panels["ledger"]
 

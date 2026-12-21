@@ -68,7 +68,7 @@ def summarize(state, today, calendar):
         result["lines"].append("目前在月線下；本次沒有新增減碼／回補事件。")
     else:
         result["lines"].append("最近收盤在月線上方，本次沒有新增減碼事件。")
-    result["source"] = row.get("source") or "已保存的月線警示快照"
+    result["source"] = row.get("source") or "已保存的月線警示資料"
     return result
 
 

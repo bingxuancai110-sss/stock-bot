@@ -309,7 +309,7 @@ def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
     products, catalog_checked = _merge_catalog(old, now.date().isoformat())
     twse = {}
     if target_day:
-        twse = get_source(lambda: saved_market_quotes(read_snapshot, "twse", target_day), {}, "上市收盤快照")
+        twse = get_source(lambda: saved_market_quotes(read_snapshot, "twse", target_day), {}, "上市收盤紀錄")
         if not twse:
             twse = get_source(lambda: read_twse_dated_quotes(target_day), {}, "上市指定日收盤")
     if not twse:
@@ -320,7 +320,7 @@ def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
     quotes = twse
     otc_day = target_day or close_day
     if otc_day:
-        otc = get_source(lambda: saved_market_quotes(read_snapshot, "tpex", otc_day), {}, "上櫃收盤快照")
+        otc = get_source(lambda: saved_market_quotes(read_snapshot, "tpex", otc_day), {}, "上櫃收盤紀錄")
         quotes.update(otc or get_source(lambda: read_tpex_quotes(otc_day), {}, "上櫃收盤"))
     old_quotes = old.get("quotes", {})
     latest = {code: q for code, q in old_quotes.items() if code in products}

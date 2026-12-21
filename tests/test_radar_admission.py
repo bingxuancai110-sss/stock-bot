@@ -38,7 +38,7 @@ def test_memory_rejection_is_not_reported_as_a_running_scan():
     ns=producer(False);assert not ns['_start_screener_background_refresh']('radar')
     ns['_BACKGROUND_JOB_EXECUTOR'].submit.assert_not_called()
     status=ns['_screener_refresh_status']('radar',False)
-    assert not status['building'] and status['deferred'] and '記憶體' in status['note']
+    assert not status['building'] and status['deferred'] and '稍後' in status['note']
 
 def test_recheck_after_queueing_prevents_compute_when_memory_has_changed():
     ns=producer();ns['_background_work_memory_safe'].side_effect=[True,False]

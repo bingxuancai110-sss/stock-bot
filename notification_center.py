@@ -135,10 +135,10 @@ def latest_us_close(snapshots, today):
 
 def read_us_close(cur, today):
     cur.execute("""
-        SELECT '指數快照', computed_at, payload FROM shared_data_snapshots
+        SELECT '指數資料', computed_at, payload FROM shared_data_snapshots
         WHERE snapshot_key = 'us_indices'
         UNION ALL
-        SELECT '盤前快照', created_at AT TIME ZONE 'UTC', market FROM (
+        SELECT '盤前資料', created_at AT TIME ZONE 'UTC', market FROM (
             SELECT created_at, market FROM premarket_snapshots
             WHERE snapshot_date BETWEEN %s AND %s
             ORDER BY snapshot_date DESC LIMIT 5
@@ -320,7 +320,7 @@ def read_events(cur, category, uid, today):
     if category == "industry_map":
         from industry_map_store import completed_closes
 
-        return [(str(day), {"title": "產業地圖收盤快照已存檔",
+        return [(str(day), {"title": "產業地圖收盤紀錄已存檔",
                             "detail": "上市、上櫃收盤資料已存齊。",
                             "observed_at": saved.isoformat() if saved else ""})
                 for day, saved in completed_closes(cur, since, today)]
@@ -485,7 +485,7 @@ def render_industry_rotation(rotation):
 def render_us_close(snapshot):
     if not snapshot:
         return ('<article class="notice-us-close"><h3>美股最近收盤</h3>'
-                '<p>目前沒有交易日可核對的收盤快照。</p></article>')
+                '<p>目前沒有交易日可核對的收盤紀錄。</p></article>')
     day, event = snapshot
     quotes = []
     for quote in event["us_close"]:
@@ -661,13 +661,13 @@ def structured_notice(kind, event):
             description = "前一交易日 → 本日"
     elif kind == "radar" and event_key.startswith("breakout_") and isinstance(after, str):
         comparison.append(notice_comparison("雷達型態", before or "無型態", after, mode="text"))
-        description = "上一批盤中快照 → 本批" if event.get("observed_at") else "前一交易日 → 本日"
+        description = "上一批盤中資料 → 本批" if event.get("observed_at") else "前一交易日 → 本日"
     elif kind == "market":
         old, new = _number(before), _number(after)
         if old is not None and new is not None:
             comparison.append(notice_comparison("單日漲跌幅", old, new, unit="%",
                                                 direction=f"相差 {new - old:+.2f} 個百分點"))
-            description = "前次快照 → 本次快照"
+            description = "前次資料 → 本次資料"
     return title, description, "".join(comparison)
 
 
@@ -803,7 +803,7 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         stamp = ""
         if observed and kind == "radar":
             stamp = f'<small>盤中 {observed.astimezone(TAIPEI):%H:%M}</small>'
-            text = re.sub(r"^盤中 \d\d:\d\d · ", "", text).replace("前一交易日不同", "上一批盤中快照不同")
+            text = re.sub(r"^盤中 \d\d:\d\d · ", "", text).replace("前一交易日不同", "上一批盤中資料不同")
         if observed and kind == "industry_map":
             stamp = f'<small>{observed.astimezone(TAIPEI):%H:%M} 存檔</small>'
         detail = f'<p>{escape(text)}</p>' if text else ""

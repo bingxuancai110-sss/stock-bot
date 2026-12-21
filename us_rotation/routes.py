@@ -210,16 +210,16 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection,
   </section>
   <section class="us-section" id="us-risk-section"><div class="us-section-head"><div><h2>風險與止跌觀察</h2><p>先選市場，再看壓力與短線價格突破。</p></div></div><div class="us-alert-grid" id="us-risk-alerts"></div><p class="us-note">指標只供觀察，不代表一定下跌或已經見底。歷史統計可在各卡片展開查看。</p></section>
   <section class="us-section">
-    <div class="us-section-head"><div><h2>市場輪動概況</h2><p id="us-status" role="status">載入最近完成的產業快照</p></div><button type="button" class="us-legend-button" data-us-refresh>重新整理</button></div>
+    <div class="us-section-head"><div><h2>市場輪動概況</h2><p id="us-status" role="status">載入最近完成的產業資料</p></div><button type="button" class="us-legend-button" data-us-refresh>重新整理</button></div>
     <div class="us-summary-grid" id="us-summary"></div>
-    <details class="us-research"><summary>資料更新方式</summary><div class="us-source" style="margin-top:11px"><b>資料提醒</b><span>每日收盤資料，非即時報價。週一至週五台北時間 07:00 由既有熱身排程更新，完成後才發布新快照；頁面顯示的是最近一次成功結果。美股與台股各自標示交易日期。</span></div></details>
+    <details class="us-research"><summary>資料更新方式</summary><div class="us-source" style="margin-top:11px"><b>資料提醒</b><span>每日收盤資料，非即時報價。週一至週五台北時間 07:00 由既有熱身排程更新，完成後才發布新資料；頁面顯示的是最近一次成功結果。美股與台股各自標示交易日期。</span></div></details>
   </section>
   <section class="us-section"><div class="us-section-head"><div><h2>產業熱度圖</h2><p>紅色表示上漲，綠色表示下跌。下方另列與美股大盤的漲幅差；半導體單獨觀察。</p></div><div class="us-periods" role="group" aria-label="報酬期間"><button type="button" data-period="5" aria-pressed="false">5 日</button><button type="button" class="on" data-period="20" aria-pressed="true">20 日</button><button type="button" data-period="60" aria-pressed="false">60 日</button></div></div><div class="us-heat" id="us-heat"></div><p class="us-selection-note" id="us-selection-note" aria-live="polite"></p></section>
   <section class="us-section"><div class="us-section-head"><div><h2>產業綜合排名</h2><p>比較各產業近期表現；分數越高，代表目前相對較強。</p></div></div><div class="us-rank-list" id="us-ranking"></div><details class="us-research"><summary>分數怎麼看？</summary><p class="us-note" id="us-score-note"></p></details></section>
   <details class="us-advanced"><summary>進一步看產業強弱位置</summary><section class="us-section"><div class="us-section-head"><div><h2>產業強弱位置</h2><p>右側代表近 20 日比大盤強，上側代表優勢比前一段時間擴大。點選產業可同步查看台灣公司。</p></div></div><div id="us-quadrant"></div></section></details>
   <section class="us-section" id="us-tw-section"><div class="us-section-head"><div><h2>台股有跟上嗎？</h2><p id="us-detail-title">把美股產業動能，對照台股相對大盤、均線、營收與法人。</p></div></div><div id="us-detail"></div></section>
   <details class="us-advanced"><summary>比較美股產業與台股漲幅</summary><section class="us-section"><div class="us-section-head"><div><h2>美台相對表現落差</h2><p>只看已有業務對照的公司，比較近 20 日股價漲幅；兩地資料日分開列出。</p></div></div><div id="us-gap"></div></section></details>
-  <details class="us-advanced"><summary>查看過去的產業排名</summary><section class="us-section"><div class="us-section-head"><div><h2>輪動排名歷史</h2><p>每日快照累積後才形成趨勢；首次建立時歷史不足會明確標示。</p></div></div><div class="us-history" id="us-history"></div></section></details>
+  <details class="us-advanced"><summary>查看過去的產業排名</summary><section class="us-section"><div class="us-section-head"><div><h2>輪動排名歷史</h2><p>每日紀錄累積後才形成趨勢；首次建立時歷史不足會明確標示。</p></div></div><div class="us-history" id="us-history"></div></section></details>
   <p class="us-note">研究工具，不構成投資建議。趨勢狀態是規則分類，不是預測；營收、法人與估值須以各自公布日及資料時間為準。</p>
 </main>
 <script>
@@ -237,7 +237,7 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection,
   const items=[['目前領先',scored[0]],['轉強觀察',rows.find(x=>x.trend_state==='轉強觀察')],['相對落後',scored[scored.length-1]]];
   $('#us-summary').innerHTML=items.map(([label,row])=>{const value=row&&row.relative_20d_pct;return '<div class="us-summary"><small>'+label+'</small><b>'+esc(row?row.name:'—')+'</b><em class="'+cls(value)+'">'+(value==null?'尚無資料':(value>0?'+':'')+Number(value).toFixed(2))+'</em></div>';}).join('')+'<p class="us-summary-note">數字是近 20 日比美股大盤（SPY）多／少漲的幅度，單位為百分點。</p>';
  }
- function renderHeat(){const rows=state.snapshot&&state.snapshot.industries||[];if(rows.length&&!state.selected)state.selected=rows[0].id;const selected=rows.find(r=>r.id===state.selected);$('#us-selection-note').textContent=selected?'已選取 '+selected.name+'（'+selected.ticker+'） · 下方查看台灣相關業務與公司資料':'';if(!rows.length){empty($('#us-heat'),'尚無美股產業快照','完成第一次批次更新後，這裡會顯示 12 個產業代理 ETF。');return;}
+ function renderHeat(){const rows=state.snapshot&&state.snapshot.industries||[];if(rows.length&&!state.selected)state.selected=rows[0].id;const selected=rows.find(r=>r.id===state.selected);$('#us-selection-note').textContent=selected?'已選取 '+selected.name+'（'+selected.ticker+'） · 下方查看台灣相關業務與公司資料':'';if(!rows.length){empty($('#us-heat'),'尚無美股產業資料','完成第一次批次更新後，這裡會顯示 12 個產業代理 ETF。');return;}
   const key='return_'+state.period+'d_pct';$('#us-heat').innerHTML=rows.map(r=>'<button type="button" aria-pressed="'+String(state.selected===r.id)+'" class="us-heat-card '+(state.selected===r.id?'selected':'')+'" data-industry="'+esc(r.id)+'"><span class="us-heat-top"><b>'+esc(r.name)+'</b><small>'+esc(r.ticker)+(r.overlay?' · 子產業':'')+'</small></span><div class="us-heat-value '+cls(r[key])+'">'+esc(fmt(r[key]))+'</div><span class="us-heat-foot"><span>比美股大盤</span><b class="'+cls(r['relative_'+state.period+'d_pct'])+'">'+esc(r['relative_'+state.period+'d_pct']==null?'資料不足':(r['relative_'+state.period+'d_pct']>=0?'多 ':'少 ')+Math.abs(r['relative_'+state.period+'d_pct']).toFixed(2)+' 個百分點')+'</b></span></button>').join('');root.querySelectorAll('.us-heat-card').forEach(b=>b.addEventListener('click',()=>selectIndustry(b.dataset.industry)));}
  function renderRanking(){const rows=(state.snapshot&&state.snapshot.industries||[]).filter(x=>!x.overlay).sort((a,b)=>(a.rank||99)-(b.rank||99));if(!rows.length){empty($('#us-ranking'),'尚無可排名資料','資料不足時不會補成零分。');return;}
   const max=Math.max(1,...rows.map(x=>Number(x.score)||0));$('#us-ranking').innerHTML=rows.map(r=>'<div class="us-rank-row"><span class="us-rank-no">'+(r.rank||'—')+'</span><span class="us-rank-name"><b>'+esc(r.name)+'</b><small>'+esc(r.ticker)+' · '+esc(r.quadrant||'資料不足')+'</small></span><span class="us-rank-track"><i style="width:'+Math.max(1,(Number(r.score)||0)/max*100)+'%"></i></span><b class="us-rank-score">'+(r.score==null?'—':Number(r.score).toFixed(0)+' 分')+'</b><span class="us-state">'+esc(r.trend_state||'資料不足')+'</span></div>').join('');$('#us-score-note').textContent=(state.snapshot.score_note||'')+' 分數只用來比較產業，不是未來上漲的機率。';}
@@ -255,7 +255,7 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection,
  }
  function renderDetail(){
   const r=(state.snapshot&&state.snapshot.industries||[]).find(x=>x.id===state.selected)||((state.snapshot&&state.snapshot.industries||[])[0]);
-  if(!r){empty($('#us-detail'),'等待美股產業快照','完成更新後會顯示台股觀察名單。');return;}
+  if(!r){empty($('#us-detail'),'等待美股產業資料','完成更新後會顯示台股觀察名單。');return;}
   state.selected=r.id;
   const sectors=state.snapshot.industries||[],previous=sectors.find(x=>x.id===state.selectionHistory[state.selectionHistory.length-1]);
   const research=(state.twResearch.sectors||{})[r.id]||{rows:[],total:0,priced:0,aligned:0},guide=state.industryGuides[r.id]||{};
@@ -287,7 +287,7 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection,
   root.querySelectorAll('[data-close-company]').forEach(b=>b.addEventListener('click',()=>{const detail=b.closest('details');detail.open=false;detail.querySelector('summary').focus({preventScroll:true});}));
   $('[data-reload-research]').addEventListener('click',()=>loadData());
  }
- function renderHistory(){const history=state.history||[];if(history.length<2){empty($('#us-history'),'歷史快照尚在累積','至少保存兩個更新日，才顯示產業名次變化；目前不使用今日成分反推過去。');return;}const dates=history.slice(-12);const keys=dates.map(x=>x.as_of);const topIds=(dates[dates.length-1].industries||[]).filter(x=>!x.overlay).sort((a,b)=>(a.rank||99)-(b.rank||99)).slice(0,5).map(x=>x.id);let html='<table><thead><tr><th>產業</th>'+keys.map(x=>'<th>'+esc(x.slice(5))+'</th>').join('')+'</tr></thead><tbody>';topIds.forEach(id=>{const nm=((dates[dates.length-1].industries||[]).find(x=>x.id===id)||{}).name||id;html+='<tr><td>'+esc(nm)+'</td>'+dates.map(day=>{const row=(day.industries||[]).find(x=>x.id===id);return '<td>'+(row&&row.rank?'第 '+row.rank+' 名':'—')+'</td>';}).join('')+'</tr>';});$('#us-history').innerHTML=html+'</tbody></table>';}
+ function renderHistory(){const history=state.history||[];if(history.length<2){empty($('#us-history'),'歷史資料尚在累積','至少保存兩個更新日，才顯示產業名次變化；目前不使用今日成分反推過去。');return;}const dates=history.slice(-12);const keys=dates.map(x=>x.as_of);const topIds=(dates[dates.length-1].industries||[]).filter(x=>!x.overlay).sort((a,b)=>(a.rank||99)-(b.rank||99)).slice(0,5).map(x=>x.id);let html='<table><thead><tr><th>產業</th>'+keys.map(x=>'<th>'+esc(x.slice(5))+'</th>').join('')+'</tr></thead><tbody>';topIds.forEach(id=>{const nm=((dates[dates.length-1].industries||[]).find(x=>x.id===id)||{}).name||id;html+='<tr><td>'+esc(nm)+'</td>'+dates.map(day=>{const row=(day.industries||[]).find(x=>x.id===id);return '<td>'+(row&&row.rank?'第 '+row.rank+' 名':'—')+'</td>';}).join('')+'</tr>';});$('#us-history').innerHTML=html+'</tbody></table>';}
  function renderSignalTrends(){
   root.querySelectorAll('[data-signal-chart]').forEach(host=>{
    const disclosure=host.closest('.us-signal-trend-panel');
@@ -375,7 +375,7 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection,
   const setMarket=market=>{state.signalMarket=market;root.querySelectorAll('[data-signal-market-select]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.signalMarketSelect===market)));root.querySelectorAll('[data-signal-market]').forEach(c=>c.hidden=c.dataset.signalMarket!==market);$('#us-market-help').textContent=market==='us'?'先看市場壓力，再看 S&P 500 是否突破短期高點。':'信用指標來自美國債市，作為台股風險參考；加權指數則觀察台股本身。';renderSignalTrends();};
   root.querySelectorAll('[data-signal-market-select]').forEach(b=>b.addEventListener('click',()=>setMarket(b.dataset.signalMarketSelect)));setMarket(state.signalMarket);
  }
- function renderGap(){const mapping=state.mapping||[];const snap=state.snapshot;if(!snap){empty($('#us-gap'),'尚無可比較快照','需先有美股與台股同期報酬資料。');return;}const tw={};(state.twCompanies||[]).forEach(x=>tw[x.code]=x);const industries={};(snap.industries||[]).forEach(x=>industries[x.id]=x);const observations=mapping.map(m=>{const u=industries[m.us_industry],t=tw[m.code];if(!u||!t||u.return_20d_pct==null||t.return_20d_pct==null)return null;return {map:m,us:u,tw:t,gap:Number(u.return_20d_pct)-Number(t.return_20d_pct)};}).filter(x=>x&&x.us.return_20d_pct>0&&x.gap>=5).sort((a,b)=>b.gap-a.gap);if(!observations.length){empty($('#us-gap'),'目前沒有符合條件的比較結果','條件：美股產業近 20 日上漲，且比台股多漲至少 5 個百分點。落後不代表之後一定跟漲。');return;}$('#us-gap').innerHTML=observations.map(x=>'<div class="us-company"><span><b>'+esc(x.map.name)+'（'+esc(x.map.code)+'） · 觀察差距 '+esc(x.gap.toFixed(2))+' 個百分點</b><small>'+esc(x.map.chain)+' · 美股 '+esc(x.map.name)+' 所屬產業代理 '+esc(fmt(x.us.return_20d_pct))+'（截至 '+esc(x.us.as_of||'—')+'），台股 '+esc(fmt(x.tw.return_20d_pct))+'（截至 '+esc(x.tw.price_date||'—')+'）</small><small>月營收年增 '+esc(fmt(x.tw.revenue_yoy_pct))+'；法人合計 '+esc(x.tw.total_net_lots==null?'資料不足':Number(x.tw.total_net_lots).toLocaleString()+' 張')+'。可能原因與估值需另查；此差距不代表補漲。</small><small>供應鏈產品證據：'+esc(x.map.confidence)+'；特定客戶／直接供貨關係未確認。</small></span><a href="'+esc(x.map.evidence_url)+'" target="_blank" rel="noopener">證據 ↗</a></div>').join('');}
+ function renderGap(){const mapping=state.mapping||[];const snap=state.snapshot;if(!snap){empty($('#us-gap'),'尚無可比較資料','需先有美股與台股同期報酬資料。');return;}const tw={};(state.twCompanies||[]).forEach(x=>tw[x.code]=x);const industries={};(snap.industries||[]).forEach(x=>industries[x.id]=x);const observations=mapping.map(m=>{const u=industries[m.us_industry],t=tw[m.code];if(!u||!t||u.return_20d_pct==null||t.return_20d_pct==null)return null;return {map:m,us:u,tw:t,gap:Number(u.return_20d_pct)-Number(t.return_20d_pct)};}).filter(x=>x&&x.us.return_20d_pct>0&&x.gap>=5).sort((a,b)=>b.gap-a.gap);if(!observations.length){empty($('#us-gap'),'目前沒有符合條件的比較結果','條件：美股產業近 20 日上漲，且比台股多漲至少 5 個百分點。落後不代表之後一定跟漲。');return;}$('#us-gap').innerHTML=observations.map(x=>'<div class="us-company"><span><b>'+esc(x.map.name)+'（'+esc(x.map.code)+'） · 觀察差距 '+esc(x.gap.toFixed(2))+' 個百分點</b><small>'+esc(x.map.chain)+' · 美股 '+esc(x.map.name)+' 所屬產業代理 '+esc(fmt(x.us.return_20d_pct))+'（截至 '+esc(x.us.as_of||'—')+'），台股 '+esc(fmt(x.tw.return_20d_pct))+'（截至 '+esc(x.tw.price_date||'—')+'）</small><small>月營收年增 '+esc(fmt(x.tw.revenue_yoy_pct))+'；法人合計 '+esc(x.tw.total_net_lots==null?'資料不足':Number(x.tw.total_net_lots).toLocaleString()+' 張')+'。可能原因與估值需另查；此差距不代表補漲。</small><small>供應鏈產品證據：'+esc(x.map.confidence)+'；特定客戶／直接供貨關係未確認。</small></span><a href="'+esc(x.map.evidence_url)+'" target="_blank" rel="noopener">證據 ↗</a></div>').join('');}
  function selectIndustry(id,source){
   if(!(state.snapshot&&state.snapshot.industries||[]).some(r=>r.id===id))return;
   if(id!==state.selected&&state.selected&&source!=='back'){state.selectionHistory.push(state.selected);if(state.selectionHistory.length>30)state.selectionHistory.shift();}
@@ -384,7 +384,7 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection,
  }
  root.addEventListener('toggle',event=>{if(event.target.matches('.us-signal-trend-panel')&&event.target.open)renderSignalTrends();},true);
  window.addEventListener('resize',()=>{if(root.isConnected)renderSignalTrends();});
- function draw(){renderRiskAlerts();if(!state.snapshot){$('#us-asof').textContent='等待完成快照';$('#us-status').textContent='尚未有完成快照';empty($('#us-summary'),'等待第一筆可信資料','頁面只讀已完成快照，不會在開頁時同步抓行情。');renderHeat();renderRanking();renderQuadrant();renderDetail();renderGap();renderHistory();return;}const s=state.snapshot;$('#us-asof').textContent='美股交易日 '+(s.as_of||'—');let stamp='';try{const d=new Date(String(s.fetched_at||'').replace(' ','T').replace(/(\.\d{3})\d+/,'$1').replace(/([+-]\d{2})$/,'$1:00').replace(/([+-]\d{2})(\d{2})$/,'$1:$2'));if(!Number.isNaN(d.getTime()))stamp=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(d);}catch(e){} const source=String(s.source||'');$('#us-status').textContent='更新 '+(stamp?stamp+'（台北時間）':'時間未提供')+' · '+(source.includes('Yahoo')?'Yahoo Finance 日線':source||'來源未提供');renderSummary(s);renderHeat();renderRanking();renderQuadrant();renderDetail();renderGap();renderHistory();}
+ function draw(){renderRiskAlerts();if(!state.snapshot){$('#us-asof').textContent='等待完成資料';$('#us-status').textContent='尚未有完成資料';empty($('#us-summary'),'等待第一筆可信資料','頁面只讀已完成資料，不會在開頁時同步抓行情。');renderHeat();renderRanking();renderQuadrant();renderDetail();renderGap();renderHistory();return;}const s=state.snapshot;$('#us-asof').textContent='美股交易日 '+(s.as_of||'—');let stamp='';try{const d=new Date(String(s.fetched_at||'').replace(' ','T').replace(/(\.\d{3})\d+/,'$1').replace(/([+-]\d{2})$/,'$1:00').replace(/([+-]\d{2})(\d{2})$/,'$1:$2'));if(!Number.isNaN(d.getTime()))stamp=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(d);}catch(e){} const source=String(s.source||'');$('#us-status').textContent='更新 '+(stamp?stamp+'（台北時間）':'時間未提供')+' · '+(source.includes('Yahoo')?'Yahoo Finance 日線':source||'來源未提供');renderSummary(s);renderHeat();renderRanking();renderQuadrant();renderDetail();renderGap();renderHistory();}
  function applyData(d){state.snapshot=d.snapshot||null;state.twResearch=d.tw_research||{};state.history=d.history||[];state.mapping=d.supply_chain||[];state.industryGuides=d.industry_guides||{};state.twCompanies=d.tw_companies||[];state.riskProfiles=d.risk_profiles||[];state.stopProfiles=d.stop_profiles||[];state.signalExplanations=d.signal_explanations||{};state.signalTrends=d.signal_trends||{};state.signalTrendsUnavailable=Boolean(d.signal_trends_unavailable);draw();}
  let reading=false,disposed=false,readController=null;
  function disposeRead(){disposed=true;if(readController)readController.abort();document.removeEventListener('stockbot:pageleaving',disposeRead);window.removeEventListener('pagehide',disposeRead);}
@@ -393,7 +393,7 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection,
   if(reading||disposed||!root.isConnected)return;
   reading=true;root.setAttribute('aria-busy','true');
   root.querySelectorAll('[data-us-refresh],[data-us-retry]').forEach(b=>b.disabled=true);
-  $('#us-status').textContent=state.snapshot?'重新讀取已完成快照，保留目前資料…':'正在讀取已完成快照…';
+  $('#us-status').textContent=state.snapshot?'重新讀取已完成資料，保留目前資料…':'正在讀取已完成資料…';
   let failure=null;
   try{
    for(let attempt=0;attempt<3;attempt++){
@@ -402,7 +402,7 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection,
     try{
      const readSnapshot=!force&&window.stockBotFetchPreloaded||fetch;
      const response=await readSnapshot(root.dataset.api+'?t='+encodeURIComponent(new URLSearchParams(location.search).get('t')||''),{credentials:'same-origin',cache:'no-store',signal:readController.signal});
-     if(!response.ok){const error=new Error('HTTP '+response.status);error.retryable=response.status===408||response.status===429||response.status>=500;throw error;}
+     if(!response.ok){const error=new Error((response.status>=500?'伺服器暫時忙碌，請稍後再試':response.status===401||response.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));error.retryable=response.status===408||response.status===429||response.status>=500;throw error;}
      const data=await response.json();if(!data||data.ok===false||!Object.prototype.hasOwnProperty.call(data,'snapshot')){const error=new Error('Invalid snapshot response');error.retryable=false;throw error;}
      if(!data.snapshot&&state.snapshot){const error=new Error('Snapshot unavailable');error.retryable=false;throw error;}
      if(!disposed&&root.isConnected)applyData(data);return;
@@ -414,9 +414,9 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection,
    if(disposed||!root.isConnected)return;
    if(!state.snapshot){
     $('#us-asof').textContent='資料日期暫時無法讀取';
-    ['#us-summary','#us-risk-alerts','#us-heat','#us-ranking','#us-quadrant','#us-detail','#us-gap','#us-history'].forEach(id=>empty($(id),'暫時無法讀取快照','讀取失敗不代表沒有資料；目前無法確認行情或訊號狀態。'));
+    ['#us-summary','#us-risk-alerts','#us-heat','#us-ranking','#us-quadrant','#us-detail','#us-gap','#us-history'].forEach(id=>empty($(id),'暫時無法讀取資料','讀取失敗不代表沒有資料；目前無法確認行情或訊號狀態。'));
    }
-   const status=$('#us-status');status.setAttribute('role','status');status.textContent=(failure&&/HTTP 40[13]/.test(failure.message))?'登入已失效，請重新登入。':state.snapshot?'暫時無法更新，保留上次成功讀取的資料。':'暫時無法讀取已完成快照，不代表沒有資料。';
+   const status=$('#us-status');status.setAttribute('role','status');status.textContent=(failure&&/HTTP 40[13]/.test(failure.message))?'登入已失效，請重新登入。':state.snapshot?'暫時無法更新，保留上次成功讀取的資料。':'暫時無法讀取已完成資料，不代表沒有資料。';
   }finally{
    reading=false;readController=null;if(!disposed&&root.isConnected){root.removeAttribute('aria-busy');root.querySelectorAll('[data-us-refresh],[data-us-retry]').forEach(b=>b.disabled=false);}
   }
@@ -454,7 +454,7 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection,
 <p style="line-height:1.8"><b>CSV 欄位：</b><code>symbol,trade_date,open,high,low,close,adjusted_close,volume</code><br>
 每個代號每天一列，日期格式 YYYY-MM-DD。若沒有股息還原收盤價，可省略整個 adjusted_close 欄位，系統會標示為未還原價格報酬；不可只填部分列。</p>
 <p><a href="/web/us-rotation/import/template.csv__SUFFIX__" style="color:#286D9A;font-weight:800">下載 CSV 欄位範本</a></p>
-<p style="font-size:12px;color:#617487">請確認你提供的資料來源允許匯入及在此網站使用；來源名稱會與快照一起保存。建議匯入至最近已完成的美股交易日。</p>
+<p style="font-size:12px;color:#617487">請確認你提供的資料來源允許匯入及在此網站使用；來源名稱會與資料一起保存。建議匯入至最近已完成的美股交易日。</p>
 __RESULT__
 <form method="post" enctype="multipart/form-data" action="/web/us-rotation/import__SUFFIX__" style="display:grid;gap:12px;margin-top:16px">
 <label style="font-weight:800">資料來源名稱<input name="source_name" required maxlength="120" placeholder="請填行情來源名稱" style="display:block;width:100%;box-sizing:border-box;padding:11px;margin-top:6px;border:1px solid #CAD5DE;border-radius:9px"></label>
@@ -506,7 +506,7 @@ __RESULT__
 
     def _research_job(force=False):
         if not force and not _needs_research_refresh():
-            return "台美台股研究已有完成快照，本次略過。"
+            return "台美台股研究已有完成資料，本次略過。"
         try:
             benchmark = fetch_symbol_history("^TWII")
         except Exception:
@@ -514,7 +514,7 @@ __RESULT__
             benchmark = read_signal_prices(get_db_connection, release_db_connection, latest.get("as_of")).get("^TWII") or []
         result = _capture_tw_research(research_codes(), benchmark)
         rows = (result or {}).get("rows") or []
-        return "台美台股研究快照完成：%s 檔樣本，%s 檔有股價；台股資料日 %s" % (len(rows),sum(r.get("close") is not None for r in rows),(result or {}).get("as_of_date") or "未取得")
+        return "台美台股研究資料完成：%s 檔樣本，%s 檔有股價；台股資料日 %s" % (len(rows),sum(r.get("close") is not None for r in rows),(result or {}).get("as_of_date") or "未取得")
 
     bp.us_rotation_research_job = _research_job
     bp.us_rotation_research_needs_refresh = _needs_research_refresh
@@ -536,7 +536,7 @@ __RESULT__
         mappings = read_supply_chain(get_db_connection, release_db_connection)
         codes = sorted(set(research_codes()) | {str(item.get("code")) for item in mappings if item.get("code")})
         taiwan_snapshot = _capture_tw_research(codes, histories.get("^TWII") or [])
-        return ("美股產業快照完成：%s 個代理 ETF；台股觀察資料 %s 檔；美股未取得：%s" %
+        return ("美股產業資料完成：%s 個代理 ETF；台股觀察資料 %s 檔；美股未取得：%s" %
                 (len(snapshot.get("industries") or []),
                  len((taiwan_snapshot or {}).get("rows") or []),
                  ", ".join(sorted(errors)) or "無"))
@@ -575,7 +575,7 @@ __RESULT__
         # A closed market or delayed provider can legitimately return the same date.
         latest = (read_latest(connect, release) or {}).get("as_of") or ""
         if as_of <= latest:
-            return f"美股來源目前最近收盤日為 {as_of}，保留已保存快照。"
+            return f"美股來源目前最近收盤日為 {as_of}，保留已保存資料。"
         result = _save_daily_close(histories, "render_morning_fallback")
         return f"美股輪動早晨補抓完成，資料日 {result['as_of']}，共 {result['symbols']} 檔。"
 
@@ -679,7 +679,7 @@ __RESULT__
         try:
             prior = read_latest(connect, release) or {}
             if prior.get("as_of") and as_of < prior["as_of"]:
-                return jsonify({"ok": False, "error": "不以較舊批次覆蓋目前快照"}), 409
+                return jsonify({"ok": False, "error": "不以較舊批次覆蓋目前資料"}), 409
             return jsonify(_save_daily_close(histories, "github_daily_sync"))
         except Exception as exc:
             print("美股每日資料保存失敗：" + type(exc).__name__, flush=True)

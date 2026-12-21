@@ -457,7 +457,7 @@
     var tabs = button.closest('#rankTabs'); if (!tabs) return;
     var status = tabs.nextElementSibling;
     if (!status || !status.classList.contains('ui-rank-feedback')) { status = el('div', 'ui-rank-feedback'); status.setAttribute('role', 'status'); tabs.after(status); }
-    status.textContent = '已切換' + button.textContent.trim() + '，使用已載入快照';
+    status.textContent = '已切換' + button.textContent.trim() + '，使用已載入資料';
     var shown = document.querySelector('[data-board-panel="' + board + '"]');
     if (shown) { enter(shown, 'ui-chart-period'); each(shown, '.rank-card', function (card, index) { if (index < 10) enter(card, 'ui-rank-enter'); }); each(shown, '.rank-move.up,.rank-move.down', function (badge) { enter(badge, 'ui-rank-moved'); }); }
     each(tabs, 'button[data-board]', function (b) { b.setAttribute('aria-pressed', String(b === button)); });
@@ -467,7 +467,7 @@
     var full=fullScanPending;fullScanPending=false;
     if(!full){pendingNumbers.forEach(updateNumber);pendingNumbers.clear();return;}
     pendingNumbers.clear();
-    ['#us-summary','#us-heat','#us-ranking'].forEach(function(sel){var host=scope.querySelector(sel);if(host&&!host.childElementCount&&!host.textContent.trim())load(host,'讀取已完成快照…');});
+    ['#us-summary','#us-heat','#us-ranking'].forEach(function(sel){var host=scope.querySelector(sel);if(host&&!host.childElementCount&&!host.textContent.trim())load(host,'讀取已完成資料…');});
     each(scope,'.msg',function(box){if(box.dataset.uiOutcome)return;var text=box.textContent||'';var state=/失敗|錯誤|沒有儲存|不正確|過期|無法|請先|請填|未完成|⚠/.test(text)?'error':/成功|已儲存|已新增|已賣出|✅/.test(text)?'success':null;if(state){box.dataset.uiOutcome=state;box.dataset.state=state;box.classList.add('ui-form-status');box.setAttribute('role',state==='error'?'alert':'status');}});
     scanNumbers(scope); selectedControls(scope); prepareDetails(scope); prepareAllocation(scope);
     prepareViewport(scope);

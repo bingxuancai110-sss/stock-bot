@@ -1030,7 +1030,7 @@ def line_text(catalogue, days, message, base_url):
                 + "\n".join(g.name for _, g, _ in items[:8]) + f'\n{base_url}{url(kind="concept", q=query)}')
     groups = board(catalogue, days, mode="candidate", kind="industry", window=1,
                    weight="equal", sort="return", query="")
-    label = days[-1]["day"] if days else "等待收盤快照"
+    label = days[-1]["day"] if days else "等待收盤紀錄"
     if raw in ("產業轉強", "產業轉弱"):
         wanted = raw[-2:]
         candidates = []

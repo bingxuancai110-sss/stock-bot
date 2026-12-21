@@ -54,6 +54,6 @@ def freshness_warning(snapshot, now=None):
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=timezone.utc)
         age = ((now or datetime.now(timezone.utc)) - stamp).total_seconds()
-        return "更新已逾72小時，以下為歷史快照，並非目前市場狀態。" if age > 72 * 3600 else ""
+        return "更新已逾72小時，以下為歷史資料，並非目前市場狀態。" if age > 72 * 3600 else ""
     except (TypeError, ValueError):
         return "更新時間未確認，請核對資料日期。"

@@ -139,7 +139,7 @@
     const item = {expires:null};
     item.result = fetch(url, {credentials:'same-origin',cache:'no-store'})
       .then(response => {
-        if (!response.ok) throw new Error('HTTP ' + response.status);
+        if (!response.ok) throw new Error((response.status>=500?'伺服器暫時忙碌，請稍後再試':response.status===401||response.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
         return response.json();
       })
       .then(payload => {
