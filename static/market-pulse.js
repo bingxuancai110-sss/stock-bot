@@ -113,22 +113,41 @@
     var m = t.getHours() * 60 + t.getMinutes();
     return t.getDay() >= 1 && t.getDay() <= 5 && m >= 540 && m < 815;
   }
-  var pulseTimer = null;
+  var pulseTimer = null, lastPulseAt = Date.now(), pulseBusy = false;
+  function refreshNow() {
+    var body = document.querySelector('[data-market-pulse-body]');
+    if (!body || pulseBusy || !inSession()) return;
+    pulseBusy = true;
+    fetch('/web/api/market-pulse', { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'text/html' } })
+      .then(function (r) { return r.ok ? r.text() : Promise.reject(r.status); })
+      .then(function (html) {
+        lastPulseAt = Date.now();
+        if (!body.isConnected || !html || html.indexOf('mp2-empty') !== -1) return;
+        cache['/web/api/market-pulse'] = { at: Date.now(), html: html };
+        body.innerHTML = html;
+      }).catch(function () {}).then(function () { pulseBusy = false; });
+  }
   function autoRefresh() {
+    // 伺服器嵌進頁面的內容可能是幾分鐘前的快取：盤中一進來就先換一次新的。
+    var inline = document.querySelector('[data-mp2-inline][data-mp2-at]');
+    if (inline && inSession() && Date.now() / 1000 - (+inline.getAttribute('data-mp2-at') || 0) > 60) {
+      inline.removeAttribute('data-mp2-at');
+      refreshNow();
+    }
     if (pulseTimer) return;
     pulseTimer = setInterval(function () {
       var body = document.querySelector('[data-market-pulse-body]');
       if (!body || !body.isConnected) { clearInterval(pulseTimer); pulseTimer = null; return; }
-      if (document.hidden || !inSession()) return;
-      fetch('/web/api/market-pulse', { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
-        .then(function (r) { return r.ok ? r.text() : Promise.reject(r.status); })
-        .then(function (html) {
-          if (!body.isConnected || !html || html.indexOf('mp2-empty') !== -1) return;
-          cache['/web/api/market-pulse'] = { at: Date.now(), html: html };
-          body.innerHTML = html;
-        }).catch(function () {});
+      if (document.hidden) return;
+      refreshNow();
     }, 60000);
   }
+  // 切回 App／從背景回來時，如果超過一分鐘沒換新就馬上換。
+  function onBack() {
+    if (!document.hidden && Date.now() - lastPulseAt > 60000) refreshNow();
+  }
+  document.addEventListener('visibilitychange', onBack);
+  window.addEventListener('pageshow', onBack);
   var baseFill = fill;
   fill = function () { baseFill(); fab(); autoRefresh(); };
   window.StockBotMarketPulse = { fill: fill };

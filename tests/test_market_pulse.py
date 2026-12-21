@@ -64,3 +64,23 @@ def test_placeholder_inlines_prepared_body_and_marks_it_loaded():
     ready = market_pulse.placeholder_html('<div class="mp2-top">OK</div>')
     assert "OK" in ready and "data-mp2-loaded" in ready and "data-mp2-inline" in ready
     assert "正在讀取" not in ready
+
+
+def test_mis_live_falls_back_to_last_trade_when_z_is_dash():
+    payload = {"msgArray": [
+        {"c": "2330", "d": "20261221", "y": "2125.0", "z": "-", "t": "09:52:00", "trade": {"z": "2170.0000"}},
+        {"c": "2317", "d": "20261221", "y": "200", "z": "205", "t": "09:52:00"},
+        {"c": "2454", "d": "20261221", "y": "1000", "z": "-", "t": "09:00:00"},          # 還沒成交
+        {"c": "2308", "d": "20261218", "y": "100", "z": "101", "t": "13:30:00"},         # 不是今天
+    ]}
+    out = market_pulse.parse_mis_live(payload, "20261221")
+    assert set(out) == {"2330", "2317"} and out["2330"]["close"] == 2170.0 and out["2330"]["previous_close"] == 2125.0
+
+
+def test_render_marks_intraday_what_is_close_only():
+    pulse = market_pulse.build_pulse(
+        {"day": "2026-12-18", "up": 9, "down": 8, "count": 20},
+        {"day": "2026/12/18", "net": -5, "change": 1}, None, [("2330", "台積電", 5.0)], "盤中 09:52",
+        asof="09:52:30", in_session=True)
+    page = market_pulse.render(pulse)
+    assert "盤中沒有官方即時家數" in page and "約 15:00 公布當日" in page and "資料時間 09:52:30・盤中每分鐘更新" in page

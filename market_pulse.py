@@ -183,13 +183,46 @@ def index_contributions(close_rows, shares, index_prev, live=None, top=TOP_WEIGH
     return out
 
 
+def parse_mis_live(payload, today_key):
+    """MIS getStockInfo 回應 → {code: {close, previous_close, time}}。
+
+    z（最新成交價）在兩筆成交之間會是 "-"，這時改用 trade.z（最後一筆成交）。
+    今天還沒成交過（開盤集合競價）的就略過，不拿昨收冒充。"""
+    out = {}
+    for row in (payload or {}).get("msgArray") or []:
+        if not isinstance(row, dict) or str(row.get("d") or "") != today_key:
+            continue
+        code = str(row.get("c") or "").strip()
+        prev = _num(row.get("y"))
+        price = _num(row.get("z"))
+        if price is None:
+            price = _num((row.get("trade") or {}).get("z"))
+        if not code or not prev or prev <= 0 or not price or price <= 0:
+            continue
+        out[code] = {"close": price, "previous_close": prev, "time": str(row.get("t") or "")}
+    return out
+
+
+def fetch_live_quotes(get, codes, today_key):
+    """一次抓權值股盤中報價；失敗回傳空 dict（呼叫端會退回收盤資料）。"""
+    symbols = "|".join(f"tse_{c}.tw_{today_key}" for c in codes)
+    for attempt in range(2):
+        try:
+            payload = get(symbols)
+            if str(payload.get("rtcode") or "0000") in ("0000", "0"):
+                return parse_mis_live(payload, today_key)
+        except Exception:
+            pass
+    return {}
+
+
 def top_codes(close_rows, shares, top=TOP_WEIGHTS):
     caps = {code: row["close"] * shares[code] for code, row in (close_rows or {}).items()
             if row.get("market") == "上市" and code in (shares or {}) and row.get("close")}
     return sorted(caps, key=lambda c: -caps[c])[:top]
 
 
-def build_pulse(board, futures, fx, contributions, contrib_label):
+def build_pulse(board, futures, fx, contributions, contrib_label, asof="", in_session=False):
     ups = sorted((c for c in contributions if c[2] > 0), key=lambda c: -c[2])[:5]
     downs = sorted((c for c in contributions if c[2] < 0), key=lambda c: c[2])[:5]
     return {
@@ -197,6 +230,7 @@ def build_pulse(board, futures, fx, contributions, contrib_label):
                     "flat": max(0, board["count"] - board["up"] - board["down"])} if board else None,
         "futures": futures, "fx": fx,
         "lift": ups, "drag": downs, "contrib_label": contrib_label,
+        "asof": asof, "in_session": in_session,
     }
 
 
@@ -283,7 +317,8 @@ def render(pulse):
             f'<div class="mp2-bar" aria-hidden="true"><i class="u" style="width:{up_w:.1f}%"></i>'
             f'<i class="f" style="width:{100 - up_w - down_w:.1f}%"></i><i class="d" style="width:{down_w:.1f}%"></i></div>'
             f'<div class="mp2-n"><span>下跌</span><b class="mp2-down" data-mp2-count="{b["down"]}">{b["down"]:,}</b></div>'
-            f'<p class="mp2-note">上漲 {b["up"]:,}・平 {b["flat"]:,}・下跌 {b["down"]:,}・{_md(b["day"])} 收盤</p>'
+            f'<p class="mp2-note">上漲 {b["up"]:,}・平 {b["flat"]:,}・下跌 {b["down"]:,}・{_md(b["day"])} 收盤'
+            + ('<br>盤中沒有官方即時家數，收盤後（約 14:30）才更新' if pulse.get("in_session") else '') + '</p>'
             '</div></div>')
     tiles, panels = [], []
     f = pulse.get("futures")
@@ -295,6 +330,7 @@ def render(pulse):
         tiles.append(
             f'<label class="mp2-tile" for="mp2-ck-f"><span class="mp2-tk">外資台指期・{_md(f["day"])} 未平倉</span>'
             f'<b><small>{side}</small><span data-mp2-count="{abs(f["net"])}">{abs(f["net"]):,}</span> 口</b>{change}'
+            + ('<span class="mp2-s">約 15:00 公布當日</span>' if pulse.get("in_session") else '') +
             '<span class="mp2-more">看近期走勢</span></label>')
         panels.append('<div class="mp2-panel mp2-pf">' + trend_chart(
             f.get("series"), lambda v: f"{v / 10000:+.1f}萬" if abs(v) >= 10000 else f"{v:+,.0f}",
@@ -337,6 +373,9 @@ def render(pulse):
             f'<div class="mp2-wh"><b>權值股對指數貢獻</b><small>{html.escape(pulse.get("contrib_label") or "")}・點數估算</small></div>'
             '<div class="mp2-wl"><span>拖累</span><span>拉抬</span></div>'
             + "".join(rows) + '</div>')
+    if pulse.get("asof"):
+        tail = "盤中每分鐘更新" if pulse.get("in_session") else "收盤後資料"
+        parts.append(f'<p class="mp2-foot">資料時間 {html.escape(pulse["asof"])}・{tail}</p>')
     return "".join(parts)
 
 
@@ -412,16 +451,17 @@ PULSE_CSS = """
 #hv2 .mp2-wr{--i:0}
 @keyframes mp2-needle{from{transform:rotate(-90deg)}to{transform:rotate(var(--deg))}}
 @keyframes mp2-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+#hv2 .mp2-foot{margin:10px 2px 0;font-size:11px;font-weight:700;color:var(--st-ink-soft,#6b7c8d);text-align:right}
 @keyframes mp2-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){#hv2 .mp2-play *{animation:none!important}}
 @media(max-width:360px){#hv2 .mp2-top{grid-template-columns:124px minmax(0,1fr);gap:10px}#hv2 .mp2-gauge svg{width:124px;height:70px}}
 """
 
 
-def placeholder_html(body=None):
+def placeholder_html(body=None, built_at=None):
     """body 有值＝伺服器已備好內容，直接嵌入（不再顯示讀取中）。"""
     if body:
-        inner, attrs = body, ' data-mp2-loaded="1" data-mp2-inline="1"'
+        inner, attrs = body, ' data-mp2-loaded="1" data-mp2-inline="1"' + (f' data-mp2-at="{int(built_at)}"' if built_at else "")
     else:
         inner, attrs = '<p class="mp2-loading">正在讀取大盤多空資料…</p>', ""
     return (f'<style>{PULSE_CSS}</style>'
