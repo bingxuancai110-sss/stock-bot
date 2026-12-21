@@ -232,8 +232,8 @@ def render_zones(lock_day, lock, tdcc_week, big, has_previous, sheet=False, marg
     margin_html = render_margin_zone(m_day, m_items, m_n)
     if not sheet:
         # 交易日首頁：整組收合，預設只露一條標題列，點開才展開，不擋住原本首頁。
-        return ('<details class="hc-fold"><summary data-no-haptic><b>法人籌碼排行</b>'
-                '<small>法人鎖碼・大戶增加・融資減少</small><i aria-hidden="true"></i></summary>'
+        return ('<details class="hc-fold"><summary data-no-haptic><span class="hc-fold-t"><b>法人籌碼排行</b>'
+                '<em>法人鎖碼・大戶增加・融資減少</em></span></summary>'
                 f'<div class="hc-fold-b">{lock_html}{big_html}{margin_html}</div></details>')
     # 休市日放在懸浮泡泡的面板裡：上面三顆切換，一次看一區。
     return ('<div class="hc-zs"><input type="radio" name="hc-z" id="hc-z1" checked><input type="radio" name="hc-z" id="hc-z2">'
@@ -244,13 +244,15 @@ def render_zones(lock_day, lock, tdcc_week, big, has_previous, sheet=False, marg
 
 
 HC_CSS = """
-#hv2 .hc-fold{margin:0 0 12px;border-radius:var(--st-radius,16px);background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 4px 16px rgba(20,40,60,.06))}
-#hv2 .hc-fold>summary{list-style:none;display:flex;align-items:baseline;gap:8px;padding:13px 14px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#app-page-content #hv2 details.hc-fold{display:block!important;margin:0 0 12px!important;padding:0!important;border-radius:var(--st-radius,16px)!important;background:var(--st-surface,#fff)!important;box-shadow:var(--st-shadow,0 4px 16px rgba(20,40,60,.06))!important;overflow:hidden}
+#app-page-content #hv2 details.hc-fold>summary{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:10px;min-height:56px;padding:12px 16px!important;list-style:none!important;cursor:pointer;background:none!important;border:0!important;-webkit-tap-highlight-color:transparent}
 #hv2 .hc-fold>summary::-webkit-details-marker{display:none}
-#hv2 .hc-fold>summary b{font-size:15px;font-weight:900;color:var(--st-ink,#1d2939)}
-#hv2 .hc-fold>summary small{font-size:11px;font-weight:600;color:var(--st-ink-faint,#94a3ae)}
-#hv2 .hc-fold>summary i{margin-left:auto;align-self:center;width:8px;height:8px;border-right:2px solid var(--st-ink-faint,#94a3ae);border-bottom:2px solid var(--st-ink-faint,#94a3ae);transform:rotate(45deg);transition:transform .2s}
-#hv2 .hc-fold[open]>summary i{transform:rotate(-135deg)}
+#hv2 .hc-fold>summary::marker{content:""}
+#hv2 .hc-fold>summary::after{content:"›";flex:none;font-size:24px;line-height:1;font-weight:700;color:var(--st-ink-faint,#94a3ae);transform:rotate(90deg);transition:transform .2s}
+#hv2 .hc-fold[open]>summary::after{transform:rotate(-90deg)}
+#hv2 .hc-fold-t{display:flex!important;flex-direction:column;gap:2px;min-width:0}
+#hv2 .hc-fold-t b{display:block;font-size:15px;font-weight:900;color:var(--st-ink,#1d2939)}
+#hv2 .hc-fold-t em{display:block;font-style:normal;font-size:11.5px;font-weight:600;color:var(--st-ink-faint,#94a3ae)}
 #hv2 .hc-fold-b{padding:0 10px}
 #hv2 .hc-fold .hc-card{box-shadow:none;border-top:1px solid var(--st-sep,#eef2f5);border-radius:0;margin:0;padding-left:4px;padding-right:4px}
 #hv2 .hc-wrap{margin:0 0 12px}
