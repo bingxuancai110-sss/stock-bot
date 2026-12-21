@@ -94,3 +94,23 @@ def test_intraday_shows_only_weights_until_close_data_complete():
 def test_intraday_without_live_weights_shows_retry_note_not_old_data():
     pulse = market_pulse.build_pulse({"day": "2026-12-18", "up": 9, "down": 8, "count": 20}, None, None, [], "", in_session=True)
     assert "暫時讀不到" in market_pulse.render(pulse) and "上漲" not in market_pulse.render(pulse)
+
+
+def test_live_quotes_retry_and_keep_last_good_ones():
+    market_pulse._live_sticky.update(day="", quotes={})
+    calls = []
+
+    def flaky(symbols):
+        calls.append(symbols)
+        if len(calls) == 1:
+            raise TimeoutError
+        codes = [s.split("_")[1][:-3] for s in symbols.split("|")]
+        return {"rtcode": "0000", "msgArray": [
+            {"c": c, "d": "20261221", "y": "100", "z": "101", "t": "10:40:00"} for c in codes]}
+
+    assert set(market_pulse.fetch_live_quotes(flaky, ["2330", "2317"], "20261221")) == {"2330", "2317"}
+
+    def down(symbols):
+        raise TimeoutError
+    # 這次整批失敗，仍沿用 10 分鐘內抓到的
+    assert set(market_pulse.fetch_live_quotes(down, ["2330", "2317"], "20261221")) == {"2330", "2317"}
