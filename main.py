@@ -29817,7 +29817,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
-<script defer src="/static/market-pulse.js?v=5"></script>
+<script defer src="/static/market-pulse.js?v=6"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261220-1"></script>
@@ -59980,7 +59980,7 @@ def _market_pulse_placeholder():
         return market_pulse.placeholder_html()
     if time.time() - at > _market_pulse_ttl():
         _refresh_in_thread(_refresh_market_pulse)
-    return market_pulse.placeholder_html(html_)
+    return market_pulse.placeholder_html(html_, built_at=at)
 
 
 def _build_market_pulse_html():
@@ -60009,13 +60009,27 @@ def _build_market_pulse_html():
     if in_session and shares and close_rows:
         try:
             codes = market_pulse.top_codes(close_rows, shares)
-            quotes = _fetch_twse_mis_quotes(codes, {c: ".TW" for c in codes}, quick_mode=True) or {}
-            if len(quotes) >= len(codes) // 2:
-                live, label = quotes, "盤中"
+
+            def _mis_get(symbols):
+                resp = _twse_mis_session().get(
+                    "https://mis.twse.com.tw/stock/api/getStockInfo.jsp",
+                    params={"ex_ch": symbols, "json": "1", "_": int(time.time() * 1000)},
+                    timeout=(2.5, 4.5))
+                resp.raise_for_status()
+                return resp.json()
+
+            quotes = market_pulse.fetch_live_quotes(_mis_get, codes, taiwan_today().strftime("%Y%m%d"))
+            if len(quotes) >= max(1, len(codes) // 2):
+                latest = max((q.get("time") or "" for q in quotes.values()), default="")
+                live, label = quotes, "盤中 " + (latest[:5] or now.strftime("%H:%M"))
+            else:
+                print("⚠️ 大盤多空盤中權值股只拿到 %s/%s 檔，先用收盤資料" % (len(quotes), len(codes)), flush=True)
         except Exception as exc:
             print("⚠️ 大盤多空即時權值股讀取失敗：%s" % type(exc).__name__, flush=True)
     contributions = market_pulse.index_contributions(close_rows, shares, index_prev, live=live)
-    return market_pulse.render(market_pulse.build_pulse(board, futures, fx, contributions, label))
+    return market_pulse.render(market_pulse.build_pulse(
+        board, futures, fx, contributions, label,
+        asof=now.strftime("%H:%M:%S"), in_session=bool(in_session)))
 
 
 @app.get("/web/api/market-pulse")
