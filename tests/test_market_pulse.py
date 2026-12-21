@@ -77,10 +77,20 @@ def test_mis_live_falls_back_to_last_trade_when_z_is_dash():
     assert set(out) == {"2330", "2317"} and out["2330"]["close"] == 2170.0 and out["2330"]["previous_close"] == 2125.0
 
 
-def test_render_marks_intraday_what_is_close_only():
+def test_intraday_shows_only_weights_until_close_data_complete():
     pulse = market_pulse.build_pulse(
         {"day": "2026-12-18", "up": 9, "down": 8, "count": 20},
-        {"day": "2026/12/18", "net": -5, "change": 1}, None, [("2330", "台積電", 5.0)], "盤中 09:52",
-        asof="09:52:30", in_session=True)
+        {"day": "2026/12/18", "net": -5, "change": 1}, {"rate": 33.0, "change": 0.1, "pct": 0.3},
+        [("2330", "台積電", 5.0)], "盤中 09:52", asof="09:52:30", in_session=True)
     page = market_pulse.render(pulse)
-    assert "盤中沒有官方即時家數" in page and "約 15:00 公布當日" in page and "資料時間 09:52:30・盤中每分鐘更新" in page
+    assert "權值股對指數貢獻" in page and "台積電" in page and "資料時間 09:52:30" in page
+    for hidden in ("mp2-gauge", "上漲", "外資台指期", "美元兌台幣", "12/18"):
+        assert hidden not in page
+    pulse["in_session"] = False
+    full = market_pulse.render(pulse)
+    assert "外資台指期" in full and "美元兌台幣" in full and "上漲" in full
+
+
+def test_intraday_without_live_weights_shows_retry_note_not_old_data():
+    pulse = market_pulse.build_pulse({"day": "2026-12-18", "up": 9, "down": 8, "count": 20}, None, None, [], "", in_session=True)
+    assert "暫時讀不到" in market_pulse.render(pulse) and "上漲" not in market_pulse.render(pulse)

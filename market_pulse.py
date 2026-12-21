@@ -306,6 +306,12 @@ def render(pulse):
         return '<p class="mp2-empty">公開資料暫時讀不到，稍後會自動再試。</p>'
     parts = []
     b = pulse.get("breadth")
+    if pulse.get("in_session"):
+        # 盤中只放權值股貢獻；仪表、家數、期貨、匯率等收盤資料齊全後再一起出現。
+        b = None
+        pulse = dict(pulse, futures=None, fx=None)
+        if not (pulse.get("lift") or pulse.get("drag")):
+            return '<p class="mp2-empty">盤中權值股行情暫時讀不到，稍後會自動再試。</p>'
     if b:
         total = max(1, b["up"] + b["down"] + b["flat"])
         up_w, down_w = b["up"] / total * 100, b["down"] / total * 100
@@ -317,8 +323,7 @@ def render(pulse):
             f'<div class="mp2-bar" aria-hidden="true"><i class="u" style="width:{up_w:.1f}%"></i>'
             f'<i class="f" style="width:{100 - up_w - down_w:.1f}%"></i><i class="d" style="width:{down_w:.1f}%"></i></div>'
             f'<div class="mp2-n"><span>下跌</span><b class="mp2-down" data-mp2-count="{b["down"]}">{b["down"]:,}</b></div>'
-            f'<p class="mp2-note">上漲 {b["up"]:,}・平 {b["flat"]:,}・下跌 {b["down"]:,}・{_md(b["day"])} 收盤'
-            + ('<br>盤中沒有官方即時家數，收盤後（約 14:30）才更新' if pulse.get("in_session") else '') + '</p>'
+            f'<p class="mp2-note">上漲 {b["up"]:,}・平 {b["flat"]:,}・下跌 {b["down"]:,}・{_md(b["day"])} 收盤</p>'
             '</div></div>')
     tiles, panels = [], []
     f = pulse.get("futures")
@@ -330,7 +335,6 @@ def render(pulse):
         tiles.append(
             f'<label class="mp2-tile" for="mp2-ck-f"><span class="mp2-tk">外資台指期・{_md(f["day"])} 未平倉</span>'
             f'<b><small>{side}</small><span data-mp2-count="{abs(f["net"])}">{abs(f["net"]):,}</span> 口</b>{change}'
-            + ('<span class="mp2-s">約 15:00 公布當日</span>' if pulse.get("in_session") else '') +
             '<span class="mp2-more">看近期走勢</span></label>')
         panels.append('<div class="mp2-panel mp2-pf">' + trend_chart(
             f.get("series"), lambda v: f"{v / 10000:+.1f}萬" if abs(v) >= 10000 else f"{v:+,.0f}",
@@ -374,7 +378,7 @@ def render(pulse):
             '<div class="mp2-wl"><span>拖累</span><span>拉抬</span></div>'
             + "".join(rows) + '</div>')
     if pulse.get("asof"):
-        tail = "盤中每分鐘更新" if pulse.get("in_session") else "收盤後資料"
+        tail = "盤中每分鐘更新，收盤資料齊全後顯示完整大盤多空" if pulse.get("in_session") else "收盤後資料"
         parts.append(f'<p class="mp2-foot">資料時間 {html.escape(pulse["asof"])}・{tail}</p>')
     return "".join(parts)
 

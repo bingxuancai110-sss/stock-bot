@@ -29817,7 +29817,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261219-2"></script>
 <script defer src="/static/alloc-unroll.js?v=2"></script>
-<script defer src="/static/market-pulse.js?v=6"></script>
+<script defer src="/static/market-pulse.js?v=7"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261220-1"></script>
@@ -60005,8 +60005,15 @@ def _build_market_pulse_html():
         index_prev = None
     live = None
     label = (f"{int(days[0][0].month)}/{int(days[0][0].day)} 收盤" if days else "")
-    in_session = now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) < (13, 35)
-    if in_session and shares and close_rows:
+    today_text = now.date().isoformat()
+    breadth_today = bool(board and str(board.get("day") or "")[:10] == today_text)
+    futures_today = bool(futures and str(futures.get("day") or "").replace("/", "-")[:10] == today_text)
+    # 開盤後到收盤資料（家數、外資期貨）齊全前，只顯示權值股貢獻；齊全後整張一起出現。
+    # 15:30 後不再等（資料源延遲時照常顯示最新可得資料）。
+    in_session = (now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) < (15, 30)
+                  and not (breadth_today and futures_today))
+    live_window = now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) < (14, 30) and not breadth_today
+    if live_window and shares and close_rows:
         try:
             codes = market_pulse.top_codes(close_rows, shares)
 
