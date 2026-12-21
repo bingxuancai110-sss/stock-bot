@@ -53096,6 +53096,7 @@ def _workbench_screener_rows(mode, snapshot=None):
             "up_streak": _workbench_number(raw.get("up_streak"), 0),
             "cum_yoy": _workbench_number(raw.get("cum_yoy")),
             "detail": {
+                "radar_score": (raw.get("radar_score_detail") if mode == "radar" and isinstance(raw.get("radar_score_detail"), dict) else None),
                 "source_date": str(snapshot.get("source_date") or "未標日期"),
                 "breakout": _workbench_text(raw.get("breakout"), ""),
                 "high_status": _workbench_text(raw.get("high_status") or raw.get("position_status"), ""),
@@ -54563,6 +54564,50 @@ def render_workbench_body(initial_tab=""):
       +'<span class="wbx-amt">'+(amt==null?'':'<b class="'+(sell?'wbx-down':'wbx-up')+'">'+amt.toFixed(amt>=100?0:1)+'<u> 億</u></b>')+'<small>近 10 日淨'+(sell?'賣':'買')+'</small></span>'
       +'</button>';
   }
+  function wbxSign(v){var n=Number(v);if(v==null||!isFinite(n))return '—';return (n>0?'+':n<0?'−':'')+Math.abs(Math.round(n))+'%';}
+  function wbxRichRow(r){
+    var d=r.detail||{},isBh=r.source==='黑馬',segs=[],score=null,f1,tags=[],rs=null;
+    if(isBh){
+      score=r.score!=null?Number(r.score):null;
+      if(r.mom!=null||r.rev!=null||r.val!=null)segs=[['mom',r.mom],['rev',r.rev],['val',r.val],['chip',(Number(r.chip)||0)+(Number(r.streak_score)||0)]];
+      var ry=d.revenue_yoy!=null?d.revenue_yoy:r.cum_yoy;
+      f1='營收 <b>'+wbxSign(ry)+'</b> · 殖利 <b>'+(r.yield==null?'—':Number(r.yield).toFixed(1)+'%')+'</b> · 本益 <b>'+(r.pe==null?'—':Number(r.pe).toFixed(1))+'</b>';
+      if(d.breakout)tags.push('<span class="gold">'+esc(d.breakout)+'</span>');
+      var st=d.raw_radar_state||r.radar_state;if(st)tags.push('<span>'+esc(st)+'</span>');
+    }else{
+      rs=d.radar_score||null;score=r.legacy_score!=null?Number(r.legacy_score):null;
+      if(rs)segs=[['trend',rs.trend_score],['pos',(Number(rs.entry_score)||0)+(Number(rs.relative_score)||0)],['vol',rs.volume_score],['bo',rs.breakout_score]];
+      var dist=rs&&rs.dist20_pct!=null?Number(rs.dist20_pct):null;
+      f1='量能 <b>'+(d.vol_ratio==null?'—':Number(d.vol_ratio).toFixed(1)+'×')+'</b> · 離月線 <b>'+(dist==null?'—':(dist>0?'+':'')+dist.toFixed(1)+'%')+'</b>';
+      if(rs&&rs.breakout_type&&rs.breakout_type!=='未確認突破')tags.push('<span class="gold">'+esc(rs.breakout_type)+'</span>');
+      if(r.radar_state)tags.push('<span>'+esc(r.radar_state)+'</span>');
+      if(r.macd_cross)tags.push('<span>'+esc(r.macd_cross)+'</span>');
+      if(rs&&Number(rs.penalty)>0)tags.push('<span class="warn">漲多扣 '+esc(rs.penalty)+' 分</span>');
+    }
+    var arrived=arrivalsBySource.get(r.source)&&arrivalsBySource.get(r.source).has(String(r.code));
+    if(arrived)tags.unshift('<span class="gold">新入榜</span>');
+    var f2='法人近 10 日買 <b>'+(r.buy_days==null?'—':esc(r.buy_days))+'</b> 天';
+    var ring=score==null?'<span class="wbx-ring2 wbx-ring-off"><i>不評分</i></span>':'<span class="wbx-ring2" style="--p:'+Math.max(0,Math.min(100,score))+(!isBh&&score>=75?';--c:var(--wbx-up)':'')+'"><i>'+Math.round(score)+'</i></span>';
+    var seg=segs.length?'<span class="wbx-seg">'+segs.map(function(x){var w=Math.max(0,Math.min(100,Number(x[1])||0));return w?'<i class="wbx-s-'+x[0]+'" style="width:'+w+'%"></i>':'';}).join('')+'</span>':'';
+    var tv=r.turnover==null?'':'<small class="wbx-tv">成交 '+Number(r.turnover).toFixed(1)+' 億</small>';
+    return '<div class="wbx-item"><button type="button" class="wbx-card wbx-rich" data-code="'+esc(r.code)+'" data-source="'+esc(r.source)+'" data-row-key="'+esc(r.row_key||'')+'"'+(arrived?' data-wb-new'+(r.source==='雷達'?' data-radar-new':''):'')+'>'
+      +ring
+      +'<span class="wbx-main"><span class="wbx-nm"><b>'+esc(r.name)+'</b><small>'+esc(r.code)+' · '+esc(r.industry||'')+'</small></span>'+seg
+      +'<span class="wbx-facts">'+f1+'<br>'+f2+'</span>'+(tags.length?'<span class="wbx-tags">'+tags.join('')+'</span>':'')+'</span>'
+      +'<span class="wbx-px"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+tv+'</span>'
+      +'</button></div>';
+  }
+  function wbxRichList(list){
+    wbxBind();
+    var isBh=state.source==='黑馬';
+    var legend=isBh
+      ?'<div class="wbx-legend"><span><s class="wbx-s-mom"></s>動能</span><span><s class="wbx-s-rev"></s>營收</span><span><s class="wbx-s-val"></s>估值</span><span><s class="wbx-s-chip"></s>籌碼</span><em>長條加總 = 總分</em></div>'
+      :'<div class="wbx-legend"><span><s class="wbx-s-trend"></s>趨勢</span><span><s class="wbx-s-pos"></s>位置</span><span><s class="wbx-s-vol"></s>量能</span><span><s class="wbx-s-bo"></s>突破</span><em>各項得分，漲多會另外扣分</em></div>'
+       +'<div class="wbx-help">排序依突破、量能、法人連買與當日漲幅；圓圈是雷達自己的分數（與黑馬分數無關），只供參考，不是排序依據。</div>';
+    var vis=list.slice(0,20),more=list.slice(20);
+    return '<div class="wbx-panel">'+legend+'<div class="wbx-list">'+vis.map(wbxRichRow).join('')+'</div>'
+      +(more.length?'<details class="wbx-moredet"><summary>其餘 '+more.length+' 檔</summary><div class="wbx-list">'+more.map(wbxRichRow).join('')+'</div></details>':'')+'</div>';
+  }
   function renderChipsGrouped(list){
     wbxBind();
     var labels=WBX_CHIP_GROUPS.map(function(g){return g[0];});
@@ -54761,7 +54806,7 @@ function bindFactors(){
     if(sel)sel.onchange=function(){state.scoreChangeSort=sel.value;renderScoreChanges();};
     scoreChangePanel.querySelectorAll('[data-score-change-code]').forEach(function(btn){btn.onclick=function(){var code=btn.getAttribute('data-score-change-code');var row=state.rows.find(function(r){return r.source==='黑馬'&&String(r.code)===String(code);});if(row)showDetail(row);};});
   }
-  function render(){radarBanner.hidden=true;arrivalObserver?.disconnect();renderScoreChanges();renderAssetTabs();renderTabs();var lab=state.assetMode==='lab'||state.source==='策略研究';root.classList.toggle('wb-lab-active',lab);var tools=document.querySelector('.wb-tools'),fp=document.getElementById('wb-filter-panel'),ms=document.getElementById('wb-mobile-sort'),meta=document.querySelector('.wb-meta'),table=document.getElementById('wb-table'),labEl=document.getElementById('wb-strategy-lab'),sourceTabs=document.getElementById('wb-tabs'),intro=document.querySelector('.wb-intro');[tools,ms,meta,table,sourceTabs,intro].forEach(function(el){if(el)el.hidden=lab;});var wbxOwn=state.source==='轉折'||state.source==='籌碼';root.classList.toggle('wbx-own',wbxOwn);if(ms&&wbxOwn)ms.hidden=true;if(fp)fp.hidden=lab||wbxOwn||!state.filterOpen;var filterButton=document.getElementById('wb-filter');if(filterButton)filterButton.hidden=wbxOwn;if(filterButton)filterButton.setAttribute('aria-expanded',String(!!state.filterOpen));if(labEl)labEl.hidden=!lab;if(lab){state.source='策略研究';status.textContent='策略研究實驗室';loadStrategyLab(false);return;}document.querySelector('.wb-head').hidden=['成效','轉折','籌碼','ETF','我的排行'].indexOf(state.source)>=0;if(state.source==='成效'){renderReview();return;}if(state.source!=='黑馬'&&state.source!=='雷達'&&state.source!=='成效'&&state.source!=='我的排行'&&!state.loadedSources[state.source]){rowsEl.innerHTML='<div class="wb-empty">正在準備 '+esc(state.source)+'…</div>';return;}var list=filtered();if(state.source==='轉折'){renderTurningGrouped();return;}if(state.source==='籌碼'){renderChipsGrouped(list);return;}if(state.source==='ETF'){renderEtfGrouped(list);return;}document.querySelectorAll('.wb-head button').forEach(function(b){b.classList.toggle('on',b.dataset.sort===state.sort)});if(state.source==='我的排行'){var rank=state.personal&&state.personal.rank_summary||{};var rankHtml=['short','long'].map(function(k){var r=rank[k]||{},delta=r.delta==null?'尚無前次比較':(r.delta>0?'↑ '+r.delta:'↓ '+Math.abs(r.delta))+' 名';return '<div class="wb-rank-card"><small>'+esc(r.label||k)+'</small><b>'+(r.rank==null?'尚無名次':'第 '+esc(r.rank)+' 名')+'</b><span class="'+(r.direction==='up'?'wb-up':r.direction==='down'?'wb-down':'wb-flat')+'">'+esc(delta)+'</span><em>'+esc(r.snapshot_date||'尚無已保存排名')+'</em></div>';}).join('');count.textContent='只顯示你的已保存排行榜名次';rowsEl.innerHTML='<div class="wb-rank-grid">'+(rankHtml||'<div class="wb-rank-card">目前尚無已保存排名。</div>')+'</div>';return;}var sourceTotal=(state.source==='黑馬'||state.source==='雷達')?state.rows.filter(function(r){return r.source===state.source;}).length:list.length;var sourceMeta=state.sources[state.source]||{};if(state.source==='雷達'||state.source==='黑馬'){var stamp=sourceMeta.computed_at?new Date(String(sourceMeta.computed_at).replace(' ','T')).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'未標時間';note.textContent='籌碼 '+(sourceMeta.date||'未確認')+(state.source==='黑馬'?' · 行情 '+((sourceMeta.quote_date_min&&sourceMeta.quote_date_min!==sourceMeta.quote_date?sourceMeta.quote_date_min+'～':'')+(sourceMeta.quote_date||'未確認'))+(sourceMeta.unknown_quote_count?'（部分未確認）':''):'')+' · 更新 '+stamp+(sourceMeta.stale?(sourceMeta.building?' · 更新中':' · 更新暫緩'):'');}if((state.source==='黑馬'||state.source==='雷達')&&sourceMeta.building&&!sourceTotal){count.textContent='資料更新中';rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(state.source)+'資料正在重新整理</b><small>'+esc(sourceMeta.note||'目前沒有可用資料，系統正在背景掃描；完成後會自動載入。')+'</small></div>';return;}count.innerHTML='符合條件 <b>'+list.length+'</b> 檔'+(state.source==='雷達'&&sourceMeta.scan_limited?' · 深度檢查 '+esc(sourceMeta.deep_scanned)+' 檔候選，非全市場完整排行':'');if(state.source==='黑馬'||state.source==='雷達'){if(!list.length){var emptyMessage=sourceTotal?'目前的搜尋或篩選條件沒有符合資料。':(sourceMeta.no_candidates?'完整掃描已完成，但目前沒有符合雷達條件的標的。':'目前沒有可用的'+state.source+'結果。');var emptyNote=sourceTotal?'請清除搜尋文字或放寬篩選條件。':(sourceMeta.note||('資料日期：'+(sourceMeta.date||'未標日期')+'；可稍後重新整理。'));rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(emptyMessage)+'</b><small>'+esc(emptyNote)+'</small></div>';renderRadarArrivals();return;}var visible=list.slice(0,20).map(renderRichRow).join(''),more=list.slice(20).map(renderRichRow).join('');rowsEl.innerHTML=visible+(more?'<details class="wb-result-more"><summary>其餘 '+(list.length-20)+' 檔</summary>'+more+'</details>':'');renderRadarArrivals();return;}rowsEl.innerHTML=list.length?list.map(renderRichRow).join(''):'<div class="wb-skeleton" style="animation:none;background:#fff;color:#746d61;padding:18px">目前沒有符合條件的已保存資料。</div>';}   var detailMotionCleanups=[];
+  function render(){radarBanner.hidden=true;arrivalObserver?.disconnect();renderScoreChanges();renderAssetTabs();renderTabs();var lab=state.assetMode==='lab'||state.source==='策略研究';root.classList.toggle('wb-lab-active',lab);var tools=document.querySelector('.wb-tools'),fp=document.getElementById('wb-filter-panel'),ms=document.getElementById('wb-mobile-sort'),meta=document.querySelector('.wb-meta'),table=document.getElementById('wb-table'),labEl=document.getElementById('wb-strategy-lab'),sourceTabs=document.getElementById('wb-tabs'),intro=document.querySelector('.wb-intro');[tools,ms,meta,table,sourceTabs,intro].forEach(function(el){if(el)el.hidden=lab;});var wbxOwn=state.source==='轉折'||state.source==='籌碼';root.classList.toggle('wbx-own',wbxOwn);if(ms&&wbxOwn)ms.hidden=true;if(fp)fp.hidden=lab||wbxOwn||!state.filterOpen;var filterButton=document.getElementById('wb-filter');if(filterButton)filterButton.hidden=wbxOwn;if(filterButton)filterButton.setAttribute('aria-expanded',String(!!state.filterOpen));if(labEl)labEl.hidden=!lab;if(lab){state.source='策略研究';status.textContent='策略研究實驗室';loadStrategyLab(false);return;}document.querySelector('.wb-head').hidden=['成效','轉折','籌碼','ETF','我的排行'].indexOf(state.source)>=0;if(state.source==='成效'){renderReview();return;}if(state.source!=='黑馬'&&state.source!=='雷達'&&state.source!=='成效'&&state.source!=='我的排行'&&!state.loadedSources[state.source]){rowsEl.innerHTML='<div class="wb-empty">正在準備 '+esc(state.source)+'…</div>';return;}var list=filtered();if(state.source==='轉折'){renderTurningGrouped();return;}if(state.source==='籌碼'){renderChipsGrouped(list);return;}if(state.source==='ETF'){renderEtfGrouped(list);return;}document.querySelectorAll('.wb-head button').forEach(function(b){b.classList.toggle('on',b.dataset.sort===state.sort)});if(state.source==='我的排行'){var rank=state.personal&&state.personal.rank_summary||{};var rankHtml=['short','long'].map(function(k){var r=rank[k]||{},delta=r.delta==null?'尚無前次比較':(r.delta>0?'↑ '+r.delta:'↓ '+Math.abs(r.delta))+' 名';return '<div class="wb-rank-card"><small>'+esc(r.label||k)+'</small><b>'+(r.rank==null?'尚無名次':'第 '+esc(r.rank)+' 名')+'</b><span class="'+(r.direction==='up'?'wb-up':r.direction==='down'?'wb-down':'wb-flat')+'">'+esc(delta)+'</span><em>'+esc(r.snapshot_date||'尚無已保存排名')+'</em></div>';}).join('');count.textContent='只顯示你的已保存排行榜名次';rowsEl.innerHTML='<div class="wb-rank-grid">'+(rankHtml||'<div class="wb-rank-card">目前尚無已保存排名。</div>')+'</div>';return;}var sourceTotal=(state.source==='黑馬'||state.source==='雷達')?state.rows.filter(function(r){return r.source===state.source;}).length:list.length;var sourceMeta=state.sources[state.source]||{};if(state.source==='雷達'||state.source==='黑馬'){var stamp=sourceMeta.computed_at?new Date(String(sourceMeta.computed_at).replace(' ','T')).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'未標時間';note.textContent='籌碼 '+(sourceMeta.date||'未確認')+(state.source==='黑馬'?' · 行情 '+((sourceMeta.quote_date_min&&sourceMeta.quote_date_min!==sourceMeta.quote_date?sourceMeta.quote_date_min+'～':'')+(sourceMeta.quote_date||'未確認'))+(sourceMeta.unknown_quote_count?'（部分未確認）':''):'')+' · 更新 '+stamp+(sourceMeta.stale?(sourceMeta.building?' · 更新中':' · 更新暫緩'):'');}if((state.source==='黑馬'||state.source==='雷達')&&sourceMeta.building&&!sourceTotal){count.textContent='資料更新中';rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(state.source)+'資料正在重新整理</b><small>'+esc(sourceMeta.note||'目前沒有可用資料，系統正在背景掃描；完成後會自動載入。')+'</small></div>';return;}count.innerHTML='符合條件 <b>'+list.length+'</b> 檔'+(state.source==='雷達'&&sourceMeta.scan_limited?' · 深度檢查 '+esc(sourceMeta.deep_scanned)+' 檔候選，非全市場完整排行':'');if(state.source==='黑馬'||state.source==='雷達'){if(!list.length){var emptyMessage=sourceTotal?'目前的搜尋或篩選條件沒有符合資料。':(sourceMeta.no_candidates?'完整掃描已完成，但目前沒有符合雷達條件的標的。':'目前沒有可用的'+state.source+'結果。');var emptyNote=sourceTotal?'請清除搜尋文字或放寬篩選條件。':(sourceMeta.note||('資料日期：'+(sourceMeta.date||'未標日期')+'；可稍後重新整理。'));rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(emptyMessage)+'</b><small>'+esc(emptyNote)+'</small></div>';renderRadarArrivals();return;}rowsEl.innerHTML=wbxRichList(list);renderRadarArrivals();return;}rowsEl.innerHTML=list.length?list.map(renderRichRow).join(''):'<div class="wb-skeleton" style="animation:none;background:#fff;color:#746d61;padding:18px">目前沒有符合條件的已保存資料。</div>';}   var detailMotionCleanups=[];
   function clearDetailMotion(){
     detailMotionCleanups.splice(0).forEach(function(stop){stop();});
   }
@@ -56807,6 +56852,40 @@ html body #wb-rows .wbx-tabs .wbx-tab.wbx-cur{color:var(--wbx-ink)!important;fon
 #wb-rows .wbx-shiftrow .wbx-amt b{font-size:14px}
 #wb-rows .wbx-more{appearance:none;width:100%;margin:10px 0 0!important;min-height:0!important;border:1px dashed var(--wbx-line)!important;background:transparent!important;color:var(--wbx-soft)!important;border-radius:14px!important;padding:11px!important;font:inherit;font-size:13px;cursor:pointer}
 html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbot-workbench.wbx-own #wb-mobile-sort,html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbot-workbench.wbx-own #wb-filter,html body .wb-shell.wbx-own #wb-mobile-sort,html body #app-page-content .wb-shell.wbx-own #wb-mobile-sort,html body .wb-shell.wbx-own #wb-filter{display:none!important}
+#wb-rows .wbx-item{border-top:1px solid var(--wbx-tint)}
+#wb-rows .wbx-list>.wbx-item:first-child{border-top:0}
+#wb-rows .wbx-item>.wbx-card{border-top:0!important}
+#wb-rows .wbx-item .wb-chip-inline{background:transparent;padding:0 12px 9px}
+#wb-rows .wbx-rich{display:grid!important;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:start;padding:13px 12px!important}
+#wb-rows .wbx-ring2{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;margin-top:2px;background:conic-gradient(var(--c,var(--wbx-accent)) calc(var(--p,0)*1%),var(--wbx-line) 0)}
+#wb-rows .wbx-ring2 i{width:26px;height:26px;border-radius:50%;background:var(--wbx-card);display:grid;place-items:center;font-style:normal;font-size:12.5px;font-weight:800;color:var(--wbx-ink)}
+#wb-rows .wbx-ring2.wbx-ring-off{background:var(--wbx-line)}
+#wb-rows .wbx-ring2.wbx-ring-off i{font-size:9px;font-weight:600;color:var(--wbx-faint)}
+#wb-rows .wbx-seg{display:flex;height:7px;border-radius:4px;overflow:hidden;background:var(--wbx-tint);margin:6px 0 5px;gap:1px}
+#wb-rows .wbx-seg i{display:block;height:100%}
+#wb-rows .wbx-s-mom,#wb-rows .wbx-s-trend{background:#1F5A85}
+#wb-rows .wbx-s-rev,#wb-rows .wbx-s-pos{background:#2E9E8F}
+#wb-rows .wbx-s-val,#wb-rows .wbx-s-vol{background:#E0A030}
+#wb-rows .wbx-s-chip,#wb-rows .wbx-s-bo{background:#7A5CC9}
+#wb-rows .wbx-rich .wbx-facts{display:block;font-size:12px!important;font-weight:400!important;line-height:1.65!important;color:var(--wbx-soft)!important;letter-spacing:0!important}
+#wb-rows .wbx-rich .wbx-facts b{color:var(--wbx-ink)!important;font-weight:700!important;font-size:12px!important;font-variant-numeric:tabular-nums}
+#wb-rows .wbx-rich .wbx-nm b{font-size:15px!important}
+#wb-rows .wbx-rich .wbx-nm small{font-size:11px!important;font-weight:400!important;color:var(--wbx-faint)!important}
+#wb-rows .wbx-rich .wbx-px b{font-size:14px!important}
+#wb-rows .wbx-rich .wbx-px small{font-size:11.5px!important}
+#wb-rows .wbx-rich .wbx-px .wbx-tv{font-size:11px!important;font-weight:400!important}
+#wb-rows .wbx-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+#wb-rows .wbx-tags span{font-size:11px!important;font-weight:400!important;line-height:1.5;padding:1px 9px;border-radius:999px;background:#E4EEF7;color:#2D5E86}
+#wb-rows .wbx-tags .gold{background:#F7EBD2;color:#7A5712}
+#wb-rows .wbx-tags .warn{background:#FCEBD6;color:#B25E00}
+#wb-rows .wbx-tv{font-size:11px!important;font-weight:400!important;color:var(--wbx-faint);margin-top:3px}
+#wb-rows .wbx-rich .wbx-px{min-width:72px}
+#wb-rows .wbx-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:11.5px;color:var(--wbx-soft);margin:2px 2px 10px}
+#wb-rows .wbx-legend s{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:-1px;text-decoration:none}
+#wb-rows .wbx-legend em{font-style:normal;color:var(--wbx-faint)}
+#wb-rows .wbx-moredet{margin-top:10px}
+#wb-rows .wbx-moredet>summary{cursor:pointer;padding:11px;text-align:center;font-size:13px;color:var(--wbx-soft);border:1px dashed var(--wbx-line);border-radius:14px;list-style:none;margin-bottom:10px}
+#wb-rows .wbx-moredet>summary::-webkit-details-marker{display:none}
 #wb-rows .wbx-empty{display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center;padding:34px 14px;color:var(--wbx-soft)}
 #wb-rows .wbx-empty b{font-size:15px;color:var(--wbx-ink)}
 #wb-rows .wbx-empty small{font-size:12.5px;line-height:1.55}
