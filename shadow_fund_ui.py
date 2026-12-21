@@ -152,66 +152,58 @@ def fund_card(code, label, rule, row):
 
 
 def batch_status(batch, latest):
+    """給一般使用者看的一句話；盤後批次、覆蓋率與公司行動核對這些後台細節不顯示。"""
     status = batch.get("status")
-    label = {"completed": "日報已發布", "waiting": "等待資料確認", "incomplete": "未進行模擬成交",
-             "expired": "已過交易截止，尚無結案紀錄"}
-    stamp = " ".join(part for part in (batch.get("day"), batch.get("time")) if part)
-    coverage = batch.get("coverage") or {}
-    text = "等待首個有效交易日的盤後批次。"
-    details = ""
-    if status in {"waiting", "incomplete", "expired"}:
-        published = any(row.get("day") == batch.get("day") for row in latest.values())
-        if status == "expired":
-            text = ("19:30 最後一輪沒有留下結案紀錄，可能是服務重新部署或資料庫連線中斷。"
-                    "目前沒有當日成交或日報紀錄，以下為最後一次檢查的結果。")
-        elif status == "waiting":
-            text = "資料尚未達到成交門檻，達標後才會發布日報。"
-            next_check = {"preflight": "19:00", "primary": "19:15", "retry": "19:30"}.get(coverage.get("slot"))
-            if next_check:
-                text += f"下一次排程檢查為 {next_check}。"
-        else:
-            text = "當日 0 筆模擬成交。" if published else "當日 0 筆模擬成交，未產出操作日報。"
-        reasons = Counter((coverage.get("rejected") or {}).values())
-        rows = [f'<li>{count} 檔 {h(reason)}</li>' for reason, count in reasons.most_common()]
-        actions = coverage.get("corporate_actions") or {}
-        action_labels = {"twse_ex": "上市除權息", "twse_reduction": "上市減資", "twse_split": "上市分割",
-                         "tpex_ex": "上櫃除權息", "tpex_reduction": "上櫃減資", "tpex_par_value": "上櫃面額變更",
-                         "tpex_split": "上櫃分割", "tpex_reverse_split": "上櫃反分割"}
-        missing = [action_labels.get(key, key) for key, verified in actions.items() if verified is not True]
-        if missing:
-            rows.append(f'<li>未核對報表：{h("、".join(missing))}</li>')
-        reason = coverage.get("close_skipped") or coverage.get("reason")
-        if reason:
-            rows.insert(0, f'<li>{h(reason)}</li>')
-        if rows:
-            details = f'<details><summary>查看原因</summary><ul>{"".join(rows)}</ul></details>'
-    elif status == "completed":
-        text = "可進入各基金的操作日報查看當日成交與淨值。"
-    return (f'<aside class="sf-batch" data-status="{h(status or "pending")}" aria-label="盤後批次">'
-            f'<div><span>最近盤後批次</span><time>{h(stamp)}</time></div>'
-            f'<strong>{label.get(status, "尚無批次紀錄")}</strong><p>{text}</p>{batch_checks(coverage)}{details}</aside>')
+    label = {"completed": "日報已更新", "waiting": "資料確認中", "incomplete": "今天沒有模擬成交",
+             "expired": "今天還沒有結果"}
+    text = {
+        "completed": "可進入各基金的操作日報查看當日成交與淨值。",
+        "waiting": "今天的資料還在確認，確認完成後會自動更新。",
+        "incomplete": "今天的資料不夠完整，為了不失真，這一天不做模擬成交。",
+        "expired": "今天的模擬還沒有結果，下個交易日收盤後會再更新。",
+    }.get(status, "等待第一個交易日的結果。")
+    day = batch.get("day") or ""
+    return (f'<aside class="sf-batch" data-status="{h(status or "pending")}" aria-label="更新狀態">'
+            f'<div><span>最近更新</span><time>{h(day)}</time></div>'
+            f'<strong>{label.get(status, "尚無紀錄")}</strong><p>{text}</p></aside>')
 
 
 def fund_ranking(latest):
     """五檔基金排成一張表：成立以來報酬由高到低，一檔一列，點了進基金頁。"""
+    def started(row):
+        """已經有部位才算開始操作；全部現金（100%）的基金還沒有績效可以比。"""
+        cash_weight = row.get("cash_weight")
+        return row.get("cumulative") is not None and (cash_weight is None or cash_weight < 0.9995)
+
     def key(item):
-        value = latest.get(item[0], {}).get("cumulative")
-        return (value is None, -(value or 0), item[0])
+        row = latest.get(item[0], {})
+        value = row.get("cumulative")
+        return (not started(row), value is None, -(value or 0), item[0])
+    ranked_count = sum(1 for code in FUNDS if started(latest.get(code, {})))
+    # 至少兩檔已有部位才有「名次」可言；否則一律不編號，不給虛假的先後。
+    show_rank = ranked_count >= 2
     rows = []
-    for rank, (code, (label, _)) in enumerate(sorted(FUNDS.items(), key=key), 1):
+    rank = 0
+    for code, (label, _) in sorted(FUNDS.items(), key=key):
         row = latest.get(code, {})
         value = row.get("cumulative")
+        in_race = show_rank and started(row)
+        if in_race:
+            rank += 1
         result = (f'<strong class="{tone(value)}">{pct(value)}</strong>' if value is not None
                   else f'<strong>{"待確認" if row else "未成立"}</strong>')
         cash = f'現金 {pct(row.get("cash_weight")).lstrip("+")}' if row.get("cash_weight") is not None else ""
         nav = f' · 淨值 {number(row.get("nav"), 3)}' if row.get("nav") is not None else ""
         rows.append(f'<a class="sf-rank-row sf-reveal" data-code="{code}" data-app-nav="1" '
-                    f'href="{href(view="shadow", fund=code)}"><span class="sf-rank-no">{rank}</span>'
+                    f'href="{href(view="shadow", fund=code)}"><span class="sf-rank-no">{rank if in_race else "—"}</span>'
                     f'<span class="sf-rank-name"><b>{h(label)}</b><small>{code}{nav}</small></span>'
                     f'<span class="sf-rank-ret">{result}<small>{cash}</small></span>'
                     f'<span class="sf-rank-go" aria-hidden="true">›</span></a>')
     day = max((row.get("day", "") for row in latest.values()), default="")
     note = f'<small>成立以來報酬 · {h(day)}</small>' if day else '<small>成立以來報酬</small>'
+    if not show_rank:
+        note += ('<p class="sf-rank-wait">目前還沒有兩檔以上的基金持有股票'
+                 '（多數仍是 100% 現金），先不排名；有部位、有績效之後才會列出名次。</p>')
     return (f'<section class="sf-panel sf-ranking"><h2>基金排行</h2>{note}'
             f'<div class="sf-rank-list">{"".join(rows)}</div></section>')
 

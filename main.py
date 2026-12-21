@@ -399,6 +399,26 @@ def is_twse_trading_day(day=None):
     return bool(_twse_calendar_day_info(d).get("open"))
 
 
+def trading_days_since(start, end=None):
+    """從 start 的「下一個交易日」數到 end（含）共幾個交易日；推薦後第幾個交易日用它算，
+    不是日曆天（週末、連假不算）。日曆查不到時退回只排除週六日。"""
+    end = end or taiwan_today()
+    if not isinstance(start, date) or start >= end:
+        return 0
+    count, day = 0, start
+    for _ in range(800):
+        day += timedelta(days=1)
+        if day > end:
+            break
+        try:
+            open_day = is_twse_trading_day(day)
+        except Exception:
+            open_day = day.weekday() < 5
+        if open_day:
+            count += 1
+    return count
+
+
 def next_taiwan_trading_day(source_date):
     """取得下一個真正的台股交易日，不只跳過週末，也跳過 TWSE 休市日。"""
     d = source_date + timedelta(days=1)
@@ -1324,9 +1344,9 @@ def get_today_signal_state(user_id=None, snapshot_date=None):
     events = merge_change_events(user_id, snapshot_date)
     if not snapshot:
         return {"kind": "not_updated", "title": "今日盤前資料尚未更新",
-                "detail": "等待每日資料快照與變化偵測完成；目前不顯示推測訊號。", "events": events}
+                "detail": "等待每日資料資料與變化偵測完成；目前不顯示推測訊號。", "events": events}
     if not snapshot.get("previous_trade_date"):
-        return {"kind": "baseline", "title": "已建立今日基準快照",
+        return {"kind": "baseline", "title": "已建立今日基準資料",
                 "detail": "從下一個有效交易日開始顯示排名、分數與法人方向變化。", "events": events}
     if not events:
         return {"kind": "quiet", "title": "今日市場訊號偏少",
@@ -1597,9 +1617,9 @@ def _daily_signal_state(snapshot, timeline):
     events = (timeline.get("new", []) + timeline.get("ongoing", []))
     if not snapshot:
         return {"kind": "not_updated", "title": "今日盤前資料尚未更新",
-                "detail": "等待每日資料快照與變化偵測完成；目前不顯示推測訊號。"}
+                "detail": "等待每日資料資料與變化偵測完成；目前不顯示推測訊號。"}
     if not snapshot.get("previous_trade_date"):
-        return {"kind": "baseline", "title": "已建立今日基準快照",
+        return {"kind": "baseline", "title": "已建立今日基準資料",
                 "detail": "從下一個有效交易日開始顯示排名、分數與法人方向變化。"}
     if not events:
         return {"kind": "quiet", "title": "今日市場訊號偏少",
@@ -4061,12 +4081,12 @@ def _admin_system_data_status_report():
 
     def premarket_status(value):
         if not value:
-            return "⚪ 尚無快照"
+            return "⚪ 尚無資料"
         return "✅ 今日已更新" if value == today else "ℹ️ 最近資料"
 
     def rank_status(value):
         if not value:
-            return "⚪ 尚無快照"
+            return "⚪ 尚無資料"
         return "✅ 今日已更新" if value == today else "ℹ️ 最近交易日"
 
     inst_status = "✅ 有資料" if inst_date else "⚪ 尚無資料"
@@ -4091,10 +4111,10 @@ def _admin_system_data_status_report():
     return "\n".join([
         "📡 系統資料狀態",
         f"法人資料　最新 {fmt_date(inst_date)}（{inst_days or 0} 個交易日）　{inst_status}",
-        f"盤前快照　最新 {fmt_date(premarket_date)}　{premarket_status(premarket_date)}",
+        f"盤前資料　最新 {fmt_date(premarket_date)}　{premarket_status(premarket_date)}",
         f"今日事件　{event_count} 個（以今日盤前顯示日為準）",
-        f"排行榜快照　最新 {fmt_date(rank_date)}（{rank_boards or 0} 榜）　{rank_status(rank_date)}",
-        f"每日快照　{job_text}",
+        f"排行榜資料　最新 {fmt_date(rank_date)}（{rank_boards or 0} 榜）　{rank_status(rank_date)}",
+        f"每日紀錄　{job_text}",
     ])
 
 
@@ -4374,7 +4394,7 @@ def build_user_list_report():
     n_days, missing, newest = check_data_integrity(30)
     lines += ["", "─" * 14, "📊 法人資料完整性（近30天）"]
     if not n_days:
-        lines.append("⚠️ 完全沒有資料，請跑 /cron/fetch-t86")
+        lines.append("⚠️ 完全沒有法人資料（收盤後會自動補，也可到後台手動更新）")
     else:
         lines.append(f"　已存 {n_days} 個交易日，最新 {newest}")
         if missing:
@@ -5377,10 +5397,10 @@ def web_login_required(view):
             "/web/compare": ("個股比較", "compare", ["正在讀取自選清單…", "正在抓報價與估值…", "正在整理對照表…"], False),
             "/web/settings": ("設定", "settings", ["正在讀取設定…", "正在整理你的偏好…"], False),
             "/web/more": ("更多", "more", ["正在讀取功能清單…", "正在整理可用功能…"], False),
-            "/web/us-rotation": ("美股輪動", "more", ["正在讀取產業快照…", "正在整理相對強度…"], False),
+            "/web/us-rotation": ("美股輪動", "more", ["正在讀取產業資料…", "正在整理相對強度…"], False),
             "/web/watchlist": ("自選股", "watchlist", ["正在讀取自選股…", "正在整理行情…", "正在完成自選股頁面…"], False),
             "/web/leaderboard/history": ("排行榜歷史", "leaderboard", ["正在讀取歷史排名…", "正在整理賽季資料…"], False),
-            "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股快照…", "正在整理走勢資料…"], False),
+            "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股資料…", "正在整理走勢資料…"], False),
             "/web/industry-map": ("產業地圖", "industry_map", ["正在讀取產業收盤資料…", "正在計算族群強弱…", "正在完成產業地圖…"], False),
             "/web/hot-rank": ("熱門排行", "hot_rank", ["正在讀取全市場收盤資料…", "正在整理漲跌與成交排行…"], False),
             "/web/stocks": ("個股", "stocks", ["正在讀取你的持股與自選股…", "正在整理基本面與籌碼重點…"], False),
@@ -5394,10 +5414,10 @@ def web_login_required(view):
             return render_loading_shell(stitle, snav, sstages, note="資料準備完成後自動進入頁面。", staged=sstaged)
 
         if request.method == "GET" and request.path == "/web/workbench" and request.args.get("fragment") != "1" and request.args.get("_nav") != "1":
-            return render_loading_shell("選股工作台", "screener", ["正在讀取選股快照…", "正在整理五大因子與策略…", "正在完成選股工作台…"], note="資料準備完成後自動進入選股工作台。", staged=False)
+            return render_loading_shell("選股工作台", "screener", ["正在讀取選股資料…", "正在整理五大因子與策略…", "正在完成選股工作台…"], note="資料準備完成後自動進入選股工作台。", staged=False)
 
         if request.method == "GET" and request.path == "/web/screener" and request.args.get("fragment") != "1" and request.args.get("_nav") != "1" and request.args.get("mode", "blackhorse") != "review":
-            return render_loading_shell("選股", "screener", ["正在讀取選股快照…", "正在整理候選名單…", "正在完成選股頁面…"], note="資料準備完成後自動進入選股頁面。", staged=False)
+            return render_loading_shell("選股", "screener", ["正在讀取選股資料…", "正在整理候選名單…", "正在完成選股頁面…"], note="資料準備完成後自動進入選股頁面。", staged=False)
 
         if not _is_web_preload():
             return view(uid, *args, **kwargs)
@@ -8104,9 +8124,9 @@ def _calculate_home_quote_payload(uid, positions, price_map, fresh_contribution_
                                         sum(item["contribution"] < 0 for item in contribution_rows)],
                 "stale_names": stale_names[:6],
                 "stale_count": len(stale_names), "ready": True},
-        "note": (("收盤行情尚未補齊；官方快照缺價，尚未取得全部持股的正式收盤價；"
+        "note": (("收盤行情尚未補齊；官方資料缺價，尚未取得全部持股的正式收盤價；"
                   if stale_codes and not intraday else
-                  "盤中報價尚未補齊；官方快照缺價，延遲備援尚未涵蓋全部持股；"
+                  "盤中報價尚未補齊；官方資料缺價，延遲備援尚未涵蓋全部持股；"
                   if stale_codes else
                   "首頁今日正式收盤行情已保存；後續重整會沿用已保存資料。"
                   if not intraday else "首頁盤中行情已更新；") +
@@ -8248,7 +8268,7 @@ def _refresh_home_intraday_payload_sync(uid):
                         reason = "MIS未回傳有效成交價"
                     elif not _mis_quote_is_current_for_contribution(quote):
                         stamp = str(quote.get("quote_updated_at") or quote.get("updated_at") or "無更新時間")
-                        reason = "快照不新鮮/日期不符:" + stamp
+                        reason = "資料不新鮮/日期不符:" + stamp
                     else:
                         continue
                     reasons.append(f"{missing_code}({reason})")
@@ -8971,11 +8991,11 @@ def render_monthly_review(user_id, month_key, today=None):
         metric("超額報酬", payload.get("excess_pct")) +
         metric("已實現損益", payload.get("realized_pl"), suffix=" 元", neutral="尚無賣出紀錄"))
     status = ("已於月末封存" if payload.get("archived") else "本月累積中")
-    snapshot_note = (f'組合快照 {payload.get("snapshot_count", 0)} 筆・最新 {payload.get("last_snapshot_date")}'
-                     if payload.get("last_snapshot_date") else "尚無足夠組合快照，不顯示報酬比較")
+    snapshot_note = (f'組合紀錄 {payload.get("snapshot_count", 0)} 筆・最新 {payload.get("last_snapshot_date")}'
+                     if payload.get("last_snapshot_date") else "尚無足夠組合紀錄，不顯示報酬比較")
     return f'''<section class="monthly-review">
   <div class="monthly-review-head"><div><h2>本月回顧</h2><small>{html.escape(title)}・{html.escape(status)}</small></div><span>{payload.get("operation_count", 0)} 筆操作</span></div>
-  <div class="monthly-review-note">每月最後一個日曆日更新。操作彙總取自操作日誌；組合與大盤只在已有連續收盤快照時依收盤快照與交易紀錄估算。</div>
+  <div class="monthly-review-note">每月最後一個日曆日更新。操作彙總取自操作日誌；組合與大盤只在已有連續收盤紀錄時依收盤紀錄與交易紀錄估算。</div>
   <div class="monthly-action-grid">{action_html}</div>
   <div class="monthly-metrics">{performance}</div>
   <div class="monthly-review-foot">{html.escape(snapshot_note)}</div>
@@ -9563,6 +9583,15 @@ def taiex_series(snaps, since=None):
         return []
     base = pts[0]["taiex"]
     return [(s["date"], (s["taiex"] - base) / base * 100) for s in pts]
+
+
+def _leaderboard_m30(snaps, latest_curve, history, joined, curve):
+    value = None
+    try:
+        value = portfolio_window_return(snaps, latest_curve, history, days=30, since=joined)
+    except Exception as exc:
+        print(f"⚠️ 近 30 天報酬串接失敗，改用單段計算: {type(exc).__name__}", flush=True)
+    return value if value is not None else window_return(curve, 30)
 
 
 def window_return(curve, days=30):
@@ -10935,7 +10964,8 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
             "mdd": max_drawdown(curve),
             "excess": (curve[-1][1] - mk[-1][1]) if mk else None,
             "mkt_ret": mk[-1][1] if mk else None,
-            "m30": window_return(curve, 30),
+            # 與持股頁「1 月」同一套算法（串接所有已確認區間），兩邊數字才會一致
+            "m30": _leaderboard_m30(snaps, latest_curve, history, joined, curve),
             "m30_days": m30_days,
             "points": len(curve),
         })
@@ -14339,7 +14369,7 @@ def evaluate_picks(mode, days=90, price_map=None):
         cur = price_map.get(p["code"])
         if not cur:
             continue
-        elapsed = (today - p["date"]).days
+        elapsed = trading_days_since(p["date"], today)
         ret, adjusted = pick_return(p["code"], p["date"], p["price"])
         if ret is None:
             continue
@@ -14391,7 +14421,7 @@ def evaluate_picks(mode, days=90, price_map=None):
             "samples": samples,
         }
 
-    pending = len([p for p in picks if (today - p["date"]).days < 5])
+    pending = len([p for p in picks if trading_days_since(p["date"], today) < 5])
     # 有多少筆真的用了還原價。若這個數字是 0，代表 Yahoo 沒回傳 adjclose，
     # 那結果就跟修正前一樣，不該以為除權息已經處理好了。
     counted = [pk for _lbl, rows in buckets.items() for _r, pk in rows]
@@ -14843,7 +14873,7 @@ TURNING_OBSERVATION_SNAPSHOT_KEY = "turning_observation"
 # 3：轉折項目新增 breakout（價格突破狀態）欄位。
 # 版本要往上加，否則舊快照（沒有該欄位）會通過驗證被直接沿用，
 # 畫面就永遠看不到新標示，而且不會有任何錯誤訊息。
-TURNING_OBSERVATION_SCHEMA_VERSION = 3
+TURNING_OBSERVATION_SCHEMA_VERSION = 4  # 4: 方向只依三大法人合計買賣超；新增 price_date／turnover
 
 
 def _turning_reason_details(inst_item, stock, direction, cross_up, cross_down,
@@ -15243,6 +15273,77 @@ def _breakout_label(stock):
     return None
 
 
+_OFFICIAL_DAY_CACHE = {"at": 0.0, "day": None, "rows": {}}
+
+
+def _official_day_rows():
+    """證交所＋櫃買最新一個交易日的正式收盤資料：(日期, {代號: {close, change, volume, value}})。
+    成交金額是官方「成交金額」，不是收盤價×成交股數（兩者會差好幾個百分點）。"""
+    now = time.time()
+    cache = _OFFICIAL_DAY_CACHE
+    if cache["rows"] and now - cache["at"] < 600:
+        return cache["day"], cache["rows"]
+    try:
+        import hot_rank
+        days = hot_rank.collect_days(taiwan_now().replace(tzinfo=None), requests,
+                                     _HotRankDayStore(), need=1)
+    except Exception as exc:
+        print(f"⚠️ 讀取官方當日收盤失敗: {type(exc).__name__}", flush=True)
+        return cache["day"], cache["rows"]
+    if days:
+        cache.update({"at": now, "day": days[0][0], "rows": days[0][1]})
+    return cache["day"], cache["rows"]
+
+
+def _official_turnover_billion(code, day_text):
+    """該檔在 day_text（YYYY-MM-DD）那天的官方成交金額（億元）；日期對不上或查不到回 None。"""
+    day, rows = _official_day_rows()
+    if not day or str(day_text or "")[:10] != day.isoformat():
+        return None
+    row = rows.get(str(code))
+    value = (row or {}).get("value")
+    return round(float(value) / 100_000_000, 2) if value else None
+
+
+_LATEST_INST_DATE_CACHE = {"at": 0.0, "date": None}
+
+
+def _latest_inst_history_date():
+    """inst_history 最新交易日；快取 5 分鐘。轉折用它判斷快照是不是最新。"""
+    now = time.time()
+    if now - _LATEST_INST_DATE_CACHE["at"] < 300 and _LATEST_INST_DATE_CACHE["date"]:
+        return _LATEST_INST_DATE_CACHE["date"]
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT MAX(trade_date) FROM inst_history")
+        row = cur.fetchone()
+        cur.close()
+        latest = row[0] if row else None
+    except Exception as exc:
+        print(f"⚠️ 讀取法人最新日期失敗: {exc}")
+        return _LATEST_INST_DATE_CACHE["date"]
+    finally:
+        release_db_connection(conn)
+    if latest:
+        _LATEST_INST_DATE_CACHE.update({"at": now, "date": latest})
+    return latest
+
+
+def _turning_payload_is_current(payload):
+    """轉折快照的法人資料日，要等於資料庫裡最新的法人交易日才算最新。"""
+    if not isinstance(payload, dict):
+        return False
+    data_date = _leaderboard_date(payload.get("data_date"))
+    latest = _latest_inst_history_date()
+    if not data_date or not latest:
+        return False
+    try:
+        return data_date >= latest
+    except TypeError:
+        return False
+
+
 def build_turning_observation(limit=60, prior_days=5, force_refresh=False):
     """以真實法人轉向搭配價格、均線與量能，建立轉折觀察三狀態。"""
     try:
@@ -15254,7 +15355,8 @@ def build_turning_observation(limit=60, prior_days=5, force_refresh=False):
     with _realtime_cache_lock:
         cached = _TURNING_OBSERVATION_CACHE.get("data")
         if (not force_refresh and cached is not None and
-                now - _TURNING_OBSERVATION_CACHE.get("at", 0) < TURNING_OBSERVATION_CACHE_SECONDS):
+                now - _TURNING_OBSERVATION_CACHE.get("at", 0) < TURNING_OBSERVATION_CACHE_SECONDS
+                and _turning_payload_is_current(cached)):
             return cached
 
     # 多 worker／重啟後先讀共享快照；這一步避免每個使用者重新並行抓數十檔 3mo 行情。
@@ -15265,6 +15367,7 @@ def build_turning_observation(limit=60, prior_days=5, force_refresh=False):
         shared_payload = (shared.get("payload") if shared else None) or {}
         if (isinstance(shared_payload, dict) and isinstance(shared_payload.get("items"), list)
                 and int(shared_payload.get("schema_version") or 0) >= TURNING_OBSERVATION_SCHEMA_VERSION
+                and _turning_payload_is_current(shared_payload)
                 and all(isinstance(item, dict) and item.get("reason_details")
                         for item in shared_payload.get("items") or [])):
             with _realtime_cache_lock:
@@ -15298,7 +15401,7 @@ def build_turning_observation(limit=60, prior_days=5, force_refresh=False):
     # 畫面卻寫「無壓力位」。20 日的視野看不到三個月前的高點。
     #
     # 同時也讓 20/60 均線交叉與 MACD 算得出來（都需要 60 根以上）。
-    prices = get_realtime_stocks_bulk(codes, workers=16, rng="3mo")
+    prices = get_realtime_stocks_bulk(codes, workers=8, rng="3mo")
     fallback_codes = [code for code in codes
                       if len((prices.get(code) or {}).get("closes") or []) < 20]
     if fallback_codes:
@@ -15401,15 +15504,19 @@ def build_turning_observation(limit=60, prior_days=5, force_refresh=False):
 
         # 把「法人方向反轉」轉成使用者一眼可辨識的買賣流程；
         # event_type 與各法人 investor_changes 都來自已保存的 T86，不自行推測。
+        # 方向只看三大法人「合計」買賣超的正負：合計賣超就不可能標「賣轉買」。
+        # 單一法人（例如只有外資）轉買不改變合計方向，只放進說明文字。
         event_type = str(inst_item.get("event_type") or "")
-        if event_type == "賣轉買" or any("轉買" in str(x) for x in changes):
-            direction_flow, direction_flow_label = "sell_to_buy", "賣轉買"
-        elif event_type == "買轉賣" or any("轉賣" in str(x) for x in changes):
-            direction_flow, direction_flow_label = "buy_to_sell", "買轉賣"
-        elif current_total > 0:
-            direction_flow, direction_flow_label = "buying_strength", "買方增強"
+        if current_total > 0:
+            if event_type == "賣轉買":
+                direction_flow, direction_flow_label = "sell_to_buy", "賣轉買"
+            else:
+                direction_flow, direction_flow_label = "buying_strength", "法人買超"
         elif current_total < 0:
-            direction_flow, direction_flow_label = "selling_strength", "賣方增強"
+            if event_type == "買轉賣":
+                direction_flow, direction_flow_label = "buy_to_sell", "買轉賣"
+            else:
+                direction_flow, direction_flow_label = "selling_strength", "法人賣超"
         else:
             direction_flow, direction_flow_label = "unknown", "方向不明"
 
@@ -15432,6 +15539,10 @@ def build_turning_observation(limit=60, prior_days=5, force_refresh=False):
             "reason_details": reason_details[:10],
             "close": close,
             "pct": stock.get("pct"),
+            "price_date": str(stock.get("close_date") or ""),
+            "investor_changes": list(changes)[:3],
+            "current": inst_item.get("current") or {},
+            "prior_avg": inst_item.get("prior_avg") or {},
             "support": stock.get("support"),
             "resistance": stock.get("resistance"),
             "vol_ratio": vol_ratio,
@@ -15473,9 +15584,8 @@ def _turning_snapshot_status(payload):
     """回傳轉折快照與是否為近三日資料；過舊資料只作暫存畫面並明示日期。"""
     if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
         return False
-    data_date = _leaderboard_date(payload.get("data_date"))
-    today = taiwan_today()
-    return bool(data_date and data_date <= today and (today - data_date).days <= 3)
+    # 以資料庫裡最新的法人交易日為準：快照落後就不是最新，要重新整理。
+    return _turning_payload_is_current(payload)
 
 
 def _get_turning_web_snapshot():
@@ -15497,12 +15607,12 @@ def _get_turning_web_snapshot():
                         for item in payload.get("items") or [])):
             with _realtime_cache_lock:
                 _TURNING_OBSERVATION_CACHE.update({"at": now, "data": payload})
-            return payload, _turning_snapshot_status(payload), "共享快照"
+            return payload, _turning_snapshot_status(payload), "共享資料"
         if isinstance(payload, dict) and payload:
-            return None, False, "舊版轉折快照"
+            return None, False, "舊版轉折資料"
     except Exception as exc:
         print(f"⚠️ 讀取轉折網頁快照失敗: {exc}")
-    return None, False, "尚未建立快照"
+    return None, False, "尚未建立資料"
 
 
 def _start_turning_background_refresh():
@@ -15887,7 +15997,7 @@ def _chips_result_from_persisted():
     if any(not isinstance(item, dict) or not isinstance(item.get("current"), dict)
            for item in shifts):
         return None
-    return {"payload": payload, "source": "持久化快照",
+    return {"payload": payload, "source": "持久化資料",
             "data_date": _chips_data_date(snapshot.get("data_date") or payload.get("data_date")),
             "computed_at": snapshot.get("computed_at")}
 
@@ -15912,7 +16022,7 @@ def build_chips_payload(days=10, force_refresh=False, persist=True,
         return {"payload": {"available": False, "building": True,
                              "history_days": None, "groups": {},
                              "institutional_shifts": []},
-                "source": "背景整理中", "data_date": None,
+                "source": "整理中", "data_date": None,
                 "computed_at": None}
 
     with _chips_cache_lock:
@@ -16079,7 +16189,7 @@ def render_chips_web_body(result):
     payload = result.get("payload") or {}
     if payload.get("building"):
         return '''<section class="card"><div class="screener-fast-state"><span class="screener-fast-state-mark"></span><div>
-<b>籌碼超人正在背景整理</b><div class="screener-fast-note">目前沒有可使用的完整快照，本頁已立即回應；法人資料整理完成後重新整理即可查看。</div>
+<b>籌碼超人正在整理</b><div class="screener-fast-note">目前沒有可使用的完整資料，本頁已立即回應；法人資料整理完成後重新整理即可查看。</div>
 <p><a class="btn" href="/web/chips">重新整理查看結果</a></p>
 </div></div></section>'''
     if not payload.get("available"):
@@ -20277,7 +20387,7 @@ def build_single_etf_report(code, user_id=None):
                   f"同期大盤：{performance['market_text']}",
                   f"超額報酬：{performance['excess_text']}（{performance['verdict_text']}）"]
     else:
-        lines += ["", "【報酬對照】", "ETF／同期大盤／超額報酬：待排名快照確認"]
+        lines += ["", "【報酬對照】", "ETF／同期大盤／超額報酬：待排名紀錄確認"]
 
     closes = [float(x) for x in (stock.get("closes") or []) if x not in (None, 0)]
     close_dates = stock.get("close_dates") or []
@@ -20609,15 +20719,15 @@ def render_watchlist_web_body(user_id):
             f'<span class="home-holding-value">{_row["value"]:,.0f}<small>{_weight:.1f}%</small></span></a>')
     _home_holdings_preview_html = (
         '<section class="home-dashboard-card home-holdings-preview" aria-label="持股明細">'
-        '<div class="home-dashboard-card-head"><div><h2>持股明細</h2><small>依目前可取得的市值排序</small></div>'
+        '<div class="home-dashboard-card-head"><div><h2>持股明細</h2><small>依市值排序・占持股＝占持股市值（不含現金）</small></div>'
         '<a href="/web/positions" data-app-nav="1">查看全部 →</a></div>'
-        '<div class="home-holdings-table-head"><span>股票</span><span>現價</span><span>市值／權重</span></div>'
+        '<div class="home-holdings-table-head"><span>股票</span><span>現價</span><span>市值／占持股</span></div>'
         + ("".join(_home_holding_rows) if _home_holding_rows else '<div class="home-dashboard-empty">目前沒有可顯示的持股行情。</div>')
         + '</section>')
     _home_alloc_legend_html = "".join(_home_alloc_legend) if _home_alloc_legend else '<div class="home-dashboard-empty">行情資料尚未齊全。</div>'
     _home_allocation_html = (
         '<section class="home-dashboard-card home-allocation-card" aria-label="持股配置">'
-        '<div class="home-dashboard-card-head"><div><h2>資產配置</h2><small>前五大持股與其餘持股占比</small></div>'
+        '<div class="home-dashboard-card-head"><div><h2>資產配置</h2><small>前五大持股與其餘持股占比（占持股市值，不含現金）</small></div>'
         '<a href="/web/positions" data-app-nav="1">完整分析 →</a></div>'
         f'<div class="home-allocation-body"><div class="home-allocation-donut" style="background:{_home_alloc_gradient}">'
         f'<div><small>持股市值</small><b>{_home_preview_total:,.0f}</b></div></div>'
@@ -21327,7 +21437,7 @@ def build_turning_observation_line_message(user_id, base_url=None):
     if result is None:
         _start_turning_background_refresh()
         result = {"items": [], "data_date": None, "prior_days": 5}
-        status_note = "轉折快照正在背景整理，這則訊息不等待完整計算。"
+        status_note = "轉折資料正在整理，這則訊息不等待完整計算。"
     elif not fresh:
         _start_turning_background_refresh()
         status_note = (f"先顯示{snapshot_source}（資料日 {result.get('data_date') or '未標日期'}）；"
@@ -21459,7 +21569,7 @@ def _line_screener_snapshot(mode, intraday=False):
                 "radar_diagnostics": live.get("radar_diagnostics") or live_meta.get("radar_diagnostics") or {},
             }
             _screener_cache[mode] = live_cache
-            return live_cache, "盤中跨 worker 即時快照", True
+            return live_cache, "盤中跨 worker 即時資料", True
     cached = _screener_cache.get(mode)
     if cached and isinstance(cached.get("rows"), list):
         age = now - float(cached.get("at") or 0)
@@ -21467,15 +21577,15 @@ def _line_screener_snapshot(mode, intraday=False):
                 _radar_live_cache_is_fresh(cached)):
             return cached, "盤中記憶體快取（5分鐘內）", True
         if not intraday and _screener_snapshot_is_recent(cached, 3):
-            return cached, "最近完整快照", False
+            return cached, "最近完整資料", False
 
     persisted = _load_persisted_screener_snapshot(mode)
     if persisted and _screener_snapshot_is_recent(persisted, 3):
         if not intraday:
-            return persisted, "共享完整快照", False
+            return persisted, "共享完整資料", False
         # 盤中可先顯示最近收盤結果，但不可把它稱為即時行情。
-        return persisted, "最近收盤快照（盤中更新中）", False
-    return None, "尚無可用快照", False
+        return persisted, "最近收盤紀錄（盤中更新中）", False
+    return None, "尚無可用資料", False
 
 
 def _build_line_radar_pending_message(user_id, base_url=None,
@@ -21490,7 +21600,7 @@ def _build_line_radar_pending_message(user_id, base_url=None,
          "weight": "bold", "size": "xl", "color": "#1B2027"},
         {"type": "text", "text": state, "size": "sm", "color": "#454C55",
          "margin": "md", "wrap": True},
-        {"type": "text", "text": "LINE 不再卡住等待；掃描期間不展示舊報酬率，也不以舊快照冒充即時結果。",
+        {"type": "text", "text": "LINE 不再卡住等待；掃描期間不展示舊報酬率，也不以舊資料冒充即時結果。",
          "size": "xs", "color": "#767D85", "margin": "sm", "wrap": True},
     ]
     if web_url:
@@ -21598,12 +21708,12 @@ def build_line_screener_message(user_id, mode, base_url=None,
         date_text = (f"行情快取時間 {taiwan_now().strftime('%Y-%m-%d %H:%M')}・"
                      f"法人資料日 {date_text}")
     elif intraday:
-        source_text = "最近收盤快照（盤中更新中）"
+        source_text = "最近收盤紀錄（盤中更新中）"
         date_text = f"收盤資料日 {date_text}"
     elif snapshot is not None:
         source_text = snapshot_source
     else:
-        source_text = "背景整理中"
+        source_text = "整理中"
         date_text = "尚無可用資料日"
     contents = [
         {"type": "text", "text": f"{icon} {label}｜前 5 名",
@@ -21620,7 +21730,7 @@ def build_line_screener_message(user_id, mode, base_url=None,
                 diagnostics, skipped_liquidity=snapshot.get("skipped", 0))
         else:
             empty_text = (f"目前沒有符合條件的{label}標的。" if snapshot is not None else
-                          f"{label}完整快照正在背景整理，這則訊息不等待全市場計算；請稍後重新輸入或點下方網頁入口。")
+                          f"{label}完整資料正在整理，這則訊息不等待全市場計算；請稍後重新輸入或點下方網頁入口。")
         contents.append({"type": "text", "text": empty_text,
                          "size": "sm", "color": "#767D85", "margin": "lg", "wrap": True})
     else:
@@ -22011,7 +22121,7 @@ def cron_detect_premarket_changes():
 
     # 正式排程若在週末被手動觸發，直接拒絕，不建立週末快照。
     if not is_twse_trading_day(today):
-        return "今天不是台股交易日，未啟動盤前變化偵測；休市日不建立盤前快照，也不發異常 LINE。", 400
+        return "今天不是台股交易日，未啟動盤前變化偵測；休市日不建立盤前資料，也不發異常 LINE。", 400
     return run_in_background("盤前變化偵測", run_daily_change_detection), 200
 
 @app.route("/cron/fetch-t86", methods=["POST", "GET"])
@@ -22658,10 +22768,10 @@ def _do_daily_snapshot(core_only_recovery=False):
 
     # 快照只代表交易日正式收盤；休市日／收盤前不能把上一日價格存成今天。
     if today.weekday() >= 5 or not is_twse_trading_day(today):
-        return f"{today} 不是台股交易日，未建立每日組合／排行榜快照。"
+        return f"{today} 不是台股交易日，未建立每日組合／排行榜資料。"
     if not _taiwan_post_close():
         _job_mark_progress(job_name, current_stage, 0, progress.get("total"))
-        return f"{today} 尚未到 13:30 正式收盤時間，暫不建立每日組合／排行榜快照。"
+        return f"{today} 尚未到 13:30 正式收盤時間，暫不建立每日組合／排行榜資料。"
 
     # Save both official market closes independently of the heavier optional stages.
     try:
@@ -22680,8 +22790,8 @@ def _do_daily_snapshot(core_only_recovery=False):
         # old optional industry/watchlist/screener stages just because the
         # process restarted while a previous full job was in one of them.
         if portfolio_ready and rank_ready:
-            return (f"{today} 的持股與排行榜核心快照已完整；網頁自動恢復略過高記憶體選股掃描。"
-                    "選股快照由既有 warm-up／排程更新。")
+            return (f"{today} 的持股與排行榜核心資料已完整；網頁自動恢復略過高記憶體選股掃描。"
+                    "選股資料由既有 warm-up／排程更新。")
         # Resume only the first missing core stage. A stale checkpoint can be
         # anywhere in the optional stages even when an earlier core output is
         # incomplete, so reset the in-memory stage before using reached().
@@ -22699,7 +22809,7 @@ def _do_daily_snapshot(core_only_recovery=False):
 
     if current_stage == "done" and portfolio_ready and rank_ready:
         monthly_status = archive_monthly_reviews_if_due(today)
-        return (f"{today} 的每日快照已完成；組合快照完整 {len(user_ids)}/{len(user_ids)}、"
+        return (f"{today} 的每日紀錄已完成；組合紀錄完整 {len(user_ids)}/{len(user_ids)}、"
                 f"排行榜名次 {rank_rows_today} 筆；{monthly_status}。")
 
     if force_portfolio_refresh or not portfolio_ready:
@@ -22736,7 +22846,7 @@ def _do_daily_snapshot(core_only_recovery=False):
         except Exception as exc:
             _job_mark_progress(job_name, "portfolio", 0, len(user_ids))
             print(f"⚠️ 每日組合快照等待同日正式大盤收盤：{exc}")
-            return f"{today} 尚未取得同日正式加權指數收盤，未寫入不完整的組合／排行榜快照；請稍後重試。"
+            return f"{today} 尚未取得同日正式加權指數收盤，未寫入不完整的組合／排行榜資料；請稍後重試。"
 
         # 同一次批次取得全部使用者的持股，再一次抓齊跨使用者的股票代號；
         # 不讓每位使用者分別打行情 API，也不讓 Yahoo 舊日 K 補成今日收盤。
@@ -22873,9 +22983,9 @@ def _do_daily_snapshot(core_only_recovery=False):
             missing_text = ",".join(str(uid) for uid in (missing_users or [])[:8])
             codes_text = "; ".join(
                 f"{uid}:{','.join(codes[:8])}" for uid, codes in list(portfolio_missing_codes.items())[:5])
-            return (f"今日組合快照尚未完整：成功 {portfolio_saved} 位、略過 {portfolio_skipped} 位；"
-                    f"缺少使用者 {missing_text or '待確認'}；缺價代號 {codes_text or '請看 Logs'}。"
-                    "已暫緩排行榜快照，避免使用不完整的組合報酬計算排名。")
+            return (f"今日組合紀錄尚未完整：成功 {portfolio_saved} 位、略過 {portfolio_skipped} 位；"
+                    f"缺少使用者 {missing_text or '待確認'}；缺價代號 {codes_text or '待確認'}。"
+                    "已暫緩排行榜資料，避免使用不完整的組合報酬計算排名。")
 
         # 排行榜 stage 自己會清理快取並只啟動一次強制重算；這裡不能呼叫
         # clear_leaderboard_cache()，它會額外啟動一個背景重算，反而拖慢今日快照。
@@ -22888,7 +22998,7 @@ def _do_daily_snapshot(core_only_recovery=False):
         if not rank_ready:
             print(f"⚠️ 今日排行榜快照尚未完整：保存名次 {rank_saved} 筆，頁面／名次列仍未確認完成")
             _job_mark_progress(job_name, "rank", 0, 1)
-            return (f"今日組合報酬快照已完成；排行榜快照尚未確認完成（本次名次 {rank_saved} 筆），"
+            return (f"今日組合報酬資料已完成；排行榜資料尚未確認完成（本次名次 {rank_saved} 筆），"
                     "保留 rank checkpoint，請稍後重試。")
         # 核心排名已保存，立刻將 checkpoint 往下推；較慢的產業快照不能讓每日排名
         # 一直顯示 rank 0/1，也不能逼下一次重跑重新計算排行榜。
@@ -22901,8 +23011,8 @@ def _do_daily_snapshot(core_only_recovery=False):
         # The web-triggered recovery exists to restore the daily portfolio and
         # leaderboard essentials. Keep full-market selection work on its
         # scheduled warm-up path, where the memory guard is already applied.
-        return (f"{today} 的持股與排行榜核心快照已完成；網頁自動恢復略過產業、自選及全市場選股掃描，"
-                "等待既有 warm-up／排程更新選股快照。")
+        return (f"{today} 的持股與排行榜核心資料已完成；網頁自動恢復略過產業、自選及全市場選股掃描，"
+                "等待既有 warm-up／排程更新選股資料。")
 
     if taiwan_now().hour >= 14:
         service = globals().get("_short_term_service")
@@ -22923,7 +23033,7 @@ def _do_daily_snapshot(core_only_recovery=False):
         return safe
 
     def deferred(stage):
-        return (f"{today} 的持股與排行榜核心快照已完成；記憶體餘裕不足，"
+        return (f"{today} 的持股與排行榜核心資料已完成；記憶體餘裕不足，"
                 f"暫緩 {stage}，保留進度與上次完整資料，未標記全部完成。")
 
     ind_saved = 0
@@ -23022,17 +23132,17 @@ def _do_daily_snapshot(core_only_recovery=False):
 
     missing_after = get_missing_portfolio_snapshot_user_ids(today)
     if missing_after is None:
-        portfolio_status_text = "；組合快照完整性待確認"
+        portfolio_status_text = "；組合紀錄完整性待確認"
     elif missing_after:
-        portfolio_status_text = (f"；組合快照尚缺 {len(missing_after)} 位："
+        portfolio_status_text = (f"；組合紀錄尚缺 {len(missing_after)} 位："
                                  f"{','.join(str(uid) for uid in missing_after[:5])}")
     else:
-        portfolio_status_text = f"；組合快照完整 {len(user_ids)}/{len(user_ids)}"
-    pick_status = (f"；選股失敗但未阻斷核心快照：{','.join(pick_failures)}"
+        portfolio_status_text = f"；組合紀錄完整 {len(user_ids)}/{len(user_ids)}"
+    pick_status = (f"；選股失敗但未阻斷核心資料：{','.join(pick_failures)}"
                    if pick_failures else "")
-    return (f"組合報酬快照 {portfolio_saved}/{len(user_ids)}（略過 {portfolio_skipped}）、"
-            f"排行榜名次快照 {rank_saved} 筆、今日排行榜資料日已驗證、"
-            f"自選評分快照 {wl_saved}/{len(wl_users)}、產業動能 {ind_saved}、"
+    return (f"組合報酬資料 {portfolio_saved}/{len(user_ids)}（略過 {portfolio_skipped}）、"
+            f"排行榜名次紀錄 {rank_saved} 筆、今日排行榜資料日已驗證、"
+            f"自選評分資料 {wl_saved}/{len(wl_users)}、產業動能 {ind_saved}、"
             f"選股名單 {picks_saved}、產業近期表現 {ind_perf_saved}、大盤收盤 {taiex_close}"
             f"{portfolio_status_text}{pick_status}；{monthly_status}")
 
@@ -23244,7 +23354,7 @@ def db_stats():
               f"自己的資料表合計：{mb(own)}",
               f"整個資料庫：{mb(total)}　已使用約 {pct:.1f}%"]
     if pct > 70:
-        lines.append("⚠️ 超過七成，建議跑 /cron/cleanup 或縮短保留期限")
+        lines.append("⚠️ 超過七成，建議清理舊資料或縮短保留期限")
     else:
         lines.append("用量正常，暫時不需要處理")
     return plain_text_page(lines), 200
@@ -23495,12 +23605,12 @@ def _do_warmup():
     ]
     for snapshot_key, payload, source_kind, source_date, meta in snapshot_jobs:
         if not isinstance(payload, dict) or not payload:
-            done.append(f"{snapshot_key} 快照略過")
+            done.append(f"{snapshot_key} 資料略過")
             continue
         # shared/history 是既有資料的 fallback，不刷新 computed_at，避免來源中斷時
         # 每次 warmup 都讓舊資料永久延命；external/file 才代表本次可確認的新資料。
         if source_kind not in ("external", "file"):
-            done.append(f"{snapshot_key} 快照保留原來源（{source_kind or '未知'}）")
+            done.append(f"{snapshot_key} 資料保留原來源（{source_kind or '未知'}）")
             continue
         try:
             saved = _save_shared_data_snapshot(
@@ -23508,10 +23618,10 @@ def _do_warmup():
                 source_meta={"source": f"warmup:{source_kind}", **{
                     k: v for k, v in meta.items() if v}},
             )
-            done.append(f"{snapshot_key} 快照{'已保存' if saved else '未保存'}")
+            done.append(f"{snapshot_key} 資料{'已保存' if saved else '未保存'}")
         except Exception as e:
             print(f"⚠️ 預熱保存共享快照 {snapshot_key} 失敗: {e}")
-            done.append(f"{snapshot_key} 快照失敗")
+            done.append(f"{snapshot_key} 資料失敗")
 
     names = shared_data.get("名稱對照") or {}
     industries = shared_data.get("產業別") or {}
@@ -23526,12 +23636,12 @@ def _do_warmup():
                              "industry_count": len(industries),
                              "market_count": len(markets)},
             )
-            done.append(f"stock_info 快照{'已保存' if saved else '未保存'}")
+            done.append(f"stock_info 資料{'已保存' if saved else '未保存'}")
         except Exception as e:
             print(f"⚠️ 預熱保存 stock_info 快照失敗: {e}")
-            done.append("stock_info 快照失敗")
+            done.append("stock_info 資料失敗")
     else:
-        done.append("stock_info 快照略過")
+        done.append("stock_info 資料略過")
 
     # 籌碼超人與 LINE／網頁共用同一份近十日法人整理。17:00／20:00
     # 收盤後 warmup 強制刷新；其他時段只讀有效快照，避免重複做五組分類查詢。
@@ -23585,7 +23695,7 @@ def _do_warmup():
     # 避免第一位使用者進頁面時才並行抓取數十檔 3mo 行情。
     try:
         turning_result = _guarded_background_stage("轉折觀察", lambda: build_turning_observation(
-            limit=60, prior_days=5, force_refresh=taiwan_now().hour >= 16))
+            limit=60, prior_days=5, force_refresh=False), reserve_mb=100)
         turning_date = turning_result.get("data_date") or "資料不足"
         done.append(f"轉折觀察 {len(turning_result.get('items') or [])} 檔（資料日 {turning_date}）")
     except Exception as e:
@@ -23610,7 +23720,7 @@ def _do_warmup():
         # trade availability when memory headroom is low.
         reserve_mb = RADAR_LIGHT_SCAN_RESERVE_MB if mode == "radar" else 290
         if not _background_work_memory_safe(reserve_mb=reserve_mb):
-            done.append(f"{mode} 略過（保留網站記憶體；沿用最近快照）")
+            done.append(f"{mode} 略過（保留網站記憶體；沿用最近資料）")
             continue
         stage_started = time.perf_counter()
         try:
@@ -23624,12 +23734,12 @@ def _do_warmup():
             persisted = _load_persisted_screener_snapshot(mode)
             elapsed = time.perf_counter() - stage_started
             if persisted and _screener_snapshot_valid_for_today(persisted):
-                done.append(f"{mode} {len(rows)} 檔（快照 {persisted.get('source_date') or '未標日期'}；{elapsed:.1f}s）")
+                done.append(f"{mode} {len(rows)} 檔（資料 {persisted.get('source_date') or '未標日期'}；{elapsed:.1f}s）")
             else:
                 source_date = (persisted or {}).get("source_date") or "未標日期"
                 latest_date = _screener_source_date() or "未知"
                 print(f"⚠️ 預熱 {mode} 快照未命中：快照資料日={source_date}，最新法人資料日={latest_date}，耗時={elapsed:.1f}s")
-                done.append(f"{mode} {len(rows)} 檔（快照未命中；{elapsed:.1f}s）")
+                done.append(f"{mode} {len(rows)} 檔（資料未命中；{elapsed:.1f}s）")
         except Exception as e:
             elapsed = time.perf_counter() - stage_started
             print(f"❌ 預熱 {mode} 失敗（{elapsed:.1f}s）: {e}")
@@ -23655,15 +23765,15 @@ def _do_warmup():
                 rank_meta = dict(_leaderboard_cache.get((100, 365)) or {})
             if persisted_after:
                 rank_date = persisted_after.get("data_date") or rank_meta.get("data_date")
-                done.append("排行榜 快照已寫入（資料日 %s）" %
+                done.append("排行榜 資料已寫入（資料日 %s）" %
                             (rank_date or "未標日期"))
             else:
-                done.append("排行榜 計算完成但快照未寫入（請看 Logs）")
+                done.append("排行榜 計算完成但資料未寫入（請查看後台記錄）")
         except Exception as e:
             print(f"❌ 預熱排行榜失敗: {e}")
             done.append("排行榜 失敗")
     else:
-        done.append("排行榜 快照略過（等待收盤）")
+        done.append("排行榜 資料略過（等待收盤）")
 
     # 策略研究室是所有使用者共用的資料；在 warmup 預先完成，
     # 使用者第一次點進去直接讀 Supabase 快照，不再現場掃 180 檔 Yahoo。
@@ -24026,12 +24136,12 @@ def check_revenue():
 
     snap = _load_shared_data_snapshot("monthly_revenue")
     if snap:
-        lines.append("【Supabase 快照】")
+        lines.append("【Supabase 資料】")
         lines.append(f"  月份　{(snap.get('source_meta') or {}).get('period')}")
         lines.append(f"  資料日　{snap.get('data_date')}")
         lines.append(f"  筆數　{len(snap.get('payload') or {})}")
     else:
-        lines.append("【Supabase 快照】無或已過期")
+        lines.append("【Supabase 資料】無或已過期")
     lines.append("")
 
     lines.append("【記憶體快取】")
@@ -24101,12 +24211,12 @@ def check_revenue():
     lines.append("【換算成西元】")
     lines.append(f"  記憶體　{roc_to_ad(_revenue_cache.get('period'))}")
     if snap:
-        lines.append(f"  快照　　{roc_to_ad((snap.get('source_meta') or {}).get('period'))}")
+        lines.append(f"  資料　　{roc_to_ad((snap.get('source_meta') or {}).get('period'))}")
 
     lines += ["", "-" * 56, "判讀：",
-              "・官方月份＝快照月份＝記憶體月份 → 官方本來就還沒公布新的",
-              "・官方比快照新 → 抓取或寫入有問題",
-              "・快照比記憶體新 → 該重啟或等快取過期"]
+              "・官方月份＝資料月份＝記憶體月份 → 官方本來就還沒公布新的",
+              "・官方比資料新 → 抓取或寫入有問題",
+              "・資料比記憶體新 → 該重啟或等快取過期"]
     return plain_text_page(lines), 200
 
 
@@ -24266,7 +24376,7 @@ def check_inst():
         lines.append("")
 
     if not all_dates:
-        lines.append("資料庫裡沒有任何法人歷史，先跑 /cron/fetch-t86 或 /backfill。")
+        lines.append("資料庫裡還沒有任何法人歷史，收盤後會自動補上，也可到後台手動更新。")
         return plain_text_page(lines), 200
 
     lines.append(f"資料庫最近 {len(all_dates)} 個交易日："
@@ -29835,7 +29945,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/stock-compare.css?v=7">
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
-<script defer src="/static/ui-feedback.js?v=20261219-2"></script>
+<script defer src="/static/ui-feedback.js?v=20261221-1"></script>
 <script defer src="/static/app-experience.js?v=menu-1219"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=2">
 <script defer src="/static/page-skeleton.js?v=1"></script>
@@ -29849,7 +29959,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
-<script defer src="/static/institutional-chart.js?v=1"></script>
+<script defer src="/static/institutional-chart.js?v=20261221-1"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -29867,7 +29977,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/market-pulse.js?v=8"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
-<script defer src="/static/fugle-live.js?v=20261220-1"></script>
+<script defer src="/static/fugle-live.js?v=20261221-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-20">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
@@ -29999,7 +30109,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       var note='';
       if(best)note+='<b>目前相對較強：</b>'+esc(best.name)+'（'+status(Number(best.value)/Number(best.max))+'）。';
       if(worst&&(!best||worst.name!==best.name))note+=' <b>主要拖累：</b>'+esc(worst.name)+'（'+status(Number(worst.value)/Number(worst.max))+'）。';
-      return '<div class="position-factor-overview"><div><small>五大因子綜合分數</small><b>'+esc(d.score==null?'—':Number(d.score).toFixed(0)+' 分')+'</b></div><em>'+esc(d.category||'個股')+'<br>資料日 '+esc(d.source_date||'未標日期')+'</em></div><div class="position-factor-list">'+bars+'</div>'+(note?'<div class="position-factor-note">'+note+'</div>':'')+'<div class="position-factor-source">分數沿用選股模型最近保存快照；不在手機端重新計算。</div>';
+      return '<div class="position-factor-overview"><div><small>五大因子綜合分數</small><b>'+esc(d.score==null?'—':Number(d.score).toFixed(0)+' 分')+'</b></div><em>'+esc(d.category||'個股')+'<br>資料日 '+esc(d.source_date||'未標日期')+'</em></div><div class="position-factor-list">'+bars+'</div>'+(note?'<div class="position-factor-note">'+note+'</div>':'')+'<div class="position-factor-source">分數沿用選股模型最近保存資料；不在手機端重新計算。</div>';
     }}
     window.loadPositionFactors=function(box){{
       if(!box||box.dataset.loaded==='1')return;
@@ -30009,7 +30119,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       body.innerHTML='<div class="position-factor-loading">正在載入五大因子…</div>';
       var token='';try{{token=new URLSearchParams(location.search).get('t')||localStorage.getItem('stockbot_web_token')||'';}}catch(ignore){{}}
       var url='/web/api/positions/factors?code='+encodeURIComponent(code)+(token?'&t='+encodeURIComponent(token):'');
-      fetch(url,{{credentials:'same-origin',cache:'no-store'}}).then(function(r){{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}}).then(function(d){{body.innerHTML=render(d);}}).catch(function(e){{box.dataset.loaded='';body.innerHTML='<div class="position-factor-empty">五大因子載入失敗：'+esc(e&&e.message||e)+'<br><small>請重新展開一次。</small></div>';}});
+      fetch(url,{{credentials:'same-origin',cache:'no-store'}}).then(function(r){{if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return r.json();}}).then(function(d){{body.innerHTML=render(d);}}).catch(function(e){{box.dataset.loaded='';body.innerHTML='<div class="position-factor-empty">五大因子載入失敗：'+esc(e&&e.message||e)+'<br><small>請重新展開一次。</small></div>';}});
     }};
     document.addEventListener('click',function(e){{
       var summary=e.target.closest('.position-factors-trigger');
@@ -30185,7 +30295,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     '/web/leaderboard': 'id="rankTabs"',
     '/web/more': 'class="mp-group"', '/web/workbench': 'id="stockbot-workbench"'
   }};
-  // 看過的頁面保留多久再重抓：底欄頁 3 分鐘（行情由 fugle-live 進頁後自己更新），主動ETF 快照 10 分鐘。
+  // 看過的頁面保留多久再重抓：底欄頁 3 分鐘（行情由 fugle-live 進頁後自己更新），主動ETF 資料 10 分鐘。
   var PAGE_KEEP_TTL = 180000;
   // 「今日」不預載（伺服器要算 6–9 秒），但看過一次後切回來直接用。
   var revisitTargets = Object.assign({{'/web/portfolio': 'id="hv2"'}}, preloadTargets);
@@ -30244,7 +30354,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     fetch('/web/api/trade-habits?after=1' + (tk ? ('&t=' + encodeURIComponent(tk)) : ''),
           {{ credentials: 'same-origin' }})
       .then(function (r) {{
-        if (!r.ok) throw new Error('HTTP ' + r.status);
+        if (!r.ok) throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
         return r.text();
       }})
       .then(function (html) {{
@@ -30285,7 +30395,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       tries += 1;
       fetch(full, {{credentials: 'same-origin', cache: 'no-store'}})
         .then(function (r) {{
-          if (!r.ok) throw new Error('HTTP ' + r.status);
+          if (!r.ok) throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
           return r.text();
         }})
         .then(function (html) {{
@@ -30499,7 +30609,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   // 看過的主動ETF、更多、選股頁面另存一份在這個分頁的 sessionStorage：整頁重新載入後，
   // 切回看過的頁面直接顯示，不必再向伺服器要一次（正式站每次 1–7 秒）。
   // 今日、持股跟持股資料有關，只留在記憶體，重新載入就重抓。
-  // 以帳號雜湊分開；「刷新快照」或換帳號就清掉。
+  // 以帳號雜湊分開；「重新整理」或換帳號就清掉。
   var ETF_SNAPSHOT_TTL = 600000, PAGE_STORE_KEY = 'sb_page_snap_v1', PAGE_STORE_MAX = 2400000;
   var pageStoreUser = (document.body && document.body.dataset.sbUser) || '', pageStoreTimer = 0;
   try {{ sessionStorage.removeItem('sb_etf_snap_v1'); }} catch (ignore) {{}}
@@ -30671,7 +30781,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   function resetPagePreloads(event) {{
     stopPagePreload();
     // App 進背景或離開頁面：看過的頁面留著（各自有保留時間），只停掉進行中的預載。
-    // 持股有變動：今日、持股等頁面作廢；主動ETF 快照是盤後資料，只有「刷新快照」才清。
+    // 持股有變動：今日、持股等頁面作廢；主動ETF 資料是盤後資料，只有「重新整理」才清。
     var backgrounded = event && (event.type === 'visibilitychange' || event.type === 'pagehide');
     Array.from(preloadedPages.keys()).forEach(function(item) {{
       var entry = preloadedPages.get(item);
@@ -30862,7 +30972,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       .then(function(response) {{
         if (navSeq !== appNavSeq) return null;
         if (response.status === 401) {{ target.searchParams.delete('fragment'); window.location.assign(target.pathname + target.search); return null; }}
-        if (!response.ok) throw new Error('HTTP ' + response.status);
+        if (!response.ok) throw new Error((response.status>=500?'伺服器暫時忙碌，請稍後再試':response.status===401||response.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
         if (compareProgress) return compareProgress.read(response);
         return response.text();
       }});
@@ -31173,7 +31283,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     fetch('/web/api/chip-bins?code=' + encodeURIComponent(code),
           {{credentials: 'same-origin'}})
       .then(function (r) {{
-        if (!r.ok) throw new Error('HTTP ' + r.status);
+        if (!r.ok) throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
         return r.text();
       }})
       .then(function (html) {{ target.innerHTML = html; }})
@@ -31200,7 +31310,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if (token) url += '&t=' + encodeURIComponent(token);
     fetch(url, {{ credentials: 'same-origin' }})
       .then(function (r) {{
-        if (!r.ok) throw new Error('HTTP ' + r.status);
+        if (!r.ok) throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
         return r.text();
       }})
       .then(function (body) {{
@@ -31684,7 +31794,7 @@ def render_loading_shell(title, nav_active, stages, note="", staged=False):
           fetchWithTimeout(detailUrl, 15000)
             .then(function (r) {{
               if (r.status === 401) throw new Error('登入狀態已失效');
-              if (!r.ok) throw new Error('HTTP ' + r.status);
+              if (!r.ok) throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
               return r.text();
             }})
             .then(function (detailHtml) {{
@@ -31698,7 +31808,7 @@ def render_loading_shell(title, nav_active, stages, note="", staged=False):
               if (pending && detailAttempt < 24) {{
                 if (status) {{
                   status.style.display = 'block';
-                  status.textContent = '即時資料仍在背景整理，頁面會自動再次檢查（第 ' + detailAttempt + ' 次）…';
+                  status.textContent = '即時資料仍在整理，頁面會自動再次檢查（第 ' + detailAttempt + ' 次）…';
                 }}
                 window.setTimeout(loadDetail, 5000);
               }} else if (status) {{
@@ -31706,7 +31816,7 @@ def render_loading_shell(title, nav_active, stages, note="", staged=False):
               }}
             }})
             .catch(function (e) {{
-              // 首屏快照已經可用；背景結果尚未完成時繼續輪詢，
+              // 首屏資料已經可用；背景結果尚未完成時繼續輪詢，
               // 不把使用者卡在一次逾時或短暫 5xx。
               if (detailAttempt < 24) {{
                 if (status) {{
@@ -31760,7 +31870,7 @@ def render_loading_shell(title, nav_active, stages, note="", staged=False):
         return null;
       }}
       if (!r.ok) {{
-        var err = new Error('HTTP ' + r.status);
+        var err = new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
         err.status = r.status;
         throw err;
       }}
@@ -31825,7 +31935,7 @@ def render_loading_shell(title, nav_active, stages, note="", staged=False):
         var hint = document.createElement('div');
         hint.className = 'sub';
         hint.style.marginTop = '8px';
-        hint.textContent = 'HTTP 500 代表伺服器端出錯，其他多半是網路問題，重新整理即可。';
+        hint.textContent = '伺服器暫時沒有回應，通常重新整理一次就好。';
         if (stageEl.parentNode) stageEl.parentNode.appendChild(hint);
       }}
       console.error(e);
@@ -32815,7 +32925,7 @@ def web_admin(uid):
     if not is_admin(uid): return make_response('Forbidden',403)
     d=_admin_dashboard_data(); state=_maintenance_state(); status='🟢 正常' if not state.get('active') else '🟠 維護中'
     cards=f'''<div class="admin-grid"><div class="admin-stat"><b>{d['users']}</b><small>使用者</small></div><div class="admin-stat"><b>{d['active_today']}</b><small>今日活躍</small></div><div class="admin-stat"><b>{d['trades']}</b><small>正式賣出</small></div><div class="admin-stat"><b>{d['activity_today']}</b><small>今日操作</small></div></div>'''
-    body=f'''<style>.admin-wrap{{max-width:860px;margin:auto}}.admin-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}}.admin-stat,.admin-panel{{background:#fff;border:1px solid #e4e8ee;border-radius:18px;padding:16px;box-sizing:border-box}}.admin-stat b{{font-size:25px;display:block}}.admin-stat small{{color:#667085;display:block;margin-top:5px}}.admin-panel{{margin:12px 0}}.admin-links{{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}}.admin-link{{display:block;padding:14px;border:1px solid #e4e8ee;border-radius:14px;text-decoration:none;color:#172033;background:#fafbfc}}@media(max-width:650px){{.admin-grid{{grid-template-columns:repeat(2,1fr)}}.admin-links{{grid-template-columns:1fr}}}}</style><div class="admin-wrap"><div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>管理員後台</h1><p>系統總覽、資料、LINE、交易紀錄與維護都從這裡管理。</p></div>{cards}<div class="admin-panel"><h3>🩺 系統狀態</h3><b>{status}</b><p class="more-note">資料狀態詳情、快照與更新時間 → <a href="/web/admin/system">查看資料更新中心</a></p></div><div class="admin-panel"><h3>⚡ 快速管理</h3><div class="admin-links"><a class="admin-link" href="/web/admin/users">👥 使用者管理<br><small>活躍狀態與 LINE 設定</small></a><a class="admin-link" href="/web/admin/taiex-reduction">📉 月線減碼提醒<br><small>權限、收盤預警與本人測試</small></a><a class="admin-link" href="/web/admin/notifications">📢 LINE 推播中心<br><small>額度、推播與異常提醒</small></a><a class="admin-link" href="/web/admin/leaderboard-settlement">🏆 排行榜結算通知<br><small>手動發送月榜／賽季結算 LINE</small></a><a class="admin-link" href="/web/admin/transactions">📋 歷史交易<br><small>真正的買進／加碼／賣出</small></a><a class="admin-link" href="/web/admin/history">🔍 紀錄異常檢查<br><small>疑似誤新增／撤回</small></a><a class="admin-link" href="/web/admin/exright-correction">🧾 歷史除權息補正<br><small>核對已完成配股事件、修正股數與成本</small></a><a class="admin-link" href="/web/admin/maintenance">🛠️ 維護模式<br><small>{status}</small></a><a class="admin-link" href="/web/admin/features">🔧 功能開關<br><small>管理功能狀態</small></a><a class="admin-link" href="/web/admin/market-calendar">📅 台股行事曆<br><small>開市、休市與今日交易狀態</small></a><a class="admin-link" href="/web/admin/international-calendar">🌎 國際行事曆<br><small>CPI、非農、PCE、GDP、FOMC</small></a><a class="admin-link" href="/web/admin/data-cleanup">🗄️ 資料清理<br><small>容量、RAM、可清理歷史資料</small></a><a class="admin-link" href="/web/admin/revenue-debug?code=2308">🧪 營收資料診斷<br><small>追查累計 YoY 到底斷在哪一層</small></a></div></div></div>'''
+    body=f'''<style>.admin-wrap{{max-width:860px;margin:auto}}.admin-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}}.admin-stat,.admin-panel{{background:#fff;border:1px solid #e4e8ee;border-radius:18px;padding:16px;box-sizing:border-box}}.admin-stat b{{font-size:25px;display:block}}.admin-stat small{{color:#667085;display:block;margin-top:5px}}.admin-panel{{margin:12px 0}}.admin-links{{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}}.admin-link{{display:block;padding:14px;border:1px solid #e4e8ee;border-radius:14px;text-decoration:none;color:#172033;background:#fafbfc}}@media(max-width:650px){{.admin-grid{{grid-template-columns:repeat(2,1fr)}}.admin-links{{grid-template-columns:1fr}}}}</style><div class="admin-wrap"><div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>管理員後台</h1><p>系統總覽、資料、LINE、交易紀錄與維護都從這裡管理。</p></div>{cards}<div class="admin-panel"><h3>🩺 系統狀態</h3><b>{status}</b><p class="more-note">資料狀態詳情、資料與更新時間 → <a href="/web/admin/system">查看資料更新中心</a></p></div><div class="admin-panel"><h3>⚡ 快速管理</h3><div class="admin-links"><a class="admin-link" href="/web/admin/users">👥 使用者管理<br><small>活躍狀態與 LINE 設定</small></a><a class="admin-link" href="/web/admin/taiex-reduction">📉 月線減碼提醒<br><small>權限、收盤預警與本人測試</small></a><a class="admin-link" href="/web/admin/notifications">📢 LINE 推播中心<br><small>額度、推播與異常提醒</small></a><a class="admin-link" href="/web/admin/leaderboard-settlement">🏆 排行榜結算通知<br><small>手動發送月榜／賽季結算 LINE</small></a><a class="admin-link" href="/web/admin/transactions">📋 歷史交易<br><small>真正的買進／加碼／賣出</small></a><a class="admin-link" href="/web/admin/history">🔍 紀錄異常檢查<br><small>疑似誤新增／撤回</small></a><a class="admin-link" href="/web/admin/exright-correction">🧾 歷史除權息補正<br><small>核對已完成配股事件、修正股數與成本</small></a><a class="admin-link" href="/web/admin/maintenance">🛠️ 維護模式<br><small>{status}</small></a><a class="admin-link" href="/web/admin/features">🔧 功能開關<br><small>管理功能狀態</small></a><a class="admin-link" href="/web/admin/market-calendar">📅 台股行事曆<br><small>開市、休市與今日交易狀態</small></a><a class="admin-link" href="/web/admin/international-calendar">🌎 國際行事曆<br><small>CPI、非農、PCE、GDP、FOMC</small></a><a class="admin-link" href="/web/admin/data-cleanup">🗄️ 資料清理<br><small>容量、RAM、可清理歷史資料</small></a><a class="admin-link" href="/web/admin/revenue-debug?code=2308">🧪 營收資料診斷<br><small>追查累計 YoY 到底斷在哪一層</small></a></div></div></div>'''
     return render_page('管理員後台',body,'more')
 
 
@@ -32883,7 +32993,7 @@ def web_admin_leaderboard_settlement(uid):
     status = request.args.get('status',''); default_date = taiwan_today().isoformat()
     options = ''.join(f'<label style="display:flex;gap:8px;align-items:center;padding:8px 0"><input type="checkbox" name="target_user_id" value="{html.escape(member_uid)}">{html.escape(nickname)}</label>' for member_uid,nickname in members)
     if not options:
-        options = '<span class="more-note">目前沒有可發送的排行榜成員；若剛新增成員，請先重新整理排行榜快照。</span>'
+        options = '<span class="more-note">目前沒有可發送的排行榜成員；若剛新增成員，請先重新整理排行榜資料。</span>'
     body = f"""<div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>🏆 排行榜結算通知</h1><p>只在管理員按下發送後才會透過 LINE 通知，不會自動推播。</p></div>
     <div class="admin-panel"><h3>📅 結算內容</h3><form method="post" action="/web/admin/leaderboard-settlement" data-form-purpose="leaderboard-settlement"><input type="hidden" name="csrf_token" value="{html.escape(current_web_csrf_token())}"><label>結算日期<br><input name="settlement_date" type="date" value="{default_date}"></label><div style="margin-top:12px"><label><input type="checkbox" name="period_kind" value="month" checked> 📅 本月結算</label><br><label><input type="checkbox" name="period_kind" value="season" checked> 🏆 本季結算</label></div><h3 style="margin-top:18px">📱 發送對象</h3><label><input type="radio" name="target_mode" value="all" checked onchange="document.getElementById('targets').style.opacity='.55'"> 全部排行榜成員</label><label style="display:block;margin-top:8px"><input type="radio" name="target_mode" value="selected" onchange="document.getElementById('targets').style.opacity='1'"> 指定成員</label><div id="targets" style="margin-top:8px;max-height:260px;overflow:auto;opacity:.55;border:1px solid #eee;border-radius:12px;padding:10px">{options or '<span>目前沒有排行榜成員</span>'}</div><button type="submit" style="margin-top:16px;padding:12px 18px;border:0;border-radius:12px;background:#6E5228;color:#fff;font-weight:800">📤 開始發送 LINE 結算通知</button></form></div>
     <div class="admin-panel"><h3>預覽內容</h3><p>🏁 排行榜已完成結算<br><br>📅 月榜／🏆 賽季榜<br><br>本期排行榜資料已更新完成，成績單已產生。<br>前往排行榜查看你的最終排名、報酬與結算成績。</p><p class="more-note">使用者收到訊息後，按鈕會直接進入排行榜。</p></div><div class="admin-panel"><a href="/web/admin">← 返回管理員後台</a></div>{('<div class="admin-panel" style="color:#176b3a"><b>'+html.escape(status)+'</b></div>') if status else ''}"""
@@ -33496,7 +33606,7 @@ def web_admin_system(uid):
     if not is_admin(uid): return make_response('Forbidden',403)
     d=_admin_dashboard_data(); report=_admin_system_data_status_report(); recent=_admin_recent_activity(12); health=_system_health_summary()
     rows=''.join(f'<div class="more-item"><span><b>{html.escape(str(r[1]))}</b><small>{html.escape(str(r[0]))} · {html.escape(str(r[2]))} · {html.escape(str(r[3]))}</small></span></div>' for r in recent) or '<div class="more-note">近期沒有操作紀錄。</div>'
-    body=f'<div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>📊 資料更新中心</h1><p>快速看資料有沒有更新；單一項目失敗不代表整個快照系統壞掉。</p></div><div class="more-group"><div class="more-note">使用者 {d["users"]} · 今日活躍 {d["active_today"]} · 持股筆數 {d["positions"]} · 正式賣出 {d["trades"]}</div><div class="more-note">🧠 Worker RSS {_fmt_mb_bytes(health["rss"])} / {RENDER_MEMORY_LIMIT_MB:.0f} MB（{health["rss_pct"]:.1f}%） · 24H 峰值 {_fmt_mb_bytes(health["peak_24h"])} · <a href="/web/admin/data-cleanup">資料清理／健康監控</a></div><pre style="white-space:pre-wrap">{html.escape(str(report))}</pre></div><div class="more-group"><div class="more-group-title">最近系統操作</div>{rows}</div>'
+    body=f'<div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>📊 資料更新中心</h1><p>快速看資料有沒有更新；單一項目失敗不代表整個資料系統壞掉。</p></div><div class="more-group"><div class="more-note">使用者 {d["users"]} · 今日活躍 {d["active_today"]} · 持股筆數 {d["positions"]} · 正式賣出 {d["trades"]}</div><div class="more-note">🧠 Worker RSS {_fmt_mb_bytes(health["rss"])} / {RENDER_MEMORY_LIMIT_MB:.0f} MB（{health["rss_pct"]:.1f}%） · 24H 峰值 {_fmt_mb_bytes(health["peak_24h"])} · <a href="/web/admin/data-cleanup">資料清理／健康監控</a></div><pre style="white-space:pre-wrap">{html.escape(str(report))}</pre></div><div class="more-group"><div class="more-group-title">最近系統操作</div>{rows}</div>'
     return render_page('資料更新中心',body,'more')
 
 # =========================
@@ -34338,7 +34448,7 @@ def web_premarket(uid):
     display_date = data.get("date")
     requested_date = data.get("requested_date")
     state_title = state.get("title") or ("盤前資料已載入" if snapshot else "盤前資料尚未建立")
-    state_detail = state.get("detail") or ("以下內容來自最近可用的真實盤前快照。" if snapshot else
+    state_detail = state.get("detail") or ("以下內容來自最近可用的真實盤前資料。" if snapshot else
                                              "完成盤後資料更新與變化偵測後，這裡會顯示完整內容。")
     if data.get("is_weekend") and snapshot:
         state_detail = f"目前是週末，以下顯示最近可用的盤前批次；{state_detail}"
@@ -34456,18 +34566,18 @@ def web_premarket(uid):
             return f'<div class="premarket-section"><h3>{esc(title)}</h3>{inner}</div>'
 
         snapshot_sections = (
-            section("🔥 黑馬前 5", "".join(blackhorse_items), "目前快照沒有黑馬資料") +
-            section("🚨 雷達訊號", "".join(radar_items), "目前快照沒有雷達資料") +
-            section("📰 相關新聞", "".join(news_items), "目前快照沒有新聞資料") +
-            section("🏦 法人資料", "".join(inst_items), "目前快照沒有法人資料")
+            section("🔥 黑馬前 5", "".join(blackhorse_items), "目前資料沒有黑馬資料") +
+            section("🚨 雷達訊號", "".join(radar_items), "目前資料沒有雷達資料") +
+            section("📰 相關新聞", "".join(news_items), "目前資料沒有新聞資料") +
+            section("🏦 法人資料", "".join(inst_items), "目前資料沒有法人資料")
         )
-        raw_snapshot = ("<details class=\"premarket-raw\"><summary>查看原始快照資料</summary>"
+        raw_snapshot = ("<details class=\"premarket-raw\"><summary>查看原始資料資料</summary>"
                         f"<pre>{esc(json.dumps(snapshot, ensure_ascii=False, indent=2, default=str))}</pre></details>")
     else:
         market_cards = []
         market_items = []
         snapshot_sections = (
-            '<div class="premarket-empty-state"><b>目前沒有可顯示的盤前快照</b>'
+            '<div class="premarket-empty-state"><b>目前沒有可顯示的盤前資料</b>'
             '<p>系統尚未找到這個顯示日對應的真實盤前資料，因此不顯示空白 JSON，也不自行推測市場訊號。</p>'
             '<p>請確認盤後資料更新與「盤前變化偵測」工作已完成；完成後重新整理本頁即可。</p></div>'
         )
@@ -34554,7 +34664,7 @@ def web_premarket(uid):
       <div class="premarket-status"><b>{text(state_title)}</b><p>{text(state_detail)}</p></div>
       <div class="premarket-event-list">{event_list_html}</div>
     </section>
-    <section class="card"><h2>其他盤前快照</h2>
+    <section class="card"><h2>其他盤前資料</h2>
       {snapshot_sections}
       {raw_snapshot}
     </section>
@@ -34745,7 +34855,7 @@ def render_position_allocation(allocation_items, total_value, held_count, cash_a
     if total_cost is not None:
         stats_html = (f'<div class="p3-alloc-stats"><div><small>持有成本</small><b data-home-sensitive>{total_cost:,.0f}</b></div>'
                       f'<div><small>已實現損益</small><b class="{"up" if (realized_total or 0) >= 0 else "down"}" data-home-sensitive>{(realized_total or 0):+,.0f}</b></div></div>')
-    asset_note = (f'<small class="p3-alloc-total">含現金 <span data-home-sensitive>{asset_total:,.0f}</span></small>'
+    asset_note = (f'<small class="p3-alloc-total">占比含現金・總資產 <span data-home-sensitive>{asset_total:,.0f}</span></small>'
                   if allocation_ready and asset_total else "")
     return f'''<section class="position-allocation" data-allocation-ready="{str(allocation_ready).lower()}" data-allocation-cash="{cash_amount if cash_amount is not None else ''}" aria-label="資產配置互動圖表">
   <div class="position-allocation-head"><h2>資產配置</h2>{asset_note}<button type="button" data-allocation-reset{' hidden' if not _arc_html else ''}>顯示全部</button></div>
@@ -35227,7 +35337,7 @@ def web_positions(uid):
             if price.get("updated_at"):
                 quote_stamp += "・" + html.escape(str(price.get("updated_at")))
             if price.get("_history_cache_stale"):
-                quote_stamp += "・歷史序列快取，背景更新中"
+                quote_stamp += "・歷史序列快取，更新中"
             net_pct_text = fmt_pct(pl)
             gross_pct_text = fmt_pct(gross_pl)
             _lot_dates = [lot.get("bought_on") for lot in (p.get("lots") or [])
@@ -35287,7 +35397,7 @@ def web_positions(uid):
         <div class="chipdist-body"><div class="sub">展開後載入近三個月分布…</div></div>
       </details>
       {lots_html(p, name, price['close'])}
-      <p class="p3-stamp">市值 <b data-position-value data-home-sensitive>{value:,.0f}</b> · 權重 <b data-position-weight data-home-sensitive>{weight:.1f}%</b> · <span class="position-quote-stamp" data-position-stamp="1">{quote_stamp_safe}</span></p>
+      <p class="p3-stamp">市值 <b data-position-value data-home-sensitive>{value:,.0f}</b> · 占持股 <b data-position-weight data-home-sensitive>{weight:.1f}%</b> · <span class="position-quote-stamp" data-position-stamp="1">{quote_stamp_safe}</span></p>
     </div>
   </div>
   </details>
@@ -35367,7 +35477,7 @@ def web_positions(uid):
   </div>
   <div class="p3-hero-chart" data-p3-chart>
     <script type="application/json" data-p3-series>{_p3_series_json}</script>
-    <div class="p3-chart-plot" data-p3-plot>{'' if _p3_series else '<p class="p3-chart-empty">走勢資料累積中，收盤快照滿 2 天後會出現。</p>'}</div>
+    <div class="p3-chart-plot" data-p3-plot>{'' if _p3_series else '<p class="p3-chart-empty">走勢資料累積中，收盤紀錄滿 2 天後會出現。</p>'}</div>
     <div class="p3-chart-legend" data-p3-legend></div>
     <div class="p3-chart-tabs" role="tablist" aria-label="走勢期間"{'' if _p3_series else ' hidden'}>{''.join(f'<button type="button" role="tab" data-p3-period="{k}" aria-selected="false"{"" if k in _p3_series else " disabled"}>{label}</button>' for k, label in (("1m", "1月"), ("3m", "3月"), ("ytd", "今年"), ("1y", "1年"), ("all", "全部")))}</div>
   </div>
@@ -35582,7 +35692,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </form>
 </section>
 </dialog>
-<script src="/static/portfolio-v2.js?v=20261105-5" defer></script>
+<script src="/static/portfolio-v2.js?v=20261221-1" defer></script>
 <script src="/static/positions-hero.js?v=2" defer></script>
 </div>"""
     body += '''<script>
@@ -35705,7 +35815,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
         if(!resp.ok) {
           return resp.text().then(function(text){
             var message = text && text.indexOf('安全驗證已過期') >= 0
-              ? '安全驗證已過期，請重新整理後再送出。' : 'HTTP '+resp.status;
+              ? '安全驗證已過期，請重新整理後再送出。' : (resp.status>=500?'伺服器暫時忙碌，請稍後再試':resp.status===401||resp.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理');
             throw new Error(message);
           });
         }
@@ -35801,7 +35911,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       (data.updates||[]).forEach(function(item){
         if(!Object.prototype.hasOwnProperty.call(item,'value'))return;
         var row=document.querySelector('[data-position-code="'+item.code+'"]');if(!row)return;
-        function put(selector,value,digits,percent){row.querySelectorAll(selector).forEach(function(el){var valid=value!=null&&Number.isFinite(Number(value)),shown=!valid?'—':(percent?(selector.indexOf('weight')>=0?numberText(value,digits):signedText(value,digits))+'%':numberText(value,digits));if(el.hasAttribute('data-home-sensitive')){el.setAttribute('data-home-original',shown);el.textContent=window.__stockbotHomePrivacyMasked===true?'******':shown;}else el.textContent=shown;if(selector.indexOf('gross')>=0||selector.indexOf('net')>=0){el.classList.toggle('up',valid&&value>=0);el.classList.toggle('down',valid&&value<0);}});}
+        function put(selector,value,digits,percent){row.querySelectorAll(selector).forEach(function(el){var valid=value!=null&&Number.isFinite(Number(value)),shown=!valid?'—':(percent?(selector.indexOf('weight')>=0?numberText(value,digits):signedText(value,digits))+'%':(selector.indexOf('data-position-net')>=0?signedText(value,digits):numberText(value,digits)));if(el.hasAttribute('data-home-sensitive')){el.setAttribute('data-home-original',shown);el.textContent=window.__stockbotHomePrivacyMasked===true?'******':shown;}else el.textContent=shown;if(selector.indexOf('gross')>=0||selector.indexOf('net')>=0){el.classList.toggle('up',valid&&value>=0);el.classList.toggle('down',valid&&value<0);}});}
         put('[data-position-value]',item.value,0);put('[data-position-net]',item.net_pl,0);put('[data-position-net-pct]',item.net_pct,2,true);put('[data-position-weight]',item.weight,1,true);
         row.dataset.sortValue=String(item.value||0);row.dataset.sortPl=String(item.net_pl||0);row.dataset.sortPct=String(item.net_pct||0);row.dataset.sortWeight=String(item.weight||0);
         var track=row.querySelector('.p2-weight-track i');if(track)track.style.width=Math.max(0,Math.min(100,Number(item.weight)||0))+'%';
@@ -35833,9 +35943,9 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     }catch(ignore){token='';}
     var url='/web/api/positions/quotes';
     if(token)url+='?t='+encodeURIComponent(token);
-    fetch(url,{credentials:'same-origin',cache:'no-store'}).then(function(response){if(!response.ok)throw new Error('HTTP '+response.status);return response.json();}).then(function(data){
+    fetch(url,{credentials:'same-origin',cache:'no-store'}).then(function(response){if(!response.ok)throw new Error((response.status>=500?'伺服器暫時忙碌，請稍後再試':response.status===401||response.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return response.json();}).then(function(data){
       applyQuotes(data,fugleActive);
-    }).catch(function(e){pollInterval=30000;root.textContent='盤中行情暫時無法更新：'+(e&&e.message?e.message:e)+'（HTTP 401 代表登入已過期，請從 LINE 重新開啟）；保留最後有效價格。';}).finally(function(){busy=false;schedule();});
+    }).catch(function(e){pollInterval=30000;root.textContent='盤中行情暫時無法更新：'+(e&&e.message?e.message:e)+'（若顯示登入已過期，請重新開啟網頁）；先保留最後有效價格。';}).finally(function(){busy=false;schedule();});
   }
   function factorClass(ratio){return ratio>=0.8?'strong':ratio>=0.6?'mid':ratio>=0.4?'neutral':'weak';}
   function factorStatus(ratio){return ratio>=0.8?'偏強':ratio>=0.6?'中上':ratio>=0.4?'中性':'偏弱';}
@@ -35854,7 +35964,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     if(worst&&(!best||worst.name!==best.name))note+=' <b>主要拖累：</b>'+escText(worst.name)+'（'+factorStatus(worst.value/worst.max)+'）。';
     if(data.val_desc)note+=' '+escText(String(data.val_desc).replace(/\\n/g,' '));
     if(data.mom_desc)note+=' '+escText(String(data.mom_desc).replace(/\\n/g,' '));
-    return '<div class="position-factor-overview"><div><small>五大因子綜合分數</small><b>'+escText(total)+'</b></div><em>'+escText(data.category||'個股')+'<br>資料日 '+escText(data.source_date||'未標日期')+'</em></div><div class="position-factor-legend"><span><i class="pf-dot strong"></i>強（≥80%）</span><span><i class="pf-dot mid"></i>中（60～79%）</span><span><i class="pf-dot weak"></i>弱（&gt;0～59%）</span><span><i class="pf-dot neutral"></i>資料／無貢獻</span></div><div class="position-factor-list">'+bars+'</div>'+(note?'<div class="position-factor-note">'+note+'</div>':'')+'<div class="position-factor-source">分數沿用選股模型最近保存快照；不在手機端重新計算。</div>';
+    return '<div class="position-factor-overview"><div><small>五大因子綜合分數</small><b>'+escText(total)+'</b></div><em>'+escText(data.category||'個股')+'<br>資料日 '+escText(data.source_date||'未標日期')+'</em></div><div class="position-factor-legend"><span><i class="pf-dot strong"></i>強（≥80%）</span><span><i class="pf-dot mid"></i>中（60～79%）</span><span><i class="pf-dot weak"></i>弱（&gt;0～59%）</span><span><i class="pf-dot neutral"></i>資料／無貢獻</span></div><div class="position-factor-list">'+bars+'</div>'+(note?'<div class="position-factor-note">'+note+'</div>':'')+'<div class="position-factor-source">分數沿用選股模型最近保存資料；不在手機端重新計算。</div>';
   }
   function escText(v){return String(v==null?'':v).replace(/[&<>'"]/g,function(c){return({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'})[c]});}
   function loadPositionFactors(box){
@@ -35865,7 +35975,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     body.innerHTML='<div class="position-factor-loading">正在載入五大因子…</div>';
     var token='';try{token=new URLSearchParams(window.location.search).get('t')||localStorage.getItem('stockbot_web_token')||'';}catch(ignore){token='';}
     var url='/web/api/positions/factors?code='+encodeURIComponent(code);if(token)url+='&t='+encodeURIComponent(token);
-    fetch(url,{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(function(data){body.innerHTML=renderPositionFactors(data);}).catch(function(e){box.dataset.loaded='';body.innerHTML='<div class="position-factor-empty">五大因子載入失敗：'+escText(e&&e.message?e.message:e)+'<br><small>請重新展開一次。</small></div>';});
+    fetch(url,{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return r.json();}).then(function(data){body.innerHTML=renderPositionFactors(data);}).catch(function(e){box.dataset.loaded='';body.innerHTML='<div class="position-factor-empty">五大因子載入失敗：'+escText(e&&e.message?e.message:e)+'<br><small>請重新展開一次。</small></div>';});
   }
   window.loadPositionFactors=loadPositionFactors;
   function bindFactorDetails(){
@@ -37082,10 +37192,10 @@ def _etf_watchlist_rank_rows(codes):
         payload, _fresh, source = _load_etf_product_ranking_snapshot()
     except Exception as exc:
         print(f"⚠️ 讀取自選 ETF 排名快照失敗: {exc}")
-        return {}, "ETF 排名快照待確認"
+        return {}, "ETF 排名紀錄待確認"
     categories = (payload or {}).get("categories") if isinstance(payload, dict) else None
     if not isinstance(categories, dict):
-        return {}, source or "ETF 排名快照待確認"
+        return {}, source or "ETF 排名紀錄待確認"
     found = {code: {} for code in wanted}
     for period_key in ETF_PRODUCT_RANKING_PERIODS:
         period_rows = categories.get(period_key) or {}
@@ -37100,7 +37210,7 @@ def _etf_watchlist_rank_rows(codes):
                 code = str(row.get("code") or "").strip().upper()
                 if code in wanted:
                     found[code][period_key] = dict(row)
-    return found, source or "ETF 排名快照"
+    return found, source or "ETF 排名紀錄"
 
 
 def _etf_component_point(breakdown, labels):
@@ -37188,7 +37298,7 @@ def _etf_watchlist_advice(score):
     """將 ETF 已計算出的事實欄位整理成簡短判讀，不做價格預測。"""
     row = score.get("etf_selected") or {}
     if not row:
-        return "⏳ ETF 同類排名快照尚未建立，暫不把資料不足誤標成低分"
+        return "⏳ ETF 同類排名紀錄尚未建立，暫不把資料不足誤標成低分"
     notes = []
     excess = row.get("excess_pct")
     if excess is not None:
@@ -37333,12 +37443,12 @@ def _load_etf_product_ranking_snapshot():
                 and int(payload.get("schema_version") or 0) >= ETF_PRODUCT_RANKING_SCHEMA_VERSION):
             with _realtime_cache_lock:
                 _etf_product_ranking_cache.update({"at": now, "data": payload})
-            return payload, _etf_ranking_snapshot_is_current(payload), "共享快照"
+            return payload, _etf_ranking_snapshot_is_current(payload), "共享資料"
         if isinstance(payload, dict) and payload:
-            return None, False, "舊版排名快照"
+            return None, False, "舊版排名紀錄"
     except Exception as exc:
         print(f"⚠️ 讀取 ETF 商品排名快照失敗: {exc}")
-    return None, False, "尚未建立快照"
+    return None, False, "尚未建立資料"
 
 
 def build_etf_product_rankings(force_refresh=False):
@@ -38008,7 +38118,7 @@ def render_pick_factors(mode_label, fa):
            f'涵蓋 {fa["days_spread"]} 個推薦日・'
            f'整體平均 {(ov.get("avg") if ov.get("avg") is not None else 0):+.1f}%・中位 {(ov.get("median") if ov.get("median") is not None else 0):+.1f}%・'
            f'勝率 {(ov.get("win") if ov.get("win") is not None else 0):.0f}%</div>',
-           f'<div class="wb-factor-experiment-status"><b>實驗資料狀態</b><span>已保存推薦 {stored_n} 筆・涵蓋 {stored_days} 個推薦日</span><small>成效只使用滿 5 日的成熟樣本；新快照會先進入實驗資料，不會被誤算成 0 筆。</small></div>',
+           f'<div class="wb-factor-experiment-status"><b>實驗資料狀態</b><span>已保存推薦 {stored_n} 筆・涵蓋 {stored_days} 個推薦日</span><small>成效只使用滿 5 日的成熟樣本；新資料會先進入實驗資料，不會被誤算成 0 筆。</small></div>',
            '<div class="callout" style="margin-top:10px">'
            '<b>成效摘要</b><br>'
            '<span style="font-size:12.5px;color:var(--ink-faint)">'
@@ -38172,11 +38282,11 @@ def web_pick_factors(uid):
     updated = str(cached.get("computed_at") or "")
     parts = []
     if available:
-        parts.append('<div class="wb-factor-read-status">因子統計更新 '+html.escape(updated.replace('T',' ')[:19])+(' · 背景更新中' if not fresh else '')+'</div>')
+        parts.append('<div class="wb-factor-read-status">因子統計更新 '+html.escape(updated.replace('T',' ')[:19])+(' · 更新中' if not fresh else '')+'</div>')
         for mode,label in (("blackhorse","黑馬"),("radar","雷達"),("turning","轉折")):
             parts.append(render_pick_factors(label,factors[mode]))
     else:
-        parts.append('<div class="wb-factor-read-status">因子分析正在背景整理，完成後會自動顯示。</div>')
+        parts.append('<div class="wb-factor-read-status">因子分析正在整理，完成後會自動顯示。</div>')
     response = make_response("".join(parts),200 if available else 202)
     response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Factors-Status'] = 'fresh' if fresh else 'building' if _WORKBENCH_REVIEW_REFRESH_RUNNING else 'deferred'
@@ -38449,7 +38559,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     """
     pts = [s for s in snapshots if s.get("value") and s["value"] > 0]
     if len(pts) < 2:
-        return '<div class="empty">資料還在累積中，至少需要 2 天以上的快照才能畫出走勢。</div>'
+        return '<div class="empty">資料還在累積中，至少需要 2 天以上的資料才能畫出走勢。</div>'
 
     by_date = {day: (index, value)
                for index, segment in enumerate(verified_segments or [return_curve or []])
@@ -38463,7 +38573,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
         raw_data.append({"date": day.isoformat(), "port": value, "taiex": point.get("taiex") or None,
                          "segment": segment, "session": session})
     if len(raw_data) < 2:
-        return '<div class="empty">收盤快照或交易紀錄不足，暫時無法確認組合報酬。</div>'
+        return '<div class="empty">收盤紀錄或交易紀錄不足，暫時無法確認組合報酬。</div>'
 
     def parse_date(v):
         try:
@@ -38479,7 +38589,11 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     def period_rows(key):
         if key == "all":
             return raw_data
-        trading_sessions = {"1w": 5, "1m": 21, "3m": 63, "1y": 252}
+        if key == "1m":
+            # 與持股頁「1 月」、排行榜「近 30 天」同一個區間（近 30 個日曆天）
+            cutoff_day = (taiwan_today() - timedelta(days=PORTFOLIO_ONE_MONTH_DAYS)).isoformat()
+            return [row for row in raw_data if row["date"] >= cutoff_day]
+        trading_sessions = {"1w": 5, "3m": 63, "1y": 252}
         cutoff = len(pts) - trading_sessions[key]
         return [row for row in raw_data if row["session"] >= cutoff]
 
@@ -38514,15 +38628,19 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
         portfolio_growth = market_growth = 1.0
         for group in groups:
             pbase = 1 + group[0]["port"] / 100
-            tbase = group[0]["taiex"]
+            tbase = next((r["taiex"] for r in group if r["taiex"]), None)
+            group_start = len(norm)
             for row in group:
                 port = (portfolio_growth * ((1 + row["port"] / 100) / pbase) - 1) * 100
                 market = None
-                if market_growth is not None and tbase and row["taiex"] is not None:
+                if tbase and row["taiex"] is not None:
                     market = (market_growth * (row["taiex"] / tbase) - 1) * 100
                 norm.append({**row, "port": port, "taiex": market})
             portfolio_growth = 1 + norm[-1]["port"] / 100
-            market_growth = 1 + norm[-1]["taiex"] / 100 if norm[-1]["taiex"] is not None else None
+            last_market = next((n["taiex"] for n in reversed(norm[group_start:])
+                                if n["taiex"] is not None), None)
+            if last_market is not None:
+                market_growth = 1 + last_market / 100
 
         vals = [r["port"] for r in norm] + [r["taiex"] for r in norm if r["taiex"] is not None] + [0]
         vmin, vmax = min(vals), max(vals)
@@ -38880,6 +38998,34 @@ def portfolio_trend_series(snapshots, return_curve=None, verified_segments=None)
     pts = [s for s in snapshots if s.get("value") and s["value"] > 0]
     if len(pts) < 2:
         return {}
+    raw = _portfolio_raw_rows(pts, return_curve, verified_segments)
+    if len(raw) < 2:
+        return {}
+
+    out = {}
+    last_year = raw[-1]["date"].year
+    for key in ("1m", "3m", "ytd", "1y", "all"):
+        if key == "all":
+            rows = raw
+        elif key == "ytd":
+            rows = [row for row in raw if row["date"].year == last_year]
+        elif key == "1m":
+            # 「1 月」＝近 30 個日曆天，和排行榜短線榜的「近 30 天」同一個區間。
+            cutoff_day = taiwan_today() - timedelta(days=PORTFOLIO_ONE_MONTH_DAYS)
+            rows = [row for row in raw if row["date"] >= cutoff_day]
+        else:
+            cutoff = len(pts) - {"3m": 63, "1y": 252}[key]
+            rows = [row for row in raw if row["session"] >= cutoff]
+        if len(rows) >= 2:
+            out[key] = [[r[0].isoformat(), r[1], r[2]] for r in _portfolio_chain_rows(rows)]
+    return out
+
+
+PORTFOLIO_ONE_MONTH_DAYS = 30
+
+
+def _portfolio_raw_rows(pts, return_curve=None, verified_segments=None):
+    """把「已確認區間」的報酬曲線對回快照日期；持股頁、組合走勢圖與排行榜共用。"""
     by_date = {day: (index, value)
                for index, segment in enumerate(verified_segments or [return_curve or []])
                for day, value in segment}
@@ -38891,43 +39037,48 @@ def portfolio_trend_series(snapshots, return_curve=None, verified_segments=None)
         segment, value = by_date[day]
         raw.append({"date": day, "port": value, "taiex": point.get("taiex") or None,
                     "segment": segment, "session": session})
-    if len(raw) < 2:
-        return {}
+    return raw
 
-    def chain(rows):
-        norm, groups = [], []
-        for row in rows:
-            if not groups or row["segment"] != groups[-1][0]["segment"]:
-                groups.append([])
-            groups[-1].append(row)
-        portfolio_growth = market_growth = 1.0
-        for group in groups:
-            pbase = 1 + group[0]["port"] / 100
-            tbase = group[0]["taiex"]
-            for row in group:
-                port = (portfolio_growth * ((1 + row["port"] / 100) / pbase) - 1) * 100
-                market = None
-                if market_growth is not None and tbase and row["taiex"] is not None:
-                    market = (market_growth * (row["taiex"] / tbase) - 1) * 100
-                norm.append([row["date"].isoformat(), round(port, 3),
-                             None if market is None else round(market, 3)])
-            portfolio_growth = 1 + norm[-1][1] / 100
-            market_growth = 1 + norm[-1][2] / 100 if norm[-1][2] is not None else None
-        return norm
 
-    out = {}
-    last_year = raw[-1]["date"].year
-    for key in ("1m", "3m", "ytd", "1y", "all"):
-        if key == "all":
-            rows = raw
-        elif key == "ytd":
-            rows = [row for row in raw if row["date"].year == last_year]
-        else:
-            cutoff = len(pts) - {"1m": 21, "3m": 63, "1y": 252}[key]
-            rows = [row for row in raw if row["session"] >= cutoff]
-        if len(rows) >= 2:
-            out[key] = chain(rows)
-    return out
+def _portfolio_chain_rows(rows):
+    """把分段的報酬曲線串成一條連續曲線，以第一列為 0%。回傳 [(日期, 組合%, 加權%或None)]。
+
+    組合與加權指數都用同一套串接；某一天缺大盤收盤時只讓那一天的加權空白，
+    不會讓後面整條加權線消失。"""
+    norm, groups = [], []
+    for row in rows:
+        if not groups or row["segment"] != groups[-1][0]["segment"]:
+            groups.append([])
+        groups[-1].append(row)
+    portfolio_growth, market_growth = 1.0, 1.0
+    for group in groups:
+        pbase = 1 + group[0]["port"] / 100
+        tbase = next((r["taiex"] for r in group if r["taiex"]), None)
+        for row in group:
+            port = (portfolio_growth * ((1 + row["port"] / 100) / pbase) - 1) * 100
+            market = None
+            if tbase and row["taiex"] is not None:
+                market = (market_growth * (row["taiex"] / tbase) - 1) * 100
+            norm.append((row["date"], round(port, 3), None if market is None else round(market, 3)))
+        portfolio_growth = 1 + norm[-1][1] / 100
+        last_market = next((n[2] for n in reversed(norm[-len(group):]) if n[2] is not None), None)
+        if last_market is not None:
+            market_growth = 1 + last_market / 100
+    return norm
+
+
+def portfolio_window_return(snapshots, return_curve=None, verified_segments=None,
+                            days=PORTFOLIO_ONE_MONTH_DAYS, since=None):
+    """近 N 個日曆天的組合報酬（%）。和持股頁「1 月」是同一個算法，兩邊數字一定相同。"""
+    pts = [s for s in snapshots if s.get("value") and s["value"] > 0]
+    if len(pts) < 2:
+        return None
+    cutoff_day = taiwan_today() - timedelta(days=days)
+    rows = [row for row in _portfolio_raw_rows(pts, return_curve, verified_segments)
+            if row["date"] >= cutoff_day and (since is None or row["date"] >= since)]
+    if len(rows) < 2:
+        return None
+    return _portfolio_chain_rows(rows)[-1][1]
 
 
 def portfolio_trend_series_cached(user_id):
@@ -39089,7 +39240,7 @@ def web_trades(uid):
     target.style.opacity = '0.55';
     fetch('/web/trades?' + params.toString(), {{ credentials: 'same-origin' }})
       .then(function (r) {{
-        if (!r.ok) throw new Error('HTTP ' + r.status);
+        if (!r.ok) throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
         return r.text();
       }})
       .then(function (html) {{
@@ -39285,7 +39436,7 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
                        | {day for day, _ in chart_market})
     if len(all_dates) < 2:
         return ('<div class="empty">資料還在累積中，'
-                '至少需要 2 天以上的快照才能畫出走勢。</div>')
+                '至少需要 2 天以上的資料才能畫出走勢。</div>')
 
     vals = [0] + [v for _, _, curve in lines for _, v in curve] + [v for _, v in chart_market]
     lo, hi = min(vals), max(vals)
@@ -39603,7 +39754,7 @@ def web_leaderboard(uid):
         return render_loading_shell(
             "排行榜", "leaderboard",
             ["正在讀取成員名單…", "正在計算每人的報酬率…", "正在整理排名…"],
-                note="以個股與 ETF 的收盤快照估算報酬，賣出費稅計入損益。")
+                note="以個股與 ETF 的收盤紀錄估算報酬，賣出費稅計入損益。")
 
     _leaderboard_fragment_cache_key = None
     if request.method == "GET" and wants_fragment() and request.args.get("refresh") != "1":
@@ -39661,7 +39812,7 @@ def web_leaderboard(uid):
         # 一旦快照完成就直接顯示。這是唯一允許由頁面觸發背景重算的情況。
         _maybe_refresh_leaderboard_background(force=False)
         pending_html = """
-<div class="msg">排行榜正在建立最新快照，頁面會自動更新。<br>
+<div class="msg">排行榜正在建立最新資料，頁面會自動更新。<br>
 <span class="sub">不需要停留等待，約數秒後會自動重新整理。</span></div>
 <script>
 (function(){
@@ -39672,9 +39823,9 @@ def web_leaderboard(uid):
     var u=new URL(window.location.href);
     u.searchParams.set('fragment','1');
     fetch(u.toString(), {credentials:'same-origin'})
-      .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.text(); })
+      .then(function(r){ if(!r.ok) throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理')); return r.text(); })
       .then(function(html){
-        if(html.indexOf('排行榜正在建立最新快照') >= 0){
+        if(html.indexOf('排行榜正在建立最新資料') >= 0){
           setTimeout(retry,3000);
         }else{
           var c=document.getElementById('content');
@@ -39778,7 +39929,7 @@ def web_leaderboard(uid):
     with _leaderboard_cache_lock:
         leaderboard_meta = dict(_leaderboard_cache.get((100, 365)) or {})
     if leaderboard_meta.get("source") == "persisted_stale":
-        leaderboard_source = "已保存排名 · 背景更新中"
+        leaderboard_source = "已保存排名 · 更新中"
     elif leaderboard_meta.get("source") == "persisted":
         leaderboard_source = "已保存排名"
     else:
@@ -39926,7 +40077,7 @@ def web_leaderboard(uid):
     <div><small>最大回撤</small><b>{html.escape(_mdd_txt)}</b><span>從本期高點至低點</span></div>
     <div><small>報酬／回撤</small><b>{html.escape(_return_mdd_txt)}</b><span>數值越高代表報酬相對回撤較大</span></div>
     <div><small>穩定度</small><b>{_stability_txt}</b><span>依本期日報酬波動</span></div>
-    <div><small>有效樣本</small><b>{_days} 天</b><span>本期有效快照</span></div>
+    <div><small>有效樣本</small><b>{_days} 天</b><span>本期有效紀錄</span></div>
     <div><small>上漲天數</small><b>{html.escape(_positive_txt)}</b><span>下跌 { _negative_days } 天・持平 { _flat_days } 天</span></div>
     <div><small>勝率</small><b>{html.escape(_win_txt)}</b><span>有變動日中上漲占比</span></div>
     <div><small>平均單日</small><b>{html.escape(_avg_txt)}</b><span>本期平均日報酬</span></div>
@@ -39966,7 +40117,7 @@ def web_leaderboard(uid):
     waiting_user_ids = {str(r.get("user_id")) for r in (boards.get("waiting") or [])}
     me_is_waiting = bool(me and str(uid) in waiting_user_ids)
     # 自己在排隊時，講清楚還差幾筆——只說「尚不足」會讓人不知道要等多久
-    my_wait_note = "有效每日快照尚不足，達標後自動納入正式名次。"
+    my_wait_note = "有效每日紀錄尚不足，達標後自動納入正式名次。"
     if me_is_waiting:
         mine = next((r for r in (boards.get("waiting") or [])
                      if str(r.get("user_id")) == str(uid)), None)
@@ -39974,7 +40125,7 @@ def web_leaderboard(uid):
             pts = int(mine.get("points") or 0)
             need = max(0, LEADERBOARD_MIN_SNAPSHOTS - pts)
             my_wait_note = (
-                f"已加入，目前累積 {pts}/{LEADERBOARD_MIN_SNAPSHOTS} 筆每日快照。"
+                f"已加入，目前累積 {pts}/{LEADERBOARD_MIN_SNAPSHOTS} 筆每日紀錄。"
                 + (f"再 {need} 個交易日收盤後自動納入正式名次。" if need
                    else "資料已達標，下次更新後納入正式名次。"))
     if me:
@@ -40062,10 +40213,10 @@ def web_leaderboard(uid):
         status = my_rank[board_name]
         if status.get("rank") is None:
             title = "尚未上榜"
-            detail = "有足夠有效快照後會顯示你的排名。"
+            detail = "有足夠有效紀錄後會顯示你的排名。"
         elif status.get("delta") is None:
             title = f"#{status['rank']}"
-            detail = "已建立目前排名，等待前一日快照比較。"
+            detail = "已建立目前排名，等待前一日紀錄比較。"
         else:
             title = f"#{status['rank']}　{render_rank_status(status)}"
             detail = f"昨日 #{status['previous']}"
@@ -40210,11 +40361,11 @@ def web_leaderboard(uid):
         if not row:
             if me_is_waiting:
                 state_title = "你已成功加入排行榜，目前正在排隊觀察。"
-                state_copy = (f"系統會累積有效的每日績效快照；達到 {LEADERBOARD_MIN_SNAPSHOTS} 筆後，才會列入正式名次。"
+                state_copy = (f"系統會累積有效的每日績效紀錄；達到 {LEADERBOARD_MIN_SNAPSHOTS} 筆後，才會列入正式名次。"
                               "等待期間不會捏造排名，也不會提前公開你的持股明細。")
             elif me:
                 state_title = "你已加入排行榜，正在累積績效資料。"
-                state_copy = (f"有效每日快照累積達 {LEADERBOARD_MIN_SNAPSHOTS} 筆後，這裡就會顯示你的正式排名、期間報酬與相對大盤表現。"
+                state_copy = (f"有效每日紀錄累積達 {LEADERBOARD_MIN_SNAPSHOTS} 筆後，這裡就會顯示你的正式排名、期間報酬與相對大盤表現。"
                               "資料尚不足時會先顯示狀態，不會用猜測數字代替。")
             else:
                 state_title = "你還沒加入排行榜。"
@@ -40233,9 +40384,9 @@ def web_leaderboard(uid):
         value_cls = "up" if value is not None and value >= 0 else ("down" if value is not None else "flat")
         value_txt = f"{value:+.2f}%" if value is not None else "—"
         rank_title = f"#{status['rank']}" if status.get("rank") else "尚未上榜"
-        rank_move = render_rank_status(status) if status.get("delta") is not None else '<span class="rank-move muted">尚無前一日快照</span>'
+        rank_move = render_rank_status(status) if status.get("delta") is not None else '<span class="rank-move muted">尚無前一日紀錄</span>'
         previous_txt = f"#{status['previous']}" if status.get("previous") else "—"
-        previous_note = situation_labels[board_name] if status.get("previous") else "尚無前一日快照"
+        previous_note = situation_labels[board_name] if status.get("previous") else "尚無前一日紀錄"
         comparison = member_comparison(row, key, value)
         relative_badge = render_leaderboard_relative_return(comparison) or '<span>相對報酬暫缺</span>'
         period_label = {"short": "近 30 天", "long": "加入後", "season": "本季", "month": "本月"}[board_name]
@@ -40277,7 +40428,7 @@ def web_leaderboard(uid):
           <li><strong>穩定度：</strong>依期間日報酬波動提供的輔助觀察；資料不足時不顯示評級。</li>
         </ul>
       </div>
-      <div class="rank-explainer-bottom"><b>如何參加？</b>往下找到「加入排行榜」，填寫顯示暱稱即可，<b>不需要先有持股</b>。加入後先進入排隊觀察；每日有效快照累積達到 {LEADERBOARD_MIN_SNAPSHOTS} 筆後，才納入正式名次。你可以選擇是否公開部分持股資訊；不勾選時，榜上只顯示績效，不顯示持股明細。</div>
+      <div class="rank-explainer-bottom"><b>如何參加？</b>往下找到「加入排行榜」，填寫顯示暱稱即可，<b>不需要先有持股</b>。加入後先進入排隊觀察；每日有效紀錄累積達到 {LEADERBOARD_MIN_SNAPSHOTS} 筆後，才納入正式名次。你可以選擇是否公開部分持股資訊；不勾選時，榜上只顯示績效，不顯示持股明細。</div>
     </div>
   </details>
 </section>'''
@@ -40309,7 +40460,7 @@ def web_leaderboard(uid):
 <div class="section-head"><h2>排隊觀察中</h2>
   <span class="section-note">已加入・等待資料達標</span></div>
 <div class="mode-note">
-  加入後就在這裡，不必等三天才能報名。每個交易日收盤會存一筆快照，
+  加入後就在這裡，不必等三天才能報名。每個交易日收盤會存一筆資料，
   累積 {LEADERBOARD_MIN_SNAPSHOTS} 筆後自動進入正式名次——
   兩個資料點算出來的報酬不夠可信，先不佔別人的名次。
 </div>
@@ -42051,7 +42202,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   <div class="callout" style="margin-bottom:12px">
     取個暱稱就能加入，<b>不需要先有持股</b>。<br>
     <span style="font-size:12.5px;color:var(--ink-faint)">
-    加入後會先進「排隊觀察中」，等每日快照累積到
+    加入後會先進「排隊觀察中」，等每日紀錄累積到
     {LEADERBOARD_MIN_SNAPSHOTS} 筆才納入正式名次——
     資料點太少算出來的報酬不可信，但你從加入當天就看得到自己在名單裡。</span>
   </div>
@@ -42168,7 +42319,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   ・<b>短線榜</b>比近 30 天，所有人區間一致；<b>長線榜</b>比加入後的累計，
     加得早的人天然佔優，所以務必連天數一起看。兩榜是兩種不同的能力，
     不該塞進同一個排行。<br>
-  ・以<b>股票部位收盤快照</b>估算時間加權報酬，扣除買入與賣出的資金移動。賣出使用扣費稅後的收入，現金餘額與股息未納入。<br>
+  ・以<b>股票部位收盤紀錄</b>估算時間加權報酬，扣除買入與賣出的資金移動。賣出使用扣費稅後的收入，現金餘額與股息未納入。<br>
   ・一律從<b>加入排行榜那天</b>起算。用歷史成本的話，
     輸入三年前買的股票就能直接屠榜。<br>
   ・<b>最大回檔</b>是報酬曲線從高點到低點的最大跌幅。只看報酬會獎勵冒險——
@@ -44517,7 +44668,7 @@ def _refresh_etf_intelligence(data, target, now):
     previous_meta = (index_snapshot or {}).get("source_meta") or {}
     if (index_snapshot and previous_meta.get("history_backfill_version") == HISTORY_BACKFILL_VERSION
             and (now.astimezone(timezone.utc) - index_snapshot["computed_at"]).total_seconds() < 1800):
-        return "研究快照已更新，等候下次批次"
+        return "研究資料已更新，等候下次批次"
     universe = data.get("products") or {}
     raw = _load_shared_data_snapshots_bulk([f"active_etf_holdings:{code}" for code in universe],
                                            max_age_seconds=ARCHIVE_AGE)
@@ -44621,7 +44772,7 @@ def _refresh_etf_intelligence(data, target, now):
                 if stage and stage[-1]["day"] == target and stage[-1]["phase"] != "資料不足":
                     phase_changes.append({"fund": code, "symbol": symbol, **stage[-1]})
     if failures:
-        return f"ETF 研究快照未保存 {len(failures)} 檔，下次批次重試"
+        return f"ETF 研究資料未保存 {len(failures)} 檔，下次批次重試"
     latest_divergence = []
     studies = {}
     for symbol, ledgers in positions.items():
@@ -44647,7 +44798,7 @@ def _refresh_etf_intelligence(data, target, now):
     source_meta = {"history_backfill_version": HISTORY_BACKFILL_VERSION, "history_checked": checked}
     if _save_shared_data_snapshot(index_key, pack(index), data_date=target, source_meta=source_meta):
         recovered_count = sum(len(days) for days in recovered.values())
-        return f"ETF 研究快照 {target} 完成 {len(summary)}/{len(universe)} 檔，補齊 {recovered_count} 份投信快照"
+        return f"ETF 研究資料 {target} 完成 {len(summary)}/{len(universe)} 檔，補齊 {recovered_count} 份投信資料"
     return "ETF 研究索引保存失敗，下次批次重試"
 
 
@@ -45545,15 +45696,15 @@ def web_active_etf(uid):
                                                         "sort", "all", "research", "symbol", "window", "back", "date")
                       if request.args.get(key)}
     refresh_href = "/web/active-etf?" + urlencode({**refresh_params, "snapshot": "1"})
-    refreshed = f"已讀取快照 {now:%H:%M}" if snapshot_refresh else ""
+    refreshed = f"已讀取資料 {now:%H:%M}" if snapshot_refresh else ""
     # 同步狀態：綠點＝已同步，黃色標籤＝待同步；右邊兩顆小圓鈕（通知台、刷新快照），文字留給讀屏。
     toolbar = (f'<div class="etf-snapshot-strip{" is-synced" if stamp else " is-pending"}" data-etf-snapshot-stamp="{html.escape(stamp.isoformat() if stamp else "")}">'
                f'<span><i class="etf-sync-dot" aria-hidden="true"></i>持股同步 <b>{html.escape(clock)}</b><small data-etf-refresh-feedback role="status">{refreshed}</small></span>'
                '<div class="etf-snapshot-actions">'
                f'<a data-app-nav="1" class="etf-strip-bell" href="{ETF_NOTICE_URL}" aria-label="通知台" title="通知台">'
                '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>通知台</span></a>'
-               f'<a data-app-nav="1" class="etf-strip-refresh" data-etf-snapshot-refresh href="{html.escape(refresh_href)}" aria-label="刷新快照" title="刷新快照">'
-               '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg><span>刷新快照</span></a></div></div>')
+               f'<a data-app-nav="1" class="etf-strip-refresh" data-etf-snapshot-refresh href="{html.escape(refresh_href)}" aria-label="重新整理" title="重新整理">'
+               '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg><span>重新整理</span></a></div></div>')
     layout_guard = """<script data-etf-layout-version>
 (() => {
   const sheet = document.querySelector('link[href*="/static/active-etf.css?"]');
@@ -46423,11 +46574,11 @@ def render_portfolio_fast_summary(uid):
                           f"{close_taiex.get('source') or '正式收盤資料'} {close_taiex.get('date')}")
         else:
             taiex_pct = None
-            taiex_note = "大盤正式收盤資料尚未確認，未使用快照"
+            taiex_note = "大盤正式收盤資料尚未確認，未使用資料"
     elif intraday_window:
         taiex_pct = intraday_taiex.get("pct") if intraday_taiex else None
         taiex_note = (f"即時 TAIEX・更新 {intraday_taiex.get('updated_at')}"
-                      if intraday_taiex else "即時 TAIEX 暫時無法取得；未使用日K快照")
+                      if intraday_taiex else "即時 TAIEX 暫時無法取得；未使用日K資料")
     else:
         taiex_pct = (market.get("taiex_pct")
                      if _market_date_matches(market.get("taiex_date"), snapshot_date) else None)
@@ -46494,10 +46645,10 @@ def render_portfolio_fast_summary(uid):
         status = rank_status[board]
         if status.get("rank") is None:
             value = "尚未上榜"
-            note = "累積有效快照後開始顯示"
+            note = "累積有效紀錄後開始顯示"
         elif status.get("delta") is None:
             value = f'#{status["rank"]}'
-            note = "等待前一日排名快照"
+            note = "等待前一日排名紀錄"
         elif status.get("direction") == "up":
             value = f'#{status["rank"]}　<span class="up">↑ {status["delta"]} 名</span>'
             note = f'昨日 #{status["previous"]}'
@@ -47039,9 +47190,9 @@ def _hv2_rank_item(label, s):
     """排名小項目：s 是 rank_status[board]。"""
     lab = html.escape(str(s.get("label") or label))
     if s.get("rank") is None:
-        return f'<div class="hv2-rank-item"><small>{lab}</small><b>尚未上榜</b><small>累積有效快照後開始顯示</small></div>'
+        return f'<div class="hv2-rank-item"><small>{lab}</small><b>尚未上榜</b><small>累積有效紀錄後開始顯示</small></div>'
     if s.get("delta") is None:
-        return f'<div class="hv2-rank-item"><small>{lab}</small><b>#{s["rank"]}</b><small>收盤快照後更新排名變化</small></div>'
+        return f'<div class="hv2-rank-item"><small>{lab}</small><b>#{s["rank"]}</b><small>收盤紀錄後更新排名變化</small></div>'
     if s.get("direction") == "up":
         move = f'<em class="up">↑ {s["delta"]} 名</em>'
     elif s.get("direction") == "down":
@@ -47347,9 +47498,9 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
                 home_sync_title = "今日資料已整合完成"
                 home_sync_detail = "大盤與持股分開標示來源；個股可能使用延遲備援，請看下方行情時間。"
         else:
-            market_status_text = "即時 TAIEX 暫時無法取得，未使用日K快照"
+            market_status_text = "即時 TAIEX 暫時無法取得，未使用日K資料"
             home_sync_title = "即時大盤暫時無法取得"
-            home_sync_detail = "持股行情仍可顯示；大盤與相對大盤不使用昨日收盤或快照補值。"
+            home_sync_detail = "持股行情仍可顯示；大盤與相對大盤不使用昨日收盤或資料補值。"
     else:
         # 收盤／非交易時段才使用已驗證資料日的日K。
         market_is_current = _market_date_matches(taiex.get("date"), market_data_target_day)
@@ -47367,7 +47518,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
             market_status_text = (f"{source}・更新 {updated_at}"
                                   if updated_at else f"{source} {taiex.get('date')}")
         else:
-            market_status_text = "大盤正式收盤資料尚未確認，未使用舊快照"
+            market_status_text = "大盤正式收盤資料尚未確認，未使用舊資料"
         home_sync_title = "今日資料已整合完成"
         home_sync_detail = "收盤資料與今日事件已載入；詳細貢獻明細可往下展開查看。"
     # The contribution date is a market-session date, not always the calendar date.
@@ -47820,9 +47971,9 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     def rank_line(board):
         s = rank_status[board]
         if s["rank"] is None:
-            return f'''<div class="rank-mini"><span>{s["label"]}</span><b>尚未上榜</b><small>累積有效快照後開始顯示</small></div>'''
+            return f'''<div class="rank-mini"><span>{s["label"]}</span><b>尚未上榜</b><small>累積有效紀錄後開始顯示</small></div>'''
         if s["delta"] is None:
-            return f'''<div class="rank-mini"><span>{s["label"]}</span><b>#{s["rank"]}</b><small>收盤快照後更新排名變化</small></div>'''
+            return f'''<div class="rank-mini"><span>{s["label"]}</span><b>#{s["rank"]}</b><small>收盤紀錄後更新排名變化</small></div>'''
         previous_label = "前次收盤"
         if s["direction"] == "up":
             movement = f'<em class="up">↑ {s["delta"]} 名</em>'
@@ -48146,7 +48297,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     var marketUrl='/web/api/taiex/intraday',marketToken=token();
     if(marketToken)marketUrl+='?t='+encodeURIComponent(marketToken);
     fetch(marketUrl,{credentials:'same-origin',cache:'no-store'}).then(function(response){
-      if(!response.ok)throw new Error('HTTP '+response.status);return response.json();
+      if(!response.ok)throw new Error((response.status>=500?'伺服器暫時忙碌，請稍後再試':response.status===401||response.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return response.json();
     }).then(function(data){
       if(!data.market_open)return;
       var market=data.market;
@@ -48170,8 +48321,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
       var homeRoot=document.getElementById('hv2'),incomingAt=quoteViewStamp(data.fetched_at);
       if(homeRoot&&Number(homeRoot.dataset.quoteViewAt||0)>incomingAt&&incomingAt>0)return;
       var currentFreshness=document.querySelector('[data-home-market-freshness]'),marketAt=quoteViewStamp(market&&market.updated_at),previousMarketAt=quoteViewStamp(currentFreshness&&currentFreshness.textContent);
-      if(market&&market.pct!=null&&marketAt>=previousMarketAt){updateQuote(marketEl,pct(market.pct),true);var freshness=document.querySelector('[data-home-market-freshness]');if(freshness)freshness.textContent=(market.stale?'最近有效行情・背景更新中・':'')+(market.source||'TWSE MIS 即時加權指數')+(market.updated_at?'・更新 '+market.updated_at:'');}
-      else if(!market||market.pct==null){if(!/%/.test(marketEl.textContent)){marketEl.textContent='資料尚未更新';var missing=document.querySelector('[data-home-market-freshness]');if(missing)missing.textContent='即時 TAIEX 暫時無法取得，未使用日K快照';}}
+      if(market&&market.pct!=null&&marketAt>=previousMarketAt){updateQuote(marketEl,pct(market.pct),true);var freshness=document.querySelector('[data-home-market-freshness]');if(freshness)freshness.textContent=(market.stale?'最近有效行情・更新中・':'')+(market.source||'TWSE MIS 即時加權指數')+(market.updated_at?'・更新 '+market.updated_at:'');}
+      else if(!market||market.pct==null){if(!/%/.test(marketEl.textContent)){marketEl.textContent='資料尚未更新';var missing=document.querySelector('[data-home-market-freshness]');if(missing)missing.textContent='即時 TAIEX 暫時無法取得，未使用日K資料';}}
       var quality=document.querySelector('[data-home-quote-quality]');
       if(quality&&data.quote_freshness)quality.textContent=data.quote_freshness.text;
       var liveReady=portfolio.ready!==false&&!(portfolio.pct==null&&Number(portfolio.stale_count||0)>0);
@@ -48244,7 +48395,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     busy=true;
     var url='/web/api/portfolio/intraday',t=token();if(t)url+='?t='+encodeURIComponent(t);
     requestController=window.AbortController?new AbortController():null;
-    fetch(url,Object.assign({credentials:'same-origin',cache:'no-store'},requestController?{signal:requestController.signal}:{})).then(function(response){if(!response.ok)throw new Error('HTTP '+response.status);return response.json();}).then(function(data){
+    fetch(url,Object.assign({credentials:'same-origin',cache:'no-store'},requestController?{signal:requestController.signal}:{})).then(function(response){if(!response.ok)throw new Error((response.status>=500?'伺服器暫時忙碌，請稍後再試':response.status===401||response.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return response.json();}).then(function(data){
       if(window.StockBotFugle&&window.StockBotFugle.active())return;
       accept(data);
     }).catch(function(){if(!disposed){setText(homeRoot.querySelector('[data-home-live-note]'),'暫時無法更新行情');finishManual(false);}}).finally(function(){busy=false;requestController=null;schedule();});
@@ -48354,7 +48505,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         '<section class="hv2-sec" aria-label="首頁完整持股明細">'
         '<div class="hv2-st"><span class="hv2-h">我的持股</span><div class="hv2-seg" role="group" aria-label="持股排序"><button type="button" data-hv2-sort="weight" data-order="desc" class="is-active" aria-pressed="true">權重</button><button type="button" data-hv2-sort="pnl" aria-pressed="false">損益</button><button type="button" data-hv2-sort="name" aria-pressed="false">名稱</button></div></div>'
         + ('<div class="hv2-finder"><input type="search" data-hold-search autocomplete="off" aria-label="搜尋我的持股" placeholder="多檔搜尋，以空格分隔"><button type="button" data-hold-clear hidden aria-label="清除搜尋">清除</button><span data-hold-count role="status"></span></div>' if _home_holding_rows else '')
-        + '<div class="hv2-th"><span>名稱</span><span>現價</span><span>今日</span><span>權重</span></div>'
+        + '<div class="hv2-th"><span>名稱</span><span>現價</span><span>今日</span><span>占持股</span></div>'
         '<div class="hv2-group" data-hv2-group data-hv2-holdings data-limit="5"><div data-hv2-list data-hv2-rows>'
         + (''.join(_home_holding_rows) if _home_holding_rows else '<div class="hv2-empty">尚無持股資料。</div>')
         + '</div><button type="button" class="hv2-more" data-hv2-more hidden>查看其餘持股 ▾</button></div></section>')
@@ -49569,7 +49720,7 @@ def _render_fast_portfolio_entry(uid, positions, polling_enabled=True):
             f'<span class="instant-pct {style}">{change_text}</span></div></div>')
     current_day = taiwan_today().strftime("%Y/%m/%d")
     market_text = pct_text(idx_pct)
-    market_note = (f"TWSE MIS · 更新 {html.escape(str(taiex.get('updated_at') or '今日快照'))}"
+    market_note = (f"TWSE MIS · 更新 {html.escape(str(taiex.get('updated_at') or '今日資料'))}"
                    if idx_pct is not None and taiex else "背景同步今日加權指數；不使用前一交易日資料")
     body = f'''<style>
 .instant-home{{max-width:820px;margin:0 auto 22px;color:#172D43}}
@@ -51226,7 +51377,7 @@ def _archive_live_radar_changes(previous, rows):
         codes = evidence.get("codes") or [evidence.get("code")]
         stocks = [by_code[code] for code in codes if code in by_code]
         if item["event_key"] == "radar_entered":
-            detail = "相較上一批盤中雷達快照新增。"
+            detail = "相較上一批盤中雷達資料新增。"
         else:
             if evidence.get("code") not in prior_dated:
                 continue
@@ -51290,7 +51441,7 @@ def _screener_recent_snapshot(mode):
         cached_usable = False
     if (cached_usable and _screener_snapshot_is_recent(cached, max_days) and
             _radar_live_cache_is_fresh(cached)):
-        return cached, "記憶體快照"
+        return cached, "記憶體資料"
     persisted = _load_persisted_screener_snapshot(mode)
     if persisted and _screener_snapshot_is_recent(persisted, max_days):
         # 來源日未確認時，保留 None；computed_at 只用來判斷快照保存多久，
@@ -51306,8 +51457,8 @@ def _screener_recent_snapshot(mode):
             "scan_finished_at": (persisted.get("source_meta") or {}).get("scan_finished_at"),
             "radar_diagnostics": (persisted.get("source_meta") or {}).get("radar_diagnostics", {}),
         }
-        return _screener_cache[mode], "共享快照"
-    return None, "尚未建立可用快照"
+        return _screener_cache[mode], "共享資料"
+    return None, "尚未建立可用資料"
 
 
 def _screener_refresh_status(mode, started=False):
@@ -51318,7 +51469,7 @@ def _screener_refresh_status(mode, started=False):
     note = ("已排入背景候選掃描；完成後自動更新。" if started else
             "背景候選掃描已排程或執行中；完成後自動更新。" if running else
             "最近一次候選掃描失敗；請稍後按重新整理重試。" if failure else
-            "可用記憶體不足，候選掃描暫緩；請稍後按重新整理重試。")
+            "資料稍後更新，請晚點再按重新整理。")
     return {"building":building, "deferred":not building, "note":note}
 
 
@@ -51438,7 +51589,7 @@ def _maybe_start_scheduled_blackhorse_refresh():
 def _do_scheduled_radar_live_snapshot():
     """排程用盤中雷達 producer；結果只寫 radar_live，不覆蓋收盤 radar。"""
     if not _is_taiwan_intraday_window():
-        return "目前非台股一般盤中時段，未抓取盤中雷達快照"
+        return "目前非台股一般盤中時段，未抓取盤中雷達資料"
     with _SCREENER_REFRESH_LOCK:
         if _SCREENER_REFRESH_RUNNING.get("radar"):
             return "已有雷達背景掃描正在執行，本次略過"
@@ -51448,7 +51599,7 @@ def _do_scheduled_radar_live_snapshot():
             "radar", persist=False, force_refresh=True,
             radar_deep_limit=RADAR_SCHEDULED_DEEP_SCAN_LIMIT, persist_live=True,
             price_workers=2)
-        result = (f"已完成盤中雷達快照：掃描 {len(rows) + int(skipped or 0)} 檔候選、"
+        result = (f"已完成盤中雷達資料：掃描 {len(rows) + int(skipped or 0)} 檔候選、"
                   f"輸出 {len(rows)} 檔；有效期 {RADAR_LIVE_SNAPSHOT_INTERVAL_SECONDS // 60} 分鐘")
         # Short-term has its own staggered authenticated schedule. Radar failures
         # must not gate it, and successful Radar jobs must not double-trigger it.
@@ -51677,7 +51828,7 @@ def cron_radar_live():
     if not expected_secret or secret != expected_secret:
         abort(403)
     if not _is_taiwan_intraday_window():
-        return "目前非台股一般盤中時段，未啟動盤中雷達快照。", 200
+        return "目前非台股一般盤中時段，未啟動盤中雷達資料。", 200
     short_term_service = globals().get("_short_term_service")
     if short_term_service and short_term_service.intraday():
         run_in_background("短線盤中更新檢查", lambda: short_term_service.payload(schedule=True, quote_only=True))
@@ -51696,7 +51847,7 @@ def cron_radar_live():
     # after the global screener compute lock has been released.
     if _load_recent_live_radar_snapshot(max_age_seconds=RADAR_LIVE_SNAPSHOT_REFRESH_DUE_SECONDS):
         _maybe_start_scheduled_blackhorse_refresh()
-        return (f"最近 {RADAR_LIVE_SNAPSHOT_INTERVAL_SECONDS // 60} 分鐘已有盤中雷達快照；已檢查黑馬更新，本次雷達略過。", 200)
+        return (f"最近 {RADAR_LIVE_SNAPSHOT_INTERVAL_SECONDS // 60} 分鐘已有盤中雷達資料；已檢查黑馬更新，本次雷達略過。", 200)
     with _SCREENER_REFRESH_LOCK:
         radar_scan_running = bool(_SCREENER_REFRESH_RUNNING.get("radar"))
     if radar_scan_running:
@@ -51852,10 +52003,10 @@ def _screener_building_fragment(mode, source_date=None):
     date_text = str(source_date or "尚無")
     return f'''<section class="screener-fast-card" data-screener-pending="1">
   <div class="screener-fast-state"><span class="screener-fast-state-mark"></span><div>
-    <b>{label}完整分析正在背景整理</b>
-    <div class="screener-fast-note">目前沒有可使用的完整快照（最近資料日：{html.escape(date_text)}）。本頁已立即回應，系統每 5 秒自動檢查背景結果；完成後會自動載入真實排名。</div>
+    <b>{label}完整分析正在整理</b>
+    <div class="screener-fast-note">目前沒有可使用的完整資料（最近資料日：{html.escape(date_text)}）。本頁已立即回應，系統每 5 秒自動檢查背景結果；完成後會自動載入真實排名。</div>
   </div></div>
-  <div class="screener-fast-note">不在請求中同步掃描全市場；若背景計算失敗，請查看服務日誌中的「選股背景刷新失敗」訊息。</div>
+  <div class="screener-fast-note">畫面會自動更新，稍等幾秒即可。</div>
   <p><a class="btn" href="?mode={html.escape(str(mode))}">重新整理查看結果</a></p>
 </section>'''
 
@@ -51904,7 +52055,7 @@ def _render_radar_empty_state(diagnostics=None, skipped_liquidity=0,
   <b>本次即時掃描沒有可列入雷達的標的</b>
   <div class="radar-empty-funnel">{html.escape(stats)}</div>
   <p>{html.escape(reason)}</p>
-  <span style="font-size:12.5px">雷達條件：法人買超、當日漲幅至少 1.5%，再檢查價格位階、量能與流動性；目前沒有把舊快照當成即時結果。</span>
+  <span style="font-size:12.5px">雷達條件：法人買超、當日漲幅至少 1.5%，再檢查價格位階、量能與流動性；目前沒有把舊資料當成即時結果。</span>
 </div>'''
 
 
@@ -52160,7 +52311,7 @@ def build_review_body():
                 sample_market = sample.get("market")
                 sample_excess = sample.get("excess")
                 ret_text = f"{float(sample_ret):+.1f}%" if sample_ret is not None else "—"
-                market_text = f"{float(sample_market):+.1f}%" if sample_market is not None else "無大盤快照"
+                market_text = f"{float(sample_market):+.1f}%" if sample_market is not None else "無大盤資料"
                 excess_text = f"{float(sample_excess):+.1f}%" if sample_excess is not None else "無法比較"
                 ret_cls = "up" if sample_ret is not None and sample_ret >= 0 else "down" if sample_ret is not None else "flat"
                 market_cls = "up" if sample_market is not None and sample_market >= 0 else "down" if sample_market is not None else "flat"
@@ -52275,7 +52426,7 @@ def render_screener_fast_summary(mode):
     elif cached_rows or persisted is not None:
         source_label = ("盤中定時快照" if radar_snapshot else
                         ("目前快取結果" if not persisted else
-                         "warmup 完整快照（最近資料）"))
+                         "最近一次完整資料"))
         source_date = (str(radar_snapshot.get("scan_finished_at") or
                            radar_snapshot.get("source_date") or "未標日期")
                        if radar_snapshot else
@@ -52296,8 +52447,8 @@ def render_screener_fast_summary(mode):
                 + html.escape(detail) + '</small></div></div>')
     elif not radar_live_preview:
         history = _latest_pick_history_rows(mode, limit=5)
-        source_label = "最近成功快照"
-        source_date = str(history[0][0]) if history else "尚無歷史快照"
+        source_label = "最近成功資料"
+        source_date = str(history[0][0]) if history else "尚無歷史資料"
         for i, (pick_date, code, name, rank, score, price) in enumerate(history):
             display_rank = int(rank or i + 1)
             display_name = html.escape(str(name or code or ""))
@@ -52311,13 +52462,13 @@ def render_screener_fast_summary(mode):
                 + '</small></div></div>')
 
     if not rows:
-        rows = ['<div class="position-fast-empty">目前沒有可先顯示的快照；完整選股分析仍在建立中。</div>']
+        rows = ['<div class="position-fast-empty">目前沒有可先顯示的資料；完整選股分析仍在建立中。</div>']
 
     if radar_snapshot:
-        state_title = "已顯示最近一次盤中雷達快照"
-        state_note = (f"每 {RADAR_LIVE_SNAPSHOT_INTERVAL_SECONDS // 60} 分鐘由背景排程更新；"
-                      "本次點擊直接讀快照，不重新掃描全市場。")
-        preview_title = "盤中快照前 5 名"
+        state_title = "已顯示最近一次盤中雷達資料"
+        state_note = (f"每 {RADAR_LIVE_SNAPSHOT_INTERVAL_SECONDS // 60} 分鐘自動更新；"
+                      "本次點擊直接讀資料，不重新掃描全市場。")
+        preview_title = "盤中資料前 5 名"
         preview_note = "下一輪排程完成後自動更新"
     elif radar_live_preview:
         state_title = "即時雷達全市場掃描中"
@@ -52921,7 +53072,9 @@ def _workbench_screener_rows(mode, snapshot=None):
             "val_desc": _workbench_text(raw.get("val_desc"), ""),
             "mom_desc": _workbench_text(raw.get("mom_desc"), ""),
             "radar_state": display_radar_state,
-            "turnover": _workbench_number(raw.get("turnover")),
+            "turnover": (_official_turnover_billion(
+                code, raw.get("quote_date") or snapshot.get("source_date"))
+                or _workbench_number(raw.get("turnover"))),
             "pe": _workbench_number(raw.get("pe")),
             "peg": _workbench_number(raw.get("peg")),
             "yield": _workbench_number(raw.get("yield")),
@@ -53050,6 +53203,10 @@ def _workbench_turning_rows(snapshot):
                 "reasons": [str(item) for item in details if str(item).strip()],
                 "invalid_reasons": [str(item) for item in (raw.get("invalid_reasons") or []) if str(item).strip()],
                 "turning_score": _workbench_number(raw.get("score"), 0),
+                "current": raw.get("current") if isinstance(raw.get("current"), dict) else {},
+                "prior_avg": raw.get("prior_avg") if isinstance(raw.get("prior_avg"), dict) else {},
+                "price_date": str(raw.get("price_date") or ""),
+                "investor_changes": [str(x) for x in (raw.get("investor_changes") or [])],
                 "current_total_lots": _workbench_number(raw.get("current_total_lots")),
                 "magnitude_ratio": _workbench_number(raw.get("magnitude_ratio")),
                 "support": _workbench_number(raw.get("support")),
@@ -53316,19 +53473,22 @@ def build_workbench_snapshot_payload(uid=None):
         sources["雷達"] = {"date": str(radar.get("source_date") or "未標日期"),
                          "computed_at": str(radar.get("scan_finished_at") or radar.get("computed_at") or ""),
                          "intraday": bool(radar_live and radar.get("scan_finished_at")),
-                         "source": "盤中雷達快照" if radar_live else "最近已保存雷達快照"}
+                         "source": "盤中雷達快照" if radar_live else "最近已保存雷達資料"}
     else:
         # 來源分頁必須固定存在；資料尚未可用時只顯示事實性的空狀態。
         sources["雷達"] = {"date": "未標日期", "available": False,
-                         "note": "目前尚無可用雷達快照，入口保留並等待既有掃描完成。"}
+                         "note": "目前尚無可用雷達資料，入口保留並等待既有掃描完成。"}
 
-    turning, turning_fresh, turning_source = safe("轉折", _get_turning_web_snapshot, (None, False, "尚未建立快照"))
+    turning, turning_fresh, turning_source = safe("轉折", _get_turning_web_snapshot, (None, False, "尚未建立資料"))
+    if not turning_fresh:
+        # 工作台只讀已存資料；落後時順手在背景重算（同時只會跑一個），下次進來就是最新。
+        _start_turning_background_refresh()
     if turning:
         rows.extend(_workbench_turning_rows(turning))
         sources["轉折"] = {"date": str(turning.get("data_date") or "未標日期"),
                          "fresh": bool(turning_fresh), "source": turning_source}
 
-    etf_payload, etf_fresh, etf_source = safe("ETF", _load_etf_product_ranking_snapshot, (None, False, "尚未建立快照"))
+    etf_payload, etf_fresh, etf_source = safe("ETF", _load_etf_product_ranking_snapshot, (None, False, "尚未建立資料"))
     if etf_payload:
         rows.extend(_workbench_etf_rows(etf_payload))
         sources["ETF"] = {"date": str(etf_payload.get("market_data_date") or etf_payload.get("data_date") or "未標日期"),
@@ -53344,12 +53504,12 @@ def build_workbench_snapshot_payload(uid=None):
         sources["籌碼"] = {
             "date": str(chips.get("data_date") or chips_payload.get("data_date") or "未標日期"),
             "computed_at": str(chips.get("computed_at") or ""),
-            "source": chips.get("source") or "已保存籌碼快照",
+            "source": chips.get("source") or "已保存籌碼資料",
             "available": True,
         }
     else:
         sources["籌碼"] = {"date": "未標日期", "available": False,
-                         "note": "籌碼快照正在背景整理，完成後會自動納入此分頁。"}
+                         "note": "籌碼資料正在整理，完成後會自動納入此分頁。"}
 
     personal = {"positions": [], "rank_summary": {}}
     if uid:
@@ -53413,17 +53573,17 @@ def build_workbench_snapshot_payload(uid=None):
                 "score": score,
                 "price": saved_close,
                 "change_pct": None,
-                "metric_label": "快照價格",
+                "metric_label": "資料價格",
                 "institutional_lots": None,
                 "signal": f"持有 {int(shares or 0):,} 股",
-                "quality": "已有自選股評分快照" if score is not None else None,
+                "quality": "已有自選股評分資料" if score is not None else None,
                 "analysis_available": score is not None,
                 "detail": {
                     "average_cost": cost,
                     "position_shares": shares,
                     "bought_on": str(position.get("bought_on") or ""),
                     "analysis_available": score is not None,
-                    "analysis_note": (f"自選股評分快照：{score_date}" if score is not None else "此庫存尚未有已保存的自選股評分快照"),
+                    "analysis_note": (f"自選股評分資料：{score_date}" if score is not None else "此庫存尚未有已保存的自選股評分資料"),
                     "source_date": score_date,
                     "score": score,
                     "chip": saved.get("chip"),
@@ -53456,9 +53616,9 @@ def build_workbench_snapshot_payload(uid=None):
         "score_changes": score_changes,
         "market_open": bool(_is_taiwan_intraday_window()),
         "server_time": workbench_server_time,
-        "note": ("開盤期間只更新目前可見標的的行情；黑馬、雷達、轉折與 ETF 排名仍依既有快照更新。"
+        "note": ("開盤期間只更新目前可見標的的行情；黑馬、雷達、轉折與 ETF 排名仍依既有資料更新。"
                  if _is_taiwan_intraday_window() else
-                 "目前顯示最近有效快照；收盤後固定採用既有正式收盤校正。"),
+                 "目前顯示最近有效紀錄；收盤後固定採用既有正式收盤校正。"),
     }
     with _workbench_snapshot_cache_lock:
         _workbench_snapshot_cache[cache_key] = {"at": time.time(), "value": value}
@@ -53561,7 +53721,7 @@ def _workbench_merge_evaluations(mode_keys, days=90, price_map=None):
     picks = _workbench_review_mode_picks(mode_keys, days)
     today = taiwan_today()
     return {"horizons": horizons, "total_picks": len(picks),
-            "pending": sum(1 for pick in picks if hasattr(pick.get("date"), "__sub__") and (today - pick["date"]).days < 5)}
+            "pending": sum(1 for pick in picks if hasattr(pick.get("date"), "__sub__") and trading_days_since(pick["date"], today) < 5)}
 
 
 def _start_workbench_review_background_refresh():
@@ -53570,14 +53730,14 @@ def _start_workbench_review_background_refresh():
     with _WORKBENCH_REVIEW_REFRESH_LOCK:
         if _WORKBENCH_REVIEW_REFRESH_RUNNING:
             return False
-        if not _background_work_memory_safe(reserve_mb=160):
+        if not _background_work_memory_safe(reserve_mb=120):
             return False
         _WORKBENCH_REVIEW_REFRESH_RUNNING = True
     def worker():
         global _WORKBENCH_REVIEW_REFRESH_RUNNING, _workbench_review_cache
         try:
             # Admission can change while another market job owns the queue.
-            if not _background_work_memory_safe(reserve_mb=160):
+            if not _background_work_memory_safe(reserve_mb=120):
                 return
             today = taiwan_today()
             for mode in ("blackhorse","radar","turning"):
@@ -53681,7 +53841,7 @@ def build_workbench_review_payload():
         recent = []
         for pick in picks[:5]:
             pick_date = pick.get("date")
-            elapsed = (today - pick_date).days if hasattr(pick_date, "__sub__") else None
+            elapsed = trading_days_since(pick_date, today) if hasattr(pick_date, "__sub__") else None
             recent.append({"date": str(pick_date or ""), "code": str(pick.get("code") or ""),
                 "name": str(pick.get("name") or pick.get("code") or ""),
                 "rank": _workbench_number(pick.get("rank")), "elapsed_days": elapsed})
@@ -53695,7 +53855,7 @@ def build_workbench_review_payload():
     return {"ok": True, "modes": modes, "computed_at": cached.get("computed_at"), "statistics_building": building,
             "statistics_stale":not fresh,"missing_quotes":cached.get("missing_quotes",0),
             "statistics_deferred": deferred,
-            "note": ("目前先保留既有推薦與統計；服務記憶體餘裕不足，完整成效更新暫緩，稍後重新開啟可再確認。" if deferred else
+            "note": ("成效統計稍後更新，先顯示最近一次的結果，晚點重新開啟即可。" if deferred else
                      "已先列出既有累積推薦；成熟成效已排隊或正在更新，完成後自動顯示。" if not fresh
                      else "成熟樣本依既有公式計算，並只在可取得同期大盤時比較。")}
 
@@ -53707,7 +53867,7 @@ def render_workbench_body(initial_tab=""):
         initial_tab = ""
     body = r'''
 <section class="wb-shell" id="stockbot-workbench" data-workbench="snapshot-first-v1" data-initial-tab="__INITIAL_TAB__">
-  <div class="wb-intro"><div class="wb-status" id="wb-status" role="status">讀取快照…</div></div>
+  <div class="wb-intro"><div class="wb-status" id="wb-status" role="status">讀取資料…</div></div>
   <div class="wb-asset-tabs" id="wb-asset-tabs" aria-label="工作台專區"><button type="button" class="on" data-asset="stock">個股</button><button type="button" data-asset="lab">策略研究</button></div>
   <div class="wb-tabs" id="wb-tabs" aria-label="選股資料來源"></div>
   <div class="wb-tools"><label><span aria-hidden="true">⌕</span><input id="wb-search" placeholder="搜尋代號、名稱或產業" aria-label="搜尋代號、名稱或產業" autocomplete="off"></label><button type="button" id="wb-filter">篩選</button><button type="button" id="wb-refresh">重新整理</button></div>
@@ -53741,7 +53901,7 @@ def render_workbench_body(initial_tab=""):
 #wb-detail .wb-d-factor-section .wb-d-factor>div:first-child>b{font-variant-numeric:tabular-nums}
 .wb-d-score-note{font-size:12px;color:#718096;margin-top:10px}
 </style>
-<p class="wb-disclaimer">選股台專注市場選股與訊號；個人持股請到「持股」頁查看完整組合分析。進入選股台先顯示黑馬快照；其他分頁點到哪裡才讀哪一份已保存快照／推薦紀錄，不因切換分頁重新掃描市場。資料缺漏維持待確認，不以推測數字補足。</p>
+<p class="wb-disclaimer">選股台專注市場選股與訊號；個人持股請到「持股」頁查看完整組合分析。進入選股台先顯示黑馬資料；其他分頁點到哪裡才讀哪一份已保存資料／推薦紀錄，不因切換分頁重新掃描市場。資料缺漏維持待確認，不以推測數字補足。</p>
 </section>
 <aside class="wb-drawer" id="wb-drawer" aria-hidden="true"><div class="wb-drawer-actions"><button type="button" id="wb-back" data-haptic>‹ 回到選股清單</button><button type="button" id="wb-close" aria-label="關閉" data-haptic>×</button></div><div id="wb-detail"></div></aside><div class="wb-mask" id="wb-mask" hidden></div>
 
@@ -53771,7 +53931,7 @@ def render_workbench_body(initial_tab=""):
   function pct(v){if(v==null||isNaN(v))return '<span class="wb-flat">—</span>';return '<span class="'+(v>0?'wb-up':v<0?'wb-down':'wb-flat')+'">'+(v>0?'+':'')+Number(v).toFixed(2)+'%</span>'}
   function money(v){return v==null?'—':Number(v).toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2})}
   function latestSourceDate(data){var sourceDates=Object.keys((data&&data.sources)||{}).map(function(k){var s=data.sources[k]||{};return s.date||s.computed_at||'';}).filter(Boolean);return sourceDates.length?sourceDates.sort().slice(-1)[0]:'未標日期';}
-  function workbenchStatusText(data, marketOpen){return '最近資料：'+latestSourceDate(data)+'｜'+(marketOpen?'只更新目前可見標的，每 15 秒一次；排名仍依快照':'價格不再輪詢，固定使用已確認的正式收盤校正');}
+  function workbenchStatusText(data, marketOpen){return '最近資料：'+latestSourceDate(data)+'｜'+(marketOpen?'只更新目前可見標的，每 15 秒一次；排名仍依資料':'價格不再輪詢，固定使用已確認的正式收盤校正');}
   function isEtf(row){return row&&row.source==='ETF';}
   function sources(){var order=['黑馬','雷達','轉折','籌碼','成效','我的排行'];return order.filter(function(s){if(s==='成效')return true;if(s==='我的排行')return !!(state.personal&&Object.keys(state.personal.rank_summary||{}).length);return true;});}
   function renderAssetTabs(){document.querySelectorAll('#wb-asset-tabs button').forEach(function(b){b.classList.toggle('on',b.dataset.asset===state.assetMode);});}
@@ -53929,7 +54089,7 @@ def render_workbench_body(initial_tab=""):
           },260);
         }
         var loadStarted=Date.now();
-        fetch(api('/web/api/workbench/strategy-detail?code='+encodeURIComponent(code)+'&kind='+encodeURIComponent(kind)),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).then(function(d){
+        fetch(api('/web/api/workbench/strategy-detail?code='+encodeURIComponent(code)+'&kind='+encodeURIComponent(kind)),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return r.json()}).then(function(d){
           if(timer)clearInterval(timer);if(animTimer)clearInterval(animTimer);if(progressBox){progressBox.querySelector('.wb-d-progress-bar').style.width='100%';progressBox.querySelector('.wb-d-progress-top strong').textContent='100%';progressBox.querySelector('.wb-d-progress-note').textContent='完成，正在顯示結果…';}
           if(!d.ok)throw new Error(d.error||'載入失敗');
           var wait=0; // Render as soon as the existing request completes.
@@ -54053,14 +54213,14 @@ def render_workbench_body(initial_tab=""):
       var names=['公司獲利能力','股價趨勢','價格穩定度','營收成長'];
       function numMetric(label){
         var raw=detailsMap[label];
-        // 經典四項的 ROE 可能存在於後端 rec 的 roe 欄位，但舊快照 detail_metrics 沒有 ROE。
+        // 經典四項的 ROE 可能存在於後端 rec 的 roe 欄位，但舊資料 detail_metrics 沒有 ROE。
         if(raw==null && label==='ROE' && x.roe!=null) raw=x.roe;
         if(raw==null) return null;
         var m=String(raw).replace(/,/g,'').match(/[+-]?\d+(?:\.\d+)?/);
         return m?Number(m[0]):null;
       }
       function passFor(n){
-        // 綜合條件的顯示直接以後端實際門檻重算一次，避免舊快照的 factor_pass
+        // 綜合條件的顯示直接以後端實際門檻重算一次，避免舊資料的 factor_pass
         // 與 hit_count 不一致，造成「4/4 但 ROE 顯示未通過」。
         if(key==='四因子複合'){
           if(n==='公司獲利能力'){var roe=numMetric('ROE');if(roe!=null)return roe>=15;}
@@ -54120,14 +54280,15 @@ def render_workbench_body(initial_tab=""):
     function loadStrategyLab(force){
     if(labLoaded&&!force)return;
     var progressTimer=null,labStarted=performance.now();
-    if(labBody)labBody.innerHTML='<div class="wb-lab-loading wb-lab-loading-live"><div class="wb-lab-loading-head"><b>正在載入策略研究資料</b><strong class="wb-lab-loading-pct">0.0 秒</strong></div><div class="wb-lab-loading-track"><div class="wb-lab-loading-bar"></div></div><small class="wb-lab-loading-note">正在讀取研究快照與策略候選資料</small></div>';
+    if(labBody)labBody.innerHTML='<div class="wb-lab-loading wb-lab-loading-live"><div class="wb-lab-loading-head"><b>正在載入策略研究資料</b><strong class="wb-lab-loading-pct">0.0 秒</strong></div><div class="wb-lab-loading-track"><div class="wb-lab-loading-bar"></div></div><small class="wb-lab-loading-note">正在讀取研究資料與策略候選資料</small></div>';
     var bar=labBody&&labBody.querySelector('.wb-lab-loading-bar'),pct=labBody&&labBody.querySelector('.wb-lab-loading-pct');
     if(bar){bar.style.width='35%';progressTimer=window.setInterval(function(){if(pct)pct.textContent=((performance.now()-labStarted)/1000).toFixed(1)+' 秒';},100);}
-    fetch(api('/web/api/workbench/strategy-lab'+(force?'?refresh=1':'')),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(function(data){if(!data.ok)throw new Error(data.error||'載入失敗');if(progressTimer)clearInterval(progressTimer);if(pct)pct.textContent='實際耗時 '+((performance.now()-labStarted)/1000).toFixed(2)+' 秒';if(bar)bar.style.width='100%';finishWorkbenchLoad('策略研究完成');labLoaded=true;renderStrategyLab(data);}).catch(function(e){if(progressTimer)clearInterval(progressTimer);finishWorkbenchLoad('策略研究失敗');if(labBody)labBody.innerHTML='<div class="wb-lab-note">策略研究資料暫時無法載入：'+esc(String(e.message||e))+'；請按重新讀取重試。</div>';});
+    fetch(api('/web/api/workbench/strategy-lab'+(force?'?refresh=1':'')),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return r.json();}).then(function(data){if(!data.ok)throw new Error(data.error||'載入失敗');if(progressTimer)clearInterval(progressTimer);if(pct)pct.textContent='實際耗時 '+((performance.now()-labStarted)/1000).toFixed(2)+' 秒';if(bar)bar.style.width='100%';finishWorkbenchLoad('策略研究完成');labLoaded=true;renderStrategyLab(data);}).catch(function(e){if(progressTimer)clearInterval(progressTimer);finishWorkbenchLoad('策略研究失敗');if(labBody)labBody.innerHTML='<div class="wb-lab-note">策略研究資料暫時無法載入：'+esc(String(e.message||e))+'；請按重新讀取重試。</div>';});
   }
   function renderTabs(){var list=sources();if(list.indexOf(state.source)<0)state.source=list[0]||'';tabs.innerHTML=list.map(function(s){var loaded=!!state.loadedSources[s];var n=s==='成效'||s==='我的排行'?'':(loaded?' <small>'+state.rows.filter(function(r){return r.source===s}).length+'</small>':'');return '<button type="button" class="'+(state.source===s?'on':'')+'" data-source="'+esc(s)+'">'+esc(s)+n+'</button>'}).join('');}
   function filtered(){var q=state.query.trim().toLowerCase();return state.rows.filter(function(r){var etf=r.source==='ETF';return (state.source==='全部'||r.source===state.source)&&(!q||[r.code,r.name,r.industry].join(' ').toLowerCase().indexOf(q)>-1)&&(state.kind==='all'||(state.kind==='etf'?etf:!etf))&&(state.dir==='all'||(state.dir==='up'&&Number(r.change_pct)>0)||(state.dir==='down'&&Number(r.change_pct)<0));}).sort(function(a,b){var av=a[state.sort],bv=b[state.sort];av=av==null?-Infinity:Number(av);bv=bv==null?-Infinity:Number(bv);return state.desc?bv-av:av-bv;});}
   function reviewPct(v){return v==null?'待確認':(Number(v)>0?'+':'')+Number(v).toFixed(1)+'%';}
+  function reviewRate(v){return v==null?'待確認':Number(v).toFixed(0)+'%';}
   function valueText(v,suffix){return v==null?'待確認':esc(v)+(suffix||'');}
   // 清單列的籌碼收合區塊。
   // 放在 <button> 外面而不是裡面——button 內不能放 details，
@@ -54152,7 +54313,7 @@ def render_workbench_body(initial_tab=""):
       var body=box.querySelector('.wb-chip-inline-body');
       body.textContent='計算中…';
       fetch(api('/web/api/chip-bins?code='+encodeURIComponent(code)),{credentials:'same-origin'})
-        .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
+        .then(function(r){if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return r.text();})
         .then(function(html){body.innerHTML=html;})
         .catch(function(err){box.dataset.loaded='';
           body.textContent='籌碼分布載入失敗：'+(err&&err.message?err.message:err);});
@@ -54193,11 +54354,11 @@ def render_workbench_body(initial_tab=""):
     var chaseTag=r.chase_risk?'<span class="wb-chase-warning">'+esc(r.chase_risk)+'</span>':'';
     var arrived=arrivalsBySource.get(r.source)?.has(String(r.code));
     var reasons=Array.from(new Set([d.breakout==='未建立突破標示'?'':d.breakout, d.high_status==='待確認'?'':d.high_status, macdLabel, cleanSignal].filter(Boolean)));
-    var arrival=arrived?'<small class="wb-radar-reason">新入榜 · '+esc(reasons.join(' · ')||r.radar_state||'這批快照未附入榜原因')+'</small>':'';
+    var arrival=arrived?'<small class="wb-radar-reason">新入榜 · '+esc(reasons.join(' · ')||r.radar_state||'這批資料未附入榜原因')+'</small>':'';
     return '<div class="wb-row-wrap"><button type="button" class="wb-row wb-rich-row" onclick="return false"'+(arrived?' data-wb-new'+(r.source==='雷達'?' data-radar-new':''):'')+' data-code="'+esc(r.code)+'" data-source="'+esc(r.source)+'" data-row-key="'+esc(r.row_key||'')+'"><span class="wb-row-main"><span class="wb-tag '+esc(r.source)+'">'+esc(r.source)+'</span>'+radarRank+'<b class="wb-name">'+esc(r.code)+'　'+esc(r.name)+'</b>'+highStatus+breakout+macdTag+chaseTag+arrival+'<small class="wb-industry">'+esc(r.industry)+'</small>'+flow+radarCriteria+'<small class="wb-fact-line">'+basics+'</small><small class="wb-fact-line">'+trend+'</small></span><span class="wb-score-block">'+scoreHtml+'</span><span class="wb-price-block"><b class="wb-num">'+money(r.price)+'</b><small>'+pct(r.change_pct)+'</small></span><span class="wb-institutional wb-num"><b>'+esc(inst)+'</b><small>法人近十日</small></span>'+signalBlock+'<span>›</span></button>'+chipBlock(r.code)+'</div>'
   }
   function renderTurningRow(r){
-    var d=r.detail||{},state=d.state||'observing',stateLabel=state==='invalid'?'失敗':(state==='confirmed'?'已確認':'觀察中'),invalidReasons=Array.isArray(d.invalid_reasons)?d.invalid_reasons.filter(Boolean):[],reasons=(state==='invalid'&&invalidReasons.length?invalidReasons:(Array.isArray(d.reasons)?d.reasons:[])),reason=(state==='invalid'?(invalidReasons[0]||d.state_reason||'原始快照尚未提供具體失敗原因'):(d.state_reason||'轉折細節資料不足'));
+    var d=r.detail||{},state=d.state||'observing',stateLabel=state==='invalid'?'失敗':(state==='confirmed'?'已確認':'觀察中'),invalidReasons=Array.isArray(d.invalid_reasons)?d.invalid_reasons.filter(Boolean):[],reasons=(state==='invalid'&&invalidReasons.length?invalidReasons:(Array.isArray(d.reasons)?d.reasons:[])),reason=(state==='invalid'?(invalidReasons[0]||d.state_reason||'原始資料尚未提供具體失敗原因'):(d.state_reason||'轉折細節資料不足'));
     var flow=d.flow||r.signal||'方向不明',flowClass=state==='invalid'?'invalid':(d.flow_key||'unknown'),lots=r.institutional_lots==null?'法人張數未提供':(Number(r.institutional_lots)>0?'買超 ':'賣超 ')+(Number(r.institutional_lots)>0?'+':'')+Number(r.institutional_lots).toLocaleString('zh-TW')+' 張';
     var support=d.support==null?'未建立':money(d.support),resistance=d.resistance==null?'近60日創高':money(d.resistance),volume=d.vol_ratio==null?'資料未提供':Number(d.vol_ratio).toFixed(1)+' 倍',reasonList=reasons.slice(0,3).map(function(x){return '<li>'+esc(x)+'</li>';}).join('');
     function colourBuySell(value){var safe=esc(String(value||''));return safe.replace(/(買超\s*[+\-]?[\d,]+(?:\.\d+)?\s*張)/g,'<em class="wb-inst-buy">$1</em>').replace(/(賣超\s*[+\-]?[\d,]+(?:\.\d+)?\s*張)/g,'<em class="wb-inst-sell">$1</em>');}
@@ -54220,9 +54381,9 @@ def render_workbench_body(initial_tab=""):
     if(d.trust_lots!=null) split.push('投信 '+(Number(d.trust_lots)>0?'+':'')+Number(d.trust_lots).toLocaleString('zh-TW')+' 張');
     if(d.foreign_lots!=null) split.push('外資 '+(Number(d.foreign_lots)>0?'+':'')+Number(d.foreign_lots).toLocaleString('zh-TW')+' 張');
     if(d.group_lots!=null) split.push('同向法人 '+(Number(d.group_lots)>0?'+':'')+Number(d.group_lots).toLocaleString('zh-TW')+' 張');
-    var days=d.hit_days!=null&&d.total_days!=null?('近 '+esc(d.hit_days)+'／'+esc(d.total_days)+' 日同向'):'',amount=d.amount_billion!=null?Number(d.amount_billion).toFixed(2)+' 億':'',sourceNote=split.length?'':'舊快照正在重建法人拆分';
+    var days=d.hit_days!=null&&d.total_days!=null?('近 '+esc(d.hit_days)+'／'+esc(d.total_days)+' 日同向'):'',amount=d.amount_billion!=null?Number(d.amount_billion).toFixed(2)+' 億':'',sourceNote=split.length?'':'舊資料正在重建法人拆分';
     var signal=String(r.signal||''),directionClass=signal==='買轉賣'?'chip-buy-to-sell':signal==='賣轉買'?'chip-sell-to-buy':'chip-neutral';
-    return '<div class="wb-chip-card"><button type="button" class="wb-row wb-chip-row" data-code="'+esc(r.code)+'" data-source="籌碼"><span class="wb-row-main"><span class="wb-tag 籌碼">籌碼</span><b class="wb-name">'+esc(r.code)+'　'+esc(r.name)+'</b><small class="wb-chip-direction '+directionClass+'">方向變化：'+esc(signal||'籌碼異動')+'</small><small class="wb-chip-note">'+esc(d.plain_note||'依已保存法人資料整理')+'</small><small class="wb-chip-split">'+esc(split.join('　')||sourceNote)+'</small></span><span class="wb-chip-amount"><b>'+(r.price==null?'快照價格 —':money(r.price))+'</b><small>最新快照價格</small></span><span class="wb-chip-meta"><b>'+(r.score==null?'綜合分數：不評分':esc(r.score))+'</b><small>'+esc(days||'已保存快照')+'　'+esc(amount||'金額未提供')+'</small></span><span>›</span></button><div class="wb-chip-chart"><button type="button" class="wb-chip-chart-btn" data-chip-chart="institutional" data-code="'+esc(r.code)+'">📊 查看近20日法人圖表</button><div class="wb-chip-chart-host" hidden></div></div></div>';
+    return '<div class="wb-chip-card"><button type="button" class="wb-row wb-chip-row" data-code="'+esc(r.code)+'" data-source="籌碼"><span class="wb-row-main"><span class="wb-tag 籌碼">籌碼</span><b class="wb-name">'+esc(r.code)+'　'+esc(r.name)+'</b><small class="wb-chip-direction '+directionClass+'">方向變化：'+esc(signal||'籌碼異動')+'</small><small class="wb-chip-note">'+esc(d.plain_note||'依已保存法人資料整理')+'</small><small class="wb-chip-split">'+esc(split.join('　')||sourceNote)+'</small></span><span class="wb-chip-amount"><b>'+(r.price==null?'資料價格 —':money(r.price))+'</b><small>最新資料價格</small></span><span class="wb-chip-meta"><b>'+(r.score==null?'綜合分數：不評分':esc(r.score))+'</b><small>'+esc(days||'已保存資料')+'　'+esc(amount||'金額未提供')+'</small></span><span>›</span></button><div class="wb-chip-chart"><button type="button" class="wb-chip-chart-btn" data-chip-chart="institutional" data-code="'+esc(r.code)+'">📊 查看近20日法人圖表</button><div class="wb-chip-chart-host" hidden></div></div></div>';
   }
   function institutionalHistoryUrl(code){
     return api('/web/api/workbench/strategy-detail?code='+encodeURIComponent(code)+'&kind=institutional');
@@ -54267,7 +54428,160 @@ def render_workbench_body(initial_tab=""):
     var comment=d.comment||r.signal||'尚無原始評論',range=(d.start_date||d.end_date)?('比較區間：'+(d.start_date||'—')+' 至 '+(d.end_date||'—')):period;
     return '<button type="button" class="wb-row wb-etf-row" data-code="'+esc(r.code)+'" data-source="ETF" data-row-key="'+esc(r.row_key||'')+'"><small class="wb-etf-period-title">'+esc(period)+'</small><span class="wb-etf-top"><span class="wb-etf-title"><span class="wb-tag ETF">ETF</span><b class="wb-name">'+esc(r.code)+'　'+esc(r.name)+'</b><small class="wb-industry">'+esc(r.industry)+'</small></span><span class="wb-etf-score"><small>排名分數</small><b>'+(score==null?'尚無資料':esc(score.toFixed(1)))+(score==null?'':'<em> 分</em>')+'</b></span></span>'+(d.score_breakdown?('<small class="wb-etf-breakdown">'+esc(d.score_breakdown)+'</small>'):'')+'<span class="wb-etf-metrics">'+metrics+'</span><p class="wb-etf-comment"><small>原始評論</small>'+esc(comment)+'</p><small class="wb-etf-period-note">'+esc(range)+'</small></button>';
   }
-  function renderHoldingRow(r){var d=r.detail||{},shares=Number(d.position_shares||0),score=r.score!=null?Number(r.score):null,scoreText=score==null?'未評分':'綜合 '+score.toFixed(0)+' 分',scoreClass=score==null?'wb-flat':'wb-score',weight=r.weight!=null?Number(r.weight):null,wd=r.weight_delta!=null?Number(r.weight_delta):null,wdText=wd==null?'':(wd>0?'↑ '+wd.toFixed(2)+'%':wd<0?'↓ '+Math.abs(wd).toFixed(2)+'%':'→ 0.00%'),wdClass=wd==null?'wb-flat':wd>0?'wb-up':wd<0?'wb-down':'wb-flat',price=r.price!=null?money(r.price):'—',today=r.change_pct!=null?pct(r.change_pct):'—';return '<button type="button" class="wb-row wb-holding-row" data-code="'+esc(r.code)+'" data-source="'+esc(r.source)+'"><span class="wb-row-main"><span class="wb-tag 持股">持股</span><b class="wb-name">'+esc(r.code)+'　'+esc(r.name)+'</b><small class="wb-industry">個人庫存</small><small class="wb-fact-line">持有 '+shares.toLocaleString('zh-TW')+' 股　今日 '+esc(today)+'</small></span><span class="wb-holding-weight"><b>'+(weight==null?'—':weight.toFixed(1)+'%')+'</b><small>目前權重</small><em class="'+wdClass+'">'+esc(wdText)+'</em></span><span class="wb-holding-price"><b>'+esc(price)+'</b><small>'+esc(scoreText)+'</small></span><span>›</span></button>';}function renderTurningGrouped(){var isBreakout=function(r){var d=r.detail||{};return r.source==='轉折'&&String(d.breakout||'').indexOf('突破')===0&&['confirmed','observing'].indexOf(String(d.state||''))>=0;};var bo=state.rows.filter(isBreakout).slice().sort(function(a,b){return Number(b.turning_score||0)-Number(a.turning_score||0);});var boCodes={};bo.forEach(function(r){boCodes[r.code]=1;});var boHtml='';if(bo.length){var bv=bo.slice(0,3).map(renderTurningRow).join(''),bm=bo.slice(3).map(renderTurningRow).join('');boHtml='<section class="wb-turning-group wb-turning-breakout"><h3>🚀 突破 <small>'+bo.length+' 檔</small></h3><p class="wb-turning-note">法人已轉向，且價格同步站上近 60 日新高；已從下方狀態組移入</p>'+bv+(bm?'<details class="wb-turning-more"><summary>其餘 '+(bo.length-3)+' 檔</summary>'+bm+'</details>':'')+'</section>';}else{boHtml='<section class="wb-turning-group wb-turning-breakout"><h3>🚀 突破 <small>0 檔</small></h3><p class="wb-turning-note">今日沒有同時符合的標的。兩個條件要同時發生本來就不常見，空白是正常的。</p></section>';}var groups=[['confirmed','已確認','wb-turning-confirmed'],['observing','觀察中','wb-turning-observing'],['invalid','失敗','wb-turning-invalid']];var html=boHtml+groups.map(function(g){var list=state.rows.filter(function(r){return r.source==='轉折'&&!boCodes[r.code]&&String((r.detail||{}).state||'observing')===g[0];}).slice().sort(function(a,b){return Number(b.turning_score||0)-Number(a.turning_score||0)||Math.abs(Number(b.institutional_lots||0))-Math.abs(Number(a.institutional_lots||0));});if(!list.length)return '';var visible=list.slice(0,3).map(renderTurningRow).join('');var more=list.slice(3).map(renderTurningRow).join('');return '<section class="wb-turning-group '+g[2]+'"><h3>'+g[1]+' <small>'+list.length+' 檔</small></h3>'+visible+(more?'<details class="wb-turning-more"><summary>其餘 '+(list.length-3)+' 檔</summary>'+more+'</details>':'')+'</section>';}).join('');rowsEl.innerHTML=state.rows.some(function(r){return r.source==='轉折';})?html:'<div class="wb-empty">目前沒有已保存的轉折資料。</div>';count.textContent='突破組置頂；其餘依已確認、觀察中、失敗分組；買轉賣與賣轉買以不同方向顏色標示；每組先顯示 3 檔';}   function renderChipsGrouped(list){var groups=['投信認養','外資認養','外資投信同買','投信調節','外資投信同賣'];function section(label,xs,extraClass){if(!xs.length)return '';var visible=xs.slice(0,3).map(renderChipRow).join(''),more=xs.slice(3).map(renderChipRow).join('');return '<section class="wb-chip-group '+(extraClass||'')+'"><h3>'+esc(label)+' <small>'+xs.length+' 檔</small></h3>'+visible+(more?'<details class="wb-turning-more"><summary>其餘 '+(xs.length-3)+' 檔</summary>'+more+'</details>':'')+'</section>';}var shifts=list.filter(function(r){return groups.indexOf(r.signal)<0;});var html=section('法人籌碼突變',shifts,'wb-chip-shifts');html+=groups.map(function(label){return section(label,list.filter(function(r){return r.signal===label;}));}).join('');rowsEl.innerHTML=html||'<div class="wb-empty">目前沒有符合舊版近十日籌碼規則的資料。</div>';bindChipCharts();count.textContent='近十日籌碼：法人籌碼突變置頂；其後依投信認養、外資認養、同買、投信調節、同賣分組，每組先顯示 3 檔';}   function renderEtfGrouped(list){var periods=[['short','短期'],['long','長期']],categories=['主動式','高股息','市值型','主題型'];var html=periods.map(function(p){var periodRows=list.filter(function(r){return (r.detail||{}).period_key===p[0];});if(!periodRows.length)return '';var label=(periodRows[0].detail||{}).period_label||p[1]+'價格報酬';var blocks=categories.map(function(category){var xs=periodRows.filter(function(r){return r.industry===category;});if(!xs.length)return '';var visible=xs.slice(0,3).map(renderEtfRow).join(''),more=xs.slice(3).map(renderEtfRow).join('');return '<section class="wb-etf-category"><h4>'+esc(category)+' <small>'+xs.length+' 檔</small></h4>'+visible+(more?'<details class="wb-result-more"><summary>其餘 '+(xs.length-3)+' 檔</summary>'+more+'</details>':'')+'</section>';}).join('');return '<section class="wb-etf-period"><h3><strong>'+esc(p[1])+'排名</strong><small>'+esc(label)+'</small></h3>'+blocks+'</section>';}).join('');rowsEl.innerHTML=html||'<div class="wb-empty">目前沒有已保存的 ETF 短期／長期排名資料。</div>';count.textContent='ETF 依舊版短期／長期及四種類別分組；每類先顯示 3 檔';}   function reviewCacheKey(){return 'stockbot_workbench_review_v4';}function restoreReviewCache(){if(state.review)return;try{var saved=JSON.parse(sessionStorage.getItem(reviewCacheKey())||'null');if(saved&&saved.at&&Date.now()-saved.at<300000&&saved.data&&Array.isArray(saved.data.modes)&&!saved.data.statistics_building)state.review=saved.data;}catch(e){}}function scheduleReviewRead(){
+  function renderHoldingRow(r){var d=r.detail||{},shares=Number(d.position_shares||0),score=r.score!=null?Number(r.score):null,scoreText=score==null?'未評分':'綜合 '+score.toFixed(0)+' 分',scoreClass=score==null?'wb-flat':'wb-score',weight=r.weight!=null?Number(r.weight):null,wd=r.weight_delta!=null?Number(r.weight_delta):null,wdText=wd==null?'':(wd>0?'↑ '+wd.toFixed(2)+'%':wd<0?'↓ '+Math.abs(wd).toFixed(2)+'%':'→ 0.00%'),wdClass=wd==null?'wb-flat':wd>0?'wb-up':wd<0?'wb-down':'wb-flat',price=r.price!=null?money(r.price):'—',today=r.change_pct!=null?pct(r.change_pct):'—';return '<button type="button" class="wb-row wb-holding-row" data-code="'+esc(r.code)+'" data-source="'+esc(r.source)+'"><span class="wb-row-main"><span class="wb-tag 持股">持股</span><b class="wb-name">'+esc(r.code)+'　'+esc(r.name)+'</b><small class="wb-industry">個人庫存</small><small class="wb-fact-line">持有 '+shares.toLocaleString('zh-TW')+' 股　今日 '+esc(today)+'</small></span><span class="wb-holding-weight"><b>'+(weight==null?'—':weight.toFixed(1)+'%')+'</b><small>目前權重</small><em class="'+wdClass+'">'+esc(wdText)+'</em></span><span class="wb-holding-price"><b>'+esc(price)+'</b><small>'+esc(scoreText)+'</small></span><span>›</span></button>';}function wbxLots(v){var n=Number(v);if(v==null||!isFinite(n))return '—';var a=Math.abs(Math.round(n)).toLocaleString('zh-TW');return n>0?'+'+a:n<0?'−'+a:'0';}
+  function wbxTone(v){var n=Number(v);return n>0?'wbx-up':n<0?'wbx-down':'wbx-flat';}
+  function wbxChg(v){var n=Number(v);if(v==null||!isFinite(n))return '';return '<small class="'+wbxTone(n)+'">'+(n>0?'▲':n<0?'▼':'')+Math.abs(n).toFixed(2)+'%</small>';}
+  function wbxMd(t){var m=String(t||'').match(/(\d{4})[-\/]?(\d{2})[-\/]?(\d{2})/);return m?Number(m[2])+'/'+Number(m[3]):(t?String(t):'');}
+  function wbxMatch(r){var q=String(state.query||'').trim().toLowerCase();return !q||[r.code,r.name,r.industry].join(' ').toLowerCase().indexOf(q)>-1;}
+  function wbxBind(){
+    if(rowsEl.dataset.wbxBound)return;
+    rowsEl.dataset.wbxBound='1';
+    rowsEl.addEventListener('click',function(e){
+      var act=e.target.closest&&e.target.closest('[data-wbx]');
+      if(act){
+        e.preventDefault();
+        var k=act.getAttribute('data-wbx'),v=act.getAttribute('data-v');
+        if(k==='turn-state')state.wbxTurnState=v;
+        else if(k==='chip-group')state.wbxChipGroup=v;
+        else if(k==='more')state['wbxMore'+v]=true;
+        render();
+        return;
+      }
+      var card=e.target.closest&&e.target.closest('.wbx-card');
+      if(!card)return;
+      var row=card.dataset.rowKey?state.rows.find(function(x){return x.row_key===card.dataset.rowKey;}):state.rows.find(function(x){return String(x.code)===card.dataset.code&&x.source===card.dataset.source;});
+      if(row){e.preventDefault();showDetail(row);}
+    });
+  }
+  function wbxTurnRow(r,maxAbs){
+    var d=r.detail||{},total=Number(r.institutional_lots)||0,state=d.state||'observing',score=Math.max(0,Math.min(5,Math.round(Number(r.turning_score)||0)));
+    var facts=[],reasons=Array.isArray(d.reasons)?d.reasons:[];
+    if(String(d.breakout||'').indexOf('突破')===0)facts.push('價格創新高');
+    reasons.forEach(function(t){
+      t=String(t||'');
+      if(t.indexOf('收盤')===0&&t.indexOf('站回')>0)facts.push('站回月線');
+      else if(t.indexOf('收盤')===0&&t.indexOf('跌破20日均線')>0)facts.push('跌破月線');
+      else if(t.indexOf('連續上漲')===0)facts.push(t.replace('連續上漲 ','連漲 '));
+      else if(t.indexOf('連續下跌')===0)facts.push(t.replace('連續下跌 ','連跌 '));
+      else if(t.indexOf('成交量約為')===0){var m=t.match(/([0-9.]+) 倍/);if(m&&Number(m[1])>=1.3)facts.push('量 '+m[1]+'×');}
+    });
+    var tag=state==='invalid'?((d.invalid_reasons&&d.invalid_reasons[0])||d.state_reason||'已失效'):(facts.slice(0,3).join(' · ')||String(d.flow||''));
+    var w=Math.max(6,Math.round(Math.sqrt(Math.abs(total)/(maxAbs||1))*100));
+    var ring=state==='invalid'?'<span class="wbx-ring wbx-ring-off"><i>失效</i></span>':'<span class="wbx-ring" style="--p:'+(score*20)+'"><i>'+score+'</i></span>';
+    return '<button type="button" class="wbx-card wbx-row wbx-'+state+'" data-code="'+esc(r.code)+'" data-source="轉折" data-row-key="'+esc(r.row_key||'')+'">'
+      +ring
+      +'<span class="wbx-main"><span class="wbx-nm"><b>'+esc(r.name)+'</b><small>'+esc(r.code)+'</small></span><span class="wbx-tg">'+esc(tag)+'</span></span>'
+      +'<span class="wbx-flowb"><em class="'+wbxTone(total)+'">'+wbxLots(total)+' 張</em><span class="wbx-bar"><i class="'+(total>0?'wbx-bar-up':'wbx-bar-down')+'" style="width:'+w+'%"></i></span></span>'
+      +'<span class="wbx-px"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span>'
+      +'</button>';
+  }
+  function renderTurningGrouped(){
+    wbxBind();
+    var all=state.rows.filter(function(r){return r.source==='轉折';});
+    var meta=state.sources['轉折']||{};
+    if(!all.length){
+      rowsEl.innerHTML='<div class="wbx-empty"><b>目前沒有轉折資料</b><small>收盤後法人資料整理完成就會出現；剛收盤的話，過幾分鐘再重新整理。</small></div>';
+      count.textContent='';return;
+    }
+    var counts={confirmed:0,observing:0,invalid:0};
+    all.forEach(function(r){var k=(r.detail||{}).state||'observing';if(counts[k]!=null)counts[k]++;});
+    var st=state.wbxTurnState;
+    if(!st||!counts[st])st=counts.confirmed?'confirmed':counts.observing?'observing':'invalid';
+    var inSt=all.filter(function(r){return ((r.detail||{}).state||'observing')===st&&wbxMatch(r);});
+    var order=function(a,b){return Number(b.turning_score||0)-Number(a.turning_score||0)||Math.abs(Number(b.institutional_lots||0))-Math.abs(Number(a.institutional_lots||0));};
+    var ups=inSt.filter(function(r){return Number(r.institutional_lots)>0;}).sort(order);
+    var downs=inSt.filter(function(r){return Number(r.institutional_lots)<0;}).sort(order);
+    var maxAbs=1;inSt.forEach(function(r){maxAbs=Math.max(maxAbs,Math.abs(Number(r.institutional_lots)||0));});
+    var instDate=wbxMd(meta.date||(all[0].detail||{}).source_date);
+    var pDates={};all.forEach(function(r){var p=(r.detail||{}).price_date;if(p)pDates[p]=1;});
+    var pList=Object.keys(pDates).sort(),pTxt=pList.length?wbxMd(pList[pList.length-1]):'';
+    var oldPrice=pList.length&&instDate&&wbxMd(pList[0])!==instDate;
+    var stLabels={confirmed:'已確認',observing:'觀察中',invalid:'已失效'};
+    var stHelp={confirmed:'法人、價格、量能多項同時轉向。圓圈是符合幾項轉折條件（滿分 5）；長條是三大法人今天買賣超的大小。',observing:'已有部分改變，還沒到確認門檻。圓圈是符合幾項條件（滿分 5）。',invalid:'原本的轉折被目前價格走勢否定，僅供參考。'};
+    var tabs=['confirmed','observing','invalid'].map(function(k){return '<button type="button" data-wbx="turn-state" data-v="'+k+'" class="wbx-tab'+(k===st?' wbx-cur':'')+'">'+stLabels[k]+'<b>'+counts[k]+'</b></button>';}).join('');
+    var cap=state.wbxMoreTurn?9999:10;
+    function section(label,cls,xs){
+      if(!xs.length)return '';
+      var shown=xs.slice(0,cap);
+      return '<div class="wbx-sec"><b class="'+cls+'">'+label+'</b><span>'+xs.length+' 檔</span></div><div class="wbx-list">'+shown.map(function(r){return wbxTurnRow(r,maxAbs);}).join('')+'</div>';
+    }
+    var body=section('法人買超','wbx-up',ups)+section('法人賣超','wbx-down',downs);
+    if(!body)body='<div class="wbx-empty"><b>這一類目前沒有標的</b><small>換上面的分頁看看。</small></div>';
+    var rest=(ups.length>cap?ups.length-cap:0)+(downs.length>cap?downs.length-cap:0);
+    var more=(!state.wbxMoreTurn&&rest>0)?'<button type="button" class="wbx-more" data-wbx="more" data-v="Turn">顯示其餘 '+rest+' 檔</button>':'';
+    rowsEl.innerHTML='<section class="wbx-panel">'
+      +'<header class="wbx-hd"><h3>轉折觀察</h3><p>法人資料 <b>'+esc(instDate||'—')+'</b> · 收盤價 <b>'+esc(pTxt||'—')+'</b>'+(oldPrice?' <span class="wbx-warn">部分價格較舊</span>':'')+'<br>法人買賣方向和前 5 日平均不同，再對照價格與量能。</p></header>'
+      +'<div class="wbx-tabs">'+tabs+'</div>'
+      +'<p class="wbx-help">'+stHelp[st]+'</p>'
+      +body+more
+      +'</section>';
+    count.textContent='';
+  }
+  var WBX_CHIP_GROUPS=[
+    ['投信認養','投信買','國內基金近 10 日至少 6 天站在買方；長條越長金額越大。'],
+    ['外資認養','外資買','外資近 10 日持續買超（可能含指數或 ETF 被動調整）。'],
+    ['外資投信同買','同買','外資與投信同時站買方，方向一致。'],
+    ['突變','突變','最新一天的法人方向跟前 5 日平均不同，或突然放大。'],
+    ['投信調節','投信賣','投信近 10 日持續賣超，偏撤退訊號。'],
+    ['外資投信同賣','同賣','外資與投信同時站賣方，方向一致轉弱。']
+  ];
+  function wbxChipRow(r,group,i,maxAmt){
+    var d=r.detail||{},sell=group==='投信調節'||group==='外資投信同賣';
+    var nm='<span class="wbx-nm"><b>'+esc(r.name)+'</b><small>'+esc(r.code)+'</small></span>';
+    if(group==='突變'){
+      var ev=String(d.event_type||r.signal||'方向變化'),tone=wbxTone(r.institutional_lots);
+      var ratio=Number(d.magnitude_ratio),note=ratio>=20?'量遠高於前 5 日平均':ratio>=2.5?'量約前 5 日平均的 '+ratio.toFixed(1)+' 倍':'';
+      var inv='外資 '+wbxLots(d.foreign_lots)+' · 投信 '+wbxLots(d.trust_lots)+' · 自營 '+wbxLots(d.dealer_lots);
+      return '<button type="button" class="wbx-card wbx-crow wbx-shiftrow" data-code="'+esc(r.code)+'" data-source="籌碼">'
+        +'<span class="wbx-rk"><i class="'+tone+'"></i></span>'
+        +'<span class="wbx-main">'+nm+'<span class="wbx-tg">'+esc(inv)+'</span>'+(note?'<span class="wbx-tg">'+esc(note)+'</span>':'')+'</span>'
+        +'<span class="wbx-amt"><b class="'+tone+'">'+esc(ev)+'</b><small>今日合計 '+wbxLots(r.institutional_lots)+' 張</small></span>'
+        +'</button>';
+    }
+    var total=Number(d.total_days)||10,hit=Math.max(0,Math.min(total,Number(d.hit_days)||0)),sq='';
+    if(d.hit_days!=null){for(var k=0;k<total;k++)sq+='<s class="'+(k<hit?(sell?'dn':'up'):'')+'"></s>';}
+    var amt=d.amount_billion==null?null:Math.abs(Number(d.amount_billion));
+    var w=amt==null?0:Math.max(4,Math.round(amt/(maxAmt||1)*100));
+    var lotsTxt='';
+    if(group==='外資投信同買'||group==='外資投信同賣')lotsTxt='外資 '+wbxLots(d.foreign_lots)+' · 投信 '+wbxLots(d.trust_lots)+' 張';
+    else if(group==='投信認養'||group==='投信調節')lotsTxt='投信 '+wbxLots(d.trust_lots!=null?d.trust_lots:r.institutional_lots)+' 張';
+    else lotsTxt='外資 '+wbxLots(d.foreign_lots!=null?d.foreign_lots:r.institutional_lots)+' 張';
+    return '<button type="button" class="wbx-card wbx-crow" data-code="'+esc(r.code)+'" data-source="籌碼">'
+      +'<span class="wbx-rk'+(i<3?' top':'')+'">'+(i+1)+'</span>'
+      +'<span class="wbx-main">'+nm
+      +'<span class="wbx-cbar"><i class="'+(sell?'wbx-bar-down':'wbx-bar-up')+'" style="width:'+w+'%"></i></span>'
+      +'<span class="wbx-dots">'+sq+(d.hit_days!=null?'<em>'+hit+'/'+total+' 天</em>':'')+'</span>'
+      +'<span class="wbx-tg">'+esc(lotsTxt)+'</span></span>'
+      +'<span class="wbx-amt">'+(amt==null?'':'<b class="'+(sell?'wbx-down':'wbx-up')+'">'+amt.toFixed(amt>=100?0:1)+'<u> 億</u></b>')+'<small>近 10 日淨'+(sell?'賣':'買')+'</small></span>'
+      +'</button>';
+  }
+  function renderChipsGrouped(list){
+    wbxBind();
+    var labels=WBX_CHIP_GROUPS.map(function(g){return g[0];});
+    var by={};labels.forEach(function(k){by[k]=[];});
+    list.filter(wbxMatch).forEach(function(r){var k=labels.indexOf(r.signal)>=0&&r.signal!=='突變'?r.signal:'突變';by[k].push(r);});
+    var meta=state.sources['籌碼']||{};
+    var first=labels.filter(function(k){return by[k].length;})[0]||labels[0];
+    var g=state.wbxChipGroup;
+    if(!g||!by[g]||!by[g].length)g=first;
+    var amtOf=function(r){return Math.abs(Number((r.detail||{}).amount_billion||r.institutional_amount||0));};
+    var cur=by[g].slice().sort(function(a,b){return amtOf(b)-amtOf(a)||Math.abs(Number(b.institutional_lots||0))-Math.abs(Number(a.institutional_lots||0));});
+    var maxAmt=1;cur.forEach(function(r){maxAmt=Math.max(maxAmt,amtOf(r));});
+    var tabs=WBX_CHIP_GROUPS.map(function(x){var k=x[0];return '<button type="button" data-wbx="chip-group" data-v="'+esc(k)+'" class="wbx-sel'+(k===g?' on':'')+'">'+x[1]+'<b>'+by[k].length+'</b></button>';}).join('');
+    var help=WBX_CHIP_GROUPS.filter(function(x){return x[0]===g;})[0][2];
+    var shown=state.wbxMoreChip?cur:cur.slice(0,10);
+    var body=shown.map(function(r,i){return wbxChipRow(r,g,i,maxAmt);}).join('');
+    body=body?'<div class="wbx-list">'+body+'</div>':'<div class="wbx-empty"><b>這一類目前沒有標的</b><small>換上面的分類看看。</small></div>';
+    var more=(!state.wbxMoreChip&&cur.length>10)?'<button type="button" class="wbx-more" data-wbx="more" data-v="Chip">顯示其餘 '+(cur.length-10)+' 檔</button>':'';
+    rowsEl.innerHTML='<section class="wbx-panel">'
+      +'<header class="wbx-hd"><h3>籌碼</h3><p>法人資料 <b>'+esc(wbxMd(meta.date)||'—')+'</b> · 近 10 個交易日<br>誰在持續加碼、誰在撤退，依金額排行。</p></header>'
+      +'<div class="wbx-selrow">'+tabs+'</div>'
+      +'<p class="wbx-help">'+esc(help)+'</p>'
+      +body+more
+      +'</section>';
+    count.textContent='';
+  }
+  function renderEtfGrouped(list){var periods=[['short','短期'],['long','長期']],categories=['主動式','高股息','市值型','主題型'];var html=periods.map(function(p){var periodRows=list.filter(function(r){return (r.detail||{}).period_key===p[0];});if(!periodRows.length)return '';var label=(periodRows[0].detail||{}).period_label||p[1]+'價格報酬';var blocks=categories.map(function(category){var xs=periodRows.filter(function(r){return r.industry===category;});if(!xs.length)return '';var visible=xs.slice(0,3).map(renderEtfRow).join(''),more=xs.slice(3).map(renderEtfRow).join('');return '<section class="wb-etf-category"><h4>'+esc(category)+' <small>'+xs.length+' 檔</small></h4>'+visible+(more?'<details class="wb-result-more"><summary>其餘 '+(xs.length-3)+' 檔</summary>'+more+'</details>':'')+'</section>';}).join('');return '<section class="wb-etf-period"><h3><strong>'+esc(p[1])+'排名</strong><small>'+esc(label)+'</small></h3>'+blocks+'</section>';}).join('');rowsEl.innerHTML=html||'<div class="wb-empty">目前沒有已保存的 ETF 短期／長期排名資料。</div>';count.textContent='ETF 依舊版短期／長期及四種類別分組；每類先顯示 3 檔';}   function reviewCacheKey(){return 'stockbot_workbench_review_v4';}function restoreReviewCache(){if(state.review)return;try{var saved=JSON.parse(sessionStorage.getItem(reviewCacheKey())||'null');if(saved&&saved.at&&Date.now()-saved.at<300000&&saved.data&&Array.isArray(saved.data.modes)&&!saved.data.statistics_building)state.review=saved.data;}catch(e){}}function scheduleReviewRead(){
     if(state.reviewDisposed||!root.isConnected||state.source!=='成效'||document.hidden||state.reviewPollTimer)return;
     if((state.reviewPollCount||0)>=120){note.textContent='統計更新時間較長，可按重新整理再確認；上次結果保留。';return;}
     state.reviewPollCount=(state.reviewPollCount||0)+1;
@@ -54285,7 +54599,7 @@ def render_workbench_body(initial_tab=""):
     var controller=window.AbortController?new AbortController():null;state.reviewController=controller;
     var timeout=window.setTimeout(function(){if(controller)controller.abort();},15000);
     fetch(api('/web/api/workbench/review'),{credentials:'same-origin',signal:controller?controller.signal:undefined}).then(function(r){
-      if(r.status===401)throw new Error('AUTH');if(!r.ok)throw new Error('HTTP '+r.status);return r.json();
+      if(r.status===401)throw new Error('AUTH');if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return r.json();
     }).then(function(data){
       if(state.reviewDisposed||!root.isConnected)return;if(!data.ok)throw new Error('DATA');
       state.review=data;state.reviewLoading=false;
@@ -54305,7 +54619,7 @@ def render_workbench_body(initial_tab=""):
   function reviewMetric(label,value,kind,sub){var cls=value==null?'wb-flat':Number(value)>0?'wb-up':Number(value)<0?'wb-down':'wb-flat',text=value==null?'未提供':reviewPct(value);return '<span class="wb-review-metric"><small>'+esc(label)+'</small><b class="'+cls+'">'+esc(text)+'</b>'+(sub?'<em>'+esc(sub)+'</em>':'')+'</span>';}function renderReview(){
   count.textContent='成效依原始推薦價格逐檔對照同期大盤；成熟樣本才顯示報酬';
   restoreReviewCache();
-  note.textContent=state.review&&state.review.computed_at?'統計更新 '+String(state.review.computed_at).slice(0,19).replace('T',' ')+(state.review.statistics_building?' · 背景更新中':state.review.statistics_deferred?' · 更新暫緩':''):'正在建立成效統計';
+  note.textContent=state.review&&state.review.computed_at?'統計更新 '+String(state.review.computed_at).slice(0,19).replace('T',' ')+(state.review.statistics_building?' · 更新中':state.review.statistics_deferred?' · 更新暫緩':''):'正在建立成效統計';
   if(state.review&&(state.review.statistics_building||state.review.statistics_deferred))scheduleReviewRead();
   if(!state.review){
     rowsEl.innerHTML='<div class="wb-review-loading"><b>正在讀取已保存推薦紀錄</b><span>成熟樣本會逐檔列出個股報酬、同期大盤與超額報酬；近期未成熟推薦不推估。</span></div><div class="wb-skeleton"></div>';
@@ -54331,7 +54645,7 @@ def render_workbench_body(initial_tab=""):
       bestWorst='<div class="wb-review-extremes"><b>成熟樣本最佳／最差報酬</b><div>'+extreme('最佳報酬',best)+extreme('最差報酬',worst)+'</div></div>';
     }
     var rows=(m.horizons||[]).map(function(h){
-      var sampleMeta=esc(h.samples)+' 筆・勝率 '+esc(reviewPct(h.win_rate));
+      var sampleMeta=esc(h.samples)+' 筆・勝率 '+esc(reviewRate(h.win_rate));
       // 標示有多少筆用了還原權值。除權息當天股價機械性下跌，用未還原價
       // 會把配息記成虧損；Yahoo 沒提供 adjclose 時會退回未還原價，
       // 這個數字讓人看得出這批統計到底有沒有被除權息汙染。
@@ -54345,7 +54659,7 @@ def render_workbench_body(initial_tab=""):
       return '<section class="wb-review-horizon"><header><b>'+esc(h.period)+'</b><small>'+sampleMeta+'</small></header><div class="wb-review-metrics">'+reviewMetric('個股平均報酬',h.average_pct,'stock','中位 '+reviewPct(h.median_pct))+reviewMetric('同期大盤報酬',h.market_pct,'market',h.market_pct==null?'同期大盤資料未提供':'')+reviewMetric('超額報酬',h.excess_pct,'excess',h.excess_pct==null?'無同期大盤基準':'')+'</div>'+samples+'</section>';
     }).join('');
     var recent=(m.recent||[]).filter(function(p){return p.elapsed_days==null||p.elapsed_days<5;}).map(function(p){return '<li><b>'+esc(p.name)+' '+esc(p.code)+'</b><span>'+esc(p.date)+'・第 '+esc(p.rank==null?'—':p.rank)+' 名・'+(p.elapsed_days==null?'天期未確認':esc(p.elapsed_days)+' 日')+'</span></li>';}).join('');
-    var result=rows||(state.review.statistics_deferred?'<p>服務記憶體餘裕不足，完整統計暫緩；既有推薦保留在下方，稍後重新開啟可再確認。</p>':state.review.statistics_building?'<p>成熟樣本統計已排隊或正在更新；完成後會依原始公式逐檔列出個股、同期大盤與超額報酬。</p>':'<p>目前尚無走完期間的樣本；近期推薦仍會保留在下方。</p>');
+    var result=rows||(state.review.statistics_deferred?'<p>完整統計稍後更新；既有推薦保留在下方，晚點重新開啟即可。</p>':state.review.statistics_building?'<p>成熟樣本統計已排隊或正在更新；完成後會依原始公式逐檔列出個股、同期大盤與超額報酬。</p>':'<p>目前尚無走完期間的樣本；近期推薦仍會保留在下方。</p>');
     return '<section class="wb-review-card"><h3>'+esc(m.label)+'</h3><p>'+esc(m.note||'尚無資料')+'</p>'+bestWorst+result+(recent?'<div class="wb-review-recent"><b>未滿 5 日推薦</b><ul>'+recent+'</ul></div>':'')+'</section>';
   }).join('')+'</div>'
     // 因子分析放在成效卡片之後，收合、展開才載入。
@@ -54376,7 +54690,7 @@ function bindFactors(){
     var controller=window.AbortController?new AbortController():null;state.factorController=controller;
     var timeout=window.setTimeout(function(){if(controller)controller.abort();},15000);
     fetch(api('/web/api/pick-factors'),{credentials:'same-origin',cache:'no-store',signal:controller?controller.signal:undefined}).then(function(r){
-      if(!r.ok)throw new Error('HTTP '+r.status);
+      if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
       var status=r.headers.get('X-Factors-Status')||'fresh',available=r.headers.get('X-Factors-Available');var updated=r.headers.get('X-Factors-Updated-At')||'';
       return r.text().then(function(html){return {html:html,status:status,available:available,updated:updated};});
     }).then(function(result){
@@ -54406,7 +54720,7 @@ function bindFactors(){
     var xs=Array.isArray(state.scoreChanges)?state.scoreChanges.slice():[];
     if(!xs.length){
       scoreChangePanel.hidden=false;
-      scoreChangePanel.innerHTML='<div class="wb-score-change-head"><div><span>今日黑馬分數變化</span><b>0 檔</b></div><div class="wb-score-change-head-right"><small>目前尚未偵測到今天的第二次快照</small></div></div><div class="wb-score-change-empty"><b>今天目前沒有可比較的分數變化</b><small>第一次快照不會被當成變化；當今天再次產生快照且分數改變，這裡會自動列出。</small></div>';
+      scoreChangePanel.innerHTML='<div class="wb-score-change-head"><div><span>今日黑馬分數變化</span><b>0 檔</b></div><div class="wb-score-change-head-right"><small>目前尚未偵測到今天的第二次資料</small></div></div><div class="wb-score-change-empty"><b>今天目前沒有可比較的分數變化</b><small>第一次資料不會被當成變化；當今天再次產生資料且分數改變，這裡會自動列出。</small></div>';
       return;
     }
     function num(v){var n=Number(v);return isFinite(n)?n:null;}
@@ -54439,7 +54753,7 @@ function bindFactors(){
     if(sel)sel.onchange=function(){state.scoreChangeSort=sel.value;renderScoreChanges();};
     scoreChangePanel.querySelectorAll('[data-score-change-code]').forEach(function(btn){btn.onclick=function(){var code=btn.getAttribute('data-score-change-code');var row=state.rows.find(function(r){return r.source==='黑馬'&&String(r.code)===String(code);});if(row)showDetail(row);};});
   }
-  function render(){radarBanner.hidden=true;arrivalObserver?.disconnect();renderScoreChanges();renderAssetTabs();renderTabs();var lab=state.assetMode==='lab'||state.source==='策略研究';root.classList.toggle('wb-lab-active',lab);var tools=document.querySelector('.wb-tools'),fp=document.getElementById('wb-filter-panel'),ms=document.getElementById('wb-mobile-sort'),meta=document.querySelector('.wb-meta'),table=document.getElementById('wb-table'),labEl=document.getElementById('wb-strategy-lab'),sourceTabs=document.getElementById('wb-tabs'),intro=document.querySelector('.wb-intro');[tools,ms,meta,table,sourceTabs,intro].forEach(function(el){if(el)el.hidden=lab;});if(fp)fp.hidden=lab||!state.filterOpen;var filterButton=document.getElementById('wb-filter');if(filterButton)filterButton.setAttribute('aria-expanded',String(!!state.filterOpen));if(labEl)labEl.hidden=!lab;if(lab){state.source='策略研究';status.textContent='策略研究實驗室';loadStrategyLab(false);return;}document.querySelector('.wb-head').hidden=['成效','轉折','籌碼','ETF','我的排行'].indexOf(state.source)>=0;if(state.source==='成效'){renderReview();return;}if(state.source!=='黑馬'&&state.source!=='雷達'&&state.source!=='成效'&&state.source!=='我的排行'&&!state.loadedSources[state.source]){rowsEl.innerHTML='<div class="wb-empty">正在準備 '+esc(state.source)+'…</div>';return;}var list=filtered();if(state.source==='轉折'){renderTurningGrouped();return;}if(state.source==='籌碼'){renderChipsGrouped(list);return;}if(state.source==='ETF'){renderEtfGrouped(list);return;}document.querySelectorAll('.wb-head button').forEach(function(b){b.classList.toggle('on',b.dataset.sort===state.sort)});if(state.source==='我的排行'){var rank=state.personal&&state.personal.rank_summary||{};var rankHtml=['short','long'].map(function(k){var r=rank[k]||{},delta=r.delta==null?'尚無前次比較':(r.delta>0?'↑ '+r.delta:'↓ '+Math.abs(r.delta))+' 名';return '<div class="wb-rank-card"><small>'+esc(r.label||k)+'</small><b>'+(r.rank==null?'尚無名次':'第 '+esc(r.rank)+' 名')+'</b><span class="'+(r.direction==='up'?'wb-up':r.direction==='down'?'wb-down':'wb-flat')+'">'+esc(delta)+'</span><em>'+esc(r.snapshot_date||'尚無已保存排名')+'</em></div>';}).join('');count.textContent='只顯示你的已保存排行榜名次';rowsEl.innerHTML='<div class="wb-rank-grid">'+(rankHtml||'<div class="wb-rank-card">目前尚無已保存排名。</div>')+'</div>';return;}var sourceTotal=(state.source==='黑馬'||state.source==='雷達')?state.rows.filter(function(r){return r.source===state.source;}).length:list.length;var sourceMeta=state.sources[state.source]||{};if(state.source==='雷達'||state.source==='黑馬'){var stamp=sourceMeta.computed_at?new Date(String(sourceMeta.computed_at).replace(' ','T')).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'未標時間';note.textContent='籌碼 '+(sourceMeta.date||'未確認')+(state.source==='黑馬'?' · 行情 '+((sourceMeta.quote_date_min&&sourceMeta.quote_date_min!==sourceMeta.quote_date?sourceMeta.quote_date_min+'～':'')+(sourceMeta.quote_date||'未確認'))+(sourceMeta.unknown_quote_count?'（部分未確認）':''):'')+' · 更新 '+stamp+(sourceMeta.stale?(sourceMeta.building?' · 更新中':' · 更新暫緩'):'');}if((state.source==='黑馬'||state.source==='雷達')&&sourceMeta.building&&!sourceTotal){count.textContent='快照背景重建中';rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(state.source)+'快照正在重新整理</b><small>'+esc(sourceMeta.note||'目前沒有可用快照，系統正在背景掃描；完成後會自動載入。')+'</small></div>';return;}count.innerHTML='符合條件 <b>'+list.length+'</b> 檔'+(state.source==='雷達'&&sourceMeta.scan_limited?' · 深度檢查 '+esc(sourceMeta.deep_scanned)+' 檔候選，非全市場完整排行':'');if(state.source==='黑馬'||state.source==='雷達'){if(!list.length){var emptyMessage=sourceTotal?'目前的搜尋或篩選條件沒有符合資料。':(sourceMeta.no_candidates?'完整掃描已完成，但目前沒有符合雷達條件的標的。':'目前沒有可用的'+state.source+'結果。');var emptyNote=sourceTotal?'請清除搜尋文字或放寬篩選條件。':(sourceMeta.note||('資料日期：'+(sourceMeta.date||'未標日期')+'；可稍後重新整理。'));rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(emptyMessage)+'</b><small>'+esc(emptyNote)+'</small></div>';renderRadarArrivals();return;}var visible=list.slice(0,20).map(renderRichRow).join(''),more=list.slice(20).map(renderRichRow).join('');rowsEl.innerHTML=visible+(more?'<details class="wb-result-more"><summary>其餘 '+(list.length-20)+' 檔</summary>'+more+'</details>':'');renderRadarArrivals();return;}rowsEl.innerHTML=list.length?list.map(renderRichRow).join(''):'<div class="wb-skeleton" style="animation:none;background:#fff;color:#746d61;padding:18px">目前沒有符合條件的已保存資料。</div>';}   var detailMotionCleanups=[];
+  function render(){radarBanner.hidden=true;arrivalObserver?.disconnect();renderScoreChanges();renderAssetTabs();renderTabs();var lab=state.assetMode==='lab'||state.source==='策略研究';root.classList.toggle('wb-lab-active',lab);var tools=document.querySelector('.wb-tools'),fp=document.getElementById('wb-filter-panel'),ms=document.getElementById('wb-mobile-sort'),meta=document.querySelector('.wb-meta'),table=document.getElementById('wb-table'),labEl=document.getElementById('wb-strategy-lab'),sourceTabs=document.getElementById('wb-tabs'),intro=document.querySelector('.wb-intro');[tools,ms,meta,table,sourceTabs,intro].forEach(function(el){if(el)el.hidden=lab;});var wbxOwn=state.source==='轉折'||state.source==='籌碼';if(ms&&wbxOwn)ms.hidden=true;if(fp)fp.hidden=lab||wbxOwn||!state.filterOpen;var filterButton=document.getElementById('wb-filter');if(filterButton)filterButton.hidden=wbxOwn;if(filterButton)filterButton.setAttribute('aria-expanded',String(!!state.filterOpen));if(labEl)labEl.hidden=!lab;if(lab){state.source='策略研究';status.textContent='策略研究實驗室';loadStrategyLab(false);return;}document.querySelector('.wb-head').hidden=['成效','轉折','籌碼','ETF','我的排行'].indexOf(state.source)>=0;if(state.source==='成效'){renderReview();return;}if(state.source!=='黑馬'&&state.source!=='雷達'&&state.source!=='成效'&&state.source!=='我的排行'&&!state.loadedSources[state.source]){rowsEl.innerHTML='<div class="wb-empty">正在準備 '+esc(state.source)+'…</div>';return;}var list=filtered();if(state.source==='轉折'){renderTurningGrouped();return;}if(state.source==='籌碼'){renderChipsGrouped(list);return;}if(state.source==='ETF'){renderEtfGrouped(list);return;}document.querySelectorAll('.wb-head button').forEach(function(b){b.classList.toggle('on',b.dataset.sort===state.sort)});if(state.source==='我的排行'){var rank=state.personal&&state.personal.rank_summary||{};var rankHtml=['short','long'].map(function(k){var r=rank[k]||{},delta=r.delta==null?'尚無前次比較':(r.delta>0?'↑ '+r.delta:'↓ '+Math.abs(r.delta))+' 名';return '<div class="wb-rank-card"><small>'+esc(r.label||k)+'</small><b>'+(r.rank==null?'尚無名次':'第 '+esc(r.rank)+' 名')+'</b><span class="'+(r.direction==='up'?'wb-up':r.direction==='down'?'wb-down':'wb-flat')+'">'+esc(delta)+'</span><em>'+esc(r.snapshot_date||'尚無已保存排名')+'</em></div>';}).join('');count.textContent='只顯示你的已保存排行榜名次';rowsEl.innerHTML='<div class="wb-rank-grid">'+(rankHtml||'<div class="wb-rank-card">目前尚無已保存排名。</div>')+'</div>';return;}var sourceTotal=(state.source==='黑馬'||state.source==='雷達')?state.rows.filter(function(r){return r.source===state.source;}).length:list.length;var sourceMeta=state.sources[state.source]||{};if(state.source==='雷達'||state.source==='黑馬'){var stamp=sourceMeta.computed_at?new Date(String(sourceMeta.computed_at).replace(' ','T')).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'未標時間';note.textContent='籌碼 '+(sourceMeta.date||'未確認')+(state.source==='黑馬'?' · 行情 '+((sourceMeta.quote_date_min&&sourceMeta.quote_date_min!==sourceMeta.quote_date?sourceMeta.quote_date_min+'～':'')+(sourceMeta.quote_date||'未確認'))+(sourceMeta.unknown_quote_count?'（部分未確認）':''):'')+' · 更新 '+stamp+(sourceMeta.stale?(sourceMeta.building?' · 更新中':' · 更新暫緩'):'');}if((state.source==='黑馬'||state.source==='雷達')&&sourceMeta.building&&!sourceTotal){count.textContent='資料更新中';rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(state.source)+'資料正在重新整理</b><small>'+esc(sourceMeta.note||'目前沒有可用資料，系統正在背景掃描；完成後會自動載入。')+'</small></div>';return;}count.innerHTML='符合條件 <b>'+list.length+'</b> 檔'+(state.source==='雷達'&&sourceMeta.scan_limited?' · 深度檢查 '+esc(sourceMeta.deep_scanned)+' 檔候選，非全市場完整排行':'');if(state.source==='黑馬'||state.source==='雷達'){if(!list.length){var emptyMessage=sourceTotal?'目前的搜尋或篩選條件沒有符合資料。':(sourceMeta.no_candidates?'完整掃描已完成，但目前沒有符合雷達條件的標的。':'目前沒有可用的'+state.source+'結果。');var emptyNote=sourceTotal?'請清除搜尋文字或放寬篩選條件。':(sourceMeta.note||('資料日期：'+(sourceMeta.date||'未標日期')+'；可稍後重新整理。'));rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(emptyMessage)+'</b><small>'+esc(emptyNote)+'</small></div>';renderRadarArrivals();return;}var visible=list.slice(0,20).map(renderRichRow).join(''),more=list.slice(20).map(renderRichRow).join('');rowsEl.innerHTML=visible+(more?'<details class="wb-result-more"><summary>其餘 '+(list.length-20)+' 檔</summary>'+more+'</details>':'');renderRadarArrivals();return;}rowsEl.innerHTML=list.length?list.map(renderRichRow).join(''):'<div class="wb-skeleton" style="animation:none;background:#fff;color:#746d61;padding:18px">目前沒有符合條件的已保存資料。</div>';}   var detailMotionCleanups=[];
   function clearDetailMotion(){
     detailMotionCleanups.splice(0).forEach(function(stop){stop();});
   }
@@ -54577,7 +54891,7 @@ function bindFactors(){
         metric('本益成長比','peg'),metric('殖利率','yield','%')
       ]));
     }
-    fundamentals=fundamentals||empty(isEtf?'這份快照未保存 ETF 表現資料。':'這份快照未保存營收或估值。');
+    fundamentals=fundamentals||empty(isEtf?'這份資料未保存 ETF 表現資料。':'這份資料未保存營收或估值。');
 
     var chart=/^\d{4,6}$/.test(String(row.code||''))&&!isEtf
       ? '<div class="wb-analysis-institutional-chart" data-analysis-institutional></div>' : '';
@@ -54585,7 +54899,7 @@ function bindFactors(){
       section('籌碼明細',metrics([
         metric('法人金額','institutional_amount',isChips?' 億':'',2,true),
         ['方向變化',d.direction_change||d.event_type||d.flow],['法人共識',d.consensus],
-        metric('法人買超天數','buy_days',' 天',0),metric('籌碼快照價','snapshot_price')
+        metric('法人買超天數','buy_days',' 天',0),metric('籌碼資料價','snapshot_price')
       ]));
     chips=chips||empty('目前沒有法人買賣資料。');
 
@@ -54607,7 +54921,7 @@ function bindFactors(){
       metric('量能倍率','vol_ratio',' 倍'),
       filled(value('volume_shares'))?metric('成交量','volume_shares',' 股',0):metric('成交量','volume'),
       ...(!isChips?[metric('成交金額','turnover',' 億')]:[])
-    ]),filled(row.quote_date)?String(row.quote_date):'')||empty('這份快照未保存量價資料。');
+    ]),filled(row.quote_date)?String(row.quote_date):'')||empty('這份資料未保存量價資料。');
 
     var reasons=[d.signal,row.signal,d.state_reason,d.score_policy,d.plain_note,d.val_desc,d.mom_desc];
     if(Array.isArray(d.reasons))reasons.push(...d.reasons);
@@ -54616,12 +54930,12 @@ function bindFactors(){
     reasons=Array.from(new Set(reasons.filter(function(item){return filled(item)&&typeof item==='string';}))).slice(0,12);
     var reasonList=reasons.length?'<ul class="wb-analysis-reasons">'+reasons.map(function(reason){
       return '<li>'+esc(reason)+'</li>';
-    }).join('')+'</ul>':empty('這份快照未保存入選原因。');
+    }).join('')+'</ul>':empty('這份資料未保存入選原因。');
     var quality=d.data_quality||{};
     var coverage=numeric(quality.valid)!==null&&numeric(quality.total)>0
       ? quality.valid+' / '+quality.total+' 項' : null;
     var sourceInfo=metrics([
-      ['快照日期',d.source_date],['分數組成',d.score_breakdown],['資料完整度',coverage],
+      ['資料日期',d.source_date],['分數組成',d.score_breakdown],['資料完整度',coverage],
       ['缺少資料',Array.isArray(quality.missing)?quality.missing.join('、'):null]
     ]);
     var evidence=section('入選依據',reasonList)+validationHtml+
@@ -54705,7 +55019,7 @@ function bindFactors(){
     if(window.requestAnimationFrame){
       window.requestAnimationFrame(function(){dr.scrollTop=0;host.scrollTop=0;});
     }
-    host.innerHTML='<div class="wb-d-container"><div class="wb-d-loading"><div class="wb-d-loading-dot"></div><b>正在整理詳細資料…</b><small>正在讀取已保存快照</small></div></div>';
+    host.innerHTML='<div class="wb-d-container"><div class="wb-d-loading"><div class="wb-d-loading-dot"></div><b>正在整理詳細資料…</b><small>正在讀取已保存資料</small></div></div>';
     try{
       row=row||{};var d=(row.detail&&typeof row.detail==='object')?row.detail:{};
       function txt(v){if(v==null||v==='')return '—';if(typeof v==='object'){try{return JSON.stringify(v)}catch(e){return String(v)}}return String(v)}
@@ -54731,16 +55045,16 @@ function bindFactors(){
         if(scoreChange){
           var of=scoreChange.old_factors||{},nf=scoreChange.new_factors||{},items=[];
           [['營收','rev',20],['估值','val',25],['產業動能','mom',30],['連續性','streak_score',5],['籌碼／技術','chip',20]].forEach(function(x){var ov=num(of[x[1]]),nv=num(nf[x[1]]);if(ov==null&&nv==null)return;var dd=(ov!=null&&nv!=null)?nv-ov:null;items.push('<div class="wb-d-change-row"><span>'+esc(x[0])+'</span><b>'+esc(ov==null?'—':ov.toFixed(0))+'</b><i>→</i><b>'+esc(nv==null?'—':nv.toFixed(0))+'</b><em class="'+(dd>0?'up':dd<0?'down':'flat')+'">'+(dd==null?'—':(dd>0?'+':'')+dd.toFixed(0))+'</em></div>')});
-          changeHtml=section('今日分數變化','上次快照 → 最新快照','<div class="wb-d-change-summary"><b>'+esc(oldScore==null?'—':oldScore.toFixed(0))+' → '+esc(newScore==null?'—':newScore.toFixed(0))+' 分</b><span class="'+(delta>0?'wb-up':delta<0?'wb-down':'wb-flat')+'">'+esc(delta==null?'—':(delta>0?'+':'')+delta.toFixed(0)+' 分')+'</span></div>'+(items.length?'<div class="wb-d-change-list">'+items.join('')+'</div>':'<p class="wb-d-note">總分有變化，但五項分項沒有可辨識差異。</p>')+'<small class="wb-d-change-time">紀錄時間：'+escv(scoreChange.changed_at||'今日')+'</small>','wb-d-score-change');
+          changeHtml=section('今日分數變化','上次資料 → 最新資料','<div class="wb-d-change-summary"><b>'+esc(oldScore==null?'—':oldScore.toFixed(0))+' → '+esc(newScore==null?'—':newScore.toFixed(0))+' 分</b><span class="'+(delta>0?'wb-up':delta<0?'wb-down':'wb-flat')+'">'+esc(delta==null?'—':(delta>0?'+':'')+delta.toFixed(0)+' 分')+'</span></div>'+(items.length?'<div class="wb-d-change-list">'+items.join('')+'</div>':'<p class="wb-d-note">總分有變化，但五項分項沒有可辨識差異。</p>')+'<small class="wb-d-change-time">紀錄時間：'+escv(scoreChange.changed_at||'今日')+'</small>','wb-d-score-change');
         }else{
-          changeHtml=section('今日分數變化','目前沒有第二次可比較快照','<div class="wb-d-empty-mini">今天目前沒有偵測到這檔黑馬的分數變化。第一次快照不會被當成變化。</div>','wb-d-score-change wb-d-score-change-none');
+          changeHtml=section('今日分數變化','目前沒有第二次可比較資料','<div class="wb-d-empty-mini">今天目前沒有偵測到這檔黑馬的分數變化。第一次資料不會被當成變化。</div>','wb-d-score-change wb-d-score-change-none');
         }
       }
 
       /* 3. Factor chart */
       var factors=[],factorBars='';
       [['營收','score_rev','rev',20],['估值','score_val','val',25],['產業動能','score_mom','mom',30],['連續性','score_streak','streak_score',5],['籌碼／技術','score_chip','chip',20]].forEach(function(x){var v=num(d[x[1]]!=null?d[x[1]]:row[x[2]]);if(v==null)return;factors.push({name:x[0],v:v,max:x[3]});var w=Math.max(0,Math.min(100,v/x[3]*100));factorBars+='<div class="wb-d-factor"><div><span>'+esc(x[0])+'</span><b>'+v.toFixed(0)+' / '+x[3]+'</b></div><div class="wb-d-factor-track"><i style="width:'+w.toFixed(1)+'%"></i></div></div>';});
-      var factorHtml=factors.length?section('五大因子評分','快照分數',factorBars,'wb-d-factor-section'):'';
+      var factorHtml=factors.length?section('五大因子評分','資料分數',factorBars,'wb-d-factor-section'):'';
 
       /* 4. Score vs price / validation */
       var validationMode=src==='黑馬'?'blackhorse':src==='雷達'?'radar':src==='轉折'?'turning':'';
@@ -54771,7 +55085,7 @@ function bindFactors(){
       var body=box.querySelector('.wb-score-validation-body');
       body.innerHTML='<div class="wb-sv-loading">正在計算歷史推薦的 5／10／20 個交易日報酬…</div>';
       var url=api('/web/api/score-validation?mode='+encodeURIComponent(mode)+(row&&row.code?'&code='+encodeURIComponent(row.code):''));
-      fetch(url,{credentials:'same-origin'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(function(data){
+      fetch(url,{credentials:'same-origin'}).then(function(r){if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return r.json();}).then(function(data){
         if(data.error)throw new Error(data.error);
         var m=data.mature||{};
         function f(v){if(v==null||isNaN(Number(v)))return '—';var n=Number(v);return (n>0?'+':'')+n.toFixed(1)+'%';}
@@ -54836,7 +55150,7 @@ function bindFactors(){
       var body=box.querySelector('.wb-chip-dist-body');
       body.textContent='計算中…';
       fetch(api('/web/api/chip-bins?code='+encodeURIComponent(row.code)),{credentials:'same-origin'})
-        .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
+        .then(function(r){if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return r.text();})
         .then(function(html){body.innerHTML=html;})
         .catch(function(e){box.dataset.loaded='';body.textContent='籌碼分布載入失敗：'+(e&&e.message?e.message:e);});
     });
@@ -54859,7 +55173,7 @@ function bindFactors(){
       }).catch(function(err){console.warn('[台股 BOT] '+source+'排名自動更新失敗',err);});
     },120000);
   }
-  function updateQuotes(){if(!state.marketOpen||document.hidden||state.quoteLoading)return;var epoch=state.viewEpoch||0;var codes=filtered().slice(0,30).map(function(r){return r.code}).join(',');if(!codes)return;state.quoteLoading=true;fetch(api('/web/api/workbench/quotes?codes='+encodeURIComponent(codes)),{credentials:'same-origin'}).then(function(r){if(r.status===401)throw new Error('AUTH');if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).then(function(data){(data.updates||[]).forEach(function(q){state.rows.forEach(function(r){if(r.code===q.code&&q.price!=null){r.price=q.price;r.change_pct=q.change_pct;r.metric_label='當日漲跌';}});});state.quoteUpdatedAt=data.fetched_at||'';if(data.note)note.textContent=data.note+(state.quoteUpdatedAt?' 最後取得 '+state.quoteUpdatedAt+'。':'');status.textContent=state.quoteUpdatedAt?'盤中行情已更新 '+state.quoteUpdatedAt:'盤中行情局部更新中';if(epoch===(state.viewEpoch||0)&&!state.detailOpen&&!state.closingDrawer)render();}).catch(function(e){if(e.message==='AUTH')location.reload();}).finally(function(){state.quoteLoading=false;});}
+  function updateQuotes(){if(!state.marketOpen||document.hidden||state.quoteLoading)return;var epoch=state.viewEpoch||0;var codes=filtered().slice(0,30).map(function(r){return r.code}).join(',');if(!codes)return;state.quoteLoading=true;fetch(api('/web/api/workbench/quotes?codes='+encodeURIComponent(codes)),{credentials:'same-origin'}).then(function(r){if(r.status===401)throw new Error('AUTH');if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return r.json()}).then(function(data){(data.updates||[]).forEach(function(q){state.rows.forEach(function(r){if(r.code===q.code&&q.price!=null){r.price=q.price;r.change_pct=q.change_pct;r.metric_label='當日漲跌';}});});state.quoteUpdatedAt=data.fetched_at||'';if(data.note)note.textContent=data.note+(state.quoteUpdatedAt?' 最後取得 '+state.quoteUpdatedAt+'。':'');status.textContent=state.quoteUpdatedAt?'盤中行情已更新 '+state.quoteUpdatedAt:'盤中行情局部更新中';if(epoch===(state.viewEpoch||0)&&!state.detailOpen&&!state.closingDrawer)render();}).catch(function(e){if(e.message==='AUTH')location.reload();}).finally(function(){state.quoteLoading=false;});}
   document.addEventListener('visibilitychange',function(){
     if(document.hidden||!state.marketOpen)return;
     updateQuotes();
@@ -54870,7 +55184,7 @@ function bindFactors(){
       }).catch(function(err){console.warn('[台股 BOT] 回到前景時重新讀取排名失敗',err);});
     }
   });
-  // 選股台採「一次並行載入」：黑馬先顯示，但其他快照同時在背景載入，
+  // 選股台採「一次並行載入」：黑馬先顯示，但其他資料同時在背景載入，
   // 不採用「點哪頁才載哪頁」，避免使用者切頁時才開始等待。
   state.viewEpoch = state.viewEpoch || 0;
   state.detailOpen = !!state.detailOpen;
@@ -54879,7 +55193,7 @@ function bindFactors(){
   state.snapshotRetryCounts = state.snapshotRetryCounts || {};
   var workbenchSources = ['黑馬','雷達','轉折','籌碼'];
 
-  // 選股台限制背景預載併發：目前可見來源優先，其他快照一次載一個，
+  // 選股台限制背景預載併發：目前可見來源優先，其他資料一次載一個，
   // 避免 5 個來源加成效 API 同時打到只有 4 個 Gunicorn threads 的服務而互相排隊。
   function preloadWorkbenchSourcesSequential(sourceList){
     var queue=(sourceList||[]).slice();
@@ -54981,13 +55295,13 @@ function bindFactors(){
 
   function fetchWorkbenchSource(source, forceRefresh){
     if(!source || source==='成效' || source==='我的排行') return Promise.resolve(null);
-    // forceRefresh 只重新讀取後端已保存快照，不觸發全市場重掃；避免分頁永遠沿用初次進入時的舊資料。
+    // forceRefresh 只重新讀取後端已保存資料，不觸發全市場重掃；避免分頁永遠沿用初次進入時的舊資料。
     if(state.loadingSources[source]) return state.loadingSources[source];
     if(state.loadedSources[source]&&!forceRefresh) return Promise.resolve({source:source,loaded:true});
     var hasPrevious=state.loadedSources[source]&&state.rows.some(function(row){return row.source===source;});
 
-    // 選股台入口不能因為單一快照 API 卡住而永遠停在「正在載入」。
-    // Render／資料庫偶發延遲時，12 秒後放棄該來源，讓頁面仍可進入並顯示其他快照。
+    // 選股台入口不能因為單一資料 API 卡住而永遠停在「正在載入」。
+    // Render／資料庫偶發延遲時，12 秒後放棄該來源，讓頁面仍可進入並顯示其他資料。
     var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     var timeoutId = null;
     if(controller) timeoutId = window.setTimeout(function(){try{controller.abort();}catch(e){}},12000);
@@ -55005,10 +55319,10 @@ function bindFactors(){
         return r.text().then(function(raw){
           var data=null;
           try{data=raw?JSON.parse(raw):{};}catch(parseErr){
-            if(!r.ok)throw new Error('HTTP '+r.status+'（回傳非 JSON；可能是登入跳轉或伺服器錯誤頁）');
+            if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理')+'（回傳非 JSON；可能是登入跳轉或伺服器錯誤頁）');
             throw new Error('回傳資料不是有效 JSON');
           }
-          if(!r.ok)throw new Error('HTTP '+r.status+(data&&data.error?'：'+data.error:''));
+          if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理')+(data&&data.error?'：'+data.error:''));
           return data;
         });
       })
@@ -55022,9 +55336,9 @@ function bindFactors(){
           (building||(data.meta&&(data.meta.available===false||data.meta.deferred)));
         if(!keepPrevious)state.rows=state.rows.filter(function(r){return r.source!==source;}).concat(returnedRows);
         if(source==='黑馬') state.scoreChanges=Array.isArray(data.score_changes)?data.score_changes:state.scoreChanges;
-        if(source==='持股') note.textContent='持股已載入：優先使用最近已保存的自選股評分快照。';
+        if(source==='持股') note.textContent='持股已載入：優先使用最近已保存的自選股評分資料。';
         var previous=state.sources[source]||{};
-        state.sources[source]=keepPrevious?Object.assign({},previous,{stale:true,building:building,note:'保留上次快照，等候新資料'}):
+        state.sources[source]=keepPrevious?Object.assign({},previous,{stale:true,building:building,note:'保留上次資料，等候新資料'}):
           Object.assign({},previous,{stale:false,building:false,error:null},data.meta||{available:true});
         if(data.meta && typeof data.meta.market_open === 'boolean' &&
            (source==='黑馬'||source==='雷達')){
@@ -55043,12 +55357,12 @@ function bindFactors(){
         delete state.loadingSources[source];
         if(source===state.source){
           status.removeAttribute('data-loading-source');
-          status.textContent=source+(building?'背景掃描排程中':data.meta&&data.meta.stale?'舊快照待更新':data.meta&&data.meta.available===false?'暫緩':'已載入');
+          status.textContent=source+(building?'資料更新中':data.meta&&data.meta.stale?'舊資料待更新':data.meta&&data.meta.available===false?'暫緩':'已載入');
         }
         var sourceElapsed=Math.max(0,(performance.now()-sourceStartedAt)/1000);
-        console.info('[台股 BOT] 選股快照 '+source+' API 耗時 '+sourceElapsed.toFixed(2)+' 秒'+(building?'（背景重建中）':''));
+        console.info('[台股 BOT] 選股資料 '+source+' API 耗時 '+sourceElapsed.toFixed(2)+' 秒'+(building?'（更新中）':''));
         if(source===state.source){
-          finishWorkbenchLoad(building?'背景排程中':data.meta&&data.meta.available===false?'暫緩':'完成');
+          finishWorkbenchLoad(building?'資料更新中':data.meta&&data.meta.available===false?'暫緩':'完成');
         }
         renderTabs();
         if(state.source===source && sourceViewEpoch===(state.viewEpoch||0) && !state.detailOpen && !state.closingDrawer) {
@@ -55063,7 +55377,7 @@ function bindFactors(){
             },8000);
           }else{
             state.sources[source].building=false;
-            state.sources[source].note='背景重建仍未完成，可能是行情來源或資料庫暫時不穩定；切換分頁或重新整理可再試。';
+            state.sources[source].note='資料還在更新，稍後切換分頁或重新整理再看一次。';
             if(state.source===source&&!state.detailOpen&&!state.closingDrawer)render();
           }
         }
@@ -55072,15 +55386,15 @@ function bindFactors(){
       .catch(function(e){
         delete state.loadingSources[source];
         if(e&&e.message==='AUTH'){location.reload();return null;}
-        console.warn('工作台快照 '+source+' 載入失敗',e);
+        console.warn('工作台資料 '+source+' 載入失敗',e);
         var em=String(e&&e.name==='AbortError'?'逾時（12 秒）':(e&&e.message||e));
         var sourceElapsed=Math.max(0,(performance.now()-sourceStartedAt)/1000);
-        console.error('[台股 BOT] 選股快照 '+source+' 失敗，耗時 '+sourceElapsed.toFixed(2)+' 秒：'+em);
+        console.error('[台股 BOT] 選股資料 '+source+' 失敗，耗時 '+sourceElapsed.toFixed(2)+' 秒：'+em);
         state.sources[source]=Object.assign({},state.sources[source]||{},hasPrevious?
           {stale:true,error:em}:{available:false,error:em});
         if(source===state.source){
           status.removeAttribute('data-loading-source');
-          status.textContent=hasPrevious?source+' 暫時無法更新，保留上次快照':source+'載入失敗';
+          status.textContent=hasPrevious?source+' 暫時無法更新，保留上次資料':source+'載入失敗';
         }
         if(source===state.source)finishWorkbenchLoad('失敗');
         renderTabs();
@@ -55090,7 +55404,7 @@ function bindFactors(){
           state.snapshotRetryCounts[source]=retryCount+1;
           if(source===state.source){status.textContent=source+' 載入失敗，正在重試 '+(retryCount+1)+'/3…';rowsEl.innerHTML='<div class="wb-empty"><b>暫時無法取得資料</b><small>'+esc(em)+'；系統正在自動重試。</small></div>';}
           window.setTimeout(function(){if(root.isConnected&&!document.hidden&&state.source===source&&!state.loadedSources[source]&&!state.loadingSources[source])fetchWorkbenchSource(source);},2000*(retryCount+1));
-        }else if(source===state.source){status.textContent=source+' 快照載入失敗（'+sourceElapsed.toFixed(2)+' 秒）';rowsEl.innerHTML='<div class="wb-empty wb-load-error"><b>'+esc(source)+' 快照載入失敗</b><small>'+esc(em)+'；可按「重新整理」重試，其他分頁仍可使用。</small></div>';}
+        }else if(source===state.source){status.textContent=source+' 資料載入失敗（'+sourceElapsed.toFixed(2)+' 秒）';rowsEl.innerHTML='<div class="wb-empty wb-load-error"><b>'+esc(source)+' 資料載入失敗</b><small>'+esc(em)+'；可按「重新整理」重試，其他分頁仍可使用。</small></div>';}
         return null;
       });
     state.loadingSources[source]=promise;
@@ -55106,15 +55420,15 @@ function bindFactors(){
     render();
     if(state.loadedSources[source]&&!forceRefresh){
       status.removeAttribute('data-loading-source');
-      status.textContent=source+((state.sources[source]||{}).stale?' · 舊快照待更新':'已載入');
+      status.textContent=source+((state.sources[source]||{}).stale?' · 舊資料待更新':'已載入');
       return;
     }
     state.snapshotRetryCounts[source]=0;
-    status.textContent='正在載入 '+source+' 快照…';
+    status.textContent='正在載入 '+source+' 資料…';
     if(!state.loadedSources[source]){
       count.textContent='正在讀取 '+source;
       note.textContent='';
-      rowsEl.innerHTML='<div class="wb-empty" role="status">正在讀取已保存快照…</div>';
+      rowsEl.innerHTML='<div class="wb-empty" role="status">正在讀取已保存資料…</div>';
     }
     fetchWorkbenchSource(source, !!forceRefresh);
   }
@@ -55409,7 +55723,7 @@ def _workbench_holding_rows(uid):
     rows=[]
     for x in value_rows:
         position=x["position"];code=x["code"];score=x["score"];score_date=x["score_date"];shares=x["shares"];cost=x["cost"];saved_close=x["saved_close"];live_close=x["live_close"];live_pct=x["live_pct"]
-        rows.append({"source":"持股","code":code,"name":_workbench_display_name(position,code),"industry":"個人庫存","score":score,"price":live_close,"change_pct":live_pct,"metric_label":"今日漲跌","institutional_lots":None,"signal":f"持有 {int(shares or 0):,} 股","quality":"已有自選股評分快照" if score is not None else None,"analysis_available":score is not None,"weight":x["current_weight"],"weight_delta":x["weight_delta"],"detail":{"average_cost":cost,"position_shares":shares,"bought_on":str(position.get("bought_on") or ""),"analysis_available":score is not None,"analysis_note":(f"自選股評分快照：{score_date}" if score is not None else "此庫存尚未有已保存的自選股評分快照"),"source_date":score_date,"score":score,"chip":saved.get("chip"),"position":saved.get("position"),"revenue":saved.get("revenue"),"valuation":saved.get("valuation"),"category":saved.get("category"),"factor_revenue":saved.get("factor_revenue"),"factor_valuation":saved.get("factor_valuation"),"factor_momentum":saved.get("factor_momentum"),"factor_streak":saved.get("factor_streak"),"factor_chip_tech":saved.get("factor_chip_tech"),"factor_caps":saved.get("factor_caps"),"snapshot_price":saved_close,"support":saved.get("support"),"resistance":saved.get("resistance"),"asset_type":saved.get("asset_type"),"live_price":live_close,"live_change_pct":live_pct,"weight":x["current_weight"],"weight_delta":x["weight_delta"]}})
+        rows.append({"source":"持股","code":code,"name":_workbench_display_name(position,code),"industry":"個人庫存","score":score,"price":live_close,"change_pct":live_pct,"metric_label":"今日漲跌","institutional_lots":None,"signal":f"持有 {int(shares or 0):,} 股","quality":"已有自選股評分資料" if score is not None else None,"analysis_available":score is not None,"weight":x["current_weight"],"weight_delta":x["weight_delta"],"detail":{"average_cost":cost,"position_shares":shares,"bought_on":str(position.get("bought_on") or ""),"analysis_available":score is not None,"analysis_note":(f"自選股評分資料：{score_date}" if score is not None else "此庫存尚未有已保存的自選股評分資料"),"source_date":score_date,"score":score,"chip":saved.get("chip"),"position":saved.get("position"),"revenue":saved.get("revenue"),"valuation":saved.get("valuation"),"category":saved.get("category"),"factor_revenue":saved.get("factor_revenue"),"factor_valuation":saved.get("factor_valuation"),"factor_momentum":saved.get("factor_momentum"),"factor_streak":saved.get("factor_streak"),"factor_chip_tech":saved.get("factor_chip_tech"),"factor_caps":saved.get("factor_caps"),"snapshot_price":saved_close,"support":saved.get("support"),"resistance":saved.get("resistance"),"asset_type":saved.get("asset_type"),"live_price":live_close,"live_change_pct":live_pct,"weight":x["current_weight"],"weight_delta":x["weight_delta"]}})
     return rows,{"available":True,"date":max((r["detail"]["source_date"] for r in rows if r["detail"]["source_date"]),default="未標日期")}
 
 
@@ -55430,8 +55744,8 @@ def _build_workbench_core_payload(uid):
     sources = {
         "黑馬": {"available": False, "lazy": False},
         "雷達": {"available": False, "lazy": False},
-        "轉折": {"available": True, "lazy": True, "note": "點開分頁後才載入最近有效轉折快照。"},
-        "籌碼": {"available": True, "lazy": True, "note": "點開分頁後才載入最近有效籌碼快照。"},
+        "轉折": {"available": True, "lazy": True, "note": "點開分頁後才載入最近有效轉折資料。"},
+        "籌碼": {"available": True, "lazy": True, "note": "點開分頁後才載入最近有效籌碼資料。"},
         "ETF": {"available": True, "lazy": True, "note": "點開分頁後才載入最近有效 ETF 排名。"},
         "持股": {"available": True, "lazy": True, "note": "我的持股與已保存自選股評分；點開即可查看目前評分。"},
         "成效": {"available": True, "lazy": True, "note": "點開成效後才載入實驗資料。"},
@@ -55452,7 +55766,7 @@ def _build_workbench_core_payload(uid):
             print("⚠️ 工作台首屏黑馬快照不可用，背景重建%s" % ("已啟動" if started else "已在執行"))
     except Exception as exc:
         print(f"⚠️ 工作台黑馬快照讀取失敗：{exc}")
-        sources["黑馬"]["note"]="黑馬快照暫時無法載入，其他來源不受影響。"
+        sources["黑馬"]["note"]="黑馬資料暫時無法載入，其他來源不受影響。"
 
     try:
         radar = None
@@ -55472,7 +55786,7 @@ def _build_workbench_core_payload(uid):
                 sources["雷達"].update({"available": True,
                     "date": str(radar.get("source_date") or "未標日期"),
                     "computed_at": str(radar.get("computed_at") or ""),
-                    "intraday": False, "source": "最近已保存雷達快照"})
+                    "intraday": False, "source": "最近已保存雷達資料"})
         if radar:
             radar_rows = _workbench_screener_rows("radar", radar)
             rows.extend(radar_rows)
@@ -55487,7 +55801,7 @@ def _build_workbench_core_payload(uid):
             print("⚠️ 工作台首屏雷達快照不可用，背景重建%s" % ("已啟動" if started else "已在執行"))
     except Exception as exc:
         print(f"⚠️ 工作台雷達快照讀取失敗：{exc}")
-        sources["雷達"]["note"]="雷達快照暫時無法載入，其他來源不受影響。"
+        sources["雷達"]["note"]="雷達資料暫時無法載入，其他來源不受影響。"
 
     # 分數變化不再阻塞首屏；點開黑馬／成效時再讀取。
     server_time=taiwan_now().isoformat()
@@ -55503,7 +55817,7 @@ def _build_workbench_core_payload(uid):
            "score_changes":[],
            "market_open":bool(_is_taiwan_intraday_window()),
            "server_time":server_time,
-           "note":"首屏只讀已保存的黑馬／雷達快照；分數變化、成效、轉折、籌碼、ETF、持股與排行均延後載入。"}
+           "note":"首屏只讀已保存的黑馬／雷達資料；分數變化、成效、轉折、籌碼、ETF、持股與排行均延後載入。"}
     with _workbench_snapshot_cache_lock:
         _workbench_snapshot_cache[cache_key]={"at":time.time(),"value":value}
     return value
@@ -55539,7 +55853,7 @@ def _workbench_source_payload(uid, source):
             refresh_status = _screener_refresh_status(mode, started)
             return {"ok":True,"source":source,"rows":[],"score_changes":[],
                     "meta":{"available":False,**refresh_status,
-                            "date":"尚無可用快照",
+                            "date":"尚無可用資料",
                             "source":"背景重新掃描",
                             "intraday": bool(_is_taiwan_intraday_window()),
                             "market_open": bool(_is_taiwan_intraday_window()),
@@ -55573,14 +55887,16 @@ def _workbench_source_payload(uid, source):
                         "refresh_interval_seconds": 1800 if mode == "blackhorse" else 600,
                         "note": (refresh_status.get("note", "") if stale else "完整掃描已完成，但目前沒有通過雷達條件的標的。" if empty_radar else ""),
                         "date":str((snap or {}).get("source_date") or "未標日期"),
-                        "source":snap_source or "最近已保存快照"}}
+                        "source":snap_source or "最近已保存資料"}}
     if source=="持股":
         rows,meta=_workbench_holding_rows(uid);return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":meta}
     if source=="籌碼":
         result=build_chips_payload(allow_compute=False);rows=_workbench_chips_rows(result)
         return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str(result.get("data_date") or "未標日期"),"note":result.get("source")}}
     if source=="轉折":
-        turning,fresh,src=_get_turning_web_snapshot();rows=_workbench_turning_rows(turning) if turning else []
+        turning,fresh,src=_get_turning_web_snapshot()
+        if not fresh:_start_turning_background_refresh()
+        rows=_workbench_turning_rows(turning) if turning else []
         return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str((turning or {}).get("data_date") or "未標日期"),"source":src,"fresh":fresh}}
     if source=="ETF":
         payload,fresh,src=_load_etf_product_ranking_snapshot();rows=_workbench_etf_rows(payload) if payload else []
@@ -55896,7 +56212,7 @@ def _fetch_strategy_roe_from_twse(codes=None):
             period_label=ip[2]
         else:
             y,q=fallback_y,fallback_q
-            period_label=f"{y}Q{q}（最新快照推定）"
+            period_label=f"{y}Q{q}（最新資料推定）"
 
         annualize={1:4.0,2:2.0,3:4.0/3.0,4:1.0}.get(int(q),1.0)
         roe=net*annualize/eq*100.0
@@ -56039,7 +56355,7 @@ def _build_strategy_lab_payload():
     for _c,_v in prior_roe_by_code.items():
         if _c in by_code and by_code[_c].get("roe") in (None, "", "找不到"):
             by_code[_c]["roe"]=_v
-            by_code[_c]["roe_source"]="既有研究快照回填"
+            by_code[_c]["roe_source"]="既有研究資料回填"
 
     # ROE 只在研究室預熱時抓一次，之後跟整份研究結果一起快取；不在使用者切換策略時重抓。
     twse_roe={}
@@ -56245,7 +56561,7 @@ def _build_strategy_lab_payload():
     chip_items.sort(key=lambda x:x[1],reverse=True)
     chip_recs=[]
     for i,(c,v,lots) in enumerate(chip_items[:25],1):
-        r=by_code[c]; chip_recs.append(make_rec(c,r.get("name"),r.get("industry"),v,"法人／成交強度",["法人淨買超" if lots>0 else "法人淨賣超"],f"法人淨額 {lots:+,} 張，約占當日成交量 {v:+.2f}%",extra={"rank":i,"net_lots":lots,"detail_metrics":[("今日法人淨買超",f"{lots:+,} 張"),("占當日成交量",f"{v:+.2f}%"),("估算名目金額",f"約 {abs(float(lots))*float((spark.get(c) or {}).get("close") or 0)*1000/1e8:.2f} 億元" if (spark.get(c) or {}).get("close") else "待確認"),("計算方式","股價 × 淨買超張數 × 1,000；不代表實際資金流入"),("資料口徑","最新可用法人快照；詳細20日圖表按需載入")]}))
+        r=by_code[c]; chip_recs.append(make_rec(c,r.get("name"),r.get("industry"),v,"法人／成交強度",["法人淨買超" if lots>0 else "法人淨賣超"],f"法人淨額 {lots:+,} 張，約占當日成交量 {v:+.2f}%",extra={"rank":i,"net_lots":lots,"detail_metrics":[("今日法人淨買超",f"{lots:+,} 張"),("占當日成交量",f"{v:+.2f}%"),("估算名目金額",f"約 {abs(float(lots))*float((spark.get(c) or {}).get("close") or 0)*1000/1e8:.2f} 億元" if (spark.get(c) or {}).get("close") else "待確認"),("計算方式","股價 × 淨買超張數 × 1,000；不代表實際資金流入"),("資料口徑","最新可用法人資料；詳細20日圖表按需載入")]}))
 
     # 6. 成長：營收＋營收加速度，先以目前可驗證的月營收資料運作。
     growth_items=[]
@@ -56417,11 +56733,83 @@ WORKBENCH_COMPACT_CSS = """<style id="wb-compact-css">
 </style>"""
 
 
+WORKBENCH_V2_CSS = """<style id="wbx-css">
+#wb-rows .wbx-panel{--wbx-up:var(--st-up,#E0383B);--wbx-down:var(--st-down,#0F9D63);--wbx-ink:var(--st-ink,var(--ink,#13283B));--wbx-soft:var(--st-ink-soft,var(--ink-soft,#4D6074));--wbx-faint:var(--st-ink-faint,#8495A6);--wbx-line:var(--st-line,var(--rule,#E1E7ED));--wbx-card:var(--st-surface,#fff);--wbx-tint:var(--st-soft,#EEF2F5);--wbx-accent:var(--st-accent,#1F5A85);display:block;color:var(--wbx-ink)}
+#wb-rows .wbx-hd{padding:2px 2px 10px}
+#wb-rows .wbx-hd h3{margin:0 0 3px;font-size:20px;font-weight:700;color:var(--wbx-ink)}
+#wb-rows .wbx-hd p{margin:0;font-size:12.5px;line-height:1.6;color:var(--wbx-soft)}
+#wb-rows .wbx-hd b{color:var(--wbx-ink);font-variant-numeric:tabular-nums}
+#wb-rows .wbx-warn{color:#B25E00;background:rgba(255,166,0,.14);border-radius:999px;padding:1px 8px;font-size:11.5px}
+#wb-rows .wbx-tabs{display:flex;gap:20px;border-bottom:1px solid var(--wbx-line);margin:0 0 6px}
+#wb-rows .wbx-tab{appearance:none;margin:0!important;min-height:0!important;height:auto!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;padding:8px 0 9px!important;font:inherit;font-size:14px;color:var(--wbx-soft)!important;position:relative;cursor:pointer;white-space:nowrap}
+#wb-rows .wbx-tab b{font-size:12px;margin-left:4px;color:var(--wbx-faint);font-weight:600}
+html body #wb-rows .wbx-tabs .wbx-tab.wbx-cur{color:var(--wbx-ink)!important;font-weight:700;background:transparent!important;box-shadow:none!important;border-radius:0!important;padding:8px 0 9px!important}
+#wb-rows .wbx-tab.wbx-cur:after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;border-radius:3px;background:var(--wbx-accent)}
+#wb-rows .wbx-help{margin:4px 2px 6px;font-size:12px;line-height:1.55;color:var(--wbx-faint)}
+#wb-rows .wbx-sec{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--wbx-soft);margin:14px 2px 6px}
+#wb-rows .wbx-sec:after{content:"";flex:1;height:1px;background:var(--wbx-line)}
+#wb-rows .wbx-sec b{font-size:13px}
+#wb-rows .wbx-list{background:var(--wbx-card);border-radius:16px;box-shadow:var(--st-shadow,0 1px 2px rgba(16,40,64,.04),0 6px 18px rgba(16,40,64,.05));overflow:hidden;margin-top:0}
+#wb-rows .wbx-card{appearance:none;margin:0!important;min-height:0!important;height:auto!important;width:100%;text-align:left;border:0!important;border-top:1px solid var(--wbx-tint)!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font:inherit;color:var(--wbx-ink)!important;cursor:pointer;padding:11px 12px!important}
+#wb-rows .wbx-list>.wbx-card:first-child{border-top:0!important}
+#wb-rows .wbx-card:active{background:var(--wbx-tint)!important}
+#wb-rows .wbx-row{display:grid!important;grid-template-columns:34px minmax(0,1fr) 84px 62px;gap:8px;align-items:center}
+#wb-rows .wbx-invalid{opacity:.8}
+#wb-rows .wbx-ring{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--wbx-accent) calc(var(--p,0)*1%),var(--wbx-line) 0)}
+#wb-rows .wbx-ring i{width:22px;height:22px;border-radius:50%;background:var(--wbx-card);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700;color:var(--wbx-ink)}
+#wb-rows .wbx-ring-off{background:var(--wbx-line)}
+#wb-rows .wbx-ring-off i{font-size:9.5px;font-weight:600;color:var(--wbx-faint)}
+#wb-rows .wbx-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+#wb-rows .wbx-nm{display:flex;align-items:baseline;gap:5px;min-width:0}
+#wb-rows .wbx-nm b{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#wb-rows .wbx-nm small{font-size:11px;color:var(--wbx-faint);font-variant-numeric:tabular-nums}
+#wb-rows .wbx-tg{font-size:11px;line-height:1.4;color:var(--wbx-faint);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#wb-rows .wbx-flowb{display:flex;flex-direction:column;gap:4px;min-width:0}
+#wb-rows .wbx-flowb em{font-style:normal;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+#wb-rows .wbx-bar,#wb-rows .wbx-cbar{display:block;height:6px;border-radius:3px;background:var(--wbx-tint);overflow:hidden}
+#wb-rows .wbx-bar i,#wb-rows .wbx-cbar i{display:block;height:100%;border-radius:3px}
+#wb-rows .wbx-flowb .wbx-bar{display:flex}
+#wb-rows .wbx-bar-up{background:var(--wbx-up);margin-right:auto}
+#wb-rows .wbx-bar-down{background:var(--wbx-down);margin-left:auto}
+#wb-rows .wbx-cbar{height:8px;border-radius:4px;margin:3px 0 1px}
+#wb-rows .wbx-cbar i{border-radius:4px;margin:0}
+#wb-rows .wbx-px{display:flex;flex-direction:column;align-items:flex-end;gap:1px;font-variant-numeric:tabular-nums}
+#wb-rows .wbx-px b{font-size:14px;font-weight:700}
+#wb-rows .wbx-px small{font-size:11.5px;font-weight:600}
+#wb-rows .wbx-up{color:var(--wbx-up)!important}
+#wb-rows .wbx-down{color:var(--wbx-down)!important}
+#wb-rows .wbx-flat{color:var(--wbx-soft)!important}
+#wb-rows .wbx-selrow{display:flex;gap:7px;overflow-x:auto;margin:0 0 6px;padding-bottom:2px;scrollbar-width:none}
+#wb-rows .wbx-selrow::-webkit-scrollbar{display:none}
+#wb-rows .wbx-sel{appearance:none;flex:none;margin:0!important;min-height:0!important;height:auto!important;border:0!important;box-shadow:inset 0 0 0 1px var(--wbx-line)!important;background:var(--wbx-card)!important;color:var(--wbx-soft)!important;border-radius:999px!important;padding:6px 13px!important;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+#wb-rows .wbx-sel b{font-size:11.5px;opacity:.7;margin-left:4px}
+#wb-rows .wbx-sel.on{background:var(--wbx-ink)!important;color:var(--st-page,#fff)!important;box-shadow:none!important;font-weight:600}
+#wb-rows .wbx-crow{display:grid!important;grid-template-columns:24px minmax(0,1fr) 76px;gap:8px;align-items:center}
+#wb-rows .wbx-rk{font-size:13px;font-weight:700;color:var(--wbx-faint);text-align:center}
+#wb-rows .wbx-rk.top{color:var(--wbx-accent);font-size:15px}
+#wb-rows .wbx-rk i{display:block;width:9px;height:9px;border-radius:50%;margin:0 auto;background:currentColor}
+#wb-rows .wbx-dots{display:flex;align-items:center;gap:2px;font-size:11px;color:var(--wbx-soft)}
+#wb-rows .wbx-dots s{display:block;width:9px;height:9px;border-radius:2.5px;background:var(--wbx-line);text-decoration:none}
+#wb-rows .wbx-dots s.up{background:var(--wbx-up)}
+#wb-rows .wbx-dots s.dn{background:var(--wbx-down)}
+#wb-rows .wbx-dots em{font-style:normal;margin-left:6px}
+#wb-rows .wbx-amt{display:flex;flex-direction:column;align-items:flex-end;font-variant-numeric:tabular-nums;min-width:0}
+#wb-rows .wbx-amt b{font-size:17px;font-weight:700;white-space:nowrap}
+#wb-rows .wbx-amt u{text-decoration:none;font-size:12px}
+#wb-rows .wbx-amt small{font-size:10.5px;color:var(--wbx-faint);white-space:nowrap}
+#wb-rows .wbx-shiftrow .wbx-amt b{font-size:14px}
+#wb-rows .wbx-more{appearance:none;width:100%;margin:10px 0 0!important;min-height:0!important;border:1px dashed var(--wbx-line)!important;background:transparent!important;color:var(--wbx-soft)!important;border-radius:14px!important;padding:11px!important;font:inherit;font-size:13px;cursor:pointer}
+#wb-rows .wbx-empty{display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center;padding:34px 14px;color:var(--wbx-soft)}
+#wb-rows .wbx-empty b{font-size:15px;color:var(--wbx-ink)}
+#wb-rows .wbx-empty small{font-size:12.5px;line-height:1.55}
+</style>"""
+
+
 @app.route("/web/workbench")
 @web_login_required
 def web_workbench(uid):
     """正式互動選股工作台：完整導覽使用 Loader；fragment 只回內容。"""
-    body = render_workbench_body(request.args.get("tab")) + WORKBENCH_COMPACT_CSS
+    body = render_workbench_body(request.args.get("tab")) + WORKBENCH_COMPACT_CSS + WORKBENCH_V2_CSS
     if wants_fragment():
         return preserve_web_token(inject_csrf_inputs(body))
     return render_page("選股", body, nav_active="screener")
@@ -56575,7 +56963,7 @@ def web_workbench_strategy_detail(uid):
              "net": _workbench_number(total)}
             for day, foreign, trust, dealer, total in rows
         ]
-        return _workbench_json_response({"ok":True,"kind":kind,"code":code,"data":data,"note":"使用已保存法人歷史快照；點開才查詢，不影響研究室首屏。"})
+        return _workbench_json_response({"ok":True,"kind":kind,"code":code,"data":data,"note":"使用已保存法人歷史資料；點開才查詢，不影響研究室首屏。"})
     except Exception as exc:
         try: release_db_connection(conn)
         except Exception: pass
@@ -56653,7 +57041,7 @@ def web_workbench_quotes(uid):
     if not _is_taiwan_intraday_window():
         return _workbench_json_response({"ok": True, "updates": [],
                                          "market_open": False,
-                                         "note": "目前非一般盤中時段；維持既有正式收盤快照。"})
+                                         "note": "目前非一般盤中時段；維持既有正式收盤紀錄。"})
     requested = [code for code in str(request.args.get("codes") or "").split(",")
                  if re.fullmatch(r"\d{4,6}", code.strip())]
     requested = list(dict.fromkeys(code.strip() for code in requested))[:30]
@@ -56690,11 +57078,11 @@ def web_workbench_quotes(uid):
         fetched_at = taiwan_now().strftime("%Y-%m-%d %H:%M:%S")
         return _workbench_json_response({"ok": True, "updates": updates, "market_open": True,
                                          "fetched_at": fetched_at,
-                                         "note": "僅更新成功取得的官方盤中行情；暫缺標的保留畫面最後有效值，選股判斷維持最近完成快照。"})
+                                         "note": "僅更新成功取得的官方盤中行情；暫缺標的保留畫面最後有效值，選股判斷維持最近完成資料。"})
     except Exception as exc:
         print(f"⚠️ 工作台盤中行情更新失敗（uid={uid}）：{exc}")
         return _workbench_json_response({"ok": False, "updates": [], "market_open": True,
-                                         "note": "盤中行情暫時無法更新；保留最近有效快照。"}, 503)
+                                         "note": "盤中行情暫時無法更新；保留最近有效紀錄。"}, 503)
 
 
 
@@ -56892,7 +57280,7 @@ def web_workbench_review(uid):
     except Exception as exc:
         print(f"⚠️ 工作台成效 API 失敗（uid={uid}）：{exc}")
         return _workbench_json_response({"ok": False,
-                                         "error": "成效資料暫時無法載入，保留其他選股快照。"}, 503)
+                                         "error": "成效資料暫時無法載入，保留其他選股資料。"}, 503)
 
 
 @app.route("/web/screener")
@@ -56906,14 +57294,14 @@ def web_screener(uid):
         if not wants_fragment():
             return render_loading_shell(
                 "轉折觀察", "screener",
-                ["正在讀取最近一次轉折快照…", "若需更新，背景整理法人與行情…"],
-                note="先顯示最近可用的真實快照；完整刷新不阻塞頁面。",
+                ["正在讀取最近一次轉折資料…", "若需更新，正在整理法人與行情…"],
+                note="先顯示最近可用的真實資料；完整刷新不阻塞頁面。",
                 staged=False)
         snapshot, fresh, source = _get_turning_web_snapshot()
         if snapshot is None:
             _start_turning_background_refresh()
             snapshot = {"data_date": None, "prior_days": 5, "items": []}
-            note = "目前尚未建立轉折快照；系統已在背景整理，稍後重新整理即可看到結果。"
+            note = "轉折資料正在準備，稍後重新整理即可看到結果。"
         elif fresh:
             note = None
         else:
@@ -56935,7 +57323,7 @@ def web_screener(uid):
               "正在評分與排序…"]),
             note=("回頭比對過去推薦過的名單，需要抓這些股票的現價。"
                   if mode == "review" else
-                  "先顯示最近成功快照，再補上最新選股結果。"),
+                  "先顯示最近成功資料，再補上最新選股結果。"),
             staged=(mode != "review"))
 
     if request.method == "GET" and wants_fragment() and request.args.get("fast") == "1" and mode != "review":
@@ -57000,7 +57388,7 @@ def web_screener(uid):
                              if started else "已有背景掃描正在處理；完成後本頁會自動顯示結果。")
                     return respond_page("選股台", f'''<section class="screener-fast-card" data-screener-pending="1">
   <div class="screener-fast-state"><span class="screener-fast-state-mark"></span><div>
-    <b>等待盤中雷達定時快照</b>
+    <b>等待盤中雷達定時資料</b>
     <div class="screener-fast-note">{html.escape(state)}之後由每 10 分鐘排程更新；不在網頁請求中等待全市場掃描。</div>
   </div></div>
   <div class="screener-fast-note">資料源失敗時會保留真實錯誤狀態，不用空白或虛構數字代替。</div>
@@ -57048,12 +57436,12 @@ def web_screener(uid):
         source_date = current_cache.get("source_date")
         if mode == "radar" and snapshot_source == "盤中定時快照":
             finished_at = current_cache.get("scan_finished_at") or "未標時間"
-            source_note = (f'資料來源：盤中定時快照（每 {RADAR_LIVE_SNAPSHOT_INTERVAL_SECONDS // 60} 分鐘更新）；'
+            source_note = (f'資料來源：盤中資料（每 {RADAR_LIVE_SNAPSHOT_INTERVAL_SECONDS // 60} 分鐘更新）；'
                            f'掃描完成 {str(finished_at).replace("T", " ")[:19]}；'
                            f'法人資料日 {source_date or "未標日期"}')
         else:
-            source_note = (f'資料來源：{snapshot_source or "最近完整快照"}，資料日 '
-                           f'{source_date or "未標日期"}；最新資料若尚未完成，背景會更新')
+            source_note = (f'資料來源：{snapshot_source or "最近完整資料"}，資料日 '
+                           f'{source_date or "未標日期"}；有新資料時會自動更新')
     else:
         if live_radar_request:
             # 盤中 detail 不能把全市場行情與深度技術計算放在 HTTP request 內；
@@ -57112,7 +57500,7 @@ def web_screener(uid):
             persisted_hit = bool(persisted and _screener_snapshot_valid_for_today(persisted))
             if persisted_hit:
                 rows, skipped_liquidity, momentum = compute_screener_rows(mode)
-                source_note = (f'資料來源：warmup 完成快照，資料日 '
+                source_note = (f'資料來源：最近一次完整資料，資料日 '
                                f'{persisted.get("source_date") or "未標日期"}')
             else:
                 # 無完整快照時不要讓使用者的頁面請求同步等待全市場抓價。
@@ -57985,7 +58373,7 @@ def _line_loading_message(user_id, feature, base_url=None):
     # 改成：把三階段進度點直接畫進 APNG，讓活動點真的會 1→2→3 循環。
     contents=[
         {"type":"text","text":f"{cfg['emoji']} {cfg['name']}正在分析","weight":"bold","size":"xl","color":"#18283A"},
-        {"type":"text","text":"資料正在背景整理，完成後會自動回傳結果。","size":"sm","color":"#687586","wrap":True,"margin":"sm"},
+        {"type":"text","text":"資料正在整理，完成後會自動回傳結果。","size":"sm","color":"#687586","wrap":True,"margin":"sm"},
         {"type":"image","url":asset_url,"animated":True,"size":"full","aspectMode":"fit","aspectRatio":"12:5","margin":"md"},
     ]
     # 階段文字固定，動畫點改由上方 APNG 控制，避免畫面永遠卡在第一階段。
@@ -59087,7 +59475,7 @@ def handle_message(event):
         base = request.url_root.rstrip("/")
         if token:
             reply = ("🧰 選股工作台\n\n"
-                     "黑馬、雷達、轉折與 ETF 會先顯示最近有效快照；\n"
+                     "黑馬、雷達、轉折與 ETF 會先顯示最近有效紀錄；\n"
                      "開盤期間只局部更新價格，不會重新掃全市場。\n\n"
                      f"{base}/web/workbench?t={token}")
         else:
@@ -59843,7 +60231,7 @@ def _queue_industry_close_retry(now):
 def _record_industry_market_close():
     """Archive both official market closes without running the full daily snapshot."""
     if not _background_work_memory_safe(reserve_mb=80):
-        return "記憶體餘裕不足，稍後重試"
+        return "稍後再試"
     now = taiwan_now()
     if not _taiwan_post_close(now) or not is_twse_trading_day(now.date()):
         return "非交易日收盤後"

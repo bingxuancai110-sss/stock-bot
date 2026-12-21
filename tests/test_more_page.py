@@ -54,7 +54,7 @@ def test_quote_panel_moved_to_settings_advanced_page():
     assert "<div data-fugle-slot></div>" not in render(admin=False)
     assert "<div data-fugle-slot></div>" in SRC[SRC.index("def web_settings(uid):"):]
     assert "host.querySelector('[data-fugle-slot]')" in FUGLE or "slotHere=host.querySelector('[data-fugle-slot]')" in FUGLE
-    assert "/static/fugle-live.js?v=20261220-1" in SRC
+    assert "/static/fugle-live.js?v=20261221-1" in SRC
 
 
 def test_rows_keep_plain_text_colours_in_dark_themes():

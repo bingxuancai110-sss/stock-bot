@@ -77,7 +77,7 @@ def quote(day='20261116'):
 
 def test_official_closes_finish_core_without_mis_retry_tree():
     ns,cur=daily_context({'2330':quote(),'2308':quote()})
-    assert '核心快照已完成' in ns['_do_daily_snapshot'](core_only_recovery=True)
+    assert '核心資料已完成' in ns['_do_daily_snapshot'](core_only_recovery=True)
     ns['_fetch_twse_mis_quotes'].assert_not_called()
     assert ns['save_portfolio_snapshot'].call_count==2
     ns['save_portfolio_snapshot'].assert_any_call('A',200,100,30000)
@@ -97,7 +97,7 @@ def test_missing_close_uses_only_bounded_mis_and_never_publishes_partial_rank():
 def test_official_failure_falls_back_to_valid_same_day_mis():
     mis={c:dict(quote(),source='TWSE MIS 官方正式收盤') for c in ['2330','2308']}
     ns,_=daily_context({},mis);ns['_fetch_official_daily_close_quotes'].side_effect=RuntimeError('temporary')
-    assert '核心快照已完成' in ns['_do_daily_snapshot'](core_only_recovery=True)
+    assert '核心資料已完成' in ns['_do_daily_snapshot'](core_only_recovery=True)
     assert ns['save_portfolio_snapshot'].call_count==2
 
 

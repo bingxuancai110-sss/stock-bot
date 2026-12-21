@@ -38,7 +38,7 @@ def detail_research_links(fund, snapshot):
         f'<strong>{title}</strong><small>{description}</small><span aria-hidden="true">›</span></a>'
         for view, title, description in items
     )
-    status = "資料至 " + snapshot["basis"] if snapshot.get("basis") else "首輪研究快照待同步"
+    status = "資料至 " + snapshot["basis"] if snapshot.get("basis") else "首輪研究資料待同步"
     return (f'<section class="etfi-entry etfi-detail-entry"><header><h3>經理人情報</h3>'
             f'<small>{e(status)}</small></header><div class="etfi-detail-links">{cards}</div></section>')
 
@@ -91,7 +91,7 @@ def selector(view, products, fund, symbols, symbol, window, back):
 
 def cost_view(ledger, comparison, title, window):
     if not ledger:
-        return card("持股成本", note("尚無這組 ETF 與個股的完整持股快照。"))
+        return card("持股成本", note("尚無這組 ETF 與個股的完整持股資料。"))
     item = ledger["current"]
     total, tracked, unpriced = item["shares"], item["tracked"], item["unpriced"]
     coverage = item["coverage"] or 0
@@ -134,7 +134,7 @@ def cost_view(ledger, comparison, title, window):
                          metric("股價與估算成本距離", value(distance, "%"), distance),
                          metric("估算未實現損益", value(item["unrealized"], " 元", 0), item["unrealized"]),
                          metric("已可估算實現損益", value(ledger.get("realized"), " 元", 0), ledger.get("realized")))
-             + note(f'最早完整快照 {ledger["baseline"]} · 追蹤起點 {item["first_cost"] or "—"} · 部位基準 {item["day"]}'))
+             + note(f'最早完整資料 {ledger["baseline"]} · 追蹤起點 {item["first_cost"] or "—"} · 部位基準 {item["day"]}'))
         + card("目前有多少持股能估成本",
                note(f'目前持有 {value(total, " 股", 0)}。以下按能否估算成本分類。')
                + f'<div class="etfi-ring-layout etfi-cost-breakdown">{ring}' +
@@ -158,7 +158,7 @@ def cost_view(ledger, comparison, title, window):
 
 def cycle_view(ledger, window):
     if not ledger:
-        return card("目前配置階段", note("尚無可判定持有週期的完整快照。"))
+        return card("目前配置階段", note("尚無可判定持有週期的完整資料。"))
     model = lifecycle(ledger["timeline"])
     phases = ("初始建倉", "加速配置", "穩定持有", "降低配置", "完全退出")
     tones = ("up", "up", "neutral", "down", "down")

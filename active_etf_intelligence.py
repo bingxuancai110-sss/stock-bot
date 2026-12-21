@@ -213,9 +213,9 @@ def lifecycle(timeline):
             highest = max(weight, highest if highest is not None else weight)
         adjusted, change = row["adjusted"], row["weight_delta"]
         if row["event"] == "完全退出":
-            phase_to, reason = "完全退出", "完整快照確認持股歸零"
+            phase_to, reason = "完全退出", "完整資料確認持股歸零"
         elif row["event"] == "新增" and row["observed_open"] == row["day"]:
-            phase_to, reason = "初始建倉", "前一交易日完整快照未持有"
+            phase_to, reason = "初始建倉", "前一交易日完整資料未持有"
         elif adjusted is None or change is None or not row["continuous"]:
             phase_to, reason = "資料不足", "缺少可比持股、權重或基金單位"
         else:

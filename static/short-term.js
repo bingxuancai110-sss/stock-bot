@@ -114,7 +114,7 @@
   }).map(function(event){return [event.code+'|'+event.type,event];}));
   var counts=meta.stage_counts||{watch:(s.data.rows||[]).filter(function(r){return !r.entry_ready;}).length,triggered:0,entry:entries.length};
   var title=!valid?'最新訊號尚未確認':'觀察 '+(counts.watch||0)+' · 型態觸發 '+(counts.triggered||0)+' · '+(meta.intraday?'盤中進場 ':'今日進場 ')+(counts.entry||entries.length||0);
-  var body=!valid?'<p>'+esc(meta.building?'正在更新；舊紀錄不作為新的進場提示。':meta.date?'資料截至 '+date+'，尚未確認 '+(meta.expected_date||'最新交易日')+' 的訊號。':'尚未取得可顯示的短線快照。')+'</p>':'';
+  var body=!valid?'<p>'+esc(meta.building?'正在更新；舊紀錄不作為新的進場提示。':meta.date?'資料截至 '+date+'，尚未確認 '+(meta.expected_date||'最新交易日')+' 的訊號。':'尚未取得可顯示的短線資料。')+'</p>':'';
   if(valid&&alerts.length){var renderAlert=function(e){return '<div class="st-notice-event" data-kind="'+esc(e.type)+'"><b>'+esc(e.name)+' '+esc(e.code)+'｜'+esc((e.provisional?'盤中暫定 · ':'')+(e.type==='entry'?'新'+names[e.type]:names[e.type]))+'</b><span>'+esc(e.date)+' · 訊號價 '+price(e.price)+'</span>'+(e.provisional&&liveByAction.has(e.code+'|'+e.type)?notificationDetails(liveByAction.get(e.code+'|'+e.type)):'')+sizing(e)+'<span>硬停損 '+price(e.stop)+'　停利參考 '+price(e.target)+'</span>'+(e.type==='exit'&&e.spread!=null?'<strong class="'+spreadClass(e.spread)+'">'+spreadText(e.spread)+'</strong>':'')+'</div>';};body+=alerts.slice(0,6).map(renderAlert).join('');if(alerts.length>6)body+='<details><summary>其餘 '+(alerts.length-6)+' 筆新訊號</summary>'+alerts.slice(6).map(renderAlert).join('')+'</details>';body+='<p>'+(meta.intraday?'盤中暫定訊號可能消失，不代表已收盤確認或可按該價格成交。':'下一交易日須重新確認價格與停損距離，不代表可按訊號價直接成交。')+'</p>';}
   var observations=valid?(s.data.observations||[]):[];if(observations.length)body+='<p>今日新增型態觀察 '+observations.length+' 檔 · '+observations.slice(0,3).map(function(r){return esc(r.name);}).join('、')+(observations.length>3?'…':'')+'</p>';
   if(valid&&meta.recent_signals){var recent=meta.recent_signals;body+='<details class="st-recent-signals"><summary>最近30根日K：'+num(recent.entries||0)+' 次進場 · '+num(recent.exits||0)+' 次'+(s.direction==='short'?'回補':'出場')+'</summary><p>範圍：目前篩選的已保存候選，不是全市場績效。策略在場 '+num(recent.active||0)+' 檔；最近進場 '+esc(recent.last_entry_date||'尚無')+'。頂部「今日進場」只計本次資料日。</p></details>';}
@@ -210,7 +210,7 @@
   if(!rows.length){
    var meta=s.data.meta||{};
    host.innerHTML=meta.building?'<div class="st-skeleton" aria-label="正在篩選候選"></div>':
-    '<div class="st-empty"><b>'+(!meta.date?'暫無可顯示的短線快照':'目前沒有符合條件的股票')+'</b></div>';
+    '<div class="st-empty"><b>'+(!meta.date?'暫無可顯示的短線資料':'目前沒有符合條件的股票')+'</b></div>';
    restoreScroll();
    return;
   }
@@ -296,7 +296,7 @@
   s.detailRequest=controller;
   var timeout=setTimeout(function(){controller.abort();},12000);
   fetch(endpoint({code:code,direction:direction}),{credentials:'same-origin',cache:'no-store',signal:controller.signal})
-   .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+   .then(function(r){if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return r.json();})
    .then(function(data){
     if(!data.ok||!data.row)throw new Error('empty detail');
     if(!alive(s)||s.open!==code||s.direction!==direction||!panel.isConnected)return;
@@ -395,7 +395,7 @@
   el.querySelector('.st-chart-context').textContent=s.history?'歷史重播，非目前買點':'目前訊號，截至 '+r.date;el.querySelector('.st-history-toggle').textContent=s.history?'隱藏歷史訊號':'查看歷史訊號';el.querySelector('.st-history-toggle').setAttribute('aria-pressed',String(!!s.history));
   var host=el.querySelector('.st-chart'),all=r.bars,end=Math.min(s.end||all.length,all.length),start=Math.max(0,end-s.range),bars=all.slice(start,end),n=bars.length;
   if(!n){
-   host.innerHTML='<p class="st-chart-unavailable">此快照未保存 K 線。</p>';
+   host.innerHTML='<p class="st-chart-unavailable">此資料未保存 K 線。</p>';
    el.querySelectorAll('[data-step]').forEach(function(button){button.disabled=true;});
    return;
   }
@@ -476,13 +476,13 @@
   clearTimeout(s.timer);s.loading=true;var viewAtRequest=viewKey(s),id=++s.request,controller=new AbortController(),timeout=setTimeout(function(){controller.abort();},12000);
   var btn=s.el.querySelector('.st-refresh');if(btn){btn.disabled=true;btn.textContent='讀取中…';}
   fetch(api(force),{credentials:'same-origin',cache:'no-store',signal:controller.signal})
-   .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+   .then(function(r){if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return r.json();})
    .then(function(data){
     if(!data.ok)throw new Error(data.error||'載入失敗');
     if(!alive(s)||id!==s.request)return;
     if(viewAtRequest!==viewKey(s)){s.pending=true;return;}
     if(data.meta&&data.meta.offset!=null)s.offset=data.meta.offset;
-    if(!data.meta?.date) data=previousSnapshot(s,'顯示上次保存的結果，等待可用快照')||data;
+    if(!data.meta?.date) data=previousSnapshot(s,'顯示上次保存的結果，等待可用資料')||data;
     var changed=s.viewChanged||JSON.stringify(s.data)!==JSON.stringify(data);
     s.data=data;s.fetched=Date.now();
     if(data.meta?.date&&!data.meta.previous_snapshot){
@@ -526,19 +526,19 @@
   fetch(endpoint({code:code,direction:direction}),{credentials:'same-origin',cache:'no-store',signal:controller.signal})
    .then(function(response){
     if(response.status===404)return null;
-    if(!response.ok)throw new Error('HTTP '+response.status);
+    if(!response.ok)throw new Error((response.status>=500?'伺服器暫時忙碌，請稍後再試':response.status===401||response.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
     return response.json();
    })
    .then(function(data){
     if(!alive(s))return;
-    if(!data?.row){panel.innerHTML='<p role="status">目前的短線快照沒有保留這檔股票的策略圖。</p>';return;}
+    if(!data?.row){panel.innerHTML='<p role="status">目前的短線資料沒有保留這檔股票的策略圖。</p>';return;}
     var row=data.row, day=query.get('st_date'), action=query.get('st_action'), provisional=query.get('st_live')==='1';
     var match=(row.signals||[]).find(function(signal){
      return signal.date===day&&signal.type===action&&!!signal.provisional===provisional;
     });
     detail(s,row);
     if(match)select(s,row,match.id,panel);
-    else if(day&&action)panel.insertAdjacentHTML('afterbegin','<p role="status">原通知訊號未出現在目前快照。下方顯示這檔股票目前保存的短線圖。</p>');
+    else if(day&&action)panel.insertAdjacentHTML('afterbegin','<p role="status">原通知訊號未出現在目前資料。下方顯示這檔股票目前保存的短線圖。</p>');
    })
    .catch(function(){
     if(!alive(s))return;

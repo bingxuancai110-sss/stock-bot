@@ -1266,7 +1266,7 @@ class ShortTermService:
             if not intraday and self.close_batch_lease:
                 claimed_at = self.close_batch_lease.claim_close_batch(lease_key)
                 if not claimed_at:
-                    with self.lock:self.error='上次掃描中斷，暫停續掃並保留快照'
+                    with self.lock:self.error='上次掃描中斷，暫停續掃並保留資料'
                     print('短線收盤暫緩：上次掃描中斷，等候重試', flush=True)
                     return
                 print('短線收盤開始分批詳查', flush=True)

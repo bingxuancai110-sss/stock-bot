@@ -108,10 +108,10 @@
         text(row.querySelector('[data-time]'),timestamp(m.time));
         text(row.querySelector('[data-received]'),timestamp(m.received*1000));
         const gap=m.received-m.time/1000;
-        text(row.querySelector('[data-gap]'),m.kind==='snapshot'?'最近快照，不以快照年齡判斷傳輸速度':gap<0?'裝置時鐘可能不同步，暫不計算':(gap/1000).toFixed(3)+(m.kind==='rest'?' 秒（成交距接收，包含等待成交，非傳輸延遲）':' 秒（觀測值，非延遲保證）'));
+        text(row.querySelector('[data-gap]'),m.kind==='snapshot'?'最近資料，不以資料年齡判斷傳輸速度':gap<0?'裝置時鐘可能不同步，暫不計算':(gap/1000).toFixed(3)+(m.kind==='rest'?' 秒（成交距接收，包含等待成交，非傳輸延遲）':' 秒（觀測值，非延遲保證）'));
         text(row.querySelector('.ql-change'),m.delta==null?'第一筆，等待下一筆比較':(m.delta>0?'+':'')+number(m.delta)+' 元 · 比上次接收報價');
         row.dataset.tone=m.delta>0?'up':m.delta<0?'down':'flat';
-        text(row.querySelector('.ql-quote-type'),m.closed?'收盤快照／收盤成交':m.kind==='snapshot'?'最近快照':m.kind==='rest'?'最後成交 · 富果定時查詢':'新成交 · 富果串流');
+        text(row.querySelector('.ql-quote-type'),m.closed?'收盤資料／收盤成交':m.kind==='snapshot'?'最近資料':m.kind==='rest'?'最後成交 · 富果定時查詢':'新成交 · 富果串流');
         if(m.flash){
           row.dataset.flash=m.flash;clearTimer(flashes.get(symbol));
           flashes.set(symbol,setTimeout(()=>{delete row.dataset.flash;flashes.delete(symbol);},300));m.flash='';
@@ -286,7 +286,7 @@
     model.trial='';model.trialTime=0;
     if(message.event==='data'){events++;model.flash=model.delta>0?'up':model.delta<0?'down':'';}
     if(message.event!=='rest')failures=0;
-    if(message.event!=='rest')status('live','已連線',model.closed?'已收到收盤資料；請在交易時段驗證新成交的更新速度。':message.event==='snapshot'?'已收到最近快照，等待下一筆新成交。':'正在接收新成交，價格只在有新資料時更新。');
+    if(message.event!=='rest')status('live','已連線',model.closed?'已收到收盤資料；請在交易時段驗證新成交的更新速度。':message.event==='snapshot'?'已收到最近資料，等待下一筆新成交。':'正在接收新成交，價格只在有新資料時更新。');
     queueRender();requestApply();
   }
   function reconnect(){
@@ -317,7 +317,7 @@
       if(message.event==='authenticated'){
         clearTimer(phaseTimer);phaseTimer=null;
         authenticated=true;rememberVerified();reconcile();
-        status('live','已連線','已驗證，等待 5 檔以內的成交資料。收盤後可能只有最近快照。');
+        status('live','已連線','已驗證，等待 5 檔以內的成交資料。收盤後可能只有最近資料。');
         phaseTimer=setTimeout(()=>{if(current()&&events===0)text($('#ql-message'),'連線正常，尚無新成交。收盤後、尚未成交或代碼無效時可能沒有資料，請確認交易時段與代碼。');},15000);
         if(healthTimer!==null)clearInterval(healthTimer);
         healthTimer=setInterval(()=>{if(current()&&Date.now()-lastMessage>65000)reconnect();},10000);

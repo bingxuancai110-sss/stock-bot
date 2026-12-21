@@ -73,7 +73,8 @@ def test_twse_month_parser_requires_matching_fund_and_month():
 
 def render_test_portfolio_chart(*args, **kwargs):
     scope = {"math": math, "datetime": datetime, "timedelta": timedelta,
-             "html": html, "json": json, "urlencode": urlencode}
+             "html": html, "json": json, "urlencode": urlencode,
+             "taiwan_today": lambda: date(2026, 9, 30), "PORTFOLIO_ONE_MONTH_DAYS": 30}
     source = Path("main.py").read_text(encoding="utf8")
     start = source.index("def render_trend_chart(")
     end = source.index("\ndef _clear_portfolio_trend_html_cache(", start)
@@ -120,8 +121,8 @@ def test_monthly_history_distinguishes_saved_without_return_from_missing_snapsho
     rendered = render_monthly_performance_history([snap(2, 340), snap(3, 350)], [], date(2026, 12, 12))
     september = rendered.split("2026 年 09 月")[1].split("</details>")[0]
     october = rendered.split("2026 年 10 月")[1].split("</details>")[0]
-    assert "2 天收盤快照" in september and "暫無可核對的績效區間" in september
-    assert "沒有已存快照" in october
+    assert "2 天收盤紀錄" in september and "暫無可核對的績效區間" in september
+    assert "沒有已存資料" in october
 
 
 def test_leaderboard_draws_all_long_board_members_and_connects_own_verified_history():
