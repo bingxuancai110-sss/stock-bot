@@ -54430,7 +54430,7 @@ def render_workbench_body(initial_tab=""):
   }
   function renderHoldingRow(r){var d=r.detail||{},shares=Number(d.position_shares||0),score=r.score!=null?Number(r.score):null,scoreText=score==null?'未評分':'綜合 '+score.toFixed(0)+' 分',scoreClass=score==null?'wb-flat':'wb-score',weight=r.weight!=null?Number(r.weight):null,wd=r.weight_delta!=null?Number(r.weight_delta):null,wdText=wd==null?'':(wd>0?'↑ '+wd.toFixed(2)+'%':wd<0?'↓ '+Math.abs(wd).toFixed(2)+'%':'→ 0.00%'),wdClass=wd==null?'wb-flat':wd>0?'wb-up':wd<0?'wb-down':'wb-flat',price=r.price!=null?money(r.price):'—',today=r.change_pct!=null?pct(r.change_pct):'—';return '<button type="button" class="wb-row wb-holding-row" data-code="'+esc(r.code)+'" data-source="'+esc(r.source)+'"><span class="wb-row-main"><span class="wb-tag 持股">持股</span><b class="wb-name">'+esc(r.code)+'　'+esc(r.name)+'</b><small class="wb-industry">個人庫存</small><small class="wb-fact-line">持有 '+shares.toLocaleString('zh-TW')+' 股　今日 '+esc(today)+'</small></span><span class="wb-holding-weight"><b>'+(weight==null?'—':weight.toFixed(1)+'%')+'</b><small>目前權重</small><em class="'+wdClass+'">'+esc(wdText)+'</em></span><span class="wb-holding-price"><b>'+esc(price)+'</b><small>'+esc(scoreText)+'</small></span><span>›</span></button>';}function wbxLots(v){var n=Number(v);if(v==null||!isFinite(n))return '—';var a=Math.abs(Math.round(n)).toLocaleString('zh-TW');return n>0?'+'+a:n<0?'−'+a:'0';}
   function wbxTone(v){var n=Number(v);return n>0?'wbx-up':n<0?'wbx-down':'wbx-flat';}
-  function wbxChg(v){var n=Number(v);if(v==null||!isFinite(n))return '';return '<em class="'+wbxTone(n)+'">'+(n>0?'▲':n<0?'▼':'')+Math.abs(n).toFixed(2)+'%</em>';}
+  function wbxChg(v){var n=Number(v);if(v==null||!isFinite(n))return '';return '<small class="'+wbxTone(n)+'">'+(n>0?'▲':n<0?'▼':'')+Math.abs(n).toFixed(2)+'%</small>';}
   function wbxMd(t){var m=String(t||'').match(/(\d{4})[-\/]?(\d{2})[-\/]?(\d{2})/);return m?Number(m[2])+'/'+Number(m[3]):(t?String(t):'');}
   function wbxMatch(r){var q=String(state.query||'').trim().toLowerCase();return !q||[r.code,r.name,r.industry].join(' ').toLowerCase().indexOf(q)>-1;}
   function wbxBind(){
@@ -54442,7 +54442,6 @@ def render_workbench_body(initial_tab=""):
         e.preventDefault();
         var k=act.getAttribute('data-wbx'),v=act.getAttribute('data-v');
         if(k==='turn-state')state.wbxTurnState=v;
-        else if(k==='turn-dir')state.wbxTurnDir=v;
         else if(k==='chip-group')state.wbxChipGroup=v;
         else if(k==='more')state['wbxMore'+v]=true;
         render();
@@ -54454,41 +54453,26 @@ def render_workbench_body(initial_tab=""):
       if(row){e.preventDefault();showDetail(row);}
     });
   }
-  function wbxMeter(score){
-    var n=Math.max(0,Math.min(5,Math.round(Number(score)||0)));
-    var dots='';for(var i=0;i<5;i++)dots+='<i class="'+(i<n?'on':'')+'"></i>';
-    return '<span class="wbx-meter" title="符合 '+n+' 個轉折條件（共 5 個）">'+dots+'<b>'+n+'<small>/5</small></b></span>';
-  }
-  function wbxInv(label,v){return '<i><small>'+label+'</small><b class="'+wbxTone(v)+'">'+wbxLots(v)+'</b></i>';}
-  function wbxTurnCard(r){
-    var d=r.detail||{},cur=d.current||{},total=r.institutional_lots,up=Number(total)>0;
-    var flowKey=d.flow_key||'',flowLabel=d.flow||(up?'法人買超':'法人賣超');
-    var state=d.state||'observing';
-    var facts=[],reasons=Array.isArray(d.reasons)?d.reasons:[],why='';
+  function wbxTurnRow(r,maxAbs){
+    var d=r.detail||{},total=Number(r.institutional_lots)||0,state=d.state||'observing',score=Math.max(0,Math.min(5,Math.round(Number(r.turning_score)||0)));
+    var facts=[],reasons=Array.isArray(d.reasons)?d.reasons:[];
+    if(String(d.breakout||'').indexOf('突破')===0)facts.push('價格創新高');
     reasons.forEach(function(t){
       t=String(t||'');
-      if(t.indexOf('由前')>0&&!why)why=t;
-      else if(t.indexOf('收盤')===0){
-        if(t.indexOf('站回')>0)facts.push('站回 20 日均線');
-        else if(t.indexOf('跌破20日均線')>0)facts.push('跌破 20 日均線');
-        else if(t.indexOf('高於')>0)facts.push('在 20 日均線之上');
-        else if(t.indexOf('低於')>0)facts.push('在 20 日均線之下');
-      }else if(t.indexOf('成交量約為')===0){var m=t.match(/([0-9.]+) 倍/);if(m&&Number(m[1])>=1.3)facts.push('量能 '+m[1]+' 倍');}
-      else if(t.indexOf('連續上漲')===0||t.indexOf('連續下跌')===0)facts.push(t);
+      if(t.indexOf('收盤')===0&&t.indexOf('站回')>0)facts.push('站回月線');
+      else if(t.indexOf('收盤')===0&&t.indexOf('跌破20日均線')>0)facts.push('跌破月線');
+      else if(t.indexOf('連續上漲')===0)facts.push(t.replace('連續上漲 ','連漲 '));
+      else if(t.indexOf('連續下跌')===0)facts.push(t.replace('連續下跌 ','連跌 '));
+      else if(t.indexOf('成交量約為')===0){var m=t.match(/([0-9.]+) 倍/);if(m&&Number(m[1])>=1.3)facts.push('量 '+m[1]+'×');}
     });
-    if(String(d.breakout||'').indexOf('突破')===0)facts.unshift('價格創新高');
-    if(state==='invalid'){why=(d.invalid_reasons&&d.invalid_reasons[0])||d.state_reason||'';}
-    if(!why&&d.state_reason)why=d.state_reason;
-    var chips=facts.slice(0,4).map(function(t){return '<span>'+esc(t)+'</span>';}).join('');
-    var sup=d.support==null?'':'支撐 '+money(d.support);
-    var res=d.resistance==null?'近 60 日創高':'壓力 '+money(d.resistance);
-    return '<button type="button" class="wbx-card wbx-turn wbx-'+state+'" data-code="'+esc(r.code)+'" data-source="轉折" data-row-key="'+esc(r.row_key||'')+'">'
-      +'<span class="wbx-top"><span class="wbx-nm"><b>'+esc(r.name)+'</b><small>'+esc(r.code)+'</small></span><span class="wbx-px"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span></span>'
-      +'<span class="wbx-flow '+(up?'wbx-flow-up':'wbx-flow-down')+'"><strong>'+esc(flowLabel)+'</strong><span>三大法人合計 <b>'+wbxLots(total)+'</b> 張</span>'+(state==='invalid'?'<em class="wbx-tag-bad">已失效</em>':wbxMeter(r.turning_score))+'</span>'
-      +'<span class="wbx-inv">'+wbxInv('外資',cur.foreign)+wbxInv('投信',cur.trust)+wbxInv('自營商',cur.dealer)+'</span>'
-      +(chips?'<span class="wbx-chips">'+chips+'</span>':'')
-      +(why?'<span class="wbx-why'+(state==='invalid'?' wbx-why-bad':'')+'">'+esc(why)+'</span>':'')
-      +'<span class="wbx-lv">'+(sup?esc(sup)+'　':'')+esc(res)+'</span>'
+    var tag=state==='invalid'?((d.invalid_reasons&&d.invalid_reasons[0])||d.state_reason||'已失效'):(facts.slice(0,3).join(' · ')||String(d.flow||''));
+    var w=Math.max(6,Math.round(Math.sqrt(Math.abs(total)/(maxAbs||1))*100));
+    var ring=state==='invalid'?'<span class="wbx-ring wbx-ring-off"><i>失效</i></span>':'<span class="wbx-ring" style="--p:'+(score*20)+'"><i>'+score+'</i></span>';
+    return '<button type="button" class="wbx-card wbx-row wbx-'+state+'" data-code="'+esc(r.code)+'" data-source="轉折" data-row-key="'+esc(r.row_key||'')+'">'
+      +ring
+      +'<span class="wbx-main"><span class="wbx-nm"><b>'+esc(r.name)+'</b><small>'+esc(r.code)+'</small></span><span class="wbx-tg">'+esc(tag)+'</span></span>'
+      +'<span class="wbx-flowb"><em class="'+wbxTone(total)+'">'+wbxLots(total)+' 張</em><span class="wbx-bar"><i class="'+(total>0?'wbx-bar-up':'wbx-bar-down')+'" style="width:'+w+'%"></i></span></span>'
+      +'<span class="wbx-px"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span>'
       +'</button>';
   }
   function renderTurningGrouped(){
@@ -54503,67 +54487,72 @@ def render_workbench_body(initial_tab=""):
     all.forEach(function(r){var k=(r.detail||{}).state||'observing';if(counts[k]!=null)counts[k]++;});
     var st=state.wbxTurnState;
     if(!st||!counts[st])st=counts.confirmed?'confirmed':counts.observing?'observing':'invalid';
-    var dir=state.wbxTurnDir||'all';
-    var list=all.filter(function(r){
-      if(((r.detail||{}).state||'observing')!==st||!wbxMatch(r))return false;
-      var t=Number(r.institutional_lots);
-      return dir==='all'||(dir==='up'&&t>0)||(dir==='down'&&t<0);
-    }).sort(function(a,b){return Number(b.turning_score||0)-Number(a.turning_score||0)||Math.abs(Number(b.institutional_lots||0))-Math.abs(Number(a.institutional_lots||0));});
+    var inSt=all.filter(function(r){return ((r.detail||{}).state||'observing')===st&&wbxMatch(r);});
+    var order=function(a,b){return Number(b.turning_score||0)-Number(a.turning_score||0)||Math.abs(Number(b.institutional_lots||0))-Math.abs(Number(a.institutional_lots||0));};
+    var ups=inSt.filter(function(r){return Number(r.institutional_lots)>0;}).sort(order);
+    var downs=inSt.filter(function(r){return Number(r.institutional_lots)<0;}).sort(order);
+    var maxAbs=1;inSt.forEach(function(r){maxAbs=Math.max(maxAbs,Math.abs(Number(r.institutional_lots)||0));});
     var instDate=wbxMd(meta.date||(all[0].detail||{}).source_date);
     var pDates={};all.forEach(function(r){var p=(r.detail||{}).price_date;if(p)pDates[p]=1;});
     var pList=Object.keys(pDates).sort(),pTxt=pList.length?wbxMd(pList[pList.length-1]):'';
     var oldPrice=pList.length&&instDate&&wbxMd(pList[0])!==instDate;
     var stLabels={confirmed:'已確認',observing:'觀察中',invalid:'已失效'};
-    var stHelp={confirmed:'法人、價格、量能多項同時轉向',observing:'已有部分改變，還沒到確認門檻',invalid:'原本的轉折被目前價格走勢否定'};
-    var tabs=['confirmed','observing','invalid'].map(function(k){return '<button type="button" data-wbx="turn-state" data-v="'+k+'" class="wbx-seg wbx-seg-'+k+(k===st?' on':'')+'"><b>'+counts[k]+'</b><span>'+stLabels[k]+'</span></button>';}).join('');
-    var inSt=all.filter(function(r){return ((r.detail||{}).state||'observing')===st&&wbxMatch(r);});
-    var dirN={all:inSt.length,up:inSt.filter(function(r){return Number(r.institutional_lots)>0;}).length,down:inSt.filter(function(r){return Number(r.institutional_lots)<0;}).length};
-    var dirs=[['all','全部'],['up','法人買超'],['down','法人賣超']].map(function(x){return '<button type="button" data-wbx="turn-dir" data-v="'+x[0]+'" class="wbx-pill'+(dir===x[0]?' on':'')+'">'+x[1]+' <b>'+dirN[x[0]]+'</b></button>';}).join('');
-    var shown=state.wbxMoreTurn?list:list.slice(0,12);
-    var body=shown.map(wbxTurnCard).join('')||'<div class="wbx-empty"><b>這一類目前沒有標的</b><small>換上面的分頁或方向看看。</small></div>';
-    var more=(!state.wbxMoreTurn&&list.length>12)?'<button type="button" class="wbx-more" data-wbx="more" data-v="Turn">顯示其餘 '+(list.length-12)+' 檔</button>':'';
+    var stHelp={confirmed:'法人、價格、量能多項同時轉向。圓圈是符合幾項轉折條件（滿分 5）；長條是三大法人今天買賣超的大小。',observing:'已有部分改變，還沒到確認門檻。圓圈是符合幾項條件（滿分 5）。',invalid:'原本的轉折被目前價格走勢否定，僅供參考。'};
+    var tabs=['confirmed','observing','invalid'].map(function(k){return '<button type="button" data-wbx="turn-state" data-v="'+k+'" class="wbx-tab'+(k===st?' wbx-cur':'')+'">'+stLabels[k]+'<b>'+counts[k]+'</b></button>';}).join('');
+    var cap=state.wbxMoreTurn?9999:10;
+    function section(label,cls,xs){
+      if(!xs.length)return '';
+      var shown=xs.slice(0,cap);
+      return '<div class="wbx-sec"><b class="'+cls+'">'+label+'</b><span>'+xs.length+' 檔</span></div><div class="wbx-list">'+shown.map(function(r){return wbxTurnRow(r,maxAbs);}).join('')+'</div>';
+    }
+    var body=section('法人買超','wbx-up',ups)+section('法人賣超','wbx-down',downs);
+    if(!body)body='<div class="wbx-empty"><b>這一類目前沒有標的</b><small>換上面的分頁看看。</small></div>';
+    var rest=(ups.length>cap?ups.length-cap:0)+(downs.length>cap?downs.length-cap:0);
+    var more=(!state.wbxMoreTurn&&rest>0)?'<button type="button" class="wbx-more" data-wbx="more" data-v="Turn">顯示其餘 '+rest+' 檔</button>':'';
     rowsEl.innerHTML='<section class="wbx-panel">'
-      +'<header class="wbx-hd"><div><h3>轉折觀察</h3><p>看法人買賣方向有沒有變，再對照價格、均線與量能是否配合。</p></div>'
-      +'<div class="wbx-asof"><span>法人資料 <b>'+esc(instDate||'—')+'</b></span><span>收盤價 <b>'+esc(pTxt||'—')+'</b></span>'+(oldPrice?'<span class="wbx-warn">部分價格較舊</span>':'')+'<span>與前 5 日平均比較</span></div></header>'
-      +'<div class="wbx-segs">'+tabs+'</div>'
+      +'<header class="wbx-hd"><h3>轉折觀察</h3><p>法人資料 <b>'+esc(instDate||'—')+'</b> · 收盤價 <b>'+esc(pTxt||'—')+'</b>'+(oldPrice?' <span class="wbx-warn">部分價格較舊</span>':'')+'<br>法人買賣方向和前 5 日平均不同，再對照價格與量能。</p></header>'
+      +'<div class="wbx-tabs">'+tabs+'</div>'
       +'<p class="wbx-help">'+stHelp[st]+'</p>'
-      +'<div class="wbx-pills">'+dirs+'</div>'
-      +'<div class="wbx-list">'+body+'</div>'+more
+      +body+more
       +'</section>';
     count.textContent='';
   }
   var WBX_CHIP_GROUPS=[
-    ['投信認養','投信買','國內基金近 10 日至少 6 天站在買方'],
-    ['外資認養','外資買','外資近 10 日持續買超（可能含指數或 ETF 被動調整）'],
-    ['外資投信同買','同買','外資與投信同時站買方，方向一致'],
-    ['突變','突變','最新一天的法人方向跟前 5 日平均不同，或突然放大'],
-    ['投信調節','投信賣','投信近 10 日持續賣超，偏撤退訊號'],
-    ['外資投信同賣','同賣','外資與投信同時站賣方，方向一致轉弱']
+    ['投信認養','投信買','國內基金近 10 日至少 6 天站在買方；長條越長金額越大。'],
+    ['外資認養','外資買','外資近 10 日持續買超（可能含指數或 ETF 被動調整）。'],
+    ['外資投信同買','同買','外資與投信同時站買方，方向一致。'],
+    ['突變','突變','最新一天的法人方向跟前 5 日平均不同，或突然放大。'],
+    ['投信調節','投信賣','投信近 10 日持續賣超，偏撤退訊號。'],
+    ['外資投信同賣','同賣','外資與投信同時站賣方，方向一致轉弱。']
   ];
-  function wbxChipCard(r,group){
+  function wbxChipRow(r,group,i,maxAmt){
     var d=r.detail||{},sell=group==='投信調節'||group==='外資投信同賣';
     var nm='<span class="wbx-nm"><b>'+esc(r.name)+'</b><small>'+esc(r.code)+'</small></span>';
     if(group==='突變'){
-      var ev=String(d.event_type||r.signal||'方向變化'),tone=ev.indexOf('買')>=0&&ev.indexOf('賣')<0?'wbx-up':ev.indexOf('賣')>=0&&ev.indexOf('買')<0?'wbx-down':'wbx-flat';
-      var ratio=Number(d.magnitude_ratio),note=ratio>=20?'今天的量遠高於前 5 日平均':ratio>=2.5?'今天的量約是前 5 日平均的 '+ratio.toFixed(1)+' 倍':String(d.consensus||'');
-      var changes=Array.isArray(d.investor_changes)?d.investor_changes.join('、'):'';
-      return '<button type="button" class="wbx-card wbx-chip" data-code="'+esc(r.code)+'" data-source="籌碼">'
-        +'<span class="wbx-top">'+nm+'<span class="wbx-px"><b class="'+tone+'">'+esc(ev)+'</b><small>今日合計 '+wbxLots(r.institutional_lots)+' 張</small></span></span>'
-        +'<span class="wbx-inv">'+wbxInv('外資',d.foreign_lots)+wbxInv('投信',d.trust_lots)+wbxInv('自營商',d.dealer_lots)+'</span>'
-        +((changes||note)?'<span class="wbx-why">'+esc([changes,note].filter(Boolean).join('　'))+'</span>':'')
+      var ev=String(d.event_type||r.signal||'方向變化'),tone=wbxTone(r.institutional_lots);
+      var ratio=Number(d.magnitude_ratio),note=ratio>=20?'量遠高於前 5 日平均':ratio>=2.5?'量約前 5 日平均的 '+ratio.toFixed(1)+' 倍':'';
+      var inv='外資 '+wbxLots(d.foreign_lots)+' · 投信 '+wbxLots(d.trust_lots)+' · 自營 '+wbxLots(d.dealer_lots);
+      return '<button type="button" class="wbx-card wbx-crow wbx-shiftrow" data-code="'+esc(r.code)+'" data-source="籌碼">'
+        +'<span class="wbx-rk"><i class="'+tone+'"></i></span>'
+        +'<span class="wbx-main">'+nm+'<span class="wbx-tg">'+esc(inv)+'</span>'+(note?'<span class="wbx-tg">'+esc(note)+'</span>':'')+'</span>'
+        +'<span class="wbx-amt"><b class="'+tone+'">'+esc(ev)+'</b><small>今日合計 '+wbxLots(r.institutional_lots)+' 張</small></span>'
         +'</button>';
     }
     var total=Number(d.total_days)||10,hit=Math.max(0,Math.min(total,Number(d.hit_days)||0)),sq='';
-    if(d.hit_days!=null){for(var i=0;i<total;i++)sq+='<i class="'+(i<hit?(sell?'dn':'up'):'')+'"></i>';}
+    if(d.hit_days!=null){for(var k=0;k<total;k++)sq+='<s class="'+(k<hit?(sell?'dn':'up'):'')+'"></s>';}
     var amt=d.amount_billion==null?null:Math.abs(Number(d.amount_billion));
-    var split='';
-    if(group==='外資投信同買'||group==='外資投信同賣')split=wbxInv('外資 10 日',d.foreign_lots)+wbxInv('投信 10 日',d.trust_lots);
-    else if(group==='投信認養'||group==='投信調節')split=wbxInv('投信 10 日',d.trust_lots!=null?d.trust_lots:r.institutional_lots);
-    else split=wbxInv('外資 10 日',d.foreign_lots!=null?d.foreign_lots:r.institutional_lots);
-    return '<button type="button" class="wbx-card wbx-chip" data-code="'+esc(r.code)+'" data-source="籌碼">'
-      +'<span class="wbx-top">'+nm+'<span class="wbx-px">'+(amt==null?'':'<b class="'+(sell?'wbx-down':'wbx-up')+'">'+amt.toFixed(amt>=100?0:1)+' 億</b>')+'<small>近 10 日'+(sell?'淨賣':'淨買')+'金額</small></span></span>'
-      +(sq?'<span class="wbx-days"><span class="wbx-sq">'+sq+'</span><b>'+hit+'／'+total+' 天同向</b></span>':'')
-      +'<span class="wbx-inv wbx-inv-'+(group==='外資投信同買'||group==='外資投信同賣'?'2':'1')+'">'+split+'</span>'
+    var w=amt==null?0:Math.max(4,Math.round(amt/(maxAmt||1)*100));
+    var lotsTxt='';
+    if(group==='外資投信同買'||group==='外資投信同賣')lotsTxt='外資 '+wbxLots(d.foreign_lots)+' · 投信 '+wbxLots(d.trust_lots)+' 張';
+    else if(group==='投信認養'||group==='投信調節')lotsTxt='投信 '+wbxLots(d.trust_lots!=null?d.trust_lots:r.institutional_lots)+' 張';
+    else lotsTxt='外資 '+wbxLots(d.foreign_lots!=null?d.foreign_lots:r.institutional_lots)+' 張';
+    return '<button type="button" class="wbx-card wbx-crow" data-code="'+esc(r.code)+'" data-source="籌碼">'
+      +'<span class="wbx-rk'+(i<3?' top':'')+'">'+(i+1)+'</span>'
+      +'<span class="wbx-main">'+nm
+      +'<span class="wbx-cbar"><i class="'+(sell?'wbx-bar-down':'wbx-bar-up')+'" style="width:'+w+'%"></i></span>'
+      +'<span class="wbx-dots">'+sq+(d.hit_days!=null?'<em>'+hit+'/'+total+' 天</em>':'')+'</span>'
+      +'<span class="wbx-tg">'+esc(lotsTxt)+'</span></span>'
+      +'<span class="wbx-amt">'+(amt==null?'':'<b class="'+(sell?'wbx-down':'wbx-up')+'">'+amt.toFixed(amt>=100?0:1)+'<u> 億</u></b>')+'<small>近 10 日淨'+(sell?'賣':'買')+'</small></span>'
       +'</button>';
   }
   function renderChipsGrouped(list){
@@ -54574,24 +54563,24 @@ def render_workbench_body(initial_tab=""):
     var meta=state.sources['籌碼']||{};
     var first=labels.filter(function(k){return by[k].length;})[0]||labels[0];
     var g=state.wbxChipGroup;
-    if(!g||!by[g])g=first;
-    if(!by[g].length)g=first;
-    var cur=by[g].slice().sort(function(a,b){return Math.abs(Number((b.detail||{}).amount_billion||b.institutional_amount||0))-Math.abs(Number((a.detail||{}).amount_billion||a.institutional_amount||0))||Math.abs(Number(b.institutional_lots||0))-Math.abs(Number(a.institutional_lots||0));});
-    var tabs=WBX_CHIP_GROUPS.map(function(x){var k=x[0];return '<button type="button" data-wbx="chip-group" data-v="'+esc(k)+'" class="wbx-tab'+(k===g?' on':'')+(['投信調節','外資投信同賣'].indexOf(k)>=0?' sell':'')+'"><span>'+x[1]+'</span><b>'+by[k].length+'</b></button>';}).join('');
+    if(!g||!by[g]||!by[g].length)g=first;
+    var amtOf=function(r){return Math.abs(Number((r.detail||{}).amount_billion||r.institutional_amount||0));};
+    var cur=by[g].slice().sort(function(a,b){return amtOf(b)-amtOf(a)||Math.abs(Number(b.institutional_lots||0))-Math.abs(Number(a.institutional_lots||0));});
+    var maxAmt=1;cur.forEach(function(r){maxAmt=Math.max(maxAmt,amtOf(r));});
+    var tabs=WBX_CHIP_GROUPS.map(function(x){var k=x[0];return '<button type="button" data-wbx="chip-group" data-v="'+esc(k)+'" class="wbx-sel'+(k===g?' on':'')+'">'+x[1]+'<b>'+by[k].length+'</b></button>';}).join('');
     var help=WBX_CHIP_GROUPS.filter(function(x){return x[0]===g;})[0][2];
-    var shown=state.wbxMoreChip?cur:cur.slice(0,12);
-    var body=shown.map(function(r){return wbxChipCard(r,g);}).join('')||'<div class="wbx-empty"><b>這一類目前沒有標的</b><small>換上面的分頁看看。</small></div>';
-    var more=(!state.wbxMoreChip&&cur.length>12)?'<button type="button" class="wbx-more" data-wbx="more" data-v="Chip">顯示其餘 '+(cur.length-12)+' 檔</button>':'';
+    var shown=state.wbxMoreChip?cur:cur.slice(0,10);
+    var body=shown.map(function(r,i){return wbxChipRow(r,g,i,maxAmt);}).join('');
+    body=body?'<div class="wbx-list">'+body+'</div>':'<div class="wbx-empty"><b>這一類目前沒有標的</b><small>換上面的分類看看。</small></div>';
+    var more=(!state.wbxMoreChip&&cur.length>10)?'<button type="button" class="wbx-more" data-wbx="more" data-v="Chip">顯示其餘 '+(cur.length-10)+' 檔</button>':'';
     rowsEl.innerHTML='<section class="wbx-panel">'
-      +'<header class="wbx-hd"><div><h3>籌碼</h3><p>三大法人近 10 個交易日的買賣，誰在持續加碼、誰在撤退。</p></div>'
-      +'<div class="wbx-asof"><span>法人資料 <b>'+esc(wbxMd(meta.date)||'—')+'</b></span><span>近 10 個交易日</span></div></header>'
-      +'<div class="wbx-tabs">'+tabs+'</div>'
+      +'<header class="wbx-hd"><h3>籌碼</h3><p>法人資料 <b>'+esc(wbxMd(meta.date)||'—')+'</b> · 近 10 個交易日<br>誰在持續加碼、誰在撤退，依金額排行。</p></header>'
+      +'<div class="wbx-selrow">'+tabs+'</div>'
       +'<p class="wbx-help">'+esc(help)+'</p>'
-      +'<div class="wbx-list">'+body+'</div>'+more
+      +body+more
       +'</section>';
     count.textContent='';
   }
-
   function renderEtfGrouped(list){var periods=[['short','短期'],['long','長期']],categories=['主動式','高股息','市值型','主題型'];var html=periods.map(function(p){var periodRows=list.filter(function(r){return (r.detail||{}).period_key===p[0];});if(!periodRows.length)return '';var label=(periodRows[0].detail||{}).period_label||p[1]+'價格報酬';var blocks=categories.map(function(category){var xs=periodRows.filter(function(r){return r.industry===category;});if(!xs.length)return '';var visible=xs.slice(0,3).map(renderEtfRow).join(''),more=xs.slice(3).map(renderEtfRow).join('');return '<section class="wb-etf-category"><h4>'+esc(category)+' <small>'+xs.length+' 檔</small></h4>'+visible+(more?'<details class="wb-result-more"><summary>其餘 '+(xs.length-3)+' 檔</summary>'+more+'</details>':'')+'</section>';}).join('');return '<section class="wb-etf-period"><h3><strong>'+esc(p[1])+'排名</strong><small>'+esc(label)+'</small></h3>'+blocks+'</section>';}).join('');rowsEl.innerHTML=html||'<div class="wb-empty">目前沒有已保存的 ETF 短期／長期排名資料。</div>';count.textContent='ETF 依舊版短期／長期及四種類別分組；每類先顯示 3 檔';}   function reviewCacheKey(){return 'stockbot_workbench_review_v4';}function restoreReviewCache(){if(state.review)return;try{var saved=JSON.parse(sessionStorage.getItem(reviewCacheKey())||'null');if(saved&&saved.at&&Date.now()-saved.at<300000&&saved.data&&Array.isArray(saved.data.modes)&&!saved.data.statistics_building)state.review=saved.data;}catch(e){}}function scheduleReviewRead(){
     if(state.reviewDisposed||!root.isConnected||state.source!=='成效'||document.hidden||state.reviewPollTimer)return;
     if((state.reviewPollCount||0)>=120){note.textContent='統計更新時間較長，可按重新整理再確認；上次結果保留。';return;}
@@ -56745,79 +56734,71 @@ WORKBENCH_COMPACT_CSS = """<style id="wb-compact-css">
 
 
 WORKBENCH_V2_CSS = """<style id="wbx-css">
-#wb-rows .wbx-panel{--wbx-up:var(--st-up,#E0383B);--wbx-down:var(--st-down,#0F9D63);--wbx-ink:var(--st-ink,var(--ink,#13283B));--wbx-soft:var(--st-ink-soft,var(--ink-soft,#4D6074));--wbx-faint:var(--st-ink-faint,#8495A6);--wbx-line:var(--st-line,var(--rule,#E1E7ED));--wbx-card:var(--st-surface,#fff);--wbx-tint:var(--st-soft,#F2F5F8);--wbx-accent:var(--st-accent,#1F5A85);--wbx-accent-soft:var(--st-accent-soft,#E2EDF6);display:block;color:var(--wbx-ink)}
-#wb-rows .wbx-hd{padding:2px 2px 12px}
-#wb-rows .wbx-hd h3{margin:0 0 3px;font-size:18px;font-weight:700;letter-spacing:.01em;color:var(--wbx-ink)}
-#wb-rows .wbx-hd p{margin:0;font-size:12.5px;line-height:1.55;color:var(--wbx-soft)}
-#wb-rows .wbx-asof{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-#wb-rows .wbx-asof span{font-size:11.5px;color:var(--wbx-soft);background:var(--wbx-tint);border-radius:999px;padding:3px 10px}
-#wb-rows .wbx-asof b{color:var(--wbx-ink);font-weight:700;font-variant-numeric:tabular-nums}
-#wb-rows .wbx-asof .wbx-warn{color:#B25E00;background:rgba(255,166,0,.14)}
-#wb-rows .wbx-segs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:2px 0 8px}
-#wb-rows .wbx-seg,#wb-rows .wbx-pill,#wb-rows .wbx-more{margin-top:0!important}
-#wb-rows .wbx-seg{appearance:none;border:1px solid var(--wbx-line);background:var(--wbx-card);border-radius:14px;padding:9px 6px 8px;display:flex;flex-direction:column;align-items:center;gap:1px;color:var(--wbx-soft);cursor:pointer;font:inherit}
-#wb-rows .wbx-seg b{font-size:20px;line-height:1.15;font-weight:700;font-variant-numeric:tabular-nums;color:var(--wbx-ink)}
-#wb-rows .wbx-seg span{font-size:12px}
-#wb-rows .wbx-seg.on{border-color:var(--wbx-accent);background:var(--wbx-accent-soft);color:var(--wbx-accent)}
-#wb-rows .wbx-seg.on b{color:var(--wbx-accent)}
-#wb-rows .wbx-seg-invalid.on{border-color:var(--wbx-faint);background:var(--wbx-tint);color:var(--wbx-soft)}
-#wb-rows .wbx-seg-invalid.on b{color:var(--wbx-soft)}
-#wb-rows .wbx-help{margin:2px 2px 8px;font-size:12px;color:var(--wbx-faint)}
-#wb-rows .wbx-pills{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}
-#wb-rows .wbx-pill{appearance:none;border:1px solid var(--wbx-line);background:var(--wbx-card);color:var(--wbx-soft);border-radius:999px;padding:5px 13px;font:inherit;font-size:12.5px;cursor:pointer}
-#wb-rows .wbx-pill b{font-weight:600;font-variant-numeric:tabular-nums;opacity:.75;margin-left:2px}
-#wb-rows .wbx-pill.on{background:var(--wbx-ink);color:var(--st-page,#fff);border-color:var(--wbx-ink);font-weight:600}
-#wb-rows .wbx-list{display:grid;gap:10px}
-#wb-rows .wbx-card{appearance:none;display:flex;flex-direction:column;gap:9px;width:100%;text-align:left;border:1px solid var(--wbx-line);background:var(--wbx-card);border-radius:16px;padding:13px 14px 12px;font:inherit;color:var(--wbx-ink);cursor:pointer;box-shadow:var(--st-shadow,0 1px 2px rgba(16,40,64,.04))}
-#wb-rows .wbx-card:active{transform:scale(.992)}
-#wb-rows .wbx-invalid{opacity:.82}
-#wb-rows .wbx-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
-#wb-rows .wbx-nm{display:flex;flex-direction:column;gap:1px;min-width:0}
-#wb-rows .wbx-nm b{font-size:16px;font-weight:700;line-height:1.25}
-#wb-rows .wbx-nm small{font-size:11.5px;color:var(--wbx-faint);font-variant-numeric:tabular-nums}
-#wb-rows .wbx-px{display:flex;flex-direction:column;align-items:flex-end;gap:1px;flex:none}
-#wb-rows .wbx-px b{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
-#wb-rows .wbx-px small{font-size:11px;color:var(--wbx-faint)}
-#wb-rows .wbx-px em{font-style:normal;font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
+#wb-rows .wbx-panel{--wbx-up:var(--st-up,#E0383B);--wbx-down:var(--st-down,#0F9D63);--wbx-ink:var(--st-ink,var(--ink,#13283B));--wbx-soft:var(--st-ink-soft,var(--ink-soft,#4D6074));--wbx-faint:var(--st-ink-faint,#8495A6);--wbx-line:var(--st-line,var(--rule,#E1E7ED));--wbx-card:var(--st-surface,#fff);--wbx-tint:var(--st-soft,#EEF2F5);--wbx-accent:var(--st-accent,#1F5A85);display:block;color:var(--wbx-ink)}
+#wb-rows .wbx-hd{padding:2px 2px 10px}
+#wb-rows .wbx-hd h3{margin:0 0 3px;font-size:20px;font-weight:700;color:var(--wbx-ink)}
+#wb-rows .wbx-hd p{margin:0;font-size:12.5px;line-height:1.6;color:var(--wbx-soft)}
+#wb-rows .wbx-hd b{color:var(--wbx-ink);font-variant-numeric:tabular-nums}
+#wb-rows .wbx-warn{color:#B25E00;background:rgba(255,166,0,.14);border-radius:999px;padding:1px 8px;font-size:11.5px}
+#wb-rows .wbx-tabs{display:flex;gap:20px;border-bottom:1px solid var(--wbx-line);margin:0 0 6px}
+#wb-rows .wbx-tab{appearance:none;margin:0!important;min-height:0!important;height:auto!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;padding:8px 0 9px!important;font:inherit;font-size:14px;color:var(--wbx-soft)!important;position:relative;cursor:pointer;white-space:nowrap}
+#wb-rows .wbx-tab b{font-size:12px;margin-left:4px;color:var(--wbx-faint);font-weight:600}
+html body #wb-rows .wbx-tabs .wbx-tab.wbx-cur{color:var(--wbx-ink)!important;font-weight:700;background:transparent!important;box-shadow:none!important;border-radius:0!important;padding:8px 0 9px!important}
+#wb-rows .wbx-tab.wbx-cur:after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;border-radius:3px;background:var(--wbx-accent)}
+#wb-rows .wbx-help{margin:4px 2px 6px;font-size:12px;line-height:1.55;color:var(--wbx-faint)}
+#wb-rows .wbx-sec{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--wbx-soft);margin:14px 2px 6px}
+#wb-rows .wbx-sec:after{content:"";flex:1;height:1px;background:var(--wbx-line)}
+#wb-rows .wbx-sec b{font-size:13px}
+#wb-rows .wbx-list{background:var(--wbx-card);border-radius:16px;box-shadow:var(--st-shadow,0 1px 2px rgba(16,40,64,.04),0 6px 18px rgba(16,40,64,.05));overflow:hidden;margin-top:0}
+#wb-rows .wbx-card{appearance:none;margin:0!important;min-height:0!important;height:auto!important;width:100%;text-align:left;border:0!important;border-top:1px solid var(--wbx-tint)!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font:inherit;color:var(--wbx-ink)!important;cursor:pointer;padding:11px 12px!important}
+#wb-rows .wbx-list>.wbx-card:first-child{border-top:0!important}
+#wb-rows .wbx-card:active{background:var(--wbx-tint)!important}
+#wb-rows .wbx-row{display:grid!important;grid-template-columns:34px minmax(0,1fr) 84px 62px;gap:8px;align-items:center}
+#wb-rows .wbx-invalid{opacity:.8}
+#wb-rows .wbx-ring{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--wbx-accent) calc(var(--p,0)*1%),var(--wbx-line) 0)}
+#wb-rows .wbx-ring i{width:22px;height:22px;border-radius:50%;background:var(--wbx-card);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700;color:var(--wbx-ink)}
+#wb-rows .wbx-ring-off{background:var(--wbx-line)}
+#wb-rows .wbx-ring-off i{font-size:9.5px;font-weight:600;color:var(--wbx-faint)}
+#wb-rows .wbx-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+#wb-rows .wbx-nm{display:flex;align-items:baseline;gap:5px;min-width:0}
+#wb-rows .wbx-nm b{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#wb-rows .wbx-nm small{font-size:11px;color:var(--wbx-faint);font-variant-numeric:tabular-nums}
+#wb-rows .wbx-tg{font-size:11px;line-height:1.4;color:var(--wbx-faint);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#wb-rows .wbx-flowb{display:flex;flex-direction:column;gap:4px;min-width:0}
+#wb-rows .wbx-flowb em{font-style:normal;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+#wb-rows .wbx-bar,#wb-rows .wbx-cbar{display:block;height:6px;border-radius:3px;background:var(--wbx-tint);overflow:hidden}
+#wb-rows .wbx-bar i,#wb-rows .wbx-cbar i{display:block;height:100%;border-radius:3px}
+#wb-rows .wbx-flowb .wbx-bar{display:flex}
+#wb-rows .wbx-bar-up{background:var(--wbx-up);margin-right:auto}
+#wb-rows .wbx-bar-down{background:var(--wbx-down);margin-left:auto}
+#wb-rows .wbx-cbar{height:8px;border-radius:4px;margin:3px 0 1px}
+#wb-rows .wbx-cbar i{border-radius:4px;margin:0}
+#wb-rows .wbx-px{display:flex;flex-direction:column;align-items:flex-end;gap:1px;font-variant-numeric:tabular-nums}
+#wb-rows .wbx-px b{font-size:14px;font-weight:700}
+#wb-rows .wbx-px small{font-size:11.5px;font-weight:600}
 #wb-rows .wbx-up{color:var(--wbx-up)!important}
 #wb-rows .wbx-down{color:var(--wbx-down)!important}
 #wb-rows .wbx-flat{color:var(--wbx-soft)!important}
-#wb-rows .wbx-flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--wbx-soft)}
-#wb-rows .wbx-flow strong{font-size:12.5px;font-weight:700;border-radius:8px;padding:2px 9px}
-#wb-rows .wbx-flow-up strong{color:var(--wbx-up);background:color-mix(in srgb,var(--wbx-up) 11%,transparent)}
-#wb-rows .wbx-flow-down strong{color:var(--wbx-down);background:color-mix(in srgb,var(--wbx-down) 12%,transparent)}
-#wb-rows .wbx-flow>span:not(.wbx-meter){flex:1;min-width:0}
-#wb-rows .wbx-flow>span b{color:var(--wbx-ink);font-variant-numeric:tabular-nums}
-#wb-rows .wbx-meter{display:inline-flex;align-items:center;gap:3px;margin-left:auto}
-#wb-rows .wbx-meter i{width:7px;height:7px;border-radius:50%;background:var(--wbx-line)}
-#wb-rows .wbx-meter i.on{background:var(--wbx-accent)}
-#wb-rows .wbx-meter b{margin-left:4px;font-size:12px;color:var(--wbx-ink)}
-#wb-rows .wbx-meter small{font-size:10.5px;color:var(--wbx-faint)}
-#wb-rows .wbx-tag-bad{font-style:normal;margin-left:auto;font-size:11.5px;color:var(--wbx-soft);background:var(--wbx-tint);border-radius:8px;padding:2px 8px}
-#wb-rows .wbx-inv{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-#wb-rows .wbx-inv-1{grid-template-columns:1fr}
-#wb-rows .wbx-inv-2{grid-template-columns:repeat(2,1fr)}
-#wb-rows .wbx-inv i{font-style:normal;display:flex;flex-direction:column;gap:1px;background:var(--wbx-tint);border-radius:10px;padding:6px 9px}
-#wb-rows .wbx-inv small{font-size:11px;color:var(--wbx-faint)}
-#wb-rows .wbx-inv b{font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums}
-#wb-rows .wbx-chips{display:flex;flex-wrap:wrap;gap:5px}
-#wb-rows .wbx-chips span{font-size:11.5px;color:var(--wbx-accent);background:var(--wbx-accent-soft);border-radius:999px;padding:2px 9px}
-#wb-rows .wbx-why{font-size:12.5px;line-height:1.55;color:var(--wbx-soft)}
-#wb-rows .wbx-why-bad{color:var(--wbx-faint)}
-#wb-rows .wbx-lv{font-size:11.5px;color:var(--wbx-faint);font-variant-numeric:tabular-nums}
-#wb-rows .wbx-tabs{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:46px;align-items:stretch;gap:7px;margin:2px 0 8px}
-#wb-rows .wbx-tab{margin:0!important;min-height:0!important;height:46px!important;appearance:none;border:1px solid var(--wbx-line);background:var(--wbx-card);border-radius:12px;padding:8px 6px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--wbx-soft);font:inherit;font-size:13px;cursor:pointer}
-#wb-rows .wbx-tab b{font-size:12px;font-variant-numeric:tabular-nums;background:var(--wbx-tint);border-radius:999px;padding:0 7px;color:var(--wbx-ink)}
-#wb-rows .wbx-tab.on b{background:rgba(255,255,255,.22)!important;color:#fff!important}
-#wb-rows .wbx-tab.on{border-color:var(--wbx-up);background:color-mix(in srgb,var(--wbx-up) 9%,transparent);color:var(--wbx-up);font-weight:700}
-#wb-rows .wbx-tab.sell.on{border-color:var(--wbx-down);background:color-mix(in srgb,var(--wbx-down) 10%,transparent);color:var(--wbx-down)}
-#wb-rows .wbx-days{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--wbx-soft)}
-#wb-rows .wbx-days b{font-weight:600;font-variant-numeric:tabular-nums}
-#wb-rows .wbx-sq{display:inline-flex;gap:3px}
-#wb-rows .wbx-sq i{width:14px;height:14px;border-radius:4px;background:var(--wbx-line)}
-#wb-rows .wbx-sq i.up{background:var(--wbx-up)}
-#wb-rows .wbx-sq i.dn{background:var(--wbx-down)}
-#wb-rows .wbx-more{appearance:none;width:100%;margin-top:10px;border:1px dashed var(--wbx-line);background:transparent;color:var(--wbx-soft);border-radius:14px;padding:11px;font:inherit;font-size:13px;cursor:pointer}
+#wb-rows .wbx-selrow{display:flex;gap:7px;overflow-x:auto;margin:0 0 6px;padding-bottom:2px;scrollbar-width:none}
+#wb-rows .wbx-selrow::-webkit-scrollbar{display:none}
+#wb-rows .wbx-sel{appearance:none;flex:none;margin:0!important;min-height:0!important;height:auto!important;border:0!important;box-shadow:inset 0 0 0 1px var(--wbx-line)!important;background:var(--wbx-card)!important;color:var(--wbx-soft)!important;border-radius:999px!important;padding:6px 13px!important;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+#wb-rows .wbx-sel b{font-size:11.5px;opacity:.7;margin-left:4px}
+#wb-rows .wbx-sel.on{background:var(--wbx-ink)!important;color:var(--st-page,#fff)!important;box-shadow:none!important;font-weight:600}
+#wb-rows .wbx-crow{display:grid!important;grid-template-columns:24px minmax(0,1fr) 76px;gap:8px;align-items:center}
+#wb-rows .wbx-rk{font-size:13px;font-weight:700;color:var(--wbx-faint);text-align:center}
+#wb-rows .wbx-rk.top{color:var(--wbx-accent);font-size:15px}
+#wb-rows .wbx-rk i{display:block;width:9px;height:9px;border-radius:50%;margin:0 auto;background:currentColor}
+#wb-rows .wbx-dots{display:flex;align-items:center;gap:2px;font-size:11px;color:var(--wbx-soft)}
+#wb-rows .wbx-dots s{display:block;width:9px;height:9px;border-radius:2.5px;background:var(--wbx-line);text-decoration:none}
+#wb-rows .wbx-dots s.up{background:var(--wbx-up)}
+#wb-rows .wbx-dots s.dn{background:var(--wbx-down)}
+#wb-rows .wbx-dots em{font-style:normal;margin-left:6px}
+#wb-rows .wbx-amt{display:flex;flex-direction:column;align-items:flex-end;font-variant-numeric:tabular-nums;min-width:0}
+#wb-rows .wbx-amt b{font-size:17px;font-weight:700;white-space:nowrap}
+#wb-rows .wbx-amt u{text-decoration:none;font-size:12px}
+#wb-rows .wbx-amt small{font-size:10.5px;color:var(--wbx-faint);white-space:nowrap}
+#wb-rows .wbx-shiftrow .wbx-amt b{font-size:14px}
+#wb-rows .wbx-more{appearance:none;width:100%;margin:10px 0 0!important;min-height:0!important;border:1px dashed var(--wbx-line)!important;background:transparent!important;color:var(--wbx-soft)!important;border-radius:14px!important;padding:11px!important;font:inherit;font-size:13px;cursor:pointer}
 #wb-rows .wbx-empty{display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center;padding:34px 14px;color:var(--wbx-soft)}
 #wb-rows .wbx-empty b{font-size:15px;color:var(--wbx-ink)}
 #wb-rows .wbx-empty small{font-size:12.5px;line-height:1.55}
