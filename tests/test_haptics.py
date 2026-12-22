@@ -40,10 +40,9 @@ def test_notification_switches_become_native_switches_under_the_finger():
 
 def test_targets_exist_in_the_pages():
     src = source()
-    for selector in (".app-bottom-nav a", "[data-push-enable]", "[data-p2-buy]", "[data-p2-sell]",
-                     ".market-add-form button[type=\"submit\"]", "[data-haptic]"):
+    for selector in (".app-bottom-nav a", "[data-push-enable]", "[data-p2-buy]", "[data-p2-sell]", "[data-haptic]"):
         assert f"'{selector}'" in JS, selector
-    for marker in ('class="app-bottom-nav"', 'class="market-add-form"', "data-p2-buy=", "data-p2-sell",
+    for marker in ('class="app-bottom-nav"', "data-p2-buy=", "data-p2-sell",
                    'class="push-switch-input"', "data-push-enable"):
         assert marker in src, marker
 

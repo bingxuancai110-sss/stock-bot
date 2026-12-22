@@ -29,7 +29,6 @@
   var LITE = [
     '[data-push-enable]',
     '[data-push-test]',
-    '.market-add-form button[type="submit"]',
     'form[action^="/web/watchlist"] button[type="submit"]',
     '[data-p2-buy]',
     '[data-p2-sell]',
