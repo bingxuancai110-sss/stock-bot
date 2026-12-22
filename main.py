@@ -12557,6 +12557,116 @@ def save_t86_history(query_date, data):
         release_db_connection(conn)
 
 
+_T86_REVISION_KEY = "t86_revision:v1"
+_T86_REVISION_JOB = {"at": 0.0, "running": False, "done": set()}
+
+
+def _t86_revision_slot(now):
+    """這個時間該做哪一次更正：晚上 20 點後、或隔天早上 7–9 點；其他時間回 None。"""
+    if now.weekday() < 5 and now.hour >= 20:
+        return "%s:pm" % now.date().isoformat()
+    if 1 <= now.weekday() <= 5 and 7 <= now.hour < 9:
+        return "%s:am" % now.date().isoformat()
+    return None
+
+
+def _t86_stored_days(limit):
+    """資料庫裡最近幾個法人交易日，以及各日每檔的數字（用來比對有沒有被更正）。"""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT DISTINCT trade_date FROM inst_history "
+                       "ORDER BY trade_date DESC LIMIT %s", (limit,))
+        days = [row[0] for row in cursor.fetchall()]
+        stored = {}
+        for day in days:
+            cursor.execute("SELECT code, foreign_net_lots, trust_net_lots, dealer_net_lots, "
+                           "total_net_lots FROM inst_history WHERE trade_date = %s", (day,))
+            stored[day.strftime("%Y%m%d")] = {row[0]: tuple(row[1:]) for row in cursor.fetchall()}
+        cursor.close()
+        return stored
+    finally:
+        release_db_connection(conn)
+
+
+def _t86_changed_rows(data, before):
+    """官方現在的數字跟已存的不一樣（或原本沒有）的那幾檔。"""
+    fields = ("foreign_net_lots", "trust_net_lots", "dealer_net_lots", "total_net_lots")
+    return {code: info for code, info in (data or {}).items()
+            if before.get(code) != tuple(info.get(key, 0) for key in fields)}
+
+
+def _revise_t86_history(limit=2):
+    """證交所晚間會回頭修正 T86，下午抓到的不一定是最後版本：重抓最近幾天、只寫有變的列。
+
+    上櫃 openapi 只給最新一天，所以只在日期對得上時一併更正。
+    回傳 (更正列數, 抓不到的日期清單)。
+    """
+    stored = _t86_stored_days(limit)
+    changed_total, failed = 0, []
+    for index, (day, before) in enumerate(sorted(stored.items(), reverse=True)):
+        if index:
+            time.sleep(3)  # 證交所連續請求太快會擋
+        data = _fetch_t86_for_date(day)
+        if not data:
+            failed.append(day)
+            continue
+        if index == 0:
+            try:
+                tpex, tpex_date = fetch_tpex_institutional()
+                if tpex and tpex_date == day:
+                    data.update(tpex)
+            except Exception as exc:
+                print("⚠️ 上櫃法人更正抓取失敗：%s" % type(exc).__name__, flush=True)
+        changed = _t86_changed_rows(data, before)
+        if changed:
+            save_t86_history(day, changed)
+            changed_total += len(changed)
+            print("🔁 法人資料更正（%s）：%s 檔" % (day, len(changed)), flush=True)
+    return changed_total, failed
+
+
+def _run_t86_revision(slot):
+    saved = _load_shared_data_snapshot(_T86_REVISION_KEY, max_age_seconds=400 * 86400)
+    payload = (saved or {}).get("payload") or {}
+    if payload.get("slot") == slot:
+        return True
+    # 第一次上線時把近 10 個交易日整批對過一次，之後每次只看最近 2 天
+    changed, failed = _revise_t86_history(2 if payload.get("backfilled") else 10)
+    if changed:
+        _t86_cache["cache_date"] = None  # 下次讀取改用資料庫裡的新數字
+        _start_chips_background_refresh()
+        _start_turning_background_refresh()
+    if failed:
+        return False
+    _save_shared_data_snapshot(_T86_REVISION_KEY, {"slot": slot, "backfilled": True, "changed": changed},
+                               data_date=None, source_meta={"source": "TWSE T86 更正"})
+    return True
+
+
+def _queue_t86_revision(now):
+    """背景排程呼叫：每個時段成功一次；抓不到就 30 分鐘後再試。"""
+    slot = _t86_revision_slot(now)
+    job = _T86_REVISION_JOB
+    if not slot or job["running"] or slot in job["done"] or time.time() - job["at"] < 30 * 60:
+        return
+    job.update(at=time.time(), running=True)
+
+    def run():
+        try:
+            # 跟一般抓取共用一把鎖，避免同時各抓一份兩萬列
+            with _T86_REFRESH_LOCK:
+                ok = _run_t86_revision(slot)
+            if ok:
+                job["done"].add(slot)
+        except Exception as exc:
+            print("⚠️ 法人資料更正失敗：%s" % type(exc).__name__, flush=True)
+        finally:
+            job["running"] = False
+
+    threading.Thread(target=run, name="t86-revision", daemon=True).start()
+
+
 def get_consecutive_days(code, direction="buy", max_days=20):
     """
     從 inst_history 算「三大法人連續買超（或賣超）天數」。
@@ -29960,7 +30070,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=1"></script>
+<script defer src="/static/workbench-kline.js?v=2"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -36126,6 +36236,23 @@ def web_positions_sparklines(uid):
         return jsonify(ok=False, series={}), 200, {"Cache-Control": "no-store"}
 
 
+def _cached_mis_quotes(codes):
+    """記憶體裡今天已有的證交所即時報價；不連網。
+
+    新加坡主機常連不上 MIS，每次都要等 4 秒以上才放棄。列表走勢與內頁 K 線
+    只需要日線，所以有現成的即時價就用，沒有就直接用 Yahoo 日線，不為它等。
+    盤中只收兩分鐘內抓到的成交價，免得用舊價蓋掉 Yahoo 比較新的那一根。
+    """
+    today = taiwan_today().isoformat().replace("-", "")
+    fresh = (taiwan_now() - timedelta(seconds=120)).strftime("%Y-%m-%d %H:%M:%S")
+    with _realtime_cache_lock:
+        saved = _TWSE_MIS_CACHE.get("data") or {}
+        return {code: dict(saved[code]) for code in codes
+                if isinstance(saved.get(code), dict) and saved[code].get("has_live_trade_price")
+                and str(saved[code].get("close_date") or "").replace("-", "")[:8] == today
+                and (saved[code].get("close_is_final") or str(saved[code].get("fetched_at") or "") >= fresh)}
+
+
 _WB_SPARK_LOCK = threading.Lock()
 _WB_SPARK_CACHE = {}
 
@@ -36146,7 +36273,8 @@ def web_workbench_sparklines(uid):
                 missing.append(code)
     if missing:
         try:
-            quotes = get_realtime_stocks_bulk(missing, rng="3mo") or {}
+            quotes = get_realtime_stocks_bulk(missing, rng="3mo", skip_mis=True, cache_result=False,
+                                              quote_overrides=_cached_mis_quotes(missing)) or {}
         except Exception as exc:
             print(f"⚠️ 工作台迷你走勢失敗: {type(exc).__name__}", flush=True)
             quotes = {}
@@ -36177,11 +36305,11 @@ def web_workbench_kline(uid):
         hit = _WB_KLINE_CACHE.get(key)
     if hit and now - hit[0] < (60 if _is_taiwan_intraday_window() else 600):
         return jsonify(ok=True, data=hit[1]), 200, {"Cache-Control": "no-store"}
-    try:
-        stock = (get_realtime_stocks_bulk([code], rng="1y") or {}).get(code)
-    except Exception as exc:
-        print(f"⚠️ 工作台 K 線日線失敗: {type(exc).__name__}", flush=True)
-        stock = None
+    # 日線走外網、法人走資料庫，兩邊同時等
+    pool = ThreadPoolExecutor(max_workers=1)
+    price = pool.submit(get_realtime_stocks_bulk, [code], rng="1y", skip_mis=True, cache_result=False,
+                        quote_overrides=_cached_mis_quotes([code]))
+    pool.shutdown(wait=False)
     inst = []
     try:
         conn = get_db_connection()
@@ -36196,6 +36324,11 @@ def web_workbench_kline(uid):
             release_db_connection(conn)
     except Exception as exc:
         print(f"⚠️ 工作台 K 線法人資料失敗: {type(exc).__name__}", flush=True)
+    try:
+        stock = (price.result() or {}).get(code)
+    except Exception as exc:
+        print(f"⚠️ 工作台 K 線日線失敗: {type(exc).__name__}", flush=True)
+        stock = None
     try:
         payload = wb_kline.build_payload(stock, inst, mode)
     except Exception as exc:
@@ -51837,6 +51970,10 @@ def _market_monitor_tick():
         except Exception as exc:
             print(f"公司動態排程暫緩：{type(exc).__name__}", flush=True)
         try:
+            _queue_t86_revision(now)
+        except Exception as exc:
+            print(f"法人資料更正暫緩：{type(exc).__name__}", flush=True)
+        try:
             _queue_active_etf_market_sync(now)
             _queue_etf_research_bootstrap(now)
             _queue_etf_report_notice_seed(now)
@@ -57056,8 +57193,9 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 #wb-detail .wbk-range button[aria-pressed=true]{background:var(--card)!important;color:var(--ink)!important;font-weight:700!important;box-shadow:0 1px 2px rgba(16,40,64,.14)!important}
 #wb-detail .wbk-canvas{height:400px;overflow:hidden}
 #wb-detail .wbk-canvas svg{display:block;max-width:none}
-#wb-detail .wbk-subs{display:flex;gap:6px;align-items:center;margin-top:10px;font-size:12.5px;color:var(--faint)}
-#wb-detail .wbk-subs button{min-height:34px!important;height:34px!important;padding:0 14px!important;border-radius:999px!important;font-size:12.5px!important;background:var(--tint)!important}
+#wb-detail .wbk-subs{display:grid;grid-template-columns:32px repeat(4,minmax(0,1fr));gap:6px;align-items:center;margin-top:10px;font-size:12.5px;color:var(--faint)}
+#wb-detail .wbk-subs button:nth-of-type(4n+1){grid-column-start:2}
+#wb-detail .wbk-subs button{min-height:34px!important;height:34px!important;padding:0 4px!important;border-radius:999px!important;font-size:12.5px!important;background:var(--tint)!important}
 #wb-detail .wbk-subs button[aria-pressed=true]{background:var(--ink)!important;color:var(--card)!important;font-weight:700!important}
 #wb-detail .wbk-t{font-size:11px;fill:var(--faint);font-weight:400}
 #wb-detail .wbk-soft{font-size:11.5px;fill:var(--soft)}
@@ -57076,6 +57214,8 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 #wb-detail .wbk-level{stroke:var(--navy);stroke-width:1.3;stroke-dasharray:4 3}
 #wb-detail .wbk-guide{stroke:var(--navy);stroke-dasharray:2 3}
 #wb-detail .wbk-band{fill:var(--up);opacity:.07}
+#wb-detail .wbk-channel{fill:var(--navy);opacity:.07}
+#wb-detail .wbk-f-amber{fill:var(--st-warn,#B25E00)}
 #wb-detail .wbk-dot{fill:var(--card);stroke-width:2.2}
 #wb-detail .wbk-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 4px;font-size:16px!important;font-weight:700!important;color:var(--ink)!important}
 #wb-detail .wbk-h small{font-size:13px!important;font-weight:700!important;color:var(--navy)!important;white-space:nowrap}
@@ -57106,10 +57246,27 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 #wb-detail .wbk-score p{display:flex;flex-wrap:wrap;gap:4px 12px;margin:9px 0 0;font-size:12.5px!important;color:var(--soft)!important}
 #wb-detail .wbk-score s{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px}
 #wb-detail .wbk-c-mom,#wb-detail .wbk-c-trend{background:#1F5A85}#wb-detail .wbk-c-rev,#wb-detail .wbk-c-pos{background:#2E9E8F}#wb-detail .wbk-c-val,#wb-detail .wbk-c-vol{background:#E0A030}#wb-detail .wbk-c-chip,#wb-detail .wbk-c-bo{background:#7A5CC9}
-#wb-detail .wbk-sk{display:block;height:20px;border-radius:8px;background:var(--tint);animation:wbk-pulse 1.2s ease-in-out infinite alternate}
-#wb-detail .wbk-sk-chart{height:488px;border-radius:14px}
-@keyframes wbk-pulse{from{opacity:1}to{opacity:.55}}
-@media (prefers-reduced-motion:reduce){#wb-detail .wbk-sk{animation:none}}
+#wb-detail .wbk-verdict:empty{display:none}
+#wb-detail .wbk-loading{height:420px;margin-top:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:14px;background:var(--tint)}
+#wb-detail .wbk-loading svg{display:block;margin-bottom:12px}
+#wb-detail .wbk-loading g{transform-box:fill-box;transform-origin:50% 100%;animation:wbk-grow 2.4s cubic-bezier(.22,.73,.27,1) infinite both}
+#wb-detail .wbk-loading b{font-size:15px!important;font-weight:700!important;color:var(--ink)!important}
+#wb-detail .wbk-loading b i{font-style:normal;animation:wbk-dot 1.2s infinite both}
+#wb-detail .wbk-loading b i:nth-child(2){animation-delay:.2s}#wb-detail .wbk-loading b i:nth-child(3){animation-delay:.4s}
+#wb-detail .wbk-loading small{font-size:12.5px!important;font-weight:400!important;color:var(--soft)!important}
+@keyframes wbk-grow{0%{transform:scaleY(0);opacity:0}18%,78%{transform:scaleY(1);opacity:1}92%,100%{transform:scaleY(1);opacity:0}}
+@keyframes wbk-dot{0%,20%{opacity:.15}50%,100%{opacity:1}}
+@media (prefers-reduced-motion:reduce){#wb-detail .wbk-loading g,#wb-detail .wbk-loading b i{animation:none}}
+#wb-detail .wbk-hint{margin:0 0 4px;font-size:12.5px!important;color:var(--faint)!important}
+#wb-detail .wbk-reads button{appearance:none;display:grid;grid-template-columns:minmax(0,1fr) auto 44px;gap:2px 10px;width:100%;min-height:0!important;height:auto!important;margin:0!important;padding:10px 0!important;border:0!important;border-top:1px solid var(--tint)!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font:inherit;text-align:left;color:var(--ink)!important;cursor:pointer;touch-action:manipulation}
+#wb-detail .wbk-reads button:first-of-type{border-top:0!important}
+#wb-detail .wbk-reads button:last-of-type{padding-bottom:0!important}
+#wb-detail .wbk-reads b{font-size:14.5px!important;font-weight:700!important;color:var(--ink)!important}
+#wb-detail .wbk-reads button[data-on=true] b{color:var(--navy)!important}
+#wb-detail .wbk-reads span{font-size:14px!important;font-weight:400!important;color:var(--ink)!important}
+#wb-detail .wbk-reads em{font-style:normal;font-size:13px!important;font-weight:700!important;text-align:right;color:var(--faint)}
+#wb-detail .wbk-reads small{grid-column:1/-1;font-size:12.5px!important;font-weight:400!important;line-height:1.5;color:var(--soft)!important}
+#wb-detail .wbk-reads .wbk-tone-up{color:var(--up)!important}#wb-detail .wbk-reads .wbk-tone-down{color:var(--down)!important}#wb-detail .wbk-reads .wbk-tone-warn{color:var(--st-warn,#B25E00)!important}
 #wb-detail .wbk-fail{display:flex;flex-direction:column;align-items:center;gap:12px;padding:48px 0;color:var(--soft)}
 #wb-detail .wbk-fail button{min-height:40px;padding:0 18px;border:0;border-radius:999px;background:var(--tint);color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
 </style>"""
