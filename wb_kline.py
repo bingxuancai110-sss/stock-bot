@@ -182,16 +182,16 @@ def _readings(closes, s):
     if dif is not None and dea is not None:
         good = dif > dea
         side = "零軸上方，屬於強勢區" if dif > 0 else "零軸下方，還在弱勢區"
-        add("MACD", "MACD", f"{dif:.2f}", "up" if good else "down", "偏多" if good else "偏空",
+        add("MACD", "MACD", f"快線 {dif:.2f}", "up" if good else "down", "偏多" if good else "偏空",
             f"快線在慢線{'上' if good else '下'}方，位置在{side}")
     k, d = s["k"][-1], s["kd"][-1]
     if k is not None:
         if k >= 80:
-            add("KD", "KD", f"{k:.0f}", "warn", "高檔", "K 值超過 80，短線偏熱" + ("，但還沒轉弱" if k > d else "，而且開始轉弱"))
+            add("KD", "KD", f"K {k:.0f}", "warn", "高檔", "K 值超過 80，短線偏熱" + ("，但還沒轉弱" if k > d else "，而且開始轉弱"))
         elif k <= 20:
-            add("KD", "KD", f"{k:.0f}", "warn", "低檔", "K 值低於 20，短線跌深" + ("，開始轉強" if k > d else "，還沒止穩"))
+            add("KD", "KD", f"K {k:.0f}", "warn", "低檔", "K 值低於 20，短線跌深" + ("，開始轉強" if k > d else "，還沒止穩"))
         else:
-            add("KD", "KD", f"{k:.0f}", "up" if k > d else "down", "偏多" if k > d else "偏空",
+            add("KD", "KD", f"K {k:.0f}", "up" if k > d else "down", "偏多" if k > d else "偏空",
                 f"K 值在 D 值{'上方，短線動能向上' if k > d else '下方，短線動能向下'}")
     r = s["rsi"][-1]
     if r is not None:
@@ -221,9 +221,9 @@ def _readings(closes, s):
     if a is not None:
         good = p > m
         if a < 20:
-            add("DMI", "DMI 趨勢", f"{a:.0f}", "flat", "盤整", "ADX 低於 20，趨勢不明顯")
+            add("DMI", "DMI 趨勢", f"ADX {a:.0f}", "flat", "盤整", "ADX 低於 20，趨勢不明顯")
         else:
-            add("DMI", "DMI 趨勢", f"{a:.0f}", "up" if good else "down", "偏多" if good else "偏空",
+            add("DMI", "DMI 趨勢", f"ADX {a:.0f}", "up" if good else "down", "偏多" if good else "偏空",
                 f"{'買' if good else '賣'}方力道較大，趨勢" + ("明確" if a >= 25 else "正在形成"))
     t = s["atr"][-1]
     if t is not None:

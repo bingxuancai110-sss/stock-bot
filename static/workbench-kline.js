@@ -3,7 +3,9 @@
 (function () {
   'use strict';
 
-  if (window.StockBotWorkbenchKline) return;
+  // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
+  const VERSION = 3;
+  if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
   const SUBS = {
@@ -300,14 +302,134 @@
       '</ul></section>';
   }
 
-  // 技術指標總覽：每項一句白話，點了就把圖切到那個指標
+  // 每個指標的說明：short 放在圖下面，what／how 點開清單才看得到
+  const GUIDE = {
+    均線: {short: '看短、中、長期的趨勢方向', what: '把最近幾天的收盤價平均，連成一條線。5 日線看短線，月線看一個月，季線看三個月。', how: [
+      ['多頭排列', '由上到下是 5 日線、月線、季線，短中長期都在漲'], ['空頭排列', '順序整個反過來，短中長期都在跌'], ['交錯', '三條纏在一起，方向還沒出來']]},
+    布林: {short: '看股價是不是漲過頭或跌過頭', what: '在月線上下各畫一條線，圍出股價平常活動的範圍。大部分時間，股價都在這條通道裡面。', how: [
+      ['衝出上軌', '短線漲得太急，容易休息或拉回'], ['跌破下軌', '短線跌得太急，容易反彈'], ['通道變窄', '最近波動很小，之後可能有比較大的漲跌']]},
+    MACD: {short: '看漲勢正在變強還是變弱', what: '比較短期和中期的平均價，看兩者的差距在擴大還是縮小。', how: [
+      ['金叉', '快線往上穿過慢線，動能轉強'], ['死叉', '快線往下穿過慢線，動能轉弱'], ['零軸', '在上面代表中期偏強，在下面代表中期偏弱']]},
+    KD: {short: '看短線什麼時候轉強或轉弱', what: '看現在的收盤價，落在最近 9 天最高價和最低價之間的哪個位置。反應很快，適合看短線。', how: [
+      ['金叉', 'K 線往上穿過 D 線，短線轉強'], ['死叉', 'K 線往下穿過 D 線，短線轉弱'], ['80 和 20', '80 以上偏熱，20 以下偏冷。強勢股可能在 80 以上停很久，不代表馬上會跌']]},
+    RSI: {short: '看買方和賣方誰的力氣大', what: '比較最近 14 天漲的力道和跌的力道，換算成 0 到 100 分。', how: [
+      ['50', '以上是買方較強，以下是賣方較強'], ['70 以上', '買得太急，要小心拉回'], ['30 以下', '賣得太急，可能會反彈']]},
+    乖離: {short: '看股價離月線有多遠', what: '像拉橡皮筋，股價離月線越遠，越容易被拉回來。', how: [
+      ['8% 以內', '離月線不遠，算正常'], ['超過 20%', '漲太多，現在追進去要小心'], ['負數', '股價在月線下面，負越多代表跌越深']]},
+    OBV: {short: '看成交量偏向買方還是賣方', what: '上漲那天把成交量加進來，下跌那天扣掉，一路累計，看量能站在哪一邊。', how: [
+      ['線往上', '上漲的日子量比較大，買方積極'], ['線往下', '下跌的日子量比較大，賣方積極'], ['沒跟上', '股價創新高、OBV 卻沒有，上漲可能不夠紮實']]},
+    DMI: {short: '看有沒有趨勢，還是只在盤整', what: '買方線和賣方線比誰的力量大，ADX 看趨勢夠不夠明顯。', how: [
+      ['買方在上', '漲的力量比較大。賣方在上就相反'], ['25 以上', 'ADX 超過 25，趨勢明確，方向比較容易延續'], ['20 以下', 'ADX 低於 20，沒有明顯趨勢，多半在盤整']]},
+    ATR: {short: '看這檔一天大概會震盪多少', what: '最近平均一天上下震盪多少，換算成股價的百分比。它只看震盪大小，不看漲或跌。', how: [
+      ['數字大', '每天上下幅度大，5% 以上算波動大'], ['數字小', '走勢比較平穩'], ['設停損時', '停損設得比一天的震盪還小，很容易一下就被掃到']]},
+    法人: {short: '外資、投信、自營商每天合計買賣多少張'}
+  };
+
+  // 示意圖：畫法固定、不是這檔的資料。線由左往右畫出來，重點再一個個浮現。
+  function sketch(name) {
+    const parts = [], END = 290, SPEED = 1.8, at = x => (x - 10) / (END - 10) * SPEED;
+    const wave = points => x => {
+      let i = 0;
+      while (i < points.length - 2 && x > points[i + 1][0]) i++;
+      const slope = k => k <= 0 || k >= points.length - 1 ? 0 : (points[k + 1][1] - points[k - 1][1]) / (points[k + 1][0] - points[k - 1][0]);
+      const [x0, y0] = points[i], [x1, y1] = points[i + 1], w = x1 - x0, s = (x - x0) / w, s2 = s * s, s3 = s2 * s;
+      return (2 * s3 - 3 * s2 + 1) * y0 + (s3 - 2 * s2 + s) * w * slope(i) + (3 * s2 - 2 * s3) * y1 + (s3 - s2) * w * slope(i + 1);
+    };
+    const xs = (from, to) => Array.from({length: Math.round((to - from) / 4) + 1}, (_, i) => from + i * 4);
+    const line = (fn, color, to = END) => parts.push('<path pathLength="1" class="wbk-draw wbk-s-' + color + '" style="animation-duration:' + at(to).toFixed(2) + 's" d="M' +
+      xs(10, to).map(x => x + ' ' + fn(x).toFixed(1)).join('L') + '"/>');
+    const pop = (delay, html) => parts.push('<g class="wbk-pop" style="animation-delay:' + delay.toFixed(2) + 's">' + html + '</g>');
+    const text = (x, y, words, color, anchor = 'middle') => '<text x="' + x + '" y="' + y + '" text-anchor="' + anchor + '" class="wbk-say wbk-f-' + color + '">' + words + '</text>';
+    const dot = (x, y, color) => '<circle cx="' + x + '" cy="' + y.toFixed(1) + '" r="4.5" class="wbk-dot wbk-s-' + color + '"/>';
+    const mark = (x, y, color, words, dy, anchor) => pop(at(x) + .1, dot(x, y, color) + text(x, y + dy, words, color, anchor));
+    const level = (y, words) => parts.push('<line x1="10" x2="' + END + '" y1="' + y + '" y2="' + y + '" class="wbk-zero wbk-dash"/>' + (words ? text(10, y - 4, words, 'soft', 'start') : ''));
+    const zone = (y, height, color) => parts.push('<rect x="10" y="' + y + '" width="' + (END - 10) + '" height="' + height + '" class="wbk-f-' + color + ' wbk-haze"/>');
+    const cross = (a, b) => xs(14, END).filter(x => (a(x) - b(x)) * (a(x - 4) - b(x - 4)) < 0);
+
+    if (name === '均線') {
+      const rows = [['5 日線', 'navy', 'navy', [[10, 72], [55, 60], [100, 78], [150, 52], [200, 28], [232, 18]]], ['月線', 'amber', 'amber', [[10, 66], [55, 70], [100, 67], [150, 63], [200, 50], [232, 40]]],
+        ['季線', 'purple', 'purple', [[10, 74], [55, 73], [100, 72], [150, 71], [200, 67], [232, 62]]]];
+      rows.forEach(row => { const fn = wave(row[3]); line(fn, row[1], 230); pop(1.5, text(237, fn(230) + 4, row[0], row[2], 'start')); });
+      pop(.7, text(62, 98, '交錯：沒方向', 'soft'));
+      pop(1.7, text(190, 98, '由上往下排好：多頭', 'up'));
+    } else if (name === '布林') {
+      const up = wave([[10, 40], [80, 46], [140, 46], [200, 34], [250, 30], [290, 32]]), low = wave([[10, 94], [80, 88], [140, 86], [200, 94], [250, 100], [290, 98]]);
+      parts.push('<path class="wbk-channel" d="M' + xs(10, END).map(x => x + ' ' + up(x).toFixed(1)).join('L') + 'L' + xs(10, END).reverse().map(x => x + ' ' + low(x).toFixed(1)).join('L') + 'Z"/>');
+      parts.push('<g class="wbk-still">');
+      [up, low].forEach(fn => parts.push('<path class="wbk-line wbk-s-navy" d="M' + xs(10, END).map(x => x + ' ' + fn(x).toFixed(1)).join('L') + '"/>'));
+      parts.push('</g>');
+      const price = wave([[10, 74], [45, 58], [90, 76], [135, 62], [182, 22], [225, 48], [260, 66], [290, 60]]);
+      line(price, 'up');
+      parts.push(text(14, 35, '上軌', 'soft', 'start') + text(14, 107, '下軌', 'soft', 'start'));
+      mark(182, price(182), 'amber', '衝出上軌', -10);
+      pop(at(260), text(258, 86, '拉回通道內', 'soft'));
+    } else if (name === 'MACD' || name === 'KD') {
+      const macd = name === 'MACD';
+      if (macd) { level(58); parts.push(text(205, 71, '零軸', 'soft')); } else { zone(10, 18, 'amber'); zone(90, 18, 'navy'); level(28); level(90); parts.push(text(END, 23, '80 以上偏熱', 'soft', 'end') + text(END, 103, '20 以下偏冷', 'soft', 'end')); }
+      const fast = wave(macd ? [[10, 66], [55, 88], [90, 92], [135, 62], [180, 30], [215, 28], [255, 50], [290, 70]] : [[10, 58], [45, 88], [75, 98], [115, 62], [155, 24], [185, 18], [230, 48], [290, 70]]);
+      const slow = wave(macd ? [[10, 54], [55, 74], [100, 86], [145, 74], [190, 48], [225, 36], [260, 42], [290, 56]] : [[10, 46], [45, 72], [82, 90], [125, 72], [165, 38], [195, 26], [235, 36], [290, 54]]);
+      line(slow, 'amber'); line(fast, 'navy');
+      const names = macd ? ['快線', '慢線'] : ['K', 'D'];
+      const spots = macd ? [[0, 20, 'middle'], [0, -12, 'middle']] : [[8, 14, 'start'], [-10, 32, 'middle']];
+      cross(fast, slow).slice(0, 2).forEach((x, i) => pop(at(x) + .1, dot(x, fast(x), i ? 'down' : 'up') +
+        text(x + spots[i][0], fast(x) + spots[i][1], i ? '死叉：轉弱' : '金叉：轉強', i ? 'down' : 'up', spots[i][2])));
+      pop(1.8, text(END, fast(END) + 14, names[0], 'navy', 'end') + text(END, slow(END) - 7, names[1], 'amber', 'end'));
+    } else if (name === 'RSI') {
+      zone(10, 22, 'amber'); zone(80, 26, 'navy');
+      level(32, '70'); level(56, '50'); level(80, '30');
+      const fn = wave([[10, 62], [60, 40], [100, 18], [145, 52], [200, 95], [245, 70], [290, 50]]);
+      line(fn, 'navy');
+      pop(at(100) + .1, dot(100, fn(100), 'amber') + text(END - 6, 25, '70 以上：買太急', 'amber', 'end'));
+      pop(at(200) + .1, dot(200, fn(200), 'navy') + text(16, 98, '30 以下：賣太急', 'navy', 'start'));
+    } else if (name === '乖離') {
+      const average = wave([[10, 92], [100, 86], [200, 74], [290, 64]]), price = wave([[10, 88], [60, 80], [110, 62], [160, 20], [200, 38], [240, 68], [290, 58]]);
+      line(average, 'amber'); line(price, 'navy');
+      pop(at(160) + .1, '<line x1="160" x2="160" y1="' + (price(160) + 5).toFixed(1) + '" y2="' + (average(160) - 2).toFixed(1) + '" class="wbk-guide"/>' + dot(160, price(160), 'amber') + text(152, 24, '離太遠', 'amber', 'end'));
+      pop(at(240) + .1, dot(240, price(240), 'navy') + text(240, price(240) + 26, '被拉回月線附近', 'soft'));
+      pop(1.8, text(14, 106, '月線', 'amber', 'start') + text(END, 48, '股價', 'navy', 'end'));
+    } else if (name === 'OBV') {
+      const days = [6, 8, -3, 9, -4, 10, 7, -3, 11, 8];
+      let total = 0;
+      const points = days.map((day, i) => [24 + i * 28, 0, total += day]);
+      points.forEach(point => { point[1] = 62 - point[2] * .95; });
+      days.forEach((day, i) => pop(i * .17, '<rect x="' + (16 + i * 28) + '" y="' + (104 - Math.abs(day) * 2.4).toFixed(1) + '" width="16" height="' + (Math.abs(day) * 2.4).toFixed(1) + '" rx="1.5" class="wbk-f-' + (day > 0 ? 'up' : 'down') + ' wbk-mid"/>' +
+        text(24 + i * 28, 100 - Math.abs(day) * 2.4, day > 0 ? '+' : '−', day > 0 ? 'up' : 'down')));
+      parts.push('<path pathLength="1" class="wbk-draw wbk-s-navy" style="animation-duration:1.8s" d="M' + points.map(point => point[0] + ' ' + point[1].toFixed(1)).join('L') + '"/>');
+      pop(1.8, text(150, 16, '漲的日子加量、跌的日子扣量', 'soft'));
+    } else if (name === 'DMI') {
+      level(66, '25');
+      const buy = wave([[10, 72], [70, 66], [130, 48], [200, 28], [290, 22]]), sell = wave([[10, 64], [70, 72], [130, 80], [200, 90], [290, 94]]), adx = wave([[10, 92], [90, 88], [150, 74], [210, 52], [290, 42]]);
+      line(sell, 'down'); line(buy, 'up'); line(adx, 'navy');
+      const x = xs(14, END).find(i => adx(i) < 66);
+      pop(at(x) + .1, dot(x, adx(x), 'navy') + text(x + 12, 79, '趨勢變明確', 'navy', 'start'));
+      pop(1.8, text(END, 15, '買方', 'up', 'end') + text(END, 88, '賣方', 'down', 'end') + text(END, 57, 'ADX', 'navy', 'end'));
+    } else {
+      [[24, [[58, 8, 1], [54, 7, 1], [56, 8, 0], [52, 8, 1], [50, 7, 1], [52, 7, 0]], 5, '震盪小'], [168, [[44, 26, 1], [30, 30, 0], [42, 34, 0], [26, 36, 1], [22, 30, 0], [30, 34, 1]], 12, '震盪大']].forEach((group, g) => {
+        group[1].forEach((bar, i) => {
+          const x = group[0] + i * 19, tone = bar[2] ? 'up' : 'down';
+          pop((g * 6 + i) * .13, '<line x1="' + x + '" x2="' + x + '" y1="' + (bar[0] - group[2]) + '" y2="' + (bar[0] + bar[1] + group[2]) + '" class="wbk-s-' + tone + '"/><rect x="' + (x - 4.5) + '" y="' + bar[0] + '" width="9" height="' + bar[1] + '" rx="1" class="wbk-f-' + tone + '"/>');
+        });
+        pop(g ? 1.6 : .8, text(group[0] + 47, 106, group[3], g ? 'amber' : 'soft'));
+      });
+    }
+    return '<svg viewBox="0 0 300 112" role="img" aria-label="' + esc(name) + ' 示意圖">' + parts.join('') + '</svg>';
+  }
+
+  // 技術指標總覽：每項一句白話；點開是說明與示意圖，再點按鈕才換上面的圖
   function readings(data) {
     const count = tone => data.readings.filter(item => item.tone === tone).length;
     return '<section class="wbk-card wbk-reads"><h4 class="wbk-h">技術指標<small>' +
       [['up', '偏多'], ['down', '偏空'], ['warn', '要留意']].filter(item => count(item[0])).map(item => count(item[0]) + ' 項' + item[1]).join('、') + '</small></h4>' +
-      '<p class="wbk-hint">點一項，上面的圖就會換成它</p>' +
-      data.readings.map(item => '<button type="button" data-read="' + esc(item.chart) + '"><b>' + esc(item.name) + '</b><span>' + esc(item.value) + '</span><em class="wbk-tone-' + item.tone + '">' +
-        esc(item.tag) + '</em><small>' + esc(item.text) + '</small></button>').join('') + '</section>';
+      '<p class="wbk-hint">點一項，看它是做什麼的、怎麼看</p>' +
+      data.readings.map(item => '<div class="wbk-read"><button type="button" class="wbk-row" aria-expanded="false" data-tip="' + esc(item.chart) + '"><b>' + esc(item.name) + '</b><span>' + esc(item.value) + '</span><em class="wbk-tone-' + item.tone + '">' +
+        esc(item.tag) + '</em><small>' + esc(item.text) + '</small></button><div class="wbk-tip" hidden></div></div>').join('') + '</section>';
+  }
+
+  function tip(name) {
+    const guide = GUIDE[name];
+    return '<p>' + esc(guide.what) + '</p><button type="button" class="wbk-play" data-play="' + esc(name) + '">' + sketch(name) + '<i>示意圖，點一下重播</i></button><dl>' +
+      guide.how.map(item => '<div><dt>' + esc(item[0]) + '</dt><dd>' + esc(item[1]) + '</dd></div>').join('') +
+      '</dl><button type="button" class="wbk-go" data-read="' + esc(name) + '">在上面的 K 線圖看這檔</button>';
   }
 
   // 等日線的時候：K 棒一根根長出來，讓人知道還在跑
@@ -333,7 +455,7 @@
       chart.querySelector('.wbk-legend').innerHTML = linesOf(main).filter((line, i, all) => all.findIndex(other => other[2] === line[2]) === i)
         .map(line => '<span><s class="wbk-bg-' + line[2] + '"></s>' + (line[0] === 'bu' ? '上下軌' : line[1]) + '</span>').join('');
       chart.querySelectorAll('[data-main]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.main === main)));
-      more.querySelectorAll('[data-read]').forEach(button => button.setAttribute('data-on', String(button.dataset.read === main || button.dataset.read === sub)));
+      chart.querySelector('.wbk-cap').innerHTML = '<b>' + esc(sub) + '</b>' + esc(GUIDE[sub].short) + (GUIDE[sub].what ? '<button type="button" data-open="' + esc(sub) + '">怎麼看</button>' : '');
       chart.querySelectorAll('[data-bars]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.bars) === bars)));
       chart.querySelectorAll('[data-sub]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sub === sub)));
     }
@@ -345,7 +467,7 @@
         RANGES.map(item => '<button type="button" data-bars="' + item[1] + '">' + item[0] + '</button>').join('') + '</div></div>' +
         '<div class="wbk-canvas"></div><div class="wbk-subs"><span>主圖</span>' +
         MAINS.map(name => '<button type="button" data-main="' + name + '">' + name + '</button>').join('') + '</div><div class="wbk-subs"><span>副圖</span>' +
-        SUBS[data.mode].map(name => '<button type="button" data-sub="' + name + '">' + name + '</button>').join('') + '</div>';
+        SUBS[data.mode].map(name => '<button type="button" data-sub="' + name + '">' + name + '</button>').join('') + '</div><p class="wbk-cap"></p>';
       more.innerHTML = meter(data, Number(options.penalty) || 0) + checklist(data) + readings(data);
       paint();
       if ('ResizeObserver' in window) {
@@ -395,15 +517,40 @@
       if (button.dataset.bars) { bars = Number(button.dataset.bars); paint(); }
       else if (button.dataset.main) { main = button.dataset.main; paint(); }
       else if (button.dataset.sub) { sub = button.dataset.sub; paint(); }
+      else if (button.dataset.open) {
+        const row = more.querySelector('[data-tip="' + button.dataset.open + '"]');
+        if (row) { toggle(row, true); reveal(row.parentNode, 'start'); }
+      }
       else if ('retry' in button.dataset) load();
     }
+    const reveal = (node, block) => node.scrollIntoView({block, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+    // 一次只開一項；內容打開才畫，動畫也就從頭播一次
+    function toggle(row, open) {
+      more.querySelectorAll('[data-tip]').forEach(other => {
+        const on = other === row && open, panel = other.nextElementSibling;
+        if (on === (other.getAttribute('aria-expanded') === 'true')) return;
+        other.setAttribute('aria-expanded', String(on));
+        panel.hidden = !on;
+        panel.innerHTML = on ? tip(other.dataset.tip) : '';
+      });
+    }
     function read(event) {
-      const button = event.target.closest('[data-read]');
+      const button = event.target.closest('button');
       if (!button) return;
-      const name = button.dataset.read;
-      if (MAINS.includes(name)) main = name; else sub = name;
-      paint();
-      chart.scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+      if (button.dataset.tip) {
+        const top = button.getBoundingClientRect().top;
+        toggle(button, button.getAttribute('aria-expanded') !== 'true');
+        // 上面那項收起來時，手指點的這一列留在原位
+        const box = root.closest('#wb-drawer'), moved = button.getBoundingClientRect().top - top;
+        if (box && moved) box.scrollTop += moved;
+      } else if (button.dataset.play) {
+        button.querySelector('svg').outerHTML = sketch(button.dataset.play);
+      } else if (button.dataset.read) {
+        const name = button.dataset.read;
+        if (MAINS.includes(name)) main = name; else sub = name;
+        paint();
+        reveal(chart, 'center');
+      }
     }
     chart.addEventListener('click', click);
     more.addEventListener('click', read);
@@ -417,5 +564,5 @@
     };
   }
 
-  window.StockBotWorkbenchKline = {mount};
+  window.StockBotWorkbenchKline = {mount, version: VERSION};
 })();
