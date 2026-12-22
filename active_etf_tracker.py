@@ -777,7 +777,7 @@ def report_mix(changes):
     counts = {}
     for row in changes:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
-    tones = {"新增": "up", "加碼": "up", "減碼": "down", "移除": "exit"}  # 移除用灰色，不跟減碼搶綠色
+    tones = {"新增": "new", "加碼": "up", "減碼": "down", "移除": "exit"}  # 移除用灰色，不跟減碼搶綠色
     return "".join(f'<i class="etf-mix-{tones[status]}">{status} {counts[status]}</i>'
                    for status in ("新增", "加碼", "減碼", "移除") if counts.get(status))
 

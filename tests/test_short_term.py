@@ -576,7 +576,8 @@ def test_full_market_spark_stream_does_not_overwrite_other_pages_quote_cache():
     ns=dict(re=re,time=Mock(time=Mock(return_value=1000)),taiwan_now=lambda:datetime(2026,11,17,16),
         requests=Mock(get=Mock(return_value=response)),_RADAR_SPARK_CACHE_LOCK=threading.Lock(),
         _RADAR_SPARK_CACHE=old,RADAR_SPARK_CACHE_SECONDS=15,RADAR_SPARK_BATCH_SIZE=20,
-        RADAR_SPARK_MAX_WORKERS=1,ThreadPoolExecutor=Mock(side_effect=ThreadPoolExecutor))
+        RADAR_SPARK_MAX_WORKERS=1,ThreadPoolExecutor=Mock(side_effect=ThreadPoolExecutor),
+        datetime=datetime,TW_TZ=st.timezone.utc,_skips_trading_day=lambda a,b:False)
     install(ns,'_fetch_yahoo_spark_bulk')
     data=ns['_fetch_yahoo_spark_bulk'](['2330'],rng='3mo',force_refresh=True,market_map={'2330':'上市'},
         include_history=True,cache_result=False,workers=2)

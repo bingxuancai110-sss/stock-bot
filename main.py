@@ -10,6 +10,7 @@ def _line_external_browser_url(url):
 
 import os
 import re
+import etf_zone
 import price_levels
 import price_limits
 import calendar
@@ -5203,10 +5204,7 @@ def web_login_required(view):
             "/web/portfolio": ("今日", "portfolio", ["正在讀取市場資料…", "正在整理你的持股行情…", "正在完成今日市場判讀…"], False),
             "/web/positions": ("持股", "positions", ["正在讀取你的持股…", "正在抓即時報價…", "正在計算損益與權重…"], True),
             "/web/premarket": ("盤前變化", "premarket", ["正在讀取盤前資料…", "正在整理法人與題材…", "正在完成盤前判讀…"], False),
-            "/web/postmarket": ("盤後完整分析", "portfolio", ["正在整理今日收盤資料…", "正在整理法人與市場變化…", "正在完成盤後判讀…"], False),
             "/web/stock": ("個股分析", "screener", ["正在讀取個股行情…", "正在整理法人與估值…", "正在完成個股分析…"], False),
-            "/web/news": ("自選股新聞", "watchlist", ["正在讀取自選股…", "正在整理最新新聞…", "正在完成新聞列表…"], False),
-            "/web/etf-detail": ("ETF 分析", "screener", ["正在讀取 ETF 資料…", "正在整理成分與行情…", "正在完成 ETF 分析…"], False),
             "/web/etf": ("ETF", "screener", ["正在讀取 ETF 資料…", "正在整理行情與排名…", "正在完成 ETF 頁面…"], False),
             "/web/chips": ("籌碼超人", "screener", ["正在讀取法人資料…", "正在整理資金方向…", "正在組裝籌碼分析…"], False),
             "/web/trades": ("交易紀錄", "trades", ["正在讀取交易紀錄…", "正在計算統計…"], False),
@@ -6604,8 +6602,9 @@ def _sync_today_pick_factors_from_screener_snapshot(mode):
     snap = _load_persisted_screener_snapshot(mode)
     if not snap or not isinstance(snap.get("rows"), list):
         return 0
-    today = taiwan_today()
-    rows = [r for r in snap.get("rows") or [] if isinstance(r, dict)]
+    _record_closing_picks(mode)
+    today = snap.get("source_date")
+    rows = _ranked_picks(snap.get("rows"))
     if not rows:
         return 0
     conn = None
@@ -6631,22 +6630,6 @@ def _sync_today_pick_factors_from_screener_snapshot(mode):
                     score_chip = COALESCE(score_chip, %s)
                 WHERE mode = %s AND code = %s AND pick_date = %s
             """, (*vals, mode, code, today))
-            if cur.rowcount == 0 and any(v is not None for v in vals):
-                # 保險帶：今日快照已有推薦，但 pick_history 缺這一列時，
-                # 直接補建；單純 UPDATE 永遠補不到缺漏的列。
-                cur.execute("""
-                    INSERT INTO pick_history
-                        (mode, code, pick_date, rank, score, name, industry, price,
-                         score_rev, score_val, score_mom, score_streak, score_chip)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (mode, code, pick_date) DO UPDATE SET
-                        score_rev = COALESCE(pick_history.score_rev, EXCLUDED.score_rev),
-                        score_val = COALESCE(pick_history.score_val, EXCLUDED.score_val),
-                        score_mom = COALESCE(pick_history.score_mom, EXCLUDED.score_mom),
-                        score_streak = COALESCE(pick_history.score_streak, EXCLUDED.score_streak),
-                        score_chip = COALESCE(pick_history.score_chip, EXCLUDED.score_chip)
-                """, (mode, code, today, int(rank), r.get("score"), r.get("name"),
-                        r.get("industry"), r.get("close"), *vals))
             updated += cur.rowcount
         conn.commit()
         cur.close()
@@ -7497,6 +7480,7 @@ def _build_daily_pretrade_exposure(holdings, price_map, today_logs, inst_data=No
             "basis": basis,
             "basis_available": basis_available,
             "contribution_pct": contribution_pct,
+            "opening_total_value": opening_total_value,
         }
         rows.append(item)
     return rows
@@ -7535,6 +7519,7 @@ _HOME_MIS_SINGLE_RETRY_GAP_SECONDS = 15.0
 # Keep the latest completed same-day portfolio calculation and refresh it in one background
 # job per user. Same-day quote snapshots may be reused; cross-day data is always discarded.
 _HOME_INTRADAY_PAYLOAD_CACHE = {}
+_HOME_INTRADAY_INVALIDATED_AT = {}
 _HOME_INTRADAY_PAYLOAD_CACHE_LOCK = threading.Lock()
 _HOME_INTRADAY_REFRESH_LOCK = threading.Lock()
 _HOME_INTRADAY_REFRESH_RUNNING = set()
@@ -7603,6 +7588,8 @@ def _restore_home_intraday_payload_snapshot(uid, intraday_now, post_close_now):
         except (TypeError, ValueError, OverflowError):
             return None
         if snapshot_age < -5 or snapshot_age > 300:
+            return None
+        if float(wrapper.get("saved_at") or 0) <= _HOME_INTRADAY_INVALIDATED_AT.get(str(uid).strip(), 0):
             return None
         data = wrapper.get("data")
         if not isinstance(data, dict) or not isinstance(data.get("portfolio"), dict):
@@ -7848,6 +7835,7 @@ def _calculate_home_quote_payload(uid, positions, price_map, fresh_contribution_
         exposure_holdings.append(row_holding)
     exposure_rows = _build_daily_pretrade_exposure(
         exposure_holdings, exposure_price_map, today_logs)
+    base_value = float((exposure_rows[0].get("opening_total_value") if exposure_rows else 0) or 0)
     realized_by_code = (_today_realized_by_code(get_realized_trades(uid, 100))
                         if reduced_codes else {})
 
@@ -7937,6 +7925,11 @@ def _calculate_home_quote_payload(uid, positions, price_map, fresh_contribution_
         "quotes": quote_payload,
         "portfolio": {"pct": portfolio_pct, "relative": relative,
                       "positive": positive, "negative": negative,
+                      "base_value": base_value,
+                      "day_amounts": {item["code"]: round(item["contribution"] / 100 * base_value)
+                                      for item in contribution_rows} if base_value else {},
+                      "impact_sums": [sum(item["contribution"] for item in contribution_rows if item["contribution"] > 0),
+                                      sum(item["contribution"] for item in contribution_rows if item["contribution"] < 0)],
                       "impact_counts": [sum(item["contribution"] > 0 for item in contribution_rows),
                                         sum(item["contribution"] < 0 for item in contribution_rows)],
                 "stale_names": stale_names[:6],
@@ -8143,6 +8136,8 @@ def _invalidate_home_intraday_payload_cache(uid):
         uid_key = str(uid).strip()
         with _HOME_INTRADAY_PAYLOAD_CACHE_LOCK:
             _HOME_INTRADAY_PAYLOAD_CACHE.pop(uid_key, None)
+            # 改持股前存進資料庫的計算結果也不能再拿回來用。
+            _HOME_INTRADAY_INVALIDATED_AT[uid_key] = time.time()
         # Keep same-day official quote snapshots: only the share counts/weights changed.
     except Exception:
         pass
@@ -9014,7 +9009,7 @@ def render_position_change_journal(user_id, current_positions=None, price_map=No
                 event_weight_class = ("up" if event_weight is not None and event_weight > 0 else
                                       "down" if event_weight is not None and event_weight < 0 else "flat")
                 price = log.get("trade_price")
-                price_text = f"成交／成本 {price:,.2f}" if price is not None else "成交價待確認"
+                price_text = f"成交 {price:,.2f}" if price is not None else "成交價待確認"
                 note = html.escape(str(log.get("note") or ""))
                 note_html = f'<small>{note}</small>' if note else ''
                 merged_count = int(log.get("_merged_count") or 1)
@@ -9057,13 +9052,15 @@ def render_position_change_journal(user_id, current_positions=None, price_map=No
                         f'<div class="position-journal-detail-body">{"".join(detail_rows)}</div>'
                         f'</details>')
 
+                extra_html = (f'<div class="position-journal-extra">{pnl_html}{note_html}</div>'
+                              if pnl_html or note_html else "")
                 row_parts.append(f'''<div class="position-journal-row state-{status_cls}">
-  <div class="position-journal-name"><b>{name}</b><small>{html.escape(code)} · {price_text}</small></div>
+  <div class="position-journal-name"><b>{name}</b><small>{html.escape(code)}<br>{price_text}</small></div>
   <div class="position-journal-status"><span class="position-journal-badge {status_cls}">{status_label}</span></div>
-  <div class="position-journal-cell"><b class="{delta_class}">{delta_text}</b><small>{before:,} → {after:,} 股</small></div>
+  <div class="position-journal-cell"><b class="{delta_class}">{delta_text}</b><small>{before:,} → {after:,}</small></div>
   <div class="position-journal-cell"><b>{html.escape(change_text)}</b><small>持股變動幅度</small></div>
-  <div class="position-journal-cell"><b>{html.escape(weight_text)}</b><small>目前權重</small><small class="{event_weight_class}">{html.escape(event_weight_text)}</small><small>權重變動</small>{pnl_html}{note_html}</div>
-  {detail_html}
+  <div class="position-journal-cell"><b>{html.escape(weight_text)}</b><small>目前權重</small><small class="{event_weight_class}">{html.escape(event_weight_text)}</small><small>權重變動</small></div>
+  {extra_html}{detail_html}
 </div>''')
         cancelled_html = ""
 
@@ -9076,7 +9073,7 @@ def render_position_change_journal(user_id, current_positions=None, price_map=No
     filter_text = (selected_date.strftime("%Y/%m/%d") if selected_date else "全部日期")
     return f'''<section class="position-journal">
   <div class="position-journal-head"><div class="position-journal-title-actions"><h2>操作日報</h2></div><small>{displayed_stock_count} 檔標的・{len(enriched)} 筆原始操作<br>{html.escape(filter_text)}</small></div>
-  <div class="position-journal-table-head"><span>標的</span><span>狀態</span><span>持股變動</span><span>持股變動幅度</span><span>目前權重<br>權重變動</span></div>
+  <div class="position-journal-table-head"><span>標的</span><span>狀態</span><span>持股變動</span><span>持股變動<br>幅度</span><span>目前權重<br>權重變動</span></div>
   {"".join(day_sections)}
 </section>'''
 
@@ -11714,7 +11711,11 @@ def get_realtime_stock(code, rng="3mo", market_suffix=None, force_refresh=False,
             elif bars and bars[-1][0] == today_date:
                 prev_close = bars[-2][1] if len(bars) >= 2 else meta.get('chartPreviousClose', close)
                 hist = bars[:-1]  # 計算位階時排除今天，避免今天自己抬高自己的高點
-                if prior_raw_missing:
+                reported = (_yahoo_reported_previous(meta) if prior_raw_missing or (
+                    len(bars) >= 2 and _skips_trading_day(bars[-2][0], bars[-1][0])) else None)
+                if reported:
+                    prev_close = reported
+                elif prior_raw_missing:
                     # 不論盤中或收盤後，只要 Yahoo 當日日K的前一筆原始 close 缺值，
                     # 都必須用同來源 chartPreviousClose 校正；否則 bars[-2] 可能跳到
                     # 前天或更早，讓正確現價配上錯誤的多日漲跌幅。
@@ -12021,10 +12022,13 @@ def _reclaim_market_scan_memory():
 
 def _background_work_memory_safe(reserve_mb=160):
     """Reclaim disposable caches, then measure again; never relax the reserve."""
+    detail = []
+
     def used():
         total = _current_process_rss_bytes()
         # Container usage counts reclaimable file cache; the kernel drops it before any
-        # OOM kill. Use the working set (usage - inactive_file), like Kubernetes does.
+        # OOM kill. Leave out inactive and unmapped active file pages plus reclaimable slab;
+        # mapped file pages (running code and libraries) still count as used.
         for path, stat_path, stat_key in (
                 ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory.stat", "inactive_file"),
                 ("/sys/fs/cgroup/memory/memory.usage_in_bytes", "/sys/fs/cgroup/memory/memory.stat", "total_inactive_file")):
@@ -12033,17 +12037,20 @@ def _background_work_memory_safe(reserve_mb=160):
                     usage = int(stream.read().strip())
             except (OSError, ValueError):
                 continue
-            inactive = 0
+            stat = {}
             try:
                 with open(stat_path, "r", encoding="utf-8") as stream:
                     for line in stream:
                         name, _, value = line.partition(" ")
-                        if name == stat_key:
-                            inactive = int(value.strip())
-                            break
+                        stat[name] = int(value.strip())
             except (OSError, ValueError):
-                inactive = 0
-            total = max(total, usage - inactive)
+                stat = {}
+            prefix = "total_" if stat_key.startswith("total_") else ""
+            mapped = stat.get(prefix + "file_mapped", stat.get(prefix + "mapped_file"))
+            active = max(0, stat.get(prefix + "active_file", 0) - mapped) if mapped is not None else 0
+            reclaimable = stat.get(stat_key, 0) + active + stat.get("slab_reclaimable", 0)
+            detail[:] = [usage, stat.get("anon", stat.get("total_rss", 0)), reclaimable]
+            total = max(total, usage - reclaimable)
             break
         return total / (1024 * 1024)
     try:
@@ -12057,16 +12064,35 @@ def _background_work_memory_safe(reserve_mb=160):
             print("市場掃描快取回收：%.0f → %.0f MiB" % (before, rss_mb), flush=True)
         safe = rss_mb < threshold
         if not safe:
-            print("⚠️ 略過非必要背景市場掃描：目前 RSS %.0f/%.0f MiB，保留網頁服務記憶體" %
-                  (rss_mb, limit_mb), flush=True)
+            print("⚠️ 略過非必要背景市場掃描：目前 RSS %.0f/%.0f MiB，保留網頁服務記憶體（容器/程式/可回收 %s）" %
+                  (rss_mb, limit_mb, "/".join("%.0f" % (v / 1048576) for v in detail) or "—"), flush=True)
         return safe
     except Exception:
         print("⚠️ 無法確認記憶體餘裕，略過非必要背景市場掃描", flush=True)
         return False
 
 
+def _skips_trading_day(before, after):
+    """兩根日線中間是否漏了交易日（週末、休市不算漏）。"""
+    day = before + timedelta(days=1)
+    while day < after:
+        if day.weekday() < 5 and is_twse_trading_day(day):
+            return True
+        day += timedelta(days=1)
+    return False
+
+
+def _yahoo_reported_previous(meta):
+    """Yahoo 日線漏一天時，用它自己報的當日漲跌幅回推昨收；沒有就回 None。"""
+    try:
+        price, pct = float(meta["regularMarketPrice"]), float(meta["regularMarketChangePercent"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return round(price / (1 + pct / 100), 2) if price > 0 and pct > -100 else None
+
+
 def _fetch_yahoo_spark_bulk(codes, rng="3mo", force_refresh=False,
-                            market_map=None, include_history=True, cache_result=True, workers=None):
+                            market_map=None, include_history=True, cache_result=True, workers=None, timeout=15):
     """用 Yahoo spark 分批取全市場輕量即時報價；完整技術欄位再由候選股補抓。
 
     market_map 來自 stock_info 的官方市場欄位；能判斷上市／上櫃時只送一個
@@ -12105,7 +12131,7 @@ def _fetch_yahoo_spark_bulk(codes, rng="3mo", force_refresh=False,
             response = requests.get(
                 "https://query1.finance.yahoo.com/v7/finance/spark",
                 params={"symbols": symbols_param, "range": rng, "interval": "1d"},
-                headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+                headers={"User-Agent": "Mozilla/5.0"}, timeout=timeout)
             response.raise_for_status()
             payload = response.json().get("spark", {}).get("result") or []
         except Exception as exc:
@@ -12130,6 +12156,7 @@ def _fetch_yahoo_spark_bulk(codes, rng="3mo", force_refresh=False,
             timestamps = []
             previous_from_series = None
             latest_from_series = None
+            seen_days = []
             for idx, value in enumerate(raw_closes):
                 try:
                     px = float(value)
@@ -12138,6 +12165,8 @@ def _fetch_yahoo_spark_bulk(codes, rng="3mo", force_refresh=False,
                 if px <= 0:
                     continue
                 previous_from_series, latest_from_series = latest_from_series, px
+                if idx < len(raw_timestamps) and raw_timestamps[idx]:
+                    seen_days.append(datetime.fromtimestamp(int(raw_timestamps[idx]), TW_TZ).date())
                 if include_history:
                     closes.append(px)
                     try:
@@ -12150,6 +12179,8 @@ def _fetch_yahoo_spark_bulk(codes, rng="3mo", force_refresh=False,
             # 造成 1709／2605 等即時漲幅被放大，雷達便會錯誤排除或誤判。
             # 只要有最近兩個實際日線收盤，使用 closes[-2] 作為今日漲跌基準。
             previous = previous_from_series if previous_from_series is not None else meta.get("chartPreviousClose")
+            if len(seen_days) >= 2 and _skips_trading_day(*seen_days[-2:]):
+                previous = _yahoo_reported_previous(meta) or previous
             if close is None or previous in (None, 0):
                 continue
             volume = meta.get("regularMarketVolume") or 0
@@ -12377,7 +12408,7 @@ def _t86_changed_rows(data, before):
 def _revise_t86_history(limit=2):
     """證交所晚間會回頭修正 T86，下午抓到的不一定是最後版本：重抓最近幾天、只寫有變的列。
 
-    上櫃 openapi 只給最新一天，所以只在日期對得上時一併更正。
+    上櫃只更正最新一天。
     回傳 (更正列數, 抓不到的日期清單)。
     """
     stored = _t86_stored_days(limit)
@@ -12390,12 +12421,7 @@ def _revise_t86_history(limit=2):
             failed.append(day)
             continue
         if index == 0:
-            try:
-                tpex, tpex_date = fetch_tpex_institutional()
-                if tpex and tpex_date == day:
-                    data.update(tpex)
-            except Exception as exc:
-                print("⚠️ 上櫃法人更正抓取失敗：%s" % type(exc).__name__, flush=True)
+            data.update(fetch_tpex_for_day(day) or {})
         changed = _t86_changed_rows(data, before)
         if changed:
             save_t86_history(day, changed)
@@ -12420,6 +12446,87 @@ def _run_t86_revision(slot):
     _save_shared_data_snapshot(_T86_REVISION_KEY, {"slot": slot, "backfilled": True, "changed": changed},
                                data_date=None, source_meta={"source": "TWSE T86 更正"})
     return True
+
+
+_OTC_FILL = {"at": 0.0, "running": False, "done": None}
+
+
+def _otc_institutional_rows(day):
+    """某交易日已存的法人檔數 (上市, 上櫃)；用公司基本資料的市場別分。"""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""SELECT COUNT(*) FILTER (WHERE s.market = '上市'), COUNT(*) FILTER (WHERE s.market = '上櫃')
+                          FROM inst_history h JOIN stock_info s ON s.code = h.code WHERE h.trade_date = %s""", (day,))
+        listed, otc = cursor.fetchone()
+        conn.rollback()
+        cursor.close()
+        return int(listed or 0), int(otc or 0)
+    finally:
+        release_db_connection(conn)
+
+
+_INST_GAP = {"at": 0.0, "note": ""}
+
+
+def _institutional_gap_note():
+    """法人資料沒到齊時給畫面看的一句話；齊全就是空字串。快取 2 分鐘。"""
+    if time.time() - _INST_GAP["at"] < 120:
+        return _INST_GAP["note"]
+    note = ""
+    try:
+        now, latest = taiwan_now(), _latest_inst_history_date()
+        if latest:
+            listed, otc = _otc_institutional_rows(latest)
+            if listed and otc < 300:
+                note = f"上櫃股票 {latest.month}/{latest.day} 的法人還沒到，到了會自動補"
+            elif latest < now.date() and now.hour >= 17 and is_twse_trading_day(now.date()):
+                note = "今天的法人還沒到，到了會自動補"
+    except Exception as exc:
+        print("⚠️ 檢查法人是否到齊失敗：%s" % type(exc).__name__, flush=True)
+    _INST_GAP.update(at=time.time(), note=note)
+    return note
+
+
+def _fill_missing_otc(day):
+    """上市已進來、上櫃卻沒跟上時補抓；回傳是否已齊全。"""
+    listed, otc = _otc_institutional_rows(day)
+    if not listed:
+        return False  # 上市都還沒公布，等一般排程
+    if otc >= 300:
+        return True
+    data = fetch_tpex_for_day(day.strftime("%Y%m%d"))
+    if not data:
+        return False
+    save_t86_history(day.strftime("%Y%m%d"), data)
+    if _otc_institutional_rows(day)[1] < 300:
+        return False
+    print("🔁 上櫃法人補齊（%s）：%s 檔" % (day, len(data)), flush=True)
+    _t86_cache["cache_date"] = None
+    _start_chips_background_refresh()
+    _start_turning_background_refresh()
+    return True
+
+
+def _queue_otc_fill(now):
+    """收盤後 15:30 起每 10 分鐘看一次，上櫃法人缺了就補，不必等晚上 20 點的更正。"""
+    day, job = now.date(), _OTC_FILL
+    if (now.weekday() >= 5 or not (15, 30) <= (now.hour, now.minute) <= (23, 50) or job["running"]
+            or job["done"] == day or time.time() - job["at"] < 600 or not is_twse_trading_day(day)):
+        return
+    job.update(at=time.time(), running=True)
+
+    def run():
+        try:
+            with _T86_REFRESH_LOCK:
+                if _fill_missing_otc(day):
+                    job["done"] = day
+        except Exception as exc:
+            print("⚠️ 上櫃法人補抓失敗：%s" % type(exc).__name__, flush=True)
+        finally:
+            job["running"] = False
+
+    threading.Thread(target=run, name="otc-fill", daemon=True).start()
 
 
 def _queue_t86_revision(now):
@@ -13872,7 +13979,112 @@ def save_industry_momentum(stats):
         release_db_connection(conn)
 
 
-def save_picks(mode, rows, top_n=5):
+def _ranked_picks(rows):
+    """跟選股頁預設一樣：分數由高到低，同分看量能。"""
+    def number(row, key):
+        try:
+            return float(row.get(key))
+        except (TypeError, ValueError):
+            return -1.0
+    return sorted((r for r in rows or [] if isinstance(r, dict)),
+                  key=lambda r: (number(r, "score"), number(r, "vol_ratio")), reverse=True)
+
+
+def _has_picks(mode, day):
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM pick_history WHERE mode = %s AND pick_date = %s LIMIT 1", (mode, day))
+        found = cur.fetchone() is not None
+        conn.rollback()
+        cur.close()
+        return found
+    finally:
+        release_db_connection(conn)
+
+
+def _record_closing_picks(mode):
+    """把收盤後算好的選股快照前五名記進成效；那天記過就不動。回傳那天是否已有紀錄。
+
+    只讀已保存的快照，不重掃市場，所以記憶體緊的時候也能記。
+    快照必須是當天收盤後算的，日期用資料日，不用今天的日期（週末打開也不會記成週六）。
+    """
+    snap = _load_persisted_screener_snapshot(mode)
+    day, computed = (snap or {}).get("source_date"), as_taiwan_datetime((snap or {}).get("computed_at"))
+    if isinstance(day, datetime):
+        day = day.date()
+    if (not isinstance(day, date) or not computed or computed.date() < day
+            or (computed.date() == day and (computed.hour, computed.minute) < (13, 45))):
+        return False
+    if _has_picks(mode, day):
+        return True
+    if computed.date() > day and is_twse_trading_day(computed.date()) and computed.hour >= 9:
+        return False  # 隔天盤中重算的，價格已經不是那天的收盤
+    return bool(save_picks(mode, _ranked_picks(snap["rows"]), pick_date=day))
+
+
+_TODAY_PICKS = {"at": 0.0, "done": {}}
+
+
+def _queue_today_picks(now):
+    """收盤資料到齊後，每 15 分鐘看今天的選股紀錄存了沒；都存好就停。"""
+    day, job = now.date(), _TODAY_PICKS
+    if (not (16, 45) <= (now.hour, now.minute) <= (23, 50) or time.time() - job["at"] < 900
+            or not is_twse_trading_day(day)):
+        return
+    done = job["done"].setdefault(day, set())
+    if len(done) == 3:
+        return
+    job["at"] = time.time()
+    for mode in ("blackhorse", "radar", "turning"):
+        if mode in done:
+            continue
+        try:
+            if mode == "turning":
+                saved = _has_picks(mode, day) or save_turning_picks()
+            else:
+                saved = _record_closing_picks(mode) and _has_picks(mode, day)
+        except Exception as exc:
+            print("⚠️ 選股紀錄補存失敗 %s：%s" % (mode, type(exc).__name__), flush=True)
+            continue
+        if saved:
+            done.add(mode)
+
+
+_DEFERRED_SNAPSHOT = {"at": 0.0}
+
+
+def _queue_deferred_snapshot(now):
+    """每日快照後段（產業、自選評分）因記憶體不足暫緩時，晚一點有餘裕再接著做。"""
+    job = _DEFERRED_SNAPSHOT
+    if (not (17, 0) <= (now.hour, now.minute) <= (23, 30) or time.time() - job["at"] < 1200
+            or not is_twse_trading_day(now.date())):
+        return
+    job["at"] = time.time()
+    progress = _job_get_progress("每日快照") or {}
+    if progress.get("stage") not in ("industry", "watchlist", "picks") or not _background_work_memory_safe(reserve_mb=200):
+        return
+    print("♻️ 每日快照接續未完成的部分：%s" % progress["stage"], flush=True)
+    run_in_background("每日快照", _do_daily_snapshot)
+
+
+def _fold_closed_day_picks(picks):
+    """舊紀錄有幾筆記在週末（其實是前一個交易日的名單）：改回交易日，那天已有紀錄就不重複算。"""
+    days = {p["date"] for p in picks}
+    target = {}
+    for day in days:
+        real = day
+        for _ in range(15):
+            if is_twse_trading_day(real):
+                break
+            real -= timedelta(days=1)
+        target[day] = real
+    kept = [dict(p, date=target[p["date"]]) for p in picks
+            if target[p["date"]] == p["date"] or target[p["date"]] not in days]
+    return sorted(kept, key=lambda p: (-p["date"].toordinal(), p["rank"] or 999))
+
+
+def save_picks(mode, rows, top_n=5, pick_date=None):
     """
     存下今天這個模式選出的前 N 名。同一天重複跑會覆蓋，cron 跑兩次不會重複。
     存「當下價格」是關鍵——之後要算報酬得知道推薦當天是多少錢，
@@ -13934,8 +14146,8 @@ def save_picks(mode, rows, top_n=5):
                 score_streak = COALESCE(EXCLUDED.score_streak, pick_history.score_streak),
                 score_chip = COALESCE(EXCLUDED.score_chip, pick_history.score_chip)
             """,
-            picks,
-            template="(%s, %s, CURRENT_DATE, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            [(*pick[:2], pick_date or taiwan_today(), *pick[2:]) for pick in picks],
+            template="(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             page_size=100,
         )
         conn.commit()
@@ -13969,11 +14181,11 @@ def get_picks_since(mode, days=90):
         )
         rows = cursor.fetchall()
         cursor.close()
-        return [{"code": r[0], "date": r[1], "rank": r[2], "score": r[3],
+        return _fold_closed_day_picks([{"code": r[0], "date": r[1], "rank": r[2], "score": r[3],
                  "name": r[4], "industry": r[5], "price": r[6],
                  "ma_cross": r[7], "macd_cross": r[8],
                  "score_rev": r[9], "score_val": r[10], "score_mom": r[11],
-                 "score_streak": r[12], "score_chip": r[13]} for r in rows]
+                 "score_streak": r[12], "score_chip": r[13]} for r in rows])
     except Exception as e:
         print(f"❌ 讀取選股名單失敗: {e}")
         return []
@@ -15998,10 +16210,10 @@ def _line_feature_web_url(user_id, feature, base_url=None, code=None):
         "positions":("/web/portfolio",{}),
         "positions_export":("/web/positions",{}),
         "quote":("/web/stock",{"code":normalize_code(code or "")}),
-        "etf":("/web/etf-detail",{"code":normalize_code(code or "")}),
-        "news":("/web/news",{}),
+        "etf":("/web/stock-analysis",{"code":normalize_code(code or "")}),
+        "news":("/web/stocks",{}),
         "premarket":("/web/premarket",{}),
-        "debrief":("/web/postmarket",{}),
+        "debrief":("/web/portfolio",{}),
         "chips":("/web/workbench",{"tab":"籌碼"}),
         "turning":("/web/workbench",{"tab":"轉折"}),
         "blackhorse":("/web/workbench",{"tab":"黑馬"}),
@@ -16323,6 +16535,62 @@ def get_history_days_count():
         release_db_connection(conn)
 
 
+def _fetch_tpex_institutional_for_date(day):
+    """櫃買中心網站版的三大法人（可指定日期 YYYYMMDD）；openapi 沒更新或連不上時的第二來源。
+
+    欄位固定 24 欄：外資（不含自營）、外資自營、外資合計、投信、自營（自行）、自營（避險）、
+    自營合計各三欄，最後是三大法人合計。格式不符就當作沒有，不猜。
+    """
+    response = requests.get(
+        "https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade",
+        params={"type": "Daily", "sect": "AL", "date": f"{day[:4]}/{day[4:6]}/{day[6:]}", "id": "", "response": "json"},
+        timeout=20, headers={"User-Agent": "Mozilla/5.0"})
+    payload = response.json()
+    tables = payload.get("tables") or []
+    if payload.get("date") != day or not tables:
+        return None
+    fields = tables[0].get("fields") or []
+    if len(fields) != 24 or fields[0] != "代號" or "合計" not in fields[23]:
+        return None
+
+    def lots(value):
+        try:
+            return shares_to_lots(int(str(value).replace(",", "").strip()))
+        except (TypeError, ValueError):
+            return 0
+
+    result = {}
+    for row in tables[0].get("data") or []:
+        code = str(row[0]).strip() if len(row) == 24 else ""
+        if not code or _is_warrant_code(code):
+            continue
+        result[code] = {
+            "name": str(row[1]).strip() or code,
+            "foreign_net_lots": lots(row[4]),
+            "trust_net_lots": lots(row[13]),
+            "dealer_net_lots": lots(int(str(row[22]).replace(",", "")) + int(str(row[7]).replace(",", ""))),
+            "total_net_lots": lots(row[23]),
+        }
+    if result:
+        print(f"✅ 上櫃法人改由櫃買網站取得（{day}），共 {len(result)} 檔", flush=True)
+    return result or None
+
+
+def fetch_tpex_for_day(day):
+    """指定交易日（YYYYMMDD）的上櫃法人：openapi 日期對得上就用，否則改抓可指定日期的網站版。"""
+    try:
+        data, data_date = fetch_tpex_institutional()
+        if data and data_date == day:
+            return data
+    except Exception as exc:
+        print("⚠️ 上櫃 openapi 失敗：%s" % type(exc).__name__, flush=True)
+    try:
+        return _fetch_tpex_institutional_for_date(day)
+    except Exception as exc:
+        print("⚠️ 上櫃網站版失敗（%s）：%s" % (day, type(exc).__name__), flush=True)
+        return None
+
+
 def fetch_tpex_institutional():
     """
     抓上櫃三大法人買賣超（TPEx openapi）。TWSE 的 T86 只含上市，
@@ -16525,7 +16793,7 @@ def _fetch_institutional_data_impl(codes=None):
     # 上櫃：即使上市那邊抓失敗也照抓，兩個市場互相獨立，
     # 沒理由因為一邊沒資料就讓另一邊也一起沒有。
     try:
-        tpex, tpex_date = fetch_tpex_institutional()
+        tpex, tpex_date = (fetch_tpex_for_day(data_date), data_date) if data_date else fetch_tpex_institutional()
         if tpex:
             merged.update(tpex)
             # 只有在「上櫃日期跟上市同一天」時才存歷史。
@@ -16852,6 +17120,9 @@ def fetch_quote(symbol):
                             if quote_day is not None and day == quote_day]
                 if prior_days:
                     prev = prior_days[-1][1]
+                    if (tz_name == 'Asia/Taipei' and quote_day
+                            and _skips_trading_day(prior_days[-1][0], quote_day)):
+                        prev = _yahoo_reported_previous(meta) or prev
                 elif len(dated_closes) >= 2:
                     prev = dated_closes[-2][1]
                 elif same_day and meta.get('chartPreviousClose'):
@@ -20904,7 +21175,7 @@ def build_news_digest(user_id):
             {"type": "separator", "margin": "lg", "color": "#E8EAE6"},
             {"type": "button", "style": "primary", "height": "sm",
              "color": "#6E5228", "margin": "md",
-             "action": {"type": "uri", "label": "查看完整自選股新聞", "uri": web_url}},
+             "action": {"type": "uri", "label": "看每檔的公告和新聞", "uri": web_url}},
         ]
     return FlexSendMessage(
         alt_text=alt_text[:400],
@@ -22122,7 +22393,13 @@ def _do_fetch_t86():
     warn = ""
     if missing:
         warn = f"　⚠️ 近30天疑似缺 {'、'.join(d.strftime('%m/%d') for d in missing[:5])}"
-    return (f"日期 {_t86_cache.get('data_date')}、{len(data)} 檔（上市＋上櫃）、"
+    markets = "上市＋上櫃"
+    try:
+        listed, otc = _otc_institutional_rows(datetime.strptime(str(_t86_cache.get("data_date")), "%Y%m%d").date())
+        markets = f"上市 {listed}、上櫃 {otc}" + ("" if otc >= 300 else "，⚠️ 上櫃還沒到，稍後自動補抓")
+    except Exception as exc:
+        markets = f"市場別待確認：{type(exc).__name__}"
+    return (f"日期 {_t86_cache.get('data_date')}、{len(data)} 檔（{markets}）、"
             f"近30天已存 {n_days} 個交易日{warn}")
 
 
@@ -23018,6 +23295,10 @@ def _do_daily_snapshot(core_only_recovery=False):
         for idx, mode in enumerate(modes):
             if idx < start:
                 continue
+            if mode != "turning" and _record_closing_picks(mode):
+                picks_saved += 5
+                _job_mark_progress(job_name, "picks", idx + 1, len(modes))
+                continue
             if not optional_stage_ready(f"picks-{mode}", reserve_mb=280):
                 return deferred("picks")
             try:
@@ -23025,16 +23306,7 @@ def _do_daily_snapshot(core_only_recovery=False):
                     picks_saved += save_turning_picks()
                 else:
                     rows, _skipped, _mom = compute_screener_rows(mode)
-                    if mode == "radar":
-                        rows = sorted(rows, key=lambda r: (
-                            2 if r.get("breakout") == "季線新高" else (1 if r.get("breakout") else 0),
-                            r.get("vol_ratio") or 0, r.get("streak") or 0, r.get("pct") or 0),
-                            reverse=True)
-                    else:
-                        rows = sorted(rows, key=lambda r: (
-                            r.get("score") if r.get("score") is not None else -1), reverse=True)
-                    picks_saved += save_picks(mode, rows,
-                                              top_n=(10 if mode in ("blackhorse", "radar") else 5))
+                    picks_saved += save_picks(mode, _ranked_picks(rows))
             except Exception as exc:
                 print(f"❌ {mode} 選股名單快照失敗，繼續後續階段: {exc}")
                 pick_failures.append(mode)
@@ -28337,7 +28609,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 {IOS_SPLASH_LINKS}
 <script src="/static/haptics.js?v=14" defer></script>
 <title>{title}｜台股 BOT</title>
-<style>@layer sbstyle;</style>
+<style>@layer todaytop,sbstyle;</style>
 <style>{BASE_CSS}</style>
 <style>{page_extra_css}</style>
 {workbench_route_link}
@@ -29872,7 +30144,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
 <script defer src="/static/ui-feedback.js?v=20261221-1"></script>
-<script defer src="/static/app-experience.js?v=menu-1219"></script>
+<script defer src="/static/app-experience.js?v=duel-1222b"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=2">
 <script defer src="/static/page-skeleton.js?v=1"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=1">
@@ -29895,7 +30167,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=find-1218">
+<link rel="stylesheet" href="/static/today.css?v=duel-1222b">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -29906,9 +30178,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222e">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-26">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-27">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
-<script defer src="/static/onboarding-tour.js?v=tour-13"></script>
+<script defer src="/static/onboarding-tour.js?v=duel-1222b"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -36114,7 +36386,7 @@ def _spark_closes(codes):
     以前一檔一次請求，連開兩個列表就 80 次，會被 Yahoo 限流，接著點開的 K 線也讀不到。
     批次端點偶爾漏掉某一天，畫小線看不出來，但不能拿來算均線。
     """
-    found = _fetch_yahoo_spark_bulk(codes, rng="3mo", market_map=get_market_map() or {}, cache_result=False, workers=2)
+    found = _fetch_yahoo_spark_bulk(codes, rng="3mo", market_map=get_market_map() or {}, cache_result=False, workers=2, timeout=5)
     return {code: [(datetime.fromtimestamp(stamp, TW_TZ).date(), float(close))
                    for stamp, close in zip(item.get("timestamps") or [], item.get("closes") or []) if stamp]
             for code, item in found.items()}
@@ -36129,7 +36401,7 @@ _WB_SPARK_CACHE = {}
 def web_workbench_sparklines(uid):
     """黑馬／雷達列表右側的 20 日收盤迷你走勢；列表先畫出來，走勢再補。"""
     raw = request.args.get("codes", "")
-    codes = [c for c in dict.fromkeys(x.strip() for x in raw.split(",")) if re.fullmatch(r"\d{4}", c)][:40]
+    codes = [c for c in dict.fromkeys(x.strip() for x in raw.split(",")) if re.fullmatch(r"\d{4,6}[A-Z]?", c)][:40]
     out, missing, now = {}, [], time.time()
     with _WB_SPARK_LOCK:
         for code in codes:
@@ -36155,6 +36427,49 @@ def web_workbench_sparklines(uid):
                     _WB_SPARK_CACHE[code] = (now, values)
                     out[code] = values
     return jsonify(ok=True, series=out), 200, {"Cache-Control": "private, max-age=300"}
+
+
+_HOME_WATCH_CACHE = {}
+
+
+@app.route("/web/api/home-watch")
+@web_login_required
+def web_home_watch(uid):
+    """今日頁的支撐壓力和「要注意」；頁面先出來，這份隨後補上。"""
+    import home_watch
+    positions = merge_positions(get_positions(uid))
+    codes = [str(p.get("code") or "").strip() for p in positions if p.get("code")][:40]
+    key, now = (tuple(sorted(codes)), taiwan_today()), time.time()
+    hit = _HOME_WATCH_CACHE.get(key)
+    if hit and now - hit[0] < 300:
+        return jsonify(hit[1]), 200, {"Cache-Control": "private, max-age=60"}
+
+    def load(code):
+        try:
+            stock = _daily_bars().get(code) or {}
+            rows = zip(*(stock.get(field) or [] for field in ("close_dates", "closes", "highs", "lows")))
+            return code, home_watch.levels([row for row in rows if all(row[1:])])
+        except Exception as exc:
+            print(f"⚠️ 今日頁支撐壓力失敗 {code}: {type(exc).__name__}", flush=True)
+            return code, None
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        levels = {code: found for code, found in pool.map(load, codes) if found}
+    foreign = {}
+    if codes:
+        for code, day, _name, lots, _trust in sorted(_inst_rows(days=25, codes=codes), key=lambda row: str(row[1])):
+            foreign.setdefault(str(code), []).append(lots)
+    names = {str(p.get("code")): p.get("name") for p in positions}
+    stocks = [{"code": code, "name": names.get(code) or _stock_name_for_digest(code), "levels": levels.get(code),
+               "weight": (levels.get(code) or {}).get("close", 0) * float(next(p["shares"] for p in positions if str(p.get("code")) == code) or 0),
+               "streak": home_watch.streak(foreign.get(code) or [])} for code in codes]
+    payload = {"ok": True, "notes": home_watch.notes(stocks),
+               "levels": {code: [found["support"], found["resistance"]] for code, found in levels.items()}}
+    if len(_HOME_WATCH_CACHE) > 200:
+        _HOME_WATCH_CACHE.clear()
+    if levels:
+        _HOME_WATCH_CACHE[key] = (now, payload)
+    return jsonify(payload), 200, {"Cache-Control": "private, max-age=60"}
 
 
 _WB_KLINE_LOCK = threading.Lock()
@@ -36205,6 +36520,24 @@ def _inst_history_rows(code, limit):
         conn.rollback()
         cur.close()
         return rows
+    finally:
+        release_db_connection(conn)
+
+
+def _inst_history_rows_many(codes, limit):
+    """{代號: [(日期, 外資, 投信, 自營商, 合計)]}，由舊到新；一次查完。"""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""SELECT c.code, h.* FROM unnest(%s) AS c(code) CROSS JOIN LATERAL (
+                           SELECT trade_date, foreign_net_lots, trust_net_lots, dealer_net_lots, total_net_lots
+                           FROM inst_history WHERE code = c.code ORDER BY trade_date DESC LIMIT %s) h""", (list(codes), limit))
+        out = {}
+        for row in cur.fetchall():
+            out.setdefault(row[0], []).append((str(row[1]), *row[2:]))
+        conn.rollback()
+        cur.close()
+        return {code: sorted(rows) for code, rows in out.items()}
     finally:
         release_db_connection(conn)
 
@@ -36365,7 +36698,7 @@ def _revenue_history_rows(codes):
         release_db_connection(conn)
 
 
-def _wb_value_data(code, get_closes):
+def _wb_value_data(code, get_closes, rev_rows=None):
     """價值判讀 (資料, 是否齊全)；get_closes() 回 [(日期, 收盤)]，放最後才等它。"""
     import wb_value
 
@@ -36381,7 +36714,8 @@ def _wb_value_data(code, get_closes):
         day = (_load_shared_data_snapshot("valuation") or {}).get("data_date")
         return table, date.fromisoformat(str(day)[:10]) if day else None
 
-    rev_rows = attempt("月營收", lambda: _revenue_history_rows([code]).get(code) or [], [])
+    if rev_rows is None:
+        rev_rows = attempt("月營收", lambda: _revenue_history_rows([code]).get(code) or [], [])
     quarters = attempt("季報", lambda: _financial_store().quarters(code), [])
     table, valued_on = attempt("估值", valuation, ({}, None))
     industries = attempt("產業別", get_industry_map, {}) or {}
@@ -43308,6 +43642,17 @@ def _stock_page_job(code):
     return job
 
 
+def _stale_inst_day(inst, bars):
+    """這檔的法人比股價舊時回傳法人最後一天 (M/D)；一樣新、或還沒到公布時間就回空字串。"""
+    if not inst or not bars:
+        return ""
+    day, price_day = (re.sub(r"\D", "", str(rows[-1][0]))[:8] for rows in (inst, bars))
+    now = taiwan_now()
+    if price_day == now.strftime("%Y%m%d") and now.hour < 17:
+        return ""
+    return f"{int(day[4:6])}/{int(day[6:8])}" if len(day) == 8 and day < price_day else ""
+
+
 def _stock_page_answers(code, job, pool):
     """六題的 HTML；估值和籌碼同時讀，公告最多等到開頁後 2.5 秒。"""
     import stock_page
@@ -43341,7 +43686,8 @@ def _stock_page_answers(code, job, pool):
         events, late = _stock_events(code, network=False), True
     if not (value or chips or kline):
         return '<section class="wbk-card sp-wait">這檔的資料暫時讀不到，稍後再試</section>'
-    body = stock_page.render_answers(code, value, chips, kline, events, late)
+    body = stock_page.render_answers(code, value, chips, kline, events, late,
+                                     _stale_inst_day(inst, bars()))
     # 有缺的只留 20 秒，剛好夠版頭後面那個請求拿去用
     keep = None if complete and chips_complete and kline and not kline.get("saved") and not late else 20
     with _WB_KLINE_LOCK:
@@ -43407,15 +43753,24 @@ def web_stock_marks(uid):
     now, out = time.time(), _cached_stock_marks(codes)
     missing = [code for code in codes if code not in out]
     if missing:
-        try:
-            closes = _fetch_recent_closes(missing, "1y", True)
-        except Exception as exc:
-            print("⚠️ 個股清單日線失敗：%s" % type(exc).__name__, flush=True)
-            closes = {}
+        # 日線走外網、其餘走資料庫，同時等；資料庫一次查完全部代號，不要一檔一檔來回
+        def attempt(label, work, default):
+            try:
+                return work()
+            except Exception as exc:
+                print("⚠️ 個股清單%s失敗：%s" % (label, type(exc).__name__), flush=True)
+                return default
+        import wb_flow
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            closes = pool.submit(attempt, "日線", lambda: _fetch_recent_closes(missing, "1y", True), {})
+            revenue = pool.submit(attempt, "月營收", lambda: _revenue_history_rows(missing), {})
+            inst = pool.submit(attempt, "法人", lambda: _inst_history_rows_many(missing, 30), {})
+            closes, revenue, inst = closes.result(), revenue.result(), inst.result()
         for code in missing:
             bars = closes.get(code) or []
-            value, _ = (None, True) if is_etf(code) else _wb_value_data(code, lambda: [bar[:2] for bar in bars])
-            chips, _ = _wb_chips_data(code, lambda: bars)
+            value = None if is_etf(code) else _wb_value_data(
+                code, lambda: [bar[:2] for bar in bars], revenue.get(code) or [])[0]
+            chips = attempt("法人判讀", lambda: wb_flow.build_chips(inst.get(code) or [], bars), None)
             out[code] = stock_page.price_marks(value, chips)
             if bars:
                 with _WB_KLINE_LOCK:
@@ -43553,61 +43908,25 @@ def web_line_stock_detail(uid):
 @app.route("/web/postmarket")
 @web_login_required
 def web_line_postmarket(uid):
-    """LINE 盤後完整頁；不再把盤後按鈕導到持股頁。"""
-    try:
-        report=build_market_recap()
-        body=_render_report_lines_html(report, title="🌙 盤後完整分析")
-        return respond_page("盤後完整分析", body, "portfolio")
-    except Exception as exc:
-        print(f"❌ LINE 盤後完整頁失敗：{exc}")
-        return respond_page("盤後完整分析", '<section class="card"><div class="sub">盤後完整分析暫時無法取得，請稍後再試。</div></section>', "portfolio")
+    """舊的盤後分析頁已併入今日頁；舊連結直接帶過去。"""
+    return redirect("/web/portfolio")
 
 
 @app.route("/web/news")
 @web_login_required
 def web_line_news(uid):
-    """LINE 自選股新聞完整頁；與 LINE 摘要使用相同新聞來源與過濾規則。"""
-    codes=get_user_watchlist(uid)
-    if not codes:
-        return respond_page("自選股新聞", '<section class="card"><div class="sub">你的自選股清單是空的，先輸入「加 2330」之類的指令。</div></section>', "watchlist")
-    names={code:stock_display_name(code) for code in codes}
-    known=_news_company_names(names.values())
-    records=[]
-    for code in codes:
-        try:
-            items=fetch_stock_news(names[code],max_items=5,within_hours=72,subject_name=names[code],known_names=known)
-        except Exception as exc:
-            print(f"⚠️ 自選股新聞完整頁失敗 {code}: {exc}"); items=[]
-        for item in items:
-            records.append({"code":code,"name":names[code],**item})
-    rows=[]; seen=set()
-    for item in records:
-        key=str(item.get("title") or "").casefold()
-        if not key or key in seen: continue
-        seen.add(key)
-        uri=_valid_news_uri(item.get("link"))
-        link=(f'<a href="{html.escape(uri,quote=True)}" target="_blank" rel="noopener">查看原文</a>' if uri else '')
-        rows.append(f'<article class="card"><h3 style="margin:0 0 7px">{html.escape(item["name"])}（{html.escape(item["code"])}）</h3><p style="margin:0;line-height:1.7">{html.escape(item.get("title") or "")}</p><div class="sub" style="margin-top:8px">{html.escape(item.get("source") or "")}{("　"+link) if link else ""}</div></article>')
-    body='<section class="card"><h2>📰 自選股新聞</h2><div class="sub">依你的自選股整理近期財經相關標題；新聞原文仍以來源網站為準。</div></section>'
-    body += ''.join(rows) if rows else '<section class="card"><div class="sub">目前沒有抓到符合條件的相關新聞。</div></section>'
-    return respond_page("自選股新聞", body, "watchlist")
+    """舊的自選股新聞頁已併入個股概況（每檔最下面有公告和新聞）。"""
+    return redirect("/web/stocks")
 
 
 @app.route("/web/etf-detail")
 @web_login_required
 def web_line_etf_detail(uid):
-    """LINE ETF 單檔完整頁；避免點擊後只進 ETF 清單。"""
-    code=normalize_code(request.args.get("code", ""))
+    """LINE 查 ETF 的「完整分析」：直接開同一檔的個股概況。"""
+    code = normalize_code(request.args.get("code", ""))
     if not code or not is_etf(code):
-        return respond_page("ETF 分析", '<section class="card"><div class="sub">ETF 代號不正確。</div></section>', "screener")
-    try:
-        report=build_single_etf_report(code,uid)
-        text=report.text if isinstance(report,TextSendMessage) else (report.alt_text if isinstance(report,FlexSendMessage) else str(report))
-        body=_render_report_lines_html(text,title=f"📦 {code}｜ETF 完整分析")
-        return respond_page(f"{code} ETF 分析",body,"screener")
-    except Exception as exc:
-        print(f"❌ LINE ETF 完整頁失敗 {code}: {exc}")
-        return respond_page("ETF 分析", '<section class="card"><div class="sub">ETF 完整分析暫時無法取得，請稍後再試。</div></section>', "screener")
+        return redirect("/web/etf")
+    return redirect(f"/web/stock-analysis?code={code}")
 
 
 @app.route("/web/chips")
@@ -43678,349 +43997,6 @@ def _etf_performance_comparison(row):
             result["direction"] = "same"
             result["verdict_text"] = "與同期大盤相同"
     return result
-
-
-def _etf_distribution_display_text(row):
-    status = row.get("distribution_status")
-    amount = row.get("distribution_amount")
-    yield_pct = row.get("distribution_annualized_yield_pct")
-    observed = row.get("distribution_observed_yield_pct")
-    count = int(row.get("distribution_count") or 0)
-    coverage = int(row.get("distribution_coverage_days") or 0)
-    if status == "verified" and amount is not None and yield_pct is not None:
-        base = (f"原始年化參考 {float(yield_pct):.2f}%・近12月已發 {float(amount):.2f} 元"
-                f"（{count} 次）")
-    elif status == "partial" and amount is not None:
-        observed_text = f"・觀察期率 {float(observed):.2f}%" if observed is not None else ""
-        base = (f"已發配息 {float(amount):.2f} 元（{count} 次）{observed_text}；"
-                f"資料覆蓋 {coverage} 日，年化待滿 12 個月")
-    elif status == "non_distributing":
-        base = "不分配／累積型・現金配息不適用"
-    else:
-        base = "官方配息資料待確認・年化配息不列名次"
-
-    recent_text = _format_recent_distribution_records(
-        row.get("distribution_recent_records") or [], multiline=False)
-    stability_status = row.get("distribution_stability_status")
-    score_yield = row.get("distribution_score_yield_pct")
-    if stability_status == "verified_four_records" and score_yield is not None:
-        stability_text = f"評分用穩定殖利率 {float(score_yield):.2f}%（近4次中位數／平均值調整）"
-    elif status == "non_distributing":
-        stability_text = "評分配息因子不適用"
-    elif row.get("distribution_recent_count", 0) < 4:
-        stability_text = "評分用穩定殖利率待近4次資料完整"
-    else:
-        stability_text = "評分用殖利率待確認"
-    return f"{base}；{recent_text}；{stability_text}"
-
-
-def render_etf_product_ranking_html(payload, category_key, category_label,
-                                     sort_key="score", sort_order="desc"):
-    """渲染 ETF 短／長期排名；預設依綜合分數降冪，可切換四種指標。"""
-    esc = html.escape
-    sort_options = {
-        "score": ("綜合分數", "score"),
-        "return": ("價格報酬率", "return_pct"),
-        "excess": ("超額報酬", "excess_pct"),
-        "yield": ("殖利率／年化配息率", "distribution_annualized_yield_pct"),
-    }
-    selected_sort = sort_key if sort_key in sort_options else "score"
-    selected_order = sort_order if sort_order in ("asc", "desc") else "desc"
-    selected_sort_label, selected_field = sort_options[selected_sort]
-    selected_arrow = "↓" if selected_order == "desc" else "↑"
-    selected_direction = "高到低" if selected_order == "desc" else "低到高"
-
-    def sort_link(key, label):
-        active = key == selected_sort
-        next_order = ("asc" if selected_order == "desc" else "desc") if active else "desc"
-        arrow = selected_arrow if active else "↓"
-        active_class = " active" if active else ""
-        href = (f"/web/etf?category={esc(str(category_key), quote=True)}"
-                f"&sort={key}&order={next_order}")
-        aria = f"目前{label}{selected_direction}，按一下切換" if active else f"依{label}由高到低排序"
-        return (f'<a class="etf-sort-link{active_class}" href="{href}" '
-                f'aria-label="{esc(aria, quote=True)}"><span>{esc(label)}</span>'
-                f'<b aria-hidden="true">{arrow}</b></a>')
-
-    if not isinstance(payload, dict) or not isinstance(payload.get("categories"), dict):
-        return '''<section class="etf-ranking-card etf-ranking-empty">
-  <h2>ETF 商品排名</h2><p>排名資料尚在背景整理；稍後重新整理即可看到具體名次。</p></section>'''
-
-    market_date = payload.get("market_data_date") or payload.get("data_date") or "未標日期"
-    source_note = payload.get("source_note") or "價格報酬未含配息；官方現金配息另列；大盤為同期價格報酬。"
-    sections = []
-    for period_key in ("short", "long"):
-        period = (payload.get("periods") or {}).get(period_key) or {}
-        label = period.get("label") or ("短期" if period_key == "short" else "長期")
-        rows = (((payload.get("categories") or {}).get(period_key) or {})
-                .get(category_key) or [])
-        if not rows:
-            sections.append(
-                f'<div class="etf-ranking-period"><h3>{esc(label)}</h3>'
-                '<div class="etf-ranking-empty-line">資料不足，未把不完整期間硬列入排名。</div></div>')
-            continue
-
-        # 排序只使用已存在且可核實的數值；缺值永遠排在有數值之後，
-        # 不把待確認／不適用轉成 0，也不會把不同期間混在一起。
-        sortable_rows, missing_rows = [], []
-        for row in rows:
-            raw_value = row.get(selected_field)
-            try:
-                numeric_value = float(raw_value)
-                if not math.isfinite(numeric_value):
-                    raise ValueError
-            except (TypeError, ValueError):
-                missing_rows.append(row)
-            else:
-                sortable_rows.append((row, numeric_value))
-        if selected_order == "desc":
-            sortable_rows.sort(key=lambda item: (-item[1], str(item[0].get("code") or "")))
-        else:
-            sortable_rows.sort(key=lambda item: (item[1], str(item[0].get("code") or "")))
-        ordered_items = ([(row, True) for row, _value in sortable_rows] +
-                         [(row, False) for row in missing_rows])
-
-        rendered = []
-        for display_rank, (row, sort_value_available) in enumerate(ordered_items, 1):
-            rank = display_rank
-            display_rank_text = f'#{rank}' if sort_value_available else '—'
-            performance = _etf_performance_comparison(row)
-            return_pct = performance.get("return_pct")
-            market_pct = performance.get("market_return_pct")
-            excess = performance.get("excess_pct")
-            ret_text = performance.get("return_text") or "待確認"
-            market_text = performance.get("market_text") or "待確認"
-            excess_text = performance.get("excess_text") or "待確認"
-            ret_cls = "up" if return_pct is not None and return_pct >= 0 else "down"
-            performance_direction = performance.get("direction") or "unknown"
-            performance_verdict = performance.get("verdict_text") or "同期大盤或超額報酬待確認"
-            score = row.get("score")
-            score_text = f'綜合 {float(score):.0f} 分' if score is not None else "綜合評分資料不足"
-            return_rank = row.get("return_rank")
-            distribution_rank = row.get("distribution_rank")
-            if return_rank:
-                performance_rank_text = f'績效排名 #{int(return_rank)}'
-            else:
-                performance_rank_text = '績效排名 待確認'
-            if distribution_rank:
-                dividend_rank_text = f'年化配息排名 #{int(distribution_rank)}'
-            elif row.get("distribution_status") == "non_distributing":
-                dividend_rank_text = '年化配息 不適用'
-            elif row.get("distribution_status") == "partial":
-                dividend_rank_text = '年化配息 待滿12個月'
-            else:
-                dividend_rank_text = '年化配息 待確認'
-            breakdown = row.get("score_breakdown") or {}
-            weights = ETF_CATEGORY_SCORE_WEIGHTS.get(category_label) or {}
-            breakdown_parts = []
-            metric_available = {
-                "同期超額報酬": row.get("excess_pct") is not None,
-                "絕對價格報酬": row.get("return_pct") is not None,
-                "配息殖利率": row.get("distribution_score_yield_pct") is not None,
-                "回撤控制": row.get("max_drawdown_pct") is not None,
-                "波動控制": row.get("volatility_pct") is not None,
-                "資料完整度": row.get("observations") is not None,
-            }
-            for score_label, weight in weights.items():
-                if not metric_available.get(score_label, True):
-                    breakdown_parts.append(f'{score_label}待確認/{int(weight)}')
-                else:
-                    try:
-                        point = float(breakdown.get(score_label))
-                        breakdown_parts.append(f'{score_label} {point:.1f}/{int(weight)}')
-                    except (TypeError, ValueError):
-                        breakdown_parts.append(f'{score_label}待確認/{int(weight)}')
-            breakdown_text = '評分拆解：' + '・'.join(breakdown_parts)
-            distribution_text = _etf_distribution_display_text(row)
-            max_dd = row.get("max_drawdown_pct")
-            vol = row.get("volatility_pct")
-            risk_text = (f'最大回撤 {float(max_dd):.2f}%' if max_dd is not None else '最大回撤資料不足')
-            if vol is not None:
-                risk_text += f'・日波動 {float(vol):.2f}%'
-            asset_size = row.get("asset_size_billion")
-            asset_text = (f'資產規模 {float(asset_size):,.0f} 億'
-                          if asset_size is not None else '資產規模待確認')
-            holders = row.get("holders")
-            holders_text = (f'受益人次 {int(float(holders)):,}'
-                            if holders is not None else '受益人次待確認')
-            turnover = row.get("ytd_avg_turnover_million")
-            turnover_text = (f'年初至今均成交 {float(turnover):,.3f} 百萬元'
-                             if turnover is not None else '年初至今均成交待確認')
-            metric_date = row.get("official_metrics_retrieved_date")
-            metric_date_text = (f'官方欄位擷取日 {metric_date}' if metric_date else '官方欄位擷取日待確認')
-            observations = row.get("observations")
-            observation_text = (f'{int(float(observations))} 個交易日・'
-                                f'{row.get("start_date") or "未標起日"}～{row.get("end_date") or "未標迄日"}'
-                                if observations is not None else '價格觀察日數待確認')
-            score_rank = row.get("rank")
-            score_rank_text = (f'綜合排名 #{int(score_rank)}'
-                               if score_rank is not None else '綜合排名 待確認')
-            current_rank_text = ('綜合排名' if selected_sort == 'score'
-                                 else f'{selected_sort_label}排名')
-            if sort_value_available:
-                rank_badges = [f'<span>{esc(current_rank_text)} #{rank}</span>']
-            else:
-                rank_badges = [f'<span>{esc(selected_sort_label)} 待確認／不適用</span>']
-            if selected_sort != 'score' and score_rank is not None:
-                rank_badges.append(f'<span>{esc(score_rank_text)}</span>')
-            rank_badges.extend([
-                f'<span>{esc(performance_rank_text)}</span>',
-                f'<span>{esc(dividend_rank_text)}</span>',
-            ])
-            rendered.append(f'''<div class="etf-ranking-row">
-  <div class="etf-ranking-rank">{display_rank_text}</div>
-  <div class="etf-ranking-main"><div class="etf-ranking-name"><b>{esc(str(row.get("name") or row.get("code")))}</b><span>{esc(str(row.get("code") or ""))}</span></div><strong class="etf-ranking-score {ret_cls}">{score_text}</strong></div>
-  <div class="etf-ranking-ranks">{"".join(rank_badges)}</div>
-  <div class="etf-performance-compare">
-    <div class="etf-performance-head"><b>績效對照（本期間）</b><span>價格報酬不含配息</span></div>
-    <div class="etf-performance-grid">
-      <div class="etf-performance-item"><span>ETF 價格報酬</span><strong class="{ret_cls}">{esc(ret_text)}</strong></div>
-      <div class="etf-performance-item"><span>同期大盤</span><strong>{esc(market_text)}</strong></div>
-      <div class="etf-performance-item"><span>超額報酬</span><strong class="etf-excess-{performance_direction}">{esc(excess_text)}</strong></div>
-    </div>
-    <div class="etf-performance-verdict etf-excess-{performance_direction}">{esc(performance_verdict)}</div>
-  </div>
-  <div class="etf-ranking-distribution"><b>配息資料</b><span>{esc(distribution_text)}</span></div>
-  <div class="etf-ranking-support"><span><em>風險</em><b>{esc(risk_text)}</b></span><span><em>資產規模</em><b>{esc(asset_text)}</b></span><span><em>受益人次</em><b>{esc(holders_text)}</b></span><span><em>年初至今均成交</em><b>{esc(turnover_text)}</b></span></div>
-  <div class="etf-ranking-comment">{esc(str(row.get("comment") or "資料整理完成，請搭配觀測期間判讀。"))}<small>{esc(breakdown_text)}</small></div>
-  <div class="etf-ranking-provenance"><span>{esc(metric_date_text)}</span><span>{esc(observation_text)}</span></div>
-</div>''')
-        visible_html = "".join(rendered[:3])
-        hidden_html = "".join(rendered[3:])
-        ordered_count = len(ordered_items)
-        missing_count = len(missing_rows)
-        more_html = (f'<details class="etf-ranking-more">'
-                     f'<summary>查看其餘 {ordered_count - 3} 檔（預設收合）</summary>'
-                     f'<div class="etf-ranking-more-body">{hidden_html}</div></details>'
-                     if hidden_html else '')
-        missing_note = (f'另有 {missing_count} 檔因該排序欄位待確認／不適用而置後。'
-                        if missing_count else '')
-        extra_note = (f'<div class="etf-ranking-more-note">本期間共 {ordered_count} 檔符合資料門檻；'
-                      f'目前依{esc(selected_sort_label)}{esc(selected_arrow)}排序，預設顯示前 3 名，其餘 {ordered_count - 3} 檔收合。'
-                      f'{esc(missing_note)}</div>'
-                      if ordered_count > 3 else '')
-        sections.append(f'<div class="etf-ranking-period"><div class="etf-ranking-period-head"><h3>{esc(label)}</h3><span>依{esc(selected_sort_label)}{esc(selected_arrow)}・{esc(selected_direction)}</span></div>{visible_html}{more_html}{extra_note}</div>')
-
-    return f'''<section class="etf-ranking-card">
-  <div class="etf-ranking-head"><h2>{esc(category_label)}商品排名</h2><span>大盤資料日 {esc(str(market_date))}</span></div>
-  <p class="etf-ranking-note">{esc(source_note)}　名次只在「{esc(category_label)}」類別內比較，分數不可跨類別解讀；上市未滿期間者顯示資料不足，不和其他期間混比。</p>
-  <div class="etf-ranking-rank-guide"><b>本頁可依四種指標排序：</b>綜合分數、價格報酬率、超額報酬、殖利率／年化配息率。預設綜合分數由高到低；殖利率只比較官方資料完整者，待確認／不適用會排在最後。</div>
-  <div class="etf-ranking-sortbar"><span class="etf-ranking-sort-title">排序</span>{sort_link("score", "綜合分數")}{sort_link("return", "價格報酬率")}{sort_link("excess", "超額報酬")}{sort_link("yield", "殖利率／年化配息率")}<small>目前：{esc(selected_sort_label)} {selected_arrow}（{esc(selected_direction)}）</small></div>
-  <details class="etf-score-method"><summary>查看 {esc(category_label)} 評分方式（預設收合）</summary>
-    <div>{esc(_etf_score_method_text(category_label))}。各項先在同類別、同期間內做百分位比較；官方配息金額空白或未核實時，配息數值維持待確認，不會假設為 0%。高股息的配息因子使用截至資料日近 12 個月已發生現金配息總額／期末價格，並非含息總報酬。</div>
-  </details>
-  {"".join(sections)}
-</section>'''
-
-
-def render_etf_inline_detail(code, meta, quote=None, ranking_row=None):
-    """在 ETF 商品卡片下方呈現預設收合詳情，並可帶入既有排名快照的同期大盤對照。"""
-    esc = html.escape
-    code = str(code or "").strip().upper()
-    name = str(meta.get("name") or code)
-    policy = _etf_distribution_label(meta.get("distribution_policy"))
-    lines = [
-        f'<div class="etf-inline-grid">'
-        f'<div><span>管理方式</span><b>{esc(str(meta.get("management_style") or "待確認"))}</b></div>'
-        f'<div><span>策略分類</span><b>{esc(str(meta.get("category") or "待分類"))}</b></div>'
-        f'<div><span>資產類別</span><b>{esc(str(meta.get("asset_class") or "待確認"))}</b></div>'
-        f'<div><span>配息政策</span><b>{esc(policy)}</b></div>'
-        f'<div><span>上市日</span><b>{esc(str(meta.get("listing_date") or "待確認"))}</b></div>'
-        f'<div><span>發行人</span><b>{esc(str(meta.get("issuer") or "待確認"))}</b></div>'
-        f'<div><span>追蹤基準</span><b>{esc(str(meta.get("benchmark") or "待確認"))}</b></div>'
-        f'</div>'
-    ]
-    if meta.get("distribution_frequency"):
-        lines.append(f'<div class="etf-inline-note">配息頻率：{esc(str(meta["distribution_frequency"]))}</div>')
-    if meta.get("policy_note"):
-        lines.append(f'<div class="etf-inline-note">配息備註：{esc(str(meta["policy_note"]))}</div>')
-    if meta.get("classification_basis"):
-        lines.append(f'<div class="etf-inline-note">歸類依據：{esc(str(meta["classification_basis"]))}</div>')
-
-    distribution_records = meta.get("distribution_records") or []
-    if distribution_records:
-        latest = distribution_records[0]
-        latest_amount = latest.get("amount")
-        latest_date = latest.get("ex_date") or "未標日期"
-        latest_text = (f"最近一次除息日 {latest_date}・每單位 {float(latest_amount):.4f} 元"
-                       if latest_amount is not None else f"最近一次除息日 {latest_date}・金額待確認")
-        lines.append(f'<div class="etf-inline-note">官方配息：{esc(latest_text)}・已核實 {len(distribution_records)} 筆</div>')
-        recent_text = _format_recent_distribution_records(
-            _etf_recent_distribution_records(meta, limit=4), multiline=False)
-        lines.append(f'<div class="etf-inline-note">{esc(recent_text)}</div>')
-    elif meta.get("distribution_policy") == "non_distributing":
-        lines.append('<div class="etf-inline-note">官方商品資料標示為不分配／累積型；現金配息不適用。</div>')
-    else:
-        lines.append('<div class="etf-inline-note">官方已發生配息金額：待確認；空白不視為 0 元。</div>')
-
-    if quote:
-        close = quote.get("close")
-        pct = quote.get("pct")
-        if close is not None:
-            close_text = f"{float(close):,.2f}"
-            change_text = f"（{float(pct):+.2f}%）" if pct is not None else "（漲跌資料不足）"
-            lines.append(f'<div class="etf-inline-quote">最新價格：<b>{close_text}</b> {esc(change_text)}</div>')
-        if quote.get("volume") is not None:
-            lines.append(f'<div class="etf-inline-note">成交量：{int(float(quote["volume"]) / 1000):,} 張</div>')
-        closes = [float(value) for value in (quote.get("closes") or []) if value not in (None, 0)]
-        close_dates = quote.get("close_dates") or []
-        if distribution_records and close is not None:
-            end_date = _parse_history_date(close_dates[-1]) if close_dates else taiwan_today()
-            trailing = _etf_trailing_distribution_metrics(meta, end_date, close)
-            if trailing.get("status") == "verified":
-                lines.append(f'<div class="etf-inline-note">近12個月官方現金配息：{float(trailing["amount"]):.2f} 元・參考殖利率 {float(trailing["yield_pct"]):.2f}%（以期末價格估算；非含息總報酬）</div>')
-            elif trailing.get("status") == "partial":
-                observed = trailing.get("observed_yield_pct")
-                observed_text = (f'・觀察期率 {float(observed):.2f}%'
-                                 if observed is not None else '')
-                lines.append(
-                    f'<div class="etf-inline-note">已發生現金配息：{float(trailing["amount"]):.2f} 元・'
-                    f'官方紀錄覆蓋 {int(trailing.get("coverage_days") or 0)} 日{esc(observed_text)}；'
-                    f'未滿 12 個月，暫不年化、不列入年化配息排名</div>')
-        if distribution_records:
-            stability = _etf_distribution_stability_metrics(meta, end_date, close)
-            if stability.get("stability_status") == "verified_four_records":
-                lines.append(
-                    f'<div class="etf-inline-note">評分用穩定殖利率：{float(stability["score_yield_pct"]):.2f}%・'
-                    f'近4次中位數／平均值調整；原始年化值僅作參考</div>')
-            else:
-                lines.append('<div class="etf-inline-note">評分用穩定殖利率：待近4次官方配息資料完整</div>')
-        if ranking_row:
-            performance = _etf_performance_comparison(ranking_row)
-            period_label = ranking_row.get("period_label") or "排名觀測期"
-            lines.append(
-                f'<div class="etf-inline-performance">'
-                f'<div class="etf-inline-performance-head"><b>報酬對照｜{esc(str(period_label))}</b>'
-                f'<span>價格報酬不含配息</span></div>'
-                f'<div class="etf-inline-performance-grid">'
-                f'<div><span>ETF 價格報酬</span><b class="{performance["direction"]}">{esc(performance["return_text"])}</b></div>'
-                f'<div><span>同期大盤</span><b>{esc(performance["market_text"])}</b></div>'
-                f'<div><span>超額報酬</span><b class="{performance["direction"]}">{esc(performance["excess_text"])}</b></div>'
-                f'</div><strong class="etf-inline-verdict {performance["direction"]}">{esc(performance["verdict_text"])}</strong></div>')
-        if len(closes) >= 2 and closes[0] > 0:
-            return_pct = (closes[-1] / closes[0] - 1) * 100
-            period = f"{close_dates[0]} 至 {close_dates[-1]}" if close_dates else "可取得價格期間"
-            lines.append(f'<div class="etf-inline-note">可取得期間價格變化：{return_pct:+.2f}%・觀測期間：{esc(str(period))}</div>')
-        drawdown = _etf_price_drawdown_summary(closes, close_dates)
-        if drawdown:
-            dd = float(drawdown.get("max_drawdown") or 0)
-            recovery_date = drawdown.get("recovery_date")
-            if recovery_date:
-                recovery = f"已於 {recovery_date} 回到前高"
-            elif dd:
-                recovery = "截至目前尚未回到前高"
-            else:
-                recovery = "觀測期間尚無明顯回撤"
-            lines.append(f'<div class="etf-inline-note">可取得價格期間最大回撤：{dd:+.1f}%・{esc(recovery)}</div>')
-    else:
-        lines.append('<div class="etf-inline-note">目前只先顯示官方商品資料；完整行情尚在載入或暫時無法取得。</div>')
-
-    return (
-        f'<details class="etf-inline-detail">'
-        f'<summary>查看 {esc(code)} {esc(name)} 詳情</summary>'
-        f'<div class="etf-inline-detail-body">{"".join(lines)}</div>'
-        f'</details>'
-    )
 
 
 def _etf_route_guard(func):
@@ -45346,303 +45322,46 @@ def web_active_etf(uid):
 @web_login_required
 @_etf_route_guard
 def web_etf(uid):
-    """ETF 專區第一版：四類入口與已核實商品清單，不混入個股選股排名。"""
+    """ETF 專區：分類、期間、排序各選一個，商品一檔一列。"""
     if not wants_fragment():
         return render_loading_shell(
             "ETF 專區", "screener",
-            ["正在讀取 ETF 商品資料…", "正在取得最新價格…", "正在整理配息政策與資料成熟度…"],
-            note="ETF 依商品策略分組；資料尚未核實的產品不會被硬分類。",
-            staged=False)
+            ["正在讀取 ETF 清單…", "正在取得最新價格…"], staged=False)
 
-    categories = [("active", "主動式 ETF", "主動式"),
-                  ("dividend", "高股息 ETF", "高股息"),
-                  ("market", "市值型 ETF", "市值型"),
-                  ("theme", "主題型 ETF", "主題型"),
-                  ("other", "其他／待分類", "其他")]
+    categories = {"market": ("市值型", "市值型"), "dividend": ("高股息", "高股息"),
+                  "active": ("主動式", "主動式"), "theme": ("主題型", "主題型"),
+                  "other": ("其他", "其他")}
     selected = request.args.get("category", "market")
-    valid_keys = {item[0] for item in categories}
-    selected = selected if selected in valid_keys else "market"
-    selected_label, selected_category = next(
-        (label, category) for key, label, category in categories if key == selected)
-    tabs = "".join(
-        f'<a class="{"on" if key == selected else ""}" href="/web/etf?category={key}">{html.escape(label)}</a>'
-        for key, label, _category in categories)
+    selected = selected if selected in categories else "market"
+    period = "long" if request.args.get("period") == "long" else "short"
+    sort_key = request.args.get("sort", "score").strip().lower()
+    descending = request.args.get("order", "desc").strip().lower() != "asc"
+    if sort_key not in {item[0] for item in etf_zone.SORTS}:
+        sort_key = "score"
 
-    catalog = get_etf_catalog_products()
     products = sorted(
-        [(code, meta) for code, meta in catalog.items()
-         if meta.get("category") == selected_category],
-        key=lambda pair: (str(pair[1].get("listing_date") or ""), pair[0]),
-        reverse=True)
-    ranking_keys = {"active", "dividend", "market", "theme"}
-    ranking_payload = None
-    ranking_fresh = False
-    ranking_source = ""
-    if selected in ranking_keys:
-        ranking_payload, ranking_fresh, ranking_source = _load_etf_product_ranking_snapshot()
-        if ranking_payload is None or not ranking_fresh:
+        [(code, meta) for code, meta in get_etf_catalog_products().items()
+         if meta.get("category") == categories[selected][1]],
+        key=lambda pair: (str(pair[1].get("listing_date") or ""), pair[0]), reverse=True)
+    payload, note = None, ""
+    if selected != "other":
+        payload, fresh, _source = _load_etf_product_ranking_snapshot()
+        if payload is None or not fresh:
             _start_etf_product_ranking_refresh()
-        sort_key = request.args.get("sort", "score").strip().lower()
-        sort_order = request.args.get("order", "desc").strip().lower()
-        if sort_key not in {"score", "return", "excess", "yield"}:
-            sort_key = "score"
-        if sort_order not in {"asc", "desc"}:
-            sort_order = "desc"
-        ranking_html = render_etf_product_ranking_html(
-            ranking_payload, selected, selected_label.replace(" ETF", ""),
-            sort_key=sort_key, sort_order=sort_order)
-        if ranking_payload and not ranking_fresh:
-            ranking_html = (f'<div class="etf-ranking-status">目前先顯示{html.escape(ranking_source)}的最近排名；'
-                            '最新行情正在背景更新。</div>' + ranking_html)
-        elif ranking_payload is None:
-            ranking_html = ('<div class="etf-ranking-status">排名資料正在背景建立；'
-                            '本頁先列出官方商品，稍後重新整理即可看到具體名次。</div>' + ranking_html)
-    else:
-        ranking_html = '''<section class="etf-ranking-card etf-ranking-empty">
-  <h2>其他／待分類</h2><p>第一版不把債券、槓桿／反向、期貨與多資產商品混入四類股票型 ETF 排名。</p></section>'''
+            note = ("排名還在整理，先列出商品，晚點再打開就有名次。" if payload is None
+                    else "這是上一次的排名，最新的正在更新。")
 
-    # 排名 payload 與商品卡共用同一份類別資料；短期列在前，
-    # 沒有短期排名時才用長期資料做卡片摘要，不跨類別混用。
-    ranking_lookup = {}
-    if isinstance(ranking_payload, dict):
-        for period_key in ("short", "long"):
-            period_rows = ((ranking_payload.get("categories") or {}).get(period_key) or {}).get(selected) or []
-            period_label = ((ranking_payload.get("periods") or {}).get(period_key) or {}).get("label") or period_key
-            for ranking_row in period_rows:
-                code = str(ranking_row.get("code") or "").upper()
-                if code and code not in ranking_lookup:
-                    ranking_item = dict(ranking_row)
-                    ranking_item["period_label"] = period_label
-                    ranking_lookup[code] = ranking_item
-
-    # CMoney 風格的上方摘要：每個數字都來自本類商品與官方／排名快照，
-    # 只有存在真實數值才顯示，不以 0 代替未知。
-    def overview_value(label, value, sub=""):
-        return (f'<div class="etf-overview-item"><span>{html.escape(label)}</span>'
-                f'<b>{html.escape(str(value))}</b>'
-                f'{f"<small>{html.escape(str(sub))}</small>" if sub else ""}</div>')
-
-    size_rows = [(code, meta) for code, meta in products
-                 if (meta.get("official_metrics") or {}).get("asset_size_billion") is not None]
-    size_leader = max(size_rows,
-                      key=lambda pair: float((pair[1].get("official_metrics") or {}).get("asset_size_billion")),
-                      default=None)
-    short_rows = (((ranking_payload or {}).get("categories") or {}).get("short") or {}).get(selected) or []
-    performance_leader = next((row for row in short_rows if row.get("return_rank") == 1), None)
-    dividend_leader = next((row for row in short_rows if row.get("distribution_rank") == 1), None)
-    overview = [overview_value("本類商品", f"{len(products)} 檔", selected_label)]
-    if size_leader:
-        size_code, size_meta = size_leader
-        size_value = (size_meta.get("official_metrics") or {}).get("asset_size_billion")
-        overview.append(overview_value("最大資產規模", f"{float(size_value):,.0f} 億",
-                                       f"{size_meta.get('name') or size_code}（{size_code}）"))
-    else:
-        overview.append(overview_value("最大資產規模", "待確認", "TWSE 官方欄位尚未取得"))
-    if performance_leader:
-        perf_value = performance_leader.get("return_pct")
-        perf_text = f"{performance_leader.get('name') or performance_leader.get('code')}"
-        overview.append(overview_value("績效排名 #1",
-                                       f"{float(perf_value):+.2f}%" if perf_value is not None else "待確認",
-                                       f"{perf_text}（價格報酬）"))
-    else:
-        overview.append(overview_value("績效排名 #1", "待確認", "完整期間資料尚在整理"))
-    if dividend_leader:
-        div_value = dividend_leader.get("distribution_annualized_yield_pct")
-        div_text = f"{dividend_leader.get('name') or dividend_leader.get('code')}"
-        overview.append(overview_value("年化配息排名 #1",
-                                       f"{float(div_value):.2f}%" if div_value is not None else "待確認",
-                                       f"{div_text}（官方紀錄滿約 12 個月）"))
-    else:
-        overview.append(overview_value("年化配息排名 #1", "待確認", "未滿約 12 個月者不列名次"))
-    overview_html = (f'<div class="etf-overview-grid">{"".join(overview)}</div>'
-                     '<div class="etf-overview-note">上方摘要只在目前選定類別內比較；每檔卡片另列資產規模、價格報酬、同期大盤、配息與風險。官方商品欄位採擷取日標示，缺值維持待確認。</div>')
-
-    # 商品池完整列出；即時價格只抓前 20 檔，並行批次取得，避免 20 檔
-    # 逐檔等待 Yahoo timeout 累積成數分鐘。價格缺失只影響該卡，不影響整頁。
-    price_codes = {code for code, _meta in products[:20]}
-    price_codes.update(code for code in ("0050", "00981A", "009816")
-                       if any(product_code == code for product_code, _meta in products))
-    try:
-        price_quotes = get_realtime_stocks_bulk(
-            sorted(price_codes), workers=16, rng="1y", market_suffix=".TW") if price_codes else {}
-    except Exception as exc:
-        print(f"⚠️ ETF 商品批次行情失敗: {exc}")
-        price_quotes = {}
-    cards = []
-    for code, meta in products:
-        quote = price_quotes.get(code) if code in price_codes else None
-        policy = _etf_distribution_label(meta.get("distribution_policy"))
-        maturity = _etf_maturity_label(meta.get("listing_date")).replace("資料成熟度：", "")
-        if quote:
-            close = quote.get("close")
-            pct = quote.get("pct")
-            close_txt = f"{close:,.2f}" if close is not None else "—"
-            pct_txt = f"{pct:+.2f}%" if pct is not None else "漲跌資料不足"
-            price_html = f'<div class="etf-price">{close_txt} <span>{pct_txt}</span></div>'
-        else:
-            price_html = '<div class="etf-price etf-price-muted">商品資料已列出；完整行情暫缺</div>'
-        ranking_row = dict(ranking_lookup.get(code) or {})
-        inline_detail = render_etf_inline_detail(code, meta, quote, ranking_row)
-        official_metrics = meta.get("official_metrics") or {}
-        asset_size = official_metrics.get("asset_size_billion")
-        asset_text = f"{float(asset_size):,.0f} 億" if asset_size is not None else "待確認"
-        performance_value = ranking_row.get("return_pct")
-        performance_text = (f"{float(performance_value):+.2f}%" if performance_value is not None else "待確認")
-        distribution_value = ranking_row.get("distribution_annualized_yield_pct")
-        distribution_observed = ranking_row.get("distribution_observed_yield_pct")
-        distribution_status = ranking_row.get("distribution_status")
-        if distribution_value is not None:
-            distribution_text = f"{float(distribution_value):.2f}%"
-        elif distribution_status == "partial" and distribution_observed is not None:
-            distribution_text = f"觀察 {float(distribution_observed):.2f}%"
-        elif distribution_status == "non_distributing":
-            distribution_text = "不適用"
-        else:
-            distribution_text = "待確認"
-        holders_value = official_metrics.get("holders")
-        holders_text = f"{int(float(holders_value)):,}" if holders_value is not None else "待確認"
-        cards.append(f'''<div class="etf-row">
-  <div><b>{html.escape(str(meta.get("name") or code))}</b><span class="etf-code">{html.escape(code)}</span></div>
-  <div class="etf-key-metrics"><span><em>資產規模</em><b>{html.escape(asset_text)}</b></span><span><em>績效</em><b>{html.escape(performance_text)}</b></span><span><em>{'年化殖利率' if distribution_value is not None else '殖利率'}</em><b>{html.escape(distribution_text)}</b></span><span><em>受益人次</em><b>{html.escape(holders_text)}</b></span></div>
-  {price_html}
-  <div class="etf-meta">上市日：{html.escape(str(meta.get("listing_date") or "待確認"))}・發行人：{html.escape(str(meta.get("issuer") or "待確認"))}</div>
-  <div class="etf-meta">{html.escape(policy)}・{html.escape(maturity)}・{html.escape(str(meta.get("asset_class") or "待確認"))}</div>
-  <div class="etf-meta">基準：{html.escape(str(meta.get("benchmark") or "待確認"))}</div>
-  <div class="etf-meta">歸類依據：{html.escape(str(meta.get("classification_basis") or "待確認"))}</div>
-  {inline_detail}
-</div>''')
-    if not cards:
-        cards.append('<div class="etf-empty">官方清單目前沒有屬於此分類的上市商品。</div>')
-
-    body = f'''<style>
-.etf-hero{{padding:4px 0 14px}}
-.etf-hero h1{{margin:0 0 6px;font-size:26px}}
-.etf-note{{color:var(--ink-soft);font-size:13px;line-height:1.7}}
-.etf-tabs{{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px}}
-.etf-tabs a{{white-space:nowrap;padding:9px 12px;border:1px solid #dedbd2;border-radius:999px;color:var(--ink-soft);text-decoration:none;background:#fff}}
-.etf-tabs a.on{{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:700}}
-.etf-card,.etf-detail{{background:#fff;border:1px solid #E5E5EA;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 3px 14px rgba(35,39,35,.05)}}
-.etf-card h2,.etf-detail h2{{margin:0 0 10px;font-size:20px}}
-.etf-row{{padding:14px 0;border-top:1px solid #eee;line-height:1.65}}
-.etf-row:first-child{{border-top:0}}
-.etf-row b{{font-size:17px;color:var(--ink)}}
-.etf-code{{margin-left:8px;color:var(--ink-faint);font-size:13px}}
-.etf-row small{{display:block;color:var(--ink-soft);font-size:12px}}
-.etf-price{{margin-top:5px;font-size:20px;font-weight:700;color:var(--ink)}}
-.etf-price span{{margin-left:5px;color:var(--red);font-size:15px}}
-.etf-meta{{color:var(--ink-soft);font-size:12.5px;margin-top:4px}}
-.etf-links{{margin-top:7px;font-size:13px}}
-.etf-links a{{color:var(--brass);font-weight:700}}
-.etf-empty{{color:var(--ink-soft);line-height:1.7;padding:8px 0}}
-.etf-overview-grid{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0 8px}}
-.etf-overview-item{{min-width:0;background:#fff;border:1px solid #E5E5EA;border-radius:12px;padding:11px 10px;box-shadow:0 3px 14px rgba(35,39,35,.04)}}
-.etf-overview-item span{{display:block;color:var(--ink-soft);font-size:11.5px;line-height:1.45}}
-.etf-overview-item b{{display:block;margin-top:4px;color:var(--ink);font-size:18px;line-height:1.25;overflow-wrap:anywhere}}
-.etf-overview-item small{{display:block;margin-top:4px;color:var(--ink-faint);font-size:10.5px;line-height:1.45;overflow-wrap:anywhere}}
-.etf-overview-note{{color:var(--ink-faint);font-size:11.5px;line-height:1.55;margin:0 2px 10px}}
-.etf-key-metrics{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:10px 0 4px;padding:9px 0;border-top:1px solid #eee;border-bottom:1px solid #eee}}
-.etf-key-metrics span{{min-width:0;display:flex;flex-direction:column;gap:2px}}
-.etf-key-metrics em{{font-style:normal;color:var(--ink-soft);font-size:11px;line-height:1.35}}
-.etf-key-metrics b{{font-size:14px;line-height:1.35;overflow-wrap:anywhere}}
-.etf-ranking-card{{background:#fff;border:1px solid #E5E5EA;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 3px 14px rgba(35,39,35,.05);max-width:100%;overflow:hidden;box-sizing:border-box}}
-.etf-ranking-head{{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap;min-width:0}}
-.etf-ranking-head h2{{margin:0;font-size:20px;line-height:1.35}}
-.etf-ranking-head span{{font-size:11px;color:var(--ink-faint);white-space:normal;overflow-wrap:anywhere}}
-.etf-ranking-note,.etf-ranking-status{{color:var(--ink-soft);font-size:12.5px;line-height:1.65}}
-.etf-ranking-rank-guide{{margin:8px 0 10px;padding:8px 10px;background:#FFFFFF;border:1px solid #EFEFF4;border-radius:8px;color:var(--ink-soft);font-size:11.5px;line-height:1.55}}
-.etf-ranking-rank-guide b{{color:var(--brass)}}
-.etf-ranking-status{{padding:10px 12px;background:#F9F9FB;border-left:3px solid var(--brass);border-radius:8px;margin:12px 0}}
-.etf-ranking-period{{margin-top:14px}}
-.etf-ranking-period-head{{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:5px}}
-.etf-ranking-period-head h3{{margin:0;font-size:16px;color:var(--ink)}}
-.etf-ranking-period-head span{{color:var(--ink-faint);font-size:10.5px;line-height:1.4;overflow-wrap:anywhere}}
-.etf-ranking-sortbar{{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0 12px;padding:9px 10px;background:#fbfaf6;border:1px solid #EFEFF4;border-radius:10px}}
-.etf-ranking-sort-title{{color:var(--ink-soft);font-size:11.5px;font-weight:700;margin-right:2px}}
-.etf-sort-link{{display:inline-flex;align-items:center;gap:4px;padding:5px 7px;border:1px solid #e4dfd2;border-radius:999px;background:#fff;color:var(--ink-soft);font-size:11px;line-height:1.25;text-decoration:none;white-space:normal}}
-.etf-sort-link b{{color:var(--brass);font-size:13px;line-height:1}}
-.etf-sort-link.active{{background:#f5efe3;border-color:#d9c39b;color:var(--ink);font-weight:700}}
-.etf-ranking-sortbar small{{flex-basis:100%;color:var(--ink-faint);font-size:10.5px;line-height:1.4}}
-.etf-ranking-period h3{{margin:0 0 5px;font-size:16px;color:var(--ink)}}
-.etf-ranking-row{{display:grid;grid-template-columns:30px minmax(0,1fr);gap:0 9px;padding:13px 0;border-top:1px solid #eee;align-items:start}}
-.etf-ranking-rank{{font-size:16px;font-weight:800;color:var(--brass);padding-top:3px}}
-.etf-ranking-main{{min-width:0;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}}
-.etf-ranking-name{{min-width:0;display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}}
-.etf-ranking-name b{{font-size:19px;line-height:1.35;color:var(--ink);font-weight:800;word-break:keep-all;overflow-wrap:break-word}}
-.etf-ranking-name span{{color:var(--ink-soft);font-size:13px;font-weight:700;white-space:nowrap}}
-.etf-ranking-score{{flex:none;font-size:20px;line-height:1.3;font-weight:800;text-align:right;white-space:nowrap}}
-.etf-ranking-score.up{{color:var(--red)}}
-.etf-ranking-score.down{{color:var(--green)}}
-.etf-ranking-ranks{{grid-column:2;display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;min-width:0}}
-.etf-ranking-ranks span{{display:inline-block;padding:3px 7px;border:1px solid #e6dfd1;border-radius:999px;background:#fcfaf4;color:var(--brass);font-size:11px;line-height:1.35;white-space:normal}}
-.etf-ranking-numbers{{grid-column:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px;margin-top:6px;min-width:0}}
-.etf-ranking-numbers span{{display:block;color:var(--ink-soft);font-size:11.5px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}}
-.etf-performance-compare{{grid-column:2;margin-top:9px;padding:10px 11px;border:1px solid #e5ddcf;border-radius:10px;background:#fbfaf6;min-width:0}}
-.etf-performance-head{{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:7px}}
-.etf-performance-head b{{font-size:14px;line-height:1.4;color:var(--ink)}}
-.etf-performance-head span{{font-size:10.5px;line-height:1.4;color:var(--ink-faint)}}
-.etf-performance-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}}
-.etf-performance-item{{min-width:0;padding:6px 7px;border-left:3px solid #d9d2c4;background:#fff}}
-.etf-performance-item span{{display:block;font-size:10.5px;line-height:1.4;color:var(--ink-soft)}}
-.etf-performance-item strong{{display:block;margin-top:2px;font-size:16px;line-height:1.3;font-weight:800;overflow-wrap:anywhere}}
-.etf-performance-verdict{{margin-top:7px;font-size:12px;line-height:1.45;font-weight:700;overflow-wrap:anywhere}}
-.etf-excess-better{{color:var(--red)}}
-.etf-excess-worse{{color:var(--green)}}
-.etf-excess-same,.etf-excess-unknown{{color:var(--ink-soft)}}
-.etf-ranking-distribution{{grid-column:2;margin-top:8px;padding:8px 10px;border-left:3px solid #d4b16c;background:#FFFFFF;min-width:0}}
-.etf-ranking-distribution b{{display:block;margin-bottom:3px;color:var(--ink);font-size:13.5px;line-height:1.4}}
-.etf-ranking-distribution span{{display:block;color:var(--ink-soft);font-size:12px;line-height:1.6;overflow-wrap:anywhere}}
-.etf-ranking-support{{grid-column:2;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px;min-width:0}}
-.etf-ranking-support span{{min-width:0;display:flex;flex-direction:column;gap:2px}}
-.etf-ranking-support em{{font-style:normal;color:var(--ink-faint);font-size:10.5px;line-height:1.35}}
-.etf-ranking-support b{{color:var(--ink-soft);font-size:11.5px;line-height:1.45;overflow-wrap:anywhere}}
-.etf-ranking-comment{{grid-column:2;color:var(--ink-soft);font-size:12.5px;line-height:1.55;padding-top:7px;overflow-wrap:anywhere}}
-.etf-ranking-comment small{{display:block;color:var(--ink-faint);font-size:10.5px;line-height:1.45;margin-top:4px;overflow-wrap:anywhere}}
-.etf-ranking-provenance{{grid-column:2;display:flex;gap:8px;flex-wrap:wrap;color:var(--ink-faint);font-size:10.5px;line-height:1.45;margin-top:5px;overflow-wrap:anywhere}}
-.etf-ranking-provenance span{{min-width:0;overflow-wrap:anywhere}}
-.etf-ranking-more-note,.etf-ranking-empty-line{{color:var(--ink-soft);font-size:12px;line-height:1.6;padding:7px 0}}
-.etf-ranking-more{{margin:4px 0 0;border-top:1px solid #EFEFF4}}
-.etf-ranking-more summary{{cursor:pointer;padding:10px 2px 7px;color:var(--brass);font-size:12px;font-weight:700;line-height:1.45;list-style-position:inside}}
-.etf-ranking-more summary::marker{{color:var(--brass)}}
-.etf-ranking-more-body{{padding:0 8px;border-left:2px solid #EFEFF4;background:#FFFFFF}}
-.etf-ranking-more-body .etf-ranking-row:first-child{{border-top:0}}
-.etf-ranking-more-note{{font-size:10.5px;color:var(--ink-faint);padding-top:4px}}
-.etf-score-method{{margin:8px 0 12px;border:1px solid #EFEFF4;border-radius:9px;padding:7px 10px;color:var(--ink-soft);font-size:11.5px;line-height:1.55;background:#fcfbf8}}
-.etf-score-method summary{{cursor:pointer;color:var(--brass);font-weight:700}}
-@media (max-width:480px){{.etf-overview-grid{{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}}.etf-overview-item{{padding:9px 8px}}.etf-overview-item b{{font-size:16px}}.etf-key-metrics{{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}}.etf-ranking-sortbar{{align-items:flex-start;gap:5px;padding:8px}}.etf-sort-link{{font-size:10.5px;padding:5px 6px}}.etf-ranking-period-head span{{font-size:10px}}.etf-ranking-row{{grid-template-columns:27px minmax(0,1fr);gap:0 7px}}.etf-ranking-main{{gap:5px}}.etf-ranking-name b{{font-size:18px}}.etf-ranking-name span{{font-size:12px}}.etf-ranking-score{{font-size:19px}}.etf-ranking-ranks{{gap:4px;margin-top:5px}}.etf-ranking-ranks span{{font-size:10.5px;padding:3px 6px}}.etf-performance-compare{{padding:9px 9px}}.etf-performance-head b{{font-size:13.5px}}.etf-performance-grid{{grid-template-columns:1fr;gap:5px}}.etf-performance-item{{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:6px 7px}}.etf-performance-item span{{font-size:11px}}.etf-performance-item strong{{font-size:17px;text-align:right}}.etf-performance-verdict{{font-size:12.5px}}.etf-ranking-distribution{{padding:8px 9px}}.etf-ranking-distribution span{{font-size:12.5px}}.etf-ranking-support{{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px}}.etf-ranking-numbers{{grid-template-columns:1fr;gap:1px;margin-top:5px}}.etf-ranking-comment{{font-size:12px}}.etf-ranking-provenance{{display:block}}.etf-ranking-provenance span{{display:block;margin-top:2px}}.etf-ranking-more-body{{padding:0 5px}}.etf-inline-performance{{padding:9px}}.etf-inline-performance-head b{{font-size:13.5px}}.etf-inline-performance-grid{{grid-template-columns:1fr;gap:5px}}.etf-inline-performance-grid div{{flex-direction:row;justify-content:space-between;align-items:baseline;gap:8px}}.etf-inline-performance-grid b{{font-size:17px;text-align:right}}}}
-.etf-inline-detail{{margin-top:10px;border-top:1px solid #eee;padding-top:8px}}
-.etf-inline-detail summary{{cursor:pointer;color:var(--brass);font-size:13px;font-weight:700;padding:4px 0}}
-.etf-inline-detail-body{{margin-top:8px;padding:10px 11px;background:#FFFFFF;border:1px solid #EFEFF4;border-radius:10px}}
-.etf-inline-grid{{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}}
-.etf-inline-grid div{{display:flex;flex-direction:column;gap:2px}}
-.etf-inline-grid span,.etf-inline-note{{color:var(--ink-soft);font-size:12px;line-height:1.6}}
-.etf-inline-grid b{{font-size:13px;color:var(--ink);line-height:1.55}}
-.etf-inline-quote{{margin-top:8px;padding-top:8px;border-top:1px solid #E5E5EA;font-size:13px;color:var(--ink)}}
-.etf-inline-performance{{margin-top:10px;padding:10px;border:1px solid #e5ddcf;border-radius:9px;background:#FFFFFF}}
-.etf-inline-performance-head{{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}}
-.etf-inline-performance-head b{{font-size:14px;line-height:1.4;color:var(--ink)}}
-.etf-inline-performance-head span{{font-size:10.5px;color:var(--ink-faint)}}
-.etf-inline-performance-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}}
-.etf-inline-performance-grid div{{min-width:0;display:flex;flex-direction:column;gap:2px;padding:5px 6px;background:#fff;border-left:3px solid #d9d2c4}}
-.etf-inline-performance-grid span{{font-size:10.5px;color:var(--ink-soft);line-height:1.35}}
-.etf-inline-performance-grid b{{font-size:16px;line-height:1.3;font-weight:800;overflow-wrap:anywhere}}
-.etf-inline-verdict{{display:block;margin-top:6px;font-size:12px;line-height:1.45;font-weight:700;overflow-wrap:anywhere}}
-.etf-inline-performance .better,.etf-inline-verdict.better{{color:var(--red)}}
-.etf-inline-performance .worse,.etf-inline-verdict.worse{{color:var(--green)}}
-.etf-inline-performance .same,.etf-inline-performance .unknown,.etf-inline-verdict.same,.etf-inline-verdict.unknown{{color:var(--ink-soft)}}
-</style>
-<div class="tabs">
-  <a href="/web/screener?mode=blackhorse">黑馬</a>
-  <a href="/web/screener?mode=radar">雷達</a>
-  <a href="/web/chips">籌碼超人</a>
-  <a href="/web/screener?mode=review">成效</a>
-  <a href="/web/screener?mode=turning">轉折觀察</a>
-  <a href="/web/etf" class="on">ETF 專區</a>
-</div>
-<div class="etf-hero"><div class="eyebrow">台股 BOT</div><h1>ETF 專區</h1><p class="etf-note">官方 TWSE 上市清單目前載入 {len(catalog)} 檔；依名稱／標的關鍵字作第一版策略分組。ETF 不套用個股黑馬、雷達或籌碼超人邏輯，未知配息政策顯示為待確認。</p></div>
-<div class="etf-tabs">{tabs}</div>
-{overview_html}
-{ranking_html}
-<section class="etf-card"><h2>{html.escape(selected_label)}（{len(products)} 檔）</h2><div class="etf-note">完整列出官方已上市商品；每檔詳情都直接放在卡片下方，預設收合，點擊「查看 ETF 詳情」即可展開。分類是可解釋規則候選，不代表官方策略認證。</div>{"".join(cards)}</section>'''
+    # 只抓第一眼看得到的那幾檔；其他的用排名快照裡的收盤價。
+    codes = etf_zone.visible_codes(selected, products, payload, period, sort_key, descending)
+    quotes = {}
+    if codes:
+        try:
+            quotes = get_realtime_stocks_bulk(codes, workers=10, rng="1mo", market_suffix=".TW")
+        except Exception as exc:
+            print(f"⚠️ ETF 商品批次行情失敗: {exc}")
+    body = etf_zone.render([(key, value[0]) for key, value in categories.items()],
+                           selected, products, payload, period, sort_key, descending,
+                           quotes, note)
     return respond_page("ETF 專區", body, "screener")
 
 
@@ -45956,7 +45675,7 @@ def web_watchlist_dashboard(uid):
             rows.append(f'<div class="watch-dashboard-row"><div><b>{html.escape(code)}</b><small>查無可用行情或既有評分資料</small></div><span class="flat">—</span></div>')
             continue
         stock = item.get("stock") or {}
-        asset_type = item.get("asset_type") or ("ETF" if is_etf(code) else "個股")
+        asset_type = "ETF" if is_etf(code) else "個股"
         score = item.get("total")
         close = stock.get("close")
         change = stock.get("pct")
@@ -46679,19 +46398,109 @@ _HV2_JS = r'''<script>
     if(b.hidden!==hide)b.hidden=hide;if(b.textContent!==label)b.textContent=label;
     b.setAttribute('aria-expanded',String(open));
   }
-  function syncAll(){root.querySelectorAll('[data-hv2-group]').forEach(syncGroup);setImpactMode(root.dataset.impactMode||'contribution');}
+  function syncAll(){root.querySelectorAll('[data-hv2-group]').forEach(syncGroup);syncImpact();syncToday();}
+  // 走勢對決：近一個月我和大盤，贏的地方塗紅、輸的塗綠；下面是每天贏或輸。
+  var duelKey='';
+  function curve(points){
+    // 單調三次曲線：線不會衝過實際的高低點。
+    var n=points.length,d='M'+points[0].join(' '),m=[],t=[];if(n<3)return d+'L'+points[n-1].join(' ');
+    for(var i=0;i<n-1;i++)m.push((points[i+1][1]-points[i][1])/(points[i+1][0]-points[i][0]));
+    t.push(m[0]);for(i=1;i<n-1;i++)t.push(m[i-1]*m[i]<=0?0:2*m[i-1]*m[i]/(m[i-1]+m[i]));t.push(m[n-2]);
+    for(i=0;i<n-1;i++){var h=(points[i+1][0]-points[i][0])/3;d+='C'+[points[i][0]+h,points[i][1]+t[i]*h,points[i+1][0]-h,points[i+1][1]-t[i+1]*h,points[i+1][0],points[i+1][1]].map(function(v){return v.toFixed(1);}).join(' ');}
+    return d;
+  }
+  function brief(v){return (v>0?'+':'')+v.toFixed(1)+'%';}
+  function drawDuel(pct,market,rel){
+    var box=root.querySelector('[data-home-duel]');if(!box)return;
+    var key=[pct,market,rel].join('|');if(key===duelKey)return;duelKey=key;
+    var rows=[];try{rows=JSON.parse(box.dataset.homeDuel).filter(function(r){return r[1]!=null&&r[2]!=null;});}catch(ignore){}
+    var last=rows[rows.length-1],live=Number.isFinite(pct)&&Number.isFinite(market);
+    if(last&&live&&last[0]<box.dataset.day)rows.push([box.dataset.day,((1+last[1]/100)*(1+pct/100)-1)*100,((1+last[2]/100)*(1+market/100)-1)*100]);
+    if(rows.length<4){box.innerHTML='<p class="duel-wait">再累積幾天收盤，就能看到你和大盤的走勢</p>';return;}
+    var n=rows.length,W=358,H=132,values=[];rows.forEach(function(r){values.push(r[1],r[2]);});
+    var low=Math.min.apply(null,values),high=Math.max.apply(null,values),span=high-low||1;
+    function at(i,v){return [+(4+i*(W-52)/(n-1)).toFixed(1),+(10+(high-v)/span*(H-22)).toFixed(1)];}
+    var me=rows.map(function(r,i){return at(i,r[1]);}),mk=rows.map(function(r,i){return at(i,r[2]);}),meLine=curve(me),mkLine=curve(mk),end=me[n-1],mend=mk[n-1];
+    var area=meLine+'L'+mend.join(' ')+curve(mk.slice().reverse()).slice(1).replace(/^[^C]*/,'')+'Z';
+    var gap=rows[n-1][1]-rows[n-1][2],push=Math.max(0,(15-Math.abs(end[1]-mend[1]))/2)*(end[1]<=mend[1]?-1:1);
+    var days=[];for(var i=1;i<n;i++)days.push(((1+rows[i][1]/100)/(1+rows[i-1][1]/100)-(1+rows[i][2]/100)/(1+rows[i-1][2]/100))*100);
+    if(Number.isFinite(rel)&&rows[n-1][0]===box.dataset.day)days[days.length-1]=rel;
+    var most=Math.max.apply(null,days.map(Math.abs))||1,step=W/days.length,won=days.filter(function(v){return v>0;}).length;
+    var word=Math.abs(gap)<.05?'和大盤差不多':(gap>0?'贏 ':'輸 ')+Math.abs(gap).toFixed(1)+'%';
+    box.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="近一個月我 '+signed(rows[n-1][1])+'%，大盤 '+signed(rows[n-1][2])+'%"><defs><clipPath id="duelUp"><path d="'+mkLine+'L'+mend[0]+' 0L4 0Z"/></clipPath><clipPath id="duelDown"><path d="'+mkLine+'L'+mend[0]+' '+H+'L4 '+H+'Z"/></clipPath></defs>'
+      +'<path class="duel-win" clip-path="url(#duelUp)" d="'+area+'"/><path class="duel-lose" clip-path="url(#duelDown)" d="'+area+'"/><path class="duel-glow" d="'+meLine+'"/><path class="duel-market" d="'+mkLine+'"/><path class="duel-me" d="'+meLine+'"/>'
+      +'<circle cx="'+end[0]+'" cy="'+end[1]+'" r="4.5"/><text class="me" x="'+(end[0]+9)+'" y="'+(end[1]+4+push)+'">我</text><text x="'+(mend[0]+9)+'" y="'+(mend[1]+4-push)+'">大盤</text></svg>'
+      +'<p><span>近一個月　我 '+brief(rows[n-1][1])+'・大盤 '+brief(rows[n-1][2])+'</span><b>'+word+'</b></p>'
+      +'<svg class="duel-days" viewBox="0 0 '+W+' 38" aria-hidden="true">'+days.map(function(v,i){var h=Math.max(2.5,Math.sqrt(Math.abs(v)/most)*17);return '<rect class="'+(v>0?'duel-win':'duel-lose')+'" x="'+(i*step+1).toFixed(1)+'" y="'+(v>0?18-h:20).toFixed(1)+'" width="'+Math.max(2,Math.min(26,step-3)).toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2.5"/>';}).join('')+'</svg>'
+      +'<p><span>每天贏或輸大盤</span><b>'+days.length+' 天裡贏 '+won+' 天</b></p>';
+  }
+  // 支撐壓力尺和「要注意」：隨後補上，拿不到就維持走勢小圖。
+  (function(){
+    if(!window.fetch||root.hasAttribute('data-home-empty'))return;
+    var token='';try{token=new URLSearchParams(location.search).get('t')||localStorage.getItem('stockbot_web_token')||'';}catch(ignore){}
+    fetch('/web/api/home-watch'+(token?'?t='+encodeURIComponent(token):''),{credentials:'same-origin',headers:{Accept:'application/json'}})
+      .then(function(response){return response.ok?response.json():{};})
+      .then(function(data){
+        var levels=data.levels||{};
+        root.querySelectorAll('.hv2-hold[data-code]').forEach(function(card){
+          var level=levels[card.dataset.code],slot=card.querySelector('[data-home-rail]'),price=card.querySelector('[data-home-holding-price]');
+          if(!level||!level[0]||!level[1]||!slot||!price)return;
+          function money(v){return Number(v).toLocaleString('en-US',{maximumFractionDigits:v>=1000?0:v>=100?1:2});}
+          slot.innerHTML='<span class="rail"><i></i></span><small><em>撐 </em>'+money(level[0])+'</small><small><em>壓 </em>'+money(level[1])+'</small>';
+          function place(){var now=Number(price.textContent.replace(/,/g,''));if(now>0)slot.querySelector('i').style.left=(Math.max(0,Math.min(1,(now-level[0])/(level[1]-level[0])))*100).toFixed(1)+'%';}
+          place();new MutationObserver(place).observe(price,{childList:true,characterData:true,subtree:true});
+        });
+        var box=root.querySelector('[data-home-watch]'),list=data.notes||[];if(!box||!list.length)return;
+        list.forEach(function(item){
+          var link=document.createElement('a'),dot=document.createElement('i'),name=document.createElement('b'),text=document.createElement('span');
+          link.href='/web/stock-analysis?code='+encodeURIComponent(item.code);link.dataset.appNav='1';dot.className=item.tone;var card=root.querySelector('.hv2-hold[data-code="'+item.code+'"]');name.textContent=card&&card.dataset.name||item.name;text.textContent=item.text;
+          link.append(dot,name,text);box.appendChild(link);
+        });box.hidden=false;
+      }).catch(function(){});
+  })();
+  // 收盤快照沒帶日線的持股，走勢小圖另外補；補不到就留白，不擋其他內容。
+  (function(){
+    var blanks=Array.prototype.slice.call(root.querySelectorAll('.hv2-hold[data-code]')).filter(function(card){return card.querySelector('i.hv2-spark');});
+    if(!blanks.length||!window.fetch)return;
+    var token='';try{token=new URLSearchParams(location.search).get('t')||localStorage.getItem('stockbot_web_token')||'';}catch(ignore){}
+    var codes=blanks.map(function(card){return card.dataset.code;}).slice(0,40);
+    fetch('/web/api/workbench/sparklines?codes='+encodeURIComponent(codes.join(','))+(token?'&t='+encodeURIComponent(token):''),{credentials:'same-origin',headers:{Accept:'application/json'}})
+      .then(function(response){return response.ok?response.json():{};})
+      .then(function(data){
+        var series=data.series||{};
+        blanks.forEach(function(card){
+          var values=(series[card.dataset.code]||[]).map(Number).filter(Number.isFinite),slot=card.querySelector('i.hv2-spark');
+          if(!slot||values.length<5)return;
+          var low=Math.min.apply(null,values),high=Math.max.apply(null,values),svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS('http://www.w3.org/2000/svg','path');
+          svg.setAttribute('class','hv2-spark '+(values[values.length-1]>=values[0]?'up':'down'));svg.setAttribute('viewBox','0 0 56 24');svg.setAttribute('aria-hidden','true');
+          path.setAttribute('d','M'+values.map(function(value,i){return (1+i*54/(values.length-1)).toFixed(1)+' '+(2+(high-value)/((high-low)||1)*20).toFixed(1);}).join('L'));
+          svg.appendChild(path);slot.replaceWith(svg);
+        });
+      }).catch(function(){});
+  })();
   function writeText(el,value){if(el&&el.textContent!==value)el.textContent=value;}
   function signed(value){return(value>0?'+':'')+value.toFixed(2);}
-  function syncImpactCards(){
-    ['positive','negative'].forEach(function(side){
-      var card=root.querySelector('[data-impact-card="'+side+'"]'),group=root.querySelector('[data-home-contribution-rows="'+side+'"]');if(!card)return;
-      var row=group&&group.querySelector('[data-home-chart-row]'),value=row?Number(row.dataset.contribution):NaN,pct=row?Number(row.dataset.stockPct):NaN,valid=!!row&&Number.isFinite(value);
-      writeText(card.querySelector('[data-impact-name]'),valid?row.dataset.name:'目前無可顯示持股');
-      writeText(card.querySelector('[data-impact-value]'),valid?signed(value):'—');
-      var unit=card.querySelector('[data-impact-unit]');if(unit)unit.hidden=!valid;
-      writeText(card.querySelector('[data-impact-quote-line]'),valid&&Number.isFinite(pct)?'個股今日 '+signed(pct)+'%':'依目前可用行情');
-      card.classList.toggle('is-empty',!valid);
-    });
+  function tone(el,value){if(!el)return;el.classList.toggle('up',value>0);el.classList.toggle('down',value<0);}
+  // 今天賺賠、贏或輸大盤：都由漲跌幅那兩格推出來，行情一更新就跟著換。
+  function syncToday(){
+    var box=root.querySelector('[data-home-today]');if(!box)return;
+    function read(sel){var el=root.querySelector(sel),m=el&&el.textContent.match(/[+\-−]?\d[\d,]*\.?\d*(?=\s*%)/);return m?Number(m[0].replace('−','-').replace(/,/g,'')):NaN;}
+    var pct=read('[data-home-portfolio-pct]'),rel=read('[data-home-relative]'),base=Number(box.dataset.base);
+    var market=read('[data-home-market-pct]');if(!Number.isFinite(rel)&&Number.isFinite(pct)&&Number.isFinite(market))rel=pct-market;
+    if(Number.isFinite(Number(box.dataset.pct))&&Math.abs(Number(box.dataset.pct)-pct)<.006)pct=Number(box.dataset.pct);
+    var money=root.querySelector('[data-home-today-money]'),amount=Number.isFinite(pct)&&base>0?pct/100*base:NaN;
+    if(money){
+      var shown=Number.isFinite(amount)?(amount>0?'+':'')+Math.round(amount).toLocaleString('en-US'):'—';
+      if(money.dataset.homeOriginal!==shown)money.dataset.homeOriginal=shown;
+      if(window.__stockbotHomePrivacyMasked!==true)writeText(money,shown);
+      tone(money,amount);money.style.setProperty('--len',Math.max(6,money.textContent.length));
+    }
+    var known=Number.isFinite(rel),same=known&&Math.abs(rel)<.005;
+    var word=root.querySelector('[data-home-today-label]');if(word)writeText(word,word.dataset.day+(!Number.isFinite(amount)||!Math.round(amount)?'':amount>0?'賺':'賠'));
+    drawDuel(pct,market,rel);
+    writeText(root.querySelector('[data-home-versus-label]'),!known?'和大盤比':same?'和大盤':rel>0?'贏大盤':'輸大盤');
+    var versus=root.querySelector('[data-home-versus]');
+    writeText(versus,!known?'—':same?'一樣':Math.abs(rel).toFixed(2)+'%');tone(versus,known&&!same?rel:0);
   }
   function formatImpactDetail(row){
     var box=row.querySelector('[data-hv2-chart-detail]');
@@ -46716,56 +46525,39 @@ _HV2_JS = r'''<script>
     });
     box.replaceChildren(fragment);
   }
-  function setImpactMode(mode){
-    root.dataset.impactMode=mode;
-    root.querySelectorAll('[data-home-impact-mode]').forEach(function(btn){btn.setAttribute('aria-pressed',btn.getAttribute('data-home-impact-mode')===mode?'true':'false');});
-    writeText(root.querySelector('[data-home-impact-caption]'),mode==='stock'?'個股自身漲跌幅（分組仍依組合影響）。':'長條越長，對組合影響越大；數字單位為個百分點。');
+  function syncImpact(){
     var rows=Array.prototype.slice.call(root.querySelectorAll('[data-home-chart-row]'));
-    var mx=Math.max.apply(null,rows.map(function(row){return Math.abs(Number(row.getAttribute(mode==='stock'?'data-stock-pct':'data-contribution')))||0;}).concat([0.0001]));
+    var mx=Math.max.apply(null,rows.map(function(row){return Math.abs(Number(row.dataset.contribution))||0;}).concat([0.0001]));
     rows.forEach(function(row){
       formatImpactDetail(row);
-      var raw=Number(row.getAttribute(mode==='stock'?'data-stock-pct':'data-contribution')),strong=row.querySelector('strong'),bar=row.querySelector('.hv2-cbar i'),direction=raw>0?'up':raw<0?'down':'flat';
-      writeText(strong,Number.isFinite(raw)?signed(raw)+(mode==='stock'?'%':' 個百分點'):'—');
-      if(strong){strong.classList.remove('up','down','flat');strong.classList.add(direction);}
-      if(bar){bar.style.width=(Number.isFinite(raw)?Math.min(100,Math.abs(raw)/mx*100):0).toFixed(1)+'%';bar.dataset.direction=direction;}
+      var raw=Number(row.dataset.contribution),strong=row.querySelector('strong'),bar=row.querySelector('.hv2-cbar i');
+      writeText(strong,Number.isFinite(raw)?signed(raw):'—');tone(strong,raw);
+      if(bar){bar.style.width=(Number.isFinite(raw)?Math.min(100,Math.abs(raw)/mx*100):0).toFixed(1)+'%';bar.dataset.direction=raw>0?'up':raw<0?'down':'flat';}
     });
-    syncImpactCards();
-    var split=root.querySelector('[data-impact-split]');
-    if(split){
-      var counts=['positive','negative'].map(function(side){
-        var group=root.querySelector('[data-home-contribution-rows="'+side+'"]');
-        var count=Number((split.dataset.counts||'').split(',')[side==='positive'?0:1]);
-        if(!Number.isInteger(count)||count<0)count=0;
-        var card=root.querySelector('[data-impact-card="'+side+'"]');
-        if(card){
-          var badge=group&&group.closest('[data-hv2-group]').querySelector('.hv2-ghead .hv2-cnt');
-          if(badge)badge.classList.toggle('is-limited',count>group.querySelectorAll('[data-home-chart-row]').length);
-          var enabled=!!group&&!!group.querySelector('[data-home-chart-row]')&&!card.classList.contains('is-empty');
-          card.setAttribute('aria-disabled',String(!enabled));
-          card.tabIndex=enabled?0:-1;
-        }
-        writeText(split.querySelector('[data-side="'+side+'"]'),(side==='positive'?'拉抬 ':'拖累 ')+count+' 檔');
-        return count;
-      });
-      var total=counts[0]+counts[1];
-      split.hidden=!total;
-      if(total)split.style.setProperty('--share',100*counts[0]/total+'%');
-    }
+    var split=root.querySelector('[data-impact-split]');if(!split)return;
+    var counts=(split.dataset.counts||'').split(','),sums=(split.dataset.sums||'').split(',').map(Number);
+    ['positive','negative'].forEach(function(side,i){
+      writeText(root.querySelector('[data-impact-count="'+side+'"]'),(i?'拖累 ':'拉抬 ')+(Number(counts[i])||0)+' 檔');
+      writeText(root.querySelector('[data-impact-sum="'+side+'"]'),sums[i]?signed(sums[i]):'0.00');
+    });
+    var up=Math.abs(sums[0])||0,total=up+(Math.abs(sums[1])||0);
+    split.hidden=!total;if(total)split.style.setProperty('--share',100*up/total+'%');
   }
   root.addEventListener('click',function(ev){
-    var leader=ev.target.closest('[data-impact-card]');
-    if(leader&&leader.getAttribute('aria-disabled')==='false'){
-      var group=root.querySelector('[data-home-contribution-rows="'+leader.dataset.impactCard+'"]');
-      var first=group&&group.querySelector('[data-home-chart-row]');
-      if(first){
-        if(first.getAttribute('aria-expanded')!=='true')first.click();
-        if(ev.detail===0)first.focus({preventScroll:true});
-        first.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-      }
+    var tile=ev.target.closest('[data-home-tile]');
+    if(tile){
+      var show=tile.getAttribute('aria-expanded')!=='true';
+      root.querySelectorAll('[data-home-tile]').forEach(function(other){
+        var open=show&&other===tile,panel=root.querySelector('[data-home-panel="'+other.dataset.homeTile+'"]');
+        other.setAttribute('aria-expanded',String(open));if(panel)panel.hidden=!open;
+        if(open&&panel){
+          // 內容還在背景整理或今天還沒公布時，不要打開一片空白。
+          var note=panel.querySelector('[data-home-panel-note]');if(note)note.remove();
+          if(panel.offsetHeight<24){note=document.createElement('p');note.dataset.homePanelNote='';note.className='hv2-panel-note';note.textContent=other.dataset.homeTile==='pulse'?'今天的資料收盤後才會公布。':'資料整理中，稍等一下就會出現。';panel.appendChild(note);}
+          panel.querySelectorAll('.hc-fold').forEach(function(d){d.open=true;});panel.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}
+      });
       return;
     }
-    var modeButton=ev.target.closest('[data-home-impact-mode]');
-    if(modeButton){setImpactMode(modeButton.getAttribute('data-home-impact-mode'));return;}
     var chartRow=ev.target.closest('[data-home-chart-row]');
     if(chartRow){var detail=chartRow.querySelector('[data-hv2-chart-detail]'),open=chartRow.getAttribute('aria-expanded')!=='true';if(detail)detail.hidden=!open;chartRow.setAttribute('aria-expanded',open?'true':'false');return;}
     var more=ev.target.closest('[data-hv2-more]');
@@ -46786,7 +46578,7 @@ _HV2_JS = r'''<script>
     var act=ev.target.closest('[data-holding-action="target"]');
     if(act){var t=document.querySelector('.home-target-collapse')||document.querySelector('.home-detail-collapse');if(t){t.open=true;t.scrollIntoView({behavior:'smooth',block:'start'});}}
   });
-  root.addEventListener('keydown',function(ev){if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('[data-home-chart-row],[data-impact-card]')){ev.preventDefault();ev.target.click();}});
+  root.addEventListener('keydown',function(ev){if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('[data-home-chart-row]')){ev.preventDefault();ev.target.click();}});
   var busy=false;
   if(window.MutationObserver){new MutationObserver(function(){if(busy)return;busy=true;setTimeout(function(){busy=false;syncAll();},50);}).observe(root,{childList:true,subtree:true});}
   root.addEventListener('home:contributionsupdated',syncAll);
@@ -46808,28 +46600,6 @@ def _hv2_rank_item(label, s):
     else:
         move = '<em class="flat">無變化</em>'
     return f'<div class="hv2-rank-item"><small>{lab}</small><b>#{s["rank"]}{move}</b><small>前次收盤 #{s["previous"]}</small></div>'
-
-def _hv2_group_html(kind, title, count, rows_html, limit=3, holdings=False):
-    """正／負貢獻群組；rows_html 為已組好的列。"""
-    return (f'<div class="hv2-group hv2-g-{kind}" data-hv2-group data-limit="{limit}">'
-            f'<div class="hv2-ghead"><span class="hv2-pill {kind}">{title}</span>'
-            f'<span class="hv2-cnt"><span data-home-{"positive" if kind == "up" else "negative"}-count>{count}</span> 檔</span></div>'
-            f'<div data-home-contribution-rows="{"positive" if kind == "up" else "negative"}" data-hv2-rows>{rows_html}</div>'
-            f'<button type="button" class="hv2-more" data-hv2-more hidden>查看其餘 ▾</button></div>')
-
-def _hv2_impact_card(item, label, side):
-    """Display an existing leading contribution without computing portfolio performance."""
-    present = item is not None
-    name = html.escape(str(item["name"])) if present else "目前無可顯示持股"
-    value = f'{item["contribution"]:+.2f}' if present else "—"
-    quote = f'個股今日 {item["pct"]:+.2f}%' if present else "依目前可用行情"
-    tone = "up" if side == "positive" else "down"
-    return (f'<div class="home-impact-card {side}{"" if present else " is-empty"}" data-impact-card="{side}" role="button" tabindex="0">'
-            f'<div class="home-impact-card-label"><i aria-hidden="true">{"↗" if side == "positive" else "↘"}</i><span>{label}</span></div>'
-            f'<h3 data-impact-name>{name}</h3><div class="home-impact-number {tone}"><b data-impact-value>{value}</b>'
-            f'<small data-impact-unit{"" if present else " hidden"}>個百分點</small></div>'
-            f'<p data-impact-quote-line>{html.escape(quote)}</p></div>')
-
 
 _HOME_FEEDBACK_STYLE = r'''<style>
 /* Home interaction feedback: readable states without changing market colors. */
@@ -46855,8 +46625,6 @@ _HOME_FEEDBACK_STYLE = r'''<style>
 #app-page-content #hv2.hv2 .hv2-hold-trigger{display:block!important;width:100%!important;min-height:58px!important;text-align:left!important;padding:12px 10px!important;border:0!important;border-radius:11px!important;background:transparent!important;color:inherit!important;-webkit-text-fill-color:currentColor!important;transition:none!important;box-shadow:none!important}
 #app-page-content #hv2.hv2 .hv2-hold-trigger[aria-expanded=true]{background:#edf5ef!important;box-shadow:inset 3px 0 0 #759c82!important}
 #app-page-content #hv2.hv2 .hv2-hold-more{padding:12px!important;border-top:1px solid #d3e1d8!important;background:#f7faf8!important}
-#app-page-content #hv2.hv2 .hv2-hold-trigger .hv2-hold-name small::after{content:' · 明細 ⌄';color:#7b9184;font-size:10px}
-#app-page-content #hv2.hv2 .hv2-hold-trigger[aria-expanded=true] .hv2-hold-name small::after{content:' · 收合 ⌃'}
 #app-page-content #hv2.hv2 .hv2-eye{display:grid!important;place-items:center!important;width:44px!important;height:44px!important;border:1px solid rgba(216,235,223,.4)!important;border-radius:50%!important;background:rgba(255,255,255,.08)!important}
 #app-page-content #hv2.hv2 .hv2-eye[aria-pressed=true]{background:rgba(190,226,204,.22)!important;border-color:#a4d6b9!important}
 #app-page-content #hv2.hv2 :is(.hv2-sum,.hv2-sum2){display:flex!important;justify-content:space-between!important;align-items:center!important;min-height:52px!important;padding:13px!important;border:1px solid #c5d8cc!important;border-radius:12px!important;background:#f4f8f5!important;color:#315d47!important}
@@ -46874,21 +46642,98 @@ _HOME_FEEDBACK_STYLE = r'''<style>
 </style>'''
 
 
+def _hv2_group_html(kind, title, count, rows_html, limit=3, total=None):
+    """正／負貢獻群組；rows_html 為已組好的列，total 是整邊合計（不只畫面上這幾檔）。"""
+    side = "positive" if kind == "up" else "negative"
+    return (f'<div class="hv2-group hv2-g-{kind}" data-hv2-group data-limit="{limit}">'
+            f'<div class="hv2-ghead"><span class="hv2-pill {kind}" data-impact-count="{side}">{title} {count} 檔</span>'
+            f'<b class="hv2-gsum {kind}" data-impact-sum="{side}">{f"{total:+.2f}" if total else "0.00"}</b></div>'
+            f'<div data-home-contribution-rows="{side}" data-hv2-rows>{rows_html}</div>'
+            f'<button type="button" class="hv2-more" data-hv2-more hidden>查看其餘 ▾</button></div>')
+
+
+def _hv2_versus(relative):
+    """今天和大盤比的結果：(說法, 數字)。"""
+    if relative is None:
+        return "和大盤比", "—"
+    if abs(relative) < 0.005:
+        return "和大盤", "一樣"
+    return ("贏大盤" if relative > 0 else "輸大盤"), f"{abs(relative):.2f}%"
+
+
+def _hv2_today_strip(d):
+    """總市值卡下緣：今天賺賠、漲跌、大盤、贏或輸大盤。"""
+    pct, relative = d.get("portfolio_pct"), d.get("relative")
+    base = float(d.get("day_base") or 0)
+    money = pct / 100 * base if pct is not None and base else None
+    label, versus = _hv2_versus(relative)
+    tone = lambda value: "" if not value else ("up" if value > 0 else "down")
+    text = "—" if money is None else f"{money:+,.0f}"
+    return (f'<div class="hv2-strip"><div class="hv2-cmp" data-home-today data-base="{base:.2f}" data-pct="{"" if pct is None else pct}">'
+            f'<div><span class="hv2-k">今天</span><b class="{tone(money)}" data-home-today-money data-home-sensitive data-home-original="{text}">{text}</b></div>'
+            f'<div><span class="hv2-k">漲跌</span><b data-home-portfolio-pct>{d["portfolio_html"]}</b></div>'
+            f'<div><span class="hv2-k">大盤</span><b data-home-market-pct>{d["market_html"]}</b></div>'
+            f'<div><span class="hv2-k" data-home-versus-label>{label}</span><b class="{tone(relative)}" data-home-versus>{versus}</b>'
+            f'<span data-home-relative hidden>{d["relative_html"]}</span></div></div></div>')
+
+
+def _hv2_panel_buttons():
+    """大盤多空、法人排行：和捷徑同一排的圖示按鈕，點了在下面打開。回傳 (按鈕, 內容)。"""
+    items = [("pulse", "大盤", "大盤多空", '<path d="M4 17a8 8 0 0 1 16 0M12 17l4-6"/><circle cx="12" cy="17" r="1.4"/>', _market_pulse_placeholder()),
+             ("chips", "法人", "法人排行", '<path d="M4 20h16M6 20v-9m4 9v-9m4 9v-9m4 9v-9M3 11h18L12 4z"/>', _home_chips_placeholder("mid"))]
+    items = [item for item in items if item[4] or item[0] == "pulse"]
+    buttons = "".join(
+        f'<button type="button" class="{key}" data-home-tile="{key}" aria-expanded="false" aria-controls="home-panel-{key}" aria-label="{title}">'
+        f'<i aria-hidden="true"><svg viewBox="0 0 24 24">{icon}</svg></i><span><b>{short}</b></span></button>'
+        for key, short, title, icon, _body in items)
+    empty = '<p class="hv2-panel-note">收盤後更新</p>'
+    panels = "".join(f'<div id="home-panel-{key}" data-home-panel="{key}" hidden>{body or empty}</div>'
+                     for key, _short, _title, _icon, body in items)
+    return buttons, panels
+
+
+def _hv2_spark(closes):
+    """近一個月收盤走勢小圖；資料不足就留白。"""
+    values = [float(v) for v in (closes or []) if v][-22:]
+    if len(values) < 5:
+        return '<i class="hv2-spark"></i>'
+    low, high = min(values), max(values)
+    points = "L".join(f"{1 + i * 54 / (len(values) - 1):.1f} {2 + (high - v) / ((high - low) or 1) * 20:.1f}"
+                      for i, v in enumerate(values))
+    return (f'<svg class="hv2-spark {"up" if values[-1] >= values[0] else "down"}" viewBox="0 0 56 24" aria-hidden="true">'
+            f'<path d="M{points}"/></svg>')
+
+
 def _hv2_head_html(d):
     """總市值卡。沒有持股時同一張卡，改成「還沒有持股＋新增持股」。"""
     if d.get("empty"):
         return ('<div class="hv2-head hv2-head-empty"><div><span class="hv2-k">總市值</span>'
                 '<b class="hv2-px">0</b><span class="hv2-sub2">還沒有持股 · 記一筆就會開始算損益</span></div>'
                 '<a class="hv2-empty-add" href="/web/positions" data-app-nav="1">＋ 新增持股</a></div>')
-    return f"""    <div class="hv2-head">
-      <div><span class="hv2-k">總市值</span>
-        <b class="hv2-px" data-home-sensitive data-home-original="{d["total_value"]:,.0f}">{d["total_value"]:,.0f}</b>
-        <span class="hv2-sub2">成本 <span data-home-sensitive data-home-original="{d["total_cost"]:,.0f}">{d["total_cost"]:,.0f}</span>　·　{d["holdings_count"]} 檔</span></div>
-      <div class="hv2-head-r"><span class="hv2-k">持倉損益</span><b>{d["pl_html"]}</b>
-        <button type="button" class="hv2-eye" data-home-privacy-toggle aria-label="隱藏總市值與成本" aria-pressed="false" style="margin-left:auto">
+    pct, relative = d.get("portfolio_pct"), d.get("relative")
+    base = float(d.get("day_base") or 0)
+    money = pct / 100 * base if pct is not None and base else None
+    label, versus = _hv2_versus(relative)
+    tone = "" if not money else "up" if money > 0 else "down"
+    text = "—" if money is None else f"{money:+,.0f}"
+    day_word = html.escape(d.get("day_word") or "今天")
+    trend = html.escape(json.dumps(d.get("trend_rows") or [], ensure_ascii=False, separators=(",", ":")), quote=True)
+    return f"""    <div class="duel-top" data-home-today data-base="{base:.2f}" data-pct="{"" if pct is None else pct}">
+      <div class="duel-now"><span class="hv2-k" data-home-today-label data-day="{day_word}">{day_word}{"賺" if tone == "up" else "賠" if tone == "down" else ""}</span>
+        <button type="button" class="hv2-eye" data-home-privacy-toggle aria-label="隱藏總市值與成本" aria-pressed="false">
           <svg class="eye-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3.2"/></svg>
           <svg class="eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.7 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.8M6.2 6.5C3.5 8.4 2 12 2 12s3.5 7 10 7a10.5 10.5 0 0 0 4-.8M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
-        </button></div>
+        </button>
+        <b class="duel-money {tone}" data-home-today-money style="--len:{max(6, len(text))}" data-home-sensitive data-home-original="{text}">{text}</b></div>
+      <div class="duel-vs"><span class="duel-chip"><span data-home-versus-label>{label}</span> <b data-home-versus>{versus}</b></span>
+        <div class="hv2-cmp"><div>我 <b data-home-portfolio-pct>{d["portfolio_html"]}</b></div><div>大盤 <b data-home-market-pct>{d["market_html"]}</b></div></div>
+        <span data-home-relative hidden>{d["relative_html"]}</span></div>
+    </div>
+    <div class="duel-chart" data-home-duel="{trend}" data-day="{html.escape(d.get("trend_day") or "")}"></div>
+    <div class="hv2-strip hv2-head">
+      <div><span class="hv2-k">總市值</span><b class="hv2-px" data-home-sensitive data-home-original="{d["total_value"]:,.0f}">{d["total_value"]:,.0f}</b></div>
+      <div><span class="hv2-k">成本・{d["holdings_count"]} 檔</span><b data-home-sensitive data-home-original="{d["total_cost"]:,.0f}">{d["total_cost"]:,.0f}</b></div>
+      <div class="hv2-head-r"><span class="hv2-k">總損益</span><b>{d["pl_html"]}</b></div>
     </div>"""
 
 
@@ -46897,7 +46742,7 @@ _HV2_EMPTY_STYLE = r"""<style>
 #app-page-content #hv2.hv2 .hv2-head-empty .hv2-sub2{white-space:normal!important}
 #app-page-content #hv2.hv2 a.hv2-empty-add{flex:none!important;display:inline-flex!important;align-items:center!important;min-height:36px!important;padding:0 14px!important;border-radius:99px!important;border:1px solid rgba(255,255,255,.32)!important;background:rgba(255,255,255,.16)!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font-size:13px!important;font-weight:800!important;text-decoration:none!important;white-space:nowrap!important}
 #app-page-content #hv2.hv2 a.hv2-empty-add:active{transform:scale(.97)!important}
-#hv2[data-home-empty] :is(.home-impact-section,[aria-label="首頁完整持股明細"],.hv2-journal-wrap,.hv2-fold[data-home-view=judgement],.home-quote-quality,.home-quote-refresh,.hv2-sync){display:none!important}
+#hv2[data-home-empty] :is(.home-impact-section,[aria-label="首頁完整持股明細"],.hv2-watch,.hv2-journal-wrap,.hv2-fold[data-home-view=judgement],.home-quote-quality,.home-quote-refresh,.hv2-sync){display:none!important}
 #app-page-content:has(#hv2[data-home-empty]) :is(.home-analysis-disclosure,.today-target-section){display:none!important}
 </style>"""
 
@@ -46906,75 +46751,52 @@ def _render_home_v2(d):
     """首頁 v2（看盤軟體版型）：純函式，只吃已算好的字串／數值。"""
     if d.get("empty"):
         # 沒有持股也顯示跟大家一樣的首頁；只把「只跟持股有關、空的」區塊收起來。
-        d = dict(d, portfolio_html="—", relative_html="—")
+        d = dict(d, portfolio_html="—", relative_html="—", portfolio_pct=None, relative=None)
+    panel_buttons, panels = _hv2_panel_buttons()
     return (_HV2_STYLE + (_HV2_EMPTY_STYLE if d.get("empty") else "") + _HOME_IMPACT_STYLE + _HOME_FEEDBACK_STYLE + f"""
 <div id="hv2" class="hv2"{' data-home-empty' if d.get("empty") else ''}>
   <section class="hv2-sec first" data-home-privacy-card aria-label="我的投資">
-    {_hv2_head_html(d)}
+    {_hv2_head_html(d)}{_hv2_today_strip(d) if d.get("empty") else ""}
+  </section>
+  <section class="hv2-status" data-home-status>
+    <span class="hv2-src" data-home-market-freshness>{html.escape(d["market_status"])}</span>
+    <div class="hv2-sync" aria-live="polite"><b data-home-live-title>{html.escape(d["sync_title"])}</b>　<span data-home-live-note>{html.escape(d["sync_detail"])}</span></div>
+    {'<button type="button" class="home-quote-refresh" data-home-quote-refresh>更新行情</button>' if d["live_script"] else ''}
+    <p class="home-quote-quality" data-home-quote-quality aria-live="polite">{html.escape(d.get("quote_quality", "持股行情同步中"))}</p>
   </section>
   {_home_chips_placeholder("top")}
   {_morning_bubble_placeholder()}
 
   <section class="hv2-feature-section" aria-label="常用功能">
-    <div class="hv2-feature-heading"><b>捷徑</b><a href="/web/more" data-app-nav="1">更多 <span aria-hidden="true">›</span></a></div>
     <div class="hv2-feature-launcher">
-      <a class="stocks" href="/web/stocks" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4M8.5 12.5l1.8-2 1.7 1.5 2-2.5"/></svg></i><span><b>個股概況</b></span><em aria-hidden="true">›</em></a>
-      <a class="hot" href="/web/hot-rank" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.2-3.9 2.4-5 .2 1.8 1 2.9 2.1 3.3C11 9 11.3 5.6 12 3z"/></svg></i><span><b>熱門排行</b></span><em aria-hidden="true">›</em></a>
-      <a class="market" href="/web/compare" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20"/></svg></i><span><b>個股比較</b></span><em aria-hidden="true">›</em></a>
-      <a class="holdings industry" href="/web/industry-map" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"/></svg></i><span><b>產業地圖</b></span><em aria-hidden="true">›</em></a>
-      <a class="screen watch" href="/web/watchlist" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></i><span><b>名單儀表板</b></span><em aria-hidden="true">›</em></a>
-      <a class="rank" href="/web/leaderboard" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4"/><path d="M2 21h20"/></svg></i><span><b>排行榜</b></span><em aria-hidden="true">›</em></a>
+      <a class="stocks" href="/web/stocks" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4M8.5 12.5l1.8-2 1.7 1.5 2-2.5"/></svg></i><span aria-label="個股概況"><b>個股</b></span><em aria-hidden="true">›</em></a>
+      <a class="hot" href="/web/hot-rank" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.2-3.9 2.4-5 .2 1.8 1 2.9 2.1 3.3C11 9 11.3 5.6 12 3z"/></svg></i><span aria-label="熱門排行"><b>熱門</b></span><em aria-hidden="true">›</em></a>
+      <a class="market" href="/web/compare" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20"/></svg></i><span aria-label="個股比較"><b>比較</b></span><em aria-hidden="true">›</em></a>
+      <a class="holdings industry" href="/web/industry-map" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"/></svg></i><span aria-label="產業地圖"><b>產業</b></span><em aria-hidden="true">›</em></a>
+      <a class="screen watch" href="/web/watchlist" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></i><span aria-label="名單儀表板"><b>名單</b></span><em aria-hidden="true">›</em></a>
+      <a class="rank" href="/web/leaderboard" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4"/><path d="M2 21h20"/></svg></i><span aria-label="排行榜"><b>排行</b></span><em aria-hidden="true">›</em></a>
+      {panel_buttons}
     </div>
+  {panels}
   </section>
-  <style>
-  #hv2 .hv2-feature-section{{margin:0 0 12px;padding:2px 0 12px;border-bottom:1px solid #E8EDF1}}
-  #hv2 .hv2-feature-heading{{display:flex;align-items:center;justify-content:space-between;margin:0 0 9px;color:#203A4E}}
-  #hv2 .hv2-feature-heading>b{{font-size:14px;font-weight:900;letter-spacing:.02em}}
-  #hv2 .hv2-feature-heading>a{{color:#718494;text-decoration:none;font-size:10px;font-weight:800}}
-  #hv2 .hv2-feature-launcher{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}}
-  #hv2 .hv2-feature-launcher>a{{display:flex;align-items:center;gap:10px;min-width:0;min-height:64px;padding:10px 11px;border:1px solid #E6ECF0;border-radius:15px;background:#fff;color:#223B50;text-decoration:none;text-align:left;box-shadow:0 2px 7px rgba(26,55,75,.035);transition:transform .15s,border-color .15s}}
-  #hv2 .hv2-feature-launcher>a:active{{transform:scale(.98);border-color:#B9CCD8}}
-  #hv2 .hv2-feature-launcher i{{display:grid;flex:none;place-items:center;width:39px;height:39px;border-radius:12px;background:#EAF2F7;color:#2B648A}}
-  #hv2 .hv2-feature-launcher svg{{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}}
-  #hv2 .hv2-feature-launcher .market i{{background:#E9F3F8;color:#2B6D91}}#hv2 .hv2-feature-launcher .holdings i{{background:#EBF5F0;color:#328265}}#hv2 .hv2-feature-launcher .screen i{{background:#F1EDFA;color:#7858A5}}#hv2 .hv2-feature-launcher .rank i{{background:#FBF2E7;color:#B37B2D}}#hv2 .hv2-feature-launcher .hot i{{background:#FCEDEC;color:#C2453A}}
-  #hv2 .hv2-feature-launcher span{{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}}
-  #hv2 .hv2-feature-launcher b{{font-size:12px;line-height:1.25;font-weight:900}}
-  #hv2 .hv2-feature-launcher small{{overflow:hidden;color:#748697;font-size:9px;text-overflow:ellipsis;white-space:nowrap}}
-  #hv2 .hv2-feature-launcher em{{flex:none;color:#94A3AE;font-size:21px;font-style:normal;font-weight:500}}
-  @media(min-width:700px){{#hv2 .hv2-feature-launcher{{grid-template-columns:repeat(4,minmax(0,1fr))}}}}
-  @media(max-width:360px){{#hv2 .hv2-feature-launcher{{gap:6px}}#hv2 .hv2-feature-launcher>a{{gap:7px;padding:9px 8px}}#hv2 .hv2-feature-launcher i{{width:34px;height:34px}}}}
-  </style>
 
-  <section class="hv2-sec" aria-label="大盤與我的組合">
-    <div class="hv2-cmp">
-      <div><span class="hv2-k">加權指數</span><b data-home-market-pct>{d["market_html"]}</b></div>
-      <div><span class="hv2-k">{html.escape(d["portfolio_label"])}</span><b data-home-portfolio-pct>{d["portfolio_html"]}</b></div>
-      <div class="rel"><span class="hv2-k">相對大盤</span><b data-home-relative>{d["relative_html"]}</b></div>
-    </div>
-    <span class="hv2-src" data-home-market-freshness>{html.escape(d["market_status"])}</span>
-  </section>
-  {_market_pulse_placeholder()}
-  {_home_chips_placeholder("mid")}
+  <section class="hv2-watch" data-home-watch aria-label="要注意的持股" hidden></section>
 
-
-  <div class="hv2-sync" aria-live="polite"><b data-home-live-title>{html.escape(d["sync_title"])}</b>　<span data-home-live-note>{html.escape(d["sync_detail"])}</span></div>
-  {'<button type="button" class="home-quote-refresh" data-home-quote-refresh>更新行情</button>' if d["live_script"] else ''}
-
-  <p class="home-quote-quality" data-home-quote-quality aria-live="polite">{html.escape(d.get("quote_quality", "持股行情同步中"))}</p>
   <section class="hv2-sec home-impact-section" aria-label="今日持股對組合的影響">
-    <div class="hv2-st"><span class="hv2-h">今天誰在拉抬、誰在拖累？</span><span class="hv2-cnt">{html.escape(d["contribution_day_label"])}</span></div>
-    <div class="home-impact-highlights">{_hv2_impact_card(d.get("impact_positive"), "最大拉抬", "positive")}{_hv2_impact_card(d.get("impact_negative"), "最大拖累", "negative")}</div>
-    <div data-impact-split data-counts="{','.join(map(str,d.get('impact_counts',[])))}" hidden><div><b data-side="positive"></b><span>不含持平與缺資料</span><b data-side="negative"></b></div><i aria-hidden="true"><i></i></i></div>
-    <div class="hv2-impact-toggle" role="group" aria-label="貢獻圖表顯示方式"><button type="button" data-home-impact-mode="contribution" aria-pressed="true">對組合的影響</button><button type="button" data-home-impact-mode="stock" aria-pressed="false">個股自身漲跌</button></div>
+    <div class="hv2-st"><span class="hv2-h">今日組合貢獻</span><span class="hv2-cnt">{"" if d["contribution_day_label"] == "今日" else html.escape(d["contribution_day_label"]) + "・"}對總資產的影響 %</span></div>
     {d["stale_notice"]}{d.get("impact_basis_notice", "")}
-    <div class="home-impact-groups">{d["contribution_groups"]}</div>
+    <div class="hv2-impact">
+      <div data-impact-split data-counts="{','.join(map(str, d.get('impact_counts', [])))}" data-sums="{','.join(f'{v:.6f}' for v in d.get('impact_sums', []))}" hidden><i aria-hidden="true"><i></i></i></div>
+      <div class="home-impact-groups">{d["contribution_groups"]}</div>
+    </div>
   </section>
 
   {d["holdings_html"]}
 
   <div class="hv2-journal-wrap" aria-label="近期操作日報">{d["journal_html"]}</div>
 
-  <details class="hv2-fold" data-home-view="judgement"><summary class="hv2-sum">查看完整組合判讀 →</summary><div class="hv2-fold-body">{d["judgement_html"]}</div></details>
+  <details class="hv2-fold" data-home-view="judgement"><summary class="hv2-sum">組合判讀</summary><div class="hv2-fold-body">{d["judgement_html"]}</div></details>
+
   {d["live_script"]}
 </div>
 """ + _HV2_JS)
@@ -47021,7 +46843,7 @@ def _hv2_official_closes():
 def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_total,
                            taiex=None, position_journal_html="", daily_context=None,
                            rank_status=None, daily_pretrade_exposure=None,
-                           realized_by_code=None, intraday_payload=None, empty=False):
+                           realized_by_code=None, intraday_payload=None, empty=False, trend_rows=None):
 
 
     # 新版首頁上半部：先講今天，再提供完整分析入口。
@@ -47256,7 +47078,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         contribution_holding = dict(source_holding)
         contribution_holding.update({
             "code": exposure.get("code") or source_holding.get("code"),
-            "name": exposure.get("name") or source_holding.get("name"),
+            "name": source_holding.get("name") or exposure.get("name"),
             # 僅供本 renderer 的今日貢獻計算；原始 holdings 仍保留目前權重，
             # 供下方完整持股頁與所有其他既有功能使用。
             "weight": float(exposure.get("daily_weight") or 0),
@@ -47266,6 +47088,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
             "current_shares": int(exposure.get("current_shares") or 0),
             "reduced_today": bool(exposure.get("reduced_today")),
             "fully_reduced_today": bool(exposure.get("fully_reduced_today")),
+            # 今天有買賣時，貢獻要用成交價切段後的數字；漏傳會退回「日初權重 × 漲跌」。
+            "contribution_pct": exposure.get("contribution_pct"),
             "contribution_basis": exposure.get("basis") or "current",
             "basis_available": bool(exposure.get("basis_available", True)),
         })
@@ -47376,6 +47200,12 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     # 正向包含 0.00% 的中性持股，讓接近五檔時仍保持穩定版型；負向同理只取真正拖累。
     impact_counts = [sum(contribution_value(h, pct) > 0 for h, pct in valid_changes),
                      sum(contribution_value(h, pct) < 0 for h, pct in valid_changes)]
+    impact_sums = [sum(max(contribution_value(h, pct), 0) for h, pct in valid_changes),
+                   sum(min(contribution_value(h, pct), 0) for h, pct in valid_changes)]
+    # 今天賺賠金額＝對組合的貢獻 × 日初市值，和上面的百分點同一個口徑。
+    _day_base = float((raw_exposure[0].get("opening_total_value") if raw_exposure else 0) or 0)
+    _day_amounts = ({str(h.get("code")): contribution_value(h, pct) / 100 * _day_base
+                     for h, pct in valid_changes} if _day_base else {})
     positive_entries = sorted(
         ((h, pct, contribution_value(h, pct)) for h, pct in valid_changes if contribution_value(h, pct) > 0),
         key=lambda item: item[2], reverse=True)[:5]
@@ -47801,8 +47631,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     positive_rows_html = contribution_detail_rows(positive_entries, "up")
     negative_rows_html = contribution_detail_rows(negative_entries, "down")
     contribution_groups = (
-        _hv2_group_html("up", "推升組合", len(positive_entries), positive_rows_html)
-        + _hv2_group_html("down", "拖累組合", len(negative_entries), negative_rows_html))
+        _hv2_group_html("up", "拉抬", impact_counts[0], positive_rows_html, limit=4, total=impact_sums[0])
+        + _hv2_group_html("down", "拖累", impact_counts[1], negative_rows_html, limit=4, total=impact_sums[1]))
     contribution_html = contribution_groups
 
 
@@ -47846,8 +47676,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     el[field]=value;
     window.StockBotDashboardMotion?.quote(el,previous,el.textContent);
   }
-  function queueContributions(positive,negative,counts){
-    pendingContribution={positive:positive,negative:negative,counts:counts};
+  function queueContributions(positive,negative,counts,sums){
+    pendingContribution={positive:positive,negative:negative,counts:counts,sums:sums};
     if(contributionTimer)clearTimeout(contributionTimer);
     function settle(){
       var wait=200-(performance.now()-scrollAt);
@@ -47855,7 +47685,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
       if(disposed||!homeRoot.isConnected)return;
       var next=pendingContribution;
       var split=homeRoot.querySelector('[data-impact-split]');
-      if(split)split.dataset.counts=Array.isArray(next.counts)?next.counts.join(','):'';
+      if(split){split.dataset.counts=Array.isArray(next.counts)?next.counts.join(','):'';split.dataset.sums=Array.isArray(next.sums)?next.sums.join(','):'';}
       setHtml('[data-home-impact-lead="positive"]',leadHtml(next.positive[0],'幫你撐住組合','impact-up'));
       setHtml('[data-home-impact-lead="negative"]',leadHtml(next.negative[0],'主要拖累組合','impact-down'));
       patchContributionRows(homeRoot.querySelector('[data-home-contribution-rows="positive"]'),next.positive,'up');
@@ -47890,11 +47720,13 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     Array.prototype.slice.call(container.querySelectorAll('.hv2-empty')).forEach(function(el){el.remove();});
     if(!items||!items.length){var empty=document.createElement('div');empty.className='hv2-empty';empty.textContent='目前沒有可顯示的項目。';container.appendChild(empty);}
   }
-  function updateHoldingQuotes(quotes){
+  function updateHoldingQuotes(quotes,amounts){
     document.querySelectorAll('#hv2 .hv2-hold[data-code]').forEach(function(card){
       var q=quotes[card.dataset.code];if(!q||q.close==null||!Number.isFinite(Number(q.close))||Number(q.close)<=0)return;
       var price=card.querySelector('[data-home-holding-price]'),day=card.querySelector('[data-home-holding-day]');
       updateQuote(price,Number(q.close).toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2}));
+      var gain=card.querySelector('[data-home-holding-gain]'),amount=amounts[card.dataset.code];
+      if(gain&&amount!=null){var money=(amount>0?'+':'')+Number(amount).toLocaleString('en-US');gain.dataset.homeOriginal=money;gain.classList.toggle('up',amount>0);gain.classList.toggle('down',amount<0);if(window.__stockbotHomePrivacyMasked!==true)setText(gain,money);}
       if(day&&q.pct!=null){updateQuote(day,pct(q.pct),true);day.dataset.lim=window.sbLimit?window.sbLimit(q.close,q.pct,card.dataset.code):'';}
       var stamp=(q.source||'來源未提供')+' · 行情 '+(q.updated_at||'時間未提供')+' · 讀取 '+(q.fetched_at||'時間未提供');
       if(price)price.title=stamp;
@@ -47940,6 +47772,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         if(waitingNote)waitingNote.textContent='等待最新行情';
         return;
       }
+      var todayBox=homeRoot&&homeRoot.querySelector('[data-home-today]');
+      if(liveReady&&todayBox&&portfolio.base_value){todayBox.dataset.base=portfolio.base_value;todayBox.dataset.pct=portfolio.pct==null?'':portfolio.pct;}
       if(liveReady&&portfolio.pct!=null){
         if(homeRoot&&!data.view_retained)homeRoot.dataset.quoteViewAt=String(Math.max(Number(homeRoot.dataset.quoteViewAt||0),incomingAt));
         var nextPortfolio=Number(portfolio.pct), currentEl=document.querySelector('[data-home-portfolio-pct]');
@@ -47954,9 +47788,9 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         updateQuote(homeRoot.querySelector('[data-home-relative]'),portfolio.relative!=null?pct(portfolio.relative):(portfolio.pct==null?'資料不足':'—'),true);
         setHtml('[data-home-judgement-relative]',portfolio.relative!=null?pct(portfolio.relative):(portfolio.pct==null?'資料不足':'資料不足'));
       }
-      if(liveReady)updateHoldingQuotes(data.quotes||{});
+      if(liveReady)updateHoldingQuotes(data.quotes||{},portfolio.day_amounts||{});
       var positive=liveReady?(portfolio.positive||[]):null,negative=liveReady?(portfolio.negative||[]):null;
-      if(liveReady)queueContributions(positive,negative,portfolio.impact_counts);
+      if(liveReady)queueContributions(positive,negative,portfolio.impact_counts,portfolio.impact_sums);
       // 尚未取得今日報價的檔要說出來，不能讓它們無聲消失——
       // 使用者會以為自己看漏了，或以為那幾檔今天沒動。
       var staleEl=document.querySelector('.impact-stale');
@@ -48102,19 +47936,23 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         _hv2_quote_info = (str(_hv2_q.get("source") or "來源尚待確認") + " · 行情 " +
                            str(_hv2_q.get("updated_at") or _hv2_q.get("trade_at") or "時間未提供") +
                            " · 讀取 " + str(_hv2_q.get("fetched_at") or "時間未提供"))
+        _gain = _day_amounts.get(_row["code"])
+        _gain_text = f"{_gain:+,.0f}" if _gain is not None else "—"
+        _gain_tone = "" if not _gain else "up" if _gain > 0 else "down"
+        _total_text = f"總 {_pnl / _cost * 100:+.0f}%" if _pnl is not None and _cost else ""
         _home_holding_rows.append(
             f'<article class="hv2-hold" data-hv2-item data-code="{_code_attr}" data-shares="{_row["shares"]:.6f}" data-name="{_name_attr}" data-value="{_row["value"]:.2f}" data-weight="{_weight:.4f}" data-pnl="{_pnl_sort:.2f}">'
-            f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{html.escape(_row["code"])}</small><span class="hv2-hold-meta" aria-hidden="true"><span>{html.escape(_row["code"])}</span><i class="hv2-wbar"><i style="width:{_meta_bar:.1f}%"></i></i><span class="hv2-w">{_weight:.1f}%</span></span></span>'
-            f'<span class="hv2-c px" data-home-holding-price>{_price_text}</span><span class="hv2-c" data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</span><span class="hv2-c">{_weight:.1f}%</span></span><i class="hv2-bar"><i style="width:{_bar_width:.1f}%"></i></i></button>'
+            f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{_total_text or html.escape(_row["code"])}</small></span><span class="hv2-rail" data-home-rail>{_hv2_spark(_hv2_q.get("closes"))}</span>'
+            f'<span class="hv2-c"><b class="{_gain_tone}" data-home-holding-gain data-home-sensitive data-home-original="{_gain_text}">{_gain_text}</b>'
+            f'<small><span data-home-holding-price>{_price_text}</span> <span data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</span></small></span></span></button>'
             f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>目前權重</small><b>{_weight:.1f}%</b></div></div>'
             f'<p class="hv2-sub" data-home-holding-source>{html.escape(_hv2_quote_info)}</p>'
             f'<div class="hv2-acts"><a class="hv2-act" href="/web/stock-analysis?code={html.escape(_row["code"], quote=True)}">分析這檔股票 →</a><button type="button" class="hv2-act" data-holding-action="target">檢視配置差距</button></div></div></article>')
     _home_holdings_preview_html = (
         '<section class="hv2-sec" aria-label="首頁完整持股明細">'
-        '<div class="hv2-st"><span class="hv2-h">我的持股</span><div class="hv2-seg" role="group" aria-label="持股排序"><button type="button" data-hv2-sort="weight" data-order="desc" class="is-active" aria-pressed="true">權重</button><button type="button" data-hv2-sort="pnl" aria-pressed="false">損益</button><button type="button" data-hv2-sort="name" aria-pressed="false">名稱</button></div></div>'
+        '<div class="hv2-st"><span class="hv2-h">我的持股</span><div class="hv2-seg" role="group" aria-label="持股排序"><button type="button" data-hv2-sort="weight" data-order="desc" class="is-active" aria-pressed="true">占比</button><button type="button" data-hv2-sort="pnl" aria-pressed="false">損益</button><button type="button" data-hv2-sort="name" aria-pressed="false">名稱</button></div></div>'
         + ('<div class="hv2-finder"><input type="search" data-hold-search autocomplete="off" aria-label="搜尋我的持股" placeholder="多檔搜尋，以空格分隔"><button type="button" data-hold-clear hidden aria-label="清除搜尋">清除</button><span data-hold-count role="status"></span></div>' if _home_holding_rows else '')
-        + '<div class="hv2-th"><span>名稱</span><span>現價</span><span>今日</span><span>占持股</span></div>'
-        '<div class="hv2-group" data-hv2-group data-hv2-holdings data-limit="5"><div data-hv2-list data-hv2-rows>'
+        + '<div class="hv2-group" data-hv2-group data-hv2-holdings data-limit="5"><div data-hv2-list data-hv2-rows>'
         + (''.join(_home_holding_rows) if _home_holding_rows else '<div class="hv2-empty">尚無持股資料。</div>')
         + '</div><button type="button" class="hv2-more" data-hv2-more hidden>查看其餘持股 ▾</button></div></section>')
     # 首頁不再重複顯示圓餅圖；目標配置由原本的配置功能負責。
@@ -48605,9 +48443,10 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         "quote_quality": quote_freshness({str(h.get("code")): (price_map or {}).get(str(h.get("code"))) for h in holdings}, now=taiwan_now())["text"],
         "sync_title": home_sync_title, "sync_detail": home_sync_detail,
         "contribution_day_label": _contribution_day_label, "stale_notice": stale_notice,
-        "impact_positive": ({"name": positive_lead[0]["name"], "pct": positive_lead[1], "contribution": positive_lead[2]} if positive_lead else None),
-        "impact_negative": ({"name": negative_lead[0]["name"], "pct": negative_lead[1], "contribution": negative_lead[2]} if negative_lead else None),
-        "impact_basis_notice": basis_notice, "impact_counts": impact_counts,
+        "impact_basis_notice": basis_notice, "impact_counts": impact_counts, "impact_sums": impact_sums,
+        "trend_rows": trend_rows or [], "trend_day": contribution_target_day.isoformat(),
+        "day_word": "今天" if contribution_target_day == calendar_today else f"{contribution_target_day:%m/%d} ",
+        "day_base": _day_base, "portfolio_pct": portfolio_pct, "relative": relative,
         "contribution_groups": contribution_html, "holdings_html": _home_holdings_preview_html,
         "journal_html": position_journal_html, "judgement_html": home_judgement_html,
         "live_script": home_intraday_script, "empty": bool(empty)})
@@ -49575,32 +49414,16 @@ def web_portfolio(uid):
     # 這三項只依賴 user_id，與首頁前段的共享資料、持股行情彼此獨立。
     # 提前啟動，讓「走勢／已實現損益／排名」在等待行情與共享資料時就一起跑，
     # 避免原本固定排在最後、額外再增加約 2～3 秒的尾端等待。
-    # Flask request proxy 不能跨執行緒使用。先在主 request thread 讀出期間，
-    # 再把純字串傳進走勢圖 worker；否則 render_trend_chart() 在 worker 裡
-    # 讀 request.args 會直接拋出「Working outside of request context」，
-    # 最終讓 fragment 回 500，前端 Loader 就只會停在 97%。
-    requested_trend_period = str(request.args.get("trend_period") or "auto").lower()
-    if requested_trend_period not in {"1w", "1m", "3m", "1y", "all", "auto"}:
-        requested_trend_period = "3m"
-    requested_trend_benchmark = str(request.args.get("trend_benchmark") or "1").lower() not in {"0", "false", "off", "no"}
-    # Flask request 只能在主 request thread 使用；所有 request.args 都先取成純字串，
-    # 再交給背景 worker。上一版漏掉 auth_token，worker 仍會碰到 request proxy，
-    # 導致走勢圖 future 例外、首頁只能顯示「暫時無法載入」。
-    requested_trend_token = str(request.args.get("t") or "")
-
     # 首屏組合／相對大盤先算好再輸出 HTML；與走勢、已實現損益、排名及首頁資料並行，
     # 不再等首頁顯示後才由瀏覽器另外等待 10 秒以上的行情 API。
     aux_executor = ThreadPoolExecutor(max_workers=4)
     homepage_intraday_payload_future = None
     if _is_taiwan_intraday_window() or _taiwan_post_close():
         homepage_intraday_payload_future = aux_executor.submit(_build_home_intraday_payload, uid)
-    def _render_home_trend_async():
-        return render_portfolio_trend_chart_cached(
-            uid, requested_period=requested_trend_period,
-            show_benchmark=requested_trend_benchmark,
-            auth_token=requested_trend_token)
+    def _load_home_trend_async():
+        return portfolio_trend_series_cached(uid).get("1m") or []
     # V247：快照 DB 讀取也移入 worker，與首頁共享資料載入重疊執行。
-    aux_trend_future = aux_executor.submit(_render_home_trend_async)
+    aux_trend_future = aux_executor.submit(_load_home_trend_async)
     aux_realized_future = aux_executor.submit(get_realized_trades, uid, 500)
     aux_rank_future = aux_executor.submit(get_fast_rank_summary, uid)
 
@@ -49947,12 +49770,12 @@ def web_portfolio(uid):
     aux_started = time.monotonic()
     try:
         try:
-            trend_html = aux_trend_future.result()
+            home_trend = aux_trend_future.result()
         except Exception as exc:
             # 組合走勢屬於首頁下半部的非必要視覺區塊；就算快照／畫圖失敗，
             # 也不能讓整個首頁 fragment 變成 HTTP 500。
             print(f"⚠️ 首頁組合走勢載入失敗（不阻塞首頁）: {type(exc).__name__}: {exc}", flush=True)
-            trend_html = '<div class="empty">組合走勢暫時無法載入，其他首頁資料仍可使用。</div>'
+            home_trend = []
         realized_trades = aux_realized_future.result()
         page_rank_status = aux_rank_future.result()
         homepage_intraday_payload = None
@@ -49984,7 +49807,7 @@ def web_portfolio(uid):
             realized_trades=realized_trades)
     else:
         # 今天沒有操作：首頁預設收合，只露出「今日無操作」。
-        # 歷史資料不消失，點開「查看前一次操作」才載入／顯示最近一次有操作的日期。
+        # 點開直接看到最近一次有操作的那天。
         history_html = ""
         if previous_journal_date:
             history_logs = [
@@ -49995,12 +49818,7 @@ def web_portfolio(uid):
                 uid, current_positions=positions, price_map=price_map, inst_data=inst,
                 logs=history_logs, trade_date=previous_journal_date, display_limit=20,
                 realized_trades=realized_trades)
-            history_html = (
-                f'<details class="home-journal-history" data-home-view="journal-history"><summary>'
-                f'{previous_journal_date.strftime("%Y/%m/%d")}<span class="journal-expand-label">展開前一次操作 ⌄</span><span class="journal-collapse-label">收合前一次操作 ⌃</span></summary>'
-                f'{history_inner}'
-                f'</details>'
-            )
+            history_html = history_inner
         else:
             history_html = '<div class="home-journal-history-empty">目前沒有更早的操作紀錄。</div>'
         journal_html = (
@@ -50012,7 +49830,9 @@ def web_portfolio(uid):
             '</section>'
         )
     journal_open = " open" if today_journal_logs else ""
-    journal_status = "" if today_journal_logs else "<small>今日無操作</small>"
+    journal_status = (f"<small>今天 {len(today_journal_logs)} 筆</small>" if today_journal_logs
+                      else f"<small>今天沒買賣・上次 {previous_journal_date.month}/{previous_journal_date.day}</small>"
+                      if previous_journal_date else "<small>今天沒買賣</small>")
     journal_html = (
         f'<details class="home-journal-disclosure" data-home-view="journal"{journal_open}>'
         f'<summary><span><b>操作日報</b>{journal_status}</span>'
@@ -50034,7 +49854,7 @@ def web_portfolio(uid):
                                           daily_pretrade_exposure=daily_pretrade_exposure,
                                           realized_by_code=realized_by_code,
                                           intraday_payload=homepage_intraday_payload,
-                                          empty=not positions)
+                                          empty=not positions, trend_rows=home_trend)
     except Exception as exc:
         # 首頁上半部渲染失敗時，不要讓整頁回 500。
         # 整頁 500 的話畫面只會顯示「頁面暫時無法切換」，
@@ -50111,11 +49931,10 @@ def web_portfolio(uid):
 @media(max-width:480px){{.home-analysis-disclosure>summary{{padding:13px 14px}}.home-analysis-body{{padding:12px 10px 3px}}}}
 </style>
 <details class="home-analysis-disclosure" id="home-analysis" data-home-view="analysis">
-<summary><span><b>完整組合分析</b></span><em>展開查看 ↓</em></summary>
+<summary><span><b>組合總覽、目標配置</b></span></summary>
 <div class="home-analysis-body">
 {industry_css}<div class="section-head"><h2>組合總覽</h2><span class="section-note">目前持倉摘要</span></div>
 <div class="totals"><div><div class="total-label">總市值</div><div class="total-value num">{total_value:,.0f}</div><div class="total-sub">{fmt_pct(pl_total)}</div></div><div><div class="total-label">持股檔數</div><div class="total-value num">{len(holdings)}</div><div class="total-sub">{len(by_industry)} 個產業</div></div><div><div class="total-label">最大單一持股</div><div class="total-value num">{top['weight']:.1f}%</div><div class="total-sub">{top['name']}</div></div></div>
-<div class="section-head"><h2>組合走勢</h2><span class="section-note">相對起始日漲跌幅</span></div><div class="portfolio-trend-frame">{trend_html}</div>
 <details class="home-target-collapse" id="home-target-settings" data-home-view="allocation">
   <summary><span><b>目標配置</b></span><span class="home-target-summary-action">展開設定 ↓</span></summary>
   {today_target_allocation_html}
@@ -51360,8 +51179,14 @@ def _market_monitor_tick():
             print(f"公司動態排程暫緩：{type(exc).__name__}", flush=True)
         try:
             _queue_t86_revision(now)
+            _queue_otc_fill(now)
         except Exception as exc:
             print(f"法人資料更正暫緩：{type(exc).__name__}", flush=True)
+        try:
+            _queue_today_picks(now)
+            _queue_deferred_snapshot(now)
+        except Exception as exc:
+            print(f"選股紀錄補存暫緩：{type(exc).__name__}", flush=True)
         try:
             _queue_active_etf_market_sync(now)
             _queue_etf_research_bootstrap(now)
@@ -52961,7 +52786,8 @@ def build_workbench_snapshot_payload(uid=None):
     if turning:
         rows.extend(_workbench_turning_rows(turning))
         sources["轉折"] = {"date": str(turning.get("data_date") or "未標日期"),
-                         "fresh": bool(turning_fresh), "source": turning_source}
+                         "fresh": bool(turning_fresh), "source": turning_source,
+                         "gap": _institutional_gap_note()}
 
     etf_payload, etf_fresh, etf_source = safe("ETF", _load_etf_product_ranking_snapshot, (None, False, "尚未建立資料"))
     if etf_payload:
@@ -52988,6 +52814,7 @@ def build_workbench_snapshot_payload(uid=None):
             "date": str(chips.get("data_date") or chips_payload.get("data_date") or "未標日期"),
             "computed_at": str(chips.get("computed_at") or ""),
             "source": chips.get("source") or "已保存籌碼資料",
+            "gap": _institutional_gap_note(),
             "available": True,
         }
     else:
@@ -53332,7 +53159,9 @@ def build_workbench_review_payload():
             "pending": sum(1 for item in recent if item.get("elapsed_days") is not None and item["elapsed_days"] < 5),
             "recent": recent, "horizons": horizon_rows, "statistics_ready": bool(evaluation),
             "note": (f"已累積 {len(picks)} 筆既有推薦紀錄；近期推薦先列出，成熟樣本才計算報酬與同期大盤比較。"
-                     if picks else "近 90 日尚未找到既有推薦紀錄。")})
+                     if picks else "近 90 日尚未找到既有推薦紀錄。") + (
+                         " 12/21 以前記的是成交金額較大的前五檔，不是分數前五；12/22 起改記分數前五。"
+                         if key == "radar" and any(str(p.get("date")) < "2026-12-22" for p in picks) else "")})
     building = bool(_WORKBENCH_REVIEW_REFRESH_RUNNING)
     deferred = not fresh and not building
     return {"ok": True, "modes": modes, "computed_at": cached.get("computed_at"), "statistics_building": building,
@@ -54013,7 +53842,7 @@ def render_workbench_body(initial_tab=""):
     var rest=(ups.length>cap?ups.length-cap:0)+(downs.length>cap?downs.length-cap:0);
     var more=(!state.wbxMoreTurn&&rest>0)?'<button type="button" class="wbx-more" data-wbx="more" data-v="Turn">顯示其餘 '+rest+' 檔</button>':'';
     rowsEl.innerHTML='<section class="wbx-panel">'
-      +'<header class="wbx-hd"><h3>轉折觀察</h3><p>法人資料 <b>'+esc(instDate||'—')+'</b> · 收盤價 <b>'+esc(pTxt||'—')+'</b>'+(oldPrice?' <span class="wbx-warn">部分價格較舊</span>':'')+'<br>法人買賣方向和前 5 日平均不同，再對照價格與量能。</p></header>'
+      +'<header class="wbx-hd"><h3>轉折觀察</h3><p>法人資料 <b>'+esc(instDate||'—')+'</b> · 收盤價 <b>'+esc(pTxt||'—')+'</b>'+(oldPrice?' <span class="wbx-warn">部分價格較舊</span>':'')+'<br>法人買賣方向和前 5 日平均不同，再對照價格與量能。'+(meta.gap?'<br><span class="wbx-warn">'+esc(meta.gap)+'</span>':'')+'</p></header>'
       +'<div class="wbx-tabs">'+tabs+'</div>'
       +'<p class="wbx-help">'+stHelp[st]+'</p>'
       +body+more
@@ -54148,7 +53977,7 @@ def render_workbench_body(initial_tab=""):
     body=body?'<div class="wbx-list">'+body+'</div>':'<div class="wbx-empty"><b>這一類目前沒有標的</b><small>換上面的分類看看。</small></div>';
     var more=(!state.wbxMoreChip&&cur.length>10)?'<button type="button" class="wbx-more" data-wbx="more" data-v="Chip">顯示其餘 '+(cur.length-10)+' 檔</button>':'';
     rowsEl.innerHTML='<section class="wbx-panel">'
-      +'<header class="wbx-hd"><h3>籌碼</h3><p>法人資料 <b>'+esc(wbxMd(meta.date)||'—')+'</b> · 近 10 個交易日<br>誰在持續加碼、誰在撤退，依金額排行。</p></header>'
+      +'<header class="wbx-hd"><h3>籌碼</h3><p>法人資料 <b>'+esc(wbxMd(meta.date)||'—')+'</b> · 近 10 個交易日<br>誰在持續加碼、誰在撤退，依金額排行。'+(meta.gap?'<br><span class="wbx-warn">'+esc(meta.gap)+'</span>':'')+'</p></header>'
       +'<div class="wbx-selrow">'+tabs+'</div>'
       +'<p class="wbx-help">'+esc(help)+'</p>'
       +body+more
@@ -55598,12 +55427,12 @@ def _workbench_source_payload(uid, source):
         rows,meta=_workbench_holding_rows(uid);return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":meta}
     if source=="籌碼":
         result=build_chips_payload(allow_compute=False);rows=_workbench_chips_rows(result)
-        return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str(result.get("data_date") or "未標日期"),"note":result.get("source")}}
+        return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str(result.get("data_date") or "未標日期"),"note":result.get("source"),"gap":_institutional_gap_note()}}
     if source=="轉折":
         turning,fresh,src=_get_turning_web_snapshot()
         if not fresh:_start_turning_background_refresh()
         rows=_workbench_turning_rows(turning) if turning else []
-        return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str((turning or {}).get("data_date") or "未標日期"),"source":src,"fresh":fresh}}
+        return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str((turning or {}).get("data_date") or "未標日期"),"source":src,"fresh":fresh,"gap":_institutional_gap_note()}}
     if source=="ETF":
         payload,fresh,src=_load_etf_product_ranking_snapshot();rows=_workbench_etf_rows(payload) if payload else []
         return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str((payload or {}).get("market_data_date") or (payload or {}).get("data_date") or "未標日期"),"source":src,"fresh":fresh}}

@@ -118,6 +118,7 @@ class FinancialStore:
     def __init__(self, http, load_many, save, today_fn):
         self.http, self._load_many, self._save, self.today = http, load_many, save, today_fn
         self.mem: dict[str, dict] = {}
+        self.absent: dict[str, float] = {}
         self.fetched_at: dict[str, float] = {}
         self.lock = threading.Lock()
         self.worker = None
@@ -127,13 +128,16 @@ class FinancialStore:
         return f"fin_is:{y}Q{s}:{market}"
 
     def _hydrate(self, keys):
-        missing = [k for k in keys if k not in self.mem]
+        # 休市日、還沒公布的期別永遠查不到：兩分鐘內不重問，否則每檔都多一趟資料庫來回
+        now = time.monotonic()
+        missing = [k for k in keys if k not in self.mem and now - self.absent.get(k, -1e9) > 120]
         if not missing:
             return
         try:
             found = self._load_many(missing) or {}
         except Exception:
-            found = {}
+            return
+        self.absent.update((k, now) for k in missing if not found.get(k))
         for k, v in found.items():
             if isinstance(v, dict) and v:
                 self.mem[k] = v

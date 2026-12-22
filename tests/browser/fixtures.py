@@ -11,7 +11,7 @@ def compile_node(n,local=ns):
  # Strip Flask decorators: these are isolated renderers, no app/database import.
  if isinstance(n,ast.FunctionDef):n.decorator_list=[]
  exec(compile(ast.Module(body=[n],type_ignores=[]),'<actual-renderer>','exec'),local)
-for name in ['_hv2_scope','_hv2_bang','compute_twr','fmt_pct','render_page','render_trend_chart','render_leaderboard_chart','_hv2_group_html','_hv2_impact_card','_render_home_v2','render_workbench_body','web_more','render_position_allocation']:
+for name in ['_hv2_scope','_hv2_bang','compute_twr','fmt_pct','render_page','render_trend_chart','render_leaderboard_chart','_hv2_group_html','_hv2_versus','_hv2_today_strip','_hv2_panel_buttons','_hv2_head_html','_hv2_spark','_render_home_v2','render_workbench_body','web_more','render_position_allocation']:
  n=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name==name);compile_node(n)
 for n in tree.body:
  if isinstance(n,ast.Assign):
@@ -89,8 +89,8 @@ for n in home_ast.body:
  if active:compile_node(n,home_ns)
  if isinstance(n,ast.Assign) and any(getattr(t,'id','')=='_home_holdings_preview_html' for t in n.targets):break
 pos=[(p,1.2,.1+i*.1) for i,p in enumerate(positions[:4])];neg=[(p,-1.5,-.2-i*.1) for i,p in enumerate(positions[4:])]
-groups=ns['_hv2_group_html']('up','推升組合',len(pos),home_ns['contribution_detail_rows'](pos,'up'))+ns['_hv2_group_html']('down','拖累組合',len(neg),home_ns['contribution_detail_rows'](neg,'down'))
-data=dict(total_value=70000,total_cost=63000,holdings_count=7,pl_html=ns['fmt_pct'](11.1),market_html=ns['fmt_pct'](-1),portfolio_label='你的組合',portfolio_html=ns['fmt_pct'](1),relative_html=ns['fmt_pct'](2),market_status='合成測試行情',sync_title='測試資料',sync_detail='畫面測試用',contribution_day_label='今日',stale_notice='',impact_positive=dict(name=pos[0][0]['name'],pct=1.2,contribution=.1),impact_negative=dict(name=neg[0][0]['name'],pct=-1.5,contribution=-.2),contribution_groups=groups,holdings_html=home_ns['_home_holdings_preview_html'],journal_html='',judgement_html='<p>合成組合判讀</p>',live_script='')
+groups=ns['_hv2_group_html']('up','拉抬',len(pos),home_ns['contribution_detail_rows'](pos,'up'),limit=4,total=sum(x[2] for x in pos))+ns['_hv2_group_html']('down','拖累',len(neg),home_ns['contribution_detail_rows'](neg,'down'),limit=4,total=sum(x[2] for x in neg))
+data=dict(portfolio_pct=1.0,relative=2.0,day_base=69300,impact_sums=[1.0,-.9],total_value=70000,total_cost=63000,holdings_count=7,pl_html=ns['fmt_pct'](11.1),market_html=ns['fmt_pct'](-1),portfolio_label='你的組合',portfolio_html=ns['fmt_pct'](1),relative_html=ns['fmt_pct'](2),market_status='合成測試行情',sync_title='測試資料',sync_detail='畫面測試用',contribution_day_label='今日',stale_notice='',impact_positive=dict(name=pos[0][0]['name'],pct=1.2,contribution=.1),impact_negative=dict(name=neg[0][0]['name'],pct=-1.5,contribution=-.2),contribution_groups=groups,holdings_html=home_ns['_home_holdings_preview_html'],journal_html='',judgement_html='<p>合成組合判讀</p>',live_script='')
 home=ns['_render_home_v2'](data);root.joinpath('home-fragment.html').write_text(home,encoding='utf-8');root.joinpath('home.html').write_text(ns['render_page']('今日',home,'portfolio'),encoding='utf-8')
 workbench=ns['render_workbench_body']();root.joinpath('workbench.html').write_text(ns['render_page']('選股',workbench,'screener'),encoding='utf-8')
 root.joinpath('workbench-fragment.html').write_text(workbench, encoding='utf-8')

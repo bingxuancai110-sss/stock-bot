@@ -30,10 +30,10 @@ with sync_playwright() as p:
     page.set_viewport_size({'width':390,'height':844})
     split = page.locator('[data-impact-split]')
     split.evaluate("""el=>{el.dataset.counts='8,3';document.getElementById('hv2').dispatchEvent(new Event('home:contributionsupdated'))}""")
-    assert '拉抬 8 檔' in split.inner_text()
+    assert page.locator('[data-impact-count=positive]').inner_text() == '拉抬 8 檔'
     page.locator('.home-impact-section').screenshot(path=root/'impact.png')
     for side in ('positive','negative'):
-        page.locator('[data-impact-card='+side+']').click()
+        page.locator('[data-home-contribution-rows='+side+'] [data-home-chart-row]').first.click()
         assert page.locator('[data-home-contribution-rows='+side+'] [data-hv2-chart-detail]').first.is_visible()
     row = page.locator('[data-home-chart-row]').first
     row.tap()

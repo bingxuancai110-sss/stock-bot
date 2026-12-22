@@ -196,11 +196,11 @@ def _profit_row(profit, card):
     return _row("profit", "有沒有賺錢？", line, _bars(values, None if min(values) < 0 else "wbv-b-now", len(values) - 4), word, tone, _inside([card]))
 
 
-def _chips_row(chips, cards):
+def _chips_row(chips, cards, until=""):
     word, tone = wb_flow.side_word(chips)
     act = "買" if chips["total"] > 0 else "賣"
     keep = [c for i, c in enumerate(cards) if not i or "散戶和大戶呢？" in c]
-    return _row("chips", "誰在買、誰在賣？", f'{chips["count"]} 天{act} {abs(chips["total"]):,.0f} 張', _bars(chips["bars"], pale=len(chips["bars"]) - chips["count"]),
+    return _row("chips", "誰在買、誰在賣？", f'{chips["count"]} 天{act} {abs(chips["total"]):,.0f} 張' + (f"（只到 {until}）" if until else ""), _bars(chips["bars"], pale=len(chips["bars"]) - chips["count"]),
                 word if word == "拉鋸" else "法人" + word, tone, _inside(keep))
 
 
@@ -308,7 +308,7 @@ def _events_row(code, events, late):
     return _row("events", TITLES["events"], line, "", f"{len(events)} 則" if events else "看新聞", "soft", f'<div class="sp-in">{body}</div>')
 
 
-def render_answers(code, value, chips, kline, events, late=False):
+def render_answers(code, value, chips, kline, events, late=False, inst_until=""):
     """每一項都可以是 None（資料讀不到或這檔沒有，例如 ETF 沒有營收），那一題就不列。"""
     rows = {}
     if value:
@@ -321,7 +321,7 @@ def render_answers(code, value, chips, kline, events, late=False):
         if value["profit"]:
             rows["profit"] = _profit_row(value["profit"], next(cards))
     if chips:
-        rows["chips"] = _chips_row(chips, _split(wb_flow.render_chips(chips)[1]))
+        rows["chips"] = _chips_row(chips, _split(wb_flow.render_chips(chips)[1]), inst_until)
     if kline:
         rows["trend"] = _trend_row(kline)
     if events is not None:
