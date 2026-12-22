@@ -108,3 +108,19 @@ def test_main_wires_the_page_and_drops_the_old_endpoints():
         assert source.count(f'@app.get("{route}")') == 1
     for gone in ("/web/api/stock-fund", "/web/api/stock-industry", "/web/api/company-events"):
         assert gone not in source
+
+
+def test_holding_marks_wait_until_ready_and_skip_etf():
+    waiting = sp.holding_marks("1111", False)
+    assert 'data-marks="1111"' in waiting and re.findall(r'data-mark="(\w)"', waiting) == ["v", "r", "p", "f"]
+    marks = sp.price_marks(_value(), _chips())
+    ready = sp.holding_marks("1111", False, marks)
+    assert "data-mark=" not in ready and all(word in ready for word, _tone in marks.values())
+    assert (tuple(marks["r"]), tuple(marks["p"])) == sp.trend_marks(REV, QUARTERS)
+    assert "data-marks" not in sp.holding_marks("0050", True)
+
+
+def test_positions_page_shows_allocation_above_holdings():
+    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    body = source[source.index('<link rel="stylesheet" href="/static/portfolio-v2.css'):]
+    assert body.index("{totals}") < body.index("{allocation_html}") < body.index('<section class="p2-holdings"') < body.index("{stock_page.MARKS_SCRIPT")

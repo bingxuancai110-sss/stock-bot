@@ -306,14 +306,41 @@ def trend_marks(rev_rows, quarters):
 
 
 def price_marks(value, chips):
-    """清單的股價、法人兩格，載入後才補；{"v": [字, 色], "f": [字, 色]}。"""
-    return {"v": list(wb_value._state(value["value"]) if value else wb_value.NONE), "f": list(wb_flow.side_word(chips) if chips else wb_value.NONE)}
+    """載入後才補的判讀 {欄: [字, 色]}：v 股價、r 營收、p 獲利、f 法人。"""
+    trend = lambda part: list(wb_value.TREND.get(part and part["state"], wb_value.NONE))
+    return {"v": list(wb_value._state(value["value"]) if value else wb_value.NONE), "r": trend(value and value["revenue"]),
+            "p": trend(value and value["profit"]), "f": list(wb_flow.side_word(chips) if chips else wb_value.NONE)}
+
+
+def holding_marks(code, etf, marks=None):
+    """持股頁每檔下面那一行；marks 是已經算好的判讀，沒有就先留位置讓 MARKS_SCRIPT 補。"""
+    if etf:
+        return '<div class="p3-marks p3-marks-etf">ETF，看走勢就好</div>'
+    cells = "".join(
+        f'<span>{title}' + (f'<i class="t-{marks[key][1]}">{escape(marks[key][0])}</i>' if marks else f'<i class="t-soft" data-mark="{key}">…</i>') + "</span>"
+        for title, key in (("股價", "v"), ("營收", "r"), ("獲利", "p"), ("法人", "f")))
+    return f'<div class="p3-marks" data-marks="{escape(code)}">{cells}</div>'
+
+
+# 判讀要抓一年日線才算得出來：頁面先出來，再一批一批補上。
+MARKS_SCRIPT = """<script>(function(){
+  var wrap=document.currentScript.parentNode,codes=[],i=0;
+  wrap.querySelectorAll('[data-marks]').forEach(function(row){if(row.querySelector('[data-mark]')&&codes.indexOf(row.dataset.marks)<0)codes.push(row.dataset.marks)});
+  function put(code,marks){wrap.querySelectorAll('[data-marks="'+code+'"] [data-mark]').forEach(function(el){
+    var m=marks&&marks[el.dataset.mark];el.textContent=m?m[0]:'—';el.className='t-'+(m?m[1]:'soft');if(m)el.removeAttribute('data-mark')})}
+  function next(){
+    var part=codes.slice(i,i+6);i+=6;if(!part.length||!wrap.isConnected)return;
+    fetch('/web/api/stocks/marks?codes='+encodeURIComponent(part.join(',')),{credentials:'same-origin'}).then(function(r){return r.json()}).catch(function(){return{}})
+      .then(function(d){part.forEach(function(c){put(c,d.marks&&d.marks[c])});next()});
+  }
+  next();
+})();</script>"""
 
 
 def list_row(code, name, price, pct, revenue, profit):
     cell = lambda mark: f'<em class="t-{mark[1]}">{escape(mark[0])}</em>'
     wait = lambda key: f'<em class="t-soft" data-mark="{key}">…</em>'
-    return (f'<a class="sk-r" href="/web/stock-analysis?code={escape(code)}" data-app-nav="1" data-code="{escape(code)}">'
+    return (f'<a class="sk-r" href="/web/stock-analysis?code={escape(code)}" data-app-nav="1" data-marks="{escape(code)}">'
             f'<span><b>{escape(name)}</b><small>{price_text(price)} {change_html(pct)}</small></span>{wait("v")}{cell(revenue)}{cell(profit)}{wait("f")}</a>')
 
 
@@ -333,7 +360,7 @@ def render_list(groups, query="", message=""):
             '<form class="sk-search" method="get" action="/web/stocks" role="search">'
             f'<input type="search" name="q" value="{escape(query, quote=True)}" placeholder="輸入代號或名稱，例如 2330" '
             'autocomplete="off" enterkeyhint="search" aria-label="搜尋個股"><button type="submit">查詢</button></form>'
-            f'{msg}{"".join(radios)}<div class="sk-tabs">{"".join(tabs)}</div>{"".join(panels)}{LIST_SCRIPT}'
+            f'{msg}{"".join(radios)}<div class="sk-tabs">{"".join(tabs)}</div>{"".join(panels)}{LIST_SCRIPT}{MARKS_SCRIPT}'
             '<p class="sk-foot">點一檔就進個股頁。名稱下面是最近一次收盤價；股價欄是和同業、和自己過去一年比；營收看近三個月，獲利看近四季，法人看近 10 天。ETF 沒有營收和獲利。</p></div>')
 
 
@@ -348,16 +375,6 @@ LIST_SCRIPT = """<script>(function(){
       else{var m=wrap.querySelector('.sk-msg');if(!m){m=document.createElement('p');m.className='sk-msg';f.after(m)}m.textContent='找不到「'+q+'」，請改用股票代號試試。'}
     }).catch(function(){b.disabled=false;f.submit()});
   },true);
-  // 股價和法人要抓一年日線才算得出來：先畫清單，再一批一批補上。
-  var codes=[].map.call(wrap.querySelectorAll('a.sk-r'),function(a){return a.dataset.code}),i=0;
-  function put(code,mark){wrap.querySelectorAll('a.sk-r[data-code="'+code+'"] [data-mark]').forEach(function(el){
-    var m=mark&&mark[el.dataset.mark]||['—','soft'];el.textContent=m[0];el.className='t-'+m[1]})}
-  function next(){
-    var part=codes.slice(i,i+6);i+=6;if(!part.length||!wrap.isConnected)return;
-    fetch('/web/api/stocks/marks?codes='+encodeURIComponent(part.join(',')),{credentials:'same-origin'}).then(function(r){return r.json()}).catch(function(){return{}})
-      .then(function(d){part.forEach(function(c){put(c,d.marks&&d.marks[c])});next()});
-  }
-  next();
 })();</script>"""
 
 

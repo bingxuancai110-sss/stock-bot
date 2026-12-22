@@ -30103,9 +30103,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-20">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-21">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
-<script defer src="/static/onboarding-tour.js?v=tour-10"></script>
+<script defer src="/static/onboarding-tour.js?v=tour-11"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -35397,6 +35397,8 @@ def web_positions(uid):
     rows_html, total_value, total_cost = [], 0.0, 0.0
     allocation_items = []
     total_day_pl = 0.0
+    import stock_page
+    _p4_marks = _cached_stock_marks([str(p["code"]) for p in positions])
     enriched = []
     # 主頁抓 3mo 日線：這已足夠計算近 60 日位階／均線，且能直接重用
     # 首頁剛取得的同代號報價快取；原本使用 1d 會建立另一份 cache key，
@@ -35495,13 +35497,14 @@ def web_positions(uid):
   <summary class="position-card-top" aria-label="{html.escape(str(name), quote=True)} 展開買賣">
     <div class="position-card-title">
       <h3>{name}<span class="p3-code">{html.escape(str(p['code']))}</span></h3>
-      <small>未實現 <b class="{net_cls}" data-position-net data-home-sensitive>{net_amt:+,.0f}</b><span class="p3-dot"> · </span><em class="{net_cls}" data-position-net-pct data-home-sensitive>{net_pct_text}</em></small>
+      <small><b class="num" data-position-price="1">{price['close']:,.2f}</b> <span class="{day_cls}{' is-limit-board' if limit_state in ('up', 'down') else ''}" data-position-pct="1" data-limit-state="{limit_state or ''}" data-limit-known="{'1' if limit_known else '0'}" data-limit-label="{'漲停' if limit_state == 'up' else '跌停' if limit_state == 'down' else ''}">{price['pct']:+.2f}%</span></small>
     </div>
     {_position_sparkline(price)}
     <div class="position-card-price">
-      <b class="num" data-position-price="1">{price['close']:,.2f}</b>
-      <span class="{day_cls}{' is-limit-board' if limit_state in ('up', 'down') else ''}" data-position-pct="1" data-limit-state="{limit_state or ''}" data-limit-known="{'1' if limit_known else '0'}" data-limit-label="{'漲停' if limit_state == 'up' else '跌停' if limit_state == 'down' else ''}">{price['pct']:+.2f}%</span>
+      <b class="{net_cls}" data-position-net data-home-sensitive>{net_amt:+,.0f}</b>
+      <em class="{net_cls}" data-position-net-pct data-home-sensitive>{net_pct_text}</em>
     </div>
+    {stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code'])))}
   </summary>
   <div class="position-detail-body">
     <div class="position-card-primary">
@@ -35512,6 +35515,7 @@ def web_positions(uid):
     <div class="position-card-actions">
       <div class="p2-card-actions"><button type="button" class="p3-buy" data-p2-buy="{code_attr}">買進</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/market?code={code_attr}">個股行情</a></div>
       <div class="p3-links"><button type="button" data-p3-open="trend">📈 損益走勢</button><button type="button" data-p3-open="chipdist">🧱 套牢籌碼</button><button type="button" data-p3-open="lots">{lot_count} 筆買進批次 ›</button></div>
+      <a class="p3-full" href="/web/stock-analysis?code={code_attr}" data-app-nav="1">看完整個股頁 ›</a>
       <details class="disclosure trend" data-code="{code_attr}" ontoggle="window.loadPositionTrend(this)">
         <summary>📈 損益走勢</summary>
         <div class="trend-body"><div class="sub">展開後載入一年損益走勢…</div></div>
@@ -35786,6 +35790,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <section class="p2-history-list" id="p2-panel-history" role="tabpanel" data-p2-panel="history" hidden><h3>歷史持股</h3><p class="p2-subtitle">只列出目前沒有持股、且有正式賣出損益紀錄的標的。</p><ul class="p2-timeline">{_p2_history_html}</ul></section>
 <section class="p2-activity-list" id="p2-panel-activity" role="tabpanel" data-p2-panel="activity" hidden><h3>交易紀錄</h3><div class="p2-tabs p2-filter-tabs" role="group" aria-label="交易類型篩選"><button type="button" aria-pressed="true" data-p2-filter="all">全部</button><button type="button" aria-pressed="false" data-p2-filter="buy">買進</button><button type="button" aria-pressed="false" data-p2-filter="sell">賣出</button></div><div class="p2-history-filters"><label>股票<input type="search" data-p2-search placeholder="名稱或代號"></label><label>月份<input type="month" data-p2-month></label></div><ul class="p2-timeline" data-p2-timeline><li class="p2-empty">開啟分頁後載入你的交易紀錄…</li></ul></section>
 </section>
+{stock_page.MARKS_SCRIPT if positions else ''}
 
 <dialog class="p2-trade-dialog" id="p2-trade-dialog" aria-labelledby="p2-trade-dialog-title">
 <section class="p2-trade-sheet">
@@ -44240,18 +44245,21 @@ def web_stock_news(uid):
 _STOCK_MARK_CACHE = {}
 
 
+def _cached_stock_marks(codes):
+    """記憶體裡還新鮮的判讀 {代號: {欄: [字, 色]}}；不連網。"""
+    oldest = time.time() - (300 if _is_taiwan_intraday_window() else 1800)
+    with _WB_KLINE_LOCK:
+        hits = {code: _STOCK_MARK_CACHE.get(code) for code in codes}
+    return {code: hit[1] for code, hit in hits.items() if hit and hit[0] > oldest}
+
+
 @app.get("/web/api/stocks/marks")
 @web_login_required
 def web_stock_marks(uid):
-    """個股清單的「股價」「法人」兩格；要一年日線，所以清單先出來再補。"""
+    """個股清單和持股頁每檔的判讀；要一年日線，所以頁面先出來再補。"""
     import stock_page
     codes = [c for c in dict.fromkeys(x.strip() for x in request.args.get("codes", "").split(",")) if _STOCK_CODE.fullmatch(c)][:8]
-    now, out = time.time(), {}
-    with _WB_KLINE_LOCK:
-        for code in codes:
-            hit = _STOCK_MARK_CACHE.get(code)
-            if hit and now - hit[0] < (300 if _is_taiwan_intraday_window() else 1800):
-                out[code] = hit[1]
+    now, out = time.time(), _cached_stock_marks(codes)
     missing = [code for code in codes if code not in out]
     if missing:
         try:
