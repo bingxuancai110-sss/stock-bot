@@ -40,10 +40,10 @@ def _questions(page):
     return re.findall(r'data-q="(\w+)"', page)
 
 
-def test_all_six_questions_in_order_and_closed():
+def test_all_questions_in_order_and_closed():
     event = {"day": "2026-12-17", "title": "公告 取得設備", "detail": ""}
     page = sp.render_answers("1111", _value(), _chips(), _kline(), [("重訊", event)])
-    assert _questions(page) == ["value", "revenue", "profit", "chips", "trend", "events"]
+    assert _questions(page) == ["value", "revenue", "profit", "chips", "trend", "reads", "events"]
     assert "<details open" not in page and "12/17 公告取得設備" in page
     assert _value()["verdict"] in page
     assert page.count("<div") == page.count("</div>") and page.count("<section") == page.count("</section>") == 1
@@ -52,7 +52,7 @@ def test_all_six_questions_in_order_and_closed():
 def test_questions_without_data_are_left_out():
     # ETF 沒有估值、營收、獲利
     page = sp.render_answers("0050", None, _chips(), _kline(), [])
-    assert _questions(page) == ["chips", "trend", "events"] and "近 60 天沒有公告" in page
+    assert _questions(page) == ["chips", "trend", "reads", "events"] and "近 60 天沒有公告" in page
     assert _questions(sp.render_answers("1111", _value(rev=[], quarters=[]), None, None, None)) == ["value"]
 
 

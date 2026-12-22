@@ -11714,6 +11714,18 @@ def _fetch_yahoo_intraday_backup_quotes(codes, market_suffix=None, max_age_minut
     return parsed
 
 
+_YAHOO_REFUSAL = {"at": 0.0}
+
+
+def _note_yahoo_refusal(response):
+    """Yahoo 拒絕請求（多半是短時間要太多被限流）時留一行紀錄，一分鐘最多一次。"""
+    status = getattr(response, "status_code", 200)
+    if status in (401, 403, 429, 999) or status >= 500:
+        if time.time() - _YAHOO_REFUSAL["at"] > 60:
+            print(f"⚠️ Yahoo 行情被拒絕：HTTP {status}", flush=True)
+            _YAHOO_REFUSAL["at"] = time.time()
+
+
 def get_realtime_stock(code, rng="3mo", market_suffix=None, force_refresh=False,
                        official_quote=None, include_mis=True, request_timeout=8,
                        cache_result=True):
@@ -11802,7 +11814,9 @@ def get_realtime_stock(code, rng="3mo", market_suffix=None, force_refresh=False,
             url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
                    f"?range={rng}&interval=1d")
             headers = {'User-Agent': 'Mozilla/5.0'}
-            res = requests.get(url, headers=headers, timeout=max(2, float(request_timeout))).json()
+            response = requests.get(url, headers=headers, timeout=max(2, float(request_timeout)))
+            _note_yahoo_refusal(response)
+            res = response.json()
 
             result_meta = res.get('chart', {}).get('result', [])
             if not result_meta:
@@ -30065,7 +30079,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
 <link rel="stylesheet" href="/static/ui-feedback.css?v=brand-3">
 <link rel="stylesheet" href="/static/app-shell.css?v=layout-1218">
-<link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-12">
+<link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-13">
 <link rel="stylesheet" href="/static/stock-compare.css?v=7">
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
@@ -30084,7 +30098,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=5"></script>
+<script defer src="/static/workbench-kline.js?v=7"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -30103,7 +30117,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1222">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1222c">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-26">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
 <script defer src="/static/onboarding-tour.js?v=tour-13"></script>
@@ -35789,7 +35803,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </section>
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261222-3" defer></script>
-<script src="/static/positions-hero.js?v=4" defer></script>
+<script src="/static/positions-hero.js?v=5" defer></script>
 <script src="/static/positions-intraday.js?v=4" defer></script>
 </div>"""
     body += '''<script>
@@ -36238,8 +36252,38 @@ def _cached_mis_quotes(codes):
                 and (saved[code].get("close_is_final") or str(saved[code].get("fetched_at") or "") >= fresh)}
 
 
+def _daily_bars():
+    """各內頁共用的一年日線（daily_bars.DailyBars）；第一次用到才建立。"""
+    global _DAILY_BARS
+    if _DAILY_BARS is None:
+        from daily_bars import DailyBars
+        _DAILY_BARS = DailyBars(
+            fetch=lambda code: (get_realtime_stocks_bulk(
+                [code], rng="1y", skip_mis=True, cache_result=False,
+                quote_overrides=_cached_mis_quotes([code])) or {}).get(code),
+            load=lambda code: (_load_shared_data_snapshot("daily_bars:" + code, 14 * 86400) or {}).get("payload"),
+            save=lambda code, text, day: _save_shared_data_snapshot("daily_bars:" + code, text, data_date=day),
+            ttl=lambda: 60 if _is_taiwan_intraday_window() else 600)
+    return _DAILY_BARS
+
+
+_DAILY_BARS = None
+
+
+def _bar_rows(stock):
+    """[(日期, 收盤, 成交股數)]，由舊到新。"""
+    rows = []
+    for day, close, volume in zip(*((stock or {}).get(key) or [] for key in ("close_dates", "closes", "volumes"))):
+        try:
+            if close:
+                rows.append((date.fromisoformat(str(day)[:10]), float(close), float(volume or 0)))
+        except ValueError:
+            continue
+    return rows
+
+
 def _fetch_recent_closes(codes, span="3mo", volume=False):
-    """{代號: [(日期, 收盤), …]}，預設近三個月日線；給列表小走勢、黑馬價值卡和籌碼內頁用。
+    """{代號: [(日期, 收盤), …]}，預設近三個月日線；給個股清單和持股頁的判讀用。
     volume=True 時每筆多帶成交股數。
 
     get_realtime_stocks_bulk 每檔都重新建立連線、還算整套技術欄位；正式站主機只有
@@ -36255,9 +36299,11 @@ def _fetch_recent_closes(codes, span="3mo", volume=False):
             suffixes = (".TW",) if market == "上市" else (".TWO",) if market == "上櫃" else (".TW", ".TWO")
             for suffix in suffixes:
                 try:
-                    chart = session.get(
+                    response = session.get(
                         "https://query1.finance.yahoo.com/v8/finance/chart/%s%s" % (code, suffix),
-                        params={"range": span, "interval": "1d"}, timeout=8).json()["chart"]["result"][0]
+                        params={"range": span, "interval": "1d"}, timeout=8)
+                    _note_yahoo_refusal(response)
+                    chart = response.json()["chart"]["result"][0]
                     quote = chart["indicators"]["quote"][0]
                     rows = [(datetime.fromtimestamp(ts, TW_TZ).date(), float(close), float(vol or 0)) for ts, close, vol in
                             zip(chart["timestamp"], quote["close"], quote["volume"]) if close]
@@ -36268,6 +36314,18 @@ def _fetch_recent_closes(codes, span="3mo", volume=False):
 
         with ThreadPoolExecutor(max_workers=3) as pool:
             return dict(zip(codes, pool.map(fetch, codes)))
+
+
+def _spark_closes(codes):
+    """{代號: [(日期, 收盤), …]}；列表小走勢用 Yahoo 的批次端點，40 檔只要兩三次請求。
+
+    以前一檔一次請求，連開兩個列表就 80 次，會被 Yahoo 限流，接著點開的 K 線也讀不到。
+    批次端點偶爾漏掉某一天，畫小線看不出來，但不能拿來算均線。
+    """
+    found = _fetch_yahoo_spark_bulk(codes, rng="3mo", market_map=get_market_map() or {}, cache_result=False, workers=2)
+    return {code: [(datetime.fromtimestamp(stamp, TW_TZ).date(), float(close))
+                   for stamp, close in zip(item.get("timestamps") or [], item.get("closes") or []) if stamp]
+            for code, item in found.items()}
 
 
 _WB_SPARK_LOCK = threading.Lock()
@@ -36290,7 +36348,7 @@ def web_workbench_sparklines(uid):
                 missing.append(code)
     if missing:
         try:
-            closes = _fetch_recent_closes(missing)
+            closes = _spark_closes(missing)
         except Exception as exc:
             print(f"⚠️ 工作台迷你走勢失敗: {type(exc).__name__}", flush=True)
             closes = {}
@@ -36326,8 +36384,7 @@ def web_workbench_kline(uid):
         return jsonify(ok=True, data=hit[1]), 200, {"Cache-Control": "no-store"}
     # 日線走外網、法人走資料庫，兩邊同時等
     pool = ThreadPoolExecutor(max_workers=1)
-    price = pool.submit(get_realtime_stocks_bulk, [code], rng="1y", skip_mis=True, cache_result=False,
-                        quote_overrides=_cached_mis_quotes([code]))
+    price = pool.submit(_daily_bars().get, code)
     pool.shutdown(wait=False)
     inst = []
     try:
@@ -36335,7 +36392,7 @@ def web_workbench_kline(uid):
     except Exception as exc:
         print(f"⚠️ 工作台 K 線法人資料失敗: {type(exc).__name__}", flush=True)
     try:
-        stock = (price.result() or {}).get(code)
+        stock = price.result()
     except Exception as exc:
         print(f"⚠️ 工作台 K 線日線失敗: {type(exc).__name__}", flush=True)
         stock = None
@@ -36368,7 +36425,9 @@ def _wb_kline_payload(code, mode, stock, inst):
     except Exception as exc:
         print(f"⚠️ 工作台 K 線計算失敗: {type(exc).__name__}: {exc}", flush=True)
         return None
-    if payload and inst:  # 法人資料沒讀到時不要把「尚無法人資料」留在快取裡
+    if payload and (stock or {}).get("saved"):
+        payload["saved"] = True  # 行情來源連不上，用的是之前存的日線，畫面要講明白
+    elif payload and inst:  # 法人資料沒讀到時不要把「尚無法人資料」留在快取裡
         with _WB_KLINE_LOCK:
             if len(_WB_KLINE_CACHE) >= 40:
                 _WB_KLINE_CACHE.pop(next(iter(_WB_KLINE_CACHE)))
@@ -36390,7 +36449,8 @@ def _turning_item(code):
 @app.route("/web/api/workbench/flow")
 @web_login_required
 def web_workbench_flow(uid):
-    """轉折、籌碼內頁的卡片：轉折看法人轉向確認了沒，籌碼看誰在買、買得多不多。"""
+    """轉折、籌碼內頁的收合列：轉折看法人轉向確認了沒，籌碼看誰在買、買得多不多。"""
+    import stock_page
     import wb_flow
     code, kind = str(request.args.get("code") or "").strip(), str(request.args.get("kind") or "")
     if not re.fullmatch(r"\d{4}", code) or kind not in ("turning", "chips"):
@@ -36415,15 +36475,16 @@ def web_workbench_flow(uid):
         data = attempt("計算", lambda: wb_flow.build_turning(_turning_item(code), inst), None)
         complete = bool(inst)
         if data:
-            body["top"], body["cards"] = wb_flow.render_turning(data)
+            body["top"], body["cards"] = wb_flow.render_turning(data)[0], stock_page.turning_rows(data)
     else:
         # 收盤與成交量走外網、法人走資料庫，兩邊同時等
         pool = ThreadPoolExecutor(max_workers=1)
-        price = pool.submit(_fetch_recent_closes, [code], "3mo", True)
+        price = pool.submit(_daily_bars().get, code)
         pool.shutdown(wait=False)
-        data, complete = _wb_chips_data(code, lambda: price.result().get(code))
+        data, complete = _wb_chips_data(code, lambda: _bar_rows(price.result()))
+        complete = complete and not (price.result() or {}).get("saved")
         if data:
-            body["top"], body["cards"] = wb_flow.render_chips(data)
+            body["top"], body["cards"] = wb_flow.render_chips(data)[0], stock_page.chips_rows(data)
             body.update(price=data["price"], price_day=data["price_day"],
                         change=(data["price"] / data["before"] - 1) * 100 if data["before"] else None)
     if not data:
@@ -36467,7 +36528,8 @@ _WB_VALUE_CACHE = {}
 @app.route("/web/api/workbench/value")
 @web_login_required
 def web_workbench_value(uid):
-    """黑馬內頁的價值卡：估值（和同業、和自己過去比）、月營收、每季獲利。"""
+    """黑馬內頁的收合列：估值（和同業、和自己過去比）、月營收、每季獲利。"""
+    import stock_page
     import wb_value
     code = str(request.args.get("code") or "").strip()
     if not re.fullmatch(r"\d{4}", code):
@@ -36478,13 +36540,14 @@ def web_workbench_value(uid):
     if hit and now - hit[0] < (60 if _is_taiwan_intraday_window() else 600):
         return jsonify(ok=True, top=hit[1][0], cards=hit[1][1]), 200, {"Cache-Control": "no-store"}
     pool = ThreadPoolExecutor(max_workers=1)
-    price = pool.submit(_fetch_recent_closes, [code], "1y")
+    price = pool.submit(_daily_bars().get, code)
     pool.shutdown(wait=False)
 
-    data, complete = _wb_value_data(code, lambda: price.result().get(code))
+    data, complete = _wb_value_data(code, lambda: [bar[:2] for bar in _bar_rows(price.result())])
+    complete = complete and not (price.result() or {}).get("saved")
     if not data:
         return jsonify(ok=False, error="估值與營收資料暫時讀不到"), 200, {"Cache-Control": "no-store"}
-    html_parts = wb_value.render(data)
+    html_parts = wb_value.render(data)[0], stock_page.value_rows(data)
     if complete:  # 有一項沒讀到就不留快取，下次再試
         with _WB_KLINE_LOCK:
             if len(_WB_VALUE_CACHE) >= 60:
@@ -43437,8 +43500,7 @@ def _stock_page_job(code):
         if job:
             return job
         pool = ThreadPoolExecutor(max_workers=4)
-        job = {"price": pool.submit(lambda: get_realtime_stocks_bulk(
-                   [code], rng="1y", skip_mis=True, quote_overrides=_cached_mis_quotes([code])) or {}),
+        job = {"price": pool.submit(lambda: {code: _daily_bars().get(code)}),
                "events": pool.submit(_stock_events, code)}
         job["answers"] = pool.submit(_stock_page_answers, code, job, pool)
         _STOCK_PAGE_JOBS[code] = job
@@ -43460,14 +43522,7 @@ def _stock_page_answers(code, job, pool):
     started = time.time()
 
     def bars():
-        rows, stock = [], job["price"].result().get(code) or {}
-        for day, close, volume in zip(stock.get("close_dates") or [], stock.get("closes") or [], stock.get("volumes") or []):
-            try:
-                if close:
-                    rows.append((date.fromisoformat(str(day)[:10]), float(close), float(volume or 0)))
-            except ValueError:
-                continue
-        return rows
+        return _bar_rows(job["price"].result().get(code))
 
     value_job = None if is_etf(code) else pool.submit(_wb_value_data, code, lambda: [bar[:2] for bar in bars()])
     inst = []
@@ -43493,7 +43548,7 @@ def _stock_page_answers(code, job, pool):
         return '<section class="wbk-card sp-wait">這檔的資料暫時讀不到，稍後再試</section>'
     body = stock_page.render_answers(code, value, chips, kline, events, late)
     # 有缺的只留 20 秒，剛好夠版頭後面那個請求拿去用
-    keep = None if complete and chips_complete and kline and not late else 20
+    keep = None if complete and chips_complete and kline and not kline.get("saved") and not late else 20
     with _WB_KLINE_LOCK:
         if len(_STOCK_PAGE_CACHE) >= 40:
             _STOCK_PAGE_CACHE.pop(next(iter(_STOCK_PAGE_CACHE)))
@@ -54671,7 +54726,8 @@ function bindFactors(){
     }
   }
   document.addEventListener('stockbot:pageleaving',clearDetailMotion,{once:true});
-  function detailAnalysis(row,d,validationHtml){
+  /* asRows：四種選股內頁用收合列，只要各段內容；其他（ETF、持股）仍是分頁。 */
+  function detailAnalysis(row,d,validationHtml,asRows){
     var source=row.source, isEtf=source==='ETF', isChips=source==='籌碼';
     function filled(v){return v!=null&&v!==''&&v!=='—'&&v!=='未標日期';}
     function value(key){return filled(d[key])?d[key]:row[key];}
@@ -54692,7 +54748,7 @@ function bindFactors(){
     function metrics(rows){
       var items=rows.filter(function(row){return filled(row[1]);});
       return items.length?'<dl class="wb-analysis-metrics">'+items.map(function(row){
-        return '<div><dt>'+esc(row[0])+'</dt><dd data-tone="'+(row[2]||'flat')+'">'+esc(String(row[1]))+'</dd></div>';
+        return '<div><dt>'+esc(row[0])+'</dt><dd class="'+(row[2]||'')+'" data-tone="'+(row[2]||'flat')+'">'+esc(String(row[1]))+'</dd></div>';
       }).join('')+'</dl>':'';
     }
     function section(title,body,aside){
@@ -54704,7 +54760,7 @@ function bindFactors(){
       var max=Math.max(1,...items.map(function(row){return Math.abs(numeric(row[1]));}));
       return '<dl class="wb-analysis-diverging">'+items.map(function(row){
         var n=numeric(row[1]), width=50*Math.abs(n)/max;
-        return '<div data-tone="'+tone(n)+'"><dt>'+esc(row[0])+'</dt><dd>'+esc(format(n,unit,digits,true))+'</dd>'+
+        return '<div data-tone="'+tone(n)+'"><dt>'+esc(row[0])+'</dt><dd class="'+tone(n)+'">'+esc(format(n,unit,digits,true))+'</dd>'+
           '<span class="wb-analysis-axis" aria-hidden="true"><i data-sign="'+(n<0?'negative':'positive')+'" style="--bar-width:'+width.toFixed(2)+'%"></i></span></div>';
       }).join('')+'</dl>';
     }
@@ -54785,6 +54841,8 @@ function bindFactors(){
       ['資料日期',d.source_date],['分數組成',d.score_breakdown],['資料完整度',coverage],
       ['缺少資料',Array.isArray(quality.missing)?quality.missing.join('、'):null]
     ]);
+    if(asRows)return {fundamentals:fundamentals,chips:chips,trading:trading,reasons:reasons,
+      evidence:section('入選依據',reasonList)+(sourceInfo?section('資料與評分口徑',sourceInfo):'')};
     var evidence=section('入選依據',reasonList)+validationHtml+
       (sourceInfo?'<details class="wb-analysis-disclosure"><summary>資料與評分口徑</summary>'+sourceInfo+'</details>':'');
 
@@ -54795,9 +54853,7 @@ function bindFactors(){
       ['evidence','入選依據',evidence]
     ];
     if(source==='雷達')tabs=[tabs[2],tabs[1],tabs[0],tabs[3]];
-    var valued=source==='黑馬'&&/^\d{4}$/.test(String(row.code||''));
-    if(valued)tabs.shift();  /* 估值、營收已經在上面的卡片裡 */
-    var initial=isChips||valued?'institutional':source==='轉折'?'evidence':source==='雷達'?'trading':'fundamental';
+    var initial=isChips?'institutional':source==='轉折'?'evidence':source==='雷達'?'trading':'fundamental';
     return '<div class="wb-analysis"><h4>個股分析</h4><div class="wb-analysis-tabs" role="tablist" aria-label="個股分析">'+
       tabs.map(function(tab){
         var selected=tab[0]===initial;
@@ -54854,32 +54910,74 @@ function bindFactors(){
       animations.forEach(function(animation){animation.cancel();});
     });
   }
-  /* 內頁共用：標題與判讀放最上面，K 線由 workbench-kline.js 畫。 */
+  /* 內頁共用：版頭放股價、結論和分數，下面每個問題一列，收著只看結論，點開才看細節。
+     列的長相和個股概況同一種（stock_page.py 的 _row）。 */
   function wbkHead(row,d){
     var ch=row.change_pct==null?null:Number(row.change_pct),day=String(row.quote_date||d.source_date||'').match(/(\d{1,2})-(\d{1,2})$/);
     var flow=row.source==='轉折'||row.source==='籌碼';  /* 這兩頁列表沒有真的產業別，等伺服器給 */
-    var sub=[flow?'':row.industry,row.source==='雷達'&&row.radar_rank?'雷達第 '+row.radar_rank+' 名':'',day?'資料\u00a0'+Number(day[1])+'/'+Number(day[2]):''].filter(Boolean).join(' · ');
-    return '<section class="wbk-card wbk-main"><div class="wbk-head"><div><h3>'+esc(row.name||row.code)+'<small>'+esc(row.code)+'</small></h3><p data-wbf="sub">'+esc(sub)+'</p></div>'
+    var sub=[flow?'':row.industry,row.source==='雷達'&&row.radar_rank?'雷達第 '+row.radar_rank+' 名':'',day?'資料\u00a0'+Number(day[1])+'/'+Number(day[2]):''].filter(Boolean).map(function(x){return '<span style="white-space:nowrap">'+esc(x)+'</span>';}).join(' · ');
+    return '<section class="wbk-card wbk-main"><div class="wbk-head"><div><h3>'+esc(row.name||row.code)+'<small>'+esc(row.code)+'</small></h3><p data-wbf="sub">'+sub+'</p></div>'
       +'<div class="wbk-price" data-wbf="price"><b>'+(row.price==null?'—':money(row.price))+'</b><span class="'+(ch>0?'up':ch<0?'down':'')+'">'+(ch==null||!isFinite(ch)?'—':(ch>0?'▲':ch<0?'▼':'')+Math.abs(ch).toFixed(2)+'%')+'</span></div></div>'
-      +(flow||row.source==='黑馬'?'<div data-wbv="top"></div></section>':'<div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></section><div data-wbk="more"></div>');
+      +(flow||row.source==='黑馬'?'<div data-wbv="top"></div>':'<div class="wbk-verdict" data-wbk="verdict"></div>')+(flow?'':wbkScore(row,d))+'</section>';
   }
-  /* 黑馬看價值、轉折看確認了沒、籌碼看誰在買：重點放前面，K 線移到後面。卡片由伺服器排好，這裡只負責放上去。 */
-  function wbvBody(){
-    return '<div data-wbv="cards"></div><section class="wbk-card wbk-main"><h4 class="wbk-h">最近走勢</h4><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></section><div data-wbk="more"></div>';
+  function spRow(key,title,line,word,tone,body,attr){
+    return '<details class="sp-q" data-q="'+key+'"'+(attr||'')+'><summary><span class="sp-t"><b>'+title+'</b><small>'+esc(line||'')+'</small></span><i></i><em class="wbv-'+(tone||'soft')+'">'+esc(word||'')+'</em></summary><div class="sp-body wbv-card">'+body+'</div></details>';
+  }
+  /* 四種內頁各有幾列、怎麼排。伺服器給的列先放標題佔位，資料到了再換上去；
+     data-wbk-row 的列由 workbench-kline.js 補上一句話、小圖和結論。 */
+  function wbkRows(row,d,scoreChange,validated){
+    var radar=row.source==='雷達',value=row.source==='黑馬',live=' data-wbk-row',parts=radar||value?detailAnalysis(row,d,'',true):null;
+    var waiting={'黑馬':[['value','現在貴不貴？'],['revenue','營收有沒有成長？'],['profit','有沒有賺錢？']],'轉折':[['confirm','轉折確認了嗎？'],['who','誰在轉？'],['next','接下來看哪裡？']],
+      '籌碼':[['chips','誰在買、誰在賣？'],['much','買得多不多？'],['price','法人買在多少？'],['crowd','散戶和大戶呢？']]}[row.source]||[];
+    function analysis(html){return '<div class="wb-analysis">'+html+'</div>';}
+    var out='<div data-wbv="cards">'+waiting.map(function(x){return spRow(x[0],x[1],'讀取中…','','','<p class="wbv-line">資料還在路上，等一下就會出現。</p>');}).join('')+'</div>';
+    out+=spRow('trend','股價走到哪了？','讀取中…','','',(radar?'':'<div class="wbk-verdict" data-wbk="verdict"></div>')+'<div data-wbk="chart"></div>',live);
+    if(radar)out+=spRow('chase','現在追，位置好嗎？','讀取中…','','','<div data-wbk="meter"></div>',live)
+      +spRow('checks','轉強條件到齊了嗎？','讀取中…','','','<div data-wbk="checks"></div>',live)
+      +spRow('reads','技術指標怎麼說？','讀取中…','','','<div class="wbk-reads" data-wbk="reads"></div>',live);
+    if(parts){
+      out+=spRow('chips','法人在買還是賣？','讀取中…','','',analysis(parts.chips),live)+spRow('volume','成交量有沒有放大？','讀取中…','','',analysis(parts.trading),live);
+      if(radar){
+        var yoy=d.revenue_yoy==null||d.revenue_yoy===''?NaN:Number(d.revenue_yoy),pe=Number(d.pe),bits=[];
+        if(isFinite(yoy))bits.push('單月年增 '+(yoy>0?'+':'')+yoy.toFixed(0)+'%');
+        if(pe>0)bits.push('本益比 '+pe.toFixed(1));
+        out+=spRow('fund','營收和估值怎麼樣？',bits.join('、')||'這份資料沒有營收或估值',!isFinite(yoy)?'—':yoy>=5?'成長':yoy<=-5?'衰退':'持平',yoy>=5?'up':yoy<=-5?'down':'soft',analysis(parts.fundamentals));
+      }
+      out+=spRow('why','為什麼選進來？',parts.reasons[0]||'這份資料沒有保存原因',parts.reasons.length?parts.reasons.length+' 個原因':'—','soft',analysis(parts.evidence));
+    }
+    if(scoreChange)out+=scoreChange;
+    out+=spRow('cost','大家的成本在哪？','近三個月成交分布','看分布','soft','<div class="wb-chip-dist"><div class="wb-chip-dist-body"></div></div>');
+    if(validated)out+=spRow('valid','這個分數準不準？','看過去推薦的漲跌','看成效','soft','<div class="wb-analysis"><div class="wb-score-validation-body"></div></div>',' id="wbScoreValidation"');
+    return '<section class="wbk-card sp-qa">'+out+'</section>';
+  }
+  /* 收合列點開才需要的內容：法人每日圖、套牢籌碼分布。 */
+  function bindRows(host,row){
+    var chart=host.querySelector('[data-analysis-institutional]'),cost=host.querySelector('.sp-q[data-q="cost"]');
+    if(chart)chart.closest('.sp-q').addEventListener('toggle',function(event){
+      if(!event.target.open||chart.dataset.ready)return;
+      chart.dataset.ready='1';window.StockBotInstitutionalChart.load(chart,row.code,institutionalHistoryUrl(row.code));
+    });
+    if(cost)bindChipDist(cost,row);
   }
   function wbvMount(root,path,what,done){
     var top=root.querySelector('[data-wbv="top"]'),cards=root.querySelector('[data-wbv="cards"]'),dead=false;
     function fail(){
       top.innerHTML='<div class="wbv-wait off">'+what+'暫時讀不到<button type="button">再試一次</button></div>';
       top.querySelector('button').addEventListener('click',load);
+      wait('暫時讀不到');
     }
+    function wait(text){cards.querySelectorAll('.sp-t small').forEach(function(line){line.textContent=text;});}
     function load(){
+      wait('讀取中…');
       top.innerHTML='<div class="wbv-wait" role="status">正在整理'+what+'…</div>';
       fetch(api(path),{credentials:'same-origin',headers:{Accept:'application/json'}})
         .then(function(r){return r.json();}).then(function(body){
           if(dead)return;
           if(!body||!body.ok)return fail();
-          top.innerHTML=body.top;cards.innerHTML=body.cards;if(done)done(body);
+          var opened=Array.from(cards.querySelectorAll('.sp-q[open]'),function(q){return q.dataset.q;});
+          top.innerHTML=body.top;cards.innerHTML=body.cards;
+          cards.querySelectorAll('.sp-q').forEach(function(q){q.open=opened.indexOf(q.dataset.q)>=0;});
+          if(done)done(body);
         }).catch(function(){if(!dead)fail();});
     }
     load();
@@ -54896,7 +54994,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=5;
+  var WBK_V=7;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
@@ -54917,10 +55015,10 @@ function bindFactors(){
     else if(rs)parts=[['trend','趨勢',rs.trend_score],['pos','位置',(Number(rs.entry_score)||0)+(Number(rs.relative_score)||0)],['vol','量能',rs.volume_score],['bo','突破',rs.breakout_score]];
     if(score==null&&!parts.length)return '';
     var n=score==null?null:Math.max(0,Math.min(100,Math.round(Number(score))));
-    return '<section class="wbk-card wbk-score"><span class="wbk-ring" style="--p:'+(n==null?0:n)+'"><i class="'+(n==null?'off':'')+'">'+(n==null?'不評分':n)+'</i></span><div><div class="wbk-seg">'
+    return '<div class="sp-score"><span class="wbk-ring" style="--p:'+(n==null?0:n)+'"><i class="'+(n==null?'off':'')+'">'+(n==null?'不評分':n)+'</i></span><div><div class="wbk-seg">'
       +parts.map(function(x){return '<i class="wbk-c-'+x[0]+'" style="width:'+Math.max(0,Math.min(100,Number(x[2])||0))+'%"></i>';}).join('')+'</div><p>'
       +parts.map(function(x){return '<span><s class="wbk-c-'+x[0]+'"></s>'+x[1]+' '+Math.round(Number(x[2])||0)+'</span>';}).join('')
-      +(!bh&&rs&&Number(rs.penalty)>0?'<span class="warn">漲多 −'+esc(rs.penalty)+'</span>':'')+'</p></div></section>';
+      +(!bh&&rs&&Number(rs.penalty)>0?'<span class="warn">漲多 −'+esc(rs.penalty)+'</span>':'')+'</p></div></div>';
   }
   function showDetail(row){
     clearDetailMotion();
@@ -54980,7 +55078,13 @@ function bindFactors(){
 
       var kind={'黑馬':'blackhorse','雷達':'radar','轉折':'turning','籌碼':'chips'}[src],kline=!!kind&&/^\d{4}$/.test(code);
       var flow=kind==='turning'||kind==='chips';
-      host.innerHTML='<div class="wb-d-container'+(kline?' wbk':'')+'">'+(kline?wbkHead(row,d)+(flow?'':wbkScore(row,d))+(scoreChange?changeHtml:'')+(isRadar?'':wbvBody()):hero+changeHtml+factorHtml)+(kline&&flow?'<section class="wbk-card wbf-last" id="wb-analysis-institutional">'+validationHtml+'</section>':detailAnalysis(row,d,validationHtml))+'</div>';
+      var changeRow=scoreChange?spRow('change','今天分數變了嗎？',(oldScore==null?'—':oldScore.toFixed(0))+' 分變成 '+(newScore==null?'—':newScore.toFixed(0))+' 分',
+        delta==null?'—':delta===0?'沒變':(delta>0?'+':'')+delta.toFixed(0)+' 分',delta>0?'up':delta<0?'down':'soft','<div class="wb-analysis"><dl class="wb-analysis-metrics">'+[['營收','rev'],['估值','val'],['產業動能','mom'],['連續性','streak_score'],['籌碼／技術','chip']].map(function(x){
+          var before=num((scoreChange.old_factors||{})[x[1]]),after=num((scoreChange.new_factors||{})[x[1]]);if(before==null&&after==null)return '';
+          var gap=before==null||after==null?0:after-before;
+          return '<div><dt>'+x[0]+'</dt><dd class="'+(gap>0?'up':gap<0?'down':'')+'">'+(before==null?'—':before.toFixed(0))+' → '+(after==null?'—':after.toFixed(0))+(gap?'（'+(gap>0?'+':'')+gap.toFixed(0)+'）':'')+'</dd></div>';
+        }).join('')+'</dl><p class="wbk-foot">紀錄時間 '+escv(scoreChange.changed_at||'今日')+'</p></div>'):'';
+      host.innerHTML='<div class="wb-d-container'+(kline?' wbk':'')+'">'+(kline?wbkHead(row,d)+wbkRows(row,d,changeRow,!!validationMode):hero+changeHtml+factorHtml+detailAnalysis(row,d,validationHtml))+'</div>';
       if(kline&&!isRadar){
         var page=host.querySelector('.wbk'),query='code='+encodeURIComponent(code);
         detailMotionCleanups.push(flow?wbvMount(page,'/web/api/workbench/flow?'+query+'&kind='+kind,'法人買賣',function(body){wbfHead(page,body);}):wbvMount(page,'/web/api/workbench/value?'+query,'估值與營收'));
@@ -54988,9 +55092,9 @@ function bindFactors(){
       if(kline)detailMotionCleanups.push(wbkMount(host.querySelector('.wbk'),{
         url:api('/web/api/workbench/kline?code='+encodeURIComponent(code)+'&mode='+kind),
         mode:kind,penalty:isRadar&&d.radar_score?d.radar_score.penalty:0}));
-      appendChipSection(row,host.querySelector('#wb-analysis-institutional'));
+      if(kline)bindRows(host,row);
+      else{appendChipSection(row,host.querySelector('#wb-analysis-institutional'));bindDetailAnalysis(host,dr,row);}
       bindScoreValidation(validationMode,row);
-      bindDetailAnalysis(host,dr,row);
       /* 內容完成後再保證詳細頁仍在頂端。 */
       dr.scrollTop=0;
       host.scrollTop=0;
@@ -55071,6 +55175,9 @@ function bindFactors(){
     box.className='wb-chip-dist';
     box.innerHTML='<summary>套牢籌碼分布 <small>近三個月</small></summary><div class="wb-chip-dist-body"></div>';
     host.appendChild(box);
+    bindChipDist(box,row);
+  }
+  function bindChipDist(box,row){
     box.addEventListener('toggle',function(){
       if(!box.open||box.dataset.loaded)return;
       box.dataset.loaded='1';
@@ -56994,7 +57101,9 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 @web_login_required
 def web_workbench(uid):
     """正式互動選股工作台：完整導覽使用 Loader；fragment 只回內容。"""
-    body = render_workbench_body(request.args.get("tab")) + WORKBENCH_COMPACT_CSS + WORKBENCH_V2_CSS
+    import stock_page
+    body = (render_workbench_body(request.args.get("tab")) + WORKBENCH_COMPACT_CSS + WORKBENCH_V2_CSS
+            + "<style>" + stock_page.ROW_CSS.replace("#sp-detail", "#wb-detail") + stock_page.PANEL_CSS + "</style>")
     if wants_fragment():
         return preserve_web_token(inject_csrf_inputs(body))
     return render_page("選股", body, nav_active="screener")

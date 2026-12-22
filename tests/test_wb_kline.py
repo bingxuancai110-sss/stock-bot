@@ -158,3 +158,11 @@ def test_every_indicator_is_explained():
     for item in data["readings"]:
         entry = re.search(r"\n    %s: \{short: '[^']+', what: '[^']+', how: \[" % item["chart"], guide)
         assert entry, item["chart"]
+
+
+def test_reads_summary_counts_and_word():
+    tones = lambda text: [{"tone": {"u": "up", "d": "down", "w": "warn", "f": "flat"}[c]} for c in text]
+    summary = wb_kline._reads_summary(tones("uuudwwf"))
+    assert summary == {"line": "3 項偏多、1 項偏空、2 項要留意", "word": "偏多", "tone": "up", "mix": [3, 2, 1, 1]}
+    assert wb_kline._reads_summary(tones("dduf"))["word"] == "拉鋸"
+    assert wb_kline._reads_summary(tones("ff"))["line"] == "都在普通範圍"
