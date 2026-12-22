@@ -241,12 +241,10 @@ def _trend_word(close, ma20, ma60):
 
 
 def _reads_summary(readings):
-    """技術指標那一列收起來時的樣子：一句話、結論、顏色，和色條的 [偏多, 要留意, 普通, 偏空] 項數。"""
-    count = {tone: sum(r["tone"] == tone for r in readings) for tone in ("up", "warn", "flat", "down")}
-    up, down = count["up"], count["down"]
-    line = "、".join(f"{n} 項{name}" for n, name in ((up, "偏多"), (down, "偏空"), (count["warn"], "要留意")) if n)
-    word, tone = ("偏多", "up") if up >= down + 2 else ("偏空", "down") if down >= up + 2 else ("拉鋸", "soft")
-    return {"line": line or "都在普通範圍", "word": word, "tone": tone, "mix": list(count.values())}
+    """技術指標標題旁的一句話，例如「5 項偏多、1 項要留意」。"""
+    count = lambda tone: sum(r["tone"] == tone for r in readings)
+    line = "、".join(f"{count(tone)} 項{name}" for tone, name in (("up", "偏多"), ("down", "偏空"), ("warn", "要留意")) if count(tone))
+    return line or "都在普通範圍"
 
 
 def build_payload(stock, inst_rows, mode, turning=None):

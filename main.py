@@ -17473,6 +17473,26 @@ def _fetch_mops_revenue_fallback(target_key, target_code=None, market=None):
         return combined, period_text
     return {}, None
 
+def _fill_missing_revenue(data, period, saved, saved_period):
+    """官方三個來源偶爾會有一個逾時；少掉的公司用資料庫裡同一個月份的補上。"""
+    key = _normalize_revenue_period(period)
+    if not key or key != _normalize_revenue_period(saved_period):
+        return data
+    return {**saved, **data}
+
+
+def _load_shared_monthly_revenue():
+    """共享快照裡的月營收：(資料, 月份, 資料日)；沒有則 ({}, None, None)。"""
+    shared = _load_shared_data_snapshot("monthly_revenue") or {}
+    data, meta = shared.get("payload") or {}, shared.get("source_meta") or {}
+    period = meta.get("period")
+    if not (isinstance(data, dict) and data and period):
+        return {}, None, None
+    if not meta.get("filled"):  # 舊快照可能少了整個上櫃
+        data = _fill_missing_revenue(data, period, *_load_latest_revenue_history())
+    return data, str(period), shared.get("data_date")
+
+
 def fetch_monthly_revenue(force_refresh=False, homepage=False):
     """抓最新一期月營收，涵蓋上市、上櫃、興櫃。
 
@@ -17487,22 +17507,21 @@ def fetch_monthly_revenue(force_refresh=False, homepage=False):
     today = taiwan_today()
     release_window = today.day <= 15
 
+    # 公布期以外數字不會變，每天由 warmup 更新一次就夠，不要讓開頁的人等官方來源。
+    fresh_seconds = REVENUE_CACHE_CHECK_SECONDS if release_window else 86400
     if (not force_refresh and _revenue_cache["data"] and
-            now - _revenue_cache.get("checked_at", 0) < REVENUE_CACHE_CHECK_SECONDS):
+            now - _revenue_cache.get("checked_at", 0) < fresh_seconds):
         return _revenue_cache["data"]
 
     # 首頁同步渲染不能等待官方月營收 API。
     # 首頁只讀既有共享快照／歷史快照；官方最新月份由 warmup／背景流程更新。
     if homepage:
-        shared = _load_shared_data_snapshot("monthly_revenue")
-        shared_data = (shared.get("payload") if shared else None) or {}
-        shared_period = ((shared.get("source_meta") or {}).get("period")
-                         if shared else None)
-        if isinstance(shared_data, dict) and shared_data and shared_period:
+        shared_data, shared_period, shared_date = _load_shared_monthly_revenue()
+        if shared_data:
             _revenue_cache.update({
-                "period": str(shared_period), "data": shared_data,
+                "period": shared_period, "data": shared_data,
                 "checked_at": now, "source": "shared",
-                "source_date": shared.get("data_date"),
+                "source_date": shared_date,
             })
             print("⚡ 首頁月營收只讀 Supabase 快照（月份 %s），共 %s 筆" %
                   (shared_period, len(shared_data)))
@@ -17524,15 +17543,12 @@ def fetch_monthly_revenue(force_refresh=False, homepage=False):
 
     # 非公布期可以使用共享快照；公布期必須先問官方，避免卡在上個月。
     if not force_refresh and not release_window and not _revenue_cache["data"]:
-        shared = _load_shared_data_snapshot("monthly_revenue")
-        shared_data = (shared.get("payload") if shared else None) or {}
-        shared_period = ((shared.get("source_meta") or {}).get("period")
-                         if shared else None)
-        if isinstance(shared_data, dict) and shared_data and shared_period:
+        shared_data, shared_period, shared_date = _load_shared_monthly_revenue()
+        if shared_data:
             _revenue_cache.update({
-                "period": str(shared_period), "data": shared_data,
+                "period": shared_period, "data": shared_data,
                 "checked_at": now, "source": "shared",
-                "source_date": shared.get("data_date"),
+                "source_date": shared_date,
             })
             print("⚡ 月營收改讀 Supabase 快照（月份 %s），共 %s 筆" %
                   (shared_period, len(shared_data)))
@@ -17719,6 +17735,10 @@ def fetch_monthly_revenue(force_refresh=False, homepage=False):
                   _revenue_period_label(expected_key))
             return fallback_data
 
+    fetched_count = len(result)
+    result = _fill_missing_revenue(result, latest_period, history_data, history_period)
+    if len(result) > fetched_count:
+        print("🔄 月營收有 %s 檔這次沒抓到，沿用資料庫同月份的數字" % (len(result) - fetched_count))
     _revenue_cache["period"] = latest_period
     _revenue_cache["data"] = result
     _revenue_cache["source"] = "mops_history" if _normalize_revenue_period(latest_period) != latest_key else "external"
@@ -17731,7 +17751,7 @@ def fetch_monthly_revenue(force_refresh=False, homepage=False):
     save_revenue_history(latest_period, result)
     _save_shared_data_snapshot(
         "monthly_revenue", result, data_date=today,
-        source_meta={"source": "TWSE+TPEx", "period": latest_period},
+        source_meta={"source": "TWSE+TPEx", "period": latest_period, "filled": True},
     )
     return result
 
@@ -23736,7 +23756,7 @@ def _do_warmup():
     snapshot_jobs = [
         ("monthly_revenue", shared_data.get("月營收"),
          _revenue_cache.get("source"), _revenue_cache.get("source_date"),
-         {"period": str(_revenue_cache.get("period") or "")}),
+         {"period": str(_revenue_cache.get("period") or ""), "filled": True}),
         ("valuation", shared_data.get("估值"),
          _valuation_cache.get("source"), _valuation_cache.get("source_date"),
          {}),
@@ -30098,7 +30118,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=7"></script>
+<script defer src="/static/workbench-kline.js?v=8"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -43667,7 +43687,7 @@ def web_stock_analysis(uid):
     try:
         prices = _stock_page_job(code)["price"].result
         scoring = ThreadPoolExecutor(max_workers=1)
-        score_job = scoring.submit(compute_watchlist_scores, [code], prices=prices)
+        score_job = scoring.submit(compute_watchlist_scores, [code], allow_network_revenue_repair=False, prices=prices)  # 不讓開頁的人等官方營收
         scoring.shutdown(wait=False)
         stock = prices().get(code) or {}
         if not stock:
@@ -54931,10 +54951,9 @@ function bindFactors(){
       '籌碼':[['chips','誰在買、誰在賣？'],['much','買得多不多？'],['price','法人買在多少？'],['crowd','散戶和大戶呢？']]}[row.source]||[];
     function analysis(html){return '<div class="wb-analysis">'+html+'</div>';}
     var out='<div data-wbv="cards">'+waiting.map(function(x){return spRow(x[0],x[1],'讀取中…','','','<p class="wbv-line">資料還在路上，等一下就會出現。</p>');}).join('')+'</div>';
-    out+=spRow('trend','股價走到哪了？','讀取中…','','',(radar?'':'<div class="wbk-verdict" data-wbk="verdict"></div>')+'<div data-wbk="chart"></div>',live);
+    out+=spRow('trend','股價/技術面','讀取中…','','',(radar?'':'<div class="wbk-verdict" data-wbk="verdict"></div>')+'<div class="sp-in"><div data-wbk="chart"></div></div>'+(radar?'<div class="sp-in wbk-reads" data-wbk="reads"></div>':''),live);
     if(radar)out+=spRow('chase','現在追，位置好嗎？','讀取中…','','','<div data-wbk="meter"></div>',live)
-      +spRow('checks','轉強條件到齊了嗎？','讀取中…','','','<div data-wbk="checks"></div>',live)
-      +spRow('reads','技術指標怎麼說？','讀取中…','','','<div class="wbk-reads" data-wbk="reads"></div>',live);
+      +spRow('checks','轉強條件到齊了嗎？','讀取中…','','','<div data-wbk="checks"></div>',live);
     if(parts){
       out+=spRow('chips','法人在買還是賣？','讀取中…','','',analysis(parts.chips),live)+spRow('volume','成交量有沒有放大？','讀取中…','','',analysis(parts.trading),live);
       if(radar){
@@ -54994,7 +55013,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=7;
+  var WBK_V=8;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
