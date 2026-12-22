@@ -232,6 +232,14 @@ def _readings(closes, s):
     return rows
 
 
+def _trend_word(close, ma20, ma60):
+    """股價走勢一個詞：月線和季線都站上是偏強，都在下面是偏弱，其他是整理中。"""
+    if not ma20 or not ma60:
+        return "整理中", "soft"
+    above = (close >= ma20) + (close >= ma60)
+    return ("偏強", "up") if above == 2 else ("偏弱", "down") if not above else ("整理中", "soft")
+
+
 def build_payload(stock, inst_rows, mode, turning=None):
     """mode: 'radar'、'blackhorse'、'turning' 或 'chips'；turning 是轉折快照的那一檔。
     inst_rows: [(日期, 三大法人合計張數)]，由舊到新。
@@ -403,4 +411,5 @@ def build_payload(stock, inst_rows, mode, turning=None):
                 "to": None if not inst_known else inst_known[-1][0] - start},
         "gap20": None if gap20 is None else round(gap20, 1),
         "marks": marks, "lines": lines, "checks": checks, "verdict": verdict, "note": note,
+        "trend": _trend_word(closes[last], ma20[last], ma60[last]),
     }

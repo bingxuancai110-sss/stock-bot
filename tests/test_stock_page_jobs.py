@@ -28,7 +28,10 @@ def job_ns(**extra):
           "_WB_KLINE_LOCK": threading.Lock(), "_is_taiwan_intraday_window": lambda: False,
           "_cached_mis_quotes": lambda codes: {}, "_stock_events": lambda code: []}
     ns.update(extra)
-    return load({"_stock_page_job", "_stock_page_body"}, ns)
+    ns.setdefault("_DAILY_BARS", None)
+    ns.setdefault("_load_shared_data_snapshot", lambda *a, **k: None)
+    ns.setdefault("_save_shared_data_snapshot", lambda *a, **k: True)
+    return load({"_stock_page_job", "_stock_page_body", "_daily_bars"}, ns)
 
 
 def test_header_and_answers_share_one_price_fetch_without_waiting_for_mis():
@@ -37,7 +40,7 @@ def test_header_and_answers_share_one_price_fetch_without_waiting_for_mis():
     def bulk(codes, **options):
         calls.append(options)
         time.sleep(.05)
-        return {codes[0]: {"close": 100}}
+        return {codes[0]: {"close": 100, "closes": [99, 100]}}
 
     ns = job_ns(get_realtime_stocks_bulk=bulk,
                 _stock_page_answers=lambda code, job, pool: job["price"].result()[code]["close"])
@@ -85,3 +88,27 @@ def test_old_market_links_open_the_stock_page(args, target):
 def test_no_page_links_to_the_removed_market_page():
     files = [*ROOT.glob("*.py"), *(ROOT / "static").glob("*.js")]
     assert [f.name for f in files if re.search(r"""/web/market(?![-_/\w])(?!", methods)""", f.read_text(encoding="utf-8"))] == []
+
+
+def test_sparklines_use_the_batch_endpoint():
+    """一檔一次請求會被 Yahoo 限流，接著點開的 K 線就讀不到。"""
+    from datetime import datetime, timedelta, timezone
+    calls = []
+
+    def bulk(codes, **options):
+        calls.append(codes)
+        return {code: {"closes": [10, 11], "timestamps": [1797814800, None]} for code in codes}
+    ns = load({"_spark_closes"}, {"_fetch_yahoo_spark_bulk": bulk, "get_market_map": lambda: {}, "datetime": datetime,
+                                 "TW_TZ": timezone(timedelta(hours=8))})
+    codes = [str(1101 + i) for i in range(40)]
+    out = ns["_spark_closes"](codes)
+    assert calls == [codes] and len(out) == 40
+    assert out["1101"][0][1] == 10 and len(out["1101"]) == 1
+    body = SOURCE[SOURCE.index("def web_workbench_sparklines"):]
+    assert "_spark_closes(missing)" in body[:body.index("@app.route")]
+
+
+def test_trend_chart_reveal_does_not_use_dash_length():
+    """線寬不隨縮放時，Safari 的虛線長度單位不同，會少畫後段。"""
+    source = (ROOT / "static" / "positions-hero.js").read_text(encoding="utf-8")
+    assert "strokeDash" not in source and "clipPath" in source

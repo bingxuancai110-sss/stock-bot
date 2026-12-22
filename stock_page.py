@@ -172,12 +172,70 @@ def _chips_row(chips, cards):
 def _trend_row(kline):
     checks = kline["checks"]
     done = sum(c["ok"] for c in checks)
-    word, tone = ("偏強", "up") if done >= 4 else ("偏弱", "down") if done <= 1 else ("整理中", "soft")
+    word, tone = kline["trend"]
     rows = "".join(f'<li class="{"ok" if c["ok"] else ""}"><i>{wb_flow.TICK if c["ok"] else ""}</i><div><b>{escape(c["title"])}</b><p>{escape(c["text"])}</p></div><em>{escape(c["when"])}</em></li>'
                    for c in checks)
     body = ('<div class="sp-in" data-sp-kline><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div><div data-wbk="more"></div></div>'
             f'<div class="sp-in"><h4 class="wbk-h">趨勢走穩了嗎？<small>{len(checks)} 項達成 {done} 項</small></h4><ul class="wbk-checks">{rows}</ul></div>')
     return _row("trend", "股價走到哪了？", kline["verdict"].split("，")[-1], _line([v for v in kline["c"][-60:] if v is not None]), word, tone, body)
+
+
+# ───────────── 選股工作台內頁 ─────────────
+# 同一種收合列；黑馬看價值，轉折看確認了沒，籌碼看誰在買。走勢、量價等列由網頁那邊接在後面。
+
+def value_rows(value):
+    """估值、營收、獲利三列；沒有資料的那一列照樣列出來，說清楚是資料還沒到。"""
+    cards = iter(_split(wb_value.render(value)[1]))
+    rows = _value_row(value, next(cards))
+    for key, title, build in (("revenue", "營收有沒有成長？", _revenue_row), ("profit", "有沒有賺錢？", _profit_row)):
+        rows += (build(value[key], next(cards)) if value[key]
+                 else _row(key, title, "資料還沒到", "", "—", "soft", '<p class="wbv-line">公開資訊觀測站還沒有這檔的資料，或這次沒讀到。</p>'))
+    return rows
+
+
+def turning_rows(d):
+    cards = dict((re.search(r'<h4 class="wbk-h">(.*?)<', card)[1], card) for card in _split(wb_flow.render_turning(d)[1]))
+    take = lambda title: _inside([cards[title]])
+    out, done = "", sum(c["ok"] for c in d["checks"])
+    if d["invalid"]:
+        out += _row("invalid", "為什麼失效？", d["invalid"][0], "", "已失效", "warn", take("為什麼失效？"))
+    word, tone = {"confirmed": ("已確認", "navy"), "invalid": ("已失效", "warn")}.get(d["state"], ("觀察中", "soft"))
+    dots = '<span class="sp-dots">' + "".join(f'<i class="{"on" if c["ok"] else ""}"></i>' for c in d["checks"]) + "</span>"
+    out += _row("confirm", "轉折確認了嗎？", f'{len(d["checks"])} 項達成 {done} 項', dots, word, tone, take("轉折確認了嗎？"))
+    lead = max(d["people"], key=lambda p: abs(p["now"]))
+    values = [bar[1] for bar in d["bars"]]
+    out += _row("who", "誰在轉？", f'{lead["name"]}{"買" if lead["now"] > 0 else "賣"} {wb_flow._lots(lead["now"])}' if lead["now"] else "三大法人都沒動作",
+                _bars(values, pale=len(values) - 1) if values else "", "轉買" if d["up"] else "轉賣", "up" if d["up"] else "down", take("誰在轉？"))
+    if "接下來看哪裡？" in cards:
+        close, low, high = d["close"], d["support"], d["resistance"]
+        ends = [f"{name} {wb_flow._price(price)}" for name, price in (("支撐", low), ("壓力", high)) if price]
+        picture = ""
+        if low and high and low < close < high:
+            picture = f'<span class="sp-band sp-road"><u style="left:{(close - low) / (high - low) * 100:.0f}%"></u></span>'
+        out += _row("next", "接下來看哪裡？", "、".join(ends), picture, "看價位", "soft", take("接下來看哪裡？"))
+    return out
+
+
+def chips_rows(d):
+    cards = _split(wb_flow.render_chips(d)[1])
+    find = lambda text: next((card for card in cards if text in card.split("</h4>")[0]), None)
+    act = "買" if d["total"] > 0 else "賣"
+    out = _chips_row(d, cards[:1])
+    much, cost, crowd = find("得多不多？"), find("大概"), find("散戶和大戶呢？")
+    if much:
+        word, tone = wb_flow._power(d["share"])
+        line = f'占成交量 {abs(d["share"]):.1f}%' if d["share"] is not None else f'占公司股數 {abs(d["issued"]):.2f}%' if d["issued"] is not None else "合計張數乘上股價"
+        out += _row("much", f"{act}得多不多？", line, "", word, tone, _inside([much]))
+    if cost:
+        c = d["cost"]
+        gap = (d["price"] / c["price"] - 1) * 100
+        line = f'{c["name"]}平均約 {wb_flow._price(round(c["price"], 1))} 元'
+        word = "差不多" if abs(gap) < 1 else f'{"高" if gap > 0 else "低"} {abs(gap):.0f}%'
+        out += _row("price", f'法人{"買" if c["buy"] else "賣"}在多少？', line, "", word, "navy" if abs(gap) <= 10 else "warn", _inside([cost]))
+    if crowd:
+        r = d["retail"]
+        out += _row("crowd", "散戶和大戶呢？", r["text"] if r else "看持股比例的變化", "", r["word"] if r else "看比例", r["tone"] if r else "soft", _inside([crowd]))
+    return out
 
 
 def _clean(text):
@@ -261,18 +319,13 @@ def page(code, kline_version, head_html, css):
             '<p class="sp-foot">評分和判讀只是篩選參考，不是買賣建議。資料來自證交所、櫃買中心、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div></div>' + SCRIPT)
 
 
-PAGE_CSS = """
-#sp-detail{max-width:560px;margin:0 auto}
-#sp-detail .sp-back{display:inline-block;margin:0 0 10px;padding:8px 14px 8px 10px;border-radius:999px;background:var(--st-surface,#fff);font-size:14px;font-weight:700;color:var(--st-accent,#1F5A85)!important;text-decoration:none;box-shadow:0 1px 3px rgba(16,40,64,.08)}
-#sp-detail .wbk-verdict{min-height:0}
-#sp-detail .sp-mine{margin:10px 0 0;font-size:13.5px!important;color:var(--soft)!important}
-#sp-detail .sp-mine span{margin-left:12px}#sp-detail .sp-mine b{font-weight:700}
+# 收合列的樣式；工作台內頁也用，由 main.py 換成 #wb-detail
+ROW_CSS = """
 #sp-detail .sp-score{display:flex;gap:12px;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--tint)}
 #sp-detail .sp-score>div{flex:1;min-width:0}
 #sp-detail .sp-score .wbk-ring{width:48px;height:48px}#sp-detail .sp-score .wbk-ring i{width:38px;height:38px;font-size:17px}
 #sp-detail .sp-score p{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;margin:7px 0 0;font-size:12px!important;color:var(--soft)!important}
 #sp-detail .sp-score s{display:inline-block;width:8px;height:8px;border-radius:3px;margin-right:4px}
-#sp-detail .sp-wait{padding:44px 14px;text-align:center;font-size:14px;color:var(--soft)}
 #sp-detail .sp-qa{padding:2px 14px}
 #sp-detail .sp-q{margin:0;padding:0;border:0;border-top:1px solid var(--tint);border-radius:0;background:none;box-shadow:none;scroll-margin-top:96px}
 #sp-detail .sp-q:first-child{border-top:0}
@@ -288,13 +341,48 @@ PAGE_CSS = """
 #sp-detail .sp-band u{position:absolute;top:-3px;width:15px;height:15px;margin-left:-7px;border-radius:50%;background:#fff;border:4px solid #13283B}
 #sp-detail .sp-body{padding:0 0 16px}
 #sp-detail .sp-in+.sp-in{margin-top:18px;padding-top:16px;border-top:1px solid var(--tint)}
+#sp-detail .sp-t:has(+i:empty){grid-column:1/3}#sp-detail .sp-t+i:empty{display:none}
+#sp-detail .sp-road{background:var(--tint)}
+#sp-detail .sp-dots{display:flex;gap:4px;justify-content:center}#sp-detail .sp-dots i{flex:0 1 10px;aspect-ratio:1;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint)}#sp-detail .sp-dots .on{background:var(--navy);box-shadow:none}
+#sp-detail .sp-mix{display:flex;gap:2px;height:9px;border-radius:5px;overflow:hidden}#sp-detail .sp-mix i{background:var(--line)}#sp-detail .sp-mix .m-up{background:var(--up)}#sp-detail .sp-mix .m-down{background:var(--down)}#sp-detail .sp-mix .m-warn{background:#E59A45}
+@media(max-width:374px){#stockbot-app #stockbot-shell #app-page-content #sp-detail .sp-q>summary{grid-template-columns:minmax(0,1fr) 52px 62px 9px}}
+@media(prefers-reduced-motion:reduce){#sp-detail *{animation:none!important;transition:none!important}}
+"""
+
+# 工作台內頁的展開區裡還用著舊分頁的明細，收緊間距、顏色跟著風格走
+PANEL_CSS = """
+#wb-detail [data-wbv="cards"]:empty+.sp-q{border-top:0}
+#wb-detail .sp-qa .wb-analysis{--analysis-ink:var(--ink);--analysis-muted:var(--soft);--analysis-rule:var(--tint);--analysis-up:var(--up);--analysis-down:var(--down);margin:0;padding:0;border:0}
+#wb-detail .sp-qa .wb-analysis-block{padding:6px 0 10px}#wb-detail .sp-qa .wb-analysis-block+.wb-analysis-block{padding-top:14px}
+#wb-detail .sp-qa .wb-analysis-metrics>div+div,#wb-detail .sp-qa .wb-analysis-diverging>div+div{border-top-color:var(--tint)}
+#wb-detail .sp-qa .wb-analysis-range{background:var(--tint)}
+#wb-detail .sp-qa .wb-chip-dist,#wb-detail .sp-qa .wb-chip-dist-body,#wb-detail .sp-qa .wb-score-validation-body{margin:0;padding:0;border:0;background:none;box-shadow:none}
+#wb-detail .sp-qa :is(.chips-chart-view,.chips-vchart-summary>span,.chip-summary,.wb-sv-note,.wb-sv-foot,.wb-sv-card,.wb-sv-card-head,.wb-sv-grid>div,.wb-sv-chart-empty){background:none!important;color:var(--ink)!important;-webkit-text-fill-color:currentColor!important;border-color:var(--line)!important;box-shadow:none!important}
+#wb-detail .sp-qa :is(.chip-summary,.wb-sv-note,.wb-sv-foot,.wb-sv-grid>div){background:var(--tint)!important}
+#wb-detail .sp-qa :is(.wb-chip-dist-body,.chip-head,.chip-head b,.chip-pct,.wb-sv-chart-title,.wb-sv-card b,.chips-vchart-head b,.chips-vchart-summary b){color:var(--ink)!important;-webkit-text-fill-color:currentColor!important}
+#wb-detail .sp-qa :is(.chip-head .sub,.chip-price,.chip-note,.chips-vchart-head small,.chips-vchart-summary>span,.wb-sv-note,.wb-sv-foot,.wb-sv-card small){color:var(--soft)!important;-webkit-text-fill-color:currentColor!important}
+#wb-detail .sp-qa .chip-bar{background:var(--tint)!important}
+#wb-detail .sp-qa :is(.buy-text,.wb-sv-good){color:var(--up)!important;-webkit-text-fill-color:currentColor!important}#wb-detail .sp-qa :is(.sell-text,.wb-sv-bad){color:var(--down)!important;-webkit-text-fill-color:currentColor!important}
+#wb-detail .sp-qa .chips-vsvg text{fill:var(--soft)!important}#wb-detail .sp-qa .chips-vsvg .grid{stroke:var(--line)!important}#wb-detail .sp-qa .chips-vsvg .zero{stroke:var(--faint)!important}
+#wb-detail .sp-qa .wb-analysis-reasons li{border-color:var(--tint)!important}
+#wb-detail .sp-qa .wb-score-validation-body{padding:0}
+html[data-ui-theme] #wb-drawer #wb-detail .sp-qa :is(.wb-analysis,.wb-analysis-block){background:none!important}
+#wb-detail .wbk-main{padding-bottom:16px}
+"""
+
+
+PAGE_CSS = """
+#sp-detail{max-width:560px;margin:0 auto}
+#sp-detail .sp-back{display:inline-block;margin:0 0 10px;padding:8px 14px 8px 10px;border-radius:999px;background:var(--st-surface,#fff);font-size:14px;font-weight:700;color:var(--st-accent,#1F5A85)!important;text-decoration:none;box-shadow:0 1px 3px rgba(16,40,64,.08)}
+#sp-detail .wbk-verdict{min-height:0}
+#sp-detail .sp-mine{margin:10px 0 0;font-size:13.5px!important;color:var(--soft)!important}
+#sp-detail .sp-mine span{margin-left:12px}#sp-detail .sp-mine b{font-weight:700}
+#sp-detail .sp-wait{padding:44px 14px;text-align:center;font-size:14px;color:var(--soft)}
 #sp-detail .sp-news{margin-top:0;border-top:0}
 #sp-detail .sp-news b{display:block;line-height:1.5}#sp-detail .sp-news a{display:block;color:inherit!important;text-decoration:none}
 #sp-detail .sp-news p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #sp-detail .sp-foot{margin:4px 6px 0;font-size:12px!important;line-height:1.6;color:var(--faint)!important}
-@media(max-width:374px){#stockbot-app #stockbot-shell #app-page-content #sp-detail .sp-q>summary{grid-template-columns:minmax(0,1fr) 52px 62px 9px}}
-@media(prefers-reduced-motion:reduce){#sp-detail *{animation:none!important;transition:none!important}}
-"""
+""" + ROW_CSS
 
 
 # ───────────── 清單頁 ─────────────

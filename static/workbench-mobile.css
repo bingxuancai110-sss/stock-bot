@@ -1195,6 +1195,7 @@
   #wb-detail .wb-analysis-tabs {padding:4px!important}
   #wb-detail .wb-analysis-tabs button {margin:0!important;border:0!important;background:transparent!important;color:var(--sheet-note)!important;border-radius:10px!important;min-height:44px!important}
   #wb-detail .wb-analysis-tabs [aria-selected=true] {background:#214e70!important;color:#fff!important;box-shadow:0 2px 5px #0d294724!important}
+  :root[data-ui-theme=glass] #wb-drawer {--sheet:#EEF1FF}  /* 卡片是半透明的，底要實色，後面的清單才不會透出來 */
   :root[data-ui-theme=night] #wb-drawer {--sheet:#162635;--sheet-edge:#30485c;--sheet-text:#ebf5ff;--sheet-note:#b8ccdd}
   :root[data-ui-theme=night] #wb-drawer :is(#wb-detail,.wb-d-container,.wb-analysis,.wb-analysis-block,.wb-analysis-empty,.wb-d-section-head,.wb-d-note) {background:var(--sheet)!important;color:var(--sheet-text)!important}
   :root[data-ui-theme=night] #stockbot-workbench :is(.wb-lab-card h4,.wb-lab-hero h3,.wb-lab-strategy:not(.active) strong,.wb-lab-muted,.wb-lab-count,.wb-lab-strategy:not(.active) em) {color:var(--wb-text)!important}
