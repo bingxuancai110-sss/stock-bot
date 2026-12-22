@@ -333,7 +333,8 @@ MARKS_SCRIPT = """<script>(function(){
     fetch('/web/api/stocks/marks?codes='+encodeURIComponent(part.join(',')),{credentials:'same-origin'}).then(function(r){return r.json()}).catch(function(){return{}})
       .then(function(d){part.forEach(function(c){put(c,d.marks&&d.marks[c])});next()});
   }
-  next();
+  /* 持股頁先讓當日走勢抓完再補判讀，免得兩邊搶主機 */
+  if(wrap.dataset.marksAfter)wrap.addEventListener(wrap.dataset.marksAfter,next,{once:true});else next();
 })();</script>"""
 
 

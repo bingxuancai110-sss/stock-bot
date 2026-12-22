@@ -58,12 +58,13 @@
     // (position-allocation 維護)，點圖例時數字變了，ui-feedback 就會播數字滾動。
     var bar = kk >= .5;
     var barBottom = maxY + sw / 2;
-    stage.style.height = Math.ceil(barBottom + lerp(14, 8, kk) + lerp(0, 30, kk)) + 'px';
+    stage.style.height = Math.ceil(barBottom + lerp(14, 8, kk) + lerp(0, anySelected ? 30 : 0, kk)) + 'px';
     var centerOpacity = (kk < .5 ? Math.max(0, 1 - kk * 3) : Math.max(0, (kk - .66) * 3)) * clamp(reveal);
     state.center.style.opacity = Math.min(1, centerOpacity);
     state.center.classList.toggle('is-bar', bar);
     state.center.style.top = (bar ? barBottom + 10 : ay + L / (2 * Math.PI) * sc - 27) + 'px';
-    state.center.hidden = centerOpacity <= 0;
+    // 長條時只有點了某一檔才顯示讀值；總資產上面已經寫了。
+    state.center.style.display = centerOpacity <= 0 || (bar && !anySelected) ? 'none' : '';
     syncCenter(state);
     state.k = k;
   }

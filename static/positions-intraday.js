@@ -1,0 +1,179 @@
+/* 持股頁的當日走勢：清單小線、點一檔從下面拉出的面板。
+ * 線按時間擺放（09:00–13:30），虛線是昨收；盤中最後一點跟著頁面上的現價走。
+ * 現價、漲跌、損益都由頁面原本的行情程式更新，這裡只負責畫。 */
+(function () {
+  "use strict";
+  var NS = "http://www.w3.org/2000/svg", MINUTES = 270, REFRESH = 60000;
+
+  function el(tag, attrs) {
+    var node = document.createElementNS(NS, tag);
+    Object.keys(attrs).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    return node;
+  }
+  function number(node) { var n = node ? Number(String(node.textContent).replace(/,/g, "")) : NaN; return n > 0 ? n : null; }
+  function money(v) { return v == null ? "—" : Number(v).toLocaleString("zh-TW", {minimumFractionDigits: v >= 1000 ? 0 : 2, maximumFractionDigits: v >= 1000 ? 0 : 2}); }
+  function token() {
+    try { return new URLSearchParams(location.search).get("t") || localStorage.getItem("stockbot_web_token") || ""; } catch (e) { return ""; }
+  }
+  function get(query) {
+    var t = token();
+    return fetch("/web/api/positions/intraday?" + query + (t ? "&t=" + encodeURIComponent(t) : ""), {credentials: "same-origin", cache: "no-store"})
+      .then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; });
+  }
+  function nowMinute() { var d = new Date(Date.now() + 288e5); return (d.getUTCHours() - 9) * 60 + d.getUTCMinutes(); }
+
+  /* 盤中把現價接在最後；昨天的線不接今天的價。 */
+  function withLive(line, price, state) {
+    if (!line) return null;
+    if (!state.open) return line;
+    if (line.day !== state.today) return null;
+    var minute = Math.min(MINUTES, nowMinute()), points = line.p.filter(function (p) { return p[0] < minute; });
+    if (price) points.push([minute, price]);
+    return {day: line.day, prev: line.prev, p: points};
+  }
+  function draw(svg, line, big) {
+    svg.replaceChildren();
+    if (!line || line.p.length < 2) return;
+    var W = big ? svg.clientWidth || 358 : 60, H = big ? 130 : 30, pad = big ? 6 : 2, values = line.p.map(function (p) { return p[1]; }).concat(line.prev);
+    var lo = Math.min.apply(null, values), hi = Math.max.apply(null, values), span = hi - lo || 1;
+    function x(m) { return (m / MINUTES * W).toFixed(1); }
+    function y(v) { return (pad + (hi - v) / span * (H - pad * 2)).toFixed(1); }
+    var last = line.p[line.p.length - 1], base = y(line.prev), tone = last[1] > line.prev ? "up" : last[1] < line.prev ? "down" : "flat";
+    var path = line.p.map(function (p) { return x(p[0]) + "," + y(p[1]); }).join(" ");
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    svg.dataset.tone = tone;
+    svg.append(el("polygon", {points: x(line.p[0][0]) + "," + base + " " + path + " " + x(last[0]) + "," + base}),
+      el("line", {x1: 0, x2: W, y1: base, y2: base}), el("polyline", {points: path}));
+    if (big) {
+      /* 昨收的字放在線的另一側，不壓到開盤那一段 */
+      var below = Number(base) < H / 2 ? line.p[0][1] > line.prev : line.p[0][1] >= line.prev, at = Number(base) + (below ? 14 : -5);
+      var label = el("text", {x: W - 2, y: Math.max(11, Math.min(H - 3, at)), "text-anchor": "end"});
+      label.textContent = "昨收 " + money(line.prev);
+      svg.append(label);
+      if (last[0] < MINUTES) svg.append(el("circle", {cx: x(last[0]), cy: y(last[1]), r: 3}));
+    }
+  }
+
+  function bind() {
+    var app = document.getElementById("portfolio-v2");
+    if (!app || app.dataset.p4Bound === "1") return;
+    app.dataset.p4Bound = "1";
+    var state = {open: false, today: ""}, lines = {}, details = {}, timer = 0, busy = false;
+    var cards = Array.from(app.querySelectorAll(".p3-card[data-position-code]"));
+    if (!cards.length) return;
+    function code(card) { return card.dataset.positionCode; }
+    function price(card) { return number(card.querySelector("[data-position-price]")); }
+    function sheet(card) { return card.querySelector("dialog.p4-sheet"); }
+
+    function paintRow(card) { var svg = card.querySelector("[data-p4-line]"); if (svg) draw(svg, withLive(lines[code(card)], price(card), state), false); }
+    function paintSheet(card) {
+      var box = sheet(card), data = details[code(card)];
+      if (!box || !box.open) return;
+      [["price", "[data-position-price]"], ["pct", "[data-position-pct]"]].forEach(function (pair) {
+        var to = box.querySelector('[data-p4-copy="' + pair[0] + '"]'), from = card.querySelector(pair[1]);
+        if (!to || !from) return;
+        to.textContent = (from.dataset.limitLabel ? from.dataset.limitLabel + " " : "") + from.textContent;
+        to.className = card.querySelector("[data-position-pct]").classList.contains("down") ? "down" : "up";
+      });
+      var svg = box.querySelector("[data-p4-big]"), note = box.querySelector("[data-p4-note]");
+      if (!svg) return;
+      /* 大圖還沒到之前先用清單那條線，不讓面板空著 */
+      var source = data || lines[code(card)], line = withLive(source, price(card), state);
+      draw(svg, line, true);
+      note.textContent = line && line.p.length > 1 ? (line.day === state.today ? "" : line.day.slice(5).replace("-", "/") + " 的走勢")
+        : data === undefined ? "正在讀取當日走勢…" : state.open ? "今天的走勢還沒更新" : "目前沒有當日走勢";
+      ["high", "low", "lots"].forEach(function (key) {
+        var out = box.querySelector('[data-p4-stat="' + key + '"]'), value = data && !(state.open && data.day !== state.today) ? data[key] : null;
+        /* 走勢資料可能慢幾分鐘，現價已經超過就用現價 */
+        if (value != null && key !== "lots" && state.open && price(card)) value = Math[key === "high" ? "max" : "min"](value, price(card));
+        out.textContent = value == null ? "—" : key === "lots" ? Number(value).toLocaleString("zh-TW") + " 張" : money(value);
+        if (key !== "lots") out.className = value == null || value === data.prev ? "" : value > data.prev ? "up" : "down";
+      });
+    }
+    function take(data) { if (data.today) { state.open = !!data.open; state.today = data.today; } }
+    function loadDetail(card) {
+      return get("code=" + encodeURIComponent(code(card))).then(function (data) {
+        take(data);
+        if (data.detail || !details[code(card)]) details[code(card)] = data.detail || null;
+        paintSheet(card);
+      });
+    }
+    function load() {
+      clearTimeout(timer);
+      if (!app.isConnected) return;
+      if (document.hidden || busy) { timer = setTimeout(load, REFRESH); return; }
+      busy = true;
+      get("codes=" + encodeURIComponent(cards.map(code).join(","))).then(function (data) {
+        take(data);
+        Object.assign(lines, data.lines || {});
+        cards.forEach(function (card) { paintRow(card); if (sheet(card) && sheet(card).open) loadDetail(card); });
+        app.dispatchEvent(new CustomEvent("p4:lines"));
+        busy = false;
+        /* 收盤後線不會再變，只在盤中重抓；盤前開著的頁面也要等得到開盤 */
+        if (app.isConnected) timer = setTimeout(load, state.open ? REFRESH : REFRESH * 5);
+      });
+    }
+
+    function closeSheets() { app.querySelectorAll("dialog.p4-sheet[open]").forEach(function (box) { if (box.matches(":modal")) box.close(); else box.removeAttribute("open"); }); }
+    cards.forEach(function (card) {
+      var details_ = card.querySelector(".position-more"), box = sheet(card);
+      if (!details_ || !box) return;
+      if (box.open && !box.matches(":modal")) { box.removeAttribute("open"); details_.open = false; }
+      details_.addEventListener("toggle", function (e) {
+        if (e.target !== details_) return;
+        if (details_.open && !box.open) { box.showModal(); box.scrollTop = 0; paintSheet(card); loadDetail(card); }
+        else if (!details_.open && box.open) box.close();
+      });
+      box.addEventListener("close", function () {
+        details_.open = false; box.style.transform = "";
+        box.querySelectorAll(".position-card-actions > details[open]").forEach(function (d) { d.open = false; });
+        var more = box.querySelector("[data-p4-more]");
+        if (more && more.getAttribute("aria-expanded") === "true") more.click();
+      });
+      var watch = card.querySelector("[data-position-price]");
+      if (watch && window.MutationObserver) new MutationObserver(function () { paintRow(card); paintSheet(card); })
+        .observe(watch, {childList: true, characterData: true, subtree: true});
+
+      /* 往下拉就收起來 */
+      var from = null, handle = box.querySelector(".p4-top");
+      handle.addEventListener("touchstart", function (e) { from = e.touches[0].clientY; }, {passive: true});
+      handle.addEventListener("touchmove", function (e) { if (from != null) box.style.transform = "translateY(" + Math.max(0, e.touches[0].clientY - from) + "px)"; }, {passive: true});
+      handle.addEventListener("touchend", function (e) { var moved = e.changedTouches[0].clientY - from; from = null; if (moved > 70) box.close(); else box.style.transform = ""; });
+    });
+    /* 整列點下去就拉出面板，不走一般展開的高度動畫 */
+    app.addEventListener("click", function (e) {
+      var row = e.target.closest(".p3-card > .position-more > summary");
+      if (!row) return;
+      e.preventDefault(); e.stopPropagation();
+      row.parentElement.open = true;
+    }, true);
+    app.addEventListener("click", function (e) {
+      var box = e.target.closest("dialog.p4-sheet");
+      if (!box) return;
+      if (e.target === box || e.target.closest("[data-p4-close]")) { box.close(); return; }
+      var more = e.target.closest("[data-p4-more]");
+      if (more) {
+        var body = box.querySelector(".p4-more"), show = body.hidden;
+        body.hidden = !show; more.setAttribute("aria-expanded", String(show));
+        if (show) body.scrollIntoView({block: "nearest"});
+        else box.querySelectorAll("details.trend,details.chipdist,details.lots").forEach(function (d) { d.open = false; });
+      }
+      if (e.target.closest("[data-p2-sell],[data-p3-open]")) setTimeout(function () {
+        var open = box.querySelector(".position-card-actions > details[open]");
+        if (open) open.scrollIntoView({block: "nearest"});
+      }, 60);
+    });
+    /* 記買進用另一個視窗，先收起這個 */
+    app.addEventListener("click", function (e) { if (e.target.closest("dialog.p4-sheet [data-p2-buy]")) closeSheets(); }, true);
+    function leave() { clearTimeout(timer); closeSheets(); document.removeEventListener("stockbot:pageleaving", leave); document.removeEventListener("visibilitychange", back); }
+    function back() { if (!app.isConnected) leave(); else if (!document.hidden && state.open) load(); }
+    document.addEventListener("stockbot:pageleaving", leave);
+    document.addEventListener("visibilitychange", back);
+    app.__p4Load = load;
+    load();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind, {once: true}); else bind();
+  document.addEventListener("stockbot:page-ready", bind);
+  document.addEventListener("stockbot:pagecontentready", bind);
+  document.addEventListener("stockbot:noticesready", function () { var app = document.getElementById("portfolio-v2"); if (app && app.__p4Load) app.__p4Load(); });
+})();
