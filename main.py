@@ -13638,6 +13638,16 @@ def _write_valuation_file_cache(today, data):
             pass
 
 
+def _valuation_source_day(*tables):
+    """官方估值檔的資料日（民國年 1151221）；上市、上櫃不同天時取較早的那天。"""
+    days = []
+    for rows in tables:
+        raw = str((rows[0] if rows else {}).get("Date") or "")
+        if re.fullmatch(r"\d{7}", raw):
+            days.append(date(int(raw[:3]) + 1911, int(raw[3:5]), int(raw[5:])))
+    return min(days) if days else None
+
+
 def fetch_valuation():
     """
     抓全市場本益比、殖利率、股價淨值比。一天快取一次。
@@ -13700,10 +13710,12 @@ def fetch_valuation():
         _valuation_cache["date"] = today
         _valuation_cache["data"] = result
         _valuation_cache["source"] = "external"
-        _valuation_cache["source_date"] = taiwan_today()
+        # 官方檔案標的是哪個交易日就記哪天；盤中與假日抓到的是前一個交易日的資料
+        source_day = _valuation_source_day(fetched.get(twse_url), fetched.get(tpex_url)) or taiwan_today()
+        _valuation_cache["source_date"] = source_day
         _write_valuation_file_cache(today, result)
         _save_shared_data_snapshot(
-            "valuation", result, data_date=taiwan_today(),
+            "valuation", result, data_date=source_day,
             source_meta={"source": "TWSE+TPEx", "retrieved_on": today},
         )
         print(f"✅ 估值資料抓取成功，共 {len(result)} 筆（含上櫃）")
@@ -30070,7 +30082,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=3"></script>
+<script defer src="/static/workbench-kline.js?v=4"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -36253,8 +36265,8 @@ def _cached_mis_quotes(codes):
                 and (saved[code].get("close_is_final") or str(saved[code].get("fetched_at") or "") >= fresh)}
 
 
-def _fetch_recent_closes(codes):
-    """{代號: [(日期, 收盤), …]}，近三個月日線，只給列表小走勢用。
+def _fetch_recent_closes(codes, span="3mo"):
+    """{代號: [(日期, 收盤), …]}，預設近三個月日線；給列表小走勢和黑馬價值卡用。
 
     get_realtime_stocks_bulk 每檔都重新建立連線、還算整套技術欄位；正式站主機只有
     一點點 CPU，40 檔要 20–70 秒，同時點開的 K 線也被拖住。這裡共用連線、只取收盤。
@@ -36271,7 +36283,7 @@ def _fetch_recent_closes(codes):
                 try:
                     chart = session.get(
                         "https://query1.finance.yahoo.com/v8/finance/chart/%s%s" % (code, suffix),
-                        params={"range": "3mo", "interval": "1d"}, timeout=8).json()["chart"]["result"][0]
+                        params={"range": span, "interval": "1d"}, timeout=8).json()["chart"]["result"][0]
                     return [(datetime.fromtimestamp(ts, TW_TZ).date(), float(close)) for ts, close in
                             zip(chart["timestamp"], chart["indicators"]["quote"][0]["close"]) if close]
                 except (requests.RequestException, ValueError, KeyError, IndexError, TypeError):
@@ -36374,6 +36386,73 @@ def web_workbench_kline(uid):
                 _WB_KLINE_CACHE.pop(next(iter(_WB_KLINE_CACHE)))
             _WB_KLINE_CACHE[key] = (now, payload)
     return jsonify(ok=True, data=payload), 200, {"Cache-Control": "no-store"}
+
+
+_WB_VALUE_CACHE = {}
+
+
+@app.route("/web/api/workbench/value")
+@web_login_required
+def web_workbench_value(uid):
+    """黑馬內頁的價值卡：估值（和同業、和自己過去比）、月營收、每季獲利。"""
+    import wb_value
+    code = str(request.args.get("code") or "").strip()
+    if not re.fullmatch(r"\d{4}", code):
+        return jsonify(ok=False, error="參數不正確"), 400, {"Cache-Control": "no-store"}
+    now = time.time()
+    with _WB_KLINE_LOCK:
+        hit = _WB_VALUE_CACHE.get(code)
+    if hit and now - hit[0] < (60 if _is_taiwan_intraday_window() else 600):
+        return jsonify(ok=True, top=hit[1][0], cards=hit[1][1]), 200, {"Cache-Control": "no-store"}
+    pool = ThreadPoolExecutor(max_workers=1)
+    price = pool.submit(_fetch_recent_closes, [code], "1y")
+    pool.shutdown(wait=False)
+
+    def attempt(label, work, default):
+        try:
+            return work()
+        except Exception as exc:
+            print(f"⚠️ 黑馬價值卡 {label} 讀取失敗 {code}: {type(exc).__name__}", flush=True)
+            return default
+
+    def revenue():
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("""SELECT period, month_revenue, yoy_pct, cum_yoy_pct FROM revenue_history
+                           WHERE code=%s ORDER BY period DESC LIMIT 12""", (code,))
+            rows = list(reversed(cur.fetchall()))
+            conn.rollback()
+            cur.close()
+            return rows
+        finally:
+            release_db_connection(conn)
+
+    def valuation():
+        table = fetch_valuation() or {}
+        day = (_load_shared_data_snapshot("valuation") or {}).get("data_date")
+        return table, date.fromisoformat(str(day)[:10]) if day else None
+
+    rev_rows = attempt("月營收", revenue, [])
+    quarters = attempt("季報", lambda: _financial_store().quarters(code), [])
+    table, valued_on = attempt("估值", valuation, ({}, None))
+    industries = attempt("產業別", get_industry_map, {}) or {}
+    closes = attempt("收盤價", lambda: price.result().get(code), []) or []
+    live = _cached_mis_quotes([code]).get(code)
+    if closes and live:
+        today = taiwan_today()
+        closes = [pair for pair in closes if pair[0] != today] + [(today, float(live["close"]))]
+    label = industry_name(industries[code]) if industries.get(code) else ""
+    data = attempt("計算", lambda: wb_value.build(code, closes, table, valued_on, industries, label, rev_rows, quarters), None)
+    if not data:
+        return jsonify(ok=False, error="估值與營收資料暫時讀不到"), 200, {"Cache-Control": "no-store"}
+    html_parts = wb_value.render(data)
+    if closes and rev_rows and quarters and table:  # 有一項沒讀到就不留快取，下次再試
+        with _WB_KLINE_LOCK:
+            if len(_WB_VALUE_CACHE) >= 60:
+                _WB_VALUE_CACHE.pop(next(iter(_WB_VALUE_CACHE)))
+            _WB_VALUE_CACHE[code] = (now, html_parts)
+    return jsonify(ok=True, top=html_parts[0], cards=html_parts[1]), 200, {"Cache-Control": "no-store"}
 
 
 @app.route("/web/api/positions/history")
@@ -55283,7 +55362,9 @@ function bindFactors(){
       ['evidence','入選依據',evidence]
     ];
     if(source==='雷達')tabs=[tabs[2],tabs[1],tabs[0],tabs[3]];
-    var initial=isChips?'institutional':source==='轉折'?'evidence':source==='雷達'?'trading':'fundamental';
+    var valued=source==='黑馬'&&/^\d{4}$/.test(String(row.code||''));
+    if(valued)tabs.shift();  /* 估值、營收已經在上面的卡片裡 */
+    var initial=isChips||valued?'institutional':source==='轉折'?'evidence':source==='雷達'?'trading':'fundamental';
     return '<div class="wb-analysis"><h4>個股分析</h4><div class="wb-analysis-tabs" role="tablist" aria-label="個股分析">'+
       tabs.map(function(tab){
         var selected=tab[0]===initial;
@@ -55346,11 +55427,33 @@ function bindFactors(){
     var sub=[row.industry,row.source==='雷達'&&row.radar_rank?'雷達第 '+row.radar_rank+' 名':'',day?'資料\u00a0'+Number(day[1])+'/'+Number(day[2]):''].filter(Boolean).join(' · ');
     return '<section class="wbk-card wbk-main"><div class="wbk-head"><div><h3>'+esc(row.name||row.code)+'<small>'+esc(row.code)+'</small></h3><p>'+esc(sub)+'</p></div>'
       +'<div class="wbk-price"><b>'+(row.price==null?'—':money(row.price))+'</b><span class="'+(ch>0?'up':ch<0?'down':'')+'">'+(ch==null||!isFinite(ch)?'—':(ch>0?'▲':ch<0?'▼':'')+Math.abs(ch).toFixed(2)+'%')+'</span></div></div>'
-      +'<div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></section><div data-wbk="more"></div>';
+      +(row.source==='黑馬'?'<div data-wbv="top"></div></section>':'<div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></section><div data-wbk="more"></div>');
+  }
+  /* 黑馬看的是價值：估值、營收、獲利放前面，K 線移到後面。卡片由伺服器排好，這裡只負責放上去。 */
+  function wbvBody(){
+    return '<div data-wbv="cards"></div><section class="wbk-card wbk-main"><h4 class="wbk-h">最近走勢</h4><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></section><div data-wbk="more"></div>';
+  }
+  function wbvMount(root,code){
+    var top=root.querySelector('[data-wbv="top"]'),cards=root.querySelector('[data-wbv="cards"]'),dead=false;
+    function fail(){
+      top.innerHTML='<div class="wbv-wait off">估值與營收暫時讀不到<button type="button">再試一次</button></div>';
+      top.querySelector('button').addEventListener('click',load);
+    }
+    function load(){
+      top.innerHTML='<div class="wbv-wait" role="status">正在整理估值與營收…</div>';
+      fetch(api('/web/api/workbench/value?code='+encodeURIComponent(code)),{credentials:'same-origin',headers:{Accept:'application/json'}})
+        .then(function(r){return r.json();}).then(function(body){
+          if(dead)return;
+          if(!body||!body.ok)return fail();
+          top.innerHTML=body.top;cards.innerHTML=body.cards;
+        }).catch(function(){if(!dead)fail();});
+    }
+    load();
+    return function(){dead=true;};
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=3;
+  var WBK_V=4;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
@@ -55433,7 +55536,8 @@ function bindFactors(){
       var validationHtml=validationMode?'<details class="wb-score-validation" id="wbScoreValidation"><summary><span><b>分數 × 歷史股價表現</b><small>用實際歷史推薦測試這套分數</small></span><em>展開驗證</em></summary><div class="wb-score-validation-body"><div class="wb-sv-loading">點開後才計算，避免拖慢選股台。</div></div></details>':'';
 
       var kline=(src==='黑馬'||isRadar)&&/^\d{4}$/.test(code);
-      host.innerHTML='<div class="wb-d-container'+(kline?' wbk':'')+'">'+(kline?wbkHead(row,d)+wbkScore(row,d)+(scoreChange?changeHtml:''):hero+changeHtml+factorHtml)+detailAnalysis(row,d,validationHtml)+'</div>';
+      host.innerHTML='<div class="wb-d-container'+(kline?' wbk':'')+'">'+(kline?wbkHead(row,d)+wbkScore(row,d)+(scoreChange?changeHtml:'')+(isRadar?'':wbvBody()):hero+changeHtml+factorHtml)+detailAnalysis(row,d,validationHtml)+'</div>';
+      if(kline&&!isRadar)detailMotionCleanups.push(wbvMount(host.querySelector('.wbk'),code));
       if(kline)detailMotionCleanups.push(wbkMount(host.querySelector('.wbk'),{
         url:api('/web/api/workbench/kline?code='+encodeURIComponent(code)+'&mode='+(isRadar?'radar':'blackhorse')),
         mode:isRadar?'radar':'blackhorse',penalty:isRadar&&d.radar_score?d.radar_score.penalty:0}));
@@ -57296,6 +57400,65 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 #wb-detail .wbk-score s{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px}
 #wb-detail .wbk-c-mom,#wb-detail .wbk-c-trend{background:#1F5A85}#wb-detail .wbk-c-rev,#wb-detail .wbk-c-pos{background:#2E9E8F}#wb-detail .wbk-c-val,#wb-detail .wbk-c-vol{background:#E0A030}#wb-detail .wbk-c-chip,#wb-detail .wbk-c-bo{background:#7A5CC9}
 #wb-detail .wbk-verdict:empty{display:none}
+#wb-detail .wbv-wait{height:132px;margin-top:14px;display:flex;align-items:center;justify-content:center;border-radius:14px;background:var(--tint);font-size:14px;color:var(--soft);animation:wbv-wait 1.4s ease-in-out infinite alternate}
+#wb-detail .wbv-wait.off{height:auto;padding:16px;flex-direction:column;gap:10px;animation:none}
+#wb-detail .wbv-wait button{min-height:40px;padding:0 18px;border:0;border-radius:999px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
+@keyframes wbv-wait{from{opacity:.55}to{opacity:1}}
+#wb-detail .wbk .wbv-up{color:var(--up)!important}#wb-detail .wbk .wbv-down{color:var(--down)!important}#wb-detail .wbk .wbv-navy{color:var(--navy)!important}#wb-detail .wbk .wbv-warn{color:var(--st-warn,#B25E00)!important}#wb-detail .wbk .wbv-soft{color:var(--soft)!important}
+#wb-detail .wbv-pillars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding-top:12px;border-top:1px solid var(--tint)}
+#wb-detail .wbv-pillars div+div{padding-left:12px;border-left:1px solid var(--tint)}
+#wb-detail .wbv-pillars span{display:block;font-size:12.5px;color:var(--soft)}
+#wb-detail .wbv-pillars b{display:block;margin:1px 0;font-size:20px!important;font-weight:700!important;line-height:1.35;white-space:nowrap}
+#wb-detail .wbv-pillars small{display:block;font-size:12px!important;font-weight:400!important;color:var(--faint)!important;white-space:nowrap}
+#wb-detail .wbv-card h5{display:flex;justify-content:space-between;align-items:baseline;margin:16px 0 8px;font-size:13.5px!important;font-weight:700!important;color:var(--ink)!important}
+#wb-detail .wbv-card h5 small{font-size:12px!important;font-weight:400!important;color:var(--faint)!important}
+#wb-detail .wbv-bars div{display:grid;grid-template-columns:74px minmax(0,1fr) 62px;gap:10px;align-items:center;padding:4px 0;font-size:13px;color:var(--soft)}
+#wb-detail .wbv-bars i{display:block;height:12px;border-radius:6px;background:var(--tint);overflow:hidden}
+#wb-detail .wbv-bars u{display:block;height:100%;border-radius:6px;background:var(--faint);opacity:.55;transform-origin:0 50%;animation:wbv-in .5s cubic-bezier(.2,.7,.3,1) both}
+#wb-detail .wbv-bars u.me{background:var(--navy);opacity:1}
+#wb-detail .wbv-bars b{font-size:13.5px!important;font-weight:700!important;text-align:right;color:var(--ink)!important}
+@keyframes wbv-in{from{transform:scaleX(0)}}
+#wb-detail .wbv-band{position:relative;height:12px;margin:12px 9px 8px;border-radius:6px;background:linear-gradient(90deg,#8FB8D6,#E3E3DA 50%,#E59A45)}
+#wb-detail .wbv-band i{position:absolute;top:-2px;width:2px;height:16px;margin-left:-1px;background:var(--card)}
+#wb-detail .wbv-band u{position:absolute;top:-3px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:#fff;border:5px solid #13283B}
+#wb-detail .wbv-ends{position:relative;display:flex;justify-content:space-between;font-size:12px;color:var(--soft)}
+#wb-detail .wbv-ends span:nth-child(2){position:absolute;transform:translateX(-50%);text-align:center}#wb-detail .wbv-ends span:last-child{text-align:right}
+#wb-detail .wbv-ends b{display:block;font-size:12.5px!important;font-weight:400!important;color:var(--ink)!important}
+#wb-detail .wbv-rows{margin-top:14px;border-top:1px solid var(--tint)}
+#wb-detail .wbv-row{margin:0;padding:0;border:0;border-bottom:1px solid var(--tint);background:none}
+#wb-detail .wbv-row:last-child{border-bottom:0}
+#wb-detail .wbv-row summary{display:grid;grid-template-columns:minmax(0,1fr) auto 62px 10px;gap:2px 10px;align-items:center;padding:11px 0!important;margin:0;list-style:none;cursor:pointer;touch-action:manipulation}
+#wb-detail .wbv-card summary::-webkit-details-marker{display:none}
+#wb-detail .wbv-card summary::after{content:"";position:static!important;flex:none;width:7px;height:7px;margin-left:1px;border:solid var(--faint);border-width:0 1.8px 1.8px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s}
+/* 全站的 details 會自動幫標題留箭頭的位置，這裡箭頭自己排，不用再留 */
+#stockbot-app #app-page-content #wb-detail .wbv-card details.ui-disclosure>summary.ui-disclosure-summary{padding-right:2px!important}
+#wb-detail .wbv-card [open]>summary::after{transform:translateY(2px) rotate(225deg)}
+#wb-detail .wbv-row summary::after{grid-column:4;grid-row:1}
+#wb-detail .wbv-row b{font-size:14.5px!important;font-weight:700!important;color:var(--ink)!important}
+#wb-detail .wbv-row span{font-size:14.5px;color:var(--ink)}
+#wb-detail .wbv-row em{font-style:normal;font-size:13px;font-weight:700;text-align:right;white-space:nowrap}
+#wb-detail .wbv-row small{grid-column:1/-1;font-size:12.5px!important;font-weight:400!important;line-height:1.5;color:var(--soft)!important}
+#wb-detail .wbv-card details p{margin:0 0 10px;font-size:13.5px!important;font-weight:400!important;line-height:1.65;color:var(--soft)!important}
+#wb-detail .wbv-facts{display:flex;flex-wrap:wrap;gap:8px 22px;margin:8px 0 12px}
+#wb-detail .wbv-facts span{display:block;font-size:12.5px;color:var(--soft)}
+#wb-detail .wbv-facts b{font-size:17px!important;font-weight:700!important;color:var(--ink)}
+#wb-detail .wbv-key{display:flex;justify-content:flex-end;gap:14px;font-size:12px;color:var(--soft)}
+#wb-detail .wbv-key s{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px}
+#wb-detail .wbv-k-last{background:#B9C7D3}#wb-detail .wbv-k-now{background:var(--navy)}
+#wb-detail .wbv-svg{display:block;width:100%;height:auto;margin-top:4px;overflow:visible}
+#wb-detail .wbv-b-last{fill:#B9C7D3}#wb-detail .wbv-b-now{fill:var(--navy)}#wb-detail .wbv-b-loss{fill:var(--down)}
+#wb-detail .wbv-t{font-size:11px;fill:var(--faint)}
+#wb-detail .wbv-t-up{fill:var(--up);font-weight:700}#wb-detail .wbv-t-down{fill:var(--down);font-weight:700}#wb-detail .wbv-t-ink{fill:var(--ink);font-weight:700}
+#wb-detail .wbv-line{margin:10px 0 0;font-size:13.5px!important;color:var(--ink)!important}
+#wb-detail .wbv-margins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#wb-detail .wbv-margins b{display:block;font-size:12.5px!important;font-weight:400!important;color:var(--soft)!important}
+#wb-detail .wbv-margins span{display:block;font-size:17px;font-weight:700;color:var(--ink);white-space:nowrap}
+#wb-detail .wbv-margins em{margin-left:5px;font-style:normal;font-size:12px;font-weight:700}
+#wb-detail .wbv-margins small{display:block;margin-top:2px;font-size:11.5px!important;font-weight:400!important;line-height:1.5;color:var(--faint)!important}
+#wb-detail .wbv-more{margin:14px 0 0;padding:0;border:0;border-top:1px solid var(--tint);background:none}
+#wb-detail .wbv-more summary{display:flex;justify-content:space-between;align-items:center;padding:12px 2px 0 0!important;margin:0;list-style:none;font-size:13.5px;font-weight:400;color:var(--navy);cursor:pointer}
+#wb-detail .wbv-more summary+p{margin-top:10px}
+@media (prefers-reduced-motion:reduce){#wb-detail .wbv-wait,#wb-detail .wbv-bars u{animation:none}}
 #wb-detail .wbk-loading{height:420px;margin-top:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:14px;background:var(--tint)}
 #wb-detail .wbk-loading svg{display:block;margin-bottom:12px}
 #wb-detail .wbk-loading g{transform-box:fill-box;transform-origin:50% 100%;animation:wbk-grow 2.4s cubic-bezier(.22,.73,.27,1) infinite both}

@@ -4,13 +4,13 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 3;
+  const VERSION = 4;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
   const SUBS = {
     radar: ['MACD', 'KD', 'RSI', '法人', '乖離', 'OBV', 'DMI', 'ATR'],
-    blackhorse: ['法人', 'MACD', 'KD', 'RSI', '乖離', 'OBV', 'DMI', 'ATR']
+    blackhorse: ['法人', 'MACD', 'KD']  // 黑馬以估值、營收為主，指標只留基本的
   };
   const MAINS = ['均線', '布林'];
   const LINES = {
@@ -425,11 +425,11 @@
         esc(item.tag) + '</em><small>' + esc(item.text) + '</small></button><div class="wbk-tip" hidden></div></div>').join('') + '</section>';
   }
 
-  function tip(name) {
+  function tip(name, inline) {
     const guide = GUIDE[name];
     return '<p>' + esc(guide.what) + '</p><button type="button" class="wbk-play" data-play="' + esc(name) + '">' + sketch(name) + '<i>示意圖，點一下重播</i></button><dl>' +
       guide.how.map(item => '<div><dt>' + esc(item[0]) + '</dt><dd>' + esc(item[1]) + '</dd></div>').join('') +
-      '</dl><button type="button" class="wbk-go" data-read="' + esc(name) + '">在上面的 K 線圖看這檔</button>';
+      '</dl>' + (inline ? '' : '<button type="button" class="wbk-go" data-read="' + esc(name) + '">在上面的 K 線圖看這檔</button>');
   }
 
   // 等日線的時候：K 棒一根根長出來，讓人知道還在跑
@@ -445,6 +445,7 @@
     const find = name => root.querySelector('[data-wbk="' + name + '"]');
     const verdict = find('verdict'), chart = find('chart'), more = find('more');
     if (!chart || !more) return () => {};
+    const simple = options.mode === 'blackhorse';
     let bars = 60, main = MAINS[0], sub = SUBS[options.mode][0], data = null, waiting = 0, observer = null, stopped = false, width = 0;
 
     function paint() {
@@ -465,10 +466,11 @@
       verdict.innerHTML = esc(data.verdict) + (data.note ? '<small>' + esc(data.note) + '</small>' : '');
       chart.innerHTML = '<div class="wbk-ctl"><div class="wbk-legend"></div><div class="wbk-range">' +
         RANGES.map(item => '<button type="button" data-bars="' + item[1] + '">' + item[0] + '</button>').join('') + '</div></div>' +
-        '<div class="wbk-canvas"></div><div class="wbk-subs"><span>主圖</span>' +
-        MAINS.map(name => '<button type="button" data-main="' + name + '">' + name + '</button>').join('') + '</div><div class="wbk-subs"><span>副圖</span>' +
-        SUBS[data.mode].map(name => '<button type="button" data-sub="' + name + '">' + name + '</button>').join('') + '</div><p class="wbk-cap"></p>';
-      more.innerHTML = meter(data, Number(options.penalty) || 0) + checklist(data) + readings(data);
+        '<div class="wbk-canvas"></div>' + (simple ? '' : '<div class="wbk-subs"><span>主圖</span>' +
+        MAINS.map(name => '<button type="button" data-main="' + name + '">' + name + '</button>').join('') + '</div>') + '<div class="wbk-subs"><span>副圖</span>' +
+        SUBS[data.mode].map(name => '<button type="button" data-sub="' + name + '">' + name + '</button>').join('') + '</div><p class="wbk-cap"></p>' +
+        (simple ? '<div class="wbk-tip" hidden></div>' : '');
+      more.innerHTML = simple ? '' : meter(data, Number(options.penalty) || 0) + checklist(data) + readings(data);
       paint();
       if ('ResizeObserver' in window) {
         observer?.disconnect();
@@ -516,12 +518,25 @@
       if (!button || !chart.contains(button)) return;
       if (button.dataset.bars) { bars = Number(button.dataset.bars); paint(); }
       else if (button.dataset.main) { main = button.dataset.main; paint(); }
-      else if (button.dataset.sub) { sub = button.dataset.sub; paint(); }
+      else if (button.dataset.sub) {
+        sub = button.dataset.sub;
+        paint();
+        if (simple) explain(false);
+      }
+      else if (button.dataset.play) button.querySelector('svg').outerHTML = sketch(button.dataset.play);
+      else if (button.dataset.open && simple) explain(chart.querySelector('.wbk-tip').hidden);
       else if (button.dataset.open) {
         const row = more.querySelector('[data-tip="' + button.dataset.open + '"]');
         if (row) { toggle(row, true); reveal(row.parentNode, 'start'); }
       }
       else if ('retry' in button.dataset) load();
+    }
+    // 黑馬沒有指標清單，「怎麼看」直接在圖下面展開
+    function explain(open) {
+      const panel = chart.querySelector('.wbk-tip'), button = chart.querySelector('[data-open]');
+      panel.hidden = !open;
+      panel.innerHTML = open ? tip(sub, true) : '';
+      if (button) button.textContent = open ? '收起' : '怎麼看';
     }
     const reveal = (node, block) => node.scrollIntoView({block, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
     // 一次只開一項；內容打開才畫，動畫也就從頭播一次
