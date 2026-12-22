@@ -91,3 +91,49 @@ def test_series_lengths_match_and_wiring():
     source = (ROOT / "main.py").read_text(encoding="utf-8")
     assert "/static/workbench-kline.js?v=" in source
     assert '@app.route("/web/api/workbench/kline")' in source
+
+
+def test_new_indicators_on_a_steady_climb():
+    # 每天漲 1 元、高低各離收盤 0.5：ATR = 1.5 元、只有買方力道、RSI 滿檔
+    closes = [100.0 + i for i in range(100)]
+    data = wb_kline.build_payload(_stock(closes, highs=[c + .5 for c in closes], lows=[c - .5 for c in closes]), [], "radar")
+    assert data["pdi"][-1] == round(100 / 1.5, 1) and data["mdi"][-1] == 0 and data["adx"][-1] == 100
+    assert data["atr"][-1] == round(1.5 / 199 * 100, 2) and data["rsi"][-1] == 100
+    assert data["bias"][-1] == round((199 / 189.5 - 1) * 100, 1)
+    assert data["obv"][-1] - data["obv"][-2] == 1000
+    tones = {item["name"]: item["tone"] for item in data["readings"]}
+    assert tones["均線排列"] == tones["OBV 能量潮"] == tones["DMI 趨勢"] == "up"
+    assert tones["RSI"] == tones["KD"] == "warn"
+
+
+def test_readings_turn_bearish_and_skip_what_cannot_be_computed():
+    falling = wb_kline.build_payload(_stock([200.0 - i for i in range(100)]), [], "blackhorse")
+    tones = {item["name"]: item["tone"] for item in falling["readings"]}
+    assert tones["均線排列"] == tones["DMI 趨勢"] == tones["OBV 能量潮"] == "down"
+    short = wb_kline.build_payload(_stock([50.0 + i % 3 for i in range(26)]), [], "radar")
+    assert "均線排列" not in {item["name"] for item in short["readings"]}  # 沒有季線就不判斷排列
+
+
+def test_every_reading_has_a_chart_and_loading_text_is_shown():
+    js = (ROOT / "static/workbench-kline.js").read_text(encoding="utf-8")
+    data = wb_kline.build_payload(_stock([100.0 + i % 9 for i in range(120)]), [], "radar")
+    assert len(data["readings"]) == 9
+    for item in data["readings"]:
+        assert f"'{item['chart']}'" in js
+    assert "K 線正在載入中" in js
+
+
+def test_cached_quote_only_fills_in_when_fresh():
+    import threading
+    from main_function_loader import functions_tree
+    now = dt.datetime(2026, 12, 22, 10, 0, 0)
+    quote = {"close": 10, "close_date": "20261222", "has_live_trade_price": True}
+    saved = {"1111": {**quote, "fetched_at": "2026-12-22 09:59:00"},
+             "2222": {**quote, "fetched_at": "2026-12-22 09:10:00"},
+             "3333": {**quote, "fetched_at": "2026-12-22 09:10:00", "close_is_final": True},
+             "4444": {**quote, "fetched_at": "2026-12-22 09:59:00", "close_date": "20261221"}}
+    env = {
+        "taiwan_today": now.date, "taiwan_now": lambda: now, "timedelta": dt.timedelta,
+        "_realtime_cache_lock": threading.Lock(), "_TWSE_MIS_CACHE": {"data": saved}}
+    exec(compile(functions_tree(["_cached_mis_quotes"]), "main.py", "exec"), env)
+    assert set(env["_cached_mis_quotes"](["1111", "2222", "3333", "4444", "5555"])) == {"1111", "3333"}

@@ -3,7 +3,7 @@
 只做計算，不連網、不碰資料庫；畫圖在 static/workbench-kline.js。
 指標算法沿用個股頁（stock_profile），兩邊看到的數字才會一致。
 """
-from stock_profile import _kd_series, _ma_series, _macd_series, _ohlc
+from stock_profile import _boll_series, _kd_series, _ma_series, _macd_series, _ohlc, _rsi_series
 
 VIEW_BARS = 125        # 前端最多看 6 個月
 BREAK_VOLUME = 1.5     # 與 selection_logic.radar_state 的「帶量」門檻一致
@@ -113,6 +113,125 @@ def _inst_run(values):
     return days * sign, total
 
 
+def _obv_series(closes, vols):
+    """能量潮：收漲把當天量加進來、收跌就扣掉。"""
+    out, total = [0.0], 0.0
+    for i in range(1, len(closes)):
+        total += vols[i] if closes[i] > closes[i - 1] else -vols[i] if closes[i] < closes[i - 1] else 0
+        out.append(total)
+    return out
+
+
+def _dmi_atr_series(highs, lows, closes, n=14):
+    """Wilder 的 +DI、-DI、ADX，以及 ATR 佔股價的百分比。"""
+    size = len(closes)
+    pdi, mdi, adx, atr = ([None] * size for _ in range(4))
+    if size <= n:
+        return pdi, mdi, adx, atr
+    tr, up, down = [0.0], [0.0], [0.0]
+    for i in range(1, size):
+        tr.append(max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])))
+        a, b = highs[i] - highs[i - 1], lows[i - 1] - lows[i]
+        up.append(a if a > b and a > 0 else 0.0)
+        down.append(b if b > a and b > 0 else 0.0)
+    s_tr, s_up, s_down = sum(tr[1:n + 1]), sum(up[1:n + 1]), sum(down[1:n + 1])
+    dx = []
+    for i in range(n, size):
+        if i > n:
+            s_tr += tr[i] - s_tr / n
+            s_up += up[i] - s_up / n
+            s_down += down[i] - s_down / n
+        pdi[i] = s_up / s_tr * 100 if s_tr else 0.0
+        mdi[i] = s_down / s_tr * 100 if s_tr else 0.0
+        atr[i] = s_tr / n / closes[i] * 100
+        both = pdi[i] + mdi[i]
+        dx.append(abs(pdi[i] - mdi[i]) / both * 100 if both else 0.0)
+        if len(dx) == n:
+            adx[i] = sum(dx) / n
+        elif len(dx) > n:
+            adx[i] = (adx[i - 1] * (n - 1) + dx[-1]) / n
+    return pdi, mdi, adx, atr
+
+
+def _readings(closes, s):
+    """每個指標一句白話。tone: up 偏多／down 偏空／warn 過熱或過冷／flat 中性。"""
+    c, rows = closes[-1], []
+
+    def add(chart, name, value, tone, tag, text):
+        rows.append({"chart": chart, "name": name, "value": value, "tone": tone, "tag": tag, "text": text})
+
+    m5, m20, m60 = s["ma5"][-1], s["ma20"][-1], s["ma60"][-1]
+    if m60 is not None:
+        if m5 > m20 > m60:
+            add("均線", "均線排列", "多頭", "up", "偏多", "5 日線、月線、季線由上往下排好，趨勢往上")
+        elif m5 < m20 < m60:
+            add("均線", "均線排列", "空頭", "down", "偏空", "5 日線、月線、季線由下往上排，趨勢往下")
+        else:
+            add("均線", "均線排列", "交錯", "flat", "中性", "三條均線還沒排出方向，趨勢正在整理或轉換")
+    up, mid, low = (s[k][-1] for k in ("bu", "ma20", "bl"))
+    if up is not None and up > low:
+        if c > up:
+            add("布林", "布林通道", "上軌外", "warn", "過熱", "收盤衝出上軌，短線漲得急，容易先震盪")
+        elif c < low:
+            add("布林", "布林通道", "下軌外", "warn", "過冷", "收盤跌破下軌，短線跌得急，可能先反彈")
+        elif c >= mid:
+            add("布林", "布林通道", "中軌上", "up", "偏多", "收盤在中軌和上軌之間，買方較強")
+        else:
+            add("布林", "布林通道", "中軌下", "down", "偏空", "收盤在中軌以下，賣方較強")
+    dif, dea = s["dif"][-1], s["dea"][-1]
+    if dif is not None and dea is not None:
+        good = dif > dea
+        side = "零軸上方，屬於強勢區" if dif > 0 else "零軸下方，還在弱勢區"
+        add("MACD", "MACD", f"{dif:.2f}", "up" if good else "down", "偏多" if good else "偏空",
+            f"快線在慢線{'上' if good else '下'}方，位置在{side}")
+    k, d = s["k"][-1], s["kd"][-1]
+    if k is not None:
+        if k >= 80:
+            add("KD", "KD", f"{k:.0f}", "warn", "高檔", "K 值超過 80，短線偏熱" + ("，但還沒轉弱" if k > d else "，而且開始轉弱"))
+        elif k <= 20:
+            add("KD", "KD", f"{k:.0f}", "warn", "低檔", "K 值低於 20，短線跌深" + ("，開始轉強" if k > d else "，還沒止穩"))
+        else:
+            add("KD", "KD", f"{k:.0f}", "up" if k > d else "down", "偏多" if k > d else "偏空",
+                f"K 值在 D 值{'上方，短線動能向上' if k > d else '下方，短線動能向下'}")
+    r = s["rsi"][-1]
+    if r is not None:
+        if r >= 70:
+            add("RSI", "RSI", f"{r:.0f}", "warn", "過熱", "超過 70，買氣很旺，也容易拉回")
+        elif r <= 30:
+            add("RSI", "RSI", f"{r:.0f}", "warn", "過冷", "低於 30，賣壓很重，也容易反彈")
+        else:
+            add("RSI", "RSI", f"{r:.0f}", "up" if r >= 50 else "down", "偏多" if r >= 50 else "偏空",
+                f"在 50 {'以上，買方力道較大' if r >= 50 else '以下，賣方力道較大'}")
+    b = s["bias"][-1]
+    if b is not None:
+        if abs(b) > 20:
+            tone, tag = "warn", "過熱" if b > 0 else "過冷"
+            text = "離月線超過 20%，短線" + ("漲過頭" if b > 0 else "跌過頭")
+        elif abs(b) > 8:
+            tone, tag, text = "flat", "偏遠", f"股價在月線{'上' if b > 0 else '下'}方，已經有一段距離"
+        else:
+            tone, tag, text = "flat", "正常", "離月線不遠，沒有明顯過熱或過冷"
+        add("乖離", "乖離率", f"{b:+.1f}%", tone, tag, text)
+    o, om = s["obv"][-1], s["obvma"][-1]
+    if om is not None:
+        good = o > om
+        add("OBV", "OBV 能量潮", "均線上" if good else "均線下", "up" if good else "down", "偏多" if good else "偏空",
+            "在 20 日均線上方，近期量能偏向買方" if good else "在 20 日均線下方，近期量能偏向賣方")
+    p, m, a = s["pdi"][-1], s["mdi"][-1], s["adx"][-1]
+    if a is not None:
+        good = p > m
+        if a < 20:
+            add("DMI", "DMI 趨勢", f"{a:.0f}", "flat", "盤整", "ADX 低於 20，趨勢不明顯")
+        else:
+            add("DMI", "DMI 趨勢", f"{a:.0f}", "up" if good else "down", "偏多" if good else "偏空",
+                f"{'買' if good else '賣'}方力道較大，趨勢" + ("明確" if a >= 25 else "正在形成"))
+    t = s["atr"][-1]
+    if t is not None:
+        add("ATR", "ATR 波動", f"{t:.1f}%", "warn" if t >= 5 else "flat", "波動大" if t >= 5 else "正常",
+            f"平均一天上下震盪約 {_price(round(t * c / 100, 1))} 元")
+    return rows
+
+
 def build_payload(stock, inst_rows, mode):
     """mode: 'radar' 或 'blackhorse'。inst_rows: [(日期, 三大法人合計張數)]，由舊到新。
 
@@ -129,6 +248,13 @@ def build_payload(stock, inst_rows, mode):
     dif, dea, hist = _macd_series(closes)
     vols = [v or 0 for v in vols]
     vma = _ma_series(vols, 20)
+    bu, _mid, bl = _boll_series(closes)
+    obv = _obv_series(closes, vols)
+    pdi, mdi, adx, atr = _dmi_atr_series(highs, lows, closes)
+    extra = {
+        "bu": bu, "bl": bl, "rsi": _rsi_series(closes), "obv": obv, "obvma": _ma_series(obv, 20),
+        "bias": [None if m is None else (c / m - 1) * 100 for c, m in zip(closes, ma20)],
+        "pdi": pdi, "mdi": mdi, "adx": adx, "atr": atr}
     inst_map = {str(d)[:10]: float(v) for d, v in inst_rows or [] if v is not None}
     inst = [inst_map.get(d) for d in dates]
     # 盤中當天還沒有法人資料，連買天數從最新有資料的那天往回數。
@@ -251,6 +377,10 @@ def build_payload(stock, inst_rows, mode):
         "v": [int(v) for v in vols[start:]], "vma": cut(vma, 0),
         "ma5": cut(ma5), "ma20": cut(ma20), "ma60": cut(ma60),
         "k": cut(k9, 1), "kd": cut(d9, 1), "dif": cut(dif, 3), "dea": cut(dea, 3), "hist": cut(hist, 3),
+        **{key: cut(values, 0 if key.startswith("obv") else 2 if key in ("bu", "bl", "atr") else 1)
+           for key, values in extra.items()},
+        "readings": _readings(closes, {"ma5": ma5, "ma20": ma20, "ma60": ma60, "dif": dif, "dea": dea,
+                                       "k": k9, "kd": d9, **extra}),
         "inst": [None if v is None else round(v) for v in inst[start:]],
         "level": {"price": level, "i": level_i - start, "day": _md(dates[level_i])},
         "vol": {"ratio": None if ratio is None else round(ratio, 1),
