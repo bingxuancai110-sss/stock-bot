@@ -286,7 +286,7 @@ def _buyback_text(ev):
     prices = re.match(r"([\d.,]+)\s*[~～]\s*([\d.,]+)", _field(ev.get("detail"), "買回區間價格"))
     bits = [f"最多 {int(shares) // 1000:,} 張"] if shares else []
     if prices:
-        bits.append("價格 %s 到 %s" % tuple(f"{float(p.replace(',', '')):,g}" for p in prices.groups()))
+        bits.append("%s 到 %s 元" % tuple(f"{float(p.replace(',', '')):,g}" for p in prices.groups()))
     return "要買回庫藏股", "，".join(bits) or _short(subject)
 
 
