@@ -30103,7 +30103,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-24">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-25">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
 <script defer src="/static/onboarding-tour.js?v=tour-12"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -35789,7 +35789,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261222-2" defer></script>
 <script src="/static/positions-hero.js?v=3" defer></script>
-<script src="/static/positions-intraday.js?v=3" defer></script>
+<script src="/static/positions-intraday.js?v=4" defer></script>
 </div>"""
     body += '''<script>
 (function(){
