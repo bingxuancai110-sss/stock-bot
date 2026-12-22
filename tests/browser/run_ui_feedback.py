@@ -27,7 +27,6 @@ with sync_playwright() as p:
    if state['us_failures']:
     state['us_failures']-=1;r.fulfill(status=503,json=dict(ok=False,error='資料暫時無法讀取'));return
    r.fulfill(json=populated_payload(REPO) if state['us_populated'] else dict(snapshot=None,tw_research={},history=[],supply_chain=[],industry_guides={},tw_companies=[],risk_profiles=[],stop_profiles=[],signal_explanations={},signal_trends={}));return
-  if u.path=='/web/market/drawings':r.fulfill(json=dict(ok=True,id='fixture-drawing-'+str(state.get('drawing_count',0)+1),drawings=[]));state['drawing_count']=state.get('drawing_count',0)+1;return
   if u.path=='/web/api/positions/history':r.fulfill(json=dict(ok=True,events=[dict(date='2026-10-30',code='2330',name='台積電',type='sell',label='賣出',shares=10,price=1500,amount=15000,realized_pl=1200)]));return
   if u.path=='/web/api/pick-factors':
    if state.get('factor_hold'):state['held_factor']=r;return
@@ -51,7 +50,7 @@ with sync_playwright() as p:
    msg='請填入正確的代號、股數與成本價。' if state['post']=='invalid' else '已新增測試持股。'
    html=html.replace('<article class="position-card"','<div class="msg">'+msg+'</div><article class="position-card"',1)
    r.fulfill(body=html,content_type='text/html');return
-  mapping={'/web/positions':'positions','/web/leaderboard':'rank','/web/settings':'settings','/web/more':'more','/shell':'loading','/web/portfolio':'home','/web/workbench':'workbench','/web/us-rotation':'us_rotation','/web/market':'market'}
+  mapping={'/web/positions':'positions','/web/leaderboard':'rank','/web/settings':'settings','/web/more':'more','/shell':'loading','/web/portfolio':'home','/web/workbench':'workbench','/web/us-rotation':'us_rotation'}
   name=mapping.get(u.path,'settings');name='positions' if u.path=='/shell' and query.get('fragment') else name;suffix='-fragment' if query.get('fragment') else ''
   if query.get('fragment') and state['delay_nav']:state['held']=r;return
   if query.get('fragment') and state['fail_nav']:r.fulfill(status=503,body='測試失敗');return
@@ -385,21 +384,6 @@ with sync_playwright() as p:
  check('rotation selection and chart inspection never refetch the snapshot',sum(path=='/web/api/us-rotation' for method,path,q in requests)==api_count)
  for width in [360,390,430]:
   page.set_viewport_size({'width':width,'height':900});check('populated rotation stays within phone viewport '+str(width),page.evaluate('document.documentElement.scrollWidth<=innerWidth+1&&innerWidth<=visualViewport.width+1'))
- ready('/web/market');page.wait_for_function('Number(document.querySelector("#market-kline")?.dataset.visibleCount)>0')
- check('market retains source and date while removing repeated drag instructions',page.locator('.market-under-chart>span').first.is_hidden() and page.locator('.market-under-chart>span').last.is_visible() and page.locator('#market-ohlc').is_visible())
- check('market K-line draws actual renderer candles and MACD',page.locator('#market-kline .market-candle').count()>0 and page.locator('#market-kline .market-macd').count()==1)
- check('market offers real fullscreen and drawing controls',page.locator('#market-fullscreen-open').is_visible() and page.locator('[data-draw-mode=horizontal]').is_visible() and page.locator('[data-draw-mode=trendline]').is_visible())
- visible_before=int(page.locator('#market-kline').get_attribute('data-visible-count'));page.locator('[data-chart-zoom=in]').click();page.wait_for_function('(n)=>Number(document.querySelector("#market-kline")?.dataset.visibleCount)<n',arg=visible_before)
- check('market zoom updates the visible candle window',int(page.locator('#market-kline').get_attribute('data-visible-count'))<visible_before)
- page.locator('#market-fullscreen-open').click();page.wait_for_function('document.querySelector(".market-chart-card")?.classList.contains("is-fullscreen")')
- check('fullscreen expands the chart and keeps drawing tools available',page.locator('.market-chart-card.is-fullscreen').is_visible() and page.locator('[data-draw-mode=horizontal]').is_visible())
- page.locator('[data-draw-mode=horizontal]').click();box=page.locator('#market-kline').bounding_box();page.mouse.click(box['x']+box['width']*.55,box['y']+box['height']*.3)
- page.wait_for_function('document.querySelector("#market-drawing-status")?.textContent==="標線已同步保存"')
- check('fullscreen horizontal drawing persists through the drawings API',page.locator('#market-user-drawings line[data-id]').count()==1 and state.get('drawing_count')==1)
- page.locator('[data-draw-mode=trendline]').click();box=page.locator('#market-kline').bounding_box();page.mouse.move(box['x']+box['width']*.35,box['y']+box['height']*.28);page.mouse.down();page.mouse.move(box['x']+box['width']*.48,box['y']+box['height']*.42,steps=6);page.mouse.up()
- page.wait_for_function('document.querySelector("#market-drawing-status")?.textContent==="標線已同步保存"&&document.querySelectorAll("#market-user-drawings line[data-id]").length===2')
- check('fullscreen trendline drag saves a two-point drawing',state.get('drawing_count')==2)
- page.locator('#market-fullscreen-close').click();check('market exits fullscreen without a route reload',not page.locator('.market-chart-card').evaluate('(e)=>e.classList.contains("is-fullscreen")'))
  ready('/web/workbench')
  check('closed screener drawer does not expand the phone layout viewport',page.evaluate('({width})=>innerWidth<=width+1&&document.documentElement.scrollWidth<=width+1',dict(width=page.viewport_size['width'])))
  check('screener bottom navigation stays in the visible phone viewport',page.locator('.app-bottom-nav').evaluate('(e)=>{const r=e.getBoundingClientRect();return r.right<=document.documentElement.clientWidth+1&&r.bottom<=visualViewport.height+1}'))

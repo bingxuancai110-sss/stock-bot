@@ -19421,8 +19421,9 @@ def web_admin_revenue_debug(uid):
         return _workbench_json_response(out, 500)
 
 
-def _compute_stock_watchlist_scores(codes, allow_network_revenue_repair=True):
+def _compute_stock_watchlist_scores(codes, allow_network_revenue_repair=True, prices=None):
     """
+    prices：已經有人在抓同一批報價時，傳入取得 {代號: 報價} 的函式，就不再抓一次。
     計算個股自選評分；LINE、持股頁、選股台共用「網頁五大因子模型」。
     這裡只統一模型，不調整五大因子的權重／門檻，待成效資料累積後再評估。
     """
@@ -19444,7 +19445,7 @@ def _compute_stock_watchlist_scores(codes, allow_network_revenue_repair=True):
     momentum_stats = get_industry_momentum(revenue_data, industry_map)
     streaks = get_consecutive_days_batch(codes)
     cum_map = get_cumulative_net_buy_for_codes(codes, days=10)
-    price_map = get_realtime_stocks_bulk(codes)
+    price_map = prices() if prices else get_realtime_stocks_bulk(codes)
 
     correction = (_load_shared_data_snapshot("revenue_repair_v2_status", max_age_seconds=7*86400) or {}).get("payload") or {}
     corrected_codes = set(correction.get("corrected_codes") or [])
@@ -19529,7 +19530,7 @@ def _compute_stock_watchlist_scores(codes, allow_network_revenue_repair=True):
     return result
 
 
-def compute_watchlist_scores(codes, allow_network_revenue_repair=True):
+def compute_watchlist_scores(codes, allow_network_revenue_repair=True, prices=None):
     """自選股評分總入口：個股與 ETF 分流，避免用錯商品模型。"""
     normalized = list(dict.fromkeys(
         str(code).strip().upper() for code in (codes or []) if str(code).strip()))
@@ -19540,9 +19541,9 @@ def compute_watchlist_scores(codes, allow_network_revenue_repair=True):
     result = {}
     if stock_codes:
         result.update(_compute_stock_watchlist_scores(
-            stock_codes, allow_network_revenue_repair=allow_network_revenue_repair))
+            stock_codes, allow_network_revenue_repair=allow_network_revenue_repair, prices=prices))
     if etf_codes:
-        result.update(_compute_etf_watchlist_scores(etf_codes))
+        result.update(_compute_etf_watchlist_scores(etf_codes, prices=prices))
     return result
 
 
@@ -28532,7 +28533,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <link rel="manifest" href="/web/manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=2">
 {IOS_SPLASH_LINKS}
-<script src="/static/haptics.js?v=13" defer></script>
+<script src="/static/haptics.js?v=14" defer></script>
 <title>{title}｜台股 BOT</title>
 <style>@layer sbstyle;</style>
 <style>{BASE_CSS}</style>
@@ -30451,13 +30452,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     '/web/portfolio':'portfolio','/web/positions':'positions','/web/workbench':'screener','/web/active-etf':'active_etf',
     '/web/leaderboard':'leaderboard','/web/trades':'trades','/web/compare':'compare',
     '/web/settings':'settings','/web/more':'more','/web/chips':'screener','/web/etf':'more','/web/watchlist':'watchlist',
-    '/web/market':'market','/web/industry-map':'industry_map','/web/hot-rank':'hot_rank','/web/stocks':'stocks','/web/stock-analysis':'stocks','/web/us-rotation':'more','/web/notifications':'notifications'
+    '/web/industry-map':'industry_map','/web/hot-rank':'hot_rank','/web/stocks':'stocks','/web/stock-analysis':'stocks','/web/us-rotation':'more','/web/notifications':'notifications'
   }};
   var appTitles = {{
     '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股','/web/active-etf':'主動式 ETF',
     '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/compare':'個股比較',
     '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人','/web/etf':'ETF 專區','/web/watchlist':'名單儀表板',
-    '/web/market':'看盤','/web/industry-map':'產業地圖','/web/hot-rank':'熱門排行','/web/stocks':'個股概況','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
+    '/web/industry-map':'產業地圖','/web/hot-rank':'熱門排行','/web/stocks':'個股概況','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
   }};
   // 賣出後走勢：定義在殼層而不是片段裡。
   // 片段內的腳本標籤在這個環境不會執行（實測過三版都沒用）。
@@ -35476,7 +35477,7 @@ def web_positions(uid):
       <div class="p4-actions"><button type="button" class="p3-buy" data-p2-buy="{code_attr}">買進</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/stock-analysis?code={code_attr}" data-app-nav="1">個股概況</a><button type="button" data-p4-more aria-expanded="false">明細</button></div>
       <div class="p4-more" hidden>
         <p class="p3-stamp">市值 <b data-position-value data-home-sensitive>{value:,.0f}</b>・占持股 <b data-position-weight data-home-sensitive>{weight:.1f}%</b><br><span class="position-quote-stamp" data-position-stamp="1">{quote_stamp_safe}</span></p>
-        <div class="p3-links"><button type="button" data-p3-open="trend">損益走勢</button><button type="button" data-p3-open="chipdist">套牢籌碼</button><button type="button" data-p3-open="lots">{lot_count} 筆買進</button><a href="/web/market?code={code_attr}">即時行情</a></div>
+        <div class="p3-links"><button type="button" data-p3-open="trend">損益走勢</button><button type="button" data-p3-open="chipdist">套牢籌碼</button><button type="button" data-p3-open="lots">{lot_count} 筆買進</button></div>
       </div>
       <details class="disclosure trend" data-code="{code_attr}" ontoggle="window.loadPositionTrend(this)">
         <summary>損益走勢</summary>
@@ -35509,7 +35510,7 @@ def web_positions(uid):
             code_attr = html.escape(str(p['code']), quote=True)
             lot_count = len(p.get("lots") or []) or 1
             actions = f"""<div class="position-card-actions">
-      <div class="p4-actions"><button type="button" class="p3-buy" data-p2-buy="{code_attr}">買進</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/market?code={code_attr}">即時行情</a><button type="button" data-p3-open="lots">{lot_count} 筆買進</button></div>
+      <div class="p4-actions"><button type="button" class="p3-buy" data-p2-buy="{code_attr}">買進</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/stock-analysis?code={code_attr}" data-app-nav="1">個股概況</a><button type="button" data-p3-open="lots">{lot_count} 筆買進</button></div>
       {lots_html(p, p['code'], None)}
       <p class="p3-stamp"><span class="flat position-quote-stamp" data-position-stamp="1">暫無可驗證行情</span></p>
     </div>"""
@@ -37641,7 +37642,7 @@ def _etf_component_point(breakdown, labels):
     return int(round(sum(values)))
 
 
-def _compute_etf_watchlist_scores(codes):
+def _compute_etf_watchlist_scores(codes, prices=None):
     """ETF 自選健檢：只使用 ETF 商品排名模型，不套用個股法人／營收／PE。"""
     codes = list(dict.fromkeys(str(code).strip().upper() for code in (codes or [])
                                if str(code).strip()))
@@ -37649,7 +37650,7 @@ def _compute_etf_watchlist_scores(codes):
         return {}
     rank_map, rank_source = _etf_watchlist_rank_rows(codes)
     try:
-        price_map = get_realtime_stocks_bulk(
+        price_map = prices() if prices else get_realtime_stocks_bulk(
             codes, workers=min(12, max(1, len(codes))), rng="3mo", market_suffix=".TW")
     except Exception as exc:
         print(f"⚠️ 取得自選 ETF 行情失敗: {exc}")
@@ -42923,7 +42924,7 @@ def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, s
         pct = it["pct"]
         tone = "rise" if pct and pct > 0 else "fall" if pct else ""
         pct_text = f"{pct:+.2f}%" if pct is not None else "—"
-        quotes += (f'<a data-app-nav="1" class="pair-quote" href="/web/market?code={it["code"]}" style="--series:var(--line{it["slot"]})">'
+        quotes += (f'<a data-app-nav="1" class="pair-quote" href="/web/stock-analysis?code={it["code"]}" style="--series:var(--line{it["slot"]})">'
                    f'<span><i></i>{esc(it["name"])} <small>{it["code"]}</small></span>'
                    f'<b>{it["close"]:,.2f}</b><strong class="{tone}">{pct_text}</strong></a>')
     return page(warning + f'<div class="pair-quotes">{quotes}</div>' + comparison_groups(items, price_map) + f"""
@@ -43382,737 +43383,18 @@ def _render_report_lines_html(text, title=None):
 @app.route("/web/market", methods=["GET", "POST"])
 @web_login_required
 def web_market(uid):
-    """手機優先個股看盤頁：沿用現有 Yahoo 日線快取，不另建行情來源。"""
-    raw_query = str(request.values.get("q") or request.args.get("code") or "").strip()
-    code_match = re.search(r"(?<!\d)(\d{4,6}[A-Za-z]?)(?!\d)", raw_query)
-    code = normalize_code(code_match.group(1)) if code_match else ""
-    if not code and raw_query:
-        folded = raw_query.casefold()
-        code = next((str(k) for k, v in STOCK_NAME_MAP.items()
-                     if folded == str(v).casefold() or folded in str(v).casefold()), "")
-    period = str(request.args.get("period") or "day").lower()
-    if period not in ("day", "week", "year"):
-        period = "day"
-
-    tracked = []
-    try:
-        tracked += [(str(p.get("code") or "").strip(), "持股")
-                    for p in merge_positions(get_positions(uid))]
-        tracked += [(str(c or "").strip(), "自選") for c in (get_user_watchlist(uid) or [])]
-    except Exception as exc:
-        print("⚠️ 看盤頁讀取個人名單失敗：%s" % type(exc).__name__, flush=True)
-    seen = set()
-    tracked = [(c, kind) for c, kind in tracked
-               if c and not (c in seen or seen.add(c))][:16]
-    quick_links = "".join(
-        f'<a class="market-chip" href="/web/market?code={quote(c)}" data-app-nav="1"><b>{html.escape(short_company_name(stock_display_name(c)))}</b><small>{html.escape(c)}・{kind}</small></a>'
-        for c, kind in tracked)
-    search = f'''<form class="market-search" method="get" action="/web/market">
-      <span aria-hidden="true">⌕</span><input name="q" value="{html.escape(raw_query, quote=True)}" placeholder="輸入股票代號或名稱，例如 2330" autocomplete="off" aria-label="搜尋股票"><button type="submit">查看</button>
-    </form>'''
-    period_tabs = "".join(
-        f'<button type="button" class="{"active" if period == key else ""}" data-market-period="{key}" aria-pressed="{"true" if period == key else "false"}">{label}</button>'
-        for key, label in (("day", "日線"), ("week", "週線"), ("year", "年線")))
-    if not code:
-        market_add_action = "/web/market/watchlist"
-        board_quotes = {}
-        if tracked:
-            try:
-                board_quotes = get_realtime_stocks_bulk([c for c, _ in tracked], workers=8,
-                                                        rng="5d", force_refresh=False,
-                                                        skip_mis=True, request_timeout=5)
-            except Exception as exc:
-                print("⚠️ 看盤報價板載入失敗：%s" % type(exc).__name__, flush=True)
-        tile_html = []
-        for c, kind in tracked:
-            q = board_quotes.get(c) or {}
-            try:
-                tile_price = f'{float(q.get("close")):,.2f}' if q.get("close") is not None else "—"
-                tile_pct_value = float(q.get("pct")) if q.get("pct") is not None else None
-                tile_pct = f'{tile_pct_value:+.2f}%' if tile_pct_value is not None else "行情暫缺"
-                tile_cls = "up" if (tile_pct_value or 0) > 0 else "down" if (tile_pct_value or 0) < 0 else "flat"
-            except (TypeError, ValueError, OverflowError):
-                tile_price, tile_pct, tile_cls = "—", "行情暫缺", "flat"
-            tile_html.append(
-                f'<a class="market-quote-tile" href="/web/market?code={quote(c)}" data-app-nav="1">'
-                f'<span class="tile-name">{html.escape(short_company_name(stock_display_name(c)))}</span>'
-                f'<span class="tile-code">{html.escape(c)}　{kind}</span>'
-                f'<strong>{tile_price}</strong><span class="tile-change {tile_cls}">{tile_pct}</span></a>')
-        chips = "".join(tile_html) or '<div class="market-empty">還沒有持股或自選股。輸入股票代號即可開始看盤。</div>'
-        search_feedback = (f'<div class="market-empty">找不到「{html.escape(raw_query)}」對應的股票，請輸入正確代號或完整名稱。</div>'
-                           if raw_query else "")
-        body = f'''<style>
-        .market-page{{max-width:920px;margin:0 auto;color:#1D3447}}
-        .market-welcome{{padding:17px 2px 13px}}.market-eyebrow{{color:#53738B;font-size:10px;font-weight:900;letter-spacing:.16em}}
-        .market-welcome h2{{margin:5px 0 4px;font-size:25px;color:#172D40}}.market-welcome p{{margin:0;color:#718394;font-size:12px;line-height:1.6}}
-        .market-search{{display:flex;align-items:center;gap:9px;margin:10px 0 18px;padding:7px 8px 7px 13px;border:1px solid #D8E2EA;border-radius:15px;background:#fff;box-shadow:0 5px 18px rgba(30,57,78,.05)}}
-        .market-search>span{{font-size:24px;color:#638199}}.market-search input{{flex:1;min-width:0;border:0!important;box-shadow:none!important;background:transparent!important;font-size:14px}}.market-search button{{border:0;border-radius:10px!important;padding:8px 14px;background:#245D80;color:white;font-weight:850}}
-        .market-board-head{{display:flex;justify-content:space-between;align-items:center;margin:16px 0 9px}}.market-board-head b{{font-size:15px}}.market-board-head small{{color:#8493A0;font-size:10px}}
-        .market-chip-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}.market-quote-tile{{position:relative;display:flex;min-height:108px;flex-direction:column;justify-content:center;gap:3px;padding:11px 12px;border:1px solid #DCE5EA;border-radius:13px;background:#fff;color:#233D51;text-decoration:none;box-shadow:0 3px 12px rgba(30,57,78,.045);transition:transform .15s,box-shadow .15s}}.market-quote-tile:active{{transform:scale(.98)}}.tile-name{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:850}}.tile-code{{color:#82919D;font-size:9px}}.market-quote-tile strong{{margin-top:5px;font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:-.03em}}.tile-change{{font-size:11px;font-weight:800;font-variant-numeric:tabular-nums}}.tile-change.up{{color:#D74642}}.tile-change.down{{color:#16856B}}.tile-change.flat{{color:#788894}}.market-empty{{padding:16px;border-radius:12px;background:#F5F8FA;color:#728392;font-size:12px;line-height:1.6}}
-        .market-theme-toggle{{border:1px solid #DCE5EA;border-radius:999px;background:#fff;color:#425E72;padding:7px 11px;font-size:11px;font-weight:800}}.market-add-form{{display:flex;gap:7px;margin:12px 0 5px}}.market-add-form input{{flex:1;min-width:0;border:1px solid #DCE5EA!important;border-radius:11px!important;background:#fff!important;padding:9px 11px;font-size:12px}}.market-add-form button{{border:0;border-radius:11px;background:#245D80;color:#fff;font-size:11px;font-weight:850;padding:0 14px}}.market-page.market-dark{{color:#E6EEF4}}.market-page.market-dark .market-welcome h2{{color:#F1F5F8}}.market-page.market-dark .market-welcome p,.market-page.market-dark .market-board-head small{{color:#AAB8C3}}.market-page.market-dark .market-search,.market-page.market-dark .market-quote-tile{{background:#19242D;border-color:#31414C;color:#E6EEF4}}.market-page.market-dark .market-theme-toggle{{background:#19242D;border-color:#31414C;color:#E6EEF4}}.market-page.market-dark .tile-code{{color:#AAB8C3}}.market-page.market-dark .market-empty{{background:#202E38;color:#B9C5CE}}.market-page.market-dark .market-add-form input{{background:#19242D!important;border-color:#31414C!important;color:#E6EEF4}}
-        @media(max-width:430px){{.market-welcome h2{{font-size:23px}}.market-chip-grid{{gap:7px}}.market-quote-tile{{min-height:101px;padding:10px}}.market-quote-tile strong{{font-size:20px}}}}
-        </style><main class="market-page" id="market-page"><header class="market-welcome"><span class="market-eyebrow">TAIWAN STOCK BOT / MARKET</span><div style="display:flex;align-items:center;justify-content:space-between"><h2>看盤</h2><button class="market-theme-toggle" id="market-theme-toggle" type="button">深色模式</button></div><p>輸入代號查走勢，或從持股、自選股快速開啟。</p></header>{search}{search_feedback}<div class="market-board-head"><b>我的報價</b><small>持股優先・點擊查看 K 線</small></div><div class="market-chip-grid">{chips}</div><form class="market-add-form" method="post" action="{html.escape(market_add_action, quote=True)}">{csrf_hidden_input()}<input name="code" inputmode="numeric" pattern="[0-9A-Za-z]{4,6}" maxlength="6" placeholder="加入自選代號" aria-label="加入自選代號"><button type="submit">＋ 加入自選</button></form><script>(function(){{var p=document.getElementById('market-page'),b=document.getElementById('market-theme-toggle'),key='stockbot_market_theme';function set(v){{p.classList.toggle('market-dark',v==='dark');b.textContent=v==='dark'?'淺色模式':'深色模式';try{{localStorage.setItem(key,v)}}catch(e){{}}}}try{{set(localStorage.getItem(key)||'light')}}catch(e){{set('light')}}b.addEventListener('click',function(){{set(p.classList.contains('market-dark')?'light':'dark')}})}})();</script></main>'''
-        return respond_page("看盤", body, "market")
-
-    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code):
-        return respond_page("看盤", '<div class="market-empty">請輸入有效的股票代號，例如 2330。</div>' + search, "market")
-    try:
-        stock = get_realtime_stock(code, rng="5y") or {}
-    except Exception as exc:
-        print("⚠️ 看盤頁載入行情失敗 %s：%s" % (code, type(exc).__name__), flush=True)
-        stock = {}
-    name = short_company_name(stock_display_name(code, None, (stock or {}).get("name")))
-    bars = []
-    if stock:
-        dates = stock.get("close_dates") or []
-        opens = stock.get("opens") or []
-        highs = stock.get("highs") or []
-        lows = stock.get("lows") or []
-        closes = stock.get("closes") or []
-        volumes = stock.get("volumes") or []
-        n = min(len(dates), len(closes))
-        for i in range(n):
-            try:
-                d = dates[i]
-                d = d if hasattr(d, "isoformat") else datetime.strptime(str(d)[:10], "%Y-%m-%d").date()
-                c = float(closes[i]); o = float(opens[i] if i < len(opens) and opens[i] is not None else c)
-                h = float(highs[i] if i < len(highs) and highs[i] is not None else max(o, c))
-                l = float(lows[i] if i < len(lows) and lows[i] is not None else min(o, c))
-                v = float(volumes[i] if i < len(volumes) and volumes[i] is not None else 0)
-                if all(math.isfinite(x) for x in (o, h, l, c, v)) and min(o, h, l, c) > 0:
-                    bars.append({"date": d.isoformat(), "open": o, "high": h, "low": l,
-                                 "close": c, "volume": max(0, v)})
-            except (TypeError, ValueError, OverflowError):
-                continue
-
-    all_daily_bars = list(bars)
-    if all_daily_bars:
-        weekly_groups, yearly_groups = {}, {}
-        for bar in all_daily_bars:
-            bar_day = datetime.strptime(bar["date"], "%Y-%m-%d").date()
-            iso = bar_day.isocalendar()
-            weekly_groups.setdefault((iso.year, iso.week), []).append(bar)
-            yearly_groups.setdefault(bar_day.year, []).append(bar)
-        def _aggregate_market_bars(groups):
-            packed = []
-            for values in groups.values():
-                packed.append({"date": values[-1]["date"], "open": values[0]["open"],
-                               "high": max(x["high"] for x in values),
-                               "low": min(x["low"] for x in values),
-                               "close": values[-1]["close"],
-                               "volume": sum(x["volume"] for x in values)})
-            return packed
-        market_series = {
-            "day": all_daily_bars,
-            "week": _aggregate_market_bars(weekly_groups),
-            "year": _aggregate_market_bars(yearly_groups),
-        }
-        bars = market_series[period]
-
-    saved_drawings = []
-    try:
-        _draw_conn = get_db_connection()
-        try:
-            _draw_cur = _draw_conn.cursor()
-            _draw_cur.execute("SELECT id,kind,points FROM market_chart_drawings WHERE user_id=%s AND code=%s ORDER BY id",
-                              (str(uid), code))
-            saved_drawings = [{"id": r[0], "kind": r[1], "points": r[2]} for r in _draw_cur.fetchall()]
-            _draw_cur.close()
-        finally:
-            release_db_connection(_draw_conn)
-    except Exception as exc:
-        print("⚠️ 看盤圖表標線載入失敗：%s" % type(exc).__name__, flush=True)
-
-    chart_svg = '<div class="market-chart-empty">目前沒有足夠的有效日線資料可繪製圖表。</div>'
-    chart_script = ""
-    market_period_script = ""
-    auto_level_note = "目前沒有可用的支撐／壓力參考線。"
-    latest_text = "行情暫缺"
-    latest_change = (stock or {}).get("pct")
-    if bars:
-        count = len(bars)
-        W, H, left, right, top, price_bottom, volume_top, volume_bottom = 1000, 500, 72, 20, 24, 330, 362, 454
-        plot_w = W - left - right
-        visible_daily_bars = min(60, count) if period == "day" else count
-        chart_initial_x = max(0, round(W - right - plot_w * visible_daily_bars / count, 3)) if period == "day" else 0
-        chart_initial_w = round(W - chart_initial_x, 3)
-        scale_bars = bars[-visible_daily_bars:] if period == "day" else bars
-        vals = [b["high"] for b in scale_bars] + [b["low"] for b in scale_bars]
-        lo, hi = min(vals), max(vals)
-        pad = max((hi - lo) * .06, hi * .003, .02)
-        lo, hi = lo - pad, hi + pad
-        def _my(v): return top + (hi - v) / (hi - lo) * (price_bottom - top)
-        xs = [left + (i + .5) * plot_w / count for i in range(count)]
-        candle_w = max(1.5, min(8.0, plot_w / count * .56))
-        volume_max = max([b["volume"] for b in bars] + [1])
-        y_grid = []
-        for j in range(5):
-            val = hi - j * (hi - lo) / 4
-            yy = _my(val)
-            y_grid.append(f'<line x1="{left}" y1="{yy:.1f}" x2="{W-right}" y2="{yy:.1f}"/><text class="market-price-label" x="{left-9}" y="{yy+4:.1f}" text-anchor="end">{val:,.0f}</text>')
-        pivot_highs, pivot_lows = [], []
-        for i in range(2, len(scale_bars) - 2):
-            if scale_bars[i]["high"] >= max(b["high"] for b in scale_bars[i-2:i+3]):
-                pivot_highs.append(scale_bars[i]["high"])
-            if scale_bars[i]["low"] <= min(b["low"] for b in scale_bars[i-2:i+3]):
-                pivot_lows.append(scale_bars[i]["low"])
-        current_close = bars[-1]["close"]
-        support_levels = sorted(set(round(v, 2) for v in pivot_lows if v < current_close))
-        resistance_levels = sorted(set(round(v, 2) for v in pivot_highs if v > current_close))
-        auto_levels = []
-        if support_levels:
-            auto_levels.append((support_levels[-1], "支撐參考", "#16856B"))
-        if resistance_levels:
-            auto_levels.append((resistance_levels[0], "壓力參考", "#D74642"))
-        auto_level_note = ("虛線為近期波段支撐／壓力參考，不代表預測。" if auto_levels
-                           else "所選區間沒有明顯支撐／壓力參考。")
-        auto_svg = "".join(
-            f'<g class="market-auto-level"><line x1="{left}" y1="{_my(level):.2f}" x2="{W-right}" y2="{_my(level):.2f}" stroke="{color}" stroke-width="1.5" stroke-dasharray="7 5"/><text class="market-level-price" x="{W-right-5}" y="{_my(level)-4:.2f}" text-anchor="end" fill="{color}" stroke="#fff" stroke-width="8" stroke-linejoin="round" paint-order="stroke fill" font-weight="800">{level:.2f}</text></g>'
-            for level, label, color in auto_levels)
-        candles, volume_bars = [], []
-        for i, bar in enumerate(bars):
-            x = xs[i]; yo = _my(bar["open"]); yc = _my(bar["close"]); yh = _my(bar["high"]); yl = _my(bar["low"])
-            color = "#D74642" if bar["close"] >= bar["open"] else "#16856B"
-            body_y = min(yo, yc); body_h = max(1.5, abs(yc-yo))
-            candles.append(f'<g class="market-candle {"up" if bar["close"]>=bar["open"] else "down"}"><line x1="{x:.2f}" y1="{yh:.2f}" x2="{x:.2f}" y2="{yl:.2f}" stroke="{color}"/><rect x="{x-candle_w/2:.2f}" y="{body_y:.2f}" width="{candle_w:.2f}" height="{body_h:.2f}" fill="{color}" data-i="{i}"/></g>')
-            vh = min(volume_bottom-volume_top, bar["volume"]/volume_max*(volume_bottom-volume_top))
-            volume_bars.append(f'<rect x="{x-candle_w/2:.2f}" y="{volume_bottom-vh:.2f}" width="{candle_w:.2f}" height="{max(1,vh):.2f}" fill="{color}" opacity=".48"/>')
-        ma_svg = []
-        for window, color in ((5, "#D49B2D"), (20, "#397FB3"), (60, "#9A65B1")):
-            points = []
-            for i in range(window-1, count):
-                avg = sum(b["close"] for b in bars[i-window+1:i+1]) / window
-                points.append(f'{xs[i]:.2f},{_my(avg):.2f}')
-            ma_svg.append(f'<polyline class="market-ma" data-ma="{window}" points="{" ".join(points)}" fill="none" stroke="{color}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>')
-        date_start = max(0, count - 60) if period == "day" else 0
-        date_span = count - date_start
-        date_label_count = max(1, min(5, date_span))
-        date_indices = sorted(set(date_start + round(i*(date_span-1)/max(1,date_label_count-1)) for i in range(date_label_count)))
-        x_labels = "".join(f'<text class="x-label" x="{xs[i]:.1f}" y="{H-19}" text-anchor="middle">{bars[i]["date"][5:].replace("-","/")}</text>' for i in date_indices)
-        svg_candles = "".join(candles)
-        svg_volumes = "".join(volume_bars)
-        chart_svg = f'''<div class="market-svg-wrap"><svg id="market-kline" viewBox="{chart_initial_x} 0 {chart_initial_w} {H}" role="slider" tabindex="0" aria-label="{html.escape(name)}日K線圖，可在圖上拖動查看每日 OHLC 與成交量" preserveAspectRatio="none">
-          <g class="market-grid">{"".join(y_grid)}<line x1="{left}" y1="{volume_top-8}" x2="{W-right}" y2="{volume_top-8}"/><text class="market-volume-label" x="{left}" y="{volume_top+11}">成交量</text></g>
-          <g class="market-volumes">{svg_volumes}</g><g class="market-candles">{svg_candles}</g>{"".join(ma_svg)}{auto_svg}
-          <rect class="market-hit-zone" x="{left}" y="{top}" width="{plot_w}" height="{volume_bottom-top}" fill="transparent"/><g id="market-user-drawings"></g>
-          <line class="market-crosshair" x1="{xs[-1]:.2f}" x2="{xs[-1]:.2f}" y1="{top}" y2="{volume_bottom}"/><circle class="market-focus-dot" cx="{xs[-1]:.2f}" cy="{_my(bars[-1]["close"]):.2f}" r="4"/>{x_labels}
-        </svg></div>'''
-        chart_data = [{**b, "x": round(xs[i], 3), "y": round(_my(b["close"]), 3)} for i,b in enumerate(bars)]
-        import json as _market_json
-        # Render the visible range at a fixed screen scale; keep historical bars for pan/zoom.
-        _draw_url = '/web/market/drawings?code=' + quote(code)
-        if request.args.get('t'):
-            _draw_url += '&t=' + quote(str(request.args.get('t')), safe='')
-        _chart_config = {"bars": bars, "drawings": saved_drawings, "url": _draw_url,
-                         "csrf": current_web_csrf_token(), "period": period, "code": code, "name": name}
-        chart_script = '<script data-market-chart-controller>(function(config){' + r'''
-(function () {
-  var svg = document.getElementById('market-kline');
-  if (!svg) return;
-  var card = svg.closest('.market-chart-card'), bars = config.bars, drawings = config.drawings;
-  var page = document.getElementById('market-page');
-  drawings = page._marketDrawings || drawings; page._marketDrawings = drawings;
-  var status = card.querySelector('#market-drawing-status'), readout = card.querySelector('#market-ohlc');
-  var ns = 'http://www.w3.org/2000/svg', mode = 'move', selected = null, idx = bars.length - 1;
-  var span = config.period === 'day' ? Math.min(60, bars.length) : bars.length, start = bars.length - span;
-  var initialSpan = span, lo, hi, width = 1000, height = 500, left = 62, right = 12, top = 16;
-   var bottom, volumeTop, volumeBottom, macdTop, macdBottom, plotWidth, frame = null, gesture = null, pointers = new Map();
-  var ma = {5: true, 20: true, 60: false}, averages = {};
-  var barTimes = bars.map(function (b) { return Date.parse(b.date); });
-  [5, 20, 60].forEach(function (n) {
-    var sum = 0;
-    averages[n] = bars.map(function (b, i) {
-      sum += b.close;
-      if (i >= n) sum -= bars[i - n].close;
-      return i >= n - 1 ? sum / n : null;
-    });
-  });
-  function ema(values, period) {
-    var out = values.map(function () { return null; });
-    if (values.length < period) return out;
-    var value = values.slice(0, period).reduce(function (a, b) { return a + b; }, 0) / period;
-    out[period - 1] = value;
-    var alpha = 2 / (period + 1);
-    for (var i = period; i < values.length; i++) { value = values[i] * alpha + value * (1 - alpha); out[i] = value; }
-    return out;
-  }
-  var fastEma = ema(bars.map(function (b) { return b.close; }), 12);
-  var slowEma = ema(bars.map(function (b) { return b.close; }), 26);
-  var dif = bars.map(function (b, i) { return fastEma[i] === null || slowEma[i] === null ? null : fastEma[i] - slowEma[i]; });
-  var firstDif = dif.findIndex(function (v) { return v !== null; });
-  var deaValues = ema(dif.filter(function (v) { return v !== null; }), 9), dea = bars.map(function () { return null; });
-  deaValues.forEach(function (v, i) { if (v !== null && firstDif + i < dea.length) dea[firstDif + i] = v; });
-  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
-  function el(tag, attrs, parent, text) {
-    var node = document.createElementNS(ns, tag);
-    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
-    if (text !== undefined) node.textContent = text;
-    (parent || svg).appendChild(node); return node;
-  }
-  function x(i) { return left + (i - start + .5) * plotWidth / span; }
-  function y(price) { return top + (hi - price) / (hi - lo) * (bottom - top); }
-  function local(e) { var r = svg.getBoundingClientRect(); return {x: (e.clientX - r.left) * width / r.width, y: (e.clientY - r.top) * height / r.height}; }
-  function pinchRatio(points) {
-    var center = local({clientX:(points[0].clientX+points[1].clientX)/2,clientY:points[0].clientY});
-    return clamp((center.x-left)/plotWidth,0,1);
-  }
-  function nearestDate(date) {
-    var t = typeof date === 'number' ? date : Date.parse(date), lo = 0, hi = barTimes.length;
-    while (lo < hi) { var mid = (lo + hi) >> 1; if (barTimes[mid] < t) lo = mid + 1; else hi = mid; }
-    if (lo <= 0) return 0;
-    if (lo >= barTimes.length) return barTimes.length - 1;
-    return t - barTimes[lo - 1] <= barTimes[lo] - t ? lo - 1 : lo;
-  }
-  function anchor(e, report) {
-    var p = local(e), i = clamp(Math.round(start + (p.x - left) / plotWidth * span - .5), 0, bars.length - 1);
-    var price = Math.max(.01, hi - (p.y - top) / (bottom - top) * (hi - lo)), key = '', distance = 8;
-    ['open', 'high', 'low', 'close'].forEach(function (k) {
-      var d = Math.abs(y(bars[i][k]) - p.y);
-      if (d <= distance) { distance = d; price = bars[i][k]; key = k; }
-    });
-    if (report) status.textContent = bars[i].date + '・' + (key ? '吸附 ' + {open:'開盤',high:'最高',low:'最低',close:'收盤'}[key] : '自由定位') + '・' + price.toFixed(2);
-    return {date: bars[i].date, price: price};
-  }
-  function show(i) {
-    idx = clamp(i, 0, bars.length - 1);
-    var b = bars[idx];
-    readout.querySelector('[data-field=date]').textContent = b.date;
-    ['open', 'high', 'low', 'close', 'volume'].forEach(function (k) {
-      readout.querySelector('[data-field=' + k + ']').textContent = k === 'volume' ? Math.round(b[k]).toLocaleString('zh-TW') : b[k].toLocaleString('zh-TW', {minimumFractionDigits:2,maximumFractionDigits:2});
-    });
-    var line = svg.querySelector('.market-crosshair'), dot = svg.querySelector('.market-focus-dot');
-    if (line) { line.setAttribute('x1', x(idx)); line.setAttribute('x2', x(idx)); }
-    if (dot) { dot.setAttribute('cx', x(idx)); dot.setAttribute('cy', y(b.close)); }
-  }
-  function drawLine(d, parent, draft) {
-    if (!d.points || !d.points.length) return;
-    var a = d.points[0], b = d.points[1] || a;
-    var attrs = {x1: d.kind === 'horizontal' ? left : x(nearestDate(a.date)), y1:y(a.price), x2:d.kind === 'horizontal' ? width-right : x(nearestDate(b.date)), y2:y(b.price)};
-    if (!draft) el('line', Object.assign({}, attrs, {stroke:'transparent', 'stroke-width':20, 'pointer-events':'stroke', 'data-id':d.id}), parent);
-    el('line', Object.assign({}, attrs, {stroke:String(d.id) === String(selected) ? '#156FA4' : '#3287B5', 'stroke-width':draft || String(d.id) === String(selected) ? 3 : 2, 'stroke-dasharray':d.kind === 'horizontal' ? '' : '6 3', 'pointer-events':'none'}), parent);
-  }
-  function paintDrawings() {
-    var group = svg.querySelector('#market-user-drawings'); if (!group) return;
-    group.replaceChildren(); drawings.forEach(function (d) { drawLine(d, group, false); });
-    if (gesture && gesture.kind === 'trendline') drawLine({kind:'trendline',points:[gesture.a,gesture.b]}, group, true);
-    if (gesture && gesture.kind === 'horizontal') drawLine({kind:'horizontal',points:[gesture.b]}, group, true);
-  }
-  function render() {
-    frame = null;
-    if (!card.isConnected) return;
-    if (!card.classList.contains('is-fullscreen')) {
-      var nav = document.querySelector('.app-bottom-nav'), edge = window.innerHeight;
-      if (nav && getComputedStyle(nav).display !== 'none') edge = nav.getBoundingClientRect().top;
-      var desired = Math.max(300, Math.min(380, edge - (svg.getBoundingClientRect().top + window.scrollY) - 12));
-      svg.style.height = desired + 'px';
-    } else svg.style.height = '';
-    var r = svg.getBoundingClientRect(); if (!r.width || !r.height) return;
-    width = Math.max(280, r.width); height = Math.max(160, r.height);
-     var landscapeFullscreen = card.classList.contains('is-fullscreen') &&
-       window.matchMedia('(orientation: landscape) and (max-height: 700px)').matches;
-     bottom = Math.max(65, height * (landscapeFullscreen ? .62 : .56));
-     volumeTop = bottom + (landscapeFullscreen ? 8 : 16);
-     volumeBottom = height * (landscapeFullscreen ? .79 : .72);
-     macdTop = height * (landscapeFullscreen ? .82 : .78);
-     macdBottom = height - (landscapeFullscreen ? 20 : 26); plotWidth = width-left-right;
-    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
-    svg.setAttribute('aria-label', config.name + ' ' + {day:'日',week:'週',year:'年'}[config.period] + 'K線圖，可平移及縮放');
-    var first = Math.max(0, Math.ceil(start - .5)), last = Math.min(bars.length - 1, Math.ceil(start + span - .5) - 1);
-    var visible = bars.slice(first, last + 1);
-    if (!visible.length) return;
-    lo = Math.min.apply(null, visible.map(function (b) { return b.low; })); hi = Math.max.apply(null, visible.map(function (b) { return b.high; }));
-    var pad = Math.max((hi-lo)*.06, hi*.003, .02); lo -= pad; hi += pad;
-    svg.dataset.visibleCount = visible.length; svg.dataset.firstDate = visible[0].date; svg.dataset.lastDate = visible[visible.length-1].date;
-    svg.dataset.priceLow = lo; svg.dataset.priceHigh = hi;
-    svg.replaceChildren();
-    var defs = el('defs'), clip = el('clipPath', {id:'market-clip-'+config.period}, defs);
-    el('rect', {x:left,y:top,width:plotWidth,height:volumeBottom-top}, clip);
-    var grid = el('g', {class:'market-grid'});
-    for (var j=0; j<5; j++) {
-      var value = hi-j*(hi-lo)/4, yy = y(value);
-      el('line', {x1:left,y1:yy,x2:width-right,y2:yy}, grid);
-      el('text', {class:'market-price-label',x:left-6,y:yy+4,'text-anchor':'end'}, grid, value.toLocaleString('zh-TW',{maximumFractionDigits:2}));
-    }
-    el('text', {class:'market-volume-label',x:left,y:volumeTop-5}, grid, '成交量');
-    var plot = el('g', {'clip-path':'url(#market-clip-'+config.period+')'});
-    var volume = el('g', {class:'market-volumes'}, plot), candles = el('g', {class:'market-candles'}, plot);
-    var vmax = Math.max.apply(null, visible.map(function (b) { return b.volume; }).concat([1])), cw = Math.max(.5, Math.min(12, plotWidth/span*.6));
-    for (var i=first; i<=last; i++) {
-      var b = bars[i], color = b.close >= b.open ? '#D74642' : '#16856B', cx=x(i), vh=b.volume/vmax*(volumeBottom-volumeTop);
-      el('rect', {x:cx-cw/2,y:volumeBottom-vh,width:cw,height:Math.max(1,vh),fill:color,opacity:'.48'}, volume);
-      var candle=el('g',{class:'market-candle '+(b.close>=b.open?'up':'down')},candles);
-      el('line',{x1:cx,y1:y(b.high),x2:cx,y2:y(b.low),stroke:color},candle);
-      el('rect',{x:cx-cw/2,y:Math.min(y(b.open),y(b.close)),width:cw,height:Math.max(1,Math.abs(y(b.open)-y(b.close))),fill:color,'data-i':i},candle);
-    }
-    [5,20,60].forEach(function (n) {
-      var points=[];
-      for(var i=Math.max(0,first-1);i<=Math.min(bars.length-1,last+1);i++) if(averages[n][i]!==null) points.push(x(i)+','+y(averages[n][i]));
-      el('polyline',{class:'market-ma','data-ma':n,points:points.join(' '),fill:'none',stroke:{5:'#D49B2D',20:'#397FB3',60:'#9A65B1'}[n],'stroke-width':1.6,display:ma[n]?'':'none'},plot);
-    });
-    var supports=[],resistances=[],close=visible[visible.length-1].close;
-    for(var i=2;i<visible.length-2;i++) {
-      var around=visible.slice(i-2,i+3), b=visible[i];
-      if(b.low<=Math.min.apply(null,around.map(function(q){return q.low;})) && b.low<close) supports.push(b.low);
-      if(b.high>=Math.max.apply(null,around.map(function(q){return q.high;})) && b.high>close) resistances.push(b.high);
-    }
-    var levels=[];
-    if(supports.length) levels.push({price:Math.max.apply(null,supports),label:'支撐參考',color:'#16856B'});
-    if(resistances.length) levels.push({price:Math.min.apply(null,resistances),label:'壓力參考',color:'#D74642'});
-    levels.forEach(function (l) {
-      var g=el('g',{class:'market-auto-level'}), yy=y(l.price);
-      el('line',{x1:left,y1:yy,x2:width-right,y2:yy,stroke:l.color,'stroke-width':1,'stroke-dasharray':'7 5'},g);
-      el('text',{class:'market-level-price',x:width-right-4,y:clamp(yy-5,top+12,bottom-4),'text-anchor':'end',fill:l.color,stroke:'#fff','stroke-width':3,'stroke-linejoin':'round','paint-order':'stroke fill','font-weight':800},g,l.price.toFixed(2));
-    });
-     var highBar=visible.reduce(function(a,b){return b.high>a.high?b:a;}), lowBar=visible.reduce(function(a,b){return b.low<a.low?b:a;});
-     [[highBar,'#D74642','high'],[lowBar,'#16856B','low']].forEach(function(q){
-       var b=q[0],field=q[2],color=q[1],cx=x(nearestDate(b.date)),yy=y(b[field]),rightSide=cx<width*.72,tx=cx+(rightSide?9:-9),anchor=rightSide?'start':'end',g=el('g',{class:'market-extreme'});
-       el('circle',{cx:cx,cy:yy,r:3.5,fill:color},g);el('line',{x1:cx,y1:yy,x2:tx,y2:yy,stroke:color,'stroke-width':1.2},g);
-       el('text',{class:'market-extreme-price',x:tx,y:yy-6,'text-anchor':anchor,fill:color,stroke:'#fff','stroke-width':3,'stroke-linejoin':'round','paint-order':'stroke fill','font-weight':900},g,Number(b[field]).toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2}));
-     });
-     var macdMax=.01;
-     for(var i=first;i<=last;i++) if(dif[i]!==null&&dea[i]!==null) macdMax=Math.max(macdMax,Math.abs(dif[i]),Math.abs(dea[i]),Math.abs(dif[i]-dea[i]));
-     var macdMid=(macdTop+macdBottom)/2,macdAmp=Math.max(1,(macdBottom-macdTop)/2-7),macdY=function(v){return macdMid-v/macdMax*macdAmp;};
-     var macdGroup=el('g',{class:'market-macd'}),zero=macdY(0),difPoints=[],deaPoints=[];
-     el('line',{x1:left,y1:macdTop-4,x2:width-right,y2:macdTop-4,class:'market-macd-divider'},macdGroup);
-     el('line',{x1:left,y1:zero,x2:width-right,y2:zero,class:'market-macd-zero'},macdGroup);
-     el('text',{x:left,y:macdTop+8,class:'market-macd-title'},macdGroup,'MACD (12,26,9)・DIF 藍／DEA 黃／柱體');
-     for(var i=first;i<=last;i++) if(dif[i]!==null&&dea[i]!==null){
-       var hist=dif[i]-dea[i],hy=macdY(hist),cx=x(i),color=hist>=0?'#D74642':'#16856B';
-       el('rect',{x:cx-cw/2,y:Math.min(zero,hy),width:cw,height:Math.max(1,Math.abs(hy-zero)),fill:color,opacity:'.72'},macdGroup);
-       difPoints.push(cx+','+macdY(dif[i]));deaPoints.push(cx+','+macdY(dea[i]));
-     }
-     el('polyline',{points:difPoints.join(' '),fill:'none',stroke:'#397FB3','stroke-width':1.6},macdGroup);
-     el('polyline',{points:deaPoints.join(' '),fill:'none',stroke:'#D49B2D','stroke-width':1.6},macdGroup);
-    var labels = Math.max(2,Math.min(5,Math.floor(plotWidth/78))), used = new Set();
-    for(var j=0;j<labels;j++) {
-      var i=Math.round(first+(last-first)*j/(labels-1)); if(used.has(i))continue; used.add(i);
-      el('text',{class:'x-label',x:clamp(x(i),left+18,width-right-18),y:height-9,'text-anchor':'middle'},svg,config.period==='year'?bars[i].date.slice(0,4):bars[i].date.slice(5).replace('-','/'));
-    }
-    var cross=el('g',{'clip-path':'url(#market-clip-'+config.period+')'});
-     el('line',{class:'market-crosshair',y1:top,y2:macdBottom},cross);
-    el('circle',{class:'market-focus-dot',r:3},cross);
-    el('g',{id:'market-user-drawings','clip-path':'url(#market-clip-'+config.period+')'});
-    paintDrawings(); show(clamp(idx, first, last));
-  }
-  function schedule() { if(frame===null) frame=requestAnimationFrame(render); }
-  function view(a,n) { span=clamp(n,Math.min(8,bars.length),bars.length); start=clamp(a,0,bars.length-span); schedule(); }
-  function zoom(f,ratio) { var n=clamp(span*f,Math.min(8,bars.length),bars.length); view(start+ratio*(span-n),n); }
-  function setMode(m) {
-    mode=m; gesture=null; paintDrawings();
-    card.querySelectorAll('[data-draw-mode]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.drawMode===m?'true':'false');});
-    status.textContent=m==='horizontal'?'點擊圖表放置水平線':m==='trendline'?'按住起點拖曳，放開完成趨勢線':'單指平移・雙指縮放・選取標線可移動或刪除';
-  }
-  function syncDrawings(list) { drawings=list; paintDrawings(); }
-  document.addEventListener('market-drawings-changed',function(e){if(e.detail.code===config.code)syncDrawings(e.detail.drawings);});
-  function save(payload) {
-    return fetch(config.url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':config.csrf},body:JSON.stringify(payload)}).then(function(r){return r.json().then(function(o){if(!r.ok)throw new Error(o.error||'save failed');return o;});}).then(function(o){
-      if(payload.action==='delete'){drawings=drawings.filter(function(d){return String(d.id)!==String(payload.id);});selected=null;}
-      else{drawings=drawings.filter(function(d){return String(d.id)!==String(o.id);});drawings.push({id:o.id,kind:payload.kind,points:payload.points});selected=o.id;}
-      page._marketDrawings = drawings;
-      document.dispatchEvent(new CustomEvent('market-drawings-changed',{detail:{code:config.code,drawings:drawings}}));
-      status.textContent='標線已同步保存';
-    }).catch(function(){status.textContent='標線保存失敗，請重新整理再試';});
-  }
-  function distance(a,b){return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);}
-  function startPinch(){
-    if(gesture&&gesture.kind==='drawing')gesture.drawing.points=gesture.points;
-    var p=Array.from(pointers.values());
-    gesture={kind:'pinch',distance:Math.max(1,distance(p[0],p[1])),span:span,anchor:start+pinchRatio(p)*span};
-    paintDrawings();
-  }
-  svg.addEventListener('pointerdown',function(e){
-    if(e.button!==0)return;e.preventDefault();
-    if(card.classList.contains('is-fullscreen'))svg.style.touchAction='none';
-    pointers.set(e.pointerId,{clientX:e.clientX,clientY:e.clientY});
-    try{svg.setPointerCapture(e.pointerId);}catch(ignore){}
-    if(pointers.size===2){startPinch();return;}if(pointers.size>2)return;
-     var p=local(e); if(p.x<left||p.x>width-right||p.y<top||p.y>macdBottom||(mode!=='move'&&p.y>bottom)){gesture=null;return;}
-    var a=anchor(e,mode!=='move');show(nearestDate(a.date));
-    var d=drawings.find(function(d){return String(d.id)===String(e.target.dataset.id);});
-    if(mode==='move'&&d){selected=d.id;gesture={kind:'drawing',drawing:d,origin:a,points:d.points.map(function(p){return Object.assign({},p);}),down:e};paintDrawings();status.textContent='已選取，可拖曳或刪除';}
-    else if(mode==='move')gesture={kind:'pan',x:e.clientX,start:start,span:span};
-    else gesture={kind:mode,a:a,b:a,down:{clientX:e.clientX,clientY:e.clientY}};
-  });
-  function handlePointerMove(e){
-    if(pointers.has(e.pointerId))pointers.set(e.pointerId,{clientX:e.clientX,clientY:e.clientY});
-    if(gesture&&gesture.kind==='pinch'){
-      if(pointers.size!==2)return;var p=Array.from(pointers.values()),ratio=pinchRatio(p);
-      var n=clamp(gesture.span*gesture.distance/Math.max(1,distance(p[0],p[1])),Math.min(8,bars.length),bars.length);view(gesture.anchor-ratio*n,n);return;
-    }
-    if(!pointers.has(e.pointerId)) {
-      if(e.pointerType!=='mouse'||!plotWidth)return;
-      var hover=local(e);
-      if(hover.x<left||hover.x>width-right||hover.y<top||hover.y>macdBottom)return;
-      if(mode!=='move')anchor(e,true);else show(nearestDate(anchor(e,false).date));
-      return;
-    }
-    if(!gesture)return;
-    if(gesture.kind==='pan'){view(gesture.start-(e.clientX-gesture.x)/plotWidth*gesture.span,gesture.span);return;}
-    var p=anchor(e,true);show(nearestDate(p.date));
-    if(gesture.kind==='drawing'){
-      var shift=nearestDate(p.date)-nearestDate(gesture.origin.date),delta=p.price-gesture.origin.price;
-      gesture.drawing.points=gesture.points.map(function(q){return{date:bars[clamp(nearestDate(q.date)+shift,0,bars.length-1)].date,price:Math.max(.01,q.price+delta)};});
-    }else gesture.b=p;
-    paintDrawings();
-  }
-  svg.addEventListener('pointermove',handlePointerMove);
-  // Fullscreen browsers may cancel pointer capture when the gesture crosses a viewport edge.
-  // Continue the active gesture at window level so the preview and final pointerup are not lost.
-  window.addEventListener('pointermove',function(e){if(pointers.has(e.pointerId)&&!svg.contains(e.target))handlePointerMove(e);},true);
-  function endPointer(e,cancel){
-    if(!pointers.has(e.pointerId))return;
-    var g=gesture; pointers.delete(e.pointerId);gesture=null;
-    if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);
-    if(g&&g.kind==='pinch'){
-      if(pointers.size===1){var p=Array.from(pointers.values())[0];gesture={kind:'pan',x:p.clientX,start:start,span:span};}
-      paintDrawings();return;
-    }
-    if(cancel){if(g&&g.kind==='drawing')g.drawing.points=g.points;paintDrawings();return;}
-    if(!g)return;
-    if(g.kind==='horizontal'){var p=anchor(e,true);setMode('move');save({kind:'horizontal',points:[p]});}
-    if(g.kind==='trendline'){
-      var p=anchor(e,true);
-      if(distance(g.down,e)<6 || (g.a.date===p.date && Math.abs(g.a.price-p.price)<.000001)){paintDrawings();status.textContent='趨勢線請按住並拖曳一小段';return;}
-      setMode('move');save({kind:'trendline',points:[g.a,p]});
-    }
-    if(g.kind==='drawing'&&distance(g.down,e)>=3)save({id:g.drawing.id,kind:g.drawing.kind,points:g.drawing.points});
-    paintDrawings();
-  }
-  svg.addEventListener('pointerup',function(e){endPointer(e,false);});
-  svg.addEventListener('pointercancel',function(e){endPointer(e,true);});
-  svg.addEventListener('lostpointercapture',function(e){endPointer(e,true);});
-  window.addEventListener('pointerup',function(e){endPointer(e,false);},true);
-  window.addEventListener('pointercancel',function(e){endPointer(e,true);},true);
-  svg.addEventListener('wheel',function(e){e.preventDefault();zoom(e.deltaY<0?.85:1.18,clamp((local(e).x-left)/plotWidth,0,1));},{passive:false});
-  svg.addEventListener('keydown',function(e){if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();var i=clamp(idx+(e.key==='ArrowLeft'?-1:1),0,bars.length-1);if(i<start||i>=start+span)view(i-span/2,span);show(i);}});
-  card.querySelectorAll('[data-chart-zoom]').forEach(function(b){b.onclick=function(){if(b.dataset.chartZoom==='reset'){
-    idx=bars.length-1;view(bars.length-initialSpan,initialSpan);
-  }else zoom(b.dataset.chartZoom==='in'?.75:1.33,.5);};});
-  card.querySelectorAll('[data-draw-mode]').forEach(function(b){b.onclick=function(){setMode(b.dataset.drawMode);};});
-  card.querySelector('#market-delete-drawing').onclick=function(){if(selected!==null)save({action:'delete',id:selected});};
-  card.querySelectorAll('[data-ma-toggle]').forEach(function(b){b.onclick=function(){ma[b.dataset.maToggle]=!ma[b.dataset.maToggle];b.setAttribute('aria-pressed',String(ma[b.dataset.maToggle]));render();};});
-  var open=card.querySelector('#market-fullscreen-open'),close=card.querySelector('#market-fullscreen-close');
-   function full(on){
-     if(on){card.classList.add('is-fullscreen');document.body.classList.add('market-chart-open');open.setAttribute('aria-pressed','true');close.hidden=false;
-       if(card.requestFullscreen&&!document.fullscreenElement){try{var request=card.requestFullscreen({navigationUI:'hide'});if(request&&request.catch)request.catch(function(){});}catch(e){}}
-       close.focus();
-     }else{
-       if(document.fullscreenElement===card&&document.exitFullscreen){var exit=document.exitFullscreen();if(exit&&exit.catch)exit.catch(function(){});}
-       card.classList.remove('is-fullscreen');document.body.classList.remove('market-chart-open');open.setAttribute('aria-pressed','false');close.hidden=true;open.focus();
-     }
-     schedule();
-   }
-  open.onclick=function(){full(true);};close.onclick=function(){full(false);};
-   document.addEventListener('fullscreenchange',function(){if(card.isConnected&&document.fullscreenElement!==card&&card.classList.contains('is-fullscreen'))full(false);});
-  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&card.isConnected&&card.classList.contains('is-fullscreen'))full(false);});
-  card.addEventListener('market-activate',function(){card.querySelector('#market-theme-toggle').textContent=page.classList.contains('market-dark')?'淺色模式':'深色模式';schedule();});
-  new ResizeObserver(schedule).observe(svg);
-  window.addEventListener('resize',schedule);
-  setMode('move');render();
-})();
-''' + '})(' + _market_json.dumps(_chart_config, ensure_ascii=False).replace('<', '\\u003c') + ');</script>'
-        chart_script += '<script data-market-chart-theme>(function(){var p=document.getElementById("market-page"),b=document.getElementById("market-theme-toggle"),k="stockbot_market_theme";if(!p||!b)return;function set(v){p.classList.toggle("market-dark",v==="dark");b.textContent=v==="dark"?"淺色模式":"深色模式";try{localStorage.setItem(k,v)}catch(e){}}try{set(localStorage.getItem(k)||"light")}catch(e){set("light")}b.onclick=function(){set(p.classList.contains("market-dark")?"light":"dark")}})();</script>'
-        _period_urls = {}
-        for _key in ("day", "week", "year"):
-            _period_url = "/web/market?code=" + quote(code) + "&period=" + _key
-            _period_urls[_key] = _period_url
-        market_period_script = '<script>(function(config){' + r'''
-(function(){
-  var urls=config.urls,active=config.period,cache={},requestId=0;
-  cache[active]={card:document.querySelector('.market-chart-card'),scripts:[],initialized:true};
-  function load(k){
-    if(cache[k])return Promise.resolve(cache[k]);
-    cache[k]=fetch(urls[k],{credentials:'same-origin',headers:{'X-Requested-With':'market-period-preload'}}).then(function(r){if(!r.ok)throw new Error('load failed');return r.text();}).then(function(markup){
-      var doc=new DOMParser().parseFromString(markup,'text/html'),card=doc.querySelector('.market-chart-card');
-      if(!card)throw new Error('chart missing');
-      return cache[k]={card:card,scripts:Array.from(doc.querySelectorAll('script[data-market-chart-controller],script[data-market-chart-theme]')).map(function(s){return s.textContent||'';}),initialized:false};
-    }).catch(function(e){delete cache[k];throw e;});return cache[k];
-  }
-  document.addEventListener('click',function(e){
-    var button=e.target.closest('[data-market-period]');if(!button)return;e.preventDefault();
-    var k=button.dataset.marketPeriod,id=++requestId;if(k===active)return;
-    var status=document.querySelector('#market-drawing-status');if(status)status.textContent='正在切換線圖…';
-    load(k).then(function(item){
-      if(id!==requestId)return;
-      var old=document.querySelector('.market-chart-card'),full=old.classList.contains('is-fullscreen');old.replaceWith(item.card);
-      item.card.classList.toggle('is-fullscreen',full);document.body.classList.toggle('market-chart-open',full);
-      item.card.querySelector('#market-fullscreen-close').hidden=!full;
-      item.card.querySelector('#market-fullscreen-open').setAttribute('aria-pressed',String(full));
-      if(!item.initialized){item.scripts.forEach(function(code){var s=document.createElement('script');s.textContent=code;document.body.appendChild(s);s.remove();});item.initialized=true;}
-      active=k;item.card.dispatchEvent(new Event('market-activate'));
-      var url=new URL(location.href);url.searchParams.set('period',k);history.replaceState({},'',url.toString());
-    }).catch(function(){var status=document.querySelector('#market-drawing-status');if(status)status.textContent='線圖暫時載入失敗，請稍後再切換';});
-  });
-  ['day','week','year'].filter(function(k){return k!==active;}).forEach(function(k){load(k).catch(function(){});});
-})();
-''' + '})(' + _market_json.dumps({"urls": _period_urls, "period": period}).replace('<', '\\u003c') + ');</script>'
-        latest = bars[-1]
-        latest_text = latest["date"]
-    price = (stock or {}).get("close")
-    try: price_text = f'{float(price):,.2f}' if price is not None else "—"
-    except (TypeError, ValueError): price_text = "—"
-    try:
-        change = float(latest_change)
-        change_text = f'{change:+.2f}%'
-        change_cls = "up" if change > 0 else "down" if change < 0 else "flat"
-    except (TypeError, ValueError):
-        change_text, change_cls = "漲跌待確認", "flat"
-    change_notice = ("最新有效行情" if stock else "目前無法取得行情；請稍後重試。")
-    if not bars:
-        chart_script = '<script>(function(){var p=document.getElementById("market-page"),b=document.getElementById("market-theme-toggle"),k="stockbot_market_theme";if(!p||!b)return;function set(v){p.classList.toggle("market-dark",v==="dark");b.textContent=v==="dark"?"淺色模式":"深色模式";try{localStorage.setItem(k,v)}catch(e){}}try{set(localStorage.getItem(k)||"light")}catch(e){set("light")}b.onclick=function(){set(p.classList.contains("market-dark")?"light":"dark")}})();</script>'
-    body = f'''<style>
-    .market-page{{max-width:980px;margin:0 auto;color:#1C3448}}.market-welcome{{padding:12px 2px 10px}}.market-eyebrow{{font-size:9px;letter-spacing:.17em;color:#557991;font-weight:900}}.market-welcome h2{{margin:4px 0;font-size:23px;color:#182F42}}.market-search{{display:flex;align-items:center;gap:8px;margin:8px 0 13px;padding:6px 7px 6px 12px;border:1px solid #DBE4EA;border-radius:13px;background:#fff}}.market-search>span{{font-size:21px;color:#668196}}.market-search input{{flex:1;min-width:0;border:0!important;box-shadow:none!important;background:transparent!important;font-size:13px}}.market-search button{{border:0;border-radius:9px!important;padding:7px 12px;background:#245D80;color:white;font-weight:850;font-size:12px}}.market-quote-head{{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;padding:12px 0 9px}}.market-name-block h3{{margin:0;font-size:19px;color:#1B3449}}.market-name-block small,.market-updated{{display:block;margin-top:3px;color:#7C8E9B;font-size:10px}}.market-current{{text-align:right;font-size:25px;font-weight:900;font-variant-numeric:tabular-nums;color:#1D3447}}.market-current small{{display:block;margin-top:1px;font-size:12px}}.market-current .up{{color:#D74642}}.market-current .down{{color:#16856B}}.market-current .flat{{color:#768795}}.market-ranges{{display:flex;gap:5px;overflow-x:auto;padding:5px 0 9px;scrollbar-width:none}}.market-ranges a{{flex:1;text-align:center;white-space:nowrap;padding:7px 4px;border-radius:9px;background:#F1F5F8;color:#607586;text-decoration:none;font-size:11px;font-weight:800}}.market-ranges a.active{{background:#245D80;color:white}}.market-chart-card{{overflow:hidden;padding:10px 10px 8px;border:1px solid #DDE6EC;border-radius:16px;background:#fff;box-shadow:0 5px 18px rgba(24,51,72,.045)}}.market-chart-toolbar{{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:0 3px 7px}}.market-zoom-tools{{display:flex;gap:4px;align-items:center}}.market-zoom-tools button{{min-width:31px;min-height:30px;padding:3px 8px;border:1px solid #DFE7EC;border-radius:8px;background:#fff;color:#49647A;font-size:12px;font-weight:850;cursor:pointer}}.market-ma-toggles{{display:flex;gap:5px}}.market-ma-toggles button{{min-height:30px!important;padding:4px 8px;border:1px solid #DFE7EC;border-radius:8px!important;background:white;color:#607487;font-size:10px;font-weight:850}}.market-ma-toggles button[aria-pressed="true"]{{background:#F0F5F8;color:#284D68;border-color:#CADCE7}}.market-data-note{{font-size:9px;color:#8897A2;white-space:nowrap}}.market-fullscreen-button,.market-fullscreen-close{{min-height:34px;padding:6px 10px;border:1px solid #DCE5EB;border-radius:9px;background:#F6F9FB;color:#284D68;font-size:11px;font-weight:850}}.market-fullscreen-head{{display:none}}.market-chart-card.is-fullscreen{{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;box-sizing:border-box;width:100vw;height:100vh;height:100dvh;overflow:auto;padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 12px);border:0;border-radius:0;background:#fff;box-shadow:none}}body.market-chart-open{{overflow:hidden!important}}.market-chart-card.is-fullscreen .market-fullscreen-button{{display:none}}.market-chart-card.is-fullscreen .market-fullscreen-head{{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 0 12px;font-size:15px;font-weight:900}}.market-chart-card.is-fullscreen .market-chart-toolbar{{position:sticky;top:0;z-index:2;padding:8px 0;background:#fff}}.market-chart-card.is-fullscreen .market-ranges{{position:sticky;top:46px;z-index:2;padding:8px 0;background:#fff}}.market-chart-card.is-fullscreen .market-ohlc{{padding:8px 0 12px;font-size:12px}}.market-chart-card.is-fullscreen .market-svg-wrap{{flex:1;min-height:0;overflow:hidden}}.market-chart-card.is-fullscreen #market-kline{{width:100%;height:calc(100dvh - 270px);min-height:170px;max-height:calc(100dvh - 210px);touch-action:none}}.market-chart-card.is-fullscreen .market-under-chart{{padding-top:10px}}.market-ma-toggles button[aria-pressed="true"]{{background:#F0F5F8;color:#284D68;border-color:#CADCE7}}.market-data-note{{font-size:9px;color:#8897A2;white-space:nowrap}}.market-ohlc{{display:flex;flex-wrap:wrap;gap:5px 12px;align-items:center;min-height:28px;padding:0 3px 6px;color:#687E8F;font-size:10px;font-variant-numeric:tabular-nums}}.market-ohlc b{{color:#314D63;font-weight:850}}.market-ohlc .date{{color:#263E52;font-weight:900;margin-right:3px}}.market-svg-wrap{{width:100%;overflow:hidden}}#market-kline{{display:block;width:100%;height:min(55vh,420px);min-height:260px;touch-action:none;user-select:none}}#market-kline:focus:not(:focus-visible){{outline:none}}#market-kline .market-grid line{{stroke:#E6EDF2;stroke-width:1}}#market-kline .market-grid text,#market-kline .x-label{{fill:#81909C;font-size:11px}}#market-kline .market-hit-zone{{pointer-events:all;cursor:crosshair}}#market-kline .market-crosshair{{stroke:#526F84;stroke-width:1;stroke-dasharray:4 4;pointer-events:none}}#market-kline .market-focus-dot{{fill:#fff;stroke:#2B6D97;stroke-width:2.5;pointer-events:none}}.market-chart-empty{{padding:42px 10px;text-align:center;color:#7B8C99;font-size:12px}}.market-under-chart{{display:flex;justify-content:space-between;gap:10px;padding:7px 2px 0;color:#7A8C9B;font-size:9px;line-height:1.5}}.market-analysis-link{{display:block;margin:12px 0 4px;padding:13px 14px;border:1px solid #E0E8EE;border-radius:12px;background:#fff;color:#285A79;text-decoration:none;font-size:12px;font-weight:850}}.market-chip-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:8px 0 12px}}.market-chip{{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:10px;border:1px solid #E0E8EE;border-radius:11px;background:#fff;color:#233D51;text-decoration:none}}.market-chip b{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}}.market-chip small{{flex:none;color:#7B8D9B;font-size:9px}}@media(max-width:520px){{.market-page{{margin:0 -1px}}.market-welcome{{padding-top:5px}}.market-chart-card{{padding:8px 6px 7px;border-radius:13px}}.market-quote-head{{padding:8px 0}}.market-current{{font-size:22px}}.market-ma-toggles button{{padding-left:6px;padding-right:6px}}.market-ohlc{{gap:4px 8px;font-size:9px}}.market-under-chart{{font-size:8px}}#market-kline{{height:min(50vh,360px)}}}}
-    </style><style>.market-draw-tools{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:0 2px 9px}}.market-draw-tools button,.market-theme-toggle{{min-height:40px;padding:7px 10px;border:1px solid #DCE5EB;border-radius:11px;background:#fff;color:#405C70;font-size:12px;font-weight:800}}.market-draw-tools button[aria-pressed="true"]{{background:#245D80;color:#fff}}.market-drawing-status{{grid-column:1/-1;align-self:center;color:#748896;font-size:11px}}.market-chart-card.is-fullscreen .market-draw-tools{{position:sticky;top:91px;z-index:3;margin:0;padding:6px 0;background:#fff}}.market-page.market-dark .market-chart-card.is-fullscreen .market-draw-tools{{background:#19242D}}.market-ranges button{{flex:1;text-align:center;white-space:nowrap;min-height:39px;padding:7px 4px;border:0;border-radius:9px;background:#F1F5F8;color:#607586;font-size:11px;font-weight:800;cursor:pointer}}.market-ranges button.active{{background:#245D80;color:white}}body:has(.market-page) .app-header{{display:none!important}}.market-page>.market-welcome{{padding:0;height:0;overflow:hidden}}.market-page>.market-welcome h2{{display:none}}.market-auto-level text{{font-size:11px;font-weight:800;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}}@media(max-width:640px){{.market-chart-card:not(.is-fullscreen){{display:flex;flex-direction:column}}.market-chart-toolbar{{order:1}}.market-ranges{{order:2}}.market-ohlc{{order:3}}.market-svg-wrap{{order:4}}.market-draw-tools{{order:5}}.market-under-chart{{order:6}}.market-fullscreen-head{{order:0}}.market-chart-card.is-fullscreen>.market-fullscreen-head,.market-chart-card.is-fullscreen>.market-chart-toolbar,.market-chart-card.is-fullscreen>.market-ranges,.market-chart-card.is-fullscreen>.market-draw-tools,.market-chart-card.is-fullscreen>.market-ohlc,.market-chart-card.is-fullscreen>.market-svg-wrap,.market-chart-card.is-fullscreen>.market-under-chart{{order:initial}}}}.market-page.market-dark{{color:#E7EEF3}}.market-page.market-dark .market-name-block h3,.market-page.market-dark .market-current{{color:#F1F5F8}}.market-page.market-dark .market-name-block small,.market-page.market-dark .market-under-chart,.market-page.market-dark .market-data-note{{color:#A9B8C3}}.market-page.market-dark .market-search,.market-page.market-dark .market-chart-card,.market-page.market-dark .market-analysis-link{{background:#19242D;border-color:#31414C;color:#E6EEF4}}.market-page.market-dark .market-ranges a,.market-page.market-dark .market-ranges button,.market-page.market-dark .market-draw-tools button,.market-page.market-dark .market-theme-toggle{{background:#202E38;border-color:#3B4A55;color:#DCE7EE}}.market-page.market-dark .market-ranges a.active,.market-page.market-dark .market-ranges button.active,.market-page.market-dark .market-draw-tools button[aria-pressed="true"]{{background:#316F91;color:#fff}}.market-page.market-dark #market-kline .market-grid line{{stroke:#34434D}}.market-page.market-dark #market-kline .market-grid text,.market-page.market-dark #market-kline .x-label{{fill:#A8B7C1}}.market-page.market-dark .market-fullscreen-head,.market-page.market-dark .market-chart-card.is-fullscreen .market-chart-toolbar,.market-page.market-dark .market-chart-card.is-fullscreen .market-ranges{{background:#19242D}}.market-page.market-dark .market-auto-level text{{stroke:#19242D}}
-    .market-chart-card #market-kline{{min-height:160px;height:clamp(160px,42dvh,380px)}}
-    body:has(.market-page) #app-page-content.wrap{{padding-top:12px!important}}
-    .market-chart-card .market-svg-wrap{{flex-shrink:0}}
-    .market-chart-card .market-chart-toolbar{{gap:5px}}
-    .market-chart-card .market-chart-toolbar button{{min-height:30px!important;padding:4px 7px!important}}
-    .market-chart-card .market-chart-toolbar .market-theme-toggle{{font-size:10px}}
-    .market-page{{padding-bottom:calc(84px + env(safe-area-inset-bottom))}}
-    .market-page.market-dark .market-ohlc,.market-page.market-dark .market-ohlc b,.market-page.market-dark .market-ohlc .date{{color:#DCE7EE}}
-    .market-chart-card.is-fullscreen{{overflow:hidden;gap:0}}
-    .market-chart-card.is-fullscreen>.market-fullscreen-head,.market-chart-card.is-fullscreen>.market-chart-toolbar,.market-chart-card.is-fullscreen>.market-ranges,.market-chart-card.is-fullscreen>.market-draw-tools,.market-chart-card.is-fullscreen>.market-ohlc,.market-chart-card.is-fullscreen>.market-under-chart{{flex:none;position:static;order:initial}}
-    .market-chart-card.is-fullscreen>.market-svg-wrap{{flex:1 1 0;min-height:120px;order:initial;display:flex}}
-    .market-chart-card.is-fullscreen #market-kline{{height:100%;min-height:0;max-height:none;flex:1}}
-    .market-chart-card.is-fullscreen .market-fullscreen-head{{padding-bottom:6px}}
-    .market-chart-card.is-fullscreen .market-draw-tools{{padding:3px 0;gap:4px}}
-    .market-chart-card.is-fullscreen .market-draw-tools button{{min-height:32px;padding:4px}}
-    .market-chart-card.is-fullscreen .market-ohlc{{padding:4px 0;font-size:10px}}
-    .market-chart-card.is-fullscreen .market-under-chart{{padding-top:4px}}
-    .market-extreme text{{font-size:11px;font-weight:900;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}}
-    .market-macd-divider,.market-macd-zero{{stroke:#DCE5EB;stroke-width:1}}
-    .market-macd-zero{{stroke-dasharray:4 3}}
-    .market-macd-title{{fill:#7C8E9B;font-size:10px;font-weight:800}}
-    .market-page.market-dark #market-kline .market-extreme text{{stroke:#19242D}}
-    .market-page.market-dark #market-kline .market-macd-divider,.market-page.market-dark #market-kline .market-macd-zero{{stroke:#3B4A55}}
-    .market-page.market-dark #market-kline .market-macd-title{{fill:#A9B8C3}}
-    .market-chart-card:fullscreen{{inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none}}
-    @media(max-height:480px){{.market-chart-card.is-fullscreen{{overflow:auto}}.market-chart-card.is-fullscreen>.market-svg-wrap{{flex:1 0 180px}}}}
-    @media(orientation:landscape) and (max-height:700px){{
-      .market-chart-card.is-fullscreen{{padding:calc(env(safe-area-inset-top) + 3px) 10px calc(env(safe-area-inset-bottom) + 4px);gap:0}}
-      .market-chart-card.is-fullscreen .market-fullscreen-head{{padding:0 0 3px;font-size:13px}}
-      .market-chart-card.is-fullscreen .market-chart-toolbar{{padding:2px 0;gap:4px}}
-      .market-chart-card.is-fullscreen .market-chart-toolbar button{{min-height:28px;padding:3px 7px;font-size:11px}}
-      .market-chart-card.is-fullscreen .market-ranges{{padding:2px 0}}
-      .market-chart-card.is-fullscreen .market-ranges button{{min-height:30px;padding:3px;font-size:11px}}
-      .market-chart-card.is-fullscreen .market-draw-tools{{padding:2px 0;gap:4px}}
-      .market-chart-card.is-fullscreen .market-draw-tools button{{min-height:30px;padding:3px 5px;font-size:11px}}
-      .market-chart-card.is-fullscreen .market-drawing-status{{display:none}}
-      .market-chart-card.is-fullscreen .market-ohlc{{min-height:20px;padding:2px 0;font-size:11px;gap:3px 8px}}
-      .market-chart-card.is-fullscreen>.market-svg-wrap{{flex:1 1 0;min-height:0}}
-      .market-chart-card.is-fullscreen #market-kline{{height:calc(100dvh - 190px)!important;min-height:220px;max-height:none;flex:1}}
-      .market-chart-card.is-fullscreen #market-kline .market-grid text,.market-chart-card.is-fullscreen #market-kline .x-label{{font-size:13px}}
-      .market-chart-card.is-fullscreen #market-kline .market-macd-title,.market-chart-card.is-fullscreen #market-kline .market-macd-values{{font-size:11px}}
-      .market-chart-card.is-fullscreen #market-kline .market-extreme-price{{font-size:14px}}
-      .market-chart-card.is-fullscreen .market-under-chart{{padding-top:2px;font-size:8px}}
-    }}
-</style><main class="market-page" id="market-page"><header class="market-welcome"><span class="market-eyebrow">TAIWAN STOCK BOT / MARKET</span><div style="display:flex;align-items:center;justify-content:space-between"><h2>個股看盤</h2></div></header>{search}
-    <section class="market-quote-head"><div class="market-name-block"><h3>{html.escape(name)} <small>{html.escape(code)}</small></h3><small>{change_notice}・{html.escape(latest_text)}</small></div><div class="market-current">{price_text}<small class="{change_cls}">{html.escape(change_text)}</small></div></section>
-    {_industry_stock_tags(code)}
-    <section class="market-chart-card" aria-label="互動 K 線圖"><div class="market-fullscreen-head"><span>{html.escape(name)}　{html.escape(code)}・{ {'day':'日','week':'週','year':'年'}[period] } K 線</span><button type="button" class="market-fullscreen-close" id="market-fullscreen-close" hidden aria-label="關閉全螢幕圖表">完成</button></div><div class="market-chart-toolbar"><button class="market-theme-toggle" id="market-theme-toggle" type="button">深色模式</button><div class="market-ma-toggles" role="group" aria-label="移動平均線"><button type="button" data-ma-toggle="5" aria-pressed="true">MA5</button><button type="button" data-ma-toggle="20" aria-pressed="true">MA20</button><button type="button" data-ma-toggle="60" aria-pressed="false">MA60</button></div><small class="market-data-note">{ {'day':'日','week':'週','year':'年'}[period] }線・{'近 3 個月・' if period == 'day' else ''}紅漲綠跌</small><div class="market-zoom-tools" role="group" aria-label="圖表縮放"><button type="button" data-chart-zoom="in" aria-label="放大圖表">＋</button><button type="button" data-chart-zoom="out" aria-label="縮小圖表">－</button><button type="button" data-chart-zoom="reset">重設</button></div><button type="button" class="market-fullscreen-button" id="market-fullscreen-open" aria-pressed="false" aria-label="全螢幕檢視 K 線圖">全螢幕</button></div><nav class="market-ranges" aria-label="K線週期">{period_tabs}</nav><div class="market-draw-tools" aria-label="圖表標線工具"><button type="button" data-draw-mode="horizontal">＋水平線</button><button type="button" data-draw-mode="trendline">╱趨勢線</button><button type="button" data-draw-mode="move">↔ 移動</button><button type="button" id="market-delete-drawing">刪除選取</button><span class="market-drawing-status" id="market-drawing-status">藍色為我的標線；支撐壓力為參考</span></div>
-    <div class="market-ohlc" id="market-ohlc"><span class="date" data-field="date">{html.escape(latest_text)}</span><span>開 <b data-field="open">—</b></span><span>高 <b data-field="high">—</b></span><span>低 <b data-field="low">—</b></span><span>收 <b data-field="close">—</b></span><span>量 <b data-field="volume">—</b></span></div>{chart_svg}
-    <div class="market-under-chart"><span>拖動圖表查看 OHLC 與成交量・{html.escape(auto_level_note)}</span><span>資料來源：Yahoo Finance</span></div></section>
-    <a class="market-analysis-link" href="/web/stock-analysis?code={quote(code)}" data-app-nav="1">查看 {html.escape(name)} 基本面、法人與技術摘要　›</a>
-    <div class="market-subhead"><b>快速切換</b><small>持股／自選股</small></div><div class="market-chip-grid">{quick_links or '<div class="market-empty">可以在上方搜尋其他股票。</div>'}</div></main>{chart_script}{market_period_script}'''
-    return respond_page("看盤", body, "market")
-
-
-@app.route("/web/market/watchlist", methods=["POST"])
-@web_login_required
-def web_market_add_watchlist(uid):
-    if not valid_web_csrf(uid):
-        return make_response("CSRF validation failed", 403)
-    code = normalize_code(request.form.get("code", ""))
-    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or ""):
-        return redirect("/web/market")
-    add_watchlist_db(uid, code)
-    return redirect("/web/market")
-
-
-@app.route("/web/market/drawings", methods=["GET", "POST"])
-@web_login_required
-def web_market_drawings(uid):
-    code = normalize_code(request.values.get("code", ""))
-    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or ""):
-        return jsonify({"error": "invalid_code"}), 400
-    if request.method == "POST":
-        supplied = str(request.headers.get("X-CSRF-Token") or "")
-        expected = _web_csrf_user_signature(uid)
-        if not supplied or not expected or not hmac.compare_digest(supplied, expected):
-            return jsonify({"error": "csrf"}), 403
-        payload = request.get_json(silent=True) or {}
-        action = str(payload.get("action") or "save")
-        conn = get_db_connection()
-        try:
-            cur = conn.cursor()
-            if action == "delete":
-                cur.execute("DELETE FROM market_chart_drawings WHERE id=%s AND user_id=%s AND code=%s",
-                            (int(payload.get("id") or 0), str(uid), code))
-                conn.commit()
-                return jsonify({"ok": True, "deleted": cur.rowcount})
-            kind = str(payload.get("kind") or "")
-            points = payload.get("points")
-            if kind not in ("horizontal", "trendline") or not isinstance(points, list):
-                return jsonify({"error": "invalid_drawing"}), 400
-            expected_points = 1 if kind == "horizontal" else 2
-            if len(points) != expected_points:
-                return jsonify({"error": "invalid_points"}), 400
-            clean = []
-            for point in points:
-                if not isinstance(point, dict):
-                    return jsonify({"error": "invalid_point"}), 400
-                day = str(point.get("date") or "")[:10]
-                try:
-                    datetime.strptime(day, "%Y-%m-%d")
-                    price_value = float(point.get("price"))
-                    if not math.isfinite(price_value) or price_value <= 0:
-                        raise ValueError
-                except (TypeError, ValueError, OverflowError):
-                    return jsonify({"error": "invalid_point"}), 400
-                clean.append({"date": day, "price": price_value})
-            if kind == "trendline" and clean[0] == clean[1]:
-                return jsonify({"error": "degenerate_trendline"}), 400
-            drawing_id = payload.get("id")
-            if drawing_id:
-                cur.execute("""UPDATE market_chart_drawings SET kind=%s, points=CAST(%s AS JSONB),
-                               updated_at=NOW() WHERE id=%s AND user_id=%s AND code=%s RETURNING id""",
-                            (kind, json.dumps(clean), int(drawing_id), str(uid), code))
-                row = cur.fetchone()
-                if not row:
-                    conn.rollback()
-                    return jsonify({"error": "not_found"}), 404
-                drawing_id = row[0]
-            else:
-                cur.execute("""INSERT INTO market_chart_drawings(user_id,code,kind,points)
-                               VALUES (%s,%s,%s,CAST(%s AS JSONB)) RETURNING id""",
-                            (str(uid), code, kind, json.dumps(clean)))
-                drawing_id = cur.fetchone()[0]
-            conn.commit()
-            return jsonify({"ok": True, "id": drawing_id})
-        except Exception as exc:
-            conn.rollback()
-            print("⚠️ 圖表標線保存失敗：%s" % type(exc).__name__, flush=True)
-            return jsonify({"error": "storage_error"}), 500
-        finally:
-            release_db_connection(conn)
-    conn = get_db_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute("SELECT id,kind,points FROM market_chart_drawings WHERE user_id=%s AND code=%s ORDER BY id",
-                    (str(uid), code))
-        rows = cur.fetchall()
-        drawings = [{"id": row[0], "kind": row[1], "points": row[2]} for row in rows]
-        return jsonify({"drawings": drawings})
-    except Exception as exc:
-        print("⚠️ 圖表標線讀取失敗：%s" % type(exc).__name__, flush=True)
-        return jsonify({"drawings": [], "error": "storage_error"}), 500
-    finally:
-        release_db_connection(conn)
+    """看盤頁已由個股概況取代；舊書籤和舊通知裡的連結照樣能用。"""
+    code = normalize_code(str(request.values.get("code") or request.values.get("q") or ""))
+    args = {key: request.args[key] for key in ("t", "fragment") if request.args.get(key)}
+    if _STOCK_CODE.fullmatch(code or ""):
+        return redirect("/web/stock-analysis?" + urlencode({"code": code, **args}))
+    return redirect("/web/stocks" + ("?" + urlencode(args) if args else ""))
 
 
 _STOCK_CODE = re.compile(r"\d{4,6}[A-Z]?")
 _STOCK_PAGE_CACHE = {}
+_STOCK_PAGE_JOBS = {}
+_STOCK_PAGE_LOCK = threading.Lock()
 
 
 def _html_fragment(body, status=200):
@@ -44126,50 +43408,97 @@ def _html_fragment(body, status=200):
 @web_login_required
 def web_stock_page_answers(uid):
     """個股頁的六個問題：估值、營收、獲利、籌碼、走勢、消息；判讀和選股工作台內頁同一套。"""
-    import stock_page
     code = normalize_code(request.args.get("code", ""))
     if not _STOCK_CODE.fullmatch(code or ""):
         return _html_fragment('<p class="sp-empty">參數不正確。</p>', 400)
-    now = time.time()
+    try:
+        return _html_fragment(_stock_page_body(code) or _stock_page_job(code)["answers"].result())
+    except Exception as exc:
+        print("❌ 個股頁內容失敗 %s：%s: %s" % (code, type(exc).__name__, exc), flush=True)
+        return _html_fragment('<section class="wbk-card sp-wait">這檔的資料暫時讀不到，稍後再試</section>')
+
+
+def _stock_page_body(code):
     with _WB_KLINE_LOCK:
         hit = _STOCK_PAGE_CACHE.get(code)
-    if hit and now - hit[0] < (60 if _is_taiwan_intraday_window() else 600):
-        return _html_fragment(hit[1])
-    # 公告第一次要連公開資訊觀測站，和其他資料同時等
-    pool = ThreadPoolExecutor(max_workers=1)
-    events_job = pool.submit(_stock_events, code)
-    pool.shutdown(wait=False)
-    stock = get_realtime_stock(code, rng="1y") or {}
-    bars = []
-    for day, close, volume in zip(stock.get("close_dates") or [], stock.get("closes") or [], stock.get("volumes") or []):
-        try:
-            if close:
-                bars.append((date.fromisoformat(str(day)[:10]), float(close), float(volume or 0)))
-        except ValueError:
-            continue
+    if hit and time.time() - hit[0] < (hit[2] or (60 if _is_taiwan_intraday_window() else 600)):
+        return hit[1]
+    return None
+
+
+def _stock_page_job(code):
+    """開頁那一刻就把日線、公告和六題一起開始準備，版頭和六題兩個請求共用同一份。
+
+    同一檔正在準備時直接共用，不重複抓。日線不等證交所即時行情 (MIS)：新加坡主機
+    常連不上，每次都要空等近兩秒，手上有現成的就用，沒有就用 Yahoo 日線。
+    """
+    with _STOCK_PAGE_LOCK:
+        job = _STOCK_PAGE_JOBS.get(code)
+        if job:
+            return job
+        pool = ThreadPoolExecutor(max_workers=4)
+        job = {"price": pool.submit(lambda: get_realtime_stocks_bulk(
+                   [code], rng="1y", skip_mis=True, quote_overrides=_cached_mis_quotes([code])) or {}),
+               "events": pool.submit(_stock_events, code)}
+        job["answers"] = pool.submit(_stock_page_answers, code, job, pool)
+        _STOCK_PAGE_JOBS[code] = job
+
+    def done(_future):
+        with _STOCK_PAGE_LOCK:
+            _STOCK_PAGE_JOBS.pop(code, None)
+        pool.shutdown(wait=False)
+    job["answers"].add_done_callback(done)
+    return job
+
+
+def _stock_page_answers(code, job, pool):
+    """六題的 HTML；估值和籌碼同時讀，公告最多等到開頁後 2.5 秒。"""
+    import stock_page
+    saved = _stock_page_body(code)
+    if saved:
+        return saved
+    started = time.time()
+
+    def bars():
+        rows, stock = [], job["price"].result().get(code) or {}
+        for day, close, volume in zip(stock.get("close_dates") or [], stock.get("closes") or [], stock.get("volumes") or []):
+            try:
+                if close:
+                    rows.append((date.fromisoformat(str(day)[:10]), float(close), float(volume or 0)))
+            except ValueError:
+                continue
+        return rows
+
+    value_job = None if is_etf(code) else pool.submit(_wb_value_data, code, lambda: [bar[:2] for bar in bars()])
     inst = []
     try:
         inst = _inst_history_rows(code, 130)
     except Exception as exc:
         print("⚠️ 個股頁法人資料失敗 %s：%s" % (code, type(exc).__name__), flush=True)
-    value, complete = (None, True) if is_etf(code) else _wb_value_data(code, lambda: [bar[:2] for bar in bars])
-    chips, chips_complete = _wb_chips_data(code, lambda: bars, inst[-30:])
+    chips, chips_complete = _wb_chips_data(code, bars, inst[-30:])
+    value, complete = value_job.result() if value_job else (None, True)
+    try:
+        stock = job["price"].result().get(code) or {}
+    except Exception as exc:
+        print("⚠️ 個股頁日線失敗 %s：%s" % (code, type(exc).__name__), flush=True)
+        stock = {}
     kline = _wb_kline_payload(code, "blackhorse", stock, [(row[0], row[4]) for row in inst])
     late = False
     try:
-        events = events_job.result(timeout=2.5)
+        events = job["events"].result(timeout=max(.1, 2.5 - (time.time() - started)))
     except Exception as exc:  # 逾時就先用事件庫裡的，背景抓完會留在快取
         print("⚠️ 個股頁公告失敗 %s：%s" % (code, type(exc).__name__), flush=True)
         events, late = _stock_events(code, network=False), True
     if not (value or chips or kline):
-        return _html_fragment('<section class="wbk-card sp-wait">這檔的資料暫時讀不到，稍後再試</section>')
+        return '<section class="wbk-card sp-wait">這檔的資料暫時讀不到，稍後再試</section>'
     body = stock_page.render_answers(code, value, chips, kline, events, late)
-    if complete and chips_complete and kline and not late:
-        with _WB_KLINE_LOCK:
-            if len(_STOCK_PAGE_CACHE) >= 40:
-                _STOCK_PAGE_CACHE.pop(next(iter(_STOCK_PAGE_CACHE)))
-            _STOCK_PAGE_CACHE[code] = (now, body)
-    return _html_fragment(body)
+    # 有缺的只留 20 秒，剛好夠版頭後面那個請求拿去用
+    keep = None if complete and chips_complete and kline and not late else 20
+    with _WB_KLINE_LOCK:
+        if len(_STOCK_PAGE_CACHE) >= 40:
+            _STOCK_PAGE_CACHE.pop(next(iter(_STOCK_PAGE_CACHE)))
+        _STOCK_PAGE_CACHE[code] = (time.time(), body, keep)
+    return body
 
 
 def _stock_events(code, network=True):
@@ -44281,10 +43610,13 @@ def web_stock_analysis(uid):
             return None
 
     try:
-        stock = get_realtime_stock(code, rng="1y") or {}
+        prices = _stock_page_job(code)["price"].result
+        scoring = ThreadPoolExecutor(max_workers=1)
+        score_job = scoring.submit(compute_watchlist_scores, [code], prices=prices)
+        scoring.shutdown(wait=False)
+        stock = prices().get(code) or {}
         if not stock:
             return respond_page("個股分析", '<section class="card">目前無法取得有效行情，請稍後重試。</section>', "portfolio")
-        score = (compute_watchlist_scores([code]) or {}).get(code) or {}
         name = short_company_name(stock_display_name(code, dict(_t86_cache.get("data") or {}), stock.get("name")))
         price, pct = num(stock.get("close") or stock.get("price")), num(stock.get("pct"))
 
@@ -44306,6 +43638,7 @@ def web_stock_analysis(uid):
         except Exception as e:
             print(f"⚠️ 個股分析持倉查詢失敗 {code}: {e}")
 
+        score = (score_job.result() or {}).get(code) or {}
         day = str(stock.get("close_date") or (stock.get("close_dates") or [""])[-1]).replace("-", "")[:8]
         trading = day == taiwan_today().strftime("%Y%m%d") and _is_taiwan_intraday_window()
         date_txt = f"{int(day[4:6])}/{int(day[6:8])} {'盤中' if trading else '收盤'}" if re.fullmatch(r"\d{8}", day) else ""
@@ -62248,13 +61581,6 @@ def web_industry_map(uid):
     response = make_response(respond_page("產業地圖", _industry_map_body(request.args), "industry_map"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
-
-
-def _industry_stock_tags(code, *, compact=False):
-    from industry_map import base_catalogue
-    from industry_map_ui import tag_links
-    cached = _industry_map_store.cached
-    return tag_links(cached[0] if cached else base_catalogue(), code, compact=compact)
 
 
 from short_term import create_blueprint as create_short_term_blueprint, market_suffix as short_term_market_suffix

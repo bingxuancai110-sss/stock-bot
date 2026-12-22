@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=13" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=14" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 
@@ -40,10 +40,9 @@ def test_notification_switches_become_native_switches_under_the_finger():
 
 def test_targets_exist_in_the_pages():
     src = source()
-    for selector in (".app-bottom-nav a", "[data-push-enable]", "[data-p2-buy]", "[data-p2-sell]",
-                     ".market-add-form button[type=\"submit\"]", "[data-haptic]"):
+    for selector in (".app-bottom-nav a", "[data-push-enable]", "[data-p2-buy]", "[data-p2-sell]", "[data-haptic]"):
         assert f"'{selector}'" in JS, selector
-    for marker in ('class="app-bottom-nav"', 'class="market-add-form"', "data-p2-buy=", "data-p2-sell",
+    for marker in ('class="app-bottom-nav"', "data-p2-buy=", "data-p2-sell",
                    'class="push-switch-input"', "data-push-enable"):
         assert marker in src, marker
 
