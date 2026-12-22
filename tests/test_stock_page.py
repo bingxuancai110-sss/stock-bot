@@ -1,4 +1,5 @@
 """個股頁（六個問題點開展開）與個股清單（表格）。"""
+from types import SimpleNamespace
 import datetime as dt
 from pathlib import Path
 import re
@@ -33,7 +34,7 @@ def _chips(inst=INST):
 def _kline():
     stock = {"close_dates": [d.isoformat() for d in DAYS], "opens": CLOSES, "highs": [c + 1 for c in CLOSES], "lows": [c - 1 for c in CLOSES],
              "closes": CLOSES, "volumes": [1_000_000] * 80}
-    return wb_kline.build_payload(stock, [(r[0], r[4]) for r in INST], "blackhorse")
+    return wb_kline.build_payload(stock, [(r[0], r[4]) for r in INST], "stock")
 
 
 def _questions(page):
@@ -43,7 +44,7 @@ def _questions(page):
 def test_all_questions_in_order_and_closed():
     event = {"day": "2026-12-17", "title": "公告 取得設備", "detail": ""}
     page = sp.render_answers("1111", _value(), _chips(), _kline(), [("重訊", event)])
-    assert _questions(page) == ["value", "revenue", "profit", "chips", "trend", "events"]
+    assert _questions(page) == ["trend", "chips", "revenue", "profit", "value", "events"]
     assert "<details open" not in page and "12/17 公告取得設備" in page
     assert _value()["verdict"] in page
     assert page.count("<div") == page.count("</div>") and page.count("<section") == page.count("</section>") == 1
@@ -52,7 +53,7 @@ def test_all_questions_in_order_and_closed():
 def test_questions_without_data_are_left_out():
     # ETF 沒有估值、營收、獲利
     page = sp.render_answers("0050", None, _chips(), _kline(), [])
-    assert _questions(page) == ["chips", "trend", "events"] and "近 60 天沒有公告" in page
+    assert _questions(page) == ["trend", "chips", "events"] and "近 60 天沒有公告" in page
     assert _questions(sp.render_answers("1111", _value(rev=[], quarters=[]), None, None, None)) == ["value"]
 
 
@@ -124,3 +125,59 @@ def test_positions_page_shows_allocation_above_holdings():
     source = (ROOT / "main.py").read_text(encoding="utf-8")
     body = source[source.index('<link rel="stylesheet" href="/static/portfolio-v2.css'):]
     assert body.index("{totals}") < body.index("{allocation_html}") < body.index('<section class="p2-holdings"') < body.index("{stock_page.MARKS_SCRIPT")
+
+
+def test_risk_line_adds_what_the_verdict_leaves_out():
+    kline = {"gap20": 28.4, "trend": ("偏強", "up"), "readings": [{"chart": "ATR", "tone": "warn", "value": "6.9%"}]}
+    assert sp.risk_text(kline, None) == "比月線高 28%，短線漲太急；平均一天震盪 6.9%"
+    assert sp.risk_text({"gap20": 3.0, "trend": ("偏強", "up"), "readings": []}, None) == ""
+    selling = _chips([(day.isoformat(), -400, 0, 0, -400) for day in DAYS[-30:]])
+    assert "法人 10 天賣了 4,000 張" in sp.risk_text(kline, selling)
+
+
+def test_short_titles_and_trimmed_valuation():
+    page = sp.render_answers("1111", _value(), _chips(), _kline(), [])
+    assert [title for title in sp.TITLES.values() if f"<b>{title}</b>" in page] == list(sp.TITLES.values())
+    assert "本益成長比" not in page and "本益比" in page
+    # 工作台內頁維持原本的問句
+    assert "現在貴不貴？" in sp.value_rows(_value())
+
+
+def test_watch_button_states():
+    assert sp.watch_button("1111", None, "x") == "" and "加入自選" in sp.watch_button("1111", False, "x")
+    assert 'aria-pressed="true"' in sp.watch_button("1111", True, "x")
+
+
+def test_event_titles_keep_spaces_between_latin_words():
+    assert sp._clean("法說會 12/16 13:30") == "法說會12/16 13:30"
+    assert sp._clean("代子公司 PEONY INVESTMENT 公告\n董事會 決議") == "代子公司PEONY INVESTMENT公告董事會決議"
+
+
+def _route(name, scope):
+    """只取 main.py 裡的一個函式來跑，不載入整個主程式。"""
+    source = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
+    body = source[source.index(f"def {name}("):]
+    exec(body[:re.search(r"\n\n\n", body).start()], scope)
+    return scope[name]
+
+
+def test_late_events_row_is_served_alone():
+    event = ("重大訊息", {"day": "2026-12-20", "title": "公告董事會決議", "detail": ""})
+    route = _route("web_stock_page_answers", {
+        "normalize_code": str, "_STOCK_CODE": re.compile(r"\d{4}"), "request": SimpleNamespace(args={"code": "1111", "part": "events"}),
+        "_html_fragment": lambda html, status=200: html, "_stock_events": lambda code: [event]})
+    assert 'data-q="events"' in route("u") and "公告董事會決議" in route("u")
+
+
+def test_watch_route_needs_csrf_and_saves_or_removes():
+    calls, scope = [], {
+        "normalize_code": str, "_STOCK_CODE": re.compile(r"\d{4}"), "jsonify": lambda **data: data,
+        "add_watchlist_db": lambda uid, code: calls.append(("add", code)) or True,
+        "remove_watchlist_db": lambda uid, code: calls.append(("remove", code)) or True}
+    route = _route("web_stock_watch", scope)
+    for allowed in (False, True):
+        scope["valid_web_csrf"] = lambda uid: allowed
+        for save in ("1", "0"):
+            scope["request"] = SimpleNamespace(form={"code": "1111", "save": save})
+            assert route("u")[1] == (200 if allowed else 403)
+    assert calls == [("add", "1111"), ("remove", "1111")]

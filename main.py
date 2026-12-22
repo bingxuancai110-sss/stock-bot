@@ -10,6 +10,8 @@ def _line_external_browser_url(url):
 
 import os
 import re
+import price_levels
+import price_limits
 import calendar
 import html
 import base64
@@ -1160,7 +1162,7 @@ def run_daily_change_detection(snapshot_date=None):
     _save_events(snapshot_date, None, _sort_events(events), briefing_date)
     if snapshot_date == taiwan_today() and is_twse_trading_day(snapshot_date):
         try:
-            print(push_anomaly_events(snapshot_date, base_url=DEFAULT_WEB_BASE_URL))
+            print(push_key_level_alerts(base_url=DEFAULT_WEB_BASE_URL))
         except Exception as exc:
             print(f"⚠️ 異常提醒推播流程失敗：{exc}")
     return (f"盤前變化偵測完成：{len(events)} 個全市場事件、"
@@ -2684,7 +2686,7 @@ def init_db():
         # 使用者在 App 自己勾選的通知類型（只走 App 推播，不占 LINE 額度）。
         cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS daily BOOLEAN NOT NULL DEFAULT FALSE")
         cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS anomaly BOOLEAN NOT NULL DEFAULT FALSE")
-        # 持股事件（持股或自選股）各類推播，預設開啟，可在通知設定個別關掉。
+        # 持股事件各類推播，預設開啟，可在通知設定個別關掉。
         for _ev_col in ("ev_exdiv", "ev_material", "ev_conference", "ev_insider"):
             cursor.execute(f"ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS {_ev_col} BOOLEAN NOT NULL DEFAULT TRUE")
         # 伺服器自己的設定值（目前只有推播用的 VAPID 金鑰；有 VAPID_PRIVATE_KEY 環境變數時優先用它）。
@@ -3447,6 +3449,7 @@ def _push_line_with_retry(user_id, message, max_attempts=3, reply=False):
     chat_id = _line_chat_id(user_id)
     if not chat_id:
         return None
+    getattr(message, "__dict__", {}).pop("_app_push", None)  # App 專用的內容，不能跟著送給 LINE
     last_exc = None
     for attempt in range(1, max_attempts + 1):
         try:
@@ -4528,149 +4531,83 @@ def get_anomaly_user_settings(user_id):
     finally:
         release_db_connection(conn)
 
-def _anomaly_daily_sent_count(snapshot_date, user_id):
+def _alert_holdings(uids):
+    """{使用者: {代號: 平均成本}}；今天才買的成本給 None，不會剛買就說從賺變賠。"""
+    out = {str(uid): {} for uid in uids}
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT COUNT(*) FROM line_anomaly_sent WHERE snapshot_date=%s AND user_id=%s", (snapshot_date, str(user_id)))
-        n = int(cur.fetchone()[0] or 0)
-        cur.close(); return n
-    except Exception as exc:
-        print(f"⚠️ 讀取異常提醒日額度失敗 {user_id}: {exc}")
-        return 0
+        cur.execute("""SELECT user_id, code, SUM(shares * cost) / SUM(shares), BOOL_OR(bought_on >= %s)
+                       FROM positions WHERE user_id = ANY(%s) AND shares > 0 GROUP BY user_id, code""", (taiwan_today(), list(out)))
+        for uid, code, cost, fresh in cur.fetchall():
+            out[str(uid)][str(code).strip()] = None if fresh or not cost else float(cost)
+        conn.rollback()
+        cur.close()
     finally:
         release_db_connection(conn)
+    return out
 
-def _anomaly_recent_sent(snapshot_date, user_id, event_key, cooldown_minutes):
+
+def _alert_lines(codes, ttl, day):
+    """今天的盤中走勢，一次一批抓完；還停在前一個交易日的不算。"""
+    import position_intraday
+    codes, markets, lines = sorted(codes), get_market_map() or {}, {}
+    for start in range(0, len(codes), position_intraday.MAX_CODES):
+        lines.update(position_intraday.lines(codes[start:start + position_intraday.MAX_CODES], markets, ttl))
+    return {code: line for code, line in lines.items() if line["day"] == day.isoformat()}
+
+
+_ALERT_LEVELS = {"day": None, "levels": {}}
+
+
+def _alert_levels(code, prev, day):
+    """這檔今天要看的價位，一天只算一次；日線和昨收對不上 (備份太舊、除權息) 就先不用。"""
+    import stock_alerts
+    from exdividend import previous_trading_day
+    if _ALERT_LEVELS["day"] != day:
+        _ALERT_LEVELS.update(day=day, levels={})
+    if code not in _ALERT_LEVELS["levels"]:
+        stock = _daily_bars().get(code) or {}
+        rows = zip(stock.get("close_dates") or [], stock.get("closes") or [], stock.get("highs") or [], stock.get("lows") or [])
+        rows = [row for row in rows if str(row[0])[:10] < day.isoformat() and all(row[1:])]
+        yesterday = previous_trading_day(day, is_twse_trading_day)
+        if rows and str(rows[-1][0])[:10] == previous_trading_day(yesterday, is_twse_trading_day).isoformat():
+            rows.append((yesterday, prev, prev, prev))  # Yahoo 有時少給最後一天，用昨收補上
+        levels = stock_alerts.daily_levels(rows)
+        if not levels or abs(levels["prev"] / prev - 1) > .003:
+            return None
+        _ALERT_LEVELS["levels"][code] = levels
+    return _ALERT_LEVELS["levels"][code]
+
+
+def _alert_history(day):
+    """{使用者: ({最近講過的 key}, 今天幾則)}；同一則的 key 寫入時間相同。"""
+    import stock_alerts
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute("""SELECT 1 FROM line_anomaly_sent
-                      WHERE snapshot_date=%s AND user_id=%s AND event_key=%s
-                        AND sent_at >= NOW() - (%s * INTERVAL '1 minute') LIMIT 1""",
-                    (snapshot_date, str(user_id), str(event_key), int(cooldown_minutes)))
-        ok = cur.fetchone() is not None
-        cur.close(); return ok
-    except Exception as exc:
-        print(f"⚠️ 讀取異常提醒冷卻失敗 {user_id}: {exc}")
-        return True
+        cur.execute("""SELECT user_id, ARRAY_AGG(event_key), COUNT(DISTINCT sent_at) FILTER (WHERE snapshot_date=%s)
+                       FROM line_anomaly_sent WHERE snapshot_date > %s AND LEFT(event_key, 6) = 'level_' GROUP BY user_id""",
+                    (day, day - timedelta(days=stock_alerts.QUIET_DAYS)))
+        found = {str(uid): (set(keys), int(count)) for uid, keys, count in cur.fetchall()}
+        conn.rollback()
+        cur.close()
+        return found
     finally:
         release_db_connection(conn)
 
-def _claim_anomaly_event(snapshot_date, user_id, event_key):
+
+def _mark_alert(day, user_id, keys):
     conn = get_db_connection()
     try:
         cur = conn.cursor()
         cur.execute("""INSERT INTO line_anomaly_sent(snapshot_date, user_id, event_key)
-                       VALUES (%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id""",
-                    (snapshot_date, str(user_id), str(event_key)))
-        ok = cur.fetchone() is not None
-        conn.commit(); cur.close(); return ok
-    except Exception as exc:
-        conn.rollback(); print(f"⚠️ 異常提醒去重失敗：{exc}"); return False
+                       SELECT %s, %s, UNNEST(%s) ON CONFLICT DO NOTHING""", (day, str(user_id), list(keys)))
+        conn.commit()
+        cur.close()
     finally:
         release_db_connection(conn)
 
-def _release_anomaly_claim(snapshot_date, user_id, event_key):
-    """LINE 實際發送失敗時撤銷本次 claim，讓後續重試不會被錯誤去重卡死。"""
-    conn = get_db_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute("DELETE FROM line_anomaly_sent WHERE snapshot_date=%s AND user_id=%s AND event_key=%s", (snapshot_date, str(user_id), str(event_key)))
-        conn.commit(); cur.close()
-    except Exception as exc:
-        try: conn.rollback()
-        except Exception: pass
-        print(f"⚠️ 撤銷異常提醒 claim 失敗：{exc}")
-    finally:
-        release_db_connection(conn)
-
-def _format_anomaly_line(event, base_url=None):
-    level = str(event.get("severity") or "A").upper()
-    icon = "🚨" if level == "S" else "⚡"
-    lines = [f"{icon} 【台股異常提醒】", "", str(event.get("title") or "市場異常事件")]
-    if event.get("detail"):
-        lines.append(str(event["detail"]))
-    lines += ["", "這是事件提醒，不代表買賣建議。"]
-    if base_url:
-        lines.append(f"查看完整戰情：{base_url}/")
-    return "\n".join(lines)
-
-def _aggregate_anomaly_events(events, snapshot_date):
-    """推播前先把大量同類事件合併，避免 LINE 被單一類型事件洗版。
-
-    規則：
-    1. 三大法人方向反轉：同一批次合成 1 則。
-    2. 今日新增黑馬：每天最多形成 1 則。
-    3. 其他事件維持原本逐事件處理，交給日額度與冷卻保護。
-    """
-    grouped = []
-    institutional = []
-    blackhorse_entered = []
-    seen_blackhorse_codes = set()
-
-    for row in events:
-        severity, category, title, detail, event_key = row
-        category = str(category or "")
-        event_key = str(event_key or "")
-        if category == "institutional" and event_key.startswith("institutional_direction_"):
-            institutional.append(row)
-            continue
-        if category == "blackhorse" and event_key == "blackhorse_entered":
-            # 同一資料日若產生重複事件，只保留不同股票。
-            try:
-                # detail 通常是「A、B、C」；title 則提供總檔數。
-                for name in str(detail or "").split("、"):
-                    name = name.strip()
-                    if name:
-                        blackhorse_entered.append(name)
-            except Exception:
-                pass
-            continue
-        grouped.append({
-            "severity": severity, "category": category, "title": title,
-            "detail": detail, "event_key": event_key
-        })
-
-    if institutional:
-        # 依方向分組；同一批次只發一則。
-        direction_groups = {}
-        for severity, category, title, detail, event_key in institutional:
-            direction = "買超轉賣超" if "買超轉賣超" in str(title) else "賣超轉買超"
-            name = str(title).split("法人方向：", 1)[0].strip()
-            direction_groups.setdefault(direction, []).append(name)
-        names = []
-        for direction in ("買超轉賣超", "賣超轉買超"):
-            vals = direction_groups.get(direction, [])
-            if vals:
-                names.append(f"\n🔄 {direction}（{len(vals)} 檔）：" + "、".join(vals[:12]) + ("⋯" if len(vals) > 12 else ""))
-        total = len(institutional)
-        grouped.append({
-            "severity": "S",
-            "category": "institutional",
-            "title": f"法人異常｜{total} 檔方向反轉",
-            "detail": "三大法人合計方向出現反轉。" + "".join(names),
-            "event_key": f"institutional_direction_batch_{snapshot_date}"
-        })
-
-    if blackhorse_entered:
-        # 每個資料日只建立一個黑馬新增事件；即使 cron 重跑也靠 event_key 去重。
-        unique_names = []
-        for name in blackhorse_entered:
-            if name not in seen_blackhorse_codes:
-                seen_blackhorse_codes.add(name)
-                unique_names.append(name)
-        grouped.append({
-            "severity": "A",
-            "category": "blackhorse",
-            "title": f"今日新增 {len(unique_names)} 檔黑馬",
-            "detail": "、".join(unique_names[:12]) + ("⋯" if len(unique_names) > 12 else ""),
-            "event_key": f"blackhorse_entered_daily_{snapshot_date}"
-        })
-
-    # S 優先、同級維持原本順序。
-    grouped.sort(key=lambda e: 0 if str(e.get("severity")).upper() == "S" else 1)
-    return grouped
 
 def _stock_name_for_digest(code, fallback=None):
     try:
@@ -4680,175 +4617,55 @@ def _stock_name_for_digest(code, fallback=None):
         return str(fallback or code).strip()
 
 
-def _digest_event_title(event):
-    """盤後摘要顯示股票名稱，不讓使用者只看到代號。"""
-    title = str(event.get("title") or "").strip()
-    evidence = event.get("evidence") or {}
-    code = evidence.get("code")
-    if not code:
-        m = re.search(r"(?:你的)?([0-9]{4,6}[A-Z]?)", title)
-        code = m.group(1) if m else None
-    if code and code in title:
-        name = _stock_name_for_digest(code)
-        title = title.replace(str(code), f"{name}（{code}）")
-    return title
+_ALERT_LOCK = threading.Lock()
 
 
-def _build_postmarket_anomaly_digest(events, snapshot_date, base_url=None):
-    """盤後精華：最多 5 項，優先呈現持股與有明確證據的重大變化。"""
-    events = list(events or [])
-    if not events:
-        return None
-
-    priority = {
-        "watchlist": 0, "watchlist_position": 0,
-        "institutional": 1, "radar": 2, "blackhorse": 3,
-        "market": 4, "news": 5,
-    }
-    selected = [
-        e for e in events
-        if str(e.get("category") or "") in priority
-    ]
-    # 法人連續性等例行變化不單獨佔版面，只保留方向反轉。
-    selected = [
-        e for e in selected
-        if not (
-            str(e.get("category") or "") == "institutional"
-            and "方向反轉" not in str(e.get("title") or "")
-        )
-    ]
-
-    filtered = []
-    for e in selected:
-        title = str(e.get("title") or "")
-        if "黑馬 #1 換人" in title:
-            m = re.search(r"換人[:：]?\s*([^，, ]+).*?([A-Za-z0-9一-龥\-]+)\s*上升至 #1", title)
-            if m and m.group(1) == m.group(2):
-                continue
-        # 沒有實際內容的新聞標題不推播，避免只告知「有新聞」。
-        if str(e.get("category") or "") == "news":
-            detail = " ".join(str(e.get("detail") or "").split())
-            if len(detail) < 12:
-                continue
-        filtered.append(e)
-
-    # 先按事件嚴重度，再按使用者關聯性排序；最多五項，避免 LINE 長訊息洗版。
-    filtered.sort(key=lambda e: (
-        -CHANGE_LEVEL.get(str(e.get("severity") or "C").upper(), 1),
-        priority.get(str(e.get("category") or ""), 9)
-    ))
-    selected = filtered[:5]
-    if not selected:
-        return None
-
-    has_s = any(str(e.get("severity") or "A").upper() == "S" for e in selected)
-    lines = ["📊 【台股盤後精華】", ""]
-    headings = {
-        "watchlist": "📌 持股變化",
-        "watchlist_position": "📌 持股變化",
-        "institutional": "🔄 法人異動",
-        "blackhorse": "🐎 黑馬異動",
-        "radar": "📡 雷達訊號",
-        "market": "🌎 市場變化",
-        "news": "📰 重要新聞",
-    }
-    last_category = None
-    for e in selected:
-        category = str(e.get("category") or "")
-        if category != last_category:
-            lines.append(headings.get(category, "📍 其他變化"))
-            last_category = category
-        title = _digest_event_title(e)
-        detail = " ".join(str(e.get("detail") or "").split())
-        if len(detail) > 90:
-            detail = detail[:87] + "..."
-        lines.append(f"• {title}" + (f"｜{detail}" if detail else ""))
-
-    lines += ["", "📌 以上為資料異動整理，不代表買賣建議。"]
-    if base_url:
-        lines.append(f"👉 查看完整分析：{base_url}/")
-    text = "\n".join(lines)
-    return {
-        "severity": "S" if has_s else "A",
-        "title": f"盤後精華｜{len(selected)} 項",
-        "detail": text,
-        "event_key": f"postmarket_digest_{snapshot_date}",
-    }
+def push_key_level_alerts(users=None, base_url=None):
+    """持股到了該做決定的價位才通知；盤中每十分鐘看一次，收盤後再看一次收盤價。"""
+    if not _ALERT_LOCK.acquire(blocking=False):
+        return "持股關鍵價位：上一輪還沒跑完"
+    try:
+        return _push_key_level_alerts(users, base_url)
+    finally:
+        _ALERT_LOCK.release()
 
 
-def push_anomaly_events(snapshot_date, users=None, base_url=None):
-    """收盤後異常提醒改為「一人一天一則」盤後摘要。
-
-    16:00 左右若同時偵測到多個異常，全部先合併，再只發一則 LINE；
-    不再逐事件連續推播，避免同一個盤後時段洗版。
-    """
-    # 最後一道保護：即使排程或人工呼叫誤在休市日執行，也絕不消耗 LINE 額度。
-    if not is_twse_trading_day(snapshot_date):
-        return f"異常提醒跳過：{snapshot_date} 非台股交易日，不發送 LINE。"
+def _push_key_level_alerts(users, base_url):
+    import stock_alerts
+    day = taiwan_today()
+    if not is_twse_trading_day(day):
+        return "持股關鍵價位：今天休市"
     if not _admin_feature_enabled('line_anomaly'):
-        return "異常提醒目前已由管理員關閉。"
-    users = list(users if users is not None else get_anomaly_notify_users())
-    if not users:
-        return "異常提醒：沒有開啟的使用者"
-
-    sent = failed = skipped = 0
-    for uid in users:
-        if is_user_quiet_hours(uid):
-            skipped += 1
-            print(f"🔕 異常提醒跳過靜音時段 {uid}")
+        return "持股關鍵價位：目前已由管理員關閉"
+    users = [str(uid) for uid in (users if users is not None else get_anomaly_notify_users()) if not is_user_quiet_hours(uid)]
+    holdings = {uid: held for uid, held in _alert_holdings(users).items() if held}
+    if not holdings:
+        return "持股關鍵價位：沒有要看的持股"
+    # 除權息當天股價本來就會往下調，不是跌破
+    adjusted = {item["code"] for item in _exdiv_schedule(saved_first=True) if item.get("ex_date") == day.isoformat()}
+    lines = _alert_lines({code for held in holdings.values() for code in held} - adjusted, 60, day)
+    levels = {code: found for code, line in lines.items() if (found := _alert_levels(code, line["prev"], day))}
+    history, sent = _alert_history(day), 0
+    for uid, held in holdings.items():
+        said, count = history.get(uid, (set(), 0))
+        if count >= get_anomaly_user_settings(uid)[0]:
             continue
-
-        daily_limit, cooldown, s_bypass = get_anomaly_user_settings(uid)
-        daily_sent = _anomaly_daily_sent_count(snapshot_date, uid)
-
-        conn = get_db_connection()
-        try:
-            cur = conn.cursor()
-            cur.execute("""SELECT severity, category, title, detail, event_key
-                          FROM premarket_events WHERE snapshot_date=%s AND user_id=%s
-                            AND severity IN ('S','A')
-                          ORDER BY CASE severity WHEN 'S' THEN 0 ELSE 1 END, id DESC LIMIT 50""",
-                        (snapshot_date, str(uid)))
-            raw_events = cur.fetchall()
-            cur.close()
-        finally:
-            release_db_connection(conn)
-
-        # 先做既有同類合併，再把整批事件合成「一則盤後摘要」。
-        normalized = _aggregate_anomaly_events(raw_events, snapshot_date)
-        digest = _build_postmarket_anomaly_digest(normalized, snapshot_date, base_url=base_url)
-        if not digest:
-            continue
-
-        event_key = digest["event_key"]
-        severity = digest["severity"]
-
-        if _anomaly_recent_sent(snapshot_date, uid, event_key, cooldown):
-            skipped += 1
-            continue
-        if daily_sent >= ANOMALY_HARD_DAILY_CAP:
-            skipped += 1
-            continue
-        if daily_sent >= daily_limit and not (severity == "S" and s_bypass):
-            skipped += 1
-            continue
-        if not _claim_anomaly_event(snapshot_date, uid, event_key):
-            skipped += 1
-            continue
-
-        try:
-            _push_line_with_retry(
-                uid,
-                TextSendMessage(text=digest["detail"]),
-            )
-            sent += 1
-            daily_sent += 1
-        except Exception as exc:
-            _release_anomaly_claim(snapshot_date, uid, event_key)
-            failed += 1
-            print(f"❌ 盤後異常摘要推播失敗 {uid}: {exc}")
-
-    return f"盤後異常摘要 done. sent={sent}, failed={failed}, skipped={skipped}"
+        hits = {}
+        for code, cost in held.items():
+            hit = levels.get(code) and stock_alerts.crossing(levels[code], stock_alerts.steady_prices(lines[code]["p"]), cost)
+            if hit and f'level_{code}_{hit["side"]}' not in said:
+                hits[code] = hit
+        for title, body, codes in stock_alerts.build(hits, {code: _stock_name_for_digest(code) for code in hits}):
+            message = TextSendMessage(text=f"{title}\n{body}" + (f"\n\n看持股：{base_url}/web/positions" if base_url else ""))
+            message._app_push = {"title": title, "body": body, "tag": f"level-{codes[0]}-{hits[codes[0]]['side']}",
+                                 "url": f"/web/stock-analysis?code={codes[0]}" if len(codes) == 1 else "/web/positions"}
+            try:
+                _push_line_with_retry(uid, message)
+                _mark_alert(day, uid, [f'level_{code}_{hits[code]["side"]}' for code in codes])
+                sent += 1
+            except Exception as exc:
+                print(f"❌ 持股關鍵價位通知失敗 {uid}: {type(exc).__name__}", flush=True)
+    return f"持股關鍵價位：看了 {len(levels)} 檔，送出 {sent} 則"
 
 
 # ── 自選股分類 ──
@@ -12002,62 +11819,9 @@ def get_realtime_stock(code, rng="3mo", market_suffix=None, force_refresh=False,
                     break
 
             # 支撐／壓力改為「結構型」參考：局部波段高低點（pivot）＋20MA／60MA，
-            # 再以相近價位聚類。這樣不會把單次插針低點直接當成「有效支撐」。
-            def _structure_level(side):
-                bars = hist[-60:] if hist else []
-                candidates = []
-                n = len(bars)
-                radius = 2
-                for i in range(radius, max(radius, n - radius)):
-                    level = bars[i][3] if side == "support" else bars[i][2]
-                    if level is None:
-                        continue
-                    idx = 3 if side == "support" else 2
-                    left = [bars[j][idx] for j in range(i-radius, i) if bars[j][idx] is not None]
-                    right = [bars[j][idx] for j in range(i+1, min(n, i+radius+1)) if bars[j][idx] is not None]
-                    if len(left) < radius or len(right) < radius:
-                        continue
-                    if side == "support" and level <= min(left) and level <= min(right):
-                        candidates.append((float(level), i, "pivot"))
-                    elif side == "resistance" and level >= max(left) and level >= max(right):
-                        candidates.append((float(level), i, "pivot"))
-                if ma20:
-                    candidates.append((float(ma20), n - 1, "ma20"))
-                if ma60:
-                    candidates.append((float(ma60), n - 1, "ma60"))
-                if not candidates:
-                    return None, 0.0
-                same_side = [(lv, idx, kind) for lv, idx, kind in candidates
-                             if (lv < close if side == "support" else lv > close)]
-                if not same_side:
-                    return None, 0.0
-                clusters = []
-                tolerance = 0.015
-                for lv, idx, kind in sorted(same_side, key=lambda x: x[0]):
-                    for c in clusters:
-                        center = c[0] / c[1]
-                        if abs(lv - center) / center <= tolerance:
-                            c[0] += lv
-                            c[1] += 1
-                            c[2] += 2.0 if kind == "pivot" else 1.0
-                            c[3] = max(c[3], idx)
-                            break
-                    else:
-                        clusters.append([lv, 1, 2.0 if kind == "pivot" else 1.0, idx])
-                scored = []
-                for total, count, strength, last_idx in clusters:
-                    center = total / count
-                    dist_pct = abs(close - center) / close * 100
-                    age = max(0, (n - 1) - last_idx)
-                    recency = max(0.55, 1.0 - age / 120.0)
-                    score = strength * recency - dist_pct * 0.08
-                    scored.append((score, center, strength, count))
-                scored.sort(reverse=True)
-                best = scored[0]
-                return round(best[1], 2), round(best[2] + best[3] * 0.25, 2)
-
-            support, support_strength = _structure_level("support")
-            resistance, resistance_strength = _structure_level("resistance")
+            # 再以相近價位聚類 (price_levels)，持股關鍵價位通知也用同一套。
+            support, support_strength = price_levels.structure_level(hist, close, "support", ma20, ma60)
+            resistance, resistance_strength = price_levels.structure_level(hist, close, "resistance", ma20, ma60)
             broke_support = bool(support is None)
             # 結構證據不足時才使用較弱的背景極值；不再用今日高低價乘常數製造價位。
             if support is None:
@@ -21167,9 +20931,6 @@ PUSH_TRADING_DAYS = 21          # 一個月的交易日數，抓保守值
 PUSH_MAX_USERS = PUSH_MONTHLY_QUOTA // PUSH_TRADING_DAYS   # ≈ 9 人
 
 
-ANOMALY_HARD_DAILY_CAP = int(os.environ.get("ANOMALY_HARD_DAILY_CAP", "8") or 8)
-
-
 def _uses_app_push_only(user_id):
     """有 App 推播訂閱、而且不會再送 LINE 的人，不占 LINE 額度。"""
     try:
@@ -21456,10 +21217,11 @@ def _morning_app_push(user_id):
     parts = []
     for item in _morning_macro_data():
         if item.get("group") == "美股指數" and item.get("pct") is not None and item.get("label") in ("費城半導體", "那斯達克", "S&P 500"):
-            parts.append(f"{item['label']} {item['pct']:+.2f}%")
+            parts.append((item["label"], f"{item['label'].replace('費城半導體', '費半').replace('S&P 500', '標普')} {item['pct']:+.1f}%"))
     if not parts:
         return None
-    return {"title": "盤前早報", "body": "昨夜美股：" + "・".join(parts) + "\n點開看資金面、個股與重大訊息",
+    parts = [text for _label, text in sorted(parts, key=lambda p: p[0] != "費城半導體")]
+    return {"title": f"昨夜{parts[0]}", "body": "，".join(parts[1:]) or "點開看今天的早報",
             "url": "/web/portfolio?open=morning", "tag": "morning-brief"}
 
 
@@ -22092,6 +21854,11 @@ def build_leaderboard_settlement_push(user_id, periods, base_url=None):
     )
 
 
+def _leaderboard_app_push(periods):
+    names = [f"{int(period_id[-2:])} 月排行榜" if kind == "month" else f"第 {period_id[-1]} 季排行榜" for kind, period_id, _label in periods]
+    return {"title": "、".join(names) + "結算了", "body": "點開看你的名次", "url": "/web/leaderboard", "tag": "leaderboard"}
+
+
 def push_leaderboard_settlement_notifications(today=None):
     """結算完成後只推一次；月末／季末同日合併為一則 LINE。"""
     today = today or taiwan_today()
@@ -22132,6 +21899,7 @@ def push_leaderboard_settlement_notifications(today=None):
         if not msg:
             skipped += 1
             continue
+        msg._app_push = _leaderboard_app_push(periods)
         try:
             _push_line_with_retry(uid, msg)
             if _mark_leaderboard_settlement_sent(today, uid, period_ids):
@@ -30118,7 +29886,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=8"></script>
+<script defer src="/static/workbench-kline.js?v=9"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -30137,7 +29905,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1222c">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1222e">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-26">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
 <script defer src="/static/onboarding-tour.js?v=tour-13"></script>
@@ -33107,7 +32875,9 @@ def _send_manual_leaderboard_settlement(target_ids, periods):
     for target_uid in target_ids:
         try:
             msg = build_leaderboard_settlement_push(target_uid, periods)
-            if msg: _push_line_with_retry(target_uid, msg); sent += 1
+            if msg:
+                msg._app_push = _leaderboard_app_push(periods)
+                _push_line_with_retry(target_uid, msg); sent += 1
         except Exception as exc:
             failed += 1; print(f"❌ 管理員手動發送排行榜結算通知失敗 {target_uid}: {exc}")
     return sent, failed
@@ -34327,7 +34097,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 
   <ul class="push-benefits" data-push-benefits hidden>
     <li><b>盤前簡報</b>每天開盤前整理好自選股與大盤</li>
-    <li><b>持股異常</b>收盤後急漲急跌、爆量一次通知</li>
+    <li><b>持股關鍵價位</b>跌破支撐、成本或站上壓力才通知</li>
     <li><b>不用 LINE</b>像一般 App 一樣直接跳出來</li>
   </ul>
   <button type="button" class="push-primary" data-push-enable hidden>開啟手機通知</button>
@@ -34343,19 +34113,19 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     <div class="push-group-title">每天</div>
     <label class="push-row"><span><b>每日盤前簡報與新聞</b><small>交易日早上一則</small><em class="push-ch" data-push-chip="daily"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="daily"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>盤後持股異常</b><small>收盤後一則，急漲急跌、爆量</small><em class="push-ch" data-push-chip="anomaly"></em></span>
+    <label class="push-row"><span><b>持股關鍵價位</b><small>跌破支撐、月線、成本，或站上壓力才通知</small><em class="push-ch" data-push-chip="anomaly"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="anomaly"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-row push-fixed"><span><b>排行榜結算</b><small>有參加排行榜時，月榜、賽季結算各一則</small><em class="push-ch" data-push-chip="leaderboard"></em></span></div>
     <label class="push-row" data-push-taiex-row hidden><span><b>月線減碼提醒</b><small>管理員已開通你的權限</small><em class="push-ch" data-push-chip="taiex"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="taiex"><i class="push-switch" aria-hidden="true"></i></label>
-    <div class="push-group-title">持股事件（持股或自選股）</div>
-    <label class="push-row"><span><b>快除權息</b><small>除權息前一天提醒</small><em class="push-ch" data-push-chip="evExdiv"></em></span>
+    <div class="push-group-title">持股事件</div>
+    <label class="push-row"><span><b>快除權息</b><small>前一天晚上提醒，寫出大約領多少</small><em class="push-ch" data-push-chip="evExdiv"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evExdiv"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>重大訊息</b><small>公司發布重大訊息、庫藏股</small><em class="push-ch" data-push-chip="evMaterial"></em></span>
+    <label class="push-row"><span><b>重大訊息</b><small>增減資、併購、換董事長、買庫藏股等大事才通知</small><em class="push-ch" data-push-chip="evMaterial"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evMaterial"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>法說會</b><small>公布要開法說會時</small><em class="push-ch" data-push-chip="evConference"></em></span>
+    <label class="push-row"><span><b>法說會</b><small>開會前一天晚上提醒</small><em class="push-ch" data-push-chip="evConference"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evConference"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>董監申報賣股</b><small>董監事、大股東申報轉讓持股</small><em class="push-ch" data-push-chip="evInsider"></em></span>
+    <label class="push-row"><span><b>董監申報賣股</b><small>要在市場上賣才通知，贈與、信託不算</small><em class="push-ch" data-push-chip="evInsider"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evInsider"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-row push-fixed"><span><b>配股／分割自動調股數</b><small>股數有變動一定通知，不能關</small><em class="push-ch" data-push-chip="exright"></em></span></div>
     <div class="push-group-title">不打擾</div>
@@ -34370,7 +34140,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=8" defer></script>
+<script src="/static/push-settings.js?v=9" defer></script>
 """
 
 
@@ -35504,6 +35274,8 @@ def web_positions(uid):
                         limit_state = "down"
                 except (TypeError, ValueError):
                     limit_state = None
+            else:
+                limit_state = price_limits.state(price.get("close"), price.get("pct"), p["code"]) or None
             quote_stamp_safe = quote_stamp
             code_attr = html.escape(str(p['code']), quote=True)
             lot_count = len(p.get("lots") or []) or 1
@@ -35824,7 +35596,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261222-3" defer></script>
 <script src="/static/positions-hero.js?v=5" defer></script>
-<script src="/static/positions-intraday.js?v=4" defer></script>
+<script src="/static/positions-intraday.js?v=5" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -36037,7 +35809,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       var updates=data.updates||[],hasLimit=updates.some(function(item){return item.limit_state==='up'||item.limit_state==='down';});
       pollInterval=data.market_open?(Number(data.official_count||0)>=Number(data.requested_count||0)?5000:30000):60000;root.style.display=data.market_open?'':'none';
       function setSensitive(el,text){if(!el)return;if(el.hasAttribute('data-home-sensitive')){el.setAttribute('data-home-original',text);el.textContent=window.__stockbotHomePrivacyMasked===true?'******':text;}else el.textContent=text;}
-      updates.forEach(function(item){var row=document.querySelector('[data-position-code="'+String(item.code).replace(/"/g,'\\"')+'"]');if(!row)return;var price=row.querySelector('[data-position-price]'),pct=row.querySelector('[data-position-pct]'),day=row.querySelector('[data-position-day-pl]'),stamp=row.querySelector('[data-position-stamp]');if(pct&&(!preserveUnknownLimit||item.limit_known)){var state=item.limit_known&&(item.limit_state==='up'||item.limit_state==='down')?item.limit_state:'';pct.classList.toggle('is-limit-board',!!state);pct.dataset.limitState=state;pct.dataset.limitKnown=item.limit_known?'1':'0';pct.dataset.limitLabel=state==='up'?'漲停':state==='down'?'跌停':'';}if(limitsOnly||item.price==null)return;if(pct){setSensitive(pct,item.pct==null?'':signedText(item.pct,2)+'%');pct.classList.toggle('up',Number(item.pct)>=0);pct.classList.toggle('down',Number(item.pct)<0);}if(price){setSensitive(price,numberText(item.price,0,Number(item.price)>=1000?0:2));price.classList.remove('flat');price.classList.add('num');price.classList.toggle('up',Number(item.pct)>=0);price.classList.toggle('down',Number(item.pct)<0);}if(day){setSensitive(day,signedText(item.day_pl,0));day.classList.toggle('up',Number(item.day_pl)>=0);day.classList.toggle('down',Number(item.day_pl)<0);}if(stamp)stamp.textContent=(item.source||'最近有效行情')+(item.updated_at?'・'+item.updated_at:'');});
+      updates.forEach(function(item){var row=document.querySelector('[data-position-code="'+String(item.code).replace(/"/g,'\\"')+'"]');if(!row)return;var price=row.querySelector('[data-position-price]'),pct=row.querySelector('[data-position-pct]'),day=row.querySelector('[data-position-day-pl]'),stamp=row.querySelector('[data-position-stamp]');if(pct&&(!preserveUnknownLimit||item.limit_known)){var state=item.limit_state==='up'||item.limit_state==='down'?item.limit_state:'';pct.classList.toggle('is-limit-board',!!state);pct.dataset.limitState=state;pct.dataset.limitKnown=item.limit_known?'1':'0';pct.dataset.limitLabel=state==='up'?'漲停':state==='down'?'跌停':'';}if(limitsOnly||item.price==null)return;if(pct){setSensitive(pct,item.pct==null?'':signedText(item.pct,2)+'%');pct.classList.toggle('up',Number(item.pct)>=0);pct.classList.toggle('down',Number(item.pct)<0);}if(price){setSensitive(price,numberText(item.price,0,Number(item.price)>=1000?0:2));price.classList.remove('flat');price.classList.add('num');price.classList.toggle('up',Number(item.pct)>=0);price.classList.toggle('down',Number(item.pct)<0);}if(day){setSensitive(day,signedText(item.day_pl,0));day.classList.toggle('up',Number(item.day_pl)>=0);day.classList.toggle('down',Number(item.day_pl)<0);}if(stamp)stamp.textContent=(item.source||'最近有效行情')+(item.updated_at?'・'+item.updated_at:'');});
       if(data.market_open)root.textContent=data.note||('現價更新於 '+(data.fetched_at||'剛剛')+'。');
       (data.updates||[]).forEach(function(item){
         if(!Object.prototype.hasOwnProperty.call(item,'value'))return;
@@ -36395,7 +36167,7 @@ def web_workbench_kline(uid):
     """工作台內頁和個股頁的 K 線與判讀；點開單一檔才抓一年日線，不影響列表。"""
     code = str(request.args.get("code") or "").strip()
     mode = str(request.args.get("mode") or "")
-    if not re.fullmatch(r"\d{4,6}[A-Z]?", code) or mode not in ("radar", "blackhorse", "turning", "chips"):
+    if not re.fullmatch(r"\d{4,6}[A-Z]?", code) or mode not in ("radar", "blackhorse", "turning", "chips", "stock"):
         return jsonify(ok=False, error="參數不正確"), 400, {"Cache-Control": "no-store"}
     key, now = (code, mode), time.time()
     with _WB_KLINE_LOCK:
@@ -43495,6 +43267,9 @@ def web_stock_page_answers(uid):
     if not _STOCK_CODE.fullmatch(code or ""):
         return _html_fragment('<p class="sp-empty">參數不正確。</p>', 400)
     try:
+        import stock_page
+        if request.args.get("part") == "events":  # 開頁時公告還沒抓完，晚一點單獨補這一列
+            return _html_fragment(stock_page._events_row(code, _stock_events(code), False))
         return _html_fragment(_stock_page_body(code) or _stock_page_job(code)["answers"].result())
     except Exception as exc:
         print("❌ 個股頁內容失敗 %s：%s: %s" % (code, type(exc).__name__, exc), flush=True)
@@ -43557,7 +43332,7 @@ def _stock_page_answers(code, job, pool):
     except Exception as exc:
         print("⚠️ 個股頁日線失敗 %s：%s" % (code, type(exc).__name__), flush=True)
         stock = {}
-    kline = _wb_kline_payload(code, "blackhorse", stock, [(row[0], row[4]) for row in inst])
+    kline = _wb_kline_payload(code, "stock", stock, [(row[0], row[4]) for row in inst])
     late = False
     try:
         events = job["events"].result(timeout=max(.1, 2.5 - (time.time() - started)))
@@ -43695,19 +43470,21 @@ def web_stock_analysis(uid):
         name = short_company_name(stock_display_name(code, dict(_t86_cache.get("data") or {}), stock.get("name")))
         price, pct = num(stock.get("close") or stock.get("price")), num(stock.get("pct"))
 
-        # 個人持倉：有持有才在版頭顯示一行
-        mine = None
+        # 個人持倉：有持有才在版頭顯示一行；自選讀不到時就不放按鈕
+        mine = watched = None
         try:
             conn = get_db_connection()
             try:
                 cur = conn.cursor()
-                cur.execute("SELECT COALESCE(SUM(shares),0), COALESCE(SUM(shares*cost),0) FROM positions WHERE user_id=%s AND code=%s", (str(uid), code))
+                cur.execute("""SELECT COALESCE(SUM(shares),0), COALESCE(SUM(shares*cost),0),
+                                      EXISTS(SELECT 1 FROM watchlists WHERE user_id=%s AND code=%s)
+                               FROM positions WHERE user_id=%s AND code=%s""", (str(uid), code, str(uid), code))
                 row = cur.fetchone()
                 conn.rollback()
                 cur.close()
             finally:
                 release_db_connection(conn)
-            shares, cost_total = num(row[0]) or 0, num(row[1]) or 0
+            shares, cost_total, watched = num(row[0]) or 0, num(row[1]) or 0, bool(row[2])
             if shares > 0 and cost_total > 0 and price is not None:
                 mine = (shares, (price / (cost_total / shares) - 1) * 100)
         except Exception as e:
@@ -43723,10 +43500,23 @@ def web_stock_analysis(uid):
             industry = industry_name(label) if label else ""
         head = stock_page.head(name, code, industry, price, pct, date_txt, mine,
                                stock_page.score_line(num(score.get("total")), score.get("factors")))
-        return respond_page(f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css()), "portfolio")
+        return respond_page(f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css(), stock_page.watch_button(code, watched, current_web_csrf_token())), "portfolio")
     except Exception as exc:
         print(f"❌ 獨立個股分析頁失敗 {code}: {type(exc).__name__}: {exc}")
         return respond_page("個股概況", f'<section class="card"><h2>個股概況暫時無法完成</h2><p>資料來源或欄位發生錯誤，請稍後重試。</p><p class="sub">{html.escape(type(exc).__name__)}</p></section>', "portfolio")
+
+
+@app.post("/web/api/stock-watch")
+@web_login_required
+def web_stock_watch(uid):
+    """個股概況的「加入自選」。"""
+    if not valid_web_csrf(uid):
+        return jsonify(ok=False), 403
+    code, save = normalize_code(request.form.get("code", "")), request.form.get("save")
+    if not _STOCK_CODE.fullmatch(code or "") or save not in ("0", "1"):
+        return jsonify(ok=False), 400
+    done = add_watchlist_db(uid, code) if save == "1" else remove_watchlist_db(uid, code)
+    return jsonify(ok=bool(done), saved=save == "1"), 200 if done else 503
 
 
 @app.route("/web/stock")
@@ -48027,7 +47817,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     # 盤中開啟的頁面需要收盤後補上正式收盤結果；收盤後新開的頁面也要執行一次同步，
     # 避免只有大盤更新、今日組合／相對大盤仍停在舊的「資料不足」。
     if intraday_window or _taiwan_post_close():
-        home_intraday_script = r'''<script>
+        home_intraday_script = price_limits.JS + r'''<script>
 (function(){
   var timer=null,busy=false,stopped=false,disposed=false,marketEl=document.querySelector('[data-home-market-pct]');
   if(!marketEl)return;
@@ -48105,7 +47895,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
       var q=quotes[card.dataset.code];if(!q||q.close==null||!Number.isFinite(Number(q.close))||Number(q.close)<=0)return;
       var price=card.querySelector('[data-home-holding-price]'),day=card.querySelector('[data-home-holding-day]');
       updateQuote(price,Number(q.close).toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2}));
-      if(day&&q.pct!=null)updateQuote(day,pct(q.pct),true);
+      if(day&&q.pct!=null){updateQuote(day,pct(q.pct),true);day.dataset.lim=window.sbLimit?window.sbLimit(q.close,q.pct,card.dataset.code):'';}
       var stamp=(q.source||'來源未提供')+' · 行情 '+(q.updated_at||'時間未提供')+' · 讀取 '+(q.fetched_at||'時間未提供');
       if(price)price.title=stamp;
       var source=card.querySelector('[data-home-holding-source]');setText(source,stamp);
@@ -48315,7 +48105,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         _home_holding_rows.append(
             f'<article class="hv2-hold" data-hv2-item data-code="{_code_attr}" data-shares="{_row["shares"]:.6f}" data-name="{_name_attr}" data-value="{_row["value"]:.2f}" data-weight="{_weight:.4f}" data-pnl="{_pnl_sort:.2f}">'
             f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{html.escape(_row["code"])}</small><span class="hv2-hold-meta" aria-hidden="true"><span>{html.escape(_row["code"])}</span><i class="hv2-wbar"><i style="width:{_meta_bar:.1f}%"></i></i><span class="hv2-w">{_weight:.1f}%</span></span></span>'
-            f'<span class="hv2-c px" data-home-holding-price>{_price_text}</span><span class="hv2-c" data-home-holding-day>{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</span><span class="hv2-c">{_weight:.1f}%</span></span><i class="hv2-bar"><i style="width:{_bar_width:.1f}%"></i></i></button>'
+            f'<span class="hv2-c px" data-home-holding-price>{_price_text}</span><span class="hv2-c" data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</span><span class="hv2-c">{_weight:.1f}%</span></span><i class="hv2-bar"><i style="width:{_bar_width:.1f}%"></i></i></button>'
             f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>目前權重</small><b>{_weight:.1f}%</b></div></div>'
             f'<p class="hv2-sub" data-home-holding-source>{html.escape(_hv2_quote_info)}</p>'
             f'<div class="hv2-acts"><a class="hv2-act" href="/web/stock-analysis?code={html.escape(_row["code"], quote=True)}">分析這檔股票 →</a><button type="button" class="hv2-act" data-holding-action="target">檢視配置差距</button></div></div></article>')
@@ -51642,6 +51432,13 @@ def cron_short_term_live():
                    note=meta.get("error") or ("已確認保存全市場掃描結果" if complete else "背景接續中；排隊不代表掃描完成")), (202 if building else 200)
 
 
+def _key_level_tick():
+    try:
+        print(push_key_level_alerts(base_url=DEFAULT_WEB_BASE_URL), flush=True)
+    except Exception as exc:
+        print(f"⚠️ 持股關鍵價位檢查失敗：{type(exc).__name__}: {exc}", flush=True)
+
+
 @app.route("/cron/radar-live", methods=["POST", "GET"])
 def cron_radar_live():
     """既有盤中排程會檢查雷達與短線快照。"""
@@ -51651,6 +51448,8 @@ def cron_radar_live():
         abort(403)
     if not _is_taiwan_intraday_window():
         return "目前非台股一般盤中時段，未啟動盤中雷達資料。", 200
+    # 只抓一批報價，很輕；放在記憶體檢查前面，雷達暫緩時通知照樣會送。
+    threading.Thread(target=_key_level_tick, name="key-level-alerts", daemon=True).start()
     short_term_service = globals().get("_short_term_service")
     if short_term_service and short_term_service.intraday():
         run_in_background("短線盤中更新檢查", lambda: short_term_service.payload(schedule=True, quote_only=True))
@@ -51659,11 +51458,6 @@ def cron_radar_live():
             _SCREENER_REFRESH_ERRORS["radar"] = time.monotonic()
         print("⚠️ 雷達盤中排程暫緩：回收快取後仍無足夠記憶體，未完成更新", flush=True)
         return "目前網站記憶體負載較高，已保留最近雷達快照並略過本輪掃描。", 200
-    try:
-        print(push_intraday_market_anomalies(base_url=DEFAULT_WEB_BASE_URL))
-    except Exception as exc:
-        print(f"⚠️ 盤中大盤異常檢查失敗：{exc}")
-
     # If Radar is already fresh, use this idle cron tick to refresh Blackhorse if due.
     # If Radar needs a full scan, Blackhorse is queued from the Radar completion path,
     # after the global screener compute lock has been released.
@@ -51675,148 +51469,6 @@ def cron_radar_live():
     if radar_scan_running:
         return "已有雷達背景掃描正在執行，本次排程略過。", 200
     return run_in_background("盤中雷達快照", _do_scheduled_radar_live_snapshot), 200
-
-
-def _taiex_intraday_history_points(now=None):
-    """取得最近 35 分鐘內的大盤盤中樣本，供 5/10/30 分鐘異常判斷。"""
-    now = now or taiwan_now()
-    conn = get_db_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute("""
-            SELECT sample_at, index_value, previous_close, pct
-            FROM intraday_market_samples
-            WHERE index_name='TAIEX'
-              AND sample_at >= %s - INTERVAL '35 minutes'
-            ORDER BY sample_at ASC
-        """, (now,))
-        rows = cur.fetchall()
-        cur.close()
-        return rows
-    except Exception as exc:
-        print(f"⚠️ 讀取盤中大盤樣本失敗：{exc}")
-        return []
-    finally:
-        release_db_connection(conn)
-
-
-def _save_taiex_intraday_sample(data, now=None):
-    now = now or taiwan_now()
-    conn = get_db_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute("""
-            INSERT INTO intraday_market_samples
-                (sample_at, index_name, index_value, previous_close, pct)
-            VALUES (%s, 'TAIEX', %s, %s, %s)
-        """, (now, float(data["close"]), float(data["previous_close"]), float(data["pct"])))
-        cur.execute("""
-            DELETE FROM intraday_market_samples
-            WHERE index_name='TAIEX' AND sample_at < %s - INTERVAL '2 days'
-        """, (now,))
-        conn.commit()
-    except Exception as exc:
-        conn.rollback()
-        print(f"⚠️ 儲存盤中大盤樣本失敗：{exc}")
-    finally:
-        release_db_connection(conn)
-
-
-def _pick_market_history_point(rows, now, minutes):
-    """找最接近「minutes 分鐘前」且不晚於目標時間的樣本。"""
-    target = now - timedelta(minutes=minutes)
-    candidates = [r for r in rows if r[0] <= target]
-    if not candidates:
-        return None
-    return min(candidates, key=lambda r: abs((r[0] - target).total_seconds()))
-
-
-def _build_taiex_intraday_events(data, rows, now=None):
-    """盤中大盤異常：5/10/30 分鐘，百分比與點數任一達標。"""
-    now = now or taiwan_now()
-    current = float(data["close"])
-    events = []
-    rules = [
-        (5, 0.60, 100, "A", "5分鐘"),
-        (10, 1.00, 150, "A", "10分鐘"),
-        (30, 1.50, None, "S", "30分鐘"),
-    ]
-    for minutes, pct_threshold, point_threshold, severity, label in rules:
-        old = _pick_market_history_point(rows, now, minutes)
-        if not old:
-            continue
-        old_value = float(old[1])
-        if old_value <= 0:
-            continue
-        diff_points = current - old_value
-        diff_pct = diff_points / old_value * 100.0
-        pct_hit = abs(diff_pct) >= pct_threshold
-        point_hit = point_threshold is not None and abs(diff_points) >= point_threshold
-        if not (pct_hit or point_hit):
-            continue
-        direction = "上漲" if diff_points > 0 else "下跌"
-        event_key = f"taiex_intraday_{minutes}m_{'up' if diff_points > 0 else 'down'}"
-        title = f"加權指數 {label}快速{direction} {diff_points:+,.0f} 點 / {diff_pct:+.2f}%"
-        detail = (
-            f"加權指數由 {old_value:,.0f} 變為 {current:,.0f}，"
-            f"{label}變動 {diff_points:+,.0f} 點（{diff_pct:+.2f}%）。"
-        )
-        events.append({
-            "severity": severity,
-            "category": "intraday_market",
-            "title": title,
-            "detail": detail,
-            "event_key": event_key,
-        })
-    rank = {"S": 2, "A": 1}
-    best = {}
-    for event in events:
-        direction = "up" if "_up" in event["event_key"] else "down"
-        if direction not in best or rank[event["severity"]] > rank[best[direction]["severity"]]:
-            best[direction] = event
-    return list(best.values())
-
-
-def push_intraday_market_anomalies(now=None, base_url=None):
-    """盤中大盤急漲急跌 LINE 推播已停用；保留函式以相容既有排程。"""
-    return "盤中股價異常提醒已停用；盤中雷達快照仍照常更新。"
-    if not _admin_feature_enabled('line_anomaly'):
-        return "盤中大盤異常目前已由管理員關閉。"
-    now = now or taiwan_now()
-    if not _is_taiwan_intraday_window(now):
-        return "盤中大盤異常：非交易時段"
-    data = fetch_taiex_intraday(force_refresh=True, now=now)
-    if not data:
-        return "盤中大盤異常：即時 TAIEX 暫時無資料"
-    _save_taiex_intraday_sample(data, now)
-    rows = _taiex_intraday_history_points(now)
-    events = _build_taiex_intraday_events(data, rows, now)
-    if not events:
-        return "盤中大盤異常：本次沒有觸發"
-    users = get_anomaly_notify_users()
-    sent = 0
-    for uid in users:
-        if is_user_quiet_hours(uid, now=now):
-            continue
-        daily_limit, cooldown, s_bypass = get_anomaly_user_settings(uid)
-        daily_sent = _anomaly_daily_sent_count(now.date(), uid)
-        for event in sorted(events, key=lambda e: 0 if e["severity"] == "S" else 1):
-            if _anomaly_recent_sent(now.date(), uid, event["event_key"], cooldown):
-                continue
-            if daily_sent >= ANOMALY_HARD_DAILY_CAP:
-                continue
-            if daily_sent >= daily_limit and not (event["severity"] == "S" and s_bypass):
-                continue
-            if not _claim_anomaly_event(now.date(), uid, event["event_key"]):
-                continue
-            try:
-                _push_line_with_retry(uid, TextSendMessage(text=_format_anomaly_line(event, base_url=base_url)))
-                sent += 1
-                daily_sent += 1
-            except Exception as exc:
-                _release_anomaly_claim(now.date(), uid, event["event_key"])
-                print(f"❌ 盤中大盤異常推播失敗 {uid}: {exc}")
-    return f"盤中大盤異常：觸發 {len(events)} 件，已推送 {sent} 則"
 
 
 def _screener_building_fragment(mode, source_date=None):
@@ -53696,7 +53348,7 @@ def render_workbench_body(initial_tab=""):
     initial_tab = str(initial_tab or "").strip()
     if initial_tab not in {"雷達", "轉折", "籌碼", "成效", "我的排行", "ETF", "策略研究"}:
         initial_tab = ""
-    body = r'''
+    body = price_limits.JS + r'''
 <section class="wb-shell" id="stockbot-workbench" data-workbench="snapshot-first-v1" data-initial-tab="__INITIAL_TAB__">
   <div class="wb-intro"><div class="wb-status" id="wb-status" role="status">讀取資料…</div></div>
   <div class="wb-asset-tabs" id="wb-asset-tabs" aria-label="工作台專區"><button type="button" class="on" data-asset="stock">個股</button><button type="button" data-asset="lab">策略研究</button></div>
@@ -54323,7 +53975,7 @@ def render_workbench_body(initial_tab=""):
       +ring
       +'<span class="wbx-main"><span class="wbx-nm"><b>'+esc(r.name)+'</b><small>'+esc(r.code)+'</small></span><span class="wbx-tg">'+esc(tag)+'</span></span>'
       +'<span class="wbx-flowb"><em class="'+wbxTone(total)+'">'+wbxLots(total)+' 張</em><span class="wbx-bar"><i class="'+(total>0?'wbx-bar-up':'wbx-bar-down')+'" style="width:'+w+'%"></i></span></span>'
-      +'<span class="wbx-px"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span>'
+      +'<span class="wbx-px"><span class="wbx-lim" data-lim="'+(window.sbLimit?window.sbLimit(r.price,r.change_pct,r.code):'')+'"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span></span>'
       +'</button>';
   }
   function renderTurningGrouped(){
@@ -54463,7 +54115,7 @@ def render_workbench_body(initial_tab=""):
       +ring
       +'<span class="wbx-main"><span class="wbx-nm"><b>'+esc(r.name)+'</b><small>'+esc(r.code)+' · '+esc(r.industry||'')+'</small></span>'
       +'<span class="wbx-cells">'+cells+'</span>'+seg+dots+(tags.length?'<span class="wbx-tags">'+tags.join('')+'</span>':'')+'</span>'
-      +'<span class="wbx-px"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'<span class="wbx-spk" data-code="'+esc(r.code)+'"></span>'+tv+'</span>'
+      +'<span class="wbx-px"><span class="wbx-lim" data-lim="'+(window.sbLimit?window.sbLimit(r.price,r.change_pct,r.code):'')+'"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span><span class="wbx-spk" data-code="'+esc(r.code)+'"></span>'+tv+'</span>'
       +'</button></div>';
   }
   function wbxRichList(list){
@@ -54937,7 +54589,7 @@ function bindFactors(){
     var flow=row.source==='轉折'||row.source==='籌碼';  /* 這兩頁列表沒有真的產業別，等伺服器給 */
     var sub=[flow?'':row.industry,row.source==='雷達'&&row.radar_rank?'雷達第 '+row.radar_rank+' 名':'',day?'資料\u00a0'+Number(day[1])+'/'+Number(day[2]):''].filter(Boolean).map(function(x){return '<span style="white-space:nowrap">'+esc(x)+'</span>';}).join(' · ');
     return '<section class="wbk-card wbk-main"><div class="wbk-head"><div><h3>'+esc(row.name||row.code)+'<small>'+esc(row.code)+'</small></h3><p data-wbf="sub">'+sub+'</p></div>'
-      +'<div class="wbk-price" data-wbf="price"><b>'+(row.price==null?'—':money(row.price))+'</b><span class="'+(ch>0?'up':ch<0?'down':'')+'">'+(ch==null||!isFinite(ch)?'—':(ch>0?'▲':ch<0?'▼':'')+Math.abs(ch).toFixed(2)+'%')+'</span></div></div>'
+      +'<div class="wbk-price" data-wbf="price" data-lim="'+(window.sbLimit?window.sbLimit(row.price,ch,row.code):'')+'"><b>'+(row.price==null?'—':money(row.price))+'</b><span class="'+(ch>0?'up':ch<0?'down':'')+'">'+(ch==null||!isFinite(ch)?'—':(ch>0?'▲':ch<0?'▼':'')+Math.abs(ch).toFixed(2)+'%')+'</span></div></div>'
       +(flow||row.source==='黑馬'?'<div data-wbv="top"></div>':'<div class="wbk-verdict" data-wbk="verdict"></div>')+(flow?'':wbkScore(row,d))+'</section>';
   }
   function spRow(key,title,line,word,tone,body,attr){
@@ -54951,7 +54603,7 @@ function bindFactors(){
       '籌碼':[['chips','誰在買、誰在賣？'],['much','買得多不多？'],['price','法人買在多少？'],['crowd','散戶和大戶呢？']]}[row.source]||[];
     function analysis(html){return '<div class="wb-analysis">'+html+'</div>';}
     var out='<div data-wbv="cards">'+waiting.map(function(x){return spRow(x[0],x[1],'讀取中…','','','<p class="wbv-line">資料還在路上，等一下就會出現。</p>');}).join('')+'</div>';
-    out+=spRow('trend','股價/技術面','讀取中…','','',(radar?'':'<div class="wbk-verdict" data-wbk="verdict"></div>')+'<div class="sp-in"><div data-wbk="chart"></div></div>'+(radar?'<div class="sp-in wbk-reads" data-wbk="reads"></div>':''),live);
+    out+=spRow('trend','股價/技術面','讀取中…','','',(radar?'':'<div class="wbk-verdict" data-wbk="verdict"></div>')+'<div data-wbk="chart"></div>',live);
     if(radar)out+=spRow('chase','現在追，位置好嗎？','讀取中…','','','<div data-wbk="meter"></div>',live)
       +spRow('checks','轉強條件到齊了嗎？','讀取中…','','','<div data-wbk="checks"></div>',live);
     if(parts){
@@ -55006,6 +54658,7 @@ function bindFactors(){
   function wbfHead(root,body){
     var sub=root.querySelector('[data-wbf="sub"]'),box=root.querySelector('[data-wbf="price"]'),ch=body.change,day=String(body.price_day||'').split('-');
     if(body.price!=null){
+      box.dataset.lim=window.sbLimit?window.sbLimit(body.price,ch,body.code):'';
       box.innerHTML='<b>'+money(body.price)+'</b><span class="'+(ch>0?'up':ch<0?'down':'')+'">'+(ch==null?'—':(ch>0?'▲':ch<0?'▼':'')+Math.abs(ch).toFixed(2)+'%')+'</span>';
       if(day.length===3)sub.textContent='資料\u00a0'+Number(day[1])+'/'+Number(day[2]);
     }
@@ -55013,7 +54666,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=8;
+  var WBK_V=9;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
@@ -56827,6 +56480,7 @@ html body #wb-rows .wbx-tabs .wbx-tab.wbx-cur{color:var(--wbx-ink)!important;fon
 #wb-rows .wbx-cbar{height:8px;border-radius:4px;margin:3px 0 1px}
 #wb-rows .wbx-cbar i{border-radius:4px;margin:0}
 #wb-rows .wbx-px{display:flex;flex-direction:column;align-items:flex-end;gap:1px;font-variant-numeric:tabular-nums}
+#wb-rows .wbx-lim{display:flex;flex-direction:column;align-items:flex-end;gap:1px;white-space:nowrap;min-width:max-content}
 #wb-rows .wbx-px b{font-size:14px;font-weight:700}
 #wb-rows .wbx-px small{font-size:11.5px;font-weight:600}
 #wb-rows .wbx-up{color:var(--wbx-up)!important}
@@ -57075,12 +56729,6 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 @keyframes wbk-grow{0%{transform:scaleY(0);opacity:0}18%,78%{transform:scaleY(1);opacity:1}92%,100%{transform:scaleY(1);opacity:0}}
 @keyframes wbk-dot{0%,20%{opacity:.15}50%,100%{opacity:1}}
 @media (prefers-reduced-motion:reduce){#wb-detail .wbk-loading g,#wb-detail .wbk-loading b i{animation:none}}
-#wb-detail .wbk-hint{margin:0 0 4px;font-size:12.5px!important;color:var(--faint)!important}
-#wb-detail .wbk-read{scroll-margin-top:12px;border-top:1px solid var(--tint)}
-#wb-detail .wbk-hint+.wbk-read{border-top:0}
-#wb-detail .wbk-reads .wbk-row{appearance:none;display:grid;grid-template-columns:minmax(0,1fr) auto 44px 10px;gap:2px 10px;align-items:center;width:100%;min-height:0!important;height:auto!important;margin:0!important;padding:10px 0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font:inherit;text-align:left;color:var(--ink)!important;cursor:pointer;touch-action:manipulation}
-#wb-detail .wbk-reads .wbk-row::after{content:"";grid-column:4;grid-row:1;width:7px;height:7px;margin-left:1px;border:solid var(--faint);border-width:0 1.8px 1.8px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s}
-#wb-detail .wbk-reads .wbk-row[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
 #wb-detail .wbk-tip{padding:2px 0 16px}
 #wb-detail .wbk-tip[hidden]{display:none}
 #wb-detail .wbk-tip p{margin:0;font-size:14px!important;font-weight:400!important;line-height:1.65;color:var(--ink)!important}
@@ -57102,15 +56750,15 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 #wb-detail .wbk-tip dl div{display:grid;grid-template-columns:78px minmax(0,1fr);gap:10px;padding:5px 0}
 #wb-detail .wbk-tip dt{font-size:13.5px;font-weight:700;line-height:1.55;color:var(--ink)}
 #wb-detail .wbk-tip dd{margin:0;font-weight:400!important;font-size:13.5px;line-height:1.55;color:var(--soft)}
-#wb-detail .wbk-go{appearance:none;display:block;width:100%;min-height:42px!important;height:42px!important;margin:10px 0 0!important;padding:0 12px!important;border:0!important;border-radius:12px!important;background:var(--tint)!important;box-shadow:none!important;font:inherit;font-size:14px!important;font-weight:700!important;color:var(--navy)!important;cursor:pointer;touch-action:manipulation}
 #wb-detail .wbk-cap{margin:12px 0 0;font-weight:400!important;font-size:13px!important;line-height:1.5;color:var(--soft)!important}
 #wb-detail .wbk-cap b{margin-right:6px;font-size:13px!important;font-weight:700!important;color:var(--ink)!important}
 #wb-detail .wbk-cap button{appearance:none;display:inline;min-height:0!important;height:auto!important;margin:0 0 0 8px!important;padding:6px 0!important;border:0!important;background:transparent!important;box-shadow:none!important;font:inherit;font-size:13px!important;font-weight:700!important;color:var(--navy)!important;text-decoration:underline;text-underline-offset:3px;cursor:pointer;touch-action:manipulation}
-#wb-detail .wbk-row b{font-size:14.5px!important;font-weight:700!important;color:var(--ink)!important}
-#wb-detail .wbk-row span{font-size:14px!important;font-weight:400!important;color:var(--ink)!important}
-#wb-detail .wbk-row em{font-style:normal;font-size:13px!important;font-weight:700!important;text-align:right;color:var(--faint)}
-#wb-detail .wbk-row small{grid-column:1/-1;font-size:12.5px!important;font-weight:400!important;line-height:1.5;color:var(--soft)!important}
-#wb-detail .wbk-reads .wbk-tone-up{color:var(--up)!important}#wb-detail .wbk-reads .wbk-tone-down{color:var(--down)!important}#wb-detail .wbk-reads .wbk-tone-warn{color:var(--st-warn,#B25E00)!important}
+#wb-detail .wbk-cap em{margin-left:8px;font-style:normal;font-weight:700}
+#wb-detail .wbk-cap small{display:block;font-size:13px!important;font-weight:400!important;color:var(--soft)!important}
+#wb-detail .wbk-tone-up{color:var(--up)!important}#wb-detail .wbk-tone-down{color:var(--down)!important}#wb-detail .wbk-tone-warn{color:var(--st-warn,#B25E00)!important}
+#wb-detail .wbk-reads{margin-top:20px}#wb-detail .wbk-reads small{display:flex;gap:10px;font-weight:400!important;color:var(--soft)!important}
+#wb-detail .wbk-pt{display:inline-block;width:7px;height:7px;margin-right:4px;border-radius:50%;vertical-align:1px}
+#wb-detail .wbk-pt-up{background:var(--up)}#wb-detail .wbk-pt-down{background:var(--down)}#wb-detail .wbk-pt-warn{background:#E59A45}
 #wb-detail .wbk-fail{display:flex;flex-direction:column;align-items:center;gap:12px;padding:48px 0;color:var(--soft)}
 #wb-detail .wbk-fail button{min-height:40px;padding:0 18px;border:0;border-radius:999px;background:var(--tint);color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
 </style>"""
@@ -57528,7 +57176,9 @@ def web_positions_quotes(uid):
             limit_known = bool(quote_data.get("limit_known")) and (
                 market_open or quote_data.get("close_is_final")) and quote_data.get("has_live_trade_price")
             limit_state = None
-            if limit_known:
+            if not limit_known:
+                limit_state = price_limits.state(price, pct, code) or None
+            else:
                 try:
                     limit_state = "none"
                     if quote_data.get("limit_up") and abs(price - float(quote_data["limit_up"])) < 0.001:
@@ -60963,10 +60613,26 @@ def web_exdiv_upcoming(uid):
     return response
 
 
-def _company_event_store():
+def _company_event_store(strict=False):
+    """公司事件庫。strict：庫裡明明有、只是這次沒讀到時丟出錯誤，別把它當成第一次建庫而蓋掉。"""
     import company_events
-    snap = _load_shared_data_snapshot(company_events.STORE_KEY, max_age_seconds=60 * 86400)
-    return (snap or {}).get("payload") or {}
+    keep = 60 * 86400
+    snap = _load_shared_data_snapshot(company_events.STORE_KEY, max_age_seconds=keep)
+    payload = (snap or {}).get("payload") or {}
+    if strict and not payload.get("events"):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT 1 FROM shared_data_snapshots WHERE snapshot_key = %s AND computed_at > NOW() - %s * INTERVAL '1 second'",
+                        (company_events.STORE_KEY, keep))
+            exists = cur.fetchone()
+            conn.rollback()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+        if exists:
+            raise RuntimeError("公司事件庫暫時讀不到")
+    return payload
 
 
 def _company_conferences(today):
@@ -60976,24 +60642,22 @@ def _company_conferences(today):
 
 
 def _holding_event_users(codes):
-    """{代號: {使用者}}：持股或自選股含這些代號的人。"""
+    """{代號: {使用者: 股數}}：只算真的持有的人；自選股的事件留在通知中心，不推播。"""
     if not codes:
         return {}
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute("""
-            SELECT code, user_id FROM positions WHERE code = ANY(%s) AND shares > 0
-            UNION SELECT code, user_id FROM watchlists WHERE code = ANY(%s)
-        """, (list(codes), list(codes)))
+        cur.execute("SELECT code, user_id, SUM(shares) FROM positions WHERE code = ANY(%s) AND shares > 0 GROUP BY code, user_id",
+                    (list(codes),))
         rows = cur.fetchall()
         conn.rollback()
         cur.close()
     finally:
         release_db_connection(conn)
     out = {}
-    for code, user in rows:
-        out.setdefault(str(code), set()).add(str(user))
+    for code, user, shares in rows:
+        out.setdefault(str(code), {})[str(user)] = int(shares)
     return out
 
 
@@ -61001,35 +60665,37 @@ _EV_KIND_PREF = {"material": "evMaterial", "buyback": "evMaterial", "conference"
                  "insider": "evInsider", "exdiv": "evExdiv"}
 
 
-def _push_holding_events(added):
-    """把新的持股事件推給有開對應開關的人；子公司例行取得／處分有價證券只列通知不推播。"""
+def _push_holding_events(events):
+    """把持股的事件推給有開對應開關的人：例行公告不推，同一次有好幾則就合成一則。"""
     import company_events
-    worth = [e for e in added if not (e.get("kind") == "material" and "代子公司" in (e.get("title") or "")
-                                      and "有價證券" in (e.get("title") or ""))]
+    today = taiwan_today()
+    worth = [e for e in events if company_events.push_text(e, today=today)]
     if not worth:
         return 0
-    users_by_code = _holding_event_users({e["code"] for e in worth})
+    holders = _holding_event_users({e["code"] for e in worth})
     per_user = {}
     for ev in worth:
-        for user in users_by_code.get(ev["code"], ()):
-            per_user.setdefault(user, []).append(ev)
+        for user, shares in holders.get(ev["code"], {}).items():
+            per_user.setdefault(user, []).append((ev, shares))
     sent = 0
-    for user, events in per_user.items():
+    for user, items in per_user.items():
         try:
             if not _web_push_subscriptions(user) or is_user_quiet_hours(user):
                 continue
             prefs = _web_push_event_prefs(user)
-            events = [e for e in events if prefs.get(_EV_KIND_PREF.get(e["kind"], "evMaterial"), True)]
-            if not events:
-                continue
-            url = "/web/notifications?kind=holding_events"
-            if len(events) > 3:
-                names = "、".join(dict.fromkeys(e.get("name") or e["code"] for e in events))
-                sent += send_web_push(user, f"持股事件 {len(events)} 則", names[:120], url, tag="holding-events")
-                continue
-            for ev in events:
-                title, body = company_events.push_text(ev)
-                sent += send_web_push(user, title, body, url, tag="ev-" + ev["id"])
+            texts, first = {}, None
+            for ev, shares in items:
+                if prefs.get(_EV_KIND_PREF.get(ev["kind"], "evMaterial"), True):
+                    first = first or ev
+                    title, body = company_events.push_text(ev, shares, today)
+                    texts.setdefault(title, body)
+            if len(texts) == 1:
+                title, body = next(iter(texts.items()))
+                sent += send_web_push(user, title, body, f"/web/stock-analysis?code={first['code']}", tag="ev-" + first["id"])
+            elif texts:
+                rows = list(texts)
+                body = "\n".join(rows[:6] + ([f"還有 {len(rows) - 6} 則"] if len(rows) > 6 else []))
+                sent += send_web_push(user, f"持股有 {len(rows)} 件事", body, "/web/notifications?kind=holding_events", tag="holding-events")
         except Exception as exc:
             print("⚠️ 持股事件推播失敗：%s" % type(exc).__name__, flush=True)
     return sent
@@ -61040,6 +60706,7 @@ def _refresh_company_events(extra_events=None):
     import company_events
     now = taiwan_now()
     today = now.date()
+    store = _company_event_store(strict=True)
     events = list(extra_events or [])
     if extra_events is None:
         try:
@@ -61062,19 +60729,18 @@ def _refresh_company_events(extra_events=None):
                 events += exdividend.reminder_events(schedule, today, is_twse_trading_day)
             except Exception as exc:
                 print("⚠️ 除權息提醒整理失敗：%s" % type(exc).__name__, flush=True)
-    if not events:
-        return 0
-    store = _company_event_store()
     first_build = not store.get("events")
     store, added = company_events.merge(store, events, today, seen_at=now.isoformat(timespec="minutes"))
-    if not added:
+    # 法說會不在公布時吵，前一個交易日晚上才提醒一次
+    due = company_events.conferences_due(store, today, is_twse_trading_day) if now.hour >= 18 else []
+    if not added and not due:
         return 0
     _save_shared_data_snapshot(company_events.STORE_KEY, store, data_date=today,
                                source_meta={"source": "MOPS/TWSE/TPEx 公司動態"})
     if first_build:
         print("✅ 公司動態事件庫建立：%s 筆（第一次不推播）" % len(added), flush=True)
         return 0
-    return _push_holding_events(added)
+    return _push_holding_events([e for e in added if e["kind"] != "conference"] + due)
 
 
 def apply_official_exright(user_id, code, ex_date, ratio, label="除權", desc=None, allow_reverse=False):

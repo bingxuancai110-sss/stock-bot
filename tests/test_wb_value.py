@@ -113,4 +113,4 @@ def test_valuation_snapshot_is_dated_by_the_official_file():
 def test_blackhorse_keeps_only_basic_indicators():
     js = (ROOT / "static/workbench-kline.js").read_text(encoding="utf-8")
     assert "blackhorse: ['法人', 'MACD', 'KD']" in js
-    assert "radar: ['MACD', 'KD', 'RSI', '法人', '乖離', 'OBV', 'DMI', 'ATR']" in js
+    assert "ALL = ['MACD', 'KD', 'RSI', '法人', '乖離', 'OBV', 'DMI', 'ATR']" in js and "radar: ALL" in js

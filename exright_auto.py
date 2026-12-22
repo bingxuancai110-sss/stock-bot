@@ -131,5 +131,4 @@ def plan_lots(lots, ex_date, ratio, allow_reverse=False):
 
 def push_text(ev, before, after):
     name = ev.get("name") or ev["code"]
-    return (f"{name} {ev['code']} 除權，股數已自動調整",
-            f"每股配 {float(ev['stock']):g} 股：{before:,} → {after:,} 股，總成本不變（畸零股捨去）。")
+    return f"{name} 配股，股數已更新", f"{before:,} 股變 {after:,} 股，總成本不變"

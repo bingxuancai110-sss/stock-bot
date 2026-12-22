@@ -1,4 +1,4 @@
-"""個股頁：上面是股價、一句結論和評分，下面一列一個問題，點開才看細節。
+"""個股頁：上面是股價、一句結論和評分，下面一列一個主題，點開才看細節。
 
 細節卡片直接用選股工作台內頁的 wb_value／wb_flow／wb_kline，兩邊的數字和說法才會一樣。
 這裡只做排版，不連網、不碰資料庫；樣式裡的 .wbk*／.wbv*／.wbf* 由 main.py 從工作台那份帶進來。
@@ -6,6 +6,7 @@
 from html import escape
 import re
 
+import price_limits
 import wb_flow
 import wb_value
 
@@ -66,8 +67,33 @@ def head(name, code, industry, price, pct, date_txt, mine=None, score=""):
         own = f'<p class="sp-mine">持有 {mine[0]:,.0f} 股<span>損益 <b class="{_tone(mine[1])}">{mine[1]:+.1f}%</b></span></p>'
     sub = " · ".join(x for x in (industry, date_txt) if x)
     return (f'<section class="wbk-card wbk-main"><div class="wbk-head"><div><h3>{escape(name)}<small>{escape(code)}</small></h3><p>{escape(sub)}</p></div>'
-            f'<div class="wbk-price"><b>{price_text(price)}</b>{change_html(pct)}</div></div>'
-            f'{own}<div class="wbk-verdict" data-sp-verdict></div>{score}</section>')
+            f'<div class="wbk-price" data-lim="{price_limits.state(price, pct, code)}"><b>{price_text(price)}</b>{change_html(pct)}</div></div>'
+            f'{own}<div class="wbk-verdict" data-sp-verdict></div><p class="sp-risk" data-sp-risk hidden></p>{score}</section>')
+
+
+def watch_button(code, watched, csrf):
+    if watched is None or not csrf:
+        return ""
+    return (f'<button type="button" class="sp-watch" data-sp-watch="{escape(code)}" data-csrf="{escape(csrf, quote=True)}" aria-pressed="{str(bool(watched)).lower()}">'
+            f'{"✓ 已在自選" if watched else "＋ 加入自選"}</button>')
+
+
+def risk_text(kline, chips):
+    """最上面那句結論多半在講公司好不好，這裡補上股價和籌碼要小心的地方，最多兩件。"""
+    out = []
+    if kline:
+        gap = kline["gap20"]
+        if gap is not None and abs(gap) > 20:
+            out.append(f"比月線高 {gap:.0f}%，短線漲太急" if gap > 0 else f"比月線低 {-gap:.0f}%，短線跌太急")
+        if kline["trend"][0] == "偏弱":
+            out.append("股價在月線和季線下方")
+    if chips and chips["total"] < 0 and wb_flow.side_word(chips)[0] != "拉鋸":
+        out.append(f'法人 {chips["count"]} 天賣了 {abs(chips["total"]):,.0f} 張')
+    if kline:
+        swing = next((r for r in kline["readings"] if r["chart"] == "ATR" and r["tone"] == "warn"), None)
+        if swing:
+            out.append(f'平均一天震盪 {swing["value"]}')
+    return "；".join(out[:2])
 
 
 def placeholder(code):
@@ -110,7 +136,7 @@ def _line(values):
                  f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.6" class="wbf-{tone}"/>')
 
 
-# ───────────── 問題列 ─────────────
+# ───────────── 每一列 ─────────────
 
 def _split(cards):
     return re.split(r"(?=<section )", cards)[1:]
@@ -123,6 +149,15 @@ def _inside(cards):
         card = re.sub(r'^<section class="wbk-card', '<div class="sp-in', card).replace("</section>", "</div>")
         out.append(card if i else re.sub(r'<h4 class="wbk-h">.*?</h4>', "", card, count=1))
     return "".join(out)
+
+
+TITLES = {"trend": "股價/技術面", "chips": "法人/籌碼", "revenue": "營收", "profit": "獲利", "value": "估值", "events": "公告/新聞"}
+
+
+def _named(row):
+    """工作台內頁用問句當標題，個股概況用短名稱。"""
+    key = re.search(r'data-q="(\w+)"', row)[1]
+    return re.sub(r"(<summary><span class=\"sp-t\"><b>).*?</b>", lambda m: m[1] + TITLES[key] + "</b>", row, count=1)
 
 
 def _row(key, title, line, picture, word, tone, body):
@@ -169,13 +204,31 @@ def _chips_row(chips, cards):
                 word if word == "拉鋸" else "法人" + word, tone, _inside(keep))
 
 
+def _levels(kline):
+    """支撐、壓力各在哪，離現在多遠；行情是上次存的那份時沒有這兩個數字。"""
+    close, low, high = kline["close"], kline["levels"]["support"], kline["levels"]["resistance"]
+    if not low and not high:
+        return ""
+    price, road = wb_flow._price, ""
+    if low and high and low < close < high:
+        at = (close - low) / (high - low) * 100
+        road = (f'<div class="wbf-road"><u style="left:{at:.1f}%"></u></div><div class="wbv-ends"><span>支撐<b>{price(low)}</b></span>'
+                f'<span style="left:{min(74, max(26, at)):.1f}%">現在<b>{price(close)}</b></span><span>壓力<b>{price(high)}</b></span></div>')
+    down = f"再跌 {(1 - low / close) * 100:.1f}% 會碰到，跌破容易再往下" if low else "近期的支撐都跌破了，還看不到下一個"
+    up = f"再漲 {(high / close - 1) * 100:.1f}% 會碰到，站上去代表買盤夠強" if high else "已經在近 60 天最高，上面沒有明顯壓力，要留意漲多拉回"
+    return (f'<div class="sp-in"><h4 class="wbk-h">支撐和壓力在哪？</h4>{road}<ul class="wbf-next"><li><b>支撐{" " + price(low) if low else ""}</b><p>{down}</p></li>'
+            f'<li><b>壓力{" " + price(high) if high else ""}</b><p>{up}</p></li></ul>'
+            '<p class="wbk-foot">支撐是跌到附近常有人接的價位，壓力是漲到附近常有人賣的價位，用近期高低點和均線估的。</p></div>')
+
+
 def _trend_row(kline):
     checks = kline["checks"]
     done = sum(c["ok"] for c in checks)
     word, tone = kline["trend"]
     rows = "".join(f'<li class="{"ok" if c["ok"] else ""}"><i>{wb_flow.TICK if c["ok"] else ""}</i><div><b>{escape(c["title"])}</b><p>{escape(c["text"])}</p></div><em>{escape(c["when"])}</em></li>'
                    for c in checks)
-    body = ('<div class="sp-in"><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></div><div class="sp-in wbk-reads" data-wbk="reads"></div>'
+    body = ('<div class="sp-in"><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></div>'
+            f'{_levels(kline)}'
             f'<div class="sp-in"><h4 class="wbk-h">趨勢走穩了嗎？<small>{len(checks)} 項達成 {done} 項</small></h4><ul class="wbk-checks">{rows}</ul></div>')
     return _row("trend", "股價/技術面", kline["verdict"].split("，")[-1], _line([v for v in kline["c"][-60:] if v is not None]), word, tone, body)
 
@@ -239,7 +292,8 @@ def chips_rows(d):
 
 
 def _clean(text):
-    return re.sub(r"\s+", "", str(text or ""))
+    """公告原文常在中文字中間斷行；英文名稱、日期時間之間的空格留著。"""
+    return re.sub(r"(?<![!-~])\s+|\s+(?![!-~])", "", re.sub(r"\s+", " ", str(text or "").strip()))
 
 
 def _events_row(code, events, late):
@@ -251,29 +305,31 @@ def _events_row(code, events, late):
     line = f'{int(events[0][1]["day"][5:7])}/{int(events[0][1]["day"][8:10])} {_clean(events[0][1]["title"])}' if events else "公告還在整理" if late else "近 60 天沒有公告"
     body = (f'<ul class="wbf-next sp-news">{items}</ul>' if items else f'<p class="wbv-line">{empty}</p>') + (
         f'<div data-lazy-src="/web/api/stock-news?code={escape(code)}" data-lazy-quiet></div>')
-    return _row("events", "最近有什麼事？", line, "", f"{len(events)} 則" if events else "看新聞", "soft", f'<div class="sp-in">{body}</div>')
+    return _row("events", TITLES["events"], line, "", f"{len(events)} 則" if events else "看新聞", "soft", f'<div class="sp-in">{body}</div>')
 
 
 def render_answers(code, value, chips, kline, events, late=False):
     """每一項都可以是 None（資料讀不到或這檔沒有，例如 ETF 沒有營收），那一題就不列。"""
-    rows = []
+    rows = {}
     if value:
         cards = iter(_split(wb_value.render(value)[1]))
-        first = next(cards)
+        first = re.sub(r'<details class="wbv-row"><summary><b>本益成長比</b>.*?</details>', "", next(cards), flags=re.S)
         if value["value"]["pe"] or value["value"]["pb"]:
-            rows.append(_value_row(value, first))
+            rows["value"] = _value_row(value, first)
         if value["revenue"]:
-            rows.append(_revenue_row(value["revenue"], next(cards)))
+            rows["revenue"] = _revenue_row(value["revenue"], next(cards))
         if value["profit"]:
-            rows.append(_profit_row(value["profit"], next(cards)))
+            rows["profit"] = _profit_row(value["profit"], next(cards))
     if chips:
-        rows.append(_chips_row(chips, _split(wb_flow.render_chips(chips)[1])))
+        rows["chips"] = _chips_row(chips, _split(wb_flow.render_chips(chips)[1]))
     if kline:
-        rows.append(_trend_row(kline))
+        rows["trend"] = _trend_row(kline)
     if events is not None:
-        rows.append(_events_row(code, events, late))
+        rows["events"] = _events_row(code, events, late)
     verdict = value["verdict"] if value else chips["verdict"] if chips else kline["verdict"] if kline else ""
-    return f'<section class="wbk-card sp-qa" data-verdict="{escape(verdict, quote=True)}">{"".join(rows)}</section>'
+    risk = risk_text(kline, chips if value else None)
+    return (f'<section class="wbk-card sp-qa" data-verdict="{escape(verdict, quote=True)}" data-risk="{escape(risk, quote=True)}"{" data-late" if late else ""}>'
+            f'{"".join(_named(rows[key]) for key in TITLES if key in rows)}</section>')
 
 
 def render_news(items):
@@ -289,12 +345,12 @@ def render_news(items):
 # 內容是晚一點才載入的：載好後補上結論、打開網址指定的那一題，點開走勢才抓 K 線，技術指標接在圖下面。
 SCRIPT = """<script>(function(){
   var root=document.getElementById('sp-detail');if(!root||root.dataset.ready)return;root.dataset.ready='1';
-  var code=root.dataset.code,version=Number(root.dataset.kline),url='/web/api/workbench/kline?code='+encodeURIComponent(code)+'&mode=blackhorse';
+  var code=root.dataset.code,version=Number(root.dataset.kline),url='/web/api/workbench/kline?code='+encodeURIComponent(code)+'&mode=stock';
   function mount(box){
     if(!box||box.dataset.ready)return;box.dataset.ready='1';
     var chart=box.querySelector('[data-wbk="chart"]');
     function start(){var lib=window.StockBotWorkbenchKline;if(!root.isConnected)return;
-      if(lib)lib.mount(box,{mode:'blackhorse',full:true,url:url});else{chart.innerHTML='<p class="wbk-foot">K 線暫時載入不了，收起來再點一次試試</p>';delete box.dataset.ready}}
+      if(lib)lib.mount(box,{mode:'stock',url:url});else{chart.innerHTML='<p class="wbk-foot">K 線暫時載入不了，收起來再點一次試試</p>';delete box.dataset.ready}}
     var lib=window.StockBotWorkbenchKline;
     if(lib&&lib.version===version){start();return}
     chart.innerHTML='<p class="wbk-foot">K 線正在載入中…</p>';
@@ -303,9 +359,29 @@ SCRIPT = """<script>(function(){
   }
   root.addEventListener('toggle',function(e){if(e.target.matches('.sp-q[data-q="trend"]')&&e.target.open)mount(e.target)},true);
   var tabs={fund:'revenue',industry:'value',chips:'chips',tdcc:'chips',tech:'trend',events:'events'};
+  /* 開頁時公告還沒抓完：晚一點只換那一列，已經點開的維持點開 */
+  function late(){
+    var old=root.querySelector('[data-q="events"]');if(!old||!root.isConnected)return;
+    fetch('/web/api/stock-page?part=events&code='+encodeURIComponent(code),{credentials:'same-origin'}).then(function(r){return r.ok?r.text():''}).then(function(html){
+      var box=document.createElement('div');box.innerHTML=html;var row=box.querySelector('[data-q="events"]');if(!row)return;
+      var news=old.querySelector('[data-lazy-src]'),slot=row.querySelector('[data-lazy-src]');
+      if(news&&slot)slot.replaceWith(news);
+      row.open=old.open;old.replaceWith(row);
+    }).catch(function(){});
+  }
+  root.addEventListener('click',function(e){
+    var button=e.target.closest('[data-sp-watch]');if(!button||button.disabled)return;
+    var save=button.getAttribute('aria-pressed')!=='true';button.disabled=true;
+    fetch('/web/api/stock-watch',{method:'POST',credentials:'same-origin',body:new URLSearchParams({code:button.dataset.spWatch,save:save?'1':'0',csrf_token:button.dataset.csrf})})
+      .then(function(r){if(!r.ok)throw 0;button.setAttribute('aria-pressed',String(save));button.textContent=save?'✓ 已在自選':'＋ 加入自選'})
+      .catch(function(){button.textContent='沒有存成功，再點一次'}).then(function(){button.disabled=false});
+  });
   function filled(){
     var qa=root.querySelector('.sp-qa');if(!qa)return false;
     root.querySelector('[data-sp-verdict]').textContent=qa.dataset.verdict;
+    var risk=root.querySelector('[data-sp-risk]');
+    if(risk&&qa.dataset.risk){risk.innerHTML='<b>要留意</b>';risk.appendChild(document.createTextNode(qa.dataset.risk));risk.hidden=false}
+    if('late' in qa.dataset)setTimeout(late,4000);
     var q=root.querySelector('[data-q="'+tabs[new URLSearchParams(location.search).get('tab')]+'"]');
     if(q){q.open=true;requestAnimationFrame(function(){q.scrollIntoView({block:'start'})})}
     return true;
@@ -314,8 +390,8 @@ SCRIPT = """<script>(function(){
 })();</script>"""
 
 
-def page(code, kline_version, head_html, css):
-    return (f'<style>{css}{PAGE_CSS}</style><div id="sp-detail" data-code="{escape(code)}" data-kline="{kline_version}">{BACK}<div class="wbk">{head_html}{placeholder(code)}'
+def page(code, kline_version, head_html, css, watch=""):
+    return (f'<style>{css}{PAGE_CSS}</style><div id="sp-detail" data-code="{escape(code)}" data-kline="{kline_version}"><div class="sp-top">{BACK}{watch}</div><div class="wbk">{head_html}{placeholder(code)}'
             '<p class="sp-foot">評分和判讀只是篩選參考，不是買賣建議。資料來自證交所、櫃買中心、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div></div>' + SCRIPT)
 
 
@@ -344,7 +420,6 @@ ROW_CSS = """
 #sp-detail .sp-t:has(+i:empty){grid-column:1/3}#sp-detail .sp-t+i:empty{display:none}
 #sp-detail .sp-road{background:var(--tint)}
 #sp-detail .sp-dots{display:flex;gap:4px;justify-content:center}#sp-detail .sp-dots i{flex:0 1 10px;aspect-ratio:1;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint)}#sp-detail .sp-dots .on{background:var(--navy);box-shadow:none}
-#sp-detail .wbk-reads:empty{display:none}
 @media(max-width:374px){#stockbot-app #stockbot-shell #app-page-content #sp-detail .sp-q>summary{grid-template-columns:minmax(0,1fr) 52px 62px 9px}}
 @media(prefers-reduced-motion:reduce){#sp-detail *{animation:none!important;transition:none!important}}
 """
@@ -373,8 +448,13 @@ html[data-ui-theme] #wb-drawer #wb-detail .sp-qa :is(.wb-analysis,.wb-analysis-b
 
 PAGE_CSS = """
 #sp-detail{max-width:560px;margin:0 auto}
-#sp-detail .sp-back{display:inline-block;margin:0 0 10px;padding:8px 14px 8px 10px;border-radius:999px;background:var(--st-surface,#fff);font-size:14px;font-weight:700;color:var(--st-accent,#1F5A85)!important;text-decoration:none;box-shadow:0 1px 3px rgba(16,40,64,.08)}
+#sp-detail .sp-top{display:flex;justify-content:space-between;align-items:center;margin:0 0 10px}
+#sp-detail .sp-back{display:inline-block;margin:0;padding:8px 14px 8px 10px;border-radius:999px;background:var(--st-surface,#fff);font-size:14px;font-weight:700;color:var(--st-accent,#1F5A85)!important;text-decoration:none;box-shadow:0 1px 3px rgba(16,40,64,.08)}
+#sp-detail .sp-watch{appearance:none;min-height:0!important;margin:0!important;padding:8px 14px!important;border:0!important;border-radius:999px!important;background:var(--st-accent,#1F5A85)!important;box-shadow:none!important;font:inherit;font-size:14px!important;font-weight:700!important;color:var(--st-surface,#fff)!important;-webkit-text-fill-color:currentColor!important;cursor:pointer;touch-action:manipulation}
+#sp-detail .sp-watch[aria-pressed=true]{background:var(--st-surface,#fff)!important;color:var(--st-accent,#1F5A85)!important}
 #sp-detail .wbk-verdict{min-height:0}
+#sp-detail .sp-risk{margin:6px 0 0;font-size:13.5px!important;line-height:1.55;color:var(--soft)!important}#sp-detail .sp-risk[hidden]{display:none}
+#sp-detail .sp-risk b{margin-right:8px;font-weight:700;color:var(--st-warn,#B25E00)!important;-webkit-text-fill-color:currentColor!important}
 #sp-detail .sp-mine{margin:10px 0 0;font-size:13.5px!important;color:var(--soft)!important}
 #sp-detail .sp-mine span{margin-left:12px}#sp-detail .sp-mine b{font-weight:700}
 #sp-detail .sp-wait{padding:44px 14px;text-align:center;font-size:14px;color:var(--soft)}
@@ -430,7 +510,7 @@ def list_row(code, name, price, pct, revenue, profit):
     cell = lambda mark: f'<em class="t-{mark[1]}">{escape(mark[0])}</em>'
     wait = lambda key: f'<em class="t-soft" data-mark="{key}">…</em>'
     return (f'<a class="sk-r" href="/web/stock-analysis?code={escape(code)}" data-app-nav="1" data-marks="{escape(code)}">'
-            f'<span><b>{escape(name)}</b><small>{price_text(price)} {change_html(pct)}</small></span>{wait("v")}{cell(revenue)}{cell(profit)}{wait("f")}</a>')
+            f'<span><b>{escape(name)}</b><small data-lim="{price_limits.state(price, pct, code)}">{price_text(price)} {change_html(pct)}</small></span>{wait("v")}{cell(revenue)}{cell(profit)}{wait("f")}</a>')
 
 
 def render_list(groups, query="", message=""):

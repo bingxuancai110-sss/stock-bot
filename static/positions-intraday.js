@@ -105,6 +105,7 @@
         if (!to || !from) return;
         to.textContent = (from.dataset.limitLabel ? from.dataset.limitLabel + " " : "") + from.textContent;
         to.className = (pair[0] === "net" ? from : card.querySelector("[data-position-pct]")).classList.contains("down") ? "down" : "up";
+        if (pair[0] === "pct") to.parentElement.dataset.lim = from.dataset.limitState || "";
         if (from.dataset.homeOriginal) to.dataset.homeOriginal = from.dataset.homeOriginal;
       });
       var svg = box.querySelector("[data-p4-big]"), note = box.querySelector("[data-p4-note]");

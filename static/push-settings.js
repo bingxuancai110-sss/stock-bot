@@ -162,7 +162,7 @@
   }
 
   function bindSettings() {
-    var labels = {daily: '每日盤前簡報', anomaly: '盤後持股異常', quiet: '靜音時段', lineToo: 'LINE 同時發送',
+    var labels = {daily: '每日盤前簡報', anomaly: '持股關鍵價位', quiet: '靜音時段', lineToo: 'LINE 同時發送',
                   taiex: '月線減碼提醒',
                   evExdiv: '快除權息', evMaterial: '重大訊息', evConference: '法說會', evInsider: '董監申報賣股'};
     function remember_current() { var m = recall(); if (m && m.cfg) remember({cfg: current}); }

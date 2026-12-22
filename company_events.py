@@ -146,17 +146,24 @@ def parse_company_material_page(page, code):
 # ───────────── 抓取 ─────────────
 
 def fetch_daily(http):
-    events = []
-    for url in ("https://openapi.twse.com.tw/v1/opendata/t187ap04_L",
-                "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap04_O"):
-        r = http.get(url, headers=_HEADERS, timeout=15)
-        r.raise_for_status()
-        events += parse_material_rows(r.json())
-    for url in ("https://openapi.twse.com.tw/v1/opendata/t187ap12_L",
-                "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap12_O"):
-        r = http.get(url, headers=_HEADERS, timeout=15)
-        r.raise_for_status()
-        events += parse_insider_rows(r.json())
+    """四個來源各抓各的：一個連不上時，其他的照收；全部失敗才算失敗。"""
+    events, errors = [], []
+    sources = [
+        ("https://openapi.twse.com.tw/v1/opendata/t187ap04_L", parse_material_rows),
+        ("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap04_O", parse_material_rows),
+        ("https://openapi.twse.com.tw/v1/opendata/t187ap12_L", parse_insider_rows),
+        ("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap12_O", parse_insider_rows),
+    ]
+    for url, parse in sources:
+        try:
+            r = http.get(url, headers=_HEADERS, timeout=15)
+            r.raise_for_status()
+            events += parse(r.json())
+        except Exception as exc:
+            errors.append(exc)
+            print("⚠️ 公司動態來源 %s 抓取失敗：%s" % (url.rsplit("/", 1)[-1], type(exc).__name__), flush=True)
+    if len(errors) == len(sources):
+        raise errors[0]
     return events
 
 
@@ -237,10 +244,123 @@ def notice_event(ev):
     }
 
 
-def push_text(ev):
-    label = KIND_LABELS.get(ev.get("kind"), "持股事件")
-    title = f"{ev.get('name') or ev.get('code')}｜{label}"
-    return title, (ev.get("title") or "")[:120]
+# 會影響「要不要續抱」的重大訊息才推播：(主旨裡的字, 手機標題)。其餘例行公告只留在通知中心。
+_WORTH_PUSH = [
+    (r"終止上市|終止上櫃|下市|下櫃", "可能下市"),
+    (r"停止買賣|暫停交易|停止交易", "要暫停交易"),
+    (r"跳票|退票|重整|破產|違約|無法償還", "財務出狀況"),
+    (r"火災|爆炸|停工|災害", "發生事故"),
+    (r"股份交換|股份轉換|合併(?!財務|財報|營收|報表)|公開收購|收購", "有併購或換股"),
+    (r"減資", "要減資"),
+    (r"私募", "要私募增資"),
+    (r"現金增資", "要現金增資"),
+    (r"發行.*(轉換|交換)公司債", "要發可轉債"),
+    (r"注意交易資訊|處置", "股價被列注意"),
+    (r"自結", "公布自結獲利"),
+    (r"股利|盈餘分[配派]", "公布股利"),
+    (r"資本支出", "要擴大投資"),
+    (r"董事長.*(異動|辭|解任|逝世)|(異動|辭|解任).*董事長", "董事長換人"),
+    (r"總經理.*(異動|辭|解任|逝世)|(異動|辭|解任).*總經理", "總經理換人"),
+]
+# 子公司的事、員工認股註銷、補充更正、進度回報都不推播
+_ROUTINE = re.compile(r"代(?!表|理|工)|子公司|孫公司|限制員工|更正|補充|記者會|展延|屆滿|賣回|轉換普通股|副董事長|副總經理|處分有價證券|競業")
+
+
+def _short(text, limit=36):
+    text = re.sub(r"\s+", "", str(text or ""))
+    text = re.sub(r"^(公告)?(本公司)?(公告)?(董事會)?(決議)?(通過)?", "", text).rstrip("。")
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def _field(detail, name):
+    found = re.search(r"\d+\.%s[^:：\n]*[:：]\s*([^\n]+)" % name, detail or "")
+    value = found.group(1).strip().rstrip("。") if found else ""
+    return "" if value in ("不適用", "無", "NA", "N/A") else value
+
+
+def _buyback_text(ev):
+    subject = re.sub(r"\s+", "", ev.get("title") or "")
+    if "決議" not in subject or _ROUTINE.search(subject):
+        return None
+    shares = re.sub(r"\D", "", _field(ev.get("detail"), "預定買回之數量"))
+    prices = re.match(r"([\d.,]+)\s*[~～]\s*([\d.,]+)", _field(ev.get("detail"), "買回區間價格"))
+    bits = [f"最多 {int(shares) // 1000:,} 張"] if shares else []
+    if prices:
+        bits.append("%s 到 %s 元" % tuple(f"{float(p.replace(',', '')):,g}" for p in prices.groups()))
+    return "要買回庫藏股", "，".join(bits) or _short(subject)
+
+
+def _material_text(ev):
+    subject = re.sub(r"\s+", "", ev.get("title") or "")
+    if _ROUTINE.search(subject):
+        return None
+    head = next((words for pattern, words in _WORTH_PUSH if re.search(pattern, subject)), None)
+    if not head:
+        return None
+    detail, body = ev.get("detail"), ""
+    if head == "要減資" and _field(detail, "減資比率"):
+        body = f"減資比率 {_field(detail, '減資比率')}"
+    elif head == "要擴大投資" and _field(detail, "預計投資金額"):
+        body = "預計投入 " + re.sub(r"約|新台幣|\s", "", _field(detail, "預計投資金額"))
+    elif head.endswith("換人") and _field(detail, "舊任者姓名"):
+        body = f"{_field(detail, '舊任者姓名')} 卸任" + (f"，{new} 接任" if (new := _field(detail, "新任者姓名")) else "，接任者還沒公布")
+    elif head == "股價被列注意":
+        body = "公司公布了最近的獲利"
+    return head, body or _short(subject)
+
+
+def _insider_text(ev):
+    """只推真的要在市場上賣的；贈與、信託、洽特定人不會變成賣壓。"""
+    subject = ev.get("title") or ""
+    if not re.search(r"申報.*(一般交易|鉅額|盤後|拍賣)", subject) or not ev.get("shares"):
+        return None
+    who = next((role for role in ("董事", "監察人", "經理人", "大股東") if role in subject), "大股東")
+    days = re.findall(r"\d{4}-(\d{2})-(\d{2})", ev.get("detail") or "")
+    span = " 到 ".join(f"{int(m)}/{int(d)}" for m, d in days[:2])
+    return f"{who}要賣 {ev['shares'] / 1000:,.0f} 張", (f"{span} 之間賣出" if span else "已向證交所申報")
+
+
+def _exdiv_text(ev, shares):
+    if ev.get("cash") is None and ev.get("stock") is None:
+        return ("明天除權", "公司現金增資，可以認購新股") if "現金增資" in (ev.get("title") or "") else ("明天除權息", ev.get("title") or "")
+    bits = []
+    if ev.get("cash"):
+        bits.append(f"每股配 {round(ev['cash'], 2 if ev['cash'] >= 1 else 3):g} 元" + (f"，約領 {ev['cash'] * shares:,.0f} 元" if shares else ""))
+    if ev.get("stock"):
+        bits.append(f"每千股配 {ev['stock'] * 1000:,.0f} 股")
+    return ("明天除權息" if len(bits) > 1 else "明天除息" if ev.get("cash") else "明天除權"), "，".join(bits)
+
+
+def push_text(ev, shares=0, today=None):
+    """(手機標題, 一行內文)；不值得打擾的回 None（通知中心照樣看得到）。"""
+    kind = ev.get("kind")
+    if kind == "exdiv":
+        found = _exdiv_text(ev, shares)
+    elif kind == "conference":
+        day = date.fromisoformat(ev["day"])
+        when = "明天" if today and day == today + timedelta(days=1) else f"{day.month}/{day.day} "
+        found = f"{when}開法說會", f"{ev['time']} 開始" if ev.get("time") else "時間請看公司公告"
+    else:
+        found = {"buyback": _buyback_text, "insider": _insider_text, "material": _material_text}.get(kind, lambda _ev: None)(ev)
+    if not found:
+        return None
+    if kind == "exdiv" and today and ev.get("day") != (today + timedelta(days=1)).isoformat():
+        day = date.fromisoformat(ev["day"])
+        found = found[0].replace("明天", f"{day.month}/{day.day} "), found[1]
+    return f"{ev.get('name') or ev.get('code')} {found[0]}", found[1]
+
+
+def conferences_due(store, today: date, is_trading_day=None):
+    """下一個交易日（含中間假日）要開、還沒提醒過的法說會；挑出來就記成提醒過。"""
+    from exdividend import previous_trading_day
+    due = []
+    for ev in (store.get("events") or {}).values():
+        if ev.get("kind") != "conference" or ev.get("reminded") or not ev.get("day") or ev["day"] <= today.isoformat():
+            continue
+        if previous_trading_day(date.fromisoformat(ev["day"]), is_trading_day) <= today:
+            ev["reminded"] = True
+            due.append(ev)
+    return due
 
 
 # ───────────── 個股頁卡片 ─────────────

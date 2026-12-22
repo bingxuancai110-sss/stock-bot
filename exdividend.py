@@ -79,7 +79,7 @@ def describe(item):
 
 def label(item):
     has_cash, has_stock = bool(item.get("cash")), bool(item.get("stock"))
-    return "除權息" if has_cash and has_stock else "除權" if has_stock else "除息"
+    return "除權息" if has_cash and has_stock else "除息" if has_cash else "除權"
 
 
 def reminder_events(schedule, today: date, is_trading_day=None):
@@ -92,7 +92,8 @@ def reminder_events(schedule, today: date, is_trading_day=None):
         title = f"{ex.month}/{ex.day} {label(item)}｜{describe(item)}"
         out.append({"id": event_id("exdiv", item["code"], item["ex_date"], title), "kind": "exdiv",
                     "code": item["code"], "name": item["name"], "day": item["ex_date"], "time": "",
-                    "title": title, "detail": "明天起買進就領不到這次股利。"})
+                    "title": title, "detail": "明天起買進就領不到這次股利。",
+                    "cash": item.get("cash") or None, "stock": item.get("stock") or None})
     return out
 
 

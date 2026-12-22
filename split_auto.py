@@ -129,5 +129,4 @@ def ratio_text(ratio):
 
 def push_text(ev, before, after):
     name = ev.get("name") or ev["code"]
-    return (f"{name} {ev['code']} {ev.get('kind') or '分割'}，股數已自動調整",
-            f"{ratio_text(float(ev['ratio']))}：{before:,} → {after:,} 股，總成本不變（畸零股捨去）。")
+    return f"{name} {ev.get('kind') or '分割'}，股數已更新", f"{before:,} 股變 {after:,} 股，總成本不變"
