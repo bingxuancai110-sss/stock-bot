@@ -30097,13 +30097,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
 <script defer src="/static/position-allocation.js?v=20261222-2"></script>
-<script defer src="/static/alloc-unroll.js?v=3"></script>
+<script defer src="/static/alloc-unroll.js?v=4"></script>
 <script defer src="/static/market-pulse.js?v=8"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-23">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-24">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
 <script defer src="/static/onboarding-tour.js?v=tour-12"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -34874,12 +34874,31 @@ def _plain_price(value):
     return f"{value:,.0f}" if value >= 1000 else f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
-def _position_sheet(code, name, body, chart=True, marks="", day_pl=None):
+def _total_spark(points):
+    """總市值旁邊的近一個月小走勢（組合報酬率）；點下去打開「走勢」分頁。"""
+    values = [float(point[1]) for point in points or [] if point[1] is not None]
+    if len(values) < 3:
+        return ""
+    width, height, pad = 132, 44, 4
+    low, high = min(values), max(values)
+    xy = [(i * (width - 6) / (len(values) - 1) + 1, pad + (high - v) / ((high - low) or 1) * (height - pad * 2))
+          for i, v in enumerate(values)]
+    path = " ".join(f"{x:.1f},{y:.1f}" for x, y in xy)
+    change = ((1 + values[-1] / 100) / (1 + values[0] / 100) - 1) * 100
+    tone = "up" if change >= 0 else "down"
+    return f'''<button type="button" class="p4-spark {tone}" data-p4-trend aria-label="近一個月組合走勢，打開走勢分頁">
+    <svg viewBox="0 0 {width} {height}" aria-hidden="true"><defs><linearGradient id="p4-spark-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-opacity=".28"/><stop offset="1" stop-opacity="0"/></linearGradient></defs>
+      <polygon points="{xy[0][0]:.1f},{height} {path} {xy[-1][0]:.1f},{height}" fill="url(#p4-spark-fill)"/><polyline points="{path}"/><circle cx="{xy[-1][0]:.1f}" cy="{xy[-1][1]:.1f}" r="2.6"/></svg>
+    <small>近 1 月 <b>{change:+.1f}%</b></small></button>'''
+
+
+def _position_sheet(code, name, body, chart=True, marks="", day_pl=None, cost=None):
     """點一檔從下面拉出的面板：當日走勢、四個數字、判讀，再來是買賣和明細。"""
     day_cls = "flat" if day_pl is None else "up" if day_pl >= 0 else "down"
-    chart_html = f'''<div class="p4-chart"><svg data-p4-big preserveAspectRatio="none" role="img" aria-label="{name} 當日走勢"></svg><p data-p4-note role="status"></p></div>
-      <div class="p4-hours"><span>09:00</span><span>11:15</span><span>13:30</span></div>
-      <div class="p4-stats"><span>最高<b data-p4-stat="high">—</b></span><span>最低<b data-p4-stat="low">—</b></span><span>總量<b data-p4-stat="lots">—</b></span><span>今日損益<b class="{day_cls}" data-position-day-pl="1" data-home-sensitive>{"—" if day_pl is None else f"{day_pl:+,.0f}"}</b></span></div>
+    chart_html = f'''<div class="p4-chart"><svg data-p4-big data-cost="{cost or ''}" preserveAspectRatio="none" role="img" aria-label="{name} 當日走勢"></svg><p data-p4-note role="status"></p></div>
+      <div class="p4-hours"><span>09:00</span><span>10</span><span>11</span><span>12</span><span>13:30</span></div>
+      <div class="p4-range"><span>最低<b data-p4-stat="low">—</b></span><i data-p4-range><u></u></i><span>最高<b data-p4-stat="high">—</b></span></div>
+      <div class="p4-stats"><span>你的均價<b data-home-sensitive>{_plain_price(cost) if cost else "—"}</b></span><span>總量<b data-p4-stat="lots">—</b></span><span>未實現<b data-p4-copy="net" data-home-sensitive>—</b></span><span>今日損益<b class="{day_cls}" data-position-day-pl="1" data-home-sensitive>{"—" if day_pl is None else f"{day_pl:+,.0f}"}</b></span></div>
       {marks}''' if chart else ""
     return f'''<dialog class="p4-sheet" aria-label="{name}"><div class="position-detail-body" tabindex="-1" autofocus>
     <div class="p4-top"><button type="button" class="p4-close" data-p4-close aria-label="收起"></button>
@@ -35469,7 +35488,7 @@ def web_positions(uid):
       </details>
       {lots_html(p, name, price['close'])}
     </div>"""
-            sheet = _position_sheet(code_attr, html.escape(str(name)), actions, marks=stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code']))), day_pl=day_pl)
+            sheet = _position_sheet(code_attr, html.escape(str(name)), actions, marks=stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code']))), day_pl=day_pl, cost=p['cost'])
             rows_html.append(f"""
 <article class="position-card p3-card" data-position-code="{code_attr}"
  data-sort-value="{value:.2f}" data-sort-pl="{net_amt:.2f}" data-sort-pct="{pl:.4f}" data-sort-day="{price['pct']:.4f}" data-sort-weight="{weight:.4f}" data-sort-name="{html.escape(str(name), quote=True)}">
@@ -35543,6 +35562,7 @@ def web_positions(uid):
          <svg class="eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.7 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.8M6.2 6.5C3.5 8.4 2 12 2 12s3.5 7 10 7a10.5 10.5 0 0 0 4-.8M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
        </button></div>
   <div class="p3-hero-value"><span class="total-value num" data-fugle-total="value" data-home-sensitive data-home-original="{total_value:,.0f}">{f'{total_value:,.0f}' if _p2_priced_count else '—'}</span><small>元</small></div>
+  {_total_spark(_p3_series.get("1m"))}
   {'' if _p2_valuation_complete else f'<p class="p4-sum-note">行情已確認 {_p2_priced_count} / {len(positions)} 檔，損益待行情齊全再計算</p>'}
   <div class="p4-sum-grid">
     <div><div class="total-label">今日損益</div>
@@ -35700,7 +35720,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
             f'<span class="p2-event-main"><b>{html.escape(stock_display_name(_code))} <em>{html.escape(_code)}</em></b>'
             f'<small>共賣出 {_qty:,} 股・{len(_items)} 筆</small></span>'
             f'<span class="p2-event-value {"up" if _pl >= 0 else "down"}" data-home-sensitive>{_pl:+,.0f}</span></li>')
-    _p2_history_html = "".join(_p2_history_rows) or '<li class="p2-empty">還沒有賣光的股票。全部賣出後，總共賺賠多少會列在這裡。</li>'
+    _p2_history_html = "".join(_p2_history_rows) or '<li class="p2-empty"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="9" y="13" width="30" height="24" rx="4"/><path d="M9 21h30M17 13v-3h14v3M18 29l4 4 8-8"/></svg>還沒有賣光的股票。全部賣出後，總共賺賠多少會列在這裡。</li>'
 
     body = f"""
 <link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-3">
@@ -35769,7 +35789,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261222-2" defer></script>
 <script src="/static/positions-hero.js?v=3" defer></script>
-<script src="/static/positions-intraday.js?v=2" defer></script>
+<script src="/static/positions-intraday.js?v=3" defer></script>
 </div>"""
     body += '''<script>
 (function(){

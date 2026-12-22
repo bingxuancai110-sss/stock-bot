@@ -54,6 +54,8 @@
         '" opacity="' + (anySelected && !s.on ? .28 : 1) + '"/>';
     });
     state.svg.innerHTML = html;
+    // 攤平後兩端收成圓角；捲動途中不裁，免得切到圓弧。
+    state.svg.style.clipPath = kk > .995 ? 'inset(' + (ay - sw / 2) + 'px 0 calc(100% - ' + (ay + sw / 2) + 'px) 0 round 4px)' : '';
     // 圓環時數字在圓心；攤成長條後移到長條下方一行。內容照抄原本圓心的三個欄位
     // (position-allocation 維護)，點圖例時數字變了，ui-feedback 就會播數字滾動。
     var bar = kk >= .5;

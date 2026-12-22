@@ -3,7 +3,7 @@
  * 現價、漲跌、損益都由頁面原本的行情程式更新，這裡只負責畫。 */
 (function () {
   "use strict";
-  var NS = "http://www.w3.org/2000/svg", MINUTES = 270, REFRESH = 60000;
+  var NS = "http://www.w3.org/2000/svg", MINUTES = 270, REFRESH = 60000, shades = 0, reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   function el(tag, attrs) {
     var node = document.createElementNS(NS, tag);
@@ -31,7 +31,14 @@
     if (price) points.push([minute, price]);
     return {day: line.day, prev: line.prev, p: points};
   }
-  function draw(svg, line, big) {
+  /* 離昨收越遠顏色越深，靠近昨收就淡掉 */
+  function shade(svg, base, height) {
+    var id = svg.dataset.shade || (svg.dataset.shade = "p4s" + (++shades)), box = el("linearGradient", {id: id, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 0, y2: height});
+    [[0, .38], [base / height, .03], [1, .38]].forEach(function (s) { box.append(el("stop", {offset: s[0], "stop-opacity": s[1]})); });
+    var defs = el("defs", {}); defs.append(box); svg.append(defs);
+    return "url(#" + id + ")";
+  }
+  function draw(svg, line, big, live) {
     svg.replaceChildren();
     if (!line || line.p.length < 2) return;
     var W = big ? svg.clientWidth || 358 : 60, H = big ? 130 : 30, pad = big ? 6 : 2, values = line.p.map(function (p) { return p[1]; }).concat(line.prev);
@@ -42,7 +49,8 @@
     var path = line.p.map(function (p) { return x(p[0]) + "," + y(p[1]); }).join(" ");
     svg.setAttribute("viewBox", "0 0 " + W + " " + H);
     svg.dataset.tone = tone;
-    svg.append(el("polygon", {points: x(line.p[0][0]) + "," + base + " " + path + " " + x(last[0]) + "," + base}),
+    if (big) [60, 120, 180, 240].forEach(function (m) { svg.append(el("path", {d: "M" + x(m) + " 0V" + H, "class": "p4-grid"})); });
+    svg.append(el("polygon", {fill: shade(svg, Number(base), H), points: x(line.p[0][0]) + "," + base + " " + path + " " + x(last[0]) + "," + base}),
       el("line", {x1: 0, x2: W, y1: base, y2: base}), el("polyline", {points: path}));
     if (big) {
       /* 昨收的字放在線的另一側，不壓到開盤那一段 */
@@ -50,45 +58,66 @@
       var label = el("text", {x: W - 2, y: Math.max(11, Math.min(H - 3, at)), "text-anchor": "end"});
       label.textContent = "昨收 " + money(line.prev);
       svg.append(label);
-      if (last[0] < MINUTES) svg.append(el("circle", {cx: x(last[0]), cy: y(last[1]), r: 3}));
+      var cost = Number(svg.dataset.cost), hidden = window.__stockbotHomePrivacyMasked === true;
+      if (cost > lo && cost < hi && !hidden) {
+        svg.append(el("line", {x1: 0, x2: W, y1: y(cost), y2: y(cost), "class": "p4-cost"}));
+        var mine = el("text", {x: 2, y: Math.max(11, Number(y(cost)) - 5), "class": "p4-cost"});
+        mine.textContent = "你的均價"; svg.append(mine);
+      }
     }
+    if (live && big) svg.append(el("circle", {cx: x(last[0]), cy: y(last[1]), r: 8, "class": "p4-halo"}));
+    svg.append(el("circle", {cx: Math.min(W - (big ? 3 : 1.8), x(last[0])), cy: y(last[1]), r: big ? 3.2 : 1.8}));
   }
 
   function bind() {
     var app = document.getElementById("portfolio-v2");
     if (!app || app.dataset.p4Bound === "1") return;
     app.dataset.p4Bound = "1";
-    var state = {open: false, today: ""}, lines = {}, details = {}, timer = 0, busy = false, tapped = false;
+    var state = {open: false, today: ""}, lines = {}, details = {}, timer = 0, busy = false, tapped = false, drawn = false;
     var cards = Array.from(app.querySelectorAll(".p3-card[data-position-code]"));
     if (!cards.length) return;
     function code(card) { return card.dataset.positionCode; }
     function price(card) { return number(card.querySelector("[data-position-price]")); }
     function sheet(card) { return card.querySelector("dialog.p4-sheet"); }
 
-    function paintRow(card) { var svg = card.querySelector("[data-p4-line]"); if (svg) draw(svg, withLive(lines[code(card)], price(card), state), false); }
+    function paintRow(card) { var svg = card.querySelector("[data-p4-line]"); if (svg) draw(svg, withLive(lines[code(card)], price(card), state), false, state.open); }
+    /* 名稱下面的小圓點跟配置條同色，看得出是哪一段 */
+    function paintDots() {
+      cards.forEach(function (card) {
+        var dot = document.querySelector('.position-allocation-legend [data-allocation-select="' + CSS.escape(code(card)) + '"] > i'), name = card.querySelector(".p4-name");
+        if (dot && name) name.style.setProperty("--p4-dot", dot.style.background);
+      });
+    }
+    paintDots();
     function paintSheet(card) {
       var box = sheet(card), data = details[code(card)];
       if (!box || !box.open) return;
-      [["price", "[data-position-price]"], ["pct", "[data-position-pct]"]].forEach(function (pair) {
+      [["price", "[data-position-price]"], ["pct", "[data-position-pct]"], ["net", "[data-position-net]"]].forEach(function (pair) {
         var to = box.querySelector('[data-p4-copy="' + pair[0] + '"]'), from = card.querySelector(pair[1]);
         if (!to || !from) return;
         to.textContent = (from.dataset.limitLabel ? from.dataset.limitLabel + " " : "") + from.textContent;
-        to.className = card.querySelector("[data-position-pct]").classList.contains("down") ? "down" : "up";
+        to.className = (pair[0] === "net" ? from : card.querySelector("[data-position-pct]")).classList.contains("down") ? "down" : "up";
+        if (from.dataset.homeOriginal) to.dataset.homeOriginal = from.dataset.homeOriginal;
       });
       var svg = box.querySelector("[data-p4-big]"), note = box.querySelector("[data-p4-note]");
       if (!svg) return;
       /* 大圖還沒到之前先用清單那條線，不讓面板空著 */
       var source = data || lines[code(card)], line = withLive(source, price(card), state);
-      draw(svg, line, true);
+      draw(svg, line, true, state.open);
       note.textContent = line && line.p.length > 1 ? (line.day === state.today ? "" : line.day.slice(5).replace("-", "/") + " 的走勢")
         : data === undefined ? "正在讀取當日走勢…" : state.open ? "今天的走勢還沒更新" : "目前沒有當日走勢";
+      var range = {};
       ["high", "low", "lots"].forEach(function (key) {
         var out = box.querySelector('[data-p4-stat="' + key + '"]'), value = data && !(state.open && data.day !== state.today) ? data[key] : null;
         /* 走勢資料可能慢幾分鐘，現價已經超過就用現價 */
         if (value != null && key !== "lots" && state.open && price(card)) value = Math[key === "high" ? "max" : "min"](value, price(card));
         out.textContent = value == null ? "—" : key === "lots" ? Number(value).toLocaleString("zh-TW") + " 張" : money(value);
         if (key !== "lots") out.className = value == null || value === data.prev ? "" : value > data.prev ? "up" : "down";
+        if (key !== "lots") range[key] = value;
       });
+      var track = box.querySelector("[data-p4-range]"), at = range.high > range.low && price(card) ? (price(card) - range.low) / (range.high - range.low) : null;
+      track.classList.toggle("is-ready", at != null);
+      if (at != null) track.style.setProperty("--at", Math.max(0, Math.min(1, at)) * 100 + "%");
     }
     function take(data) { if (data.today) { state.open = !!data.open; state.today = data.today; } }
     function loadDetail(card) {
@@ -106,7 +135,13 @@
       get("codes=" + encodeURIComponent(cards.map(code).join(","))).then(function (data) {
         take(data);
         Object.assign(lines, data.lines || {});
-        cards.forEach(function (card) { paintRow(card); if (sheet(card) && sheet(card).open) loadDetail(card); });
+        cards.forEach(function (card, i) {
+          var svg = card.querySelector("[data-p4-line]");
+          /* 第一次出現時由左到右畫出來，之後更新不重播 */
+          if (svg && !drawn) { svg.style.setProperty("--i", Math.min(i, 12)); svg.classList.add("p4-in"); }
+          paintRow(card); if (sheet(card) && sheet(card).open) loadDetail(card);
+        });
+        drawn = true;
         app.dispatchEvent(new CustomEvent("p4:lines"));
         busy = false;
         /* 收盤後線不會再變，只在盤中重抓；盤前開著的頁面也要等得到開盤 */
@@ -132,8 +167,14 @@
         var more = box.querySelector("[data-p4-more]");
         if (more && more.getAttribute("aria-expanded") === "true") more.click();
       });
-      var watch = card.querySelector("[data-position-price]");
-      if (watch && window.MutationObserver) new MutationObserver(function () { paintRow(card); paintSheet(card); })
+      var watch = card.querySelector("[data-position-price]"), shown = watch ? watch.textContent : "";
+      if (watch && window.MutationObserver) new MutationObserver(function () {
+        paintRow(card); paintSheet(card);
+        /* 價格真的變了才閃一下 */
+        var now = watch.textContent;
+        if (now !== shown && drawn && watch.animate && !reduce.matches) watch.animate([{opacity: .25}, {opacity: 1}], {duration: 420, easing: "ease-out"});
+        shown = now;
+      })
         .observe(watch, {childList: true, characterData: true, subtree: true});
 
       /* 往下拉就收起來 */
@@ -150,6 +191,12 @@
       tapped = e.detail > 0;
       row.parentElement.open = true;
     }, true);
+    app.addEventListener("click", function (e) {
+      if (!e.target.closest("[data-p4-trend]")) return;
+      var tab = app.querySelector('[data-p2-view="trend"]');
+      var month = app.querySelector('[data-p3-period="1m"]');
+      tab.click(); if (month && !month.disabled) month.click(); tab.scrollIntoView({block: "start", behavior: reduce.matches ? "auto" : "smooth"});
+    });
     app.addEventListener("click", function (e) {
       var box = e.target.closest("dialog.p4-sheet");
       if (!box) return;

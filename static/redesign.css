@@ -1136,7 +1136,7 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-featu
 }
 
 /* ===== 持股頁 v4（照 mockups/positions-v5 的 C）：總覽、對齊欄位、當日走勢、從下面拉出的面板 ===== */
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sum { display:block !important; margin:0 !important; padding:14px 16px 0 !important; border:0 !important; border-radius:18px 18px 0 0 !important; background:var(--st-surface,#fff) !important; box-shadow:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sum { position:relative; display:block !important; margin:0 !important; padding:14px 16px 0 !important; border:0 !important; border-radius:18px 18px 0 0 !important; background:var(--st-surface,#fff) !important; box-shadow:none !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sum-top { display:flex; align-items:center; gap:6px !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sum-top .total-label { line-height:32px !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sum .total-label { display:block; margin:0 !important; font-size:13px !important; font-weight:500 !important; color:var(--st-ink-faint) !important; -webkit-text-fill-color:currentColor !important; }
@@ -1198,8 +1198,8 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big])[data-tone=down] { --p4:var(--st-down); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big])[data-tone=flat] { --p4:var(--st-ink-faint); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big]) polyline { stroke:var(--p4) !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big]) :is(polygon,circle) { fill:var(--p4) !important; stroke:none; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big]) polygon { opacity:.13; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big]) circle { fill:var(--p4) !important; stroke:none; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big]) polygon { stroke:none; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button i { margin-left:5px !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-cash > summary { background:none !important; box-shadow:none !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-cash > summary > b > i { margin-left:6px !important; font-weight:500 !important; }
@@ -1232,10 +1232,38 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .exd-card .exd-head b { font-size:15.5px !important; font-weight:700 !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .exd-card .exd-row { background:none !important; border-radius:0 !important; box-shadow:none !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .exd-card small { color:var(--st-ink-faint) !important; -webkit-text-fill-color:currentColor !important; font-size:12px !important; font-weight:400 !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .exd-card .exd-date { background:none !important; align-items:flex-start; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .exd-card .exd-row { grid-template-columns:42px minmax(0,1fr) auto !important; gap:12px !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .exd-card .exd-date { gap:0 !important; width:42px !important; padding:0 0 3px !important; overflow:hidden; align-items:stretch !important; text-align:center; border:1px solid var(--st-line); border-radius:9px; background:var(--st-surface,#fff) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .exd-card .exd-date small { display:block !important; width:auto !important; margin:0 !important; padding:1px 0 !important; background:var(--st-accent) !important; color:#fff !important; font-size:11px !important; font-weight:600 !important; line-height:16px; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .exd-card .exd-date.soon small { background:#D98A1F !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .exd-card :is(.exd-date,.exd-main,.exd-amt) b { font-size:15px !important; font-weight:700 !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .exd-card .exd-amt b { color:var(--st-ink) !important; -webkit-text-fill-color:currentColor !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .exd-card .exd-note { font-size:11.5px !important; font-weight:400 !important; color:var(--st-ink-faint) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark { position:absolute !important; top:16px; right:16px; display:block !important; width:132px !important; height:auto !important; min-height:0 !important; margin:0 !important; padding:0 !important; border:0 !important; border-radius:0 !important; background:none !important; box-shadow:none !important; text-align:right !important; --p4:var(--st-up); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark.down { --p4:var(--st-down); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark svg { display:block; width:132px !important; height:44px !important; overflow:visible; fill:none; stroke:none; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark svg polyline { fill:none !important; stroke:var(--p4) !important; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark svg circle { fill:var(--p4) !important; stroke:var(--st-surface,#fff) !important; stroke-width:1.5; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is(.p4-spark,[data-p4-line],[data-p4-big]) stop { stop-color:var(--p4); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark small { display:block; margin-top:3px !important; font-size:12px !important; font-weight:400 !important; color:var(--st-ink-faint) !important; -webkit-text-fill-color:currentColor !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark small b { font-family:var(--rd-num); font-size:12px !important; font-weight:600 !important; color:var(--p4) !important; -webkit-text-fill-color:currentColor !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-name small::before { content:""; display:inline-block; width:6px; height:6px; margin-right:5px !important; border-radius:50%; vertical-align:1px; background:var(--p4-dot,transparent); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs > button { flex:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-big] .p4-grid { fill:none; stroke:var(--st-ink-faint) !important; stroke-width:1; opacity:.2; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-big] text { paint-order:stroke; stroke:var(--st-surface,#fff) !important; stroke-width:3px; stroke-linejoin:round; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-big] line.p4-cost { stroke:var(--st-accent) !important; stroke-width:1; stroke-dasharray:1 3; stroke-linecap:round; opacity:.9; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-big] text.p4-cost { fill:var(--st-accent) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-big] .p4-halo { opacity:.18; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-range { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px !important; margin:0 0 12px !important; font-size:12.5px; color:var(--st-ink-faint); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-range b { margin-left:5px !important; font-family:var(--rd-num); font-size:15.5px; font-weight:700; color:var(--st-ink); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-range i { position:relative; height:4px; border-radius:2px; background:linear-gradient(90deg,var(--st-down),color-mix(in srgb,var(--st-ink-faint) 35%,transparent) 50%,var(--st-up)); opacity:.35; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-range i.is-ready { opacity:1; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-range u { display:none; position:absolute; top:50%; left:var(--at,50%); width:12px; height:12px; border-radius:50%; transform:translate(-50%,-50%); background:var(--st-surface,#fff); border:3px solid var(--st-ink); box-sizing:border-box; transition:left .3s ease-out; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-range i.is-ready u { display:block; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-copy="pct"].up::before { content:"▲ "; font-size:.8em; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-copy="pct"].down::before { content:"▼ "; font-size:.8em; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-card > .position-more > summary.p4-row:active { background:var(--st-soft,rgba(120,140,160,.1)) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p2-timeline > .p2-empty svg { display:block; width:44px; height:44px; margin:0 auto 8px !important; fill:none; stroke:var(--st-ink-faint); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; opacity:.7; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sheet { position:fixed; inset:auto 0 0; width:min(560px,100%); max-width:none; max-height:88dvh; margin:0 auto !important; padding:0 !important; border:0; border-radius:20px 20px 0 0; background:var(--st-surface,#fff); color:var(--st-ink); overflow:auto; overscroll-behavior:contain; box-shadow:0 -10px 40px rgba(12,28,44,.22); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sheet:not([open]) { display:none; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sheet::backdrop { background:rgba(12,22,34,.38); }
@@ -1253,7 +1281,13 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-chart svg { display:block; width:100%; height:100%; overflow:visible; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-chart svg text { font-size:11px; fill:var(--st-ink-faint); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-chart p { position:absolute; inset:auto 0 4px; margin:0 !important; text-align:center; font-size:12px; color:var(--st-ink-faint) !important; pointer-events:none; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-hours { display:flex; justify-content:space-between; margin:4px 0 12px !important; font-size:11.5px; color:var(--st-ink-faint); font-family:var(--rd-num); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-hours { position:relative; height:16px; margin:4px 0 12px !important; font-size:11.5px; color:var(--st-ink-faint); font-family:var(--rd-num); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-hours span { position:absolute; transform:translateX(-50%); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-hours span:nth-child(2) { left:22.2%; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-hours span:nth-child(3) { left:44.4%; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-hours span:nth-child(4) { left:66.7%; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-hours span:first-child { left:0; transform:none; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-hours span:last-child { right:0; transform:none; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-stats { display:grid; grid-template-columns:repeat(4,auto); justify-content:space-between; font-size:12.5px; color:var(--st-ink-faint); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-stats b { display:block; margin-top:1px !important; font-family:var(--rd-num); font-size:15.5px; font-weight:700; color:var(--st-ink); white-space:nowrap; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sheet .p3-marks { margin:12px 0 0 !important; padding-top:11px !important; border-top:1px solid var(--st-line); display:flex; justify-content:space-between; }
@@ -1277,14 +1311,23 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sum + .position-allocation { border-bottom:1px solid var(--st-line) !important; }
 }
 @media (max-width:379px) {
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark, html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark svg { width:104px !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:13px !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-cols, html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-card > .position-more > summary.p4-row { grid-template-columns:minmax(0,1fr) 44px 70px 74px !important; gap:6px !important; padding-inline:14px !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-line { width:44px; }
+}
+@media (max-width:339px) {
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark { display:none !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-name small::before { display:none; }
 }
 html:has(dialog.p4-sheet[open]) { overflow:hidden; }
 @media (prefers-reduced-motion:no-preference) {
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sheet[open] { animation:p4-up .26s cubic-bezier(.2,.8,.2,1); }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sheet { transition:transform .16s ease-out; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-line].p4-in { animation:p4-draw .7s calc(var(--i,0) * 45ms) cubic-bezier(.3,.7,.3,1) backwards; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-big] .p4-halo { transform-box:fill-box; transform-origin:center; animation:p4-pulse 1.8s ease-out infinite; }
 }
 @keyframes p4-up { from { transform:translateY(60%); } }
+@keyframes p4-draw { from { clip-path:inset(-4px 100% -4px -4px); } to { clip-path:inset(-4px -4px -4px -4px); } }
+@keyframes p4-pulse { from { transform:scale(.4); opacity:.45; } to { transform:scale(1.5); opacity:0; } }
 }
