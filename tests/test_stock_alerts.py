@@ -1,82 +1,75 @@
-"""盤中急漲急跌、收盤重點的內容；不連網。"""
+"""持股關鍵價位通知：什麼時候才講、怎麼講；不連網。"""
 import re
 from pathlib import Path
 
-import position_intraday
+import price_levels
 import stock_alerts as sa
 
-NAMES = {"1111": "甲公司", "2222": "乙公司", "3333": "丙公司"}
+
+def levels(prev=100.0, **lines):
+    return {"bars": [("2026-12-21", prev, prev, prev)] * 5, "prev": prev, "ma20": None, "ma60": None, "support": None, "resistance": None, **lines}
 
 
-def line(*prices, prev=100.0, day="2026-12-22"):
-    return {"day": day, "prev": prev, "p": [[i * 10, price] for i, price in enumerate(prices)]}
+def test_moving_a_lot_without_crossing_a_line_is_silent():
+    assert sa.crossing(levels(support=80), [91, 91], 70) is None
+    assert sa.crossing(levels(resistance=120), [109, 109], 70) is None
 
 
-def test_calm_market_sends_nothing():
-    lines = {sa.INDEX: line(100, 100.4, 100.2), "1111": line(100, 104.9)}
-    assert sa.intraday(lines, ["1111"], [], NAMES, set()) is None
+def test_must_clear_the_line_and_hold_ten_minutes():
+    line = levels(support=99)
+    assert sa.crossing(line, [98.5, 98.4], None) is None          # 只差一點點
+    assert sa.crossing(line, [97, 99.2], None) is None             # 十分鐘前還沒跌破
+    assert sa.crossing(line, [], None) is None                     # 剛開盤
+    assert sa.crossing(line, [97, 97.5], None)["side"] == "down"
+    assert sa.steady_prices([[0, 100], [5, 99], [12, 97]]) == [97, 100] and sa.steady_prices([[0, 100], [5, 99]]) == []
 
 
-def test_each_threshold_is_told_once():
-    lines = {"1111": line(100, 94), "2222": line(100, 101)}
-    title, body, keys = sa.intraday(lines, ["1111", "2222"], [], NAMES, set())
-    assert title == "甲公司 今天跌 6.0%" and "甲公司 跌 6.0%，現價 94" in body and "乙公司" not in body
-    assert keys == ["intraday_1111_down_5"]
-    assert sa.intraday(lines, ["1111"], [], NAMES, set(keys)) is None
-    # 再跌到跌停附近是新的一級
-    title, body, more = sa.intraday({"1111": line(100, 90.2)}, ["1111"], [], NAMES, set(keys))
-    assert "接近跌停" in body and "intraday_1111_down_9.5" in more
-    # 收斂回 5% 時不會再講一次
-    assert sa.intraday(lines, ["1111"], [], NAMES, set(keys + more)) is None
+def test_already_below_yesterday_is_old_news():
+    assert sa.crossing(levels(ma20=105), [95, 95], 110) is None
 
 
-def test_holdings_come_before_watchlist_and_extra_ones_are_counted():
-    lines = {str(code): line(100, 94 - i) for i, code in enumerate(range(1001, 1007))}
-    title, body, keys = sa.intraday(lines, ["1001"], [str(c) for c in range(1002, 1007)], {}, set())
-    rows = body.split("\n")
-    assert title == "1001 今天跌 6.0%，另有 5 檔" and rows[0].startswith("1001") and rows[1].endswith("（自選）")
-    assert "另外 2 檔也有大動作" in body and len({key.split("_")[1] for key in keys}) == 6
+def test_message_says_where_i_stand_and_what_to_watch_next():
+    hit = sa.crossing(levels(support=99, ma20=98.5, ma60=90), [96, 96], 80)
+    [(title, body, codes)] = sa.build({"1111": hit}, {"1111": "甲公司"})
+    assert title == "甲公司 跌破支撐 99" and codes == ["1111"]
+    assert body == "現價 96，你還賺 20%。同時也跌破月線。\n站不回 99 的話，下一個支撐在 90，再跌 6% 會到。"
 
 
-def test_market_moves_by_day_and_within_half_an_hour():
-    title, body, keys = sa.intraday({sa.INDEX: line(100, 100, 100, 98.8, prev=100)}, [], [], {}, set())
-    assert title == "大盤半小時急跌 1.2%" and keys == ["intraday_index_fast_down"]
-    title, _body, keys = sa.intraday({sa.INDEX: line(98.4, 98.3)}, [], [], {}, set())
-    assert title == "大盤今天跌 1.7%" and keys == ["intraday_index_down_1.5"]
-    assert _body.endswith("09:10 的價格，可能稍有延遲")
+def test_turning_from_gain_to_loss():
+    hit = sa.crossing(levels(), [96, 96], 98)
+    title, body, _codes = sa.build({"1111": hit}, {})[0]
+    assert title == "1111 從賺變賠，跌破成本 98" and "你目前賠 2%" in body and "沒有支撐" in body
 
 
-def test_yesterdays_prices_are_not_used():
-    lines = {"1111": line(100, 90, day="2026-12-21"), "2222": line(100)}
-    assert list(sa.today_lines(lines, "2026-12-22")) == ["2222"]
+def test_resistance_needs_room_above():
+    assert sa.crossing(levels(resistance=102, ma60=105), [104, 104], 90) is None  # 上面馬上又是壓力
+    hit = sa.crossing(levels(resistance=102, ma60=120), [104, 104], 90)
+    assert sa.build({"1111": hit}, {})[0][1] == "現價 104，你目前賺 16%。\n守住 102 的話，下一個壓力在 120，再漲 15% 會到。"
 
 
-def test_closing_is_about_my_own_stocks():
-    lines = {sa.INDEX: line(97.8), "1111": line(90.3), "2222": line(100.9)}
-    title, body = sa.closing(lines, ["1111", "2222", "3333"], [], NAMES, -4.4, {"1111": -1827, "2222": 330}, ["黑馬新進：某公司"])
-    assert title == "今天收盤：大盤跌 2.2%"
-    assert body.split("\n") == ["你的持股跌 4.4%，比大盤差", "跌最多：甲公司 9.7%", "漲最多：乙公司 0.9%",
-                                "法人賣你的持股：甲公司 1,827 張", "法人買你的持股：乙公司 330 張"]
+def test_several_holdings_become_one_message():
+    down = {str(code): sa.crossing(levels(support=99, ma60=90), [96, 96], 80) for code in range(1001, 1009)}
+    down["2001"] = sa.crossing(levels(resistance=102), [104, 104], None)
+    out = sa.build(down, {})
+    assert [title for title, _body, _codes in out] == ["8 檔持股跌破關鍵價位", "2001 站上壓力 102"]
+    rows = out[0][1].split("\n")
+    assert rows[0] == "1001 跌破支撐 99，你還賺 20%，下一個支撐 90" and rows[-1] == "還有 2 檔" and len(out[0][2]) == 8
 
 
-def test_closing_for_watchlist_only_and_for_empty_accounts():
-    lines = {sa.INDEX: line(101), "1111": line(103)}
-    assert "法人買你的自選：甲公司 5 張" in sa.closing(lines, [], ["1111"], NAMES, None, {"1111": 5})[1]
-    assert sa.closing(lines, [], [], {}, None, {}, ["黑馬新進：某公司"]) == ("今天收盤：大盤漲 1.0%", "黑馬新進：某公司")
-    assert sa.closing({}, [], [], {}) is None
-
-
-def test_index_symbol_has_no_market_suffix():
-    assert position_intraday._suffixes(sa.INDEX, None) == ("",) and position_intraday.CODE.fullmatch(sa.INDEX)
+def test_structure_levels_group_nearby_turning_points():
+    closes = [100, 97, 94, 97, 100, 103, 106, 103, 100, 97, 94.5, 97, 100]
+    bars = [(str(i), c, c + 1, c - 1) for i, c in enumerate(closes)]
+    support, strength = price_levels.structure_level(bars, 100, "support")
+    assert support == 93.25 and strength == 4.5
+    assert price_levels.structure_level(bars, 100, "resistance")[0] == 107
+    assert price_levels.structure_level(bars, 90, "support") == (None, 0.0)
+    assert sa.daily_levels(bars) is None  # 上市太短不猜
 
 
 def test_wiring():
     src = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
     cron = re.search(r"(?ms)^def cron_radar_live\(.*?(?=^def |^@)", src)[0]
-    # 雷達因記憶體暫緩時，通知還是要送
-    assert cron.index("push_intraday_alerts()") < cron.index("_background_work_memory_safe")
-    push = re.search(r"(?ms)^def push_intraday_alerts\(.*?(?=^def |^@)", src)[0]
-    assert "send_web_push" in push and "_push_line_with_retry" not in push  # 不占 LINE 額度
-    # 盤中通知不能用掉收盤那一則的額度
-    assert "LEFT(event_key, 9) <> 'intraday_'" in src
-    assert 'data-push-pref="intraday"' in src and '"intraday": "intraday"' in src
+    assert cron.index("_key_level_tick") < cron.index("_background_work_memory_safe")  # 雷達暫緩時照樣會看
+    push = re.search(r"(?ms)^def _push_key_level_alerts\(.*?(?=^def |^@|^# ──)", src)[0]
+    assert "is_twse_trading_day(day)" in push and "is_user_quiet_hours" in push and "_exdiv_schedule" in push
+    assert "盤後精華" not in src and "price_levels.structure_level(hist, close" in src

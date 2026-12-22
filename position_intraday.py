@@ -13,7 +13,7 @@ import requests
 SPARK_URL = "https://query1.finance.yahoo.com/v8/finance/spark"
 CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 HEADERS = {"User-Agent": "Mozilla/5.0"}
-CODE = re.compile(r"\d{4,6}[A-Za-z]?|\^TWII")  # ^TWII 是加權指數
+CODE = re.compile(r"\d{4,6}[A-Za-z]?")
 MAX_CODES = 40
 SESSION_MINUTES = 270  # 09:00–13:30
 _TW = timezone(timedelta(hours=8))
@@ -22,9 +22,7 @@ _CACHE_LIMIT = 300
 _lines, _details = {}, {}
 
 
-def _suffixes(code, market):
-    if code.startswith("^"):
-        return ("",)
+def _suffixes(market):
     return {"上市": (".TW",), "上櫃": (".TWO",)}.get(str(market or ""), (".TW", ".TWO"))
 
 
@@ -86,7 +84,7 @@ def lines(codes, markets, ttl):
     """清單小線。抓不到的代號不回傳，頁面就留白，不補假線。"""
     codes = [code for code in dict.fromkeys(codes) if CODE.fullmatch(code)][:MAX_CODES]
     out = {code: hit for code in codes if (hit := _fresh(_lines, code, ttl))}
-    symbols = [code + suffix for code in codes if code not in out for suffix in _suffixes(code, markets.get(code))]
+    symbols = [code + suffix for code in codes if code not in out for suffix in _suffixes(markets.get(code))]
     for start in range(0, len(symbols), _BATCH):
         try:
             response = requests.get(SPARK_URL, headers=HEADERS, timeout=8, params={
@@ -109,7 +107,7 @@ def detail(code, market, ttl):
     hit = _fresh(_details, code, ttl)
     if hit:
         return hit
-    for suffix in _suffixes(code, market):
+    for suffix in _suffixes(market):
         try:
             data = parse_chart(requests.get(CHART_URL + code + suffix, headers=HEADERS, timeout=8,
                                             params={"range": "1d", "interval": "2m"}).json())
