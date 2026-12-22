@@ -60,11 +60,11 @@ def money(value):
 
 
 def _state(hit):
-    """「賠 25%｜下個支撐 867」"""
+    """「賠 25%，下個支撐 867」"""
     gain = hit["gain"]
     mine = "" if gain is None else "打平" if abs(gain) < .5 else f'{"賺" if gain > 0 else "賠"} {abs(gain):.0f}%'
     word = "支撐" if hit["side"] == "down" else "壓力"
-    return "｜".join(filter(None, [mine, f'下個{word} {money(hit["next"])}' if hit["next"] else f"{'下面' if hit['side'] == 'down' else '上面'}沒有{word}"]))
+    return "，".join(filter(None, [mine, f'下個{word} {money(hit["next"])}' if hit["next"] else f"{'下面' if hit['side'] == 'down' else '上面'}沒有{word}"]))
 
 
 def build(hits, names):
@@ -75,8 +75,8 @@ def build(hits, names):
         if len(found) == 1:
             code, hit = next(iter(found.items()))
             text, line = hit["reasons"][0]
-            out.append((f"{names.get(code, code)} {text} {money(line)}", f'現價 {money(hit["price"])}｜{_state(hit)}', [code]))
+            out.append((f"{names.get(code, code)} {text} {money(line)}", _state(hit), [code]))
         elif found:
-            rows = [f'{names.get(code, code)} {hit["reasons"][0][0]}｜{_state(hit)}' for code, hit in found.items()]
+            rows = [f'{names.get(code, code)} {_state(hit)}' for code, hit in found.items()]
             out.append((f"{len(found)} 檔持股{words}", "\n".join(rows[:6] + ([f"還有 {len(rows) - 6} 檔"] if len(rows) > 6 else [])), list(found)))
     return out
