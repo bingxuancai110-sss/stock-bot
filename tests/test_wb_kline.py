@@ -137,3 +137,14 @@ def test_cached_quote_only_fills_in_when_fresh():
         "_realtime_cache_lock": threading.Lock(), "_TWSE_MIS_CACHE": {"data": saved}}
     exec(compile(functions_tree(["_cached_mis_quotes"]), "main.py", "exec"), env)
     assert set(env["_cached_mis_quotes"](["1111", "2222", "3333", "4444", "5555"])) == {"1111", "3333"}
+
+
+def test_script_version_is_the_same_everywhere():
+    # App 換頁不重載程式，版本對不上時內頁會自己補載；三個地方必須同號
+    import re
+    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    js = (ROOT / "static/workbench-kline.js").read_text(encoding="utf-8")
+    version = re.search(r"const VERSION = (\d+);", js)[1]
+    assert re.findall(r"/static/workbench-kline\.js\?v=(\d+)", source) == [version]
+    assert re.findall(r"var WBK_V=(\d+);", source) == [version]
+    assert "version: VERSION" in js

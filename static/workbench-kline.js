@@ -3,7 +3,9 @@
 (function () {
   'use strict';
 
-  if (window.StockBotWorkbenchKline) return;
+  // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
+  const VERSION = 3;
+  if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
   const SUBS = {
@@ -417,5 +419,5 @@
     };
   }
 
-  window.StockBotWorkbenchKline = {mount};
+  window.StockBotWorkbenchKline = {mount, version: VERSION};
 })();
