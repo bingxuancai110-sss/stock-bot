@@ -7519,6 +7519,7 @@ _HOME_MIS_SINGLE_RETRY_GAP_SECONDS = 15.0
 # Keep the latest completed same-day portfolio calculation and refresh it in one background
 # job per user. Same-day quote snapshots may be reused; cross-day data is always discarded.
 _HOME_INTRADAY_PAYLOAD_CACHE = {}
+_HOME_INTRADAY_INVALIDATED_AT = {}
 _HOME_INTRADAY_PAYLOAD_CACHE_LOCK = threading.Lock()
 _HOME_INTRADAY_REFRESH_LOCK = threading.Lock()
 _HOME_INTRADAY_REFRESH_RUNNING = set()
@@ -7587,6 +7588,8 @@ def _restore_home_intraday_payload_snapshot(uid, intraday_now, post_close_now):
         except (TypeError, ValueError, OverflowError):
             return None
         if snapshot_age < -5 or snapshot_age > 300:
+            return None
+        if float(wrapper.get("saved_at") or 0) <= _HOME_INTRADAY_INVALIDATED_AT.get(str(uid).strip(), 0):
             return None
         data = wrapper.get("data")
         if not isinstance(data, dict) or not isinstance(data.get("portfolio"), dict):
@@ -8133,6 +8136,8 @@ def _invalidate_home_intraday_payload_cache(uid):
         uid_key = str(uid).strip()
         with _HOME_INTRADAY_PAYLOAD_CACHE_LOCK:
             _HOME_INTRADAY_PAYLOAD_CACHE.pop(uid_key, None)
+            # 改持股前存進資料庫的計算結果也不能再拿回來用。
+            _HOME_INTRADAY_INVALIDATED_AT[uid_key] = time.time()
         # Keep same-day official quote snapshots: only the share counts/weights changed.
     except Exception:
         pass
@@ -30137,7 +30142,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
 <script defer src="/static/ui-feedback.js?v=20261221-1"></script>
-<script defer src="/static/app-experience.js?v=home-1222"></script>
+<script defer src="/static/app-experience.js?v=duel-1222"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=2">
 <script defer src="/static/page-skeleton.js?v=1"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=1">
@@ -30160,7 +30165,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=home-1222">
+<link rel="stylesheet" href="/static/today.css?v=duel-1222">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -30173,7 +30178,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222e">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-26">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
-<script defer src="/static/onboarding-tour.js?v=home-1222"></script>
+<script defer src="/static/onboarding-tour.js?v=duel-1222"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -36420,6 +36425,49 @@ def web_workbench_sparklines(uid):
                     _WB_SPARK_CACHE[code] = (now, values)
                     out[code] = values
     return jsonify(ok=True, series=out), 200, {"Cache-Control": "private, max-age=300"}
+
+
+_HOME_WATCH_CACHE = {}
+
+
+@app.route("/web/api/home-watch")
+@web_login_required
+def web_home_watch(uid):
+    """今日頁的支撐壓力和「要注意」；頁面先出來，這份隨後補上。"""
+    import home_watch
+    positions = merge_positions(get_positions(uid))
+    codes = [str(p.get("code") or "").strip() for p in positions if p.get("code")][:40]
+    key, now = (tuple(sorted(codes)), taiwan_today()), time.time()
+    hit = _HOME_WATCH_CACHE.get(key)
+    if hit and now - hit[0] < 300:
+        return jsonify(hit[1]), 200, {"Cache-Control": "private, max-age=60"}
+
+    def load(code):
+        try:
+            stock = _daily_bars().get(code) or {}
+            rows = zip(*(stock.get(field) or [] for field in ("close_dates", "closes", "highs", "lows")))
+            return code, home_watch.levels([row for row in rows if all(row[1:])])
+        except Exception as exc:
+            print(f"⚠️ 今日頁支撐壓力失敗 {code}: {type(exc).__name__}", flush=True)
+            return code, None
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        levels = {code: found for code, found in pool.map(load, codes) if found}
+    foreign = {}
+    if codes:
+        for code, day, _name, lots, _trust in sorted(_inst_rows(days=25, codes=codes), key=lambda row: str(row[1])):
+            foreign.setdefault(str(code), []).append(lots)
+    names = {str(p.get("code")): p.get("name") for p in positions}
+    stocks = [{"code": code, "name": names.get(code) or _stock_name_for_digest(code), "levels": levels.get(code),
+               "weight": (levels.get(code) or {}).get("close", 0) * float(next(p["shares"] for p in positions if str(p.get("code")) == code) or 0),
+               "streak": home_watch.streak(foreign.get(code) or [])} for code in codes]
+    payload = {"ok": True, "notes": home_watch.notes(stocks),
+               "levels": {code: [found["support"], found["resistance"]] for code, found in levels.items()}}
+    if len(_HOME_WATCH_CACHE) > 200:
+        _HOME_WATCH_CACHE.clear()
+    if levels:
+        _HOME_WATCH_CACHE[key] = (now, payload)
+    return jsonify(payload), 200, {"Cache-Control": "private, max-age=60"}
 
 
 _WB_KLINE_LOCK = threading.Lock()
@@ -46349,6 +46397,65 @@ _HV2_JS = r'''<script>
     b.setAttribute('aria-expanded',String(open));
   }
   function syncAll(){root.querySelectorAll('[data-hv2-group]').forEach(syncGroup);syncImpact();syncToday();}
+  // 走勢對決：近一個月我和大盤，贏的地方塗紅、輸的塗綠；下面是每天贏或輸。
+  var duelKey='';
+  function curve(points){
+    // 單調三次曲線：線不會衝過實際的高低點。
+    var n=points.length,d='M'+points[0].join(' '),m=[],t=[];if(n<3)return d+'L'+points[n-1].join(' ');
+    for(var i=0;i<n-1;i++)m.push((points[i+1][1]-points[i][1])/(points[i+1][0]-points[i][0]));
+    t.push(m[0]);for(i=1;i<n-1;i++)t.push(m[i-1]*m[i]<=0?0:2*m[i-1]*m[i]/(m[i-1]+m[i]));t.push(m[n-2]);
+    for(i=0;i<n-1;i++){var h=(points[i+1][0]-points[i][0])/3;d+='C'+[points[i][0]+h,points[i][1]+t[i]*h,points[i+1][0]-h,points[i+1][1]-t[i+1]*h,points[i+1][0],points[i+1][1]].map(function(v){return v.toFixed(1);}).join(' ');}
+    return d;
+  }
+  function brief(v){return (v>0?'+':'')+v.toFixed(1)+'%';}
+  function drawDuel(pct,market,rel){
+    var box=root.querySelector('[data-home-duel]');if(!box)return;
+    var key=[pct,market,rel].join('|');if(key===duelKey)return;duelKey=key;
+    var rows=[];try{rows=JSON.parse(box.dataset.homeDuel).filter(function(r){return r[1]!=null&&r[2]!=null;});}catch(ignore){}
+    var last=rows[rows.length-1],live=Number.isFinite(pct)&&Number.isFinite(market);
+    if(last&&live&&last[0]<box.dataset.day)rows.push([box.dataset.day,((1+last[1]/100)*(1+pct/100)-1)*100,((1+last[2]/100)*(1+market/100)-1)*100]);
+    if(rows.length<4){box.innerHTML='<p class="duel-wait">再累積幾天收盤，就能看到你和大盤的走勢</p>';return;}
+    var n=rows.length,W=358,H=132,values=[];rows.forEach(function(r){values.push(r[1],r[2]);});
+    var low=Math.min.apply(null,values),high=Math.max.apply(null,values),span=high-low||1;
+    function at(i,v){return [+(4+i*(W-52)/(n-1)).toFixed(1),+(10+(high-v)/span*(H-22)).toFixed(1)];}
+    var me=rows.map(function(r,i){return at(i,r[1]);}),mk=rows.map(function(r,i){return at(i,r[2]);}),meLine=curve(me),mkLine=curve(mk),end=me[n-1],mend=mk[n-1];
+    var area=meLine+'L'+mend.join(' ')+curve(mk.slice().reverse()).slice(1).replace(/^[^C]*/,'')+'Z';
+    var gap=rows[n-1][1]-rows[n-1][2],push=Math.max(0,(15-Math.abs(end[1]-mend[1]))/2)*(end[1]<=mend[1]?-1:1);
+    var days=[];for(var i=1;i<n;i++)days.push(((1+rows[i][1]/100)/(1+rows[i-1][1]/100)-(1+rows[i][2]/100)/(1+rows[i-1][2]/100))*100);
+    if(Number.isFinite(rel)&&rows[n-1][0]===box.dataset.day)days[days.length-1]=rel;
+    var most=Math.max.apply(null,days.map(Math.abs))||1,step=W/days.length,won=days.filter(function(v){return v>0;}).length;
+    var word=Math.abs(gap)<.05?'和大盤差不多':(gap>0?'贏 ':'輸 ')+Math.abs(gap).toFixed(1)+'%';
+    box.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="近一個月我 '+signed(rows[n-1][1])+'%，大盤 '+signed(rows[n-1][2])+'%"><defs><clipPath id="duelUp"><path d="'+mkLine+'L'+mend[0]+' 0L4 0Z"/></clipPath><clipPath id="duelDown"><path d="'+mkLine+'L'+mend[0]+' '+H+'L4 '+H+'Z"/></clipPath></defs>'
+      +'<path class="duel-win" clip-path="url(#duelUp)" d="'+area+'"/><path class="duel-lose" clip-path="url(#duelDown)" d="'+area+'"/><path class="duel-glow" d="'+meLine+'"/><path class="duel-market" d="'+mkLine+'"/><path class="duel-me" d="'+meLine+'"/>'
+      +'<circle cx="'+end[0]+'" cy="'+end[1]+'" r="4.5"/><text class="me" x="'+(end[0]+9)+'" y="'+(end[1]+4+push)+'">我</text><text x="'+(mend[0]+9)+'" y="'+(mend[1]+4-push)+'">大盤</text></svg>'
+      +'<p><span>近一個月　我 '+brief(rows[n-1][1])+'・大盤 '+brief(rows[n-1][2])+'</span><b>'+word+'</b></p>'
+      +'<svg class="duel-days" viewBox="0 0 '+W+' 38" aria-hidden="true">'+days.map(function(v,i){var h=Math.max(2.5,Math.sqrt(Math.abs(v)/most)*17);return '<rect class="'+(v>0?'duel-win':'duel-lose')+'" x="'+(i*step+1).toFixed(1)+'" y="'+(v>0?18-h:20).toFixed(1)+'" width="'+Math.max(2,Math.min(26,step-3)).toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2.5"/>';}).join('')+'</svg>'
+      +'<p><span>每天贏或輸大盤</span><b>'+days.length+' 天裡贏 '+won+' 天</b></p>';
+  }
+  // 支撐壓力尺和「要注意」：隨後補上，拿不到就維持走勢小圖。
+  (function(){
+    if(!window.fetch||root.hasAttribute('data-home-empty'))return;
+    var token='';try{token=new URLSearchParams(location.search).get('t')||localStorage.getItem('stockbot_web_token')||'';}catch(ignore){}
+    fetch('/web/api/home-watch'+(token?'?t='+encodeURIComponent(token):''),{credentials:'same-origin',headers:{Accept:'application/json'}})
+      .then(function(response){return response.ok?response.json():{};})
+      .then(function(data){
+        var levels=data.levels||{};
+        root.querySelectorAll('.hv2-hold[data-code]').forEach(function(card){
+          var level=levels[card.dataset.code],slot=card.querySelector('[data-home-rail]'),price=card.querySelector('[data-home-holding-price]');
+          if(!level||!level[0]||!level[1]||!slot||!price)return;
+          function money(v){return Number(v).toLocaleString('en-US',{maximumFractionDigits:v>=1000?0:v>=100?1:2});}
+          slot.innerHTML='<span class="rail"><i></i></span><small><em>撐 </em>'+money(level[0])+'</small><small><em>壓 </em>'+money(level[1])+'</small>';
+          function place(){var now=Number(price.textContent.replace(/,/g,''));if(now>0)slot.querySelector('i').style.left=(Math.max(0,Math.min(1,(now-level[0])/(level[1]-level[0])))*100).toFixed(1)+'%';}
+          place();new MutationObserver(place).observe(price,{childList:true,characterData:true,subtree:true});
+        });
+        var box=root.querySelector('[data-home-watch]'),list=data.notes||[];if(!box||!list.length)return;
+        list.forEach(function(item){
+          var link=document.createElement('a'),dot=document.createElement('i'),name=document.createElement('b'),text=document.createElement('span');
+          link.href='/web/stock-analysis?code='+encodeURIComponent(item.code);link.dataset.appNav='1';dot.className=item.tone;var card=root.querySelector('.hv2-hold[data-code="'+item.code+'"]');name.textContent=card&&card.dataset.name||item.name;text.textContent=item.text;
+          link.append(dot,name,text);box.appendChild(link);
+        });box.hidden=false;
+      }).catch(function(){});
+  })();
   // 收盤快照沒帶日線的持股，走勢小圖另外補；補不到就留白，不擋其他內容。
   (function(){
     var blanks=Array.prototype.slice.call(root.querySelectorAll('.hv2-hold[data-code]')).filter(function(card){return card.querySelector('i.hv2-spark');});
@@ -46377,15 +46484,18 @@ _HV2_JS = r'''<script>
     var box=root.querySelector('[data-home-today]');if(!box)return;
     function read(sel){var el=root.querySelector(sel),m=el&&el.textContent.match(/[+\-−]?\d[\d,]*\.?\d*(?=\s*%)/);return m?Number(m[0].replace('−','-').replace(/,/g,'')):NaN;}
     var pct=read('[data-home-portfolio-pct]'),rel=read('[data-home-relative]'),base=Number(box.dataset.base);
+    var market=read('[data-home-market-pct]');if(!Number.isFinite(rel)&&Number.isFinite(pct)&&Number.isFinite(market))rel=pct-market;
     if(Number.isFinite(Number(box.dataset.pct))&&Math.abs(Number(box.dataset.pct)-pct)<.006)pct=Number(box.dataset.pct);
     var money=root.querySelector('[data-home-today-money]'),amount=Number.isFinite(pct)&&base>0?pct/100*base:NaN;
     if(money){
       var shown=Number.isFinite(amount)?(amount>0?'+':'')+Math.round(amount).toLocaleString('en-US'):'—';
       if(money.dataset.homeOriginal!==shown)money.dataset.homeOriginal=shown;
       if(window.__stockbotHomePrivacyMasked!==true)writeText(money,shown);
-      tone(money,amount);
+      tone(money,amount);money.style.setProperty('--len',Math.max(6,money.textContent.length));
     }
     var known=Number.isFinite(rel),same=known&&Math.abs(rel)<.005;
+    var word=root.querySelector('[data-home-today-label]');if(word)writeText(word,word.dataset.day+(!Number.isFinite(amount)||!Math.round(amount)?'':amount>0?'賺':'賠'));
+    drawDuel(pct,market,rel);
     writeText(root.querySelector('[data-home-versus-label]'),!known?'和大盤比':same?'和大盤':rel>0?'贏大盤':'輸大盤');
     var versus=root.querySelector('[data-home-versus]');
     writeText(versus,!known?'—':same?'一樣':Math.abs(rel).toFixed(2)+'%');tone(versus,known&&!same?rel:0);
@@ -46565,22 +46675,19 @@ def _hv2_today_strip(d):
             f'<span data-home-relative hidden>{d["relative_html"]}</span></div></div></div>')
 
 
-def _hv2_tiles(d):
-    """大盤多空、法人排行、操作日報：平常只占一排，點了才在下面打開。"""
-    pulse, chips = _market_pulse_placeholder(), _home_chips_placeholder("mid")
-    journal = d.get("journal_html") or ""
-    traded = journal and "position-journal-no-trade" not in journal
-    items = [("pulse", "大盤多空", "漲跌家數、期貨" if pulse else "收盤後更新", pulse),
-             ("chips", "法人排行", "鎖碼、大戶、融資", chips),
-             ("journal", "操作日報", "今天有買賣" if traded else "今天沒買賣",
-              f'<div class="hv2-journal-wrap" aria-label="近期操作日報">{journal}</div>' if journal else "")]
-    items = [item for item in items if item[3] or item[0] == "pulse"]
-    tiles = "".join(
-        f'<button type="button" data-home-tile="{key}" aria-expanded="false" aria-controls="home-panel-{key}"{"" if body else " disabled"}>'
-        f'<b>{title}</b><small>{note}</small></button>' for key, title, note, body in items)
-    panels = "".join(f'<div id="home-panel-{key}" data-home-panel="{key}" hidden>{body}</div>'
-                     for key, _title, _note, body in items if body)
-    return f'<div class="hv2-tiles">{tiles}</div>{panels}'
+def _hv2_panel_buttons():
+    """大盤多空、法人排行：和捷徑同一排的圖示按鈕，點了在下面打開。回傳 (按鈕, 內容)。"""
+    items = [("pulse", "大盤", "大盤多空", '<path d="M4 17a8 8 0 0 1 16 0M12 17l4-6"/><circle cx="12" cy="17" r="1.4"/>', _market_pulse_placeholder()),
+             ("chips", "法人", "法人排行", '<path d="M4 20h16M6 20v-9m4 9v-9m4 9v-9m4 9v-9M3 11h18L12 4z"/>', _home_chips_placeholder("mid"))]
+    items = [item for item in items if item[4] or item[0] == "pulse"]
+    buttons = "".join(
+        f'<button type="button" class="{key}" data-home-tile="{key}" aria-expanded="false" aria-controls="home-panel-{key}" aria-label="{title}">'
+        f'<i aria-hidden="true"><svg viewBox="0 0 24 24">{icon}</svg></i><span><b>{short}</b></span></button>'
+        for key, short, title, icon, _body in items)
+    empty = '<p class="hv2-panel-note">收盤後更新</p>'
+    panels = "".join(f'<div id="home-panel-{key}" data-home-panel="{key}" hidden>{body or empty}</div>'
+                     for key, _short, _title, _icon, body in items)
+    return buttons, panels
 
 
 def _hv2_spark(closes):
@@ -46601,15 +46708,30 @@ def _hv2_head_html(d):
         return ('<div class="hv2-head hv2-head-empty"><div><span class="hv2-k">總市值</span>'
                 '<b class="hv2-px">0</b><span class="hv2-sub2">還沒有持股 · 記一筆就會開始算損益</span></div>'
                 '<a class="hv2-empty-add" href="/web/positions" data-app-nav="1">＋ 新增持股</a></div>')
-    return f"""    <div class="hv2-head">
-      <div><span class="hv2-k">總市值</span>
-        <b class="hv2-px" data-home-sensitive data-home-original="{d["total_value"]:,.0f}">{d["total_value"]:,.0f}</b>
-        <span class="hv2-sub2">成本 <span data-home-sensitive data-home-original="{d["total_cost"]:,.0f}">{d["total_cost"]:,.0f}</span>　·　{d["holdings_count"]} 檔</span></div>
-      <div class="hv2-head-r"><span class="hv2-k">持倉損益</span><b>{d["pl_html"]}</b>
-        <button type="button" class="hv2-eye" data-home-privacy-toggle aria-label="隱藏總市值與成本" aria-pressed="false" style="margin-left:auto">
+    pct, relative = d.get("portfolio_pct"), d.get("relative")
+    base = float(d.get("day_base") or 0)
+    money = pct / 100 * base if pct is not None and base else None
+    label, versus = _hv2_versus(relative)
+    tone = "" if not money else "up" if money > 0 else "down"
+    text = "—" if money is None else f"{money:+,.0f}"
+    day_word = html.escape(d.get("day_word") or "今天")
+    trend = html.escape(json.dumps(d.get("trend_rows") or [], ensure_ascii=False, separators=(",", ":")), quote=True)
+    return f"""    <div class="duel-top" data-home-today data-base="{base:.2f}" data-pct="{"" if pct is None else pct}">
+      <div class="duel-now"><span class="hv2-k" data-home-today-label data-day="{day_word}">{day_word}{"賺" if tone == "up" else "賠" if tone == "down" else ""}</span>
+        <button type="button" class="hv2-eye" data-home-privacy-toggle aria-label="隱藏總市值與成本" aria-pressed="false">
           <svg class="eye-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3.2"/></svg>
           <svg class="eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.7 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.8M6.2 6.5C3.5 8.4 2 12 2 12s3.5 7 10 7a10.5 10.5 0 0 0 4-.8M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
-        </button></div>
+        </button>
+        <b class="duel-money {tone}" data-home-today-money style="--len:{max(6, len(text))}" data-home-sensitive data-home-original="{text}">{text}</b></div>
+      <div class="duel-vs"><span class="duel-chip"><span data-home-versus-label>{label}</span> <b data-home-versus>{versus}</b></span>
+        <div class="hv2-cmp"><div>我 <b data-home-portfolio-pct>{d["portfolio_html"]}</b></div><div>大盤 <b data-home-market-pct>{d["market_html"]}</b></div></div>
+        <span data-home-relative hidden>{d["relative_html"]}</span></div>
+    </div>
+    <div class="duel-chart" data-home-duel="{trend}" data-day="{html.escape(d.get("trend_day") or "")}"></div>
+    <div class="hv2-strip hv2-head">
+      <div><span class="hv2-k">總市值</span><b class="hv2-px" data-home-sensitive data-home-original="{d["total_value"]:,.0f}">{d["total_value"]:,.0f}</b></div>
+      <div><span class="hv2-k">成本・{d["holdings_count"]} 檔</span><b data-home-sensitive data-home-original="{d["total_cost"]:,.0f}">{d["total_cost"]:,.0f}</b></div>
+      <div class="hv2-head-r"><span class="hv2-k">總損益</span><b>{d["pl_html"]}</b></div>
     </div>"""
 
 
@@ -46618,7 +46740,7 @@ _HV2_EMPTY_STYLE = r"""<style>
 #app-page-content #hv2.hv2 .hv2-head-empty .hv2-sub2{white-space:normal!important}
 #app-page-content #hv2.hv2 a.hv2-empty-add{flex:none!important;display:inline-flex!important;align-items:center!important;min-height:36px!important;padding:0 14px!important;border-radius:99px!important;border:1px solid rgba(255,255,255,.32)!important;background:rgba(255,255,255,.16)!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font-size:13px!important;font-weight:800!important;text-decoration:none!important;white-space:nowrap!important}
 #app-page-content #hv2.hv2 a.hv2-empty-add:active{transform:scale(.97)!important}
-#hv2[data-home-empty] :is(.home-impact-section,[aria-label="首頁完整持股明細"],[data-home-tile=journal],.hv2-journal-wrap,.hv2-fold[data-home-view=judgement],.home-quote-quality,.home-quote-refresh,.hv2-sync){display:none!important}
+#hv2[data-home-empty] :is(.home-impact-section,[aria-label="首頁完整持股明細"],.hv2-watch,.hv2-journal-wrap,.hv2-fold[data-home-view=judgement],.home-quote-quality,.home-quote-refresh,.hv2-sync){display:none!important}
 #app-page-content:has(#hv2[data-home-empty]) :is(.home-analysis-disclosure,.today-target-section){display:none!important}
 </style>"""
 
@@ -46628,10 +46750,17 @@ def _render_home_v2(d):
     if d.get("empty"):
         # 沒有持股也顯示跟大家一樣的首頁；只把「只跟持股有關、空的」區塊收起來。
         d = dict(d, portfolio_html="—", relative_html="—", portfolio_pct=None, relative=None)
+    panel_buttons, panels = _hv2_panel_buttons()
     return (_HV2_STYLE + (_HV2_EMPTY_STYLE if d.get("empty") else "") + _HOME_IMPACT_STYLE + _HOME_FEEDBACK_STYLE + f"""
 <div id="hv2" class="hv2"{' data-home-empty' if d.get("empty") else ''}>
   <section class="hv2-sec first" data-home-privacy-card aria-label="我的投資">
-    {_hv2_head_html(d)}{_hv2_today_strip(d)}
+    {_hv2_head_html(d)}{_hv2_today_strip(d) if d.get("empty") else ""}
+  </section>
+  <section class="hv2-status" data-home-status>
+    <span class="hv2-src" data-home-market-freshness>{html.escape(d["market_status"])}</span>
+    <div class="hv2-sync" aria-live="polite"><b data-home-live-title>{html.escape(d["sync_title"])}</b>　<span data-home-live-note>{html.escape(d["sync_detail"])}</span></div>
+    {'<button type="button" class="home-quote-refresh" data-home-quote-refresh>更新行情</button>' if d["live_script"] else ''}
+    <p class="home-quote-quality" data-home-quote-quality aria-live="polite">{html.escape(d.get("quote_quality", "持股行情同步中"))}</p>
   </section>
   {_home_chips_placeholder("top")}
   {_morning_bubble_placeholder()}
@@ -46644,8 +46773,12 @@ def _render_home_v2(d):
       <a class="holdings industry" href="/web/industry-map" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"/></svg></i><span aria-label="產業地圖"><b>產業</b></span><em aria-hidden="true">›</em></a>
       <a class="screen watch" href="/web/watchlist" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></i><span aria-label="名單儀表板"><b>名單</b></span><em aria-hidden="true">›</em></a>
       <a class="rank" href="/web/leaderboard" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4"/><path d="M2 21h20"/></svg></i><span aria-label="排行榜"><b>排行</b></span><em aria-hidden="true">›</em></a>
+      {panel_buttons}
     </div>
+  {panels}
   </section>
+
+  <section class="hv2-watch" data-home-watch aria-label="要注意的持股" hidden></section>
 
   <section class="hv2-sec home-impact-section" aria-label="今日持股對組合的影響">
     <div class="hv2-st"><span class="hv2-h">今日組合貢獻</span><span class="hv2-cnt">{"" if d["contribution_day_label"] == "今日" else html.escape(d["contribution_day_label"]) + "・"}對總資產的影響 %</span></div>
@@ -46658,16 +46791,10 @@ def _render_home_v2(d):
 
   {d["holdings_html"]}
 
-  {_hv2_tiles(d)}
+  <div class="hv2-journal-wrap" aria-label="近期操作日報">{d["journal_html"]}</div>
 
-  <details class="hv2-fold" data-home-view="judgement"><summary class="hv2-sum">查看完整組合判讀 →</summary><div class="hv2-fold-body">{d["judgement_html"]}</div></details>
+  <details class="hv2-fold" data-home-view="judgement"><summary class="hv2-sum">組合判讀</summary><div class="hv2-fold-body">{d["judgement_html"]}</div></details>
 
-  <section class="hv2-status" data-home-status>
-    <span class="hv2-src" data-home-market-freshness>{html.escape(d["market_status"])}</span>
-    <div class="hv2-sync" aria-live="polite"><b data-home-live-title>{html.escape(d["sync_title"])}</b>　<span data-home-live-note>{html.escape(d["sync_detail"])}</span></div>
-    {'<button type="button" class="home-quote-refresh" data-home-quote-refresh>更新行情</button>' if d["live_script"] else ''}
-    <p class="home-quote-quality" data-home-quote-quality aria-live="polite">{html.escape(d.get("quote_quality", "持股行情同步中"))}</p>
-  </section>
   {d["live_script"]}
 </div>
 """ + _HV2_JS)
@@ -46714,7 +46841,7 @@ def _hv2_official_closes():
 def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_total,
                            taiex=None, position_journal_html="", daily_context=None,
                            rank_status=None, daily_pretrade_exposure=None,
-                           realized_by_code=None, intraday_payload=None, empty=False):
+                           realized_by_code=None, intraday_payload=None, empty=False, trend_rows=None):
 
 
     # 新版首頁上半部：先講今天，再提供完整分析入口。
@@ -46959,6 +47086,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
             "current_shares": int(exposure.get("current_shares") or 0),
             "reduced_today": bool(exposure.get("reduced_today")),
             "fully_reduced_today": bool(exposure.get("fully_reduced_today")),
+            # 今天有買賣時，貢獻要用成交價切段後的數字；漏傳會退回「日初權重 × 漲跌」。
+            "contribution_pct": exposure.get("contribution_pct"),
             "contribution_basis": exposure.get("basis") or "current",
             "basis_available": bool(exposure.get("basis_available", True)),
         })
@@ -47811,9 +47940,9 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         _total_text = f"總 {_pnl / _cost * 100:+.0f}%" if _pnl is not None and _cost else ""
         _home_holding_rows.append(
             f'<article class="hv2-hold" data-hv2-item data-code="{_code_attr}" data-shares="{_row["shares"]:.6f}" data-name="{_name_attr}" data-value="{_row["value"]:.2f}" data-weight="{_weight:.4f}" data-pnl="{_pnl_sort:.2f}">'
-            f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{html.escape(_row["code"])}・占 {_weight:.0f}%</small></span>{_hv2_spark(_hv2_q.get("closes"))}'
-            f'<span class="hv2-c px"><b data-home-holding-price>{_price_text}</b><small data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</small></span>'
-            f'<span class="hv2-c"><b class="{_gain_tone}" data-home-holding-gain data-home-sensitive data-home-original="{_gain_text}">{_gain_text}</b><small>{_total_text}</small></span></span></button>'
+            f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{_total_text or html.escape(_row["code"])}</small></span><span class="hv2-rail" data-home-rail>{_hv2_spark(_hv2_q.get("closes"))}</span>'
+            f'<span class="hv2-c"><b class="{_gain_tone}" data-home-holding-gain data-home-sensitive data-home-original="{_gain_text}">{_gain_text}</b>'
+            f'<small><span data-home-holding-price>{_price_text}</span> <span data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</span></small></span></span></button>'
             f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>目前權重</small><b>{_weight:.1f}%</b></div></div>'
             f'<p class="hv2-sub" data-home-holding-source>{html.escape(_hv2_quote_info)}</p>'
             f'<div class="hv2-acts"><a class="hv2-act" href="/web/stock-analysis?code={html.escape(_row["code"], quote=True)}">分析這檔股票 →</a><button type="button" class="hv2-act" data-holding-action="target">檢視配置差距</button></div></div></article>')
@@ -48313,6 +48442,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         "sync_title": home_sync_title, "sync_detail": home_sync_detail,
         "contribution_day_label": _contribution_day_label, "stale_notice": stale_notice,
         "impact_basis_notice": basis_notice, "impact_counts": impact_counts, "impact_sums": impact_sums,
+        "trend_rows": trend_rows or [], "trend_day": contribution_target_day.isoformat(),
+        "day_word": "今天" if contribution_target_day == calendar_today else f"{contribution_target_day:%m/%d} ",
         "day_base": _day_base, "portfolio_pct": portfolio_pct, "relative": relative,
         "contribution_groups": contribution_html, "holdings_html": _home_holdings_preview_html,
         "journal_html": position_journal_html, "judgement_html": home_judgement_html,
@@ -49281,32 +49412,16 @@ def web_portfolio(uid):
     # 這三項只依賴 user_id，與首頁前段的共享資料、持股行情彼此獨立。
     # 提前啟動，讓「走勢／已實現損益／排名」在等待行情與共享資料時就一起跑，
     # 避免原本固定排在最後、額外再增加約 2～3 秒的尾端等待。
-    # Flask request proxy 不能跨執行緒使用。先在主 request thread 讀出期間，
-    # 再把純字串傳進走勢圖 worker；否則 render_trend_chart() 在 worker 裡
-    # 讀 request.args 會直接拋出「Working outside of request context」，
-    # 最終讓 fragment 回 500，前端 Loader 就只會停在 97%。
-    requested_trend_period = str(request.args.get("trend_period") or "auto").lower()
-    if requested_trend_period not in {"1w", "1m", "3m", "1y", "all", "auto"}:
-        requested_trend_period = "3m"
-    requested_trend_benchmark = str(request.args.get("trend_benchmark") or "1").lower() not in {"0", "false", "off", "no"}
-    # Flask request 只能在主 request thread 使用；所有 request.args 都先取成純字串，
-    # 再交給背景 worker。上一版漏掉 auth_token，worker 仍會碰到 request proxy，
-    # 導致走勢圖 future 例外、首頁只能顯示「暫時無法載入」。
-    requested_trend_token = str(request.args.get("t") or "")
-
     # 首屏組合／相對大盤先算好再輸出 HTML；與走勢、已實現損益、排名及首頁資料並行，
     # 不再等首頁顯示後才由瀏覽器另外等待 10 秒以上的行情 API。
     aux_executor = ThreadPoolExecutor(max_workers=4)
     homepage_intraday_payload_future = None
     if _is_taiwan_intraday_window() or _taiwan_post_close():
         homepage_intraday_payload_future = aux_executor.submit(_build_home_intraday_payload, uid)
-    def _render_home_trend_async():
-        return render_portfolio_trend_chart_cached(
-            uid, requested_period=requested_trend_period,
-            show_benchmark=requested_trend_benchmark,
-            auth_token=requested_trend_token)
+    def _load_home_trend_async():
+        return portfolio_trend_series_cached(uid).get("1m") or []
     # V247：快照 DB 讀取也移入 worker，與首頁共享資料載入重疊執行。
-    aux_trend_future = aux_executor.submit(_render_home_trend_async)
+    aux_trend_future = aux_executor.submit(_load_home_trend_async)
     aux_realized_future = aux_executor.submit(get_realized_trades, uid, 500)
     aux_rank_future = aux_executor.submit(get_fast_rank_summary, uid)
 
@@ -49653,12 +49768,12 @@ def web_portfolio(uid):
     aux_started = time.monotonic()
     try:
         try:
-            trend_html = aux_trend_future.result()
+            home_trend = aux_trend_future.result()
         except Exception as exc:
             # 組合走勢屬於首頁下半部的非必要視覺區塊；就算快照／畫圖失敗，
             # 也不能讓整個首頁 fragment 變成 HTTP 500。
             print(f"⚠️ 首頁組合走勢載入失敗（不阻塞首頁）: {type(exc).__name__}: {exc}", flush=True)
-            trend_html = '<div class="empty">組合走勢暫時無法載入，其他首頁資料仍可使用。</div>'
+            home_trend = []
         realized_trades = aux_realized_future.result()
         page_rank_status = aux_rank_future.result()
         homepage_intraday_payload = None
@@ -49690,7 +49805,7 @@ def web_portfolio(uid):
             realized_trades=realized_trades)
     else:
         # 今天沒有操作：首頁預設收合，只露出「今日無操作」。
-        # 歷史資料不消失，點開「查看前一次操作」才載入／顯示最近一次有操作的日期。
+        # 點開直接看到最近一次有操作的那天。
         history_html = ""
         if previous_journal_date:
             history_logs = [
@@ -49701,12 +49816,7 @@ def web_portfolio(uid):
                 uid, current_positions=positions, price_map=price_map, inst_data=inst,
                 logs=history_logs, trade_date=previous_journal_date, display_limit=20,
                 realized_trades=realized_trades)
-            history_html = (
-                f'<details class="home-journal-history" data-home-view="journal-history"><summary>'
-                f'{previous_journal_date.strftime("%Y/%m/%d")}<span class="journal-expand-label">展開前一次操作 ⌄</span><span class="journal-collapse-label">收合前一次操作 ⌃</span></summary>'
-                f'{history_inner}'
-                f'</details>'
-            )
+            history_html = history_inner
         else:
             history_html = '<div class="home-journal-history-empty">目前沒有更早的操作紀錄。</div>'
         journal_html = (
@@ -49718,7 +49828,9 @@ def web_portfolio(uid):
             '</section>'
         )
     journal_open = " open" if today_journal_logs else ""
-    journal_status = "" if today_journal_logs else "<small>今日無操作</small>"
+    journal_status = (f"<small>今天 {len(today_journal_logs)} 筆</small>" if today_journal_logs
+                      else f"<small>今天沒買賣・上次 {previous_journal_date.month}/{previous_journal_date.day}</small>"
+                      if previous_journal_date else "<small>今天沒買賣</small>")
     journal_html = (
         f'<details class="home-journal-disclosure" data-home-view="journal"{journal_open}>'
         f'<summary><span><b>操作日報</b>{journal_status}</span>'
@@ -49740,7 +49852,7 @@ def web_portfolio(uid):
                                           daily_pretrade_exposure=daily_pretrade_exposure,
                                           realized_by_code=realized_by_code,
                                           intraday_payload=homepage_intraday_payload,
-                                          empty=not positions)
+                                          empty=not positions, trend_rows=home_trend)
     except Exception as exc:
         # 首頁上半部渲染失敗時，不要讓整頁回 500。
         # 整頁 500 的話畫面只會顯示「頁面暫時無法切換」，
@@ -49817,11 +49929,10 @@ def web_portfolio(uid):
 @media(max-width:480px){{.home-analysis-disclosure>summary{{padding:13px 14px}}.home-analysis-body{{padding:12px 10px 3px}}}}
 </style>
 <details class="home-analysis-disclosure" id="home-analysis" data-home-view="analysis">
-<summary><span><b>完整組合分析</b></span><em>展開查看 ↓</em></summary>
+<summary><span><b>組合總覽、目標配置</b></span></summary>
 <div class="home-analysis-body">
 {industry_css}<div class="section-head"><h2>組合總覽</h2><span class="section-note">目前持倉摘要</span></div>
 <div class="totals"><div><div class="total-label">總市值</div><div class="total-value num">{total_value:,.0f}</div><div class="total-sub">{fmt_pct(pl_total)}</div></div><div><div class="total-label">持股檔數</div><div class="total-value num">{len(holdings)}</div><div class="total-sub">{len(by_industry)} 個產業</div></div><div><div class="total-label">最大單一持股</div><div class="total-value num">{top['weight']:.1f}%</div><div class="total-sub">{top['name']}</div></div></div>
-<div class="section-head"><h2>組合走勢</h2><span class="section-note">相對起始日漲跌幅</span></div><div class="portfolio-trend-frame">{trend_html}</div>
 <details class="home-target-collapse" id="home-target-settings" data-home-view="allocation">
   <summary><span><b>目標配置</b></span><span class="home-target-summary-action">展開設定 ↓</span></summary>
   {today_target_allocation_html}

@@ -1,0 +1,54 @@
+"""今日頁「要注意」和支撐壓力尺：只用日線和法人紀錄算，算不出來就不顯示。
+
+支撐壓力和持股提醒、個股頁同一套 (price_levels)，數字才會一致。
+"""
+import stock_alerts
+
+NEAR = 0.03     # 離支撐不到 3% 才算靠近
+STREAK = 3      # 外資連買或連賣幾天才提
+MAX_NOTES = 3
+
+
+def levels(rows):
+    """rows：[(日期, 收盤, 最高, 最低)]，由舊到新；天數太少回 None。"""
+    found = stock_alerts.daily_levels(rows)
+    if not found:
+        return None
+    closes = [row[1] for row in rows]
+    before = stock_alerts.average(closes[:-1], 20)
+    ma20 = found["ma20"]
+    return {"close": closes[-1], "support": found["support"], "resistance": found["resistance"],
+            "broke_ma20": bool(before and ma20 and closes[-2] >= before and closes[-1] < ma20)}
+
+
+def streak(values):
+    """最近連買 (正) 或連賣 (負) 幾天；values 由舊到新，最後一天是 0 就算沒有。"""
+    count = 0
+    for value in reversed(values):
+        side = (value or 0) > 0, (value or 0) < 0
+        if not any(side) or (count and (count > 0) != side[0]):
+            break
+        count += 1 if side[0] else -1
+    return count
+
+
+def notes(stocks):
+    """stocks：[{code, name, weight, levels, streak}]；一檔一行，跌破的排最前面。"""
+    found = []
+    for stock in stocks:
+        level, run, texts, rank = stock.get("levels") or {}, stock.get("streak") or 0, [], 9
+        support, close = level.get("support"), level.get("close")
+        if level.get("broke_ma20"):
+            texts.append("跌破月線")
+            rank = 0
+        if support and close and 0 <= close / support - 1 < NEAR:
+            texts.append(f"離支撐 {(close / support - 1) * 100:.1f}%")
+            rank = min(rank, 1)
+        if abs(run) >= STREAK:
+            texts.append(f"外資連{'買' if run > 0 else '賣'} {abs(run)} 天")
+            rank = min(rank, 2 if run < 0 else 3)
+        if texts:
+            tone = "warn" if rank <= 1 else "down" if run < 0 else "up"
+            found.append((rank, -(stock.get("weight") or 0), {"code": stock["code"], "name": stock["name"],
+                                                               "text": "，".join(texts), "tone": tone}))
+    return [item for _rank, _weight, item in sorted(found, key=lambda row: row[:2])[:MAX_NOTES]]

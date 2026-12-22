@@ -4,7 +4,7 @@ import re
 
 from tests.main_function_loader import functions_tree, source
 
-NAMES = {"fmt_pct", "_hv2_group_html", "_hv2_versus", "_hv2_today_strip", "_hv2_spark", "_hv2_tiles"}
+NAMES = {"fmt_pct", "_hv2_group_html", "_hv2_versus", "_hv2_today_strip", "_hv2_spark", "_hv2_panel_buttons", "_hv2_head_html"}
 
 
 def load(**stubs):
@@ -59,14 +59,14 @@ def test_spark_needs_real_history():
     assert "nan" not in ns["_hv2_spark"]([3] * 8)
 
 
-def test_tiles_wait_for_market_data_and_keep_the_journal():
+def test_market_and_chips_are_icon_buttons():
     ns = load()
-    out = ns["_hv2_tiles"]({"journal_html": '<section class="position-journal position-journal-no-trade"></section>'})
-    assert "收盤後更新" in out and "disabled" in out and "今天沒買賣" in out
-    assert 'data-home-tile="chips"' not in out
+    buttons, panels = ns["_hv2_panel_buttons"]()
+    assert buttons.count("<button") == 1 and "收盤後更新" in panels
     ns = load(_market_pulse_placeholder=lambda: "<b>p</b>", _home_chips_placeholder=lambda where: "<b>c</b>")
-    out = ns["_hv2_tiles"]({"journal_html": '<section class="position-journal"></section>'})
-    assert "disabled" not in out and "今天有買賣" in out and out.count("data-home-panel=") == 3
+    buttons, panels = ns["_hv2_panel_buttons"]()
+    assert buttons.count("<button") == 2 and "data-home-tile=\"pulse\"" in buttons
+    assert panels.count("data-home-panel=") == 2 and "<b>c</b>" in panels
 
 
 def test_live_payload_carries_the_new_figures():
@@ -74,3 +74,25 @@ def test_live_payload_carries_the_new_figures():
     for key in ('"base_value": base_value', '"day_amounts"', '"impact_sums"'):
         assert key in text
     assert "@layer todaytop,sbstyle;" in text
+
+
+def test_todays_trades_reach_the_contribution_math():
+    text = source()
+    assert '"contribution_pct": exposure.get("contribution_pct")' in text
+
+
+def test_saved_result_from_before_a_trade_is_not_reused():
+    import datetime
+    import time
+    day = datetime.date(2026, 12, 22)
+    now = time.time()
+    saved = {"data_date": day.isoformat(), "payload": {
+        "day": day.isoformat(), "saved_at": now - 20,
+        "data": {"market_open": False, "portfolio": {"ready": True}}}}
+    scope = {"time": time, "taiwan_today": lambda: day, "_load_shared_data_snapshot": lambda *a, **k: saved,
+             "_home_intraday_payload_snapshot_key": str, "_HOME_INTRADAY_INVALIDATED_AT": {}}
+    exec(compile(functions_tree({"_restore_home_intraday_payload_snapshot"}), "<home>", "exec"), scope)
+    restore = scope["_restore_home_intraday_payload_snapshot"]
+    assert restore("u", False, True)
+    scope["_HOME_INTRADAY_INVALIDATED_AT"]["u"] = now - 5
+    assert restore("u", False, True) is None
