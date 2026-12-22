@@ -120,7 +120,7 @@ def test_holding_marks_wait_until_ready_and_skip_etf():
     assert "data-marks" not in sp.holding_marks("0050", True)
 
 
-def test_positions_page_lists_marks_then_allocation_last():
+def test_positions_page_shows_allocation_above_holdings():
     source = (ROOT / "main.py").read_text(encoding="utf-8")
     body = source[source.index('<link rel="stylesheet" href="/static/portfolio-v2.css'):]
-    assert body.index('<section class="p2-holdings"') < body.index("{allocation_html}") < body.index("{stock_page.MARKS_SCRIPT")
+    assert body.index("{totals}") < body.index("{allocation_html}") < body.index('<section class="p2-holdings"') < body.index("{stock_page.MARKS_SCRIPT")
