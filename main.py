@@ -6604,8 +6604,9 @@ def _sync_today_pick_factors_from_screener_snapshot(mode):
     snap = _load_persisted_screener_snapshot(mode)
     if not snap or not isinstance(snap.get("rows"), list):
         return 0
-    today = taiwan_today()
-    rows = [r for r in snap.get("rows") or [] if isinstance(r, dict)]
+    _record_closing_picks(mode)
+    today = snap.get("source_date")
+    rows = _ranked_picks(snap.get("rows"))
     if not rows:
         return 0
     conn = None
@@ -6631,22 +6632,6 @@ def _sync_today_pick_factors_from_screener_snapshot(mode):
                     score_chip = COALESCE(score_chip, %s)
                 WHERE mode = %s AND code = %s AND pick_date = %s
             """, (*vals, mode, code, today))
-            if cur.rowcount == 0 and any(v is not None for v in vals):
-                # 保險帶：今日快照已有推薦，但 pick_history 缺這一列時，
-                # 直接補建；單純 UPDATE 永遠補不到缺漏的列。
-                cur.execute("""
-                    INSERT INTO pick_history
-                        (mode, code, pick_date, rank, score, name, industry, price,
-                         score_rev, score_val, score_mom, score_streak, score_chip)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (mode, code, pick_date) DO UPDATE SET
-                        score_rev = COALESCE(pick_history.score_rev, EXCLUDED.score_rev),
-                        score_val = COALESCE(pick_history.score_val, EXCLUDED.score_val),
-                        score_mom = COALESCE(pick_history.score_mom, EXCLUDED.score_mom),
-                        score_streak = COALESCE(pick_history.score_streak, EXCLUDED.score_streak),
-                        score_chip = COALESCE(pick_history.score_chip, EXCLUDED.score_chip)
-                """, (mode, code, today, int(rank), r.get("score"), r.get("name"),
-                        r.get("industry"), r.get("close"), *vals))
             updated += cur.rowcount
         conn.commit()
         cur.close()
@@ -11714,7 +11699,11 @@ def get_realtime_stock(code, rng="3mo", market_suffix=None, force_refresh=False,
             elif bars and bars[-1][0] == today_date:
                 prev_close = bars[-2][1] if len(bars) >= 2 else meta.get('chartPreviousClose', close)
                 hist = bars[:-1]  # 計算位階時排除今天，避免今天自己抬高自己的高點
-                if prior_raw_missing:
+                reported = (_yahoo_reported_previous(meta) if prior_raw_missing or (
+                    len(bars) >= 2 and _skips_trading_day(bars[-2][0], bars[-1][0])) else None)
+                if reported:
+                    prev_close = reported
+                elif prior_raw_missing:
                     # 不論盤中或收盤後，只要 Yahoo 當日日K的前一筆原始 close 缺值，
                     # 都必須用同來源 chartPreviousClose 校正；否則 bars[-2] 可能跳到
                     # 前天或更早，讓正確現價配上錯誤的多日漲跌幅。
@@ -12021,10 +12010,13 @@ def _reclaim_market_scan_memory():
 
 def _background_work_memory_safe(reserve_mb=160):
     """Reclaim disposable caches, then measure again; never relax the reserve."""
+    detail = []
+
     def used():
         total = _current_process_rss_bytes()
         # Container usage counts reclaimable file cache; the kernel drops it before any
-        # OOM kill. Use the working set (usage - inactive_file), like Kubernetes does.
+        # OOM kill. Leave out inactive and unmapped active file pages plus reclaimable slab;
+        # mapped file pages (running code and libraries) still count as used.
         for path, stat_path, stat_key in (
                 ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory.stat", "inactive_file"),
                 ("/sys/fs/cgroup/memory/memory.usage_in_bytes", "/sys/fs/cgroup/memory/memory.stat", "total_inactive_file")):
@@ -12033,17 +12025,20 @@ def _background_work_memory_safe(reserve_mb=160):
                     usage = int(stream.read().strip())
             except (OSError, ValueError):
                 continue
-            inactive = 0
+            stat = {}
             try:
                 with open(stat_path, "r", encoding="utf-8") as stream:
                     for line in stream:
                         name, _, value = line.partition(" ")
-                        if name == stat_key:
-                            inactive = int(value.strip())
-                            break
+                        stat[name] = int(value.strip())
             except (OSError, ValueError):
-                inactive = 0
-            total = max(total, usage - inactive)
+                stat = {}
+            prefix = "total_" if stat_key.startswith("total_") else ""
+            mapped = stat.get(prefix + "file_mapped", stat.get(prefix + "mapped_file"))
+            active = max(0, stat.get(prefix + "active_file", 0) - mapped) if mapped is not None else 0
+            reclaimable = stat.get(stat_key, 0) + active + stat.get("slab_reclaimable", 0)
+            detail[:] = [usage, stat.get("anon", stat.get("total_rss", 0)), reclaimable]
+            total = max(total, usage - reclaimable)
             break
         return total / (1024 * 1024)
     try:
@@ -12057,16 +12052,35 @@ def _background_work_memory_safe(reserve_mb=160):
             print("市場掃描快取回收：%.0f → %.0f MiB" % (before, rss_mb), flush=True)
         safe = rss_mb < threshold
         if not safe:
-            print("⚠️ 略過非必要背景市場掃描：目前 RSS %.0f/%.0f MiB，保留網頁服務記憶體" %
-                  (rss_mb, limit_mb), flush=True)
+            print("⚠️ 略過非必要背景市場掃描：目前 RSS %.0f/%.0f MiB，保留網頁服務記憶體（容器/程式/可回收 %s）" %
+                  (rss_mb, limit_mb, "/".join("%.0f" % (v / 1048576) for v in detail) or "—"), flush=True)
         return safe
     except Exception:
         print("⚠️ 無法確認記憶體餘裕，略過非必要背景市場掃描", flush=True)
         return False
 
 
+def _skips_trading_day(before, after):
+    """兩根日線中間是否漏了交易日（週末、休市不算漏）。"""
+    day = before + timedelta(days=1)
+    while day < after:
+        if day.weekday() < 5 and is_twse_trading_day(day):
+            return True
+        day += timedelta(days=1)
+    return False
+
+
+def _yahoo_reported_previous(meta):
+    """Yahoo 日線漏一天時，用它自己報的當日漲跌幅回推昨收；沒有就回 None。"""
+    try:
+        price, pct = float(meta["regularMarketPrice"]), float(meta["regularMarketChangePercent"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return round(price / (1 + pct / 100), 2) if price > 0 and pct > -100 else None
+
+
 def _fetch_yahoo_spark_bulk(codes, rng="3mo", force_refresh=False,
-                            market_map=None, include_history=True, cache_result=True, workers=None):
+                            market_map=None, include_history=True, cache_result=True, workers=None, timeout=15):
     """用 Yahoo spark 分批取全市場輕量即時報價；完整技術欄位再由候選股補抓。
 
     market_map 來自 stock_info 的官方市場欄位；能判斷上市／上櫃時只送一個
@@ -12105,7 +12119,7 @@ def _fetch_yahoo_spark_bulk(codes, rng="3mo", force_refresh=False,
             response = requests.get(
                 "https://query1.finance.yahoo.com/v7/finance/spark",
                 params={"symbols": symbols_param, "range": rng, "interval": "1d"},
-                headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+                headers={"User-Agent": "Mozilla/5.0"}, timeout=timeout)
             response.raise_for_status()
             payload = response.json().get("spark", {}).get("result") or []
         except Exception as exc:
@@ -12130,6 +12144,7 @@ def _fetch_yahoo_spark_bulk(codes, rng="3mo", force_refresh=False,
             timestamps = []
             previous_from_series = None
             latest_from_series = None
+            seen_days = []
             for idx, value in enumerate(raw_closes):
                 try:
                     px = float(value)
@@ -12138,6 +12153,8 @@ def _fetch_yahoo_spark_bulk(codes, rng="3mo", force_refresh=False,
                 if px <= 0:
                     continue
                 previous_from_series, latest_from_series = latest_from_series, px
+                if idx < len(raw_timestamps) and raw_timestamps[idx]:
+                    seen_days.append(datetime.fromtimestamp(int(raw_timestamps[idx]), TW_TZ).date())
                 if include_history:
                     closes.append(px)
                     try:
@@ -12150,6 +12167,8 @@ def _fetch_yahoo_spark_bulk(codes, rng="3mo", force_refresh=False,
             # 造成 1709／2605 等即時漲幅被放大，雷達便會錯誤排除或誤判。
             # 只要有最近兩個實際日線收盤，使用 closes[-2] 作為今日漲跌基準。
             previous = previous_from_series if previous_from_series is not None else meta.get("chartPreviousClose")
+            if len(seen_days) >= 2 and _skips_trading_day(*seen_days[-2:]):
+                previous = _yahoo_reported_previous(meta) or previous
             if close is None or previous in (None, 0):
                 continue
             volume = meta.get("regularMarketVolume") or 0
@@ -12377,7 +12396,7 @@ def _t86_changed_rows(data, before):
 def _revise_t86_history(limit=2):
     """證交所晚間會回頭修正 T86，下午抓到的不一定是最後版本：重抓最近幾天、只寫有變的列。
 
-    上櫃 openapi 只給最新一天，所以只在日期對得上時一併更正。
+    上櫃只更正最新一天。
     回傳 (更正列數, 抓不到的日期清單)。
     """
     stored = _t86_stored_days(limit)
@@ -12390,12 +12409,7 @@ def _revise_t86_history(limit=2):
             failed.append(day)
             continue
         if index == 0:
-            try:
-                tpex, tpex_date = fetch_tpex_institutional()
-                if tpex and tpex_date == day:
-                    data.update(tpex)
-            except Exception as exc:
-                print("⚠️ 上櫃法人更正抓取失敗：%s" % type(exc).__name__, flush=True)
+            data.update(fetch_tpex_for_day(day) or {})
         changed = _t86_changed_rows(data, before)
         if changed:
             save_t86_history(day, changed)
@@ -12420,6 +12434,65 @@ def _run_t86_revision(slot):
     _save_shared_data_snapshot(_T86_REVISION_KEY, {"slot": slot, "backfilled": True, "changed": changed},
                                data_date=None, source_meta={"source": "TWSE T86 更正"})
     return True
+
+
+_OTC_FILL = {"at": 0.0, "running": False, "done": None}
+
+
+def _otc_institutional_rows(day):
+    """某交易日已存的法人檔數 (上市, 上櫃)；用公司基本資料的市場別分。"""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""SELECT COUNT(*) FILTER (WHERE s.market = '上市'), COUNT(*) FILTER (WHERE s.market = '上櫃')
+                          FROM inst_history h JOIN stock_info s ON s.code = h.code WHERE h.trade_date = %s""", (day,))
+        listed, otc = cursor.fetchone()
+        conn.rollback()
+        cursor.close()
+        return int(listed or 0), int(otc or 0)
+    finally:
+        release_db_connection(conn)
+
+
+def _fill_missing_otc(day):
+    """上市已進來、上櫃卻沒跟上時補抓；回傳是否已齊全。"""
+    listed, otc = _otc_institutional_rows(day)
+    if not listed:
+        return False  # 上市都還沒公布，等一般排程
+    if otc >= 300:
+        return True
+    data = fetch_tpex_for_day(day.strftime("%Y%m%d"))
+    if not data:
+        return False
+    save_t86_history(day.strftime("%Y%m%d"), data)
+    if _otc_institutional_rows(day)[1] < 300:
+        return False
+    print("🔁 上櫃法人補齊（%s）：%s 檔" % (day, len(data)), flush=True)
+    _t86_cache["cache_date"] = None
+    _start_chips_background_refresh()
+    _start_turning_background_refresh()
+    return True
+
+
+def _queue_otc_fill(now):
+    """收盤後 15:30 起每 10 分鐘看一次，上櫃法人缺了就補，不必等晚上 20 點的更正。"""
+    day, job = now.date(), _OTC_FILL
+    if (now.weekday() >= 5 or not (15, 30) <= (now.hour, now.minute) <= (23, 50) or job["running"]
+            or job["done"] == day or time.time() - job["at"] < 600 or not is_twse_trading_day(day)):
+        return
+    job.update(at=time.time(), running=True)
+
+    def run():
+        try:
+            with _T86_REFRESH_LOCK:
+                if _fill_missing_otc(day):
+                    job["done"] = day
+        except Exception as exc:
+            print("⚠️ 上櫃法人補抓失敗：%s" % type(exc).__name__, flush=True)
+        finally:
+            job["running"] = False
+
+    threading.Thread(target=run, name="otc-fill", daemon=True).start()
 
 
 def _queue_t86_revision(now):
@@ -13872,7 +13945,112 @@ def save_industry_momentum(stats):
         release_db_connection(conn)
 
 
-def save_picks(mode, rows, top_n=5):
+def _ranked_picks(rows):
+    """跟選股頁預設一樣：分數由高到低，同分看量能。"""
+    def number(row, key):
+        try:
+            return float(row.get(key))
+        except (TypeError, ValueError):
+            return -1.0
+    return sorted((r for r in rows or [] if isinstance(r, dict)),
+                  key=lambda r: (number(r, "score"), number(r, "vol_ratio")), reverse=True)
+
+
+def _has_picks(mode, day):
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM pick_history WHERE mode = %s AND pick_date = %s LIMIT 1", (mode, day))
+        found = cur.fetchone() is not None
+        conn.rollback()
+        cur.close()
+        return found
+    finally:
+        release_db_connection(conn)
+
+
+def _record_closing_picks(mode):
+    """把收盤後算好的選股快照前五名記進成效；那天記過就不動。回傳那天是否已有紀錄。
+
+    只讀已保存的快照，不重掃市場，所以記憶體緊的時候也能記。
+    快照必須是當天收盤後算的，日期用資料日，不用今天的日期（週末打開也不會記成週六）。
+    """
+    snap = _load_persisted_screener_snapshot(mode)
+    day, computed = (snap or {}).get("source_date"), as_taiwan_datetime((snap or {}).get("computed_at"))
+    if isinstance(day, datetime):
+        day = day.date()
+    if (not isinstance(day, date) or not computed or computed.date() < day
+            or (computed.date() == day and (computed.hour, computed.minute) < (13, 45))):
+        return False
+    if _has_picks(mode, day):
+        return True
+    if computed.date() > day and is_twse_trading_day(computed.date()) and computed.hour >= 9:
+        return False  # 隔天盤中重算的，價格已經不是那天的收盤
+    return bool(save_picks(mode, _ranked_picks(snap["rows"]), pick_date=day))
+
+
+_TODAY_PICKS = {"at": 0.0, "done": {}}
+
+
+def _queue_today_picks(now):
+    """收盤資料到齊後，每 15 分鐘看今天的選股紀錄存了沒；都存好就停。"""
+    day, job = now.date(), _TODAY_PICKS
+    if (not (16, 45) <= (now.hour, now.minute) <= (23, 50) or time.time() - job["at"] < 900
+            or not is_twse_trading_day(day)):
+        return
+    done = job["done"].setdefault(day, set())
+    if len(done) == 3:
+        return
+    job["at"] = time.time()
+    for mode in ("blackhorse", "radar", "turning"):
+        if mode in done:
+            continue
+        try:
+            if mode == "turning":
+                saved = _has_picks(mode, day) or save_turning_picks()
+            else:
+                saved = _record_closing_picks(mode) and _has_picks(mode, day)
+        except Exception as exc:
+            print("⚠️ 選股紀錄補存失敗 %s：%s" % (mode, type(exc).__name__), flush=True)
+            continue
+        if saved:
+            done.add(mode)
+
+
+_DEFERRED_SNAPSHOT = {"at": 0.0}
+
+
+def _queue_deferred_snapshot(now):
+    """每日快照後段（產業、自選評分）因記憶體不足暫緩時，晚一點有餘裕再接著做。"""
+    job = _DEFERRED_SNAPSHOT
+    if (not (17, 0) <= (now.hour, now.minute) <= (23, 30) or time.time() - job["at"] < 1200
+            or not is_twse_trading_day(now.date())):
+        return
+    job["at"] = time.time()
+    progress = _job_get_progress("每日快照") or {}
+    if progress.get("stage") not in ("industry", "watchlist", "picks") or not _background_work_memory_safe(reserve_mb=200):
+        return
+    print("♻️ 每日快照接續未完成的部分：%s" % progress["stage"], flush=True)
+    run_in_background("每日快照", _do_daily_snapshot)
+
+
+def _fold_closed_day_picks(picks):
+    """舊紀錄有幾筆記在週末（其實是前一個交易日的名單）：改回交易日，那天已有紀錄就不重複算。"""
+    days = {p["date"] for p in picks}
+    target = {}
+    for day in days:
+        real = day
+        for _ in range(15):
+            if is_twse_trading_day(real):
+                break
+            real -= timedelta(days=1)
+        target[day] = real
+    kept = [dict(p, date=target[p["date"]]) for p in picks
+            if target[p["date"]] == p["date"] or target[p["date"]] not in days]
+    return sorted(kept, key=lambda p: (-p["date"].toordinal(), p["rank"] or 999))
+
+
+def save_picks(mode, rows, top_n=5, pick_date=None):
     """
     存下今天這個模式選出的前 N 名。同一天重複跑會覆蓋，cron 跑兩次不會重複。
     存「當下價格」是關鍵——之後要算報酬得知道推薦當天是多少錢，
@@ -13934,8 +14112,8 @@ def save_picks(mode, rows, top_n=5):
                 score_streak = COALESCE(EXCLUDED.score_streak, pick_history.score_streak),
                 score_chip = COALESCE(EXCLUDED.score_chip, pick_history.score_chip)
             """,
-            picks,
-            template="(%s, %s, CURRENT_DATE, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            [(*pick[:2], pick_date or taiwan_today(), *pick[2:]) for pick in picks],
+            template="(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             page_size=100,
         )
         conn.commit()
@@ -13969,11 +14147,11 @@ def get_picks_since(mode, days=90):
         )
         rows = cursor.fetchall()
         cursor.close()
-        return [{"code": r[0], "date": r[1], "rank": r[2], "score": r[3],
+        return _fold_closed_day_picks([{"code": r[0], "date": r[1], "rank": r[2], "score": r[3],
                  "name": r[4], "industry": r[5], "price": r[6],
                  "ma_cross": r[7], "macd_cross": r[8],
                  "score_rev": r[9], "score_val": r[10], "score_mom": r[11],
-                 "score_streak": r[12], "score_chip": r[13]} for r in rows]
+                 "score_streak": r[12], "score_chip": r[13]} for r in rows])
     except Exception as e:
         print(f"❌ 讀取選股名單失敗: {e}")
         return []
@@ -16323,6 +16501,62 @@ def get_history_days_count():
         release_db_connection(conn)
 
 
+def _fetch_tpex_institutional_for_date(day):
+    """櫃買中心網站版的三大法人（可指定日期 YYYYMMDD）；openapi 沒更新或連不上時的第二來源。
+
+    欄位固定 24 欄：外資（不含自營）、外資自營、外資合計、投信、自營（自行）、自營（避險）、
+    自營合計各三欄，最後是三大法人合計。格式不符就當作沒有，不猜。
+    """
+    response = requests.get(
+        "https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade",
+        params={"type": "Daily", "sect": "AL", "date": f"{day[:4]}/{day[4:6]}/{day[6:]}", "id": "", "response": "json"},
+        timeout=20, headers={"User-Agent": "Mozilla/5.0"})
+    payload = response.json()
+    tables = payload.get("tables") or []
+    if payload.get("date") != day or not tables:
+        return None
+    fields = tables[0].get("fields") or []
+    if len(fields) != 24 or fields[0] != "代號" or "合計" not in fields[23]:
+        return None
+
+    def lots(value):
+        try:
+            return shares_to_lots(int(str(value).replace(",", "").strip()))
+        except (TypeError, ValueError):
+            return 0
+
+    result = {}
+    for row in tables[0].get("data") or []:
+        code = str(row[0]).strip() if len(row) == 24 else ""
+        if not code or _is_warrant_code(code):
+            continue
+        result[code] = {
+            "name": str(row[1]).strip() or code,
+            "foreign_net_lots": lots(row[4]),
+            "trust_net_lots": lots(row[13]),
+            "dealer_net_lots": lots(int(str(row[22]).replace(",", "")) + int(str(row[7]).replace(",", ""))),
+            "total_net_lots": lots(row[23]),
+        }
+    if result:
+        print(f"✅ 上櫃法人改由櫃買網站取得（{day}），共 {len(result)} 檔", flush=True)
+    return result or None
+
+
+def fetch_tpex_for_day(day):
+    """指定交易日（YYYYMMDD）的上櫃法人：openapi 日期對得上就用，否則改抓可指定日期的網站版。"""
+    try:
+        data, data_date = fetch_tpex_institutional()
+        if data and data_date == day:
+            return data
+    except Exception as exc:
+        print("⚠️ 上櫃 openapi 失敗：%s" % type(exc).__name__, flush=True)
+    try:
+        return _fetch_tpex_institutional_for_date(day)
+    except Exception as exc:
+        print("⚠️ 上櫃網站版失敗（%s）：%s" % (day, type(exc).__name__), flush=True)
+        return None
+
+
 def fetch_tpex_institutional():
     """
     抓上櫃三大法人買賣超（TPEx openapi）。TWSE 的 T86 只含上市，
@@ -16525,7 +16759,7 @@ def _fetch_institutional_data_impl(codes=None):
     # 上櫃：即使上市那邊抓失敗也照抓，兩個市場互相獨立，
     # 沒理由因為一邊沒資料就讓另一邊也一起沒有。
     try:
-        tpex, tpex_date = fetch_tpex_institutional()
+        tpex, tpex_date = (fetch_tpex_for_day(data_date), data_date) if data_date else fetch_tpex_institutional()
         if tpex:
             merged.update(tpex)
             # 只有在「上櫃日期跟上市同一天」時才存歷史。
@@ -16852,6 +17086,9 @@ def fetch_quote(symbol):
                             if quote_day is not None and day == quote_day]
                 if prior_days:
                     prev = prior_days[-1][1]
+                    if (tz_name == 'Asia/Taipei' and quote_day
+                            and _skips_trading_day(prior_days[-1][0], quote_day)):
+                        prev = _yahoo_reported_previous(meta) or prev
                 elif len(dated_closes) >= 2:
                     prev = dated_closes[-2][1]
                 elif same_day and meta.get('chartPreviousClose'):
@@ -22122,7 +22359,13 @@ def _do_fetch_t86():
     warn = ""
     if missing:
         warn = f"　⚠️ 近30天疑似缺 {'、'.join(d.strftime('%m/%d') for d in missing[:5])}"
-    return (f"日期 {_t86_cache.get('data_date')}、{len(data)} 檔（上市＋上櫃）、"
+    markets = "上市＋上櫃"
+    try:
+        listed, otc = _otc_institutional_rows(datetime.strptime(str(_t86_cache.get("data_date")), "%Y%m%d").date())
+        markets = f"上市 {listed}、上櫃 {otc}" + ("" if otc >= 300 else "，⚠️ 上櫃還沒到，稍後自動補抓")
+    except Exception as exc:
+        markets = f"市場別待確認：{type(exc).__name__}"
+    return (f"日期 {_t86_cache.get('data_date')}、{len(data)} 檔（{markets}）、"
             f"近30天已存 {n_days} 個交易日{warn}")
 
 
@@ -23018,6 +23261,10 @@ def _do_daily_snapshot(core_only_recovery=False):
         for idx, mode in enumerate(modes):
             if idx < start:
                 continue
+            if mode != "turning" and _record_closing_picks(mode):
+                picks_saved += 5
+                _job_mark_progress(job_name, "picks", idx + 1, len(modes))
+                continue
             if not optional_stage_ready(f"picks-{mode}", reserve_mb=280):
                 return deferred("picks")
             try:
@@ -23025,16 +23272,7 @@ def _do_daily_snapshot(core_only_recovery=False):
                     picks_saved += save_turning_picks()
                 else:
                     rows, _skipped, _mom = compute_screener_rows(mode)
-                    if mode == "radar":
-                        rows = sorted(rows, key=lambda r: (
-                            2 if r.get("breakout") == "季線新高" else (1 if r.get("breakout") else 0),
-                            r.get("vol_ratio") or 0, r.get("streak") or 0, r.get("pct") or 0),
-                            reverse=True)
-                    else:
-                        rows = sorted(rows, key=lambda r: (
-                            r.get("score") if r.get("score") is not None else -1), reverse=True)
-                    picks_saved += save_picks(mode, rows,
-                                              top_n=(10 if mode in ("blackhorse", "radar") else 5))
+                    picks_saved += save_picks(mode, _ranked_picks(rows))
             except Exception as exc:
                 print(f"❌ {mode} 選股名單快照失敗，繼續後續階段: {exc}")
                 pick_failures.append(mode)
@@ -36114,7 +36352,7 @@ def _spark_closes(codes):
     以前一檔一次請求，連開兩個列表就 80 次，會被 Yahoo 限流，接著點開的 K 線也讀不到。
     批次端點偶爾漏掉某一天，畫小線看不出來，但不能拿來算均線。
     """
-    found = _fetch_yahoo_spark_bulk(codes, rng="3mo", market_map=get_market_map() or {}, cache_result=False, workers=2)
+    found = _fetch_yahoo_spark_bulk(codes, rng="3mo", market_map=get_market_map() or {}, cache_result=False, workers=2, timeout=5)
     return {code: [(datetime.fromtimestamp(stamp, TW_TZ).date(), float(close))
                    for stamp, close in zip(item.get("timestamps") or [], item.get("closes") or []) if stamp]
             for code, item in found.items()}
@@ -36205,6 +36443,24 @@ def _inst_history_rows(code, limit):
         conn.rollback()
         cur.close()
         return rows
+    finally:
+        release_db_connection(conn)
+
+
+def _inst_history_rows_many(codes, limit):
+    """{代號: [(日期, 外資, 投信, 自營商, 合計)]}，由舊到新；一次查完。"""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""SELECT c.code, h.* FROM unnest(%s) AS c(code) CROSS JOIN LATERAL (
+                           SELECT trade_date, foreign_net_lots, trust_net_lots, dealer_net_lots, total_net_lots
+                           FROM inst_history WHERE code = c.code ORDER BY trade_date DESC LIMIT %s) h""", (list(codes), limit))
+        out = {}
+        for row in cur.fetchall():
+            out.setdefault(row[0], []).append((str(row[1]), *row[2:]))
+        conn.rollback()
+        cur.close()
+        return {code: sorted(rows) for code, rows in out.items()}
     finally:
         release_db_connection(conn)
 
@@ -36365,7 +36621,7 @@ def _revenue_history_rows(codes):
         release_db_connection(conn)
 
 
-def _wb_value_data(code, get_closes):
+def _wb_value_data(code, get_closes, rev_rows=None):
     """價值判讀 (資料, 是否齊全)；get_closes() 回 [(日期, 收盤)]，放最後才等它。"""
     import wb_value
 
@@ -36381,7 +36637,8 @@ def _wb_value_data(code, get_closes):
         day = (_load_shared_data_snapshot("valuation") or {}).get("data_date")
         return table, date.fromisoformat(str(day)[:10]) if day else None
 
-    rev_rows = attempt("月營收", lambda: _revenue_history_rows([code]).get(code) or [], [])
+    if rev_rows is None:
+        rev_rows = attempt("月營收", lambda: _revenue_history_rows([code]).get(code) or [], [])
     quarters = attempt("季報", lambda: _financial_store().quarters(code), [])
     table, valued_on = attempt("估值", valuation, ({}, None))
     industries = attempt("產業別", get_industry_map, {}) or {}
@@ -43407,15 +43664,24 @@ def web_stock_marks(uid):
     now, out = time.time(), _cached_stock_marks(codes)
     missing = [code for code in codes if code not in out]
     if missing:
-        try:
-            closes = _fetch_recent_closes(missing, "1y", True)
-        except Exception as exc:
-            print("⚠️ 個股清單日線失敗：%s" % type(exc).__name__, flush=True)
-            closes = {}
+        # 日線走外網、其餘走資料庫，同時等；資料庫一次查完全部代號，不要一檔一檔來回
+        def attempt(label, work, default):
+            try:
+                return work()
+            except Exception as exc:
+                print("⚠️ 個股清單%s失敗：%s" % (label, type(exc).__name__), flush=True)
+                return default
+        import wb_flow
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            closes = pool.submit(attempt, "日線", lambda: _fetch_recent_closes(missing, "1y", True), {})
+            revenue = pool.submit(attempt, "月營收", lambda: _revenue_history_rows(missing), {})
+            inst = pool.submit(attempt, "法人", lambda: _inst_history_rows_many(missing, 30), {})
+            closes, revenue, inst = closes.result(), revenue.result(), inst.result()
         for code in missing:
             bars = closes.get(code) or []
-            value, _ = (None, True) if is_etf(code) else _wb_value_data(code, lambda: [bar[:2] for bar in bars])
-            chips, _ = _wb_chips_data(code, lambda: bars)
+            value = None if is_etf(code) else _wb_value_data(
+                code, lambda: [bar[:2] for bar in bars], revenue.get(code) or [])[0]
+            chips = attempt("法人判讀", lambda: wb_flow.build_chips(inst.get(code) or [], bars), None)
             out[code] = stock_page.price_marks(value, chips)
             if bars:
                 with _WB_KLINE_LOCK:
@@ -45956,7 +46222,7 @@ def web_watchlist_dashboard(uid):
             rows.append(f'<div class="watch-dashboard-row"><div><b>{html.escape(code)}</b><small>查無可用行情或既有評分資料</small></div><span class="flat">—</span></div>')
             continue
         stock = item.get("stock") or {}
-        asset_type = item.get("asset_type") or ("ETF" if is_etf(code) else "個股")
+        asset_type = "ETF" if is_etf(code) else "個股"
         score = item.get("total")
         close = stock.get("close")
         change = stock.get("pct")
@@ -51360,8 +51626,14 @@ def _market_monitor_tick():
             print(f"公司動態排程暫緩：{type(exc).__name__}", flush=True)
         try:
             _queue_t86_revision(now)
+            _queue_otc_fill(now)
         except Exception as exc:
             print(f"法人資料更正暫緩：{type(exc).__name__}", flush=True)
+        try:
+            _queue_today_picks(now)
+            _queue_deferred_snapshot(now)
+        except Exception as exc:
+            print(f"選股紀錄補存暫緩：{type(exc).__name__}", flush=True)
         try:
             _queue_active_etf_market_sync(now)
             _queue_etf_research_bootstrap(now)
@@ -53332,7 +53604,9 @@ def build_workbench_review_payload():
             "pending": sum(1 for item in recent if item.get("elapsed_days") is not None and item["elapsed_days"] < 5),
             "recent": recent, "horizons": horizon_rows, "statistics_ready": bool(evaluation),
             "note": (f"已累積 {len(picks)} 筆既有推薦紀錄；近期推薦先列出，成熟樣本才計算報酬與同期大盤比較。"
-                     if picks else "近 90 日尚未找到既有推薦紀錄。")})
+                     if picks else "近 90 日尚未找到既有推薦紀錄。") + (
+                         " 12/21 以前記的是成交金額較大的前五檔，不是分數前五；12/22 起改記分數前五。"
+                         if key == "radar" and any(str(p.get("date")) < "2026-12-22" for p in picks) else "")})
     building = bool(_WORKBENCH_REVIEW_REFRESH_RUNNING)
     deferred = not fresh and not building
     return {"ok": True, "modes": modes, "computed_at": cached.get("computed_at"), "statistics_building": building,

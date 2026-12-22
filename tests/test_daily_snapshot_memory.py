@@ -36,7 +36,8 @@ class DailySnapshotMemoryTests(unittest.TestCase):
                   save_industry_recent_performance=Mock(return_value=1),
                   get_all_watchlist_user_ids=lambda: ['owner'], get_user_watchlist=Mock(return_value=['2330']),
                   compute_watchlist_scores=Mock(), compute_screener_rows=Mock(return_value=([], [], {})),
-                  save_picks=Mock(return_value=0), save_turning_picks=Mock())
+                  save_picks=Mock(return_value=0), save_turning_picks=Mock(),
+                  _record_closing_picks=Mock(return_value=False), _ranked_picks=lambda rows: rows)
         exec(self.code['_do_daily_snapshot'], ns)
         return ns, ns['_do_daily_snapshot']
 

@@ -20,7 +20,7 @@ def _scope(official, stored, tpex=({}, None), snapshot=None):
         "threading": threading,
         "_t86_stored_days": lambda limit: dict(list(stored.items())[:limit]),
         "_fetch_t86_for_date": lambda day: dict(official[day]) if day in official else None,
-        "fetch_tpex_institutional": lambda: tpex,
+        "fetch_tpex_for_day": lambda day: tpex[0] if tpex[1] == day else None,
         "save_t86_history": lambda day, data: saved.append((day, sorted(data))),
         "_load_shared_data_snapshot": lambda key, max_age_seconds=None: snapshot,
         "_save_shared_data_snapshot": lambda key, payload, **kw: marks.append(payload),
