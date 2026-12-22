@@ -108,7 +108,7 @@
   }
   function prepareHomeStatus(scope){
     var home=scope.querySelector('#hv2');if(!home||homeStatusRoot===home)return;
-    var comparison=home.querySelector('.hv2-cmp'),box=comparison&&comparison.closest('.hv2-sec');if(!box)return;
+    var box=home.querySelector('[data-home-status]');if(!box)return;
     if(homeStatusObserver)homeStatusObserver.disconnect();
     var parts=Array.from(home.querySelectorAll('.hv2-src,.hv2-sync,[data-home-quote-quality],[data-home-quote-refresh]'));
     if(!parts.length)return;

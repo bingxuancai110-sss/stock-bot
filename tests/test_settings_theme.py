@@ -126,7 +126,7 @@ def test_all_styles_have_preview_data_and_their_own_css():
         assert theme['font'] in {'sans', 'serif', 'mono'} and isinstance(theme['radius'], int)
         assert f':root[data-ui-theme="{key}"]' in css
     # 樣式層要在所有頁面樣式之前宣告，!important 才壓得過各頁 layer。
-    assert SOURCE.index('<style>@layer sbstyle;</style>') < SOURCE.index('<style>{BASE_CSS}</style>')
+    assert SOURCE.index('<style>@layer todaytop,sbstyle;</style>') < SOURCE.index('<style>{BASE_CSS}</style>')
     assert '/static/theme-styles.css' in SOURCE
     assert 'repeat(auto-fit,minmax(180px,1fr))' in SOURCE
 

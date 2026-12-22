@@ -7480,6 +7480,7 @@ def _build_daily_pretrade_exposure(holdings, price_map, today_logs, inst_data=No
             "basis": basis,
             "basis_available": basis_available,
             "contribution_pct": contribution_pct,
+            "opening_total_value": opening_total_value,
         }
         rows.append(item)
     return rows
@@ -7831,6 +7832,7 @@ def _calculate_home_quote_payload(uid, positions, price_map, fresh_contribution_
         exposure_holdings.append(row_holding)
     exposure_rows = _build_daily_pretrade_exposure(
         exposure_holdings, exposure_price_map, today_logs)
+    base_value = float((exposure_rows[0].get("opening_total_value") if exposure_rows else 0) or 0)
     realized_by_code = (_today_realized_by_code(get_realized_trades(uid, 100))
                         if reduced_codes else {})
 
@@ -7920,6 +7922,11 @@ def _calculate_home_quote_payload(uid, positions, price_map, fresh_contribution_
         "quotes": quote_payload,
         "portfolio": {"pct": portfolio_pct, "relative": relative,
                       "positive": positive, "negative": negative,
+                      "base_value": base_value,
+                      "day_amounts": {item["code"]: round(item["contribution"] / 100 * base_value)
+                                      for item in contribution_rows} if base_value else {},
+                      "impact_sums": [sum(item["contribution"] for item in contribution_rows if item["contribution"] > 0),
+                                      sum(item["contribution"] for item in contribution_rows if item["contribution"] < 0)],
                       "impact_counts": [sum(item["contribution"] > 0 for item in contribution_rows),
                                         sum(item["contribution"] < 0 for item in contribution_rows)],
                 "stale_names": stale_names[:6],
@@ -28595,7 +28602,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 {IOS_SPLASH_LINKS}
 <script src="/static/haptics.js?v=14" defer></script>
 <title>{title}｜台股 BOT</title>
-<style>@layer sbstyle;</style>
+<style>@layer todaytop,sbstyle;</style>
 <style>{BASE_CSS}</style>
 <style>{page_extra_css}</style>
 {workbench_route_link}
@@ -30130,7 +30137,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
 <script defer src="/static/ui-feedback.js?v=20261221-1"></script>
-<script defer src="/static/app-experience.js?v=menu-1219"></script>
+<script defer src="/static/app-experience.js?v=home-1222"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=2">
 <script defer src="/static/page-skeleton.js?v=1"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=1">
@@ -30153,7 +30160,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=find-1218">
+<link rel="stylesheet" href="/static/today.css?v=home-1222">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -30166,7 +30173,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222e">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-26">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
-<script defer src="/static/onboarding-tour.js?v=tour-13"></script>
+<script defer src="/static/onboarding-tour.js?v=home-1222"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -36387,7 +36394,7 @@ _WB_SPARK_CACHE = {}
 def web_workbench_sparklines(uid):
     """黑馬／雷達列表右側的 20 日收盤迷你走勢；列表先畫出來，走勢再補。"""
     raw = request.args.get("codes", "")
-    codes = [c for c in dict.fromkeys(x.strip() for x in raw.split(",")) if re.fullmatch(r"\d{4}", c)][:40]
+    codes = [c for c in dict.fromkeys(x.strip() for x in raw.split(",")) if re.fullmatch(r"\d{4,6}[A-Z]?", c)][:40]
     out, missing, now = {}, [], time.time()
     with _WB_SPARK_LOCK:
         for code in codes:
@@ -46341,19 +46348,47 @@ _HV2_JS = r'''<script>
     if(b.hidden!==hide)b.hidden=hide;if(b.textContent!==label)b.textContent=label;
     b.setAttribute('aria-expanded',String(open));
   }
-  function syncAll(){root.querySelectorAll('[data-hv2-group]').forEach(syncGroup);setImpactMode(root.dataset.impactMode||'contribution');}
+  function syncAll(){root.querySelectorAll('[data-hv2-group]').forEach(syncGroup);syncImpact();syncToday();}
+  // 收盤快照沒帶日線的持股，走勢小圖另外補；補不到就留白，不擋其他內容。
+  (function(){
+    var blanks=Array.prototype.slice.call(root.querySelectorAll('.hv2-hold[data-code]')).filter(function(card){return card.querySelector('i.hv2-spark');});
+    if(!blanks.length||!window.fetch)return;
+    var token='';try{token=new URLSearchParams(location.search).get('t')||localStorage.getItem('stockbot_web_token')||'';}catch(ignore){}
+    var codes=blanks.map(function(card){return card.dataset.code;}).slice(0,40);
+    fetch('/web/api/workbench/sparklines?codes='+encodeURIComponent(codes.join(','))+(token?'&t='+encodeURIComponent(token):''),{credentials:'same-origin',headers:{Accept:'application/json'}})
+      .then(function(response){return response.ok?response.json():{};})
+      .then(function(data){
+        var series=data.series||{};
+        blanks.forEach(function(card){
+          var values=(series[card.dataset.code]||[]).map(Number).filter(Number.isFinite),slot=card.querySelector('i.hv2-spark');
+          if(!slot||values.length<5)return;
+          var low=Math.min.apply(null,values),high=Math.max.apply(null,values),svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS('http://www.w3.org/2000/svg','path');
+          svg.setAttribute('class','hv2-spark '+(values[values.length-1]>=values[0]?'up':'down'));svg.setAttribute('viewBox','0 0 56 24');svg.setAttribute('aria-hidden','true');
+          path.setAttribute('d','M'+values.map(function(value,i){return (1+i*54/(values.length-1)).toFixed(1)+' '+(2+(high-value)/((high-low)||1)*20).toFixed(1);}).join('L'));
+          svg.appendChild(path);slot.replaceWith(svg);
+        });
+      }).catch(function(){});
+  })();
   function writeText(el,value){if(el&&el.textContent!==value)el.textContent=value;}
   function signed(value){return(value>0?'+':'')+value.toFixed(2);}
-  function syncImpactCards(){
-    ['positive','negative'].forEach(function(side){
-      var card=root.querySelector('[data-impact-card="'+side+'"]'),group=root.querySelector('[data-home-contribution-rows="'+side+'"]');if(!card)return;
-      var row=group&&group.querySelector('[data-home-chart-row]'),value=row?Number(row.dataset.contribution):NaN,pct=row?Number(row.dataset.stockPct):NaN,valid=!!row&&Number.isFinite(value);
-      writeText(card.querySelector('[data-impact-name]'),valid?row.dataset.name:'目前無可顯示持股');
-      writeText(card.querySelector('[data-impact-value]'),valid?signed(value):'—');
-      var unit=card.querySelector('[data-impact-unit]');if(unit)unit.hidden=!valid;
-      writeText(card.querySelector('[data-impact-quote-line]'),valid&&Number.isFinite(pct)?'個股今日 '+signed(pct)+'%':'依目前可用行情');
-      card.classList.toggle('is-empty',!valid);
-    });
+  function tone(el,value){if(!el)return;el.classList.toggle('up',value>0);el.classList.toggle('down',value<0);}
+  // 今天賺賠、贏或輸大盤：都由漲跌幅那兩格推出來，行情一更新就跟著換。
+  function syncToday(){
+    var box=root.querySelector('[data-home-today]');if(!box)return;
+    function read(sel){var el=root.querySelector(sel),m=el&&el.textContent.match(/[+\-−]?\d[\d,]*\.?\d*(?=\s*%)/);return m?Number(m[0].replace('−','-').replace(/,/g,'')):NaN;}
+    var pct=read('[data-home-portfolio-pct]'),rel=read('[data-home-relative]'),base=Number(box.dataset.base);
+    if(Number.isFinite(Number(box.dataset.pct))&&Math.abs(Number(box.dataset.pct)-pct)<.006)pct=Number(box.dataset.pct);
+    var money=root.querySelector('[data-home-today-money]'),amount=Number.isFinite(pct)&&base>0?pct/100*base:NaN;
+    if(money){
+      var shown=Number.isFinite(amount)?(amount>0?'+':'')+Math.round(amount).toLocaleString('en-US'):'—';
+      if(money.dataset.homeOriginal!==shown)money.dataset.homeOriginal=shown;
+      if(window.__stockbotHomePrivacyMasked!==true)writeText(money,shown);
+      tone(money,amount);
+    }
+    var known=Number.isFinite(rel),same=known&&Math.abs(rel)<.005;
+    writeText(root.querySelector('[data-home-versus-label]'),!known?'和大盤比':same?'和大盤':rel>0?'贏大盤':'輸大盤');
+    var versus=root.querySelector('[data-home-versus]');
+    writeText(versus,!known?'—':same?'一樣':Math.abs(rel).toFixed(2)+'%');tone(versus,known&&!same?rel:0);
   }
   function formatImpactDetail(row){
     var box=row.querySelector('[data-hv2-chart-detail]');
@@ -46378,56 +46413,39 @@ _HV2_JS = r'''<script>
     });
     box.replaceChildren(fragment);
   }
-  function setImpactMode(mode){
-    root.dataset.impactMode=mode;
-    root.querySelectorAll('[data-home-impact-mode]').forEach(function(btn){btn.setAttribute('aria-pressed',btn.getAttribute('data-home-impact-mode')===mode?'true':'false');});
-    writeText(root.querySelector('[data-home-impact-caption]'),mode==='stock'?'個股自身漲跌幅（分組仍依組合影響）。':'長條越長，對組合影響越大；數字單位為個百分點。');
+  function syncImpact(){
     var rows=Array.prototype.slice.call(root.querySelectorAll('[data-home-chart-row]'));
-    var mx=Math.max.apply(null,rows.map(function(row){return Math.abs(Number(row.getAttribute(mode==='stock'?'data-stock-pct':'data-contribution')))||0;}).concat([0.0001]));
+    var mx=Math.max.apply(null,rows.map(function(row){return Math.abs(Number(row.dataset.contribution))||0;}).concat([0.0001]));
     rows.forEach(function(row){
       formatImpactDetail(row);
-      var raw=Number(row.getAttribute(mode==='stock'?'data-stock-pct':'data-contribution')),strong=row.querySelector('strong'),bar=row.querySelector('.hv2-cbar i'),direction=raw>0?'up':raw<0?'down':'flat';
-      writeText(strong,Number.isFinite(raw)?signed(raw)+(mode==='stock'?'%':' 個百分點'):'—');
-      if(strong){strong.classList.remove('up','down','flat');strong.classList.add(direction);}
-      if(bar){bar.style.width=(Number.isFinite(raw)?Math.min(100,Math.abs(raw)/mx*100):0).toFixed(1)+'%';bar.dataset.direction=direction;}
+      var raw=Number(row.dataset.contribution),strong=row.querySelector('strong'),bar=row.querySelector('.hv2-cbar i');
+      writeText(strong,Number.isFinite(raw)?signed(raw):'—');tone(strong,raw);
+      if(bar){bar.style.width=(Number.isFinite(raw)?Math.min(100,Math.abs(raw)/mx*100):0).toFixed(1)+'%';bar.dataset.direction=raw>0?'up':raw<0?'down':'flat';}
     });
-    syncImpactCards();
-    var split=root.querySelector('[data-impact-split]');
-    if(split){
-      var counts=['positive','negative'].map(function(side){
-        var group=root.querySelector('[data-home-contribution-rows="'+side+'"]');
-        var count=Number((split.dataset.counts||'').split(',')[side==='positive'?0:1]);
-        if(!Number.isInteger(count)||count<0)count=0;
-        var card=root.querySelector('[data-impact-card="'+side+'"]');
-        if(card){
-          var badge=group&&group.closest('[data-hv2-group]').querySelector('.hv2-ghead .hv2-cnt');
-          if(badge)badge.classList.toggle('is-limited',count>group.querySelectorAll('[data-home-chart-row]').length);
-          var enabled=!!group&&!!group.querySelector('[data-home-chart-row]')&&!card.classList.contains('is-empty');
-          card.setAttribute('aria-disabled',String(!enabled));
-          card.tabIndex=enabled?0:-1;
-        }
-        writeText(split.querySelector('[data-side="'+side+'"]'),(side==='positive'?'拉抬 ':'拖累 ')+count+' 檔');
-        return count;
-      });
-      var total=counts[0]+counts[1];
-      split.hidden=!total;
-      if(total)split.style.setProperty('--share',100*counts[0]/total+'%');
-    }
+    var split=root.querySelector('[data-impact-split]');if(!split)return;
+    var counts=(split.dataset.counts||'').split(','),sums=(split.dataset.sums||'').split(',').map(Number);
+    ['positive','negative'].forEach(function(side,i){
+      writeText(root.querySelector('[data-impact-count="'+side+'"]'),(i?'拖累 ':'拉抬 ')+(Number(counts[i])||0)+' 檔');
+      writeText(root.querySelector('[data-impact-sum="'+side+'"]'),sums[i]?signed(sums[i]):'0.00');
+    });
+    var up=Math.abs(sums[0])||0,total=up+(Math.abs(sums[1])||0);
+    split.hidden=!total;if(total)split.style.setProperty('--share',100*up/total+'%');
   }
   root.addEventListener('click',function(ev){
-    var leader=ev.target.closest('[data-impact-card]');
-    if(leader&&leader.getAttribute('aria-disabled')==='false'){
-      var group=root.querySelector('[data-home-contribution-rows="'+leader.dataset.impactCard+'"]');
-      var first=group&&group.querySelector('[data-home-chart-row]');
-      if(first){
-        if(first.getAttribute('aria-expanded')!=='true')first.click();
-        if(ev.detail===0)first.focus({preventScroll:true});
-        first.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-      }
+    var tile=ev.target.closest('[data-home-tile]');
+    if(tile){
+      var show=tile.getAttribute('aria-expanded')!=='true';
+      root.querySelectorAll('[data-home-tile]').forEach(function(other){
+        var open=show&&other===tile,panel=root.querySelector('[data-home-panel="'+other.dataset.homeTile+'"]');
+        other.setAttribute('aria-expanded',String(open));if(panel)panel.hidden=!open;
+        if(open&&panel){
+          // 內容還在背景整理或今天還沒公布時，不要打開一片空白。
+          var note=panel.querySelector('[data-home-panel-note]');if(note)note.remove();
+          if(panel.offsetHeight<24){note=document.createElement('p');note.dataset.homePanelNote='';note.className='hv2-panel-note';note.textContent=other.dataset.homeTile==='pulse'?'今天的資料收盤後才會公布。':'資料整理中，稍等一下就會出現。';panel.appendChild(note);}
+          panel.querySelectorAll('.hc-fold').forEach(function(d){d.open=true;});panel.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}
+      });
       return;
     }
-    var modeButton=ev.target.closest('[data-home-impact-mode]');
-    if(modeButton){setImpactMode(modeButton.getAttribute('data-home-impact-mode'));return;}
     var chartRow=ev.target.closest('[data-home-chart-row]');
     if(chartRow){var detail=chartRow.querySelector('[data-hv2-chart-detail]'),open=chartRow.getAttribute('aria-expanded')!=='true';if(detail)detail.hidden=!open;chartRow.setAttribute('aria-expanded',open?'true':'false');return;}
     var more=ev.target.closest('[data-hv2-more]');
@@ -46448,7 +46466,7 @@ _HV2_JS = r'''<script>
     var act=ev.target.closest('[data-holding-action="target"]');
     if(act){var t=document.querySelector('.home-target-collapse')||document.querySelector('.home-detail-collapse');if(t){t.open=true;t.scrollIntoView({behavior:'smooth',block:'start'});}}
   });
-  root.addEventListener('keydown',function(ev){if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('[data-home-chart-row],[data-impact-card]')){ev.preventDefault();ev.target.click();}});
+  root.addEventListener('keydown',function(ev){if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('[data-home-chart-row]')){ev.preventDefault();ev.target.click();}});
   var busy=false;
   if(window.MutationObserver){new MutationObserver(function(){if(busy)return;busy=true;setTimeout(function(){busy=false;syncAll();},50);}).observe(root,{childList:true,subtree:true});}
   root.addEventListener('home:contributionsupdated',syncAll);
@@ -46470,28 +46488,6 @@ def _hv2_rank_item(label, s):
     else:
         move = '<em class="flat">無變化</em>'
     return f'<div class="hv2-rank-item"><small>{lab}</small><b>#{s["rank"]}{move}</b><small>前次收盤 #{s["previous"]}</small></div>'
-
-def _hv2_group_html(kind, title, count, rows_html, limit=3, holdings=False):
-    """正／負貢獻群組；rows_html 為已組好的列。"""
-    return (f'<div class="hv2-group hv2-g-{kind}" data-hv2-group data-limit="{limit}">'
-            f'<div class="hv2-ghead"><span class="hv2-pill {kind}">{title}</span>'
-            f'<span class="hv2-cnt"><span data-home-{"positive" if kind == "up" else "negative"}-count>{count}</span> 檔</span></div>'
-            f'<div data-home-contribution-rows="{"positive" if kind == "up" else "negative"}" data-hv2-rows>{rows_html}</div>'
-            f'<button type="button" class="hv2-more" data-hv2-more hidden>查看其餘 ▾</button></div>')
-
-def _hv2_impact_card(item, label, side):
-    """Display an existing leading contribution without computing portfolio performance."""
-    present = item is not None
-    name = html.escape(str(item["name"])) if present else "目前無可顯示持股"
-    value = f'{item["contribution"]:+.2f}' if present else "—"
-    quote = f'個股今日 {item["pct"]:+.2f}%' if present else "依目前可用行情"
-    tone = "up" if side == "positive" else "down"
-    return (f'<div class="home-impact-card {side}{"" if present else " is-empty"}" data-impact-card="{side}" role="button" tabindex="0">'
-            f'<div class="home-impact-card-label"><i aria-hidden="true">{"↗" if side == "positive" else "↘"}</i><span>{label}</span></div>'
-            f'<h3 data-impact-name>{name}</h3><div class="home-impact-number {tone}"><b data-impact-value>{value}</b>'
-            f'<small data-impact-unit{"" if present else " hidden"}>個百分點</small></div>'
-            f'<p data-impact-quote-line>{html.escape(quote)}</p></div>')
-
 
 _HOME_FEEDBACK_STYLE = r'''<style>
 /* Home interaction feedback: readable states without changing market colors. */
@@ -46517,8 +46513,6 @@ _HOME_FEEDBACK_STYLE = r'''<style>
 #app-page-content #hv2.hv2 .hv2-hold-trigger{display:block!important;width:100%!important;min-height:58px!important;text-align:left!important;padding:12px 10px!important;border:0!important;border-radius:11px!important;background:transparent!important;color:inherit!important;-webkit-text-fill-color:currentColor!important;transition:none!important;box-shadow:none!important}
 #app-page-content #hv2.hv2 .hv2-hold-trigger[aria-expanded=true]{background:#edf5ef!important;box-shadow:inset 3px 0 0 #759c82!important}
 #app-page-content #hv2.hv2 .hv2-hold-more{padding:12px!important;border-top:1px solid #d3e1d8!important;background:#f7faf8!important}
-#app-page-content #hv2.hv2 .hv2-hold-trigger .hv2-hold-name small::after{content:' · 明細 ⌄';color:#7b9184;font-size:10px}
-#app-page-content #hv2.hv2 .hv2-hold-trigger[aria-expanded=true] .hv2-hold-name small::after{content:' · 收合 ⌃'}
 #app-page-content #hv2.hv2 .hv2-eye{display:grid!important;place-items:center!important;width:44px!important;height:44px!important;border:1px solid rgba(216,235,223,.4)!important;border-radius:50%!important;background:rgba(255,255,255,.08)!important}
 #app-page-content #hv2.hv2 .hv2-eye[aria-pressed=true]{background:rgba(190,226,204,.22)!important;border-color:#a4d6b9!important}
 #app-page-content #hv2.hv2 :is(.hv2-sum,.hv2-sum2){display:flex!important;justify-content:space-between!important;align-items:center!important;min-height:52px!important;padding:13px!important;border:1px solid #c5d8cc!important;border-radius:12px!important;background:#f4f8f5!important;color:#315d47!important}
@@ -46534,6 +46528,71 @@ _HOME_FEEDBACK_STYLE = r'''<style>
 /* Explicit hidden rule must win over interactive layout rules. */
 #app-page-content #hv2.hv2 [hidden]{display:none!important}
 </style>'''
+
+
+def _hv2_group_html(kind, title, count, rows_html, limit=3, total=None):
+    """正／負貢獻群組；rows_html 為已組好的列，total 是整邊合計（不只畫面上這幾檔）。"""
+    side = "positive" if kind == "up" else "negative"
+    return (f'<div class="hv2-group hv2-g-{kind}" data-hv2-group data-limit="{limit}">'
+            f'<div class="hv2-ghead"><span class="hv2-pill {kind}" data-impact-count="{side}">{title} {count} 檔</span>'
+            f'<b class="hv2-gsum {kind}" data-impact-sum="{side}">{f"{total:+.2f}" if total else "0.00"}</b></div>'
+            f'<div data-home-contribution-rows="{side}" data-hv2-rows>{rows_html}</div>'
+            f'<button type="button" class="hv2-more" data-hv2-more hidden>查看其餘 ▾</button></div>')
+
+
+def _hv2_versus(relative):
+    """今天和大盤比的結果：(說法, 數字)。"""
+    if relative is None:
+        return "和大盤比", "—"
+    if abs(relative) < 0.005:
+        return "和大盤", "一樣"
+    return ("贏大盤" if relative > 0 else "輸大盤"), f"{abs(relative):.2f}%"
+
+
+def _hv2_today_strip(d):
+    """總市值卡下緣：今天賺賠、漲跌、大盤、贏或輸大盤。"""
+    pct, relative = d.get("portfolio_pct"), d.get("relative")
+    base = float(d.get("day_base") or 0)
+    money = pct / 100 * base if pct is not None and base else None
+    label, versus = _hv2_versus(relative)
+    tone = lambda value: "" if not value else ("up" if value > 0 else "down")
+    text = "—" if money is None else f"{money:+,.0f}"
+    return (f'<div class="hv2-strip"><div class="hv2-cmp" data-home-today data-base="{base:.2f}" data-pct="{"" if pct is None else pct}">'
+            f'<div><span class="hv2-k">今天</span><b class="{tone(money)}" data-home-today-money data-home-sensitive data-home-original="{text}">{text}</b></div>'
+            f'<div><span class="hv2-k">漲跌</span><b data-home-portfolio-pct>{d["portfolio_html"]}</b></div>'
+            f'<div><span class="hv2-k">大盤</span><b data-home-market-pct>{d["market_html"]}</b></div>'
+            f'<div><span class="hv2-k" data-home-versus-label>{label}</span><b class="{tone(relative)}" data-home-versus>{versus}</b>'
+            f'<span data-home-relative hidden>{d["relative_html"]}</span></div></div></div>')
+
+
+def _hv2_tiles(d):
+    """大盤多空、法人排行、操作日報：平常只占一排，點了才在下面打開。"""
+    pulse, chips = _market_pulse_placeholder(), _home_chips_placeholder("mid")
+    journal = d.get("journal_html") or ""
+    traded = journal and "position-journal-no-trade" not in journal
+    items = [("pulse", "大盤多空", "漲跌家數、期貨" if pulse else "收盤後更新", pulse),
+             ("chips", "法人排行", "鎖碼、大戶、融資", chips),
+             ("journal", "操作日報", "今天有買賣" if traded else "今天沒買賣",
+              f'<div class="hv2-journal-wrap" aria-label="近期操作日報">{journal}</div>' if journal else "")]
+    items = [item for item in items if item[3] or item[0] == "pulse"]
+    tiles = "".join(
+        f'<button type="button" data-home-tile="{key}" aria-expanded="false" aria-controls="home-panel-{key}"{"" if body else " disabled"}>'
+        f'<b>{title}</b><small>{note}</small></button>' for key, title, note, body in items)
+    panels = "".join(f'<div id="home-panel-{key}" data-home-panel="{key}" hidden>{body}</div>'
+                     for key, _title, _note, body in items if body)
+    return f'<div class="hv2-tiles">{tiles}</div>{panels}'
+
+
+def _hv2_spark(closes):
+    """近一個月收盤走勢小圖；資料不足就留白。"""
+    values = [float(v) for v in (closes or []) if v][-22:]
+    if len(values) < 5:
+        return '<i class="hv2-spark"></i>'
+    low, high = min(values), max(values)
+    points = "L".join(f"{1 + i * 54 / (len(values) - 1):.1f} {2 + (high - v) / ((high - low) or 1) * 20:.1f}"
+                      for i, v in enumerate(values))
+    return (f'<svg class="hv2-spark {"up" if values[-1] >= values[0] else "down"}" viewBox="0 0 56 24" aria-hidden="true">'
+            f'<path d="M{points}"/></svg>')
 
 
 def _hv2_head_html(d):
@@ -46559,7 +46618,7 @@ _HV2_EMPTY_STYLE = r"""<style>
 #app-page-content #hv2.hv2 .hv2-head-empty .hv2-sub2{white-space:normal!important}
 #app-page-content #hv2.hv2 a.hv2-empty-add{flex:none!important;display:inline-flex!important;align-items:center!important;min-height:36px!important;padding:0 14px!important;border-radius:99px!important;border:1px solid rgba(255,255,255,.32)!important;background:rgba(255,255,255,.16)!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font-size:13px!important;font-weight:800!important;text-decoration:none!important;white-space:nowrap!important}
 #app-page-content #hv2.hv2 a.hv2-empty-add:active{transform:scale(.97)!important}
-#hv2[data-home-empty] :is(.home-impact-section,[aria-label="首頁完整持股明細"],.hv2-journal-wrap,.hv2-fold[data-home-view=judgement],.home-quote-quality,.home-quote-refresh,.hv2-sync){display:none!important}
+#hv2[data-home-empty] :is(.home-impact-section,[aria-label="首頁完整持股明細"],[data-home-tile=journal],.hv2-journal-wrap,.hv2-fold[data-home-view=judgement],.home-quote-quality,.home-quote-refresh,.hv2-sync){display:none!important}
 #app-page-content:has(#hv2[data-home-empty]) :is(.home-analysis-disclosure,.today-target-section){display:none!important}
 </style>"""
 
@@ -46568,75 +46627,47 @@ def _render_home_v2(d):
     """首頁 v2（看盤軟體版型）：純函式，只吃已算好的字串／數值。"""
     if d.get("empty"):
         # 沒有持股也顯示跟大家一樣的首頁；只把「只跟持股有關、空的」區塊收起來。
-        d = dict(d, portfolio_html="—", relative_html="—")
+        d = dict(d, portfolio_html="—", relative_html="—", portfolio_pct=None, relative=None)
     return (_HV2_STYLE + (_HV2_EMPTY_STYLE if d.get("empty") else "") + _HOME_IMPACT_STYLE + _HOME_FEEDBACK_STYLE + f"""
 <div id="hv2" class="hv2"{' data-home-empty' if d.get("empty") else ''}>
   <section class="hv2-sec first" data-home-privacy-card aria-label="我的投資">
-    {_hv2_head_html(d)}
+    {_hv2_head_html(d)}{_hv2_today_strip(d)}
   </section>
   {_home_chips_placeholder("top")}
   {_morning_bubble_placeholder()}
 
   <section class="hv2-feature-section" aria-label="常用功能">
-    <div class="hv2-feature-heading"><b>捷徑</b><a href="/web/more" data-app-nav="1">更多 <span aria-hidden="true">›</span></a></div>
     <div class="hv2-feature-launcher">
-      <a class="stocks" href="/web/stocks" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4M8.5 12.5l1.8-2 1.7 1.5 2-2.5"/></svg></i><span><b>個股概況</b></span><em aria-hidden="true">›</em></a>
-      <a class="hot" href="/web/hot-rank" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.2-3.9 2.4-5 .2 1.8 1 2.9 2.1 3.3C11 9 11.3 5.6 12 3z"/></svg></i><span><b>熱門排行</b></span><em aria-hidden="true">›</em></a>
-      <a class="market" href="/web/compare" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20"/></svg></i><span><b>個股比較</b></span><em aria-hidden="true">›</em></a>
-      <a class="holdings industry" href="/web/industry-map" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"/></svg></i><span><b>產業地圖</b></span><em aria-hidden="true">›</em></a>
-      <a class="screen watch" href="/web/watchlist" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></i><span><b>名單儀表板</b></span><em aria-hidden="true">›</em></a>
-      <a class="rank" href="/web/leaderboard" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4"/><path d="M2 21h20"/></svg></i><span><b>排行榜</b></span><em aria-hidden="true">›</em></a>
+      <a class="stocks" href="/web/stocks" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4M8.5 12.5l1.8-2 1.7 1.5 2-2.5"/></svg></i><span aria-label="個股概況"><b>個股</b></span><em aria-hidden="true">›</em></a>
+      <a class="hot" href="/web/hot-rank" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.2-3.9 2.4-5 .2 1.8 1 2.9 2.1 3.3C11 9 11.3 5.6 12 3z"/></svg></i><span aria-label="熱門排行"><b>熱門</b></span><em aria-hidden="true">›</em></a>
+      <a class="market" href="/web/compare" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20"/></svg></i><span aria-label="個股比較"><b>比較</b></span><em aria-hidden="true">›</em></a>
+      <a class="holdings industry" href="/web/industry-map" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"/></svg></i><span aria-label="產業地圖"><b>產業</b></span><em aria-hidden="true">›</em></a>
+      <a class="screen watch" href="/web/watchlist" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></i><span aria-label="名單儀表板"><b>名單</b></span><em aria-hidden="true">›</em></a>
+      <a class="rank" href="/web/leaderboard" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4"/><path d="M2 21h20"/></svg></i><span aria-label="排行榜"><b>排行</b></span><em aria-hidden="true">›</em></a>
     </div>
   </section>
-  <style>
-  #hv2 .hv2-feature-section{{margin:0 0 12px;padding:2px 0 12px;border-bottom:1px solid #E8EDF1}}
-  #hv2 .hv2-feature-heading{{display:flex;align-items:center;justify-content:space-between;margin:0 0 9px;color:#203A4E}}
-  #hv2 .hv2-feature-heading>b{{font-size:14px;font-weight:900;letter-spacing:.02em}}
-  #hv2 .hv2-feature-heading>a{{color:#718494;text-decoration:none;font-size:10px;font-weight:800}}
-  #hv2 .hv2-feature-launcher{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}}
-  #hv2 .hv2-feature-launcher>a{{display:flex;align-items:center;gap:10px;min-width:0;min-height:64px;padding:10px 11px;border:1px solid #E6ECF0;border-radius:15px;background:#fff;color:#223B50;text-decoration:none;text-align:left;box-shadow:0 2px 7px rgba(26,55,75,.035);transition:transform .15s,border-color .15s}}
-  #hv2 .hv2-feature-launcher>a:active{{transform:scale(.98);border-color:#B9CCD8}}
-  #hv2 .hv2-feature-launcher i{{display:grid;flex:none;place-items:center;width:39px;height:39px;border-radius:12px;background:#EAF2F7;color:#2B648A}}
-  #hv2 .hv2-feature-launcher svg{{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}}
-  #hv2 .hv2-feature-launcher .market i{{background:#E9F3F8;color:#2B6D91}}#hv2 .hv2-feature-launcher .holdings i{{background:#EBF5F0;color:#328265}}#hv2 .hv2-feature-launcher .screen i{{background:#F1EDFA;color:#7858A5}}#hv2 .hv2-feature-launcher .rank i{{background:#FBF2E7;color:#B37B2D}}#hv2 .hv2-feature-launcher .hot i{{background:#FCEDEC;color:#C2453A}}
-  #hv2 .hv2-feature-launcher span{{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}}
-  #hv2 .hv2-feature-launcher b{{font-size:12px;line-height:1.25;font-weight:900}}
-  #hv2 .hv2-feature-launcher small{{overflow:hidden;color:#748697;font-size:9px;text-overflow:ellipsis;white-space:nowrap}}
-  #hv2 .hv2-feature-launcher em{{flex:none;color:#94A3AE;font-size:21px;font-style:normal;font-weight:500}}
-  @media(min-width:700px){{#hv2 .hv2-feature-launcher{{grid-template-columns:repeat(4,minmax(0,1fr))}}}}
-  @media(max-width:360px){{#hv2 .hv2-feature-launcher{{gap:6px}}#hv2 .hv2-feature-launcher>a{{gap:7px;padding:9px 8px}}#hv2 .hv2-feature-launcher i{{width:34px;height:34px}}}}
-  </style>
 
-  <section class="hv2-sec" aria-label="大盤與我的組合">
-    <div class="hv2-cmp">
-      <div><span class="hv2-k">加權指數</span><b data-home-market-pct>{d["market_html"]}</b></div>
-      <div><span class="hv2-k">{html.escape(d["portfolio_label"])}</span><b data-home-portfolio-pct>{d["portfolio_html"]}</b></div>
-      <div class="rel"><span class="hv2-k">相對大盤</span><b data-home-relative>{d["relative_html"]}</b></div>
-    </div>
-    <span class="hv2-src" data-home-market-freshness>{html.escape(d["market_status"])}</span>
-  </section>
-  {_market_pulse_placeholder()}
-  {_home_chips_placeholder("mid")}
-
-
-  <div class="hv2-sync" aria-live="polite"><b data-home-live-title>{html.escape(d["sync_title"])}</b>　<span data-home-live-note>{html.escape(d["sync_detail"])}</span></div>
-  {'<button type="button" class="home-quote-refresh" data-home-quote-refresh>更新行情</button>' if d["live_script"] else ''}
-
-  <p class="home-quote-quality" data-home-quote-quality aria-live="polite">{html.escape(d.get("quote_quality", "持股行情同步中"))}</p>
   <section class="hv2-sec home-impact-section" aria-label="今日持股對組合的影響">
-    <div class="hv2-st"><span class="hv2-h">今天誰在拉抬、誰在拖累？</span><span class="hv2-cnt">{html.escape(d["contribution_day_label"])}</span></div>
-    <div class="home-impact-highlights">{_hv2_impact_card(d.get("impact_positive"), "最大拉抬", "positive")}{_hv2_impact_card(d.get("impact_negative"), "最大拖累", "negative")}</div>
-    <div data-impact-split data-counts="{','.join(map(str,d.get('impact_counts',[])))}" hidden><div><b data-side="positive"></b><span>不含持平與缺資料</span><b data-side="negative"></b></div><i aria-hidden="true"><i></i></i></div>
-    <div class="hv2-impact-toggle" role="group" aria-label="貢獻圖表顯示方式"><button type="button" data-home-impact-mode="contribution" aria-pressed="true">對組合的影響</button><button type="button" data-home-impact-mode="stock" aria-pressed="false">個股自身漲跌</button></div>
+    <div class="hv2-st"><span class="hv2-h">今日組合貢獻</span><span class="hv2-cnt">{"" if d["contribution_day_label"] == "今日" else html.escape(d["contribution_day_label"]) + "・"}對總資產的影響 %</span></div>
     {d["stale_notice"]}{d.get("impact_basis_notice", "")}
-    <div class="home-impact-groups">{d["contribution_groups"]}</div>
+    <div class="hv2-impact">
+      <div data-impact-split data-counts="{','.join(map(str, d.get('impact_counts', [])))}" data-sums="{','.join(f'{v:.6f}' for v in d.get('impact_sums', []))}" hidden><i aria-hidden="true"><i></i></i></div>
+      <div class="home-impact-groups">{d["contribution_groups"]}</div>
+    </div>
   </section>
 
   {d["holdings_html"]}
 
-  <div class="hv2-journal-wrap" aria-label="近期操作日報">{d["journal_html"]}</div>
+  {_hv2_tiles(d)}
 
   <details class="hv2-fold" data-home-view="judgement"><summary class="hv2-sum">查看完整組合判讀 →</summary><div class="hv2-fold-body">{d["judgement_html"]}</div></details>
+
+  <section class="hv2-status" data-home-status>
+    <span class="hv2-src" data-home-market-freshness>{html.escape(d["market_status"])}</span>
+    <div class="hv2-sync" aria-live="polite"><b data-home-live-title>{html.escape(d["sync_title"])}</b>　<span data-home-live-note>{html.escape(d["sync_detail"])}</span></div>
+    {'<button type="button" class="home-quote-refresh" data-home-quote-refresh>更新行情</button>' if d["live_script"] else ''}
+    <p class="home-quote-quality" data-home-quote-quality aria-live="polite">{html.escape(d.get("quote_quality", "持股行情同步中"))}</p>
+  </section>
   {d["live_script"]}
 </div>
 """ + _HV2_JS)
@@ -46918,7 +46949,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         contribution_holding = dict(source_holding)
         contribution_holding.update({
             "code": exposure.get("code") or source_holding.get("code"),
-            "name": exposure.get("name") or source_holding.get("name"),
+            "name": source_holding.get("name") or exposure.get("name"),
             # 僅供本 renderer 的今日貢獻計算；原始 holdings 仍保留目前權重，
             # 供下方完整持股頁與所有其他既有功能使用。
             "weight": float(exposure.get("daily_weight") or 0),
@@ -47038,6 +47069,12 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     # 正向包含 0.00% 的中性持股，讓接近五檔時仍保持穩定版型；負向同理只取真正拖累。
     impact_counts = [sum(contribution_value(h, pct) > 0 for h, pct in valid_changes),
                      sum(contribution_value(h, pct) < 0 for h, pct in valid_changes)]
+    impact_sums = [sum(max(contribution_value(h, pct), 0) for h, pct in valid_changes),
+                   sum(min(contribution_value(h, pct), 0) for h, pct in valid_changes)]
+    # 今天賺賠金額＝對組合的貢獻 × 日初市值，和上面的百分點同一個口徑。
+    _day_base = float((raw_exposure[0].get("opening_total_value") if raw_exposure else 0) or 0)
+    _day_amounts = ({str(h.get("code")): contribution_value(h, pct) / 100 * _day_base
+                     for h, pct in valid_changes} if _day_base else {})
     positive_entries = sorted(
         ((h, pct, contribution_value(h, pct)) for h, pct in valid_changes if contribution_value(h, pct) > 0),
         key=lambda item: item[2], reverse=True)[:5]
@@ -47463,8 +47500,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     positive_rows_html = contribution_detail_rows(positive_entries, "up")
     negative_rows_html = contribution_detail_rows(negative_entries, "down")
     contribution_groups = (
-        _hv2_group_html("up", "推升組合", len(positive_entries), positive_rows_html)
-        + _hv2_group_html("down", "拖累組合", len(negative_entries), negative_rows_html))
+        _hv2_group_html("up", "拉抬", impact_counts[0], positive_rows_html, limit=4, total=impact_sums[0])
+        + _hv2_group_html("down", "拖累", impact_counts[1], negative_rows_html, limit=4, total=impact_sums[1]))
     contribution_html = contribution_groups
 
 
@@ -47508,8 +47545,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     el[field]=value;
     window.StockBotDashboardMotion?.quote(el,previous,el.textContent);
   }
-  function queueContributions(positive,negative,counts){
-    pendingContribution={positive:positive,negative:negative,counts:counts};
+  function queueContributions(positive,negative,counts,sums){
+    pendingContribution={positive:positive,negative:negative,counts:counts,sums:sums};
     if(contributionTimer)clearTimeout(contributionTimer);
     function settle(){
       var wait=200-(performance.now()-scrollAt);
@@ -47517,7 +47554,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
       if(disposed||!homeRoot.isConnected)return;
       var next=pendingContribution;
       var split=homeRoot.querySelector('[data-impact-split]');
-      if(split)split.dataset.counts=Array.isArray(next.counts)?next.counts.join(','):'';
+      if(split){split.dataset.counts=Array.isArray(next.counts)?next.counts.join(','):'';split.dataset.sums=Array.isArray(next.sums)?next.sums.join(','):'';}
       setHtml('[data-home-impact-lead="positive"]',leadHtml(next.positive[0],'幫你撐住組合','impact-up'));
       setHtml('[data-home-impact-lead="negative"]',leadHtml(next.negative[0],'主要拖累組合','impact-down'));
       patchContributionRows(homeRoot.querySelector('[data-home-contribution-rows="positive"]'),next.positive,'up');
@@ -47552,11 +47589,13 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     Array.prototype.slice.call(container.querySelectorAll('.hv2-empty')).forEach(function(el){el.remove();});
     if(!items||!items.length){var empty=document.createElement('div');empty.className='hv2-empty';empty.textContent='目前沒有可顯示的項目。';container.appendChild(empty);}
   }
-  function updateHoldingQuotes(quotes){
+  function updateHoldingQuotes(quotes,amounts){
     document.querySelectorAll('#hv2 .hv2-hold[data-code]').forEach(function(card){
       var q=quotes[card.dataset.code];if(!q||q.close==null||!Number.isFinite(Number(q.close))||Number(q.close)<=0)return;
       var price=card.querySelector('[data-home-holding-price]'),day=card.querySelector('[data-home-holding-day]');
       updateQuote(price,Number(q.close).toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2}));
+      var gain=card.querySelector('[data-home-holding-gain]'),amount=amounts[card.dataset.code];
+      if(gain&&amount!=null){var money=(amount>0?'+':'')+Number(amount).toLocaleString('en-US');gain.dataset.homeOriginal=money;gain.classList.toggle('up',amount>0);gain.classList.toggle('down',amount<0);if(window.__stockbotHomePrivacyMasked!==true)setText(gain,money);}
       if(day&&q.pct!=null){updateQuote(day,pct(q.pct),true);day.dataset.lim=window.sbLimit?window.sbLimit(q.close,q.pct,card.dataset.code):'';}
       var stamp=(q.source||'來源未提供')+' · 行情 '+(q.updated_at||'時間未提供')+' · 讀取 '+(q.fetched_at||'時間未提供');
       if(price)price.title=stamp;
@@ -47602,6 +47641,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         if(waitingNote)waitingNote.textContent='等待最新行情';
         return;
       }
+      var todayBox=homeRoot&&homeRoot.querySelector('[data-home-today]');
+      if(liveReady&&todayBox&&portfolio.base_value){todayBox.dataset.base=portfolio.base_value;todayBox.dataset.pct=portfolio.pct==null?'':portfolio.pct;}
       if(liveReady&&portfolio.pct!=null){
         if(homeRoot&&!data.view_retained)homeRoot.dataset.quoteViewAt=String(Math.max(Number(homeRoot.dataset.quoteViewAt||0),incomingAt));
         var nextPortfolio=Number(portfolio.pct), currentEl=document.querySelector('[data-home-portfolio-pct]');
@@ -47616,9 +47657,9 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         updateQuote(homeRoot.querySelector('[data-home-relative]'),portfolio.relative!=null?pct(portfolio.relative):(portfolio.pct==null?'資料不足':'—'),true);
         setHtml('[data-home-judgement-relative]',portfolio.relative!=null?pct(portfolio.relative):(portfolio.pct==null?'資料不足':'資料不足'));
       }
-      if(liveReady)updateHoldingQuotes(data.quotes||{});
+      if(liveReady)updateHoldingQuotes(data.quotes||{},portfolio.day_amounts||{});
       var positive=liveReady?(portfolio.positive||[]):null,negative=liveReady?(portfolio.negative||[]):null;
-      if(liveReady)queueContributions(positive,negative,portfolio.impact_counts);
+      if(liveReady)queueContributions(positive,negative,portfolio.impact_counts,portfolio.impact_sums);
       // 尚未取得今日報價的檔要說出來，不能讓它們無聲消失——
       // 使用者會以為自己看漏了，或以為那幾檔今天沒動。
       var staleEl=document.querySelector('.impact-stale');
@@ -47764,19 +47805,23 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         _hv2_quote_info = (str(_hv2_q.get("source") or "來源尚待確認") + " · 行情 " +
                            str(_hv2_q.get("updated_at") or _hv2_q.get("trade_at") or "時間未提供") +
                            " · 讀取 " + str(_hv2_q.get("fetched_at") or "時間未提供"))
+        _gain = _day_amounts.get(_row["code"])
+        _gain_text = f"{_gain:+,.0f}" if _gain is not None else "—"
+        _gain_tone = "" if not _gain else "up" if _gain > 0 else "down"
+        _total_text = f"總 {_pnl / _cost * 100:+.0f}%" if _pnl is not None and _cost else ""
         _home_holding_rows.append(
             f'<article class="hv2-hold" data-hv2-item data-code="{_code_attr}" data-shares="{_row["shares"]:.6f}" data-name="{_name_attr}" data-value="{_row["value"]:.2f}" data-weight="{_weight:.4f}" data-pnl="{_pnl_sort:.2f}">'
-            f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{html.escape(_row["code"])}</small><span class="hv2-hold-meta" aria-hidden="true"><span>{html.escape(_row["code"])}</span><i class="hv2-wbar"><i style="width:{_meta_bar:.1f}%"></i></i><span class="hv2-w">{_weight:.1f}%</span></span></span>'
-            f'<span class="hv2-c px" data-home-holding-price>{_price_text}</span><span class="hv2-c" data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</span><span class="hv2-c">{_weight:.1f}%</span></span><i class="hv2-bar"><i style="width:{_bar_width:.1f}%"></i></i></button>'
+            f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{html.escape(_row["code"])}・占 {_weight:.0f}%</small></span>{_hv2_spark(_hv2_q.get("closes"))}'
+            f'<span class="hv2-c px"><b data-home-holding-price>{_price_text}</b><small data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</small></span>'
+            f'<span class="hv2-c"><b class="{_gain_tone}" data-home-holding-gain data-home-sensitive data-home-original="{_gain_text}">{_gain_text}</b><small>{_total_text}</small></span></span></button>'
             f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>目前權重</small><b>{_weight:.1f}%</b></div></div>'
             f'<p class="hv2-sub" data-home-holding-source>{html.escape(_hv2_quote_info)}</p>'
             f'<div class="hv2-acts"><a class="hv2-act" href="/web/stock-analysis?code={html.escape(_row["code"], quote=True)}">分析這檔股票 →</a><button type="button" class="hv2-act" data-holding-action="target">檢視配置差距</button></div></div></article>')
     _home_holdings_preview_html = (
         '<section class="hv2-sec" aria-label="首頁完整持股明細">'
-        '<div class="hv2-st"><span class="hv2-h">我的持股</span><div class="hv2-seg" role="group" aria-label="持股排序"><button type="button" data-hv2-sort="weight" data-order="desc" class="is-active" aria-pressed="true">權重</button><button type="button" data-hv2-sort="pnl" aria-pressed="false">損益</button><button type="button" data-hv2-sort="name" aria-pressed="false">名稱</button></div></div>'
+        '<div class="hv2-st"><span class="hv2-h">我的持股</span><div class="hv2-seg" role="group" aria-label="持股排序"><button type="button" data-hv2-sort="weight" data-order="desc" class="is-active" aria-pressed="true">占比</button><button type="button" data-hv2-sort="pnl" aria-pressed="false">損益</button><button type="button" data-hv2-sort="name" aria-pressed="false">名稱</button></div></div>'
         + ('<div class="hv2-finder"><input type="search" data-hold-search autocomplete="off" aria-label="搜尋我的持股" placeholder="多檔搜尋，以空格分隔"><button type="button" data-hold-clear hidden aria-label="清除搜尋">清除</button><span data-hold-count role="status"></span></div>' if _home_holding_rows else '')
-        + '<div class="hv2-th"><span>名稱</span><span>現價</span><span>今日</span><span>占持股</span></div>'
-        '<div class="hv2-group" data-hv2-group data-hv2-holdings data-limit="5"><div data-hv2-list data-hv2-rows>'
+        + '<div class="hv2-group" data-hv2-group data-hv2-holdings data-limit="5"><div data-hv2-list data-hv2-rows>'
         + (''.join(_home_holding_rows) if _home_holding_rows else '<div class="hv2-empty">尚無持股資料。</div>')
         + '</div><button type="button" class="hv2-more" data-hv2-more hidden>查看其餘持股 ▾</button></div></section>')
     # 首頁不再重複顯示圓餅圖；目標配置由原本的配置功能負責。
@@ -48267,9 +48312,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         "quote_quality": quote_freshness({str(h.get("code")): (price_map or {}).get(str(h.get("code"))) for h in holdings}, now=taiwan_now())["text"],
         "sync_title": home_sync_title, "sync_detail": home_sync_detail,
         "contribution_day_label": _contribution_day_label, "stale_notice": stale_notice,
-        "impact_positive": ({"name": positive_lead[0]["name"], "pct": positive_lead[1], "contribution": positive_lead[2]} if positive_lead else None),
-        "impact_negative": ({"name": negative_lead[0]["name"], "pct": negative_lead[1], "contribution": negative_lead[2]} if negative_lead else None),
-        "impact_basis_notice": basis_notice, "impact_counts": impact_counts,
+        "impact_basis_notice": basis_notice, "impact_counts": impact_counts, "impact_sums": impact_sums,
+        "day_base": _day_base, "portfolio_pct": portfolio_pct, "relative": relative,
         "contribution_groups": contribution_html, "holdings_html": _home_holdings_preview_html,
         "journal_html": position_journal_html, "judgement_html": home_judgement_html,
         "live_script": home_intraday_script, "empty": bool(empty)})

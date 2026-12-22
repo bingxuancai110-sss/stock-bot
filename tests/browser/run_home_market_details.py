@@ -52,14 +52,14 @@ with sync_playwright() as p:
         page.set_viewport_size({'width': width, 'height': 844})
         check(f'homepage fits viewport {width}', page.evaluate('document.documentElement.scrollWidth<=innerWidth'))
         check(f'shortcuts fit on one row {width}', page.locator('.hv2-feature-launcher a').evaluate_all(
-            '(links)=>links.length===4 && links.every(a=>a.offsetTop===links[0].offsetTop && a.scrollWidth<=a.clientWidth && a.offsetHeight>=44)'))
+            '(links)=>links.length===6 && links.every(a=>a.offsetTop===links[0].offsetTop && a.scrollWidth<=a.clientWidth && a.offsetHeight>=44)'))
         check(f'privacy control clears profit {width}', page.locator('.hv2-head').evaluate("""head=>{
             const eye=head.querySelector('.hv2-eye').getBoundingClientRect();
             const pnl=head.querySelector('.hv2-head-r b').getBoundingClientRect();
             return eye.height>=44 && eye.width>=44 && (eye.right<=pnl.left || eye.bottom<=pnl.top);
         }"""))
     page.set_viewport_size({'width':390,'height':844})
-    for selector, attr in [('.hv2-eye','aria-pressed'), ('[data-home-impact-mode="stock"]','aria-pressed'),
+    for selector, attr in [('.hv2-eye','aria-pressed'), ('[data-home-tile="chips"]','aria-expanded'),
                            ('[data-hv2-sort="pnl"]','aria-pressed'), ('.hv2-hold-trigger','aria-expanded')]:
         control=page.locator(selector).first
         control.click()

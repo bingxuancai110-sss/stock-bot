@@ -201,3 +201,100 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .hv2-finder input::placeholder{color:var(--day-muted)!important;opacity:1!important}
   :root[data-ui-theme="night"] #hv2 :is(.hv2-more,.hv2-hold-name small,.hv2-sum){color:#b6d3eb!important;-webkit-text-fill-color:#b6d3eb!important}
 }
+
+/* 2026-12 濃縮版：主卡下緣放今天的結果，貢獻合成一張卡，持股只列一次。
+   todaytop 在 main.py 宣告於 sbstyle 之前，!important 才蓋得過共用風格層。 */
+@layer todaytop {
+  #hv2 .hv2-sec.first{padding:17px 18px 0!important}
+  #hv2 .hv2-strip{margin:14px -18px 0!important;padding:10px 6px 11px!important;background:#0000002e!important}
+  #hv2 .hv2-strip .hv2-cmp{display:grid!important;grid-template-columns:1.25fr 1fr 1fr 1fr!important;gap:0!important;padding:0!important;margin:0!important;border:0!important;background:none!important}
+  #hv2 .hv2-strip .hv2-cmp>div{min-width:0!important;padding:0 4px!important;border:0!important;text-align:center!important;background:none!important}
+  #hv2 .hv2-strip .hv2-cmp>div+div{border-left:1px solid #ffffff24!important}
+  #hv2 .hv2-strip .hv2-k{display:block!important;font-size:12px!important;color:#d0e4f4!important}
+  #hv2 .hv2-strip b,#hv2 .hv2-strip b .num{font-size:clamp(13px,4vw,17px)!important;line-height:1.4!important;font-weight:700!important;white-space:nowrap!important;letter-spacing:-.01em!important}
+  #hv2 .hv2-strip b{display:block!important;margin:0!important;color:#fff!important}
+  #hv2 .hv2-strip b,#hv2 .hv2-strip b *{-webkit-text-fill-color:currentColor!important}
+  #hv2 .hv2-strip .up,#hv2 .hv2-sec.first .hv2-head-r .up{color:#ffa69f!important}
+  #hv2 .hv2-strip .down,#hv2 .hv2-sec.first .hv2-head-r .down{color:#80f0ca!important}
+  #hv2 .hv2-strip :is(.flat,.num.flat){color:#d0e4f4!important}
+  #hv2 .hv2-strip [data-home-relative]{display:none!important}
+
+  #hv2 .hv2-feature-section{padding:12px 0 0!important;margin:0!important;border:0!important;background:none!important}
+  #hv2 .hv2-feature-launcher{grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:2px!important}
+  #hv2 .hv2-feature-launcher>a{flex-direction:column!important;min-height:62px!important;gap:5px!important;padding:4px 0!important;background:transparent!important;box-shadow:none!important}
+  #hv2 .hv2-feature-launcher i{display:grid!important;flex:0 0 34px!important;place-items:center!important;width:34px!important;height:34px!important;border-radius:12px!important}
+  #hv2 .hv2-feature-launcher svg{width:20px!important;height:20px!important;fill:none!important;stroke:currentColor!important;stroke-width:1.8!important;stroke-linecap:round!important;stroke-linejoin:round!important}
+  #hv2 .hv2-feature-launcher>a{border:0!important;align-items:center!important;justify-content:center!important}
+  #hv2 .hv2-feature-launcher>a b{font-size:12px!important}
+  #hv2 .hv2-feature-launcher .stocks i{background:#eaf2f7!important;color:#2b648a!important}
+  #hv2 .hv2-feature-launcher .hot i{background:#fcedec!important;color:#c2453a!important}
+  #hv2 .hv2-feature-launcher .market i{background:#e9f3f8!important;color:#2b6d91!important}
+  #hv2 .hv2-feature-launcher .holdings i{background:#ebf5f0!important;color:#328265!important}
+  #hv2 .hv2-feature-launcher .screen i{background:#f1edfa!important;color:#7858a5!important}
+  #hv2 .hv2-feature-launcher .rank i{background:#fbf2e7!important;color:#b37b2d!important}
+
+  #app-page-content #hv2 .home-impact-section,#hv2 .hv2-sec[aria-label="首頁完整持股明細"]{padding:0!important;margin:16px 0 0!important;border:0!important;background:none!important;box-shadow:none!important}
+  #hv2 .hv2-st{margin:0 2px 8px!important;padding:0!important;align-items:baseline!important}
+  #hv2 .hv2-h{font-size:17px!important}
+  #hv2 .hv2-impact{border:1px solid var(--day-edge)!important;border-radius:18px!important;background:var(--day-paper)!important;box-shadow:var(--day-shadow)!important;padding:0 14px!important}
+  #hv2 [data-impact-split]:not([hidden]){display:block!important;margin:14px 0 0!important}
+  #hv2 [data-impact-split]>i{height:6px!important;background:#0b8f5a!important}
+  #hv2 [data-impact-split]>i>i{background:#d0342c!important;box-shadow:2px 0 0 var(--day-paper)!important}
+  #app-page-content #hv2 .home-impact-groups{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:0!important;margin:0!important;align-items:stretch!important}
+  #hv2 .home-impact-groups>.hv2-group{padding:10px 12px 8px 0!important;margin:0!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+  #hv2 .home-impact-groups>.hv2-group+.hv2-group{padding:10px 0 8px 12px!important;border-left:1px solid var(--day-edge)!important}
+  /* 全漲或全跌：另一邊是空的，只留有內容的那邊、撐滿整張卡。 */
+  #app-page-content #hv2 .home-impact-groups:has(.hv2-empty){grid-template-columns:minmax(0,1fr)!important}
+  #hv2 .home-impact-groups:has(.hv2-empty)>.hv2-group.hv2-group{padding:10px 0 8px!important;border-left:0!important}
+  #hv2 .home-impact-groups .hv2-ghead{display:block!important;padding:0 0 4px!important;border:0!important}
+  #hv2 .home-impact-groups .hv2-pill{display:block!important;padding:0!important;background:none!important;border:0!important;font-size:13px!important;font-weight:650!important}
+  #hv2 .home-impact-groups .hv2-gsum{display:block!important;font-size:23px!important;line-height:1.25!important;font-weight:750!important;letter-spacing:-.02em!important}
+  #hv2 .home-impact-groups .hv2-row{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:4px 6px!important;padding:7px 0!important;border:0!important;align-items:baseline!important}
+  #hv2 .home-impact-groups .hv2-row[hidden]{display:none!important}
+  #hv2 .home-impact-groups .hv2-row-main{display:block!important;min-width:0!important}
+  #hv2 .home-impact-groups .hv2-row-main>b{display:block!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+  #hv2 .home-impact-groups .hv2-row-main small{display:none!important}
+  #hv2 .home-impact-groups .hv2-row strong{font-size:14px!important}
+  #hv2 .home-impact-groups .hv2-cbar{grid-column:1/-1!important;width:100%!important;height:3px!important;margin:0!important}
+  #hv2 .home-impact-groups .hv2-row[aria-expanded=true]{background:none!important;box-shadow:none!important;padding-left:0!important}
+  #hv2 .home-impact-groups .hv2-row-main::after{display:none!important}
+  #hv2 .home-impact-groups .hv2-chart-detail{padding:6px 8px!important}
+  #app-page-content #hv2 .home-impact-groups .impact-fact{margin:0!important;padding:2px 0!important;gap:4px!important;font-size:12px!important}
+  #app-page-content #hv2 .home-impact-groups .impact-fact:not(.impact-note){white-space:nowrap!important}
+  #hv2 .home-impact-groups .impact-fact b{font-size:12px!important}
+  #hv2 .home-impact-groups .hv2-more{margin:4px 0!important;font-size:12px!important}
+  #hv2 .home-impact-groups .hv2-empty{padding:8px 0!important;font-size:13px!important;text-align:left!important}
+
+  #hv2 .hv2-hold-line{display:grid!important;grid-template-columns:minmax(0,1fr) 46px 68px 66px!important;gap:6px!important;align-items:center!important}
+  #hv2 .hv2-hold-trigger{padding:10px 15px 10px 0!important}
+  #hv2 .hv2-hold-trigger::after{right:1px!important}
+  #hv2 .hv2-hold-name b{display:block!important;font-size:15px!important}
+  #hv2 .hv2-hold-line small{display:block!important;font-size:12px!important;font-weight:500!important;color:var(--day-muted)!important;white-space:nowrap!important}
+  #hv2 .hv2-hold-line .hv2-c{display:block!important;text-align:right!important}
+  #hv2 .hv2-hold-line .hv2-c>b{display:block!important;font-size:15px!important;font-weight:650!important;white-space:nowrap!important}
+  #hv2 .hv2-spark{display:block!important;width:46px!important;height:22px!important}
+  #hv2 .hv2-spark path{fill:none!important;stroke:#0b8f5a!important;stroke-width:1.8!important;stroke-linejoin:round!important;vector-effect:non-scaling-stroke!important}
+  #hv2 .hv2-spark.up path{stroke:#d0342c!important}
+
+  #hv2 .hv2-tiles{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(0,1fr))!important;grid-auto-flow:column!important;gap:8px!important;margin:16px 0 12px!important}
+  #hv2 .hv2-tiles button{min-width:0!important;min-height:62px!important;padding:10px 6px!important;margin:0!important;border:1px solid var(--day-edge)!important;border-radius:14px!important;background:var(--day-paper)!important;color:var(--day-ink)!important;-webkit-text-fill-color:currentColor!important;box-shadow:var(--day-shadow)!important;text-align:center!important}
+  #hv2 .hv2-tiles b{display:block!important;font-size:14px!important;font-weight:700!important}
+  #hv2 .hv2-tiles small{display:block!important;margin-top:3px!important;font-size:11px!important;font-weight:500!important;color:var(--day-muted)!important;white-space:nowrap!important}
+  #hv2 .hv2-tiles [aria-expanded=true]{border-color:#397dba!important;box-shadow:0 0 0 1px #397dba!important}
+  #hv2 .hv2-tiles :disabled{opacity:.6!important}
+  #hv2 [data-home-panel]{margin:0 0 14px!important;scroll-margin:80px!important}
+  #hv2 [data-home-panel]:has(.hc-wrap:not(:empty)) .hv2-panel-note{display:none!important}
+  #hv2 .hv2-panel-note{margin:0!important;padding:14px!important;border-radius:14px!important;background:var(--day-paper)!important;color:var(--day-muted)!important;font-size:13px!important;text-align:center!important}
+  #hv2 [data-home-panel][hidden]{display:none!important}
+  #hv2 .hv2-status{padding:0 2px!important;border:0!important;background:none!important;margin:0!important}
+  #hv2 .hv2-status .home-market-details>summary{background:none!important}
+  #hv2 .hv2-status .home-market-details{border:0!important;background:none!important;margin:0!important}
+  #hv2[data-home-empty] .hv2-status{display:none!important}
+
+  :root[data-ui-theme="night"] #hv2 :is(.hv2-gsum,.hv2-c b,.hv2-row strong,.hv2-pill).up{color:#ff8892!important}
+  :root[data-ui-theme="night"] #hv2 :is(.hv2-gsum,.hv2-c b,.hv2-row strong,.hv2-pill).down{color:#65dfbf!important}
+  :root[data-ui-theme="night"] #hv2 .hv2-hold-more a.hv2-act{background:#ffffff12!important}
+  :root[data-ui-theme="night"] #hv2 .hv2-feature-launcher>a i{background:#ffffff12!important;color:#a9cbe4!important}
+  :root[data-ui-theme="night"] #hv2 .hv2-spark path{stroke:#65dfbf!important}
+  :root[data-ui-theme="night"] #hv2 .hv2-spark.up path{stroke:#ff8892!important}
+}
