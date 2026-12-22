@@ -826,7 +826,7 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
     if ranked:
         leaders = [("表現最佳", ranked[0]), ("表現最弱", ranked[-1])] if len(ranked) > 1 else [("有行情成分", ranked[0])]
         ranks = '<div class="im-top-stocks">' + "".join(
-            f'<a href="/web/market?code={escape(code)}" data-app-nav="1"><small>{label}</small> '
+            f'<a href="/web/stock-analysis?code={escape(code)}" data-app-nav="1"><small>{label}</small> '
             f'<b>{escape(catalogue.stocks[code][0])} {escape(code)}</b> '
             f'<strong class="{tone(metrics[code]["return"])}">{pct(metrics[code]["return"])}</strong></a>'
             for label, code in leaders) + '</div>'
@@ -849,7 +849,7 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
         status_class = "im-member-included" if included else "im-member-reference"
         mark = f' id="im-source-{escape(code)}" class="im-source-member"' if code == focused else ""
         badge = '<small class="im-source-badge">來源股票</small>' if code == focused else ""
-        tr.append(f'<tr{mark}><td><a data-app-nav="1" href="/web/market?code={escape(code)}">'
+        tr.append(f'<tr{mark}><td><a data-app-nav="1" href="/web/stock-analysis?code={escape(code)}">'
                   f'<b>{escape(name)}</b><small>{escape(code)}</small></a>{badge}</td>'
                   f'<td><span class="im-member-status {status_class}">{status}</span>{source}</td>'
                   f'<td class="{tone(value)}">{pct(value)}</td></tr>')
@@ -996,7 +996,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     return (f'<link rel="stylesheet" href="/static/industry-map.css?v=44">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<script defer src="/static/industry-rank-motion.js?v=2"></script>'
-            '<script defer src="/static/industry-concepts.js?v=6"></script>'
+            '<script defer src="/static/industry-concepts.js?v=7"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
             f' · {len(catalogue.pending)} 檔待補題材。</p>'

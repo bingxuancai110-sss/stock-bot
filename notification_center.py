@@ -519,7 +519,7 @@ def event_stock_links(event):
         if not re.fullmatch(r"[0-9A-Z]{4,8}", code):
             continue
         label = f'{names[code]} {code}' if code in names else code
-        href = escape("/web/market?" + urlencode({"code": code}))
+        href = escape("/web/stock-analysis?" + urlencode({"code": code}))
         links.append(f'<a data-app-nav="1" href="{href}">{escape(label)} ›</a>')
     if not links:
         return ""
@@ -579,7 +579,7 @@ def radar_stock_items(event, at=""):
             extra += f'<small>另有 {escape("、".join(crosses))}（觀察標記）</small>'
         name = escape(str(row.get("name") or ""))
         heading = f'{name} <small>{escape(code)}</small>' if name else escape(code)
-        href = escape("/web/market?" + urlencode({"code": code}))
+        href = escape("/web/stock-analysis?" + urlencode({"code": code}))
         items.append(f'<li><a data-app-nav="1" href="{href}">{heading} ›</a>'
                      f'<b>{escape(signal or "當時未保存型態明細")}</b>{extra}</li>')
     return items

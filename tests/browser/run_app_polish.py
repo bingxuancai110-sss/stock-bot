@@ -18,14 +18,14 @@ with sync_playwright() as p:
         if u.path=='/web/api/us-rotation':r.fulfill(json=populated_payload(REPO));return
         if '/api/workbench/' in u.path:r.fulfill(json={'ok':True,'rows':[{'code':'2330','name':'隔離測試公司','price':100,'change_pct':1.2,'score':80,'source':'黑馬','detail':{}}],'sources':{'黑馬':{'available':True,'date':'2026-11-04'}},'meta':{'available':True,'market_open':False},'personal':{}});return
         if '/api/' in u.path or u.path=='/web/quote-lab/app-config':r.fulfill(json={'ok':True,'market_open':False,'updates':[],'events':[]});return
-        name={'/web/portfolio':'home','/web/positions':'positions','/web/market':'market' if q.get('code') else 'market-board','/web/workbench':'workbench','/web/leaderboard':'rank','/web/us-rotation':'us_rotation','/web/more':'more','/web/settings':'settings'}.get(u.path,'home')
+        name={'/web/portfolio':'home','/web/positions':'positions','/web/workbench':'workbench','/web/leaderboard':'rank','/web/us-rotation':'us_rotation','/web/more':'more','/web/settings':'settings'}.get(u.path,'home')
         r.fulfill(body=(ROOT/(name+'.html')).read_text(encoding='utf-8'),content_type='text/html')
     page.route('https://fixture.test/**',route)
     def check(name,ok):
         checks.append({'check':name,'passed':bool(ok)})
         if not ok:page.screenshot(path=str(ROOT/(engine+'-app-polish-failure.png')))
         assert ok,name
-    cases=[('home','/web/portfolio','#hv2'),('positions','/web/positions','.p2-holdings'),('market-board','/web/market','.market-quote-tile'),('market','/web/market?code=2330','#market-kline'),('workbench','/web/workbench','#wb-tabs button'),('rank','/web/leaderboard','#rankTabs'),('us','/web/us-rotation','.us-market-switch'),('more','/web/more','.more-item'),('settings','/web/settings','form')]
+    cases=[('home','/web/portfolio','#hv2'),('positions','/web/positions','.p2-holdings'),('workbench','/web/workbench','#wb-tabs button'),('rank','/web/leaderboard','#rankTabs'),('us','/web/us-rotation','.us-market-switch'),('more','/web/more','.more-item'),('settings','/web/settings','form')]
     for name,path,selector in cases:
         page.goto('https://fixture.test'+path);page.wait_for_selector(selector);page.wait_for_timeout(220)
         for width in (320,390,1280):
@@ -33,14 +33,6 @@ with sync_playwright() as p:
             check(f'{name} fits viewport {width}',page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
         page.set_viewport_size({'width':390,'height':844});page.evaluate('scrollTo(0,0)');page.wait_for_timeout(100)
         check(f'{name} retains all primary destinations',page.locator('.app-bottom-nav a').count()==7)
-        if name=='market-board':
-            check('quote board is a framed surface',page.locator('.market-chip-grid').evaluate('(e)=>getComputedStyle(e).borderRadius==="18px"'))
-            check('quote-board search and theme switch align without wasted header space',page.evaluate('()=>{const a=document.querySelector(".market-search").getBoundingClientRect(),b=document.querySelector("#market-theme-toggle").getBoundingClientRect();return Math.abs((a.top+a.bottom-b.top-b.bottom)/2)<2&&a.right<=b.left&&a.height>=44&&b.height>=44}'))
-        if name=='market':
-            check('chart controls meet touch height',page.locator('.market-ranges button,.market-draw-tools button').evaluate_all('(es)=>es.every(e=>e.getBoundingClientRect().height>=44)'))
-            page.locator('#market-theme-toggle').click();check('market dark surface stays dark',page.locator('.market-chart-card').evaluate('(e)=>{let c=getComputedStyle(e).backgroundColor.match(/[0-9]+/g).map(Number);return c.slice(0,3).every(v=>v<80)}'))
-            check('dark market period rail retains contrast',page.locator('.market-ranges').evaluate('(e)=>{let bg=getComputedStyle(e).backgroundColor.match(/[0-9]+/g).map(Number),text=getComputedStyle(e.querySelector("button:not(.active)")).color.match(/[0-9]+/g).map(Number);return bg.slice(0,3).every(v=>v<100)&&text.slice(0,3).every(v=>v>150)}'))
-            page.locator('#market-theme-toggle').click()
         if name=='workbench':
             check('screener separates selected source with an underline',page.locator('#wb-tabs button.on').evaluate('(e)=>parseFloat(getComputedStyle(e).borderBottomWidth)>=3'))
             check('screener selected area and sort use dark readable controls',page.locator('#wb-asset-tabs .on,#wb-mobile-sort .on').evaluate_all('(es)=>es.length>=2&&es.every(e=>{let s=getComputedStyle(e),b=s.backgroundColor.match(/[0-9]+/g).map(Number),c=s.webkitTextFillColor.match(/[0-9]+/g).map(Number);return b[0]<100&&c[0]>200})'))

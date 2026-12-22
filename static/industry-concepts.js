@@ -102,7 +102,7 @@
       hasMissing ||= !Number.isFinite(change);
       const link = document.createElement("a");
       link.className = "im-constituent-row";
-      link.href = "/web/market?" + new URLSearchParams({code});
+      link.href = "/web/stock-analysis?" + new URLSearchParams({code});
       link.dataset.appNav = "1";
       const stock = document.createElement("span");
       const title = document.createElement("strong");

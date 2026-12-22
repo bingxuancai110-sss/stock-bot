@@ -1053,7 +1053,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     def panel(key, content):
         panels.append(f'<div data-etf-panel="{key}"' + ("" if key == initial_tab else " hidden") + f'>{content}</div>')
 
-    quote_link = "/web/market?" + urlencode({"code": code})
+    quote_link = "/web/stock-analysis?" + urlencode({"code": code})
     current = holdings[-1] if holdings else None
     official_size = current.get("net_assets") if current and current["day"] == q.get("day") else None
     overview = '<div class="etf-metrics">' + "".join([
@@ -1068,7 +1068,7 @@ def render_detail(code, data, holdings, distributions, today, industry=None, *,
     overview += (f'<p class="etf-caption">行情 {e(q.get("day") or "待更新")} · 淨值揭露 '
                  f'{e(latest_nav.get("day") or "待更新")}'
                  f'{" · 投信投顧公會" if latest_nav.get("source") == SITCA_NAV else ""}</p>'
-                 f'<a data-app-nav="1" href="{e(quote_link)}">開啟即時行情與 K 線 ›</a>')
+                 f'<a data-app-nav="1" href="{e(quote_link)}">看個股概況與 K 線 ›</a>')
     if p.get("kind") != "債券":
         overview += detail_research_links(code, research or {})
     panel("overview", overview + leader_html)

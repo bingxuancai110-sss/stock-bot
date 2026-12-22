@@ -112,43 +112,6 @@ us_rotation=ns['render_page']('美股輪動',ns['_page_html'](),'us_rotation')
 root.joinpath('us_rotation.html').write_text(us_rotation,encoding='utf-8')
 root.joinpath('us_rotation-fragment.html').write_text(ns['_page_html'](), encoding='utf-8')
 
-# Exercise the actual K-line route renderer with isolated daily bars and an
-# empty drawing repository; browser writes are intercepted by the test runner.
-class FixtureMarketCursor:
- def execute(self,*args,**kwargs): pass
- def fetchall(self): return []
- def close(self): pass
-class FixtureMarketConnection:
- def cursor(self): return FixtureMarketCursor()
- def close(self): pass
-class FixtureMarketRequest:
- args={'code':'2330','period':'day','t':'fixture-token'}
- values={'q':''}
- cookies={}
-market_dates=[];d=date(2026,1,2)
-while len(market_dates)<120:
- if d.weekday()<5:market_dates.append(d)
- d+=timedelta(days=1)
-market_closes=[620+i*1.15+math.sin(i/5)*16 for i in range(len(market_dates))]
-market_ns=dict(ns,request=FixtureMarketRequest(),normalize_code=lambda value:str(value or ''),STOCK_NAME_MAP={'2330':'台積電'},
- get_positions=lambda uid:positions,merge_positions=lambda values:values,get_user_watchlist=lambda uid:['6488'],
- get_realtime_stocks_bulk=lambda *a,**kw:{},get_realtime_stock=lambda code,**kw:dict(name='台積電',pct=1.2,close_dates=market_dates,
-  opens=[x-.8 for x in market_closes],highs=[x+5 for x in market_closes],lows=[x-5 for x in market_closes],closes=market_closes,volumes=[25000+i*40 for i in range(len(market_dates))]),
- stock_display_name=lambda code,*args:'台積電' if str(code)=='2330' else '測試公司',short_company_name=lambda value:value,
- get_db_connection=lambda:FixtureMarketConnection(),release_db_connection=lambda conn:None,
- csrf_hidden_input=lambda:'<input type="hidden" name="csrf_token" value="fixture-only">',current_web_csrf_token=lambda:'fixture-only',
- quote=url_quote)
-market_fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='web_market')
-compile_node(market_fn,market_ns)
-market_page=market_ns['web_market']('fixture-user')
-root.joinpath('market.html').write_text(market_page,encoding='utf-8')
-# The quote-board landing page is a separate renderer branch from the K-line.
-market_ns['request'].args={'t':'fixture-token'}
-market_ns['get_realtime_stocks_bulk']=lambda codes,**kwargs:{code:dict(close=100+i,pct=1.2 if i%2 else -1.2) for i,code in enumerate(codes)}
-root.joinpath('market-board.html').write_text(market_ns['web_market']('fixture-user'),encoding='utf-8')
-market_ns['respond_page'] = lambda title, body, nav_active=None: body
-root.joinpath('market-fragment.html').write_text(market_ns['web_market']('fixture-user'), encoding='utf-8')
-
 import sys
 sys.path.insert(0, str(repo))
 from stock_compare import controls
@@ -162,7 +125,7 @@ preview_ns = dict(ns, get_positions=lambda _: positions,
 preview_fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'render_positions_fast_summary')
 compile_node(preview_fn, preview_ns)
 root.joinpath('positions-preview.html').write_text(preview_ns['render_positions_fast_summary']('fixture-user', preview=True), encoding='utf-8')
-for name in ['positions','rank','settings','loading','home','workbench','more','us_rotation','market']:
+for name in ['positions','rank','settings','loading','home','workbench','more','us_rotation']:
  scripts=re.findall(r'<script(?![^>]*src=)[^>]*>(.*?)</script>',root.joinpath(name+'.html').read_text(encoding='utf-8'),re.S)
  root.joinpath(name+'.js').write_text('\n'.join(scripts),encoding='utf-8')
-print('Actual shell, holdings, leaderboard, market K-line, and US rotation renderers; external data and writes are fixture-only.')
+print('Actual shell, holdings, leaderboard, and US rotation renderers; external data and writes are fixture-only.')
