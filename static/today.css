@@ -285,7 +285,6 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .duel-win{fill:#ff8a80!important;opacity:.72!important}
   #hv2 .duel-lose{fill:#5fe0b5!important;opacity:.66!important}
   #hv2 .duel-me{fill:none!important;stroke:#fff!important;stroke-width:2.8!important;stroke-linecap:round!important}
-  #hv2 .duel-glow{fill:none!important;stroke:#fff!important;stroke-width:9!important;opacity:.13!important;stroke-linecap:round!important}
   #hv2 .duel-market{fill:none!important;stroke:#a9c1d4!important;stroke-width:1.7!important;stroke-dasharray:4 4!important}
   #hv2 .hv2-strip.hv2-head{display:grid!important;grid-template-columns:1.2fr 1.2fr 1fr!important;gap:0!important;margin-top:12px!important}
   #hv2 .hv2-strip.hv2-head>div{min-width:0!important;margin:0!important;padding:0 4px!important;text-align:center!important}
@@ -342,7 +341,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .hv2-journal-wrap .position-journal{margin:0 -14px!important;padding:0 0 4px!important;border-radius:0!important}
   #hv2 .hv2-journal-wrap .position-journal .position-journal{margin:0!important;padding:0!important}
   #hv2 .hv2-journal-wrap .home-journal-history-empty{padding:4px 14px 12px!important;font-size:13px!important;color:var(--day-muted)!important}
-  #hv2 .hv2-journal-wrap .position-journal-table-head{display:grid!important;grid-template-columns:minmax(0,1fr) 36px 78px 62px 50px!important;gap:5px!important;align-items:center!important;padding:9px 14px!important;border:0!important;background:var(--day-soft)!important;color:var(--day-muted)!important;font-size:11px!important;font-weight:600!important;line-height:1.35!important}
+  #hv2 .hv2-journal-wrap .position-journal-table-head{display:grid!important;grid-template-columns:minmax(0,1fr) 36px 70px 66px 52px!important;gap:5px!important;align-items:center!important;padding:9px 14px!important;border:0!important;background:var(--day-soft)!important;color:var(--day-muted)!important;font-size:11px!important;font-weight:600!important;line-height:1.35!important}
   #hv2 .hv2-journal-wrap .position-journal-table-head span{text-align:right!important}
   #hv2 .hv2-journal-wrap .position-journal-table-head span:first-child{text-align:left!important}
   #hv2 .hv2-journal-wrap .position-journal-table-head span:nth-child(2){text-align:center!important}
@@ -350,7 +349,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .hv2-journal-wrap .position-journal-category{display:flex!important;align-items:center!important;gap:7px!important;margin:0!important;padding:6px 14px!important;border:0!important}
   #hv2 .hv2-journal-wrap .position-journal-category b{font-size:12.5px!important;font-weight:700!important}
   #hv2 .hv2-journal-wrap .position-journal-category small{font-size:11.5px!important;opacity:.85!important}
-  #hv2 .hv2-journal-wrap .position-journal-row{display:grid!important;grid-template-columns:minmax(0,1fr) 36px 78px 62px 50px!important;gap:5px!important;align-items:center!important;padding:12px 14px!important;border:0!important;background:none!important}
+  #hv2 .hv2-journal-wrap .position-journal-row{display:grid!important;grid-template-columns:minmax(0,1fr) 36px 70px 66px 52px!important;gap:5px!important;align-items:center!important;padding:12px 14px!important;border:0!important;background:none!important}
   #hv2 .hv2-journal-wrap .position-journal-row+.position-journal-row{border-top:1px solid var(--day-edge)!important}
   #hv2 .hv2-journal-wrap .position-journal-name{grid-column:1!important;grid-row:1!important;padding:0!important;border:0!important}
   #hv2 .hv2-journal-wrap .position-journal-name b{font-size:14.5px!important;font-weight:700!important;line-height:1.35!important;color:var(--day-ink)!important}
@@ -414,9 +413,9 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   :root[data-ui-theme="night"] #hv2 .hv2-spark.up path{stroke:#ff8892!important}
 }
 
-/* 今日頁整頁排版：每塊同一種白卡，標題都在卡片裡；字重只用 500 和 600，圖示單色，紅綠只留給漲跌。 */
+/* 今日頁整頁排版：每塊同一種白卡，標題都在卡片裡；字體、字級和持股頁同一套：數字 Inter，名稱和主要數字 700，說明 500，圖示單色，紅綠只留給漲跌。 */
 @layer todaytop {
-  #app-page-content #hv2{--gap:12px;--pad:16px;--track:#edf1f5;--tile:#eef3f8;--icon:#24557f}
+  #app-page-content #hv2{font-family:var(--rd-num)!important;--gap:12px;--pad:16px;--track:#edf1f5;--tile:#eef3f8;--icon:#24557f}
   :root[data-ui-theme="night"] #app-page-content #hv2{--track:#ffffff17;--tile:#ffffff12;--icon:#a9cbe4}
   #app-page-content #hv2 :is(.hv2-impact,.home-impact-section,.hv2-feature-launcher,.hv2-watch,.hv2-sec[aria-label="首頁完整持股明細"]){border:0!important;border-radius:20px!important;background:var(--day-paper)!important;box-shadow:none!important}
 
@@ -426,19 +425,19 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #app-page-content #hv2 .first .duel-now .hv2-k{color:#b9cbdc!important;font-size:14px!important;font-weight:500!important}
   #app-page-content #hv2 .first .duel-now .hv2-eye{display:grid!important;justify-self:start!important;width:44px!important;height:44px!important;margin:-10px 0 -10px -4px!important;color:#8fa8be!important}
   #app-page-content #hv2 .first .duel-now .hv2-eye svg{width:18px!important;height:18px!important}
-  #app-page-content #hv2 .first .duel-money{grid-column:1 / -1!important;margin:4px 0 0 -2px!important;font-weight:650!important;line-height:1.1!important}
+  #app-page-content #hv2 .first .duel-money{grid-column:1 / -1!important;margin:4px 0 0 -2px!important;font-weight:700!important;line-height:1.1!important}
   #app-page-content #hv2 .duel-vs{display:flex!important;flex-direction:column!important;align-items:flex-end!important;justify-content:space-between!important}
-  #app-page-content #hv2 .duel-chip{padding:5px 12px!important;background:#ffffff1c!important;font-size:14px!important;font-weight:600!important}
-  #app-page-content #hv2 .duel-chip b{font-weight:600!important}
+  #app-page-content #hv2 .duel-chip{padding:5px 12px!important;background:#ffffff1c!important;font-size:14px!important;font-weight:700!important}
+  #app-page-content #hv2 .duel-chip b{font-weight:700!important}
   #app-page-content #hv2 .duel-vs .hv2-cmp{gap:2px!important;margin:8px 0 2px!important}
   #app-page-content #hv2 .duel-vs .hv2-cmp>div{color:#a9bdd0!important;font-size:13px!important;font-weight:500!important}
-  #app-page-content #hv2 .duel-vs .hv2-cmp b,#app-page-content #hv2 .duel-vs .hv2-cmp b *{font-size:13px!important;font-weight:600!important}
+  #app-page-content #hv2 .duel-vs .hv2-cmp b,#app-page-content #hv2 .duel-vs .hv2-cmp b *{font-size:13px!important;font-weight:700!important}
   #app-page-content #hv2 .duel-chart{max-width:560px!important;margin:18px auto 0!important;min-height:min(250px,calc((100vw - 72px) * .575 + 66px))!important}
   #app-page-content #hv2 .duel-chart p{align-items:baseline!important;margin:6px 0 14px!important;color:#a9bdd0!important;font-size:12.5px!important;font-weight:500!important}
-  #app-page-content #hv2 .duel-chart p b{font-size:12.5px!important;font-weight:600!important}
+  #app-page-content #hv2 .duel-chart p b{font-size:12.5px!important;font-weight:700!important}
   #app-page-content #hv2 .duel-chart p:last-child{margin:5px 0 0!important}
   #app-page-content #hv2 .duel-chart text{fill:#8fa8be!important;font-size:12px!important;font-weight:500!important}
-  #app-page-content #hv2 .duel-chart text.me{fill:#fff!important;font-weight:600!important}
+  #app-page-content #hv2 .duel-chart text.me{fill:#fff!important;font-weight:700!important}
   #app-page-content #hv2 .duel-chart circle{r:4px!important;stroke:#163c5e!important}
   #app-page-content #hv2 path.duel-win{fill:#ff8a80!important;opacity:.26!important}
   #app-page-content #hv2 path.duel-lose{fill:#5fe0b5!important;opacity:.24!important}
@@ -451,7 +450,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #app-page-content #hv2 .hv2-strip.hv2-head>div:first-child{padding-left:0!important}
   #app-page-content #hv2 .hv2-strip.hv2-head>div+div{border-left:1px solid #ffffff1f!important}
   #app-page-content #hv2 .hv2-strip.hv2-head .hv2-k{color:#a9bdd0!important;font-size:12px!important;font-weight:500!important}
-  #app-page-content #hv2 .first .hv2-strip.hv2-head b:not(.ui-number-source){margin-top:2px!important;font-size:clamp(14px,4.1vw,17px)!important;font-weight:600!important}
+  #app-page-content #hv2 .first .hv2-strip.hv2-head b:not(.ui-number-source){margin-top:2px!important;font-size:clamp(14px,4.1vw,17px)!important;font-weight:700!important}
 
   #app-page-content #hv2 .hv2-status{padding:2px 4px!important}
   #app-page-content #hv2 .hv2-status :is(.hv2-src,summary,b,span){font-weight:500!important}
@@ -466,15 +465,15 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
 
   #app-page-content #hv2 :is(.hv2-watch,.home-impact-section,.hv2-sec[aria-label="首頁完整持股明細"]){margin:var(--gap) 0 0!important;padding:var(--pad)!important}
   #app-page-content #hv2 .hv2-watch.hv2-watch.hv2-watch{padding-bottom:4px!important}
-  #app-page-content #hv2 .hv2-watch::before{content:"要注意"!important;display:block!important;margin-bottom:2px!important;color:var(--day-ink)!important;font-size:16px!important;font-weight:600!important;line-height:1.4!important}
+  #app-page-content #hv2 .hv2-watch::before{content:"要注意"!important;display:block!important;margin-bottom:2px!important;color:var(--day-ink)!important;font-size:16px!important;font-weight:700!important;line-height:1.4!important}
   #app-page-content #hv2 .hv2-watch a{background:none!important;min-height:46px!important;padding:0!important;gap:8px!important;font-size:14.5px!important}
   #app-page-content #hv2 .hv2-watch a i{display:none!important}
-  #app-page-content #hv2 .hv2-watch a b{font-weight:600!important}
+  #app-page-content #hv2 .hv2-watch a b{font-weight:700!important}
   #app-page-content #hv2 .hv2-watch a span{margin-left:auto!important;color:var(--day-muted)!important;font-size:13.5px!important;text-align:right!important}
   #app-page-content #hv2 .hv2-watch a::after{margin-left:0!important;color:#b3bdc7!important}
 
   #app-page-content #hv2 .hv2-st{margin:0 0 12px!important;align-items:center!important}
-  #app-page-content #hv2 .hv2-h{font-size:16px!important;font-weight:600!important;line-height:1.4!important}
+  #app-page-content #hv2 .hv2-h{font-size:16px!important;font-weight:700!important;line-height:1.4!important}
   #app-page-content #hv2 .hv2-st .hv2-cnt{font-size:12px!important;font-weight:500!important;color:var(--day-muted)!important}
   #app-page-content #hv2 .home-impact-section.home-impact-section.home-impact-section{padding-bottom:4px!important}
   #app-page-content #hv2 .home-impact-groups,  #app-page-content #hv2 .home-impact-groups>.hv2-group.hv2-group{padding-bottom:0!important;margin-bottom:0!important}
@@ -482,9 +481,9 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #app-page-content #hv2 .home-impact-section>.contribution-basis-notice.contribution-basis-notice{margin:0 0 12px!important;padding:0!important;border:0!important;background:none!important;color:var(--day-muted)!important;font-size:12px!important;font-weight:500!important;line-height:1.55!important}
   #app-page-content #hv2 [data-impact-split]:not([hidden]){margin:0 0 4px!important}
   #app-page-content #hv2 .home-impact-groups .hv2-pill{font-size:13px!important;font-weight:500!important}
-  #app-page-content #hv2 .home-impact-groups .hv2-gsum{font-size:24px!important;font-weight:600!important}
-  #app-page-content #hv2 .home-impact-groups .hv2-row-main>b{font-size:14.5px!important;font-weight:600!important}
-  #app-page-content #hv2 .home-impact-groups .hv2-row strong{font-weight:600!important}
+  #app-page-content #hv2 .home-impact-groups .hv2-gsum{font-size:24px!important;font-weight:700!important}
+  #app-page-content #hv2 .home-impact-groups .hv2-row-main>b{font-size:14.5px!important;font-weight:700!important}
+  #app-page-content #hv2 .home-impact-groups .hv2-row strong{font-weight:700!important}
   #app-page-content #hv2 .home-impact-groups .hv2-cbar{height:4px!important;border-radius:4px!important;background:var(--track)!important}
   #app-page-content #hv2 .home-impact-groups:has(.hv2-empty) .hv2-row{grid-template-columns:minmax(64px,28%) minmax(0,1fr) 52px!important;gap:12px!important;align-items:center!important;min-height:36px!important;padding:4px 0!important}
   #app-page-content #hv2 .home-impact-groups:has(.hv2-empty) .hv2-cbar{grid-column:2!important;grid-row:1!important;height:6px!important}
@@ -503,7 +502,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #app-page-content #hv2 .hv2-hold{border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
   #app-page-content #hv2 .hv2-hold+.hv2-hold{border-top:1px solid var(--day-edge)!important}
   #app-page-content #hv2 .hv2-hold-trigger{padding:12px 16px 12px 0!important;border:0!important;background:none!important;box-shadow:none!important}
-  #app-page-content #hv2 .hv2-hold-name b,#app-page-content #hv2 .hv2-hold-line .hv2-c>b{font-weight:600!important}
+  #app-page-content #hv2 .hv2-hold-name b,#app-page-content #hv2 .hv2-hold-line .hv2-c>b{font-weight:700!important}
   #app-page-content #hv2 .hv2-hold-line small [data-home-holding-price]{color:var(--day-muted)!important;font-weight:500!important}
   #app-page-content #hv2 .rail{height:5px!important;background:linear-gradient(90deg,#b9dfcf,var(--track) 50%,#f2c9c5)!important}
   #app-page-content #hv2 .rail i{top:-4px!important;width:13px!important;height:13px!important;background:var(--icon)!important;box-shadow:0 0 0 1px #0000000d!important}
@@ -511,13 +510,57 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   :root[data-ui-theme="night"] #app-page-content #hv2 .rail i{border-color:var(--day-paper)!important}
 
   #app-page-content #hv2 .hv2-journal-wrap{margin:var(--gap) 0 0!important}
-  #app-page-content #hv2 :is(.home-journal-disclosure,.hv2-fold){border:0!important;background:var(--day-paper)!important;box-shadow:none!important}
-  #app-page-content #hv2 .home-journal-disclosure{padding:0 var(--pad)!important;border-radius:20px 20px 0 0!important}
+  #app-page-content #hv2 .home-journal-disclosure{border:0!important;background:var(--day-paper)!important;box-shadow:none!important}
+  #app-page-content #hv2 .home-journal-disclosure{padding:0 var(--pad)!important;border-radius:20px!important;overflow:hidden!important}
   #app-page-content #hv2 .hv2-journal-wrap .position-journal{margin:0 calc(var(--pad) * -1)!important}
   #app-page-content #hv2 .hv2-journal-wrap .position-journal .position-journal{margin:0!important}
-  #app-page-content #hv2 .hv2-fold{position:relative!important;margin:0!important;padding:0 var(--pad)!important;border-radius:0 0 20px 20px!important}
-  #app-page-content #hv2 .hv2-fold::before{content:""!important;position:absolute!important;left:var(--pad)!important;right:var(--pad)!important;top:0!important;height:1px!important;background:var(--day-edge)!important}
-  #app-page-content #hv2 :is(.home-journal-disclosure,.hv2-fold)>summary{min-height:54px!important;padding:0 24px 0 0!important;border:0!important;background:none!important;box-shadow:none!important;font-size:15px!important;font-weight:600!important;color:var(--day-ink)!important}
-  #app-page-content #hv2 .home-journal-disclosure>summary b{font-weight:600!important}
+  #app-page-content #hv2 .home-journal-disclosure>summary{min-height:54px!important;padding:0 24px 0 0!important;border:0!important;background:none!important;box-shadow:none!important;font-size:15px!important;font-weight:700!important;color:var(--day-ink)!important}
+  #app-page-content #hv2 .home-journal-disclosure>summary b{font-weight:700!important}
   #app-page-content #hv2 .home-journal-disclosure>summary small{font-weight:500!important}
+
+  /* 字體：和持股頁對齊 */
+  #app-page-content #hv2 :is(b,strong,small,span,p,a,button,input,summary,em,div,h3,td,th,text){font-family:var(--rd-num)!important}
+  #app-page-content #hv2 .first .duel-money.duel-money{font-size:min(42px,calc((100vw - 170px) / var(--len) * 1.6))!important;letter-spacing:-.03em!important}
+  #app-page-content #hv2 :is(.hv2-h,.hv2-watch::before),#app-page-content #hv2 .home-journal-disclosure>summary b{font-size:16px!important;font-weight:800!important}
+  #app-page-content #hv2 .hv2-watch::before{font-weight:800!important}
+  #app-page-content #hv2 :is(.hv2-hold-name b,.home-impact-groups .hv2-row-main>b,.hv2-watch a b){color:var(--day-ink)!important;font-size:15.5px!important;font-weight:700!important;line-height:22px!important;letter-spacing:0!important}
+  #app-page-content #hv2 .hv2-hold-line .hv2-c>b{font-size:15.5px!important;line-height:22px!important;letter-spacing:-.01em!important}
+  #app-page-content #hv2 .hv2-hold-line :is(.hv2-hold-name,.hv2-c)>small{margin:3px 0 0!important;font-size:12px!important;font-weight:500!important;line-height:18px!important;letter-spacing:0!important}
+  #app-page-content #hv2 .hv2-hold-line small :is([data-home-holding-day],[data-home-holding-day] *){font-size:12px!important;font-weight:500!important}
+  #app-page-content #hv2 .hv2-hold-line :is(.hv2-hold-name,.hv2-c){align-self:center!important}
+  #app-page-content #hv2 .hv2-hold-line .hv2-rail{align-self:center!important;padding-top:4px!important}
+  #app-page-content #hv2 .home-impact-groups .hv2-row strong{font-size:14px!important;letter-spacing:-.01em!important}
+  #app-page-content #hv2 .home-impact-groups .hv2-gsum{font-size:25px!important;letter-spacing:-.02em!important}
+  #app-page-content #hv2 .hv2-watch a span{font-weight:600!important}
+  #app-page-content #hv2 .hv2-watch a span:is(.down,.warn){color:#0f9d63!important;-webkit-text-fill-color:currentColor!important}
+  #app-page-content #hv2 .hv2-watch a span.up{color:#e0383b!important;-webkit-text-fill-color:currentColor!important}
+  :root[data-ui-theme="night"] #app-page-content #hv2 .hv2-watch a span:is(.down,.warn){color:#65dfbf!important}
+  :root[data-ui-theme="night"] #app-page-content #hv2 .hv2-watch a span.up{color:#ff8892!important}
+  #app-page-content #hv2 .hv2-hold-line .hv2-hold-name{gap:0!important}
+  #app-page-content #hv2 .hv2-hold-trigger{padding-top:10px!important;padding-bottom:10px!important}
+  #app-page-content #hv2 .hv2-hold-line .hv2-rail{padding-top:7px!important}
+  #app-page-content #hv2 .home-impact-groups:not(:has(.hv2-empty)) .hv2-row{gap:5px 6px!important;padding:6px 0!important;align-items:center!important}
+  #app-page-content #hv2 .home-impact-groups:not(:has(.hv2-empty)) .hv2-row-main{display:contents!important}
+  #app-page-content #hv2 .home-impact-groups:not(:has(.hv2-empty)) .hv2-row strong{grid-area:1/2!important}
+  #app-page-content #hv2 .home-impact-groups:not(:has(.hv2-empty)) .hv2-cbar{grid-area:2/1/3/3!important;height:5px!important;margin:0!important}
+  #app-page-content #hv2 .home-impact-section .hv2-cbar>i[data-direction=up]{background:linear-gradient(90deg,#f0807b,#e0383b)!important}
+  #app-page-content #hv2 .home-impact-section .hv2-cbar>i[data-direction=down]{background:linear-gradient(90deg,#5cc79b,#0f9d63)!important}
+  #app-page-content #hv2 .hv2-journal-wrap .position-journal :is(.position-journal-table-head,.position-journal-day,.position-journal-category,.position-journal-row){padding-left:16px!important;padding-right:16px!important}
+  #app-page-content #hv2 .hv2-journal-wrap .position-journal-name b{font-size:15px!important}
+  #app-page-content #hv2 .hv2-journal-wrap .position-journal-cell:nth-of-type(n) b{font-size:12.5px!important}
+  #app-page-content #hv2 .hv2-journal-wrap .position-journal-table-head span{font-size:11.5px!important;font-weight:500!important}
+  #app-page-content #hv2 .hv2-journal-wrap :is(.position-journal-name,.position-journal-extra) small{font-weight:500!important}
+  #app-page-content #hv2 .hv2-hold-line.hv2-hold-line>:is(.hv2-hold-name,.hv2-c.hv2-c){align-self:center!important;margin:0!important;padding:0!important}
+  @media(max-width:350px){
+    #app-page-content #hv2 .duel-chart p{font-size:11.5px!important;letter-spacing:-.03em!important}
+    #app-page-content #hv2 .duel-chart p b{font-size:11.5px!important}
+    #app-page-content #hv2 .hv2-hold-line .hv2-rail{gap:6px 0!important}
+    #app-page-content #hv2 .hv2-hold-line .hv2-rail small{font-size:9.5px!important;letter-spacing:-.05em!important}
+  }
+  #app-page-content #hv2 .hv2-hold-line.hv2-hold-line{row-gap:0!important}
+  #app-page-content #hv2 .hv2-hold-trigger.hv2-hold-trigger{padding-top:13px!important;padding-bottom:13px!important}
+  #app-page-content #hv2 .hv2-hold-more .hv2-facts small{font-size:12px!important;font-weight:500!important}
+  #app-page-content #hv2 .hv2-hold-more .hv2-facts b{font-size:15.5px!important;font-weight:700!important}
+  #app-page-content #hv2 .hv2-hold-more .hv2-sub{margin:8px 0 0!important;font-size:11.5px!important;font-weight:400!important;line-height:1.5!important}
+  #app-page-content #hv2 .hv2-hold-more a.hv2-act{display:flex!important;align-items:center!important;justify-content:center!important;min-height:44px!important;padding:0 16px!important;border:0!important;border-radius:12px!important;background:#1f5a85!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font-size:14px!important;font-weight:700!important}
 }

@@ -407,7 +407,7 @@
     return null;
   }
   function clearOldAggregates(){
-    document.querySelectorAll('[data-fugle-total],[data-home-portfolio-pct],[data-home-relative],[data-home-judgement-relative]').forEach(el=>{if(el.hasAttribute('data-home-sensitive')){el.dataset.homeOriginal='更新中';if(!el.closest('.is-privacy-hidden'))el.textContent='更新中';}else el.textContent='更新中';el.classList.remove('up','down');});
+    document.querySelectorAll('[data-fugle-total],[data-home-portfolio-pct],[data-home-relative]').forEach(el=>{if(el.hasAttribute('data-home-sensitive')){el.dataset.homeOriginal='更新中';if(!el.closest('.is-privacy-hidden'))el.textContent='更新中';}else el.textContent='更新中';el.classList.remove('up','down');});
     const hero=document.querySelector('[data-home-privacy-card] .hv2-px[data-home-sensitive]');
     if(hero){hero.dataset.homeOriginal='更新中';if(!hero.closest('.is-privacy-hidden'))hero.textContent='更新中';}
     const gain=document.querySelector('#hv2 .hv2-head-r>b');if(gain){gain.textContent='更新中';gain.classList.remove('up','down');}
