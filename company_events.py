@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import hashlib
-import html
 import re
 import time
 from datetime import date, datetime, timedelta
@@ -250,7 +249,8 @@ def _md(day):
     return f"{int(day[5:7])}/{int(day[8:10])}"
 
 
-def render_card(code, company_material, conferences, insiders, today: date):
+def pick(code, company_material, conferences, insiders, today: date):
+    """這檔值得列的事件：[(分類, 事件)]，法說會、庫藏股、董監轉讓、近 60 天重訊。"""
     upcoming = sorted((e for e in conferences if e["code"] == code and e["day"] >= today.isoformat()),
                       key=lambda e: e["day"])
     past_conf = sorted((e for e in conferences if e["code"] == code and e["day"] < today.isoformat()),
@@ -259,41 +259,6 @@ def render_card(code, company_material, conferences, insiders, today: date):
     buyback = [e for e in material if e["kind"] == "buyback"]
     recent = [e for e in material if e["day"] >= (today - timedelta(days=60)).isoformat()][:8]
     insider = sorted((e for e in insiders if e["code"] == code), key=lambda e: e["day"], reverse=True)[:5]
-
-    def row(e, tag):
-        detail = f'<p>{html.escape(e["detail"])}</p>' if e.get("detail") else ""
-        return (f'<li class="ce-item"><span class="ce-tag ce-{e["kind"]}">{tag}</span>'
-                f'<div><b>{html.escape(e["title"])}</b><small>{_md(e["day"])}{(" " + html.escape(e["time"])) if e.get("time") and e["kind"] != "conference" else ""}</small>{detail}</div></li>')
-
-    blocks = []
-    if upcoming:
-        blocks.append("".join(row(e, "法說會") for e in upcoming[:2]))
-    elif past_conf:
-        blocks.append(row(past_conf[0], "上次法說"))
-    if buyback:
-        blocks.append(row(buyback[0], "庫藏股"))
-    blocks += [row(e, "董監轉讓") for e in insider]
-    blocks += [row(e, "重訊") for e in recent if e not in buyback[:1]]
-    if not blocks:
-        return '<p class="ce-empty">近 60 天沒有重大訊息、法說會、董監申報轉讓或庫藏股消息。</p>'
-    return (f'<ul class="ce-list">{"".join(blocks)}</ul>'
-            '<p class="ce-src">資料來源：公開資訊觀測站、證交所／櫃買中心公開資料。董監申報轉讓自上線日起每日累積。</p>')
-
-
-CE_CSS = """
-.ce-list,.sa-wrap .ce-list{margin:0;padding:0;list-style:none}
-.ce-item{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--st-sep,#ebebe3)}
-.ce-item:first-child{border-top:0;padding-top:2px}
-.ce-item b{display:block;font-size:13.5px;line-height:1.55;font-weight:800;color:var(--st-ink,#26382f)}
-.ce-item small{display:block;margin-top:2px;font-size:11px;font-weight:700;color:var(--st-ink-faint,#94a3ae)}
-.ce-item p{margin:4px 0 0;font-size:12px;line-height:1.55;color:var(--st-ink-soft,#5d6b60)}
-.ce-tag{display:inline-block;min-width:52px;padding:3px 7px;border-radius:7px;background:var(--st-soft,#eef3f0);text-align:center;font-size:11px;font-weight:900;color:var(--st-ink-soft,#5d6b60);white-space:nowrap}
-.ce-tag.ce-conference{background:#e8f1fb;color:#2b5d8a}.ce-tag.ce-buyback{background:#fdf0e3;color:#9a5b17}.ce-tag.ce-insider{background:#f3ecfb;color:#6b4c96}
-.ce-empty{margin:4px 0;color:var(--st-ink-faint,#778278);font-size:12.5px;line-height:1.6}
-.ce-src{margin:8px 0 0;color:var(--st-ink-faint,#94a3ae);font-size:10.5px}
-"""
-
-
-def placeholder(code):
-    return (f'<style>{CE_CSS}</style><div data-lazy-src="/web/api/company-events?code={html.escape(code)}">'
-            '<p class="ce-empty">讀取中…</p></div>')
+    out = [("法說會", e) for e in upcoming[:2]] or [("上次法說", e) for e in past_conf[:1]]
+    out += [("庫藏股", e) for e in buyback[:1]] + [("董監轉讓", e) for e in insider]
+    return out + [("重訊", e) for e in recent if e not in buyback[:1]]

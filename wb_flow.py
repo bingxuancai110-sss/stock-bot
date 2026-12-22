@@ -310,7 +310,7 @@ def build_chips(inst_rows, bars, margin=None, qfii=None, tdcc=None, issued=None)
     return {"day": rows[-1][0], "count": count, "people": people, "total": total, "buy": buy, "sell": sell, "share": share, "price": price,
             "before": bars[-2][1] if bars and len(bars) > 1 else None, "price_day": str(bars[-1][0])[:10] if bars else "",
             "issued": total * 1000 / issued * 100 if issued else None, "amount": total * price / 1e5 if price else None,
-            "cost": cost, "low": min(span) if span else None, "high": max(span) if span else None, "length": len(rows),
+            "bars": [r[4] for r in rows], "cost": cost, "low": min(span) if span else None, "high": max(span) if span else None, "length": len(rows),
             "retail": _retail(margin, days, total), "qfii": qfii or [], "tdcc": tdcc or [],
             "verdict": head + tail, "note": f"近 {count} 天（到 {_md(rows[-1][0])}）三大法人{_side(total)} {_lots(total)}"}
 
@@ -329,13 +329,19 @@ def _mini(values):
         for i, v in enumerate(values) if v) + "</svg>")
 
 
+def side_word(d):
+    """法人合計是買進、賣出，還是和成交量比起來幾乎抵銷。"""
+    if d["share"] is not None and abs(d["share"]) < 1:
+        return "拉鋸", "soft"
+    return "買進" if d["total"] > 0 else "賣出", _tone(d["total"])
+
+
 def render_chips(d):
     total = d["total"]
     word, tone = _power(d["share"])
     side = d["buy"] if total > 0 else d["sell"]
-    calm = d["share"] is not None and abs(d["share"]) < 1
     top = _head(d["verdict"], d["note"]) + _pillars([
-        ("法人合計", "拉鋸" if calm else "買進" if total > 0 else "賣出", "soft" if calm else _tone(total), _lots(total)),
+        ("法人合計", *side_word(d), _lots(total)),
         ("持續", f"{side} 天", "navy" if side >= 7 else "soft", f'{d["count"]} 天裡{"買超" if total > 0 else "賣超"}'),
         ("力道", word, tone, f'占成交量 {abs(d["share"]):.1f}%' if d["share"] is not None else "沒有資料")])
     rows = ""

@@ -1,20 +1,110 @@
-import stock_page as sp
+"""個股頁（六個問題點開展開）與個股清單（表格）。"""
+import datetime as dt
+from pathlib import Path
+import re
+import sys
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import stock_page as sp  # noqa: E402
+import wb_flow  # noqa: E402
+import wb_kline  # noqa: E402
+import wb_value  # noqa: E402
+
+LAST = dt.date(2026, 12, 21)
+DAYS = [LAST - dt.timedelta(days=79 - i) for i in range(80)]
+CLOSES = [100.0 + i for i in range(80)]
+REV = [("11509", 110000.0, 10.0, 8.0), ("11510", 120000.0, 20.0, 9.0), ("11511", 130000.0, 30.0, 10.0)]
+QUARTERS = [(114 + i // 4, i % 4 + 1, [1000.0, 300.0, 200.0, 100.0, 1.0 + i]) for i in range(7)]
+MARKET = {"1111": {"pe": 10.0, "pb": 2.0, "yield": 3.0}, **{f"20{i:02d}": {"pe": 20.0, "pb": 2.0, "yield": 3.0} for i in range(6)}}
+INST = [(day.isoformat(), 100, 0, 0, 100) for day in DAYS[-30:]]
 
 
-def test_head_and_factors():
-    h = sp.head("台積電", "2330", 2125.0, 1.67, "12/18 收盤", (2000, 18.4))
-    assert "台積電" in h and "持有" in h and "▲1.67%" in h
-    f = sp.factors(64, [("成長", 82, 100), ("估值", 30, 100)])
-    assert "sp-fr" in f and "64" in f
+def _value(rev=REV, quarters=QUARTERS):
+    return wb_value.build("1111", list(zip(DAYS, CLOSES)), MARKET, LAST, {c: "27" for c in MARKET}, "通信網路業", rev, quarters)
 
 
-def test_inst_chart_and_fund_cards():
-    rows = [(f"2026-12-{20 - i:02d}", 1000 * (-1) ** i, 200, -50, 1150) for i in range(20)]
-    html = sp.inst_chart(rows)
-    assert "<svg" in html and "外資 近 5 日" in html
-    assert "整理中" in sp.inst_chart([])
-    rev = [(f"2026{m:02d}", 2_000_000 + m * 50_000, 20.0 + m) for m in range(1, 13)]
-    quarters = [(115 - 2 + i // 4, i % 4 + 1, [1000, 500, 400, 350, 5.0 + i]) for i in range(8)]
-    out = sp.render_fund(rev, quarters)
-    assert "月營收" in out and "每股盈餘 EPS" in out and "三率" in out and "年增" in out
-    assert "整理中" in sp.render_fund([], [])
+def _chips(inst=INST):
+    return wb_flow.build_chips(inst, [(d, c, 1_000_000) for d, c in zip(DAYS, CLOSES)], [], [], [], 1e8)
+
+
+def _kline():
+    stock = {"close_dates": [d.isoformat() for d in DAYS], "opens": CLOSES, "highs": [c + 1 for c in CLOSES], "lows": [c - 1 for c in CLOSES],
+             "closes": CLOSES, "volumes": [1_000_000] * 80}
+    return wb_kline.build_payload(stock, [(r[0], r[4]) for r in INST], "blackhorse")
+
+
+def _questions(page):
+    return re.findall(r'data-q="(\w+)"', page)
+
+
+def test_all_six_questions_in_order_and_closed():
+    event = {"day": "2026-12-17", "title": "公告 取得設備", "detail": ""}
+    page = sp.render_answers("1111", _value(), _chips(), _kline(), [("重訊", event)])
+    assert _questions(page) == ["value", "revenue", "profit", "chips", "trend", "events"]
+    assert "<details open" not in page and "12/17 公告取得設備" in page
+    assert _value()["verdict"] in page
+    assert page.count("<div") == page.count("</div>") and page.count("<section") == page.count("</section>") == 1
+
+
+def test_questions_without_data_are_left_out():
+    # ETF 沒有估值、營收、獲利
+    page = sp.render_answers("0050", None, _chips(), _kline(), [])
+    assert _questions(page) == ["chips", "trend", "events"] and "近 60 天沒有公告" in page
+    assert _questions(sp.render_answers("1111", _value(rev=[], quarters=[]), None, None, None)) == ["value"]
+
+
+def test_late_announcements_are_not_reported_as_none():
+    page = sp.render_answers("1111", None, None, None, [], late=True)
+    assert "公告還在整理" in page and "沒有" not in page
+
+
+def test_event_text_and_news_links_are_safe():
+    event = {"day": "2026-12-17", "title": "<script>x</script>", "detail": "<b>"}
+    page = sp.render_answers("1111", None, None, None, [("重訊", event)])
+    assert "<script>" not in page and "&lt;b&gt;" in page
+    news = sp.render_news([("好新聞", "來源", "https://a.tw/1"), ("壞連結", "來源", "javascript:alert(1)")])
+    assert 'href="https://a.tw/1"' in news and "javascript:" not in news and "壞連結" in news
+    assert sp.render_news([]) == ""
+
+
+def test_head_shows_holding_only_when_owned():
+    owned = sp.head("台積電", "2330", "半導體業", 2125.0, 1.67, "12/18 收盤", (2000, 18.4))
+    assert "持有 2,000 股" in owned and "+18.4%" in owned and "▲1.67%" in owned and "半導體業 · 12/18 收盤" in owned
+    assert "持有" not in sp.head("台積電", "2330", "半導體業", 2125.0, -1.0, "")
+
+
+def test_score_parts_merge_five_factors_into_four():
+    factors = [{"name": n, "value": v} for n, v in
+               (("產業動能", 20), ("營收成長", 15), ("估值", 10), ("法人連續性", 8), ("籌碼／技術", 7))]
+    assert sp.score_parts(factors) == [("動能", 20), ("營收", 15), ("估值", 10), ("籌碼", 15)]
+    assert sp.score_parts([{"name": "溢價", "value": 9}]) == [("溢價", 9.0)]
+    assert sp.score_line(None, factors) == ""
+
+
+@pytest.mark.parametrize("totals,word", [([100] * 30, "買進"), ([-100] * 30, "賣出"), ([100, -99] * 15, "拉鋸")])
+def test_list_and_page_use_the_same_word_for_institutions(totals, word):
+    chips = _chips([(d.isoformat(), v, 0, 0, v) for d, v in zip(DAYS[-30:], totals)])
+    assert sp.price_marks(None, chips)["f"][0] == word
+    assert word in sp.render_answers("1111", None, chips, None, None)
+
+
+def test_list_rows_and_missing_marks():
+    revenue, profit = sp.trend_marks(REV, QUARTERS)
+    data = _value()
+    assert revenue == wb_value.TREND.get(data["revenue"]["state"], wb_value.NONE)
+    assert profit == wb_value.TREND.get(data["profit"]["state"], wb_value.NONE)
+    assert sp.trend_marks([], []) == (wb_value.NONE, wb_value.NONE)
+    row = sp.list_row("1111", "測試", 88.0, None, revenue, profit)
+    page = sp.render_list([("持股", "mine", [row], ""), ("自選", "watch", [], "還沒有自選股")], "<x>", "找不到")
+    assert "持股 1" in page and "自選 0" in page and "還沒有自選股" in page and "&lt;x&gt;" in page and "88.00" in page
+
+
+def test_main_wires_the_page_and_drops_the_old_endpoints():
+    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    for route in ("/web/api/stock-page", "/web/api/stock-news", "/web/api/stocks/marks"):
+        assert source.count(f'@app.get("{route}")') == 1
+    for gone in ("/web/api/stock-fund", "/web/api/stock-industry", "/web/api/company-events"):
+        assert gone not in source

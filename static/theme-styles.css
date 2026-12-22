@@ -235,6 +235,13 @@ html[data-ui-theme] body:not(.auth-entry-page) .app-header :is(a,button) {
   color:inherit !important; -webkit-text-fill-color:currentColor !important;
 }
 
+/* 個股頁與個股清單：整列可以點，但不是按鈕，底色跟著卡片，漲跌與判讀的顏色保留 */
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content :is(#sp-detail .sp-q > summary.ui-control,.sk-t a.sk-r.ui-control) { background-color:transparent !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content :is(#sp-detail,.sk-t) :is(.up,.t-up,.wbv-up) { color:var(--st-up) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content :is(#sp-detail,.sk-t) :is(.down,.t-down,.wbv-down) { color:var(--st-down) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content :is(#sp-detail,.sk-t) :is(.t-navy,.wbv-navy) { color:var(--st-accent) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content :is(#sp-detail,.sk-t) :is(.t-warn,.wbv-warn) { color:var(--st-warn,#E59A45) !important; }
+
 /* ───────────── 4. 各風格自己的個性 ───────────── */
 
 /* 財經報刊：米色紙張、襯線字、方角、黑色細線框 */
