@@ -129,20 +129,6 @@ def render_margin_zone(day, items, n_days):
             '</section>')
 
 
-def eps_yoy(quarters):
-    """quarters: [(年, 季, [營收, 毛利, 營益, 淨利, EPS])] 由舊到新；回傳最新一季 EPS 年增率 %。"""
-    if not quarters or len(quarters) < 5:
-        return None
-    y, s, latest = quarters[-1]
-    for py, ps, vals in quarters:
-        if py == y - 1 and ps == s:
-            now_eps, old_eps = latest[4], vals[4]
-            if now_eps is None or old_eps is None or old_eps <= 0:
-                return None
-            return (now_eps / old_eps - 1) * 100
-    return None
-
-
 # ───────────── 畫面 ─────────────
 
 def _md(day):
@@ -346,82 +332,3 @@ def placeholder(position, body=None):
 
 
 # ───────────── 「個股」入口頁 ─────────────
-
-def _badge(label, value, cls=""):
-    return f'<span class="sk-bd"><small>{html.escape(label)}</small><b class="{cls}">{value}</b></span>'
-
-
-def _signed(value, digits=0, unit=""):
-    if value is None:
-        return '—', ""
-    cls = "sk-up" if value > 0 else "sk-down" if value < 0 else ""
-    return f"{value:+,.{digits}f}{unit}", cls
-
-
-def stock_card(code, name, quote, eps, foreign5, big_diff):
-    price = ""
-    if quote and quote.get("close"):
-        chg = quote.get("change") or 0
-        prev = quote["close"] - chg
-        pct = chg / prev * 100 if prev else 0
-        cls = "sk-up" if chg > 0 else "sk-down" if chg < 0 else ""
-        arrow = "▲" if chg > 0 else "▼" if chg < 0 else ""
-        price = f'<span class="sk-px {cls}">{quote["close"]:,.2f} {arrow}{abs(pct):.1f}%</span>'
-    e, ec = _signed(eps, 0, "%")
-    f, fc = _signed(foreign5, 0, " 張")
-    b, bc = _signed(big_diff, 2)
-    return (f'<a class="sk-card" href="/web/stock-analysis?code={html.escape(code)}" data-app-nav="1">'
-            f'<span class="sk-h"><b>{html.escape(name)}<small>{html.escape(code)}</small></b>{price}</span>'
-            f'<span class="sk-bds">{_badge("EPS 年增", e, ec)}{_badge("外資 5 日", f, fc)}{_badge("大戶週變化", b, bc)}</span></a>')
-
-
-def render_stocks_page(groups, query="", message=""):
-    """groups: [(標題, id, [card_html...], 空白說明)]。"""
-    radios, tabs, panels = [], [], []
-    for i, (title, gid, cards, empty) in enumerate(groups):
-        radios.append(f'<input type="radio" name="sk-g" id="sk-{gid}"{" checked" if i == 0 else ""}>')
-        tabs.append(f'<label for="sk-{gid}" data-no-haptic>{html.escape(title)} {len(cards)}</label>')
-        panels.append(f'<div class="sk-panel sk-p-{gid}">{"".join(cards) or f"<p class=sk-empty>{html.escape(empty)}</p>"}</div>')
-    rules = "".join(f'.sk-wrap #sk-{gid}:checked~.sk-tabs label[for=sk-{gid}]{{background:var(--st-ink,#0e2235);color:#fff}}'
-                    f'.sk-wrap #sk-{gid}:checked~.sk-p-{gid}{{display:block}}' for _, gid, _, _ in groups)
-    msg = f'<p class="sk-msg">{html.escape(message)}</p>' if message else ""
-    return (f'<style>{SK_CSS}{rules}</style><div class="sk-wrap">'
-            '<form class="sk-search" method="get" action="/web/stocks" role="search">'
-            f'<input type="search" name="q" value="{html.escape(query, quote=True)}" placeholder="輸入代號或名稱，例如 2330 或 台積電" '
-            'autocomplete="off" enterkeyhint="search" aria-label="搜尋個股"><button type="submit">查詢</button></form>'
-            f'{msg}{"".join(radios)}<div class="sk-tabs">{"".join(tabs)}</div>{"".join(panels)}'
-            '<script>(function(){var f=document.currentScript.parentNode.querySelector(".sk-search");if(!f)return;'
-            'f.addEventListener("submit",function(e){if(!f.isConnected)return;var q=(f.q.value||"").trim();if(!q){e.preventDefault();return}'
-            'e.preventDefault();var b=f.querySelector("button");if(b)b.disabled=true;'
-            'fetch("/web/api/stock-resolve?q="+encodeURIComponent(q),{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(d){'
-            'if(b)b.disabled=false;if(d&&d.code){var a=document.createElement("a");a.href="/web/stock-analysis?code="+encodeURIComponent(d.code);'
-            'a.setAttribute("data-app-nav","1");a.hidden=true;f.appendChild(a);a.click();setTimeout(function(){a.remove()},50)}'
-            'else{var m=f.parentNode.querySelector(".sk-msg");if(!m){m=document.createElement("p");m.className="sk-msg";f.after(m)}'
-            'm.textContent="找不到「"+q+"」，請改用股票代號試試。"}}).catch(function(){if(b)b.disabled=false;f.submit()})},true)})();</script>'
-            '<p class="sk-foot">點一檔就進個股頁；上方「總覽／基本面／產業／籌碼／技術／動態」可以直接跳到想看的地方。'
-            'EPS 年增＝最新一季 EPS 比去年同季；大戶週變化＝千張大戶持股比例本週比上週（百分點）。</p></div>')
-
-
-SK_CSS = """
-.sk-wrap{max-width:720px;margin:0 auto}
-.sk-search{display:flex;gap:8px;margin:4px 0 12px}
-.sk-search input{flex:1;min-width:0;height:44px;padding:0 14px;border-radius:14px;border:1px solid var(--st-sep,#e3e9ef);background:var(--st-surface,#fff);font-size:15px;color:var(--st-ink,#1d2939)}
-#app-page-content .sk-search button{height:44px!important;padding:0 16px!important;border-radius:14px!important;border:0!important;background:var(--st-accent,#1c5a86)!important;color:#fff!important;font-weight:800!important;font-size:14px!important}
-.sk-msg{margin:-4px 0 10px;font-size:12.5px;color:var(--st-warn,#b4690e)}
-.sk-wrap>input{position:absolute!important;width:1px!important;height:1px!important;margin:0!important;padding:0!important;opacity:0;pointer-events:none;-webkit-appearance:none;appearance:none}
-.sk-tabs{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}
-.sk-tabs label{height:32px;line-height:32px;padding:0 13px;border-radius:999px;background:var(--st-surface,#fff);box-shadow:inset 0 0 0 1px var(--st-sep,#e3e9ef);font-size:13px;font-weight:700;color:var(--st-ink-soft,#4d6074);cursor:pointer}
-.sk-panel{display:none}
-#app-page-content a.sk-card{display:block!important;margin:0 0 10px;padding:12px 14px!important;border-radius:var(--st-radius,16px)!important;background:var(--st-surface,#fff)!important;box-shadow:var(--st-shadow,0 4px 16px rgba(20,40,60,.06));text-decoration:none!important;color:inherit!important}
-.sk-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.sk-h b{font-size:15px;font-weight:900;color:var(--st-ink,#1d2939)}
-.sk-h b small{font-size:12px;font-weight:500;color:var(--st-ink-faint,#94a3ae);margin-left:6px}
-.sk-px{font-size:14px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
-.sk-bds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
-.sk-bd{display:flex;flex-direction:column;padding:6px 8px;border-radius:10px;background:var(--st-soft,#f3f6f9)}
-.sk-bd small{font-size:10.5px;font-weight:600;color:var(--st-ink-faint,#8b9bab)}
-.sk-bd b{font-size:13.5px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--st-ink,#1d2939);white-space:nowrap}
-.sk-up{color:var(--st-up,#D93025)!important}.sk-down{color:var(--st-down,#0B8F55)!important}
-.sk-empty{padding:18px 4px;font-size:13px;color:var(--st-ink-faint,#94a3ae)}
-.sk-foot{margin:6px 2px 0;font-size:11px;line-height:1.6;color:var(--st-ink-faint,#94a3ae)}
-"""

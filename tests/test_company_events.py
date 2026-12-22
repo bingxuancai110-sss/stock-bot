@@ -57,12 +57,12 @@ def test_events_for_codes_filters_user_codes_and_notice_format():
     assert notice["title"] == "台積電 2330｜法說會" and notice["badge"] == "法說會"
 
 
-def test_card_lists_upcoming_conference_first():
+def test_pick_puts_upcoming_conference_before_recent_news():
     today = date(2026, 12, 19)
     conf = [{"id": "c", "kind": "conference", "code": "2330", "name": "台積電", "day": "2027-01-15",
              "time": "14:00", "title": "法說會 1/15 14:00", "detail": "台北"}]
-    mat = [{"id": "m", "kind": "material", "code": "2330", "name": "台積電", "day": "2026-12-17",
-            "time": "17:18", "title": "公告取得設備", "detail": ""}]
-    page = ce.render_card("2330", mat, conf, [], today)
-    assert page.index("法說會 1/15") < page.index("公告取得設備")
-    assert "近 60 天沒有" in ce.render_card("2330", [], [], [], today)
+    new = {"id": "m", "kind": "material", "code": "2330", "name": "台積電", "day": "2026-12-17",
+           "time": "17:18", "title": "公告取得設備", "detail": ""}
+    old = dict(new, id="o", day="2026-09-01")
+    assert [(tag, e["id"]) for tag, e in ce.pick("2330", [old, new], conf, [], today)] == [("法說會", "c"), ("重訊", "m")]
+    assert ce.pick("2330", [], [], [], today) == []

@@ -30102,10 +30102,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1219">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1222">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-20">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
-<script defer src="/static/onboarding-tour.js?v=tour-9"></script>
+<script defer src="/static/onboarding-tour.js?v=tour-10"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -36342,11 +36342,10 @@ _WB_KLINE_CACHE = {}
 @app.route("/web/api/workbench/kline")
 @web_login_required
 def web_workbench_kline(uid):
-    """工作台內頁的 K 線與判讀；點開單一檔才抓一年日線，不影響列表。"""
-    import wb_kline
+    """工作台內頁和個股頁的 K 線與判讀；點開單一檔才抓一年日線，不影響列表。"""
     code = str(request.args.get("code") or "").strip()
     mode = str(request.args.get("mode") or "")
-    if not re.fullmatch(r"\d{4}", code) or mode not in ("radar", "blackhorse", "turning", "chips"):
+    if not re.fullmatch(r"\d{4,6}[A-Z]?", code) or mode not in ("radar", "blackhorse", "turning", "chips"):
         return jsonify(ok=False, error="參數不正確"), 400, {"Cache-Control": "no-store"}
     key, now = (code, mode), time.time()
     with _WB_KLINE_LOCK:
@@ -36360,16 +36359,7 @@ def web_workbench_kline(uid):
     pool.shutdown(wait=False)
     inst = []
     try:
-        conn = get_db_connection()
-        try:
-            cur = conn.cursor()
-            cur.execute("""SELECT trade_date, total_net_lots FROM inst_history
-                           WHERE code=%s ORDER BY trade_date DESC LIMIT 130""", (code,))
-            inst = [(str(day), lots) for day, lots in reversed(cur.fetchall())]
-            conn.rollback()
-            cur.close()
-        finally:
-            release_db_connection(conn)
+        inst = [(row[0], row[4]) for row in _inst_history_rows(code, 130)]
     except Exception as exc:
         print(f"⚠️ 工作台 K 線法人資料失敗: {type(exc).__name__}", flush=True)
     try:
@@ -36377,19 +36367,41 @@ def web_workbench_kline(uid):
     except Exception as exc:
         print(f"⚠️ 工作台 K 線日線失敗: {type(exc).__name__}", flush=True)
         stock = None
+    payload = _wb_kline_payload(code, mode, stock, inst)
+    if not payload:
+        return jsonify(ok=False, error="這檔的日線暫時讀不到"), 200, {"Cache-Control": "no-store"}
+    return jsonify(ok=True, data=payload), 200, {"Cache-Control": "no-store"}
+
+
+def _inst_history_rows(code, limit):
+    """[(日期, 外資, 投信, 自營商, 合計)] 張，由舊到新。"""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""SELECT trade_date, foreign_net_lots, trust_net_lots, dealer_net_lots, total_net_lots
+                       FROM inst_history WHERE code=%s ORDER BY trade_date DESC LIMIT %s""", (code, limit))
+        rows = [(str(row[0]), *row[1:]) for row in reversed(cur.fetchall())]
+        conn.rollback()
+        cur.close()
+        return rows
+    finally:
+        release_db_connection(conn)
+
+
+def _wb_kline_payload(code, mode, stock, inst):
+    """算好 K 線與判讀並留快取；日線不足或算不出來回 None。"""
+    import wb_kline
     try:
         payload = wb_kline.build_payload(stock, inst, mode, _turning_item(code) if mode == "turning" else None)
     except Exception as exc:
         print(f"⚠️ 工作台 K 線計算失敗: {type(exc).__name__}: {exc}", flush=True)
-        payload = None
-    if not payload:
-        return jsonify(ok=False, error="這檔的日線暫時讀不到"), 200, {"Cache-Control": "no-store"}
-    if inst:  # 法人資料沒讀到時不要把「尚無法人資料」留在快取裡
+        return None
+    if payload and inst:  # 法人資料沒讀到時不要把「尚無法人資料」留在快取裡
         with _WB_KLINE_LOCK:
             if len(_WB_KLINE_CACHE) >= 40:
                 _WB_KLINE_CACHE.pop(next(iter(_WB_KLINE_CACHE)))
-            _WB_KLINE_CACHE[key] = (now, payload)
-    return jsonify(ok=True, data=payload), 200, {"Cache-Control": "no-store"}
+            _WB_KLINE_CACHE[(code, mode)] = (time.time(), payload)
+    return payload
 
 
 _WB_FLOW_CACHE = {}
@@ -36407,7 +36419,6 @@ def _turning_item(code):
 @web_login_required
 def web_workbench_flow(uid):
     """轉折、籌碼內頁的卡片：轉折看法人轉向確認了沒，籌碼看誰在買、買得多不多。"""
-    import market_pulse
     import wb_flow
     code, kind = str(request.args.get("code") or "").strip(), str(request.args.get("kind") or "")
     if not re.fullmatch(r"\d{4}", code) or kind not in ("turning", "chips"):
@@ -36425,23 +36436,10 @@ def web_workbench_flow(uid):
             print(f"⚠️ 法人內頁 {label} 讀取失敗 {code}: {type(exc).__name__}", flush=True)
             return default
 
-    def institutional():
-        conn = get_db_connection()
-        try:
-            cur = conn.cursor()
-            cur.execute("""SELECT trade_date, foreign_net_lots, trust_net_lots, dealer_net_lots, total_net_lots
-                           FROM inst_history WHERE code=%s ORDER BY trade_date DESC LIMIT 30""", (code,))
-            rows = list(reversed(cur.fetchall()))
-            conn.rollback()
-            cur.close()
-            return rows
-        finally:
-            release_db_connection(conn)
-
     industries = attempt("產業別", get_industry_map, {}) or {}
     body = {"ok": True, "industry": industry_name(industries[code]) if industries.get(code) else ""}
     if kind == "turning":
-        inst = attempt("法人", institutional, [])
+        inst = attempt("法人", lambda: _inst_history_rows(code, 30), [])
         data = attempt("計算", lambda: wb_flow.build_turning(_turning_item(code), inst), None)
         complete = bool(inst)
         if data:
@@ -36451,16 +36449,7 @@ def web_workbench_flow(uid):
         pool = ThreadPoolExecutor(max_workers=1)
         price = pool.submit(_fetch_recent_closes, [code], "3mo", True)
         pool.shutdown(wait=False)
-        store = attempt("籌碼資料", _chip_store, None)
-        inst = attempt("法人", institutional, [])
-        margin = attempt("融資券", lambda: store.series("margin", code), [])
-        qfii = attempt("外資持股", lambda: store.series("qfii", code), [])
-        tdcc = attempt("千張大戶", lambda: store.tdcc_series(code), [])
-        shares = attempt("發行股數", lambda: market_pulse._cached(
-            "shares", 86400, lambda: market_pulse.fetch_issued_shares(requests)), {}) or {}
-        bars = attempt("日線", lambda: price.result().get(code), []) or []
-        data = attempt("計算", lambda: wb_flow.build_chips(inst, bars, margin, qfii, tdcc, shares.get(code)), None)
-        complete = bool(bars and margin)
+        data, complete = _wb_chips_data(code, lambda: price.result().get(code))
         if data:
             body["top"], body["cards"] = wb_flow.render_chips(data)
             body.update(price=data["price"], price_day=data["price_day"],
@@ -36473,6 +36462,31 @@ def web_workbench_flow(uid):
                 _WB_FLOW_CACHE.pop(next(iter(_WB_FLOW_CACHE)))
             _WB_FLOW_CACHE[key] = (now, body)
     return jsonify(body), 200, {"Cache-Control": "no-store"}
+
+
+def _wb_chips_data(code, get_bars, inst=None):
+    """籌碼判讀 (資料, 是否齊全)；get_bars() 回 [(日期, 收盤, 成交股數)]，放最後才等它。"""
+    import market_pulse
+    import wb_flow
+
+    def attempt(label, work, default):
+        try:
+            return work()
+        except Exception as exc:
+            print(f"⚠️ 籌碼判讀 {label} 讀取失敗 {code}: {type(exc).__name__}", flush=True)
+            return default
+
+    store = attempt("籌碼資料", _chip_store, None)
+    if inst is None:
+        inst = attempt("法人", lambda: _inst_history_rows(code, 30), [])
+    margin = attempt("融資券", lambda: store.series("margin", code), [])
+    qfii = attempt("外資持股", lambda: store.series("qfii", code), [])
+    tdcc = attempt("千張大戶", lambda: store.tdcc_series(code), [])
+    shares = attempt("發行股數", lambda: market_pulse._cached(
+        "shares", 86400, lambda: market_pulse.fetch_issued_shares(requests)), {}) or {}
+    bars = attempt("日線", get_bars, []) or []
+    data = attempt("計算", lambda: wb_flow.build_chips(inst, bars, margin, qfii, tdcc, shares.get(code)), None)
+    return data, bool(bars and margin)
 
 
 _WB_VALUE_CACHE = {}
@@ -36495,51 +36509,63 @@ def web_workbench_value(uid):
     price = pool.submit(_fetch_recent_closes, [code], "1y")
     pool.shutdown(wait=False)
 
+    data, complete = _wb_value_data(code, lambda: price.result().get(code))
+    if not data:
+        return jsonify(ok=False, error="估值與營收資料暫時讀不到"), 200, {"Cache-Control": "no-store"}
+    html_parts = wb_value.render(data)
+    if complete:  # 有一項沒讀到就不留快取，下次再試
+        with _WB_KLINE_LOCK:
+            if len(_WB_VALUE_CACHE) >= 60:
+                _WB_VALUE_CACHE.pop(next(iter(_WB_VALUE_CACHE)))
+            _WB_VALUE_CACHE[code] = (now, html_parts)
+    return jsonify(ok=True, top=html_parts[0], cards=html_parts[1]), 200, {"Cache-Control": "no-store"}
+
+
+def _revenue_history_rows(codes):
+    """{代號: [(期別, 月營收千元, 年增%, 累計年增%)]}，近 12 個月，由舊到新。"""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""SELECT code, period, month_revenue, yoy_pct, cum_yoy_pct FROM revenue_history
+                       WHERE code = ANY(%s) ORDER BY code, period""", (list(codes),))
+        out = {}
+        for row in cur.fetchall():
+            out.setdefault(str(row[0]), []).append(tuple(row[1:]))
+        conn.rollback()
+        cur.close()
+        return {code: rows[-12:] for code, rows in out.items()}
+    finally:
+        release_db_connection(conn)
+
+
+def _wb_value_data(code, get_closes):
+    """價值判讀 (資料, 是否齊全)；get_closes() 回 [(日期, 收盤)]，放最後才等它。"""
+    import wb_value
+
     def attempt(label, work, default):
         try:
             return work()
         except Exception as exc:
-            print(f"⚠️ 黑馬價值卡 {label} 讀取失敗 {code}: {type(exc).__name__}", flush=True)
+            print(f"⚠️ 價值判讀 {label} 讀取失敗 {code}: {type(exc).__name__}", flush=True)
             return default
-
-    def revenue():
-        conn = get_db_connection()
-        try:
-            cur = conn.cursor()
-            cur.execute("""SELECT period, month_revenue, yoy_pct, cum_yoy_pct FROM revenue_history
-                           WHERE code=%s ORDER BY period DESC LIMIT 12""", (code,))
-            rows = list(reversed(cur.fetchall()))
-            conn.rollback()
-            cur.close()
-            return rows
-        finally:
-            release_db_connection(conn)
 
     def valuation():
         table = fetch_valuation() or {}
         day = (_load_shared_data_snapshot("valuation") or {}).get("data_date")
         return table, date.fromisoformat(str(day)[:10]) if day else None
 
-    rev_rows = attempt("月營收", revenue, [])
+    rev_rows = attempt("月營收", lambda: _revenue_history_rows([code]).get(code) or [], [])
     quarters = attempt("季報", lambda: _financial_store().quarters(code), [])
     table, valued_on = attempt("估值", valuation, ({}, None))
     industries = attempt("產業別", get_industry_map, {}) or {}
-    closes = attempt("收盤價", lambda: price.result().get(code), []) or []
+    closes = attempt("收盤價", get_closes, []) or []
     live = _cached_mis_quotes([code]).get(code)
     if closes and live:
         today = taiwan_today()
         closes = [pair for pair in closes if pair[0] != today] + [(today, float(live["close"]))]
     label = industry_name(industries[code]) if industries.get(code) else ""
     data = attempt("計算", lambda: wb_value.build(code, closes, table, valued_on, industries, label, rev_rows, quarters), None)
-    if not data:
-        return jsonify(ok=False, error="估值與營收資料暫時讀不到"), 200, {"Cache-Control": "no-store"}
-    html_parts = wb_value.render(data)
-    if closes and rev_rows and quarters and table:  # 有一項沒讀到就不留快取，下次再試
-        with _WB_KLINE_LOCK:
-            if len(_WB_VALUE_CACHE) >= 60:
-                _WB_VALUE_CACHE.pop(next(iter(_WB_VALUE_CACHE)))
-            _WB_VALUE_CACHE[code] = (now, html_parts)
-    return jsonify(ok=True, top=html_parts[0], cards=html_parts[1]), 200, {"Cache-Control": "no-store"}
+    return data, bool(closes and rev_rows and quarters and table)
 
 
 @app.route("/web/api/positions/history")
@@ -44114,136 +44140,163 @@ def web_market_drawings(uid):
         release_db_connection(conn)
 
 
-def _stock_industry_placeholder(code):
-    return (f'<div data-lazy-src="/web/api/stock-industry?code={html.escape(code)}">'
-            '<p class="spx-empty">讀取產業資料中…</p></div>')
+_STOCK_CODE = re.compile(r"\d{4,6}[A-Z]?")
+_STOCK_PAGE_CACHE = {}
 
 
-def _stock_inst_chart_html(code):
-    """籌碼卡「三大法人」：近 20 日外資／投信／自營商買賣超堆疊圖（inst_history，張）。"""
-    import stock_page
-    try:
-        conn = get_db_connection()
-        try:
-            cur = conn.cursor()
-            cur.execute("""SELECT trade_date, foreign_net_lots, trust_net_lots, dealer_net_lots, total_net_lots
-                           FROM inst_history WHERE code=%s ORDER BY trade_date DESC LIMIT 20""", (code,))
-            rows = cur.fetchall()
-            conn.rollback()
-            cur.close()
-        finally:
-            release_db_connection(conn)
-        return stock_page.inst_chart([(str(r[0]),) + tuple(r[1:]) for r in rows])
-    except Exception as exc:
-        print("⚠️ 個股三大法人圖失敗：%s" % type(exc).__name__, flush=True)
-        return '<p class="sp-empty">三大法人資料暫時讀不到，稍後再試。</p>'
-
-
-@app.get("/web/api/stock-fund")
-@web_login_required
-def web_stock_fund(uid):
-    """個股頁「基本面」：月營收、EPS、三率圖表。"""
-    import stock_page
-    code = normalize_code(request.args.get("code", ""))
-    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or ""):
-        return make_response('<p class="sp-empty">參數不正確。</p>', 400)
-    rev_rows, quarters = [], []
-    try:
-        conn = get_db_connection()
-        try:
-            cur = conn.cursor()
-            cur.execute("""SELECT period, month_revenue, yoy_pct FROM revenue_history
-                           WHERE code=%s ORDER BY period DESC LIMIT 12""", (code,))
-            rev_rows = list(reversed(cur.fetchall()))
-            conn.rollback()
-            cur.close()
-        finally:
-            release_db_connection(conn)
-    except Exception as exc:
-        print("⚠️ 個股月營收讀取失敗 %s：%s" % (code, type(exc).__name__), flush=True)
-    try:
-        quarters = _financial_store().quarters(code)
-    except Exception as exc:
-        print("⚠️ 個股季報讀取失敗 %s：%s" % (code, type(exc).__name__), flush=True)
-    response = make_response(stock_page.render_fund(rev_rows, quarters))
+def _html_fragment(body, status=200):
+    response = make_response(body, status)
     response.headers["Content-Type"] = "text/html; charset=utf-8"
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
 
-@app.get("/web/api/stock-industry")
+@app.get("/web/api/stock-page")
 @web_login_required
-def web_stock_industry(uid):
-    """個股頁「產業面」：所屬產業強弱排名與同業比較（產業地圖收盤快照）。"""
-    import stock_profile
+def web_stock_page_answers(uid):
+    """個股頁的六個問題：估值、營收、獲利、籌碼、走勢、消息；判讀和選股工作台內頁同一套。"""
+    import stock_page
     code = normalize_code(request.args.get("code", ""))
-    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or ""):
-        return make_response('<p class="spx-empty">參數不正確。</p>', 400)
+    if not _STOCK_CODE.fullmatch(code or ""):
+        return _html_fragment('<p class="sp-empty">參數不正確。</p>', 400)
+    now = time.time()
+    with _WB_KLINE_LOCK:
+        hit = _STOCK_PAGE_CACHE.get(code)
+    if hit and now - hit[0] < (60 if _is_taiwan_intraday_window() else 600):
+        return _html_fragment(hit[1])
+    # 公告第一次要連公開資訊觀測站，和其他資料同時等
+    pool = ThreadPoolExecutor(max_workers=1)
+    events_job = pool.submit(_stock_events, code)
+    pool.shutdown(wait=False)
+    stock = get_realtime_stock(code, rng="1y") or {}
+    bars = []
+    for day, close, volume in zip(stock.get("close_dates") or [], stock.get("closes") or [], stock.get("volumes") or []):
+        try:
+            if close:
+                bars.append((date.fromisoformat(str(day)[:10]), float(close), float(volume or 0)))
+        except ValueError:
+            continue
+    inst = []
     try:
-        catalogue, days, _inst, _updated, _confirmed = _industry_map_store.snapshot(expected=_industry_expected_close())
-        if not days:
-            _warm_industry_map_in_background()
-        view = stock_profile.industry_view(catalogue, days, code, fetch_valuation() or {})
-        body = stock_profile.render_industry(view, _industry_stock_tags(code))
+        inst = _inst_history_rows(code, 130)
     except Exception as exc:
-        print("⚠️ 個股產業面失敗 %s：%s" % (code, type(exc).__name__), flush=True)
-        body = '<p class="spx-empty">產業資料暫時讀不到，稍後再試。</p>'
-    response = make_response(body)
-    response.headers["Content-Type"] = "text/html; charset=utf-8"
-    response.headers["Cache-Control"] = "private, no-store"
-    return response
+        print("⚠️ 個股頁法人資料失敗 %s：%s" % (code, type(exc).__name__), flush=True)
+    value, complete = (None, True) if is_etf(code) else _wb_value_data(code, lambda: [bar[:2] for bar in bars])
+    chips, chips_complete = _wb_chips_data(code, lambda: bars, inst[-30:])
+    kline = _wb_kline_payload(code, "blackhorse", stock, [(row[0], row[4]) for row in inst])
+    late = False
+    try:
+        events = events_job.result(timeout=2.5)
+    except Exception as exc:  # 逾時就先用事件庫裡的，背景抓完會留在快取
+        print("⚠️ 個股頁公告失敗 %s：%s" % (code, type(exc).__name__), flush=True)
+        events, late = _stock_events(code, network=False), True
+    if not (value or chips or kline):
+        return _html_fragment('<section class="wbk-card sp-wait">這檔的資料暫時讀不到，稍後再試</section>')
+    body = stock_page.render_answers(code, value, chips, kline, events, late)
+    if complete and chips_complete and kline and not late:
+        with _WB_KLINE_LOCK:
+            if len(_STOCK_PAGE_CACHE) >= 40:
+                _STOCK_PAGE_CACHE.pop(next(iter(_STOCK_PAGE_CACHE)))
+            _STOCK_PAGE_CACHE[code] = (now, body)
+    return _html_fragment(body)
 
 
-# 個股頁頂端固定分頁：點了直接跳到那一區，?tab=fund/chips/tdcc/events 進來就停在那裡。
-_SA_TABS_HTML = """<nav class="sa-tabs" aria-label="個股分頁" data-sa-tabs>
-<button type="button" data-sa-go="sa-overview" aria-current="true" data-no-haptic>總覽</button><button type="button" data-sa-go="sa-fund" data-no-haptic>基本面</button><button type="button" data-sa-go="sa-chips" data-no-haptic>籌碼</button><button type="button" data-sa-go="sa-tech" data-no-haptic>技術</button><button type="button" data-sa-go="sa-events" data-no-haptic>動態</button></nav>
-<style>
-.sa-tabs{position:sticky;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:30;display:flex;gap:4px;margin:10px 0 0;padding:4px;border-radius:14px;background:var(--st-surface,rgba(255,255,255,.94));-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 4px 16px rgba(20,40,60,.10)}
-#app-page-content .sa-tabs button{flex:1;height:34px!important;min-height:0!important;padding:0!important;border:0!important;border-radius:10px!important;background:transparent!important;color:#4d6074!important;-webkit-text-fill-color:#4d6074;font-size:13.5px!important;font-weight:700!important;box-shadow:none!important}
-#app-page-content .sa-tabs button[aria-current=true]{background:#0e2235!important;color:#fff!important;-webkit-text-fill-color:#fff}
-#sa-overview,#sa-fund,#sa-industry,#sa-chips,#sa-tech,#sa-events{scroll-margin-top:var(--sa-stick,124px)}
-#app-page-content .sa-tabs button{font-size:12.5px!important}
-</style>
-<script>
-(function(){
-  var nav=document.currentScript&&document.currentScript.previousElementSibling&&document.currentScript.previousElementSibling.previousElementSibling;
-  if(!nav||!nav.matches('[data-sa-tabs]'))nav=document.querySelector('[data-sa-tabs]');
-  if(!nav||nav.dataset.ready)return;nav.dataset.ready='1';
-  var btns=[].slice.call(nav.querySelectorAll('[data-sa-go]'));
-  function mark(id){btns.forEach(function(b){b.setAttribute('aria-current',b.getAttribute('data-sa-go')===id?'true':'false')})}
-  var lock=0;
-  function go(id,smooth){var el=document.getElementById(id);if(!el)return;mark(id);lock=Date.now();
-    el.scrollIntoView({behavior:smooth?'smooth':'auto',block:'start'});try{localStorage.setItem('sb_sa_tab',id)}catch(e){}}
-  nav.addEventListener('click',function(e){if(!nav.isConnected)return;var b=e.target.closest('[data-sa-go]');if(b)go(b.getAttribute('data-sa-go'),true)});
-  if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){if(!nav.isConnected){io.disconnect();return}
-    if(Date.now()-lock<900)return;es.forEach(function(en){if(en.isIntersecting)mark(en.target.id)})},{rootMargin:'-70px 0px -60% 0px'});
-    btns.forEach(function(b){var el=document.getElementById(b.getAttribute('data-sa-go'));if(el)io.observe(el)})}
-  // 標題列是 sticky，高度會在捲動時縮放；分頁列貼在它下面。
-  var head=document.querySelector('header.app-header'),ticking=0;
-  function stick(){ticking=0;if(!nav.isConnected){window.removeEventListener('scroll',onScroll);return}
-    var h=head?Math.max(0,head.getBoundingClientRect().bottom):0;nav.style.top=(h+6)+'px';
-    document.documentElement.style.setProperty('--sa-stick',(h+56)+'px')}
-  function onScroll(){if(!ticking){ticking=1;requestAnimationFrame(stick)}}
-  window.addEventListener('scroll',onScroll,{passive:true});stick();
-  var tab=new URLSearchParams(location.search).get('tab');
-  var map={fund:'sa-fund',industry:'sa-industry',chips:'sa-chips',tdcc:'sa-chips',tech:'sa-tech',events:'sa-events'};
-  if(map[tab])setTimeout(function(){
-    if(tab==='tdcc'){var r=document.getElementById('ck-t3');if(r){r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}))}}
-    go(map[tab],false);
-    // 上面的季報、產業等區塊是晚一點才載入的，高度會變；使用者還沒動之前再對齊兩次。
-    var moved=false,stop=function(){moved=true};
-    ['touchstart','wheel','keydown'].forEach(function(t){window.addEventListener(t,stop,{once:true,passive:true})});
-    [900,2200].forEach(function(ms){setTimeout(function(){if(!moved&&nav.isConnected)go(map[tab],false)},ms)})},80);
-})();
-</script>"""
+def _stock_events(code, network=True):
+    """這檔近期的重大訊息、法說會、庫藏股、董監轉讓。"""
+    import company_events
+    today = taiwan_today()
+    material = []
+    if network:
+        material = _company_cached("material:" + code, 6 * 3600,
+                                   lambda: company_events.fetch_company_material(requests, code, today)) or []
+        if today.month == 1:
+            last_year = date(today.year - 1, 12, 31)
+            material = material + (_company_cached("material_prev:" + code, 24 * 3600,
+                                   lambda: company_events.fetch_company_material(requests, code, last_year)) or [])
+    store_events = list((_company_event_store().get("events") or {}).values())
+    known = {e["id"] for e in material}
+    material = material + [e for e in store_events if e.get("code") == code and e.get("kind") in ("material", "buyback")
+                           and e["id"] not in known]
+    conferences = _company_conferences(today) if network else [e for e in store_events if e.get("kind") == "conference"]
+    return company_events.pick(code, material, conferences, [e for e in store_events if e.get("kind") == "insider"], today)
+
+
+@app.get("/web/api/stock-news")
+@web_login_required
+def web_stock_news(uid):
+    """個股頁「最近有什麼事」裡的新聞；比較慢，所以分開載入。"""
+    import stock_page
+    code = normalize_code(request.args.get("code", ""))
+    if not _STOCK_CODE.fullmatch(code or ""):
+        return _html_fragment("", 400)
+    name = short_company_name(stock_display_name(code))
+    news = _company_cached("news:" + code, 900, lambda: fetch_stock_news(
+        name, max_items=5, within_hours=72, subject_name=name, known_names=_news_company_names([name]))) or []
+    return _html_fragment(stock_page.render_news([
+        (str(item.get("title") or "").strip(), str(item.get("source") or ""), _valid_news_uri(item.get("link")) or "")
+        for item in news if str(item.get("title") or "").strip()]))
+
+
+_STOCK_MARK_CACHE = {}
+
+
+@app.get("/web/api/stocks/marks")
+@web_login_required
+def web_stock_marks(uid):
+    """個股清單的「股價」「法人」兩格；要一年日線，所以清單先出來再補。"""
+    import stock_page
+    codes = [c for c in dict.fromkeys(x.strip() for x in request.args.get("codes", "").split(",")) if _STOCK_CODE.fullmatch(c)][:8]
+    now, out = time.time(), {}
+    with _WB_KLINE_LOCK:
+        for code in codes:
+            hit = _STOCK_MARK_CACHE.get(code)
+            if hit and now - hit[0] < (300 if _is_taiwan_intraday_window() else 1800):
+                out[code] = hit[1]
+    missing = [code for code in codes if code not in out]
+    if missing:
+        try:
+            closes = _fetch_recent_closes(missing, "1y", True)
+        except Exception as exc:
+            print("⚠️ 個股清單日線失敗：%s" % type(exc).__name__, flush=True)
+            closes = {}
+        for code in missing:
+            bars = closes.get(code) or []
+            value, _ = (None, True) if is_etf(code) else _wb_value_data(code, lambda: [bar[:2] for bar in bars])
+            chips, _ = _wb_chips_data(code, lambda: bars)
+            out[code] = stock_page.price_marks(value, chips)
+            if bars:
+                with _WB_KLINE_LOCK:
+                    if len(_STOCK_MARK_CACHE) >= 200:
+                        _STOCK_MARK_CACHE.pop(next(iter(_STOCK_MARK_CACHE)))
+                    _STOCK_MARK_CACHE[code] = (now, out[code])
+    return jsonify(ok=True, marks=out), 200, {"Cache-Control": "no-store"}
+
+
+def _stock_detail_css():
+    """工作台內頁的卡片樣式，換成個股頁的容器；兩頁共用一份。"""
+    css = WORKBENCH_V2_CSS[WORKBENCH_V2_CSS.index("#wb-detail .wbk{"):]
+    return css.replace("</style>", "").replace("#wb-detail", "#sp-detail")
+
+
+def _wbk_version():
+    """K 線程式的版本號，直接讀檔案裡那個，少一個地方要同步。"""
+    global _WBK_VERSION
+    if _WBK_VERSION is None:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "workbench-kline.js"), encoding="utf-8") as f:
+            _WBK_VERSION = int(re.search(r"const VERSION = (\d+);", f.read())[1])
+    return _WBK_VERSION
+
+
+_WBK_VERSION = None
 
 
 @app.route("/web/stock-analysis")
 @web_login_required
 def web_stock_analysis(uid):
-    """獨立個股分析頁，沿用 BOT 現有行情與評分資料。"""
+    """個股頁：股價、一句結論和評分先出來，六個問題隨後由 /web/api/stock-page 補上。"""
+    import stock_page
     code = normalize_code(request.args.get("code", ""))
-    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or ""):
+    if not _STOCK_CODE.fullmatch(code or ""):
         return respond_page("個股分析", '<section class="card">股票代號不正確。</section>', "portfolio")
 
     def num(v):
@@ -44253,76 +44306,42 @@ def web_stock_analysis(uid):
         except (TypeError, ValueError):
             return None
 
-    def fmt(v, digits=2, suffix=""):
-        x = num(v)
-        return f"{x:,.{digits}f}{suffix}" if x is not None else "資料不足"
-
-    def card(title, content, cid=""):
-        id_attr = f' id="{cid}"' if cid else ""
-        return f'<section class="sa-card"{id_attr}><h2>{title}</h2>{content}</section>'
-
-    import stock_profile as _sp
-    import stock_page as _spg
     try:
         stock = get_realtime_stock(code, rng="1y") or {}
         if not stock:
             return respond_page("個股分析", '<section class="card">目前無法取得有效行情，請稍後重試。</section>', "portfolio")
-        inst = dict(_t86_cache.get("data") or {})
         score = (compute_watchlist_scores([code]) or {}).get(code) or {}
-        name = short_company_name(stock_display_name(code, inst, stock.get("name")))
+        name = short_company_name(stock_display_name(code, dict(_t86_cache.get("data") or {}), stock.get("name")))
         price, pct = num(stock.get("close") or stock.get("price")), num(stock.get("pct"))
-        update_at = str(stock.get("updated_at") or stock.get("close_date") or stock.get("fetched_at") or "更新時間未提供")
-        source = str(stock.get("source") or "來源未提供")
-
-        score_rows=[]
-        for f in score.get("factors") or []:
-            score_rows.append((str(f.get("name") or ""), num(f.get("value")), num(f.get("max")) or 0))
-        score_html=_spg.factors(num(score.get("total")), score_rows)
 
         # 個人持倉：有持有才在版頭顯示一行
-        mine=None
+        mine = None
         try:
-            conn=get_db_connection()
+            conn = get_db_connection()
             try:
-                cur=conn.cursor()
-                cur.execute("SELECT COALESCE(SUM(shares),0), COALESCE(SUM(shares*cost),0) FROM positions WHERE user_id=%s AND code=%s",(str(uid),code))
-                row=cur.fetchone(); conn.rollback(); cur.close()
+                cur = conn.cursor()
+                cur.execute("SELECT COALESCE(SUM(shares),0), COALESCE(SUM(shares*cost),0) FROM positions WHERE user_id=%s AND code=%s", (str(uid), code))
+                row = cur.fetchone()
+                conn.rollback()
+                cur.close()
             finally:
                 release_db_connection(conn)
-            shares=num(row[0] if row else 0) or 0; cost_total=num(row[1] if row else 0) or 0
-            if shares>0 and cost_total>0 and price is not None:
-                mine=(shares,(price/(cost_total/shares)-1)*100)
+            shares, cost_total = num(row[0]) or 0, num(row[1]) or 0
+            if shares > 0 and cost_total > 0 and price is not None:
+                mine = (shares, (price / (cost_total / shares) - 1) * 100)
         except Exception as e:
             print(f"⚠️ 個股分析持倉查詢失敗 {code}: {e}")
 
-        try: news=fetch_stock_news(name,max_items=5,within_hours=72,subject_name=name,known_names=_news_company_names([name])) or []
-        except Exception as e:
-            print(f"⚠️ 個股分析新聞載入失敗 {code}: {e}"); news=[]
-        news_html=''
-        for item in news:
-            title=str(item.get("title") or "").strip()
-            if not title: continue
-            uri=_valid_news_uri(item.get("link"))
-            src=html.escape(str(item.get("source") or ""))
-            news_html+=(f'<a class="sp-nw" href="{html.escape(uri,quote=True)}" target="_blank" rel="noopener"><b>{html.escape(title)}</b><small>{src}</small></a>' if uri
-                        else f'<div class="sp-nw"><b>{html.escape(title)}</b><small>{src}</small></div>')
-
-        date_txt=str(stock.get("close_date") or stock.get("updated_at") or "")[:10]
-        date_txt=(date_txt[5:].replace("-","/")+" 收盤") if len(date_txt)==10 else ""
-        tech_html=_sp.render_tech(_sp.technicals(stock),_sp.kline_data(stock))
-        body=f"""
-        <style>{_spg.PAGE_CSS}{_sp.SPX_CSS}
-        .sp-nw{{display:block;padding:10px 0;text-decoration:none!important;color:var(--st-ink,#1d2939)!important}}.sp-nw+.sp-nw{{border-top:1px solid var(--st-sep,#e3e9ef)}}
-        .sp-nw b{{display:block;font-size:13.5px;font-weight:700;line-height:1.5}}.sp-nw small{{font-size:11px;color:var(--st-ink-faint,#94a3ae)}}</style>
-        <div class="sp-wrap">{_spg.head(name,code,price,pct,date_txt,mine)}
-        {_SA_TABS_HTML}
-        <section class="sp-sec" id="sa-overview"><h2>綜合評分</h2><div class="sp-card">{score_html}</div></section>
-        <section class="sp-sec" id="sa-fund"><h2>基本面</h2>{_spg.fund_placeholder(code)}</section>
-        <section class="sp-sec" id="sa-chips"><h2>籌碼</h2><div class="sp-card">{_chip_tabs_html(_stock_inst_chart_html(code), code)}</div></section>
-        <section class="sp-sec" id="sa-tech"><h2>技術面</h2><div class="sp-card">{tech_html}</div></section>
-        <section class="sp-sec" id="sa-events"><h2>動態</h2><div class="sp-card">{_company_events_placeholder(code)}{('<div class="sp-news">'+news_html+'</div>') if news_html else ''}</div></section>
-        <p class="sp-foot">評分與技術訊號是篩選參考，不是買賣建議；資料來自證交所、櫃買、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div>"""
-        return respond_page(f"{name} 個股分析", body, "portfolio")
+        day = str(stock.get("close_date") or (stock.get("close_dates") or [""])[-1]).replace("-", "")[:8]
+        trading = day == taiwan_today().strftime("%Y%m%d") and _is_taiwan_intraday_window()
+        date_txt = f"{int(day[4:6])}/{int(day[6:8])} {'盤中' if trading else '收盤'}" if re.fullmatch(r"\d{8}", day) else ""
+        industry = "ETF" if is_etf(code) else ""
+        if not industry:
+            label = (get_industry_map() or {}).get(code)
+            industry = industry_name(label) if label else ""
+        head = stock_page.head(name, code, industry, price, pct, date_txt, mine,
+                               stock_page.score_line(num(score.get("total")), score.get("factors")))
+        return respond_page(f"{name} 個股分析", stock_page.page(code, _wbk_version(), head, _stock_detail_css()), "portfolio")
     except Exception as exc:
         print(f"❌ 獨立個股分析頁失敗 {code}: {type(exc).__name__}: {exc}")
         return respond_page("個股分析", f'<section class="card"><h2>個股分析暫時無法完成</h2><p>資料來源或欄位發生錯誤，請稍後重試。</p><p class="sub">{html.escape(type(exc).__name__)}</p></section>', "portfolio")
@@ -61338,11 +61357,6 @@ def web_market_pulse(uid):
     return response
 
 
-def _chip_tabs_html(institutional_html, code):
-    import chip_data
-    return chip_data.render_tabs(institutional_html, code)
-
-
 _CHIP_STORE = None
 _CHIP_STORE_LOCK = threading.Lock()
 
@@ -61436,11 +61450,6 @@ def web_stock_quarterly(uid):
     return response
 
 
-def _company_events_placeholder(code):
-    import company_events
-    return company_events.placeholder(code)
-
-
 _COMPANY_EVENTS_CACHE = {}
 _COMPANY_EVENTS_LOCK = threading.Lock()
 _COMPANY_EVENTS_JOB = {"at": 0.0, "conf_at": 0.0, "running": False}
@@ -61511,33 +61520,6 @@ def _company_conferences(today):
     import company_events
     return _company_cached("conferences", 6 * 3600,
                            lambda: company_events.fetch_conferences(requests, today)) or []
-
-
-@app.get("/web/api/company-events")
-@web_login_required
-def web_company_events(uid):
-    """個股分析「公司動態」卡：重大訊息、法說會、董監申報轉讓、庫藏股。"""
-    import company_events
-    code = normalize_code(request.args.get("code", ""))
-    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or ""):
-        return make_response('<p class="ce-empty">參數不正確。</p>', 400)
-    today = taiwan_today()
-    material = _company_cached("material:" + code, 6 * 3600,
-                               lambda: company_events.fetch_company_material(requests, code, today)) or []
-    if today.month == 1:
-        last_year = date(today.year - 1, 12, 31)
-        material = material + (_company_cached("material_prev:" + code, 24 * 3600,
-                               lambda: company_events.fetch_company_material(requests, code, last_year)) or [])
-    store_events = list((_company_event_store().get("events") or {}).values())
-    known = {e["id"] for e in material}
-    material += [e for e in store_events if e.get("code") == code and e.get("kind") in ("material", "buyback")
-                 and e["id"] not in known]
-    insiders = [e for e in store_events if e.get("kind") == "insider"]
-    body = company_events.render_card(code, material, _company_conferences(today), insiders, today)
-    response = make_response(body)
-    response.headers["Content-Type"] = "text/html; charset=utf-8"
-    response.headers["Cache-Control"] = "private, no-store"
-    return response
 
 
 def _holding_event_users(codes):
@@ -62186,8 +62168,8 @@ def web_stock_resolve(uid):
 @app.get("/web/stocks")
 @web_login_required
 def web_stocks(uid):
-    """「個股」入口：搜尋任一檔，並列出持股／自選股的基本面與籌碼重點。"""
-    import home_chips
+    """「個股」入口：搜尋任一檔，並用一張表比較持股／自選股的股價、營收、獲利、法人。"""
+    import stock_page
     query = str(request.args.get("q") or "").strip()
     message = ""
     if query:
@@ -62209,43 +62191,28 @@ def web_stocks(uid):
         release_db_connection(conn)
     codes = holding + watch
     close_rows = _latest_close_rows()
-    foreign5, inst_names = {}, {}
+    revenue, fin = {}, _financial_store()
     if codes:
         try:
-            rows = _inst_rows(14, codes)
-            by_code = {}
-            for code, day, name, foreign, trust in rows:
-                by_code.setdefault(str(code), []).append((day, int(foreign or 0)))
-                inst_names[str(code)] = name
-            for code, items in by_code.items():
-                foreign5[code] = sum(v for _, v in sorted(items, reverse=True)[:5])
+            revenue = _revenue_history_rows(codes)
         except Exception as exc:
-            print("⚠️ 個股頁法人資料失敗：%s" % type(exc).__name__, flush=True)
-    big = {}
-    try:
-        weeks = _chip_store().tdcc_latest(2)
-        if len(weeks) >= 2:
-            for code in codes:
-                a, b = weeks[0][1].get(code), weeks[1][1].get(code)
-                if a and b:
-                    big[code] = float(a[0]) - float(b[0])
-    except Exception as exc:
-        print("⚠️ 個股頁集保資料失敗：%s" % type(exc).__name__, flush=True)
-    fin = _financial_store()
+            print("⚠️ 個股頁月營收失敗：%s" % type(exc).__name__, flush=True)
 
-    def card(code):
+    def row(code):
         quote_row = close_rows.get(code) or {}
-        name = quote_row.get("name") or inst_names.get(code) or STOCK_NAME_MAP.get(code, code)
+        close, change = quote_row.get("close"), quote_row.get("change") or 0
         try:
-            eps = home_chips.eps_yoy(fin.quarters(code))
+            quarters = fin.quarters(code)
         except Exception:
-            eps = None
-        return home_chips.stock_card(code, short_company_name(name) if name else code,
-                                     quote_row, eps, foreign5.get(code), big.get(code))
+            quarters = []
+        marks = stock_page.trend_marks(revenue.get(code), quarters)
+        name = quote_row.get("name") or stock_display_name(code)
+        return stock_page.list_row(code, short_company_name(name) if name else code, close,
+                                   change / (close - change) * 100 if close and close != change else None, *marks)
 
-    groups = [("我的持股", "hold", [card(c) for c in holding], "還沒有持股；可以在上面搜尋任一檔。"),
-              ("自選股", "watch", [card(c) for c in watch], "還沒有自選股。")]
-    body = home_chips.render_stocks_page(groups, query, message)
+    groups = [("我的持股", "hold", [row(c) for c in holding], "還沒有持股；可以在上面搜尋任一檔。"),
+              ("自選股", "watch", [row(c) for c in watch], "還沒有自選股。")]
+    body = stock_page.render_list(groups, query, message)
     response = make_response(respond_page("個股", body, "stocks"))
     response.headers["Cache-Control"] = "private, no-store"
     return response

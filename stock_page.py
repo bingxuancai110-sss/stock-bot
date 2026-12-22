@@ -1,284 +1,385 @@
-"""個股分析頁（新版）：精簡版頭、評分條、基本面圖表、三大法人圖。
+"""個股頁：上面是股價、一句結論和評分，下面六個問題，點開才看細節。
 
-排版沿用站內主題變數（--st-*），跟其他頁一致；數字都是頁面已經拿到的資料，缺值顯示「—」。
+細節卡片直接用選股工作台內頁的 wb_value／wb_flow／wb_kline，兩邊的數字和說法才會一樣。
+這裡只做排版，不連網、不碰資料庫；樣式裡的 .wbk*／.wbv*／.wbf* 由 main.py 從工作台那份帶進來。
 """
-from __future__ import annotations
+from html import escape
+import re
 
-import html
+import wb_flow
+import wb_value
 
-W_BAR = 320
-
-
-def _num(v, d=1):
-    return "—" if v is None else f"{v:,.{d}f}"
+LINK = re.compile(r"^https?://", re.I)
 
 
-def _signed_cls(v):
-    return "sp-up" if v and v > 0 else "sp-down" if v and v < 0 else ""
+def _tone(value):
+    return "up" if value and value > 0 else "down" if value and value < 0 else ""
+
+
+def price_text(value):
+    return "—" if value is None else f"{value:,.2f}" if value < 1000 else f"{value:,.0f}"
+
+
+def change_html(pct):
+    if pct is None:
+        return ""
+    return f'<span class="{_tone(pct)}">{"▲" if pct > 0 else "▼" if pct < 0 else ""}{abs(pct):.2f}%</span>'
 
 
 # ───────────── 版頭 ─────────────
 
-def head(name, code, price, pct, date_txt, mine=None):
-    """mine=(股數, 損益%) 或 None。"""
-    cls = _signed_cls(pct)
-    arrow = "▲" if pct and pct > 0 else "▼" if pct and pct < 0 else ""
-    px = "—" if price is None else f"{price:,.2f}".rstrip("0").rstrip(".") if price < 1000 else f"{price:,.0f}"
-    chg = "" if pct is None else f'<span class="{cls}">{arrow}{abs(pct):.2f}%</span>'
-    mine_html = ""
-    if mine:
-        sh, pnl = mine
-        pc = _signed_cls(pnl)
-        mine_html = (f'<div class="sp-mine"><span>持有 <b>{sh:,.0f}</b> 股</span>'
-                     f'<span>損益 <b class="{pc}">{pnl:+.1f}%</b></span></div>')
-    back = ('<a class="sp-back" href="/web/stocks" data-no-haptic '
-            'onclick="try{if(history.length>1&&((history.state&&history.state.stockbotApp)||document.referrer.indexOf(location.origin+\'/\')===0)){history.back();return false}}catch(e){}">‹ 返回上一頁</a>')
-    return (f'<header class="sp-head">{back}<div class="sp-nm"><h1>{html.escape(name)}</h1><span>{html.escape(code)}</span></div>'
-            f'<div class="sp-px"><b class="{cls}">{html.escape(px)}</b>{chg}<small>{html.escape(date_txt)}</small></div>'
-            f'{mine_html}</header>')
+BACK = ('<a class="sp-back" href="/web/stocks" data-no-haptic '
+        'onclick="try{if(history.length>1&&((history.state&&history.state.stockbotApp)||document.referrer.indexOf(location.origin+\'/\')===0))'
+        '{history.back();return false}}catch(e){}">‹ 返回上一頁</a>')
+
+COLORS = ("mom", "rev", "val", "chip")
 
 
-# ───────────── 綜合評分 ─────────────
-
-def factors(score_total, rows):
-    """rows=[(名稱, 分數, 滿分)]。只畫分數條，不寫說明。"""
-    if not rows and score_total is None:
-        return '<p class="sp-empty">目前沒有可用的評分資料。</p>'
-    bars = ""
-    for name, v, mx in rows:
-        pct = 0 if v is None or not mx else max(0, min(100, v / mx * 100))
-        tone = "hi" if pct >= 70 else "lo" if pct < 50 else ""
-        bars += (f'<div class="sp-fr"><span>{html.escape(str(name))}</span><i><b class="{tone}" style="width:{pct:.0f}%"></b></i>'
-                 f'<em>{_num(v, 0)}<small>/{_num(mx, 0)}</small></em></div>')
-    head_ = ""
-    if score_total is not None:
-        head_ = f'<div class="sp-score"><b>{score_total:.0f}</b><span>/ 100</span></div>'
-    return head_ + bars
+def score_parts(factors):
+    """五因子併成四段（法人連續性算進籌碼），和黑馬內頁一致；ETF 的因子名稱不同，照原樣列。"""
+    names = {"產業動能": "動能", "營收成長": "營收", "估值": "估值", "法人連續性": "籌碼", "籌碼／技術": "籌碼"}
+    rows = [(str(f.get("name") or ""), f.get("value")) for f in factors or [] if f.get("value") is not None]
+    if not any(name in names for name, _v in rows):
+        return [(name, float(v)) for name, v in rows]
+    merged = {"動能": 0.0, "營收": 0.0, "估值": 0.0, "籌碼": 0.0}
+    for name, v in rows:
+        if name in names:
+            merged[names[name]] += float(v)
+    return list(merged.items())
 
 
-# ───────────── 三大法人圖 ─────────────
-
-def inst_chart(rows):
-    """rows=[(date, 外資, 投信, 自營商, 合計)] 張，由新到舊（最多 20 日）。"""
-    rows = [r for r in rows if r]
-    if not rows:
-        return '<p class="sp-empty">三大法人資料整理中，稍後重新整理就會出現。</p>'
-    data = list(reversed(rows[:20]))
-    parts = [(r[1] or 0, r[2] or 0, r[3] or 0) for r in data]
-    mx = max(abs(a) + abs(b) + abs(c) for a, b, c in parts) or 1
-    W, H = 340, 124
-    mid = H / 2
-    bw = W / len(parts)
-    bars = ""
-    for i, (f, t, d) in enumerate(parts):
-        x, w = i * bw + bw * .17, bw * .66
-        pos = neg = 0.0
-        for v, col in ((f, "var(--st-accent,#2f6fdb)"), (t, "#f59e0b"), (d, "#8b5cf6")):
-            h = abs(v) / mx * (mid - 6)
-            if v >= 0:
-                y = mid - pos - h
-                pos += h
-            else:
-                y = mid + neg
-                neg += h
-            if h > 0:
-                bars += f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{max(h, .6):.1f}" fill="{col}" rx="1"/>'
-    first, last = data[0][0], data[-1][0]
-    md = lambda d: str(d)[5:].replace("-", "/") if len(str(d)) >= 10 else str(d)
-    axis = (f'<text x="0" y="{H - 1}" class="sp-ax">{md(first)}</text>'
-            f'<text x="{W}" y="{H - 1}" text-anchor="end" class="sp-ax">{md(last)}</text>')
-    svg = (f'<svg viewBox="0 0 {W} {H}" class="sp-svg" role="img" aria-label="近 20 日三大法人買賣超">'
-           f'<line x1="0" x2="{W}" y1="{mid}" y2="{mid}" class="sp-zero"/>{bars}{axis}</svg>')
-    sums = [sum(r[j] or 0 for r in rows[:5]) for j in (1, 2, 3)]
-    tiles = "".join(
-        f'<div><span>{n} 近 5 日</span><b class="{_signed_cls(v)}">{v:+,.0f}</b></div>'
-        for n, v in zip(("外資", "投信", "自營商"), sums))
-    return ('<div class="sp-legend"><span><i style="background:var(--st-accent,#2f6fdb)"></i>外資</span>'
-            '<span><i style="background:#f59e0b"></i>投信</span><span><i style="background:#8b5cf6"></i>自營商</span>'
-            f'<em>近 {len(data)} 日・張</em></div>{svg}<div class="sp-tiles">{tiles}</div>')
-
-
-# ───────────── 基本面圖表 ─────────────
-
-_ICONS = {
-    "rev": '<path d="M4 19V10M10 19V5M16 19v-7M22 19H2"/>',
-    "eps": '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 9.5h4.5a2 2 0 0 1 0 4H10a2 2 0 0 0 0 4H15"/>',
-    "gm": '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
-}
-
-
-def _icon(key):
-    return (f'<i class="sp-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-            f'stroke-width="2.4" stroke-linecap="round">{_ICONS[key]}</svg></i>')
-
-
-def _pair_bars(vals, cmp, labels, fmt, h=100):
-    n = len(vals)
-    peak = max([v for v in vals if v is not None] + [v for v in (cmp or []) if v is not None] + [0.01]) * 1.22
-    bw = W_BAR / n
-    base = h - 16
-    out = ""
-    for i, v in enumerate(vals):
-        x, w = i * bw + bw * .14, bw * .72
-        c = cmp[i] if cmp and cmp[i] is not None else None
-        if c is not None and c > 0:
-            ch = c / peak * (base - 6)
-            out += f'<rect x="{x:.1f}" y="{base - ch:.1f}" width="{w:.1f}" height="{ch:.1f}" fill="var(--st-sep,#d5dde5)" rx="2"/>'
-        if v is not None:
-            hh = abs(v) / peak * (base - 6)
-            col = "var(--st-up,#D93025)" if i == n - 1 else "var(--st-accent,#1c5a86)"
-            wi, xi = (w * .62, x + w * .19) if c is not None else (w, x)
-            out += f'<rect x="{xi:.1f}" y="{base - hh:.1f}" width="{wi:.1f}" height="{max(hh, 1):.1f}" fill="{col}" rx="2"/>'
-    out += "".join(f'<text x="{i * bw + bw / 2:.1f}" y="{h - 3}" text-anchor="middle" class="sp-ax">{html.escape(l)}</text>'
-                   for i, l in enumerate(labels))
-    if vals[-1] is not None:
-        lh = abs(vals[-1]) / peak * (base - 6)
-        out += (f'<text x="{(n - 1) * bw + bw / 2:.1f}" y="{base - lh - 4:.1f}" text-anchor="middle" '
-                f'class="sp-vl">{html.escape(fmt(vals[-1]))}</text>')
-    return f'<svg viewBox="0 0 {W_BAR} {h}" class="sp-svg" aria-hidden="true">{out}</svg>'
-
-
-def _lines(series, labels, h=100):
-    pts = [v for s, _ in series for v in s if v is not None]
-    if not pts:
+def score_line(total, factors):
+    if total is None:
         return ""
-    lo, hi = min(pts) - 3, max(pts) + 3
-    n = len(labels)
-    out = ""
-    for si, (s, col) in enumerate(series):
-        coords = [(8 + i * (W_BAR - 16) / max(1, n - 1), (hi - v) / (hi - lo) * (h - 30) + 8)
-                  for i, v in enumerate(s) if v is not None]
-        if len(coords) < 2:
-            continue
-        out += (f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in coords)}" fill="none" stroke="{col}" '
-                f'stroke-width="2.2" stroke-linejoin="round"/>')
-        x, y = coords[-1]
-        last = next(v for v in reversed(s) if v is not None)
-        dy = 13 if si == 2 else -6
-        out += (f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3" fill="{col}"/>'
-                f'<text x="{x - 6:.1f}" y="{y + dy:.1f}" text-anchor="end" class="sp-vl" style="fill:{col}">{last:.1f}%</text>')
-    out += "".join(f'<text x="{8 + i * (W_BAR - 16) / max(1, n - 1):.1f}" y="{h - 3}" text-anchor="middle" class="sp-ax">{html.escape(l)}</text>'
-                   for i, l in enumerate(labels) if i % 2 == n % 2 or n < 5)
-    return f'<svg viewBox="0 0 {W_BAR} {h}" class="sp-svg" aria-hidden="true">{out}</svg>'
+    parts = score_parts(factors)
+    color = lambda i: COLORS[i % len(COLORS)]
+    seg = "".join(f'<i class="wbk-c-{color(i)}" style="width:{max(0, v):.1f}%"></i>' for i, (_n, v) in enumerate(parts))
+    words = "".join(f'<span><s class="wbk-c-{color(i)}"></s>{escape(n)} {v:.0f}</span>' for i, (n, v) in enumerate(parts))
+    return (f'<div class="sp-score"><span class="wbk-ring" style="--p:{max(0, min(100, total)):.0f}"><i>{total:.0f}</i></span>'
+            f'<div><div class="wbk-seg">{seg}</div><p>{words}</p></div></div>')
 
 
-def _fcard(icon, title, kw, kw_tone, legend, chart, note=""):
-    return (f'<div class="sp-fc"><div class="sp-fh">{_icon(icon)}<b>{html.escape(title)}</b>'
-            f'<span class="sp-kw {kw_tone}">{html.escape(kw)}</span></div>'
-            f'<div class="sp-legend">{legend}</div>{chart}'
-            + (f'<p class="sp-note">{html.escape(note)}</p>' if note else "") + '</div>')
+def head(name, code, industry, price, pct, date_txt, mine=None, score=""):
+    """mine=(股數, 損益%) 或 None。"""
+    own = ""
+    if mine:
+        own = f'<p class="sp-mine">持有 {mine[0]:,.0f} 股<span>損益 <b class="{_tone(mine[1])}">{mine[1]:+.1f}%</b></span></p>'
+    sub = " · ".join(x for x in (industry, date_txt) if x)
+    return (f'<section class="wbk-card wbk-main"><div class="wbk-head"><div><h3>{escape(name)}<small>{escape(code)}</small></h3><p>{escape(sub)}</p></div>'
+            f'<div class="wbk-price"><b>{price_text(price)}</b>{change_html(pct)}</div></div>'
+            f'{own}<div class="wbk-verdict" data-sp-verdict></div>{score}</section>')
 
 
-def render_fund(rev_rows, quarters):
-    """rev_rows=[(period, 月營收(千元), 年增%)] 由舊到新；quarters=[(年, 季, margins dict)] 由舊到新。"""
-    out = ""
-    rows = [r for r in rev_rows if r[1]]
-    if rows:
-        rows = rows[-12:]
-        cur = [r[1] / 1e5 for r in rows]
-        prev = [(r[1] / (1 + r[2] / 100)) / 1e5 if r[2] is not None and r[2] > -99 else None for r in rows]
-        labels = [f"{int(str(r[0])[-2:])}月" if str(r[0])[-2:].isdigit() else str(r[0]) for r in rows]
-        yoy = rows[-1][2]
-        streak = 0
-        for r in reversed(rows):
-            if r[2] is not None and r[2] > 0:
-                streak += 1
-            else:
-                break
-        kw = "年增資料不足" if yoy is None else f"年增 {yoy:+.0f}%" + (f"・連 {streak} 月成長" if streak >= 3 else "")
-        legend = ('<span><i style="background:var(--st-accent,#1c5a86)"></i>當月</span>'
-                  '<span><i style="background:var(--st-sep,#d5dde5)"></i>去年同月</span><em>億元</em>')
-        out += _fcard("rev", "月營收", kw, "up" if yoy and yoy > 0 else "down" if yoy and yoy < 0 else "",
-                      legend, _pair_bars(cur, prev, labels, lambda v: f"{v:,.1f}"),
-                      "" if len(rows) >= 6 else "月營收歷史從上線起每月累積，之後會越來越完整。")
-    if quarters:
-        import quarterly_financials as qf
-        qs = [(y, s, qf.margins(v)) for y, s, v in quarters]
-        labels = [f"{(y + 1911) % 100:02d}Q{s}" for y, s, _ in qs]
-        eps = [m["eps"] for _, _, m in qs]
-        eps_prev = [eps[i - 4] if i >= 4 else None for i in range(len(eps))]
-        valid = [e for e in eps if e is not None]
-        ttm = sum(valid[-4:]) if len(valid) >= 4 else None
-        legend = ('<span><i style="background:var(--st-accent,#1c5a86)"></i>本季</span>'
-                  '<span><i style="background:var(--st-sep,#d5dde5)"></i>去年同季</span><em>元</em>')
-        if valid:
-            out += _fcard("eps", "每股盈餘 EPS", "近四季 " + (f"{ttm:.1f} 元" if ttm is not None else "資料不足"),
-                          "up" if ttm and ttm > 0 else "", legend,
-                          _pair_bars([e if e is not None else None for e in eps], eps_prev, labels, lambda v: f"{v:.1f}"))
-        if any(m["gross"] is not None for _, _, m in qs):
-            g = [m["gross"] for _, _, m in qs]
-            o = [m["op"] for _, _, m in qs]
-            nn = [m["net"] for _, _, m in qs]
-            gv = [v for v in g if v is not None]
-            trend = ""
-            if len(gv) >= 4 and gv[-1] > gv[-2] > gv[-3] > gv[-4]:
-                trend = "・連 3 季上升"
-            elif len(gv) >= 2:
-                trend = "・較上季 " + ("上升" if gv[-1] > gv[-2] else "下降" if gv[-1] < gv[-2] else "持平")
-            legend = ('<span><i style="background:var(--st-up,#D93025)"></i>毛利率</span>'
-                      '<span><i style="background:var(--st-accent,#1c5a86)"></i>營益率</span>'
-                      '<span><i style="background:var(--st-down,#0B8F55)"></i>淨利率</span>')
-            out += _fcard("gm", "三率", f"毛利率 {gv[-1]:.1f}%{trend}" if gv else "資料不足",
-                          "up" if len(gv) >= 2 and gv[-1] > gv[-2] else "down" if len(gv) >= 2 and gv[-1] < gv[-2] else "",
-                          legend, _lines([(g, "var(--st-up,#D93025)"), (o, "var(--st-accent,#1c5a86)"),
-                                          (nn, "var(--st-down,#0B8F55)")], labels))
-    if not out:
-        return ('<p class="sp-empty">財報與營收資料整理中（第一次要從公開資訊觀測站補近兩年），稍後重新整理就會出現。</p>')
-    return out + '<p class="sp-src">資料：證交所月營收、公開資訊觀測站綜合損益表；金融業只有 EPS。</p>'
+def placeholder(code):
+    return (f'<div data-lazy-src="/web/api/stock-page?code={escape(code)}">'
+            '<section class="wbk-card sp-wait" role="status">整理這檔的重點中…</section></div>')
 
 
-def fund_placeholder(code):
-    return (f'<div data-lazy-src="/web/api/stock-fund?code={html.escape(code)}">'
-            '<p class="sp-empty">讀取基本面中…</p></div>')
+# ───────────── 小圖 ─────────────
+
+W, H = 84, 34
+
+
+def _mini(body):
+    return f'<svg class="sp-mini" viewBox="0 0 {W} {H}" aria-hidden="true">{body}</svg>'
+
+
+def _bars(values, tone=None, pale=0):
+    high, low = max([0, *values]), min([0, *values])
+    span, step = (high - low) or 1, W / len(values)
+    zero = high / span * H
+    return _mini("".join(
+        f'<rect x="{i * step + step * .16:.1f}" y="{min(zero, (high - v) / span * H):.1f}" width="{step * .68:.1f}" height="{max(1, abs(v) / span * H):.1f}" rx="1" '
+        f'class="{tone or ("wbf-up" if v > 0 else "wbf-down")}{" wbf-pale" if i < pale else ""}"/>' for i, v in enumerate(values)))
+
+
+def _pairs(months):
+    top, step = max(max(m["now"], m["last"] or 0) for m in months) or 1, W / len(months)
+    wide = step * .37
+    bar = lambda x, v, cls: f'<rect x="{x:.1f}" y="{H - v / top * 33:.1f}" width="{wide:.1f}" height="{v / top * 33:.1f}" rx="1" class="{cls}"/>'
+    return _mini("".join((bar(i * step + step * .1, m["last"], "wbv-b-last") if m["last"] else "") + bar(i * step + step * .52, m["now"], "wbv-b-now")
+                         for i, m in enumerate(months)))
+
+
+def _line(values):
+    high, low, tone = max(values), min(values), "up" if values[-1] >= values[0] else "down"
+    pts = [(1 + i * (W - 5) / (len(values) - 1), 3 + (high - v) / ((high - low) or 1) * (H - 6)) for i, v in enumerate(values)]
+    path = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+    x, y = pts[-1]
+    return _mini(f'<polygon points="1,{H} {path} {x:.1f},{H}" class="wbf-{tone}" opacity=".1"/><polyline points="{path}" class="sp-line wbk-s-{tone}"/>'
+                 f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.6" class="wbf-{tone}"/>')
+
+
+# ───────────── 六個問題 ─────────────
+
+def _split(cards):
+    return re.split(r"(?=<section )", cards)[1:]
+
+
+def _inside(cards):
+    """卡片放進展開區：拿掉外框，第一張的標題和問題重複，也拿掉。"""
+    out = []
+    for i, card in enumerate(cards):
+        card = re.sub(r'^<section class="wbk-card', '<div class="sp-in', card).replace("</section>", "</div>")
+        out.append(card if i else re.sub(r'<h4 class="wbk-h">.*?</h4>', "", card, count=1))
+    return "".join(out)
+
+
+def _row(key, title, line, picture, word, tone, body):
+    return (f'<details class="sp-q" data-q="{key}"><summary><span class="sp-t"><b>{title}</b><small>{escape(line)}</small></span>'
+            f'{picture or "<i></i>"}<em class="wbv-{tone}">{escape(word)}</em></summary><div class="sp-body wbv-card">{body}</div></details>')
+
+
+def _value_row(value, card):
+    v, band, peer = value["value"], value["value"]["band"], value["value"]["peer"]
+    word, tone = wb_value._state(v)
+    picture = ""
+    if band:
+        at = (band["now"] - band["low"]) / ((band["high"] - band["low"]) or 1) * 100
+        line = f'{"一年" if band["days"] >= 230 else wb_value._span(band["days"])}有 {band["cheaper"]}% 日子更便宜'
+        picture = f'<span class="sp-band"><u style="left:{at:.0f}%"></u></span>'
+    elif v["pe"]:
+        line = f'本益比 {v["pe"]:.1f}' + (f'，同業 {peer["pe"]:.1f}' if peer["pe"] else " 倍")
+    elif v["pb"]:
+        line = f'還沒有獲利，淨值比 {v["pb"]:.2f}'
+    else:
+        line = "估值資料不足"
+    return _row("value", "現在貴不貴？", line, picture, word, tone, _inside([card]))
+
+
+def _revenue_row(revenue, card):
+    word, tone = wb_value.TREND.get(revenue["state"], wb_value.NONE)
+    line = f'{revenue["months"][-1]["label"]}比去年同月 {revenue["yoy"]:+.0f}%' if revenue["yoy"] is not None else "還沒有去年同月可以比"
+    return _row("revenue", "營收有沒有成長？", line, _pairs(revenue["months"][-6:]), word, tone, _inside([card]))
+
+
+def _profit_row(profit, card):
+    word, tone = wb_value.TREND.get(profit["state"], wb_value.NONE)
+    eps = profit["eps4"]
+    line = "財報還不滿四季" if eps is None else f'一年每股{"賺" if eps >= 0 else "賠"} {abs(eps):.2f} 元'
+    values = [r["eps"] for r in profit["rows"]]
+    return _row("profit", "有沒有賺錢？", line, _bars(values, None if min(values) < 0 else "wbv-b-now", len(values) - 4), word, tone, _inside([card]))
+
+
+def _chips_row(chips, cards):
+    word, tone = wb_flow.side_word(chips)
+    act = "買" if chips["total"] > 0 else "賣"
+    keep = [c for i, c in enumerate(cards) if not i or "散戶和大戶呢？" in c]
+    return _row("chips", "誰在買、誰在賣？", f'{chips["count"]} 天{act} {abs(chips["total"]):,.0f} 張', _bars(chips["bars"], pale=len(chips["bars"]) - chips["count"]),
+                word if word == "拉鋸" else "法人" + word, tone, _inside(keep))
+
+
+def _trend_row(kline):
+    checks = kline["checks"]
+    done = sum(c["ok"] for c in checks)
+    word, tone = ("偏強", "up") if done >= 4 else ("偏弱", "down") if done <= 1 else ("整理中", "soft")
+    rows = "".join(f'<li class="{"ok" if c["ok"] else ""}"><i>{wb_flow.TICK if c["ok"] else ""}</i><div><b>{escape(c["title"])}</b><p>{escape(c["text"])}</p></div><em>{escape(c["when"])}</em></li>'
+                   for c in checks)
+    body = ('<div class="sp-in" data-sp-kline><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div><div data-wbk="more"></div></div>'
+            f'<div class="sp-in"><h4 class="wbk-h">趨勢走穩了嗎？<small>{len(checks)} 項達成 {done} 項</small></h4><ul class="wbk-checks">{rows}</ul></div>')
+    return _row("trend", "股價走到哪了？", kline["verdict"].split("，")[-1], _line([v for v in kline["c"][-60:] if v is not None]), word, tone, body)
+
+
+def _clean(text):
+    return re.sub(r"\s+", "", str(text or ""))
+
+
+def _events_row(code, events, late):
+    """events: [(分類, 事件)]，來自 company_events.pick()；late=公告還沒抓完。新聞比較慢，展開區裡另外載入。"""
+    empty = "公告還在整理，等一下再打開看看" if late else "近 60 天沒有重大訊息、法說會、庫藏股或董監轉讓"
+    items = "".join(
+        f'<li><b>{escape(_clean(e["title"]))}</b><p>{int(e["day"][5:7])}/{int(e["day"][8:10])} {escape(tag)}'
+        + (f'：<span>{escape(_clean(e["detail"])[:120])}</span>' if e.get("detail") else "") + "</p></li>" for tag, e in events)
+    line = f'{int(events[0][1]["day"][5:7])}/{int(events[0][1]["day"][8:10])} {_clean(events[0][1]["title"])}' if events else "公告還在整理" if late else "近 60 天沒有公告"
+    body = (f'<ul class="wbf-next sp-news">{items}</ul>' if items else f'<p class="wbv-line">{empty}</p>') + (
+        f'<div data-lazy-src="/web/api/stock-news?code={escape(code)}" data-lazy-quiet></div>')
+    return _row("events", "最近有什麼事？", line, "", f"{len(events)} 則" if events else "看新聞", "soft", f'<div class="sp-in">{body}</div>')
+
+
+def render_answers(code, value, chips, kline, events, late=False):
+    """每一項都可以是 None（資料讀不到或這檔沒有，例如 ETF 沒有營收），那一題就不列。"""
+    rows = []
+    if value:
+        cards = iter(_split(wb_value.render(value)[1]))
+        first = next(cards)
+        if value["value"]["pe"] or value["value"]["pb"]:
+            rows.append(_value_row(value, first))
+        if value["revenue"]:
+            rows.append(_revenue_row(value["revenue"], next(cards)))
+        if value["profit"]:
+            rows.append(_profit_row(value["profit"], next(cards)))
+    if chips:
+        rows.append(_chips_row(chips, _split(wb_flow.render_chips(chips)[1])))
+    if kline:
+        rows.append(_trend_row(kline))
+    if events is not None:
+        rows.append(_events_row(code, events, late))
+    verdict = value["verdict"] if value else chips["verdict"] if chips else kline["verdict"] if kline else ""
+    return f'<section class="wbk-card sp-qa" data-verdict="{escape(verdict, quote=True)}">{"".join(rows)}</section>'
+
+
+def render_news(items):
+    """items: [(標題, 來源, 連結)]。"""
+    if not items:
+        return ""
+    rows = "".join(
+        f'<li><a href="{escape(link, quote=True)}" target="_blank" rel="noopener"><b>{escape(title)}</b><p>{escape(source)}</p></a></li>' if LINK.match(link or "")
+        else f"<li><b>{escape(title)}</b><p>{escape(source)}</p></li>" for title, source, link in items)
+    return f'<h5>相關新聞</h5><ul class="wbf-next sp-news">{rows}</ul>'
+
+
+# 內容是晚一點才載入的：載好後補上結論、打開網址指定的那一題，點開走勢才畫 K 線。
+SCRIPT = """<script>(function(){
+  var root=document.getElementById('sp-detail');if(!root||root.dataset.ready)return;root.dataset.ready='1';
+  var code=root.dataset.code,version=Number(root.dataset.kline),url='/web/api/workbench/kline?code='+encodeURIComponent(code)+'&mode=blackhorse';
+  function mount(box){
+    if(!box||box.dataset.ready)return;box.dataset.ready='1';
+    var chart=box.querySelector('[data-wbk="chart"]');
+    function start(){var lib=window.StockBotWorkbenchKline;if(!root.isConnected)return;
+      if(lib)lib.mount(box,{mode:'blackhorse',url:url});else{chart.innerHTML='<p class="wbk-foot">K 線暫時載入不了，收起來再點一次試試</p>';delete box.dataset.ready}}
+    var lib=window.StockBotWorkbenchKline;
+    if(lib&&lib.version===version){start();return}
+    chart.innerHTML='<p class="wbk-foot">K 線正在載入中…</p>';
+    var tag=document.createElement('script');tag.src='/static/workbench-kline.js?v='+version;
+    tag.onload=tag.onerror=function(){tag.remove();start()};document.head.appendChild(tag);
+  }
+  root.addEventListener('toggle',function(e){if(e.target.matches('.sp-q')&&e.target.open)mount(e.target.querySelector('[data-sp-kline]'))},true);
+  var tabs={fund:'revenue',industry:'value',chips:'chips',tdcc:'chips',tech:'trend',events:'events'};
+  function filled(){
+    var qa=root.querySelector('.sp-qa');if(!qa)return false;
+    root.querySelector('[data-sp-verdict]').textContent=qa.dataset.verdict;
+    var q=root.querySelector('[data-q="'+tabs[new URLSearchParams(location.search).get('tab')]+'"]');
+    if(q){q.open=true;requestAnimationFrame(function(){q.scrollIntoView({block:'start'})})}
+    return true;
+  }
+  if(!filled()){var watch=new MutationObserver(function(){if(!root.isConnected||filled())watch.disconnect()});watch.observe(root,{childList:true,subtree:true})}
+})();</script>"""
+
+
+def page(code, kline_version, head_html, css):
+    return (f'<style>{css}{PAGE_CSS}</style><div id="sp-detail" data-code="{escape(code)}" data-kline="{kline_version}">{BACK}<div class="wbk">{head_html}{placeholder(code)}'
+            '<p class="sp-foot">評分和判讀只是篩選參考，不是買賣建議。資料來自證交所、櫃買中心、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div></div>' + SCRIPT)
 
 
 PAGE_CSS = """
-.sp-wrap{max-width:760px;margin:0 auto}
-.sp-head{padding:4px 2px 2px}
-.sp-back{display:inline-block;margin:0 0 6px -4px;padding:6px 12px 6px 8px;border-radius:999px;background:var(--st-card,#fff);font-size:13.5px;font-weight:800;color:var(--st-accent,#1c5a86)!important;text-decoration:none;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.sp-nm{display:flex;align-items:baseline;gap:8px}
-.sp-nm h1{margin:0;font-size:22px;font-weight:900;color:var(--st-ink,#1d2939)}
-.sp-nm span{font-size:14px;font-weight:600;color:var(--st-ink-faint,#94a3ae)}
-.sp-px{display:flex;align-items:baseline;gap:10px;margin-top:2px}
-.sp-px b{font-size:24px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--st-ink,#1d2939)}
-.sp-px span{font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
-.sp-px small{margin-left:auto;font-size:11.5px;color:var(--st-ink-faint,#94a3ae)}
-.sp-up{color:var(--st-up,#D93025)!important}.sp-down{color:var(--st-down,#0B8F55)!important}
-.sp-mine{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
-.sp-mine span{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--st-surface,#fff);box-shadow:inset 0 0 0 1px var(--st-sep,#e3e9ef);color:var(--st-ink-soft,#4d6074)}
-.sp-mine b{font-weight:900;color:var(--st-ink,#1d2939)}
-.sp-sec{margin:14px 0 0;scroll-margin-top:var(--sa-stick,124px)}
-.sp-sec>h2{margin:0 0 8px;font-size:16px;font-weight:900;color:var(--st-ink,#1d2939)}
-.sp-card{padding:14px;border-radius:var(--st-radius,16px);background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 4px 16px rgba(20,40,60,.06));min-width:0}
-.sp-fc{padding:12px 14px 10px;border-radius:var(--st-radius,16px);background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 4px 16px rgba(20,40,60,.06))}
-.sp-fc+.sp-fc{margin-top:10px}
-.sp-fh{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-.sp-fh b{font-size:14px;font-weight:900;color:var(--st-ink,#1d2939)}
-.sp-ic{display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:var(--st-soft,#eef3f7);color:var(--st-accent,#1c5a86)}
-.sp-kw{margin-left:auto;font-size:12px;font-weight:800;border-radius:999px;padding:3px 9px;background:var(--st-soft,#eef3f7);color:var(--st-ink-soft,#4d6074);white-space:nowrap}
-.sp-kw.up{background:rgba(217,48,37,.1);color:var(--st-up,#D93025)}.sp-kw.down{background:rgba(11,143,85,.1);color:var(--st-down,#0B8F55)}
-.sp-legend{display:flex;gap:12px;align-items:center;font-size:11px;font-weight:700;color:var(--st-ink-soft,#4d6074);margin-bottom:2px}
-.sp-legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:-1px}
-.sp-legend em{margin-left:auto;font-style:normal;color:var(--st-ink-faint,#94a3ae)}
-.sp-svg{display:block;width:100%;height:auto;overflow:visible}
-.sp-ax{font-size:9px;font-weight:600;fill:var(--st-ink-faint,#8b9bab)}
-.sp-vl{font-size:10px;font-weight:800;fill:var(--st-up,#D93025)}
-.sp-zero{stroke:var(--st-sep,#d5dde5);stroke-width:1}
-.sp-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
-.sp-tiles div{padding:6px 8px;border-radius:10px;background:var(--st-soft,#f3f6f9)}
-.sp-tiles span{display:block;font-size:10.5px;color:var(--st-ink-faint,#8b9bab);font-weight:600}
-.sp-tiles b{font-size:14px;font-weight:900;font-variant-numeric:tabular-nums}
-.sp-score{display:flex;align-items:baseline;gap:6px;margin-bottom:6px}
-.sp-score b{font-size:28px;font-weight:900;color:var(--st-ink,#1d2939)}.sp-score span{font-size:12px;color:var(--st-ink-faint,#94a3ae)}
-.sp-fr{display:grid;grid-template-columns:78px 1fr 40px;gap:8px;align-items:center;padding:4px 0}
-.sp-fr span{white-space:nowrap;font-size:12.5px;font-weight:700;color:var(--st-ink-soft,#4d6074)}
-.sp-fr i{height:8px;border-radius:5px;background:var(--st-soft,#eef3f7);overflow:hidden}
-.sp-fr i b{display:block;height:100%;border-radius:5px;background:var(--st-accent,#1c5a86)}
-.sp-fr i b.hi{background:var(--st-up,#D93025)}.sp-fr i b.lo{background:#f2a33a}.sp-fr em small{font-size:10.5px;font-weight:700;color:var(--st-ink-faint,#94a3ae)}
-.sp-fr em{font-style:normal;font-size:13px;font-weight:900;text-align:right;font-variant-numeric:tabular-nums}
-.sp-empty,.sp-note,.sp-src{margin:4px 0;font-size:12px;line-height:1.6;color:var(--st-ink-faint,#94a3ae)}
-.sp-src{margin-top:8px;font-size:10.5px}
-.sp-foot{margin:14px 2px 0;font-size:11px;line-height:1.6;color:var(--st-ink-faint,#94a3ae)}
-.sp-news a{color:inherit}
-@media(max-width:360px){.sp-px b{font-size:21px}}
+#sp-detail{max-width:560px;margin:0 auto}
+#sp-detail .sp-back{display:inline-block;margin:0 0 10px;padding:8px 14px 8px 10px;border-radius:999px;background:var(--st-surface,#fff);font-size:14px;font-weight:700;color:var(--st-accent,#1F5A85)!important;text-decoration:none;box-shadow:0 1px 3px rgba(16,40,64,.08)}
+#sp-detail .wbk-verdict{min-height:0}
+#sp-detail .sp-mine{margin:10px 0 0;font-size:13.5px!important;color:var(--soft)!important}
+#sp-detail .sp-mine span{margin-left:12px}#sp-detail .sp-mine b{font-weight:700}
+#sp-detail .sp-score{display:flex;gap:12px;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--tint)}
+#sp-detail .sp-score>div{flex:1;min-width:0}
+#sp-detail .sp-score .wbk-ring{width:48px;height:48px}#sp-detail .sp-score .wbk-ring i{width:38px;height:38px;font-size:17px}
+#sp-detail .sp-score p{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;margin:7px 0 0;font-size:12px!important;color:var(--soft)!important}
+#sp-detail .sp-score s{display:inline-block;width:8px;height:8px;border-radius:3px;margin-right:4px}
+#sp-detail .sp-wait{padding:44px 14px;text-align:center;font-size:14px;color:var(--soft)}
+#sp-detail .sp-qa{padding:2px 14px}
+#sp-detail .sp-q{margin:0;padding:0;border:0;border-top:1px solid var(--tint);border-radius:0;background:none;box-shadow:none;scroll-margin-top:96px}
+#sp-detail .sp-q:first-child{border-top:0}
+#stockbot-app #stockbot-shell #app-page-content #sp-detail .sp-q>summary,#sp-detail .sp-q>summary{display:grid;grid-template-columns:minmax(0,1fr) 78px 66px 9px;gap:10px;align-items:center;min-height:68px;margin:0;padding:15px 0!important;list-style:none;cursor:pointer;touch-action:manipulation}
+#sp-detail .sp-q>summary::-webkit-details-marker{display:none}
+#sp-detail .sp-q>summary::after{content:"";position:static!important;width:7px;height:7px;margin:0;border:solid var(--faint);border-width:0 1.8px 1.8px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s}
+#sp-detail .sp-q[open]>summary::after{transform:translateY(2px) rotate(225deg)}
+#sp-detail .sp-t b{display:block;font-size:15.5px!important;font-weight:700!important;line-height:1.35;white-space:nowrap;color:var(--ink)!important}
+#sp-detail .sp-t small{display:block;margin-top:2px;overflow:hidden;text-overflow:ellipsis;font-size:12.5px!important;font-weight:400!important;white-space:nowrap;color:var(--soft)!important}
+#sp-detail .sp-q>summary>em{font-style:normal;font-size:15.5px;font-weight:700;text-align:right;white-space:nowrap}
+#sp-detail .sp-mini{display:block;width:100%;height:auto}#sp-detail .sp-line{fill:none;stroke-width:1.8;stroke-linejoin:round}
+#sp-detail .sp-band{position:relative;display:block;height:9px;border-radius:5px;background:linear-gradient(90deg,#8FB8D6,#E3E3DA 50%,#E59A45)}
+#sp-detail .sp-band u{position:absolute;top:-3px;width:15px;height:15px;margin-left:-7px;border-radius:50%;background:#fff;border:4px solid #13283B}
+#sp-detail .sp-body{padding:0 0 16px}
+#sp-detail .sp-in+.sp-in{margin-top:18px;padding-top:16px;border-top:1px solid var(--tint)}
+#sp-detail .sp-news{margin-top:0;border-top:0}
+#sp-detail .sp-news b{display:block;line-height:1.5}#sp-detail .sp-news a{display:block;color:inherit!important;text-decoration:none}
+#sp-detail .sp-news p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#sp-detail .sp-foot{margin:4px 6px 0;font-size:12px!important;line-height:1.6;color:var(--faint)!important}
+@media(max-width:374px){#stockbot-app #stockbot-shell #app-page-content #sp-detail .sp-q>summary{grid-template-columns:minmax(0,1fr) 52px 62px 9px}}
+@media(prefers-reduced-motion:reduce){#sp-detail *{animation:none!important;transition:none!important}}
+"""
+
+
+# ───────────── 清單頁 ─────────────
+
+def trend_marks(rev_rows, quarters):
+    """清單的營收、獲利兩格，和內頁同一套判讀。"""
+    revenue, profit = wb_value._revenue(rev_rows), wb_value._profit(quarters)
+    return (wb_value.TREND.get(revenue and revenue["state"], wb_value.NONE), wb_value.TREND.get(profit and profit["state"], wb_value.NONE))
+
+
+def price_marks(value, chips):
+    """清單的股價、法人兩格，載入後才補；{"v": [字, 色], "f": [字, 色]}。"""
+    return {"v": list(wb_value._state(value["value"]) if value else wb_value.NONE), "f": list(wb_flow.side_word(chips) if chips else wb_value.NONE)}
+
+
+def list_row(code, name, price, pct, revenue, profit):
+    cell = lambda mark: f'<em class="t-{mark[1]}">{escape(mark[0])}</em>'
+    wait = lambda key: f'<em class="t-soft" data-mark="{key}">…</em>'
+    return (f'<a class="sk-r" href="/web/stock-analysis?code={escape(code)}" data-app-nav="1" data-code="{escape(code)}">'
+            f'<span><b>{escape(name)}</b><small>{price_text(price)} {change_html(pct)}</small></span>{wait("v")}{cell(revenue)}{cell(profit)}{wait("f")}</a>')
+
+
+def render_list(groups, query="", message=""):
+    """groups: [(標題, id, [列 html...], 空白說明)]。"""
+    radios, tabs, panels = [], [], []
+    for i, (title, gid, rows, empty) in enumerate(groups):
+        radios.append(f'<input type="radio" name="sk-g" id="sk-{gid}"{" checked" if i == 0 else ""}>')
+        tabs.append(f'<label for="sk-{gid}" data-no-haptic>{escape(title)} {len(rows)}</label>')
+        body = ('<div class="sk-t"><div class="sk-r sk-th"><span></span><i>股價</i><i>營收</i><i>獲利</i><i>法人</i></div>' + "".join(rows) + "</div>"
+                if rows else f'<p class="sk-empty">{escape(empty)}</p>')
+        panels.append(f'<div class="sk-panel sk-p-{gid}">{body}</div>')
+    rules = "".join(f'.sk-wrap #sk-{gid}:checked~.sk-tabs label[for=sk-{gid}]{{background:var(--st-ink,#13283B);color:var(--st-surface,#fff);font-weight:700}}'
+                    f'.sk-wrap #sk-{gid}:checked~.sk-p-{gid}{{display:block}}' for _t, gid, _r, _e in groups)
+    msg = f'<p class="sk-msg">{escape(message)}</p>' if message else ""
+    return (f'<style>{LIST_CSS}{rules}</style><div class="sk-wrap">'
+            '<form class="sk-search" method="get" action="/web/stocks" role="search">'
+            f'<input type="search" name="q" value="{escape(query, quote=True)}" placeholder="輸入代號或名稱，例如 2330" '
+            'autocomplete="off" enterkeyhint="search" aria-label="搜尋個股"><button type="submit">查詢</button></form>'
+            f'{msg}{"".join(radios)}<div class="sk-tabs">{"".join(tabs)}</div>{"".join(panels)}{LIST_SCRIPT}'
+            '<p class="sk-foot">點一檔就進個股頁。名稱下面是最近一次收盤價；股價欄是和同業、和自己過去一年比；營收看近三個月，獲利看近四季，法人看近 10 天。ETF 沒有營收和獲利。</p></div>')
+
+
+LIST_SCRIPT = """<script>(function(){
+  var wrap=document.currentScript.parentNode,f=wrap.querySelector('.sk-search');
+  f.addEventListener('submit',function(e){
+    if(!f.isConnected)return;var q=(f.q.value||'').trim();e.preventDefault();if(!q)return;
+    var b=f.querySelector('button');b.disabled=true;
+    fetch('/web/api/stock-resolve?q='+encodeURIComponent(q),{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){
+      b.disabled=false;
+      if(d&&d.code){var a=document.createElement('a');a.href='/web/stock-analysis?code='+encodeURIComponent(d.code);a.setAttribute('data-app-nav','1');a.hidden=true;f.appendChild(a);a.click();setTimeout(function(){a.remove()},50)}
+      else{var m=wrap.querySelector('.sk-msg');if(!m){m=document.createElement('p');m.className='sk-msg';f.after(m)}m.textContent='找不到「'+q+'」，請改用股票代號試試。'}
+    }).catch(function(){b.disabled=false;f.submit()});
+  },true);
+  // 股價和法人要抓一年日線才算得出來：先畫清單，再一批一批補上。
+  var codes=[].map.call(wrap.querySelectorAll('a.sk-r'),function(a){return a.dataset.code}),i=0;
+  function put(code,mark){wrap.querySelectorAll('a.sk-r[data-code="'+code+'"] [data-mark]').forEach(function(el){
+    var m=mark&&mark[el.dataset.mark]||['—','soft'];el.textContent=m[0];el.className='t-'+m[1]})}
+  function next(){
+    var part=codes.slice(i,i+6);i+=6;if(!part.length||!wrap.isConnected)return;
+    fetch('/web/api/stocks/marks?codes='+encodeURIComponent(part.join(',')),{credentials:'same-origin'}).then(function(r){return r.json()}).catch(function(){return{}})
+      .then(function(d){part.forEach(function(c){put(c,d.marks&&d.marks[c])});next()});
+  }
+  next();
+})();</script>"""
+
+
+LIST_CSS = """
+.sk-wrap{max-width:560px;margin:0 auto}
+.sk-search{display:flex;gap:8px;margin:4px 0 12px}
+#app-page-content .sk-search input{flex:1;min-width:0;height:48px;margin:0;padding:0 14px;border-radius:14px;border:0;background:var(--st-surface,#fff);font-size:16px;color:var(--st-ink,#13283B);box-shadow:var(--st-shadow,0 6px 18px rgba(16,40,64,.05))}
+#app-page-content .sk-search button{height:48px!important;margin:0!important;padding:0 18px!important;border-radius:14px!important;border:0!important;background:var(--st-accent,#1F5A85)!important;color:#fff!important;font-weight:700!important;font-size:15px!important}
+.sk-msg{margin:-4px 0 10px;font-size:13px;color:var(--st-warn,#B25E00)}
+.sk-wrap>input{position:absolute!important;width:1px!important;height:1px!important;margin:0!important;padding:0!important;opacity:0;pointer-events:none;-webkit-appearance:none;appearance:none}
+.sk-tabs{display:flex;gap:2px;margin:0 0 12px;padding:4px;border-radius:14px;background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 6px 18px rgba(16,40,64,.05))}
+.sk-tabs label{flex:1;height:40px;line-height:40px;margin:0;border-radius:10px;text-align:center;font-size:14.5px;color:var(--st-ink-soft,#4D6074);cursor:pointer}
+.sk-panel{display:none}
+.sk-t{padding:6px 14px;border-radius:20px;background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 6px 18px rgba(16,40,64,.05))}
+#app-page-content .sk-t .sk-r{display:grid!important;grid-template-columns:minmax(0,1fr) repeat(4,43px);gap:6px;align-items:center;min-height:62px;margin:0;padding:0!important;border:0;border-top:1px solid var(--st-soft,#EEF2F5);border-radius:0!important;background:none!important;box-shadow:none!important;text-align:center;text-decoration:none!important;color:var(--st-ink,#13283B)!important;font-variant-numeric:tabular-nums}
+#app-page-content .sk-t .sk-th{min-height:36px;border-top:0}
+.sk-th i{font-style:normal;font-size:12.5px;color:var(--st-ink-faint,#6B7F92)}
+.sk-r>span{min-width:0;text-align:left}
+.sk-r b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:700;line-height:1.35}
+.sk-r small{font-size:12.5px;white-space:nowrap;color:var(--st-ink-soft,#4D6074)}
+.sk-r em{font-style:normal;font-size:14.5px;font-weight:700;white-space:nowrap}
+.sk-r .up,.sk-r .t-up{color:var(--st-up,#D12C2F)}.sk-r .down,.sk-r .t-down{color:var(--st-down,#0F9D63)}.sk-r .t-navy{color:var(--st-accent,#1F5A85)}.sk-r .t-warn{color:var(--st-warn,#B25E00)}.sk-r .t-soft{color:var(--st-ink-soft,#4D6074)}
+.sk-empty{padding:18px 4px;font-size:14px;color:var(--st-ink-soft,#4D6074)}
+.sk-foot{margin:10px 6px 0;font-size:12px;line-height:1.6;color:var(--st-ink-faint,#6B7F92)}
 """

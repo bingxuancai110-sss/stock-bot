@@ -31,12 +31,6 @@ def test_render_zones_sheet_and_empty_tdcc_message():
     assert "hc-ztabs" in page and "下一週的資料進來" in page
 
 
-def test_eps_yoy_compares_same_quarter_last_year():
-    q = [(2025, 3, [0, 0, 0, 0, 10.0]), (2025, 4, [0, 0, 0, 0, 11]), (2026, 1, [0, 0, 0, 0, 12]),
-         (2026, 2, [0, 0, 0, 0, 13]), (2026, 3, [0, 0, 0, 0, 15.0])]
-    assert round(hc.eps_yoy(q)) == 50
-
-
 def test_margin_board_ranks_by_relative_drop():
     import home_chips as hc
     import datetime as dt
