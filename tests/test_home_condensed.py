@@ -4,7 +4,7 @@ import re
 
 from tests.main_function_loader import functions_tree, source
 
-NAMES = {"fmt_pct", "_hv2_group_html", "_hv2_versus", "_hv2_today_strip", "_hv2_spark", "_hv2_panel_buttons", "_hv2_head_html"}
+NAMES = {"fmt_pct", "_hv2_group_html", "_hv2_versus", "_hv2_today_strip", "_hv2_panel_buttons", "_hv2_head_html"}
 
 
 def load(**stubs):
@@ -49,14 +49,6 @@ def test_group_shows_total_of_the_whole_side():
     out = ns["_hv2_group_html"]("down", "拖累", 6, "<p></p>", limit=4, total=-2.456)
     assert "拖累 6 檔" in out and ">-2.46<" in out and 'data-limit="4"' in out
     assert ">0.00<" in ns["_hv2_group_html"]("up", "拉抬", 0, "", total=0)
-
-
-def test_spark_needs_real_history():
-    ns = load()
-    assert ns["_hv2_spark"]([1, 2]) == '<i class="hv2-spark"></i>'
-    assert 'hv2-spark up' in ns["_hv2_spark"]([1, 2, 3, 4, 5])
-    assert 'hv2-spark down' in ns["_hv2_spark"]([5, 4, 3, 2, 1])
-    assert "nan" not in ns["_hv2_spark"]([3] * 8)
 
 
 def test_market_and_chips_are_icon_buttons():

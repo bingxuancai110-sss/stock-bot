@@ -30167,7 +30167,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=home-1225">
+<link rel="stylesheet" href="/static/today.css?v=home-1229">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -46434,7 +46434,7 @@ _HV2_JS = r'''<script>
       +'<svg class="duel-days" viewBox="0 0 '+W+' 34" aria-hidden="true">'+days.map(function(v,i){var h=Math.max(2.5,Math.sqrt(Math.abs(v)/most)*15);return '<rect class="'+(v>0?'duel-win':'duel-lose')+'" x="'+(i*step+1).toFixed(1)+'" y="'+(v>0?16-h:18).toFixed(1)+'" width="'+Math.max(2,Math.min(26,step-3)).toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2.5"/>';}).join('')+'</svg>'
       +'<p><span>每天贏或輸大盤</span><b>'+days.length+' 天裡贏 '+won+' 天</b></p>';
   }
-  // 支撐壓力尺和「要注意」：隨後補上，拿不到就維持走勢小圖。
+  // 支撐壓力和「要注意」：隨後補上，拿不到就只留股價。
   (function(){
     if(!window.fetch||root.hasAttribute('data-home-empty'))return;
     var token='';try{token=new URLSearchParams(location.search).get('t')||localStorage.getItem('stockbot_web_token')||'';}catch(ignore){}
@@ -46443,11 +46443,11 @@ _HV2_JS = r'''<script>
       .then(function(data){
         var levels=data.levels||{};
         root.querySelectorAll('.hv2-hold[data-code]').forEach(function(card){
-          var level=levels[card.dataset.code],slot=card.querySelector('[data-home-rail]'),price=card.querySelector('[data-home-holding-price]');
-          if(!level||!level[0]||!level[1]||!slot||!price)return;
-          function money(v){return Number(v).toLocaleString('en-US',{maximumFractionDigits:v>=1000?0:v>=100?1:2});}
-          slot.innerHTML='<span class="rail"><i></i></span><small><em>撐 </em>'+money(level[0])+'</small><small><em>壓 </em>'+money(level[1])+'</small>';
-          function place(){var now=Number(price.textContent.replace(/,/g,''));if(now>0)slot.querySelector('i').style.left=(Math.max(0,Math.min(1,(now-level[0])/(level[1]-level[0])))*100).toFixed(1)+'%';}
+          var level=levels[card.dataset.code];if(!level)return;
+          function money(v){return v?Number(v).toLocaleString('en-US',{maximumFractionDigits:v>=1000?0:v>=100?1:2}):'—';}
+          var slot=card.querySelector('[data-home-rail]'),price=card.querySelector('[data-home-holding-price]'),span=level[1]-level[0];if(!level[0]||!level[1]||!(span>0))return;
+          slot.innerHTML='<span class="rail"><i></i></span><small>撐 '+money(level[0])+'</small><small>壓 '+money(level[1])+'</small>';
+          function place(){var now=Number(price.textContent.replace(/,/g,''));if(now>0)slot.querySelector('i').style.left=(Math.max(0,Math.min(1,(now-level[0])/span))*100).toFixed(1)+'%';}
           place();new MutationObserver(place).observe(price,{childList:true,characterData:true,subtree:true});
         });
         var box=root.querySelector('[data-home-watch]'),list=data.notes||[];if(!box||!list.length)return;
@@ -46456,27 +46456,7 @@ _HV2_JS = r'''<script>
           link.href='/web/stock-analysis?code='+encodeURIComponent(item.code);link.dataset.appNav='1';dot.className=item.tone;var card=root.querySelector('.hv2-hold[data-code="'+item.code+'"]');name.textContent=card&&card.dataset.name||item.name;text.className=item.tone;text.textContent=item.text;
           link.append(dot,name,text);box.appendChild(link);
         });box.hidden=false;
-      }).catch(function(){});
-  })();
-  // 收盤快照沒帶日線的持股，走勢小圖另外補；補不到就留白，不擋其他內容。
-  (function(){
-    var blanks=Array.prototype.slice.call(root.querySelectorAll('.hv2-hold[data-code]')).filter(function(card){return card.querySelector('i.hv2-spark');});
-    if(!blanks.length||!window.fetch)return;
-    var token='';try{token=new URLSearchParams(location.search).get('t')||localStorage.getItem('stockbot_web_token')||'';}catch(ignore){}
-    var codes=blanks.map(function(card){return card.dataset.code;}).slice(0,40);
-    fetch('/web/api/workbench/sparklines?codes='+encodeURIComponent(codes.join(','))+(token?'&t='+encodeURIComponent(token):''),{credentials:'same-origin',headers:{Accept:'application/json'}})
-      .then(function(response){return response.ok?response.json():{};})
-      .then(function(data){
-        var series=data.series||{};
-        blanks.forEach(function(card){
-          var values=(series[card.dataset.code]||[]).map(Number).filter(Number.isFinite),slot=card.querySelector('i.hv2-spark');
-          if(!slot||values.length<5)return;
-          var low=Math.min.apply(null,values),high=Math.max.apply(null,values),svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS('http://www.w3.org/2000/svg','path');
-          svg.setAttribute('class','hv2-spark '+(values[values.length-1]>=values[0]?'up':'down'));svg.setAttribute('viewBox','0 0 56 24');svg.setAttribute('aria-hidden','true');
-          path.setAttribute('d','M'+values.map(function(value,i){return (1+i*54/(values.length-1)).toFixed(1)+' '+(2+(high-value)/((high-low)||1)*20).toFixed(1);}).join('L'));
-          svg.appendChild(path);slot.replaceWith(svg);
-        });
-      }).catch(function(){});
+      }).catch(function(){}).then(function(){root.querySelectorAll('[data-home-rail]:empty').forEach(function(slot){slot.hidden=true;});});
   })();
   function writeText(el,value){if(el&&el.textContent!==value)el.textContent=value;}
   function signed(value){return(value>0?'+':'')+value.toFixed(2);}
@@ -46574,7 +46554,8 @@ _HV2_JS = r'''<script>
         return ascending?delta:-delta;
       });
       cards.forEach(function(c){list.appendChild(c);});
-      root.querySelectorAll('[data-hv2-sort]').forEach(function(x){x.classList.toggle('is-active',x===sort);x.setAttribute('aria-pressed',x===sort?'true':'false');});syncAll();return;}
+      root.querySelectorAll('[data-hv2-sort]').forEach(function(x){x.classList.toggle('is-active',x===sort);x.setAttribute('aria-pressed',x===sort?'true':'false');});
+      writeText(root.querySelector('[data-hv2-sort-note]'),{name:'名稱',weight:'占比',gain:'今天賺賠',pnl:'總損益'}[key]+'，'+(key==='name'?(ascending?'筆畫少到多':'筆畫多到少'):key==='weight'?(ascending?'小到大':'大到小'):(ascending?'賠最多在前':'賺最多在前')));syncAll();return;}
   });
   root.addEventListener('keydown',function(ev){if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('[data-home-chart-row]')){ev.preventDefault();ev.target.click();}});
   var busy=false;
@@ -46688,18 +46669,6 @@ def _hv2_panel_buttons():
     panels = "".join(f'<div id="home-panel-{key}" data-home-panel="{key}" hidden>{body or empty}</div>'
                      for key, _short, _title, _icon, body in items)
     return buttons, panels
-
-
-def _hv2_spark(closes):
-    """近一個月收盤走勢小圖；資料不足就留白。"""
-    values = [float(v) for v in (closes or []) if v][-22:]
-    if len(values) < 5:
-        return '<i class="hv2-spark"></i>'
-    low, high = min(values), max(values)
-    points = "L".join(f"{1 + i * 54 / (len(values) - 1):.1f} {2 + (high - v) / ((high - low) or 1) * 20:.1f}"
-                      for i, v in enumerate(values))
-    return (f'<svg class="hv2-spark {"up" if values[-1] >= values[0] else "down"}" viewBox="0 0 56 24" aria-hidden="true">'
-            f'<path d="M{points}"/></svg>')
 
 
 def _hv2_head_html(d):
@@ -47696,7 +47665,9 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
       var price=card.querySelector('[data-home-holding-price]'),day=card.querySelector('[data-home-holding-day]');
       updateQuote(price,Number(q.close).toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2}).replace(/[.]00$/,''));
       var gain=card.querySelector('[data-home-holding-gain]'),amount=amounts[card.dataset.code];
-      if(gain&&amount!=null){var money=(amount>0?'+':'')+Number(amount).toLocaleString('en-US');gain.dataset.homeOriginal=money;gain.classList.toggle('up',amount>0);gain.classList.toggle('down',amount<0);if(window.__stockbotHomePrivacyMasked!==true)setText(gain,money);}
+      if(gain&&amount!=null){var money=(amount>0?'+':'')+Number(amount).toLocaleString('en-US');gain.dataset.homeOriginal=money;gain.classList.toggle('up',amount>0);gain.classList.toggle('down',amount<0);if(window.__stockbotHomePrivacyMasked!==true)setText(gain,money);card.dataset.gain=amount;}
+      var total=card.querySelector('[data-home-holding-total]'),cost=Number(card.dataset.cost);
+      if(total&&cost>0){var profit=Number(q.close)*Number(card.dataset.shares)*(1-Number(card.dataset.exitRate||0))-cost,share=card.querySelector('[data-home-holding-total-pct]'),shown=(profit>0?'+':'')+Math.round(profit).toLocaleString('en-US');card.dataset.pnl=profit;total.dataset.homeOriginal=shown;if(window.__stockbotHomePrivacyMasked!==true)setText(total,shown);if(share)setText(share,(profit>0?'+':'')+(profit/cost*100).toFixed(2)+'%');[total,share].forEach(function(node){if(node){node.classList.toggle('up',profit>0);node.classList.toggle('down',profit<0);}});}
       if(day&&q.pct!=null){updateQuote(day,pct(q.pct),true);day.dataset.lim=window.sbLimit?window.sbLimit(q.close,q.pct,card.dataset.code):'';}
       var stamp=(q.source||'來源未提供')+' · 行情 '+(q.updated_at||'時間未提供')+' · 讀取 '+(q.fetched_at||'時間未提供');
       if(price)price.title=stamp;
@@ -47877,6 +47848,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     _home_alloc_gradient = ("conic-gradient(" + ", ".join(_home_alloc_parts) + ")") if _home_alloc_parts else "conic-gradient(#d9e3ed 0 100%)"
     _home_holding_rows = []
     _home_cost_by_code = {}
+    _home_net_pct = {str(_h.get("code") or "").strip(): _h.get("pl") for _h in (holdings or [])}
     for _h in (holdings or []):
         try:
             _hc = str(_h.get("code") or "").strip()
@@ -47896,7 +47868,10 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         _bar_width = min(100.0, max(0.0, _weight))
         _meta_bar = min(100.0, max(0.0, _weight / _home_max_weight * 100.0)) if _home_max_weight > 0 else 0.0
         _cost = _home_cost_by_code.get(_row["code"])
-        _pnl = (_row["value"] - _cost) if _cost is not None else None
+        # 和持股頁同一種算法：已扣掉賣出手續費與證交稅。
+        _net_pct = _home_net_pct.get(_row["code"])
+        _pnl = (_cost * _net_pct / 100.0 if _net_pct is not None else _row["value"] - _cost) if _cost is not None and _row["value"] else None
+        _exit_rate = (_row["value"] - _cost - _pnl) / _row["value"] if _pnl is not None else 0.0
         _pnl_sort = _pnl if _pnl is not None else -1e30
         _code_attr = html.escape(_row["code"], quote=True)
         _name_attr = html.escape(_row["name"], quote=True)
@@ -47908,20 +47883,27 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         _gain = _day_amounts.get(_row["code"])
         _gain_text = f"{_gain:+,.0f}" if _gain is not None else "—"
         _gain_tone = "" if not _gain else "up" if _gain > 0 else "down"
-        _total_text = f"總 {_pnl / _cost * 100:+.0f}%" if _pnl is not None and _cost else ""
+        _total_text = f"{_pnl:+,.0f}" if _pnl is not None else "—"
+        _total_pct = f"{_pnl / _cost * 100:+.2f}%" if _pnl is not None and _cost else "—"
+        _total_tone = "" if not _pnl else "up" if _pnl > 0 else "down"
         _home_holding_rows.append(
-            f'<article class="hv2-hold" data-hv2-item data-code="{_code_attr}" data-shares="{_row["shares"]:.6f}" data-name="{_name_attr}" data-value="{_row["value"]:.2f}" data-weight="{_weight:.4f}" data-pnl="{_pnl_sort:.2f}">'
-            f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{_total_text or html.escape(_row["code"])}</small></span><span class="hv2-rail" data-home-rail>{_hv2_spark(_hv2_q.get("closes"))}</span>'
-            f'<span class="hv2-c"><b class="{_gain_tone}" data-home-holding-gain data-home-sensitive data-home-original="{_gain_text}">{_gain_text}</b>'
-            f'<small><span data-home-holding-price>{_price_text}</span> <span data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</span></small></span></span></button>'
-            f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>目前權重</small><b>{_weight:.1f}%</b></div></div>'
+            f'<article class="hv2-hold" data-hv2-item data-code="{_code_attr}" data-shares="{_row["shares"]:.6f}" data-name="{_name_attr}" data-value="{_row["value"]:.2f}" data-weight="{_weight:.4f}" data-pnl="{_pnl_sort:.2f}" data-gain="{_gain if _gain is not None else -1e30:.2f}" data-cost="{_cost or 0:.2f}" data-exit-rate="{_exit_rate:.6f}">'
+            f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hq-row"><span class="hq-name"><b>{html.escape(_row["name"])}</b><small>占 {_weight:.1f}%</small></span>'
+            f'<span class="hq-mid"><span class="hq-quote"><b data-home-holding-price>{_price_text}</b>'
+            f'<small data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</small></span>'
+            '<span class="hq-rail" data-home-rail></span></span>'
+            f'<span class="hq-cell"><b class="{_gain_tone}" data-home-holding-gain data-home-sensitive data-home-original="{_gain_text}">{_gain_text}</b>'
+            f'<small class="{_total_tone}" data-home-holding-total data-home-sensitive data-home-original="{_total_text}">{_total_text}</small></span></span></button>'
+            f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>總報酬率</small><b class="{_total_tone}" data-home-holding-total-pct>{_total_pct}</b></div></div>'
             f'<p class="hv2-sub" data-home-holding-source>{html.escape(_hv2_quote_info)}</p>'
             f'<div class="hv2-acts"><a class="hv2-act" href="/web/stock-analysis?code={html.escape(_row["code"], quote=True)}">分析這檔股票 →</a></div></div></article>')
     _home_holdings_preview_html = (
         '<section class="hv2-sec" aria-label="首頁完整持股明細">'
-        '<div class="hv2-st"><span class="hv2-h">我的持股</span><div class="hv2-seg" role="group" aria-label="持股排序"><button type="button" data-hv2-sort="weight" data-order="desc" class="is-active" aria-pressed="true">占比</button><button type="button" data-hv2-sort="pnl" aria-pressed="false">損益</button><button type="button" data-hv2-sort="name" aria-pressed="false">名稱</button></div></div>'
+        '<div class="hv2-st"><span class="hv2-h">我的持股</span><span class="hv2-cnt" data-hv2-sort-note role="status">占比，大到小</span></div>'
         + ('<div class="hv2-finder"><input type="search" data-hold-search autocomplete="off" aria-label="搜尋我的持股" placeholder="多檔搜尋，以空格分隔"><button type="button" data-hold-clear hidden aria-label="清除搜尋">清除</button><span data-hold-count role="status"></span></div>' if _home_holding_rows else '')
-        + '<div class="hv2-group" data-hv2-group data-hv2-holdings data-limit="5"><div data-hv2-list data-hv2-rows>'
+        + '<div class="hv2-group" data-hv2-group data-hv2-holdings data-limit="5">'
+        + ('<div class="hq-row hq-head" role="group" aria-label="持股排序"><span><button type="button" data-hv2-sort="name" aria-pressed="false">名稱</button><button type="button" data-hv2-sort="weight" data-order="desc" class="is-active" aria-pressed="true">占比</button></span><span>股價・支撐壓力</span><span><button type="button" data-hv2-sort="gain" aria-pressed="false">今天</button><button type="button" data-hv2-sort="pnl" aria-pressed="false">總損益</button></span></div>' if _home_holding_rows else '')
+        + '<div data-hv2-list data-hv2-rows>'
         + (''.join(_home_holding_rows) if _home_holding_rows else '<div class="hv2-empty">尚無持股資料。</div>')
         + '</div><button type="button" class="hv2-more" data-hv2-more hidden>查看其餘持股 ▾</button></div></section>')
     # 首頁不再重複顯示圓餅圖；目標配置由原本的配置功能負責。
