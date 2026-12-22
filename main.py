@@ -30167,7 +30167,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=home-1227">
+<link rel="stylesheet" href="/static/today.css?v=home-1228">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -46434,7 +46434,7 @@ _HV2_JS = r'''<script>
       +'<svg class="duel-days" viewBox="0 0 '+W+' 34" aria-hidden="true">'+days.map(function(v,i){var h=Math.max(2.5,Math.sqrt(Math.abs(v)/most)*15);return '<rect class="'+(v>0?'duel-win':'duel-lose')+'" x="'+(i*step+1).toFixed(1)+'" y="'+(v>0?16-h:18).toFixed(1)+'" width="'+Math.max(2,Math.min(26,step-3)).toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2.5"/>';}).join('')+'</svg>'
       +'<p><span>每天贏或輸大盤</span><b>'+days.length+' 天裡贏 '+won+' 天</b></p>';
   }
-  // 支撐壓力尺和「要注意」：隨後補上，拿不到就維持走勢小圖。
+  // 支撐壓力和「要注意」：隨後補上，拿不到就留橫線。
   (function(){
     if(!window.fetch||root.hasAttribute('data-home-empty'))return;
     var token='';try{token=new URLSearchParams(location.search).get('t')||localStorage.getItem('stockbot_web_token')||'';}catch(ignore){}
@@ -46443,12 +46443,9 @@ _HV2_JS = r'''<script>
       .then(function(data){
         var levels=data.levels||{};
         root.querySelectorAll('.hv2-hold[data-code]').forEach(function(card){
-          var level=levels[card.dataset.code],slot=card.querySelector('[data-home-rail]'),price=card.querySelector('[data-home-holding-price]');
-          if(!level||!level[0]||!level[1]||!slot||!price)return;
-          function money(v){return Number(v).toLocaleString('en-US',{maximumFractionDigits:v>=1000?0:v>=100?1:2});}
-          slot.innerHTML='<small>支撐 <b>'+money(level[0])+'</b></small><span class="rail"><i></i></span><small>壓力 <b>'+money(level[1])+'</b></small>';
-          function place(){var now=Number(price.textContent.replace(/,/g,''));if(now>0)slot.querySelector('i').style.left=(Math.max(0,Math.min(1,(now-level[0])/(level[1]-level[0])))*100).toFixed(1)+'%';}
-          place();new MutationObserver(place).observe(price,{childList:true,characterData:true,subtree:true});
+          var level=levels[card.dataset.code];if(!level)return;
+          function money(v){return v?Number(v).toLocaleString('en-US',{maximumFractionDigits:v>=1000?0:v>=100?1:2}):'—';}
+          card.querySelector('[data-home-support]').textContent=money(level[0]);card.querySelector('[data-home-resistance]').textContent=money(level[1]);
         });
         var box=root.querySelector('[data-home-watch]'),list=data.notes||[];if(!box||!list.length)return;
         list.forEach(function(item){
@@ -46456,7 +46453,7 @@ _HV2_JS = r'''<script>
           link.href='/web/stock-analysis?code='+encodeURIComponent(item.code);link.dataset.appNav='1';dot.className=item.tone;var card=root.querySelector('.hv2-hold[data-code="'+item.code+'"]');name.textContent=card&&card.dataset.name||item.name;text.className=item.tone;text.textContent=item.text;
           link.append(dot,name,text);box.appendChild(link);
         });box.hidden=false;
-      }).catch(function(){}).then(function(){root.querySelectorAll('[data-home-rail]:empty').forEach(function(slot){slot.hidden=true;});});
+      }).catch(function(){});
   })();
   function writeText(el,value){if(el&&el.textContent!==value)el.textContent=value;}
   function signed(value){return(value>0?'+':'')+value.toFixed(2);}
@@ -47889,12 +47886,12 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         _home_holding_rows.append(
             f'<article class="hv2-hold" data-hv2-item data-code="{_code_attr}" data-shares="{_row["shares"]:.6f}" data-name="{_name_attr}" data-value="{_row["value"]:.2f}" data-weight="{_weight:.4f}" data-pnl="{_pnl_sort:.2f}" data-gain="{_gain if _gain is not None else -1e30:.2f}" data-cost="{_cost or 0:.2f}" data-exit-rate="{_exit_rate:.6f}">'
             f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hq-row"><span class="hq-name"><b>{html.escape(_row["name"])}</b><small>占 {_weight:.1f}%</small></span>'
-            f'<span class="hq-cell"><b data-home-holding-price>{_price_text}</b></span>'
-            f'<span class="hq-cell"><b class="{_gain_tone}" data-home-holding-gain data-home-sensitive data-home-original="{_gain_text}">{_gain_text}</b>'
+            f'<span class="hq-cell"><b data-home-holding-price>{_price_text}</b>'
             f'<small data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</small></span>'
-            f'<span class="hq-cell"><b class="{_total_tone}" data-home-holding-total data-home-sensitive data-home-original="{_total_text}">{_total_text}</b>'
-            f'<small class="{_total_tone}" data-home-holding-total-pct>{_total_pct}</small></span></span><span class="hq-rail" data-home-rail></span></button>'
-            f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>目前權重</small><b>{_weight:.1f}%</b></div></div>'
+            '<span class="hq-cell"><b data-home-resistance>—</b><small data-home-support>—</small></span>'
+            f'<span class="hq-cell"><b class="{_gain_tone}" data-home-holding-gain data-home-sensitive data-home-original="{_gain_text}">{_gain_text}</b>'
+            f'<small class="{_total_tone}" data-home-holding-total data-home-sensitive data-home-original="{_total_text}">{_total_text}</small></span></span></button>'
+            f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>總報酬率</small><b class="{_total_tone}" data-home-holding-total-pct>{_total_pct}</b></div></div>'
             f'<p class="hv2-sub" data-home-holding-source>{html.escape(_hv2_quote_info)}</p>'
             f'<div class="hv2-acts"><a class="hv2-act" href="/web/stock-analysis?code={html.escape(_row["code"], quote=True)}">分析這檔股票 →</a></div></div></article>')
     _home_holdings_preview_html = (
@@ -47902,7 +47899,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         '<div class="hv2-st"><span class="hv2-h">我的持股</span><span class="hv2-cnt" data-hv2-sort-note role="status">占比，大到小</span></div>'
         + ('<div class="hv2-finder"><input type="search" data-hold-search autocomplete="off" aria-label="搜尋我的持股" placeholder="多檔搜尋，以空格分隔"><button type="button" data-hold-clear hidden aria-label="清除搜尋">清除</button><span data-hold-count role="status"></span></div>' if _home_holding_rows else '')
         + '<div class="hv2-group" data-hv2-group data-hv2-holdings data-limit="5">'
-        + ('<div class="hq-row hq-head" role="group" aria-label="持股排序"><span><button type="button" data-hv2-sort="name" aria-pressed="false">名稱</button><button type="button" data-hv2-sort="weight" data-order="desc" class="is-active" aria-pressed="true">占比</button></span><span>股價</span><button type="button" data-hv2-sort="gain" aria-pressed="false">今天</button><button type="button" data-hv2-sort="pnl" aria-pressed="false">總損益</button></div>' if _home_holding_rows else '')
+        + ('<div class="hq-row hq-head" role="group" aria-label="持股排序"><span><button type="button" data-hv2-sort="name" aria-pressed="false">名稱</button><button type="button" data-hv2-sort="weight" data-order="desc" class="is-active" aria-pressed="true">占比</button></span><span><i>股價</i><i>漲跌</i></span><span><i>壓力</i><i>支撐</i></span><span><button type="button" data-hv2-sort="gain" aria-pressed="false">今天</button><button type="button" data-hv2-sort="pnl" aria-pressed="false">總損益</button></span></div>' if _home_holding_rows else '')
         + '<div data-hv2-list data-hv2-rows>'
         + (''.join(_home_holding_rows) if _home_holding_rows else '<div class="hv2-empty">尚無持股資料。</div>')
         + '</div><button type="button" class="hv2-more" data-hv2-more hidden>查看其餘持股 ▾</button></div></section>')
