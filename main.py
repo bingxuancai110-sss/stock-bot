@@ -30098,7 +30098,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=6"></script>
+<script defer src="/static/workbench-kline.js?v=7"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -30117,7 +30117,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1222b">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1222c">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-26">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
 <script defer src="/static/onboarding-tour.js?v=tour-13"></script>
@@ -54994,7 +54994,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=6;
+  var WBK_V=7;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);

@@ -1,4 +1,4 @@
-"""個股頁：上面是股價、一句結論和評分，下面六個問題，點開才看細節。
+"""個股頁：上面是股價、一句結論和評分，下面一列一個問題，點開才看細節。
 
 細節卡片直接用選股工作台內頁的 wb_value／wb_flow／wb_kline，兩邊的數字和說法才會一樣。
 這裡只做排版，不連網、不碰資料庫；樣式裡的 .wbk*／.wbv*／.wbf* 由 main.py 從工作台那份帶進來。
@@ -110,7 +110,7 @@ def _line(values):
                  f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.6" class="wbf-{tone}"/>')
 
 
-# ───────────── 六個問題 ─────────────
+# ───────────── 問題列 ─────────────
 
 def _split(cards):
     return re.split(r"(?=<section )", cards)[1:]
@@ -169,13 +169,21 @@ def _chips_row(chips, cards):
                 word if word == "拉鋸" else "法人" + word, tone, _inside(keep))
 
 
+def _reads_row(kline):
+    """技術指標：每一項的說明和教學由 workbench-kline.js 在點開時畫，和雷達內頁同一份。"""
+    reads = kline["reads"]
+    mix = "".join(f'<i class="m-{name}" style="flex:{n}"></i>' for name, n in zip(("up", "warn", "", "down"), reads["mix"]) if n)
+    return _row("reads", "技術指標怎麼說？", reads["line"], f'<span class="sp-mix">{mix}</span>', reads["word"], reads["tone"],
+                '<div class="wbk-reads" data-wbk="reads"></div>')
+
+
 def _trend_row(kline):
     checks = kline["checks"]
     done = sum(c["ok"] for c in checks)
     word, tone = kline["trend"]
     rows = "".join(f'<li class="{"ok" if c["ok"] else ""}"><i>{wb_flow.TICK if c["ok"] else ""}</i><div><b>{escape(c["title"])}</b><p>{escape(c["text"])}</p></div><em>{escape(c["when"])}</em></li>'
                    for c in checks)
-    body = ('<div class="sp-in" data-sp-kline><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div><div data-wbk="more"></div></div>'
+    body = ('<div class="sp-in"><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div><div data-wbk="more"></div></div>'
             f'<div class="sp-in"><h4 class="wbk-h">趨勢走穩了嗎？<small>{len(checks)} 項達成 {done} 項</small></h4><ul class="wbk-checks">{rows}</ul></div>')
     return _row("trend", "股價走到哪了？", kline["verdict"].split("，")[-1], _line([v for v in kline["c"][-60:] if v is not None]), word, tone, body)
 
@@ -270,6 +278,8 @@ def render_answers(code, value, chips, kline, events, late=False):
         rows.append(_chips_row(chips, _split(wb_flow.render_chips(chips)[1])))
     if kline:
         rows.append(_trend_row(kline))
+        if kline["readings"]:
+            rows.append(_reads_row(kline))
     if events is not None:
         rows.append(_events_row(code, events, late))
     verdict = value["verdict"] if value else chips["verdict"] if chips else kline["verdict"] if kline else ""
@@ -286,7 +296,7 @@ def render_news(items):
     return f'<h5>相關新聞</h5><ul class="wbf-next sp-news">{rows}</ul>'
 
 
-# 內容是晚一點才載入的：載好後補上結論、打開網址指定的那一題，點開走勢才畫 K 線。
+# 內容是晚一點才載入的：載好後補上結論、打開網址指定的那一題，點開走勢或技術指標才抓 K 線（兩列共用一份）。
 SCRIPT = """<script>(function(){
   var root=document.getElementById('sp-detail');if(!root||root.dataset.ready)return;root.dataset.ready='1';
   var code=root.dataset.code,version=Number(root.dataset.kline),url='/web/api/workbench/kline?code='+encodeURIComponent(code)+'&mode=blackhorse';
@@ -294,14 +304,14 @@ SCRIPT = """<script>(function(){
     if(!box||box.dataset.ready)return;box.dataset.ready='1';
     var chart=box.querySelector('[data-wbk="chart"]');
     function start(){var lib=window.StockBotWorkbenchKline;if(!root.isConnected)return;
-      if(lib)lib.mount(box,{mode:'blackhorse',url:url});else{chart.innerHTML='<p class="wbk-foot">K 線暫時載入不了，收起來再點一次試試</p>';delete box.dataset.ready}}
+      if(lib)lib.mount(box,{mode:'blackhorse',full:true,url:url});else{chart.innerHTML='<p class="wbk-foot">K 線暫時載入不了，收起來再點一次試試</p>';delete box.dataset.ready}}
     var lib=window.StockBotWorkbenchKline;
     if(lib&&lib.version===version){start();return}
     chart.innerHTML='<p class="wbk-foot">K 線正在載入中…</p>';
     var tag=document.createElement('script');tag.src='/static/workbench-kline.js?v='+version;
     tag.onload=tag.onerror=function(){tag.remove();start()};document.head.appendChild(tag);
   }
-  root.addEventListener('toggle',function(e){if(e.target.matches('.sp-q')&&e.target.open)mount(e.target.querySelector('[data-sp-kline]'))},true);
+  root.addEventListener('toggle',function(e){if(e.target.matches('.sp-q[data-q="trend"],.sp-q[data-q="reads"]')&&e.target.open)mount(e.target.closest('.sp-qa'))},true);
   var tabs={fund:'revenue',industry:'value',chips:'chips',tdcc:'chips',tech:'trend',events:'events'};
   function filled(){
     var qa=root.querySelector('.sp-qa');if(!qa)return false;

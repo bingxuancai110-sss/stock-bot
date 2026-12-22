@@ -240,6 +240,15 @@ def _trend_word(close, ma20, ma60):
     return ("偏強", "up") if above == 2 else ("偏弱", "down") if not above else ("整理中", "soft")
 
 
+def _reads_summary(readings):
+    """技術指標那一列收起來時的樣子：一句話、結論、顏色，和色條的 [偏多, 要留意, 普通, 偏空] 項數。"""
+    count = {tone: sum(r["tone"] == tone for r in readings) for tone in ("up", "warn", "flat", "down")}
+    up, down = count["up"], count["down"]
+    line = "、".join(f"{n} 項{name}" for n, name in ((up, "偏多"), (down, "偏空"), (count["warn"], "要留意")) if n)
+    word, tone = ("偏多", "up") if up >= down + 2 else ("偏空", "down") if down >= up + 2 else ("拉鋸", "soft")
+    return {"line": line or "都在普通範圍", "word": word, "tone": tone, "mix": list(count.values())}
+
+
 def build_payload(stock, inst_rows, mode, turning=None):
     """mode: 'radar'、'blackhorse'、'turning' 或 'chips'；turning 是轉折快照的那一檔。
     inst_rows: [(日期, 三大法人合計張數)]，由舊到新。
@@ -392,6 +401,8 @@ def build_payload(stock, inst_rows, mode, turning=None):
     def cut(values, digits=2):
         return [None if v is None else round(v, digits) for v in values[start:]]
 
+    readings = _readings(closes, {"ma5": ma5, "ma20": ma20, "ma60": ma60, "dif": dif, "dea": dea,
+                                  "k": k9, "kd": d9, **extra})
     return {
         "mode": mode, "date": dates[last],
         "d": dates[start:], "o": cut(opens), "h": cut(highs), "l": cut(lows), "c": cut(closes),
@@ -400,8 +411,7 @@ def build_payload(stock, inst_rows, mode, turning=None):
         "k": cut(k9, 1), "kd": cut(d9, 1), "dif": cut(dif, 3), "dea": cut(dea, 3), "hist": cut(hist, 3),
         **{key: cut(values, 0 if key.startswith("obv") else 2 if key in ("bu", "bl", "atr") else 1)
            for key, values in extra.items()},
-        "readings": _readings(closes, {"ma5": ma5, "ma20": ma20, "ma60": ma60, "dif": dif, "dea": dea,
-                                       "k": k9, "kd": d9, **extra}),
+        "readings": readings, "reads": _reads_summary(readings),
         "inst": [None if v is None else round(v) for v in inst[start:]],
         "level": {"price": level, "i": level_i - start, "day": _md(dates[level_i])},
         "vol": {"ratio": None if ratio is None else round(ratio, 1),
