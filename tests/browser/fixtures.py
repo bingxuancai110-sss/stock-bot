@@ -11,7 +11,7 @@ def compile_node(n,local=ns):
  # Strip Flask decorators: these are isolated renderers, no app/database import.
  if isinstance(n,ast.FunctionDef):n.decorator_list=[]
  exec(compile(ast.Module(body=[n],type_ignores=[]),'<actual-renderer>','exec'),local)
-for name in ['_hv2_scope','_hv2_bang','compute_twr','fmt_pct','render_page','render_trend_chart','render_leaderboard_chart','_hv2_group_html','_hv2_versus','_hv2_today_strip','_hv2_panel_buttons','_hv2_head_html','_hv2_spark','_render_home_v2','render_workbench_body','web_more','render_position_allocation']:
+for name in ['_hv2_scope','_hv2_bang','compute_twr','fmt_pct','render_page','render_trend_chart','render_leaderboard_chart','_hv2_group_html','_hv2_versus','_hv2_today_strip','_hv2_panel_buttons','_hv2_head_html','_render_home_v2','render_workbench_body','web_more','render_position_allocation']:
  n=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name==name);compile_node(n)
 for n in tree.body:
  if isinstance(n,ast.Assign):

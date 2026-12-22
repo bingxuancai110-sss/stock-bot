@@ -30167,7 +30167,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=home-1226">
+<link rel="stylesheet" href="/static/today.css?v=home-1227">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -46446,7 +46446,7 @@ _HV2_JS = r'''<script>
           var level=levels[card.dataset.code],slot=card.querySelector('[data-home-rail]'),price=card.querySelector('[data-home-holding-price]');
           if(!level||!level[0]||!level[1]||!slot||!price)return;
           function money(v){return Number(v).toLocaleString('en-US',{maximumFractionDigits:v>=1000?0:v>=100?1:2});}
-          slot.innerHTML='<span class="rail"><i></i></span><small>支撐 '+money(level[0])+'</small><small>壓力 '+money(level[1])+'</small>';
+          slot.innerHTML='<small>支撐 <b>'+money(level[0])+'</b></small><span class="rail"><i></i></span><small>壓力 <b>'+money(level[1])+'</b></small>';
           function place(){var now=Number(price.textContent.replace(/,/g,''));if(now>0)slot.querySelector('i').style.left=(Math.max(0,Math.min(1,(now-level[0])/(level[1]-level[0])))*100).toFixed(1)+'%';}
           place();new MutationObserver(place).observe(price,{childList:true,characterData:true,subtree:true});
         });
@@ -46456,27 +46456,7 @@ _HV2_JS = r'''<script>
           link.href='/web/stock-analysis?code='+encodeURIComponent(item.code);link.dataset.appNav='1';dot.className=item.tone;var card=root.querySelector('.hv2-hold[data-code="'+item.code+'"]');name.textContent=card&&card.dataset.name||item.name;text.className=item.tone;text.textContent=item.text;
           link.append(dot,name,text);box.appendChild(link);
         });box.hidden=false;
-      }).catch(function(){});
-  })();
-  // 收盤快照沒帶日線的持股，走勢小圖另外補；補不到就留白，不擋其他內容。
-  (function(){
-    var blanks=Array.prototype.slice.call(root.querySelectorAll('.hv2-hold[data-code]')).filter(function(card){return card.querySelector('i.hv2-spark');});
-    if(!blanks.length||!window.fetch)return;
-    var token='';try{token=new URLSearchParams(location.search).get('t')||localStorage.getItem('stockbot_web_token')||'';}catch(ignore){}
-    var codes=blanks.map(function(card){return card.dataset.code;}).slice(0,40);
-    fetch('/web/api/workbench/sparklines?codes='+encodeURIComponent(codes.join(','))+(token?'&t='+encodeURIComponent(token):''),{credentials:'same-origin',headers:{Accept:'application/json'}})
-      .then(function(response){return response.ok?response.json():{};})
-      .then(function(data){
-        var series=data.series||{};
-        blanks.forEach(function(card){
-          var values=(series[card.dataset.code]||[]).map(Number).filter(Number.isFinite),slot=card.querySelector('i.hv2-spark');
-          if(!slot||values.length<5)return;
-          var low=Math.min.apply(null,values),high=Math.max.apply(null,values),svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS('http://www.w3.org/2000/svg','path');
-          svg.setAttribute('class','hv2-spark '+(values[values.length-1]>=values[0]?'up':'down'));svg.setAttribute('viewBox','0 0 56 24');svg.setAttribute('aria-hidden','true');
-          path.setAttribute('d','M'+values.map(function(value,i){return (1+i*54/(values.length-1)).toFixed(1)+' '+(2+(high-value)/((high-low)||1)*20).toFixed(1);}).join('L'));
-          svg.appendChild(path);slot.replaceWith(svg);
-        });
-      }).catch(function(){});
+      }).catch(function(){}).then(function(){root.querySelectorAll('[data-home-rail]:empty').forEach(function(slot){slot.hidden=true;});});
   })();
   function writeText(el,value){if(el&&el.textContent!==value)el.textContent=value;}
   function signed(value){return(value>0?'+':'')+value.toFixed(2);}
@@ -46689,18 +46669,6 @@ def _hv2_panel_buttons():
     panels = "".join(f'<div id="home-panel-{key}" data-home-panel="{key}" hidden>{body or empty}</div>'
                      for key, _short, _title, _icon, body in items)
     return buttons, panels
-
-
-def _hv2_spark(closes):
-    """近一個月收盤走勢小圖；資料不足就留白。"""
-    values = [float(v) for v in (closes or []) if v][-22:]
-    if len(values) < 5:
-        return '<i class="hv2-spark"></i>'
-    low, high = min(values), max(values)
-    points = "L".join(f"{1 + i * 54 / (len(values) - 1):.1f} {2 + (high - v) / ((high - low) or 1) * 20:.1f}"
-                      for i, v in enumerate(values))
-    return (f'<svg class="hv2-spark {"up" if values[-1] >= values[0] else "down"}" viewBox="0 0 56 24" aria-hidden="true">'
-            f'<path d="M{points}"/></svg>')
 
 
 def _hv2_head_html(d):
@@ -47925,8 +47893,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
             f'<span class="hq-cell"><b class="{_gain_tone}" data-home-holding-gain data-home-sensitive data-home-original="{_gain_text}">{_gain_text}</b>'
             f'<small data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</small></span>'
             f'<span class="hq-cell"><b class="{_total_tone}" data-home-holding-total data-home-sensitive data-home-original="{_total_text}">{_total_text}</b>'
-            f'<small class="{_total_tone}" data-home-holding-total-pct>{_total_pct}</small></span></span></button>'
-            f'<div class="hv2-hold-more" hidden><div class="hq-rail" data-home-rail></div><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>目前權重</small><b>{_weight:.1f}%</b></div></div>'
+            f'<small class="{_total_tone}" data-home-holding-total-pct>{_total_pct}</small></span></span><span class="hq-rail" data-home-rail></span></button>'
+            f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>目前權重</small><b>{_weight:.1f}%</b></div></div>'
             f'<p class="hv2-sub" data-home-holding-source>{html.escape(_hv2_quote_info)}</p>'
             f'<div class="hv2-acts"><a class="hv2-act" href="/web/stock-analysis?code={html.escape(_row["code"], quote=True)}">分析這檔股票 →</a></div></div></article>')
     _home_holdings_preview_html = (

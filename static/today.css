@@ -236,9 +236,6 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
 
   #hv2 .hv2-hold-trigger{padding:10px 15px 10px 0!important}
   #hv2 .hv2-hold-trigger::after{right:1px!important}
-  #hv2 .hv2-spark{display:block!important;width:46px!important;height:22px!important}
-  #hv2 .hv2-spark path{fill:none!important;stroke:#0b8f5a!important;stroke-width:1.8!important;stroke-linejoin:round!important;vector-effect:non-scaling-stroke!important}
-  #hv2 .hv2-spark.up path{stroke:#d0342c!important}
 
   #hv2 [data-home-panel]:has(.hc-wrap:not(:empty)) .hv2-panel-note{display:none!important}
   #hv2 .hv2-panel-note{margin:0!important;padding:14px!important;border-radius:14px!important;background:var(--day-paper)!important;color:var(--day-muted)!important;font-size:13px!important;text-align:center!important}
@@ -393,8 +390,6 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   :root[data-ui-theme="night"] #hv2 :is(.hv2-gsum,.hv2-c b,.hv2-row strong,.hv2-pill).down{color:#65dfbf!important}
   :root[data-ui-theme="night"] #hv2 .hv2-hold-more a.hv2-act{background:#ffffff12!important}
   :root[data-ui-theme="night"] #hv2 .hv2-feature-launcher>a i{background:#ffffff12!important;color:#a9cbe4!important}
-  :root[data-ui-theme="night"] #hv2 .hv2-spark path{stroke:#65dfbf!important}
-  :root[data-ui-theme="night"] #hv2 .hv2-spark.up path{stroke:#ff8892!important}
 }
 
 /* 今日頁整頁排版：每塊同一種白卡，標題都在卡片裡；字體、字級和持股頁同一套：數字 Inter，名稱和主要數字 700，說明 500，圖示單色，紅綠只留給漲跌。 */
@@ -539,7 +534,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #app-page-content #hv2.hv2 .first .duel-now>button.hv2-eye.hv2-eye::after{content:""!important;position:absolute!important;inset:-11px!important;border-radius:50%!important;background:none!important}
   #app-page-content #hv2.hv2 .first .duel-now>button.hv2-eye.hv2-eye svg{flex:none!important;width:18px!important;height:18px!important;margin:0!important}
 
-  /* 我的持股：一欄只放一種數字，欄名就是排序鈕，撐壓尺放在點開後 */
+  /* 我的持股：一欄只放一種數字，欄名就是排序鈕，下面一行是支撐和壓力 */
   #app-page-content #hv2 .hq-row{display:grid!important;grid-template-columns:minmax(0,1.12fr) minmax(0,.8fr) minmax(0,.92fr) minmax(0,1.06fr)!important;column-gap:8px!important;align-items:center!important}
   #app-page-content #hv2 .hq-row>*{min-width:0!important}
   #app-page-content #hv2 .hq-row :is(b,small){display:block!important;white-space:nowrap!important;font-variant-numeric:tabular-nums!important}
@@ -563,7 +558,9 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #app-page-content #hv2 .hq-head button.is-active::before{content:""!important;position:absolute!important;left:0!important;right:0!important;bottom:-1px!important;height:2px!important;border-radius:2px!important;background:var(--icon)!important}
   #app-page-content #hv2 .hv2-hold-trigger.hv2-hold-trigger.hv2-hold-trigger{padding:12px 0!important}
   #app-page-content #hv2 .hv2-hold-trigger.hv2-hold-trigger::after{display:none!important}
-  #app-page-content #hv2 .hq-rail{display:flex!important;flex-wrap:wrap!important;justify-content:space-between!important;gap:9px 0!important;padding:10px 7px 14px!important}
-  #app-page-content #hv2 .hq-rail:empty{display:none!important}
-  #app-page-content #hv2 .hq-rail small{color:var(--day-muted)!important;font-size:13px!important;font-weight:500!important}
+  #app-page-content #hv2 .hq-rail{display:flex!important;align-items:center!important;gap:12px!important;min-height:18px!important;margin-top:9px!important}
+  #app-page-content #hv2 .hq-rail[hidden]{display:none!important}
+  #app-page-content #hv2 .hq-rail small{flex:none!important;color:var(--day-muted)!important;font-size:13px!important;font-weight:500!important;line-height:18px!important;white-space:nowrap!important}
+  #app-page-content #hv2 .hq-rail small b{color:var(--day-ink)!important;font-size:13px!important;font-weight:600!important;font-variant-numeric:tabular-nums!important}
+  #app-page-content #hv2 .hq-rail .rail{display:block!important;flex:1 1 0!important;min-width:0!important}
 }
