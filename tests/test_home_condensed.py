@@ -96,3 +96,9 @@ def test_saved_result_from_before_a_trade_is_not_reused():
     assert restore("u", False, True)
     scope["_HOME_INTRADAY_INVALIDATED_AT"]["u"] = now - 5
     assert restore("u", False, True) is None
+
+
+def test_etf_report_marks_new_holdings_apart_from_increases():
+    import active_etf_tracker
+    out = active_etf_tracker.report_mix([{"status": "新增"}, {"status": "加碼"}])
+    assert 'etf-mix-new">新增 1' in out and 'etf-mix-up">加碼 1' in out
