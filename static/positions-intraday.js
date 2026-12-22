@@ -11,7 +11,7 @@
     return node;
   }
   function number(node) { var n = node ? Number(String(node.textContent).replace(/,/g, "")) : NaN; return n > 0 ? n : null; }
-  function money(v) { return v == null ? "—" : Number(v).toLocaleString("zh-TW", {minimumFractionDigits: v >= 1000 ? 0 : 2, maximumFractionDigits: v >= 1000 ? 0 : 2}); }
+  function money(v) { return v == null ? "—" : Number(v).toLocaleString("zh-TW", {maximumFractionDigits: v >= 1000 ? 0 : 2}); }
   function token() {
     try { return new URLSearchParams(location.search).get("t") || localStorage.getItem("stockbot_web_token") || ""; } catch (e) { return ""; }
   }
@@ -58,7 +58,7 @@
     var app = document.getElementById("portfolio-v2");
     if (!app || app.dataset.p4Bound === "1") return;
     app.dataset.p4Bound = "1";
-    var state = {open: false, today: ""}, lines = {}, details = {}, timer = 0, busy = false;
+    var state = {open: false, today: ""}, lines = {}, details = {}, timer = 0, busy = false, tapped = false;
     var cards = Array.from(app.querySelectorAll(".p3-card[data-position-code]"));
     if (!cards.length) return;
     function code(card) { return card.dataset.positionCode; }
@@ -126,6 +126,8 @@
       });
       box.addEventListener("close", function () {
         details_.open = false; box.style.transform = "";
+        /* 用手指點開的，收起後不留一圈鍵盤用的外框 */
+        if (tapped && document.activeElement) document.activeElement.blur();
         box.querySelectorAll(".position-card-actions > details[open]").forEach(function (d) { d.open = false; });
         var more = box.querySelector("[data-p4-more]");
         if (more && more.getAttribute("aria-expanded") === "true") more.click();
@@ -145,6 +147,7 @@
       var row = e.target.closest(".p3-card > .position-more > summary");
       if (!row) return;
       e.preventDefault(); e.stopPropagation();
+      tapped = e.detail > 0;
       row.parentElement.open = true;
     }, true);
     app.addEventListener("click", function (e) {

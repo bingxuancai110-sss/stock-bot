@@ -7,7 +7,7 @@
     let box=document.querySelector('.position-allocation');
     if(!box){box=document.createElement('section');box.className='position-allocation';box.innerHTML='<div class="position-allocation-head"><h2>持股配置</h2><button type="button" data-allocation-reset>顯示全部</button></div><div class="position-allocation-body"><div class="position-allocation-visual"><svg viewBox="0 0 100 100" role="img" aria-label="富果行情持股市值權重"><circle cx="50" cy="50" r="31" fill="#fff"/></svg><div class="position-allocation-center"><b data-allocation-center-title>全部持股</b><strong data-allocation-center-weight data-home-sensitive>100%</strong><small data-allocation-center-value data-home-sensitive></small></div></div><div class="position-allocation-legend" data-no-haptic></div></div><div class="allocation-selection" aria-live="polite"><span>組合概覽</span><strong>點選圓環或股票名稱</strong><small></small></div>';const card=document.querySelector('[data-position-code]');card.parentNode.insertBefore(box,card);}
     const held=new Set(items.map(x=>x.code));box.querySelectorAll('[data-allocation-select],[data-allocation-code]').forEach(n=>{if(!held.has(n.dataset.allocationSelect||n.dataset.allocationCode))n.remove();});
-    const colors=['#1C5A86','#5B8FD6','#2FA37A','#E0A33A','#8165B5','#3A8FA3','#CF6A36','#6E8498'];
+    const colors=['#1C5A86','#5B8FD6','#2FA37A','#E0A33A','#8165B5','#3A8FA3','#CF6A36','#6E8498','#C25B8A','#8FA83A','#4B4F9C','#B08D6A'];
     items.forEach((item,index)=>{
       if(box.querySelector('[data-allocation-select="'+item.code+'"]'))return;
       const name=item.code==='cash'?'現金':names[item.code]||item.code;
@@ -114,6 +114,15 @@
     box.dataset.allocationReady='true';
   }
   window.StockBotAllocation={redraw};
+
+  // 檔數多的時候圖例先列前 6 項，點「看全部」才全部列出來。
+  document.addEventListener('click',event=>{
+    const more=event.target.closest('[data-legend-more]');
+    if(!more)return;
+    const all=more.parentElement.toggleAttribute('data-all');
+    more.textContent=all?'收起':'看全部';
+    more.setAttribute('aria-expanded',String(all));
+  });
 
   // 點進去就全選，直接打新的金額，不會接在舊數字後面。
   document.addEventListener('focusin',event=>{if(event.target.matches('[data-position-cash-form] [name="portfolio_cash"]'))event.target.select();});
