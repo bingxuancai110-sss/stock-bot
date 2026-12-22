@@ -7887,9 +7887,9 @@ def _calculate_home_quote_payload(uid, positions, price_map, fresh_contribution_
     portfolio_pct = (sum(item["contribution"] for item in contribution_rows)
                      if contribution_rows and not stale_codes else None)
     positive = sorted((item for item in contribution_rows if item["contribution"] > 0),
-                      key=lambda item: item["contribution"], reverse=True)[:5]
+                      key=lambda item: item["contribution"], reverse=True)
     negative = sorted((item for item in contribution_rows if item["contribution"] < 0),
-                      key=lambda item: item["contribution"])[:5]
+                      key=lambda item: item["contribution"])
     relative = (portfolio_pct - market_pct
                 if portfolio_pct is not None and market_pct is not None else None)
     # API 回傳行情也使用本輪已驗證的官方 quote，而非 sticky display cache。
@@ -30144,7 +30144,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
 <script defer src="/static/ui-feedback.js?v=20261221-1"></script>
-<script defer src="/static/app-experience.js?v=duel-1222b"></script>
+<script defer src="/static/app-experience.js?v=home-1223"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=2">
 <script defer src="/static/page-skeleton.js?v=1"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=1">
@@ -30167,7 +30167,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=duel-1222b">
+<link rel="stylesheet" href="/static/today.css?v=home-1225">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -30180,7 +30180,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222e">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-27">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
-<script defer src="/static/onboarding-tour.js?v=duel-1222b"></script>
+<script defer src="/static/onboarding-tour.js?v=home-1223"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -46417,7 +46417,7 @@ _HV2_JS = r'''<script>
     var last=rows[rows.length-1],live=Number.isFinite(pct)&&Number.isFinite(market);
     if(last&&live&&last[0]<box.dataset.day)rows.push([box.dataset.day,((1+last[1]/100)*(1+pct/100)-1)*100,((1+last[2]/100)*(1+market/100)-1)*100]);
     if(rows.length<4){box.innerHTML='<p class="duel-wait">再累積幾天收盤，就能看到你和大盤的走勢</p>';return;}
-    var n=rows.length,W=358,H=132,values=[];rows.forEach(function(r){values.push(r[1],r[2]);});
+    var n=rows.length,W=322,H=150,values=[];rows.forEach(function(r){values.push(r[1],r[2]);});
     var low=Math.min.apply(null,values),high=Math.max.apply(null,values),span=high-low||1;
     function at(i,v){return [+(4+i*(W-52)/(n-1)).toFixed(1),+(10+(high-v)/span*(H-22)).toFixed(1)];}
     var me=rows.map(function(r,i){return at(i,r[1]);}),mk=rows.map(function(r,i){return at(i,r[2]);}),meLine=curve(me),mkLine=curve(mk),end=me[n-1],mend=mk[n-1];
@@ -46427,11 +46427,11 @@ _HV2_JS = r'''<script>
     if(Number.isFinite(rel)&&rows[n-1][0]===box.dataset.day)days[days.length-1]=rel;
     var most=Math.max.apply(null,days.map(Math.abs))||1,step=W/days.length,won=days.filter(function(v){return v>0;}).length;
     var word=Math.abs(gap)<.05?'和大盤差不多':(gap>0?'贏 ':'輸 ')+Math.abs(gap).toFixed(1)+'%';
-    box.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="近一個月我 '+signed(rows[n-1][1])+'%，大盤 '+signed(rows[n-1][2])+'%"><defs><clipPath id="duelUp"><path d="'+mkLine+'L'+mend[0]+' 0L4 0Z"/></clipPath><clipPath id="duelDown"><path d="'+mkLine+'L'+mend[0]+' '+H+'L4 '+H+'Z"/></clipPath></defs>'
-      +'<path class="duel-win" clip-path="url(#duelUp)" d="'+area+'"/><path class="duel-lose" clip-path="url(#duelDown)" d="'+area+'"/><path class="duel-glow" d="'+meLine+'"/><path class="duel-market" d="'+mkLine+'"/><path class="duel-me" d="'+meLine+'"/>'
+    box.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="近一個月我 '+signed(rows[n-1][1])+'%，大盤 '+signed(rows[n-1][2])+'%"><defs><linearGradient id="duelGlow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fc4ee" stop-opacity=".34"/><stop offset="1" stop-color="#8fc4ee" stop-opacity="0"/></linearGradient><clipPath id="duelUp"><path d="'+mkLine+'L'+mend[0]+' 0L4 0Z"/></clipPath><clipPath id="duelDown"><path d="'+mkLine+'L'+mend[0]+' '+H+'L4 '+H+'Z"/></clipPath></defs>'
+      +'<path class="duel-glow" fill="url(#duelGlow)" d="'+meLine+'L'+end[0]+' '+H+'L'+me[0][0]+' '+H+'Z"/><path class="duel-win" clip-path="url(#duelUp)" d="'+area+'"/><path class="duel-lose" clip-path="url(#duelDown)" d="'+area+'"/><path class="duel-market" d="'+mkLine+'"/><path class="duel-me" d="'+meLine+'"/>'
       +'<circle cx="'+end[0]+'" cy="'+end[1]+'" r="4.5"/><text class="me" x="'+(end[0]+9)+'" y="'+(end[1]+4+push)+'">我</text><text x="'+(mend[0]+9)+'" y="'+(mend[1]+4-push)+'">大盤</text></svg>'
-      +'<p><span>近一個月　我 '+brief(rows[n-1][1])+'・大盤 '+brief(rows[n-1][2])+'</span><b>'+word+'</b></p>'
-      +'<svg class="duel-days" viewBox="0 0 '+W+' 38" aria-hidden="true">'+days.map(function(v,i){var h=Math.max(2.5,Math.sqrt(Math.abs(v)/most)*17);return '<rect class="'+(v>0?'duel-win':'duel-lose')+'" x="'+(i*step+1).toFixed(1)+'" y="'+(v>0?18-h:20).toFixed(1)+'" width="'+Math.max(2,Math.min(26,step-3)).toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2.5"/>';}).join('')+'</svg>'
+      +'<p><span>近一個月</span><span>我 '+brief(rows[n-1][1])+'　大盤 '+brief(rows[n-1][2])+'　<b>'+word+'</b></span></p>'
+      +'<svg class="duel-days" viewBox="0 0 '+W+' 34" aria-hidden="true">'+days.map(function(v,i){var h=Math.max(2.5,Math.sqrt(Math.abs(v)/most)*15);return '<rect class="'+(v>0?'duel-win':'duel-lose')+'" x="'+(i*step+1).toFixed(1)+'" y="'+(v>0?16-h:18).toFixed(1)+'" width="'+Math.max(2,Math.min(26,step-3)).toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2.5"/>';}).join('')+'</svg>'
       +'<p><span>每天贏或輸大盤</span><b>'+days.length+' 天裡贏 '+won+' 天</b></p>';
   }
   // 支撐壓力尺和「要注意」：隨後補上，拿不到就維持走勢小圖。
@@ -46453,7 +46453,7 @@ _HV2_JS = r'''<script>
         var box=root.querySelector('[data-home-watch]'),list=data.notes||[];if(!box||!list.length)return;
         list.forEach(function(item){
           var link=document.createElement('a'),dot=document.createElement('i'),name=document.createElement('b'),text=document.createElement('span');
-          link.href='/web/stock-analysis?code='+encodeURIComponent(item.code);link.dataset.appNav='1';dot.className=item.tone;var card=root.querySelector('.hv2-hold[data-code="'+item.code+'"]');name.textContent=card&&card.dataset.name||item.name;text.textContent=item.text;
+          link.href='/web/stock-analysis?code='+encodeURIComponent(item.code);link.dataset.appNav='1';dot.className=item.tone;var card=root.querySelector('.hv2-hold[data-code="'+item.code+'"]');name.textContent=card&&card.dataset.name||item.name;text.className=item.tone;text.textContent=item.text;
           link.append(dot,name,text);box.appendChild(link);
         });box.hidden=false;
       }).catch(function(){});
@@ -46575,8 +46575,6 @@ _HV2_JS = r'''<script>
       });
       cards.forEach(function(c){list.appendChild(c);});
       root.querySelectorAll('[data-hv2-sort]').forEach(function(x){x.classList.toggle('is-active',x===sort);x.setAttribute('aria-pressed',x===sort?'true':'false');});syncAll();return;}
-    var act=ev.target.closest('[data-holding-action="target"]');
-    if(act){var t=document.querySelector('.home-target-collapse')||document.querySelector('.home-detail-collapse');if(t){t.open=true;t.scrollIntoView({behavior:'smooth',block:'start'});}}
   });
   root.addEventListener('keydown',function(ev){if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('[data-home-chart-row]')){ev.preventDefault();ev.target.click();}});
   var busy=false;
@@ -46742,7 +46740,7 @@ _HV2_EMPTY_STYLE = r"""<style>
 #app-page-content #hv2.hv2 .hv2-head-empty .hv2-sub2{white-space:normal!important}
 #app-page-content #hv2.hv2 a.hv2-empty-add{flex:none!important;display:inline-flex!important;align-items:center!important;min-height:36px!important;padding:0 14px!important;border-radius:99px!important;border:1px solid rgba(255,255,255,.32)!important;background:rgba(255,255,255,.16)!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font-size:13px!important;font-weight:800!important;text-decoration:none!important;white-space:nowrap!important}
 #app-page-content #hv2.hv2 a.hv2-empty-add:active{transform:scale(.97)!important}
-#hv2[data-home-empty] :is(.home-impact-section,[aria-label="首頁完整持股明細"],.hv2-watch,.hv2-journal-wrap,.hv2-fold[data-home-view=judgement],.home-quote-quality,.home-quote-refresh,.hv2-sync){display:none!important}
+#hv2[data-home-empty] :is(.home-impact-section,[aria-label="首頁完整持股明細"],.hv2-watch,.hv2-journal-wrap,.home-quote-quality,.home-quote-refresh,.hv2-sync){display:none!important}
 #app-page-content:has(#hv2[data-home-empty]) :is(.home-analysis-disclosure,.today-target-section){display:none!important}
 </style>"""
 
@@ -46794,8 +46792,6 @@ def _render_home_v2(d):
   {d["holdings_html"]}
 
   <div class="hv2-journal-wrap" aria-label="近期操作日報">{d["journal_html"]}</div>
-
-  <details class="hv2-fold" data-home-view="judgement"><summary class="hv2-sum">組合判讀</summary><div class="hv2-fold-body">{d["judgement_html"]}</div></details>
 
   {d["live_script"]}
 </div>
@@ -47208,10 +47204,10 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
                      for h, pct in valid_changes} if _day_base else {})
     positive_entries = sorted(
         ((h, pct, contribution_value(h, pct)) for h, pct in valid_changes if contribution_value(h, pct) > 0),
-        key=lambda item: item[2], reverse=True)[:5]
+        key=lambda item: item[2], reverse=True)
     negative_entries = sorted(
         ((h, pct, contribution_value(h, pct)) for h, pct in valid_changes if contribution_value(h, pct) < 0),
-        key=lambda item: item[2])[:5]
+        key=lambda item: item[2])
     reduced_contribution_holdings = [h for h in contribution_holdings if h.get("reduced_today")]
     has_pretrade_basis = any(h.get("contribution_basis") == "pretrade"
                              for h in reduced_contribution_holdings)
@@ -47517,23 +47513,6 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
 
     quote_text = _homepage_quote_for(display_date)
 
-    # 只解釋「組合相對大盤的差異」，不對大盤漲跌原因做無資料推測。
-    if relative is None:
-        interpretation = "今日行情資料尚不完整，暫不做相對判讀。"
-    elif relative <= -0.05 and biggest_loss and biggest_loss_contribution is not None:
-        interpretation = (f"今日組合落後大盤 {abs(relative):.2f} 個百分點，主要拖累來自 "
-                          f"{biggest_loss['name']}（組合 {biggest_loss_contribution:.2f} 個百分點）。")
-    elif relative >= 0.05 and biggest_gain and biggest_gain_contribution is not None:
-        interpretation = (f"今日組合領先大盤 {relative:.2f} 個百分點，主要貢獻來自 "
-                          f"{biggest_gain['name']}（組合 +{biggest_gain_contribution:.2f} 個百分點）。")
-    elif abs(relative) < 0.05:
-        interpretation = "今日組合與大盤表現接近，暫無明顯相對差異。"
-    elif relative < 0 and biggest_loss:
-        interpretation = f"今日組合略落後大盤，主要拖累來自 {biggest_loss['name']}。"
-    elif relative > 0 and biggest_gain:
-        interpretation = f"今日組合略領先大盤，主要貢獻來自 {biggest_gain['name']}。"
-    else:
-        interpretation = "今日組合與大盤已有差異，但目前缺少足夠個股資料說明來源。"
     quote_rows = [h.get("price") for h in holdings
                   if isinstance(h.get("price"), dict)]
     final_quote_rows = [p for p in quote_rows if p.get("close_is_final")]
@@ -47552,15 +47531,6 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
 
     portfolio_pct_class = "up" if (portfolio_pct or 0) > 0 else "down" if (portfolio_pct or 0) < 0 else "flat"
     pl_class = "up" if (pl_total or 0) > 0 else "down" if (pl_total or 0) < 0 else "flat"
-
-    home_judgement_html = f'''<section class="daily-card home-judgement-card">
-  <div class="daily-section-title"><h2>今日判讀</h2><span>依目前資料</span></div>
-  <div class="judgement-row"><span>上漲／下跌持股</span><b>{sum(1 for _h, p in valid_changes if p > 0)}／{sum(1 for _h, p in valid_changes if p < 0)} 檔</b></div>
-  <div class="judgement-row"><span>組合相對大盤</span><b data-home-judgement-relative>{fmt_pct(relative) if relative is not None else '資料不足'}</b></div>
-  <div class="judgement-row"><span>主要貢獻／拖累</span><b>{'已計算' if positive_entries or negative_entries else '行情資料不足'}</b></div>
-  <p class="home-judgement-copy">{html.escape(interpretation)}</p>
-</section>'''
-
 
     def contribution_detail_rows(entries, value_class):
         if not entries:
@@ -47608,14 +47578,14 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
   <strong><span>對整體組合{amount_label}</span><b>{amount_value}</b></strong>
  </div>'''
 
-    # Reference layout: each side displays up to five real entries.
+    # Reference layout: each side lists every real entry; the group shows four and folds the rest.
     # Zero-contribution / unchanged holdings are excluded from both ranked lists.
-    positive_entries = [e for e in positive_entries if e[2] > 0][:5]
-    negative_entries = [e for e in negative_entries if e[2] < 0][:5]
+    positive_entries = [e for e in positive_entries if e[2] > 0]
+    negative_entries = [e for e in negative_entries if e[2] < 0]
     positive_count = len(positive_entries)
     negative_count = len(negative_entries)
-    positive_display_count = min(positive_count, 5)
-    negative_display_count = min(negative_count, 5)
+    positive_display_count = positive_count
+    negative_display_count = negative_count
     basis_notice = ""
     has_intraday_basis = any(h.get("contribution_basis") == "intraday_trade_segments"
                              for h in contribution_holdings if h.get("reduced_today"))
@@ -47724,7 +47694,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     document.querySelectorAll('#hv2 .hv2-hold[data-code]').forEach(function(card){
       var q=quotes[card.dataset.code];if(!q||q.close==null||!Number.isFinite(Number(q.close))||Number(q.close)<=0)return;
       var price=card.querySelector('[data-home-holding-price]'),day=card.querySelector('[data-home-holding-day]');
-      updateQuote(price,Number(q.close).toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2}));
+      updateQuote(price,Number(q.close).toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2}).replace(/[.]00$/,''));
       var gain=card.querySelector('[data-home-holding-gain]'),amount=amounts[card.dataset.code];
       if(gain&&amount!=null){var money=(amount>0?'+':'')+Number(amount).toLocaleString('en-US');gain.dataset.homeOriginal=money;gain.classList.toggle('up',amount>0);gain.classList.toggle('down',amount<0);if(window.__stockbotHomePrivacyMasked!==true)setText(gain,money);}
       if(day&&q.pct!=null){updateQuote(day,pct(q.pct),true);day.dataset.lim=window.sbLimit?window.sbLimit(q.close,q.pct,card.dataset.code):'';}
@@ -47786,7 +47756,6 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
       }
       if(liveReady){
         updateQuote(homeRoot.querySelector('[data-home-relative]'),portfolio.relative!=null?pct(portfolio.relative):(portfolio.pct==null?'資料不足':'—'),true);
-        setHtml('[data-home-judgement-relative]',portfolio.relative!=null?pct(portfolio.relative):(portfolio.pct==null?'資料不足':'資料不足'));
       }
       if(liveReady)updateHoldingQuotes(data.quotes||{},portfolio.day_amounts||{});
       var positive=liveReady?(portfolio.positive||[]):null,negative=liveReady?(portfolio.negative||[]):null;
@@ -47922,7 +47891,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
             pass
     _home_max_weight = max(((_x["value"] / _home_preview_total * 100.0) for _x in _home_preview_rows), default=0.0) if _home_preview_total else 0.0
     for _row in _home_preview_rows:
-        _price_text = f'{_row["price"]:,.2f}' if _row["price"] is not None else "—"
+        _price_text = f'{_row["price"]:,.2f}'.removesuffix(".00") if _row["price"] is not None else "—"
         _weight = (_row["value"] / _home_preview_total * 100.0) if _home_preview_total else 0.0
         _bar_width = min(100.0, max(0.0, _weight))
         _meta_bar = min(100.0, max(0.0, _weight / _home_max_weight * 100.0)) if _home_max_weight > 0 else 0.0
@@ -47947,7 +47916,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
             f'<small><span data-home-holding-price>{_price_text}</span> <span data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</span></small></span></span></button>'
             f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>目前權重</small><b>{_weight:.1f}%</b></div></div>'
             f'<p class="hv2-sub" data-home-holding-source>{html.escape(_hv2_quote_info)}</p>'
-            f'<div class="hv2-acts"><a class="hv2-act" href="/web/stock-analysis?code={html.escape(_row["code"], quote=True)}">分析這檔股票 →</a><button type="button" class="hv2-act" data-holding-action="target">檢視配置差距</button></div></div></article>')
+            f'<div class="hv2-acts"><a class="hv2-act" href="/web/stock-analysis?code={html.escape(_row["code"], quote=True)}">分析這檔股票 →</a></div></div></article>')
     _home_holdings_preview_html = (
         '<section class="hv2-sec" aria-label="首頁完整持股明細">'
         '<div class="hv2-st"><span class="hv2-h">我的持股</span><div class="hv2-seg" role="group" aria-label="持股排序"><button type="button" data-hv2-sort="weight" data-order="desc" class="is-active" aria-pressed="true">占比</button><button type="button" data-hv2-sort="pnl" aria-pressed="false">損益</button><button type="button" data-hv2-sort="name" aria-pressed="false">名稱</button></div></div>'
@@ -48448,7 +48417,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         "day_word": "今天" if contribution_target_day == calendar_today else f"{contribution_target_day:%m/%d} ",
         "day_base": _day_base, "portfolio_pct": portfolio_pct, "relative": relative,
         "contribution_groups": contribution_html, "holdings_html": _home_holdings_preview_html,
-        "journal_html": position_journal_html, "judgement_html": home_judgement_html,
+        "journal_html": position_journal_html,
         "live_script": home_intraday_script, "empty": bool(empty)})
 
 
@@ -49287,43 +49256,14 @@ def web_portfolio(uid):
     if request.method == "POST" and not valid_web_csrf():
         return respond_page("今日", '<div class="msg">安全驗證已過期，請重新整理後再送出。</div>', "portfolio")
     if request.method == "POST":
-        action = (request.form.get("action") or "").strip()
-        if action == "save_target_weights":
-            # 今日頁直接調整目標比例；只寫入偏好資料，不碰交易／持股／行情資料。
-            current_positions = merge_positions(get_positions(uid))
-            current_codes = {str(x.get("code") or "").strip() for x in current_positions}
-            submitted, missing_codes = {}, []
-            for code in sorted(current_codes):
-                raw = (request.form.get("target_weight_" + code) or "").strip()
-                if not raw:
-                    missing_codes.append(code)
-                    continue
-                try:
-                    submitted[code] = float(raw)
-                except (TypeError, ValueError):
-                    msg = f"{code} 的目標比例格式不正確，沒有儲存。"
-                    break
-            else:
-                if missing_codes:
-                    msg = "請填寫所有目前持股的目標比例；未填代號：" + "、".join(missing_codes[:8]) + (" 等" if len(missing_codes) > 8 else "")
-                elif set(submitted) != current_codes:
-                    msg = "持股清單已變動，請重新整理後再設定，沒有儲存。"
-                else:
-                    ok, info = save_portfolio_target_weights(uid, submitted)
-                    msg = ("✅ " if ok else "⚠️ ") + info
-            _web_fragment_cache_clear("positions", uid)
-            _web_fragment_cache_clear("positions-fast", uid)
-            _web_fragment_cache_clear("portfolio", uid)
-            _web_fragment_cache_clear("portfolio-fast", uid)
+        updates = {k: (request.form.get(k) or None) for k, _, _, _ in PROFILE_FIELDS}
+        missing = [l for k, l, _r, _o in PROFILE_FIELDS if not updates.get(k)]
+        if not missing:
+            msg = "風險輪廓已儲存。" if update_profile(uid, updates) else "儲存失敗，請稍後再試。"
         else:
-            updates = {k: (request.form.get(k) or None) for k, _, _, _ in PROFILE_FIELDS}
-            missing = [l for k, l, _r, _o in PROFILE_FIELDS if not updates.get(k)]
-            if not missing:
-                msg = "風險輪廓已儲存。" if update_profile(uid, updates) else "儲存失敗，請稍後再試。"
-            else:
-                # 明確指出漏了哪幾題，不要只說「有必填未填」讓人自己找
-                msg = f"還有 {len(missing)} 題沒選：{'、'.join(missing[:3])}" + (
-                    " 等" if len(missing) > 3 else "")
+            # 明確指出漏了哪幾題，不要只說「有必填未填」讓人自己找
+            msg = f"還有 {len(missing)} 題沒選：{'、'.join(missing[:3])}" + (
+                " 等" if len(missing) > 3 else "")
 
     # 首頁完整內容只應由 fragment=1 請求計算；初次完整導覽先回快速載入殼。
     # 舊順序會在顯示載入殼前先查一次 positions，跟後續 fragment 重複查詢，
@@ -49614,115 +49554,6 @@ def web_portfolio(uid):
 
     _home_cp("HOLDINGS_CALC_DONE", holdings=len(holdings), total_value=round(total_value,2))
 
-    # V279：把目標比例設定整合進「今日」原有持股權重列表，不再放一個孤立的空白面板。
-    # 每檔可直接編輯；儲存只更新個人配置偏好，不會下單或更動持股／行情。
-    target_weights = get_portfolio_target_weights(uid)
-    _holding_by_code = {str(h.get("code") or ""): h for h in holdings}
-    _all_codes_for_targets = sorted(
-        {str(p.get("code") or "").strip() for p in positions if str(p.get("code") or "").strip()},
-        key=lambda code: (-float(_holding_by_code.get(code, {}).get("weight") or 0), code))
-    _today_target_rows = []
-    _target_has_missing_quotes = any(code not in _holding_by_code for code in _all_codes_for_targets)
-    # 第一次使用且每檔都有可用行情時，以目前權重帶入「未儲存草稿」；最後一檔吸收四捨五入差，合計精確 100%。
-    # 若行情有缺漏，不猜測缺漏標的權重，避免把不完整行情包裝成正確配置。
-    _target_draft_weights = {}
-    if not target_weights and _all_codes_for_targets and not _target_has_missing_quotes:
-        _draft_codes = list(_all_codes_for_targets)
-        _draft_sum = 0.0
-        for _draft_code in _draft_codes[:-1]:
-            _draft_pct = round(float(_holding_by_code[_draft_code].get('weight') or 0), 1)
-            _target_draft_weights[_draft_code] = _draft_pct
-            _draft_sum += _draft_pct
-        _target_draft_weights[_draft_codes[-1]] = round(max(0.0, 100.0 - _draft_sum), 1)
-    for _code in _all_codes_for_targets:
-        _h = _holding_by_code.get(_code)
-        _name = stock_display_name(_code, inst, (_h or {}).get("price", {}).get("name"))
-        _current_weight = float((_h or {}).get('weight') or 0)
-        _current_weight_text = (f'{_current_weight:.1f}%' if _h else '行情待確認')
-        _saved_target_value = target_weights.get(_code)
-        _target_value = _saved_target_value if _saved_target_value is not None else _target_draft_weights.get(_code)
-        _target_input_value = (f'{_target_value:.1f}' if _target_value is not None else '')
-        if _target_value is None:
-            _gap_text, _gap_class, _money_gap_text = '尚未設定目標', 'target-gap-pending', '—'
-        elif _h is None:
-            _gap_text, _gap_class, _money_gap_text = '行情待確認', 'target-gap-pending', '—'
-        else:
-            _gap_pp = float(_target_value) - _current_weight
-            _gap_text = (f'{_gap_pp:+.1f} 個百分點' if abs(_gap_pp) > .05 else '0.0 個百分點')
-            _gap_class = 'target-gap-over' if _gap_pp < -.05 else 'target-gap-under' if _gap_pp > .05 else 'target-gap-ok'
-            _money_gap_text = f'{total_value * _gap_pp / 100.0:+,.0f} 元'
-        _industry_text = html.escape(str((_h or {}).get('industry') or '持股'))
-        _bar_width = min(100.0, max(0.0, _current_weight / 30.0 * 100))
-        _target_bar_width = min(100.0, max(0.0, float(_target_value or 0) / 30.0 * 100))
-        _pr = (_h or {}).get('price') or {}
-        _day_change = next((_pr.get(k) for k in ('pct', 'change_pct', 'pct_change', 'changePercent', 'percent') if _pr.get(k) is not None), None)
-        try:
-            _day_change = float(_day_change)
-            _day_change_text = f'{_day_change:+.2f}%'
-            _day_change_class = 'today-target-day-up' if _day_change > 0 else 'today-target-day-down' if _day_change < 0 else 'today-target-day-flat'
-        except (TypeError, ValueError):
-            _day_change_text, _day_change_class = '—', 'today-target-day-flat'
-        _today_target_rows.append(f'''<details class="today-target-row redesigned-target-row" data-current-weight="{_current_weight:.3f}" data-total-value="{total_value:.2f}">
-          <summary class="today-target-summary redesigned-target-summary">
-            <div class="redesigned-target-main"><div class="today-target-name"><b>{html.escape(_name)}</b><small>{html.escape(_code)} · {_industry_text}</small></div><div class="redesigned-current"><span>目前比例</span><b>{_current_weight_text}</b><div class="redesigned-current-track"><i style="width:{_bar_width:.1f}%"></i></div></div></div>
-            <div class="redesigned-target-control"><span class="redesigned-col-label">目標比例</span><div class="redesigned-stepper"><button type="button" class="target-step" data-step="-0.1" aria-label="減少目標比例">−</button><input type="number" name="target_weight_{html.escape(_code, quote=True)}" min="0" max="100" step="0.1" inputmode="decimal" value="{_target_input_value}" placeholder="—" required aria-label="{html.escape(_name)}目標比例"><span>%</span><button type="button" class="target-step" data-step="0.1" aria-label="增加目標比例">＋</button></div></div>
-            <div class="redesigned-gap"><span class="redesigned-col-label">比例差距</span><b class="redesigned-gap-value {_gap_class}">{html.escape(_gap_text)}</b></div>
-            <div class="redesigned-day"><span class="redesigned-col-label">今日漲跌</span><b class="today-target-day {_day_change_class}">{_day_change_text}</b></div>
-            <span class="today-target-chevron" aria-hidden="true">⌄</span>
-          </summary>
-          <div class="today-target-expanded">
-            <div class="today-target-compare-grid">
-              <div class="today-target-compare"><div class="today-target-bar-label"><span>目前比例</span><b>{_current_weight_text}</b></div><div class="today-target-compare-track"><span class="today-target-current-fill" style="width:{_bar_width:.1f}%"></span></div></div>
-              <div class="today-target-compare"><div class="today-target-bar-label"><span>目標比例</span><b class="redesigned-target-value">{f'{float(_target_value):.1f}%' if _target_value is not None else '尚未設定'}</b></div><div class="today-target-compare-track"><span class="today-target-target-fill redesigned-target-fill" style="width:{_target_bar_width:.1f}%"></span></div></div>
-            </div>
-            <div class="today-target-difference"><div><span>比例差距（目標－目前）</span><b class="{_gap_class} redesigned-gap-detail">{html.escape(_gap_text)}</b></div><div><span>金額差距（估算）</span><b class="{_gap_class} redesigned-money-gap">{html.escape(_money_gap_text)}</b></div></div>
-          </div>
-        </details>''')
-    _target_configured = bool(_all_codes_for_targets) and set(target_weights) == set(_all_codes_for_targets) and abs(sum(target_weights.get(c, 0) for c in _all_codes_for_targets) - 100) <= .05
-    _target_status_label = '已設定・合計 100%' if _target_configured else '待設定'
-    _target_status_class = 'is-ready' if _target_configured else 'is-pending'
-    _target_quote_note = ('部分持股尚未取得可用行情；仍可設定目標，但未取得行情的標的暫不顯示權重差距。' if _target_has_missing_quotes else '股票與 ETF 持倉市值目標合計必須為 100%。')
-    _target_drift_count = sum(
-        1 for code in _all_codes_for_targets
-        if code in target_weights and code in _holding_by_code and
-        abs(float(_holding_by_code[code].get('weight') or 0) - float(target_weights[code])) > 0.5)
-    today_target_allocation_html = f'''<section class="today-target-section" id="target-allocation">
-      <div class="today-target-section-head"><div><div class="today-target-eyebrow">PORTFOLIO ALLOCATION</div><h2>目標配置</h2><p>直接調整每檔目標比例；只保存配置，不會自動買賣。</p></div>
-        <span class="today-target-status {_target_status_class}">{_target_status_label}</span></div>
-      <form method="post" action="/web/portfolio#target-allocation" class="today-target-form" id="today-target-form">{csrf_hidden_input()}<input type="hidden" name="action" value="save_target_weights">
-        <div class="today-target-column-head redesigned-column-head"><span>股票／目前比例</span><span>目標比例</span><span>比例差距</span><span>今日漲跌</span></div>
-        <div class="today-target-list">{''.join(_today_target_rows) if _today_target_rows else '<div class="empty">目前沒有可設定的股票或 ETF 持股。</div>'}</div>
-        <div class="today-target-footer"><div><span>目標合計</span><b id="today-target-sum">0.0%</b><small id="today-target-hint">請填寫所有持股，合計必須等於 100%。</small></div><button type="submit" id="today-target-save">儲存配置</button></div>
-      </form>
-      <p class="today-target-footnote">{html.escape(_target_quote_note)} 行情不足時不以舊資料冒充今日。</p>
-    </section>'''
-    today_target_script = '''<script>
-(function(){
-  var todayTargetForm=document.getElementById('today-target-form');
-  if(todayTargetForm){
-    var todayTargetInputs=Array.prototype.slice.call(todayTargetForm.querySelectorAll('input[name^="target_weight_"]'));
-    var todayTargetSum=document.getElementById('today-target-sum');
-    var todayTargetHint=document.getElementById('today-target-hint');
-    var todayTargetSave=document.getElementById('today-target-save');
-    function updateTodayTargetSum(){
-      var total=0, complete=todayTargetInputs.length>0;
-      todayTargetInputs.forEach(function(input){var raw=input.value.trim();if(raw===''){complete=false;return;}var n=Number(raw);if(!Number.isFinite(n)||n<0||n>100){complete=false;return;}total+=n;});
-      total=Math.round(total*100)/100;
-      var valid=complete&&Math.abs(total-100)<=0.05;
-      if(todayTargetSum)todayTargetSum.textContent=total.toFixed(1)+'%';
-      if(todayTargetHint){todayTargetHint.textContent=valid?'比例合計正確，可以儲存。':(complete?'目前合計 '+total.toFixed(1)+'%，必須等於 100%。':'請填寫每檔目標比例，合計必須等於 100%。');todayTargetHint.style.color=valid?'#087443':(complete?'#b45309':'#71859a');}
-      if(todayTargetSave)todayTargetSave.disabled=!valid;
-      return valid;
-    }
-    todayTargetInputs.forEach(function(input){input.addEventListener('input',function(){updateTodayTargetSum();var row=input.closest('.redesigned-target-row');if(!row)return;var current=Number(row.getAttribute('data-current-weight')||0),target=input.value.trim()===''?null:Number(input.value);var gapEl=row.querySelector('.redesigned-gap-value');var detailGap=row.querySelector('.redesigned-gap-detail');var moneyGap=row.querySelector('.redesigned-money-gap');var targetValue=row.querySelector('.redesigned-target-value');var targetFill=row.querySelector('.redesigned-target-fill');if(target===null||!Number.isFinite(target)){if(gapEl)gapEl.textContent='尚未設定';if(detailGap)detailGap.textContent='尚未設定';if(moneyGap)moneyGap.textContent='—';if(targetValue)targetValue.textContent='尚未設定';if(targetFill)targetFill.style.width='0%';return;}var gap=target-current;var txt=(Math.abs(gap)<0.05?'0.0':(gap>0?'+':'')+gap.toFixed(1))+' 個百分點';if(gapEl){gapEl.textContent=txt;gapEl.className='redesigned-gap-value '+(gap>0.05?'gap-under':gap<-.05?'gap-over':'gap-even');}if(detailGap)detailGap.textContent=txt;if(moneyGap)moneyGap.textContent=((gap>0?'+':'')+(Number(row.getAttribute('data-total-value')||0)*gap/100).toLocaleString('zh-TW',{maximumFractionDigits:0}))+' 元';if(targetValue)targetValue.textContent=target.toFixed(1)+'%';if(targetFill)targetFill.style.width=Math.min(100,Math.max(0,target/30*100))+'%';});});
-    todayTargetForm.querySelectorAll('.target-step').forEach(function(btn){btn.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation();var input=btn.closest('.redesigned-stepper').querySelector('input');if(!input)return;var current=Number(input.value||0);var next=Math.min(100,Math.max(0,Math.round((current+Number(btn.getAttribute('data-step')))*10)/10));input.value=next.toFixed(1);input.dispatchEvent(new Event('input',{bubbles:true}));});});
-    todayTargetForm.querySelectorAll('.redesigned-stepper input,.redesigned-stepper button').forEach(function(el){el.addEventListener('click',function(ev){ev.stopPropagation();});});
-    todayTargetForm.addEventListener('submit',function(ev){if(!updateTodayTargetSum()){ev.preventDefault();if(todayTargetHint)todayTargetHint.focus();}});
-    updateTodayTargetSum();
-  }
-})();
-</script>'''
-
     # v184 hotfix：這些首頁效能計時／總損益變數在 UI 重構時被移掉，
     # 但後面的首頁渲染仍會使用；重新在組合計算完成後建立，避免 fragment 500。
     calc_done = time.monotonic()
@@ -49737,33 +49568,7 @@ def web_portfolio(uid):
     pl_total = (((total_value - total_fee - total_cost) / total_cost * 100)
                 if total_cost else 0.0)
 
-    ordered = sorted(by_industry.items(), key=lambda x: x[1], reverse=True)
-    industry_colors = ["#6B4F22", "#8B6A38", "#A98958", "#C2AA80", "#D8C9A7", "#8B9A8D", "#DDE2DE", "#E8ECE9"]
-    industry_rows=[]
-    for i, (label, w) in enumerate(ordered):
-        color=industry_colors[min(i,len(industry_colors)-1)]
-        industry_rows.append(f'<div class="industry-rank-row"><div class="industry-rank-num">{i+1:02d}</div><div class="industry-rank-main"><div class="industry-rank-head"><b>{html.escape(label)}</b><strong>{w:.1f}%</strong></div><div class="industry-rank-track"><i style="width:{min(100,w):.1f}%;background:{color}"></i></div></div></div>')
-    industry_html = '<div class="industry-rank-list">' + ''.join(industry_rows) + '</div>'
-
-    # ── 相關係數 ──
-    avg_corr = avg_correlation(price_map)
-    eff = effective_holdings(len(holdings), avg_corr)
-
-    # ── 加權基本面 ──
-    def weighted(key):
-        num = sum(h["weight"] * h[key] for h in holdings if h[key] is not None)
-        den = sum(h["weight"] for h in holdings if h[key] is not None)
-        return num / den if den else None
-    w_yoy, w_pe = weighted("cum_yoy"), weighted("pe")
-
-    # v184/v185：首頁移除「值得注意」入口，但後續摘要仍需要最大持股與
-    # 總損益；這些原本在提醒區塊附近建立，重構後必須獨立建立。
-    top = max(holdings, key=lambda h: h["weight"]) if holdings else {"weight": 0.0, "name": "—"}
-    _home_cp("ANALYSIS_READY", holdings=len(holdings), industries=len(ordered))
-    corr_txt = (f"兩兩相關係數平均 <b>{avg_corr:.2f}</b>，"
-                f"實際分散效果約等於 <b>{eff:.1f} 檔</b>。"
-                if avg_corr is not None and eff else
-                "持股數不足或資料不齊，尚無法計算相關係數。")
+    _home_cp("ANALYSIS_READY", holdings=len(holdings))
 
     # 走勢、已實現損益與首頁排名摘要已在前段提前並行；此處只等待結果。
     # 操作日誌已在行情階段讀取並供日初曝險與日報共用，避免同頁重複讀取資料庫。
@@ -49880,7 +49685,6 @@ def web_portfolio(uid):
         (daily_top_done - daily_top_started) * 1000,
         (daily_top_done - full_started) * 1000))
     _home_cp("ALLOCATION_SKIPPED")
-    industry_css = ""
     body = f"""
 {daily_top}
 <style>
@@ -49917,32 +49721,6 @@ def web_portfolio(uid):
 }}
 @media(prefers-reduced-motion:reduce){{.hv2 .daily-hero,.hv2 .daily-card,.hv2 .home-dashboard-card,.hv2 .home-contribution-section,.hv2 .position-journal,.hv2 .position-journal-row{{animation:none!important;transition:none!important}}}}
 </style>
-{f'<div class="msg today-target-save-message">{msg}</div>' if msg and request.method == "POST" and request.form.get("action") == "save_target_weights" else ''}
-<style>
-.home-analysis-disclosure{{margin:14px 0 22px;border:1px solid #DDE6EF;border-radius:14px;background:#F7FAFD;overflow:hidden;box-shadow:0 2px 10px rgba(24,55,88,.035)}}
-.home-analysis-disclosure>summary{{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 16px;cursor:pointer;list-style:none;color:#173A5E}}
-.home-analysis-disclosure>summary::-webkit-details-marker{{display:none}}
-.home-analysis-disclosure>summary b{{display:block;font-size:16px;line-height:1.35}}
-.home-analysis-disclosure>summary small{{display:block;margin-top:3px;color:#71839A;font-size:11px;line-height:1.45}}
-.home-analysis-disclosure>summary em{{flex:none;color:#1769B0;font-size:12px;font-style:normal;font-weight:800}}
-.home-analysis-disclosure[open]>summary{{border-bottom:1px solid #DDE6EF;background:#fff}}
-.home-analysis-body{{padding:14px 12px 4px}}
-.home-analysis-body>.section-head:first-child{{margin-top:0}}
-@media(max-width:480px){{.home-analysis-disclosure>summary{{padding:13px 14px}}.home-analysis-body{{padding:12px 10px 3px}}}}
-</style>
-<details class="home-analysis-disclosure" id="home-analysis" data-home-view="analysis">
-<summary><span><b>組合總覽、目標配置</b></span></summary>
-<div class="home-analysis-body">
-{industry_css}<div class="section-head"><h2>組合總覽</h2><span class="section-note">目前持倉摘要</span></div>
-<div class="totals"><div><div class="total-label">總市值</div><div class="total-value num">{total_value:,.0f}</div><div class="total-sub">{fmt_pct(pl_total)}</div></div><div><div class="total-label">持股檔數</div><div class="total-value num">{len(holdings)}</div><div class="total-sub">{len(by_industry)} 個產業</div></div><div><div class="total-label">最大單一持股</div><div class="total-value num">{top['weight']:.1f}%</div><div class="total-sub">{top['name']}</div></div></div>
-<details class="home-target-collapse" id="home-target-settings" data-home-view="allocation">
-  <summary><span><b>目標配置</b></span><span class="home-target-summary-action">展開設定 ↓</span></summary>
-  {today_target_allocation_html}
-</details>
-{today_target_script}
-</div>
-</details>
-
 """
     if request.method == "GET" and wants_fragment():
         if _home_fragment_cache_key is not None:

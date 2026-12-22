@@ -16,11 +16,6 @@ body[data-app-view="portfolio"] {
   border:0!important;border-radius:22px!important;padding:21px 20px!important;
   margin:0!important;box-shadow:0 7px 16px #10395e1c!important;
 }
-#hv2 .hv2-sec.first::after {
-  content:""!important;position:absolute!important;inset:0!important;pointer-events:none!important;
-  background:url("today-contours.svg") right bottom / auto 100% no-repeat!important;
-  z-index:-1!important;opacity:.58!important;
-}
 #hv2 .hv2-head {position:relative!important;display:flex!important;align-items:flex-start!important;flex-wrap:wrap!important;gap:12px!important}
 #hv2 .hv2-head-r {margin-left:auto!important}
 #hv2 .first .hv2-k,#hv2 .first .hv2-sub2 {color:#d0e4f4!important;font-size:13px!important;font-weight:500!important}
@@ -82,10 +77,6 @@ body[data-app-view="portfolio"] {
 #hv2 .hv2-hold-trigger[aria-expanded="true"] {box-shadow:none!important}
 #hv2 .hv2-hold-more {border-radius:0 0 12px 12px!important}
 #hv2 .hv2-sum,#home-analysis>summary {padding:14px 22px 14px 0!important;font-size:15px!important;color:var(--day-ink)!important;background:transparent!important;border:0!important}
-#home-analysis .home-analysis-body,#home-analysis .portfolio-trend-frame,#home-analysis .portfolio-trend-card {padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important}
-#home-analysis .portfolio-trend-stat strong {font-size:clamp(17px,5.4vw,24px)!important;white-space:nowrap!important}
-#home-analysis .total-value {font-size:clamp(15px,4.6vw,22px)!important}
-#home-analysis .section-head h2 {font-size:17px!important}
 #hv2 .hv2-journal-wrap .position-journal {border-radius:18px!important;background:var(--day-paper)!important;border:1px solid var(--day-edge)!important}
 body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a span {white-space:nowrap!important;font-size:clamp(9px,2.5vw,11px)!important;letter-spacing:-.03em!important}
 @media(min-width:760px){
@@ -95,7 +86,6 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .hv2-sec.first {padding:28px 32px!important}
 }
 @media(prefers-reduced-motion:no-preference){
-  #hv2 .hv2-sec.first::after {animation:day-tide .65s ease-out both}
   #hv2 .hv2-hold-more:not([hidden]),#hv2 .hv2-chart-detail:not([hidden]) {animation:day-reveal .2s ease-out}
 }
 @keyframes day-tide {from{opacity:0;transform:translateX(18px)}}
@@ -112,9 +102,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
 #hv2 .first .hv2-head-r b {margin-top:10px!important}
 #hv2 .hv2-act {min-height:44px!important}
 #hv2 .hv2-fold-body {padding:0 0 14px!important}
-#home-analysis .home-target-collapse {margin:16px 0!important}
 #home-analysis[open]>summary em,#home-analysis .home-target-collapse[open]>summary .home-target-summary-action {display:none!important}
-#home-analysis .portfolio-trend-tabs label {min-height:44px!important}
 #hv2 :is(.hv2-more,.hv2-feature-launcher>a,.hv2-hold-trigger):active {background:var(--day-soft)!important;box-shadow:inset 0 0 0 2px #6796be!important}
 @media(max-width:360px){
  #hv2 .hv2-sec.first {padding:17px 14px!important}
@@ -134,16 +122,6 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
 #hv2 .hv2-journal-wrap .position-journal-row {padding:12px 8px!important;border-bottom:1px solid var(--day-edge)!important}
 #hv2 .hv2-journal-wrap .position-journal-cell b {font-size:clamp(11px,3vw,15px)!important}
 #hv2 .hv2-journal-wrap .position-journal-table-head {background:var(--day-soft)!important;font-size:clamp(10px,2.8vw,13px)!important}
-#home-analysis .portfolio-trend-summary {column-gap:6px!important}
-#home-analysis .home-target-collapse {border:1px solid var(--day-edge)!important;border-radius:14px!important;background:var(--day-paper)!important}
-#home-analysis .home-target-summary-action {margin-left:auto!important;font-size:12px!important;color:var(--day-muted)!important}
-#home-analysis .trend-chart-inner {background:var(--day-soft)!important}
-#home-analysis .portfolio-trend-svg :is(.date,.tick) {fill:var(--day-muted)!important}
-#home-analysis .portfolio-trend-stat small::before {content:"";display:inline-block;width:8px;height:8px;border-radius:100%;background:#1a56db;margin-right:6px}
-#home-analysis .portfolio-trend-stat+.portfolio-trend-stat small::before {background:#9ca3af}
-#home-analysis .home-target-collapse>summary {display:flex!important;align-items:center!important;gap:8px!important;background:var(--day-soft)!important;padding:12px 30px 12px 12px!important}
-#home-analysis .totals {gap:6px!important}
-#home-analysis .total-value {overflow-wrap:anywhere!important}
 :root[data-ui-theme="night"] body[data-app-view="portfolio"] {--day-muted:#b4c7d7;--day-ink:#e9f0f4;--day-edge:#344653;--day-paper:#182430}
 :root[data-ui-theme="night"] body[data-app-view="portfolio"] :is(.app-header,.app-header::before,.app-header::after,.app-bottom-nav .bottom-inner,#hv2 .hv2-sec:has(>.hv2-cmp),#home-analysis .totals,#hv2 .hv2-journal-wrap .position-journal-row) {background:var(--day-paper)!important;border-color:var(--day-edge)!important}
 :root[data-ui-theme="night"] body[data-app-view="portfolio"] :is(.app-header h1,.app-bottom-nav .bottom-inner a,#hv2 .hv2-h,#hv2 h3,#hv2 .hv2-row-main b,#hv2 .hv2-hold-name b,#hv2 .hv2-c,#hv2 .hv2-facts b,#hv2 .hv2-chart-detail,#home-analysis h2,#home-analysis summary b,#home-analysis .total-value,#home-analysis .portfolio-trend-stat strong:is(.port,.market)) {color:var(--day-ink)!important}
@@ -226,12 +204,6 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .hv2-feature-launcher svg{width:20px!important;height:20px!important;fill:none!important;stroke:currentColor!important;stroke-width:1.8!important;stroke-linecap:round!important;stroke-linejoin:round!important}
   #hv2 .hv2-feature-launcher>a{border:0!important;align-items:center!important;justify-content:center!important}
   #hv2 .hv2-feature-launcher>a b{font-size:12px!important}
-  #hv2 .hv2-feature-launcher .stocks i{background:#eaf2f7!important;color:#2b648a!important}
-  #hv2 .hv2-feature-launcher .hot i{background:#fcedec!important;color:#c2453a!important}
-  #hv2 .hv2-feature-launcher .market i{background:#e9f3f8!important;color:#2b6d91!important}
-  #hv2 .hv2-feature-launcher .holdings i{background:#ebf5f0!important;color:#328265!important}
-  #hv2 .hv2-feature-launcher .screen i{background:#f1edfa!important;color:#7858a5!important}
-  #hv2 .hv2-feature-launcher .rank i{background:#fbf2e7!important;color:#b37b2d!important}
 
   #app-page-content #hv2 .home-impact-section,#hv2 .hv2-sec[aria-label="首頁完整持股明細"]{padding:0!important;margin:16px 0 0!important;border:0!important;background:none!important;box-shadow:none!important}
   #hv2 .hv2-st{margin:0 2px 8px!important;padding:0!important;align-items:baseline!important}
@@ -313,7 +285,6 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .duel-win{fill:#ff8a80!important;opacity:.72!important}
   #hv2 .duel-lose{fill:#5fe0b5!important;opacity:.66!important}
   #hv2 .duel-me{fill:none!important;stroke:#fff!important;stroke-width:2.8!important;stroke-linecap:round!important}
-  #hv2 .duel-glow{fill:none!important;stroke:#fff!important;stroke-width:9!important;opacity:.13!important;stroke-linecap:round!important}
   #hv2 .duel-market{fill:none!important;stroke:#a9c1d4!important;stroke-width:1.7!important;stroke-dasharray:4 4!important}
   #hv2 .hv2-strip.hv2-head{display:grid!important;grid-template-columns:1.2fr 1.2fr 1fr!important;gap:0!important;margin-top:12px!important}
   #hv2 .hv2-strip.hv2-head>div{min-width:0!important;margin:0!important;padding:0 4px!important;text-align:center!important}
@@ -351,8 +322,6 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .hv2-feature-launcher>button b{font-size:12px!important;font-weight:650!important;white-space:nowrap!important;color:var(--day-ink)!important}
   #hv2 .hv2-feature-launcher>:is(a,button) b{display:block!important;margin:0!important;line-height:17px!important}
   #hv2 .hv2-feature-launcher>button i{box-shadow:inset 0 0 0 1px #6586a31c!important;border-radius:13px!important}
-  #hv2 .hv2-feature-launcher .pulse i{background:#eaf0fb!important;color:#3a62a8!important}
-  #hv2 .hv2-feature-launcher .chips i{background:#e8f4f4!important;color:#25777c!important}
   #hv2 .hv2-feature-launcher>button[aria-expanded=true] i{background:#193f60!important;color:#fff!important}
   #hv2 .hv2-feature-launcher~[data-home-panel]{margin-top:10px!important}
   :root[data-ui-theme="night"] #hv2 .hv2-feature-launcher>button:not([aria-expanded=true]) i{background:#ffffff12!important;color:#a9cbe4!important}
@@ -372,7 +341,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .hv2-journal-wrap .position-journal{margin:0 -14px!important;padding:0 0 4px!important;border-radius:0!important}
   #hv2 .hv2-journal-wrap .position-journal .position-journal{margin:0!important;padding:0!important}
   #hv2 .hv2-journal-wrap .home-journal-history-empty{padding:4px 14px 12px!important;font-size:13px!important;color:var(--day-muted)!important}
-  #hv2 .hv2-journal-wrap .position-journal-table-head{display:grid!important;grid-template-columns:minmax(0,1fr) 36px 80px 58px 52px!important;gap:5px!important;align-items:center!important;padding:9px 14px!important;border:0!important;background:var(--day-soft)!important;color:var(--day-muted)!important;font-size:11px!important;font-weight:600!important;line-height:1.35!important}
+  #hv2 .hv2-journal-wrap .position-journal-table-head{display:grid!important;grid-template-columns:minmax(0,1fr) 36px 70px 66px 52px!important;gap:5px!important;align-items:center!important;padding:9px 14px!important;border:0!important;background:var(--day-soft)!important;color:var(--day-muted)!important;font-size:11px!important;font-weight:600!important;line-height:1.35!important}
   #hv2 .hv2-journal-wrap .position-journal-table-head span{text-align:right!important}
   #hv2 .hv2-journal-wrap .position-journal-table-head span:first-child{text-align:left!important}
   #hv2 .hv2-journal-wrap .position-journal-table-head span:nth-child(2){text-align:center!important}
@@ -380,7 +349,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .hv2-journal-wrap .position-journal-category{display:flex!important;align-items:center!important;gap:7px!important;margin:0!important;padding:6px 14px!important;border:0!important}
   #hv2 .hv2-journal-wrap .position-journal-category b{font-size:12.5px!important;font-weight:700!important}
   #hv2 .hv2-journal-wrap .position-journal-category small{font-size:11.5px!important;opacity:.85!important}
-  #hv2 .hv2-journal-wrap .position-journal-row{display:grid!important;grid-template-columns:minmax(0,1fr) 36px 80px 58px 52px!important;gap:5px!important;align-items:center!important;padding:12px 14px!important;border:0!important;background:none!important}
+  #hv2 .hv2-journal-wrap .position-journal-row{display:grid!important;grid-template-columns:minmax(0,1fr) 36px 70px 66px 52px!important;gap:5px!important;align-items:center!important;padding:12px 14px!important;border:0!important;background:none!important}
   #hv2 .hv2-journal-wrap .position-journal-row+.position-journal-row{border-top:1px solid var(--day-edge)!important}
   #hv2 .hv2-journal-wrap .position-journal-name{grid-column:1!important;grid-row:1!important;padding:0!important;border:0!important}
   #hv2 .hv2-journal-wrap .position-journal-name b{font-size:14.5px!important;font-weight:700!important;line-height:1.35!important;color:var(--day-ink)!important}
@@ -442,4 +411,161 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   :root[data-ui-theme="night"] #hv2 .hv2-feature-launcher>a i{background:#ffffff12!important;color:#a9cbe4!important}
   :root[data-ui-theme="night"] #hv2 .hv2-spark path{stroke:#65dfbf!important}
   :root[data-ui-theme="night"] #hv2 .hv2-spark.up path{stroke:#ff8892!important}
+}
+
+/* 今日頁整頁排版：每塊同一種白卡，標題都在卡片裡；字體、字級和持股頁同一套：數字 Inter，名稱和主要數字 700，說明 500，圖示單色，紅綠只留給漲跌。 */
+@layer todaytop {
+  #app-page-content #hv2{font-family:var(--rd-num)!important;--gap:12px;--pad:16px;--track:#edf1f5;--tile:#eef3f8;--icon:#24557f}
+  :root[data-ui-theme="night"] #app-page-content #hv2{--track:#ffffff17;--tile:#ffffff12;--icon:#a9cbe4}
+  #app-page-content #hv2 :is(.hv2-impact,.home-impact-section,.hv2-feature-launcher,.hv2-watch,.hv2-sec[aria-label="首頁完整持股明細"]){border:0!important;border-radius:20px!important;background:var(--day-paper)!important;box-shadow:none!important}
+
+  #app-page-content #hv2 .hv2-sec.first{padding:20px 20px 0!important;border-radius:24px!important;background:linear-gradient(160deg,#0f2740 0%,#163c5e 62%,#1b4a70 100%)!important;box-shadow:none!important}
+  #app-page-content #hv2 .duel-top{align-items:stretch!important;gap:12px!important}
+  #app-page-content #hv2 .duel-now{display:grid!important;grid-template-columns:auto 1fr!important;align-items:center!important;align-content:space-between!important}
+  #app-page-content #hv2 .first .duel-now .hv2-k{color:#b9cbdc!important;font-size:14px!important;font-weight:500!important}
+  #app-page-content #hv2 .first .duel-now .hv2-eye{display:grid!important;justify-self:start!important;width:44px!important;height:44px!important;margin:-10px 0 -10px -4px!important;color:#8fa8be!important}
+  #app-page-content #hv2 .first .duel-now .hv2-eye svg{width:18px!important;height:18px!important}
+  #app-page-content #hv2 .first .duel-money{grid-column:1 / -1!important;margin:4px 0 0 -2px!important;font-weight:700!important;line-height:1.1!important}
+  #app-page-content #hv2 .duel-vs{display:flex!important;flex-direction:column!important;align-items:flex-end!important;justify-content:space-between!important}
+  #app-page-content #hv2 .duel-chip{padding:5px 12px!important;background:#ffffff1c!important;font-size:14px!important;font-weight:700!important}
+  #app-page-content #hv2 .duel-chip b{font-weight:700!important}
+  #app-page-content #hv2 .duel-vs .hv2-cmp{gap:2px!important;margin:8px 0 2px!important}
+  #app-page-content #hv2 .duel-vs .hv2-cmp>div{color:#a9bdd0!important;font-size:13px!important;font-weight:500!important}
+  #app-page-content #hv2 .duel-vs .hv2-cmp b,#app-page-content #hv2 .duel-vs .hv2-cmp b *{font-size:13px!important;font-weight:700!important}
+  #app-page-content #hv2 .duel-chart{max-width:560px!important;margin:18px auto 0!important;min-height:min(250px,calc((100vw - 72px) * .575 + 66px))!important}
+  #app-page-content #hv2 .duel-chart p{align-items:baseline!important;margin:6px 0 14px!important;color:#a9bdd0!important;font-size:12.5px!important;font-weight:500!important}
+  #app-page-content #hv2 .duel-chart p b{font-size:12.5px!important;font-weight:700!important}
+  #app-page-content #hv2 .duel-chart p:last-child{margin:5px 0 0!important}
+  #app-page-content #hv2 .duel-chart text{fill:#8fa8be!important;font-size:12px!important;font-weight:500!important}
+  #app-page-content #hv2 .duel-chart text.me{fill:#fff!important;font-weight:700!important}
+  #app-page-content #hv2 .duel-chart circle{r:4px!important;stroke:#163c5e!important}
+  #app-page-content #hv2 path.duel-win{fill:#ff8a80!important;opacity:.26!important}
+  #app-page-content #hv2 path.duel-lose{fill:#5fe0b5!important;opacity:.24!important}
+  #app-page-content #hv2 rect.duel-win{fill:#f0918a!important;opacity:.95!important}
+  #app-page-content #hv2 rect.duel-lose{fill:#5cc7a4!important;opacity:.95!important}
+  #app-page-content #hv2 .duel-me{stroke-width:2.3!important;stroke-linejoin:round!important}
+  #app-page-content #hv2 .duel-market{stroke:#7f9bb4!important;stroke-width:1.5!important;stroke-dasharray:none!important}
+  #app-page-content #hv2 .hv2-strip.hv2-head{margin:16px 0 0!important;padding:14px 0 17px!important;border-top:1px solid #ffffff1f!important;background:none!important}
+  #app-page-content #hv2 .hv2-strip.hv2-head>div{padding:0 0 0 14px!important;text-align:left!important}
+  #app-page-content #hv2 .hv2-strip.hv2-head>div:first-child{padding-left:0!important}
+  #app-page-content #hv2 .hv2-strip.hv2-head>div+div{border-left:1px solid #ffffff1f!important}
+  #app-page-content #hv2 .hv2-strip.hv2-head .hv2-k{color:#a9bdd0!important;font-size:12px!important;font-weight:500!important}
+  #app-page-content #hv2 .first .hv2-strip.hv2-head b:not(.ui-number-source){margin-top:2px!important;font-size:clamp(14px,4.1vw,17px)!important;font-weight:700!important}
+
+  #app-page-content #hv2 .hv2-status{padding:2px 4px!important}
+  #app-page-content #hv2 .hv2-status :is(.hv2-src,summary,b,span){font-weight:500!important}
+  #app-page-content #hv2 .hv2-feature-section{padding:0!important}
+  #app-page-content #hv2[data-home-empty] .hv2-feature-section{margin-top:var(--gap)!important}
+  #app-page-content #hv2 .hv2-feature-launcher{padding:14px 8px 12px!important}
+  #app-page-content #hv2 .hv2-feature-launcher>:is(a,button){min-height:58px!important;gap:6px!important;padding:0!important}
+  #app-page-content #hv2 .hv2-feature-launcher i{background:var(--tile)!important;color:var(--icon)!important;box-shadow:none!important}
+  #app-page-content #hv2 .hv2-feature-launcher>:is(a,button) b{font-size:12px!important;font-weight:500!important;color:var(--day-ink)!important}
+  #app-page-content #hv2 .hv2-feature-launcher>button[aria-expanded=true] i{background:#1d4f7c!important;color:#fff!important}
+  #app-page-content #hv2 .hv2-feature-launcher~[data-home-panel]{margin-top:var(--gap)!important}
+
+  #app-page-content #hv2 :is(.hv2-watch,.home-impact-section,.hv2-sec[aria-label="首頁完整持股明細"]){margin:var(--gap) 0 0!important;padding:var(--pad)!important}
+  #app-page-content #hv2 .hv2-watch.hv2-watch.hv2-watch{padding-bottom:4px!important}
+  #app-page-content #hv2 .hv2-watch::before{content:"要注意"!important;display:block!important;margin-bottom:2px!important;color:var(--day-ink)!important;font-size:16px!important;font-weight:700!important;line-height:1.4!important}
+  #app-page-content #hv2 .hv2-watch a{background:none!important;min-height:46px!important;padding:0!important;gap:8px!important;font-size:14.5px!important}
+  #app-page-content #hv2 .hv2-watch a i{display:none!important}
+  #app-page-content #hv2 .hv2-watch a b{font-weight:700!important}
+  #app-page-content #hv2 .hv2-watch a span{margin-left:auto!important;color:var(--day-muted)!important;font-size:13.5px!important;text-align:right!important}
+  #app-page-content #hv2 .hv2-watch a::after{margin-left:0!important;color:#b3bdc7!important}
+
+  #app-page-content #hv2 .hv2-st{margin:0 0 12px!important;align-items:center!important}
+  #app-page-content #hv2 .hv2-h{font-size:16px!important;font-weight:700!important;line-height:1.4!important}
+  #app-page-content #hv2 .hv2-st .hv2-cnt{font-size:12px!important;font-weight:500!important;color:var(--day-muted)!important}
+  #app-page-content #hv2 .home-impact-section.home-impact-section.home-impact-section{padding-bottom:4px!important}
+  #app-page-content #hv2 .home-impact-groups,  #app-page-content #hv2 .home-impact-groups>.hv2-group.hv2-group{padding-bottom:0!important;margin-bottom:0!important}
+  #app-page-content #hv2 .hv2-impact{padding:0!important;border-radius:0!important}
+  #app-page-content #hv2 .home-impact-section>.contribution-basis-notice.contribution-basis-notice{margin:0 0 12px!important;padding:0!important;border:0!important;background:none!important;color:var(--day-muted)!important;font-size:12px!important;font-weight:500!important;line-height:1.55!important}
+  #app-page-content #hv2 [data-impact-split]:not([hidden]){margin:0 0 4px!important}
+  #app-page-content #hv2 .home-impact-groups .hv2-pill{font-size:13px!important;font-weight:500!important}
+  #app-page-content #hv2 .home-impact-groups .hv2-gsum{font-size:24px!important;font-weight:700!important}
+  #app-page-content #hv2 .home-impact-groups .hv2-row-main>b{font-size:14.5px!important;font-weight:700!important}
+  #app-page-content #hv2 .home-impact-groups .hv2-row strong{font-weight:700!important}
+  #app-page-content #hv2 .home-impact-groups .hv2-cbar{height:4px!important;border-radius:4px!important;background:var(--track)!important}
+  #app-page-content #hv2 .home-impact-groups:has(.hv2-empty) .hv2-row{grid-template-columns:minmax(64px,28%) minmax(0,1fr) 52px!important;gap:12px!important;align-items:center!important;min-height:36px!important;padding:4px 0!important}
+  #app-page-content #hv2 .home-impact-groups:has(.hv2-empty) .hv2-cbar{grid-column:2!important;grid-row:1!important;height:6px!important}
+  #app-page-content #hv2 .home-impact-groups:has(.hv2-empty) .hv2-row-main{display:contents!important}
+  #app-page-content #hv2 .home-impact-groups:has(.hv2-empty) .hv2-row strong{grid-column:3!important;grid-row:1!important;text-align:right!important}
+  #app-page-content #hv2 .home-impact-groups:has(.hv2-empty) .hv2-row>.hv2-chart-detail{grid-column:1 / -1!important}
+  #app-page-content #hv2 :is(.home-impact-groups,[data-hv2-holdings]) .hv2-more{width:100%!important;min-height:44px!important;margin:0!important;border:0!important;border-top:1px solid var(--day-edge)!important;border-radius:0!important;background:none!important;box-shadow:none!important;color:var(--icon)!important;-webkit-text-fill-color:currentColor!important;font-size:13.5px!important;font-weight:500!important}
+
+  #app-page-content #hv2 .hv2-sec[aria-label="首頁完整持股明細"]{padding-bottom:2px!important}
+  #app-page-content #hv2 [data-hv2-holdings]{padding:0!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+  #app-page-content #hv2 [data-hv2-list]{margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+  #app-page-content #hv2 .hv2-seg{padding:3px!important;border:0!important;border-radius:11px!important;background:var(--track)!important;box-shadow:none!important}
+  #app-page-content #hv2 .hv2-seg button{font-size:13px!important;font-weight:500!important}
+  #app-page-content #hv2 .hv2-finder{margin:0 0 6px!important;border:1px solid var(--day-edge)!important;border-radius:12px!important;background:var(--day-paper)!important}
+  #app-page-content #hv2 .hv2-finder input{height:44px!important;font-size:16px!important;font-weight:400!important}
+  #app-page-content #hv2 .hv2-hold{border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+  #app-page-content #hv2 .hv2-hold+.hv2-hold{border-top:1px solid var(--day-edge)!important}
+  #app-page-content #hv2 .hv2-hold-trigger{padding:12px 16px 12px 0!important;border:0!important;background:none!important;box-shadow:none!important}
+  #app-page-content #hv2 .hv2-hold-name b,#app-page-content #hv2 .hv2-hold-line .hv2-c>b{font-weight:700!important}
+  #app-page-content #hv2 .hv2-hold-line small [data-home-holding-price]{color:var(--day-muted)!important;font-weight:500!important}
+  #app-page-content #hv2 .rail{height:5px!important;background:linear-gradient(90deg,#b9dfcf,var(--track) 50%,#f2c9c5)!important}
+  #app-page-content #hv2 .rail i{top:-4px!important;width:13px!important;height:13px!important;background:var(--icon)!important;box-shadow:0 0 0 1px #0000000d!important}
+  :root[data-ui-theme="night"] #app-page-content #hv2 .rail{background:linear-gradient(90deg,#2f6b56,#ffffff1f 50%,#7a4340)!important}
+  :root[data-ui-theme="night"] #app-page-content #hv2 .rail i{border-color:var(--day-paper)!important}
+
+  #app-page-content #hv2 .hv2-journal-wrap{margin:var(--gap) 0 0!important}
+  #app-page-content #hv2 .home-journal-disclosure{border:0!important;background:var(--day-paper)!important;box-shadow:none!important}
+  #app-page-content #hv2 .home-journal-disclosure{padding:0 var(--pad)!important;border-radius:20px!important;overflow:hidden!important}
+  #app-page-content #hv2 .hv2-journal-wrap .position-journal{margin:0 calc(var(--pad) * -1)!important}
+  #app-page-content #hv2 .hv2-journal-wrap .position-journal .position-journal{margin:0!important}
+  #app-page-content #hv2 .home-journal-disclosure>summary{min-height:54px!important;padding:0 24px 0 0!important;border:0!important;background:none!important;box-shadow:none!important;font-size:15px!important;font-weight:700!important;color:var(--day-ink)!important}
+  #app-page-content #hv2 .home-journal-disclosure>summary b{font-weight:700!important}
+  #app-page-content #hv2 .home-journal-disclosure>summary small{font-weight:500!important}
+
+  /* 字體：和持股頁對齊 */
+  #app-page-content #hv2 :is(b,strong,small,span,p,a,button,input,summary,em,div,h3,td,th,text){font-family:var(--rd-num)!important}
+  #app-page-content #hv2 .first .duel-money.duel-money{font-size:min(42px,calc((100vw - 170px) / var(--len) * 1.6))!important;letter-spacing:-.03em!important}
+  #app-page-content #hv2 :is(.hv2-h,.hv2-watch::before),#app-page-content #hv2 .home-journal-disclosure>summary b{font-size:16px!important;font-weight:800!important}
+  #app-page-content #hv2 .hv2-watch::before{font-weight:800!important}
+  #app-page-content #hv2 :is(.hv2-hold-name b,.home-impact-groups .hv2-row-main>b,.hv2-watch a b){color:var(--day-ink)!important;font-size:15.5px!important;font-weight:700!important;line-height:22px!important;letter-spacing:0!important}
+  #app-page-content #hv2 .hv2-hold-line .hv2-c>b{font-size:15.5px!important;line-height:22px!important;letter-spacing:-.01em!important}
+  #app-page-content #hv2 .hv2-hold-line :is(.hv2-hold-name,.hv2-c)>small{margin:3px 0 0!important;font-size:12px!important;font-weight:500!important;line-height:18px!important;letter-spacing:0!important}
+  #app-page-content #hv2 .hv2-hold-line small :is([data-home-holding-day],[data-home-holding-day] *){font-size:12px!important;font-weight:500!important}
+  #app-page-content #hv2 .hv2-hold-line :is(.hv2-hold-name,.hv2-c){align-self:center!important}
+  #app-page-content #hv2 .hv2-hold-line .hv2-rail{align-self:center!important;padding-top:4px!important}
+  #app-page-content #hv2 .home-impact-groups .hv2-row strong{font-size:14px!important;letter-spacing:-.01em!important}
+  #app-page-content #hv2 .home-impact-groups .hv2-gsum{font-size:25px!important;letter-spacing:-.02em!important}
+  #app-page-content #hv2 .hv2-watch a span{font-weight:600!important}
+  #app-page-content #hv2 .hv2-watch a span:is(.down,.warn){color:#0f9d63!important;-webkit-text-fill-color:currentColor!important}
+  #app-page-content #hv2 .hv2-watch a span.up{color:#e0383b!important;-webkit-text-fill-color:currentColor!important}
+  :root[data-ui-theme="night"] #app-page-content #hv2 .hv2-watch a span:is(.down,.warn){color:#65dfbf!important}
+  :root[data-ui-theme="night"] #app-page-content #hv2 .hv2-watch a span.up{color:#ff8892!important}
+  #app-page-content #hv2 .hv2-hold-line .hv2-hold-name{gap:0!important}
+  #app-page-content #hv2 .hv2-hold-trigger{padding-top:10px!important;padding-bottom:10px!important}
+  #app-page-content #hv2 .hv2-hold-line .hv2-rail{padding-top:7px!important}
+  #app-page-content #hv2 .home-impact-groups:not(:has(.hv2-empty)) .hv2-row{gap:5px 6px!important;padding:6px 0!important;align-items:center!important}
+  #app-page-content #hv2 .home-impact-groups:not(:has(.hv2-empty)) .hv2-row-main{display:contents!important}
+  #app-page-content #hv2 .home-impact-groups:not(:has(.hv2-empty)) .hv2-row strong{grid-area:1/2!important}
+  #app-page-content #hv2 .home-impact-groups:not(:has(.hv2-empty)) .hv2-cbar{grid-area:2/1/3/3!important;height:5px!important;margin:0!important}
+  #app-page-content #hv2 .home-impact-section .hv2-cbar>i[data-direction=up]{background:linear-gradient(90deg,#f0807b,#e0383b)!important}
+  #app-page-content #hv2 .home-impact-section .hv2-cbar>i[data-direction=down]{background:linear-gradient(90deg,#5cc79b,#0f9d63)!important}
+  #app-page-content #hv2 .hv2-journal-wrap .position-journal :is(.position-journal-table-head,.position-journal-day,.position-journal-category,.position-journal-row){padding-left:16px!important;padding-right:16px!important}
+  #app-page-content #hv2 .hv2-journal-wrap .position-journal-name b{font-size:15px!important}
+  #app-page-content #hv2 .hv2-journal-wrap .position-journal-cell:nth-of-type(n) b{font-size:12.5px!important}
+  #app-page-content #hv2 .hv2-journal-wrap .position-journal-table-head span{font-size:11.5px!important;font-weight:500!important}
+  #app-page-content #hv2 .hv2-journal-wrap :is(.position-journal-name,.position-journal-extra) small{font-weight:500!important}
+  #app-page-content #hv2 .hv2-hold-line.hv2-hold-line>:is(.hv2-hold-name,.hv2-c.hv2-c){align-self:center!important;margin:0!important;padding:0!important}
+  @media(max-width:350px){
+    #app-page-content #hv2 .duel-chart p{font-size:11.5px!important;letter-spacing:-.03em!important}
+    #app-page-content #hv2 .duel-chart p b{font-size:11.5px!important}
+    #app-page-content #hv2 .hv2-hold-line .hv2-rail{gap:6px 0!important}
+    #app-page-content #hv2 .hv2-hold-line .hv2-rail small{font-size:9.5px!important;letter-spacing:-.05em!important}
+  }
+  #app-page-content #hv2 .hv2-hold-line.hv2-hold-line{row-gap:0!important}
+  #app-page-content #hv2 .hv2-hold-trigger.hv2-hold-trigger{padding-top:13px!important;padding-bottom:13px!important}
+  #app-page-content #hv2 .hv2-hold-more .hv2-facts small{font-size:12px!important;font-weight:500!important}
+  #app-page-content #hv2 .hv2-hold-more .hv2-facts b{font-size:15.5px!important;font-weight:700!important}
+  #app-page-content #hv2 .hv2-hold-more .hv2-sub{margin:8px 0 0!important;font-size:11.5px!important;font-weight:400!important;line-height:1.5!important}
+  #app-page-content #hv2 .hv2-hold-more a.hv2-act{display:flex!important;align-items:center!important;justify-content:center!important;min-height:44px!important;padding:0 16px!important;border:0!important;border-radius:12px!important;background:#1f5a85!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font-size:14px!important;font-weight:700!important}
+  #app-page-content #hv2.hv2 .first .duel-now {grid-template-columns:auto 1fr!important;column-gap:0!important}
+  #app-page-content #hv2.hv2 .first .duel-now>.hv2-k{align-self:center!important;margin:0!important;line-height:22px!important;letter-spacing:0!important}
+  #app-page-content #hv2.hv2 .first .duel-now>button.hv2-eye.hv2-eye{position:relative!important;inset:auto!important;display:flex!important;align-items:center!important;justify-content:center!important;align-self:center!important;justify-self:start!important;box-sizing:border-box!important;width:22px!important;min-width:22px!important;height:22px!important;min-height:22px!important;margin:0 0 0 6px!important;padding:0!important;border:0!important;border-radius:50%!important;background:none!important;box-shadow:none!important;color:#a9bdd0!important}
+  #app-page-content #hv2.hv2 .first .duel-now>button.hv2-eye.hv2-eye::after{content:""!important;position:absolute!important;inset:-11px!important;border-radius:50%!important;background:none!important}
+  #app-page-content #hv2.hv2 .first .duel-now>button.hv2-eye.hv2-eye svg{flex:none!important;width:18px!important;height:18px!important;margin:0!important}
 }
