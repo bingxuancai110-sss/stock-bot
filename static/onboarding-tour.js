@@ -21,7 +21,7 @@
   var STEPS = [
     { page: 'portfolio', path: '/web/portfolio', sel: ['[data-home-privacy-card]'], chapter: '今日', title: '總市值與損益',
       text: '你的總市值、成本和持倉損益。還沒有持股時是 0，記下第一筆就會開始算；點眼睛可以把金額藏起來。' },
-    { page: 'portfolio', path: '/web/portfolio', sel: ['.hv2-feature-launcher a[href^="/web/stocks"]'], chapter: '今日', title: '個股',
+    { page: 'portfolio', path: '/web/portfolio', sel: ['.hv2-feature-launcher a[href^="/web/stocks"]'], chapter: '今日', title: '個股概況',
       text: '搜尋任何一檔：現在貴不貴、營收有沒有成長、有沒有賺錢、誰在買賣、股價走到哪、最近有什麼事，點一題就展開細節。' },
     { page: 'portfolio', path: '/web/portfolio', sel: ['.hv2-feature-launcher'], chapter: '今日', title: '捷徑',
       text: '熱門排行、個股比較、產業地圖、名單儀表板、排行榜，一點就到。' },
@@ -30,7 +30,7 @@
     { page: 'portfolio', path: '/web/portfolio', sel: ['[data-market-pulse]'], chapter: '今日', title: '大盤多空',
       text: '上漲、下跌家數做成儀表；下面還有外資台指期未平倉和美元兌台幣，點開看近 60 日走勢。' },
     { page: 'portfolio', path: '/web/portfolio', sel: ['.hc-fab .hc-bubble', '.hc-wrap[data-pos="mid"]', '[data-home-chips]'], chapter: '今日', title: '籌碼專區',
-      text: '法人鎖碼、大戶增加、融資減少各列前 10 名，點一檔看個股。開盤日放在大盤多空下面；休市日（週末、假日）才收成右下角的「籌碼」泡泡。' },
+      text: '法人鎖碼、大戶增加、融資減少各列前 10 名，點一檔看個股概況。開盤日放在大盤多空下面；休市日（週末、假日）才收成右下角的「籌碼」泡泡。' },
     { page: 'portfolio', path: '/web/portfolio', sel: ['.app-notice-link'], chapter: '今日', title: '通知台',
       text: '持股的公司重大訊息、即將除權息等「持股事件」都會收在這裡。手機推播可以在「更多 → 手機通知」打開。' },
     { page: 'positions', path: '/web/positions', sel: ['.p3-add', '[data-p2-add]'], chapter: '持股', title: '新增交易',
@@ -256,7 +256,7 @@
     render(
       '<div class="sb-nq-k"><em>歡迎加入</em><span>台股 BOT</span>' + CLOSE_X + '</div>' +
       '<h3>1 分鐘認識你的投資工作台</h3>' +
-      '<p>大盤、個股、持股損益、選股線索都在這裡。導覽會用藍框一格一格指給你看，畫面照樣可以滑、可以點。</p>' +
+      '<p>大盤、個股概況、持股損益、選股線索都在這裡。導覽會用藍框一格一格指給你看，畫面照樣可以滑、可以點。</p>' +
       '<div class="sb-nq-chaps" aria-hidden="true">' + CHAPTERS.map(function (c) { return '<span>' + c + '</span>'; }).join('') + '</div>' +
       '<div class="sb-nq-f">' + btn('later', '我先自己逛') + btn('go', '開始導覽', true) + '</div>',
       { close: function () { close(false); }, later: function () { close(false); }, go: function () { go(0); } });

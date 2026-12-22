@@ -5403,7 +5403,7 @@ def web_login_required(view):
             "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股資料…", "正在整理走勢資料…"], False),
             "/web/industry-map": ("產業地圖", "industry_map", ["正在讀取產業收盤資料…", "正在計算族群強弱…", "正在完成產業地圖…"], False),
             "/web/hot-rank": ("熱門排行", "hot_rank", ["正在讀取全市場收盤資料…", "正在整理漲跌與成交排行…"], False),
-            "/web/stocks": ("個股", "stocks", ["正在讀取你的持股與自選股…", "正在整理基本面與籌碼重點…"], False),
+            "/web/stocks": ("個股概況", "stocks", ["正在讀取你的持股與自選股…", "正在整理基本面與籌碼重點…"], False),
             # 點手機推播會直接整頁開啟通知台；先回外殼，內容讀好再放進來。
             "/web/notifications": ("通知台", "portfolio", ["正在讀取最近 14 天通知…", "正在整理分類…"], False),
         }
@@ -30105,7 +30105,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-25">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
-<script defer src="/static/onboarding-tour.js?v=tour-12"></script>
+<script defer src="/static/onboarding-tour.js?v=tour-13"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -30183,7 +30183,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if(title){{ title.textContent=label||'正在開啟頁面'; loader.setAttribute('aria-label',title.textContent); }}
     if(progressTitle)progressTitle.textContent=label||'正在開啟頁面';
     if(progressCard){{
-      progressCard.classList.toggle('stock-analysis-loader',String(label||'').indexOf('個股分析')>=0||window.__stockAnalysisNavPending===true);
+      progressCard.classList.toggle('stock-analysis-loader',String(label||'').indexOf('個股概況')>=0||window.__stockAnalysisNavPending===true);
       if(!sameNavigation)progressCard.classList.remove('show');
       if(internalNavigation&&!progressCard.classList.contains('show')){{
         progressRevealTimer=window.setTimeout(function(){{if(active)progressCard.classList.add('show');}},700);
@@ -30276,7 +30276,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       '/web/':'正在開啟首頁',
       '/web/portfolio':'正在開啟首頁',
       '/web/positions':'正在開啟持股',
-      '/web/stock-analysis':'正在載入個股分析',
+      '/web/stock-analysis':'正在載入個股概況',
       '/web/workbench':'正在開啟選股台'
     }};
     showPageNavLoader(labels[u.pathname]||'正在開啟頁面', true);
@@ -30457,7 +30457,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股','/web/active-etf':'主動式 ETF',
     '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/compare':'個股比較',
     '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人','/web/etf':'ETF 專區','/web/watchlist':'名單儀表板',
-    '/web/market':'看盤','/web/industry-map':'產業地圖','/web/hot-rank':'熱門排行','/web/stocks':'個股','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股研究','/web/notifications':'通知台'
+    '/web/market':'看盤','/web/industry-map':'產業地圖','/web/hot-rank':'熱門排行','/web/stocks':'個股概況','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
   }};
   // 賣出後走勢：定義在殼層而不是片段裡。
   // 片段內的腳本標籤在這個環境不會執行（實測過三版都沒用）。
@@ -35473,7 +35473,7 @@ def web_positions(uid):
             code_attr = html.escape(str(p['code']), quote=True)
             lot_count = len(p.get("lots") or []) or 1
             actions = f"""<div class="position-card-actions">
-      <div class="p4-actions"><button type="button" class="p3-buy" data-p2-buy="{code_attr}">買進</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/stock-analysis?code={code_attr}" data-app-nav="1">個股頁</a><button type="button" data-p4-more aria-expanded="false">明細</button></div>
+      <div class="p4-actions"><button type="button" class="p3-buy" data-p2-buy="{code_attr}">買進</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/stock-analysis?code={code_attr}" data-app-nav="1">個股概況</a><button type="button" data-p4-more aria-expanded="false">明細</button></div>
       <div class="p4-more" hidden>
         <p class="p3-stamp">市值 <b data-position-value data-home-sensitive>{value:,.0f}</b>・占持股 <b data-position-weight data-home-sensitive>{weight:.1f}%</b><br><span class="position-quote-stamp" data-position-stamp="1">{quote_stamp_safe}</span></p>
         <div class="p3-links"><button type="button" data-p3-open="trend">損益走勢</button><button type="button" data-p3-open="chipdist">套牢籌碼</button><button type="button" data-p3-open="lots">{lot_count} 筆買進</button><a href="/web/market?code={code_attr}">即時行情</a></div>
@@ -44271,7 +44271,7 @@ def web_stock_analysis(uid):
     import stock_page
     code = normalize_code(request.args.get("code", ""))
     if not _STOCK_CODE.fullmatch(code or ""):
-        return respond_page("個股分析", '<section class="card">股票代號不正確。</section>', "portfolio")
+        return respond_page("個股概況", '<section class="card">股票代號不正確。</section>', "portfolio")
 
     def num(v):
         try:
@@ -44315,10 +44315,10 @@ def web_stock_analysis(uid):
             industry = industry_name(label) if label else ""
         head = stock_page.head(name, code, industry, price, pct, date_txt, mine,
                                stock_page.score_line(num(score.get("total")), score.get("factors")))
-        return respond_page(f"{name} 個股分析", stock_page.page(code, _wbk_version(), head, _stock_detail_css()), "portfolio")
+        return respond_page(f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css()), "portfolio")
     except Exception as exc:
         print(f"❌ 獨立個股分析頁失敗 {code}: {type(exc).__name__}: {exc}")
-        return respond_page("個股分析", f'<section class="card"><h2>個股分析暫時無法完成</h2><p>資料來源或欄位發生錯誤，請稍後重試。</p><p class="sub">{html.escape(type(exc).__name__)}</p></section>', "portfolio")
+        return respond_page("個股概況", f'<section class="card"><h2>個股概況暫時無法完成</h2><p>資料來源或欄位發生錯誤，請稍後重試。</p><p class="sub">{html.escape(type(exc).__name__)}</p></section>', "portfolio")
 
 
 @app.route("/web/stock")
@@ -47720,7 +47720,7 @@ def _render_home_v2(d):
   <section class="hv2-feature-section" aria-label="常用功能">
     <div class="hv2-feature-heading"><b>捷徑</b><a href="/web/more" data-app-nav="1">更多 <span aria-hidden="true">›</span></a></div>
     <div class="hv2-feature-launcher">
-      <a class="stocks" href="/web/stocks" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4M8.5 12.5l1.8-2 1.7 1.5 2-2.5"/></svg></i><span><b>個股</b></span><em aria-hidden="true">›</em></a>
+      <a class="stocks" href="/web/stocks" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4M8.5 12.5l1.8-2 1.7 1.5 2-2.5"/></svg></i><span><b>個股概況</b></span><em aria-hidden="true">›</em></a>
       <a class="hot" href="/web/hot-rank" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.2-3.9 2.4-5 .2 1.8 1 2.9 2.1 3.3C11 9 11.3 5.6 12 3z"/></svg></i><span><b>熱門排行</b></span><em aria-hidden="true">›</em></a>
       <a class="market" href="/web/compare" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20"/></svg></i><span><b>個股比較</b></span><em aria-hidden="true">›</em></a>
       <a class="holdings industry" href="/web/industry-map" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"/></svg></i><span><b>產業地圖</b></span><em aria-hidden="true">›</em></a>
@@ -62160,7 +62160,7 @@ def web_stock_resolve(uid):
 @app.get("/web/stocks")
 @web_login_required
 def web_stocks(uid):
-    """「個股」入口：搜尋任一檔，並用一張表比較持股／自選股的股價、營收、獲利、法人。"""
+    """「個股概況」入口：搜尋任一檔，並用一張表比較持股／自選股的股價、營收、獲利、法人。"""
     import stock_page
     query = str(request.args.get("q") or "").strip()
     message = ""
@@ -62205,7 +62205,7 @@ def web_stocks(uid):
     groups = [("我的持股", "hold", [row(c) for c in holding], "還沒有持股；可以在上面搜尋任一檔。"),
               ("自選股", "watch", [row(c) for c in watch], "還沒有自選股。")]
     body = stock_page.render_list(groups, query, message)
-    response = make_response(respond_page("個股", body, "stocks"))
+    response = make_response(respond_page("個股概況", body, "stocks"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
