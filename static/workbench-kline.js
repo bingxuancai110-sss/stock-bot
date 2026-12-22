@@ -1,16 +1,19 @@
-/* 選股工作台「黑馬／雷達」內頁：K 線、副圖、追價位置尺與條件清單。
+/* 選股工作台內頁（黑馬／雷達／轉折／籌碼）：K 線、副圖、追價位置尺與條件清單。
    數字與判讀全部由 /web/api/workbench/kline 算好，這裡只負責畫。 */
 (function () {
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 4;
+  const VERSION = 5;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
   const SUBS = {
     radar: ['MACD', 'KD', 'RSI', '法人', '乖離', 'OBV', 'DMI', 'ATR'],
-    blackhorse: ['法人', 'MACD', 'KD']  // 黑馬以估值、營收為主，指標只留基本的
+    // 這三頁的重點在上面的卡片，指標只留基本的
+    blackhorse: ['法人', 'MACD', 'KD'],
+    turning: ['法人', 'MACD', 'KD'],
+    chips: ['法人', 'MACD', 'KD']
   };
   const MAINS = ['均線', '布林'];
   const LINES = {
@@ -18,7 +21,7 @@
     boll: [['bu', '上軌', 'navy'], ['ma20', '中軌（月線）', 'amber'], ['bl', '下軌', 'navy']]
   };
   const linesOf = main => LINES[main === '布林' ? 'boll' : 'ma'];
-  const TONES = {up: 'up', season: 'purple', navy: 'navy'};
+  const TONES = {up: 'up', down: 'down', season: 'purple', navy: 'navy'};
   const cache = new Map();
   const AXIS = 42, PRICE_H = 214, TOP = 16, VOL_Y = 262, VOL_H = 38, SUB_Y = 328, SUB_H = 50, HEIGHT = 400;
 
@@ -82,7 +85,7 @@
     });
 
     // 法人連買期間：淡紅底一路畫到副圖
-    if (data.mode === 'blackhorse' && data.run.days >= 3 && data.run.i != null && data.run.to >= start) {
+    if ((data.mode === 'blackhorse' || data.mode === 'chips') && data.run.days >= 3 && data.run.i != null && data.run.to >= start) {
       const from = x(Math.max(start, data.run.i)) - cw / 2, to = x(data.run.to) + cw / 2;
       under.push('<rect x="' + f1(from) + '" y="' + TOP + '" width="' + f1(to - from) + '" height="' + (HEIGHT - 20 - TOP) + '" class="wbk-band"/>');
     }
@@ -112,6 +115,15 @@
         }
       }
     }
+
+    // 支撐、壓力虛線（轉折）；不在目前價格範圍內就不畫，免得把 K 棒壓扁
+    (data.lines || []).filter(line => line.price > lo && line.price < hi).forEach(line => {
+      const ly = y(line.price), w = textWidth(line.text), above = line.text.startsWith('壓力');
+      const ty = above ? (ly < 18 ? ly + 14 : ly - 5) : ly + 14;
+      over.push('<line x1="0" x2="' + plot + '" y1="' + f1(ly) + '" y2="' + f1(ly) + '" class="wbk-level"/>');
+      levelLabel += label(2, ty, line.text, 'wbk-b wbk-f-navy wbk-halo');
+      boxes.push([2, ty - 12, 2 + w, ty + 3]);
+    });
 
     if (main === '布林') {
       const both = idx.filter(i => data.bu[i] != null && data.bl[i] != null);
@@ -445,7 +457,7 @@
     const find = name => root.querySelector('[data-wbk="' + name + '"]');
     const verdict = find('verdict'), chart = find('chart'), more = find('more');
     if (!chart || !more) return () => {};
-    const simple = options.mode === 'blackhorse';
+    const simple = options.mode !== 'radar';
     let bars = 60, main = MAINS[0], sub = SUBS[options.mode][0], data = null, waiting = 0, observer = null, stopped = false, width = 0;
 
     function paint() {
@@ -531,7 +543,7 @@
       }
       else if ('retry' in button.dataset) load();
     }
-    // 黑馬沒有指標清單，「怎麼看」直接在圖下面展開
+    // 雷達以外沒有指標清單，「怎麼看」直接在圖下面展開
     function explain(open) {
       const panel = chart.querySelector('.wbk-tip'), button = chart.querySelector('[data-open]');
       panel.hidden = !open;

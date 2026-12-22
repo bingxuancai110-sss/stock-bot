@@ -1,4 +1,4 @@
-"""選股工作台「黑馬／雷達」內頁的 K 線資料：日線、均線、副圖，以及由日線算出的判讀。
+"""選股工作台內頁（黑馬／雷達／轉折／籌碼）的 K 線資料：日線、均線、副圖，以及由日線算出的判讀。
 
 只做計算，不連網、不碰資料庫；畫圖在 static/workbench-kline.js。
 指標算法沿用個股頁（stock_profile），兩邊看到的數字才會一致。
@@ -232,8 +232,9 @@ def _readings(closes, s):
     return rows
 
 
-def build_payload(stock, inst_rows, mode):
-    """mode: 'radar' 或 'blackhorse'。inst_rows: [(日期, 三大法人合計張數)]，由舊到新。
+def build_payload(stock, inst_rows, mode, turning=None):
+    """mode: 'radar'、'blackhorse'、'turning' 或 'chips'；turning 是轉折快照的那一檔。
+    inst_rows: [(日期, 三大法人合計張數)]，由舊到新。
 
     日線不足 25 根時回 None（畫出來也判讀不了）。
     """
@@ -368,6 +369,18 @@ def build_payload(stock, inst_rows, mode):
         if cross60 is not None and cross60 >= start:
             marks.append({"i": cross60 - start, "at": "ma60", "text": f"站上季線 {_md(dates[cross60])}", "tone": "season"})
 
+    lines = []
+    if mode == "turning" and turning:  # 圖上只標轉折那天和支撐、壓力，不混進別的訊號
+        up, day = turning.get("direction") == "up", str(turning.get("data_date") or "")[:10]
+        marks = [{"i": dates.index(day) - start, "at": "close", "text": f"法人轉{'買' if up else '賣'} {_md(day)}",
+                  "tone": "up" if up else "down"}] if day in dates[start:] else []
+        verdict = tail  # 法人買賣上面的卡片講過了
+        if turning.get("vol_ratio") and day == dates[last]:
+            ratio = float(turning["vol_ratio"])  # 和上面卡片同一個倍數
+            spike = (last, ratio) if spike and spike[0] == last else spike
+        lines = [{"price": float(turning[key]), "text": f"{name} {_price(float(turning[key]))}"}
+                 for key, name in (("resistance", "壓力"), ("support", "支撐")) if turning.get(key)]
+
     def cut(values, digits=2):
         return [None if v is None else round(v, digits) for v in values[start:]]
 
@@ -389,5 +402,5 @@ def build_payload(stock, inst_rows, mode):
         "run": {"days": run, "total": round(run_total), "i": None if run_from is None else max(0, run_from - start),
                 "to": None if not inst_known else inst_known[-1][0] - start},
         "gap20": None if gap20 is None else round(gap20, 1),
-        "marks": marks, "checks": checks, "verdict": verdict, "note": note,
+        "marks": marks, "lines": lines, "checks": checks, "verdict": verdict, "note": note,
     }

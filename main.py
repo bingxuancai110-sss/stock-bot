@@ -15564,7 +15564,8 @@ def build_turning_observation(limit=60, prior_days=5, force_refresh=False):
         if inst_up or inst_down:
             reasons.append("法人方向反轉")
             score += 1
-        if cross_up or cross_down:
+        # 穿越月線要和法人同方向才算數；法人賣、股價卻站回月線是反證，不能加分
+        if (direction == "up" and cross_up) or (direction == "down" and cross_down):
             reasons.append("站回20日均線" if cross_up else "跌破20日均線")
             score += 1
         if (direction == "up" and up_streak >= 2) or (direction == "down" and down_streak >= 2):
@@ -30082,7 +30083,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=4"></script>
+<script defer src="/static/workbench-kline.js?v=5"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -36265,8 +36266,9 @@ def _cached_mis_quotes(codes):
                 and (saved[code].get("close_is_final") or str(saved[code].get("fetched_at") or "") >= fresh)}
 
 
-def _fetch_recent_closes(codes, span="3mo"):
-    """{代號: [(日期, 收盤), …]}，預設近三個月日線；給列表小走勢和黑馬價值卡用。
+def _fetch_recent_closes(codes, span="3mo", volume=False):
+    """{代號: [(日期, 收盤), …]}，預設近三個月日線；給列表小走勢、黑馬價值卡和籌碼內頁用。
+    volume=True 時每筆多帶成交股數。
 
     get_realtime_stocks_bulk 每檔都重新建立連線、還算整套技術欄位；正式站主機只有
     一點點 CPU，40 檔要 20–70 秒，同時點開的 K 線也被拖住。這裡共用連線、只取收盤。
@@ -36284,8 +36286,10 @@ def _fetch_recent_closes(codes, span="3mo"):
                     chart = session.get(
                         "https://query1.finance.yahoo.com/v8/finance/chart/%s%s" % (code, suffix),
                         params={"range": span, "interval": "1d"}, timeout=8).json()["chart"]["result"][0]
-                    return [(datetime.fromtimestamp(ts, TW_TZ).date(), float(close)) for ts, close in
-                            zip(chart["timestamp"], chart["indicators"]["quote"][0]["close"]) if close]
+                    quote = chart["indicators"]["quote"][0]
+                    rows = [(datetime.fromtimestamp(ts, TW_TZ).date(), float(close), float(vol or 0)) for ts, close, vol in
+                            zip(chart["timestamp"], quote["close"], quote["volume"]) if close]
+                    return rows if volume else [row[:2] for row in rows]
                 except (requests.RequestException, ValueError, KeyError, IndexError, TypeError):
                     continue
             return []
@@ -36338,11 +36342,11 @@ _WB_KLINE_CACHE = {}
 @app.route("/web/api/workbench/kline")
 @web_login_required
 def web_workbench_kline(uid):
-    """黑馬／雷達內頁的 K 線與判讀；點開單一檔才抓一年日線，不影響列表。"""
+    """工作台內頁的 K 線與判讀；點開單一檔才抓一年日線，不影響列表。"""
     import wb_kline
     code = str(request.args.get("code") or "").strip()
     mode = str(request.args.get("mode") or "")
-    if not re.fullmatch(r"\d{4}", code) or mode not in ("radar", "blackhorse"):
+    if not re.fullmatch(r"\d{4}", code) or mode not in ("radar", "blackhorse", "turning", "chips"):
         return jsonify(ok=False, error="參數不正確"), 400, {"Cache-Control": "no-store"}
     key, now = (code, mode), time.time()
     with _WB_KLINE_LOCK:
@@ -36374,7 +36378,7 @@ def web_workbench_kline(uid):
         print(f"⚠️ 工作台 K 線日線失敗: {type(exc).__name__}", flush=True)
         stock = None
     try:
-        payload = wb_kline.build_payload(stock, inst, mode)
+        payload = wb_kline.build_payload(stock, inst, mode, _turning_item(code) if mode == "turning" else None)
     except Exception as exc:
         print(f"⚠️ 工作台 K 線計算失敗: {type(exc).__name__}: {exc}", flush=True)
         payload = None
@@ -36386,6 +36390,89 @@ def web_workbench_kline(uid):
                 _WB_KLINE_CACHE.pop(next(iter(_WB_KLINE_CACHE)))
             _WB_KLINE_CACHE[key] = (now, payload)
     return jsonify(ok=True, data=payload), 200, {"Cache-Control": "no-store"}
+
+
+_WB_FLOW_CACHE = {}
+
+
+def _turning_item(code):
+    """轉折快照裡的那一檔；沒有就回 None。"""
+    snapshot = _get_turning_web_snapshot()[0] or {}
+    return next((dict(item, data_date=item.get("data_date") or snapshot.get("data_date"))
+                 for item in snapshot.get("items") or []
+                 if isinstance(item, dict) and str(item.get("code") or "") == code), None)
+
+
+@app.route("/web/api/workbench/flow")
+@web_login_required
+def web_workbench_flow(uid):
+    """轉折、籌碼內頁的卡片：轉折看法人轉向確認了沒，籌碼看誰在買、買得多不多。"""
+    import market_pulse
+    import wb_flow
+    code, kind = str(request.args.get("code") or "").strip(), str(request.args.get("kind") or "")
+    if not re.fullmatch(r"\d{4}", code) or kind not in ("turning", "chips"):
+        return jsonify(ok=False, error="參數不正確"), 400, {"Cache-Control": "no-store"}
+    key, now = (code, kind), time.time()
+    with _WB_KLINE_LOCK:
+        hit = _WB_FLOW_CACHE.get(key)
+    if hit and now - hit[0] < (60 if _is_taiwan_intraday_window() else 600):
+        return jsonify(hit[1]), 200, {"Cache-Control": "no-store"}
+
+    def attempt(label, work, default):
+        try:
+            return work()
+        except Exception as exc:
+            print(f"⚠️ 法人內頁 {label} 讀取失敗 {code}: {type(exc).__name__}", flush=True)
+            return default
+
+    def institutional():
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("""SELECT trade_date, foreign_net_lots, trust_net_lots, dealer_net_lots, total_net_lots
+                           FROM inst_history WHERE code=%s ORDER BY trade_date DESC LIMIT 30""", (code,))
+            rows = list(reversed(cur.fetchall()))
+            conn.rollback()
+            cur.close()
+            return rows
+        finally:
+            release_db_connection(conn)
+
+    industries = attempt("產業別", get_industry_map, {}) or {}
+    body = {"ok": True, "industry": industry_name(industries[code]) if industries.get(code) else ""}
+    if kind == "turning":
+        inst = attempt("法人", institutional, [])
+        data = attempt("計算", lambda: wb_flow.build_turning(_turning_item(code), inst), None)
+        complete = bool(inst)
+        if data:
+            body["top"], body["cards"] = wb_flow.render_turning(data)
+    else:
+        # 收盤與成交量走外網、法人走資料庫，兩邊同時等
+        pool = ThreadPoolExecutor(max_workers=1)
+        price = pool.submit(_fetch_recent_closes, [code], "3mo", True)
+        pool.shutdown(wait=False)
+        store = attempt("籌碼資料", _chip_store, None)
+        inst = attempt("法人", institutional, [])
+        margin = attempt("融資券", lambda: store.series("margin", code), [])
+        qfii = attempt("外資持股", lambda: store.series("qfii", code), [])
+        tdcc = attempt("千張大戶", lambda: store.tdcc_series(code), [])
+        shares = attempt("發行股數", lambda: market_pulse._cached(
+            "shares", 86400, lambda: market_pulse.fetch_issued_shares(requests)), {}) or {}
+        bars = attempt("日線", lambda: price.result().get(code), []) or []
+        data = attempt("計算", lambda: wb_flow.build_chips(inst, bars, margin, qfii, tdcc, shares.get(code)), None)
+        complete = bool(bars and margin)
+        if data:
+            body["top"], body["cards"] = wb_flow.render_chips(data)
+            body.update(price=data["price"], price_day=data["price_day"],
+                        change=(data["price"] / data["before"] - 1) * 100 if data["before"] else None)
+    if not data:
+        return jsonify(ok=False, error="法人資料暫時讀不到"), 200, {"Cache-Control": "no-store"}
+    if complete:  # 有一項沒讀到就不留快取，下次再試
+        with _WB_KLINE_LOCK:
+            if len(_WB_FLOW_CACHE) >= 60:
+                _WB_FLOW_CACHE.pop(next(iter(_WB_FLOW_CACHE)))
+            _WB_FLOW_CACHE[key] = (now, body)
+    return jsonify(body), 200, {"Cache-Control": "no-store"}
 
 
 _WB_VALUE_CACHE = {}
@@ -55421,39 +55508,49 @@ function bindFactors(){
       animations.forEach(function(animation){animation.cancel();});
     });
   }
-  /* 黑馬／雷達內頁：標題、判讀與 K 線放最上面，K 線由 workbench-kline.js 畫。 */
+  /* 內頁共用：標題與判讀放最上面，K 線由 workbench-kline.js 畫。 */
   function wbkHead(row,d){
     var ch=row.change_pct==null?null:Number(row.change_pct),day=String(row.quote_date||d.source_date||'').match(/(\d{1,2})-(\d{1,2})$/);
-    var sub=[row.industry,row.source==='雷達'&&row.radar_rank?'雷達第 '+row.radar_rank+' 名':'',day?'資料\u00a0'+Number(day[1])+'/'+Number(day[2]):''].filter(Boolean).join(' · ');
-    return '<section class="wbk-card wbk-main"><div class="wbk-head"><div><h3>'+esc(row.name||row.code)+'<small>'+esc(row.code)+'</small></h3><p>'+esc(sub)+'</p></div>'
-      +'<div class="wbk-price"><b>'+(row.price==null?'—':money(row.price))+'</b><span class="'+(ch>0?'up':ch<0?'down':'')+'">'+(ch==null||!isFinite(ch)?'—':(ch>0?'▲':ch<0?'▼':'')+Math.abs(ch).toFixed(2)+'%')+'</span></div></div>'
-      +(row.source==='黑馬'?'<div data-wbv="top"></div></section>':'<div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></section><div data-wbk="more"></div>');
+    var flow=row.source==='轉折'||row.source==='籌碼';  /* 這兩頁列表沒有真的產業別，等伺服器給 */
+    var sub=[flow?'':row.industry,row.source==='雷達'&&row.radar_rank?'雷達第 '+row.radar_rank+' 名':'',day?'資料\u00a0'+Number(day[1])+'/'+Number(day[2]):''].filter(Boolean).join(' · ');
+    return '<section class="wbk-card wbk-main"><div class="wbk-head"><div><h3>'+esc(row.name||row.code)+'<small>'+esc(row.code)+'</small></h3><p data-wbf="sub">'+esc(sub)+'</p></div>'
+      +'<div class="wbk-price" data-wbf="price"><b>'+(row.price==null?'—':money(row.price))+'</b><span class="'+(ch>0?'up':ch<0?'down':'')+'">'+(ch==null||!isFinite(ch)?'—':(ch>0?'▲':ch<0?'▼':'')+Math.abs(ch).toFixed(2)+'%')+'</span></div></div>'
+      +(flow||row.source==='黑馬'?'<div data-wbv="top"></div></section>':'<div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></section><div data-wbk="more"></div>');
   }
-  /* 黑馬看的是價值：估值、營收、獲利放前面，K 線移到後面。卡片由伺服器排好，這裡只負責放上去。 */
+  /* 黑馬看價值、轉折看確認了沒、籌碼看誰在買：重點放前面，K 線移到後面。卡片由伺服器排好，這裡只負責放上去。 */
   function wbvBody(){
     return '<div data-wbv="cards"></div><section class="wbk-card wbk-main"><h4 class="wbk-h">最近走勢</h4><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></section><div data-wbk="more"></div>';
   }
-  function wbvMount(root,code){
+  function wbvMount(root,path,what,done){
     var top=root.querySelector('[data-wbv="top"]'),cards=root.querySelector('[data-wbv="cards"]'),dead=false;
     function fail(){
-      top.innerHTML='<div class="wbv-wait off">估值與營收暫時讀不到<button type="button">再試一次</button></div>';
+      top.innerHTML='<div class="wbv-wait off">'+what+'暫時讀不到<button type="button">再試一次</button></div>';
       top.querySelector('button').addEventListener('click',load);
     }
     function load(){
-      top.innerHTML='<div class="wbv-wait" role="status">正在整理估值與營收…</div>';
-      fetch(api('/web/api/workbench/value?code='+encodeURIComponent(code)),{credentials:'same-origin',headers:{Accept:'application/json'}})
+      top.innerHTML='<div class="wbv-wait" role="status">正在整理'+what+'…</div>';
+      fetch(api(path),{credentials:'same-origin',headers:{Accept:'application/json'}})
         .then(function(r){return r.json();}).then(function(body){
           if(dead)return;
           if(!body||!body.ok)return fail();
-          top.innerHTML=body.top;cards.innerHTML=body.cards;
+          top.innerHTML=body.top;cards.innerHTML=body.cards;if(done)done(body);
         }).catch(function(){if(!dead)fail();});
     }
     load();
     return function(){dead=true;};
   }
+  /* 產業別、籌碼的漲跌幅列表沒有，讀到後補在標題列。 */
+  function wbfHead(root,body){
+    var sub=root.querySelector('[data-wbf="sub"]'),box=root.querySelector('[data-wbf="price"]'),ch=body.change,day=String(body.price_day||'').split('-');
+    if(body.price!=null){
+      box.innerHTML='<b>'+money(body.price)+'</b><span class="'+(ch>0?'up':ch<0?'down':'')+'">'+(ch==null?'—':(ch>0?'▲':ch<0?'▼':'')+Math.abs(ch).toFixed(2)+'%')+'</span>';
+      if(day.length===3)sub.textContent='資料\u00a0'+Number(day[1])+'/'+Number(day[2]);
+    }
+    if(body.industry)sub.textContent=[body.industry,sub.textContent].filter(Boolean).join(' · ');
+  }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=4;
+  var WBK_V=5;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
@@ -55535,12 +55632,16 @@ function bindFactors(){
       var validationMode=src==='黑馬'?'blackhorse':src==='雷達'?'radar':src==='轉折'?'turning':'';
       var validationHtml=validationMode?'<details class="wb-score-validation" id="wbScoreValidation"><summary><span><b>分數 × 歷史股價表現</b><small>用實際歷史推薦測試這套分數</small></span><em>展開驗證</em></summary><div class="wb-score-validation-body"><div class="wb-sv-loading">點開後才計算，避免拖慢選股台。</div></div></details>':'';
 
-      var kline=(src==='黑馬'||isRadar)&&/^\d{4}$/.test(code);
-      host.innerHTML='<div class="wb-d-container'+(kline?' wbk':'')+'">'+(kline?wbkHead(row,d)+wbkScore(row,d)+(scoreChange?changeHtml:'')+(isRadar?'':wbvBody()):hero+changeHtml+factorHtml)+detailAnalysis(row,d,validationHtml)+'</div>';
-      if(kline&&!isRadar)detailMotionCleanups.push(wbvMount(host.querySelector('.wbk'),code));
+      var kind={'黑馬':'blackhorse','雷達':'radar','轉折':'turning','籌碼':'chips'}[src],kline=!!kind&&/^\d{4}$/.test(code);
+      var flow=kind==='turning'||kind==='chips';
+      host.innerHTML='<div class="wb-d-container'+(kline?' wbk':'')+'">'+(kline?wbkHead(row,d)+(flow?'':wbkScore(row,d))+(scoreChange?changeHtml:'')+(isRadar?'':wbvBody()):hero+changeHtml+factorHtml)+(kline&&flow?'<section class="wbk-card wbf-last" id="wb-analysis-institutional">'+validationHtml+'</section>':detailAnalysis(row,d,validationHtml))+'</div>';
+      if(kline&&!isRadar){
+        var page=host.querySelector('.wbk'),query='code='+encodeURIComponent(code);
+        detailMotionCleanups.push(flow?wbvMount(page,'/web/api/workbench/flow?'+query+'&kind='+kind,'法人買賣',function(body){wbfHead(page,body);}):wbvMount(page,'/web/api/workbench/value?'+query,'估值與營收'));
+      }
       if(kline)detailMotionCleanups.push(wbkMount(host.querySelector('.wbk'),{
-        url:api('/web/api/workbench/kline?code='+encodeURIComponent(code)+'&mode='+(isRadar?'radar':'blackhorse')),
-        mode:isRadar?'radar':'blackhorse',penalty:isRadar&&d.radar_score?d.radar_score.penalty:0}));
+        url:api('/web/api/workbench/kline?code='+encodeURIComponent(code)+'&mode='+kind),
+        mode:kind,penalty:isRadar&&d.radar_score?d.radar_score.penalty:0}));
       appendChipSection(row,host.querySelector('#wb-analysis-institutional'));
       bindScoreValidation(validationMode,row);
       bindDetailAnalysis(host,dr,row);
@@ -57379,7 +57480,7 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 #wb-detail .wbk-zones{display:flex;font-size:12px;line-height:1.5;color:var(--soft)}
 #wb-detail .wbk-zones b{display:block;font-size:12.5px!important;font-weight:400!important;color:var(--soft)!important}
 #wb-detail .wbk-zones .on b{font-weight:700!important;color:var(--ink)!important}
-#wb-detail .wbk-foot{margin:8px 0 0;font-size:12.5px!important;line-height:1.5;color:var(--soft)!important}
+#wb-detail .wbk-foot{margin:8px 0 0;font-weight:400!important;font-size:12.5px!important;line-height:1.5;color:var(--soft)!important}
 #wb-detail .wbk-checks{list-style:none;margin:0;padding:0}
 #wb-detail .wbk-checks li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:10px;padding:10px 0;margin:0;border-top:1px solid var(--tint);align-items:start}
 #wb-detail .wbk-checks li:first-child{border-top:0}
@@ -57458,6 +57559,39 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 #wb-detail .wbv-more{margin:14px 0 0;padding:0;border:0;border-top:1px solid var(--tint);background:none}
 #wb-detail .wbv-more summary{display:flex;justify-content:space-between;align-items:center;padding:12px 2px 0 0!important;margin:0;list-style:none;font-size:13.5px;font-weight:400;color:var(--navy);cursor:pointer}
 #wb-detail .wbv-more summary+p{margin-top:10px}
+/* 轉折、籌碼內頁 */
+#wb-detail .wbf-up{fill:var(--up)}#wb-detail .wbf-down{fill:var(--down)}#wb-detail .wbf-soft{fill:var(--faint)}#wb-detail .wbf-pale{opacity:.38}
+#wb-detail .wbf-zero{stroke:var(--faint);stroke-width:1;opacity:.5;vector-effect:non-scaling-stroke}
+#wb-detail .wbf-zone{fill:var(--tint)}#wb-detail .wbf-avg{stroke:var(--navy);stroke-width:1.8;stroke-dasharray:4 3}
+#wb-detail .wbf-people{margin-top:10px;border-top:1px solid var(--tint)}
+#wb-detail .wbf-people>div{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px 58px;gap:8px;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--tint);font-size:14px;text-align:right}
+#wb-detail .wbf-people>div:last-child{border-bottom:0;padding-bottom:0}
+#wb-detail .wbf-people .wbf-th{padding:8px 0 4px;border:0;font-size:12px;color:var(--faint)}
+#wb-detail .wbf-people b{font-size:14.5px!important;font-weight:700!important;text-align:left;color:var(--ink)!important}
+#wb-detail .wbf-people span{white-space:nowrap}
+#wb-detail .wbf-people em{font-style:normal;font-size:13px;font-weight:700;white-space:nowrap}
+#wb-detail .wbf-road{position:relative;height:10px;margin:16px 9px 10px;border-radius:5px;background:var(--tint)}
+#wb-detail .wbf-road u,#wb-detail .wbf-road i,#wb-detail .wbf-keys s{display:block;box-sizing:border-box;border-radius:50%;background:#fff;border:5px solid #13283B}
+#wb-detail .wbf-road u,#wb-detail .wbf-road i{position:absolute;top:-4px;width:18px;height:18px;margin-left:-9px}
+#wb-detail .wbf-road i,#wb-detail .wbf-keys s.a{border-color:#E59A45}
+#wb-detail .wbf-keys{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--soft)}
+#wb-detail .wbf-keys s{display:inline-block;width:12px;height:12px;border-width:3.5px;margin-right:5px;vertical-align:-1px}
+#wb-detail .wbf-next{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--tint)}
+#wb-detail .wbf-next li{margin:0;padding:10px 0;border-bottom:1px solid var(--tint)}
+#wb-detail .wbf-next li:last-child{border-bottom:0;padding-bottom:0}
+#wb-detail .wbf-next b{font-size:14.5px!important;font-weight:700!important;color:var(--ink)!important}
+#wb-detail .wbf-next p{margin:1px 0 0;font-size:13px!important;font-weight:400!important;line-height:1.55;color:var(--soft)!important}
+#wb-detail .wbf-who>div{display:grid;grid-template-columns:88px minmax(0,1fr) 84px;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--tint)}
+#wb-detail .wbf-who>div:last-child{border-bottom:0}
+#wb-detail .wbf-who svg{display:block;width:100%;height:46px}
+#wb-detail .wbf-who b{display:block;font-size:14.5px!important;font-weight:700!important;color:var(--ink)!important}
+#wb-detail .wbf-who div>small{display:block;font-size:12px!important;font-weight:400!important;color:var(--soft)!important;white-space:nowrap}
+#wb-detail .wbf-who span{font-size:15px;font-weight:700;text-align:right;white-space:nowrap}
+#wb-detail .wbf-who span small{margin-left:2px;font-size:12px!important;font-weight:400!important}
+#wb-detail .wbf-first{margin-top:4px;border-top:0}
+#wb-detail .wbf-last>details{margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+#wb-detail .wbf-last>details+details{margin-top:12px!important;padding-top:12px!important;border-top:1px solid var(--tint)!important}
+#wb-detail .wbf-last>details>summary{padding:4px 0!important;background:none!important}
 @media (prefers-reduced-motion:reduce){#wb-detail .wbv-wait,#wb-detail .wbv-bars u{animation:none}}
 #wb-detail .wbk-loading{height:420px;margin-top:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:14px;background:var(--tint)}
 #wb-detail .wbk-loading svg{display:block;margin-bottom:12px}
