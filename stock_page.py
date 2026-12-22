@@ -1,4 +1,4 @@
-"""個股頁：上面是股價、一句結論和評分，下面一列一個主題，每天會變的放前面，點開才看細節。
+"""個股頁：上面是股價、一句結論和評分，下面一列一個主題，點開才看細節。
 
 細節卡片直接用選股工作台內頁的 wb_value／wb_flow／wb_kline，兩邊的數字和說法才會一樣。
 這裡只做排版，不連網、不碰資料庫；樣式裡的 .wbk*／.wbv*／.wbf* 由 main.py 從工作台那份帶進來。
@@ -150,7 +150,7 @@ def _inside(cards):
     return "".join(out)
 
 
-TITLES = {"trend": "股價/技術面", "chips": "法人/籌碼", "events": "公告/新聞", "revenue": "營收", "profit": "獲利", "value": "估值"}
+TITLES = {"trend": "股價/技術面", "chips": "法人/籌碼", "revenue": "營收", "profit": "獲利", "value": "估值", "events": "公告/新聞"}
 
 
 def _named(row):

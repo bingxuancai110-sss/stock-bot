@@ -2684,8 +2684,8 @@ def init_db():
         # 使用者在 App 自己勾選的通知類型（只走 App 推播，不占 LINE 額度）。
         cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS daily BOOLEAN NOT NULL DEFAULT FALSE")
         cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS anomaly BOOLEAN NOT NULL DEFAULT FALSE")
-        # 持股事件（持股或自選股）各類推播，預設開啟，可在通知設定個別關掉。
-        for _ev_col in ("ev_exdiv", "ev_material", "ev_conference", "ev_insider"):
+        # 盤中急漲急跌、持股事件（持股或自選股）各類推播，預設開啟，可在通知設定個別關掉。
+        for _ev_col in ("intraday", "ev_exdiv", "ev_material", "ev_conference", "ev_insider"):
             cursor.execute(f"ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS {_ev_col} BOOLEAN NOT NULL DEFAULT TRUE")
         # 伺服器自己的設定值（目前只有推播用的 VAPID 金鑰；有 VAPID_PRIVATE_KEY 環境變數時優先用它）。
         cursor.execute('''
@@ -4532,7 +4532,8 @@ def _anomaly_daily_sent_count(snapshot_date, user_id):
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT COUNT(*) FROM line_anomaly_sent WHERE snapshot_date=%s AND user_id=%s", (snapshot_date, str(user_id)))
+        cur.execute("""SELECT COUNT(*) FROM line_anomaly_sent WHERE snapshot_date=%s AND user_id=%s
+                       AND LEFT(event_key, 9) <> 'intraday_'""", (snapshot_date, str(user_id)))
         n = int(cur.fetchone()[0] or 0)
         cur.close(); return n
     except Exception as exc:
@@ -4585,92 +4586,89 @@ def _release_anomaly_claim(snapshot_date, user_id, event_key):
     finally:
         release_db_connection(conn)
 
-def _format_anomaly_line(event, base_url=None):
-    level = str(event.get("severity") or "A").upper()
-    icon = "🚨" if level == "S" else "⚡"
-    lines = [f"{icon} 【台股異常提醒】", "", str(event.get("title") or "市場異常事件")]
-    if event.get("detail"):
-        lines.append(str(event["detail"]))
-    lines += ["", "這是事件提醒，不代表買賣建議。"]
-    if base_url:
-        lines.append(f"查看完整戰情：{base_url}/")
-    return "\n".join(lines)
+def _alert_codes(uids):
+    """{使用者: (持股代號, 自選代號)}"""
+    out = {str(uid): ([], []) for uid in uids}
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""SELECT user_id, code, 0 FROM positions WHERE user_id = ANY(%s) AND shares > 0
+                       UNION SELECT user_id, code, 1 FROM watchlists WHERE user_id = ANY(%s)
+                       ORDER BY 3, 2""", (list(out), list(out)))
+        for uid, code, watched in cur.fetchall():
+            out[str(uid)][watched].append(str(code).strip())
+        conn.rollback()
+        cur.close()
+    finally:
+        release_db_connection(conn)
+    return out
 
-def _aggregate_anomaly_events(events, snapshot_date):
-    """推播前先把大量同類事件合併，避免 LINE 被單一類型事件洗版。
 
-    規則：
-    1. 三大法人方向反轉：同一批次合成 1 則。
-    2. 今日新增黑馬：每天最多形成 1 則。
-    3. 其他事件維持原本逐事件處理，交給日額度與冷卻保護。
-    """
-    grouped = []
-    institutional = []
-    blackhorse_entered = []
-    seen_blackhorse_codes = set()
+def _alert_lines(codes, ttl, day):
+    """通知用的今天行情，含加權指數；一次全部抓好，不為每個人重抓。"""
+    import position_intraday
+    import stock_alerts
+    codes, markets, lines = [stock_alerts.INDEX, *sorted(codes)], get_market_map() or {}, {}
+    for start in range(0, len(codes), position_intraday.MAX_CODES):
+        lines.update(position_intraday.lines(codes[start:start + position_intraday.MAX_CODES], markets, ttl))
+    return stock_alerts.today_lines(lines, day.isoformat())
 
-    for row in events:
-        severity, category, title, detail, event_key = row
-        category = str(category or "")
-        event_key = str(event_key or "")
-        if category == "institutional" and event_key.startswith("institutional_direction_"):
-            institutional.append(row)
-            continue
-        if category == "blackhorse" and event_key == "blackhorse_entered":
-            # 同一資料日若產生重複事件，只保留不同股票。
-            try:
-                # detail 通常是「A、B、C」；title 則提供總檔數。
-                for name in str(detail or "").split("、"):
-                    name = name.strip()
-                    if name:
-                        blackhorse_entered.append(name)
-            except Exception:
-                pass
-            continue
-        grouped.append({
-            "severity": severity, "category": category, "title": title,
-            "detail": detail, "event_key": event_key
-        })
 
-    if institutional:
-        # 依方向分組；同一批次只發一則。
-        direction_groups = {}
-        for severity, category, title, detail, event_key in institutional:
-            direction = "買超轉賣超" if "買超轉賣超" in str(title) else "賣超轉買超"
-            name = str(title).split("法人方向：", 1)[0].strip()
-            direction_groups.setdefault(direction, []).append(name)
-        names = []
-        for direction in ("買超轉賣超", "賣超轉買超"):
-            vals = direction_groups.get(direction, [])
-            if vals:
-                names.append(f"\n🔄 {direction}（{len(vals)} 檔）：" + "、".join(vals[:12]) + ("⋯" if len(vals) > 12 else ""))
-        total = len(institutional)
-        grouped.append({
-            "severity": "S",
-            "category": "institutional",
-            "title": f"法人異常｜{total} 檔方向反轉",
-            "detail": "三大法人合計方向出現反轉。" + "".join(names),
-            "event_key": f"institutional_direction_batch_{snapshot_date}"
-        })
+def _alert_portfolio_pct(uid, lines):
+    """組合今天漲跌 %，和首頁同一套算法 (當天買賣也算進去)；有持股缺行情就回 None。"""
+    positions = merge_positions(get_positions(uid))
+    quotes = {}
+    for position in positions:
+        code = str(position.get("code") or "").strip()
+        if code in lines:
+            line = lines[code]
+            quotes[code] = {"close": line["p"][-1][1], "previous_close": line["prev"],
+                            "pct": (line["p"][-1][1] / line["prev"] - 1) * 100, "close_date": line["day"]}
+    logs = get_position_change_logs(uid, 5000, trade_date=taiwan_today())
+    reduced = {str(log.get("code") or "") for log in logs if int(log.get("shares_delta") or 0) < 0}
+    payload = _calculate_home_quote_payload(uid, positions, quotes, quotes, None, False, logs, reduced,
+                                            quote_is_current=lambda quote: True)
+    return payload["portfolio"]["pct"]
 
-    if blackhorse_entered:
-        # 每個資料日只建立一個黑馬新增事件；即使 cron 重跑也靠 event_key 去重。
-        unique_names = []
-        for name in blackhorse_entered:
-            if name not in seen_blackhorse_codes:
-                seen_blackhorse_codes.add(name)
-                unique_names.append(name)
-        grouped.append({
-            "severity": "A",
-            "category": "blackhorse",
-            "title": f"今日新增 {len(unique_names)} 檔黑馬",
-            "detail": "、".join(unique_names[:12]) + ("⋯" if len(unique_names) > 12 else ""),
-            "event_key": f"blackhorse_entered_daily_{snapshot_date}"
-        })
 
-    # S 優先、同級維持原本順序。
-    grouped.sort(key=lambda e: 0 if str(e.get("severity")).upper() == "S" else 1)
-    return grouped
+def _alert_lots(codes, day):
+    """{代號: 三大法人當天合計張數}"""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT code, total_net_lots FROM inst_history WHERE trade_date=%s AND code = ANY(%s)", (day, list(codes)))
+        lots = {str(code): int(value or 0) for code, value in cur.fetchall()}
+        conn.rollback()
+        cur.close()
+        return lots
+    finally:
+        release_db_connection(conn)
+
+
+def _closing_digest(uid, snapshot_date, held, watched, lines, lots):
+    """這個人的收盤重點 (標題, 內文)。沒有持股和自選的人才看黑馬、雷達。"""
+    import stock_alerts
+    extra = []
+    if not held and not watched:
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("""SELECT event_key, detail FROM premarket_events WHERE snapshot_date=%s AND user_id=%s
+                           AND event_key IN ('blackhorse_entered', 'radar_entered') ORDER BY event_key""",
+                        (snapshot_date, str(uid)))
+            extra = [("黑馬新進：" if key == "blackhorse_entered" else "雷達新訊號：") + detail for key, detail in cur.fetchall() if detail]
+            conn.rollback()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+    try:
+        pct = _alert_portfolio_pct(uid, lines) if held else None
+    except Exception as exc:
+        print("⚠️ 收盤重點的組合漲跌算不出來：%s" % type(exc).__name__, flush=True)
+        pct = None
+    names = {code: _stock_name_for_digest(code) for code in [*held, *watched]}
+    return stock_alerts.closing(lines, held, watched, names, pct, lots, extra)
+
 
 def _stock_name_for_digest(code, fallback=None):
     try:
@@ -4680,107 +4678,10 @@ def _stock_name_for_digest(code, fallback=None):
         return str(fallback or code).strip()
 
 
-def _digest_event_title(event):
-    """盤後摘要顯示股票名稱，不讓使用者只看到代號。"""
-    title = str(event.get("title") or "").strip()
-    evidence = event.get("evidence") or {}
-    code = evidence.get("code")
-    if not code:
-        m = re.search(r"(?:你的)?([0-9]{4,6}[A-Z]?)", title)
-        code = m.group(1) if m else None
-    if code and code in title:
-        name = _stock_name_for_digest(code)
-        title = title.replace(str(code), f"{name}（{code}）")
-    return title
-
-
-def _build_postmarket_anomaly_digest(events, snapshot_date, base_url=None):
-    """盤後精華：最多 5 項，優先呈現持股與有明確證據的重大變化。"""
-    events = list(events or [])
-    if not events:
-        return None
-
-    priority = {
-        "watchlist": 0, "watchlist_position": 0,
-        "institutional": 1, "radar": 2, "blackhorse": 3,
-        "market": 4, "news": 5,
-    }
-    selected = [
-        e for e in events
-        if str(e.get("category") or "") in priority
-    ]
-    # 法人連續性等例行變化不單獨佔版面，只保留方向反轉。
-    selected = [
-        e for e in selected
-        if not (
-            str(e.get("category") or "") == "institutional"
-            and "方向反轉" not in str(e.get("title") or "")
-        )
-    ]
-
-    filtered = []
-    for e in selected:
-        title = str(e.get("title") or "")
-        if "黑馬 #1 換人" in title:
-            m = re.search(r"換人[:：]?\s*([^，, ]+).*?([A-Za-z0-9一-龥\-]+)\s*上升至 #1", title)
-            if m and m.group(1) == m.group(2):
-                continue
-        # 沒有實際內容的新聞標題不推播，避免只告知「有新聞」。
-        if str(e.get("category") or "") == "news":
-            detail = " ".join(str(e.get("detail") or "").split())
-            if len(detail) < 12:
-                continue
-        filtered.append(e)
-
-    # 先按事件嚴重度，再按使用者關聯性排序；最多五項，避免 LINE 長訊息洗版。
-    filtered.sort(key=lambda e: (
-        -CHANGE_LEVEL.get(str(e.get("severity") or "C").upper(), 1),
-        priority.get(str(e.get("category") or ""), 9)
-    ))
-    selected = filtered[:5]
-    if not selected:
-        return None
-
-    has_s = any(str(e.get("severity") or "A").upper() == "S" for e in selected)
-    lines = ["📊 【台股盤後精華】", ""]
-    headings = {
-        "watchlist": "📌 持股變化",
-        "watchlist_position": "📌 持股變化",
-        "institutional": "🔄 法人異動",
-        "blackhorse": "🐎 黑馬異動",
-        "radar": "📡 雷達訊號",
-        "market": "🌎 市場變化",
-        "news": "📰 重要新聞",
-    }
-    last_category = None
-    for e in selected:
-        category = str(e.get("category") or "")
-        if category != last_category:
-            lines.append(headings.get(category, "📍 其他變化"))
-            last_category = category
-        title = _digest_event_title(e)
-        detail = " ".join(str(e.get("detail") or "").split())
-        if len(detail) > 90:
-            detail = detail[:87] + "..."
-        lines.append(f"• {title}" + (f"｜{detail}" if detail else ""))
-
-    lines += ["", "📌 以上為資料異動整理，不代表買賣建議。"]
-    if base_url:
-        lines.append(f"👉 查看完整分析：{base_url}/")
-    text = "\n".join(lines)
-    return {
-        "severity": "S" if has_s else "A",
-        "title": f"盤後精華｜{len(selected)} 項",
-        "detail": text,
-        "event_key": f"postmarket_digest_{snapshot_date}",
-    }
-
-
 def push_anomaly_events(snapshot_date, users=None, base_url=None):
-    """收盤後異常提醒改為「一人一天一則」盤後摘要。
+    """收盤重點：一人一天一則，講大盤、自己的組合和法人對自己股票的買賣。
 
-    16:00 左右若同時偵測到多個異常，全部先合併，再只發一則 LINE；
-    不再逐事件連續推播，避免同一個盤後時段洗版。
+    其他市場異動 (黑馬、雷達、法人反轉) 留在通知台看，不塞進手機通知。
     """
     # 最後一道保護：即使排程或人工呼叫誤在休市日執行，也絕不消耗 LINE 額度。
     if not is_twse_trading_day(snapshot_date):
@@ -4791,6 +4692,9 @@ def push_anomaly_events(snapshot_date, users=None, base_url=None):
     if not users:
         return "異常提醒：沒有開啟的使用者"
 
+    codes_by_user = _alert_codes(users)
+    codes = {code for held, watched in codes_by_user.values() for code in [*held, *watched]}
+    lines, lots = _alert_lines(codes, 60, snapshot_date), _alert_lots(codes, snapshot_date)
     sent = failed = skipped = 0
     for uid in users:
         if is_user_quiet_hours(uid):
@@ -4801,27 +4705,16 @@ def push_anomaly_events(snapshot_date, users=None, base_url=None):
         daily_limit, cooldown, s_bypass = get_anomaly_user_settings(uid)
         daily_sent = _anomaly_daily_sent_count(snapshot_date, uid)
 
-        conn = get_db_connection()
+        event_key = f"postmarket_digest_{snapshot_date}"
+        severity = "S"
         try:
-            cur = conn.cursor()
-            cur.execute("""SELECT severity, category, title, detail, event_key
-                          FROM premarket_events WHERE snapshot_date=%s AND user_id=%s
-                            AND severity IN ('S','A')
-                          ORDER BY CASE severity WHEN 'S' THEN 0 ELSE 1 END, id DESC LIMIT 50""",
-                        (snapshot_date, str(uid)))
-            raw_events = cur.fetchall()
-            cur.close()
-        finally:
-            release_db_connection(conn)
-
-        # 先做既有同類合併，再把整批事件合成「一則盤後摘要」。
-        normalized = _aggregate_anomaly_events(raw_events, snapshot_date)
-        digest = _build_postmarket_anomaly_digest(normalized, snapshot_date, base_url=base_url)
+            digest = _closing_digest(uid, snapshot_date, *codes_by_user[str(uid)], lines, lots)
+        except Exception as exc:
+            failed += 1
+            print(f"❌ 收盤重點整理失敗 {uid}: {type(exc).__name__}: {exc}")
+            continue
         if not digest:
             continue
-
-        event_key = digest["event_key"]
-        severity = digest["severity"]
 
         if _anomaly_recent_sent(snapshot_date, uid, event_key, cooldown):
             skipped += 1
@@ -4837,10 +4730,10 @@ def push_anomaly_events(snapshot_date, users=None, base_url=None):
             continue
 
         try:
-            _push_line_with_retry(
-                uid,
-                TextSendMessage(text=digest["detail"]),
-            )
+            title, body = digest
+            message = TextSendMessage(text=f"📊 {title}\n{body}" + (f"\n\n看持股：{base_url}/web/positions" if base_url else ""))
+            message._app_push = {"title": title, "body": body, "url": "/web/positions", "tag": "closing"}
+            _push_line_with_retry(uid, message)
             sent += 1
             daily_sent += 1
         except Exception as exc:
@@ -32227,17 +32120,17 @@ def _notify_channel_state(uid):
     return state
 
 
-_EV_PUSH_COLUMNS = {"evExdiv": "ev_exdiv", "evMaterial": "ev_material",
+_EV_PUSH_COLUMNS = {"intraday": "intraday", "evExdiv": "ev_exdiv", "evMaterial": "ev_material",
                     "evConference": "ev_conference", "evInsider": "ev_insider"}
 
 
 def _web_push_event_prefs(user_id):
-    """持股事件四個推播開關；沒設定過時都是開。"""
+    """盤中急漲急跌和持股事件四種推播開關；沒設定過時都是開。"""
     defaults = {key: True for key in _EV_PUSH_COLUMNS}
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT ev_exdiv, ev_material, ev_conference, ev_insider FROM web_push_prefs WHERE user_id = %s",
+        cur.execute("SELECT intraday, ev_exdiv, ev_material, ev_conference, ev_insider FROM web_push_prefs WHERE user_id = %s",
                     (str(user_id),))
         row = cur.fetchone()
         conn.rollback()
@@ -34327,7 +34220,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 
   <ul class="push-benefits" data-push-benefits hidden>
     <li><b>盤前簡報</b>每天開盤前整理好自選股與大盤</li>
-    <li><b>持股異常</b>收盤後急漲急跌、爆量一次通知</li>
+    <li><b>盤中和收盤</b>急漲急跌當下提醒，收盤後整理一則</li>
     <li><b>不用 LINE</b>像一般 App 一樣直接跳出來</li>
   </ul>
   <button type="button" class="push-primary" data-push-enable hidden>開啟手機通知</button>
@@ -34343,8 +34236,10 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     <div class="push-group-title">每天</div>
     <label class="push-row"><span><b>每日盤前簡報與新聞</b><small>交易日早上一則</small><em class="push-ch" data-push-chip="daily"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="daily"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>盤後持股異常</b><small>收盤後一則，急漲急跌、爆量</small><em class="push-ch" data-push-chip="anomaly"></em></span>
+    <label class="push-row"><span><b>收盤重點</b><small>下午約 5 點一則：持股漲跌、法人買賣</small><em class="push-ch" data-push-chip="anomaly"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="anomaly"><i class="push-switch" aria-hidden="true"></i></label>
+    <label class="push-row"><span><b>盤中急漲急跌</b><small>大盤 1.5%、持股或自選 5% 以上，一天最多 6 則</small><em class="push-ch" data-push-chip="intraday"></em></span>
+      <input type="checkbox" class="push-switch-input" data-push-pref="intraday"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-row push-fixed"><span><b>排行榜結算</b><small>有參加排行榜時，月榜、賽季結算各一則</small><em class="push-ch" data-push-chip="leaderboard"></em></span></div>
     <label class="push-row" data-push-taiex-row hidden><span><b>月線減碼提醒</b><small>管理員已開通你的權限</small><em class="push-ch" data-push-chip="taiex"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="taiex"><i class="push-switch" aria-hidden="true"></i></label>
@@ -34370,7 +34265,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=8" defer></script>
+<script src="/static/push-settings.js?v=9" defer></script>
 """
 
 
@@ -51669,6 +51564,11 @@ def cron_radar_live():
         abort(403)
     if not _is_taiwan_intraday_window():
         return "目前非台股一般盤中時段，未啟動盤中雷達資料。", 200
+    # 只抓一批報價，很輕；放在記憶體檢查前面，雷達暫緩時通知照樣會送。
+    try:
+        print(push_intraday_alerts(), flush=True)
+    except Exception as exc:
+        print(f"⚠️ 盤中急漲急跌檢查失敗：{type(exc).__name__}: {exc}", flush=True)
     short_term_service = globals().get("_short_term_service")
     if short_term_service and short_term_service.intraday():
         run_in_background("短線盤中更新檢查", lambda: short_term_service.payload(schedule=True, quote_only=True))
@@ -51677,11 +51577,6 @@ def cron_radar_live():
             _SCREENER_REFRESH_ERRORS["radar"] = time.monotonic()
         print("⚠️ 雷達盤中排程暫緩：回收快取後仍無足夠記憶體，未完成更新", flush=True)
         return "目前網站記憶體負載較高，已保留最近雷達快照並略過本輪掃描。", 200
-    try:
-        print(push_intraday_market_anomalies(base_url=DEFAULT_WEB_BASE_URL))
-    except Exception as exc:
-        print(f"⚠️ 盤中大盤異常檢查失敗：{exc}")
-
     # If Radar is already fresh, use this idle cron tick to refresh Blackhorse if due.
     # If Radar needs a full scan, Blackhorse is queued from the Radar completion path,
     # after the global screener compute lock has been released.
@@ -51695,146 +51590,81 @@ def cron_radar_live():
     return run_in_background("盤中雷達快照", _do_scheduled_radar_live_snapshot), 200
 
 
-def _taiex_intraday_history_points(now=None):
-    """取得最近 35 分鐘內的大盤盤中樣本，供 5/10/30 分鐘異常判斷。"""
-    now = now or taiwan_now()
+def _intraday_alert_users():
+    """有開「盤中急漲急跌」且這個帳號有手機 App 通知的人。"""
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute("""
-            SELECT sample_at, index_value, previous_close, pct
-            FROM intraday_market_samples
-            WHERE index_name='TAIEX'
-              AND sample_at >= %s - INTERVAL '35 minutes'
-            ORDER BY sample_at ASC
-        """, (now,))
-        rows = cur.fetchall()
-        cur.close()
-        return rows
-    except Exception as exc:
-        print(f"⚠️ 讀取盤中大盤樣本失敗：{exc}")
-        return []
-    finally:
-        release_db_connection(conn)
-
-
-def _save_taiex_intraday_sample(data, now=None):
-    now = now or taiwan_now()
-    conn = get_db_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute("""
-            INSERT INTO intraday_market_samples
-                (sample_at, index_name, index_value, previous_close, pct)
-            VALUES (%s, 'TAIEX', %s, %s, %s)
-        """, (now, float(data["close"]), float(data["previous_close"]), float(data["pct"])))
-        cur.execute("""
-            DELETE FROM intraday_market_samples
-            WHERE index_name='TAIEX' AND sample_at < %s - INTERVAL '2 days'
-        """, (now,))
-        conn.commit()
-    except Exception as exc:
+        cur.execute("""SELECT DISTINCT s.user_id FROM web_push_subscriptions s
+                       LEFT JOIN web_push_prefs p ON p.user_id = s.user_id
+                       WHERE COALESCE(p.intraday, TRUE)""")
+        users = [str(row[0]) for row in cur.fetchall()]
         conn.rollback()
-        print(f"⚠️ 儲存盤中大盤樣本失敗：{exc}")
+        cur.close()
+        return users
     finally:
         release_db_connection(conn)
 
 
-def _pick_market_history_point(rows, now, minutes):
-    """找最接近「minutes 分鐘前」且不晚於目標時間的樣本。"""
-    target = now - timedelta(minutes=minutes)
-    candidates = [r for r in rows if r[0] <= target]
-    if not candidates:
-        return None
-    return min(candidates, key=lambda r: abs((r[0] - target).total_seconds()))
+def _intraday_alert_sent(day):
+    """{使用者: ({今天通知過的門檻}, 今天幾則)}；同一則的門檻寫入時間相同。"""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""SELECT user_id, ARRAY_AGG(event_key), COUNT(DISTINCT sent_at) FROM line_anomaly_sent
+                       WHERE snapshot_date=%s AND LEFT(event_key, 9) = 'intraday_' GROUP BY user_id""", (day,))
+        sent = {str(uid): (set(keys), int(count)) for uid, keys, count in cur.fetchall()}
+        conn.rollback()
+        cur.close()
+        return sent
+    finally:
+        release_db_connection(conn)
 
 
-def _build_taiex_intraday_events(data, rows, now=None):
-    """盤中大盤異常：5/10/30 分鐘，百分比與點數任一達標。"""
-    now = now or taiwan_now()
-    current = float(data["close"])
-    events = []
-    rules = [
-        (5, 0.60, 100, "A", "5分鐘"),
-        (10, 1.00, 150, "A", "10分鐘"),
-        (30, 1.50, None, "S", "30分鐘"),
-    ]
-    for minutes, pct_threshold, point_threshold, severity, label in rules:
-        old = _pick_market_history_point(rows, now, minutes)
-        if not old:
-            continue
-        old_value = float(old[1])
-        if old_value <= 0:
-            continue
-        diff_points = current - old_value
-        diff_pct = diff_points / old_value * 100.0
-        pct_hit = abs(diff_pct) >= pct_threshold
-        point_hit = point_threshold is not None and abs(diff_points) >= point_threshold
-        if not (pct_hit or point_hit):
-            continue
-        direction = "上漲" if diff_points > 0 else "下跌"
-        event_key = f"taiex_intraday_{minutes}m_{'up' if diff_points > 0 else 'down'}"
-        title = f"加權指數 {label}快速{direction} {diff_points:+,.0f} 點 / {diff_pct:+.2f}%"
-        detail = (
-            f"加權指數由 {old_value:,.0f} 變為 {current:,.0f}，"
-            f"{label}變動 {diff_points:+,.0f} 點（{diff_pct:+.2f}%）。"
-        )
-        events.append({
-            "severity": severity,
-            "category": "intraday_market",
-            "title": title,
-            "detail": detail,
-            "event_key": event_key,
-        })
-    rank = {"S": 2, "A": 1}
-    best = {}
-    for event in events:
-        direction = "up" if "_up" in event["event_key"] else "down"
-        if direction not in best or rank[event["severity"]] > rank[best[direction]["severity"]]:
-            best[direction] = event
-    return list(best.values())
+def _mark_intraday_alert(day, user_id, keys):
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""INSERT INTO line_anomaly_sent(snapshot_date, user_id, event_key)
+                       SELECT %s, %s, UNNEST(%s) ON CONFLICT DO NOTHING""", (day, str(user_id), list(keys)))
+        conn.commit()
+        cur.close()
+    finally:
+        release_db_connection(conn)
 
 
-def push_intraday_market_anomalies(now=None, base_url=None):
-    """盤中大盤急漲急跌 LINE 推播已停用；保留函式以相容既有排程。"""
-    return "盤中股價異常提醒已停用；盤中雷達快照仍照常更新。"
+def push_intraday_alerts(now=None):
+    """盤中急漲急跌：大盤，加上每個人自己的持股和自選。只送手機 App，不占 LINE 每月額度。"""
+    import stock_alerts
     if not _admin_feature_enabled('line_anomaly'):
-        return "盤中大盤異常目前已由管理員關閉。"
+        return "盤中急漲急跌：目前已由管理員關閉"
     now = now or taiwan_now()
-    if not _is_taiwan_intraday_window(now):
-        return "盤中大盤異常：非交易時段"
-    data = fetch_taiex_intraday(force_refresh=True, now=now)
-    if not data:
-        return "盤中大盤異常：即時 TAIEX 暫時無資料"
-    _save_taiex_intraday_sample(data, now)
-    rows = _taiex_intraday_history_points(now)
-    events = _build_taiex_intraday_events(data, rows, now)
-    if not events:
-        return "盤中大盤異常：本次沒有觸發"
-    users = get_anomaly_notify_users()
-    sent = 0
+    users = [uid for uid in _intraday_alert_users() if not is_user_quiet_hours(uid, now=now)]
+    if not users:
+        return "盤中急漲急跌：沒有要通知的人"
+    codes_by_user = _alert_codes(users)
+    lines = _alert_lines({code for held, watched in codes_by_user.values() for code in [*held, *watched]}, 60, now.date())
+    if not lines:
+        return "盤中急漲急跌：還沒有今天的行情"
+    already, sent = _intraday_alert_sent(now.date()), 0
     for uid in users:
-        if is_user_quiet_hours(uid, now=now):
+        keys, count = already.get(uid, (set(), 0))
+        if count >= stock_alerts.DAILY_CAP:
             continue
-        daily_limit, cooldown, s_bypass = get_anomaly_user_settings(uid)
-        daily_sent = _anomaly_daily_sent_count(now.date(), uid)
-        for event in sorted(events, key=lambda e: 0 if e["severity"] == "S" else 1):
-            if _anomaly_recent_sent(now.date(), uid, event["event_key"], cooldown):
-                continue
-            if daily_sent >= ANOMALY_HARD_DAILY_CAP:
-                continue
-            if daily_sent >= daily_limit and not (event["severity"] == "S" and s_bypass):
-                continue
-            if not _claim_anomaly_event(now.date(), uid, event["event_key"]):
-                continue
-            try:
-                _push_line_with_retry(uid, TextSendMessage(text=_format_anomaly_line(event, base_url=base_url)))
+        held, watched = codes_by_user[uid]
+        names = {code: _stock_name_for_digest(code) for code in [*held, *watched]}
+        alert = stock_alerts.intraday(lines, held, watched, names, keys)
+        if not alert:
+            continue
+        title, body, new_keys = alert
+        try:
+            # 送成功才記下來；沒送到的下一輪再試
+            if send_web_push(uid, title, body, "/web/positions", f"intraday-{now:%H%M}"):
+                _mark_intraday_alert(now.date(), uid, new_keys)
                 sent += 1
-                daily_sent += 1
-            except Exception as exc:
-                _release_anomaly_claim(now.date(), uid, event["event_key"])
-                print(f"❌ 盤中大盤異常推播失敗 {uid}: {exc}")
-    return f"盤中大盤異常：觸發 {len(events)} 件，已推送 {sent} 則"
+        except Exception as exc:
+            print(f"❌ 盤中急漲急跌推播失敗 {uid}: {type(exc).__name__}", flush=True)
+    return f"盤中急漲急跌：查了 {len(lines)} 檔，送出 {sent} 則"
 
 
 def _screener_building_fragment(mode, source_date=None):

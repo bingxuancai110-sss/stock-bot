@@ -44,7 +44,7 @@ def _questions(page):
 def test_all_questions_in_order_and_closed():
     event = {"day": "2026-12-17", "title": "公告 取得設備", "detail": ""}
     page = sp.render_answers("1111", _value(), _chips(), _kline(), [("重訊", event)])
-    assert _questions(page) == ["trend", "chips", "events", "revenue", "profit", "value"]
+    assert _questions(page) == ["trend", "chips", "revenue", "profit", "value", "events"]
     assert "<details open" not in page and "12/17 公告取得設備" in page
     assert _value()["verdict"] in page
     assert page.count("<div") == page.count("</div>") and page.count("<section") == page.count("</section>") == 1
