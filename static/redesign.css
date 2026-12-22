@@ -1173,7 +1173,7 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-cols > :is(button,span) { align-self:center !important; min-height:0 !important; margin:0 !important; height:30px !important; line-height:30px !important; padding:0 !important; border-radius:0 !important; background:none !important; box-shadow:none !important; text-align:right !important; font-size:12.5px !important; font-weight:500 !important; color:var(--st-ink-faint) !important; -webkit-text-fill-color:currentColor !important; white-space:nowrap; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-cols > :first-child { text-align:left !important; justify-self:start; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-cols > span { text-align:center !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-cols > button::after { content:"↕"; margin-left:3px !important; font-size:10px; opacity:.6; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-cols > button::after { content:"⇅"; margin-left:3px !important; font-size:10px; opacity:.6; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-cols > button[aria-pressed="true"] { color:var(--st-accent) !important; font-weight:700 !important; background:none !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-cols > button[aria-pressed="true"]::after { content:"▾"; opacity:1; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is(.p2-holdings,.p2-current-list) { background:none !important; border:0 !important; box-shadow:none !important; padding:0 !important; }
@@ -1197,7 +1197,6 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big])[data-tone=up] { --p4:var(--st-up); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big])[data-tone=down] { --p4:var(--st-down); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big])[data-tone=flat] { --p4:var(--st-ink-faint); }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big]) polyline { stroke:var(--p4) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big]) circle { fill:var(--p4) !important; stroke:none; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big]) polygon { stroke:none; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button i { margin-left:5px !important; }
@@ -1244,7 +1243,9 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark svg { display:block; width:132px !important; height:44px !important; overflow:visible; fill:none; stroke:none; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark svg polyline { fill:none !important; stroke:var(--p4) !important; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark svg circle { fill:var(--p4) !important; stroke:var(--st-surface,#fff) !important; stroke-width:1.5; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is(.p4-spark,[data-p4-line],[data-p4-big]) stop { stop-color:var(--p4); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark stop { stop-color:var(--p4); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-stop-up { stop-color:var(--st-up); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-stop-down { stop-color:var(--st-down); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark small { display:block; margin-top:3px !important; font-size:12px !important; font-weight:400 !important; color:var(--st-ink-faint) !important; -webkit-text-fill-color:currentColor !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark small b { font-family:var(--rd-num); font-size:12px !important; font-weight:600 !important; color:var(--p4) !important; -webkit-text-fill-color:currentColor !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-name small::before { content:""; display:inline-block; width:6px; height:6px; margin-right:5px !important; border-radius:50%; vertical-align:1px; background:var(--p4-dot,transparent); }

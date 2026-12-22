@@ -31,12 +31,18 @@
     if (price) points.push([minute, price]);
     return {day: line.day, prev: line.prev, p: points};
   }
-  /* 離昨收越遠顏色越深，靠近昨收就淡掉 */
+  /* 以昨收為界，上面紅、下面綠；底色離昨收越遠越深 */
   function shade(svg, base, height) {
-    var id = svg.dataset.shade || (svg.dataset.shade = "p4s" + (++shades)), box = el("linearGradient", {id: id, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 0, y2: height});
-    [[0, .38], [base / height, .03], [1, .38]].forEach(function (s) { box.append(el("stop", {offset: s[0], "stop-opacity": s[1]})); });
-    var defs = el("defs", {}); defs.append(box); svg.append(defs);
-    return "url(#" + id + ")";
+    var id = svg.dataset.shade || (svg.dataset.shade = "p4s" + (++shades)), at = base / height, defs = el("defs", {});
+    [["f", .38, .03], ["l", 1, 1]].forEach(function (kind) {
+      var box = el("linearGradient", {id: id + kind[0], gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 0, y2: height});
+      [[0, kind[1], "up"], [at, kind[2], "up"], [at, kind[2], "down"], [1, kind[1], "down"]].forEach(function (s) {
+        box.append(el("stop", {offset: s[0], "stop-opacity": s[1], "class": "p4-stop-" + s[2]}));
+      });
+      defs.append(box);
+    });
+    svg.append(defs);
+    return {fill: "url(#" + id + "f)", line: "url(#" + id + "l)"};
   }
   function draw(svg, line, big, live) {
     svg.replaceChildren();
@@ -50,11 +56,13 @@
     svg.setAttribute("viewBox", "0 0 " + W + " " + H);
     svg.dataset.tone = tone;
     if (big) [60, 120, 180, 240].forEach(function (m) { svg.append(el("path", {d: "M" + x(m) + " 0V" + H, "class": "p4-grid"})); });
-    svg.append(el("polygon", {fill: shade(svg, Number(base), H), points: x(line.p[0][0]) + "," + base + " " + path + " " + x(last[0]) + "," + base}),
-      el("line", {x1: 0, x2: W, y1: base, y2: base}), el("polyline", {points: path}));
+    var paint = shade(svg, Number(base), H);
+    svg.append(el("polygon", {fill: paint.fill, points: x(line.p[0][0]) + "," + base + " " + path + " " + x(last[0]) + "," + base}),
+      el("line", {x1: 0, x2: W, y1: base, y2: base}), el("polyline", {points: path, stroke: paint.line}));
     if (big) {
-      /* 昨收的字放在線的另一側，不壓到開盤那一段 */
-      var below = Number(base) < H / 2 ? line.p[0][1] > line.prev : line.p[0][1] >= line.prev, at = Number(base) + (below ? 14 : -5);
+      /* 昨收的字在右邊，尾盤的線在哪一側，字就放另一側 */
+      var tail = line.p.filter(function (p) { return p[0] > MINUTES * .8; }), side = tail.reduce(function (sum, p) { return sum + p[1] - line.prev; }, 0);
+      var below = tail.length ? side > 0 : Number(base) < H / 2, at = Number(base) + (below ? 14 : -5);
       var label = el("text", {x: W - 2, y: Math.max(11, Math.min(H - 3, at)), "text-anchor": "end"});
       label.textContent = "昨收 " + money(line.prev);
       svg.append(label);

@@ -360,9 +360,9 @@ def render_list(groups, query="", message=""):
     return (f'<style>{LIST_CSS}{rules}</style><div class="sk-wrap">'
             '<form class="sk-search" method="get" action="/web/stocks" role="search">'
             f'<input type="search" name="q" value="{escape(query, quote=True)}" placeholder="輸入代號或名稱，例如 2330" '
-            'autocomplete="off" enterkeyhint="search" aria-label="搜尋個股"><button type="submit">查詢</button></form>'
+            'autocomplete="off" enterkeyhint="search" aria-label="搜尋股票"><button type="submit">查詢</button></form>'
             f'{msg}{"".join(radios)}<div class="sk-tabs">{"".join(tabs)}</div>{"".join(panels)}{LIST_SCRIPT}{MARKS_SCRIPT}'
-            '<p class="sk-foot">點一檔就進個股頁。名稱下面是最近一次收盤價；股價欄是和同業、和自己過去一年比；營收看近三個月，獲利看近四季，法人看近 10 天。ETF 沒有營收和獲利。</p></div>')
+            '<p class="sk-foot">點一檔就看它的個股概況。名稱下面是最近一次收盤價；股價欄是和同業、和自己過去一年比；營收看近三個月，獲利看近四季，法人看近 10 天。ETF 沒有營收和獲利。</p></div>')
 
 
 LIST_SCRIPT = """<script>(function(){

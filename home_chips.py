@@ -326,7 +326,7 @@ def placeholder(position, body=None):
             '<path d="M4 19V10m5 9V5m5 14v-6m5 6V8"/></svg>籌碼<i aria-hidden="true"></i></label>'
             '<label for="hc-open" class="hc-scrim" aria-hidden="true"></label>'
             '<div class="hc-sheet" role="dialog" aria-label="週末籌碼特別版"><div class="hc-grab" data-hc-grab></div>'
-            '<div class="hc-sheet-h" data-hc-grab><div><b>週末籌碼特別版</b><small>休市日整理・點一檔看個股</small></div>'
+            '<div class="hc-sheet-h" data-hc-grab><div><b>週末籌碼特別版</b><small>休市日整理・點一檔看個股概況</small></div>'
             '<label for="hc-open" aria-label="關閉" data-no-haptic>✕</label></div>'
             '<div class="hc-wrap" data-home-chips'+ready+' data-pos="fab">'+inner+'</div></div></div>')
 
