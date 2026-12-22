@@ -2685,7 +2685,7 @@ def init_db():
         # 使用者在 App 自己勾選的通知類型（只走 App 推播，不占 LINE 額度）。
         cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS daily BOOLEAN NOT NULL DEFAULT FALSE")
         cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS anomaly BOOLEAN NOT NULL DEFAULT FALSE")
-        # 持股事件（持股或自選股）各類推播，預設開啟，可在通知設定個別關掉。
+        # 持股事件各類推播，預設開啟，可在通知設定個別關掉。
         for _ev_col in ("ev_exdiv", "ev_material", "ev_conference", "ev_insider"):
             cursor.execute(f"ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS {_ev_col} BOOLEAN NOT NULL DEFAULT TRUE")
         # 伺服器自己的設定值（目前只有推播用的 VAPID 金鑰；有 VAPID_PRIVATE_KEY 環境變數時優先用它）。
@@ -3448,6 +3448,7 @@ def _push_line_with_retry(user_id, message, max_attempts=3, reply=False):
     chat_id = _line_chat_id(user_id)
     if not chat_id:
         return None
+    getattr(message, "__dict__", {}).pop("_app_push", None)  # App 專用的內容，不能跟著送給 LINE
     last_exc = None
     for attempt in range(1, max_attempts + 1):
         try:
@@ -21215,10 +21216,11 @@ def _morning_app_push(user_id):
     parts = []
     for item in _morning_macro_data():
         if item.get("group") == "美股指數" and item.get("pct") is not None and item.get("label") in ("費城半導體", "那斯達克", "S&P 500"):
-            parts.append(f"{item['label']} {item['pct']:+.2f}%")
+            parts.append((item["label"], f"{item['label'].replace('費城半導體', '費半').replace('S&P 500', '標普')} {item['pct']:+.1f}%"))
     if not parts:
         return None
-    return {"title": "盤前早報", "body": "昨夜美股：" + "・".join(parts) + "\n點開看資金面、個股與重大訊息",
+    parts = [text for _label, text in sorted(parts, key=lambda p: p[0] != "費城半導體")]
+    return {"title": f"昨夜{parts[0]}", "body": "，".join(parts[1:]) or "點開看今天的早報",
             "url": "/web/portfolio?open=morning", "tag": "morning-brief"}
 
 
@@ -21851,6 +21853,11 @@ def build_leaderboard_settlement_push(user_id, periods, base_url=None):
     )
 
 
+def _leaderboard_app_push(periods):
+    names = [f"{int(period_id[-2:])} 月排行榜" if kind == "month" else f"第 {period_id[-1]} 季排行榜" for kind, period_id, _label in periods]
+    return {"title": "、".join(names) + "結算了", "body": "點開看你的名次", "url": "/web/leaderboard", "tag": "leaderboard"}
+
+
 def push_leaderboard_settlement_notifications(today=None):
     """結算完成後只推一次；月末／季末同日合併為一則 LINE。"""
     today = today or taiwan_today()
@@ -21891,6 +21898,7 @@ def push_leaderboard_settlement_notifications(today=None):
         if not msg:
             skipped += 1
             continue
+        msg._app_push = _leaderboard_app_push(periods)
         try:
             _push_line_with_retry(uid, msg)
             if _mark_leaderboard_settlement_sent(today, uid, period_ids):
@@ -32866,7 +32874,9 @@ def _send_manual_leaderboard_settlement(target_ids, periods):
     for target_uid in target_ids:
         try:
             msg = build_leaderboard_settlement_push(target_uid, periods)
-            if msg: _push_line_with_retry(target_uid, msg); sent += 1
+            if msg:
+                msg._app_push = _leaderboard_app_push(periods)
+                _push_line_with_retry(target_uid, msg); sent += 1
         except Exception as exc:
             failed += 1; print(f"❌ 管理員手動發送排行榜結算通知失敗 {target_uid}: {exc}")
     return sent, failed
@@ -34107,14 +34117,14 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     <div class="push-row push-fixed"><span><b>排行榜結算</b><small>有參加排行榜時，月榜、賽季結算各一則</small><em class="push-ch" data-push-chip="leaderboard"></em></span></div>
     <label class="push-row" data-push-taiex-row hidden><span><b>月線減碼提醒</b><small>管理員已開通你的權限</small><em class="push-ch" data-push-chip="taiex"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="taiex"><i class="push-switch" aria-hidden="true"></i></label>
-    <div class="push-group-title">持股事件（持股或自選股）</div>
-    <label class="push-row"><span><b>快除權息</b><small>除權息前一天提醒</small><em class="push-ch" data-push-chip="evExdiv"></em></span>
+    <div class="push-group-title">持股事件</div>
+    <label class="push-row"><span><b>快除權息</b><small>前一天晚上提醒，寫出大約領多少</small><em class="push-ch" data-push-chip="evExdiv"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evExdiv"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>重大訊息</b><small>公司發布重大訊息、庫藏股</small><em class="push-ch" data-push-chip="evMaterial"></em></span>
+    <label class="push-row"><span><b>重大訊息</b><small>增減資、併購、換董事長、買庫藏股等大事才通知</small><em class="push-ch" data-push-chip="evMaterial"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evMaterial"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>法說會</b><small>公布要開法說會時</small><em class="push-ch" data-push-chip="evConference"></em></span>
+    <label class="push-row"><span><b>法說會</b><small>開會前一天晚上提醒</small><em class="push-ch" data-push-chip="evConference"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evConference"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>董監申報賣股</b><small>董監事、大股東申報轉讓持股</small><em class="push-ch" data-push-chip="evInsider"></em></span>
+    <label class="push-row"><span><b>董監申報賣股</b><small>要在市場上賣才通知，贈與、信託不算</small><em class="push-ch" data-push-chip="evInsider"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evInsider"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-row push-fixed"><span><b>配股／分割自動調股數</b><small>股數有變動一定通知，不能關</small><em class="push-ch" data-push-chip="exright"></em></span></div>
     <div class="push-group-title">不打擾</div>
@@ -60596,10 +60606,26 @@ def web_exdiv_upcoming(uid):
     return response
 
 
-def _company_event_store():
+def _company_event_store(strict=False):
+    """公司事件庫。strict：庫裡明明有、只是這次沒讀到時丟出錯誤，別把它當成第一次建庫而蓋掉。"""
     import company_events
-    snap = _load_shared_data_snapshot(company_events.STORE_KEY, max_age_seconds=60 * 86400)
-    return (snap or {}).get("payload") or {}
+    keep = 60 * 86400
+    snap = _load_shared_data_snapshot(company_events.STORE_KEY, max_age_seconds=keep)
+    payload = (snap or {}).get("payload") or {}
+    if strict and not payload.get("events"):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT 1 FROM shared_data_snapshots WHERE snapshot_key = %s AND computed_at > NOW() - %s * INTERVAL '1 second'",
+                        (company_events.STORE_KEY, keep))
+            exists = cur.fetchone()
+            conn.rollback()
+            cur.close()
+        finally:
+            release_db_connection(conn)
+        if exists:
+            raise RuntimeError("公司事件庫暫時讀不到")
+    return payload
 
 
 def _company_conferences(today):
@@ -60609,24 +60635,22 @@ def _company_conferences(today):
 
 
 def _holding_event_users(codes):
-    """{代號: {使用者}}：持股或自選股含這些代號的人。"""
+    """{代號: {使用者: 股數}}：只算真的持有的人；自選股的事件留在通知中心，不推播。"""
     if not codes:
         return {}
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute("""
-            SELECT code, user_id FROM positions WHERE code = ANY(%s) AND shares > 0
-            UNION SELECT code, user_id FROM watchlists WHERE code = ANY(%s)
-        """, (list(codes), list(codes)))
+        cur.execute("SELECT code, user_id, SUM(shares) FROM positions WHERE code = ANY(%s) AND shares > 0 GROUP BY code, user_id",
+                    (list(codes),))
         rows = cur.fetchall()
         conn.rollback()
         cur.close()
     finally:
         release_db_connection(conn)
     out = {}
-    for code, user in rows:
-        out.setdefault(str(code), set()).add(str(user))
+    for code, user, shares in rows:
+        out.setdefault(str(code), {})[str(user)] = int(shares)
     return out
 
 
@@ -60634,35 +60658,37 @@ _EV_KIND_PREF = {"material": "evMaterial", "buyback": "evMaterial", "conference"
                  "insider": "evInsider", "exdiv": "evExdiv"}
 
 
-def _push_holding_events(added):
-    """把新的持股事件推給有開對應開關的人；子公司例行取得／處分有價證券只列通知不推播。"""
+def _push_holding_events(events):
+    """把持股的事件推給有開對應開關的人：例行公告不推，同一次有好幾則就合成一則。"""
     import company_events
-    worth = [e for e in added if not (e.get("kind") == "material" and "代子公司" in (e.get("title") or "")
-                                      and "有價證券" in (e.get("title") or ""))]
+    today = taiwan_today()
+    worth = [e for e in events if company_events.push_text(e, today=today)]
     if not worth:
         return 0
-    users_by_code = _holding_event_users({e["code"] for e in worth})
+    holders = _holding_event_users({e["code"] for e in worth})
     per_user = {}
     for ev in worth:
-        for user in users_by_code.get(ev["code"], ()):
-            per_user.setdefault(user, []).append(ev)
+        for user, shares in holders.get(ev["code"], {}).items():
+            per_user.setdefault(user, []).append((ev, shares))
     sent = 0
-    for user, events in per_user.items():
+    for user, items in per_user.items():
         try:
             if not _web_push_subscriptions(user) or is_user_quiet_hours(user):
                 continue
             prefs = _web_push_event_prefs(user)
-            events = [e for e in events if prefs.get(_EV_KIND_PREF.get(e["kind"], "evMaterial"), True)]
-            if not events:
-                continue
-            url = "/web/notifications?kind=holding_events"
-            if len(events) > 3:
-                names = "、".join(dict.fromkeys(e.get("name") or e["code"] for e in events))
-                sent += send_web_push(user, f"持股事件 {len(events)} 則", names[:120], url, tag="holding-events")
-                continue
-            for ev in events:
-                title, body = company_events.push_text(ev)
-                sent += send_web_push(user, title, body, url, tag="ev-" + ev["id"])
+            texts, first = {}, None
+            for ev, shares in items:
+                if prefs.get(_EV_KIND_PREF.get(ev["kind"], "evMaterial"), True):
+                    first = first or ev
+                    title, body = company_events.push_text(ev, shares, today)
+                    texts.setdefault(title, body)
+            if len(texts) == 1:
+                title, body = next(iter(texts.items()))
+                sent += send_web_push(user, title, body, f"/web/stock-analysis?code={first['code']}", tag="ev-" + first["id"])
+            elif texts:
+                rows = list(texts)
+                body = "\n".join(rows[:6] + ([f"還有 {len(rows) - 6} 則"] if len(rows) > 6 else []))
+                sent += send_web_push(user, f"持股有 {len(rows)} 件事", body, "/web/notifications?kind=holding_events", tag="holding-events")
         except Exception as exc:
             print("⚠️ 持股事件推播失敗：%s" % type(exc).__name__, flush=True)
     return sent
@@ -60673,6 +60699,7 @@ def _refresh_company_events(extra_events=None):
     import company_events
     now = taiwan_now()
     today = now.date()
+    store = _company_event_store(strict=True)
     events = list(extra_events or [])
     if extra_events is None:
         try:
@@ -60695,19 +60722,18 @@ def _refresh_company_events(extra_events=None):
                 events += exdividend.reminder_events(schedule, today, is_twse_trading_day)
             except Exception as exc:
                 print("⚠️ 除權息提醒整理失敗：%s" % type(exc).__name__, flush=True)
-    if not events:
-        return 0
-    store = _company_event_store()
     first_build = not store.get("events")
     store, added = company_events.merge(store, events, today, seen_at=now.isoformat(timespec="minutes"))
-    if not added:
+    # 法說會不在公布時吵，前一個交易日晚上才提醒一次
+    due = company_events.conferences_due(store, today, is_twse_trading_day) if now.hour >= 18 else []
+    if not added and not due:
         return 0
     _save_shared_data_snapshot(company_events.STORE_KEY, store, data_date=today,
                                source_meta={"source": "MOPS/TWSE/TPEx 公司動態"})
     if first_build:
         print("✅ 公司動態事件庫建立：%s 筆（第一次不推播）" % len(added), flush=True)
         return 0
-    return _push_holding_events(added)
+    return _push_holding_events([e for e in added if e["kind"] != "conference"] + due)
 
 
 def apply_official_exright(user_id, code, ex_date, ratio, label="除權", desc=None, allow_reverse=False):
