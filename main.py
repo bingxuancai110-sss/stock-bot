@@ -9009,7 +9009,7 @@ def render_position_change_journal(user_id, current_positions=None, price_map=No
                 event_weight_class = ("up" if event_weight is not None and event_weight > 0 else
                                       "down" if event_weight is not None and event_weight < 0 else "flat")
                 price = log.get("trade_price")
-                price_text = f"成交／成本 {price:,.2f}" if price is not None else "成交價待確認"
+                price_text = f"成交 {price:,.2f}" if price is not None else "成交價待確認"
                 note = html.escape(str(log.get("note") or ""))
                 note_html = f'<small>{note}</small>' if note else ''
                 merged_count = int(log.get("_merged_count") or 1)
@@ -9052,13 +9052,15 @@ def render_position_change_journal(user_id, current_positions=None, price_map=No
                         f'<div class="position-journal-detail-body">{"".join(detail_rows)}</div>'
                         f'</details>')
 
+                extra_html = (f'<div class="position-journal-extra">{pnl_html}{note_html}</div>'
+                              if pnl_html or note_html else "")
                 row_parts.append(f'''<div class="position-journal-row state-{status_cls}">
-  <div class="position-journal-name"><b>{name}</b><small>{html.escape(code)} · {price_text}</small></div>
+  <div class="position-journal-name"><b>{name}</b><small>{html.escape(code)}<br>{price_text}</small></div>
   <div class="position-journal-status"><span class="position-journal-badge {status_cls}">{status_label}</span></div>
-  <div class="position-journal-cell"><b class="{delta_class}">{delta_text}</b><small>{before:,} → {after:,} 股</small></div>
+  <div class="position-journal-cell"><b class="{delta_class}">{delta_text}</b><small>{before:,} → {after:,}</small></div>
   <div class="position-journal-cell"><b>{html.escape(change_text)}</b><small>持股變動幅度</small></div>
-  <div class="position-journal-cell"><b>{html.escape(weight_text)}</b><small>目前權重</small><small class="{event_weight_class}">{html.escape(event_weight_text)}</small><small>權重變動</small>{pnl_html}{note_html}</div>
-  {detail_html}
+  <div class="position-journal-cell"><b>{html.escape(weight_text)}</b><small>目前權重</small><small class="{event_weight_class}">{html.escape(event_weight_text)}</small><small>權重變動</small></div>
+  {extra_html}{detail_html}
 </div>''')
         cancelled_html = ""
 
@@ -9071,7 +9073,7 @@ def render_position_change_journal(user_id, current_positions=None, price_map=No
     filter_text = (selected_date.strftime("%Y/%m/%d") if selected_date else "全部日期")
     return f'''<section class="position-journal">
   <div class="position-journal-head"><div class="position-journal-title-actions"><h2>操作日報</h2></div><small>{displayed_stock_count} 檔標的・{len(enriched)} 筆原始操作<br>{html.escape(filter_text)}</small></div>
-  <div class="position-journal-table-head"><span>標的</span><span>狀態</span><span>持股變動</span><span>持股變動幅度</span><span>目前權重<br>權重變動</span></div>
+  <div class="position-journal-table-head"><span>標的</span><span>狀態</span><span>持股變動</span><span>持股變動<br>幅度</span><span>目前權重<br>權重變動</span></div>
   {"".join(day_sections)}
 </section>'''
 
@@ -30142,7 +30144,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
 <script defer src="/static/ui-feedback.js?v=20261221-1"></script>
-<script defer src="/static/app-experience.js?v=duel-1222"></script>
+<script defer src="/static/app-experience.js?v=duel-1222b"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=2">
 <script defer src="/static/page-skeleton.js?v=1"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=1">
@@ -30165,7 +30167,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=duel-1222">
+<link rel="stylesheet" href="/static/today.css?v=duel-1222b">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -30178,7 +30180,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222e">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-26">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
-<script defer src="/static/onboarding-tour.js?v=duel-1222"></script>
+<script defer src="/static/onboarding-tour.js?v=duel-1222b"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
