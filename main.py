@@ -12557,6 +12557,116 @@ def save_t86_history(query_date, data):
         release_db_connection(conn)
 
 
+_T86_REVISION_KEY = "t86_revision:v1"
+_T86_REVISION_JOB = {"at": 0.0, "running": False, "done": set()}
+
+
+def _t86_revision_slot(now):
+    """這個時間該做哪一次更正：晚上 20 點後、或隔天早上 7–9 點；其他時間回 None。"""
+    if now.weekday() < 5 and now.hour >= 20:
+        return "%s:pm" % now.date().isoformat()
+    if 1 <= now.weekday() <= 5 and 7 <= now.hour < 9:
+        return "%s:am" % now.date().isoformat()
+    return None
+
+
+def _t86_stored_days(limit):
+    """資料庫裡最近幾個法人交易日，以及各日每檔的數字（用來比對有沒有被更正）。"""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT DISTINCT trade_date FROM inst_history "
+                       "ORDER BY trade_date DESC LIMIT %s", (limit,))
+        days = [row[0] for row in cursor.fetchall()]
+        stored = {}
+        for day in days:
+            cursor.execute("SELECT code, foreign_net_lots, trust_net_lots, dealer_net_lots, "
+                           "total_net_lots FROM inst_history WHERE trade_date = %s", (day,))
+            stored[day.strftime("%Y%m%d")] = {row[0]: tuple(row[1:]) for row in cursor.fetchall()}
+        cursor.close()
+        return stored
+    finally:
+        release_db_connection(conn)
+
+
+def _t86_changed_rows(data, before):
+    """官方現在的數字跟已存的不一樣（或原本沒有）的那幾檔。"""
+    fields = ("foreign_net_lots", "trust_net_lots", "dealer_net_lots", "total_net_lots")
+    return {code: info for code, info in (data or {}).items()
+            if before.get(code) != tuple(info.get(key, 0) for key in fields)}
+
+
+def _revise_t86_history(limit=2):
+    """證交所晚間會回頭修正 T86，下午抓到的不一定是最後版本：重抓最近幾天、只寫有變的列。
+
+    上櫃 openapi 只給最新一天，所以只在日期對得上時一併更正。
+    回傳 (更正列數, 抓不到的日期清單)。
+    """
+    stored = _t86_stored_days(limit)
+    changed_total, failed = 0, []
+    for index, (day, before) in enumerate(sorted(stored.items(), reverse=True)):
+        if index:
+            time.sleep(3)  # 證交所連續請求太快會擋
+        data = _fetch_t86_for_date(day)
+        if not data:
+            failed.append(day)
+            continue
+        if index == 0:
+            try:
+                tpex, tpex_date = fetch_tpex_institutional()
+                if tpex and tpex_date == day:
+                    data.update(tpex)
+            except Exception as exc:
+                print("⚠️ 上櫃法人更正抓取失敗：%s" % type(exc).__name__, flush=True)
+        changed = _t86_changed_rows(data, before)
+        if changed:
+            save_t86_history(day, changed)
+            changed_total += len(changed)
+            print("🔁 法人資料更正（%s）：%s 檔" % (day, len(changed)), flush=True)
+    return changed_total, failed
+
+
+def _run_t86_revision(slot):
+    saved = _load_shared_data_snapshot(_T86_REVISION_KEY, max_age_seconds=400 * 86400)
+    payload = (saved or {}).get("payload") or {}
+    if payload.get("slot") == slot:
+        return True
+    # 第一次上線時把近 10 個交易日整批對過一次，之後每次只看最近 2 天
+    changed, failed = _revise_t86_history(2 if payload.get("backfilled") else 10)
+    if changed:
+        _t86_cache["cache_date"] = None  # 下次讀取改用資料庫裡的新數字
+        _start_chips_background_refresh()
+        _start_turning_background_refresh()
+    if failed:
+        return False
+    _save_shared_data_snapshot(_T86_REVISION_KEY, {"slot": slot, "backfilled": True, "changed": changed},
+                               data_date=None, source_meta={"source": "TWSE T86 更正"})
+    return True
+
+
+def _queue_t86_revision(now):
+    """背景排程呼叫：每個時段成功一次；抓不到就 30 分鐘後再試。"""
+    slot = _t86_revision_slot(now)
+    job = _T86_REVISION_JOB
+    if not slot or job["running"] or slot in job["done"] or time.time() - job["at"] < 30 * 60:
+        return
+    job.update(at=time.time(), running=True)
+
+    def run():
+        try:
+            # 跟一般抓取共用一把鎖，避免同時各抓一份兩萬列
+            with _T86_REFRESH_LOCK:
+                ok = _run_t86_revision(slot)
+            if ok:
+                job["done"].add(slot)
+        except Exception as exc:
+            print("⚠️ 法人資料更正失敗：%s" % type(exc).__name__, flush=True)
+        finally:
+            job["running"] = False
+
+    threading.Thread(target=run, name="t86-revision", daemon=True).start()
+
+
 def get_consecutive_days(code, direction="buy", max_days=20):
     """
     從 inst_history 算「三大法人連續買超（或賣超）天數」。
@@ -51836,6 +51946,10 @@ def _market_monitor_tick():
             _queue_company_events(now)
         except Exception as exc:
             print(f"公司動態排程暫緩：{type(exc).__name__}", flush=True)
+        try:
+            _queue_t86_revision(now)
+        except Exception as exc:
+            print(f"法人資料更正暫緩：{type(exc).__name__}", flush=True)
         try:
             _queue_active_etf_market_sync(now)
             _queue_etf_research_bootstrap(now)
