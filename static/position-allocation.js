@@ -1,6 +1,8 @@
 (function(){
   'use strict';
   if(window.StockBotAllocation)return;
+  // alloc-unroll.js 會在前面多放一張自己的 svg，所以要指名原本的圓環，不能拿第一張。
+  function ringSvg(box){return box.querySelector('.position-allocation-visual svg');}
   function ensureAllocation(items,names){
     let box=document.querySelector('.position-allocation');
     if(!box){box=document.createElement('section');box.className='position-allocation';box.innerHTML='<div class="position-allocation-head"><h2>持股配置</h2><button type="button" data-allocation-reset>顯示全部</button></div><div class="position-allocation-body"><div class="position-allocation-visual"><svg viewBox="0 0 100 100" role="img" aria-label="富果行情持股市值權重"><circle cx="50" cy="50" r="31" fill="#fff"/></svg><div class="position-allocation-center"><b data-allocation-center-title>全部持股</b><strong data-allocation-center-weight data-home-sensitive>100%</strong><small data-allocation-center-value data-home-sensitive></small></div></div><div class="position-allocation-legend" data-no-haptic></div></div><div class="allocation-selection" aria-live="polite"><span>組合概覽</span><strong>點選圓環或股票名稱</strong><small></small></div>';const card=document.querySelector('[data-position-code]');card.parentNode.insertBefore(box,card);}
@@ -11,7 +13,7 @@
       const name=item.code==='cash'?'現金':names[item.code]||item.code;
       const color=item.code==='cash'?'#B9C5D0':colors[index%colors.length];
       const button=document.createElement('button'),dot=document.createElement('i'),label=document.createElement('span'),value=document.createElement('b');button.type='button';button.className='allocation-item';button.dataset.allocationSelect=item.code;button.dataset.allocationName=name;button.setAttribute('aria-pressed','false');value.setAttribute('data-home-sensitive','');dot.style.background=color;label.textContent=name;button.append(dot,label,value);box.querySelector('.position-allocation-legend').append(button);
-      const circle=document.createElementNS('http://www.w3.org/2000/svg','circle');circle.classList.add('allocation-slice');circle.dataset.allocationCode=item.code;Object.entries({cx:50,cy:50,r:40,fill:'none',stroke:color,'stroke-width':14,transform:'rotate(-90 50 50)',tabindex:0,role:'button','aria-label':name}).forEach(([k,v])=>circle.setAttribute(k,v));const svg=box.querySelector('svg');svg.insertBefore(circle,svg.lastElementChild);
+      const circle=document.createElementNS('http://www.w3.org/2000/svg','circle');circle.classList.add('allocation-slice');circle.dataset.allocationCode=item.code;Object.entries({cx:50,cy:50,r:40,fill:'none',stroke:color,'stroke-width':14,transform:'rotate(-90 50 50)',tabindex:0,role:'button','aria-label':name}).forEach(([k,v])=>circle.setAttribute(k,v));const svg=ringSvg(box);svg.insertBefore(circle,svg.lastElementChild);
     });return box;
   }
   function money(value, digits){
@@ -35,7 +37,7 @@
     cashAnimations.get(box)?.forEach(animation=>animation.cancel());
     if(reduceMotion.matches)return;
     const animations=[];
-    const svg=box.querySelector('svg');
+    const svg=ringSvg(box);
     const slices=Array.from(svg.querySelectorAll('[data-allocation-code]'));
     const keyframes={duration:550,easing:'cubic-bezier(.2,.75,.25,1)'};
     for(const slice of slices){
@@ -81,7 +83,7 @@
     const weights=new Map(items.map(item=>[item.code,item]));
     const geometry=Array.from(new Set([...oldSlices.map(slice=>slice.dataset.allocationCode),...weights.keys()]))
       .filter(code=>weights.has(code));
-    const box=ensureAllocation(items,names),svg=box.querySelector('svg');
+    const box=ensureAllocation(items,names),svg=ringSvg(box);
     const legend=box.querySelector('.position-allocation-legend'),circumference=2*Math.PI*40;
     let offset=0;
     for(const code of geometry){
@@ -113,6 +115,9 @@
   }
   window.StockBotAllocation={redraw};
 
+  // 點進去就全選，直接打新的金額，不會接在舊數字後面。
+  document.addEventListener('focusin',event=>{if(event.target.matches('[data-position-cash-form] [name="portfolio_cash"]'))event.target.select();});
+
   document.addEventListener('submit',async event=>{
     const form=event.target.closest('form[data-position-cash-form]');
     if(!form)return;
@@ -130,6 +135,7 @@
     button.disabled=true;
     input.readOnly=true;
     status.textContent='儲存中…';
+    let saved=false;
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),15000);
     try{
@@ -145,6 +151,7 @@
         status.textContent=data.message||'暫時無法確認儲存，金額已保留，可以再試一次。';
         return;
       }
+      saved=true;
       document.dispatchEvent(new CustomEvent('stockbot:positionschanged'));
       if(!form.isConnected)return;
       const box=form.closest('.position-allocation');
@@ -153,7 +160,7 @@
       input.value=data.cash;
       box.dataset.allocationCash=data.cash;
       status.textContent='已儲存';
-      setPrivate(box.querySelector('[data-position-cash-balance]'),assetValue(data.cash));
+      setPrivate(box.querySelector('[data-position-cash-balance]'),Number(data.cash).toLocaleString('zh-TW',{maximumFractionDigits:2}));
       if(box.dataset.allocationReady==='true'){
         const stocks=Array.from(box.querySelectorAll('.allocation-item')).filter(item=>item.dataset.allocationSelect!=='cash')
           .map(item=>({code:item.dataset.allocationSelect,value:Number(item.dataset.allocationValue)}));
@@ -168,6 +175,8 @@
         }
       }
     }catch(error){
+      // 伺服器已回覆存好，之後只是圖沒重畫成功，不能說成沒存到。
+      if(saved){console.error(error);return;}
       status.textContent='暫時無法確認儲存，金額已保留，可以再試一次。';
     }finally{
       clearTimeout(timeout);

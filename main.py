@@ -30096,7 +30096,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
-<script defer src="/static/position-allocation.js?v=20261219-2"></script>
+<script defer src="/static/position-allocation.js?v=20261222-1"></script>
 <script defer src="/static/alloc-unroll.js?v=3"></script>
 <script defer src="/static/market-pulse.js?v=8"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>
@@ -34903,7 +34903,7 @@ def render_position_allocation(allocation_items, total_value, held_count, cash_a
     allocation_items.sort(key=lambda item: item["value"], reverse=True)
     cash_value = f"{cash_amount:,.2f}".rstrip("0").rstrip(".") if cash_amount is not None else "暫時無法讀取"
     cash_form = f'''<details id="position-cash" class="position-cash"{' open' if reopen else ''}>
-  <summary><b>現金<i>編輯</i></b><span data-home-sensitive data-position-cash-balance>{cash_value}{' 元' if cash_amount is not None else ''}</span><span>編輯</span></summary>
+  <summary><b>現金<i>編輯</i></b><span data-home-sensitive data-position-cash-balance>{cash_value}</span><span>編輯</span></summary>
   <form method="post" action="/web/positions#position-cash" data-position-cash-form>
     {csrf_hidden_input()}<input type="hidden" name="action" value="save_cash">
     <label for="position-cash-input">台幣金額</label>
