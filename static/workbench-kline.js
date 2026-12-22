@@ -4,7 +4,7 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 7;
+  const VERSION = 8;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
@@ -330,10 +330,6 @@
         '<span class="sp-dots">' + data.checks.map(item => '<i class="' + (item.ok ? 'on' : '') + '"></i>').join('') + '</span>',
         done.length + ' / ' + data.checks.length, done.length * 2 > data.checks.length ? 'navy' : 'soft'];
     },
-    reads: data => {
-      const {line, word, tone, mix} = data.reads;
-      return [line, '<span class="sp-mix">' + ['up', 'warn', '', 'down'].map((name, i) => mix[i] ? '<i class="m-' + name + '" style="flex:' + mix[i] + '"></i>' : '').join('') + '</span>', word, tone];
-    },
     chips: data => {
       const days = data.inst.map((v, i) => [v, data.v[i]]).filter(day => day[0] != null), recent = days.slice(-10);
       if (!recent.length) return ['目前沒有法人買賣資料', '', '—', 'soft'];
@@ -489,7 +485,7 @@
 
   // 技術指標總覽：每項一句白話；點開是說明與示意圖，再點按鈕才換上面的圖
   function readings(data) {
-    return '<p class="wbk-hint">點一項，看它是做什麼的、怎麼看</p>' +
+    return '<h4 class="wbk-h">技術指標怎麼說？<small>' + esc(data.reads) + '</small></h4><p class="wbk-hint">點一項，看它是做什麼的、怎麼看</p>' +
       data.readings.map(item => '<div class="wbk-read"><button type="button" class="wbk-row" aria-expanded="false" data-tip="' + esc(item.chart) + '"><b>' + esc(item.name) + '</b><span>' + esc(item.value) + '</span><em class="wbk-tone-' + item.tone + '">' +
         esc(item.tag) + '</em><small>' + esc(item.text) + '</small></button><div class="wbk-tip" hidden></div></div>').join('');
   }
@@ -498,7 +494,7 @@
     const guide = GUIDE[name];
     return '<p>' + esc(guide.what) + '</p><button type="button" class="wbk-play" data-play="' + esc(name) + '">' + sketch(name) + '<i>示意圖，點一下重播</i></button><dl>' +
       guide.how.map(item => '<div><dt>' + esc(item[0]) + '</dt><dd>' + esc(item[1]) + '</dd></div>').join('') +
-      '</dl>' + (inline ? '' : '<button type="button" class="wbk-go" data-read="' + esc(name) + '">在 K 線圖看這檔</button>');
+      '</dl>' + (inline ? '' : '<button type="button" class="wbk-go" data-read="' + esc(name) + '">在上面的 K 線圖看</button>');
   }
 
   // 等日線的時候：K 棒一根根長出來，讓人知道還在跑
@@ -563,7 +559,7 @@
       const again = tries < 2;
       verdict.textContent = '';
       chart.innerHTML = '<div class="wbk-fail"><b>' + esc(message) + '</b>' + (again ? '<small>行情來源暫時忙線，等一下會自動再試</small>' : '') + '<button type="button" data-retry>現在再試</button></div>';
-      if (reads) reads.innerHTML = '<div class="wbk-fail"><b>' + esc(message) + '</b><button type="button" data-retry>現在再試</button></div>';
+      if (reads) reads.innerHTML = '';
       rows.forEach(item => fillRow(item[1], again ? '暫時讀不到，等一下自動再試' : '暫時讀不到，點開可以再試', '', '—', 'soft'));
       if (again) { tries += 1; clearTimeout(retry); retry = setTimeout(load, tries * 25000); }
     }
@@ -575,7 +571,7 @@
       verdict.innerHTML = rows.length ? '<small>正在整理走勢…</small>' : '';
       rows.forEach(item => fillRow(item[1], '讀取中…', '', '', 'soft'));
       chart.innerHTML = loading();
-      if (reads) reads.innerHTML = '<p class="wbk-foot" role="status">正在整理技術指標…</p>';
+      if (reads) reads.innerHTML = '';
       clearTimeout(waiting);
       waiting = setTimeout(() => {
         const note = chart.querySelector('[data-wbk-wait]');
@@ -627,26 +623,29 @@
         panel.innerHTML = on ? tip(other.dataset.tip) : '';
       });
     }
+    // 點哪一項指標，上面的圖就換成那一項
+    function pick(name) {
+      if (MAINS.includes(name)) main = name; else sub = name;
+      paint();
+      explain(false);
+    }
     function read(event) {
       const button = event.target.closest('button');
       if (!button) return;
       if (button.dataset.tip) {
         const top = button.getBoundingClientRect().top;
-        toggle(button, button.getAttribute('aria-expanded') !== 'true');
+        const open = button.getAttribute('aria-expanded') !== 'true';
+        toggle(button, open);
+        if (open) pick(button.dataset.tip);
         // 上面那項收起來時，手指點的這一列留在原位
         const box = root.closest('#wb-drawer'), moved = button.getBoundingClientRect().top - top;
         if (moved) (box || document.scrollingElement).scrollTop += moved;
       } else if (button.dataset.play) {
         button.querySelector('svg').outerHTML = sketch(button.dataset.play);
       } else if (button.dataset.read) {
-        const name = button.dataset.read;
-        if (MAINS.includes(name)) main = name; else sub = name;
-        const row = chart.closest('.sp-q');
-        if (row) row.open = true;
-        paint();
-        explain(false);
+        pick(button.dataset.read);
         reveal(chart, 'center');
-      } else if ('retry' in button.dataset) load();
+      }
     }
     chart.addEventListener('click', click);
     reads?.addEventListener('click', read);

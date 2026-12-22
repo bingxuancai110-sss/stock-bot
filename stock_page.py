@@ -169,21 +169,13 @@ def _chips_row(chips, cards):
                 word if word == "拉鋸" else "法人" + word, tone, _inside(keep))
 
 
-def _reads_row(kline):
-    """技術指標：每一項的說明和教學由 workbench-kline.js 在點開時畫，和雷達內頁同一份。"""
-    reads = kline["reads"]
-    mix = "".join(f'<i class="m-{name}" style="flex:{n}"></i>' for name, n in zip(("up", "warn", "", "down"), reads["mix"]) if n)
-    return _row("reads", "技術指標怎麼說？", reads["line"], f'<span class="sp-mix">{mix}</span>', reads["word"], reads["tone"],
-                '<div class="wbk-reads" data-wbk="reads"></div>')
-
-
 def _trend_row(kline):
     checks = kline["checks"]
     done = sum(c["ok"] for c in checks)
     word, tone = kline["trend"]
     rows = "".join(f'<li class="{"ok" if c["ok"] else ""}"><i>{wb_flow.TICK if c["ok"] else ""}</i><div><b>{escape(c["title"])}</b><p>{escape(c["text"])}</p></div><em>{escape(c["when"])}</em></li>'
                    for c in checks)
-    body = ('<div class="sp-in"><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div><div data-wbk="more"></div></div>'
+    body = ('<div class="sp-in"><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></div><div class="sp-in wbk-reads" data-wbk="reads"></div>'
             f'<div class="sp-in"><h4 class="wbk-h">趨勢走穩了嗎？<small>{len(checks)} 項達成 {done} 項</small></h4><ul class="wbk-checks">{rows}</ul></div>')
     return _row("trend", "股價走到哪了？", kline["verdict"].split("，")[-1], _line([v for v in kline["c"][-60:] if v is not None]), word, tone, body)
 
@@ -278,8 +270,6 @@ def render_answers(code, value, chips, kline, events, late=False):
         rows.append(_chips_row(chips, _split(wb_flow.render_chips(chips)[1])))
     if kline:
         rows.append(_trend_row(kline))
-        if kline["readings"]:
-            rows.append(_reads_row(kline))
     if events is not None:
         rows.append(_events_row(code, events, late))
     verdict = value["verdict"] if value else chips["verdict"] if chips else kline["verdict"] if kline else ""
@@ -296,7 +286,7 @@ def render_news(items):
     return f'<h5>相關新聞</h5><ul class="wbf-next sp-news">{rows}</ul>'
 
 
-# 內容是晚一點才載入的：載好後補上結論、打開網址指定的那一題，點開走勢或技術指標才抓 K 線（兩列共用一份）。
+# 內容是晚一點才載入的：載好後補上結論、打開網址指定的那一題，點開走勢才抓 K 線，技術指標接在圖下面。
 SCRIPT = """<script>(function(){
   var root=document.getElementById('sp-detail');if(!root||root.dataset.ready)return;root.dataset.ready='1';
   var code=root.dataset.code,version=Number(root.dataset.kline),url='/web/api/workbench/kline?code='+encodeURIComponent(code)+'&mode=blackhorse';
@@ -311,7 +301,7 @@ SCRIPT = """<script>(function(){
     var tag=document.createElement('script');tag.src='/static/workbench-kline.js?v='+version;
     tag.onload=tag.onerror=function(){tag.remove();start()};document.head.appendChild(tag);
   }
-  root.addEventListener('toggle',function(e){if(e.target.matches('.sp-q[data-q="trend"],.sp-q[data-q="reads"]')&&e.target.open)mount(e.target.closest('.sp-qa'))},true);
+  root.addEventListener('toggle',function(e){if(e.target.matches('.sp-q[data-q="trend"]')&&e.target.open)mount(e.target)},true);
   var tabs={fund:'revenue',industry:'value',chips:'chips',tdcc:'chips',tech:'trend',events:'events'};
   function filled(){
     var qa=root.querySelector('.sp-qa');if(!qa)return false;
@@ -354,7 +344,7 @@ ROW_CSS = """
 #sp-detail .sp-t:has(+i:empty){grid-column:1/3}#sp-detail .sp-t+i:empty{display:none}
 #sp-detail .sp-road{background:var(--tint)}
 #sp-detail .sp-dots{display:flex;gap:4px;justify-content:center}#sp-detail .sp-dots i{flex:0 1 10px;aspect-ratio:1;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint)}#sp-detail .sp-dots .on{background:var(--navy);box-shadow:none}
-#sp-detail .sp-mix{display:flex;gap:2px;height:9px;border-radius:5px;overflow:hidden}#sp-detail .sp-mix i{background:var(--line)}#sp-detail .sp-mix .m-up{background:var(--up)}#sp-detail .sp-mix .m-down{background:var(--down)}#sp-detail .sp-mix .m-warn{background:#E59A45}
+#sp-detail .wbk-reads:empty{display:none}
 @media(max-width:374px){#stockbot-app #stockbot-shell #app-page-content #sp-detail .sp-q>summary{grid-template-columns:minmax(0,1fr) 52px 62px 9px}}
 @media(prefers-reduced-motion:reduce){#sp-detail *{animation:none!important;transition:none!important}}
 """
