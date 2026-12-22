@@ -11,6 +11,7 @@ def _line_external_browser_url(url):
 import os
 import re
 import price_levels
+import price_limits
 import calendar
 import html
 import base64
@@ -29904,7 +29905,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1222d">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1222e">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-26">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
 <script defer src="/static/onboarding-tour.js?v=tour-13"></script>
@@ -35273,6 +35274,8 @@ def web_positions(uid):
                         limit_state = "down"
                 except (TypeError, ValueError):
                     limit_state = None
+            else:
+                limit_state = price_limits.state(price.get("close"), price.get("pct"), p["code"]) or None
             quote_stamp_safe = quote_stamp
             code_attr = html.escape(str(p['code']), quote=True)
             lot_count = len(p.get("lots") or []) or 1
@@ -35593,7 +35596,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261222-3" defer></script>
 <script src="/static/positions-hero.js?v=5" defer></script>
-<script src="/static/positions-intraday.js?v=4" defer></script>
+<script src="/static/positions-intraday.js?v=5" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -35806,7 +35809,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       var updates=data.updates||[],hasLimit=updates.some(function(item){return item.limit_state==='up'||item.limit_state==='down';});
       pollInterval=data.market_open?(Number(data.official_count||0)>=Number(data.requested_count||0)?5000:30000):60000;root.style.display=data.market_open?'':'none';
       function setSensitive(el,text){if(!el)return;if(el.hasAttribute('data-home-sensitive')){el.setAttribute('data-home-original',text);el.textContent=window.__stockbotHomePrivacyMasked===true?'******':text;}else el.textContent=text;}
-      updates.forEach(function(item){var row=document.querySelector('[data-position-code="'+String(item.code).replace(/"/g,'\\"')+'"]');if(!row)return;var price=row.querySelector('[data-position-price]'),pct=row.querySelector('[data-position-pct]'),day=row.querySelector('[data-position-day-pl]'),stamp=row.querySelector('[data-position-stamp]');if(pct&&(!preserveUnknownLimit||item.limit_known)){var state=item.limit_known&&(item.limit_state==='up'||item.limit_state==='down')?item.limit_state:'';pct.classList.toggle('is-limit-board',!!state);pct.dataset.limitState=state;pct.dataset.limitKnown=item.limit_known?'1':'0';pct.dataset.limitLabel=state==='up'?'漲停':state==='down'?'跌停':'';}if(limitsOnly||item.price==null)return;if(pct){setSensitive(pct,item.pct==null?'':signedText(item.pct,2)+'%');pct.classList.toggle('up',Number(item.pct)>=0);pct.classList.toggle('down',Number(item.pct)<0);}if(price){setSensitive(price,numberText(item.price,0,Number(item.price)>=1000?0:2));price.classList.remove('flat');price.classList.add('num');price.classList.toggle('up',Number(item.pct)>=0);price.classList.toggle('down',Number(item.pct)<0);}if(day){setSensitive(day,signedText(item.day_pl,0));day.classList.toggle('up',Number(item.day_pl)>=0);day.classList.toggle('down',Number(item.day_pl)<0);}if(stamp)stamp.textContent=(item.source||'最近有效行情')+(item.updated_at?'・'+item.updated_at:'');});
+      updates.forEach(function(item){var row=document.querySelector('[data-position-code="'+String(item.code).replace(/"/g,'\\"')+'"]');if(!row)return;var price=row.querySelector('[data-position-price]'),pct=row.querySelector('[data-position-pct]'),day=row.querySelector('[data-position-day-pl]'),stamp=row.querySelector('[data-position-stamp]');if(pct&&(!preserveUnknownLimit||item.limit_known)){var state=item.limit_state==='up'||item.limit_state==='down'?item.limit_state:'';pct.classList.toggle('is-limit-board',!!state);pct.dataset.limitState=state;pct.dataset.limitKnown=item.limit_known?'1':'0';pct.dataset.limitLabel=state==='up'?'漲停':state==='down'?'跌停':'';}if(limitsOnly||item.price==null)return;if(pct){setSensitive(pct,item.pct==null?'':signedText(item.pct,2)+'%');pct.classList.toggle('up',Number(item.pct)>=0);pct.classList.toggle('down',Number(item.pct)<0);}if(price){setSensitive(price,numberText(item.price,0,Number(item.price)>=1000?0:2));price.classList.remove('flat');price.classList.add('num');price.classList.toggle('up',Number(item.pct)>=0);price.classList.toggle('down',Number(item.pct)<0);}if(day){setSensitive(day,signedText(item.day_pl,0));day.classList.toggle('up',Number(item.day_pl)>=0);day.classList.toggle('down',Number(item.day_pl)<0);}if(stamp)stamp.textContent=(item.source||'最近有效行情')+(item.updated_at?'・'+item.updated_at:'');});
       if(data.market_open)root.textContent=data.note||('現價更新於 '+(data.fetched_at||'剛剛')+'。');
       (data.updates||[]).forEach(function(item){
         if(!Object.prototype.hasOwnProperty.call(item,'value'))return;
@@ -47814,7 +47817,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     # 盤中開啟的頁面需要收盤後補上正式收盤結果；收盤後新開的頁面也要執行一次同步，
     # 避免只有大盤更新、今日組合／相對大盤仍停在舊的「資料不足」。
     if intraday_window or _taiwan_post_close():
-        home_intraday_script = r'''<script>
+        home_intraday_script = price_limits.JS + r'''<script>
 (function(){
   var timer=null,busy=false,stopped=false,disposed=false,marketEl=document.querySelector('[data-home-market-pct]');
   if(!marketEl)return;
@@ -47892,7 +47895,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
       var q=quotes[card.dataset.code];if(!q||q.close==null||!Number.isFinite(Number(q.close))||Number(q.close)<=0)return;
       var price=card.querySelector('[data-home-holding-price]'),day=card.querySelector('[data-home-holding-day]');
       updateQuote(price,Number(q.close).toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2}));
-      if(day&&q.pct!=null)updateQuote(day,pct(q.pct),true);
+      if(day&&q.pct!=null){updateQuote(day,pct(q.pct),true);day.dataset.lim=window.sbLimit?window.sbLimit(q.close,q.pct,card.dataset.code):'';}
       var stamp=(q.source||'來源未提供')+' · 行情 '+(q.updated_at||'時間未提供')+' · 讀取 '+(q.fetched_at||'時間未提供');
       if(price)price.title=stamp;
       var source=card.querySelector('[data-home-holding-source]');setText(source,stamp);
@@ -48102,7 +48105,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         _home_holding_rows.append(
             f'<article class="hv2-hold" data-hv2-item data-code="{_code_attr}" data-shares="{_row["shares"]:.6f}" data-name="{_name_attr}" data-value="{_row["value"]:.2f}" data-weight="{_weight:.4f}" data-pnl="{_pnl_sort:.2f}">'
             f'<button type="button" class="hv2-hold-trigger" aria-expanded="false"><span class="hv2-hold-line"><span class="hv2-hold-name"><b>{html.escape(_row["name"])}</b><small>{html.escape(_row["code"])}</small><span class="hv2-hold-meta" aria-hidden="true"><span>{html.escape(_row["code"])}</span><i class="hv2-wbar"><i style="width:{_meta_bar:.1f}%"></i></i><span class="hv2-w">{_weight:.1f}%</span></span></span>'
-            f'<span class="hv2-c px" data-home-holding-price>{_price_text}</span><span class="hv2-c" data-home-holding-day>{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</span><span class="hv2-c">{_weight:.1f}%</span></span><i class="hv2-bar"><i style="width:{_bar_width:.1f}%"></i></i></button>'
+            f'<span class="hv2-c px" data-home-holding-price>{_price_text}</span><span class="hv2-c" data-home-holding-day data-lim="{price_limits.state(_row['price'], _hv2_pct, _row['code'])}">{fmt_pct(_hv2_pct) if _hv2_pct is not None else "—"}</span><span class="hv2-c">{_weight:.1f}%</span></span><i class="hv2-bar"><i style="width:{_bar_width:.1f}%"></i></i></button>'
             f'<div class="hv2-hold-more" hidden><div class="hv2-facts"><div><small>市值</small><b>{_row["value"]:,.0f}</b></div><div><small>持有股數</small><b>{_row["shares"]:,.0f} 股</b></div><div><small>目前權重</small><b>{_weight:.1f}%</b></div></div>'
             f'<p class="hv2-sub" data-home-holding-source>{html.escape(_hv2_quote_info)}</p>'
             f'<div class="hv2-acts"><a class="hv2-act" href="/web/stock-analysis?code={html.escape(_row["code"], quote=True)}">分析這檔股票 →</a><button type="button" class="hv2-act" data-holding-action="target">檢視配置差距</button></div></div></article>')
@@ -53345,7 +53348,7 @@ def render_workbench_body(initial_tab=""):
     initial_tab = str(initial_tab or "").strip()
     if initial_tab not in {"雷達", "轉折", "籌碼", "成效", "我的排行", "ETF", "策略研究"}:
         initial_tab = ""
-    body = r'''
+    body = price_limits.JS + r'''
 <section class="wb-shell" id="stockbot-workbench" data-workbench="snapshot-first-v1" data-initial-tab="__INITIAL_TAB__">
   <div class="wb-intro"><div class="wb-status" id="wb-status" role="status">讀取資料…</div></div>
   <div class="wb-asset-tabs" id="wb-asset-tabs" aria-label="工作台專區"><button type="button" class="on" data-asset="stock">個股</button><button type="button" data-asset="lab">策略研究</button></div>
@@ -53972,7 +53975,7 @@ def render_workbench_body(initial_tab=""):
       +ring
       +'<span class="wbx-main"><span class="wbx-nm"><b>'+esc(r.name)+'</b><small>'+esc(r.code)+'</small></span><span class="wbx-tg">'+esc(tag)+'</span></span>'
       +'<span class="wbx-flowb"><em class="'+wbxTone(total)+'">'+wbxLots(total)+' 張</em><span class="wbx-bar"><i class="'+(total>0?'wbx-bar-up':'wbx-bar-down')+'" style="width:'+w+'%"></i></span></span>'
-      +'<span class="wbx-px"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span>'
+      +'<span class="wbx-px"><span class="wbx-lim" data-lim="'+(window.sbLimit?window.sbLimit(r.price,r.change_pct,r.code):'')+'"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span></span>'
       +'</button>';
   }
   function renderTurningGrouped(){
@@ -54112,7 +54115,7 @@ def render_workbench_body(initial_tab=""):
       +ring
       +'<span class="wbx-main"><span class="wbx-nm"><b>'+esc(r.name)+'</b><small>'+esc(r.code)+' · '+esc(r.industry||'')+'</small></span>'
       +'<span class="wbx-cells">'+cells+'</span>'+seg+dots+(tags.length?'<span class="wbx-tags">'+tags.join('')+'</span>':'')+'</span>'
-      +'<span class="wbx-px"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'<span class="wbx-spk" data-code="'+esc(r.code)+'"></span>'+tv+'</span>'
+      +'<span class="wbx-px"><span class="wbx-lim" data-lim="'+(window.sbLimit?window.sbLimit(r.price,r.change_pct,r.code):'')+'"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span><span class="wbx-spk" data-code="'+esc(r.code)+'"></span>'+tv+'</span>'
       +'</button></div>';
   }
   function wbxRichList(list){
@@ -54586,7 +54589,7 @@ function bindFactors(){
     var flow=row.source==='轉折'||row.source==='籌碼';  /* 這兩頁列表沒有真的產業別，等伺服器給 */
     var sub=[flow?'':row.industry,row.source==='雷達'&&row.radar_rank?'雷達第 '+row.radar_rank+' 名':'',day?'資料\u00a0'+Number(day[1])+'/'+Number(day[2]):''].filter(Boolean).map(function(x){return '<span style="white-space:nowrap">'+esc(x)+'</span>';}).join(' · ');
     return '<section class="wbk-card wbk-main"><div class="wbk-head"><div><h3>'+esc(row.name||row.code)+'<small>'+esc(row.code)+'</small></h3><p data-wbf="sub">'+sub+'</p></div>'
-      +'<div class="wbk-price" data-wbf="price"><b>'+(row.price==null?'—':money(row.price))+'</b><span class="'+(ch>0?'up':ch<0?'down':'')+'">'+(ch==null||!isFinite(ch)?'—':(ch>0?'▲':ch<0?'▼':'')+Math.abs(ch).toFixed(2)+'%')+'</span></div></div>'
+      +'<div class="wbk-price" data-wbf="price" data-lim="'+(window.sbLimit?window.sbLimit(row.price,ch,row.code):'')+'"><b>'+(row.price==null?'—':money(row.price))+'</b><span class="'+(ch>0?'up':ch<0?'down':'')+'">'+(ch==null||!isFinite(ch)?'—':(ch>0?'▲':ch<0?'▼':'')+Math.abs(ch).toFixed(2)+'%')+'</span></div></div>'
       +(flow||row.source==='黑馬'?'<div data-wbv="top"></div>':'<div class="wbk-verdict" data-wbk="verdict"></div>')+(flow?'':wbkScore(row,d))+'</section>';
   }
   function spRow(key,title,line,word,tone,body,attr){
@@ -54655,6 +54658,7 @@ function bindFactors(){
   function wbfHead(root,body){
     var sub=root.querySelector('[data-wbf="sub"]'),box=root.querySelector('[data-wbf="price"]'),ch=body.change,day=String(body.price_day||'').split('-');
     if(body.price!=null){
+      box.dataset.lim=window.sbLimit?window.sbLimit(body.price,ch,body.code):'';
       box.innerHTML='<b>'+money(body.price)+'</b><span class="'+(ch>0?'up':ch<0?'down':'')+'">'+(ch==null?'—':(ch>0?'▲':ch<0?'▼':'')+Math.abs(ch).toFixed(2)+'%')+'</span>';
       if(day.length===3)sub.textContent='資料\u00a0'+Number(day[1])+'/'+Number(day[2]);
     }
@@ -56476,6 +56480,7 @@ html body #wb-rows .wbx-tabs .wbx-tab.wbx-cur{color:var(--wbx-ink)!important;fon
 #wb-rows .wbx-cbar{height:8px;border-radius:4px;margin:3px 0 1px}
 #wb-rows .wbx-cbar i{border-radius:4px;margin:0}
 #wb-rows .wbx-px{display:flex;flex-direction:column;align-items:flex-end;gap:1px;font-variant-numeric:tabular-nums}
+#wb-rows .wbx-lim{display:flex;flex-direction:column;align-items:flex-end;gap:1px;white-space:nowrap;min-width:max-content}
 #wb-rows .wbx-px b{font-size:14px;font-weight:700}
 #wb-rows .wbx-px small{font-size:11.5px;font-weight:600}
 #wb-rows .wbx-up{color:var(--wbx-up)!important}
@@ -57171,7 +57176,9 @@ def web_positions_quotes(uid):
             limit_known = bool(quote_data.get("limit_known")) and (
                 market_open or quote_data.get("close_is_final")) and quote_data.get("has_live_trade_price")
             limit_state = None
-            if limit_known:
+            if not limit_known:
+                limit_state = price_limits.state(price, pct, code) or None
+            else:
                 try:
                     limit_state = "none"
                     if quote_data.get("limit_up") and abs(price - float(quote_data["limit_up"])) < 0.001:

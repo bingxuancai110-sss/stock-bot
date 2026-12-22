@@ -6,6 +6,7 @@
 from html import escape
 import re
 
+import price_limits
 import wb_flow
 import wb_value
 
@@ -66,7 +67,7 @@ def head(name, code, industry, price, pct, date_txt, mine=None, score=""):
         own = f'<p class="sp-mine">持有 {mine[0]:,.0f} 股<span>損益 <b class="{_tone(mine[1])}">{mine[1]:+.1f}%</b></span></p>'
     sub = " · ".join(x for x in (industry, date_txt) if x)
     return (f'<section class="wbk-card wbk-main"><div class="wbk-head"><div><h3>{escape(name)}<small>{escape(code)}</small></h3><p>{escape(sub)}</p></div>'
-            f'<div class="wbk-price"><b>{price_text(price)}</b>{change_html(pct)}</div></div>'
+            f'<div class="wbk-price" data-lim="{price_limits.state(price, pct, code)}"><b>{price_text(price)}</b>{change_html(pct)}</div></div>'
             f'{own}<div class="wbk-verdict" data-sp-verdict></div><p class="sp-risk" data-sp-risk hidden></p>{score}</section>')
 
 
@@ -509,7 +510,7 @@ def list_row(code, name, price, pct, revenue, profit):
     cell = lambda mark: f'<em class="t-{mark[1]}">{escape(mark[0])}</em>'
     wait = lambda key: f'<em class="t-soft" data-mark="{key}">…</em>'
     return (f'<a class="sk-r" href="/web/stock-analysis?code={escape(code)}" data-app-nav="1" data-marks="{escape(code)}">'
-            f'<span><b>{escape(name)}</b><small>{price_text(price)} {change_html(pct)}</small></span>{wait("v")}{cell(revenue)}{cell(profit)}{wait("f")}</a>')
+            f'<span><b>{escape(name)}</b><small data-lim="{price_limits.state(price, pct, code)}">{price_text(price)} {change_html(pct)}</small></span>{wait("v")}{cell(revenue)}{cell(profit)}{wait("f")}</a>')
 
 
 def render_list(groups, query="", message=""):

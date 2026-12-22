@@ -382,4 +382,11 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme
 :root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-bottom-nav .app-nav-cursor::before { background:linear-gradient(135deg,#6A4CF0,#C04FD8) !important; }
 :root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on .app-nav-icon { color:#FFFFFF !important; }
 :root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on { color:#6A4CF0 !important; }
+
+/* 6. 漲停、跌停：整格實心底色、白字（用戶指定，像券商報價板），所有風格同一組顏色 */
+:root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content :is(.p4-num:has(> .is-limit-board),[data-lim=up],[data-lim=down]) { --lim:#006414; padding:4px 7px !important; margin:-4px -7px -4px 0 !important; border-radius:5px !important; background:var(--lim) !important; }
+:root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content :is(.p4-num:has(> .is-limit-board.up),[data-lim=up]) { --lim:#B3141D; }
+:root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content :is(.p4-num:has(> .is-limit-board),[data-lim=up],[data-lim=down],.p4-num:has(> .is-limit-board) *,[data-lim=up] *,[data-lim=down] *) { color:#FFFFFF !important; -webkit-text-fill-color:#FFFFFF !important; }
+:root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content .p4-num > .is-limit-board::before { content:none !important; }
+:root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content .sk-r small:is([data-lim=up],[data-lim=down]) { width:max-content; margin:2px 0 -2px !important; padding:2px 7px !important; }
 }
