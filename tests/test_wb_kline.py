@@ -160,7 +160,12 @@ def test_every_indicator_is_explained():
         assert entry, item["chart"]
 
 
-def test_reads_summary_counts_each_kind():
-    tones = lambda text: [{"tone": {"u": "up", "d": "down", "w": "warn", "f": "flat"}[c]} for c in text]
-    assert wb_kline._reads_summary(tones("uuudwwf")) == "3 項偏多、1 項偏空、2 項要留意"
-    assert wb_kline._reads_summary(tones("ff")) == "都在普通範圍"
+def test_stock_page_mode_is_about_the_price_only():
+    # 法人在個股概況另有一列，這裡不再重複；支撐壓力畫在圖上也給數字
+    closes = [100.0 + i for i in range(80)]
+    days = [(dt.date(2026, 9, 1) + dt.timedelta(days=i)).isoformat() for i in range(80)]
+    stock = {"close_dates": days, "opens": closes, "highs": [c + 1 for c in closes], "lows": [c - 1 for c in closes],
+             "closes": closes, "volumes": [1_000_000] * 80, "support": 170.0, "resistance": None}
+    data = wb_kline.build_payload(stock, [(d, 100) for d in days[-10:]], "stock")
+    assert "法人" not in data["verdict"] and all("法人" not in c["title"] for c in data["checks"]) and len(data["checks"]) == 4
+    assert data["levels"] == {"support": 170.0, "resistance": None} and [line["text"] for line in data["lines"]] == ["支撐 170"]

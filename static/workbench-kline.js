@@ -4,12 +4,14 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 8;
+  const VERSION = 9;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
+  const ALL = ['MACD', 'KD', 'RSI', '法人', '乖離', 'OBV', 'DMI', 'ATR'];
   const SUBS = {
-    radar: ['MACD', 'KD', 'RSI', '法人', '乖離', 'OBV', 'DMI', 'ATR'],
+    radar: ALL,
+    stock: ALL,
     // 這三頁的重點在上面的卡片，指標只留基本的
     blackhorse: ['法人', 'MACD', 'KD'],
     turning: ['法人', 'MACD', 'KD'],
@@ -484,17 +486,18 @@
   }
 
   // 技術指標總覽：每項一句白話；點開是說明與示意圖，再點按鈕才換上面的圖
-  function readings(data) {
-    return '<h4 class="wbk-h">技術指標怎麼說？<small>' + esc(data.reads) + '</small></h4><p class="wbk-hint">點一項，看它是做什麼的、怎麼看</p>' +
-      data.readings.map(item => '<div class="wbk-read"><button type="button" class="wbk-row" aria-expanded="false" data-tip="' + esc(item.chart) + '"><b>' + esc(item.name) + '</b><span>' + esc(item.value) + '</span><em class="wbk-tone-' + item.tone + '">' +
-        esc(item.tag) + '</em><small>' + esc(item.text) + '</small></button><div class="wbk-tip" hidden></div></div>').join('');
+  const DOTS = [['up', '偏多'], ['down', '偏空'], ['warn', '要留意']];
+  // 指標標題：右邊的小點同時是按鈕上那些點的圖例
+  function readsHead(data) {
+    const count = tone => data.readings.filter(item => item.tone === tone).length;
+    return '<h4 class="wbk-h wbk-reads">技術指標<small>' + (DOTS.filter(dot => count(dot[0])).map(dot => '<span><i class="wbk-pt wbk-pt-' + dot[0] + '"></i>' + dot[1] + ' ' + count(dot[0]) + '</span>').join('') || '都在普通範圍') + '</small></h4>';
   }
 
-  function tip(name, inline) {
+  function tip(name) {
     const guide = GUIDE[name];
     return '<p>' + esc(guide.what) + '</p><button type="button" class="wbk-play" data-play="' + esc(name) + '">' + sketch(name) + '<i>示意圖，點一下重播</i></button><dl>' +
       guide.how.map(item => '<div><dt>' + esc(item[0]) + '</dt><dd>' + esc(item[1]) + '</dd></div>').join('') +
-      '</dl>' + (inline ? '' : '<button type="button" class="wbk-go" data-read="' + esc(name) + '">在上面的 K 線圖看</button>');
+      '</dl>';
   }
 
   // 等日線的時候：K 棒一根根長出來，讓人知道還在跑
@@ -508,13 +511,12 @@
 
   function mount(root, options) {
     const find = name => root.querySelector('[data-wbk="' + name + '"]');
-    const verdict = find('verdict'), chart = find('chart'), reads = find('reads');
+    const verdict = find('verdict'), chart = find('chart');
     if (!chart || !verdict) return () => {};
-    // full：個股概況用黑馬的判讀，但指標和雷達一樣齊
-    const simple = options.mode !== 'radar' && !options.full, subs = SUBS[simple ? options.mode : 'radar'];
+    const subs = SUBS[options.mode], simple = subs !== ALL;
     // 內頁的收合列；個股概況由伺服器排好，那邊只需要圖
     const rows = Object.keys(ROWS).map(key => [key, root.querySelector('.sp-q[data-q="' + key + '"][data-wbk-row]')]).filter(item => item[1]);
-    let bars = 60, main = MAINS[0], sub = SUBS[options.mode][0], data = null, waiting = 0, retry = 0, tries = 0, observer = null, stopped = false, width = 0;
+    let bars = 60, main = MAINS[0], sub = subs[0], focus = sub, open = false, data = null, waiting = 0, retry = 0, tries = 0, observer = null, stopped = false, width = 0;
 
     function paint() {
       const canvas = chart.querySelector('.wbk-canvas');
@@ -524,7 +526,18 @@
       chart.querySelector('.wbk-legend').innerHTML = linesOf(main).filter((line, i, all) => all.findIndex(other => other[2] === line[2]) === i)
         .map(line => '<span><s class="wbk-bg-' + line[2] + '"></s>' + (line[0] === 'bu' ? '上下軌' : line[1]) + '</span>').join('');
       chart.querySelectorAll('[data-main]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.main === main)));
-      chart.querySelector('.wbk-cap').innerHTML = '<b>' + esc(sub) + '</b>' + esc(GUIDE[sub].short) + (GUIDE[sub].what ? '<button type="button" data-open="' + esc(sub) + '">怎麼看</button>' : '');
+      // 剛點的那個指標：現在的數字和結論，「怎麼看」直接在下面展開
+      const item = data.readings.find(row => row.chart === focus), guide = GUIDE[focus], panel = chart.querySelector('.wbk-tip');
+      const teach = guide.what ? '<button type="button" data-open>' + (open ? '收起' : '怎麼看') + '</button>' : '';
+      chart.querySelector('.wbk-cap').innerHTML = item
+        ? '<b>' + esc(item.name) + '</b>' + esc(item.value) + '<em class="wbk-tone-' + item.tone + '">' + esc(item.tag) + '</em>' + teach + '<small>' + esc(item.text) + '</small>'
+        : '<b>' + esc(focus) + '</b>' + esc(guide.short) + teach;
+      const shown = open && guide.what ? focus : '';
+      if (panel.dataset.shown !== shown) {
+        panel.dataset.shown = shown;
+        panel.hidden = !shown;
+        panel.innerHTML = shown ? tip(shown) : '';
+      }
       chart.querySelectorAll('[data-bars]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.bars) === bars)));
       chart.querySelectorAll('[data-sub]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sub === sub)));
     }
@@ -533,16 +546,19 @@
       data = payload;
       verdict.innerHTML = esc(data.verdict) + (data.note ? '<small>' + esc(data.note) + '</small>' : '');
       rows.forEach(item => fillRow(item[1], ...ROWS[item[0]](data)));
+      const dot = name => {
+        const tone = simple ? '' : data.readings.find(row => row.chart === name)?.tone;
+        return tone && tone !== 'flat' ? '<i class="wbk-pt wbk-pt-' + tone + '"></i>' : '';
+      };
       chart.innerHTML = '<div class="wbk-ctl"><div class="wbk-legend"></div><div class="wbk-range">' +
         RANGES.map(item => '<button type="button" data-bars="' + item[1] + '">' + item[0] + '</button>').join('') + '</div></div>' +
-        '<div class="wbk-canvas"></div>' + (simple ? '' : '<div class="wbk-subs"><span>主圖</span>' +
-        MAINS.map(name => '<button type="button" data-main="' + name + '">' + name + '</button>').join('') + '</div>') + '<div class="wbk-subs"><span>副圖</span>' +
-        subs.map(name => '<button type="button" data-sub="' + name + '">' + name + '</button>').join('') + '</div><p class="wbk-cap"></p><div class="wbk-tip" hidden></div>' +
+        '<div class="wbk-canvas"></div>' + (simple ? '' : readsHead(data) + '<div class="wbk-subs"><span>主圖</span>' +
+        MAINS.map(name => '<button type="button" data-main="' + name + '">' + dot(name) + name + '</button>').join('') + '</div>') + '<div class="wbk-subs"><span>副圖</span>' +
+        subs.map(name => '<button type="button" data-sub="' + name + '">' + dot(name) + name + '</button>').join('') + '</div><p class="wbk-cap"></p><div class="wbk-tip" hidden></div>' +
         (data.saved ? '<p class="wbk-foot">行情來源暫時連不上，先畫上次存下來的日線，資料到 ' + esc(data.date.slice(5).replace('-', '/')) + '。</p>' : '');
       const put = (name, html) => { const box = find(name); if (box) box.innerHTML = html(); };
       put('meter', () => meter(data, Number(options.penalty) || 0));
       put('checks', () => checklist(data));
-      put('reads', () => readings(data));
       paint();
       if ('ResizeObserver' in window) {
         observer?.disconnect();
@@ -559,7 +575,6 @@
       const again = tries < 2;
       verdict.textContent = '';
       chart.innerHTML = '<div class="wbk-fail"><b>' + esc(message) + '</b>' + (again ? '<small>行情來源暫時忙線，等一下會自動再試</small>' : '') + '<button type="button" data-retry>現在再試</button></div>';
-      if (reads) reads.innerHTML = '';
       rows.forEach(item => fillRow(item[1], again ? '暫時讀不到，等一下自動再試' : '暫時讀不到，點開可以再試', '', '—', 'soft'));
       if (again) { tries += 1; clearTimeout(retry); retry = setTimeout(load, tries * 25000); }
     }
@@ -571,7 +586,6 @@
       verdict.innerHTML = rows.length ? '<small>正在整理走勢…</small>' : '';
       rows.forEach(item => fillRow(item[1], '讀取中…', '', '', 'soft'));
       chart.innerHTML = loading();
-      if (reads) reads.innerHTML = '';
       clearTimeout(waiting);
       waiting = setTimeout(() => {
         const note = chart.querySelector('[data-wbk-wait]');
@@ -595,60 +609,13 @@
       const button = event.target.closest('button');
       if (!button || !chart.contains(button)) return;
       if (button.dataset.bars) { bars = Number(button.dataset.bars); paint(); }
-      else if (button.dataset.main) { main = button.dataset.main; paint(); }
-      else if (button.dataset.sub) {
-        sub = button.dataset.sub;
-        paint();
-        explain(false);
-      }
+      else if (button.dataset.main) { main = focus = button.dataset.main; paint(); }
+      else if (button.dataset.sub) { sub = focus = button.dataset.sub; paint(); }
       else if (button.dataset.play) button.querySelector('svg').outerHTML = sketch(button.dataset.play);
-      else if (button.dataset.open) explain(chart.querySelector('.wbk-tip').hidden);
+      else if ('open' in button.dataset) { open = !open; paint(); }
       else if ('retry' in button.dataset) load();
     }
-    // 「怎麼看」直接在圖下面展開
-    function explain(open) {
-      const panel = chart.querySelector('.wbk-tip'), button = chart.querySelector('[data-open]');
-      panel.hidden = !open;
-      panel.innerHTML = open ? tip(sub, true) : '';
-      if (button) button.textContent = open ? '收起' : '怎麼看';
-    }
-    const reveal = (node, block) => node.scrollIntoView({block, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
-    // 一次只開一項；內容打開才畫，動畫也就從頭播一次
-    function toggle(row, open) {
-      reads.querySelectorAll('[data-tip]').forEach(other => {
-        const on = other === row && open, panel = other.nextElementSibling;
-        if (on === (other.getAttribute('aria-expanded') === 'true')) return;
-        other.setAttribute('aria-expanded', String(on));
-        panel.hidden = !on;
-        panel.innerHTML = on ? tip(other.dataset.tip) : '';
-      });
-    }
-    // 點哪一項指標，上面的圖就換成那一項
-    function pick(name) {
-      if (MAINS.includes(name)) main = name; else sub = name;
-      paint();
-      explain(false);
-    }
-    function read(event) {
-      const button = event.target.closest('button');
-      if (!button) return;
-      if (button.dataset.tip) {
-        const top = button.getBoundingClientRect().top;
-        const open = button.getAttribute('aria-expanded') !== 'true';
-        toggle(button, open);
-        if (open) pick(button.dataset.tip);
-        // 上面那項收起來時，手指點的這一列留在原位
-        const box = root.closest('#wb-drawer'), moved = button.getBoundingClientRect().top - top;
-        if (moved) (box || document.scrollingElement).scrollTop += moved;
-      } else if (button.dataset.play) {
-        button.querySelector('svg').outerHTML = sketch(button.dataset.play);
-      } else if (button.dataset.read) {
-        pick(button.dataset.read);
-        reveal(chart, 'center');
-      }
-    }
     chart.addEventListener('click', click);
-    reads?.addEventListener('click', read);
     load();
     return () => {
       stopped = true;
@@ -656,7 +623,6 @@
       clearTimeout(retry);
       observer?.disconnect();
       chart.removeEventListener('click', click);
-      reads?.removeEventListener('click', read);
     };
   }
 

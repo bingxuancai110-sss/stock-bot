@@ -30118,7 +30118,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=8"></script>
+<script defer src="/static/workbench-kline.js?v=9"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -30137,7 +30137,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1222c">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1222d">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-26">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
 <script defer src="/static/onboarding-tour.js?v=tour-13"></script>
@@ -36395,7 +36395,7 @@ def web_workbench_kline(uid):
     """工作台內頁和個股頁的 K 線與判讀；點開單一檔才抓一年日線，不影響列表。"""
     code = str(request.args.get("code") or "").strip()
     mode = str(request.args.get("mode") or "")
-    if not re.fullmatch(r"\d{4,6}[A-Z]?", code) or mode not in ("radar", "blackhorse", "turning", "chips"):
+    if not re.fullmatch(r"\d{4,6}[A-Z]?", code) or mode not in ("radar", "blackhorse", "turning", "chips", "stock"):
         return jsonify(ok=False, error="參數不正確"), 400, {"Cache-Control": "no-store"}
     key, now = (code, mode), time.time()
     with _WB_KLINE_LOCK:
@@ -43495,6 +43495,9 @@ def web_stock_page_answers(uid):
     if not _STOCK_CODE.fullmatch(code or ""):
         return _html_fragment('<p class="sp-empty">參數不正確。</p>', 400)
     try:
+        import stock_page
+        if request.args.get("part") == "events":  # 開頁時公告還沒抓完，晚一點單獨補這一列
+            return _html_fragment(stock_page._events_row(code, _stock_events(code), False))
         return _html_fragment(_stock_page_body(code) or _stock_page_job(code)["answers"].result())
     except Exception as exc:
         print("❌ 個股頁內容失敗 %s：%s: %s" % (code, type(exc).__name__, exc), flush=True)
@@ -43557,7 +43560,7 @@ def _stock_page_answers(code, job, pool):
     except Exception as exc:
         print("⚠️ 個股頁日線失敗 %s：%s" % (code, type(exc).__name__), flush=True)
         stock = {}
-    kline = _wb_kline_payload(code, "blackhorse", stock, [(row[0], row[4]) for row in inst])
+    kline = _wb_kline_payload(code, "stock", stock, [(row[0], row[4]) for row in inst])
     late = False
     try:
         events = job["events"].result(timeout=max(.1, 2.5 - (time.time() - started)))
@@ -43695,19 +43698,21 @@ def web_stock_analysis(uid):
         name = short_company_name(stock_display_name(code, dict(_t86_cache.get("data") or {}), stock.get("name")))
         price, pct = num(stock.get("close") or stock.get("price")), num(stock.get("pct"))
 
-        # 個人持倉：有持有才在版頭顯示一行
-        mine = None
+        # 個人持倉：有持有才在版頭顯示一行；自選讀不到時就不放按鈕
+        mine = watched = None
         try:
             conn = get_db_connection()
             try:
                 cur = conn.cursor()
-                cur.execute("SELECT COALESCE(SUM(shares),0), COALESCE(SUM(shares*cost),0) FROM positions WHERE user_id=%s AND code=%s", (str(uid), code))
+                cur.execute("""SELECT COALESCE(SUM(shares),0), COALESCE(SUM(shares*cost),0),
+                                      EXISTS(SELECT 1 FROM watchlists WHERE user_id=%s AND code=%s)
+                               FROM positions WHERE user_id=%s AND code=%s""", (str(uid), code, str(uid), code))
                 row = cur.fetchone()
                 conn.rollback()
                 cur.close()
             finally:
                 release_db_connection(conn)
-            shares, cost_total = num(row[0]) or 0, num(row[1]) or 0
+            shares, cost_total, watched = num(row[0]) or 0, num(row[1]) or 0, bool(row[2])
             if shares > 0 and cost_total > 0 and price is not None:
                 mine = (shares, (price / (cost_total / shares) - 1) * 100)
         except Exception as e:
@@ -43723,10 +43728,23 @@ def web_stock_analysis(uid):
             industry = industry_name(label) if label else ""
         head = stock_page.head(name, code, industry, price, pct, date_txt, mine,
                                stock_page.score_line(num(score.get("total")), score.get("factors")))
-        return respond_page(f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css()), "portfolio")
+        return respond_page(f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css(), stock_page.watch_button(code, watched, current_web_csrf_token())), "portfolio")
     except Exception as exc:
         print(f"❌ 獨立個股分析頁失敗 {code}: {type(exc).__name__}: {exc}")
         return respond_page("個股概況", f'<section class="card"><h2>個股概況暫時無法完成</h2><p>資料來源或欄位發生錯誤，請稍後重試。</p><p class="sub">{html.escape(type(exc).__name__)}</p></section>', "portfolio")
+
+
+@app.post("/web/api/stock-watch")
+@web_login_required
+def web_stock_watch(uid):
+    """個股概況的「加入自選」。"""
+    if not valid_web_csrf(uid):
+        return jsonify(ok=False), 403
+    code, save = normalize_code(request.form.get("code", "")), request.form.get("save")
+    if not _STOCK_CODE.fullmatch(code or "") or save not in ("0", "1"):
+        return jsonify(ok=False), 400
+    done = add_watchlist_db(uid, code) if save == "1" else remove_watchlist_db(uid, code)
+    return jsonify(ok=bool(done), saved=save == "1"), 200 if done else 503
 
 
 @app.route("/web/stock")
@@ -54951,7 +54969,7 @@ function bindFactors(){
       '籌碼':[['chips','誰在買、誰在賣？'],['much','買得多不多？'],['price','法人買在多少？'],['crowd','散戶和大戶呢？']]}[row.source]||[];
     function analysis(html){return '<div class="wb-analysis">'+html+'</div>';}
     var out='<div data-wbv="cards">'+waiting.map(function(x){return spRow(x[0],x[1],'讀取中…','','','<p class="wbv-line">資料還在路上，等一下就會出現。</p>');}).join('')+'</div>';
-    out+=spRow('trend','股價/技術面','讀取中…','','',(radar?'':'<div class="wbk-verdict" data-wbk="verdict"></div>')+'<div class="sp-in"><div data-wbk="chart"></div></div>'+(radar?'<div class="sp-in wbk-reads" data-wbk="reads"></div>':''),live);
+    out+=spRow('trend','股價/技術面','讀取中…','','',(radar?'':'<div class="wbk-verdict" data-wbk="verdict"></div>')+'<div data-wbk="chart"></div>',live);
     if(radar)out+=spRow('chase','現在追，位置好嗎？','讀取中…','','','<div data-wbk="meter"></div>',live)
       +spRow('checks','轉強條件到齊了嗎？','讀取中…','','','<div data-wbk="checks"></div>',live);
     if(parts){
@@ -55013,7 +55031,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=8;
+  var WBK_V=9;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
@@ -57075,12 +57093,6 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 @keyframes wbk-grow{0%{transform:scaleY(0);opacity:0}18%,78%{transform:scaleY(1);opacity:1}92%,100%{transform:scaleY(1);opacity:0}}
 @keyframes wbk-dot{0%,20%{opacity:.15}50%,100%{opacity:1}}
 @media (prefers-reduced-motion:reduce){#wb-detail .wbk-loading g,#wb-detail .wbk-loading b i{animation:none}}
-#wb-detail .wbk-hint{margin:0 0 4px;font-size:12.5px!important;color:var(--faint)!important}
-#wb-detail .wbk-read{scroll-margin-top:12px;border-top:1px solid var(--tint)}
-#wb-detail .wbk-hint+.wbk-read{border-top:0}
-#wb-detail .wbk-reads .wbk-row{appearance:none;display:grid;grid-template-columns:minmax(0,1fr) auto 44px 10px;gap:2px 10px;align-items:center;width:100%;min-height:0!important;height:auto!important;margin:0!important;padding:10px 0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font:inherit;text-align:left;color:var(--ink)!important;cursor:pointer;touch-action:manipulation}
-#wb-detail .wbk-reads .wbk-row::after{content:"";grid-column:4;grid-row:1;width:7px;height:7px;margin-left:1px;border:solid var(--faint);border-width:0 1.8px 1.8px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s}
-#wb-detail .wbk-reads .wbk-row[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
 #wb-detail .wbk-tip{padding:2px 0 16px}
 #wb-detail .wbk-tip[hidden]{display:none}
 #wb-detail .wbk-tip p{margin:0;font-size:14px!important;font-weight:400!important;line-height:1.65;color:var(--ink)!important}
@@ -57102,15 +57114,15 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 #wb-detail .wbk-tip dl div{display:grid;grid-template-columns:78px minmax(0,1fr);gap:10px;padding:5px 0}
 #wb-detail .wbk-tip dt{font-size:13.5px;font-weight:700;line-height:1.55;color:var(--ink)}
 #wb-detail .wbk-tip dd{margin:0;font-weight:400!important;font-size:13.5px;line-height:1.55;color:var(--soft)}
-#wb-detail .wbk-go{appearance:none;display:block;width:100%;min-height:42px!important;height:42px!important;margin:10px 0 0!important;padding:0 12px!important;border:0!important;border-radius:12px!important;background:var(--tint)!important;box-shadow:none!important;font:inherit;font-size:14px!important;font-weight:700!important;color:var(--navy)!important;cursor:pointer;touch-action:manipulation}
 #wb-detail .wbk-cap{margin:12px 0 0;font-weight:400!important;font-size:13px!important;line-height:1.5;color:var(--soft)!important}
 #wb-detail .wbk-cap b{margin-right:6px;font-size:13px!important;font-weight:700!important;color:var(--ink)!important}
 #wb-detail .wbk-cap button{appearance:none;display:inline;min-height:0!important;height:auto!important;margin:0 0 0 8px!important;padding:6px 0!important;border:0!important;background:transparent!important;box-shadow:none!important;font:inherit;font-size:13px!important;font-weight:700!important;color:var(--navy)!important;text-decoration:underline;text-underline-offset:3px;cursor:pointer;touch-action:manipulation}
-#wb-detail .wbk-row b{font-size:14.5px!important;font-weight:700!important;color:var(--ink)!important}
-#wb-detail .wbk-row span{font-size:14px!important;font-weight:400!important;color:var(--ink)!important}
-#wb-detail .wbk-row em{font-style:normal;font-size:13px!important;font-weight:700!important;text-align:right;color:var(--faint)}
-#wb-detail .wbk-row small{grid-column:1/-1;font-size:12.5px!important;font-weight:400!important;line-height:1.5;color:var(--soft)!important}
-#wb-detail .wbk-reads .wbk-tone-up{color:var(--up)!important}#wb-detail .wbk-reads .wbk-tone-down{color:var(--down)!important}#wb-detail .wbk-reads .wbk-tone-warn{color:var(--st-warn,#B25E00)!important}
+#wb-detail .wbk-cap em{margin-left:8px;font-style:normal;font-weight:700}
+#wb-detail .wbk-cap small{display:block;font-size:13px!important;font-weight:400!important;color:var(--soft)!important}
+#wb-detail .wbk-tone-up{color:var(--up)!important}#wb-detail .wbk-tone-down{color:var(--down)!important}#wb-detail .wbk-tone-warn{color:var(--st-warn,#B25E00)!important}
+#wb-detail .wbk-reads{margin-top:20px}#wb-detail .wbk-reads small{display:flex;gap:10px;font-weight:400!important;color:var(--soft)!important}
+#wb-detail .wbk-pt{display:inline-block;width:7px;height:7px;margin-right:4px;border-radius:50%;vertical-align:1px}
+#wb-detail .wbk-pt-up{background:var(--up)}#wb-detail .wbk-pt-down{background:var(--down)}#wb-detail .wbk-pt-warn{background:#E59A45}
 #wb-detail .wbk-fail{display:flex;flex-direction:column;align-items:center;gap:12px;padding:48px 0;color:var(--soft)}
 #wb-detail .wbk-fail button{min-height:40px;padding:0 18px;border:0;border-radius:999px;background:var(--tint);color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
 </style>"""

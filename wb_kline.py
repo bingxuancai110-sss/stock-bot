@@ -240,15 +240,8 @@ def _trend_word(close, ma20, ma60):
     return ("偏強", "up") if above == 2 else ("偏弱", "down") if not above else ("整理中", "soft")
 
 
-def _reads_summary(readings):
-    """技術指標標題旁的一句話，例如「5 項偏多、1 項要留意」。"""
-    count = lambda tone: sum(r["tone"] == tone for r in readings)
-    line = "、".join(f"{count(tone)} 項{name}" for tone, name in (("up", "偏多"), ("down", "偏空"), ("warn", "要留意")) if count(tone))
-    return line or "都在普通範圍"
-
-
 def build_payload(stock, inst_rows, mode, turning=None):
-    """mode: 'radar'、'blackhorse'、'turning' 或 'chips'；turning 是轉折快照的那一檔。
+    """mode: 'radar'、'blackhorse'、'turning'、'chips' 或 'stock'（個股概況，法人另有一列所以這裡只講股價）；turning 是轉折快照的那一檔。
     inst_rows: [(日期, 三大法人合計張數)]，由舊到新。
 
     日線不足 25 根時回 None（畫出來也判讀不了）。
@@ -384,7 +377,7 @@ def build_payload(stock, inst_rows, mode, turning=None):
         if cross60 is not None and cross60 >= start:
             marks.append({"i": cross60 - start, "at": "ma60", "text": f"站上季線 {_md(dates[cross60])}", "tone": "season"})
 
-    lines = []
+    levels = {}  # 圖上要畫的支撐、壓力
     if mode == "turning" and turning:  # 圖上只標轉折那天和支撐、壓力，不混進別的訊號
         up, day = turning.get("direction") == "up", str(turning.get("data_date") or "")[:10]
         marks = [{"i": dates.index(day) - start, "at": "close", "text": f"法人轉{'買' if up else '賣'} {_md(day)}",
@@ -393,8 +386,12 @@ def build_payload(stock, inst_rows, mode, turning=None):
         if turning.get("vol_ratio") and day == dates[last]:
             ratio = float(turning["vol_ratio"])  # 和上面卡片同一個倍數
             spike = (last, ratio) if spike and spike[0] == last else spike
-        lines = [{"price": float(turning[key]), "text": f"{name} {_price(float(turning[key]))}"}
-                 for key, name in (("resistance", "壓力"), ("support", "支撐")) if turning.get(key)]
+        levels = turning
+    elif mode == "stock":
+        verdict, checks = tail, checks[1:]
+        levels = stock
+    lines = [{"price": float(levels[key]), "text": f"{name} {_price(float(levels[key]))}"}
+             for key, name in (("resistance", "壓力"), ("support", "支撐")) if levels.get(key)]
 
     def cut(values, digits=2):
         return [None if v is None else round(v, digits) for v in values[start:]]
@@ -409,7 +406,7 @@ def build_payload(stock, inst_rows, mode, turning=None):
         "k": cut(k9, 1), "kd": cut(d9, 1), "dif": cut(dif, 3), "dea": cut(dea, 3), "hist": cut(hist, 3),
         **{key: cut(values, 0 if key.startswith("obv") else 2 if key in ("bu", "bl", "atr") else 1)
            for key, values in extra.items()},
-        "readings": readings, "reads": _reads_summary(readings),
+        "readings": readings,
         "inst": [None if v is None else round(v) for v in inst[start:]],
         "level": {"price": level, "i": level_i - start, "day": _md(dates[level_i])},
         "vol": {"ratio": None if ratio is None else round(ratio, 1),
@@ -418,6 +415,7 @@ def build_payload(stock, inst_rows, mode, turning=None):
         "run": {"days": run, "total": round(run_total), "i": None if run_from is None else max(0, run_from - start),
                 "to": None if not inst_known else inst_known[-1][0] - start},
         "gap20": None if gap20 is None else round(gap20, 1),
-        "marks": marks, "lines": lines, "checks": checks, "verdict": verdict, "note": note,
+        "marks": marks, "lines": lines, "close": closes[last],
+        "levels": {key: levels.get(key) for key in ("support", "resistance")}, "checks": checks, "verdict": verdict, "note": note,
         "trend": _trend_word(closes[last], ma20[last], ma60[last]),
     }
