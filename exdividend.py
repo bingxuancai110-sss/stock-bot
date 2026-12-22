@@ -148,10 +148,9 @@ def render_card(rows, today: date):
             amount.append(f'<b>約 {r["est_stock"]:,} 股</b>')
         items.append(
             f'<a class="exd-row" href="/web/stock-analysis?code={html.escape(r["code"])}" data-app-nav="1">'
-            f'<span class="exd-date{" soon" if soon else ""}"><b>{ex.month}/{ex.day}</b>'
-            f'<small>{"明天" if (ex - today).days == 1 else "今天" if ex == today else "週" + weekdays[ex.weekday()]}{label(r)}</small></span>'
+            f'<span class="exd-date{" soon" if soon else ""}"><small>{ex.month}月</small><b>{ex.day}</b></span>'
             f'<span class="exd-main"><b>{html.escape(r["name"])} {html.escape(r["code"])}</b>'
-            f'<small>{html.escape(describe(r))}・持有 {r["shares"]:,} 股</small></span>'
+            f'<small>{"明天" if (ex - today).days == 1 else "今天" if ex == today else "週" + weekdays[ex.weekday()]}{label(r)}・{html.escape(describe(r))}・{r["shares"]:,} 股</small></span>'
             f'<span class="exd-amt">{"".join(amount)}<small>預估</small></span></a>')
     return (f'<style>{EX_CSS}</style><section class="exd-card" aria-label="即將除權息">'
             f'<div class="exd-head"><b>即將除權息</b><small>未來 {WINDOW_DAYS} 天・你的持股</small></div>'

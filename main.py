@@ -30096,14 +30096,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
-<script defer src="/static/position-allocation.js?v=20261222-1"></script>
-<script defer src="/static/alloc-unroll.js?v=3"></script>
+<script defer src="/static/position-allocation.js?v=20261222-2"></script>
+<script defer src="/static/alloc-unroll.js?v=4"></script>
 <script defer src="/static/market-pulse.js?v=8"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-22">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-24">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-10">
 <script defer src="/static/onboarding-tour.js?v=tour-12"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -34870,16 +34870,35 @@ def render_positions_fast_summary(uid, preview=False):
 
 
 def _plain_price(value):
-    """千元以上不寫小數，其他固定兩位；跟頁面更新行情的寫法一致。"""
-    return f"{value:,.0f}" if value >= 1000 else f"{value:,.2f}"
+    """千元以上不寫小數，其他最多兩位、尾巴的 0 不寫；跟頁面更新行情的寫法一致。"""
+    return f"{value:,.0f}" if value >= 1000 else f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
-def _position_sheet(code, name, body, chart=True, marks="", day_pl=None):
+def _total_spark(points):
+    """總市值旁邊的近一個月小走勢（組合報酬率）；點下去打開「走勢」分頁。"""
+    values = [float(point[1]) for point in points or [] if point[1] is not None]
+    if len(values) < 3:
+        return ""
+    width, height, pad = 132, 44, 4
+    low, high = min(values), max(values)
+    xy = [(i * (width - 6) / (len(values) - 1) + 1, pad + (high - v) / ((high - low) or 1) * (height - pad * 2))
+          for i, v in enumerate(values)]
+    path = " ".join(f"{x:.1f},{y:.1f}" for x, y in xy)
+    change = ((1 + values[-1] / 100) / (1 + values[0] / 100) - 1) * 100
+    tone = "up" if change >= 0 else "down"
+    return f'''<button type="button" class="p4-spark {tone}" data-p4-trend aria-label="近一個月組合走勢，打開走勢分頁">
+    <svg viewBox="0 0 {width} {height}" aria-hidden="true"><defs><linearGradient id="p4-spark-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-opacity=".28"/><stop offset="1" stop-opacity="0"/></linearGradient></defs>
+      <polygon points="{xy[0][0]:.1f},{height} {path} {xy[-1][0]:.1f},{height}" fill="url(#p4-spark-fill)"/><polyline points="{path}"/><circle cx="{xy[-1][0]:.1f}" cy="{xy[-1][1]:.1f}" r="2.6"/></svg>
+    <small>近 1 月 <b>{change:+.1f}%</b></small></button>'''
+
+
+def _position_sheet(code, name, body, chart=True, marks="", day_pl=None, cost=None):
     """點一檔從下面拉出的面板：當日走勢、四個數字、判讀，再來是買賣和明細。"""
     day_cls = "flat" if day_pl is None else "up" if day_pl >= 0 else "down"
-    chart_html = f'''<div class="p4-chart"><svg data-p4-big preserveAspectRatio="none" role="img" aria-label="{name} 當日走勢"></svg><p data-p4-note role="status"></p></div>
-      <div class="p4-hours"><span>09:00</span><span>11:15</span><span>13:30</span></div>
-      <div class="p4-stats"><span>最高<b data-p4-stat="high">—</b></span><span>最低<b data-p4-stat="low">—</b></span><span>總量<b data-p4-stat="lots">—</b></span><span>今日損益<b class="{day_cls}" data-position-day-pl="1" data-home-sensitive>{"—" if day_pl is None else f"{day_pl:+,.0f}"}</b></span></div>
+    chart_html = f'''<div class="p4-chart"><svg data-p4-big data-cost="{cost or ''}" preserveAspectRatio="none" role="img" aria-label="{name} 當日走勢"></svg><p data-p4-note role="status"></p></div>
+      <div class="p4-hours"><span>09:00</span><span>10</span><span>11</span><span>12</span><span>13:30</span></div>
+      <div class="p4-range"><span>最低<b data-p4-stat="low">—</b></span><i data-p4-range><u></u></i><span>最高<b data-p4-stat="high">—</b></span></div>
+      <div class="p4-stats"><span>你的均價<b data-home-sensitive>{_plain_price(cost) if cost else "—"}</b></span><span>總量<b data-p4-stat="lots">—</b></span><span>未實現<b data-p4-copy="net" data-home-sensitive>—</b></span><span>今日損益<b class="{day_cls}" data-position-day-pl="1" data-home-sensitive>{"—" if day_pl is None else f"{day_pl:+,.0f}"}</b></span></div>
       {marks}''' if chart else ""
     return f'''<dialog class="p4-sheet" aria-label="{name}"><div class="position-detail-body" tabindex="-1" autofocus>
     <div class="p4-top"><button type="button" class="p4-close" data-p4-close aria-label="收起"></button>
@@ -34890,7 +34909,8 @@ def _position_sheet(code, name, body, chart=True, marks="", day_pl=None):
 
 
 _POSITION_ALLOCATION_COLORS = ["#1C5A86", "#5B8FD6", "#2FA37A", "#E0A33A",
-                               "#8165B5", "#3A8FA3", "#CF6A36", "#6E8498"]
+                               "#8165B5", "#3A8FA3", "#CF6A36", "#6E8498",
+                               "#C25B8A", "#8FA83A", "#4B4F9C", "#B08D6A"]
 
 
 def render_position_allocation(allocation_items, total_value, held_count, cash_amount, reopen=False,
@@ -34940,7 +34960,7 @@ def render_position_allocation(allocation_items, total_value, held_count, cash_a
     stats_html = ""
     if total_cost is not None:
         stats_html = (f'<div class="p3-alloc-stats"><div><small>持有成本</small><b data-home-sensitive>{total_cost:,.0f}</b></div>'
-                      f'<div><small>已實現損益</small><b class="{"up" if (realized_total or 0) >= 0 else "down"}" data-home-sensitive>{(realized_total or 0):+,.0f}</b></div></div>')
+                      f'<div><small>已實現損益</small><b class="{"up" if (realized_total or 0) > 0 else "down" if (realized_total or 0) < 0 else "flat"}" data-home-sensitive>{f"{realized_total:+,.0f}" if realized_total else "0"}</b></div></div>')
     asset_note = (f'<small class="p3-alloc-total">占比含現金・總資產 <span data-home-sensitive>{asset_total:,.0f}</span></small>'
                   if allocation_ready and asset_total else "")
     return f'''<section class="position-allocation" data-allocation-ready="{str(allocation_ready).lower()}" data-allocation-cash="{cash_amount if cash_amount is not None else ''}" aria-label="資產配置互動圖表">
@@ -34948,7 +34968,7 @@ def render_position_allocation(allocation_items, total_value, held_count, cash_a
   <div class="p3-alloc-foot">{stats_html}{cash_form}</div>
   <p class="position-allocation-pending"{' hidden' if allocation_ready else ''}>資料尚未齊全，比例待確認。</p>
   <div class="position-allocation-chart"{' hidden' if not _arc_html else ''}>
-    <div class="position-allocation-body"><div class="position-allocation-visual"><svg viewBox="0 0 100 100" role="img" aria-label="持股與現金權重分布">{''.join(_arc_html)}<circle cx="50" cy="50" r="31" fill="#fff" stroke="#eef1f3" stroke-width=".5"/></svg><div class="position-allocation-center"><b data-allocation-center-title>總資產</b><strong data-allocation-center-weight data-home-sensitive>100.0%</strong><small data-allocation-center-value data-home-sensitive>{asset_total:,.0f} 元</small></div></div><div class="position-allocation-legend" data-no-haptic>{''.join(_legend_html)}</div></div>
+    <div class="position-allocation-body"><div class="position-allocation-visual"><svg viewBox="0 0 100 100" role="img" aria-label="持股與現金權重分布">{''.join(_arc_html)}<circle cx="50" cy="50" r="31" fill="#fff" stroke="#eef1f3" stroke-width=".5"/></svg><div class="position-allocation-center"><b data-allocation-center-title>總資產</b><strong data-allocation-center-weight data-home-sensitive>100.0%</strong><small data-allocation-center-value data-home-sensitive>{asset_total:,.0f} 元</small></div></div><div class="position-allocation-legend" data-no-haptic>{''.join(_legend_html)}<button type="button" class="p4-legend-more" data-legend-more aria-expanded="false">看全部</button></div></div>
     <div class="allocation-selection" aria-live="polite"><strong>點選圓環或名稱查看占比</strong></div>
   </div>
 </section>'''
@@ -35468,13 +35488,13 @@ def web_positions(uid):
       </details>
       {lots_html(p, name, price['close'])}
     </div>"""
-            sheet = _position_sheet(code_attr, html.escape(str(name)), actions, marks=stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code']))), day_pl=day_pl)
+            sheet = _position_sheet(code_attr, html.escape(str(name)), actions, marks=stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code']))), day_pl=day_pl, cost=p['cost'])
             rows_html.append(f"""
 <article class="position-card p3-card" data-position-code="{code_attr}"
  data-sort-value="{value:.2f}" data-sort-pl="{net_amt:.2f}" data-sort-pct="{pl:.4f}" data-sort-day="{price['pct']:.4f}" data-sort-weight="{weight:.4f}" data-sort-name="{html.escape(str(name), quote=True)}">
   <details class="position-more">
   <summary class="p4-row" aria-label="{html.escape(str(name), quote=True)} 當日走勢與買賣">
-    <span class="p4-name"><h3>{html.escape(str(name))}</h3><small><span data-home-sensitive>{p['shares']:,}</span> 股・均 <span data-home-sensitive>{_plain_price(p['cost']).removesuffix('.00')}</span></small></span>
+    <span class="p4-name{' is-long' if len(str(name)) > 6 else ''}"><h3>{html.escape(str(name))}</h3><small><span data-home-sensitive>{p['shares']:,}</span> 股・均 <span data-home-sensitive>{_plain_price(p['cost'])}</span></small></span>
     <svg class="p4-line" data-p4-line preserveAspectRatio="none" aria-hidden="true"></svg>
     <span class="p4-num"><b class="{day_cls}" data-position-price="1">{_plain_price(price['close'])}</b><em class="{day_cls}{' is-limit-board' if limit_state in ('up', 'down') else ''}" data-position-pct="1" data-limit-state="{limit_state or ''}" data-limit-known="{'1' if limit_known else '0'}" data-limit-label="{'漲停' if limit_state == 'up' else '跌停' if limit_state == 'down' else ''}">{price['pct']:+.2f}%</em></span>
     <span class="p4-num"><b class="{net_cls}" data-position-net data-home-sensitive>{net_amt:+,.0f}</b><em class="{net_cls}" data-position-net-pct data-home-sensitive>{net_pct_text}</em></span>
@@ -35498,7 +35518,7 @@ def web_positions(uid):
 <article class="position-card p3-card position-card-noquote" data-position-code="{code_attr}" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-day="0" data-sort-weight="0" data-sort-name="{code_attr}">
   <details class="position-more">
   <summary class="p4-row" aria-label="{code_attr} 買賣">
-    <span class="p4-name"><h3>{html.escape(str(p['code']))}</h3><small><span data-home-sensitive>{p['shares']:,}</span> 股・均 <span data-home-sensitive>{_plain_price(p['cost']).removesuffix('.00')}</span></small></span>
+    <span class="p4-name"><h3>{html.escape(str(p['code']))}</h3><small><span data-home-sensitive>{p['shares']:,}</span> 股・均 <span data-home-sensitive>{_plain_price(p['cost'])}</span></small></span>
     <svg class="p4-line" data-p4-line preserveAspectRatio="none" aria-hidden="true"></svg>
     <span class="p4-num"><b data-position-price="1">—</b><em class="flat" data-position-pct="1">查無行情</em></span>
     <span class="p4-num"><b data-position-net data-home-sensitive>—</b><em data-position-net-pct data-home-sensitive></em></span>
@@ -35542,6 +35562,7 @@ def web_positions(uid):
          <svg class="eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.7 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.8M6.2 6.5C3.5 8.4 2 12 2 12s3.5 7 10 7a10.5 10.5 0 0 0 4-.8M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
        </button></div>
   <div class="p3-hero-value"><span class="total-value num" data-fugle-total="value" data-home-sensitive data-home-original="{total_value:,.0f}">{f'{total_value:,.0f}' if _p2_priced_count else '—'}</span><small>元</small></div>
+  {_total_spark(_p3_series.get("1m"))}
   {'' if _p2_valuation_complete else f'<p class="p4-sum-note">行情已確認 {_p2_priced_count} / {len(positions)} 檔，損益待行情齊全再計算</p>'}
   <div class="p4-sum-grid">
     <div><div class="total-label">今日損益</div>
@@ -35695,11 +35716,11 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
         _qty = sum(int(item.get("shares") or 0) for item in _items)
         _last = max((item.get("sold_on") for item in _items if item.get("sold_on")), default=None)
         _p2_history_rows.append(
-            f'<li class="p2-event"><span class="p2-event-date">{html.escape(str(_last or "—"))}</span>'
-            f'<span class="p2-event-main"><b>{html.escape(stock_display_name(_code))}　{html.escape(_code)}</b>'
-            f'<small>目前未持有・累計賣出 {_qty:,} 股・{len(_items)} 筆成交</small></span>'
-            f'<span class="p2-event-value {"up" if _pl >= 0 else "down"}">已實現 {_pl:+,.0f}</span></li>')
-    _p2_history_html = "".join(_p2_history_rows) or '<li class="p2-empty">目前沒有可辨識的已出清持股紀錄。</li>'
+            f'<li class="p2-event"><span class="p2-event-date">{html.escape(str(_last or "—")[2:].replace("-", "/") or "—")}</span>'
+            f'<span class="p2-event-main"><b>{html.escape(stock_display_name(_code))} <em>{html.escape(_code)}</em></b>'
+            f'<small>共賣出 {_qty:,} 股・{len(_items)} 筆</small></span>'
+            f'<span class="p2-event-value {"up" if _pl >= 0 else "down"}" data-home-sensitive>{_pl:+,.0f}</span></li>')
+    _p2_history_html = "".join(_p2_history_rows) or '<li class="p2-empty"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="9" y="13" width="30" height="24" rx="4"/><path d="M9 21h30M17 13v-3h14v3M18 29l4 4 8-8"/></svg>還沒有賣光的股票。全部賣出後，總共賺賠多少會列在這裡。</li>'
 
     body = f"""
 <link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-3">
@@ -35720,7 +35741,6 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <button type="button" class="p2-primary-action p3-add" data-p2-add aria-label="新增交易"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </div>
 <section class="p2-current-list" id="p2-panel-current" role="tabpanel" data-p2-panel="current">
-{_exdiv_placeholder()}
 <div class="p2-holdings-toolbar p3-sort p4-cols" role="group" aria-label="持股排序，預設照市值">
  <button type="button" data-p3-sort="name" aria-pressed="false">商品</button><span>當日走勢</span><button type="button" data-p3-sort="day" aria-pressed="false">現價</button><button type="button" data-p3-sort="pl" aria-pressed="false">損益</button>
  <select id="p2-sort" data-p2-sort aria-label="持股排序" hidden>
@@ -35729,11 +35749,12 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <div class="rows">
 {''.join(rows_html) if rows_html else '<div class="empty">還沒有持股紀錄，用下方表單新增。</div>'}
 </div>
-{f'<div id="positions-quote-status" class="sub" style="margin:10px 0 0;{"" if _is_taiwan_intraday_window() else "display:none"}">盤中現價約每 5 秒更新一次；證交所報價暫時沒回應時，先顯示最後一筆有效價格。</div>' if positions else ''}
+{f'<div id="positions-quote-status" class="sub" style="margin:10px 0 0;{"" if _is_taiwan_intraday_window() else "display:none"}">現價約每 5 秒更新一次；暫時讀不到時，先顯示最後一筆價格。</div>' if positions else ''}
+{_exdiv_placeholder()}
 </section>
 <section class="p4-trend" id="p2-panel-trend" role="tabpanel" data-p2-panel="trend" hidden>{trend_panel}</section>
-<section class="p2-history-list" id="p2-panel-history" role="tabpanel" data-p2-panel="history" hidden><h3>歷史持股</h3><p class="p2-subtitle">只列出目前沒有持股、且有正式賣出損益紀錄的標的。</p><ul class="p2-timeline">{_p2_history_html}</ul></section>
-<section class="p2-activity-list" id="p2-panel-activity" role="tabpanel" data-p2-panel="activity" hidden><h3>交易紀錄</h3><div class="p2-tabs p2-filter-tabs" role="group" aria-label="交易類型篩選"><button type="button" aria-pressed="true" data-p2-filter="all">全部</button><button type="button" aria-pressed="false" data-p2-filter="buy">買進</button><button type="button" aria-pressed="false" data-p2-filter="sell">賣出</button></div><div class="p2-history-filters"><label>股票<input type="search" data-p2-search placeholder="名稱或代號"></label><label>月份<input type="month" data-p2-month></label></div><ul class="p2-timeline" data-p2-timeline><li class="p2-empty">開啟分頁後載入你的交易紀錄…</li></ul></section>
+<section class="p2-history-list" id="p2-panel-history" role="tabpanel" data-p2-panel="history" hidden><ul class="p2-timeline">{_p2_history_html}</ul></section>
+<section class="p2-activity-list" id="p2-panel-activity" role="tabpanel" data-p2-panel="activity" hidden><div class="p4-filters"><div class="p2-tabs p2-filter-tabs" role="group" aria-label="交易類型篩選"><button type="button" aria-pressed="true" data-p2-filter="all">全部</button><button type="button" aria-pressed="false" data-p2-filter="buy">買進</button><button type="button" aria-pressed="false" data-p2-filter="sell">賣出</button></div><input type="search" data-p2-search placeholder="名稱或代號" aria-label="搜尋股票"><input type="month" data-p2-month aria-label="月份"></div><ul class="p2-timeline" data-p2-timeline><li class="p2-empty">開啟分頁後載入你的交易紀錄…</li></ul></section>
 </section>
 {stock_page.MARKS_SCRIPT if positions else ''}
 
@@ -35766,9 +35787,9 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </form>
 </section>
 </dialog>
-<script src="/static/portfolio-v2.js?v=20261222-1" defer></script>
+<script src="/static/portfolio-v2.js?v=20261222-2" defer></script>
 <script src="/static/positions-hero.js?v=3" defer></script>
-<script src="/static/positions-intraday.js?v=1" defer></script>
+<script src="/static/positions-intraday.js?v=3" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -35968,7 +35989,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 (function(){
   var timer=null,busy=false,stopped=false,pollInterval=5000,lastOfficialCheck=0,root=document.getElementById('positions-quote-status');
   if(!root)return;
-  function numberText(value,digits){var n=Number(value);return Number.isFinite(n)?n.toLocaleString('zh-TW',{minimumFractionDigits:digits,maximumFractionDigits:digits}):'—';}
+  function numberText(value,digits,max){var n=Number(value);return Number.isFinite(n)?n.toLocaleString('zh-TW',{minimumFractionDigits:digits,maximumFractionDigits:max==null?digits:max}):'—';}
   function signedText(value,digits){var n=Number(value);return Number.isFinite(n)?(n>=0?'+':'')+numberText(n,digits):'—';}
   // 盤中判斷改在前端做，而不是靠渲染當下的狀態。
   // 原本狀態列只在「渲染那一刻是盤中」才輸出，元素不存在就整段不啟動；
@@ -35979,10 +36000,10 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
   function applyQuotes(data,limitsOnly,preserveUnknownLimit){
       if(stopped||!root.isConnected){stop();return;}
       var updates=data.updates||[],hasLimit=updates.some(function(item){return item.limit_state==='up'||item.limit_state==='down';});
-      pollInterval=data.market_open?(Number(data.official_count||0)>=Number(data.requested_count||0)?5000:30000):60000;root.style.display=(data.market_open||hasLimit)?'':'none';
+      pollInterval=data.market_open?(Number(data.official_count||0)>=Number(data.requested_count||0)?5000:30000):60000;root.style.display=data.market_open?'':'none';
       function setSensitive(el,text){if(!el)return;if(el.hasAttribute('data-home-sensitive')){el.setAttribute('data-home-original',text);el.textContent=window.__stockbotHomePrivacyMasked===true?'******':text;}else el.textContent=text;}
-      updates.forEach(function(item){var row=document.querySelector('[data-position-code="'+String(item.code).replace(/"/g,'\\"')+'"]');if(!row)return;var price=row.querySelector('[data-position-price]'),pct=row.querySelector('[data-position-pct]'),day=row.querySelector('[data-position-day-pl]'),stamp=row.querySelector('[data-position-stamp]');if(pct&&(!preserveUnknownLimit||item.limit_known)){var state=item.limit_known&&(item.limit_state==='up'||item.limit_state==='down')?item.limit_state:'';pct.classList.toggle('is-limit-board',!!state);pct.dataset.limitState=state;pct.dataset.limitKnown=item.limit_known?'1':'0';pct.dataset.limitLabel=state==='up'?'漲停':state==='down'?'跌停':'';}if(limitsOnly||item.price==null)return;if(pct){setSensitive(pct,item.pct==null?'':signedText(item.pct,2)+'%');pct.classList.toggle('up',Number(item.pct)>=0);pct.classList.toggle('down',Number(item.pct)<0);}if(price){setSensitive(price,numberText(item.price,Number(item.price)>=1000?0:2));price.classList.remove('flat');price.classList.add('num');price.classList.toggle('up',Number(item.pct)>=0);price.classList.toggle('down',Number(item.pct)<0);}if(day){setSensitive(day,signedText(item.day_pl,0));day.classList.toggle('up',Number(item.day_pl)>=0);day.classList.toggle('down',Number(item.day_pl)<0);}if(stamp)stamp.textContent=(item.source||'最近有效行情')+(item.updated_at?'・'+item.updated_at:'');});
-      if(data.market_open||hasLimit)root.textContent=(data.note||('盤中持股行情已於 '+(data.fetched_at||'剛剛')+' 更新。'))+(data.market_open?' 約 5 秒檢查一次。':'');
+      updates.forEach(function(item){var row=document.querySelector('[data-position-code="'+String(item.code).replace(/"/g,'\\"')+'"]');if(!row)return;var price=row.querySelector('[data-position-price]'),pct=row.querySelector('[data-position-pct]'),day=row.querySelector('[data-position-day-pl]'),stamp=row.querySelector('[data-position-stamp]');if(pct&&(!preserveUnknownLimit||item.limit_known)){var state=item.limit_known&&(item.limit_state==='up'||item.limit_state==='down')?item.limit_state:'';pct.classList.toggle('is-limit-board',!!state);pct.dataset.limitState=state;pct.dataset.limitKnown=item.limit_known?'1':'0';pct.dataset.limitLabel=state==='up'?'漲停':state==='down'?'跌停':'';}if(limitsOnly||item.price==null)return;if(pct){setSensitive(pct,item.pct==null?'':signedText(item.pct,2)+'%');pct.classList.toggle('up',Number(item.pct)>=0);pct.classList.toggle('down',Number(item.pct)<0);}if(price){setSensitive(price,numberText(item.price,0,Number(item.price)>=1000?0:2));price.classList.remove('flat');price.classList.add('num');price.classList.toggle('up',Number(item.pct)>=0);price.classList.toggle('down',Number(item.pct)<0);}if(day){setSensitive(day,signedText(item.day_pl,0));day.classList.toggle('up',Number(item.day_pl)>=0);day.classList.toggle('down',Number(item.day_pl)<0);}if(stamp)stamp.textContent=(item.source||'最近有效行情')+(item.updated_at?'・'+item.updated_at:'');});
+      if(data.market_open)root.textContent=data.note||('現價更新於 '+(data.fetched_at||'剛剛')+'。');
       (data.updates||[]).forEach(function(item){
         if(!Object.prototype.hasOwnProperty.call(item,'value'))return;
         var row=document.querySelector('[data-position-code="'+item.code+'"]');if(!row)return;
@@ -58094,9 +58115,8 @@ def web_positions_quotes(uid):
                                          "fetched_at": taiwan_now().strftime("%Y-%m-%d %H:%M:%S"),
                                          "official_count": len(updates),
                                          "requested_count": len(codes),
-                                         "note": ("盤中價格只採 TWSE MIS 官方最後成交；約每 5 秒檢查。" if market_open else
-                                                  "非盤中時段僅核對官方 MIS 漲跌停價；資料不足時不顯示觸板狀態。") +
-                                                 "MIS 暫缺時不退回 Yahoo 延遲行情。"})
+                                         "note": ("現價是證交所最後成交價，約每 5 秒更新；暫時讀不到時，先顯示最後一筆價格。"
+                                                  if market_open else "")})
     except Exception as exc:
         print(f"⚠️ 持股盤中行情更新失敗（uid={uid}）：{exc}")
         return _workbench_json_response({"ok": False, "updates": [], "market_open": True,
@@ -61430,9 +61450,28 @@ def _exdiv_placeholder():
     return exdividend.placeholder()
 
 
-def _exdiv_schedule():
+def _exdiv_schedule(saved_first=False):
     import exdividend
-    return _company_cached("exdiv_schedule", 6 * 3600, lambda: exdividend.fetch_schedule(requests)) or []
+
+    def load():
+        # 證交所有時連不上（曾讓持股頁空等 15 秒還是沒有卡片），抓到就存一份，失敗時先用存著的。
+        try:
+            items = exdividend.fetch_schedule(requests)
+        except Exception:
+            saved = _load_shared_data_snapshot("exdiv_schedule:v1", 7 * 86400)
+            items = ((saved or {}).get("payload") or {}).get("items")
+            if not items:
+                raise
+            return items
+        _save_shared_data_snapshot("exdiv_schedule:v1", {"items": items})
+        return items
+
+    if saved_first and "exdiv_schedule" not in _COMPANY_EVENTS_CACHE:
+        saved = _load_shared_data_snapshot("exdiv_schedule:v1", 86400)
+        items = ((saved or {}).get("payload") or {}).get("items")
+        if items:
+            return items
+    return _company_cached("exdiv_schedule", 6 * 3600, load) or []
 
 
 @app.get("/web/api/exdiv-upcoming")
@@ -61454,7 +61493,7 @@ def web_exdiv_upcoming(uid):
             release_db_connection(conn)
         if holdings:
             today = taiwan_today()
-            body = exdividend.render_card(exdividend.upcoming_for_positions(_exdiv_schedule(), holdings, today), today)
+            body = exdividend.render_card(exdividend.upcoming_for_positions(_exdiv_schedule(saved_first=True), holdings, today), today)
     except Exception as exc:
         print("⚠️ 即將除權息讀取失敗：%s" % type(exc).__name__, flush=True)
     response = make_response(body)
