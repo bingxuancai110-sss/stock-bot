@@ -41,7 +41,7 @@ def crossing(levels, prices, cost):
         return None
     prev, price, high, low = levels["prev"], prices[0], max(prices), min(prices)
     fell = lambda line: line and prev >= line and high < line * (1 - MARGIN)
-    down = [(text, line) for text, line in (("跌破支撐", levels["support"]), ("跌破月線", levels["ma20"]), ("從賺變賠，跌破成本", cost)) if fell(line)]
+    down = [(text, line) for text, line in (("跌破支撐", levels["support"]), ("跌破月線", levels["ma20"]), ("跌破成本", cost)) if fell(line)]
     line = levels["resistance"]
     up = [("站上壓力", line)] if line and prev <= line and low > line * (1 + MARGIN) else []
     if not down and not up:
@@ -59,40 +59,24 @@ def money(value):
     return f"{value:,.0f}" if value >= 1000 else f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
-def _gain(hit):
+def _state(hit):
+    """「賠 25%｜下個支撐 867」"""
     gain = hit["gain"]
-    if gain is None:
-        return ""
-    return "你目前打平" if abs(gain) < .5 else f'你{"還賺" if hit["side"] == "down" else "目前賺"} {gain:.0f}%' if gain > 0 else f"你目前賠 {-gain:.0f}%"
-
-
-def _single(name, hit):
-    text, line = hit["reasons"][0]
-    also = [reason.split("，")[-1] for reason, _line in hit["reasons"][1:]]
-    first = "，".join(filter(None, [f'現價 {money(hit["price"])}', _gain(hit)])) + "。" + (f'同時也{"、".join(also)}。' if also else "")
-    far = abs(hit["next"] / hit["price"] - 1) * 100 if hit["next"] else 0
-    if hit["side"] == "down":
-        then = (f'站不回 {money(line)} 的話，下一個支撐在 {money(hit["next"])}，再跌 {far:.0f}% 會到。' if hit["next"]
-                else f"站不回 {money(line)} 的話，下面近 60 天沒有支撐，先想好要守在哪裡。")
-    else:
-        then = (f'守住 {money(line)} 的話，下一個壓力在 {money(hit["next"])}，再漲 {far:.0f}% 會到。' if hit["next"]
-                else f"上面近 60 天沒有壓力，{money(line)} 從壓力變成要守住的價位。")
-    return f"{name} {text} {money(line)}", f"{first}\n{then}"
+    mine = "" if gain is None else "打平" if abs(gain) < .5 else f'{"賺" if gain > 0 else "賠"} {abs(gain):.0f}%'
+    word = "支撐" if hit["side"] == "down" else "壓力"
+    return "｜".join(filter(None, [mine, f'下個{word} {money(hit["next"])}' if hit["next"] else f"{'下面' if hit['side'] == 'down' else '上面'}沒有{word}"]))
 
 
 def build(hits, names):
-    """[(標題, 內文, [代號])]；同方向一檔寫完整，好幾檔就合成一則、一檔一行。"""
+    """[(標題, 內文, [代號])]；一檔一行，同方向好幾檔合成一則。"""
     out = []
     for side, words in (("down", "跌破關鍵價位"), ("up", "站上壓力")):
         found = {code: hit for code, hit in hits.items() if hit["side"] == side}
         if len(found) == 1:
             code, hit = next(iter(found.items()))
-            out.append((*_single(names.get(code, code), hit), [code]))
+            text, line = hit["reasons"][0]
+            out.append((f"{names.get(code, code)} {text} {money(line)}", f'現價 {money(hit["price"])}｜{_state(hit)}', [code]))
         elif found:
-            rows = []
-            for code, hit in found.items():
-                text, line = hit["reasons"][0]
-                after = f'下一個{"支撐" if side == "down" else "壓力"} {money(hit["next"])}' if hit["next"] else ""
-                rows.append(f'{names.get(code, code)} {text.split("，")[-1]} {money(line)}，' + "，".join(filter(None, [_gain(hit), after])))
+            rows = [f'{names.get(code, code)} {hit["reasons"][0][0]}｜{_state(hit)}' for code, hit in found.items()]
             out.append((f"{len(found)} 檔持股{words}", "\n".join(rows[:6] + ([f"還有 {len(rows) - 6} 檔"] if len(rows) > 6 else [])), list(found)))
     return out
