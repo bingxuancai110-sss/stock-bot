@@ -54951,7 +54951,7 @@ function bindFactors(){
       '籌碼':[['chips','誰在買、誰在賣？'],['much','買得多不多？'],['price','法人買在多少？'],['crowd','散戶和大戶呢？']]}[row.source]||[];
     function analysis(html){return '<div class="wb-analysis">'+html+'</div>';}
     var out='<div data-wbv="cards">'+waiting.map(function(x){return spRow(x[0],x[1],'讀取中…','','','<p class="wbv-line">資料還在路上，等一下就會出現。</p>');}).join('')+'</div>';
-    out+=spRow('trend','股價走到哪了？','讀取中…','','',(radar?'':'<div class="wbk-verdict" data-wbk="verdict"></div>')+'<div class="sp-in"><div data-wbk="chart"></div></div>'+(radar?'<div class="sp-in wbk-reads" data-wbk="reads"></div>':''),live);
+    out+=spRow('trend','股價/技術面','讀取中…','','',(radar?'':'<div class="wbk-verdict" data-wbk="verdict"></div>')+'<div class="sp-in"><div data-wbk="chart"></div></div>'+(radar?'<div class="sp-in wbk-reads" data-wbk="reads"></div>':''),live);
     if(radar)out+=spRow('chase','現在追，位置好嗎？','讀取中…','','','<div data-wbk="meter"></div>',live)
       +spRow('checks','轉強條件到齊了嗎？','讀取中…','','','<div data-wbk="checks"></div>',live);
     if(parts){

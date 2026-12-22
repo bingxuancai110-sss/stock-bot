@@ -177,7 +177,7 @@ def _trend_row(kline):
                    for c in checks)
     body = ('<div class="sp-in"><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></div><div class="sp-in wbk-reads" data-wbk="reads"></div>'
             f'<div class="sp-in"><h4 class="wbk-h">趨勢走穩了嗎？<small>{len(checks)} 項達成 {done} 項</small></h4><ul class="wbk-checks">{rows}</ul></div>')
-    return _row("trend", "股價走到哪了？", kline["verdict"].split("，")[-1], _line([v for v in kline["c"][-60:] if v is not None]), word, tone, body)
+    return _row("trend", "股價/技術面", kline["verdict"].split("，")[-1], _line([v for v in kline["c"][-60:] if v is not None]), word, tone, body)
 
 
 # ───────────── 選股工作台內頁 ─────────────
