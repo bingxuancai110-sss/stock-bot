@@ -37,3 +37,11 @@ def test_cash_form_returns_json_even_if_webview_rewrites_accept_header():
     assert response.get_json() == {"cash": "3371.00", "message": "", "ok": True}
     save.assert_called_once_with("owner", "3371")
     assert clear.call_count == 2
+
+
+def test_allocation_redraw_targets_the_original_ring():
+    """alloc-unroll.js 會在前面插一張 svg；拿第一張會讓存現金後的重畫每次都失敗。"""
+    from pathlib import Path
+    script = (Path(__file__).resolve().parents[1] / "static" / "position-allocation.js").read_text(encoding="utf-8")
+    assert "querySelector('svg')" not in script
+    assert ".position-allocation-visual svg" in script
