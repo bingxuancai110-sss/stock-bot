@@ -1,5 +1,7 @@
 """資料不齊時的補救：上櫃法人第二來源、選股紀錄日期、日線漏一天、記憶體量法。"""
 import datetime as dt
+import re
+import time
 from unittest.mock import Mock, mock_open, patch
 
 from main_function_loader import functions_tree
@@ -108,3 +110,30 @@ def test_memory_guard_leaves_out_every_reclaimable_page_but_keeps_mapped_code():
     with patch("builtins.open", fake_open):  # 420 − 20 − (120−40) − 10 = 310
         assert ns["_background_work_memory_safe"](reserve_mb=200)
         assert not ns["_background_work_memory_safe"](reserve_mb=205)
+
+
+def test_stock_page_says_how_old_institutional_data_is():
+    ns = scope("_stale_inst_day", re=re, taiwan_now=lambda: dt.datetime(2026, 12, 22, 18, 0))
+    stale = ns["_stale_inst_day"]
+    assert stale([("2026-12-21", 1)], [("20261222", 90)]) == "12/21"
+    assert stale([("2026-12-22", 1)], [("20261222", 90)]) == ""
+    assert stale([], [("20261222", 90)]) == ""
+    ns["taiwan_now"] = lambda: dt.datetime(2026, 12, 22, 11, 0)
+    assert stale([("2026-12-21", 1)], [("20261222", 90)]) == ""
+
+
+def test_gap_note_only_when_otc_or_today_is_missing():
+    state = {"now": dt.datetime(2026, 12, 22, 18, 0), "latest": dt.date(2026, 12, 22), "rows": (1080, 0)}
+    ns = scope("_institutional_gap_note", time=time, _INST_GAP={"at": 0.0, "note": ""}, taiwan_now=lambda: state["now"],
+               _latest_inst_history_date=lambda: state["latest"], _otc_institutional_rows=lambda day: state["rows"])
+
+    def note():
+        ns["_INST_GAP"]["at"] = 0.0
+        return ns["_institutional_gap_note"]()
+    assert "上櫃股票 12/22" in note()
+    state["rows"] = (1080, 740)
+    assert note() == ""
+    state["latest"] = dt.date(2026, 12, 21)
+    assert "今天的法人還沒到" in note()
+    state["now"] = dt.datetime(2026, 12, 22, 15, 0)
+    assert note() == ""

@@ -10,6 +10,7 @@ def _line_external_browser_url(url):
 
 import os
 import re
+import etf_zone
 import price_levels
 import price_limits
 import calendar
@@ -5203,10 +5204,7 @@ def web_login_required(view):
             "/web/portfolio": ("今日", "portfolio", ["正在讀取市場資料…", "正在整理你的持股行情…", "正在完成今日市場判讀…"], False),
             "/web/positions": ("持股", "positions", ["正在讀取你的持股…", "正在抓即時報價…", "正在計算損益與權重…"], True),
             "/web/premarket": ("盤前變化", "premarket", ["正在讀取盤前資料…", "正在整理法人與題材…", "正在完成盤前判讀…"], False),
-            "/web/postmarket": ("盤後完整分析", "portfolio", ["正在整理今日收盤資料…", "正在整理法人與市場變化…", "正在完成盤後判讀…"], False),
             "/web/stock": ("個股分析", "screener", ["正在讀取個股行情…", "正在整理法人與估值…", "正在完成個股分析…"], False),
-            "/web/news": ("自選股新聞", "watchlist", ["正在讀取自選股…", "正在整理最新新聞…", "正在完成新聞列表…"], False),
-            "/web/etf-detail": ("ETF 分析", "screener", ["正在讀取 ETF 資料…", "正在整理成分與行情…", "正在完成 ETF 分析…"], False),
             "/web/etf": ("ETF", "screener", ["正在讀取 ETF 資料…", "正在整理行情與排名…", "正在完成 ETF 頁面…"], False),
             "/web/chips": ("籌碼超人", "screener", ["正在讀取法人資料…", "正在整理資金方向…", "正在組裝籌碼分析…"], False),
             "/web/trades": ("交易紀錄", "trades", ["正在讀取交易紀錄…", "正在計算統計…"], False),
@@ -12454,6 +12452,28 @@ def _otc_institutional_rows(day):
         release_db_connection(conn)
 
 
+_INST_GAP = {"at": 0.0, "note": ""}
+
+
+def _institutional_gap_note():
+    """法人資料沒到齊時給畫面看的一句話；齊全就是空字串。快取 2 分鐘。"""
+    if time.time() - _INST_GAP["at"] < 120:
+        return _INST_GAP["note"]
+    note = ""
+    try:
+        now, latest = taiwan_now(), _latest_inst_history_date()
+        if latest:
+            listed, otc = _otc_institutional_rows(latest)
+            if listed and otc < 300:
+                note = f"上櫃股票 {latest.month}/{latest.day} 的法人還沒到，到了會自動補"
+            elif latest < now.date() and now.hour >= 17 and is_twse_trading_day(now.date()):
+                note = "今天的法人還沒到，到了會自動補"
+    except Exception as exc:
+        print("⚠️ 檢查法人是否到齊失敗：%s" % type(exc).__name__, flush=True)
+    _INST_GAP.update(at=time.time(), note=note)
+    return note
+
+
 def _fill_missing_otc(day):
     """上市已進來、上櫃卻沒跟上時補抓；回傳是否已齊全。"""
     listed, otc = _otc_institutional_rows(day)
@@ -16176,10 +16196,10 @@ def _line_feature_web_url(user_id, feature, base_url=None, code=None):
         "positions":("/web/portfolio",{}),
         "positions_export":("/web/positions",{}),
         "quote":("/web/stock",{"code":normalize_code(code or "")}),
-        "etf":("/web/etf-detail",{"code":normalize_code(code or "")}),
-        "news":("/web/news",{}),
+        "etf":("/web/stock-analysis",{"code":normalize_code(code or "")}),
+        "news":("/web/stocks",{}),
         "premarket":("/web/premarket",{}),
-        "debrief":("/web/postmarket",{}),
+        "debrief":("/web/portfolio",{}),
         "chips":("/web/workbench",{"tab":"籌碼"}),
         "turning":("/web/workbench",{"tab":"轉折"}),
         "blackhorse":("/web/workbench",{"tab":"黑馬"}),
@@ -21141,7 +21161,7 @@ def build_news_digest(user_id):
             {"type": "separator", "margin": "lg", "color": "#E8EAE6"},
             {"type": "button", "style": "primary", "height": "sm",
              "color": "#6E5228", "margin": "md",
-             "action": {"type": "uri", "label": "查看完整自選股新聞", "uri": web_url}},
+             "action": {"type": "uri", "label": "看每檔的公告和新聞", "uri": web_url}},
         ]
     return FlexSendMessage(
         alt_text=alt_text[:400],
@@ -43565,6 +43585,17 @@ def _stock_page_job(code):
     return job
 
 
+def _stale_inst_day(inst, bars):
+    """這檔的法人比股價舊時回傳法人最後一天 (M/D)；一樣新、或還沒到公布時間就回空字串。"""
+    if not inst or not bars:
+        return ""
+    day, price_day = (re.sub(r"\D", "", str(rows[-1][0]))[:8] for rows in (inst, bars))
+    now = taiwan_now()
+    if price_day == now.strftime("%Y%m%d") and now.hour < 17:
+        return ""
+    return f"{int(day[4:6])}/{int(day[6:8])}" if len(day) == 8 and day < price_day else ""
+
+
 def _stock_page_answers(code, job, pool):
     """六題的 HTML；估值和籌碼同時讀，公告最多等到開頁後 2.5 秒。"""
     import stock_page
@@ -43598,7 +43629,8 @@ def _stock_page_answers(code, job, pool):
         events, late = _stock_events(code, network=False), True
     if not (value or chips or kline):
         return '<section class="wbk-card sp-wait">這檔的資料暫時讀不到，稍後再試</section>'
-    body = stock_page.render_answers(code, value, chips, kline, events, late)
+    body = stock_page.render_answers(code, value, chips, kline, events, late,
+                                     _stale_inst_day(inst, bars()))
     # 有缺的只留 20 秒，剛好夠版頭後面那個請求拿去用
     keep = None if complete and chips_complete and kline and not kline.get("saved") and not late else 20
     with _WB_KLINE_LOCK:
@@ -43819,61 +43851,25 @@ def web_line_stock_detail(uid):
 @app.route("/web/postmarket")
 @web_login_required
 def web_line_postmarket(uid):
-    """LINE 盤後完整頁；不再把盤後按鈕導到持股頁。"""
-    try:
-        report=build_market_recap()
-        body=_render_report_lines_html(report, title="🌙 盤後完整分析")
-        return respond_page("盤後完整分析", body, "portfolio")
-    except Exception as exc:
-        print(f"❌ LINE 盤後完整頁失敗：{exc}")
-        return respond_page("盤後完整分析", '<section class="card"><div class="sub">盤後完整分析暫時無法取得，請稍後再試。</div></section>', "portfolio")
+    """舊的盤後分析頁已併入今日頁；舊連結直接帶過去。"""
+    return redirect("/web/portfolio")
 
 
 @app.route("/web/news")
 @web_login_required
 def web_line_news(uid):
-    """LINE 自選股新聞完整頁；與 LINE 摘要使用相同新聞來源與過濾規則。"""
-    codes=get_user_watchlist(uid)
-    if not codes:
-        return respond_page("自選股新聞", '<section class="card"><div class="sub">你的自選股清單是空的，先輸入「加 2330」之類的指令。</div></section>', "watchlist")
-    names={code:stock_display_name(code) for code in codes}
-    known=_news_company_names(names.values())
-    records=[]
-    for code in codes:
-        try:
-            items=fetch_stock_news(names[code],max_items=5,within_hours=72,subject_name=names[code],known_names=known)
-        except Exception as exc:
-            print(f"⚠️ 自選股新聞完整頁失敗 {code}: {exc}"); items=[]
-        for item in items:
-            records.append({"code":code,"name":names[code],**item})
-    rows=[]; seen=set()
-    for item in records:
-        key=str(item.get("title") or "").casefold()
-        if not key or key in seen: continue
-        seen.add(key)
-        uri=_valid_news_uri(item.get("link"))
-        link=(f'<a href="{html.escape(uri,quote=True)}" target="_blank" rel="noopener">查看原文</a>' if uri else '')
-        rows.append(f'<article class="card"><h3 style="margin:0 0 7px">{html.escape(item["name"])}（{html.escape(item["code"])}）</h3><p style="margin:0;line-height:1.7">{html.escape(item.get("title") or "")}</p><div class="sub" style="margin-top:8px">{html.escape(item.get("source") or "")}{("　"+link) if link else ""}</div></article>')
-    body='<section class="card"><h2>📰 自選股新聞</h2><div class="sub">依你的自選股整理近期財經相關標題；新聞原文仍以來源網站為準。</div></section>'
-    body += ''.join(rows) if rows else '<section class="card"><div class="sub">目前沒有抓到符合條件的相關新聞。</div></section>'
-    return respond_page("自選股新聞", body, "watchlist")
+    """舊的自選股新聞頁已併入個股概況（每檔最下面有公告和新聞）。"""
+    return redirect("/web/stocks")
 
 
 @app.route("/web/etf-detail")
 @web_login_required
 def web_line_etf_detail(uid):
-    """LINE ETF 單檔完整頁；避免點擊後只進 ETF 清單。"""
-    code=normalize_code(request.args.get("code", ""))
+    """LINE 查 ETF 的「完整分析」：直接開同一檔的個股概況。"""
+    code = normalize_code(request.args.get("code", ""))
     if not code or not is_etf(code):
-        return respond_page("ETF 分析", '<section class="card"><div class="sub">ETF 代號不正確。</div></section>', "screener")
-    try:
-        report=build_single_etf_report(code,uid)
-        text=report.text if isinstance(report,TextSendMessage) else (report.alt_text if isinstance(report,FlexSendMessage) else str(report))
-        body=_render_report_lines_html(text,title=f"📦 {code}｜ETF 完整分析")
-        return respond_page(f"{code} ETF 分析",body,"screener")
-    except Exception as exc:
-        print(f"❌ LINE ETF 完整頁失敗 {code}: {exc}")
-        return respond_page("ETF 分析", '<section class="card"><div class="sub">ETF 完整分析暫時無法取得，請稍後再試。</div></section>', "screener")
+        return redirect("/web/etf")
+    return redirect(f"/web/stock-analysis?code={code}")
 
 
 @app.route("/web/chips")
@@ -43944,349 +43940,6 @@ def _etf_performance_comparison(row):
             result["direction"] = "same"
             result["verdict_text"] = "與同期大盤相同"
     return result
-
-
-def _etf_distribution_display_text(row):
-    status = row.get("distribution_status")
-    amount = row.get("distribution_amount")
-    yield_pct = row.get("distribution_annualized_yield_pct")
-    observed = row.get("distribution_observed_yield_pct")
-    count = int(row.get("distribution_count") or 0)
-    coverage = int(row.get("distribution_coverage_days") or 0)
-    if status == "verified" and amount is not None and yield_pct is not None:
-        base = (f"原始年化參考 {float(yield_pct):.2f}%・近12月已發 {float(amount):.2f} 元"
-                f"（{count} 次）")
-    elif status == "partial" and amount is not None:
-        observed_text = f"・觀察期率 {float(observed):.2f}%" if observed is not None else ""
-        base = (f"已發配息 {float(amount):.2f} 元（{count} 次）{observed_text}；"
-                f"資料覆蓋 {coverage} 日，年化待滿 12 個月")
-    elif status == "non_distributing":
-        base = "不分配／累積型・現金配息不適用"
-    else:
-        base = "官方配息資料待確認・年化配息不列名次"
-
-    recent_text = _format_recent_distribution_records(
-        row.get("distribution_recent_records") or [], multiline=False)
-    stability_status = row.get("distribution_stability_status")
-    score_yield = row.get("distribution_score_yield_pct")
-    if stability_status == "verified_four_records" and score_yield is not None:
-        stability_text = f"評分用穩定殖利率 {float(score_yield):.2f}%（近4次中位數／平均值調整）"
-    elif status == "non_distributing":
-        stability_text = "評分配息因子不適用"
-    elif row.get("distribution_recent_count", 0) < 4:
-        stability_text = "評分用穩定殖利率待近4次資料完整"
-    else:
-        stability_text = "評分用殖利率待確認"
-    return f"{base}；{recent_text}；{stability_text}"
-
-
-def render_etf_product_ranking_html(payload, category_key, category_label,
-                                     sort_key="score", sort_order="desc"):
-    """渲染 ETF 短／長期排名；預設依綜合分數降冪，可切換四種指標。"""
-    esc = html.escape
-    sort_options = {
-        "score": ("綜合分數", "score"),
-        "return": ("價格報酬率", "return_pct"),
-        "excess": ("超額報酬", "excess_pct"),
-        "yield": ("殖利率／年化配息率", "distribution_annualized_yield_pct"),
-    }
-    selected_sort = sort_key if sort_key in sort_options else "score"
-    selected_order = sort_order if sort_order in ("asc", "desc") else "desc"
-    selected_sort_label, selected_field = sort_options[selected_sort]
-    selected_arrow = "↓" if selected_order == "desc" else "↑"
-    selected_direction = "高到低" if selected_order == "desc" else "低到高"
-
-    def sort_link(key, label):
-        active = key == selected_sort
-        next_order = ("asc" if selected_order == "desc" else "desc") if active else "desc"
-        arrow = selected_arrow if active else "↓"
-        active_class = " active" if active else ""
-        href = (f"/web/etf?category={esc(str(category_key), quote=True)}"
-                f"&sort={key}&order={next_order}")
-        aria = f"目前{label}{selected_direction}，按一下切換" if active else f"依{label}由高到低排序"
-        return (f'<a class="etf-sort-link{active_class}" href="{href}" '
-                f'aria-label="{esc(aria, quote=True)}"><span>{esc(label)}</span>'
-                f'<b aria-hidden="true">{arrow}</b></a>')
-
-    if not isinstance(payload, dict) or not isinstance(payload.get("categories"), dict):
-        return '''<section class="etf-ranking-card etf-ranking-empty">
-  <h2>ETF 商品排名</h2><p>排名資料尚在背景整理；稍後重新整理即可看到具體名次。</p></section>'''
-
-    market_date = payload.get("market_data_date") or payload.get("data_date") or "未標日期"
-    source_note = payload.get("source_note") or "價格報酬未含配息；官方現金配息另列；大盤為同期價格報酬。"
-    sections = []
-    for period_key in ("short", "long"):
-        period = (payload.get("periods") or {}).get(period_key) or {}
-        label = period.get("label") or ("短期" if period_key == "short" else "長期")
-        rows = (((payload.get("categories") or {}).get(period_key) or {})
-                .get(category_key) or [])
-        if not rows:
-            sections.append(
-                f'<div class="etf-ranking-period"><h3>{esc(label)}</h3>'
-                '<div class="etf-ranking-empty-line">資料不足，未把不完整期間硬列入排名。</div></div>')
-            continue
-
-        # 排序只使用已存在且可核實的數值；缺值永遠排在有數值之後，
-        # 不把待確認／不適用轉成 0，也不會把不同期間混在一起。
-        sortable_rows, missing_rows = [], []
-        for row in rows:
-            raw_value = row.get(selected_field)
-            try:
-                numeric_value = float(raw_value)
-                if not math.isfinite(numeric_value):
-                    raise ValueError
-            except (TypeError, ValueError):
-                missing_rows.append(row)
-            else:
-                sortable_rows.append((row, numeric_value))
-        if selected_order == "desc":
-            sortable_rows.sort(key=lambda item: (-item[1], str(item[0].get("code") or "")))
-        else:
-            sortable_rows.sort(key=lambda item: (item[1], str(item[0].get("code") or "")))
-        ordered_items = ([(row, True) for row, _value in sortable_rows] +
-                         [(row, False) for row in missing_rows])
-
-        rendered = []
-        for display_rank, (row, sort_value_available) in enumerate(ordered_items, 1):
-            rank = display_rank
-            display_rank_text = f'#{rank}' if sort_value_available else '—'
-            performance = _etf_performance_comparison(row)
-            return_pct = performance.get("return_pct")
-            market_pct = performance.get("market_return_pct")
-            excess = performance.get("excess_pct")
-            ret_text = performance.get("return_text") or "待確認"
-            market_text = performance.get("market_text") or "待確認"
-            excess_text = performance.get("excess_text") or "待確認"
-            ret_cls = "up" if return_pct is not None and return_pct >= 0 else "down"
-            performance_direction = performance.get("direction") or "unknown"
-            performance_verdict = performance.get("verdict_text") or "同期大盤或超額報酬待確認"
-            score = row.get("score")
-            score_text = f'綜合 {float(score):.0f} 分' if score is not None else "綜合評分資料不足"
-            return_rank = row.get("return_rank")
-            distribution_rank = row.get("distribution_rank")
-            if return_rank:
-                performance_rank_text = f'績效排名 #{int(return_rank)}'
-            else:
-                performance_rank_text = '績效排名 待確認'
-            if distribution_rank:
-                dividend_rank_text = f'年化配息排名 #{int(distribution_rank)}'
-            elif row.get("distribution_status") == "non_distributing":
-                dividend_rank_text = '年化配息 不適用'
-            elif row.get("distribution_status") == "partial":
-                dividend_rank_text = '年化配息 待滿12個月'
-            else:
-                dividend_rank_text = '年化配息 待確認'
-            breakdown = row.get("score_breakdown") or {}
-            weights = ETF_CATEGORY_SCORE_WEIGHTS.get(category_label) or {}
-            breakdown_parts = []
-            metric_available = {
-                "同期超額報酬": row.get("excess_pct") is not None,
-                "絕對價格報酬": row.get("return_pct") is not None,
-                "配息殖利率": row.get("distribution_score_yield_pct") is not None,
-                "回撤控制": row.get("max_drawdown_pct") is not None,
-                "波動控制": row.get("volatility_pct") is not None,
-                "資料完整度": row.get("observations") is not None,
-            }
-            for score_label, weight in weights.items():
-                if not metric_available.get(score_label, True):
-                    breakdown_parts.append(f'{score_label}待確認/{int(weight)}')
-                else:
-                    try:
-                        point = float(breakdown.get(score_label))
-                        breakdown_parts.append(f'{score_label} {point:.1f}/{int(weight)}')
-                    except (TypeError, ValueError):
-                        breakdown_parts.append(f'{score_label}待確認/{int(weight)}')
-            breakdown_text = '評分拆解：' + '・'.join(breakdown_parts)
-            distribution_text = _etf_distribution_display_text(row)
-            max_dd = row.get("max_drawdown_pct")
-            vol = row.get("volatility_pct")
-            risk_text = (f'最大回撤 {float(max_dd):.2f}%' if max_dd is not None else '最大回撤資料不足')
-            if vol is not None:
-                risk_text += f'・日波動 {float(vol):.2f}%'
-            asset_size = row.get("asset_size_billion")
-            asset_text = (f'資產規模 {float(asset_size):,.0f} 億'
-                          if asset_size is not None else '資產規模待確認')
-            holders = row.get("holders")
-            holders_text = (f'受益人次 {int(float(holders)):,}'
-                            if holders is not None else '受益人次待確認')
-            turnover = row.get("ytd_avg_turnover_million")
-            turnover_text = (f'年初至今均成交 {float(turnover):,.3f} 百萬元'
-                             if turnover is not None else '年初至今均成交待確認')
-            metric_date = row.get("official_metrics_retrieved_date")
-            metric_date_text = (f'官方欄位擷取日 {metric_date}' if metric_date else '官方欄位擷取日待確認')
-            observations = row.get("observations")
-            observation_text = (f'{int(float(observations))} 個交易日・'
-                                f'{row.get("start_date") or "未標起日"}～{row.get("end_date") or "未標迄日"}'
-                                if observations is not None else '價格觀察日數待確認')
-            score_rank = row.get("rank")
-            score_rank_text = (f'綜合排名 #{int(score_rank)}'
-                               if score_rank is not None else '綜合排名 待確認')
-            current_rank_text = ('綜合排名' if selected_sort == 'score'
-                                 else f'{selected_sort_label}排名')
-            if sort_value_available:
-                rank_badges = [f'<span>{esc(current_rank_text)} #{rank}</span>']
-            else:
-                rank_badges = [f'<span>{esc(selected_sort_label)} 待確認／不適用</span>']
-            if selected_sort != 'score' and score_rank is not None:
-                rank_badges.append(f'<span>{esc(score_rank_text)}</span>')
-            rank_badges.extend([
-                f'<span>{esc(performance_rank_text)}</span>',
-                f'<span>{esc(dividend_rank_text)}</span>',
-            ])
-            rendered.append(f'''<div class="etf-ranking-row">
-  <div class="etf-ranking-rank">{display_rank_text}</div>
-  <div class="etf-ranking-main"><div class="etf-ranking-name"><b>{esc(str(row.get("name") or row.get("code")))}</b><span>{esc(str(row.get("code") or ""))}</span></div><strong class="etf-ranking-score {ret_cls}">{score_text}</strong></div>
-  <div class="etf-ranking-ranks">{"".join(rank_badges)}</div>
-  <div class="etf-performance-compare">
-    <div class="etf-performance-head"><b>績效對照（本期間）</b><span>價格報酬不含配息</span></div>
-    <div class="etf-performance-grid">
-      <div class="etf-performance-item"><span>ETF 價格報酬</span><strong class="{ret_cls}">{esc(ret_text)}</strong></div>
-      <div class="etf-performance-item"><span>同期大盤</span><strong>{esc(market_text)}</strong></div>
-      <div class="etf-performance-item"><span>超額報酬</span><strong class="etf-excess-{performance_direction}">{esc(excess_text)}</strong></div>
-    </div>
-    <div class="etf-performance-verdict etf-excess-{performance_direction}">{esc(performance_verdict)}</div>
-  </div>
-  <div class="etf-ranking-distribution"><b>配息資料</b><span>{esc(distribution_text)}</span></div>
-  <div class="etf-ranking-support"><span><em>風險</em><b>{esc(risk_text)}</b></span><span><em>資產規模</em><b>{esc(asset_text)}</b></span><span><em>受益人次</em><b>{esc(holders_text)}</b></span><span><em>年初至今均成交</em><b>{esc(turnover_text)}</b></span></div>
-  <div class="etf-ranking-comment">{esc(str(row.get("comment") or "資料整理完成，請搭配觀測期間判讀。"))}<small>{esc(breakdown_text)}</small></div>
-  <div class="etf-ranking-provenance"><span>{esc(metric_date_text)}</span><span>{esc(observation_text)}</span></div>
-</div>''')
-        visible_html = "".join(rendered[:3])
-        hidden_html = "".join(rendered[3:])
-        ordered_count = len(ordered_items)
-        missing_count = len(missing_rows)
-        more_html = (f'<details class="etf-ranking-more">'
-                     f'<summary>查看其餘 {ordered_count - 3} 檔（預設收合）</summary>'
-                     f'<div class="etf-ranking-more-body">{hidden_html}</div></details>'
-                     if hidden_html else '')
-        missing_note = (f'另有 {missing_count} 檔因該排序欄位待確認／不適用而置後。'
-                        if missing_count else '')
-        extra_note = (f'<div class="etf-ranking-more-note">本期間共 {ordered_count} 檔符合資料門檻；'
-                      f'目前依{esc(selected_sort_label)}{esc(selected_arrow)}排序，預設顯示前 3 名，其餘 {ordered_count - 3} 檔收合。'
-                      f'{esc(missing_note)}</div>'
-                      if ordered_count > 3 else '')
-        sections.append(f'<div class="etf-ranking-period"><div class="etf-ranking-period-head"><h3>{esc(label)}</h3><span>依{esc(selected_sort_label)}{esc(selected_arrow)}・{esc(selected_direction)}</span></div>{visible_html}{more_html}{extra_note}</div>')
-
-    return f'''<section class="etf-ranking-card">
-  <div class="etf-ranking-head"><h2>{esc(category_label)}商品排名</h2><span>大盤資料日 {esc(str(market_date))}</span></div>
-  <p class="etf-ranking-note">{esc(source_note)}　名次只在「{esc(category_label)}」類別內比較，分數不可跨類別解讀；上市未滿期間者顯示資料不足，不和其他期間混比。</p>
-  <div class="etf-ranking-rank-guide"><b>本頁可依四種指標排序：</b>綜合分數、價格報酬率、超額報酬、殖利率／年化配息率。預設綜合分數由高到低；殖利率只比較官方資料完整者，待確認／不適用會排在最後。</div>
-  <div class="etf-ranking-sortbar"><span class="etf-ranking-sort-title">排序</span>{sort_link("score", "綜合分數")}{sort_link("return", "價格報酬率")}{sort_link("excess", "超額報酬")}{sort_link("yield", "殖利率／年化配息率")}<small>目前：{esc(selected_sort_label)} {selected_arrow}（{esc(selected_direction)}）</small></div>
-  <details class="etf-score-method"><summary>查看 {esc(category_label)} 評分方式（預設收合）</summary>
-    <div>{esc(_etf_score_method_text(category_label))}。各項先在同類別、同期間內做百分位比較；官方配息金額空白或未核實時，配息數值維持待確認，不會假設為 0%。高股息的配息因子使用截至資料日近 12 個月已發生現金配息總額／期末價格，並非含息總報酬。</div>
-  </details>
-  {"".join(sections)}
-</section>'''
-
-
-def render_etf_inline_detail(code, meta, quote=None, ranking_row=None):
-    """在 ETF 商品卡片下方呈現預設收合詳情，並可帶入既有排名快照的同期大盤對照。"""
-    esc = html.escape
-    code = str(code or "").strip().upper()
-    name = str(meta.get("name") or code)
-    policy = _etf_distribution_label(meta.get("distribution_policy"))
-    lines = [
-        f'<div class="etf-inline-grid">'
-        f'<div><span>管理方式</span><b>{esc(str(meta.get("management_style") or "待確認"))}</b></div>'
-        f'<div><span>策略分類</span><b>{esc(str(meta.get("category") or "待分類"))}</b></div>'
-        f'<div><span>資產類別</span><b>{esc(str(meta.get("asset_class") or "待確認"))}</b></div>'
-        f'<div><span>配息政策</span><b>{esc(policy)}</b></div>'
-        f'<div><span>上市日</span><b>{esc(str(meta.get("listing_date") or "待確認"))}</b></div>'
-        f'<div><span>發行人</span><b>{esc(str(meta.get("issuer") or "待確認"))}</b></div>'
-        f'<div><span>追蹤基準</span><b>{esc(str(meta.get("benchmark") or "待確認"))}</b></div>'
-        f'</div>'
-    ]
-    if meta.get("distribution_frequency"):
-        lines.append(f'<div class="etf-inline-note">配息頻率：{esc(str(meta["distribution_frequency"]))}</div>')
-    if meta.get("policy_note"):
-        lines.append(f'<div class="etf-inline-note">配息備註：{esc(str(meta["policy_note"]))}</div>')
-    if meta.get("classification_basis"):
-        lines.append(f'<div class="etf-inline-note">歸類依據：{esc(str(meta["classification_basis"]))}</div>')
-
-    distribution_records = meta.get("distribution_records") or []
-    if distribution_records:
-        latest = distribution_records[0]
-        latest_amount = latest.get("amount")
-        latest_date = latest.get("ex_date") or "未標日期"
-        latest_text = (f"最近一次除息日 {latest_date}・每單位 {float(latest_amount):.4f} 元"
-                       if latest_amount is not None else f"最近一次除息日 {latest_date}・金額待確認")
-        lines.append(f'<div class="etf-inline-note">官方配息：{esc(latest_text)}・已核實 {len(distribution_records)} 筆</div>')
-        recent_text = _format_recent_distribution_records(
-            _etf_recent_distribution_records(meta, limit=4), multiline=False)
-        lines.append(f'<div class="etf-inline-note">{esc(recent_text)}</div>')
-    elif meta.get("distribution_policy") == "non_distributing":
-        lines.append('<div class="etf-inline-note">官方商品資料標示為不分配／累積型；現金配息不適用。</div>')
-    else:
-        lines.append('<div class="etf-inline-note">官方已發生配息金額：待確認；空白不視為 0 元。</div>')
-
-    if quote:
-        close = quote.get("close")
-        pct = quote.get("pct")
-        if close is not None:
-            close_text = f"{float(close):,.2f}"
-            change_text = f"（{float(pct):+.2f}%）" if pct is not None else "（漲跌資料不足）"
-            lines.append(f'<div class="etf-inline-quote">最新價格：<b>{close_text}</b> {esc(change_text)}</div>')
-        if quote.get("volume") is not None:
-            lines.append(f'<div class="etf-inline-note">成交量：{int(float(quote["volume"]) / 1000):,} 張</div>')
-        closes = [float(value) for value in (quote.get("closes") or []) if value not in (None, 0)]
-        close_dates = quote.get("close_dates") or []
-        if distribution_records and close is not None:
-            end_date = _parse_history_date(close_dates[-1]) if close_dates else taiwan_today()
-            trailing = _etf_trailing_distribution_metrics(meta, end_date, close)
-            if trailing.get("status") == "verified":
-                lines.append(f'<div class="etf-inline-note">近12個月官方現金配息：{float(trailing["amount"]):.2f} 元・參考殖利率 {float(trailing["yield_pct"]):.2f}%（以期末價格估算；非含息總報酬）</div>')
-            elif trailing.get("status") == "partial":
-                observed = trailing.get("observed_yield_pct")
-                observed_text = (f'・觀察期率 {float(observed):.2f}%'
-                                 if observed is not None else '')
-                lines.append(
-                    f'<div class="etf-inline-note">已發生現金配息：{float(trailing["amount"]):.2f} 元・'
-                    f'官方紀錄覆蓋 {int(trailing.get("coverage_days") or 0)} 日{esc(observed_text)}；'
-                    f'未滿 12 個月，暫不年化、不列入年化配息排名</div>')
-        if distribution_records:
-            stability = _etf_distribution_stability_metrics(meta, end_date, close)
-            if stability.get("stability_status") == "verified_four_records":
-                lines.append(
-                    f'<div class="etf-inline-note">評分用穩定殖利率：{float(stability["score_yield_pct"]):.2f}%・'
-                    f'近4次中位數／平均值調整；原始年化值僅作參考</div>')
-            else:
-                lines.append('<div class="etf-inline-note">評分用穩定殖利率：待近4次官方配息資料完整</div>')
-        if ranking_row:
-            performance = _etf_performance_comparison(ranking_row)
-            period_label = ranking_row.get("period_label") or "排名觀測期"
-            lines.append(
-                f'<div class="etf-inline-performance">'
-                f'<div class="etf-inline-performance-head"><b>報酬對照｜{esc(str(period_label))}</b>'
-                f'<span>價格報酬不含配息</span></div>'
-                f'<div class="etf-inline-performance-grid">'
-                f'<div><span>ETF 價格報酬</span><b class="{performance["direction"]}">{esc(performance["return_text"])}</b></div>'
-                f'<div><span>同期大盤</span><b>{esc(performance["market_text"])}</b></div>'
-                f'<div><span>超額報酬</span><b class="{performance["direction"]}">{esc(performance["excess_text"])}</b></div>'
-                f'</div><strong class="etf-inline-verdict {performance["direction"]}">{esc(performance["verdict_text"])}</strong></div>')
-        if len(closes) >= 2 and closes[0] > 0:
-            return_pct = (closes[-1] / closes[0] - 1) * 100
-            period = f"{close_dates[0]} 至 {close_dates[-1]}" if close_dates else "可取得價格期間"
-            lines.append(f'<div class="etf-inline-note">可取得期間價格變化：{return_pct:+.2f}%・觀測期間：{esc(str(period))}</div>')
-        drawdown = _etf_price_drawdown_summary(closes, close_dates)
-        if drawdown:
-            dd = float(drawdown.get("max_drawdown") or 0)
-            recovery_date = drawdown.get("recovery_date")
-            if recovery_date:
-                recovery = f"已於 {recovery_date} 回到前高"
-            elif dd:
-                recovery = "截至目前尚未回到前高"
-            else:
-                recovery = "觀測期間尚無明顯回撤"
-            lines.append(f'<div class="etf-inline-note">可取得價格期間最大回撤：{dd:+.1f}%・{esc(recovery)}</div>')
-    else:
-        lines.append('<div class="etf-inline-note">目前只先顯示官方商品資料；完整行情尚在載入或暫時無法取得。</div>')
-
-    return (
-        f'<details class="etf-inline-detail">'
-        f'<summary>查看 {esc(code)} {esc(name)} 詳情</summary>'
-        f'<div class="etf-inline-detail-body">{"".join(lines)}</div>'
-        f'</details>'
-    )
 
 
 def _etf_route_guard(func):
@@ -45612,303 +45265,46 @@ def web_active_etf(uid):
 @web_login_required
 @_etf_route_guard
 def web_etf(uid):
-    """ETF 專區第一版：四類入口與已核實商品清單，不混入個股選股排名。"""
+    """ETF 專區：分類、期間、排序各選一個，商品一檔一列。"""
     if not wants_fragment():
         return render_loading_shell(
             "ETF 專區", "screener",
-            ["正在讀取 ETF 商品資料…", "正在取得最新價格…", "正在整理配息政策與資料成熟度…"],
-            note="ETF 依商品策略分組；資料尚未核實的產品不會被硬分類。",
-            staged=False)
+            ["正在讀取 ETF 清單…", "正在取得最新價格…"], staged=False)
 
-    categories = [("active", "主動式 ETF", "主動式"),
-                  ("dividend", "高股息 ETF", "高股息"),
-                  ("market", "市值型 ETF", "市值型"),
-                  ("theme", "主題型 ETF", "主題型"),
-                  ("other", "其他／待分類", "其他")]
+    categories = {"market": ("市值型", "市值型"), "dividend": ("高股息", "高股息"),
+                  "active": ("主動式", "主動式"), "theme": ("主題型", "主題型"),
+                  "other": ("其他", "其他")}
     selected = request.args.get("category", "market")
-    valid_keys = {item[0] for item in categories}
-    selected = selected if selected in valid_keys else "market"
-    selected_label, selected_category = next(
-        (label, category) for key, label, category in categories if key == selected)
-    tabs = "".join(
-        f'<a class="{"on" if key == selected else ""}" href="/web/etf?category={key}">{html.escape(label)}</a>'
-        for key, label, _category in categories)
+    selected = selected if selected in categories else "market"
+    period = "long" if request.args.get("period") == "long" else "short"
+    sort_key = request.args.get("sort", "score").strip().lower()
+    descending = request.args.get("order", "desc").strip().lower() != "asc"
+    if sort_key not in {item[0] for item in etf_zone.SORTS}:
+        sort_key = "score"
 
-    catalog = get_etf_catalog_products()
     products = sorted(
-        [(code, meta) for code, meta in catalog.items()
-         if meta.get("category") == selected_category],
-        key=lambda pair: (str(pair[1].get("listing_date") or ""), pair[0]),
-        reverse=True)
-    ranking_keys = {"active", "dividend", "market", "theme"}
-    ranking_payload = None
-    ranking_fresh = False
-    ranking_source = ""
-    if selected in ranking_keys:
-        ranking_payload, ranking_fresh, ranking_source = _load_etf_product_ranking_snapshot()
-        if ranking_payload is None or not ranking_fresh:
+        [(code, meta) for code, meta in get_etf_catalog_products().items()
+         if meta.get("category") == categories[selected][1]],
+        key=lambda pair: (str(pair[1].get("listing_date") or ""), pair[0]), reverse=True)
+    payload, note = None, ""
+    if selected != "other":
+        payload, fresh, _source = _load_etf_product_ranking_snapshot()
+        if payload is None or not fresh:
             _start_etf_product_ranking_refresh()
-        sort_key = request.args.get("sort", "score").strip().lower()
-        sort_order = request.args.get("order", "desc").strip().lower()
-        if sort_key not in {"score", "return", "excess", "yield"}:
-            sort_key = "score"
-        if sort_order not in {"asc", "desc"}:
-            sort_order = "desc"
-        ranking_html = render_etf_product_ranking_html(
-            ranking_payload, selected, selected_label.replace(" ETF", ""),
-            sort_key=sort_key, sort_order=sort_order)
-        if ranking_payload and not ranking_fresh:
-            ranking_html = (f'<div class="etf-ranking-status">目前先顯示{html.escape(ranking_source)}的最近排名；'
-                            '最新行情正在背景更新。</div>' + ranking_html)
-        elif ranking_payload is None:
-            ranking_html = ('<div class="etf-ranking-status">排名資料正在背景建立；'
-                            '本頁先列出官方商品，稍後重新整理即可看到具體名次。</div>' + ranking_html)
-    else:
-        ranking_html = '''<section class="etf-ranking-card etf-ranking-empty">
-  <h2>其他／待分類</h2><p>第一版不把債券、槓桿／反向、期貨與多資產商品混入四類股票型 ETF 排名。</p></section>'''
+            note = ("排名還在整理，先列出商品，晚點再打開就有名次。" if payload is None
+                    else "這是上一次的排名，最新的正在更新。")
 
-    # 排名 payload 與商品卡共用同一份類別資料；短期列在前，
-    # 沒有短期排名時才用長期資料做卡片摘要，不跨類別混用。
-    ranking_lookup = {}
-    if isinstance(ranking_payload, dict):
-        for period_key in ("short", "long"):
-            period_rows = ((ranking_payload.get("categories") or {}).get(period_key) or {}).get(selected) or []
-            period_label = ((ranking_payload.get("periods") or {}).get(period_key) or {}).get("label") or period_key
-            for ranking_row in period_rows:
-                code = str(ranking_row.get("code") or "").upper()
-                if code and code not in ranking_lookup:
-                    ranking_item = dict(ranking_row)
-                    ranking_item["period_label"] = period_label
-                    ranking_lookup[code] = ranking_item
-
-    # CMoney 風格的上方摘要：每個數字都來自本類商品與官方／排名快照，
-    # 只有存在真實數值才顯示，不以 0 代替未知。
-    def overview_value(label, value, sub=""):
-        return (f'<div class="etf-overview-item"><span>{html.escape(label)}</span>'
-                f'<b>{html.escape(str(value))}</b>'
-                f'{f"<small>{html.escape(str(sub))}</small>" if sub else ""}</div>')
-
-    size_rows = [(code, meta) for code, meta in products
-                 if (meta.get("official_metrics") or {}).get("asset_size_billion") is not None]
-    size_leader = max(size_rows,
-                      key=lambda pair: float((pair[1].get("official_metrics") or {}).get("asset_size_billion")),
-                      default=None)
-    short_rows = (((ranking_payload or {}).get("categories") or {}).get("short") or {}).get(selected) or []
-    performance_leader = next((row for row in short_rows if row.get("return_rank") == 1), None)
-    dividend_leader = next((row for row in short_rows if row.get("distribution_rank") == 1), None)
-    overview = [overview_value("本類商品", f"{len(products)} 檔", selected_label)]
-    if size_leader:
-        size_code, size_meta = size_leader
-        size_value = (size_meta.get("official_metrics") or {}).get("asset_size_billion")
-        overview.append(overview_value("最大資產規模", f"{float(size_value):,.0f} 億",
-                                       f"{size_meta.get('name') or size_code}（{size_code}）"))
-    else:
-        overview.append(overview_value("最大資產規模", "待確認", "TWSE 官方欄位尚未取得"))
-    if performance_leader:
-        perf_value = performance_leader.get("return_pct")
-        perf_text = f"{performance_leader.get('name') or performance_leader.get('code')}"
-        overview.append(overview_value("績效排名 #1",
-                                       f"{float(perf_value):+.2f}%" if perf_value is not None else "待確認",
-                                       f"{perf_text}（價格報酬）"))
-    else:
-        overview.append(overview_value("績效排名 #1", "待確認", "完整期間資料尚在整理"))
-    if dividend_leader:
-        div_value = dividend_leader.get("distribution_annualized_yield_pct")
-        div_text = f"{dividend_leader.get('name') or dividend_leader.get('code')}"
-        overview.append(overview_value("年化配息排名 #1",
-                                       f"{float(div_value):.2f}%" if div_value is not None else "待確認",
-                                       f"{div_text}（官方紀錄滿約 12 個月）"))
-    else:
-        overview.append(overview_value("年化配息排名 #1", "待確認", "未滿約 12 個月者不列名次"))
-    overview_html = (f'<div class="etf-overview-grid">{"".join(overview)}</div>'
-                     '<div class="etf-overview-note">上方摘要只在目前選定類別內比較；每檔卡片另列資產規模、價格報酬、同期大盤、配息與風險。官方商品欄位採擷取日標示，缺值維持待確認。</div>')
-
-    # 商品池完整列出；即時價格只抓前 20 檔，並行批次取得，避免 20 檔
-    # 逐檔等待 Yahoo timeout 累積成數分鐘。價格缺失只影響該卡，不影響整頁。
-    price_codes = {code for code, _meta in products[:20]}
-    price_codes.update(code for code in ("0050", "00981A", "009816")
-                       if any(product_code == code for product_code, _meta in products))
-    try:
-        price_quotes = get_realtime_stocks_bulk(
-            sorted(price_codes), workers=16, rng="1y", market_suffix=".TW") if price_codes else {}
-    except Exception as exc:
-        print(f"⚠️ ETF 商品批次行情失敗: {exc}")
-        price_quotes = {}
-    cards = []
-    for code, meta in products:
-        quote = price_quotes.get(code) if code in price_codes else None
-        policy = _etf_distribution_label(meta.get("distribution_policy"))
-        maturity = _etf_maturity_label(meta.get("listing_date")).replace("資料成熟度：", "")
-        if quote:
-            close = quote.get("close")
-            pct = quote.get("pct")
-            close_txt = f"{close:,.2f}" if close is not None else "—"
-            pct_txt = f"{pct:+.2f}%" if pct is not None else "漲跌資料不足"
-            price_html = f'<div class="etf-price">{close_txt} <span>{pct_txt}</span></div>'
-        else:
-            price_html = '<div class="etf-price etf-price-muted">商品資料已列出；完整行情暫缺</div>'
-        ranking_row = dict(ranking_lookup.get(code) or {})
-        inline_detail = render_etf_inline_detail(code, meta, quote, ranking_row)
-        official_metrics = meta.get("official_metrics") or {}
-        asset_size = official_metrics.get("asset_size_billion")
-        asset_text = f"{float(asset_size):,.0f} 億" if asset_size is not None else "待確認"
-        performance_value = ranking_row.get("return_pct")
-        performance_text = (f"{float(performance_value):+.2f}%" if performance_value is not None else "待確認")
-        distribution_value = ranking_row.get("distribution_annualized_yield_pct")
-        distribution_observed = ranking_row.get("distribution_observed_yield_pct")
-        distribution_status = ranking_row.get("distribution_status")
-        if distribution_value is not None:
-            distribution_text = f"{float(distribution_value):.2f}%"
-        elif distribution_status == "partial" and distribution_observed is not None:
-            distribution_text = f"觀察 {float(distribution_observed):.2f}%"
-        elif distribution_status == "non_distributing":
-            distribution_text = "不適用"
-        else:
-            distribution_text = "待確認"
-        holders_value = official_metrics.get("holders")
-        holders_text = f"{int(float(holders_value)):,}" if holders_value is not None else "待確認"
-        cards.append(f'''<div class="etf-row">
-  <div><b>{html.escape(str(meta.get("name") or code))}</b><span class="etf-code">{html.escape(code)}</span></div>
-  <div class="etf-key-metrics"><span><em>資產規模</em><b>{html.escape(asset_text)}</b></span><span><em>績效</em><b>{html.escape(performance_text)}</b></span><span><em>{'年化殖利率' if distribution_value is not None else '殖利率'}</em><b>{html.escape(distribution_text)}</b></span><span><em>受益人次</em><b>{html.escape(holders_text)}</b></span></div>
-  {price_html}
-  <div class="etf-meta">上市日：{html.escape(str(meta.get("listing_date") or "待確認"))}・發行人：{html.escape(str(meta.get("issuer") or "待確認"))}</div>
-  <div class="etf-meta">{html.escape(policy)}・{html.escape(maturity)}・{html.escape(str(meta.get("asset_class") or "待確認"))}</div>
-  <div class="etf-meta">基準：{html.escape(str(meta.get("benchmark") or "待確認"))}</div>
-  <div class="etf-meta">歸類依據：{html.escape(str(meta.get("classification_basis") or "待確認"))}</div>
-  {inline_detail}
-</div>''')
-    if not cards:
-        cards.append('<div class="etf-empty">官方清單目前沒有屬於此分類的上市商品。</div>')
-
-    body = f'''<style>
-.etf-hero{{padding:4px 0 14px}}
-.etf-hero h1{{margin:0 0 6px;font-size:26px}}
-.etf-note{{color:var(--ink-soft);font-size:13px;line-height:1.7}}
-.etf-tabs{{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px}}
-.etf-tabs a{{white-space:nowrap;padding:9px 12px;border:1px solid #dedbd2;border-radius:999px;color:var(--ink-soft);text-decoration:none;background:#fff}}
-.etf-tabs a.on{{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:700}}
-.etf-card,.etf-detail{{background:#fff;border:1px solid #E5E5EA;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 3px 14px rgba(35,39,35,.05)}}
-.etf-card h2,.etf-detail h2{{margin:0 0 10px;font-size:20px}}
-.etf-row{{padding:14px 0;border-top:1px solid #eee;line-height:1.65}}
-.etf-row:first-child{{border-top:0}}
-.etf-row b{{font-size:17px;color:var(--ink)}}
-.etf-code{{margin-left:8px;color:var(--ink-faint);font-size:13px}}
-.etf-row small{{display:block;color:var(--ink-soft);font-size:12px}}
-.etf-price{{margin-top:5px;font-size:20px;font-weight:700;color:var(--ink)}}
-.etf-price span{{margin-left:5px;color:var(--red);font-size:15px}}
-.etf-meta{{color:var(--ink-soft);font-size:12.5px;margin-top:4px}}
-.etf-links{{margin-top:7px;font-size:13px}}
-.etf-links a{{color:var(--brass);font-weight:700}}
-.etf-empty{{color:var(--ink-soft);line-height:1.7;padding:8px 0}}
-.etf-overview-grid{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0 8px}}
-.etf-overview-item{{min-width:0;background:#fff;border:1px solid #E5E5EA;border-radius:12px;padding:11px 10px;box-shadow:0 3px 14px rgba(35,39,35,.04)}}
-.etf-overview-item span{{display:block;color:var(--ink-soft);font-size:11.5px;line-height:1.45}}
-.etf-overview-item b{{display:block;margin-top:4px;color:var(--ink);font-size:18px;line-height:1.25;overflow-wrap:anywhere}}
-.etf-overview-item small{{display:block;margin-top:4px;color:var(--ink-faint);font-size:10.5px;line-height:1.45;overflow-wrap:anywhere}}
-.etf-overview-note{{color:var(--ink-faint);font-size:11.5px;line-height:1.55;margin:0 2px 10px}}
-.etf-key-metrics{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:10px 0 4px;padding:9px 0;border-top:1px solid #eee;border-bottom:1px solid #eee}}
-.etf-key-metrics span{{min-width:0;display:flex;flex-direction:column;gap:2px}}
-.etf-key-metrics em{{font-style:normal;color:var(--ink-soft);font-size:11px;line-height:1.35}}
-.etf-key-metrics b{{font-size:14px;line-height:1.35;overflow-wrap:anywhere}}
-.etf-ranking-card{{background:#fff;border:1px solid #E5E5EA;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 3px 14px rgba(35,39,35,.05);max-width:100%;overflow:hidden;box-sizing:border-box}}
-.etf-ranking-head{{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap;min-width:0}}
-.etf-ranking-head h2{{margin:0;font-size:20px;line-height:1.35}}
-.etf-ranking-head span{{font-size:11px;color:var(--ink-faint);white-space:normal;overflow-wrap:anywhere}}
-.etf-ranking-note,.etf-ranking-status{{color:var(--ink-soft);font-size:12.5px;line-height:1.65}}
-.etf-ranking-rank-guide{{margin:8px 0 10px;padding:8px 10px;background:#FFFFFF;border:1px solid #EFEFF4;border-radius:8px;color:var(--ink-soft);font-size:11.5px;line-height:1.55}}
-.etf-ranking-rank-guide b{{color:var(--brass)}}
-.etf-ranking-status{{padding:10px 12px;background:#F9F9FB;border-left:3px solid var(--brass);border-radius:8px;margin:12px 0}}
-.etf-ranking-period{{margin-top:14px}}
-.etf-ranking-period-head{{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:5px}}
-.etf-ranking-period-head h3{{margin:0;font-size:16px;color:var(--ink)}}
-.etf-ranking-period-head span{{color:var(--ink-faint);font-size:10.5px;line-height:1.4;overflow-wrap:anywhere}}
-.etf-ranking-sortbar{{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0 12px;padding:9px 10px;background:#fbfaf6;border:1px solid #EFEFF4;border-radius:10px}}
-.etf-ranking-sort-title{{color:var(--ink-soft);font-size:11.5px;font-weight:700;margin-right:2px}}
-.etf-sort-link{{display:inline-flex;align-items:center;gap:4px;padding:5px 7px;border:1px solid #e4dfd2;border-radius:999px;background:#fff;color:var(--ink-soft);font-size:11px;line-height:1.25;text-decoration:none;white-space:normal}}
-.etf-sort-link b{{color:var(--brass);font-size:13px;line-height:1}}
-.etf-sort-link.active{{background:#f5efe3;border-color:#d9c39b;color:var(--ink);font-weight:700}}
-.etf-ranking-sortbar small{{flex-basis:100%;color:var(--ink-faint);font-size:10.5px;line-height:1.4}}
-.etf-ranking-period h3{{margin:0 0 5px;font-size:16px;color:var(--ink)}}
-.etf-ranking-row{{display:grid;grid-template-columns:30px minmax(0,1fr);gap:0 9px;padding:13px 0;border-top:1px solid #eee;align-items:start}}
-.etf-ranking-rank{{font-size:16px;font-weight:800;color:var(--brass);padding-top:3px}}
-.etf-ranking-main{{min-width:0;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}}
-.etf-ranking-name{{min-width:0;display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}}
-.etf-ranking-name b{{font-size:19px;line-height:1.35;color:var(--ink);font-weight:800;word-break:keep-all;overflow-wrap:break-word}}
-.etf-ranking-name span{{color:var(--ink-soft);font-size:13px;font-weight:700;white-space:nowrap}}
-.etf-ranking-score{{flex:none;font-size:20px;line-height:1.3;font-weight:800;text-align:right;white-space:nowrap}}
-.etf-ranking-score.up{{color:var(--red)}}
-.etf-ranking-score.down{{color:var(--green)}}
-.etf-ranking-ranks{{grid-column:2;display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;min-width:0}}
-.etf-ranking-ranks span{{display:inline-block;padding:3px 7px;border:1px solid #e6dfd1;border-radius:999px;background:#fcfaf4;color:var(--brass);font-size:11px;line-height:1.35;white-space:normal}}
-.etf-ranking-numbers{{grid-column:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px;margin-top:6px;min-width:0}}
-.etf-ranking-numbers span{{display:block;color:var(--ink-soft);font-size:11.5px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}}
-.etf-performance-compare{{grid-column:2;margin-top:9px;padding:10px 11px;border:1px solid #e5ddcf;border-radius:10px;background:#fbfaf6;min-width:0}}
-.etf-performance-head{{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:7px}}
-.etf-performance-head b{{font-size:14px;line-height:1.4;color:var(--ink)}}
-.etf-performance-head span{{font-size:10.5px;line-height:1.4;color:var(--ink-faint)}}
-.etf-performance-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}}
-.etf-performance-item{{min-width:0;padding:6px 7px;border-left:3px solid #d9d2c4;background:#fff}}
-.etf-performance-item span{{display:block;font-size:10.5px;line-height:1.4;color:var(--ink-soft)}}
-.etf-performance-item strong{{display:block;margin-top:2px;font-size:16px;line-height:1.3;font-weight:800;overflow-wrap:anywhere}}
-.etf-performance-verdict{{margin-top:7px;font-size:12px;line-height:1.45;font-weight:700;overflow-wrap:anywhere}}
-.etf-excess-better{{color:var(--red)}}
-.etf-excess-worse{{color:var(--green)}}
-.etf-excess-same,.etf-excess-unknown{{color:var(--ink-soft)}}
-.etf-ranking-distribution{{grid-column:2;margin-top:8px;padding:8px 10px;border-left:3px solid #d4b16c;background:#FFFFFF;min-width:0}}
-.etf-ranking-distribution b{{display:block;margin-bottom:3px;color:var(--ink);font-size:13.5px;line-height:1.4}}
-.etf-ranking-distribution span{{display:block;color:var(--ink-soft);font-size:12px;line-height:1.6;overflow-wrap:anywhere}}
-.etf-ranking-support{{grid-column:2;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px;min-width:0}}
-.etf-ranking-support span{{min-width:0;display:flex;flex-direction:column;gap:2px}}
-.etf-ranking-support em{{font-style:normal;color:var(--ink-faint);font-size:10.5px;line-height:1.35}}
-.etf-ranking-support b{{color:var(--ink-soft);font-size:11.5px;line-height:1.45;overflow-wrap:anywhere}}
-.etf-ranking-comment{{grid-column:2;color:var(--ink-soft);font-size:12.5px;line-height:1.55;padding-top:7px;overflow-wrap:anywhere}}
-.etf-ranking-comment small{{display:block;color:var(--ink-faint);font-size:10.5px;line-height:1.45;margin-top:4px;overflow-wrap:anywhere}}
-.etf-ranking-provenance{{grid-column:2;display:flex;gap:8px;flex-wrap:wrap;color:var(--ink-faint);font-size:10.5px;line-height:1.45;margin-top:5px;overflow-wrap:anywhere}}
-.etf-ranking-provenance span{{min-width:0;overflow-wrap:anywhere}}
-.etf-ranking-more-note,.etf-ranking-empty-line{{color:var(--ink-soft);font-size:12px;line-height:1.6;padding:7px 0}}
-.etf-ranking-more{{margin:4px 0 0;border-top:1px solid #EFEFF4}}
-.etf-ranking-more summary{{cursor:pointer;padding:10px 2px 7px;color:var(--brass);font-size:12px;font-weight:700;line-height:1.45;list-style-position:inside}}
-.etf-ranking-more summary::marker{{color:var(--brass)}}
-.etf-ranking-more-body{{padding:0 8px;border-left:2px solid #EFEFF4;background:#FFFFFF}}
-.etf-ranking-more-body .etf-ranking-row:first-child{{border-top:0}}
-.etf-ranking-more-note{{font-size:10.5px;color:var(--ink-faint);padding-top:4px}}
-.etf-score-method{{margin:8px 0 12px;border:1px solid #EFEFF4;border-radius:9px;padding:7px 10px;color:var(--ink-soft);font-size:11.5px;line-height:1.55;background:#fcfbf8}}
-.etf-score-method summary{{cursor:pointer;color:var(--brass);font-weight:700}}
-@media (max-width:480px){{.etf-overview-grid{{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}}.etf-overview-item{{padding:9px 8px}}.etf-overview-item b{{font-size:16px}}.etf-key-metrics{{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}}.etf-ranking-sortbar{{align-items:flex-start;gap:5px;padding:8px}}.etf-sort-link{{font-size:10.5px;padding:5px 6px}}.etf-ranking-period-head span{{font-size:10px}}.etf-ranking-row{{grid-template-columns:27px minmax(0,1fr);gap:0 7px}}.etf-ranking-main{{gap:5px}}.etf-ranking-name b{{font-size:18px}}.etf-ranking-name span{{font-size:12px}}.etf-ranking-score{{font-size:19px}}.etf-ranking-ranks{{gap:4px;margin-top:5px}}.etf-ranking-ranks span{{font-size:10.5px;padding:3px 6px}}.etf-performance-compare{{padding:9px 9px}}.etf-performance-head b{{font-size:13.5px}}.etf-performance-grid{{grid-template-columns:1fr;gap:5px}}.etf-performance-item{{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:6px 7px}}.etf-performance-item span{{font-size:11px}}.etf-performance-item strong{{font-size:17px;text-align:right}}.etf-performance-verdict{{font-size:12.5px}}.etf-ranking-distribution{{padding:8px 9px}}.etf-ranking-distribution span{{font-size:12.5px}}.etf-ranking-support{{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px}}.etf-ranking-numbers{{grid-template-columns:1fr;gap:1px;margin-top:5px}}.etf-ranking-comment{{font-size:12px}}.etf-ranking-provenance{{display:block}}.etf-ranking-provenance span{{display:block;margin-top:2px}}.etf-ranking-more-body{{padding:0 5px}}.etf-inline-performance{{padding:9px}}.etf-inline-performance-head b{{font-size:13.5px}}.etf-inline-performance-grid{{grid-template-columns:1fr;gap:5px}}.etf-inline-performance-grid div{{flex-direction:row;justify-content:space-between;align-items:baseline;gap:8px}}.etf-inline-performance-grid b{{font-size:17px;text-align:right}}}}
-.etf-inline-detail{{margin-top:10px;border-top:1px solid #eee;padding-top:8px}}
-.etf-inline-detail summary{{cursor:pointer;color:var(--brass);font-size:13px;font-weight:700;padding:4px 0}}
-.etf-inline-detail-body{{margin-top:8px;padding:10px 11px;background:#FFFFFF;border:1px solid #EFEFF4;border-radius:10px}}
-.etf-inline-grid{{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}}
-.etf-inline-grid div{{display:flex;flex-direction:column;gap:2px}}
-.etf-inline-grid span,.etf-inline-note{{color:var(--ink-soft);font-size:12px;line-height:1.6}}
-.etf-inline-grid b{{font-size:13px;color:var(--ink);line-height:1.55}}
-.etf-inline-quote{{margin-top:8px;padding-top:8px;border-top:1px solid #E5E5EA;font-size:13px;color:var(--ink)}}
-.etf-inline-performance{{margin-top:10px;padding:10px;border:1px solid #e5ddcf;border-radius:9px;background:#FFFFFF}}
-.etf-inline-performance-head{{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}}
-.etf-inline-performance-head b{{font-size:14px;line-height:1.4;color:var(--ink)}}
-.etf-inline-performance-head span{{font-size:10.5px;color:var(--ink-faint)}}
-.etf-inline-performance-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}}
-.etf-inline-performance-grid div{{min-width:0;display:flex;flex-direction:column;gap:2px;padding:5px 6px;background:#fff;border-left:3px solid #d9d2c4}}
-.etf-inline-performance-grid span{{font-size:10.5px;color:var(--ink-soft);line-height:1.35}}
-.etf-inline-performance-grid b{{font-size:16px;line-height:1.3;font-weight:800;overflow-wrap:anywhere}}
-.etf-inline-verdict{{display:block;margin-top:6px;font-size:12px;line-height:1.45;font-weight:700;overflow-wrap:anywhere}}
-.etf-inline-performance .better,.etf-inline-verdict.better{{color:var(--red)}}
-.etf-inline-performance .worse,.etf-inline-verdict.worse{{color:var(--green)}}
-.etf-inline-performance .same,.etf-inline-performance .unknown,.etf-inline-verdict.same,.etf-inline-verdict.unknown{{color:var(--ink-soft)}}
-</style>
-<div class="tabs">
-  <a href="/web/screener?mode=blackhorse">黑馬</a>
-  <a href="/web/screener?mode=radar">雷達</a>
-  <a href="/web/chips">籌碼超人</a>
-  <a href="/web/screener?mode=review">成效</a>
-  <a href="/web/screener?mode=turning">轉折觀察</a>
-  <a href="/web/etf" class="on">ETF 專區</a>
-</div>
-<div class="etf-hero"><div class="eyebrow">台股 BOT</div><h1>ETF 專區</h1><p class="etf-note">官方 TWSE 上市清單目前載入 {len(catalog)} 檔；依名稱／標的關鍵字作第一版策略分組。ETF 不套用個股黑馬、雷達或籌碼超人邏輯，未知配息政策顯示為待確認。</p></div>
-<div class="etf-tabs">{tabs}</div>
-{overview_html}
-{ranking_html}
-<section class="etf-card"><h2>{html.escape(selected_label)}（{len(products)} 檔）</h2><div class="etf-note">完整列出官方已上市商品；每檔詳情都直接放在卡片下方，預設收合，點擊「查看 ETF 詳情」即可展開。分類是可解釋規則候選，不代表官方策略認證。</div>{"".join(cards)}</section>'''
+    # 只抓第一眼看得到的那幾檔；其他的用排名快照裡的收盤價。
+    codes = etf_zone.visible_codes(selected, products, payload, period, sort_key, descending)
+    quotes = {}
+    if codes:
+        try:
+            quotes = get_realtime_stocks_bulk(codes, workers=10, rng="1mo", market_suffix=".TW")
+        except Exception as exc:
+            print(f"⚠️ ETF 商品批次行情失敗: {exc}")
+    body = etf_zone.render([(key, value[0]) for key, value in categories.items()],
+                           selected, products, payload, period, sort_key, descending,
+                           quotes, note)
     return respond_page("ETF 專區", body, "screener")
 
 
@@ -53233,7 +52629,8 @@ def build_workbench_snapshot_payload(uid=None):
     if turning:
         rows.extend(_workbench_turning_rows(turning))
         sources["轉折"] = {"date": str(turning.get("data_date") or "未標日期"),
-                         "fresh": bool(turning_fresh), "source": turning_source}
+                         "fresh": bool(turning_fresh), "source": turning_source,
+                         "gap": _institutional_gap_note()}
 
     etf_payload, etf_fresh, etf_source = safe("ETF", _load_etf_product_ranking_snapshot, (None, False, "尚未建立資料"))
     if etf_payload:
@@ -53260,6 +52657,7 @@ def build_workbench_snapshot_payload(uid=None):
             "date": str(chips.get("data_date") or chips_payload.get("data_date") or "未標日期"),
             "computed_at": str(chips.get("computed_at") or ""),
             "source": chips.get("source") or "已保存籌碼資料",
+            "gap": _institutional_gap_note(),
             "available": True,
         }
     else:
@@ -54287,7 +53685,7 @@ def render_workbench_body(initial_tab=""):
     var rest=(ups.length>cap?ups.length-cap:0)+(downs.length>cap?downs.length-cap:0);
     var more=(!state.wbxMoreTurn&&rest>0)?'<button type="button" class="wbx-more" data-wbx="more" data-v="Turn">顯示其餘 '+rest+' 檔</button>':'';
     rowsEl.innerHTML='<section class="wbx-panel">'
-      +'<header class="wbx-hd"><h3>轉折觀察</h3><p>法人資料 <b>'+esc(instDate||'—')+'</b> · 收盤價 <b>'+esc(pTxt||'—')+'</b>'+(oldPrice?' <span class="wbx-warn">部分價格較舊</span>':'')+'<br>法人買賣方向和前 5 日平均不同，再對照價格與量能。</p></header>'
+      +'<header class="wbx-hd"><h3>轉折觀察</h3><p>法人資料 <b>'+esc(instDate||'—')+'</b> · 收盤價 <b>'+esc(pTxt||'—')+'</b>'+(oldPrice?' <span class="wbx-warn">部分價格較舊</span>':'')+'<br>法人買賣方向和前 5 日平均不同，再對照價格與量能。'+(meta.gap?'<br><span class="wbx-warn">'+esc(meta.gap)+'</span>':'')+'</p></header>'
       +'<div class="wbx-tabs">'+tabs+'</div>'
       +'<p class="wbx-help">'+stHelp[st]+'</p>'
       +body+more
@@ -54422,7 +53820,7 @@ def render_workbench_body(initial_tab=""):
     body=body?'<div class="wbx-list">'+body+'</div>':'<div class="wbx-empty"><b>這一類目前沒有標的</b><small>換上面的分類看看。</small></div>';
     var more=(!state.wbxMoreChip&&cur.length>10)?'<button type="button" class="wbx-more" data-wbx="more" data-v="Chip">顯示其餘 '+(cur.length-10)+' 檔</button>':'';
     rowsEl.innerHTML='<section class="wbx-panel">'
-      +'<header class="wbx-hd"><h3>籌碼</h3><p>法人資料 <b>'+esc(wbxMd(meta.date)||'—')+'</b> · 近 10 個交易日<br>誰在持續加碼、誰在撤退，依金額排行。</p></header>'
+      +'<header class="wbx-hd"><h3>籌碼</h3><p>法人資料 <b>'+esc(wbxMd(meta.date)||'—')+'</b> · 近 10 個交易日<br>誰在持續加碼、誰在撤退，依金額排行。'+(meta.gap?'<br><span class="wbx-warn">'+esc(meta.gap)+'</span>':'')+'</p></header>'
       +'<div class="wbx-selrow">'+tabs+'</div>'
       +'<p class="wbx-help">'+esc(help)+'</p>'
       +body+more
@@ -55872,12 +55270,12 @@ def _workbench_source_payload(uid, source):
         rows,meta=_workbench_holding_rows(uid);return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":meta}
     if source=="籌碼":
         result=build_chips_payload(allow_compute=False);rows=_workbench_chips_rows(result)
-        return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str(result.get("data_date") or "未標日期"),"note":result.get("source")}}
+        return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str(result.get("data_date") or "未標日期"),"note":result.get("source"),"gap":_institutional_gap_note()}}
     if source=="轉折":
         turning,fresh,src=_get_turning_web_snapshot()
         if not fresh:_start_turning_background_refresh()
         rows=_workbench_turning_rows(turning) if turning else []
-        return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str((turning or {}).get("data_date") or "未標日期"),"source":src,"fresh":fresh}}
+        return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str((turning or {}).get("data_date") or "未標日期"),"source":src,"fresh":fresh,"gap":_institutional_gap_note()}}
     if source=="ETF":
         payload,fresh,src=_load_etf_product_ranking_snapshot();rows=_workbench_etf_rows(payload) if payload else []
         return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str((payload or {}).get("market_data_date") or (payload or {}).get("data_date") or "未標日期"),"source":src,"fresh":fresh}}
