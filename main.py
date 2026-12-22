@@ -57307,14 +57307,40 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 @keyframes wbk-dot{0%,20%{opacity:.15}50%,100%{opacity:1}}
 @media (prefers-reduced-motion:reduce){#wb-detail .wbk-loading g,#wb-detail .wbk-loading b i{animation:none}}
 #wb-detail .wbk-hint{margin:0 0 4px;font-size:12.5px!important;color:var(--faint)!important}
-#wb-detail .wbk-reads button{appearance:none;display:grid;grid-template-columns:minmax(0,1fr) auto 44px;gap:2px 10px;width:100%;min-height:0!important;height:auto!important;margin:0!important;padding:10px 0!important;border:0!important;border-top:1px solid var(--tint)!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font:inherit;text-align:left;color:var(--ink)!important;cursor:pointer;touch-action:manipulation}
-#wb-detail .wbk-reads button:first-of-type{border-top:0!important}
-#wb-detail .wbk-reads button:last-of-type{padding-bottom:0!important}
-#wb-detail .wbk-reads b{font-size:14.5px!important;font-weight:700!important;color:var(--ink)!important}
-#wb-detail .wbk-reads button[data-on=true] b{color:var(--navy)!important}
-#wb-detail .wbk-reads span{font-size:14px!important;font-weight:400!important;color:var(--ink)!important}
-#wb-detail .wbk-reads em{font-style:normal;font-size:13px!important;font-weight:700!important;text-align:right;color:var(--faint)}
-#wb-detail .wbk-reads small{grid-column:1/-1;font-size:12.5px!important;font-weight:400!important;line-height:1.5;color:var(--soft)!important}
+#wb-detail .wbk-read{scroll-margin-top:12px;border-top:1px solid var(--tint)}
+#wb-detail .wbk-hint+.wbk-read{border-top:0}
+#wb-detail .wbk-reads .wbk-row{appearance:none;display:grid;grid-template-columns:minmax(0,1fr) auto 44px 10px;gap:2px 10px;align-items:center;width:100%;min-height:0!important;height:auto!important;margin:0!important;padding:10px 0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font:inherit;text-align:left;color:var(--ink)!important;cursor:pointer;touch-action:manipulation}
+#wb-detail .wbk-reads .wbk-row::after{content:"";grid-column:4;grid-row:1;width:7px;height:7px;margin-left:1px;border:solid var(--faint);border-width:0 1.8px 1.8px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s}
+#wb-detail .wbk-reads .wbk-row[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+#wb-detail .wbk-tip{padding:2px 0 16px}
+#wb-detail .wbk-tip[hidden]{display:none}
+#wb-detail .wbk-tip p{margin:0;font-size:14px!important;font-weight:400!important;line-height:1.65;color:var(--ink)!important}
+#wb-detail .wbk-play{appearance:none;display:block;width:100%;min-height:0!important;height:auto!important;margin:12px 0!important;padding:10px 8px 8px!important;border:0!important;border-radius:14px!important;background:var(--tint)!important;box-shadow:none!important;font:inherit;cursor:pointer;touch-action:manipulation}
+#wb-detail .wbk-play svg{display:block;width:100%;height:auto}
+#wb-detail .wbk-play i{display:block;margin-top:4px;font-style:normal;font-size:12px;font-weight:400;text-align:center;color:var(--faint)}
+#wb-detail .wbk-play .wbk-zero{stroke:var(--faint);opacity:.5}
+#wb-detail .wbk-play .wbk-dot{fill:var(--tint)}
+#wb-detail .wbk-haze{opacity:.1}
+#wb-detail .wbk-still{opacity:.45}
+#wb-detail .wbk-say{font-size:12px;font-weight:700;paint-order:stroke;stroke:var(--tint);stroke-width:3px;stroke-linejoin:round}
+#wb-detail .wbk-say.wbk-f-soft{font-weight:400}
+#wb-detail .wbk-draw{fill:none;stroke-width:2.2;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;animation:wbk-draw 1.8s linear forwards}
+#wb-detail .wbk-pop{opacity:0;animation:wbk-pop .3s ease-out forwards}
+@keyframes wbk-draw{to{stroke-dashoffset:0}}
+@keyframes wbk-pop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){#wb-detail .wbk-draw{animation:none;stroke-dashoffset:0}#wb-detail .wbk-pop{animation:none;opacity:1}}
+#wb-detail .wbk-tip dl{margin:0}
+#wb-detail .wbk-tip dl div{display:grid;grid-template-columns:78px minmax(0,1fr);gap:10px;padding:5px 0}
+#wb-detail .wbk-tip dt{font-size:13.5px;font-weight:700;line-height:1.55;color:var(--ink)}
+#wb-detail .wbk-tip dd{margin:0;font-weight:400!important;font-size:13.5px;line-height:1.55;color:var(--soft)}
+#wb-detail .wbk-go{appearance:none;display:block;width:100%;min-height:42px!important;height:42px!important;margin:10px 0 0!important;padding:0 12px!important;border:0!important;border-radius:12px!important;background:var(--tint)!important;box-shadow:none!important;font:inherit;font-size:14px!important;font-weight:700!important;color:var(--navy)!important;cursor:pointer;touch-action:manipulation}
+#wb-detail .wbk-cap{margin:12px 0 0;font-weight:400!important;font-size:13px!important;line-height:1.5;color:var(--soft)!important}
+#wb-detail .wbk-cap b{margin-right:6px;font-size:13px!important;font-weight:700!important;color:var(--ink)!important}
+#wb-detail .wbk-cap button{appearance:none;display:inline;min-height:0!important;height:auto!important;margin:0 0 0 8px!important;padding:6px 0!important;border:0!important;background:transparent!important;box-shadow:none!important;font:inherit;font-size:13px!important;font-weight:700!important;color:var(--navy)!important;text-decoration:underline;text-underline-offset:3px;cursor:pointer;touch-action:manipulation}
+#wb-detail .wbk-row b{font-size:14.5px!important;font-weight:700!important;color:var(--ink)!important}
+#wb-detail .wbk-row span{font-size:14px!important;font-weight:400!important;color:var(--ink)!important}
+#wb-detail .wbk-row em{font-style:normal;font-size:13px!important;font-weight:700!important;text-align:right;color:var(--faint)}
+#wb-detail .wbk-row small{grid-column:1/-1;font-size:12.5px!important;font-weight:400!important;line-height:1.5;color:var(--soft)!important}
 #wb-detail .wbk-reads .wbk-tone-up{color:var(--up)!important}#wb-detail .wbk-reads .wbk-tone-down{color:var(--down)!important}#wb-detail .wbk-reads .wbk-tone-warn{color:var(--st-warn,#B25E00)!important}
 #wb-detail .wbk-fail{display:flex;flex-direction:column;align-items:center;gap:12px;padding:48px 0;color:var(--soft)}
 #wb-detail .wbk-fail button{min-height:40px;padding:0 18px;border:0;border-radius:999px;background:var(--tint);color:var(--ink);font:inherit;font-size:14px;cursor:pointer}

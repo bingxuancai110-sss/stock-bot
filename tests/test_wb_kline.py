@@ -148,3 +148,13 @@ def test_script_version_is_the_same_everywhere():
     assert re.findall(r"/static/workbench-kline\.js\?v=(\d+)", source) == [version]
     assert re.findall(r"var WBK_V=(\d+);", source) == [version]
     assert "version: VERSION" in js
+
+
+def test_every_indicator_is_explained():
+    import re
+    js = (ROOT / "static/workbench-kline.js").read_text(encoding="utf-8")
+    guide = js[js.index("const GUIDE = {"):js.index("function sketch(")]
+    data = wb_kline.build_payload(_stock([100.0 + i % 9 for i in range(120)]), [], "radar")
+    for item in data["readings"]:
+        entry = re.search(r"\n    %s: \{short: '[^']+', what: '[^']+', how: \[" % item["chart"], guide)
+        assert entry, item["chart"]
