@@ -106,14 +106,19 @@
     var bar = app.querySelector(".p3-sort"), select = app.querySelector("[data-p2-sort]");
     if (!bar || !select || bar.dataset.p3Bound === "1") return;
     bar.dataset.p3Bound = "1";
-    /* 表頭點一下照那欄排，再點一下回到預設的市值；以前存的「報酬率」算在損益欄 */
+    /* 表頭點一下照那欄排，再點一下反過來，第三下回到預設的市值；以前存的「報酬率」算在損益欄 */
     function sync() {
       var v = select.value === "pct" ? "pl" : select.value;
-      bar.querySelectorAll("[data-p3-sort]").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.p3Sort === v ? "true" : "false"); });
+      bar.querySelectorAll("[data-p3-sort]").forEach(function (b) { 
+        b.setAttribute("aria-pressed", b.dataset.p3Sort === v ? "true" : "false");
+        b.dataset.dir = b.dataset.p3Sort === v ? select.dataset.dir || "" : "";
+      });
     }
     bar.querySelectorAll("[data-p3-sort]").forEach(function (b) {
       b.addEventListener("click", function () {
-        select.value = b.getAttribute("aria-pressed") === "true" ? "value" : b.dataset.p3Sort;
+        var on = b.getAttribute("aria-pressed") === "true", flipped = select.dataset.dir === "flip";
+        select.value = on && flipped ? "value" : b.dataset.p3Sort;
+        select.dataset.dir = on && !flipped ? "flip" : "";
         select.dispatchEvent(new Event("change", {bubbles: true}));
         sync();
       });
