@@ -359,3 +359,10 @@ def test_closing_below_the_20_day_low_sells():
     assert len(book["holdings"][code]["path"]) == 22 and not book["sell"]
     swing_list.step(book, "20261204", snap(**{"_" + code: -0.01}))
     assert book["sell"][code] == "收盤跌破前 20 天最低收盤，停損"
+
+
+def test_limit_up_and_down_are_marked():
+    row = lambda close, today: swing_list._row({"name": "甲", "close": close, "today": today}, "3105", "")
+    assert 'data-lim="down"' in row(518, -0.09913) and "跌停 " in row(518, -0.09913)
+    assert 'data-lim="up"' in row(81.6, 0.09973) and "漲停 " in row(81.6, 0.09973)
+    assert 'data-lim=""' in row(396, 0.056)

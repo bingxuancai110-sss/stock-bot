@@ -20,6 +20,7 @@ from bisect import bisect_left, bisect_right
 from datetime import date, datetime, timedelta
 
 import hot_rank
+import price_limits
 import push_layout
 
 WINDOW = 61                 # 60 個日報酬需要 61 天
@@ -651,8 +652,10 @@ def _row(stock, code, sub, lead="", gain=None, body="", marks=None):
     """名單的一列：左邊股票、右邊股價。有 body 的可以點開，法人和 K 線點開才讀。"""
     close, today = stock["close"], stock.get("today")
     text = f"{close:,.2f}" if close < 100 else f"{close:,.1f}".removesuffix(".0")
+    limit = price_limits.state(close, None if today is None else today * 100, code)
+    change = "收盤" if today is None else {"up": "漲停 ", "down": "跌停 "}.get(limit, "") + _pct(today)
     cells = (f'{lead}<div class="sw-who"><b>{html.escape(stock["name"])}</b><small>{html.escape(code)}・{sub}</small></div>'
-             f'<div class="sw-px"><data value="{close}">{text}</data><small>{"收盤" if today is None else _pct(today)}</small></div>'
+             f'<div class="sw-px" data-lim="{limit}"><data value="{close}">{text}</data><small>{change}</small></div>'
              + ("" if gain is None else f'<div class="sw-px"><b>{_pct(gain)}</b><small>這筆賺賠</small></div>'))
     if not body:
         return f'<div class="sw-row">{cells}</div>'
