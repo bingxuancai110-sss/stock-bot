@@ -44400,6 +44400,8 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
         print(f"ETF 操作日報通知更新失敗：{type(exc).__name__}", flush=True)
     if _background_work_memory_safe(reserve_mb=120):
         run_in_background("ETF 研究快照", lambda: _refresh_etf_intelligence(data, target_day, now))
+    if _background_work_memory_safe(reserve_mb=120):
+        run_in_background(ETF_FLOWS_VIEW_JOB, _warm_etf_flows_view)
     return (f"主動 ETF {target_day}：當期 {current}/{len(products)}，"
             f"可比對上一交易日 {comparable} 檔，"
             f"已取得 {status['with_holdings']}，待更新 {len(missing) + len(lagging)}，"
@@ -44694,6 +44696,120 @@ def cron_active_etf_holdings():
     accepted = "已排入" in message or "本次略過" in message
     return jsonify(ok=accepted, state="accepted" if accepted else "unavailable",
                    target_day=target, message=message), 202 if accepted else 503
+
+
+ETF_FLOWS_VIEW_PREFIX = "active_etf_flows_view:"
+ETF_FLOWS_VIEW_JOB = "今日訊號快照"
+_ETF_FLOWS_FILTERS = ("period", "start", "end", "sort", "all", "fund", "issuer")
+_ETF_FLOWS_LOCK = threading.Lock()
+
+
+def _etf_flows_version():
+    """版面程式改了就不沿用舊版算好的內容。"""
+    digest = hashlib.sha1()
+    for name in ("active_etf_signals.py", "active_etf_intelligence_ui.py", "shadow_fund_ui.py"):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), "rb") as handle:
+            digest.update(handle.read())
+    return digest.hexdigest()[:12]
+
+
+def _etf_flows_stamp(holdings_day):
+    """只看來源資料的更新時間（不讀內容）；排程沒有寫入新資料，這個值就不會變。"""
+    from active_etf_intelligence import PREFIX
+    from industry_map import ARCHIVE_PREFIX
+    from shadow_fund_store import enabled
+
+    keys = [ACTIVE_ETF_SYNC_STATUS, PREFIX + "index",
+            f"{ARCHIVE_PREFIX}twse:{holdings_day}", f"{ARCHIVE_PREFIX}tpex:{holdings_day}"]
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT snapshot_key, computed_at FROM shared_data_snapshots WHERE snapshot_key = ANY(%s)",
+                        (keys,))
+            saved = {key: str(stamp) for key, stamp in cur.fetchall()}
+    finally:
+        release_db_connection(conn)
+    leader = ""
+    if enabled("active_etf_leader_v1"):
+        leader = str(_shadow_read(_etf_flows_leader_day) or "on")
+    return "|".join([_etf_flows_version(), holdings_day, leader] + [saved.get(key, "") for key in keys])
+
+
+def _etf_flows_leader_day(cursor):
+    cursor.execute("SELECT max(day) FROM shadow_signal_day")
+    return cursor.fetchone()[0]
+
+
+def _etf_flows_body(data, holdings_day, args, read_snapshot=None):
+    """今日訊號：來源資料沒變就直接用上次算好的內容，有新資料才重算並存起來。"""
+    filters = {key: args.get(key) for key in _ETF_FLOWS_FILTERS if args.get(key)}
+    # 個股搜尋的字串千變萬化，不存。
+    if str(args.get("q") or "").strip():
+        return _build_etf_flows_body(data, holdings_day, args, read_snapshot)
+    key = ETF_FLOWS_VIEW_PREFIX + hashlib.sha1(
+        json.dumps(filters, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+    # 同一頁同時被要兩次（預載＋點開）時只算一次。
+    with _ETF_FLOWS_LOCK:
+        try:
+            stamp = _etf_flows_stamp(holdings_day)
+        except Exception as exc:
+            print(f"⚠️ 今日訊號版本讀取失敗：{type(exc).__name__}", flush=True)
+            return _build_etf_flows_body(data, holdings_day, filters, read_snapshot)
+        saved = (_load_shared_data_snapshot(key, max_age_seconds=14 * 86400) or {}).get("payload") or {}
+        if saved.get("stamp") == stamp and saved.get("body"):
+            return saved["body"]
+        body = _build_etf_flows_body(data, holdings_day, filters, read_snapshot)
+        # 持股還沒讀到時不存，免得把空白頁留到下次排程。
+        if data.get("products"):
+            _save_shared_data_snapshot(key, {"stamp": stamp, "body": body}, data_date=holdings_day)
+        return body
+
+
+def _warm_etf_flows_view():
+    """排程抓到新持股後先算好預設畫面，使用者打開時直接讀。"""
+    from active_etf_tracker import dashboard
+
+    now = taiwan_now()
+    data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
+                     target_day=_industry_expected_close(now))
+    _etf_flows_body(data, _active_etf_target_day(now), {})
+    return "今日訊號已算好"
+
+
+def _build_etf_flows_body(data, holdings_day, filters, read_snapshot=None):
+    from active_etf_signals import TREND_SPANS, render_signals, signal_calendar, signal_dates, signal_preset_start
+    from active_etf_intelligence import ARCHIVE_AGE, PREFIX
+    from active_etf_intelligence_ui import signal_research
+    from industry_map_store import IndustryStore
+    from shadow_fund_store import enabled, read_leaders
+    from shadow_fund_ui import render_leader
+
+    read_snapshot = read_snapshot or _load_shared_data_snapshot
+    products = {symbol: item for symbol, item in (data.get("products") or {}).items()
+                if item.get("kind") == "台股"}
+    preset_start = signal_preset_start(holdings_day, filters.get("period"))
+    try:
+        days, count, available = signal_dates(holdings_day, _active_etf_previous_day,
+                                              preset_start or filters.get("start"),
+                                              holdings_day if preset_start else filters.get("end"))
+    except ValueError:
+        abort(400)
+    trend_days = signal_calendar(days[0], _active_etf_previous_day, TREND_SPANS[-1] + 1) if days else []
+    histories, quotes, market = _active_etf_signal_data(products, trend_days, read_snapshot)
+    body = render_signals(products, histories, trend_days, quotes, filters=filters, market=market,
+                          nav=data.get("history"), target=holdings_day, available=available, count=count)
+    current_signals = not preset_start and filters.get("start") in (None, holdings_day)
+    source = read_snapshot(PREFIX + "index", ARCHIVE_AGE) if current_signals else None
+    if source:
+        try:
+            extra = signal_research(IndustryStore.unpack(source["payload"]))
+            body = body.removesuffix("</section>") + extra + "</section>"
+        except (ValueError, KeyError, TypeError, zlib.error):
+            pass
+    if current_signals and enabled("active_etf_leader_v1"):
+        leader = _shadow_read(read_leaders, signals=True)
+        body = body.removesuffix("</section>") + render_leader(leader, signals=True) + "</section>"
+    return body
 
 
 def _active_etf_signal_data(products, days, read_snapshot=None):
@@ -45362,35 +45478,7 @@ def web_active_etf(uid):
             leader = _shadow_read(read_leaders, symbol=symbol, page=leader_page)
             body = body.removesuffix("</section>") + render_leader(leader, symbol=symbol, page=leader_page) + "</section>"
     elif flows_view:
-        from active_etf_signals import TREND_SPANS, render_signals, signal_calendar, signal_dates, signal_preset_start
-        from active_etf_intelligence import ARCHIVE_AGE, PREFIX
-        from active_etf_intelligence_ui import signal_research
-        from industry_map_store import IndustryStore
-
-        products = {symbol: item for symbol, item in (data.get("products") or {}).items()
-                    if item.get("kind") == "台股"}
-        preset_start = signal_preset_start(holdings_day, request.args.get("period"))
-        try:
-            days, count, available = signal_dates(holdings_day, _active_etf_previous_day,
-                                                   preset_start or request.args.get("start"),
-                                                   holdings_day if preset_start else request.args.get("end"))
-        except ValueError:
-            abort(400)
-        trend_days = signal_calendar(days[0], _active_etf_previous_day, TREND_SPANS[-1] + 1) if days else []
-        histories, quotes, market = _active_etf_signal_data(products, trend_days, read_etf_snapshot)
-        body = render_signals(products, histories, trend_days, quotes, filters=request.args, market=market,
-                              nav=data.get("history"), target=holdings_day, available=available, count=count)
-        current_signals = not preset_start and request.args.get("start") in (None, holdings_day)
-        source = read_etf_snapshot(PREFIX + "index", ARCHIVE_AGE) if current_signals else None
-        if source:
-            try:
-                extra = signal_research(IndustryStore.unpack(source["payload"]))
-                body = body.removesuffix("</section>") + extra + "</section>"
-            except (ValueError, KeyError, TypeError, zlib.error):
-                pass
-        if leader_on and current_signals:
-            leader = _shadow_read(read_leaders, signals=True)
-            body = body.removesuffix("</section>") + render_leader(leader, signals=True) + "</section>"
+        body = _etf_flows_body(data, holdings_day, request.args, read_etf_snapshot)
     elif reports_view:
         products = data.get("products") or {}
         audit = _active_etf_disclosure_audit(products, holdings_day, previous_day, include_positions=True) if products else {}
