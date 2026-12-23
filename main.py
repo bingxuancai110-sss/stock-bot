@@ -5243,7 +5243,9 @@ def web_login_required(view):
             # 只是另一個預載正在跑：請前端稍後再試，不用長時間暫停。
             return "", 429, {"Retry-After": "8"}
         try:
-            if not _background_work_memory_safe(reserve_mb=176):
+            # 持股、更多只是組一頁，不用留重運算那麼多記憶體；門檻一樣高會幾乎每次被拒。
+            reserve = 96 if request.path in ("/web/positions", "/web/more") else 176
+            if not _background_work_memory_safe(reserve_mb=reserve):
                 return "", 429, {"Retry-After": "120"}
             return view(uid, *args, **kwargs)
         finally:
@@ -43817,47 +43819,114 @@ def _cached_stock_marks(codes):
     return {code: hit[1] for code, hit in hits.items() if hit and hit[0] > oldest}
 
 
+_STOCK_MARK_RUNNING = set()
+_STOCK_MARK_STALE_SECONDS = 12 * 3600  # 舊判讀只頂幾秒：回給前端後背景重算，前端再抓一次換掉
+
+
+def _compute_stock_marks(missing):
+    """算判讀、放進記憶體並存一份給重啟後用；回傳 {代號: 判讀}。"""
+    import stock_page
+    now, out, save = time.time(), {}, {}
+    # 日線走外網、其餘走資料庫，同時等；資料庫一次查完全部代號，不要一檔一檔來回
+    def attempt(label, work, default):
+        try:
+            return work()
+        except Exception as exc:
+            print("⚠️ 個股清單%s失敗：%s" % (label, type(exc).__name__), flush=True)
+            return default
+    import wb_flow
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        closes = pool.submit(attempt, "日線", lambda: _fetch_recent_closes(missing, "1y", True), {})
+        revenue = pool.submit(attempt, "月營收", lambda: _revenue_history_rows(missing), {})
+        inst = pool.submit(attempt, "法人", lambda: _inst_history_rows_many(missing, 30), {})
+        closes, revenue, inst = closes.result(), revenue.result(), inst.result()
+    for code in missing:
+        bars = closes.get(code) or []
+        value = None if is_etf(code) else _wb_value_data(
+            code, lambda: [bar[:2] for bar in bars], revenue.get(code) or [])[0]
+        chips = attempt("法人判讀", lambda: wb_flow.build_chips(inst.get(code) or [], bars), None)
+        out[code] = stock_page.price_marks(value, chips)
+        if len(bars) > 1:
+            (day, close), before = bars[-1][:2], bars[-2][1]
+            out[code]["q"] = {"day": day.isoformat(), **stock_page.quote_cell(code, close, (close / before - 1) * 100)}
+        if bars:
+            with _WB_KLINE_LOCK:
+                if len(_STOCK_MARK_CACHE) >= 200:
+                    _STOCK_MARK_CACHE.pop(next(iter(_STOCK_MARK_CACHE)))
+                _STOCK_MARK_CACHE[code] = (now, out[code])
+            save[code] = out[code]
+    if save:
+        _refresh_in_thread(lambda: _save_stock_marks(save, now))
+    return out
+
+
+def _save_stock_marks(marks, at):
+    for code, value in marks.items():
+        try:
+            _save_shared_data_snapshot(f"stock_marks:{code}", {"at": at, "marks": value}, data_date=taiwan_today())
+        except Exception as exc:
+            print(f"⚠️ 判讀存檔失敗 {code}: {type(exc).__name__}", flush=True)
+
+
+def _old_stock_marks(codes):
+    """過期但還能先頂一下的判讀：記憶體優先，沒有就一次查回上次存的。"""
+    oldest = time.time() - _STOCK_MARK_STALE_SECONDS
+    with _WB_KLINE_LOCK:
+        found = {code: hit[1] for code in codes if (hit := _STOCK_MARK_CACHE.get(code)) and hit[0] > oldest}
+    rest = [code for code in codes if code not in found]
+    if rest:
+        try:
+            saved = _load_shared_data_snapshots_bulk(["stock_marks:" + code for code in rest],
+                                                     max_age_seconds=_STOCK_MARK_STALE_SECONDS)
+        except Exception as exc:
+            print(f"⚠️ 判讀讀取上次內容失敗: {type(exc).__name__}", flush=True)
+            saved = {}
+        for code in rest:
+            payload = (saved.get("stock_marks:" + code) or {}).get("payload") or {}
+            if payload.get("marks") and payload.get("at", 0) > oldest:
+                found[code] = payload["marks"]
+    return found
+
+
+def _refresh_stock_marks(codes):
+    """背景重算；同一檔同時只算一次。"""
+    with _WB_KLINE_LOCK:
+        todo = [code for code in codes if code not in _STOCK_MARK_RUNNING]
+        _STOCK_MARK_RUNNING.update(todo)
+    if not todo:
+        return
+
+    def run():
+        try:
+            _compute_stock_marks(todo)
+        except Exception as exc:
+            print(f"⚠️ 判讀背景更新失敗: {type(exc).__name__}", flush=True)
+        finally:
+            with _WB_KLINE_LOCK:
+                _STOCK_MARK_RUNNING.difference_update(todo)
+
+    _refresh_in_thread(run)
+
+
 @app.get("/web/api/stocks/marks")
 @web_login_required
 def web_stock_marks(uid):
     """個股清單和持股頁每檔的判讀；要一年日線，所以頁面先出來再補。"""
     import stock_page
     codes = [c for c in dict.fromkeys(x.strip() for x in request.args.get("codes", "").split(",")) if _STOCK_CODE.fullmatch(c)][:8]
-    now, out = time.time(), _cached_stock_marks(codes)
+    out = _cached_stock_marks(codes)
+    old = _old_stock_marks([code for code in codes if code not in out])
+    if old:
+        out.update(old)
+        _refresh_stock_marks(list(old))
     missing = [code for code in codes if code not in out]
     if missing:
-        # 日線走外網、其餘走資料庫，同時等；資料庫一次查完全部代號，不要一檔一檔來回
-        def attempt(label, work, default):
-            try:
-                return work()
-            except Exception as exc:
-                print("⚠️ 個股清單%s失敗：%s" % (label, type(exc).__name__), flush=True)
-                return default
-        import wb_flow
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            closes = pool.submit(attempt, "日線", lambda: _fetch_recent_closes(missing, "1y", True), {})
-            revenue = pool.submit(attempt, "月營收", lambda: _revenue_history_rows(missing), {})
-            inst = pool.submit(attempt, "法人", lambda: _inst_history_rows_many(missing, 30), {})
-            closes, revenue, inst = closes.result(), revenue.result(), inst.result()
-        for code in missing:
-            bars = closes.get(code) or []
-            value = None if is_etf(code) else _wb_value_data(
-                code, lambda: [bar[:2] for bar in bars], revenue.get(code) or [])[0]
-            chips = attempt("法人判讀", lambda: wb_flow.build_chips(inst.get(code) or [], bars), None)
-            out[code] = stock_page.price_marks(value, chips)
-            if len(bars) > 1:
-                (day, close), before = bars[-1][:2], bars[-2][1]
-                out[code]["q"] = {"day": day.isoformat(), **stock_page.quote_cell(code, close, (close / before - 1) * 100)}
-            if bars:
-                with _WB_KLINE_LOCK:
-                    if len(_STOCK_MARK_CACHE) >= 200:
-                        _STOCK_MARK_CACHE.pop(next(iter(_STOCK_MARK_CACHE)))
-                    _STOCK_MARK_CACHE[code] = (now, out[code])
+        out.update(_compute_stock_marks(missing))
     # 官方收盤公布後以官方為準，只有比它新的一天才蓋掉清單上的價格
     official = _latest_close_day()[0]
     official = official.isoformat() if official else ""
     out = {code: {key: mark for key, mark in marks.items() if key != "q" or mark["day"] > official} for code, marks in out.items()}
-    return jsonify(ok=True, marks=out), 200, {"Cache-Control": "no-store"}
+    return jsonify(ok=True, marks=out, stale=list(old)), 200, {"Cache-Control": "no-store"}
 
 
 def _stock_detail_css():
