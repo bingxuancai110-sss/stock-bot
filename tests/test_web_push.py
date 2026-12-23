@@ -94,6 +94,16 @@ def test_long_bodies_are_trimmed_and_urls_stay_local():
     assert len(raw) <= web_push.MAX_PAYLOAD and data["url"] == "/web/notifications"
 
 
+def test_apple_devices_can_show_the_message_without_the_service_worker():
+    data = json.loads(web_push.build_payload("台達電 跌破月線", "賠 25%", "/web/positions", "level-2308", site="https://x.example/"))
+    assert data["web_push"] == 8030 and "mutable" not in data  # 系統直接顯示，不必先叫醒 App
+    assert data["notification"] == {"title": "台達電 跌破月線", "body": "賠 25%", "silent": False,
+                                    "navigate": "https://x.example/web/positions", "tag": "level-2308"}
+    assert (data["title"], data["body"], data["url"]) == ("台達電 跌破月線", "賠 25%", "/web/positions")  # 舊系統照舊
+    raw = web_push.build_payload("t", "長" * 5000, site="https://x.example")
+    assert len(raw) <= web_push.MAX_PAYLOAD and json.loads(raw)["notification"]["body"] == json.loads(raw)["body"]
+
+
 def test_send_posts_encrypted_body_with_required_headers():
     ua_private, ua_public, auth = _receiver()
     key = web_push.load_private_key(web_push.generate_vapid_private_pem())
@@ -184,7 +194,7 @@ def test_morning_brief_gets_its_own_app_notification_that_opens_the_panel(ns):
                                      "url": "/web/portfolio?open=morning", "tag": "morning-brief"})
     ns["_push_line_with_retry"]("U1", msg)
     _join_threads()
-    assert calls["web"] == [("U1", "盤前早報", "昨夜美股：費城半導體 +1.30%", "/web/portfolio?open=morning", "morning-brief", "normal")]
+    assert calls["web"] == [("U1", "盤前早報", "昨夜美股：費城半導體 +1.30%", "/web/portfolio?open=morning", "morning-brief", "high")]
     assert calls["line"] == []
 
 

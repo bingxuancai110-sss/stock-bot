@@ -287,7 +287,7 @@
   if (testBtn) testBtn.addEventListener('click', function () {
     testBtn.disabled = true;
     post('/web/api/push/test').then(function (res) {
-      say(res.ok ? '測試通知已送出，幾秒內會跳出來。' : '測試通知沒送出，請關閉後重新開啟通知。');
+      say(res.ok ? '第一則馬上到。請鎖上手機，一分鐘後會再跳一則。' : '測試通知沒送出，請關閉後重新開啟通知。');
     }).catch(function () { say('測試通知沒送出，請稍後再試。'); })
       .then(function () { testBtn.disabled = false; });
   });

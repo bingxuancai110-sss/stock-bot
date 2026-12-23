@@ -89,16 +89,31 @@ def vapid_authorization(endpoint, private_key, subject, now=None):
     return f"vapid t={token}, k={vapid_public_key_b64(private_key)}"
 
 
-def build_payload(title, body, url="/web/notifications", tag=None):
-    """JSON the service worker turns into a notification; trimmed to fit the limit."""
+def build_payload(title, body, url="/web/notifications", tag=None, site=None):
+    """JSON the service worker turns into a notification; trimmed to fit the limit.
+
+    With `site` (https origin) the message is also a Declarative Web Push message:
+    iOS 18.4+ then shows it itself, even when it cannot start the service worker.
+    Older systems ignore those members and use the plain ones.
+    """
     data = {"title": str(title or "台股 BOT")[:80], "body": str(body or "")[:1200],
             "url": url if str(url or "").startswith("/") else "/web/notifications"}
     if tag:
         data["tag"] = str(tag)[:64]
-    raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+
+    def encode():
+        message = dict(data)
+        if site:
+            message["web_push"] = 8030
+            message["notification"] = {"title": data["title"], "body": data["body"], "silent": False,
+                                       "navigate": str(site).rstrip("/") + data["url"],
+                                       **({"tag": data["tag"]} if tag else {})}
+        return json.dumps(message, ensure_ascii=False).encode("utf-8")
+
+    raw = encode()
     while len(raw) > MAX_PAYLOAD and data["body"]:
         data["body"] = data["body"][: max(0, len(data["body"]) - 200)] + "…"
-        raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        raw = encode()
     return raw
 
 

@@ -3589,6 +3589,11 @@ def _web_push_subject():
     return _CANONICAL_BASE_URL or DEFAULT_WEB_BASE_URL
 
 
+def _web_push_site():
+    """通知點開要去的網址；一定要是 App 現在用的這個網域，換過網域後舊的預設值不能用。"""
+    return (_CANONICAL_BASE_URL or os.environ.get("RENDER_EXTERNAL_URL") or DEFAULT_WEB_BASE_URL).strip().rstrip("/")
+
+
 def _web_push_forget(user_id):
     with _WEB_PUSH_CACHE_LOCK:
         _WEB_PUSH_SUBS_CACHE.pop(str(user_id), None)
@@ -3654,12 +3659,15 @@ def _web_push_line_too(user_id):
     return value
 
 
-def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subscriptions=None, urgency="normal"):
-    """送到這位使用者所有已開啟推播的裝置；失效的訂閱（404／410）直接刪除。"""
+def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subscriptions=None, urgency="high"):
+    """送到這位使用者所有已開啟推播的裝置；失效的訂閱（404／410）直接刪除。
+
+    urgency 一律 high：蘋果對 normal 會看手機省電狀況延後，鎖著的手機就等不到。"""
     subs = subscriptions if subscriptions is not None else _web_push_subscriptions(user_id)
     if not subs:
         return 0
-    payload = _web_push.build_payload(title, body, url, tag)
+    plain = _web_push.build_payload(title, body, url, tag)
+    apple = _web_push.build_payload(title, body, url, tag, site=_web_push_site())
     key = _web_push_private_key()
     sent, gone, delivered = 0, [], []
     for sub in subs:
@@ -3667,7 +3675,8 @@ def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subs
             gone.append(sub.get("endpoint"))
             continue
         try:
-            status = _web_push.send(sub, payload, key, _web_push_subject(), session=_WEB_PUSH_SESSION,
+            by_system = urlparse(sub["endpoint"]).netloc.endswith("push.apple.com")
+            status = _web_push.send(sub, apple if by_system else plain, key, _web_push_subject(), session=_WEB_PUSH_SESSION,
                                     urgency=urgency)
         except Exception as exc:
             print(f"⚠️ App 推播送出失敗：{type(exc).__name__}", flush=True)
@@ -3679,6 +3688,7 @@ def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subs
             gone.append(sub["endpoint"])
         else:
             print(f"⚠️ App 推播服務回應 {status}", flush=True)
+    print(f"📤 App 推播 {tag or '-'}：{len(subs)} 台裝置，收下 {sent} 台", flush=True)
     if gone or delivered:
         conn = get_db_connection()
         try:
@@ -3719,7 +3729,7 @@ def _mirror_line_push_to_web(user_id, message):
     if isinstance(override, dict) and override.get("title"):
         threading.Thread(target=send_web_push, args=(user_id, override["title"], override.get("body", "")),
                          kwargs={"subscriptions": subs, "url": override.get("url") or "/web/notifications",
-                                 "tag": override.get("tag"), "urgency": override.get("urgency") or "normal"}, daemon=True).start()
+                                 "tag": override.get("tag"), "urgency": override.get("urgency") or "high"}, daemon=True).start()
         return True
     text = _line_message_text(message).strip()
     if not text:
@@ -4663,7 +4673,6 @@ def _push_key_level_alerts(users, base_url):
         for title, body, codes in stock_alerts.build(hits, {code: _stock_name_for_digest(code) for code in hits}):
             message = TextSendMessage(text=f"{title}\n{body}" + (f"\n\n看持股：{base_url}/web/positions" if base_url else ""))
             message._app_push = {"title": title, "body": body, "tag": f"level-{codes[0]}-{hits[codes[0]]['side']}",
-                                 "urgency": "high",  # 價位過了就沒用；normal 在手機鎖定、省電時可能被延後
                                  "url": f"/web/stock-analysis?code={codes[0]}" if len(codes) == 1 else "/web/positions"}
             try:
                 _push_line_with_retry(uid, message)
@@ -32497,6 +32506,12 @@ def web_push_test(uid):
     now = taiwan_now().strftime("%H:%M:%S")
     sent = send_web_push(uid, "台股 BOT 測試通知",
                          f"{now} 收到這則就代表手機推播已開啟。", "/web/notifications", "push-test")
+    if sent:
+        # 真正的通知多半在手機鎖著時送到，所以一分鐘後再送一則，讓使用者鎖上手機試
+        timer = threading.Timer(60, send_web_push, args=(uid, "台股 BOT 鎖定測試", "鎖著手機也收得到，通知正常。",
+                                                         "/web/notifications", "push-test-locked"))
+        timer.daemon = True
+        timer.start()
     return _push_json({"ok": sent > 0, "sent": sent})
 
 
@@ -34478,7 +34493,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=10" defer></script>
+<script src="/static/push-settings.js?v=11" defer></script>
 """
 
 
