@@ -4,7 +4,7 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 10;
+  const VERSION = 11;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
@@ -27,6 +27,8 @@
   const linesOf = main => LINES[main === '布林' ? 'boll' : 'ma'];
   const TONES = {up: 'up', down: 'down', season: 'purple', navy: 'navy'};
   const cache = new Map();
+  const ARROW_UP = '<svg viewBox="-1.5 -1.5 21 23" aria-hidden="true"><path d="M9 0l9 10.5h-4.8V20H4.8v-9.5H0z"/></svg>';
+  const ARROW_DOWN = '<svg viewBox="-1.5 -1.5 21 23" aria-hidden="true"><path d="M9 20l9-10.5h-4.8V0H4.8v9.5H0z"/></svg>';
   const AXIS = 42, PRICE_H = 214, TOP = 16, VOL_Y = 262, VOL_H = 38, SUB_Y = 328, SUB_H = 50, HEIGHT = 400;
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
@@ -39,6 +41,67 @@
   function niceStep(span) {
     const raw = span / 4, base = Math.pow(10, Math.floor(Math.log10(raw)));
     return [1, 2, 2.5, 5, 10].map(k => k * base).find(k => k >= raw) || base * 10;
+  }
+
+  // 上升趨勢線：最近兩個前後 5 天都沒有更低的低點，且後低高於前低；低點過 5 天才算確認。
+  function trendLine(data) {
+    const K = 5, low = data.l, lows = [];
+    for (let i = K; i < low.length - K; i++) {
+      if (low[i] == null || low.slice(i - K, i + K + 1).some(v => v != null && v < low[i])) continue;
+      if (!lows.length || i - lows[lows.length - 1] > K) lows.push(i);
+    }
+    for (let k = lows.length - 1; k > 0; k--) {
+      const a = lows[k - 1], b = lows[k];
+      if (low[b] <= low[a]) continue;
+      const at = i => low[a] + (low[b] - low[a]) / (b - a) * (i - a);
+      let broken = -1;
+      for (let i = b + 1; i < data.c.length && broken < 0; i++) if (data.c[i] != null && data.c[i] < at(i)) broken = i;
+      return {a, at, broken};
+    }
+    return null;
+  }
+
+  // 急漲線：連續兩天以上跳空（最低價高於前一天最高價）就畫，從跳空前一天的低點連上去。
+  function gapLines(data) {
+    const low = data.l, runs = [];
+    let run = 0;
+    for (let i = 1; i < low.length; i++) {
+      run = low[i] != null && data.h[i - 1] != null && low[i] > data.h[i - 1] ? run + 1 : 0;
+      if (run === 2) runs.push({a: i - 2, end: i});
+      else if (run > 2) runs[runs.length - 1].end = i;
+    }
+    return runs.map(({a, end}) => {
+      let slope = Infinity, broken = -1;
+      for (let i = a + 1; i <= end; i++) slope = Math.min(slope, (low[i] - low[a]) / (i - a));
+      const at = i => low[a] + slope * (i - a);
+      for (let i = end + 1; i < data.c.length && broken < 0; i++) if (data.c[i] != null && data.c[i] < at(i)) broken = i;
+      return {a, at, broken};
+    });
+  }
+
+  // 現在這一條趨勢線：還在上升線上就畫上升；已經跌破，就從近 60 天高點往後面的高點畫下降線。
+  function currentTrend(data) {
+    const up = [...gapLines(data).slice(-1), trendLine(data)].find(line => line && line.broken < 0);
+    if (up) return {...up, dir: 'up'};
+    const last = data.c.length - 1, from = Math.max(0, last - 59);
+    const edge = (values, better) => {
+      let best = from;
+      for (let i = from; i <= last; i++) if (values[i] != null && (values[best] == null || better(values[i], values[best]))) best = i;
+      return best;
+    };
+    // 貼著後面的高點（或低點）走，中間沒有一根會穿出去
+    const tangent = (values, a, pick) => {
+      let slope = null;
+      for (let i = a + 3; i <= last; i++) {
+        const value = (values[i] - values[a]) / (i - a);
+        if (values[i] != null && (slope == null || pick(value, slope))) slope = value;
+      }
+      return slope == null ? null : i => values[a] + slope * (i - a);
+    };
+    const top = edge(data.h, (a, b) => a > b), down = tangent(data.h, top, (a, b) => a > b);
+    if (down) return {a: top, at: down, dir: 'down'};
+    const low = edge(data.l, (a, b) => a < b), rise = tangent(data.l, low, (a, b) => a < b);
+    return rise ? {a: low, at: rise, dir: 'up'} : null;
   }
 
   function draw(data, bars, main, sub, fullWidth) {
@@ -123,15 +186,8 @@
 
     // 支撐、壓力虛線（轉折）；不在目前價格範圍內就不畫，免得把 K 棒壓扁
     if (data.plan) {
-      let next = Infinity;  // 由低價往高價排，字太近就往上推
-      data.lines.slice().sort((a, b) => a.price - b.price).forEach(line => {
-        const ly = y(line.price), w = textWidth(line.text) + 12, by = Math.min(ly - 8.5, next - 18);
-        next = by;
-        over.push('<line x1="0" x2="' + plot + '" y1="' + f1(ly) + '" y2="' + f1(ly) + '" class="wbk-level wbk-s-' + line.tone + '"/>');
-        levelLabel += '<rect x="0" y="' + f1(by) + '" width="' + f1(w) + '" height="17" rx="5" class="wbk-f-' + line.tone + '"/>' +
-          label(6, by + 12.3, line.text, 'wbk-b wbk-white wbk-pill');
-        boxes.push([0, by, w, by + 17]);
-      });
+      // 數字在上面四格，圖上只留線
+      data.lines.forEach(line => over.push('<line x1="0" x2="' + plot + '" y1="' + f1(y(line.price)) + '" y2="' + f1(y(line.price)) + '" class="wbk-level wbk-s-' + line.tone + '"/>'));
     } else (data.lines || []).filter(line => line.price > lo && line.price < hi).forEach(line => {
       const ly = y(line.price), w = textWidth(line.text), above = line.text.startsWith('壓力');
       const ty = above ? (ly < 18 ? ly + 14 : ly - 5) : ly + 14;
@@ -159,7 +215,29 @@
     over.push('<rect x="' + (plot + 1) + '" y="' + f1(lastY - 9) + '" width="' + (AXIS - 1) + '" height="18" rx="5" class="wbk-f-' + lastTone + '"/>' +
       label(plot + AXIS / 2 + .5, lastY + 3.8, priceText(data.c[last]), 'wbk-b wbk-white', 'middle'));
 
+    if (data.plan && data.trend) {
+      const trend = data.trend;
+      let from = Math.max(trend.a, start), to = last;
+      while (from < to && (trend.at(from) > hi || trend.at(from) < lo)) from++;
+      while (to > from && (trend.at(to) > hi || trend.at(to) < lo)) to--;
+      if (to > from) over.push('<line x1="' + f1(x(from)) + '" x2="' + f1(x(to)) + '" y1="' + f1(y(trend.at(from))) + '" y2="' + f1(y(trend.at(to))) + '" class="wbk-trend wbk-s-' + trend.dir + '"/>');
+    }
+
     over.push(levelLabel);
+
+    // 模擬帳的買賣，都標在 K 棒下面：買進紅色往上、加碼兩個、賣出綠色往下
+    const arrows = [];
+    (data.plan ? data.trades : []).filter(trade => trade.i >= start).forEach(trade => {
+      const sell = trade.kind === 'sell', half = trade.kind === 'add' ? 20 : 10, dir = sell ? -1 : 1;
+      const px = Math.max(half + 1, Math.min(plot - half - 1, x(trade.i)));
+      let top = y(data.l[trade.i]) + 5;
+      // 日期太近會疊在一起，就往下排
+      arrows.forEach(old => { if (Math.abs(old.px - px) < old.half + half && Math.abs(old.top - top) < 23) top = old.top + 23; });
+      top = Math.min(top, TOP + PRICE_H - 21);
+      arrows.push({ px, half, top });
+      (trade.kind === 'add' ? [-10, 10] : [0]).forEach(shift =>
+        over.push('<path d="M' + f1(px + shift) + ' ' + f1(sell ? top + 20 : top) + 'l9 ' + 10.5 * dir + 'h-4.8v' + 9.5 * dir + 'h-8.4v' + -9.5 * dir + 'h-4.8z" class="wbk-arrow wbk-f-' + (sell ? 'down' : 'up') + '"/>'));
+    });
 
     // 訊號標籤：在圖內找最不會蓋到 K 棒的位置，再拉一條線回到那根 K 棒
     data.marks.filter(mark => mark.i >= start && (mark.at !== 'ma60' || main === '均線')).forEach(mark => {
@@ -557,7 +635,10 @@
 
     function show(payload) {
       data = options.plan ? {...payload, plan: true, lines: options.plan.lines,
-        marks: options.plan.marks.map(mark => ({i: payload.d.indexOf(mark.date), at: 'close', text: mark.text, tone: 'up'})).filter(mark => mark.i >= 0)} : payload;
+        marks: [], trades: options.plan.marks.map(mark => ({i: payload.d.indexOf(mark.date), kind: mark.kind})).filter(mark => mark.i >= 0)} : payload;
+      if (data.plan) {
+        data.trend = currentTrend(payload);
+      }
       verdict.innerHTML = esc(data.verdict) + (data.note ? '<small>' + esc(data.note) + '</small>' : '');
       rows.forEach(item => fillRow(item[1], ...ROWS[item[0]](data)));
       const dot = name => {
@@ -566,7 +647,9 @@
       };
       chart.innerHTML = '<div class="wbk-ctl"><div class="wbk-legend"></div><div class="wbk-range">' +
         RANGES.map(item => '<button type="button" data-bars="' + item[1] + '">' + item[0] + '</button>').join('') + '</div></div>' +
-        '<div class="wbk-canvas"></div>' + (simple ? '' : readsHead(data) + '<div class="wbk-subs"><span>主圖</span>' +
+        '<div class="wbk-canvas"></div>' + (data.plan ? '<p class="wbk-key"><span class="up">' + ARROW_UP + '</span>買進<span class="up">' + ARROW_UP + ARROW_UP + '</span>加碼<span class="down">' + ARROW_DOWN + '</span>賣出' +
+        data.lines.map(line => '<em><s class="' + line.tone + '"></s>' + ({up: '加碼價', navy: '成本'}[line.tone] || esc(options.plan.exit || '停損') + '價') + '</em>').join('') +
+        (data.trend ? '<em><s class="solid ' + data.trend.dir + '"></s>' + (data.trend.dir === 'up' ? '上升' : '下降') + '趨勢</em>' : '') + '</p>' : '') + (simple ? '' : readsHead(data) + '<div class="wbk-subs"><span>主圖</span>' +
         MAINS.map(name => '<button type="button" data-main="' + name + '">' + dot(name) + name + '</button>').join('') + '</div>') + '<div class="wbk-subs"><span>副圖</span>' +
         subs.map(name => '<button type="button" data-sub="' + name + '">' + dot(name) + name + '</button>').join('') + '</div><p class="wbk-cap"></p><div class="wbk-tip" hidden></div>' +
         (data.saved ? '<p class="wbk-foot">行情來源暫時連不上，先畫上次存下來的日線，資料到 ' + esc(data.date.slice(5).replace('-', '/')) + '。</p>' : '');

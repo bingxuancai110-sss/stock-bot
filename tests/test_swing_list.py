@@ -273,3 +273,15 @@ def test_finished_trades_are_counted():
     swing_list.step(book, "20261204", snap(_1001=-0.09))
     swing_list.step(book, "20261207", snap())
     assert len(book["done"]) == 1 and book["done"][0] < -0.15
+
+
+def test_stock_under_its_quarter_line_is_not_bought():
+    days = history()
+    for day, move in zip(days[-10:], [-0.09] * 10):
+        day["r"]["1111"][0] = move
+    revenue = {code: 100 for code in days[-1]["r"]}
+    picks = {p["code"]: p["above"] for p in swing_list.rank_all(days, [revenue] * 12)}
+    assert picks["1111"] is False and picks["2222"] is True
+    book = swing_list.new_book("20261201", days, 3)
+    swing_list.rebalance(book, "20261201", [dict(p, above=p["place"] != 1) for p in ranked()])
+    assert ranked()[0]["code"] not in [p["code"] for p in book["buy"]] and len(book["buy"]) == 3

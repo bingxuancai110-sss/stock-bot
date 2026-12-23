@@ -30168,7 +30168,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=10"></script>
+<script defer src="/static/workbench-kline.js?v=11"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -54429,7 +54429,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=10;
+  var WBK_V=11;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
@@ -56330,7 +56330,7 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 #wb-detail .wbk-legend{font-size:12px;color:var(--soft)}
 #wb-detail .wbk-legend span{margin-right:12px;white-space:nowrap}
 #wb-detail .wbk-legend s{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:4px;vertical-align:3px}
-#wb-detail .wbk-bg-navy{background:var(--navy)}#wb-detail .wbk-bg-amber{background:var(--amber)}#wb-detail .wbk-bg-purple{background:var(--purple)}
+#wb-detail .wbk-key{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:6px 0 10px;font-size:12px;font-weight:500;color:var(--soft)}#wb-detail .wbk-key :is(span,s):not(:first-child){margin-left:9px}#wb-detail .wbk-key span{display:inline-flex;gap:1px}#wb-detail .wbk-key svg{width:15px;height:17px;fill:currentColor}#wb-detail .wbk-key span.up{color:var(--up)!important;-webkit-text-fill-color:var(--up)!important}#wb-detail .wbk-key span.down{color:var(--down)!important;-webkit-text-fill-color:var(--down)!important}#wb-detail .wbk-key s{width:16px;border-top:2px dashed}#wb-detail .wbk-key s.solid{border-top:3px solid}#wb-detail .wbk-key em{display:inline-flex;align-items:center;gap:4px;margin-left:9px;font-style:normal;white-space:nowrap}#wb-detail .wbk-key s.navy{border-color:var(--navy)}#wb-detail .wbk-key s.up{border-color:var(--up)}#wb-detail .wbk-key s.down{border-color:var(--down)}#wb-detail .wbk-bg-navy{background:var(--navy)}#wb-detail .wbk-bg-amber{background:var(--amber)}#wb-detail .wbk-bg-purple{background:var(--purple)}
 #wb-detail .wbk-range{display:flex;background:var(--tint);border-radius:10px;padding:2px}
 #wb-detail .wbk-range button,#wb-detail .wbk-subs button{appearance:none;margin:0!important;border:0!important;box-shadow:none!important;background:transparent!important;font:inherit;font-weight:400!important;color:var(--soft)!important;cursor:pointer;touch-action:manipulation}
 #wb-detail .wbk-range button{min-width:44px;min-height:32px!important;height:32px!important;padding:0 8px!important;border-radius:8px!important;font-size:12.5px!important}
@@ -56355,7 +56355,7 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 #wb-detail .wbk-grid{stroke:var(--tint)}
 #wb-detail .wbk-zero{stroke:var(--line)}
 #wb-detail .wbk-dash{stroke-dasharray:3 3}
-#wb-detail .wbk-level{stroke:var(--navy);stroke-width:1.3;stroke-dasharray:4 3}
+#wb-detail .wbk-arrow{stroke:var(--card,#fff);stroke-width:2;paint-order:stroke}#wb-detail .wbk-trend{stroke-width:2.4;stroke-linecap:round}#wb-detail .wbk-level{stroke:var(--navy);stroke-width:1.3;stroke-dasharray:4 3}
 #wb-detail .wbk-guide{stroke:var(--navy);stroke-dasharray:2 3}
 #wb-detail .wbk-band{fill:var(--up);opacity:.07}
 #wb-detail .wbk-channel{fill:var(--navy);opacity:.07}
