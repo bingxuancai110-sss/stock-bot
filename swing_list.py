@@ -490,7 +490,7 @@ CSS = """
 .sw-card{background:var(--sw-paper,#fff);border:1px solid var(--sw-line,#E1E6EC);border-radius:18px;padding:14px 16px 6px;margin:0 0 14px}
 .sw-card>h4{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 10px;font-size:15.5px;font-weight:700;color:inherit}
 .sw-card>h4 small,.sw-note{font-size:12px;font-weight:500;color:var(--ink-soft,#667085)}
-.sw-act{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px;margin:0 0 8px;border-radius:14px}
+.sw-act{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;align-items:center;padding:12px;margin:0 0 8px;border-radius:14px}
 .sw-act.sell{background:#E8F6EF}.sw-act.buy{background:#FDEDEB}
 .sw-act em{display:grid;place-items:center;height:44px;border-radius:12px;font-style:normal;font-size:14px;font-weight:800;color:#fff}
 .sw-act.sell em{background:#0B8F55}.sw-act.buy em{background:#D93025}
@@ -504,7 +504,7 @@ CSS = """
 .sw-ar{width:1em;height:1.1em;fill:currentColor;vertical-align:-.12em}.sw-ar+.sw-ar{margin-left:1px}.sw-act em i{display:block;margin-bottom:-4px;font-style:normal;font-size:17px;line-height:1}
 .sw-lv small i{margin-right:4px;font-style:normal;font-size:14px}.sw-log b>span{white-space:nowrap}.sw-log .sw-ar{width:.8em;height:.9em;margin-right:2px}.sw-log .sw-ar+.sw-ar{margin-left:-2px}
 #swing-list .sw-lv i.up{color:#D93025!important;-webkit-text-fill-color:#D93025!important}#swing-list .sw-lv i.down{color:#0B8F55!important;-webkit-text-fill-color:#0B8F55!important}
-.sw-line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:16px;align-items:center}
+.sw-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center}
 .sw-line strong{text-align:right;font-size:19px;font-weight:800;white-space:nowrap}
 .sw-line strong small{display:block;font-size:12px;font-weight:500;color:#667085}
 .sw-meter{position:relative;height:7px;margin:9px 0 5px;border-radius:4px;background:linear-gradient(90deg,#BFE5D2 0 33.3%,#EDF1F5 33.3%)}
@@ -547,9 +547,11 @@ CSS = """
 :root[data-ui-theme=night] #swing-list .sw-calm{background:#223240;color:#E6EDF3!important}
 :root[data-ui-theme=night] #swing-list .sw-meter{background:linear-gradient(90deg,#1F6B4B 0 33.3%,#2A3947 33.3%)}
 :root[data-ui-theme=night] #swing-list :is(.sw-bars i.me:after,.sw-key.me){background:#69B7DE}
-.sw-top{position:relative;display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0 13px;font-size:15.5px;font-weight:700}
+.sw-top{position:relative;display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;align-items:center;padding:10px 0 13px;font-size:15.5px;font-weight:700}
 .sw-top>i{font-style:normal;font-size:18px;font-weight:800;color:#8290A0;text-align:center}
-.sw-top small{display:block;font-size:12px;font-weight:500;color:#667085}.sw-top b small{display:inline}.sw-top strong{text-align:right;font-size:22px;line-height:1.2;font-weight:800;white-space:nowrap}
+.sw-top small{display:block;font-size:12px;font-weight:500;color:#667085}
+.sw-nm{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 9px;line-height:1.35}.sw-nm data{font-size:21px;font-weight:800;color:#1D2939}#swing-list .sw-nm span{margin:0;font-size:14px!important;font-weight:700!important}
+:root[data-ui-theme=night] .sw-nm data{color:#E6EDF3}
 
 @keyframes sw-wide{from{transform:scaleX(0)}to{transform:none}}
 .sw-k{margin:10px 0 0}.sw-gap{height:14px}.sw-k>summary{display:flex;align-items:center;justify-content:center;gap:6px;min-height:38px;border-radius:11px;background:#EAF1F7;color:#1F5C87;font-size:13px;font-weight:700;cursor:pointer;list-style:none}
@@ -631,16 +633,18 @@ def _trades(book, code, held=None):
     return [{"date": f"{day[:4]}-{day[4:6]}-{day[6:]}", "kind": kind} for day, kind in sorted(marks)]
 
 
-def _action(kind, label, name, code, reason, right):
+def _action(kind, label, stock, code, reason):
     arrow = ARROW["sell" if kind == "sell" else "add" if label == "加碼" else "buy"]
-    return (f'<div class="sw-act {kind}"><em><i aria-hidden="true">{arrow}</i>{label}</em><div><b>{html.escape(name)} <small>{html.escape(code)}</small></b>'
-            f'<span>{html.escape(reason)}</span></div><strong>{right}</strong></div>')
+    return (f'<div class="sw-act {kind}"><em><i aria-hidden="true">{arrow}</i>{label}</em><div>{_name(stock)}'
+            f'<span>{html.escape(code)}・{html.escape(reason)}</span></div></div>')
 
 
-def _quote(close, today=None):
-    """股價和今天漲跌，放在每檔右邊。"""
+def _name(stock):
+    """股票名稱，旁邊就是股價和今天漲跌。"""
+    close, today = stock["close"], stock.get("today")
     text = f"{close:,.2f}" if close < 100 else f"{close:,.1f}".removesuffix(".0")
-    return f'{text}<small>{"收盤" if today is None else "今天 " + _pct(today)}</small>'
+    return (f'<div class="sw-nm"><b>{html.escape(stock["name"])}</b><data value="{close}">{text}</data>'
+            f'{"" if today is None else _pct(today)}</div>')
 
 
 def _price(value):
@@ -758,12 +762,11 @@ def _actions(book, flows):
         if held:
             if held["today"] <= -LIMIT:
                 reason += "。今天跌停，賣不掉就隔天再賣"
-            rows.append(_action("sell", "賣出", held["name"], code, reason, _quote(held["close"], held["today"])))
+            rows.append(_action("sell", "賣出", held, code, reason))
     for code in book["add"]:
         held = book["holdings"][code]
-        rows.append(_action("buy", "加碼", held["name"], code, f"比第一次買進漲 {ADD_AT * 100:.0f}% 以上，再買三成",
-                            _quote(held["close"], held["today"])))
-    rows += [_action("buy", "買進", p["name"], p["code"], reason_for(p), _quote(p["close"], p.get("today")))
+        rows.append(_action("buy", "加碼", held, code, f"比第一次買進漲 {ADD_AT * 100:.0f}% 以上，再買三成"))
+    rows += [_action("buy", "買進", p, p["code"], reason_for(p))
              + _flow(flows.get(p["code"])) + _plan(p["code"], _fresh_levels(p["close"]), _trades(book, p["code"]), not book["holdings"] and n == 0, False)
              + (CUT if n + 1 < len(book["buy"]) else '<div class="sw-gap"></div>')
              for n, p in enumerate(book["buy"])]
@@ -774,8 +777,7 @@ def _actions(book, flows):
 
 def _top(book, pick, flow, number):
     return (f'<div class="sw-top"><i>{number}</i>'
-            f'<div><b>{html.escape(pick["name"])} <small>{html.escape(pick["code"])}</small></b><small>{reason_for(pick)}</small></div>'
-            f'<strong>{_quote(pick["close"], pick.get("today"))}</strong></div>'
+            f'<div>{_name(pick)}<small>{html.escape(pick["code"])}・{reason_for(pick)}</small></div></div>'
             + _flow(flow) + _plan(pick["code"], _fresh_levels(pick["close"]), _trades(book, pick["code"]), number == 1, False, True))
 
 
@@ -787,9 +789,9 @@ def _holding(book, code, held, flow, first_open=False):
     left = "已碰到出場價" if room <= 0 else f"再跌 {room * 100:.0f}% {word}"
     locked = at["exit"] / at["cost"] - 1
     position = min(max((gain - locked) / 0.45, 0), 1) * 100        # 左端是出場價，越靠左越接近賣出
-    return (f'<div class="sw-hold"><div class="sw-line"><div><b>{html.escape(held["name"])} <small>{html.escape(code)}</small></b>'
-            f'<span>第 {held["place"]} 名・{_md(held["day"])} 買</span></div>'
-            f'<strong>{_quote(held["close"], held["today"])}</strong><strong>{_pct(gain)}<small>這筆賺賠</small></strong></div>'
+    return (f'<div class="sw-hold"><div class="sw-line"><div>{_name(held)}'
+            f'<span>{html.escape(code)}・第 {held["place"]} 名・{_md(held["day"])} 買</span></div>'
+            f'<strong>{_pct(gain)}<small>這筆賺賠</small></strong></div>'
             f'<div class="sw-meter"><i class="{"hot" if room < 0.05 else ""}" style="left:{position:.0f}%"></i></div>'
             f'<div class="sw-scale"><span style="margin:0">{word} {locked * 100:+.0f}%</span>'
             f'<span style="margin:0">{left}</span></div>'
