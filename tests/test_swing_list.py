@@ -295,3 +295,37 @@ def test_watch_list_numbers_have_no_gaps():
     page = swing_list.render_page_body({"days": [], "books": {"3": book}})
     assert [p["place"] for p in book["watch"]] == [1, 3, 4]
     assert re.findall(r'class="sw-top"[^>]*><i>(\d+)</i>', page) == ["1", "2", "3"]
+
+
+def test_news_tells_what_to_do_next():
+    book = started()
+    book["market_ok"], code = True, next(iter(book["holdings"]))
+    book["signal_day"] = book["curve"][-1][0]
+    book["sell"], book["add"], book["buy"] = {code: "停損"}, [], [dict(ranked()[-1], close=100)]
+    news = swing_list.news_for(book, "20261223", was_strong=False)
+    assert [n["event_key"].split(":")[0] for n in news] == ["strong", "sell", "buy"]
+    assert news[0]["day"] == "2026-12-23" and "選股日" in news[0]["detail"]
+    assert "先買七成" in news[2]["detail"] and "85.0" in news[2]["detail"]
+    title, body = swing_list.push_text(news)
+    assert title == "波段有 3 件事" and body.startswith("大盤轉強\n賣出")
+    book["market_ok"], book["sell"], book["buy"] = False, {}, []
+    assert [n["title"] for n in swing_list.news_for(book, "20261223", True)] == ["大盤轉弱"]
+    assert swing_list.news_for(book, "20261223", False) == []
+
+
+def test_update_keeps_news_once(monkeypatch):
+    days = history(200)
+    snapshots = iter(days)
+    monkeypatch.setattr(swing_list, "fetch_day", lambda day, http: next(snapshots))
+    monkeypatch.setattr(swing_list, "fetch_revenue", lambda month, http: revenues()[0 if month == "202611" else 1])
+    store, state, now = Store(), None, D.datetime(2026, 12, 22, 16, 0)
+    while not (state or {}).get("books"):
+        state = swing_list.update(state, now, store, None)
+    assert not state.get("news")                       # 第一次建立不通知
+    for book in state["books"].values():
+        book["market_ok"] = not swing_list.market_strong(book["index"][1:] + [book["index"][-1]])
+    state = swing_list.update(state, now + D.timedelta(days=1), store, None)
+    keys = [(n["day"], n["event_key"]) for n in state["news"]]
+    assert ("2026-12-23", "strong") in keys or ("2026-12-23", "weak") in keys
+    state = swing_list.update(state, now + D.timedelta(days=1), store, None)
+    assert [(n["day"], n["event_key"]) for n in state["news"]] == keys

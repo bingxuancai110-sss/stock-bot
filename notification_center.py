@@ -20,6 +20,7 @@ CATEGORIES = {
     "etf_lookup": ("ETF 自選", "/web/active-etf?view=lookup"),
     "etf_anomaly": ("ETF 異常", "/web/active-etf?view=research&research=anomaly"),
     "holding_events": ("持股事件", "/web/positions"),
+    "swing": ("波段", "/web/workbench?tab=波段"),
 }
 DAILY_CATEGORIES = {
     "market": ("market",),
@@ -317,6 +318,10 @@ def read_events(cur, category, uid, today):
         return read_leaderboard_notices(cur, uid, since, today)
     if category == "holding_events":
         return read_holding_events(cur, uid, since)
+    if category == "swing":
+        cur.execute("SELECT payload->'news' FROM shared_data_snapshots WHERE snapshot_key = 'swing_list:state'")
+        row = cur.fetchone()
+        return [(event["day"], event) for event in (row and row[0]) or [] if event["day"] >= since.isoformat()]
     if category == "industry_map":
         from industry_map_store import completed_closes
 
@@ -701,7 +706,7 @@ def render_leaderboard_notice(changes):
 
 
 NOTICE_GLYPHS = {"radar": "雷", "blackhorse": "馬", "market": "盤", "industry_map": "產",
-                 "leaderboard": "榜", "holding_events": "事", "etf_reports": "E", "etf_lookup": "E", "etf_anomaly": "E"}
+                 "leaderboard": "榜", "holding_events": "事", "swing": "波", "etf_reports": "E", "etf_lookup": "E", "etf_anomaly": "E"}
 
 
 def notice_row(kind, notice_id, badge, title, line, at, body, extra=""):
@@ -826,7 +831,7 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         elif kind == "industry_map":
             href = escape("/web/industry-map?" + urlencode({"refresh": 1, "closing": day}))
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{href}">查看產業地圖 ›</a>'
-        elif category == "all" and kind == "market":
+        elif category == "all" and kind in ("market", "swing"):
             label, source = CATEGORIES[kind]
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
         notice_id = notification_id(day, kind, event)
@@ -851,7 +856,8 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         notes.append("最近 14 天沒有已保存的名次變動。首次入榜後，變動會顯示在這裡。"
                      if category == "leaderboard" else "最近 14 天沒有主動式 ETF 通知。收藏個股或在 ETF 的異常偵測頁訂閱，即可看到相關通知。"
                      if category == "active_etf" else "最近 14 天你的持股與自選股沒有除權息、重大訊息、法說會或董監申報轉讓。"
-                     if category == "holding_events" else "這個分類最近 14 天沒有紀錄。")
+                     if category == "holding_events" else "大盤轉強、買進、加碼、賣出時會顯示在這裡。"
+                     if category == "swing" else "這個分類最近 14 天沒有紀錄。")
     status = "".join(f'<p class="notice-center-empty" role="status">{escape(note)}</p>' for note in notes)
     # 一天一組，像手機的通知列表；每則一行，點開才看完整內容。
     cards = []
