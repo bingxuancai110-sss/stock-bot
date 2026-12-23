@@ -5,8 +5,8 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-9"
-WELCOME_JS_VERSION = "wl-6"
+WELCOME_CSS_VERSION = "wl-10"
+WELCOME_JS_VERSION = "wl-7"
 
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
@@ -138,6 +138,32 @@ def _themes():
             '<i class="t-row"><s></s><s></s><s></s></i><i class="t-card"><s></s><s></s></i><i class="t-btn"></i></div>'
             f'<figcaption>{name}</figcaption></figure>')
     return '<div class="wl-themes" data-wl-snap>' + "".join(cards) + "</div>"
+
+
+TAGS = ("黑馬名單", "ETF 雷達", "轉折訊號", "波段 Beta", "法人籌碼", "大盤多空", "熱門排行", "產業地圖",
+        "EPS 與三率", "除權息行事曆", "公司動態", "持股事件通知", "操作日報", "個股反查", "個股比較",
+        "K 線技術面", "早報通知", "排行榜", "7 種風格")
+
+
+def _marquee():
+    row = "".join(f"<span>{t}</span>" for t in TAGS)
+    return (f'<div class="wl-marquee" aria-label="功能：{"、".join(TAGS)}"><div class="wl-mq-track" aria-hidden="true">'
+            f'<div class="wl-mq-row">{row}</div><div class="wl-mq-row">{row}</div></div></div>')
+
+
+DAY = (
+    ("08:00", "早報", "bell", "手機收到早報通知：昨夜美股、今天要注意的事。"),
+    ("盤中", "今日", "home", "打開今日頁，組合跟大盤比一眼看懂；持股有事件會通知你。"),
+    ("收盤後", "持股", "pie", "損益、配置自動算好，法人籌碼一起更新。"),
+    ("晚上", "主動 ETF・選股", "etf", "看經理人今天加碼減碼，再從選股台找下一個線索。"),
+)
+
+
+def _day():
+    items = "".join(
+        f'<li class="wl-day-i"><span class="wl-day-dot">{_icon(ic)}</span><div><em>{t}</em><b>{tab}</b><p>{d}</p></div></li>'
+        for t, tab, ic, d in DAY)
+    return f'<ol class="wl-day">{items}</ol>'
 
 
 def _top(links_html):
@@ -284,10 +310,16 @@ def render_about_page():
     <div class="wl-rise wl-rise-2">{_phone_mock(True)}</div>
   </section>
   {_stats()}
+  {_marquee()}
 
   <section class="wl-section" id="features" aria-labelledby="wl-features-title">
     <div class="wl-head"><p class="wl-eyebrow">功能一覽</p><h2 id="wl-features-title">每天要看的，都在這裡</h2><p>不用在券商 App、新聞、論壇之間來回切換，重點幫你整理好。</p></div>
     {features}
+  </section>
+
+  <section class="wl-section wl-dark" aria-labelledby="wl-day-title">
+    <div class="wl-head"><p class="wl-eyebrow">一天這樣用</p><h2 id="wl-day-title">從早到晚，跟著你的節奏</h2><p>不用整天盯盤，該看的時候它會提醒你。</p></div>
+    {_day()}
   </section>
 
   <section class="wl-section" aria-labelledby="wl-screens-title">

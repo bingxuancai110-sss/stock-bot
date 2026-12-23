@@ -366,6 +366,43 @@ html.wl-sheet-open,html.wl-sheet-open body{overflow:hidden}
   .wl-steps:before{content:"";position:absolute;left:39px;top:40px;bottom:40px;width:2px;background:linear-gradient(#244D68,#8EC1DB);opacity:.35}
 }
 
+/* ── v5：跑馬燈、一天時間軸、首屏光暈 ── */
+.wl-marquee{position:relative;margin:18px 0 0;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.wl-mq-track{display:flex;width:max-content;animation:wlMarquee 42s linear infinite}
+.wl-mq-row{display:flex;gap:10px;padding-right:10px}
+.wl-mq-row span{flex:0 0 auto;padding:9px 15px;border-radius:999px;background:var(--wl-surface);border:1px solid var(--wl-line);color:var(--wl-ink);font-size:13.5px;font-weight:800;white-space:nowrap;box-shadow:0 1px 2px rgba(23,43,64,.04)}
+.wl-mq-row span:nth-child(3n+1):before{content:"●";margin-right:7px;color:#3F86A8;font-size:9px;vertical-align:2px}
+.wl-mq-row span:nth-child(3n+2):before{content:"●";margin-right:7px;color:#D83D35;font-size:9px;vertical-align:2px}
+.wl-mq-row span:nth-child(3n):before{content:"●";margin-right:7px;color:#0B8758;font-size:9px;vertical-align:2px}
+.wl-marquee:hover .wl-mq-track{animation-play-state:paused}
+@keyframes wlMarquee{to{transform:translateX(-50%)}}
+.wl-section.wl-dark{position:relative;padding:clamp(28px,5vw,52px) clamp(20px,4vw,48px);border-radius:calc(var(--wl-radius) + 8px);background:linear-gradient(160deg,#13293A 0%,#1B3C53 55%,#245570 100%);color:#fff;overflow:hidden;isolation:isolate}
+.wl-section.wl-dark:before{content:"";position:absolute;inset:auto -120px -160px auto;width:360px;height:360px;border-radius:50%;background:radial-gradient(circle,rgba(142,193,219,.28),transparent 70%);z-index:-1}
+.wl-dark .wl-eyebrow{color:#8EC1DB}
+.wl-dark .wl-head h2{color:#fff}
+.wl-dark .wl-head p{color:#BFD3E0}
+.wl-day{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:6px 0 0;padding:0;list-style:none}
+.wl-day:before{content:"";position:absolute;left:22px;right:22px;top:22px;height:2px;background:linear-gradient(90deg,#8EC1DB,rgba(142,193,219,.15))}
+.wl-day-i{position:relative}
+.wl-day-dot{position:relative;display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:#fff;color:#1B3C53;box-shadow:0 0 0 6px rgba(142,193,219,.18)}
+.wl-day-dot svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.wl-day-i div{margin-top:14px;padding:16px;border-radius:var(--wl-radius-sm);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.wl-day-i em{display:inline-block;padding:2px 9px;border-radius:99px;background:rgba(142,193,219,.2);color:#BFE1F2;font-style:normal;font-size:12px;font-weight:800;letter-spacing:.04em}
+.wl-day-i b{display:block;margin:8px 0 4px;font-size:16.5px}
+.wl-day-i p{margin:0;color:#C9DAE5;font-size:13.5px;line-height:1.7}
+.wl-hero:after{content:"";position:absolute;z-index:-1;right:6%;top:12%;width:420px;height:420px;border-radius:50%;background:radial-gradient(circle,rgba(142,193,219,.38),rgba(142,193,219,0) 65%);animation:wlGlow 9s ease-in-out infinite alternate;pointer-events:none}
+@keyframes wlGlow{from{transform:translate(0,0) scale(1)}to{transform:translate(-40px,50px) scale(1.15)}}
+.wl-hero h1 .wl-grad{background-image:linear-gradient(90deg,#BFE3F3,#FFFFFF,#BFE3F3);background-size:200% auto;animation:wlShimmer 6s linear infinite}
+@keyframes wlShimmer{to{background-position:200% center}}
+@media (max-width:900px){
+  .wl-day{grid-template-columns:1fr;gap:12px}
+  .wl-day:before{left:22px;right:auto;top:22px;bottom:22px;width:2px;height:auto;background:linear-gradient(#8EC1DB,rgba(142,193,219,.15))}
+  .wl-day-i{display:grid;grid-template-columns:46px 1fr;gap:14px;align-items:start}
+  .wl-day-i div{margin-top:0}
+  .wl-hero:after{right:-30%;top:48%;width:340px;height:340px}
+}
+@media (prefers-reduced-motion:reduce){.wl-mq-track{animation:none!important}}
+
 /* 往下滑淡入（welcome.js 只對畫面外的元素加 .wl-rv） */
 .wl-rv{opacity:0;transform:translateY(18px);transition:opacity .55s ease,transform .6s cubic-bezier(.2,.8,.2,1)}
 .wl-rv.is-shown{opacity:1;transform:none}
