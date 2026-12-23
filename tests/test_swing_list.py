@@ -307,7 +307,8 @@ def test_news_tells_what_to_do_next():
     assert news[0]["day"] == "2026-12-23" and "選股日" in news[0]["detail"]
     assert "先買七成" in news[2]["detail"] and "85.0" in news[2]["detail"]
     title, body = swing_list.push_text(news)
-    assert title == "波段有 3 件事" and body.startswith("大盤轉強\n賣出")
+    assert title == "波段 大盤轉強，賣 1 檔、買 1 檔" and body.startswith("賣 ") and "停損" in body.split("\n")[1]
+    assert not any("<" in n["detail"] for n in news)      # 這段文字直接進手機和通知台，不能帶網頁標記
     book["market_ok"], book["sell"], book["buy"] = False, {}, []
     assert [n["title"] for n in swing_list.news_for(book, "20261223", True)] == ["大盤轉弱"]
     assert swing_list.news_for(book, "20261223", False) == []

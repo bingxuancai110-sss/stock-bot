@@ -32,28 +32,28 @@ def test_message_says_where_i_stand_and_what_to_watch_next():
     hit = sa.crossing(levels(support=99, ma20=98.5, ma60=90), [96, 96], 80)
     [(title, body, codes)] = sa.build({"1111": hit}, {"1111": "甲公司"})
     assert title == "甲公司 跌破支撐 99" and codes == ["1111"]
-    assert body == "賺 20%，下個支撐 90"
+    assert body == "股價 96，賺 20%\n下個支撐 90（再跌 6%）"
 
 
 def test_turning_from_gain_to_loss():
     hit = sa.crossing(levels(), [96, 96], 98)
     title, body, _codes = sa.build({"1111": hit}, {})[0]
-    assert title == "1111 跌破成本 98" and body == "賠 2%，下面沒有支撐"
+    assert title == "1111 跌破成本 98" and body.endswith("賠 2%\n下面沒有支撐了")
 
 
 def test_resistance_needs_room_above():
     assert sa.crossing(levels(resistance=102, ma60=105), [104, 104], 90) is None  # 上面馬上又是壓力
     hit = sa.crossing(levels(resistance=102, ma60=120), [104, 104], 90)
-    assert sa.build({"1111": hit}, {})[0][1] == "賺 16%，下個壓力 120"
+    assert sa.build({"1111": hit}, {})[0][1] .endswith("賺 16%\n下個壓力 120（再漲 15%）")
 
 
 def test_several_holdings_become_one_message():
     down = {str(code): sa.crossing(levels(support=99, ma60=90), [96, 96], 80) for code in range(1001, 1009)}
     down["2001"] = sa.crossing(levels(resistance=102), [104, 104], None)
     out = sa.build(down, {})
-    assert [title for title, _body, _codes in out] == ["8 檔持股跌破關鍵價位", "2001 站上壓力 102"]
+    assert [title for title, _body, _codes in out] == ["1001、1002等 8 檔跌破支撐", "2001 站上壓力 102"]
     rows = out[0][1].split("\n")
-    assert rows[0] == "1001 賺 20%，下個支撐 90" and rows[-1] == "還有 2 檔" and len(out[0][2]) == 8
+    assert rows[0] == "1001 賺 20%，下個支撐 90" and rows[-1] == "還有 5 檔" and len(rows) == 4 and len(out[0][2]) == 8
 
 
 def test_structure_levels_group_nearby_turning_points():

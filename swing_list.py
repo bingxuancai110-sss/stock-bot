@@ -20,6 +20,7 @@ from bisect import bisect_left, bisect_right
 from datetime import date, datetime, timedelta
 
 import hot_rank
+import push_layout
 
 WINDOW = 61                 # 60 個日報酬需要 61 天
 REBALANCE_DAYS = 5
@@ -333,6 +334,7 @@ def news_for(book, day, was_strong):
     def tell(key, title, detail, **more):
         out.append({"day": f"{day[:4]}-{day[4:6]}-{day[6:]}", "event_key": key, "title": title, "detail": detail, **more})
 
+    gain = lambda held: f'{"賺" if _gain(held) > 0 else "賠"} {abs(_gain(held)) * 100:.1f}%'
     if book["market_ok"] and not was_strong:
         left = REBALANCE_DAYS - sum(point[0] > (book["signal_day"] or day) for point in book["curve"])
         tell("strong", "大盤轉強", "收盤站上月線，月線也在季線上。" + (
@@ -342,22 +344,28 @@ def news_for(book, day, was_strong):
     for code, reason in book["sell"].items():
         held = book["holdings"].get(code)
         if held:
-            tell("sell:" + code, f'賣出 {held["name"]} {code}', f'{reason}。收盤 {_price(held["close"])}，和成本比 {_pct(_gain(held))}。', code=code)
+            tell("sell:" + code, f'賣出 {held["name"]} {code}', f'{reason}。收盤 {_price(held["close"])}，{gain(held)}。', code=code, brief=f'{held["name"]}，{gain(held)}')
     for pick in book["buy"]:
         at = _fresh_levels(pick["close"])
         tell("buy:" + pick["code"], f'買進 {pick["name"]} {pick["code"]}',
-             f'收盤 {_price(pick["close"])}，先買七成。跌破 {_price(at["exit"])} 停損。', code=pick["code"])
+             f'收盤 {_price(pick["close"])}，先買七成。跌破 {_price(at["exit"])} 停損。', code=pick["code"], brief=f'{pick["name"]}，跌破 {_price(at["exit"])} 停損')
     for code in book["add"]:
         held = book["holdings"][code]
-        tell("add:" + code, f'加碼 {held["name"]} {code}', f'收盤 {_price(held["close"])}，比第一次買進漲 {ADD_AT * 100:.0f}% 以上，再買三成。', code=code)
+        tell("add:" + code, f'加碼 {held["name"]} {code}', f'收盤 {_price(held["close"])}，比第一次買進漲 {ADD_AT * 100:.0f}% 以上，再買三成。', code=code, brief=f'{held["name"]}，再買三成')
     return out
 
 
 def push_text(news):
-    """同一次有好幾則就合成一則手機通知。"""
+    """手機通知：標題講要做什麼，內文一句一行；好幾則合成一則時一檔一行。"""
     if len(news) == 1:
-        return "波段｜" + news[0]["title"], news[0]["detail"]
-    return f"波段有 {len(news)} 件事", "\n".join([n["title"] for n in news[:6]] + ([f"還有 {len(news) - 6} 則"] if len(news) > 6 else []))
+        title = re.sub(r" \d{4,6}[A-Z]?$", "", news[0]["title"])      # 代號點開就看得到
+        return f"波段 {title}", push_layout.lines(*[bit for bit in re.split(r"[。，]", news[0]["detail"]) if bit])
+    acts = {"sell": "賣", "buy": "買", "add": "加碼"}
+    kinds = [item["event_key"].split(":")[0] for item in news]
+    counts = [f"{word} {kinds.count(kind)} 檔" for kind, word in acts.items() if kind in kinds]
+    market = [item["title"] for item in news if item["event_key"] in ("strong", "weak")]
+    rows = [f'{acts[kind]} {item.get("brief") or item["title"].split(" ")[1]}' for kind, item in zip(kinds, news) if kind in acts]
+    return "波段 " + "，".join(market + ["、".join(counts)]), push_layout.rows(rows, "檔")
 
 
 # ── 排程 ──
