@@ -5,7 +5,7 @@
 - 60 日已漲超過 150%、或收盤在 60 日均線（季線）下的不買，手上已有的不受影響。
 - 每檔先買七成，漲 5% 再加三成；從買進後最高收盤回落 25% 就賣；曾經漲到 30% 以上的改成回落 15%。出場價只會跟著往上。
 - 換股日還在前 30 名就續抱；掉出去才賣，空位由前面的名次補。
-- 換股日之間每天收盤檢查：跌破平均成本 15% 就賣；大盤收在 20 日均線下、或 20 日均線低於 60 日均線，就全部賣掉。
+- 換股日之間每天收盤檢查：跌破前 20 天最低收盤（支撐）或平均成本 15% 就賣，先到先賣；大盤收在 20 日均線下、或 20 日均線低於 60 日均線，就全部賣掉。
 - 訊號當天收盤後出，隔天收盤價成交；隔天還跌停就當作賣不掉，再等一天。
 
 規則來自 2022–2026 回測（見 docs/swing-list.md），上線後的成績才算數。
@@ -30,6 +30,7 @@ BUY_VALUE_M = 300           # 要買的門檻再高一點：20 日均成交金�
 KEEP_PLACE = 30             # 換股日還在這個名次內就續抱
 MAX_RUN = 1.5               # 60 日漲超過這麼多就不追（1.5 = 150%）
 STOP = 0.15                 # 比平均成本低這麼多就賣
+SUPPORT_DAYS = 20           # 收盤跌破前幾天的最低收盤就賣
 FIRST, ADD = 0.7, 0.3       # 先買七成，漲到加碼點再補三成
 ADD_AT = 0.05               # 比第一次買進價漲這麼多就加碼
 TRAIL = 0.25                # 從買進後的最高收盤回落這麼多就賣
@@ -213,11 +214,20 @@ def _trail(held):
     return LOCK_TRAIL if held.get("locked") or held["peak"] >= held["base"] * (1 + LOCK_AT) else TRAIL
 
 
+def _broke_support(held):
+    """今天收盤低於前 20 天的最低收盤；path 最後一個是今天，買進前的也算在內。"""
+    before = held["path"][-SUPPORT_DAYS - 1:-1]
+    return len(before) == SUPPORT_DAYS and held["growth"] < min(before) * 0.9995     # 收在同一個價位不算跌破
+
+
 def levels(held):
     """出場、成本、加碼、最高點的價位（用最新收盤價回推，除權息後也對得上）。"""
     first = held["close"] / held["growth"]
     cost, peak = first * held["base"], first * held["peak"]
-    return {"cost": cost, "peak": peak, "exit": max(cost * (1 - STOP), peak * (1 - _trail(held))),
+    path = held.get("path") or []
+    support = first * min(path[-SUPPORT_DAYS:]) if len(path) >= SUPPORT_DAYS else 0
+    limit = max(cost * (1 - STOP), peak * (1 - _trail(held)))
+    return {"cost": cost, "peak": peak, "exit": max(limit, support), "support": support > limit,
             "add": None if held["added"] else first * (1 + ADD_AT)}
 
 
@@ -262,8 +272,10 @@ def step(book, day, snapshot):
         if not row or row[0] >= LIMIT or amount <= 0.02 * equity(book) or len(holdings) >= book["size"]:
             continue                        # 漲停買不到就放掉，不追
         book["cash"] -= amount
-        holdings[pick["code"]] = dict(pick, day=day, close=row[1], value=amount * (1 - BUY_COST),
-                                      growth=1.0, base=1.0, peak=1.0, added=None, today=0.0, path=[1.0])
+        past = [round(level / (1 + row[0]), 4) for level in pick.get("back") or []]
+        holdings[pick["code"]] = dict({k: v for k, v in pick.items() if k != "back"}, day=day, close=row[1],
+                                      value=amount * (1 - BUY_COST), growth=1.0, base=1.0, peak=1.0, added=None,
+                                      today=0.0, path=past + [1.0])
         _log(book, day, "buy", pick["code"], pick["name"], reason_for(pick))
     for code in book["add"]:
         held = holdings.get(code)
@@ -290,6 +302,8 @@ def step(book, day, snapshot):
             book["sell"][code] = f"比平均成本低超過 {STOP * 100:.0f}%，停損"
         elif held["growth"] <= held["peak"] * (1 - _trail(held)):
             book["sell"][code] = f"從最高點回落超過 {_trail(held) * 100:.0f}%，" + ("停利" if _gain(held) > 0 else "停損")
+        elif _broke_support(held):
+            book["sell"][code] = f"收盤跌破前 {SUPPORT_DAYS} 天最低收盤，" + ("停利" if _gain(held) > 0 else "停損")
         elif not held["added"] and held["growth"] >= 1 + ADD_AT:
             book["add"].append(code)
 
@@ -346,7 +360,7 @@ def news_for(book, day, was_strong):
         if held:
             tell("sell:" + code, f'賣出 {held["name"]} {code}', f'{reason}。收盤 {_price(held["close"])}，{gain(held)}。', code=code, brief=f'{held["name"]}，{gain(held)}')
     for pick in book["buy"]:
-        at = _fresh_levels(pick["close"])
+        at = _fresh_levels(pick)
         tell("buy:" + pick["code"], f'買進 {pick["name"]} {pick["code"]}',
              f'收盤 {_price(pick["close"])}，先買七成。跌破 {_price(at["exit"])} 停損。', code=pick["code"], brief=f'{pick["name"]}，跌破 {_price(at["exit"])} 停損')
     for code in book["add"]:
@@ -368,14 +382,23 @@ def push_text(news):
     return "波段 " + "，".join(market + ["、".join(counts)]), push_layout.rows(rows, "檔")
 
 
-def refresh_quotes(books, snapshot):
-    """名單和要買的股票還沒進帳，股價另外換成最新收盤。"""
-    rows = (snapshot or {}).get("r") or {}
+def refresh_quotes(books, history):
+    """名單和要買的股票還沒進帳：股價換成最新收盤，並算好近 20 天走勢（今天是 1）供支撐用。
+
+    history：最近 20 個交易日的快照，由舊到新。
+    """
+    days = [snapshot["r"] for snapshot in history]
     for book in books.values():
         for pick in book["watch"] + book["buy"]:
-            row = rows.get(pick["code"])
-            if row:
-                pick["today"], pick["close"] = row[0], row[1]
+            code = pick["code"]
+            if code not in days[-1]:
+                continue
+            pick["today"], pick["close"] = days[-1][code][:2]
+            level, back = 1.0, [1.0]
+            for rows in days[:0:-1]:
+                level /= 1 + (rows[code][0] if code in rows else 0)
+                back.insert(0, round(level, 5))
+            pick["back"] = back
 
 
 # ── 排程 ──
@@ -451,7 +474,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
     if books:
         state["books"] = books
         if state["applied"] == days[-1]:
-            refresh_quotes(books, store.load(day_key(days[-1])))
+            refresh_quotes(books, [store.load(day_key(d)) for d in days[-SUPPORT_DAYS:]])
     if lead:
         # 選股可能比收盤晚幾分鐘才算完，同一天再跑一次時只補上新的
         old = state.get("news") or []
@@ -464,7 +487,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
 
 # 五年回測：各年報酬、換不同天開始時最慘的回落（%）、賺錢的比例（%）。
 MARKET_YEARS = (("2022", -22), ("2023", 27), ("2024", 28), ("2025", 26), ("2026", 36))
-BACKTEST = {3: ((-10, 62, 78, 31, 34), 33, 45), 5: ((-12, 40, 65, 42, 36), 29, 45), 10: ((-7, 33, 49, 33, 29), 27, 45)}
+BACKTEST = {3: ((-10, 67, 87, 35, 32), 33, 45), 5: ((-11, 49, 67, 43, 31), 29, 43), 10: ((-6, 35, 48, 33, 25), 27, 43)}
 
 CSS = """
 .sw{font-family:var(--rd-num,inherit);color:var(--ink,#1D2939)}
@@ -659,9 +682,9 @@ def _plan(code, at, marks, first_open=False, held=True, trial=False):
     """點位四格加 K 線；圖由 workbench-kline.js 畫，展開時才讀。trial：沒有要買，只是試算。"""
     cost, word = "成本" if held else "試算買進" if trial else "買進", exit_word(at)
     arrows = {word: "sell", "買進": "buy", "試算買進": "buy", "加碼": "add"}
-    cells = [(word, at["exit"], "收盤跌破就賣", "stop"), (cost, at["cost"], "平均價" if held else "最新收盤", ""),
+    cells = [(word, at["exit"], f"近 {SUPPORT_DAYS} 天支撐，跌破就賣" if at["support"] else "收盤跌破就賣", "stop"), (cost, at["cost"], "平均價" if held else "最新收盤", ""),
              ("加碼", at["add"], "收盤站上再買三成" if at["add"] else "已加碼", "add"),
-             ("最高收盤" if held else "漲到這裡", at["peak"] if held else at["cost"] * (1 - STOP) / (1 - TRAIL), "再創高，出場價跟著升" if held else "出場價開始跟著升", "take")]
+             ("最高收盤" if held else "漲到這裡", at["peak"] if held else min(at["exit"] / (1 - TRAIL), at["cost"] * (1 + LOCK_AT)), "再創高，出場價跟著升" if held else "出場價開始跟著升", "take")]
     lines = [{"price": round(value, 2), "tone": tone}
              for value, tone in ((at["exit"], "down"), (at["cost"] if held else None, "navy"), (at["add"], "up")) if value]
     data = html.escape(json.dumps({"lines": lines, "marks": marks, "exit": word}, ensure_ascii=False), quote=True)
@@ -709,9 +732,9 @@ def shown_codes(state):
     return sorted(out)
 
 
-def _fresh_levels(close):
+def _fresh_levels(pick):
     """還沒買的股票：假設用最新收盤價買進。"""
-    return levels({"close": close, "growth": 1.0, "base": 1.0, "peak": 1.0, "added": None})
+    return levels({"close": pick["close"], "growth": 1.0, "base": 1.0, "peak": 1.0, "added": None, "path": pick.get("back")})
 
 
 def _hero(book, left):
@@ -767,7 +790,7 @@ def _actions(book, flows):
         held = book["holdings"][code]
         rows.append(_action("buy", "加碼", held, code, f"比第一次買進漲 {ADD_AT * 100:.0f}% 以上，再買三成"))
     rows += [_action("buy", "買進", p, p["code"], reason_for(p))
-             + _flow(flows.get(p["code"])) + _plan(p["code"], _fresh_levels(p["close"]), _trades(book, p["code"]), not book["holdings"] and n == 0, False)
+             + _flow(flows.get(p["code"])) + _plan(p["code"], _fresh_levels(p), _trades(book, p["code"]), not book["holdings"] and n == 0, False)
              + (CUT if n + 1 < len(book["buy"]) else '<div class="sw-gap"></div>')
              for n, p in enumerate(book["buy"])]
     body = "".join(rows) or '<div class="sw-calm">不用動。</div>'
@@ -778,7 +801,7 @@ def _actions(book, flows):
 def _top(book, pick, flow, number):
     return (f'<div class="sw-top"><i>{number}</i>'
             f'<div>{_name(pick)}<small>{html.escape(pick["code"])}・{reason_for(pick)}</small></div></div>'
-            + _flow(flow) + _plan(pick["code"], _fresh_levels(pick["close"]), _trades(book, pick["code"]), number == 1, False, True))
+            + _flow(flow) + _plan(pick["code"], _fresh_levels(pick), _trades(book, pick["code"]), number == 1, False, True))
 
 
 def _holding(book, code, held, flow, first_open=False):
@@ -824,17 +847,17 @@ STEPS = (
      ("先買 70%", f"漲 {ADD_AT * 100:.0f}% 再買 30%")),
     ("抱", "還強就不賣", "換股日還在前 30 名就續抱，時間到也不用換。", ("前 30 名續抱", "掉出去才換")),
     ("賣", "每天收盤檢查，碰到一項就賣", "出場價只會跟著股價往上調，不會往下。跌停賣不掉，就一直掛到賣掉。",
-     (f"比平均成本低 {STOP * 100:.0f}%", f"從最高收盤回落 {TRAIL * 100:.0f}%", f"漲過 {LOCK_AT * 100:.0f}% 後，回落 {LOCK_TRAIL * 100:.0f}%", "換股日掉出前 30 名", "大盤轉弱，全部賣")),
+     (f"跌破前 {SUPPORT_DAYS} 天最低收盤", f"比平均成本低 {STOP * 100:.0f}%", f"從最高收盤回落 {TRAIL * 100:.0f}%", f"漲過 {LOCK_AT * 100:.0f}% 後，回落 {LOCK_TRAIL * 100:.0f}%", "換股日掉出前 30 名", "大盤轉弱，全部賣")),
 )
 QUESTIONS = (
     ("怎樣算大盤轉強、轉弱？", "加權指數收在月線上，而且月線高於季線，才算強。少一項就算弱：隔天全部賣掉，等下一個換股日轉強再買。"),
     ("法人有買，會加分嗎？", "不會，法人圖是給你參考的。把法人買超放進排名測過：2024 年 11 月以後變好，2022 到 2024 年 9 月卻明顯變差，不穩定就不採用。"),
     ("漲很多了還追？", "會買漲多的，但 60 天漲超過 150% 不買。五年測下來，等拉回或靠近支撐才買，成績反而比較差。"),
-    ("賺到的會吐回去多少？", "100 元買、最高收 120，跌破 90 才賣；最高收過 130 以上就收緊，像漲到 150，跌破 127.5 就賣。隔天才成交，遇到跌停會更低。"),
-    ("為什麼跌破趨勢線不直接賣？", "測過。買 3 檔平均每年從 +35% 變 +32%，最慘的跌幅差不多，常常賣掉後又漲回去。圖上的趨勢線給你參考，想保守可以自己先賣。"),
+    ("賺到的會吐回去多少？", "100 元買、最高收 120，最慢跌破 90 就賣；最高收過 130 以上就收緊，像漲到 150，跌破 127.5 就賣。隔天才成交，遇到跌停會更低。"),
+    ("為什麼跌破趨勢線不直接賣？", "測過。買 3 檔平均每年從 +38% 變 +32%，最慘的跌幅差不多，常常賣掉後又漲回去。圖上的趨勢線給你參考，想保守可以自己先賣。"),
     ("為什麼不先停利或減碼？", "五年測下來，漲 20% 到 50% 就先賣，報酬會變少，跌的時候也沒有少賠。"),
-    ("為什麼不只買第 1 名？", "五年測下來，只買 1 檔平均每年 +10%，途中最慘跌掉 58%；買 3 檔平均每年 +35%，最慘 33%。"),
-    ("最多會賠多少？", "一檔通常賠到 15% 就賣，遇到連續跌停會賠更多。"),
+    ("為什麼不只買第 1 名？", "五年測下來，只買 1 檔平均每年 +9%，途中最慘跌掉 55%；買 3 檔平均每年 +38%，最慘 33%。"),
+    ("最多會賠多少？", "跌破支撐或賠到 15% 就賣，遇到連續跌停會賠更多。"),
 )
 
 

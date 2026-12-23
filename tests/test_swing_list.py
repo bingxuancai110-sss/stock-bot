@@ -335,6 +335,23 @@ def test_update_keeps_news_once(monkeypatch):
 def test_listed_prices_follow_the_latest_close():
     book = swing_list.new_book("20261201", history())
     book["watch"] = [{"code": "1001", "close": 100.0}, {"code": "9999", "close": 50.0}]
-    swing_list.refresh_quotes({"3": book}, {"r": {"1001": [0.023, 102.3, 500]}})
-    assert book["watch"][0] == {"code": "1001", "close": 102.3, "today": 0.023}
-    assert book["watch"][1]["close"] == 50.0    # 當天沒成交就留著舊的
+    days = [{"r": {"1001": [0.0, 80.0, 500]}}] + [{"r": {"1001": [0.25, 100.0, 500]}}] + [{"r": {"1001": [0.0, 100.0, 500]}}] * 17
+    swing_list.refresh_quotes({"3": book}, days + [{"r": {"1001": [0.02, 102.0, 500]}}])
+    pick = book["watch"][0]
+    assert (pick["close"], pick["today"], len(pick["back"]), pick["back"][-1]) == (102.0, 0.02, 20, 1.0)
+    assert pick["back"][0] * 102 == pytest.approx(80, abs=0.01)
+    at = swing_list._fresh_levels(dict(pick, back=[0.95] * 19 + [1.0]))
+    assert at["support"] and at["exit"] == pytest.approx(96.9)          # 支撐比跌 15% 高，用支撐
+    assert swing_list._fresh_levels(pick)["exit"] == pytest.approx(86.7)    # 支撐太遠，用跌 15%
+    assert book["watch"][1] == {"code": "9999", "close": 50.0}    # 當天沒成交就留著舊的
+
+
+def test_closing_below_the_20_day_low_sells():
+    book = swing_list.new_book("20261201", history(), 3)
+    book["buy"] = [dict(ranked()[0], back=[0.96] * 19 + [1.0])]
+    code = book["buy"][0]["code"]
+    swing_list.step(book, "20261202", snap())
+    swing_list.step(book, "20261203", snap(**{"_" + code: -0.04}))      # 剛好收在支撐，不算跌破
+    assert len(book["holdings"][code]["path"]) == 22 and not book["sell"]
+    swing_list.step(book, "20261204", snap(**{"_" + code: -0.01}))
+    assert book["sell"][code] == "收盤跌破前 20 天最低收盤，停損"
