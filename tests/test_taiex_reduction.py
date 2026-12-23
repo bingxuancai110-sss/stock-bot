@@ -3,11 +3,12 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from taiex_reduction import ReductionAlerts, SNAPSHOT_KEY, evaluate, format_alert, push_text
+from taiex_cycle import change_event
+from taiex_reduction import ReductionAlerts, SNAPSHOT_KEY, evaluate, push_text
 
 
-def sessions(count=30):
-    day = date(2026, 9, 1)
+def sessions(count):
+    day = date(2026, 6, 1)
     result = []
     while len(result) < count:
         if day.weekday() < 5:
@@ -17,7 +18,7 @@ def sessions(count=30):
 
 
 def prices(tail):
-    values = [100] * 27 + tail
+    values = [100] * 70 + tail
     return list(zip(sessions(len(values)), values))
 
 
@@ -26,25 +27,12 @@ def calculate(tail):
     return evaluate(rows, rows[-1][0], lambda day: day.weekday() < 5)
 
 
-def test_second_day_warns_third_confirms_fourth_does_not_repeat():
-    assert calculate([90])["streak"] == 1
-    warning = calculate([90, 89])
-    confirm = calculate([90, 89, 88])
-    assert warning["streak"] == 2
-    assert confirm["streak"] == 3
-    assert calculate([90, 89, 88, 87])["streak"] == 4
-    assert "尚未觸發減碼" in format_alert(warning, date(2026, 10, 14))
-    message = format_alert(confirm, date(2026, 10, 14))
-    assert "2026-10-14" in message and "50%" in message
-    with pytest.raises(ValueError):
-        format_alert(calculate([90, 89, 88, 87]), date(2026, 10, 14))
-
-
-def test_equal_ma_breaks_streak_and_includes_current_session():
-    assert calculate([100, 100])["streak"] == 0
-    result = calculate([90, 89])
-    assert result["rows"][-1]["ma20"] == pytest.approx((18 * 100 + 90 + 89) / 20)
-    assert calculate([90, 89, 110, 90])["streak"] == 1
+def test_eight_percent_drop_sells_both_halves_once():
+    result = calculate([91])
+    assert result["previous"]["target_pct"] == 100 and result["row"]["target_pct"] == 0
+    assert calculate([92])["row"]["target_pct"] == 100  # Exactly 8% is not a break.
+    again = calculate([91, 90])
+    assert again["previous"]["target_pct"] == again["row"]["target_pct"] == 0
 
 
 @pytest.mark.parametrize("bad", [0, -1, float("nan"), float("inf")])
@@ -56,21 +44,21 @@ def test_invalid_prices_do_not_trigger(bad):
 def test_missing_duplicate_stale_and_short_history_rejected():
     history = prices([90, 89, 88])
     calendar = lambda day: day.weekday() < 5
-    for rows in (history[:10], history[:-1], history[:10] + history[11:], history + history[-1:]):
+    for rows in (history[:60], history[:-1], history[:10] + history[11:], history + history[-1:]):
         with pytest.raises(ValueError):
             evaluate(rows, history[-1][0], calendar)
 
 
-def test_holiday_does_not_count_but_missing_real_session_does():
+def test_holiday_is_skipped_by_the_exchange_calendar():
     history = prices([90, 89])
     holiday = history[-2][0]
     result = evaluate([r for r in history if r[0] != holiday], history[-1][0],
                       lambda day: day.weekday() < 5 and day != holiday)
-    assert result["streak"] == 1
+    assert result["row"]["target_pct"] == 0
 
 
-def service(streak=2, subscribers=("only-opted-in",), cached=True):
-    history = prices([90 - i for i in range(streak)])
+def service(changed=True, subscribers=("only-opted-in",), cached=True):
+    history = prices([91 if changed else 99])
     today = history[-1][0]
     result = evaluate(history, today, lambda day: day.weekday() < 5)
     cursor = MagicMock()
@@ -88,9 +76,8 @@ def service(streak=2, subscribers=("only-opted-in",), cached=True):
                 now=lambda: datetime.combine(today, datetime.min.time(), timezone(timedelta(hours=8))).replace(hour=14),
                 send=Mock(), quiet=Mock(return_value=False), enabled=lambda: True)
     worker = ReductionAlerts(**deps)
-    event = {**result, "next_day": (today + timedelta(days=1)).isoformat(),
-             "kind": "warning" if streak == 2 else "reduce"}
-    worker._user_events = Mock(return_value=[event] if streak in (2, 3) else [])
+    event = change_event(result["previous"], result["row"], (today + timedelta(days=1)).isoformat())
+    worker._user_events = Mock(return_value=[event] if event else [])
     return worker, deps, cursor, conn
 
 
@@ -120,11 +107,10 @@ def test_provider_retry_window_expired_never_resends_unknown_result():
     deps["send"].assert_not_called()
 
 
-def test_first_day_and_fourth_day_do_not_send():
-    for streak in (1, 4):
-        worker, deps, _, _ = service(streak)
-        worker.run()
-        deps["send"].assert_not_called()
+def test_unchanged_allocation_does_not_send():
+    worker, deps, _, _ = service(changed=False)
+    worker.run()
+    deps["send"].assert_not_called()
 
 
 def test_missing_official_close_or_failed_snapshot_never_sends():
@@ -145,7 +131,7 @@ def test_successful_fetch_saves_verified_close_and_then_notifies():
     worker, deps, _, _ = service(cached=False)
     worker.run()
     assert deps["save"].call_args.args[0] == SNAPSHOT_KEY
-    assert deps["save"].call_args.args[1]["streak"] == 2
+    assert deps["save"].call_args.args[1]["row"]["target_pct"] == 0
     deps["send"].assert_called_once()
 
 
@@ -259,7 +245,7 @@ def test_admin_test_is_labeled_and_only_goes_to_caller_with_separate_level():
     write = next(call for call in cur.execute.call_args_list if "INSERT INTO taiex_reduction_deliveries" in call.args[0])
     assert write.args[1][1] == "admin-self"
     assert "測試通知" in write.args[1][-1]
-    assert "並非真實減碼訊號" in write.args[1][-1]
+    assert "並非真實加減碼訊號" in write.args[1][-1]
     assert "10" in write.args[0]
     deps["history"].assert_not_called()
 

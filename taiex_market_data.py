@@ -2,9 +2,12 @@
 from datetime import date, timedelta
 import math
 import re
+import time
 
 URL = "https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST"
 SOURCE = "TWSE 加權指數官方月收盤"
+# 加減碼規則要看 60 日高點與持股路徑；回測中 12 個月即與全歷史一致，多留半年。
+MONTHS = 18
 
 
 def parse_month(payload, month, as_of):
@@ -30,9 +33,9 @@ def parse_month(payload, month, as_of):
     return sorted(prices.items())
 
 
-def official_history(as_of, load, save, get):
+def official_history(as_of, load, save, get, sleep=time.sleep):
     months, cursor = [], as_of.replace(day=1)
-    for _ in range(4):
+    for _ in range(MONTHS):
         months.append(cursor)
         cursor = (cursor - timedelta(days=1)).replace(day=1)
     result = []
@@ -44,6 +47,7 @@ def official_history(as_of, load, save, get):
         if cached.get("fetched_on", "") >= complete_on and cached.get("raw"):
             rows = parse_month(cached["raw"], month, as_of)
         else:
+            sleep(0.6)  # 首次要補很多個月，避免被證交所擋。
             response = get(URL, params={"date": month.strftime("%Y%m01"), "response": "json"},
                            headers={"User-Agent": "Mozilla/5.0"}, timeout=(3, 8))
             response.raise_for_status()

@@ -1,19 +1,21 @@
-"""Read-only premarket recap of the existing per-user MA20 reminder state."""
+"""Read-only premarket recap of the existing per-user position-size reminder state."""
 from datetime import date, timedelta
 from html import escape
 import json
 import math
 
-COLORS = {"warning":"#9B671B", "reduce":"#B53535", "refill":"#167451",
-          "tracking":"#214B5B", "neutral":"#214B5B", "unavailable":"#7A6544"}
+from taiex_cycle import price_lines
+
+COLORS = {"reduce":"#B53535", "refill":"#167451",
+          "neutral":"#214B5B", "unavailable":"#7A6544"}
 
 
-def unavailable(detail="最近收盤的月線警示尚未確認，不能判定為無警示。"):
-    return {"kind":"unavailable", "title":"月線警示資料待更新", "lines":[detail]}
+def unavailable(detail="最近收盤的加減碼訊號尚未確認，不能判定為無訊號。"):
+    return {"kind":"unavailable", "title":"加減碼資料待更新", "lines":[detail]}
 
 
 def summarize(state, today, calendar):
-    if not isinstance(state, dict) or not state.get("as_of"):
+    if not isinstance(state, dict) or state.get("rule") != "ab1":
         return unavailable("提醒已開啟，等待第一筆完成的收盤分析；不補發舊走勢。")
     day = date.fromisoformat(state["as_of"])
     expected = today - timedelta(days=1)
@@ -21,54 +23,29 @@ def summarize(state, today, calendar):
         if calendar(expected):break
         expected -= timedelta(days=1)
     else:
-        return unavailable("交易日資訊不足，尚未確認最近收盤警示。")
-    rows = state.get("recent_rows") or []
-    row = next((r for r in reversed(rows) if r.get("date") == day.isoformat()), None)
-    if day < expected or day > today or not row:
+        return unavailable("交易日資訊不足，尚未確認最近收盤訊號。")
+    row = state.get("row") or {}
+    if day < expected or day > today or row.get("date") != day.isoformat():
         return unavailable(f"目前僅有 {day.isoformat()} 的紀錄；最近交易日狀態尚待確認。")
-    close, ma20 = row.get("close"), row.get("ma20")
-    if any(not isinstance(v,(int,float)) or isinstance(v,bool) or not math.isfinite(v) or v<=0 for v in (close,ma20)):
-        return unavailable("收盤或月線資料不足，未產生推測訊號。")
-    result = {"kind":"neutral", "title":"月線警示｜未有新訊號", "as_of":day.isoformat(),
-              "close":close, "ma20":ma20,
-              "lines":[f"加權收盤 {close:,.2f} · 20日均線 {ma20:,.2f}"]}
-    events = [e for e in state.get("events",[]) if e.get("date") == day.isoformat()]
-    event = max(events,key=lambda e:int(e.get("level",0)),default={})
-    kind = event.get("kind")
-    if kind == "warning":
-        result.update(kind="warning",title="月線警示｜第2日預警")
-        result["lines"].append("尚未確認減碼；下一交易日若仍收在月線下，才是第3日確認。")
-    elif kind in {"reduce","refill"}:
-        target = 50 if kind == "reduce" else event.get("target_pct")
-        if target not in {50,75,100} or not event.get("next_day") or (kind=="refill" and event.get("threshold") not in {3,4.5}):
+    numbers = [row.get(k) for k in ("close", "a_price", "b_price")]
+    if any(not isinstance(v,(int,float)) or isinstance(v,bool) or not math.isfinite(v) or v<=0 for v in numbers):
+        return unavailable("收盤資料不足，未產生推測訊號。")
+    if row.get("target_pct") not in {0,50,100}:
+        return unavailable("策略資料不完整，未推測配置比例。")
+    result = {"kind":"neutral", "title":"大盤加減碼｜未有新訊號", "as_of":day.isoformat(),
+              "close":row["close"], "target_pct":row["target_pct"],
+              "lines":[f"加權收盤 {row['close']:,.2f} · 策略股票配置 {row['target_pct']}%"]}
+    event = next((e for e in state.get("events", []) if e.get("date") == day.isoformat()), None)
+    if event:
+        if event.get("kind") not in {"reduce","refill"} or not event.get("next_day"):
             return unavailable("策略事件資料不完整，未推測執行比例或日期。")
-        result.update(kind=kind,title="月線警示｜第3日確認" if kind=="reduce" else f"月線回補｜反彈{event.get('threshold'):g}%")
+        down = event["kind"] == "reduce"
+        result.update(kind=event["kind"], title="大盤加減碼｜" + ("減碼" if down else "加碼"))
         target_day = str(event["next_day"])
         when = "今日收盤" if target_day==today.isoformat() and calendar(today) else target_day+" 收盤"
-        result["lines"].append(f"{when}策略目標：股票配置{'降至' if kind=='reduce' else '補至'} {target}%。")
-        if event.get("crossed_both"):
-            result["lines"].append("同次收盤跨過兩個回補門檻，合併摘要為補至100%。")
-    elif (state.get("cycle") or {}).get("pending"):
-        pending=state["cycle"]["pending"]
-        stage=pending.get("stage");target={0:50,1:75,2:100}.get(stage)
-        if target is None or not pending.get("date"):return unavailable()
-        result.update(kind="tracking",title="月線策略｜待執行目標")
-        result["lines"].append(f"預定 {pending['date']} 收盤股票配置目標 {target}%；不是實際庫存。")
-    elif state.get("cycle"):
-        result.update(kind="tracking",title="月線策略｜回補追蹤中")
-        cycle=state["cycle"];low=cycle.get("low")
-        if isinstance(low,(int,float)) and math.isfinite(low) and low>0:
-            result["lines"].append(f"本輪最低收盤 {low:,.2f}（{cycle.get('low_date') or '日期未提供'}）。")
-            result["lines"].append(f"低點反彈3%補至75%；4.5%補至100%。再破低會下修基準。")
-    elif state.get("streak") is None:
-        result["lines"].append("開啟時已在月線下，舊走勢不補發；等待下一次有效跌破。")
-    elif state.get("streak") == 1:
-        result["lines"].append("跌破後第1個交易日，尚未到第2日預警。")
-    elif row.get("below"):
-        result["lines"].append("目前在月線下；本次沒有新增減碼／回補事件。")
-    else:
-        result["lines"].append("最近收盤在月線上方，本次沒有新增減碼事件。")
-    result["source"] = row.get("source") or "已保存的月線警示資料"
+        result["lines"].append(f"{when}策略目標：股票配置{'降至' if down else '補至'} {row['target_pct']}%。")
+    result["lines"].extend(price_lines(row))
+    result["source"] = state.get("source") or "已保存的收盤分析"
     return result
 
 
@@ -101,32 +78,26 @@ def flex(brief):
     if not brief:return None
     color=COLORS[brief["kind"]]
     kind=brief["kind"]
-    status={"neutral":"無新訊號", "warning":"第2日預警", "reduce":"第3日確認",
-            "refill":brief["title"].split("｜")[-1],
-            "tracking":brief["title"].split("｜")[-1], "unavailable":"待更新"}[kind]
+    status={"neutral":"無新訊號", "reduce":"減碼", "refill":"加碼", "unavailable":"待更新"}[kind]
     def text(value,size="xs",tone="#68747F",bold=False,**extra):
         return dict(type="text",text=value,size=size,color=tone,wrap=True,
                     weight="bold" if bold else "regular",**extra)
     content=[{"type":"box","layout":"horizontal","alignItems":"center","spacing":"sm",
-              "contents":[text("月線策略","xxs","#7D8790",False,flex=1),
+              "contents":[text("大盤加減碼","xxs","#7D8790",False,flex=1),
                           text(brief.get("as_of", "收盤資料未確認"),"xxs","#7D8790",align="end",flex=1)]},
              text(status,"lg",color,True,margin="sm")]
-    has_metrics=all(isinstance(brief.get(k),(int,float)) and not isinstance(brief[k],bool)
-                    and math.isfinite(brief[k]) and brief[k]>0 for k in ("close","ma20"))
+    has_metrics=(isinstance(brief.get("close"),(int,float)) and math.isfinite(brief["close"])
+                 and brief["close"]>0 and brief.get("target_pct") in {0,50,100})
     if has_metrics:
         content.append({"type":"box","layout":"horizontal","margin":"md","spacing":"md",
                         "contents":[{"type":"box","layout":"vertical","flex":1,"spacing":"xs",
-                                     "contents":[text(label,"xxs"),text(f"{brief[key]:,.2f}","sm","#40515E",True)]}
-                                    for key,label in (("close","加權收盤"),("ma20","20日均線"))]})
+                                     "contents":[text(label,"xxs"),text(value,"sm","#40515E",True)]}
+                                    for label,value in (("加權收盤",f"{brief['close']:,.2f}"),
+                                                        ("策略股票配置",f"{brief['target_pct']}%"))]})
+    # The close and allocation live above in two columns; keep the action and trigger prices.
     details=brief["lines"][1:] if has_metrics else brief["lines"]
-    # The same numbers live above in two columns; keep the short interpretation below.
-    concise={"開啟時已在月線下，舊走勢不補發；等待下一次有效跌破。":
-             "月線下觀察中，舊訊號不補發。",
-             "最近收盤在月線上方，本次沒有新增減碼事件。":"收盤在月線上方。",
-             "目前在月線下；本次沒有新增減碼／回補事件。":"月線下觀察中。",
-             "跌破後第1個交易日，尚未到第2日預警。":"跌破第1日，尚未觸發預警。"}
     for i,line in enumerate(details):
-        content.append(text(concise.get(line,line),"sm" if kind in {"reduce","refill"} else "xs",color if kind in {"reduce","refill"} else "#68747F",
+        content.append(text(line,"sm" if kind in {"reduce","refill"} else "xs",color if kind in {"reduce","refill"} else "#68747F",
                             kind in {"reduce","refill"} and i==0,margin="md" if i==0 else "sm"))
     source=brief.get("source","")
     source="TWSE 官方收盤" if "TWSE" in source else source
@@ -140,6 +111,6 @@ def flex(brief):
 def html(brief):
     if not brief:return ""
     content=lines(brief);color=COLORS[brief["kind"]]
-    return (f'<section class="card premarket-ma20" aria-label="月線警示摘要" style="border-left:4px solid {color}">'
+    return (f'<section class="card premarket-ma20" aria-label="大盤加減碼摘要" style="border-left:4px solid {color}">'
             f'<h2 style="color:{color}">{escape(content[0])}</h2>'
             +''.join('<p>'+escape(line)+'</p>' for line in content[1:])+'</section>')

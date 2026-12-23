@@ -9,7 +9,7 @@ import jwt
 import pytest
 
 from taiex_cron_auth import authorized, AUDIENCE, ISSUER, REPOSITORY, WORKFLOW
-from taiex_market_data import parse_month, official_history
+from taiex_market_data import MONTHS, parse_month, official_history
 from taiex_jobs import ReminderJobs
 from taiex_reduction import evaluate
 
@@ -66,9 +66,9 @@ def test_us_ingest_and_monthly_workflow_credentials_cannot_cross_scopes(private_
     assert not authorized(monthly, None, None, keys, audience=US_AUDIENCE, workflow=US_WORKFLOW)
 
 
-def month_payload(month, days):
+def month_payload(month, days, year=115):
     return {"stat": "OK", "fields": ["日期", "收盤指數"],
-            "data": [[f"115/{month:02d}/{d:02d}", "42,000.00"] for d in days]}
+            "data": [[f"{year}/{month:02d}/{d:02d}", "42,000.00"] for d in days]}
 
 
 def test_official_month_handles_exchange_sessions_without_assuming_weekdays():
@@ -86,27 +86,27 @@ def test_incomplete_wrong_month_or_invalid_official_data_rejected(payload):
         parse_month(payload, date(2026,10,1), date(2026,11,10))
 
 
-def test_four_month_history_is_cached_and_requires_same_day_close():
+def test_long_history_is_cached_and_requires_same_day_close():
     cache = {}
     def save(k, v, **_):
         cache[k] = {"payload": v}
         return True
     def get(_, params, **kwargs):
-        month = int(params["date"][4:6])
+        year, month = int(params["date"][:4]) - 1911, int(params["date"][4:6])
         return SimpleNamespace(raise_for_status=lambda: None,
-            json=lambda: month_payload(month, list(range(1,11)) if month == 11 else [1,2,3]))
+            json=lambda: month_payload(month, list(range(1,11)) if (year, month) == (115, 11) else [1,2,3], year))
     network = Mock(side_effect=get)
-    rows = official_history(date(2026,11,10), lambda k, **_: cache.get(k), save, network)
-    assert network.call_count == 4 and rows[-1][0] == date(2026,11,10)
-    official_history(date(2026,11,10), lambda k, **_: cache.get(k), save, network)
-    assert network.call_count == 4
+    rows = official_history(date(2026,11,10), lambda k, **_: cache.get(k), save, network, sleep=lambda _: None)
+    assert network.call_count == MONTHS and rows[-1][0] == date(2026,11,10)
+    official_history(date(2026,11,10), lambda k, **_: cache.get(k), save, network, sleep=lambda _: None)
+    assert network.call_count == MONTHS
     with pytest.raises(ValueError):
-        official_history(date(2026,11,11), lambda k, **_: cache.get(k), save, network)
+        official_history(date(2026,11,11), lambda k, **_: cache.get(k), save, network, sleep=lambda _: None)
 
 
 def test_evaluate_accepts_complete_official_sessions_but_fixed_weekday_calendar_detects_gap():
     rows = []
-    day = date(2026,9,1)
+    day = date(2026,7,1)
     from datetime import timedelta
     while day <= date(2026,11,10):
         if day.weekday() < 5 and day != date(2026,10,23):
@@ -115,7 +115,7 @@ def test_evaluate_accepts_complete_official_sessions_but_fixed_weekday_calendar_
     with pytest.raises(ValueError):
         evaluate(rows, rows[-1][0], lambda d: d.weekday() < 5)
     sessions = {d for d, _ in rows}
-    assert evaluate(rows, rows[-1][0], lambda d: d in sessions)["streak"] == 0
+    assert evaluate(rows, rows[-1][0], lambda d: d in sessions)["row"]["target_pct"] == 100
 
 
 class MemoryStore:
