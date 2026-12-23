@@ -241,7 +241,7 @@ def top_codes(close_rows, shares, top=TOP_WEIGHTS):
     return sorted(caps, key=lambda c: -caps[c])[:top]
 
 
-def build_pulse(board, futures, fx, contributions, contrib_label, asof="", in_session=False, taiex=None):
+def build_pulse(board, futures, fx, contributions, contrib_label, asof="", in_session=False, taiex=None, cycle=None):
     ups = sorted((c for c in contributions if c[2] > 0), key=lambda c: -c[2])[:5]
     downs = sorted((c for c in contributions if c[2] < 0), key=lambda c: c[2])[:5]
     return {
@@ -249,7 +249,7 @@ def build_pulse(board, futures, fx, contributions, contrib_label, asof="", in_se
                     "flat": max(0, board["count"] - board["up"] - board["down"])} if board else None,
         "futures": futures, "fx": fx,
         "lift": ups, "drag": downs, "contrib_label": contrib_label,
-        "asof": asof, "in_session": in_session, "taiex": taiex,
+        "asof": asof, "in_session": in_session, "taiex": taiex, "cycle": cycle,
     }
 
 
@@ -409,6 +409,9 @@ def render(pulse):
             f'<div class="mp2-wh"><b>權值股對指數貢獻</b><small>{html.escape(pulse.get("contrib_label") or "")}・點數估算</small></div>'
             '<div class="mp2-wl"><span>拖累</span><span>拉抬</span></div>'
             + "".join(rows) + '</div>')
+    if pulse.get("cycle") and not pulse.get("in_session"):
+        import business_cycle
+        parts.append(business_cycle.render(pulse["cycle"]))
     if pulse.get("asof"):
         tail = "盤中每分鐘更新，收盤資料齊全後顯示完整大盤多空" if pulse.get("in_session") else "收盤後資料"
         parts.append(f'<p class="mp2-foot">資料時間 {html.escape(pulse["asof"])}・{tail}</p>')
@@ -497,13 +500,18 @@ PULSE_CSS = """
 """
 
 
+def _all_css():
+    import business_cycle
+    return PULSE_CSS + business_cycle.CSS
+
+
 def placeholder_html(body=None, built_at=None):
     """body 有值＝伺服器已備好內容，直接嵌入（不再顯示讀取中）。"""
     if body:
         inner, attrs = body, ' data-mp2-loaded="1" data-mp2-inline="1"' + (f' data-mp2-at="{int(built_at)}"' if built_at else "")
     else:
         inner, attrs = '<p class="mp2-loading">正在讀取大盤多空資料…</p>', ""
-    return (f'<style>{PULSE_CSS}</style>'
+    return (f'<style>{_all_css()}</style>'
             f'<section class="mp2-sec" aria-label="大盤多空" data-market-pulse{attrs}>'
             '<div class="mp2-title"><b>大盤多空</b><small>公開資料</small></div>'
             f'<div class="mp2-body" data-market-pulse-body>{inner}</div>'
