@@ -43764,7 +43764,8 @@ _STOCK_MARK_CACHE = {}
 
 def _cached_stock_marks(codes):
     """記憶體裡還新鮮的判讀 {代號: {欄: [字, 色]}}；不連網。"""
-    oldest = time.time() - (300 if _is_taiwan_intraday_window() else 1800)
+    now = taiwan_now()      # Yahoo 約慢 20 分鐘，收盤後半小時內也要勤換，才拿得到最後一筆
+    oldest = time.time() - (300 if now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) <= (14, 30) else 1800)
     with _WB_KLINE_LOCK:
         hits = {code: _STOCK_MARK_CACHE.get(code) for code in codes}
     return {code: hit[1] for code, hit in hits.items() if hit and hit[0] > oldest}
@@ -43798,11 +43799,18 @@ def web_stock_marks(uid):
                 code, lambda: [bar[:2] for bar in bars], revenue.get(code) or [])[0]
             chips = attempt("法人判讀", lambda: wb_flow.build_chips(inst.get(code) or [], bars), None)
             out[code] = stock_page.price_marks(value, chips)
+            if len(bars) > 1:
+                (day, close), before = bars[-1][:2], bars[-2][1]
+                out[code]["q"] = {"day": day.isoformat(), **stock_page.quote_cell(code, close, (close / before - 1) * 100)}
             if bars:
                 with _WB_KLINE_LOCK:
                     if len(_STOCK_MARK_CACHE) >= 200:
                         _STOCK_MARK_CACHE.pop(next(iter(_STOCK_MARK_CACHE)))
                     _STOCK_MARK_CACHE[code] = (now, out[code])
+    # 官方收盤公布後以官方為準，只有比它新的一天才蓋掉清單上的價格
+    official = _latest_close_day()[0]
+    official = official.isoformat() if official else ""
+    out = {code: {key: mark for key, mark in marks.items() if key != "q" or mark["day"] > official} for code, marks in out.items()}
     return jsonify(ok=True, marks=out), 200, {"Cache-Control": "no-store"}
 
 
@@ -60815,13 +60823,18 @@ def _inst_rows(days=25, codes=None, with_dealer=False):
         release_db_connection(conn)
 
 
-def _latest_close_rows():
+def _latest_close_day():
+    """最近一份官方收盤：(日期, {代號: 列})；讀不到時是 (None, {})。"""
     import hot_rank
     try:
         days = hot_rank.collect_days(taiwan_now().replace(tzinfo=None), requests, _HotRankDayStore(), need=1)
-        return days[0][1] if days else {}
+        return days[0] if days else (None, {})
     except Exception:
-        return {}
+        return None, {}
+
+
+def _latest_close_rows():
+    return _latest_close_day()[1]
 
 
 _HOME_CHIPS_CACHE = {"at": 0.0, "html": None}
@@ -60949,7 +60962,11 @@ def web_stocks(uid):
     finally:
         release_db_connection(conn)
     codes = holding + watch
-    close_rows = _latest_close_rows()
+    now = taiwan_now()
+    close_day, close_rows = _latest_close_day()
+    # 今天已經開盤、官方收盤還沒公布：先標明這是哪一天的收盤，等補上今天的價格
+    dated = f"{close_day.month}/{close_day.day}" if (
+        close_day and close_day < now.date() and now.hour >= 9 and is_twse_trading_day(now.date())) else ""
     revenue, fin = {}, _financial_store()
     if codes:
         try:
@@ -60967,7 +60984,7 @@ def web_stocks(uid):
         marks = stock_page.trend_marks(revenue.get(code), quarters)
         name = quote_row.get("name") or stock_display_name(code)
         return stock_page.list_row(code, short_company_name(name) if name else code, close,
-                                   change / (close - change) * 100 if close and close != change else None, *marks)
+                                   change / (close - change) * 100 if close and close != change else None, *marks, dated=dated)
 
     groups = [("我的持股", "hold", [row(c) for c in holding], "還沒有持股；可以在上面搜尋任一檔。"),
               ("自選股", "watch", [row(c) for c in watch], "還沒有自選股。")]
@@ -61067,6 +61084,35 @@ def _queue_swing_list(now):
     run_in_background("換股清單", job)
 
 
+def _swing_flows(codes, days=20):
+    """這幾檔近 20 個交易日的法人買賣超（張），由舊到新；讀不到就不畫圖，不擋整頁。"""
+    if not codes:
+        return {}
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT h.code, h.trade_date, h.foreign_net_lots, h.trust_net_lots, h.dealer_net_lots
+            FROM unnest(%s::text[]) AS wanted(code)
+            CROSS JOIN LATERAL (
+                SELECT * FROM inst_history WHERE code = wanted.code ORDER BY trade_date DESC LIMIT %s
+            ) h ORDER BY h.code, h.trade_date""", (codes, days))
+        rows = cursor.fetchall()
+        conn.rollback()
+        cursor.close()
+    except Exception as exc:
+        print(f"⚠️ 換股清單讀取法人買賣失敗：{type(exc).__name__}", flush=True)
+        return {}
+    finally:
+        if conn is not None:
+            release_db_connection(conn)
+    flows = {}
+    for code, day, *net in rows:
+        flows.setdefault(code, []).append((day.strftime("%Y%m%d"), *(v or 0 for v in net)))
+    return flows
+
+
 @app.get("/web/api/workbench/swing")
 @web_login_required
 def web_workbench_swing(uid):
@@ -61074,7 +61120,8 @@ def web_workbench_swing(uid):
     import swing_list
     state = _SwingStore().load(swing_list.STATE_KEY)
     chart_css = _stock_detail_css().replace("#sp-detail", "#swing-list")
-    return _workbench_json_response({"ok": True, "html": f"<style>{chart_css}</style>" + swing_list.render_page_body(state)})
+    return _workbench_json_response({"ok": True, "html": f"<style>{chart_css}</style>"
+                                    + swing_list.render_page_body(state, _swing_flows(swing_list.shown_codes(state)))})
 
 
 class _HotRankDayStore:

@@ -181,3 +181,13 @@ def test_watch_route_needs_csrf_and_saves_or_removes():
             scope["request"] = SimpleNamespace(form={"code": "1111", "save": save})
             assert route("u")[1] == (200 if allowed else 403)
     assert calls == [("add", "1111"), ("remove", "1111")]
+
+
+def test_list_price_shows_which_day_until_todays_price_arrives():
+    mark = ("成長", "up")
+    old = sp.list_row("1111", "測試", 88.0, 1.0, mark, mark, dated="12/22")
+    assert "<u>12/22</u>" in old and "data-quote" in old
+    assert "<u>" not in sp.list_row("1111", "測試", 88.0, 1.0, mark, mark)
+    cell = sp.quote_cell("2308", 993.0, -6.32)
+    assert "993.00" in cell["html"] and "6.32%" in cell["html"] and cell["lim"] == ""
+    assert "[data-quote]" in sp.MARKS_SCRIPT

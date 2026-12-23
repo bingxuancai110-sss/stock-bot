@@ -495,7 +495,8 @@ MARKS_SCRIPT = """<script>(function(){
   var wrap=document.currentScript.parentNode,codes=[],i=0;
   wrap.querySelectorAll('[data-marks]').forEach(function(row){if(row.querySelector('[data-mark]')&&codes.indexOf(row.dataset.marks)<0)codes.push(row.dataset.marks)});
   function put(code,marks){wrap.querySelectorAll('[data-marks="'+code+'"] [data-mark]').forEach(function(el){
-    var m=marks&&marks[el.dataset.mark];el.textContent=m?m[0]:'—';el.className='t-'+(m?m[1]:'soft');if(m)el.removeAttribute('data-mark')})}
+    var m=marks&&marks[el.dataset.mark];el.textContent=m?m[0]:'—';el.className='t-'+(m?m[1]:'soft');if(m)el.removeAttribute('data-mark')});
+    var q=marks&&marks.q;if(q)wrap.querySelectorAll('[data-marks="'+code+'"] [data-quote]').forEach(function(el){el.innerHTML=q.html;el.dataset.lim=q.lim})}
   function next(){
     var part=codes.slice(i,i+6);i+=6;if(!part.length||!wrap.isConnected)return;
     fetch('/web/api/stocks/marks?codes='+encodeURIComponent(part.join(',')),{credentials:'same-origin'}).then(function(r){return r.json()}).catch(function(){return{}})
@@ -506,11 +507,19 @@ MARKS_SCRIPT = """<script>(function(){
 })();</script>"""
 
 
-def list_row(code, name, price, pct, revenue, profit):
+def quote_cell(code, price, pct):
+    """清單名稱下面那一行：股價和漲跌。"""
+    return {"html": f"{price_text(price)} {change_html(pct)}", "lim": price_limits.state(price, pct, code)}
+
+
+def list_row(code, name, price, pct, revenue, profit, dated=""):
+    """dated：股價不是今天的時候，標出是哪一天的收盤。"""
+    quote = quote_cell(code, price, pct)
+    day = f' <u>{escape(dated)}</u>' if dated else ""
     cell = lambda mark: f'<em class="t-{mark[1]}">{escape(mark[0])}</em>'
     wait = lambda key: f'<em class="t-soft" data-mark="{key}">…</em>'
     return (f'<a class="sk-r" href="/web/stock-analysis?code={escape(code)}" data-app-nav="1" data-marks="{escape(code)}">'
-            f'<span><b>{escape(name)}</b><small data-lim="{price_limits.state(price, pct, code)}">{price_text(price)} {change_html(pct)}</small></span>{wait("v")}{cell(revenue)}{cell(profit)}{wait("f")}</a>')
+            f'<span><b>{escape(name)}</b><small data-quote data-lim="{quote["lim"]}">{quote["html"]}{day}</small></span>{wait("v")}{cell(revenue)}{cell(profit)}{wait("f")}</a>')
 
 
 def render_list(groups, query="", message=""):
@@ -530,7 +539,7 @@ def render_list(groups, query="", message=""):
             f'<input type="search" name="q" value="{escape(query, quote=True)}" placeholder="輸入代號或名稱，例如 2330" '
             'autocomplete="off" enterkeyhint="search" aria-label="搜尋股票"><button type="submit">查詢</button></form>'
             f'{msg}{"".join(radios)}<div class="sk-tabs">{"".join(tabs)}</div>{"".join(panels)}{LIST_SCRIPT}{MARKS_SCRIPT}'
-            '<p class="sk-foot">點一檔就看它的個股概況。名稱下面是最近一次收盤價；股價欄是和同業、和自己過去一年比；營收看近三個月，獲利看近四季，法人看近 10 天。ETF 沒有營收和獲利。</p></div>')
+            '<p class="sk-foot">點一檔就看它的個股概況。名稱下面是最新股價，盤中約慢 20 分鐘；股價欄是和同業、和自己過去一年比；營收看近三個月，獲利看近四季，法人看近 10 天。ETF 沒有營收和獲利。</p></div>')
 
 
 LIST_SCRIPT = """<script>(function(){
@@ -563,6 +572,7 @@ LIST_CSS = """
 .sk-th i{font-style:normal;font-size:12.5px;color:var(--st-ink-faint,#6B7F92)}
 .sk-r>span{min-width:0;text-align:left}
 .sk-r b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:700;line-height:1.35}
+.sk-r small u{margin-left:2px;text-decoration:none;color:var(--st-ink-faint,#8A98A8)}
 .sk-r small{font-size:12.5px;white-space:nowrap;color:var(--st-ink-soft,#4D6074)}
 .sk-r em{font-style:normal;font-size:14.5px;font-weight:700;white-space:nowrap}
 .sk-r .up,.sk-r .t-up{color:var(--st-up,#D12C2F)}.sk-r .down,.sk-r .t-down{color:var(--st-down,#0F9D63)}.sk-r .t-navy{color:var(--st-accent,#1F5A85)}.sk-r .t-warn{color:var(--st-warn,#B25E00)}.sk-r .t-soft{color:var(--st-ink-soft,#4D6074)}
