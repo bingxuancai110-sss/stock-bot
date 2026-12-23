@@ -1,4 +1,4 @@
-"""選股台「換股」分頁：照固定規則列出要賣、要買、續抱的股票並記成績，不下單。
+"""選股台「波段」分頁：照固定規則列出要賣、要買、續抱的股票並記成績，不下單。
 
 - 每 10 個交易日排一次：近 60 日漲幅、近 20 日波動、月營收相對近 12 月高點，集中買前 3 名；
   另外並行記 5 檔、10 檔兩種做法，頁面可切換。
@@ -349,7 +349,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
         try:
             snapshot = fetch_day(datetime.strptime(text, "%Y%m%d").date(), http)
         except Exception as exc:        # 一天抓不到不擋其他天，下次再試
-            print(f"換股清單 {text} 收盤暫時抓不到：{type(exc).__name__}", flush=True)
+            print(f"波段清單 {text} 收盤暫時抓不到：{type(exc).__name__}", flush=True)
             continue
         if snapshot.get("closed"):
             # 當天的「查無資料」可能只是還沒公布，隔天再認定休市。

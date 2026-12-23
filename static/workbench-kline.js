@@ -16,7 +16,7 @@
     blackhorse: ['法人', 'MACD', 'KD'],
     turning: ['法人', 'MACD', 'KD'],
     chips: ['法人', 'MACD', 'KD'],
-    // 換股：重點是圖上的停損、成本、加碼、停利線
+    // 波段：重點是圖上的停損、成本、加碼、停利線
     swing: ['法人', 'MACD', 'KD']
   };
   const MAINS = ['均線', '布林'];
