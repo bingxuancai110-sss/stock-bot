@@ -30147,7 +30147,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
 <link rel="stylesheet" href="/static/ui-feedback.css?v=brand-3">
 <link rel="stylesheet" href="/static/app-shell.css?v=layout-1218">
-<link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-13">
+<link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-14">
 <link rel="stylesheet" href="/static/stock-compare.css?v=7">
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
@@ -30166,7 +30166,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=9"></script>
+<script defer src="/static/workbench-kline.js?v=10"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -50974,6 +50974,10 @@ def _market_monitor_tick():
         except Exception as exc:
             print(f"選股紀錄補存暫緩：{type(exc).__name__}", flush=True)
         try:
+            _queue_swing_list(now)
+        except Exception as exc:
+            print(f"換股清單暫緩：{type(exc).__name__}", flush=True)
+        try:
             _queue_active_etf_market_sync(now)
             _queue_etf_research_bootstrap(now)
             _queue_etf_report_notice_seed(now)
@@ -52961,7 +52965,7 @@ def build_workbench_review_payload():
 def render_workbench_body(initial_tab=""):
     """正式工作台只回傳前端殼；真實資料由同源、權杖保護的快照 API 局部載入。"""
     initial_tab = str(initial_tab or "").strip()
-    if initial_tab not in {"雷達", "轉折", "籌碼", "成效", "我的排行", "ETF", "策略研究"}:
+    if initial_tab not in {"雷達", "轉折", "籌碼", "換股", "成效", "我的排行", "ETF", "策略研究"}:
         initial_tab = ""
     body = price_limits.JS + r'''
 <section class="wb-shell" id="stockbot-workbench" data-workbench="snapshot-first-v1" data-initial-tab="__INITIAL_TAB__">
@@ -53031,7 +53035,7 @@ def render_workbench_body(initial_tab=""):
   function latestSourceDate(data){var sourceDates=Object.keys((data&&data.sources)||{}).map(function(k){var s=data.sources[k]||{};return s.date||s.computed_at||'';}).filter(Boolean);return sourceDates.length?sourceDates.sort().slice(-1)[0]:'未標日期';}
   function workbenchStatusText(data, marketOpen){return '最近資料：'+latestSourceDate(data)+'｜'+(marketOpen?'只更新目前可見標的，每 15 秒一次；排名仍依資料':'價格不再輪詢，固定使用已確認的正式收盤校正');}
   function isEtf(row){return row&&row.source==='ETF';}
-  function sources(){var order=['黑馬','雷達','轉折','籌碼','成效','我的排行'];return order.filter(function(s){if(s==='成效')return true;if(s==='我的排行')return !!(state.personal&&Object.keys(state.personal.rank_summary||{}).length);return true;});}
+  function sources(){var order=['黑馬','雷達','轉折','籌碼','換股','成效','我的排行'];return order.filter(function(s){if(s==='成效')return true;if(s==='我的排行')return !!(state.personal&&Object.keys(state.personal.rank_summary||{}).length);return true;});}
   function renderAssetTabs(){document.querySelectorAll('#wb-asset-tabs button').forEach(function(b){b.classList.toggle('on',b.dataset.asset===state.assetMode);});}
   var labBody=document.getElementById('wb-lab-body'), labLoaded=false;
   var LAB_DISPLAY={
@@ -53383,7 +53387,7 @@ def render_workbench_body(initial_tab=""):
     if(bar){bar.style.width='35%';progressTimer=window.setInterval(function(){if(pct)pct.textContent=((performance.now()-labStarted)/1000).toFixed(1)+' 秒';},100);}
     fetch(api('/web/api/workbench/strategy-lab'+(force?'?refresh=1':'')),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));return r.json();}).then(function(data){if(!data.ok)throw new Error(data.error||'載入失敗');if(progressTimer)clearInterval(progressTimer);if(pct)pct.textContent='實際耗時 '+((performance.now()-labStarted)/1000).toFixed(2)+' 秒';if(bar)bar.style.width='100%';finishWorkbenchLoad('策略研究完成');labLoaded=true;renderStrategyLab(data);}).catch(function(e){if(progressTimer)clearInterval(progressTimer);finishWorkbenchLoad('策略研究失敗');if(labBody)labBody.innerHTML='<div class="wb-lab-note">策略研究資料暫時無法載入：'+esc(String(e.message||e))+'；請按重新讀取重試。</div>';});
   }
-  function renderTabs(){var list=sources();if(list.indexOf(state.source)<0)state.source=list[0]||'';tabs.innerHTML=list.map(function(s){var loaded=!!state.loadedSources[s];var n=s==='成效'||s==='我的排行'?'':(loaded?' <small>'+state.rows.filter(function(r){return r.source===s}).length+'</small>':'');return '<button type="button" class="'+(state.source===s?'on':'')+'" data-source="'+esc(s)+'">'+esc(s)+n+'</button>'}).join('');}
+  function renderTabs(){var list=sources();if(list.indexOf(state.source)<0)state.source=list[0]||'';tabs.innerHTML=list.map(function(s){var loaded=!!state.loadedSources[s];var n=s==='換股'||s==='成效'||s==='我的排行'?'':(loaded?' <small>'+state.rows.filter(function(r){return r.source===s}).length+'</small>':'');return '<button type="button" class="'+(state.source===s?'on':'')+'" data-source="'+esc(s)+'">'+esc(s)+n+'</button>'}).join('');}
   function filtered(){var q=state.query.trim().toLowerCase();return state.rows.filter(function(r){var etf=r.source==='ETF';return (state.source==='全部'||r.source===state.source)&&(!q||[r.code,r.name,r.industry].join(' ').toLowerCase().indexOf(q)>-1)&&(state.kind==='all'||(state.kind==='etf'?etf:!etf))&&(state.dir==='all'||(state.dir==='up'&&Number(r.change_pct)>0)||(state.dir==='down'&&Number(r.change_pct)<0));}).sort(function(a,b){var av=sortValue(a),bv=sortValue(b);if(av==null||bv==null)return (av==null)-(bv==null);return state.desc?bv-av:av-bv;});}
   /* 排序要和畫面上看到的數字一致：雷達圓圈顯示的是 legacy_score，不是空的 score。沒有數字的一律排最後。 */
   function sortValue(r){
@@ -53404,6 +53408,26 @@ def render_workbench_body(initial_tab=""):
     /* 成效、我的排行沒有可排序的清單，不要留著沒作用的按鈕；外框樣式有 !important，只設 hidden 蓋不過 */
     var bar=document.getElementById('wb-mobile-sort');
     if(state.source==='成效'||state.source==='我的排行')bar.style.setProperty('display','none','important');else bar.style.removeProperty('display');
+  }
+  // 展開中、看得到的那幾檔才讀 K 線；點位由伺服器算好放在 data-plan。
+  function swingCharts(){
+    rowsEl.querySelectorAll('.sw-k[open]').forEach(function(box){
+      if(box.dataset.mounted||!box.offsetParent)return;
+      box.dataset.mounted='1';
+      wbkMount(box,{url:api('/web/api/workbench/kline?code='+encodeURIComponent(box.dataset.code)+'&mode=stock'),mode:'swing',plan:JSON.parse(box.dataset.plan)});
+    });
+  }
+  rowsEl.addEventListener('toggle',function(e){if(e.target.classList.contains('sw-k'))swingCharts();},true);
+  rowsEl.addEventListener('change',function(e){if(e.target.classList.contains('sw-pick'))swingCharts();});
+  function renderSwing(){
+    count.textContent='';note.textContent='';status.textContent='換股清單';
+    if(state.swingHtml){rowsEl.innerHTML=state.swingHtml;swingCharts();return;}
+    rowsEl.innerHTML='<div class="wb-empty" role="status">正在讀取換股清單…</div>';
+    if(state.swingLoading)return;
+    state.swingLoading=true;
+    fetch(api('/web/api/workbench/swing'),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(function(data){
+      state.swingLoading=false;state.swingHtml=data.html;if(state.source==='換股'){rowsEl.innerHTML=data.html;swingCharts();}
+    }).catch(function(){state.swingLoading=false;if(state.source==='換股')rowsEl.innerHTML='<div class="wb-empty">換股清單暫時讀不到，稍後再點一次。</div>';});
   }
   function reviewPct(v){return v==null?'待確認':(Number(v)>0?'+':'')+Number(v).toFixed(1)+'%';}
   function reviewRate(v){return v==null?'待確認':Number(v).toFixed(0)+'%';}
@@ -53942,7 +53966,7 @@ function bindFactors(){
     if(sel)sel.onchange=function(){state.scoreChangeSort=sel.value;renderScoreChanges();};
     scoreChangePanel.querySelectorAll('[data-score-change-code]').forEach(function(btn){btn.onclick=function(){var code=btn.getAttribute('data-score-change-code');var row=state.rows.find(function(r){return r.source==='黑馬'&&String(r.code)===String(code);});if(row)showDetail(row);};});
   }
-  function render(){syncSort();radarBanner.hidden=true;arrivalObserver?.disconnect();renderScoreChanges();renderAssetTabs();renderTabs();var lab=state.assetMode==='lab'||state.source==='策略研究';root.classList.toggle('wb-lab-active',lab);var tools=document.querySelector('.wb-tools'),fp=document.getElementById('wb-filter-panel'),ms=document.getElementById('wb-mobile-sort'),meta=document.querySelector('.wb-meta'),table=document.getElementById('wb-table'),labEl=document.getElementById('wb-strategy-lab'),sourceTabs=document.getElementById('wb-tabs'),intro=document.querySelector('.wb-intro');[tools,ms,meta,table,sourceTabs,intro].forEach(function(el){if(el)el.hidden=lab;});var wbxOwn=state.source==='轉折'||state.source==='籌碼';root.classList.toggle('wbx-own',wbxOwn);if(ms&&wbxOwn)ms.hidden=true;if(fp)fp.hidden=lab||wbxOwn||!state.filterOpen;var filterButton=document.getElementById('wb-filter');if(filterButton)filterButton.hidden=wbxOwn;if(filterButton)filterButton.setAttribute('aria-expanded',String(!!state.filterOpen));if(labEl)labEl.hidden=!lab;if(lab){state.source='策略研究';status.textContent='策略研究實驗室';loadStrategyLab(false);return;}document.querySelector('.wb-head').hidden=['成效','轉折','籌碼','ETF','我的排行'].indexOf(state.source)>=0;if(state.source==='成效'){renderReview();return;}if(state.source!=='黑馬'&&state.source!=='雷達'&&state.source!=='成效'&&state.source!=='我的排行'&&!state.loadedSources[state.source]){rowsEl.innerHTML='<div class="wb-empty">正在準備 '+esc(state.source)+'…</div>';return;}var list=filtered();if(state.source==='轉折'){renderTurningGrouped();return;}if(state.source==='籌碼'){renderChipsGrouped(list);return;}if(state.source==='ETF'){renderEtfGrouped(list);return;}document.querySelectorAll('.wb-head button').forEach(function(b){b.classList.toggle('on',b.dataset.sort===state.sort)});if(state.source==='我的排行'){var rank=state.personal&&state.personal.rank_summary||{};var rankHtml=['short','long'].map(function(k){var r=rank[k]||{},delta=r.delta==null?'尚無前次比較':(r.delta>0?'↑ '+r.delta:'↓ '+Math.abs(r.delta))+' 名';return '<div class="wb-rank-card"><small>'+esc(r.label||k)+'</small><b>'+(r.rank==null?'尚無名次':'第 '+esc(r.rank)+' 名')+'</b><span class="'+(r.direction==='up'?'wb-up':r.direction==='down'?'wb-down':'wb-flat')+'">'+esc(delta)+'</span><em>'+esc(r.snapshot_date||'尚無已保存排名')+'</em></div>';}).join('');count.textContent='只顯示你的已保存排行榜名次';rowsEl.innerHTML='<div class="wb-rank-grid">'+(rankHtml||'<div class="wb-rank-card">目前尚無已保存排名。</div>')+'</div>';return;}var sourceTotal=(state.source==='黑馬'||state.source==='雷達')?state.rows.filter(function(r){return r.source===state.source;}).length:list.length;var sourceMeta=state.sources[state.source]||{};if(state.source==='雷達'||state.source==='黑馬'){var stamp=sourceMeta.computed_at?new Date(String(sourceMeta.computed_at).replace(' ','T')).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'未標時間';note.textContent='籌碼 '+(sourceMeta.date||'未確認')+(state.source==='黑馬'?' · 行情 '+((sourceMeta.quote_date_min&&sourceMeta.quote_date_min!==sourceMeta.quote_date?sourceMeta.quote_date_min+'～':'')+(sourceMeta.quote_date||'未確認'))+(sourceMeta.unknown_quote_count?'（部分未確認）':''):'')+' · 更新 '+stamp+(sourceMeta.stale?(sourceMeta.building?' · 更新中':' · 更新暫緩'):'');}if((state.source==='黑馬'||state.source==='雷達')&&sourceMeta.building&&!sourceTotal){count.textContent='資料更新中';rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(state.source)+'資料正在重新整理</b><small>'+esc(sourceMeta.note||'目前沒有可用資料，系統正在背景掃描；完成後會自動載入。')+'</small></div>';return;}count.innerHTML='符合條件 <b>'+list.length+'</b> 檔'+(state.source==='雷達'&&sourceMeta.scan_limited?' · 深度檢查 '+esc(sourceMeta.deep_scanned)+' 檔候選，非全市場完整排行':'');if(state.source==='黑馬'||state.source==='雷達'){if(!list.length){var emptyMessage=sourceTotal?'目前的搜尋或篩選條件沒有符合資料。':(sourceMeta.no_candidates?'完整掃描已完成，但目前沒有符合雷達條件的標的。':'目前沒有可用的'+state.source+'結果。');var emptyNote=sourceTotal?'請清除搜尋文字或放寬篩選條件。':(sourceMeta.note||('資料日期：'+(sourceMeta.date||'未標日期')+'；可稍後重新整理。'));rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(emptyMessage)+'</b><small>'+esc(emptyNote)+'</small></div>';renderRadarArrivals();return;}rowsEl.innerHTML=wbxRichList(list);wbxSparkLoad();renderRadarArrivals();return;}rowsEl.innerHTML=list.length?list.map(renderRichRow).join(''):'<div class="wb-skeleton" style="animation:none;background:#fff;color:#746d61;padding:18px">目前沒有符合條件的已保存資料。</div>';}   var detailMotionCleanups=[];
+  function render(){syncSort();radarBanner.hidden=true;arrivalObserver?.disconnect();renderScoreChanges();renderAssetTabs();renderTabs();var lab=state.assetMode==='lab'||state.source==='策略研究';root.classList.toggle('wb-lab-active',lab);var tools=document.querySelector('.wb-tools'),fp=document.getElementById('wb-filter-panel'),ms=document.getElementById('wb-mobile-sort'),meta=document.querySelector('.wb-meta'),table=document.getElementById('wb-table'),labEl=document.getElementById('wb-strategy-lab'),sourceTabs=document.getElementById('wb-tabs'),intro=document.querySelector('.wb-intro');[tools,ms,meta,table,sourceTabs,intro].forEach(function(el){if(el)el.hidden=lab;});[tools,meta].forEach(function(el){if(!el)return;if(state.source==='換股')el.style.setProperty('display','none','important');else el.style.removeProperty('display');});var wbxOwn=state.source==='轉折'||state.source==='籌碼'||state.source==='換股';root.classList.toggle('wbx-own',wbxOwn);if(ms&&wbxOwn)ms.hidden=true;if(fp)fp.hidden=lab||wbxOwn||!state.filterOpen;var filterButton=document.getElementById('wb-filter');if(filterButton)filterButton.hidden=wbxOwn;if(filterButton)filterButton.setAttribute('aria-expanded',String(!!state.filterOpen));if(labEl)labEl.hidden=!lab;if(lab){state.source='策略研究';status.textContent='策略研究實驗室';loadStrategyLab(false);return;}document.querySelector('.wb-head').hidden=['換股','成效','轉折','籌碼','ETF','我的排行'].indexOf(state.source)>=0;if(state.source==='換股'){renderSwing();return;}if(state.source==='成效'){renderReview();return;}if(state.source!=='黑馬'&&state.source!=='雷達'&&state.source!=='成效'&&state.source!=='我的排行'&&!state.loadedSources[state.source]){rowsEl.innerHTML='<div class="wb-empty">正在準備 '+esc(state.source)+'…</div>';return;}var list=filtered();if(state.source==='轉折'){renderTurningGrouped();return;}if(state.source==='籌碼'){renderChipsGrouped(list);return;}if(state.source==='ETF'){renderEtfGrouped(list);return;}document.querySelectorAll('.wb-head button').forEach(function(b){b.classList.toggle('on',b.dataset.sort===state.sort)});if(state.source==='我的排行'){var rank=state.personal&&state.personal.rank_summary||{};var rankHtml=['short','long'].map(function(k){var r=rank[k]||{},delta=r.delta==null?'尚無前次比較':(r.delta>0?'↑ '+r.delta:'↓ '+Math.abs(r.delta))+' 名';return '<div class="wb-rank-card"><small>'+esc(r.label||k)+'</small><b>'+(r.rank==null?'尚無名次':'第 '+esc(r.rank)+' 名')+'</b><span class="'+(r.direction==='up'?'wb-up':r.direction==='down'?'wb-down':'wb-flat')+'">'+esc(delta)+'</span><em>'+esc(r.snapshot_date||'尚無已保存排名')+'</em></div>';}).join('');count.textContent='只顯示你的已保存排行榜名次';rowsEl.innerHTML='<div class="wb-rank-grid">'+(rankHtml||'<div class="wb-rank-card">目前尚無已保存排名。</div>')+'</div>';return;}var sourceTotal=(state.source==='黑馬'||state.source==='雷達')?state.rows.filter(function(r){return r.source===state.source;}).length:list.length;var sourceMeta=state.sources[state.source]||{};if(state.source==='雷達'||state.source==='黑馬'){var stamp=sourceMeta.computed_at?new Date(String(sourceMeta.computed_at).replace(' ','T')).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'未標時間';note.textContent='籌碼 '+(sourceMeta.date||'未確認')+(state.source==='黑馬'?' · 行情 '+((sourceMeta.quote_date_min&&sourceMeta.quote_date_min!==sourceMeta.quote_date?sourceMeta.quote_date_min+'～':'')+(sourceMeta.quote_date||'未確認'))+(sourceMeta.unknown_quote_count?'（部分未確認）':''):'')+' · 更新 '+stamp+(sourceMeta.stale?(sourceMeta.building?' · 更新中':' · 更新暫緩'):'');}if((state.source==='黑馬'||state.source==='雷達')&&sourceMeta.building&&!sourceTotal){count.textContent='資料更新中';rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(state.source)+'資料正在重新整理</b><small>'+esc(sourceMeta.note||'目前沒有可用資料，系統正在背景掃描；完成後會自動載入。')+'</small></div>';return;}count.innerHTML='符合條件 <b>'+list.length+'</b> 檔'+(state.source==='雷達'&&sourceMeta.scan_limited?' · 深度檢查 '+esc(sourceMeta.deep_scanned)+' 檔候選，非全市場完整排行':'');if(state.source==='黑馬'||state.source==='雷達'){if(!list.length){var emptyMessage=sourceTotal?'目前的搜尋或篩選條件沒有符合資料。':(sourceMeta.no_candidates?'完整掃描已完成，但目前沒有符合雷達條件的標的。':'目前沒有可用的'+state.source+'結果。');var emptyNote=sourceTotal?'請清除搜尋文字或放寬篩選條件。':(sourceMeta.note||('資料日期：'+(sourceMeta.date||'未標日期')+'；可稍後重新整理。'));rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(emptyMessage)+'</b><small>'+esc(emptyNote)+'</small></div>';renderRadarArrivals();return;}rowsEl.innerHTML=wbxRichList(list);wbxSparkLoad();renderRadarArrivals();return;}rowsEl.innerHTML=list.length?list.map(renderRichRow).join(''):'<div class="wb-skeleton" style="animation:none;background:#fff;color:#746d61;padding:18px">目前沒有符合條件的已保存資料。</div>';}   var detailMotionCleanups=[];
   function clearDetailMotion(){
     detailMotionCleanups.splice(0).forEach(function(stop){stop();});
   }
@@ -54281,7 +54305,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=9;
+  var WBK_V=10;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
@@ -54733,7 +54757,7 @@ function bindFactors(){
   }
 
   function loadSource(source, forceRefresh){
-    if(!source||source==='成效'||source==='我的排行')return;
+    if(!source||source==='換股'||source==='成效'||source==='我的排行')return;
     state.source=source;
     // Explicit navigation may finish during drawer dismissal. viewEpoch still rejects older responses.
     state.closingDrawer=false;
@@ -54771,7 +54795,7 @@ function bindFactors(){
       if(window.stockBotFinishPageLoading)window.stockBotFinishPageLoading();
       return;
     }
-    if(target==='成效'||target==='我的排行'){
+    if(target==='換股'||target==='成效'||target==='我的排行'){
       state.assetMode='stock';state.source=target;render();
       finishWorkbenchLoad('已開啟');
       if(window.stockBotFinishPageLoading)window.stockBotFinishPageLoading();
@@ -54792,7 +54816,7 @@ function bindFactors(){
     var button=e.target.closest('button[data-source]');
     if(!button)return;
     var source=button.dataset.source;
-    if(source==='成效'||source==='我的排行'){
+    if(source==='換股'||source==='成效'||source==='我的排行'){
       state.source=source;
       render();
       return;
@@ -54810,6 +54834,7 @@ function bindFactors(){
   };
   document.getElementById('wb-refresh').onclick=function(){
     if(state.assetMode==='lab')loadStrategyLab(true);
+    else if(state.source==='換股'){state.swingHtml=null;render();}
     else if(state.source==='成效'){state.reviewPollCount=0;requestReview(true);}
     else loadSource(state.source||'黑馬',true);
   };
@@ -60968,6 +60993,88 @@ def web_hot_rank(uid):
     response = make_response(respond_page("熱門排行", hot_rank.render_page_body(board, tab, include_etf), "hot_rank"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+class _SwingStore:
+    """換股清單的快照：每天一份收盤、每月一份營收，不過期。
+
+    直接查資料庫、不進共享快照的記憶體快取：一次要讀 61 天，留著會吃掉幾十 MB。
+    """
+    def _run(self, sql, params, fetch=False):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(sql, params)
+            row = cur.fetchone() if fetch else None
+            conn.commit()
+            cur.close()
+            return row
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            release_db_connection(conn)
+
+    def load(self, key):
+        row = self._run("SELECT payload FROM shared_data_snapshots WHERE snapshot_key = %s", (key,), fetch=True)
+        if not row:
+            return None
+        return json.loads(row[0]) if isinstance(row[0], str) else row[0]
+
+    def save(self, key, payload):
+        self._run("""INSERT INTO shared_data_snapshots (snapshot_key, computed_at, payload, source_meta)
+                     VALUES (%s, NOW(), CAST(%s AS JSONB), CAST(%s AS JSONB))
+                     ON CONFLICT (snapshot_key) DO UPDATE SET
+                         computed_at = EXCLUDED.computed_at, payload = EXCLUDED.payload""",
+                  (key, json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                   '{"source":"swing_list"}'))
+
+    def delete(self, key):
+        self._run("DELETE FROM shared_data_snapshots WHERE snapshot_key = %s", (key,))
+
+
+_SWING_JOB = {"at": 0.0, "done": ""}
+
+
+def _queue_swing_list(now):
+    """收盤後更新換股清單；第一次上線每次補幾天，直到 61 天湊齊。"""
+    import swing_list
+    day = now.date()
+    if (now.hour, now.minute) < (15, 30):
+        day -= timedelta(days=1)
+    for _ in range(20):
+        if is_twse_trading_day(day):
+            break
+        day -= timedelta(days=1)
+    key = day.strftime("%Y%m%d")
+    if _SWING_JOB["done"] == key or time.time() - _SWING_JOB["at"] < 240:
+        return
+    if not _background_work_memory_safe(reserve_mb=60):
+        return
+    _SWING_JOB["at"] = time.time()
+
+    def job():
+        store = _SwingStore()
+        state = swing_list.update(store.load(swing_list.STATE_KEY), now.replace(tzinfo=None),
+                                  store, requests)
+        store.save(swing_list.STATE_KEY, state)
+        if state.get("books") and state.get("applied") == key:
+            _SWING_JOB["done"] = key
+        books = state.get("books") or {}
+        held = "/".join(str(len(b["holdings"])) for b in books.values())
+        return f"換股清單 {state.get('collected')} 天、持有 {held or 0} 檔"
+
+    run_in_background("換股清單", job)
+
+
+@app.get("/web/api/workbench/swing")
+@web_login_required
+def web_workbench_swing(uid):
+    """選股台「換股」分頁：只讀已算好的名單，不在請求裡計算。"""
+    import swing_list
+    state = _SwingStore().load(swing_list.STATE_KEY)
+    chart_css = _stock_detail_css().replace("#sp-detail", "#swing-list")
+    return _workbench_json_response({"ok": True, "html": f"<style>{chart_css}</style>" + swing_list.render_page_body(state)})
 
 
 class _HotRankDayStore:

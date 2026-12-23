@@ -4,7 +4,7 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 9;
+  const VERSION = 10;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
@@ -15,7 +15,9 @@
     // 這三頁的重點在上面的卡片，指標只留基本的
     blackhorse: ['法人', 'MACD', 'KD'],
     turning: ['法人', 'MACD', 'KD'],
-    chips: ['法人', 'MACD', 'KD']
+    chips: ['法人', 'MACD', 'KD'],
+    // 換股：重點是圖上的停損、成本、加碼、停利線
+    swing: ['法人', 'MACD', 'KD']
   };
   const MAINS = ['均線', '布林'];
   const LINES = {
@@ -49,6 +51,7 @@
     const under = [], over = [], boxes = [];
 
     const prices = idx.flatMap(i => [data.h[i], data.l[i], ...lines.map(line => data[line[0]][i])]).filter(v => v != null);
+    if (data.plan) prices.push(...data.lines.map(line => line.price));  // 點位一定要看得到
     let lo = Math.min(...prices), hi = Math.max(...prices);
     const pad = (hi - lo || hi * .02) * .06;
     lo -= pad; hi += pad;
@@ -119,7 +122,17 @@
     }
 
     // 支撐、壓力虛線（轉折）；不在目前價格範圍內就不畫，免得把 K 棒壓扁
-    (data.lines || []).filter(line => line.price > lo && line.price < hi).forEach(line => {
+    if (data.plan) {
+      let next = Infinity;  // 由低價往高價排，字太近就往上推
+      data.lines.slice().sort((a, b) => a.price - b.price).forEach(line => {
+        const ly = y(line.price), w = textWidth(line.text) + 12, by = Math.min(ly - 8.5, next - 18);
+        next = by;
+        over.push('<line x1="0" x2="' + plot + '" y1="' + f1(ly) + '" y2="' + f1(ly) + '" class="wbk-level wbk-s-' + line.tone + '"/>');
+        levelLabel += '<rect x="0" y="' + f1(by) + '" width="' + f1(w) + '" height="17" rx="5" class="wbk-f-' + line.tone + '"/>' +
+          label(6, by + 12.3, line.text, 'wbk-b wbk-white wbk-pill');
+        boxes.push([0, by, w, by + 17]);
+      });
+    } else (data.lines || []).filter(line => line.price > lo && line.price < hi).forEach(line => {
       const ly = y(line.price), w = textWidth(line.text), above = line.text.startsWith('壓力');
       const ty = above ? (ly < 18 ? ly + 14 : ly - 5) : ly + 14;
       over.push('<line x1="0" x2="' + plot + '" y1="' + f1(ly) + '" y2="' + f1(ly) + '" class="wbk-level"/>');
@@ -543,7 +556,8 @@
     }
 
     function show(payload) {
-      data = payload;
+      data = options.plan ? {...payload, plan: true, lines: options.plan.lines,
+        marks: options.plan.marks.map(mark => ({i: payload.d.indexOf(mark.date), at: 'close', text: mark.text, tone: 'up'})).filter(mark => mark.i >= 0)} : payload;
       verdict.innerHTML = esc(data.verdict) + (data.note ? '<small>' + esc(data.note) + '</small>' : '');
       rows.forEach(item => fillRow(item[1], ...ROWS[item[0]](data)));
       const dot = name => {

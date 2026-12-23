@@ -1,0 +1,248 @@
+import datetime as D
+
+import swing_list
+
+
+class Store(dict):
+    def load(self, key):
+        return self.get(key)
+
+    def save(self, key, payload):
+        self[key] = payload
+
+    def delete(self, key):
+        self.pop(key, None)
+
+
+def history(days=61, index_step=1.0):
+    """A 一路漲且震盪大、B 緩漲、C 下跌、D 成交太小。"""
+    out = []
+    for n in range(days):
+        a = 0.03 if n % 2 else -0.01
+        out.append({"i": 100 + n * index_step, "r": {
+            "1111": [a, 50.0, 500.0, "甲"], "2222": [0.002, 50.0, 500.0, "乙"],
+            "3333": [-0.003, 50.0, 500.0, "丙"], "4444": [0.05, 50.0, 5.0, "丁"]}})
+    return out
+
+
+def revenues():
+    """新到舊。甲本月創高；乙是高點一半、丙更低。"""
+    latest = {"1111": 200, "2222": 100, "3333": 20, "4444": 200}
+    return [latest] + [{"1111": 100, "2222": 200, "3333": 100, "4444": 100}] * 11
+
+
+def test_rank_orders_by_three_factors_and_drops_thin_stocks():
+    picks = swing_list.rank(history(), revenues())
+    assert [p["code"] for p in picks] == ["1111", "2222", "3333"]
+    assert picks[0]["rev"] == 1.0 and picks[1]["rev"] == 0.5
+
+
+def test_rank_needs_full_history_and_revenue():
+    assert swing_list.rank(history(60), revenues()) == []
+    assert swing_list.rank(history(), revenues()[:11]) == []
+
+
+def test_revenue_month_counts_from_the_11th():
+    assert swing_list.revenue_months("20261210")[0] == "202610"
+    assert swing_list.revenue_months("20261211")[0] == "202611"
+    assert swing_list.revenue_months("20260111")[:2] == ["202512", "202511"]
+
+
+def test_market_filter():
+    assert swing_list.market_strong([d["i"] for d in history()])
+    assert not swing_list.market_strong([d["i"] for d in history(index_step=-1.0)])
+
+
+def ranked(count=40):
+    return [{"code": str(1000 + n), "name": "股%d" % n, "close": 50.0, "place": n, "ret60": 0.5,
+             "rev": 1.0, "turnover": 500.0, "p": [0.9, 0.8, 1.0]} for n in range(1, count + 1)]
+
+
+def snap(index=200, **returns):
+    rows = {p["code"]: [0.0, 50.0, 500.0, p["name"]] for p in ranked()}
+    rows.update({code[1:]: [r, 50.0, 500.0, ""] for code, r in returns.items()})
+    return {"i": index, "r": rows}
+
+
+def started():
+    """第一天公布、第二天買滿 10 檔。"""
+    book = swing_list.new_book("20261201", history(), 10)
+    swing_list.rebalance(book, "20261201", ranked())
+    assert len(book["buy"]) == 10 and not book["holdings"]
+    swing_list.step(book, "20261202", snap())
+    assert len(book["holdings"]) == 10 and not book["sell"]
+    return book
+
+
+def test_costs_are_charged_and_equity_follows_holdings():
+    book = started()
+    assert round(swing_list.equity(book), 4) == round(1 - swing_list.BUY_COST * swing_list.FIRST, 4)
+    swing_list.step(book, "20261203", snap(_1001=0.09))
+    assert book["holdings"]["1001"]["growth"] == 1.09
+
+
+def test_stop_waits_while_the_stock_is_locked_limit_down():
+    book = started()
+    swing_list.step(book, "20261203", snap(_1001=-0.1))
+    assert not book["sell"]
+    swing_list.step(book, "20261204", snap(_1001=-0.1))
+    assert "停損" in book["sell"]["1001"]
+    swing_list.step(book, "20261207", snap(_1001=-0.1))        # 還在跌停，賣不掉
+    assert "1001" in book["holdings"] and "1001" in book["sell"]
+    assert "賣不掉" in swing_list.render_page_body({"days": [], "books": {"10": book}})
+    swing_list.step(book, "20261208", snap(_1001=-0.02))
+    assert "1001" not in book["holdings"] and not book["sell"]
+    assert round(book["log"][-1]["ret"], 4) == round(0.9 ** 3 * 0.98 - 1, 4)
+
+
+def test_rebalance_keeps_strong_names_and_replaces_the_rest():
+    book = started()
+    order = ranked()
+    order[0]["place"], order[1]["place"] = 30, 31              # 1001 剛好留下、1002 掉出去
+    swing_list.rebalance(book, "20261216", order)
+    assert set(book["sell"]) == {"1002"} and "31" in book["sell"]["1002"]
+    assert [p["code"] for p in book["buy"]] == ["1011"]
+
+
+def test_market_break_sells_everything_and_no_buying_until_it_recovers():
+    book = started()
+    swing_list.step(book, "20261203", snap(index=100))
+    assert len(book["sell"]) == 10
+    swing_list.step(book, "20261204", snap(index=100))
+    assert not book["holdings"]
+    swing_list.rebalance(book, "20261204", ranked())
+    assert not book["buy"] and len(book["watch"]) == 10
+    page = swing_list.render_page_body({"days": [], "books": {"10": book}})
+    assert "現在空手" in page and "不用動" in page
+
+
+def test_limit_up_names_are_not_chased():
+    book = swing_list.new_book("20261201", history(), 10)
+    swing_list.rebalance(book, "20261201", ranked())
+    swing_list.step(book, "20261202", snap(_1001=0.1))
+    assert "1001" not in book["holdings"] and len(book["holdings"]) == 9
+
+
+def test_update_backfills_in_small_steps_then_publishes(monkeypatch):
+    snapshots = iter(history(200))
+    monkeypatch.setattr(swing_list, "fetch_day", lambda day, http: next(snapshots))
+    monkeypatch.setattr(swing_list, "fetch_revenue",
+                        lambda month, http: revenues()[0 if month == "202611" else 1])
+    store, state = Store(), None
+    now = D.datetime(2026, 12, 22, 16, 0)
+    for _ in range(40):
+        state = swing_list.update(state, now, store, None)
+        if state.get("books"):
+            break
+    assert state["collected"] == swing_list.WINDOW
+    assert state["books"]["3"]["signal_day"] == state["applied"] == "20261222"
+    again = swing_list.update(state, now, store, None)
+    assert again["books"]["3"]["curve"] == state["books"]["3"]["curve"]     # 同一天重跑不會重複記
+    state = swing_list.update(state, now + D.timedelta(days=1), store, None)
+    assert state["applied"] == "20261223" and all(len(b["curve"]) == 2 for b in state["books"].values())
+
+
+def test_one_failed_day_does_not_block_others(monkeypatch):
+    def fetch(day, http):
+        if day.day == 22:
+            raise ConnectionError
+        return history(1)[0]
+
+    monkeypatch.setattr(swing_list, "fetch_day", fetch)
+    state = swing_list.update(None, D.datetime(2026, 12, 22, 16, 0), Store(), None)
+    assert state["days"] and "20261222" not in state["days"]
+    assert not state.get("books")
+
+
+def test_page_before_data_is_ready():
+    assert "資料準備中" in swing_list.render_page_body(None)
+
+
+def test_default_is_three_equal_positions():
+    book = swing_list.new_book("20261201", history())
+    swing_list.rebalance(book, "20261201", ranked())
+    assert [p["code"] for p in book["buy"]] == ["1001", "1002", "1003"]
+    swing_list.step(book, "20261202", snap())
+    values = [h["value"] for h in book["holdings"].values()]
+    assert len(values) == 3 and max(values) - min(values) < 0.01 and round(book["cash"], 2) == 0.3
+    page = swing_list.render_page_body({"days": [], "books": {"3": book}})
+    assert 'id="sw-size-3" checked' in page and page.count(" checked>") == 1
+
+
+def test_overextended_names_are_not_bought_but_stay_if_held():
+    book = swing_list.new_book("20261201", history())
+    order = ranked()
+    order[0]["ret60"] = 1.6
+    swing_list.rebalance(book, "20261201", order)
+    assert [p["code"] for p in book["buy"]] == ["1002", "1003", "1004"]
+    swing_list.step(book, "20261202", snap())
+    order[1]["ret60"] = 1.6
+    swing_list.rebalance(book, "20261216", order)
+    assert not book["sell"] and "1002" in book["holdings"]
+
+
+def test_add_once_then_trailing_exit():
+    book = started()
+    swing_list.step(book, "20261203", snap(_1001=0.09))
+    assert not book["add"]
+    swing_list.step(book, "20261204", snap(_1001=0.05))
+    assert book["add"] == ["1001"]
+    page = swing_list.render_page_body({"days": [], "books": {"10": book}})
+    assert "加碼" in page and 'data-code="1001"' in page
+    cash = book["cash"]
+    swing_list.step(book, "20261207", snap())
+    held = book["holdings"]["1001"]
+    assert held["added"] == "20261207" and book["cash"] < cash and not book["add"]
+    assert 1 < held["base"] < held["growth"]
+    at = swing_list.levels(held)
+    assert at["add"] is None and at["exit"] == max(at["cost"] * 0.85, at["peak"] * 0.75)
+    for day in ("20261208", "20261209", "20261210", "20261211", "20261214"):
+        swing_list.step(book, day, snap(_1001=0.08))
+    assert held["peak"] > 1.5 and not book["sell"]
+    at = swing_list.levels(held)
+    assert at["exit"] > at["cost"] and swing_list.exit_word(at) == "停利"
+    for day in ("20261215", "20261216", "20261217", "20261218"):
+        swing_list.step(book, day, snap(_1001=-0.08))
+    assert "停利" in book["sell"]["1001"]
+
+
+def test_limit_up_postpones_the_add():
+    book = started()
+    swing_list.step(book, "20261203", snap(_1001=0.1))
+    swing_list.step(book, "20261204", snap(_1001=0.1))
+    assert not book["holdings"]["1001"]["added"] and book["add"] == ["1001"]
+
+
+def test_market_needs_month_line_above_quarter_line():
+    falling = [200 - n for n in range(55)]
+    assert not swing_list.market_strong(falling + [150, 155, 160, 165, 170])    # 站上月線，但月線還在季線下
+    assert not swing_list.market_strong([1.0 + n for n in range(59)])           # 天數不夠
+
+
+def test_thin_names_are_ranked_but_not_bought():
+    book = swing_list.new_book("20261201", history())
+    order = ranked()
+    order[0]["turnover"] = 200.0
+    swing_list.rebalance(book, "20261201", order)
+    assert [p["code"] for p in book["buy"]] == ["1002", "1003", "1004"]
+
+
+def test_scoreboard_compares_with_the_market_by_month():
+    book = started()
+    assert "開始記" in swing_list._score_card(swing_list.new_book("20261201", history()))
+    book["curve"] = [["20261130", 1.0, 100], ["20261201", 1.1, 100], ["20261231", 1.2, 110], ["20270104", 1.08, 110]]
+    book["done"] = [0.2, -0.1, 0.4]
+    score = swing_list.scoreboard(book)
+    assert [m[0] for m in score["months"]] == ["202612", "202701"]
+    assert round(score["mine"], 4) == 0.08 and round(score["market"], 4) == 0.1
+    assert round(score["drop"], 4) == -0.1 and (score["count"], score["wins"]) == (3, 2)
+    card = swing_list._score_card(book)
+    assert "輸大盤 2.0 個百分點" in card and "2 個月裡贏 1 個月" in card and "現在 3 筆" in card
+
+
+def test_finished_trades_are_counted():
+    book = started()
+    swing_list.step(book, "20261203", snap(_1001=-0.09))
+    swing_list.step(book, "20261204", snap(_1001=-0.09))
+    swing_list.step(book, "20261207", snap())
+    assert len(book["done"]) == 1 and book["done"][0] < -0.15

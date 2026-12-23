@@ -384,7 +384,7 @@
   /* Five research sources remain visible together, without a stray wrapped tab. */
   #stockbot-app[data-app-view="screener"] #stockbot-shell #app-page-content #stockbot-workbench .wb-tabs {
     display: grid !important;
-    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
     gap: 3px !important;
     width: 100% !important;
     margin: 8px 0 3px !important;
