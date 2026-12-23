@@ -146,11 +146,15 @@ def test_update_backfills_in_small_steps_then_publishes(monkeypatch):
 
 
 def test_institutional_chart_shows_who_bought():
-    book = started()
-    flows = {"1001": [("202612%02d" % day, 100, -20, 0) for day in range(1, 11)]}
-    page = swing_list.render_page_body({"days": [], "books": {"10": book}}, flows)
-    assert "近 5 天買 400 張" in page and "賣 100 張" in page and "還沒有法人買賣資料" in page
-    assert "1001" in swing_list.shown_codes({"books": {"10": book}})
+    card = swing_list.flow_card([("202612%02d" % day, 100, -20, 0) for day in range(1, 11)])
+    assert "近 5 天買 400 張" in card and "賣 100 張" in card
+    assert "還沒有法人買賣資料" in swing_list.flow_card([])
+
+
+def test_rows_are_collapsed_and_load_on_open():
+    page = swing_list.render_page_body({"days": [], "books": {"10": started()}})
+    assert page.count('<details class="sw-k"') == 10 and "sw-k\" open" not in page
+    assert page.count("<div data-flow>") == 10 and "sw-flow-h\"" not in page
 
 
 def test_one_failed_day_does_not_block_others(monkeypatch):
@@ -294,7 +298,7 @@ def test_watch_list_numbers_have_no_gaps():
     swing_list.rebalance(book, "20261201", [dict(p, above=p["place"] != 2) for p in ranked()])
     page = swing_list.render_page_body({"days": [], "books": {"3": book}})
     assert [p["place"] for p in book["watch"]] == [1, 3, 4]
-    assert re.findall(r'class="sw-top"[^>]*><i>(\d+)</i>', page) == ["1", "2", "3"]
+    assert re.findall(r'class="sw-no">(\d+)</i>', page) == ["1", "2", "3"]
 
 
 def test_news_tells_what_to_do_next():
@@ -355,3 +359,10 @@ def test_closing_below_the_20_day_low_sells():
     assert len(book["holdings"][code]["path"]) == 22 and not book["sell"]
     swing_list.step(book, "20261204", snap(**{"_" + code: -0.01}))
     assert book["sell"][code] == "收盤跌破前 20 天最低收盤，停損"
+
+
+def test_limit_up_and_down_are_marked():
+    row = lambda close, today: swing_list._row({"name": "甲", "close": close, "today": today}, "3105", "")
+    assert 'data-lim="down"' in row(518, -0.09913) and "跌停 " in row(518, -0.09913)
+    assert 'data-lim="up"' in row(81.6, 0.09973) and "漲停 " in row(81.6, 0.09973)
+    assert 'data-lim=""' in row(396, 0.056)
