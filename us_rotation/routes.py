@@ -31,8 +31,21 @@ def _esc(value):
 
 def create_blueprint(*, web_login_required, render_page, get_db_connection,
                      release_db_connection, run_in_background,
-                     fetch_tw_company_snapshot, job_connect=None, job_release=None):
+                     fetch_tw_company_snapshot, job_connect=None, job_release=None,
+                     fill_taiex_gaps=None):
     bp = Blueprint("us_rotation", __name__)
+
+    def _current_risk(histories, as_of):
+        """台股止跌訊號用補齊官方收盤的加權指數；只補到這份資料的日期為止。"""
+        rows = histories.get("^TWII") or []
+        if fill_taiex_gaps and rows:
+            have = {row["trade_date"] for row in rows}
+            pairs = sorted((date.fromisoformat(row["trade_date"]), float(row["close"])) for row in rows)
+            extra = [{"trade_date": day.isoformat(), "close": close, "adjusted_close": close, "volume": 0}
+                     for day, close in fill_taiex_gaps(pairs)
+                     if day.isoformat() not in have and day.isoformat() <= str(as_of)]
+            histories = {**histories, "^TWII": sorted(rows + extra, key=lambda row: row["trade_date"])}
+        return calculate_current_risk(histories)
 
     def _page_html():
         return r'''<style>
@@ -532,7 +545,7 @@ __RESULT__
         if not histories:
             raise ProviderDisabled("行情來源尚未啟用或所有代號抓取失敗")
         snapshot = calculate_snapshot(histories, source=SOURCE_NAME, fetched_at=fetched_at)
-        snapshot["current_risk_warning"] = calculate_current_risk(histories)
+        snapshot["current_risk_warning"] = _current_risk(histories, snapshot["as_of"])
         save_snapshot(get_db_connection, release_db_connection, snapshot, histories, errors)
         mappings = read_supply_chain(get_db_connection, release_db_connection)
         codes = sorted(set(research_codes()) | {str(item.get("code")) for item in mappings if item.get("code")})
@@ -550,7 +563,7 @@ __RESULT__
         connect, release = job_connect or get_db_connection, job_release or release_db_connection
         fetched_at = datetime.now(timezone.utc).isoformat()
         snapshot = calculate_snapshot(histories, source=SOURCE_NAME, fetched_at=fetched_at)
-        snapshot["current_risk_warning"] = calculate_current_risk(histories)
+        snapshot["current_risk_warning"] = _current_risk(histories, snapshot["as_of"])
         source_meta = {"update_method": update_method}
         if update_method == "github_daily_sync":
             source_meta["workflow"] = "us-rotation-daily.yml"
@@ -606,7 +619,7 @@ __RESULT__
             histories, has_adjusted = parse_history_csv(text)
             fetched_at = datetime.now(timezone.utc).isoformat()
             snapshot = calculate_snapshot(histories, source=source_name, fetched_at=fetched_at)
-            snapshot["current_risk_warning"] = calculate_current_risk(histories)
+            snapshot["current_risk_warning"] = _current_risk(histories, snapshot["as_of"])
             snapshot["price_basis"] = ("股息還原收盤價" if has_adjusted
                                        else "未還原收盤價（價格報酬，不含股息）")
             save_snapshot(

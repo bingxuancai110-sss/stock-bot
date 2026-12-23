@@ -563,7 +563,7 @@ CSS = """
 #swing-list summary.sw-row::-webkit-details-marker{display:none}#swing-list summary.sw-row:before{display:none}
 #swing-list summary.sw-row:after{content:"";position:static!important;inset:auto!important;flex:none;width:7px;height:7px;margin:0 3px 0 0!important;border:solid #98A5B3;border-width:0 2px 2px 0;background:none;transform:translateY(-2px) rotate(45deg)}
 #swing-list .sw-k[open]>summary.sw-row:after{transform:translateY(2px) rotate(225deg)}
-.sw-no{flex:none;width:18px;font-style:normal;font-size:16px;font-weight:700;color:#8290A0;text-align:center}
+.sw-no{flex:none;width:22px;white-space:nowrap;font-style:normal;font-size:16px;font-weight:700;color:#8290A0;text-align:center}
 .sw-do{display:grid;flex:none;place-items:center;align-content:center;width:44px;height:42px;border-radius:11px;font-style:normal;font-size:12px;font-weight:700;white-space:nowrap}
 #swing-list .sw-do{padding:0;color:#fff!important;-webkit-text-fill-color:#fff!important}.sw-do.sell{background:#0B8F55}.sw-do.buy{background:#D93025}
 .sw-who{flex:1;min-width:0}.sw-who b{display:block;font-size:15.5px;font-weight:700;color:var(--ink,#1D2939)}
@@ -611,12 +611,16 @@ def _md(day):
     return f"{int(day[4:6])}/{int(day[6:])}"
 
 
+def _ret60_text(pick):
+    return f'60 天{"漲" if pick["ret60"] >= 0 else "跌"} {abs(pick["ret60"]) * 100:.0f}%'
+
+
 def reason_for(pick):
     """為什麼在名單上：三項各贏過多少股票。"""
     ranks = pick["p"]
     rev = pick["rev"]
     return "・".join((
-        f'60 天漲 {pick["ret60"] * 100:.0f}%' if pick["ret60"] >= 0 else f'60 天跌 {-pick["ret60"] * 100:.0f}%',
+        _ret60_text(pick),
         f"波動前 {max(round((1 - ranks[1]) * 100), 1)}%",
         "營收一年新高" if rev >= 0.9999 else f"營收是高點的 {rev * 100:.0f}%"))
 
@@ -772,7 +776,7 @@ def _actions(book):
             rows.append(_action("sell", "賣出", held, code, reason))
     for code in book["add"]:
         rows.append(_action("buy", "加碼", book["holdings"][code], code, f"比第一次買進漲 {ADD_AT * 100:.0f}% 以上，再買三成"))
-    rows += [_action("buy", "買進", p, p["code"], f'60 天漲 {p["ret60"] * 100:.0f}%', marks=_trades(book, p["code"]), at=_fresh_levels(p),
+    rows += [_action("buy", "買進", p, p["code"], _ret60_text(p), marks=_trades(book, p["code"]), at=_fresh_levels(p),
                      body=f'<p class="sw-trial">{reason_for(p)}</p>' + _levels_grid(_fresh_levels(p), False))
              for p in book["buy"]]
     body = "".join(rows) or '<div class="sw-calm">不用動。</div>'
@@ -781,7 +785,7 @@ def _actions(book):
 
 
 def _top(book, pick, number):
-    return _row(pick, pick["code"], f'60 天漲 {pick["ret60"] * 100:.0f}%', f'<i class="sw-no">{number}</i>', marks=_trades(book, pick["code"]), at=_fresh_levels(pick),
+    return _row(pick, pick["code"], _ret60_text(pick), f'<i class="sw-no">{number}</i>', marks=_trades(book, pick["code"]), at=_fresh_levels(pick),
                 body=f'<p class="sw-trial">{reason_for(pick)}<br>還沒買，點位是假設用最新收盤買進。</p>'
                      + _levels_grid(_fresh_levels(pick), False, True))
 

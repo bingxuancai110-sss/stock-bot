@@ -247,7 +247,7 @@ body#stockbot-app[data-app-view="more"] #app-page-content .more-item .more-icon 
   body#stockbot-app #stockbot-shell > .wrap > .app-header { min-height: 66px !important; margin: 0 -34px 22px !important; padding: 10px 34px !important; border-bottom-color: var(--sb-app-line) !important; }
   body#stockbot-app #stockbot-shell > .wrap > .app-header h1 { font-size: 24px !important; }
   body#stockbot-app #stockbot-shell > .wrap > .app-header .app-account-link.is-account { display: inline-flex !important; }
-  body#stockbot-app #stockbot-shell > .wrap > .app-header .app-account-settings-label { display: inline !important; }
+  body#stockbot-app #stockbot-shell > .wrap > .app-header .app-account-settings-label { display: none !important; }
   body#stockbot-app #stockbot-shell > .wrap > .top-nav {
     position: fixed !important; z-index: 1250 !important; inset: 0 auto 0 0 !important; display: flex !important;
     flex-direction: column !important; align-items: stretch !important; gap: 5px !important;

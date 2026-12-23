@@ -2180,6 +2180,25 @@ connection_pool = _ParallelConnectPool(
 )
 
 
+def _reset_db_pool_after_fork():
+    """gunicorn 先載入程式再 fork 出 worker；兩邊共用同一條加密連線會互相弄壞（bad record mac）。
+
+    worker 改從空的連線池開始，自己建立連線。舊連線只是不再使用，不能關：關了會連主程序那邊一起斷。
+    """
+    global _DB_CONN_LOCK
+    _DB_INHERITED_CONNECTIONS.append((connection_pool._pool, connection_pool._used))
+    connection_pool._pool, connection_pool._used, connection_pool._rused = [], {}, {}
+    connection_pool._connecting = 0
+    connection_pool._lock = threading.Lock()
+    _DB_CONN_LOCK = threading.Lock()
+    _DB_CONN_LAST_RETURN.clear()
+    _DB_CONN_CHECKOUT.clear()
+
+
+_DB_INHERITED_CONNECTIONS = []
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_db_pool_after_fork)
+
 _DB_POOL_STARTED_AT = time.monotonic()
 _DB_CONN_LAST_RETURN = {}
 _DB_CONN_IDLE_PROBE_SECONDS = 30
@@ -16208,7 +16227,9 @@ def build_chips_payload(days=10, force_refresh=False, persist=True,
             "trust_sell": _chips_group_rows(raw["trust_sell"], prices),
             "both_sell": _chips_group_rows(both_sell, prices, both=True),
         }
-        data_date = _chips_data_date(_t86_cache.get("data_date"))
+        # 排名是用資料庫的法人歷史算的，日期也以它為準；只看記憶體的話，
+        # 剛重新啟動的程序沒有日期，整理好的結果就存不進快照，畫面一直停在舊資料。
+        data_date = _chips_data_date(_latest_inst_history_date() or _t86_cache.get("data_date"))
         payload = {
             "available": True, "actual_days": actual,
             "history_days": hist_days,             "data_date": data_date,
@@ -16230,6 +16251,26 @@ def build_chips_payload(days=10, force_refresh=False, persist=True,
             )
             print("💾 籌碼超人快照%s" % ("已保存" if saved else "保存失敗"))
         return result
+
+
+def _refresh_chips_if_behind(result):
+    """籌碼還沒整理好，或資料日落後最新法人交易日時，在背景補算一次；回傳是否需要補。"""
+    payload = result.get("payload") if isinstance(result, dict) else None
+    if not isinstance(payload, dict):
+        return False
+    try:
+        if payload.get("available"):
+            shown = _leaderboard_date(result.get("data_date") or payload.get("data_date"))
+            latest = _latest_inst_history_date()
+            if not latest or (shown and shown >= latest):
+                return False
+        elif not payload.get("building"):
+            return False
+        _start_chips_background_refresh()
+        return True
+    except Exception as exc:
+        print(f"⚠️ 檢查籌碼資料日期失敗: {exc}")
+        return False
 
 
 def _line_full_web_url(user_id, base_url, target, extra_params=None):
@@ -30217,13 +30258,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 @media(prefers-reduced-motion:reduce){{#app-page-content.app-page-enter :is(.daily-fast-hero,.daily-hero,.home-portfolio-card,.daily-fast-card,.portfolio-chart-card,.daily-operation-report,.position-card,.position-fast-card,.holding-card,.rank-situation,.rank-spotlight,.rank-card,.wb-row,.wb-row-wrap,.more-group,.trade-row,.watchlist-row),#app-page-content.app-page-enter .market-chart-card,.market-page-enter .market-chart-card,.market-chart-card.is-fullscreen,.app-bottom-nav a.on{{animation:none!important;transition:none!important;transform:none!important}}}}
 </style>
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
-<link rel="stylesheet" href="/static/ui-feedback.css?v=brand-3">
-<link rel="stylesheet" href="/static/app-shell.css?v=layout-1218">
+<link rel="stylesheet" href="/static/ui-feedback.css?v=20261224-1">
+<link rel="stylesheet" href="/static/app-shell.css?v=layout-1224">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-14">
 <link rel="stylesheet" href="/static/stock-compare.css?v=7">
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
-<script defer src="/static/ui-feedback.js?v=20261221-1"></script>
+<script defer src="/static/ui-feedback.js?v=20261224-1"></script>
 <script defer src="/static/app-experience.js?v=home-1223"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=2">
 <script defer src="/static/page-skeleton.js?v=1"></script>
@@ -30258,7 +30299,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1224">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-29">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-30">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1224"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -37864,6 +37905,11 @@ def _history_from_quote(quote):
     return pairs
 
 
+def _fill_taiex_gaps(pairs):
+    from taiex_market_data import fill_missing
+    return fill_missing(pairs, _load_shared_data_snapshot, taiwan_today())
+
+
 def _fetch_taiex_history(rng="2y"):
     """取得與 ETF 價格同口徑的加權指數日收盤序列；失敗就回傳空清單。"""
     try:
@@ -37889,7 +37935,7 @@ def _fetch_taiex_history(rng="2y"):
                 continue
             seen.add(parsed)
             pairs.append((parsed, close))
-        return sorted(pairs, key=lambda item: item[0])
+        return _fill_taiex_gaps(sorted(pairs, key=lambda item: item[0]))
     except Exception as exc:
         print(f"⚠️ 取得 ETF 排名大盤序列失敗: {exc}")
         return []
@@ -52922,18 +52968,8 @@ def build_workbench_snapshot_payload(uid=None):
 
     chips = safe("籌碼", lambda: build_chips_payload(allow_compute=False), {"payload": {"available": False, "building": True}})
     chips_payload = chips.get("payload") if isinstance(chips, dict) else {}
-    if isinstance(chips_payload, dict) and chips_payload.get("building"):
-        # 舊快照若未保存法人拆分，立即由既有背景機制重建；不新增 CRON。
-        _start_chips_background_refresh()
+    _refresh_chips_if_behind(chips)
     if isinstance(chips_payload, dict) and chips_payload.get("available"):
-        # 籌碼資料日落後最新法人交易日時，背景補算一次（和轉折同樣的處理）。
-        try:
-            chips_day = _leaderboard_date(chips.get("data_date") or chips_payload.get("data_date"))
-            latest_inst_day = _latest_inst_history_date()
-            if chips_day and latest_inst_day and chips_day < latest_inst_day:
-                _start_chips_background_refresh()
-        except Exception as exc:
-            print(f"⚠️ 檢查籌碼資料日期失敗: {exc}")
         rows.extend(_workbench_chips_rows(chips))
         sources["籌碼"] = {
             "date": str(chips.get("data_date") or chips_payload.get("data_date") or "未標日期"),
@@ -55576,6 +55612,7 @@ def _workbench_source_payload(uid, source):
         rows,meta=_workbench_holding_rows(uid);return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":meta}
     if source=="籌碼":
         result=build_chips_payload(allow_compute=False);rows=_workbench_chips_rows(result)
+        _refresh_chips_if_behind(result)
         return {"ok":True,"source":source,"rows":rows,"score_changes":[],"meta":{"available":bool(rows),"date":str(result.get("data_date") or "未標日期"),"note":result.get("source"),"gap":_institutional_gap_note()}}
     if source=="轉折":
         turning,fresh,src=_get_turning_web_snapshot()
@@ -55601,6 +55638,11 @@ def _normalize_strategy_lab_payload(payload):
     data = payload.get("strategy_data")
     if not isinstance(data, dict):
         return payload
+    # 產業存的是證交所代碼（"24"），畫面要顯示名稱（半導體業）。
+    for recs in data.values():
+        for rec in recs if isinstance(recs, list) else ():
+            if isinstance(rec, dict) and str(rec.get("industry") or "").strip().isdigit():
+                rec["industry"] = industry_name(rec["industry"])
     for key in ("混合", "四因子複合"):
         recs = data.get(key)
         if not isinstance(recs, list):
@@ -61630,6 +61672,7 @@ app.register_blueprint(create_us_rotation_blueprint(
     run_in_background=run_in_background,
     fetch_tw_company_snapshot=_build_us_rotation_tw_snapshot,
     job_connect=_taiex_reduction_connect, job_release=lambda conn: conn.close(),
+    fill_taiex_gaps=lambda pairs: _fill_taiex_gaps(pairs),
 ))
 
 

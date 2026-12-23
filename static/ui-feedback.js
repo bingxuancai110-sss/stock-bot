@@ -49,6 +49,8 @@
   }
   function revealEdge(){
     var nav=document.querySelector('.app-bottom-nav'),top=nav&&nav.getClientRects().length?nav.getBoundingClientRect().top:0;
+    // Desktop has no bottom bar: text already on screen must be fully clear.
+    if(innerWidth>=900)return innerHeight+60;
     return (top>innerHeight*.5&&top<innerHeight?top:innerHeight-110)-12;
   }
   function scheduleReveals(){if(!revealFrame&&!document.hidden)revealFrame=requestAnimationFrame(updateReveals);}
