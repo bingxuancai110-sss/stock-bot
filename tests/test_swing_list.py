@@ -195,11 +195,13 @@ def test_add_once_then_trailing_exit():
     assert held["added"] == "20261207" and book["cash"] < cash and not book["add"]
     assert 1 < held["base"] < held["growth"]
     at = swing_list.levels(held)
-    assert at["add"] is None and round(at["stop"] / at["cost"], 4) == 0.85
+    assert at["add"] is None and at["exit"] == max(at["cost"] * 0.85, at["peak"] * 0.75)
     for day in ("20261208", "20261209", "20261210", "20261211", "20261214"):
         swing_list.step(book, day, snap(_1001=0.08))
-    assert held["peak"] > 1.5 and swing_list.levels(held)["trail"] and not book["sell"]
-    for day in ("20261215", "20261216", "20261217"):
+    assert held["peak"] > 1.5 and not book["sell"]
+    at = swing_list.levels(held)
+    assert at["exit"] > at["cost"] and swing_list.exit_word(at) == "停利"
+    for day in ("20261215", "20261216", "20261217", "20261218"):
         swing_list.step(book, day, snap(_1001=-0.08))
     assert "停利" in book["sell"]["1001"]
 
@@ -223,3 +225,24 @@ def test_thin_names_are_ranked_but_not_bought():
     order[0]["turnover"] = 200.0
     swing_list.rebalance(book, "20261201", order)
     assert [p["code"] for p in book["buy"]] == ["1002", "1003", "1004"]
+
+
+def test_scoreboard_compares_with_the_market_by_month():
+    book = started()
+    assert "開始記" in swing_list._score_card(swing_list.new_book("20261201", history()))
+    book["curve"] = [["20261130", 1.0, 100], ["20261201", 1.1, 100], ["20261231", 1.2, 110], ["20270104", 1.08, 110]]
+    book["done"] = [0.2, -0.1, 0.4]
+    score = swing_list.scoreboard(book)
+    assert [m[0] for m in score["months"]] == ["202612", "202701"]
+    assert round(score["mine"], 4) == 0.08 and round(score["market"], 4) == 0.1
+    assert round(score["drop"], 4) == -0.1 and (score["count"], score["wins"]) == (3, 2)
+    card = swing_list._score_card(book)
+    assert "輸大盤 2.0 個百分點" in card and "2 個月裡贏 1 個月" in card and "現在 3 筆" in card
+
+
+def test_finished_trades_are_counted():
+    book = started()
+    swing_list.step(book, "20261203", snap(_1001=-0.09))
+    swing_list.step(book, "20261204", snap(_1001=-0.09))
+    swing_list.step(book, "20261207", snap())
+    assert len(book["done"]) == 1 and book["done"][0] < -0.15
