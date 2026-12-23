@@ -8,6 +8,7 @@ def _line_external_browser_url(url):
     return f"{url}{sep}openExternalBrowser=1"
 
 
+import app_installs
 import os
 import re
 import etf_zone
@@ -2701,8 +2702,10 @@ def init_db():
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         ''')
+        # 真的加入主畫面的帳號（從主畫面圖示打開過，或 Android 回報安裝完成）。
+        cursor.execute(app_installs.CREATE_SQL)
         # 不讓 Supabase 對外 API（anon／authenticated）讀到；伺服器以資料表擁有者連線不受影響。
-        for _push_table in ("web_push_subscriptions", "web_push_prefs", "app_secrets"):
+        for _push_table in ("web_push_subscriptions", "web_push_prefs", "app_secrets", "web_app_installs"):
             cursor.execute(f"ALTER TABLE {_push_table} ENABLE ROW LEVEL SECURITY")
         # Google OAuth 身分綁定：只保存 provider 的唯一識別，不以 email 作為帳號主鍵。
         cursor.execute('''
@@ -30206,7 +30209,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222e">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-27">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
-<script defer src="/static/onboarding-tour.js?v=home-1223c"></script>
+<script defer src="/static/onboarding-tour.js?v=home-1223d"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -32242,6 +32245,44 @@ def _push_json(data, status=200):
     return resp
 
 
+@app.route("/web/api/app-install", methods=["GET", "POST"])
+@web_login_required
+def web_app_install(uid):
+    """GET：這個帳號真的加入主畫面了嗎。POST：從主畫面打開，或 Android 安裝完成時回報。"""
+    event = ""
+    if request.method == "POST":
+        if not _same_origin_json_post():
+            abort(403)
+        event = str((request.get_json(silent=True) or {}).get("event") or "")
+        if event not in app_installs.EVENTS:
+            abort(400)
+    conn = get_db_connection()
+    try:
+        if event:
+            app_installs.record(conn, uid, event, app_installs.platform_of(request.user_agent.string))
+            return _push_json({"ok": True, "installed": True})
+        return _push_json({"ok": True, "installed": app_installs.is_installed(conn, uid)})
+    except Exception as exc:
+        conn.rollback()
+        print(f"加入主畫面狀態存取失敗：{type(exc).__name__}", flush=True)
+        return _push_json({"ok": False}, 500)
+    finally:
+        release_db_connection(conn)
+
+
+def _admin_app_installs():
+    """讀取失敗回 None，畫面要寫「讀不到」而不是當成沒人安裝。"""
+    conn = get_db_connection()
+    try:
+        return app_installs.all_installs(conn)
+    except Exception as exc:
+        conn.rollback()
+        print(f"加入主畫面名單讀取失敗：{type(exc).__name__}", flush=True)
+        return None
+    finally:
+        release_db_connection(conn)
+
+
 @app.route("/web/api/push/config")
 @web_login_required
 def web_push_config(uid):
@@ -33791,6 +33832,27 @@ def web_admin_users(uid):
         for r in users
     ) or '<option value="">尚無使用者資料</option>'
 
+    installs = _admin_app_installs()
+    def install_text(user_id):
+        row = (installs or {}).get(str(user_id))
+        if not row:
+            return '尚未加入'
+        platform, installed_at, opened_at = row
+        when = f'最近打開 {_admin_format_time(opened_at)}' if opened_at else f'{_admin_format_time(installed_at)} 安裝，還沒打開過'
+        return f'{app_installs.PLATFORMS.get(platform, platform)}・{when}'
+    if installs is None:
+        install_html = '<section class="user-settings-panel"><b>加入主畫面</b><p class="user-settings-note">暫時讀不到資料，請稍後重新整理。</p></section>'
+    else:
+        done_rows = [r for r in users if str(r[0]) in installs]
+        todo_rows = [r for r in users if str(r[0]) not in installs]
+        install_html = (
+            f'<section class="user-settings-panel"><b>加入主畫面：{len(done_rows)}／{len(users)} 人</b>'
+            '<p class="user-settings-note">從主畫面圖示打開過才算；只看過教學不算。這個功能上線前就加好的人，下次從圖示打開時會補上。</p>'
+            '<details><summary>看每個人的狀態</summary>'
+            + ''.join(f'<div class="user-install-row"><span>{esc(r[1])}</span><small>{esc(install_text(r[0]))}</small></div>'
+                      for r in done_rows + todo_rows)
+            + '</details></section>')
+
     status_html = f'<div class="user-settings-flash">{esc(msg)}</div>' if msg else ''
     selected_html = '<div class="user-settings-panel">目前沒有可以管理的使用者。</div>'
     if chosen:
@@ -33830,6 +33892,10 @@ def web_admin_users(uid):
 .user-setting-row b{{display:block;font-size:13px;font-weight:800}}
 .user-setting-row small{{display:block;margin-top:4px;font-size:11.5px;line-height:1.6;color:var(--ink-soft,#667067)}}
 .user-setting-row select,.user-settings-filter select{{width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #d6d2c8;border-radius:8px;background:#fffefa;color:var(--ink,#29372f);font-size:14px}}
+.user-settings-panel summary{{padding:8px 0;font-size:13px;font-weight:700;cursor:pointer}}
+.user-install-row{{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--rule,#e6e0d6);font-size:13px}}
+.user-install-row span{{min-width:0;overflow-wrap:anywhere}}
+.user-install-row small{{flex:none;max-width:58%;text-align:right;font-size:12px;color:var(--ink-soft,#667067)}}
 .user-settings-filter{{display:flex;gap:10px;align-items:end}}
 .user-settings-filter label{{flex:1;font-size:12px;font-weight:750;color:var(--ink-soft,#667067)}}
 .user-settings-filter button,.user-settings-save{{border:0;border-radius:8px;padding:11px 15px;background:#315E9B;color:#fff;font-weight:800;font-size:13px}}
@@ -33840,6 +33906,7 @@ def web_admin_users(uid):
 <div class="user-settings-wrap">
   <div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>使用者設定管理</h1><p>調整每位使用者的 LINE 推播與靜音設定。基於個人資料隱私，這裡不顯示任何人的持股明細。</p></div>
   {status_html}
+  {install_html}
   <section class="user-settings-panel"><form class="user-settings-filter" method="get" action="/web/admin/users"><label>選擇使用者<select name="target">{user_options}</select></label><button type="submit">載入設定</button></form><p class="user-settings-note">名單依最近使用時間排列；同名使用者以 ID 尾碼區分。修改後只會影響選取的這個帳號。</p></section>
   {selected_html}
   <p class="user-settings-note"><a href="/web/admin">← 返回管理員後台</a></p>

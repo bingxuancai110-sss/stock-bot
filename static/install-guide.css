@@ -21,8 +21,12 @@ html body .ig-hero{display:flex!important; align-items:center!important; gap:16p
 html body .ig-hero h1{font-size:21px!important; line-height:1.35!important; font-weight:800!important; color:inherit!important}
 html body .ig-hero p{margin-top:6px!important; font-size:13.5px!important; line-height:1.6!important; color:inherit!important; opacity:.85}
 html body .ig-hero-icon{flex:0 0 64px!important; width:64px!important; height:64px!important; border-radius:16px!important; box-shadow:0 8px 20px rgba(0,0,0,.25),0 0 0 3px rgba(255,255,255,.18)!important; background:#fff!important}
-html body .ig-done{display:none!important; align-items:center!important; gap:10px!important; margin-top:12px!important; padding:12px 14px!important; border-radius:16px!important; background:#E7F6EE!important; color:#17633F!important; font-size:14px!important; font-weight:700!important}
+html body :is(.ig-done,.ig-ok){display:none!important; align-items:center!important; gap:10px!important; margin-top:12px!important; padding:12px 14px!important; border-radius:16px!important; background:#E7F6EE!important; color:#17633F!important; font-size:14px!important; font-weight:700!important}
 html body .ig.is-standalone .ig-done{display:flex!important}
+html body .ig :is(.ig-done,.ig-ok) svg{flex:0 0 20px!important; width:20px!important; height:20px!important; fill:none!important; stroke:currentColor!important; stroke-width:2.6!important; stroke-linecap:round!important; stroke-linejoin:round!important}
+html body .ig.is-installed:not(.is-standalone) .ig-ok{display:flex!important}
+html body .ig .ig-confirm{margin-top:12px!important; padding:12px 14px!important; border-radius:16px!important; background:var(--ig-accent-soft)!important; color:var(--ig-ink)!important; font-size:14px!important; line-height:1.6!important}
+html body .ig:is(.is-standalone,.is-installed) .ig-confirm{display:none!important}
 
 /* LINE 內建瀏覽器提醒 */
 html body .ig-line{display:none!important; margin-top:12px!important; padding:14px!important; border-radius:18px!important; background:#FFF6E5!important; border:1px solid #F3D9A4!important; color:#6B4A0E!important}

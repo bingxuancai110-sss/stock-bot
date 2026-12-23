@@ -64,7 +64,7 @@
       hint: '左邊是分數，下面的小標籤是上榜理由。點一列可以看完整分析。' },
     { id: 'etf', title: '看主動 ETF 雷達', sub: '經理人今天加碼／減碼', step: 11, cta: '知道了',
       hint: '主動式 ETF 今天整體漲跌、經理人加碼與減碼的檔數，比例條一眼看出來。' },
-    { id: 'install', title: '加到手機主畫面', sub: '像 App 一樣一點就開', href: '/web/install' }
+    { id: 'install', title: '加到手機主畫面', sub: '加好後從主畫面圖示打開一次，就會打勾', href: '/web/install' }
   ];
 
   /* ───── 小工具 ───── */
@@ -114,7 +114,7 @@
     return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
   }
   function taskState() {
-    return { tour: seen('tour'), position: seen('position'), screener: seen('screener'), etf: seen('etf'), install: standalone() || seen('install') };
+    return { tour: seen('tour'), position: seen('position'), screener: seen('screener'), etf: seen('etf'), install: standalone() || seen('app') };
   }
   function doneCount(state) { return TASKS.filter(function (t) { return state[t.id]; }).length; }
   function ring(n, total, size) {
@@ -176,7 +176,7 @@
     var t = TASKS.filter(function (x) { return x.id === b.getAttribute('data-task'); })[0];
     if (!t) return;
     if (t.id === 'tour') { start(); return; }
-    if (t.href) { remember(t.id); location.href = t.href; return; }
+    if (t.href) { location.href = t.href; return; }
     start(t);
   }
   if (typeof document.addEventListener === 'function') {
@@ -498,7 +498,7 @@
     var p = location.pathname, host = document.getElementById('app-page-content');
     if (p.indexOf('/web/workbench') === 0 || p.indexOf('/web/screener') === 0) remember('screener');
     if (p.indexOf('/web/active-etf') === 0 && !/[?&]view=/.test(location.search)) remember('etf');
-    if (p.indexOf('/web/install') === 0) remember('install');
+    if (document.getElementById('ig')) checkInstall();
     if (!host) return;
     // 有持股就算完成「新增第一筆持股」：持股清單有任何一檔，或今日頁不是空持股。
     if (host.querySelector('[data-position-code]') || host.querySelector('#hv2:not([data-home-empty])')) remember('position');
@@ -517,7 +517,6 @@
     if (!a) return;
     var h = a.getAttribute('href') || '';
     if (h.indexOf('/web/workbench') === 0) remember('screener');
-    if (h.indexOf('/web/install') === 0) remember('install');
   }, true);
   // 頁面內容是片段替換，不會重新載入整頁；用 MutationObserver 在內容換了之後同步。
   function watchQuest() {
@@ -534,9 +533,41 @@
     }
   }
 
+  /* ───── 加入主畫面：看過教學不算，要真的從主畫面打開過（或 Android 回報安裝完成） ───── */
+  var INSTALL_API = '/web/api/app-install', OPENED_KEY = 'sb_app_opened_day_v1', installCheckedAt = 0;
+  function loggedIn() { return !!(document.body && document.body.getAttribute('data-sb-user')); }
+  function installConfirmed() {
+    remember('app'); syncQuest();
+    var guide = document.getElementById('ig');
+    if (guide) guide.classList.add('is-installed');
+  }
+  function reportInstall(event) {
+    return fetch(INSTALL_API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: event }) })
+      .then(function (r) { if (r.ok) installConfirmed(); return r.ok; }).catch(function () { return false; });
+  }
+  function checkInstall() {
+    if (!loggedIn() || document.hidden) return;
+    if (standalone()) {
+      var today = new Date().toDateString();
+      if (get(OPENED_KEY) !== today) reportInstall('opened').then(function (ok) { if (ok) set(OPENED_KEY, today); });
+      return;
+    }
+    var guide = document.getElementById('ig');
+    if (seen('app')) { if (guide) guide.classList.add('is-installed'); return; }
+    if (!guide && (!flag(ON_KEY) || flag(HIDE_KEY))) return;
+    if (Date.now() - installCheckedAt < 5000) return;
+    installCheckedAt = Date.now();
+    fetch(INSTALL_API, { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d && d.installed) installConfirmed(); }).catch(function () {});
+  }
+  // 從主畫面 App 切回瀏覽器時再確認一次，任務會自己打勾。
+  document.addEventListener('visibilitychange', checkInstall);
+  window.addEventListener('appinstalled', function () { if (loggedIn()) reportInstall('installed'); });
+
   function boot() {
     if (pending() || urlAsks()) setFlag(ON_KEY);
     watchQuest();
+    setTimeout(checkInstall, 1500);
     if (urlAsks()) { autoStarted = true; setTimeout(function () { start(); }, 450); }
     else if (pending()) autoStart();
   }
