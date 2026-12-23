@@ -5,8 +5,8 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-8"
-WELCOME_JS_VERSION = "wl-5"
+WELCOME_CSS_VERSION = "wl-9"
+WELCOME_JS_VERSION = "wl-6"
 
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
@@ -86,7 +86,7 @@ def _shot_img(key, blur, fade, alt):
             f'loading="lazy" decoding="async">{boxes}<span class="wl-fade"></span></div>')
 
 
-def _phone_mock():
+def _phone_mock(floats=False):
     """手機裡輪播真實內頁截圖；點底欄切頁，手一碰就停止自動輪播。"""
     slides = "".join(
         f'<div class="wl-slide{" on" if i == 0 else ""}" data-i="{i}">{_shot_img(k, bl, fd, name + "頁面截圖")}</div>'
@@ -98,12 +98,46 @@ def _phone_mock():
         f'<span class="wl-cap{" on" if i == 0 else ""}" data-i="{i}"><b>{name}</b>{cap}</span>'
         for i, (_k, name, _ic, cap, _b, _f) in enumerate(SHOTS))
     prog = "".join('<i></i>' for _ in SHOTS)
+    fl = ""
+    if floats:
+        fl = (f'<span class="wl-float wl-float-a" aria-hidden="true"><span class="wl-float-icon">{_icon("trend")}</span><span>組合今日 <em class="wl-fup">▲0.57%</em><small>示範資料</small></span></span>'
+              f'<span class="wl-float wl-float-b" aria-hidden="true"><span class="wl-float-icon">{_icon("spark")}</span><span>16 步新手導覽<small>一分鐘上手</small></span></span>')
     return f'''<div class="wl-visual" data-wl-phone>
-  <div class="wl-phone"><div class="wl-screen">{slides}<div class="wl-pnav">{nav}</div></div><span class="wl-finger" aria-hidden="true"></span></div>
+  <div class="wl-phone"><div class="wl-screen">{slides}<div class="wl-pnav">{nav}</div></div><span class="wl-finger" aria-hidden="true"></span>{fl}</div>
   <div class="wl-caps" aria-live="polite">{caps}</div>
   <div class="wl-prog" aria-hidden="true">{prog}</div>
   <p class="wl-demo-note">畫面為示範資料；登入後看到的是你自己的資料。</p>
 </div>'''
+
+
+def _stats():
+    items = (("5", "個分頁", "今日・持股・主動ETF・選股・更多"), ("16", "步導覽", "第一次進站一步步帶你看"),
+             ("7", "種風格", "霧藍、深色、報刊、霓虹…一鍵換"), ("0", "次下載", "加到手機主畫面，用起來就像 App"))
+    cells = "".join(f'<div class="wl-stat"><b>{n}<small>{u}</small></b><span>{d}</span></div>' for n, u, d in items)
+    return f'<div class="wl-stats">{cells}</div>'
+
+
+# 設定 → 外觀 的七種網站風格（顏色抄自 main.py WEB_UI_THEMES，只是示意色票）
+THEME_SWATCHES = (
+    ("經典霧藍", "#F1F4F7", "#FFFFFF", "#243647", "linear-gradient(135deg,#1B3C53,#356B86)", "#244D68", ""),
+    ("夜間深色", "#0F161E", "#17212C", "#E8EFF4", "linear-gradient(135deg,#1D3B4D,#2B5670)", "#7DB9D6", ""),
+    ("財經報刊", "#F2ECDF", "#FBF7EE", "#1C1915", "#1C1915", "#1C1915", " is-paper"),
+    ("活力漸層", "#F3F0FF", "#FFFFFF", "#1F1A3D", "linear-gradient(135deg,#6A4CF0,#D24FB0)", "#6A4CF0", ""),
+    ("毛玻璃", "#E9ECFA", "rgba(255,255,255,.62)", "#1B2240", "linear-gradient(135deg,#3D63F2,#8E6CF5)", "#3D63F2", " is-glass"),
+    ("霓虹夜光", "#0A0820", "#141133", "#F2F0FF", "linear-gradient(135deg,#2A1873,#3B1E9A)", "#2DE2FF", " is-neon"),
+    ("漫畫方塊", "#FFF3D1", "#FFFFFF", "#111111", "#FFD43B", "#111111", " is-pop"),
+)
+
+
+def _themes():
+    cards = []
+    for name, page, surf, ink, hero, brand, cls in THEME_SWATCHES:
+        cards.append(
+            f'<figure class="wl-theme{cls}" style="--t-page:{page};--t-surf:{surf};--t-ink:{ink};--t-hero:{hero};--t-brand:{brand}">'
+            '<div class="wl-theme-scr" aria-hidden="true"><i class="t-hero"><s></s><s></s></i>'
+            '<i class="t-row"><s></s><s></s><s></s></i><i class="t-card"><s></s><s></s></i><i class="t-btn"></i></div>'
+            f'<figcaption>{name}</figcaption></figure>')
+    return '<div class="wl-themes" data-wl-snap>' + "".join(cards) + "</div>"
 
 
 def _top(links_html):
@@ -247,8 +281,9 @@ def render_about_page():
       <ul class="wl-checks"><li>{_icon("check")}免下載</li><li>{_icon("check")}Google 一鍵註冊</li><li>{_icon("check")}資料只有你看得到</li></ul>
       <div class="wl-auth"><a class="wl-btn wl-btn-light" href="/auth/choose">開始使用 →</a><a class="wl-btn wl-btn-glass" href="#features">先看看有哪些功能</a></div>
     </div>
-    <div class="wl-rise wl-rise-2">{_phone_mock()}</div>
+    <div class="wl-rise wl-rise-2">{_phone_mock(True)}</div>
   </section>
+  {_stats()}
 
   <section class="wl-section" id="features" aria-labelledby="wl-features-title">
     <div class="wl-head"><p class="wl-eyebrow">功能一覽</p><h2 id="wl-features-title">每天要看的，都在這裡</h2><p>不用在券商 App、新聞、論壇之間來回切換，重點幫你整理好。</p></div>
@@ -258,6 +293,11 @@ def render_about_page():
   <section class="wl-section" aria-labelledby="wl-screens-title">
     <div class="wl-head"><p class="wl-eyebrow">內頁長這樣</p><h2 id="wl-screens-title">真實畫面，登入後換成你的資料</h2><p>以下是完成版內頁截圖（示範資料）。左右滑動看更多。</p></div>
     {_screens()}
+  </section>
+
+  <section class="wl-section" aria-labelledby="wl-themes-title">
+    <div class="wl-head"><p class="wl-eyebrow">看起來舒服</p><h2 id="wl-themes-title">7 種風格，點一下就換</h2><p>在「設定 → 外觀」挑你喜歡的樣子，不用重新整理，晚上也有深色可以選。</p></div>
+    {_themes()}
   </section>
 
   <section class="wl-section" aria-labelledby="wl-steps-title">
@@ -272,7 +312,7 @@ def render_about_page():
 
   <section class="wl-section">
     <div class="wl-closing"><div><h2>準備好整理你的投資了嗎？</h2><p>用 Google 註冊，第一次進站有 16 步新手導覽。</p></div>
-      <a class="wl-btn wl-btn-light" href="/auth/choose">開始使用 →</a></div>
+      <a class="wl-btn wl-btn-light wl-btn-g" href="/auth/choose">{GOOGLE_G}用 Google 開始 →</a></div>
   </section>
 </main>
 {_foot()}

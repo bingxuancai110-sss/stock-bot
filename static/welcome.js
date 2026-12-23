@@ -78,7 +78,7 @@
   (function () {
     if (!('IntersectionObserver' in window)) return;
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    var items = document.querySelectorAll('.wl-section .wl-head, .wl-section [data-wl-shot], .wl-section .wl-step, .wl-section .wl-shot2, .wl-section details, .wl-section .wl-notice, .wl-closing');
+    var items = document.querySelectorAll('.wl-section .wl-head, .wl-section [data-wl-shot], .wl-section .wl-step, .wl-section .wl-shot2, .wl-section details, .wl-section .wl-notice, .wl-closing, .wl-stat, .wl-theme');
     if (!items.length) return;
     var io = new IntersectionObserver(function (es) {
       es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('is-shown'); io.unobserve(e.target); } });
