@@ -416,13 +416,13 @@ CSS = """
 .sw-sizes label{display:grid;place-items:center;min-height:40px;border-radius:11px;font-size:14px;font-weight:700;color:#526071;cursor:pointer}
 :root[data-ui-theme=night] .sw-sizes{background:#223240}:root[data-ui-theme=night] .sw-sizes label{color:#A9B8C6}
 #sw-size-3:checked~.sw-panel[data-size="3"]{display:block}
-#swing-list #sw-size-3:checked~.sw-sizes label[for=sw-size-3]{background:#1F5C87!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
+#stockbot-app #app-page-content #swing-list #sw-size-3:checked~.sw-sizes label[for=sw-size-3]{background:#1F5C87!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
 #sw-size-3:focus-visible~.sw-sizes label[for=sw-size-3]{outline:2px solid #69B7DE;outline-offset:2px}
 #sw-size-5:checked~.sw-panel[data-size="5"]{display:block}
-#swing-list #sw-size-5:checked~.sw-sizes label[for=sw-size-5]{background:#1F5C87!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
+#stockbot-app #app-page-content #swing-list #sw-size-5:checked~.sw-sizes label[for=sw-size-5]{background:#1F5C87!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
 #sw-size-5:focus-visible~.sw-sizes label[for=sw-size-5]{outline:2px solid #69B7DE;outline-offset:2px}
 #sw-size-10:checked~.sw-panel[data-size="10"]{display:block}
-#swing-list #sw-size-10:checked~.sw-sizes label[for=sw-size-10]{background:#1F5C87!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
+#stockbot-app #app-page-content #swing-list #sw-size-10:checked~.sw-sizes label[for=sw-size-10]{background:#1F5C87!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
 #sw-size-10:focus-visible~.sw-sizes label[for=sw-size-10]{outline:2px solid #69B7DE;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.sw *,.sw *:after{animation:none!important}}
 """
