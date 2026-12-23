@@ -22243,7 +22243,7 @@ def _taiex_reduction_service():
     return ReductionAlerts(
         connect=_taiex_reduction_connect, release=lambda conn: conn.close(),
         load=store.load, save=store.save,
-        history=lambda: _fetch_taiex_history("3mo"),
+        history=lambda: _fetch_taiex_history("2y"),
         official=fetch_taiex_official_close, calendar=is_twse_trading_day,
         now=taiwan_now, quiet=lambda uid: store.quiet(uid, taiwan_now()),
         enabled=store.feature_enabled,
@@ -22258,8 +22258,8 @@ def _run_taiex_reduction_alerts():
     try:
         return _taiex_reduction_service().run()
     except Exception as exc:
-        print("月線減碼提醒等待重試：%s: %s" % (type(exc).__name__, exc), flush=True)
-        return "月線減碼提醒未完成：" + type(exc).__name__
+        print("大盤加減碼提醒等待重試：%s: %s" % (type(exc).__name__, exc), flush=True)
+        return "大盤加減碼提醒未完成：" + type(exc).__name__
 
 
 _TAIEX_REMINDER_JOBS = None
@@ -33252,7 +33252,7 @@ def web_admin(uid):
     if not is_admin(uid): return make_response('Forbidden',403)
     d=_admin_dashboard_data(); state=_maintenance_state(); status='🟢 正常' if not state.get('active') else '🟠 維護中'
     cards=f'''<div class="admin-grid"><div class="admin-stat"><b>{d['users']}</b><small>使用者</small></div><div class="admin-stat"><b>{d['active_today']}</b><small>今日活躍</small></div><div class="admin-stat"><b>{d['trades']}</b><small>正式賣出</small></div><div class="admin-stat"><b>{d['activity_today']}</b><small>今日操作</small></div></div>'''
-    body=f'''<style>.admin-wrap{{max-width:860px;margin:auto}}.admin-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}}.admin-stat,.admin-panel{{background:#fff;border:1px solid #e4e8ee;border-radius:18px;padding:16px;box-sizing:border-box}}.admin-stat b{{font-size:25px;display:block}}.admin-stat small{{color:#667085;display:block;margin-top:5px}}.admin-panel{{margin:12px 0}}.admin-links{{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}}.admin-link{{display:block;padding:14px;border:1px solid #e4e8ee;border-radius:14px;text-decoration:none;color:#172033;background:#fafbfc}}@media(max-width:650px){{.admin-grid{{grid-template-columns:repeat(2,1fr)}}.admin-links{{grid-template-columns:1fr}}}}</style><div class="admin-wrap"><div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>管理員後台</h1><p>系統總覽、資料、LINE、交易紀錄與維護都從這裡管理。</p></div>{cards}<div class="admin-panel"><h3>🩺 系統狀態</h3><b>{status}</b><p class="more-note">資料狀態詳情、資料與更新時間 → <a href="/web/admin/system">查看資料更新中心</a></p></div><div class="admin-panel"><h3>⚡ 快速管理</h3><div class="admin-links"><a class="admin-link" href="/web/admin/users">👥 使用者管理<br><small>活躍狀態與 LINE 設定</small></a><a class="admin-link" href="/web/admin/taiex-reduction">📉 月線減碼提醒<br><small>權限、收盤預警與本人測試</small></a><a class="admin-link" href="/web/admin/notifications">📢 LINE 推播中心<br><small>額度、推播與異常提醒</small></a><a class="admin-link" href="/web/admin/leaderboard-settlement">🏆 排行榜結算通知<br><small>手動發送月榜／賽季結算 LINE</small></a><a class="admin-link" href="/web/admin/transactions">📋 歷史交易<br><small>真正的買進／加碼／賣出</small></a><a class="admin-link" href="/web/admin/history">🔍 紀錄異常檢查<br><small>疑似誤新增／撤回</small></a><a class="admin-link" href="/web/admin/exright-correction">🧾 歷史除權息補正<br><small>核對已完成配股事件、修正股數與成本</small></a><a class="admin-link" href="/web/admin/maintenance">🛠️ 維護模式<br><small>{status}</small></a><a class="admin-link" href="/web/admin/features">🔧 功能開關<br><small>管理功能狀態</small></a><a class="admin-link" href="/web/admin/market-calendar">📅 台股行事曆<br><small>開市、休市與今日交易狀態</small></a><a class="admin-link" href="/web/admin/international-calendar">🌎 國際行事曆<br><small>CPI、非農、PCE、GDP、FOMC</small></a><a class="admin-link" href="/web/admin/data-cleanup">🗄️ 資料清理<br><small>容量、RAM、可清理歷史資料</small></a><a class="admin-link" href="/web/admin/revenue-debug?code=2308">🧪 營收資料診斷<br><small>追查累計 YoY 到底斷在哪一層</small></a></div></div></div>'''
+    body=f'''<style>.admin-wrap{{max-width:860px;margin:auto}}.admin-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}}.admin-stat,.admin-panel{{background:#fff;border:1px solid #e4e8ee;border-radius:18px;padding:16px;box-sizing:border-box}}.admin-stat b{{font-size:25px;display:block}}.admin-stat small{{color:#667085;display:block;margin-top:5px}}.admin-panel{{margin:12px 0}}.admin-links{{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}}.admin-link{{display:block;padding:14px;border:1px solid #e4e8ee;border-radius:14px;text-decoration:none;color:#172033;background:#fafbfc}}@media(max-width:650px){{.admin-grid{{grid-template-columns:repeat(2,1fr)}}.admin-links{{grid-template-columns:1fr}}}}</style><div class="admin-wrap"><div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>管理員後台</h1><p>系統總覽、資料、LINE、交易紀錄與維護都從這裡管理。</p></div>{cards}<div class="admin-panel"><h3>🩺 系統狀態</h3><b>{status}</b><p class="more-note">資料狀態詳情、資料與更新時間 → <a href="/web/admin/system">查看資料更新中心</a></p></div><div class="admin-panel"><h3>⚡ 快速管理</h3><div class="admin-links"><a class="admin-link" href="/web/admin/users">👥 使用者管理<br><small>活躍狀態與 LINE 設定</small></a><a class="admin-link" href="/web/admin/taiex-reduction">📉 大盤加減碼提醒<br><small>權限、收盤訊號與本人測試</small></a><a class="admin-link" href="/web/admin/notifications">📢 LINE 推播中心<br><small>額度、推播與異常提醒</small></a><a class="admin-link" href="/web/admin/leaderboard-settlement">🏆 排行榜結算通知<br><small>手動發送月榜／賽季結算 LINE</small></a><a class="admin-link" href="/web/admin/transactions">📋 歷史交易<br><small>真正的買進／加碼／賣出</small></a><a class="admin-link" href="/web/admin/history">🔍 紀錄異常檢查<br><small>疑似誤新增／撤回</small></a><a class="admin-link" href="/web/admin/exright-correction">🧾 歷史除權息補正<br><small>核對已完成配股事件、修正股數與成本</small></a><a class="admin-link" href="/web/admin/maintenance">🛠️ 維護模式<br><small>{status}</small></a><a class="admin-link" href="/web/admin/features">🔧 功能開關<br><small>管理功能狀態</small></a><a class="admin-link" href="/web/admin/market-calendar">📅 台股行事曆<br><small>開市、休市與今日交易狀態</small></a><a class="admin-link" href="/web/admin/international-calendar">🌎 國際行事曆<br><small>CPI、非農、PCE、GDP、FOMC</small></a><a class="admin-link" href="/web/admin/data-cleanup">🗄️ 資料清理<br><small>容量、RAM、可清理歷史資料</small></a><a class="admin-link" href="/web/admin/revenue-debug?code=2308">🧪 營收資料診斷<br><small>追查累計 YoY 到底斷在哪一層</small></a></div></div></div>'''
     return render_page('管理員後台',body,'more')
 
 
@@ -33933,7 +33933,7 @@ def web_admin_taiex_reduction(uid):
                 service.admin_settings(uid, target=target, mode=mode)
                 message = '權限已儲存。'
                 if mode == 'on':
-                    run_in_background('月線減碼提醒', _run_taiex_reduction_alerts)
+                    run_in_background('大盤加減碼提醒', _run_taiex_reduction_alerts)
             elif action == 'test':
                 # The recipient is the verified session user, never a form field.
                 message = service.send_test(uid)
@@ -33945,7 +33945,7 @@ def web_admin_taiex_reduction(uid):
         return redirect('/web/admin/taiex-reduction?status=' + quote(message, safe=''))
     settings = service.admin_settings(uid)
     body = render_reduction_admin(users, settings, csrf_hidden_input(), str(request.args.get('status') or ''))
-    return render_page('月線減碼提醒管理', body, 'more')
+    return render_page('大盤加減碼提醒管理', body, 'more')
 
 
 @app.route('/web/admin/notifications')
@@ -34544,7 +34544,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     <label class="push-row"><span><b>波段買賣</b><small>大盤轉強或轉弱、要買、加碼、賣時，收盤後通知</small><em class="push-ch" data-push-chip="swing"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="swing"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-row push-fixed"><span><b>排行榜結算</b><small>有參加排行榜時，月榜、賽季結算各一則</small><em class="push-ch" data-push-chip="leaderboard"></em></span></div>
-    <label class="push-row" data-push-taiex-row hidden><span><b>月線減碼提醒</b><small>管理員已開通你的權限</small><em class="push-ch" data-push-chip="taiex"></em></span>
+    <label class="push-row" data-push-taiex-row hidden><span><b>大盤加減碼提醒</b><small>管理員已開通你的權限</small><em class="push-ch" data-push-chip="taiex"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="taiex"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-group-title">持股事件</div>
     <label class="push-row"><span><b>快除權息</b><small>前一天晚上提醒，寫出大約領多少</small><em class="push-ch" data-push-chip="evExdiv"></em></span>
@@ -58985,7 +58985,7 @@ def _taiex_admin_line_action(event, data):
             event.source.user_id, getattr(event.source, "type", ""), data,
             is_admin=is_admin, users=lambda: _admin_user_rows(status="all", limit=500, offset=0),
             service=_taiex_reduction_service(),
-            queue_check=lambda: run_in_background("月線減碼提醒", _run_taiex_reduction_alerts))
+            queue_check=lambda: run_in_background("大盤加減碼提醒", _run_taiex_reduction_alerts))
     except Exception as exc:
         print("LINE月線管理未確認：" + type(exc).__name__, flush=True)
         return {"type": "text", "text": "操作結果未確認，請重新開啟「名單」查看狀態；測試重試使用同一紀錄防止重複。"}
@@ -59186,7 +59186,7 @@ def handle_message(event):
             reply = "提醒設定未能確認，請稍後輸入「減碼提醒」查看狀態。"
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply))
         if text == "減碼提醒開啟":
-            run_in_background("月線減碼提醒", _run_taiex_reduction_alerts)
+            run_in_background("大盤加減碼提醒", _run_taiex_reduction_alerts)
         return
 
     # 「選單」是純靜態回覆，不應先等待 LINE 個人資料、使用者 upsert
