@@ -4,7 +4,7 @@ import swing_list
 
 
 def test_lines_break_only_between_facts():
-    assert pl.lines("每股配 4.95 元", "約領 9,905 元") == "每股配 4.95 元，約領 9,905 元"
+    assert pl.lines("每股配 4.95 元", "約領 990 元") == "每股配 4.95 元，約領 990 元"
     assert pl.lines("最多 6,000 張", "", "222.6 到 416.9 元之間買回") == "最多 6,000 張\n222.6 到 416.9 元之間買回"
 
 
@@ -21,7 +21,8 @@ def test_mixed_alerts_say_which_line_each_stock_broke():
     [(title, body, codes)] = stock_alerts.build(
         {"2383": hit("跌破支撐", 3265, 3230, 5, 2560), "3443": hit("跌破月線", 6240, 6165, -8, 4858)}, {"3443": "創意", "2383": "台光電"})
     assert title == "創意、台光電 跌破關鍵價" and codes == ["3443", "2383"]
-    assert body == "創意 破月線，賠 8%，下個支撐 4,858\n台光電 破支撐，賺 5%，下個支撐 2,560"
+    assert body == "創意 破月線，賠 8%，守 4,858\n台光電 破支撐，賺 5%，守 2,560"
+    assert all(pl.width(row) <= pl.LINE for row in body.split("\n"))
 
 
 def test_single_swing_signal():

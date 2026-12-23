@@ -37,7 +37,7 @@ def test_notices_worth_a_decision_say_what_happened_in_one_line():
 
 def test_buyback_only_when_decided_not_progress_reports():
     detail = "6.預定買回之數量(股):6,000,000\n7.買回區間價格(元):222.60~416.90，公司股價低於區間價格下限，將繼續買回"
-    assert ce.push_text(ev("buyback", "公告本公司董事會決議買回庫藏股", detail=detail)) == ("測試 要買回庫藏股", "最多 6,000 張，222.6 到 416.9 元")
+    assert ce.push_text(ev("buyback", "公告本公司董事會決議買回庫藏股", detail=detail)) == ("測試 要買回庫藏股", "最多 6,000 張\n222.6 到 416.9 元")
     assert ce.push_text(ev("buyback", "公告本公司庫藏股買回達一定標準申報", detail=detail)) is None
 
 

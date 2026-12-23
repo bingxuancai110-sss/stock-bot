@@ -74,6 +74,11 @@ def _next(hit, distance=False):
     return f'下個{word} {money(hit["next"])}{far}'
 
 
+def _hold(hit):
+    """每檔還要寫跌破哪條線時，一行放不下「下個支撐」，改短。"""
+    return f'守 {money(hit["next"])}' if hit["next"] else "沒有支撐了"
+
+
 def build(hits, names):
     """[(標題, 內文, [代號])]；同方向好幾檔合成一則，一檔一行，賠最多的排最前面。"""
     out = []
@@ -92,7 +97,7 @@ def build(hits, names):
         rows = []
         for code, hit in found:
             broke = "" if len(same) == 1 else hit["reasons"][0][0].replace("跌破", "破")
-            rows.append(f"{names.get(code, code)} " + "，".join(filter(None, [broke, _mine(hit), _next(hit)])))
+            rows.append(f"{names.get(code, code)} " + "，".join(filter(None, [broke, _mine(hit), _next(hit) if not broke else _hold(hit)])))
         out.append((push_layout.who([names.get(code, code) for code in codes], same.pop() if len(same) == 1 else "跌破關鍵價"),
                     push_layout.rows(rows, "檔"), codes))
     return out
