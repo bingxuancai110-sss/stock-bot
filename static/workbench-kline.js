@@ -27,6 +27,8 @@
   const linesOf = main => LINES[main === '布林' ? 'boll' : 'ma'];
   const TONES = {up: 'up', down: 'down', season: 'purple', navy: 'navy'};
   const cache = new Map();
+  const ARROW_UP = '<svg viewBox="-1.5 -1.5 21 23" aria-hidden="true"><path d="M9 0l9 10.5h-4.8V20H4.8v-9.5H0z"/></svg>';
+  const ARROW_DOWN = '<svg viewBox="-1.5 -1.5 21 23" aria-hidden="true"><path d="M9 20l9-10.5h-4.8V0H4.8v9.5H0z"/></svg>';
   const AXIS = 42, PRICE_H = 214, TOP = 16, VOL_Y = 262, VOL_H = 38, SUB_Y = 328, SUB_H = 50, HEIGHT = 400;
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
@@ -224,11 +226,17 @@
     over.push(levelLabel);
 
     // 模擬帳的買賣，都標在 K 棒下面：買進紅色往上、加碼兩個、賣出綠色往下
+    const arrows = [];
     (data.plan ? data.trades : []).filter(trade => trade.i >= start).forEach(trade => {
-      const sell = trade.kind === 'sell', top = Math.min(y(data.l[trade.i]) + 4, TOP + PRICE_H - 14);
-      const tip = sell ? top + 14 : top, dir = sell ? -1 : 1;
-      (trade.kind === 'add' ? [-6, 6] : [0]).forEach(shift =>
-        over.push('<path d="M' + f1(x(trade.i) + shift) + ' ' + f1(tip) + 'l5.5 ' + 7 * dir + 'h-3.2v' + 7 * dir + 'h-4.6v' + -7 * dir + 'h-3.2z" class="wbk-arrow wbk-f-' + (sell ? 'down' : 'up') + '"/>'));
+      const sell = trade.kind === 'sell', half = trade.kind === 'add' ? 20 : 10, dir = sell ? -1 : 1;
+      const px = Math.max(half + 1, Math.min(plot - half - 1, x(trade.i)));
+      let top = y(data.l[trade.i]) + 5;
+      // 日期太近會疊在一起，就往下排
+      arrows.forEach(old => { if (Math.abs(old.px - px) < old.half + half && Math.abs(old.top - top) < 23) top = old.top + 23; });
+      top = Math.min(top, TOP + PRICE_H - 21);
+      arrows.push({ px, half, top });
+      (trade.kind === 'add' ? [-10, 10] : [0]).forEach(shift =>
+        over.push('<path d="M' + f1(px + shift) + ' ' + f1(sell ? top + 20 : top) + 'l9 ' + 10.5 * dir + 'h-4.8v' + 9.5 * dir + 'h-8.4v' + -9.5 * dir + 'h-4.8z" class="wbk-arrow wbk-f-' + (sell ? 'down' : 'up') + '"/>'));
     });
 
     // 訊號標籤：在圖內找最不會蓋到 K 棒的位置，再拉一條線回到那根 K 棒
@@ -639,7 +647,7 @@
       };
       chart.innerHTML = '<div class="wbk-ctl"><div class="wbk-legend"></div><div class="wbk-range">' +
         RANGES.map(item => '<button type="button" data-bars="' + item[1] + '">' + item[0] + '</button>').join('') + '</div></div>' +
-        '<div class="wbk-canvas"></div>' + (data.plan ? '<p class="wbk-key"><span class="up">↑</span>買進<span class="up">↑↑</span>加碼<span class="down">↓</span>賣出' +
+        '<div class="wbk-canvas"></div>' + (data.plan ? '<p class="wbk-key"><span class="up">' + ARROW_UP + '</span>買進<span class="up">' + ARROW_UP + ARROW_UP + '</span>加碼<span class="down">' + ARROW_DOWN + '</span>賣出' +
         data.lines.map(line => '<em><s class="' + line.tone + '"></s>' + ({up: '加碼價', navy: '成本'}[line.tone] || esc(options.plan.exit || '停損') + '價') + '</em>').join('') +
         (data.trend ? '<em><s class="solid ' + data.trend.dir + '"></s>' + (data.trend.dir === 'up' ? '上升' : '下降') + '趨勢</em>' : '') + '</p>' : '') + (simple ? '' : readsHead(data) + '<div class="wbk-subs"><span>主圖</span>' +
         MAINS.map(name => '<button type="button" data-main="' + name + '">' + dot(name) + name + '</button>').join('') + '</div>') + '<div class="wbk-subs"><span>副圖</span>' +

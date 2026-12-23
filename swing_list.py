@@ -437,8 +437,8 @@ CSS = """
 .sw-hold{padding:13px 0 12px}
 .sw-cut{height:12px;margin:18px -16px 10px;background:#DCE4EC;border-block:1px solid #CBD6E0}
 :root[data-ui-theme=night] .sw-cut{background:#0E1922;border-color:#31434F}
-.sw-act em i{display:block;margin-bottom:-6px;font-style:normal;font-size:17px;line-height:1;font-weight:800;letter-spacing:-2px}
-.sw-lv small i{margin-right:3px;font-style:normal;font-weight:800;letter-spacing:-1px}
+.sw-ar{width:1em;height:1.1em;fill:currentColor;stroke:#111;stroke-width:2.4;stroke-linejoin:round;vertical-align:-.12em}.sw-ar+.sw-ar{margin-left:1px}.sw-act em i{display:block;margin-bottom:-4px;font-style:normal;font-size:17px;line-height:1}
+.sw-lv small i{margin-right:4px;font-style:normal;font-size:14px}.sw-log .sw-ar{margin-right:3px}
 #swing-list .sw-lv i.up{color:#D93025!important;-webkit-text-fill-color:#D93025!important}#swing-list .sw-lv i.down{color:#0B8F55!important;-webkit-text-fill-color:#0B8F55!important}
 .sw-line{display:grid;grid-template-columns:minmax(0,1fr) 76px 74px;gap:10px;align-items:center}
 .sw-line svg{width:76px;height:30px}.sw-line strong{text-align:right;font-size:19px;font-weight:800}
@@ -551,7 +551,9 @@ def _line(values, width, height, low=None, high=None):
                           for n, v in enumerate(values))
 
 
-ARROW = {"buy": "↑", "add": "↑↑", "sell": "↓"}      # 買進紅、加碼紅雙箭頭、賣出綠
+_UP, _DOWN = (f'<svg class="sw-ar" viewBox="-1.5 -1.5 21 23" aria-hidden="true"><path d="{d}"/></svg>'
+              for d in ("M9 0l9 10.5h-4.8V20H4.8v-9.5H0z", "M9 20l9-10.5h-4.8V0H4.8v9.5H0z"))
+ARROW = {"buy": _UP, "add": _UP + _UP, "sell": _DOWN}      # 買進紅、加碼紅雙箭頭、賣出綠
 CUT = '<div class="sw-cut" aria-hidden="true"></div>'        # 股票和股票之間的粗線
 
 
