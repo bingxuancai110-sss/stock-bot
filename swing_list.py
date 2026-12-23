@@ -1,4 +1,4 @@
-"""選股台「換股」分頁：照固定規則列出要賣、要買、續抱的股票並記成績，不下單。
+"""選股台「波段」分頁：照固定規則列出要賣、要買、續抱的股票並記成績，不下單。
 
 - 每 10 個交易日排一次：近 60 日漲幅、近 20 日波動、月營收相對近 12 月高點，集中買前 3 名；
   另外並行記 5 檔、10 檔兩種做法，頁面可切換。
@@ -349,7 +349,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
         try:
             snapshot = fetch_day(datetime.strptime(text, "%Y%m%d").date(), http)
         except Exception as exc:        # 一天抓不到不擋其他天，下次再試
-            print(f"換股清單 {text} 收盤暫時抓不到：{type(exc).__name__}", flush=True)
+            print(f"波段清單 {text} 收盤暫時抓不到：{type(exc).__name__}", flush=True)
             continue
         if snapshot.get("closed"):
             # 當天的「查無資料」可能只是還沒公布，隔天再認定休市。
@@ -405,6 +405,8 @@ CSS = """
 .sw{font-family:var(--rd-num,inherit);color:var(--ink,#1D2939)}
 .sw *{box-sizing:border-box}.sw .up{color:#D93025}.sw .down{color:#0B8F55}
 .sw-hero{position:relative;overflow:hidden;border-radius:20px;padding:18px 18px 16px;margin:10px 0 14px;color:#fff;background:linear-gradient(140deg,#10283F 0%,#1B4D73 62%,#2B7391 100%);box-shadow:0 14px 30px rgba(16,40,63,.24)}
+.sw-beta{display:flex;align-items:center;gap:8px;margin:10px 2px 0;font-size:12px;font-weight:500;color:var(--muted,#667085)}
+.sw-beta b{flex:none;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;background:#FFF1D6;color:#8A5300;-webkit-text-fill-color:#8A5300}
 .sw-hero.is-out{background:linear-gradient(140deg,#252B34 0%,#414C59 70%,#5B6875 100%)}
 .sw-hero small{display:block;font-size:12px;font-weight:500;color:rgba(255,255,255,.74)}
 .sw-hero h3{margin:4px 0 6px;font-size:27px;line-height:1.2;font-weight:800;color:#fff;letter-spacing:.01em}
@@ -718,7 +720,7 @@ QUESTIONS = (
     ("漲很多了還追？", "會買漲多的，但 60 天漲超過 150% 不買。五年測下來，等拉回或靠近支撐才買，成績反而比較差。"),
     ("賺到的會吐回去多少？", "100 元買、最高收 120，跌破 90 才賣；最高收過 130 以上就收緊，像漲到 150，跌破 127.5 就賣。隔天才成交，遇到跌停會更低。"),
     ("為什麼不先停利或減碼？", "五年測下來，漲 20% 到 50% 就先賣，報酬會變少，跌的時候也沒有少賠。"),
-    ("為什麼不只買第 1 名？", "五年測下來，只買 1 檔平均每年 +18%，途中最慘跌掉 60%；買 3 檔平均每年 +35%，最慘 32%。"),
+    ("為什麼不只買第 1 名？", "五年測下來，只買 1 檔平均每年 +16%，途中最慘跌掉 67%；買 3 檔平均每年 +35%，最慘 32%。"),
     ("最多會賠多少？", "一檔通常賠到 15% 就賣，遇到連續跌停會賠更多。"),
 )
 
@@ -813,7 +815,7 @@ def render_page_body(state, flows=None):
     """flows：{代號: [(日期, 外資, 投信, 自營商)]}，近 20 天、由舊到新。"""
     state, flows = state or {}, flows or {}
     books, days = state.get("books") or {}, state.get("days") or []
-    parts = []
+    parts = ['<p class="sw-beta"><b>Beta 測試版</b>規則還在驗證，正式成績剛開始累積。</p>']
     if not books:
         have = min(state.get("collected") or 0, WINDOW)
         text = (f"已收集 {have}/{WINDOW} 天收盤" if have < WINDOW else "正在整理月營收")
