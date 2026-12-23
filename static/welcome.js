@@ -3,25 +3,106 @@
   'use strict';
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  // 圖片比畫面高時，換到這頁就慢慢往下捲，像真的在滑
+  function setPan(img, view, extra) {
+    if (!img || !view) return 0;
+    var d = img.getBoundingClientRect().height - view.getBoundingClientRect().height + (extra || 0);
+    var pan = d > 8 ? -Math.min(d, 520) : 0;
+    var box = img.parentNode;
+    box.style.setProperty('--pan', pan + 'px');
+    box.classList.toggle('pan', pan < 0);
+    return pan;
+  }
+
   document.querySelectorAll('[data-wl-phone]').forEach(function (box) {
     var slides = [].slice.call(box.querySelectorAll('.wl-slide'));
     var btns = [].slice.call(box.querySelectorAll('.wl-pnav button'));
     var caps = [].slice.call(box.querySelectorAll('.wl-cap'));
     var prog = [].slice.call(box.querySelectorAll('.wl-prog i'));
-    var cur = -1, timer = 0, auto = !reduce;
+    var cur = -1, timer = 0, auto = !reduce, DWELL = 4300;
+    box.style.setProperty('--wl-dur', DWELL / 1000 + 's');
     function show(i, manual) {
-      cur = i;
-      var scr = box.querySelector('.wl-screen'); if (scr) { scr.scrollLeft = 0; scr.scrollTop = 0; }
-      slides.forEach(function (e, k) { e.classList.toggle('on', k === i); });
+      var prev = cur; cur = i;
+      box.style.setProperty('--ti', i);
+      slides.forEach(function (e, k) {
+        e.classList.toggle('on', k === i);
+        e.classList.toggle('out', k === prev && k !== i);
+        if (k === i) {
+          var sh = e.querySelector('.wl-shotimg');
+          if (sh) { sh.classList.remove('pan'); void sh.offsetWidth; if (!reduce) setPan(sh.querySelector('img'), e); }
+        }
+      });
       btns.forEach(function (e, k) { e.classList.toggle('on', k === i); });
       caps.forEach(function (e, k) { e.classList.toggle('on', k === i); });
       prog.forEach(function (e, k) { e.className = k < i ? 'done' : (k === i ? 'on' : ''); });
       clearTimeout(timer);
       if (manual) { auto = false; box.classList.add('is-touched'); return; }
-      if (auto) timer = setTimeout(function () { show((i + 1) % slides.length); }, 3600);
+      if (auto) timer = setTimeout(function () {
+        var nx = (i + 1) % slides.length;
+        box.style.setProperty('--fi', nx); box.classList.add('is-tapping'); // 手指先移到下一個分頁再點
+        timer = setTimeout(function () { box.classList.remove('is-tapping'); show(nx); }, 520);
+      }, DWELL - 520);
     }
     btns.forEach(function (b, i) { b.addEventListener('click', function () { show(i, true); }); });
+    box.style.setProperty('--fi', 0);
+    var first = slides[0] && slides[0].querySelector('img');
+    if (first && !first.complete) first.addEventListener('load', function () { if (cur === 0) show(0); }, { once: true });
     show(0);
+  });
+
+  // 「內頁長這樣」：手機上像翻牌一樣，中間那張放大、兩旁縮小變淡；停在哪張就自動往下捲那頁
+  document.querySelectorAll('.wl-screens2').forEach(function (row) {
+    var cards = [].slice.call(row.querySelectorAll('.wl-shot2'));
+    if (!cards.length) return;
+    var dots = document.createElement('div'); dots.className = 'wl-dots'; dots.setAttribute('aria-hidden', 'true');
+    cards.forEach(function () { dots.appendChild(document.createElement('i')); });
+    row.parentNode.insertBefore(dots, row.nextSibling);
+    var dotEls = [].slice.call(dots.children), active = -1, raf = 0, touched = false, autoT = 0, inView = false;
+    function measure() {
+      var rr = row.getBoundingClientRect(), mid = rr.left + rr.width / 2, best = 0, bd = 1e9;
+      var flex = getComputedStyle(row).display === 'flex';
+      cards.forEach(function (c, k) {
+        var r = c.getBoundingClientRect(), cm = r.left + r.width / 2, d = Math.abs(cm - mid);
+        if (d < bd) { bd = d; best = k; }
+        if (flex && !reduce) {
+          var t = Math.min(1, d / (r.width || 1));
+          c.style.transform = 'scale(' + (1 - t * 0.08).toFixed(3) + ')';
+          c.style.opacity = (1 - t * 0.45).toFixed(3);
+        } else { c.style.transform = ''; c.style.opacity = ''; }
+      });
+      if (best !== active) {
+        active = best;
+        dotEls.forEach(function (d, k) { d.classList.toggle('on', k === best); });
+        cards.forEach(function (c, k) {
+          var sh = c.querySelector('.wl-shotimg');
+          c.classList.toggle('is-active', k === best);
+          if (sh) { sh.classList.remove('pan'); if (k === best && flex && !reduce) { void sh.offsetWidth; setPan(sh.querySelector('img'), c.querySelector('.wl-shot2-view')); } }
+        });
+      }
+    }
+    function onScroll() { cancelAnimationFrame(raf); raf = requestAnimationFrame(measure); }
+    row.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    ['touchstart', 'pointerdown', 'wheel'].forEach(function (ev) { row.addEventListener(ev, function () { touched = true; clearInterval(autoT); }, { passive: true }); });
+    function next() {
+      if (touched || !inView || getComputedStyle(row).display !== 'flex') return;
+      var k = (active + 1) % cards.length, c = cards[k];
+      row.scrollTo({ left: c.offsetLeft - (row.clientWidth - c.offsetWidth) / 2, behavior: 'smooth' });
+    }
+    if ('IntersectionObserver' in window && !reduce) {
+      new IntersectionObserver(function (es) { inView = es[0].isIntersecting; }, { threshold: 0.5 }).observe(row);
+      autoT = setInterval(next, 3800);
+    }
+    // 電腦版：滑鼠移上去，截圖慢慢往下捲
+    cards.forEach(function (c) {
+      c.addEventListener('mouseenter', function () {
+        if (getComputedStyle(row).display === 'flex') return;
+        var sh = c.querySelector('.wl-shotimg'); if (!sh) return;
+        setPan(sh.querySelector('img'), c.querySelector('.wl-shot2-view')); sh.classList.add('hover-pan');
+      });
+      c.addEventListener('mouseleave', function () { var sh = c.querySelector('.wl-shotimg'); if (sh) sh.classList.remove('hover-pan', 'pan'); });
+    });
+    window.addEventListener('load', measure); measure();
   });
 
   document.querySelectorAll('[data-wl-auth]').forEach(function (card) {

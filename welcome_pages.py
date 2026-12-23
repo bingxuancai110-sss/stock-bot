@@ -5,8 +5,8 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-11"
-WELCOME_JS_VERSION = "wl-8"
+WELCOME_CSS_VERSION = "wl-12"
+WELCOME_JS_VERSION = "wl-9"
 
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
