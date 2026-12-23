@@ -965,6 +965,9 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-alloc-foot .position-cash > summary > span:not([data-position-cash-balance]) { display:none !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-alloc-foot .position-cash > summary > b i { font-style:normal; margin-left:4px; color:var(--st-accent); -webkit-text-fill-color:var(--st-accent); font-weight:600; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-alloc-foot .position-cash > form { grid-column:1 / -1; margin-top:12px !important; }
+/* 還沒有持股時只剩現金一格，不需要分隔線 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-alloc-foot:has(> .position-cash:first-child) { border-top:0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-alloc-foot.p3-alloc-foot > .position-cash:first-child > summary { padding-left:0 !important; border-left:0 !important; }
 
 /* 分頁＋新增鈕 */
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-list-head { display:flex; align-items:center; justify-content:space-between; margin:22px 0 10px; }

@@ -62,3 +62,24 @@ def official_history(as_of, load, save, get, sleep=time.sleep):
     if not result or result[-1][0] != as_of:
         raise ValueError("TWSE尚未公布當日正式收盤")
     return result
+
+
+def fill_missing(pairs, load, today):
+    """用已保存的證交所月收盤，補上 Yahoo 缺的最近幾天；只讀快照、不連網，已有的日期不改。
+
+    Yahoo 的 ^TWII 常晚一兩天才給收盤，會把前天當成最新，連帶算錯報酬和突破訊號。
+    """
+    if not pairs:
+        return pairs
+    result = dict(pairs)
+    this_month = today.replace(day=1)
+    for month in ((this_month - timedelta(days=1)).replace(day=1), this_month):
+        try:
+            key = "taiex_official_month_" + month.strftime("%Y%m")
+            raw = ((load(key, max_age_seconds=180 * 86400) or {}).get("payload") or {}).get("raw")
+            for day, close in parse_month(raw, month, today) if raw else ():
+                if day > pairs[0][0]:
+                    result.setdefault(day, close)
+        except Exception as exc:
+            print(f"⚠️ 補大盤官方收盤失敗：{type(exc).__name__}", flush=True)
+    return sorted(result.items())

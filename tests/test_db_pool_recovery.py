@@ -179,3 +179,20 @@ def test_non_database_errors_are_not_retried(monkeypatch):
 
     assert len(attempts) == 1
     assert sleeps == [] and calls == []
+
+
+def test_forked_worker_starts_with_an_empty_pool_and_leaves_parent_connections_open():
+    """gunicorn 先載入程式再 fork：worker 不能沿用、也不能關掉主程序的連線。"""
+    idle, borrowed = FakeConn(), FakeConn()
+    old_lock = threading.Lock()
+    old_lock.acquire()  # fork 當下主程序的執行緒可能正拿著鎖
+    shared = SimpleNamespace(_pool=[idle], _used={1: borrowed}, _rused={id(borrowed): 1}, _connecting=1, _lock=old_lock)
+    scope = {"connection_pool": shared, "threading": threading, "_DB_INHERITED_CONNECTIONS": [],
+             "_DB_CONN_LOCK": old_lock, "_DB_CONN_LAST_RETURN": {1: 1.0}, "_DB_CONN_CHECKOUT": {1: 1.0}}
+    exec(compile(_functions("_reset_db_pool_after_fork"), "main.py", "exec"), scope)
+    scope["_reset_db_pool_after_fork"]()
+    assert (shared._pool, shared._used, shared._rused, shared._connecting) == ([], {}, {}, 0)
+    assert not shared._lock.locked() and not scope["_DB_CONN_LOCK"].locked()
+    assert not scope["_DB_CONN_LAST_RETURN"] and not scope["_DB_CONN_CHECKOUT"]
+    assert not idle.closed and not borrowed.closed
+    assert scope["_DB_INHERITED_CONNECTIONS"]

@@ -828,3 +828,10 @@ html body#stockbot-app #app-page-content.ui-route-pending{opacity:.88!important;
 @media(prefers-reduced-motion:reduce){#stockbot-app #stockbot-shell #app-page-content #loading :is(.sbx-tks,.sbx-chart,.sbx-chart path,.sbx-vb,.sbx-glow,.sbx-mark,.sbx-ring,.sbx-sheen i,.sbx-ln,.sbx-name span,.sbx-hr,.sbx-sub,.sbx-slogan,.sbx-pts i,.sbx-tk>div){animation:none!important}#stockbot-app #stockbot-shell #app-page-content #loading :is(.sbx-mark,.sbx-name span,.sbx-sub,.sbx-slogan,.sbx-tks){opacity:1;filter:none;transform:none}#stockbot-app #stockbot-shell #app-page-content #loading .sbx-ln{stroke-dashoffset:0}#stockbot-app #stockbot-shell #app-page-content #loading .sbx-hr{transform:none}#stockbot-app #stockbot-shell #app-page-content #loading :is(.sbx-chart,.sbx-glow,.sbx-ring){display:none}}
 /* 載入完成：品牌畫面淡出，露出頁面 */
 #stockbot-app #stockbot-shell #app-page-content #loading.market-loading-screen.is-complete{opacity:0!important;transform:scale(1.015);transition:opacity .32s ease,transform .32s ease!important;pointer-events:none!important}
+
+/* 電腦版：持股頁標題列和其他頁同一個位置，切換時標題不跳動 */
+@media(min-width:900px){
+  #stockbot-app #stockbot-shell:has(#app-page-content .rows>.position-card) .app-header{grid-template-areas:"title account" "date account";gap:3px 12px!important;margin:0 -34px 22px!important;padding:16px 34px!important;border-bottom:0!important}
+  #stockbot-app #stockbot-shell:has(#app-page-content .rows>.position-card) .app-header h1{align-self:center!important}
+  #stockbot-app #stockbot-shell:has(#app-page-content .rows>.position-card) .app-header .dateline{align-self:start!important;font-size:12px!important}
+}
