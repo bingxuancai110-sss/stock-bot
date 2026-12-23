@@ -11,6 +11,7 @@ def _line_external_browser_url(url):
 import os
 import re
 import etf_zone
+import daily_gaps
 import price_levels
 import price_limits
 import calendar
@@ -3651,7 +3652,7 @@ def _web_push_line_too(user_id):
     return value
 
 
-def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subscriptions=None):
+def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subscriptions=None, urgency="normal"):
     """送到這位使用者所有已開啟推播的裝置；失效的訂閱（404／410）直接刪除。"""
     subs = subscriptions if subscriptions is not None else _web_push_subscriptions(user_id)
     if not subs:
@@ -3664,7 +3665,8 @@ def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subs
             gone.append(sub.get("endpoint"))
             continue
         try:
-            status = _web_push.send(sub, payload, key, _web_push_subject(), session=_WEB_PUSH_SESSION)
+            status = _web_push.send(sub, payload, key, _web_push_subject(), session=_WEB_PUSH_SESSION,
+                                    urgency=urgency)
         except Exception as exc:
             print(f"⚠️ App 推播送出失敗：{type(exc).__name__}", flush=True)
             continue
@@ -3715,7 +3717,7 @@ def _mirror_line_push_to_web(user_id, message):
     if isinstance(override, dict) and override.get("title"):
         threading.Thread(target=send_web_push, args=(user_id, override["title"], override.get("body", "")),
                          kwargs={"subscriptions": subs, "url": override.get("url") or "/web/notifications",
-                                 "tag": override.get("tag")}, daemon=True).start()
+                                 "tag": override.get("tag"), "urgency": override.get("urgency") or "normal"}, daemon=True).start()
         return True
     text = _line_message_text(message).strip()
     if not text:
@@ -4659,6 +4661,7 @@ def _push_key_level_alerts(users, base_url):
         for title, body, codes in stock_alerts.build(hits, {code: _stock_name_for_digest(code) for code in hits}):
             message = TextSendMessage(text=f"{title}\n{body}" + (f"\n\n看持股：{base_url}/web/positions" if base_url else ""))
             message._app_push = {"title": title, "body": body, "tag": f"level-{codes[0]}-{hits[codes[0]]['side']}",
+                                 "urgency": "high",  # 價位過了就沒用；normal 在手機鎖定、省電時可能被延後
                                  "url": f"/web/stock-analysis?code={codes[0]}" if len(codes) == 1 else "/web/positions"}
             try:
                 _push_line_with_retry(uid, message)
@@ -11662,10 +11665,15 @@ def get_realtime_stock(code, rng="3mo", market_suffix=None, force_refresh=False,
             today_date = taiwan_today()
             bars = []
             today_raw_index = None
+            filled = daily_gaps.fill(code, symbol, timestamps, raw_closes, today_date, requests.get)
             for i, (ts, c) in enumerate(zip(timestamps, raw_closes)):
                 bar_date = datetime.fromtimestamp(ts, tw_tz).date()
                 if bar_date == today_date:
                     today_raw_index = i
+                if c is None and bar_date in filled:
+                    c, h, l, v, o = filled[bar_date]
+                    bars.append((bar_date, c, h, l, v, c, o))
+                    continue
                 if c is None:
                     continue
                 h = raw_highs[i] if i < len(raw_highs) and raw_highs[i] is not None else c
@@ -32450,6 +32458,20 @@ def web_push_test(uid):
     return _push_json({"ok": sent > 0, "sent": sent})
 
 
+@app.route("/web/api/push/receipt", methods=["POST"])
+@web_login_required
+def web_push_receipt(uid):
+    """手機收到推播後的回條，只寫日誌：蘋果收下但手機沒跳出來時，用這行判斷卡在哪。"""
+    if not _same_origin_json_post():
+        abort(403)
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    tag = re.sub(r"[^\w-]", "", str(data.get("tag") or ""))[:64]
+    permission = data.get("permission") if data.get("permission") in ("granted", "denied", "default") else "不明"
+    print(f"📬 App 推播回條 {tag or '-'}：{'已顯示' if data.get('shown') is True else '顯示失敗'}，權限 {permission}", flush=True)
+    return _push_json({"ok": True})
+
+
 # ── 官方 LINE Login OAuth：使用 LINE Login Channel，不混用 Messaging API 憑證 ──
 def _line_login_configured():
     return bool((os.environ.get("LINE_LOGIN_CHANNEL_ID") or "").strip() and
@@ -36369,8 +36391,12 @@ def _fetch_recent_closes(codes, span="3mo", volume=False):
                     _note_yahoo_refusal(response)
                     chart = response.json()["chart"]["result"][0]
                     quote = chart["indicators"]["quote"][0]
-                    rows = [(datetime.fromtimestamp(ts, TW_TZ).date(), float(close), float(vol or 0)) for ts, close, vol in
-                            zip(chart["timestamp"], quote["close"], quote["volume"]) if close]
+                    filled = daily_gaps.fill(code, code + suffix, chart["timestamp"], quote["close"], taiwan_today(), session.get)
+                    rows = [(datetime.fromtimestamp(ts, TW_TZ).date(), close, vol) for ts, close, vol in
+                            zip(chart["timestamp"], quote["close"], quote["volume"])]
+                    rows = [(day, filled[day][0], filled[day][3]) if close is None and day in filled else (day, close, vol)
+                            for day, close, vol in rows]
+                    rows = [(day, float(close), float(vol or 0)) for day, close, vol in rows if close]
                     return rows if volume else [row[:2] for row in rows]
                 except (requests.RequestException, ValueError, KeyError, IndexError, TypeError):
                     continue

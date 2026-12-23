@@ -88,3 +88,12 @@ def test_service_worker_never_caches_pages():
 
 def test_pages_register_the_service_worker():
     assert "navigator.serviceWorker.register('/web/sw.js', {{scope: '/web/'}})" in source()
+
+
+def test_push_receipt_follows_the_notification():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    worker = (root / "static" / "sw.js").read_text(encoding="utf-8")
+    push = worker[worker.index("addEventListener('push'"):worker.index("addEventListener('notificationclick'")]
+    assert push.index("showNotification") < push.index("receipt(data.tag, true)")
+    assert '"/web/api/push/receipt"' in (root / "main.py").read_text(encoding="utf-8")
