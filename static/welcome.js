@@ -229,18 +229,15 @@
       if (navs[0]) navs[0].classList.add('on');
       var set = function (i) {
         if (i === cur) return;
-        var back = i < cur; cur = i;
-        story.style.setProperty('--ai', i);
-        story.classList.toggle('is-back', back);
-        slides.forEach(function (e, k) { e.classList.toggle('out', e.classList.contains('on') && k !== i); e.classList.toggle('on', k === i); });
-        panes.forEach(function (e, k) { e.classList.toggle('out', e.classList.contains('on') && k !== i); e.classList.toggle('on', k === i); });
+        cur = i;
+        slides.forEach(function (e, k) { e.classList.toggle('past', k < i); e.classList.toggle('on', k === i); });
+        panes.forEach(function (e, k) { e.classList.toggle('past', k < i); e.classList.toggle('on', k === i); });
         tabs.forEach(function (e, k) { e.classList.toggle('on', k === i); e.classList.toggle('done', k < i); });
         navs.forEach(function (e, k) { e.classList.toggle('on', k === i); });
       };
       var calc = function () {
         var r = story.getBoundingClientRect(), span = r.height - window.innerHeight;
         var p = span > 0 ? Math.min(0.999, Math.max(0, -r.top / span)) : 0;
-        story.style.setProperty('--ap', p.toFixed(4));
         set(Math.floor(p * n));
       };
       window.addEventListener('scroll', function () { cancelAnimationFrame(raf); raf = requestAnimationFrame(calc); }, { passive: true });

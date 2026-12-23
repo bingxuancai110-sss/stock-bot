@@ -5,8 +5,8 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-15"
-WELCOME_JS_VERSION = "wl-12"
+WELCOME_CSS_VERSION = "wl-16"
+WELCOME_JS_VERSION = "wl-13"
 ABOUT_SHOT_VERSION = "2"
 
 GOOGLE_G = (
@@ -288,7 +288,7 @@ def _story():
     nav = "".join(f"<span>{_icon(ic)}{name}</span>" for _k, name, ic, *_r in SHOTS)
     return f'''<section class="ab-story" id="tour" style="--n:{n}" data-ab-story aria-label="打開之後長這樣">
   <div class="ab-stage">
-    <div class="ab-rail" role="tablist" aria-label="分頁">{rail}<i class="ab-rail-bar"></i></div>
+    <div class="ab-rail" aria-label="介紹段落">{rail}</div>
     <div class="ab-panes">{"".join(panes)}</div>
     <div class="ab-device"><div class="ab-screen">{"".join(slides)}<div class="ab-dnav" aria-hidden="true">{nav}</div></div><p class="ab-note">示範資料；登入後是你自己的資料</p></div>
   </div>
