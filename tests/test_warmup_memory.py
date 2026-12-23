@@ -20,19 +20,20 @@ class WarmupMemoryTests(unittest.TestCase):
     def test_history_batches_download_every_symbol_once_without_parallel_spike(self):
         fetch = Mock(side_effect=lambda codes, **kw: {c: {'close': 10} for c in codes})
         ns = dict(_background_work_memory_safe=Mock(return_value=True), get_realtime_stocks_bulk=fetch)
-        exec(self.code['_guarded_history_quotes'], ns)
+        ns['LIGHT_STAGE_RESERVE_MB'] = 100; exec(self.code['_guarded_history_quotes'], ns)
         codes = [str(i) for i in range(103)]
         self.assertEqual(set(ns['_guarded_history_quotes'](codes + ['0'], '1y', '.TW')), set(codes))
         self.assertEqual([c for call in fetch.call_args_list for c in call.args[0]], codes)
         for call in fetch.call_args_list:
             self.assertLessEqual(len(call.args[0]), 4)
-            self.assertEqual(call.kwargs, dict(workers=1, rng='1y', market_suffix='.TW'))
+            self.assertEqual(call.kwargs, dict(workers=1, rng='1y', market_suffix='.TW',
+                                               skip_mis=True, cache_result=False))
 
     def test_growth_during_download_stops_next_batch_and_publishes_nothing(self):
         budget = Mock(side_effect=[True, False])
         ns = dict(_background_work_memory_safe=budget,
                   get_realtime_stocks_bulk=Mock(return_value={'0': {'close': 10}}))
-        exec(self.code['_guarded_history_quotes'], ns)
+        ns['LIGHT_STAGE_RESERVE_MB'] = 100; exec(self.code['_guarded_history_quotes'], ns)
         with self.assertRaisesRegex(RuntimeError, '未發布部分排名'):
             ns['_guarded_history_quotes']([str(i) for i in range(10)], '2y', '.TW')
         ns['get_realtime_stocks_bulk'].assert_called_once()
@@ -40,7 +41,7 @@ class WarmupMemoryTests(unittest.TestCase):
     def test_last_batch_is_checked_before_returning_statistics(self):
         ns = dict(_background_work_memory_safe=Mock(side_effect=[True, False]),
                   get_realtime_stocks_bulk=Mock(return_value={'A': {}}))
-        exec(self.code['_guarded_history_quotes'], ns)
+        ns['LIGHT_STAGE_RESERVE_MB'] = 100; exec(self.code['_guarded_history_quotes'], ns)
         with self.assertRaises(RuntimeError):
             ns['_guarded_history_quotes'](['A'], '1y')
 
@@ -60,10 +61,11 @@ class WarmupMemoryTests(unittest.TestCase):
                   _etf_product_ranking_cache={'at': 0, 'data': old},
                   _background_work_memory_safe=Mock(return_value=True),
                   get_etf_catalog_products=lambda: {'A': {'category': '主動式'}},
-                  _fetch_taiex_history=lambda _: [],
+                  _fetch_taiex_history=lambda _: [], timedelta=datetime.timedelta,
+                  taiwan_today=lambda: datetime.date(2026, 11, 9), _parse_history_date=lambda _: None,
                   _guarded_history_quotes=Mock(side_effect=RuntimeError('budget exhausted')),
                   _save_shared_data_snapshot=Mock())
-        exec(self.code['_build_etf_product_rankings'], ns)
+        ns['LIGHT_STAGE_RESERVE_MB'] = 100; exec(self.code['_build_etf_product_rankings'], ns)
         with self.assertRaisesRegex(RuntimeError, 'budget exhausted'):
             ns['_build_etf_product_rankings'](force_refresh=True)
         self.assertIs(ns['_etf_product_ranking_cache']['data'], old)

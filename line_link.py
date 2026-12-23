@@ -73,6 +73,9 @@ def ensure_tables(cur):
             used_at TIMESTAMPTZ
         )""")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_line_link_codes_user ON line_link_codes (user_id)")
+    # 綁定碼等於帳號鑰匙：不讓 Supabase 對外 API（anon）讀寫；伺服器是資料表擁有者，不受影響。
+    for table in ("line_links", "line_link_codes"):
+        cur.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
 
 
 class FailureGate:
