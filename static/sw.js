@@ -75,6 +75,14 @@ function networkWithOfflineFallback(request) {
   });
 }
 
+// 推播服務收下不代表手機有跳出來；跳出後回報一次，伺服器日誌才分得出卡在哪一段。
+function receipt(tag, shown) {
+  return fetch('/web/api/push/receipt', {
+    method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({tag: tag || '', shown: shown, permission: self.Notification ? Notification.permission : ''})
+  }).catch(function () {});
+}
+
 // ── 推播通知：伺服器送來的 JSON 是 {title, body, url, tag} ──
 self.addEventListener('push', function (event) {
   var data = {};
@@ -89,7 +97,9 @@ self.addEventListener('push', function (event) {
     data: {url: (data.url && data.url.charAt(0) === '/') ? data.url : '/web/notifications'}
   };
   if (data.tag) { options.tag = data.tag; options.renotify = true; }
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(self.registration.showNotification(title, options).then(function () {
+    return receipt(data.tag, true);
+  }, function () { return receipt(data.tag, false); }));
 });
 
 self.addEventListener('notificationclick', function (event) {

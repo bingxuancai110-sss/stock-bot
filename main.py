@@ -32456,6 +32456,20 @@ def web_push_test(uid):
     return _push_json({"ok": sent > 0, "sent": sent})
 
 
+@app.route("/web/api/push/receipt", methods=["POST"])
+@web_login_required
+def web_push_receipt(uid):
+    """手機收到推播後的回條，只寫日誌：蘋果收下但手機沒跳出來時，用這行判斷卡在哪。"""
+    if not _same_origin_json_post():
+        abort(403)
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    tag = re.sub(r"[^\w-]", "", str(data.get("tag") or ""))[:64]
+    permission = data.get("permission") if data.get("permission") in ("granted", "denied", "default") else "不明"
+    print(f"📬 App 推播回條 {tag or '-'}：{'已顯示' if data.get('shown') is True else '顯示失敗'}，權限 {permission}", flush=True)
+    return _push_json({"ok": True})
+
+
 # ── 官方 LINE Login OAuth：使用 LINE Login Channel，不混用 Messaging API 憑證 ──
 def _line_login_configured():
     return bool((os.environ.get("LINE_LOGIN_CHANNEL_ID") or "").strip() and
