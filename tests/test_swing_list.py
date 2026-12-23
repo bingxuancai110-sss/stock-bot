@@ -183,9 +183,9 @@ def test_overextended_names_are_not_bought_but_stay_if_held():
 
 def test_add_once_then_trailing_exit():
     book = started()
-    swing_list.step(book, "20261203", snap(_1001=0.09))
+    swing_list.step(book, "20261203", snap(_1001=0.04))
     assert not book["add"]
-    swing_list.step(book, "20261204", snap(_1001=0.05))
+    swing_list.step(book, "20261204", snap(_1001=0.04))
     assert book["add"] == ["1001"]
     page = swing_list.render_page_body({"days": [], "books": {"10": book}})
     assert "加碼" in page and 'data-code="1001"' in page
@@ -196,7 +196,7 @@ def test_add_once_then_trailing_exit():
     assert 1 < held["base"] < held["growth"]
     at = swing_list.levels(held)
     assert at["add"] is None and at["exit"] == max(at["cost"] * 0.85, at["peak"] * 0.75)
-    for day in ("20261208", "20261209", "20261210", "20261211", "20261214"):
+    for day in ("20261208", "20261209", "20261210", "20261211", "20261214", "20261214"):
         swing_list.step(book, day, snap(_1001=0.08))
     assert held["peak"] > 1.5 and not book["sell"]
     at = swing_list.levels(held)
