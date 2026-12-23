@@ -428,7 +428,7 @@ def test_page_visits_prebuild_the_industry_map_in_the_background():
     from concurrent.futures import ThreadPoolExecutor
     ns = {"time": time, "threading": threading, "_INDUSTRY_WARM_EXECUTOR": ThreadPoolExecutor(1),
           "_industry_warm_lock": threading.Lock(), "_industry_warm_next": 0.0,
-          "_INDUSTRY_WARM_SECONDS": 600.0, "_background_work_memory_safe": lambda reserve_mb: True,
+          "_INDUSTRY_WARM_SECONDS": 600.0, "_background_work_memory_safe": lambda reserve_mb, label: True,
           "_industry_map_body": body}
     exec(block, ns)
     t = time.perf_counter()

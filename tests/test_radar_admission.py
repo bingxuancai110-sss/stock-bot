@@ -24,7 +24,7 @@ def producer(admission=True):
 
 def test_default_radar_background_is_bounded_even_outside_market_hours():
     ns=producer();assert ns['_start_screener_background_refresh']('radar')
-    ns['_background_work_memory_safe'].assert_called_once_with(reserve_mb=96)
+    ns['_background_work_memory_safe'].assert_called_once_with(reserve_mb=96,label='選股刷新 radar')
     ns['_BACKGROUND_JOB_EXECUTOR'].submit.call_args.args[0]()
     ns['compute_screener_rows'].assert_called_once_with('radar',persist=True,force_refresh=True,persist_live=False,radar_deep_limit=240,price_workers=2)
     assert not ns['_SCREENER_REFRESH_RUNNING']['radar']
@@ -32,7 +32,7 @@ def test_default_radar_background_is_bounded_even_outside_market_hours():
 @pytest.mark.parametrize('mode,limit',[('blackhorse',None)])
 def test_blackhorse_uses_same_reserve_after_bounding_batch_size(mode,limit):
     ns=producer();assert ns['_start_screener_background_refresh'](mode,radar_deep_limit=limit)
-    ns['_background_work_memory_safe'].assert_called_once_with(reserve_mb=96)
+    ns['_background_work_memory_safe'].assert_called_once_with(reserve_mb=96,label='選股刷新 '+mode)
 
 def test_memory_rejection_is_not_reported_as_a_running_scan():
     ns=producer(False);assert not ns['_start_screener_background_refresh']('radar')

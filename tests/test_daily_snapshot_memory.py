@@ -68,7 +68,7 @@ class DailySnapshotMemoryTests(unittest.TestCase):
         self.assertIn('暫緩 picks', run())
         ns['compute_screener_rows'].assert_called_once_with('blackhorse')
         self.assertEqual(ns['_job_mark_progress'].call_args.args, ('每日快照', 'picks', 1, 3))
-        ns['_background_work_memory_safe'].assert_called_with(reserve_mb=280)
+        ns['_background_work_memory_safe'].assert_called_with(reserve_mb=120, label='每日快照 picks-radar')
 
     def test_latest_n_query_deduplicates_codes_and_keeps_streak_semantics(self):
         history = {'A': [3, 2, 0, 7] * 1000, 'B': [-2, -3, None, -4] * 1000}

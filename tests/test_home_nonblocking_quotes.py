@@ -15,7 +15,7 @@ NOW=datetime(2026,11,3,13,25,tzinfo=ZoneInfo('Asia/Taipei'))
 
 @lru_cache(maxsize=1)
 def main_tree():
-    return functions_tree({'_get_homepage_render_prices','_homepage_merge_official_quotes','_fugle_market_quote','_usable_saved_home_final_quotes','_is_completed_home_close_payload','fetch_taiex_official_close','_fetch_taiex_historical_close_uncached','_parse_official_close_trade_date','_fetch_official_daily_close_market'})
+    return functions_tree({'_get_homepage_render_prices','_homepage_merge_official_quotes','_fugle_market_quote','_usable_saved_home_final_quotes','_is_completed_home_close_payload','fetch_taiex_official_close','_fetch_taiex_historical_close_uncached','_parse_official_close_trade_date','_fetch_official_daily_close_market','_official_close_reconnect_wait'})
 
 
 @lru_cache(maxsize=1)
@@ -40,7 +40,7 @@ def official_history_close_function():
 
 @lru_cache(maxsize=1)
 def official_daily_close_functions():
-    names={'_parse_official_close_trade_date','_fetch_official_daily_close_market'}
+    names={'_parse_official_close_trade_date','_fetch_official_daily_close_market','_official_close_reconnect_wait'}
     return compile(ast.Module(body=[n for n in main_tree().body if isinstance(n,ast.FunctionDef) and n.name in names],type_ignores=[]),'<official-daily-close>','exec')
 
 
@@ -350,3 +350,26 @@ def test_failed_close_cooldown_is_restored_after_process_restart():
     assert ns['fetch_taiex_official_close'](NOW) is None
     assert ns['fetch_taiex_official_close'](NOW) is None
     assert load.call_count==2 and fetch.call_count==0
+
+
+def test_dropped_connection_retries_in_seconds_but_unpublished_close_waits():
+    import requests as real
+    ns=dict(_taiwan_post_close=lambda current:True,taiwan_now=lambda:NOW,time=time,
+        requests=SimpleNamespace(get=Mock(side_effect=real.exceptions.ReadTimeout('slow')),exceptions=real.exceptions),
+        _OFFICIAL_DAILY_CLOSE_LOCK=threading.RLock(),_OFFICIAL_DAILY_CLOSE_CACHE={
+            'twse':{'day':None,'quotes':{}},'tpex':{'day':None,'quotes':{}}},
+        _load_shared_data_snapshot=Mock(return_value=None),_save_shared_data_snapshot=Mock(),
+        _delete_shared_data_snapshot=Mock(),OFFICIAL_DAILY_CLOSE_RETRY_SECONDS=300,CLOSE_RECONNECT_SECONDS=(3,6,12),
+        _close_retry_seconds=lambda seconds:30,re=__import__('re'),date=date)
+    exec(official_daily_close_functions(),ns)
+    state=ns['_OFFICIAL_DAILY_CLOSE_CACHE']['tpex'];waits=[]
+    def fetch():
+        state['retry_after']=0
+        ns['_fetch_official_daily_close_market']('tpex',NOW,requested_codes=['6488'])
+        waits.append(round(state['retry_after']-time.time()))
+        return ns['_official_close_reconnect_wait']()
+    assert [fetch() is not None for _ in range(4)]==[True,True,True,False]
+    assert waits==[3,6,12,30]
+    ns['requests'].get.side_effect=None
+    ns['requests'].get.return_value=SimpleNamespace(raise_for_status=lambda:None,json=lambda:{'date':'115/11/02'})
+    assert fetch() is None and waits[-1]==30

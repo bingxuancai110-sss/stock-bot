@@ -1,5 +1,5 @@
 """Exercise real snapshot/connection functions without app startup or network."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 import threading
@@ -67,7 +67,8 @@ def daily_context(official,mis=None):
             _fetch_official_daily_close_quotes=Mock(return_value=official),_fetch_twse_mis_quotes=Mock(return_value=mis or {}),
             save_portfolio_snapshot=save,save_leaderboard_rank_snapshots=Mock(side_effect=rank),
             _load_persisted_leaderboard_page=lambda **k:dict(data_date=today,value=({k:[{}] for k in ['short','long','season','month']},None)) if state['rank'] else None,
-            _leaderboard_date=lambda value:value)
+            _leaderboard_date=lambda value:value,CLOSE_RECONNECT_SECONDS=(3,6,12),
+            _official_close_reconnect_wait=Mock(return_value=None),time=Mock())
     install(ns,'_do_daily_snapshot');return ns,cursor
 
 
@@ -99,6 +100,43 @@ def test_official_failure_falls_back_to_valid_same_day_mis():
     ns,_=daily_context({},mis);ns['_fetch_official_daily_close_quotes'].side_effect=RuntimeError('temporary')
     assert '核心資料已完成' in ns['_do_daily_snapshot'](core_only_recovery=True)
     assert ns['save_portfolio_snapshot'].call_count==2
+
+
+def test_dropped_exchange_connection_is_retried_inside_the_same_run():
+    ns,_=daily_context({})
+    ns['_fetch_official_daily_close_quotes'].side_effect=[{'2330':quote()},{},{'2308':quote()}]
+    ns['_official_close_reconnect_wait'].return_value=3
+    assert '核心資料已完成' in ns['_do_daily_snapshot'](core_only_recovery=True)
+    ns['time'].sleep.assert_called_once()
+
+
+def test_unpublished_close_does_not_wait_inside_the_job():
+    ns,_=daily_context({'2330':quote()})
+    assert '尚未完整' in ns['_do_daily_snapshot'](core_only_recovery=True)
+    ns['time'].sleep.assert_not_called()
+
+
+def recovery_context(boot_id,uptime):
+    now=datetime(2026,12,24,14,4)
+    cursor=Mock();cursor.fetchone.return_value=(True,now-timedelta(seconds=90),None,None,boot_id)
+    conn=Mock();conn.cursor.return_value=cursor
+    ns=dict(time=SimpleNamespace(monotonic=lambda:1000.0),_daily_snapshot_recovery_lock=threading.Lock(),
+            _daily_snapshot_recovery_last_check=0.0,taiwan_now=lambda:now,is_twse_trading_day=lambda _:True,
+            _BACKGROUND_JOB_SUBMISSION_LOCK=threading.RLock(),_BACKGROUND_JOB_QUEUED=set(),
+            get_db_connection=lambda:conn,release_db_connection=Mock(),as_taiwan_datetime=lambda v:v,
+            JOB_RECOVERY_MINUTES={'每日快照':5},run_in_background=Mock(),_do_daily_snapshot=Mock(),
+            _JOB_BOOT_ID='mine',_JOB_BOOT_AT=1000.0-uptime,JOB_OWNER_OVERLAP_SECONDS=90)
+    install(ns,'_job_owner_gone');install(ns,'_recover_interrupted_daily_snapshot');return ns
+
+
+@pytest.mark.parametrize('boot_id,uptime,starts',[
+    ('old',120,True),    # 上一個程序被部署中斷：馬上重跑，不等 5 分鐘
+    ('old',30,False),    # 新舊程序還可能重疊
+    ('mine',600,False),  # 自己正在跑
+    (None,600,False)])   # 舊版留下、沒有記錄是誰
+def test_job_cut_off_by_a_deploy_restarts_without_the_stale_wait(boot_id,uptime,starts):
+    ns=recovery_context(boot_id,uptime);ns['_recover_interrupted_daily_snapshot']()
+    assert ns['run_in_background'].called is starts
 
 
 def test_scheduled_recovery_retries_until_core_is_verified():

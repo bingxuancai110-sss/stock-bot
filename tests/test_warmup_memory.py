@@ -47,13 +47,14 @@ class WarmupMemoryTests(unittest.TestCase):
 
     def test_refused_stage_does_not_run_or_touch_existing_data(self):
         ns = dict(_background_work_memory_safe=Mock(return_value=False),
+                  LIGHT_STAGE_RESERVE_MB=100,
                   _current_process_rss_bytes=lambda: 400 * 1024**2)
         exec(self.code['_guarded_background_stage'], ns)
         fn = Mock()
         with self.assertRaisesRegex(RuntimeError, '上次完整快照'):
             ns['_guarded_background_stage']('ETF排名', fn, reserve_mb=240)
         fn.assert_not_called()
-        ns['_background_work_memory_safe'].assert_called_once_with(reserve_mb=240)
+        ns['_background_work_memory_safe'].assert_called_once_with(reserve_mb=240, label='ETF排名')
 
     def test_ranking_aborts_before_replacing_old_cache_or_shared_snapshot(self):
         old = {'categories': {'old': True}}
@@ -100,7 +101,7 @@ class WarmupMemoryTests(unittest.TestCase):
                   _run_taiex_reduction_alerts=lambda: 'signals checked',
                   _background_work_memory_safe=Mock(return_value=False),
                   _current_process_rss_bytes=lambda: 400 * 1024**2,
-                  RADAR_LIGHT_SCAN_RESERVE_MB=96, RADAR_SCHEDULED_DEEP_SCAN_LIMIT=240,
+                  LIGHT_STAGE_RESERVE_MB=100, RADAR_LIGHT_SCAN_RESERVE_MB=96, RADAR_SCHEDULED_DEEP_SCAN_LIMIT=240,
                   _revenue_cache={}, _valuation_cache={},
                   _load_etf_product_ranking_snapshot=lambda: ({'old': True}, False, 'old'),
                   _taiwan_post_close=lambda: True,

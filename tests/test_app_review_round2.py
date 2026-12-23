@@ -58,7 +58,7 @@ def test_etf_history_keeps_only_dates_and_closes():
         calls.append(kwargs)
         return {code: {"close_dates": ["2026-12-23"], "closes": [10.0], "volumes": [1] * 500} for code in codes}
     ns = load_functions("_guarded_history_quotes", get_realtime_stocks_bulk=bulk, LIGHT_STAGE_RESERVE_MB=100,
-                        _background_work_memory_safe=lambda reserve_mb: reserve_mb == 100)
+                        _background_work_memory_safe=lambda reserve_mb, label: reserve_mb == 100)
     out = ns["_guarded_history_quotes"](["0050", "0056", "00878", "00919", "006208"], "1y")
     assert set(out) == {"0050", "0056", "00878", "00919", "006208"} and len(calls) == 2
     assert all(set(row) == {"close_dates", "closes"} for row in out.values())

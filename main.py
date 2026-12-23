@@ -22,6 +22,7 @@ import io
 import ssl
 import socket
 import time
+import uuid
 import threading
 from market_quotes import quote_freshness, prefer_quote
 from taiex_reduction import ReductionAlerts, push_text as push_reduction_text, render_admin as render_reduction_admin
@@ -3161,6 +3162,7 @@ def init_db():
             ("progress_stage", "TEXT DEFAULT 'industry'"),
             ("progress_index", "INTEGER DEFAULT 0"),
             ("progress_total", "INTEGER"),
+            ("boot_id", "TEXT"),
         ]:
             cursor.execute(
                 f"ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS {_col} {_type}")
@@ -5275,8 +5277,8 @@ def web_login_required(view):
             return "", 429, {"Retry-After": "8"}
         try:
             # 持股、更多只是組一頁，不用留重運算那麼多記憶體；門檻一樣高會幾乎每次被拒。
-            reserve = 96 if request.path in ("/web/positions", "/web/more") else 176
-            if not _background_work_memory_safe(reserve_mb=reserve):
+            reserve = 96 if request.path in ("/web/positions", "/web/more") else 120
+            if not _background_work_memory_safe(reserve_mb=reserve, label="網頁預載 " + request.path):
                 return "", 429, {"Retry-After": "120"}
             return view(uid, *args, **kwargs)
         finally:
@@ -12074,8 +12076,11 @@ def _reclaim_market_scan_memory():
     return reclaim(globals())
 
 
-def _background_work_memory_safe(reserve_mb=160):
-    """Reclaim disposable caches, then measure again; never relax the reserve."""
+def _background_work_memory_safe(reserve_mb=160, label="背景工作"):
+    """Reclaim disposable caches, then measure again; never relax the reserve.
+
+    label 是被擋下的工作名稱，略過時寫進日誌，才知道是誰被擋。
+    """
     detail = []
 
     def used():
@@ -12118,11 +12123,12 @@ def _background_work_memory_safe(reserve_mb=160):
             print("市場掃描快取回收：%.0f → %.0f MiB" % (before, rss_mb), flush=True)
         safe = rss_mb < threshold
         if not safe:
-            print("⚠️ 略過非必要背景市場掃描：目前 RSS %.0f/%.0f MiB，保留網頁服務記憶體（容器/程式/可回收 %s）" %
-                  (rss_mb, limit_mb, "/".join("%.0f" % (v / 1048576) for v in detail) or "—"), flush=True)
+            container = "%.0f（可回收 %.0f）" % (detail[0] / 1048576, detail[2] / 1048576) if detail else "—"
+            print("⚠️ 略過 %s：本程序 %.0f、容器 %s、採計 %.0f、門檻 %.0f MiB" %
+                  (label, _current_process_rss_bytes() / 1048576, container, rss_mb, threshold), flush=True)
         return safe
     except Exception:
-        print("⚠️ 無法確認記憶體餘裕，略過非必要背景市場掃描", flush=True)
+        print("⚠️ 無法確認記憶體餘裕，略過 %s" % label, flush=True)
         return False
 
 
@@ -14124,7 +14130,8 @@ def _queue_deferred_snapshot(now):
         return
     job["at"] = time.time()
     progress = _job_get_progress("每日快照") or {}
-    if progress.get("stage") not in ("industry", "watchlist", "picks") or not _background_work_memory_safe(reserve_mb=200):
+    if progress.get("stage") not in ("industry", "watchlist", "picks") or not _background_work_memory_safe(
+            reserve_mb=LIGHT_STAGE_RESERVE_MB, label="每日快照接續"):
         return
     print("♻️ 每日快照接續未完成的部分：%s" % progress["stage"], flush=True)
     run_in_background("每日快照", _do_daily_snapshot)
@@ -14471,11 +14478,11 @@ def _review_price_map(codes, span):
     price_map = {}
     codes = list(dict.fromkeys(codes))
     for offset in range(0, len(codes), 4):
-        if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB):
+        if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB, label="成效統計"):
             raise RuntimeError("成效統計暫緩：保留網頁服務記憶體，未發布部分統計")
         price_map.update(get_realtime_stocks_bulk(
             codes[offset:offset + 4], workers=1, rng=span, skip_mis=True, request_timeout=5) or {})
-    if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB):
+    if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB, label="成效統計"):
         raise RuntimeError("成效統計暫緩：保留網頁服務記憶體，未發布部分統計")
     return price_map
 
@@ -17902,7 +17909,9 @@ _TAIEX_OFFICIAL_CLOSE_CACHE = {
 TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS = 300
 # 13:30-15:30 is when official closes are published (TWSE ~13:55, TPEx ~14:03).
 # Retry quickly in that window so the daily snapshot is not delayed by a stale 5-minute cooldown.
-CLOSE_PUBLISH_RETRY_SECONDS = 60
+CLOSE_PUBLISH_RETRY_SECONDS = 30
+# 連線逾時／中斷不是「還沒公布」，馬上再試多半就成功；依序等 3、6、12 秒，之後才照上面的間隔。
+CLOSE_RECONNECT_SECONDS = (3, 6, 12)
 
 
 def _close_retry_seconds(default_seconds, now=None):
@@ -17982,7 +17991,7 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
     with _OFFICIAL_DAILY_CLOSE_LOCK:
         state = _OFFICIAL_DAILY_CLOSE_CACHE[market]
         if state.get("day") != day:
-            state.update(day=day, quotes={}, taiex=None, retry_after=0.0, market_complete=False,
+            state.update(day=day, quotes={}, taiex=None, retry_after=0.0, connect_failures=0, market_complete=False,
                          attempt_snapshot_checked_day=None, attempt_marker_checked_day=None)
         if wanted and wanted.issubset(state.get("quotes") or {}):
             return {code: dict(state["quotes"][code]) for code in wanted}
@@ -18144,6 +18153,7 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
             if taiex:
                 state["taiex"] = taiex
             state["retry_after"] = 0.0
+            state["connect_failures"] = 0
             if market == "twse":
                 _OFFICIAL_DAILY_CLOSE_CACHE["twse"]["taiex"] = taiex or state.get("taiex")
             try:
@@ -18157,15 +18167,31 @@ def _fetch_official_daily_close_market(market, now=None, requested_codes=None):
             _archive_industry_close(market, current.date().isoformat(), market_rows, (taiex or {}).get("pct"))
             return {code: dict(state["quotes"][code]) for code in wanted if code in state["quotes"]} if wanted else {}
         except Exception as exc:
-            retry_after = time.time() + _close_retry_seconds(OFFICIAL_DAILY_CLOSE_RETRY_SECONDS)
+            wait = _close_retry_seconds(OFFICIAL_DAILY_CLOSE_RETRY_SECONDS)
+            failures = 0
+            if isinstance(exc, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+                failures = int(state.get("connect_failures") or 0) + 1
+                if failures <= len(CLOSE_RECONNECT_SECONDS):
+                    wait = min(wait, CLOSE_RECONNECT_SECONDS[failures - 1])
+            state["connect_failures"] = failures
+            retry_after = time.time() + wait
             state["retry_after"] = retry_after
             try:
                 _save_shared_data_snapshot(attempt_key, {"day": day, "retry_after_epoch": retry_after},
                     data_date=current.date(), source_meta={"source": market.upper() + " close retry cooldown", "day": day})
             except Exception:
                 pass
-            print("⚠️ 讀取官方盤後行情失敗 %s：%s" % (market, type(exc).__name__), flush=True)
+            print("⚠️ 讀取官方盤後行情失敗 %s：%s，%.0f 秒後可再試" % (market, type(exc).__name__, wait), flush=True)
             return {}
+
+
+def _official_close_reconnect_wait():
+    """因連線失敗而該馬上再試時，回傳還要等幾秒；沒有這種情況回傳 None。"""
+    with _OFFICIAL_DAILY_CLOSE_LOCK:
+        waits = [float(state.get("retry_after") or 0) - time.time()
+                 for state in _OFFICIAL_DAILY_CLOSE_CACHE.values()
+                 if 0 < int(state.get("connect_failures") or 0) <= len(CLOSE_RECONNECT_SECONDS)]
+    return max(0.0, max(waits)) if waits else None
 
 
 def _fetch_official_daily_close_quotes(codes, market_suffix=None, now=None):
@@ -22524,6 +22550,19 @@ JOB_STALE_MINUTES = 30   # 超過這麼久還標示執行中，視為當掉的�
 JOB_RECOVERY_MINUTES = {"每日快照": 5, "短線盤中更新檢查": 5, "盤中雷達快照": 20}
 
 
+# 每次啟動一個新的代號（主程序和網頁程序共用），用來認出「被部署中斷的上一個程序」留下的工作。
+_JOB_BOOT_ID = uuid.uuid4().hex
+_JOB_BOOT_AT = time.monotonic()
+# 部署時新舊程序會重疊：Render 在新的上線後約 60 秒通知舊的結束，再給 30 秒收尾。
+JOB_OWNER_OVERLAP_SECONDS = 90
+
+
+def _job_owner_gone(boot_id):
+    """執行這個工作的是上一個已經結束的程序：不用等逾時，可以馬上重跑。"""
+    return bool(boot_id and boot_id != _JOB_BOOT_ID
+                and time.monotonic() - _JOB_BOOT_AT >= JOB_OWNER_OVERLAP_SECONDS)
+
+
 def _job_batch_id(name):
     """以台灣交易日識別批次；同日重試可續跑，隔日會從第一階段重新開始。"""
     return f"{name}:{taiwan_today().isoformat()}"
@@ -22548,11 +22587,12 @@ def _job_mark_start(name):
             """
             INSERT INTO job_runs
                 (name, running, started_at, run_id, progress_stage,
-                 progress_index, progress_total)
-            VALUES (%s, TRUE, NOW(), %s, 'industry', 0, NULL)
+                 progress_index, progress_total, boot_id)
+            VALUES (%s, TRUE, NOW(), %s, 'industry', 0, NULL, %s)
             ON CONFLICT (name) DO UPDATE SET
                 running = TRUE, started_at = NOW(), result = NULL,
                 finished_at = NULL, seconds = NULL,
+                boot_id = EXCLUDED.boot_id,
                 run_id = EXCLUDED.run_id,
                 progress_stage = CASE
                     WHEN job_runs.run_id = EXCLUDED.run_id
@@ -22569,9 +22609,11 @@ def _job_mark_start(name):
             WHERE job_runs.running = FALSE
                OR job_runs.started_at IS NULL
                OR job_runs.started_at < NOW() - INTERVAL '%s minutes'
+               OR (%s AND job_runs.boot_id <> EXCLUDED.boot_id)
             RETURNING name
             """,
-            (name, batch_id, stale_minutes),
+            (name, batch_id, _JOB_BOOT_ID, stale_minutes,
+             name == "每日快照" and time.monotonic() - _JOB_BOOT_AT >= JOB_OWNER_OVERLAP_SECONDS),
         )
         got = cur.fetchone() is not None
         conn.commit()
@@ -22773,7 +22815,9 @@ def _schedule_daily_snapshot_recovery():
         if not verified:
             _schedule_daily_snapshot_recovery()
 
-    timer = threading.Timer(120, recheck)
+    # 官方收盤多在 13:50–14:10 之間公布，這段檢查得密一點。
+    near_publish = (13, 45) <= (now.hour, now.minute) < (14, 30)
+    timer = threading.Timer(45 if near_publish else 120, recheck)
     timer.daemon = True
     timer.start()
 
@@ -22803,7 +22847,7 @@ def _recover_interrupted_daily_snapshot():
     try:
         cur = conn.cursor()
         cur.execute("""
-            SELECT running, started_at, finished_at, result
+            SELECT running, started_at, finished_at, result, boot_id
             FROM job_runs WHERE name='每日快照' LIMIT 1
         """)
         row = cur.fetchone()
@@ -22817,18 +22861,19 @@ def _recover_interrupted_daily_snapshot():
     if not row:
         run_in_background("每日快照", lambda: _do_daily_snapshot(core_only_recovery=True))
         return
-    running, started_at, finished_at, result = row
+    running, started_at, finished_at, result, boot_id = row
     if running:
         started_tw = as_taiwan_datetime(started_at)
         age_seconds = ((now_tw - started_tw).total_seconds() if started_tw else 0)
-        if started_tw and age_seconds < JOB_RECOVERY_MINUTES["每日快照"] * 60:
+        if (started_tw and age_seconds < JOB_RECOVERY_MINUTES["每日快照"] * 60
+                and not _job_owner_gone(boot_id)):
             return
     else:
-        # 避免剛結束就連續重跑；但失敗／未完成的核心快照每分鐘自動重試。
+        # 避免剛結束就連續重跑；但失敗／未完成的核心快照會在下次檢查時自動重試。
         finished_tw = as_taiwan_datetime(finished_at)
         finished_age = ((now_tw - finished_tw).total_seconds()
                         if finished_tw else 10**9)
-        if finished_age < 60:
+        if finished_age < 30:
             return
 
         missing_users = get_missing_portfolio_snapshot_user_ids(today)
@@ -23241,8 +23286,18 @@ def _do_daily_snapshot(core_only_recovery=False):
                 except Exception as exc:
                     print(f"⚠️ 每日組合行情補抓第 {retry_round} 輪失敗：{exc}")
 
-            missing_official = [code for code in all_codes if not valid_close_quote(quotes.get(code))]
-            if missing_official:
+            # 交易所連線失敗時馬上再試（最多三次），不必等下一輪整份重跑。
+            for attempt in range(1 + len(CLOSE_RECONNECT_SECONDS)):
+                missing_official = [code for code in all_codes if not valid_close_quote(quotes.get(code))]
+                if not missing_official:
+                    break
+                if attempt:
+                    wait = _official_close_reconnect_wait()
+                    if wait is None:
+                        break
+                    print("⏳ 官方收盤連線失敗，%.0f 秒後重試 %d/%d（缺 %d 檔）" % (
+                        wait, attempt, len(CLOSE_RECONNECT_SECONDS), len(missing_official)), flush=True)
+                    time.sleep(wait + 0.1)
                 try:
                     official_quotes = _fetch_official_daily_close_quotes(
                         missing_official,
@@ -23340,7 +23395,7 @@ def _do_daily_snapshot(core_only_recovery=False):
         # Check the container budget before each expensive unit of work. Leave
         # the last durable checkpoint intact so deferred work is not marked done.
         rss_mb = _current_process_rss_bytes() / (1024 * 1024)
-        safe = _background_work_memory_safe(reserve_mb=reserve_mb)
+        safe = _background_work_memory_safe(reserve_mb=reserve_mb, label=f"每日快照 {stage}")
         print(f"🧠 每日快照階段 {stage} RSS={rss_mb:.1f}MiB "
               f"reserve={reserve_mb}MiB admitted={safe}", flush=True)
         return safe
@@ -23416,7 +23471,7 @@ def _do_daily_snapshot(core_only_recovery=False):
                 _job_mark_progress(job_name, "picks", idx + 1, len(modes))
                 continue
             if not optional_stage_ready(
-                    f"picks-{mode}", reserve_mb=LIGHT_STAGE_RESERVE_MB if mode == "turning" else 280):
+                    f"picks-{mode}", reserve_mb=LIGHT_STAGE_RESERVE_MB if mode == "turning" else 120):
                 return deferred("picks")
             try:
                 if mode == "turning":
@@ -23846,10 +23901,10 @@ def _warm_current_position_quotes():
 LIGHT_STAGE_RESERVE_MB = 100
 
 
-def _guarded_background_stage(label, fn, reserve_mb=200):
+def _guarded_background_stage(label, fn, reserve_mb=LIGHT_STAGE_RESERVE_MB):
     """Admit each expensive stage against the container budget, not just the job."""
     rss = _current_process_rss_bytes() / (1024 * 1024)
-    safe = _background_work_memory_safe(reserve_mb=reserve_mb)
+    safe = _background_work_memory_safe(reserve_mb=reserve_mb, label=label)
     print(f"🧠 背景階段 {label} RSS={rss:.1f}MiB reserve={reserve_mb}MiB admitted={safe}",
           flush=True)
     if not safe:
@@ -23857,8 +23912,8 @@ def _guarded_background_stage(label, fn, reserve_mb=200):
     try:
         return fn()
     finally:
-        rss = _current_process_rss_bytes() / (1024 * 1024)
-        print(f"🧠 背景階段結束 {label} RSS={rss:.1f}MiB", flush=True)
+        after = _current_process_rss_bytes() / (1024 * 1024)
+        print(f"🧠 背景階段結束 {label} RSS={after:.1f}MiB（增加 {after - rss:+.1f}）", flush=True)
 
 
 def _guarded_history_quotes(codes, rng, market_suffix=None):
@@ -23869,7 +23924,7 @@ def _guarded_history_quotes(codes, rng, market_suffix=None):
     codes = list(dict.fromkeys(codes))
     quotes = {}
     for offset in range(0, len(codes), 4):
-        if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB):
+        if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB, label="歷史下載"):
             raise RuntimeError("歷史下載暫緩：記憶體不足，未發布部分排名")
         batch = codes[offset:offset + 4]
         fetched = get_realtime_stocks_bulk(
@@ -23877,7 +23932,7 @@ def _guarded_history_quotes(codes, rng, market_suffix=None):
             skip_mis=True, cache_result=False) or {}
         for code, quote in fetched.items():
             quotes[code] = {key: quote.get(key) for key in ("close_dates", "closes")} if quote else {}
-    if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB):
+    if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB, label="歷史下載"):
         raise RuntimeError("歷史下載暫緩：記憶體不足，未發布部分排名")
     return quotes
 
@@ -24039,14 +24094,14 @@ def _do_warmup():
         print(f"❌ 預熱持股行情失敗: {e}")
         done.append("持股行情 失敗")
 
-    # 順便把選股台的候選池也算好，使用者進來就是快取命中；
+    # 順便把雷達的候選池也算好，使用者進來就是快取命中；
+    # 黑馬不在這裡掃：全市場掃描佔用最多，黑馬名單由選股頁和收盤快照更新。
     # compute_screener_rows 會在完整計算後保存 rows，若已命中持久化快照則不重掃 Yahoo。
-    for mode in ("blackhorse", "radar"):
+    for mode in ("radar",):
         # Warmup has already prepared the critical shared datasets above. Full-market
         # scanners are optional; on a small single web instance, preserve page and
         # trade availability when memory headroom is low.
-        reserve_mb = RADAR_LIGHT_SCAN_RESERVE_MB if mode == "radar" else 290
-        if not _background_work_memory_safe(reserve_mb=reserve_mb):
+        if not _background_work_memory_safe(reserve_mb=RADAR_LIGHT_SCAN_RESERVE_MB, label=f"預熱 {mode}"):
             done.append(f"{mode} 略過（保留網站記憶體；沿用最近資料）")
             continue
         stage_started = time.perf_counter()
@@ -24078,7 +24133,7 @@ def _do_warmup():
         try:
             # 若持久化頁面的曲線最新日還不是今天，收盤 warmup 必須重建一次；
             # 不能因快照仍在有效期限內就把前一交易日排名當成今日排名。
-            if not _background_work_memory_safe(reserve_mb=240):
+            if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB, label="預熱排行榜"):
                 raise RuntimeError("排行榜暫緩：保留上次完整快照")
             persisted_rank = _load_persisted_leaderboard_page()
             persisted_date = (_leaderboard_date(persisted_rank.get("data_date"))
@@ -24086,7 +24141,7 @@ def _do_warmup():
             # force_rebuild refreshes the persisted page itself; cache clearing
             # would start a second rebuild outside this serialized job.
             _guarded_background_stage("排行榜", lambda: build_leaderboard(
-                top_n=100, days=365, force_rebuild=True), reserve_mb=240)
+                top_n=100, days=365, force_rebuild=True), reserve_mb=LIGHT_STAGE_RESERVE_MB)
             persisted_after = _load_persisted_leaderboard_page(allow_stale=True)
             with _leaderboard_cache_lock:
                 rank_meta = dict(_leaderboard_cache.get((100, 365)) or {})
@@ -24132,7 +24187,7 @@ def _do_warmup():
             radar_blueprint = app.blueprints.get("us_rotation")
             research_job = getattr(radar_blueprint, "us_rotation_research_job", None)
             done.append(_guarded_background_stage("台美台股觀察",
-                lambda: research_job(force=True), reserve_mb=280)
+                lambda: research_job(force=True), reserve_mb=120)
                 if callable(research_job) else "台美台股觀察 尚未註冊")
         else:
             done.append("美股輪動 略過（盤中不重建日線研究）")
@@ -38446,7 +38501,7 @@ def _build_etf_product_rankings(force_refresh=False):
         if shared:
             return shared
 
-    if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB):
+    if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB, label="ETF排名"):
         raise RuntimeError("ETF排名暫緩：保留網站記憶體與上次完整快照")
     catalog = get_etf_catalog_products()
     # 長期榜要 250 個交易日，而一年日線只有約 243 天，一定不夠：
@@ -44589,9 +44644,9 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
         _save_etf_report_notice(products, target_day, audit)
     except Exception as exc:
         print(f"ETF 操作日報通知更新失敗：{type(exc).__name__}", flush=True)
-    if _background_work_memory_safe(reserve_mb=120):
+    if _background_work_memory_safe(reserve_mb=120, label="ETF 研究快照"):
         run_in_background("ETF 研究快照", lambda: _refresh_etf_intelligence(data, target_day, now))
-    if _background_work_memory_safe(reserve_mb=120):
+    if _background_work_memory_safe(reserve_mb=120, label=ETF_FLOWS_VIEW_JOB):
         run_in_background(ETF_FLOWS_VIEW_JOB, _warm_etf_flows_view)
     return (f"主動 ETF {target_day}：當期 {current}/{len(products)}，"
             f"可比對上一交易日 {comparable} 檔，"
@@ -44818,7 +44873,8 @@ def _queue_etf_research_bootstrap(now):
     status = (_load_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, max_age_seconds=7 * 86400) or {}).get("payload") or {}
     data = (_load_shared_data_snapshot(KEY, max_age_seconds=7 * 86400) or {}).get("payload") or {}
     target = status.get("target_day")
-    if target and status.get("with_holdings") and data.get("products") and _background_work_memory_safe(reserve_mb=120):
+    if target and status.get("with_holdings") and data.get("products") and _background_work_memory_safe(
+            reserve_mb=120, label="ETF 研究快照"):
         run_in_background("ETF 研究快照", lambda: _refresh_etf_intelligence(data, target, now))
 
 
@@ -44833,7 +44889,7 @@ def _queue_active_etf_market_sync(now):
         return
     catalog = (_load_shared_data_snapshot(KEY) or {}).get("payload") or {}
     if (not catalog_is_current(catalog.get("catalog_checked"), now.date().isoformat())
-            and _background_work_memory_safe(reserve_mb=80)):
+            and _background_work_memory_safe(reserve_mb=80, label=ACTIVE_ETF_SYNC_JOB)):
         run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: refresh_catalog(
             taiwan_now(), _load_shared_data_snapshot, _save_shared_data_snapshot))
 
@@ -44851,7 +44907,7 @@ def _queue_active_etf_close_retry(now):
         last = datetime.fromisoformat(status["updated_at"])
         if (now - last).total_seconds() < ISSUER_RETRY_SECONDS:
             return
-    if _background_work_memory_safe(reserve_mb=80):
+    if _background_work_memory_safe(reserve_mb=80, label=ACTIVE_ETF_SYNC_JOB):
         run_in_background(ACTIVE_ETF_SYNC_JOB, lambda: _refresh_active_etf_after_close(target))
 
 
@@ -45422,7 +45478,7 @@ def _queue_shadow_funds(now):
     slot = clock_slot(now)
     if not (leader or funds) or not slot or not is_twse_trading_day(now.date()):
         return False
-    if not _background_work_memory_safe(reserve_mb=80):
+    if not _background_work_memory_safe(reserve_mb=80, label="影子基金"):
         if slot == "final":
             conn = get_db_connection()
             try:
@@ -50635,7 +50691,7 @@ def _iter_screener_pool_prices(pool, mode, workers, market_map, force_refresh):
     for offset in range(0, len(pool), batch_size):
         if deadline and time.monotonic() >= deadline:
             raise RuntimeError("黑馬行情逾時，保留原快照並等待下一輪重試")
-        if not _background_work_memory_safe(reserve_mb=RADAR_LIGHT_SCAN_RESERVE_MB):
+        if not _background_work_memory_safe(reserve_mb=RADAR_LIGHT_SCAN_RESERVE_MB, label=f"選股分批掃描 {mode}"):
             # Do not publish a partial ranking over the previous saved snapshot.
             raise RuntimeError("選股分批掃描暫停：記憶體餘裕不足，保留原快照")
         batch = pool[offset:offset + batch_size]
@@ -51149,7 +51205,7 @@ def _start_screener_background_refresh(mode, intraday=False,
         failure = _SCREENER_REFRESH_ERRORS.get(mode)
         if failure and time.monotonic() - failure < 60:
             return False
-    if not _background_work_memory_safe(reserve_mb=reserve_mb):
+    if not _background_work_memory_safe(reserve_mb=reserve_mb, label=f"選股刷新 {mode}"):
         print("⚠️ 選股背景刷新延後 %s：保留持股與一般網頁請求的記憶體" % mode,
               flush=True)
         return False
@@ -51164,7 +51220,7 @@ def _start_screener_background_refresh(mode, intraday=False,
         failure = None
         try:
             # Recheck after queueing: another completed job may have consumed RAM.
-            if not _background_work_memory_safe(reserve_mb=reserve_mb):
+            if not _background_work_memory_safe(reserve_mb=reserve_mb, label=f"選股刷新 {mode}"):
                 raise RuntimeError("背景掃描暫緩：可用記憶體不足")
             kwargs = {"persist": not intraday, "force_refresh": True,
                       "persist_live": bool(intraday and mode == "radar")}
@@ -51387,7 +51443,7 @@ def _check_leaderboard_performance_refresh():
         return
     if _load_persisted_leaderboard_page(allow_stale=True):
         _leaderboard_performance_checked = True
-    elif _background_work_memory_safe(reserve_mb=100):
+    elif _background_work_memory_safe(reserve_mb=100, label="排行榜頁更新"):
         _maybe_refresh_leaderboard_background()
 
 
@@ -51506,7 +51562,7 @@ def cron_radar_live():
     short_term_service = globals().get("_short_term_service")
     if short_term_service and short_term_service.intraday():
         run_in_background("短線盤中更新檢查", lambda: short_term_service.payload(schedule=True, quote_only=True))
-    if not _background_work_memory_safe(reserve_mb=RADAR_LIGHT_SCAN_RESERVE_MB):
+    if not _background_work_memory_safe(reserve_mb=RADAR_LIGHT_SCAN_RESERVE_MB, label="盤中雷達"):
         with _SCREENER_REFRESH_LOCK:
             _SCREENER_REFRESH_ERRORS["radar"] = time.monotonic()
         print("⚠️ 雷達盤中排程暫緩：回收快取後仍無足夠記憶體，未完成更新", flush=True)
@@ -53256,14 +53312,14 @@ def _start_workbench_review_background_refresh():
     with _WORKBENCH_REVIEW_REFRESH_LOCK:
         if _WORKBENCH_REVIEW_REFRESH_RUNNING:
             return False
-        if not _background_work_memory_safe(reserve_mb=120):
+        if not _background_work_memory_safe(reserve_mb=120, label="選股成效統計"):
             return False
         _WORKBENCH_REVIEW_REFRESH_RUNNING = True
     def worker():
         global _WORKBENCH_REVIEW_REFRESH_RUNNING, _workbench_review_cache
         try:
             # Admission can change while another market job owns the queue.
-            if not _background_work_memory_safe(reserve_mb=120):
+            if not _background_work_memory_safe(reserve_mb=120, label="選股成效統計"):
                 return
             today = taiwan_today()
             for mode in ("blackhorse","radar","turning"):
@@ -60237,7 +60293,7 @@ def _short_term_display_quotes(codes, stock_meta, intraday, scan=False):
 from industry_map_store import IndustryStore
 _industry_map_store = IndustryStore(
     lambda: _taiex_reduction_connect(connect_timeout=4), lambda conn: conn.close(),
-    is_twse_trading_day, safe=_background_work_memory_safe,
+    is_twse_trading_day, safe=lambda reserve_mb: _background_work_memory_safe(reserve_mb=reserve_mb, label="產業地圖"),
     probe_connect=get_db_connection, probe_release=release_db_connection)
 
 
@@ -60271,7 +60327,7 @@ def _queue_industry_close_retry(now):
 
 def _record_industry_market_close():
     """Archive both official market closes without running the full daily snapshot."""
-    if not _background_work_memory_safe(reserve_mb=80):
+    if not _background_work_memory_safe(reserve_mb=80, label="產業地圖收盤保存"):
         return "稍後再試"
     now = taiwan_now()
     if not _taiwan_post_close(now) or not is_twse_trading_day(now.date()):
@@ -60385,7 +60441,7 @@ def _warm_industry_map_in_background():
 
     def run():
         try:
-            if not _background_work_memory_safe(reserve_mb=80):
+            if not _background_work_memory_safe(reserve_mb=80, label="產業地圖預熱"):
                 return
             from werkzeug.datastructures import ImmutableMultiDict
             started = time.perf_counter()
@@ -61534,7 +61590,7 @@ def _queue_swing_list(now):
     key = day.strftime("%Y%m%d")
     if _SWING_JOB["done"] == key or time.time() - _SWING_JOB["at"] < 240:
         return
-    if not _background_work_memory_safe(reserve_mb=60):
+    if not _background_work_memory_safe(reserve_mb=60, label="波段選股"):
         return
     _SWING_JOB["at"] = time.time()
 

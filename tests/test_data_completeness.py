@@ -96,7 +96,7 @@ def test_quote_does_not_compare_with_an_older_close_when_a_bar_is_missing():
     assert quote([(18, 90.0), (21, 93.0), (22, 90.45)], pct=5) == -2.74  # 日線完整就照日線
 
 
-def test_memory_guard_leaves_out_every_reclaimable_page_but_keeps_mapped_code():
+def test_memory_guard_leaves_out_every_reclaimable_page_but_keeps_mapped_code(capsys):
     mb = 1024 ** 2
     stat = f"anon {230 * mb}\nfile_mapped {40 * mb}\ninactive_file {20 * mb}\nactive_file {120 * mb}\nslab_reclaimable {10 * mb}\n"
     files = {"/sys/fs/cgroup/memory.current": str(420 * mb), "/sys/fs/cgroup/memory.stat": stat}
@@ -109,7 +109,9 @@ def test_memory_guard_leaves_out_every_reclaimable_page_but_keeps_mapped_code():
     ns = scope("_background_work_memory_safe", _current_process_rss_bytes=lambda: 270 * mb, RENDER_MEMORY_LIMIT_MB=512)
     with patch("builtins.open", fake_open):  # 420 − 20 − (120−40) − 10 = 310
         assert ns["_background_work_memory_safe"](reserve_mb=200)
-        assert not ns["_background_work_memory_safe"](reserve_mb=205)
+        assert not ns["_background_work_memory_safe"](reserve_mb=205, label="法人")
+    # 略過時要看得出是誰被擋、本程序和整個容器各用多少
+    assert "略過 法人：本程序 270、容器 420（可回收 110）、採計 310、門檻 307 MiB" in capsys.readouterr().out
 
 
 def test_stock_page_says_how_old_institutional_data_is():
