@@ -167,3 +167,15 @@ def test_default_is_three_equal_positions():
     assert len(values) == 3 and max(values) - min(values) < 0.01 and book["cash"] < 0.01
     page = swing_list.render_page_body({"days": [], "books": {"3": book}})
     assert 'id="sw-size-3" checked' in page and page.count(" checked>") == 1
+
+
+def test_overextended_names_are_not_bought_but_stay_if_held():
+    book = swing_list.new_book("20261201", history())
+    order = ranked()
+    order[0]["ret60"] = 1.6
+    swing_list.rebalance(book, "20261201", order)
+    assert [p["code"] for p in book["buy"]] == ["1002", "1003", "1004"]
+    swing_list.step(book, "20261202", snap())
+    order[1]["ret60"] = 1.6
+    swing_list.rebalance(book, "20261216", order)
+    assert not book["sell"] and "1002" in book["holdings"]

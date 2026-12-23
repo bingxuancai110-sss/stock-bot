@@ -2,6 +2,7 @@
 
 - 每 10 個交易日排一次：近 60 日漲幅、近 20 日波動、月營收相對近 12 月高點，集中買前 3 名；
   另外並行記 5 檔、10 檔兩種做法，頁面可切換。
+- 60 日已漲超過 150% 的不買，手上已有的不受影響。
 - 換股日還在前 30 名就續抱；掉出去才賣，空位由前面的名次補。
 - 換股日之間每天收盤檢查：買進後跌 15% 就賣；大盤收在 20 日均線下就全部賣掉。
 - 訊號當天收盤後出，隔天收盤價成交；隔天還跌停就當作賣不掉，再等一天。
@@ -23,6 +24,7 @@ REBALANCE_DAYS = 10
 SIZES = (3, 5, 10)          # 同時持有幾檔；第一個是頁面預設
 MIN_VALUE_M = 100           # 20 日均成交金額（百萬元）
 KEEP_PLACE = 30             # 換股日還在這個名次內就續抱
+MAX_RUN = 1.5               # 60 日漲超過這麼多就不追（1.5 = 150%）
 STOP = 0.15                 # 買進後跌這麼多就賣
 LIMIT = 0.093               # 視為漲跌停的日漲跌幅
 BUY_COST, SELL_COST = 0.00186, 0.00486      # 手續費、稅和滑價
@@ -241,9 +243,9 @@ def rebalance(book, day, ranked):
     """換股日：強的續抱、掉出前 30 名的賣、空位補上。"""
     book["signal_day"] = day
     size = book["size"]
-    top = ranked[:size]
+    buyable = [p for p in ranked[:KEEP_PLACE] if p["ret60"] <= MAX_RUN]      # 漲過頭的不追
     if not book["market_ok"]:
-        book["watch"], book["buy"] = top, []
+        book["watch"], book["buy"] = buyable[:size], []
         return
     book["watch"] = []
     by_code = {p["code"]: p for p in ranked}
@@ -259,7 +261,7 @@ def rebalance(book, day, ranked):
         elif now["place"] > KEEP_PLACE:
             book["sell"][code] = f'排名掉到第 {now["place"]} 名'
     staying = set(book["holdings"]) - set(book["sell"])
-    book["buy"] = [p for p in ranked[:size + 5] if p["code"] not in book["holdings"]][:size - len(staying)]
+    book["buy"] = [p for p in buyable if p["code"] not in book["holdings"]][:size - len(staying)]
 
 
 def new_book(day, history, size=SIZES[0]):
@@ -344,7 +346,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
 
 # 五年回測：各年報酬、換不同天開始時最慘的回落（%）、賺錢的比例（%）。
 MARKET_YEARS = (("2022", -22), ("2023", 27), ("2024", 28), ("2025", 26), ("2026", 36))
-BACKTEST = {3: ((63, 40, 49, 13, 1), 52, 48), 5: ((36, 56, 37, 7, 2), 49, 46), 10: ((15, 34, 26, 21, 15), 35, 45)}
+BACKTEST = {3: ((44, 65, 54, 6, 41), 50, 48), 5: ((27, 70, 40, 8, 34), 51, 47), 10: ((10, 41, 32, 23, 28), 37, 46)}
 
 CSS = """
 .sw{font-family:var(--rd-num,inherit);color:var(--ink,#1D2939)}
@@ -536,17 +538,19 @@ def _backtest(size):
     years = "".join(f'<div><div class="sw-bars">{bar(mine, "me")}{bar(market, "")}</div><b>{mine:+d}%</b>'
                     f'<small>{market:+d}%</small><small>{year}</small></div>'
                     for mine, (year, market) in zip(mine_years, MARKET_YEARS))
+    behind = "、".join(year for mine, (year, market) in zip(mine_years, MARKET_YEARS) if mine < market)
     return (f'<div class="sw-card"><h4>過去五年買 {size} 檔<small><i class="sw-key me"></i>規則<i class="sw-key"></i>大盤</small></h4>'
             f'<div class="sw-years">{years}</div>'
-            f'<p class="sw-note" style="margin:0 0 8px">2025、2026 都輸大盤。途中最慘從高點跌掉 {worst}%，買 100 次約賺 {win} 次。'
+            f'<p class="sw-note" style="margin:0 0 8px">{behind} 輸大盤。途中最慘從高點跌掉 {worst}%，買 100 次約賺 {win} 次。'
             '換一天開始，結果會差很多；規則也是看著這幾年挑的，之後通常會比較差。</p></div>')
 
 
 RULES = (
     ("股票怎麼挑", "三項加起來排名：60 天漲最多、股價最活潑、月營收接近一年最高。從第 1 名往下買，每檔放一樣多錢。成交金額要 1 億以上，股價 10 到 1000 元。"),
+    ("漲很多了還追嗎", "60 天漲超過 150% 就不買。其他漲多的照買：五年測下來，等拉回或靠近支撐才買，成績反而比較差。"),
     ("中間大跌怎麼辦", "每天收盤檢查。買進後跌 15% 就出「賣出」，不等換股日。遇到跌停賣不掉，會一直掛到賣掉為止，所以實際可能賠超過 15%。"),
     ("時間到還很強呢", "續抱。換股日還在前 30 名就不賣，掉出去才換。"),
-    ("為什麼不只買第 1 名", "五年測下來，只買 1 檔平均每年賠 1%，途中最慘跌掉 92%。買 3 檔就好很多。"),
+    ("為什麼不只買第 1 名", "五年測下來，只買 1 檔平均每年 +8%，途中最慘跌掉 90%；買 3 檔平均每年 +39%，最慘 50%。"),
     ("大盤轉弱呢", "大盤收在月線下，隔天全部賣掉，等下一個換股日大盤站回月線再買。"),
 )
 
