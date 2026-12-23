@@ -1316,12 +1316,14 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 }
 @media (max-width:379px) {
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark, html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark svg { width:104px !important; }
-  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:13px !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:10px !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-cols, html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-card > .position-more > summary.p4-row { grid-template-columns:minmax(0,1fr) 44px 70px 74px !important; gap:6px !important; padding-inline:14px !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-line { width:44px; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-row { --p4-net:74px; }
 }
 @media (max-width:339px) {
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:7px !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button { font-size:14px !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark { display:none !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-name small::before { display:none; }
 }
