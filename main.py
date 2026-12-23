@@ -61022,9 +61022,10 @@ def _queue_swing_list(now):
         state = swing_list.update(store.load(swing_list.STATE_KEY), now.replace(tzinfo=None),
                                   store, requests)
         store.save(swing_list.STATE_KEY, state)
-        if state.get("periods") and state.get("applied") == key:
+        if state.get("book") and state.get("applied") == key:
             _SWING_JOB["done"] = key
-        return f"換股清單 {state.get('collected')} 天、{len(state.get('periods') or [])} 期"
+        holdings = (state.get("book") or {}).get("holdings") or {}
+        return f"換股清單 {state.get('collected')} 天、持有 {len(holdings)} 檔"
 
     run_in_background("換股清單", job)
 

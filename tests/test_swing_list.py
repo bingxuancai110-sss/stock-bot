@@ -49,24 +49,78 @@ def test_revenue_month_counts_from_the_11th():
 
 
 def test_market_filter():
-    assert swing_list.market_above_ma20(history())
-    assert not swing_list.market_above_ma20(history(index_step=-1.0))
+    assert swing_list.above_ma20([d["i"] for d in history()])
+    assert not swing_list.above_ma20([d["i"] for d in history(index_step=-1.0)])
 
 
-def test_performance_starts_after_the_next_close_and_charges_only_new_names():
-    periods = [{"signal_day": "1", "picks": [{"code": "1111"}], "market_ok": True}]
-    swing_list.advance(periods, "2", {"i": 100, "r": {"1111": [0.5, 1, 1, ""]}})   # 進場日不算漲幅
-    swing_list.advance(periods, "3", {"i": 110, "r": {"1111": [0.1, 1, 1, ""]}})
-    (_, ret, index), = swing_list.performance(periods)
-    assert round(ret, 5) == round((0.1 - swing_list.COST) / 10, 5)
-    assert round(index, 5) == 0.1
+def ranked(count=40):
+    return [{"code": str(1000 + n), "name": "股%d" % n, "close": 50.0, "place": n, "ret60": 0.5,
+             "rev": 1.0, "p": [0.9, 0.8, 1.0]} for n in range(1, count + 1)]
 
-    periods.append({"signal_day": "3", "picks": [{"code": "1111"}], "market_ok": True})
-    swing_list.advance(periods, "4", {"i": 121, "r": {"1111": [0.1, 1, 1, ""]}})
-    assert periods[0]["closed"] and periods[0]["last_day"] == "4"
-    assert periods[1]["entry_day"] == "4"
-    second = swing_list.performance(periods)[1]
-    assert second[1] == 0.0          # 續抱不重複扣成本
+
+def snap(index=200, **returns):
+    rows = {p["code"]: [0.0, 50.0, 500.0, p["name"]] for p in ranked()}
+    rows.update({code[1:]: [r, 50.0, 500.0, ""] for code, r in returns.items()})
+    return {"i": index, "r": rows}
+
+
+def started():
+    """第一天公布、第二天買滿 10 檔。"""
+    book = swing_list.new_book("20261201", history())
+    swing_list.rebalance(book, "20261201", ranked())
+    assert len(book["buy"]) == 10 and not book["holdings"]
+    swing_list.step(book, "20261202", snap())
+    assert len(book["holdings"]) == 10 and not book["sell"]
+    return book
+
+
+def test_costs_are_charged_and_equity_follows_holdings():
+    book = started()
+    assert round(swing_list.equity(book), 4) == round(1 - swing_list.BUY_COST, 4)
+    swing_list.step(book, "20261203", snap(_1001=0.09))
+    assert book["holdings"]["1001"]["growth"] == 1.09
+
+
+def test_stop_waits_while_the_stock_is_locked_limit_down():
+    book = started()
+    swing_list.step(book, "20261203", snap(_1001=-0.1))
+    assert not book["sell"]
+    swing_list.step(book, "20261204", snap(_1001=-0.1))
+    assert "停損" in book["sell"]["1001"]
+    swing_list.step(book, "20261207", snap(_1001=-0.1))        # 還在跌停，賣不掉
+    assert "1001" in book["holdings"] and "1001" in book["sell"]
+    assert "賣不掉" in swing_list.render_page_body({"days": [], "book": book})
+    swing_list.step(book, "20261208", snap(_1001=-0.02))
+    assert "1001" not in book["holdings"] and not book["sell"]
+    assert round(book["log"][-1]["ret"], 4) == round(0.9 ** 3 * 0.98 - 1, 4)
+
+
+def test_rebalance_keeps_strong_names_and_replaces_the_rest():
+    book = started()
+    order = ranked()
+    order[0]["place"], order[1]["place"] = 30, 31              # 1001 剛好留下、1002 掉出去
+    swing_list.rebalance(book, "20261216", order)
+    assert set(book["sell"]) == {"1002"} and "31" in book["sell"]["1002"]
+    assert [p["code"] for p in book["buy"]] == ["1011"]
+
+
+def test_market_break_sells_everything_and_no_buying_until_it_recovers():
+    book = started()
+    swing_list.step(book, "20261203", snap(index=100))
+    assert len(book["sell"]) == 10
+    swing_list.step(book, "20261204", snap(index=100))
+    assert not book["holdings"]
+    swing_list.rebalance(book, "20261204", ranked())
+    assert not book["buy"] and len(book["watch"]) == 10
+    page = swing_list.render_page_body({"days": [], "book": book})
+    assert "現在空手" in page and "不用動" in page
+
+
+def test_limit_up_names_are_not_chased():
+    book = swing_list.new_book("20261201", history())
+    swing_list.rebalance(book, "20261201", ranked())
+    swing_list.step(book, "20261202", snap(_1001=0.1))
+    assert "1001" not in book["holdings"] and len(book["holdings"]) == 9
 
 
 def test_update_backfills_in_small_steps_then_publishes(monkeypatch):
@@ -78,12 +132,14 @@ def test_update_backfills_in_small_steps_then_publishes(monkeypatch):
     now = D.datetime(2026, 12, 22, 16, 0)
     for _ in range(40):
         state = swing_list.update(state, now, store, None)
-        if state.get("periods"):
+        if state.get("book"):
             break
     assert state["collected"] == swing_list.WINDOW
-    assert state["periods"][0]["signal_day"] == "20261222"
-    assert "資料準備中" not in swing_list.render_page_body(state)
-    assert "本期名單" in swing_list.render_page_body(state)
+    assert state["book"]["signal_day"] == state["applied"] == "20261222"
+    again = swing_list.update(state, now, store, None)
+    assert again["book"]["curve"] == state["book"]["curve"]     # 同一天重跑不會重複記
+    state = swing_list.update(state, now + D.timedelta(days=1), store, None)
+    assert state["applied"] == "20261223" and len(state["book"]["curve"]) == 2
 
 
 def test_one_failed_day_does_not_block_others(monkeypatch):
@@ -95,35 +151,8 @@ def test_one_failed_day_does_not_block_others(monkeypatch):
     monkeypatch.setattr(swing_list, "fetch_day", fetch)
     state = swing_list.update(None, D.datetime(2026, 12, 22, 16, 0), Store(), None)
     assert state["days"] and "20261222" not in state["days"]
-    assert not state.get("periods")
+    assert not state.get("book")
 
 
-def test_empty_page_and_cash_period():
+def test_page_before_data_is_ready():
     assert "資料準備中" in swing_list.render_page_body(None)
-    state = {"days": ["20261222"], "periods": [{"signal_day": "20261222", "market_ok": False, "picks": []}]}
-    assert "空手" in swing_list.render_page_body(state)
-
-
-def test_cash_period_still_lists_ranking_but_does_not_count_it():
-    state = {"days": ["20261222"], "periods": [{
-        "signal_day": "20261222", "market_ok": False, "picks": [],
-        "watch": [{"code": "1111", "name": "甲", "close": 50.0, "ret60": 0.3, "rev": 1.0}]}]}
-    page = swing_list.render_page_body(state)
-    assert "不算成績" in page and "甲" in page
-
-
-def test_plan_marks_keep_buy_and_sell_with_reasons():
-    ranked = [{"code": str(n), "name": "股%d" % n, "close": 50.0, "place": n, "ret60": 0.1,
-               "rev": 1.0, "p": [0.9, 0.8, 1.0]} for n in range(1, 16)]
-    previous = {"picks": [{"code": "1", "name": "股1"}, {"code": "12", "name": "股12"}, {"code": "99", "name": "舊"}]}
-    picks, watch, sells = swing_list.plan(previous, ranked, True, {"99": [0.0, 1200.0, 500.0, "舊"]})
-    assert [p["action"] for p in picks[:2]] == ["keep", "buy"] and watch == []
-    assert {s["code"]: s["reason"][:4] for s in sells} == {"12": "排名掉到", "99": "股價超出"}
-    state = {"days": ["20261222"], "periods": [{"signal_day": "20261222", "market_ok": True,
-                                               "picks": picks, "watch": watch, "sells": sells}]}
-    page = swing_list.render_page_body(state)
-    assert page.index(">賣出<") < page.index(">買進<") < page.index(">續抱<")
-
-    picks, watch, sells = swing_list.plan(previous, ranked, False)
-    assert picks == [] and len(watch) == 10 and len(sells) == 3
-    assert all("大盤" in s["reason"] for s in sells)
