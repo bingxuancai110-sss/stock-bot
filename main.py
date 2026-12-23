@@ -30187,7 +30187,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=12"></script>
+<script defer src="/static/workbench-kline.js?v=13"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -53759,6 +53759,8 @@ def render_workbench_body(initial_tab=""):
       if(box.dataset.mounted||!box.offsetParent)return;
       box.dataset.mounted='1';
       wbkMount(box,{url:api('/web/api/workbench/kline?code='+encodeURIComponent(box.dataset.code)+'&mode=stock'),mode:'swing',plan:JSON.parse(box.dataset.plan)});
+      var flow=box.querySelector('[data-flow]');
+      fetch(api('/web/api/workbench/swing-flow?code='+encodeURIComponent(box.dataset.code)),{credentials:'same-origin'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(function(data){flow.innerHTML=data.html;}).catch(function(){flow.innerHTML='<small>法人買賣暫時讀不到，重開這頁再試一次。</small>';});
     });
   }
   rowsEl.addEventListener('toggle',function(e){if(e.target.classList.contains('sw-k'))swingCharts();},true);
@@ -54649,7 +54651,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=12;
+  var WBK_V=13;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
@@ -56575,7 +56577,7 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 #wb-detail .wbk-grid{stroke:var(--tint)}
 #wb-detail .wbk-zero{stroke:var(--line)}
 #wb-detail .wbk-dash{stroke-dasharray:3 3}
-#wb-detail .wbk-arrow{stroke:var(--card,#fff);stroke-width:2;paint-order:stroke}#wb-detail .wbk-trend{stroke-width:2;stroke-linecap:round}#wb-detail .wbk-level{stroke:var(--navy);stroke-width:1.3;stroke-dasharray:4 3}
+#wb-detail .wbk-arrow{stroke:var(--card,#fff);stroke-width:2;paint-order:stroke}#wb-detail .wbk-level{stroke:var(--navy);stroke-width:1.3;stroke-dasharray:4 3}
 #wb-detail .wbk-guide{stroke:var(--navy);stroke-dasharray:2 3}
 #wb-detail .wbk-band{fill:var(--up);opacity:.07}
 #wb-detail .wbk-channel{fill:var(--navy);opacity:.07}
@@ -61480,7 +61482,7 @@ def _swing_flows(codes, days=20):
     finally:
         if conn is not None:
             release_db_connection(conn)
-    flows = {}
+    flows = {code: [] for code in codes}
     for code, day, *net in rows:
         flows.setdefault(code, []).append((day.strftime("%Y%m%d"), *(v or 0 for v in net)))
     return flows
@@ -61494,7 +61496,21 @@ def web_workbench_swing(uid):
     state = _SwingStore().load(swing_list.STATE_KEY)
     chart_css = _stock_detail_css().replace("#sp-detail", "#swing-list")
     return _workbench_json_response({"ok": True, "html": f"<style>{chart_css}</style>"
-                                    + swing_list.render_page_body(state, _swing_flows(swing_list.shown_codes(state)))})
+                                    + swing_list.render_page_body(state)})
+
+
+@app.get("/web/api/workbench/swing-flow")
+@web_login_required
+def web_workbench_swing_flow(uid):
+    """點開一檔才讀的法人近 20 天買賣超。"""
+    import swing_list
+    code = str(request.args.get("code") or "")
+    if not re.fullmatch(r"\d{4}", code):
+        return jsonify(ok=False), 400
+    rows = _swing_flows([code]).get(code)
+    if rows is None:
+        return jsonify(ok=False), 503
+    return _workbench_json_response({"ok": True, "html": swing_list.flow_card(rows)})
 
 
 class _HotRankDayStore:

@@ -4,7 +4,7 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 12;
+  const VERSION = 13;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
@@ -42,75 +42,6 @@
   function niceStep(span) {
     const raw = span / 4, base = Math.pow(10, Math.floor(Math.log10(raw)));
     return [1, 2, 2.5, 5, 10].map(k => k * base).find(k => k >= raw) || base * 10;
-  }
-
-  // 上升趨勢線：最近兩個前後 5 天都沒有更低的低點，且後低高於前低；低點過 5 天才算確認。
-  function trendLine(data) {
-    const K = 5, low = data.l, lows = [];
-    for (let i = K; i < low.length - K; i++) {
-      if (low[i] == null || low.slice(i - K, i + K + 1).some(v => v != null && v < low[i])) continue;
-      if (!lows.length || i - lows[lows.length - 1] > K) lows.push(i);
-    }
-    for (let k = lows.length - 1; k > 0; k--) {
-      const a = lows[k - 1], b = lows[k];
-      if (low[b] <= low[a]) continue;
-      const at = i => low[a] + (low[b] - low[a]) / (b - a) * (i - a);
-      let broken = -1;
-      for (let i = b + 1; i < data.c.length && broken < 0; i++) if (data.c[i] != null && data.c[i] < at(i)) broken = i;
-      return {a, at, broken};
-    }
-    return null;
-  }
-
-  // 急漲線：連續兩天以上跳空（最低價高於前一天最高價）就畫，從跳空前一天的低點連上去。
-  function gapLines(data) {
-    const low = data.l, runs = [];
-    let run = 0;
-    for (let i = 1; i < low.length; i++) {
-      run = low[i] != null && data.h[i - 1] != null && low[i] > data.h[i - 1] ? run + 1 : 0;
-      if (run === 2) runs.push({a: i - 2, end: i});
-      else if (run > 2) runs[runs.length - 1].end = i;
-    }
-    return runs.map(({a, end}) => {
-      let slope = Infinity, broken = -1;
-      for (let i = a + 1; i <= end; i++) slope = Math.min(slope, (low[i] - low[a]) / (i - a));
-      const at = i => low[a] + slope * (i - a);
-      for (let i = end + 1; i < data.c.length && broken < 0; i++) if (data.c[i] != null && data.c[i] < at(i)) broken = i;
-      return {a, at, broken};
-    });
-  }
-
-  // 現在這一條趨勢線：還在上升線上就畫上升；已經跌破，就從近 60 天高點往後面的高點畫下降線。
-  function currentTrend(data) {
-    const up = [...gapLines(data).slice(-1), trendLine(data)].find(line => line && line.broken < 0);
-    if (up) return {...up, dir: 'up'};
-    const last = data.c.length - 1;
-    let from = Math.max(0, last - 59);
-    const edge = (values, better) => {
-      let best = from;
-      for (let i = from; i <= last; i++) if (values[i] != null && (values[best] == null || better(values[i], values[best]))) best = i;
-      return best;
-    };
-    // 貼著後面的高點（或低點）走，中間沒有一根會穿出去
-    const tangent = (values, a, pick) => {
-      let slope = null;
-      for (let i = a + 3; i <= last; i++) {
-        const value = (values[i] - values[a]) / (i - a);
-        if (values[i] != null && (slope == null || pick(value, slope))) slope = value;
-      }
-      return slope == null ? null : i => values[a] + slope * (i - a);
-    };
-    const top = edge(data.h, (a, b) => a > b), down = tangent(data.h, top, (a, b) => a > b);
-    if (down && last - top >= 10) return {a: top, at: down, dir: 'down'};  // 剛創高沒幾天，還談不上下降
-    // 急漲的股票，從 60 天低點拉的線會離股價太遠，改從比較近的低點拉
-    let best = null;
-    for (const days of [59, 29, 14, 7]) {
-      from = Math.max(0, last - days);
-      const low = edge(data.l, (a, b) => a < b), rise = tangent(data.l, low, (a, b) => a < b);
-      if (rise) best = {a: low, at: rise, dir: 'up'};
-      if (rise && rise(last) >= data.c[last] * .85) break;
-    }
-    return best;
   }
 
   function draw(data, bars, main, sub, fullWidth) {
@@ -201,6 +132,20 @@
     // 支撐、壓力虛線（轉折）；不在目前價格範圍內就不畫，免得把 K 棒壓扁
     if (data.plan) {
       data.lines.forEach(line => over.push('<line x1="0" x2="' + plot + '" y1="' + f1(y(line.price)) + '" y2="' + f1(y(line.price)) + '" class="wbk-level wbk-s-' + line.tone + '"/>'));
+      // 「壓力」「支撐」寫在線的上下，挑 K 棒最少的一段
+      data.lines.forEach(line => {
+        const w = 24, ty = y(line.price) + (line.name === '壓力' ? -5 : 14);
+        let spot = null;
+        for (let lx = 2; lx <= plot - w - 2; lx += 6) {
+          let cost = lx * .02;
+          idx.forEach(i => {
+            if (x(i) + body / 2 < lx - 2 || x(i) - body / 2 > lx + w + 2) return;
+            cost += Math.max(0, Math.min(ty + 3, y(data.l[i])) - Math.max(ty - 11, y(data.h[i])));
+          });
+          if (!spot || cost < spot.cost) spot = {cost, x: lx};
+        }
+        levelLabel += label(spot.x, ty, line.name, 'wbk-b wbk-halo wbk-f-' + line.tone);
+      });
       tags.forEach(tag => over.push(label(plot + AXIS / 2 + .5, tag.y + 3.8, priceText(tag.price), 'wbk-b wbk-f-' + tag.tone, 'middle')));
     } else (data.lines || []).filter(line => line.price > lo && line.price < hi).forEach(line => {
       const ly = y(line.price), w = textWidth(line.text), above = line.text.startsWith('壓力');
@@ -228,14 +173,6 @@
     const lastTone = last > 0 && data.c[last] < data.c[last - 1] ? 'down' : 'up';
     over.push('<rect x="' + (plot + 1) + '" y="' + f1(lastY - 9) + '" width="' + (AXIS - 1) + '" height="18" rx="5" class="wbk-f-' + lastTone + '"/>' +
       label(plot + AXIS / 2 + .5, lastY + 3.8, priceText(data.c[last]), 'wbk-b wbk-white', 'middle'));
-
-    if (data.plan && data.trend && data.trendOn) {
-      const trend = data.trend;
-      let from = Math.max(trend.a, start), to = last;
-      while (from < to && (trend.at(from) > hi || trend.at(from) < lo)) from++;
-      while (to > from && (trend.at(to) > hi || trend.at(to) < lo)) to--;
-      if (to > from) over.push('<line x1="' + f1(x(from)) + '" x2="' + f1(x(to)) + '" y1="' + f1(y(trend.at(from))) + '" y2="' + f1(y(trend.at(to))) + '" class="wbk-trend wbk-s-' + trend.dir + '"/>');
-    }
 
     over.push(levelLabel);
 
@@ -624,7 +561,7 @@
     const subs = SUBS[options.mode], simple = subs !== ALL;
     // 內頁的收合列；個股概況由伺服器排好，那邊只需要圖
     const rows = Object.keys(ROWS).map(key => [key, root.querySelector('.sp-q[data-q="' + key + '"][data-wbk-row]')]).filter(item => item[1]);
-    let bars = 60, main = MAINS[0], sub = subs[0], focus = sub, open = false, trendOn = false, data = null, waiting = 0, retry = 0, tries = 0, observer = null, stopped = false, width = 0;
+    let bars = 60, main = MAINS[0], sub = subs[0], focus = sub, open = false, data = null, waiting = 0, retry = 0, tries = 0, observer = null, stopped = false, width = 0;
 
     function paint() {
       const canvas = chart.querySelector('.wbk-canvas');
@@ -632,14 +569,10 @@
       width = canvas.clientWidth;
       canvas.innerHTML = draw(data, bars, main, sub, width || 330);
       const legend = chart.querySelector('.wbk-legend');
-      if (legend && !data.plan) legend.innerHTML = linesOf(main, data.plan).filter((line, i, all) => all.findIndex(other => other[2] === line[2]) === i)
+      legend.innerHTML = linesOf(main, data.plan).filter((line, i, all) => all.findIndex(other => other[2] === line[2]) === i)
         .map(line => '<span><s class="wbk-bg-' + line[2] + '"></s>' + (line[0] === 'bu' ? '上下軌' : line[1]) + '</span>').join('');
       chart.querySelectorAll('[data-bars]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.bars) === bars)));
-      if (data.plan) {
-        chart.querySelector('[data-trend]')?.setAttribute('aria-pressed', String(data.trendOn));
-        chart.querySelector('.wbk-key').outerHTML = planKey();
-        return;
-      }
+      if (data.plan) return;
       chart.querySelectorAll('[data-main]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.main === main)));
       // 剛點的那個指標：現在的數字和結論，「怎麼看」直接在下面展開
       const item = data.readings.find(row => row.chart === focus), guide = GUIDE[focus], panel = chart.querySelector('.wbk-tip');
@@ -656,29 +589,26 @@
       chart.querySelectorAll('[data-sub]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sub === sub)));
     }
 
-    // 圖上不放字，用途寫在圖下面；沒有的就不列
+    // 買賣箭頭的用途寫在圖下面，沒有的就不列
     function planKey() {
       const has = kind => data.trades.some(trade => trade.kind === kind);
       const arrow = (kind, tone, icon, name) => has(kind) ? '<em><span class="' + tone + '">' + icon + '</span>' + name + '</em>' : '';
-      return '<p class="wbk-key">' + linesOf(main, true).map(line => '<em><s class="solid thin wbk-bg-' + line[2] + '"></s>' + line[1] + '</em>').join('') + arrow('buy', 'up', ARROW_UP, '買進') + arrow('add', 'up', ARROW_UP + ARROW_UP, '加碼') + arrow('sell', 'down', ARROW_DOWN, '賣出') +
-        data.lines.map(line => '<em><s class="' + line.tone + '"></s>' + ({up: '加碼', navy: '成本'}[line.tone] || esc(options.plan.exit || '停損')) + '</em>').join('') +
-        (data.trend && data.trendOn ? '<em><s class="solid ' + data.trend.dir + '"></s>' + (data.trend.dir === 'up' ? '上升' : '下降') + '趨勢</em>' : '') + '</p>';
+      const items = arrow('buy', 'up', ARROW_UP, '買進') + arrow('add', 'up', ARROW_UP + ARROW_UP, '加碼') + arrow('sell', 'down', ARROW_DOWN, '賣出') +
+        (data.lines.some(line => line.name === '壓力') ? '' : '<em>近 60 天的高點都在股價下面，上方沒有壓力</em>') +
+        (data.lines.some(line => line.name === '支撐') ? '' : '<em>近 60 天的低點都在股價上面，下方沒有支撐</em>');
+      return items ? '<p class="wbk-key">' + items + '</p>' : '';
     }
 
     function show(payload) {
-      data = options.plan ? {...payload, plan: true, lines: options.plan.lines,
+      data = options.plan ? {...payload, plan: true, lines: payload.lines.map(line => ({price: line.price, name: line.text.slice(0, 2), tone: line.text.startsWith('壓力') ? 'up' : 'down'})),
         marks: [], trades: options.plan.marks.map(mark => ({i: payload.d.indexOf(mark.date), kind: mark.kind})).filter(mark => mark.i >= 0)} : payload;
-      if (data.plan) {
-        data.trend = currentTrend(payload);
-        data.trendOn = trendOn;
-      }
       verdict.innerHTML = esc(data.verdict) + (data.note ? '<small>' + esc(data.note) + '</small>' : '');
       rows.forEach(item => fillRow(item[1], ...ROWS[item[0]](data)));
       const dot = name => {
         const tone = simple ? '' : data.readings.find(row => row.chart === name)?.tone;
         return tone && tone !== 'flat' ? '<i class="wbk-pt wbk-pt-' + tone + '"></i>' : '';
       };
-      chart.innerHTML = '<div class="wbk-ctl">' + (data.trend && data.plan ? '<div class="wbk-range"><button type="button" data-trend>趨勢線</button></div>' : '<div class="wbk-legend"></div>') + '<div class="wbk-range">' +
+      chart.innerHTML = '<div class="wbk-ctl"><div class="wbk-legend"></div><div class="wbk-range">' +
         RANGES.map(item => '<button type="button" data-bars="' + item[1] + '">' + item[0] + '</button>').join('') + '</div></div>' +
         '<div class="wbk-canvas"></div>' + (data.plan ? planKey() : '') + (simple ? '' : readsHead(data) + '<div class="wbk-subs"><span>主圖</span>' +
         MAINS.map(name => '<button type="button" data-main="' + name + '">' + dot(name) + name + '</button>').join('') + '</div>') + (data.plan ? '' : '<div class="wbk-subs"><span>副圖</span>' +
@@ -736,7 +666,6 @@
     function click(event) {
       const button = event.target.closest('button');
       if (!button || !chart.contains(button)) return;
-      if ('trend' in button.dataset) { trendOn = data.trendOn = !trendOn; paint(); }
       if (button.dataset.bars) { bars = Number(button.dataset.bars); paint(); }
       else if (button.dataset.main) { main = focus = button.dataset.main; paint(); }
       else if (button.dataset.sub) { sub = focus = button.dataset.sub; paint(); }
