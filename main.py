@@ -61067,6 +61067,35 @@ def _queue_swing_list(now):
     run_in_background("換股清單", job)
 
 
+def _swing_flows(codes, days=20):
+    """這幾檔近 20 個交易日的法人買賣超（張），由舊到新；讀不到就不畫圖，不擋整頁。"""
+    if not codes:
+        return {}
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT h.code, h.trade_date, h.foreign_net_lots, h.trust_net_lots, h.dealer_net_lots
+            FROM unnest(%s::text[]) AS wanted(code)
+            CROSS JOIN LATERAL (
+                SELECT * FROM inst_history WHERE code = wanted.code ORDER BY trade_date DESC LIMIT %s
+            ) h ORDER BY h.code, h.trade_date""", (codes, days))
+        rows = cursor.fetchall()
+        conn.rollback()
+        cursor.close()
+    except Exception as exc:
+        print(f"⚠️ 換股清單讀取法人買賣失敗：{type(exc).__name__}", flush=True)
+        return {}
+    finally:
+        if conn is not None:
+            release_db_connection(conn)
+    flows = {}
+    for code, day, *net in rows:
+        flows.setdefault(code, []).append((day.strftime("%Y%m%d"), *(v or 0 for v in net)))
+    return flows
+
+
 @app.get("/web/api/workbench/swing")
 @web_login_required
 def web_workbench_swing(uid):
@@ -61074,7 +61103,8 @@ def web_workbench_swing(uid):
     import swing_list
     state = _SwingStore().load(swing_list.STATE_KEY)
     chart_css = _stock_detail_css().replace("#sp-detail", "#swing-list")
-    return _workbench_json_response({"ok": True, "html": f"<style>{chart_css}</style>" + swing_list.render_page_body(state)})
+    return _workbench_json_response({"ok": True, "html": f"<style>{chart_css}</style>"
+                                    + swing_list.render_page_body(state, _swing_flows(swing_list.shown_codes(state)))})
 
 
 class _HotRankDayStore:

@@ -142,6 +142,14 @@ def test_update_backfills_in_small_steps_then_publishes(monkeypatch):
     assert state["applied"] == "20261223" and all(len(b["curve"]) == 2 for b in state["books"].values())
 
 
+def test_institutional_chart_shows_who_bought():
+    book = started()
+    flows = {"1001": [("202612%02d" % day, 100, -20, 0) for day in range(1, 11)]}
+    page = swing_list.render_page_body({"days": [], "books": {"10": book}}, flows)
+    assert "近 5 天買 400 張" in page and "賣 100 張" in page and "還沒有法人買賣資料" in page
+    assert "1001" in swing_list.shown_codes({"books": {"10": book}})
+
+
 def test_one_failed_day_does_not_block_others(monkeypatch):
     def fetch(day, http):
         if day.day == 22:
