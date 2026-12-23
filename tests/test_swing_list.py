@@ -257,15 +257,15 @@ def test_thin_names_are_ranked_but_not_bought():
 
 def test_scoreboard_compares_with_the_market_by_month():
     book = started()
-    assert "開始記" in swing_list._score_card(swing_list.new_book("20261201", history()))
+    assert "開始記" in swing_list._hero(swing_list.new_book("20261201", history()), 5)
     book["curve"] = [["20261130", 1.0, 100], ["20261201", 1.1, 100], ["20261231", 1.2, 110], ["20270104", 1.08, 110]]
     book["done"] = [0.2, -0.1, 0.4]
     score = swing_list.scoreboard(book)
     assert [m[0] for m in score["months"]] == ["202612", "202701"]
     assert round(score["mine"], 4) == 0.08 and round(score["market"], 4) == 0.1
     assert round(score["drop"], 4) == -0.1 and (score["count"], score["wins"]) == (3, 2)
-    card = swing_list._score_card(book)
-    assert "輸大盤 2.0 個百分點" in card and "2 個月裡贏 1 個月" in card and "現在 3 筆" in card
+    card = swing_list._hero(book, 5) + swing_list._month_card(book)
+    assert "輸大盤 2.0%" in card and "2 個月裡贏 1 個月" in card and "現在 3 筆" in card
 
 
 def test_finished_trades_are_counted():
@@ -330,3 +330,11 @@ def test_update_keeps_news_once(monkeypatch):
     assert ("2026-12-23", "strong") in keys or ("2026-12-23", "weak") in keys
     state = swing_list.update(state, now + D.timedelta(days=1), store, None)
     assert [(n["day"], n["event_key"]) for n in state["news"]] == keys
+
+
+def test_listed_prices_follow_the_latest_close():
+    book = swing_list.new_book("20261201", history())
+    book["watch"] = [{"code": "1001", "close": 100.0}, {"code": "9999", "close": 50.0}]
+    swing_list.refresh_quotes({"3": book}, {"r": {"1001": [0.023, 102.3, 500]}})
+    assert book["watch"][0] == {"code": "1001", "close": 102.3, "today": 0.023}
+    assert book["watch"][1]["close"] == 50.0    # 當天沒成交就留著舊的

@@ -4,7 +4,7 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 11;
+  const VERSION = 12;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
@@ -17,19 +17,20 @@
     turning: ['法人', 'MACD', 'KD'],
     chips: ['法人', 'MACD', 'KD'],
     // 波段：重點是圖上的停損、成本、加碼、停利線
-    swing: ['法人', 'MACD', 'KD']
+    swing: []
   };
   const MAINS = ['均線', '布林'];
   const LINES = {
     ma: [['ma5', '5日線', 'navy'], ['ma20', '月線', 'amber'], ['ma60', '季線', 'purple']],
     boll: [['bu', '上軌', 'navy'], ['ma20', '中軌（月線）', 'amber'], ['bl', '下軌', 'navy']]
   };
-  const linesOf = main => LINES[main === '布林' ? 'boll' : 'ma'];
+  const linesOf = (main, plan) => plan ? LINES.ma.slice(1) : LINES[main === '布林' ? 'boll' : 'ma'];
   const TONES = {up: 'up', down: 'down', season: 'purple', navy: 'navy'};
   const cache = new Map();
   const ARROW_UP = '<svg viewBox="-1.5 -1.5 21 23" aria-hidden="true"><path d="M9 0l9 10.5h-4.8V20H4.8v-9.5H0z"/></svg>';
   const ARROW_DOWN = '<svg viewBox="-1.5 -1.5 21 23" aria-hidden="true"><path d="M9 20l9-10.5h-4.8V0H4.8v9.5H0z"/></svg>';
-  const AXIS = 42, PRICE_H = 214, TOP = 16, VOL_Y = 262, VOL_H = 38, SUB_Y = 328, SUB_H = 50, HEIGHT = 400;
+  const AXIS = 42, TOP = 16, SUB_Y = 328, SUB_H = 50;
+  const FULL = {PRICE_H: 214, VOL_Y: 262, VOL_H: 38, HEIGHT: 400}, PLAN = {PRICE_H: 244, VOL_Y: 290, VOL_H: 34, HEIGHT: 342};  // 波段沒有副圖，K 棒畫大一點
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -99,9 +100,9 @@
       return slope == null ? null : i => values[a] + slope * (i - a);
     };
     const top = edge(data.h, (a, b) => a > b), down = tangent(data.h, top, (a, b) => a > b);
-    if (down) return {a: top, at: down, dir: 'down'};
+    if (down && last - top >= 10) return {a: top, at: down, dir: 'down'};  // 剛創高沒幾天，還談不上下降
     const low = edge(data.l, (a, b) => a < b), rise = tangent(data.l, low, (a, b) => a < b);
-    return rise ? {a: low, at: rise, dir: 'up'} : null;
+    return rise && rise(last) >= data.c[last] * .8 ? {a: low, at: rise, dir: 'up'} : null;  // 離股價太遠的線沒有參考價值
   }
 
   function draw(data, bars, main, sub, fullWidth) {
@@ -110,7 +111,7 @@
     const idx = Array.from({length: n}, (_, i) => start + i);
     const cw = (plot - 4) / n, body = Math.max(1.4, cw * .68);
     const x = i => 2 + (i - start + .5) * cw;
-    const lines = linesOf(main);
+    const lines = linesOf(main, data.plan), {PRICE_H, VOL_Y, VOL_H, HEIGHT} = data.plan ? PLAN : FULL;
     const under = [], over = [], boxes = [];
 
     const prices = idx.flatMap(i => [data.h[i], data.l[i], ...lines.map(line => data[line[0]][i])]).filter(v => v != null);
@@ -138,11 +139,16 @@
       if (parts.length) over.push('<path d="' + parts.join('') + '" class="wbk-line wbk-s-' + cls + '"/>');
     };
 
+    // 點位的價錢寫在右邊刻度，和現價、彼此錯開
+    const tags = data.plan ? data.lines.map(line => ({tone: line.tone, price: line.price, y: y(line.price)})).sort((a, b) => a.y - b.y) : [];
+    tags.filter(tag => tag.y <= lastY).reverse().reduce((limit, tag) => (tag.y = Math.min(tag.y, limit - 15)), lastY - 2);
+    tags.filter(tag => tag.y > lastY).reduce((limit, tag) => (tag.y = Math.max(tag.y, limit + 15)), lastY + 2);
+
     // 格線與價格刻度
     const step = niceStep(hi - lo);
     for (let p = Math.ceil(lo / step) * step; p < hi; p += step) {
       under.push('<line x1="0" x2="' + plot + '" y1="' + f1(y(p)) + '" y2="' + f1(y(p)) + '" class="wbk-grid"/>');
-      if (Math.abs(y(p) - lastY) > 16) under.push(label(plot + 6, y(p) + 3.6, priceText(+p.toFixed(2))));
+      if ([lastY, ...tags.map(tag => tag.y)].every(at => Math.abs(y(p) - at) > 14)) under.push(label(plot + 6, y(p) + 3.6, priceText(+p.toFixed(2))));
     }
     let labelled = -99;
     idx.forEach((i, k) => {
@@ -186,8 +192,8 @@
 
     // 支撐、壓力虛線（轉折）；不在目前價格範圍內就不畫，免得把 K 棒壓扁
     if (data.plan) {
-      // 數字在上面四格，圖上只留線
       data.lines.forEach(line => over.push('<line x1="0" x2="' + plot + '" y1="' + f1(y(line.price)) + '" y2="' + f1(y(line.price)) + '" class="wbk-level wbk-s-' + line.tone + '"/>'));
+      tags.forEach(tag => over.push(label(plot + AXIS / 2 + .5, tag.y + 3.8, priceText(tag.price), 'wbk-b wbk-f-' + tag.tone, 'middle')));
     } else (data.lines || []).filter(line => line.price > lo && line.price < hi).forEach(line => {
       const ly = y(line.price), w = textWidth(line.text), above = line.text.startsWith('壓力');
       const ty = above ? (ly < 18 ? ly + 14 : ly - 5) : ly + 14;
@@ -288,6 +294,10 @@
     const spike = data.vol.spike;
     title(VOL_Y - 7, '成交量', spike ? spike.day + ' 爆量 ' + spike.ratio.toFixed(1) + ' 倍' : data.vol.ratio == null ? '' : '平常的 ' + data.vol.ratio.toFixed(1) + ' 倍', spike ? 'up' : 'soft');
 
+    const svg = () => '<svg width="' + W + '" height="' + HEIGHT + '" viewBox="0 0 ' + W + ' ' + HEIGHT + '" role="img" aria-label="' + esc('近 ' + n + ' 個交易日 K 線。' + data.verdict) + '">' +
+      under.join('') + over.join('') + '</svg>';
+    if (data.plan) return svg();
+
     // 副圖
     const known = key => idx.map(i => data[key][i]).filter(v => v != null);
     const cross = sub === 'MACD' ? data.macd_cross : sub === 'KD' ? data.kd_cross : null;
@@ -381,8 +391,7 @@
         over.push('<circle cx="' + f1(x(cross.i)) + '" cy="' + f1(cy) + '" r="4.5" class="wbk-dot wbk-s-' + tone + '"/>');
       }
     }
-    return '<svg width="' + W + '" height="' + HEIGHT + '" viewBox="0 0 ' + W + ' ' + HEIGHT + '" role="img" aria-label="' + esc('近 ' + n + ' 個交易日 K 線。' + data.verdict) + '">' +
-      under.join('') + over.join('') + '</svg>';
+    return svg();
   }
 
   const TICK = '<svg width="11" height="9" viewBox="0 0 11 9" aria-hidden="true"><path d="M1.5 4.6 4.2 7.2 9.5 1.6" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -614,8 +623,10 @@
       if (!canvas || !data) return;
       width = canvas.clientWidth;
       canvas.innerHTML = draw(data, bars, main, sub, width || 330);
-      chart.querySelector('.wbk-legend').innerHTML = linesOf(main).filter((line, i, all) => all.findIndex(other => other[2] === line[2]) === i)
+      chart.querySelector('.wbk-legend').innerHTML = linesOf(main, data.plan).filter((line, i, all) => all.findIndex(other => other[2] === line[2]) === i)
         .map(line => '<span><s class="wbk-bg-' + line[2] + '"></s>' + (line[0] === 'bu' ? '上下軌' : line[1]) + '</span>').join('');
+      chart.querySelectorAll('[data-bars]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.bars) === bars)));
+      if (data.plan) return;
       chart.querySelectorAll('[data-main]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.main === main)));
       // 剛點的那個指標：現在的數字和結論，「怎麼看」直接在下面展開
       const item = data.readings.find(row => row.chart === focus), guide = GUIDE[focus], panel = chart.querySelector('.wbk-tip');
@@ -629,8 +640,16 @@
         panel.hidden = !shown;
         panel.innerHTML = shown ? tip(shown) : '';
       }
-      chart.querySelectorAll('[data-bars]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.bars) === bars)));
       chart.querySelectorAll('[data-sub]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sub === sub)));
+    }
+
+    // 圖上不放字，用途寫在圖下面；沒有的就不列
+    function planKey() {
+      const has = kind => data.trades.some(trade => trade.kind === kind);
+      const arrow = (kind, tone, icon, name) => has(kind) ? '<em><span class="' + tone + '">' + icon + '</span>' + name + '</em>' : '';
+      return '<p class="wbk-key">' + arrow('buy', 'up', ARROW_UP, '買進') + arrow('add', 'up', ARROW_UP + ARROW_UP, '加碼') + arrow('sell', 'down', ARROW_DOWN, '賣出') +
+        data.lines.map(line => '<em><s class="' + line.tone + '"></s>' + ({up: '加碼', navy: '成本'}[line.tone] || esc(options.plan.exit || '停損')) + '</em>').join('') +
+        (data.trend ? '<em><s class="solid ' + data.trend.dir + '"></s>' + (data.trend.dir === 'up' ? '上升' : '下降') + '趨勢</em>' : '') + '</p>';
     }
 
     function show(payload) {
@@ -647,11 +666,9 @@
       };
       chart.innerHTML = '<div class="wbk-ctl"><div class="wbk-legend"></div><div class="wbk-range">' +
         RANGES.map(item => '<button type="button" data-bars="' + item[1] + '">' + item[0] + '</button>').join('') + '</div></div>' +
-        '<div class="wbk-canvas"></div>' + (data.plan ? '<p class="wbk-key"><span class="up">' + ARROW_UP + '</span>買進<span class="up">' + ARROW_UP + ARROW_UP + '</span>加碼<span class="down">' + ARROW_DOWN + '</span>賣出' +
-        data.lines.map(line => '<em><s class="' + line.tone + '"></s>' + ({up: '加碼價', navy: '成本'}[line.tone] || esc(options.plan.exit || '停損') + '價') + '</em>').join('') +
-        (data.trend ? '<em><s class="solid ' + data.trend.dir + '"></s>' + (data.trend.dir === 'up' ? '上升' : '下降') + '趨勢</em>' : '') + '</p>' : '') + (simple ? '' : readsHead(data) + '<div class="wbk-subs"><span>主圖</span>' +
-        MAINS.map(name => '<button type="button" data-main="' + name + '">' + dot(name) + name + '</button>').join('') + '</div>') + '<div class="wbk-subs"><span>副圖</span>' +
-        subs.map(name => '<button type="button" data-sub="' + name + '">' + dot(name) + name + '</button>').join('') + '</div><p class="wbk-cap"></p><div class="wbk-tip" hidden></div>' +
+        '<div class="wbk-canvas"></div>' + (data.plan ? planKey() : '') + (simple ? '' : readsHead(data) + '<div class="wbk-subs"><span>主圖</span>' +
+        MAINS.map(name => '<button type="button" data-main="' + name + '">' + dot(name) + name + '</button>').join('') + '</div>') + (data.plan ? '' : '<div class="wbk-subs"><span>副圖</span>' +
+        subs.map(name => '<button type="button" data-sub="' + name + '">' + dot(name) + name + '</button>').join('') + '</div><p class="wbk-cap"></p><div class="wbk-tip" hidden></div>') +
         (data.saved ? '<p class="wbk-foot">行情來源暫時連不上，先畫上次存下來的日線，資料到 ' + esc(data.date.slice(5).replace('-', '/')) + '。</p>' : '');
       const put = (name, html) => { const box = find(name); if (box) box.innerHTML = html(); };
       put('meter', () => meter(data, Number(options.penalty) || 0));
