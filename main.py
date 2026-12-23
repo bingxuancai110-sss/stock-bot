@@ -36548,6 +36548,8 @@ def web_home_watch(uid):
     return jsonify(_build_home_watch(uid, positions, codes, key)), 200, {"Cache-Control": "private, max-age=60"}
 
 
+_WB_KLINE_LOCK = threading.Lock()
+_WB_KLINE_CACHE = {}
 @app.route("/web/api/workbench/kline")
 @web_login_required
 def web_workbench_kline(uid):
