@@ -78,7 +78,7 @@
   (function () {
     if (!('IntersectionObserver' in window)) return;
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    var items = document.querySelectorAll('.wl-section .wl-head, .wl-section [data-wl-shot], .wl-section .wl-step, .wl-section .wl-shot2, .wl-section details, .wl-section .wl-notice, .wl-closing, .wl-stat, .wl-theme, .wl-day-i');
+    var items = document.querySelectorAll('.wl-section .wl-head, .wl-section [data-wl-shot], .wl-section .wl-step, .wl-section .wl-shot2, .wl-section details, .wl-section .wl-notice, .wl-closing, .wl-stat, .wl-theme, .wl-day-i, .wl-note');
     if (!items.length) return;
     var io = new IntersectionObserver(function (es) {
       es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('is-shown'); io.unobserve(e.target); } });
@@ -97,5 +97,36 @@
       if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40) showAll();
     }, { passive: true });
     setTimeout(function () { if (window.scrollY > 0) showAll(); }, 6000);
+  })();
+  // 數字條：出現時從 0 跳到目標數字
+  (function () {
+    var nums = document.querySelectorAll('.wl-stat b');
+    if (!nums.length || !('IntersectionObserver' in window)) return;
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return; io.unobserve(e.target);
+        var t = e.target.firstChild; if (!t || t.nodeType !== 3) return;
+        var end = parseInt(t.nodeValue, 10); if (!end) return;
+        var t0 = null;
+        function tick(ts) { if (!t0) t0 = ts; var k = Math.min(1, (ts - t0) / 900); t.nodeValue = String(Math.round(end * (1 - Math.pow(1 - k, 3)))); if (k < 1) requestAnimationFrame(tick); }
+        t.nodeValue = '0'; requestAnimationFrame(tick);
+      });
+    }, { threshold: 0.4 });
+    nums.forEach(function (n) { io.observe(n); });
+  })();
+
+  // 手機：滑過首屏後，底部出現「開始使用」；看到最後的收尾區或頁尾就收起來
+  (function () {
+    var bar = document.querySelector('[data-wl-sticky]');
+    var hero = document.querySelector('.wl-hero');
+    if (!bar || !hero) return;
+    var end = document.querySelector('.wl-closing');
+    function upd() {
+      var past = hero.getBoundingClientRect().bottom < 0;
+      var atEnd = end && end.getBoundingClientRect().top < window.innerHeight;
+      bar.classList.toggle('is-on', past && !atEnd);
+    }
+    window.addEventListener('scroll', upd, { passive: true }); upd();
   })();
 })();

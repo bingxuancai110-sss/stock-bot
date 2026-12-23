@@ -5,8 +5,8 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-10"
-WELCOME_JS_VERSION = "wl-7"
+WELCOME_CSS_VERSION = "wl-11"
+WELCOME_JS_VERSION = "wl-8"
 
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
@@ -166,6 +166,27 @@ def _day():
     return f'<ol class="wl-day">{items}</ol>'
 
 
+NOTES = (
+    ("早報", "08:00", "昨夜美股：那斯達克 +1.2%", "點開看今天的早報：大盤、外資動向、要注意的事"),
+    ("主動 ETF", "15:40", "台積電 2330｜主動 ETF 持股異動", "3 檔主動 ETF 今天加碼，點開看經理人買了多少"),
+    ("持股事件", "18:05", "你的持股有新動態", "2317 鴻海 公布重大訊息，點開看公司動態"),
+)
+
+
+def _notes():
+    items = "".join(
+        f'<li class="wl-note"><span class="wl-note-app">{_icon("logo")}</span><div><p class="wl-note-h"><b>台股 BOT・{k}</b><time>{t}</time></p>'
+        f'<p class="wl-note-t">{h}</p><p class="wl-note-b">{b}</p></div></li>'
+        for k, t, h, b in NOTES)
+    return (f'<div class="wl-notes-wrap"><div class="wl-lock-scr"><p class="wl-lock-time">8:00</p><p class="wl-lock-date">星期四 12月24日</p>'
+            f'<ol class="wl-notes">{items}</ol></div><p class="wl-demo-note2">通知內容為示範；可在設定裡選擇要收哪些通知，也能送到 LINE。</p></div>')
+
+
+def _sticky():
+    return (f'<div class="wl-sticky" data-wl-sticky><span><b>台股 BOT</b><small>免下載・第一次有 16 步導覽</small></span>'
+            f'<a class="wl-sticky-btn" href="/auth/choose">{GOOGLE_G}開始使用</a></div>')
+
+
 def _top(links_html):
     return f'''<header class="wl-wrap wl-top">
   <a class="wl-brand" href="/about" aria-label="台股 BOT 介紹"><span class="wl-mark">{_icon("logo")}</span>台股 BOT</a>
@@ -322,6 +343,11 @@ def render_about_page():
     {_day()}
   </section>
 
+  <section class="wl-section wl-notes-sec" aria-labelledby="wl-notes-title">
+    <div class="wl-notes-copy wl-head"><p class="wl-eyebrow">重要的事會通知你</p><h2 id="wl-notes-title">不用一直盯盤，<br>有變化它會跟你說</h2><p>早報、持股動態、主動 ETF 加減碼、波段訊號……只收你想要的。加到主畫面後，iPhone 和 Android 都能收到手機通知。</p></div>
+    {_notes()}
+  </section>
+
   <section class="wl-section" aria-labelledby="wl-screens-title">
     <div class="wl-head"><p class="wl-eyebrow">內頁長這樣</p><h2 id="wl-screens-title">真實畫面，登入後換成你的資料</h2><p>以下是完成版內頁截圖（示範資料）。左右滑動看更多。</p></div>
     {_screens()}
@@ -347,5 +373,6 @@ def render_about_page():
       <a class="wl-btn wl-btn-light wl-btn-g" href="/auth/choose">{GOOGLE_G}用 Google 開始 →</a></div>
   </section>
 </main>
+{_sticky()}
 {_foot()}
 </body></html>'''

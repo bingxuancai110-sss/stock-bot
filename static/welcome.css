@@ -403,6 +403,36 @@ html.wl-sheet-open,html.wl-sheet-open body{overflow:hidden}
 }
 @media (prefers-reduced-motion:reduce){.wl-mq-track{animation:none!important}}
 
+/* ── v6：通知範例、底部固定按鈕 ── */
+.wl-notes-sec{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,420px);gap:40px;align-items:center}
+.wl-notes-copy{margin:0}
+.wl-lock-scr{position:relative;padding:26px 14px 18px;border-radius:34px;background:radial-gradient(circle at 25% 10%,#4A7EA0,transparent 55%),radial-gradient(circle at 90% 90%,#6A4CF0,transparent 50%),linear-gradient(160deg,#16334A,#0E1E2A);box-shadow:0 30px 60px rgba(4,14,22,.30);overflow:hidden}
+.wl-lock-time{margin:0;text-align:center;color:#fff;font-size:54px;font-weight:300;line-height:1;letter-spacing:.02em}
+.wl-lock-date{margin:6px 0 18px;text-align:center;color:rgba(255,255,255,.8);font-size:14px;font-weight:600}
+.wl-notes{display:grid;gap:9px;margin:0;padding:0;list-style:none}
+.wl-note{display:grid;grid-template-columns:34px 1fr;gap:10px;padding:11px 12px;border-radius:18px;background:rgba(245,248,250,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.wl-note-app{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:var(--wl-hero);color:#fff}
+.wl-note-app svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.wl-note p{margin:0}
+.wl-note-h{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#5B6D7E}
+.wl-note-h b{font-weight:700}
+.wl-note-t{margin-top:2px!important;font-size:14px;font-weight:800;color:#13202B}
+.wl-note-b{font-size:13px;line-height:1.5;color:#33475A}
+.wl-note.wl-rv{transform:translateY(-14px) scale(.97)}
+.wl-note.wl-rv.is-shown{transform:none}
+.wl-demo-note2{margin:12px 0 0;text-align:center;color:var(--wl-faint);font-size:12px}
+.wl-sticky{position:fixed;z-index:50;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);display:none;align-items:center;justify-content:space-between;gap:12px;padding:10px 10px 10px 16px;border-radius:20px;background:rgba(20,40,56,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff;box-shadow:0 14px 34px rgba(4,14,22,.35);transform:translateY(140%);transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.wl-sticky.is-on{transform:none}
+.wl-sticky b{display:block;font-size:14.5px}
+.wl-sticky small{display:block;color:#BFD3E0;font-size:11.5px;font-weight:600}
+.wl-sticky-btn{display:inline-flex;align-items:center;gap:8px;padding:11px 16px;border-radius:14px;background:#fff;color:var(--wl-ink)!important;text-decoration:none;font-size:14.5px;font-weight:800;white-space:nowrap}
+.wl-sticky-btn .wl-g{width:18px;height:18px}
+@media (max-width:900px){
+  .wl-notes-sec{grid-template-columns:1fr;gap:22px}
+  .wl-sticky{display:flex}
+  body.wl{padding-bottom:84px}
+}
+
 /* 往下滑淡入（welcome.js 只對畫面外的元素加 .wl-rv） */
 .wl-rv{opacity:0;transform:translateY(18px);transition:opacity .55s ease,transform .6s cubic-bezier(.2,.8,.2,1)}
 .wl-rv.is-shown{opacity:1;transform:none}
