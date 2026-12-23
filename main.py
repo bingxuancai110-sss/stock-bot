@@ -56286,7 +56286,7 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 #wb-detail .wbk-grid{stroke:var(--tint)}
 #wb-detail .wbk-zero{stroke:var(--line)}
 #wb-detail .wbk-dash{stroke-dasharray:3 3}
-#wb-detail .wbk-trend{stroke:#C2410C;stroke-width:2.2;stroke-linecap:round}#wb-detail .wbk-level{stroke:var(--navy);stroke-width:1.3;stroke-dasharray:4 3}
+#wb-detail .wbk-arrow{stroke:var(--card,#fff);stroke-width:1;paint-order:stroke}#wb-detail .wbk-trend{stroke:#C2410C;stroke-width:2.2;stroke-linecap:round}#wb-detail .wbk-level{stroke:var(--navy);stroke-width:1.3;stroke-dasharray:4 3}
 #wb-detail .wbk-guide{stroke:var(--navy);stroke-dasharray:2 3}
 #wb-detail .wbk-band{fill:var(--up);opacity:.07}
 #wb-detail .wbk-channel{fill:var(--navy);opacity:.07}

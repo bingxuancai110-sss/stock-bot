@@ -54,9 +54,27 @@
       const at = i => low[a] + (low[b] - low[a]) / (b - a) * (i - a);
       let broken = -1;
       for (let i = b + 1; i < data.c.length && broken < 0; i++) if (data.c[i] != null && data.c[i] < at(i)) broken = i;
-      return {a, at, broken};
+      return {a, at, broken, name: '趨勢線'};
     }
     return null;
+  }
+
+  // 急漲線：連續兩天以上跳空（最低價高於前一天最高價）就畫，從跳空前一天的低點連上去。
+  function gapLines(data) {
+    const low = data.l, runs = [];
+    let run = 0;
+    for (let i = 1; i < low.length; i++) {
+      run = low[i] != null && data.h[i - 1] != null && low[i] > data.h[i - 1] ? run + 1 : 0;
+      if (run === 2) runs.push({a: i - 2, end: i});
+      else if (run > 2) runs[runs.length - 1].end = i;
+    }
+    return runs.map(({a, end}) => {
+      let slope = Infinity, broken = -1;
+      for (let i = a + 1; i <= end; i++) slope = Math.min(slope, (low[i] - low[a]) / (i - a));
+      const at = i => low[a] + slope * (i - a);
+      for (let i = end + 1; i < data.c.length && broken < 0; i++) if (data.c[i] != null && data.c[i] < at(i)) broken = i;
+      return {a, at, broken, name: '急漲線'};
+    });
   }
 
   function draw(data, bars, main, sub, fullWidth) {
@@ -178,15 +196,25 @@
       label(plot + AXIS / 2 + .5, lastY + 3.8, priceText(data.c[last]), 'wbk-b wbk-white', 'middle'));
 
     // 波段頁的趨勢線：跌破後再往右畫幾天就停，免得線一路衝出圖外
-    const trend = data.plan && data.trend;
-    if (trend) {
+    (data.plan ? data.trends : []).forEach(trend => {
       const from = Math.max(trend.a, start);
       let to = trend.broken < 0 ? last : Math.min(last, trend.broken + 4);
       while (to > from && trend.at(to) > hi) to--;
       if (to > from) over.push('<line x1="' + f1(x(from)) + '" x2="' + f1(x(to)) + '" y1="' + f1(y(trend.at(from))) + '" y2="' + f1(y(trend.at(to))) + '" class="wbk-trend"/>');
-    }
+    });
 
     over.push(levelLabel);
+
+    // 模擬帳的買賣：買進紅色往上、加碼兩個、賣出綠色往下
+    const arrow = (cx, tip, dir, tone) => '<path d="M' + f1(cx) + ' ' + f1(tip) + 'l5.5 ' + 7 * dir + 'h-3.2v' + 7 * dir + 'h-4.6v' + -7 * dir + 'h-3.2z" class="wbk-f-' + tone + ' wbk-arrow"/>';
+    (data.plan ? data.trades : []).filter(trade => trade.i >= start).forEach(trade => {
+      const sell = trade.kind === 'sell', dir = sell ? -1 : 1, cx = x(trade.i);
+      const tip = sell ? Math.max(y(data.h[trade.i]) - 4, 16) : Math.min(y(data.l[trade.i]) + 4, TOP + PRICE_H - 4);
+      const shifts = trade.kind === 'add' ? [-6, 6] : [0];
+      shifts.forEach(shift => over.push(arrow(cx + shift, tip, dir, sell ? 'down' : 'up')));
+      const wide = trade.kind === 'add' ? 12 : 6;
+      boxes.push([cx - wide, Math.min(tip, tip + 14 * dir), cx + wide, Math.max(tip, tip + 14 * dir)]);
+    });
 
     // 訊號標籤：在圖內找最不會蓋到 K 棒的位置，再拉一條線回到那根 K 棒
     data.marks.filter(mark => mark.i >= start && (mark.at !== 'ma60' || main === '均線')).forEach(mark => {
@@ -584,14 +612,14 @@
 
     function show(payload) {
       data = options.plan ? {...payload, plan: true, lines: options.plan.lines,
-        marks: options.plan.marks.map(mark => ({i: payload.d.indexOf(mark.date), at: 'close', text: mark.text, tone: 'up'})).filter(mark => mark.i >= 0)} : payload;
+        marks: [], trades: options.plan.marks.map(mark => ({i: payload.d.indexOf(mark.date), kind: mark.kind})).filter(mark => mark.i >= 0)} : payload;
       if (data.plan) {
-        const trend = data.trend = trendLine(payload);
-        if (trend) {
-          const at = trend.broken < 0 ? payload.c.length - 1 : trend.broken;
-          data.marks = [...data.marks, {i: at, at: 'close', tone: trend.broken < 0 ? 'navy' : 'down',
-            text: trend.broken < 0 ? '還在趨勢線上' : payload.d[at].slice(5).replace('-', '/').replace(/^0/, '') + ' 跌破趨勢線'}];
-        }
+        data.trends = [...gapLines(payload).slice(-2), trendLine(payload)].filter(Boolean);
+        data.marks = data.trends.map(trend => {
+          const held = trend.broken < 0, i = held ? payload.c.length - 1 : trend.broken;
+          return {i, at: 'close', tone: held ? 'navy' : 'down',
+            text: held ? '還在' + trend.name + '上' : payload.d[i].slice(5).replace('-', '/').replace(/^0/, '') + ' 跌破' + trend.name};
+        });
       }
       verdict.innerHTML = esc(data.verdict) + (data.note ? '<small>' + esc(data.note) + '</small>' : '');
       rows.forEach(item => fillRow(item[1], ...ROWS[item[0]](data)));
