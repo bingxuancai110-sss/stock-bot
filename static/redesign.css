@@ -804,12 +804,6 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .watch-dashboar
 
 /* 盤前、新聞、個股等頁的 section.card 原本沒有內距，文字貼邊 */
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .loading-content > section.card { padding:16px !important; margin-bottom:12px !important; }
-/* ETF 專區分類籤：不擠壓，改成可橫向滑動的一排 */
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs { flex-wrap:nowrap !important; overflow-x:auto !important; scrollbar-width:none; gap:8px !important; padding-bottom:2px !important; -webkit-overflow-scrolling:touch; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs::-webkit-scrollbar { display:none; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .etf-tabs > a { flex:0 0 auto !important; white-space:nowrap !important; margin:0 !important; }
-
-
 /* ───────── 主動ETF：頁首＋子選單固定在上方（方案 A） ─────────
  * 手機上頁首本來就固定；子選單接在頁首正下方一起固定。
  * 雷達卡滑出畫面後，子選單下方多一條「51 檔 ▲20 ▼31」細條（active-etf-nav.js 產生）。 */
