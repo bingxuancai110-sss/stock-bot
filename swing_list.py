@@ -1,6 +1,7 @@
 """選股台「換股」分頁：照固定規則列出要賣、要買、續抱的股票並記成績，不下單。
 
-- 每 10 個交易日排一次：近 60 日漲幅、近 20 日波動、月營收相對近 12 月高點，取前 10 檔。
+- 每 10 個交易日排一次：近 60 日漲幅、近 20 日波動、月營收相對近 12 月高點，集中買前 3 名；
+  另外並行記 5 檔、10 檔兩種做法，頁面可切換。
 - 換股日還在前 30 名就續抱；掉出去才賣，空位由前面的名次補。
 - 換股日之間每天收盤檢查：買進後跌 15% 就賣；大盤收在 20 日均線下就全部賣掉。
 - 訊號當天收盤後出，隔天收盤價成交；隔天還跌停就當作賣不掉，再等一天。
@@ -19,7 +20,7 @@ import hot_rank
 
 WINDOW = 61                 # 60 個日報酬需要 61 天
 REBALANCE_DAYS = 10
-PICKS = 10
+SIZES = (3, 5, 10)          # 同時持有幾檔；第一個是頁面預設
 MIN_VALUE_M = 100           # 20 日均成交金額（百萬元）
 KEEP_PLACE = 30             # 換股日還在這個名次內就續抱
 STOP = 0.15                 # 買進後跌這麼多就賣
@@ -135,7 +136,7 @@ def _percentiles(values):
             for code, v in values.items()}
 
 
-def rank(history, revenues, limit=PICKS):
+def rank(history, revenues, limit=10):
     return rank_all(history, revenues)[:limit]
 
 
@@ -179,7 +180,7 @@ def above_ma20(closes):
     return len(closes) >= 20 and closes[-1] > sum(closes[-20:]) / 20
 
 
-# ── 模擬帳戶：起始資金 1，最多 10 檔、每檔約一成 ──
+# ── 模擬帳戶：起始資金 1，最多 book["size"] 檔、每檔平均分 ──
 
 def equity(book):
     return book["cash"] + sum(h["value"] for h in book["holdings"].values())
@@ -215,8 +216,8 @@ def step(book, day, snapshot):
         del holdings[code]
     for pick in book["buy"]:
         row = rows.get(pick["code"])
-        amount = min(equity(book) / PICKS, book["cash"])
-        if not row or row[0] >= LIMIT or amount <= 0.02 * equity(book) or len(holdings) >= PICKS:
+        amount = min(equity(book) / book["size"], book["cash"])
+        if not row or row[0] >= LIMIT or amount <= 0.02 * equity(book) or len(holdings) >= book["size"]:
             continue                        # 漲停買不到就放掉，不追
         book["cash"] -= amount
         holdings[pick["code"]] = dict(pick, day=day, close=row[1], value=amount * (1 - BUY_COST),
@@ -239,7 +240,8 @@ def step(book, day, snapshot):
 def rebalance(book, day, ranked):
     """換股日：強的續抱、掉出前 30 名的賣、空位補上。"""
     book["signal_day"] = day
-    top = ranked[:PICKS]
+    size = book["size"]
+    top = ranked[:size]
     if not book["market_ok"]:
         book["watch"], book["buy"] = top, []
         return
@@ -257,12 +259,12 @@ def rebalance(book, day, ranked):
         elif now["place"] > KEEP_PLACE:
             book["sell"][code] = f'排名掉到第 {now["place"]} 名'
     staying = set(book["holdings"]) - set(book["sell"])
-    book["buy"] = [p for p in ranked[:PICKS + 5] if p["code"] not in book["holdings"]][:PICKS - len(staying)]
+    book["buy"] = [p for p in ranked[:size + 5] if p["code"] not in book["holdings"]][:size - len(staying)]
 
 
-def new_book(day, history):
+def new_book(day, history, size=SIZES[0]):
     closes = [d["i"] for d in history[-20:]]
-    return {"cash": 1.0, "holdings": {}, "sell": {}, "buy": [], "watch": [], "log": [], "index": closes,
+    return {"size": size, "cash": 1.0, "holdings": {}, "sell": {}, "buy": [], "watch": [], "log": [], "index": closes,
             "curve": [[day, 1.0, closes[-1]]], "market_ok": above_ma20(closes), "signal_day": None}
 
 
@@ -312,31 +314,37 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
     if len(ready) < WINDOW or any(d not in have for d in ready):
         return state
 
-    book, history = state.get("book"), None
-    if book:
+    books = state.get("books") or {}
+    if books:
         for text in days:
             if text > state["applied"]:
-                step(book, text, store.load(day_key(text)))
+                snapshot = store.load(day_key(text))
+                for book in books.values():
+                    step(book, text, snapshot)
         state["applied"] = days[-1]
-    if not book or sum(d > book["signal_day"] for d in days) >= REBALANCE_DAYS:
+    signal_day = next((book["signal_day"] for book in books.values()), None)
+    if not books or sum(d > signal_day for d in days) >= REBALANCE_DAYS:
         months = revenue_months(days[-1])
         absent = [m for m in months if not store.load(rev_key(m))]
         for month in absent[:month_budget]:
             store.save(rev_key(month), fetch_revenue(month, http))
         if len(absent) <= month_budget:
             history = [store.load(day_key(d)) for d in days[-WINDOW:]]
-            book = book or new_book(days[-1], history)
-            rebalance(book, days[-1], rank_all(history, [store.load(rev_key(m)) for m in months]))
+            ranked = rank_all(history, [store.load(rev_key(m)) for m in months])
+            books = books or {str(size): new_book(days[-1], history, size) for size in SIZES}
+            for book in books.values():
+                rebalance(book, days[-1], ranked)
             state["applied"] = days[-1]
-    if book:
-        state["book"] = book
+    if books:
+        state["books"] = books
     return state
 
 
 # ── 畫面 ──
 
-# 五年回測：照同一套規則各年報酬，和大盤（不含息）比。
-BACKTEST = (("2022", 15, -22), ("2023", 34, 27), ("2024", 26, 28), ("2025", 21, 26), ("2026", 15, 36))
+# 五年回測：各年報酬、換不同天開始時最慘的回落（%）、賺錢的比例（%）。
+MARKET_YEARS = (("2022", -22), ("2023", 27), ("2024", 28), ("2025", 26), ("2026", 36))
+BACKTEST = {3: ((63, 40, 49, 13, 1), 52, 48), 5: ((36, 56, 37, 7, 2), 49, 46), 10: ((15, 34, 26, 21, 15), 35, 45)}
 
 CSS = """
 .sw{font-family:var(--rd-num,inherit);color:var(--ink,#1D2939)}
@@ -403,6 +411,19 @@ CSS = """
 .sw-top small{display:block;font-size:12px;font-weight:500;color:#667085}.sw-top b small{display:inline}.sw-top strong{text-align:right;font-size:18px;font-weight:800}
 .sw-top:after{content:"";position:absolute;left:36px;bottom:5px;height:3px;border-radius:2px;width:calc((100% - 36px)*var(--w));background:linear-gradient(90deg,#F3B6B1,#D93025);transform-origin:0 50%;animation:sw-wide .8s ease-out both}
 @keyframes sw-wide{from{transform:scaleX(0)}to{transform:none}}
+.sw-pick{position:absolute;opacity:0;pointer-events:none}.sw-panel{display:none}
+.sw-sizes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:10px 0 0;padding:4px;border-radius:14px;background:#E8EDF2}
+.sw-sizes label{display:grid;place-items:center;min-height:40px;border-radius:11px;font-size:14px;font-weight:700;color:#526071;cursor:pointer}
+:root[data-ui-theme=night] .sw-sizes{background:#223240}:root[data-ui-theme=night] .sw-sizes label{color:#A9B8C6}
+#sw-size-3:checked~.sw-panel[data-size="3"]{display:block}
+#swing-list #sw-size-3:checked~.sw-sizes label[for=sw-size-3]{background:#1F5C87!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
+#sw-size-3:focus-visible~.sw-sizes label[for=sw-size-3]{outline:2px solid #69B7DE;outline-offset:2px}
+#sw-size-5:checked~.sw-panel[data-size="5"]{display:block}
+#swing-list #sw-size-5:checked~.sw-sizes label[for=sw-size-5]{background:#1F5C87!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
+#sw-size-5:focus-visible~.sw-sizes label[for=sw-size-5]{outline:2px solid #69B7DE;outline-offset:2px}
+#sw-size-10:checked~.sw-panel[data-size="10"]{display:block}
+#swing-list #sw-size-10:checked~.sw-sizes label[for=sw-size-10]{background:#1F5C87!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
+#sw-size-10:focus-visible~.sw-sizes label[for=sw-size-10]{outline:2px solid #69B7DE;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.sw *,.sw *:after{animation:none!important}}
 """
 
@@ -505,55 +526,73 @@ def _holding(code, held):
             f'<span style="margin:0">{"已碰到停損" if room <= 0 else f"再跌 {room * 100:.0f}% 停損"}</span></div></div>')
 
 
-def _backtest():
-    top, bottom = 40, -25
+def _backtest(size):
+    mine_years, worst, win = BACKTEST[size]
+    top, bottom = 65, -25
+
     def bar(value, cls):
-        y = (top - max(value, 0)) / (top - bottom) * 100
-        zero = top / (top - bottom) * 100
-        return (f'<i class="{cls}" style="--t:{y:.1f}%;--h:{abs(value) / (top - bottom) * 100:.1f}%;'
-                f'--o:{"100%" if value >= 0 else "0%"}" title="{value:+d}%"></i>') if zero else ""
+        return (f'<i class="{cls}" style="--t:{(top - max(value, 0)) / (top - bottom) * 100:.1f}%;'
+                f'--h:{abs(value) / (top - bottom) * 100:.1f}%;--o:{"100%" if value >= 0 else "0%"}" title="{value:+d}%"></i>')
     years = "".join(f'<div><div class="sw-bars">{bar(mine, "me")}{bar(market, "")}</div><b>{mine:+d}%</b>'
-                    f'<small>{market:+d}%</small><small>{year}</small></div>' for year, mine, market in BACKTEST)
-    return (f'<div class="sw-card"><h4>過去五年照做會怎樣<small><i class="sw-key me"></i>規則<i class="sw-key"></i>大盤</small></h4>'
+                    f'<small>{market:+d}%</small><small>{year}</small></div>'
+                    for mine, (year, market) in zip(mine_years, MARKET_YEARS))
+    return (f'<div class="sw-card"><h4>過去五年買 {size} 檔<small><i class="sw-key me"></i>規則<i class="sw-key"></i>大盤</small></h4>'
             f'<div class="sw-years">{years}</div>'
-            '<p class="sw-note" style="margin:0 0 8px">空頭年守得住，但 2025、2026 都輸大盤。中間最多從高點跌掉 31%，買 100 次約賺 45 次。'
+            f'<p class="sw-note" style="margin:0 0 8px">2025、2026 都輸大盤。途中最慘從高點跌掉 {worst}%，買 100 次約賺 {win} 次。'
             '換一天開始，結果會差很多；規則也是看著這幾年挑的，之後通常會比較差。</p></div>')
 
 
 RULES = (
-    ("股票怎麼挑", "三項加起來排名：60 天漲最多、股價最活潑、月營收接近一年最高。取前 10 檔，成交金額要 1 億以上。"),
+    ("股票怎麼挑", "三項加起來排名：60 天漲最多、股價最活潑、月營收接近一年最高。從第 1 名往下買，每檔放一樣多錢。成交金額要 1 億以上，股價 10 到 1000 元。"),
     ("中間大跌怎麼辦", "每天收盤檢查。買進後跌 15% 就出「賣出」，不等換股日。遇到跌停賣不掉，會一直掛到賣掉為止，所以實際可能賠超過 15%。"),
     ("時間到還很強呢", "續抱。換股日還在前 30 名就不賣，掉出去才換。"),
+    ("為什麼不只買第 1 名", "五年測下來，只買 1 檔平均每年賠 1%，途中最慘跌掉 92%。買 3 檔就好很多。"),
     ("大盤轉弱呢", "大盤收在月線下，隔天全部賣掉，等下一個換股日大盤站回月線再買。"),
 )
 
 
+def _book_panel(book, days):
+    left = max(REBALANCE_DAYS - sum(d > book["signal_day"] for d in days), 0)
+    parts = [_hero(book, left), _actions(book)]
+    if book["holdings"]:
+        held = sorted(book["holdings"].items(), key=lambda item: -item[1]["growth"])
+        parts.append('<div class="sw-card"><h4>手上的股票<small>買進後漲跌</small></h4>'
+                     + "".join(_holding(code, h) for code, h in held) + '</div>')
+    if book["watch"]:
+        best = max(p["ret60"] for p in book["watch"])
+        parts.append(f'<div class="sw-card"><h4>目前前 {len(book["watch"])} 名<small>大盤轉強前先不買</small></h4>'
+                     + "".join(_top(p, best) for p in book["watch"]) + '</div>')
+    return "".join(parts)
+
+
+def _log_card(book):
+    if not book["log"]:
+        return ""
+    rows = "".join(
+        f'<div class="sw-log"><span>{_md(x["day"])}</span><b class="{"up" if x["action"] == "buy" else "down"}">'
+        f'{"買" if x["action"] == "buy" else "賣"}</b><div>{html.escape(x["name"])}<small>{html.escape(x["reason"])}</small></div>'
+        f'<b>{_pct(x["ret"]) if x["ret"] is not None else ""}</b></div>' for x in reversed(book["log"][-20:]))
+    return f'<div class="sw-card"><h4>買賣紀錄<small>最近 20 筆</small></h4>{rows}</div>'
+
+
 def render_page_body(state):
     state = state or {}
-    book = state.get("book")
+    books, days = state.get("books") or {}, state.get("days") or []
     parts = []
-    if not book:
+    if not books:
         have = min(state.get("collected") or 0, WINDOW)
         text = (f"已收集 {have}/{WINDOW} 天收盤" if have < WINDOW else "正在整理月營收")
         parts.append(f'<div class="sw-hero is-out"><small>第一次要一兩個小時</small><h3>資料準備中</h3><p>{text}</p></div>')
-    else:
-        left = max(REBALANCE_DAYS - sum(d > book["signal_day"] for d in state.get("days") or []), 0)
-        parts += [_hero(book, left), _actions(book)]
-        if book["holdings"]:
-            held = sorted(book["holdings"].items(), key=lambda item: -item[1]["growth"])
-            parts.append('<div class="sw-card"><h4>手上的股票<small>買進後漲跌</small></h4>'
-                         + "".join(_holding(code, h) for code, h in held) + '</div>')
-        if book["watch"]:
-            parts.append('<div class="sw-card"><h4>目前最強的 10 檔<small>大盤轉強前先不買</small></h4>'
-                         + "".join(_top(p, max(q["ret60"] for q in book["watch"])) for p in book["watch"]) + '</div>')
-    parts.append(_backtest())
+    # 用單選鈕切換，不需要 JavaScript。
+    parts += [f'<input class="sw-pick" type="radio" name="sw-size" id="sw-size-{size}"{" checked" if size == SIZES[0] else ""}>'
+              for size in SIZES]
+    parts.append('<div class="sw-sizes" role="group" aria-label="同時買幾檔">'
+                 + "".join(f'<label for="sw-size-{size}">買 {size} 檔</label>' for size in SIZES) + '</div>')
+    for size in SIZES:
+        book = books.get(str(size))
+        parts.append(f'<div class="sw-panel" data-size="{size}">{_book_panel(book, days) if book else ""}'
+                     f'{_backtest(size)}{_log_card(book) if book else ""}</div>')
     parts.append('<div class="sw-card"><h4>規則</h4>'
                  + "".join(f'<div class="sw-rule"><b>{q}</b>{a}</div>' for q, a in RULES) + '</div>')
-    if book and book["log"]:
-        rows = "".join(
-            f'<div class="sw-log"><span>{_md(x["day"])}</span><b class="{"up" if x["action"] == "buy" else "down"}">'
-            f'{"買" if x["action"] == "buy" else "賣"}</b><div>{html.escape(x["name"])}<small>{html.escape(x["reason"])}</small></div>'
-            f'<b>{_pct(x["ret"]) if x["ret"] is not None else ""}</b></div>' for x in reversed(book["log"][-20:]))
-        parts.append(f'<div class="sw-card"><h4>買賣紀錄<small>最近 20 筆</small></h4>{rows}</div>')
-    parts.append('<p class="sw-note">成績以訊號隔天收盤價計算，已扣手續費、稅和滑價。這是照規則跑的模擬紀錄，不會下單，也不是投資建議。</p>')
+    parts.append('<p class="sw-note">成績以訊號隔天收盤價計算，已扣手續費、稅和滑價，沒算零股手續費低消。這是照規則跑的模擬紀錄，不會下單，也不是投資建議。</p>')
     return f'<style>{CSS}</style><section class="sw" id="swing-list">{"".join(parts)}</section>'

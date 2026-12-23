@@ -66,7 +66,7 @@ def snap(index=200, **returns):
 
 def started():
     """第一天公布、第二天買滿 10 檔。"""
-    book = swing_list.new_book("20261201", history())
+    book = swing_list.new_book("20261201", history(), 10)
     swing_list.rebalance(book, "20261201", ranked())
     assert len(book["buy"]) == 10 and not book["holdings"]
     swing_list.step(book, "20261202", snap())
@@ -89,7 +89,7 @@ def test_stop_waits_while_the_stock_is_locked_limit_down():
     assert "停損" in book["sell"]["1001"]
     swing_list.step(book, "20261207", snap(_1001=-0.1))        # 還在跌停，賣不掉
     assert "1001" in book["holdings"] and "1001" in book["sell"]
-    assert "賣不掉" in swing_list.render_page_body({"days": [], "book": book})
+    assert "賣不掉" in swing_list.render_page_body({"days": [], "books": {"10": book}})
     swing_list.step(book, "20261208", snap(_1001=-0.02))
     assert "1001" not in book["holdings"] and not book["sell"]
     assert round(book["log"][-1]["ret"], 4) == round(0.9 ** 3 * 0.98 - 1, 4)
@@ -112,12 +112,12 @@ def test_market_break_sells_everything_and_no_buying_until_it_recovers():
     assert not book["holdings"]
     swing_list.rebalance(book, "20261204", ranked())
     assert not book["buy"] and len(book["watch"]) == 10
-    page = swing_list.render_page_body({"days": [], "book": book})
+    page = swing_list.render_page_body({"days": [], "books": {"10": book}})
     assert "現在空手" in page and "不用動" in page
 
 
 def test_limit_up_names_are_not_chased():
-    book = swing_list.new_book("20261201", history())
+    book = swing_list.new_book("20261201", history(), 10)
     swing_list.rebalance(book, "20261201", ranked())
     swing_list.step(book, "20261202", snap(_1001=0.1))
     assert "1001" not in book["holdings"] and len(book["holdings"]) == 9
@@ -132,14 +132,14 @@ def test_update_backfills_in_small_steps_then_publishes(monkeypatch):
     now = D.datetime(2026, 12, 22, 16, 0)
     for _ in range(40):
         state = swing_list.update(state, now, store, None)
-        if state.get("book"):
+        if state.get("books"):
             break
     assert state["collected"] == swing_list.WINDOW
-    assert state["book"]["signal_day"] == state["applied"] == "20261222"
+    assert state["books"]["3"]["signal_day"] == state["applied"] == "20261222"
     again = swing_list.update(state, now, store, None)
-    assert again["book"]["curve"] == state["book"]["curve"]     # 同一天重跑不會重複記
+    assert again["books"]["3"]["curve"] == state["books"]["3"]["curve"]     # 同一天重跑不會重複記
     state = swing_list.update(state, now + D.timedelta(days=1), store, None)
-    assert state["applied"] == "20261223" and len(state["book"]["curve"]) == 2
+    assert state["applied"] == "20261223" and all(len(b["curve"]) == 2 for b in state["books"].values())
 
 
 def test_one_failed_day_does_not_block_others(monkeypatch):
@@ -151,8 +151,19 @@ def test_one_failed_day_does_not_block_others(monkeypatch):
     monkeypatch.setattr(swing_list, "fetch_day", fetch)
     state = swing_list.update(None, D.datetime(2026, 12, 22, 16, 0), Store(), None)
     assert state["days"] and "20261222" not in state["days"]
-    assert not state.get("book")
+    assert not state.get("books")
 
 
 def test_page_before_data_is_ready():
     assert "資料準備中" in swing_list.render_page_body(None)
+
+
+def test_default_is_three_equal_positions():
+    book = swing_list.new_book("20261201", history())
+    swing_list.rebalance(book, "20261201", ranked())
+    assert [p["code"] for p in book["buy"]] == ["1001", "1002", "1003"]
+    swing_list.step(book, "20261202", snap())
+    values = [h["value"] for h in book["holdings"].values()]
+    assert len(values) == 3 and max(values) - min(values) < 0.01 and book["cash"] < 0.01
+    page = swing_list.render_page_body({"days": [], "books": {"3": book}})
+    assert 'id="sw-size-3" checked' in page and page.count(" checked>") == 1
