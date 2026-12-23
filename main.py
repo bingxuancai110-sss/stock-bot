@@ -5217,6 +5217,7 @@ def web_login_required(view):
             "/web/leaderboard/history": ("排行榜歷史", "leaderboard", ["正在讀取歷史排名…", "正在整理賽季資料…"], False),
             "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股資料…", "正在整理走勢資料…"], False),
             "/web/industry-map": ("產業地圖", "industry_map", ["正在讀取產業收盤資料…", "正在計算族群強弱…", "正在完成產業地圖…"], False),
+            "/web/swing-list": ("換股清單", "more", ["正在讀取名單…", "正在整理成績…"], False),
             "/web/hot-rank": ("熱門排行", "hot_rank", ["正在讀取全市場收盤資料…", "正在整理漲跌與成交排行…"], False),
             "/web/stocks": ("個股概況", "stocks", ["正在讀取你的持股與自選股…", "正在整理基本面與籌碼重點…"], False),
             # 點手機推播會直接整頁開啟通知台；先回外殼，內容讀好再放進來。
@@ -30526,13 +30527,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     '/web/portfolio':'portfolio','/web/positions':'positions','/web/workbench':'screener','/web/active-etf':'active_etf',
     '/web/leaderboard':'leaderboard','/web/trades':'trades','/web/compare':'compare',
     '/web/settings':'settings','/web/more':'more','/web/chips':'screener','/web/etf':'more','/web/watchlist':'watchlist',
-    '/web/industry-map':'industry_map','/web/hot-rank':'hot_rank','/web/stocks':'stocks','/web/stock-analysis':'stocks','/web/us-rotation':'more','/web/notifications':'notifications'
+    '/web/industry-map':'industry_map','/web/swing-list':'more','/web/hot-rank':'hot_rank','/web/stocks':'stocks','/web/stock-analysis':'stocks','/web/us-rotation':'more','/web/notifications':'notifications'
   }};
   var appTitles = {{
     '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股','/web/active-etf':'主動式 ETF',
     '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/compare':'個股比較',
     '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人','/web/etf':'ETF 專區','/web/watchlist':'名單儀表板',
-    '/web/industry-map':'產業地圖','/web/hot-rank':'熱門排行','/web/stocks':'個股概況','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
+    '/web/industry-map':'產業地圖','/web/swing-list':'換股清單','/web/hot-rank':'熱門排行','/web/stocks':'個股概況','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
   }};
   // 賣出後走勢：定義在殼層而不是片段裡。
   // 片段內的腳本標籤在這個環境不會執行（實測過三版都沒用）。
@@ -45422,6 +45423,7 @@ def web_more(uid):
         row("/web/compare", "M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20", "個股比較", "最多四檔走勢、估值一起比", nav, "blue"),
         row("/web/leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20", "排行榜", "和其他人比報酬與穩定度", nav, "amber"),
         row("/web/hot-rank", "M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.2-3.9 2.4-5 .2 1.8 1 2.9 2.1 3.3C11 9 11.3 5.6 12 3z", "熱門排行", "全市場漲幅、跌幅、成交金額、爆量", nav, "rose"),
+        row("/web/swing-list", "M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4", "換股清單", "兩週排一次 10 檔，自動記成績", nav, "blue"),
         row("/web/industry-map", "M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z", "產業地圖", "哪些族群在漲、資金往哪去", nav, "teal"),
     ])
     tools = group("工具", [
@@ -50947,6 +50949,10 @@ def _market_monitor_tick():
             _queue_deferred_snapshot(now)
         except Exception as exc:
             print(f"選股紀錄補存暫緩：{type(exc).__name__}", flush=True)
+        try:
+            _queue_swing_list(now)
+        except Exception as exc:
+            print(f"換股清單暫緩：{type(exc).__name__}", flush=True)
         try:
             _queue_active_etf_market_sync(now)
             _queue_etf_research_bootstrap(now)
@@ -60940,6 +60946,86 @@ def web_hot_rank(uid):
         print("⚠️ 熱門排行讀取失敗：%s" % type(exc).__name__, flush=True)
         board = None
     response = make_response(respond_page("熱門排行", hot_rank.render_page_body(board, tab, include_etf), "hot_rank"))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+class _SwingStore:
+    """換股清單的快照：每天一份收盤、每月一份營收，不過期。
+
+    直接查資料庫、不進共享快照的記憶體快取：一次要讀 61 天，留著會吃掉幾十 MB。
+    """
+    def _run(self, sql, params, fetch=False):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute(sql, params)
+            row = cur.fetchone() if fetch else None
+            conn.commit()
+            cur.close()
+            return row
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            release_db_connection(conn)
+
+    def load(self, key):
+        row = self._run("SELECT payload FROM shared_data_snapshots WHERE snapshot_key = %s", (key,), fetch=True)
+        if not row:
+            return None
+        return json.loads(row[0]) if isinstance(row[0], str) else row[0]
+
+    def save(self, key, payload):
+        self._run("""INSERT INTO shared_data_snapshots (snapshot_key, computed_at, payload, source_meta)
+                     VALUES (%s, NOW(), CAST(%s AS JSONB), CAST(%s AS JSONB))
+                     ON CONFLICT (snapshot_key) DO UPDATE SET
+                         computed_at = EXCLUDED.computed_at, payload = EXCLUDED.payload""",
+                  (key, json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                   '{"source":"swing_list"}'))
+
+    def delete(self, key):
+        self._run("DELETE FROM shared_data_snapshots WHERE snapshot_key = %s", (key,))
+
+
+_SWING_JOB = {"at": 0.0, "done": ""}
+
+
+def _queue_swing_list(now):
+    """收盤後更新換股清單；第一次上線每次補幾天，直到 61 天湊齊。"""
+    import swing_list
+    day = now.date()
+    if (now.hour, now.minute) < (15, 30):
+        day -= timedelta(days=1)
+    for _ in range(20):
+        if is_twse_trading_day(day):
+            break
+        day -= timedelta(days=1)
+    key = day.strftime("%Y%m%d")
+    if _SWING_JOB["done"] == key or time.time() - _SWING_JOB["at"] < 240:
+        return
+    if not _background_work_memory_safe(reserve_mb=60):
+        return
+    _SWING_JOB["at"] = time.time()
+
+    def job():
+        store = _SwingStore()
+        state = swing_list.update(store.load(swing_list.STATE_KEY), now.replace(tzinfo=None),
+                                  store, requests)
+        store.save(swing_list.STATE_KEY, state)
+        if state.get("periods") and state.get("applied") == key:
+            _SWING_JOB["done"] = key
+        return f"換股清單 {state.get('collected')} 天、{len(state.get('periods') or [])} 期"
+
+    run_in_background("換股清單", job)
+
+
+@app.get("/web/swing-list")
+@web_login_required
+def web_swing_list(uid):
+    import swing_list
+    state = _SwingStore().load(swing_list.STATE_KEY)
+    response = make_response(respond_page("換股清單", swing_list.render_page_body(state), "more"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
