@@ -435,9 +435,9 @@ CSS = """
 .sw-act strong{text-align:right;font-size:15.5px;font-weight:700;color:#1D2939}.sw-act strong small{display:block;font-size:12px;font-weight:500;color:#667085}
 .sw-calm{padding:12px;margin:0 0 8px;border-radius:14px;background:#F1F4F7;color:#344054;font-size:14px;font-weight:700}
 .sw-hold{padding:13px 0 12px}
-.sw-cut{height:12px;margin:18px -16px 10px;background:#DCE4EC;border-block:1px solid #CBD6E0}
-:root[data-ui-theme=night] .sw-cut{background:#0E1922;border-color:#31434F}
-.sw-ar{width:1em;height:1.1em;fill:currentColor;stroke:#111;stroke-width:2.4;stroke-linejoin:round;vertical-align:-.12em}.sw-ar+.sw-ar{margin-left:1px}.sw-act em i{display:block;margin-bottom:-4px;font-style:normal;font-size:17px;line-height:1}
+.sw-cut{height:5px;margin:20px -16px 14px;background:#111}
+:root:is([data-ui-theme=night],[data-ui-theme=neon]) .sw-cut{background:#DCE4EC}
+.sw-ar{width:1em;height:1.1em;fill:currentColor;vertical-align:-.12em}.sw-ar+.sw-ar{margin-left:1px}.sw-act em i{display:block;margin-bottom:-4px;font-style:normal;font-size:17px;line-height:1}
 .sw-lv small i{margin-right:4px;font-style:normal;font-size:14px}.sw-log .sw-ar{margin-right:3px}
 #swing-list .sw-lv i.up{color:#D93025!important;-webkit-text-fill-color:#D93025!important}#swing-list .sw-lv i.down{color:#0B8F55!important;-webkit-text-fill-color:#0B8F55!important}
 .sw-line{display:grid;grid-template-columns:minmax(0,1fr) 76px 74px;gap:10px;align-items:center}
