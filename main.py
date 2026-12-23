@@ -3652,7 +3652,7 @@ def _web_push_line_too(user_id):
     return value
 
 
-def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subscriptions=None):
+def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subscriptions=None, urgency="normal"):
     """送到這位使用者所有已開啟推播的裝置；失效的訂閱（404／410）直接刪除。"""
     subs = subscriptions if subscriptions is not None else _web_push_subscriptions(user_id)
     if not subs:
@@ -3665,7 +3665,8 @@ def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subs
             gone.append(sub.get("endpoint"))
             continue
         try:
-            status = _web_push.send(sub, payload, key, _web_push_subject(), session=_WEB_PUSH_SESSION)
+            status = _web_push.send(sub, payload, key, _web_push_subject(), session=_WEB_PUSH_SESSION,
+                                    urgency=urgency)
         except Exception as exc:
             print(f"⚠️ App 推播送出失敗：{type(exc).__name__}", flush=True)
             continue
@@ -3716,7 +3717,7 @@ def _mirror_line_push_to_web(user_id, message):
     if isinstance(override, dict) and override.get("title"):
         threading.Thread(target=send_web_push, args=(user_id, override["title"], override.get("body", "")),
                          kwargs={"subscriptions": subs, "url": override.get("url") or "/web/notifications",
-                                 "tag": override.get("tag")}, daemon=True).start()
+                                 "tag": override.get("tag"), "urgency": override.get("urgency") or "normal"}, daemon=True).start()
         return True
     text = _line_message_text(message).strip()
     if not text:
@@ -4660,6 +4661,7 @@ def _push_key_level_alerts(users, base_url):
         for title, body, codes in stock_alerts.build(hits, {code: _stock_name_for_digest(code) for code in hits}):
             message = TextSendMessage(text=f"{title}\n{body}" + (f"\n\n看持股：{base_url}/web/positions" if base_url else ""))
             message._app_push = {"title": title, "body": body, "tag": f"level-{codes[0]}-{hits[codes[0]]['side']}",
+                                 "urgency": "high",  # 價位過了就沒用；normal 在手機鎖定、省電時可能被延後
                                  "url": f"/web/stock-analysis?code={codes[0]}" if len(codes) == 1 else "/web/positions"}
             try:
                 _push_line_with_retry(uid, message)
