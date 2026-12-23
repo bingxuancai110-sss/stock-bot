@@ -43764,7 +43764,8 @@ _STOCK_MARK_CACHE = {}
 
 def _cached_stock_marks(codes):
     """記憶體裡還新鮮的判讀 {代號: {欄: [字, 色]}}；不連網。"""
-    oldest = time.time() - (300 if _is_taiwan_intraday_window() else 1800)
+    now = taiwan_now()      # Yahoo 約慢 20 分鐘，收盤後半小時內也要勤換，才拿得到最後一筆
+    oldest = time.time() - (300 if now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) <= (14, 30) else 1800)
     with _WB_KLINE_LOCK:
         hits = {code: _STOCK_MARK_CACHE.get(code) for code in codes}
     return {code: hit[1] for code, hit in hits.items() if hit and hit[0] > oldest}
@@ -43798,11 +43799,18 @@ def web_stock_marks(uid):
                 code, lambda: [bar[:2] for bar in bars], revenue.get(code) or [])[0]
             chips = attempt("法人判讀", lambda: wb_flow.build_chips(inst.get(code) or [], bars), None)
             out[code] = stock_page.price_marks(value, chips)
+            if len(bars) > 1:
+                (day, close), before = bars[-1][:2], bars[-2][1]
+                out[code]["q"] = {"day": day.isoformat(), **stock_page.quote_cell(code, close, (close / before - 1) * 100)}
             if bars:
                 with _WB_KLINE_LOCK:
                     if len(_STOCK_MARK_CACHE) >= 200:
                         _STOCK_MARK_CACHE.pop(next(iter(_STOCK_MARK_CACHE)))
                     _STOCK_MARK_CACHE[code] = (now, out[code])
+    # 官方收盤公布後以官方為準，只有比它新的一天才蓋掉清單上的價格
+    official = _latest_close_day()[0]
+    official = official.isoformat() if official else ""
+    out = {code: {key: mark for key, mark in marks.items() if key != "q" or mark["day"] > official} for code, marks in out.items()}
     return jsonify(ok=True, marks=out), 200, {"Cache-Control": "no-store"}
 
 
@@ -60815,13 +60823,18 @@ def _inst_rows(days=25, codes=None, with_dealer=False):
         release_db_connection(conn)
 
 
-def _latest_close_rows():
+def _latest_close_day():
+    """最近一份官方收盤：(日期, {代號: 列})；讀不到時是 (None, {})。"""
     import hot_rank
     try:
         days = hot_rank.collect_days(taiwan_now().replace(tzinfo=None), requests, _HotRankDayStore(), need=1)
-        return days[0][1] if days else {}
+        return days[0] if days else (None, {})
     except Exception:
-        return {}
+        return None, {}
+
+
+def _latest_close_rows():
+    return _latest_close_day()[1]
 
 
 _HOME_CHIPS_CACHE = {"at": 0.0, "html": None}
@@ -60949,7 +60962,11 @@ def web_stocks(uid):
     finally:
         release_db_connection(conn)
     codes = holding + watch
-    close_rows = _latest_close_rows()
+    now = taiwan_now()
+    close_day, close_rows = _latest_close_day()
+    # 今天已經開盤、官方收盤還沒公布：先標明這是哪一天的收盤，等補上今天的價格
+    dated = f"{close_day.month}/{close_day.day}" if (
+        close_day and close_day < now.date() and now.hour >= 9 and is_twse_trading_day(now.date())) else ""
     revenue, fin = {}, _financial_store()
     if codes:
         try:
@@ -60967,7 +60984,7 @@ def web_stocks(uid):
         marks = stock_page.trend_marks(revenue.get(code), quarters)
         name = quote_row.get("name") or stock_display_name(code)
         return stock_page.list_row(code, short_company_name(name) if name else code, close,
-                                   change / (close - change) * 100 if close and close != change else None, *marks)
+                                   change / (close - change) * 100 if close and close != change else None, *marks, dated=dated)
 
     groups = [("我的持股", "hold", [row(c) for c in holding], "還沒有持股；可以在上面搜尋任一檔。"),
               ("自選股", "watch", [row(c) for c in watch], "還沒有自選股。")]
