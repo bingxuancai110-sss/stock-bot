@@ -11,6 +11,7 @@ def _line_external_browser_url(url):
 import os
 import re
 import etf_zone
+import daily_gaps
 import price_levels
 import price_limits
 import calendar
@@ -11662,10 +11663,15 @@ def get_realtime_stock(code, rng="3mo", market_suffix=None, force_refresh=False,
             today_date = taiwan_today()
             bars = []
             today_raw_index = None
+            filled = daily_gaps.fill(code, symbol, timestamps, raw_closes, today_date, requests.get)
             for i, (ts, c) in enumerate(zip(timestamps, raw_closes)):
                 bar_date = datetime.fromtimestamp(ts, tw_tz).date()
                 if bar_date == today_date:
                     today_raw_index = i
+                if c is None and bar_date in filled:
+                    c, h, l, v, o = filled[bar_date]
+                    bars.append((bar_date, c, h, l, v, c, o))
+                    continue
                 if c is None:
                     continue
                 h = raw_highs[i] if i < len(raw_highs) and raw_highs[i] is not None else c
@@ -36369,8 +36375,12 @@ def _fetch_recent_closes(codes, span="3mo", volume=False):
                     _note_yahoo_refusal(response)
                     chart = response.json()["chart"]["result"][0]
                     quote = chart["indicators"]["quote"][0]
-                    rows = [(datetime.fromtimestamp(ts, TW_TZ).date(), float(close), float(vol or 0)) for ts, close, vol in
-                            zip(chart["timestamp"], quote["close"], quote["volume"]) if close]
+                    filled = daily_gaps.fill(code, code + suffix, chart["timestamp"], quote["close"], taiwan_today(), session.get)
+                    rows = [(datetime.fromtimestamp(ts, TW_TZ).date(), close, vol) for ts, close, vol in
+                            zip(chart["timestamp"], quote["close"], quote["volume"])]
+                    rows = [(day, filled[day][0], filled[day][3]) if close is None and day in filled else (day, close, vol)
+                            for day, close, vol in rows]
+                    rows = [(day, float(close), float(vol or 0)) for day, close, vol in rows if close]
                     return rows if volume else [row[:2] for row in rows]
                 except (requests.RequestException, ValueError, KeyError, IndexError, TypeError):
                     continue
