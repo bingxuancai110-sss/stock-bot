@@ -65,15 +65,19 @@ def _against(value, peer):
     return "cheap" if ratio <= CHEAP else "dear" if ratio >= DEAR else "fair"
 
 
-def _valuation(code, closes, valuation, valued_on, industries, rolling, cum_yoy):
-    raw = (valuation or {}).get(code) or {}
+def to_latest(raw, closes, valued_on):
+    """官方估值是用它那天的收盤價算的，換成最新收盤價，才會和畫面上的股價一致；回 (本益比, 淨值比, 殖利率)。"""
     pe, pb, dy = raw.get("pe"), raw.get("pb"), raw.get("yield")
-    price = closes[-1][1] if closes else None
-    # 官方估值是用它那天的收盤價算的，換成最新收盤價，才會和上面的股價一致
     base = [close for day, close in closes if valued_on and day <= valued_on]
-    if price and base:
-        move = price / base[-1]
+    if base and closes[-1][1]:
+        move = closes[-1][1] / base[-1]
         pe, pb, dy = pe and pe * move, pb and pb * move, dy and dy / move
+    return pe, pb, dy
+
+
+def _valuation(code, closes, valuation, valued_on, industries, rolling, cum_yoy):
+    pe, pb, dy = to_latest((valuation or {}).get(code) or {}, closes, valued_on)
+    price = closes[-1][1] if closes else None
     if price and not pe and rolling and rolling[-1][1] > 0:
         pe = price / rolling[-1][1]  # 官方沒給本益比，但季報是賺錢的
     mine = str((industries or {}).get(code) or "").strip().zfill(2)
