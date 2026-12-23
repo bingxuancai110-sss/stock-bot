@@ -1,17 +1,15 @@
-"""Close-only TAIEX MA20 reminders. No positions or trading writes."""
+"""Close-only TAIEX position-size reminders. No positions or trading writes."""
 from datetime import date, timedelta, timezone
 import math
 import json
 from taiex_line_cards import alert_card
-from taiex_cycle import initial_state, advance
+from taiex_cycle import HIGH_DAYS, RULE_LINES, change_event, price_lines, walk
 import time
 import uuid
 from html import escape
 
-SNAPSHOT_KEY = "taiex_ma20_reduction_v1"
-MA_DAYS = 20
-WARNING_DAYS = 2
-REDUCTION_DAYS = 3
+SNAPSHOT_KEY = "taiex_rule_ab_v1"
+RULE = "ab1"
 
 
 def render_admin(users, settings, csrf_html, message=""):
@@ -26,8 +24,8 @@ def render_admin(users, settings, csrf_html, message=""):
     return f'''<style>.reduction-admin{{max-width:720px;margin:auto}}.reduction-admin section{{padding:18px 0;border-bottom:1px solid #ddd}}
     .reduction-admin select,.reduction-admin button{{min-height:44px;max-width:100%;margin:6px 0}}
     .reduction-admin select{{display:block;width:100%}}.reduction-admin li{{padding:6px 0}}
-    </style><div class="reduction-admin"><h1>月線減碼提醒管理</h1>{flash}
-    <p>從月線上方跌破後，連續2日先預警、第3日確認，下一交易日收盤降至50%；舊走勢不補發。回補：本輪最低收盤反彈3%補至75%、4.5%補至100%。</p>
+    </style><div class="reduction-admin"><h1>大盤加減碼提醒管理</h1>{flash}
+    <p>{"".join(line + "<br>" for line in RULE_LINES)}兩半合計的策略股票配置為0%、50%或100%，有變動才通知。</p>
     <section><h2>使用者權限</h2><form method="post" action="/web/admin/taiex-reduction">
     {csrf_html}<input type="hidden" name="action" value="settings">
     <label>使用者<select name="target" required>{options}</select></label>
@@ -43,7 +41,7 @@ def render_admin(users, settings, csrf_html, message=""):
 
 
 def evaluate(history, as_of, is_trading_day):
-    """MA includes that session's close; equality breaks a below-MA streak."""
+    """規則只看收盤；缺日或缺當日收盤就不產生訊號。"""
     prices = {}
     for day, raw in history:
         day = day if isinstance(day, date) else date.fromisoformat(str(day))
@@ -54,9 +52,9 @@ def evaluate(history, as_of, is_trading_day):
             raise ValueError("重複日期或無效指數收盤")
         prices[day] = value
     days = sorted(prices)
-    if len(days) < MA_DAYS + REDUCTION_DAYS - 1 or not days or days[-1] != as_of:
-        raise ValueError("不足22個交易日或缺少當日正式收盤")
-    # Do not count two non-adjacent observations as consecutive trading days.
+    if len(days) < HIGH_DAYS + 1 or days[-1] != as_of:
+        raise ValueError(f"不足{HIGH_DAYS + 1}個交易日或缺少當日正式收盤")
+    # Do not treat two non-adjacent observations as consecutive trading days.
     cursor = days[0]
     expected = []
     while cursor <= as_of:
@@ -65,40 +63,8 @@ def evaluate(history, as_of, is_trading_day):
         cursor += timedelta(days=1)
     if expected != days:
         raise ValueError("指數歷史有交易日缺漏或非交易日資料")
-    observations = []
-    values = [prices[day] for day in days]
-    for i in range(MA_DAYS - 1, len(days)):
-        ma = math.fsum(values[i - MA_DAYS + 1:i + 1]) / MA_DAYS
-        observations.append({"date": days[i].isoformat(), "close": values[i],
-                             "ma20": ma, "below": values[i] < ma})
-    streak = 0
-    for row in reversed(observations):
-        if not row["below"]:
-            break
-        streak += 1
-    return {"date": as_of.isoformat(), "streak": streak,
-            "level": min(streak, REDUCTION_DAYS), "rows": observations[-3:],
-            "observations": observations}
-
-
-def format_alert(result, next_day):
-    streak = result["streak"]
-    if streak == WARNING_DAYS:
-        title = "🟠 月線減碼預警｜連續第2個交易日"
-        action = ("尚未觸發減碼。若下一交易日仍收在20日均線下，\n"
-                  "將確認第3日訊號，再於其下一交易日將股票配置降至50%。")
-    elif streak == REDUCTION_DAYS:
-        title = "🔴 月線減碼訊號｜連續第3個交易日"
-        action = (f"依策略：下一交易日 {next_day.isoformat()} 收盤，\n"
-                  "將股票配置降至總資產的50%。\n不是每天再賣掉剩餘持股的一半。")
-    else:
-        raise ValueError("只在第2／3日建立通知")
-    lines = [title, f"訊號日：{result['date']}", ""]
-    for row in result["rows"][-streak:]:
-        lines.append(f"{row['date']} 收盤 {row['close']:,.2f}｜MA20 {row['ma20']:,.2f}")
-    return "\n".join(lines) + "\n\n" + action + (
-        "\n\n資料：Yahoo Finance ^TWII 日收盤；當日以TWSE正式收盤覆核。"
-        "\n只發策略提醒，不會自動交易或改動持股。\n關閉：輸入「減碼提醒關閉」。")
+    previous, row = walk([(day, prices[day]) for day in days])[-2:]
+    return {"date": as_of.isoformat(), "previous": previous, "row": row}
 
 
 def push_text(token, user_id, text, retry_key, post, sleep=time.sleep):
@@ -169,41 +135,41 @@ class ReductionAlerts:
         raise ValueError("無法確認下一交易日")
 
     def _user_events(self, conn, user_id, result):
-        observations = result["observations"]
         with conn.cursor() as cur:
             cur.execute("""SELECT s.payload,u.updated_at FROM taiex_reduction_subscriptions u
                 LEFT JOIN taiex_reduction_user_state s ON s.user_id=u.user_id
                 WHERE u.user_id=%s AND u.enabled=TRUE AND u.approved=TRUE""", (user_id,))
-            row = cur.fetchone()
-        if not row:
+            found = cur.fetchone()
+        if not found:
             conn.commit()
             return []
-        state, activated_at = row
-        if isinstance(state, str):
-            state = json.loads(state)
-        if not state:
-            # Start from the last completed close available when this user enabled alerts.
-            local = activated_at.astimezone(self.now().tzinfo or timezone.utc)
-            cutoff = local.date() if (local.hour, local.minute) >= (13, 30) else local.date() - timedelta(days=1)
-            baseline = [item for item in observations if item["date"] <= cutoff.isoformat()]
-            state = initial_state(baseline[-1] if baseline else observations[-1])
-        elif state["as_of"] < observations[0]["date"]:
-            expected = self._next_day(date.fromisoformat(state["as_of"]))
-            if expected.isoformat() < observations[0]["date"]:
-                # Never reconstruct a cycle across a historical data gap.
-                state = initial_state(observations[-1])
-                state["reset_reason"] = "歷史資料不足，重新觀察，未補發舊訊號"
-        for observation in observations:
-            if observation["date"] > state["as_of"]:
-                state = advance(state, observation,
-                    self._next_day(date.fromisoformat(observation["date"])).isoformat())
+        saved, activated_at = found
+        if isinstance(saved, str):
+            saved = json.loads(saved)
+        today = date.fromisoformat(result["date"])
+        row = result["row"]
+        if saved and saved.get("rule") == RULE and saved["as_of"] == result["date"]:
+            events = saved.get("events", [])  # Same-day retry keeps the same events.
+        else:
+            previous = result["previous"]
+            if saved and saved.get("rule") == RULE and (today - date.fromisoformat(saved["as_of"])).days <= 14:
+                previous = saved["row"]  # A missed run still reports the net change.
+            event = change_event(previous, row, self._next_day(today).isoformat())
+            if not saved:
+                # Enabling after today's close never replays today's signal.
+                local = activated_at.astimezone(self.now().tzinfo or timezone.utc)
+                if (local.date(), local.hour, local.minute) >= (today, 13, 30):
+                    event = None
+            events = [{**event, "source": result.get("source")}] if event else []
+        state = {"rule": RULE, "as_of": result["date"], "row": row, "events": events,
+                 "source": result.get("source")}
         with conn.cursor() as cur:
             cur.execute("""INSERT INTO taiex_reduction_user_state(user_id,payload,updated_at)
                 VALUES (%s,%s::jsonb,NOW()) ON CONFLICT(user_id) DO UPDATE
                 SET payload=EXCLUDED.payload,updated_at=NOW()""",
                         (user_id, json.dumps(state, ensure_ascii=False, separators=(",", ":"))))
         conn.commit()  # State and current-day events survive a restart before LINE accepts.
-        return state.get("events", []) if state["as_of"] == result["date"] else []
+        return events
 
     def command(self, user_id, command):
         conn = self.connect()
@@ -218,15 +184,16 @@ class ReductionAlerts:
                 row = cur.fetchone()
             conn.commit()
             if not row or not row[1]:
-                return "月線減碼提醒尚未獲管理員核准。請由管理員在「月線減碼提醒管理」開啟你的權限。"
+                return "大盤加減碼提醒尚未獲管理員核准。請由管理員在「大盤加減碼提醒管理」開啟你的權限。"
             state = "已開啟" if row and row[0] else "未開啟"
             saved = self.load(SNAPSHOT_KEY, max_age_seconds=7 * 86400)
             result = (saved or {}).get("payload") or {}
-            latest = (f"最近檢查：{result['date']}，連續{result['streak']}個交易日低於月線。"
-                      if result.get("date") else "尚無完整的收盤檢查結果。")
-            return (f"月線減碼提醒：{state}\n\n第2日：預警。\n第3日：確認訊號，下一交易日收盤降至50%。"
-                    "\n啟用時已在月線下方的舊走勢不補發；站回月線後才重新計數。\n回補：本輪低點反彈3%補至75%、4.5%補至100%。\n\n" + latest +
-                    "\n\n開啟：減碼提醒開啟\n關閉：減碼提醒關閉\n僅通知本人，不會自動交易。")
+            latest = "尚無完整的收盤檢查結果。"
+            if result.get("row"):
+                latest = "\n".join([f"最近檢查：{result['date']}，策略股票配置 {result['row']['target_pct']}%。"]
+                                   + price_lines(result["row"]))
+            return ("\n".join([f"大盤加減碼提醒：{state}", ""] + RULE_LINES + ["", latest, "",
+                    "開啟：減碼提醒開啟", "關閉：減碼提醒關閉", "僅通知本人，不會自動交易。"]))
         except Exception:
             conn.rollback()
             raise
@@ -297,9 +264,9 @@ class ReductionAlerts:
         now = self.now()
         today = now.date()
         if (now.hour, now.minute) < (13, 40) or not self.calendar(today):
-            return "月線提醒略過：非交易日或未到13:40。"
+            return "加減碼提醒略過：非交易日或未到13:40。"
         if not self.enabled():
-            return "月線提醒略過：LINE每日推播已關閉。"
+            return "加減碼提醒略過：LINE每日推播已關閉。"
         conn = self.connect()
         locked = False
         owner = str(uuid.uuid4())
@@ -317,15 +284,15 @@ class ReductionAlerts:
                 locked = cur.fetchone() is not None
                 if not locked:
                     conn.commit()
-                    return "月線提醒已有其他實例執行。"
+                    return "加減碼提醒已有其他實例執行。"
                 cur.execute("SELECT user_id FROM taiex_reduction_subscriptions WHERE enabled=TRUE AND approved=TRUE ORDER BY user_id")
                 users = [row[0] for row in cur.fetchall()]
             conn.commit()
             if not users:
-                return "月線提醒：尚無訂閱者；請在LINE輸入「減碼提醒開啟」。"
+                return "加減碼提醒：尚無訂閱者；請在LINE輸入「減碼提醒開啟」。"
             saved = self.load(SNAPSHOT_KEY, max_age_seconds=86400)
             result = (saved or {}).get("payload") or {}
-            if result.get("date") != today.isoformat() or not result.get("observations") or (self.official_history and result.get("source") != "TWSE 加權指數官方月收盤"):
+            if result.get("date") != today.isoformat() or not result.get("row") or (self.official_history and result.get("source") != "TWSE 加權指數官方月收盤"):
                 if self.official_history:
                     history = self.official_history()
                     sessions = {d for d, _ in history}
@@ -341,8 +308,6 @@ class ReductionAlerts:
                     history.append((today, float(str(official["close"]).replace(",", ""))))
                     result = evaluate(history, today, self.calendar)
                     result["source"] = "Yahoo Finance ^TWII + " + str(official.get("source") or "TWSE")
-                for observation in result["observations"]:
-                    observation["source"] = result["source"]
                 if not self.save(SNAPSHOT_KEY, result, data_date=today,
                                  source_meta={"source": result["source"]}):
                     raise RuntimeError("提醒快照未保存，不發送無法追溯的訊號")
@@ -391,8 +356,8 @@ class ReductionAlerts:
                     except Exception as exc:
                         conn.rollback()
                         failed += 1
-                        print("月線提醒推播未確認：" + type(exc).__name__, flush=True)
-            return (f"月線／回補提醒：{today}；資料日{result['date']}；檢查{len(users)}人、"
+                        print("加減碼提醒推播未確認：" + type(exc).__name__, flush=True)
+            return (f"大盤加減碼提醒：{today}；資料日{result['date']}；檢查{len(users)}人、"
                     f"新增訊號{signal_count}則；LINE接受{sent}則、未確認{failed}則。")
         except Exception:
             conn.rollback()

@@ -23,22 +23,19 @@ def controller(actor="admin", source="user", data=None, rows=None):
     return result, service, users, queue
 
 
-def test_warning_confirm_and_test_are_flex_cards_without_fake_test_quotes():
-    result = {"date": "2026-11-09", "streak": 2, "rows": [
-        {"date": "2026-11-06", "close": 100, "ma20": 101},
-        {"date": "2026-11-09", "close": 99, "ma20": 101}]}
-    warning = alert_card(result, date(2026, 11, 10))
-    assert warning["type"] == "flex"
-    assert "第 2 日" in warning["altText"]
-    assert "尚未減碼" in json.dumps(warning, ensure_ascii=False)
-    result["streak"] = 3
-    confirm = alert_card(result, date(2026, 11, 10))
-    assert "2026-11-10" in json.dumps(confirm, ensure_ascii=False)
-    assert "50%" in json.dumps(confirm, ensure_ascii=False)
+def test_change_and_test_cards_are_flex_without_fake_test_quotes():
+    event = {"date": "2026-11-09", "kind": "reduce", "from_pct": 100, "target_pct": 50, "close": 91,
+             "reasons": ["A 半賣出"], "a_in": False, "b_in": True, "a_price": 95.5, "b_price": 90}
+    down = alert_card(event, date(2026, 11, 10))
+    raw = json.dumps(down, ensure_ascii=False)
+    assert down["type"] == "flex" and "降至 50%" in down["altText"]
+    assert "2026-11-10 收盤" in raw and "A 半賣出" in raw and "並非你的實際成交" in raw
+    up = alert_card({**event, "kind": "refill", "from_pct": 50, "target_pct": 100}, date(2026, 11, 10))
+    assert "補至 100%" in up["altText"]
     test = alert_card(test_date="2026-11-09")
     body = json.dumps(test, ensure_ascii=False)
-    assert "並非真實減碼訊號" in body and "收盤 100" not in body
-    assert test["contents"]["header"]["backgroundColor"] != confirm["contents"]["header"]["backgroundColor"]
+    assert "並非真實加減碼訊號" in body and "當日收盤" not in body
+    assert test["contents"]["header"]["backgroundColor"] != down["contents"]["header"]["backgroundColor"]
 
 
 def test_directory_is_paginated_and_targets_stable_user_ids():
