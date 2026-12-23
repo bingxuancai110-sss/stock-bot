@@ -55638,6 +55638,11 @@ def _normalize_strategy_lab_payload(payload):
     data = payload.get("strategy_data")
     if not isinstance(data, dict):
         return payload
+    # 產業存的是證交所代碼（"24"），畫面要顯示名稱（半導體業）。
+    for recs in data.values():
+        for rec in recs if isinstance(recs, list) else ():
+            if isinstance(rec, dict) and str(rec.get("industry") or "").strip().isdigit():
+                rec["industry"] = industry_name(rec["industry"])
     for key in ("混合", "四因子複合"):
         recs = data.get(key)
         if not isinstance(recs, list):
