@@ -110,3 +110,20 @@ def test_cash_period_still_lists_ranking_but_does_not_count_it():
         "watch": [{"code": "1111", "name": "甲", "close": 50.0, "ret60": 0.3, "rev": 1.0}]}]}
     page = swing_list.render_page_body(state)
     assert "不算成績" in page and "甲" in page
+
+
+def test_plan_marks_keep_buy_and_sell_with_reasons():
+    ranked = [{"code": str(n), "name": "股%d" % n, "close": 50.0, "place": n, "ret60": 0.1,
+               "rev": 1.0, "p": [0.9, 0.8, 1.0]} for n in range(1, 16)]
+    previous = {"picks": [{"code": "1", "name": "股1"}, {"code": "12", "name": "股12"}, {"code": "99", "name": "舊"}]}
+    picks, watch, sells = swing_list.plan(previous, ranked, True, {"99": [0.0, 1200.0, 500.0, "舊"]})
+    assert [p["action"] for p in picks[:2]] == ["keep", "buy"] and watch == []
+    assert {s["code"]: s["reason"][:4] for s in sells} == {"12": "排名掉到", "99": "股價超出"}
+    state = {"days": ["20261222"], "periods": [{"signal_day": "20261222", "market_ok": True,
+                                               "picks": picks, "watch": watch, "sells": sells}]}
+    page = swing_list.render_page_body(state)
+    assert page.index(">賣出<") < page.index(">買進<") < page.index(">續抱<")
+
+    picks, watch, sells = swing_list.plan(previous, ranked, False)
+    assert picks == [] and len(watch) == 10 and len(sells) == 3
+    assert all("大盤" in s["reason"] for s in sells)

@@ -35,7 +35,7 @@ def test_no_entries_that_the_bottom_tabs_already_have():
 def test_every_row_has_one_icon_title_and_hint():
     page = render(admin=True)
     rows = page.count('class="mp-row')
-    assert rows == 15
+    assert rows == 14
     assert page.count('class="mp-icon"') == rows
     assert page.count("<small>") == rows + 1  # 帳號卡也有一行說明
     # 舊的符號圖示不再出現

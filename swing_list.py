@@ -132,6 +132,10 @@ def _percentiles(values):
 
 
 def rank(history, revenues, limit=PICKS):
+    return rank_all(history, revenues)[:limit]
+
+
+def rank_all(history, revenues):
     """history：最近 61 個交易日（舊到新）的快照；revenues：12 個月（新到舊）。"""
     if len(history) < WINDOW or len(revenues) < 12:
         return []
@@ -162,8 +166,36 @@ def rank(history, revenues, limit=PICKS):
     ranks = [_percentiles(f) for f in (momentum, swing, record)]
     scores = {code: sum(r[code] for r in ranks) / 3
               for code in momentum if all(code in r for r in ranks)}
-    best = sorted(scores, key=lambda code: (-scores[code], code))[:limit]
-    return [detail[code] for code in best]
+    ordered = sorted(scores, key=lambda code: (-scores[code], code))
+    return [dict(detail[code], place=n + 1, p=[round(r[code], 3) for r in ranks])
+            for n, code in enumerate(ordered)]
+
+
+def plan(previous, ranked, market_ok, today=None):
+    """和上一期比，分出續抱／買進／賣出。回傳 (本期持有, 參考名單, 賣出清單)。"""
+    held = {p["code"]: p for p in (previous or {}).get("picks") or []}
+    top = ranked[:PICKS]
+    picks = [dict(p, action="keep" if p["code"] in held else "buy") for p in top] if market_ok else []
+    watch = [] if market_ok else top
+    keeping = {p["code"] for p in picks}
+    by_code = {p["code"]: p for p in ranked}
+    sells = []
+    for code, old in held.items():
+        if code in keeping:
+            continue
+        now = by_code.get(code)
+        close = ((today or {}).get(code) or [None, None])[1]
+        if not market_ok:
+            reason = "大盤收在月線下面，整批出場空手"
+        elif now:
+            reason = f'排名掉到第 {now["place"]} 名，只留前 {PICKS} 名'
+        elif close and not 10 <= close <= 1000:
+            reason = "股價超出 10–1000 元的篩選範圍"
+        else:
+            reason = "成交金額不到 1 億，或資料不齊"
+        sells.append({"code": code, "name": old.get("name") or code, "reason": reason,
+                      "close": now["close"] if now else close})
+    return picks, watch, sells
 
 
 def market_above_ma20(history):
@@ -268,10 +300,12 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
         if len(absent) <= month_budget:
             history = [store.load(day_key(d)) for d in days[-WINDOW:]]
             market_ok = market_above_ma20(history)
-            ranked = rank(history, [store.load(rev_key(m)) for m in months])
+            ranked = rank_all(history, [store.load(rev_key(m)) for m in months])
             # 空手期也排出名單給人參考，但不進成績。
+            picks, watch, sells = plan(periods[-1] if periods else None, ranked, market_ok,
+                                       history[-1]["r"])
             periods.append({"signal_day": days[-1], "market_ok": market_ok,
-                            "picks": ranked if market_ok else [], "watch": [] if market_ok else ranked})
+                            "picks": picks, "watch": watch, "sells": sells})
     state["periods"] = periods[-26:]
     return state
 
@@ -288,6 +322,10 @@ CSS = """
 .sw-row small{font-size:12px;font-weight:500;color:var(--ink-soft,#667085)}.sw-row small.sw-r{text-align:right}
 .sw .up{color:#D93025}.sw .down{color:#0B8F55}
 .sw-empty{padding:18px 0;border-top:1px solid #EFEFF4;font-size:14px;line-height:1.7}
+.sw-how{font-size:12px;font-weight:500;color:var(--ink-soft,#667085);padding:0 0 10px}
+.sw-act{display:inline-block;font-style:normal;font-size:12px;font-weight:700;line-height:1;padding:4px 7px;border-radius:6px;margin-right:8px;vertical-align:2px}
+.sw .sw-buy{background:#D93025;color:#fff}.sw .sw-sell{background:#0B8F55;color:#fff}
+.sw .sw-keep,.sw .sw-wait{background:#EEF2F6;color:#475467}
 .sw-note{font-size:11.5px;line-height:1.7;color:var(--ink-faint,#98A2B3);margin:14px 4px}
 """
 
@@ -301,19 +339,40 @@ def _md(day):
     return f"{int(day[4:6])}/{int(day[6:])}"
 
 
-def _row(pick, live):
+ACTIONS = {"buy": "買進", "keep": "續抱", "sell": "賣出", "wait": "先不買"}
+
+
+def _reason(pick):
+    """為什麼在名單上：三項各贏過多少股票。"""
+    ranks = pick.get("p") or []
+    lead = f"（前 {max(round((1 - ranks[0]) * 100), 1)}%）" if ranks else ""
+    parts = [f'近 60 天 {pick["ret60"] * 100:+.0f}%{lead}']
+    if ranks:
+        parts.append(f"波動前 {max(round((1 - ranks[1]) * 100), 1)}%")
     rev = pick.get("rev")
-    note = "營收創一年新高" if rev is not None and rev >= 0.9999 else (
-        f"營收是一年高點的 {rev * 100:.0f}%" if rev is not None else "")
+    if rev is not None:
+        parts.append("月營收創一年新高" if rev >= 0.9999 else f"月營收是一年高點的 {rev * 100:.0f}%")
+    return "・".join(parts)
+
+
+def _item(action, name, code, right, under, reason):
+    return (f'<div class="sw-row"><b><i class="sw-act sw-{action}">{ACTIONS[action]}</i>{html.escape(name)} '
+            f'<small>{html.escape(code)}</small></b><strong>{right}</strong>'
+            f'<small>{html.escape(reason)}</small><small class="sw-r">{under}</small></div>')
+
+
+def _row(pick, live, action):
     if live:
-        right = _pct(pick.get("growth", 1.0) - 1)
-        under = "進場後"
+        right, under = _pct(pick.get("growth", 1.0) - 1), "本期漲跌"
     else:
-        right = f'{pick["close"]:,.2f}'
-        under = "公布時收盤"
-    code = html.escape(pick["code"])
-    return (f'<div class="sw-row"><b>{html.escape(pick["name"])} <small>{code}</small></b><strong>{right}</strong>'
-            f'<small>近 60 天 {pick["ret60"] * 100:+.0f}%・{note}</small><small class="sw-r">{under}</small></div>')
+        right, under = f'{pick["close"]:,.2f}', "公布時收盤"
+    return _item(action, pick["name"], pick["code"], right, under, _reason(pick))
+
+
+def _sell_row(item):
+    close = item.get("close")
+    return _item("sell", item["name"], item["code"], f"{close:,.2f}" if close else "—", "公布時收盤",
+                 item["reason"])
 
 
 def render_page_body(state):
@@ -329,17 +388,22 @@ def render_page_body(state):
     else:
         current = periods[-1]
         live = bool(current.get("entry_day")) and current.get("last_day") != current.get("entry_day")
-        rows = "".join(_row(p, live) for p in current["picks"])
+        sells = "".join(_sell_row(x) for x in current.get("sells") or [])
+        ordered = sorted(current["picks"], key=lambda p: p.get("action") != "buy")
+        rows = "".join(_row(p, live, p.get("action") or "buy") for p in ordered)
         if not current["market_ok"]:
-            rows = '<div class="sw-empty">這期空手：公布那天大盤收在月線（20 日均線）下面。</div>'
+            rows = '<div class="sw-empty">這期空手：公布那天大盤收在月線（20 日均線）下面。</div>' + sells
             if current.get("watch"):
                 rows += ('<div class="sw-empty sw-sub">下面只是排名參考，不算成績。</div>'
-                         + "".join(_row(p, False) for p in current["watch"]))
+                         + "".join(_row(p, False, "wait") for p in current["watch"]))
         elif not rows:
-            rows = '<div class="sw-empty">這期沒有符合條件的股票。</div>'
+            rows = sells + '<div class="sw-empty">這期沒有符合條件的股票。</div>'
+        else:
+            rows = sells + rows
         left = REBALANCE_DAYS - sum(d > current["signal_day"] for d in state.get("days") or [])
         parts.append(f'<div class="sw-card"><div class="sw-head"><b>本期名單</b><span class="sw-sub">'
-                     f'{_md(current["signal_day"])} 公布・約 {max(left, 0)} 個交易日後換</span></div>{rows}</div>')
+                     f'{_md(current["signal_day"])} 公布・約 {max(left, 0)} 個交易日後換</span></div>'
+                     f'<div class="sw-how">買賣在公布後的下一個交易日做，換股日之前不動。</div>{rows}</div>')
 
         scores = performance(periods)
         if scores:
