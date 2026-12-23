@@ -105,13 +105,15 @@ def render():
         _step(3, "按「安裝」", '確認名稱是台股 BOT，按「安裝」（或「新增」）。', a3),
         _step(4, "完成！", '主畫面會多一個台股 BOT 圖示，之後點它就像 App 一樣打開。', home, True),
     ])
-    return f"""<link rel="stylesheet" href="/static/install-guide.css?v=ig-1">
+    return f"""<link rel="stylesheet" href="/static/install-guide.css?v=ig-2">
 <div class="ig" data-os="ios" id="ig">
   <header class="ig-hero">
     <img class="ig-hero-icon" src="{ICON}" alt="台股 BOT 圖示">
     <div><h1>把台股 BOT 放上手機主畫面</h1><p>不用下載 App，30 秒就好。之後點圖示直接打開，像 App 一樣。</p></div>
   </header>
   <div class="ig-done" role="status">{_svg("M5 12.5l4.2 4.2L19 7")}你現在就是從主畫面打開的，已經完成了！</div>
+  <div class="ig-ok" role="status">{_svg("M5 12.5l4.2 4.2L19 7")}已確認：台股 BOT 已經在你的主畫面上。</div>
+  <p class="ig-confirm">加好之後，<b>從主畫面的圖示打開一次</b>（要登入就用同一個帳號），系統才會確認完成。</p>
   <div class="ig-line" role="alert"><b>你現在在 LINE 裡面</b>
     <p>LINE 裡面沒辦法加入主畫面。請點右上角的「⋯」或分享鍵，選「用預設瀏覽器開啟」（iPhone 是 Safari、Android 是 Chrome），再照下面的步驟做。</p>
     <button type="button" data-ig-copy>複製網址</button></div>

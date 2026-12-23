@@ -288,5 +288,5 @@ def test_push_tables_are_hidden_from_the_public_api():
     src = source()
     for table in ("web_push_subscriptions", "web_push_prefs", "app_secrets"):
         assert f"CREATE TABLE IF NOT EXISTS {table}" in src
-    assert 'for _push_table in ("web_push_subscriptions", "web_push_prefs", "app_secrets")' in src
+    assert 'for _push_table in ("web_push_subscriptions", "web_push_prefs", "app_secrets", "web_app_installs")' in src
     assert "ENABLE ROW LEVEL SECURITY" in src
