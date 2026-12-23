@@ -60368,8 +60368,10 @@ def _build_market_pulse_html():
         # 用戶決定：收盤資料（家數、外資期貨）齊全前整張卡先不出現，齊全後一起跳出來。
         return ""
     contributions = market_pulse.index_contributions(close_rows, shares, index_prev)
+    import business_cycle
+    cycle = market_pulse._cached("cycle", 43200, lambda: business_cycle.fetch_cycle(requests))
     return market_pulse.render(market_pulse.build_pulse(
-        board, futures, fx, contributions, label, asof=now.strftime("%H:%M:%S"), taiex=taiex))
+        board, futures, fx, contributions, label, asof=now.strftime("%H:%M:%S"), taiex=taiex, cycle=cycle))
 
 
 @app.get("/web/api/market-pulse")

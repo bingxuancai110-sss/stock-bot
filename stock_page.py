@@ -448,8 +448,20 @@ SCRIPT = """<script>(function(){
 })();</script>"""
 
 
+def external_links(code):
+    """最下面一排外部網站按鈕：直接開到這一檔。ETF（00 開頭）財報狗沒有，就不放。"""
+    code = escape(str(code), quote=True)
+    items = [("Goodinfo", "看財報、股利", f"https://goodinfo.tw/tw/StockDetail.asp?STOCK_ID={code}"),
+             ("鉅亨網", "看新聞、行情", f"https://www.cnyes.com/twstock/{code}")]
+    if not str(code).startswith("00"):
+        items.insert(1, ("財報狗", "看財報體質", f"https://statementdog.com/analysis/{code}"))
+    links = "".join(f'<a href="{url}" target="_blank" rel="noopener noreferrer"><b>{name}</b><small>{what}</small></a>'
+                    for name, what, url in items)
+    return f'<section class="sp-ext" aria-label="外部網站"><p>想看更深，到這些網站直接看這一檔（會另開新分頁）</p><div>{links}</div></section>'
+
+
 def page(code, kline_version, head_html, css, watch=""):
-    return (f'<style>{css}{PAGE_CSS}</style><div id="sp-detail" data-code="{escape(code)}" data-kline="{kline_version}"><div class="sp-top">{BACK}{watch}</div><div class="wbk">{head_html}{placeholder(code)}'
+    return (f'<style>{css}{PAGE_CSS}</style><div id="sp-detail" data-code="{escape(code)}" data-kline="{kline_version}"><div class="sp-top">{BACK}{watch}</div><div class="wbk">{head_html}{placeholder(code)}{external_links(code)}'
             '<p class="sp-foot">評分和判讀只是篩選參考，不是買賣建議。資料來自證交所、櫃買中心、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div></div>' + SCRIPT)
 
 
@@ -519,6 +531,13 @@ PAGE_CSS = """
 #sp-detail .sp-news{margin-top:0;border-top:0}
 #sp-detail .sp-news b{display:block;line-height:1.5}#sp-detail .sp-news a{display:block;color:inherit!important;text-decoration:none}
 #sp-detail .sp-news p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#sp-detail .sp-ext{margin:14px 0 0}
+#sp-detail .sp-ext p{margin:0 6px 8px;font-size:12px!important;color:var(--faint)!important}
+#sp-detail .sp-ext div{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px}
+#sp-detail .sp-ext a{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:12px;background:var(--st-surface,#fff);box-shadow:0 1px 3px rgba(20,40,60,.07);text-decoration:none!important;min-width:0}
+#sp-detail .sp-ext b{font-size:14px!important;font-weight:700!important;color:var(--st-accent,#1F5A85)!important}
+#sp-detail .sp-ext b::after{content:" ↗";font-weight:400}
+#sp-detail .sp-ext small{font-size:11.5px!important;color:var(--soft)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #sp-detail .sp-foot{margin:4px 6px 0;font-size:12px!important;line-height:1.6;color:var(--faint)!important}
 """ + ROW_CSS
 
