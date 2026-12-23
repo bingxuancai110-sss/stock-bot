@@ -5,8 +5,9 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-14"
-WELCOME_JS_VERSION = "wl-11"
+WELCOME_CSS_VERSION = "wl-15"
+WELCOME_JS_VERSION = "wl-12"
+ABOUT_SHOT_VERSION = "2"
 
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
@@ -68,13 +69,13 @@ def _head(title, description, url_path):
 SHOTS = (
     ("today", "今日", "home", "打開先看總市值、今天賺賠、有沒有贏大盤",
      [], 100),
-    ("positions", "持股", "pos", "組合 vs 加權走勢、資產配置、一行一檔看損益",
+    ("positions", "持股", "pos", "走勢、資產配置、每一檔的損益",
      [], 100),
-    ("etf", "主動ETF", "etf", "51 檔主動 ETF 的漲跌雷達，經理人加減碼一眼看",
+    ("etf", "主動ETF", "etf", "漲跌雷達，經理人加減碼一眼看",
      [], 100),
     ("screener", "選股", "search", "每一檔都有分數和上榜理由",
      [], 100),
-    ("more", "更多", "more", "排行榜、產業地圖、加減碼規劃、換風格都在這",
+    ("more", "更多", "more", "排行榜、產業地圖、換風格都在這",
      [], 100),
 )
 
@@ -82,7 +83,7 @@ SHOTS = (
 def _shot_img(key, blur, fade, alt):
     boxes = "".join(
         f'<i class="wl-blur" style="top:{t}%;left:{l}%;width:{w}%;height:{h}%"></i>' for t, l, w, h in blur)
-    return (f'<div class="wl-shotimg" style="--fade:{fade}%"><img src="/static/about/{key}.jpg" alt="{alt}" '
+    return (f'<div class="wl-shotimg" style="--fade:{fade}%"><img src="/static/about/{key}.jpg?v={ABOUT_SHOT_VERSION}" alt="{alt}" '
             f'loading="lazy" decoding="async">{boxes}<span class="wl-fade"></span></div>')
 
 
@@ -141,7 +142,7 @@ def _notes():
         f'<li class="wl-note"><span class="wl-note-app">{_icon("logo")}</span><div><p class="wl-note-h"><b>台股 BOT・{k}</b><time>{t}</time></p>'
         f'<p class="wl-note-t">{h}</p><p class="wl-note-b">{b}</p></div></li>'
         for k, t, h, b in NOTES)
-    return (f'<div class="wl-notes-wrap"><div class="wl-lock-scr"><p class="wl-lock-time">8:00</p><p class="wl-lock-date">星期四 12月24日</p>'
+    return (f'<div class="wl-notes-wrap"><div class="wl-lock-scr"><p class="wl-lock-time">18:05</p><p class="wl-lock-date">星期四 12月24日</p>'
             f'<ol class="wl-notes">{items}</ol></div><p class="wl-demo-note2">通知內容為示範；可在設定裡選擇要收哪些通知，也能送到 LINE。</p></div>')
 
 
@@ -253,23 +254,23 @@ FAQ = (
 )
 
 
-# 「打開之後」逐頁導覽：每頁的標註位置以截圖原寬 560px 為準（x, y, w, h，單位 px）
+# 「打開之後」逐頁導覽：截圖檔名、分頁、標題、說明、重點
 STORY = (
     ("today", "今日", "打開第一眼，先知道今天賺多少",
      "總市值、今天損益、有沒有贏大盤，放在同一個畫面最上面。不用自己開計算機。",
-     ((24, 110, 512, 256, "總市值和今天賺賠"), (24, 400, 512, 180, "跟加權指數比，贏還是輸"), (24, 620, 512, 120, "常用功能一點就到"))),
+     ("今天賺賠", "有沒有贏大盤", "組合貢獻")),
     ("positions", "持股", "每一檔賺賠，自動幫你算好",
      "記下買賣之後，市值、損益、資產配置每天自動更新。走勢圖直接拿你的組合跟大盤比。",
-     ((24, 116, 512, 464, "你的組合 vs 加權指數"), (24, 610, 512, 320, "資產配置一條看完"))),
+     ("走勢跟大盤比", "資產配置")),
     ("etf", "主動 ETF", "經理人今天買了什麼，一眼看",
      "51 檔主動式 ETF 的漲跌雷達，加上每天的操作日報：誰加碼、誰減碼、買了多少。",
-     ((24, 236, 512, 250, "51 檔今天漲跌分布"), (24, 506, 512, 108, "今天有哪些加減碼"))),
+     ("漲跌分布", "每日加減碼")),
     ("screener", "選股", "每一檔都有分數，也有上榜理由",
      "黑馬、雷達、轉折、籌碼、波段，各種條件先幫你篩過一輪，點進去看為什麼上榜。",
-     ((24, 176, 512, 54, "切換不同的選股名單"), (24, 380, 512, 290, "分數高低一眼比"))),
+     ("多種選股名單", "分數與理由")),
     ("more", "更多", "比較、排行、產業地圖都在這",
      "個股比較、排行榜、產業地圖、加減碼規劃、交易紀錄，還能換成你喜歡的網站風格。",
-     ((24, 300, 512, 250, "常用：比較、排行、產業地圖"), (24, 610, 512, 330, "工具：加減碼規劃、交易紀錄"))),
+     ("常用功能", "投資小工具")),
 )
 
 
@@ -278,14 +279,10 @@ def _story():
     rail = "".join(f'<button type="button" data-ab-go="{i}"{" class=\"on\"" if i == 0 else ""}><small>{i + 1:02d}</small>{tab}</button>'
                    for i, (_k, tab, *_r) in enumerate(STORY))
     slides, panes = [], []
-    for i, (key, tab, title, text, pins) in enumerate(STORY):
-        marks = "".join(
-            f'<span class="ab-pin" style="--x:{x / 5.6:.2f};--y:{y / 5.6:.2f};--w:{w / 5.6:.2f};--h:{h / 5.6:.2f};--d:{k}">'
-            f'<b>{k + 1}</b><em>{label}</em></span>'
-            for k, (x, y, w, h, label) in enumerate(pins))
-        slides.append(f'<div class="ab-slide{" on" if i == 0 else ""}"><img src="/static/about/{key}.jpg" alt="{tab}頁面畫面" '
-                      f'loading="{"eager" if i == 0 else "lazy"}" decoding="async">{marks}</div>')
-        items = "".join(f"<li><b>{k + 1}</b>{p[4]}</li>" for k, p in enumerate(pins))
+    for i, (key, tab, title, text, points) in enumerate(STORY):
+        slides.append(f'<div class="ab-slide{" on" if i == 0 else ""}"><img src="/static/about/{key}.jpg?v={ABOUT_SHOT_VERSION}" alt="{tab}頁面畫面" '
+                      f'loading="{"eager" if i == 0 else "lazy"}" decoding="async"></div>')
+        items = "".join(f"<li>{_icon('check')}{point}</li>" for point in points)
         panes.append(f'<article class="ab-pane{" on" if i == 0 else ""}"><p class="ab-no">{i + 1:02d}<span>／{n:02d}　{tab}</span></p>'
                      f'<h3>{title}</h3><p>{text}</p><ol>{items}</ol></article>')
     nav = "".join(f"<span>{_icon(ic)}{name}</span>" for _k, name, ic, *_r in SHOTS)
@@ -319,7 +316,7 @@ def render_about_page():
   </section>
   </div>
 
-  <div class="ab-intro wl-wrap"><h2>打開之後長這樣</h2><p>往下滑，一頁一頁看。畫面都是正式版截圖，數字是示範資料。</p></div>
+  <div class="ab-intro wl-wrap"><h2>打開之後長這樣</h2><p>往下滑，一頁一頁看。畫面裡的數字都是示範資料。</p></div>
   {_story()}
 
   <div class="wl-wrap">

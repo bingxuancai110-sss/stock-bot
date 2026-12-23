@@ -3,11 +3,11 @@
   'use strict';
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // 圖片比畫面高時，換到這頁就慢慢往下捲，像真的在滑
+  // 圖片比畫面高很多時，換到這頁就慢慢往下捲，像真的在滑
   function setPan(img, view, extra) {
     if (!img || !view) return 0;
     var d = img.getBoundingClientRect().height - view.getBoundingClientRect().height + (extra || 0);
-    var pan = d > 8 ? -Math.min(d, 520) : 0;
+    var pan = d > 120 ? -Math.min(d, 520) : 0;
     var box = img.parentNode;
     box.style.setProperty('--pan', pan + 'px');
     box.classList.toggle('pan', pan < 0);
@@ -141,7 +141,7 @@
     sheet = document.createElement('div'); sheet.className = 'wl-sheet';
     sheet.innerHTML = '<div class="wl-sheet-card" role="dialog" aria-modal="true" aria-label="' + title + '畫面">' +
       '<div class="wl-sheet-head"><b>' + title + '</b><button type="button" class="wl-sheet-x" aria-label="關閉">×</button></div>' +
-      '<div class="wl-sheet-body"><div class="wl-sheet-phone"><img src="/static/about/' + key + '.jpg" alt="' + title + '頁面畫面"></div>' +
+      '<div class="wl-sheet-body"><div class="wl-sheet-phone"><img src="/static/about/' + key + '.jpg?v=2" alt="' + title + '頁面畫面"></div>' +
       '<p class="wl-sheet-note">畫面為示範資料，登入後看到的是你自己的資料。</p></div>' +
       '<div class="wl-sheet-foot"><a href="/auth/choose">開始使用 →</a></div></div>';
     document.body.appendChild(sheet); document.documentElement.classList.add('wl-sheet-open');
