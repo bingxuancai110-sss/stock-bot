@@ -8812,7 +8812,7 @@ def render_monthly_review(user_id, month_key, today=None):
         if value is None:
             return f'<div class="monthly-metric"><small>{label}</small><b class="flat">{neutral}</b></div>'
         cls = "up" if value >= 0 else "down"
-        return f'<div class="monthly-metric"><small>{label}</small><b class="{cls}">{value:+,.1f}{suffix}</b></div>'
+        return f'<div class="monthly-metric"><small>{label}</small><b class="{cls}">{value:+,.{1 if suffix == '%' else 0}f}{suffix}</b></div>'
 
     performance = (
         metric("股票部位報酬估算", payload.get("portfolio_pct")) +
@@ -11689,7 +11689,8 @@ def get_realtime_stock(code, rng="3mo", market_suffix=None, force_refresh=False,
             today_date = taiwan_today()
             bars = []
             today_raw_index = None
-            filled = daily_gaps.fill(code, symbol, timestamps, raw_closes, today_date, requests.get)
+            filled = {**daily_gaps.fill(code, symbol, timestamps, raw_closes, today_date, requests.get),
+                      **daily_gaps.last_session(meta, timestamps, indicators, today_date)}
             for i, (ts, c) in enumerate(zip(timestamps, raw_closes)):
                 bar_date = datetime.fromtimestamp(ts, tw_tz).date()
                 if bar_date == today_date:
@@ -11769,6 +11770,8 @@ def get_realtime_stock(code, rng="3mo", market_suffix=None, force_refresh=False,
                 if abs(close - bars[-1][1]) < 0.001 and len(bars) >= 2:
                     prev_close = bars[-2][1]
                     hist = bars[:-1]
+                    if _skips_trading_day(bars[-2][0], bars[-1][0]) and bars[-1][0] in filled:
+                        prev_close = _yahoo_reported_previous(meta) or prev_close
                 else:
                     prev_close = bars[-1][1]
                     hist = bars
@@ -18690,6 +18693,21 @@ def fetch_taifex_night_summary():
     return None
 
 
+def _saved_taiex_close_before_open(current):
+    """開盤前和休市日：沿用上次存好的官方收盤；不是最近一個交易日的就回 None。"""
+    today = current.date()
+    if is_twse_trading_day(today) and (current.hour, current.minute) >= (9, 0):
+        return None
+    try:
+        saved = (_load_shared_data_snapshot(TAIEX_OFFICIAL_CLOSE_SNAPSHOT_KEY, max_age_seconds=15 * 86400) or {}).get("payload") or {}
+        day = datetime.strptime(str(saved.get("date") or "").replace("-", "")[:8], "%Y%m%d").date()
+    except Exception:
+        return None
+    if not saved.get("close_is_final") or day >= today or _skips_trading_day(day, today):
+        return None
+    return dict(saved, persisted=True)
+
+
 def fetch_taiex_summary():
     """
     抓加權指數。收盤後以 TWSE MIS t00 的同日正式收盤優先；其他時段才使用
@@ -18714,6 +18732,12 @@ def fetch_taiex_summary():
     with _realtime_cache_lock:
         if _taiex_cache["data"] is not None and now - _taiex_cache["at"] < TAIEX_CACHE_SECONDS:
             return _taiex_cache["data"]
+    # Yahoo 的大盤日K過了午夜常缺最後一兩天，會把前天的漲跌當成最新；有存好的官方收盤就用官方的。
+    saved_close = _saved_taiex_close_before_open(current)
+    if saved_close:
+        with _realtime_cache_lock:
+            _taiex_cache.update(at=time.time(), data=saved_close)
+        return saved_close
     try:
         url = ("https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII"
                "?range=5d&interval=1d")
@@ -30223,7 +30247,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=home-1230">
+<link rel="stylesheet" href="/static/today.css?v=home-1231">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -30233,10 +30257,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1222e">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-28">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1224">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-29">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
-<script defer src="/static/onboarding-tour.js?v=home-1223d"></script>
+<script defer src="/static/onboarding-tour.js?v=home-1224"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -35759,7 +35783,7 @@ def web_positions(uid):
     <span class="p4-name{' is-long' if len(str(name)) > 6 else ''}"><h3>{html.escape(str(name))}</h3><small><span data-home-sensitive>{p['shares']:,}</span> 股・均 <span data-home-sensitive>{_plain_price(p['cost'])}</span></small></span>
     <svg class="p4-line" data-p4-line preserveAspectRatio="none" aria-hidden="true"></svg>
     <span class="p4-num"><b class="{day_cls}" data-position-price="1">{_plain_price(price['close'])}</b><em class="{day_cls}{' is-limit-board' if limit_state in ('up', 'down') else ''}" data-position-pct="1" data-limit-state="{limit_state or ''}" data-limit-known="{'1' if limit_known else '0'}" data-limit-label="{'漲停' if limit_state == 'up' else '跌停' if limit_state == 'down' else ''}">{price['pct']:+.2f}%</em></span>
-    <span class="p4-num"><b class="{net_cls}" data-position-net data-home-sensitive>{net_amt:+,.0f}</b><em class="{net_cls}" data-position-net-pct data-home-sensitive>{net_pct_text}</em></span>
+    <span class="p4-num"><b class="{net_cls}" style="--n:{len(f'{net_amt:+,.0f}')}" data-position-net data-home-sensitive>{net_amt:+,.0f}</b><em class="{net_cls}" data-position-net-pct data-home-sensitive>{net_pct_text}</em></span>
   </summary>
   {sheet}
   </details>
@@ -36009,7 +36033,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
  <option value="value">持股市值</option><option value="day">今日漲跌</option><option value="pct">損益百分比</option><option value="name">股票名稱</option><option value="weight">權重由高到低</option><option value="pl">損益金額</option>
 </select></div>
 <div class="rows">
-{''.join(rows_html) if rows_html else '<div class="empty">還沒有持股紀錄，用下方表單新增。</div>'}
+{''.join(rows_html) if rows_html else '<div class="empty">還沒有持股。按右上的「＋」，記下第一檔。</div>'}
 </div>
 {f'<div id="positions-quote-status" class="sub" style="margin:10px 0 0;{"" if _is_taiwan_intraday_window() else "display:none"}">現價約每 5 秒更新一次；暫時讀不到時，先顯示最後一筆價格。</div>' if positions else ''}
 {_exdiv_placeholder()}
@@ -36051,7 +36075,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261222-3" defer></script>
 <script src="/static/positions-hero.js?v=5" defer></script>
-<script src="/static/positions-intraday.js?v=5" defer></script>
+<script src="/static/positions-intraday.js?v=6" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -36270,7 +36294,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
         if(!Object.prototype.hasOwnProperty.call(item,'value'))return;
         var row=document.querySelector('[data-position-code="'+item.code+'"]');if(!row)return;
         function put(selector,value,digits,percent){row.querySelectorAll(selector).forEach(function(el){var valid=value!=null&&Number.isFinite(Number(value)),shown=!valid?'—':(percent?(selector.indexOf('weight')>=0?numberText(value,digits):signedText(value,digits))+'%':(selector.indexOf('data-position-net')>=0?signedText(value,digits):numberText(value,digits)));if(el.hasAttribute('data-home-sensitive')){el.setAttribute('data-home-original',shown);el.textContent=window.__stockbotHomePrivacyMasked===true?'******':shown;}else el.textContent=shown;if(selector.indexOf('gross')>=0||selector.indexOf('net')>=0){el.classList.toggle('up',valid&&value>=0);el.classList.toggle('down',valid&&value<0);}});}
-        put('[data-position-value]',item.value,0);put('[data-position-net]',item.net_pl,0);put('[data-position-net-pct]',item.net_pct,2,true);put('[data-position-weight]',item.weight,1,true);
+        put('[data-position-value]',item.value,0);put('[data-position-net]',item.net_pl,0);row.querySelectorAll('[data-position-net]').forEach(function(el){el.style.setProperty('--n',el.textContent.length);});put('[data-position-net-pct]',item.net_pct,2,true);put('[data-position-weight]',item.weight,1,true);
         row.dataset.sortValue=String(item.value||0);row.dataset.sortPl=String(item.net_pl||0);row.dataset.sortPct=String(item.net_pct||0);row.dataset.sortWeight=String(item.weight||0);
         var track=row.querySelector('.p2-weight-track i');if(track)track.style.width=Math.max(0,Math.min(100,Number(item.weight)||0))+'%';
       });
@@ -36552,7 +36576,8 @@ def _fetch_recent_closes(codes, span="3mo", volume=False):
                     _note_yahoo_refusal(response)
                     chart = response.json()["chart"]["result"][0]
                     quote = chart["indicators"]["quote"][0]
-                    filled = daily_gaps.fill(code, code + suffix, chart["timestamp"], quote["close"], taiwan_today(), session.get)
+                    filled = {**daily_gaps.fill(code, code + suffix, chart["timestamp"], quote["close"], taiwan_today(), session.get),
+                              **daily_gaps.last_session(chart.get("meta") or {}, chart["timestamp"], quote, taiwan_today())}
                     rows = [(datetime.fromtimestamp(ts, TW_TZ).date(), close, vol) for ts, close, vol in
                             zip(chart["timestamp"], quote["close"], quote["volume"])]
                     rows = [(day, filled[day][0], filled[day][3]) if close is None and day in filled else (day, close, vol)
@@ -38690,8 +38715,10 @@ def render_stock_sparkline(price, cost, shares, lots=None):
                    f'width="{max(1, x(dd_to) - x(dd_from)):.1f}" height="{H}" '
                    f'fill="var(--brass)" opacity="0.07"/>')
 
-    d0 = dates[0].strftime("%m/%d") if dates else ""
-    d1 = dates[-1].strftime("%m/%d") if dates else ""
+    # 一年的圖頭尾會是同一個月日，跨年時要寫出年份。
+    day_text = "%Y/%m/%d" if dates and dates[0].year != dates[-1].year else "%m/%d"
+    d0 = dates[0].strftime(day_text) if dates else ""
+    d1 = dates[-1].strftime(day_text) if dates else ""
     # 買進紀錄排成表格，不要用「　」串成一長串。
     # 串在一起時換行會斷在奇怪的位置（例如「@1,709.00 08/17」黏在一起），
     # 分批買了六七次就完全看不出斷點。
@@ -43724,7 +43751,7 @@ def web_settings(uid):
 .settings-notify-panel .push-card{{border:0;box-shadow:none;padding:6px 0 0;background:transparent}}
 .settings-theme-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:14px}}
 .settings-theme-option{{display:block;cursor:pointer;min-width:0}}
-.settings-theme-option>input{{position:absolute;opacity:0;pointer-events:none}}
+.settings-theme-option{{position:relative}}.settings-theme-option>input{{position:absolute;left:0;top:0;width:1px!important;height:1px!important;min-height:0!important;margin:0;padding:0;opacity:0;pointer-events:none}}
 .settings-theme-option>input:focus-visible+.settings-theme-option-card{{outline:3px solid color-mix(in srgb,var(--brass) 28%,transparent);outline-offset:2px}}
 .settings-theme-option-card{{display:block;height:100%;padding:11px;border:1px solid var(--rule);border-radius:10px;background:var(--paper);transition:border-color .16s,box-shadow .16s}}
 .settings-theme-option>input:checked+.settings-theme-option-card{{border:2px solid var(--brass);padding:10px;box-shadow:0 0 0 2px color-mix(in srgb,var(--brass) 12%,transparent)}}
@@ -44103,7 +44130,7 @@ def web_stock_analysis(uid):
     import stock_page
     code = normalize_code(request.args.get("code", ""))
     if not _STOCK_CODE.fullmatch(code or ""):
-        return respond_page("個股概況", '<section class="card">股票代號不正確。</section>', "portfolio")
+        return respond_page("個股概況", stock_page.render_missing(code or "", "這不是股票代號，請輸入代號或名稱再查一次。"), "portfolio")
 
     def num(v):
         try:
@@ -44119,7 +44146,7 @@ def web_stock_analysis(uid):
         scoring.shutdown(wait=False)
         stock = prices().get(code) or {}
         if not stock:
-            return respond_page("個股分析", '<section class="card">目前無法取得有效行情，請稍後重試。</section>', "portfolio")
+            return respond_page("個股概況", stock_page.render_missing(code, f"目前拿不到 {code} 的股價。請確認代號，或過幾分鐘再試。"), "portfolio")
         name = short_company_name(stock_display_name(code, dict(_t86_cache.get("data") or {}), stock.get("name")))
         price, pct = num(stock.get("close") or stock.get("price")), num(stock.get("pct"))
 
@@ -44237,7 +44264,7 @@ def web_chips(uid):
         # 直接進入時由 web_login_required 統一顯示 Loader；fragment 則直接回
         # 工作台的「籌碼」內容，避免 fetch 跟著 redirect 後拿到整份 HTML。
         if wants_fragment():
-            return preserve_web_token(inject_csrf_inputs(render_workbench_body("籌碼")))
+            return preserve_web_token(inject_csrf_inputs(render_workbench_page("籌碼")))
         return redirect("/web/workbench?tab=籌碼")
     if not wants_fragment():
         return render_loading_shell(
@@ -46774,7 +46801,7 @@ _HV2_JS = r'''<script>
         var box=root.querySelector('[data-home-watch]'),list=data.notes||[];if(!box||!list.length)return;
         list.forEach(function(item){
           var link=document.createElement('a'),dot=document.createElement('i'),name=document.createElement('b'),text=document.createElement('span');
-          link.href='/web/stock-analysis?code='+encodeURIComponent(item.code);link.dataset.appNav='1';dot.className=item.tone;var card=root.querySelector('.hv2-hold[data-code="'+item.code+'"]');name.textContent=card&&card.dataset.name||item.name;text.className=item.tone;text.textContent=item.text;
+          link.href='/web/stock-analysis?code='+encodeURIComponent(item.code);link.dataset.appNav='1';dot.className=item.tone;var card=root.querySelector('.hv2-hold[data-code="'+item.code+'"]');name.textContent=card&&card.dataset.name||item.name;if(item.parts){item.parts.forEach(function(part,i){if(i)text.append('，');var bit=document.createElement('span');bit.className=part[1];bit.textContent=part[0];text.append(bit);});}else{text.className=item.tone;text.textContent=item.text;}
           var lim=document.createElement('small');if(item.limit){lim.dataset.lim=item.limit;lim.textContent=item.limit==='up'?'漲停':'跌停';}
           link.append(dot,name);if(item.limit)link.append(lim);link.append(text);box.appendChild(link);
         });box.hidden=false;
@@ -53925,7 +53952,7 @@ def render_workbench_body(initial_tab=""):
       +ring
       +'<span class="wbx-main"><span class="wbx-nm"><b>'+esc(r.name)+'</b><small>'+esc(r.code)+'</small></span><span class="wbx-tg">'+esc(tag)+'</span></span>'
       +'<span class="wbx-flowb"><em class="'+wbxTone(total)+'">'+wbxLots(total)+' 張</em><span class="wbx-bar"><i class="'+(total>0?'wbx-bar-up':'wbx-bar-down')+'" style="width:'+w+'%"></i></span></span>'
-      +'<span class="wbx-px"><span class="wbx-lim" data-lim="'+(window.sbLimit?window.sbLimit(r.price,r.change_pct,r.code):'')+'"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span></span>'
+      +'<span class="wbx-px"><span class="wbx-lim" data-lim="'+(window.sbLimit?window.sbLimit(r.price,r.change_pct,r.code):'')+'"><b>'+(Number(r.price)>=1000?Number(r.price).toLocaleString('zh-TW',{maximumFractionDigits:0}):money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span></span>'
       +'</button>';
   }
   function renderTurningGrouped(){
@@ -54065,7 +54092,7 @@ def render_workbench_body(initial_tab=""):
       +ring
       +'<span class="wbx-main"><span class="wbx-nm"><b>'+esc(r.name)+'</b><small>'+esc(r.code)+' · '+esc(r.industry||'')+'</small></span>'
       +'<span class="wbx-cells">'+cells+'</span>'+seg+dots+(tags.length?'<span class="wbx-tags">'+tags.join('')+'</span>':'')+'</span>'
-      +'<span class="wbx-px"><span class="wbx-lim" data-lim="'+(window.sbLimit?window.sbLimit(r.price,r.change_pct,r.code):'')+'"><b>'+(r.price==null?'—':money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span><span class="wbx-spk" data-code="'+esc(r.code)+'"></span>'+tv+'</span>'
+      +'<span class="wbx-px"><span class="wbx-lim" data-lim="'+(window.sbLimit?window.sbLimit(r.price,r.change_pct,r.code):'')+'"><b>'+(Number(r.price)>=1000?Number(r.price).toLocaleString('zh-TW',{maximumFractionDigits:0}):money(r.price))+'</b>'+wbxChg(r.change_pct)+'</span><span class="wbx-spk" data-code="'+esc(r.code)+'"></span>'+tv+'</span>'
       +'</button></div>';
   }
   function wbxRichList(list){
@@ -56715,13 +56742,18 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 </style>"""
 
 
+def render_workbench_page(tab=""):
+    """工作台內容連同它的樣式；直接開籌碼網址也要用這份，不然版面會散掉。"""
+    import stock_page
+    return (render_workbench_body(tab) + WORKBENCH_COMPACT_CSS + WORKBENCH_V2_CSS
+            + "<style>" + stock_page.ROW_CSS.replace("#sp-detail", "#wb-detail") + stock_page.PANEL_CSS + "</style>")
+
+
 @app.route("/web/workbench")
 @web_login_required
 def web_workbench(uid):
     """正式互動選股工作台：完整導覽使用 Loader；fragment 只回內容。"""
-    import stock_page
-    body = (render_workbench_body(request.args.get("tab")) + WORKBENCH_COMPACT_CSS + WORKBENCH_V2_CSS
-            + "<style>" + stock_page.ROW_CSS.replace("#sp-detail", "#wb-detail") + stock_page.PANEL_CSS + "</style>")
+    body = render_workbench_page(request.args.get("tab"))
     if wants_fragment():
         return preserve_web_token(inject_csrf_inputs(body))
     return render_page("選股", body, nav_active="screener")

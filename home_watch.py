@@ -33,26 +33,29 @@ def streak(values):
 
 
 def notes(stocks):
-    """stocks：[{code, name, weight, levels, streak, limit}]；一檔一行，跌停、漲停最前面，再來是跌破的。"""
+    """stocks：[{code, name, weight, levels, streak, limit}]；一檔一行，跌停、漲停最前面，再來是跌破的。
+
+    parts 是每句話和自己的顏色：跌停的股票被外資連買，連買還是紅色。
+    """
     found = []
     for stock in stocks:
-        level, run, texts, rank = stock.get("levels") or {}, stock.get("streak") or 0, [], 9
+        level, run, parts, rank = stock.get("levels") or {}, stock.get("streak") or 0, [], 9
         support, close = level.get("support"), level.get("close")
         if level.get("broke_ma20"):
-            texts.append("跌破月線")
+            parts.append(["跌破月線", "down"])
             rank = 0
         if support and close and 0 <= close / support - 1 < NEAR:
-            texts.append(f"離支撐 {(close / support - 1) * 100:.1f}%")
+            parts.append([f"離支撐 {(close / support - 1) * 100:.1f}%", "warn"])
             rank = min(rank, 1)
         if abs(run) >= STREAK:
-            texts.append(f"外資連{'買' if run > 0 else '賣'} {abs(run)} 天")
+            parts.append([f"外資連{'買' if run > 0 else '賣'} {abs(run)} 天", "up" if run > 0 else "down"])
             rank = min(rank, 2 if run < 0 else 3)
         limit = stock.get("limit") or ""
         if limit:
             rank = -2 if limit == "down" else -1
-        if texts or limit:
+        if parts or limit:
             tone = limit or ("warn" if rank <= 1 else "down" if run < 0 else "up")
             found.append((rank, -(stock.get("weight") or 0), {"code": stock["code"], "name": stock["name"],
-                                                               "text": "，".join(texts), "tone": tone, "limit": limit}))
+                                                               "text": "，".join(part[0] for part in parts), "parts": parts, "tone": tone, "limit": limit}))
     room = max(MAX_NOTES, min(MAX_NOTES + 2, sum(row[0] < 0 for row in found) + 2))
     return [item for _rank, _weight, item in sorted(found, key=lambda row: row[:2])[:room]]

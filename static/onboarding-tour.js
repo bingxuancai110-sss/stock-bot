@@ -33,7 +33,7 @@
     { page: 'portfolio', path: '/web/portfolio', sel: ['.hc-fab .hc-bubble', '[data-home-tile="chips"]', '.hc-wrap[data-pos="mid"]', '[data-home-chips]'], chapter: '今日', title: '籌碼專區',
       text: '法人鎖碼、大戶增加、融資減少各列前 10 名，點一檔看個股概況。開盤日點「法人」打開；休市日（週末、假日）才收成右下角的「籌碼」泡泡。' },
     { page: 'portfolio', path: '/web/portfolio', sel: ['.app-notice-link'], chapter: '今日', title: '通知台',
-      text: '持股的公司重大訊息、即將除權息等「持股事件」都會收在這裡。手機推播可以在「更多 → 手機通知」打開。' },
+      text: '持股的公司重大訊息、即將除權息等「持股事件」都會收在這裡。手機推播可以在「更多 → 我的帳號與設定 → 通知設定」打開。' },
     { page: 'positions', path: '/web/positions', sel: ['.p3-add', '[data-p2-add]'], chapter: '持股', title: '新增交易',
       text: '按這裡記錄買賣。只記在你的組合裡，不會送出任何券商委託。遇到配股或股票分割，股數會自動幫你調整。' },
     { page: 'positions', path: '/web/positions', sel: ['.p4-sum', '.position-allocation'], chapter: '持股', title: '總覽與資產配置',

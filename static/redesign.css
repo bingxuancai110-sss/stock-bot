@@ -1184,6 +1184,8 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-name small { display:block; margin:2px 0 0 !important; font-size:12px !important; font-weight:400 !important; color:var(--st-ink-faint) !important; -webkit-text-fill-color:currentColor !important; font-family:var(--rd-num); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-num { display:block; text-align:right; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-num b { display:block !important; width:auto !important; font-family:var(--rd-num) !important; font-size:15.5px !important; font-weight:700 !important; line-height:1.35 !important; letter-spacing:-.01em; white-space:nowrap; }
+/* 損益破百萬時字會比欄位寬，按字數縮小，不蓋出右邊界。 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-row .p4-num b[data-position-net] { font-size:min(15.5px, calc(var(--p4-net,78px) * 1.74 / var(--n,8))) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-num em { display:block !important; margin:2px 0 0 !important; font-style:normal; font-family:var(--rd-num) !important; font-size:12px !important; font-weight:500 !important; line-height:1.35 !important; white-space:nowrap; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-num em.is-limit-board::before { content:attr(data-limit-label); margin-right:3px !important; font-weight:700; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-num em.is-limit-board { letter-spacing:-.02em; }
@@ -1279,6 +1281,7 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-chart svg { display:block; width:100%; height:100%; overflow:visible; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-chart svg text { font-size:11px; fill:var(--st-ink-faint); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-chart p { position:absolute; inset:auto 0 4px; margin:0 !important; text-align:center; font-size:12px; color:var(--st-ink-faint) !important; pointer-events:none; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-chart p[data-past] { inset:auto auto calc(100% + 4px) 0; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-hours { position:relative; height:16px; margin:4px 0 12px !important; font-size:11.5px; color:var(--st-ink-faint); font-family:var(--rd-num); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-hours span { position:absolute; transform:translateX(-50%); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-hours span:nth-child(2) { left:22.2%; }
@@ -1313,6 +1316,7 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:13px !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-cols, html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-card > .position-more > summary.p4-row { grid-template-columns:minmax(0,1fr) 44px 70px 74px !important; gap:6px !important; padding-inline:14px !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-line { width:44px; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-row { --p4-net:74px; }
 }
 @media (max-width:339px) {
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark { display:none !important; }

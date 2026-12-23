@@ -622,6 +622,16 @@ def render_list(groups, query="", message=""):
             '<p class="sk-foot">點一檔就看它的個股概況。名稱下面是最新股價，盤中約慢 20 分鐘；股價欄是和同業、和自己過去一年比；營收看近三個月，獲利看近四季，法人看近 10 天。ETF 沒有營收和獲利。</p></div>')
 
 
+def render_missing(query, message):
+    """查不到這檔時：說原因，留搜尋框和回清單的路，不要只剩一行字。"""
+    return (f'<style>{LIST_CSS}</style><div class="sk-wrap">'
+            '<form class="sk-search" method="get" action="/web/stocks" role="search">'
+            f'<input type="search" name="q" value="{escape(query, quote=True)}" placeholder="輸入代號或名稱，例如 2330" '
+            'autocomplete="off" enterkeyhint="search" aria-label="搜尋股票"><button type="submit">查詢</button></form>'
+            f'<p class="sk-msg">{escape(message)}</p>{LIST_SCRIPT}'
+            '<p class="sk-foot"><a href="/web/stocks" data-app-nav="1">回我的持股與自選股</a></p></div>')
+
+
 LIST_SCRIPT = """<script>(function(){
   var wrap=document.currentScript.parentNode,f=wrap.querySelector('.sk-search');
   f.addEventListener('submit',function(e){

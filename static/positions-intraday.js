@@ -115,6 +115,8 @@
       draw(svg, line, true, state.open);
       note.textContent = line && line.p.length > 1 ? (line.day === state.today ? "" : line.day.slice(5).replace("-", "/") + " 的走勢")
         : data === undefined ? "正在讀取當日走勢…" : state.open ? "今天的走勢還沒更新" : "目前沒有當日走勢";
+      /* 有線可看時，日期放在圖的左上方，不壓在線上 */
+      note.toggleAttribute("data-past", !!(line && line.p.length > 1));
       var range = {};
       ["high", "low", "lots"].forEach(function (key) {
         var out = box.querySelector('[data-p4-stat="' + key + '"]'), value = data && !(state.open && data.day !== state.today) ? data[key] : null;
