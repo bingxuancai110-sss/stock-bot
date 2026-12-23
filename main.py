@@ -8821,7 +8821,9 @@ def render_monthly_review(user_id, month_key, today=None):
         metric("同期大盤", payload.get("market_pct")) +
         metric("超額報酬", payload.get("excess_pct")) +
         metric("已實現損益", payload.get("realized_pl"), suffix=" 元", neutral="尚無賣出紀錄"))
-    status = ("已於月末封存" if payload.get("archived") else "本月累積中")
+    status = ("已於月末封存" if payload.get("archived")
+              else "本月累積中" if str(month_key) == (today or taiwan_today()).strftime("%Y-%m")
+              else "整月結算")
     snapshot_note = (f'組合紀錄 {payload.get("snapshot_count", 0)} 筆・最新 {payload.get("last_snapshot_date")}'
                      if payload.get("last_snapshot_date") else "尚無足夠組合紀錄，不顯示報酬比較")
     return f'''<section class="monthly-review">
@@ -8836,12 +8838,19 @@ def render_monthly_review(user_id, month_key, today=None):
 
 
 def archive_monthly_reviews_if_due(today=None):
-    """只在每月最後一日封存；相同鍵的 upsert 使重試與多次觸發安全。"""
+    """月末封存；月末那天是假日或主機沒開時，下個月第一次執行會補上月的。相同鍵 upsert，重試安全。"""
     today = today or taiwan_today()
-    if not _is_last_calendar_day(today):
-        return "月度回顧非月末，不執行"
-    month_key = today.strftime("%Y-%m")
     user_ids = get_monthly_review_user_ids()
+    if not _is_last_calendar_day(today):
+        month_end = today.replace(day=1) - timedelta(days=1)
+        month_key = month_end.strftime("%Y-%m")
+        missing = [uid for uid in user_ids
+                   if not _load_shared_data_snapshot(_month_review_key(uid, month_key),
+                                                     max_age_seconds=4 * 366 * 86400)]
+        saved = sum(1 for uid in missing if save_monthly_review_snapshot(uid, month_key, today=month_end))
+        return (f"補存 {month_key} 月度回顧 {saved}/{len(missing)} 位" if missing
+                else "月度回顧非月末，不執行")
+    month_key = today.strftime("%Y-%m")
     saved = sum(1 for uid in user_ids if save_monthly_review_snapshot(uid, month_key, today=today))
     return f"月度回顧 {month_key} 已封存 {saved}/{len(user_ids)} 位"
 
@@ -11336,7 +11345,8 @@ def _fetch_twse_mis_quotes(codes, market_suffix=None, force_refresh=False, cache
     # User-facing polling must not enqueue dozens of per-symbol retries behind the
     # four MIS workers. In quick mode, return only what the bounded batch fetch found;
     # the caller keeps its last valid display when any symbols are still missing.
-    if recovery_symbols and (not quick_mode or single_recovery_limit):
+    # 收盤一段時間後證交所盤後檔都有了，逐檔重試補不到新東西，只會佔住連線。
+    if taiwan_now().hour < 15 and recovery_symbols and (not quick_mode or single_recovery_limit):
         with _realtime_cache_lock:
             attempts = _TWSE_MIS_CACHE.setdefault("single_attempt_at", {})
             single_batches = []
@@ -14433,11 +14443,11 @@ def _review_price_map(codes, span):
     price_map = {}
     codes = list(dict.fromkeys(codes))
     for offset in range(0, len(codes), 4):
-        if not _background_work_memory_safe(reserve_mb=160):
+        if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB):
             raise RuntimeError("成效統計暫緩：保留網頁服務記憶體，未發布部分統計")
         price_map.update(get_realtime_stocks_bulk(
             codes[offset:offset + 4], workers=1, rng=span, skip_mis=True, request_timeout=5) or {})
-    if not _background_work_memory_safe(reserve_mb=160):
+    if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB):
         raise RuntimeError("成效統計暫緩：保留網頁服務記憶體，未發布部分統計")
     return price_map
 
@@ -23255,7 +23265,7 @@ def _do_daily_snapshot(core_only_recovery=False):
             except Exception as exc:
                 print("⚠️ 短線收盤排程未啟動：%s" % type(exc).__name__, flush=True)
 
-    def optional_stage_ready(stage, reserve_mb=200):
+    def optional_stage_ready(stage, reserve_mb=LIGHT_STAGE_RESERVE_MB):
         # Check the container budget before each expensive unit of work. Leave
         # the last durable checkpoint intact so deferred work is not marked done.
         rss_mb = _current_process_rss_bytes() / (1024 * 1024)
@@ -23268,6 +23278,12 @@ def _do_daily_snapshot(core_only_recovery=False):
         return (f"{today} 的持股與排行榜核心資料已完成；記憶體餘裕不足，"
                 f"暫緩 {stage}，保留進度與上次完整資料，未標記全部完成。")
 
+    # 月度回顧很輕，先存；放在最後的話，後面任何一段因記憶體暫緩，月底那天就會漏存。
+    try:
+        monthly_status = archive_monthly_reviews_if_due(today)
+    except Exception as exc:
+        print("⚠️ 月度回顧封存失敗：%s" % type(exc).__name__, flush=True)
+        monthly_status = "月度回顧暫未封存"
     ind_saved = 0
     if not reached("industry"):
         if not optional_stage_ready("industry"):
@@ -23328,7 +23344,8 @@ def _do_daily_snapshot(core_only_recovery=False):
                 picks_saved += 5
                 _job_mark_progress(job_name, "picks", idx + 1, len(modes))
                 continue
-            if not optional_stage_ready(f"picks-{mode}", reserve_mb=280):
+            if not optional_stage_ready(
+                    f"picks-{mode}", reserve_mb=LIGHT_STAGE_RESERVE_MB if mode == "turning" else 280):
                 return deferred("picks")
             try:
                 if mode == "turning":
@@ -23343,7 +23360,6 @@ def _do_daily_snapshot(core_only_recovery=False):
         _job_mark_progress(job_name, "done", 1, 1)
         current_stage = "done"
 
-    monthly_status = archive_monthly_reviews_if_due(today)
     if taiex_close is None and portfolio_ready:
         try:
             conn = get_db_connection()
@@ -23754,6 +23770,11 @@ def _warm_current_position_quotes():
     return len(user_ids), len(codes), valid, "完成"
 
 
+# 實測（正式站日誌）這些階段只多用 0～30 MiB；門檻訂 200 時，主機平常就用到 350 以上，
+# 等於每天都被略過。留 100 MiB 仍夠網頁使用。
+LIGHT_STAGE_RESERVE_MB = 100
+
+
 def _guarded_background_stage(label, fn, reserve_mb=200):
     """Admit each expensive stage against the container budget, not just the job."""
     rss = _current_process_rss_bytes() / (1024 * 1024)
@@ -23770,16 +23791,22 @@ def _guarded_background_stage(label, fn, reserve_mb=200):
 
 
 def _guarded_history_quotes(codes, rng, market_suffix=None):
-    """Keep all requested symbols, or abort before publishing a partial ranking."""
+    """Keep all requested symbols, or abort before publishing a partial ranking.
+
+    每檔只留日期和收盤價：排名只用這兩欄，兩百檔 ETF 才不會把整份日線都堆在記憶體。
+    """
     codes = list(dict.fromkeys(codes))
     quotes = {}
     for offset in range(0, len(codes), 4):
-        if not _background_work_memory_safe(reserve_mb=200):
+        if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB):
             raise RuntimeError("歷史下載暫緩：記憶體不足，未發布部分排名")
         batch = codes[offset:offset + 4]
-        quotes.update(get_realtime_stocks_bulk(
-            batch, workers=1, rng=rng, market_suffix=market_suffix) or {})
-    if not _background_work_memory_safe(reserve_mb=200):
+        fetched = get_realtime_stocks_bulk(
+            batch, workers=1, rng=rng, market_suffix=market_suffix,
+            skip_mis=True, cache_result=False) or {}
+        for code, quote in fetched.items():
+            quotes[code] = {key: quote.get(key) for key in ("close_dates", "closes")} if quote else {}
+    if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB):
         raise RuntimeError("歷史下載暫緩：記憶體不足，未發布部分排名")
     return quotes
 
@@ -23811,7 +23838,7 @@ def _do_warmup():
         ("名稱對照", get_name_map),
     ]:
         try:
-            data = _guarded_background_stage(label, fn)
+            data = _guarded_background_stage(label, fn, reserve_mb=LIGHT_STAGE_RESERVE_MB)
             shared_data[label] = data or {}
             done.append(f"{label} {len(data) if data else 0}")
         except Exception as e:
@@ -23910,7 +23937,7 @@ def _do_warmup():
         try:
             _existing_ranking, ranking_fresh, _ranking_source = _load_etf_product_ranking_snapshot()
             ranking_payload = _guarded_background_stage("ETF排名", lambda: build_etf_product_rankings(
-                force_refresh=not ranking_fresh), reserve_mb=240)
+                force_refresh=not ranking_fresh), reserve_mb=LIGHT_STAGE_RESERVE_MB)
             done.append("ETF排名 %s（資料日 %s）" % (
                 "已整合" if ranking_payload.get("categories") else "資料不足",
                 ranking_payload.get("market_data_date") or "未標日期"))
@@ -23933,7 +23960,7 @@ def _do_warmup():
     # 分時段記憶體快取，官方報價可覆寫最新價格。週末不把最新收盤誤當成今日行情。
     try:
         user_count, code_count, valid_count, state = _guarded_background_stage(
-            "持股行情", _warm_current_position_quotes, reserve_mb=160)
+            "持股行情", _warm_current_position_quotes, reserve_mb=LIGHT_STAGE_RESERVE_MB)
         done.append(f"持股行情 {valid_count}/{code_count} 檔（{user_count} 人，{state}）")
     except Exception as e:
         print(f"❌ 預熱持股行情失敗: {e}")
@@ -24006,7 +24033,7 @@ def _do_warmup():
     # 使用者第一次點進去直接讀 Supabase 快照，不再現場掃 180 檔 Yahoo。
     try:
         strategy_payload = _guarded_background_stage(
-            "策略研究室", _build_strategy_lab_payload, reserve_mb=280)
+            "策略研究室", _build_strategy_lab_payload, reserve_mb=120)
         saved = _save_strategy_lab_shared_cache(strategy_payload)
         done.append("策略研究室 " + ("已預熱" if saved else "已計算"))
     except Exception as e:
@@ -24017,7 +24044,7 @@ def _do_warmup():
     # 那時抓到的美股是「再前一晚」收盤；warmup 在 07:50 跑，
     # 美股已於約 04:00 收盤，這時抓到的才是最新一盤。
     try:
-        us_count = _guarded_background_stage("美股指數", refresh_us_indices, reserve_mb=160)
+        us_count = _guarded_background_stage("美股指數", refresh_us_indices, reserve_mb=LIGHT_STAGE_RESERVE_MB)
         done.append(f"美股指數 {us_count}")
     except Exception as e:
         print(f"❌ 預熱美股指數失敗: {e}")
@@ -34311,6 +34338,14 @@ _TWSE_MARKET_CALENDAR = {
         "2026-02-27": "和平紀念日補假", "2026-02-28": "和平紀念日", "2026-04-03": "兒童節及民族掃墓節補假", "2026-04-04": "兒童節及民族掃墓節", "2026-04-05": "民族掃墓節", "2026-04-06": "民族掃墓節補假",
         "2026-05-01": "勞動節", "2026-06-19": "端午節", "2026-09-25": "中秋節", "2026-09-28": "孔子誕辰紀念日／教師節", "2026-10-09": "國慶日補假", "2026-10-10": "國慶日", "2026-10-23": "薔琵颱風休市", "2026-10-25": "臺灣光復暨金門古寧頭大捷紀念日", "2026-10-26": "臺灣光復暨金門古寧頭大捷紀念日補假", "2026-12-25": "行憲紀念日",
     },
+    # 證交所「116 年市場開休市日期」；每年 12 月要補上下一年，少了就會把假日當成交易日。
+    2027: {
+        "2027-01-01": "中華民國開國紀念日", "2027-02-02": "春節前休市（僅結算交割）", "2027-02-03": "春節前休市（僅結算交割）",
+        "2027-02-04": "農曆除夕及春節", "2027-02-05": "農曆除夕及春節", "2027-02-06": "農曆除夕及春節", "2027-02-07": "農曆除夕及春節", "2027-02-08": "農曆除夕及春節", "2027-02-09": "春節補假", "2027-02-10": "春節補假",
+        "2027-02-28": "和平紀念日", "2027-03-01": "和平紀念日補假", "2027-04-04": "兒童節及民族掃墓節", "2027-04-05": "兒童節及民族掃墓節", "2027-04-06": "兒童節補假",
+        "2027-04-30": "勞動節補假", "2027-05-01": "勞動節", "2027-06-09": "端午節", "2027-09-15": "中秋節", "2027-09-28": "孔子誕辰紀念日／教師節", "2027-10-10": "國慶日", "2027-10-11": "國慶日補假",
+        "2027-10-25": "臺灣光復暨金門古寧頭大捷紀念日", "2027-12-24": "行憲紀念日補假", "2027-12-25": "行憲紀念日", "2027-12-31": "開國紀念日補假",
+    },
 }
 
 def _twse_calendar_day_info(day):
@@ -34333,11 +34368,11 @@ def _twse_calendar_month_html(year, month):
 def web_admin_market_calendar():
     uid=current_web_user()
     if not uid or not is_admin(uid): return make_response('Forbidden',403)
-    year=int(request.args.get('year',taiwan_today().year) or taiwan_today().year); year=year if year in _TWSE_MARKET_CALENDAR else 2026
+    year=int(request.args.get('year',taiwan_today().year) or taiwan_today().year); year=year if year in _TWSE_MARKET_CALENDAR else max(_TWSE_MARKET_CALENDAR)
     today=taiwan_today(); info=_twse_calendar_day_info(today); status='🟢 今日開市' if info['open'] else '🔴 今日休市'
     events=''.join(f'<div class="mcal-event"><b>{html.escape(k)}</b><span>🔴 {html.escape(v)}</span></div>' for k,v in sorted(_TWSE_MARKET_CALENDAR[year].items()))
     months=''.join(f'<section class="mcal-month"><h3>{m} 月</h3>{_twse_calendar_month_html(year,m)}</section>' for m in range(1,13))
-    body=f'''<style>.mcal-wrap{{max-width:980px;margin:auto}}.mcal-note,.mcal-status,.mcal-month,.mcal-events{{background:#fff;border:1px solid #e4e8ee;border-radius:18px;padding:16px;margin:12px 0}}.mcal-note{{background:#f7f8fa;color:#475467;line-height:1.6}}.mcal-status b{{font-size:20px}}.mcal-grid{{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}}.mcal-head{{font-size:12px;text-align:center;color:#667085;font-weight:700;padding:5px}}.mcal-cell{{min-height:54px;border-radius:10px;background:#f6fbf7;padding:7px;box-sizing:border-box;display:flex;justify-content:space-between;border:1px solid #e5eee7}}.mcal-cell.holiday{{background:#fff5f3;border-color:#f5d2cc}}.mcal-cell.weekend{{background:#fff0f0;color:#c62828;border-color:#f2c8c8}}.mcal-cell.empty{{background:transparent;border:0}}.mcal-cell.today{{outline:3px solid #111;outline-offset:-2px}}.mcal-cell span{{font-size:10px;font-weight:800;color:#667085}}.mcal-cell.open span{{color:#16803c}}.mcal-cell.holiday span{{color:#b42318}}.mcal-event{{display:flex;gap:18px;padding:9px 0;border-bottom:1px solid #edf0f4}}.mcal-event:last-child{{border-bottom:0}}@media(max-width:650px){{.mcal-cell{{min-height:45px;padding:5px;font-size:13px}}.mcal-event{{display:block}}.mcal-event span{{display:block;margin-top:3px}}}}</style><div class="mcal-wrap"><div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>📅 台股交易日曆</h1><p>依臺灣證券交易所（TWSE）公告的市場開休市日期整理，方便檢查 Bot 的交易日判斷。</p></div><div class="mcal-status"><b>{status}</b><p>{today.isoformat()}｜{html.escape(info['note'])}</p></div><div class="mcal-note">🟢 開＝正常交易日　🔴 休＝市場休市／假日　（週末也以紅色顯示）。<br>目前資料以 TWSE 2026 年市場開休市公告為基準。</div>{months}<div class="mcal-events"><h3>2026 休市／特殊日期</h3>{events}</div><div class="mcal-note">官方來源：<a href="https://www.twse.com.tw/holidaySchedule/holidaySchedule?response=html" target="_blank" rel="noopener">TWSE 市場開休市日期</a></div></div>'''
+    body=f'''<style>.mcal-wrap{{max-width:980px;margin:auto}}.mcal-note,.mcal-status,.mcal-month,.mcal-events{{background:#fff;border:1px solid #e4e8ee;border-radius:18px;padding:16px;margin:12px 0}}.mcal-note{{background:#f7f8fa;color:#475467;line-height:1.6}}.mcal-status b{{font-size:20px}}.mcal-grid{{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}}.mcal-head{{font-size:12px;text-align:center;color:#667085;font-weight:700;padding:5px}}.mcal-cell{{min-height:54px;border-radius:10px;background:#f6fbf7;padding:7px;box-sizing:border-box;display:flex;justify-content:space-between;border:1px solid #e5eee7}}.mcal-cell.holiday{{background:#fff5f3;border-color:#f5d2cc}}.mcal-cell.weekend{{background:#fff0f0;color:#c62828;border-color:#f2c8c8}}.mcal-cell.empty{{background:transparent;border:0}}.mcal-cell.today{{outline:3px solid #111;outline-offset:-2px}}.mcal-cell span{{font-size:10px;font-weight:800;color:#667085}}.mcal-cell.open span{{color:#16803c}}.mcal-cell.holiday span{{color:#b42318}}.mcal-event{{display:flex;gap:18px;padding:9px 0;border-bottom:1px solid #edf0f4}}.mcal-event:last-child{{border-bottom:0}}@media(max-width:650px){{.mcal-cell{{min-height:45px;padding:5px;font-size:13px}}.mcal-event{{display:block}}.mcal-event span{{display:block;margin-top:3px}}}}</style><div class="mcal-wrap"><div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>📅 台股交易日曆</h1><p>依臺灣證券交易所（TWSE）公告的市場開休市日期整理，方便檢查 Bot 的交易日判斷。</p></div><div class="mcal-status"><b>{status}</b><p>{today.isoformat()}｜{html.escape(info['note'])}</p></div><div class="mcal-note">🟢 開＝正常交易日　🔴 休＝市場休市／假日　（週末也以紅色顯示）。<br>目前資料以 TWSE {year} 年市場開休市公告為基準。</div>{months}<div class="mcal-events"><h3>{year} 休市／特殊日期</h3>{events}</div><div class="mcal-note">官方來源：<a href="https://www.twse.com.tw/holidaySchedule/holidaySchedule?response=html" target="_blank" rel="noopener">TWSE 市場開休市日期</a></div></div>'''
     return render_page('台股交易日曆',body,'more')
 
 @app.route('/web/admin/features', methods=['GET','POST'])
@@ -37755,7 +37790,7 @@ def _etf_maturity_label(listing_date):
 # 先採價格報酬，因為完整配息紀錄尚未對所有上市 ETF 核實；不把價格報酬冒充含息總報酬。
 ETF_PRODUCT_RANKING_SNAPSHOT_KEY = "etf_product_rankings"
 ETF_PRODUCT_RANKING_CACHE_SECONDS = 900
-ETF_PRODUCT_RANKING_SHARED_MAX_AGE = 3 * 86400
+ETF_PRODUCT_RANKING_SHARED_MAX_AGE = 10 * 86400  # 寧可顯示標了日期的舊排名，也不要整頁沒有名次
 ETF_PRODUCT_RANKING_SCHEMA_VERSION = 5
 ETF_PRODUCT_RANKING_PERIODS = {
     "short": {"label": "短期（近 40 個交易日，約 2 個月）", "days": 40},
@@ -38233,11 +38268,16 @@ def _etf_ranking_snapshot_is_current(payload):
     if int(payload.get("schema_version") or 0) < ETF_PRODUCT_RANKING_SCHEMA_VERSION:
         return False
     data_date = _parse_history_date(payload.get("market_data_date") or payload.get("data_date"))
-    today = taiwan_today()
+    now = taiwan_now()
+    today = now.date()
     if not data_date or data_date > today:
         return False
-    # 交易日要等到當日資料完成；週末／假日沿用最近交易日快照即可。
-    return data_date == today if today.weekday() < 5 else (today - data_date).days <= 3
+    # 收盤前沿用上一個交易日的排名就是最新；15:00 後才需要當天的。
+    # 不然每個交易日早上一打開 ETF 專區就會白重算一次。
+    expected = today if now.hour >= 15 else today - timedelta(days=1)
+    while not is_twse_trading_day(expected):
+        expected -= timedelta(days=1)
+    return data_date >= expected
 
 
 def _load_etf_product_ranking_snapshot():
@@ -38286,26 +38326,23 @@ def _build_etf_product_rankings(force_refresh=False):
         if shared:
             return shared
 
-    if not _background_work_memory_safe(reserve_mb=240):
+    if not _background_work_memory_safe(reserve_mb=LIGHT_STAGE_RESERVE_MB):
         raise RuntimeError("ETF排名暫緩：保留網站記憶體與上次完整快照")
     catalog = get_etf_catalog_products()
-    # 先用一年日線同時滿足大多數短期榜與成熟 ETF 的長期榜，
-    # 不再對全市場每一檔直接抓 2 年；只有長期候選且一年資料不足者才回補。
-    market_history = _fetch_taiex_history("1y")
+    # 長期榜要 250 個交易日，而一年日線只有約 243 天，一定不夠：
+    # 上市夠久的直接抓兩年，其他抓一年，每檔只抓一次。
+    market_history = _fetch_taiex_history("2y")
     codes = [code for code, meta in catalog.items()
              if meta.get("category") in ("主動式", "高股息", "市值型", "主題型")]
-    quotes = _guarded_history_quotes(codes, "1y", market_suffix=".TW") if codes else {}
     cutoff = taiwan_today() - timedelta(days=320)
     long_candidates = []
     for code in codes:
         listing = _parse_history_date((catalog.get(code) or {}).get("listing_date"))
         if listing and listing <= cutoff:
             long_candidates.append(code)
-    long_fallback_codes = [code for code in long_candidates
-                           if len(_history_from_quote(quotes.get(code) or {})) < 250]
-    if long_fallback_codes:
-        quotes.update(_guarded_history_quotes(
-            long_fallback_codes, "2y", market_suffix=".TW"))
+    quotes = _guarded_history_quotes(long_candidates, "2y", market_suffix=".TW")
+    quotes.update(_guarded_history_quotes(
+        [code for code in codes if code not in quotes], "1y", market_suffix=".TW"))
     period_rows = {key: {"active": [], "dividend": [], "market": [], "theme": []}
                    for key in ETF_PRODUCT_RANKING_PERIODS}
     category_key = {"主動式": "active", "高股息": "dividend",
@@ -43921,7 +43958,9 @@ def _stock_events(code, network=True):
     known = {e["id"] for e in material}
     material = material + [e for e in store_events if e.get("code") == code and e.get("kind") in ("material", "buyback")
                            and e["id"] not in known]
-    conferences = _company_conferences(today) if network else [e for e in store_events if e.get("kind") == "conference"]
+    # 法說會一覽要連抓四頁、中間還要停頓，約 10 秒；背景工作每 6 小時會抓好，開頁不現場抓。
+    fetched = (_COMPANY_EVENTS_CACHE.get("conferences") or (0, None))[1]
+    conferences = fetched or [e for e in store_events if e.get("kind") == "conference"]
     return company_events.pick(code, material, conferences, [e for e in store_events if e.get("kind") == "insider"], today)
 
 
@@ -48030,6 +48069,20 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
     Array.prototype.slice.call(container.querySelectorAll('.hv2-empty')).forEach(function(el){el.remove();});
     if(!items||!items.length){var empty=document.createElement('div');empty.className='hv2-empty';empty.textContent='目前沒有可顯示的項目。';container.appendChild(empty);}
   }
+  // 主卡的總市值、總損益跟著同一批股價走；只更新「今天」會讓兩邊對不起來。有一檔缺價就先不動。
+  function updateHoldingTotals(quotes){
+    if(window.StockBotFugle&&window.StockBotFugle.active())return;
+    var value=0,profit=0,cost=0,ready=true,cards=document.querySelectorAll('#hv2 .hv2-hold[data-code]');
+    cards.forEach(function(card){
+      var q=quotes[card.dataset.code],close=Number(q&&q.close),amount=close*Number(card.dataset.shares),paid=Number(card.dataset.cost);
+      if(!(amount>0)||!(paid>0)){ready=false;return;}
+      value+=amount;cost+=paid;profit+=amount*(1-Number(card.dataset.exitRate||0))-paid;
+    });
+    if(!cards.length||!ready)return;
+    var total=document.querySelector('[data-home-privacy-card] .hv2-px[data-home-sensitive]'),gain=document.querySelector('#hv2 .hv2-head-r>b');
+    if(total){var shown=Math.round(value).toLocaleString('en-US');total.dataset.homeOriginal=shown;if(window.__stockbotHomePrivacyMasked!==true)setText(total,shown);}
+    if(gain)updateQuote(gain,pct(profit/cost*100),true);
+  }
   function updateHoldingQuotes(quotes,amounts){
     document.querySelectorAll('#hv2 .hv2-hold[data-code]').forEach(function(card){
       var q=quotes[card.dataset.code];if(!q||q.close==null||!Number.isFinite(Number(q.close))||Number(q.close)<=0)return;
@@ -48099,7 +48152,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
       if(liveReady){
         updateQuote(homeRoot.querySelector('[data-home-relative]'),portfolio.relative!=null?pct(portfolio.relative):(portfolio.pct==null?'資料不足':'—'),true);
       }
-      if(liveReady)updateHoldingQuotes(data.quotes||{},portfolio.day_amounts||{});
+      if(liveReady){updateHoldingQuotes(data.quotes||{},portfolio.day_amounts||{});updateHoldingTotals(data.quotes||{});}
       var positive=liveReady?(portfolio.positive||[]):null,negative=liveReady?(portfolio.negative||[]):null;
       if(liveReady)queueContributions(positive,negative,portfolio.impact_counts,portfolio.impact_sums);
       // 尚未取得今日報價的檔要說出來，不能讓它們無聲消失——

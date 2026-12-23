@@ -21,7 +21,8 @@ class DailySnapshotMemoryTests(unittest.TestCase):
     def snapshot(self, stage, admission):
         cursor = Mock()
         cursor.fetchone.return_value = (0,)
-        ns = dict(taiwan_today=lambda: datetime.date(2026, 11, 9),
+        ns = dict(LIGHT_STAGE_RESERVE_MB=100, archive_monthly_reviews_if_due=Mock(return_value=''),
+                  taiwan_today=lambda: datetime.date(2026, 11, 9),
                   taiwan_now=lambda: datetime.datetime(2026,11,9,16),
                   _job_get_progress=lambda _: {'stage': stage, 'index': 0, 'total': 3},
                   get_all_position_user_ids=lambda: ['owner'],

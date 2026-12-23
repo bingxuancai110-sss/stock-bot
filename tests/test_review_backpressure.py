@@ -82,7 +82,7 @@ class ReviewBackpressureTests(unittest.TestCase):
         bulk = Mock(side_effect=Captured)
         ns = dict(get_picks_since=lambda *args: picks, get_realtime_stocks_bulk=bulk,
                   _background_work_memory_safe=Mock(return_value=True))
-        exec(self.compiled['_review_price_map'], ns)
+        ns['LIGHT_STAGE_RESERVE_MB'] = 100; exec(self.compiled['_review_price_map'], ns)
         exec(self.compiled['evaluate_picks'], ns)
         with self.assertRaises(Captured):
             ns['evaluate_picks']('radar')
@@ -93,7 +93,7 @@ class ReviewBackpressureTests(unittest.TestCase):
         codes = [str(i) for i in range(200)]
         bulk = Mock(side_effect=lambda batch, **kwargs: {code: {'close': 10} for code in batch})
         ns = dict(get_realtime_stocks_bulk=bulk, _background_work_memory_safe=Mock(return_value=True))
-        exec(self.compiled['_review_price_map'], ns)
+        ns['LIGHT_STAGE_RESERVE_MB'] = 100; exec(self.compiled['_review_price_map'], ns)
         result = ns['_review_price_map'](codes, '6mo')
         self.assertEqual(set(result), set(codes))
         self.assertEqual(bulk.call_count, 50)
@@ -103,7 +103,7 @@ class ReviewBackpressureTests(unittest.TestCase):
         bulk = Mock(return_value={'2330': {'close': 10}})
         ns = dict(get_realtime_stocks_bulk=bulk,
                   _background_work_memory_safe=Mock(side_effect=[True, False]))
-        exec(self.compiled['_review_price_map'], ns)
+        ns['LIGHT_STAGE_RESERVE_MB'] = 100; exec(self.compiled['_review_price_map'], ns)
         with self.assertRaisesRegex(RuntimeError, '未發布部分統計'):
             ns['_review_price_map']([str(i) for i in range(8)], '6mo')
         self.assertEqual(bulk.call_count, 1)
