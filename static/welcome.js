@@ -155,9 +155,9 @@
     f.addEventListener('click', function () { openSheet(f); });
     f.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSheet(f); } });
   });
-  // 往下滑時，每個區塊的卡片依序淡入（減少動態效果時不做）
+  // 往下滑時，每個區塊的卡片依序淡入（減少動態效果時不做；介紹頁另有自己的一套）
   (function () {
-    if (!('IntersectionObserver' in window)) return;
+    if (!('IntersectionObserver' in window) || document.body.classList.contains('wl-ab')) return;
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     var items = document.querySelectorAll('.wl-section .wl-head, .wl-section [data-wl-shot], .wl-section .wl-step, .wl-section .wl-shot2, .wl-section details, .wl-section .wl-notice, .wl-closing, .wl-stat, .wl-theme, .wl-day-i, .wl-note');
     if (!items.length) return;
@@ -200,14 +200,93 @@
   // 手機：滑過首屏後，底部出現「開始使用」；看到最後的收尾區或頁尾就收起來
   (function () {
     var bar = document.querySelector('[data-wl-sticky]');
-    var hero = document.querySelector('.wl-hero');
+    var hero = document.querySelector('.wl-hero, .ab-hero');
     if (!bar || !hero) return;
-    var end = document.querySelector('.wl-closing');
+    var end = document.querySelector('.wl-closing, .ab-closing');
     function upd() {
       var past = hero.getBoundingClientRect().bottom < 0;
       var atEnd = end && end.getBoundingClientRect().top < window.innerHeight;
-      bar.classList.toggle('is-on', past && !atEnd);
+      var st = document.querySelector('[data-ab-story]'), inStory = false;
+      if (st) { var sr = st.getBoundingClientRect(); inStory = sr.top < window.innerHeight * 0.5 && sr.bottom > window.innerHeight * 0.5; }
+      bar.classList.toggle('is-on', past && !atEnd && !inStory);
     }
     window.addEventListener('scroll', upd, { passive: true }); upd();
+  })();
+  // ───── 介紹頁：往下滑才出現（從下、左、右滑進或放大），首屏開場、逐頁導覽 ─────
+  (function () {
+    var body = document.body;
+    if (!body.classList.contains('wl-ab')) return;
+    var reduce2 = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // 逐頁導覽：手機固定在畫面上，往下滑換頁
+    var story = document.querySelector('[data-ab-story]');
+    if (story) {
+      var slides = [].slice.call(story.querySelectorAll('.ab-slide'));
+      var panes = [].slice.call(story.querySelectorAll('.ab-pane'));
+      var tabs = [].slice.call(story.querySelectorAll('[data-ab-go]'));
+      var n = slides.length, cur = 0, raf = 0;
+      var set = function (i) {
+        if (i === cur) return;
+        var back = i < cur; cur = i;
+        story.style.setProperty('--ai', i);
+        story.classList.toggle('is-back', back);
+        slides.forEach(function (e, k) { e.classList.toggle('out', e.classList.contains('on') && k !== i); e.classList.toggle('on', k === i); });
+        panes.forEach(function (e, k) { e.classList.toggle('out', e.classList.contains('on') && k !== i); e.classList.toggle('on', k === i); });
+        tabs.forEach(function (e, k) { e.classList.toggle('on', k === i); e.classList.toggle('done', k < i); });
+      };
+      var calc = function () {
+        var r = story.getBoundingClientRect(), span = r.height - window.innerHeight;
+        var p = span > 0 ? Math.min(0.999, Math.max(0, -r.top / span)) : 0;
+        story.style.setProperty('--ap', p.toFixed(4));
+        set(Math.floor(p * n));
+      };
+      window.addEventListener('scroll', function () { cancelAnimationFrame(raf); raf = requestAnimationFrame(calc); }, { passive: true });
+      window.addEventListener('resize', calc);
+      tabs.forEach(function (b, i) {
+        b.addEventListener('click', function () {
+          var top = story.getBoundingClientRect().top + window.scrollY, span = story.offsetHeight - window.innerHeight;
+          window.scrollTo({ top: top + span * (i + 0.5) / n, behavior: reduce2 ? 'auto' : 'smooth' });
+        });
+      });
+      calc();
+    }
+
+    if (reduce2 || !('IntersectionObserver' in window)) { body.classList.add('ab-ready'); return; }
+
+    // 標記要「滑到才出現」的東西：方向、延遲
+    var plan = [
+      ['.ab-intro h2', 'up', 0], ['.ab-intro p', 'up', 1],
+      ['.ab-stage', 'zoom', 0],
+      ['.wl-notes-copy', 'left', 0], ['.wl-lock-scr', 'right', 1], ['.wl-note', 'drop', 'i'], ['.wl-demo-note2', 'up', 3],
+      ['.ab-head', 'up', 0], ['.wl-theme', 'rise', 'i'], ['.wl-step', 'up', 'i'],
+      ['.wl-faq details', 'left', 'i'], ['.ab-closing', 'zoom', 0], ['.wl-foot', 'up', 0]
+    ];
+    var els = [];
+    plan.forEach(function (row) {
+      document.querySelectorAll(row[0]).forEach(function (el, idx) {
+        if (el.hasAttribute('data-rv')) return;
+        var d = row[2] === 'i' ? idx : row[2];
+        el.setAttribute('data-rv', row[1]);
+        el.style.setProperty('--rd', (d * 0.12).toFixed(2) + 's');
+        els.push(el);
+      });
+    });
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+    }, { rootMargin: '0px 0px -12% 0px', threshold: 0.05 });
+    els.forEach(function (el) { io.observe(el); });
+    // 保險：滑到最底就全部顯示
+    window.addEventListener('scroll', function () {
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 30) els.forEach(function (el) { el.classList.add('in'); });
+    }, { passive: true });
+
+    // 首屏：開場依序進場，往下滑時三張截圖以不同速度移動（視差）
+    requestAnimationFrame(function () { body.classList.add('ab-ready'); setTimeout(function () { body.classList.add('ab-scrolling'); }, 2200); });
+    var crops = [].slice.call(document.querySelectorAll('.ab-crop')), hraf = 0;
+    var par = function () {
+      var y = window.scrollY; if (y > 1200) return;
+      crops.forEach(function (c, k) { c.style.setProperty('--py', (-y * [0.12, 0.22, 0.32][k]).toFixed(1) + 'px'); });
+    };
+    window.addEventListener('scroll', function () { cancelAnimationFrame(hraf); hraf = requestAnimationFrame(par); }, { passive: true });
   })();
 })();
