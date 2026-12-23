@@ -1,5 +1,7 @@
 import datetime as D
 
+import pytest
+
 import swing_list
 
 
@@ -209,9 +211,26 @@ def test_add_once_then_trailing_exit():
     assert held["peak"] > 1.5 and not book["sell"]
     at = swing_list.levels(held)
     assert at["exit"] > at["cost"] and swing_list.exit_word(at) == "停利"
-    for day in ("20261215", "20261216", "20261217", "20261218"):
+    for day in ("20261215", "20261216"):
         swing_list.step(book, day, snap(_1001=-0.08))
     assert "停利" in book["sell"]["1001"]
+
+
+def test_trail_tightens_after_thirty_percent():
+    held = dict(close=120.0, growth=1.2, base=1.0, peak=1.29, added="20261207")
+    assert swing_list.levels(held)["exit"] == pytest.approx(96.75)      # 還沒漲過 30%：回落 25%
+    held["peak"] = 1.3
+    assert swing_list.levels(held)["exit"] == pytest.approx(110.5)      # 漲過 30%：回落 15%
+    held.update(base=1.1, locked=True)
+    assert swing_list.levels(held)["exit"] == pytest.approx(110.5)      # 加碼墊高成本也不放寬
+
+    book = started()
+    for day in ("20261203", "20261204", "20261207", "20261208", "20261209", "20261210"):
+        swing_list.step(book, day, snap(_1001=0.08))
+    assert book["holdings"]["1001"]["locked"] and not book["sell"]
+    for day in ("20261211", "20261214"):
+        swing_list.step(book, day, snap(_1001=-0.08))
+    assert "回落超過 15%，停利" in book["sell"]["1001"]
 
 
 def test_limit_up_postpones_the_add():
