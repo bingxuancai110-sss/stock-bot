@@ -49,13 +49,13 @@ def test_revenue_month_counts_from_the_11th():
 
 
 def test_market_filter():
-    assert swing_list.above_ma20([d["i"] for d in history()])
-    assert not swing_list.above_ma20([d["i"] for d in history(index_step=-1.0)])
+    assert swing_list.market_strong([d["i"] for d in history()])
+    assert not swing_list.market_strong([d["i"] for d in history(index_step=-1.0)])
 
 
 def ranked(count=40):
     return [{"code": str(1000 + n), "name": "股%d" % n, "close": 50.0, "place": n, "ret60": 0.5,
-             "rev": 1.0, "p": [0.9, 0.8, 1.0]} for n in range(1, count + 1)]
+             "rev": 1.0, "turnover": 500.0, "p": [0.9, 0.8, 1.0]} for n in range(1, count + 1)]
 
 
 def snap(index=200, **returns):
@@ -209,3 +209,17 @@ def test_limit_up_postpones_the_add():
     swing_list.step(book, "20261203", snap(_1001=0.1))
     swing_list.step(book, "20261204", snap(_1001=0.1))
     assert not book["holdings"]["1001"]["added"] and book["add"] == ["1001"]
+
+
+def test_market_needs_month_line_above_quarter_line():
+    falling = [200 - n for n in range(55)]
+    assert not swing_list.market_strong(falling + [150, 155, 160, 165, 170])    # 站上月線，但月線還在季線下
+    assert not swing_list.market_strong([1.0 + n for n in range(59)])           # 天數不夠
+
+
+def test_thin_names_are_ranked_but_not_bought():
+    book = swing_list.new_book("20261201", history())
+    order = ranked()
+    order[0]["turnover"] = 200.0
+    swing_list.rebalance(book, "20261201", order)
+    assert [p["code"] for p in book["buy"]] == ["1002", "1003", "1004"]

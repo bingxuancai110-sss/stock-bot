@@ -5,7 +5,7 @@
 - 60 日已漲超過 150% 的不買，手上已有的不受影響。
 - 每檔先買七成，漲 10% 再加三成；賺過 50% 後從高點回落 20% 就停利。
 - 換股日還在前 30 名就續抱；掉出去才賣，空位由前面的名次補。
-- 換股日之間每天收盤檢查：跌破平均成本 15% 就賣；大盤收在 20 日均線下就全部賣掉。
+- 換股日之間每天收盤檢查：跌破平均成本 15% 就賣；大盤收在 20 日均線下、或 20 日均線低於 60 日均線，就全部賣掉。
 - 訊號當天收盤後出，隔天收盤價成交；隔天還跌停就當作賣不掉，再等一天。
 
 規則來自 2022–2026 回測（見 docs/swing-list.md），上線後的成績才算數。
@@ -25,6 +25,7 @@ WINDOW = 61                 # 60 個日報酬需要 61 天
 REBALANCE_DAYS = 10
 SIZES = (3, 5, 10)          # 同時持有幾檔；第一個是頁面預設
 MIN_VALUE_M = 100           # 20 日均成交金額（百萬元）
+BUY_VALUE_M = 300           # 要買的門檻再高一點：20 日均成交金額 3 億
 KEEP_PLACE = 30             # 換股日還在這個名次內就續抱
 MAX_RUN = 1.5               # 60 日漲超過這麼多就不追（1.5 = 150%）
 STOP = 0.15                 # 比平均成本低這麼多就賣
@@ -174,7 +175,7 @@ def rank_all(history, revenues):
         if all(s is not None for s in sales) and max(sales) > 0:
             record[code] = sales[0] / max(sales)
         detail[code] = {"code": code, "name": name, "close": close,
-                        "ret60": momentum[code], "rev": record.get(code)}
+                        "ret60": momentum[code], "rev": record.get(code), "turnover": value}
     ranks = [_percentiles(f) for f in (momentum, swing, record)]
     scores = {code: sum(r[code] for r in ranks) / 3
               for code in momentum if all(code in r for r in ranks)}
@@ -183,8 +184,12 @@ def rank_all(history, revenues):
             for n, code in enumerate(ordered)]
 
 
-def above_ma20(closes):
-    return len(closes) >= 20 and closes[-1] > sum(closes[-20:]) / 20
+def market_strong(closes):
+    """大盤多頭：收盤在月線上，而且月線在季線上。"""
+    if len(closes) < 60:
+        return False
+    month, quarter = sum(closes[-20:]) / 20, sum(closes[-60:]) / 60
+    return closes[-1] > month > quarter
 
 
 # ── 模擬帳戶：起始資金 1，最多 book["size"] 檔、每檔平均分 ──
@@ -258,15 +263,15 @@ def step(book, day, snapshot):
         held["added"] = day
         _log(book, day, "add", code, held["name"], f"比第一次買進漲 {ADD_AT * 100:.0f}% 以上，加碼三成")
     book["sell"], book["buy"], book["add"] = waiting, [], []
-    book["index"] = (book["index"] + [snapshot["i"]])[-20:]
+    book["index"] = (book["index"] + [snapshot["i"]])[-60:]
     book["curve"] = (book["curve"] + [[day, round(equity(book), 5), snapshot["i"]]])[-260:]
 
-    book["market_ok"] = above_ma20(book["index"])
+    book["market_ok"] = market_strong(book["index"])
     for code, held in holdings.items():
         if code in book["sell"]:
             continue
         if not book["market_ok"]:
-            book["sell"][code] = "大盤跌破月線，全部先出場"
+            book["sell"][code] = "大盤轉弱，全部先出場"
         elif _gain(held) <= -STOP:
             book["sell"][code] = f"比平均成本低超過 {STOP * 100:.0f}%，停損"
         elif held["peak"] >= 1 + TRAIL_ON and held["growth"] <= held["peak"] * (1 - TRAIL):
@@ -279,7 +284,8 @@ def rebalance(book, day, ranked):
     """換股日：強的續抱、掉出前 30 名的賣、空位補上。"""
     book["signal_day"] = day
     size = book["size"]
-    buyable = [p for p in ranked[:KEEP_PLACE] if p["ret60"] <= MAX_RUN]      # 漲過頭的不追
+    buyable = [p for p in ranked[:KEEP_PLACE] 
+               if p["ret60"] <= MAX_RUN and p["turnover"] >= BUY_VALUE_M]      # 漲過頭、成交太少的不買
     if not book["market_ok"]:
         book["watch"], book["buy"] = buyable[:size], []
         return
@@ -302,9 +308,9 @@ def rebalance(book, day, ranked):
 
 
 def new_book(day, history, size=SIZES[0]):
-    closes = [d["i"] for d in history[-20:]]
+    closes = [d["i"] for d in history[-60:]]
     return {"size": size, "cash": 1.0, "holdings": {}, "sell": {}, "buy": [], "add": [], "watch": [], "log": [], "index": closes,
-            "curve": [[day, 1.0, closes[-1]]], "market_ok": above_ma20(closes), "signal_day": None}
+            "curve": [[day, 1.0, closes[-1]]], "market_ok": market_strong(closes), "signal_day": None}
 
 
 # ── 排程 ──
@@ -383,7 +389,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
 
 # 五年回測：各年報酬、換不同天開始時最慘的回落（%）、賺錢的比例（%）。
 MARKET_YEARS = (("2022", -22), ("2023", 27), ("2024", 28), ("2025", 26), ("2026", 36))
-BACKTEST = {3: ((34, 47, 51, 10, 37), 42, 46), 5: ((21, 53, 37, 13, 30), 41, 45), 10: ((9, 31, 30, 23, 21), 28, 43)}
+BACKTEST = {3: ((-6, 45, 79, 43, 24), 32, 48), 5: ((-6, 30, 67, 38, 21), 26, 47), 10: ((-4, 21, 48, 30, 14), 26, 45)}
 
 CSS = """
 .sw{font-family:var(--rd-num,inherit);color:var(--ink,#1D2939)}
@@ -537,14 +543,14 @@ def _fresh_levels(close):
 def _hero(book, left):
     count = len(book["holdings"])
     if count:
-        title, text = f"抱著 {count} 檔", "大盤在月線上，照名單抱。"
+        title, text = f"抱著 {count} 檔", "大盤多頭，照名單抱。"
         if not book["market_ok"]:
-            title, text = "明天全部出場", "大盤收在月線下，先把股票賣掉。"
+            title, text = "明天全部出場", "大盤轉弱，先把股票賣掉。"
     elif book["buy"]:
-        title, text = f'明天進場 {len(book["buy"])} 檔', "大盤在月線上，可以開始。"
+        title, text = f'明天進場 {len(book["buy"])} 檔', "大盤多頭，可以開始。"
     else:
-        title, text = "現在空手", ("大盤還在月線下，先不買。" if not book["market_ok"]
-                                  else "大盤已站回月線，等換股日再進場。")
+        title, text = "現在空手", ("大盤還沒轉強，先不買。" if not book["market_ok"]
+                                  else "大盤已經轉強，等換股日再進場。")
     curve, body = book["curve"], ""
     if len(curve) > 1:
         mine = [c[1] for c in curve]
@@ -614,7 +620,7 @@ def _holding(code, held, first_open=False):
 
 def _backtest(size):
     mine_years, worst, win = BACKTEST[size]
-    top, bottom = 65, -25
+    top, bottom = 80, -25
 
     def bar(value, cls):
         return (f'<i class="{cls}" style="--t:{(top - max(value, 0)) / (top - bottom) * 100:.1f}%;'
@@ -630,13 +636,13 @@ def _backtest(size):
 
 
 RULES = (
-    ("股票怎麼挑", "三項加起來排名：60 天漲最多、股價最活潑、月營收接近一年最高。從第 1 名往下買，每檔分到一樣多錢，成交金額要 1 億以上，股價 10 到 1000 元。"),
+    ("股票怎麼挑", "三項加起來排名：60 天漲最多、股價最活潑、月營收接近一年最高。從第 1 名往下買，每檔分到一樣多錢，平均一天成交 3 億以上才買，股價 10 到 1000 元。"),
     ("漲很多了還追嗎", "60 天漲超過 150% 就不買。其他漲多的照買：五年測下來，等拉回或靠近支撐才買，成績反而比較差。"),
     ("加碼和停利", "先買七成，漲 10% 再加三成。賺過 50% 之後，從最高點回落 20% 就賣。不設固定停利也不分批減碼：五年測下來，漲 20% 到 50% 就先賣，報酬會變少，跌的時候也沒有少賠。"),
     ("中間大跌怎麼辦", "每天收盤檢查。比平均成本低 15% 就出「賣出」，不等換股日。遇到跌停賣不掉，會一直掛到賣掉為止，所以實際可能賠超過 15%。"),
     ("時間到還很強呢", "續抱。換股日還在前 30 名就不賣，掉出去才換。"),
-    ("為什麼不只買第 1 名", "五年測下來，只買 1 檔平均每年 +9%，途中最慘跌掉 81%；買 3 檔平均每年 +34%，最慘 42%。"),
-    ("大盤轉弱呢", "大盤收在月線下，隔天全部賣掉，等下一個換股日大盤站回月線再買。"),
+    ("為什麼不只買第 1 名", "五年測下來，只買 1 檔平均每年 +17%，途中最慘跌掉 55%；買 3 檔平均每年 +34%，最慘 32%。"),
+    ("大盤轉弱呢", "大盤要收在月線上，而且月線高於季線，才算多頭。只要一項不符合，隔天就全部賣掉，等下一個換股日轉強再買。"),
 )
 
 
