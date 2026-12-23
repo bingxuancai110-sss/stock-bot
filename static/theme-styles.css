@@ -210,6 +210,17 @@ html[data-ui-theme] body:not(.auth-entry-page) .app-header :is(a,button) {
   background:var(--st-surface) !important; color:var(--st-ink) !important; border-color:var(--st-line) !important;
 }
 
+/* 交易紀錄：列表是白卡片，字和金額不要貼到卡片邊 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .rows > .row { padding-inline:16px !important; }
+@media (max-width:480px) { html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #tradeFilters .fields { grid-template-columns:repeat(2,minmax(0,1fr)) !important; } }
+
+/* 漫畫風格：反查的查詢鍵 */
+:root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .etf-lookup .lookup-search button { background:var(--st-accent) !important; color:var(--st-on-accent) !important; -webkit-text-fill-color:currentColor !important; }
+
+/* 富果面板停用中的按鈕：字太淡看不清楚 */
+html[data-ui-theme] body:not(.auth-entry-page) .quote-lab button:disabled { opacity:.72 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) .quote-lab button:not(.primary) { -webkit-text-fill-color:currentColor !important; }
+
 /* ───────────── 3. 深色風格（夜間、霓虹）：補白底元件 ───────────── */
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content :is(
   section,article,details,aside,
@@ -235,6 +246,37 @@ html[data-ui-theme] body:not(.auth-entry-page) .app-header :is(a,button) {
   color:inherit !important; -webkit-text-fill-color:currentColor !important;
 }
 
+/* 沒指定顏色的字跟著深色底走，不要沿用淺色風格的深字 */
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content { color:var(--st-ink) !important; }
+/* 選股標籤、設定小徽章、測試版標記：淺色藥丸換成半透明底 */
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.wbx-tags span,.sh-badge,.sh-ico) { background:rgba(125,185,214,.16) !important; color:#A9D3E8 !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.wbx-tags .gold,.wbx-tags .warn,.sh-badge.w,.sh-amber,.sw-beta b) { background:rgba(242,181,68,.16) !important; color:#F2C66D !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.sh-badge.g,.sh-green) { background:rgba(60,203,139,.16) !important; color:#6FE0AE !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .sh-rose { background:rgba(255,107,97,.16) !important; }
+/* 通知台、名單、交易紀錄、盤前、產業地圖、波段：漏掉的淺色底 */
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .notice-center-tabs a:is(.on,.active,[aria-current]) { background:var(--st-accent-soft) !important; color:var(--st-ink) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.watch-dashboard-form,.watch-dashboard-head,.monthly-action,.monthly-metric,.premarket-status,.im-deck-controls,.sw-sizes,.sw-fac > div) { background:var(--st-soft) !important; background-image:none !important; border-color:var(--st-line) !important; color:var(--st-ink) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .im-chart-chip:is(.leading,.lagging,.improving,.weakening) { background:var(--st-soft) !important; color:var(--st-ink) !important; -webkit-text-fill-color:currentColor !important; border-color:var(--st-line) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .im-chart-chip :is(b,span,small) { color:inherit !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.history-note,.us-alert-value) { color:var(--st-ink-soft) !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .us-pill { color:#E8EFF4 !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #hv2 .hv2-h { color:var(--st-ink) !important; -webkit-text-fill-color:currentColor !important; }
+/* 亮色底配深字：賣出鍵、除權息月份、亮色主鍵 */
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(#portfolio-v2 .p4-actions > .p2-sell-action,#portfolio-v2 .p3-card .p2-card-actions .p2-sell-action,.exd-date small) { color:var(--st-on-accent) !important; -webkit-text-fill-color:currentColor !important; }
+
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.rows .name,.im-deck-label) { color:var(--st-ink) !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .im-rank-outside { background:var(--st-soft) !important; color:var(--st-ink) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .band span { color:var(--st-on-accent) !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .settings-line-btn:not(.is-quiet) { color:#fff !important; }
+
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .etf-lookup .lookup-search button { background:var(--st-accent) !important; color:var(--st-on-accent) !important; -webkit-text-fill-color:currentColor !important; }
+/* 深色風格把字統一變白時，漲跌要留住紅綠 */
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(#hv2 .hv2-watch span.up,#industry-map :is(b,span,small).up) { color:var(--st-up) !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.home-impact-section :is(.hv2-gsum,strong).up,.mp2-up,.hc-up,.wbx-up,.hr-up,.rise,.monthly-metric .up,.watch-dashboard-price .up,.im-tile.up strong) { color:var(--st-up) !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(#hv2 .hv2-watch span:is(.down,.warn),#industry-map :is(b,span,small).down) { color:var(--st-down) !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.home-impact-section :is(.hv2-gsum,strong).down,.mp2-down,.hc-down,.wbx-down,.hr-down,.fall,.monthly-metric .down,.watch-dashboard-price .down,.im-tile.down strong) { color:var(--st-down) !important; -webkit-text-fill-color:currentColor !important; }
+
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .impact-stale { background:var(--st-soft) !important; color:var(--st-ink-soft) !important; }
 /* 個股頁與個股清單：整列可以點，但不是按鈕，底色跟著卡片，漲跌與判讀的顏色保留 */
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content :is(:is(#sp-detail,#wb-detail) .wbk-cap button,#sp-detail .sp-q > summary.ui-control,#wb-detail .sp-q > summary.ui-control,.sk-t a.sk-r.ui-control) { background-color:transparent !important; }
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content :is(#sp-detail,#wb-detail .wbk,.sk-t) :is(.up,.wbk-tone-up,.t-up,.wbv-up) { color:var(--st-up) !important; }

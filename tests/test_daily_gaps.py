@@ -48,3 +48,15 @@ def test_failed_request_keeps_the_page_working():
     def get(*args, **kwargs):
         raise OSError
     assert daily_gaps.fill("0050", "0050.TW", [at(22)], [None], TODAY, get) == {}
+
+
+def test_last_session_uses_reported_price_after_midnight():
+    quote = {"close": [2145, None], "high": [2180, 2135], "low": [2135, 2060], "open": [2165, 2125], "volume": [1, 25710345]}
+    meta = {"regularMarketPrice": 2065, "regularMarketTime": at(23, 13, 30)}
+    stamps, next_day = [at(22), at(23)], date(2026, 12, 24)
+    assert daily_gaps.last_session(meta, stamps, quote, next_day) == {date(2026, 12, 23): (2065, 2135, 2060, 25710345, 2125)}
+    assert daily_gaps.last_session(meta, stamps, quote, TODAY) == {}  # 當天還沒過完，不拿延遲價當收盤
+    old = {"regularMarketPrice": 2145, "regularMarketTime": at(22, 13, 30)}
+    assert daily_gaps.last_session(old, stamps, quote, next_day) == {}  # 報的是前一天
+    assert daily_gaps.last_session(meta, stamps, {**quote, "close": [2145, 2070]}, next_day) == {}
+    assert daily_gaps.last_session({}, stamps, quote, next_day) == {}

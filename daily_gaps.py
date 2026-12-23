@@ -33,6 +33,25 @@ def daily_from_intraday(chart):
     return out
 
 
+def last_session(meta, timestamps, quote, today):
+    """過了午夜，Yahoo 常把剛結束那天的收盤留空，只在 meta 報最後成交價；用它補那一天，格式同 fill。
+
+    只補「meta 報價日期就是那天、而且那天已經過完」的空白；不然畫面會整個退回再前一天的股價。
+    """
+    try:
+        price, seen = float(meta["regularMarketPrice"]), datetime.fromtimestamp(int(meta["regularMarketTime"]), _TZ)
+    except (KeyError, TypeError, ValueError):
+        return {}
+    closes = quote.get("close") or []
+    if price <= 0 or seen.date() >= today or not timestamps or len(closes) != len(timestamps) or closes[-1] is not None:
+        return {}
+    if datetime.fromtimestamp(timestamps[-1], _TZ).date() != seen.date():
+        return {}
+    last = lambda key: ((quote.get(key) or [None])[-1])
+    return {seen.date(): (price, max(last("high") or price, price), min(last("low") or price, price),
+                          last("volume") or 0, last("open") or price)}
+
+
 def fill(code, symbol, timestamps, closes, today, get):
     """要補的日子 {日期: (收, 高, 低, 量, 開)}；沒有空白就不連網，抓不到就回空的。"""
     days = missing_days(code, timestamps, closes, today)

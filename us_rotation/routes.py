@@ -134,6 +134,7 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection,
 #us-radar .signal-on .us-signal-distance{background:#fae7e0;color:#9a4b36}#us-radar .confirm-on .us-signal-distance{background:#e0f2ea;color:#236951}
 #us-radar .us-signal-date{display:block;font-size:11px;line-height:1.8;color:#6d8190}
 #us-radar .us-research{border:0;border-top:1px solid #dce6ec;border-radius:0;box-shadow:none;margin:14px 0 0;padding:12px 0 0;background:transparent}
+#app-page-content #us-radar .us-hero .us-research>summary{color:#e4eff6!important;-webkit-text-fill-color:#e4eff6!important}
 #us-radar .us-research>summary{display:list-item;list-style:disclosure-closed;font-size:12px;font-weight:800;color:#49697f;cursor:pointer;padding:2px 0;background:transparent;border:0}
 #us-radar .us-alert-stat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;font-size:11px;padding:9px 0;line-height:1.7}#us-radar .us-alert-stat b{text-align:right;overflow-wrap:anywhere}
 #us-radar .us-alert-foot,#us-radar .us-note{font-size:11px;line-height:1.85}#us-radar .us-study-title{font-size:12px;color:#35596f;margin:16px 0 7px}

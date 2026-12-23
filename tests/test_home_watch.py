@@ -32,3 +32,10 @@ def test_notes_rank_and_limit():
     assert out[0]["text"] == "跌破月線" and out[1]["text"] == "離支撐 1.5%"
     assert out[2]["text"] == "外資連賣 3 天" and out[2]["tone"] == "down"
     assert home_watch.notes([stock("F", 0)]) == []
+
+
+def test_each_reason_keeps_its_own_colour_on_a_limit_down_stock():
+    out = home_watch.notes([{"code": "A", "name": "A", "weight": 1, "limit": "down", "streak": 3,
+                             "levels": {"close": 100, "support": 80, "broke_ma20": True}}])
+    assert out[0]["parts"] == [["跌破月線", "down"], ["外資連買 3 天", "up"]]
+    assert out[0]["text"] == "跌破月線，外資連買 3 天"
