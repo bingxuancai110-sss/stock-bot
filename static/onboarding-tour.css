@@ -91,6 +91,17 @@ html body .sb-nq-wait{display:flex!important; align-items:center!important; gap:
 html body .sb-nq-wait i{flex:0 0 16px!important; width:16px!important; height:16px!important; border-radius:50%!important; border:2.5px solid var(--n-line)!important; border-top-color:var(--n-accent)!important; animation:sbNqSpin .8s linear infinite}
 html body .sb-nq-float.is-waiting > :not(.sb-nq-k):not(.sb-nq-wait){display:none!important}
 
+/* 第一頁：章節依序亮起、揮手 */
+html body .sb-nq-chaps.is-intro{gap:5px!important}
+html body .sb-nq-chaps.is-intro span{padding:4px 9px 4px 5px!important; font-size:11.5px!important; white-space:nowrap!important}
+html body .sb-nq-chaps.is-intro span{display:inline-flex!important; align-items:center!important; gap:5px!important; animation:sbNqChip .42s cubic-bezier(.2,.9,.3,1) calc(var(--k,0) * 90ms + .15s) both, sbNqGlow 6s ease-in-out calc(var(--k,0) * 1.2s + 1s) infinite}
+html body .sb-nq-chaps.is-intro span i{display:grid!important; place-items:center!important; width:16px!important; height:16px!important; border-radius:50%!important; background:var(--n-accent)!important; color:var(--n-on-accent)!important; font-style:normal!important; font-size:10px!important; font-weight:800!important}
+html body .sb-nq-float p.sb-nq-meta{margin:8px 14px 0!important; font-size:12px!important; color:var(--n-faint)!important}
+html body .sb-nq-k em.is-hi b{display:inline-block!important; font-weight:400!important; transform-origin:70% 80%; animation:sbNqWave 1.4s ease-in-out .35s 2}
+@keyframes sbNqChip{from{opacity:0; transform:translateY(6px) scale(.92)}to{opacity:1; transform:none}}
+@keyframes sbNqGlow{0%,12%,100%{box-shadow:0 0 0 0 transparent}4%,8%{box-shadow:0 0 0 2px var(--n-accent)}}
+@keyframes sbNqWave{0%,100%{transform:rotate(0)}20%,60%{transform:rotate(16deg)}40%,80%{transform:rotate(-8deg)}}
+
 /* 框線：只有一圈線＋淡淡光暈，不變暗、不擋點擊 */
 html body .sb-nq-hl{
   position:fixed!important; z-index:2147482400!important; pointer-events:none!important; left:0; top:0; width:0; height:0;

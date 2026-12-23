@@ -5,8 +5,8 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-7"
-WELCOME_JS_VERSION = "wl-4"
+WELCOME_CSS_VERSION = "wl-8"
+WELCOME_JS_VERSION = "wl-5"
 
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
@@ -137,7 +137,7 @@ def _features(items, extra_class=""):
 def _steps():
     return '''<ol class="wl-steps">
   <li class="wl-step"><b>用 Google 註冊</b><span>不用另外記帳號密碼，按一下就建立你的投資空間。</span></li>
-  <li class="wl-step"><b>跟著 1 分鐘導覽</b><span>14 步帶你認識今日、持股、主動 ETF、選股、更多，可隨時跳過。</span></li>
+  <li class="wl-step"><b>跟著 1 分鐘導覽</b><span>16 步帶你認識今日、持股、主動 ETF、選股、更多，可隨時跳過。</span></li>
   <li class="wl-step"><b>新增第一筆持股</b><span>輸入股票、股數和成本，損益與配置就會每天自動更新。</span></li>
 </ol>'''
 
@@ -271,7 +271,7 @@ def render_about_page():
   </section>
 
   <section class="wl-section">
-    <div class="wl-closing"><div><h2>準備好整理你的投資了嗎？</h2><p>用 Google 註冊，第一次進站有 14 步新手導覽。</p></div>
+    <div class="wl-closing"><div><h2>準備好整理你的投資了嗎？</h2><p>用 Google 註冊，第一次進站有 16 步新手導覽。</p></div>
       <a class="wl-btn wl-btn-light" href="/auth/choose">開始使用 →</a></div>
   </section>
 </main>

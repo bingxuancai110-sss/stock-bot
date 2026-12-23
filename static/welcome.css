@@ -304,7 +304,11 @@ body.wl{margin:0;background:var(--wl-page);color:var(--wl-ink);font-family:var(-
 .wl-sheet-foot a{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:14px;background:var(--wl-ink);color:#fff!important;font-weight:800;text-decoration:none}
 @media (min-width:700px){.wl-sheet{align-items:center}.wl-sheet-card{border-radius:26px}}
 html.wl-sheet-open,html.wl-sheet-open body{overflow:hidden}
+/* 往下滑淡入（welcome.js 只對畫面外的元素加 .wl-rv） */
+.wl-rv{opacity:0;transform:translateY(18px);transition:opacity .55s ease,transform .6s cubic-bezier(.2,.8,.2,1)}
+.wl-rv.is-shown{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){
+  .wl-rv{opacity:1!important;transform:none!important}
   html{scroll-behavior:auto}
   .wl *{animation:none!important;transition:none!important}
 }

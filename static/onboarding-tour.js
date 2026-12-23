@@ -254,10 +254,11 @@
     step = -1; curTarget = null; hideHl();
     tour.setAttribute('aria-label', '歡迎使用台股 BOT');
     render(
-      '<div class="sb-nq-k"><em>歡迎加入</em><span>台股 BOT</span>' + CLOSE_X + '</div>' +
+      '<div class="sb-nq-k"><em class="is-hi"><b aria-hidden="true">👋</b>歡迎加入</em><span>台股 BOT</span>' + CLOSE_X + '</div>' +
       '<h3>1 分鐘認識你的投資工作台</h3>' +
       '<p>大盤、個股概況、持股損益、選股線索都在這裡。導覽會用藍框一格一格指給你看，畫面照樣可以滑、可以點。</p>' +
-      '<div class="sb-nq-chaps" aria-hidden="true">' + CHAPTERS.map(function (c) { return '<span>' + c + '</span>'; }).join('') + '</div>' +
+      '<div class="sb-nq-chaps is-intro" aria-hidden="true">' + CHAPTERS.map(function (c, k) { return '<span style="--k:' + k + '"><i>' + (k + 1) + '</i>' + c + '</span>'; }).join('') + '</div>' +
+      '<p class="sb-nq-meta">共 ' + STEPS.length + ' 步・約 1 分鐘・隨時可按 × 跳過</p>' +
       '<div class="sb-nq-f">' + btn('later', '我先自己逛') + btn('go', '開始導覽', true) + '</div>',
       { close: function () { close(false); }, later: function () { close(false); }, go: function () { go(0); } });
     warmAll();

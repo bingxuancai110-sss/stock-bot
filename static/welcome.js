@@ -74,4 +74,28 @@
     f.addEventListener('click', function () { openSheet(f); });
     f.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSheet(f); } });
   });
+  // 往下滑時，每個區塊的卡片依序淡入（減少動態效果時不做）
+  (function () {
+    if (!('IntersectionObserver' in window)) return;
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var items = document.querySelectorAll('.wl-section .wl-head, .wl-section [data-wl-shot], .wl-section .wl-step, .wl-section .wl-shot2, .wl-section details, .wl-section .wl-notice, .wl-closing');
+    if (!items.length) return;
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('is-shown'); io.unobserve(e.target); } });
+    }, { rootMargin: '0px 0px -4% 0px', threshold: 0 });
+    var vh = window.innerHeight || 800;
+    items.forEach(function (n) {
+      if (n.getBoundingClientRect().top < vh * 0.92) return; // 一進頁就看得到的不藏
+      var sib = n.parentNode ? Array.prototype.indexOf.call(n.parentNode.children, n) : 0;
+      n.style.transitionDelay = Math.min(sib, 5) * 70 + 'ms';
+      n.classList.add('wl-rv');
+      io.observe(n);
+    });
+    // 保險：滑到底或 6 秒後一律顯示，不讓任何內容卡在透明
+    function showAll() { document.querySelectorAll('.wl-rv:not(.is-shown)').forEach(function (n) { n.classList.add('is-shown'); }); }
+    window.addEventListener('scroll', function () {
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40) showAll();
+    }, { passive: true });
+    setTimeout(function () { if (window.scrollY > 0) showAll(); }, 6000);
+  })();
 })();
