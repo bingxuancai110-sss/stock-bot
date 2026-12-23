@@ -200,7 +200,7 @@
   // 手機：滑過首屏後，底部出現「開始使用」；看到最後的收尾區或頁尾就收起來
   (function () {
     var bar = document.querySelector('[data-wl-sticky]');
-    var hero = document.querySelector('.wl-hero, .ab-hero');
+    var hero = document.querySelector('.wl-hero');
     if (!bar || !hero) return;
     var end = document.querySelector('.wl-closing, .ab-closing');
     function upd() {
@@ -224,7 +224,9 @@
       var slides = [].slice.call(story.querySelectorAll('.ab-slide'));
       var panes = [].slice.call(story.querySelectorAll('.ab-pane'));
       var tabs = [].slice.call(story.querySelectorAll('[data-ab-go]'));
+      var navs = [].slice.call(story.querySelectorAll('.ab-dnav span'));
       var n = slides.length, cur = 0, raf = 0;
+      if (navs[0]) navs[0].classList.add('on');
       var set = function (i) {
         if (i === cur) return;
         var back = i < cur; cur = i;
@@ -233,6 +235,7 @@
         slides.forEach(function (e, k) { e.classList.toggle('out', e.classList.contains('on') && k !== i); e.classList.toggle('on', k === i); });
         panes.forEach(function (e, k) { e.classList.toggle('out', e.classList.contains('on') && k !== i); e.classList.toggle('on', k === i); });
         tabs.forEach(function (e, k) { e.classList.toggle('on', k === i); e.classList.toggle('done', k < i); });
+        navs.forEach(function (e, k) { e.classList.toggle('on', k === i); });
       };
       var calc = function () {
         var r = story.getBoundingClientRect(), span = r.height - window.innerHeight;
@@ -280,13 +283,14 @@
       if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 30) els.forEach(function (el) { el.classList.add('in'); });
     }, { passive: true });
 
-    // 首屏：開場依序進場，往下滑時三張截圖以不同速度移動（視差）
-    requestAnimationFrame(function () { body.classList.add('ab-ready'); setTimeout(function () { body.classList.add('ab-scrolling'); }, 2200); });
-    var crops = [].slice.call(document.querySelectorAll('.ab-crop')), hraf = 0;
-    var par = function () {
-      var y = window.scrollY; if (y > 1200) return;
-      crops.forEach(function (c, k) { c.style.setProperty('--py', (-y * [0.12, 0.22, 0.32][k]).toFixed(1) + 'px'); });
-    };
-    window.addEventListener('scroll', function () { cancelAnimationFrame(hraf); hraf = requestAnimationFrame(par); }, { passive: true });
+    // 首屏：文字依序進場、手機從下方升上來；往下滑時手機快一點點往上，帶出前後層次
+    requestAnimationFrame(function () { body.classList.add('ab-ready'); setTimeout(function () { body.classList.add('ab-settled'); }, 1800); });
+    var phone = document.querySelector('.ab-hero-phone'), hraf = 0;
+    window.addEventListener('scroll', function () {
+      cancelAnimationFrame(hraf);
+      hraf = requestAnimationFrame(function () {
+        if (phone && window.scrollY < 1400) phone.style.setProperty('--py', (window.scrollY * -0.03).toFixed(1) + 'px');
+      });
+    }, { passive: true });
   })();
 })();

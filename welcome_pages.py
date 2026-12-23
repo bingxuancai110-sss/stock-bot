@@ -5,8 +5,8 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-13"
-WELCOME_JS_VERSION = "wl-10"
+WELCOME_CSS_VERSION = "wl-14"
+WELCOME_JS_VERSION = "wl-11"
 
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
@@ -86,7 +86,7 @@ def _shot_img(key, blur, fade, alt):
             f'loading="lazy" decoding="async">{boxes}<span class="wl-fade"></span></div>')
 
 
-def _phone_mock(floats=False):
+def _phone_mock():
     """手機裡輪播真實內頁截圖；點底欄切頁，手一碰就停止自動輪播。"""
     slides = "".join(
         f'<div class="wl-slide{" on" if i == 0 else ""}" data-i="{i}">{_shot_img(k, bl, fd, name + "頁面截圖")}</div>'
@@ -98,12 +98,8 @@ def _phone_mock(floats=False):
         f'<span class="wl-cap{" on" if i == 0 else ""}" data-i="{i}"><b>{name}</b>{cap}</span>'
         for i, (_k, name, _ic, cap, _b, _f) in enumerate(SHOTS))
     prog = "".join('<i></i>' for _ in SHOTS)
-    fl = ""
-    if floats:
-        fl = (f'<span class="wl-float wl-float-a" aria-hidden="true"><span class="wl-float-icon">{_icon("trend")}</span><span>組合今日 <em class="wl-fup">▲0.57%</em><small>示範資料</small></span></span>'
-              f'<span class="wl-float wl-float-b" aria-hidden="true"><span class="wl-float-icon">{_icon("spark")}</span><span>16 步新手導覽<small>一分鐘上手</small></span></span>')
     return f'''<div class="wl-visual" data-wl-phone>
-  <div class="wl-phone"><div class="wl-screen">{slides}<div class="wl-pnav">{nav}</div></div><span class="wl-finger" aria-hidden="true"></span>{fl}</div>
+  <div class="wl-phone"><div class="wl-screen">{slides}<div class="wl-pnav">{nav}</div></div><span class="wl-finger" aria-hidden="true"></span></div>
   <div class="wl-caps" aria-live="polite">{caps}</div>
   <div class="wl-prog" aria-hidden="true">{prog}</div>
   <p class="wl-demo-note">畫面為示範資料；登入後看到的是你自己的資料。</p>
@@ -257,13 +253,6 @@ FAQ = (
 )
 
 
-# 介紹頁首屏的跑馬燈：示範行情（數字取自介紹頁截圖的示範資料，不是即時報價）
-TICKER = (
-    ("加權指數", "23,145", "+0.82%", 1), ("台積電", "1,065", "+1.24%", 1), ("奇鋐", "1,245", "+4.18%", 1),
-    ("廣達", "312.5", "+2.63%", 1), ("台達電", "468.0", "-0.42%", -1), ("聯發科", "1,640", "+0.86%", 1),
-    ("主動統一台股增長", "20.75", "-2.67%", -1), ("鴻海", "204.5", "-0.24%", -1), ("主動中信台灣收益", "6.34", "-2.01%", -1),
-)
-
 # 「打開之後」逐頁導覽：每頁的標註位置以截圖原寬 560px 為準（x, y, w, h，單位 px）
 STORY = (
     ("today", "今日", "打開第一眼，先知道今天賺多少",
@@ -280,15 +269,8 @@ STORY = (
      ((24, 176, 512, 54, "切換不同的選股名單"), (24, 380, 512, 290, "分數高低一眼比"))),
     ("more", "更多", "比較、排行、產業地圖都在這",
      "個股比較、排行榜、產業地圖、加減碼規劃、交易紀錄，還能換成你喜歡的網站風格。",
-     ((24, 300, 512, 250, "常用：比較、排行、產業地圖"), (24, 610, 512, 420, "工具：加減碼規劃、交易紀錄"))),
+     ((24, 300, 512, 250, "常用：比較、排行、產業地圖"), (24, 610, 512, 330, "工具：加減碼規劃、交易紀錄"))),
 )
-
-
-def _ticker():
-    row = "".join(
-        f'<span class="{"is-up" if d > 0 else "is-down"}"><b>{n}</b><em>{px}</em><i>{"▲" if d > 0 else "▼"} {ch.lstrip("+-")}</i></span>'
-        for n, px, ch, d in TICKER)
-    return (f'<div class="ab-ticker" aria-hidden="true"><div class="ab-ticker-track"><div>{row}</div><div>{row}</div></div></div>')
 
 
 def _story():
@@ -306,11 +288,12 @@ def _story():
         items = "".join(f"<li><b>{k + 1}</b>{p[4]}</li>" for k, p in enumerate(pins))
         panes.append(f'<article class="ab-pane{" on" if i == 0 else ""}"><p class="ab-no">{i + 1:02d}<span>／{n:02d}　{tab}</span></p>'
                      f'<h3>{title}</h3><p>{text}</p><ol>{items}</ol></article>')
+    nav = "".join(f"<span>{_icon(ic)}{name}</span>" for _k, name, ic, *_r in SHOTS)
     return f'''<section class="ab-story" id="tour" style="--n:{n}" data-ab-story aria-label="打開之後長這樣">
   <div class="ab-stage">
     <div class="ab-rail" role="tablist" aria-label="分頁">{rail}<i class="ab-rail-bar"></i></div>
     <div class="ab-panes">{"".join(panes)}</div>
-    <div class="ab-device"><div class="ab-screen">{"".join(slides)}</div><p class="ab-note">示範資料；登入後是你自己的資料</p></div>
+    <div class="ab-device"><div class="ab-screen">{"".join(slides)}<div class="ab-dnav" aria-hidden="true">{nav}</div></div><p class="ab-note">示範資料；登入後是你自己的資料</p></div>
   </div>
 </section>'''
 
@@ -322,22 +305,19 @@ def render_about_page():
 <body class="wl wl-ab">
 {_top('<a class="wl-top-link is-hide-sm" href="#tour">導覽</a><a class="wl-top-link is-hide-sm" href="#faq">常見問題</a><a class="wl-top-cta" href="/auth/choose">登入／註冊</a>')}
 <main>
-  <section class="ab-hero" aria-labelledby="wl-title">
-    {_ticker()}
-    <div class="ab-hero-in">
-      <div class="ab-hero-copy">
-        <p class="ab-kicker"><i></i>給自己管錢的台股投資人</p>
-        <h1 id="wl-title">每天打開一次，<br><span>台股的事都知道了。</span></h1>
-        <p class="ab-lead">你的持股今天賺多少、大盤怎麼走、主動 ETF 經理人在買什麼，台股 BOT 幫你整理在同一個畫面。網頁打開就能用，不用下載。</p>
-        <div class="ab-cta"><a class="ab-btn ab-btn-g" href="/auth/choose">{GOOGLE_G}用 Google 開始</a><a class="ab-btn ab-btn-line" href="#tour">先看裡面長怎樣 ↓</a></div>
-      </div>
-      <div class="ab-hero-art" aria-hidden="true">
-        <div class="ab-crop ab-crop-a"></div>
-        <div class="ab-crop ab-crop-b"></div>
-        <div class="ab-crop ab-crop-c"></div>
-      </div>
+  <div class="wl-wrap">
+  <section class="wl-hero" aria-labelledby="wl-title">
+    <div class="wl-grid-lines"></div>
+    <div class="wl-hero-copy ab-hero-copy">
+      <span class="wl-pill"><i></i>台股投資工作台</span>
+      <h1 id="wl-title"><span class="wl-nw">從大盤到持股，</span><br><span class="wl-grad wl-nw">一個工作台就夠。</span></h1>
+      <p class="wl-hero-lead">今天賺多少、大盤怎麼走、主動 ETF 經理人在買什麼，都整理在同一個地方。手機、電腦打開網頁就能用。</p>
+      <ul class="wl-checks"><li>{_icon("check")}免下載</li><li>{_icon("check")}Google 一鍵註冊</li><li>{_icon("check")}持股只有你看得到</li></ul>
+      <div class="wl-auth"><a class="wl-btn wl-btn-light" href="/auth/choose">開始使用 →</a><a class="wl-btn wl-btn-glass" href="#tour">先看裡面長怎樣</a></div>
     </div>
+    <div class="ab-hero-phone">{_phone_mock()}</div>
   </section>
+  </div>
 
   <div class="ab-intro wl-wrap"><h2>打開之後長這樣</h2><p>往下滑，一頁一頁看。畫面都是正式版截圖，數字是示範資料。</p></div>
   {_story()}
