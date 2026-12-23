@@ -14,6 +14,8 @@
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+/* html 和 body 都要 clip：只寫在 body 時會被套到整個視窗，滑入動畫用的左右位移仍會把頁面撐寬，手機捏合縮放後就回不到原本大小。 */
+html,body.wl{overflow-x:clip}
 body.wl{margin:0;background:var(--wl-page);color:var(--wl-ink);font-family:var(--wl-font);line-height:1.6;-webkit-font-smoothing:antialiased}
 .wl a{color:inherit}
 .wl-wrap{width:min(1120px,calc(100% - 40px));margin:0 auto}
@@ -499,7 +501,7 @@ body.wl{background:radial-gradient(1200px 600px at 85% -10%,rgba(142,193,219,.35
 }
 
 /* ═════ 介紹頁 v8（body.wl-ab）：霧藍首屏手機＋逐頁導覽＋滑到才出現 ═════ */
-body.wl.wl-ab{--ab-ink:#1B3244;--ab-mark:#2F8FC4;overflow-x:hidden;overflow-x:clip;background:radial-gradient(1200px 600px at 85% -10%,rgba(142,193,219,.35),transparent 60%),var(--wl-page)}
+body.wl.wl-ab{--ab-ink:#1B3244;--ab-mark:#2F8FC4;background:radial-gradient(1200px 600px at 85% -10%,rgba(142,193,219,.35),transparent 60%),var(--wl-page)}
 /* 首屏開場 */
 .wl-ab .ab-hero-copy>*{opacity:0;transform:translateY(34px)}
 .wl-ab .ab-hero-phone{opacity:0;transform:translateY(110px) scale(.94)}

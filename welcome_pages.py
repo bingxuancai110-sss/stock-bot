@@ -5,7 +5,7 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-16"
+WELCOME_CSS_VERSION = "wl-17"
 WELCOME_JS_VERSION = "wl-13"
 ABOUT_SHOT_VERSION = "2"
 
