@@ -81,8 +81,8 @@ def test_one_dead_source_does_not_lose_the_others():
 
 
 def test_share_adjustments_are_one_line():
-    assert exright_auto.push_text({"code": "1111", "name": "測試", "stock": 0.05}, 1000, 1050) == ("測試 配股，股數已更新", "1,000 股變 1,050 股，總成本不變")
-    assert split_auto.push_text({"code": "1111", "name": "測試", "kind": "分割", "ratio": 4}, 1000, 4000) == ("測試 分割，股數已更新", "1,000 股變 4,000 股，總成本不變")
+    assert exright_auto.push_text({"code": "1111", "name": "測試", "stock": 0.05}, 1000, 1050) == ("測試 配股，股數已更新", "1,000 股變 1,050 股\n總成本不變")
+    assert split_auto.push_text({"code": "1111", "name": "測試", "kind": "分割", "ratio": 4}, 1000, 4000) == ("測試 分割，股數已更新", "1,000 股變 4,000 股\n總成本不變")
 
 
 def _main(*names, **env):
@@ -102,8 +102,8 @@ def test_only_holders_are_notified_and_several_events_become_one():
     cut, paid = ev("material", "公告本公司減資案"), ev("exdiv", "12/23 除息", cash=5)
     env["_push_holding_events"]([cut, dict(cut, code="2222")])
     env["_push_holding_events"]([cut, paid])
-    assert sent == [("holder", "測試 要減資", "減資案", "/web/stock-analysis?code=1111"),
-                    ("holder", "持股有 2 件事", "測試 要減資\n測試 明天除息", "/web/notifications?kind=holding_events")]
+    assert sent == [("holder", "測試 要減資", "點開看公告內容", "/web/stock-analysis?code=1111"),
+                    ("holder", "測試 有 2 則消息", "測試 要減資\n測試 明天除息，約領 5,000 元", "/web/notifications?kind=holding_events")]
 
 
 def test_failed_read_is_not_mistaken_for_the_first_build():
@@ -121,8 +121,8 @@ def test_failed_read_is_not_mistaken_for_the_first_build():
 
 def test_leaderboard_and_morning_texts():
     env = _main("_leaderboard_app_push")
-    assert env["_leaderboard_app_push"]([("month", "2026-12", ""), ("season", "2026Q4", "")])["title"] == "12 月排行榜、第 4 季排行榜結算了"
+    assert env["_leaderboard_app_push"]([("month", "2026-12", ""), ("season", "2026Q4", "")])["title"] == "12 月、第 4 季排行榜結算了"
     rows = [{"group": "美股指數", "label": label, "pct": pct} for label, pct in (("S&P 500", .21), ("那斯達克", -.5), ("費城半導體", 1.3))]
-    env = _main("_morning_app_push", _morning_bubble_visible=lambda: True, _morning_macro_data=lambda: rows)
+    env = _main("_morning_app_push", "_push_move", _morning_bubble_visible=lambda: True, _morning_macro_data=lambda: rows)
     push = env["_morning_app_push"]("u")
-    assert (push["title"], push["body"]) == ("昨夜費半 +1.3%", "標普 +0.2%，那斯達克 -0.5%")
+    assert (push["title"], push["body"]) == ("昨夜費半 ▲1.3%", "標普 ▲0.2%　那斯達克 ▼0.5%")

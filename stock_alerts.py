@@ -4,6 +4,7 @@
 價位用昨天以前的日線算好，盤中不會跟著跑；同一檔同方向一天只講一次，之後幾天反覆穿越也不再講。
 """
 import price_levels
+import push_layout
 
 MARGIN = 0.01       # 要超過這條線 1% 才算，貼著線上下跳不通知
 HOLD_MINUTES = 10   # 而且要維持這麼久，瞬間插針不通知
@@ -59,24 +60,39 @@ def money(value):
     return f"{value:,.0f}" if value >= 1000 else f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
-def _state(hit):
-    """「賠 25%，下個支撐 867」"""
+def _mine(hit):
     gain = hit["gain"]
-    mine = "" if gain is None else "打平" if abs(gain) < .5 else f'{"賺" if gain > 0 else "賠"} {abs(gain):.0f}%'
-    word = "支撐" if hit["side"] == "down" else "壓力"
-    return "，".join(filter(None, [mine, f'下個{word} {money(hit["next"])}' if hit["next"] else f"{'下面' if hit['side'] == 'down' else '上面'}沒有{word}"]))
+    return "" if gain is None else "打平" if abs(gain) < .5 else f'{"賺" if gain > 0 else "賠"} {abs(gain):.0f}%'
+
+
+def _next(hit, distance=False):
+    """「下個支撐 867」；單獨一檔時再補離現在多遠。"""
+    word, edge = ("支撐", "下面") if hit["side"] == "down" else ("壓力", "上面")
+    if not hit["next"]:
+        return f"{edge}沒有{word}了"
+    far = f'（再{"跌" if hit["side"] == "down" else "漲"} {abs(hit["next"] / hit["price"] - 1) * 100:.0f}%）' if distance else ""
+    return f'下個{word} {money(hit["next"])}{far}'
 
 
 def build(hits, names):
-    """[(標題, 內文, [代號])]；一檔一行，同方向好幾檔合成一則。"""
+    """[(標題, 內文, [代號])]；同方向好幾檔合成一則，一檔一行，賠最多的排最前面。"""
     out = []
-    for side, words in (("down", "跌破關鍵價位"), ("up", "站上壓力")):
-        found = {code: hit for code, hit in hits.items() if hit["side"] == side}
+    for side in ("down", "up"):
+        found = sorted(((code, hit) for code, hit in hits.items() if hit["side"] == side), key=lambda x: x[1]["gain"] or 0)
+        if not found:
+            continue
+        codes = [code for code, _hit in found]
         if len(found) == 1:
-            code, hit = next(iter(found.items()))
+            code, hit = found[0]
             text, line = hit["reasons"][0]
-            out.append((f"{names.get(code, code)} {text} {money(line)}", _state(hit), [code]))
-        elif found:
-            rows = [f'{names.get(code, code)} {_state(hit)}' for code, hit in found.items()]
-            out.append((f"{len(found)} 檔持股{words}", "\n".join(rows[:6] + ([f"還有 {len(rows) - 6} 檔"] if len(rows) > 6 else [])), list(found)))
+            now = push_layout.lines(f'股價 {money(hit["price"])}', _mine(hit))
+            out.append((f"{names.get(code, code)} {text} {money(line)}", f"{now}\n{_next(hit, True)}", codes))
+            continue
+        same = {hit["reasons"][0][0] for _code, hit in found}
+        rows = []
+        for code, hit in found:
+            broke = "" if len(same) == 1 else hit["reasons"][0][0].replace("跌破", "破")
+            rows.append(f"{names.get(code, code)} " + "，".join(filter(None, [broke, _mine(hit), _next(hit)])))
+        out.append((push_layout.who([names.get(code, code) for code in codes], same.pop() if len(same) == 1 else "跌破關鍵價"),
+                    push_layout.rows(rows, "檔"), codes))
     return out

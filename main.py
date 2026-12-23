@@ -21502,6 +21502,11 @@ def _premarket_ma20_html(user_id):
     return render_ma20_html(_morning_ma20_brief(user_id))
 
 
+def _push_move(pct):
+    """通知不能上色，用 ▲▼ 代替正負號，和 App 裡的寫法一致。"""
+    return "平盤" if abs(pct) < .05 else f"{'▲' if pct > 0 else '▼'}{abs(pct):.1f}%"
+
+
 def _morning_app_push(user_id):
     """App 手機通知版的盤前早報：一行昨夜美股事實，點開直接展開首頁的早報面板。"""
     if not _morning_bubble_visible():
@@ -21509,11 +21514,11 @@ def _morning_app_push(user_id):
     parts = []
     for item in _morning_macro_data():
         if item.get("group") == "美股指數" and item.get("pct") is not None and item.get("label") in ("費城半導體", "那斯達克", "S&P 500"):
-            parts.append((item["label"], f"{item['label'].replace('費城半導體', '費半').replace('S&P 500', '標普')} {item['pct']:+.1f}%"))
+            parts.append((item["label"], f"{item['label'].replace('費城半導體', '費半').replace('S&P 500', '標普')} {_push_move(item['pct'])}"))
     if not parts:
         return None
     parts = [text for _label, text in sorted(parts, key=lambda p: p[0] != "費城半導體")]
-    return {"title": f"昨夜{parts[0]}", "body": "，".join(parts[1:]) or "點開看今天的早報",
+    return {"title": f"昨夜{parts[0]}", "body": "　".join(parts[1:]) or "點開看今天的早報",
             "url": "/web/portfolio?open=morning", "tag": "morning-brief"}
 
 
@@ -22147,8 +22152,8 @@ def build_leaderboard_settlement_push(user_id, periods, base_url=None):
 
 
 def _leaderboard_app_push(periods):
-    names = [f"{int(period_id[-2:])} 月排行榜" if kind == "month" else f"第 {period_id[-1]} 季排行榜" for kind, period_id, _label in periods]
-    return {"title": "、".join(names) + "結算了", "body": "點開看你的名次", "url": "/web/leaderboard", "tag": "leaderboard"}
+    names = [f"{int(period_id[-2:])} 月" if kind == "month" else f"第 {period_id[-1]} 季" for kind, period_id, _label in periods]
+    return {"title": "、".join(names) + "排行榜結算了", "body": "點開看你的名次", "url": "/web/leaderboard", "tag": "leaderboard"}
 
 
 def push_leaderboard_settlement_notifications(today=None):
@@ -32504,11 +32509,11 @@ def web_push_test(uid):
     if not _same_origin_json_post():
         abort(403)
     now = taiwan_now().strftime("%H:%M:%S")
-    sent = send_web_push(uid, "台股 BOT 測試通知",
-                         f"{now} 收到這則就代表手機推播已開啟。", "/web/notifications", "push-test")
+    sent = send_web_push(uid, "手機通知已開啟",
+                         f"{now} 測試\n現在鎖上手機，一分鐘後會再來一則", "/web/notifications", "push-test")
     if sent:
         # 真正的通知多半在手機鎖著時送到，所以一分鐘後再送一則，讓使用者鎖上手機試
-        timer = threading.Timer(60, send_web_push, args=(uid, "台股 BOT 鎖定測試", "鎖著手機也收得到，通知正常。",
+        timer = threading.Timer(60, send_web_push, args=(uid, "鎖定測試成功", "鎖著手機也收得到通知",
                                                          "/web/notifications", "push-test-locked"))
         timer.daemon = True
         timer.start()
@@ -60507,19 +60512,19 @@ def _push_holding_events(events):
             if not _web_push_subscriptions(user) or is_user_quiet_hours(user):
                 continue
             prefs = _web_push_event_prefs(user)
-            texts, first = {}, None
+            texts, names, first = {}, {}, None
             for ev, shares in items:
                 if prefs.get(_EV_KIND_PREF.get(ev["kind"], "evMaterial"), True):
                     first = first or ev
                     title, body = company_events.push_text(ev, shares, today)
                     texts.setdefault(title, body)
+                    names[title] = ev.get("name") or ev["code"]
             if len(texts) == 1:
                 title, body = next(iter(texts.items()))
                 sent += send_web_push(user, title, body, f"/web/stock-analysis?code={first['code']}", tag="ev-" + first["id"])
             elif texts:
-                rows = list(texts)
-                body = "\n".join(rows[:6] + ([f"還有 {len(rows) - 6} 則"] if len(rows) > 6 else []))
-                sent += send_web_push(user, f"持股有 {len(rows)} 件事", body, "/web/notifications?kind=holding_events", tag="holding-events")
+                title, body = company_events.push_group([(names[t], t, b) for t, b in texts.items()])
+                sent += send_web_push(user, title, body, "/web/notifications?kind=holding_events", tag="holding-events")
         except Exception as exc:
             print("⚠️ 持股事件推播失敗：%s" % type(exc).__name__, flush=True)
     return sent

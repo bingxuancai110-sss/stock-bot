@@ -16,6 +16,8 @@ import re
 import time
 from datetime import date, datetime, timedelta
 
+import push_layout
+
 _HEADERS = {"User-Agent": "Mozilla/5.0", "Accept-Language": "zh-TW,zh;q=0.9"}
 STORE_KEY = "company_events:v1"
 KEEP_DAYS = 45
@@ -272,6 +274,12 @@ def _short(text, limit=36):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
+def _notice(subject):
+    """公告沒有可整理的欄位時才用主旨；只剩幾個字等於重複標題，就請他點開看。"""
+    text = _short(subject)
+    return text if len(text) > 8 else "點開看公告內容"
+
+
 def _field(detail, name):
     found = re.search(r"\d+\.%s[^:：\n]*[:：]\s*([^\n]+)" % name, detail or "")
     value = found.group(1).strip().rstrip("。") if found else ""
@@ -287,7 +295,7 @@ def _buyback_text(ev):
     bits = [f"最多 {int(shares) // 1000:,} 張"] if shares else []
     if prices:
         bits.append("%s 到 %s 元" % tuple(f"{float(p.replace(',', '')):,g}" for p in prices.groups()))
-    return "要買回庫藏股", "，".join(bits) or _short(subject)
+    return "要買回庫藏股", push_layout.lines(*bits) or _notice(subject)
 
 
 def _material_text(ev):
@@ -303,10 +311,11 @@ def _material_text(ev):
     elif head == "要擴大投資" and _field(detail, "預計投資金額"):
         body = "預計投入 " + re.sub(r"約|新台幣|\s", "", _field(detail, "預計投資金額"))
     elif head.endswith("換人") and _field(detail, "舊任者姓名"):
-        body = f"{_field(detail, '舊任者姓名')} 卸任" + (f"，{new} 接任" if (new := _field(detail, "新任者姓名")) else "，接任者還沒公布")
+        new = _field(detail, "新任者姓名")
+        body = push_layout.lines(f"{_field(detail, '舊任者姓名')} 卸任", f"{new} 接任" if new else "接任者還沒公布")
     elif head == "股價被列注意":
         body = "公司公布了最近的獲利"
-    return head, body or _short(subject)
+    return head, body or _notice(subject)
 
 
 def _insider_text(ev):
@@ -325,10 +334,10 @@ def _exdiv_text(ev, shares):
         return ("明天除權", "公司現金增資，可以認購新股") if "現金增資" in (ev.get("title") or "") else ("明天除權息", ev.get("title") or "")
     bits = []
     if ev.get("cash"):
-        bits.append(f"每股配 {round(ev['cash'], 2 if ev['cash'] >= 1 else 3):g} 元" + (f"，約領 {ev['cash'] * shares:,.0f} 元" if shares else ""))
+        bits += [f"每股配 {round(ev['cash'], 2 if ev['cash'] >= 1 else 3):g} 元", f"約領 {ev['cash'] * shares:,.0f} 元" if shares else ""]
     if ev.get("stock"):
         bits.append(f"每千股配 {ev['stock'] * 1000:,.0f} 股")
-    return ("明天除權息" if len(bits) > 1 else "明天除息" if ev.get("cash") else "明天除權"), "，".join(bits)
+    return ("明天除權息" if ev.get("cash") and ev.get("stock") else "明天除息" if ev.get("cash") else "明天除權"), push_layout.lines(*bits)
 
 
 def push_text(ev, shares=0, today=None):
@@ -348,6 +357,18 @@ def push_text(ev, shares=0, today=None):
         day = date.fromisoformat(ev["day"])
         found = found[0].replace("明天", f"{day.month}/{day.day} "), found[1]
     return f"{ev.get('name') or ev.get('code')} {found[0]}", found[1]
+
+
+def push_group(items):
+    """好幾則合成一則：items 是 [(股名, 標題, 內文)]，一件事一行，放得下就帶上最重要的數字。"""
+    rows = []
+    for _name, title, body in items:
+        facts = [bit for bit in re.split(r"[，\n]", body) if re.search(r"\d", bit)]
+        fact = next((bit for bit in facts if bit.startswith("約領")), facts[0] if facts else "")
+        full = f"{title}，{fact}"
+        rows.append(full if fact and push_layout.width(full) <= push_layout.LINE else title)
+    names = [name for name, _title, _body in items]
+    return push_layout.who(names, "有新消息" if len(set(names)) > 1 else f"有 {len(items)} 則消息"), push_layout.rows(rows, "則")
 
 
 def conferences_due(store, today: date, is_trading_day=None):
