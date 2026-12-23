@@ -23966,6 +23966,8 @@ def _do_warmup():
         chips_result = _guarded_background_stage("籌碼超人", lambda: build_chips_payload(
             force_refresh=taiwan_now().hour >= 16, persist=True),
             reserve_mb=RADAR_LIGHT_SCAN_RESERVE_MB)
+        # 16:00 前只讀舊快照；若它落後最新法人交易日，趁沒人看時先補算好。
+        _refresh_chips_if_behind(chips_result)
         chips_payload = chips_result.get("payload") or {}
         chips_state = ("資料日 " + str(chips_result.get("data_date"))
                        if chips_result.get("data_date") else "資料不足")
@@ -30284,7 +30286,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=6"></script>
-<script defer src="/static/active-etf-dashboard.js?v=13"></script>
+<script defer src="/static/active-etf-dashboard.js?v=14"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
@@ -30298,8 +30300,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1224">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-31">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1224b">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-32">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1224"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">

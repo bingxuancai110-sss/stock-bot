@@ -425,6 +425,21 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme
 :root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on .app-nav-icon { color:#FFFFFF !important; }
 :root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on { color:#6A4CF0 !important; }
 
+/* 深色風格的主動 ETF 內頁：漲跌、增減要看得出紅綠；狀態標籤只留文字顏色，不用亮底 */
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .active-etf :is(span,b,small,strong,td,em).up { color:var(--st-up) !important; -webkit-text-fill-color:var(--st-up) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .active-etf :is(span,b,small,strong,td,em).down { color:var(--st-down) !important; -webkit-text-fill-color:var(--st-down) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .active-etf :is(.etf-report-badge,.etf-report-counters button).etf-report-increase { color:var(--st-up) !important; -webkit-text-fill-color:var(--st-up) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .active-etf :is(.etf-report-badge,.etf-report-counters button).etf-report-reduce { color:var(--st-down) !important; -webkit-text-fill-color:var(--st-down) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .active-etf :is(.etf-report-badge,.etf-report-counters button).etf-report-new { color:#F0DC9C !important; -webkit-text-fill-color:#F0DC9C !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .active-etf .etf-report-badge { background:none !important; border-color:transparent !important; }
+
+/* 深色風格的輸入框：打的字和提示字要看得到 */
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(input,select,textarea) { -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(input,textarea)::placeholder { color:var(--st-ink-faint) !important; -webkit-text-fill-color:var(--st-ink-faint) !important; }
+/* 持股普及度圓環：保留比例圓環，中間跟卡片同色 */
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .etf-lookup-v2 button.lookup-donut { background:conic-gradient(#4A9BD4 var(--lookup-rate),rgba(255,255,255,.14) 0) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .etf-lookup-v2 .lookup-donut b { background:var(--st-surface) !important; }
+
 /* 6. 漲停、跌停：整格實心底色、白字（用戶指定，像券商報價板），所有風格同一組顏色 */
 :root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content :is(.p4-num:has(> .is-limit-board),[data-lim=up],[data-lim=down]) { --lim:#006414; padding:4px 7px !important; margin:-4px -7px -4px 0 !important; border-radius:5px !important; background:var(--lim) !important; }
 :root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content :is(.p4-num:has(> .is-limit-board.up),[data-lim=up]) { --lim:#B3141D; }

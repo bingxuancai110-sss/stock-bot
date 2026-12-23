@@ -160,6 +160,12 @@
     trendFrames.set(canvas, requestAnimationFrame(tick));
   }
 
+  function toned(value) {
+    const cell=node('b',(value>0?'+':'')+money(value));
+    cell.className=value>0?'up':value<0?'down':'flat';
+    return cell;
+  }
+
   function industry(root) {
     const kind=root.querySelector('[data-etf-industry-kind]').value;
     const basis=root.querySelector('[data-etf-industry-basis]').value;
@@ -170,14 +176,14 @@
     detail.replaceChildren();
     const rows=values.map(row=>{
       const button=node('button','');button.type='button';
-      const label=node('span',row.label), bar=node('i',''), value=node('b',money(row[basis]));
+      const label=node('span',row.label), bar=node('i',''), value=toned(row[basis]);
       bar.className=row[basis]>0?'up':row[basis]<0?'down':'flat';bar.style.setProperty('--extent',Math.abs(row[basis])*50/max+'%');
       button.append(label,bar,value);
       button.addEventListener('click',()=>{
         const list=node('ul','');
         row.stocks.filter(item=>item[basis]!=null).sort((a,b)=>Math.abs(b[basis])-Math.abs(a[basis])).slice(0,10).forEach(item=>{
           const cell=node('li',''); const link=node('a',item.code+' '+item.name); link.href='/web/active-etf?view=lookup&q='+encodeURIComponent(item.code);
-          link.dataset.appNav='1'; cell.append(link,node('b',money(item[basis])));list.append(cell);
+          link.dataset.appNav='1'; cell.append(link,toned(item[basis]));list.append(cell);
         });
         detail.replaceChildren(node('h4',row.label+' · '+row.count+' 檔 ETF'),list);
         reveal(detail, true);

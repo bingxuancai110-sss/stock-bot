@@ -549,6 +549,21 @@ def money(value):
     return f"{value / 10_000:,.0f} 萬" if abs(value) >= 1_000_000 else f"{value:,.0f} 元"
 
 
+def lots_text(value, sign=False):
+    """張數：整數不寫 .00，零股才留到小數兩位。"""
+    if value is None:
+        return "—"
+    text = f"{value:{'+' if sign else ''},.2f}".rstrip("0").rstrip(".")
+    return "0" if text in {"+0", "-0"} else text
+
+
+def signed_lots(value, suffix=""):
+    if value is None:
+        return "—"
+    cls = "up" if value > 0 else "down" if value < 0 else "flat"
+    return f'<span class="{cls}">{lots_text(value, True)}{suffix}</span>'
+
+
 def signed(value, suffix="%"):
     if value is None:
         return "—"
@@ -973,13 +988,13 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes, *, fund
         elif shares != last_shares:
             status = "新增" if last_shares == 0 else "移除" if shares == 0 else "加碼" if shares > last_shares else "減碼"
             label = report_badge(status)
-            change = signed((shares - last_shares) / 1000, "")
+            change = signed_lots((shares - last_shares) / 1000)
         else:
             label, change = "無異動", "—"
         weekday = "一二三四五六日"[date.fromisoformat(day).weekday()]
         events.append((delta != 0, f'<tr><th scope="row"><time datetime="{e(day)}">{e(day[2:].replace("-", "/"))}</time>'
                        f'<small>週{weekday}</small></th><td>{label}<small>{change}</small></td>'
-                       f'<td><b>{format_value(shares / 1000)}</b></td><td>{format_value(number(closes.get(day)))}</td></tr>'))
+                       f'<td><b>{lots_text(shares / 1000)}</b></td><td>{format_value(number(closes.get(day)))}</td></tr>'))
         last_day, last_shares = day, shares
 
     from active_etf_charts import time_chart
@@ -1006,7 +1021,7 @@ def render_holding_history(fund, symbol, holdings, predecessors, closes, *, fund
             '<section class="etf-position-history">'
             f'<h2>{e(item["name"])} {e(symbol)}</h2><p class="etf-caption">{e(fund)} {e(fund_name)}'
             f' · {e(points[0][0])} ～ {e(points[-1][0])}</p><div class="etf-history-kpis">'
-            + metric("最近揭露持有張數", format_value(points[-1][1]) + " 張")
+            + metric("最近揭露持有張數", lots_text(points[-1][1]) + " 張")
             + metric("收盤價" + (f" · {close_day[5:]}" if close_day else ""), format_value(last_close))
             + '</div>' + cost_link + '</section><section class="etf-position-history"><h3>持股走勢</h3>'
             + charts
