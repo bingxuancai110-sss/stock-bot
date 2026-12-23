@@ -247,7 +247,8 @@ def resolve_owner(get_connection, release_connection):
 
 
 def start_server_service(*, get_positions, merge_positions, get_connection,
-                         release_connection, load_snapshot, save_snapshot, now):
+                         release_connection, load_snapshot, save_snapshot, now,
+                         on_start=lambda start: start()):
     """Opt-in bootstrap. No key migration, API calls or thread when unconfigured.
 
     Configure the key using the host's protected environment-variable settings,
@@ -334,5 +335,5 @@ def start_server_service(*, get_positions, merge_positions, get_connection,
             if stop.wait(60):
                 break
     print('Fugle background collector enabled', flush=True)
-    threading.Thread(target=run, name='fugle-private-quotes', daemon=True).start()
+    on_start(lambda: threading.Thread(target=run, name='fugle-private-quotes', daemon=True).start())
     return service

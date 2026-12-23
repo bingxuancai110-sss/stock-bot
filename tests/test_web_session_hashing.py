@@ -180,6 +180,6 @@ def test_handoff_next_stays_on_site(ns, value):
 
 def test_legacy_rows_are_bulk_hashed_later_and_handoffs_expire():
     src = source()
-    assert re.search(r"Timer\(600, _hash_legacy_web_sessions\)", src)
+    assert re.search(r"later\(600, _hash_legacy_web_sessions\)", src)
     assert '"web_login_handoffs": ("expires_at", 0)' in src
     assert "CREATE TABLE IF NOT EXISTS web_login_handoffs" in src

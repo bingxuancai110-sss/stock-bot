@@ -25,6 +25,7 @@ import time
 import uuid
 import threading
 from market_quotes import quote_freshness, prefer_quote
+from web_process import on_web_process_start
 from taiex_reduction import ReductionAlerts, push_text as push_reduction_text, render_admin as render_reduction_admin
 from taiex_line_cards import admin_action as taiex_line_admin_action
 from welcome_pages import render_about_page, render_welcome_page
@@ -22550,11 +22551,11 @@ JOB_STALE_MINUTES = 30   # 超過這麼久還標示執行中，視為當掉的�
 JOB_RECOVERY_MINUTES = {"每日快照": 5, "短線盤中更新檢查": 5, "盤中雷達快照": 20}
 
 
-# 每次啟動一個新的代號（主程序和網頁程序共用），用來認出「被部署中斷的上一個程序」留下的工作。
+# 每個網頁程序啟動時換一個新的代號（_start_boot_background_jobs），用來認出「被部署中斷的上一個程序」留下的工作。
 _JOB_BOOT_ID = uuid.uuid4().hex
 _JOB_BOOT_AT = time.monotonic()
-# 部署時新舊程序會重疊：Render 在新的上線後約 60 秒通知舊的結束，再給 30 秒收尾。
-JOB_OWNER_OVERLAP_SECONDS = 90
+# 部署時新舊程序會短暫重疊：新的一上線 Render 就通知舊的結束，最多再給 30 秒收尾。
+JOB_OWNER_OVERLAP_SECONDS = 40
 
 
 def _job_owner_gone(boot_id):
@@ -61911,7 +61912,7 @@ _fugle_background_service = start_server_service(
     get_positions=get_positions, merge_positions=merge_positions,
     get_connection=get_db_connection, release_connection=release_db_connection,
     load_snapshot=_load_shared_data_snapshot, save_snapshot=_save_shared_data_snapshot,
-    now=taiwan_now,
+    now=taiwan_now, on_start=on_web_process_start,
 )
 
 from quote_lab import create_blueprint as create_quote_lab_blueprint
@@ -61959,30 +61960,32 @@ def _bootstrap_tw_research(attempt=0):
             retry.start()
 
 
-_home_cards_warm_timer = threading.Timer(25, _warm_home_cards)
-_home_cards_warm_timer.daemon = True
-if _stockbot_background_jobs_enabled():
-    _home_cards_warm_timer.start()
+def _start_boot_background_jobs():
+    """開機後的計時工作，跑在服務網頁的程序裡（見 web_process.py）。"""
+    global _JOB_BOOT_ID, _JOB_BOOT_AT
+    _JOB_BOOT_ID, _JOB_BOOT_AT = uuid.uuid4().hex, time.monotonic()
 
-_tw_research_bootstrap_timer = threading.Timer(20, _bootstrap_tw_research)
-_tw_research_bootstrap_timer.daemon = True
-if _stockbot_background_jobs_enabled():
-    _tw_research_bootstrap_timer.start()
-else:
-    print("⏸️ STOCKBOT_BACKGROUND_JOBS=0：這台伺服器不啟動開機背景排程", flush=True)
+    def later(seconds, job):
+        timer = threading.Timer(seconds, job)
+        timer.daemon = True
+        timer.start()
 
-if os.environ.get("DATABASE_URL"):
-    # 部署時新舊 process 會短暫並存；舊版只認明文權杖，等 10 分鐘舊版下線後
-    # 才把剩下的明文列一次改存雜湊（用到時也會個別轉換）。
-    _web_session_hash_timer = threading.Timer(600, _hash_legacy_web_sessions)
-    _web_session_hash_timer.daemon = True
-    _web_session_hash_timer.start()
+    enabled = _stockbot_background_jobs_enabled()
+    if enabled:
+        later(25, _warm_home_cards)
+        later(20, _bootstrap_tw_research)
+    else:
+        print("⏸️ STOCKBOT_BACKGROUND_JOBS=0：這台伺服器不啟動開機背景排程", flush=True)
+    if os.environ.get("DATABASE_URL"):
+        # 部署時新舊 process 會短暫並存；舊版只認明文權杖，等 10 分鐘舊版下線後
+        # 才把剩下的明文列一次改存雜湊（用到時也會個別轉換）。
+        later(600, _hash_legacy_web_sessions)
+        if enabled:
+            _schedule_daily_snapshot_recovery()
+            later(60, _market_monitor_tick)
 
-if os.environ.get("DATABASE_URL") and _stockbot_background_jobs_enabled():
-    _schedule_daily_snapshot_recovery()
-    _market_monitor_timer = threading.Timer(60, _market_monitor_tick)
-    _market_monitor_timer.daemon = True
-    _market_monitor_timer.start()
+
+on_web_process_start(_start_boot_background_jobs)
 
 
 if __name__ == "__main__":

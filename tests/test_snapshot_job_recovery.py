@@ -125,7 +125,7 @@ def recovery_context(boot_id,uptime):
             _BACKGROUND_JOB_SUBMISSION_LOCK=threading.RLock(),_BACKGROUND_JOB_QUEUED=set(),
             get_db_connection=lambda:conn,release_db_connection=Mock(),as_taiwan_datetime=lambda v:v,
             JOB_RECOVERY_MINUTES={'每日快照':5},run_in_background=Mock(),_do_daily_snapshot=Mock(),
-            _JOB_BOOT_ID='mine',_JOB_BOOT_AT=1000.0-uptime,JOB_OWNER_OVERLAP_SECONDS=90)
+            _JOB_BOOT_ID='mine',_JOB_BOOT_AT=1000.0-uptime,JOB_OWNER_OVERLAP_SECONDS=40)
     install(ns,'_job_owner_gone');install(ns,'_recover_interrupted_daily_snapshot');return ns
 
 
