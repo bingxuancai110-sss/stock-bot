@@ -494,16 +494,13 @@ def holding_marks(code, etf, marks=None):
 MARKS_SCRIPT = """<script>(function(){
   var wrap=document.currentScript.parentNode,codes=[],i=0;
   wrap.querySelectorAll('[data-marks]').forEach(function(row){if(row.querySelector('[data-mark]')&&codes.indexOf(row.dataset.marks)<0)codes.push(row.dataset.marks)});
-  function put(code,marks,old){wrap.querySelectorAll('[data-marks="'+code+'"] [data-mark]').forEach(function(el){
-    var m=marks&&marks[el.dataset.mark];el.textContent=m?m[0]:'—';el.className='t-'+(m?m[1]:'soft');if(m&&!old)el.removeAttribute('data-mark')});
+  function put(code,marks){wrap.querySelectorAll('[data-marks="'+code+'"] [data-mark]').forEach(function(el){
+    var m=marks&&marks[el.dataset.mark];el.textContent=m?m[0]:'—';el.className='t-'+(m?m[1]:'soft');if(m)el.removeAttribute('data-mark')});
     var q=marks&&marks.q;if(q)wrap.querySelectorAll('[data-marks="'+code+'"] [data-quote]').forEach(function(el){el.innerHTML=q.html;el.dataset.lim=q.lim})}
-  function load(part){return fetch('/web/api/stocks/marks?codes='+encodeURIComponent(part.join(',')),{credentials:'same-origin'}).then(function(r){return r.json()}).catch(function(){return{}})}
-  /* 伺服器先給上一次的判讀時，過幾秒再抓一次換成最新的 */
-  function again(part,left){setTimeout(function(){if(!wrap.isConnected)return;load(part).then(function(d){var old=d.stale||[];
-    part.forEach(function(c){if(d.marks&&d.marks[c])put(c,d.marks[c],old.indexOf(c)>=0)});if(old.length&&left>1)again(old,left-1)})},8000)}
   function next(){
     var part=codes.slice(i,i+6);i+=6;if(!part.length||!wrap.isConnected)return;
-    load(part).then(function(d){var old=d.stale||[];part.forEach(function(c){put(c,d.marks&&d.marks[c],old.indexOf(c)>=0)});if(old.length)again(old,3);next()});
+    fetch('/web/api/stocks/marks?codes='+encodeURIComponent(part.join(',')),{credentials:'same-origin'}).then(function(r){return r.json()}).catch(function(){return{}})
+      .then(function(d){part.forEach(function(c){put(c,d.marks&&d.marks[c])});next()});
   }
   /* 持股頁先讓當日走勢抓完再補判讀，免得兩邊搶主機 */
   if(wrap.dataset.marksAfter)wrap.addEventListener(wrap.dataset.marksAfter,next,{once:true});else next();

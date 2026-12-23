@@ -60,25 +60,3 @@ def test_home_watch_serves_recent_result_and_recomputes_behind():
     assert watch(10) == ("old", [])
     assert watch(600) == ("old", ["background"])
     assert watch(4000) == ("new", ["now"])
-
-
-def marks(cached, old):
-    calls = []
-    ns = load({"web_stock_marks"}, request=SimpleNamespace(args={"codes": "2330,2317"}),
-              _STOCK_CODE=__import__("re").compile(r"\d{4}"), _cached_stock_marks=lambda codes: dict(cached),
-              _old_stock_marks=lambda codes: {c: v for c, v in old.items() if c in codes},
-              _refresh_stock_marks=lambda codes: calls.append(("behind", codes)),
-              _compute_stock_marks=lambda codes: calls.append(("now", codes)) or {c: {"v": 1} for c in codes},
-              _latest_close_day=lambda: (None, {}), jsonify=lambda **data: data)
-    return ns["web_stock_marks"]("u")[0], calls
-
-
-def test_old_marks_are_returned_at_once_and_flagged_for_a_second_fetch():
-    body, calls = marks({}, {"2330": {"v": 0}})
-    assert body["stale"] == ["2330"]
-    assert calls == [("behind", ["2330"]), ("now", ["2317"])]
-
-
-def test_fresh_marks_need_no_work():
-    body, calls = marks({"2330": {"v": 1}, "2317": {"v": 1}}, {})
-    assert body["stale"] == [] and calls == []
