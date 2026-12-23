@@ -1,4 +1,6 @@
 import datetime as D
+import html
+import json
 import re
 
 import pytest
@@ -347,6 +349,10 @@ def test_listed_prices_follow_the_latest_close():
     at = swing_list._fresh_levels(dict(pick, back=[0.95] * 19 + [1.0]))
     assert at["support"] and at["exit"] == pytest.approx(96.9)          # 支撐比跌 15% 高，用支撐
     assert swing_list._fresh_levels(pick)["exit"] == pytest.approx(86.7)    # 支撐太遠，用跌 15%
+    drawn = lambda a: json.loads(html.unescape(re.search(r'data-plan="([^"]*)"', swing_list._row(dict(pick, name="甲"), "1001", "", body="x", at=a))[1]))["exit"]
+    assert drawn(swing_list._fresh_levels(pick)) == {"price": 86.7, "name": "停損"}    # 圖上畫的就是會賣的價位
+    assert drawn(at) == {"price": 96.9, "name": "支撐"}
+    assert "跌 15% 就賣" in swing_list._levels_grid(swing_list._fresh_levels(pick), False)
     assert book["watch"][1] == {"code": "9999", "close": 50.0}    # 當天沒成交就留著舊的
 
 

@@ -227,8 +227,10 @@ def levels(held):
     cost, peak = first * held["base"], first * held["peak"]
     path = held.get("path") or []
     support = first * min(path[-SUPPORT_DAYS:]) if len(path) >= SUPPORT_DAYS else 0
-    limit = max(cost * (1 - STOP), peak * (1 - _trail(held)))
-    return {"cost": cost, "peak": peak, "exit": max(limit, support), "support": support > limit,
+    loss, trail = cost * (1 - STOP), peak * (1 - _trail(held))
+    limit = max(loss, trail)
+    why = f"跌 {STOP * 100:.0f}% 就賣" if loss >= trail else f"最高點回落 {_trail(held) * 100:.0f}% 就賣"
+    return {"cost": cost, "peak": peak, "exit": max(limit, support), "support": support > limit, "why": why,
             "add": None if held["added"] else first * (1 + ADD_AT)}
 
 
@@ -648,7 +650,7 @@ def _action(kind, label, stock, code, reason, **more):
     return _row(stock, code, html.escape(reason), f'<em class="sw-do {kind}"><i aria-hidden="true">{arrow}</i>{label}</em>', **more)
 
 
-def _row(stock, code, sub, lead="", gain=None, body="", marks=None):
+def _row(stock, code, sub, lead="", gain=None, body="", marks=None, at=None):
     """名單的一列：左邊股票、右邊股價。有 body 的可以點開，法人和 K 線點開才讀。"""
     close, today = stock["close"], stock.get("today")
     text = f"{close:,.2f}" if close < 100 else f"{close:,.1f}".removesuffix(".0")
@@ -659,7 +661,8 @@ def _row(stock, code, sub, lead="", gain=None, body="", marks=None):
              + ("" if gain is None else f'<div class="sw-px"><b>{_pct(gain)}</b><small>這筆賺賠</small></div>'))
     if not body:
         return f'<div class="sw-row">{cells}</div>'
-    data = html.escape(json.dumps({"marks": marks or []}), quote=True)
+    data = html.escape(json.dumps({"marks": marks or [], "exit": at and {
+        "price": round(at["exit"], 2), "name": "支撐" if at["support"] else exit_word(at)}}), quote=True)
     return (f'<details class="sw-k" data-code="{html.escape(code)}" data-plan="{data}"><summary class="sw-row">{cells}</summary>'
             f'<div class="sw-in">{body}<div class="wbk"><div data-wbk="verdict" hidden></div><div data-wbk="chart"></div></div>'
             '<div data-flow><small>正在讀取法人買賣…</small></div></div></details>')
@@ -677,7 +680,7 @@ def _levels_grid(at, held=True, trial=False):
     """展開後的點位四格。trial：沒有要買，只是試算。"""
     cost, word = "成本" if held else "試算買進" if trial else "買進", exit_word(at)
     arrows = {word: "sell", "買進": "buy", "試算買進": "buy", "加碼": "add"}
-    cells = [(word, at["exit"], f"近 {SUPPORT_DAYS} 天最低，跌破就賣" if at["support"] else "收盤跌破就賣", "stop"),
+    cells = [(word, at["exit"], f"近 {SUPPORT_DAYS} 天最低，跌破就賣" if at["support"] else at["why"], "stop"),
              (cost, at["cost"], "平均價" if held else "最新收盤", ""),
              ("加碼", at["add"], "收盤站上再買三成" if at["add"] else "已加碼", "add"),
              ("最高收盤" if held else "漲到這裡", at["peak"] if held else min(at["exit"] / (1 - TRAIL), at["cost"] * (1 + LOCK_AT)), "再創高，出場價跟著升" if held else "出場價開始跟著升", "take")]
@@ -769,7 +772,7 @@ def _actions(book):
             rows.append(_action("sell", "賣出", held, code, reason))
     for code in book["add"]:
         rows.append(_action("buy", "加碼", book["holdings"][code], code, f"比第一次買進漲 {ADD_AT * 100:.0f}% 以上，再買三成"))
-    rows += [_action("buy", "買進", p, p["code"], f'60 天漲 {p["ret60"] * 100:.0f}%', marks=_trades(book, p["code"]),
+    rows += [_action("buy", "買進", p, p["code"], f'60 天漲 {p["ret60"] * 100:.0f}%', marks=_trades(book, p["code"]), at=_fresh_levels(p),
                      body=f'<p class="sw-trial">{reason_for(p)}</p>' + _levels_grid(_fresh_levels(p), False))
              for p in book["buy"]]
     body = "".join(rows) or '<div class="sw-calm">不用動。</div>'
@@ -778,7 +781,7 @@ def _actions(book):
 
 
 def _top(book, pick, number):
-    return _row(pick, pick["code"], f'60 天漲 {pick["ret60"] * 100:.0f}%', f'<i class="sw-no">{number}</i>', marks=_trades(book, pick["code"]),
+    return _row(pick, pick["code"], f'60 天漲 {pick["ret60"] * 100:.0f}%', f'<i class="sw-no">{number}</i>', marks=_trades(book, pick["code"]), at=_fresh_levels(pick),
                 body=f'<p class="sw-trial">{reason_for(pick)}<br>還沒買，點位是假設用最新收盤買進。</p>'
                      + _levels_grid(_fresh_levels(pick), False, True))
 
@@ -791,7 +794,7 @@ def _holding(book, code, held):
     left = "已碰到出場價" if room <= 0 else f"再跌 {room * 100:.0f}% {word}"
     locked = at["exit"] / at["cost"] - 1
     position = min(max((gain - locked) / 0.45, 0), 1) * 100        # 左端是出場價，越靠左越接近賣出
-    return _row(held, code, left, gain=gain, marks=_trades(book, code, held),
+    return _row(held, code, left, gain=gain, marks=_trades(book, code, held), at=at,
                 body=f'<p class="sw-trial">第 {held["place"]} 名・{_md(held["day"])} 買</p>'
                      f'<div class="sw-meter"><i class="{"hot" if room < 0.05 else ""}" style="left:{position:.0f}%"></i></div>'
                      f'<div class="sw-scale"><span style="margin:0">{word} {locked * 100:+.0f}%</span>'
