@@ -6,7 +6,7 @@ import json
 from urllib.parse import urlencode
 
 from active_etf_metrics import available_sum, comparable_change, nav_by_day
-from active_etf_tracker import e, holding_changes, report_badge, signed
+from active_etf_tracker import e, holding_changes, report_badge, signed, signed_lots
 
 
 TREND_SPANS = (5, 10, 20, 60, 90, 120)
@@ -185,7 +185,7 @@ def signal_history(items, coverage, products, *, by_fund=False):
                 f'<span class="signal-ledger-sub">{e(code)} {report_badge(item["status"])}</span>'
                 f'{lead_note}</div><div class="signal-ledger-values">'
                 f'<span class="signal-ledger-amount">{amount(item["amount"])}</span>'
-                f'<span class="signal-ledger-sub">{signed(item["delta"] / 1000, " 張")}</span>'
+                f'<span class="signal-ledger-sub">{signed_lots(item["delta"] / 1000, " 張")}</span>'
                 f'<span class="signal-ledger-sub">權重差 {signed(item["weight_diff"])}</span></div></li>'
             )
         content = (('<ul class="signal-ledger" aria-label="當日異動">' + "".join(entries) + '</ul>') if entries else
@@ -402,7 +402,7 @@ def render_signals(products, histories, days, quotes, *, filters, target, availa
             rank_rows.append(
                 f'<details class="signal-inline"><summary class="signal-rank-row"><span>{i}</span><strong>{e(stock["name"])}'
                 f'<small>{e(symbol)} · {sides(stock)[0]} 增持／{sides(stock)[1]} 減持</small></strong>'
-                f'<span><b>{estimate}</b><small>{signed(stock["shares"] / 1000, " 張")} · {signed(pct)}</small></span></summary>'
+                f'<span><b>{estimate}</b><small>{signed_lots(stock["shares"] / 1000, " 張")} · {signed(pct)}</small></span></summary>'
                 f'<p class="etf-caption">排行期間 · 流入 {gross_in} · 流出 {gross_out}{missing_note}</p>'
                 f'{stock_history(symbol)}</details>'
             )

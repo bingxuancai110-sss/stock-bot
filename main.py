@@ -12848,6 +12848,14 @@ def industry_name(code):
     return INDUSTRY_NAME_MAP.get(code, f"未知類別({code})")
 
 
+def _industry_group(value):
+    """持股分組用的短名稱：代碼「24」→「半導體」；已是名稱就去掉「業」，沒有資料寫「未分類」。"""
+    text = str(value or "").strip()
+    if text.isdigit():
+        text = industry_name(text)
+    return text.removesuffix("業") or "未分類"
+
+
 # ── 資料來源涵蓋範圍 ──
 # 證交所 OpenAPI 只含「上市」；上櫃與興櫃要另外接櫃買中心（TPEx）。
 # 少了這塊，上櫃／興櫃股票會出現「名稱＝代號」「營收無資料」的情況。
@@ -23966,6 +23974,8 @@ def _do_warmup():
         chips_result = _guarded_background_stage("籌碼超人", lambda: build_chips_payload(
             force_refresh=taiwan_now().hour >= 16, persist=True),
             reserve_mb=RADAR_LIGHT_SCAN_RESERVE_MB)
+        # 16:00 前只讀舊快照；若它落後最新法人交易日，趁沒人看時先補算好。
+        _refresh_chips_if_behind(chips_result)
         chips_payload = chips_result.get("payload") or {}
         chips_state = ("資料日 " + str(chips_result.get("data_date"))
                        if chips_result.get("data_date") else "資料不足")
@@ -30284,7 +30294,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=6"></script>
-<script defer src="/static/active-etf-dashboard.js?v=13"></script>
+<script defer src="/static/active-etf-dashboard.js?v=14"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
@@ -30298,8 +30308,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1224">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-31">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1224b">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-32">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1224"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -36565,7 +36575,7 @@ def web_positions_risk(uid):
         return jsonify({"data": None, "note": "還沒有持股。記下第一檔之後，這裡就會幫你體檢。"}), 200, headers
     industries = get_industry_map() or {}
     items = [{"code": p["code"], "name": stock_display_name(p["code"]), "shares": float(p["shares"]),
-              "group": risk_check.etf_group(p["code"]) or str(industries.get(p["code"]) or "未分類").removesuffix("業")}
+              "group": risk_check.etf_group(p["code"]) or _industry_group(industries.get(p["code"]))}
              for p in held]
     if _RISK_CLOSES is None:
         _RISK_CLOSES = risk_check.CloseStore()
@@ -46770,7 +46780,7 @@ _HOME_IMPACT_STYLE = r'''<style id="home-impact-visual">
 #app-page-content #hv2 .home-impact-section .hv2-group{margin:0!important;padding:0!important;min-width:0!important;border:0!important;background:transparent!important}
 #app-page-content #hv2 .home-impact-section .hv2-ghead{display:flex!important;justify-content:space-between!important;align-items:center!important;margin:0 0 4px!important;padding:0!important;border:0!important}
 #app-page-content #hv2 .home-impact-section .hv2-pill{font-size:13px!important;font-weight:850!important;background:transparent!important;padding:0!important;line-height:1.8!important}
-#app-page-content #hv2 .home-impact-section .hv2-cnt{font-size:11px!important;color:#78909f!important;white-space:nowrap!important}
+#app-page-content #hv2 .home-impact-section .hv2-cnt{font-size:11px!important;color:#78909f!important;text-align:right;white-space:normal!important}#app-page-content #hv2 .home-impact-section .hv2-h{flex:none;white-space:nowrap}
 #app-page-content #hv2 .home-impact-section .hv2-row{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:8px 12px!important;padding:13px 0!important;border-bottom:1px solid #e8eef2!important;border-top:0!important;align-items:center!important;cursor:pointer!important;transform:none!important}
 #app-page-content #hv2 .home-impact-section .hv2-row[hidden]{display:none!important}
 #app-page-content #hv2 .home-impact-section .hv2-row-main{display:block!important;min-width:0!important}
@@ -47190,7 +47200,7 @@ def _render_home_v2(d):
   <section class="hv2-watch" data-home-watch aria-label="要注意的持股" hidden></section>
 
   <section class="hv2-sec home-impact-section" aria-label="今日持股對組合的影響">
-    <div class="hv2-st"><span class="hv2-h">今日組合貢獻</span><span class="hv2-cnt">{"" if d["contribution_day_label"] == "今日" else html.escape(d["contribution_day_label"]) + "・"}對總資產的影響 %</span></div>
+    <div class="hv2-st"><span class="hv2-h">今日組合貢獻</span><span class="hv2-cnt">{"" if d["contribution_day_label"] == "今日" else html.escape(d["contribution_day_label"]) + "・"}影響總資產 %</span></div>
     {d["stale_notice"]}{d.get("impact_basis_notice", "")}
     <div class="hv2-impact">
       <div data-impact-split data-counts="{','.join(map(str, d.get('impact_counts', [])))}" data-sums="{','.join(f'{v:.6f}' for v in d.get('impact_sums', []))}" hidden><i aria-hidden="true"><i></i></i></div>

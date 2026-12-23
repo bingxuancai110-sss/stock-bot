@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 
 from active_etf_cost_ledger import comparable_quote, estimated_cost, shares
 from active_etf_metrics import comparable_change, nav_by_day
-from active_etf_tracker import e, format_value, money, number, signed, url
+from active_etf_tracker import e, format_value, money, number, signed, signed_lots, url
 
 STYLE = '<style>' + Path(__file__).with_name("static").joinpath("active-etf-lookup-results.css").read_text(encoding="utf-8") + '</style>'
 TABS = (("overview", "籌碼總覽"), ("holders", "持有分布"), ("changes", "異動追蹤"), ("managers", "經理人動向"))
@@ -78,7 +78,7 @@ def metric(label, value):
 def change_lots(value):
     if value is None:
         return '<span class="lookup-missing">—</span>'
-    return signed(value / 1000, " 張")
+    return signed_lots(value / 1000, " 張")
 
 
 def concentration(holders, products, symbol):

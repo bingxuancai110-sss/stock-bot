@@ -11,6 +11,13 @@ def chart_number(value):
     return f"{value:,.3f}".rstrip("0").rstrip(".")
 
 
+def tick_labels(ticks):
+    """刻度間距夠大時不寫小數（3,102.75 → 3,103）。"""
+    if abs(ticks[0] - ticks[-1]) >= 40 and max(map(abs, ticks)) < 10_000:
+        return [f"{round(value):,}" for value in ticks]
+    return [chart_number(value) for value in ticks]
+
+
 def chart_tone(value):
     return "up" if value > 0 else "down" if value < 0 else "neutral"
 
@@ -22,7 +29,7 @@ def time_chart(rows, series, title, unit, *, steps=(), bars=False, signed=False,
     if not known:
         return '<p class="etf-caption">目前沒有可繪製的資料。</p>'
 
-    left, right, top, bottom = 48, 349, 16, 130
+    right, top, bottom = 349, 16, 130
     low, high = min(known), max(known)
     if bars:
         low, high = min(0, low), max(0, high)
@@ -32,6 +39,11 @@ def time_chart(rows, series, title, unit, *, steps=(), bars=False, signed=False,
     elif high == low:
         pad = max(abs(high) * .04, .01)
         low, high = low - pad, high + pad
+
+    ticks = [high - i * (high - low) / 4 for i in range(5)]
+    labels = tick_labels(ticks)
+    # 刻度數字越長，左邊就多留一點，免得開頭被切掉。
+    left = max(48, 12 + 6 * max(map(len, labels)))
 
     def y(value):
         return bottom - (value - low) / (high - low) * (bottom - top)
@@ -45,10 +57,9 @@ def time_chart(rows, series, title, unit, *, steps=(), bars=False, signed=False,
             return (left + right) / 2
         return left + i * (right - left) / (len(rows) - 1)
 
-    ticks = [high - i * (high - low) / 4 for i in range(5)]
     grid = "".join(
         f'<path class="etfc-grid" d="M{left} {y(v):.1f}H{right}"/>'
-        f'<text x="{left - 5}" y="{y(v) + 3:.1f}" text-anchor="end">{chart_number(v)}</text>' for v in ticks
+        f'<text x="{left - 5}" y="{y(v) + 3:.1f}" text-anchor="end">{label}</text>' for v, label in zip(ticks, labels)
     )
     if bars:
         grid += f'<path class="etfc-zero" d="M{left} {y(0):.1f}H{right}"/>'
