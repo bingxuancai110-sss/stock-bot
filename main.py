@@ -30158,7 +30158,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=2"></script>
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=9"></script>
+<script defer src="/static/workbench-kline.js?v=10"></script>
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -53383,14 +53383,24 @@ def render_workbench_body(initial_tab=""):
     var bar=document.getElementById('wb-mobile-sort');
     if(state.source==='成效'||state.source==='我的排行')bar.style.setProperty('display','none','important');else bar.style.removeProperty('display');
   }
+  // 展開中、看得到的那幾檔才讀 K 線；點位由伺服器算好放在 data-plan。
+  function swingCharts(){
+    rowsEl.querySelectorAll('.sw-k[open]').forEach(function(box){
+      if(box.dataset.mounted||!box.offsetParent)return;
+      box.dataset.mounted='1';
+      wbkMount(box,{url:api('/web/api/workbench/kline?code='+encodeURIComponent(box.dataset.code)+'&mode=stock'),mode:'swing',plan:JSON.parse(box.dataset.plan)});
+    });
+  }
+  rowsEl.addEventListener('toggle',function(e){if(e.target.classList.contains('sw-k'))swingCharts();},true);
+  rowsEl.addEventListener('change',function(e){if(e.target.classList.contains('sw-pick'))swingCharts();});
   function renderSwing(){
     count.textContent='';note.textContent='';status.textContent='換股清單';
-    if(state.swingHtml){rowsEl.innerHTML=state.swingHtml;return;}
+    if(state.swingHtml){rowsEl.innerHTML=state.swingHtml;swingCharts();return;}
     rowsEl.innerHTML='<div class="wb-empty" role="status">正在讀取換股清單…</div>';
     if(state.swingLoading)return;
     state.swingLoading=true;
     fetch(api('/web/api/workbench/swing'),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(function(data){
-      state.swingLoading=false;state.swingHtml=data.html;if(state.source==='換股')rowsEl.innerHTML=data.html;
+      state.swingLoading=false;state.swingHtml=data.html;if(state.source==='換股'){rowsEl.innerHTML=data.html;swingCharts();}
     }).catch(function(){state.swingLoading=false;if(state.source==='換股')rowsEl.innerHTML='<div class="wb-empty">換股清單暫時讀不到，稍後再點一次。</div>';});
   }
   function reviewPct(v){return v==null?'待確認':(Number(v)>0?'+':'')+Number(v).toFixed(1)+'%';}
@@ -54269,7 +54279,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=9;
+  var WBK_V=10;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
@@ -61037,7 +61047,8 @@ def web_workbench_swing(uid):
     """選股台「換股」分頁：只讀已算好的名單，不在請求裡計算。"""
     import swing_list
     state = _SwingStore().load(swing_list.STATE_KEY)
-    return _workbench_json_response({"ok": True, "html": swing_list.render_page_body(state)})
+    chart_css = _stock_detail_css().replace("#sp-detail", "#swing-list")
+    return _workbench_json_response({"ok": True, "html": f"<style>{chart_css}</style>" + swing_list.render_page_body(state)})
 
 
 class _HotRankDayStore:

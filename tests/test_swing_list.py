@@ -76,7 +76,7 @@ def started():
 
 def test_costs_are_charged_and_equity_follows_holdings():
     book = started()
-    assert round(swing_list.equity(book), 4) == round(1 - swing_list.BUY_COST, 4)
+    assert round(swing_list.equity(book), 4) == round(1 - swing_list.BUY_COST * swing_list.FIRST, 4)
     swing_list.step(book, "20261203", snap(_1001=0.09))
     assert book["holdings"]["1001"]["growth"] == 1.09
 
@@ -164,7 +164,7 @@ def test_default_is_three_equal_positions():
     assert [p["code"] for p in book["buy"]] == ["1001", "1002", "1003"]
     swing_list.step(book, "20261202", snap())
     values = [h["value"] for h in book["holdings"].values()]
-    assert len(values) == 3 and max(values) - min(values) < 0.01 and book["cash"] < 0.01
+    assert len(values) == 3 and max(values) - min(values) < 0.01 and round(book["cash"], 2) == 0.3
     page = swing_list.render_page_body({"days": [], "books": {"3": book}})
     assert 'id="sw-size-3" checked' in page and page.count(" checked>") == 1
 
@@ -179,3 +179,33 @@ def test_overextended_names_are_not_bought_but_stay_if_held():
     order[1]["ret60"] = 1.6
     swing_list.rebalance(book, "20261216", order)
     assert not book["sell"] and "1002" in book["holdings"]
+
+
+def test_add_once_then_trailing_exit():
+    book = started()
+    swing_list.step(book, "20261203", snap(_1001=0.09))
+    assert not book["add"]
+    swing_list.step(book, "20261204", snap(_1001=0.05))
+    assert book["add"] == ["1001"]
+    page = swing_list.render_page_body({"days": [], "books": {"10": book}})
+    assert "加碼" in page and 'data-code="1001"' in page
+    cash = book["cash"]
+    swing_list.step(book, "20261207", snap())
+    held = book["holdings"]["1001"]
+    assert held["added"] == "20261207" and book["cash"] < cash and not book["add"]
+    assert 1 < held["base"] < held["growth"]
+    at = swing_list.levels(held)
+    assert at["add"] is None and round(at["stop"] / at["cost"], 4) == 0.85
+    for day in ("20261208", "20261209", "20261210", "20261211", "20261214"):
+        swing_list.step(book, day, snap(_1001=0.08))
+    assert held["peak"] > 1.5 and swing_list.levels(held)["trail"] and not book["sell"]
+    for day in ("20261215", "20261216", "20261217"):
+        swing_list.step(book, day, snap(_1001=-0.08))
+    assert "停利" in book["sell"]["1001"]
+
+
+def test_limit_up_postpones_the_add():
+    book = started()
+    swing_list.step(book, "20261203", snap(_1001=0.1))
+    swing_list.step(book, "20261204", snap(_1001=0.1))
+    assert not book["holdings"]["1001"]["added"] and book["add"] == ["1001"]
