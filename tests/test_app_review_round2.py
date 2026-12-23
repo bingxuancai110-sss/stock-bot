@@ -91,3 +91,11 @@ def test_line_link_tables_enable_row_level_security():
     line_link.ensure_tables(SimpleNamespace(execute=lambda sql, *_: seen.append(sql)))
     for table in ("line_links", "line_link_codes"):
         assert f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY" in seen
+
+
+def test_etf_zone_is_gone_and_old_links_go_somewhere():
+    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    assert "etf_zone" not in source and 'href="/web/etf"' not in source
+    ns = load_functions("web_etf", "web_line_etf_detail", redirect=lambda url: url, normalize_code=lambda code: code,
+                        is_etf=lambda code: False, request=SimpleNamespace(args={}))
+    assert ns["web_etf"]("u") == "/web/more" and ns["web_line_etf_detail"]("u") == "/web/stocks"

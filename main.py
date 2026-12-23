@@ -11,7 +11,6 @@ def _line_external_browser_url(url):
 import app_installs
 import os
 import re
-import etf_zone
 import daily_gaps
 import price_levels
 import price_limits
@@ -5178,7 +5177,7 @@ def web_login_required(view):
             '/web/leaderboard': 'leaderboard', '/web/workbench': 'screener',
             '/web/trades': 'trades', '/web/compare': 'compare',
             '/web/settings': 'settings', '/web/api/settings/theme': 'settings', '/web/more': 'more',
-            '/web/chips': 'chips', '/web/etf': 'etf', '/web/active-etf': 'etf',
+            '/web/chips': 'chips', '/web/active-etf': 'etf',
             '/web/active-etf/shadow-funds.json': 'etf', '/web/active-etf/leader.json': 'etf',
             '/web/watchlist': 'watchlist', '/web/premarket': 'premarket',
             '/web/us-rotation': 'us_rotation',
@@ -5222,7 +5221,6 @@ def web_login_required(view):
             "/web/positions": ("持股", "positions", ["正在讀取你的持股…", "正在抓即時報價…", "正在計算損益與權重…"], True),
             "/web/premarket": ("盤前變化", "premarket", ["正在讀取盤前資料…", "正在整理法人與題材…", "正在完成盤前判讀…"], False),
             "/web/stock": ("個股分析", "screener", ["正在讀取個股行情…", "正在整理法人與估值…", "正在完成個股分析…"], False),
-            "/web/etf": ("ETF", "screener", ["正在讀取 ETF 資料…", "正在整理行情與排名…", "正在完成 ETF 頁面…"], False),
             "/web/chips": ("籌碼超人", "screener", ["正在讀取法人資料…", "正在整理資金方向…", "正在組裝籌碼分析…"], False),
             "/web/trades": ("交易紀錄", "trades", ["正在讀取交易紀錄…", "正在計算統計…"], False),
             "/web/leaderboard": ("排行榜", "leaderboard", ["正在讀取排行榜…", "正在整理績效資料…"], False),
@@ -16395,7 +16393,7 @@ def render_chips_web_body(result):
             f'<p>{esc(note)}</p>{"".join(rows)}</section>')
     data_date = result.get("data_date") or payload.get("data_date") or "未標日期"
     source = result.get("source") or "未標來源"
-    return f'''<div class="tabs">\n  <a href="/web/screener?mode=blackhorse&view=list">黑馬</a>\n  <a href="/web/screener?mode=radar&view=list">雷達</a>\n  <a href="/web/chips" class="on">籌碼超人</a>\n  <a href="/web/screener?mode=review">成效</a>\n  <a href="/web/screener?mode=turning">轉折觀察</a>\n  <a href="/web/etf">ETF 專區</a>\n</div>\n<div class="chips-meta">資料來源：<b>{esc(str(source))}</b>　資料日：<b>{esc(str(data_date))}</b>　近 <b>{int(payload.get("actual_days") or 0)}</b> 個交易日</div>
+    return f'''<div class="tabs">\n  <a href="/web/screener?mode=blackhorse&view=list">黑馬</a>\n  <a href="/web/screener?mode=radar&view=list">雷達</a>\n  <a href="/web/chips" class="on">籌碼超人</a>\n  <a href="/web/screener?mode=review">成效</a>\n  <a href="/web/screener?mode=turning">轉折觀察</a>\n</div>\n<div class="chips-meta">資料來源：<b>{esc(str(source))}</b>　資料日：<b>{esc(str(data_date))}</b>　近 <b>{int(payload.get("actual_days") or 0)}</b> 個交易日</div>
 <div class="callout">億＝以整理當下可取得的真實股價，將法人近十日累計張數換算為億元；天數＝近十日站同方向的天數。這裡只看法人籌碼，不含基本面與估值。</div>
 {shift_section}
 {"".join(sections)}
@@ -23931,7 +23929,7 @@ def _do_warmup():
         print(f"❌ 預熱 ETF 官方配息失敗: {e}")
         done.append("ETF官方配息 失敗")
 
-    # ETF 商品排名使用真實日收盤序列，在固定 warmup 建立，避免進入 ETF 專區時
+    # ETF 商品排名使用真實日收盤序列，在固定 warmup 建立，避免查 ETF 時
     # 才同步抓取全市場商品；排名快照另存共享資料，跨 Render worker 可直接使用。
     if taiwan_now().hour >= 16:
         try:
@@ -30236,7 +30234,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222e">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-27">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-28">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1223d"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -30583,13 +30581,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   var appRouteKeys = {{
     '/web/portfolio':'portfolio','/web/positions':'positions','/web/workbench':'screener','/web/active-etf':'active_etf',
     '/web/leaderboard':'leaderboard','/web/trades':'trades','/web/compare':'compare',
-    '/web/settings':'settings','/web/more':'more','/web/chips':'screener','/web/etf':'more','/web/watchlist':'watchlist',
+    '/web/settings':'settings','/web/more':'more','/web/chips':'screener','/web/watchlist':'watchlist',
     '/web/industry-map':'industry_map','/web/hot-rank':'hot_rank','/web/stocks':'stocks','/web/stock-analysis':'stocks','/web/us-rotation':'more','/web/notifications':'notifications'
   }};
   var appTitles = {{
     '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股','/web/active-etf':'主動式 ETF',
     '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/compare':'個股比較',
-    '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人','/web/etf':'ETF 專區','/web/watchlist':'名單儀表板',
+    '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人','/web/watchlist':'名單儀表板',
     '/web/industry-map':'產業地圖','/web/hot-rank':'熱門排行','/web/stocks':'個股概況','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
   }};
   // 賣出後走勢：定義在殼層而不是片段裡。
@@ -33089,7 +33087,7 @@ _ADMIN_FEATURE_DEFAULTS = {
     'blackhorse': ('黑馬選股', True),
     'radar': ('技術雷達', True),
     'chips': ('籌碼超人', True),
-    'etf': ('ETF 專區', True),
+    'etf': ('主動 ETF', True),
     'compare': ('股票比較', True),
     'watchlist': ('名單儀表板', True),
     'settings': ('提醒／設定', True),
@@ -37473,7 +37471,7 @@ def get_etf_metadata(code, distribution_map=None):
 
 
 def get_etf_catalog_products():
-    """回傳網頁 ETF 專區使用的完整官方商品池，逐檔套用核實覆寫。"""
+    """回傳完整官方 ETF 商品池，逐檔套用核實覆寫。"""
     catalog = fetch_twse_etf_catalog()
     distribution_map = fetch_twse_etf_distribution_history()
     metrics_map = fetch_twse_etf_product_metrics()
@@ -37808,8 +37806,6 @@ ETF_CATEGORY_SCORE_WEIGHTS = {
               "波動控制": 20, "資料完整度": 10},
 }
 _etf_product_ranking_cache = {"at": 0, "data": None}
-_ETF_RANKING_REFRESH_LOCK = threading.Lock()
-_ETF_RANKING_REFRESH_RUNNING = False
 
 
 def _parse_history_date(value):
@@ -38273,7 +38269,6 @@ def _etf_ranking_snapshot_is_current(payload):
     if not data_date or data_date > today:
         return False
     # 收盤前沿用上一個交易日的排名就是最新；15:00 後才需要當天的。
-    # 不然每個交易日早上一打開 ETF 專區就會白重算一次。
     expected = today if now.hour >= 15 else today - timedelta(days=1)
     while not is_twse_trading_day(expected):
         expected -= timedelta(days=1)
@@ -38449,34 +38444,6 @@ def _build_etf_product_rankings(force_refresh=False):
     except Exception as exc:
         print(f"⚠️ 保存 ETF 商品排名快照失敗: {exc}")
     return result
-
-
-def _start_etf_product_ranking_refresh():
-    """排名缺快照時只啟動一個背景刷新，頁面本身不等待全市場行情。"""
-    global _ETF_RANKING_REFRESH_RUNNING
-    with _ETF_RANKING_REFRESH_LOCK:
-        if _ETF_RANKING_REFRESH_RUNNING:
-            return False
-        _ETF_RANKING_REFRESH_RUNNING = True
-
-    def worker():
-        global _ETF_RANKING_REFRESH_RUNNING
-        try:
-            build_etf_product_rankings(force_refresh=True)
-        except Exception as exc:
-            print(f"⚠️ 背景建立 ETF 商品排名失敗: {exc}")
-        finally:
-            with _ETF_RANKING_REFRESH_LOCK:
-                _ETF_RANKING_REFRESH_RUNNING = False
-
-    try:
-        _BACKGROUND_JOB_EXECUTOR.submit(worker)
-    except Exception as exc:
-        with _ETF_RANKING_REFRESH_LOCK:
-            _ETF_RANKING_REFRESH_RUNNING = False
-        print(f"⚠️ ETF排名未能排入背景佇列: {type(exc).__name__}", flush=True)
-        return False
-    return True
 
 
 def broker_fee(amount, discount=DEFAULT_FEE_DISCOUNT, min_fee=DEFAULT_MIN_FEE):
@@ -44247,7 +44214,7 @@ def web_line_etf_detail(uid):
     """LINE 查 ETF 的「完整分析」：直接開同一檔的個股概況。"""
     code = normalize_code(request.args.get("code", ""))
     if not code or not is_etf(code):
-        return redirect("/web/etf")
+        return redirect("/web/stocks")
     return redirect(f"/web/stock-analysis?code={code}")
 
 
@@ -44272,15 +44239,6 @@ def web_chips(uid):
         _start_chips_background_refresh()
     # 籌碼超人是選股分析區的一員；從 LINE 進入也應亮「選股」，不亮「更多」。
     return respond_page("籌碼超人", render_chips_web_body(result), "screener")
-
-
-def _etf_score_method_text(category_label):
-    """回傳目前類別實際採用的評分權重，避免頁面把不同類別說成同一公式。"""
-    weights = ETF_CATEGORY_SCORE_WEIGHTS.get(category_label) or {}
-    parts = []
-    for label, weight in weights.items():
-        parts.append(f"{label} {weight} 分")
-    return "・".join(parts)
 
 
 def _etf_performance_comparison(row):
@@ -44319,23 +44277,6 @@ def _etf_performance_comparison(row):
             result["direction"] = "same"
             result["verdict_text"] = "與同期大盤相同"
     return result
-
-
-def _etf_route_guard(func):
-    """ETF fragment 的最後防線：單一來源異常不得把整頁變成 HTTP 500。"""
-    def guarded(uid):
-        try:
-            return func(uid)
-        except Exception as exc:
-            print(f"❌ ETF 專區路由失敗: {type(exc).__name__}: {exc}")
-            body = '''<section class="etf-ranking-card etf-ranking-empty">
-  <h2>ETF 專區暫時無法完成</h2>
-  <p>官方商品、配息或行情資料來源目前未完整回應；本頁沒有用虛構數字補值。請稍後重新整理，若仍失敗請查看 Render Logs。</p>
-</section>'''
-            return respond_page("ETF 專區", body, "screener")
-    guarded.__name__ = getattr(func, "__name__", "web_etf")
-    guarded.__doc__ = getattr(func, "__doc__", None)
-    return guarded
 
 
 ACTIVE_ETF_SYNC_JOB = "主動 ETF 盤後揭露"
@@ -45730,49 +45671,9 @@ def web_active_etf(uid):
 
 @app.route("/web/etf")
 @web_login_required
-@_etf_route_guard
 def web_etf(uid):
-    """ETF 專區：分類、期間、排序各選一個，商品一檔一列。"""
-    if not wants_fragment():
-        return render_loading_shell(
-            "ETF 專區", "screener",
-            ["正在讀取 ETF 清單…", "正在取得最新價格…"], staged=False)
-
-    categories = {"market": ("市值型", "市值型"), "dividend": ("高股息", "高股息"),
-                  "active": ("主動式", "主動式"), "theme": ("主題型", "主題型"),
-                  "other": ("其他", "其他")}
-    selected = request.args.get("category", "market")
-    selected = selected if selected in categories else "market"
-    period = "long" if request.args.get("period") == "long" else "short"
-    sort_key = request.args.get("sort", "score").strip().lower()
-    descending = request.args.get("order", "desc").strip().lower() != "asc"
-    if sort_key not in {item[0] for item in etf_zone.SORTS}:
-        sort_key = "score"
-
-    products = sorted(
-        [(code, meta) for code, meta in get_etf_catalog_products().items()
-         if meta.get("category") == categories[selected][1]],
-        key=lambda pair: (str(pair[1].get("listing_date") or ""), pair[0]), reverse=True)
-    payload, note = None, ""
-    if selected != "other":
-        payload, fresh, _source = _load_etf_product_ranking_snapshot()
-        if payload is None or not fresh:
-            _start_etf_product_ranking_refresh()
-            note = ("排名還在整理，先列出商品，晚點再打開就有名次。" if payload is None
-                    else "這是上一次的排名，最新的正在更新。")
-
-    # 只抓第一眼看得到的那幾檔；其他的用排名快照裡的收盤價。
-    codes = etf_zone.visible_codes(selected, products, payload, period, sort_key, descending)
-    quotes = {}
-    if codes:
-        try:
-            quotes = get_realtime_stocks_bulk(codes, workers=10, rng="1mo", market_suffix=".TW")
-        except Exception as exc:
-            print(f"⚠️ ETF 商品批次行情失敗: {exc}")
-    body = etf_zone.render([(key, value[0]) for key, value in categories.items()],
-                           selected, products, payload, period, sort_key, descending,
-                           quotes, note)
-    return respond_page("ETF 專區", body, "screener")
+    """ETF 專區已移除；舊連結帶回「更多」。"""
+    return redirect("/web/more")
 
 
 @app.route("/web/leaderboard/history")
@@ -45839,7 +45740,6 @@ def web_more(uid):
         row("/web/watchlist", "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01", "名單儀表板", "自選名單的即時表現", nav, "blue"),
         row("/web/trades", "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", "交易紀錄", "買賣明細與已實現損益", nav, "slate"),
         row("/web/us-rotation", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z", "美股輪動", "美國產業趨勢與台灣供應鏈", nav, "teal"),
-        row("/web/etf", "M12 3v9h9A9 9 0 1 1 12 3zM15 3.5A9 9 0 0 1 20.5 9H15z", "ETF 專區", "高股息、市值型、主題型", nav, "amber"),
     ])
     help_rows = group("說明", [
         row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"', "slate"),
@@ -51838,7 +51738,6 @@ def build_review_body():
   <a href="/web/chips">籌碼超人</a>
   <a href="/web/screener?mode=review" class="on">成效</a>
   <a href="/web/screener?mode=turning">轉折觀察</a>
-  <a href="/web/etf">ETF 專區</a>
 </div>
 <div class="mode-note">
   把過去推薦過的名單拿現價回頭比對，看這套評分實際上有沒有用。
@@ -52226,7 +52125,6 @@ def render_turning_observation_web_body(result, status_note=None):
   <a href="/web/chips">籌碼超人</a>
   <a href="/web/screener?mode=review">成效</a>
   <a href="/web/screener?mode=turning" class="on">轉折觀察</a>
-  <a href="/web/etf">ETF 專區</a>
 </div>
 <div class="turning-meta">法人資料日：<b>{esc(str(data_date))}</b>　前 <b>{prior_days}</b> 個交易日平均作為方向比較</div>
 {f'<div class="turning-refresh-note">{esc(str(status_note))}</div>' if status_note else ''}
@@ -57884,7 +57782,6 @@ def web_screener(uid):
   <a href="/web/chips">籌碼超人</a>
   <a href="/web/screener?mode=review">成效</a>
   <a href="/web/screener?mode=turning">轉折觀察</a>
-  <a href="/web/etf">ETF 專區</a>
   {'' if mode == 'radar' else f'''<span class="tabs-gap"></span>
   <a href="/web/screener?mode={mode}&view=list&cat={cat_filter}"
      class="{'on' if view != 'sector' else ''}">總排行</a>

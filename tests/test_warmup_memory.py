@@ -13,7 +13,7 @@ class WarmupMemoryTests(unittest.TestCase):
         tree = ast.parse((Path(__file__).parents[1] / 'main.py').read_text(encoding='utf-8'))
         names = {'_guarded_background_stage', '_guarded_history_quotes',
                  'build_etf_product_rankings', '_build_etf_product_rankings',
-                 '_start_etf_product_ranking_refresh', 'run_in_background', '_do_warmup'}
+                 'run_in_background', '_do_warmup'}
         cls.code = {n.name: compile(ast.Module(body=[n], type_ignores=[]), '<actual-warmup>', 'exec')
                     for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names}
 
@@ -84,23 +84,6 @@ class WarmupMemoryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'download failed'):
             ns['build_etf_product_rankings'](True)
         self.assertFalse(lock.locked())
-
-    def test_page_refresh_is_serialized_and_releases_flag_after_queue_failure(self):
-        executor = Mock()
-        jobs = []
-        executor.submit.side_effect = jobs.append
-        ns = dict(_ETF_RANKING_REFRESH_RUNNING=False, _ETF_RANKING_REFRESH_LOCK=threading.Lock(),
-                  _BACKGROUND_JOB_EXECUTOR=executor, build_etf_product_rankings=Mock())
-        exec(self.code['_start_etf_product_ranking_refresh'], ns)
-        start = ns['_start_etf_product_ranking_refresh']
-        self.assertTrue(start())
-        self.assertFalse(start())
-        ns['build_etf_product_rankings'].assert_not_called()
-        jobs.pop()()
-        self.assertFalse(ns['_ETF_RANKING_REFRESH_RUNNING'])
-        executor.submit.side_effect = RuntimeError('queue unavailable')
-        self.assertFalse(start())
-        self.assertFalse(ns['_ETF_RANKING_REFRESH_RUNNING'])
 
     def test_actual_warmup_refuses_all_expensive_stages_under_pressure(self):
         now = datetime.datetime(2026, 11, 9, 16, 0)
