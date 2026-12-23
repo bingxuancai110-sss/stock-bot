@@ -7,8 +7,9 @@
  * 2. 導覽中：同一張卡浮在畫面頂端，一步一步寫說明；畫面上只用藍色框線標出在講哪裡，頁面照樣能滑、能點。
  *
  * - 新註冊帳號：伺服器設 cookie sb_tour=pending，第一次進站自動打開「歡迎」卡。
+ * - 還沒有持股、也沒看過導覽的帳號：不管從註冊或登入進來，第一次開今日頁也會自動打開。
  * - 任何人：網址帶 ?tour=1，或點 [data-sb-tour-start] 可重看。
- * - 看完或跳過記在 localStorage（同一台裝置不再自動出現），並清掉 cookie。
+ * - 看完或跳過、任務進度都依帳號分開記在 localStorage（同一支手機換新帳號會重新開始），並清掉 cookie。
  */
 (function () {
   'use strict';
@@ -67,8 +68,13 @@
   ];
 
   /* ───── 小工具 ───── */
-  function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  // 進度跟著帳號走：同一支手機登入另一個帳號時，不沿用前一個帳號的「看過了」。
+  function scoped(k) {
+    var u = document.body && document.body.getAttribute('data-sb-user');
+    return u ? k + ':' + u : k;
+  }
+  function get(k) { try { return localStorage.getItem(scoped(k)); } catch (e) { return null; } }
+  function set(k, v) { try { localStorage.setItem(scoped(k), v); } catch (e) {} }
   function flag(k) { return get(k) === '1'; }
   function setFlag(k) { set(k, '1'); }
   function remember(key) { setFlag(SEEN_PREFIX + key); }
@@ -453,7 +459,7 @@
 
   window.StockBotTour = {
     start: function () { start(); },
-    reset: function () { [DONE_KEY, HIDE_KEY, STATE_KEY, OPEN_KEY].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} }); }
+    reset: function () { [DONE_KEY, HIDE_KEY, STATE_KEY, OPEN_KEY].forEach(function (k) { try { localStorage.removeItem(scoped(k)); } catch (e) {} }); }
   };
 
   document.addEventListener('click', function (e) {
@@ -497,7 +503,14 @@
     // 有持股就算完成「新增第一筆持股」：持股清單有任何一檔，或今日頁不是空持股。
     if (host.querySelector('[data-position-code]') || host.querySelector('#hv2:not([data-home-empty])')) remember('position');
     // 沒有持股的人：打開新手任務小卡。
-    if (host.querySelector('#hv2[data-home-empty]')) setFlag(ON_KEY);
+    if (host.querySelector('#hv2[data-home-empty]')) { setFlag(ON_KEY); autoStart(); }
+  }
+  // 每次載入最多自動打開一次；看過、跳過或收起過新手任務的帳號不再自動打開。
+  var autoStarted = false;
+  function autoStart() {
+    if (autoStarted || tour || done() || flag(HIDE_KEY)) return;
+    autoStarted = true;
+    setTimeout(function () { start(); }, 450);
   }
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href]');
@@ -524,7 +537,8 @@
   function boot() {
     if (pending() || urlAsks()) setFlag(ON_KEY);
     watchQuest();
-    if (urlAsks() || (pending() && !done())) setTimeout(function () { start(); }, 450);
+    if (urlAsks()) { autoStarted = true; setTimeout(function () { start(); }, 450); }
+    else if (pending()) autoStart();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

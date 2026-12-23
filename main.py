@@ -30206,7 +30206,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1222e">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-27">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
-<script defer src="/static/onboarding-tour.js?v=home-1223b"></script>
+<script defer src="/static/onboarding-tour.js?v=home-1223c"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -32944,6 +32944,9 @@ def auth_google_callback():
     if intent == "register":
         # 新帳號第一次進站自動播放新手導覽（static/onboarding-tour.js 看完後會清掉）。
         resp.set_cookie("sb_tour", "pending", max_age=30 * 86400, path="/", samesite="Lax", secure=True)
+    else:
+        # 登入既有帳號時，不沿用這支手機上一個新帳號留下的標記。
+        resp.delete_cookie("sb_tour", path="/")
     resp.set_cookie("stockbot_token", token,
                     max_age=WEB_SESSION_DAYS * 86400,
                     path="/", httponly=True, samesite="Lax", secure=True)
