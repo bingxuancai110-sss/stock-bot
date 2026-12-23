@@ -326,6 +326,40 @@ def new_book(day, history, size=SIZES[0]):
             "curve": [[day, 1.0, closes[-1]]], "market_ok": market_strong(closes), "signal_day": None}
 
 
+def news_for(book, day, was_strong):
+    """這個收盤日要通知的事：大盤轉強或轉弱、下一個交易日要買、加碼、賣的股票。"""
+    out = []
+
+    def tell(key, title, detail, **more):
+        out.append({"day": f"{day[:4]}-{day[4:6]}-{day[6:]}", "event_key": key, "title": title, "detail": detail, **more})
+
+    if book["market_ok"] and not was_strong:
+        left = REBALANCE_DAYS - sum(point[0] > (book["signal_day"] or day) for point in book["curve"])
+        tell("strong", "大盤轉強", "收盤站上月線，月線也在季線上。" + (
+            "當天就是選股日。" if left >= REBALANCE_DAYS or left <= 0 else f"再 {left} 個交易日選股，選到才會通知買進。"))
+    elif was_strong and not book["market_ok"]:
+        tell("weak", "大盤轉弱", "手上的全部先出場，等轉強再買。" if book["holdings"] else "先不買，等轉強。")
+    for code, reason in book["sell"].items():
+        held = book["holdings"].get(code)
+        if held:
+            tell("sell:" + code, f'賣出 {held["name"]} {code}', f'{reason}。收盤 {_price(held["close"])}，和成本比 {_pct(_gain(held))}。', code=code)
+    for pick in book["buy"]:
+        at = _fresh_levels(pick["close"])
+        tell("buy:" + pick["code"], f'買進 {pick["name"]} {pick["code"]}',
+             f'收盤 {_price(pick["close"])}，先買七成。跌破 {_price(at["exit"])} 停損。', code=pick["code"])
+    for code in book["add"]:
+        held = book["holdings"][code]
+        tell("add:" + code, f'加碼 {held["name"]} {code}', f'收盤 {_price(held["close"])}，比第一次買進漲 {ADD_AT * 100:.0f}% 以上，再買三成。', code=code)
+    return out
+
+
+def push_text(news):
+    """同一次有好幾則就合成一則手機通知。"""
+    if len(news) == 1:
+        return "波段｜" + news[0]["title"], news[0]["detail"]
+    return f"波段有 {len(news)} 件事", "\n".join([n["title"] for n in news[:6]] + ([f"還有 {len(news) - 6} 則"] if len(news) > 6 else []))
+
+
 # ── 排程 ──
 
 def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
@@ -373,6 +407,8 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
         return state
 
     books = state.get("books") or {}
+    lead = books.get(str(SIZES[0]))         # 通知以頁面預設的 3 檔為準
+    was_strong = lead["market_ok"] if lead else None
     if books:
         for text in days:
             if text > state["applied"]:
@@ -396,6 +432,11 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
             state["applied"], state["rules"] = days[-1], RULES
     if books:
         state["books"] = books
+    if lead:
+        # 選股可能比收盤晚幾分鐘才算完，同一天再跑一次時只補上新的
+        old = state.get("news") or []
+        seen = {(n["day"], n["event_key"]) for n in old}
+        state["news"] = ([n for n in news_for(lead, days[-1], was_strong) if (n["day"], n["event_key"]) not in seen] + old)[:60]
     return state
 
 

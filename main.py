@@ -2691,6 +2691,8 @@ def init_db():
         # 持股事件各類推播，預設開啟，可在通知設定個別關掉。
         for _ev_col in ("ev_exdiv", "ev_material", "ev_conference", "ev_insider"):
             cursor.execute(f"ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS {_ev_col} BOOLEAN NOT NULL DEFAULT TRUE")
+        # 波段買賣通知：沒選過（NULL）時只有管理員會收到。
+        cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS swing BOOLEAN")
         # 伺服器自己的設定值（目前只有推播用的 VAPID 金鑰；有 VAPID_PRIVATE_KEY 環境變數時優先用它）。
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS app_secrets (
@@ -32239,7 +32241,7 @@ def web_push_config(uid):
     quiet_on, quiet_start, quiet_end = get_quiet_hours(uid)
     return _push_json({"ok": True, "publicKey": public_key,
                        "devices": len(_web_push_subscriptions(uid)),
-                       "daily": daily, "anomaly": anomaly, **_web_push_event_prefs(uid),
+                       "daily": daily, "anomaly": anomaly, "swing": str(uid) in _swing_push_users([uid]), **_web_push_event_prefs(uid),
                        "quiet": bool(quiet_on), "quietStart": int(quiet_start), "quietEnd": int(quiet_end),
                        "canChooseLine": admin,
                        "lineToo": _web_push_line_too(uid) if admin else False,
@@ -32298,6 +32300,44 @@ def _web_push_event_prefs(user_id):
         return defaults
     finally:
         release_db_connection(conn)
+
+
+def _swing_push_users(only=None):
+    """開著波段買賣通知的人；沒選過的只算管理員。only 有給就只看這幾位，沒給就看所有開了 App 通知的人。"""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT u.user_id, p.swing FROM (SELECT unnest(%s::text[]) AS user_id) u "
+                    "LEFT JOIN web_push_prefs p ON p.user_id = u.user_id" if only else
+                    "SELECT u.user_id, p.swing FROM (SELECT DISTINCT user_id FROM web_push_subscriptions) u "
+                    "LEFT JOIN web_push_prefs p ON p.user_id = u.user_id", ([str(u) for u in only],) if only else None)
+        rows = cur.fetchall()
+        conn.rollback()
+        cur.close()
+    except Exception as exc:
+        conn.rollback()
+        print(f"⚠️ 讀取波段通知開關失敗：{type(exc).__name__}", flush=True)
+        return []
+    finally:
+        release_db_connection(conn)
+    return [user for user, on in rows if (is_admin(user) if on is None else on)]
+
+
+def _push_swing_news(news):
+    """波段出現買賣訊號或大盤轉強轉弱，推到手機；通知台那一份已經存在清單裡。"""
+    import swing_list
+    if not news:
+        return 0
+    title, body = swing_list.push_text(news)
+    sent = 0
+    for user in _swing_push_users():
+        try:
+            if not is_user_quiet_hours(user):
+                sent += send_web_push(user, title, body, "/web/workbench?tab=波段", tag="swing-" + news[0]["day"], urgency="high")
+        except Exception as exc:
+            print(f"⚠️ 波段通知失敗：{type(exc).__name__}", flush=True)
+    print(f"🔔 波段通知 {len(news)} 則，送到 {sent} 台裝置", flush=True)
+    return sent
 
 
 def _web_push_type_prefs(user_id):
@@ -32392,7 +32432,7 @@ def web_push_prefs(uid):
     data = request.get_json(silent=True) or {}
     if "lineToo" in data and not is_admin(uid):
         abort(403)
-    columns = {"daily": "daily", "anomaly": "anomaly", "lineToo": "line_too", **_EV_PUSH_COLUMNS}
+    columns = {"daily": "daily", "anomaly": "anomaly", "swing": "swing", "lineToo": "line_too", **_EV_PUSH_COLUMNS}
     updates = {col: bool(data[key]) for key, col in columns.items() if key in data}
     if updates:
         conn = get_db_connection()
@@ -34411,6 +34451,8 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
       <input type="checkbox" class="push-switch-input" data-push-pref="daily"><i class="push-switch" aria-hidden="true"></i></label>
     <label class="push-row"><span><b>持股關鍵價位</b><small>跌破支撐、月線、成本，或站上壓力才通知</small><em class="push-ch" data-push-chip="anomaly"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="anomaly"><i class="push-switch" aria-hidden="true"></i></label>
+    <label class="push-row"><span><b>波段買賣</b><small>大盤轉強或轉弱、要買、加碼、賣時，收盤後通知</small><em class="push-ch" data-push-chip="swing"></em></span>
+      <input type="checkbox" class="push-switch-input" data-push-pref="swing"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-row push-fixed"><span><b>排行榜結算</b><small>有參加排行榜時，月榜、賽季結算各一則</small><em class="push-ch" data-push-chip="leaderboard"></em></span></div>
     <label class="push-row" data-push-taiex-row hidden><span><b>月線減碼提醒</b><small>管理員已開通你的權限</small><em class="push-ch" data-push-chip="taiex"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="taiex"><i class="push-switch" aria-hidden="true"></i></label>
@@ -34436,7 +34478,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=9" defer></script>
+<script src="/static/push-settings.js?v=10" defer></script>
 """
 
 
@@ -61223,9 +61265,11 @@ def _queue_swing_list(now):
 
     def job():
         store = _SwingStore()
-        state = swing_list.update(store.load(swing_list.STATE_KEY), now.replace(tzinfo=None),
-                                  store, requests)
+        before = store.load(swing_list.STATE_KEY) or {}
+        told = {(n["day"], n["event_key"]) for n in before.get("news") or []}
+        state = swing_list.update(before, now.replace(tzinfo=None), store, requests)
         store.save(swing_list.STATE_KEY, state)
+        _push_swing_news([n for n in state.get("news") or [] if (n["day"], n["event_key"]) not in told])
         if state.get("books") and state.get("applied") == key:
             _SWING_JOB["done"] = key
         books = state.get("books") or {}
