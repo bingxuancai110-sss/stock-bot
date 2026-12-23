@@ -151,7 +151,7 @@ def _inside(cards):
     return "".join(out)
 
 
-TITLES = {"trend": "股價/技術面", "chips": "法人/籌碼", "revenue": "營收", "profit": "獲利", "value": "估值", "events": "公告/新聞"}
+TITLES = {"etf": "這檔 ETF", "trend": "股價/技術面", "chips": "法人/籌碼", "revenue": "營收", "profit": "獲利", "value": "估值", "events": "公告/新聞"}
 
 
 def _named(row):
@@ -308,9 +308,67 @@ def _events_row(code, events, late):
     return _row("events", TITLES["events"], line, "", f"{len(events)} 則" if events else "看新聞", "soft", f'<div class="sp-in">{body}</div>')
 
 
-def render_answers(code, value, chips, kline, events, late=False, inst_until=""):
+def etf_factors(row):
+    """ETF 評分的分項換成好懂的短名稱；和 score_line 的四個顏色對應。"""
+    parts = row.get("score_breakdown") or {}
+    groups = (("贏大盤", ("同期超額報酬",)), ("漲幅", ("絕對價格報酬",)), ("配息", ("配息殖利率",)), ("抗跌", ("回撤控制", "波動控制")))
+    out = [{"name": name, "value": sum(float(parts.get(key) or 0) for key in keys)}
+           for name, keys in groups if any(parts.get(key) is not None for key in keys)]
+    return out
+
+
+def _etf_row(periods):
+    """periods={"short": 近 2 個月, "long": 近 1 年}；數字都來自每天算好的 ETF 名次。"""
+    known = [(label, periods[key]) for label, key in (("近 2 個月", "short"), ("近 1 年", "long"))
+             if (periods.get(key) or {}).get("return_pct") is not None]
+    if not known:
+        return ""
+    label, last = known[-1]
+    gap = last.get("excess_pct")
+    word, tone = ("看內容", "soft") if gap is None else ("贏大盤", "up") if gap > 0 else ("輸大盤", "down") if gap < 0 else ("同大盤", "soft")
+    line = f'{label}{"漲" if last["return_pct"] >= 0 else "跌"} {abs(last["return_pct"]):.1f}%' + (f'，大盤 {last["market_return_pct"]:+.1f}%' if last.get("market_return_pct") is not None else "")
+
+    def fact(title, text, cls=""):
+        return f'<div><span>{title}</span><b class="{cls}">{text}</b></div>'
+
+    body = ""
+    for title, row in known:
+        cells = fact("這檔", f'{row["return_pct"]:+.1f}%', _tone(row["return_pct"]))
+        if row.get("market_return_pct") is not None:
+            cells += fact("大盤", f'{row["market_return_pct"]:+.1f}%', _tone(row["market_return_pct"]))
+        if row.get("max_drawdown_pct") is not None:
+            cells += fact("高點回落最多", f'{abs(row["max_drawdown_pct"]):.1f}%')
+        body += f'<h5>{title}漲跌</h5><div class="wbv-facts">{cells}</div>'
+    cells = ""
+    if last.get("distribution_annualized_yield_pct") is not None:
+        cells += fact("一年配息約", f'{last["distribution_annualized_yield_pct"]:.1f}%')
+    if last.get("asset_size_billion"):
+        cells += fact("規模", f'{last["asset_size_billion"]:,.0f} 億')
+    if last.get("holders"):
+        cells += fact("持有人數", f'{last["holders"] / 10000:,.1f} 萬' if last["holders"] >= 10000 else f'{last["holders"]:,}')
+    if last.get("rank"):
+        cells += fact(f'{escape(str(last.get("category") or "同類"))}排名', f'第 {last["rank"]} 名')
+    if cells:
+        body += f'<h5>基本資料</h5><div class="wbv-facts">{cells}</div>'
+    paid = [r for r in last.get("distribution_recent_records") or [] if isinstance(r, dict) and r.get("amount") and r.get("ex_date")]
+    if paid:
+        latest = max(paid, key=lambda r: str(r["ex_date"]))
+        cells = fact("每股", f'{float(latest["amount"]):g} 元')
+        for title, key in (("除息日", "ex_date"), ("發放日", "payment_date")):
+            if latest.get(key):
+                cells += fact(title, f"{int(str(latest[key])[5:7])}/{int(str(latest[key])[8:10])}")
+        body += f'<h5>最近一次配息</h5><div class="wbv-facts">{cells}</div>'
+    day = re.sub(r"\D", "", str(last.get("end_date") or ""))[:8]
+    when = f"資料到 {int(day[4:6])}/{int(day[6:8])}，" if len(day) == 8 else ""
+    body += f'<p class="wbv-line">{when}漲跌只算價格，沒有把配息加回去。上面的評分另有 10 分是看資料齊不齊。</p>'
+    return _row("etf", TITLES["etf"], line, "", word, tone, body)
+
+
+def render_answers(code, value, chips, kline, events, late=False, inst_until="", etf=None):
     """每一項都可以是 None（資料讀不到或這檔沒有，例如 ETF 沒有營收），那一題就不列。"""
     rows = {}
+    if etf and (row := _etf_row(etf)):
+        rows["etf"] = row
     if value:
         cards = iter(_split(wb_value.render(value)[1]))
         first = re.sub(r'<details class="wbv-row"><summary><b>本益成長比</b>.*?</details>', "", next(cards), flags=re.S)

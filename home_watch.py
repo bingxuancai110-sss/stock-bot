@@ -6,7 +6,7 @@ import stock_alerts
 
 NEAR = 0.03     # 離支撐不到 3% 才算靠近
 STREAK = 3      # 外資連買或連賣幾天才提
-MAX_NOTES = 3
+MAX_NOTES = 3   # 平常最多三行；有漲停、跌停的日子多留兩行給其他原因，最多五行
 
 
 def levels(rows):
@@ -33,7 +33,7 @@ def streak(values):
 
 
 def notes(stocks):
-    """stocks：[{code, name, weight, levels, streak}]；一檔一行，跌破的排最前面。"""
+    """stocks：[{code, name, weight, levels, streak, limit}]；一檔一行，跌停、漲停最前面，再來是跌破的。"""
     found = []
     for stock in stocks:
         level, run, texts, rank = stock.get("levels") or {}, stock.get("streak") or 0, [], 9
@@ -47,8 +47,12 @@ def notes(stocks):
         if abs(run) >= STREAK:
             texts.append(f"外資連{'買' if run > 0 else '賣'} {abs(run)} 天")
             rank = min(rank, 2 if run < 0 else 3)
-        if texts:
-            tone = "warn" if rank <= 1 else "down" if run < 0 else "up"
+        limit = stock.get("limit") or ""
+        if limit:
+            rank = -2 if limit == "down" else -1
+        if texts or limit:
+            tone = limit or ("warn" if rank <= 1 else "down" if run < 0 else "up")
             found.append((rank, -(stock.get("weight") or 0), {"code": stock["code"], "name": stock["name"],
-                                                               "text": "，".join(texts), "tone": tone}))
-    return [item for _rank, _weight, item in sorted(found, key=lambda row: row[:2])[:MAX_NOTES]]
+                                                               "text": "，".join(texts), "tone": tone, "limit": limit}))
+    room = max(MAX_NOTES, min(MAX_NOTES + 2, sum(row[0] < 0 for row in found) + 2))
+    return [item for _rank, _weight, item in sorted(found, key=lambda row: row[:2])[:room]]

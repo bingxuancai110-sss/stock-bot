@@ -394,7 +394,7 @@ def read_holding_events(cur, uid, since):
 
 
 def render_center(category, feeds, unavailable=(), page=1, *, allowed=None,
-                  us_close=None, short_term_enabled=True):
+                  us_close=None):
     categories = {key: value for key, value in CATEGORIES.items() if allowed is None or key in allowed}
     labels = {"all": "全部", **{key: label for key, (label, _) in categories.items()}}
     tabs_labels = {key: label for key, label in labels.items() if key not in ETF_NOTICE_TYPES}
@@ -432,8 +432,7 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None,
       <a class="notice-home-link" data-app-nav="1" href="/web/portfolio"><span aria-hidden="true">‹</span> <b data-notice-return-label>返回首頁</b></a>
       <div class="notice-tools"><button type="button" class="notice-mark-all" data-haptic="none" hidden>全部已讀</button>
       <a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1">↻ 重新整理</a></div></div>
-      <div class="notice-period"><strong>最近 14 天</strong><small data-notice-count aria-live="polite">本分類 {counts.get(category, 0)} 筆</small>
-      {"" if short_term_enabled else '<small class="notice-paused">短線掃描已暫停</small>'}</div>
+      <div class="notice-period"><strong>最近 14 天</strong><small data-notice-count aria-live="polite">本分類 {counts.get(category, 0)} 筆</small></div>
       <nav class="notice-center-tabs" aria-label="通知分類">{tabs}</nav>
       {panels}
     </section>{TODAY_NAV_COMPAT}'''
@@ -989,7 +988,7 @@ html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab]:
 @media(max-width:540px){.notice-center-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:540px){
   .notice-center-tabs:has([data-notice-tab=active_etf]){grid-template-columns:repeat(3,minmax(0,1fr))}
-  .notice-center-tabs a[data-notice-tab=active_etf]{grid-column:1 / -1;grid-auto-flow:column;justify-content:center;gap:8px}
+  .notice-center-tabs a[data-notice-tab=active_etf]{grid-column:auto}
 }
 .notice-etf-entry,.notice-etf-card{
   --notice-etf-accent:var(--ui-blue,#397dba);
@@ -1088,7 +1087,6 @@ article[data-kind=leaderboard] .notice-card-meta b{background:#f5ecd4;color:#795
 .notice-chart-link{display:inline-flex;align-items:center;min-height:44px;margin-bottom:-7px;font-size:.86rem}
 .notice-pagination{display:flex;align-items:center;gap:14px;margin:12px 0}
 .notice-pagination a{display:inline-flex;align-items:center;min-height:44px}
-.notice-period .notice-paused{border:1px solid var(--ui-line,#d3dee5);border-radius:8px;padding:4px 7px}
 .notice-us-close dl{grid-template-columns:repeat(2,minmax(0,1fr))}
 .notice-us-close dd{display:grid;gap:2px}
 .notice-us-close dd span{font-size:.79rem}

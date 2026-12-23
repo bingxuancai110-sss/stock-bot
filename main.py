@@ -1347,8 +1347,8 @@ def get_today_signal_state(user_id=None, snapshot_date=None):
     snapshot = get_today_change_snapshot(snapshot_date)
     events = merge_change_events(user_id, snapshot_date)
     if not snapshot:
-        return {"kind": "not_updated", "title": "今日盤前資料尚未更新",
-                "detail": "等待每日資料資料與變化偵測完成；目前不顯示推測訊號。", "events": events}
+        return {"kind": "not_updated", "title": "今天的盤前整理還沒出來",
+                "detail": "還在整理，晚一點再回來看就可以。", "events": events}
     if not snapshot.get("previous_trade_date"):
         return {"kind": "baseline", "title": "已建立今日基準資料",
                 "detail": "從下一個有效交易日開始顯示排名、分數與法人方向變化。", "events": events}
@@ -1620,8 +1620,8 @@ def _get_daily_home_context(user_id, display_date, position_codes=None):
 def _daily_signal_state(snapshot, timeline):
     events = (timeline.get("new", []) + timeline.get("ongoing", []))
     if not snapshot:
-        return {"kind": "not_updated", "title": "今日盤前資料尚未更新",
-                "detail": "等待每日資料資料與變化偵測完成；目前不顯示推測訊號。"}
+        return {"kind": "not_updated", "title": "今天的盤前整理還沒出來",
+                "detail": "還在整理，晚一點再回來看就可以。"}
     if not snapshot.get("previous_trade_date"):
         return {"kind": "baseline", "title": "已建立今日基準資料",
                 "detail": "從下一個有效交易日開始顯示排名、分數與法人方向變化。"}
@@ -30223,7 +30223,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=home-1229">
+<link rel="stylesheet" href="/static/today.css?v=home-1230">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -34706,7 +34706,7 @@ def web_notifications(uid):
         except Exception as exc:
             print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
     center_html = render_center(category, feeds, unavailable, page, allowed=allowed,
-                                us_close=us_close, short_term_enabled=SHORT_TERM_SCAN_ENABLED)
+                                us_close=us_close)
     response = make_response(respond_page("通知台", NOTIFY_SETTINGS_ENTRY_HTML + center_html, "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -34963,18 +34963,13 @@ def web_premarket(uid):
             section("📰 相關新聞", "".join(news_items), "目前資料沒有新聞資料") +
             section("🏦 法人資料", "".join(inst_items), "目前資料沒有法人資料")
         )
-        raw_snapshot = ("<details class=\"premarket-raw\"><summary>查看原始資料資料</summary>"
-                        f"<pre>{esc(json.dumps(snapshot, ensure_ascii=False, indent=2, default=str))}</pre></details>")
     else:
         market_cards = []
         market_items = []
-        snapshot_sections = (
-            '<div class="premarket-empty-state"><b>目前沒有可顯示的盤前資料</b>'
-            '<p>系統尚未找到這個顯示日對應的真實盤前資料，因此不顯示空白 JSON，也不自行推測市場訊號。</p>'
-            '<p>請確認盤後資料更新與「盤前變化偵測」工作已完成；完成後重新整理本頁即可。</p></div>'
-        )
-        raw_snapshot = ""
+        meta = snapshot_sections = ""
+        event_list_html = ""
 
+    other_section = (f'<section class="card"><h2>其他盤前資料</h2>{snapshot_sections}</section>' if snapshot else "")
     body = f"""
     <style>
       .premarket-meta {{ color:#767D85; font-size:.92rem; line-height:1.8; margin:.5rem 0 1rem; }}
@@ -35056,10 +35051,7 @@ def web_premarket(uid):
       <div class="premarket-status"><b>{text(state_title)}</b><p>{text(state_detail)}</p></div>
       <div class="premarket-event-list">{event_list_html}</div>
     </section>
-    <section class="card"><h2>其他盤前資料</h2>
-      {snapshot_sections}
-      {raw_snapshot}
-    </section>
+    {other_section}
     """
     try:
         body = _premarket_ma20_html(uid) + body
@@ -36651,9 +36643,16 @@ def _build_home_watch(uid, positions, codes, key):
         for code, day, _name, lots, _trust in sorted(_inst_rows(days=25, codes=codes), key=lambda row: str(row[1])):
             foreign.setdefault(str(code), []).append(lots)
     names = {str(p.get("code")): p.get("name") for p in positions}
+
+    def limit(code):
+        closes = (_daily_bars().get(code) or {}).get("closes") or []
+        if len(closes) < 2 or not closes[-1] or not closes[-2]:
+            return ""
+        return price_limits.state(closes[-1], (closes[-1] / closes[-2] - 1) * 100, code)
+
     stocks = [{"code": code, "name": names.get(code) or _stock_name_for_digest(code), "levels": levels.get(code),
                "weight": (levels.get(code) or {}).get("close", 0) * float(next(p["shares"] for p in positions if str(p.get("code")) == code) or 0),
-               "streak": home_watch.streak(foreign.get(code) or [])} for code in codes]
+               "streak": home_watch.streak(foreign.get(code) or []), "limit": limit(code)} for code in codes]
     payload = {"ok": True, "notes": home_watch.notes(stocks),
                "levels": {code: [found["support"], found["resistance"]] for code, found in levels.items()}}
     if len(_HOME_WATCH_CACHE) > 200:
@@ -43253,13 +43252,20 @@ def web_compare(uid):
 def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, streaks, cum_map):
     from html import escape as esc
     from stock_compare import comparison_groups
+    from wb_value import to_latest
     items, missing = [], []
+    try:
+        valued_on = date.fromisoformat(str((_load_shared_data_snapshot("valuation") or {}).get("data_date"))[:10])
+    except ValueError:
+        valued_on = None
     for slot, code in enumerate(codes):
         pr = price_map.get(code)
         if not pr or not pr.get("close"):
             missing.append(code)
             continue
-        val = valuation.get(code, {})
+        pe, pb, dy = to_latest(valuation.get(code) or {}, [
+            (date.fromisoformat(str(day).replace("/", "-")[:10]), close)
+            for day, close in zip(pr.get("close_dates") or [], pr.get("closes") or []) if close], valued_on)
         rev = revenue.get(code, {})
         cum_lots, buy_days, *detail = cum_map.get(code, (None, None))
         ind = ind_map.get(code)
@@ -43269,7 +43275,7 @@ def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, s
             "detail": detail[0] if detail else None,
             "industry": industry_name(ind) if ind else "未分類",
             "close": pr["close"], "pct": pr.get("pct"),
-            "pe": val.get("pe"), "pb": val.get("pb"), "yield": val.get("yield"),
+            "pe": pe, "pb": pb, "yield": dy,
             "cum_yoy": rev.get("cum_yoy_pct"), "period": _revenue_period_label(rev.get("period") or (_revenue_cache.get("period") if rev and revenue is _revenue_cache.get("data") else None)),
             "yoy": rev.get("yoy_pct"), "mom": rev.get("mom_pct"),
             "pos": pr.get("pos_vs_60d_high"), "vol_ratio": pr.get("vol_ratio"),
@@ -43293,7 +43299,9 @@ def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, s
         if better:
             valid = [(i, v) for i, v in enumerate(vals) if v is not None]
             if len(valid) >= 2:
-                best = (max if better == "high" else min)(valid, key=lambda x: x[1])[0]
+                top = (max if better == "high" else min)(v for _, v in valid)
+                winners = [i for i, v in valid if v == top]
+                best = winners[0] if len(winners) == 1 else None  # 一樣高就不標
         cells = ""
         for i, v in enumerate(vals):
             cls = ' class="best"' if i == best else ""
@@ -43876,6 +43884,7 @@ def _stock_page_answers(code, job, pool):
     def bars():
         return _bar_rows(job["price"].result().get(code))
 
+    etf = _etf_watchlist_rank_rows([code])[0].get(code) if is_etf(code) else None
     value_job = None if is_etf(code) else pool.submit(_wb_value_data, code, lambda: [bar[:2] for bar in bars()])
     inst = []
     try:
@@ -43899,7 +43908,7 @@ def _stock_page_answers(code, job, pool):
     if not (value or chips or kline):
         return '<section class="wbk-card sp-wait">這檔的資料暫時讀不到，稍後再試</section>'
     body = stock_page.render_answers(code, value, chips, kline, events, late,
-                                     _stale_inst_day(inst, bars()))
+                                     _stale_inst_day(inst, bars()), etf)
     # 有缺的只留 20 秒，剛好夠版頭後面那個請求拿去用
     keep = None if complete and chips_complete and kline and not kline.get("saved") and not late else 20
     with _WB_KLINE_LOCK:
@@ -44130,11 +44139,13 @@ def web_stock_analysis(uid):
                 release_db_connection(conn)
             shares, cost_total, watched = num(row[0]) or 0, num(row[1]) or 0, bool(row[2])
             if shares > 0 and cost_total > 0 and price is not None:
-                mine = (shares, (price / (cost_total / shares) - 1) * 100)
+                mine = (shares, net_profit(code, shares, cost_total / shares, price, None, *_positions_fee_settings(uid))[1])  # 扣完費用，和持股頁同一個數字
         except Exception as e:
             print(f"⚠️ 個股分析持倉查詢失敗 {code}: {e}")
 
         score = (score_job.result() or {}).get(code) or {}
+        if name == code and score.get("name"):  # 剛重啟、名稱表還沒到時，評分那份資料裡有 ETF 名稱
+            name = short_company_name(str(score["name"]))
         day = str(stock.get("close_date") or (stock.get("close_dates") or [""])[-1]).replace("-", "")[:8]
         trading = day == taiwan_today().strftime("%Y%m%d") and _is_taiwan_intraday_window()
         date_txt = f"{int(day[4:6])}/{int(day[6:8])} {'盤中' if trading else '收盤'}" if re.fullmatch(r"\d{8}", day) else ""
@@ -44143,8 +44154,8 @@ def web_stock_analysis(uid):
             label = (get_industry_map() or {}).get(code)
             industry = industry_name(label) if label else ""
         head = stock_page.head(name, code, industry, price, pct, date_txt, mine,
-                               stock_page.score_line(num(score.get("total")), score.get("factors")))
-        return respond_page(f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css(), stock_page.watch_button(code, watched, current_web_csrf_token())), "portfolio")
+                               stock_page.score_line(num(score.get("total")), score.get("factors") or stock_page.etf_factors(score.get("etf_selected") or {})))
+        return respond_page(name if len(name) > 5 else f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css(), stock_page.watch_button(code, watched, current_web_csrf_token())), "portfolio")
     except Exception as exc:
         print(f"❌ 獨立個股分析頁失敗 {code}: {type(exc).__name__}: {exc}")
         return respond_page("個股概況", f'<section class="card"><h2>個股概況暫時無法完成</h2><p>資料來源或欄位發生錯誤，請稍後重試。</p><p class="sub">{html.escape(type(exc).__name__)}</p></section>', "portfolio")
@@ -46764,7 +46775,8 @@ _HV2_JS = r'''<script>
         list.forEach(function(item){
           var link=document.createElement('a'),dot=document.createElement('i'),name=document.createElement('b'),text=document.createElement('span');
           link.href='/web/stock-analysis?code='+encodeURIComponent(item.code);link.dataset.appNav='1';dot.className=item.tone;var card=root.querySelector('.hv2-hold[data-code="'+item.code+'"]');name.textContent=card&&card.dataset.name||item.name;text.className=item.tone;text.textContent=item.text;
-          link.append(dot,name,text);box.appendChild(link);
+          var lim=document.createElement('small');if(item.limit){lim.dataset.lim=item.limit;lim.textContent=item.limit==='up'?'漲停':'跌停';}
+          link.append(dot,name);if(item.limit)link.append(lim);link.append(text);box.appendChild(link);
         });box.hidden=false;
       }).catch(function(){}).then(function(){root.querySelectorAll('[data-home-rail]:empty').forEach(function(slot){slot.hidden=true;});});
   })();
@@ -60357,7 +60369,7 @@ def _build_market_pulse_html():
         return ""
     contributions = market_pulse.index_contributions(close_rows, shares, index_prev)
     return market_pulse.render(market_pulse.build_pulse(
-        board, futures, fx, contributions, label, asof=now.strftime("%H:%M:%S")))
+        board, futures, fx, contributions, label, asof=now.strftime("%H:%M:%S"), taiex=taiex))
 
 
 @app.get("/web/api/market-pulse")

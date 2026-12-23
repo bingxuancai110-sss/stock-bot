@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import html
 import io
+import re
 import threading
 import time
 from datetime import date, datetime, timedelta
@@ -240,7 +241,7 @@ def top_codes(close_rows, shares, top=TOP_WEIGHTS):
     return sorted(caps, key=lambda c: -caps[c])[:top]
 
 
-def build_pulse(board, futures, fx, contributions, contrib_label, asof="", in_session=False):
+def build_pulse(board, futures, fx, contributions, contrib_label, asof="", in_session=False, taiex=None):
     ups = sorted((c for c in contributions if c[2] > 0), key=lambda c: -c[2])[:5]
     downs = sorted((c for c in contributions if c[2] < 0), key=lambda c: c[2])[:5]
     return {
@@ -248,7 +249,7 @@ def build_pulse(board, futures, fx, contributions, contrib_label, asof="", in_se
                     "flat": max(0, board["count"] - board["up"] - board["down"])} if board else None,
         "futures": futures, "fx": fx,
         "lift": ups, "drag": downs, "contrib_label": contrib_label,
-        "asof": asof, "in_session": in_session,
+        "asof": asof, "in_session": in_session, "taiex": taiex,
     }
 
 
@@ -318,6 +319,18 @@ def _gauge(share):
             f'<b class="{cls}">{tone}</b><small>上漲家數佔比</small></div>')
 
 
+def _index_line(taiex):
+    """加權指數收在哪、漲跌多少；讀不到就不放。"""
+    if not taiex or not taiex.get("close") or taiex.get("pct") in (None, ""):
+        return ""
+    sign = taiex.get("sign")
+    cls, arrow = {"+": ("mp2-up", "▲"), "-": ("mp2-down", "▼")}.get(sign, ("", ""))
+    day = re.sub(r"\D", "", str(taiex.get("date") or ""))
+    when = f"<small>{int(day[4:6])}/{int(day[6:8])}</small>" if len(day) == 8 else ""
+    return (f'<div class="mp2-index"><span>加權指數{when}</span><b>{html.escape(str(taiex["close"]))}</b>'
+            f'<em class="{cls}">{arrow}{html.escape(str(taiex["pts"]))}（{html.escape(str(taiex["pct"]))}%）</em></div>')
+
+
 def render(pulse):
     if not pulse or not any([pulse.get("breadth"), pulse.get("futures"), pulse.get("fx"),
                              pulse.get("lift"), pulse.get("drag")]):
@@ -330,6 +343,7 @@ def render(pulse):
         pulse = dict(pulse, futures=None, fx=None)
         if not (pulse.get("lift") or pulse.get("drag")):
             return '<p class="mp2-empty">盤中權值股行情暫時讀不到，稍後會自動再試。</p>'
+    parts.append(_index_line(pulse.get("taiex")))
     if b:
         total = max(1, b["up"] + b["down"] + b["flat"])
         up_w, down_w = b["up"] / total * 100, b["down"] / total * 100
@@ -406,6 +420,9 @@ PULSE_CSS = """
 #hv2 .mp2-title{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 8px}
 #hv2 .mp2-title b{font-size:15px;font-weight:900;color:var(--st-ink,#1d2939)}
 #hv2 .mp2-title small{font-size:11px;color:var(--st-ink-faint,#94a3ae);font-weight:700}
+#hv2 .mp2-index{display:flex;align-items:baseline;gap:8px;margin:0 0 12px;font-variant-numeric:tabular-nums}
+#hv2 .mp2-index :is(span,b){white-space:nowrap}#hv2 .mp2-index span{font-size:13px;color:var(--st-ink-soft,#5d6d79)}#hv2 .mp2-index small{margin-left:5px;font-size:11.5px;color:var(--st-ink-faint,#94a3ae)}
+#hv2 .mp2-index b{margin-left:auto;font-size:18px;font-weight:700}#hv2 .mp2-index em{font-style:normal;font-size:13px;font-weight:600;white-space:nowrap}
 #hv2 .mp2-top{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;align-items:center}
 #hv2 .mp2-gauge{display:flex;flex-direction:column;align-items:center}
 #hv2 .mp2-gauge svg{display:block;overflow:visible}

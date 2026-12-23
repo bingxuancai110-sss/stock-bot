@@ -447,6 +447,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #app-page-content #hv2 .hv2-watch a i{display:none!important}
   #app-page-content #hv2 .hv2-watch a b{font-weight:700!important}
   #app-page-content #hv2 .hv2-watch a span{margin-left:auto!important;color:var(--day-muted)!important;font-size:13.5px!important;text-align:right!important}
+  #app-page-content #hv2 .hv2-watch a small{flex:none!important;font-size:12.5px!important;font-weight:700!important;margin-left:0!important}
   #app-page-content #hv2 .hv2-watch a::after{margin-left:0!important;color:#b3bdc7!important}
 
   #app-page-content #hv2 .hv2-st{margin:0 0 12px!important;align-items:center!important}
