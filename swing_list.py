@@ -586,10 +586,9 @@ def _plan(code, at, marks, first_open=False, held=True, trial=False):
     cells = [(word, at["exit"], "收盤跌破就賣", "stop"), (cost, at["cost"], "平均價" if held else "最新收盤", ""),
              ("加碼", at["add"], "收盤站上再買三成" if at["add"] else "已加碼", "add"),
              ("最高收盤" if held else "漲到這裡", at["peak"] if held else at["cost"] * (1 - STOP) / (1 - TRAIL), "再創高，出場價跟著升" if held else "出場價開始跟著升", "take")]
-    lines = [{"price": round(value, 2), "text": (ARROW[arrows[name]] + " " if name in arrows else "") + f"{name} {_price(value)}", "tone": tone}
-             for name, value, tone in ((word, at["exit"], "down"), (cost, at["cost"], "navy" if held else "up"),
-                                       ("加碼", at["add"], "up")) if value]
-    data = html.escape(json.dumps({"lines": lines, "marks": marks}, ensure_ascii=False), quote=True)
+    lines = [{"price": round(value, 2), "tone": tone}
+             for value, tone in ((at["exit"], "down"), (at["cost"] if held else None, "navy"), (at["add"], "up")) if value]
+    data = html.escape(json.dumps({"lines": lines, "marks": marks, "exit": word}, ensure_ascii=False), quote=True)
     grid = "".join(f'<div class="{cls}"><small>{_mark(arrows.get(name))}{name}</small><b>{_price(value) if value else "—"}</b><small>{note}</small></div>'
                    for name, value, note, cls in cells)
     return (f'<details class="sw-k" data-code="{html.escape(code)}" data-plan="{data}"{" open" if first_open else ""}>'
@@ -750,7 +749,7 @@ QUESTIONS = (
     ("法人有買，會加分嗎？", "不會，法人圖是給你參考的。把法人買超放進排名測過：2024 年 11 月以後變好，2022 到 2024 年 9 月卻明顯變差，不穩定就不採用。"),
     ("漲很多了還追？", "會買漲多的，但 60 天漲超過 150% 不買。五年測下來，等拉回或靠近支撐才買，成績反而比較差。"),
     ("賺到的會吐回去多少？", "100 元買、最高收 120，跌破 90 才賣；最高收過 130 以上就收緊，像漲到 150，跌破 127.5 就賣。隔天才成交，遇到跌停會更低。"),
-    ("為什麼跌破趨勢線不直接賣？", "測過。買 3 檔平均每年從 +35% 變 +27%，最慘跌幅從 32% 變 28%，常常賣掉後又漲回去。跌破急漲線（連續跳空那段的趨勢線）就賣是 +28%。圖上的趨勢線給你參考，想保守可以自己先賣。"),
+    ("為什麼跌破趨勢線不直接賣？", "測過。買 3 檔平均每年從 +35% 變 +27%，最慘跌幅從 32% 變 28%，常常賣掉後又漲回去。圖上的趨勢線給你參考，想保守可以自己先賣。"),
     ("為什麼不先停利或減碼？", "五年測下來，漲 20% 到 50% 就先賣，報酬會變少，跌的時候也沒有少賠。"),
     ("為什麼不只買第 1 名？", "五年測下來，只買 1 檔平均每年 +16%，途中最慘跌掉 67%；買 3 檔平均每年 +35%，最慘 32%。"),
     ("最多會賠多少？", "一檔通常賠到 15% 就賣，遇到連續跌停會賠更多。"),

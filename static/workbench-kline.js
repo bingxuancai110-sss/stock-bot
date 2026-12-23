@@ -54,7 +54,7 @@
       const at = i => low[a] + (low[b] - low[a]) / (b - a) * (i - a);
       let broken = -1;
       for (let i = b + 1; i < data.c.length && broken < 0; i++) if (data.c[i] != null && data.c[i] < at(i)) broken = i;
-      return {a, at, broken, name: '趨勢線'};
+      return {a, at, broken};
     }
     return null;
   }
@@ -73,8 +73,33 @@
       for (let i = a + 1; i <= end; i++) slope = Math.min(slope, (low[i] - low[a]) / (i - a));
       const at = i => low[a] + slope * (i - a);
       for (let i = end + 1; i < data.c.length && broken < 0; i++) if (data.c[i] != null && data.c[i] < at(i)) broken = i;
-      return {a, at, broken, name: '急漲線'};
+      return {a, at, broken};
     });
+  }
+
+  // 現在這一條趨勢線：還在上升線上就畫上升；已經跌破，就從近 60 天高點往後面的高點畫下降線。
+  function currentTrend(data) {
+    const up = [...gapLines(data).slice(-1), trendLine(data)].find(line => line && line.broken < 0);
+    if (up) return {...up, dir: 'up'};
+    const last = data.c.length - 1, from = Math.max(0, last - 59);
+    const edge = (values, better) => {
+      let best = from;
+      for (let i = from; i <= last; i++) if (values[i] != null && (values[best] == null || better(values[i], values[best]))) best = i;
+      return best;
+    };
+    // 貼著後面的高點（或低點）走，中間沒有一根會穿出去
+    const tangent = (values, a, pick) => {
+      let slope = null;
+      for (let i = a + 3; i <= last; i++) {
+        const value = (values[i] - values[a]) / (i - a);
+        if (values[i] != null && (slope == null || pick(value, slope))) slope = value;
+      }
+      return slope == null ? null : i => values[a] + slope * (i - a);
+    };
+    const top = edge(data.h, (a, b) => a > b), down = tangent(data.h, top, (a, b) => a > b);
+    if (down) return {a: top, at: down, dir: 'down'};
+    const low = edge(data.l, (a, b) => a < b), rise = tangent(data.l, low, (a, b) => a < b);
+    return rise ? {a: low, at: rise, dir: 'up'} : null;
   }
 
   function draw(data, bars, main, sub, fullWidth) {
@@ -159,15 +184,8 @@
 
     // 支撐、壓力虛線（轉折）；不在目前價格範圍內就不畫，免得把 K 棒壓扁
     if (data.plan) {
-      let next = Infinity;  // 由低價往高價排，字太近就往上推
-      data.lines.slice().sort((a, b) => a.price - b.price).forEach(line => {
-        const ly = y(line.price), w = textWidth(line.text) + 12, by = Math.min(ly - 8.5, next - 18);
-        next = by;
-        over.push('<line x1="0" x2="' + plot + '" y1="' + f1(ly) + '" y2="' + f1(ly) + '" class="wbk-level wbk-s-' + line.tone + '"/>');
-        levelLabel += '<rect x="0" y="' + f1(by) + '" width="' + f1(w) + '" height="17" rx="5" class="wbk-f-' + line.tone + '"/>' +
-          label(6, by + 12.3, line.text, 'wbk-b wbk-white wbk-pill');
-        boxes.push([0, by, w, by + 17]);
-      });
+      // 數字在上面四格，圖上只留線
+      data.lines.forEach(line => over.push('<line x1="0" x2="' + plot + '" y1="' + f1(y(line.price)) + '" y2="' + f1(y(line.price)) + '" class="wbk-level wbk-s-' + line.tone + '"/>'));
     } else (data.lines || []).filter(line => line.price > lo && line.price < hi).forEach(line => {
       const ly = y(line.price), w = textWidth(line.text), above = line.text.startsWith('壓力');
       const ty = above ? (ly < 18 ? ly + 14 : ly - 5) : ly + 14;
@@ -195,25 +213,22 @@
     over.push('<rect x="' + (plot + 1) + '" y="' + f1(lastY - 9) + '" width="' + (AXIS - 1) + '" height="18" rx="5" class="wbk-f-' + lastTone + '"/>' +
       label(plot + AXIS / 2 + .5, lastY + 3.8, priceText(data.c[last]), 'wbk-b wbk-white', 'middle'));
 
-    // 波段頁的趨勢線：跌破後再往右畫幾天就停，免得線一路衝出圖外
-    (data.plan ? data.trends : []).forEach(trend => {
-      const from = Math.max(trend.a, start);
-      let to = trend.broken < 0 ? last : Math.min(last, trend.broken + 4);
-      while (to > from && trend.at(to) > hi) to--;
-      if (to > from) over.push('<line x1="' + f1(x(from)) + '" x2="' + f1(x(to)) + '" y1="' + f1(y(trend.at(from))) + '" y2="' + f1(y(trend.at(to))) + '" class="wbk-trend"/>');
-    });
+    if (data.plan && data.trend) {
+      const trend = data.trend;
+      let from = Math.max(trend.a, start), to = last;
+      while (from < to && (trend.at(from) > hi || trend.at(from) < lo)) from++;
+      while (to > from && (trend.at(to) > hi || trend.at(to) < lo)) to--;
+      if (to > from) over.push('<line x1="' + f1(x(from)) + '" x2="' + f1(x(to)) + '" y1="' + f1(y(trend.at(from))) + '" y2="' + f1(y(trend.at(to))) + '" class="wbk-trend wbk-s-' + trend.dir + '"/>');
+    }
 
     over.push(levelLabel);
 
-    // 模擬帳的買賣：買進紅色往上、加碼兩個、賣出綠色往下
-    const arrow = (cx, tip, dir, tone) => '<path d="M' + f1(cx) + ' ' + f1(tip) + 'l5.5 ' + 7 * dir + 'h-3.2v' + 7 * dir + 'h-4.6v' + -7 * dir + 'h-3.2z" class="wbk-f-' + tone + ' wbk-arrow"/>';
+    // 模擬帳的買賣，都標在 K 棒下面：買進紅色往上、加碼兩個、賣出綠色往下
     (data.plan ? data.trades : []).filter(trade => trade.i >= start).forEach(trade => {
-      const sell = trade.kind === 'sell', dir = sell ? -1 : 1, cx = x(trade.i);
-      const tip = sell ? Math.max(y(data.h[trade.i]) - 4, 16) : Math.min(y(data.l[trade.i]) + 4, TOP + PRICE_H - 4);
-      const shifts = trade.kind === 'add' ? [-6, 6] : [0];
-      shifts.forEach(shift => over.push(arrow(cx + shift, tip, dir, sell ? 'down' : 'up')));
-      const wide = trade.kind === 'add' ? 12 : 6;
-      boxes.push([cx - wide, Math.min(tip, tip + 14 * dir), cx + wide, Math.max(tip, tip + 14 * dir)]);
+      const sell = trade.kind === 'sell', top = Math.min(y(data.l[trade.i]) + 4, TOP + PRICE_H - 14);
+      const tip = sell ? top + 14 : top, dir = sell ? -1 : 1;
+      (trade.kind === 'add' ? [-6, 6] : [0]).forEach(shift =>
+        over.push('<path d="M' + f1(x(trade.i) + shift) + ' ' + f1(tip) + 'l5.5 ' + 7 * dir + 'h-3.2v' + 7 * dir + 'h-4.6v' + -7 * dir + 'h-3.2z" class="wbk-arrow wbk-f-' + (sell ? 'down' : 'up') + '"/>'));
     });
 
     // 訊號標籤：在圖內找最不會蓋到 K 棒的位置，再拉一條線回到那根 K 棒
@@ -614,12 +629,7 @@
       data = options.plan ? {...payload, plan: true, lines: options.plan.lines,
         marks: [], trades: options.plan.marks.map(mark => ({i: payload.d.indexOf(mark.date), kind: mark.kind})).filter(mark => mark.i >= 0)} : payload;
       if (data.plan) {
-        data.trends = [...gapLines(payload).slice(-2), trendLine(payload)].filter(Boolean);
-        data.marks = data.trends.map(trend => {
-          const held = trend.broken < 0, i = held ? payload.c.length - 1 : trend.broken;
-          return {i, at: 'close', tone: held ? 'navy' : 'down',
-            text: held ? '還在' + trend.name + '上' : payload.d[i].slice(5).replace('-', '/').replace(/^0/, '') + ' 跌破' + trend.name};
-        });
+        data.trend = currentTrend(payload);
       }
       verdict.innerHTML = esc(data.verdict) + (data.note ? '<small>' + esc(data.note) + '</small>' : '');
       rows.forEach(item => fillRow(item[1], ...ROWS[item[0]](data)));
@@ -629,7 +639,9 @@
       };
       chart.innerHTML = '<div class="wbk-ctl"><div class="wbk-legend"></div><div class="wbk-range">' +
         RANGES.map(item => '<button type="button" data-bars="' + item[1] + '">' + item[0] + '</button>').join('') + '</div></div>' +
-        '<div class="wbk-canvas"></div>' + (simple ? '' : readsHead(data) + '<div class="wbk-subs"><span>主圖</span>' +
+        '<div class="wbk-canvas"></div>' + (data.plan ? '<p class="wbk-key"><span class="up">↑</span>買進<span class="up">↑↑</span>加碼<span class="down">↓</span>賣出' +
+        data.lines.map(line => '<em><s class="' + line.tone + '"></s>' + ({up: '加碼價', navy: '成本'}[line.tone] || esc(options.plan.exit || '停損') + '價') + '</em>').join('') +
+        (data.trend ? '<em><s class="solid ' + data.trend.dir + '"></s>' + (data.trend.dir === 'up' ? '上升' : '下降') + '趨勢</em>' : '') + '</p>' : '') + (simple ? '' : readsHead(data) + '<div class="wbk-subs"><span>主圖</span>' +
         MAINS.map(name => '<button type="button" data-main="' + name + '">' + dot(name) + name + '</button>').join('') + '</div>') + '<div class="wbk-subs"><span>副圖</span>' +
         subs.map(name => '<button type="button" data-sub="' + name + '">' + dot(name) + name + '</button>').join('') + '</div><p class="wbk-cap"></p><div class="wbk-tip" hidden></div>' +
         (data.saved ? '<p class="wbk-foot">行情來源暫時連不上，先畫上次存下來的日線，資料到 ' + esc(data.date.slice(5).replace('-', '/')) + '。</p>' : '');
