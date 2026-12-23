@@ -5,8 +5,9 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-8"
-WELCOME_JS_VERSION = "wl-5"
+WELCOME_CSS_VERSION = "wl-15"
+WELCOME_JS_VERSION = "wl-12"
+ABOUT_SHOT_VERSION = "2"
 
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
@@ -68,13 +69,13 @@ def _head(title, description, url_path):
 SHOTS = (
     ("today", "今日", "home", "打開先看總市值、今天賺賠、有沒有贏大盤",
      [], 100),
-    ("positions", "持股", "pos", "組合 vs 加權走勢、資產配置、一行一檔看損益",
+    ("positions", "持股", "pos", "走勢、資產配置、每一檔的損益",
      [], 100),
-    ("etf", "主動ETF", "etf", "51 檔主動 ETF 的漲跌雷達，經理人加減碼一眼看",
+    ("etf", "主動ETF", "etf", "漲跌雷達，經理人加減碼一眼看",
      [], 100),
     ("screener", "選股", "search", "每一檔都有分數和上榜理由",
      [], 100),
-    ("more", "更多", "more", "排行榜、產業地圖、加減碼規劃、換風格都在這",
+    ("more", "更多", "more", "排行榜、產業地圖、換風格都在這",
      [], 100),
 )
 
@@ -82,7 +83,7 @@ SHOTS = (
 def _shot_img(key, blur, fade, alt):
     boxes = "".join(
         f'<i class="wl-blur" style="top:{t}%;left:{l}%;width:{w}%;height:{h}%"></i>' for t, l, w, h in blur)
-    return (f'<div class="wl-shotimg" style="--fade:{fade}%"><img src="/static/about/{key}.jpg" alt="{alt}" '
+    return (f'<div class="wl-shotimg" style="--fade:{fade}%"><img src="/static/about/{key}.jpg?v={ABOUT_SHOT_VERSION}" alt="{alt}" '
             f'loading="lazy" decoding="async">{boxes}<span class="wl-fade"></span></div>')
 
 
@@ -104,6 +105,50 @@ def _phone_mock():
   <div class="wl-prog" aria-hidden="true">{prog}</div>
   <p class="wl-demo-note">畫面為示範資料；登入後看到的是你自己的資料。</p>
 </div>'''
+
+
+# 設定 → 外觀 的七種網站風格（顏色抄自 main.py WEB_UI_THEMES，只是示意色票）
+THEME_SWATCHES = (
+    ("經典霧藍", "#F1F4F7", "#FFFFFF", "#243647", "linear-gradient(135deg,#1B3C53,#356B86)", "#244D68", ""),
+    ("夜間深色", "#0F161E", "#17212C", "#E8EFF4", "linear-gradient(135deg,#1D3B4D,#2B5670)", "#7DB9D6", ""),
+    ("財經報刊", "#F2ECDF", "#FBF7EE", "#1C1915", "#1C1915", "#1C1915", " is-paper"),
+    ("活力漸層", "#F3F0FF", "#FFFFFF", "#1F1A3D", "linear-gradient(135deg,#6A4CF0,#D24FB0)", "#6A4CF0", ""),
+    ("毛玻璃", "#E9ECFA", "rgba(255,255,255,.62)", "#1B2240", "linear-gradient(135deg,#3D63F2,#8E6CF5)", "#3D63F2", " is-glass"),
+    ("霓虹夜光", "#0A0820", "#141133", "#F2F0FF", "linear-gradient(135deg,#2A1873,#3B1E9A)", "#2DE2FF", " is-neon"),
+    ("漫畫方塊", "#FFF3D1", "#FFFFFF", "#111111", "#FFD43B", "#111111", " is-pop"),
+)
+
+
+def _themes():
+    cards = []
+    for name, page, surf, ink, hero, brand, cls in THEME_SWATCHES:
+        cards.append(
+            f'<figure class="wl-theme{cls}" style="--t-page:{page};--t-surf:{surf};--t-ink:{ink};--t-hero:{hero};--t-brand:{brand}">'
+            '<div class="wl-theme-scr" aria-hidden="true"><i class="t-hero"><s></s><s></s></i>'
+            '<i class="t-row"><s></s><s></s><s></s></i><i class="t-card"><s></s><s></s></i><i class="t-btn"></i></div>'
+            f'<figcaption>{name}</figcaption></figure>')
+    return '<div class="wl-themes" data-wl-snap>' + "".join(cards) + "</div>"
+
+
+NOTES = (
+    ("早報", "08:00", "昨夜美股：那斯達克 +1.2%", "點開看今天的早報：大盤、外資動向、要注意的事"),
+    ("主動 ETF", "15:40", "台積電 2330｜主動 ETF 持股異動", "3 檔主動 ETF 今天加碼，點開看經理人買了多少"),
+    ("持股事件", "18:05", "你的持股有新動態", "2317 鴻海 公布重大訊息，點開看公司動態"),
+)
+
+
+def _notes():
+    items = "".join(
+        f'<li class="wl-note"><span class="wl-note-app">{_icon("logo")}</span><div><p class="wl-note-h"><b>台股 BOT・{k}</b><time>{t}</time></p>'
+        f'<p class="wl-note-t">{h}</p><p class="wl-note-b">{b}</p></div></li>'
+        for k, t, h, b in NOTES)
+    return (f'<div class="wl-notes-wrap"><div class="wl-lock-scr"><p class="wl-lock-time">18:05</p><p class="wl-lock-date">星期四 12月24日</p>'
+            f'<ol class="wl-notes">{items}</ol></div><p class="wl-demo-note2">通知內容為示範；可在設定裡選擇要收哪些通知，也能送到 LINE。</p></div>')
+
+
+def _sticky():
+    return (f'<div class="wl-sticky" data-wl-sticky><span><b>台股 BOT</b><small>免下載・第一次有 16 步導覽</small></span>'
+            f'<a class="wl-sticky-btn" href="/auth/choose">{GOOGLE_G}開始使用</a></div>')
 
 
 def _top(links_html):
@@ -209,71 +254,98 @@ FAQ = (
 )
 
 
-def _screens():
-    """介紹頁「內頁長這樣」：完成版內頁截圖，部分區塊模糊，登入後才看得到自己的資料。"""
-    pick = {"today": 0, "positions": 1, "etf": 2, "screener": 3}
-    cards = []
-    for k, name, _ic, cap, bl, fd in SHOTS:
-        if k not in pick:
-            continue
-        cards.append(
-            f'<article class="wl-shot2"><div class="wl-shot2-view">{_shot_img(k, bl, fd, name + "頁面截圖")}'
-            f'<a class="wl-lock" href="/auth/choose">{_icon("shield")}登入後看到你的資料</a></div>'
-            f'<div class="wl-shot-body"><b>{name}</b><span>{cap}</span></div></article>')
-    return '<div class="wl-screens2" data-wl-snap>' + "".join(cards) + "</div>"
+# 「打開之後」逐頁導覽：截圖檔名、分頁、標題、說明、重點
+STORY = (
+    ("today", "今日", "打開第一眼，先知道今天賺多少",
+     "總市值、今天損益、有沒有贏大盤，放在同一個畫面最上面。不用自己開計算機。",
+     ("今天賺賠", "有沒有贏大盤", "組合貢獻")),
+    ("positions", "持股", "每一檔賺賠，自動幫你算好",
+     "記下買賣之後，市值、損益、資產配置每天自動更新。走勢圖直接拿你的組合跟大盤比。",
+     ("走勢跟大盤比", "資產配置")),
+    ("etf", "主動 ETF", "經理人今天買了什麼，一眼看",
+     "51 檔主動式 ETF 的漲跌雷達，加上每天的操作日報：誰加碼、誰減碼、買了多少。",
+     ("漲跌分布", "每日加減碼")),
+    ("screener", "選股", "每一檔都有分數，也有上榜理由",
+     "黑馬、雷達、轉折、籌碼、波段，各種條件先幫你篩過一輪，點進去看為什麼上榜。",
+     ("多種選股名單", "分數與理由")),
+    ("more", "更多", "比較、排行、產業地圖都在這",
+     "個股比較、排行榜、產業地圖、加減碼規劃、交易紀錄，還能換成你喜歡的網站風格。",
+     ("常用功能", "投資小工具")),
+)
+
+
+def _story():
+    n = len(STORY)
+    rail = "".join(f'<button type="button" data-ab-go="{i}"{" class=\"on\"" if i == 0 else ""}><small>{i + 1:02d}</small>{tab}</button>'
+                   for i, (_k, tab, *_r) in enumerate(STORY))
+    slides, panes = [], []
+    for i, (key, tab, title, text, points) in enumerate(STORY):
+        slides.append(f'<div class="ab-slide{" on" if i == 0 else ""}"><img src="/static/about/{key}.jpg?v={ABOUT_SHOT_VERSION}" alt="{tab}頁面畫面" '
+                      f'loading="{"eager" if i == 0 else "lazy"}" decoding="async"></div>')
+        items = "".join(f"<li>{_icon('check')}{point}</li>" for point in points)
+        panes.append(f'<article class="ab-pane{" on" if i == 0 else ""}"><p class="ab-no">{i + 1:02d}<span>／{n:02d}　{tab}</span></p>'
+                     f'<h3>{title}</h3><p>{text}</p><ol>{items}</ol></article>')
+    nav = "".join(f"<span>{_icon(ic)}{name}</span>" for _k, name, ic, *_r in SHOTS)
+    return f'''<section class="ab-story" id="tour" style="--n:{n}" data-ab-story aria-label="打開之後長這樣">
+  <div class="ab-stage">
+    <div class="ab-rail" role="tablist" aria-label="分頁">{rail}<i class="ab-rail-bar"></i></div>
+    <div class="ab-panes">{"".join(panes)}</div>
+    <div class="ab-device"><div class="ab-screen">{"".join(slides)}<div class="ab-dnav" aria-hidden="true">{nav}</div></div><p class="ab-note">示範資料；登入後是你自己的資料</p></div>
+  </div>
+</section>'''
 
 
 def render_about_page():
     """公開產品介紹頁，可分享，不含任何使用者資料。"""
-    features = _features([
-        ("home", "今日總覽", "大盤概況、持股今日漲跌與重要提醒。", ["盤前與收盤觀察", "今天要注意的事"]),
-        ("pie", "持股與損益", "記錄買賣，自動算市值、損益與配置。", ["組合走勢", "產業配置"]),
-        ("search", "選股工作台", "用分數、籌碼與技術條件找標的。", ["黑馬與雷達名單", "轉折訊號"]),
-        ("etf", "主動式 ETF", "追蹤經理人每天的加碼與減碼。", ["操作日報", "個股反查"]),
-        ("map", "產業地圖", "看哪個族群正在轉強或轉弱。", ["族群熱度", "輪動位置"]),
-        ("trophy", "排行榜與通知", "和其他使用者比績效，重要變化即時提醒。", ["月榜與賽季", "通知台"]),
-    ], "is-six")
     faq = "".join(f"<details><summary>{q}</summary><p>{a}</p></details>" for q, a in FAQ)
     return _head("台股 BOT｜你的台股投資工作台", "認識台股 BOT：今日總覽、持股損益、選股工作台、主動式 ETF 與產業地圖，整理在同一個工作台。", "/about") + f'''
-<body class="wl">
-{_top('<a class="wl-top-link is-hide-sm" href="#features">功能</a><a class="wl-top-link is-hide-sm" href="#faq">常見問題</a><a class="wl-top-cta" href="/auth/choose">登入／註冊</a>')}
-<main class="wl-wrap">
+<body class="wl wl-ab">
+{_top('<a class="wl-top-link is-hide-sm" href="#tour">導覽</a><a class="wl-top-link is-hide-sm" href="#faq">常見問題</a><a class="wl-top-cta" href="/auth/choose">登入／註冊</a>')}
+<main>
+  <div class="wl-wrap">
   <section class="wl-hero" aria-labelledby="wl-title">
     <div class="wl-grid-lines"></div>
-    <div class="wl-hero-copy wl-rise">
+    <div class="wl-hero-copy ab-hero-copy">
       <span class="wl-pill"><i></i>台股投資工作台</span>
       <h1 id="wl-title"><span class="wl-nw">從大盤到持股，</span><br><span class="wl-grad wl-nw">一個工作台就夠。</span></h1>
-      <p class="wl-hero-lead">台股 BOT 幫你整理每天要看的市場資訊：大盤、自己的持股、選股線索、主動 ETF 動向與產業輪動。打開網頁就能用，手機電腦都順。</p>
-      <ul class="wl-checks"><li>{_icon("check")}免下載</li><li>{_icon("check")}Google 一鍵註冊</li><li>{_icon("check")}資料只有你看得到</li></ul>
-      <div class="wl-auth"><a class="wl-btn wl-btn-light" href="/auth/choose">開始使用 →</a><a class="wl-btn wl-btn-glass" href="#features">先看看有哪些功能</a></div>
+      <p class="wl-hero-lead">今天賺多少、大盤怎麼走、主動 ETF 經理人在買什麼，都整理在同一個地方。手機、電腦打開網頁就能用。</p>
+      <ul class="wl-checks"><li>{_icon("check")}免下載</li><li>{_icon("check")}Google 一鍵註冊</li><li>{_icon("check")}持股只有你看得到</li></ul>
+      <div class="wl-auth"><a class="wl-btn wl-btn-light" href="/auth/choose">開始使用 →</a><a class="wl-btn wl-btn-glass" href="#tour">先看裡面長怎樣</a></div>
     </div>
-    <div class="wl-rise wl-rise-2">{_phone_mock()}</div>
+    <div class="ab-hero-phone">{_phone_mock()}</div>
+  </section>
+  </div>
+
+  <div class="ab-intro wl-wrap"><h2>打開之後長這樣</h2><p>往下滑，一頁一頁看。畫面裡的數字都是示範資料。</p></div>
+  {_story()}
+
+  <div class="wl-wrap">
+  <section class="wl-section wl-notes-sec" aria-labelledby="wl-notes-title">
+    <div class="wl-notes-copy"><p class="ab-label">通知</p><h2 id="wl-notes-title">不用一直盯盤，<br>有變化它會跟你說</h2><p>早報、持股動態、主動 ETF 加減碼、波段訊號，只收你想要的。加到主畫面後，iPhone 和 Android 都能收到手機通知。</p></div>
+    {_notes()}
   </section>
 
-  <section class="wl-section" id="features" aria-labelledby="wl-features-title">
-    <div class="wl-head"><p class="wl-eyebrow">功能一覽</p><h2 id="wl-features-title">每天要看的，都在這裡</h2><p>不用在券商 App、新聞、論壇之間來回切換，重點幫你整理好。</p></div>
-    {features}
-  </section>
-
-  <section class="wl-section" aria-labelledby="wl-screens-title">
-    <div class="wl-head"><p class="wl-eyebrow">內頁長這樣</p><h2 id="wl-screens-title">真實畫面，登入後換成你的資料</h2><p>以下是完成版內頁截圖（示範資料）。左右滑動看更多。</p></div>
-    {_screens()}
+  <section class="wl-section" aria-labelledby="wl-themes-title">
+    <div class="ab-head"><p class="ab-label">外觀</p><h2 id="wl-themes-title">7 種風格，點一下就換</h2><p>在「設定 → 外觀」挑你喜歡的樣子，晚上也有深色可以選。</p></div>
+    {_themes()}
   </section>
 
   <section class="wl-section" aria-labelledby="wl-steps-title">
-    <div class="wl-head"><p class="wl-eyebrow">三步開始</p><h2 id="wl-steps-title">一分鐘就能上手</h2></div>
+    <div class="ab-head"><p class="ab-label">開始</p><h2 id="wl-steps-title">一分鐘就能上手</h2></div>
     {_steps()}
   </section>
 
   <section class="wl-section" id="faq" aria-labelledby="wl-faq-title">
-    <div class="wl-head"><p class="wl-eyebrow">常見問題</p><h2 id="wl-faq-title">開始之前你可能想知道</h2></div>
+    <div class="ab-head"><p class="ab-label">常見問題</p><h2 id="wl-faq-title">開始之前你可能想知道</h2></div>
     <div class="wl-faq">{faq}</div>
   </section>
 
   <section class="wl-section">
-    <div class="wl-closing"><div><h2>準備好整理你的投資了嗎？</h2><p>用 Google 註冊，第一次進站有 16 步新手導覽。</p></div>
-      <a class="wl-btn wl-btn-light" href="/auth/choose">開始使用 →</a></div>
+    <div class="ab-closing"><div><h2>今天收盤，<br>就用它看一次。</h2><p>用 Google 註冊，第一次進站有 16 步新手導覽。</p></div>
+      <a class="ab-btn ab-btn-g" href="/auth/choose">{GOOGLE_G}用 Google 開始</a></div>
   </section>
+  </div>
 </main>
+{_sticky()}
 {_foot()}
 </body></html>'''
