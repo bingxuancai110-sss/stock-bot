@@ -36456,19 +36456,15 @@ def web_workbench_sparklines(uid):
 
 
 _HOME_WATCH_CACHE = {}
+_HOME_WATCH_RUNNING = set()
+_HOME_WATCH_LOCK = threading.Lock()
+_HOME_WATCH_FRESH_SECONDS = 300
+_HOME_WATCH_STALE_SECONDS = 1800  # 超過半小時就不拿舊的頂，等重算
 
 
-@app.route("/web/api/home-watch")
-@web_login_required
-def web_home_watch(uid):
-    """今日頁的支撐壓力和「要注意」；頁面先出來，這份隨後補上。"""
+def _build_home_watch(uid, positions, codes, key):
+    """算一次支撐壓力和「要注意」，放進記憶體並存一份給重啟後用。"""
     import home_watch
-    positions = merge_positions(get_positions(uid))
-    codes = [str(p.get("code") or "").strip() for p in positions if p.get("code")][:40]
-    key, now = (tuple(sorted(codes)), taiwan_today()), time.time()
-    hit = _HOME_WATCH_CACHE.get(key)
-    if hit and now - hit[0] < 300:
-        return jsonify(hit[1]), 200, {"Cache-Control": "private, max-age=60"}
 
     def load(code):
         try:
@@ -36494,12 +36490,60 @@ def web_home_watch(uid):
     if len(_HOME_WATCH_CACHE) > 200:
         _HOME_WATCH_CACHE.clear()
     if levels:
+        now = time.time()
         _HOME_WATCH_CACHE[key] = (now, payload)
-    return jsonify(payload), 200, {"Cache-Control": "private, max-age=60"}
+        try:
+            _save_shared_data_snapshot(f"home_watch:{uid}", {
+                "codes": list(key[0]), "day": key[1].isoformat(), "at": now, "result": payload}, data_date=key[1])
+        except Exception as exc:
+            print(f"⚠️ 今日頁支撐壓力存檔失敗: {type(exc).__name__}", flush=True)
+    return payload
 
 
-_WB_KLINE_LOCK = threading.Lock()
-_WB_KLINE_CACHE = {}
+def _refresh_home_watch(uid, positions, codes, key):
+    """背景重算；同一份同時只跑一個。"""
+    with _HOME_WATCH_LOCK:
+        if key in _HOME_WATCH_RUNNING:
+            return
+        _HOME_WATCH_RUNNING.add(key)
+
+    def run():
+        try:
+            _build_home_watch(uid, positions, codes, key)
+        except Exception as exc:
+            print(f"⚠️ 今日頁支撐壓力背景更新失敗: {type(exc).__name__}", flush=True)
+        finally:
+            with _HOME_WATCH_LOCK:
+                _HOME_WATCH_RUNNING.discard(key)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _saved_home_watch(uid, key):
+    try:
+        saved = (_load_shared_data_snapshot(f"home_watch:{uid}", _HOME_WATCH_STALE_SECONDS) or {}).get("payload") or {}
+        if saved.get("codes") == list(key[0]) and saved.get("day") == key[1].isoformat():
+            return float(saved["at"]), saved["result"]
+    except Exception as exc:
+        print(f"⚠️ 今日頁支撐壓力讀取上次內容失敗: {type(exc).__name__}", flush=True)
+    return None
+
+
+@app.route("/web/api/home-watch")
+@web_login_required
+def web_home_watch(uid):
+    """今日頁的支撐壓力和「要注意」；頁面先出來，這份隨後補上。"""
+    positions = merge_positions(get_positions(uid))
+    codes = [str(p.get("code") or "").strip() for p in positions if p.get("code")][:40]
+    key = (tuple(sorted(codes)), taiwan_today())
+    hit = _HOME_WATCH_CACHE.get(key) or (_saved_home_watch(uid, key) if codes else None)
+    age = time.time() - hit[0] if hit else None
+    if hit and age < _HOME_WATCH_FRESH_SECONDS:
+        return jsonify(hit[1]), 200, {"Cache-Control": "private, max-age=60"}
+    if hit and age < _HOME_WATCH_STALE_SECONDS:
+        _refresh_home_watch(uid, positions, codes, key)
+        return jsonify(hit[1]), 200, {"Cache-Control": "private, max-age=60"}
+    return jsonify(_build_home_watch(uid, positions, codes, key)), 200, {"Cache-Control": "private, max-age=60"}
 
 
 @app.route("/web/api/workbench/kline")
@@ -60036,6 +60080,11 @@ def _build_market_pulse_html():
     import hot_rank
     import market_pulse
     now = taiwan_now()
+    taiex = fetch_taiex_summary() or {}
+    trading_today = _market_date_matches(taiex.get("date"), now.date())
+    # 收盤前收盤資料一定還沒齊、整張卡不顯示：不要白抓一輪公開資料（免費主機要 10～20 秒）。
+    if trading_today and now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) < (13, 30):
+        return ""
     naive_now = now.replace(tzinfo=None)
     store = _HotRankDayStore()
     board = market_pulse._cached("board", 600, lambda: hot_rank.get_board(naive_now, requests, store=store))
@@ -60046,7 +60095,6 @@ def _build_market_pulse_html():
     futures = market_pulse._cached("futures", futures_ttl, lambda: _futures_live_or_snapshot(now.date()))
     fx = market_pulse._cached("fx", 300, lambda: market_pulse.fetch_usd_twd(requests))
     shares = market_pulse._cached("shares", 86400, lambda: market_pulse.fetch_issued_shares(requests))
-    taiex = fetch_taiex_summary() or {}
     try:
         index_prev = float(str(taiex.get("previous_close") or "").replace(",", ""))
     except ValueError:
@@ -60057,7 +60105,6 @@ def _build_market_pulse_html():
     futures_today = bool(futures and str(futures.get("day") or "").replace("/", "-")[:10] == today_text)
     # 開盤日 9:00 起，收盤資料（家數、外資期貨）齊全前整張卡先不出現；齊全後一起出現。
     # 15:30 後不再等（資料源延遲時照常顯示最新可得資料）；休市日照常顯示。
-    trading_today = _market_date_matches(taiex.get("date"), now.date())
     in_session = (trading_today and now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) < (15, 30)
                   and not (breadth_today and futures_today))
     if in_session:
@@ -60796,6 +60843,7 @@ def _home_chips_placeholder(position):
     # 休市日改成首頁右下角的懸浮泡泡（點開是面板），開盤日直接放在大盤多空下面。
     if (position == "top") != _home_chips_on_top():
         return ""
+    _restore_home_chips()
     with _HOME_CHIPS_LOCK:
         html_, at = _HOME_CHIPS_CACHE["html"], _HOME_CHIPS_CACHE["at"]
     if html_ is None or time.time() - at > 600:
@@ -60843,6 +60891,30 @@ _HOME_CHIPS_LOCK = threading.Lock()
 _HOME_CHIPS_REFRESH_LOCK = threading.Lock()
 
 
+def _home_chips_saved_key():
+    """版面程式改過就換一把鑰匙，不會把舊版面的 HTML 拿出來用。"""
+    import home_chips
+    with open(home_chips.__file__, "rb") as source:
+        version = hashlib.sha256(source.read()).hexdigest()[:8]
+    return f"home_card:chips:{int(_home_chips_on_top())}:{version}"
+
+
+def _restore_home_chips():
+    """剛重啟記憶體是空的：拿上次存的那份頂著（at=0，視為過期、照樣背景更新）。"""
+    with _HOME_CHIPS_LOCK:
+        if _HOME_CHIPS_CACHE["html"] is not None:
+            return
+    try:
+        saved = _load_shared_data_snapshot(_home_chips_saved_key(), 4 * 86400)
+        html_ = ((saved or {}).get("payload") or {}).get("html")
+    except Exception as exc:
+        print("⚠️ 首頁籌碼專區讀取上次內容失敗：%s" % type(exc).__name__, flush=True)
+        return
+    with _HOME_CHIPS_LOCK:
+        if html_ and _HOME_CHIPS_CACHE["html"] is None:
+            _HOME_CHIPS_CACHE.update(at=0.0, html=html_)
+
+
 def _refresh_home_chips(wait=False):
     if not _HOME_CHIPS_REFRESH_LOCK.acquire(blocking=bool(wait)):
         return False
@@ -60855,7 +60927,13 @@ def _refresh_home_chips(wait=False):
         if not html_ or not html_.strip():
             return False
         with _HOME_CHIPS_LOCK:
+            changed = _HOME_CHIPS_CACHE["html"] != html_
             _HOME_CHIPS_CACHE.update(at=time.time(), html=html_)
+        if changed:
+            try:
+                _save_shared_data_snapshot(_home_chips_saved_key(), {"html": html_}, data_date=taiwan_today())
+            except Exception as exc:
+                print("⚠️ 首頁籌碼專區存檔失敗：%s" % type(exc).__name__, flush=True)
         return True
     except Exception as exc:
         print("⚠️ 首頁籌碼專區整理失敗：%s" % type(exc).__name__, flush=True)
@@ -60891,6 +60969,7 @@ def _build_home_chips_html():
 @web_login_required
 def web_home_chips(uid):
     """首頁「法人鎖碼」「大戶增加」專區（全市場、公開資料，所有人共用一份）。"""
+    _restore_home_chips()
     with _HOME_CHIPS_LOCK:
         body, at = _HOME_CHIPS_CACHE["html"], _HOME_CHIPS_CACHE["at"]
     if body is None:
