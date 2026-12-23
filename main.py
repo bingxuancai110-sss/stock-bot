@@ -25617,6 +25617,8 @@ footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--rule);
 /* ── App shell：手機優先的固定導覽與安全區 ── */
 	html{background:#F2F2F7;touch-action:manipulation}
 	body{background:#F2F2F7;overflow-x:hidden;padding-bottom:calc(76px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+	/* body 的 overflow-x 會套到整個視窗，擋不住超寬內容把頁面撐寬（手機捏合縮放後會小一號）；在外框裁掉才有效。 */
+	#stockbot-shell{overflow-x:clip}
 a,button,input,select{touch-action:manipulation}
 a,button{transition:transform .12s ease,opacity .12s ease,box-shadow .16s ease,background-color .16s ease,border-color .16s ease}
 a:active,button:active{transform:scale(.975);opacity:.82}.tap-loading{opacity:.68;cursor:wait}.app-ux-toast{position:fixed;z-index:10020;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:calc(100vw - 32px);padding:10px 14px;border:1px solid #c8d8e5;border-radius:999px;background:rgba(255,255,255,.98);box-shadow:0 7px 22px rgba(29,41,57,.16);font-size:13px;font-weight:800;color:#274c77;pointer-events:none;animation:toast-in .18s ease-out}.app-ux-toast.error{color:#a33b2e;border-color:#e5c5bf;background:#fff8f6}
