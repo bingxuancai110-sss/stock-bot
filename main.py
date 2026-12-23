@@ -30299,7 +30299,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1224">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-30">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-31">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1224"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -36064,6 +36064,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-trend" data-p2-view="trend">走勢</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-history" data-p2-view="history">已出清</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-activity" data-p2-view="activity">交易紀錄</button>
+ <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-risk" data-p2-view="risk">體檢</button>
 </div>
 <button type="button" class="p2-primary-action p3-add" data-p2-add aria-label="新增交易"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </div>
@@ -36084,6 +36085,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <section class="p2-activity-list" id="p2-panel-activity" role="tabpanel" data-p2-panel="activity" hidden><div class="p4-filters"><div class="p2-tabs p2-filter-tabs" role="group" aria-label="交易類型篩選"><button type="button" aria-pressed="true" data-p2-filter="all">全部</button><button type="button" aria-pressed="false" data-p2-filter="buy">買進</button><button type="button" aria-pressed="false" data-p2-filter="sell">賣出</button></div><input type="search" data-p2-search placeholder="名稱或代號" aria-label="搜尋股票"><input type="month" data-p2-month aria-label="月份"></div><ul class="p2-timeline" data-p2-timeline><li class="p2-empty">開啟分頁後載入你的交易紀錄…</li></ul></section>
 </section>
 {stock_page.MARKS_SCRIPT if positions else ''}
+<section class="p5-risk" id="p2-panel-risk" role="tabpanel" data-p2-panel="risk" hidden><div data-risk-check></div></section>
 
 <dialog class="p2-trade-dialog" id="p2-trade-dialog" aria-labelledby="p2-trade-dialog-title">
 <section class="p2-trade-sheet">
@@ -36117,6 +36119,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/portfolio-v2.js?v=20261222-3" defer></script>
 <script src="/static/positions-hero.js?v=5" defer></script>
 <script src="/static/positions-intraday.js?v=6" defer></script>
+<script src="/static/risk-check.js?v=1" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -36545,6 +36548,48 @@ def web_positions_intraday(uid):
         out["lines"] = position_intraday.lines(
             [c.strip() for c in request.args.get("codes", "").split(",")], markets, ttl)
     return jsonify(out), 200, {"Cache-Control": "no-store"}
+
+
+@app.get("/web/api/positions/risk")
+@web_login_required
+def web_positions_risk(uid):
+    """持股頁「體檢」分頁：點開才算，一年收盤留在記憶體共用。"""
+    import risk_check
+    global _RISK_CLOSES
+    headers = {"Cache-Control": "no-store"}
+    try:
+        held = sorted(merge_positions(get_positions(uid)), key=lambda p: -p["cost"] * p["shares"])[:risk_check.MAX_HOLDINGS]
+    except PositionsDataUnavailable:
+        return jsonify({"data": None, "retry": True, "note": "暫時讀不到持股，等一下再試。"}), 200, headers
+    if not held:
+        return jsonify({"data": None, "note": "還沒有持股。記下第一檔之後，這裡就會幫你體檢。"}), 200, headers
+    industries = get_industry_map() or {}
+    items = [{"code": p["code"], "name": stock_display_name(p["code"]), "shares": float(p["shares"]),
+              "group": risk_check.etf_group(p["code"]) or str(industries.get(p["code"]) or "未分類").removesuffix("業")}
+             for p in held]
+    if _RISK_CLOSES is None:
+        _RISK_CLOSES = risk_check.CloseStore()
+
+    def fetch(codes):
+        out = {}
+        if "TAIEX" in codes:
+            out["TAIEX"] = _fetch_taiex_history("1y")
+        stocks = [code for code in codes if code != "TAIEX"]
+        out.update(_fetch_recent_closes(stocks, span="1y") if stocks else {})
+        for code in [code for code in stocks if not out.get(code)][:5]:  # 讀不到的用各內頁存下來的日線
+            out[code] = [row[:2] for row in _bar_rows(_daily_bars().get(code))]
+        return out
+
+    market_open = _is_taiwan_intraday_window()
+    closes = _RISK_CLOSES.get(["TAIEX", *(p["code"] for p in items)], fetch,
+                              (taiwan_today(), market_open), 1800 if market_open else 3 * 3600)
+    data = risk_check.analyze(items, closes, closes.get("TAIEX") or [])
+    if not data:
+        return jsonify({"data": None, "retry": True, "note": "現在讀不到股價，等一下再試。"}), 200, headers
+    return jsonify({"data": data}), 200, headers
+
+
+_RISK_CLOSES = None
 
 
 def _cached_mis_quotes(codes):
