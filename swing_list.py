@@ -689,13 +689,13 @@ def _actions(book, flows):
     return f'<div class="sw-card"><h4>下一個交易日要做的<small>{len(rows)} 個動作</small></h4>{body}{note}</div>'
 
 
-def _top(book, pick, best, flow, first_open=False):
+def _top(book, pick, best, flow, number):
     width = max(pick["ret60"], 0) / best if best > 0 else 0
     rest = reason_for(pick).split("・", 1)[1]
-    return (f'<div class="sw-top" style="--w:{max(width, .02):.2f}"><i>{pick["place"]}</i>'
+    return (f'<div class="sw-top" style="--w:{max(width, .02):.2f}"><i>{number}</i>'
             f'<div><b>{html.escape(pick["name"])} <small>{html.escape(pick["code"])}</small></b><small>{rest}・{pick["close"]:,.2f}</small></div>'
             f'<strong>{_pct(pick["ret60"], 0)}<small>60 天</small></strong></div>'
-            + _flow(flow) + _plan(pick["code"], _fresh_levels(pick["close"]), _trades(book, pick["code"]), first_open, False, True))
+            + _flow(flow) + _plan(pick["code"], _fresh_levels(pick["close"]), _trades(book, pick["code"]), number == 1, False, True))
 
 
 def _holding(book, code, held, flow, first_open=False):
@@ -779,7 +779,7 @@ def _book_panel(book, days, flows):
     if book["watch"]:
         best = max(p["ret60"] for p in book["watch"])
         parts.append(f'<div class="sw-card"><h4>目前前 {len(book["watch"])} 名<small>大盤轉強前先不買</small></h4>'
-                     + CUT.join(_top(book, p, best, flows.get(p["code"]), n == 0) for n, p in enumerate(book["watch"]))
+                     + CUT.join(_top(book, p, best, flows.get(p["code"]), n) for n, p in enumerate(book["watch"], 1))
                      + '<p class="sw-note" style="margin:8px 0">點位是假設用最新收盤價買進算的。</p>' + '</div>')
     return "".join(parts)
 

@@ -1,4 +1,5 @@
 import datetime as D
+import re
 
 import pytest
 
@@ -285,3 +286,12 @@ def test_stock_under_its_quarter_line_is_not_bought():
     book = swing_list.new_book("20261201", days, 3)
     swing_list.rebalance(book, "20261201", [dict(p, above=p["place"] != 1) for p in ranked()])
     assert ranked()[0]["code"] not in [p["code"] for p in book["buy"]] and len(book["buy"]) == 3
+
+
+def test_watch_list_numbers_have_no_gaps():
+    book = swing_list.new_book("20261201", history(), 3)
+    book["market_ok"] = False
+    swing_list.rebalance(book, "20261201", [dict(p, above=p["place"] != 2) for p in ranked()])
+    page = swing_list.render_page_body({"days": [], "books": {"3": book}})
+    assert [p["place"] for p in book["watch"]] == [1, 3, 4]
+    assert re.findall(r'class="sw-top"[^>]*><i>(\d+)</i>', page) == ["1", "2", "3"]
