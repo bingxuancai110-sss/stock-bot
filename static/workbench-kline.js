@@ -4,7 +4,7 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 10;
+  const VERSION = 11;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
@@ -39,6 +39,24 @@
   function niceStep(span) {
     const raw = span / 4, base = Math.pow(10, Math.floor(Math.log10(raw)));
     return [1, 2, 2.5, 5, 10].map(k => k * base).find(k => k >= raw) || base * 10;
+  }
+
+  // 上升趨勢線：最近兩個前後 5 天都沒有更低的低點，且後低高於前低；低點過 5 天才算確認。
+  function trendLine(data) {
+    const K = 5, low = data.l, lows = [];
+    for (let i = K; i < low.length - K; i++) {
+      if (low[i] == null || low.slice(i - K, i + K + 1).some(v => v != null && v < low[i])) continue;
+      if (!lows.length || i - lows[lows.length - 1] > K) lows.push(i);
+    }
+    for (let k = lows.length - 1; k > 0; k--) {
+      const a = lows[k - 1], b = lows[k];
+      if (low[b] <= low[a]) continue;
+      const at = i => low[a] + (low[b] - low[a]) / (b - a) * (i - a);
+      let broken = -1;
+      for (let i = b + 1; i < data.c.length && broken < 0; i++) if (data.c[i] != null && data.c[i] < at(i)) broken = i;
+      return {a, at, broken};
+    }
+    return null;
   }
 
   function draw(data, bars, main, sub, fullWidth) {
@@ -158,6 +176,15 @@
     const lastTone = last > 0 && data.c[last] < data.c[last - 1] ? 'down' : 'up';
     over.push('<rect x="' + (plot + 1) + '" y="' + f1(lastY - 9) + '" width="' + (AXIS - 1) + '" height="18" rx="5" class="wbk-f-' + lastTone + '"/>' +
       label(plot + AXIS / 2 + .5, lastY + 3.8, priceText(data.c[last]), 'wbk-b wbk-white', 'middle'));
+
+    // 波段頁的趨勢線：跌破後再往右畫幾天就停，免得線一路衝出圖外
+    const trend = data.plan && data.trend;
+    if (trend) {
+      const from = Math.max(trend.a, start);
+      let to = trend.broken < 0 ? last : Math.min(last, trend.broken + 4);
+      while (to > from && trend.at(to) > hi) to--;
+      if (to > from) over.push('<line x1="' + f1(x(from)) + '" x2="' + f1(x(to)) + '" y1="' + f1(y(trend.at(from))) + '" y2="' + f1(y(trend.at(to))) + '" class="wbk-trend"/>');
+    }
 
     over.push(levelLabel);
 
@@ -558,6 +585,14 @@
     function show(payload) {
       data = options.plan ? {...payload, plan: true, lines: options.plan.lines,
         marks: options.plan.marks.map(mark => ({i: payload.d.indexOf(mark.date), at: 'close', text: mark.text, tone: 'up'})).filter(mark => mark.i >= 0)} : payload;
+      if (data.plan) {
+        const trend = data.trend = trendLine(payload);
+        if (trend) {
+          const at = trend.broken < 0 ? payload.c.length - 1 : trend.broken;
+          data.marks = [...data.marks, {i: at, at: 'close', tone: trend.broken < 0 ? 'navy' : 'down',
+            text: trend.broken < 0 ? '還在趨勢線上' : payload.d[at].slice(5).replace('-', '/').replace(/^0/, '') + ' 跌破趨勢線'}];
+        }
+      }
       verdict.innerHTML = esc(data.verdict) + (data.note ? '<small>' + esc(data.note) + '</small>' : '');
       rows.forEach(item => fillRow(item[1], ...ROWS[item[0]](data)));
       const dot = name => {

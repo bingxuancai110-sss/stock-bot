@@ -2,7 +2,7 @@
 
 - 每 10 個交易日排一次：近 60 日漲幅、近 20 日波動、月營收相對近 12 月高點，集中買前 3 名；
   另外並行記 5 檔、10 檔兩種做法，頁面可切換。
-- 60 日已漲超過 150% 的不買，手上已有的不受影響。
+- 60 日已漲超過 150%、或收盤在 60 日均線（季線）下的不買，手上已有的不受影響。
 - 每檔先買七成，漲 5% 再加三成；從買進後最高收盤回落 25% 就賣；曾經漲到 30% 以上的改成回落 15%。出場價只會跟著往上。
 - 換股日還在前 30 名就續抱；掉出去才賣，空位由前面的名次補。
 - 換股日之間每天收盤檢查：跌破平均成本 15% 就賣；大盤收在 20 日均線下、或 20 日均線低於 60 日均線，就全部賣掉。
@@ -38,6 +38,7 @@ BUY_COST, SELL_COST = 0.00186, 0.00486      # 手續費、稅和滑價
 INDEX_NAME = "發行量加權股價指數"
 REV_URL = "https://mopsov.twse.com.tw/nas/t21/{market}/t21sc03_{roc}_{month}_{kind}.html"
 STATE_KEY = "swing_list:state"
+RULES = "20261223b"          # 挑股規則改了就換；還沒進場的帳會用新規則重排一次
 _HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 
@@ -165,9 +166,10 @@ def rank_all(history, revenues):
         value = sum(d["r"][code][2] if code in d["r"] else 0 for d in history[-20:]) / 20
         if value < MIN_VALUE_M:
             continue
-        total = 1.0
+        total, path = 1.0, []
         for r in returns:
             total *= 1 + (r or 0)
+            path.append(total)
         recent = [r or 0 for r in returns[-20:]]
         mean = sum(recent) / len(recent)
         momentum[code] = total - 1
@@ -176,7 +178,8 @@ def rank_all(history, revenues):
         if all(s is not None for s in sales) and max(sales) > 0:
             record[code] = sales[0] / max(sales)
         detail[code] = {"code": code, "name": name, "close": close,
-                        "ret60": momentum[code], "rev": record.get(code), "turnover": value}
+                        "ret60": momentum[code], "rev": record.get(code), "turnover": value,
+                        "above": total > sum(path) / len(path)}       # 收盤在 60 日均線上
     ranks = [_percentiles(f) for f in (momentum, swing, record)]
     scores = {code: sum(r[code] for r in ranks) / 3
               for code in momentum if all(code in r for r in ranks)}
@@ -295,7 +298,7 @@ def rebalance(book, day, ranked):
     book["signal_day"] = day
     size = book["size"]
     buyable = [p for p in ranked[:KEEP_PLACE] 
-               if p["ret60"] <= MAX_RUN and p["turnover"] >= BUY_VALUE_M]      # 漲過頭、成交太少的不買
+               if p["ret60"] <= MAX_RUN and p["turnover"] >= BUY_VALUE_M and p.get("above", True)]     # 漲過頭、成交太少、跌破季線的不買
     if not book["market_ok"]:
         book["watch"], book["buy"] = buyable[:size], []
         return
@@ -378,7 +381,8 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
                     step(book, text, snapshot)
         state["applied"] = days[-1]
     signal_day = next((book["signal_day"] for book in books.values()), None)
-    if not books or sum(d > signal_day for d in days) >= REBALANCE_DAYS:
+    changed = state.get("rules") != RULES and not any(b["holdings"] or b["buy"] for b in books.values())
+    if not books or changed or sum(d > signal_day for d in days) >= REBALANCE_DAYS:
         months = revenue_months(days[-1])
         absent = [m for m in months if not store.load(rev_key(m))]
         for month in absent[:month_budget]:
@@ -389,7 +393,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
             books = books or {str(size): new_book(days[-1], history, size) for size in SIZES}
             for book in books.values():
                 rebalance(book, days[-1], ranked)
-            state["applied"] = days[-1]
+            state["applied"], state["rules"] = days[-1], RULES
     if books:
         state["books"] = books
     return state
@@ -399,7 +403,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
 
 # 五年回測：各年報酬、換不同天開始時最慘的回落（%）、賺錢的比例（%）。
 MARKET_YEARS = (("2022", -22), ("2023", 27), ("2024", 28), ("2025", 26), ("2026", 36))
-BACKTEST = {3: ((-6, 50, 81, 45, 23), 32, 47), 5: ((-7, 34, 67, 42, 21), 26, 46), 10: ((-4, 25, 46, 31, 15), 26, 44)}
+BACKTEST = {3: ((-6, 48, 81, 45, 25), 32, 47), 5: ((-6, 32, 66, 43, 21), 26, 45), 10: ((-4, 25, 46, 32, 16), 25, 44)}
 
 CSS = """
 .sw{font-family:var(--rd-num,inherit);color:var(--ink,#1D2939)}
@@ -407,6 +411,7 @@ CSS = """
 .sw-hero{position:relative;overflow:hidden;border-radius:20px;padding:18px 18px 16px;margin:10px 0 14px;color:#fff;background:linear-gradient(140deg,#10283F 0%,#1B4D73 62%,#2B7391 100%);box-shadow:0 14px 30px rgba(16,40,63,.24)}
 .sw-beta{display:flex;align-items:center;gap:8px;margin:10px 2px 0;font-size:12px;font-weight:500;color:var(--muted,#667085)}
 .sw-beta b{flex:none;padding:3px 9px;border-radius:99px;font-size:12px;font-weight:700;background:#FFF1D6;color:#8A5300;-webkit-text-fill-color:#8A5300}
+.sw-trial{margin:10px 0 0;font-size:13px;line-height:1.5;color:var(--muted,#667085)}.sw-trial b{margin-right:8px;color:var(--ink,#1D2939)}
 .sw-hero.is-out{background:linear-gradient(140deg,#252B34 0%,#414C59 70%,#5B6875 100%)}
 .sw-hero small{display:block;font-size:12px;font-weight:500;color:rgba(255,255,255,.74)}
 .sw-hero h3{margin:4px 0 6px;font-size:27px;line-height:1.2;font-weight:800;color:#fff;letter-spacing:.01em}
@@ -551,9 +556,9 @@ def _price(value):
     return f"{value:,.2f}" if value < 100 else f"{value:,.1f}"
 
 
-def _plan(code, at, marks, first_open=False, held=True):
-    """點位四格加 K 線；圖由 workbench-kline.js 畫，展開時才讀。"""
-    cost, word = "成本" if held else "買進", exit_word(at)
+def _plan(code, at, marks, first_open=False, held=True, trial=False):
+    """點位四格加 K 線；圖由 workbench-kline.js 畫，展開時才讀。trial：沒有要買，只是試算。"""
+    cost, word = "成本" if held else "試算買進" if trial else "買進", exit_word(at)
     cells = [(word, at["exit"], "收盤跌破就賣", "stop"), (cost, at["cost"], "平均價" if held else "最新收盤", ""),
              ("加碼", at["add"], "收盤站上再買三成" if at["add"] else "已加碼", "add"),
              ("最高收盤" if held else "漲到這裡", at["peak"] if held else at["cost"] * (1 - STOP) / (1 - TRAIL), "再創高，出場價跟著升" if held else "出場價開始跟著升", "take")]
@@ -564,7 +569,9 @@ def _plan(code, at, marks, first_open=False, held=True):
     grid = "".join(f'<div class="{cls}"><small>{name}</small><b>{_price(value) if value else "—"}</b><small>{note}</small></div>'
                    for name, value, note, cls in cells)
     return (f'<details class="sw-k" data-code="{html.escape(code)}" data-plan="{data}"{" open" if first_open else ""}>'
-            f'<summary>K 線和買賣點位</summary><div class="sw-lv">{grid}</div>'
+            f'<summary>{"K 線和試算點位" if trial else "K 線和買賣點位"}</summary>'
+            + ('<p class="sw-trial"><b>還沒買</b>假設用最新收盤買進，點位會在這裡。</p>' if trial else "")
+            + f'<div class="sw-lv">{grid}</div>'
             '<div class="wbk"><div data-wbk="verdict" hidden></div><div data-wbk="chart"></div></div></details>')
 
 
@@ -662,7 +669,7 @@ def _top(pick, best, flow, first_open=False):
     return (f'<div class="sw-top" style="--w:{max(width, .02):.2f}"><i>{pick["place"]}</i>'
             f'<div><b>{html.escape(pick["name"])} <small>{html.escape(pick["code"])}</small></b><small>{rest}・{pick["close"]:,.2f}</small></div>'
             f'<strong>{_pct(pick["ret60"], 0)}<small>60 天</small></strong></div>'
-            + _flow(flow) + _plan(pick["code"], _fresh_levels(pick["close"]), [], first_open, False))
+            + _flow(flow) + _plan(pick["code"], _fresh_levels(pick["close"]), [], first_open, False, True))
 
 
 def _holding(code, held, flow, first_open=False):
@@ -707,7 +714,7 @@ FACTORS = (("漲得多", "近 60 天的漲幅"), ("夠活潑", "近 20 天每天
            ("營收好", "最新月營收，離一年最高多近"))
 STEPS = (
     ("挑", "每 10 個交易日排一次名次", "三項各占三分之一，加起來由高排到低，從第 1 名往下買。",
-     ("股價 10–1000 元", "平均一天成交 3 億以上", "60 天漲超過 150% 不買")),
+     ("股價 10–1000 元", "平均一天成交 3 億以上", "60 天漲超過 150% 不買", "股價在季線下不買")),
     ("買", "隔天進場，每檔錢一樣多", "先買七成，方向對了再補滿。漲停買不到就放棄，不追。",
      ("先買 70%", f"漲 {ADD_AT * 100:.0f}% 再買 30%")),
     ("抱", "還強就不賣", "換股日還在前 30 名就續抱，時間到也不用換。", ("前 30 名續抱", "掉出去才換")),
@@ -719,6 +726,7 @@ QUESTIONS = (
     ("法人有買，會加分嗎？", "不會，法人圖是給你參考的。把法人買超放進排名測過：2024 年 11 月以後變好，2022 到 2024 年 9 月卻明顯變差，不穩定就不採用。"),
     ("漲很多了還追？", "會買漲多的，但 60 天漲超過 150% 不買。五年測下來，等拉回或靠近支撐才買，成績反而比較差。"),
     ("賺到的會吐回去多少？", "100 元買、最高收 120，跌破 90 才賣；最高收過 130 以上就收緊，像漲到 150，跌破 127.5 就賣。隔天才成交，遇到跌停會更低。"),
+    ("為什麼跌破趨勢線不直接賣？", "測過。買 3 檔平均每年從 +35% 變 +27%，最慘跌幅從 32% 變 28%，常常賣掉後又漲回去。圖上的趨勢線給你參考，想保守可以自己先賣。"),
     ("為什麼不先停利或減碼？", "五年測下來，漲 20% 到 50% 就先賣，報酬會變少，跌的時候也沒有少賠。"),
     ("為什麼不只買第 1 名？", "五年測下來，只買 1 檔平均每年 +16%，途中最慘跌掉 67%；買 3 檔平均每年 +35%，最慘 32%。"),
     ("最多會賠多少？", "一檔通常賠到 15% 就賣，遇到連續跌停會賠更多。"),
