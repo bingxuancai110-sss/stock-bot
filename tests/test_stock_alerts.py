@@ -73,3 +73,37 @@ def test_wiring():
     push = re.search(r"(?ms)^def _push_key_level_alerts\(.*?(?=^def |^@|^# ──)", src)[0]
     assert "is_twse_trading_day(day)" in push and "is_user_quiet_hours" in push and "_exdiv_schedule" in push
     assert "盤後精華" not in src and "price_levels.structure_level(hist, close" in src
+
+
+def test_yesterdays_bar_missing_the_closing_auction_uses_the_official_close():
+    # 12/24 的 00981A：五分線補的 18.71 和正式收盤 18.65 差 0.32%，整天被當成對不上而沒看
+    assert sa.settle_close(("2026-12-23", 18.71, 19.99, 18.70), 18.65) == ("2026-12-23", 18.65, 19.99, 18.65)
+    split = ("2026-12-23", 100.0, 101.0, 99.0)
+    assert sa.settle_close(split, 25.0) == split  # 差太多是除權息或舊資料，不能硬改
+
+
+def test_alert_levels_no_longer_skip_that_etf():
+    from datetime import date
+    src = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
+    code = re.search(r"(?ms)^def _alert_levels\(.*?(?=^def )", src)[0]
+    days = [f"2026-11-{d:02d}" for d in range(2, 28)] + ["2026-12-22", "2026-12-23"]
+    closes = [20.0] * 27 + [18.71]
+    stock = {"close_dates": days, "closes": closes, "highs": closes, "lows": closes}
+    env = {"_ALERT_LEVELS": {"day": None, "levels": {}}, "_daily_bars": lambda: {"00981A": stock, "0050": stock},
+           "is_twse_trading_day": lambda day: day.weekday() < 5}
+    exec(code, env)
+    assert env["_alert_levels"]("00981A", 18.65, date(2026, 12, 24))["prev"] == 18.65
+    assert env["_alert_levels"]("0050", 9.3, date(2026, 12, 24)) is None  # 分割或舊資料還是不看
+
+
+def test_a_lower_support_breaks_the_quiet_period():
+    from datetime import date
+    today, said = date(2026, 12, 28), date(2026, 12, 23)
+    bars = [("2026-12-22", 1260, 1370, 1050), ("2026-12-23", 1135, 1280, 1135), ("2026-12-24", 1215, 1230, 1110)]
+    broke = lambda *reasons: {"side": "down", "reasons": list(reasons)}
+    assert sa.worth_saying(broke(("跌破支撐", 1095)), bars, None, today)
+    assert sa.worth_saying(broke(("跌破支撐", 1095)), bars, said, today)            # 上次之後沒碰過，是新的一層
+    assert not sa.worth_saying(broke(("跌破支撐", 1120)), bars, said, today)        # 12/24 已經跌到過，來回穿越
+    assert not sa.worth_saying(broke(("跌破月線", 1000)), bars, said, today)        # 只有支撐例外
+    assert not sa.worth_saying(broke(("跌破支撐", 1095)), bars, today, today)       # 一天最多一次
+    assert not sa.worth_saying({"side": "up", "reasons": [("站上壓力", 1300)]}, bars, said, today)
