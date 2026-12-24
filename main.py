@@ -35853,7 +35853,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <section class="p2-activity-list" id="p2-panel-activity" role="tabpanel" data-p2-panel="activity" hidden><div class="p4-filters"><div class="p2-tabs p2-filter-tabs" role="group" aria-label="交易類型篩選"><button type="button" aria-pressed="true" data-p2-filter="all">全部</button><button type="button" aria-pressed="false" data-p2-filter="buy">買進</button><button type="button" aria-pressed="false" data-p2-filter="sell">賣出</button></div><input type="search" data-p2-search placeholder="名稱或代號" aria-label="搜尋股票"><input type="month" data-p2-month aria-label="月份"></div><ul class="p2-timeline" data-p2-timeline><li class="p2-empty">開啟分頁後載入你的交易紀錄…</li></ul></section>
 </section>
 {stock_page.MARKS_SCRIPT if positions else ''}
-<section class="p5-risk" id="p2-panel-risk" role="tabpanel" data-p2-panel="risk" hidden><div data-risk-check></div></section>
+<section class="p5-risk" id="p2-panel-risk" role="tabpanel" data-p2-panel="risk" hidden><div data-risk-check><div data-crash-replay></div></div></section>
 
 <dialog class="p2-trade-dialog" id="p2-trade-dialog" aria-labelledby="p2-trade-dialog-title">
 <section class="p2-trade-sheet">
@@ -35887,7 +35887,8 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/portfolio-v2.js?v=20261222-4" defer></script>
 <script src="/static/positions-hero.js?v=7" defer></script>
 <script src="/static/positions-intraday.js?v=8" defer></script>
-<script src="/static/risk-check.js?v=2" defer></script>
+<script src="/static/crash-replay.js?v=1" defer></script>
+<script src="/static/risk-check.js?v=3" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -36358,6 +36359,22 @@ def web_positions_risk(uid):
 
 
 _RISK_CLOSES = None
+
+
+@app.get("/web/api/positions/crash")
+@web_login_required
+def web_positions_crash(uid):
+    """體檢「崩盤重播」：2020、2022 每天的漲跌。讀專案裡的檔案，不連網。"""
+    import crash_replay
+    import risk_check
+    headers = {"Cache-Control": "no-store"}
+    try:
+        codes = {p["code"] for p in merge_positions(get_positions(uid))}
+    except PositionsDataUnavailable:
+        return jsonify({"scenes": None}), 503, headers
+    groups = {code: _industry_group(value) for code, value in (get_industry_map() or {}).items()}
+    held = [{"code": code, "group": risk_check.etf_group(code) or groups.get(code)} for code in sorted(codes)]
+    return jsonify({"scenes": crash_replay.replay(held, groups) if held else []}), 200, headers
 
 
 def _cached_mis_quotes(codes):
