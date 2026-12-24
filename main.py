@@ -2733,6 +2733,9 @@ def init_db():
         import zone_alerts
         for _zone_sql in zone_alerts.CREATE_SQL:
             cursor.execute(_zone_sql)
+        import price_alerts     # K 線上自己拖的到價提醒
+        for _price_sql in price_alerts.CREATE_SQL:
+            cursor.execute(_price_sql)
         # 不讓 Supabase 對外 API（anon／authenticated）讀到；伺服器以資料表擁有者連線不受影響。
         for _push_table in ("web_push_subscriptions", "web_push_prefs", "app_secrets", "web_app_installs", "zone_alerts", "zone_alert_events"):
             cursor.execute(f"ALTER TABLE {_push_table} ENABLE ROW LEVEL SECURITY")
@@ -30034,9 +30037,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=3"></script>
 <script defer src="/static/page-anim.js?v=3"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=14"></script>
+<script defer src="/static/workbench-kline.js?v=15"></script>
 <script defer src="/static/strategy-lab.js?v=1"></script>
-<script defer src="/static/notification-center.js?v=11"></script>
+<script defer src="/static/notification-center.js?v=12"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=8"></script>
@@ -34453,7 +34456,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 _NOTICE_READ_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="notice-read")
 
 
-_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events", "zone", "ahead"})
+_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events", "zone", "price", "ahead"})
 _NOTICE_SHARED_CACHE = {}
 _NOTICE_SHARED_CACHE_LOCK = threading.Lock()
 _NOTICE_SHARED_SECONDS = 60.0
@@ -34537,7 +34540,7 @@ def web_notifications(uid):
         except Exception as exc:
             print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
     center_html = render_center(category, feeds, unavailable, allowed=allowed,
-                                zones=_zone_alerts_of(uid), today=today)
+                                zones=_zone_alerts_of(uid), prices=_price_alerts.waiting_of(uid), today=today)
     response = make_response(respond_page("通知台", center_html, "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -51484,6 +51487,10 @@ def _market_monitor_tick():
         except Exception as exc:
             print(f"支撐壓力收盤檢查暫緩：{type(exc).__name__}", flush=True)
         try:
+            _price_alerts.queue(now)
+        except Exception as exc:
+            print(f"價格提醒檢查暫緩：{type(exc).__name__}", flush=True)
+        try:
             _queue_today_picks(now)
             _queue_deferred_snapshot(now)
         except Exception as exc:
@@ -54478,7 +54485,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=14;
+  var WBK_V=15;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
@@ -61496,6 +61503,36 @@ _fugle_background_service = start_server_service(
     load_snapshot=_load_shared_data_snapshot, save_snapshot=_save_shared_data_snapshot,
     now=taiwan_now, on_start=on_web_process_start,
 )
+
+
+# ───────── 自訂價格提醒（K 線上拖線；判斷、文案和存取都在 price_alerts.py） ─────────
+def _price_alert_push(uid, title, body, url, tag):
+    message = TextSendMessage(text=f"{title}\n{body}")
+    message._app_push = {"title": title, "body": body, "url": url, "tag": tag}
+    _push_line_with_retry(uid, message)
+
+
+def _price_alert_detail(code):
+    import position_intraday
+    return position_intraday.detail(code, (get_market_map() or {}).get(code), 60)
+
+
+def _price_alert_close(code):
+    closes = [value for value in (_daily_bars().get(code) or {}).get("closes") or [] if value]
+    return float(closes[-1]) if closes else None
+
+
+import price_alerts
+_price_alerts = price_alerts.Service(
+    sql=_zone_sql, now=taiwan_now, trading_day=is_twse_trading_day,
+    live=lambda uid: bool(_fugle_background_service and _fugle_background_service.enabled_for(uid)),
+    quotes=lambda uid, codes, now: _fugle_background_service.quotes(uid, codes, now) if _fugle_background_service else {},
+    lines=lambda codes, day: _alert_lines(codes, 60, day), detail=_price_alert_detail, close=_price_alert_close,
+    exdiv=lambda day: {item["code"] for item in _exdiv_schedule(saved_first=True) if item.get("ex_date") == day.isoformat()},
+    quiet=is_user_quiet_hours, push=_price_alert_push)
+app.register_blueprint(price_alerts.create_blueprint(
+    _price_alerts, login=web_login_required, same_origin=_same_origin_json_post, reply=_push_json,
+    normalize=normalize_code, name_of=lambda code: short_company_name(stock_display_name(code)), reach=_zone_reach))
 
 from quote_lab import create_blueprint as create_quote_lab_blueprint
 app.register_blueprint(create_quote_lab_blueprint(

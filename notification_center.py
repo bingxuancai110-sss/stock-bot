@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 
 CATEGORIES = {
+    "price": ("到價提醒", "/web/stocks"),
     "industry_map": ("產業地圖", "/web/industry-map"),
     "radar": ("雷達", "/web/workbench?tab=雷達"),
     "leaderboard": ("排行榜", "/web/leaderboard"),
@@ -22,7 +23,7 @@ CATEGORIES = {
     "zone": ("支撐壓力", "/web/stocks"),
 }
 # 你的：和自己的持股、自選或按過的「加入通知」有關，一則一列，也只有這些算進鈴鐺的未讀數。
-MINE = ("zone", "swing", "holding_events", "etf_anomaly", "etf_lookup", "leaderboard")
+MINE = ("price", "zone", "swing", "holding_events", "etf_anomaly", "etf_lookup", "leaderboard")
 # 自己股票的例行公告（子公司、捐贈、人事稽核之類）：列在後面給想看的人看，不算未讀。
 ROUTINE = "routine"
 AHEAD = "ahead"      # 不是通知，是最上面的「接下來」
@@ -270,6 +271,9 @@ def read_events(cur, category, uid, today):
         return read_holding_events(cur, uid, since)
     if category == AHEAD:
         return read_ahead(cur, uid, today)
+    if category == "price":
+        from price_alerts import read_hits
+        return read_hits(cur, uid, since)
     if category == "zone":
         return read_zone_events(cur, uid, since)
     if category == "swing":
@@ -370,6 +374,7 @@ def read_holding_events(cur, uid, since):
 OPEN_DAYS = 3      # 最近幾個有消息的日子直接攤開，更早的收起來
 # 圖示：(線條, 是否實心)。實心的是要你看價位或買賣的，淺色的知道就好。
 ICONS = {
+    "price": ("M18 9a6 6 0 0 0-12 0c0 6-2 6-2 8h16c0-2-2-2-2-8M10 20.5h4", True),
     "zone": ("M3 8h18M4 19l5-6 4 3 7-12", True),
     "swing": ("M7 20V5m0 0L3.5 8.5M7 5l3.5 3.5M17 4v15m0 0-3.5-3.5M17 19l3.5-3.5", True),
     "holding_events": ("M4 10v4h3l7 4V6l-7 4zM17.5 9.5a4 4 0 0 1 0 5M7 14l1 5h2.5", True),
@@ -416,6 +421,9 @@ def _names(names, limit=3):
 def _plain(kind, event):
     """一則「你的通知」：(股票或基金名, 標題, 摘要, 點過去的網址)。"""
     title, detail, key = event["title"], event.get("detail") or "", event.get("event_key") or ""
+    if kind == "price":
+        from price_alerts import link
+        return event["name"], title, detail, escape(link(event["code"]), quote=True)
     if kind == "zone":
         from zone_alerts import link
         return event["title"].split(" ")[0], title, detail, escape(link(event["code"]), quote=True)
@@ -462,7 +470,7 @@ def mine_rows(day, kind, events):
     if len(items) <= (1 if kind in ("etf_lookup", ROUTINE) else 2):
         rows = []
         for event, (_name, title, line, href) in zip(events, items):
-            at = _instant(event.get("observed_at")) if kind == "zone" else None
+            at = _instant(event.get("observed_at")) if kind in ("price", "zone") else None
             rows.append(notice_row(kind, ids and [notification_id(day, kind, event)], title, line, href=href,
                                    at=f"{at.astimezone(TAIPEI):%H:%M}" if at else ""))
         return "".join(rows)
@@ -471,7 +479,7 @@ def mine_rows(day, kind, events):
         more = [name for name, title, *_ in items if title.endswith("加碼")]
         less = [name for name, title, *_ in items if title.endswith("減碼")]
         line = "；".join(f"{word} {_names(names, 2)}" for word, names in (("加碼", more), ("減碼", less)) if names) or line
-    if kind == "holding_events":
+    if kind in ("price", "holding_events"):
         line = "、".join(title for _name, title, *_ in items)
     return notice_row(kind, ids, f"{label} {len(items)} 則", line, links=[item[1:] for item in items])
 
@@ -527,7 +535,7 @@ def _day_title(day, today):
     return "今天" if ago == 0 else "昨天" if ago == 1 else f'{when.month}/{when.day} 週{"一二三四五六日"[when.weekday()]}'
 
 
-def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), today=None):
+def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), prices=(), today=None):
     """一條清單、一天一組：你的通知在前，市場消息合成最後一列。category 只用來從手機通知點進來時只看那一類。"""
     today = today or datetime.now(TAIPEI).date()
     known = [key for key in CATEGORIES if allowed is None or key in allowed]
@@ -563,7 +571,9 @@ def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), to
         notes.append("最近 14 天沒有通知。")
     status = "".join(f'<p class="notice-center-empty" role="status">{note}</p>' for note in notes)
     from zone_alerts import LIST_CSS, waiting as waiting_list
-    waiting = ((waiting_list(zones) if "zone" in only else "")
+    from price_alerts import waiting as waiting_prices
+    waiting = ((waiting_prices(prices) if "price" in only else "")
+               + (waiting_list(zones) if "zone" in only else "")
                + (ahead_block(feeds.get(AHEAD), today) if "holding_events" in only else ""))
     filtered = (f'<p class="notice-only">只看「{title}」<a data-app-nav="1" href="/web/notifications">看全部 ›</a></p>' if category != "all" else "")
     return f'''<style>{CENTER_CSS}{LIST_CSS}</style><section class="notice-center" aria-label="通知台" data-notice-ids="{notification_ids(mine_ids)}">

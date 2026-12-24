@@ -50,7 +50,7 @@ export async function drop(button) {
     button.textContent = '再試一次';
     return;
   }
-  document.querySelectorAll(`.nz-row[data-code="${CSS.escape(code)}"]`).forEach(item => item.remove());
+  document.querySelectorAll(`.nz-row[data-code="${CSS.escape(code)}"]:not([data-pa-id])`).forEach(item => item.remove());
   const left = list.querySelectorAll('.nz-row').length;
   list.querySelector('[data-nz-count]').textContent = left;
   // 收合那行寫的可能就是剛取消的這檔，下次打開再重算。

@@ -4,7 +4,7 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 14;
+  const VERSION = 15;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
@@ -58,6 +58,10 @@
     let lo = Math.min(...prices), hi = Math.max(...prices);
     const pad = (hi - lo || hi * .02) * .06;
     lo -= pad; hi += pad;
+    // 價格提醒的線（price-alert.js）要疊在圖上：告訴它刻度，也讓它把範圍撐開
+    const own = {lo, hi};
+    if (data.reach) { lo = Math.min(lo, data.reach.lo); hi = Math.max(hi, data.reach.hi); }
+    data.view = {lo, hi, own, plot, axis: AXIS, top: TOP, height: PRICE_H};
     const y = price => TOP + (hi - price) / (hi - lo) * PRICE_H;
     const last = end - 1, lastY = y(data.c[last]);
 
@@ -87,7 +91,7 @@
     const step = niceStep(hi - lo);
     for (let p = Math.ceil(lo / step) * step; p < hi; p += step) {
       under.push('<line x1="0" x2="' + plot + '" y1="' + f1(y(p)) + '" y2="' + f1(y(p)) + '" class="wbk-grid"/>');
-      if ([lastY, ...tags.map(tag => tag.y)].every(at => Math.abs(y(p) - at) > 14)) under.push(label(plot + 6, y(p) + 3.6, priceText(+p.toFixed(2))));
+      if ([lastY, ...tags.map(tag => tag.y), ...(data.pins || []).map(y)].every(at => Math.abs(y(p) - at) > 14)) under.push(label(plot + 6, y(p) + 3.6, priceText(+p.toFixed(2))));
     }
     let labelled = -99;
     idx.forEach((i, k) => {
@@ -561,13 +565,14 @@
     const subs = SUBS[options.mode], simple = subs !== ALL;
     // 內頁的收合列；個股概況由伺服器排好，那邊只需要圖
     const rows = Object.keys(ROWS).map(key => [key, root.querySelector('.sp-q[data-q="' + key + '"][data-wbk-row]')]).filter(item => item[1]);
-    let bars = 60, main = MAINS[0], sub = subs[0], focus = sub, open = false, data = null, waiting = 0, retry = 0, tries = 0, observer = null, stopped = false, width = 0;
+    let alerts = null, bars = 60, main = MAINS[0], sub = subs[0], focus = sub, open = false, data = null, waiting = 0, retry = 0, tries = 0, observer = null, stopped = false, width = 0;
 
     function paint() {
       const canvas = chart.querySelector('.wbk-canvas');
       if (!canvas || !data) return;
       width = canvas.clientWidth;
       canvas.innerHTML = draw(data, bars, main, sub, width || 330);
+      alerts?.place(canvas, data, paint);
       const legend = chart.querySelector('.wbk-legend');
       legend.innerHTML = linesOf(main, data.plan).filter((line, i, all) => all.findIndex(other => other[2] === line[2]) === i)
         .map(line => '<span><s class="wbk-bg-' + line[2] + '"></s>' + (line[0] === 'bu' ? '上下軌' : line[1]) + '</span>').join('');
@@ -677,6 +682,11 @@
       else if ('retry' in button.dataset) load();
     }
     chart.addEventListener('click', click);
+    if (options.mode === 'stock') import('/static/price-alert.js?v=1').then(lib => {
+      if (stopped) return;
+      alerts = lib.attach(new URL(options.url, location.origin).searchParams.get('code'));
+      paint();
+    }).catch(() => {});
     load();
     return () => {
       stopped = true;
