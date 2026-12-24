@@ -81,7 +81,32 @@
       const openedIds = panel && !document.hidden ? fromElement(panel) : [];
       updateBell(fromElement(center), openedIds);
       animateNewNotices(center);
+      drawZones(center);
     }
+  }
+
+  /* 「正在幫你看」：把現價放進停損和壓力中間，收合時寫出離得最近的那一檔。 */
+  function drawZones(center) {
+    const rows = [...center.querySelectorAll('.nz-row')];
+    if (!rows.length || center.dataset.zonesDrawn) return;
+    center.dataset.zonesDrawn = '1';
+    fetch('/web/api/positions/intraday?codes=' + rows.map(row => encodeURIComponent(row.dataset.code)).join(','), {credentials:'same-origin'})
+      .then(response => response.json()).then(({lines}) => {
+        let near = null;
+        for (const row of rows) {
+          const price = lines?.[row.dataset.code]?.p?.at(-1)?.[1];
+          if (!price) continue;
+          row.querySelector('[data-nz-now]').textContent = '現價 ' + price.toLocaleString('zh-TW', {maximumFractionDigits:2});
+          const rail = row.querySelector('.nz-rail');
+          if (!rail) continue;
+          const low = +rail.dataset.nzLow, high = +rail.dataset.nzHigh, dot = rail.firstElementChild;
+          dot.style.setProperty('--at', Math.min(100, Math.max(0, (price - low) / (high - low) * 100)));
+          dot.hidden = false;
+          for (const [gap, word] of [[(price - low) / price, '停損'], [(high - price) / price, '壓力']])
+            if (gap >= 0 && (!near || gap < near.gap)) near = {gap, word, name: row.querySelector('b').textContent};
+        }
+        if (near) center.querySelector('[data-nz-near]').textContent = `${near.name} 離${near.word}最近，差 ${(near.gap * 100).toFixed(1)}%`;
+      }).catch(() => {});
   }
 
   window.StockBotNotifications = {

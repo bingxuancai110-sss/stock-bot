@@ -53,5 +53,7 @@ export async function drop(button) {
   document.querySelectorAll(`.nz-row[data-code="${CSS.escape(code)}"]`).forEach(item => item.remove());
   const left = list.querySelectorAll('.nz-row').length;
   list.querySelector('[data-nz-count]').textContent = left;
+  // 收合那行寫的可能就是剛取消的這檔，下次打開再重算。
+  list.querySelector('[data-nz-near]').textContent = '';
   if (!left) list.remove();
 }

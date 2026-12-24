@@ -92,10 +92,10 @@ def test_market_news_is_one_row_a_day_and_stays_out_of_the_bell():
 
 def test_own_notices_come_first_and_many_of_a_kind_share_a_row():
     def event(n):
-        return ("2026-12-18", {"title": f"測試{n} 2330", "badge": "重大訊息", "detail": f"內容{n}", "event_key": str(n), "evidence": {"code": "2330"}})
+        return ("2026-12-18", {"title": f"測試{n} 2330", "badge": "重大訊息", "headline": f"測試{n} 要減資", "brief": f"減資 {n}%", "detail": f"內容{n}", "event_key": str(n), "evidence": {"code": "2330"}})
     html = _center({"holding_events": [event(n) for n in range(5)], "radar": [_batch("2026-12-18", "12:05", [STRONG])]})
     assert html.count('<article class="notice-row"') == 2
-    assert html.index("持股事件 5 則") < html.index("市場動態") and "內容4" in html
+    assert html.index("持股事件 5 則") < html.index("市場動態") and "減資 4%" in html
     assert len(html.split('data-notice-ids="', 1)[1].split('"', 1)[0].split()) == 5
     assert _center({"holding_events": [event(1), event(2)]}).count('<article class="notice-row"') == 2
 
@@ -118,3 +118,14 @@ def test_a_single_notice_opens_its_page_directly_and_etf_rows_say_which_way():
     rank = {"short": {"rank": 3, "old_rank": 5, "status": "", "return_pct": 4.2, "previous_day": ""}}
     html = _center({"leaderboard": [("2026-12-18", {"title": "我的排名變動", "leaderboard": rank})]})
     assert "短線升到第 3 名" in html and "原本第 5 名，近 30 天報酬 +4.20%" in html and "/web/leaderboard?board=short" in html
+
+
+def test_routine_announcements_wait_at_the_back_and_do_not_ring():
+    from company_events import notice_event
+    def event(n, title, **more):
+        return ("2026-12-18", notice_event({"id": n, "code": "2330", "name": "台積電", "kind": "material", "day": "2026-12-18", "title": title, **more}))
+    html = _center({"holding_events": [event("a", "代子公司公告取得機器設備"), event("b", "公告本公司董事會決議辦理現金增資"),
+                                       event("c", "公告本公司對基金會捐贈"),
+                                       event("d", "除息", kind="exdiv", day="2026-12-25", cash=6)]})
+    assert html.index("台積電 要現金增資") < html.index("台積電 12/25 除息") < html.index("例行公告 2 則") and "每股配 6 元" in html
+    assert len(html.split('data-notice-ids="', 1)[1].split('"', 1)[0].split()) == 2

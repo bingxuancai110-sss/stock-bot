@@ -232,13 +232,16 @@ def events_for_codes(store, codes, since: date, kinds=None):
     return out
 
 
-def notice_event(ev):
-    """轉成通知中心的事件格式。"""
+def notice_event(ev, shares=0):
+    """轉成通知中心的事件格式。會影響要不要續抱的另外帶 headline、brief（和手機通知同一套白話），例行公告沒有。"""
     label = KIND_LABELS.get(ev.get("kind"), "持股事件")
     detail = ev.get("title") or ""
     if ev.get("detail"):
         detail = f"{detail}｜{ev['detail']}" if ev.get("kind") != "material" else detail
+    # 通知台會留好幾天，日期一律寫幾月幾日，不寫「明天」。
+    worth = push_text(ev, shares, date.min)
     return {
+        **({"headline": worth[0], "brief": "，".join(worth[1].split("\n"))} if worth else {}),
         "title": f"{ev.get('name') or ev.get('code')} {ev.get('code')}｜{label}",
         "detail": detail[:400], "observed_at": ev.get("seen") or "", "event_key": ev.get("kind"),
         "evidence": {"code": ev.get("code"), "kind": ev.get("kind"), "id": ev.get("id")},
