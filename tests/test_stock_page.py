@@ -186,8 +186,10 @@ def test_watch_route_needs_csrf_and_saves_or_removes():
 def test_list_price_shows_which_day_until_todays_price_arrives():
     mark = ("成長", "up")
     old = sp.list_row("1111", "測試", 88.0, 1.0, mark, mark, dated="12/22")
-    assert "<u>12/22</u>" in old and "data-quote" in old
-    assert "<u>" not in sp.list_row("1111", "測試", 88.0, 1.0, mark, mark)
+    assert "<u data-live-old hidden>12/22</u>" in old and 'data-live="1111"' in old
+    assert old.index("</small>") < old.index("<u ")      # 日期在漲跌停色塊外面，不會撐寬蓋到右邊
+    assert "<u" not in sp.list_row("1111", "測試", 88.0, 1.0, mark, mark)
     cell = sp.quote_cell("2308", 993.0, -6.32)
     assert "993.00" in cell["html"] and "6.32%" in cell["html"] and cell["lim"] == ""
-    assert "[data-quote]" in sp.MARKS_SCRIPT
+    page = sp.render_list([("持股", "mine", [old], "")], close_day="12/22")
+    assert "data-live-cap>12/22 收盤<" in page and "window.sbLive" in page

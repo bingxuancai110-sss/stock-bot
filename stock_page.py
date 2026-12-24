@@ -6,6 +6,7 @@
 from html import escape
 import re
 
+import live_quotes
 import price_limits
 import wb_flow
 import wb_value
@@ -573,7 +574,7 @@ MARKS_SCRIPT = """<script>(function(){
   wrap.querySelectorAll('[data-marks]').forEach(function(row){if(row.querySelector('[data-mark]')&&codes.indexOf(row.dataset.marks)<0)codes.push(row.dataset.marks)});
   function put(code,marks,old){wrap.querySelectorAll('[data-marks="'+code+'"] [data-mark]').forEach(function(el){
     var m=marks&&marks[el.dataset.mark];el.textContent=m?m[0]:'—';el.className='t-'+(m?m[1]:'soft');if(m&&!old)el.removeAttribute('data-mark')});
-    var q=marks&&marks.q;if(q)wrap.querySelectorAll('[data-marks="'+code+'"] [data-quote]').forEach(function(el){el.innerHTML=q.html;el.dataset.lim=q.lim})}
+  }
   function load(part){return fetch('/web/api/stocks/marks?codes='+encodeURIComponent(part.join(',')),{credentials:'same-origin'}).then(function(r){return r.json()}).catch(function(){return{}})}
   /* 伺服器先給上一次的判讀時，過幾秒再抓一次換成最新的 */
   function again(part,left){setTimeout(function(){if(!wrap.isConnected)return;load(part).then(function(d){var old=d.stale||[];
@@ -589,26 +590,28 @@ MARKS_SCRIPT = """<script>(function(){
 
 def quote_cell(code, price, pct):
     """清單名稱下面那一行：股價和漲跌。"""
-    return {"html": f"{price_text(price)} {change_html(pct)}", "lim": price_limits.state(price, pct, code)}
+    return {"html": f'<s data-live-price>{price_text(price)}</s> <s data-live-pct="mark">{change_html(pct)}</s>',
+            "lim": price_limits.state(price, pct, code)}
 
 
 def list_row(code, name, price, pct, revenue, profit, dated=""):
-    """dated：股價不是今天的時候，標出是哪一天的收盤。"""
+    """dated：股價不是今天的時候是哪一天的收盤；表頭統一標，只有別檔都更新了、這檔沒更新時才在這列標。"""
     quote = quote_cell(code, price, pct)
-    day = f' <u>{escape(dated)}</u>' if dated else ""
+    day = f'<u data-live-old hidden>{escape(dated)}</u>' if dated else ""
     cell = lambda mark: f'<em class="t-{mark[1]}">{escape(mark[0])}</em>'
     wait = lambda key: f'<em class="t-soft" data-mark="{key}">…</em>'
-    return (f'<a class="sk-r" href="/web/stock-analysis?code={escape(code)}" data-app-nav="1" data-marks="{escape(code)}">'
-            f'<span><b>{escape(name)}</b><small data-quote data-lim="{quote["lim"]}">{quote["html"]}{day}</small></span>{wait("v")}{cell(revenue)}{cell(profit)}{wait("f")}</a>')
+    return (f'<a class="sk-r" href="/web/stock-analysis?code={escape(code)}" data-app-nav="1" data-marks="{escape(code)}" data-live="{escape(code)}">'
+            f'<span><b>{escape(name)}</b><small data-live-box data-lim="{quote["lim"]}">{quote["html"]}</small>{day}</span>{wait("v")}{cell(revenue)}{cell(profit)}{wait("f")}</a>')
 
 
-def render_list(groups, query="", message=""):
-    """groups: [(標題, id, [列 html...], 空白說明)]。"""
+def render_list(groups, query="", message="", close_day=""):
+    """groups: [(標題, id, [列 html...], 空白說明)]；close_day 是股價那天，例如 12/23。"""
+    cap = f"{close_day} 收盤" if close_day else ""
     radios, tabs, panels = [], [], []
     for i, (title, gid, rows, empty) in enumerate(groups):
         radios.append(f'<input type="radio" name="sk-g" id="sk-{gid}"{" checked" if i == 0 else ""}>')
         tabs.append(f'<label for="sk-{gid}" data-no-haptic>{escape(title)} {len(rows)}</label>')
-        body = ('<div class="sk-t"><div class="sk-r sk-th"><span></span><i>股價</i><i>營收</i><i>獲利</i><i>法人</i></div>' + "".join(rows) + "</div>"
+        body = ('<div class="sk-t"><p class="sk-cap" data-live-cap>' + escape(cap) + '</p><div class="sk-r sk-th"><span></span><i>股價</i><i>營收</i><i>獲利</i><i>法人</i></div>' + "".join(rows) + "</div>"
                 if rows else f'<p class="sk-empty">{escape(empty)}</p>')
         panels.append(f'<div class="sk-panel sk-p-{gid}">{body}</div>')
     rules = "".join(f'.sk-wrap #sk-{gid}:checked~.sk-tabs label[for=sk-{gid}]{{background:var(--st-ink,#13283B);color:var(--st-surface,#fff);font-weight:700}}'
@@ -618,7 +621,8 @@ def render_list(groups, query="", message=""):
             '<form class="sk-search" method="get" action="/web/stocks" role="search">'
             f'<input type="search" name="q" value="{escape(query, quote=True)}" placeholder="輸入代號或名稱，例如 2330" '
             'autocomplete="off" enterkeyhint="search" aria-label="搜尋股票"><button type="submit">查詢</button></form>'
-            f'{msg}{"".join(radios)}<div class="sk-tabs">{"".join(tabs)}</div>{"".join(panels)}{LIST_SCRIPT}{MARKS_SCRIPT}'
+            f'{msg}{"".join(radios)}<div class="sk-tabs">{"".join(tabs)}</div>{"".join(panels)}{LIST_SCRIPT}{MARKS_SCRIPT}{live_quotes.JS}'
+            '<script>sbLive(document.currentScript.parentNode)</script>'
             '<p class="sk-foot">點一檔就看它的個股概況。名稱下面是最新股價，盤中約慢 20 分鐘；股價欄是和同業、和自己過去一年比；營收看近三個月，獲利看近四季，法人看近 10 天。ETF 沒有營收和獲利。</p></div>')
 
 
@@ -662,7 +666,8 @@ LIST_CSS = """
 .sk-th i{font-style:normal;font-size:12.5px;color:var(--st-ink-faint,#6B7F92)}
 .sk-r>span{min-width:0;text-align:left}
 .sk-r b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:700;line-height:1.35}
-.sk-r small u{margin-left:2px;text-decoration:none;color:var(--st-ink-faint,#8A98A8)}
+.sk-r s{text-decoration:none}.sk-r span>u{display:block;font-size:12px;text-decoration:none;color:var(--st-ink-faint,#6B7F92)}.sk-r span>u[hidden]{display:none}
+#app-page-content .sk-cap{min-height:18px;margin:8px 0 0;font-size:12.5px;line-height:18px;color:var(--st-ink-soft,#4D6074)}
 .sk-r small{font-size:12.5px;white-space:nowrap;color:var(--st-ink-soft,#4D6074)}
 .sk-r em{font-style:normal;font-size:14.5px;font-weight:700;white-space:nowrap}
 .sk-r .up,.sk-r .t-up{color:var(--st-up,#D12C2F)}.sk-r .down,.sk-r .t-down{color:var(--st-down,#0F9D63)}.sk-r .t-navy{color:var(--st-accent,#1F5A85)}.sk-r .t-warn{color:var(--st-warn,#B25E00)}.sk-r .t-soft{color:var(--st-ink-soft,#4D6074)}

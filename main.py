@@ -14,6 +14,7 @@ import re
 import daily_gaps
 import price_levels
 import price_limits
+import live_quotes
 import calendar
 import html
 import base64
@@ -44188,9 +44189,6 @@ def _compute_stock_marks(missing):
             code, lambda: [bar[:2] for bar in bars], revenue.get(code) or [])[0]
         chips = attempt("法人判讀", lambda: wb_flow.build_chips(inst.get(code) or [], bars), None)
         out[code] = stock_page.price_marks(value, chips)
-        if len(bars) > 1:
-            (day, close), before = bars[-1][:2], bars[-2][1]
-            out[code]["q"] = {"day": day.isoformat(), **stock_page.quote_cell(code, close, (close / before - 1) * 100)}
         if bars:
             with _WB_KLINE_LOCK:
                 if len(_STOCK_MARK_CACHE) >= 200:
@@ -44250,6 +44248,20 @@ def _refresh_stock_marks(codes):
     _refresh_in_thread(run)
 
 
+@app.get("/web/api/live-quotes")
+@web_login_required
+def web_live_quotes(uid):
+    """波段和個股清單的今日股價；開盤日才連網，抓不到的代號不回，畫面留著收盤價。"""
+    now = taiwan_now()
+    clock = (now.hour, now.minute)
+    if not is_twse_trading_day(now.date()) or not (8, 30) <= clock:
+        return jsonify(ok=True, quotes={}, open=False), 200, {"Cache-Control": "no-store"}
+    codes = [c for c in dict.fromkeys(x.strip() for x in request.args.get("codes", "").split(",")) if _STOCK_CODE.fullmatch(c)][:60]
+    found = live_quotes.fetch(codes, get_market_map() or {}, requests.get, now) if codes and clock >= (9, 0) else {}
+    quotes = {code: {**q, "lim": price_limits.state(q["price"], q["pct"], code)} for code, q in found.items()}
+    return jsonify(ok=True, quotes=quotes, open=clock < (14, 30)), 200, {"Cache-Control": "no-store"}
+
+
 @app.get("/web/api/stocks/marks")
 @web_login_required
 def web_stock_marks(uid):
@@ -44264,10 +44276,6 @@ def web_stock_marks(uid):
     missing = [code for code in codes if code not in out]
     if missing:
         out.update(_compute_stock_marks(missing))
-    # 官方收盤公布後以官方為準，只有比它新的一天才蓋掉清單上的價格
-    official = _latest_close_day()[0]
-    official = official.isoformat() if official else ""
-    out = {code: {key: mark for key, mark in marks.items() if key != "q" or mark["day"] > official} for code, marks in out.items()}
     return jsonify(ok=True, marks=out, stale=list(old)), 200, {"Cache-Control": "no-store"}
 
 
@@ -53534,7 +53542,7 @@ def render_workbench_body(initial_tab=""):
     initial_tab = "波段" if initial_tab == "換股" else initial_tab      # 舊網址
     if initial_tab not in {"雷達", "轉折", "籌碼", "波段", "成效", "我的排行", "ETF", "策略研究"}:
         initial_tab = ""
-    body = price_limits.JS + r'''
+    body = price_limits.JS + live_quotes.JS + r'''
 <section class="wb-shell" id="stockbot-workbench" data-workbench="snapshot-first-v1" data-initial-tab="__INITIAL_TAB__">
   <div class="wb-intro"><div class="wb-status" id="wb-status" role="status">讀取資料…</div></div>
   <div class="wb-asset-tabs" id="wb-asset-tabs" aria-label="工作台專區"><button type="button" class="on" data-asset="stock">個股</button><button type="button" data-asset="lab">策略研究</button></div>
@@ -53990,12 +53998,12 @@ def render_workbench_body(initial_tab=""):
   rowsEl.addEventListener('change',function(e){if(e.target.classList.contains('sw-pick'))swingCharts();});
   function renderSwing(){
     count.textContent='';note.textContent='';status.textContent='波段清單';
-    if(state.swingHtml){rowsEl.innerHTML=state.swingHtml;swingCharts();return;}
+    if(state.swingHtml){rowsEl.innerHTML=state.swingHtml;swingCharts();window.sbLive(rowsEl,api);return;}
     rowsEl.innerHTML='<div class="wb-empty" role="status">正在讀取波段清單…</div>';
     if(state.swingLoading)return;
     state.swingLoading=true;
     fetch(api('/web/api/workbench/swing'),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(function(data){
-      state.swingLoading=false;state.swingHtml=data.html;if(state.source==='波段'){rowsEl.innerHTML=data.html;swingCharts();}
+      state.swingLoading=false;state.swingHtml=data.html;if(state.source==='波段'){rowsEl.innerHTML=data.html;swingCharts();window.sbLive(rowsEl,api);}
     }).catch(function(){state.swingLoading=false;if(state.source==='波段')rowsEl.innerHTML='<div class="wb-empty">波段清單暫時讀不到，稍後再點一次。</div>';});
   }
   function reviewPct(v){return v==null?'待確認':(Number(v)>0?'+':'')+Number(v).toFixed(1)+'%';}
@@ -61576,7 +61584,7 @@ def web_stocks(uid):
     codes = holding + watch
     now = taiwan_now()
     close_day, close_rows = _latest_close_day()
-    # 今天已經開盤、官方收盤還沒公布：先標明這是哪一天的收盤，等補上今天的價格
+    # 今天已經開盤、官方收盤還沒公布：別檔換成今天的價格後，還沒換到的那列要標出是哪一天
     dated = f"{close_day.month}/{close_day.day}" if (
         close_day and close_day < now.date() and now.hour >= 9 and is_twse_trading_day(now.date())) else ""
     revenue, fin = {}, _financial_store()
@@ -61600,7 +61608,7 @@ def web_stocks(uid):
 
     groups = [("我的持股", "hold", [row(c) for c in holding], "還沒有持股；可以在上面搜尋任一檔。"),
               ("自選股", "watch", [row(c) for c in watch], "還沒有自選股。")]
-    body = stock_page.render_list(groups, query, message)
+    body = stock_page.render_list(groups, query, message, f"{close_day.month}/{close_day.day}" if close_day else "")
     response = make_response(respond_page("個股概況", body, "stocks"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
