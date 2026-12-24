@@ -56,7 +56,7 @@ def test_legacy_secret_is_retained_and_missing_credentials_are_not_allowed():
 
 
 def test_us_ingest_and_monthly_workflow_credentials_cannot_cross_scopes(private_key):
-    from us_rotation.daily_sync import AUDIENCE as US_AUDIENCE, WORKFLOW as US_WORKFLOW
+    US_AUDIENCE, US_WORKFLOW = 'other-service', 'owner/repo/.github/workflows/other.yml@refs/heads/main'
     keys = Mock()
     keys.get_signing_key_from_jwt.return_value = SimpleNamespace(key=private_key.public_key())
     us = {"Authorization": "Bearer " + signed(private_key, aud=US_AUDIENCE, workflow_ref=US_WORKFLOW)}

@@ -3059,90 +3059,6 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_shared_data_snapshots_computed
             ON shared_data_snapshots (computed_at DESC)
         ''')
-        # US industry rotation research: daily method-version snapshots, normalized
-        # price history, and evidence-backed Taiwan product mappings.
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS us_rotation_snapshots (
-                id BIGSERIAL PRIMARY KEY,
-                as_of_date DATE NOT NULL,
-                algorithm_version TEXT NOT NULL,
-                source TEXT NOT NULL,
-                fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                payload JSONB NOT NULL,
-                source_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
-                UNIQUE (as_of_date, algorithm_version)
-            )
-        ''')
-        cursor.execute('''
-            CREATE INDEX IF NOT EXISTS idx_us_rotation_snapshots_date
-            ON us_rotation_snapshots (as_of_date DESC, id DESC)
-        ''')
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS us_rotation_prices (
-                symbol TEXT NOT NULL,
-                trade_date DATE NOT NULL,
-                close NUMERIC,
-                adjusted_close NUMERIC,
-                volume BIGINT,
-                source TEXT NOT NULL,
-                fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                PRIMARY KEY (symbol, trade_date)
-            )
-        ''')
-        cursor.execute('''
-            CREATE INDEX IF NOT EXISTS idx_us_rotation_prices_date
-            ON us_rotation_prices (trade_date DESC, symbol)
-        ''')
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS us_rotation_forward_returns (
-                snapshot_id BIGINT NOT NULL REFERENCES us_rotation_snapshots(id) ON DELETE CASCADE,
-                symbol TEXT NOT NULL,
-                horizon_sessions INTEGER NOT NULL CHECK (horizon_sessions IN (5,20,60)),
-                start_date DATE NOT NULL,
-                end_date DATE NOT NULL,
-                return_pct NUMERIC NOT NULL,
-                computed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                PRIMARY KEY (snapshot_id, symbol, horizon_sessions)
-            )
-        ''')
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS us_tw_company_snapshots (
-                as_of_date DATE NOT NULL,
-                tw_code TEXT NOT NULL,
-                captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                payload JSONB NOT NULL,
-                source_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
-                PRIMARY KEY (as_of_date, tw_code)
-            )
-        ''')
-        cursor.execute('''
-            CREATE INDEX IF NOT EXISTS idx_us_tw_company_snapshots_date
-            ON us_tw_company_snapshots (as_of_date DESC, tw_code)
-        ''')
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS us_supply_chain_map (
-                map_key TEXT PRIMARY KEY,
-                us_industry TEXT NOT NULL,
-                chain TEXT NOT NULL,
-                tw_code TEXT NOT NULL,
-                tw_name TEXT NOT NULL,
-                product TEXT NOT NULL,
-                role TEXT NOT NULL,
-                reason TEXT NOT NULL,
-                evidence_url TEXT NOT NULL,
-                evidence_date TEXT NOT NULL,
-                confidence TEXT NOT NULL,
-                evidence_status TEXT NOT NULL DEFAULT 'relationship_unverified',
-                active BOOLEAN NOT NULL DEFAULT TRUE,
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            )
-        ''')
-        cursor.execute('''
-            CREATE INDEX IF NOT EXISTS idx_us_supply_chain_industry
-            ON us_supply_chain_map (us_industry, active, chain)
-        ''')
-        from us_rotation.repository import seed_supply_chain
-        seed_supply_chain(cursor)
         # 背景工作狀態。
         # 原本只存在記憶體，但那有兩個問題：gunicorn 開多個 worker 時，
         # 工作在 A 執行、查詢卻可能連到 B，看到的是空的；服務一重啟也全沒了。
@@ -5181,7 +5097,7 @@ def _is_web_preload():
         return False
     if request.path == "/web/api/workbench/source":
         return request.args.get("source") == "雷達" and set(request.args) <= {"fragment", "t", "source"}
-    return (request.path in WEB_PRELOAD_PATHS or request.path == "/web/api/us-rotation") and set(request.args) <= {"fragment", "t"}
+    return (request.path in WEB_PRELOAD_PATHS) and set(request.args) <= {"fragment", "t"}
 
 
 def web_login_required(view):
@@ -5208,7 +5124,6 @@ def web_login_required(view):
             '/web/chips': 'chips', '/web/active-etf': 'etf',
             '/web/active-etf/shadow-funds.json': 'etf', '/web/active-etf/leader.json': 'etf',
             '/web/watchlist': 'watchlist', '/web/premarket': 'premarket',
-            '/web/us-rotation': 'us_rotation',
         }
         gate_key = feature_gate.get(request.path)
         if request.path == '/web/screener':
@@ -5231,7 +5146,6 @@ def web_login_required(view):
                 "/web/compare": "compare",
                 "/web/more": "more",
                 "/web/settings": "settings",
-                "/web/us-rotation": "us_rotation",
             }.get(path)
             if path == "/web/screener":
                 mode = request.args.get("mode", "blackhorse")
@@ -5255,7 +5169,6 @@ def web_login_required(view):
             "/web/compare": ("個股比較", "compare", ["正在讀取自選清單…", "正在抓報價與估值…", "正在整理對照表…"], False),
             "/web/settings": ("設定", "settings", ["正在讀取設定…", "正在整理你的偏好…"], False),
             "/web/more": ("更多", "more", ["正在讀取功能清單…", "正在整理可用功能…"], False),
-            "/web/us-rotation": ("美股輪動", "more", ["正在讀取產業資料…", "正在整理相對強度…"], False),
             "/web/watchlist": ("自選股", "watchlist", ["正在讀取自選股…", "正在整理行情…", "正在完成自選股頁面…"], False),
             "/web/leaderboard/history": ("排行榜歷史", "leaderboard", ["正在讀取歷史排名…", "正在整理賽季資料…"], False),
             "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股資料…", "正在整理走勢資料…"], False),
@@ -23647,12 +23560,6 @@ def cron_warmup():
         abort(403)
 
     now = taiwan_now()
-    if now.hour == 7 and now.weekday() in range(1, 6):
-        rotation = app.blueprints.get("us_rotation")
-        refresh = getattr(rotation, "us_rotation_morning_daily_close", None)
-        if callable(refresh):
-            run_in_background("美股輪動早晨備援",
-                lambda: _guarded_background_stage("美股輪動早晨備援", refresh, reserve_mb=112))
     if now.weekday() < 5 and now.hour >= 15:
         _refresh_in_thread(_store_foreign_futures)
     _refresh_in_thread(_warm_home_cards)
@@ -24038,23 +23945,6 @@ def _do_warmup():
     except Exception as e:
         print(f"❌ 預熱美股指數失敗: {e}")
         done.append("美股指數 失敗")
-
-    # The usual US daily sync runs externally. The morning cron queues its
-    # separate fallback before warmup; Taiwan-company research runs separately.
-    try:
-        if warmup_started_at.weekday() < 5 and warmup_started_at.hour == 7:
-            done.append("美股輪動 由獨立每日排程更新（06:35／07:05）")
-        elif warmup_started_at.weekday() < 5 and warmup_started_at.hour >= 14:
-            radar_blueprint = app.blueprints.get("us_rotation")
-            research_job = getattr(radar_blueprint, "us_rotation_research_job", None)
-            done.append(_guarded_background_stage("台美台股觀察",
-                lambda: research_job(force=True), reserve_mb=120)
-                if callable(research_job) else "台美台股觀察 尚未註冊")
-        else:
-            done.append("美股輪動 略過（盤中不重建日線研究）")
-    except Exception as e:
-        print(f"❌ 台美台股觀察預熱失敗: {e}")
-        done.append("台美台股觀察 失敗")
 
     return "、".join(done)
 
@@ -30170,12 +30060,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 @media(prefers-reduced-motion:reduce){{#app-page-content.app-page-enter :is(.daily-fast-hero,.daily-hero,.home-portfolio-card,.daily-fast-card,.portfolio-chart-card,.daily-operation-report,.position-card,.position-fast-card,.holding-card,.rank-situation,.rank-spotlight,.rank-card,.wb-row,.wb-row-wrap,.more-group,.trade-row,.watchlist-row),#app-page-content.app-page-enter .market-chart-card,.market-page-enter .market-chart-card,.market-chart-card.is-fullscreen,.app-bottom-nav a.on{{animation:none!important;transition:none!important;transform:none!important}}}}
 </style>
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
-<link rel="stylesheet" href="/static/ui-feedback.css?v=20261224-2">
-<link rel="stylesheet" href="/static/app-shell.css?v=layout-1225">
+<link rel="stylesheet" href="/static/ui-feedback.css?v=20261224-3">
+<link rel="stylesheet" href="/static/app-shell.css?v=layout-1225b">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-17">
 <link rel="stylesheet" href="/static/stock-compare.css?v=8">
 <script defer src="/static/stock-compare.js?v=7"></script>
-<link rel="stylesheet" href="/static/app-experience.css?v=menu-1226">
+<link rel="stylesheet" href="/static/app-experience.css?v=menu-1226b">
 <script defer src="/static/motion-core.js?v=1"></script>
 <script defer src="/static/motion-travel.js?v=1"></script>
 <script defer src="/static/ui-feedback.js?v=20261225-1"></script>
@@ -30201,7 +30091,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/active-etf-dashboard.js?v=15"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-2">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-9">
-<link rel="stylesheet" href="/static/app-polish.css?v=20261224-2">
+<link rel="stylesheet" href="/static/app-polish.css?v=20261224-3">
 <link rel="stylesheet" href="/static/today.css?v=home-1233">
 <script defer src="/static/trade-completion.js?v=20261117-2"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
@@ -30559,13 +30449,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     '/web/portfolio':'portfolio','/web/positions':'positions','/web/workbench':'screener','/web/active-etf':'active_etf',
     '/web/leaderboard':'leaderboard','/web/trades':'trades','/web/compare':'compare',
     '/web/settings':'settings','/web/more':'more','/web/chips':'screener','/web/watchlist':'watchlist',
-    '/web/industry-map':'industry_map','/web/hot-rank':'hot_rank','/web/stocks':'stocks','/web/stock-analysis':'stocks','/web/us-rotation':'more','/web/notifications':'notifications'
+    '/web/industry-map':'industry_map','/web/hot-rank':'hot_rank','/web/stocks':'stocks','/web/stock-analysis':'stocks','/web/notifications':'notifications'
   }};
   var appTitles = {{
     '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股','/web/active-etf':'主動式 ETF',
     '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/compare':'個股比較',
     '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人','/web/watchlist':'名單儀表板',
-    '/web/industry-map':'產業地圖','/web/hot-rank':'熱門排行','/web/stocks':'個股概況','/web/us-rotation':'美股輪動','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
+    '/web/industry-map':'產業地圖','/web/hot-rank':'熱門排行','/web/stocks':'個股概況','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
   }};
   // 賣出後走勢：定義在殼層而不是片段裡。
   // 片段內的腳本標籤在這個環境不會執行（實測過三版都沒用）。
@@ -46028,7 +45918,6 @@ def web_more(uid):
         row("/web/trim-planner", "M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4", "加減碼規劃", "試算減碼、回補後的持股比例", "", "violet"),
         row("/web/watchlist", "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01", "名單儀表板", "自選名單的即時表現", nav, "blue"),
         row("/web/trades", "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", "交易紀錄", "買賣明細與已實現損益", nav, "slate"),
-        row("/web/us-rotation", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z", "美股輪動", "美國產業趨勢與台灣供應鏈", nav, "teal"),
     ])
     help_rows = group("說明", [
         row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"', "slate"),
@@ -61956,87 +61845,6 @@ app.register_blueprint(create_revenue_repair_blueprint(
     _invalidate_revenue_quality_caches, _verify_repaired_revenue))
 
 
-from us_rotation import create_blueprint as create_us_rotation_blueprint
-
-
-def _build_us_rotation_tw_snapshot(codes, benchmark_history=None):
-    """Build dated, completed-close Taiwan research data in background jobs only."""
-    from us_rotation.research import VERSION, aligned_returns, day, numeric
-    requested = sorted({str(c).strip() for c in codes or [] if str(c).strip()})
-    if not requested:
-        return None
-    now = taiwan_now()
-    completed_day = now.date()
-    if now.hour < 14 or not is_twse_trading_day(completed_day):
-        completed_day -= timedelta(days=1)
-        for _ in range(20):
-            if is_twse_trading_day(completed_day):
-                break
-            completed_day -= timedelta(days=1)
-    try:
-        prices = get_realtime_stocks_bulk(requested, workers=4, rng="6mo", skip_mis=True, request_timeout=12) or {}
-    except Exception as exc:
-        print("⚠️ 台美研究台股日線失敗：%s" % type(exc).__name__, flush=True)
-        prices = {}
-    try:
-        revenue_map = fetch_monthly_revenue(homepage=True) or {}
-    except Exception:
-        revenue_map = {}
-    try:
-        institutional_map = fetch_institutional_data(requested) or {}
-    except Exception:
-        institutional_map = {}
-    try:
-        valuation_map = fetch_valuation() or {}
-    except Exception:
-        valuation_map = {}
-    benchmark = [r for r in benchmark_history or [] if day(r.get("trade_date")) and day(r.get("trade_date")) <= completed_day.isoformat()]
-    rows = []
-    for code in requested:
-        stock = prices.get(code) or {}
-        raw = {day(d): numeric(v) for d,v in zip(stock.get("close_dates") or [], stock.get("closes") or [])
-               if day(d) and day(d) <= completed_day.isoformat() and numeric(v) is not None and numeric(v)>0}
-        dates = sorted(raw);closes = [raw[d] for d in dates]
-        adj = {day(d): numeric(v) for d,v in zip(stock.get("close_dates") or [], stock.get("adj_closes") or []) if day(d) and numeric(v) is not None}
-        adjusted = [adj.get(d) or raw[d] for d in dates]
-        revenue = revenue_map.get(code) or {}
-        inst = institutional_map.get(code) or {};valuation = valuation_map.get(code) or {}
-        def mean(n):
-            return round(sum(closes[-n:])/n,4) if len(closes)>=n else None
-        def ret(n):
-            return round((adjusted[-1]/adjusted[-n-1]-1)*100,4) if len(adjusted)>n and adjusted[-n-1]>0 else None
-        price_date = dates[-1] if dates else None
-        rows.append({"research_version": VERSION, "code":code,"name":stock_display_name(code, institutional_map, stock.get("name")),
-            "price_date":price_date,"close":closes[-1] if closes else None,
-            "return_5d_pct":ret(5),"return_20d_pct":ret(20),"return_60d_pct":ret(60),
-            "ma5":mean(5),"ma20":mean(20),"ma60":mean(60),
-            "high_60d":max(closes[-60:]) if closes else None,"low_60d":min(closes[-60:]) if closes else None,
-            "volume_ratio_20d":stock.get("vol_ratio"),
-            "revenue_period":str(_revenue_cache.get("period") or "") or None,
-            "revenue_yoy_pct":revenue.get("yoy_pct"),"revenue_mom_pct":revenue.get("mom_pct"),"revenue_cum_yoy_pct":revenue.get("cum_yoy_pct"),
-            "revenue_source_date":str(_revenue_cache.get("source_date") or "") or None,
-            "foreign_net_lots":inst.get("foreign_net_lots"),"trust_net_lots":inst.get("trust_net_lots"),"dealer_net_lots":inst.get("dealer_net_lots"),"total_net_lots":inst.get("total_net_lots"),
-            "institutional_source_date":day(inst.get("source_date")),
-            "pe":valuation.get("pe"),"pb":valuation.get("pb"),"dividend_yield_pct":valuation.get("yield"),
-            "eps":None,"gross_margin_pct":None,"operating_margin_pct":None,
-            "missing_fields":[label for label,value in [("行情",closes),("月營收",revenue),("法人",inst),("估值",valuation)] if not value]+["季 EPS","毛利率","營業利益率","法人連買日數"],
-            **aligned_returns(dates,closes,benchmark,price_date)})
-    observed = [r["price_date"] for r in rows if r.get("price_date")]
-    return {"as_of_date":max(observed) if observed else completed_day.isoformat(),"rows":rows,
-        "source_meta":{"price":"Yahoo Finance 完成日線；股票與加權指數均採價格報酬、同起訖日期比較", "research_version":VERSION,
-                       "monthly_revenue":str(_revenue_cache.get("source") or "unavailable"),"institutional":str(_t86_cache.get("data_date") or "未提供日期")}}
-
-
-app.register_blueprint(create_us_rotation_blueprint(
-    web_login_required=web_login_required,
-    render_page=respond_page,
-    get_db_connection=get_db_connection,
-    release_db_connection=release_db_connection,
-    run_in_background=run_in_background,
-    fetch_tw_company_snapshot=_build_us_rotation_tw_snapshot,
-    job_connect=_taiex_reduction_connect, job_release=lambda conn: conn.close(),
-    fill_taiex_gaps=lambda pairs: _fill_taiex_gaps(pairs),
-))
 
 
 _FUGLE_MARKET_CLOSE_LOCK = threading.Lock()
@@ -62180,37 +61988,6 @@ app.register_blueprint(create_quote_lab_blueprint(
 ))
 
 
-def _bootstrap_tw_research(attempt=0):
-    job_name = "台美台股研究快照"
-    bp = app.blueprints.get("us_rotation")
-    needs = getattr(bp, "us_rotation_research_needs_refresh", None)
-    job = getattr(bp, "us_rotation_research_job", None)
-    try:
-        if not callable(needs) or not callable(job):
-            return
-        if not needs():
-            print("✅ 台美研究快照已就緒，本次略過補建。", flush=True)
-            return
-        if not _job_mark_start(job_name):
-            print("ℹ️ 台美研究補建已有背景工作執行中。", flush=True)
-            return
-        print("▶ 台美研究開始補建觀察名單。", flush=True)
-        started = time.time()
-        try:
-            result = job()
-            _job_mark_done(job_name, result, time.time()-started)
-            print("✅ 台美研究自動補建完成：%s" % result, flush=True)
-        except Exception as exc:
-            _job_mark_done(job_name, "失敗："+type(exc).__name__, time.time()-started)
-            raise
-    except Exception as exc:
-        print("⚠️ 台美研究補建暫停（第 %s 次）：%s" % (attempt+1,type(exc).__name__), flush=True)
-        if attempt < 2:
-            retry = threading.Timer(30*(attempt+1), lambda: _bootstrap_tw_research(attempt+1))
-            retry.daemon = True
-            retry.start()
-
-
 def _start_boot_background_jobs():
     """開機後的計時工作，跑在服務網頁的程序裡（見 web_process.py）。"""
     global _JOB_BOOT_ID, _JOB_BOOT_AT
@@ -62224,7 +62001,6 @@ def _start_boot_background_jobs():
     enabled = _stockbot_background_jobs_enabled()
     if enabled:
         later(25, _warm_home_cards)
-        later(20, _bootstrap_tw_research)
     else:
         print("⏸️ STOCKBOT_BACKGROUND_JOBS=0：這台伺服器不啟動開機背景排程", flush=True)
     if os.environ.get("DATABASE_URL"):

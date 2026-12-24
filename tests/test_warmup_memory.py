@@ -105,7 +105,7 @@ class WarmupMemoryTests(unittest.TestCase):
                   _revenue_cache={}, _valuation_cache={},
                   _load_etf_product_ranking_snapshot=lambda: ({'old': True}, False, 'old'),
                   _taiwan_post_close=lambda: True,
-                  app=Mock(blueprints={'us_rotation': Mock(us_rotation_research_job=research)}))
+                  app=Mock(blueprints={}))
         exec(self.code['_guarded_background_stage'], ns)
         exec(self.code['_do_warmup'], ns)
         result = ns['_do_warmup']()

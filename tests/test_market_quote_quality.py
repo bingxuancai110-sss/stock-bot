@@ -1,8 +1,6 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from market_quotes import prefer_quote, quote_freshness
-from us_rotation.industry_guides import public_industry_guides
-from us_rotation.config import INDUSTRIES
 
 NOW = datetime(2026, 11, 2, 10, 45, tzinfo=ZoneInfo('Asia/Taipei'))
 
@@ -53,20 +51,3 @@ def test_no_quote_does_not_invent_a_freshness_time():
     assert quality['official_count']==quality['backup_count']==0
     assert quality['oldest_backup_at'] is None
     assert '尚待確認' in quality['text']
-
-
-def test_all_sector_guides_explain_scope_and_mismatches():
-    guides=public_industry_guides()
-    assert set(guides)=={x['id'] for x in INDUSTRIES}
-    assert all(all(g[k] for k in ['us','tw','limit','relation']) for g in guides.values())
-    assert '網通硬體' in guides['communication_services']['limit']
-    assert '不是綠能' in guides['energy']['limit']
-    assert '電力公司不是台灣重電' in guides['utilities']['limit']
-
-
-def test_materials_example_is_a_steel_comparison_not_a_customer_claim():
-    from us_rotation.config import SEED_SUPPLY_CHAIN
-    steel=next(x for x in SEED_SUPPLY_CHAIN if x['code']=='2002')
-    assert steel['us_industry']=='materials'
-    assert steel['evidence_url']=='https://www.csc.com.tw/index.html'
-    assert '未確認' in steel['confidence']

@@ -2,7 +2,6 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import json,sys,time,os
-from us_rotation_payload import populated_payload
 REPO=Path(__file__).resolve().parents[2];ROOT=Path(os.environ.get('STOCKBOT_UI_ARTIFACTS','/tmp/stockbot-ui-validation'))
 engine=sys.argv[1] if len(sys.argv)>1 else 'chromium';results=[];errors=[];requests=[]
 state=dict(fail_nav=False,delay_nav=False,post='success',post_count=0,us_populated=False,us_failures=0)
@@ -23,10 +22,6 @@ with sync_playwright() as p:
   # contract instead of HTML, which otherwise causes retries during navigation.
   if u.path=='/web/quote-lab/app-config':r.fulfill(status=403,json=dict(ok=False));return
   if '/api/workbench/strategy-lab' in u.path:r.fulfill(json=dict(ok=True,active_strategy='四因子複合',strategy_library=[dict(key=k,available=True,status_label='可運作') for k in ['四因子複合','營收動能','價格動能']],strategy_data={},factors=[],reference={}));return
-  if u.path=='/web/api/us-rotation':
-   if state['us_failures']:
-    state['us_failures']-=1;r.fulfill(status=503,json=dict(ok=False,error='資料暫時無法讀取'));return
-   r.fulfill(json=populated_payload(REPO) if state['us_populated'] else dict(snapshot=None,tw_research={},history=[],supply_chain=[],industry_guides={},tw_companies=[],risk_profiles=[],stop_profiles=[],signal_explanations={},signal_trends={}));return
   if u.path=='/web/api/positions/history':r.fulfill(json=dict(ok=True,events=[dict(date='2026-10-30',code='2330',name='台積電',type='sell',label='賣出',shares=10,price=1500,amount=15000,realized_pl=1200)]));return
   if u.path=='/web/api/pick-factors':
    if state.get('factor_hold'):state['held_factor']=r;return
@@ -50,7 +45,7 @@ with sync_playwright() as p:
    msg='請填入正確的代號、股數與成本價。' if state['post']=='invalid' else '已新增測試持股。'
    html=html.replace('<article class="position-card"','<div class="msg">'+msg+'</div><article class="position-card"',1)
    r.fulfill(body=html,content_type='text/html');return
-  mapping={'/web/positions':'positions','/web/leaderboard':'rank','/web/settings':'settings','/web/more':'more','/shell':'loading','/web/portfolio':'home','/web/workbench':'workbench','/web/us-rotation':'us_rotation'}
+  mapping={'/web/positions':'positions','/web/leaderboard':'rank','/web/settings':'settings','/web/more':'more','/shell':'loading','/web/portfolio':'home','/web/workbench':'workbench'}
   name=mapping.get(u.path,'settings');name='positions' if u.path=='/shell' and query.get('fragment') else name;suffix='-fragment' if query.get('fragment') else ''
   if query.get('fragment') and state['delay_nav']:state['held']=r;return
   if query.get('fragment') and state['fail_nav']:r.fulfill(status=503,body='測試失敗');return
@@ -340,48 +335,6 @@ with sync_playwright() as p:
  check('more preserves trading, comparison, appearance and install entries',all(page.locator('.more-item[href="'+path+'"]').count()==1 for path in ['/web/trades','/web/compare','/web/settings#appearance','/web/install']))
  for width in [360,390,430]:
   page.set_viewport_size({'width':width,'height':900});check('more tools stay within phone viewport '+str(width),page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
- state['us_populated']=True;state['us_failures']=2;before=sum(path=='/web/api/us-rotation' for method,path,q in requests)
- ready('/web/us-rotation');page.wait_for_selector('#us-heat [data-industry]')
- check('rotation transient 503 recovers within three reads',sum(path=='/web/api/us-rotation' for method,path,q in requests)-before==3)
- state['us_failures']=10;before=sum(path=='/web/api/us-rotation' for method,path,q in requests)
- ready('/web/us-rotation');page.wait_for_selector('[data-us-retry]')
- check('rotation unavailable data is never presented as an empty snapshot','不代表沒有資料' in page.locator('#us-status').inner_text() and '等待第一筆可信資料' not in page.locator('#us-summary').inner_text())
- page.wait_for_timeout(1300)
- check('rotation stops automatically after three failed reads',sum(path=='/web/api/us-rotation' for method,path,q in requests)-before==3)
- state['us_failures']=0;page.locator('[data-us-retry]').click();page.wait_for_selector('#us-heat [data-industry]')
- check('rotation manual retry restores data and removes failure state',page.locator('[data-us-retry]').count()==0 and page.locator('#us-radar').get_attribute('aria-busy') is None)
- state['us_failures']=3;page.locator('[data-reload-research]').click();page.wait_for_selector('[data-us-retry]')
- check('rotation failed refresh preserves previously loaded prices',page.locator('#us-heat [data-industry]').count()>0 and '2026-11-04' in page.locator('#us-asof').inner_text() and '保留上次' in page.locator('#us-status').inner_text())
- state['us_failures']=0;state['us_populated']=False
- ready('/web/us-rotation');page.wait_for_function('document.querySelector("#us-status")?.textContent==="尚未有完成快照"')
- check('US rotation empty-data state stays explicit','等待第一筆可信資料' in page.locator('#us-summary').inner_text() and '尚無美股產業快照' in page.locator('#us-heat').inner_text())
- check('US rotation surfaces stay contained without heavy shadows',page.locator('#us-radar .us-section').first.evaluate('(e)=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&getComputedStyle(e).boxShadow==="none"}'))
- page.locator('[data-period="5"]').click();check('US rotation period control updates locally',page.locator('[data-period="5"]').get_attribute('aria-pressed')=='true' and page.locator('[data-period="20"]').get_attribute('aria-pressed')=='false')
- advanced=page.locator('#us-radar .us-advanced').first;advanced.locator('summary').click();check('US rotation advanced analysis opens in place',advanced.evaluate('(e)=>e.open'))
- for width in [360,390,430]:
-  page.set_viewport_size({'width':width,'height':900});check('US rotation no overflow '+str(width),page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
- state['us_populated']=True;page.set_viewport_size({'width':390,'height':844});ready('/web/us-rotation');page.wait_for_selector('#us-heat [data-industry]')
- check('rotation date and data source stay visible','2026-11-04' in page.locator('#us-asof').inner_text() and '隔離測試日線' in page.locator('#us-status').inner_text())
- check('risk observation precedes the industry overview',page.evaluate('!!(document.querySelector("#us-risk-section").compareDocumentPosition(document.querySelector("#us-summary"))&Node.DOCUMENT_POSITION_FOLLOWING)'))
- check('phone industry heat uses compact continuous rows',page.locator('#us-heat').evaluate('(e)=>getComputedStyle(e).display==="block"') and page.locator('#us-heat .us-heat-card').first.evaluate('(e)=>getComputedStyle(e).display==="grid"&&getComputedStyle(e).borderRadius==="0px"'))
- check('risk and stop signals are clearly labeled',page.locator('[data-signal="us"] .us-alert-badge').inner_text()=='已達警戒' and page.locator('[data-signal="us_stop"] .us-alert-badge').inner_text()=='已突破')
- check('unopened risk charts do not render SVGs',page.locator('.us-signal-svg').count()==0)
- page.screenshot(path=str(ROOT/(engine+'-us-rotation-populated-390.png')))
- signal=page.locator('[data-signal="us"]');signal.locator('.us-signal-trend-panel>summary').click();signal.locator('.us-signal-svg').wait_for(state='visible')
- check('risk chart renders only after its disclosure opens',signal.locator('.us-signal-svg').count()==1 and page.locator('[data-signal="us_stop"] .us-signal-svg').count()==0)
- readout=signal.locator('.us-trend-readout');latest=readout.inner_text();signal.locator('.us-signal-svg').focus();page.keyboard.press('ArrowLeft');check('risk chart keyboard tracking changes the inspected date',readout.inner_text()!=latest)
- signal.locator('[data-trend-period="30"]').click();check('risk chart period selection stays local',signal.locator('[data-trend-period="30"]').get_attribute('aria-pressed')=='true' and '30 個交易日' in signal.locator('.us-trend-caption').inner_text())
- signal.locator(':scope>details.us-research:not(.us-signal-trend-panel)>summary').click();signal.locator('.us-stat-limit-copy>summary').click();page.wait_for_function('()=>{const e=document.querySelector("[data-signal=us]");return e.innerText.includes("歷史研究數據待核驗")&&e.innerText.includes("原始研究來源")}');check('historical statistics preserve their verification warning','歷史研究數據待核驗' in signal.inner_text() and '原始研究來源' in signal.inner_text())
- page.locator('[data-signal-market-select="taiwan"]').click();check('market switch hides US signals and shows Taiwan signals',signal.is_hidden() and page.locator('[data-signal="taiwan"]').is_visible() and page.locator('[data-signal="taiwan_stop"]').is_visible())
- check('Taiwan risk and unconfirmed breakout remain distinct',page.locator('[data-signal="taiwan"] .us-alert-badge').inner_text()=='已達警戒' and page.locator('[data-signal="taiwan_stop"] .us-alert-badge').inner_text()=='尚未突破')
- api_count=sum(path=='/web/api/us-rotation' for method,path,q in requests)
- page.locator('[data-period="5"]').click();check('industry period displays the selected cached return',page.locator('[data-industry="technology"] .us-heat-value').inner_text()=='+2.00%')
- page.locator('[data-industry="industrials"]').click();check('industry row selection synchronizes the Taiwan sector picker',page.locator('#us-tw-sector').input_value()=='industrials' and page.locator('[data-industry="industrials"]').get_attribute('aria-pressed')=='true')
- page.locator('#us-tw-sector').select_option('technology');page.wait_for_function('document.activeElement?.id==="us-tw-companies-heading"');check('Taiwan sector navigation focuses the actual company section',page.locator('[data-research-code="2330"]').is_visible())
- company=page.locator('[data-research-code="2330"]');company.locator('details>summary').click();check('company research retains dates, evidence and existing market link','2026-10-07' in company.inner_text() and company.locator('a[href*="stock-analysis?code=2330"]').count()==1)
- check('rotation selection and chart inspection never refetch the snapshot',sum(path=='/web/api/us-rotation' for method,path,q in requests)==api_count)
- for width in [360,390,430]:
-  page.set_viewport_size({'width':width,'height':900});check('populated rotation stays within phone viewport '+str(width),page.evaluate('document.documentElement.scrollWidth<=innerWidth+1&&innerWidth<=visualViewport.width+1'))
  ready('/web/workbench')
  check('closed screener drawer does not expand the phone layout viewport',page.evaluate('({width})=>innerWidth<=width+1&&document.documentElement.scrollWidth<=width+1',dict(width=page.viewport_size['width'])))
  check('screener bottom navigation stays in the visible phone viewport',page.locator('.app-bottom-nav').evaluate('(e)=>{const r=e.getBoundingClientRect();return r.right<=document.documentElement.clientWidth+1&&r.bottom<=visualViewport.height+1}'))

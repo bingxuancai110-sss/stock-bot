@@ -102,16 +102,6 @@ ns['respond_page'] = lambda title, body, nav_active=None: body
 root.joinpath('more-fragment.html').write_text(ns['web_more']('fixture-user'), encoding='utf-8')
 ns['respond_page'] = original_respond
 
-# US rotation uses its actual static page renderer from the feature blueprint;
-# the API response remains intercepted by the browser harness.
-us_routes=ast.parse(repo.joinpath('us_rotation','routes.py').read_text(encoding='utf-8'))
-us_blueprint=next(n for n in us_routes.body if isinstance(n,ast.FunctionDef) and n.name=='create_blueprint')
-us_page_fn=next(n for n in us_blueprint.body if isinstance(n,ast.FunctionDef) and n.name=='_page_html')
-compile_node(us_page_fn)
-us_rotation=ns['render_page']('美股輪動',ns['_page_html'](),'us_rotation')
-root.joinpath('us_rotation.html').write_text(us_rotation,encoding='utf-8')
-root.joinpath('us_rotation-fragment.html').write_text(ns['_page_html'](), encoding='utf-8')
-
 import sys
 sys.path.insert(0, str(repo))
 from stock_compare import controls
@@ -125,7 +115,7 @@ preview_ns = dict(ns, get_positions=lambda _: positions,
 preview_fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'render_positions_fast_summary')
 compile_node(preview_fn, preview_ns)
 root.joinpath('positions-preview.html').write_text(preview_ns['render_positions_fast_summary']('fixture-user', preview=True), encoding='utf-8')
-for name in ['positions','rank','settings','loading','home','workbench','more','us_rotation']:
+for name in ['positions','rank','settings','loading','home','workbench','more']:
  scripts=re.findall(r'<script(?![^>]*src=)[^>]*>(.*?)</script>',root.joinpath(name+'.html').read_text(encoding='utf-8'),re.S)
  root.joinpath(name+'.js').write_text('\n'.join(scripts),encoding='utf-8')
-print('Actual shell, holdings, leaderboard, and US rotation renderers; external data and writes are fixture-only.')
+print('Actual shell, holdings, and leaderboard renderers; external data and writes are fixture-only.')

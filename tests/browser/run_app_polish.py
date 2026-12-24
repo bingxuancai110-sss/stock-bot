@@ -3,7 +3,6 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,sys,json
 from playwright.sync_api import sync_playwright
-from us_rotation_payload import populated_payload
 ROOT=Path(os.environ['STOCKBOT_UI_ARTIFACTS']);REPO=Path(__file__).resolve().parents[2]
 engine=sys.argv[1] if len(sys.argv)>1 else 'chromium';checks=[];errors=[];posts=[]
 with sync_playwright() as p:
@@ -15,17 +14,16 @@ with sync_playwright() as p:
         if r.request.method=='POST':posts.append(u.path);r.fulfill(status=403);return
         if u.path.startswith('/static/'):
             f=REPO/u.path.lstrip('/');r.fulfill(body=f.read_text(encoding='utf-8'),content_type='text/css' if f.suffix=='.css' else 'application/javascript');return
-        if u.path=='/web/api/us-rotation':r.fulfill(json=populated_payload(REPO));return
         if '/api/workbench/' in u.path:r.fulfill(json={'ok':True,'rows':[{'code':'2330','name':'隔離測試公司','price':100,'change_pct':1.2,'score':80,'source':'黑馬','detail':{}}],'sources':{'黑馬':{'available':True,'date':'2026-11-04'}},'meta':{'available':True,'market_open':False},'personal':{}});return
         if '/api/' in u.path or u.path=='/web/quote-lab/app-config':r.fulfill(json={'ok':True,'market_open':False,'updates':[],'events':[]});return
-        name={'/web/portfolio':'home','/web/positions':'positions','/web/workbench':'workbench','/web/leaderboard':'rank','/web/us-rotation':'us_rotation','/web/more':'more','/web/settings':'settings'}.get(u.path,'home')
+        name={'/web/portfolio':'home','/web/positions':'positions','/web/workbench':'workbench','/web/leaderboard':'rank','/web/more':'more','/web/settings':'settings'}.get(u.path,'home')
         r.fulfill(body=(ROOT/(name+'.html')).read_text(encoding='utf-8'),content_type='text/html')
     page.route('https://fixture.test/**',route)
     def check(name,ok):
         checks.append({'check':name,'passed':bool(ok)})
         if not ok:page.screenshot(path=str(ROOT/(engine+'-app-polish-failure.png')))
         assert ok,name
-    cases=[('home','/web/portfolio','#hv2'),('positions','/web/positions','.p2-holdings'),('workbench','/web/workbench','#wb-tabs button'),('rank','/web/leaderboard','#rankTabs'),('us','/web/us-rotation','.us-market-switch'),('more','/web/more','.more-item'),('settings','/web/settings','form')]
+    cases=[('home','/web/portfolio','#hv2'),('positions','/web/positions','.p2-holdings'),('workbench','/web/workbench','#wb-tabs button'),('rank','/web/leaderboard','#rankTabs'),('more','/web/more','.more-item'),('settings','/web/settings','form')]
     for name,path,selector in cases:
         page.goto('https://fixture.test'+path);page.wait_for_selector(selector);page.wait_for_timeout(220)
         for width in (320,390,1280):

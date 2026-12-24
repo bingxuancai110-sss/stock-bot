@@ -31,7 +31,7 @@ async function run() {
         return fs.existsSync(asset) ? route.fulfill({ path: asset }) : route.fulfill({ status: 404 });
       }
       const defaultSource = url.pathname === '/web/api/workbench/source' && url.searchParams.get('source') === '黑馬';
-      if (defaultSource || url.pathname === '/web/api/us-rotation') {
+      if (defaultSource) {
         const prefetch = route.request().headers()['x-stockbot-preload'] === '1';
         (prefetch ? backgroundData : foregroundData).push(url.pathname);
         return route.fulfill({ json: defaultSource ? { ok:true, rows:[], meta:{market_open:false} } :
@@ -161,7 +161,7 @@ async function run() {
     await homeDetail.fulfill({ path: path.join(fixtures, 'home-fragment.html') });
     await page.locator('#hv2').waitFor();
 
-    for (const destination of ['/web/positions', '/web/compare', '/web/leaderboard', '/web/us-rotation', '/web/more', '/web/workbench']) {
+    for (const destination of ['/web/positions', '/web/compare', '/web/leaderboard', '/web/more', '/web/workbench']) {
       if (!background.includes(destination)) {
         const ready = page.waitForEvent('requestfinished', request =>
           request.headers()['x-stockbot-preload'] === '1' && new URL(request.url()).pathname === destination);
@@ -169,18 +169,17 @@ async function run() {
         await ready;
       }
     }
-    assert.deepEqual(background, ['/web/positions', '/web/compare', '/web/leaderboard', '/web/us-rotation', '/web/more', '/web/workbench']);
+    assert.deepEqual(background, ['/web/positions', '/web/compare', '/web/leaderboard', '/web/more', '/web/workbench']);
     if (!backgroundData.includes('/web/api/workbench/source')) {
       await page.waitForEvent('requestfinished', request => new URL(request.url()).pathname === '/web/api/workbench/source');
     }
-    assert.deepEqual(backgroundData, ['/web/api/us-rotation', '/web/api/workbench/source']);
+    assert.deepEqual(backgroundData, ['/web/api/workbench/source']);
     await page.clock.runFor(200);
     const priorFragments = fragments.length;
     const warmRoutes = [
       ['/web/positions', '.position-card'],
       ['/web/compare', '#stock-compare'],
       ['/web/leaderboard', '.rank-return'],
-      ['/web/us-rotation', '#us-radar'],
       ['/web/more', '.more-group'],
       ['/web/workbench', '#stockbot-workbench']
     ];
@@ -189,7 +188,6 @@ async function run() {
       await content.locator(selector).first().waitFor({ timeout:3000 });
       assert.equal(fragments.length, priorFragments);
       assert.equal(await content.locator('[data-app-preview]').count(), 0);
-      if (destination === '/web/us-rotation') await page.getByText('美股交易日 2026-11-25', { exact:true }).waitFor();
     }
     assert.deepEqual(foregroundData, []);
     await page.clock.runFor(31000);
