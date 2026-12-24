@@ -93,6 +93,8 @@ _HOMEPAGE_QUOTE_CACHE_SAVING = set()
 _HOMEPAGE_QUOTE_MAP_MEMORY_TTL = max(3600.0, float(os.environ.get("HOMEPAGE_QUOTE_MAP_MEMORY_TTL_SECONDS", "21600")))
 _HOMEPAGE_QUOTE_MAP_REFRESH_AFTER = max(900.0, float(os.environ.get("HOMEPAGE_QUOTE_MAP_REFRESH_AFTER_SECONDS", "1800")))
 _HOMEPAGE_QUOTE_MAP_MAX_STALE = max(86400.0, float(os.environ.get("HOMEPAGE_QUOTE_MAP_MAX_STALE_SECONDS", "604800")))
+_HOMEPAGE_QUOTE_SETTLED = (18, 0)  # 這時收盤日線已定案，之後到開盤前不用重抓
+_HOMEPAGE_QUOTE_REFRESH_DELAY = 6.0  # 主機只有 0.15 顆 CPU：先讓畫面出來，再重抓日線
 _HOMEPAGE_QUOTE_REFRESH_LOCK = threading.Lock()
 _HOMEPAGE_QUOTE_REFRESHING = set()
 _HOMEPAGE_QUOTE_REFRESH_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="quote-history-refresh")
@@ -429,6 +431,26 @@ def trading_days_since(start, end=None):
         if open_day:
             count += 1
     return count
+
+
+def saved_after_last_close(saved_at, ready=(13, 45), now=None):
+    """saved_at（秒）存的內容，是不是上一個交易日 ready 之後才算的，而且到現在還沒再開盤。
+
+    晚上存好的收盤內容，到隔天 09:00 開盤前（或整個連假）都不會變，不必重算。
+    """
+    now = now or taiwan_now()
+    day, clock = now.date(), (now.hour, now.minute)
+    if is_twse_trading_day(day):
+        if (9, 0) <= clock < ready:
+            return False
+        if clock < ready:
+            day -= timedelta(days=1)
+    for _ in range(30):
+        if is_twse_trading_day(day):
+            break
+        day -= timedelta(days=1)
+    boundary = datetime(day.year, day.month, day.day, *ready, tzinfo=TW_TZ)
+    return float(saved_at or 0) >= boundary.timestamp()
 
 
 def next_taiwan_trading_day(source_date):
@@ -30337,7 +30359,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   var noticePreload = null, noticeFetchedAt = -Infinity;
   function preloadNotifications() {{
     var bell = document.querySelector('.app-notice-link[data-notice-scope]');
-    if (!bell || document.hidden || location.pathname !== '/web/portfolio' ||
+    // 今日頁內容還沒進來就先不抓，免得和它搶伺服器；內容一到會再觸發一次。
+    if (!bell || document.hidden || location.pathname !== '/web/portfolio' || !document.getElementById('hv2') ||
         noticePreload || performance.now() - noticeFetchedAt < 55000) return;
     var href = new URL(bell.href);
     var key = appViewKey(href.href);
@@ -36499,7 +36522,8 @@ _HOME_WATCH_CACHE = {}
 _HOME_WATCH_RUNNING = set()
 _HOME_WATCH_LOCK = threading.Lock()
 _HOME_WATCH_FRESH_SECONDS = 300
-_HOME_WATCH_STALE_SECONDS = 1800  # 超過半小時就不拿舊的頂，等重算
+_HOME_WATCH_STALE_SECONDS = 1800  # 盤中超過半小時就不拿舊的頂，等重算；收盤後算的可以用到下次開盤
+_HOME_WATCH_SETTLED = (20, 0)  # 這時日線和法人都到齊了，之後到開盤前不用再算
 
 
 def _build_home_watch(uid, positions, codes, key):
@@ -36568,9 +36592,12 @@ def _refresh_home_watch(uid, positions, codes, key):
 
 def _saved_home_watch(uid, key):
     try:
-        saved = (_load_shared_data_snapshot(f"home_watch:{uid}", _HOME_WATCH_STALE_SECONDS) or {}).get("payload") or {}
-        if saved.get("codes") == list(key[0]) and saved.get("day") == key[1].isoformat():
-            return float(saved["at"]), saved["result"]
+        saved = (_load_shared_data_snapshot(f"home_watch:{uid}", 14 * 86400) or {}).get("payload") or {}
+        if saved.get("codes") == list(key[0]):
+            at = float(saved["at"])
+            if saved_after_last_close(at) or (
+                    saved.get("day") == key[1].isoformat() and time.time() - at < _HOME_WATCH_STALE_SECONDS):
+                return at, saved["result"]
     except Exception as exc:
         print(f"⚠️ 今日頁支撐壓力讀取上次內容失敗: {type(exc).__name__}", flush=True)
     return None
@@ -36583,11 +36610,15 @@ def web_home_watch(uid):
     positions = merge_positions(get_positions(uid))
     codes = [str(p.get("code") or "").strip() for p in positions if p.get("code")][:40]
     key = (tuple(sorted(codes)), taiwan_today())
-    hit = _HOME_WATCH_CACHE.get(key) or (_saved_home_watch(uid, key) if codes else None)
+    hit = _HOME_WATCH_CACHE.get(key)
+    if not hit and codes:
+        hit = _saved_home_watch(uid, key)
+        if hit:
+            _HOME_WATCH_CACHE[key] = hit
     age = time.time() - hit[0] if hit else None
-    if hit and age < _HOME_WATCH_FRESH_SECONDS:
+    if hit and (age < _HOME_WATCH_FRESH_SECONDS or saved_after_last_close(hit[0], _HOME_WATCH_SETTLED)):
         return jsonify(hit[1]), 200, {"Cache-Control": "private, max-age=60"}
-    if hit and age < _HOME_WATCH_STALE_SECONDS:
+    if hit and (age < _HOME_WATCH_STALE_SECONDS or saved_after_last_close(hit[0])):
         _refresh_home_watch(uid, positions, codes, key)
         return jsonify(hit[1]), 200, {"Cache-Control": "private, max-age=60"}
     return jsonify(_build_home_watch(uid, positions, codes, key)), 200, {"Cache-Control": "private, max-age=60"}
@@ -49233,6 +49264,16 @@ def _homepage_quote_period_token():
     return f"{day}:{session}"
 
 
+def _homepage_history_stale(fetched_at, series_period, period, period_matches=True, now=None):
+    """歷史日線要不要在背景重抓；晚上抓好的到隔天開盤前都一樣，不算舊。"""
+    if not fetched_at or not series_period:
+        return True
+    if saved_after_last_close(fetched_at, _HOMEPAGE_QUOTE_SETTLED):
+        return False
+    return ((time.time() if now is None else now) - fetched_at >= _HOMEPAGE_QUOTE_MAP_REFRESH_AFTER
+            or not period_matches or series_period != period)
+
+
 def _homepage_quote_has_history(item):
     if not isinstance(item, dict):
         return False
@@ -49261,8 +49302,7 @@ def _homepage_quote_attach_freshness(prices, now=None, default_fetched_at=None,
             fetched_at = 0
         age = max(0.0, now - fetched_at) if fetched_at > 0 else _HOMEPAGE_QUOTE_MAP_MAX_STALE + 1
         series_period = item.get("_history_period")
-        stale = (age >= _HOMEPAGE_QUOTE_MAP_REFRESH_AFTER or not period_matches
-                 or not series_period or (current_period and series_period != current_period))
+        stale = _homepage_history_stale(fetched_at, series_period, current_period or series_period, period_matches, now)
         item["_history_fetched_at"] = fetched_at or None
         item["_history_period"] = series_period
         item["_history_cache_age_seconds"] = int(age) if fetched_at else None
@@ -49330,9 +49370,10 @@ def _schedule_homepage_quote_history_refresh(uid, codes, existing_prices=None,
 
     def worker():
         try:
+            time.sleep(_HOMEPAGE_QUOTE_REFRESH_DELAY)
             t0 = time.monotonic()
             fresh = get_realtime_stocks_bulk(
-                target, workers=min(6, max(1, len(target))), rng="3mo",
+                target, workers=min(2, max(1, len(target))), rng="3mo",
                 force_refresh=True, mis_force=False, skip_mis=True, request_timeout=5)
             updated = {}
             for code, item in (fresh or {}).items():
@@ -49435,8 +49476,7 @@ def _get_homepage_prices_cached(uid, codes, refresh_official=True):
             except (TypeError, ValueError):
                 fetched_at = 0
             series_period = (combined.get(code) or {}).get("_history_period")
-            if (not fetched_at or now_wall - fetched_at >= _HOMEPAGE_QUOTE_MAP_REFRESH_AFTER
-                    or not memory_period_matches or not series_period or series_period != period):
+            if _homepage_history_stale(fetched_at, series_period, period, memory_period_matches, now_wall):
                 stale_codes.append(code)
         tagged = _homepage_quote_attach_freshness(
             {code: combined[code] for code in codes}, now=now_wall,
@@ -49501,8 +49541,7 @@ def _get_homepage_prices_cached(uid, codes, refresh_official=True):
                 except (TypeError, ValueError):
                     fetched_at = 0
                 series_period = (combined.get(code) or {}).get("_history_period")
-                if (not fetched_at or now_wall - fetched_at >= _HOMEPAGE_QUOTE_MAP_REFRESH_AFTER
-                        or not snapshot_period_matches or not series_period or series_period != period):
+                if _homepage_history_stale(fetched_at, series_period, period, snapshot_period_matches, now_wall):
                     stale_codes.append(code)
             if stale_codes:
                 _schedule_homepage_quote_history_refresh(
@@ -49559,9 +49598,8 @@ def _get_homepage_prices_cached(uid, codes, refresh_official=True):
             usable[code].setdefault("_history_fetched_at", now_wall)
             usable[code].setdefault("_history_period", period)
             series_period = usable[code].get("_history_period")
-            usable[code]["_history_cache_stale"] = (
-                now_wall - float(usable[code].get("_history_fetched_at") or now_wall)
-                >= _HOMEPAGE_QUOTE_MAP_REFRESH_AFTER or not series_period or series_period != period)
+            usable[code]["_history_cache_stale"] = _homepage_history_stale(
+                float(usable[code].get("_history_fetched_at") or now_wall), series_period, period, now=now_wall)
         with _HOMEPAGE_QUOTE_MAP_LOCK:
             previous = _HOMEPAGE_QUOTE_MAP_CACHE.get(uid_key) or {}
             merged = dict(previous.get("prices") or {})
@@ -60047,6 +60085,32 @@ def _market_pulse_ttl():
     return 60 if now.weekday() < 5 and 9 <= now.hour < 14 else 600
 
 
+def _market_pulse_saved_key():
+    """版面程式改過就換一把鑰匙，不會把舊版面的 HTML 拿出來用。"""
+    import market_pulse
+    with open(market_pulse.__file__, "rb") as source:
+        version = hashlib.sha256(source.read()).hexdigest()[:8]
+    return f"home_card:pulse:{version}"
+
+
+def _restore_market_pulse():
+    """剛重啟記憶體是空的：上次存的那份如果是最近一次收盤後做的，就先拿來用。"""
+    with _MARKET_PULSE_LOCK:
+        if _MARKET_PULSE_CACHE["html"] is not None:
+            return
+    try:
+        saved = (_load_shared_data_snapshot(_market_pulse_saved_key(), 14 * 86400) or {}).get("payload") or {}
+        html_, at = saved.get("html"), float(saved.get("at") or 0)
+        if not html_ or not saved_after_last_close(at):
+            return
+    except Exception as exc:
+        print("⚠️ 大盤多空讀取上次內容失敗：%s" % type(exc).__name__, flush=True)
+        return
+    with _MARKET_PULSE_LOCK:
+        if _MARKET_PULSE_CACHE["html"] is None:
+            _MARKET_PULSE_CACHE.update(at=at, html=html_)
+
+
 def _refresh_market_pulse(wait=False):
     """重新整理大盤多空卡（同時只跑一份）；失敗時保留舊內容。回傳是否成功。
 
@@ -60064,6 +60128,12 @@ def _refresh_market_pulse(wait=False):
             return False
         with _MARKET_PULSE_LOCK:
             _MARKET_PULSE_CACHE.update(at=time.time(), html=html_)
+        if html_:
+            try:
+                _save_shared_data_snapshot(_market_pulse_saved_key(), {"html": html_, "at": time.time()},
+                                           data_date=taiwan_today())
+            except Exception as exc:
+                print("⚠️ 大盤多空存檔失敗：%s" % type(exc).__name__, flush=True)
         return True
     except Exception as exc:
         print("⚠️ 大盤多空整理失敗：%s" % type(exc).__name__, flush=True)
@@ -60072,21 +60142,34 @@ def _refresh_market_pulse(wait=False):
         _MARKET_PULSE_REFRESH_LOCK.release()
 
 
-def _refresh_in_thread(fn):
-    t = threading.Thread(target=fn, daemon=True)
+def _refresh_market_pulse_if_stale():
+    """延後執行的更新：等的這段時間裡別人已經更新過就不重做。"""
+    with _MARKET_PULSE_LOCK:
+        at = _MARKET_PULSE_CACHE["at"]
+    return time.time() - at > _market_pulse_ttl() and _refresh_market_pulse()
+
+
+def _refresh_in_thread(fn, delay=0):
+    """delay 秒後在背景跑；畫面已經有內容可看時，等使用者的請求先跑完。"""
+    t = threading.Timer(delay, fn) if delay else threading.Thread(target=fn)
+    t.daemon = True
     t.start()
 
 
 def _market_pulse_placeholder():
     """首頁大盤多空：伺服器有現成快取就直接嵌進頁面（進來就是好的），過期則背景更新。"""
     import market_pulse
+    _restore_market_pulse()
     with _MARKET_PULSE_LOCK:
         html_, at = _MARKET_PULSE_CACHE["html"], _MARKET_PULSE_CACHE["at"]
     if html_ is None:
         _refresh_in_thread(_refresh_market_pulse)
         return market_pulse.placeholder_html()
     if time.time() - at > _market_pulse_ttl():
-        _refresh_in_thread(_refresh_market_pulse)
+        if saved_after_last_close(at):
+            _refresh_in_thread(_refresh_market_pulse_if_stale, delay=15)
+        else:
+            _refresh_in_thread(_refresh_market_pulse)
     if html_ == "":
         return ""
     return market_pulse.placeholder_html(html_, built_at=at)
@@ -60131,12 +60214,13 @@ def _build_market_pulse_html():
     import business_cycle
     cycle = market_pulse._cached("cycle", 43200, lambda: business_cycle.fetch_cycle(requests))
     return market_pulse.render(market_pulse.build_pulse(
-        board, futures, fx, contributions, label, asof=now.strftime("%H:%M:%S"), taiex=taiex, cycle=cycle))
+        board, futures, fx, contributions, label, asof=now.strftime("%m/%d %H:%M:%S"), taiex=taiex, cycle=cycle))
 
 
 @app.get("/web/api/market-pulse")
 @web_login_required
 def web_market_pulse(uid):
+    _restore_market_pulse()
     with _MARKET_PULSE_LOCK:
         body, at = _MARKET_PULSE_CACHE["html"], _MARKET_PULSE_CACHE["at"]
     if body is None:
@@ -60145,6 +60229,9 @@ def web_market_pulse(uid):
             body = _MARKET_PULSE_CACHE["html"]
         if body is None:
             return make_response('<p class="mp2-empty">公開資料暫時讀不到，稍後再試。</p>', 200)
+    elif time.time() - at > _market_pulse_ttl() and saved_after_last_close(at, (15, 30)):
+        # 收盤資料已到齊，到開盤前只剩匯率會動：先給現成的，晚點在背景更新。
+        _refresh_in_thread(_refresh_market_pulse_if_stale, delay=15)
     elif time.time() - at > _market_pulse_ttl():
         # 瀏覽器自己來要新的：等建完再回（約幾秒），不要回一份舊的又讓它多等一分鐘。
         _refresh_market_pulse(wait=True)
@@ -60869,8 +60956,10 @@ def _home_chips_placeholder(position):
     _restore_home_chips()
     with _HOME_CHIPS_LOCK:
         html_, at = _HOME_CHIPS_CACHE["html"], _HOME_CHIPS_CACHE["at"]
-    if html_ is None or time.time() - at > 600:
+    if html_ is None:
         _refresh_in_thread(_refresh_home_chips)
+    elif _home_chips_stale(at):
+        _refresh_in_thread(_refresh_home_chips_if_stale, delay=20)
     return home_chips.placeholder("fab" if position == "top" else position, html_)
 
 
@@ -60924,19 +61013,31 @@ def _home_chips_saved_key():
 
 
 def _restore_home_chips():
-    """剛重啟記憶體是空的：拿上次存的那份頂著（at=0，視為過期、照樣背景更新）。"""
+    """剛重啟記憶體是空的：拿上次存的那份頂著；不是昨晚資料到齊後做的就記 at=0，照樣背景更新。"""
     with _HOME_CHIPS_LOCK:
         if _HOME_CHIPS_CACHE["html"] is not None:
             return
     try:
         saved = _load_shared_data_snapshot(_home_chips_saved_key(), 4 * 86400)
-        html_ = ((saved or {}).get("payload") or {}).get("html")
+        payload = (saved or {}).get("payload") or {}
+        html_, at = payload.get("html"), float(payload.get("at") or 0)
     except Exception as exc:
         print("⚠️ 首頁籌碼專區讀取上次內容失敗：%s" % type(exc).__name__, flush=True)
         return
     with _HOME_CHIPS_LOCK:
         if html_ and _HOME_CHIPS_CACHE["html"] is None:
-            _HOME_CHIPS_CACHE.update(at=0.0, html=html_)
+            _HOME_CHIPS_CACHE.update(at=0.0 if _home_chips_stale(at) else at, html=html_)
+
+
+def _home_chips_stale(at):
+    """十分鐘更新一次；晚上資料（融資約 21:30 公布）到齊後做的，用到隔天開盤前。"""
+    return time.time() - at > 600 and not saved_after_last_close(at, (22, 0))
+
+
+def _refresh_home_chips_if_stale():
+    with _HOME_CHIPS_LOCK:
+        at = _HOME_CHIPS_CACHE["at"]
+    return _home_chips_stale(at) and _refresh_home_chips()
 
 
 def _refresh_home_chips(wait=False):
@@ -60951,11 +61052,14 @@ def _refresh_home_chips(wait=False):
         if not html_ or not html_.strip():
             return False
         with _HOME_CHIPS_LOCK:
-            changed = _HOME_CHIPS_CACHE["html"] != html_
-            _HOME_CHIPS_CACHE.update(at=time.time(), html=html_)
+            before, now = _HOME_CHIPS_CACHE["at"], time.time()
+            # 內容沒變也要在資料到齊後補記一次時間，重啟後才知道不用重算。
+            changed = (_HOME_CHIPS_CACHE["html"] != html_
+                       or (saved_after_last_close(now, (22, 0)) and not saved_after_last_close(before, (22, 0))))
+            _HOME_CHIPS_CACHE.update(at=now, html=html_)
         if changed:
             try:
-                _save_shared_data_snapshot(_home_chips_saved_key(), {"html": html_}, data_date=taiwan_today())
+                _save_shared_data_snapshot(_home_chips_saved_key(), {"html": html_, "at": now}, data_date=taiwan_today())
             except Exception as exc:
                 print("⚠️ 首頁籌碼專區存檔失敗：%s" % type(exc).__name__, flush=True)
         return True
@@ -61002,8 +61106,8 @@ def web_home_chips(uid):
             body = _HOME_CHIPS_CACHE["html"]
         if body is None:
             return make_response("", 200)
-    elif time.time() - at > 600:
-        _refresh_in_thread(_refresh_home_chips)
+    elif _home_chips_stale(at):
+        _refresh_in_thread(_refresh_home_chips_if_stale, delay=20)
     response = make_response(body)
     response.headers["Content-Type"] = "text/html; charset=utf-8"
     response.headers["Cache-Control"] = "private, no-store"
