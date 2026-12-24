@@ -51,7 +51,7 @@ def test_weak_batches_disappear_and_same_day_repeats_collapse():
 
 def test_radar_feed_is_focused_when_read():
     src = (ROOT / "notification_center.py").read_text(encoding="utf-8")
-    assert "events = focus_radar_feed(events)[:120]" in src
+    assert "return focus_radar_feed(events)[:120]" in src
 
 
 def test_line_query_replies_go_to_line_not_the_app():
@@ -73,21 +73,77 @@ def test_switches_are_drawn_so_site_styles_cannot_hide_state():
     assert "row.classList.toggle('is-on', !!el.checked)" in js
 
 
-def test_notices_are_one_line_rows_and_a_days_radar_batches_share_one():
-    from datetime import datetime, timedelta, timezone
-    from notification_center import render_panel
-    tz = timezone(timedelta(hours=8))
+def _center(feeds, category="all"):
+    from datetime import date
+    from notification_center import render_center
+    return render_center(category, feeds, today=date(2026, 12, 18))
 
-    def batch(day, hour, code):
-        return (day, "radar", {"event_key": "radar_entered", "title": f"雷達新增 {code}",
-                               "observed_at": datetime(2026, 12, int(day[-2:]), hour, 5, tzinfo=tz).isoformat(),
-                               "evidence": {"codes": [code]},
-                               "stocks": [{"code": code, "name": "測試", "pct": 1.5, "breakout": "帶量上攻"}]})
-    events = [batch("2026-12-18", 12, "2330"), batch("2026-12-18", 11, "2454"), batch("2026-12-17", 10, "2317")]
-    html = render_panel("all", events, {"all": "全部", "radar": "雷達"}, [], 1, True)
-    today, older = html.split("<h2>2026-12-17", 1)
-    # One row per notice, like a phone's notification list; details open on tap.
-    assert today.count('<article class="notice-row"') == 1 and "盤中雷達新增訊號（2 批）" in today
-    assert '<span class="nr-line">2 檔：測試、測試</span>' in today and "<time>12:05</time>" in today
-    assert "12:05 · 漲跌 +1.50%" in today and "<details><summary>" in today
-    assert older.count('<article class="notice-row"') == 1 and "notice-day" not in html
+
+def test_market_news_is_one_row_a_day_and_stays_out_of_the_bell():
+    feeds = {"radar": [_batch("2026-12-18", "12:05", [STRONG]), _batch("2026-12-18", "11:34", [WEAK_HIGH_VOL]),
+                       _batch("2026-12-17", "10:00", [STRONG])],
+             "etf_reports": [("2026-12-18", {"event_key": "daily", "fund_count": 7, "funds": [{"code": "00981A", "name": "主動統一"}]})]}
+    html = _center(feeds)
+    today, yesterday = html.split("<h2>昨天</h2>")
+    assert today.count('<article class="notice-row"') == yesterday.count('<article class="notice-row"') == 1
+    assert "雷達 2 檔新訊號、ETF 日報 7 檔有異動" in today and "view=reports&amp;date=2026-12-18" in today
+    assert 'data-notice-ids=""' in html and "data-notice-id=" not in html
+
+
+def test_own_notices_come_first_and_many_of_a_kind_share_a_row():
+    def event(n):
+        return ("2026-12-18", {"title": f"測試{n} 2330", "badge": "重大訊息", "headline": f"測試{n} 要減資", "brief": f"減資 {n}%", "detail": f"內容{n}", "event_key": str(n), "evidence": {"code": "2330"}})
+    html = _center({"holding_events": [event(n) for n in range(5)], "radar": [_batch("2026-12-18", "12:05", [STRONG])]})
+    assert html.count('<article class="notice-row"') == 2
+    assert html.index("持股事件 5 則") < html.index("市場動態") and "減資 4%" in html
+    assert len(html.split('data-notice-ids="', 1)[1].split('"', 1)[0].split()) == 5
+    assert _center({"holding_events": [event(1), event(2)]}).count('<article class="notice-row"') == 2
+
+
+def test_old_days_fold_away_and_retired_kinds_show_everything():
+    feeds = {"radar": [_batch(f"2026-12-{day}", "12:05", [STRONG]) for day in (18, 17, 16, 15, 14)]}
+    recent, older = _center(feeds).split('<details class="notice-older">')
+    assert recent.count("<h2>") == 3 and older.count("<h2>") == 2 and "更早 2 天" in older and "12/15 週二" in older
+    for kind in ("blackhorse", "market", "nonsense"):
+        assert "市場動態" in _center(feeds, kind) and "只看" not in _center(feeds, kind)
+    assert "最近 14 天沒有通知。" in _center({})
+
+
+def test_a_single_notice_opens_its_page_directly_and_etf_rows_say_which_way():
+    etf = lambda code, name, up, down: ("2026-12-18", {"title": f"{name}持股異動", "event_key": code, "up": up, "down": down})
+    html = _center({"etf_lookup": [etf("2330", "台積電", 3, 1)]})
+    assert '<a class="nr-go"' in html and "台積電 多數 ETF 加碼" in html and "view=lookup&amp;q=2330" in html and "<details>" not in html
+    html = _center({"etf_lookup": [etf("2330", "台積電", 3, 1), etf("2317", "鴻海", 0, 2)]})
+    assert "加碼 台積電；減碼 鴻海" in html and html.count('class="nr-link"') == 2
+    rank = {"short": {"rank": 3, "old_rank": 5, "status": "", "return_pct": 4.2, "previous_day": ""}}
+    html = _center({"leaderboard": [("2026-12-18", {"title": "我的排名變動", "leaderboard": rank})]})
+    assert "短線升到第 3 名" in html and "原本第 5 名，近 30 天報酬 +4.20%" in html and "/web/leaderboard?board=short" in html
+
+
+def test_routine_announcements_wait_at_the_back_and_do_not_ring():
+    from company_events import notice_event
+    def event(n, title, **more):
+        return ("2026-12-18", notice_event({"id": n, "code": "2330", "name": "台積電", "kind": "material", "day": "2026-12-18", "title": title, **more}))
+    html = _center({"holding_events": [event("a", "代子公司公告取得機器設備"), event("b", "公告本公司董事會決議辦理現金增資"),
+                                       event("c", "公告本公司對基金會捐贈"),
+                                       event("d", "除息", kind="exdiv", day="2026-12-25", cash=6)]})
+    assert html.index("台積電 要現金增資") < html.index("台積電 12/25 除息") < html.index("例行公告 2 則") and "每股配 6 元" in html
+    assert len(html.split('data-notice-ids="', 1)[1].split('"', 1)[0].split()) == 2
+
+
+def test_whats_coming_lists_own_dates_in_order():
+    from datetime import date
+    from company_events import upcoming
+    store = {"events": {"a": {"kind": "conference", "code": "2382", "name": "廣達", "day": "2026-12-29", "time": "14:00"},
+                        "b": {"kind": "conference", "code": "9999", "name": "別人的", "day": "2026-12-20"},
+                        "c": {"kind": "conference", "code": "2382", "name": "廣達", "day": "2026-12-17"}}}
+    schedule = [{"code": "2454", "name": "聯發科", "ex_date": "2026-12-19", "kind": "息", "cash": 29.0, "stock": 0.0},
+                {"code": "2382", "name": "廣達", "ex_date": "2027-01-05", "kind": "息", "cash": 0.0, "stock": 0.0},
+                {"code": "2382", "name": "廣達", "ex_date": "2027-06-30", "kind": "息", "cash": 9.0, "stock": 0.0}]
+    rows = upcoming(store, schedule, {"2454": 20, "2382": 0}, date(2026, 12, 18))
+    assert [(day, name, what, detail) for day, name, what, detail, _code in rows] == [
+        ("2026-12-19", "聯發科", "除息", "每股配 29 元，約領 580 元"), ("2026-12-29", "廣達", "法說會", "14:00 開始"),
+        ("2027-01-05", "廣達", "除息", "配多少還沒公布")]
+    html = _center({"ahead": rows})
+    assert "接下來 3 件事<small>明天 聯發科 除息</small>" in html and "12/29<small>週二</small>" in html
+    assert "接下來" not in _center({}) and "接下來" not in _center({"ahead": rows}, "radar")

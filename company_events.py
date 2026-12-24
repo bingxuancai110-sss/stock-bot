@@ -232,13 +232,16 @@ def events_for_codes(store, codes, since: date, kinds=None):
     return out
 
 
-def notice_event(ev):
-    """轉成通知中心的事件格式。"""
+def notice_event(ev, shares=0):
+    """轉成通知中心的事件格式。會影響要不要續抱的另外帶 headline、brief（和手機通知同一套白話），例行公告沒有。"""
     label = KIND_LABELS.get(ev.get("kind"), "持股事件")
     detail = ev.get("title") or ""
     if ev.get("detail"):
         detail = f"{detail}｜{ev['detail']}" if ev.get("kind") != "material" else detail
+    # 通知台會留好幾天，日期一律寫幾月幾日，不寫「明天」。
+    worth = push_text(ev, shares, date.min)
     return {
+        **({"headline": worth[0], "brief": "，".join(worth[1].split("\n"))} if worth else {}),
         "title": f"{ev.get('name') or ev.get('code')} {ev.get('code')}｜{label}",
         "detail": detail[:400], "observed_at": ev.get("seen") or "", "event_key": ev.get("kind"),
         "evidence": {"code": ev.get("code"), "kind": ev.get("kind"), "id": ev.get("id")},
@@ -357,6 +360,19 @@ def push_text(ev, shares=0, today=None):
         day = date.fromisoformat(ev["day"])
         found = found[0].replace("明天", f"{day.month}/{day.day} "), found[1]
     return f"{ev.get('name') or ev.get('code')} {found[0]}", found[1]
+
+
+def upcoming(store, schedule, held, today, days=30):
+    """自己的股票接下來要發生的事：[(日期, 股名, 什麼事, 細節, 代號)]，日期近的在前。held 是 {代號: 股數}，自選股的股數是 0。"""
+    end = (today + timedelta(days=days)).isoformat()
+    rows = [(ev["day"], ev.get("name") or ev["code"], "法說會", f"{ev['time']} 開始" if ev.get("time") else "", ev["code"])
+            for ev in ((store or {}).get("events") or {}).values()
+            if ev.get("kind") == "conference" and ev.get("code") in held and today.isoformat() <= (ev.get("day") or "") <= end]
+    for item in schedule or []:
+        if item["code"] in held and today.isoformat() <= item["ex_date"] <= end:
+            detail = _exdiv_text(item, held[item["code"]])[1] if item.get("cash") or item.get("stock") else "配多少還沒公布"
+            rows.append((item["ex_date"], item["name"], {"息": "除息", "權": "除權"}.get(item.get("kind"), "除權息"), "，".join(detail.split("\n")), item["code"]))
+    return sorted(set(rows))
 
 
 def push_group(items):

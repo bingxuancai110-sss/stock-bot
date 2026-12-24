@@ -147,7 +147,7 @@
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .etf2-breadth i:not(.up):not(.down) { background:var(--rf-track) !important; }
 
 /* ───────────── 9. 更多、設定、通知台 ───────────── */
-:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.sh-card,#stockbot-fugle-panel.is-compact,.mp-account,.mp-list,.mp-task,.push-entry,.notice-center-tabs,.notice-center-empty) {
+:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.sh-card,#stockbot-fugle-panel.is-compact,.mp-account,.mp-list,.mp-task,.push-entry,.notice-center-empty) {
   background:var(--st-surface) !important; border:var(--rf-edge) solid var(--st-line) !important; border-radius:var(--st-radius) !important; box-shadow:var(--rf-drop) !important;
 }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.sh-row,.mp-row) { border-color:var(--st-sep) !important; }
@@ -172,7 +172,7 @@
 :root[data-ui-theme="neon"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .mp-row .mp-icon { filter:brightness(1.35) saturate(1.2); }
 :root[data-ui-theme="night"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .mp-row .mp-icon { filter:brightness(1.35); }
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .settings-line-ico { color:#6FE0AE !important; }
-:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.notice-home-link,.notice-center-tabs > a:is(.on,.active,[aria-current])) { background:var(--st-accent-soft) !important; border-color:transparent !important; color:var(--st-ink) !important; }
+:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .notice-home-link { background:var(--st-accent-soft) !important; border-color:transparent !important; color:var(--st-ink) !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .notice-home-link * { color:inherit !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .notice-period small,
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .notice-card-meta time { color:var(--st-ink-faint) !important; }
@@ -219,7 +219,7 @@
 
 /* ───────────── 12. 深色風格：不要一塊一塊的底 ─────────────
  * 前面的規則把所有 section、summary 都塗成卡片色，連只負責排版的外層也變成一條色帶。 */
-:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(#stockbot-workbench,#leaderboard-page > section,#leaderboard-page > div > section,.lb-section,.active-etf,#stock-compare,#hot-rank,#habits,.notice-center,.notice-list,.pair-section,.sp-ext,.wbx-panel) { background-color:transparent !important; box-shadow:none !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(#stockbot-workbench,#leaderboard-page > section,#leaderboard-page > div > section,.lb-section,.active-etf,#stock-compare,#hot-rank,#habits,.notice-center,.notice-center-head,.notice-tools,.notice-only,.notice-only a,.nz,.nz-row a,.notice-older,.nr-go,.nr-link,.notice-card-meta,.notice-list,.pair-section,.sp-ext,.wbx-panel) { background-color:transparent !important; box-shadow:none !important; }
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content details > summary:not(.app-history-tab) { background-color:transparent !important; box-shadow:none !important; }
 
 /* 分段按鈕：深色風格原本「選中的比沒選的更暗」，看起來像反過來 */

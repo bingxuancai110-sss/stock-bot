@@ -53,14 +53,14 @@ def test_button_shows_the_right_side_and_says_when_phone_is_off():
     assert "{" not in off.split("</style>")[1].replace("(function(m){m.add(b)})", "").replace("(function(m){m.remove(b)})", "")
 
 
-def test_center_lists_what_is_waiting_and_hides_the_tab_from_others():
+def test_center_lists_what_is_waiting_and_hides_it_from_others():
     page = render_center("all", {}, zones=[alert(), alert(code="2345", name="智邦", state="touched")])
-    assert 'data-notice-tab="zone"' in page and "<small>站上 176 續抱，跌破 160 停損" in page and "已經碰到壓力，站上 176 續抱" in page
+    assert 'class="nz"' in page and 'data-nz-low="160" data-nz-high="176"' in page and "站上 176 續抱" in page and page.count("<em>碰到壓力了</em>") == 1
     assert "tab=cost" in page
-    assert 'data-notice-tab="zone"' not in render_center("all", {})
+    assert 'class="nz"' not in render_center("all", {})
     event = za.notice({"code": "3231", "name": "緯創", "kind": "failed", "price": 169, "high": 195, "stop": 171, "at": "2026-12-22T06:40:00+00:00"})
     page = render_center("zone", {"zone": [("2026-12-22", event)]})
-    assert "緯創 跌破支撐" in page and "停損價到了" in page and "看這檔的成本圖" in page and "14:40" in page
+    assert "緯創 跌破支撐" in page and "停損價到了" in page and "tab=cost" in page and "14:40" in page
 
 
 # ───────── 排程走一遍 ─────────

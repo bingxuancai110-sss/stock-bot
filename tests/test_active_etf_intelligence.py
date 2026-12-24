@@ -288,14 +288,14 @@ def test_etf_notifications_group_without_duplicate_ids_and_link_to_the_report_da
     anomaly = {"title": "主動統一台股增長｜顯著異常", "event_key": "00981A"}
     feeds = {"etf_reports": [(day, report)], "etf_lookup": [(day, stock)], "etf_anomaly": [(day, anomaly)]}
     result = render_center("etf_lookup", feeds, allowed=feeds.keys())
+    assert "只看「ETF 買賣自選股」" in result and "view=lookup&amp;q=2330" in result
+    assert "3 檔加碼、1 檔減碼" in result and "顯著異常" not in result
+    result = render_center("active_etf", feeds, allowed=feeds.keys())
+    # 鈴鐺只數自己的通知；每天都有的操作日報併在「市場動態」那一列。
     all_ids = result.split('data-notice-ids="', 1)[1].split('"', 1)[0].split()
-    assert len(set(all_ids)) == len(all_ids) == 3
-    assert 'data-notice-tab="active_etf" data-haptic="none" aria-current="page"' in result
-    assert 'data-notice-tab="etf_lookup"' not in result
-    assert "view=reports&amp;date=2026-12-10" in result
-    assert "code=00981A&amp;tab=daily&amp;date=2026-12-10" in result
-    assert 'data-direction="up">增持 <b>3 檔</b>' in result
-    assert 'data-direction="down">減持 <b>1 檔</b>' in result
+    assert len(set(all_ids)) == len(all_ids) == 2
+    assert "view=reports&amp;date=2026-12-10" in result and "1 檔有異動" in result
+    assert "research=anomaly&amp;fund=00981A" in result
     assert notification_id(day, "etf_reports", report) == notification_id(
         day, "etf_reports", {**report, "title": "2 檔主動 ETF 操作日報已更新"})
 

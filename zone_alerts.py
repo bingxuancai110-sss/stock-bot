@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS zone_alert_events (
 
 BELL = ('<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
         'stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-2 7-2 9h16c0-2-2-2-2-9M10 21h4"/></svg>')
-_PRESS = "var b=this;import('/static/zone-alert.js?v=3').then(function(m){{m.{}(b)}})"
+_PRESS = "var b=this;import('/static/zone-alert.js?v=4').then(function(m){{m.{}(b)}})"
 
 
 def first_state(block, day):
@@ -113,13 +113,13 @@ def notice(event):
 
 
 def status(alert):
-    """通知台「正在幫你看」那一行。"""
+    """按鈕下面和通知台用的一句話：這檔現在在等什麼。"""
     if alert["state"] == "rest":
         return "已經跌破支撐，過兩週再重新找價位"
     plan = _plan(alert, "，")
     if not plan:
         return "下個交易日重新找價位"
-    return f"已經碰到壓力，{plan}" if alert["state"] == "touched" else plan
+    return f"碰到壓力了，{plan}" if alert["state"] == "touched" else plan
 
 
 CSS = """.za{margin:12px 0 2px}.za button.za-add{display:flex!important;align-items:center;justify-content:center;gap:7px;width:100%;min-height:46px;margin:0;border:0!important;border-radius:11px;
@@ -149,14 +149,30 @@ def waiting(alerts):
     """通知台最上面：正在等的股票，可以直接取消。"""
     if not alerts:
         return ""
-    rows = "".join(
-        f'<div class="nz-row" data-code="{escape(alert["code"], quote=True)}"><a data-app-nav="1" href="{escape(link(alert["code"]))}"><b>{escape(alert["name"])}</b>'
-        f'<small>{escape(status(alert))}</small></a><button type="button" aria-label="取消 {escape(alert["name"], quote=True)} 的支撐壓力通知" '
-        f'onclick="{_PRESS.format("drop")}">取消</button></div>' for alert in alerts)
-    return (f'<style>{LIST_CSS}</style><section class="nz"><h2>支撐壓力提醒 <small><span data-nz-count>{len(alerts)}</span> 檔等待中</small></h2>'
-            f'<div class="notice-list">{rows}</div></section>')
+    def row(alert):
+        code, name, low, high = escape(alert["code"], quote=True), escape(alert["name"]), alert["stop"], alert["high"]
+        if low is not None and high is not None and alert["state"] != "rest":
+            # 停損在左、壓力在右；現價由 notification-center.js 補上，抓不到就只有兩端的價位。
+            hit = "<em>碰到壓力了</em>" if alert["state"] == "touched" else ""
+            what = (f'<span class="nz-rail" data-nz-low="{low:g}" data-nz-high="{high:g}"><i hidden></i></span>'
+                    f'<span class="nz-ends"><small>跌破 {money(low)} 停損</small><small>站上 {money(high)} 續抱</small></span>')
+        else:
+            hit, what = "", f"<small>{escape(status(alert))}</small>"
+        return (f'<div class="nz-row" data-code="{code}"><a data-app-nav="1" href="{escape(link(alert["code"]))}">'
+                f'<span class="nz-name"><b>{name}</b>{hit}<span data-nz-now></span></span>{what}</a>'
+                f'<button type="button" aria-label="取消 {escape(alert["name"], quote=True)} 的支撐壓力通知" onclick="{_PRESS.format("drop")}">取消</button></div>')
+
+    rows = "".join(map(row, alerts))
+    return (f'<details class="nz"><summary><span>正在幫你看 <span data-nz-count>{len(alerts)}</span> 檔的支撐壓力<small data-nz-near></small></span></summary>'
+            f'<div class="notice-list">{rows}</div></details>')
 
 
-LIST_CSS = """.nz{margin-bottom:18px}.nz-row{display:flex;align-items:center;gap:8px;padding:10px 6px 10px 14px}.nz-row+.nz-row{border-top:1px solid var(--ui-line,#d3dee5)}
-html body#stockbot-app #app-page-content .nz-row a{background:none!important;display:grid;flex:1;min-width:0;gap:2px;text-decoration:none}.nz-row b{font-size:.95rem}.nz-row small{font-size:.82rem;font-weight:400;color:var(--ui-muted,#556d7e)}
+LIST_CSS = """.nz{margin:12px 0 4px}.nz>summary{display:flex;align-items:center;min-height:44px;padding-inline:3px;font-size:.9rem;font-weight:700;color:var(--ui-ink,#18374a);cursor:pointer;list-style:none}.nz-row{background:var(--ui-surface,#fff);display:flex;align-items:center;gap:8px;padding:10px 6px 10px 14px}.nz-row+.nz-row{border-top:1px solid var(--ui-line,#d3dee5)}
+html body#stockbot-app #app-page-content .nz-row a{background:none!important;display:grid;flex:1;min-width:0;gap:2px;text-decoration:none}.nz-row b{font-size:.95rem}.nz+.nz{margin-top:0}
+html body#stockbot-app #app-page-content a.nz-day{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;text-decoration:none}.nz-day span{display:grid;gap:2px}.nz-day time{font-size:.9rem;font-weight:700;font-variant-numeric:tabular-nums}.nz-day time small{display:block}
+.nz[open]>summary{margin-bottom:8px}.nz>summary small{display:block;font-size:.82rem;font-weight:500;color:var(--ui-muted,#556d7e)}
+.nz-name{display:flex;align-items:baseline;gap:7px}.nz-name em{font-style:normal;font-size:.76rem;font-weight:700;color:#3f6f95}.nz-name [data-nz-now]{margin-left:auto;font-size:.84rem;font-weight:600;font-variant-numeric:tabular-nums}
+.nz-rail{position:relative;height:4px;margin:9px 0 6px;border-radius:4px;background:var(--ui-line,#d3dee5)}
+.nz-rail i{position:absolute;top:50%;left:calc(var(--at)*1%);width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#3f6f95;box-shadow:0 0 0 3px var(--ui-surface,#fff);transition:left .5s ease-out}
+.nz-ends{display:flex;justify-content:space-between;gap:8px}.nz-row small{font-size:.82rem;font-weight:400;color:var(--ui-muted,#556d7e)}
 html body#stockbot-app #app-page-content .nz-row button{min-width:60px;min-height:44px;margin:0;border:0!important;background:none!important;box-shadow:none!important;color:var(--ui-muted,#556d7e)!important;-webkit-text-fill-color:currentColor!important;font-size:.84rem}"""

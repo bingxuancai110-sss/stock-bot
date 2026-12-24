@@ -30,22 +30,6 @@
   html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content .notice-tools {
     flex-wrap:wrap;
   }
-  html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content .notice-center-tabs {
-    gap:3px;
-    padding:4px;
-    margin-block:10px 14px;
-  }
-  html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content .notice-center-tabs a[data-notice-tab] {
-    min-height:44px;
-    align-content:center;
-    gap:1px;
-    font-size:12px;
-    line-height:1.35;
-  }
-  html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content .notice-center-tabs a[data-unread=true]::before {
-    top:4px;
-    right:4px;
-  }
   html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content .market-chart-card:not(.is-fullscreen) .market-chart-toolbar {
     flex-wrap:wrap;
     gap:8px;
