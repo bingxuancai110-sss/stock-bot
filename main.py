@@ -47016,7 +47016,7 @@ _HV2_JS = r'''<script>
         var levels=data.levels||{};
         root.querySelectorAll('.hv2-hold[data-code]').forEach(function(card){
           var level=levels[card.dataset.code];if(!level)return;
-          function money(v){return v?Number(v).toLocaleString('en-US',{maximumFractionDigits:v>=1000?0:v>=100?1:2}):'—';}
+          function money(v){return v?Number(v).toLocaleString('en-US',{maximumFractionDigits:v>=1000?1:2}):'—';}
           var slot=card.querySelector('[data-home-rail]'),price=card.querySelector('[data-home-holding-price]'),span=level[1]-level[0];if(!level[0]||!level[1]||!(span>0))return;
           slot.innerHTML='<span class="rail"><i></i></span><small>撐 '+money(level[0])+'</small><small>壓 '+money(level[1])+'</small>';
           function place(){var now=Number(price.textContent.replace(/,/g,''));if(now>0)slot.querySelector('i').style.left=(Math.max(0,Math.min(1,(now-level[0])/span))*100).toFixed(1)+'%';}
