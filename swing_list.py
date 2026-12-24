@@ -659,15 +659,16 @@ def _row(stock, code, sub, lead="", gain=None, body="", marks=None, at=None):
     close, today = stock["close"], stock.get("today")
     text = f"{close:,.2f}" if close < 100 else f"{close:,.1f}".removesuffix(".0")
     limit = price_limits.state(close, None if today is None else today * 100, code)
+    # data-live-*：開著頁面時由 live_quotes.JS 換成今天的價格，名次和訊號不變
     change = "收盤" if today is None else {"up": "漲停 ", "down": "跌停 "}.get(limit, "") + _pct(today)
     cells = (f'{lead}<div class="sw-who"><b>{html.escape(stock["name"])}</b><small>{html.escape(code)}・{sub}</small></div>'
-             f'<div class="sw-px" data-lim="{limit}"><data value="{close}">{text}</data><small>{change}</small></div>'
-             + ("" if gain is None else f'<div class="sw-px"><b>{_pct(gain)}</b><small>這筆賺賠</small></div>'))
+             f'<div class="sw-px" data-live-box data-lim="{limit}"><data value="{close}" data-live-price>{text}</data><small data-live-pct>{change}</small></div>'
+             + ("" if gain is None else f'<div class="sw-px"><b data-live-gain="{gain:.6f}" data-live-close="{close}">{_pct(gain)}</b><small>這筆賺賠</small></div>'))
     if not body:
-        return f'<div class="sw-row">{cells}</div>'
+        return f'<div class="sw-row" data-live="{html.escape(code)}">{cells}</div>'
     data = html.escape(json.dumps({"marks": marks or [], "exit": at and {
         "price": round(at["exit"], 2), "name": "支撐" if at["support"] else exit_word(at)}}), quote=True)
-    return (f'<details class="sw-k" data-code="{html.escape(code)}" data-plan="{data}"><summary class="sw-row">{cells}</summary>'
+    return (f'<details class="sw-k" data-live="{html.escape(code)}" data-code="{html.escape(code)}" data-plan="{data}"><summary class="sw-row">{cells}</summary>'
             f'<div class="sw-in">{body}<div class="wbk"><div data-wbk="verdict" hidden></div><div data-wbk="chart"></div></div>'
             '<div data-flow><small>正在讀取法人買賣…</small></div></div></details>')
 
@@ -798,7 +799,8 @@ def _holding(book, code, held):
     left = "已碰到出場價" if room <= 0 else f"再跌 {room * 100:.0f}% {word}"
     locked = at["exit"] / at["cost"] - 1
     position = min(max((gain - locked) / 0.45, 0), 1) * 100        # 左端是出場價，越靠左越接近賣出
-    return _row(held, code, left, gain=gain, marks=_trades(book, code, held), at=at,
+    room_text = f'<span data-live-room="{at["exit"]:.4f}" data-word="{word}">{left}</span>'
+    return _row(held, code, room_text, gain=gain, marks=_trades(book, code, held), at=at,
                 body=f'<p class="sw-trial">第 {held["place"]} 名・{_md(held["day"])} 買</p>'
                      f'<div class="sw-meter"><i class="{"hot" if room < 0.05 else ""}" style="left:{position:.0f}%"></i></div>'
                      f'<div class="sw-scale"><span style="margin:0">{word} {locked * 100:+.0f}%</span>'
@@ -861,11 +863,15 @@ def _book_panel(book, days):
     parts = [_hero(book, left), _actions(book)]
     if book["holdings"]:
         held = sorted(book["holdings"].items(), key=lambda item: -_gain(item[1]))
-        parts.append(f'<div class="sw-card"><h4>手上的股票<small>{_md(book["curve"][-1][0])} 收盤</small></h4>'
-                     + "".join(_holding(book, code, h) for code, h in held) + '</div>')
+        day = _md(book["curve"][-1][0])
+        parts.append(f'<div class="sw-card"><h4>手上的股票<small data-live-cap>{day} 收盤</small></h4>'
+                     + "".join(_holding(book, code, h) for code, h in held)
+                     + '<p class="sw-note">賣不賣看收盤價，盤中只更新股價。</p></div>')
     if book["watch"]:
-        parts.append(f'<div class="sw-card"><h4>目前前 {len(book["watch"])} 名<small>{_md(book["curve"][-1][0])} 收盤・先不買</small></h4>'
-                     + "".join(_top(book, p, n) for n, p in enumerate(book["watch"], 1)) + '</div>')
+        day = _md(book["curve"][-1][0])
+        parts.append(f'<div class="sw-card"><h4>目前前 {len(book["watch"])} 名・先不買<small data-live-cap>{day} 收盤</small></h4>'
+                     + "".join(_top(book, p, n) for n, p in enumerate(book["watch"], 1))
+                     + f'<p class="sw-note">名次和買賣照 {day} 收盤算，盤中只更新股價。</p></div>')
     return "".join(parts)
 
 
