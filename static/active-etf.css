@@ -1786,3 +1786,6 @@ body#stockbot-app #app-page-content .active-etf :is(.active-etf-head,.etfi-headi
     transform:scale(.985);opacity:.8;
   }
 }
+
+/* 流入、流出重點是同一張卡裡的兩列，不要各自再有圓角，會切到左邊的字。 */
+body#stockbot-app #app-page-content .signal-feature-list > .signal-feature {border-radius:0 !important;box-shadow:none !important;background:transparent !important;overflow:visible !important;}

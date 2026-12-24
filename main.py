@@ -30076,6 +30076,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1226b">
 <script defer src="/static/motion-core.js?v=1"></script>
 <script defer src="/static/motion-travel.js?v=1"></script>
+<script defer src="/static/motion-settle.js?v=1"></script>
 <script defer src="/static/ui-feedback.js?v=20261225-2"></script>
 <script defer src="/static/app-experience.js?v=home-1224b"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=4">
@@ -30097,7 +30098,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=8"></script>
-<script defer src="/static/active-etf-dashboard.js?v=15"></script>
+<script defer src="/static/active-etf-dashboard.js?v=16"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261225-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-9">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261224-4">
@@ -31540,6 +31541,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     window.__stockbotHomePrivacyMasked = next;
     try {{ window.localStorage.setItem(homePrivacyKey, next ? '1' : '0'); }} catch (ignore) {{}}
     applyHomePrivacy(document);
+    // 數字和星號是整片一起換，讓它們一起化開，不要閃一下。
+    if (!prefersReducedMotion()) Array.from(document.querySelectorAll('[data-home-sensitive]')).slice(0, 80).forEach(function (node) {{
+      var box = node.animate && node.getBoundingClientRect();
+      if (box && box.width && box.bottom > 0 && box.top < innerHeight) node.animate([{{opacity:.15,filter:'blur(5px)'}},{{opacity:1,filter:'blur(0)'}}], {{duration:280,easing:'cubic-bezier(.22,.8,.26,1)'}});
+    }});
   }}, true);
   applyHomePrivacy(document);
   if (appContent && window.MutationObserver) {{

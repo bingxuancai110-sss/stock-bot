@@ -279,9 +279,10 @@ HC_CSS = """
 FAB_CSS = """
 #hv2 .hc-sheet .hc-card{box-shadow:none;padding:0;margin:0}
 #hv2 .hc-sheet .hc-card .hc-h b{display:none}
-#hv2 .hc-bubble{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 96px);z-index:900;display:flex;align-items:center;gap:6px;height:48px;padding:0 16px 0 12px;border-radius:24px;background:var(--st-ink,#0e2235);color:#fff;font-size:14px;font-weight:900;box-shadow:0 8px 24px rgba(14,34,53,.32);cursor:pointer;-webkit-tap-highlight-color:transparent}
+#hv2 .hc-bubble{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 96px);z-index:900;display:flex;align-items:center;gap:6px;height:48px;padding:0 16px 0 12px;border-radius:24px;background:var(--hc-ink,#0e2235);color:#fff;font-size:14px;font-weight:900;box-shadow:0 8px 24px rgba(14,34,53,.32);cursor:pointer;-webkit-tap-highlight-color:transparent}
+#hv2 .hc-fab{--hc-ink:var(--st-ink)}:root:is([data-ui-theme=night],[data-ui-theme=neon]) #hv2 .hc-fab{--hc-ink:#3672a8}
 #hv2 .hc-bubble svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#hv2 .hc-bubble i{position:absolute;top:6px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--st-up,#e5383b);border:2px solid var(--st-ink,#0e2235)}
+#hv2 .hc-bubble i{position:absolute;top:6px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--st-up,#e5383b);border:2px solid var(--hc-ink,#0e2235)}
 #hv2 .hc-fab.seen .hc-bubble i{display:none}
 #hv2 .hc-fab.bounce .hc-bubble{animation:hc-bounce 1.1s ease .6s both}
 @keyframes hc-bounce{0%{transform:translateY(30px) scale(.6);opacity:0}45%{transform:translateY(-8px) scale(1.04);opacity:1}65%{transform:translateY(0) scale(.98)}80%{transform:translateY(-3px)}100%{transform:none}}

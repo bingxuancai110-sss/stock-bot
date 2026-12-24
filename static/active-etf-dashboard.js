@@ -276,13 +276,13 @@
   function reveal(element, restart = false) {
     if (reducedMotion.matches || !element.animate) return;
     if (restart) {
-      play(element, [{opacity: .55}, {opacity: 1}], 220);
+      play(element, [{opacity: .55}, {opacity: 1}], 200);
       return;
     }
     element.classList.add('etf-motion-visible');
   }
 
-  function play(element, frames, duration = 180) {
+  function play(element, frames, duration = 200) {
     if (!element?.animate || reducedMotion.matches) return;
     transitions.get(element)?.cancel();
     transitions.set(element, element.animate(frames, {
@@ -323,13 +323,12 @@
       for (const [row, top] of after) {
         const previous = before.get(row);
         if (previous === undefined) {
-          play(row, [{opacity: .55}, {opacity: 1}]);
+          play(row, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], 280);
           continue;
         }
         const distance = previous - top;
         if (Math.abs(distance) < 2) continue;
-        if (Math.abs(distance) > 150) play(row, [{opacity: .55}, {opacity: 1}]);
-        else play(row, [{transform: `translateY(${distance}px)`}, {transform: 'translateY(0)'}], 220);
+        play(row, [{transform: `translateY(${distance}px)`}, {transform: 'translateY(0)'}], 280);
       }
     }));
   }
@@ -397,7 +396,7 @@
       if (record.type === 'attributes') {
         if (record.oldValue !== null && target.matches(panelSelectors) && !target.hidden) {
           if (target.matches('[data-v2-panel]')) {
-            play(target, [{opacity: .3, transform: 'translateY(9px)'}, {opacity: 1, transform: 'translateY(0)'}], 340);
+            play(target, [{opacity: .3, transform: 'translateY(9px)'}, {opacity: 1, transform: 'translateY(0)'}], 280);
           } else reveal(target, true);
         }
         if (target.matches('[data-etf-panel],[data-etf-allocation-view]')) scheduleAllocationMorph();
