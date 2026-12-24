@@ -95,6 +95,7 @@ class DailySnapshotMemoryTests(unittest.TestCase):
         queued = []
         executor.submit.side_effect = queued.append
         ns = dict(threading=threading, time=Mock(time=lambda: 1),
+                  has_request_context=lambda: False, _trim_freed_heap=Mock(),
                   log_trigger_source=Mock(), _BACKGROUND_JOB_SUBMISSION_LOCK=threading.RLock(),
                   _BACKGROUND_JOB_QUEUED=set(), _job_mark_start=lambda _: True,
                   _job_mark_done=Mock(), _BACKGROUND_JOB_EXECUTOR=executor,
@@ -111,6 +112,7 @@ class DailySnapshotMemoryTests(unittest.TestCase):
         self.assertEqual(observed, [True, False])
         self.assertFalse(context.serial)
         self.assertEqual(ns['_BACKGROUND_JOB_QUEUED'], set())
+        ns['_trim_freed_heap'].assert_called_once_with()
 
     def test_industry_uses_bounded_history_and_never_saves_partial_statistics(self):
         history = Mock(side_effect=RuntimeError('memory budget exhausted'))

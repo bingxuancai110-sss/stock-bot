@@ -31,6 +31,11 @@ def quote_footer(rows):
             date_text = "最近收盤日 " + first.strftime("%Y-%m-%d")
             if last.date() != first.date():
                 date_text += "–" + last.strftime("%Y-%m-%d")
+        elif first.time() == datetime.min.time():
+            # 舊報價只有日期、沒有時間：不能寫成 00:00:00，也不能蓋掉較新那筆的時間。
+            date_text = last.strftime("%Y-%m-%d %H:%M:%S")
+            if last.date() != first.date():
+                date_text = first.strftime("%Y-%m-%d") + "–" + date_text
         else:
             date_text = first.strftime("%Y-%m-%d %H:%M:%S")
         if last != first and first.time() != datetime.min.time():

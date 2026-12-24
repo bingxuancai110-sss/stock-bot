@@ -120,6 +120,7 @@ class WarmupMemoryTests(unittest.TestCase):
         executor = Mock()
         executor.submit.side_effect = jobs.append
         ns = dict(time=Mock(time=lambda: 1), log_trigger_source=Mock(),
+                  has_request_context=lambda: False, _trim_freed_heap=Mock(),
                   _BACKGROUND_JOB_SUBMISSION_LOCK=threading.RLock(), _BACKGROUND_JOB_QUEUED=set(),
                   _job_mark_start=lambda _: True, _job_mark_done=Mock(),
                   _BACKGROUND_JOB_EXECUTOR=executor, _DAILY_SNAPSHOT_DOWNLOAD_CONTEXT=context)

@@ -205,14 +205,16 @@ def service(safe=True):
     return s
 
 
-def test_closing_scan_reuses_queue_and_publishes_real_current_bars_in_small_batches():
+def test_closing_scan_reuses_queue_and_publishes_real_current_bars_in_small_batches(monkeypatch):
+    monkeypatch.setattr(st.threading, 'Timer', Mock())
     s = service()
     s.memory_reserve_mb = 192
     bars, history = market(75)
     s.now = lambda: now(bars).replace(hour=22)
     s.safe.side_effect = lambda *, reserve_mb: reserve_mb <= st.CLOSE_BATCH_RESERVE_MB
     s.inputs = Mock(side_effect=AssertionError('must not rescan the market universe'))
-    codes = [str(2000 + n) for n in range(10)]
+    total = 2 * st.CLOSE_POOL + 2
+    codes = [str(2000 + n) for n in range(total)]
     s.store.load_short_cycle.return_value = dict(queue=codes, stocks={code: {'name': code} for code in codes}, scope={})
     s.histories = Mock(side_effect=lambda batch: {code: history for code in batch})
     s.quote.return_value = quote(bars)
@@ -225,7 +227,7 @@ def test_closing_scan_reuses_queue_and_publishes_real_current_bars_in_small_batc
     s.build()
     assert s.cached['cycle']['cursor'] == 2 * st.CLOSE_POOL
     s.build()
-    assert s.cached['cycle']['cursor'] == 10 and s.cached['scope']['deep_complete']
+    assert s.cached['cycle']['cursor'] == total and s.cached['scope']['deep_complete']
     s.inputs.assert_not_called()
 
 
@@ -236,7 +238,7 @@ def test_short_scan_yields_to_inflight_background_preload():
     s.background_slot.acquire.return_value = False
     s.build()
     assert not s.running
-    assert '背景預載' in s.error
+    assert '其他背景工作執行中' in s.error
     s.store.save.assert_not_called()
     s.background_slot.release.assert_not_called()
 
@@ -348,7 +350,7 @@ def test_publish_pages_twenty_rows_and_preserves_observed_events(monkeypatch):
     monkeypatch.setattr(st,'analyse',lambda c,*args,**kwargs:dict(code=c,name=c,active=True,
         latest_event='entry',avg_turnover=100,date='2026-11-17',signals=[dict(old_event,price=999)]))
     s.build()
-    assert not s.running and len(s.cached['rows'])==20 and s.cached['scanned']==80
+    assert not s.running and len(s.cached['rows'])==20 and s.cached['scanned']==st.MAX_POOL
     assert s.cached['rows'][0]['signals'][0]['price']==123
     s.store.save.assert_called_once()
 
@@ -377,7 +379,7 @@ def test_old_selection_snapshot_is_rebuilt_even_when_age_is_fresh():
     s=service()
     s.store.load.return_value={'payload':{'rows':[],'generated_at':'2026-11-17T16:00:00'}}
     result=s.payload(schedule=True)
-    assert result['meta']['building'] and result['meta']['pool_limit']==80
+    assert result['meta']['building'] and result['meta']['pool_limit']==st.MAX_POOL
     s.executor.submit.assert_called_once()
 
 
@@ -545,12 +547,13 @@ def test_full_catalogue_streams_bounded_batches_and_includes_both_markets_withou
     s.light=Mock(side_effect=lambda codes,markets:{c:light for c in codes})
     s.now=lambda:now(bars);s.deadline=time.monotonic()+120
     codes,names,history=s.inputs([dict(code='1129',name='fixture')])
-    assert len(codes)==80 and codes[0]=='1129'
+    assert len(codes)==st.CLOSE_POOL and codes[0]=='1129'
+    assert set(s.full_queue)=={c[0] for c in catalogue if c[0]!='0050'}  # later batches cover the rest
     assert s.scan_meta['universe_count']==130 and s.scan_meta['light_scanned']==130
     assert s.scan_meta['sectors']=={'金融':65,'電子':65}
     assert s.scan_meta['markets']=={'上市':65,'上櫃':65}
     assert s.scan_meta['price_coverage']['100–499']['quoted']==130
-    assert s.scan_meta['price_coverage']['100–499']['deep']==80
+    assert s.scan_meta['price_coverage']['100–499']['deep']==st.CLOSE_POOL
     assert all(len(call.args[0])<=64 for call in s.light.call_args_list)
     assert s.light.call_count==3 and all(history[c]==[] for c in codes)
     sql=' '.join(str(c.args[0]) for c in first.cursor.return_value.execute.call_args_list)
@@ -658,7 +661,8 @@ def test_radar_trigger_queues_one_job_without_a_page_and_keeps_correlation():
     for _ in range(3):s.refresh_from_radar('2026-11-18T10:00:00+08:00')
     s.executor.submit.assert_called_once()
     assert s.trigger=='雷達快照排程' and s.radar_at=='2026-11-18T10:00:00+08:00'
-    assert s.store.load.call_args.args[0]==st.KEY+':intraday'
+    # The live snapshot is preferred; the closing one is only a fallback.
+    assert [c.args[0] for c in s.store.load.call_args_list]==[st.KEY+':intraday',st.KEY]
 
 
 def test_sector_filter_reads_all_qualified_rows_without_another_market_scan():
@@ -753,7 +757,7 @@ def test_detailed_cap_does_not_erase_high_price_candidates_behind_many_low_price
     old=st.technical_pool(metrics,[],sectors=sectors)
     assert not all(c in old for c in ('high1','high2','high3'))
     chosen=st.technical_pool(metrics,[],sectors=sectors,price_bands=bands)
-    assert len(chosen)==80 and all(c in chosen for c in ('high1','high2','high3'))
+    assert len(chosen)==st.MAX_POOL and all(c in chosen for c in ('high1','high2','high3'))
     # Research inclusion does not declare any of these stocks to be an entry.
     assert all('entry' not in metrics[c] for c in chosen)
 
@@ -915,36 +919,42 @@ def test_bad_light_timestamps_do_not_abort_the_market_pass():
     assert st.light_technical(q,now(bars),diagnostics=diagnostic) is None
     assert '重複' in diagnostic['reason']
 
-def test_all_market_batches_accumulate_and_resume_beyond_eighty_without_rescanning_light_quotes():
+def test_all_market_batches_accumulate_and_resume_beyond_first_batch_without_rescanning_light_quotes(monkeypatch):
+    monkeypatch.setattr(st.threading,'Timer',Mock());pool=st.CLOSE_POOL
     from unittest.mock import MagicMock
     bars,h=market(71)
     light=dict(closes=[b['close'] for b in bars],timestamps=[int(datetime.fromisoformat(b['date']+'T05:30:00').replace(tzinfo=st.timezone.utc).timestamp()) for b in bars])
     catalogue=[(str(1000+i),'fixture','24','上市') for i in range(170)]
     connections=[]
-    for data in (catalogue,[],[],[]):
+    batches=-(-len(catalogue)//pool)
+    for data in [catalogue]+[[]]*batches:
         c=MagicMock();cur=c.cursor.return_value;cur.__enter__.return_value=cur;cur.fetchall.return_value=data;connections.append(c)
     s=service();s.now=lambda:now(bars);s.connect=Mock(side_effect=connections)
     s.light=Mock(side_effect=lambda codes,markets:{c:light for c in codes});s.quote.return_value=quote(bars)
     s.build()
     first=copy.deepcopy(s.cached)
-    assert first['cycle']['cursor']==80 and first['scope']['deep_total']==170 and not first['scope']['deep_complete']
-    assert len(first['all_rows'])==80 and s.running
-    s.build();assert s.cached['cycle']['cursor']==160
+    assert first['cycle']['cursor']==pool and first['scope']['deep_total']==170 and not first['scope']['deep_complete']
+    assert len(first['all_rows'])==pool and not s.running
+    # The next batch waits on a short timer so page requests can get in between.
+    assert st.threading.Timer.call_args.args[1]==s.queue_close_continuation
+    for n in range(2,batches):
+        s.build();assert s.cached['cycle']['cursor']==n*pool
     s.build();assert s.cached['cycle']['cursor']==170 and not s.running
     assert s.cached['scope']['deep_complete'] and len(s.cached['all_rows'])==170
     assert len({c.args[0] for c in s.quote.call_args_list})==170 and s.quote.call_count<=240 and s.light.call_count==3
-    assert first['cycle']['cursor']==80  # committed checkpoint did not mutate
+    assert first['cycle']['cursor']==pool  # committed checkpoint did not mutate
     # A restarted process reads the persisted cursor and does not restart at 0.
     restarted=service();restarted.now=lambda:now(bars);restarted.cached=first
     restarted.inputs=Mock(side_effect=AssertionError('must resume existing full-market cycle'))
     restarted.histories=Mock(side_effect=lambda codes:{c:[] for c in codes});restarted.quote.return_value=quote(bars)
     restarted.build()
-    assert restarted.cached['cycle']['cursor']==160 and restarted.quote.call_count==80
+    assert restarted.cached['cycle']['cursor']==2*pool and restarted.quote.call_count==pool
     restarted.inputs.assert_not_called()
 
 
 def test_partial_time_budget_saves_completed_symbols_and_never_claims_full_coverage(monkeypatch):
     bars,h=market(71);s=service();s.now=lambda:now(bars)
+    timer=Mock();monkeypatch.setattr(st.threading,'Timer',timer)
     codes=[str(1000+i) for i in range(10)]
     s.inputs=lambda keep:(codes,{c:c for c in codes},{c:[] for c in codes})
     s.quote.return_value=quote(bars)
@@ -952,7 +962,11 @@ def test_partial_time_budget_saves_completed_symbols_and_never_claims_full_cover
     s.build()
     assert s.cached['cycle']['cursor']==2 and s.cached['scanned']==2
     assert not s.cached['scope']['deep_complete'] and '逾時' in s.cached['scope']['scan_warning']
-    assert s.running and s.quote.call_count==2
+    assert not s.running and s.quote.call_count==2
+    # The remaining symbols are continued automatically, not dropped.
+    timer.assert_called_once();monkeypatch.setattr(st.time,'monotonic',lambda:200)
+    timer.call_args.args[1](*timer.call_args.kwargs['args'])
+    assert s.running
     s.executor.submit.assert_called_once_with(s.build)
 
 

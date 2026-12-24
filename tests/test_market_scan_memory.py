@@ -19,7 +19,7 @@ def test_reclaims_rebuildable_caches_preserves_accounts_and_persisted_data(monke
         _RADAR_SPARK_CACHE={'at':0,'data':{'2330':[1,2,3]}},_RADAR_SPARK_CACHE_LOCK=threading.Lock(),
         _WEB_SESSION_CACHE=account)
     assert memory.reclaim(ns,1000)
-    assert len(quotes)==128 and '799' in quotes and 'expired' not in quotes
+    assert len(quotes)==48 and '799' in quotes and 'expired' not in quotes
     assert not ns['_SHARED_SNAPSHOT_MEMORY_CACHE'] and persisted['snapshot']['rows']
     assert not ns['_RADAR_SPARK_CACHE']['data'] and ns['_WEB_SESSION_CACHE'] is account
     memory.gc.collect.assert_called_once()
