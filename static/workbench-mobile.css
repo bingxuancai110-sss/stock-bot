@@ -1112,9 +1112,9 @@
   #stockbot-workbench .wb-row-wrap details>summary {color:var(--wb-secondary)!important;background:transparent!important;min-height:44px!important}
   #stockbot-workbench .wb-lab-hero {border:1px solid var(--wb-border)!important;background:var(--wb-tint)!important;border-radius:18px!important}
   @media(max-width:600px){
-    #stockbot-workbench .wb-tools {grid-template-columns:1fr 1fr!important}
-    #stockbot-workbench .wb-tools label {grid-column:1/-1!important}
-    #stockbot-workbench .wb-tools button {width:100%!important;justify-content:center!important}
+    #stockbot-workbench .wb-tools {grid-template-columns:minmax(0,1fr) auto auto!important}
+    #stockbot-workbench .wb-tools label {grid-column:auto!important}
+    #stockbot-workbench .wb-tools button {width:auto!important;justify-content:center!important;white-space:nowrap}
     #stockbot-workbench .wb-mobile-sort button {flex:1!important}
     #stockbot-workbench .wb-mobile-sort>span {font-size:12px!important;color:var(--wb-secondary)!important}
     #stockbot-workbench .wb-row.wb-rich-row {grid-template-columns:minmax(0,1fr) minmax(70px,24%) 54px!important;gap:5px 10px!important;padding:13px!important}
@@ -1206,3 +1206,10 @@
   }
   @media(prefers-reduced-motion:reduce) {#wb-drawer {transition:none!important}}
 }
+
+/* 籌碼沒有筆數列，成效沒有清單可搜尋。 */
+#stockbot-app[data-app-view="screener"] #stockbot-shell #app-page-content #stockbot-workbench#stockbot-workbench.wbx-own .wb-meta { display:none!important }
+#stockbot-app[data-app-view="screener"] #stockbot-shell #app-page-content #stockbot-workbench#stockbot-workbench.wbx-review :is(.wb-tools label,#wb-filter) { display:none!important }
+#stockbot-app[data-app-view="screener"] #stockbot-shell #app-page-content #stockbot-workbench#stockbot-workbench.wbx-review #wb-refresh { grid-column:3!important }
+#stockbot-app[data-app-view="screener"] #stockbot-shell #app-page-content #stockbot-workbench#stockbot-workbench #wb-rows .wb-score-validation>summary { padding:13px 16px!important }
+#stockbot-app[data-app-view="screener"] #stockbot-shell #app-page-content #stockbot-workbench#stockbot-workbench #wb-rows .wb-score-validation>summary em { display:none!important }

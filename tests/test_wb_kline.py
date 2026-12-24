@@ -31,17 +31,23 @@ def test_breakout_needs_volume_to_count():
     closes = [100 - (i % 7) for i in range(100)] + [105]
     loud = wb_kline.build_payload(_stock(closes, [1000] * 100 + [3000]), [], "radar")
     quiet = wb_kline.build_payload(_stock(closes, [1000] * 101), [], "radar")
-    assert _check(loud, "帶量突破前高")["ok"] and "3.0 倍" in _check(loud, "帶量突破前高")["text"]
+    assert _check(loud, "突破前高")["ok"] and "3.0 倍" in _check(loud, "突破前高")["text"]
     assert loud["verdict"].startswith("帶量突破前高")
-    assert not _check(quiet, "帶量突破前高")["ok"]
-    assert quiet["verdict"].startswith("突破前高，但量能普通")
+    assert _check(quiet, "突破前高")["ok"]
+    assert quiet["verdict"].startswith("突破前高，量能普通")
     assert loud["level"]["price"] == 100 and loud["marks"][0]["i"] == len(loud["c"]) - 1
+
+
+def test_twenty_day_high_is_not_called_unbroken():
+    closes = [100] * 50 + [130] + [100 - (i % 7) for i in range(40)] + [105]
+    data = wb_kline.build_payload(_stock(closes, [1000] * len(closes)), [], "radar")
+    assert data["verdict"].startswith("創 20 日新高，離 60 日最高還差 23.8%")
 
 
 def test_failed_breakout_is_not_marked():
     closes = [100 - (i % 7) for i in range(100)] + [105, 96]
     data = wb_kline.build_payload(_stock(closes, [1000] * 100 + [3000, 1000]), [], "radar")
-    assert data["marks"] == [] and not _check(data, "帶量突破前高")["ok"]
+    assert data["marks"] == [] and not _check(data, "突破前高")["ok"]
 
 
 def test_institutional_run_counts_back_from_latest_known_day():
