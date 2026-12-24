@@ -23,7 +23,7 @@ input:focus-visible{outline:2px solid var(--me);border-radius:8px}
 .ends{display:flex;justify-content:space-between;font-size:12.5px;color:var(--sub);margin-top:-6px}
 .read{display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:58px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;color:var(--sub)}.read b{color:var(--ink);font-size:16px;display:block}.read>:last-child{text-align:right;flex:none}
 .hit{cursor:pointer}.u{color:var(--up)!important}.d{color:var(--dn)!important}
-.try{margin-top:12px;padding-top:14px;border-top:1px solid var(--line)}.try h3{font-size:15px}.cmp{margin-top:12px;font-size:14px;color:var(--sub)}.cmp p{display:flex;justify-content:space-between;gap:10px}.cmp b{color:var(--ink);font-size:16px}.cmp i{display:block;height:9px;border-radius:5px;margin-top:5px;background:var(--mk);opacity:.55}.cmp p+i{margin-bottom:10px}.cmp i.on{background:var(--me);opacity:1}
+.try{margin-top:12px;padding-top:14px;border-top:1px solid var(--line)}.try h3{font-size:15px}.try svg{margin-top:12px}.try .read{margin-top:4px}
 .ind{margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}.ind h3{font-size:15px;margin-bottom:8px}.bar{display:flex;gap:2px;height:22px}.bar i{border-radius:4px;background:var(--me)}.ind ul{list-style:none;padding:0;margin-top:9px;font-size:13px;color:var(--sub);display:flex;flex-wrap:wrap;gap:3px 14px}.ind li{display:flex;gap:5px;align-items:center}.ind li i{width:11px;height:11px;border-radius:3px;background:var(--me)}.ind li b{color:var(--ink)}
 .scale{display:flex;align-items:center;gap:3px;font-size:12.5px;color:var(--sub);margin-top:10px}.scale i{width:15px;height:15px;border-radius:3px}.scale span{margin:0 5px}
 footer{padding:12px 16px 8px;font-size:12.5px;color:var(--sub)}
@@ -50,9 +50,8 @@ footer{padding:12px 16px 8px;font-size:12.5px;color:var(--sub)}
 <div class="try">
 <h3 id="kh3"></h3>
 <div class="lead" id="kl"></div>
-<input id="sell" type="range" min="0" max="10" value="3" aria-label="賣掉幾成">
-<div class="ends"><span>不賣</span><span>全部賣掉</span></div>
-<div class="cmp" id="cmp"></div>
+<svg id="cmp" height="196"></svg>
+<div class="read" id="cmr"></div>
 </div>
 <div class="ind" id="ind"></div>
 </section>
@@ -100,7 +99,7 @@ footer{padding:12px 16px 8px;font-size:12.5px;color:var(--sub)}
     const move = i => -D.v[i] * Math.min(1, D.b[i] * p / 100), tone = v => v > 0 ? 'u' : 'd', hue = v => v > 0 ? '--up' : '--dn';
     /* 名字放不下時，ETF 改寫代號：截短的「元大台灣50」會認錯檔 */
     const label = (i, n) => wide(D.n[i]) <= n ? D.n[i] : D.code[i].startsWith('00') ? D.code[i] : clip(D.n[i], n);
-    let p = 10, selT = 0, first = true;
+    let p = 10, selT = 0, sold = 3, first = true;
 
     /* 一年走勢加下跌情境；hist 和 m 都以今天為 1 */
     const hist = D.hist.map(v => v * T), mkh = D.m.map(v => v * T), after = q => T + D.v.reduce((a, v, i) => a - v * Math.min(1, D.b[i] * q / 100), 0);
@@ -172,12 +171,18 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
       $('tr').innerHTML = `<span><b>${esc(D.n[i])}</b>${Math.abs(D.b[i]) < .05 ? '幾乎不跟著大盤動' : `大盤跌 1%，它平均${D.b[i] < 0 ? '漲' : '跌'} ${Math.abs(D.b[i]).toFixed(1)}%`}</span><span><b>${(wt[i] * 100).toFixed(1)}%</b>佔你的錢</span>`;
     }
     function trial() {
-      const k = +$('sell').value / 10, a = T - after(p), b = a + move(selT) * k;
-      $('sell').style.setProperty('--p', k * 100 + '%');
+      const s = $('cmp'), W = s.clientWidth, H = 196, bot = H - 26, now = T - after(p), left = k => now + move(selT) * k / 10;
+      const plans = [[0, '不賣'], [3, '賣 3 成'], [5, '賣一半'], [10, '全賣']], z = W / plans.length, bar = Math.min(64, z - 16);
+      const most = Math.max(...plans.map(([k]) => Math.abs(left(k)))) || 1, tall = v => Math.abs(v) / most * (bot - 26), box = (x, v, o) => `<rect x="${x}" y="${bot - tall(v)}" width="${bar}" height="${tall(v)}" rx="6" ${o}/>`;
       $('kh3').textContent = `試算：如果賣掉一些${D.n[selT]}`;
-      $('kl').innerHTML = k ? `${k === 1 ? '全部賣掉' : `賣掉 ${Math.round(k * 10)} 成`}，拿回 <b>${cash(D.v[selT] * k)} 元</b>。只是試算，不會真的賣。` : '拖動看看。只是試算，不會真的賣。';
-      const m = Math.max(Math.abs(a), Math.abs(b)) || 1, row = (name, v, on) => `<p><span>${name}</span><b>${v < 0 ? '多' : '少'} ${cash(v)} 元</b></p><i class="${on}" style="width:${Math.abs(v) / m * 100}%"></i>`;
-      $('cmp').innerHTML = row(`現在，大盤跌 ${p}% 時`, a, '') + row('賣掉後，同樣跌幅', b, 'on');
+      $('kl').textContent = `柱子是大盤跌 ${p}% 時，你全部持股會${now < 0 ? '多' : '少'}幾元。點一根看看，不會真的賣。`;
+      s.innerHTML = plans.map(([k, name], i) => {
+        const v = left(k), on = k === sold, x = i * z + (z - bar) / 2, mid = i * z + z / 2, bold = `font-weight:${on ? 700 : 400};fill:var(${on ? '--ink' : '--sub'})`;
+        return `<g class="hit" data-k="${k}"><rect x="${i * z}" width="${z}" height="${H}" fill="transparent"/>${k ? box(x, now, 'fill="none" stroke="var(--mk)" stroke-dasharray="3 3"') : ''}${box(x, v, `fill="var(--me)" fill-opacity="${on ? 1 : .3}"`)}
+${tx(mid, bot - Math.max(tall(v), k ? tall(now) : 0) - 8, (Math.abs(v) < .5 ? '' : v < 0 ? '多 ' : '少 ') + cash(v), `text-anchor="middle" style="font-size:13px;${bold}"`)}${tx(mid, H - 6, name, `text-anchor="middle" style="font-size:13px;${bold}"`)}</g>`;
+      }).join('') + `<path d="M0 ${bot}H${W}" stroke="var(--line)"/>`;
+      const gain = now - left(sold), word = now < 0 ? (gain < 0 ? '少賺' : '多賺') : gain < 0 ? '多賠' : '少賠';
+      $('cmr').innerHTML = sold ? `<span><b>${plans.find(o => o[0] === sold)[1]}</b>拿回 ${cash(D.v[selT] * sold / 10)} 元</span><span><b>${word} ${cash(gain)} 元</b>跟不賣比</span>` : `<span><b>不賣</b>維持現在這樣</span>`;
     }
     {
       const g = {};
@@ -312,9 +317,9 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
     const money = () => { hero(); tree(); trial(); };
     const draw = () => { money(); if (has.together) ring(); if (has.worth) { bub(); strip(); } if (has.year) cal(); };
     $('drop').addEventListener('input', e => { p = +e.target.value; money(); });
-    $('sell').addEventListener('input', trial);
     const pick = (id, key, then) => { const s = $(id); if (s) s.addEventListener('click', e => { const g = e.target.closest(`[data-${key}]`); if (g) then(g.dataset[key]); }); };
     pick('tree', 'i', v => { selT = +v; tree(); trial(); });
+    pick('cmp', 'k', v => { sold = +v; trial(); });
     pick('ring', 'i', v => { selR = +v; ring(); });
     pick('bub', 'i', v => { selB = +v; bub(); strip(); });
     pick('cal', 'd', v => { selC = v; cal(); });
