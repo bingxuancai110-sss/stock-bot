@@ -8792,6 +8792,9 @@ def render_monthly_review(user_id, month_key, today=None):
     status = ("已於月末封存" if payload.get("archived")
               else "本月累積中" if str(month_key) == (today or taiwan_today()).strftime("%Y-%m")
               else "整月結算")
+    # 有兩天以上的組合紀錄才播得出來；這個月還沒過完就播到今天為止。
+    play = (f'<div class="monthly-review-play"><button type="button" data-review-open="month:{html.escape(str(month_key), quote=True)}">播放這個月的回顧</button>'
+            '<a data-app-nav="1" href="/web/review">所有回顧 ›</a></div>' if payload.get("snapshot_count", 0) > 1 else "")
     snapshot_note = (f'組合紀錄 {payload.get("snapshot_count", 0)} 筆・最新 {payload.get("last_snapshot_date")}'
                      if payload.get("last_snapshot_date") else "尚無足夠組合紀錄，不顯示報酬比較")
     return f'''<section class="monthly-review">
@@ -8799,9 +8802,9 @@ def render_monthly_review(user_id, month_key, today=None):
   <div class="monthly-review-note">每月最後一個日曆日更新。操作彙總取自操作日誌；組合與大盤只在已有連續收盤紀錄時依收盤紀錄與交易紀錄估算。</div>
   <div class="monthly-action-grid">{action_html}</div>
   <div class="monthly-metrics">{performance}</div>
-  <div class="monthly-review-foot">{html.escape(snapshot_note)}</div>
+  {play}<div class="monthly-review-foot">{html.escape(snapshot_note)}</div>
 </section><style>
-.monthly-review{{margin:0 0 16px;padding:16px;border:1px solid #cbd9e4;border-top:4px solid #3d6382;border-radius:12px;background:#fbfdff;box-shadow:0 4px 14px rgba(35,55,74,.06)}}.monthly-review-head{{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}}.monthly-review h2{{margin:0;color:#1d3348;font-size:22px;line-height:1.2}}.monthly-review-head small,.monthly-review-foot{{display:block;margin-top:4px;color:#617486;font-size:12px;font-weight:700}}.monthly-review-head>span{{padding:5px 8px;border-radius:99px;background:#e8f1f7;color:#315a78;font-size:12px;font-weight:900;white-space:nowrap}}.monthly-review-note{{margin:12px 0;color:#536b7d;font-size:13px;line-height:1.65}}.monthly-action-grid,.monthly-metrics{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}}.monthly-action,.monthly-metric{{min-width:0;padding:10px;border:1px solid #e2e9ee;border-radius:8px;background:#fff}}.monthly-action small,.monthly-action span,.monthly-action em,.monthly-metric small{{display:block;color:#667788;font-size:11px;font-style:normal;line-height:1.4}}.monthly-action b,.monthly-metric b{{display:block;margin:4px 0 2px;font-size:16px;color:#1d2939;white-space:nowrap}}.monthly-action em{{margin-top:4px;overflow-wrap:anywhere}}.monthly-action.add b{{color:#D93025}}.monthly-action.reduce b{{color:#0B8F55}}.monthly-action.delete b{{color:#667085}}.monthly-review-foot{{margin-top:11px;padding-top:9px;border-top:1px solid #e2e9ee}}@media(max-width:640px){{.monthly-review{{padding:14px 12px}}.monthly-review h2{{font-size:21px}}.monthly-action-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}.monthly-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))}}.monthly-action b,.monthly-metric b{{font-size:15px}}}}
+.monthly-review{{margin:0 0 16px;padding:16px;border:1px solid #cbd9e4;border-top:4px solid #3d6382;border-radius:12px;background:#fbfdff;box-shadow:0 4px 14px rgba(35,55,74,.06)}}.monthly-review-head{{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}}.monthly-review h2{{margin:0;color:#1d3348;font-size:22px;line-height:1.2}}.monthly-review-head small,.monthly-review-foot{{display:block;margin-top:4px;color:#617486;font-size:12px;font-weight:700}}.monthly-review-head>span{{padding:5px 8px;border-radius:99px;background:#e8f1f7;color:#315a78;font-size:12px;font-weight:900;white-space:nowrap}}.monthly-review-note{{margin:12px 0;color:#536b7d;font-size:13px;line-height:1.65}}.monthly-action-grid,.monthly-metrics{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}}.monthly-action,.monthly-metric{{min-width:0;padding:10px;border:1px solid #e2e9ee;border-radius:8px;background:#fff}}.monthly-action small,.monthly-action span,.monthly-action em,.monthly-metric small{{display:block;color:#667788;font-size:11px;font-style:normal;line-height:1.4}}.monthly-action b,.monthly-metric b{{display:block;margin:4px 0 2px;font-size:16px;color:#1d2939;white-space:nowrap}}.monthly-action em{{margin-top:4px;overflow-wrap:anywhere}}.monthly-action.add b{{color:#D93025}}.monthly-action.reduce b{{color:#0B8F55}}.monthly-action.delete b{{color:#667085}}.monthly-review-play{{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}}.monthly-review-play button{{min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--st-accent,#2f6f9f);color:#fff;font:inherit;font-size:15px;font-weight:800;cursor:pointer}}.monthly-review-play a{{padding:12px 4px;color:var(--st-accent,#2f6f9f);font-size:14px;font-weight:800;text-decoration:none}}.monthly-review-foot{{margin-top:11px;padding-top:9px;border-top:1px solid #e2e9ee}}@media(max-width:640px){{.monthly-review{{padding:14px 12px}}.monthly-review h2{{font-size:21px}}.monthly-action-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}.monthly-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))}}.monthly-action b,.monthly-metric b{{font-size:15px}}}}
 </style>'''
 
 
@@ -30108,6 +30111,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/market-pulse.js?v=9"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
+<script defer src="/static/review-boot.js?v=1"></script>
 <script defer src="/static/fugle-live.js?v=20261221-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1228">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-35">
@@ -34503,7 +34507,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 _NOTICE_READ_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="notice-read")
 
 
-_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events", "zone", "price", "ahead"})
+_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events", "zone", "price", "review", "ahead"})
 _NOTICE_SHARED_CACHE = {}
 _NOTICE_SHARED_CACHE_LOCK = threading.Lock()
 _NOTICE_SHARED_SECONDS = 60.0
@@ -34539,6 +34543,10 @@ def _read_notice_feed_fresh(job, uid, today):
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
+            if job == "review":
+                import review_show
+                cur.execute("SELECT MIN(snapshot_date) FROM portfolio_snapshots WHERE user_id = %s", (str(uid),))
+                return review_show.notices(taiwan_now(), is_twse_trading_day, today - timedelta(days=13), (cur.fetchone() or [None])[0])
             if isinstance(job, tuple) and job[0] == "__rotation__":
                 return _industry_map_store.latest_rotation(cur, job[1], job[2])
             return read_events(cur, job, uid, today)
@@ -34589,6 +34597,148 @@ def web_notifications(uid):
     center_html = render_center(category, feeds, unavailable, allowed=allowed,
                                 zones=_zone_alerts_of(uid), prices=_price_alerts.waiting_of(uid), today=today)
     response = make_response(respond_page("通知台", center_html, "portfolio"))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+# ── 本週、本月、年度回顧（review_show.py 計算，static/review/ 畫面）──
+
+_REVIEW_MAX_AGE = 4 * 366 * 86400
+_REVIEW_BUILDS = {}      # {(uid, 期別): [完成了沒, 結果, 時間]}；同一份只算一次
+_REVIEW_BUILDS_LOCK = threading.Lock()
+
+
+def _review_record_span(uid):
+    """這個人第一天和最近一天的組合紀錄。"""
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT MIN(snapshot_date), MAX(snapshot_date) FROM portfolio_snapshots WHERE user_id = %s", (str(uid).strip(),))
+            return cur.fetchone() or (None, None)
+    finally:
+        release_db_connection(conn)
+
+
+def _build_review(uid, name):
+    """算出一期回顧；結束了而且資料齊全的存起來，之後直接讀。回 None 表示這期沒有紀錄。"""
+    import review_show
+    from portfolio_performance import repair_valuations
+    from risk_check import smooth_splits
+
+    kind, start, end = review_show.parse(name)
+    snapshots = get_portfolio_snapshots(uid, days=(taiwan_today() - start).days + 100)
+    span = review_show.window(snapshots, name)
+    if not span:
+        return None
+    actions, traded = _portfolio_performance_actions(uid, snapshots[0]["date"], snapshots[-1]["date"])
+    points, _repaired, _missing = repair_valuations(
+        snapshots, actions, traded, lambda symbol, days: _portfolio_official_closes(symbol, days))
+    sales = get_realized_by_date(uid, snapshots[0]["date"])
+    if sales is None:
+        raise RuntimeError("賣出紀錄暫時讀不到")
+    segments = []
+    compute_twr(points, realized=sales, segments=segments)
+    lots = review_show.lots_of(get_positions(uid), get_realized_trades(uid, limit=5000))
+    codes = review_show.codes_between(lots, *span)[:80]
+    closes = (_fetch_recent_closes(codes, span="2y") if kind == "year" else _year_closes(codes)) if codes else {}
+    closes = {code: smooth_splits(rows) for code, rows in closes.items()}
+    stocks, missing = review_show.by_stock(lots, closes, *span, stock_display_name)
+    final = review_show.finished(name, taiwan_now(), is_twse_trading_day)
+    data = review_show.build(name, uid, points, review_show.daily(points, sales, segments), stocks, final)
+    if data and final and not missing:
+        _save_shared_data_snapshot(f"review:{uid}:{name}", data, data_date=span[1], source_meta={"kind": "review", "version": 1})
+    return data
+
+
+@app.get("/web/api/review")
+@web_login_required
+def web_api_review(uid):
+    """一期回顧的資料。第一次要抓收盤價，超過 15 秒先回 retry，畫面會再來拿。"""
+    import review_show
+    headers = {"Cache-Control": "private, no-store"}
+    name = str(request.args.get("id") or "")
+    parsed = review_show.parse(name)
+    if not parsed or parsed[1] > taiwan_today():
+        return jsonify({"data": None, "note": "沒有這一份回顧。"}), 404, headers
+    saved = _load_shared_data_snapshot(f"review:{uid}:{name}", max_age_seconds=_REVIEW_MAX_AGE)
+    if saved and isinstance(saved.get("payload"), dict):
+        return jsonify({"data": saved["payload"]}), 200, headers
+    key = (uid, name)
+    with _REVIEW_BUILDS_LOCK:
+        for old in [k for k, job in _REVIEW_BUILDS.items() if job[0].is_set() and time.monotonic() - job[2] > 600]:
+            _REVIEW_BUILDS.pop(old, None)
+        job = _REVIEW_BUILDS.get(key)
+        mine = job is None
+        if mine:
+            job = _REVIEW_BUILDS[key] = [threading.Event(), None, time.monotonic()]
+
+    def run():
+        try:
+            job[1] = {"data": _build_review(uid, name)}
+        except Exception as exc:
+            print(f"⚠️ 回顧計算失敗 {name}：{type(exc).__name__}: {exc}", flush=True)
+        finally:
+            job[2] = time.monotonic()
+            job[0].set()
+
+    if mine:
+        _refresh_in_thread(run)
+    if not job[0].wait(15):
+        return jsonify({"data": None, "retry": True}), 200, headers
+    if job[1] is None:
+        with _REVIEW_BUILDS_LOCK:
+            _REVIEW_BUILDS.pop(key, None)
+        return jsonify({"data": None, "note": "現在讀不到資料，等一下再試。"}), 200, headers
+    return jsonify(job[1] if job[1]["data"] else {"data": None, "note": "這段時間沒有足夠的組合紀錄。"}), 200, headers
+
+
+@app.route("/web/api/review/due", methods=["GET", "POST"])
+@web_login_required
+def web_api_review_due(uid):
+    """打開 App 時問一次：有沒有剛結束、還沒看過的回顧。跳出來之後用 POST 記下來，換手機也不會再跳。
+
+    還沒到時間或這支手機看過了，都不用查資料庫。
+    """
+    import review_show
+    headers = {"Cache-Control": "private, no-store"}
+    names = [name for name in str(request.values.get("seen") or "").split(",") if review_show.parse(name)][:9]
+    seen_key = f"review_seen:{uid}"
+    if request.method == "POST":
+        # 只記現在會自動跳的那幾份；翻以前的回顧不用寫資料庫。
+        names = [name for name in review_show.due(taiwan_now(), is_twse_trading_day) if name in names]
+        if not names:
+            return jsonify({"ok": True}), 200, headers
+        saved = (_load_shared_data_snapshot(seen_key, max_age_seconds=_REVIEW_MAX_AGE) or {}).get("payload") or {}
+        kept = list(dict.fromkeys(names + list(saved.get("ids") or [])))[:12]
+        _save_shared_data_snapshot(seen_key, {"ids": kept}, data_date=taiwan_today(), source_meta={"kind": "review_seen"})
+        return jsonify({"ok": True}), 200, headers
+    now = taiwan_now()
+    waiting = review_show.due(now, is_twse_trading_day, names)
+    if waiting:
+        saved = (_load_shared_data_snapshot(seen_key, max_age_seconds=_REVIEW_MAX_AGE) or {}).get("payload") or {}
+        waiting = review_show.due(now, is_twse_trading_day, names + list(saved.get("ids") or []))
+    if waiting:
+        first, latest = _review_record_span(uid)
+
+        def ready(name):
+            _kind, start, end = review_show.parse(name)
+            session = review_show.last_session(start, end, is_twse_trading_day)
+            # 收盤後要等今天的組合紀錄存好；隔天還沒有就是那天沒有持股，用有的部分。
+            return bool(first and first < session and latest >= (session if now.date() <= session + timedelta(days=1) else start))
+        waiting = [name for name in waiting if ready(name)]
+    return jsonify({"ids": waiting}), 200, headers
+
+
+@app.route("/web/review")
+@web_login_required
+def web_review(uid):
+    import review_show
+    now, first = taiwan_now(), _review_record_span(uid)[0]
+    rows = []
+    if first:
+        since = max(first + timedelta(days=1), now.date() - timedelta(days=400))
+        rows = review_show.ended(now, is_twse_trading_day, since)
+    response = make_response(respond_page("所有回顧", review_show.render_list(rows, is_twse_trading_day, request.args.get("open", "")), "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -36393,7 +36543,6 @@ trade_journal.register(
 def web_positions_risk(uid):
     """持股頁「體檢」分頁：點開才算，一年收盤留在記憶體共用。"""
     import risk_check
-    global _RISK_CLOSES
     headers = {"Cache-Control": "no-store"}
     try:
         held = sorted(merge_positions(get_positions(uid)), key=lambda p: -p["cost"] * p["shares"])[:risk_check.MAX_HOLDINGS]
@@ -36405,22 +36554,7 @@ def web_positions_risk(uid):
     items = [{"code": p["code"], "name": stock_display_name(p["code"]), "shares": float(p["shares"]),
               "group": risk_check.etf_group(p["code"]) or _industry_group(industries.get(p["code"]))}
              for p in held]
-    if _RISK_CLOSES is None:
-        _RISK_CLOSES = risk_check.CloseStore()
-
-    def fetch(codes):
-        out = {}
-        if "TAIEX" in codes:
-            out["TAIEX"] = _fetch_taiex_history("1y")
-        stocks = [code for code in codes if code != "TAIEX"]
-        out.update(_fetch_recent_closes(stocks, span="1y") if stocks else {})
-        for code in [code for code in stocks if not out.get(code)][:5]:  # 讀不到的用各內頁存下來的日線
-            out[code] = [row[:2] for row in _bar_rows(_daily_bars().get(code))]
-        return out
-
-    market_open = _is_taiwan_intraday_window()
-    closes = _RISK_CLOSES.get(["TAIEX", *(p["code"] for p in items)], fetch,
-                              (taiwan_today(), market_open), 1800 if market_open else 3 * 3600)
+    closes = _year_closes(["TAIEX", *(p["code"] for p in items)])
     data = risk_check.analyze(items, closes, closes.get("TAIEX") or [])
     if not data:
         return jsonify({"data": None, "retry": True, "note": "現在讀不到股價，等一下再試。"}), 200, headers
@@ -36428,6 +36562,27 @@ def web_positions_risk(uid):
 
 
 _RISK_CLOSES = None
+
+
+def _year_closes(codes):
+    """{代號: [(日期, 收盤)]} 一年份；記憶體裡大家共用一份，體檢和每週每月的回顧都用它。"""
+    import risk_check
+    global _RISK_CLOSES
+    if _RISK_CLOSES is None:
+        _RISK_CLOSES = risk_check.CloseStore()
+
+    def fetch(missing):
+        out = {}
+        if "TAIEX" in missing:
+            out["TAIEX"] = _fetch_taiex_history("1y")
+        stocks = [code for code in missing if code != "TAIEX"]
+        out.update(_fetch_recent_closes(stocks, span="1y") if stocks else {})
+        for code in [code for code in stocks if not out.get(code)][:5]:  # 讀不到的用各內頁存下來的日線
+            out[code] = [row[:2] for row in _bar_rows(_daily_bars().get(code))]
+        return out
+
+    market_open = _is_taiwan_intraday_window()
+    return _RISK_CLOSES.get(codes, fetch, (taiwan_today(), market_open), 1800 if market_open else 3 * 3600)
 
 
 def _cached_mis_quotes(codes):
@@ -48458,6 +48613,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         + '</div><button type="button" class="hv2-more" data-hv2-more hidden>查看其餘持股 ▾</button></div></section>')
     # 首頁不再重複顯示圓餅圖；目標配置由原本的配置功能負責。
     _home_allocation_html = ''
+
 
     # 記憶體裡有上一份「要注意」就跟著頁面一起給，不為了它多等。
     home_watch_now = (_HOME_WATCH_CACHE.get((tuple(sorted(str(h.get("code") or "").strip() for h in holdings or [] if h.get("code"))), calendar_today)) or (0, {}))[1]

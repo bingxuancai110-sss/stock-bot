@@ -21,9 +21,10 @@ CATEGORIES = {
     "holding_events": ("持股事件", "/web/positions"),
     "swing": ("波段", "/web/workbench?tab=波段"),
     "zone": ("支撐壓力", "/web/stocks"),
+    "review": ("回顧", "/web/review"),
 }
 # 你的：和自己的持股、自選或按過的「加入通知」有關，一則一列，也只有這些算進鈴鐺的未讀數。
-MINE = ("price", "zone", "swing", "holding_events", "etf_anomaly", "etf_lookup", "leaderboard")
+MINE = ("review", "price", "zone", "swing", "holding_events", "etf_anomaly", "etf_lookup", "leaderboard")
 # 自己股票的例行公告（子公司、捐贈、人事稽核之類）：列在後面給想看的人看，不算未讀。
 ROUTINE = "routine"
 AHEAD = "ahead"      # 不是通知，是最上面的「接下來」
@@ -374,6 +375,7 @@ def read_holding_events(cur, uid, since):
 OPEN_DAYS = 3      # 最近幾個有消息的日子直接攤開，更早的收起來
 # 圖示：(線條, 是否實心)。實心的是要你看價位或買賣的，淺色的知道就好。
 ICONS = {
+    "review": ("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M10 8.5v7l5.5-3.5z", True),
     "price": ("M18 9a6 6 0 0 0-12 0c0 6-2 6-2 8h16c0-2-2-2-2-8M10 20.5h4", True),
     "zone": ("M3 8h18M4 19l5-6 4 3 7-12", True),
     "swing": ("M7 20V5m0 0L3.5 8.5M7 5l3.5 3.5M17 4v15m0 0-3.5-3.5M17 19l3.5-3.5", True),
@@ -421,6 +423,8 @@ def _names(names, limit=3):
 def _plain(kind, event):
     """一則「你的通知」：(股票或基金名, 標題, 摘要, 點過去的網址)。"""
     title, detail, key = event["title"], event.get("detail") or "", event.get("event_key") or ""
+    if kind == "review":
+        return title, title, detail, _href("/web/review", open=key)
     if kind == "price":
         from price_alerts import link
         return event["name"], title, detail, escape(link(event["code"]), quote=True)
