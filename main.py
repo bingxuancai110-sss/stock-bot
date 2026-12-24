@@ -30362,7 +30362,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
-<link rel="stylesheet" href="/static/today.css?v=home-1231">
+<link rel="stylesheet" href="/static/today.css?v=home-1232">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=33"></script>
@@ -46914,7 +46914,7 @@ _HV2_JS = r'''<script>
     if(b.hidden!==hide)b.hidden=hide;if(b.textContent!==label)b.textContent=label;
     b.setAttribute('aria-expanded',String(open));
   }
-  function syncAll(){root.querySelectorAll('[data-hv2-group]').forEach(syncGroup);syncImpact();syncToday();}
+  function syncAll(){syncImpact();root.querySelectorAll('[data-hv2-group]').forEach(syncGroup);syncToday();}
   // 走勢對決：近一個月我和大盤，贏的地方塗紅、輸的塗綠；下面是每天贏或輸。
   var duelKey='';
   function curve(points){
@@ -47022,23 +47022,93 @@ _HV2_JS = r'''<script>
     });
     box.replaceChildren(fragment);
   }
+  // 貢獻卡兩種看法：影響總資產（百分點）或個股自己的漲跌幅。選過的看法記在這支手機上。
+  var IMPACT_KEY='stockbot_impact_view',impactMode='share',impactRun=0;
+  try{if(localStorage.getItem(IMPACT_KEY)==='pct')impactMode='pct';}catch(ignore){}
+  function impactValue(row){return Number(impactMode==='pct'?row.dataset.stockPct:row.dataset.contribution);}
+  function impactText(value){return Number.isFinite(value)?signed(value)+(impactMode==='pct'?'%':''):'—';}
   function syncImpact(){
     var rows=Array.prototype.slice.call(root.querySelectorAll('[data-home-chart-row]'));
-    var mx=Math.max.apply(null,rows.map(function(row){return Math.abs(Number(row.dataset.contribution))||0;}).concat([0.0001]));
+    var mx=Math.max.apply(null,rows.map(function(row){return Math.abs(impactValue(row))||0;}).concat([0.0001]));
     rows.forEach(function(row){
       formatImpactDetail(row);
-      var raw=Number(row.dataset.contribution),strong=row.querySelector('strong'),bar=row.querySelector('.hv2-cbar i');
-      writeText(strong,Number.isFinite(raw)?signed(raw):'—');tone(strong,raw);
+      var raw=impactValue(row),strong=row.querySelector('strong'),bar=row.querySelector('.hv2-cbar i');
+      writeText(strong,impactText(raw));tone(strong,raw);
       if(bar){bar.style.width=(Number.isFinite(raw)?Math.min(100,Math.abs(raw)/mx*100):0).toFixed(1)+'%';bar.dataset.direction=raw>0?'up':raw<0?'down':'flat';}
     });
+    var section=root.querySelector('.home-impact-section'),toggle=root.querySelector('.hi-mode');
+    if(section)section.dataset.view=impactMode;
+    if(toggle){
+      toggle.dataset.impactMode=impactMode;
+      toggle.querySelectorAll('[data-impact-view]').forEach(function(button){button.setAttribute('aria-pressed',String(button.dataset.impactView===impactMode));});
+    }
     var split=root.querySelector('[data-impact-split]');if(!split)return;
-    var counts=(split.dataset.counts||'').split(','),sums=(split.dataset.sums||'').split(',').map(Number);
+    var counts=(split.dataset.counts||'').split(',').map(Number),sums=(split.dataset.sums||'').split(',').map(Number);
     ['positive','negative'].forEach(function(side,i){
-      writeText(root.querySelector('[data-impact-count="'+side+'"]'),(i?'拖累 ':'拉抬 ')+(Number(counts[i])||0)+' 檔');
-      writeText(root.querySelector('[data-impact-sum="'+side+'"]'),sums[i]?signed(sums[i]):'0.00');
+      var list=root.querySelector('[data-home-contribution-rows="'+side+'"]'),own=[],total=sums[i]||0;
+      if(list){
+        own=Array.prototype.slice.call(list.querySelectorAll('[data-home-chart-row]'));
+        // 照目前看的數字排名次：拉抬由大到小，拖累由最深開始。
+        var sorted=own.slice().sort(function(a,b){return i?impactValue(a)-impactValue(b):impactValue(b)-impactValue(a);});
+        if(sorted.some(function(row,n){return row!==own[n];}))sorted.forEach(function(row){list.appendChild(row);});
+      }
+      if(impactMode==='pct')total=own.length?own.reduce(function(sum,row){return sum+(impactValue(row)||0);},0)/own.length:0;
+      var sum=root.querySelector('[data-impact-sum="'+side+'"]');
+      writeText(root.querySelector('[data-impact-count="'+side+'"]'),(i?'拖累 ':'拉抬 ')+(counts[i]||0)+' 檔');
+      writeText(sum,total?impactText(total):'0.00');
+      if(sum){sum.classList.toggle('up',total?total>0:!i);sum.classList.toggle('down',total?total<0:!!i);}
     });
-    var up=Math.abs(sums[0])||0,total=up+(Math.abs(sums[1])||0);
-    split.hidden=!total;if(total)split.style.setProperty('--share',100*up/total+'%');
+    // 影響總資產時，橫條是兩邊力道；看漲跌時，是兩邊檔數。
+    var weights=impactMode==='pct'?counts:sums,up=Math.abs(weights[0])||0,all=up+(Math.abs(weights[1])||0);
+    split.hidden=!all;if(all)split.style.setProperty('--share',100*up/all+'%');
+  }
+  // 切換時：按鈕滑塊移過去、名次換位、數字滾到新值、長條伸縮。
+  function switchImpact(mode){
+    if(mode===impactMode)return;
+    var section=root.querySelector('.home-impact-section');if(!section)return;
+    var still=matchMedia('(prefers-reduced-motion: reduce)').matches||!section.animate;
+    function number(el){return el?Number(el.textContent.replace(/[^\d.+-]/g,'')):NaN;}
+    var rows=new Map(),sums=[];
+    if(!still)section.querySelectorAll('[data-home-chart-row]').forEach(function(row){
+      var bar=row.querySelector('.hv2-cbar i');
+      rows.set(row,{top:row.hidden?null:row.getBoundingClientRect().top,width:bar?bar.getBoundingClientRect().width:0,value:number(row.querySelector('strong'))});
+    });
+    if(!still)section.querySelectorAll('[data-impact-sum]').forEach(function(el){sums.push([el,number(el)]);});
+    impactMode=mode;var run=++impactRun;
+    try{localStorage.setItem(IMPACT_KEY,mode);}catch(ignore){}
+    syncAll();
+    if(still)return;
+    var ease='cubic-bezier(.22,.8,.24,1)',counters=[],order={positive:0,negative:0};
+    rows.forEach(function(old,row){
+      if(row.hidden||!row.isConnected)return;
+      var side=row.parentNode.dataset.homeContributionRows,delay=(order[side]++)*45;
+      var shift=old.top===null?14:old.top-row.getBoundingClientRect().top;
+      row.getAnimations().forEach(function(a){a.cancel();});
+      row.animate([{transform:'translateY('+shift+'px)',opacity:old.top===null?0:1},{transform:'translateY(0)',opacity:1}],{duration:460,delay:delay,easing:ease,fill:'backwards'});
+      var bar=row.querySelector('.hv2-cbar i');
+      if(bar){
+        bar.getAnimations().forEach(function(a){a.cancel();});
+        var target=bar.style.width;
+        bar.animate([{width:old.width+'px'},{width:target}],{duration:520,delay:delay,easing:ease,fill:'backwards'});
+      }
+      counters.push({el:row.querySelector('strong'),from:old.value,to:function(){return impactValue(row);},delay:delay});
+    });
+    sums.forEach(function(pair){
+      var el=pair[0],final=el.textContent,to=number(el);
+      el.animate([{transform:'translateY(9px)',opacity:0},{transform:'translateY(0)',opacity:1}],{duration:320,easing:ease});
+      counters.push({el:el,from:pair[1],to:function(){return to;},final:final,delay:0});
+    });
+    var start=performance.now();
+    (function step(now){
+      if(run!==impactRun||!section.isConnected)return;
+      var busy=false;
+      counters.forEach(function(c){
+        var p=Math.max(0,Math.min(1,((now||start)-start-c.delay)/480)),to=c.to();
+        if(p<1){busy=true;writeText(c.el,impactText(c.from+(to-c.from)*(1-Math.pow(1-p,3))));}
+        else if(!c.done){c.done=true;writeText(c.el,c.final!==undefined?c.final:impactText(to));}
+      });
+      if(busy)requestAnimationFrame(step);
+    })(start);
   }
   root.addEventListener('click',function(ev){
     var tile=ev.target.closest('[data-home-tile]');
@@ -47055,6 +47125,8 @@ _HV2_JS = r'''<script>
       });
       return;
     }
+    var view=ev.target.closest('[data-impact-view]');
+    if(view){switchImpact(view.dataset.impactView);return;}
     var chartRow=ev.target.closest('[data-home-chart-row]');
     if(chartRow){var detail=chartRow.querySelector('[data-hv2-chart-detail]'),open=chartRow.getAttribute('aria-expanded')!=='true';if(detail)detail.hidden=!open;chartRow.setAttribute('aria-expanded',open?'true':'false');return;}
     var more=ev.target.closest('[data-hv2-more]');
@@ -47267,7 +47339,8 @@ def _render_home_v2(d):
   <section class="hv2-watch" data-home-watch aria-label="要注意的持股" hidden></section>
 
   <section class="hv2-sec home-impact-section" aria-label="今日持股對組合的影響">
-    <div class="hv2-st"><span class="hv2-h">今日組合貢獻</span><span class="hv2-cnt">{"" if d["contribution_day_label"] == "今日" else html.escape(d["contribution_day_label"]) + "・"}影響總資產 %</span></div>
+    <div class="hv2-st"><span class="hv2-h">今日組合貢獻</span><div class="hi-mode" data-impact-mode="share" role="group" aria-label="切換貢獻卡的數字"><i aria-hidden="true"></i><button type="button" data-impact-view="share" aria-pressed="true">影響總資產</button><button type="button" data-impact-view="pct" aria-pressed="false">個股漲跌</button></div></div>
+    {"" if d["contribution_day_label"] == "今日" else '<p class="hi-day">' + html.escape(d["contribution_day_label"]) + '</p>'}
     {d["stale_notice"]}{d.get("impact_basis_notice", "")}
     <div class="hv2-impact">
       <div data-impact-split data-counts="{','.join(map(str, d.get('impact_counts', [])))}" data-sums="{','.join(f'{v:.6f}' for v in d.get('impact_sums', []))}" hidden><i aria-hidden="true"><i></i></i></div>
