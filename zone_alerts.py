@@ -1,9 +1,10 @@
-"""套牢區通知：使用者按「加入通知」之後，碰到、站上、跌破時各講一次。
+"""支撐壓力通知：使用者按「加入通知」之後，碰到壓力、收盤站上、收盤跌破支撐時各講一次。
 
-價位和判斷規則都來自 cost_basis.pressure；這裡只決定「現在該不該講、講什麼」，不連網、不碰資料庫。
-一筆提醒有兩種狀態：
-- watch   等股價碰到上方最大的套牢區，區間每個交易日重算一次。
-- touched 碰到了，區間從此固定；收盤站上或跌破就有結果，20 個交易日都沒結果就重新等。
+價位來自 cost_basis.turning_points；這裡只決定「現在該不該講、講什麼」，不連網、不碰資料庫。
+按下去時的兩個價位固定住，收盤站上或跌破才算有結果；每天重算的話支撐會一直跟著股價跑，容易被洗出去。
+- watch   等著。high 壓力、stop 支撐，都是空的就等下一次盤中重算。
+- touched 已經講過「碰到壓力」，等收盤的結果。
+- rest    跌破支撐講過了，隔一陣子再重新找價位。
 """
 from html import escape
 from urllib.parse import urlencode
@@ -11,8 +12,8 @@ from urllib.parse import urlencode
 import push_layout
 from cost_basis import _money as money
 
-HOLD_DAYS = 20     # 碰到之後最多等幾個交易日
-REST_DAYS = 28     # 有結果之後幾個日曆天內，已經在區間裡的股價不再當成新的一次
+HOLD_DAYS = 60     # 同一組價位最多用幾個交易日，之後重新找
+REST_DAYS = 14     # 有結果之後幾個日曆天內：跌破的先休息，站上的不再講「碰到」
 LIMIT = 30         # 一個人最多同時等幾檔
 CREATE_SQL = ("""
 CREATE TABLE IF NOT EXISTS zone_alerts (
@@ -38,45 +39,50 @@ CREATE TABLE IF NOT EXISTS zone_alert_events (
 
 BELL = ('<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
         'stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-2 7-2 9h16c0-2-2-2-2-9M10 21h4"/></svg>')
-_PRESS = "var b=this;import('/static/zone-alert.js?v=2').then(function(m){{m.{}(b)}})"
+_PRESS = "var b=this;import('/static/zone-alert.js?v=3').then(function(m){{m.{}(b)}})"
 
 
 def first_state(block, day):
-    """剛加入時存什麼：已經在套牢區裡就直接固定區間，其他情況先等。"""
+    """剛加入或重新找價位時存什麼。今天已經碰到壓力的，使用者在畫面上看到了，不必再通知一次。"""
     inside = bool(block) and block["state"] == "inside"
-    usable = inside or bool(block) and block["state"] == "ahead"
+    high, stop = (block["high"], block["stop"]) if block else (None, None)
     return {"state": "touched" if inside else "watch", "level_day": day, "touched_on": day if inside else None,
-            **{key: block[key] if usable else None for key in ("low", "high", "stop")}}
+            "low": high, "high": high, "stop": stop}
 
 
-def reached(alert, block, day):
-    """重算出來的區間說股價已經在裡面：上次檢查之後才碰到的才算。剛有結果的那陣子不算。"""
-    rested = not alert["resolved_on"] or (day - alert["resolved_on"]).days > REST_DAYS
-    return bool(block) and block["state"] == "inside" and rested
+def rested(alert, day):
+    return not alert["resolved_on"] or (day - alert["resolved_on"]).days > REST_DAYS
 
 
-def outcome(alert, close, day, waited):
-    """碰到之後看收盤：broke 站上、failed 跌破、expired 等太久、None 還沒結果。waited 是碰到後過了幾個交易日。"""
-    if close >= alert["high"]:
+def outcome(alert, close, waited):
+    """看收盤：broke 站上、failed 跌破、expired 等太久、None 還沒結果。waited 是這組價位用了幾個交易日。"""
+    if alert["high"] is not None and close >= alert["high"]:
         return "broke"
-    if close < alert["stop"] and day > alert["touched_on"]:
+    if alert["stop"] is not None and close < alert["stop"]:
         return "failed"
     return "expired" if waited >= HOLD_DAYS else None
 
 
+def _plan(alert, sep):
+    """「站上 X 續抱、跌破 Y 停損」，沒有的那邊不寫。"""
+    parts = [(f'站上 {money(alert["high"])} 續抱' if alert["high"] is not None else ""),
+             (f'跌破 {money(alert["stop"])} 停損' if alert["stop"] is not None else "")]
+    return sep.join(filter(None, parts))
+
+
 SIDE = {"touch": "up", "broke": "up", "failed": "down"}
-_TAIL = {"touch": "碰到套牢區", "broke": "站上套牢區", "failed": "沒過套牢區"}
+_TAIL = {"touch": "碰到壓力", "broke": "站上壓力", "failed": "跌破支撐"}
 
 
 def describe(event):
     """一檔一則：(標題, 內文)。"""
-    price, high, stop = (money(event[key]) for key in ("price", "high", "stop"))
+    price = money(event["price"])
     title = f'{event["name"]} {_TAIL[event["kind"]]}'
     if event["kind"] == "touch":
-        return title, f"股價 {price}，先看收盤\n站上 {high} 續抱\n跌破 {stop} 賣出"
+        return title, f"股價 {price}，先看收盤\n" + _plan(event, "\n")
     if event["kind"] == "broke":
-        return title, f"收盤 {price}，站上 {high}\n可以續抱"
-    return title, f"收盤 {price}，跌破 {stop}\n賣出訊號"
+        return title, f'收盤 {price}，站上 {money(event["high"])}\n可以續抱'
+    return title, f'收盤 {price}，跌破 {money(event["stop"])}\n停損價到了'
 
 
 def messages(events):
@@ -87,9 +93,9 @@ def messages(events):
         if len(found) == 1:
             out.append((*describe(found[0]), [found[0]["code"]], kind))
         elif found:
-            line = {"touch": lambda e: f'{e["name"]} 守 {money(e["stop"])}，過 {money(e["high"])}',
+            line = {"touch": lambda e: f'{e["name"]} {money(e["price"])}，壓力 {money(e["high"])}',
                     "broke": lambda e: f'{e["name"]} {money(e["price"])}，續抱',
-                    "failed": lambda e: f'{e["name"]} {money(e["price"])}，賣出訊號'}[kind]
+                    "failed": lambda e: f'{e["name"]} {money(e["price"])}，停損價到了'}[kind]
             out.append((push_layout.who([event["name"] for event in found], _TAIL[kind]),
                         push_layout.rows(map(line, found), "檔"), [event["code"] for event in found], kind))
     return out
@@ -108,10 +114,12 @@ def notice(event):
 
 def status(alert):
     """通知台「正在幫你看」那一行。"""
-    if alert["high"] is None:
-        return "上方出現新的套牢區再通知"
-    ends = f'站上 {money(alert["high"])} 續抱，跌破 {money(alert["stop"])} 賣出'
-    return f'已經碰到，{ends}' if alert["state"] == "touched" else f'等股價到 {money(alert["low"])}'
+    if alert["state"] == "rest":
+        return "已經跌破支撐，過兩週再重新找價位"
+    plan = _plan(alert, "，")
+    if not plan:
+        return "下個交易日重新找價位"
+    return f"已經碰到壓力，{plan}" if alert["state"] == "touched" else plan
 
 
 CSS = """.za{margin:12px 0 2px}.za button.za-add{display:flex!important;align-items:center;justify-content:center;gap:7px;width:100%;min-height:46px;margin:0;border:0!important;border-radius:11px;
@@ -121,21 +129,20 @@ background:var(--brass,#2f6f9f)!important;color:#fff!important;-webkit-text-fill
 .za[data-on="0"] .za-done,.za[data-on="1"] button.za-add{display:none!important}.za .za-note{margin:6px 0 0!important;font-size:12px!important}.za .za-note a{font-weight:700;color:var(--ink)}"""
 
 
-def note(on, reach):
-    """按鈕下面那句：會通知什麼，以及現在收不收得到。"""
-    if not on:
-        return "碰到套牢區，或收盤站上、跌破時提醒你。"
-    if reach:
-        return "碰到、站上或跌破時通知你。"
-    return '手機通知還沒開，現在只會留在通知台。<a href="/web/settings?s=notify">去開啟 ›</a>'
+def note(alert, reach):
+    """按鈕下面那句：會通知什麼，以及現在收不收得到。alert 是已經加入的那一筆，還沒加入給 None。"""
+    if not alert:
+        return "碰到壓力，或收盤站上、跌破時提醒你。價位以按下時為準。"
+    text = f"{status(alert)}。"
+    return text if reach else f'{text}手機通知還沒開，現在只會留在通知台。<a href="/web/settings?s=notify">去開啟 ›</a>'
 
 
-def button(code, name, on, reach):
+def button(code, name, alert, reach):
     """成本卡片裡的「加入通知」。內容是晚點才載入的片段，所以動作寫在 onclick 裡再去拿程式。"""
-    return (f'<style>{CSS}</style><div class="za" data-on="{int(on)}" data-code="{escape(str(code), quote=True)}" data-name="{escape(str(name), quote=True)}">'
+    return (f'<style>{CSS}</style><div class="za" data-on="{int(bool(alert))}" data-code="{escape(str(code), quote=True)}" data-name="{escape(str(name), quote=True)}">'
             f'<button type="button" class="za-add" onclick="{_PRESS.format("add")}">{BELL}<span>加入通知</span></button>'
             f'<div class="za-done"><b>✓ 已加入通知台</b><button type="button" class="za-off" onclick="{_PRESS.format("remove")}">取消</button></div>'
-            f'<p class="za-note" role="status">{note(on, reach)}</p></div>')
+            f'<p class="za-note" role="status">{note(alert, reach)}</p></div>')
 
 
 def waiting(alerts):
@@ -144,9 +151,9 @@ def waiting(alerts):
         return ""
     rows = "".join(
         f'<div class="nz-row" data-code="{escape(alert["code"], quote=True)}"><a data-app-nav="1" href="{escape(link(alert["code"]))}"><b>{escape(alert["name"])}</b>'
-        f'<small>{escape(status(alert))}</small></a><button type="button" aria-label="取消 {escape(alert["name"], quote=True)} 的套牢區通知" '
+        f'<small>{escape(status(alert))}</small></a><button type="button" aria-label="取消 {escape(alert["name"], quote=True)} 的支撐壓力通知" '
         f'onclick="{_PRESS.format("drop")}">取消</button></div>' for alert in alerts)
-    return (f'<style>{LIST_CSS}</style><section class="nz"><h2>套牢區提醒 <small><span data-nz-count>{len(alerts)}</span> 檔等待中</small></h2>'
+    return (f'<style>{LIST_CSS}</style><section class="nz"><h2>支撐壓力提醒 <small><span data-nz-count>{len(alerts)}</span> 檔等待中</small></h2>'
             f'<div class="notice-list">{rows}</div></section>')
 
 

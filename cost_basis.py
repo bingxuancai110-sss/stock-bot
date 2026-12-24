@@ -12,16 +12,13 @@ from datetime import date
 from html import escape
 import gzip
 import json
-from math import exp, log
 from pathlib import Path
+
+import price_levels
 
 RATIO_FILE = Path(__file__).with_name("data") / "daytrade_ratio.json.gz"
 LEVELS = 48        # 熱區上下切幾層
-STEP = .01         # 找套牢區用的格子：1% 一格
-# 390 檔上市櫃股票 2017–2026 年碰到套牢區之後 20 個交易日的結果：
-# (這區至少占多少股票, 次數, 收盤站上%, 跌回%, 運氣最差的一成 抱著不動跌幅%, 跌回隔天賣跌幅%, 跌回隔天賣平均少賺幾%)
-# 收盤後才知道有沒有跌回，所以用隔天收盤價算賣出。
-HISTORY = ((.25, 2997, 22, 66, 14, 9, 0), (.10, 2948, 31, 61, 15, 9, .3), (0, 2708, 42, 55, 14, 9, .6))
+RECENT = 3         # 站上或跌破之後，幾個交易日內還算「剛」
 BUTTON_SLOT = "<!--zone-alert-->"   # 「加入通知」每個人狀態不同，內容共用快取後才補上
 PERIODS = (("3m", "三個月", 62), ("6m", "半年", 123), ("1y", "一年", 245))
 _RATIOS = None
@@ -52,11 +49,11 @@ def _ratio_at(ratios, day):
 def layers(stock, shares, ratios=()):
     """每個交易日留到今天的持股：([(低, 高, 占總股數比例)], 還沒換手過的比例)，新的在前。"""
     days, keep = _daily(stock, shares, ratios)
-    return [(low, high, weight) for low, high, _close, weight, _after in reversed(days) if weight > 0], keep
+    return [(low, high, weight) for low, high, weight, _factor in reversed(days) if weight > 0], keep
 
 
 def _daily(stock, shares, ratios=()):
-    """([(低, 高, 收, 留到今天的比例, 那天之後都沒換手的比例)], 還沒換手過的比例)，舊的在前；價格都已還原股利。"""
+    """([(低, 高, 留到今天的比例, 還原比例)], 還沒換手過的比例)，舊的在前；價格都已還原股利。"""
     names = ("close_dates", "closes", "highs", "lows", "volumes")
     columns = [stock.get(name) or [] for name in names]
     if not columns[0] or len({len(column) for column in columns}) != 1:
@@ -72,7 +69,7 @@ def _daily(stock, shares, ratios=()):
         factor = min(factor, (adj or close) / close)
         turnover = min(max(volume or 0, 0) * (1 - _ratio_at(ratios, str(day)[:10])) / shares, 1.0)
         low, high = sorted((float(low or close), float(high or close)))
-        out.append((low * factor, high * factor, close * factor, keep * turnover, keep))
+        out.append((low * factor, high * factor, keep * turnover, factor))
         keep *= 1 - turnover
     return out[::-1], keep
 
@@ -112,75 +109,30 @@ def _zone(parts, low, high):
     return (start, end, share) if share >= .005 else None
 
 
-def _crowd(hist, start, end):
-    """第 start 到 end 格裡最多人套牢的一區 (起, 迄, 量)；格子是 1% 一格。"""
-    if end - start < 4:
-        return None
-    pick = lambda i: hist.get(i, 0.0)
-    smooth = [sum(k * pick(i + j) for j, k in zip((-2, -1, 0, 1, 2), (1, 2, 3, 2, 1))) / 9 for i in range(start, end)]
-    peak = max(range(len(smooth)), key=smooth.__getitem__)
-    if smooth[peak] <= 0:
-        return None
-    first = last = peak
-    while first > 0 and smooth[first - 1] >= smooth[peak] * .6 and peak - first < 10:
-        first -= 1
-    while last < len(smooth) - 1 and smooth[last + 1] >= smooth[peak] * .6 and last - peak < 10:
-        last += 1
-    return start + first, start + last + 1, sum(pick(i) for i in range(start + first, start + last + 1))
+def turning_points(bars, factors):
+    """現價附近的支撐和壓力，以及最近三天有沒有收盤站上或跌破；資料不足回 None。
 
-
-def pressure(days):
-    """上方最大的套牢區，以及股價和它的關係；上方沒什麼人套牢時回 None。
-
-    規則和歷史驗證同一套 (數字見 HISTORY)：在現價上方 3% 到一年高點之間找最多人買的一區；
-    最近 20 天內碰到過就沿用碰到那天的區間，收盤站上區頂算突破、收盤跌破區底再 3% 算沒過。
-    state: ahead 還沒到、inside 正在裡面、broke 剛站上、failed 剛跌回。
+    bars 由舊到新，每根 (日期, 收盤, 最高, 最低)；factors 是同一天的還原比例，除息日不會被當成跌破。
+    state: ahead 還在中間、inside 今天碰到壓力、broke 剛站上壓力、failed 剛跌破支撐。
+    high 壓力、stop 支撐 (沒有就是 None)；line 是剛被站上或跌破的那個價位。
     """
-    if len(days) < 60:
+    last = len(bars) - 1
+    if last < 24:
         return None
-    base = log(min(low for low, *_rest in days) * .98)
-    at = lambda price: (log(price) - base) / STEP
-    price_of = lambda i: exp(base + i * STEP)
-    hist = {}
-
-    def add(day):
-        low, high, _close, weight, _after = day
-        start, end = at(low), max(at(high), at(low) + 1e-6)
-        for i in range(int(start), int(end) + 1):
-            hist[i] = hist.get(i, 0.0) + weight * max(0.0, min(i + 1, end) - max(i, start)) / (end - start)
-
-    def zone(t):
-        """用第 t 天收盤後的持股找套牢區。"""
-        ceiling = max(day[1] for day in days[max(0, t - 249):t + 1])
-        found = _crowd(hist, int(at(days[t][2]) + 3), int(at(ceiling)) + 1)
-        share = found[2] / days[t][4] if found and days[t][4] > 0 else 0
-        return (found[0], found[1], share) if share >= .01 else None
-
-    def result(state, found, **extra):
-        return {"state": state, "low": price_of(found[0]), "high": price_of(found[1]), "stop": price_of(found[0] - 3), "share": found[2], **extra}
-
-    total = len(days)
-    first = max(total - 20, 1)
-    for day in days[:first]:
-        add(day)
-    for t in range(first, total):
-        found = zone(t - 1)
-        if found and at(days[t][1]) >= found[0]:
-            for u in range(t, total):
-                close, ago = at(days[u][2]), total - 1 - u
-                state = "broke" if close >= found[1] else "failed" if u > t and close < found[0] - 3 else ""
-                if state and ago <= 5:
-                    return result(state, found, ago=ago)
-                if state:
-                    break
-            else:
-                return result("inside", found)
-            for day in days[t:]:
-                add(day)
-            break
-        add(days[t])
-    found = zone(total - 1)
-    return result("ahead", found) if found else None
+    around = lambda t: price_levels.nearby(bars[max(0, t - 60):t], bars[t][1])
+    price = bars[last][1]
+    support, resistance = around(last)
+    found = {"state": "ahead", "high": resistance, "stop": support, "line": None}
+    if resistance and bars[last][2] >= resistance:
+        found["state"] = "inside"
+    for t in range(last, last - RECENT, -1):
+        low, high = (level and level * factors[t - 1] / factors[t] for level in around(t - 1))
+        close = bars[t][1]
+        if high and close >= high:
+            return {**found, "state": "broke", "line": high} if price >= high else found
+        if low and close < low:
+            return {**found, "state": "failed", "line": low} if price < low else found
+    return found
 
 
 def _weekly(bars):
@@ -219,13 +171,13 @@ def compute(stock, shares, ratios=()):
         return None
     price = float(closes[-1])
     days, unknown = _daily(stock, float(shares), ratios)
-    parts = [(low, high, weight) for low, high, _close, weight, _after in days if weight > 0]
+    parts = [(low, high, weight) for low, high, weight, _factor in days if weight > 0]
     known = sum(weight for _l, _h, weight in parts)
     if known <= 0:
         return None
-    far = float("inf")
+    far, bars = float("inf"), _bars(stock)
     trapped = _share_between(parts, price, far)
-    return {"price": price, "parts": parts, "bars": _bars(stock), "pressure": pressure(days), "trapped": trapped, "profit": known - trapped, "unknown": unknown,
+    return {"price": price, "parts": parts, "bars": bars, "pressure": turning_points([(day, close, high, low) for day, _open, high, low, close in bars], [day[3] for day in days][-len(bars):]), "trapped": trapped, "profit": known - trapped, "unknown": unknown,
             "average": sum((low + high) / 2 * weight for low, high, weight in parts) / known,
             "since": str(stock["close_dates"][0])[:10], "days": len(parts)}
 
@@ -291,23 +243,18 @@ def _view(code, key, bars, data):
            f'<defs><linearGradient id="{heat}" x1="0" y1="0" x2="0" y2="1">{stops}</linearGradient></defs>'
            f'<rect width="{plot}" height="{height}" rx="6" fill="url(#{heat})"/><rect class="cb-frame" x=".5" y=".5" width="{plot - 1}" height="{height - 1}" rx="6"/>'
            + "".join(f'<path class="cb-k {tone}" d="{path}"/>' for tone, path in candles.items() if path))
-    used, zones = [now], []
-    block = data["pressure"]
-    if block:
-        for value, tone, text in ((block["high"], "up", "站上續抱"), (block["stop"], "down", "跌破賣出")):
-            if not low < value < high:
-                continue
+    zones, block = [], data["pressure"] or {}
+    for value, tone, text in ((block.get("high"), "up", "壓力"), (block.get("stop"), "down", "支撐")):
+        if value and low < value < high:
             at = y(value)
+            # 壓力寫在線的上面、支撐寫在線的下面，兩條線再近字也不會疊在一起
             out += (f'<path class="cb-rule {tone}" d="M0 {at:.1f}H{plot}"/>'
-                    f'<text class="cb-word {tone}" x="{plot - 5}" y="{at - 5 if tone == "up" and at > 18 else at + 14:.1f}" text-anchor="end">{text}</text>')
-            if all(abs(at - other) > 17 for other in used):
-                used.append(at)
-                out += f'<text class="cb-word {tone}" x="{plot + 6}" y="{at + 4:.1f}">{_money(value)}</text>'
-    floor = _zone(parts, low, price)
-    if floor:
-        start, end, share = floor
-        zones.append(f'<p><span>下方最多人買在</span><span>占全部股票</span><b>{_money(start)}–{_money(end)}</b>'
-                     f'<span><b>{_pct(share)}</b>　離現價 {((start + end) / 2 / price - 1) * 100:+.0f}%</span></p>')
+                    f'<text class="cb-word {tone}" x="{plot - 5}" y="{at - 5 if tone == "up" else at + 14:.1f}" text-anchor="end">{text} {_money(value)}</text>')
+    for title, found in (("上方最多人套牢在", _zone(parts, price, high)), ("下方最多人買在", _zone(parts, low, price))):
+        if found:
+            start, end, share = found
+            zones.append(f'<p><span>{title}</span><span>占全部股票</span><b>{_money(start)}–{_money(end)}</b>'
+                         f'<span><b>{_pct(share)}</b>　離現價 {((start + end) / 2 / price - 1) * 100:+.0f}%</span></p>')
     if low < average < high:
         at = y(average)
         out += (f'<path class="cb-avg" d="M0 {at:.1f}H{plot}"/>'
@@ -330,25 +277,42 @@ def _view(code, key, bars, data):
             + (f'<div class="cb-zones">{"".join(zones)}</div>' if zones else ""))
 
 
+# 390 檔上市櫃股票 2017–2026 年，每檔每 10 個交易日取樣一次，共 30,556 次，看之後 60 個交易日：
+# 一直抱著，最差的一成虧 19.6%、平均賺 3.5%；收盤跌破當時的支撐就隔天賣，最差的一成虧 12.9%、平均賺 2.3%。
+# 賣掉之後的那段時間，續跌和漲回去各約一半。
+PAST = "這兩個價位不能預測漲跌，用處是控制虧損。過去十年，收盤跌破支撐就賣，60 天裡最差的一成，虧損從約 20% 縮小到 13%，代價是平均少賺約 1.2%。賣掉之後，續跌和漲回去大約各半。以上沒扣手續費和稅，也不保證這次一樣。"
+
+
 def _advice(data):
-    """碰到套牢區怎麼辦：現在在哪個階段、哪個收盤價續抱、哪個收盤價賣，以及過去的結果。"""
+    """現價附近的壓力和支撐：哪個收盤價續抱、哪個收盤價停損。"""
     block, price = data["pressure"], data["price"]
     if not block:
-        return '<div class="cb-plan"><div class="cb-title">上方沒有大批套牢的人</div><p>一年高點以下，沒有明顯的解套賣壓，這張圖給不出賣出價。</p>' + BUTTON_SLOT + '</div>'
-    low, high, stop, share = (block[key] for key in ("low", "high", "stop", "share"))
-    where = f'{_money(low)}–{_money(high)}'
-    title, text = {
-        "ahead": (f"還沒碰到套牢區，還差 {(low / price - 1) * 100:.0f}%", f"上面 {where} 套了 {_pct(share)} 的股票。漲到那裡再看下面兩個價位。"),
-        "inside": ("正在套牢區，看收盤決定", f"{where} 套了 {_pct(share)} 的股票，這裡可能有解套賣壓。"),
-        "broke": ("剛站上套牢區，可以續抱", f"{where} 的 {_pct(share)} 股票已經解套，股價收在上面。"),
-        "failed": ("沒過套牢區，賣出訊號", f"碰到 {where} 之後又跌回來，那裡套了 {_pct(share)} 的股票。"),
-    }[block["state"]]
-    _least, count, broke, back, hold, sold, less = next(row for row in HISTORY if share >= row[0])
-    return (f'<div class="cb-plan cb-s-{block["state"]}"><div class="cb-title">{title}</div><p>{text}</p><div class="cb-two">'
-            f'<div><small>收盤站上</small><b class="cb-up" style="color:var(--up)!important;-webkit-text-fill-color:var(--up)!important">{_money(high)}</b><span>過了，續抱</span></div>'
-            f'<div><small>{"碰到後收盤跌破" if block["state"] == "ahead" else "收盤跌破"}</small><b class="cb-down" style="color:var(--down)!important;-webkit-text-fill-color:var(--down)!important">{_money(stop)}</b><span>沒過，賣出</span></div></div>{BUTTON_SLOT}'
-            f'<p class="cb-past">過去十年類似的 {count:,} 次，一個月內 {broke}% 站上去、{back}% 跌回來。'
-            f'跌回後隔天賣，運氣最差的那一成，虧損從約 {hold}% 縮小到 {sold}% 左右{f"，代價是平均少賺約 {less}%" if less else ""}。這是統計，不保證這次一樣。</p></div>')
+        return '<div class="cb-plan"><div class="cb-title">還看不出支撐和壓力</div><p>這檔的日線太短，給不出價位。</p></div>'
+    high, stop, state = block["high"], block["stop"], block["state"]
+    if state == "broke":
+        title, text = f'剛站上 {_money(block["line"])}，可以續抱', "接下來看新的壓力和支撐。"
+    elif state == "failed":
+        title, text = f'剛跌破 {_money(block["line"])}，停損價到了', "接下來看新的壓力和支撐。"
+    elif state == "inside":
+        title, text = f"今天碰到壓力 {_money(high)}", "先看收盤有沒有站上。"
+    elif high:
+        title = f"再漲 {(high / price - 1) * 100:.1f}% 碰到壓力"
+        text = "收盤站上壓力就續抱，跌破支撐就停損。" if stop else "下面 20% 內沒有支撐，給不出停損價。"
+    else:
+        title, text = "上面 20% 內沒有壓力", "收盤跌破支撐再停損。" if stop else "下面 20% 內也沒有支撐，先不給價位。"
+    freed = _share_between(data["parts"], price, high) if high else 0
+    if freed >= .01:
+        text += f"漲到壓力之前，有 {_pct(freed)} 的股票會解套。"
+
+    def box(label, value, tone, action):
+        if not value:
+            return f'<div><small>{label}</small><b>沒有</b><span>離現價 20% 內找不到</span></div>'
+        paint = f'style="color:var(--{tone})!important;-webkit-text-fill-color:var(--{tone})!important"'
+        return f'<div><small>{label}　{(value / price - 1) * 100:+.1f}%</small><b class="cb-{tone}" {paint}>{_money(value)}</b><span>{action}</span></div>'
+
+    return (f'<div class="cb-plan cb-s-{state}"><div class="cb-title">{title}</div><p>{text}</p><div class="cb-two">'
+            f'{box("壓力", high, "up", "收盤站上，續抱")}{box("支撐", stop, "down", "收盤跌破，停損")}</div>{BUTTON_SLOT}'
+            f'<p class="cb-past">{PAST}</p></div>')
 
 
 def render(code, name, data):
