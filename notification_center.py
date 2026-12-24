@@ -15,7 +15,7 @@ CATEGORIES = {
     "radar": ("雷達", "/web/workbench?tab=雷達"),
     "leaderboard": ("排行榜", "/web/leaderboard"),
     "etf_reports": ("ETF 日報", "/web/active-etf?view=reports"),
-    "etf_lookup": ("自選股 ETF 異動", "/web/active-etf?view=lookup"),
+    "etf_lookup": ("ETF 買賣自選股", "/web/active-etf?view=lookup"),
     "etf_anomaly": ("ETF 異常", "/web/active-etf?view=research&research=anomaly"),
     "holding_events": ("持股事件", "/web/positions"),
     "swing": ("波段", "/web/workbench?tab=波段"),
@@ -347,70 +347,109 @@ def read_holding_events(cur, uid, since):
 
 
 OPEN_DAYS = 3      # 最近幾個有消息的日子直接攤開，更早的收起來
-GLYPHS = {"zone": "價", "swing": "波", "holding_events": "事", "etf_anomaly": "E", "etf_lookup": "E", "leaderboard": "榜", "digest": "市"}
+# 圖示：(線條, 是否實心)。實心的是要你看價位或買賣的，淺色的知道就好。
+ICONS = {
+    "zone": ("M3 8h18M4 19l5-6 4 3 7-12", True),
+    "swing": ("M7 20V5m0 0L3.5 8.5M7 5l3.5 3.5M17 4v15m0 0-3.5-3.5M17 19l3.5-3.5", True),
+    "holding_events": ("M6 3h8l4 4v14H6zM9.5 11h5M9.5 15h5", False),
+    "etf_anomaly": ("M12 4 3 20h18zM12 10v4m0 3v.01", False),
+    "etf_lookup": ("M11 4a8.5 8.5 0 1 0 9 9h-9zM15 3.5a8 8 0 0 1 5.5 5.5H15z", False),
+    "leaderboard": ("M4 20v-6h5v6M9 20V7h6v13M15 20v-9h5v9M2.5 20h19", False),
+    "digest": ("M4 20V11M10 20V5M16 20v-7M21.5 20h-19", False),
+}
+REFRESH, SETTINGS = "M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5", "M4 8h8.5M17.5 8H20M15 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5M4 16h2.5M11.5 16H20M9 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5"
 
 
-def notice_row(kind, ids, title, line, at, body):
-    """像手機通知列表：一則兩行（標題和時間、一句摘要），點開摘要換成完整內容。"""
+def _svg(path):
+    return ('<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" '
+            f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{path}"/></svg>')
+
+
+def notice_row(kind, ids, title, line, *, at="", href="", links=()):
+    """像手機通知列表的一列。只有一件事就整列點下去直接到那一頁；links 有好幾件才展開來選。"""
+    path, solid = ICONS[kind]
     clock = f'<time>{escape(at)}</time>' if at else ""
-    summary = f'<span class="nr-line">{escape(line)}</span>' if line else ""
+    face = (f'<span class="nr-icon"{" data-solid" if solid else ""}>{_svg(path)}</span><span class="nr-main">'
+            f'<span class="notice-card-meta"><strong class="nr-title">{escape(title)}</strong>{clock}</span>'
+            f'{f"""<span class="nr-line">{escape(line)}</span>""" if line else ""}</span>')
+    if href:
+        inner = f'<a class="nr-go" data-app-nav="1" href="{href}">{face}<i aria-hidden="true">›</i></a>'
+    else:
+        body = "".join(f'<a class="nr-link" data-app-nav="1" href="{to}"><span><b>{escape(name)}</b>{f"<small>{escape(more)}</small>" if more else ""}</span>'
+                       f'<i aria-hidden="true">›</i></a>' for name, more, to in links)
+        inner = f'<details><summary>{face}</summary><div class="nr-body">{body}</div></details>'
     mark = f' data-notice-id="{ids[0]}" data-ids="{" ".join(ids)}"' if ids else ""
-    return (f'<article class="notice-row" data-kind="{kind}"{mark}><details>'
-            f'<summary><span class="nr-icon" aria-hidden="true">{GLYPHS[kind]}</span><span class="nr-main">'
-            f'<span class="notice-card-meta"><strong class="nr-title">{escape(title)}</strong>{clock}</span>{summary}</span></summary>'
-            f'<div class="nr-body">{body}</div></details></article>')
+    return f'<article class="notice-row" data-kind="{kind}"{mark}>{inner}</article>'
 
 
 def _href(path, **params):
     return escape(path + ("?" + urlencode(params) if params else ""), quote=True)
 
 
-def _link(href, text):
-    return f'<a class="notice-chart-link" data-app-nav="1" href="{href}">{escape(text)} ›</a>'
+def _names(names, limit=3):
+    names = list(dict.fromkeys(names))
+    return "、".join(names[:limit]) + (f" 等 {len(names)} 檔" if len(names) > limit else "")
 
 
 def _plain(kind, event):
-    """一則「你的通知」：(標題, 摘要, 點過去的網址, 連結文字)。"""
+    """一則「你的通知」：(股票或基金名, 標題, 摘要, 點過去的網址)。"""
     title, detail, key = event["title"], event.get("detail") or "", event.get("event_key") or ""
     if kind == "zone":
         from zone_alerts import link
-        return title, detail, escape(link(event["code"]), quote=True), "看這檔的成本圖"
+        return event["title"].split(" ")[0], title, detail, escape(link(event["code"]), quote=True)
     if kind == "swing":
-        return f"波段{title}", detail, escape(CATEGORIES["swing"][1], quote=True), "開啟波段"
+        return title, f"波段{title}", detail, escape(CATEGORIES["swing"][1], quote=True)
     if kind == "holding_events":
         code = (event.get("evidence") or {}).get("code") or ""
         name = title.split("｜")[0].removesuffix(f" {code}")
-        return f'{name} {event.get("badge") or "持股事件"}', detail, _href("/web/stock-analysis", code=code), "看這檔"
+        return name, f'{name} {event.get("badge") or "持股事件"}', detail, _href("/web/stock-analysis", code=code)
     if kind == "etf_anomaly":
-        return title, detail, _href("/web/active-etf", view="research", research="anomaly", fund=key, back=ETF_NOTICE_URL), "查看異常詳情"
+        return title.split("｜")[0], title, detail, _href("/web/active-etf", view="research", research="anomaly", fund=key, back=ETF_NOTICE_URL)
+    name = title.removesuffix("持股異動")
     if event.get("up") is not None and event.get("down") is not None:
-        detail = f'{int(event["up"])} 檔 ETF 增持、{int(event["down"])} 檔減持'
-    return title, detail, _href("/web/active-etf", view="lookup", q=key), "查看個股反查"
+        up, down = int(event["up"]), int(event["down"])
+        title = f'{name} {"多數 ETF 加碼" if up > down else "多數 ETF 減碼" if down > up else "ETF 有買有賣"}'
+        detail = f"{up} 檔加碼、{down} 檔減碼"
+    return name, title, detail, _href("/web/active-etf", view="lookup", q=key)
 
 
-def _rank_line(changes):
-    return "、".join(f'{LEADERBOARD_BOARDS[board][0]} ' + (f'#{item["old_rank"]} → ' if item["old_rank"] is not None else "") + f'#{item["rank"]}'
-                    for board, item in changes.items() if board in LEADERBOARD_BOARDS)
+def _rank_links(changes):
+    """自己的排名，一個榜一行：升到或退到第幾名、原本第幾名、期間報酬。"""
+    links = []
+    for board, (label, window) in LEADERBOARD_BOARDS.items():
+        if not (item := changes.get(board)):
+            continue
+        rank, old, pct = item["rank"], item["old_rank"], item["return_pct"]
+        move = f'{"升到" if rank < old else "退到"}第 {rank} 名' if old is not None else f"第 {rank} 名"
+        more = [f"原本第 {old} 名" if old is not None else item["status"], f"{window}報酬 {pct:+.2f}%" if pct is not None else ""]
+        links.append((f"{label}{move}", "，".join(filter(None, more)), f"/web/leaderboard?board={board}"))
+    return links
 
 
 def mine_rows(day, kind, events):
-    """同一天同一類：兩則以內一則一列，三則以上合成一列，點開再看每一檔。"""
+    """同一天同一類：一兩則各一列，直接點過去；再多就合成一列，展開來選。ETF 和排名兩則就合。"""
     label = CATEGORIES[kind][0]
+    ids = list(dict.fromkeys(notification_id(day, kind, event) for event in events))
     if kind == "leaderboard":
-        return "".join(notice_row(kind, [notification_id(day, kind, event)], event["title"], _rank_line(event["leaderboard"]), "",
-                                  render_leaderboard_notice(event["leaderboard"])) for event in events)
-    items = [(notification_id(day, kind, event), *_plain(kind, event), _instant(event.get("observed_at"))) for event in events]
-    if len(items) <= 2:
-        return "".join(notice_row(kind, [notice], title, detail, f"{at.astimezone(TAIPEI):%H:%M}" if at and kind == "zone" else "",
-                                  (f"<p>{escape(detail)}</p>" if detail else "") + _link(href, action))
-                       for notice, title, detail, href, action, at in items)
-    # 摘要只列名字；波段要連買進、賣出一起看才有意義。
-    names = [title.removeprefix("波段") if kind == "swing" else re.split(r"持股異動|｜| ", title)[0] for _id, title, *_rest in items]
-    names = list(dict.fromkeys(names))
-    body = "".join(f'<li><a data-app-nav="1" href="{href}">{escape(title)} ›</a>{f"<small>{escape(detail)}</small>" if detail else ""}</li>'
-                   for _id, title, detail, href, _action, _at in items)
-    return notice_row(kind, list(dict.fromkeys(row[0] for row in items)), f"{label} {len(items)} 則",
-                      "、".join(names[:3]) + ("…" if len(names) > 3 else ""), "", f'<ul class="notice-signal-list">{body}</ul>')
+        links = [link for event in events for link in _rank_links(event["leaderboard"])]
+        if len(links) == 1:
+            title, line, href = links[0]
+            return notice_row(kind, ids, title, line, href=href)
+        return notice_row(kind, ids, "我的排名變動", "、".join(title for title, *_ in links), links=links)
+    items = [_plain(kind, event) for event in events]
+    if len(items) <= (1 if kind == "etf_lookup" else 2):
+        rows = []
+        for event, (_name, title, line, href) in zip(events, items):
+            at = _instant(event.get("observed_at")) if kind == "zone" else None
+            rows.append(notice_row(kind, [notification_id(day, kind, event)], title, line, href=href,
+                                   at=f"{at.astimezone(TAIPEI):%H:%M}" if at else ""))
+        return "".join(rows)
+    line = _names([name for name, *_ in items])
+    if kind == "etf_lookup":
+        more = [name for name, title, *_ in items if title.endswith("加碼")]
+        less = [name for name, title, *_ in items if title.endswith("減碼")]
+        line = "；".join(f"{word} {_names(names, 2)}" for word, names in (("加碼", more), ("減碼", less)) if names) or line
+    return notice_row(kind, ids, f"{label} {len(items)} 則", line, links=[item[1:] for item in items])
 
 
 def market_row(day, feeds):
@@ -429,9 +468,8 @@ def market_row(day, feeds):
         lines.append(("產業輪動", "收盤排行", "領漲 " + "、".join(gainers[:3]) if gainers else "", _href("/web/industry-map", refresh=1, closing=day)))
     if not lines:
         return ""
-    body = "".join(f'<a class="nr-link" data-app-nav="1" href="{href}"><span><b>{label}　{fact}</b>{f"<small>{escape(more)}</small>" if more else ""}</span>'
-                   f'<i aria-hidden="true">›</i></a>' for label, fact, more, href in lines)
-    return notice_row("digest", [], "市場動態", "、".join(f"{label} {fact}" for label, fact, *_ in lines), "", body)
+    return notice_row("digest", [], "市場動態", "、".join(f"{label} {fact}" for label, fact, *_ in lines),
+                      links=[(f"{label}　{fact}", more, href) for label, fact, more, href in lines])
 
 
 def radar_names(event):
@@ -492,39 +530,10 @@ def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), to
     return f'''<style>{CENTER_CSS}</style><section class="notice-center" aria-label="通知台" data-notice-ids="{notification_ids(mine_ids)}">
       <div class="notice-center-head">
       <a class="notice-home-link" data-app-nav="1" href="/web/portfolio"><span aria-hidden="true">‹</span> <b data-notice-return-label>返回首頁</b></a>
-      <div class="notice-tools"><a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1">重新整理</a>
-      <a class="notice-refresh" data-app-nav="1" href="/web/settings?s=notify">設定</a></div></div>
+      <div class="notice-tools"><a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1" aria-label="重新整理">{_svg(REFRESH)}</a>
+      <a class="notice-refresh" data-app-nav="1" href="/web/settings?s=notify" aria-label="通知設定">{_svg(SETTINGS)}</a></div></div>
       {filtered}<div data-notice-panel="{category}" data-page="1" data-notice-ids="{notification_ids(shown_ids)}">{waiting}{status}{feed}</div>
     </section>{TODAY_NAV_COMPAT}'''
-
-
-def render_leaderboard_notice(changes):
-    rows = []
-    for board, (label, window) in LEADERBOARD_BOARDS.items():
-        item = changes.get(board)
-        if not item:
-            continue
-        rank, old = item["rank"], item["old_rank"]
-        delta = old - rank if old is not None else 0
-        tone = "up" if delta > 0 else "down" if delta < 0 else "flat"
-        direction = f'{"上升" if delta > 0 else "下降"} {abs(delta)} 名' if delta else ""
-        status = " · ".join(part for part in (direction, item["status"]) if part)
-        previous = (f'<samp title="上次排名日期 {escape(item["previous_day"])}">#{old}</samp>'
-                    '<span aria-hidden="true">→</span>') if old is not None else ""
-        pct = item["return_pct"]
-        pct_tone = "up" if pct is not None and pct > 0 else "down" if pct is not None and pct < 0 else "flat"
-        result = f"{pct:+.2f}%" if pct is not None else "—"
-        rows.append(
-            f'<a class="notice-leaderboard-row" data-app-nav="1" href="/web/leaderboard?board={board}">'
-            f'<span class="notice-leaderboard-period"><strong>{label}</strong><small>{window}</small></span>'
-            f'<span class="notice-leaderboard-rank" data-tone="{tone}">'
-            f'<span>{previous}<strong aria-label="目前第 {rank} 名">#{rank}</strong></span>'
-            f'<small>{status}</small></span>'
-            f'<span class="notice-leaderboard-return"><small>期間報酬</small>'
-            f'<b class="notice-signed" data-tone="{pct_tone}">{result}</b></span>'
-            f'<span class="notice-leaderboard-chevron" aria-hidden="true">›</span></a>'
-        )
-    return '<div class="notice-leaderboard-rows">' + "".join(rows) + '</div>'
 
 
 # A fresh notification fragment can arrive in a home shell opened before its
@@ -579,18 +588,16 @@ html body#stockbot-app:has(#app-page-content .notice-center) :is(#page-nav-loade
 }
 .notice-center{max-width:720px;margin:0 auto;color:var(--ui-ink,#18374a)}
 .notice-center-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:4px 2px}
-.notice-center h2,.notice-center article p,.notice-center article small{
+.notice-center h2,.notice-center article small{
   color:var(--ui-muted,#556d7e);font-size:.86rem
 }
 .notice-center a{font-weight:750;color:inherit}
 .notice-tools{display:flex;align-items:center;gap:6px}
-.notice-refresh,.notice-home-link{padding:9px 10px;min-height:44px;display:inline-flex;
+.notice-refresh{justify-content:center;width:44px}.notice-refresh,.notice-home-link{padding:9px 10px;min-height:44px;display:inline-flex;
   align-items:center;box-sizing:border-box;font-size:.86rem;border:1px solid var(--ui-line,#d3dee5);border-radius:12px;
   background:var(--ui-surface,#fff);text-decoration:none}
 .notice-center .notice-home-link{gap:6px;white-space:nowrap;color:#244b65;background:#e4eef5;border-color:#9bb6c9}
 .notice-home-link [aria-hidden]{font-size:1.18rem;line-height:1}
-.notice-center article .notice-signed[data-tone=up]{color:#aa3430;-webkit-text-fill-color:currentColor}
-.notice-center article .notice-signed[data-tone=down]{color:#167361;-webkit-text-fill-color:currentColor}
 .notice-center h2{margin:20px 0 8px;padding-inline:3px;font-weight:700}
 .notice-only{display:flex;align-items:center;justify-content:space-between;margin:10px 3px 0;font-size:.9rem;color:var(--ui-muted,#556d7e)}
 .notice-only a{display:inline-flex;align-items:center;min-height:44px}
@@ -598,59 +605,30 @@ html body#stockbot-app:has(#app-page-content .notice-center) :is(#page-nav-loade
   font-size:.88rem;font-weight:700;color:var(--ui-muted,#556d7e)}.notice-older>summary::-webkit-details-marker{display:none}
 .notice-center article,.notice-center-empty{margin:0 0 8px;padding:14px 16px;border-radius:15px;
   background:var(--ui-surface,#fff);border:1px solid var(--ui-line,#d3dee5)}
-.notice-center article h3{margin:3px 0;font-size:1rem;color:inherit}
 .notice-card-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:7px}
-.notice-center article[data-kind=leaderboard] .notice-leaderboard-rows{margin-top:12px;border-top:1px solid var(--ui-line,#d3dee5)}
-.notice-center article[data-kind=leaderboard] a.notice-leaderboard-row{
-  display:grid;grid-template-columns:minmax(48px,1fr) minmax(76px,1.35fr) auto 8px;
-  align-items:center;gap:6px;padding:9px 0;min-height:56px;border-bottom:1px solid var(--ui-line,#d3dee5);
-  font-variant-numeric:tabular-nums;text-decoration:none;color:inherit}
-.notice-center article[data-kind=leaderboard] a.notice-leaderboard-row:last-child{border-bottom:0}
-.notice-center article[data-kind=leaderboard] a.notice-leaderboard-row:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-.notice-center article[data-kind=leaderboard] a.notice-leaderboard-row:active{background:var(--ui-surface-soft,#edf2f8)}
-.notice-center .notice-leaderboard-row small{display:block;font-size:.69rem;font-weight:600;line-height:1.35}
-.notice-center .notice-leaderboard-period>strong{font-size:.88rem}
-.notice-center .notice-leaderboard-rank>span{display:flex;align-items:baseline;gap:4px;white-space:nowrap}
-.notice-center .notice-leaderboard-rank>span>strong{font-size:1.10rem}
-.notice-center .notice-leaderboard-rank samp,.notice-center .notice-leaderboard-rank>span>span{font:inherit;font-size:.75rem;color:var(--ui-muted,#556d7e)}
-.notice-center .notice-leaderboard-rank[data-tone=up] :is(strong,small){color:#aa3430}
-.notice-center .notice-leaderboard-rank[data-tone=down] :is(strong,small){color:#167361}
-.notice-center .notice-leaderboard-return{text-align:right;white-space:nowrap}
-.notice-center .notice-leaderboard-chevron{color:var(--ui-muted,#556d7e)}
-@media(max-width:360px){
-  .notice-center article[data-kind=leaderboard]{padding-inline:12px}
-  .notice-center article[data-kind=leaderboard] a.notice-leaderboard-row{grid-template-columns:minmax(42px,1fr) minmax(75px,1.25fr) auto 6px;gap:5px}
-}
-.notice-center article p{margin:6px 0 0;line-height:1.6;overflow-wrap:anywhere}
-.notice-chart-link{display:inline-flex;align-items:center;min-height:44px;margin-bottom:-7px;font-size:.86rem}
-.notice-signal-list{list-style:none;margin:8px 0;padding:0;display:grid;gap:5px}
-.notice-signal-list li{display:grid;gap:3px;padding:7px 9px;border-radius:8px;background:var(--ui-surface-soft,#edf2f8)}
-.notice-signal-list a{width:fit-content;font-size:.88rem}.notice-signal-list a,.notice-chart-link{text-decoration:none!important}
-.notice-signal-list b{font-size:.8rem}
-.notice-signal-list small{line-height:1.5}
 /* 手機通知列表 */
 .notice-center .notice-list{display:grid;gap:0;border-radius:16px;overflow:hidden;
   border:1px solid var(--ui-line,#d3dee5);background:var(--ui-surface,#fff)}
 .notice-center article.notice-row{margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
 .notice-center article.notice-row+article.notice-row{border-top:1px solid var(--ui-line,#d3dee5)}
-.notice-row>details>summary{display:grid;grid-template-columns:38px minmax(0,1fr) 14px;align-items:center;gap:11px;
-  padding:11px 12px 11px 13px;list-style:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.notice-row>details>summary,.notice-row a.nr-go{display:grid;grid-template-columns:38px minmax(0,1fr) 14px;align-items:center;gap:11px;
+  padding:11px 12px 11px 13px;list-style:none;cursor:pointer;text-decoration:none;-webkit-tap-highlight-color:transparent}
+.nr-go>i{justify-self:center;font-style:normal;font-weight:400;font-size:1.35rem;line-height:1;color:var(--ui-muted,#556d7e)}
 .notice-row>details>summary::-webkit-details-marker{display:none}
 .notice-row>details>summary::after{content:"›";font-size:1.25rem;line-height:1;color:var(--ui-muted,#556d7e);transition:transform .2s}
 .notice-row>details[open]>summary::after{transform:rotate(90deg)}
-.notice-row>details>summary:active{background:var(--ui-surface-soft,#edf2f8)}
-.notice-row .nr-icon{position:relative;display:grid;place-items:center;width:38px;height:38px;border-radius:11px;font-weight:800;font-size:.95rem;color:#fff;background:#3f6f95}
-.notice-row[data-kind=digest] .nr-icon{color:var(--ui-muted,#556d7e);background:var(--ui-surface-soft,#edf2f8)}
+.notice-row>details>summary:active,.notice-row a.nr-go:active{background:var(--ui-surface-soft,#edf2f8)}
+.notice-row .nr-icon{position:relative;display:grid;place-items:center;width:38px;height:38px;border-radius:11px;color:#3f6f95;background:var(--ui-surface-soft,#edf2f8)}
+.notice-row .nr-icon[data-solid]{color:#fff;background:#3f6f95}
 .notice-row[data-new] .nr-icon::after{content:"";position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:#d02139;box-shadow:0 0 0 2px var(--ui-surface,#fff)}
 .notice-row a.nr-link{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:7px 0;text-decoration:none;border-top:1px solid var(--ui-line,#d3dee5)}
-.notice-row a.nr-link:first-child{border-top:0}.nr-link span{display:grid;gap:2px;min-width:0}.nr-link b{font-size:.88rem}.nr-link i{font-style:normal;font-size:1.2rem;color:var(--ui-muted,#556d7e)}
+.notice-row a.nr-link:first-child{border-top:0}.nr-link span{display:grid;gap:2px;min-width:0}.nr-link b{font-size:.88rem}.nr-link i{font-style:normal;font-weight:400;font-size:1.35rem;color:var(--ui-muted,#556d7e)}
 .notice-row .nr-main{display:grid;gap:1px;min-width:0}
 .notice-center .notice-row .notice-card-meta{margin:0;gap:6px}
 .notice-row>details[open] .nr-line{display:none}
 .notice-center .notice-row .notice-card-meta time{font-size:.74rem;color:var(--ui-muted,#556d7e);font-variant-numeric:tabular-nums}
 .notice-row .nr-title{min-width:0;font-size:.95rem;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.notice-row .nr-line{font-size:.82rem;line-height:1.35;color:var(--ui-muted,#556d7e);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notice-row .nr-line{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:.82rem;font-weight:500;line-height:1.4;color:var(--ui-muted,#556d7e)}
 .notice-row .nr-body{padding:0 14px 14px 62px}
-.notice-row .nr-body>:first-child{margin-top:0}
 @media(max-width:380px){.notice-row .nr-body{padding-left:14px}}
 """

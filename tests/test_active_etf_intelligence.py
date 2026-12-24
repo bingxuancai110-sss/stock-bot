@@ -288,8 +288,8 @@ def test_etf_notifications_group_without_duplicate_ids_and_link_to_the_report_da
     anomaly = {"title": "主動統一台股增長｜顯著異常", "event_key": "00981A"}
     feeds = {"etf_reports": [(day, report)], "etf_lookup": [(day, stock)], "etf_anomaly": [(day, anomaly)]}
     result = render_center("etf_lookup", feeds, allowed=feeds.keys())
-    assert "只看「自選股 ETF 異動」" in result and "view=lookup&amp;q=2330" in result
-    assert "3 檔 ETF 增持、1 檔減持" in result and "顯著異常" not in result
+    assert "只看「ETF 買賣自選股」" in result and "view=lookup&amp;q=2330" in result
+    assert "3 檔加碼、1 檔減碼" in result and "顯著異常" not in result
     result = render_center("active_etf", feeds, allowed=feeds.keys())
     # 鈴鐺只數自己的通知；每天都有的操作日報併在「市場動態」那一列。
     all_ids = result.split('data-notice-ids="', 1)[1].split('"', 1)[0].split()

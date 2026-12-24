@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=14" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=15" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 
@@ -111,7 +111,7 @@ def test_a_scroll_that_starts_on_a_cover_is_not_a_tap():
     assert "if (gesture && (gesture.moved || Date.now() - gesture.at > 600)) return;" in JS
     assert "touch.moved = true" in JS
     # Stock links in long feeds get no cover at all.
-    assert ".notice-signal-list a" in JS and "+ LIST_LINKS;" in JS
+    assert "a.nr-go,a.nr-link," in JS and "+ LIST_LINKS;" in JS
 
 
 def test_push_card_draws_from_memory_and_checks_in_parallel():

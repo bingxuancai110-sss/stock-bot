@@ -28640,7 +28640,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <link rel="manifest" href="/web/manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=2">
 {IOS_SPLASH_LINKS}
-<script src="/static/haptics.js?v=14" defer></script>
+<script src="/static/haptics.js?v=15" defer></script>
 <title>{title}｜台股 BOT</title>
 <style>@layer sbhome;</style><style>@layer todaytop,sbstyle;</style>
 <style>{BASE_CSS}</style>

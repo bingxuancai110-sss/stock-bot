@@ -67,7 +67,7 @@
   // 這些地方不蓋開關：圖表上的拖曳與讀值、下拉更新、明確標示不要震的元素、SVG 內的圖形。
   // 長清單裡一列一列的股票連結不蓋開關：手指常常就是放在那些字上開始滑，
   // 蓋了開關會擋住捲動，還會被當成點擊（滑一滑就跳到看盤頁）。
-  var LIST_LINKS = '.notice-signal-list a,.notice-stocks a,a.notice-leaderboard-row,.im-rotation-callouts a,' +
+  var LIST_LINKS = 'a.nr-go,a.nr-link,.im-rotation-callouts a,' +
     '.notice-rotation-ranks a,.notice-etf-reports a';
   // 排行榜的走勢圖（線圖與下方每位使用者的顯示切換鈕）不蓋開關：蓋了之後 iPhone 上
   // 點使用者名稱變成要「長按」才切換線條，也會擋到圖上的讀值手勢。

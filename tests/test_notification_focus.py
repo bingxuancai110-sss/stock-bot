@@ -107,3 +107,14 @@ def test_old_days_fold_away_and_retired_kinds_show_everything():
     for kind in ("blackhorse", "market", "nonsense"):
         assert "市場動態" in _center(feeds, kind) and "只看" not in _center(feeds, kind)
     assert "最近 14 天沒有通知。" in _center({})
+
+
+def test_a_single_notice_opens_its_page_directly_and_etf_rows_say_which_way():
+    etf = lambda code, name, up, down: ("2026-12-18", {"title": f"{name}持股異動", "event_key": code, "up": up, "down": down})
+    html = _center({"etf_lookup": [etf("2330", "台積電", 3, 1)]})
+    assert '<a class="nr-go"' in html and "台積電 多數 ETF 加碼" in html and "view=lookup&amp;q=2330" in html and "<details>" not in html
+    html = _center({"etf_lookup": [etf("2330", "台積電", 3, 1), etf("2317", "鴻海", 0, 2)]})
+    assert "加碼 台積電；減碼 鴻海" in html and html.count('class="nr-link"') == 2
+    rank = {"short": {"rank": 3, "old_rank": 5, "status": "", "return_pct": 4.2, "previous_day": ""}}
+    html = _center({"leaderboard": [("2026-12-18", {"title": "我的排名變動", "leaderboard": rank})]})
+    assert "短線升到第 3 名" in html and "原本第 5 名，近 30 天報酬 +4.20%" in html and "/web/leaderboard?board=short" in html

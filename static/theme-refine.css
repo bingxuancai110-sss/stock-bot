@@ -219,7 +219,7 @@
 
 /* ───────────── 12. 深色風格：不要一塊一塊的底 ─────────────
  * 前面的規則把所有 section、summary 都塗成卡片色，連只負責排版的外層也變成一條色帶。 */
-:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(#stockbot-workbench,#leaderboard-page > section,#leaderboard-page > div > section,.lb-section,.active-etf,#stock-compare,#hot-rank,#habits,.notice-center,.notice-center-head,.notice-tools,.notice-only,.notice-only a,.nz,.nz-row a,.notice-older,.notice-list,.pair-section,.sp-ext,.wbx-panel) { background-color:transparent !important; box-shadow:none !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(#stockbot-workbench,#leaderboard-page > section,#leaderboard-page > div > section,.lb-section,.active-etf,#stock-compare,#hot-rank,#habits,.notice-center,.notice-center-head,.notice-tools,.notice-only,.notice-only a,.nz,.nz-row a,.notice-older,.nr-go,.nr-link,.notice-card-meta,.notice-list,.pair-section,.sp-ext,.wbx-panel) { background-color:transparent !important; box-shadow:none !important; }
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content details > summary:not(.app-history-tab) { background-color:transparent !important; box-shadow:none !important; }
 
 /* 分段按鈕：深色風格原本「選中的比沒選的更暗」，看起來像反過來 */
