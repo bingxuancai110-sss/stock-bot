@@ -446,6 +446,14 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme
 :root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content :is(.p4-num:has(> .is-limit-board),[data-lim=up],[data-lim=down],.p4-num:has(> .is-limit-board) *,[data-lim=up] *,[data-lim=down] *) { color:#FFFFFF !important; -webkit-text-fill-color:#FFFFFF !important; }
 :root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content .p4-num > .is-limit-board::before { content:none !important; }
 :root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content .sk-r small:is([data-lim=up],[data-lim=down]) { width:max-content; margin:2px 0 -2px !important; padding:2px 7px !important; }
+/* 7. 深色風格漏掉的淺底區塊：綁定 LINE 的驗證碼、設定頁管理員按鈕、加入主畫面教學 */
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.ll-code span,.ll-btn.ll-copy,.settings-panel .settings-admin-link,.ig-step.is-last) { background:var(--st-soft) !important; border-color:var(--st-line) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.ll-code span,.ll-btn.ll-copy) { color:var(--st-ink) !important; -webkit-text-fill-color:currentColor !important; }
+/* 教學裡畫的小手機模擬 iPhone 淺色畫面，字固定用深色 */
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .ig-ph :is(.dlg .bar,.dlg .box b,.dlg .tg,.adlg b,.adlg .app span) { color:#1C1C1E !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .ig-ph .dlg .bar { height:auto !important; background:none !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .ig-ph .dlg .bar em { color:#8E8E93 !important; -webkit-text-fill-color:currentColor !important; }
+:root[data-ui-theme="neon"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #hv2 .hv2-more { color:var(--st-accent) !important; -webkit-text-fill-color:currentColor !important; }
 }
 
 @layer sbstyle {

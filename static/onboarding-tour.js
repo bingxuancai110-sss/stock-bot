@@ -45,13 +45,13 @@
     { page: 'active_etf', path: '/web/active-etf', sel: ['.etf-radar-overview', '.etf-radar-breadth', '.etf-radar', '.etf-radar-status'], chapter: '主動ETF', title: '雷達',
       text: '主動式 ETF 今天整體漲跌、經理人加碼與減碼的檔數，比例條一眼看出來。' },
     { page: 'screener', path: '/web/workbench', sel: ['.wb-tabs', '.wb-asset-tabs'], chapter: '選股', title: '策略分類',
-      text: '波段、雷達、籌碼……數字是符合條件的檔數，點了就切換。' },
-    { page: 'screener', path: '/web/workbench', sel: ['.wb-row-wrap', '.wb-rich-row', '.wb-row', '.wb-table'], chapter: '選股', title: '分數與理由',
-      text: '左邊是分數，下面的小標籤是上榜理由。點一列可以看完整分析。' },
+      text: '波段、雷達、籌碼、成效。波段每週五收盤後選一次股；點分頁就切換。' },
+    { page: 'screener', path: '/web/workbench', sel: ['.wb-row-wrap', '.wb-rich-row', '.wb-row', '.wb-table', '.sw-card'], chapter: '選股', title: '名單與理由',
+      text: '名單上的股票都附上榜依據；波段分頁還寫出選股規則和過去五年的回測。點一檔看完整分析。' },
     { page: 'more', path: '/web/more', sel: ['.mp-group'], chapter: '更多', title: '常用與工具',
       text: '個股比較、排行榜、熱門排行、產業地圖、加減碼規劃、交易紀錄，都收在這裡。' },
     { page: 'more', path: '/web/more', sel: ['[data-sb-tour-start]', '.mp-page'], chapter: '更多', title: '換風格・重看導覽',
-      text: '「外觀與帳號」可以換網站風格、切深色；想再看一次導覽，就點這裡。' }
+      text: '「我的帳號與設定 → 外觀」可以換網站風格，也有深色的；想再看一次導覽，就點這裡。' }
   ];
   var CHAPTERS = ['今日', '持股', '主動ETF', '選股', '更多'];
 
@@ -61,7 +61,7 @@
     { id: 'position', title: '新增第一筆持股', sub: '記一筆交易，損益才會開始算', step: 7, cta: '我來新增',
       hint: '按這裡記錄買賣。只記在你的組合，不會送出任何券商委託。記完這一筆，任務就自動打勾。' },
     { id: 'screener', title: '逛一次選股', sub: '點一檔看上榜理由', step: 13, cta: '知道了',
-      hint: '左邊是分數，下面的小標籤是上榜理由。點一列可以看完整分析。' },
+      hint: '名單上的股票都附上榜依據，點一檔看完整分析。' },
     { id: 'etf', title: '看主動 ETF 雷達', sub: '經理人今天加碼／減碼', step: 11, cta: '知道了',
       hint: '主動式 ETF 今天整體漲跌、經理人加碼與減碼的檔數，比例條一眼看出來。' },
     { id: 'install', title: '加到手機主畫面', sub: '加好後從主畫面圖示打開一次，就會打勾', href: '/web/install' }

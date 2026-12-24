@@ -36201,7 +36201,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/portfolio-v2.js?v=20261222-3" defer></script>
 <script src="/static/positions-hero.js?v=5" defer></script>
 <script src="/static/positions-intraday.js?v=7" defer></script>
-<script src="/static/risk-check.js?v=1" defer></script>
+<script src="/static/risk-check.js?v=2" defer></script>
 </div>"""
     body += '''<script>
 (function(){
