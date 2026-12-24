@@ -337,7 +337,7 @@ def _advice(data):
     where = f'{_money(low)}–{_money(high)}'
     title, text = {
         "ahead": (f"還沒碰到套牢區，還差 {(low / price - 1) * 100:.0f}%", f"上面 {where} 套了 {_pct(share)} 的股票。漲到那裡再看下面兩個價位。"),
-        "inside": ("正在套牢區，看收盤決定", f"{where} 套了 {_pct(share)} 的股票，這裡解套賣壓大。"),
+        "inside": ("正在套牢區，看收盤決定", f"{where} 套了 {_pct(share)} 的股票，這裡可能有解套賣壓。"),
         "broke": ("剛站上套牢區，可以續抱", f"{where} 的 {_pct(share)} 股票已經解套，股價收在上面。"),
         "failed": ("沒過套牢區，賣出訊號", f"碰到 {where} 之後又跌回來，那裡套了 {_pct(share)} 的股票。"),
     }[block["state"]]
