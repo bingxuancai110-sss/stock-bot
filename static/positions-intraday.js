@@ -31,18 +31,18 @@
     if (price) points.push([minute, price]);
     return {day: line.day, prev: line.prev, p: points};
   }
-  /* 以昨收為界，上面紅、下面綠；底色離昨收越遠越深 */
+  /* 底色以昨收為界，上面紅、下面綠，離昨收越遠越深。
+   * 線不能用這種漸層：iPhone 的 Safari 遇到 non-scaling-stroke 會用螢幕座標算漸層，整條變成綠色；
+   * 線改由 redesign.css 依 data-tone（最後漲跌）上色，跟圓點一致。 */
   function shade(svg, base, height) {
     var id = svg.dataset.shade || (svg.dataset.shade = "p4s" + (++shades)), at = base / height, defs = el("defs", {});
-    [["f", .38, .03], ["l", 1, 1]].forEach(function (kind) {
-      var box = el("linearGradient", {id: id + kind[0], gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 0, y2: height});
-      [[0, kind[1], "up"], [at, kind[2], "up"], [at, kind[2], "down"], [1, kind[1], "down"]].forEach(function (s) {
-        box.append(el("stop", {offset: s[0], "stop-opacity": s[1], "class": "p4-stop-" + s[2]}));
-      });
-      defs.append(box);
+    var box = el("linearGradient", {id: id, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 0, y2: height});
+    [[0, .38, "up"], [at, .03, "up"], [at, .03, "down"], [1, .38, "down"]].forEach(function (s) {
+      box.append(el("stop", {offset: s[0], "stop-opacity": s[1], "class": "p4-stop-" + s[2]}));
     });
+    defs.append(box);
     svg.append(defs);
-    return {fill: "url(#" + id + "f)", line: "url(#" + id + "l)"};
+    return "url(#" + id + ")";
   }
   function draw(svg, line, big, live) {
     svg.replaceChildren();
@@ -56,9 +56,9 @@
     svg.setAttribute("viewBox", "0 0 " + W + " " + H);
     svg.dataset.tone = tone;
     if (big) [60, 120, 180, 240].forEach(function (m) { svg.append(el("path", {d: "M" + x(m) + " 0V" + H, "class": "p4-grid"})); });
-    var paint = shade(svg, Number(base), H);
-    svg.append(el("polygon", {fill: paint.fill, points: x(line.p[0][0]) + "," + base + " " + path + " " + x(last[0]) + "," + base}),
-      el("line", {x1: 0, x2: W, y1: base, y2: base}), el("polyline", {points: path, stroke: paint.line}));
+    var fill = shade(svg, Number(base), H);
+    svg.append(el("polygon", {fill: fill, points: x(line.p[0][0]) + "," + base + " " + path + " " + x(last[0]) + "," + base}),
+      el("line", {x1: 0, x2: W, y1: base, y2: base}), el("polyline", {points: path}));
     if (big) {
       /* 昨收的字在右邊，尾盤的線在哪一側，字就放另一側 */
       var tail = line.p.filter(function (p) { return p[0] > MINUTES * .8; }), side = tail.reduce(function (sum, p) { return sum + p[1] - line.prev; }, 0);

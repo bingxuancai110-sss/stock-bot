@@ -1210,6 +1210,7 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big])[data-tone=down] { --p4:var(--st-down); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big])[data-tone=flat] { --p4:var(--st-ink-faint); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big]) circle { fill:var(--p4) !important; stroke:none; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big]) polyline { stroke:var(--p4) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 :is([data-p4-line],[data-p4-big]) polygon { stroke:none; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button i { margin-left:5px !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-cash > summary { background:none !important; box-shadow:none !important; }
