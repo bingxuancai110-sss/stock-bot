@@ -19,8 +19,10 @@ RATIO_FILE = Path(__file__).with_name("data") / "daytrade_ratio.json.gz"
 LEVELS = 48        # 熱區上下切幾層
 STEP = .01         # 找套牢區用的格子：1% 一格
 # 390 檔上市櫃股票 2017–2026 年碰到套牢區之後 20 個交易日的結果：
-# (這區至少占多少股票, 次數, 收盤站上%, 跌回%, 運氣最差的一成 抱著不動跌幅%, 跌回就賣跌幅%, 跌回就賣平均少賺幾%)
-HISTORY = ((.25, 2997, 22, 66, 14, 7, 0), (.10, 2948, 31, 61, 15, 7, .2), (0, 2708, 42, 55, 14, 7, .6))
+# (這區至少占多少股票, 次數, 收盤站上%, 跌回%, 運氣最差的一成 抱著不動跌幅%, 跌回隔天賣跌幅%, 跌回隔天賣平均少賺幾%)
+# 收盤後才知道有沒有跌回，所以用隔天收盤價算賣出。
+HISTORY = ((.25, 2997, 22, 66, 14, 9, 0), (.10, 2948, 31, 61, 15, 9, .3), (0, 2708, 42, 55, 14, 9, .6))
+BUTTON_SLOT = "<!--zone-alert-->"   # 「加入通知」每個人狀態不同，內容共用快取後才補上
 PERIODS = (("3m", "三個月", 62), ("6m", "半年", 123), ("1y", "一年", 245))
 _RATIOS = None
 
@@ -254,8 +256,8 @@ CSS = """.cb{--cb-heat:var(--brass,#2f6f9f)}.cb h4{margin:0 0 12px;font-size:16p
 .cb-zones b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}.cb-zones span:nth-child(even){text-align:right}
 .cb-plan{margin:0 0 14px;padding:12px;border-radius:12px;background:var(--paper-2)}.cb-title{font-size:17px;font-weight:700;color:var(--ink)}.cb-plan p{margin:4px 0 0;font-size:13px;line-height:1.55;color:var(--ink-soft)}
 .cb-two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.cb-two>div{padding:9px 10px;border-radius:9px;background:var(--card)}.cb-two small,.cb-two span{display:block;font-size:12px;color:var(--ink-soft)}
-.cb-two b{font-size:20px;line-height:1.35;font-variant-numeric:tabular-nums}.cb-two .cb-up{color:var(--up)}.cb-two .cb-down{color:var(--down)}.cb-plan .cb-past{font-size:12px}
-.cb-s-broke .cb-title{color:var(--up)}.cb-s-failed .cb-title{color:var(--down)}.cb-rule{stroke-width:1.6}.cb-rule.up{stroke:var(--up)}.cb-rule.down{stroke:var(--down)}
+.cb-two b{font-size:20px;line-height:1.35;font-variant-numeric:tabular-nums}.cb-two b.cb-up{color:var(--up)!important;-webkit-text-fill-color:currentColor!important}.cb-two b.cb-down{color:var(--down)!important;-webkit-text-fill-color:currentColor!important}.cb-plan .cb-past{font-size:12px}
+.cb-s-broke .cb-title{color:var(--up)!important}.cb-s-failed .cb-title{color:var(--down)!important}.cb-rule{stroke-width:1.6}.cb-rule.up{stroke:var(--up)}.cb-rule.down{stroke:var(--down)}
 .cb-chart .cb-word{font-weight:700;stroke:var(--card);stroke-width:3.5px;paint-order:stroke}.cb-chart .cb-word.up{fill:var(--up)}.cb-chart .cb-word.down{fill:var(--down)}
 .cb-split{display:flex;gap:2px;height:10px;margin-top:16px;border-radius:5px;overflow:hidden}.cb-split i{display:block}
 .cb-split .cb-up{background:var(--up)}.cb-split .cb-down{background:var(--down)}.cb-split .cb-none{background:var(--ink-faint);opacity:.5}
@@ -332,7 +334,7 @@ def _advice(data):
     """碰到套牢區怎麼辦：現在在哪個階段、哪個收盤價續抱、哪個收盤價賣，以及過去的結果。"""
     block, price = data["pressure"], data["price"]
     if not block:
-        return '<div class="cb-plan"><div class="cb-title">上方沒有大批套牢的人</div><p>一年高點以下，沒有明顯的解套賣壓，這張圖給不出賣出價。</p></div>'
+        return '<div class="cb-plan"><div class="cb-title">上方沒有大批套牢的人</div><p>一年高點以下，沒有明顯的解套賣壓，這張圖給不出賣出價。</p>' + BUTTON_SLOT + '</div>'
     low, high, stop, share = (block[key] for key in ("low", "high", "stop", "share"))
     where = f'{_money(low)}–{_money(high)}'
     title, text = {
@@ -343,10 +345,10 @@ def _advice(data):
     }[block["state"]]
     _least, count, broke, back, hold, sold, less = next(row for row in HISTORY if share >= row[0])
     return (f'<div class="cb-plan cb-s-{block["state"]}"><div class="cb-title">{title}</div><p>{text}</p><div class="cb-two">'
-            f'<div><small>收盤站上</small><b class="cb-up">{_money(high)}</b><span>過了，續抱</span></div>'
-            f'<div><small>{"碰到後收盤跌破" if block["state"] == "ahead" else "收盤跌破"}</small><b class="cb-down">{_money(stop)}</b><span>沒過，賣出</span></div></div>'
+            f'<div><small>收盤站上</small><b class="cb-up" style="color:var(--up)!important;-webkit-text-fill-color:var(--up)!important">{_money(high)}</b><span>過了，續抱</span></div>'
+            f'<div><small>{"碰到後收盤跌破" if block["state"] == "ahead" else "收盤跌破"}</small><b class="cb-down" style="color:var(--down)!important;-webkit-text-fill-color:var(--down)!important">{_money(stop)}</b><span>沒過，賣出</span></div></div>{BUTTON_SLOT}'
             f'<p class="cb-past">過去十年類似的 {count:,} 次，一個月內 {broke}% 站上去、{back}% 跌回來。'
-            f'跌回就賣，運氣最差的那一成，虧損從 {hold}% 以上縮小到 {sold}% 左右{f"，代價是平均少賺約 {less}%" if less else ""}。這是統計，不保證這次一樣。</p></div>')
+            f'跌回後隔天賣，運氣最差的那一成，虧損從約 {hold}% 縮小到 {sold}% 左右{f"，代價是平均少賺約 {less}%" if less else ""}。這是統計，不保證這次一樣。</p></div>')
 
 
 def render(code, name, data):

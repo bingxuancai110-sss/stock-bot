@@ -21,6 +21,7 @@ CATEGORIES = {
     "etf_anomaly": ("ETF 異常", "/web/active-etf?view=research&research=anomaly"),
     "holding_events": ("持股事件", "/web/positions"),
     "swing": ("波段", "/web/workbench?tab=波段"),
+    "zone": ("套牢區", "/web/stocks"),
 }
 DAILY_CATEGORIES = {
     "market": ("market",),
@@ -318,6 +319,8 @@ def read_events(cur, category, uid, today):
         return read_leaderboard_notices(cur, uid, since, today)
     if category == "holding_events":
         return read_holding_events(cur, uid, since)
+    if category == "zone":
+        return read_zone_events(cur, uid, since)
     if category == "swing":
         cur.execute("SELECT payload->'news' FROM shared_data_snapshots WHERE snapshot_key = 'swing_list:state'")
         row = cur.fetchone()
@@ -372,6 +375,18 @@ def read_events(cur, category, uid, today):
     return events
 
 
+def read_zone_events(cur, uid, since):
+    """自己加入的套牢區提醒：碰到、站上、跌破各一則。"""
+    from zone_alerts import notice
+    if uid is None:
+        return []
+    cur.execute("""SELECT code, name, kind, day, price, high, stop, created_at FROM zone_alert_events
+                   WHERE user_id = %s AND day >= %s ORDER BY id DESC LIMIT 120""", (str(uid), since))
+    keys = ("code", "name", "kind", "day", "price", "high", "stop", "at")
+    rows = [dict(zip(keys, row)) for row in cur.fetchall()]
+    return [(str(row["day"]), notice({**row, "at": row["at"].isoformat()})) for row in rows]
+
+
 def read_holding_events(cur, uid, since):
     """持股或自選股的除權息、重大訊息、法說會、董監申報轉讓（公司動態事件庫）。"""
     from company_events import STORE_KEY, events_for_codes, notice_event
@@ -394,13 +409,16 @@ def read_holding_events(cur, uid, since):
 
 
 def render_center(category, feeds, unavailable=(), page=1, *, allowed=None,
-                  us_close=None):
+                  us_close=None, zones=()):
     categories = {key: value for key, value in CATEGORIES.items() if allowed is None or key in allowed}
     labels = {"all": "全部", **{key: label for key, (label, _) in categories.items()}}
     tabs_labels = {key: label for key, label in labels.items() if key not in ETF_NOTICE_TYPES}
     if any(kind in categories for kind in ETF_NOTICE_TYPES):
         tabs_labels["active_etf"] = "主動式 ETF"
     feeds = {key: feed for key, feed in feeds.items() if key in categories}
+    # 沒加過套牢區提醒的人不用多看一格分類
+    if not zones and not feeds.get("zone") and category != "zone":
+        tabs_labels.pop("zone", None)
     if "blackhorse" in feeds:
         feeds["blackhorse"] = group_blackhorse(feeds["blackhorse"])
     unavailable = [key for key in unavailable if key in categories]
@@ -424,7 +442,8 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None,
         render_panel(kind, [row for row in events if kind == "all" or row[1] == kind
                             or (kind == "active_etf" and row[1] in ETF_NOTICE_TYPES)],
                      labels, unavailable, page if kind == category else 1,
-                     visible=kind == category, us_close=us_close if "market" in categories else None)
+                     visible=kind == category, us_close=us_close if "market" in categories else None,
+                     zones=zones if kind in ("all", "zone") else ())
         for kind in tabs_labels
     )
     return f'''<style>{CENTER_CSS}</style><section class="notice-center" aria-label="通知台" data-notice-ids="{notification_ids(events)}">
@@ -705,7 +724,7 @@ def render_leaderboard_notice(changes):
 
 
 NOTICE_GLYPHS = {"radar": "雷", "blackhorse": "馬", "market": "盤", "industry_map": "產",
-                 "leaderboard": "榜", "holding_events": "事", "swing": "波", "etf_reports": "E", "etf_lookup": "E", "etf_anomaly": "E"}
+                 "leaderboard": "榜", "holding_events": "事", "swing": "波", "zone": "套", "etf_reports": "E", "etf_lookup": "E", "etf_anomaly": "E"}
 
 
 def notice_row(kind, notice_id, badge, title, line, at, body, extra=""):
@@ -767,7 +786,7 @@ def render_etf_notice(day, kind, event, badge):
     return notice_row(kind, notification_id(day, kind, event), badge, event["title"], line, "", body)
 
 
-def render_panel(category, events, labels, unavailable, page, visible, *, us_close=None):
+def render_panel(category, events, labels, unavailable, page, visible, *, us_close=None, zones=()):
     page_size = 30
     pages = max(1, (len(events) + page_size - 1) // page_size)
     page = min(page, pages)
@@ -830,11 +849,14 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         elif kind == "industry_map":
             href = escape("/web/industry-map?" + urlencode({"refresh": 1, "closing": day}))
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{href}">查看產業地圖 ›</a>'
+        elif kind == "zone":
+            from zone_alerts import link as zone_link
+            link = f'<a class="notice-chart-link" data-app-nav="1" href="{escape(zone_link(event["code"]))}">看這檔的成本圖 ›</a>'
         elif category == "all" and kind in ("market", "swing"):
             label, source = CATEGORIES[kind]
             link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
         notice_id = notification_id(day, kind, event)
-        at = f"{observed.astimezone(TAIPEI):%H:%M}" if observed and kind in ("radar", "industry_map") else ""
+        at = f"{observed.astimezone(TAIPEI):%H:%M}" if observed and kind in ("radar", "industry_map", "zone") else ""
         if kind == "radar" and event.get("event_key") == "radar_entered":
             names = radar_names(event)
             line = f'{len(names)} 檔：' + "、".join(names[:5]) + ("…" if len(names) > 5 else "") if names else text
@@ -856,7 +878,8 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
                      if category == "leaderboard" else "最近 14 天沒有主動式 ETF 通知。收藏個股或在 ETF 的異常偵測頁訂閱，即可看到相關通知。"
                      if category == "active_etf" else "最近 14 天你的持股與自選股沒有除權息、重大訊息、法說會或董監申報轉讓。"
                      if category == "holding_events" else "大盤轉強、買進、加碼、賣出時會顯示在這裡。"
-                     if category == "swing" else "這個分類最近 14 天沒有紀錄。")
+                     if category == "swing" else "在「大家的成本」按「加入通知」，碰到、站上或跌破套牢區時會顯示在這裡。"
+                     if category == "zone" else "這個分類最近 14 天沒有紀錄。")
     status = "".join(f'<p class="notice-center-empty" role="status">{escape(note)}</p>' for note in notes)
     # 一天一組，像手機的通知列表；每則一行，點開才看完整內容。
     cards = []
@@ -867,7 +890,7 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         source_link = ('<div class="notice-etf-entry"><div><strong>主動式 ETF</strong>'
                        '<small>操作日報、自選個股異動及已訂閱的異常</small></div>'
                        '<a data-app-nav="1" href="/web/active-etf">ETF 雷達 ›</a></div>')
-    elif category != "all" and not (category == "industry_map" and any(
+    elif category not in ("all", "zone") and not (category == "industry_map" and any(
             event.get("rotation") for _, _, event in events[page_start:page_start + page_size])):
         label, source = CATEGORIES[category]
         source_link = f'<a class="notice-chart-link" data-app-nav="1" href="{source}">開啟{label} ›</a>'
@@ -880,6 +903,9 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
         pagination = f'<nav class="notice-pagination" aria-label="通知分頁">第 {page} / {pages} 頁 {"".join(links)}</nav>'
     hidden = "" if visible else " hidden"
     market_summary = render_us_close(us_close) if page == 1 and category == "market" else ""
+    if zones and page == 1:
+        from zone_alerts import waiting
+        market_summary = waiting(zones) + market_summary
     return (f'<div data-notice-panel="{category}" data-count="{len(events)}" data-page="{page}" '
             f'data-notice-ids="{notification_ids(events)}"{hidden}>'
             f'{market_summary}{source_link}{status}{"".join(cards)}{pagination}</div>')
@@ -989,6 +1015,7 @@ html body#stockbot-app #app-page-content .notice-center-tabs a[data-notice-tab]:
 @media(max-width:540px){
   .notice-center-tabs:has([data-notice-tab=active_etf]){grid-template-columns:repeat(3,minmax(0,1fr))}
   .notice-center-tabs a[data-notice-tab=active_etf]{grid-column:auto}
+  .notice-center-tabs a:last-child:nth-child(3n+1){grid-column:1/-1}
 }
 .notice-etf-entry,.notice-etf-card{
   --notice-etf-accent:var(--ui-blue,#397dba);
@@ -1126,6 +1153,7 @@ article[data-kind=leaderboard] .notice-card-meta b{background:#f5ecd4;color:#795
 .notice-row[data-kind=market] .nr-icon{background:#3e6fa8}
 .notice-row[data-kind=industry_map] .nr-icon{background:#7a5ea6}
 .notice-row[data-kind=leaderboard] .nr-icon{background:#a8842a}
+.notice-row[data-kind=zone] .nr-icon{background:#2f6f9f}
 .notice-row[data-kind^=etf] .nr-icon{background:#397dba}
 .notice-row .nr-main{display:grid;gap:1px;min-width:0}
 .notice-center .notice-row .notice-card-meta{margin:0;gap:6px}

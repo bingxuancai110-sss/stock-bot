@@ -153,7 +153,7 @@ def _inside(cards):
     return "".join(out)
 
 
-TITLES = {"caution": "避雷", "etf": "這檔 ETF", "trend": "股價/技術面", "chips": "法人/籌碼", "revenue": "營收", "profit": "獲利", "value": "估值", "events": "公告/新聞"}
+TITLES = {"caution": "避雷", "etf": "這檔 ETF", "trend": "股價/技術面", "chips": "法人/籌碼", "cost": "大家的成本", "revenue": "營收", "profit": "獲利", "value": "估值", "events": "公告/新聞"}
 
 
 def _named(row):
@@ -385,6 +385,7 @@ def render_answers(code, value, chips, kline, events, late=False, inst_until="",
             rows["profit"] = _profit_row(value["profit"], next(cards))
     if chips:
         rows["chips"] = _chips_row(chips, _split(wb_flow.render_chips(chips)[1]), inst_until)
+    rows["cost"] = _row("cost", "", "現在的股東買在哪，碰到套牢區怎麼辦", "", "看分布", "soft", '<div data-sp-cost></div>')
     if kline:
         rows["trend"] = _trend_row(kline)
     if events is not None:
@@ -421,7 +422,14 @@ SCRIPT = """<script>(function(){
     tag.onload=tag.onerror=function(){tag.remove();start()};document.head.appendChild(tag);
   }
   root.addEventListener('toggle',function(e){if(e.target.matches('.sp-q[data-q="trend"]')&&e.target.open)mount(e.target)},true);
-  var tabs={fund:'revenue',industry:'value',chips:'chips',tdcc:'chips',tech:'trend',events:'events'};
+  /* 大家的成本要抓十年日線，點開才算 */
+  root.addEventListener('toggle',function(e){
+    var box=e.target.open&&e.target.matches('.sp-q[data-q="cost"]')&&e.target.querySelector('[data-sp-cost]');
+    if(!box||box.dataset.ready)return;box.dataset.ready='1';box.textContent='計算中…';
+    fetch('/web/api/chip-bins?code='+encodeURIComponent(code),{credentials:'same-origin'}).then(function(r){if(!r.ok)throw 0;return r.text()})
+      .then(function(html){box.innerHTML=html}).catch(function(){delete box.dataset.ready;box.textContent='暫時讀不到，收起來再點一次。'});
+  },true);
+  var tabs={cost:'cost',fund:'revenue',industry:'value',chips:'chips',tdcc:'chips',tech:'trend',events:'events'};
   /* 開頁時公告還沒抓完：晚一點只換那一列，已經點開的維持點開 */
   function late(){
     var old=root.querySelector('[data-q="events"]');if(!old||!root.isConnected)return;

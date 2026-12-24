@@ -1167,10 +1167,7 @@ def run_daily_change_detection(snapshot_date=None):
             print(f"❌ 盤前變化偵測：使用者 {uid} 失敗：{exc}")
     _save_events(snapshot_date, None, _sort_events(events), briefing_date)
     if snapshot_date == taiwan_today() and is_twse_trading_day(snapshot_date):
-        try:
-            print(push_key_level_alerts(base_url=DEFAULT_WEB_BASE_URL))
-        except Exception as exc:
-            print(f"⚠️ 異常提醒推播流程失敗：{exc}")
+        _key_level_tick()
     return (f"盤前變化偵測完成：{len(events)} 個全市場事件、"
             f"資料日 {snapshot_date}、顯示日 {briefing_date}")
 
@@ -2726,8 +2723,12 @@ def init_db():
         ''')
         # 真的加入主畫面的帳號（從主畫面圖示打開過，或 Android 回報安裝完成）。
         cursor.execute(app_installs.CREATE_SQL)
+        # 套牢區提醒：正在等的股票，以及已經講過的事件（通知台會列出來）。
+        import zone_alerts
+        for _zone_sql in zone_alerts.CREATE_SQL:
+            cursor.execute(_zone_sql)
         # 不讓 Supabase 對外 API（anon／authenticated）讀到；伺服器以資料表擁有者連線不受影響。
-        for _push_table in ("web_push_subscriptions", "web_push_prefs", "app_secrets", "web_app_installs"):
+        for _push_table in ("web_push_subscriptions", "web_push_prefs", "app_secrets", "web_app_installs", "zone_alerts", "zone_alert_events"):
             cursor.execute(f"ALTER TABLE {_push_table} ENABLE ROW LEVEL SECURITY")
         # Google OAuth 身分綁定：只保存 provider 的唯一識別，不以 email 作為帳號主鍵。
         cursor.execute('''
@@ -4689,7 +4690,7 @@ def _push_key_level_alerts(users, base_url):
     lines = _alert_lines({code for held in holdings.values() for code in held} - adjusted, 60, day)
     levels = {code: found for code, line in lines.items() if (found := _alert_levels(code, line["prev"], day))}
     skipped = sorted({code for held in holdings.values() for code in held} - set(levels))
-    history, sent = _alert_history(day), 0
+    history, sent, zone_said = _alert_history(day), 0, _zone_said_today(day)
     for uid, held in holdings.items():
         said, count = history.get(uid, ({}, 0))
         if count >= get_anomaly_user_settings(uid)[0]:
@@ -4697,7 +4698,7 @@ def _push_key_level_alerts(users, base_url):
         hits = {}
         for code, cost in held.items():
             hit = levels.get(code) and stock_alerts.crossing(levels[code], stock_alerts.steady_prices(lines[code]["p"]), cost)
-            if hit and stock_alerts.worth_saying(hit, levels[code]["bars"], said.get(f'level_{code}_{hit["side"]}'), day):
+            if hit and (uid, code, hit["side"]) not in zone_said and stock_alerts.worth_saying(hit, levels[code]["bars"], said.get(f'level_{code}_{hit["side"]}'), day):
                 hits[code] = hit
         for title, body, codes in stock_alerts.build(hits, {code: _stock_name_for_digest(code) for code in hits}):
             message = TextSendMessage(text=f"{title}\n{body}" + (f"\n\n看持股：{base_url}/web/positions" if base_url else ""))
@@ -31023,6 +31024,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     preloadAttempted.clear();
     noticeFetchedAt = -Infinity;
   }}
+  // 加入或取消套牢區提醒後，先前預載的通知台就舊了。
+  document.addEventListener('stockbot:noticeschanged', function() {{
+    Array.from(preloadedPages.keys()).forEach(function(item) {{
+      if (item.split('?')[0] === '/web/notifications') preloadedPages.delete(item);
+    }});
+    if (noticePreload) noticePreload.controller.abort();
+    noticeFetchedAt = -Infinity;
+  }});
   document.addEventListener('stockbot:pagecontentready', function() {{
     if (location.pathname === '/web/portfolio' && preloadView !== location.pathname) {{
       preloadAttempted.clear();
@@ -34587,7 +34596,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 _NOTICE_READ_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="notice-read")
 
 
-_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events"})
+_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events", "zone"})
 _NOTICE_SHARED_CACHE = {}
 _NOTICE_SHARED_CACHE_LOCK = threading.Lock()
 _NOTICE_SHARED_SECONDS = 60.0
@@ -34683,7 +34692,7 @@ def web_notifications(uid):
         except Exception as exc:
             print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
     center_html = render_center(category, feeds, unavailable, page, allowed=allowed,
-                                us_close=us_close)
+                                us_close=us_close, zones=_zone_alerts_of(uid))
     response = make_response(respond_page("通知台", NOTIFY_SETTINGS_ENTRY_HTML + center_html, "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -39064,39 +39073,275 @@ def _outstanding_shares(code):
         return _OUTSTANDING["shares"].get(code)
 
 
+def _cost_card(code, max_age=None):
+    """(內容, 套牢區, 股名)；算一次大家共用。抓不到行情時套牢區給 False，和「上方沒有套牢區」的 None 分開。"""
+    import cost_basis
+    with _COST_LOCK:
+        hit = _COST_CACHE.get(code)
+    if hit and time.time() - hit[0] < (max_age or (60 if _is_taiwan_intraday_window() else 600)):
+        return hit[1]
+    # 往回十年：換手慢的股票（台積電一年只換手兩三成）只看一年，會漏掉大部分股東。
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        waiting = pool.submit(_outstanding_shares, code)
+        quote = (get_realtime_stocks_bulk([code], rng="10y", skip_mis=True, cache_result=False,
+                                          quote_overrides=_cached_mis_quotes([code])) or {}).get(code)
+        shares = waiting.result()
+    if not quote:
+        return '<div class="sub">暫時查不到這檔的行情，請稍後再試。</div>', False, code
+    data = cost_basis.compute(quote, shares, cost_basis.day_trade_ratios(code))
+    name = stock_display_name(code, fetch_institutional_data() or {}, quote.get("name"))
+    card = (cost_basis.render(code, name, data), data["pressure"] if data else False, name)
+    if data:
+        with _COST_LOCK:
+            if len(_COST_CACHE) >= 60:
+                _COST_CACHE.pop(next(iter(_COST_CACHE)))
+            _COST_CACHE[code] = (time.time(), card)
+    return card
+
+
 @app.route("/web/api/chip-bins")
 @web_login_required
 def web_chip_bins(uid):
     """「大家的成本在哪」：點開才算，要抓那一檔十年日線。算法見 cost_basis.py。"""
     import cost_basis
+    import zone_alerts
     code = normalize_code(request.args.get("code", ""))
     if not code:
         return '<div class="sub">股票代號不正確。</div>'
-    with _COST_LOCK:
-        hit = _COST_CACHE.get(code)
-    if hit and time.time() - hit[0] < (60 if _is_taiwan_intraday_window() else 600):
-        return hit[1]
     try:
-        # 往回十年：換手慢的股票（台積電一年只換手兩三成）只看一年，會漏掉大部分股東。
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            waiting = pool.submit(_outstanding_shares, code)
-            quote = (get_realtime_stocks_bulk([code], rng="10y", skip_mis=True, cache_result=False,
-                                              quote_overrides=_cached_mis_quotes([code])) or {}).get(code)
-            shares = waiting.result()
-        if not quote:
-            return '<div class="sub">暫時查不到這檔的行情，請稍後再試。</div>'
-        data = cost_basis.compute(quote, shares, cost_basis.day_trade_ratios(code))
-        name = stock_display_name(code, fetch_institutional_data() or {}, quote.get("name"))
-        body = cost_basis.render(code, name, data)
-        if data:
-            with _COST_LOCK:
-                if len(_COST_CACHE) >= 60:
-                    _COST_CACHE.pop(next(iter(_COST_CACHE)))
-                _COST_CACHE[code] = (time.time(), body)
-        return body
+        body, _block, name = _cost_card(code)
     except Exception as exc:
         print(f"❌ 成本分布失敗 {code}: {exc}")
         return '<div class="sub">成本分布暫時無法計算，請稍後再試。</div>'
+    try:
+        on = any(alert["code"] == code for alert in _zone_alert_rows(uid))
+        button = zone_alerts.button(code, name, on, _zone_reach(uid))
+    except Exception as exc:
+        print(f"⚠️ 套牢區提醒狀態讀取失敗：{type(exc).__name__}", flush=True)
+        button = ""
+    return body.replace(cost_basis.BUTTON_SLOT, button)
+
+
+# ───────── 套牢區提醒（判斷和文案在 zone_alerts.py） ─────────
+_ZONE_COLUMNS = ("user_id", "code", "name", "state", "low", "high", "stop", "level_day", "touched_on", "checked_on", "resolved_on")
+_ZONE_LOCK = threading.Lock()
+_ZONE_REFRESH = 6   # 一輪最多重算幾檔區間：每檔要抓十年日線，分幾輪做完
+
+
+def _zone_sql(sql, args=(), fetch=False):
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, args)
+        rows = cur.fetchall() if fetch else cur.rowcount
+        conn.commit()
+        cur.close()
+        return rows
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        release_db_connection(conn)
+
+
+def _zone_alert_rows(uid=None):
+    where = " WHERE user_id = %s" if uid is not None else ""
+    rows = _zone_sql(f"SELECT {', '.join(_ZONE_COLUMNS)} FROM zone_alerts{where} ORDER BY created_at DESC",
+                     (str(uid),) if uid is not None else (), fetch=True)
+    return [dict(zip(_ZONE_COLUMNS, row)) for row in rows]
+
+
+def _zone_alerts_of(uid):
+    """通知台最上面那塊；讀不到就先不顯示，不影響其他通知。"""
+    try:
+        return _zone_alert_rows(uid)
+    except Exception as exc:
+        print(f"⚠️ 套牢區提醒清單讀取失敗：{type(exc).__name__}", flush=True)
+        return []
+
+
+def _zone_reach(uid):
+    """手機收不收得到：有開 App 通知，或帳號連著 LINE。"""
+    return bool(_web_push_subscriptions(uid) or _line_chat_id(uid))
+
+
+def _zone_said_today(day):
+    """今天已經講過套牢區的 {(使用者, 代號, 方向)}。"""
+    import zone_alerts
+    try:
+        rows = _zone_sql("SELECT user_id, code, kind FROM zone_alert_events WHERE day = %s", (day,), fetch=True)
+    except Exception:
+        return set()
+    return {(str(uid), code, zone_alerts.SIDE[kind]) for uid, code, kind in rows}
+
+
+def _zone_set(alert, **changes):
+    """改一筆提醒；使用者剛好取消時不會改到東西，回 False。"""
+    alert.update(changes)
+    return bool(_zone_sql(f"UPDATE zone_alerts SET {', '.join(key + ' = %s' for key in changes)} WHERE user_id = %s AND code = %s",
+                          (*changes.values(), alert["user_id"], alert["code"])))
+
+
+@app.route("/web/api/zone-alert", methods=["POST"])
+@web_login_required
+def web_zone_alert(uid):
+    """把一檔加入或移出套牢區提醒。"""
+    import zone_alerts
+    if not _same_origin_json_post():
+        abort(403)
+    data = request.get_json(silent=True) or {}
+    code = normalize_code(str(data.get("code") or ""))
+    if not code:
+        return _push_json({"ok": False, "error": "股票代號不正確。"}, 400)
+    if not data.get("on"):
+        _zone_sql("DELETE FROM zone_alerts WHERE user_id = %s AND code = %s", (str(uid), code))
+        return _push_json({"ok": True, "on": False, "note": zone_alerts.note(False, True)})
+    mine = _zone_alert_rows(uid)
+    if len(mine) >= zone_alerts.LIMIT and all(alert["code"] != code for alert in mine):
+        return _push_json({"ok": False, "error": f"最多同時等 {zone_alerts.LIMIT} 檔，先到通知台取消幾檔。"}, 409)
+    try:
+        # 剛剛才看過這張卡片，用同一份區間，存的價位和畫面上一樣。
+        _body, block, name = _cost_card(code, max_age=1800)
+    except Exception as exc:
+        print(f"⚠️ 套牢區提醒加入失敗 {code}: {type(exc).__name__}", flush=True)
+        block = False
+    if block is False:
+        return _push_json({"ok": False, "error": "暫時算不出這檔的套牢區，請稍後再試。"}, 503)
+    first = zone_alerts.first_state(block, taiwan_today())
+    _zone_sql(f"""INSERT INTO zone_alerts (user_id, code, name, {', '.join(first)}) VALUES (%s, %s, %s, {', '.join(['%s'] * len(first))})
+                  ON CONFLICT (user_id, code) DO NOTHING""", (str(uid), code, str(name), *first.values()))
+    return _push_json({"ok": True, "on": True, "note": zone_alerts.note(True, _zone_reach(uid))})
+
+
+def _official_closes(day):
+    """官方收盤價 {代號: 收盤}；上市上櫃都公布了才有，還沒公布回空的，下一輪再看。"""
+    import hot_rank
+    try:
+        rows = hot_rank._get_day(day, requests, _HotRankDayStore())
+    except Exception as exc:
+        print(f"套牢區提醒：收盤價還沒齊（{type(exc).__name__}）", flush=True)
+        return {}
+    return {code: row["close"] for code, row in rows.items()}
+
+
+def push_zone_alerts():
+    """套牢區提醒：盤中看有沒有碰到，收盤後看站上還是跌破。"""
+    if not _ZONE_LOCK.acquire(blocking=False):
+        return "套牢區提醒：上一輪還沒跑完"
+    try:
+        return _push_zone_alerts()
+    finally:
+        _ZONE_LOCK.release()
+
+
+_ZONE_CLOSE = {"at": 0.0}
+
+
+def _queue_zone_close(now):
+    """收盤後 14:00 起每 10 分鐘看一次，官方收盤價一公布就知道套牢區有沒有結果；看完的不會重講。"""
+    if not 14 <= now.hour < 22 or time.time() - _ZONE_CLOSE["at"] < 600 or not is_twse_trading_day(now.date()):
+        return
+    _ZONE_CLOSE["at"] = time.time()
+
+    def run():
+        try:
+            print(push_zone_alerts(), flush=True)
+        except Exception as exc:
+            print(f"⚠️ 套牢區收盤檢查失敗：{type(exc).__name__}: {exc}", flush=True)
+
+    threading.Thread(target=run, name="zone-close", daemon=True).start()
+
+
+def _push_zone_alerts():
+    import zone_alerts
+    from exdividend import previous_trading_day
+    day, now = taiwan_today(), taiwan_now()
+    if not is_twse_trading_day(day):
+        return "套牢區提醒：今天休市"
+    alerts = _zone_alert_rows()
+    if not alerts:
+        return "套牢區提醒：沒有人在等"
+    intraday, events = _is_taiwan_intraday_window(), []
+    if not intraday and now.hour < 14:
+        return "套牢區提醒：等收盤價"
+    codes = {alert["code"] for alert in alerts}
+    exdiv = {item["code"]: item for item in _exdiv_schedule(saved_first=True) if item.get("ex_date") == day.isoformat()}
+    lines = _alert_lines(codes, 60, day) if intraday else {}
+    waiting_close = any(alert["state"] == "touched" and alert["checked_on"] != day for alert in alerts)
+    closes = _official_closes(day) if not intraday and waiting_close else {}
+    yesterday = previous_trading_day(day, is_twse_trading_day)
+
+    def happened(alert, kind, price, on):
+        events.append({**{key: alert[key] for key in ("user_id", "code", "name", "high", "stop")}, "kind": kind, "price": price, "day": on})
+
+    def waited(since, until):
+        return sum(is_twse_trading_day(since + timedelta(days=n)) for n in range(1, (until - since).days + 1))
+
+    # 一、碰到過的：看收盤。盤中順便補看昨天，免得昨天收盤後的排程沒跑到。
+    for alert in alerts:
+        if alert["state"] != "touched":
+            continue
+        line = lines.get(alert["code"])
+        on, price = (yesterday, line and line["prev"]) if intraday else (day, closes.get(alert["code"]))
+        if price and alert["touched_on"] <= on and (alert["checked_on"] is None or alert["checked_on"] < on) and not (intraday and alert["code"] in exdiv):
+            result = zone_alerts.outcome(alert, price, on, waited(alert["touched_on"], on))
+            shown = dict(alert)
+            if not result:
+                _zone_set(alert, checked_on=on)
+            elif _zone_set(alert, state="watch", low=None, high=None, stop=None, level_day=None, touched_on=None, checked_on=None, resolved_on=on):
+                if result != "expired":
+                    happened(shown, result, price, on)
+        # 除息當天股價會往下調同樣的金額，固定住的價位跟著調，才不會變成假的跌破。
+        cash = (exdiv.get(alert["code"]) or {}).get("cash")
+        if intraday and cash and alert["state"] == "touched" and alert["level_day"] != day:
+            _zone_set(alert, level_day=day, **{key: alert[key] - cash for key in ("low", "high", "stop")})
+
+    # 二、還在等的：盤中看有沒有碰到。區間一天重算一次。
+    if intraday:
+        stale = sorted({alert["code"] for alert in alerts if alert["state"] == "watch" and alert["level_day"] != day})[:_ZONE_REFRESH]
+        blocks = {}
+        for code in stale:
+            try:
+                blocks[code] = _cost_card(code)[1]
+            except Exception as exc:
+                print(f"⚠️ 套牢區重算失敗 {code}: {type(exc).__name__}", flush=True)
+        for alert in alerts:
+            line = lines.get(alert["code"])
+            if alert["state"] != "watch" or not line:
+                continue
+            price = line["p"][-1][1]
+            if alert["level_day"] != day:
+                block = blocks.get(alert["code"], False)
+                if block is False:
+                    continue
+                usable = bool(block) and (block["state"] == "ahead" or zone_alerts.reached(alert, block, day))
+                _zone_set(alert, level_day=day, **{key: block[key] if usable else None for key in ("low", "high", "stop")})
+                touched = usable and block["state"] == "inside"
+            else:
+                touched = alert["high"] is not None and max(point[1] for point in line["p"]) >= alert["low"]
+            if touched and _zone_set(alert, state="touched", touched_on=day, checked_on=None):
+                happened(alert, "touch", price, day)
+
+    # 三、先寫進通知台，再送手機。
+    per_user = {}
+    for event in events:
+        _zone_sql("INSERT INTO zone_alert_events (user_id, code, name, kind, day, price, high, stop) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                  tuple(event[key] for key in ("user_id", "code", "name", "kind", "day", "price", "high", "stop")))
+        per_user.setdefault(event["user_id"], []).append(event)
+    sent = 0
+    for uid, mine in per_user.items():
+        if is_user_quiet_hours(uid):
+            continue
+        for title, body, hit, kind in zone_alerts.messages(mine):
+            message = TextSendMessage(text=f"{title}\n{body}")
+            message._app_push = {"title": title, "body": body, "tag": f"zone-{hit[0]}-{kind}",
+                                 "url": zone_alerts.link(hit[0]) if len(hit) == 1 else "/web/notifications?kind=zone"}
+            try:
+                _push_line_with_retry(uid, message)
+                sent += 1
+            except Exception as exc:
+                print(f"❌ 套牢區提醒送出失敗：{type(exc).__name__}", flush=True)
+    return f"套牢區提醒：看了 {len(codes)} 檔，{len(events)} 件，送出 {sent} 則"
 
 
 @app.route("/web/api/pick-factors")
@@ -51378,6 +51623,10 @@ def _market_monitor_tick():
         except Exception as exc:
             print(f"法人資料更正暫緩：{type(exc).__name__}", flush=True)
         try:
+            _queue_zone_close(now)
+        except Exception as exc:
+            print(f"套牢區收盤檢查暫緩：{type(exc).__name__}", flush=True)
+        try:
             _queue_today_picks(now)
             _queue_deferred_snapshot(now)
         except Exception as exc:
@@ -51461,6 +51710,11 @@ def cron_short_term_live():
 
 
 def _key_level_tick():
+    # 套牢區先看：同一檔同方向已經講過，關鍵價位就不再重複一則。
+    try:
+        print(push_zone_alerts(), flush=True)
+    except Exception as exc:
+        print(f"⚠️ 套牢區提醒檢查失敗：{type(exc).__name__}: {exc}", flush=True)
     try:
         print(push_key_level_alerts(base_url=DEFAULT_WEB_BASE_URL), flush=True)
     except Exception as exc:

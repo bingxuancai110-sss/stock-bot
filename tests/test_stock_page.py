@@ -44,7 +44,7 @@ def _questions(page):
 def test_all_questions_in_order_and_closed():
     event = {"day": "2026-12-17", "title": "公告 取得設備", "detail": ""}
     page = sp.render_answers("1111", _value(), _chips(), _kline(), [("重訊", event)])
-    assert _questions(page) == ["trend", "chips", "revenue", "profit", "value", "events"]
+    assert _questions(page) == ["trend", "chips", "cost", "revenue", "profit", "value", "events"]
     assert "<details open" not in page and "12/17 公告取得設備" in page
     assert _value()["verdict"] in page
     assert page.count("<div") == page.count("</div>") and page.count("<section") == page.count("</section>") == 1
@@ -53,8 +53,8 @@ def test_all_questions_in_order_and_closed():
 def test_questions_without_data_are_left_out():
     # ETF 沒有估值、營收、獲利
     page = sp.render_answers("0050", None, _chips(), _kline(), [])
-    assert _questions(page) == ["trend", "chips", "events"] and "近 60 天沒有公告" in page
-    assert _questions(sp.render_answers("1111", _value(rev=[], quarters=[]), None, None, None)) == ["value"]
+    assert _questions(page) == ["trend", "chips", "cost", "events"] and "近 60 天沒有公告" in page
+    assert _questions(sp.render_answers("1111", _value(rev=[], quarters=[]), None, None, None)) == ["cost", "value"]
 
 
 def test_late_announcements_are_not_reported_as_none():
