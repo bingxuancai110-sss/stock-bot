@@ -197,11 +197,11 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
     transition:transform 220ms var(--app-ease),border-radius 220ms var(--app-ease),background-color var(--app-motion) ease,box-shadow var(--app-motion) ease!important;
   }
   html body#stockbot-app[data-app-view].app-chrome-compact #stockbot-shell:has(#app-page-content)>.wrap>.app-header:not(:has(:focus-visible)){
-    transform:scale(.94,.82)!important;
-    border-radius:0 0 18px 18px!important;
+    /* 不縮小：縮小後左右會露出底下的內容，標題和圓鈕也會被壓扁 */
+    transform:none!important;
   }
   html body#stockbot-app[data-app-view].app-chrome-compact #stockbot-shell:has(#app-page-content)>.wrap>.app-header::after{
-    opacity:0;
+    opacity:1;
   }
   html body#stockbot-app #stockbot-shell>.wrap{
     padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))!important;

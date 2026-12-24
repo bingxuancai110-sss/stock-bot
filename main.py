@@ -30341,7 +30341,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-15">
 <link rel="stylesheet" href="/static/stock-compare.css?v=7">
 <script defer src="/static/stock-compare.js?v=7"></script>
-<link rel="stylesheet" href="/static/app-experience.css?v=menu-1217c">
+<link rel="stylesheet" href="/static/app-experience.css?v=menu-1224">
 <script defer src="/static/ui-feedback.js?v=20261224-1"></script>
 <script defer src="/static/app-experience.js?v=home-1223"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=2">
@@ -30377,7 +30377,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1224b">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-32">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-33">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-1">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1224"></script>
@@ -36197,7 +36197,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261222-3" defer></script>
 <script src="/static/positions-hero.js?v=5" defer></script>
-<script src="/static/positions-intraday.js?v=6" defer></script>
+<script src="/static/positions-intraday.js?v=7" defer></script>
 <script src="/static/risk-check.js?v=1" defer></script>
 </div>"""
     body += '''<script>
