@@ -300,15 +300,18 @@ def build_payload(stock, inst_rows, mode, turning=None):
     if mode == "radar":
         strong = bool(brk and brk_ratio and brk_ratio >= BREAK_VOLUME)
         checks = [
-            {"ok": strong, "title": "帶量突破前高",
+            {"ok": bool(brk), "title": "突破前高",
              "text": (f"收盤越過前高 {_price(level)}，量是平常的 {brk_ratio:.1f} 倍" if brk and brk_ratio
                       else f"收盤越過前高 {_price(level)}" if brk else _high_text(closes, highs)),
-             "when": _md(dates[brk[0]]) if strong else "還沒"},
+             "when": _md(dates[brk[0]]) if brk else "還沒"},
             _cross_check("MACD 金叉", "快線在慢線上方，趨勢轉強", "快線還在慢線下方", dif, dea, dates),
             _cross_check("KD 金叉", "K 值在 D 值上方，短線動能轉強", "K 值還在 D 值下方", k9, d9, dates),
             *ma_checks]
         if brk:
-            head = "帶量突破前高" if strong else "突破前高，但量能普通"
+            head = "帶量突破前高" if strong else "突破前高，量能普通"
+        elif last >= 20 and closes[last] >= max(highs[last - 20:last]):
+            # 雷達也收 20 日新高，不能寫成「還沒突破」
+            head = f"創 20 日新高，離 60 日最高還差 {(level / closes[last] - 1) * 100:.1f}%"
         elif closes[last] >= level * 0.97:
             head = "逼近前高，還沒突破"
         elif gap20 is not None and gap20 >= 0:
