@@ -1,12 +1,12 @@
 """選股台「波段」分頁：照固定規則列出要賣、要買、續抱的股票並記成績，不下單。
 
-- 每 5 個交易日排一次：近 60 日漲幅、近 20 日波動、月營收相對近 12 月高點，集中買前 3 名；
+- 每週最後一個交易日（通常是週五）收盤後排一次：近 60 日漲幅、近 20 日波動、月營收相對近 12 月高點，集中買前 3 名；
   另外並行記 5 檔、10 檔兩種做法，頁面可切換。
 - 60 日已漲超過 150%、或收盤在 60 日均線（季線）下的不買，手上已有的不受影響。
 - 每檔先買七成，漲 5% 再加三成；從買進後最高收盤回落 25% 就賣；曾經漲到 30% 以上的改成回落 15%。出場價只會跟著往上。
-- 換股日還在前 30 名就續抱；掉出去才賣，空位由前面的名次補。
-- 換股日之間每天收盤檢查：跌破前 20 天最低收盤（支撐）或平均成本 15% 就賣，先到先賣；大盤收在 20 日均線下、或 20 日均線低於 60 日均線，就全部賣掉。
-- 訊號當天收盤後出，隔天收盤價成交；隔天還跌停就當作賣不掉，再等一天。
+- 選股日還在前 30 名就續抱；掉出去才賣，空位由前面的名次補。
+- 每天收盤檢查：跌破前 20 天最低收盤（支撐）或平均成本 15% 就賣，先到先賣；大盤收在 20 日均線下、或 20 日均線低於 60 日均線，就全部賣掉。
+- 訊號當天收盤後出，下一個交易日開盤價成交；開盤就跌停當作賣不掉，再等一天。
 
 規則來自 2022–2026 回測（見 docs/swing-list.md），上線後的成績才算數。
 資料一天抓一次（證交所／櫃買收盤、公開資訊觀測站月營收），不掃盤中、不抓個股。
@@ -24,11 +24,10 @@ import price_limits
 import push_layout
 
 WINDOW = 61                 # 60 個日報酬需要 61 天
-REBALANCE_DAYS = 5
 SIZES = (3, 5, 10)          # 同時持有幾檔；第一個是頁面預設
 MIN_VALUE_M = 100           # 20 日均成交金額（百萬元）
 BUY_VALUE_M = 300           # 要買的門檻再高一點：20 日均成交金額 3 億
-KEEP_PLACE = 30             # 換股日還在這個名次內就續抱
+KEEP_PLACE = 30             # 選股日還在這個名次內就續抱
 MAX_RUN = 1.5               # 60 日漲超過這麼多就不追（1.5 = 150%）
 STOP = 0.15                 # 比平均成本低這麼多就賣
 SUPPORT_DAYS = 20           # 收盤跌破前幾天的最低收盤就賣
@@ -56,7 +55,7 @@ def rev_key(month):
 # ── 抓資料 ──
 
 def fetch_day(day: date, http):
-    """回傳 {"i": 大盤收盤, "r": {代號: [日報酬, 收盤, 成交金額百萬, 名稱]}}；休市回傳 {"closed": True}。
+    """回傳 {"i": 大盤收盤, "r": {代號: [日報酬, 收盤, 成交金額百萬, 名稱, 開盤]}}；休市回傳 {"closed": True}。
 
     上櫃還沒公布、或回應不是預期格式時丟例外，下次再試。
     """
@@ -92,7 +91,7 @@ def fetch_day(day: date, http):
         if hot_rank.is_common_stock(code) and previous > 0:
             # 漲跌是相對交易所參考價，除權息當天也不會被當成下跌。
             out[code] = [round(item["change"] / previous, 5), item["close"],
-                         round(item["value"] / 1e6, 1), item["name"]]
+                         round(item["value"] / 1e6, 1), item["name"], item.get("open") or item["close"]]
     return {"i": index, "r": out}
 
 
@@ -160,7 +159,7 @@ def rank_all(history, revenues):
     history = history[-WINDOW:]
     today = history[-1]["r"]
     momentum, swing, record, detail = {}, {}, {}, {}
-    for code, (_, close, _, name) in today.items():
+    for code, (_, close, _, name, *_) in today.items():
         if not 10 <= close <= 1000 or code not in history[0]["r"]:
             continue
         returns = [d["r"][code][0] if code in d["r"] else None for d in history[1:]]
@@ -243,27 +242,31 @@ def _log(book, day, action, code, name, reason, ret=None):
                                    "reason": reason, "ret": ret}])[-60:]
 
 
+def _opening(row):
+    """相對前一天（交易所參考價）的開盤漲跌；沒有開盤價的舊資料用收盤。"""
+    price = row[4] if len(row) > 4 and row[4] else row[1]
+    return price * (1 + row[0]) / row[1] - 1, price
+
+
 def step(book, day, snapshot):
-    """收盤後走一天：先算漲跌、成交昨天的訊號，再檢查停損和大盤。"""
+    """走一個交易日：開盤成交前一天的訊號，收盤再檢查停損和大盤。"""
     rows, holdings = snapshot["r"], book["holdings"]
+    jump = {}
     for code, held in holdings.items():
         row = rows.get(code)
         held["today"] = row[0] if row else 0.0
         if row:
-            held["value"] *= 1 + row[0]
-            held["growth"] *= 1 + row[0]
-            held["close"] = row[1]
-        held["peak"] = max(held["peak"], held["growth"])
-        held["locked"] = _trail(held) == LOCK_TRAIL     # 加碼會墊高成本，先記住才不會又放寬
-        held["path"] = (held["path"] + [round(held["growth"], 4)])[-30:]
+            jump[code] = _opening(row)[0]
+            held["value"] *= 1 + jump[code]
+            held["growth"] *= 1 + jump[code]
 
     waiting = {}
     for code, reason in book["sell"].items():
         held = holdings.get(code)
         if not held:
             continue
-        if code not in rows or held["today"] <= -LIMIT:
-            waiting[code] = reason          # 跌停或停止交易，賣不掉
+        if jump.get(code, -1) <= -LIMIT:
+            waiting[code] = reason          # 開盤就跌停或停止交易，賣不掉
             continue
         book["cash"] += held["value"] * (1 - SELL_COST)
         _log(book, day, "sell", code, held["name"], reason, _gain(held))
@@ -271,19 +274,20 @@ def step(book, day, snapshot):
         del holdings[code]
     for pick in book["buy"]:
         row = rows.get(pick["code"])
+        up, price = _opening(row) if row else (LIMIT, None)
         amount = min(equity(book) / book["size"] * FIRST, book["cash"])
-        if not row or row[0] >= LIMIT or amount <= 0.02 * equity(book) or len(holdings) >= book["size"]:
-            continue                        # 漲停買不到就放掉，不追
+        if up >= LIMIT or amount <= 0.02 * equity(book) or len(holdings) >= book["size"]:
+            continue                        # 開盤就漲停買不到，放掉不追
         book["cash"] -= amount
-        past = [round(level / (1 + row[0]), 4) for level in pick.get("back") or []]
-        holdings[pick["code"]] = dict({k: v for k, v in pick.items() if k != "back"}, day=day, close=row[1],
+        past = [round(level / (1 + up), 4) for level in pick.get("back") or []]
+        holdings[pick["code"]] = dict({k: v for k, v in pick.items() if k != "back"}, day=day, close=price,
                                       value=amount * (1 - BUY_COST), growth=1.0, base=1.0, peak=1.0, added=None,
-                                      today=0.0, path=past + [1.0])
+                                      today=row[0], path=past)
         _log(book, day, "buy", pick["code"], pick["name"], reason_for(pick))
     for code in book["add"]:
         held = holdings.get(code)
         amount = min(equity(book) / book["size"] * ADD, book["cash"])
-        if not held or code in waiting or held["today"] >= LIMIT or amount <= 0.02 * equity(book):
+        if not held or code in waiting or jump.get(code, LIMIT) >= LIMIT or amount <= 0.02 * equity(book):
             continue
         shares, more = held["value"] / held["growth"], amount * (1 - BUY_COST) / held["growth"]
         book["cash"] -= amount
@@ -291,6 +295,17 @@ def step(book, day, snapshot):
         held["base"] = (held["base"] * shares + held["growth"] * more) / (shares + more)
         held["added"] = day
         _log(book, day, "add", code, held["name"], f"比第一次買進漲 {ADD_AT * 100:.0f}% 以上，加碼三成")
+
+    for code, held in holdings.items():     # 開盤走到收盤
+        row = rows.get(code)
+        if row:
+            move = row[1] / _opening(row)[1]
+            held["value"] *= move
+            held["growth"] *= move
+            held["close"] = row[1]
+        held["peak"] = max(held["peak"], held["growth"])
+        held["locked"] = _trail(held) == LOCK_TRAIL     # 先記住，之後加碼墊高成本也不會又放寬
+        held["path"] = (held["path"] + [round(held["growth"], 4)])[-30:]
     book["sell"], book["buy"], book["add"] = waiting, [], []
     book["index"] = (book["index"] + [snapshot["i"]])[-60:]
     book["curve"] = (book["curve"] + [[day, round(equity(book), 5), snapshot["i"]]])[-1200:]
@@ -312,7 +327,7 @@ def step(book, day, snapshot):
 
 
 def rebalance(book, day, ranked):
-    """換股日：強的續抱、掉出前 30 名的賣、空位補上。"""
+    """選股日：強的續抱、掉出前 30 名的賣、空位補上。"""
     book["signal_day"] = day
     size = book["size"]
     buyable = [p for p in ranked[:KEEP_PLACE] 
@@ -344,7 +359,35 @@ def new_book(day, history, size=SIZES[0]):
             "curve": [[day, 1.0, closes[-1]]], "market_ok": market_strong(closes), "signal_day": None}
 
 
-def news_for(book, day, was_strong):
+# ── 選股日：每週最後一個交易日 ──
+
+def _weekday(day):
+    return day.weekday() < 5
+
+
+def next_pick(day: str, is_trading_day=_weekday) -> date:
+    """day 之後的下一個選股日。週五休市就提前到那週最後一個交易日，整週休市就再往後一週。"""
+    after = datetime.strptime(day, "%Y%m%d").date()
+    friday = after + timedelta(days=4 - after.weekday())
+    while True:
+        for back in range(5):
+            text = friday - timedelta(days=back)
+            if text > after and is_trading_day(text):
+                return text
+        friday += timedelta(days=7)
+
+
+def pick_due(days, signal_day, closed=(), is_trading_day=_weekday):
+    """上次選股之後，已經有一週收完了。closed 是查過確定沒開盤的日子（例如臨時停市）。"""
+    week = lambda text: datetime.strptime(text, "%Y%m%d").date().isocalendar()[:2]
+    still = lambda d: is_trading_day(d) and d.strftime("%Y%m%d") not in closed
+    ends = [d for d, after in zip(days, days[1:]) if week(d) != week(after)]
+    if week(next_pick(days[-1], still).strftime("%Y%m%d")) != week(days[-1]):
+        ends.append(days[-1])
+    return bool(ends) and ends[-1] > signal_day
+
+
+def news_for(book, day, was_strong, is_trading_day=_weekday):
     """這個收盤日要通知的事：大盤轉強或轉弱、下一個交易日要買、加碼、賣的股票。"""
     out = []
 
@@ -353,9 +396,8 @@ def news_for(book, day, was_strong):
 
     gain = lambda held: f'{"賺" if _gain(held) > 0 else "賠"} {abs(_gain(held)) * 100:.1f}%'
     if book["market_ok"] and not was_strong:
-        left = REBALANCE_DAYS - sum(point[0] > (book["signal_day"] or day) for point in book["curve"])
         tell("strong", "大盤轉強", "收盤站上月線，月線也在季線上。" + (
-            "當天就是選股日。" if left >= REBALANCE_DAYS or left <= 0 else f"再 {left} 個交易日選股，選到才會通知買進。"))
+            "今天就是選股日。" if book["signal_day"] == day else f"{_day_word(next_pick(day, is_trading_day))}收盤選股，選到才會通知買進。"))
     elif was_strong and not book["market_ok"]:
         tell("weak", "大盤轉弱", "手上的全部先出場，等轉強再買。" if book["holdings"] else "先不買，等轉強。")
     for code, reason in book["sell"].items():
@@ -406,7 +448,7 @@ def refresh_quotes(books, history):
 
 # ── 排程 ──
 
-def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
+def update(state, now: datetime, store, http, day_budget=4, month_budget=2, is_trading_day=_weekday):
     """做一小段工作並回傳新的 state。store 需有 load(key)、save(key, payload)、delete(key)。
 
     一次最多抓 day_budget 天與 month_budget 個月，免費主機也吃得下；
@@ -462,7 +504,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
         state["applied"] = days[-1]
     signal_day = next((book["signal_day"] for book in books.values()), None)
     changed = state.get("rules") != RULES and not any(b["holdings"] or b["buy"] for b in books.values())
-    if not books or changed or sum(d > signal_day for d in days) >= REBALANCE_DAYS:
+    if not books or changed or pick_due(days, signal_day, closed, is_trading_day):
         months = revenue_months(days[-1])
         absent = [m for m in months if not store.load(rev_key(m))]
         for month in absent[:month_budget]:
@@ -482,7 +524,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
         # 選股可能比收盤晚幾分鐘才算完，同一天再跑一次時只補上新的
         old = state.get("news") or []
         seen = {(n["day"], n["event_key"]) for n in old}
-        state["news"] = ([n for n in news_for(lead, days[-1], was_strong) if (n["day"], n["event_key"]) not in seen] + old)[:60]
+        state["news"] = ([n for n in news_for(lead, days[-1], was_strong, is_trading_day) if (n["day"], n["event_key"]) not in seen] + old)[:60]
     return state
 
 
@@ -490,7 +532,8 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2):
 
 # 五年回測：各年報酬、換不同天開始時最慘的回落（%）、賺錢的比例（%）。
 MARKET_YEARS = (("2022", -22), ("2023", 27), ("2024", 28), ("2025", 26), ("2026", 36))
-BACKTEST = {3: ((-10, 67, 87, 35, 32), 33, 45), 5: ((-11, 49, 67, 43, 31), 29, 43), 10: ((-6, 35, 48, 33, 25), 27, 43)}
+BACKTEST = {3: ((-5, 86, 101, 39, 64), 27, 50), 5: ((-3, 60, 91, 42, 36), 23, 47), 10: ((1, 40, 53, 32, 34), 18, 45)}
+OTHER_DAYS = {3: 33, 5: 29, 10: 23}       # 改在週一到週四選，四天的平均年化
 
 CSS = """
 .sw{font-family:var(--rd-num,inherit);color:var(--ink,#1D2939)}
@@ -511,8 +554,7 @@ CSS = """
 #swing-list .sw-hero em{font-style:normal;color:#fff!important;-webkit-text-fill-color:#fff!important}#swing-list .sw-hero em.up{color:#FF9C92!important;-webkit-text-fill-color:#FF9C92!important}#swing-list .sw-hero em.down{color:#7FE0B0!important;-webkit-text-fill-color:#7FE0B0!important}
 .sw-curve path{fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;stroke-dasharray:1;animation:sw-draw 1.1s ease-out both}
 @keyframes sw-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-.sw-count{display:flex;gap:4px;margin:12px 0 6px}.sw-count i{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.22)}
-.sw-count i.on{background:#8FD3F0}
+.sw-hero .sw-next{margin-top:8px}
 .sw-card{background:var(--sw-paper,#fff);border:1px solid var(--sw-line,#E1E6EC);border-radius:18px;padding:14px 16px 6px;margin:0 0 14px}
 .sw-card>h4{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 10px;font-size:15.5px;font-weight:700;color:inherit}
 .sw-card>h4 small,.sw-note{font-size:12px;font-weight:500;color:var(--ink-soft,#667085)}
@@ -605,6 +647,10 @@ CSS = """
 def _pct(value, digits=1):
     cls = "up" if value > 0.0005 else "down" if value < -0.0005 else "flat"
     return f'<span class="{cls}" style="display:inline;font:inherit">{value * 100:+.{digits}f}%</span>'
+
+
+def _day_word(day):
+    return f'{day.month}/{day.day}（{"一二三四五六日"[day.weekday()]}）'
 
 
 def _md(day):
@@ -726,15 +772,15 @@ def _fresh_levels(pick):
     return levels({"close": pick["close"], "growth": 1.0, "base": 1.0, "peak": 1.0, "added": None, "path": pick.get("back")})
 
 
-def _hero(book, left):
+def _hero(book, pick):
     """最上面這張：先講贏或輸大盤多少，再講現在該做什麼。"""
     count, curve = len(book["holdings"]), book["curve"]
     if count:
         now, why = f"抱著 {count} 檔", "大盤多頭，照名單抱。"
         if not book["market_ok"]:
-            now, why = "明天全部出場", "大盤轉弱，先把股票賣掉。"
+            now, why = "下個開盤日全部出場", "大盤轉弱，先把股票賣掉。"
     elif book["buy"]:
-        now, why = f'明天進場 {len(book["buy"])} 檔', "大盤多頭，可以開始。"
+        now, why = f'下個開盤日進場 {len(book["buy"])} 檔', "大盤多頭，可以開始。"
     else:
         now, why = "現在空手", ("大盤還沒轉強，先不買。" if not book["market_ok"]
                               else "大盤已經轉強，等選股日再進場。")
@@ -761,10 +807,9 @@ def _hero(book, left):
                 + ("" if done >= 20 else f'<small class="sw-few">滿 20 筆買賣再下結論，現在 {done} 筆。</small>'))
     else:
         body = f'<small>{since} 開始記</small><h3>贏或輸大盤</h3><p>下一個交易日收盤後有第一筆。</p>'
-    ticks = "".join(f'<i class="{"on" if n < REBALANCE_DAYS - left else ""}"></i>' for n in range(REBALANCE_DAYS))
     return (f'<div class="sw-hero{"" if book["market_ok"] else " is-out"}">{body}'
-            f'<div class="sw-now"><b>{now}</b><p>{why}</p><div class="sw-count">{ticks}</div>'
-            f'<small>再 {left} 個交易日選股</small></div></div>')
+            f'<div class="sw-now"><b>{now}</b><p>{why}</p>'
+            f'<small class="sw-next">下次選股：{_day_word(pick)}收盤</small></div></div>')
 
 
 def _actions(book):
@@ -773,7 +818,7 @@ def _actions(book):
         held = book["holdings"].get(code)
         if held:
             if held["today"] <= -LIMIT:
-                reason += "。今天跌停，賣不掉就隔天再賣"
+                reason += "。今天跌停，賣不掉就下個開盤日再賣"
             rows.append(_action("sell", "賣出", held, code, reason))
     for code in book["add"]:
         rows.append(_action("buy", "加碼", book["holdings"][code], code, f"比第一次買進漲 {ADD_AT * 100:.0f}% 以上，再買三成"))
@@ -781,7 +826,7 @@ def _actions(book):
                      body=f'<p class="sw-trial">{reason_for(p)}</p>' + _levels_grid(_fresh_levels(p), False))
              for p in book["buy"]]
     body = "".join(rows) or '<div class="sw-calm">不用動。</div>'
-    note = '<p class="sw-note">買進先買七成。點位先用今天收盤價算，成交後會更新。</p>' if book["buy"] else ""
+    note = '<p class="sw-note">買進先買七成。點位先用收盤價算，開盤成交後會更新。</p>' if book["buy"] else ""
     return f'<div class="sw-card"><h4>下一個交易日要做的<small>{len(rows)} 個動作</small></h4>{body}{note}</div>'
 
 
@@ -809,7 +854,7 @@ def _holding(book, code, held):
 
 def _backtest(size):
     mine_years, worst, win = BACKTEST[size]
-    top, bottom = 80, -25
+    top, bottom = 105, -25
 
     def bar(value, cls):
         return (f'<i class="{cls}" style="--t:{(top - max(value, 0)) / (top - bottom) * 100:.1f}%;'
@@ -818,31 +863,33 @@ def _backtest(size):
                     f'<small>{market:+d}%</small><small>{year}</small></div>'
                     for mine, (year, market) in zip(mine_years, MARKET_YEARS))
     behind = "、".join(year for mine, (year, market) in zip(mine_years, MARKET_YEARS) if mine < market)
+    behind += " 輸大盤。" if behind else ""
     return (f'<div class="sw-card"><h4>過去五年買 {size} 檔<small><i class="sw-key me"></i>規則<i class="sw-key"></i>大盤</small></h4>'
             f'<div class="sw-years">{years}</div>'
-            f'<p class="sw-note" style="margin:0 0 8px">{behind} 輸大盤。途中最慘從高點跌掉 {worst}%，買 100 次約賺 {win} 次。'
-            '換一天開始，結果會差很多；規則也是看著這幾年挑的，之後通常會比較差。</p></div>')
+            f'<p class="sw-note" style="margin:0 0 8px">{behind}途中最慘從高點跌掉 {worst}%，買 100 次約賺 {win} 次。'
+            f'週五選是五天裡成績最好的，改週一到週四選平均每年 +{OTHER_DAYS[size]}%，把這裡的數字打個折看。</p></div>')
 
 
 FACTORS = (("漲得多", "近 60 天的漲幅"), ("夠活潑", "近 20 天每天漲跌的幅度"),
            ("營收好", "最新月營收，離一年最高多近"))
 STEPS = (
-    ("挑", f"每 {REBALANCE_DAYS} 個交易日排一次名次", "三項各占三分之一，加起來由高排到低，從第 1 名往下買。",
-     ("股價 10–1000 元", "平均一天成交 3 億以上", "60 天漲超過 150% 不買", "股價在季線下不買")),
-    ("買", "隔天進場，每檔錢一樣多", "先買七成，方向對了再補滿。漲停買不到就放棄，不追。",
+    ("挑", "每週五收盤後排一次名次", "三項各占三分之一，加起來由高排到低，從第 1 名往下買。",
+     ("週五休市就提前一個交易日", "股價 10–1000 元", "平均一天成交 3 億以上", "60 天漲超過 150% 不買", "股價在季線下不買")),
+    ("買", "下個開盤日進場，每檔錢一樣多", "先買七成，方向對了再補滿。開盤就漲停買不到，放棄不追。",
      ("先買 70%", f"漲 {ADD_AT * 100:.0f}% 再買 30%")),
-    ("抱", "還強就不賣", "換股日還在前 30 名就續抱，時間到也不用換。", ("前 30 名續抱", "掉出去才換")),
+    ("抱", "還強就不賣", "選股日還在前 30 名就續抱，時間到也不用換。", ("前 30 名續抱", "掉出去才換")),
     ("賣", "每天收盤檢查，碰到一項就賣", "出場價只會跟著股價往上調，不會往下。跌停賣不掉，就一直掛到賣掉。",
-     (f"跌破前 {SUPPORT_DAYS} 天最低收盤", f"比平均成本低 {STOP * 100:.0f}%", f"從最高收盤回落 {TRAIL * 100:.0f}%", f"漲過 {LOCK_AT * 100:.0f}% 後，回落 {LOCK_TRAIL * 100:.0f}%", "換股日掉出前 30 名", "大盤轉弱，全部賣")),
+     (f"跌破前 {SUPPORT_DAYS} 天最低收盤", f"比平均成本低 {STOP * 100:.0f}%", f"從最高收盤回落 {TRAIL * 100:.0f}%", f"漲過 {LOCK_AT * 100:.0f}% 後，回落 {LOCK_TRAIL * 100:.0f}%", "選股日掉出前 30 名", "大盤轉弱，全部賣")),
 )
 QUESTIONS = (
-    ("怎樣算大盤轉強、轉弱？", "加權指數收在月線上，而且月線高於季線，才算強。少一項就算弱：隔天全部賣掉，等下一個換股日轉強再買。"),
+    ("為什麼是週五選、週一買？", "五年測下來，週五收盤選、週一開盤買 3 檔平均每年 +53%，週四選 +41%。但拖到收盤才買就沒差別（+28% 和 +30%），所以重點是開盤就買。"),
+    ("怎樣算大盤轉強、轉弱？", "加權指數收在月線上，而且月線高於季線，才算強。少一項就算弱：隔天全部賣掉，等週五選股時轉強再買。"),
     ("法人有買，會加分嗎？", "不會，法人圖是給你參考的。把法人買超放進排名測過：2024 年 11 月以後變好，2022 到 2024 年 9 月卻明顯變差，不穩定就不採用。"),
     ("漲很多了還追？", "會買漲多的，但 60 天漲超過 150% 不買。五年測下來，等拉回或靠近支撐才買，成績反而比較差。"),
     ("賺到的會吐回去多少？", "100 元買、最高收 120，最慢跌破 90 就賣；最高收過 130 以上就收緊，像漲到 150，跌破 127.5 就賣。隔天才成交，遇到跌停會更低。"),
-    ("為什麼跌破趨勢線不直接賣？", "測過。買 3 檔平均每年從 +38% 變 +32%，最慘的跌幅差不多，常常賣掉後又漲回去。所以圖上只標支撐和壓力。"),
+    ("為什麼跌破趨勢線不直接賣？", "測過。買 3 檔平均每年從 +53% 變 +42%，最慘的跌幅差不多，常常賣掉後又漲回去。所以圖上只標支撐和壓力。"),
     ("為什麼不先停利或減碼？", "五年測下來，漲 20% 到 50% 就先賣，報酬會變少，跌的時候也沒有少賠。"),
-    ("為什麼不只買第 1 名？", "五年測下來，只買 1 檔平均每年 +9%，途中最慘跌掉 55%；買 3 檔平均每年 +38%，最慘 33%。"),
+    ("為什麼不只買第 1 名？", "五年測下來，只買 1 檔平均每年 +9%，途中最慘跌掉 44%；買 3 檔平均每年 +53%，最慘 27%。"),
     ("最多會賠多少？", "跌破支撐或賠到 15% 就賣，遇到連續跌停會賠更多。"),
 )
 
@@ -858,9 +905,8 @@ def _rules_card():
             f'<div class="sw-card"><h4>常見問題</h4>{asked}</div>')
 
 
-def _book_panel(book, days):
-    left = max(REBALANCE_DAYS - sum(d > book["signal_day"] for d in days), 0)
-    parts = [_hero(book, left), _actions(book)]
+def _book_panel(book, pick):
+    parts = [_hero(book, pick), _actions(book)]
     if book["holdings"]:
         held = sorted(book["holdings"].items(), key=lambda item: -_gain(item[1]))
         day = _md(book["curve"][-1][0])
@@ -924,9 +970,9 @@ def _log_card(book):
     return f'<div class="sw-card"><h4>買賣紀錄<small>最近 20 筆</small></h4>{rows}</div>'
 
 
-def render_page_body(state):
+def render_page_body(state, is_trading_day=_weekday):
     state = state or {}
-    books, days = state.get("books") or {}, state.get("days") or []
+    books = state.get("books") or {}
     parts = []
     if not books:
         have = min(state.get("collected") or 0, WINDOW)
@@ -939,9 +985,9 @@ def render_page_body(state):
                  + "".join(f'<label for="sw-size-{size}">買 {size} 檔</label>' for size in SIZES) + '</div>')
     for size in SIZES:
         book = books.get(str(size))
-        parts.append(f'<div class="sw-panel" data-size="{size}">{_book_panel(book, days) + _month_card(book) if book else ""}'
+        parts.append(f'<div class="sw-panel" data-size="{size}">{_book_panel(book, next_pick(book["curve"][-1][0], is_trading_day)) + _month_card(book) if book else ""}'
                      f'{_backtest(size)}{_log_card(book) if book else ""}</div>')
     parts.append(_rules_card())
     parts.append('<p class="sw-beta"><b>Beta 測試版</b>規則還在驗證，正式成績剛開始累積。</p>')
-    parts.append('<p class="sw-note">成績以訊號隔天收盤價計算，已扣手續費、稅和滑價，沒算零股手續費低消。這是照規則跑的模擬紀錄，不會下單，也不是投資建議。</p>')
+    parts.append('<p class="sw-note">成績以訊號下一個交易日的開盤價成交計算，已扣手續費、稅和滑價，沒算零股手續費低消。這是照規則跑的模擬紀錄，不會下單，也不是投資建議。</p>')
     return f'<style>{CSS}</style><section class="sw" id="swing-list">{"".join(parts)}</section>'

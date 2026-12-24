@@ -61694,7 +61694,7 @@ def _queue_swing_list(now):
         store = _SwingStore()
         before = store.load(swing_list.STATE_KEY) or {}
         told = {(n["day"], n["event_key"]) for n in before.get("news") or []}
-        state = swing_list.update(before, now.replace(tzinfo=None), store, requests)
+        state = swing_list.update(before, now.replace(tzinfo=None), store, requests, is_trading_day=is_twse_trading_day)
         store.save(swing_list.STATE_KEY, state)
         _push_swing_news([n for n in state.get("news") or [] if (n["day"], n["event_key"]) not in told])
         if state.get("books") and state.get("applied") == key:
@@ -61743,7 +61743,7 @@ def web_workbench_swing(uid):
     state = _SwingStore().load(swing_list.STATE_KEY)
     chart_css = _stock_detail_css().replace("#sp-detail", "#swing-list")
     return _workbench_json_response({"ok": True, "html": f"<style>{chart_css}</style>"
-                                    + swing_list.render_page_body(state)})
+                                    + swing_list.render_page_body(state, is_twse_trading_day)})
 
 
 @app.get("/web/api/workbench/swing-flow")
