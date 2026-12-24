@@ -286,7 +286,7 @@
     if (!element?.animate || reducedMotion.matches) return;
     transitions.get(element)?.cancel();
     transitions.set(element, element.animate(frames, {
-      duration, easing: 'cubic-bezier(.2,.72,.25,1)',
+      duration, easing: 'cubic-bezier(.22,.8,.26,1)',
     }));
   }
 

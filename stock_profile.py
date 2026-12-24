@@ -1135,7 +1135,7 @@ SPX_CSS = """
 @media(max-width:520px){.spx-grid5{grid-template-columns:repeat(3,minmax(0,1fr))}.spx-grid4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .spk{position:relative}
 .spk-ck{position:absolute!important;width:1px!important;height:1px!important;opacity:0;pointer-events:none;margin:0;left:0;top:0}
-.spx-kbox-zoom{display:none;animation:spk-zoom .38s cubic-bezier(.2,.8,.25,1)}@keyframes spk-zoom{from{opacity:.2;transform:scale(.96)}to{opacity:1;transform:none}}
+.spx-kbox-zoom{display:none;animation:spk-zoom .42s cubic-bezier(.22,.8,.26,1)}@keyframes spk-zoom{from{opacity:.2;transform:scale(.96)}to{opacity:1;transform:none}}
 .spx-kbox{position:relative;margin:4px 0 6px;border-radius:12px;background:#fbfcf8;border:1px solid #eef0e8;padding:6px 4px 4px}
 .spk-svg{display:block;width:100%;height:auto;overflow:visible}
 .spk-svg .g{stroke:#e8ebe3;stroke-width:.8}.spk-svg .gd{stroke-dasharray:3 3;stroke:#cfd5ca}
@@ -1201,7 +1201,7 @@ SPX_CSS = """
 .spk-hintbar{margin:6px 2px;font-size:12px;font-weight:800;color:#2f6fdb;display:none}
 #spk-none:checked~.spk-hintbar{display:block}
 .spk-cards{margin:6px 0 8px}
-.spk-card{display:none;padding:10px 12px;border-radius:12px;background:#fff;border:1.5px solid #2f6fdb;animation:spk-in .25s ease both}
+.spk-card{display:none;padding:10px 12px;border-radius:12px;background:#fff;border:1.5px solid #2f6fdb;animation:spk-in .28s cubic-bezier(.22,.8,.26,1) both}
 .spk-ch{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 4px}
 .spk-ch b{font-size:14px;font-weight:900;color:#1d2939}
 .spk-v{font-size:13px;font-weight:900;color:#26382f;font-variant-numeric:tabular-nums;text-align:right}

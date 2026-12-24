@@ -21,12 +21,12 @@
   function move(slots, plan) {
     const {index, origin, direction, visualDirection, from} = plan;
     const lead = slots[index];
-    const timing = {duration:550, fill:"both"};
+    const timing = {duration:420, fill:"both"};
     const travel = px => "translate3d(0," + px + "px,0)";
     const tone = direction > 0 ? "im-rank-rise" : "im-rank-fall";
     lead.row.classList.add("im-rank-journey", tone);
     const animations = [lead.row.animate([
-      {transform:travel(from), easing:"cubic-bezier(.24,.72,.26,1)"},
+      {transform:travel(from), easing:"cubic-bezier(.22,.8,.26,1)"},
       {transform:"none", offset:.86},
       {transform:"none"}
     ], timing)];
@@ -35,7 +35,7 @@
       const slot = slots[i];
       const previousTop = slots[i - visualDirection].bounds.top;
       animations.push(slot.row.animate([
-        {transform:travel(previousTop - slot.bounds.top), easing:"cubic-bezier(.24,.72,.26,1)"},
+        {transform:travel(previousTop - slot.bounds.top), easing:"cubic-bezier(.22,.8,.26,1)"},
         {transform:"none", offset:.86},
         {transform:"none"}
       ], timing));

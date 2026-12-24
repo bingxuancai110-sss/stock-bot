@@ -29,9 +29,9 @@
 /* 開關用 <i> 畫出來：網站各風格會用 !important 改 input 的底色與框線，不能直接畫在 checkbox 上。 */
 .push-row{position:relative}
 .push-card .push-switch-input{position:absolute!important;opacity:0!important;width:1px!important;height:1px!important;min-height:0!important;margin:0!important;padding:0!important;pointer-events:none}
-.push-switch{flex:0 0 auto;position:relative;display:block;width:51px;height:31px;border-radius:999px;background:#C9CED6;transition:background .18s}
+.push-switch{flex:0 0 auto;position:relative;display:block;width:51px;height:31px;border-radius:999px;background:#C9CED6;transition:background .2s}
 .push-switch::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;
-  box-shadow:0 2px 5px rgba(0,0,0,.25);transition:transform .18s}
+  box-shadow:0 2px 5px rgba(0,0,0,.25);transition:transform .2s}
 /* iPhone：haptics.js 把它變成原生開關，透明地蓋在畫出來的開關上，手指拨到才會震。 */
 .push-card .push-switch-input.hx-native{right:0!important;top:50%!important;width:51px!important;height:31px!important;
   margin:-15.5px 0 0!important;opacity:.02!important;pointer-events:auto;z-index:2}

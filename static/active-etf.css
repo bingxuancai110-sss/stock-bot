@@ -1569,36 +1569,36 @@ html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-report-link 
 @media (prefers-reduced-motion: no-preference) {
   .etf-motion-visible:is(.etf-ring, .etf-concentration-ring, .lookup-donut, .etfi-ring) {
     mask-image: conic-gradient(#000 var(--etf-ring-sweep), transparent 0);
-    animation: etf-motion-ring 440ms cubic-bezier(.2,.72,.25,1);
+    animation: etf-motion-ring 420ms cubic-bezier(.22,.8,.26,1);
   }
   .etf-motion-visible .etfc-trace {
-    animation: etf-motion-line 400ms ease-out;
+    animation: etf-motion-line 420ms cubic-bezier(.22,.8,.26,1);
   }
   .etfc-figure .etf-motion-visible rect[data-etf-bar="up"] { transform-origin: center bottom; }
   .etfc-figure .etf-motion-visible rect[data-etf-bar="down"] { transform-origin: center top; }
   .etfc-figure .etf-motion-visible rect:is([data-etf-bar="up"],[data-etf-bar="down"]),
   #app-page-content .etf-lookup-v2 .etf-motion-visible .lookup-bar:is(.up,.down) i {
     transform-box: fill-box;
-    animation: etf-motion-vertical 320ms cubic-bezier(.2,.72,.25,1);
+    animation: etf-motion-vertical 280ms cubic-bezier(.22,.8,.26,1);
   }
   #app-page-content .etf-lookup-v2 .etf-motion-visible .lookup-bar.up i { transform-origin: center bottom; }
   #app-page-content .etf-lookup-v2 .etf-motion-visible .lookup-bar.down i { transform-origin: center top; }
   .etf-motion-visible .etfc-rank-track > i,
   #app-page-content .etf2 [data-etf-industry-bars].etf-motion-visible i:is(.up,.down)::after {
     transform-origin: left center;
-    animation: etf-motion-horizontal 320ms cubic-bezier(.2,.72,.25,1);
+    animation: etf-motion-horizontal 280ms cubic-bezier(.22,.8,.26,1);
   }
   #app-page-content .etf2 [data-etf-industry-bars].etf-motion-visible i.down::after {
     transform-origin: right center;
   }
   .etfi-stages.etf-motion-visible [aria-current] span,
   .etfc-validation.etf-motion-visible meter {
-    animation: etf-motion-highlight 300ms ease-out;
+    animation: etf-motion-highlight 280ms cubic-bezier(.22,.8,.26,1);
   }
   #app-page-content .active-etf :is([data-etf-tab], [data-v2-tab], [data-signal-choice], [data-etf-change-button], [data-etf-allocation]) {
-    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    transition: background-color 120ms cubic-bezier(.22,.8,.26,1), border-color 120ms cubic-bezier(.22,.8,.26,1), color 120ms cubic-bezier(.22,.8,.26,1);
   }
-  #app-page-content .etf-lookup-v2 [data-etf-heat-fund] { transition: outline-color 140ms ease; }
+  #app-page-content .etf-lookup-v2 [data-etf-heat-fund] { transition: outline-color 120ms cubic-bezier(.22,.8,.26,1); }
 }
 @keyframes etf-motion-ring { from { --etf-ring-sweep: 0deg; opacity: .6; } to { --etf-ring-sweep: 360deg; opacity: 1; } }
 @keyframes etf-motion-line { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
@@ -1608,17 +1608,17 @@ html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-report-link 
 
 @media (prefers-reduced-motion: no-preference) {
   .etf2-breadth.etf-motion-visible {
-    animation: etf-motion-breadth 360ms cubic-bezier(.2,.72,.25,1);
+    animation: etf-motion-breadth 420ms cubic-bezier(.22,.8,.26,1);
   }
   .etf-motion-visible[data-v2-roster] progress {
     transform-origin: left center;
-    animation: etf-motion-horizontal 300ms cubic-bezier(.2,.72,.25,1);
+    animation: etf-motion-horizontal 280ms cubic-bezier(.22,.8,.26,1);
   }
   #app-page-content .active-etf :is([data-etf-change-button], [data-v2-range], [data-v2-day], [data-etf-tab], [data-v2-tab]):active {
     filter: brightness(.92);
   }
   .app-bottom-nav :is([data-etf-nav-group="etf"] a, [data-app-nav-key="active_etf"]) svg {
-    transition: transform 140ms ease-out;
+    transition: transform 120ms cubic-bezier(.22,.8,.26,1);
   }
   .app-bottom-nav :is([data-etf-nav-group="etf"] a, [data-app-nav-key="active_etf"]):active svg {
     transform: translateY(1px) scale(.88);
@@ -1641,14 +1641,14 @@ html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-report-link 
 
 @media (prefers-reduced-motion: no-preference) {
   .etf-signals .signal-overview.etf-motion-visible .signal-hero {
-    animation: etf-signal-value-in 520ms cubic-bezier(.2,.72,.25,1);
+    animation: etf-signal-value-in 420ms cubic-bezier(.22,.8,.26,1);
   }
   .etf-signals .signal-overview.etf-motion-visible .signal-splitbar {
-    animation: etf-motion-breadth 780ms cubic-bezier(.35,0,.25,1);
+    animation: etf-motion-breadth 780ms cubic-bezier(.45,.05,.3,1);
   }
   #app-page-content .etf-signals [data-etf-industry-bars].etf-motion-visible i:is(.up,.down)::after,
   .etf-signals :is(.signal-fund-track, .signal-concentration-track).etf-motion-visible i {
-    animation: etf-motion-horizontal 760ms cubic-bezier(.35,0,.25,1);
+    animation: etf-motion-horizontal 760ms cubic-bezier(.45,.05,.3,1);
     transform-origin: left center;
   }
   #app-page-content .etf-signals [data-etf-industry-bars].etf-motion-visible i.down::after,
@@ -1667,7 +1667,7 @@ html body#stockbot-app #app-page-content .etf-radar-home .etf-radar-report-link 
   }
   .lookup-ownership-track.etf-motion-visible i {
     transform-origin: left center;
-    animation: etf-motion-horizontal 610ms cubic-bezier(.25,.65,.3,1) backwards;
+    animation: etf-motion-horizontal 610ms cubic-bezier(.22,.8,.26,1) backwards;
     animation-delay: calc(var(--order) * 36ms);
   }
 }
@@ -1775,12 +1775,12 @@ body#stockbot-app #app-page-content .active-etf :is(.active-etf-head,.etfi-headi
   #app-page-content .active-etf :is([data-etf-panel],[data-v2-panel],[data-signal-panel]):not([hidden]) > :first-child:not([hidden]),
   #app-page-content .active-etf details[open] > :is(.etf-inline-report,.etf2-card,ul),
   #app-page-content .active-etf :is(.etfi-detail-links,.etfi-tabs) > a {
-    animation:etf-panel-enter 230ms cubic-bezier(.2,.8,.25,1) backwards;
+    animation:etf-panel-enter 200ms cubic-bezier(.22,.8,.26,1) backwards;
   }
   .active-etf .etfi-detail-links a:nth-child(2) {animation-delay:45ms!important}
   .active-etf .etfi-detail-links a:nth-child(3) {animation-delay:90ms!important}
   #app-page-content .active-etf :is(.etf-radar-row,.etf-report-index-row,.etfi-detail-links a,.signal-jump a,.etfi-tabs a,.etfi-period a) {
-    transition:background-color 180ms,opacity 150ms,transform 180ms;
+    transition:background-color 200ms,opacity 120ms,transform 200ms;
   }
   #app-page-content .active-etf :is(.etf-radar-row,.etf-report-index-row,.etfi-detail-links a,.signal-jump a,.etfi-tabs a,.etfi-period a):active {
     transform:scale(.985);opacity:.8;

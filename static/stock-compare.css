@@ -78,8 +78,8 @@
   @media(min-width:650px){#stock-compare :is(.pair-quotes,.pair-fields){grid-template-columns:repeat(4,minmax(0,1fr))}}
   @media(prefers-reduced-motion:no-preference){
     #stock-compare .pair-line {animation:pairTrace .62s ease-out}
-    #stock-compare .pair-flow i {animation:pairGrow .46s ease-out}
-    #stock-compare :is(button,.pair-quote) {transition:transform .18s,background-color .18s!important}
+    #stock-compare .pair-flow i {animation:pairGrow .42s cubic-bezier(.22,.8,.26,1)}
+    #stock-compare :is(button,.pair-quote) {transition:transform .2s,background-color .2s!important}
     #stock-compare :is(button,.pair-quote):active {transform:scale(.97)}
   }
   @keyframes pairTrace {from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}
@@ -106,8 +106,8 @@
   #stock-compare .pair-avg {font-size:13px;margin-top:9px!important;color:var(--muted);text-align:center}
   #stock-compare .pair-card>small {display:block;line-height:1.6;margin-top:9px!important}
   @media(prefers-reduced-motion:no-preference){
-    #stock-compare .pair-highlights div {animation:pairLift .28s ease-out}
-    #stock-compare .pair-scale {animation:pairGrow .46s ease-out;transform-origin:left}
+    #stock-compare .pair-highlights div {animation:pairLift .28s cubic-bezier(.22,.8,.26,1)}
+    #stock-compare .pair-scale {animation:pairGrow .42s cubic-bezier(.22,.8,.26,1);transform-origin:left}
   }
   @keyframes pairLift {from{transform:translateY(6px);opacity:.35}}
 }
@@ -134,7 +134,7 @@
   #stock-compare .pair-metric i {display:block;height:10px;border-radius:5px;transform-origin:left}
   #stock-compare .pair-metric b {min-width:62px;text-align:right}
   @media(prefers-reduced-motion:no-preference){
-    #stock-compare .pair-metric i {animation:pairGrow .38s ease-out}
+    #stock-compare .pair-metric i {animation:pairGrow .42s cubic-bezier(.22,.8,.26,1)}
     #stock-compare .pair-progress li[data-state=active]::before {animation:pairPulse .85s alternate infinite}
   }
   @keyframes pairPulse {to{opacity:.55;transform:scale(.85)}}
@@ -152,8 +152,8 @@
   #stock-compare .lab-wings i {display:block;position:absolute;height:100%;background:currentColor;transform-origin:left;left:50%;border-radius:0 5px 5px 0}
   #stock-compare .lab-wings i.fall {left:auto;right:50%;transform-origin:right;border-radius:5px 0 0 5px}
   @media(prefers-reduced-motion:no-preference){
-    #stock-compare .lab-wings i {animation:pairGrow .4s ease-out}
-    #stock-compare .pair-lab circle {animation:pairLift .36s ease-out}
+    #stock-compare .lab-wings i {animation:pairGrow .42s cubic-bezier(.22,.8,.26,1)}
+    #stock-compare .pair-lab circle {animation:pairLift .42s cubic-bezier(.22,.8,.26,1)}
   }
 }
 @layer compare { #stock-compare .lab-bar {grid-template-columns:30% minmax(0,1fr) 27%} #stock-compare .lab-swing {padding:12px 0!important;border-bottom:1px solid var(--edge);font-size:14px} #stock-compare .lab-wings {grid-template-columns:23% minmax(0,1fr) 23%} #stock-compare .lab-wings span:last-child {text-align:right} }
@@ -168,7 +168,7 @@
   #stock-compare .lab-history td.rise {background:color-mix(in srgb,var(--paper),var(--up) 6%)!important}
   #stock-compare .lab-history td.fall {background:color-mix(in srgb,var(--paper),var(--down) 6%)!important}
   #stock-compare .lab-fill {transform-origin:center;transform-box:view-box}
-  @media(prefers-reduced-motion:no-preference){#stock-compare .lab-fill {animation:pairGrow .4s ease-out}}
+  @media(prefers-reduced-motion:no-preference){#stock-compare .lab-fill {animation:pairGrow .42s cubic-bezier(.22,.8,.26,1)}}
 }
 @layer compare {
   #stock-compare .pair-jumps {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:4px!important;border-radius:16px;background:var(--tint)}
@@ -182,6 +182,6 @@
   #stock-compare details.pair-card:not([open]) {padding-block:4px!important}
   #stock-compare .pair-lab .pair-pricing button {padding:0 2px!important;white-space:nowrap;min-width:0!important}
   @media(prefers-reduced-motion:no-preference){
-    #stock-compare .pair-jumps a {transition:color .18s,background-color .18s}
+    #stock-compare .pair-jumps a {transition:color .2s,background-color .2s}
   }
 }

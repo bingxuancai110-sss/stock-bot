@@ -85,7 +85,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .hv2-sec.first {padding:28px 32px!important}
 }
 @media(prefers-reduced-motion:no-preference){
-  #hv2 .hv2-hold-more:not([hidden]),#hv2 .hv2-chart-detail:not([hidden]) {animation:day-reveal .2s ease-out}
+  #hv2 .hv2-hold-more:not([hidden]),#hv2 .hv2-chart-detail:not([hidden]) {animation:day-reveal .2s cubic-bezier(.22,.8,.26,1)}
 }
 @keyframes day-tide {from{opacity:0;transform:translateX(18px)}}
 @keyframes day-reveal {from{opacity:0;transform:translateY(-4px)}}
@@ -159,10 +159,10 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #hv2 .hv2-feature-launcher>a i{border-radius:13px!important;box-shadow:inset 0 0 0 1px #6586a31c}
   #hv2 .hv2-feature-launcher>a{border-color:transparent!important;box-shadow:0 2px 9px #1537560a!important}
   @media(prefers-reduced-motion:no-preference){
-    #hv2 [data-impact-split]>i>i{transition:width 280ms ease-out}
-    #hv2 [data-impact-card],#hv2 .hv2-feature-launcher>a i{transition:transform .18s ease}
+    #hv2 [data-impact-split]>i>i{transition:width 280ms cubic-bezier(.22,.8,.26,1)}
+    #hv2 [data-impact-card],#hv2 .hv2-feature-launcher>a i{transition:transform .2s cubic-bezier(.22,.8,.26,1)}
     #hv2 [data-impact-card][aria-disabled=false]:active,#hv2 .hv2-feature-launcher>a:active i{transform:scale(.96)}
-    #hv2 [data-hv2-chart-detail]:not([hidden]){animation:today-detail .22s ease-out}
+    #hv2 [data-hv2-chart-detail]:not([hidden]){animation:today-detail .2s cubic-bezier(.22,.8,.26,1)}
     @keyframes today-detail{from{opacity:.35;transform:translateY(-4px)}}
   }
 }
@@ -595,7 +595,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   :root:is([data-ui-theme=night],[data-ui-theme=neon]) #app-page-content #hv2 .home-impact-section .hi-mode>button[aria-pressed=false]{color:#c3d0e0!important}
   @media(max-width:350px){#app-page-content #hv2 .home-impact-section .hi-mode>button{min-width:0!important;padding:4px 6px!important;font-size:11px!important}}
   @media(prefers-reduced-motion:no-preference){
-    #app-page-content #hv2 .home-impact-section .hi-mode>i{transition:transform .34s cubic-bezier(.3,1.35,.45,1)}
-    #app-page-content #hv2 .home-impact-section .hi-mode>button{transition:color .24s ease!important}
+    #app-page-content #hv2 .home-impact-section .hi-mode>i{transition:transform .28s cubic-bezier(.2,1.2,.35,1)}
+    #app-page-content #hv2 .home-impact-section .hi-mode>button{transition:color .28s cubic-bezier(.22,.8,.26,1)!important}
   }
 }

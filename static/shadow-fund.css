@@ -134,10 +134,10 @@ html body#stockbot-app .app-bottom-nav .bottom-inner[data-etf-shadow-nav]{grid-t
 }
 @media(prefers-reduced-motion:no-preference) {
   .sf-lab .sf-tile.etf-motion-visible,.sf-timeline li.etf-motion-visible,.sf-lab details[open] ul {
-    animation:sf-arrive .4s cubic-bezier(.16,.75,.25,1) backwards;
+    animation:sf-arrive .42s cubic-bezier(.22,.8,.26,1) backwards;
   }
-  .sf-lab .etf-motion-visible progress {animation:sf-meter .75s cubic-bezier(.2,.75,.3,1) backwards}
-  .sf-lab .sf-tile {transition:transform .18s ease,border-color .18s}
+  .sf-lab .etf-motion-visible progress {animation:sf-meter .75s cubic-bezier(.22,.8,.26,1) backwards}
+  .sf-lab .sf-tile {transition:transform .2s cubic-bezier(.22,.8,.26,1),border-color .2s}
   .sf-lab .sf-tile:active {transform:scale(.985);border-color:var(--sf-accent)}
 }
 @keyframes sf-meter {from {clip-path:inset(0 100% 0 0)} to {clip-path:inset(0)}}
@@ -166,7 +166,7 @@ body#stockbot-app #app-page-content .sf-lab :is(.sf-panel h2,.sf-batch>strong,.s
 .sf-tabpanel[hidden] {display:none!important}
 .sf-tabpanel>:first-child {margin-top:4px}
 @media(prefers-reduced-motion:no-preference) {
-  .sf-tabpanel:not([hidden]) {animation:sf-tab-in .22s ease-out}
+  .sf-tabpanel:not([hidden]) {animation:sf-tab-in .2s cubic-bezier(.22,.8,.26,1)}
   @keyframes sf-tab-in {from {opacity:0;transform:translateY(4px)}}
 }
 /* 概況：四個重點數字放大，其餘收進「更多數據」。 */

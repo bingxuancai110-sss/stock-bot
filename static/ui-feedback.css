@@ -1,4 +1,4 @@
-:root{--sb-feedback-press:150ms;--sb-feedback-expand:220ms;--sb-feedback-page:220ms;--sb-feedback-number:400ms;--sb-feedback-ease:cubic-bezier(.2,.7,.2,1);--sb-feedback-surface:#edf3f8;--sb-feedback-selected:#dce8f1;--sb-feedback-border:#88a9bf;--sb-feedback-ink:#244e69;--sb-feedback-up:#c74343;--sb-feedback-down:#0b8159}
+:root{--sb-feedback-press:120ms;--sb-feedback-expand:200ms;--sb-feedback-page:200ms;--sb-feedback-number:420ms;--sb-feedback-ease:cubic-bezier(.22,.8,.26,1);--sb-feedback-surface:#edf3f8;--sb-feedback-selected:#dce8f1;--sb-feedback-border:#88a9bf;--sb-feedback-ink:#244e69;--sb-feedback-up:#c74343;--sb-feedback-down:#0b8159}
 /* Root animation fill modes retain containing/stacking contexts even at their
    final values. Animate content blocks so fixed panels stay above the app bar. */
 #stockbot-app #stockbot-shell #app-page-content{transform:none!important;animation:none!important;opacity:1!important}
@@ -12,7 +12,7 @@
 
 /* Make the phone tap response land on the whole holding row: the transparent
    disclosure summary is the actual hit target, so styling it alone is invisible. */
-#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .position-card{transition:background-color 170ms var(--sb-feedback-ease),border-color 170ms var(--sb-feedback-ease),transform 170ms var(--sb-feedback-ease),box-shadow 170ms var(--sb-feedback-ease)!important}
+#stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .position-card{transition:background-color 200ms var(--sb-feedback-ease),border-color 200ms var(--sb-feedback-ease),transform 200ms var(--sb-feedback-ease),box-shadow 200ms var(--sb-feedback-ease)!important}
 #stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .position-card.ui-pressed{position:relative!important;z-index:1!important;background:#e8f2ec!important;border-color:#83a995!important;box-shadow:inset 3px 0 #477b62,0 3px 12px rgba(51,91,68,.10)!important;transform:scale(.992)!important}
 #stockbot-app #stockbot-shell #app-page-content #stockbot-workbench .wb-row.ui-pressed{background:#e8f2ec!important;box-shadow:inset 3px 0 #477b62!important;transform:scale(.995)!important}
 #stockbot-app #stockbot-shell #app-page-content :is(button,a[role=button],[role=button],summary,a[data-app-nav],label[for]){touch-action:manipulation;-webkit-tap-highlight-color:rgba(67,119,89,.12)}
@@ -36,7 +36,7 @@ html body a.ui-nav-pending::after{content:'';position:absolute;bottom:3px;left:c
 .ui-feedback-route button,.ui-load-inline button{min-height:44px;border:1px solid #b9d1c1;border-radius:9px;background:#f1f6f2;color:#315a43;font-weight:750;padding:9px 13px;margin:8px 6px 0 0}
 .ui-route-pending{opacity:.5;pointer-events:none;transition:opacity var(--sb-feedback-page) var(--sb-feedback-ease)}
 #stockbot-app #stockbot-shell #app-page-content.app-page-loading{opacity:1;transition:none}
-#stockbot-app #stockbot-shell #app-page-content.app-page-enter{animation:sb-page-enter 240ms var(--sb-feedback-ease) both}
+#stockbot-app #stockbot-shell #app-page-content.app-page-enter{animation:sb-page-enter 280ms var(--sb-feedback-ease) both}
 @keyframes sb-page-enter{from{opacity:.9;transform:translate3d(0,6px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
 .ui-form-status{display:flex;align-items:center;gap:9px;border:1px solid #cbdbd1;border-radius:11px;padding:12px;margin:12px 0;background:#f3f8f4;color:#41644c;font-size:13px;line-height:1.7}
 .ui-form-status[data-state=error]{background:#fff5f0;border-color:#deb49d;color:#8a4d33}.ui-form-status[data-state=success]{background:#eaf5ed;border-color:#a8cbb3;color:#2d6541}
@@ -62,7 +62,7 @@ html body a.ui-nav-pending::after{content:'';position:absolute;bottom:3px;left:c
 #stockbot-app #stockbot-shell #app-page-content .rank-move{display:inline-block;border-radius:7px;padding:3px 6px;background:#f0f5f2}
 .ui-chart-period{animation:ui-enter var(--sb-feedback-page) var(--sb-feedback-ease) both}.ui-rank-enter{animation:ui-enter var(--sb-feedback-page) var(--sb-feedback-ease) both}
 @keyframes ui-enter{from{opacity:.3;transform:translateY(4px)}to{opacity:1;transform:none}}
-.ui-rank-feedback{font-size:12px;color:#4a7057;margin:10px 0;min-height:20px}.ui-rank-moved{animation:ui-rank-badge 400ms var(--sb-feedback-ease)}@keyframes ui-rank-badge{50%{box-shadow:0 0 0 3px #d6e7db}}
+.ui-rank-feedback{font-size:12px;color:#4a7057;margin:10px 0;min-height:20px}.ui-rank-moved{animation:ui-rank-badge 420ms var(--sb-feedback-ease)}@keyframes ui-rank-badge{50%{box-shadow:0 0 0 3px #d6e7db}}
 #stockbot-app #stockbot-shell #app-page-content .ui-bound-skeleton{min-height:110px;background:#edf3ef;border-radius:12px}
 @media(max-width:600px){.ui-feedback-route{min-height:218px}}
 @media(prefers-reduced-motion:reduce){:root{--sb-feedback-press:0ms;--sb-feedback-expand:0ms;--sb-feedback-page:0ms;--sb-feedback-number:0ms}.ui-skeleton::after,.ui-status-spinner,.ui-chart-period,.ui-rank-enter,.ui-rank-moved{animation:none!important}#stockbot-app #stockbot-shell #app-page-content :is(.ui-pressed,.ui-selected-control){transition:none!important;transform:none!important}}
@@ -70,7 +70,7 @@ html body a.ui-nav-pending::after{content:'';position:absolute;bottom:3px;left:c
 /* Initial document load: one composed full-screen motion scene, never a stack of skeleton cards. */
 /* One restrained launch animation; page switches retain the existing thin progress rail. */
 html body#stockbot-app #stockbot-shell #app-page-content:has(#loading.market-loading-screen:not(.is-hidden)){animation:none!important;transform:none!important;filter:none!important;contain:none!important}
-#stockbot-app #stockbot-shell #app-page-content #loading.market-loading-screen{position:fixed!important;inset:0!important;z-index:2147483000!important;display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:100vh!important;height:100dvh!important;margin:0!important;padding:24px!important;border:0!important;border-radius:0!important;background:var(--sb-app-canvas,#f3f6f5)!important;color:var(--sb-app-ink,#1d3445)!important;box-shadow:none!important;animation:sb-loader-arrive 180ms ease-out both}
+#stockbot-app #stockbot-shell #app-page-content #loading.market-loading-screen{position:fixed!important;inset:0!important;z-index:2147483000!important;display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;height:100vh!important;height:100dvh!important;margin:0!important;padding:24px!important;border:0!important;border-radius:0!important;background:var(--sb-app-canvas,#f3f6f5)!important;color:var(--sb-app-ink,#1d3445)!important;box-shadow:none!important;animation:sb-loader-arrive 200ms cubic-bezier(.22,.8,.26,1) both}
 #stockbot-app #stockbot-shell #app-page-content:has(.rows>.position-card) .position-card-title h3::before{display:none!important;content:none!important}
 #stockbot-app #stockbot-shell #app-page-content #loading :is(.ui-shell-skeleton,.market-loader-grid,.market-loader-scan,.market-loader-glow,.market-loader-orbit,.market-loader-steps,.market-loader-foot,.market-loader-brand span){display:none!important}
 #stockbot-app #stockbot-shell #app-page-content #loading .market-loader-inner{position:relative!important;display:block!important;width:min(300px,82vw)!important;padding:0!important;text-align:center!important}
@@ -239,7 +239,7 @@ html body :is(.app-header,.position-confirm-backdrop,.position-submit-progress-b
 }
 #stockbot-app #stockbot-shell #app-page-content .more-item{
   min-height:60px!important;padding:12px 3px!important;border-color:#e1e7e6!important;
-  background:transparent!important;transition:background-color 160ms var(--sb-feedback-ease),padding 160ms var(--sb-feedback-ease)
+  background:transparent!important;transition:background-color 200ms var(--sb-feedback-ease),padding 200ms var(--sb-feedback-ease)
 }
 #stockbot-app #stockbot-shell #app-page-content .more-item:active{padding-left:8px!important;background:#edf3f1!important}
 #stockbot-app #stockbot-shell #app-page-content .more-item .more-icon{background:#eaf1ef!important;color:#426b70!important}
@@ -449,7 +449,7 @@ html body :is(.app-header,.position-confirm-backdrop,.position-submit-progress-b
 
 /* A small eye control belongs to the open portfolio summary, not a new card. */
 #stockbot-app #stockbot-shell #app-page-content:has(.rows>.position-card) .totals .total-label{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:8px!important}
-#stockbot-app #stockbot-shell #app-page-content .positions-privacy-toggle{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 32px!important;width:32px!important;height:32px!important;min-width:32px!important;min-height:32px!important;margin:-7px -7px -7px 0!important;padding:6px!important;border:0!important;border-radius:50%!important;background:transparent!important;color:#718391!important;cursor:pointer!important;transition:background-color .16s ease,color .16s ease,transform .16s ease!important}
+#stockbot-app #stockbot-shell #app-page-content .positions-privacy-toggle{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 32px!important;width:32px!important;height:32px!important;min-width:32px!important;min-height:32px!important;margin:-7px -7px -7px 0!important;padding:6px!important;border:0!important;border-radius:50%!important;background:transparent!important;color:#718391!important;cursor:pointer!important;transition:background-color .2s cubic-bezier(.22,.8,.26,1),color .2s cubic-bezier(.22,.8,.26,1),transform .2s cubic-bezier(.22,.8,.26,1)!important}
 #stockbot-app #stockbot-shell #app-page-content .positions-privacy-toggle:hover{background:#edf3f5!important;color:#365a70!important}
 #stockbot-app #stockbot-shell #app-page-content .positions-privacy-toggle:active{transform:scale(.92)!important}
 #stockbot-app #stockbot-shell #app-page-content .positions-privacy-toggle svg{width:18px!important;height:18px!important;fill:none!important;stroke:currentColor!important;stroke-width:1.8!important;stroke-linecap:round!important;stroke-linejoin:round!important}
@@ -459,7 +459,7 @@ html body :is(.app-header,.position-confirm-backdrop,.position-submit-progress-b
 #stockbot-app #stockbot-shell #app-page-content .totals.is-privacy-hidden [data-home-sensitive]{letter-spacing:.12em!important}
 
 /* Add a quiet market-color cue to each open holding line without restoring card tiles. */
-#stockbot-app #stockbot-shell #app-page-content:has(.rows>.position-card) .position-card{transition:background-color .18s ease,border-color .18s ease!important}
+#stockbot-app #stockbot-shell #app-page-content:has(.rows>.position-card) .position-card{transition:background-color .2s cubic-bezier(.22,.8,.26,1),border-color .2s cubic-bezier(.22,.8,.26,1)!important}
 #stockbot-app #stockbot-shell #app-page-content:has(.rows>.position-card) .position-card:hover,
 #stockbot-app #stockbot-shell #app-page-content:has(.rows>.position-card) .position-card:focus-within{background:linear-gradient(90deg,rgba(42,105,133,.045),transparent 76%)!important}
 #stockbot-app #stockbot-shell #app-page-content:has(.rows>.position-card) .position-card-title h3{display:flex!important;align-items:baseline!important;gap:6px!important}
@@ -521,7 +521,7 @@ html body#stockbot-app #stockbot-shell .more-hero h1{margin:4px 0!important;colo
 html body#stockbot-app #stockbot-shell .more-hero p{max-width:40em!important;margin:0!important;color:var(--sb-shell-muted)!important;font-size:12px!important;line-height:1.65!important}
 html body#stockbot-app .app-bottom-nav{position:fixed!important;z-index:1000!important;inset:auto 0 0!important;display:flex!important;justify-content:center!important;box-sizing:border-box!important;width:100%!important;padding:7px 12px calc(7px + env(safe-area-inset-bottom,0px))!important;border-top:1px solid rgba(210,222,228,.92)!important;background:var(--sb-shell-surface)!important;box-shadow:0 -8px 28px rgba(25,50,71,.08)!important;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
 html body#stockbot-app .app-bottom-nav .bottom-inner{display:grid!important;grid-template-columns:repeat(8,minmax(0,1fr))!important;gap:0!important;width:min(100%,820px)!important;margin:0 auto!important}
-html body#stockbot-app .app-bottom-nav .bottom-inner>a{display:flex!important;min-width:0!important;min-height:54px!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:3px!important;padding:5px 2px!important;border:1px solid transparent!important;border-radius:14px!important;background:transparent!important;color:#718391!important;text-decoration:none!important;font-size:10px!important;font-weight:700!important;line-height:1.15!important;letter-spacing:0!important;transition:background-color .18s ease,color .18s ease,transform .18s ease!important}
+html body#stockbot-app .app-bottom-nav .bottom-inner>a{display:flex!important;min-width:0!important;min-height:54px!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:3px!important;padding:5px 2px!important;border:1px solid transparent!important;border-radius:14px!important;background:transparent!important;color:#718391!important;text-decoration:none!important;font-size:10px!important;font-weight:700!important;line-height:1.15!important;letter-spacing:0!important;transition:background-color .2s cubic-bezier(.22,.8,.26,1),color .2s cubic-bezier(.22,.8,.26,1),transform .2s cubic-bezier(.22,.8,.26,1)!important}
 html body#stockbot-app .app-bottom-nav .bottom-inner>a .app-nav-icon{display:block!important;width:21px!important;height:21px!important;overflow:visible!important;fill:none!important;stroke:currentColor!important;stroke-width:1.8!important;stroke-linecap:round!important;stroke-linejoin:round!important}
 html body#stockbot-app .app-bottom-nav .bottom-inner>a:first-child .app-nav-icon path{fill:currentColor;stroke:none}
 html body#stockbot-app .app-bottom-nav .bottom-inner>a.on{border-color:var(--sb-shell-line)!important;background:var(--sb-shell-soft)!important;color:var(--sb-shell-accent)!important;box-shadow:none!important}
@@ -574,7 +574,7 @@ html body#stockbot-app #app-page-content[aria-busy="true"] {
   transition: none !important;
 }
 html body#stockbot-app #app-page-content {
-  transition: opacity 180ms ease, transform 180ms ease, filter 180ms ease !important;
+  transition: opacity 200ms cubic-bezier(.22,.8,.26,1), transform 200ms cubic-bezier(.22,.8,.26,1), filter 200ms cubic-bezier(.22,.8,.26,1) !important;
 }
 html body#stockbot-app:has(#app-page-content[aria-busy="true"])::after {
   content: "";
@@ -649,7 +649,7 @@ body#stockbot-app #stockbot-shell>.wrap>footer,
 /* A single gentle arrival below the fold. Never hide content while waiting for JS,
    transform chart containers, reserve extra space, or intercept touch gestures. */
 @keyframes sb-section-arrive{from{opacity:.82}to{opacity:1}}
-#stockbot-app #app-page-content .ui-section-arrive{animation:sb-section-arrive 180ms ease-out!important}
+#stockbot-app #app-page-content .ui-section-arrive{animation:sb-section-arrive 200ms cubic-bezier(.22,.8,.26,1)!important}
 @media(prefers-reduced-motion:reduce){
   #stockbot-app #app-page-content .ui-section-arrive{animation:none!important}
 }
@@ -668,7 +668,7 @@ html{scroll-behavior:auto!important}
 body#stockbot-app .app-bottom-nav a.on{animation:none!important}
 body#stockbot-app .app-bottom-nav .bottom-inner>a:active{transform:none!important}
 @keyframes sb-data-settle{from{opacity:.94}to{opacity:1}}
-#stockbot-app #app-page-content :is(.ui-chart-period,.ui-rank-enter){animation:sb-data-settle 160ms ease-out!important}
+#stockbot-app #app-page-content :is(.ui-chart-period,.ui-rank-enter){animation:sb-data-settle 200ms cubic-bezier(.22,.8,.26,1)!important}
 @media(prefers-reduced-motion:reduce){
   #stockbot-app #app-page-content :is(.ui-chart-period,.ui-rank-enter){animation:none!important}
 }
@@ -746,7 +746,7 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) #page-nav-progress
     display:grid!important;grid-template-columns:minmax(220px,1fr) 104px 96px 112px 100px 18px!important;
     grid-template-areas:"main price score institution signal arrow"!important;
     align-items:center!important;gap:12px!important;min-height:108px!important;
-    padding:14px 10px!important;transition:background-color 160ms ease!important;
+    padding:14px 10px!important;transition:background-color 200ms cubic-bezier(.22,.8,.26,1)!important;
   }
   body#stockbot-app[data-app-view=screener] #stockbot-shell #app-page-content #stockbot-workbench #wb-rows .wb-row.wb-rich-row>.wb-row-main{grid-area:main!important;min-width:0!important}
   body#stockbot-app[data-app-view=screener] #stockbot-shell #app-page-content #stockbot-workbench #wb-rows .wb-row.wb-rich-row>.wb-price-block{grid-area:price!important;text-align:right!important;min-width:0!important}
@@ -774,11 +774,11 @@ body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench .wb-row.
 
 /* Page handoff stays within the content and navigation. */
 @keyframes sb-content-arrive{from{opacity:.35;transform:translate3d(0,12px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
-html body#stockbot-app #app-page-content.ui-route-arrive{animation:sb-content-arrive 240ms cubic-bezier(.2,.7,.2,1) both!important}
-html body#stockbot-app a.ui-nav-pending{background:rgba(75,124,144,.14)!important;box-shadow:inset 0 0 0 1px rgba(75,124,144,.15)!important;transition:background 160ms ease!important}
+html body#stockbot-app #app-page-content.ui-route-arrive{animation:sb-content-arrive 280ms cubic-bezier(.22,.8,.26,1) both!important}
+html body#stockbot-app a.ui-nav-pending{background:rgba(75,124,144,.14)!important;box-shadow:inset 0 0 0 1px rgba(75,124,144,.15)!important;transition:background 200ms cubic-bezier(.22,.8,.26,1)!important}
 html body#stockbot-app a.ui-nav-pending::after{width:20px!important;height:3px!important;left:calc(50% - 10px)!important;border:0!important;border-radius:3px!important;background:#548498!important;animation:sb-nav-breathe 800ms ease-in-out infinite alternate!important}
 @keyframes sb-nav-breathe{from{opacity:.4;transform:scaleX(.55)}to{opacity:1;transform:scaleX(1)}}
-html body#stockbot-app #app-page-content.ui-route-pending{opacity:.88!important;transition:opacity 180ms ease!important;pointer-events:auto}
+html body#stockbot-app #app-page-content.ui-route-pending{opacity:.88!important;transition:opacity 200ms cubic-bezier(.22,.8,.26,1)!important;pointer-events:auto}
 @media(prefers-reduced-motion:reduce){html body#stockbot-app #app-page-content.ui-route-pending{opacity:1!important;transition:none!important}html body#stockbot-app #app-page-content.ui-route-arrive,html body#stockbot-app a.ui-nav-pending::after{animation:none!important}}
 
 /* 品牌開場 v2：深色漸層、走勢線與成交量柱 → 圖示浮現 → 品牌字（約 2.7 秒，載入完成即結束） */
@@ -791,20 +791,20 @@ html body#stockbot-app #app-page-content.ui-route-pending{opacity:.88!important;
 #stockbot-app #stockbot-shell #app-page-content #loading .sbx-tk b{font-weight:600;margin-right:7px;color:rgba(190,215,255,.26)}
 #stockbot-app #stockbot-shell #app-page-content #loading .sbx-pts i{position:absolute;border-radius:50%;opacity:0;animation:sbx-pt linear infinite}
 #stockbot-app #stockbot-shell #app-page-content #loading .sbx-chart{position:absolute;left:0;width:100%;top:calc(50% - 120px);height:120px;overflow:visible;filter:drop-shadow(0 0 8px rgba(255,90,77,.5));transform-origin:50% 40%;animation:sbx-chart 1.15s ease-in-out forwards}
-#stockbot-app #stockbot-shell #app-page-content #loading .sbx-chart path{fill:none;stroke:#ff5a4d;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:620;stroke-dashoffset:620;animation:sbx-cdr .8s cubic-bezier(.5,0,.2,1) forwards}
-#stockbot-app #stockbot-shell #app-page-content #loading .sbx-vb{transform-box:fill-box;transform-origin:50% 100%;transform:scaleY(0);animation:sbx-vb .45s cubic-bezier(.2,1,.3,1) forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-chart path{fill:none;stroke:#ff5a4d;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:620;stroke-dashoffset:620;animation:sbx-cdr .8s cubic-bezier(.45,.05,.3,1) forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-vb{transform-box:fill-box;transform-origin:50% 100%;transform:scaleY(0);animation:sbx-vb .42s cubic-bezier(.22,.8,.26,1) forwards}
 #stockbot-app #stockbot-shell #app-page-content #loading .sbx-glow{position:absolute;left:50%;top:50%;width:220px;height:220px;margin:-190px 0 0 -110px;border-radius:50%;background:radial-gradient(circle,rgba(80,140,230,.5),transparent 65%);opacity:0;animation:sbx-gl 1.6s ease-in-out .9s forwards}
 #stockbot-app #stockbot-shell #app-page-content #loading .sbx-center{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;margin-bottom:34px}
-#stockbot-app #stockbot-shell #app-page-content #loading .sbx-mark{position:relative;width:88px;height:88px;opacity:0;animation:sbx-mk .65s cubic-bezier(.16,1,.3,1) .95s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-mark{position:relative;width:88px;height:88px;opacity:0;animation:sbx-mk .65s cubic-bezier(.22,.8,.26,1) .95s forwards}
 #stockbot-app #stockbot-shell #app-page-content #loading .sbx-mark svg{display:block;width:88px;height:88px;border-radius:21px;box-shadow:0 18px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.18)}
 #stockbot-app #stockbot-shell #app-page-content #loading .sbx-ring{position:absolute;top:0;width:96px;height:96px;margin-top:-4px;border-radius:25px;border:1px solid rgba(255,255,255,.55);opacity:0;animation:sbx-rg .9s ease-out 1.05s forwards}
 #stockbot-app #stockbot-shell #app-page-content #loading .sbx-sheen{position:absolute;inset:0;border-radius:21px;overflow:hidden}
 #stockbot-app #stockbot-shell #app-page-content #loading .sbx-sheen i{position:absolute;top:-20%;bottom:-20%;width:34%;left:-60%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.5),transparent);transform:skewX(-18deg);animation:sbx-sh .9s ease-in-out 2.1s forwards}
-#stockbot-app #stockbot-shell #app-page-content #loading .sbx-ln{fill:none;stroke:#ee3a2d;stroke-width:9;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:100;stroke-dashoffset:100;animation:sbx-l2 .7s cubic-bezier(.45,0,.2,1) 1.25s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-ln{fill:none;stroke:#ee3a2d;stroke-width:9;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:100;stroke-dashoffset:100;animation:sbx-l2 .7s cubic-bezier(.45,.05,.3,1) 1.25s forwards}
 #stockbot-app #stockbot-shell #app-page-content #loading .sbx-name{display:flex;justify-content:center;gap:.14em;margin-top:22px;font-size:26px;font-weight:600;letter-spacing:.14em;color:#f4f7fb}
-#stockbot-app #stockbot-shell #app-page-content #loading .sbx-name span{display:inline-block;opacity:0;filter:blur(8px);transform:translateY(6px);animation:sbx-ch .6s cubic-bezier(.16,1,.3,1) forwards}
-#stockbot-app #stockbot-shell #app-page-content #loading .sbx-hr{width:120px;height:1px;margin-top:12px;background:linear-gradient(90deg,transparent,#d8c08a,transparent);transform:scaleX(0);animation:sbx-hr .7s cubic-bezier(.16,1,.3,1) 1.7s forwards}
-#stockbot-app #stockbot-shell #app-page-content #loading .sbx-sub{margin-top:11px;font-size:9.5px;font-weight:500;letter-spacing:.44em;padding-left:.44em;color:rgba(216,192,138,.85);opacity:0;animation:sbx-fa .6s ease 1.85s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-name span{display:inline-block;opacity:0;filter:blur(8px);transform:translateY(6px);animation:sbx-ch .42s cubic-bezier(.22,.8,.26,1) forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-hr{width:120px;height:1px;margin-top:12px;background:linear-gradient(90deg,transparent,#d8c08a,transparent);transform:scaleX(0);animation:sbx-hr .7s cubic-bezier(.22,.8,.26,1) 1.7s forwards}
+#stockbot-app #stockbot-shell #app-page-content #loading .sbx-sub{margin-top:11px;font-size:9.5px;font-weight:500;letter-spacing:.44em;padding-left:.44em;color:rgba(216,192,138,.85);opacity:0;animation:sbx-fa .42s cubic-bezier(.22,.8,.26,1) 1.85s forwards}
 #stockbot-app #stockbot-shell #app-page-content #loading .sbx-slogan{margin-top:14px;font-size:13px;font-weight:300;letter-spacing:.3em;padding-left:.3em;color:rgba(235,242,255,.78);opacity:0;animation:sbx-fa .7s ease 2.0s forwards}
 #stockbot-app #stockbot-shell #app-page-content #loading .market-loader-inner{width:min(320px,86vw)!important}
 #stockbot-app #stockbot-shell #app-page-content #loading .market-loader-title{color:rgba(255,255,255,.55)!important;font-size:12px!important;font-weight:500!important;letter-spacing:.08em!important}
@@ -827,7 +827,7 @@ html body#stockbot-app #app-page-content.ui-route-pending{opacity:.88!important;
 @keyframes sbx-hr{to{transform:scaleX(1)}}
 @media(prefers-reduced-motion:reduce){#stockbot-app #stockbot-shell #app-page-content #loading :is(.sbx-tks,.sbx-chart,.sbx-chart path,.sbx-vb,.sbx-glow,.sbx-mark,.sbx-ring,.sbx-sheen i,.sbx-ln,.sbx-name span,.sbx-hr,.sbx-sub,.sbx-slogan,.sbx-pts i,.sbx-tk>div){animation:none!important}#stockbot-app #stockbot-shell #app-page-content #loading :is(.sbx-mark,.sbx-name span,.sbx-sub,.sbx-slogan,.sbx-tks){opacity:1;filter:none;transform:none}#stockbot-app #stockbot-shell #app-page-content #loading .sbx-ln{stroke-dashoffset:0}#stockbot-app #stockbot-shell #app-page-content #loading .sbx-hr{transform:none}#stockbot-app #stockbot-shell #app-page-content #loading :is(.sbx-chart,.sbx-glow,.sbx-ring){display:none}}
 /* 載入完成：品牌畫面淡出，露出頁面 */
-#stockbot-app #stockbot-shell #app-page-content #loading.market-loading-screen.is-complete{opacity:0!important;transform:scale(1.015);transition:opacity .32s ease,transform .32s ease!important;pointer-events:none!important}
+#stockbot-app #stockbot-shell #app-page-content #loading.market-loading-screen.is-complete{opacity:0!important;transform:scale(1.015);transition:opacity .28s cubic-bezier(.22,.8,.26,1),transform .28s cubic-bezier(.22,.8,.26,1)!important;pointer-events:none!important}
 
 /* 電腦版：持股頁標題列和其他頁同一個位置，切換時標題不跳動 */
 @media(min-width:900px){

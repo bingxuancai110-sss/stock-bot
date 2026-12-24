@@ -295,7 +295,7 @@ def render_research(view, fund, symbol, products, snapshot, index, *, names, tar
                         f'<input type="hidden" name="fund" value="{e(fund)}">'
                         f'<input type="hidden" name="csrf_token" value="{e(csrf)}">'
                         f'<input type="hidden" name="enabled" value="{0 if alerts else 1}">'
-                        f'<button type="button" data-haptic="none" onclick="var b=this;import(\'/static/notice-fly.js?v=1\').then(function(m){{m.etfAlert(b)}})">{button}</button></form>') + body
+                        f'<button type="button" data-haptic="none" onclick="var b=this;import(\'/static/notice-fly.js?v=2\').then(function(m){{m.etfAlert(b)}})">{button}</button></form>') + body
     elif view == "dna":
         body = dna_view(funds, fund, window)
     elif view == "divergence":

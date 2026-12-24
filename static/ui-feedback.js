@@ -280,7 +280,7 @@
     var old = detailsAnimations.get(node); if (old) { old.cancel(); detailsAnimations.delete(node); }
     if (reduced() || !node.animate || Math.abs(end-start)<1) return;
     var overflow=node.style.overflow;node.style.overflow='hidden';
-    var a=node.animate([{height:start+'px'},{height:end+'px'}],{duration:duration('expand',220),easing:'cubic-bezier(.2,.7,.2,1)'});detailsAnimations.set(node,a);
+    var a=node.animate([{height:start+'px'},{height:end+'px'}],{duration:duration('expand',220),easing:'cubic-bezier(.22,.8,.26,1)'});detailsAnimations.set(node,a);
     function finish(){if(detailsAnimations.get(node)===a){node.style.overflow=overflow;detailsAnimations.delete(node);}}
     a.onfinish=finish;a.oncancel=finish;
   }

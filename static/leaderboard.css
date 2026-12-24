@@ -222,7 +222,7 @@ html body#stockbot-app #app-page-content #leaderboard-page .rank-chart-panel {
 #leaderboard-page .lb-sheet[open] {
   display: flex;
   flex-direction: column;
-  animation: lb-slide-in 180ms ease-out;
+  animation: lb-slide-in 280ms cubic-bezier(.22,.8,.26,1);
 }
 #leaderboard-page .lb-sheet::backdrop { background: rgba(16,29,39,.43); }
 #leaderboard-page .lb-sheet-header {
@@ -398,8 +398,8 @@ html body#stockbot-app #app-page-content #leaderboard-page .rank-chart-panel {
 #leaderboard-page .lb-private { padding: 10px 0; }
 
 @keyframes lb-slide-in {
-  from { transform: translateY(18px); opacity: .75; }
-  to { transform: translateY(0); opacity: 1; }
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
 }
 
 @media (max-width: 540px) {
@@ -414,7 +414,9 @@ html body#stockbot-app #app-page-content #leaderboard-page .rank-chart-panel {
 }
 @media (min-width: 660px) {
   #leaderboard-page .lb-sheet { inset: 0 0 0 auto; height: 100%; max-height: 100%; margin: 0; border-radius: 16px 0 0 16px; }
+  #leaderboard-page .lb-sheet[open] { animation-name: lb-slide-side; }
 }
+@keyframes lb-slide-side { from { transform: translateX(100%); } }
 @media (prefers-reduced-motion: reduce) {
   #leaderboard-page .lb-sheet[open] { animation: none; }
 }
@@ -495,7 +497,7 @@ html body#stockbot-app #app-page-content #leaderboard-page > :is(.leaderboard-hi
   position: absolute;
   inset: 0;
   background: linear-gradient(105deg, transparent 18%, #ffffff9e 49%, transparent 76%);
-  animation: lb-rise-sweep 450ms 580ms ease-out both;
+  animation: lb-rise-sweep 420ms 580ms cubic-bezier(.22,.8,.26,1) both;
 }
 @keyframes lb-rise-sweep {
   from { transform: translateX(-102%); opacity: 0; }

@@ -183,16 +183,13 @@
         paintRow(card); paintSheet(card);
         /* 價格真的變了才閃一下 */
         var now = watch.textContent;
-        if (now !== shown && drawn && watch.animate && !reduce.matches) watch.animate([{opacity: .25}, {opacity: 1}], {duration: 420, easing: "ease-out"});
+        if (now !== shown && drawn && watch.animate && !reduce.matches) watch.animate([{opacity: .25}, {opacity: 1}], {duration: 420, easing: "cubic-bezier(.22,.8,.26,1)"});
         shown = now;
       })
         .observe(watch, {childList: true, characterData: true, subtree: true});
 
       /* 往下拉就收起來 */
-      var from = null, handle = box.querySelector(".p4-top");
-      handle.addEventListener("touchstart", function (e) { from = e.touches[0].clientY; }, {passive: true});
-      handle.addEventListener("touchmove", function (e) { if (from != null) box.style.transform = "translateY(" + Math.max(0, e.touches[0].clientY - from) + "px)"; }, {passive: true});
-      handle.addEventListener("touchend", function (e) { var moved = e.changedTouches[0].clientY - from; from = null; if (moved > 70) box.close(); else box.style.transform = ""; });
+      if (window.StockBotMotion) StockBotMotion.attach(box, box.querySelector(".p4-top"));
     });
     /* 整列點下去就拉出面板，不走一般展開的高度動畫 */
     app.addEventListener("click", function (e) {
@@ -211,7 +208,7 @@
     app.addEventListener("click", function (e) {
       var box = e.target.closest("dialog.p4-sheet");
       if (!box) return;
-      if (e.target === box || e.target.closest("[data-p4-close]")) { box.close(); return; }
+      if (e.target === box || e.target.closest("[data-p4-close]")) { if (window.StockBotMotion) StockBotMotion.close(box); else box.close(); return; }
       var more = e.target.closest("[data-p4-more]");
       if (more) {
         var body = box.querySelector(".p4-more"), show = body.hidden;

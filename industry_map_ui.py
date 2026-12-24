@@ -993,9 +993,9 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                           for kind, content in panels.items()))
         controls_html = ""
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=44">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=45">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
-            '<script defer src="/static/industry-rank-motion.js?v=2"></script>'
+            '<script defer src="/static/industry-rank-motion.js?v=3"></script>'
             '<script defer src="/static/industry-concepts.js?v=7"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'

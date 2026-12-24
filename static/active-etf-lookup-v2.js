@@ -403,7 +403,7 @@
       feedback.textContent = saved ? '已加入自選股，有消息會出現在通知台。' : '已移出自選股。';
       if (saved) {
         const name = form.closest('.lookup-title').querySelector('h3').textContent.replace(/^\S+\s+/, '');
-        import('/static/notice-fly.js?v=1').then(motion => motion.fly(spot, name, '自選股消息')).catch(() => {});
+        import('/static/notice-fly.js?v=2').then(motion => motion.fly(spot, name, '自選股消息')).catch(() => {});
       }
       document.dispatchEvent(new CustomEvent('stockbot:noticeschanged'));
       const code = payload.get('code');

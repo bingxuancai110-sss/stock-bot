@@ -236,7 +236,7 @@
     return stop;
   }
 
-  const motionTiming = {duration: 340, easing: "cubic-bezier(.2,.75,.3,1)"};
+  const motionTiming = {duration: 280, easing: "cubic-bezier(.22,.8,.26,1)"};
 
   let deckView;
   function clearDeck() {
@@ -329,7 +329,7 @@
     window.finishPageNavLoader?.();
     document.dispatchEvent(new CustomEvent("stockbot:pagecontentready"));
     if (active.animate && !reduceMotion.matches) {
-      active.animate([{opacity:.72}, {opacity:1}], {duration:150, easing:"ease-out"});
+      active.animate([{opacity:.72}, {opacity:1}], {duration:120, easing:"cubic-bezier(.22,.8,.26,1)"});
     }
     return true;
   }
@@ -341,7 +341,7 @@
     stopSummary = waitForReading([list], () => {
       if (reduceMotion.matches) return;
       return settleMotion(Array.from(list.querySelectorAll(".im-rotation-comparison"), value =>
-        value.animate([{opacity:.48}, {opacity:1}], {duration:220, easing:"ease-out"})));
+        value.animate([{opacity:.48}, {opacity:1}], {duration:200, easing:"cubic-bezier(.22,.8,.26,1)"})));
     }, list);
   }
   function boards() {

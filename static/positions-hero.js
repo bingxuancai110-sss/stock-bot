@@ -55,7 +55,7 @@
     // 和 getTotalLength 給的長度對不上，後段的線會一直缺著。
     if (animate && !reduce && svg.animate) {
       svg.animate([{clipPath: "inset(-6px 100% -6px -6px)"}, {clipPath: "inset(-6px -6px -6px -6px)"}],
-        {duration: 900, easing: "cubic-bezier(.32,.72,0,1)"});
+        {duration: 900, easing: "cubic-bezier(.22,.8,.26,1)"});
       dot.style.opacity = "0";
       setTimeout(function () { dot.style.opacity = ""; }, 820);
     }

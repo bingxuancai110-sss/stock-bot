@@ -65,7 +65,7 @@
     if (unread && oldCount !== dot.dataset.noticeCount && dot.animate &&
         !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       dot.animate([{transform:'scale(.7)',opacity:.6},{transform:'scale(1.12)'},{transform:'scale(1)',opacity:1}],
-        {duration:260,easing:'ease-out'});
+        {duration:280,easing:'cubic-bezier(.22,.8,.26,1)'});
     }
   }
 

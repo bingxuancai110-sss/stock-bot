@@ -55,7 +55,7 @@
     var animation=content.animate([
       {opacity:.74,transform:'translate3d('+x+'px,'+y+'px,0)'},
       {opacity:1,transform:'translate3d(0,0,0)'}
-    ],{duration:220,easing:'cubic-bezier(.22,.74,.26,1)'});
+    ],{duration:200,easing:'cubic-bezier(.22,.8,.26,1)'});
     animation.id='stockbot-navigation-arrival';
     navigationMotion=animation;
     var clear=function(){if(navigationMotion===animation)navigationMotion=null;};
@@ -138,7 +138,7 @@
     scheduleNav();scroll();var scope=document.getElementById('app-page-content');if(!scope)return;
     prepareHomeStatus(scope);if(motion.matches||document.hidden||document.body.classList.contains('app-route-pending'))return;
     var first=scope.querySelector('.us-hero,.rank-situation,.market-quote-hero');
-    if(first&&first.animate&&!arrived.has(first)){arrived.add(first);first.animate([{opacity:.75},{opacity:1}],{duration:180,easing:'ease-out'});}
+    if(first&&first.animate&&!arrived.has(first)){arrived.add(first);first.animate([{opacity:.75},{opacity:1}],{duration:200,easing:'cubic-bezier(.22,.8,.26,1)'});}
   }
   document.addEventListener('stockbot:pageleaving',releaseHomeStatus);
   document.addEventListener('stockbot:routepending',startRoute);
@@ -290,7 +290,7 @@
         if (item.el && !item.el.getClientRects().length) return;
         if (item.el && !reduced.matches && item.el.animate) {
           item.el.animate([{backgroundColor:'rgba(55,145,196,.22)'},{backgroundColor:'transparent'}],
-            {delay:350,duration:950,easing:'ease-out'});
+            {delay:350,duration:950,easing:'cubic-bezier(.22,.8,.26,1)'});
         }
         const y = item.el ? item.el.getBoundingClientRect().top + scrollY - header.offsetHeight - 16 : 0;
         window.scrollTo({top:Math.max(0,y),behavior:reduced.matches?'instant':'smooth'});
@@ -342,7 +342,7 @@
     const anim = sheet.animate([
       {transform:start},
       {transform:dismiss?'translateY(105%)':'translateY(0)'}
-    ], {duration:dismiss?185:230,easing:'cubic-bezier(.2,.75,.25,1)',fill:'forwards'});
+    ], {duration:dismiss?200:280,easing:'cubic-bezier(.22,.8,.26,1)',fill:'forwards'});
     settling = anim;
     anim.onfinish = () => {
       if (settling !== anim) return;
@@ -372,6 +372,7 @@
     if (drag?.id === e.pointerId) settle(false);
   });
   sheet.querySelector('button').onclick = () => settle(true);
+  sheet.addEventListener('cancel', e => { e.preventDefault(); settle(true); });
   sheet.onclick = e => {
     if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) settle(true);
   };

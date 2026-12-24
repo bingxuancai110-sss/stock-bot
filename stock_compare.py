@@ -31,7 +31,7 @@ def controls(codes, watchlist):
     chips = "".join(f'<button type="button" data-pick="{escape(str(c))}" aria-pressed="{str(c in codes).lower()}">{escape(str(name))} <small>{escape(str(c))}</small></button>'
                     for c, name in watchlist)
     return f'''<section id="stock-compare">
-    <link rel="stylesheet" href="/static/stock-compare.css?v=7">
+    <link rel="stylesheet" href="/static/stock-compare.css?v=8">
     <form action="/web/compare" method="get" class="pair-form">
       <div class="pair-top"><h2>選擇個股</h2><button type="button" data-clear>清空</button></div>
       <div class="pair-fields">{fields}</div>

@@ -18,10 +18,12 @@
     trigger.focus({ preventScroll: true });
   }
 
+  // 收完才把明細放回名單，滑下去的途中內容還在。
   function closeSheet() {
-    sheet.close();
-    restoreMember();
+    if (window.StockBotMotion) window.StockBotMotion.close(sheet);
+    else sheet.close();
   }
+  window.StockBotMotion?.attach(sheet, sheet.querySelector('.lb-sheet-header'));
 
   sheet.dataset.ready = 'true';
   page.querySelectorAll('.lb-member-trigger').forEach(trigger => {
@@ -68,11 +70,6 @@
   });
 
   close.addEventListener('click', event => {
-    event.preventDefault();
-    closeSheet();
-  });
-
-  sheet.addEventListener('cancel', event => {
     event.preventDefault();
     closeSheet();
   });
@@ -127,9 +124,9 @@
     const animations = crossed.map((other, offset) => {
       const side = (offset % 2 ? -1 : 1) * 10;
       return other.animate([
-        { transform: 'translate(0, ' + -bounds.height + 'px)', opacity: .78, easing: 'ease-out' },
-        { transform: 'translate(' + side + 'px, ' + -bounds.height * .56 + 'px)', opacity: .63, offset: .24, easing: 'ease-out' },
-        { transform: 'translate(' + side / 3 + 'px, 2px)', opacity: .88, offset: .54, easing: 'ease-in-out' },
+        { transform: 'translate(0, ' + -bounds.height + 'px)', opacity: .78, easing: 'cubic-bezier(.22,.8,.26,1)' },
+        { transform: 'translate(' + side + 'px, ' + -bounds.height * .56 + 'px)', opacity: .63, offset: .24, easing: 'cubic-bezier(.22,.8,.26,1)' },
+        { transform: 'translate(' + side / 3 + 'px, 2px)', opacity: .88, offset: .54, easing: 'cubic-bezier(.45,.05,.3,1)' },
         { transform: 'translate(0, 0)', opacity: 1, offset: .69 },
         { transform: 'translate(0, 0)', opacity: 1 },
       ], timings);
@@ -137,8 +134,8 @@
     const launch = 'translateY(' + lift + 'px) scale(.982)';
     const lead = row.animate([
       { transform: launch },
-      { transform: launch, offset: .11, easing: 'cubic-bezier(.25,.75,.24,1)' },
-      { transform: 'translateY(-5px) scale(1.008)', offset: .58, easing: 'ease-out' },
+      { transform: launch, offset: .11, easing: 'cubic-bezier(.22,.8,.26,1)' },
+      { transform: 'translateY(-5px) scale(1.008)', offset: .58, easing: 'cubic-bezier(.22,.8,.26,1)' },
       { transform: 'translateY(0) scale(1)', offset: .70 },
       { transform: 'translateY(0) scale(1)' },
     ], timings);
