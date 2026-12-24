@@ -41,26 +41,26 @@ def test_every_message_fits_the_lock_screen():
             assert push_layout.width(title) <= push_layout.TITLE and got == kind
             assert all(push_layout.width(line) <= push_layout.LINE + 2 for line in body.split("\n")), body
             assert body.count("\n") < push_layout.ROWS
-    assert za.describe({**base, "kind": "failed"}) == ("世芯-KY 跌破支撐", "收盤 1,234，跌破 1,111\n賣出訊號")
+    assert za.describe({**base, "kind": "failed"}) == ("世芯-KY 跌破支撐", "收盤 1,234，跌破 1,111\n停損價到了")
     assert za.describe({**base, "kind": "touch", "stop": None})[1] == "股價 1,234，先看收盤\n站上 1,250 續抱"
 
 
 def test_button_shows_the_right_side_and_says_when_phone_is_off():
     off, on = za.button("3231", "<緯創>", None, True), za.button("3231", "緯創", alert(), False)
     assert 'data-on="0"' in off and "&lt;緯創&gt;" in off and "加入通知" in off
-    assert 'data-on="1"' in on and "手機通知還沒開" in on and "站上 176 續抱，跌破 160 賣出" in on
+    assert 'data-on="1"' in on and "手機通知還沒開" in on and "站上 176 續抱，跌破 160 停損" in on
     assert "手機通知還沒開" not in za.button("3231", "緯創", alert(), True)
     assert "{" not in off.split("</style>")[1].replace("(function(m){m.add(b)})", "").replace("(function(m){m.remove(b)})", "")
 
 
 def test_center_lists_what_is_waiting_and_hides_the_tab_from_others():
     page = render_center("all", {}, zones=[alert(), alert(code="2345", name="智邦", state="touched")])
-    assert 'data-notice-tab="zone"' in page and "<small>站上 176 續抱，跌破 160 賣出" in page and "已經碰到壓力，站上 176 續抱" in page
+    assert 'data-notice-tab="zone"' in page and "<small>站上 176 續抱，跌破 160 停損" in page and "已經碰到壓力，站上 176 續抱" in page
     assert "tab=cost" in page
     assert 'data-notice-tab="zone"' not in render_center("all", {})
     event = za.notice({"code": "3231", "name": "緯創", "kind": "failed", "price": 169, "high": 195, "stop": 171, "at": "2026-12-22T06:40:00+00:00"})
     page = render_center("zone", {"zone": [("2026-12-22", event)]})
-    assert "緯創 跌破支撐" in page and "賣出訊號" in page and "看這檔的成本圖" in page and "14:40" in page
+    assert "緯創 跌破支撐" in page and "停損價到了" in page and "看這檔的成本圖" in page and "14:40" in page
 
 
 # ───────── 排程走一遍 ─────────

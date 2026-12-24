@@ -280,11 +280,11 @@ def _view(code, key, bars, data):
 # 390 檔上市櫃股票 2017–2026 年，每檔每 10 個交易日取樣一次，共 30,556 次，看之後 60 個交易日：
 # 一直抱著，最差的一成虧 19.6%、平均賺 3.5%；收盤跌破當時的支撐就隔天賣，最差的一成虧 12.9%、平均賺 2.3%。
 # 賣掉之後的那段時間，續跌和漲回去各約一半。
-PAST = "過去十年，收盤跌破支撐就賣，60 天裡最差的一成，虧損從約 20% 縮小到 13%，代價是平均少賺約 1.2%。賣掉之後，續跌和漲回去大約各半。這是統計，不保證這次一樣。"
+PAST = "這兩個價位不能預測漲跌，用處是控制虧損。過去十年，收盤跌破支撐就賣，60 天裡最差的一成，虧損從約 20% 縮小到 13%，代價是平均少賺約 1.2%。賣掉之後，續跌和漲回去大約各半。以上沒扣手續費和稅，也不保證這次一樣。"
 
 
 def _advice(data):
-    """現價附近的壓力和支撐：哪個收盤價續抱、哪個收盤價賣。"""
+    """現價附近的壓力和支撐：哪個收盤價續抱、哪個收盤價停損。"""
     block, price = data["pressure"], data["price"]
     if not block:
         return '<div class="cb-plan"><div class="cb-title">還看不出支撐和壓力</div><p>這檔的日線太短，給不出價位。</p></div>'
@@ -292,14 +292,14 @@ def _advice(data):
     if state == "broke":
         title, text = f'剛站上 {_money(block["line"])}，可以續抱', "接下來看新的壓力和支撐。"
     elif state == "failed":
-        title, text = f'剛跌破 {_money(block["line"])}，賣出訊號', "接下來看新的壓力和支撐。"
+        title, text = f'剛跌破 {_money(block["line"])}，停損價到了', "接下來看新的壓力和支撐。"
     elif state == "inside":
         title, text = f"今天碰到壓力 {_money(high)}", "先看收盤有沒有站上。"
     elif high:
         title = f"再漲 {(high / price - 1) * 100:.1f}% 碰到壓力"
-        text = "收盤站上壓力就續抱，跌破支撐就賣。" if stop else "下面 20% 內沒有支撐，給不出賣出價。"
+        text = "收盤站上壓力就續抱，跌破支撐就停損。" if stop else "下面 20% 內沒有支撐，給不出停損價。"
     else:
-        title, text = "上面 20% 內沒有壓力", "收盤跌破支撐再賣。" if stop else "下面 20% 內也沒有支撐，先不給價位。"
+        title, text = "上面 20% 內沒有壓力", "收盤跌破支撐再停損。" if stop else "下面 20% 內也沒有支撐，先不給價位。"
     freed = _share_between(data["parts"], price, high) if high else 0
     if freed >= .01:
         text += f"漲到壓力之前，有 {_pct(freed)} 的股票會解套。"
@@ -311,7 +311,7 @@ def _advice(data):
         return f'<div><small>{label}　{(value / price - 1) * 100:+.1f}%</small><b class="cb-{tone}" {paint}>{_money(value)}</b><span>{action}</span></div>'
 
     return (f'<div class="cb-plan cb-s-{state}"><div class="cb-title">{title}</div><p>{text}</p><div class="cb-two">'
-            f'{box("壓力", high, "up", "收盤站上，續抱")}{box("支撐", stop, "down", "收盤跌破，賣出")}</div>{BUTTON_SLOT}'
+            f'{box("壓力", high, "up", "收盤站上，續抱")}{box("支撐", stop, "down", "收盤跌破，停損")}</div>{BUTTON_SLOT}'
             f'<p class="cb-past">{PAST}</p></div>')
 
 

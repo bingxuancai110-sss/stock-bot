@@ -64,9 +64,9 @@ def outcome(alert, close, waited):
 
 
 def _plan(alert, sep):
-    """「站上 X 續抱、跌破 Y 賣出」，沒有的那邊不寫。"""
+    """「站上 X 續抱、跌破 Y 停損」，沒有的那邊不寫。"""
     parts = [(f'站上 {money(alert["high"])} 續抱' if alert["high"] is not None else ""),
-             (f'跌破 {money(alert["stop"])} 賣出' if alert["stop"] is not None else "")]
+             (f'跌破 {money(alert["stop"])} 停損' if alert["stop"] is not None else "")]
     return sep.join(filter(None, parts))
 
 
@@ -82,7 +82,7 @@ def describe(event):
         return title, f"股價 {price}，先看收盤\n" + _plan(event, "\n")
     if event["kind"] == "broke":
         return title, f'收盤 {price}，站上 {money(event["high"])}\n可以續抱'
-    return title, f'收盤 {price}，跌破 {money(event["stop"])}\n賣出訊號'
+    return title, f'收盤 {price}，跌破 {money(event["stop"])}\n停損價到了'
 
 
 def messages(events):
@@ -95,7 +95,7 @@ def messages(events):
         elif found:
             line = {"touch": lambda e: f'{e["name"]} {money(e["price"])}，壓力 {money(e["high"])}',
                     "broke": lambda e: f'{e["name"]} {money(e["price"])}，續抱',
-                    "failed": lambda e: f'{e["name"]} {money(e["price"])}，賣出訊號'}[kind]
+                    "failed": lambda e: f'{e["name"]} {money(e["price"])}，停損價到了'}[kind]
             out.append((push_layout.who([event["name"] for event in found], _TAIL[kind]),
                         push_layout.rows(map(line, found), "檔"), [event["code"] for event in found], kind))
     return out

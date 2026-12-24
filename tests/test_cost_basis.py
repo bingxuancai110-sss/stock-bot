@@ -134,7 +134,7 @@ def test_prices_too_far_away_are_left_out():
 
 
 def test_advice_names_the_two_prices():
-    for tail, title in (([(101, 100)], "碰到壓力"), ([(101, 100), (90, 86)], "賣出訊號"), ([(101, 100), (113, 112)], "可以續抱")):
+    for tail, title in (([(101, 100)], "碰到壓力"), ([(101, 100), (90, 86)], "停損價到了"), ([(101, 100), (113, 112)], "可以續抱")):
         data = _range(*tail)
         html, block = cost_basis.render("1111", "測試", data), data["pressure"]
         for text in (title, "收盤站上，續抱" if block["high"] else "沒有", "不保證", *(cost_basis._money(block[k]) for k in ("high", "stop") if block[k])):
