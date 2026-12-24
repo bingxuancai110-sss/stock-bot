@@ -5,41 +5,6 @@
   let temporarySeen = new Set();
   let knownScope, arrivals = new Set(), arrivalObserver;
 
-  let activeLeaderboardPanel, leaderboardObserver, leaderboardMotion;
-
-  function clearLeaderboardMotion() {
-    leaderboardObserver?.disconnect();
-    leaderboardMotion?.cancel();
-    activeLeaderboardPanel = null;
-  }
-
-  function highlightLeaderboard(panel) {
-    if (activeLeaderboardPanel === panel) return;
-    clearLeaderboardMotion();
-    activeLeaderboardPanel = panel;
-    const card = panel?.dataset.page === '1' && panel.querySelector('[data-notice-id]');
-    if (!card?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-    function play() {
-      leaderboardObserver?.disconnect();
-      if (!card.isConnected || panel.hidden || document.hidden) return;
-      leaderboardMotion = card.animate([
-        {boxShadow:'inset 0 0 0 0 transparent'},
-        {boxShadow:'inset 0 0 0 2px rgba(56,116,152,.63)', offset:.28},
-        {boxShadow:'inset 0 0 0 0 transparent'}
-      ], {duration:580, easing:'ease-out'});
-    }
-    const anchor = card.querySelector('.notice-card-meta') || card;
-    if ('IntersectionObserver' in window) {
-      leaderboardObserver = new IntersectionObserver(entries => {
-        if (entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= .6)) play();
-      }, {threshold:.6, rootMargin:'-84px 0px -76px'});
-      leaderboardObserver.observe(anchor);
-    } else {
-      play();
-    }
-  }
-
   function animateNewNotices(center) {
     arrivalObserver?.disconnect();
     if (!arrivals.size || !("IntersectionObserver" in window)) return;
@@ -80,6 +45,10 @@
         for (const id of saved) seenIds.add(id);
       }
     } catch (_) {}
+    // 打開就算看過，但這一次還是要看得出哪幾則是新的。
+    if (openedIds.length) document.querySelectorAll('#app-page-content .notice-row[data-ids]').forEach(row => {
+      if (row.dataset.ids.split(' ').some(id => !seenIds.has(id))) row.dataset.new = '';
+    });
     if (openedIds.some(id => !seenIds.has(id))) {
       const updated = Array.from(new Set([...openedIds, ...seenIds])).slice(0, 1000);
       temporarySeen = new Set(updated);
@@ -98,16 +67,6 @@
       dot.animate([{transform:'scale(.7)',opacity:.6},{transform:'scale(1.12)'},{transform:'scale(1)',opacity:1}],
         {duration:260,easing:'ease-out'});
     }
-    const center = document.querySelector('#app-page-content .notice-center[data-notice-ids]');
-    if (center) {
-      const panels = Array.from(center.querySelectorAll('[data-notice-panel]'));
-      center.querySelectorAll('[data-notice-tab]').forEach(tab => {
-        const panel = panels.find(item => item.dataset.noticePanel === tab.dataset.noticeTab);
-        tab.dataset.unread = String(panel && fromElement(panel).some(id => !seenIds.has(id)));
-      });
-      const mark = center.querySelector('.notice-mark-all');
-      if (mark) mark.hidden = !unread;
-    }
   }
 
   function fromElement(center) {
@@ -121,10 +80,7 @@
       const panel = center.querySelector('[data-notice-panel]:not([hidden])');
       const openedIds = panel && !document.hidden ? fromElement(panel) : [];
       updateBell(fromElement(center), openedIds);
-      const leaderboard = center.querySelector('[data-notice-panel="leaderboard"]:not([hidden])');
-      highlightLeaderboard(leaderboard);
-      if (leaderboard) arrivalObserver?.disconnect();
-      else animateNewNotices(center);
+      animateNewNotices(center);
     }
   }
 
@@ -143,7 +99,6 @@
   document.addEventListener('stockbot:noticesready', markOpened);
   function closeNotices() {
     arrivalObserver?.disconnect();
-    clearLeaderboardMotion();
   }
   document.addEventListener('stockbot:noticesclosed', closeNotices);
   document.addEventListener('stockbot:pageleaving', closeNotices);
@@ -154,42 +109,4 @@
   window.addEventListener('storage', event => {
     if (event.key?.startsWith('stockbot-notices-seen:')) updateBell(latestIds);
   });
-
-  // Delegation also covers notification views inserted by the app shell.
-  document.addEventListener('click', function (event) {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const mark = event.target.closest?.('.notice-mark-all');
-    if (mark) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      const ids = fromElement(mark.closest('.notice-center'));
-      updateBell(ids, ids);
-      return;
-    }
-    const link = event.target.closest?.('a[data-notice-tab]');
-    if (!link) return;
-    const center = link.closest('.notice-center');
-    const panels = Array.from(center.querySelectorAll('[data-notice-panel]'));
-    const selected = panels.find(panel => panel.dataset.noticePanel === link.dataset.noticeTab);
-    if (!selected) return;
-
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    center.querySelectorAll('[data-notice-tab]').forEach(tab => {
-      if (tab === link) tab.setAttribute('aria-current', 'page');
-      else tab.removeAttribute('aria-current');
-    });
-    const switched = selected.hidden;
-    panels.forEach(panel => { panel.hidden = panel !== selected; });
-    markOpened();
-    if (switched && selected.dataset.noticePanel !== 'leaderboard') window.StockBotDashboardMotion?.fade(selected);
-    center.querySelector('[data-notice-count]').textContent = '本分類 ' + selected.dataset.count + ' 筆';
-
-    const url = new URL(link.href);
-    if (selected.dataset.page !== '1') url.searchParams.set('page', selected.dataset.page);
-    history.replaceState(history.state, '', url.href);
-    url.searchParams.delete('page');
-    url.searchParams.set('refresh', '1');
-    center.querySelector('.notice-refresh').href = url.href;
-  }, true);
 }());

@@ -290,7 +290,6 @@ def test_notifications_read_categories_in_parallel_on_separate_connections():
     import sys, types
     fake = types.ModuleType("notification_center")
     fake.read_events = read_events
-    fake.read_us_close = lambda cur, today: {"close": 1}
     old = sys.modules.get("notification_center")
     sys.modules["notification_center"] = fake
     try:
@@ -299,7 +298,7 @@ def test_notifications_read_categories_in_parallel_on_separate_connections():
         exec(block, ns)
         from concurrent.futures import ThreadPoolExecutor as _Pool
         pool = _Pool(max_workers=3)
-        jobs = ["market", "radar", "bad", "__us_close__"]
+        jobs = ["market", "radar", "bad", "zone"]
         futures = [(j, pool.submit(ns["_read_notice_feed"], j, "u1", date(2026, 12, 18))) for j in jobs]
         results = {}
         for job, future in futures:
@@ -329,7 +328,6 @@ def test_notifications_read_categories_in_parallel_on_separate_connections():
             sys.modules.pop("notification_center", None)
     assert peak[0] >= 2  # categories really overlap
     assert results["market"][0][1]["title"] == "market" and results["bad"] == "failed"
-    assert results["__us_close__"] == {"close": 1}
     route = re.search(r"(?ms)^def web_notifications\(.*?(?=^@app)", src)[0]
     assert "_NOTICE_READ_EXECUTOR.submit(_read_notice_feed" in route
     assert '{**event, "rotation": rotation}' in route  # never writes into the shared cached event

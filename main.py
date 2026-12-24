@@ -30179,7 +30179,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/ui-feedback.js?v=20261224-1"></script>
 <script defer src="/static/app-experience.js?v=home-1223"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=2">
-<script defer src="/static/page-skeleton.js?v=1"></script>
+<script defer src="/static/page-skeleton.js?v=2"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=1">
 <script defer src="/static/pull-refresh.js?v=3"></script>
 <link rel="stylesheet" href="/static/motion-polish.css?v=1">
@@ -30192,14 +30192,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/page-anim.js?v=1"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
 <script defer src="/static/workbench-kline.js?v=14"></script>
-<script defer src="/static/notification-center.js?v=9"></script>
+<script defer src="/static/notification-center.js?v=10"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=7"></script>
 <script defer src="/static/active-etf-dashboard.js?v=14"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
-<link rel="stylesheet" href="/static/app-polish.css?v=20261204-2">
+<link rel="stylesheet" href="/static/app-polish.css?v=20261224-1">
 <link rel="stylesheet" href="/static/today.css?v=home-1232">
 <script defer src="/static/trade-completion.js?v=20261117-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
@@ -30210,9 +30210,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1225">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1226">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-33">
-<link rel="stylesheet" href="/static/theme-refine.css?v=refine-1">
+<link rel="stylesheet" href="/static/theme-refine.css?v=refine-2">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1225"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -30373,9 +30373,6 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if(u.origin!==location.origin)return;
     if(!u.pathname.startsWith('/web/'))return;
     if(u.href===location.href)return;
-    // Notification categories switch within the mounted feed. The delegated
-    // tab handler runs after this shell listener and does not navigate.
-    if(a.hasAttribute('data-notice-tab')&&window.StockBotNotifications)return;
     if(a.matches('[data-im-local-view]')&&a.closest('#industry-map[data-im-local-ready]'))return;
     // 新手導覽按鈕在同一頁打開導覽卡、不換頁；不能叫出換頁計時，否則它永遠不會收起（曾卡 346 秒）。
     if(a.closest('[data-sb-tour-start]'))return;
@@ -34519,16 +34516,6 @@ def web_home(uid):
     return redirect("/web/portfolio")
 
 
-# 通知台上方只留一個入口：所有通知開關、走 App 或 LINE、靜音都集中在「設定 › 通知」。
-NOTIFY_SETTINGS_ENTRY_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=8">
-<a class="push-entry" href="/web/settings?s=notify" data-app-nav="1">
-  <span class="push-entry-bell" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3a6 6 0 0 0-6 6v3.4L4.3 15.3A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.7L18 12.4V9a6 6 0 0 0-6-6Zm0 19a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22Z" fill="currentColor"/></svg></span>
-  <span class="push-entry-text"><b>通知設定</b><small>手機通知、每種提醒走 App 或 LINE、靜音時段</small></span>
-  <span class="push-entry-go" aria-hidden="true">›</span>
-</a>
-"""
-
-
 PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.css?v=8">
 <section class="push-card" id="push-settings-card" data-state="loading" data-always-open="1" aria-live="polite">
   <div class="push-hero">
@@ -34628,12 +34615,10 @@ def _read_notice_feed(job, uid, today, refresh=False):
 
 def _read_notice_feed_fresh(job, uid, today):
     """Read one notification category on its own pooled connection."""
-    from notification_center import read_events, read_us_close
+    from notification_center import read_events
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
-            if job == "__us_close__":
-                return read_us_close(cur, today)
             if isinstance(job, tuple) and job[0] == "__rotation__":
                 return _industry_map_store.latest_rotation(cur, job[1], job[2])
             return read_events(cur, job, uid, today)
@@ -34650,38 +34635,28 @@ def _read_notice_feed_fresh(job, uid, today):
 @app.route("/web/notifications")
 @web_login_required
 def web_notifications(uid):
-    from notification_center import CATEGORIES, read_events, read_us_close, render_center
+    from notification_center import CATEGORIES, render_center
     category = request.args.get("kind", "all")
     if category == "watchlist":
         category = "leaderboard"
-    if category not in ("all", "active_etf") and category not in CATEGORIES:
-        category = "all"
-    page = max(1, request.args.get("page", 1, type=int))
     today = taiwan_today()
     admin = is_admin(uid)
     allowed = [kind for kind in CATEGORIES if admin or _admin_feature_enabled(kind)]
-    us_close = None
     feeds, unavailable = {}, []
     refresh = request.args.get("refresh") == "1"
     # 每一類各是一次遠端查詢（約 0.3～1 秒）；以前一類接一類查要 3 秒，
     # 現在分三條連線同時查，所有會員共用的類別再保留 60 秒，結果與順序不變。
-    jobs = list(allowed) + (["__us_close__"] if "market" in allowed else [])
+    jobs = allowed
     futures = [(job, _NOTICE_READ_EXECUTOR.submit(_read_notice_feed, job, uid, today, refresh))
                for job in jobs]
     for job, future in futures:
         try:
             value = future.result(timeout=20)
         except Exception as exc:
-            if job == "__us_close__":
-                print(f"通知台美股收盤讀取暫緩：{type(exc).__name__}", flush=True)
-            else:
-                unavailable.append(job)
-                print(f"通知台 {job} 讀取失敗：{type(exc).__name__}", flush=True)
+            unavailable.append(job)
+            print(f"通知台 {job} 讀取失敗：{type(exc).__name__}", flush=True)
             continue
-        if job == "__us_close__":
-            us_close = value
-        else:
-            feeds[job] = value
+        feeds[job] = value
     industry_feed = feeds.get("industry_map")
     if industry_feed:
         day, event = industry_feed[0]
@@ -34691,9 +34666,9 @@ def web_notifications(uid):
             feeds["industry_map"] = [(day, {**event, "rotation": rotation})] + list(industry_feed[1:])
         except Exception as exc:
             print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
-    center_html = render_center(category, feeds, unavailable, page, allowed=allowed,
-                                us_close=us_close, zones=_zone_alerts_of(uid))
-    response = make_response(respond_page("通知台", NOTIFY_SETTINGS_ENTRY_HTML + center_html, "portfolio"))
+    center_html = render_center(category, feeds, unavailable, allowed=allowed,
+                                zones=_zone_alerts_of(uid), today=today)
+    response = make_response(respond_page("通知台", center_html, "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 

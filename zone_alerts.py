@@ -153,10 +153,10 @@ def waiting(alerts):
         f'<div class="nz-row" data-code="{escape(alert["code"], quote=True)}"><a data-app-nav="1" href="{escape(link(alert["code"]))}"><b>{escape(alert["name"])}</b>'
         f'<small>{escape(status(alert))}</small></a><button type="button" aria-label="取消 {escape(alert["name"], quote=True)} 的支撐壓力通知" '
         f'onclick="{_PRESS.format("drop")}">取消</button></div>' for alert in alerts)
-    return (f'<style>{LIST_CSS}</style><section class="nz"><h2>支撐壓力提醒 <small><span data-nz-count>{len(alerts)}</span> 檔等待中</small></h2>'
-            f'<div class="notice-list">{rows}</div></section>')
+    return (f'<style>{LIST_CSS}</style><details class="nz"{" open" if len(alerts) <= 2 else ""}><summary>正在幫你看 <span data-nz-count>{len(alerts)}</span> 檔的支撐壓力</summary>'
+            f'<div class="notice-list">{rows}</div></details>')
 
 
-LIST_CSS = """.nz{margin-bottom:18px}.nz-row{display:flex;align-items:center;gap:8px;padding:10px 6px 10px 14px}.nz-row+.nz-row{border-top:1px solid var(--ui-line,#d3dee5)}
+LIST_CSS = """.nz{margin:12px 0 4px}.nz>summary{display:flex;align-items:center;min-height:44px;padding-inline:3px;font-size:.9rem;font-weight:700;color:var(--ui-ink,#18374a);cursor:pointer;list-style:none}.nz>summary span{padding-inline:4px}.nz-row{background:var(--ui-surface,#fff);display:flex;align-items:center;gap:8px;padding:10px 6px 10px 14px}.nz-row+.nz-row{border-top:1px solid var(--ui-line,#d3dee5)}
 html body#stockbot-app #app-page-content .nz-row a{background:none!important;display:grid;flex:1;min-width:0;gap:2px;text-decoration:none}.nz-row b{font-size:.95rem}.nz-row small{font-size:.82rem;font-weight:400;color:var(--ui-muted,#556d7e)}
 html body#stockbot-app #app-page-content .nz-row button{min-width:60px;min-height:44px;margin:0;border:0!important;background:none!important;box-shadow:none!important;color:var(--ui-muted,#556d7e)!important;-webkit-text-fill-color:currentColor!important;font-size:.84rem}"""

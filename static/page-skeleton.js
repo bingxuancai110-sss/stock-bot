@@ -59,7 +59,7 @@
       return card(b('sbk-title', 58) + b('', 82)) + seg() +
         card(b('sbk-title', 42) + '<div class="sbk-heat">' + repeat(9, function () { return b(); }) + '</div>');
     },
-    '/web/notifications': function () { return chips(4) + list(7); },
+    '/web/notifications': function () { return list(7); },
     '/web/active-etf': function () { return chips(3) + card(b('sbk-title', 46) + b('sbk-num', 40) + b('', 76)) + list(5, 'sbk-sq'); },
     '/web/leaderboard': function () { return chips(4) + card(b('sbk-title', 40) + b('', 70)) + list(7); },
     '/web/workbench': function () { return seg() + chips(5) + b('sbk-search') + cards(4); },
