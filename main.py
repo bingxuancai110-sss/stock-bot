@@ -1167,10 +1167,7 @@ def run_daily_change_detection(snapshot_date=None):
             print(f"❌ 盤前變化偵測：使用者 {uid} 失敗：{exc}")
     _save_events(snapshot_date, None, _sort_events(events), briefing_date)
     if snapshot_date == taiwan_today() and is_twse_trading_day(snapshot_date):
-        try:
-            print(push_key_level_alerts(base_url=DEFAULT_WEB_BASE_URL))
-        except Exception as exc:
-            print(f"⚠️ 異常提醒推播流程失敗：{exc}")
+        _key_level_tick()
     return (f"盤前變化偵測完成：{len(events)} 個全市場事件、"
             f"資料日 {snapshot_date}、顯示日 {briefing_date}")
 
@@ -2726,8 +2723,12 @@ def init_db():
         ''')
         # 真的加入主畫面的帳號（從主畫面圖示打開過，或 Android 回報安裝完成）。
         cursor.execute(app_installs.CREATE_SQL)
+        # 套牢區提醒：正在等的股票，以及已經講過的事件（通知台會列出來）。
+        import zone_alerts
+        for _zone_sql in zone_alerts.CREATE_SQL:
+            cursor.execute(_zone_sql)
         # 不讓 Supabase 對外 API（anon／authenticated）讀到；伺服器以資料表擁有者連線不受影響。
-        for _push_table in ("web_push_subscriptions", "web_push_prefs", "app_secrets", "web_app_installs"):
+        for _push_table in ("web_push_subscriptions", "web_push_prefs", "app_secrets", "web_app_installs", "zone_alerts", "zone_alert_events"):
             cursor.execute(f"ALTER TABLE {_push_table} ENABLE ROW LEVEL SECURITY")
         # Google OAuth 身分綁定：只保存 provider 的唯一識別，不以 email 作為帳號主鍵。
         cursor.execute('''
@@ -4689,7 +4690,7 @@ def _push_key_level_alerts(users, base_url):
     lines = _alert_lines({code for held in holdings.values() for code in held} - adjusted, 60, day)
     levels = {code: found for code, line in lines.items() if (found := _alert_levels(code, line["prev"], day))}
     skipped = sorted({code for held in holdings.values() for code in held} - set(levels))
-    history, sent = _alert_history(day), 0
+    history, sent, zone_said = _alert_history(day), 0, _zone_said_today(day)
     for uid, held in holdings.items():
         said, count = history.get(uid, ({}, 0))
         if count >= get_anomaly_user_settings(uid)[0]:
@@ -4697,7 +4698,7 @@ def _push_key_level_alerts(users, base_url):
         hits = {}
         for code, cost in held.items():
             hit = levels.get(code) and stock_alerts.crossing(levels[code], stock_alerts.steady_prices(lines[code]["p"]), cost)
-            if hit and stock_alerts.worth_saying(hit, levels[code]["bars"], said.get(f'level_{code}_{hit["side"]}'), day):
+            if hit and (uid, code, hit["side"]) not in zone_said and stock_alerts.worth_saying(hit, levels[code]["bars"], said.get(f'level_{code}_{hit["side"]}'), day):
                 hits[code] = hit
         for title, body, codes in stock_alerts.build(hits, {code: _stock_name_for_digest(code) for code in hits}):
             message = TextSendMessage(text=f"{title}\n{body}" + (f"\n\n看持股：{base_url}/web/positions" if base_url else ""))
@@ -15175,161 +15176,6 @@ def _turning_reason_details(inst_item, stock, direction, cross_up, cross_down,
     return details[:10]
 
 
-# 籌碼分布的下方價格底線：低於現價這個倍數的交易日不列入統計。
-# 飆股早期的低價天量會稀釋上方套牢比例，而那些人早已獲利，
-# 不會因為「解套」而賣，計入只會讓數字失真。
-CHIP_PRICE_FLOOR_RATIO = 0.5
-
-
-def chip_above_ratio(stock):
-    """
-    現價上方估算歷史成交量的比例（0~1）。給清單列顯示用。
-
-    直接呼叫 compute_chip_bins 取結果，不另外寫一套。
-    先前這裡是獨立實作（用收盤價、不做區間分攤），
-    跟展開後的圖是兩種算法，同一檔會出現兩個不同的百分比。
-    """
-    data = compute_chip_bins(stock)
-    if not data:
-        return None
-    return data.get("above_ratio")
-
-def compute_chip_bins(stock, bins=14):
-    """
-    以每日成交量攤到當日高低價區間，估算歷史成交量的價格分布。
-
-    這不是券商的分價量表。Yahoo 只給日 OHLCV，沒有盤中逐筆成交，
-    所以無法知道每一筆成交發生在哪個價位。這裡的做法是：
-    把當天的成交量，依「價格區間與當日 low~high 的重疊長度」按比例分攤。
-
-    舉例：某天 low=100、high=140、volume=1000
-      區間 100~110 佔 low~high 的 10/40 → 分到 250
-      區間 110~140 佔 30/40             → 分到 750
-      合計仍是 1000，成交量守恆。
-
-    先前的做法是把整天的量全歸到收盤價那一格，一天內震盪大的標的
-    位置會明顯偏掉——這是改用區間分攤的原因。
-
-    價格底線（CHIP_PRICE_FLOOR_RATIO）改成「只裁掉低於門檻的那一段」，
-    不再因為收盤價低於門檻就整天丟棄：
-    某天 low=590、high=630、現價一半=612.5 時，
-    612.5 以上那段的成交量仍然是有效的成本區。
-
-    回傳 {"bins": [...], "days", "max_ratio", "price", "low", "high",
-          "floor", "valid_volume", "above_volume", "above_ratio"}
-    資料不足回 None。
-    """
-    closes = (stock or {}).get("closes") or []
-    volumes = (stock or {}).get("volumes") or []
-    highs = (stock or {}).get("highs") or []
-    lows = (stock or {}).get("lows") or []
-    n = len(closes)
-    if n < 20 or len(volumes) != n:
-        return None
-    # 沒有高低價時退回用收盤價（等於舊行為），至少還算得出東西
-    if len(highs) != n or len(lows) != n:
-        highs, lows = list(closes), list(closes)
-
-    price_now = closes[-1]
-    if not price_now:
-        return None
-    floor_price = price_now * CHIP_PRICE_FLOOR_RATIO
-
-    # 有效的日資料：把每天的價格區間裁到門檻之上
-    days = []
-    for c, h, l, v in zip(closes, highs, lows, volumes):
-        try:
-            v = float(v or 0)
-        except (TypeError, ValueError):
-            continue
-        if v <= 0 or c is None:
-            continue
-        hi_d = float(h if h is not None else c)
-        lo_d = float(l if l is not None else c)
-        if hi_d < lo_d:
-            hi_d, lo_d = lo_d, hi_d
-        if hi_d <= floor_price:
-            continue                      # 整天都在門檻之下，全數排除
-        kept_lo = max(lo_d, floor_price)  # 只裁掉低於門檻的那一段
-        span = hi_d - lo_d
-        if span > 0:
-            v = v * (hi_d - kept_lo) / span   # 成交量按保留比例縮減
-        days.append((kept_lo, hi_d, v))
-    if len(days) < 20:
-        # 濾完剩太少就不設門檻，寧可看到含雜訊的分布，也不要整個消失
-        days = []
-        for c, h, l, v in zip(closes, highs, lows, volumes):
-            try:
-                v = float(v or 0)
-            except (TypeError, ValueError):
-                continue
-            if v <= 0 or c is None:
-                continue
-            hi_d = float(h if h is not None else c)
-            lo_d = float(l if l is not None else c)
-            if hi_d < lo_d:
-                hi_d, lo_d = lo_d, hi_d
-            days.append((lo_d, hi_d, v))
-        floor_price = None
-    if len(days) < 20:
-        return None
-
-    lo = min(d[0] for d in days)
-    hi = max(d[1] for d in days)
-    if hi <= lo:
-        return None
-    step = (hi - lo) / bins
-
-    buckets = [0.0] * bins
-    total = 0.0
-    for d_lo, d_hi, vol in days:
-        total += vol
-        d_span = d_hi - d_lo
-        if d_span <= 0:
-            # 一字板：整天只有一個價位，全部歸到那一格
-            k = min(max(int((d_lo - lo) / step), 0), bins - 1)
-            buckets[k] += vol
-            continue
-        # 只走與當日區間重疊的那幾格，不必掃全部
-        k0 = min(max(int((d_lo - lo) / step), 0), bins - 1)
-        k1 = min(max(int((d_hi - lo) / step), 0), bins - 1)
-        for k in range(k0, k1 + 1):
-            b_lo = lo + step * k
-            b_hi = b_lo + step
-            overlap = min(d_hi, b_hi) - max(d_lo, b_lo)
-            if overlap > 0:
-                buckets[k] += vol * overlap / d_span
-    if total <= 0:
-        return None
-
-    out, above_volume = [], 0.0
-    for k, v in enumerate(buckets):
-        b_lo = lo + step * k
-        b_hi = b_lo + step
-        # 「上方」要整段都在現價之上：包含現價的那一格裡有一半的人是賺的，
-        # 算成套牢並不正確。
-        is_above = b_lo >= price_now
-        if is_above:
-            above_volume += v
-        out.append({
-            "low": round(b_lo, 2), "high": round(b_hi, 2),
-            "mid": round((b_lo + b_hi) / 2, 2),
-            "volume": v,
-            "ratio": v / total,
-            "above": is_above,
-            "current": b_lo <= price_now <= b_hi,
-        })
-
-    return {"bins": out, "days": len(days),
-            "max_ratio": max(b["ratio"] for b in out),
-            "price": round(price_now, 2),
-            "low": round(lo, 2), "high": round(hi, 2),
-            "floor": round(floor_price, 2) if floor_price else None,
-            "dropped": n - len(days),
-            "valid_volume": total,
-            "above_volume": above_volume,
-            "above_ratio": above_volume / total}
-
 def macd_cross_state(stock, fast=12, slow=26, signal=9, recent_days=5):
     """
     MACD 交叉判斷（DIF 穿越 MACD 訊號線）。
@@ -15744,8 +15590,6 @@ def build_turning_observation(limit=60, prior_days=5, force_refresh=False):
             # 「法人轉買但價格還在原地」的差別。
             # 只描述既有的位階事實，不新增篩選條件、不影響排序。
             "breakout": _breakout_label(stock),
-            # 現價上方尚未解套的籌碼比例，清單列直接顯示。
-            "chip_above": chip_above_ratio(stock),
         })
     items.sort(key=lambda x: (state_order.get(x["state"], 0), x["score"], abs(x["current_total_lots"])), reverse=True)
     result = {"schema_version": TURNING_OBSERVATION_SCHEMA_VERSION,
@@ -25204,24 +25048,10 @@ input:focus,select:focus{outline:2px solid rgba(23,105,176,.25);border-color:#17
   .lotmark-date{color:var(--ink-faint);font-variant-numeric:tabular-nums}
   .lotmark-sh{font-variant-numeric:tabular-nums}
   .lotmark-px{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
-  .chip-head b{font-size:16px}
-  .chip-sub-tag{margin-left:7px;padding:2px 7px;background:var(--paper-2);border-radius:4px;color:var(--ink-faint);font-size:10px;vertical-align:middle}
-  .chip-head .sub{display:block;color:var(--ink-faint);font-size:11px;margin-top:2px}
-  .chip-summary{margin:9px 0 11px;padding:8px 10px;background:var(--paper-2);
-    border-radius:8px;color:var(--ink-soft);font-size:11.5px;line-height:1.6}
-  .chip-row{display:grid;grid-template-columns:104px 1fr 46px 38px;gap:7px;
-    align-items:center;padding:3px 0;font-size:11px}
-  .chip-price{color:var(--ink-faint);font-variant-numeric:tabular-nums}
-  .chip-bar{background:var(--paper-2);height:13px;border-radius:3px;overflow:hidden}
-  .chip-bar i{display:block;height:100%}
-  .chip-pct{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink-soft)}
-  .chip-tag{color:var(--brass);font-weight:700;font-size:10px}
   .chip-note{margin-top:11px;color:var(--ink-faint);font-size:10.5px;line-height:1.6}
+  .chip-how{margin-top:8px}
+  .chip-how>summary{display:flex!important;align-items:center;justify-content:space-between;cursor:pointer;color:var(--ink-soft);font-size:11.5px}
   .chipdist-body{padding:4px 0 8px}
-  @media(max-width:640px){
-    .chip-row{grid-template-columns:92px 1fr 42px 34px;gap:5px;font-size:10.5px}
-    .chip-price{font-size:10px}
-  }
   .realized-collapse{margin:22px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
   .realized-collapse>summary{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:15px 0;cursor:pointer;list-style:none;font-weight:700;color:var(--ink)}
   .realized-collapse>summary::-webkit-details-marker{display:none}
@@ -26076,7 +25906,7 @@ WORKBENCH_TOUCH_CSS = r'''
 #app-page-content #stockbot-workbench button:focus-visible{outline:2px solid #7FA790!important;outline-offset:2px!important}
 '''
 
-WORKBENCH_CSS = '/* v13 選股工作台視覺層：不改資料架構，只提升層次、可讀性與手機觸控回饋。 */\n.wb-shell{position:relative;margin:20px 0 34px;padding:18px 18px 22px;border:1px solid #dbe5ef;border-radius:18px;background:linear-gradient(180deg,#f7fbff 0,#fff 190px);box-shadow:0 14px 38px rgba(39,76,119,.09);overflow:hidden}\n.wb-shell:before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:linear-gradient(90deg,#24486e,#6e99bd,#24486e)}\n.wb-intro{padding-top:5px}\n.wb-kicker{letter-spacing:.15em;color:#3f6689}\n.wb-intro h2{font-size:30px;letter-spacing:.01em}\n.wb-status{border-radius:10px;box-shadow:0 4px 14px rgba(39,76,119,.05)}\n.wb-pulse{border-radius:12px;background:linear-gradient(90deg,#f1f7fc,#fff);box-shadow:0 5px 16px rgba(39,76,119,.04)}\n.wb-asset-tabs{display:flex;gap:6px;width:max-content;margin:15px 0 4px;padding:5px;border:1px solid #d7e3ee;border-radius:12px;background:#edf4fa}\n.wb-asset-tabs button{border:0;border-radius:9px;padding:8px 16px;background:transparent;color:#5c7185;font-weight:800;transition:.16s}\n.wb-asset-tabs button.on{background:#fff;color:#24486e;box-shadow:0 3px 11px rgba(39,76,119,.11)}\n.wb-tabs{padding-left:4px;gap:24px}\n.wb-tools{padding:18px 0 12px}\n.wb-tools label,.wb-tools button{border-radius:10px;transition:.16s}\n.wb-tools label:focus-within{border-color:#52718d;box-shadow:0 0 0 3px rgba(82,113,141,.10)}\n.wb-tools button:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(39,76,119,.08)}\n.wb-table{border-radius:14px;box-shadow:0 8px 24px rgba(23,42,58,.06)}\n.wb-head{background:linear-gradient(180deg,#edf4fa,#f8fbfe)}\n.wb-row{min-height:82px;transition:background .14s,transform .12s,box-shadow .14s}\n.wb-row:hover{background:#f7fbff;box-shadow:inset 4px 0 #52718d,0 3px 12px rgba(39,76,119,.05);transform:translateX(1px)}\n.wb-row:active{background:#eef6fd;transform:scale(.998)}\n.wb-result-more{background:#fbfdff;border-top:1px solid #e6edf4}\n.wb-result-more summary{padding:13px 16px;color:#3f6689;font-weight:900}\n.wb-score-change-panel{border-radius:14px!important;box-shadow:0 6px 20px rgba(39,76,119,.06)!important;background:linear-gradient(135deg,#f4f8fc,#fff)!important}\n.wb-factor-experiment-status{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin:10px 0;padding:12px 14px;border:1px solid #d6e2ed;border-left:4px solid #52718d;border-radius:10px;background:#f6faff;color:#344054}\n.wb-factor-experiment-status b{font-size:13px;color:#24486e}\n.wb-factor-experiment-status span{font-size:12px;font-weight:800}\n.wb-factor-experiment-status small{width:100%;color:#667085;font-size:11px;line-height:1.5}\n.wb-disclaimer{padding:10px 4px 0}\n@media(max-width:620px){\n .wb-shell{margin:12px -2px 24px;padding:15px 12px 18px;border-radius:15px}\n .wb-intro h2{font-size:27px}\n .wb-pulse{grid-template-columns:1fr 1fr;gap:9px;padding:11px}\n .wb-asset-tabs{width:100%;display:grid;grid-template-columns:1fr 1fr}\n .wb-asset-tabs button{width:100%}\n .wb-factor-experiment-status{display:grid;gap:4px;padding:11px 12px}\n}\n\n.wb-shell{margin:16px 0 28px;color:#1d2939}.wb-intro{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;border-bottom:2px solid #27364a;padding:4px 0 16px}.wb-kicker{margin:0;color:#526b84;font-size:11px;font-weight:800;letter-spacing:.08em}.wb-intro h2{margin:5px 0 4px;font-size:28px;letter-spacing:.02em}.wb-sub{margin:0;color:#667085;font-size:13px}.wb-status{border:1px solid #d4dce6;background:#f8fbff;padding:9px 11px;color:#526b84;font-size:11px;white-space:nowrap}.wb-pulse{display:grid;grid-template-columns:130px 180px 1fr 1fr 180px;align-items:center;gap:14px;border:1px solid #d7e0ea;border-left:3px solid #52718d;padding:14px 10px;background:#f7fbff;font-size:12px}.wb-pulse span{font-weight:800}.wb-pulse b{font-family:monospace;font-size:12px}.wb-pulse i{height:3px;background:#c94d45}.wb-pulse i:nth-of-type(2){background:#23795a}.wb-pulse em{font-style:normal;color:#667085}.wb-tabs{display:flex;gap:20px;border-bottom:1px solid #d7e0ea;padding:15px 10px 0}.wb-tabs button{border:0;background:transparent;color:#667085;padding:0 0 12px;font-size:13px;font-weight:700;border-bottom:2px solid transparent}.wb-tabs button.on{color:#274c77;border-color:#52718d}.wb-tools{display:grid;grid-template-columns:1fr auto auto;gap:8px;padding:16px 0}.wb-tools label{display:flex;gap:8px;align-items:center;border:1px solid #cfd9e5;background:#fff;padding:0 11px}.wb-tools input{width:100%;border:0;outline:0;padding:11px 0;font:inherit}.wb-tools button,.wb-filter-panel button{border:1px solid #cfd9e5;background:#fff;padding:9px 12px;color:#344054;font:inherit;font-size:12px}.wb-tools button:hover,.wb-filter-panel button.on{border-color:#52718d;color:#274c77;background:#f1f7fc}.wb-filter-panel{display:flex;gap:24px;margin:-8px 0 12px;padding:12px;border:1px solid #d9e3ed;background:#f7faff;font-size:12px}.wb-filter-panel div{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.wb-filter-panel b{margin-right:5px;color:#526b84}.wb-filter-panel button{padding:5px 9px}.wb-meta{display:flex;justify-content:space-between;gap:12px;padding:7px 0 10px;color:#667085;font-size:11px}.wb-meta b{color:#1d2939}.wb-table{border:1px solid #d7e0ea;background:#fff;border-radius:12px;overflow:hidden}.wb-head,.wb-row{display:grid;grid-template-columns:minmax(190px,2fr) minmax(110px,1fr) minmax(110px,1fr) minmax(120px,1fr) minmax(145px,1.25fr) 22px;gap:10px;align-items:center;padding:12px 14px}.wb-head{background:#f3f7fb;border-bottom:1px solid #d7e0ea;color:#526b84;font-size:11px}.wb-head button{border:0;background:transparent;color:inherit;text-align:left;font:inherit;font-weight:800;padding:0}.wb-head button.on{color:#274c77}.wb-row{border-bottom:1px solid #edf1f5;text-align:left;cursor:pointer;background:#fff}.wb-row:hover{background:#f7fbff;box-shadow:inset 3px 0 #52718d}.wb-name{display:block;font-weight:800;font-size:19px;line-height:1.35;color:#182b3e}.wb-code,.wb-small{display:block;color:#66788a;font-size:13px;font-weight:700;line-height:1.35;margin-top:3px}.wb-industry{display:inline-flex;align-items:center;margin-top:6px;padding:3px 7px;border:1px solid #cad8e6;border-radius:999px;background:#f4f8fc;color:#41617e;font-size:11px;font-weight:800;line-height:1.25}.wb-mobile-sort{display:none;align-items:center;gap:6px;margin:-4px 0 12px;color:#526b84;font-size:12px;font-weight:800}.wb-mobile-sort button{border:1px solid #cfd9e5;background:#fff;border-radius:6px;padding:6px 10px;color:#526b84;font:inherit;font-size:11px}.wb-mobile-sort button.on{border-color:#52718d;background:#edf5fb;color:#274c77}.wb-turning-breakout{border-left:3px solid #9a5b17;background:#fffaf3}.wb-turning-note{margin:2px 0 8px;color:#667085;font-size:11px;line-height:1.5}.wb-turning-flow{display:inline-flex;margin-top:5px;padding:3px 6px;border-radius:5px;font-size:10px;font-weight:800;line-height:1.25}.wb-turning-flow.sell_to_buy,.wb-turning-flow.buying_strength{background:#fceceb;color:#D93025}.wb-turning-flow.buy_to_sell,.wb-turning-flow.selling_strength{background:#e9f6ef;color:#0B8F55}.wb-turning-flow.unknown{background:#eef2f6;color:#667085}.wb-num{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:800}.wb-up{color:#D93025}.wb-down{color:#0B8F55}.wb-flat{color:#7b8795}.wb-tag{display:inline-block;font-size:10px;padding:3px 5px;background:#edf3f8;color:#345673;margin-right:5px}.wb-tag.ETF{background:#e8f4ed;color:#227052}.wb-tag.雷達{background:#e8f5f5;color:#256d6c}.wb-tag.轉折{background:#f0ebf8;color:#674d8c}.wb-tag.籌碼{background:#fff0df;color:#9a5b17}.wb-skeleton{height:54px;margin:0 14px;border-bottom:1px solid #edf1f5;background:linear-gradient(90deg,#fff 20%,#f2f6fa 45%,#fff 70%);background-size:220% 100%;animation:wbscan 1.1s linear infinite}@keyframes wbscan{to{background-position:-120% 0}}.wb-review-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px}.wb-review-card{border:1px solid #d7e0ea;background:#fff;border-radius:10px;padding:14px}.wb-review-card h3{margin:0 0 5px;font-size:18px}.wb-review-card h3 small{font-size:11px;color:#667085;font-weight:700}.wb-review-card p{margin:0 0 10px;color:#667085;font-size:12px}.wb-review-recent{margin-top:10px;border-top:1px solid #edf1f5}.wb-review-recent summary{padding:10px 0 5px;cursor:pointer;color:#345673;font-size:12px;font-weight:800}.wb-review-recent ul{margin:0;padding:0;list-style:none}.wb-review-recent li{padding:7px 0;border-top:1px solid #edf1f5;font-size:12px;font-weight:700}.wb-review-recent li small{display:block;margin-top:2px;color:#667085;font-weight:400}.wb-review-row{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:8px;padding:10px 0;border-top:1px solid #edf1f5;font-size:12px}.wb-review-row b{display:block;font-family:ui-monospace,monospace}.wb-review-recent{margin-top:12px;padding-top:10px;border-top:1px solid #edf1f5;font-size:12px}.wb-review-recent>b{display:block;color:#344054}.wb-review-recent ul{margin:7px 0 0;padding:0;list-style:none}.wb-review-recent li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid #f0f3f6}.wb-review-recent li span{color:#667085;font-size:11px;text-align:right}.wb-disclaimer{margin:12px 0;color:#7b8795;font-size:11px;line-height:1.55}.wb-mask{position:fixed;inset:0;background:rgba(23,42,58,.22);z-index:1000};.wb-mask{touch-action:none}.wb-drawer{position:fixed;z-index:1001;right:0;top:0;bottom:0;width:min(430px,92vw);padding:22px;background:#fff;box-shadow:-12px 0 32px rgba(23,42,58,.16);transform:translateX(110%);transition:transform .18s ease-out;overflow:auto}.wb-drawer.open{transform:translateX(0)}.wb-drawer>button{float:right;border:0;background:transparent;font-size:26px;color:#526b84}.wb-detail h3{margin:5px 0;font-size:25px}.wb-detail p{color:#667085;font-size:12px}.wb-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#dbe4ec;margin:18px 0}.wb-detail-grid div{background:#f9fbfd;padding:11px}.wb-detail-grid small{display:block;color:#7b8795}.wb-detail-grid b{display:block;margin-top:5px;font-family:ui-monospace,monospace}.wb-facts{padding:0;margin:0;list-style:none}.wb-facts li{border-top:1px solid #e4ebf1;padding:10px 0;font-size:12px;line-height:1.55}@media(max-width:620px){.wb-intro{display:block}.wb-status{display:inline-block;margin-top:12px}.wb-pulse{grid-template-columns:1fr 1fr;padding:12px}.wb-pulse i{grid-column:span 1}.wb-pulse em{grid-column:1/-1;border-top:1px solid #d7e0ea;padding-top:8px}.wb-tabs{gap:14px;overflow:auto}.wb-tools{grid-template-columns:1fr auto}.wb-tools label{grid-column:1/-1}.wb-filter-panel{display:block}.wb-filter-panel div+div{margin-top:10px}.wb-meta{display:block}.wb-meta span{display:block;margin-top:4px}.wb-head{display:none}.wb-row{grid-template-columns:1.6fr 1fr 1fr 18px;gap:8px;padding:12px}.wb-row .wb-institutional,.wb-row .wb-signal{display:none}.wb-mobile-sort{display:flex}.wb-row .wb-name{font-size:18px}.wb-row .wb-code{font-size:13px}.wb-row .wb-industry{font-size:11px}.wb-row .wb-tag{font-size:10px}.wb-review-grid{grid-template-columns:1fr;padding:10px}.wb-drawer{width:100%;}.wb-detail-grid{grid-template-columns:1fr 1fr}}\n\n.wb-asset-tabs{display:flex;gap:8px;margin:16px 0 4px;border-bottom:1px solid #d7e0ea}.wb-asset-tabs button{border:1px solid #cfd9e5;border-bottom:0;border-radius:8px 8px 0 0;background:#fff;padding:10px 18px;color:#526b84;font:inherit;font-weight:800}.wb-asset-tabs button.on{background:#edf5fb;border-color:#52718d;color:#274c77}.wb-rich-row{min-height:155px}.wb-row-main{min-width:0}.wb-score-block,.wb-price-block{display:flex;flex-direction:column;gap:5px}.wb-score{font-size:27px;color:#1d2939}.wb-score small{font-size:11px;color:#667085;margin-left:4px}.wb-score-parts,.wb-fact-line{display:block;color:#667085;font-size:11px;line-height:1.5;overflow-wrap:anywhere}.wb-breakout{display:inline-block;margin:5px 5px 0 0;padding:3px 7px;border:1px solid #8a6a35;border-radius:4px;background:#fffaf0;color:#72541e;font-size:11px;font-weight:800}.wb-high-status{display:inline-block;margin:5px 5px 0 0;padding:3px 7px;border:1px solid #52718d;border-radius:4px;background:#edf5fb;color:#274c77;font-size:11px;font-weight:800}.wb-holding-row{min-height:110px;align-items:center}.wb-holding-shares{display:flex;flex-direction:column;gap:5px;align-items:flex-end}.wb-holding-shares b{font-size:18px;color:#344054}.wb-holding-shares small{font-size:11px;color:#667085}.wb-holding-row .wb-fact-line{margin-top:8px}.wb-chip-group,.wb-turning-group{margin:12px 0;padding:12px;border:1px solid #d7e0ea;border-radius:12px;background:#f9fbfd}.wb-chip-group h3,.wb-turning-group h3{margin:0 0 7px;font-size:17px;color:#1d2939}.wb-chip-group h3 small,.wb-turning-group h3 small{font-size:11px;color:#667085;font-weight:600}.wb-turning-buy{border-left:4px solid #23795a}.wb-turning-sell{border-left:4px solid #b42318}.wb-turning-invalid{border-left:4px solid #b4a78d;background:#fffdf5}.wb-empty{padding:22px;color:#667085}.wb-tag.持股{background:#f5e8df;color:#85513a}.wb-rank-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:#ded7cc}.wb-rank-card{background:#FFFFFF;padding:18px}.wb-rank-card small,.wb-rank-card em{display:block;color:#857d71;font-size:11px;font-style:normal}.wb-rank-card b{display:block;font-family:ui-monospace,monospace;font-size:27px;margin:7px 0}.wb-rank-card span{font-size:12px;font-weight:800}@media(max-width:620px){.wb-rank-grid{grid-template-columns:1fr}}\n.wb-rich-row{align-items:start}.wb-rich-row .wb-row-main{grid-column:1 / span 2}.wb-rich-row .wb-score-block,.wb-rich-row .wb-price-block{align-self:start}.wb-rich-row .wb-institutional,.wb-rich-row .wb-signal{display:flex;flex-direction:column;gap:4px;color:#344054}.wb-rich-row .wb-institutional small,.wb-rich-row .wb-signal small{font-size:11px;color:#667085}.wb-radar-rank{display:inline-block;margin:0 7px 5px 0;padding:4px 8px;border-radius:5px;background:#e8f5f5;color:#256d6c;font-size:14px;font-weight:900;line-height:1.25}.wb-radar-rule{font-size:13px;color:#526b84}.wb-chip-row{grid-template-columns:minmax(240px,2fr) minmax(130px,1fr) minmax(130px,1fr) 22px;gap:12px;align-items:center;min-height:144px}.wb-chip-note,.wb-chip-split{display:block;margin-top:8px;color:#526b84;font-size:14px;line-height:1.55;overflow-wrap:anywhere}.wb-chip-split{font-weight:800;color:#344054}.wb-chip-amount,.wb-chip-meta{display:flex;flex-direction:column;gap:6px;color:#344054}.wb-chip-amount b{font-family:ui-monospace,monospace;font-size:20px}.wb-chip-meta b{font-size:14px}.wb-chip-amount small,.wb-chip-meta small{font-size:12px;color:#667085}.wb-turning-row{grid-template-columns:minmax(280px,2fr) minmax(110px,1fr) 22px;gap:14px;align-items:start;min-height:170px}.wb-turning-reason{margin:10px 0 7px;padding:8px 10px;border-left:3px solid #7b619b;background:#faf8fd;color:#344054;font-size:14px;font-weight:600;line-height:1.55}.wb-turning-reason b{display:block;margin-bottom:2px;color:#674d8c;font-size:12px}.wb-turning-fact{display:block;margin-top:5px;color:#526b84;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.wb-turning-reasons{margin:8px 0 0;padding-left:18px;color:#667085;font-size:12px;line-height:1.55}.wb-turning-price{display:flex;flex-direction:column;gap:5px;align-items:flex-end}.wb-turning-price b{font-family:ui-monospace,monospace;font-size:21px;color:#1d2939}.wb-chip-group .wb-rich-row{border:0;border-top:1px solid #e8edf2}.wb-turning-group .wb-rich-row{border:0;border-top:1px solid #e8edf2}.wb-turning-group .wb-row-main{grid-column:1 / span 2}.wb-turning-group .wb-score-block{display:none}.wb-turning-group .wb-price-block{grid-column:3}.wb-turning-group .wb-institutional,.wb-turning-group .wb-signal{display:none}\n@media(max-width:620px){.wb-rich-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:14px 10px}.wb-chip-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:16px 12px}.wb-chip-row .wb-row-main{grid-column:1/-1}.wb-chip-row .wb-chip-amount{grid-column:1}.wb-chip-row .wb-chip-meta{grid-column:2;text-align:right}.wb-chip-row .wb-chip-note,.wb-chip-row .wb-chip-split{font-size:15px}.wb-chip-row .wb-name{font-size:27px}.wb-turning-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:15px 12px}.wb-turning-row .wb-row-main{grid-column:1/-1}.wb-turning-row .wb-turning-price{grid-column:2;grid-row:2;align-self:start}.wb-turning-reason{font-size:15px}.wb-turning-fact{font-size:14px}.wb-rich-row .wb-row-main{grid-column:1/-1}.wb-rich-row .wb-score-block,.wb-rich-row .wb-price-block,.wb-rich-row .wb-institutional,.wb-rich-row .wb-signal{display:flex;grid-column:auto}.wb-rich-row .wb-score-block{grid-column:1}.wb-rich-row .wb-price-block{grid-column:2}.wb-rich-row .wb-institutional{grid-column:1}.wb-rich-row .wb-signal{grid-column:2}.wb-turning-group .wb-rich-row .wb-institutional,.wb-turning-group .wb-rich-row .wb-signal{display:none}.wb-turning-group .wb-rich-row .wb-price-block{grid-column:2}.wb-name{font-size:21px}}\n.wb-etf-period{margin:18px 0 26px;border:1px solid #b9cad8;border-radius:12px;overflow:hidden;background:#fff}.wb-etf-period>h3{display:flex;align-items:baseline;gap:10px;margin:0;padding:15px 16px;border-bottom:2px solid #405d77;background:#edf5fb;color:#1d3348;font-size:24px;font-weight:900;line-height:1.2}.wb-etf-period>h3 small{font-size:13px;color:#526b84;font-weight:800}.wb-etf-category{padding:14px 14px 0}.wb-etf-category h4{margin:0 0 8px;color:#344054;font-size:18px;font-weight:900}.wb-etf-category h4 small{font-size:12px;color:#667085;font-weight:800}.wb-etf-row{display:block;min-height:0;padding:16px;border:0;border-top:1px solid #dfe8ef;background:#fff}.wb-etf-row:hover{background:#f7fbff;box-shadow:inset 3px 0 #52718d}.wb-etf-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.wb-etf-title{display:block;min-width:0}.wb-etf-title .wb-name{display:inline;font-size:22px}.wb-etf-score{text-align:right;white-space:nowrap}.wb-etf-score small,.wb-etf-metric small,.wb-etf-comment small{display:block;color:#667085;font-size:12px;font-weight:700}.wb-etf-score b{display:block;color:#1d2939;font-family:ui-monospace,monospace;font-size:25px;font-weight:900}.wb-etf-score b em{font-family:inherit;font-size:12px;font-style:normal;color:#667085}.wb-etf-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.wb-etf-metric{padding:9px 10px;border-left:3px solid #b7c8d8;background:#f7fafc}.wb-etf-metric b{display:block;margin-top:3px;font-size:16px;line-height:1.3}.wb-etf-comment{margin:12px 0 0;padding:10px 11px;border-left:3px solid #52718d;background:#f6faff;color:#344054;font-size:15px;font-weight:700;line-height:1.55}.wb-etf-breakdown{display:block;margin-top:9px;padding:7px 9px;background:#F9F9FB;border-radius:6px;color:#667085;font-size:12px;font-weight:700;line-height:1.6}.wb-etf-period-note{display:block;margin-top:8px;color:#667085;font-size:12px;font-weight:700}.wb-result-more{display:block;margin:0;background:#f8fbfd;border-top:1px solid #d7e0ea}.wb-result-more summary{cursor:pointer;padding:14px 16px;color:#274c77;font-size:15px;font-weight:900}.wb-result-more[open] summary{border-bottom:1px solid #d7e0ea}@media(max-width:620px){.wb-etf-period{margin:14px 0 22px;border-radius:10px}.wb-etf-period>h3{padding:15px 14px;font-size:25px}.wb-etf-category{padding:14px 0 0}.wb-etf-category h4{padding:0 14px;font-size:20px}.wb-etf-row{padding:16px 14px}.wb-etf-title .wb-name{font-size:27px}.wb-etf-score b{font-size:25px}.wb-etf-metrics{grid-template-columns:1fr 1fr}.wb-etf-metric:last-child:nth-child(odd){grid-column:1/-1}.wb-etf-metric b{font-size:17px}.wb-etf-comment{font-size:16px}.wb-result-more summary{padding:16px;font-size:16px}}\n.wb-turning-confirmed{border-left:4px solid #405d77}.wb-turning-observing{border-left:4px solid #b7791f;background:#fffdf7}.wb-turning-invalid{border-left:4px solid #7d8792;background:#f5f6f7}.wb-turning-flow.buy_to_sell,.wb-turning-flow.selling_strength{background:#e9f6ef;color:#0B8F55}.wb-turning-flow.sell_to_buy,.wb-turning-flow.buying_strength{background:#fceceb;color:#D93025}.wb-turning-flow.invalid{background:#eceff2;color:#525f6b}.wb-turning-failure-reason{border-left-color:#687482;background:#f0f2f4}.wb-row-wrap{border-bottom:1px solid #edf1f5}.wb-row-wrap .wb-row{border-bottom:0}.wb-chip-inline{padding:0 14px 9px;background:#fff}.wb-chip-inline>summary{cursor:pointer;color:#345673;font-size:11.5px;font-weight:800;padding:4px 0;list-style:none}.wb-chip-inline>summary::-webkit-details-marker{display:none}.wb-chip-inline>summary::before{content:\'▸ \';color:#7b8795}.wb-chip-inline[open]>summary::before{content:\'▾ \'}.wb-chip-inline>summary small{color:#7b8795;font-weight:400}.wb-chip-inline-body{margin-top:8px;font-size:12px;color:#344054}.wb-chip-dist{margin:16px 0 4px;border-top:1px solid #e4ebf1;padding-top:12px}.wb-chip-dist>summary{cursor:pointer;font-size:13px;font-weight:800;color:#274c77}.wb-chip-dist>summary small{color:#7b8795;font-weight:400}.wb-chip-dist-body{margin-top:10px;font-size:12px;color:#344054}.wb-chip-dist-hint{color:#7b8795;font-size:11px}.chip-head b{font-size:17px}.chip-head .sub{display:block;color:#7b8795;font-size:11px;margin-top:2px}.chip-summary{margin:9px 0 11px;padding:8px 10px;background:#f4f8fc;border-radius:6px;color:#41617e;font-size:11.5px;line-height:1.6}.chip-row{display:grid;grid-template-columns:96px 1fr 46px 40px;gap:7px;align-items:center;padding:3px 0;font-size:11px}.chip-price{color:#667085;font-family:ui-monospace,monospace}.chip-bar{background:#eef2f6;height:13px;border-radius:3px;overflow:hidden}.chip-bar i{display:block;height:100%}.chip-pct{text-align:right;font-family:ui-monospace,monospace;color:#344054}.chip-tag{color:#9a5b17;font-weight:800;font-size:10px}.chip-note{margin-top:11px;color:#7b8795;font-size:10.5px;line-height:1.6}.wb-chip-direction{display:inline-flex;align-items:center;margin-top:7px;padding:4px 8px;border-radius:5px;font-size:13px;font-weight:900;line-height:1.25}.wb-chip-direction.chip-buy-to-sell{background:#e9f6ef;color:#0B8F55}.wb-chip-direction.chip-sell-to-buy{background:#fceceb;color:#D93025}.wb-chip-direction.chip-neutral{background:#eef2f6;color:#526b84}.wb-review-loading{display:flex;flex-direction:column;gap:5px;margin:14px;padding:16px;border-left:4px solid #52718d;background:#f4f9fd;color:#344054}.wb-review-loading b{font-size:16px}.wb-review-loading span{font-size:13px;line-height:1.5;color:#526b84}.wb-drawer{top:calc(68px + env(safe-area-inset-top,0px));padding:16px 22px 22px;padding-bottom:calc(22px + env(safe-area-inset-bottom,0px));overscroll-behavior:contain}.wb-drawer-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;z-index:3;margin:0 -22px 14px;padding:12px 22px;min-height:50px;background:#fff;border-bottom:1px solid #d7e0ea;box-shadow:0 2px 8px rgba(23,42,58,.06);touch-action:manipulation}.wb-drawer-actions #wb-back{border:0;background:transparent;color:#274c77;font:inherit;font-size:15px;font-weight:900;padding:8px 0;min-height:40px}.wb-drawer-actions #wb-close{float:none;border:0;background:transparent;font-size:28px;line-height:1;color:#526b84;padding:6px;min-width:40px;min-height:40px;touch-action:manipulation}@media(max-width:620px){.wb-drawer{top:calc(64px + env(safe-area-inset-top,0px));width:100%;padding:14px 16px 24px;padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}.wb-drawer-actions{top:0;margin:0 -16px 14px;padding:12px 16px;min-height:52px}.wb-drawer h3{font-size:24px;line-height:1.3}.wb-turning-group h3{font-size:22px;font-weight:900}.wb-turning-group h3 small{font-size:14px}.wb-chip-direction{font-size:15px}}\n\n.wb-turning-row{display:grid;grid-template-columns:minmax(0,1fr) 22px;gap:10px;align-items:start;min-height:0}.wb-turning-card{display:block;min-width:0}.wb-turning-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.wb-turning-title{display:block;min-width:0}.wb-turning-title .wb-name{margin-top:2px}.wb-turning-price{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:3px}.wb-turning-price b{font-family:ui-monospace,monospace;font-size:22px;color:#1d2939}.wb-row-chevron{align-self:center;color:#667085;font-size:22px}.wb-turning-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:11px}.wb-turning-facts>span{min-width:0;padding:8px 10px;border-left:3px solid #b7c8d8;background:#f7fafc}.wb-turning-facts small{display:block;color:#667085;font-size:11px;font-weight:800}.wb-turning-facts b{display:block;margin-top:3px;color:#344054;font-size:14px;line-height:1.45;overflow-wrap:anywhere}.wb-turning-reason{margin:11px 0 0;padding:10px 12px;border-left:3px solid #7b619b;background:#faf8fd;color:#344054;font-size:15px;line-height:1.65}.wb-turning-reason b,.wb-turning-reason span{display:block}.wb-turning-reason b{margin-bottom:4px;color:#674d8c;font-size:12px}.wb-turning-reasons{display:block;margin:9px 0 0;padding:0;list-style:none;color:#526b84;font-size:14px;line-height:1.6}.wb-turning-reasons li{display:block;padding:6px 10px;border-top:1px solid #edf1f5;overflow-wrap:anywhere}.wb-turning-reasons-title{font-weight:900;color:#344054;background:#f8fafc}.wb-turning-judgement{background:#faf8fd}.wb-turning-inst-lines{margin-top:10px}.wb-turning-inst-line{padding:10px 0;border-top:1px solid #e6e3ec}.wb-turning-inst-line:first-child{border-top:0;padding-top:0}.wb-turning-inst-line strong,.wb-turning-inst-total strong{display:block;color:#1d2939;font-size:18px;font-weight:900;line-height:1.25}.wb-turning-inst-line span,.wb-turning-inst-total span{display:block;margin-top:4px;color:#344054;font-size:15px;font-weight:700;line-height:1.65}.wb-turning-inst-total{margin-top:10px;padding:10px 11px;border-left:4px solid #52718d;background:#f4f8fc}.wb-turning-inst-total i{font-style:normal;color:#7b8795}.wb-inst-buy{color:#D93025;font-style:normal;font-weight:900}.wb-inst-sell{color:#0B8F55;font-style:normal;font-weight:900}.wb-etf-row{min-width:0;max-width:100%;overflow:hidden}.wb-etf-period-title{display:block;margin-bottom:10px;color:#526b84;font-size:13px;font-weight:900;line-height:1.45;overflow-wrap:anywhere}.wb-etf-top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start}.wb-etf-title{min-width:0}.wb-etf-title .wb-name{display:block;margin-top:6px;overflow-wrap:anywhere;word-break:normal}.wb-etf-score{min-width:78px}.wb-etf-score small{white-space:nowrap}.wb-etf-score b{white-space:nowrap}.wb-review-horizon{margin-top:11px;padding-top:11px;border-top:1px solid #edf1f5}.wb-review-horizon header{display:flex;justify-content:space-between;gap:8px;align-items:baseline}.wb-review-horizon header>b{font-size:14px}.wb-review-horizon header small{color:#667085;font-size:11px;font-weight:700}.wb-review-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:8px}.wb-review-metric{min-width:0;padding:8px;border-left:3px solid #b7c8d8;background:#f7fafc}.wb-review-metric small,.wb-review-metric em{display:block;color:#667085;font-size:10px;font-style:normal;line-height:1.4}.wb-review-metric b{display:block;margin:3px 0 2px;font-family:ui-monospace,monospace;font-size:15px;overflow-wrap:anywhere}.wb-review-samples{margin-top:12px;border-top:1px solid #edf1f5;padding-top:10px}.wb-review-samples>b{display:block;color:#344054;font-size:12px;margin-bottom:4px}.wb-review-sample{display:grid;grid-template-columns:minmax(110px,1.4fr) repeat(3,minmax(65px,1fr));gap:7px;align-items:center;border-top:1px solid #edf1f5;padding:8px 0;font-size:11px}.wb-review-sample>div{min-width:0}.wb-review-sample b{display:block;font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:anywhere}.wb-review-sample small{display:block;color:#667085;font-size:10px;line-height:1.35}.wb-review-sample span{text-align:right;min-width:0}@media(max-width:620px){.wb-turning-row{display:grid;grid-template-columns:minmax(0,1fr) 18px;gap:7px;padding:14px 12px}.wb-turning-title .wb-name{font-size:22px}.wb-turning-facts{grid-template-columns:1fr;gap:6px}.wb-turning-facts>span{padding:8px 9px}.wb-turning-facts b{font-size:15px}.wb-turning-reason{font-size:16px;line-height:1.6}.wb-turning-reasons{font-size:15px}.wb-turning-inst-line strong,.wb-turning-inst-total strong{font-size:21px}.wb-turning-inst-line span,.wb-turning-inst-total span{font-size:16px;line-height:1.7}.wb-etf-period-title{font-size:14px;margin-bottom:9px}.wb-etf-top{gap:9px}.wb-etf-title .wb-name{font-size:22px;line-height:1.35}.wb-etf-score{min-width:72px}.wb-etf-score b{font-size:27px}.wb-etf-metrics{grid-template-columns:1fr;gap:6px}.wb-etf-metric{min-width:0}.wb-etf-metric:last-child:nth-child(odd){grid-column:auto}.wb-review-horizon header{display:block}.wb-review-horizon header small{display:block;margin-top:2px}.wb-review-metrics{grid-template-columns:1fr;gap:6px}.wb-review-metric{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:4px 8px;padding:9px}.wb-review-metric small{grid-column:1}.wb-review-metric b{grid-column:2;grid-row:1 / span 2;text-align:right;font-size:16px}.wb-review-metric em{grid-column:1}.wb-review-sample{grid-template-columns:1fr 1fr;gap:5px 8px;padding:10px 0}.wb-review-sample>div{grid-column:1/-1}.wb-review-sample span{display:grid;grid-template-columns:1fr auto;gap:4px;text-align:left}.wb-review-sample span small{align-self:center}.wb-review-sample span b{text-align:right;font-size:13px}}\n\n\n.wb-review-extremes{margin:12px 0;padding:11px;border:1px solid #d7e0ea;border-radius:8px;background:#fbfdff}.wb-review-extremes>b{display:block;margin-bottom:8px;color:#344054;font-size:13px;font-weight:900}.wb-review-extremes>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wb-review-extreme{min-width:0;padding:9px 10px;border-left:4px solid #b7c8d8;background:#f7fafc}.wb-review-extreme.best{border-left-color:#D93025;background:#fff7f6}.wb-review-extreme.worst{border-left-color:#0B8F55;background:#f4fbf7}.wb-review-extreme small,.wb-review-extreme b{display:block}.wb-review-extreme small{color:#667085;font-size:11px;font-weight:800}.wb-review-extreme b{margin-top:3px;color:#344054;font-size:14px;overflow-wrap:anywhere}.wb-review-extreme strong{display:block;margin-top:4px;font-family:ui-monospace,monospace;font-size:18px}.wb-review-samples>b small{margin-left:5px;color:#667085;font-size:10px;font-weight:700}.wb-review-more{display:block;margin-top:2px;border-top:1px solid #edf1f5}.wb-review-more summary{cursor:pointer;padding:10px 0;color:#274c77;font-size:12px;font-weight:900}.wb-review-more[open] summary{border-bottom:1px solid #edf1f5}\n@media(max-width:620px){.wb-review-extremes{padding:10px}.wb-review-extremes>div{grid-template-columns:1fr;gap:6px}.wb-review-extreme{display:grid;grid-template-columns:1fr auto;gap:3px 8px;align-items:center}.wb-review-extreme small{grid-column:1}.wb-review-extreme b{grid-column:1;margin-top:0;font-size:15px}.wb-review-extreme strong{grid-column:2;grid-row:1 / span 2;margin:0;font-size:18px;text-align:right}.wb-review-more summary{padding:12px 0;font-size:14px}}\n\n/* V15：選股工作台視覺升級——保留原本結構，只提高金融資訊層級與可讀性 */\n.wb-shell{--wb-navy:#183b5c;--wb-blue:#3e78a6;--wb-line:#d9e4ee;--wb-bg:#f3f7fb;}\n.wb-intro{padding:8px 0 18px;border-bottom:0;position:relative}.wb-intro:after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:linear-gradient(90deg,#294f70,#78a9cb,transparent);border-radius:3px}\n.wb-intro h2{color:var(--wb-navy);font-size:30px;letter-spacing:-.02em}.wb-sub{line-height:1.6}.wb-status{border-radius:10px;box-shadow:0 4px 12px rgba(34,69,98,.06)}\n.wb-pulse{border-radius:13px;background:linear-gradient(135deg,#f8fbfe,#eef5fa);box-shadow:0 5px 16px rgba(34,69,98,.05);border-color:#d6e2ec}\n.wb-tabs{gap:8px;padding:13px 4px 0;border-bottom:1px solid #d5e0ea}.wb-tabs button{padding:9px 13px 11px;border-radius:8px 8px 0 0}.wb-tabs button.on{background:#edf5fb;color:#183f61;border-bottom-color:#3e78a6}\n.wb-tools{padding:14px 0}.wb-tools label{border-radius:11px;box-shadow:0 3px 10px rgba(35,69,96,.04)}.wb-tools button,.wb-filter-panel button{border-radius:9px}\n.wb-table{border-radius:15px;box-shadow:0 8px 24px rgba(34,69,98,.06);border-color:#d6e2ec}.wb-head{background:linear-gradient(180deg,#f6f9fc,#eef4f8);padding-top:13px;padding-bottom:13px}.wb-row{min-height:118px;transition:transform .12s ease,box-shadow .12s ease,background .12s ease}.wb-row:hover{background:#f8fbfe;box-shadow:inset 4px 0 #4d80a7,0 2px 8px rgba(45,79,106,.05)}.wb-row:active{transform:scale(.995);background:#edf5fb}\n.wb-rich-row{min-height:165px}.wb-name{font-size:20px;color:#173c5d}.wb-score{font-size:25px;color:#173c5d}.wb-score-block,.wb-price-block{padding:3px 0}.wb-up{color:#c93636!important}.wb-down{color:#168153!important}.wb-flat{color:#738195!important}\n.wb-score-change-panel{box-shadow:0 7px 22px rgba(35,73,103,.08)!important}.wb-score-change-head{background:linear-gradient(135deg,#edf5fb,#f8fbfe)!important}\n.wb-drawer{padding:20px 20px 30px}.wb-drawer.open{box-shadow:-18px 0 40px rgba(22,52,77,.18)}\n@media(max-width:620px){.wb-shell{margin-top:10px}.wb-intro h2{font-size:26px}.wb-tabs{gap:5px}.wb-tabs button{padding:8px 10px 10px;font-size:12px}.wb-row{border-radius:0}.wb-table{border-radius:13px}.wb-rich-row{min-height:150px}}\n\n.wb-etf-category-tabs{display:flex;gap:8px;padding:12px 14px;overflow-x:auto;overscroll-behavior-x:contain;border-bottom:1px solid #dfe8ef;background:#fff;scrollbar-width:none}.wb-etf-category-tabs::-webkit-scrollbar{display:none}.wb-etf-category-tab{flex:0 0 auto;border:1px solid #b9cad8;border-radius:9px;background:#fff;color:#526b84;padding:9px 12px;font-size:14px;font-weight:900;white-space:nowrap}.wb-etf-category-tab.active{border-color:#405d77;background:#edf5fb;color:#1d496c;box-shadow:inset 0 -2px #405d77}.wb-etf-category[hidden]{display:none}@media(max-width:640px){.wb-etf-category-tabs{padding:11px 12px}.wb-etf-category-tab{padding:9px 11px;font-size:15px}}\n.wb-score-change-empty{padding:18px 14px 19px;background:#fff;text-align:center}.wb-score-change-empty b{display:block;color:#344054;font-size:12px}.wb-score-change-empty small{display:block;margin-top:6px;color:#7b8795;font-size:12px;line-height:1.55}\n/* V9：面板在 JS 初始化前也必須可見 */\n.wb-score-change-panel{display:block!important;visibility:visible!important;opacity:1!important}\n.wb-score-change-panel[hidden]{display:block!important}\n.wb-score-change-panel{margin:10px 0 14px;border:1px solid #d7e2ec;border-radius:13px;background:#fff;overflow:hidden;box-shadow:0 4px 14px rgba(39,76,119,.06)}.wb-score-change-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;background:linear-gradient(135deg,#f5f9fd,#edf5fb);border-bottom:1px solid #dfe8ef}.wb-score-change-head>div{display:flex;align-items:center;gap:8px}.wb-score-change-head span{font-size:14px;font-weight:900;color:#244a6c}.wb-score-change-head b{font-size:10px;padding:3px 7px;border-radius:999px;background:#e2edf6;color:#45647e}.wb-score-change-head small{font-size:9.5px;color:#7a8a99}.wb-score-change-list{display:flex;flex-direction:column}.wb-score-change-row{display:grid;grid-template-columns:minmax(0,1fr) auto 20px;align-items:center;gap:10px;width:100%;border:0;border-bottom:1px solid #edf1f5;background:#fff;text-align:left;padding:11px 13px;cursor:pointer}.wb-score-change-row:last-child{border-bottom:0}.wb-score-change-row:hover{background:#f7fbff}.wb-score-change-name{min-width:0}.wb-score-change-name b{display:block;color:#203b53;font-size:12px;line-height:1.35}.wb-score-change-name small{display:block;margin-top:3px;color:#7a8b9a;font-size:9.5px;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wb-score-change-score{display:flex;align-items:center;gap:8px;white-space:nowrap}.wb-score-change-score b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#34536d;font-size:11px}.wb-score-change-score em{font-style:normal;font-family:ui-monospace,monospace;font-weight:900;font-size:10px}.wb-score-change-score em.up{color:#D93025}.wb-score-change-score em.down{color:#0B8F55}.wb-score-change-score em.flat{color:#7b8795}.wb-score-change-arrow{font-size:20px;color:#8a9aaa;text-align:right}@media(max-width:640px){.wb-score-change-head{align-items:flex-start;flex-direction:column;gap:4px}.wb-score-change-row{grid-template-columns:minmax(0,1fr) auto 15px;padding:11px 10px}.wb-score-change-name b{font-size:13px}.wb-score-change-name small{font-size:9px}.wb-score-change-score{display:flex;flex-direction:column;align-items:flex-end;gap:2px}}.wb-score-change-head-right{display:flex;align-items:center;gap:8px}.wb-score-change-head-right label{display:flex;align-items:center;gap:5px;color:#526b84;font-size:10px;font-weight:800}.wb-score-change-head-right select{border:1px solid #cfd9e5;border-radius:7px;background:#fff;color:#344054;padding:5px 7px;font:inherit;font-size:10px;outline:0}.wb-score-change-more{border-top:1px solid #dfe7ee;background:#fbfdff}.wb-score-change-more>summary{list-style:none;cursor:pointer;padding:11px 14px;color:#526b84;font-size:11px;font-weight:800}.wb-score-change-more>summary::-webkit-details-marker{display:none}.wb-score-change-more>summary:before{content:\'＋\';display:inline-block;margin-right:6px;color:#52718d}.wb-score-change-more[open]>summary:before{content:\'－\'}.wb-score-change-more>summary span{font-weight:600;color:#8491a0}.wb-score-change-more .wb-score-change-list{border-top:1px solid #edf1f5}.wb-score-change-more .wb-score-change-row:last-child{border-bottom:0}@media(max-width:640px){.wb-score-change-head-right{width:100%;justify-content:space-between}.wb-score-change-head-right select{max-width:145px}.wb-score-change-head-right small{font-size:9px}}.wb-d-loading{min-height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:9px;color:#344054}.wb-d-loading b{font-size:17px}.wb-d-loading small{color:#7b8795;font-size:11px}.wb-d-loading-dot{width:28px;height:28px;border:3px solid #dbe7f1;border-top-color:#52718d;border-radius:50%;animation:wbdspin .75s linear infinite}@keyframes wbdspin{to{transform:rotate(360deg)}}\n/* 選股卡片內部詳情：外部工作台不改，只升級抽屜內容 */\n.wb-d-container{padding:4px 2px 30px}\n.wb-d-hero{margin:0 -4px 18px;padding:18px;border:1px solid #dbe4ec;border-radius:14px;background:linear-gradient(145deg,#f7fbff,#eef5fb);box-shadow:0 6px 18px rgba(39,76,119,.08)}\n.wb-d-hero-top{display:flex;justify-content:space-between;gap:14px;align-items:flex-start}\n.wb-d-label{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.08em;color:#52708c;margin-bottom:5px}\n.wb-d-hero h3{margin:0!important;font-size:25px!important;line-height:1.2;color:#172b3f}\n.wb-d-hero h3 small{font-size:13px;color:#718096;font-weight:700}\n.wb-d-hero p{margin:6px 0 0!important;color:#66788a!important;font-size:12px!important}\n.wb-d-price{display:flex;align-items:baseline;gap:10px;margin-top:17px}\n.wb-d-price b{font-size:28px;font-family:ui-monospace,SFMono-Regular,monospace;color:#162c42}\n.wb-d-price span{font-size:14px;font-weight:800;color:#4b6b88}\n.wb-d-score{min-width:74px;text-align:center;border:1px solid #cad9e7;border-radius:12px;background:#fff;padding:8px 7px}\n.wb-d-score b{display:block;font-size:24px;line-height:1;font-family:ui-monospace,monospace;color:#234d74}\n.wb-d-score small{display:block;margin-top:5px;color:#718096;font-size:10px}\n.wb-d-rank{text-align:right}.wb-d-rank small{display:block;color:#718096;font-size:10px}.wb-d-rank b{font-size:28px;color:#234d74;font-family:ui-monospace,monospace}\n.wb-d-chip-signal{padding:7px 10px;border-radius:8px;font-size:12px;font-weight:800;background:#fff;border:1px solid #d5e0e9}\n.wb-d-chip-signal.chip-sell-to-buy{color:#19734a}.wb-d-chip-signal.chip-buy-to-sell{color:#a64a43}.wb-d-chip-signal.chip-neutral{color:#52677a}\n.wb-d-state{padding:7px 10px;border-radius:8px;font-size:12px;font-weight:800;background:#fff;border:1px solid #d5e0e9}\n.wb-d-state.good{color:#18794e}.wb-d-state.bad{color:#a84646}.wb-d-state.wait{color:#806b2e}\n.wb-d-section{margin:0 0 17px;padding:15px;border:1px solid #e0e7ee;border-radius:12px;background:#fff}\n.wb-d-section-head{margin-bottom:12px}.wb-d-section-head h4{margin:0;color:#213b54;font-size:15px}.wb-d-section-head small{display:block;margin-top:3px;color:#8491a0;font-size:10.5px}\n.wb-d-facts{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#e1e8ee;border:1px solid #e1e8ee;border-radius:8px;overflow:hidden}\n.wb-d-fact{min-width:0;background:#f9fbfd;padding:10px 11px}.wb-d-fact small{display:block;color:#7a8998;font-size:10px}.wb-d-fact b{display:block;margin-top:4px;color:#263f55;font-size:12px;line-height:1.4;word-break:break-word}\n.wb-d-score-list{display:flex;flex-direction:column;gap:10px}.wb-d-score-row>div:first-child{display:flex;justify-content:space-between;font-size:11px;color:#536779}.wb-d-score-row b{font-family:ui-monospace,monospace;color:#244a6c}.wb-d-bar{height:7px;margin-top:5px;border-radius:99px;background:#e8eef3;overflow:hidden}.wb-d-bar i{display:block;height:100%;border-radius:99px;background:#4d789f}\n.wb-d-insight-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0 17px}.wb-d-insight-grid>div{padding:11px;border:1px solid #e0e7ee;border-radius:10px;background:#fbfcfd}.wb-d-insight-grid small{display:block;color:#8491a0;font-size:10px}.wb-d-insight-grid b{display:block;margin-top:4px;color:#244a6c;font-size:13px}.wb-d-insight-grid span{display:block;margin-top:3px;color:#697b8c;font-size:11px}\n.wb-d-inst-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.wb-d-inst-grid .wb-d-fact{border:1px solid #e0e7ee;border-radius:9px;background:#f9fbfd}\n.wb-d-list{list-style:none;padding:0;margin:0}.wb-d-list li{position:relative;padding:9px 0 9px 16px;border-top:1px solid #edf1f4;color:#405467;font-size:12px;line-height:1.55}.wb-d-list li:first-child{border-top:0}.wb-d-list li:before{content:"";position:absolute;left:2px;top:16px;width:5px;height:5px;border-radius:50%;background:#6c8ba5}\n.wb-d-note{padding:11px 12px;border-radius:9px;background:#f5f8fb;color:#526779;font-size:12px;line-height:1.65}\n.wb-d-empty{padding:14px;border-radius:9px;background:#f7f9fb;color:#8a96a3;font-size:11px;text-align:center}\n@media(max-width:620px){.wb-d-hero{padding:15px;border-radius:12px}.wb-d-hero h3{font-size:22px!important}.wb-d-price b{font-size:25px}.wb-d-facts{grid-template-columns:1fr 1fr}.wb-d-inst-grid{grid-template-columns:1fr}.wb-d-section{padding:13px}.wb-d-insight-grid{gap:7px}}\n\n\n\n/* V10: 個股詳細頁 1~8 區塊，只升級抽屜內部，不改外部選股台 */\n.wb-d-hero-premium{background:linear-gradient(135deg,#163b5c,#285c82 58%,#3b7597);color:#fff;border:0;box-shadow:0 12px 28px rgba(24,61,91,.18)}\n.wb-d-hero-premium .wb-d-label{color:#d8edf9}.wb-d-hero-premium h3{color:#fff}.wb-d-hero-premium h3 small,.wb-d-hero-premium p,.wb-d-hero-meta{color:#d4e6f0}.wb-d-hero-premium .wb-d-score{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.22);backdrop-filter:blur(8px)}\n.wb-d-hero-premium .wb-d-score span,.wb-d-hero-premium .wb-d-score b{color:#fff}.wb-d-hero-premium .wb-d-price b{color:#fff}.wb-d-hero-premium .wb-d-price span{font-weight:900}.wb-d-hero-delta{display:block;margin-top:4px;font-size:11px;font-weight:900}.wb-d-hero-delta.up{color:#9af0c2}.wb-d-hero-delta.down{color:#ffb0b0}.wb-d-hero-delta.flat{color:#dbe8ef}\n.wb-d-factor-section{background:linear-gradient(180deg,#fff,#f8fbfd)}.wb-d-factor{margin:11px 0}.wb-d-factor>div:first-child{display:flex;justify-content:space-between;align-items:center;font-size:11px}.wb-d-factor>div:first-child span{font-weight:800;color:#405b70}.wb-d-factor>div:first-child b{font-family:ui-monospace,monospace;color:#274d69}.wb-d-factor-track{height:9px;background:#e9f0f4;border-radius:99px;overflow:hidden;margin-top:5px}.wb-d-factor-track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#397aa0,#1f5477)}\n.wb-d-facts-compact{grid-template-columns:repeat(2,minmax(0,1fr))}.wb-d-empty-mini{padding:12px;border:1px dashed #d8e3ea;border-radius:10px;background:#f8fafb;color:#778895;font-size:11px;line-height:1.6}.wb-d-explain{display:grid;gap:8px}.wb-d-explain-item{padding:9px 10px;border:1px solid #e6edf2;border-radius:9px;background:#fbfcfd}.wb-d-explain-item b{display:block;font-size:10px;color:#4a6578}.wb-d-explain-item p{margin:3px 0 0;font-size:10.5px;line-height:1.55;color:#687a87;word-break:break-word}.wb-d-section{box-shadow:0 2px 9px rgba(30,61,82,.035)}.wb-d-metric-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0}.wb-d-metric{padding:9px 10px;border:1px solid #e3eaf0;border-radius:9px;background:#f8fafc}.wb-d-metric small{display:block;color:#7b8795;font-size:10px}.wb-d-metric b{display:block;margin-top:3px;color:#294a63;font-size:13px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.wb-d-metric-grid+.wb-d-why-highlight{margin-top:8px}@media(max-width:620px){.wb-d-metric-grid{grid-template-columns:1fr 1fr}}\n@media(max-width:620px){.wb-d-facts-compact{grid-template-columns:1fr 1fr}.wb-d-hero-premium h3{font-size:21px}.wb-d-hero-meta{font-size:9px}}\n.wb-score-validation{margin:0 0 17px;border:1px solid #d7e1ea;border-radius:12px;background:#fff;overflow:hidden}.wb-score-validation>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 15px;background:linear-gradient(135deg,#f7fbff,#eef5fb)}.wb-score-validation>summary::-webkit-details-marker{display:none}.wb-score-validation>summary span{display:flex;flex-direction:column;gap:3px}.wb-score-validation>summary b{font-size:15px;color:#213b54}.wb-score-validation>summary small{font-size:10.5px;color:#8491a0}.wb-score-validation>summary em{font-style:normal;font-size:10px;font-weight:800;color:#52708c}.wb-score-validation-body{padding:13px}.wb-sv-loading,.wb-sv-note,.wb-sv-foot{padding:10px 11px;border-radius:9px;background:#f6f9fb;color:#667788;font-size:11px;line-height:1.65}.wb-sv-cards{display:grid;gap:9px;margin-top:10px}.wb-sv-card{padding:11px;border:1px solid #e0e7ee;border-radius:10px;background:#fbfcfd}.wb-sv-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.wb-sv-card-head>b{font-size:13px;color:#244a6c}.wb-sv-good,.wb-sv-bad,.wb-sv-neutral{font-size:10px;font-weight:800}.wb-sv-good{color:#18794e}.wb-sv-bad{color:#a84646}.wb-sv-neutral{color:#7a8794}.wb-sv-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.wb-sv-grid>div{padding:7px 8px;background:#f5f8fa;border-radius:7px}.wb-sv-grid small{display:block;color:#8793a0;font-size:9px}.wb-sv-grid b{display:block;margin-top:2px;color:#334e64;font-size:11px;font-family:ui-monospace,monospace}.wb-sv-gap{margin-top:8px;padding-top:8px;border-top:1px solid #e9eef2;color:#526879;font-size:10.5px;font-weight:700}.wb-sv-history{margin-top:11px;border-top:1px solid #e6ebef}.wb-sv-history-title{padding:10px 0 7px;font-size:11px;font-weight:800;color:#405a70}.wb-sv-history-row{display:grid;grid-template-columns:1.1fr .8fr .65fr 1fr 1fr 1fr;gap:5px;padding:7px 0;border-top:1px solid #eef1f4;font-size:9.5px;color:#66798a;align-items:center}.wb-sv-history-row b{color:#34536d}.wb-sv-history-row em{font-style:normal;font-family:ui-monospace,monospace}.wb-sv-foot{margin-top:10px;font-size:10px}.wb-sv-tabs{display:flex;gap:6px;margin:10px 0}.wb-sv-tab{border:1px solid #d7e1ea;background:#f7fafc;color:#64788a;border-radius:8px;padding:6px 12px;font-size:10px;font-weight:800;cursor:pointer}.wb-sv-tab.active{background:#244f70;color:#fff;border-color:#244f70}.wb-sv-chart-title{margin:13px 0 7px;font-size:12px;font-weight:900;color:#304e65}.wb-sv-chart-wrap{border:1px solid #dfe7ed;border-radius:12px;background:linear-gradient(180deg,#fbfdff,#f7fafc);padding:10px 10px 8px;overflow:hidden}.wb-sv-chart-wrap svg{display:block;width:100%;height:285px}.wb-sv-chart-legend{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px 13px;margin-top:5px;color:#7c8c99;font-size:9.5px;line-height:1.5}.wb-sv-chart-legend span{display:inline-flex;align-items:center;gap:4px}.wb-sv-chart-legend i{width:7px;height:7px;border-radius:50%;display:inline-block}.wb-sv-chart-legend i.pos{background:#D93025}.wb-sv-chart-legend i.neg{background:#0B8F55}.wb-sv-chart-legend b{color:#536b7e}.wb-sv-chart-empty{padding:30px 12px;text-align:center;border:1px dashed #dce5eb;border-radius:10px;background:#fafcfd;color:#8997a4;font-size:11px;line-height:1.7}@media(max-width:620px){.wb-sv-grid{grid-template-columns:repeat(2,1fr)}.wb-sv-history-row{grid-template-columns:1fr 1fr 1fr;row-gap:5px}.wb-sv-history-row em{font-size:9px}}\n/* V49: 國際盤勢首頁加入台指期夜盤＋三大美股指數。 */\n.home-us-list{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px!important}\n.home-us-list>span{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:10px 11px;border:1px solid #dfe6ed;border-radius:10px;background:#fbfcfe;min-width:0}\n.home-us-list>span b{font-size:11px;color:#536779;white-space:nowrap}\n.home-us-list>span strong{font-size:18px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.home-us-list>span strong.up{color:#D93025}.home-us-list>span strong.down{color:#0B8F55}.home-us-list>span strong.flat{color:#7b8795}\n@media(max-width:760px){.home-us-list{grid-template-columns:repeat(2,minmax(0,1fr))!important}.home-us-list>span strong{font-size:16px}}\n@media(min-width:761px) and (max-width:980px){.home-us-list{grid-template-columns:repeat(3,minmax(0,1fr))!important}}\n/* V48: 持股權重第一層＋變化箭頭；乖離風險只提示、不扣分。 */\n.wb-holding-row{grid-template-columns:minmax(260px,2fr) minmax(125px,.9fr) minmax(120px,.9fr) 22px!important}\n.wb-holding-weight,.wb-holding-price{display:flex;flex-direction:column;align-items:flex-end;min-width:0}\n.wb-holding-weight b{font-size:18px;color:#1d3349;font-family:ui-monospace,monospace}\n.wb-holding-weight small,.wb-holding-price small{margin-top:2px;color:#7a8794;font-size:10px}\n.wb-holding-weight em{font-style:normal;margin-top:3px;font-size:11px;font-weight:900}\n.wb-holding-price b{font-size:15px;color:#29445c;font-family:ui-monospace,monospace}\n.wb-chase-warning{display:inline-flex;align-items:center;gap:4px;margin:7px 6px 0 0;padding:6px 10px;border-radius:7px;background:#fff0f0;border:2px solid #D93025;color:#D93025;font-size:15px;font-weight:1000;line-height:1.2;letter-spacing:.02em;box-shadow:0 2px 8px rgba(217,48,37,.10)}\n@media(max-width:760px){.wb-holding-row{grid-template-columns:minmax(0,1.55fr) 74px 78px 18px!important;gap:6px!important;padding:11px 9px!important}.wb-holding-weight b{font-size:15px}.wb-holding-weight small,.wb-holding-price small{font-size:9px}.wb-holding-price b{font-size:13px}.wb-holding-row .wb-name{font-size:16px}.wb-holding-row .wb-fact-line{font-size:9.5px;line-height:1.45}.wb-chase-warning{font-size:13px;padding:5px 8px;margin-top:6px}}\n\n.wb-d-composite-summary{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid #d9e5ef;border-radius:12px;background:linear-gradient(135deg,#f7fbff,#fff);margin-bottom:10px}.wb-d-composite-summary>div{display:grid;min-width:78px;text-align:center;padding-right:12px;border-right:1px solid #e5ebf1}.wb-d-composite-summary>div span{font-size:10px;color:#718096}.wb-d-composite-summary>div b{font-size:24px;color:#274c77;line-height:1.1}.wb-d-composite-summary>div small{font-size:9px;color:#8a98a6}.wb-d-composite-summary p{margin:0;font-size:11px;color:#657487;line-height:1.55}.wb-d-composite-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wb-d-composite-factor{padding:10px;border:1px solid #e1e8ef;border-radius:11px;background:#fff}.wb-d-composite-factor.pass{border-left:4px solid #3b8065;background:#f8fcfa}.wb-d-composite-factor.fail{border-left:4px solid #b56b68;background:#fffafa}.wb-d-composite-head{display:flex;justify-content:space-between;gap:8px;align-items:center}.wb-d-composite-head b{font-size:11px;color:#2d4558}.wb-d-composite-head strong{font-size:10px}.wb-d-composite-factor.pass .wb-d-composite-head strong{color:#267153}.wb-d-composite-factor.fail .wb-d-composite-head strong{color:#a34f4b}.wb-d-composite-evidence{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:7px}.wb-d-composite-evidence span{font-size:15px;font-weight:900;color:#274c77}.wb-d-composite-evidence small{font-size:9px;color:#8a98a6;text-align:right}.wb-d-composite-factor em{display:block;margin-top:5px;font-style:normal;font-size:9px;color:#80909e}.wb-d-why-card{padding:12px 13px;border:1px solid #dbe5ee;border-radius:12px;background:linear-gradient(135deg,#f8fbff,#fff)}.wb-d-why-card>span{display:block;font-size:10px;font-weight:800;color:#52718d;letter-spacing:.04em}.wb-d-why-card>b{display:block;margin-top:5px;font-size:13px;line-height:1.55;color:#263f54}.wb-d-why-card>small{display:block;margin-top:7px;color:#718096;font-size:12px;line-height:1.55}.wb-d-chart-legend i.neg{background:#a65a5a}.wb-d-chart-legend b{font-size:10px;color:#536b7e}@media(max-width:620px){.wb-d-composite-grid{grid-template-columns:1fr}.wb-d-composite-summary{align-items:flex-start}.wb-d-composite-summary>div{min-width:68px}}\n.wb-d-score-change{border:1px solid rgba(37,99,235,.18);background:linear-gradient(180deg,#f8fbff,#fff)}.wb-d-change-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:12px;background:#f4f7fb}.wb-d-change-summary b{font-size:18px}.wb-d-change-summary span{font-weight:800}.wb-d-change-list{display:grid;gap:8px;margin-top:10px}.wb-d-change-row{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:8px;padding:9px 10px;border-radius:10px;background:#fff;border:1px solid #e8edf4}.wb-d-change-row span{font-weight:700;color:#334155}.wb-d-change-row b{font-size:14px}.wb-d-change-row i{font-style:normal;color:#64748b}.wb-d-change-time{display:block;margin-top:9px;color:#94a3b8}.wb-d-score-change-none{border-color:#e5e7eb;background:#fff}.wb-d-explain{display:grid;gap:10px}.wb-d-explain-item{padding:10px 12px;border:1px solid #e5eaf0;border-radius:10px;background:#f8fafc}.wb-d-explain-item b{display:block;color:#274c77;font-size:12px;margin-bottom:4px}.wb-d-explain-item p{margin:0;color:#475467;font-size:12px;line-height:1.65;word-break:break-word}.wb-d-explain .wb-d-note{margin:0;color:#667085;font-size:12px;line-height:1.65}'
+WORKBENCH_CSS = '/* v13 選股工作台視覺層：不改資料架構，只提升層次、可讀性與手機觸控回饋。 */\n.wb-shell{position:relative;margin:20px 0 34px;padding:18px 18px 22px;border:1px solid #dbe5ef;border-radius:18px;background:linear-gradient(180deg,#f7fbff 0,#fff 190px);box-shadow:0 14px 38px rgba(39,76,119,.09);overflow:hidden}\n.wb-shell:before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:linear-gradient(90deg,#24486e,#6e99bd,#24486e)}\n.wb-intro{padding-top:5px}\n.wb-kicker{letter-spacing:.15em;color:#3f6689}\n.wb-intro h2{font-size:30px;letter-spacing:.01em}\n.wb-status{border-radius:10px;box-shadow:0 4px 14px rgba(39,76,119,.05)}\n.wb-pulse{border-radius:12px;background:linear-gradient(90deg,#f1f7fc,#fff);box-shadow:0 5px 16px rgba(39,76,119,.04)}\n.wb-asset-tabs{display:flex;gap:6px;width:max-content;margin:15px 0 4px;padding:5px;border:1px solid #d7e3ee;border-radius:12px;background:#edf4fa}\n.wb-asset-tabs button{border:0;border-radius:9px;padding:8px 16px;background:transparent;color:#5c7185;font-weight:800;transition:.16s}\n.wb-asset-tabs button.on{background:#fff;color:#24486e;box-shadow:0 3px 11px rgba(39,76,119,.11)}\n.wb-tabs{padding-left:4px;gap:24px}\n.wb-tools{padding:18px 0 12px}\n.wb-tools label,.wb-tools button{border-radius:10px;transition:.16s}\n.wb-tools label:focus-within{border-color:#52718d;box-shadow:0 0 0 3px rgba(82,113,141,.10)}\n.wb-tools button:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(39,76,119,.08)}\n.wb-table{border-radius:14px;box-shadow:0 8px 24px rgba(23,42,58,.06)}\n.wb-head{background:linear-gradient(180deg,#edf4fa,#f8fbfe)}\n.wb-row{min-height:82px;transition:background .14s,transform .12s,box-shadow .14s}\n.wb-row:hover{background:#f7fbff;box-shadow:inset 4px 0 #52718d,0 3px 12px rgba(39,76,119,.05);transform:translateX(1px)}\n.wb-row:active{background:#eef6fd;transform:scale(.998)}\n.wb-result-more{background:#fbfdff;border-top:1px solid #e6edf4}\n.wb-result-more summary{padding:13px 16px;color:#3f6689;font-weight:900}\n.wb-score-change-panel{border-radius:14px!important;box-shadow:0 6px 20px rgba(39,76,119,.06)!important;background:linear-gradient(135deg,#f4f8fc,#fff)!important}\n.wb-factor-experiment-status{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin:10px 0;padding:12px 14px;border:1px solid #d6e2ed;border-left:4px solid #52718d;border-radius:10px;background:#f6faff;color:#344054}\n.wb-factor-experiment-status b{font-size:13px;color:#24486e}\n.wb-factor-experiment-status span{font-size:12px;font-weight:800}\n.wb-factor-experiment-status small{width:100%;color:#667085;font-size:11px;line-height:1.5}\n.wb-disclaimer{padding:10px 4px 0}\n@media(max-width:620px){\n .wb-shell{margin:12px -2px 24px;padding:15px 12px 18px;border-radius:15px}\n .wb-intro h2{font-size:27px}\n .wb-pulse{grid-template-columns:1fr 1fr;gap:9px;padding:11px}\n .wb-asset-tabs{width:100%;display:grid;grid-template-columns:1fr 1fr}\n .wb-asset-tabs button{width:100%}\n .wb-factor-experiment-status{display:grid;gap:4px;padding:11px 12px}\n}\n\n.wb-shell{margin:16px 0 28px;color:#1d2939}.wb-intro{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;border-bottom:2px solid #27364a;padding:4px 0 16px}.wb-kicker{margin:0;color:#526b84;font-size:11px;font-weight:800;letter-spacing:.08em}.wb-intro h2{margin:5px 0 4px;font-size:28px;letter-spacing:.02em}.wb-sub{margin:0;color:#667085;font-size:13px}.wb-status{border:1px solid #d4dce6;background:#f8fbff;padding:9px 11px;color:#526b84;font-size:11px;white-space:nowrap}.wb-pulse{display:grid;grid-template-columns:130px 180px 1fr 1fr 180px;align-items:center;gap:14px;border:1px solid #d7e0ea;border-left:3px solid #52718d;padding:14px 10px;background:#f7fbff;font-size:12px}.wb-pulse span{font-weight:800}.wb-pulse b{font-family:monospace;font-size:12px}.wb-pulse i{height:3px;background:#c94d45}.wb-pulse i:nth-of-type(2){background:#23795a}.wb-pulse em{font-style:normal;color:#667085}.wb-tabs{display:flex;gap:20px;border-bottom:1px solid #d7e0ea;padding:15px 10px 0}.wb-tabs button{border:0;background:transparent;color:#667085;padding:0 0 12px;font-size:13px;font-weight:700;border-bottom:2px solid transparent}.wb-tabs button.on{color:#274c77;border-color:#52718d}.wb-tools{display:grid;grid-template-columns:1fr auto auto;gap:8px;padding:16px 0}.wb-tools label{display:flex;gap:8px;align-items:center;border:1px solid #cfd9e5;background:#fff;padding:0 11px}.wb-tools input{width:100%;border:0;outline:0;padding:11px 0;font:inherit}.wb-tools button,.wb-filter-panel button{border:1px solid #cfd9e5;background:#fff;padding:9px 12px;color:#344054;font:inherit;font-size:12px}.wb-tools button:hover,.wb-filter-panel button.on{border-color:#52718d;color:#274c77;background:#f1f7fc}.wb-filter-panel{display:flex;gap:24px;margin:-8px 0 12px;padding:12px;border:1px solid #d9e3ed;background:#f7faff;font-size:12px}.wb-filter-panel div{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.wb-filter-panel b{margin-right:5px;color:#526b84}.wb-filter-panel button{padding:5px 9px}.wb-meta{display:flex;justify-content:space-between;gap:12px;padding:7px 0 10px;color:#667085;font-size:11px}.wb-meta b{color:#1d2939}.wb-table{border:1px solid #d7e0ea;background:#fff;border-radius:12px;overflow:hidden}.wb-head,.wb-row{display:grid;grid-template-columns:minmax(190px,2fr) minmax(110px,1fr) minmax(110px,1fr) minmax(120px,1fr) minmax(145px,1.25fr) 22px;gap:10px;align-items:center;padding:12px 14px}.wb-head{background:#f3f7fb;border-bottom:1px solid #d7e0ea;color:#526b84;font-size:11px}.wb-head button{border:0;background:transparent;color:inherit;text-align:left;font:inherit;font-weight:800;padding:0}.wb-head button.on{color:#274c77}.wb-row{border-bottom:1px solid #edf1f5;text-align:left;cursor:pointer;background:#fff}.wb-row:hover{background:#f7fbff;box-shadow:inset 3px 0 #52718d}.wb-name{display:block;font-weight:800;font-size:19px;line-height:1.35;color:#182b3e}.wb-code,.wb-small{display:block;color:#66788a;font-size:13px;font-weight:700;line-height:1.35;margin-top:3px}.wb-industry{display:inline-flex;align-items:center;margin-top:6px;padding:3px 7px;border:1px solid #cad8e6;border-radius:999px;background:#f4f8fc;color:#41617e;font-size:11px;font-weight:800;line-height:1.25}.wb-mobile-sort{display:none;align-items:center;gap:6px;margin:-4px 0 12px;color:#526b84;font-size:12px;font-weight:800}.wb-mobile-sort button{border:1px solid #cfd9e5;background:#fff;border-radius:6px;padding:6px 10px;color:#526b84;font:inherit;font-size:11px}.wb-mobile-sort button.on{border-color:#52718d;background:#edf5fb;color:#274c77}.wb-turning-breakout{border-left:3px solid #9a5b17;background:#fffaf3}.wb-turning-note{margin:2px 0 8px;color:#667085;font-size:11px;line-height:1.5}.wb-turning-flow{display:inline-flex;margin-top:5px;padding:3px 6px;border-radius:5px;font-size:10px;font-weight:800;line-height:1.25}.wb-turning-flow.sell_to_buy,.wb-turning-flow.buying_strength{background:#fceceb;color:#D93025}.wb-turning-flow.buy_to_sell,.wb-turning-flow.selling_strength{background:#e9f6ef;color:#0B8F55}.wb-turning-flow.unknown{background:#eef2f6;color:#667085}.wb-num{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:800}.wb-up{color:#D93025}.wb-down{color:#0B8F55}.wb-flat{color:#7b8795}.wb-tag{display:inline-block;font-size:10px;padding:3px 5px;background:#edf3f8;color:#345673;margin-right:5px}.wb-tag.ETF{background:#e8f4ed;color:#227052}.wb-tag.雷達{background:#e8f5f5;color:#256d6c}.wb-tag.轉折{background:#f0ebf8;color:#674d8c}.wb-tag.籌碼{background:#fff0df;color:#9a5b17}.wb-skeleton{height:54px;margin:0 14px;border-bottom:1px solid #edf1f5;background:linear-gradient(90deg,#fff 20%,#f2f6fa 45%,#fff 70%);background-size:220% 100%;animation:wbscan 1.1s linear infinite}@keyframes wbscan{to{background-position:-120% 0}}.wb-review-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px}.wb-review-card{border:1px solid #d7e0ea;background:#fff;border-radius:10px;padding:14px}.wb-review-card h3{margin:0 0 5px;font-size:18px}.wb-review-card h3 small{font-size:11px;color:#667085;font-weight:700}.wb-review-card p{margin:0 0 10px;color:#667085;font-size:12px}.wb-review-recent{margin-top:10px;border-top:1px solid #edf1f5}.wb-review-recent summary{padding:10px 0 5px;cursor:pointer;color:#345673;font-size:12px;font-weight:800}.wb-review-recent ul{margin:0;padding:0;list-style:none}.wb-review-recent li{padding:7px 0;border-top:1px solid #edf1f5;font-size:12px;font-weight:700}.wb-review-recent li small{display:block;margin-top:2px;color:#667085;font-weight:400}.wb-review-row{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:8px;padding:10px 0;border-top:1px solid #edf1f5;font-size:12px}.wb-review-row b{display:block;font-family:ui-monospace,monospace}.wb-review-recent{margin-top:12px;padding-top:10px;border-top:1px solid #edf1f5;font-size:12px}.wb-review-recent>b{display:block;color:#344054}.wb-review-recent ul{margin:7px 0 0;padding:0;list-style:none}.wb-review-recent li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid #f0f3f6}.wb-review-recent li span{color:#667085;font-size:11px;text-align:right}.wb-disclaimer{margin:12px 0;color:#7b8795;font-size:11px;line-height:1.55}.wb-mask{position:fixed;inset:0;background:rgba(23,42,58,.22);z-index:1000};.wb-mask{touch-action:none}.wb-drawer{position:fixed;z-index:1001;right:0;top:0;bottom:0;width:min(430px,92vw);padding:22px;background:#fff;box-shadow:-12px 0 32px rgba(23,42,58,.16);transform:translateX(110%);transition:transform .18s ease-out;overflow:auto}.wb-drawer.open{transform:translateX(0)}.wb-drawer>button{float:right;border:0;background:transparent;font-size:26px;color:#526b84}.wb-detail h3{margin:5px 0;font-size:25px}.wb-detail p{color:#667085;font-size:12px}.wb-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#dbe4ec;margin:18px 0}.wb-detail-grid div{background:#f9fbfd;padding:11px}.wb-detail-grid small{display:block;color:#7b8795}.wb-detail-grid b{display:block;margin-top:5px;font-family:ui-monospace,monospace}.wb-facts{padding:0;margin:0;list-style:none}.wb-facts li{border-top:1px solid #e4ebf1;padding:10px 0;font-size:12px;line-height:1.55}@media(max-width:620px){.wb-intro{display:block}.wb-status{display:inline-block;margin-top:12px}.wb-pulse{grid-template-columns:1fr 1fr;padding:12px}.wb-pulse i{grid-column:span 1}.wb-pulse em{grid-column:1/-1;border-top:1px solid #d7e0ea;padding-top:8px}.wb-tabs{gap:14px;overflow:auto}.wb-tools{grid-template-columns:1fr auto}.wb-tools label{grid-column:1/-1}.wb-filter-panel{display:block}.wb-filter-panel div+div{margin-top:10px}.wb-meta{display:block}.wb-meta span{display:block;margin-top:4px}.wb-head{display:none}.wb-row{grid-template-columns:1.6fr 1fr 1fr 18px;gap:8px;padding:12px}.wb-row .wb-institutional,.wb-row .wb-signal{display:none}.wb-mobile-sort{display:flex}.wb-row .wb-name{font-size:18px}.wb-row .wb-code{font-size:13px}.wb-row .wb-industry{font-size:11px}.wb-row .wb-tag{font-size:10px}.wb-review-grid{grid-template-columns:1fr;padding:10px}.wb-drawer{width:100%;}.wb-detail-grid{grid-template-columns:1fr 1fr}}\n\n.wb-asset-tabs{display:flex;gap:8px;margin:16px 0 4px;border-bottom:1px solid #d7e0ea}.wb-asset-tabs button{border:1px solid #cfd9e5;border-bottom:0;border-radius:8px 8px 0 0;background:#fff;padding:10px 18px;color:#526b84;font:inherit;font-weight:800}.wb-asset-tabs button.on{background:#edf5fb;border-color:#52718d;color:#274c77}.wb-rich-row{min-height:155px}.wb-row-main{min-width:0}.wb-score-block,.wb-price-block{display:flex;flex-direction:column;gap:5px}.wb-score{font-size:27px;color:#1d2939}.wb-score small{font-size:11px;color:#667085;margin-left:4px}.wb-score-parts,.wb-fact-line{display:block;color:#667085;font-size:11px;line-height:1.5;overflow-wrap:anywhere}.wb-breakout{display:inline-block;margin:5px 5px 0 0;padding:3px 7px;border:1px solid #8a6a35;border-radius:4px;background:#fffaf0;color:#72541e;font-size:11px;font-weight:800}.wb-high-status{display:inline-block;margin:5px 5px 0 0;padding:3px 7px;border:1px solid #52718d;border-radius:4px;background:#edf5fb;color:#274c77;font-size:11px;font-weight:800}.wb-holding-row{min-height:110px;align-items:center}.wb-holding-shares{display:flex;flex-direction:column;gap:5px;align-items:flex-end}.wb-holding-shares b{font-size:18px;color:#344054}.wb-holding-shares small{font-size:11px;color:#667085}.wb-holding-row .wb-fact-line{margin-top:8px}.wb-chip-group,.wb-turning-group{margin:12px 0;padding:12px;border:1px solid #d7e0ea;border-radius:12px;background:#f9fbfd}.wb-chip-group h3,.wb-turning-group h3{margin:0 0 7px;font-size:17px;color:#1d2939}.wb-chip-group h3 small,.wb-turning-group h3 small{font-size:11px;color:#667085;font-weight:600}.wb-turning-buy{border-left:4px solid #23795a}.wb-turning-sell{border-left:4px solid #b42318}.wb-turning-invalid{border-left:4px solid #b4a78d;background:#fffdf5}.wb-empty{padding:22px;color:#667085}.wb-tag.持股{background:#f5e8df;color:#85513a}.wb-rank-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:#ded7cc}.wb-rank-card{background:#FFFFFF;padding:18px}.wb-rank-card small,.wb-rank-card em{display:block;color:#857d71;font-size:11px;font-style:normal}.wb-rank-card b{display:block;font-family:ui-monospace,monospace;font-size:27px;margin:7px 0}.wb-rank-card span{font-size:12px;font-weight:800}@media(max-width:620px){.wb-rank-grid{grid-template-columns:1fr}}\n.wb-rich-row{align-items:start}.wb-rich-row .wb-row-main{grid-column:1 / span 2}.wb-rich-row .wb-score-block,.wb-rich-row .wb-price-block{align-self:start}.wb-rich-row .wb-institutional,.wb-rich-row .wb-signal{display:flex;flex-direction:column;gap:4px;color:#344054}.wb-rich-row .wb-institutional small,.wb-rich-row .wb-signal small{font-size:11px;color:#667085}.wb-radar-rank{display:inline-block;margin:0 7px 5px 0;padding:4px 8px;border-radius:5px;background:#e8f5f5;color:#256d6c;font-size:14px;font-weight:900;line-height:1.25}.wb-radar-rule{font-size:13px;color:#526b84}.wb-chip-row{grid-template-columns:minmax(240px,2fr) minmax(130px,1fr) minmax(130px,1fr) 22px;gap:12px;align-items:center;min-height:144px}.wb-chip-note,.wb-chip-split{display:block;margin-top:8px;color:#526b84;font-size:14px;line-height:1.55;overflow-wrap:anywhere}.wb-chip-split{font-weight:800;color:#344054}.wb-chip-amount,.wb-chip-meta{display:flex;flex-direction:column;gap:6px;color:#344054}.wb-chip-amount b{font-family:ui-monospace,monospace;font-size:20px}.wb-chip-meta b{font-size:14px}.wb-chip-amount small,.wb-chip-meta small{font-size:12px;color:#667085}.wb-turning-row{grid-template-columns:minmax(280px,2fr) minmax(110px,1fr) 22px;gap:14px;align-items:start;min-height:170px}.wb-turning-reason{margin:10px 0 7px;padding:8px 10px;border-left:3px solid #7b619b;background:#faf8fd;color:#344054;font-size:14px;font-weight:600;line-height:1.55}.wb-turning-reason b{display:block;margin-bottom:2px;color:#674d8c;font-size:12px}.wb-turning-fact{display:block;margin-top:5px;color:#526b84;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.wb-turning-reasons{margin:8px 0 0;padding-left:18px;color:#667085;font-size:12px;line-height:1.55}.wb-turning-price{display:flex;flex-direction:column;gap:5px;align-items:flex-end}.wb-turning-price b{font-family:ui-monospace,monospace;font-size:21px;color:#1d2939}.wb-chip-group .wb-rich-row{border:0;border-top:1px solid #e8edf2}.wb-turning-group .wb-rich-row{border:0;border-top:1px solid #e8edf2}.wb-turning-group .wb-row-main{grid-column:1 / span 2}.wb-turning-group .wb-score-block{display:none}.wb-turning-group .wb-price-block{grid-column:3}.wb-turning-group .wb-institutional,.wb-turning-group .wb-signal{display:none}\n@media(max-width:620px){.wb-rich-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:14px 10px}.wb-chip-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:16px 12px}.wb-chip-row .wb-row-main{grid-column:1/-1}.wb-chip-row .wb-chip-amount{grid-column:1}.wb-chip-row .wb-chip-meta{grid-column:2;text-align:right}.wb-chip-row .wb-chip-note,.wb-chip-row .wb-chip-split{font-size:15px}.wb-chip-row .wb-name{font-size:27px}.wb-turning-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:15px 12px}.wb-turning-row .wb-row-main{grid-column:1/-1}.wb-turning-row .wb-turning-price{grid-column:2;grid-row:2;align-self:start}.wb-turning-reason{font-size:15px}.wb-turning-fact{font-size:14px}.wb-rich-row .wb-row-main{grid-column:1/-1}.wb-rich-row .wb-score-block,.wb-rich-row .wb-price-block,.wb-rich-row .wb-institutional,.wb-rich-row .wb-signal{display:flex;grid-column:auto}.wb-rich-row .wb-score-block{grid-column:1}.wb-rich-row .wb-price-block{grid-column:2}.wb-rich-row .wb-institutional{grid-column:1}.wb-rich-row .wb-signal{grid-column:2}.wb-turning-group .wb-rich-row .wb-institutional,.wb-turning-group .wb-rich-row .wb-signal{display:none}.wb-turning-group .wb-rich-row .wb-price-block{grid-column:2}.wb-name{font-size:21px}}\n.wb-etf-period{margin:18px 0 26px;border:1px solid #b9cad8;border-radius:12px;overflow:hidden;background:#fff}.wb-etf-period>h3{display:flex;align-items:baseline;gap:10px;margin:0;padding:15px 16px;border-bottom:2px solid #405d77;background:#edf5fb;color:#1d3348;font-size:24px;font-weight:900;line-height:1.2}.wb-etf-period>h3 small{font-size:13px;color:#526b84;font-weight:800}.wb-etf-category{padding:14px 14px 0}.wb-etf-category h4{margin:0 0 8px;color:#344054;font-size:18px;font-weight:900}.wb-etf-category h4 small{font-size:12px;color:#667085;font-weight:800}.wb-etf-row{display:block;min-height:0;padding:16px;border:0;border-top:1px solid #dfe8ef;background:#fff}.wb-etf-row:hover{background:#f7fbff;box-shadow:inset 3px 0 #52718d}.wb-etf-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.wb-etf-title{display:block;min-width:0}.wb-etf-title .wb-name{display:inline;font-size:22px}.wb-etf-score{text-align:right;white-space:nowrap}.wb-etf-score small,.wb-etf-metric small,.wb-etf-comment small{display:block;color:#667085;font-size:12px;font-weight:700}.wb-etf-score b{display:block;color:#1d2939;font-family:ui-monospace,monospace;font-size:25px;font-weight:900}.wb-etf-score b em{font-family:inherit;font-size:12px;font-style:normal;color:#667085}.wb-etf-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.wb-etf-metric{padding:9px 10px;border-left:3px solid #b7c8d8;background:#f7fafc}.wb-etf-metric b{display:block;margin-top:3px;font-size:16px;line-height:1.3}.wb-etf-comment{margin:12px 0 0;padding:10px 11px;border-left:3px solid #52718d;background:#f6faff;color:#344054;font-size:15px;font-weight:700;line-height:1.55}.wb-etf-breakdown{display:block;margin-top:9px;padding:7px 9px;background:#F9F9FB;border-radius:6px;color:#667085;font-size:12px;font-weight:700;line-height:1.6}.wb-etf-period-note{display:block;margin-top:8px;color:#667085;font-size:12px;font-weight:700}.wb-result-more{display:block;margin:0;background:#f8fbfd;border-top:1px solid #d7e0ea}.wb-result-more summary{cursor:pointer;padding:14px 16px;color:#274c77;font-size:15px;font-weight:900}.wb-result-more[open] summary{border-bottom:1px solid #d7e0ea}@media(max-width:620px){.wb-etf-period{margin:14px 0 22px;border-radius:10px}.wb-etf-period>h3{padding:15px 14px;font-size:25px}.wb-etf-category{padding:14px 0 0}.wb-etf-category h4{padding:0 14px;font-size:20px}.wb-etf-row{padding:16px 14px}.wb-etf-title .wb-name{font-size:27px}.wb-etf-score b{font-size:25px}.wb-etf-metrics{grid-template-columns:1fr 1fr}.wb-etf-metric:last-child:nth-child(odd){grid-column:1/-1}.wb-etf-metric b{font-size:17px}.wb-etf-comment{font-size:16px}.wb-result-more summary{padding:16px;font-size:16px}}\n.wb-turning-confirmed{border-left:4px solid #405d77}.wb-turning-observing{border-left:4px solid #b7791f;background:#fffdf7}.wb-turning-invalid{border-left:4px solid #7d8792;background:#f5f6f7}.wb-turning-flow.buy_to_sell,.wb-turning-flow.selling_strength{background:#e9f6ef;color:#0B8F55}.wb-turning-flow.sell_to_buy,.wb-turning-flow.buying_strength{background:#fceceb;color:#D93025}.wb-turning-flow.invalid{background:#eceff2;color:#525f6b}.wb-turning-failure-reason{border-left-color:#687482;background:#f0f2f4}.wb-row-wrap{border-bottom:1px solid #edf1f5}.wb-row-wrap .wb-row{border-bottom:0}.wb-chip-inline{padding:0 14px 9px;background:#fff}.wb-chip-inline>summary{cursor:pointer;color:#345673;font-size:11.5px;font-weight:800;padding:4px 0;list-style:none}.wb-chip-inline>summary::-webkit-details-marker{display:none}.wb-chip-inline>summary::before{content:\'▸ \';color:#7b8795}.wb-chip-inline[open]>summary::before{content:\'▾ \'}.wb-chip-inline>summary small{color:#7b8795;font-weight:400}.wb-chip-inline-body{margin-top:8px;font-size:12px;color:#344054}.wb-chip-dist{margin:16px 0 4px;border-top:1px solid #e4ebf1;padding-top:12px}.wb-chip-dist>summary{cursor:pointer;font-size:13px;font-weight:800;color:#274c77}.wb-chip-dist>summary small{color:#7b8795;font-weight:400}.wb-chip-dist-body{margin-top:10px;font-size:12px;color:#344054}.wb-chip-dist-hint{color:#7b8795;font-size:11px}.chip-head b{font-size:17px}.chip-head .sub{display:block;color:#7b8795;font-size:11px;margin-top:2px}.chip-summary{margin:9px 0 11px;padding:8px 10px;background:#f4f8fc;border-radius:6px;color:#41617e;font-size:11.5px;line-height:1.6}.chip-row{display:grid;grid-template-columns:96px 1fr 46px;gap:7px;align-items:center;padding:3px 0;font-size:11px}.chip-price{color:#667085;font-family:ui-monospace,monospace}.chip-bar{background:#eef2f6;height:13px;border-radius:3px;overflow:hidden}.chip-bar i{display:block;height:100%}.chip-pct{text-align:right;font-family:ui-monospace,monospace;color:#344054}.chip-tag{color:#9a5b17;font-weight:800;font-size:10px}.chip-note{margin-top:11px;color:#7b8795;font-size:10.5px;line-height:1.6}.wb-chip-direction{display:inline-flex;align-items:center;margin-top:7px;padding:4px 8px;border-radius:5px;font-size:13px;font-weight:900;line-height:1.25}.wb-chip-direction.chip-buy-to-sell{background:#e9f6ef;color:#0B8F55}.wb-chip-direction.chip-sell-to-buy{background:#fceceb;color:#D93025}.wb-chip-direction.chip-neutral{background:#eef2f6;color:#526b84}.wb-review-loading{display:flex;flex-direction:column;gap:5px;margin:14px;padding:16px;border-left:4px solid #52718d;background:#f4f9fd;color:#344054}.wb-review-loading b{font-size:16px}.wb-review-loading span{font-size:13px;line-height:1.5;color:#526b84}.wb-drawer{top:calc(68px + env(safe-area-inset-top,0px));padding:16px 22px 22px;padding-bottom:calc(22px + env(safe-area-inset-bottom,0px));overscroll-behavior:contain}.wb-drawer-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;z-index:3;margin:0 -22px 14px;padding:12px 22px;min-height:50px;background:#fff;border-bottom:1px solid #d7e0ea;box-shadow:0 2px 8px rgba(23,42,58,.06);touch-action:manipulation}.wb-drawer-actions #wb-back{border:0;background:transparent;color:#274c77;font:inherit;font-size:15px;font-weight:900;padding:8px 0;min-height:40px}.wb-drawer-actions #wb-close{float:none;border:0;background:transparent;font-size:28px;line-height:1;color:#526b84;padding:6px;min-width:40px;min-height:40px;touch-action:manipulation}@media(max-width:620px){.wb-drawer{top:calc(64px + env(safe-area-inset-top,0px));width:100%;padding:14px 16px 24px;padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}.wb-drawer-actions{top:0;margin:0 -16px 14px;padding:12px 16px;min-height:52px}.wb-drawer h3{font-size:24px;line-height:1.3}.wb-turning-group h3{font-size:22px;font-weight:900}.wb-turning-group h3 small{font-size:14px}.wb-chip-direction{font-size:15px}}\n\n.wb-turning-row{display:grid;grid-template-columns:minmax(0,1fr) 22px;gap:10px;align-items:start;min-height:0}.wb-turning-card{display:block;min-width:0}.wb-turning-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.wb-turning-title{display:block;min-width:0}.wb-turning-title .wb-name{margin-top:2px}.wb-turning-price{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:3px}.wb-turning-price b{font-family:ui-monospace,monospace;font-size:22px;color:#1d2939}.wb-row-chevron{align-self:center;color:#667085;font-size:22px}.wb-turning-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:11px}.wb-turning-facts>span{min-width:0;padding:8px 10px;border-left:3px solid #b7c8d8;background:#f7fafc}.wb-turning-facts small{display:block;color:#667085;font-size:11px;font-weight:800}.wb-turning-facts b{display:block;margin-top:3px;color:#344054;font-size:14px;line-height:1.45;overflow-wrap:anywhere}.wb-turning-reason{margin:11px 0 0;padding:10px 12px;border-left:3px solid #7b619b;background:#faf8fd;color:#344054;font-size:15px;line-height:1.65}.wb-turning-reason b,.wb-turning-reason span{display:block}.wb-turning-reason b{margin-bottom:4px;color:#674d8c;font-size:12px}.wb-turning-reasons{display:block;margin:9px 0 0;padding:0;list-style:none;color:#526b84;font-size:14px;line-height:1.6}.wb-turning-reasons li{display:block;padding:6px 10px;border-top:1px solid #edf1f5;overflow-wrap:anywhere}.wb-turning-reasons-title{font-weight:900;color:#344054;background:#f8fafc}.wb-turning-judgement{background:#faf8fd}.wb-turning-inst-lines{margin-top:10px}.wb-turning-inst-line{padding:10px 0;border-top:1px solid #e6e3ec}.wb-turning-inst-line:first-child{border-top:0;padding-top:0}.wb-turning-inst-line strong,.wb-turning-inst-total strong{display:block;color:#1d2939;font-size:18px;font-weight:900;line-height:1.25}.wb-turning-inst-line span,.wb-turning-inst-total span{display:block;margin-top:4px;color:#344054;font-size:15px;font-weight:700;line-height:1.65}.wb-turning-inst-total{margin-top:10px;padding:10px 11px;border-left:4px solid #52718d;background:#f4f8fc}.wb-turning-inst-total i{font-style:normal;color:#7b8795}.wb-inst-buy{color:#D93025;font-style:normal;font-weight:900}.wb-inst-sell{color:#0B8F55;font-style:normal;font-weight:900}.wb-etf-row{min-width:0;max-width:100%;overflow:hidden}.wb-etf-period-title{display:block;margin-bottom:10px;color:#526b84;font-size:13px;font-weight:900;line-height:1.45;overflow-wrap:anywhere}.wb-etf-top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start}.wb-etf-title{min-width:0}.wb-etf-title .wb-name{display:block;margin-top:6px;overflow-wrap:anywhere;word-break:normal}.wb-etf-score{min-width:78px}.wb-etf-score small{white-space:nowrap}.wb-etf-score b{white-space:nowrap}.wb-review-horizon{margin-top:11px;padding-top:11px;border-top:1px solid #edf1f5}.wb-review-horizon header{display:flex;justify-content:space-between;gap:8px;align-items:baseline}.wb-review-horizon header>b{font-size:14px}.wb-review-horizon header small{color:#667085;font-size:11px;font-weight:700}.wb-review-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:8px}.wb-review-metric{min-width:0;padding:8px;border-left:3px solid #b7c8d8;background:#f7fafc}.wb-review-metric small,.wb-review-metric em{display:block;color:#667085;font-size:10px;font-style:normal;line-height:1.4}.wb-review-metric b{display:block;margin:3px 0 2px;font-family:ui-monospace,monospace;font-size:15px;overflow-wrap:anywhere}.wb-review-samples{margin-top:12px;border-top:1px solid #edf1f5;padding-top:10px}.wb-review-samples>b{display:block;color:#344054;font-size:12px;margin-bottom:4px}.wb-review-sample{display:grid;grid-template-columns:minmax(110px,1.4fr) repeat(3,minmax(65px,1fr));gap:7px;align-items:center;border-top:1px solid #edf1f5;padding:8px 0;font-size:11px}.wb-review-sample>div{min-width:0}.wb-review-sample b{display:block;font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:anywhere}.wb-review-sample small{display:block;color:#667085;font-size:10px;line-height:1.35}.wb-review-sample span{text-align:right;min-width:0}@media(max-width:620px){.wb-turning-row{display:grid;grid-template-columns:minmax(0,1fr) 18px;gap:7px;padding:14px 12px}.wb-turning-title .wb-name{font-size:22px}.wb-turning-facts{grid-template-columns:1fr;gap:6px}.wb-turning-facts>span{padding:8px 9px}.wb-turning-facts b{font-size:15px}.wb-turning-reason{font-size:16px;line-height:1.6}.wb-turning-reasons{font-size:15px}.wb-turning-inst-line strong,.wb-turning-inst-total strong{font-size:21px}.wb-turning-inst-line span,.wb-turning-inst-total span{font-size:16px;line-height:1.7}.wb-etf-period-title{font-size:14px;margin-bottom:9px}.wb-etf-top{gap:9px}.wb-etf-title .wb-name{font-size:22px;line-height:1.35}.wb-etf-score{min-width:72px}.wb-etf-score b{font-size:27px}.wb-etf-metrics{grid-template-columns:1fr;gap:6px}.wb-etf-metric{min-width:0}.wb-etf-metric:last-child:nth-child(odd){grid-column:auto}.wb-review-horizon header{display:block}.wb-review-horizon header small{display:block;margin-top:2px}.wb-review-metrics{grid-template-columns:1fr;gap:6px}.wb-review-metric{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:4px 8px;padding:9px}.wb-review-metric small{grid-column:1}.wb-review-metric b{grid-column:2;grid-row:1 / span 2;text-align:right;font-size:16px}.wb-review-metric em{grid-column:1}.wb-review-sample{grid-template-columns:1fr 1fr;gap:5px 8px;padding:10px 0}.wb-review-sample>div{grid-column:1/-1}.wb-review-sample span{display:grid;grid-template-columns:1fr auto;gap:4px;text-align:left}.wb-review-sample span small{align-self:center}.wb-review-sample span b{text-align:right;font-size:13px}}\n\n\n.wb-review-extremes{margin:12px 0;padding:11px;border:1px solid #d7e0ea;border-radius:8px;background:#fbfdff}.wb-review-extremes>b{display:block;margin-bottom:8px;color:#344054;font-size:13px;font-weight:900}.wb-review-extremes>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wb-review-extreme{min-width:0;padding:9px 10px;border-left:4px solid #b7c8d8;background:#f7fafc}.wb-review-extreme.best{border-left-color:#D93025;background:#fff7f6}.wb-review-extreme.worst{border-left-color:#0B8F55;background:#f4fbf7}.wb-review-extreme small,.wb-review-extreme b{display:block}.wb-review-extreme small{color:#667085;font-size:11px;font-weight:800}.wb-review-extreme b{margin-top:3px;color:#344054;font-size:14px;overflow-wrap:anywhere}.wb-review-extreme strong{display:block;margin-top:4px;font-family:ui-monospace,monospace;font-size:18px}.wb-review-samples>b small{margin-left:5px;color:#667085;font-size:10px;font-weight:700}.wb-review-more{display:block;margin-top:2px;border-top:1px solid #edf1f5}.wb-review-more summary{cursor:pointer;padding:10px 0;color:#274c77;font-size:12px;font-weight:900}.wb-review-more[open] summary{border-bottom:1px solid #edf1f5}\n@media(max-width:620px){.wb-review-extremes{padding:10px}.wb-review-extremes>div{grid-template-columns:1fr;gap:6px}.wb-review-extreme{display:grid;grid-template-columns:1fr auto;gap:3px 8px;align-items:center}.wb-review-extreme small{grid-column:1}.wb-review-extreme b{grid-column:1;margin-top:0;font-size:15px}.wb-review-extreme strong{grid-column:2;grid-row:1 / span 2;margin:0;font-size:18px;text-align:right}.wb-review-more summary{padding:12px 0;font-size:14px}}\n\n/* V15：選股工作台視覺升級——保留原本結構，只提高金融資訊層級與可讀性 */\n.wb-shell{--wb-navy:#183b5c;--wb-blue:#3e78a6;--wb-line:#d9e4ee;--wb-bg:#f3f7fb;}\n.wb-intro{padding:8px 0 18px;border-bottom:0;position:relative}.wb-intro:after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:linear-gradient(90deg,#294f70,#78a9cb,transparent);border-radius:3px}\n.wb-intro h2{color:var(--wb-navy);font-size:30px;letter-spacing:-.02em}.wb-sub{line-height:1.6}.wb-status{border-radius:10px;box-shadow:0 4px 12px rgba(34,69,98,.06)}\n.wb-pulse{border-radius:13px;background:linear-gradient(135deg,#f8fbfe,#eef5fa);box-shadow:0 5px 16px rgba(34,69,98,.05);border-color:#d6e2ec}\n.wb-tabs{gap:8px;padding:13px 4px 0;border-bottom:1px solid #d5e0ea}.wb-tabs button{padding:9px 13px 11px;border-radius:8px 8px 0 0}.wb-tabs button.on{background:#edf5fb;color:#183f61;border-bottom-color:#3e78a6}\n.wb-tools{padding:14px 0}.wb-tools label{border-radius:11px;box-shadow:0 3px 10px rgba(35,69,96,.04)}.wb-tools button,.wb-filter-panel button{border-radius:9px}\n.wb-table{border-radius:15px;box-shadow:0 8px 24px rgba(34,69,98,.06);border-color:#d6e2ec}.wb-head{background:linear-gradient(180deg,#f6f9fc,#eef4f8);padding-top:13px;padding-bottom:13px}.wb-row{min-height:118px;transition:transform .12s ease,box-shadow .12s ease,background .12s ease}.wb-row:hover{background:#f8fbfe;box-shadow:inset 4px 0 #4d80a7,0 2px 8px rgba(45,79,106,.05)}.wb-row:active{transform:scale(.995);background:#edf5fb}\n.wb-rich-row{min-height:165px}.wb-name{font-size:20px;color:#173c5d}.wb-score{font-size:25px;color:#173c5d}.wb-score-block,.wb-price-block{padding:3px 0}.wb-up{color:#c93636!important}.wb-down{color:#168153!important}.wb-flat{color:#738195!important}\n.wb-score-change-panel{box-shadow:0 7px 22px rgba(35,73,103,.08)!important}.wb-score-change-head{background:linear-gradient(135deg,#edf5fb,#f8fbfe)!important}\n.wb-drawer{padding:20px 20px 30px}.wb-drawer.open{box-shadow:-18px 0 40px rgba(22,52,77,.18)}\n@media(max-width:620px){.wb-shell{margin-top:10px}.wb-intro h2{font-size:26px}.wb-tabs{gap:5px}.wb-tabs button{padding:8px 10px 10px;font-size:12px}.wb-row{border-radius:0}.wb-table{border-radius:13px}.wb-rich-row{min-height:150px}}\n\n.wb-etf-category-tabs{display:flex;gap:8px;padding:12px 14px;overflow-x:auto;overscroll-behavior-x:contain;border-bottom:1px solid #dfe8ef;background:#fff;scrollbar-width:none}.wb-etf-category-tabs::-webkit-scrollbar{display:none}.wb-etf-category-tab{flex:0 0 auto;border:1px solid #b9cad8;border-radius:9px;background:#fff;color:#526b84;padding:9px 12px;font-size:14px;font-weight:900;white-space:nowrap}.wb-etf-category-tab.active{border-color:#405d77;background:#edf5fb;color:#1d496c;box-shadow:inset 0 -2px #405d77}.wb-etf-category[hidden]{display:none}@media(max-width:640px){.wb-etf-category-tabs{padding:11px 12px}.wb-etf-category-tab{padding:9px 11px;font-size:15px}}\n.wb-score-change-empty{padding:18px 14px 19px;background:#fff;text-align:center}.wb-score-change-empty b{display:block;color:#344054;font-size:12px}.wb-score-change-empty small{display:block;margin-top:6px;color:#7b8795;font-size:12px;line-height:1.55}\n/* V9：面板在 JS 初始化前也必須可見 */\n.wb-score-change-panel{display:block!important;visibility:visible!important;opacity:1!important}\n.wb-score-change-panel[hidden]{display:block!important}\n.wb-score-change-panel{margin:10px 0 14px;border:1px solid #d7e2ec;border-radius:13px;background:#fff;overflow:hidden;box-shadow:0 4px 14px rgba(39,76,119,.06)}.wb-score-change-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;background:linear-gradient(135deg,#f5f9fd,#edf5fb);border-bottom:1px solid #dfe8ef}.wb-score-change-head>div{display:flex;align-items:center;gap:8px}.wb-score-change-head span{font-size:14px;font-weight:900;color:#244a6c}.wb-score-change-head b{font-size:10px;padding:3px 7px;border-radius:999px;background:#e2edf6;color:#45647e}.wb-score-change-head small{font-size:9.5px;color:#7a8a99}.wb-score-change-list{display:flex;flex-direction:column}.wb-score-change-row{display:grid;grid-template-columns:minmax(0,1fr) auto 20px;align-items:center;gap:10px;width:100%;border:0;border-bottom:1px solid #edf1f5;background:#fff;text-align:left;padding:11px 13px;cursor:pointer}.wb-score-change-row:last-child{border-bottom:0}.wb-score-change-row:hover{background:#f7fbff}.wb-score-change-name{min-width:0}.wb-score-change-name b{display:block;color:#203b53;font-size:12px;line-height:1.35}.wb-score-change-name small{display:block;margin-top:3px;color:#7a8b9a;font-size:9.5px;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wb-score-change-score{display:flex;align-items:center;gap:8px;white-space:nowrap}.wb-score-change-score b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#34536d;font-size:11px}.wb-score-change-score em{font-style:normal;font-family:ui-monospace,monospace;font-weight:900;font-size:10px}.wb-score-change-score em.up{color:#D93025}.wb-score-change-score em.down{color:#0B8F55}.wb-score-change-score em.flat{color:#7b8795}.wb-score-change-arrow{font-size:20px;color:#8a9aaa;text-align:right}@media(max-width:640px){.wb-score-change-head{align-items:flex-start;flex-direction:column;gap:4px}.wb-score-change-row{grid-template-columns:minmax(0,1fr) auto 15px;padding:11px 10px}.wb-score-change-name b{font-size:13px}.wb-score-change-name small{font-size:9px}.wb-score-change-score{display:flex;flex-direction:column;align-items:flex-end;gap:2px}}.wb-score-change-head-right{display:flex;align-items:center;gap:8px}.wb-score-change-head-right label{display:flex;align-items:center;gap:5px;color:#526b84;font-size:10px;font-weight:800}.wb-score-change-head-right select{border:1px solid #cfd9e5;border-radius:7px;background:#fff;color:#344054;padding:5px 7px;font:inherit;font-size:10px;outline:0}.wb-score-change-more{border-top:1px solid #dfe7ee;background:#fbfdff}.wb-score-change-more>summary{list-style:none;cursor:pointer;padding:11px 14px;color:#526b84;font-size:11px;font-weight:800}.wb-score-change-more>summary::-webkit-details-marker{display:none}.wb-score-change-more>summary:before{content:\'＋\';display:inline-block;margin-right:6px;color:#52718d}.wb-score-change-more[open]>summary:before{content:\'－\'}.wb-score-change-more>summary span{font-weight:600;color:#8491a0}.wb-score-change-more .wb-score-change-list{border-top:1px solid #edf1f5}.wb-score-change-more .wb-score-change-row:last-child{border-bottom:0}@media(max-width:640px){.wb-score-change-head-right{width:100%;justify-content:space-between}.wb-score-change-head-right select{max-width:145px}.wb-score-change-head-right small{font-size:9px}}.wb-d-loading{min-height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:9px;color:#344054}.wb-d-loading b{font-size:17px}.wb-d-loading small{color:#7b8795;font-size:11px}.wb-d-loading-dot{width:28px;height:28px;border:3px solid #dbe7f1;border-top-color:#52718d;border-radius:50%;animation:wbdspin .75s linear infinite}@keyframes wbdspin{to{transform:rotate(360deg)}}\n/* 選股卡片內部詳情：外部工作台不改，只升級抽屜內容 */\n.wb-d-container{padding:4px 2px 30px}\n.wb-d-hero{margin:0 -4px 18px;padding:18px;border:1px solid #dbe4ec;border-radius:14px;background:linear-gradient(145deg,#f7fbff,#eef5fb);box-shadow:0 6px 18px rgba(39,76,119,.08)}\n.wb-d-hero-top{display:flex;justify-content:space-between;gap:14px;align-items:flex-start}\n.wb-d-label{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.08em;color:#52708c;margin-bottom:5px}\n.wb-d-hero h3{margin:0!important;font-size:25px!important;line-height:1.2;color:#172b3f}\n.wb-d-hero h3 small{font-size:13px;color:#718096;font-weight:700}\n.wb-d-hero p{margin:6px 0 0!important;color:#66788a!important;font-size:12px!important}\n.wb-d-price{display:flex;align-items:baseline;gap:10px;margin-top:17px}\n.wb-d-price b{font-size:28px;font-family:ui-monospace,SFMono-Regular,monospace;color:#162c42}\n.wb-d-price span{font-size:14px;font-weight:800;color:#4b6b88}\n.wb-d-score{min-width:74px;text-align:center;border:1px solid #cad9e7;border-radius:12px;background:#fff;padding:8px 7px}\n.wb-d-score b{display:block;font-size:24px;line-height:1;font-family:ui-monospace,monospace;color:#234d74}\n.wb-d-score small{display:block;margin-top:5px;color:#718096;font-size:10px}\n.wb-d-rank{text-align:right}.wb-d-rank small{display:block;color:#718096;font-size:10px}.wb-d-rank b{font-size:28px;color:#234d74;font-family:ui-monospace,monospace}\n.wb-d-chip-signal{padding:7px 10px;border-radius:8px;font-size:12px;font-weight:800;background:#fff;border:1px solid #d5e0e9}\n.wb-d-chip-signal.chip-sell-to-buy{color:#19734a}.wb-d-chip-signal.chip-buy-to-sell{color:#a64a43}.wb-d-chip-signal.chip-neutral{color:#52677a}\n.wb-d-state{padding:7px 10px;border-radius:8px;font-size:12px;font-weight:800;background:#fff;border:1px solid #d5e0e9}\n.wb-d-state.good{color:#18794e}.wb-d-state.bad{color:#a84646}.wb-d-state.wait{color:#806b2e}\n.wb-d-section{margin:0 0 17px;padding:15px;border:1px solid #e0e7ee;border-radius:12px;background:#fff}\n.wb-d-section-head{margin-bottom:12px}.wb-d-section-head h4{margin:0;color:#213b54;font-size:15px}.wb-d-section-head small{display:block;margin-top:3px;color:#8491a0;font-size:10.5px}\n.wb-d-facts{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#e1e8ee;border:1px solid #e1e8ee;border-radius:8px;overflow:hidden}\n.wb-d-fact{min-width:0;background:#f9fbfd;padding:10px 11px}.wb-d-fact small{display:block;color:#7a8998;font-size:10px}.wb-d-fact b{display:block;margin-top:4px;color:#263f55;font-size:12px;line-height:1.4;word-break:break-word}\n.wb-d-score-list{display:flex;flex-direction:column;gap:10px}.wb-d-score-row>div:first-child{display:flex;justify-content:space-between;font-size:11px;color:#536779}.wb-d-score-row b{font-family:ui-monospace,monospace;color:#244a6c}.wb-d-bar{height:7px;margin-top:5px;border-radius:99px;background:#e8eef3;overflow:hidden}.wb-d-bar i{display:block;height:100%;border-radius:99px;background:#4d789f}\n.wb-d-insight-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0 17px}.wb-d-insight-grid>div{padding:11px;border:1px solid #e0e7ee;border-radius:10px;background:#fbfcfd}.wb-d-insight-grid small{display:block;color:#8491a0;font-size:10px}.wb-d-insight-grid b{display:block;margin-top:4px;color:#244a6c;font-size:13px}.wb-d-insight-grid span{display:block;margin-top:3px;color:#697b8c;font-size:11px}\n.wb-d-inst-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.wb-d-inst-grid .wb-d-fact{border:1px solid #e0e7ee;border-radius:9px;background:#f9fbfd}\n.wb-d-list{list-style:none;padding:0;margin:0}.wb-d-list li{position:relative;padding:9px 0 9px 16px;border-top:1px solid #edf1f4;color:#405467;font-size:12px;line-height:1.55}.wb-d-list li:first-child{border-top:0}.wb-d-list li:before{content:"";position:absolute;left:2px;top:16px;width:5px;height:5px;border-radius:50%;background:#6c8ba5}\n.wb-d-note{padding:11px 12px;border-radius:9px;background:#f5f8fb;color:#526779;font-size:12px;line-height:1.65}\n.wb-d-empty{padding:14px;border-radius:9px;background:#f7f9fb;color:#8a96a3;font-size:11px;text-align:center}\n@media(max-width:620px){.wb-d-hero{padding:15px;border-radius:12px}.wb-d-hero h3{font-size:22px!important}.wb-d-price b{font-size:25px}.wb-d-facts{grid-template-columns:1fr 1fr}.wb-d-inst-grid{grid-template-columns:1fr}.wb-d-section{padding:13px}.wb-d-insight-grid{gap:7px}}\n\n\n\n/* V10: 個股詳細頁 1~8 區塊，只升級抽屜內部，不改外部選股台 */\n.wb-d-hero-premium{background:linear-gradient(135deg,#163b5c,#285c82 58%,#3b7597);color:#fff;border:0;box-shadow:0 12px 28px rgba(24,61,91,.18)}\n.wb-d-hero-premium .wb-d-label{color:#d8edf9}.wb-d-hero-premium h3{color:#fff}.wb-d-hero-premium h3 small,.wb-d-hero-premium p,.wb-d-hero-meta{color:#d4e6f0}.wb-d-hero-premium .wb-d-score{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.22);backdrop-filter:blur(8px)}\n.wb-d-hero-premium .wb-d-score span,.wb-d-hero-premium .wb-d-score b{color:#fff}.wb-d-hero-premium .wb-d-price b{color:#fff}.wb-d-hero-premium .wb-d-price span{font-weight:900}.wb-d-hero-delta{display:block;margin-top:4px;font-size:11px;font-weight:900}.wb-d-hero-delta.up{color:#9af0c2}.wb-d-hero-delta.down{color:#ffb0b0}.wb-d-hero-delta.flat{color:#dbe8ef}\n.wb-d-factor-section{background:linear-gradient(180deg,#fff,#f8fbfd)}.wb-d-factor{margin:11px 0}.wb-d-factor>div:first-child{display:flex;justify-content:space-between;align-items:center;font-size:11px}.wb-d-factor>div:first-child span{font-weight:800;color:#405b70}.wb-d-factor>div:first-child b{font-family:ui-monospace,monospace;color:#274d69}.wb-d-factor-track{height:9px;background:#e9f0f4;border-radius:99px;overflow:hidden;margin-top:5px}.wb-d-factor-track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#397aa0,#1f5477)}\n.wb-d-facts-compact{grid-template-columns:repeat(2,minmax(0,1fr))}.wb-d-empty-mini{padding:12px;border:1px dashed #d8e3ea;border-radius:10px;background:#f8fafb;color:#778895;font-size:11px;line-height:1.6}.wb-d-explain{display:grid;gap:8px}.wb-d-explain-item{padding:9px 10px;border:1px solid #e6edf2;border-radius:9px;background:#fbfcfd}.wb-d-explain-item b{display:block;font-size:10px;color:#4a6578}.wb-d-explain-item p{margin:3px 0 0;font-size:10.5px;line-height:1.55;color:#687a87;word-break:break-word}.wb-d-section{box-shadow:0 2px 9px rgba(30,61,82,.035)}.wb-d-metric-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0}.wb-d-metric{padding:9px 10px;border:1px solid #e3eaf0;border-radius:9px;background:#f8fafc}.wb-d-metric small{display:block;color:#7b8795;font-size:10px}.wb-d-metric b{display:block;margin-top:3px;color:#294a63;font-size:13px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.wb-d-metric-grid+.wb-d-why-highlight{margin-top:8px}@media(max-width:620px){.wb-d-metric-grid{grid-template-columns:1fr 1fr}}\n@media(max-width:620px){.wb-d-facts-compact{grid-template-columns:1fr 1fr}.wb-d-hero-premium h3{font-size:21px}.wb-d-hero-meta{font-size:9px}}\n.wb-score-validation{margin:0 0 17px;border:1px solid #d7e1ea;border-radius:12px;background:#fff;overflow:hidden}.wb-score-validation>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 15px;background:linear-gradient(135deg,#f7fbff,#eef5fb)}.wb-score-validation>summary::-webkit-details-marker{display:none}.wb-score-validation>summary span{display:flex;flex-direction:column;gap:3px}.wb-score-validation>summary b{font-size:15px;color:#213b54}.wb-score-validation>summary small{font-size:10.5px;color:#8491a0}.wb-score-validation>summary em{font-style:normal;font-size:10px;font-weight:800;color:#52708c}.wb-score-validation-body{padding:13px}.wb-sv-loading,.wb-sv-note,.wb-sv-foot{padding:10px 11px;border-radius:9px;background:#f6f9fb;color:#667788;font-size:11px;line-height:1.65}.wb-sv-cards{display:grid;gap:9px;margin-top:10px}.wb-sv-card{padding:11px;border:1px solid #e0e7ee;border-radius:10px;background:#fbfcfd}.wb-sv-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.wb-sv-card-head>b{font-size:13px;color:#244a6c}.wb-sv-good,.wb-sv-bad,.wb-sv-neutral{font-size:10px;font-weight:800}.wb-sv-good{color:#18794e}.wb-sv-bad{color:#a84646}.wb-sv-neutral{color:#7a8794}.wb-sv-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.wb-sv-grid>div{padding:7px 8px;background:#f5f8fa;border-radius:7px}.wb-sv-grid small{display:block;color:#8793a0;font-size:9px}.wb-sv-grid b{display:block;margin-top:2px;color:#334e64;font-size:11px;font-family:ui-monospace,monospace}.wb-sv-gap{margin-top:8px;padding-top:8px;border-top:1px solid #e9eef2;color:#526879;font-size:10.5px;font-weight:700}.wb-sv-history{margin-top:11px;border-top:1px solid #e6ebef}.wb-sv-history-title{padding:10px 0 7px;font-size:11px;font-weight:800;color:#405a70}.wb-sv-history-row{display:grid;grid-template-columns:1.1fr .8fr .65fr 1fr 1fr 1fr;gap:5px;padding:7px 0;border-top:1px solid #eef1f4;font-size:9.5px;color:#66798a;align-items:center}.wb-sv-history-row b{color:#34536d}.wb-sv-history-row em{font-style:normal;font-family:ui-monospace,monospace}.wb-sv-foot{margin-top:10px;font-size:10px}.wb-sv-tabs{display:flex;gap:6px;margin:10px 0}.wb-sv-tab{border:1px solid #d7e1ea;background:#f7fafc;color:#64788a;border-radius:8px;padding:6px 12px;font-size:10px;font-weight:800;cursor:pointer}.wb-sv-tab.active{background:#244f70;color:#fff;border-color:#244f70}.wb-sv-chart-title{margin:13px 0 7px;font-size:12px;font-weight:900;color:#304e65}.wb-sv-chart-wrap{border:1px solid #dfe7ed;border-radius:12px;background:linear-gradient(180deg,#fbfdff,#f7fafc);padding:10px 10px 8px;overflow:hidden}.wb-sv-chart-wrap svg{display:block;width:100%;height:285px}.wb-sv-chart-legend{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px 13px;margin-top:5px;color:#7c8c99;font-size:9.5px;line-height:1.5}.wb-sv-chart-legend span{display:inline-flex;align-items:center;gap:4px}.wb-sv-chart-legend i{width:7px;height:7px;border-radius:50%;display:inline-block}.wb-sv-chart-legend i.pos{background:#D93025}.wb-sv-chart-legend i.neg{background:#0B8F55}.wb-sv-chart-legend b{color:#536b7e}.wb-sv-chart-empty{padding:30px 12px;text-align:center;border:1px dashed #dce5eb;border-radius:10px;background:#fafcfd;color:#8997a4;font-size:11px;line-height:1.7}@media(max-width:620px){.wb-sv-grid{grid-template-columns:repeat(2,1fr)}.wb-sv-history-row{grid-template-columns:1fr 1fr 1fr;row-gap:5px}.wb-sv-history-row em{font-size:9px}}\n/* V49: 國際盤勢首頁加入台指期夜盤＋三大美股指數。 */\n.home-us-list{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px!important}\n.home-us-list>span{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:10px 11px;border:1px solid #dfe6ed;border-radius:10px;background:#fbfcfe;min-width:0}\n.home-us-list>span b{font-size:11px;color:#536779;white-space:nowrap}\n.home-us-list>span strong{font-size:18px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.home-us-list>span strong.up{color:#D93025}.home-us-list>span strong.down{color:#0B8F55}.home-us-list>span strong.flat{color:#7b8795}\n@media(max-width:760px){.home-us-list{grid-template-columns:repeat(2,minmax(0,1fr))!important}.home-us-list>span strong{font-size:16px}}\n@media(min-width:761px) and (max-width:980px){.home-us-list{grid-template-columns:repeat(3,minmax(0,1fr))!important}}\n/* V48: 持股權重第一層＋變化箭頭；乖離風險只提示、不扣分。 */\n.wb-holding-row{grid-template-columns:minmax(260px,2fr) minmax(125px,.9fr) minmax(120px,.9fr) 22px!important}\n.wb-holding-weight,.wb-holding-price{display:flex;flex-direction:column;align-items:flex-end;min-width:0}\n.wb-holding-weight b{font-size:18px;color:#1d3349;font-family:ui-monospace,monospace}\n.wb-holding-weight small,.wb-holding-price small{margin-top:2px;color:#7a8794;font-size:10px}\n.wb-holding-weight em{font-style:normal;margin-top:3px;font-size:11px;font-weight:900}\n.wb-holding-price b{font-size:15px;color:#29445c;font-family:ui-monospace,monospace}\n.wb-chase-warning{display:inline-flex;align-items:center;gap:4px;margin:7px 6px 0 0;padding:6px 10px;border-radius:7px;background:#fff0f0;border:2px solid #D93025;color:#D93025;font-size:15px;font-weight:1000;line-height:1.2;letter-spacing:.02em;box-shadow:0 2px 8px rgba(217,48,37,.10)}\n@media(max-width:760px){.wb-holding-row{grid-template-columns:minmax(0,1.55fr) 74px 78px 18px!important;gap:6px!important;padding:11px 9px!important}.wb-holding-weight b{font-size:15px}.wb-holding-weight small,.wb-holding-price small{font-size:9px}.wb-holding-price b{font-size:13px}.wb-holding-row .wb-name{font-size:16px}.wb-holding-row .wb-fact-line{font-size:9.5px;line-height:1.45}.wb-chase-warning{font-size:13px;padding:5px 8px;margin-top:6px}}\n\n.wb-d-composite-summary{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid #d9e5ef;border-radius:12px;background:linear-gradient(135deg,#f7fbff,#fff);margin-bottom:10px}.wb-d-composite-summary>div{display:grid;min-width:78px;text-align:center;padding-right:12px;border-right:1px solid #e5ebf1}.wb-d-composite-summary>div span{font-size:10px;color:#718096}.wb-d-composite-summary>div b{font-size:24px;color:#274c77;line-height:1.1}.wb-d-composite-summary>div small{font-size:9px;color:#8a98a6}.wb-d-composite-summary p{margin:0;font-size:11px;color:#657487;line-height:1.55}.wb-d-composite-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wb-d-composite-factor{padding:10px;border:1px solid #e1e8ef;border-radius:11px;background:#fff}.wb-d-composite-factor.pass{border-left:4px solid #3b8065;background:#f8fcfa}.wb-d-composite-factor.fail{border-left:4px solid #b56b68;background:#fffafa}.wb-d-composite-head{display:flex;justify-content:space-between;gap:8px;align-items:center}.wb-d-composite-head b{font-size:11px;color:#2d4558}.wb-d-composite-head strong{font-size:10px}.wb-d-composite-factor.pass .wb-d-composite-head strong{color:#267153}.wb-d-composite-factor.fail .wb-d-composite-head strong{color:#a34f4b}.wb-d-composite-evidence{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:7px}.wb-d-composite-evidence span{font-size:15px;font-weight:900;color:#274c77}.wb-d-composite-evidence small{font-size:9px;color:#8a98a6;text-align:right}.wb-d-composite-factor em{display:block;margin-top:5px;font-style:normal;font-size:9px;color:#80909e}.wb-d-why-card{padding:12px 13px;border:1px solid #dbe5ee;border-radius:12px;background:linear-gradient(135deg,#f8fbff,#fff)}.wb-d-why-card>span{display:block;font-size:10px;font-weight:800;color:#52718d;letter-spacing:.04em}.wb-d-why-card>b{display:block;margin-top:5px;font-size:13px;line-height:1.55;color:#263f54}.wb-d-why-card>small{display:block;margin-top:7px;color:#718096;font-size:12px;line-height:1.55}.wb-d-chart-legend i.neg{background:#a65a5a}.wb-d-chart-legend b{font-size:10px;color:#536b7e}@media(max-width:620px){.wb-d-composite-grid{grid-template-columns:1fr}.wb-d-composite-summary{align-items:flex-start}.wb-d-composite-summary>div{min-width:68px}}\n.wb-d-score-change{border:1px solid rgba(37,99,235,.18);background:linear-gradient(180deg,#f8fbff,#fff)}.wb-d-change-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:12px;background:#f4f7fb}.wb-d-change-summary b{font-size:18px}.wb-d-change-summary span{font-weight:800}.wb-d-change-list{display:grid;gap:8px;margin-top:10px}.wb-d-change-row{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:8px;padding:9px 10px;border-radius:10px;background:#fff;border:1px solid #e8edf4}.wb-d-change-row span{font-weight:700;color:#334155}.wb-d-change-row b{font-size:14px}.wb-d-change-row i{font-style:normal;color:#64748b}.wb-d-change-time{display:block;margin-top:9px;color:#94a3b8}.wb-d-score-change-none{border-color:#e5e7eb;background:#fff}.wb-d-explain{display:grid;gap:10px}.wb-d-explain-item{padding:10px 12px;border:1px solid #e5eaf0;border-radius:10px;background:#f8fafc}.wb-d-explain-item b{display:block;color:#274c77;font-size:12px;margin-bottom:4px}.wb-d-explain-item p{margin:0;color:#475467;font-size:12px;line-height:1.65;word-break:break-word}.wb-d-explain .wb-d-note{margin:0;color:#667085;font-size:12px;line-height:1.65}'
 
 
 GLOBAL_VISUAL_CSS = r'''
@@ -31194,6 +31024,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     preloadAttempted.clear();
     noticeFetchedAt = -Infinity;
   }}
+  // 加入或取消套牢區提醒後，先前預載的通知台就舊了。
+  document.addEventListener('stockbot:noticeschanged', function() {{
+    Array.from(preloadedPages.keys()).forEach(function(item) {{
+      if (item.split('?')[0] === '/web/notifications') preloadedPages.delete(item);
+    }});
+    if (noticePreload) noticePreload.controller.abort();
+    noticeFetchedAt = -Infinity;
+  }});
   document.addEventListener('stockbot:pagecontentready', function() {{
     if (location.pathname === '/web/portfolio' && preloadView !== location.pathname) {{
       preloadAttempted.clear();
@@ -31673,7 +31511,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   }}, true);
 
   // 套牢籌碼分布同樣只在展開時載入。
-  // 它要重抓那一檔的三個月日K，若在頁面載入時就為每一檔計算，
+  // 它要重抓那一檔的十年日K，若在頁面載入時就為每一檔計算，
   // 十幾檔持股會多出十幾次請求，而多數人只會看其中一兩檔。
   window.loadPositionChips = function (details) {{
     if (!details || details.dataset.loaded === '1' || !details.open) return;
@@ -34758,7 +34596,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 _NOTICE_READ_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="notice-read")
 
 
-_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events"})
+_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events", "zone"})
 _NOTICE_SHARED_CACHE = {}
 _NOTICE_SHARED_CACHE_LOCK = threading.Lock()
 _NOTICE_SHARED_SECONDS = 60.0
@@ -34854,7 +34692,7 @@ def web_notifications(uid):
         except Exception as exc:
             print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
     center_html = render_center(category, feeds, unavailable, page, allowed=allowed,
-                                us_close=us_close)
+                                us_close=us_close, zones=_zone_alerts_of(uid))
     response = make_response(respond_page("通知台", NOTIFY_SETTINGS_ENTRY_HTML + center_html, "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -35895,7 +35733,7 @@ def web_positions(uid):
       </details>
       <details class="disclosure chipdist" data-code="{code_attr}" ontoggle="window.loadPositionChips(this)">
         <summary>套牢籌碼分布</summary>
-        <div class="chipdist-body"><div class="sub">展開後載入近三個月分布…</div></div>
+        <div class="chipdist-body"><div class="sub">展開後估算大家的成本…</div></div>
       </details>
       {lots_html(p, name, price['close'])}
     </div>"""
@@ -39208,85 +39046,302 @@ def render_pick_factors(mode_label, fa):
     return "".join(out)
 
 
-def render_chip_bins(code, name, data):
-    """
-    籌碼分布橫條圖。上方套牢用紅、現價那格用黃銅、下方用綠。
+_COST_CACHE = {}
+_COST_LOCK = threading.Lock()
+_OUTSTANDING = {"at": 0.0, "shares": {}}
+_OUTSTANDING_LOCK = threading.Lock()
 
-    必須把限制寫在圖下面：這是用日收盤價近似的，不是券商的分價量。
-    不寫的話會被當成真的籌碼分布，而那會誤導判斷。
-    """
-    if not data or not data.get("bins"):
-        return ('<div class="sub">這檔的日K資料不足，無法估算籌碼分布。</div>')
 
-    price = data["price"]
-    max_ratio = data["max_ratio"] or 1
-    above_total = sum(b["ratio"] for b in data["bins"] if b["above"])
-    rows = []
-    for b in reversed(data["bins"]):
-        width = max(1.5, b["ratio"] / max_ratio * 100)
-        if b.get("current"):
-            color, tag = "var(--brass)", "現價"
-        elif b["above"]:
-            color, tag = "#A82A20", ""
-        else:
-            color, tag = "#155C42", ""
-        rows.append(f"""
-<div class="chip-row">
-  <span class="chip-price">{b['low']:,.1f}–{b['high']:,.1f}</span>
-  <span class="chip-bar"><i style="width:{width:.1f}%;background:{color}"></i></span>
-  <span class="chip-pct">{b['ratio'] * 100:.1f}%</span>
-  <span class="chip-tag">{tag}</span>
-</div>""")
+def _outstanding_shares(code):
+    """總股數（集保股權分散表合計，上市、上櫃、ETF 都有）；一週更新一次，存一份共享快照。"""
+    import chip_data
+    with _OUTSTANDING_LOCK:
+        if not _OUTSTANDING["shares"] or time.time() - _OUTSTANDING["at"] > 86400:
+            key = "tdcc_outstanding"
+            saved = _load_shared_data_snapshot(key, 60 * 86400) or {}
+            shares, day = saved.get("payload") or {}, str(saved.get("data_date") or "")[:10]
+            if day < (taiwan_today() - timedelta(days=8)).isoformat():
+                try:
+                    fresh_day, fresh = chip_data.fetch_outstanding(requests)
+                    if fresh:
+                        shares = fresh
+                        _save_shared_data_snapshot(key, fresh, data_date=datetime.strptime(fresh_day, "%Y%m%d").date())
+                except Exception as exc:
+                    print(f"⚠️ 集保總股數抓取失敗：{type(exc).__name__}", flush=True)
+            if shares:
+                _OUTSTANDING.update(at=time.time(), shares=shares)
+        return _OUTSTANDING["shares"].get(code)
 
-    return f"""
-<div class="chip-head">
-  <b>{html.escape(str(name))}</b>
-  <span class="chip-sub-tag">依歷史成交量估算</span>
-  <span class="sub">{html.escape(str(code))}・現價 {price:,.2f}・
-    近 {data['days']} 個交易日</span>
-</div>
-<div class="chip-summary">現價上方估算有約 <b>{above_total * 100:.0f}%</b> 的歷史成交量
-  （不含現價所在區間）。股價反彈至這些區域時，可能遇到較多解套賣壓。</div>
-{''.join(rows)}
-<div class="chip-note">
-  {f"低於 {data['floor']:,.0f}（現價一半）的價格區段不列入——"
-     f"那些成交帳面已獲利一倍以上，不會因為解套而賣，計入只會稀釋上方比例。"
-     f"（完整排除 {data['dropped']} 個交易日）<br>"
-     if data.get("floor") else ""}
-  這是<b>估算</b>的成本分布，不是券商的分價量表。
-  資料源只有每日的開高低收與總量，沒有盤中逐筆成交，
-  所以無法知道每一筆成交發生在哪個價位；
-  這裡是把當天的成交量，依價格區間與當日最高最低價的重疊比例分攤。
-  請當成大致的區域參考，不是精確價位。
-</div>"""
+
+def _cost_card(code, max_age=None):
+    """(內容, 套牢區, 股名)；算一次大家共用。抓不到行情時套牢區給 False，和「上方沒有套牢區」的 None 分開。"""
+    import cost_basis
+    with _COST_LOCK:
+        hit = _COST_CACHE.get(code)
+    if hit and time.time() - hit[0] < (max_age or (60 if _is_taiwan_intraday_window() else 600)):
+        return hit[1]
+    # 往回十年：換手慢的股票（台積電一年只換手兩三成）只看一年，會漏掉大部分股東。
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        waiting = pool.submit(_outstanding_shares, code)
+        quote = (get_realtime_stocks_bulk([code], rng="10y", skip_mis=True, cache_result=False,
+                                          quote_overrides=_cached_mis_quotes([code])) or {}).get(code)
+        shares = waiting.result()
+    if not quote:
+        return '<div class="sub">暫時查不到這檔的行情，請稍後再試。</div>', False, code
+    data = cost_basis.compute(quote, shares, cost_basis.day_trade_ratios(code))
+    name = stock_display_name(code, fetch_institutional_data() or {}, quote.get("name"))
+    card = (cost_basis.render(code, name, data), data["pressure"] if data else False, name)
+    if data:
+        with _COST_LOCK:
+            if len(_COST_CACHE) >= 60:
+                _COST_CACHE.pop(next(iter(_COST_CACHE)))
+            _COST_CACHE[code] = (time.time(), card)
+    return card
 
 
 @app.route("/web/api/chip-bins")
 @web_login_required
 def web_chip_bins(uid):
-    """
-    單一標的的籌碼分布。點開才呼叫——它要重抓那一檔的三個月日K，
-    放在列表載入時算會拖慢整頁，而多數人只會點開其中一兩檔。
-    """
+    """「大家的成本在哪」：點開才算，要抓那一檔十年日線。算法見 cost_basis.py。"""
+    import cost_basis
+    import zone_alerts
     code = normalize_code(request.args.get("code", ""))
     if not code:
         return '<div class="sub">股票代號不正確。</div>'
     try:
-        # 抓一年而不是三個月。
-        # 套牢籌碼要看的是「還有多少人買在更高的價位」，
-        # 而那些人可能是半年前買的——只看三個月會把更早的套牢區整段漏掉。
-        # 實例：光聖 6442 現價 1,755，三個月窗口算出上方只有 17%，
-        # 但券商圖上 2,540 的高點與 2,000 以上的大量都在更早，沒被納入。
-        quote = get_realtime_stock(code, rng="1y")
-        if not quote:
-            return '<div class="sub">暫時查不到這檔的行情，請稍後再試。</div>'
-        data = compute_chip_bins(quote)
-        name = stock_display_name(code, fetch_institutional_data() or {},
-                                  quote.get("name"))
-        return render_chip_bins(code, name, data)
+        body, _block, name = _cost_card(code)
     except Exception as exc:
-        print(f"❌ 籌碼分布失敗 {code}: {exc}")
-        return '<div class="sub">籌碼分布暫時無法計算，請稍後再試。</div>'
+        print(f"❌ 成本分布失敗 {code}: {exc}")
+        return '<div class="sub">成本分布暫時無法計算，請稍後再試。</div>'
+    try:
+        on = any(alert["code"] == code for alert in _zone_alert_rows(uid))
+        button = zone_alerts.button(code, name, on, _zone_reach(uid))
+    except Exception as exc:
+        print(f"⚠️ 套牢區提醒狀態讀取失敗：{type(exc).__name__}", flush=True)
+        button = ""
+    return body.replace(cost_basis.BUTTON_SLOT, button)
+
+
+# ───────── 套牢區提醒（判斷和文案在 zone_alerts.py） ─────────
+_ZONE_COLUMNS = ("user_id", "code", "name", "state", "low", "high", "stop", "level_day", "touched_on", "checked_on", "resolved_on")
+_ZONE_LOCK = threading.Lock()
+_ZONE_REFRESH = 6   # 一輪最多重算幾檔區間：每檔要抓十年日線，分幾輪做完
+
+
+def _zone_sql(sql, args=(), fetch=False):
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, args)
+        rows = cur.fetchall() if fetch else cur.rowcount
+        conn.commit()
+        cur.close()
+        return rows
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        release_db_connection(conn)
+
+
+def _zone_alert_rows(uid=None):
+    where = " WHERE user_id = %s" if uid is not None else ""
+    rows = _zone_sql(f"SELECT {', '.join(_ZONE_COLUMNS)} FROM zone_alerts{where} ORDER BY created_at DESC",
+                     (str(uid),) if uid is not None else (), fetch=True)
+    return [dict(zip(_ZONE_COLUMNS, row)) for row in rows]
+
+
+def _zone_alerts_of(uid):
+    """通知台最上面那塊；讀不到就先不顯示，不影響其他通知。"""
+    try:
+        return _zone_alert_rows(uid)
+    except Exception as exc:
+        print(f"⚠️ 套牢區提醒清單讀取失敗：{type(exc).__name__}", flush=True)
+        return []
+
+
+def _zone_reach(uid):
+    """手機收不收得到：有開 App 通知，或帳號連著 LINE。"""
+    return bool(_web_push_subscriptions(uid) or _line_chat_id(uid))
+
+
+def _zone_said_today(day):
+    """今天已經講過套牢區的 {(使用者, 代號, 方向)}。"""
+    import zone_alerts
+    try:
+        rows = _zone_sql("SELECT user_id, code, kind FROM zone_alert_events WHERE day = %s", (day,), fetch=True)
+    except Exception:
+        return set()
+    return {(str(uid), code, zone_alerts.SIDE[kind]) for uid, code, kind in rows}
+
+
+def _zone_set(alert, **changes):
+    """改一筆提醒；使用者剛好取消時不會改到東西，回 False。"""
+    alert.update(changes)
+    return bool(_zone_sql(f"UPDATE zone_alerts SET {', '.join(key + ' = %s' for key in changes)} WHERE user_id = %s AND code = %s",
+                          (*changes.values(), alert["user_id"], alert["code"])))
+
+
+@app.route("/web/api/zone-alert", methods=["POST"])
+@web_login_required
+def web_zone_alert(uid):
+    """把一檔加入或移出套牢區提醒。"""
+    import zone_alerts
+    if not _same_origin_json_post():
+        abort(403)
+    data = request.get_json(silent=True) or {}
+    code = normalize_code(str(data.get("code") or ""))
+    if not code:
+        return _push_json({"ok": False, "error": "股票代號不正確。"}, 400)
+    if not data.get("on"):
+        _zone_sql("DELETE FROM zone_alerts WHERE user_id = %s AND code = %s", (str(uid), code))
+        return _push_json({"ok": True, "on": False, "note": zone_alerts.note(False, True)})
+    mine = _zone_alert_rows(uid)
+    if len(mine) >= zone_alerts.LIMIT and all(alert["code"] != code for alert in mine):
+        return _push_json({"ok": False, "error": f"最多同時等 {zone_alerts.LIMIT} 檔，先到通知台取消幾檔。"}, 409)
+    try:
+        # 剛剛才看過這張卡片，用同一份區間，存的價位和畫面上一樣。
+        _body, block, name = _cost_card(code, max_age=1800)
+    except Exception as exc:
+        print(f"⚠️ 套牢區提醒加入失敗 {code}: {type(exc).__name__}", flush=True)
+        block = False
+    if block is False:
+        return _push_json({"ok": False, "error": "暫時算不出這檔的套牢區，請稍後再試。"}, 503)
+    first = zone_alerts.first_state(block, taiwan_today())
+    _zone_sql(f"""INSERT INTO zone_alerts (user_id, code, name, {', '.join(first)}) VALUES (%s, %s, %s, {', '.join(['%s'] * len(first))})
+                  ON CONFLICT (user_id, code) DO NOTHING""", (str(uid), code, str(name), *first.values()))
+    return _push_json({"ok": True, "on": True, "note": zone_alerts.note(True, _zone_reach(uid))})
+
+
+def _official_closes(day):
+    """官方收盤價 {代號: 收盤}；上市上櫃都公布了才有，還沒公布回空的，下一輪再看。"""
+    import hot_rank
+    try:
+        rows = hot_rank._get_day(day, requests, _HotRankDayStore())
+    except Exception as exc:
+        print(f"套牢區提醒：收盤價還沒齊（{type(exc).__name__}）", flush=True)
+        return {}
+    return {code: row["close"] for code, row in rows.items()}
+
+
+def push_zone_alerts():
+    """套牢區提醒：盤中看有沒有碰到，收盤後看站上還是跌破。"""
+    if not _ZONE_LOCK.acquire(blocking=False):
+        return "套牢區提醒：上一輪還沒跑完"
+    try:
+        return _push_zone_alerts()
+    finally:
+        _ZONE_LOCK.release()
+
+
+_ZONE_CLOSE = {"at": 0.0}
+
+
+def _queue_zone_close(now):
+    """收盤後 14:00 起每 10 分鐘看一次，官方收盤價一公布就知道套牢區有沒有結果；看完的不會重講。"""
+    if not 14 <= now.hour < 22 or time.time() - _ZONE_CLOSE["at"] < 600 or not is_twse_trading_day(now.date()):
+        return
+    _ZONE_CLOSE["at"] = time.time()
+
+    def run():
+        try:
+            print(push_zone_alerts(), flush=True)
+        except Exception as exc:
+            print(f"⚠️ 套牢區收盤檢查失敗：{type(exc).__name__}: {exc}", flush=True)
+
+    threading.Thread(target=run, name="zone-close", daemon=True).start()
+
+
+def _push_zone_alerts():
+    import zone_alerts
+    from exdividend import previous_trading_day
+    day, now = taiwan_today(), taiwan_now()
+    if not is_twse_trading_day(day):
+        return "套牢區提醒：今天休市"
+    alerts = _zone_alert_rows()
+    if not alerts:
+        return "套牢區提醒：沒有人在等"
+    intraday, events = _is_taiwan_intraday_window(), []
+    if not intraday and now.hour < 14:
+        return "套牢區提醒：等收盤價"
+    codes = {alert["code"] for alert in alerts}
+    exdiv = {item["code"]: item for item in _exdiv_schedule(saved_first=True) if item.get("ex_date") == day.isoformat()}
+    lines = _alert_lines(codes, 60, day) if intraday else {}
+    waiting_close = any(alert["state"] == "touched" and alert["checked_on"] != day for alert in alerts)
+    closes = _official_closes(day) if not intraday and waiting_close else {}
+    yesterday = previous_trading_day(day, is_twse_trading_day)
+
+    def happened(alert, kind, price, on):
+        events.append({**{key: alert[key] for key in ("user_id", "code", "name", "high", "stop")}, "kind": kind, "price": price, "day": on})
+
+    def waited(since, until):
+        return sum(is_twse_trading_day(since + timedelta(days=n)) for n in range(1, (until - since).days + 1))
+
+    # 一、碰到過的：看收盤。盤中順便補看昨天，免得昨天收盤後的排程沒跑到。
+    for alert in alerts:
+        if alert["state"] != "touched":
+            continue
+        line = lines.get(alert["code"])
+        on, price = (yesterday, line and line["prev"]) if intraday else (day, closes.get(alert["code"]))
+        if price and alert["touched_on"] <= on and (alert["checked_on"] is None or alert["checked_on"] < on) and not (intraday and alert["code"] in exdiv):
+            result = zone_alerts.outcome(alert, price, on, waited(alert["touched_on"], on))
+            shown = dict(alert)
+            if not result:
+                _zone_set(alert, checked_on=on)
+            elif _zone_set(alert, state="watch", low=None, high=None, stop=None, level_day=None, touched_on=None, checked_on=None, resolved_on=on):
+                if result != "expired":
+                    happened(shown, result, price, on)
+        # 除息當天股價會往下調同樣的金額，固定住的價位跟著調，才不會變成假的跌破。
+        cash = (exdiv.get(alert["code"]) or {}).get("cash")
+        if intraday and cash and alert["state"] == "touched" and alert["level_day"] != day:
+            _zone_set(alert, level_day=day, **{key: alert[key] - cash for key in ("low", "high", "stop")})
+
+    # 二、還在等的：盤中看有沒有碰到。區間一天重算一次。
+    if intraday:
+        stale = sorted({alert["code"] for alert in alerts if alert["state"] == "watch" and alert["level_day"] != day})[:_ZONE_REFRESH]
+        blocks = {}
+        for code in stale:
+            try:
+                blocks[code] = _cost_card(code)[1]
+            except Exception as exc:
+                print(f"⚠️ 套牢區重算失敗 {code}: {type(exc).__name__}", flush=True)
+        for alert in alerts:
+            line = lines.get(alert["code"])
+            if alert["state"] != "watch" or not line:
+                continue
+            price = line["p"][-1][1]
+            if alert["level_day"] != day:
+                block = blocks.get(alert["code"], False)
+                if block is False:
+                    continue
+                usable = bool(block) and (block["state"] == "ahead" or zone_alerts.reached(alert, block, day))
+                _zone_set(alert, level_day=day, **{key: block[key] if usable else None for key in ("low", "high", "stop")})
+                touched = usable and block["state"] == "inside"
+            else:
+                touched = alert["high"] is not None and max(point[1] for point in line["p"]) >= alert["low"]
+            if touched and _zone_set(alert, state="touched", touched_on=day, checked_on=None):
+                happened(alert, "touch", price, day)
+
+    # 三、先寫進通知台，再送手機。
+    per_user = {}
+    for event in events:
+        _zone_sql("INSERT INTO zone_alert_events (user_id, code, name, kind, day, price, high, stop) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                  tuple(event[key] for key in ("user_id", "code", "name", "kind", "day", "price", "high", "stop")))
+        per_user.setdefault(event["user_id"], []).append(event)
+    sent = 0
+    for uid, mine in per_user.items():
+        if is_user_quiet_hours(uid):
+            continue
+        for title, body, hit, kind in zone_alerts.messages(mine):
+            message = TextSendMessage(text=f"{title}\n{body}")
+            message._app_push = {"title": title, "body": body, "tag": f"zone-{hit[0]}-{kind}",
+                                 "url": zone_alerts.link(hit[0]) if len(hit) == 1 else "/web/notifications?kind=zone"}
+            try:
+                _push_line_with_retry(uid, message)
+                sent += 1
+            except Exception as exc:
+                print(f"❌ 套牢區提醒送出失敗：{type(exc).__name__}", flush=True)
+    return f"套牢區提醒：看了 {len(codes)} 檔，{len(events)} 件，送出 {sent} 則"
 
 
 @app.route("/web/api/pick-factors")
@@ -51093,9 +51148,6 @@ def compute_screener_rows(mode, inst=None, revenue=None, valuation=None,
                 # MACD 交叉。同樣只標示不加分——
                 # 單看 MACD 在強勢股上太常見，跟 20/60 均線一起看才有分量。
                 "macd_cross": macd_cross_state(price),
-                # 現價上方尚未解套的籌碼比例。清單列直接顯示，
-                # 完整分布圖仍是點開才算（那要重抓日K）。
-                "chip_above": chip_above_ratio(price),
                 "pos": price.get("pos_vs_60d_high"),
                 "ma20": price.get("ma20"),
                 "ma60": price.get("ma60"),
@@ -51571,6 +51623,10 @@ def _market_monitor_tick():
         except Exception as exc:
             print(f"法人資料更正暫緩：{type(exc).__name__}", flush=True)
         try:
+            _queue_zone_close(now)
+        except Exception as exc:
+            print(f"套牢區收盤檢查暫緩：{type(exc).__name__}", flush=True)
+        try:
             _queue_today_picks(now)
             _queue_deferred_snapshot(now)
         except Exception as exc:
@@ -51654,6 +51710,11 @@ def cron_short_term_live():
 
 
 def _key_level_tick():
+    # 套牢區先看：同一檔同方向已經講過，關鍵價位就不再重複一則。
+    try:
+        print(push_zone_alerts(), flush=True)
+    except Exception as exc:
+        print(f"⚠️ 套牢區提醒檢查失敗：{type(exc).__name__}: {exc}", flush=True)
     try:
         print(push_key_level_alerts(base_url=DEFAULT_WEB_BASE_URL), flush=True)
     except Exception as exc:
@@ -54065,7 +54126,7 @@ def render_workbench_body(initial_tab=""):
     return '<details class="wb-chip-inline" data-chip-code="'+esc(code)+'">'
       +'<summary>套牢籌碼分布　<small>點開後載入</small></summary>'
       +'<div class="wb-chip-inline-body"><span class="wb-chip-dist-hint">'
-      +'以近三個月日K估算，展開才計算。</span></div></details>';
+      +'展開才估算大家的成本。</span></div></details>';
   }
   // toggle 事件不會冒泡，所以用捕獲階段委派；
   // 這樣清單重新渲染後也不必重新綁定每一列。
@@ -54848,7 +54909,7 @@ function bindFactors(){
       }
       out+=spRow('why','為什麼選進來？',parts.reasons[0]||'這份資料沒有保存原因',parts.reasons.length?parts.reasons.length+' 個原因':'—','soft',analysis(parts.evidence));
     }
-    out+=spRow('cost','大家的成本在哪？','近三個月成交分布','看分布','soft','<div class="wb-chip-dist"><div class="wb-chip-dist-body"></div></div>');
+    out+=spRow('cost','大家的成本在哪？','估算現在的股東買在哪','看分布','soft','<div class="wb-chip-dist"><div class="wb-chip-dist-body"></div></div>');
     return '<section class="wbk-card sp-qa">'+out+'</section>';
   }
   /* 收合列點開才需要的內容：法人每日圖、套牢籌碼分布。 */
@@ -55051,7 +55112,7 @@ function bindFactors(){
     if(!row||!row.code||row.source==='ETF'||!host)return;
     var box=document.createElement('details');
     box.className='wb-chip-dist';
-    box.innerHTML='<summary>套牢籌碼分布 <small>近三個月</small></summary><div class="wb-chip-dist-body"></div>';
+    box.innerHTML='<summary>套牢籌碼分布 <small>估算</small></summary><div class="wb-chip-dist-body"></div>';
     host.appendChild(box);
     bindChipDist(box,row);
   }
