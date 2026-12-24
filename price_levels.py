@@ -6,6 +6,7 @@ bars 由舊到新，每根是 (日期, 收盤, 最高, 最低, …)。
 
 RADIUS = 2
 TOLERANCE = 0.015
+REACH = 0.20       # 離現價超過兩成的價位，拿來決定續抱或賣出沒有意義
 
 
 def _pivots(bars, side):
@@ -53,7 +54,7 @@ def structure_level(bars, close, side, ma20=None, ma60=None):
 
 
 def nearby(bars, close):
-    """(支撐, 壓力)：離現價最近、有根據的兩個價位，找不到的給 None。
+    """(支撐, 壓力)：離現價最近、有根據的兩個價位，兩成以內找不到的給 None。
 
     bars 只放到前一個交易日。和個股頁「支撐和壓力在哪」同一套，包括結構證據不足時退回均線和區間高低點。
     """
@@ -71,4 +72,5 @@ def nearby(bars, close):
     if resistance is None:
         highs = [max(bar[2] for bar in bars[-20:]), max(bar[2] for bar in bars)]
         resistance = min((round(x, 2) for x in highs if x > close), default=None)
-    return support, resistance
+    near = lambda level: level if level is not None and abs(level / close - 1) <= REACH else None
+    return near(support), near(resistance)

@@ -126,6 +126,13 @@ def test_new_high_has_no_pressure_and_short_history_says_so():
     assert short["pressure"] is None and "日線太短" in cost_basis.render("1111", "測試", short)
 
 
+def test_prices_too_far_away_are_left_out():
+    rows = [(c - 2, c + 2, c, 5) for c in [100, 104, 108, 104, 100, 96, 92, 96] * 9] + [(159, 161, 160, 5)]
+    data = cost_basis.compute(_stock(rows), 1000)
+    assert data["pressure"]["stop"] is None and data["pressure"]["high"] is None
+    assert "離現價 20% 內找不到" in cost_basis.render("1111", "測試", data)
+
+
 def test_advice_names_the_two_prices():
     for tail, title in (([(101, 100)], "碰到壓力"), ([(101, 100), (90, 86)], "賣出訊號"), ([(101, 100), (113, 112)], "可以續抱")):
         data = _range(*tail)
