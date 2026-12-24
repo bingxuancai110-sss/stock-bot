@@ -27,7 +27,7 @@ def test_big_board_ranks_weekly_increase_and_skips_fully_held():
 
 
 def test_render_zones_sheet_and_empty_tdcc_message():
-    page = hc.render_zones(date(2026, 12, 18), {"trust": [], "foreign": []}, "20261218", [], False, sheet=True)
+    page = hc.render_zones(date(2026, 12, 18), {"trust": [], "foreign": []}, "20261218", [], False)
     assert "hc-ztabs" in page and "下一週的資料進來" in page
 
 
@@ -42,7 +42,7 @@ def test_margin_board_ranks_by_relative_drop():
     assert [r["code"] for r in items] == ["2317", "2330"]  # 比例大的在前；小餘額與非個股排除
     assert items[0]["drop"] == 2500 and items[0]["name"] == "鴻海"
     assert hc.margin_board(days[:2])[1] == []
-    html = hc.render_zones(None, {"trust": [], "foreign": []}, None, [], False, sheet=True, margin=(d, items, 5))
+    html = hc.render_zones(None, {"trust": [], "foreign": []}, None, [], False, margin=(d, items, 5))
     assert "融資減少" in html and 'id="hc-z3"' in html
 
 
@@ -66,9 +66,26 @@ def test_render_lock_limits_to_ten_rows():
     assert len(hc._lock_sorted(board["foreign"], "p")) == 10
 
 
-def test_placeholder_inlines_prepared_body():
-    assert "data-hc-inline" not in hc.placeholder("after")
-    page = hc.placeholder("after", "<p>已備好</p>")
-    assert "已備好" in page and "data-hc-loaded" in page
-    fab = hc.placeholder("fab", "<p>已備好</p>")
-    assert "已備好" in fab and "data-hc-inline" in fab
+def test_bubble_inlines_prepared_body_and_carries_its_day():
+    day = date(2026, 12, 26)
+    assert "data-hc-inline" not in hc.placeholder(day)
+    page = hc.placeholder(day, "<p>已備好</p>")
+    assert "已備好" in page and "data-hc-loaded" in page and 'data-hc-fab="2026-12-26"' in page
+
+
+def test_bubble_shows_only_on_closed_days():
+    import threading
+    import time
+
+    from tests.main_function_loader import functions_tree
+    scope = {"time": time, "_HOME_CHIPS_LOCK": threading.Lock(), "_restore_home_chips": lambda: None,
+             "_HOME_CHIPS_CACHE": {"html": "<p>x</p>", "at": time.time()}}
+    exec(compile(functions_tree({"_home_chips_placeholder"}), "<home>", "exec"), scope)
+    for day, closed in ((date(2026, 12, 24), False), (date(2026, 12, 25), True), (date(2026, 12, 26), True)):
+        scope.update(taiwan_today=lambda day=day: day, is_twse_trading_day=lambda d, closed=closed: not closed)
+        assert ("hc-bubble" in scope["_home_chips_placeholder"]()) is closed
+
+
+def test_scoped_css_leaves_the_bubble_behind():
+    css = hc.scoped_css("#wb-rows")
+    assert "#hv2" not in css and "#wb-rows .hc-card" in css and "hc-bubble" not in css and "hc-fold" not in css

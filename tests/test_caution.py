@@ -156,11 +156,8 @@ def test_old_results_are_not_shown():
     assert caution.fresh_rows(saved, D.date(2026, 12, 24)) == {} == caution.fresh_rows(None, D.date(2026, 12, 24))
 
 
-def test_stock_page_and_compare_show_it():
+def test_stock_page_shows_it():
     row = [-20, 60, 4, 40, 15]
     page = stock_page.render_answers("1111", None, None, None, [], warned=row)
     assert re.search(r'data-q="caution"><summary><span class="sp-t"><b>避雷</b>', page)
     assert 'data-q="caution"' not in stock_page.render_answers("1111", None, None, None, [])
-    card = caution.compare_card([{"name": "甲", "caution": row}, {"name": "乙", "caution": [1, 90, 0, 90, 0]}, {"name": "某金", "caution": None}])
-    assert "營收變差、常虧損、離高點遠" in card and "沒有" in card and "不適用" in card
-    assert caution.compare_card([{"name": "0050"}]) == ""

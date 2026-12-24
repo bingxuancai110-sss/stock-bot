@@ -135,15 +135,17 @@
   let viewFrame = 0;
   document.addEventListener("submit", event => {
     const form = event.target.closest("#industry-map .im-controls:not(.im-detail-controls)");
-    const board = document.querySelector("#industry-map [data-im-window]");
-    if (!form || !board || typeof window.stockBotSwitchPage !== "function") return;
+    if (!form || typeof window.stockBotSwitchPage !== "function") return;
     const target = new URL(form.action);
     target.search = new URLSearchParams(new FormData(form));
-    const days = target.searchParams.get("days");
-    if (days === board.dataset.imWindow) return;
     event.preventDefault();
     window.stockBotSwitchPage(target.href, true);
   }, true);
+  // 期間、分類選了就換，不用再按「套用」；搜尋和進階篩選照樣按按鈕送出。
+  document.addEventListener("change", event => {
+    const field = event.target.closest("#industry-map .im-controls:not(.im-detail-controls) .im-control-row select");
+    if (field) field.form.requestSubmit();
+  });
 
   function readingArea() {
     const header = document.querySelector(".app-header")?.getBoundingClientRect();
@@ -289,12 +291,10 @@
     deckView = {reset};
   }
 
-  const lastMarketView = new WeakMap();
   function activatePanel(root, requested, href) {
     const active = root.querySelector("[data-im-active-panel]");
     if (!active) return false;
-    const target = requested === "market" ? lastMarketView.get(root) ||
-      new URL(href).searchParams.get("kind") || "industry" : requested;
+    const target = requested;
     const old = active.dataset.imActivePanel;
     if (old === target) {
       window.finishPageNavLoader?.();
@@ -306,7 +306,6 @@
     document.dispatchEvent(new CustomEvent("stockbot:industry-panelleaving"));
     stopReveal();
     clearDeck();
-    if (old !== "strength") lastMarketView.set(root, old);
     const parked = document.createElement("template");
     parked.dataset.imPanel = old;
     parked.content.append(...active.childNodes);
@@ -314,15 +313,12 @@
     active.append(prepared.content);
     prepared.remove();
     active.dataset.imActivePanel = target;
-    root.querySelector(":scope > .im-freshness").hidden = target === "strength";
     root.querySelectorAll(".im-primary-tabs a[data-im-local-view]").forEach(link => {
-      const selected = (link.dataset.imLocalView === "strength") === (target === "strength");
-      if (selected) link.setAttribute("aria-current","page");
+      if (link.dataset.imLocalView === target) link.setAttribute("aria-current","page");
       else link.removeAttribute("aria-current");
     });
     const board = active.querySelector("[data-im-board]");
-    const destination = target === "strength" ? href : board?.dataset.imBoard || href;
-    const state = new URL(destination, location.href);
+    const state = new URL(board?.dataset.imBoard || href, location.href);
     const token = new URL(location.href).searchParams.get("t");
     if (token) state.searchParams.set("t", token);
     history.replaceState(history.state, "", state);
@@ -440,20 +436,6 @@
         activatePanel(link.closest("#industry-map"), link.dataset.imLocalView, link.href)) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      return;
-    }
-    const jumps = link.closest(".im-jumps");
-    if (jumps) {
-      const section = document.getElementById(link.hash.slice(1));
-      if (!section) return;
-      event.preventDefault();
-      jumps.querySelectorAll("a").forEach((item) => item.removeAttribute("aria-current"));
-      link.setAttribute("aria-current", "location");
-      const previous = jumps.parentElement.querySelector(".im-jump-target");
-      if (previous) previous.classList.remove("im-jump-target");
-      section.classList.add("im-jump-target");
-      section.querySelector("h2").focus({preventScroll: true});
-      section.scrollIntoView({block: "start", behavior: reduceMotion.matches ? "instant" : "smooth"});
       return;
     }
     if (link.classList.contains("im-source-jump")) {

@@ -6,7 +6,7 @@ from flask import Flask, request
 
 from industry_map import Catalogue, base_catalogue, catalogue_source, contiguous_days, period_metrics, quadrant, summarize
 from industry_map_store import bundled_seed
-from industry_map_ui import line_text, render, tag_links
+from industry_map_ui import home, parse_options, line_text, render, tag_links
 
 
 @pytest.fixture(scope="module")
@@ -91,12 +91,12 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
         active_heat = page.split('class="im-grid im-deck-latest">', 1)[1].split('</div>', 1)[0]
         assert 0 < active_heat.count('class="im-tile ') <= 12
         assert 'data-im-before=' in active_heat and 'data-im-place=' in active_heat
-        assert 'data-im-panel="concept"' in page and 'data-im-panel="strength"' in page
+        assert [f'data-im-local-view="{view}"' in page for view in ("overview", "heat", "rotation", "ranking")] == [True] * 4
+        assert page.count('data-im-local-view=') == 4 and '大類產業' in page and '細分概念' in page
         assert f'data-im-deck="{seed["days"][-3]["day"]}"' in page
         assert '進階篩選' in page and 'id="im-heat"' in page
         assert 'id="im-rotation"' in page and 'id="im-ranking"' in page
         assert '四象限產業輪動及歷史軌跡' in page
-        assert all(f'href="#im-{section}"' in page for section in ("heat", "rotation", "ranking"))
         key = catalogue.stock_tags["2308"][0][0]
         details = client.get(f"/web/industry-map?group={key}&days=5").get_data(as_text=True)
         assert '完整成分股' in details and '2308' in details
@@ -113,18 +113,26 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
 def test_concept_view_defaults_to_today_and_keeps_explicit_period(seed, catalogue):
     default = render(catalogue, seed["days"], {}, {"view": "concept-strength"})
     explicit = render(catalogue, seed["days"], {}, {"view": "concept-strength", "days": "5"})
-    assert '<div class="im-freshness" hidden>' in default
-    assert '<div class="im-freshness" hidden>' in explicit
+    assert 'data-im-active-panel="ranking"' in default
     assert 'data-im-rank-period="1" aria-pressed="true"' in default
     assert 'data-im-rank-period="5" aria-pressed="true"' in explicit
 
 
+def test_old_links_open_the_matching_tab(seed, catalogue):
+    for args, tab in (({}, "overview"), ({"view": "market"}, "heat"), ({"kind": "concept"}, "heat"),
+                      ({"view": "rotation"}, "rotation"), ({"view": "ranking"}, "ranking"),
+                      ({"view": "concept-strength"}, "ranking"), ({"view": "nope"}, "overview")):
+        html = render(catalogue, seed["days"], {}, args)
+        assert f'data-im-active-panel="{tab}"' in html, args
+
+
 def test_market_rank_motion_keeps_previous_leader_that_fell_to_another_page(seed, catalogue):
-    html = render(catalogue, seed["days"], {}, {"kind": "concept"})
+    options, page = parse_options({"kind": "concept"})
+    html = home(catalogue, seed["days"], options, page)["ranking"]
     ranking = html.split('id="im-ranking"', 1)[1].split("</section>", 1)[0]
     first_page, outside = ranking.split('<p class="im-rank-outside">', 1)
     assert first_page.count('class="im-concept-rank"') == 12
-    assert '第 1 → 第 21 名' in outside
+    assert '名次 1 變為 21' in outside
 
 def test_existing_bot_wiring_keeps_industry_map_in_more_and_reads_closes_only():
     source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")

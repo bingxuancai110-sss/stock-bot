@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from datetime import datetime, timedelta
-from html import escape
 
 import quarterly_financials
 import swing_list
@@ -308,18 +307,3 @@ DETAIL_CSS = """
 #sp-detail .cau-row i{grid-column:1/-1;display:block;height:6px;border-radius:3px;overflow:hidden;background:var(--line,#E6EBF0)}
 #sp-detail .cau-row u{display:block;height:100%;border-radius:3px;background:var(--faint,#9AAAB8)}#sp-detail .cau-row.on u{background:var(--st-warn,#D9822B)}
 """
-
-
-def compare_card(items):
-    """比較頁：每檔中幾項、哪幾項；都沒有資料（全是 ETF、金融股）就不列。"""
-    if not any(item.get("caution") for item in items):
-        return ""
-    rows = []
-    for item in items:
-        row = item.get("caution")
-        count = hits(row)
-        text = "、".join(reasons(row)) if count else "沒有" if row else "不適用"
-        rows.append(f'<div style="display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--edge)"><b>{escape(item["name"])}</b>'
-                    f'<span{' class="cau-warn"' if count >= MIN_HITS else ""} style="text-align:right">{text}</span></div>')
-    return ('<section class="pair-card"><h3>避雷</h3><small>營收、獲利、股價的四個警訊，中兩項以上要多留意</small>'
-            + '<div style="margin-top:10px">' + "".join(rows) + "</div></section>")
