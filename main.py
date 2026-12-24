@@ -54021,15 +54021,27 @@ def render_workbench_body(initial_tab=""):
   }
   rowsEl.addEventListener('toggle',function(e){if(e.target.classList.contains('sw-k'))swingCharts();},true);
   rowsEl.addEventListener('change',function(e){if(e.target.classList.contains('sw-pick'))swingCharts();});
+  function showSwing(html){
+    var picked=rowsEl.querySelector('.sw-pick:checked');
+    rowsEl.innerHTML=html;
+    if(picked&&document.getElementById(picked.id))document.getElementById(picked.id).checked=true;
+    swingCharts();window.sbLive(rowsEl,api);
+  }
+  // 頁面一直開著：過了更新時間就自己換新名單；正在看某一檔時不打斷
+  function swingTick(){
+    if(state.source==='波段'&&!document.hidden&&state.swingHtml&&Date.now()>=state.swingUntil&&!rowsEl.querySelector('.sw-k[open]'))renderSwing();
+  }
+  setInterval(swingTick,30000);document.addEventListener('visibilitychange',swingTick);
   function renderSwing(){
     count.textContent='';note.textContent='';status.textContent='波段清單';
-    if(state.swingHtml){rowsEl.innerHTML=state.swingHtml;swingCharts();window.sbLive(rowsEl,api);return;}
-    rowsEl.innerHTML='<div class="wb-empty" role="status">正在讀取波段清單…</div>';
+    if(state.swingHtml&&!rowsEl.querySelector('#swing-list')){showSwing(state.swingHtml);}
+    if(state.swingHtml&&Date.now()<state.swingUntil)return;
+    if(!state.swingHtml)rowsEl.innerHTML='<div class="wb-empty" role="status">正在讀取波段清單…</div>';
     if(state.swingLoading)return;
     state.swingLoading=true;
     fetch(api('/web/api/workbench/swing'),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(function(data){
-      state.swingLoading=false;state.swingHtml=data.html;if(state.source==='波段'){rowsEl.innerHTML=data.html;swingCharts();window.sbLive(rowsEl,api);}
-    }).catch(function(){state.swingLoading=false;if(state.source==='波段')rowsEl.innerHTML='<div class="wb-empty">波段清單暫時讀不到，稍後再點一次。</div>';});
+      state.swingLoading=false;state.swingUntil=Date.now()+data.fresh_seconds*1000;if(data.html===state.swingHtml&&rowsEl.querySelector('#swing-list'))return;state.swingHtml=data.html;if(state.source==='波段')showSwing(data.html);
+    }).catch(function(){state.swingLoading=false;state.swingUntil=Date.now()+120000;if(state.source==='波段'&&!state.swingHtml)rowsEl.innerHTML='<div class="wb-empty">波段清單暫時讀不到，稍後再點一次。</div>';});
   }
   function reviewPct(v){return v==null?'待確認':(Number(v)>0?'+':'')+Number(v).toFixed(1)+'%';}
   function reviewRate(v){return v==null?'待確認':Number(v).toFixed(0)+'%';}
@@ -61697,8 +61709,12 @@ def web_workbench_swing(uid):
     import swing_list
     state = _SwingStore().load(swing_list.STATE_KEY)
     chart_css = _stock_detail_css().replace("#sp-detail", "#swing-list")
-    return _workbench_json_response({"ok": True, "html": f"<style>{chart_css}</style>"
-                                    + swing_list.render_page_body(state, is_twse_trading_day)})
+    now, times, until = taiwan_now(), (), None
+    if state and state.get("books"):
+        times, until = swing_list.schedule(state, now.replace(tzinfo=None), is_twse_trading_day)
+        until = max(int((until - now.replace(tzinfo=None)).total_seconds()), 60)
+    return _workbench_json_response({"ok": True, "fresh_seconds": until or 120, "html": f"<style>{chart_css}</style>"
+                                    + swing_list.render_page_body(state, times)})
 
 
 @app.get("/web/api/workbench/swing-flow")
