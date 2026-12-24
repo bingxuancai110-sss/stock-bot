@@ -1116,7 +1116,6 @@
   #stockbot-workbench .wb-row .wb-score-block {background:var(--wb-tint)!important;color:var(--wb-blue)!important;border-radius:12px!important;padding:7px 4px!important;text-align:center!important}
   #stockbot-workbench .wb-row .wb-score-block b {color:var(--wb-blue)!important;font-size:18px!important}
   #stockbot-workbench .wb-row-wrap details>summary {color:var(--wb-secondary)!important;background:transparent!important;min-height:44px!important}
-  #stockbot-workbench .wb-lab-hero {border:1px solid var(--wb-border)!important;background:var(--wb-tint)!important;border-radius:18px!important}
   @media(max-width:600px){
     #stockbot-workbench .wb-tools {grid-template-columns:minmax(0,1fr) auto auto!important}
     #stockbot-workbench .wb-tools label {grid-column:auto!important}
@@ -1152,33 +1151,7 @@
 /* Keep the asset switch accessible while each workspace owns its own controls. */
 @layer screener {
   #stockbot-workbench.wb-lab-active :is(.wb-tools,.wb-mobile-sort,.wb-meta,.wb-table,.wb-tabs,.wb-filter-panel,.wb-intro)[hidden] {display:none!important}
-  #stockbot-workbench .wb-lab-hero {
-    display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;
-    padding:0!important;background:none!important;box-shadow:none!important;border:0!important;margin:0 0 12px!important
-  }
-  #stockbot-workbench .wb-lab-hero h3 {margin:0!important;font-size:19px!important}
-  #stockbot-workbench #wb-lab-refresh {width:auto!important;min-height:44px!important;padding:0 14px!important;border:1px solid var(--wb-border)!important;background:var(--wb-paper)!important;color:var(--wb-blue)!important;border-radius:12px!important}
-  #stockbot-workbench .wb-lab-nav {gap:9px!important;margin:0 0 16px!important}
-  #stockbot-workbench .wb-lab-strategy {
-    display:flex!important;flex-direction:column!important;align-items:start!important;text-align:left!important;
-    gap:6px!important;padding:13px!important;margin:0!important;border-radius:16px!important;
-    background:var(--wb-paper)!important;border:1px solid var(--wb-border)!important;color:var(--wb-text)!important
-  }
-  #stockbot-workbench .wb-lab-strategy strong {font-size:15px!important}
-  #stockbot-workbench .wb-lab-strategy small {font-size:12px!important;line-height:1.5!important;color:var(--wb-secondary)!important}
-  #stockbot-workbench .wb-lab-strategy em {font:600 11px/1.6 system-ui!important;margin-top:auto!important;padding:1px 8px!important;background:var(--wb-tint)!important;border-radius:7px!important}
-  #stockbot-workbench .wb-lab-strategy.active {background:linear-gradient(125deg,#123652,#215c80)!important;box-shadow:0 5px 12px #16375522!important;border-color:transparent!important}
-  #stockbot-workbench .wb-lab-strategy.active :is(strong,small,em) {color:#fff!important;-webkit-text-fill-color:currentColor!important}
-  #stockbot-workbench .wb-lab-strategy.active em {background:#ffffff24!important}
-  #stockbot-workbench :is(.wb-lab-card) {
-    background:var(--wb-paper)!important;color:var(--wb-text)!important;border:1px solid var(--wb-border)!important;
-    border-radius:17px!important;box-shadow:0 3px 12px #102d4810!important;padding:14px!important
-  }
   #stockbot-workbench #wb-asset-tabs {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important}
-  #stockbot-workbench .wb-lab-section-head {display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;gap:8px!important;padding-inline:0!important}
-  #stockbot-workbench .wb-lab-count {flex:none!important;white-space:nowrap!important;background:var(--wb-tint)!important}
-  :root[data-ui-theme=night] #stockbot-workbench :is(.wb-lab-pick,.wb-lab-metric,.wb-lab-note,.wb-lab-category,.wb-lab-table th,#wb-lab-refresh) {background:#203649!important;color:#dcecff!important;border-color:#345064!important}
-  :root[data-ui-theme=night] #stockbot-workbench :is(.wb-lab-pick,.wb-lab-metric,.wb-lab-category) :is(b,strong,small,span:not(.wb-up,.wb-down)) {color:#dcecff!important;-webkit-text-fill-color:currentColor!important}
   #wb-drawer {
     --sheet:var(--ui-surface,#fff);--sheet-text:var(--ui-ink,#152f43);--sheet-note:#516a80;
     --sheet-edge:var(--ui-line,#dce6ef);--sheet-tint:color-mix(in srgb,var(--sheet),#579aca 9%);
@@ -1204,11 +1177,8 @@
   :root[data-ui-theme=glass] #wb-drawer {--sheet:#EEF1FF}  /* 卡片是半透明的，底要實色，後面的清單才不會透出來 */
   :root[data-ui-theme=night] #wb-drawer {--sheet:#162635;--sheet-edge:#30485c;--sheet-text:#ebf5ff;--sheet-note:#b8ccdd}
   :root[data-ui-theme=night] #wb-drawer :is(#wb-detail,.wb-d-container,.wb-analysis,.wb-analysis-block,.wb-analysis-empty,.wb-d-section-head,.wb-d-note) {background:var(--sheet)!important;color:var(--sheet-text)!important}
-  :root[data-ui-theme=night] #stockbot-workbench :is(.wb-lab-card h4,.wb-lab-hero h3,.wb-lab-strategy:not(.active) strong,.wb-lab-muted,.wb-lab-count,.wb-lab-strategy:not(.active) em) {color:var(--wb-text)!important}
   @media(prefers-reduced-motion:no-preference) {
-    #wb-detail [role=tabpanel]:not([hidden]), #stockbot-workbench :is(.wb-lab-picks-card,.wb-lab-nav) {animation:wb-row-appear .28s cubic-bezier(.22,.8,.26,1)}
-    #stockbot-workbench :is(.wb-lab-strategy,.wb-lab-pick) {transition:transform .2s cubic-bezier(.22,.8,.26,1),box-shadow .2s cubic-bezier(.22,.8,.26,1)!important}
-    #stockbot-workbench :is(.wb-lab-strategy,.wb-lab-pick):active {transform:scale(.985)}
+    #wb-detail [role=tabpanel]:not([hidden]){animation:wb-row-appear .28s cubic-bezier(.22,.8,.26,1)}
   }
   @media(prefers-reduced-motion:reduce) {#wb-drawer {transition:none!important}}
 }

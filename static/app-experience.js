@@ -204,7 +204,7 @@
   }
   function sections() {
     const result = [], seen = new Set();
-    for (const el of page.querySelectorAll('h2,.section-head,.daily-section-title,.wb-lab-section-head,.more-group-title,.hv2-sec[aria-label],.hv2-sum')) {
+    for (const el of page.querySelectorAll('h2,.section-head,.daily-section-title,.more-group-title,.hv2-sec[aria-label],.hv2-sum')) {
       if (el.closest('[hidden],[inert],[aria-hidden="true"],dialog,[role="dialog"],template,nav') ||
           !el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
       if (el.matches('.section-head') && el.querySelector('h2')) continue;
