@@ -4624,15 +4624,15 @@ def _alert_levels(code, prev, day):
 
 
 def _alert_history(day):
-    """{使用者: ({最近講過的 key}, 今天幾則)}；同一則的 key 寫入時間相同。"""
+    """{使用者: ({最近講過的 key: 最後一次是哪天}, 今天幾則)}；同一則的 key 寫入時間相同。"""
     import stock_alerts
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute("""SELECT user_id, ARRAY_AGG(event_key), COUNT(DISTINCT sent_at) FILTER (WHERE snapshot_date=%s)
+        cur.execute("""SELECT user_id, ARRAY_AGG(event_key ORDER BY snapshot_date), ARRAY_AGG(snapshot_date ORDER BY snapshot_date), COUNT(DISTINCT sent_at) FILTER (WHERE snapshot_date=%s)
                        FROM line_anomaly_sent WHERE snapshot_date > %s AND LEFT(event_key, 6) = 'level_' GROUP BY user_id""",
                     (day, day - timedelta(days=stock_alerts.QUIET_DAYS)))
-        found = {str(uid): (set(keys), int(count)) for uid, keys, count in cur.fetchall()}
+        found = {str(uid): (dict(zip(keys, days)), int(count)) for uid, keys, days, count in cur.fetchall()}
         conn.rollback()
         cur.close()
         return found
@@ -4691,13 +4691,13 @@ def _push_key_level_alerts(users, base_url):
     skipped = sorted({code for held in holdings.values() for code in held} - set(levels))
     history, sent = _alert_history(day), 0
     for uid, held in holdings.items():
-        said, count = history.get(uid, (set(), 0))
+        said, count = history.get(uid, ({}, 0))
         if count >= get_anomaly_user_settings(uid)[0]:
             continue
         hits = {}
         for code, cost in held.items():
             hit = levels.get(code) and stock_alerts.crossing(levels[code], stock_alerts.steady_prices(lines[code]["p"]), cost)
-            if hit and f'level_{code}_{hit["side"]}' not in said:
+            if hit and stock_alerts.worth_saying(hit, levels[code]["bars"], said.get(f'level_{code}_{hit["side"]}'), day):
                 hits[code] = hit
         for title, body, codes in stock_alerts.build(hits, {code: _stock_name_for_digest(code) for code in hits}):
             message = TextSendMessage(text=f"{title}\n{body}" + (f"\n\n看持股：{base_url}/web/positions" if base_url else ""))

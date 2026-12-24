@@ -94,3 +94,16 @@ def test_alert_levels_no_longer_skip_that_etf():
     exec(code, env)
     assert env["_alert_levels"]("00981A", 18.65, date(2026, 12, 24))["prev"] == 18.65
     assert env["_alert_levels"]("0050", 9.3, date(2026, 12, 24)) is None  # 分割或舊資料還是不看
+
+
+def test_a_lower_support_breaks_the_quiet_period():
+    from datetime import date
+    today, said = date(2026, 12, 28), date(2026, 12, 23)
+    bars = [("2026-12-22", 1260, 1370, 1050), ("2026-12-23", 1135, 1280, 1135), ("2026-12-24", 1215, 1230, 1110)]
+    broke = lambda *reasons: {"side": "down", "reasons": list(reasons)}
+    assert sa.worth_saying(broke(("跌破支撐", 1095)), bars, None, today)
+    assert sa.worth_saying(broke(("跌破支撐", 1095)), bars, said, today)            # 上次之後沒碰過，是新的一層
+    assert not sa.worth_saying(broke(("跌破支撐", 1120)), bars, said, today)        # 12/24 已經跌到過，來回穿越
+    assert not sa.worth_saying(broke(("跌破月線", 1000)), bars, said, today)        # 只有支撐例外
+    assert not sa.worth_saying(broke(("跌破支撐", 1095)), bars, today, today)       # 一天最多一次
+    assert not sa.worth_saying({"side": "up", "reasons": [("站上壓力", 1300)]}, bars, said, today)
