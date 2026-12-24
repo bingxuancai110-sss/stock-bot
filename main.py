@@ -44257,8 +44257,15 @@ def web_live_quotes(uid):
     if not is_twse_trading_day(now.date()) or not (8, 30) <= clock:
         return jsonify(ok=True, quotes={}, open=False), 200, {"Cache-Control": "no-store"}
     codes = [c for c in dict.fromkeys(x.strip() for x in request.args.get("codes", "").split(",")) if _STOCK_CODE.fullmatch(c)][:60]
-    found = live_quotes.fetch(codes, get_market_map() or {}, requests.get, now) if codes and clock >= (9, 0) else {}
-    quotes = {code: {**q, "lim": price_limits.state(q["price"], q["pct"], code)} for code, q in found.items()}
+    found = {}
+    if codes and clock >= (9, 0):
+        service = globals().get("_fugle_background_service")
+        if service:         # 金鑰只給本人用；其他帳號回空的，照舊用 Yahoo
+            found = {code: live_quotes.from_fugle(row) for code, row in service.quotes(uid, codes, now).items()}
+        rest = [code for code in codes if code not in found]
+        if rest:
+            found.update(live_quotes.fetch(rest, get_market_map() or {}, requests.get, now))
+    quotes = {code: {"lim": price_limits.state(q["price"], q["pct"], code), **q} for code, q in found.items()}
     return jsonify(ok=True, quotes=quotes, open=clock < (14, 30)), 200, {"Cache-Control": "no-store"}
 
 
