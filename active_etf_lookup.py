@@ -259,7 +259,7 @@ def render_lookup(products, histories, days, query, *, names=None, quotes=None, 
                '<details class="lookup-favorites-list"><summary>我的收藏</summary>'
                f'<div class="lookup-shortcuts" aria-label="自選股">{shortcuts}</div></details>'
                '<div class="lookup-feedback" role="status"></div><div class="lookup-results" data-etf-lookup-results>' + STYLE)
-    end = '</div><script src="/static/active-etf-lookup-v2.js?v=6" defer></script></section>'
+    end = '</div><script src="/static/active-etf-lookup-v2.js?v=7" defer></script></section>'
     if not query:
         return opening + '<p class="etf-caption">輸入個股代號或名稱開始查詢。</p>' + end
     matches = lookup_matches(names, query)

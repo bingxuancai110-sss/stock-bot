@@ -290,11 +290,12 @@ def render_research(view, fund, symbol, products, snapshot, index, *, names, tar
             action = "/web/active-etf/research-notification" + ("?" + urlencode({"t": token}) if token else "")
             detail = "已訂閱此 ETF" if alerts else "尚未訂閱此 ETF"
             button = "關閉通知" if alerts else "開啟通知"
-            body = card("通知台", note(detail) + f'<form class="etfi-alert" method="post" action="{e(action)}">'
+            body = card("通知台", f'<div data-etf-alert-state>{note(detail)}</div>'
+                        f'<form class="etfi-alert" method="post" action="{e(action)}" data-name="{e((products.get(fund) or {}).get("name") or fund)}">'
                         f'<input type="hidden" name="fund" value="{e(fund)}">'
                         f'<input type="hidden" name="csrf_token" value="{e(csrf)}">'
                         f'<input type="hidden" name="enabled" value="{0 if alerts else 1}">'
-                        f'<button type="submit" data-haptic="none">{button}</button></form>') + body
+                        f'<button type="button" data-haptic="none" onclick="var b=this;import(\'/static/notice-fly.js?v=1\').then(function(m){{m.etfAlert(b)}})">{button}</button></form>') + body
     elif view == "dna":
         body = dna_view(funds, fund, window)
     elif view == "divergence":

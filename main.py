@@ -30195,7 +30195,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/notification-center.js?v=9"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
-<script defer src="/static/active-etf-lookup-v2.js?v=6"></script>
+<script defer src="/static/active-etf-lookup-v2.js?v=7"></script>
 <script defer src="/static/active-etf-dashboard.js?v=14"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261117-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-8">
@@ -31027,7 +31027,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   // 加入或取消套牢區提醒後，先前預載的通知台就舊了。
   document.addEventListener('stockbot:noticeschanged', function() {{
     Array.from(preloadedPages.keys()).forEach(function(item) {{
-      if (item.split('?')[0] === '/web/notifications') preloadedPages.delete(item);
+      if (item.split('?')[0] === '/web/notifications' || item.indexOf('view=research') > 0) preloadedPages.delete(item);
     }});
     if (noticePreload) noticePreload.controller.abort();
     noticeFetchedAt = -Infinity;
@@ -31465,7 +31465,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   // 造成按「確認送出」後卡在處理中、實際沒有送出。
   document.addEventListener('submit', function(e) {{
     var form = e.target;
-    if (!form || form.matches('#industry-map .im-controls, form.lookup-search, #stock-compare form')) return;
+    if (!form || form.matches('#industry-map .im-controls, form.lookup-search, form.lookup-favorite, #stock-compare form')) return;
     if (form.matches('.signal-date-form, .etf-flow-filters')) {{
       e.preventDefault();
       var signalTarget = new URL(form.action);
@@ -44427,7 +44427,7 @@ def web_stock_analysis(uid):
             industry = industry_name(label) if label else ""
         head = stock_page.head(name, code, industry, price, pct, date_txt, mine,
                                stock_page.score_line(num(score.get("total")), score.get("factors") or stock_page.etf_factors(score.get("etf_selected") or {})))
-        return respond_page(name if len(name) > 5 else f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css(), stock_page.watch_button(code, watched, current_web_csrf_token())), "portfolio")
+        return respond_page(name if len(name) > 5 else f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css(), stock_page.watch_button(code, watched, current_web_csrf_token(), name)), "portfolio")
     except Exception as exc:
         print(f"❌ 獨立個股分析頁失敗 {code}: {type(exc).__name__}: {exc}")
         return respond_page("個股概況", f'<section class="card"><h2>個股概況暫時無法完成</h2><p>資料來源或欄位發生錯誤，請稍後重試。</p><p class="sub">{html.escape(type(exc).__name__)}</p></section>', "portfolio")
@@ -45385,6 +45385,8 @@ def web_active_etf_research_notification(uid):
     if not _save_shared_data_snapshot(key, {"enabled": enabled == "1"}, data_date=taiwan_today().isoformat()):
         abort(503)
     token = request.args.get("t")
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify(enabled=enabled == "1")
     return redirect(link("anomaly", code, **({"t": token} if token else {})), code=303)
 
 
