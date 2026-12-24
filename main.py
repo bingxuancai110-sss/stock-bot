@@ -5201,6 +5201,7 @@ def web_login_required(view):
             "/web/more": ("更多", "more", ["正在讀取功能清單…", "正在整理可用功能…"], False),
             "/web/leaderboard/history": ("排行榜歷史", "leaderboard", ["正在讀取歷史排名…", "正在整理賽季資料…"], False),
             "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股資料…", "正在整理走勢資料…"], False),
+            "/web/medals": ("成就勳章", "more", ["正在核對你的紀錄…"], False),
             "/web/industry-map": ("產業地圖", "industry_map", ["正在讀取產業收盤資料…", "正在計算族群強弱…", "正在完成產業地圖…"], False),
             "/web/stocks": ("個股概況", "stocks", ["正在讀取你的持股與自選股…", "正在整理基本面與籌碼重點…"], False),
             # 點手機推播會直接整頁開啟通知台；先回外殼，內容讀好再放進來。
@@ -30100,6 +30101,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/today.css?v=home-1234">
 <script defer src="/static/trade-completion.js?v=20261225-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
+<script defer src="/static/medals.js?v=1"></script>
 <script defer src="/static/industry-map.js?v=35"></script>
 <script defer src="/static/position-allocation.js?v=20261222-3"></script>
 <script defer src="/static/alloc-unroll.js?v=5"></script>
@@ -30463,6 +30465,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人',
     '/web/industry-map':'產業地圖','/web/stocks':'個股概況','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
   }};
+  appRouteKeys['/web/medals'] = 'more'; appTitles['/web/medals'] = '成就勳章';
   // 賣出後走勢：定義在殼層而不是片段裡。
   // 片段內的腳本標籤在這個環境不會執行（實測過三版都沒用）。
   // 但殼層腳本一定會跑——籌碼分布的 window.loadPositionChips 就是這樣做的，
@@ -45936,6 +45939,8 @@ def web_more(uid):
         row("/web/portfolio#sources", "M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "資料來源", "行情、法人與 ETF 資料從哪來"),
     ])
     body = '<div class="mp-page">' + account + frequent + tools + help_rows
+    import medals
+    body = body.replace(account, account + medals.more_card(uid), 1)
     if is_admin(uid):
         body += group("管理員", [row("/web/admin", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", "管理員後台", "使用者、排程與資料狀態")])
     body += '</div><link rel="stylesheet" href="/static/more-page.css?v=4">'
@@ -61262,6 +61267,76 @@ def _module_mark(*modules):
         with open(module.__file__, "rb") as source:
             digest.update(source.read())
     return digest.hexdigest()[:12]
+
+
+_MEDALS_MEMO = {}
+
+
+def _medal_items(uid):
+    """這個人的 21 枚勳章：(清單, 收盤紀錄第一天)；算好的留兩分鐘，解鎖過哪些另外讀。"""
+    import medals
+    today, saved = taiwan_today(), _MEDALS_MEMO.get(uid)
+    if not saved or time.monotonic() - saved[0] > 120 or saved[1] != today:
+        snapshots, segments = get_portfolio_snapshots(uid, days=1095), []
+        portfolio_return_curve(uid, snapshots, segments=segments)
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("""
+                WITH ends AS (SELECT MAX(snapshot_date) AS day FROM leaderboard_rank_snapshots
+                              WHERE board = 'month' GROUP BY date_trunc('month', snapshot_date))
+                SELECT r.snapshot_date, r.rank, (SELECT COUNT(*) FROM leaderboard_rank_snapshots a
+                                                 WHERE a.board = 'month' AND a.snapshot_date = r.snapshot_date)
+                FROM leaderboard_rank_snapshots r JOIN ends ON ends.day = r.snapshot_date
+                WHERE r.board = 'month' AND r.user_id = %s""", (str(uid).strip(),))
+            ranks = [row for row in cur.fetchall() if next_taiwan_trading_day(row[0]).month != row[0].month and row[0] <= today]
+            cur.close()
+        finally:
+            release_db_connection(conn)
+        results = medals.evaluate(today, snapshots, segments, get_positions(uid), get_realized_trades(uid, limit=5000),
+                                  ranks, lambda code: short_company_name(stock_display_name(code)), is_twse_trading_day)
+        saved = (time.monotonic(), today, results, snapshots[0]["date"] if snapshots else None)
+        while len(_MEDALS_MEMO) >= 32:
+            _MEDALS_MEMO.pop(next(iter(_MEDALS_MEMO)), None)
+        _MEDALS_MEMO[uid] = saved
+    seen = _load_shared_data_snapshot(medals.SEEN_KEY + medals.scope(uid), max_age_seconds=20 * 366 * 86400) or {}
+    return medals.payload(saved[2], set((seen.get("payload") or {}).get("ids") or [])), saved[3]
+
+
+@app.get("/web/medals")
+@web_login_required
+def web_medals(uid):
+    """成就勳章：從「更多」進來的勳章牆。"""
+    import medals
+    items, since = _medal_items(uid)
+    return respond_page("成就勳章", medals.render_page(items, uid, current_web_csrf_token(), since), "more")
+
+
+@app.get("/web/api/medals/new")
+@web_login_required
+def web_medals_new(uid):
+    """收盤後第一次打開今日頁時問一次：有沒有剛達標、還沒看過解鎖動畫的勳章。"""
+    import medals
+    items, _ = _medal_items(uid)
+    return jsonify(scope=medals.scope(uid), csrf=current_web_csrf_token(), total=len(items),
+                   got=sum(1 for i in items if i["got"] and not i["fresh"]),
+                   medals=[i for i in items if i["fresh"]]), 200, {"Cache-Control": "no-store"}
+
+
+@app.post("/web/api/medals/seen")
+@web_login_required
+def web_medals_seen(uid):
+    """記下看過解鎖動畫的勳章；只收真的達標的。"""
+    import medals
+    if not valid_web_csrf(uid):
+        return jsonify(error="安全驗證失敗"), 403
+    asked, (items, _) = set(request.form.get("ids", "").split(",")), _medal_items(uid)
+    ids = [i["id"] for i in items if i["got"] and (not i["fresh"] or i["id"] in asked)]
+    if any(i["fresh"] and i["id"] in asked for i in items):
+        if not _save_shared_data_snapshot(medals.SEEN_KEY + medals.scope(uid), {"ids": ids}, data_date=taiwan_today(),
+                                          source_meta={"kind": "medals_seen"}):
+            return jsonify(error="暫時存不起來"), 503
+    return jsonify(ok=True)
 
 
 _SWING_JOB = {"at": 0.0, "done": ""}
