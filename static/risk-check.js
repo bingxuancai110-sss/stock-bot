@@ -23,7 +23,7 @@ input:focus-visible{outline:2px solid var(--me);border-radius:8px}
 .ends{display:flex;justify-content:space-between;font-size:12.5px;color:var(--sub);margin-top:-6px}
 .read{display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:58px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;color:var(--sub)}.read b{color:var(--ink);font-size:16px;display:block}.read>:last-child{text-align:right;flex:none}
 .hit{cursor:pointer}.u{color:var(--up)!important}.d{color:var(--dn)!important}
-.try{margin-top:12px;padding-top:14px;border-top:1px solid var(--line)}.try h3{font-size:15px}.try svg{margin-top:12px}.try .read{margin-top:4px}
+.try{margin-top:12px;padding-top:14px;border-top:1px solid var(--line)}.try h3{font-size:15px}.try svg{margin-top:10px}.key{display:flex;gap:16px;margin-top:8px;font-size:13px;color:var(--sub)}.key span{display:flex;align-items:center;gap:6px}.key i{width:11px;height:11px;border-radius:3px}.read b.h{color:var(--hot)}.try .read{margin-top:4px}
 .ind{margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}.ind h3{font-size:15px;margin-bottom:8px}.bar{display:flex;gap:2px;height:22px}.bar i{border-radius:4px;background:var(--me)}.ind ul{list-style:none;padding:0;margin-top:9px;font-size:13px;color:var(--sub);display:flex;flex-wrap:wrap;gap:3px 14px}.ind li{display:flex;gap:5px;align-items:center}.ind li i{width:11px;height:11px;border-radius:3px;background:var(--me)}.ind li b{color:var(--ink)}
 .scale{display:flex;align-items:center;gap:3px;font-size:12.5px;color:var(--sub);margin-top:10px}.scale i{width:15px;height:15px;border-radius:3px}.scale span{margin:0 5px}
 footer{padding:12px 16px 8px;font-size:12.5px;color:var(--sub)}
@@ -50,6 +50,7 @@ footer{padding:12px 16px 8px;font-size:12.5px;color:var(--sub)}
 <div class="try">
 <h3 id="kh3"></h3>
 <div class="lead" id="kl"></div>
+<div class="key" id="key"></div>
 <svg id="cmp" height="196"></svg>
 <div class="read" id="cmr"></div>
 </div>
@@ -170,19 +171,49 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
       $('tp').textContent = `方塊越大，放的錢越多。${ups ? '紅綠' : '綠色'}數字是大盤跌 ${p}% 時，每檔大約${ups ? ups === N ? '多' : '多或少' : '少'}幾元。點一檔看細節。`;
       $('tr').innerHTML = `<span><b>${esc(D.n[i])}</b>${Math.abs(D.b[i]) < .05 ? '幾乎不跟著大盤動' : `大盤跌 1%，它平均${D.b[i] < 0 ? '漲' : '跌'} ${Math.abs(D.b[i]).toFixed(1)}%`}</span><span><b>${(wt[i] * 100).toFixed(1)}%</b>佔你的錢</span>`;
     }
-    function trial() {
-      const s = $('cmp'), W = s.clientWidth, H = 196, bot = H - 26, now = T - after(p), left = k => now + move(selT) * k / 10;
-      const plans = [[0, '不賣'], [3, '賣 3 成'], [5, '賣一半'], [10, '全賣']], z = W / plans.length, bar = Math.min(64, z - 16);
-      const most = Math.max(...plans.map(([k]) => Math.abs(left(k)))) || 1, tall = v => Math.abs(v) / most * (bot - 26), box = (x, v, o) => `<rect x="${x}" y="${bot - tall(v)}" width="${bar}" height="${tall(v)}" rx="6" ${o}/>`;
-      $('kh3').textContent = `試算：如果賣掉一些${D.n[selT]}`;
-      $('kl').textContent = `柱子是大盤跌 ${p}% 時，你全部持股會${now < 0 ? '多' : '少'}幾元。點一根看看，不會真的賣。`;
+    /* 賣掉試算：綠色是還會少的錢（反向的是紅色多的錢），橘色是跟不賣差的那一截。
+     * 第一次捲到時柱子先長到「不賣」的高度，再各自降下來；換一檔或點一根也會動，拖拉桿時直接跟著走。 */
+    const plans = [[0, '不賣'], [3, '賣 3 成'], [5, '賣一半'], [10, '全賣']], still = calm.matches || !('IntersectionObserver' in window);
+    let shown = null, waiting = !still, timer = 0;
+    const goal = () => { const now = T - after(p); return {now, left: plans.map(([k]) => now + move(selT) * k / 10)}; };
+    function bars({now, left}, live = goal()) {
+      const s = $('cmp'), W = s.clientWidth, H = 196, bot = H - 26, z = W / plans.length, bar = Math.min(64, z - 16);
+      const most = Math.max(...live.left.map(Math.abs), Math.abs(live.now)) || 1, tall = v => Math.min(1, Math.abs(v) / most) * (bot - 26);
+      const box = (x, a, b, o) => b - a > .4 ? `<rect x="${x}" y="${bot - b}" width="${bar}" height="${b - a}" rx="${Math.min(6, (b - a) / 2)}" ${o}/>` : '';
       s.innerHTML = plans.map(([k, name], i) => {
-        const v = left(k), on = k === sold, x = i * z + (z - bar) / 2, mid = i * z + z / 2, bold = `font-weight:${on ? 700 : 400};fill:var(${on ? '--ink' : '--sub'})`;
-        return `<g class="hit" data-k="${k}"><rect x="${i * z}" width="${z}" height="${H}" fill="transparent"/>${k ? box(x, now, 'fill="none" stroke="var(--mk)" stroke-dasharray="3 3"') : ''}${box(x, v, `fill="var(--me)" fill-opacity="${on ? 1 : .3}"`)}
-${tx(mid, bot - Math.max(tall(v), k ? tall(now) : 0) - 8, (Math.abs(v) < .5 ? '' : v < 0 ? '多 ' : '少 ') + cash(v), `text-anchor="middle" style="font-size:13px;${bold}"`)}${tx(mid, H - 6, name, `text-anchor="middle" style="font-size:13px;${bold}"`)}</g>`;
+        const v = left[i], on = k === sold, x = i * z + (z - bar) / 2, mid = i * z + z / 2, a = Math.min(tall(v), tall(now)), b = Math.max(tall(v), tall(now)), c = `var(${v < 0 ? '--up' : '--dn'})`;
+        const bold = `font-size:13px;font-weight:${on ? 700 : 400};fill:var(${on ? '--ink' : '--sub'})`, kept = k && b - a > .4;
+        return `<g class="hit" data-k="${k}"><rect x="${i * z}" width="${z}" height="${H}" fill="transparent"/>${box(x, 0, kept ? a - 1 : b, `fill="${c}" fill-opacity="${on ? 1 : .4}"`)}${kept ? box(x, a + 1, b, `fill="var(--hot)" fill-opacity="${on ? 1 : .4}"`) : ''}
+${tx(mid, bot - b - 8, (Math.abs(v) < .5 ? '' : v < 0 ? '多 ' : '少 ') + cash(v), `text-anchor="middle" style="${bold}"`)}${tx(mid, H - 6, name, `text-anchor="middle" style="${bold}"`)}</g>`;
       }).join('') + `<path d="M0 ${bot}H${W}" stroke="var(--line)"/>`;
-      const gain = now - left(sold), word = now < 0 ? (gain < 0 ? '少賺' : '多賺') : gain < 0 ? '多賠' : '少賠';
-      $('cmr').innerHTML = sold ? `<span><b>${plans.find(o => o[0] === sold)[1]}</b>拿回 ${cash(D.v[selT] * sold / 10)} 元</span><span><b>${word} ${cash(gain)} 元</b>跟不賣比</span>` : `<span><b>不賣</b>維持現在這樣</span>`;
+      shown = {now, left};
+    }
+    function run(steps) {
+      cancelAnimationFrame(timer);
+      const end = goal();
+      if (still) { bars(end); return; }
+      let n = 0, from = shown, t0 = performance.now();
+      const tick = t => {
+        if (!host.isConnected) return;
+        const [to, ms] = steps[n], u = Math.min(1, Math.max(0, t - t0) / ms), e = 1 - (1 - u) ** 3, mix = (a, b) => a + (b - a) * e;
+        bars({now: mix(from.now, to.now), left: to.left.map((v, i) => mix(from.left[i], v))}, end);
+        if (u === 1) { n++; from = to; t0 = t; }
+        if (n < steps.length) timer = requestAnimationFrame(tick);
+      };
+      timer = requestAnimationFrame(tick);
+    }
+    const flat = v => ({now: v, left: plans.map(() => v)});
+    function trial(how) {
+      const end = goal(), {now, left} = end, at = plans.findIndex(o => o[0] === sold), gain = now - left[at];
+      const word = now < 0 ? (gain < 0 ? '少賺' : '多賺') : gain < 0 ? '多賠' : '少賠';
+      $('kh3').textContent = `試算：如果賣掉一些${D.n[selT]}`;
+      $('kl').textContent = `大盤跌 ${p}% 時，你全部持股會${now < 0 ? '多' : '少'}幾元`;
+      $('key').innerHTML = `<span><i style="background:var(${now < 0 ? '--up' : '--dn'})"></i>${now < 0 ? '會多' : '會少'}的錢</span><span><i style="background:var(--hot)"></i>比不賣${now < 0 ? (now - left[3] < 0 ? '少賺' : '多賺') : now - left[3] < 0 ? '多賠' : '少賠'}</span>`;
+      $('cmr').innerHTML = sold ? `<span><b>${plans[at][1]}</b>拿回 ${cash(D.v[selT] * sold / 10)} 元</span><span><b class="h">${word} ${cash(gain)} 元</b>跟不賣比</span>` : '<span><b>不賣</b>維持現在這樣</span>';
+      if (waiting) bars(flat(0));
+      else if (how === 'move') run([[end, 450]]);
+      else if (how === 'pick') { shown = {now, left: left.map((v, i) => i === at ? now : v)}; run([[end, 600]]); }
+      else { cancelAnimationFrame(timer); bars(end); }
     }
     {
       const g = {};
@@ -318,13 +349,22 @@ ${tx(mid, bot - Math.max(tall(v), k ? tall(now) : 0) - 8, (Math.abs(v) < .5 ? ''
     const draw = () => { money(); if (has.together) ring(); if (has.worth) { bub(); strip(); } if (has.year) cal(); };
     $('drop').addEventListener('input', e => { p = +e.target.value; money(); });
     const pick = (id, key, then) => { const s = $(id); if (s) s.addEventListener('click', e => { const g = e.target.closest(`[data-${key}]`); if (g) then(g.dataset[key]); }); };
-    pick('tree', 'i', v => { selT = +v; tree(); trial(); });
-    pick('cmp', 'k', v => { sold = +v; trial(); });
+    pick('tree', 'i', v => { selT = +v; tree(); trial('move'); });
+    pick('cmp', 'k', v => { sold = +v; trial('pick'); });
     pick('ring', 'i', v => { selR = +v; ring(); });
     pick('bub', 'i', v => { selB = +v; bub(); strip(); });
     pick('cal', 'd', v => { selC = v; cal(); });
 
-    let lastW = 0, hid = masked(), seen = null;
+    let lastW = 0, hid = masked(), seen = null, grow = null;
+    if (waiting) {
+      grow = new IntersectionObserver(es => {
+        if (!es.some(e => e.isIntersecting) || !lastW) return;
+        grow.disconnect(); waiting = false;
+        const end = goal();
+        run([[flat(end.now), 600], [end, 800]]);
+      }, {threshold: .4});
+      grow.observe($('cmp'));
+    }
     const size = new ResizeObserver(() => { const w = $('hero').clientWidth; if (w && w !== lastW) { lastW = w; draw(); } });
     size.observe(host);
     const look = new MutationObserver(() => { host.toggleAttribute('data-dark', /^(night|neon)$/.test(document.documentElement.dataset.uiTheme || '')); if (lastW && has.worth) strip(); });
@@ -340,7 +380,7 @@ ${tx(mid, bot - Math.max(tall(v), k ? tall(now) : 0) - 8, (Math.abs(v) < .5 ? ''
       }, {threshold: .35});
       seen.observe($('strip'));
     }
-    return () => { size.disconnect(); look.disconnect(); if (seen) seen.disconnect(); document.removeEventListener('click', hide, true); };
+    return () => { size.disconnect(); look.disconnect(); if (seen) seen.disconnect(); if (grow) grow.disconnect(); cancelAnimationFrame(timer); document.removeEventListener('click', hide, true); };
   }
 
   /* 頁面每檔的市值會跟著現價走，用它來算才會和上面的總市值一致 */
