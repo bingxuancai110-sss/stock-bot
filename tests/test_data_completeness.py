@@ -96,6 +96,21 @@ def test_quote_does_not_compare_with_an_older_close_when_a_bar_is_missing():
     assert quote([(18, 90.0), (21, 93.0), (22, 90.45)], pct=5) == -2.74  # 日線完整就照日線
 
 
+def test_us_quote_uses_yahoo_change_when_a_weekday_bar_is_missing():
+    """2026/12/24 早報：Yahoo 缺 12/22 那根，費半 +1.7% 被算成 -2.9%。"""
+    stamp = lambda day: int(dt.datetime(2026, 12, day, 15, tzinfo=dt.timezone.utc).timestamp())
+    def quote(closes, pct=1.745, last=23):
+        payload = {"chart": {"result": [{"meta": {"regularMarketPrice": 9831.265, "regularMarketChangePercent": pct,
+                                                  "exchangeTimezoneName": "America/New_York", "regularMarketTime": stamp(last)},
+                   "timestamp": [stamp(d) for d, _ in closes], "indicators": {"quote": [{"close": [c for _, c in closes]}]}}]}}
+        ns = scope("fetch_quote", "_skips_trading_day", "_yahoo_reported_previous", timezone=dt.timezone,
+                   requests=Mock(get=Mock(return_value=Mock(json=lambda: payload))), _QUOTE_OBSERVED_AT={}, _QUOTE_DATES={})
+        return round(ns["fetch_quote"]("^SOX")[1], 2)
+    assert quote([(21, 10125.62), (22, None), (23, 9831.265)]) == 1.75
+    assert quote([(21, 10125.62), (22, 9662.635), (23, 9831.265)], pct=9) == 1.75  # 日線完整就照日線
+    assert quote([(18, 10125.62), (21, 9831.265)], pct=9, last=21) == -2.91  # 週末不算漏
+
+
 def test_memory_guard_leaves_out_every_reclaimable_page_but_keeps_mapped_code(capsys):
     mb = 1024 ** 2
     stat = f"anon {230 * mb}\nfile_mapped {40 * mb}\ninactive_file {20 * mb}\nactive_file {120 * mb}\nslab_reclaimable {10 * mb}\n"

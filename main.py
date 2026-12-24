@@ -17212,9 +17212,18 @@ def fetch_quote(symbol):
                             if quote_day is not None and day == quote_day]
                 if prior_days:
                     prev = prior_days[-1][1]
-                    if (tz_name == 'Asia/Taipei' and quote_day
-                            and _skips_trading_day(prior_days[-1][0], quote_day)):
-                        prev = _yahoo_reported_previous(meta) or prev
+                    # Yahoo 偶爾整天缺一根日K（美股指數也會），前一根就不是昨收。
+                    # 台股照交易日曆判斷；其他市場中間有平日就改用它自報的漲跌幅，
+                    # 遇到休市日那個漲跌幅本來就是對前一交易日，一樣正確。
+                    if quote_day:
+                        last_day = prior_days[-1][0]
+                        if tz_name == 'Asia/Taipei':
+                            gap = _skips_trading_day(last_day, quote_day)
+                        else:
+                            gap = any((last_day + timedelta(days=n)).weekday() < 5
+                                      for n in range(1, (quote_day - last_day).days))
+                        if gap:
+                            prev = _yahoo_reported_previous(meta) or prev
                 elif len(dated_closes) >= 2:
                     prev = dated_closes[-2][1]
                 elif same_day and meta.get('chartPreviousClose'):
@@ -21619,7 +21628,7 @@ def _push_move(pct):
 
 
 def _morning_app_push(user_id):
-    """App 手機通知版的盤前早報：一行昨夜美股事實，點開直接展開首頁的早報面板。"""
+    """App 手機通知版的盤前訊息：只有昨夜美股指數，點開回首頁。"""
     if not _morning_bubble_visible():
         return None
     parts = []
@@ -21629,8 +21638,8 @@ def _morning_app_push(user_id):
     if not parts:
         return None
     parts = [text for _label, text in sorted(parts, key=lambda p: p[0] != "費城半導體")]
-    return {"title": f"昨夜{parts[0]}", "body": "　".join(parts[1:]) or "點開看今天的早報",
-            "url": "/web/portfolio?open=morning", "tag": "morning-brief"}
+    return {"title": f"昨夜{parts[0]}", "body": "　".join(parts[1:]) or "美股收盤",
+            "url": "/web/portfolio", "tag": "morning-brief"}
 
 
 def _morning_message_with_app_push(user_id):
@@ -22421,7 +22430,6 @@ def cron_push_watchlist():
         abort(403)
     if not _admin_feature_enabled('line_daily'):
         return "LINE 每日推播目前已由管理員關閉。", 200
-    _refresh_in_thread(_refresh_morning_bubble)  # 通知點開時，早報面板的資料已經備好
     return run_in_background(
         "盤前推播",
         lambda: push_to_users(get_notify_users(), _morning_message_with_app_push, "盤前推播")), 200
@@ -61245,9 +61253,13 @@ def _refresh_morning_bubble(wait=False):
         _MORNING_REFRESH_LOCK.release()
 
 
+# 2026/12/24 使用者要求先拿掉首頁早報（氣球＋面板）；8 點通知只留指數。要放回來改成 True。
+MORNING_BRIEF_ENABLED = False
+
+
 def _morning_bubble_placeholder():
     import morning_brief
-    if not _morning_bubble_visible():
+    if not MORNING_BRIEF_ENABLED or not _morning_bubble_visible():
         return ""
     with _MORNING_LOCK:
         html_, at = _MORNING_CACHE["html"], _MORNING_CACHE["at"]

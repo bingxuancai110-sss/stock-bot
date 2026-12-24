@@ -131,7 +131,7 @@ def _themes():
 
 
 NOTES = (
-    ("早報", "08:00", "昨夜美股：那斯達克 +1.2%", "點開看今天的早報：大盤、外資動向、要注意的事"),
+    ("美股收盤", "08:00", "昨夜費半 ▲1.3%", "標普 ▲0.2%　那斯達克 ▼0.5%"),
     ("主動 ETF", "15:40", "台積電 2330｜主動 ETF 持股異動", "3 檔主動 ETF 今天加碼，點開看經理人買了多少"),
     ("持股事件", "18:05", "你的持股有新動態", "2317 鴻海 公布重大訊息，點開看公司動態"),
 )
@@ -321,7 +321,7 @@ def render_about_page():
 
   <div class="wl-wrap">
   <section class="wl-section wl-notes-sec" aria-labelledby="wl-notes-title">
-    <div class="wl-notes-copy"><p class="ab-label">通知</p><h2 id="wl-notes-title">不用一直盯盤，<br>有變化它會跟你說</h2><p>早報、持股動態、主動 ETF 加減碼、波段訊號，只收你想要的。加到主畫面後，iPhone 和 Android 都能收到手機通知。</p></div>
+    <div class="wl-notes-copy"><p class="ab-label">通知</p><h2 id="wl-notes-title">不用一直盯盤，<br>有變化它會跟你說</h2><p>美股收盤、持股動態、主動 ETF 加減碼、波段訊號，只收你想要的。加到主畫面後，iPhone 和 Android 都能收到手機通知。</p></div>
     {_notes()}
   </section>
 
