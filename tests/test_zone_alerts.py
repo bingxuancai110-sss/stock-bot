@@ -14,7 +14,7 @@ AHEAD = {"state": "ahead", "high": 176.0, "stop": 160.0, "line": None}
 
 def alert(**changes):
     return {"user_id": "U1", "code": "3231", "name": "緯創", "state": "watch", "low": 176.0, "high": 176.0, "stop": 160.0,
-            "level_day": MON, "touched_on": None, "checked_on": None, "resolved_on": None, **changes}
+            "level_day": MON, "touched_on": None, "checked_on": None, "resolved_on": None, "trail": False, **changes}
 
 
 def test_adding_keeps_the_prices_on_the_card():
@@ -41,7 +41,7 @@ def test_every_message_fits_the_lock_screen():
             assert push_layout.width(title) <= push_layout.TITLE and got == kind
             assert all(push_layout.width(line) <= push_layout.LINE + 2 for line in body.split("\n")), body
             assert body.count("\n") < push_layout.ROWS
-    assert za.describe({**base, "kind": "failed"}) == ("世芯-KY 跌破支撐", "收盤 1,234.5，跌破 1,111\n停損價到了")
+    assert za.describe({**base, "kind": "failed"}) == ("世芯-KY 跌破停損價", "收盤 1,234.5，跌破 1,111\n停損價到了")
     assert za.describe({**base, "kind": "touch", "stop": None})[1] == "股價 1,234.5，先看收盤\n站上 1,250 續抱"
 
 
@@ -60,7 +60,7 @@ def test_center_lists_what_is_waiting_and_hides_it_from_others():
     assert 'class="nz"' not in render_center("all", {})
     event = za.notice({"code": "3231", "name": "緯創", "kind": "failed", "price": 169, "high": 195, "stop": 171, "at": "2026-12-22T06:40:00+00:00"})
     page = render_center("zone", {"zone": [("2026-12-22", event)]})
-    assert "緯創 跌破支撐" in page and "停損價到了" in page and "tab=cost" in page and "14:40" in page
+    assert "緯創 跌破停損價" in page and "停損價到了" in page and "tab=cost" in page and "14:40" in page
 
 
 # ───────── 排程走一遍 ─────────
@@ -110,7 +110,7 @@ def test_touch_then_fail_is_two_messages():
     assert len(desk.pushed) == 1 and desk.rows[0]["checked_on"] == MON
     desk.close = {"3231": 159}
     desk.tick(TUE, 15); desk.tick(TUE, 16)
-    assert desk.pushed == ["緯創 碰到壓力", "緯創 跌破支撐"]
+    assert desk.pushed == ["緯創 碰到壓力", "緯創 跌破停損價"]
     assert desk.rows[0]["state"] == "rest" and desk.rows[0]["resolved_on"] == TUE
 
 
@@ -118,7 +118,7 @@ def test_support_break_is_told_without_touching_the_pressure_first():
     desk = Desk(alert())
     desk.close = {"3231": 158}
     desk.tick(MON, 15)
-    assert desk.pushed == ["緯創 跌破支撐"]
+    assert desk.pushed == ["緯創 跌破停損價"]
     desk.line = line(158, 180)                # 剛講完賣出，先休息
     desk.tick(TUE)
     assert len(desk.pushed) == 1 and desk.rows[0]["state"] == "rest"
@@ -136,7 +136,22 @@ def test_after_a_breakout_new_prices_are_found_the_next_day():
     assert desk.rows[0]["high"] == 185 and len(desk.pushed) == 1     # 兩週內不再講碰到
     desk.close = {"3231": 171}
     desk.tick(WED, 15)
-    assert desk.pushed[-1] == "緯創 跌破支撐"                          # 但該賣還是要講
+    assert desk.pushed[-1] == "緯創 跌破停損價"                          # 但該賣還是要講
+
+
+def test_trailing_stop_follows_new_highs_only():
+    first = za.first_state({**AHEAD, "high": None, "stop": 100.0, "trail": 160.0}, MON)
+    assert first["stop"] == 160 and first["trail"] is True and za.first_state(AHEAD, MON)["trail"] is False
+    desk = Desk(alert(high=None, trail=True))
+    desk.close = {"3231": 220}
+    desk.tick(MON, 15)
+    assert desk.rows[0]["stop"] == 176 and desk.pushed == []
+    desk.close = {"3231": 180}
+    desk.tick(TUE, 15)
+    assert desk.rows[0]["stop"] == 176
+    desk.close = {"3231": 175}
+    desk.tick(WED, 15)
+    assert desk.pushed == ["緯創 跌破停損價"]
 
 
 def test_missed_close_is_caught_up_next_morning_but_not_before_it_was_added():

@@ -1,7 +1,7 @@
 """支撐壓力通知：使用者按「加入通知」之後，碰到壓力、收盤站上、收盤跌破支撐時各講一次。
 
 價位來自 cost_basis.turning_points；這裡只決定「現在該不該講、講什麼」，不連網、不碰資料庫。
-按下去時的兩個價位固定住，收盤站上或跌破才算有結果；每天重算的話支撐會一直跟著股價跑，容易被洗出去。
+按下去時的兩個價位固定住（只有移動停損會跟著新高往上移），收盤站上或跌破才算有結果；每天重算的話支撐會一直跟著股價跑，容易被洗出去。
 - watch   等著。high 壓力、stop 支撐，都是空的就等下一次盤中重算。
 - touched 已經講過「碰到壓力」，等收盤的結果。
 - rest    跌破支撐講過了，隔一陣子再重新找價位。
@@ -9,6 +9,7 @@
 from html import escape
 from urllib.parse import urlencode
 
+import price_levels
 import push_layout
 from price_levels import text as money
 
@@ -35,7 +36,7 @@ CREATE TABLE IF NOT EXISTS zone_alert_events (
     day DATE NOT NULL,
     price DOUBLE PRECISION, high DOUBLE PRECISION, stop DOUBLE PRECISION,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-)""", "CREATE INDEX IF NOT EXISTS idx_zone_alert_events_user ON zone_alert_events (user_id, day DESC)")
+)""", "ALTER TABLE zone_alerts ADD COLUMN IF NOT EXISTS trail BOOLEAN NOT NULL DEFAULT FALSE", "CREATE INDEX IF NOT EXISTS idx_zone_alert_events_user ON zone_alert_events (user_id, day DESC)")
 
 BELL = ('<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
         'stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-2 7-2 9h16c0-2-2-2-2-9M10 21h4"/></svg>')
@@ -45,13 +46,19 @@ _PRESS = "var b=this;import('/static/zone-alert.js?v=4').then(function(m){{m.{}(
 def first_state(block, day):
     """剛加入或重新找價位時存什麼。今天已經碰到壓力的，使用者在畫面上看到了，不必再通知一次。"""
     inside = bool(block) and block["state"] == "inside"
-    high, stop = (block["high"], block["stop"]) if block else (None, None)
+    trail = block.get("trail") if block else None
+    high, stop = (block["high"], trail or block["stop"]) if block else (None, None)
     return {"state": "touched" if inside else "watch", "level_day": day, "touched_on": day if inside else None,
-            "low": high, "high": high, "stop": stop}
+            "low": high, "high": high, "stop": stop, "trail": bool(trail)}
 
 
 def rested(alert, day):
     return not alert["resolved_on"] or (day - alert["resolved_on"]).days > REST_DAYS
+
+
+def raised(alert, close):
+    """移動停損：收盤創新高就往上移，不往下調；一般支撐維持按下時的價位。"""
+    return max(alert["stop"], round(close * price_levels.TRAIL, 2)) if alert["trail"] else alert["stop"]
 
 
 def outcome(alert, close, waited):
@@ -71,7 +78,7 @@ def _plan(alert, sep):
 
 
 SIDE = {"touch": "up", "broke": "up", "failed": "down"}
-_TAIL = {"touch": "碰到壓力", "broke": "站上壓力", "failed": "跌破支撐"}
+_TAIL = {"touch": "碰到壓力", "broke": "站上壓力", "failed": "跌破停損價"}
 
 
 def describe(event):
@@ -115,7 +122,7 @@ def notice(event):
 def status(alert):
     """按鈕下面和通知台用的一句話：這檔現在在等什麼。"""
     if alert["state"] == "rest":
-        return "已經跌破支撐，過兩週再重新找價位"
+        return "已經跌破停損價，過兩週再重新找價位"
     plan = _plan(alert, "，")
     if not plan:
         return "下個交易日重新找價位"
@@ -132,7 +139,7 @@ background:var(--brass,#2f6f9f)!important;color:#fff!important;-webkit-text-fill
 def note(alert, reach):
     """按鈕下面那句：會通知什麼，以及現在收不收得到。alert 是已經加入的那一筆，還沒加入給 None。"""
     if not alert:
-        return "碰到壓力，或收盤站上、跌破時提醒你。價位以按下時為準。"
+        return "碰到壓力，或收盤站上、跌破時提醒你。價位以按下時為準，移動停損會跟著新高往上移。"
     text = f"{status(alert)}。"
     return text if reach else f'{text}手機通知還沒開，現在只會留在通知台。<a href="/web/settings?s=notify">去開啟 ›</a>'
 

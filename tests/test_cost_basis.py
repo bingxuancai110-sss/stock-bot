@@ -138,7 +138,25 @@ def test_far_prices_still_match_the_stock_page_and_say_they_are_far():
     data = cost_basis.compute(_stock(rows), 1000)
     html = cost_basis.render("1111", "測試", data)
     assert data["pressure"]["high"] is None and data["pressure"]["stop"] < 128
-    assert "別等到那裡才停損" in html and "太遠，不適合當停損" in html and "縮小到 13%" not in html
+    assert data["pressure"]["trail"] == 128 and "收盤跌破 128 就賣" in html and "太遠，不適合當停損" in html and "縮小到 13%" not in html
+
+
+def test_fast_climb_uses_the_day_before_the_gaps():
+    """全景軟體的例子：連續跳空大漲，支撐是跳空前那根的低點，不是兩個月前的低點。"""
+    old = [(day, c, c + 2, c - 2) for day, c in enumerate([80, 84, 88, 84, 80, 76, 74, 76] * 7)]
+    climb = [(100, 95, 96, 88), (101, 104, 104, 100), (102, 114, 114, 107), (103, 125, 127, 108), (104, 138, 138, 118), (105, 131, 148, 127),
+             (106, 137, 144, 135), (107, 151, 151, 136), (108, 166, 166, 162), (109, 182, 182, 182), (110, 200, 200, 186), (111, 220, 220, 196)]
+    bars = old + climb
+    support, _pressure = price_levels.pair(bars, 222)
+    assert support == 136 and price_levels.structure_level(bars, 222, "support")[0] == 136
+    assert price_levels.trail([bar[1] for bar in bars] + [222], support) == (177.6, 222)
+    # 沒有跳空的急漲，看最近一段整理區的低點；減資造成的跳空不算起漲
+    flat = old + [(200 + i, 100 + i % 3, 103, 97) for i in range(8)] + [(210 + i, 108 + i * 8, 112 + i * 8, 98 + i * 8) for i in range(6)]
+    assert price_levels.pair(flat, 150)[0] == 97
+    split = old + [(200 + i, 160 + i % 3, 163, 157) for i in range(3)]
+    assert price_levels._launch(split, 170) != 74
+    # 已經比最高收盤低兩成，不再給移動停損價
+    assert price_levels.trail([200, 150], 100) == (None, 200) and price_levels.trail([100, 100], 95) == (None, None)
 
 
 def test_advice_names_the_two_prices():

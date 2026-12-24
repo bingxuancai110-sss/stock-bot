@@ -39098,7 +39098,7 @@ def web_chip_bins(uid):
 
 
 # ───────── 支撐壓力提醒（判斷和文案在 zone_alerts.py） ─────────
-_ZONE_COLUMNS = ("user_id", "code", "name", "state", "low", "high", "stop", "level_day", "touched_on", "checked_on", "resolved_on")
+_ZONE_COLUMNS = ("user_id", "code", "name", "state", "low", "high", "stop", "level_day", "touched_on", "checked_on", "resolved_on", "trail")
 _ZONE_LOCK = threading.Lock()
 _ZONE_REFRESH = 6   # 一輪最多重找幾檔價位：每檔要抓十年日線，分幾輪做完
 
@@ -39264,7 +39264,7 @@ def _push_zone_alerts():
             result = zone_alerts.outcome(alert, price, waited(alert["level_day"], on))
             shown = dict(alert)
             if not result:
-                _zone_set(alert, checked_on=on)
+                _zone_set(alert, checked_on=on, stop=zone_alerts.raised(alert, price))
             elif _zone_set(alert, state="rest" if result == "failed" else "watch", low=None, high=None, stop=None, level_day=None, touched_on=None,
                            checked_on=None, resolved_on=alert["resolved_on"] if result == "expired" else on):
                 if result != "expired":
