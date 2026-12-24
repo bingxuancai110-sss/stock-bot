@@ -4614,6 +4614,8 @@ def _alert_levels(code, prev, day):
         yesterday = previous_trading_day(day, is_twse_trading_day)
         if rows and str(rows[-1][0])[:10] == previous_trading_day(yesterday, is_twse_trading_day).isoformat():
             rows.append((yesterday, prev, prev, prev))  # Yahoo 有時少給最後一天，用昨收補上
+        elif rows and str(rows[-1][0])[:10] == yesterday.isoformat():
+            rows[-1] = stock_alerts.settle_close(rows[-1], prev)
         levels = stock_alerts.daily_levels(rows)
         if not levels or abs(levels["prev"] / prev - 1) > .003:
             return None
@@ -4622,15 +4624,15 @@ def _alert_levels(code, prev, day):
 
 
 def _alert_history(day):
-    """{使用者: ({最近講過的 key}, 今天幾則)}；同一則的 key 寫入時間相同。"""
+    """{使用者: ({最近講過的 key: 最後一次是哪天}, 今天幾則)}；同一則的 key 寫入時間相同。"""
     import stock_alerts
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute("""SELECT user_id, ARRAY_AGG(event_key), COUNT(DISTINCT sent_at) FILTER (WHERE snapshot_date=%s)
+        cur.execute("""SELECT user_id, ARRAY_AGG(event_key ORDER BY snapshot_date), ARRAY_AGG(snapshot_date ORDER BY snapshot_date), COUNT(DISTINCT sent_at) FILTER (WHERE snapshot_date=%s)
                        FROM line_anomaly_sent WHERE snapshot_date > %s AND LEFT(event_key, 6) = 'level_' GROUP BY user_id""",
                     (day, day - timedelta(days=stock_alerts.QUIET_DAYS)))
-        found = {str(uid): (set(keys), int(count)) for uid, keys, count in cur.fetchall()}
+        found = {str(uid): (dict(zip(keys, days)), int(count)) for uid, keys, days, count in cur.fetchall()}
         conn.rollback()
         cur.close()
         return found
@@ -4686,15 +4688,16 @@ def _push_key_level_alerts(users, base_url):
     adjusted = {item["code"] for item in _exdiv_schedule(saved_first=True) if item.get("ex_date") == day.isoformat()}
     lines = _alert_lines({code for held in holdings.values() for code in held} - adjusted, 60, day)
     levels = {code: found for code, line in lines.items() if (found := _alert_levels(code, line["prev"], day))}
+    skipped = sorted({code for held in holdings.values() for code in held} - set(levels))
     history, sent = _alert_history(day), 0
     for uid, held in holdings.items():
-        said, count = history.get(uid, (set(), 0))
+        said, count = history.get(uid, ({}, 0))
         if count >= get_anomaly_user_settings(uid)[0]:
             continue
         hits = {}
         for code, cost in held.items():
             hit = levels.get(code) and stock_alerts.crossing(levels[code], stock_alerts.steady_prices(lines[code]["p"]), cost)
-            if hit and f'level_{code}_{hit["side"]}' not in said:
+            if hit and stock_alerts.worth_saying(hit, levels[code]["bars"], said.get(f'level_{code}_{hit["side"]}'), day):
                 hits[code] = hit
         for title, body, codes in stock_alerts.build(hits, {code: _stock_name_for_digest(code) for code in hits}):
             message = TextSendMessage(text=f"{title}\n{body}" + (f"\n\n看持股：{base_url}/web/positions" if base_url else ""))
@@ -4706,7 +4709,7 @@ def _push_key_level_alerts(users, base_url):
                 sent += 1
             except Exception as exc:
                 print(f"❌ 持股關鍵價位通知失敗 {uid}: {type(exc).__name__}", flush=True)
-    return f"持股關鍵價位：看了 {len(levels)} 檔，送出 {sent} 則"
+    return f"持股關鍵價位：看了 {len(levels)} 檔，送出 {sent} 則" + (f"；沒看 {'、'.join(skipped)}" if skipped else "")
 
 
 # ── 自選股分類 ──

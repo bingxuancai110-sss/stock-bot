@@ -1,7 +1,8 @@
 """持股關鍵價位通知：只有到了該考慮賣、守或加碼的價位才通知，單純漲跌不通知。
 
 比的是「昨天收盤還在線的哪一邊，現在換邊了沒」：跌破支撐、跌破月線、從賺變賠、站上壓力。
-價位用昨天以前的日線算好，盤中不會跟著跑；同一檔同方向一天只講一次，之後幾天反覆穿越也不再講。
+價位用昨天以前的日線算好，盤中不會跟著跑；同一檔同方向一天只講一次，之後幾天反覆穿越也不再講，
+除非又跌破更低的支撐。
 """
 import price_levels
 import push_layout
@@ -9,12 +10,25 @@ import push_layout
 MARGIN = 0.01       # 要超過這條線 1% 才算，貼著線上下跳不通知
 HOLD_MINUTES = 10   # 而且要維持這麼久，瞬間插針不通知
 MIN_ROOM = 0.03     # 站上壓力但再漲不到 3% 又是下一個壓力，沒有意義就不講
-QUIET_DAYS = 14     # 同一檔同方向，幾天內不重複
+QUIET_DAYS = 14     # 同一檔同方向，幾天內不重複；再跌破更低的支撐例外
 MIN_BARS = 20
+SETTLE_GAP = 0.01   # 日線最後一根和正式昨收差在這以內，當成少了收盤撮合
 
 
 def average(closes, days):
     return round(sum(closes[-days:]) / days, 2) if len(closes) >= days else None
+
+
+def settle_close(bar, prev):
+    """昨天那根的收盤改用正式昨收。
+
+    ETF 日線缺一天時是用五分線補的，少了 13:30 最後那筆撮合，會差個幾檔 (18.71 對 18.65)。
+    差超過 1% 就不是這種小誤差 (除權息、分割或舊資料)，原樣留著讓後面的檢查擋下來。
+    """
+    day, close, high, low = bar
+    if abs(close / prev - 1) > SETTLE_GAP:
+        return bar
+    return day, prev, max(high, prev), min(low, prev)
 
 
 def daily_levels(bars):
@@ -54,6 +68,18 @@ def crossing(levels, prices, cost):
     return {"side": "down" if down else "up", "reasons": down or up, "price": price,
             "gain": (price / cost - 1) * 100 if cost else None,
             "next": after}
+
+
+def worth_saying(hit, bars, said_on, today):
+    """最近講過同方向的就不重複；例外是後來又跌破更低的支撐。
+
+    「更低」是指上次通知那天到昨天的最低價都沒碰到過這條線，在同一條線上下來回不算。
+    """
+    if not said_on:
+        return True
+    line = next((line for text, line in hit["reasons"] if text == "跌破支撐"), None)
+    lows = [bar[3] for bar in bars if str(bar[0])[:10] >= said_on.isoformat()]
+    return bool(line and said_on < today and lows and line < min(lows))
 
 
 def money(value):
