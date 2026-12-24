@@ -2,6 +2,7 @@
 
 支撐壓力和持股提醒、個股頁同一套 (price_levels)，數字才會一致。
 """
+import price_levels
 import stock_alerts
 
 NEAR = 0.03     # 離支撐不到 3% 才算靠近
@@ -17,7 +18,8 @@ def levels(rows):
     closes = [row[1] for row in rows]
     before = stock_alerts.average(closes[:-1], 20)
     ma20 = found["ma20"]
-    return {"close": closes[-1], "support": found["support"], "resistance": found["resistance"],
+    support, resistance = price_levels.pair(rows[:-1], closes[-1])      # 和個股頁同一組數字
+    return {"close": closes[-1], "support": support, "resistance": resistance,
             "broke_ma20": bool(before and ma20 and closes[-2] >= before and closes[-1] < ma20)}
 
 

@@ -6,7 +6,7 @@ bars 由舊到新，每根是 (日期, 收盤, 最高, 最低, …)。
 
 RADIUS = 2
 TOLERANCE = 0.015
-REACH = 0.20       # 離現價超過兩成的價位，拿來決定續抱或賣出沒有意義
+FAR = 0.20         # 離現價超過兩成：價位照樣列，但要說明太遠，不適合等到那裡才停損
 
 
 def _pivots(bars, side):
@@ -53,10 +53,10 @@ def structure_level(bars, close, side, ma20=None, ma60=None):
     return round(center, 2), round(strength + count * 0.25, 2)
 
 
-def nearby(bars, close):
-    """(支撐, 壓力)：離現價最近、有根據的兩個價位，兩成以內找不到的給 None。
+def pair(bars, close):
+    """(支撐, 壓力)：近 60 天有根據的兩個價位，股價創高或創低、那一邊沒有價位時給 None。
 
-    bars 只放到前一個交易日。和個股頁「支撐和壓力在哪」同一套，包括結構證據不足時退回均線和區間高低點。
+    bars 只放到前一個交易日。和個股頁「股價/技術面」必須是同一組數字，再遠也照給，包括結構證據不足時退回均線和區間高低點。
     """
     bars = bars[-60:]
     closes = [bar[1] for bar in bars]
@@ -72,5 +72,13 @@ def nearby(bars, close):
     if resistance is None:
         highs = [max(bar[2] for bar in bars[-20:]), max(bar[2] for bar in bars)]
         resistance = min((round(x, 2) for x in highs if x > close), default=None)
-    near = lambda level: level if level is not None and abs(level / close - 1) <= REACH else None
-    return near(support), near(resistance)
+    return support, resistance
+
+
+def text(level):
+    """價位的寫法，每個畫面都一樣：最多兩位小數，後面的 0 不寫。"""
+    return f"{level:,.2f}".rstrip("0").rstrip(".")
+
+
+def far(level, close):
+    return abs(level / close - 1) > FAR

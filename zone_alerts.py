@@ -10,7 +10,7 @@ from html import escape
 from urllib.parse import urlencode
 
 import push_layout
-from cost_basis import _money as money
+from price_levels import text as money
 
 HOLD_DAYS = 60     # 同一組價位最多用幾個交易日，之後重新找
 REST_DAYS = 14     # 有結果之後幾個日曆天內：跌破的先休息，站上的不再講「碰到」

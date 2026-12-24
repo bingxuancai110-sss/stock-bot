@@ -110,7 +110,7 @@ def _zone(parts, low, high):
 
 
 def turning_points(bars, factors):
-    """現價附近的支撐和壓力，以及最近三天有沒有收盤站上或跌破；資料不足回 None。
+    """和個股頁同一組支撐和壓力，以及最近三天有沒有收盤站上或跌破；資料不足回 None。
 
     bars 由舊到新，每根 (日期, 收盤, 最高, 最低)；factors 是同一天的還原比例，除息日不會被當成跌破。
     state: ahead 還在中間、inside 今天碰到壓力、broke 剛站上壓力、failed 剛跌破支撐。
@@ -119,7 +119,7 @@ def turning_points(bars, factors):
     last = len(bars) - 1
     if last < 24:
         return None
-    around = lambda t: price_levels.nearby(bars[max(0, t - 60):t], bars[t][1])
+    around = lambda t: price_levels.pair(bars[max(0, t - 60):t], bars[t][1])
     price = bars[last][1]
     support, resistance = around(last)
     found = {"state": "ahead", "high": resistance, "stop": support, "line": None}
@@ -249,7 +249,7 @@ def _view(code, key, bars, data):
             at = y(value)
             # 壓力寫在線的上面、支撐寫在線的下面，兩條線再近字也不會疊在一起
             out += (f'<path class="cb-rule {tone}" d="M0 {at:.1f}H{plot}"/>'
-                    f'<text class="cb-word {tone}" x="{plot - 5}" y="{at - 5 if tone == "up" else at + 14:.1f}" text-anchor="end">{text} {_money(value)}</text>')
+                    f'<text class="cb-word {tone}" x="{plot - 5}" y="{at - 5 if tone == "up" else at + 14:.1f}" text-anchor="end">{text} {price_levels.text(value)}</text>')
     for title, found in (("上方最多人套牢在", _zone(parts, price, high)), ("下方最多人買在", _zone(parts, low, price))):
         if found:
             start, end, share = found
@@ -284,35 +284,38 @@ PAST = "這兩個價位不能預測漲跌，用處是控制虧損。過去十年
 
 
 def _advice(data):
-    """現價附近的壓力和支撐：哪個收盤價續抱、哪個收盤價停損。"""
+    """壓力和支撐：哪個收盤價續抱、哪個收盤價停損。"""
     block, price = data["pressure"], data["price"]
     if not block:
         return '<div class="cb-plan"><div class="cb-title">還看不出支撐和壓力</div><p>這檔的日線太短，給不出價位。</p></div>'
     high, stop, state = block["high"], block["stop"], block["state"]
     if state == "broke":
-        title, text = f'剛站上 {_money(block["line"])}，可以續抱', "接下來看新的壓力和支撐。"
+        title, text = f'剛站上 {price_levels.text(block["line"])}，可以續抱', "接下來看新的壓力和支撐。"
     elif state == "failed":
-        title, text = f'剛跌破 {_money(block["line"])}，停損價到了', "接下來看新的壓力和支撐。"
+        title, text = f'剛跌破 {price_levels.text(block["line"])}，停損價到了', "接下來看新的壓力和支撐。"
     elif state == "inside":
-        title, text = f"今天碰到壓力 {_money(high)}", "先看收盤有沒有站上。"
+        title, text = f"今天碰到壓力 {price_levels.text(high)}", "先看收盤有沒有站上。"
     elif high:
         title = f"再漲 {(high / price - 1) * 100:.1f}% 碰到壓力"
-        text = "收盤站上壓力就續抱，跌破支撐就停損。" if stop else "下面 20% 內沒有支撐，給不出停損價。"
+        text = "收盤站上壓力就續抱，跌破支撐就停損。" if stop else "近 60 天下面沒有支撐，給不出停損價。"
     else:
-        title, text = "上面 20% 內沒有壓力", "收盤跌破支撐再停損。" if stop else "下面 20% 內也沒有支撐，先不給價位。"
+        title, text = "近 60 天上面沒有壓力", "收盤跌破支撐再停損。" if stop else "下面也沒有支撐，先不給價位。"
+    far_stop = bool(stop) and price_levels.far(stop, price)
+    if far_stop:
+        text = f"支撐在 {price_levels.text(stop)}，還要再跌 {(1 - stop / price) * 100:.0f}% 才到，別等到那裡才停損。"
     freed = _share_between(data["parts"], price, high) if high else 0
     if freed >= .01:
         text += f"漲到壓力之前，有 {_pct(freed)} 的股票會解套。"
 
     def box(label, value, tone, action):
         if not value:
-            return f'<div><small>{label}</small><b>沒有</b><span>離現價 20% 內找不到</span></div>'
+            return f'<div><small>{label}</small><b>沒有</b><span>近 60 天找不到</span></div>'
         paint = f'style="color:var(--{tone})!important;-webkit-text-fill-color:var(--{tone})!important"'
-        return f'<div><small>{label}　{(value / price - 1) * 100:+.1f}%</small><b class="cb-{tone}" {paint}>{_money(value)}</b><span>{action}</span></div>'
+        return f'<div><small>{label}　{(value / price - 1) * 100:+.1f}%</small><b class="cb-{tone}" {paint}>{price_levels.text(value)}</b><span>{action}</span></div>'
 
     return (f'<div class="cb-plan cb-s-{state}"><div class="cb-title">{title}</div><p>{text}</p><div class="cb-two">'
-            f'{box("壓力", high, "up", "收盤站上，續抱")}{box("支撐", stop, "down", "收盤跌破，停損")}</div>{BUTTON_SLOT}'
-            f'<p class="cb-past">{PAST}</p></div>')
+            f'{box("壓力", high, "up", "收盤站上，續抱")}{box("支撐", stop, "down", "太遠，不適合當停損" if far_stop else "收盤跌破，停損")}</div>{BUTTON_SLOT}'
+            + (f'<p class="cb-past">{PAST}</p>' if stop and not far_stop else "") + "</div>")
 
 
 def render(code, name, data):
