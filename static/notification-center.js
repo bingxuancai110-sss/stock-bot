@@ -87,7 +87,7 @@
 
   /* 「正在幫你看」：把現價放進停損和壓力中間，收合時寫出離得最近的那一檔。 */
   function drawZones(center) {
-    const rows = [...center.querySelectorAll('.nz-row')];
+    const rows = [...center.querySelectorAll('.nz-row[data-code]')];
     if (!rows.length || center.dataset.zonesDrawn) return;
     center.dataset.zonesDrawn = '1';
     fetch('/web/api/positions/intraday?codes=' + rows.map(row => encodeURIComponent(row.dataset.code)).join(','), {credentials:'same-origin'})

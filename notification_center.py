@@ -25,6 +25,7 @@ CATEGORIES = {
 MINE = ("zone", "swing", "holding_events", "etf_anomaly", "etf_lookup", "leaderboard")
 # 自己股票的例行公告（子公司、捐贈、人事稽核之類）：列在後面給想看的人看，不算未讀。
 ROUTINE = "routine"
+AHEAD = "ahead"      # 不是通知，是最上面的「接下來」
 # 其他（雷達、ETF 日報、產業地圖）每天都有、和你買什麼無關，一天合成一列「市場動態」。
 LEADERBOARD_BOARDS = {
     "short": ("短線", "近 30 天"),
@@ -267,6 +268,8 @@ def read_events(cur, category, uid, today):
         return read_leaderboard_notices(cur, uid, since, today)
     if category == "holding_events":
         return read_holding_events(cur, uid, since)
+    if category == AHEAD:
+        return read_ahead(cur, uid, today)
     if category == "zone":
         return read_zone_events(cur, uid, since)
     if category == "swing":
@@ -327,11 +330,8 @@ def read_zone_events(cur, uid, since):
     return [(str(row["day"]), notice({**row, "at": row["at"].isoformat()})) for row in rows]
 
 
-def read_holding_events(cur, uid, since):
-    """持股或自選股的除權息、重大訊息、法說會、董監申報轉讓（公司動態事件庫）。"""
-    from company_events import STORE_KEY, events_for_codes, notice_event
-    if uid is None:
-        return []
+def _held(cur, uid):
+    """{代號: 股數}：持股加自選股，只在自選的股數是 0。"""
     cur.execute("""
         SELECT code, shares FROM positions WHERE user_id = %s AND shares > 0
         UNION ALL SELECT code, 0 FROM watchlists WHERE user_id = %s
@@ -339,13 +339,30 @@ def read_holding_events(cur, uid, since):
     held = {}
     for code, shares in cur.fetchall():
         held[str(code)] = held.get(str(code), 0) + shares
-    if not held:
-        return []
-    cur.execute("SELECT payload FROM shared_data_snapshots WHERE snapshot_key = %s", (STORE_KEY,))
+    return held
+
+
+def _snapshot(cur, key):
+    cur.execute("SELECT payload FROM shared_data_snapshots WHERE snapshot_key = %s", (key,))
     row = cur.fetchone()
-    store = row[0] if row else {}
-    if isinstance(store, str):
-        store = json.loads(store)
+    payload = (row and row[0]) or {}
+    return json.loads(payload) if isinstance(payload, str) else payload
+
+
+def read_ahead(cur, uid, today):
+    """「接下來」：自己的股票 30 天內的除權息和法說會。"""
+    from company_events import STORE_KEY, upcoming
+    if uid is None or not (held := _held(cur, uid)):
+        return []
+    return upcoming(_snapshot(cur, STORE_KEY), _snapshot(cur, "exdiv_schedule:v1").get("items"), held, today)
+
+
+def read_holding_events(cur, uid, since):
+    """持股或自選股的除權息、重大訊息、法說會、董監申報轉讓（公司動態事件庫）。"""
+    from company_events import STORE_KEY, events_for_codes, notice_event
+    if uid is None or not (held := _held(cur, uid)):
+        return []
+    store = _snapshot(cur, STORE_KEY)
     return [(ev.get("notice_day") or ev.get("day"), notice_event(ev, held[ev["code"]]))
             for ev in events_for_codes(store, held, since)][:120]
 
@@ -487,6 +504,21 @@ def radar_names(event):
     return [(code, str(names.get(code) or code)) for code in dict.fromkeys(codes) if code]
 
 
+def ahead_block(rows, today):
+    """「接下來」：收合時寫最近的一件，點開照日期排。"""
+    if not rows:
+        return ""
+    def when(day):
+        ago = (_day(day) - today).days
+        return "今天" if ago == 0 else "明天" if ago == 1 else f"{_day(day).month}/{_day(day).day}"
+    day, name, what, _detail, _code = rows[0]
+    body = "".join(f'<div class="nz-row"><a class="nz-day" data-app-nav="1" href="{_href("/web/stock-analysis", code=code)}"><time>{when(on)}<small>週{"一二三四五六日"[_day(on).weekday()]}</small></time>'
+                   f'<span><b>{escape(who)} {event}</b>{f"<small>{escape(more)}</small>" if more else ""}</span></a></div>'
+                   for on, who, event, more, code in rows[:12])
+    return (f'<details class="nz"><summary><span>接下來 {len(rows)} 件事<small>{when(day)} {escape(name)} {what}</small></span></summary>'
+            f'<div class="notice-list">{body}</div></details>')
+
+
 def _day_title(day, today):
     when = _day(day)
     if not when:
@@ -530,12 +562,11 @@ def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), to
     elif not groups:
         notes.append("最近 14 天沒有通知。")
     status = "".join(f'<p class="notice-center-empty" role="status">{note}</p>' for note in notes)
-    waiting = ""
-    if zones and "zone" in only:
-        from zone_alerts import waiting as waiting_list
-        waiting = waiting_list(zones)
+    from zone_alerts import LIST_CSS, waiting as waiting_list
+    waiting = ((waiting_list(zones) if "zone" in only else "")
+               + (ahead_block(feeds.get(AHEAD), today) if "holding_events" in only else ""))
     filtered = (f'<p class="notice-only">只看「{title}」<a data-app-nav="1" href="/web/notifications">看全部 ›</a></p>' if category != "all" else "")
-    return f'''<style>{CENTER_CSS}</style><section class="notice-center" aria-label="通知台" data-notice-ids="{notification_ids(mine_ids)}">
+    return f'''<style>{CENTER_CSS}{LIST_CSS}</style><section class="notice-center" aria-label="通知台" data-notice-ids="{notification_ids(mine_ids)}">
       <div class="notice-center-head">
       <a class="notice-home-link" data-app-nav="1" href="/web/portfolio"><span aria-hidden="true">‹</span> <b data-notice-return-label>返回首頁</b></a>
       <div class="notice-tools"><a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1" aria-label="重新整理">{_svg(REFRESH)}</a>

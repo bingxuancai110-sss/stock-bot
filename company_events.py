@@ -362,6 +362,19 @@ def push_text(ev, shares=0, today=None):
     return f"{ev.get('name') or ev.get('code')} {found[0]}", found[1]
 
 
+def upcoming(store, schedule, held, today, days=30):
+    """自己的股票接下來要發生的事：[(日期, 股名, 什麼事, 細節, 代號)]，日期近的在前。held 是 {代號: 股數}，自選股的股數是 0。"""
+    end = (today + timedelta(days=days)).isoformat()
+    rows = [(ev["day"], ev.get("name") or ev["code"], "法說會", f"{ev['time']} 開始" if ev.get("time") else "", ev["code"])
+            for ev in ((store or {}).get("events") or {}).values()
+            if ev.get("kind") == "conference" and ev.get("code") in held and today.isoformat() <= (ev.get("day") or "") <= end]
+    for item in schedule or []:
+        if item["code"] in held and today.isoformat() <= item["ex_date"] <= end:
+            detail = _exdiv_text(item, held[item["code"]])[1] if item.get("cash") or item.get("stock") else "配多少還沒公布"
+            rows.append((item["ex_date"], item["name"], {"息": "除息", "權": "除權"}.get(item.get("kind"), "除權息"), "，".join(detail.split("\n")), item["code"]))
+    return sorted(set(rows))
+
+
 def push_group(items):
     """好幾則合成一則：items 是 [(股名, 標題, 內文)]，一件事一行，放得下就帶上最重要的數字。"""
     rows = []

@@ -34583,7 +34583,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 _NOTICE_READ_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="notice-read")
 
 
-_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events", "zone"})
+_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events", "zone", "ahead"})
 _NOTICE_SHARED_CACHE = {}
 _NOTICE_SHARED_CACHE_LOCK = threading.Lock()
 _NOTICE_SHARED_SECONDS = 60.0
@@ -34646,7 +34646,7 @@ def web_notifications(uid):
     refresh = request.args.get("refresh") == "1"
     # 每一類各是一次遠端查詢（約 0.3～1 秒）；以前一類接一類查要 3 秒，
     # 現在分三條連線同時查，所有會員共用的類別再保留 60 秒，結果與順序不變。
-    jobs = allowed
+    jobs = allowed + (["ahead"] if "holding_events" in allowed else [])      # ahead 是最上面的「接下來」
     futures = [(job, _NOTICE_READ_EXECUTOR.submit(_read_notice_feed, job, uid, today, refresh))
                for job in jobs]
     for job, future in futures:

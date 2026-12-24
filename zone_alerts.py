@@ -163,12 +163,13 @@ def waiting(alerts):
                 f'<button type="button" aria-label="取消 {escape(alert["name"], quote=True)} 的支撐壓力通知" onclick="{_PRESS.format("drop")}">取消</button></div>')
 
     rows = "".join(map(row, alerts))
-    return (f'<style>{LIST_CSS}</style><details class="nz"><summary><span>正在幫你看 <span data-nz-count>{len(alerts)}</span> 檔的支撐壓力<small data-nz-near></small></span></summary>'
+    return (f'<details class="nz"><summary><span>正在幫你看 <span data-nz-count>{len(alerts)}</span> 檔的支撐壓力<small data-nz-near></small></span></summary>'
             f'<div class="notice-list">{rows}</div></details>')
 
 
 LIST_CSS = """.nz{margin:12px 0 4px}.nz>summary{display:flex;align-items:center;min-height:44px;padding-inline:3px;font-size:.9rem;font-weight:700;color:var(--ui-ink,#18374a);cursor:pointer;list-style:none}.nz-row{background:var(--ui-surface,#fff);display:flex;align-items:center;gap:8px;padding:10px 6px 10px 14px}.nz-row+.nz-row{border-top:1px solid var(--ui-line,#d3dee5)}
-html body#stockbot-app #app-page-content .nz-row a{background:none!important;display:grid;flex:1;min-width:0;gap:2px;text-decoration:none}.nz-row b{font-size:.95rem}
+html body#stockbot-app #app-page-content .nz-row a{background:none!important;display:grid;flex:1;min-width:0;gap:2px;text-decoration:none}.nz-row b{font-size:.95rem}.nz+.nz{margin-top:0}
+html body#stockbot-app #app-page-content a.nz-day{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;text-decoration:none}.nz-day span{display:grid;gap:2px}.nz-day time{font-size:.9rem;font-weight:700;font-variant-numeric:tabular-nums}.nz-day time small{display:block}
 .nz[open]>summary{margin-bottom:8px}.nz>summary small{display:block;font-size:.82rem;font-weight:500;color:var(--ui-muted,#556d7e)}
 .nz-name{display:flex;align-items:baseline;gap:7px}.nz-name em{font-style:normal;font-size:.76rem;font-weight:700;color:#3f6f95}.nz-name [data-nz-now]{margin-left:auto;font-size:.84rem;font-weight:600;font-variant-numeric:tabular-nums}
 .nz-rail{position:relative;height:4px;margin:9px 0 6px;border-radius:4px;background:var(--ui-line,#d3dee5)}

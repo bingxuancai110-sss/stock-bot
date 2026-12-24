@@ -129,3 +129,21 @@ def test_routine_announcements_wait_at_the_back_and_do_not_ring():
                                        event("d", "除息", kind="exdiv", day="2026-12-25", cash=6)]})
     assert html.index("台積電 要現金增資") < html.index("台積電 12/25 除息") < html.index("例行公告 2 則") and "每股配 6 元" in html
     assert len(html.split('data-notice-ids="', 1)[1].split('"', 1)[0].split()) == 2
+
+
+def test_whats_coming_lists_own_dates_in_order():
+    from datetime import date
+    from company_events import upcoming
+    store = {"events": {"a": {"kind": "conference", "code": "2382", "name": "廣達", "day": "2026-12-29", "time": "14:00"},
+                        "b": {"kind": "conference", "code": "9999", "name": "別人的", "day": "2026-12-20"},
+                        "c": {"kind": "conference", "code": "2382", "name": "廣達", "day": "2026-12-17"}}}
+    schedule = [{"code": "2454", "name": "聯發科", "ex_date": "2026-12-19", "kind": "息", "cash": 29.0, "stock": 0.0},
+                {"code": "2382", "name": "廣達", "ex_date": "2027-01-05", "kind": "息", "cash": 0.0, "stock": 0.0},
+                {"code": "2382", "name": "廣達", "ex_date": "2027-06-30", "kind": "息", "cash": 9.0, "stock": 0.0}]
+    rows = upcoming(store, schedule, {"2454": 20, "2382": 0}, date(2026, 12, 18))
+    assert [(day, name, what, detail) for day, name, what, detail, _code in rows] == [
+        ("2026-12-19", "聯發科", "除息", "每股配 29 元，約領 580 元"), ("2026-12-29", "廣達", "法說會", "14:00 開始"),
+        ("2027-01-05", "廣達", "除息", "配多少還沒公布")]
+    html = _center({"ahead": rows})
+    assert "接下來 3 件事<small>明天 聯發科 除息</small>" in html and "12/29<small>週二</small>" in html
+    assert "接下來" not in _center({}) and "接下來" not in _center({"ahead": rows}, "radar")
