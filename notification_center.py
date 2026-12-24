@@ -21,7 +21,7 @@ CATEGORIES = {
     "etf_anomaly": ("ETF 異常", "/web/active-etf?view=research&research=anomaly"),
     "holding_events": ("持股事件", "/web/positions"),
     "swing": ("波段", "/web/workbench?tab=波段"),
-    "zone": ("套牢區", "/web/stocks"),
+    "zone": ("支撐壓力", "/web/stocks"),
 }
 DAILY_CATEGORIES = {
     "market": ("market",),
@@ -376,7 +376,7 @@ def read_events(cur, category, uid, today):
 
 
 def read_zone_events(cur, uid, since):
-    """自己加入的套牢區提醒：碰到、站上、跌破各一則。"""
+    """自己加入的支撐壓力提醒：碰到、站上、跌破各一則。"""
     from zone_alerts import notice
     if uid is None:
         return []
@@ -416,7 +416,7 @@ def render_center(category, feeds, unavailable=(), page=1, *, allowed=None,
     if any(kind in categories for kind in ETF_NOTICE_TYPES):
         tabs_labels["active_etf"] = "主動式 ETF"
     feeds = {key: feed for key, feed in feeds.items() if key in categories}
-    # 沒加過套牢區提醒的人不用多看一格分類
+    # 沒加過支撐壓力提醒的人不用多看一格分類
     if not zones and not feeds.get("zone") and category != "zone":
         tabs_labels.pop("zone", None)
     if "blackhorse" in feeds:
@@ -724,7 +724,7 @@ def render_leaderboard_notice(changes):
 
 
 NOTICE_GLYPHS = {"radar": "雷", "blackhorse": "馬", "market": "盤", "industry_map": "產",
-                 "leaderboard": "榜", "holding_events": "事", "swing": "波", "zone": "套", "etf_reports": "E", "etf_lookup": "E", "etf_anomaly": "E"}
+                 "leaderboard": "榜", "holding_events": "事", "swing": "波", "zone": "價", "etf_reports": "E", "etf_lookup": "E", "etf_anomaly": "E"}
 
 
 def notice_row(kind, notice_id, badge, title, line, at, body, extra=""):
@@ -878,7 +878,7 @@ def render_panel(category, events, labels, unavailable, page, visible, *, us_clo
                      if category == "leaderboard" else "最近 14 天沒有主動式 ETF 通知。收藏個股或在 ETF 的異常偵測頁訂閱，即可看到相關通知。"
                      if category == "active_etf" else "最近 14 天你的持股與自選股沒有除權息、重大訊息、法說會或董監申報轉讓。"
                      if category == "holding_events" else "大盤轉強、買進、加碼、賣出時會顯示在這裡。"
-                     if category == "swing" else "在「大家的成本」按「加入通知」，碰到、站上或跌破套牢區時會顯示在這裡。"
+                     if category == "swing" else "在「大家的成本」按「加入通知」，碰到壓力、站上或跌破支撐時會顯示在這裡。"
                      if category == "zone" else "這個分類最近 14 天沒有紀錄。")
     status = "".join(f'<p class="notice-center-empty" role="status">{escape(note)}</p>' for note in notes)
     # 一天一組，像手機的通知列表；每則一行，點開才看完整內容。

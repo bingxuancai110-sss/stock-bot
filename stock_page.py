@@ -385,7 +385,7 @@ def render_answers(code, value, chips, kline, events, late=False, inst_until="",
             rows["profit"] = _profit_row(value["profit"], next(cards))
     if chips:
         rows["chips"] = _chips_row(chips, _split(wb_flow.render_chips(chips)[1]), inst_until)
-    rows["cost"] = _row("cost", "", "現在的股東買在哪，碰到套牢區怎麼辦", "", "看分布", "soft", '<div data-sp-cost></div>')
+    rows["cost"] = _row("cost", "", "現在的股東買在哪，漲跌到哪裡要處理", "", "看分布", "soft", '<div data-sp-cost></div>')
     if kline:
         rows["trend"] = _trend_row(kline)
     if events is not None:

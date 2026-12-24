@@ -26,7 +26,7 @@ async function change(button, on) {
   box.dataset.busy = '1';
   const spot = button.getBoundingClientRect();
   show(code, on);
-  if (on) fly(spot, box.dataset.name, '套牢區提醒');
+  if (on) fly(spot, box.dataset.name, '支撐壓力提醒');
   try {
     show(code, on, (await save(code, on)).note);
   } catch (e) {

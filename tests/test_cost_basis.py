@@ -74,36 +74,64 @@ def test_periods_only_show_when_there_is_enough_history():
     assert full.count(" checked") == 1
 
 
-def _pressure(*closes):
-    """200 元附近換手一半，跌到 100 盤整，再接最後幾天的收盤。"""
-    rows = [(198, 202, 200, 25)] * 30 + [(99, 101, 100, 1)] * 60 + [(c, c, c, 1) for c in closes]
-    return cost_basis.compute(_stock(rows), 1000)["pressure"]
+def _range(*tail, adj=None):
+    """在 90–110 之間來回，高點 110、低點 90，再接最後幾天的 (最高, 收盤)。"""
+    wave = [100, 104, 108, 104, 100, 96, 92, 96] * 9
+    rows = [(c - 2, c + 2, c, 5) for c in wave] + [(c - 1, h, c, 5) for h, c in tail]
+    return cost_basis.compute(_stock(rows, adj and [adj] * len(wave) + [c for _h, c in tail]), 1000)
 
 
-def test_pressure_follows_the_price_through_the_zone():
-    ahead = _pressure(100)
-    assert ahead["state"] == "ahead"
-    assert 190 < ahead["low"] < 200 < ahead["high"] < 210 and ahead["stop"] < ahead["low"]
-    assert ahead["share"] == pytest.approx(.5, abs=.06)
-    assert _pressure(150, 200)["state"] == "inside"
-    assert _pressure(150, 200, 215)["state"] == "broke"
-    assert _pressure(150, 200, 170)["state"] == "failed"
-    # 跌回超過五個交易日就不再當成新訊號
-    assert _pressure(150, 200, *[150] * 8)["state"] == "ahead"
+def test_prices_are_near_and_match_the_stock_page():
+    import price_levels
+    data = _range((101, 100))
+    block, bars = data["pressure"], [(day, close, high, low) for day, _o, high, low, close in data["bars"]]
+    assert (block["stop"], block["high"]) == price_levels.nearby(bars[:-1], 100)
+    assert 88 < block["stop"] < 100 < block["high"] < 112 and block["state"] == "ahead"
 
 
-def test_no_pressure_when_nobody_is_above():
-    rows = [(99 + i, 101 + i, 100 + i, 10) for i in range(90)]
+def test_far_away_crowd_is_not_the_pressure():
+    """台達電的例子：一大群人套在現價上方六成，壓力仍然要看現價附近。"""
+    rows = [(198, 202, 200, 25)] * 30 + [(c - 2, c + 2, c, 1) for c in [100, 104, 108, 104, 100, 96, 92, 96] * 9]
     data = cost_basis.compute(_stock(rows), 1000)
-    assert data["pressure"] is None
-    assert "上方沒有大批套牢的人" in cost_basis.render("1111", "測試", data)
+    assert data["pressure"]["high"] < 115
+    assert "上方最多人套牢在" in cost_basis.render("1111", "測試", data)
+
+
+def test_state_follows_the_close():
+    assert _range((111, 101))["pressure"]["state"] == "inside"
+    broke = _range((101, 100), (113, 112))["pressure"]
+    assert broke["state"] == "broke" and broke["line"] < 112
+    failed = _range((101, 100), (90, 86))["pressure"]
+    assert failed["state"] == "failed" and failed["line"] > 86
+    # 跌破後又站回來，或過了三天，都不再當成新訊號
+    assert _range((101, 100), (90, 86), (101, 100))["pressure"]["state"] != "failed"
+    assert _range((101, 100), (90, 86), *[(87, 86)] * 4)["pressure"]["state"] == "ahead"
+
+
+def test_ex_dividend_drop_is_not_a_break():
+    assert _range((101, 100), (88, 87))["pressure"]["state"] == "failed"
+    rows = [(c - 2, c + 2, c, 5) for c in [100, 104, 108, 104, 100, 96, 92, 96] * 9] + [(99, 101, 100, 5), (86, 88, 87, 5)]
+    stock = _stock(rows)
+    stock["adj_closes"] = [c * .87 for c in stock["closes"][:-1]] + [87]
+    assert cost_basis.compute(stock, 1000)["pressure"]["state"] != "failed"
+
+
+def test_new_high_has_no_pressure_and_short_history_says_so():
+    rows = [(99 + i, 101 + i, 100 + i, 10) for i in range(90)]
+    rows[-1] = (190, 200, 200, 10)
+    data = cost_basis.compute(_stock(rows), 1000)
+    assert data["pressure"]["high"] is None and data["pressure"]["stop"] < 200
+    assert "找不到" in cost_basis.render("1111", "測試", data)
+    short = cost_basis.compute(_stock([(99, 101, 100, 10)] * 2), 1000)
+    assert short["pressure"] is None and "日線太短" in cost_basis.render("1111", "測試", short)
 
 
 def test_advice_names_the_two_prices():
-    data = cost_basis.compute(_stock([(198, 202, 200, 25)] * 30 + [(99, 101, 100, 1)] * 60 + [(150, 150, 150, 1), (200, 200, 200, 1), (170, 170, 170, 1)]), 1000)
-    html = cost_basis.render("1111", "測試", data)
-    for text in ("沒過套牢區，賣出訊號", "收盤站上", "收盤跌破", "不保證", cost_basis._money(data["pressure"]["stop"])):
-        assert text in html
+    for tail, title in (([(101, 100)], "碰到壓力"), ([(101, 100), (90, 86)], "賣出訊號"), ([(101, 100), (113, 112)], "可以續抱")):
+        data = _range(*tail)
+        html, block = cost_basis.render("1111", "測試", data), data["pressure"]
+        for text in (title, "收盤站上，續抱" if block["high"] else "沒有", "不保證", *(cost_basis._money(block[k]) for k in ("high", "stop") if block[k])):
+            assert text in html
 
 
 def test_ratio_uses_the_quarter_of_that_day():

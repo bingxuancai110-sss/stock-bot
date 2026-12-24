@@ -1,4 +1,4 @@
-"""套牢區提醒：什麼時候講、講什麼；不連網、不碰資料庫。"""
+"""支撐壓力提醒：什麼時候講、講什麼；不連網、不碰資料庫。"""
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -9,38 +9,29 @@ from notification_center import render_center
 from tests.main_function_loader import functions_tree
 
 MON, TUE, WED = date(2026, 12, 21), date(2026, 12, 22), date(2026, 12, 23)
-AHEAD = {"state": "ahead", "low": 176.0, "high": 195.0, "stop": 171.0, "share": .35}
+AHEAD = {"state": "ahead", "high": 176.0, "stop": 160.0, "line": None}
 
 
 def alert(**changes):
-    return {"user_id": "U1", "code": "3231", "name": "緯創", "state": "watch", "low": 176.0, "high": 195.0, "stop": 171.0,
+    return {"user_id": "U1", "code": "3231", "name": "緯創", "state": "watch", "low": 176.0, "high": 176.0, "stop": 160.0,
             "level_day": MON, "touched_on": None, "checked_on": None, "resolved_on": None, **changes}
 
 
-def test_adding_inside_the_zone_fixes_the_prices_at_once():
-    assert za.first_state(AHEAD, MON)["state"] == "watch"
+def test_adding_keeps_the_prices_on_the_card():
+    first = za.first_state(AHEAD, MON)
+    assert (first["state"], first["high"], first["stop"]) == ("watch", 176, 160)
     inside = za.first_state({**AHEAD, "state": "inside"}, MON)
-    assert inside["state"] == "touched" and inside["touched_on"] == MON and inside["stop"] == 171
-    for block in (None, {**AHEAD, "state": "failed"}, {**AHEAD, "state": "broke"}):
-        first = za.first_state(block, MON)
-        assert first["state"] == "watch" and first["high"] is None
+    assert inside["state"] == "touched" and inside["touched_on"] == MON
+    empty = za.first_state(None, MON)
+    assert empty["state"] == "watch" and empty["high"] is None and empty["stop"] is None
 
 
 def test_outcome_follows_the_close():
-    row = alert(state="touched", touched_on=MON)
-    assert za.outcome(row, 195, MON, 0) == "broke"
-    assert za.outcome(row, 170, MON, 0) is None         # 碰到當天收低不算跌破，和回測同一條規則
-    assert za.outcome(row, 170, TUE, 1) == "failed"
-    assert za.outcome(row, 171, TUE, 1) is None
-    assert za.outcome(row, 180, TUE, za.HOLD_DAYS) == "expired"
-
-
-def test_a_finished_zone_is_not_announced_again_right_away():
-    inside = {**AHEAD, "state": "inside"}
-    assert za.reached(alert(), inside, WED)
-    assert not za.reached(alert(resolved_on=MON), inside, WED)
-    assert za.reached(alert(resolved_on=MON - timedelta(days=60)), inside, WED)
-    assert not za.reached(alert(), AHEAD, WED) and not za.reached(alert(), None, WED)
+    assert za.outcome(alert(), 176, 0) == "broke"
+    assert za.outcome(alert(), 159, 0) == "failed"
+    assert za.outcome(alert(), 160, 1) is None
+    assert za.outcome(alert(), 170, za.HOLD_DAYS) == "expired"
+    assert za.outcome(alert(high=None), 999, 0) is None and za.outcome(alert(stop=None), 1, 0) is None
 
 
 def test_every_message_fits_the_lock_screen():
@@ -50,25 +41,26 @@ def test_every_message_fits_the_lock_screen():
             assert push_layout.width(title) <= push_layout.TITLE and got == kind
             assert all(push_layout.width(line) <= push_layout.LINE + 2 for line in body.split("\n")), body
             assert body.count("\n") < push_layout.ROWS
-    assert za.describe({**base, "kind": "failed"}) == ("世芯-KY 沒過套牢區", "收盤 1,234，跌破 1,111\n賣出訊號")
+    assert za.describe({**base, "kind": "failed"}) == ("世芯-KY 跌破支撐", "收盤 1,234，跌破 1,111\n賣出訊號")
+    assert za.describe({**base, "kind": "touch", "stop": None})[1] == "股價 1,234，先看收盤\n站上 1,250 續抱"
 
 
 def test_button_shows_the_right_side_and_says_when_phone_is_off():
-    off, on = za.button("3231", "<緯創>", False, True), za.button("3231", "緯創", True, False)
+    off, on = za.button("3231", "<緯創>", None, True), za.button("3231", "緯創", alert(), False)
     assert 'data-on="0"' in off and "&lt;緯創&gt;" in off and "加入通知" in off
-    assert 'data-on="1"' in on and "手機通知還沒開" in on
-    assert "手機通知還沒開" not in za.button("3231", "緯創", True, True)
+    assert 'data-on="1"' in on and "手機通知還沒開" in on and "站上 176 續抱，跌破 160 賣出" in on
+    assert "手機通知還沒開" not in za.button("3231", "緯創", alert(), True)
     assert "{" not in off.split("</style>")[1].replace("(function(m){m.add(b)})", "").replace("(function(m){m.remove(b)})", "")
 
 
 def test_center_lists_what_is_waiting_and_hides_the_tab_from_others():
     page = render_center("all", {}, zones=[alert(), alert(code="2345", name="智邦", state="touched")])
-    assert 'data-notice-tab="zone"' in page and "等股價到 176" in page and "已經碰到，站上 195 續抱" in page
+    assert 'data-notice-tab="zone"' in page and "<small>站上 176 續抱，跌破 160 賣出" in page and "已經碰到壓力，站上 176 續抱" in page
     assert "tab=cost" in page
     assert 'data-notice-tab="zone"' not in render_center("all", {})
     event = za.notice({"code": "3231", "name": "緯創", "kind": "failed", "price": 169, "high": 195, "stop": 171, "at": "2026-12-22T06:40:00+00:00"})
     page = render_center("zone", {"zone": [("2026-12-22", event)]})
-    assert "緯創 沒過套牢區" in page and "賣出訊號" in page and "看這檔的成本圖" in page and "14:40" in page
+    assert "緯創 跌破支撐" in page and "賣出訊號" in page and "看這檔的成本圖" in page and "14:40" in page
 
 
 # ───────── 排程走一遍 ─────────
@@ -109,40 +101,73 @@ def test_touch_then_fail_is_two_messages():
     assert desk.pushed == []
     desk.line = line(170, 172, 177, 174)      # 盤中碰到又回來也算碰到
     desk.tick(MON); desk.tick(MON)
-    assert desk.pushed == ["緯創 碰到套牢區"] and desk.rows[0]["touched_on"] == MON
+    assert desk.pushed == ["緯創 碰到壓力"] and desk.rows[0]["touched_on"] == MON
     desk.close = {"3231": 174}
     desk.tick(MON, 15)
     assert len(desk.pushed) == 1 and desk.rows[0]["checked_on"] == MON
     desk.close = {}
     desk.tick(TUE, 15)                        # 收盤價還沒公布，先不講
     assert len(desk.pushed) == 1 and desk.rows[0]["checked_on"] == MON
-    desk.close = {"3231": 169}
+    desk.close = {"3231": 159}
     desk.tick(TUE, 15); desk.tick(TUE, 16)
-    assert desk.pushed == ["緯創 碰到套牢區", "緯創 沒過套牢區"]
-    assert desk.rows[0]["state"] == "watch" and desk.rows[0]["resolved_on"] == TUE
+    assert desk.pushed == ["緯創 碰到壓力", "緯創 跌破支撐"]
+    assert desk.rows[0]["state"] == "rest" and desk.rows[0]["resolved_on"] == TUE
 
 
-def test_missed_close_is_caught_up_next_morning():
+def test_support_break_is_told_without_touching_the_pressure_first():
+    desk = Desk(alert())
+    desk.close = {"3231": 158}
+    desk.tick(MON, 15)
+    assert desk.pushed == ["緯創 跌破支撐"]
+    desk.line = line(158, 180)                # 剛講完賣出，先休息
+    desk.tick(TUE)
+    assert len(desk.pushed) == 1 and desk.rows[0]["state"] == "rest"
+    desk.tick(MON + timedelta(days=21))       # 休息完重新找價位，已經在壓力上面就算碰到
+    assert desk.rows[0]["high"] == 176 and desk.rows[0]["level_day"] == MON + timedelta(days=21)
+
+
+def test_after_a_breakout_new_prices_are_found_the_next_day():
+    desk = Desk(alert(state="touched", touched_on=MON, checked_on=MON))
+    desk.close = {"3231": 178}
+    desk.tick(TUE, 15)
+    assert desk.pushed == ["緯創 站上壓力"] and desk.rows[0]["high"] is None
+    desk.block, desk.line = {**AHEAD, "high": 185.0, "stop": 172.0}, line(178, 186)
+    desk.tick(WED)
+    assert desk.rows[0]["high"] == 185 and len(desk.pushed) == 1     # 兩週內不再講碰到
+    desk.close = {"3231": 171}
+    desk.tick(WED, 15)
+    assert desk.pushed[-1] == "緯創 跌破支撐"                          # 但該賣還是要講
+
+
+def test_missed_close_is_caught_up_next_morning_but_not_before_it_was_added():
     desk = Desk(alert(state="touched", touched_on=MON, checked_on=MON))
     desk.line = line(198, 199)
     desk.tick(WED)
-    assert desk.pushed == ["緯創 站上套牢區"]
+    assert desk.pushed == ["緯創 站上壓力"]
+    desk = Desk(alert(level_day=WED))
+    desk.line = line(150, 170)
+    desk.tick(WED)
+    assert desk.pushed == []
 
 
 def test_dividend_day_is_not_a_fake_break():
-    desk = Desk(alert(state="touched", touched_on=MON, checked_on=TUE))
+    desk = Desk(alert(checked_on=TUE))
     desk.exdiv = [{"code": "3231", "ex_date": WED.isoformat(), "cash": 5.0}]
-    desk.line, desk.close = line(173, 168), {"3231": 168}
+    desk.line, desk.close = line(161, 157), {"3231": 157}
     desk.tick(WED); desk.tick(WED); desk.tick(WED, 15)
-    assert desk.pushed == [] and desk.rows[0]["stop"] == 166
+    assert desk.pushed == [] and desk.rows[0]["stop"] == 155
 
 
-def test_new_day_recalculates_and_quiet_hours_only_skip_the_phone():
-    desk = Desk(alert(low=None, high=None, stop=None))
-    desk.line, desk.block, desk.quiet = line(170, 180), {**AHEAD, "state": "inside"}, True
+def test_prices_stay_fixed_and_quiet_hours_only_skip_the_phone():
+    desk = Desk(alert())
+    desk.line, desk.block = line(170, 172), {**AHEAD, "stop": 169.0}
+    desk.tick(TUE)
+    assert desk.rows[0]["stop"] == 160
+    desk = Desk(alert())
+    desk.line, desk.quiet = line(170, 180), True
     desk.tick(TUE)
     assert desk.pushed == [] and len(desk.events) == 1 and desk.rows[0]["state"] == "touched"
-    desk = Desk(alert())
+    desk = Desk(alert(low=None, high=None, stop=None))
     desk.line, desk.block = line(170, 172), None
     desk.tick(TUE)
     assert desk.rows[0]["high"] is None and desk.rows[0]["level_day"] == TUE and not desk.events

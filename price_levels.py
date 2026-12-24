@@ -50,3 +50,25 @@ def structure_level(bars, close, side, ma20=None, ma60=None):
         scored.append((strength * recency - abs(close - center) / close * 100 * 0.08, center, strength, count))
     _score, center, strength, count = max(scored)
     return round(center, 2), round(strength + count * 0.25, 2)
+
+
+def nearby(bars, close):
+    """(支撐, 壓力)：離現價最近、有根據的兩個價位，找不到的給 None。
+
+    bars 只放到前一個交易日。和個股頁「支撐和壓力在哪」同一套，包括結構證據不足時退回均線和區間高低點。
+    """
+    bars = bars[-60:]
+    closes = [bar[1] for bar in bars]
+    if len(bars) < 20:
+        return None, None
+    ma20 = round(sum(closes[-20:]) / 20, 2)
+    ma60 = round(sum(closes) / 60, 2) if len(bars) >= 60 else None
+    support = structure_level(bars, close, "support", ma20, ma60)[0]
+    resistance = structure_level(bars, close, "resistance", ma20, ma60)[0]
+    if support is None:
+        lows = [min(bar[3] for bar in bars[-20:]), min(bar[3] for bar in bars)]
+        support = max((round(x, 2) for x in (ma20, ma60, *lows) if x and x < close), default=None)
+    if resistance is None:
+        highs = [max(bar[2] for bar in bars[-20:]), max(bar[2] for bar in bars)]
+        resistance = min((round(x, 2) for x in highs if x > close), default=None)
+    return support, resistance
