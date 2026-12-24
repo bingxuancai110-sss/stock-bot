@@ -16,6 +16,16 @@
     return (v >= 0 ? "+" : "") + Number(v).toFixed(digits == null ? 1 : digits) + "%";
   }
 
+  // 圖例的百分比跟著線一起到；最後一定放回原本的文字。
+  function count(nodes, ms) {
+    var ends = nodes.map(function (node) { return [node, node.textContent, parseFloat(node.textContent)]; }), start = performance.now();
+    (function step(now) {
+      var p = Math.min(1, (now - start) / ms), k = 1 - Math.pow(1 - p, 3);
+      ends.forEach(function (end) { end[0].textContent = p < 1 && isFinite(end[2]) ? sign(end[2] * k) : end[1]; });
+      if (p < 1 && nodes[0].isConnected) requestAnimationFrame(step);
+    })(start);
+  }
+
   function drawChart(box, series, period, animate) {
     var plot = box.querySelector("[data-p3-plot]"), legend = box.querySelector("[data-p3-legend]");
     var rows = series[period];
@@ -70,6 +80,7 @@
           Math.abs(diff).toFixed(1) + " 點</span>";
       }
       legend.innerHTML = html;
+      if (animate && !reduce && legend.offsetParent) count(Array.prototype.slice.call(legend.querySelectorAll("b")), 900);
     }
     box.querySelectorAll("[data-p3-period]").forEach(function (b) {
       b.setAttribute("aria-selected", b.dataset.p3Period === period ? "true" : "false");

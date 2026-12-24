@@ -40,3 +40,14 @@ def test_sheets_close_through_shared_motion():
 def test_home_watch_ships_with_page():
     main = (ROOT / "main.py").read_text(encoding="utf-8")
     assert 'data-home-watch="{html.escape(json.dumps(' in main
+
+
+def test_travel_motion_is_wired():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    travel = (ROOT / "static" / "motion-travel.js").read_text(encoding="utf-8")
+    skeleton = (ROOT / "static" / "page-skeleton.js").read_text(encoding="utf-8")
+    assert "/static/motion-travel.js?v=" in main
+    assert "stockbot:skeleton" in travel and "stockbot:skeleton" in skeleton and "sbk-name" in skeleton
+    # 隱私遮罩和今日損益更新時，不能把翻滾中的數字蓋掉。
+    assert "node.querySelector('.sb-odo')" in main
+    assert "money.getAttribute('aria-label')!==shown" in main

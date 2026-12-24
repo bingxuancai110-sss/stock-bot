@@ -34,6 +34,9 @@
     return /^[+-]?\d+(?:\.\d+)?$/.test(s) ? parseFloat(s) : null;
   }
 
+  // 進頁的共同拍子：數字翻滾、走勢線、長條都在這個時間一起停下來。
+  const BEAT = 900;
+
   function fadeUp(nodes, delay, step, duration) {
     nodes.forEach((node, i) => node.animate(
       [{opacity: 0, transform: "translateY(8px)"}, {opacity: 1, transform: "none"}],
@@ -55,10 +58,11 @@
   }
 
   /* ---------- 數字逐位翻滾：from → 元素目前顯示的值 ---------- */
-  function roll(el, from, duration) {
+  // total：最後一位停下來的時間；各位數由右往左稍微錯開。
+  function roll(el, from, total) {
     const final = el.textContent.trim();
-    if (!/^\d{1,3}(,\d{3})*$/.test(final)) return false;
-    const to = num(final);
+    if (!/^[+-]?\d{1,3}(,\d{3})*$/.test(final)) return false;
+    const to = Math.abs(num(final));   // 正負號不動，只翻數字
     if (!(to > 0) || !(from >= 0) || Math.round(from) === to) return false;
     ensureStyle();
     const fromText = Math.round(from).toLocaleString("en-US").padStart(final.length, " ").slice(-final.length);
@@ -74,6 +78,7 @@
       cell.appendChild(strip); odo.appendChild(cell);
       strips.push({strip, from: /\d/.test(fromText[i]) ? +fromText[i] : 0, to: +ch});
     });
+    const duration = total - (strips.length - 1) * 35;
     el.setAttribute("aria-label", final);
     el.replaceChildren(odo);
     const runs = strips.map((s, k) => {
@@ -83,7 +88,11 @@
         [{transform: `translateY(${-s.from * 10}%)`}, {transform: `translateY(${-s.to * 10}%)`}],
         {duration, delay: (strips.length - 1 - k) * 35, easing: EASE, fill: "backwards"});
     }).filter(Boolean);
+    // 行情剛好在途中寫回同一個數字：不算改變，繼續翻完。
+    const keep = new MutationObserver(() => { if (!odo.isConnected && el.textContent === final) el.replaceChildren(odo); });
+    keep.observe(el, {childList: true});
     const restore = () => {
+      keep.disconnect();
       // 即時行情可能在翻滾途中改了數字：那時 odo 已被換掉，就不要蓋回舊值。
       if (odo.parentNode === el) el.textContent = el.dataset.homeOriginal || final;
       el.removeAttribute("aria-label");
@@ -99,7 +108,7 @@
     const pct = num(page.querySelector("[data-home-portfolio-pct]")?.textContent);
     if (!(value > 0) || pct === null || pct <= -100) return false;
     // 起點＝依今日組合漲跌幅換算的昨收市值；只是動畫起點，不顯示也不參與計算。
-    return roll(hero, value / (1 + pct / 100), 700);
+    return roll(hero, value / (1 + pct / 100), BEAT);
   }
 
   function playHome(page, force) {
@@ -113,12 +122,26 @@
       watch.observe(hero, {childList: true, characterData: true, subtree: true});
       setTimeout(() => watch.disconnect(), 10000);
     }
+    page.querySelector("[data-home-duel]")?.animate([{clipPath: "inset(-8px 100% -8px 0)"}, {clipPath: "inset(-8px 0 -8px 0)"}], {duration: BEAT, easing: EASE});
+    const money = page.querySelector("[data-home-today-money]");
+    if (money && window.__stockbotHomePrivacyMasked !== true) roll(money, 0, BEAT);
     fadeUp([...page.querySelectorAll(".hv2-cmp > div")], 180, 70);
     fadeUp([...page.querySelectorAll(".home-impact-card")], 320, 80, 400);
     const bars = [...page.querySelectorAll("[data-home-contribution-rows] .hv2-row:not([hidden]) .hv2-cbar > i")].slice(0, 8);
     bars.forEach((bar, i) => bar.animate(
       [{transform: "scaleX(0)", transformOrigin: "left center"}, {transform: "scaleX(1)", transformOrigin: "left center"}],
-      {duration: 420, delay: 450 + i * 70, easing: EASE, fill: "backwards"}));
+      {duration: 420, delay: BEAT - 420 - (bars.length - 1 - i) * 40, easing: EASE, fill: "backwards"}));
+  }
+
+  /* ---------- 持股：總市值翻滾，旁邊的小走勢同時畫到底 ---------- */
+  function playPositions(sum, force) {
+    if (!can() || !firstToday("positions", force)) return;
+    const total = sum.querySelector('[data-fugle-total="value"]'), day = num(sum.querySelector('[data-fugle-total="day_pl"]')?.textContent);
+    if (total && day !== null && window.__stockbotHomePrivacyMasked !== true && !sum.classList.contains("is-privacy-hidden")) {
+      roll(total, num(total.textContent) - day, BEAT);   // 起點＝昨收市值，只是動畫起點
+    }
+    sum.querySelector(".p4-spark svg")?.animate([{clipPath: "inset(-6px 100% -6px -6px)"}, {clipPath: "inset(-6px)"}], {duration: BEAT, easing: EASE});
+    fadeUp([...sum.querySelectorAll(".p4-sum-grid > div")], BEAT - 540, 120, 420);
   }
 
   /* ---------- 主動ETF 雷達進場：漲跌條從中間裂開、數字累加 ---------- */
@@ -141,9 +164,9 @@
     if (!can() || !firstToday("etf", force)) return;
     const bar = overview.querySelector(".etf2-breadth");
     if (bar) bar.animate([{clipPath: "inset(0 50% 0 50% round 99px)"}, {clipPath: "inset(0 0 0 0 round 99px)"}],
-                         {duration: 700, easing: EASE, fill: "backwards"});
+                         {duration: BEAT, easing: EASE, fill: "backwards"});
     [".etf-radar-total b", ".etf-radar-ud .up", ".etf-radar-ud .down"]
-      .forEach(sel => { const el = overview.querySelector(sel); if (el) countUp(el, 650); });
+      .forEach(sel => { const el = overview.querySelector(sel); if (el) countUp(el, BEAT); });
   }
 
   /* ---------- 排行榜：切換期間時名次換位 ---------- */
@@ -215,11 +238,13 @@
     const scope = document.getElementById("app-page-content") || document;
     const home = scope.querySelector("#hv2");
     const overview = scope.querySelector(".etf-radar-overview");
-    const target = home || overview;
+    const positions = scope.querySelector("#portfolio-v2 .p4-sum");
+    const target = home || overview || positions;
     if (!target || target === mounted) return;
     mounted = target;
     if (home) playHome(home);
-    else playEtf(overview);
+    else if (overview) playEtf(overview);
+    else playPositions(positions);
   }
 
   // 排行榜：在頁面自己的切換程式隱藏舊榜之前，先記下每列的位置（capture 階段）。
@@ -237,6 +262,7 @@
     replay(kind) {
       const scope = document.getElementById("app-page-content") || document;
       if (kind === "home") { const h = scope.querySelector("#hv2"); if (h) playHome(h, true); }
+      if (kind === "positions") { const s = scope.querySelector("#portfolio-v2 .p4-sum"); if (s) playPositions(s, true); }
       if (kind === "etf") { const o = scope.querySelector(".etf-radar-overview"); if (o) playEtf(o, true); }
     },
   };

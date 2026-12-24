@@ -7,7 +7,7 @@ NAV = (ROOT / "static" / "active-etf-nav.js").read_text(encoding="utf-8")
 
 
 def test_page_anim_is_loaded_with_current_version():
-    assert '<script defer src="/static/page-anim.js?v=2"></script>' in MAIN
+    assert '<script defer src="/static/page-anim.js?v=3"></script>' in MAIN
     assert '/static/active-etf-nav.js?v=12' in MAIN
 
 
