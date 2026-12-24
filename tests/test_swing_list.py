@@ -263,14 +263,14 @@ def test_thin_names_are_ranked_but_not_bought():
 
 def test_scoreboard_compares_with_the_market_by_month():
     book = started()
-    assert "開始記" in swing_list._hero(swing_list.new_book("20261201", history()), 5)
+    assert "開始記" in swing_list._hero(swing_list.new_book("20261201", history()), D.date(2026, 12, 4))
     book["curve"] = [["20261130", 1.0, 100], ["20261201", 1.1, 100], ["20261231", 1.2, 110], ["20270104", 1.08, 110]]
     book["done"] = [0.2, -0.1, 0.4]
     score = swing_list.scoreboard(book)
     assert [m[0] for m in score["months"]] == ["202612", "202701"]
     assert round(score["mine"], 4) == 0.08 and round(score["market"], 4) == 0.1
     assert round(score["drop"], 4) == -0.1 and (score["count"], score["wins"]) == (3, 2)
-    card = swing_list._hero(book, 5) + swing_list._month_card(book)
+    card = swing_list._hero(book, D.date(2027, 1, 8)) + swing_list._month_card(book)
     assert "輸大盤 2.0%" in card and "2 個月裡贏 1 個月" in card and "現在 3 筆" in card
 
 
@@ -310,7 +310,7 @@ def test_news_tells_what_to_do_next():
     book["sell"], book["add"], book["buy"] = {code: "停損"}, [], [dict(ranked()[-1], close=100)]
     news = swing_list.news_for(book, "20261223", was_strong=False)
     assert [n["event_key"].split(":")[0] for n in news] == ["strong", "sell", "buy"]
-    assert news[0]["day"] == "2026-12-23" and "選股日" in news[0]["detail"]
+    assert news[0]["day"] == "2026-12-23" and "12/25（五）收盤選股" in news[0]["detail"]
     assert "先買七成" in news[2]["detail"] and "85.0" in news[2]["detail"]
     title, body = swing_list.push_text(news)
     assert title == "波段 大盤轉強，賣 1 檔、買 1 檔" and body.startswith("賣 ") and "停損" in body.split("\n")[1]
@@ -372,3 +372,59 @@ def test_limit_up_and_down_are_marked():
     assert 'data-lim="down"' in row(518, -0.09913) and "跌停 " in row(518, -0.09913)
     assert 'data-lim="up"' in row(81.6, 0.09973) and "漲停 " in row(81.6, 0.09973)
     assert 'data-lim=""' in row(396, 0.056)
+
+
+HOLIDAYS = {D.date(2026, 12, 25), D.date(2027, 1, 1), *(D.date(2027, 2, n) for n in range(2, 11))}
+
+
+def trading(day):
+    return day.weekday() < 5 and day not in HOLIDAYS
+
+
+def test_pick_day_is_the_last_trading_day_of_the_week():
+    after = lambda text: swing_list.next_pick(text, trading).strftime("%Y%m%d")
+    assert after("20261214") == "20261218" and after("20261217") == "20261218"
+    assert after("20261218") == "20261224"          # 12/25 週五休市，提前到週四
+    assert after("20261224") == "20261231" and after("20270104") == "20270108"
+    assert after("20270129") == "20270201"          # 春節那週只有週一開盤
+    assert after("20270201") == "20270212"
+
+    due = lambda days, signal, closed=(), calendar=trading: swing_list.pick_due(days, signal, closed, calendar)
+    assert not due(["20261221", "20261222", "20261223"], "20261222")
+    assert due(["20261222", "20261223", "20261224"], "20261222")
+    assert not due(["20261223", "20261224"], "20261224") and not due(["20261224", "20261228"], "20261224")
+    assert due(["20261224", "20261228"], "20261222")          # 那天沒跑到，下一次補
+    weekday = lambda day: day.weekday() < 5
+    assert not due(["20261224"], "20261218", calendar=weekday)
+    assert due(["20261224"], "20261218", {"20261225"}, weekday)      # 臨時停市：確定沒開盤後就算收完
+
+
+def test_orders_fill_at_the_open():
+    bar = lambda ret, opening, close: {"i": 200, "r": {"1001": [ret, close, 500.0, "股1", opening]}}
+    book = swing_list.new_book("20261201", history(), 3)
+    swing_list.rebalance(book, "20261201", ranked(1))
+    book["buy"][0]["back"] = [1.0] * 20
+    swing_list.step(book, "20261202", bar(0.08, 52.0, 54.0))            # 前收 50，開 52，收 54
+    held = book["holdings"]["1001"]
+    assert held["growth"] == pytest.approx(54 / 52) and held["close"] == 54 and held["today"] == 0.08
+    assert swing_list.levels(held)["cost"] == pytest.approx(52)
+    assert held["path"][0] == pytest.approx(50 / 52, abs=1e-3) and len(held["path"]) == 21
+    book["add"] = []
+    book["sell"] = {"1001": "停損"}
+    swing_list.step(book, "20261203", bar(-0.1, 48.6, 48.6))            # 開盤就跌停
+    assert "1001" in book["holdings"]
+    swing_list.step(book, "20261204", bar(-0.05, 47.0, 46.17))
+    assert book["log"][-1]["ret"] == pytest.approx(47 / 52 - 1, abs=1e-3)
+
+    book = swing_list.new_book("20261201", history(), 3)
+    swing_list.rebalance(book, "20261201", ranked(1))
+    swing_list.step(book, "20261202", bar(0.02, 55.0, 51.0))            # 開盤漲停，後來打開也不追
+    assert not book["holdings"]
+
+
+def test_day_snapshot_keeps_the_opening_price():
+    import hot_rank
+    fields = ["證券代號", "證券名稱", "成交股數", "成交金額", "開盤價", "收盤價", "漲跌(+/-)", "漲跌價差"]
+    rows = hot_rank._parse_twse({"stat": "OK", "date": "20261224", "tables": [
+        {"fields": fields, "data": [["2330", "台積電", "1,000", "1,000,000", "990.00", "1,000.00", "<p>+</p>", "20.00"]]}]}, "20261224")
+    assert rows["2330"]["open"] == 990.0

@@ -76,6 +76,7 @@ def _parse_twse(payload, day_text):
             out[code] = {
                 "name": str(row[idx["證券名稱"]]).strip(),
                 "close": close,
+                "open": _num(row[fields.index("開盤價")]) if "開盤價" in fields else None,
                 "change": diff,
                 "volume": _num(row[idx["成交股數"]]) or 0.0,
                 "value": _num(row[idx["成交金額"]]) or 0.0,
@@ -109,6 +110,7 @@ def _parse_tpex(payload, day_text):
             out[code] = {
                 "name": str(row[idx["名稱"]]).strip(),
                 "close": close,
+                "open": _num(row[fields.index("開盤")]) if "開盤" in fields else None,
                 "change": diff,
                 "volume": _num(row[idx["成交股數"]]) or 0.0,
                 "value": _num(row[idx["成交金額(元)"]]) or 0.0,
