@@ -3,6 +3,7 @@ from datetime import date
 from html import escape
 from math import isfinite
 import re
+import caution
 from statistics import stdev
 import json
 
@@ -418,7 +419,7 @@ def daily_institutions(items):
 def comparison_groups(items, prices):
     groups = [
         ("trend", "走勢", trend(items, prices) + context_cards(items, prices)),
-        ("risk", "風險", risk_lab(items, prices) or '<p class="pair-info">至少需要 3 筆共同報價才能比較風險。</p>'),
+        ("risk", "風險", caution.compare_card(items) + (risk_lab(items, prices) or '<p class="pair-info">至少需要 3 筆共同報價才能比較風險。</p>')),
         ("fund", "法人", fund_lab(items)),
         ("finance", "財務", valuation_chart(items) + growth_lab(items)),
     ]

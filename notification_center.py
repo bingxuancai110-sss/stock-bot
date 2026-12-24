@@ -14,7 +14,7 @@ CATEGORIES = {
     "market": ("市場", "/web/premarket"),
     "industry_map": ("產業地圖", "/web/industry-map"),
     "radar": ("雷達", "/web/workbench?tab=雷達"),
-    "blackhorse": ("黑馬", "/web/workbench?tab=黑馬"),
+    "blackhorse": ("黑馬", "/web/workbench?tab=雷達"),
     "leaderboard": ("排行榜", "/web/leaderboard"),
     "etf_reports": ("操作日報", "/web/active-etf?view=reports"),
     "etf_lookup": ("ETF 自選", "/web/active-etf?view=lookup"),

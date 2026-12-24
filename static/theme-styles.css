@@ -447,3 +447,9 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme
 :root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content .p4-num > .is-limit-board::before { content:none !important; }
 :root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content .sk-r small:is([data-lim=up],[data-lim=down]) { width:max-content; margin:2px 0 -2px !important; padding:2px 7px !important; }
 }
+
+@layer sbstyle {
+/* 避雷標示（caution.py）：每種風格都要看得出是提醒色 */
+html body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content :is(.wbx-cau,.cau-line,.cau-line span,.cau-warn,.cau-row.on b) { color:#A85A00 !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content :is(.wbx-cau,.cau-line,.cau-line span,.cau-warn,.cau-row.on b) { color:#E59A45 !important; }
+}

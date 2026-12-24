@@ -126,7 +126,7 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench :is(#wb-tabs,#wb-asset-tabs) button{min-height:44px!important;font-size:13px!important;padding:8px 5px!important;border-radius:9px!important;border:0!important;box-shadow:none!important}
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench :is(#wb-tabs,#wb-asset-tabs) button.on{background:var(--sb-app-surface)!important;color:var(--sb-app-ink)!important;box-shadow:0 1px 3px rgba(24,43,60,.06)!important}
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench :is(#wb-filter,#wb-refresh,#wb-mobile-sort button){min-height:44px!important;font-size:13px!important;border-radius:10px!important}
-  html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-count{font-size:12px!important;line-height:1.6!important;margin:12px 0!important}
+  html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-count{font-size:12px!important;line-height:1.6!important;margin:0!important}
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-rows .wb-row.wb-rich-row{padding:17px 2px!important;min-height:112px!important;gap:10px!important;transition:background-color 150ms ease!important}
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-rows .wb-name{font-size:16px!important;font-weight:750!important;line-height:1.4!important;white-space:normal!important}
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-rows .wb-price-block>b{font-size:17px!important;font-weight:750!important;line-height:1.3!important}

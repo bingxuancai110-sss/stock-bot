@@ -45,7 +45,7 @@
     { page: 'active_etf', path: '/web/active-etf', sel: ['.etf-radar-overview', '.etf-radar-breadth', '.etf-radar', '.etf-radar-status'], chapter: '主動ETF', title: '雷達',
       text: '主動式 ETF 今天整體漲跌、經理人加碼與減碼的檔數，比例條一眼看出來。' },
     { page: 'screener', path: '/web/workbench', sel: ['.wb-tabs', '.wb-asset-tabs'], chapter: '選股', title: '策略分類',
-      text: '黑馬、雷達、轉折、籌碼……數字是符合條件的檔數，點了就切換。' },
+      text: '波段、雷達、籌碼……數字是符合條件的檔數，點了就切換。' },
     { page: 'screener', path: '/web/workbench', sel: ['.wb-row-wrap', '.wb-rich-row', '.wb-row', '.wb-table'], chapter: '選股', title: '分數與理由',
       text: '左邊是分數，下面的小標籤是上榜理由。點一列可以看完整分析。' },
     { page: 'more', path: '/web/more', sel: ['.mp-group'], chapter: '更多', title: '常用與工具',
