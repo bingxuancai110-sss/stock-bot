@@ -30177,10 +30177,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1226">
 <script defer src="/static/motion-core.js?v=1"></script>
+<script defer src="/static/motion-travel.js?v=1"></script>
 <script defer src="/static/ui-feedback.js?v=20261225-1"></script>
 <script defer src="/static/app-experience.js?v=home-1224"></script>
-<link rel="stylesheet" href="/static/page-skeleton.css?v=3">
-<script defer src="/static/page-skeleton.js?v=2"></script>
+<link rel="stylesheet" href="/static/page-skeleton.css?v=4">
+<script defer src="/static/page-skeleton.js?v=4"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=2">
 <script defer src="/static/pull-refresh.js?v=3"></script>
 <link rel="stylesheet" href="/static/motion-polish.css?v=2">
@@ -30190,7 +30191,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/shadow-fund.css?v=11">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=3"></script>
-<script defer src="/static/page-anim.js?v=2"></script>
+<script defer src="/static/page-anim.js?v=3"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
 <script defer src="/static/workbench-kline.js?v=14"></script>
 <script defer src="/static/notification-center.js?v=11"></script>
@@ -31615,6 +31616,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         original = node.textContent.trim();
         node.setAttribute('data-home-original', original);
       }}
+      // 數字正在翻滾 (page-anim.js)，停下來就是這個值，不要中途蓋掉。
+      if (!masked && node.getAttribute('aria-label') === original && node.querySelector('.sb-odo')) return;
       var shown = masked ? '******' : original;
       if (node.textContent !== shown) node.textContent = shown;
     }});
@@ -36040,7 +36043,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </section>
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261222-4" defer></script>
-<script src="/static/positions-hero.js?v=6" defer></script>
+<script src="/static/positions-hero.js?v=7" defer></script>
 <script src="/static/positions-intraday.js?v=8" defer></script>
 <script src="/static/risk-check.js?v=2" defer></script>
 </div>"""
@@ -47078,8 +47081,8 @@ _HV2_JS = r'''<script>
     if(money){
       var shown=Number.isFinite(amount)?(amount>0?'+':'')+Math.round(amount).toLocaleString('en-US'):'—';
       if(money.dataset.homeOriginal!==shown)money.dataset.homeOriginal=shown;
-      if(window.__stockbotHomePrivacyMasked!==true)writeText(money,shown);
-      tone(money,amount);money.style.setProperty('--len',Math.max(6,money.textContent.length));
+      if(window.__stockbotHomePrivacyMasked!==true&&money.getAttribute('aria-label')!==shown)writeText(money,shown);
+      tone(money,amount);money.style.setProperty('--len',Math.max(6,(money.getAttribute('aria-label')||money.textContent).length));
     }
     var known=Number.isFinite(rel),same=known&&Math.abs(rel)<.005;
     var word=root.querySelector('[data-home-today-label]');if(word)writeText(word,word.dataset.day+(!Number.isFinite(amount)||!Math.round(amount)?'':amount>0?'賺':'賠'));

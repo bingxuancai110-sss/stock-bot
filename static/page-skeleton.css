@@ -43,6 +43,11 @@ body.sbk-showing #page-nav-progress-card { display: none !important; }
 .sbk-hero .sbk-b { background: rgba(255, 255, 255, .2); }
 .sbk-hero .sbk-b::after { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .28), transparent); }
 
+/* 個股概況：先放上點到的股名，字級和位置跟新頁標題一樣 */
+.sbk-name { font-size: 21px; font-weight: 700; line-height: 29px; margin-top: 2px; color: var(--st-ink, #13283B); }
+.sbk-name[hidden] { display: none; }
+.sbk-name:not([hidden]) + .sbk-title { display: none; }
+
 .sbk-b { display: block; height: 12px; border-radius: 7px; background: var(--sbk-soft); position: relative; overflow: hidden; }
 .sbk-b::after {
   content: ""; position: absolute; inset: 0; transform: translateX(-100%);

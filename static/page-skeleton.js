@@ -69,6 +69,7 @@
     },
     '/web/settings': function () { return repeat(3, function () { return card(b('sbk-title', 36) + b('', 84) + b('', 60)); }); },
     '/web/watchlist': function () { return chips(4) + list(7, 'sbk-sq'); },
+    '/web/stock-analysis': function () { return card('<strong class="sbk-name" hidden></strong>' + b('sbk-title', 34) + b('', 26) + b('', 72) + b('', 88)) + list(6); },
     '/web/trades': function () { return stats3() + list(7, 'sbk-sq'); }
   };
   function generic() { return card(b('sbk-title', 44) + b('', 80)) + cards(4); }
@@ -93,6 +94,7 @@
     host.classList.add('sbk-on');
     document.body.classList.add('sbk-showing');
     window.scrollTo({top: 0, behavior: 'instant'});
+    document.dispatchEvent(new CustomEvent('stockbot:skeleton', {detail: node}));   // motion-travel.js 把點到的股名放上來
     pending.slow = window.setTimeout(function () {
       var text = node.querySelector('[data-sbk-text]');
       if (text && node.isConnected) text.textContent = '資料較多，仍在讀取' + pending.title + '…';
