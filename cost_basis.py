@@ -12,10 +12,15 @@ from datetime import date
 from html import escape
 import gzip
 import json
+from math import exp, log
 from pathlib import Path
 
 RATIO_FILE = Path(__file__).with_name("data") / "daytrade_ratio.json.gz"
 LEVELS = 48        # 熱區上下切幾層
+STEP = .01         # 找套牢區用的格子：1% 一格
+# 390 檔上市櫃股票 2017–2026 年碰到套牢區之後 20 個交易日的結果：
+# (這區至少占多少股票, 次數, 收盤站上%, 跌回%, 運氣最差的一成 抱著不動跌幅%, 跌回就賣跌幅%, 跌回就賣平均少賺幾%)
+HISTORY = ((.25, 2997, 22, 66, 14, 7, 0), (.10, 2948, 31, 61, 15, 7, .2), (0, 2708, 42, 55, 14, 7, .6))
 PERIODS = (("3m", "三個月", 62), ("6m", "半年", 123), ("1y", "一年", 245))
 _RATIOS = None
 
@@ -43,7 +48,13 @@ def _ratio_at(ratios, day):
 
 
 def layers(stock, shares, ratios=()):
-    """每個交易日留到今天的持股：([(低, 高, 占總股數比例)], 還沒換手過的比例)。"""
+    """每個交易日留到今天的持股：([(低, 高, 占總股數比例)], 還沒換手過的比例)，新的在前。"""
+    days, keep = _daily(stock, shares, ratios)
+    return [(low, high, weight) for low, high, _close, weight, _after in reversed(days) if weight > 0], keep
+
+
+def _daily(stock, shares, ratios=()):
+    """([(低, 高, 收, 留到今天的比例, 那天之後都沒換手的比例)], 還沒換手過的比例)，舊的在前；價格都已還原股利。"""
     names = ("close_dates", "closes", "highs", "lows", "volumes")
     columns = [stock.get(name) or [] for name in names]
     if not columns[0] or len({len(column) for column in columns}) != 1:
@@ -57,13 +68,11 @@ def layers(stock, shares, ratios=()):
             continue
         # 越早的價格扣掉的股利只會越多；補值的日子沒有還原價，沿用後一天的比例
         factor = min(factor, (adj or close) / close)
-        if not volume or volume <= 0:
-            continue
-        turnover = min(volume * (1 - _ratio_at(ratios, str(day)[:10])) / shares, 1.0)
+        turnover = min(max(volume or 0, 0) * (1 - _ratio_at(ratios, str(day)[:10])) / shares, 1.0)
         low, high = sorted((float(low or close), float(high or close)))
-        out.append((low * factor, high * factor, keep * turnover))
+        out.append((low * factor, high * factor, close * factor, keep * turnover, keep))
         keep *= 1 - turnover
-    return out, keep
+    return out[::-1], keep
 
 
 def _share_between(parts, start, end):
@@ -101,6 +110,77 @@ def _zone(parts, low, high):
     return (start, end, share) if share >= .005 else None
 
 
+def _crowd(hist, start, end):
+    """第 start 到 end 格裡最多人套牢的一區 (起, 迄, 量)；格子是 1% 一格。"""
+    if end - start < 4:
+        return None
+    pick = lambda i: hist.get(i, 0.0)
+    smooth = [sum(k * pick(i + j) for j, k in zip((-2, -1, 0, 1, 2), (1, 2, 3, 2, 1))) / 9 for i in range(start, end)]
+    peak = max(range(len(smooth)), key=smooth.__getitem__)
+    if smooth[peak] <= 0:
+        return None
+    first = last = peak
+    while first > 0 and smooth[first - 1] >= smooth[peak] * .6 and peak - first < 10:
+        first -= 1
+    while last < len(smooth) - 1 and smooth[last + 1] >= smooth[peak] * .6 and last - peak < 10:
+        last += 1
+    return start + first, start + last + 1, sum(pick(i) for i in range(start + first, start + last + 1))
+
+
+def pressure(days):
+    """上方最大的套牢區，以及股價和它的關係；上方沒什麼人套牢時回 None。
+
+    規則和歷史驗證同一套 (數字見 HISTORY)：在現價上方 3% 到一年高點之間找最多人買的一區；
+    最近 20 天內碰到過就沿用碰到那天的區間，收盤站上區頂算突破、收盤跌破區底再 3% 算沒過。
+    state: ahead 還沒到、inside 正在裡面、broke 剛站上、failed 剛跌回。
+    """
+    if len(days) < 60:
+        return None
+    base = log(min(low for low, *_rest in days) * .98)
+    at = lambda price: (log(price) - base) / STEP
+    price_of = lambda i: exp(base + i * STEP)
+    hist = {}
+
+    def add(day):
+        low, high, _close, weight, _after = day
+        start, end = at(low), max(at(high), at(low) + 1e-6)
+        for i in range(int(start), int(end) + 1):
+            hist[i] = hist.get(i, 0.0) + weight * max(0.0, min(i + 1, end) - max(i, start)) / (end - start)
+
+    def zone(t):
+        """用第 t 天收盤後的持股找套牢區。"""
+        ceiling = max(day[1] for day in days[max(0, t - 249):t + 1])
+        found = _crowd(hist, int(at(days[t][2]) + 3), int(at(ceiling)) + 1)
+        share = found[2] / days[t][4] if found and days[t][4] > 0 else 0
+        return (found[0], found[1], share) if share >= .01 else None
+
+    def result(state, found, **extra):
+        return {"state": state, "low": price_of(found[0]), "high": price_of(found[1]), "stop": price_of(found[0] - 3), "share": found[2], **extra}
+
+    total = len(days)
+    first = max(total - 20, 1)
+    for day in days[:first]:
+        add(day)
+    for t in range(first, total):
+        found = zone(t - 1)
+        if found and at(days[t][1]) >= found[0]:
+            for u in range(t, total):
+                close, ago = at(days[u][2]), total - 1 - u
+                state = "broke" if close >= found[1] else "failed" if u > t and close < found[0] - 3 else ""
+                if state and ago <= 5:
+                    return result(state, found, ago=ago)
+                if state:
+                    break
+            else:
+                return result("inside", found)
+            for day in days[t:]:
+                add(day)
+            break
+        add(days[t])
+    found = zone(total - 1)
+    return result("ahead", found) if found else None
+
+
 def _weekly(bars):
     """日 K 併成週 K；一年份的日 K 在手機上會細到看不清楚。"""
     out, week = [], None
@@ -136,13 +216,14 @@ def compute(stock, shares, ratios=()):
     if len(closes) < 20 or not closes[-1] or not shares or shares <= 0:
         return None
     price = float(closes[-1])
-    parts, unknown = layers(stock, float(shares), ratios)
+    days, unknown = _daily(stock, float(shares), ratios)
+    parts = [(low, high, weight) for low, high, _close, weight, _after in days if weight > 0]
     known = sum(weight for _l, _h, weight in parts)
     if known <= 0:
         return None
     far = float("inf")
     trapped = _share_between(parts, price, far)
-    return {"price": price, "parts": parts, "bars": _bars(stock), "trapped": trapped, "profit": known - trapped, "unknown": unknown,
+    return {"price": price, "parts": parts, "bars": _bars(stock), "pressure": pressure(days), "trapped": trapped, "profit": known - trapped, "unknown": unknown,
             "average": sum((low + high) / 2 * weight for low, high, weight in parts) / known,
             "since": str(stock["close_dates"][0])[:10], "days": len(parts)}
 
@@ -171,6 +252,11 @@ CSS = """.cb{--cb-heat:var(--brass,#2f6f9f)}.cb h4{margin:0 0 12px;font-size:16p
 .cb-key i{width:72px;height:8px;border-radius:4px;border:1px solid var(--sep);background:linear-gradient(90deg,transparent,var(--cb-heat));opacity:.75}
 .cb-zones{margin:12px 0 0;border-top:1px solid var(--sep)}.cb-zones p{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin:0;padding:10px 0;border-bottom:1px solid var(--sep);font-size:12px;color:var(--ink-soft)}
 .cb-zones b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}.cb-zones span:nth-child(even){text-align:right}
+.cb-plan{margin:0 0 14px;padding:12px;border-radius:12px;background:var(--paper-2)}.cb-title{font-size:17px;font-weight:700;color:var(--ink)}.cb-plan p{margin:4px 0 0;font-size:13px;line-height:1.55;color:var(--ink-soft)}
+.cb-two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.cb-two>div{padding:9px 10px;border-radius:9px;background:var(--card)}.cb-two small,.cb-two span{display:block;font-size:12px;color:var(--ink-soft)}
+.cb-two b{font-size:20px;line-height:1.35;font-variant-numeric:tabular-nums}.cb-two .cb-up{color:var(--up)}.cb-two .cb-down{color:var(--down)}.cb-plan .cb-past{font-size:12px}
+.cb-s-broke .cb-title{color:var(--up)}.cb-s-failed .cb-title{color:var(--down)}.cb-rule{stroke-width:1.6}.cb-rule.up{stroke:var(--up)}.cb-rule.down{stroke:var(--down)}
+.cb-chart .cb-word{font-weight:700;stroke:var(--card);stroke-width:3.5px;paint-order:stroke}.cb-chart .cb-word.up{fill:var(--up)}.cb-chart .cb-word.down{fill:var(--down)}
 .cb-split{display:flex;gap:2px;height:10px;margin-top:16px;border-radius:5px;overflow:hidden}.cb-split i{display:block}
 .cb-split .cb-up{background:var(--up)}.cb-split .cb-down{background:var(--down)}.cb-split .cb-none{background:var(--ink-faint);opacity:.5}
 .cb-legend{display:flex;justify-content:space-between;margin-top:6px;font-size:13px;font-weight:700;color:var(--ink-soft)}.cb-legend .cb-up{color:var(--up)}.cb-legend .cb-down{color:var(--down)}"""
@@ -204,17 +290,22 @@ def _view(code, key, bars, data):
            f'<rect width="{plot}" height="{height}" rx="6" fill="url(#{heat})"/><rect class="cb-frame" x=".5" y=".5" width="{plot - 1}" height="{height - 1}" rx="6"/>'
            + "".join(f'<path class="cb-k {tone}" d="{path}"/>' for tone, path in candles.items() if path))
     used, zones = [now], []
-    for above, zone in ((True, _zone(parts, price, high)), (False, _zone(parts, low, price))):
-        if not zone:
-            continue
-        start, end, share = zone
-        gap = ((start + end) / 2 / price - 1) * 100
-        zones.append(f'<p><span>{"上方最多人套牢" if above else "下方最多人買在"}</span><span>占全部股票</span>'
-                     f'<b>{_money(start)}–{_money(end)}</b><span><b>{_pct(share)}</b>　離現價 {gap:+.0f}%</span></p>')
-        at = min(max(y((start + end) / 2), 12), height - 6)
-        if all(abs(at - other) > 17 for other in used):
-            used.append(at)
-            out += f'<text class="cb-hot" x="{plot + 6}" y="{at + 4:.1f}">{_money((start + end) / 2)}</text>'
+    block = data["pressure"]
+    if block:
+        for value, tone, text in ((block["high"], "up", "站上續抱"), (block["stop"], "down", "跌破賣出")):
+            if not low < value < high:
+                continue
+            at = y(value)
+            out += (f'<path class="cb-rule {tone}" d="M0 {at:.1f}H{plot}"/>'
+                    f'<text class="cb-word {tone}" x="{plot - 5}" y="{at - 5 if tone == "up" and at > 18 else at + 14:.1f}" text-anchor="end">{text}</text>')
+            if all(abs(at - other) > 17 for other in used):
+                used.append(at)
+                out += f'<text class="cb-word {tone}" x="{plot + 6}" y="{at + 4:.1f}">{_money(value)}</text>'
+    floor = _zone(parts, low, price)
+    if floor:
+        start, end, share = floor
+        zones.append(f'<p><span>下方最多人買在</span><span>占全部股票</span><b>{_money(start)}–{_money(end)}</b>'
+                     f'<span><b>{_pct(share)}</b>　離現價 {((start + end) / 2 / price - 1) * 100:+.0f}%</span></p>')
     if low < average < high:
         at = y(average)
         out += (f'<path class="cb-avg" d="M0 {at:.1f}H{plot}"/>'
@@ -237,6 +328,27 @@ def _view(code, key, bars, data):
             + (f'<div class="cb-zones">{"".join(zones)}</div>' if zones else ""))
 
 
+def _advice(data):
+    """碰到套牢區怎麼辦：現在在哪個階段、哪個收盤價續抱、哪個收盤價賣，以及過去的結果。"""
+    block, price = data["pressure"], data["price"]
+    if not block:
+        return '<div class="cb-plan"><div class="cb-title">上方沒有大批套牢的人</div><p>一年高點以下，沒有明顯的解套賣壓，這張圖給不出賣出價。</p></div>'
+    low, high, stop, share = (block[key] for key in ("low", "high", "stop", "share"))
+    where = f'{_money(low)}–{_money(high)}'
+    title, text = {
+        "ahead": (f"還沒碰到套牢區，還差 {(low / price - 1) * 100:.0f}%", f"上面 {where} 套了 {_pct(share)} 的股票。漲到那裡再看下面兩個價位。"),
+        "inside": ("正在套牢區，看收盤決定", f"{where} 套了 {_pct(share)} 的股票，這裡解套賣壓大。"),
+        "broke": ("剛站上套牢區，可以續抱", f"{where} 的 {_pct(share)} 股票已經解套，股價收在上面。"),
+        "failed": ("沒過套牢區，賣出訊號", f"碰到 {where} 之後又跌回來，那裡套了 {_pct(share)} 的股票。"),
+    }[block["state"]]
+    _least, count, broke, back, hold, sold, less = next(row for row in HISTORY if share >= row[0])
+    return (f'<div class="cb-plan cb-s-{block["state"]}"><div class="cb-title">{title}</div><p>{text}</p><div class="cb-two">'
+            f'<div><small>收盤站上</small><b class="cb-up">{_money(high)}</b><span>過了，續抱</span></div>'
+            f'<div><small>{"碰到後收盤跌破" if block["state"] == "ahead" else "收盤跌破"}</small><b class="cb-down">{_money(stop)}</b><span>沒過，賣出</span></div></div>'
+            f'<p class="cb-past">過去十年類似的 {count:,} 次，一個月內 {broke}% 站上去、{back}% 跌回來。'
+            f'跌回就賣，運氣最差的那一成，虧損從 {hold}% 以上縮小到 {sold}% 左右{f"，代價是平均少賺約 {less}%" if less else ""}。這是統計，不保證這次一樣。</p></div>')
+
+
 def render(code, name, data):
     """三個數字、可切換期間的 K 線熱區、賺錢與套牢的比例條，最後說明怎麼算。"""
     if not data:
@@ -257,7 +369,7 @@ def render(code, name, data):
     return f"""
 <style>{CSS}</style><div class="cb"><h4>{escape(str(name))}<small>{escape(str(code))}・估算</small></h4>
 <div class="cb-stats"><p><small>大家的平均成本</small><b>{_money(average)}</b></p><p><small>現價</small><b>{_money(price)}</b></p><p><small>現價比成本</small><b>{versus}</b></p></div>
-{picks}<div class="cb-tabs">{tabs}</div>{views}
+{_advice(data)}{picks}<div class="cb-tabs">{tabs}</div>{views}
 <div class="cb-split">{''.join(f'<i class="cb-{tone}" style="width:{value * 100:.1f}%"></i>' for tone, _t, value in shares)}</div>
 <div class="cb-legend">{''.join(f'<span class="cb-{tone}">{text} {_pct(value)}</span>' for tone, text, value in shares)}</div>{old}
 <details class="chip-how"><summary>怎麼算的？</summary><div class="chip-note">

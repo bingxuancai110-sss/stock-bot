@@ -69,9 +69,41 @@ def test_periods_only_show_when_there_is_enough_history():
     rows = [(100 + i % 7, 104 + i % 7, 102 + i % 7, 10) for i in range(120)]
     short = cost_basis.render("1111", "測試", cost_basis.compute(_stock(rows[:30]), 1000))
     full = cost_basis.render("1111", "測試", cost_basis.compute(_stock(rows), 1000))
-    assert [text in short for text in ("三個月", "半年", "一年")] == [True, False, False]
-    assert [text in full for text in ("三個月", "半年", "一年")] == [True, True, True]
+    assert [f'class="cb-t-{key}"' in short for key in ("3m", "6m", "1y")] == [True, False, False]
+    assert [f'class="cb-t-{key}"' in full for key in ("3m", "6m", "1y")] == [True, True, True]
     assert full.count(" checked") == 1
+
+
+def _pressure(*closes):
+    """200 元附近換手一半，跌到 100 盤整，再接最後幾天的收盤。"""
+    rows = [(198, 202, 200, 25)] * 30 + [(99, 101, 100, 1)] * 60 + [(c, c, c, 1) for c in closes]
+    return cost_basis.compute(_stock(rows), 1000)["pressure"]
+
+
+def test_pressure_follows_the_price_through_the_zone():
+    ahead = _pressure(100)
+    assert ahead["state"] == "ahead"
+    assert 190 < ahead["low"] < 200 < ahead["high"] < 210 and ahead["stop"] < ahead["low"]
+    assert ahead["share"] == pytest.approx(.5, abs=.06)
+    assert _pressure(150, 200)["state"] == "inside"
+    assert _pressure(150, 200, 215)["state"] == "broke"
+    assert _pressure(150, 200, 170)["state"] == "failed"
+    # 跌回超過五個交易日就不再當成新訊號
+    assert _pressure(150, 200, *[150] * 8)["state"] == "ahead"
+
+
+def test_no_pressure_when_nobody_is_above():
+    rows = [(99 + i, 101 + i, 100 + i, 10) for i in range(90)]
+    data = cost_basis.compute(_stock(rows), 1000)
+    assert data["pressure"] is None
+    assert "上方沒有大批套牢的人" in cost_basis.render("1111", "測試", data)
+
+
+def test_advice_names_the_two_prices():
+    data = cost_basis.compute(_stock([(198, 202, 200, 25)] * 30 + [(99, 101, 100, 1)] * 60 + [(150, 150, 150, 1), (200, 200, 200, 1), (170, 170, 170, 1)]), 1000)
+    html = cost_basis.render("1111", "測試", data)
+    for text in ("沒過套牢區，賣出訊號", "收盤站上", "收盤跌破", "不保證", cost_basis._money(data["pressure"]["stop"])):
+        assert text in html
 
 
 def test_ratio_uses_the_quarter_of_that_day():
