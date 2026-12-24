@@ -5,5 +5,8 @@ html body#stockbot-app dialog.trade-completion-dialog{position:fixed!important;i
 .trade-completion-dialog h2{margin:0 0 12px;font-size:21px}.trade-completion-dialog p{font-size:14px;line-height:1.65;overflow-wrap:anywhere}
 .trade-completion-dialog .trade-completion-state{font-size:12px;color:var(--sb-app-muted,#647483);margin:18px 0}
 .trade-completion-dialog button{display:block;width:100%;min-height:44px;margin-top:10px;padding:12px;border:1px solid #dce3e8;border-radius:12px;cursor:pointer;font:inherit;background:var(--sb-app-surface,#fff);color:inherit}
-.trade-completion-dialog button[hidden]{display:none}.trade-completion-dialog .trade-completion-close{background:#1b3340;color:#fff;-webkit-text-fill-color:#fff;border-color:#1b3340;font-weight:700}
+.trade-completion-dialog :is(button,.trade-completion-mark,p)[hidden]{display:none}.trade-completion-dialog .trade-completion-close{background:#1b3340;color:#fff;-webkit-text-fill-color:#fff;border-color:#1b3340;font-weight:700}
 @media(prefers-reduced-motion:no-preference){.trade-completion-dialog[open]{animation:trade-card-arrive .2s cubic-bezier(.22,.8,.26,1)}@keyframes trade-card-arrive{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}}
+@layer sbstyle{
+#stockbot-app #app-page-content#app-page-content .p2-timeline .tj-look{display:inline-block!important;width:auto!important;min-height:32px!important;margin:6px 0 0!important;padding:0 11px!important;border:0!important;border-radius:3px 3px 9px 3px!important;background:#ffe48f!important;color:#3f3312!important;-webkit-text-fill-color:#3f3312!important;font-size:13px!important;font-weight:700!important;box-shadow:none!important}
+}
