@@ -143,7 +143,10 @@ SCRIPT = """<script>(function(){
     if(!box.firstElementChild)box.innerHTML='<div class="sp-wait">讀取中…</div>';
     return fetch('/web/api/stock-compare?'+new URLSearchParams({code:root.dataset.code,with:codes.join(','),q:query||''}),{credentials:'same-origin'})
       .then(function(r){if(!r.ok)throw 0;return r.text()})
-      .then(function(html){if(mine===turn)box.innerHTML=html})
+      .then(function(html){if(mine!==turn)return;
+        box.innerHTML=html;
+        var fresh=box.firstElementChild;
+        if(fresh&&fresh.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches)fresh.animate([{opacity:.3},{opacity:1}],{duration:200,easing:'cubic-bezier(.22,.8,.26,1)'})})
       .catch(function(){
         if(mine!==turn)return;
         if(box.querySelector('.sp-wait'))box.innerHTML='<div class="sp-wait">暫時讀不到，關起來再點一次。</div>';
