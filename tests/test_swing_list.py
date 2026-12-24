@@ -263,14 +263,14 @@ def test_thin_names_are_ranked_but_not_bought():
 
 def test_scoreboard_compares_with_the_market_by_month():
     book = started()
-    assert "開始記" in swing_list._hero(swing_list.new_book("20261201", history()), D.date(2026, 12, 4))
+    assert "開始記" in swing_list._hero(swing_list.new_book("20261201", history()))
     book["curve"] = [["20261130", 1.0, 100], ["20261201", 1.1, 100], ["20261231", 1.2, 110], ["20270104", 1.08, 110]]
     book["done"] = [0.2, -0.1, 0.4]
     score = swing_list.scoreboard(book)
     assert [m[0] for m in score["months"]] == ["202612", "202701"]
     assert round(score["mine"], 4) == 0.08 and round(score["market"], 4) == 0.1
     assert round(score["drop"], 4) == -0.1 and (score["count"], score["wins"]) == (3, 2)
-    card = swing_list._hero(book, D.date(2027, 1, 8)) + swing_list._month_card(book)
+    card = swing_list._hero(book) + swing_list._month_card(book)
     assert "輸大盤 2.0%" in card and "2 個月裡贏 1 個月" in card and "現在 3 筆" in card
 
 
@@ -336,6 +336,8 @@ def test_update_keeps_news_once(monkeypatch):
     assert ("2026-12-23", "strong") in keys or ("2026-12-23", "weak") in keys
     state = swing_list.update(state, now + D.timedelta(days=1), store, None)
     assert [(n["day"], n["event_key"]) for n in state["news"]] == keys
+    stamp = state["updated"]
+    assert stamp.endswith(" 16:00") and swing_list.update(state, D.datetime(2026, 12, 24, 9, 0), store, None)["updated"] == stamp
 
 
 def test_listed_prices_follow_the_latest_close():
@@ -428,3 +430,22 @@ def test_day_snapshot_keeps_the_opening_price():
     rows = hot_rank._parse_twse({"stat": "OK", "date": "20261224", "tables": [
         {"fields": fields, "data": [["2330", "台積電", "1,000", "1,000,000", "990.00", "1,000.00", "<p>+</p>", "20.00"]]}]}, "20261224")
     assert rows["2330"]["open"] == 990.0
+
+
+def test_card_tells_when_the_list_updates():
+    state = {"applied": "20261223", "books": {"3": dict(swing_list.new_book("20261222", history()), signal_day="20261222")}}
+    say = lambda state, *at: dict(swing_list.schedule(state, D.datetime(2026, 12, *at), trading)[0])
+    assert say(state, 24, 13, 44) == {"下次選股": "今天 12/24（四）約 15:30 後更新", "上次更新": "12/23 收盤後"}
+    assert "還在等今天 12/24（四）的收盤資料" in say(state, 24, 15, 30)["選股"]
+    rows, until = swing_list.schedule(state, D.datetime(2026, 12, 24, 13, 44), trading)
+    assert until == D.datetime(2026, 12, 24, 15, 30)
+    page = swing_list.render_page_body(state, rows)
+    assert "<dt>下次選股</dt><dd>今天 12/24（四）約 15:30 後更新</dd>" in page
+
+    state.update(applied="20261224", updated="20261224 15:36")
+    assert "名單還在整理" in say(state, 24, 15, 40)["選股"]
+    state["books"]["3"]["signal_day"] = "20261224"
+    assert say(state, 24, 15, 40) == {"下次更新": "12/28（一）約 15:30 後", "下次選股": "12/31（四）約 15:30 後", "上次更新": "12/24 15:36"}
+    assert say(state, 27, 9, 0)["下次更新"].startswith("明天 12/28")
+    state["closed"] = ["20261228"]          # 臨時停市
+    assert say(state, 29, 9, 0)["下次更新"].startswith("今天 12/29")

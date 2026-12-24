@@ -17,7 +17,7 @@ import html
 import json
 import re
 from bisect import bisect_left, bisect_right
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import hot_rank
 import price_limits
@@ -40,6 +40,7 @@ BUY_COST, SELL_COST = 0.00186, 0.00486      # 手續費、稅和滑價
 INDEX_NAME = "發行量加權股價指數"
 REV_URL = "https://mopsov.twse.com.tw/nas/t21/{market}/t21sc03_{roc}_{month}_{kind}.html"
 STATE_KEY = "swing_list:state"
+READY_AT = time(15, 30)      # 收盤資料大致到齊，這之後才更新
 RULES = "20261223b"          # 挑股規則改了就換；還沒進場的帳會用新規則重排一次
 _HEADERS = {"User-Agent": "Mozilla/5.0"}
 
@@ -387,6 +388,32 @@ def pick_due(days, signal_day, closed=(), is_trading_day=_weekday):
     return bool(ends) and ends[-1] > signal_day
 
 
+def schedule(state, now: datetime, is_trading_day=_weekday):
+    """主卡上的更新時間：[(標題, 內容)]，以及頁面最晚什麼時候要重新讀。"""
+    applied, closed = state["applied"], set(state.get("closed") or [])
+    signal_day = next(iter(state["books"].values()))["signal_day"]
+    is_open = lambda d: is_trading_day(d) and d.strftime("%Y%m%d") not in closed
+    word = lambda d: ("今天 " if d == now.date() else "明天 " if d == now.date() + timedelta(days=1) else "") + _day_word(d)
+    clock = f"{READY_AT:%H:%M}"
+    coming = datetime.strptime(applied, "%Y%m%d").date() + timedelta(days=1)
+    while not is_open(coming):
+        coming += timedelta(days=1)
+    ready = datetime.combine(coming, READY_AT)
+    pick = next_pick(applied, is_open)
+    if pick_due([applied], signal_day, closed, is_trading_day):
+        rows, until = [("選股", f"{_md(applied)} 收盤已更新，名單還在整理，好了會自動換上")], now + timedelta(minutes=2)
+    elif now >= ready:
+        what = "選股" if pick == coming else "更新"
+        rows, until = [(what, f"還在等{word(coming)}的收盤資料，到了會自動更新")], now + timedelta(minutes=2)
+    elif pick == coming:
+        rows, until = [("下次選股", f"{word(pick)}約 {clock} 後更新")], ready
+    else:
+        rows, until = [("下次更新", f"{word(coming)}約 {clock} 後"), ("下次選股", f"{word(pick)}約 {clock} 後")], ready
+    stamp = state.get("updated")
+    rows.append(("上次更新", f"{_md(stamp[:8])} {stamp[9:]}" if stamp else f"{_md(applied)} 收盤後"))
+    return rows, until
+
+
 def news_for(book, day, was_strong, is_trading_day=_weekday):
     """這個收盤日要通知的事：大盤轉強或轉弱、下一個交易日要買、加碼、賣的股票。"""
     out = []
@@ -457,7 +484,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2, is_t
     state = dict(state or {})
     have = set(state.get("days") or [])
     closed = set(state.get("closed") or [])
-    last = now.date() if (now.hour, now.minute) >= (15, 30) else now.date() - timedelta(days=1)
+    last = now.date() if now.time() >= READY_AT else now.date() - timedelta(days=1)
 
     wanted, cursor = [], last
     for _ in range(130):
@@ -493,6 +520,8 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2, is_t
         return state
 
     books = state.get("books") or {}
+    stage = lambda: (state.get("applied"), next((b["signal_day"] for b in books.values()), None))
+    before = stage()
     lead = books.get(str(SIZES[0]))         # 通知以頁面預設的 3 檔為準
     was_strong = lead["market_ok"] if lead else None
     if books:
@@ -516,6 +545,8 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2, is_t
             for book in books.values():
                 rebalance(book, days[-1], ranked)
             state["applied"], state["rules"] = days[-1], RULES
+    if stage() != before:
+        state["updated"] = now.strftime("%Y%m%d %H:%M")         # 有新收盤或新名單才算更新，重開機重跑不算
     if books:
         state["books"] = books
         if state["applied"] == days[-1]:
@@ -554,7 +585,7 @@ CSS = """
 #swing-list .sw-hero em{font-style:normal;color:#fff!important;-webkit-text-fill-color:#fff!important}#swing-list .sw-hero em.up{color:#FF9C92!important;-webkit-text-fill-color:#FF9C92!important}#swing-list .sw-hero em.down{color:#7FE0B0!important;-webkit-text-fill-color:#7FE0B0!important}
 .sw-curve path{fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;stroke-dasharray:1;animation:sw-draw 1.1s ease-out both}
 @keyframes sw-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-.sw-hero .sw-next{margin-top:8px}
+.sw-next{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin:12px 0 0;font-size:13px;line-height:1.45}.sw-next dt{color:rgba(255,255,255,.7)}.sw-next dd{margin:0;font-weight:600;color:#fff}
 .sw-card{background:var(--sw-paper,#fff);border:1px solid var(--sw-line,#E1E6EC);border-radius:18px;padding:14px 16px 6px;margin:0 0 14px}
 .sw-card>h4{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 10px;font-size:15.5px;font-weight:700;color:inherit}
 .sw-card>h4 small,.sw-note{font-size:12px;font-weight:500;color:var(--ink-soft,#667085)}
@@ -772,7 +803,7 @@ def _fresh_levels(pick):
     return levels({"close": pick["close"], "growth": 1.0, "base": 1.0, "peak": 1.0, "added": None, "path": pick.get("back")})
 
 
-def _hero(book, pick):
+def _hero(book, times=()):
     """最上面這張：先講贏或輸大盤多少，再講現在該做什麼。"""
     count, curve = len(book["holdings"]), book["curve"]
     if count:
@@ -809,7 +840,7 @@ def _hero(book, pick):
         body = f'<small>{since} 開始記</small><h3>贏或輸大盤</h3><p>下一個交易日收盤後有第一筆。</p>'
     return (f'<div class="sw-hero{"" if book["market_ok"] else " is-out"}">{body}'
             f'<div class="sw-now"><b>{now}</b><p>{why}</p>'
-            f'<small class="sw-next">下次選股：{_day_word(pick)}收盤</small></div></div>')
+            + (f'<dl class="sw-next">{"".join(f"<dt>{name}</dt><dd>{text}</dd>" for name, text in times)}</dl>' if times else "") + '</div></div>')
 
 
 def _actions(book):
@@ -905,8 +936,8 @@ def _rules_card():
             f'<div class="sw-card"><h4>常見問題</h4>{asked}</div>')
 
 
-def _book_panel(book, pick):
-    parts = [_hero(book, pick), _actions(book)]
+def _book_panel(book, times=()):
+    parts = [_hero(book, times), _actions(book)]
     if book["holdings"]:
         held = sorted(book["holdings"].items(), key=lambda item: -_gain(item[1]))
         day = _md(book["curve"][-1][0])
@@ -970,7 +1001,7 @@ def _log_card(book):
     return f'<div class="sw-card"><h4>買賣紀錄<small>最近 20 筆</small></h4>{rows}</div>'
 
 
-def render_page_body(state, is_trading_day=_weekday):
+def render_page_body(state, times=()):
     state = state or {}
     books = state.get("books") or {}
     parts = []
@@ -985,7 +1016,7 @@ def render_page_body(state, is_trading_day=_weekday):
                  + "".join(f'<label for="sw-size-{size}">買 {size} 檔</label>' for size in SIZES) + '</div>')
     for size in SIZES:
         book = books.get(str(size))
-        parts.append(f'<div class="sw-panel" data-size="{size}">{_book_panel(book, next_pick(book["curve"][-1][0], is_trading_day)) + _month_card(book) if book else ""}'
+        parts.append(f'<div class="sw-panel" data-size="{size}">{_book_panel(book, times) + _month_card(book) if book else ""}'
                      f'{_backtest(size)}{_log_card(book) if book else ""}</div>')
     parts.append(_rules_card())
     parts.append('<p class="sw-beta"><b>Beta 測試版</b>規則還在驗證，正式成績剛開始累積。</p>')
