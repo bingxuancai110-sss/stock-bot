@@ -4,8 +4,8 @@
 (function () {
   'use strict';
   const CSS = `
-:host{display:block;--bg:var(--st-page);--card:var(--st-surface);--ink:var(--st-ink);--sub:var(--st-ink-soft);--line:var(--st-sep,var(--st-line));--soft:color-mix(in srgb,var(--st-ink) 5%,transparent);--me:var(--st-accent);--mk:var(--st-ink-faint);--up:var(--st-up);--dn:var(--st-down);--hot:#C26A00;font:15px/1.55 var(--st-font);color:var(--ink);font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}
-:host([data-dark]){--hot:#E7A244}
+:host{display:block;--bg:var(--st-page);--card:var(--st-surface);--ink:var(--st-ink);--sub:var(--st-ink-soft);--line:var(--st-sep,var(--st-line));--soft:color-mix(in srgb,var(--st-ink) 5%,transparent);--me:var(--st-accent);--mk:var(--st-ink-faint);--up:var(--st-up);--dn:var(--st-down);--hot:#C26A00;--wet:#fff;font:15px/1.55 var(--st-font);color:var(--ink);font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}
+:host([data-dark]){--hot:#E7A244;--wet:#0B1620}
 *{box-sizing:border-box;min-width:0;margin:0}
 section{background:var(--card);border-block:1px solid var(--line);padding:18px 16px;margin-top:10px}
 section:first-child{margin-top:0}
@@ -23,51 +23,56 @@ input:focus-visible{outline:2px solid var(--me);border-radius:8px}
 .ends{display:flex;justify-content:space-between;font-size:12.5px;color:var(--sub);margin-top:-6px}
 .read{display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:58px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;color:var(--sub)}.read b{color:var(--ink);font-size:16px;display:block}.read>:last-child{text-align:right;flex:none}
 .hit{cursor:pointer}.u{color:var(--up)!important}.d{color:var(--dn)!important}
-.cmp{margin-top:8px;font-size:14px;color:var(--sub)}.cmp p{display:flex;justify-content:space-between;gap:10px}.cmp b{color:var(--ink);font-size:16px}.cmp i{display:block;height:9px;border-radius:5px;margin-top:5px;background:var(--mk);opacity:.55}.cmp i+i{background:var(--me);opacity:1}
+.try{margin-top:12px;padding-top:14px;border-top:1px solid var(--line)}.try h3{font-size:15px}.try svg{margin-top:10px}.pick{display:flex;gap:6px;margin-top:12px}.pick button{flex:1;min-height:44px;border:0;border-radius:12px;background:var(--soft);color:var(--sub);font:inherit;font-size:14px;padding:0}.pick [aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:700}.read b.h{color:var(--hot)}.try .read{border:0;margin-top:4px;padding-top:6px}
 .ind{margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}.ind h3{font-size:15px;margin-bottom:8px}.bar{display:flex;gap:2px;height:22px}.bar i{border-radius:4px;background:var(--me)}.ind ul{list-style:none;padding:0;margin-top:9px;font-size:13px;color:var(--sub);display:flex;flex-wrap:wrap;gap:3px 14px}.ind li{display:flex;gap:5px;align-items:center}.ind li i{width:11px;height:11px;border-radius:3px;background:var(--me)}.ind li b{color:var(--ink)}
 .scale{display:flex;align-items:center;gap:3px;font-size:12.5px;color:var(--sub);margin-top:10px}.scale i{width:15px;height:15px;border-radius:3px}.scale span{margin:0 5px}
 footer{padding:12px 16px 8px;font-size:12.5px;color:var(--sub)}
 .wait{min-height:220px;display:grid;place-content:center;justify-items:center;gap:12px;text-align:center;color:var(--sub)}
 .wait button{font:inherit;font-weight:700;color:var(--st-on-accent,#fff);background:var(--me);border:0;border-radius:22px;min-height:44px;padding:0 22px}
-@media(prefers-reduced-motion:no-preference){.draw{stroke-dasharray:1;animation:dr 1.1s ease-out}@keyframes dr{from{stroke-dashoffset:1}}.rib{transition:opacity .25s,fill .25s}.wait i{width:26px;height:26px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--me);animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}}
+@media(prefers-reduced-motion:no-preference){.sway .w1{animation:wv 4.2s linear infinite}.sway .w2{animation:wv 3.1s linear infinite reverse}@keyframes wv{to{transform:translateX(80px)}}.draw{stroke-dasharray:1;animation:dr 1.1s ease-out}@keyframes dr{from{stroke-dashoffset:1}}.rib{transition:opacity .25s,fill .25s}.wait i{width:26px;height:26px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--me);animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}}
 @media(max-width:699px){section,footer{margin-inline:calc(50% - 50vw)}}
 @media(min-width:700px){section{border:1px solid var(--line);border-radius:var(--st-radius,16px)}}`;
 
   const HTML = `
 <section>
-<div class="lead">大盤如果再跌 <b id="pc"></b>，你大約<span id="dir"></span></div>
+<div class="lead">大盤如果跌 <b id="pc"></b>，你大約<span id="dir"></span></div>
 <div class="big"><span id="loss"></span><small>元</small></div>
 <p id="say"></p>
 <svg id="hero" height="230" role="img" aria-label="過去一年市值與下跌情境"></svg>
 <input id="drop" type="range" min="1" max="30" value="10" aria-label="大盤跌幅">
-<div class="ends"><span>跌 1%</span><span>左右拖動</span><span>跌 30%</span></div>
+<div class="ends"><span>跌 1%</span><span>拖動改大盤跌幅</span><span>跌 30%</span></div>
 </section>
 <section>
 <h2 id="th"></h2>
-<p>方塊越大放越多錢，彩色數字是上面那個跌幅下的增減。點一檔試算少放一點。</p>
+<p id="tp"></p>
 <svg id="tree" height="300"></svg>
 <div class="read" id="tr"></div>
-<div class="lead" id="kl" style="margin-top:8px"></div>
-<input id="keep" type="range" min="0" max="10" value="5" aria-label="保留幾成">
-<div class="cmp" id="cmp"></div>
+<div class="try">
+<h3 id="kh3"></h3>
+<div class="lead" id="kl"></div>
+<svg id="cmp" height="238"></svg>
+<div class="pick" id="pick"><button type="button" data-k="0">不賣</button><button type="button" data-k="3">3 成</button><button type="button" data-k="5">一半</button><button type="button" data-k="10">全賣</button></div>
+<div class="read" id="cmr"></div>
+</div>
 <div class="ind" id="ind"></div>
 </section>
 <section id="together">
 <h2 id="ch"></h2>
-<p id="cp">外圈越長佔越多錢，連線顏色越深越常一起漲跌。點一檔看它跟誰綁在一起。</p>
+<p id="cp">有線相連的，常在同一天一起漲跌，要跌會一起跌。線越深越像，點一檔看它連到誰。</p>
 <svg id="ring" height="340"></svg>
 <div class="read" id="rr"></div>
 </section>
 <section id="worth">
 <h2 id="wh"></h2>
-<p>越右邊越會晃，越上面一年漲越多，圓越大放越多錢。點一顆看它每天怎麼動。</p>
-<svg id="bub" height="300"></svg>
+<p>越右邊，每天漲跌越大；越上面，一年漲越多。圓越大放越多錢，點一顆看細節。</p>
+<svg id="bub" height="320"></svg>
 <div class="read" id="br"></div>
 <canvas id="strip" height="78"></canvas>
+<div class="lead" style="text-align:center">每個點是過去一年的一天，看它當天漲跌多少</div>
 </section>
 <section id="year">
 <h2 id="kh"></h2>
-<p>把現在的持股放回過去一年，每格是一天。點一格看當天。</p>
+<p>如果一年前就抱著現在這些股票，每天會漲還是跌。一格是一天，點一格看當天。</p>
 <svg id="cal"></svg>
 <div class="scale" id="sc"></div>
 <div class="read" id="cr"></div>
@@ -95,7 +100,7 @@ footer{padding:12px 16px 8px;font-size:12.5px;color:var(--sub)}
     const move = i => -D.v[i] * Math.min(1, D.b[i] * p / 100), tone = v => v > 0 ? 'u' : 'd', hue = v => v > 0 ? '--up' : '--dn';
     /* 名字放不下時，ETF 改寫代號：截短的「元大台灣50」會認錯檔 */
     const label = (i, n) => wide(D.n[i]) <= n ? D.n[i] : D.code[i].startsWith('00') ? D.code[i] : clip(D.n[i], n);
-    let p = 10, selT = 0, first = true;
+    let p = 10, selT = 0, sold = 3, first = true;
 
     /* 一年走勢加下跌情境；hist 和 m 都以今天為 1 */
     const hist = D.hist.map(v => v * T), mkh = D.m.map(v => v * T), after = q => T + D.v.reduce((a, v, i) => a - v * Math.min(1, D.b[i] * q / 100), 0);
@@ -109,7 +114,7 @@ footer{padding:12px 16px 8px;font-size:12.5px;color:var(--sub)}
       if (Math.abs(ym - yy) < 17) { const c = (ym + yy) / 2, k = yy >= ym ? 8.5 : -8.5; ym = c - k; yy = c + k; }
       const c = `var(${hue(me - T)})`, q = hist.length ? hist.indexOf(Math.max(...hist)) : -1;
       s.innerHTML = `<defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop stop-color="var(--me)" stop-opacity=".22"/><stop offset="1" stop-color="var(--me)" stop-opacity="0"/></linearGradient></defs>
-<rect x="${x1}" y="${up - 8}" width="${x2 - x1}" height="${bot - up + 8}" fill="var(--soft)"/>${tx((x1 + x2) / 2, up + 7, '假設', 'text-anchor="middle"')}
+<rect x="${x1}" y="${up - 8}" width="${x2 - x1}" height="${bot - up + 8}" fill="var(--soft)"/>${tx((x1 + x2) / 2, up + 7, '如果跌', 'text-anchor="middle"')}
 ${hist.length ? `<path d="M${x(0)} ${bot}L${pts(hist)}L${x1} ${bot}Z" fill="url(#g)"/>` : ''}
 <path d="M0 ${y(me)}H${x2}" stroke="${c}" stroke-dasharray="2 4" opacity=".7"/>
 <path d="M${pts(mkh)}" fill="none" stroke="var(--mk)" stroke-width="1.4" opacity=".75"/>
@@ -122,9 +127,9 @@ ${months.map(([d, i]) => x(i) > 12 && x(i) < x1 - 34 ? tx(x(i), H - 7, +d.slice(
 ${q >= 0 && q < hist.length - 5 ? `<circle cx="${x(q)}" cy="${y(hist[q])}" r="4" fill="var(--me)"/>` + tx(x(q) > x1 - 60 ? x(q) - 8 : x(q) + 8, y(hist[q]) - 5, '最高點', `text-anchor="${x(q) > x1 - 60 ? 'end' : 'start'}" style="fill:var(--ink)"`) : ''}`;
       first = false;
       $('pc').textContent = p + '%'; $('dir').textContent = me > T ? '多' : '少';
-      $('loss').textContent = signed(me - T); $('loss').className = tone(me - T);
+      $('loss').textContent = cash(me - T); $('loss').className = tone(me - T);
       const pct = Math.abs(me / T - 1) * 100;
-      let text = `${me > T ? '漲' : '跌'} <b>${pct.toFixed(1)}%</b>，${me > T ? '變成' : '剩'} ${cash(me)} 元。`;
+      let text = `你的持股${me > T ? '漲' : '跌'} <b>${pct.toFixed(1)}%</b>，${me > T ? '變成' : '剩'} ${cash(me)} 元。`;
       if (hist.length && me < T) {
         let k = -1;
         for (let i = hist.length - 1; i >= 0; i--) if (hist[i] <= me) { k = i; break; }
@@ -162,15 +167,57 @@ ${q >= 0 && q < hist.length - 5 ? `<circle cx="${x(q)}" cy="${y(hist[q])}" r="4"
 ${room ? tx(x + 9, y + 21, esc(label(i, (w - 14) / size)), `style="font-size:${size}px;font-weight:700;fill:var(--ink)"`) : ''}
 ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"') + tx(x + 9, y + 58, signed(v), `style="font-size:14.5px;font-weight:700;fill:var(${hue(v)})"`) : room && h > 50 ? tx(x + 9, y + 38, wide(signed(v)) * 12 < w - 10 ? signed(v) : '', `style="font-size:12px;font-weight:600;fill:var(${hue(v)})"`) : ''}</g>`;
       }).join('');
-      const i = selT, v = move(i);
-      $('tr').innerHTML = `<span><b>${esc(D.n[i])}</b>${Math.abs(D.b[i]) < .05 ? '幾乎不跟著大盤動' : `大盤跌 1%，它平均${D.b[i] < 0 ? '漲' : '跌'} ${Math.abs(D.b[i]).toFixed(1)}%`}</span><span><b class="${tone(v)}">${signed(v)} 元</b>佔 ${(wt[i] * 100).toFixed(1)}%</span>`;
+      const i = selT, v = move(i), ups = all.filter(j => D.b[j] < 0).length;
+      $('tp').textContent = `方塊越大，放的錢越多。${ups ? '紅綠' : '綠色'}數字是大盤跌 ${p}% 時，每檔大約${ups ? ups === N ? '多' : '多或少' : '少'}幾元。點一檔看細節。`;
+      $('tr').innerHTML = `<span><b>${esc(D.n[i])}</b>${Math.abs(D.b[i]) < .05 ? '幾乎不跟著大盤動' : `大盤跌 1%，它平均${D.b[i] < 0 ? '漲' : '跌'} ${Math.abs(D.b[i]).toFixed(1)}%`}</span><span><b>${(wt[i] * 100).toFixed(1)}%</b>佔你的錢</span>`;
     }
-    function trial() {
-      const k = +$('keep').value / 10, a = T - after(p), b = a + move(selT) * (1 - k);
-      $('keep').style.setProperty('--p', k * 100 + '%');
-      $('kl').innerHTML = `<b>${esc(D.n[selT])}</b> ${k === 1 ? '全部留著' : k === 0 ? '全部換成現金' : `留 ${k * 10} 成`}，換出 ${cash(D.v[selT] * (1 - k))} 元現金`;
-      const m = Math.max(Math.abs(a), Math.abs(b)) || 1, says = v => (v < 0 ? '多 ' : '') + cash(v) + ' 元';
-      $('cmp').innerHTML = `<p><span>大盤跌 ${p}% 時少掉</span><span>${says(a)} → <b>${says(b)}</b></span></p><i style="width:${Math.abs(a) / m * 100}%"></i><i style="width:${Math.abs(b) / m * 100}%"></i>`;
+    /* 賣掉試算：一缸水是還會少的錢（反向的是會多的錢），橘色是跟不賣差的那一截，虛線是不賣的水位。
+     * 第一次捲到時先裝滿到「不賣」再降下來；換一檔或換幾成也會動，拖大盤跌幅時直接跟著走。 */
+    const still = calm.matches || !('IntersectionObserver' in window), PLAN = {0: '不賣', 3: '賣 3 成', 5: '賣一半', 10: '全賣'};
+    let shown = null, waiting = !still, timer = 0;
+    const goal = () => { const now = T - after(p), left = k => now + move(selT) * k / 10; return {now, v: left(sold), most: Math.max(Math.abs(now), Math.abs(left(10))) || 1}; };
+    const wave = (w, y) => { let d = `M-160 ${y}`; for (let x = -160; x < w + 160; x += 80) d += `q20 -9 40 0t40 0`; return d + `V400H-160Z`; };
+    function tank({now, v, most, filling}) {
+      const s = $('cmp'), W = s.clientWidth, w = Math.min(W, 320), x0 = (W - w) / 2, bot = 238, full = bot - 30, mid = W / 2;
+      const tall = n => Math.min(1, Math.abs(n) / most) * full, line = bot - tall(now), a = Math.min(tall(v), tall(now)), b = Math.max(tall(v), tall(now)), top = bot - a;
+      const says = fill => tx(mid, bot - 74, (Math.abs(v) < .5 ? now : v) < 0 ? '會多' : '會少', `text-anchor="middle" style="font-size:15px;fill:${fill}"`) + tx(mid, bot - 36, cash(v), `text-anchor="middle" style="font-size:36px;font-weight:700;fill:${fill}"`);
+      if (!s.firstChild || s.dataset.w !== String(W)) {
+        s.dataset.w = W;
+        s.innerHTML = `<defs><clipPath id="tk"><rect x="${x0}" y="0" width="${w}" height="${bot}" rx="26"/></clipPath><clipPath id="wl"><rect id="wr" x="0" width="${W}" height="400"/></clipPath></defs>
+<g clip-path="url(#tk)"><rect x="${x0}" width="${w}" height="${bot}" fill="var(--soft)"/><rect id="gap" x="${x0}" width="${w}" fill="#F39A2D" fill-opacity=".38"/><g id="dry"></g><g id="sea"><g transform="translate(${x0} 0)"><path class="w1" d="${wave(w, 0)}" fill-opacity=".45"/><path class="w2" d="${wave(w, 3)}"/></g></g><g clip-path="url(#wl)"><g id="wet"></g></g></g><g id="mark"></g>`;
+      }
+      $('gap').setAttribute('y', bot - b); $('gap').setAttribute('height', filling ? 0 : Math.max(0, b - a + (a > 1 ? 12 : 0)));
+      $('sea').setAttribute('transform', `translate(0 ${a > 1 ? top : 400})`); $('sea').setAttribute('fill', `var(${v < 0 ? '--up' : '--dn'})`);
+      $('wr').setAttribute('y', a > 1 ? top + 3 : 400);
+      $('dry').innerHTML = says('var(--ink)'); $('wet').innerHTML = says('var(--wet)');
+      const word = differs(now, v), room = !filling && b - a > 34;
+      $('mark').innerHTML = `<path d="M${x0} ${line}H${x0 + w}" stroke="var(--hot)" stroke-width="2" stroke-dasharray="5 4"/>` + tx(x0 + 18, line - 8, `不賣 ${cash(now)}`, 'style="font-size:12.5px;fill:var(--ink)"')
+        + (room ? tx(mid, Math.min(bot - (a + b) / 2, bot - 125) + 6, `${word} ${cash(now - v)}`, 'text-anchor="middle" style="font-size:16px;font-weight:700;fill:var(--ink)"') : '');
+      shown = {now, v, most};
+    }
+    const differs = (now, v) => now < 0 ? (now - v < 0 ? '少賺' : '多賺') : now - v < 0 ? '多賠' : '少賠';
+    function run(...steps) {
+      cancelAnimationFrame(timer);
+      if (still) { tank(goal()); return; }
+      let n = 0, from = shown, t0 = performance.now();
+      const tick = t => {
+        if (!host.isConnected) return;
+        const [to, ms] = steps[n], u = Math.min(1, Math.max(0, t - t0) / ms), e = 1 - (1 - u) ** 3, mix = k => from[k] + (to[k] - from[k]) * e;
+        tank({now: mix('now'), v: mix('v'), most: mix('most'), filling: to.filling});
+        if (u === 1) { n++; from = to; t0 = t; }
+        if (n < steps.length) timer = requestAnimationFrame(tick);
+      };
+      timer = requestAnimationFrame(tick);
+    }
+    function trial(go) {
+      const end = goal(), {now, v} = end;
+      $('kh3').textContent = `試算：如果賣掉一些${D.n[selT]}`;
+      $('kl').textContent = `大盤跌 ${p}% 時，你全部持股會${now < 0 ? '多' : '少'}幾元`;
+      root.querySelectorAll('[data-k]').forEach(e => e.setAttribute('aria-pressed', String(+e.dataset.k === sold)));
+      $('cmr').innerHTML = sold ? `<span><b>${PLAN[sold]}</b>拿回 ${cash(D.v[selT] * sold / 10)} 元</span><span><b class="h">${differs(now, v)} ${cash(now - v)} 元</b>跟不賣比</span>` : '<span><b>不賣</b>維持現在這樣</span>';
+      if (waiting) tank({now, v: 0, most: end.most, filling: true});
+      else if (go) run([end, 700]);
+      else { cancelAnimationFrame(timer); tank(end); }
     }
     {
       const g = {};
@@ -178,7 +225,7 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
       let a = Object.entries(g).sort((x, y) => y[1] - x[1]);
       if (a.length > 6) a = [...a.slice(0, 5), ['其他', a.slice(5).reduce((x, y) => x + y[1], 0)]];
       const op = [1, .68, .46, .3, .2, .13];
-      $('ind').innerHTML = `<h3>${esc(a[0][0])}就佔 ${Math.round(a[0][1] * 100)}%</h3><div class="bar">${a.map((x, i) => `<i style="flex:${x[1]} 0 0;opacity:${op[i]}"></i>`).join('')}</div><ul>${a.map((x, i) => `<li><i style="opacity:${op[i]}"></i>${esc(x[0])} <b>${Math.round(x[1] * 100)}%</b></li>`).join('')}</ul>`;
+      $('ind').innerHTML = `<h3>你的錢有 ${Math.round(a[0][1] * 100)}% 在${esc(a[0][0])}</h3><div class="bar">${a.map((x, i) => `<i style="flex:${x[1]} 0 0;opacity:${op[i]}"></i>`).join('')}</div><ul>${a.map((x, i) => `<li><i style="opacity:${op[i]}"></i>${esc(x[0])} <b>${Math.round(x[1] * 100)}%</b></li>`).join('')}</ul>`;
     }
 
     /* 同步環：最多放市值最大的 12 檔；相近的排在一起 */
@@ -192,7 +239,7 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
     const lead = links.length ? cast.reduce((a, i) => avg(i) > avg(a) ? i : a) : cast[0];
     let selR = lead;
     function ring() {
-      const s = $('ring'), W = s.clientWidth, H = 340, cx = W / 2, cy = H / 2, R = Math.min(W / 2 - 50, 132), r = R - 13, gap = .035, M = order.length;
+      const s = $('ring'), W = s.clientWidth, H = 340, cx = W / 2, cy = H / 2, R = Math.min(W / 2 - 58, 132), r = R - 13, gap = .035, M = order.length;
       const pt = (a, q) => [cx + q * Math.sin(a), cy - q * Math.cos(a)], f = a => a.map(v => v.toFixed(1)).join(' ');
       const sum = order.reduce((a, i) => a + D.v[i], 0), A = {}, slot = {};
       let a = 0;
@@ -216,16 +263,16 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
       };
       s.innerHTML = links.map(rib).sort((x, y) => x[0] - y[0]).map(x => x[1]).join('') + order.map(seg).join('');
       const mate = links.filter(k => k[0] === selR || k[1] === selR).map(k => [k[0] === selR ? k[1] : k[0], k[2]]).sort((x, y) => y[1] - x[1]);
-      $('rr').innerHTML = mate.length ? `<span><b>${esc(D.n[selR])}</b>跟 ${mate.length} 檔常一起動，最像${esc(D.n[mate[0][0]])}</span><span><b>${mate[0][1]}</b>滿分 100</span>` : `<span><b>${esc(D.n[selR])}</b>跟其他檔都不太同步</span>`;
+      $('rr').innerHTML = mate.length ? `<span><b>${esc(D.n[selR])}</b>跟 ${mate.length} 檔常一起漲跌</span><span><b>${esc(D.n[mate[0][0]])}</b>跟它最像，${mate[0][1]} 分（滿分 100）</span>` : `<span><b>${esc(D.n[selR])}</b>跟其他檔都不太會一起漲跌</span>`;
     }
 
     /* 晃動對報酬 */
     const calmest = full.slice().sort((a, b) => D.sd[b] - D.sd[a]), rad = i => 6 + Math.sqrt(wt[i]) * 46;
     let selB = calmest[0];
     function bub() {
-      const s = $('bub'), W = s.clientWidth, H = 300, sds = full.map(i => D.sd[i]), yrs = full.map(i => D.yr[i]);
-      const lo = Math.max(0, Math.min(...sds) - .45), hi = Math.max(...sds) + .45, y0 = Math.min(0, ...yrs), y1 = Math.max(10, ...yrs), pad = (y1 - y0) * .14, L = 50;
-      const x = v => L + (v - lo) / (hi - lo) * (W - L - 8), y = v => 14 + (y1 + pad - v) / (y1 - y0 + 2 * pad) * (H - 46);
+      const s = $('bub'), W = s.clientWidth, H = 320, sds = full.map(i => D.sd[i]), yrs = full.map(i => D.yr[i]);
+      const lo = Math.max(0, Math.min(...sds) - .45), hi = Math.max(...sds) + .45, y0 = Math.min(0, ...yrs), y1 = Math.max(10, ...yrs), fat = Math.max(...full.map(rad)), pad = (y1 - y0) * Math.max(.14, fat / (254 - 2 * fat)), L = 50;
+      const x = v => L + (v - lo) / (hi - lo) * (W - L - 8), y = v => 14 + (y1 + pad - v) / (y1 - y0 + 2 * pad) * (H - 66);
       const step = [5, 10, 25, 50, 100, 200, 500, 1000, 2000].find(k => (y1 - y0) / k <= 5) || 5000, grid = [];
       for (let v = Math.ceil((y0 - pad) / step) * step; v <= y1 + pad; v += step) grid.push(v);
       const xs = hi - lo > 5 ? 2 : hi - lo > 2 ? 1 : .5, ticks = [];
@@ -242,10 +289,11 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
         return tx(o[0], o[1], esc(name), 'style="font-size:12.5px;font-weight:600;fill:var(--ink);pointer-events:none"');
       }).join('');
       s.innerHTML = grid.map(v => `<path d="M${L} ${y(v)}H${W}" stroke="var(${v ? '--line' : '--mk'})"/>` + tx(L - 6, y(v) + 4, (v > 0 ? '+' : '') + v + '%', 'text-anchor="end"')).join('')
-        + ticks.map(v => tx(x(v), H - 6, `±${v}%`, 'text-anchor="middle"')).join('')
+        + ticks.map(v => tx(x(v), H - 26, `${v}%`, 'text-anchor="middle"')).join('')
+        + tx(0, 11, '一年漲跌') + tx(W, H - 6, '平常一天漲跌多少 →', 'text-anchor="end"')
         + big.map(i => { const on = i === selB, at = `cx="${x(D.sd[i])}" cy="${y(D.yr[i])}"`; return `<g class="hit" data-i="${i}"><circle ${at} r="${Math.max(rad(i), 18)}" fill="transparent"/><circle ${at} r="${rad(i)}" fill="var(${on ? '--hot' : '--me'})" fill-opacity="${on ? .85 : .42}"/></g>`; }).join('') + labels;
       const i = selB, v = D.yr[i];
-      $('br').innerHTML = `<span><b>${esc(D.n[i])}</b>平常一天晃 ±${D.sd[i].toFixed(1)}%</span><span><b class="${v >= 0 ? 'u' : 'd'}">${v > 0 ? '+' : ''}${v.toFixed(0)}%</b>過去一年</span>`;
+      $('br').innerHTML = `<span><b>${esc(D.n[i])}</b>平常一天漲跌約 ${D.sd[i].toFixed(1)}%</span><span><b class="${v >= 0 ? 'u' : 'd'}">${v > 0 ? '+' : ''}${v.toFixed(0)}%</b>過去一年</span>`;
     }
     const jit = j => (Math.sin(12.9898 + j * 78.233) * 43758.5453) % 1;
     function strip(t = 1) {
@@ -276,25 +324,25 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
       });
       s.innerHTML = o + lab;
       const [d, v, m] = ret.find(k => k[0] === selC), sg = n => (n >= 0 ? '+' : '') + n.toFixed(1);
-      $('cr').innerHTML = `<span><b>${day(d)}${d === worst[0] ? ' 最慘的一天' : ''}</b>${m === null ? '大盤當天的資料還沒到' : `大盤當天 ${sg(m)}%`}</span><span><b class="${v >= 0 ? 'u' : 'd'}">${sg(v)}%</b>以現在市值算 ${signed(T * v / 100)} 元</span>`;
+      $('cr').innerHTML = `<span><b>${day(d)}${d === worst[0] ? ' 最慘的一天' : ''}</b>${m === null ? '大盤當天的資料還沒到' : `大盤當天 ${sg(m)}%`}</span><span><b class="${v >= 0 ? 'u' : 'd'}">${sg(v)}%</b>換成今天約${v < 0 ? '少' : '多'} ${cash(T * v / 100)} 元</span>`;
     }
 
     /* 標題由資料算出；資料不夠的圖整張不放 */
-    $('th').textContent = N > 3 ? `前三檔就佔了 ${Math.round((wt[0] + wt[1] + wt[2]) * 100)}% 的錢` : `${D.n[0]}佔了 ${Math.round(wt[0] * 100)}% 的錢`;
+    $('th').textContent = N > 3 ? `你有 ${Math.round((wt[0] + wt[1] + wt[2]) * 100)}% 的錢放在前三檔` : `你有 ${Math.round(wt[0] * 100)}% 的錢放在${D.n[0]}`;
     const has = {together: order.length > 2, worth: full.length > 0, year: ret.length > 0};
     Object.keys(has).forEach(k => { if (!has[k]) $(k).remove(); });
     if (has.together) {
-      $('ch').textContent = links.length ? `${D.n[lead]}跟大家綁得最緊` : '你的股票走勢不太一樣，有分散到';
+      $('ch').textContent = links.length ? `${D.n[lead]}最常跟其他檔一起漲跌` : '你的股票不太會一起漲跌，有分散到';
       if (full.length > cast.length) $('cp').append('只放最大的 12 檔。');
     }
     if (has.worth) {
       const best = full.reduce((a, i) => D.yr[i] > D.yr[a] ? i : a), up = D.yr[best] > 0 ? '漲最多' : '跌最少';
-      $('wh').textContent = full.length < 2 ? `${D.n[best]}平常一天晃 ±${D.sd[best].toFixed(1)}%` : selB === best ? `${D.n[best]}最會晃，也${up}` : `${D.n[selB]}最會晃，${up}的是${D.n[best]}`;
+      $('wh').textContent = full.length < 2 ? `${D.n[best]}平常一天漲跌約 ${D.sd[best].toFixed(1)}%` : selB === best ? `${D.n[best]}每天漲跌最大，一年也${up}` : `${D.n[selB]}每天漲跌最大，一年${up}的是${D.n[best]}`;
     }
     if (has.year) {
       const count = k => ret.filter(r => r[k] !== null && r[k] <= -5).length;
-      $('kh').textContent = count(1) ? `一年有 ${count(1)} 天跌超過 5%，大盤是 ${count(2)} 天` : `最慘的一天跌 ${Math.abs(worst[1]).toFixed(1)}%`;
-      $('sc').innerHTML = '<span>跌</span>' + [-8, -5, -2.5, -.3, .3, 2.5, 5, 8].map(v => `<i style="background:${shade(v)}"></i>`).join('') + '<span>漲</span>';
+      $('kh').textContent = count(1) ? `一年有 ${count(1)} 天跌超過 5%，大盤有 ${count(2)} 天` : `你的持股最慘一天跌 ${Math.abs(worst[1]).toFixed(1)}%`;
+      $('sc').innerHTML = '<span>跌多</span>' + [-8, -5, -2.5, -.3, .3, 2.5, 5, 8].map(v => `<i style="background:${shade(v)}"></i>`).join('') + '<span>漲多</span>';
     }
     $('ft').textContent = '用過去一年的收盤價估算，沒有把配息加回去。這是估計，不是預測，也不是投資建議。'
       + (D.short.length ? `${D.short.join('、')}上市不到一年，沒放進一年走勢和後面幾張圖。` : '')
@@ -304,14 +352,25 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
     const money = () => { hero(); tree(); trial(); };
     const draw = () => { money(); if (has.together) ring(); if (has.worth) { bub(); strip(); } if (has.year) cal(); };
     $('drop').addEventListener('input', e => { p = +e.target.value; money(); });
-    $('keep').addEventListener('input', trial);
     const pick = (id, key, then) => { const s = $(id); if (s) s.addEventListener('click', e => { const g = e.target.closest(`[data-${key}]`); if (g) then(g.dataset[key]); }); };
-    pick('tree', 'i', v => { selT = +v; tree(); trial(); });
+    pick('tree', 'i', v => { selT = +v; tree(); trial(true); });
+    pick('pick', 'k', v => { sold = +v; trial(true); });
     pick('ring', 'i', v => { selR = +v; ring(); });
     pick('bub', 'i', v => { selB = +v; bub(); strip(); });
     pick('cal', 'd', v => { selC = v; cal(); });
 
-    let lastW = 0, hid = masked(), seen = null;
+    let lastW = 0, hid = masked(), seen = null, grow = null;
+    if (!still) {
+      grow = new IntersectionObserver(es => {  // 看不到時水波停下來，省電
+        const near = es.at(-1).isIntersecting;
+        $('cmp').classList.toggle('sway', near);
+        if (!near || !waiting || !lastW) return;
+        waiting = false;
+        const end = goal();
+        run([{...end, v: end.now, filling: true}, 800], [end, 900]);
+      }, {threshold: .4});
+      grow.observe($('cmp'));
+    }
     const size = new ResizeObserver(() => { const w = $('hero').clientWidth; if (w && w !== lastW) { lastW = w; draw(); } });
     size.observe(host);
     const look = new MutationObserver(() => { host.toggleAttribute('data-dark', /^(night|neon)$/.test(document.documentElement.dataset.uiTheme || '')); if (lastW && has.worth) strip(); });
@@ -327,7 +386,7 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
       }, {threshold: .35});
       seen.observe($('strip'));
     }
-    return () => { size.disconnect(); look.disconnect(); if (seen) seen.disconnect(); document.removeEventListener('click', hide, true); };
+    return () => { size.disconnect(); look.disconnect(); if (seen) seen.disconnect(); if (grow) grow.disconnect(); cancelAnimationFrame(timer); document.removeEventListener('click', hide, true); };
   }
 
   /* 頁面每檔的市值會跟著現價走，用它來算才會和上面的總市值一致 */
