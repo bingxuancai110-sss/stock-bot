@@ -579,3 +579,23 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
     #app-page-content #hv2 .hq-quote small{font-size:12px!important}
   }
 }
+
+/* 貢獻卡：影響總資產／個股漲跌 切換鈕。 */
+@layer todaytop {
+  #app-page-content #hv2 .home-impact-section .hv2-st{align-items:center!important}
+  #app-page-content #hv2 .home-impact-section .hi-mode{position:relative!important;display:grid!important;grid-template-columns:1fr 1fr!important;flex:none!important;margin:0!important;padding:3px!important;border:1px solid var(--day-edge)!important;border-radius:999px!important;background:var(--day-soft)!important}
+  #app-page-content #hv2 .home-impact-section .hi-mode>i{position:absolute!important;top:3px!important;bottom:3px!important;left:3px!important;width:calc(50% - 3px)!important;border-radius:999px!important;background:#193f60!important;box-shadow:0 2px 6px rgba(20,40,60,.22)!important;pointer-events:none!important}
+  #app-page-content #hv2 .home-impact-section .hi-mode[data-impact-mode=pct]>i{transform:translateX(100%)}
+  #app-page-content #hv2 .home-impact-section .hi-mode>button{position:relative!important;z-index:1!important;min-width:76px!important;min-height:30px!important;margin:0!important;padding:4px 10px!important;border:0!important;border-radius:999px!important;background:transparent!important;box-shadow:none!important;color:var(--day-muted)!important;-webkit-text-fill-color:currentColor!important;font-size:12px!important;font-weight:700!important;line-height:20px!important;white-space:nowrap!important}
+  #app-page-content #hv2 .home-impact-section .hi-mode>button[aria-pressed=true]{color:#fff!important}
+  #app-page-content #hv2 .home-impact-section .hi-day{margin:-2px 2px 8px!important;text-align:right!important;font-size:12px!important;color:var(--day-muted)!important}
+  #app-page-content #hv2 .home-impact-section[data-view=pct] .hv2-gsum:not(:empty)::before{content:'平均';margin-right:5px;font-size:12px;font-weight:600;letter-spacing:0;color:var(--day-muted);-webkit-text-fill-color:var(--day-muted)}
+  #app-page-content #hv2 .home-impact-section .hi-mode input.hx-cover{filter:opacity(0)}
+  :root:is([data-ui-theme=night],[data-ui-theme=neon]) #app-page-content #hv2 .home-impact-section .hi-mode>i{background:#3672a8!important}
+  :root:is([data-ui-theme=night],[data-ui-theme=neon]) #app-page-content #hv2 .home-impact-section .hi-mode>button[aria-pressed=false]{color:#c3d0e0!important}
+  @media(max-width:350px){#app-page-content #hv2 .home-impact-section .hi-mode>button{min-width:0!important;padding:4px 6px!important;font-size:11px!important}}
+  @media(prefers-reduced-motion:no-preference){
+    #app-page-content #hv2 .home-impact-section .hi-mode>i{transition:transform .34s cubic-bezier(.3,1.35,.45,1)}
+    #app-page-content #hv2 .home-impact-section .hi-mode>button{transition:color .24s ease!important}
+  }
+}
