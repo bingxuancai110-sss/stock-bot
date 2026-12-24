@@ -11,10 +11,23 @@ HOLD_MINUTES = 10   # 而且要維持這麼久，瞬間插針不通知
 MIN_ROOM = 0.03     # 站上壓力但再漲不到 3% 又是下一個壓力，沒有意義就不講
 QUIET_DAYS = 14     # 同一檔同方向，幾天內不重複
 MIN_BARS = 20
+SETTLE_GAP = 0.01   # 日線最後一根和正式昨收差在這以內，當成少了收盤撮合
 
 
 def average(closes, days):
     return round(sum(closes[-days:]) / days, 2) if len(closes) >= days else None
+
+
+def settle_close(bar, prev):
+    """昨天那根的收盤改用正式昨收。
+
+    ETF 日線缺一天時是用五分線補的，少了 13:30 最後那筆撮合，會差個幾檔 (18.71 對 18.65)。
+    差超過 1% 就不是這種小誤差 (除權息、分割或舊資料)，原樣留著讓後面的檢查擋下來。
+    """
+    day, close, high, low = bar
+    if abs(close / prev - 1) > SETTLE_GAP:
+        return bar
+    return day, prev, max(high, prev), min(low, prev)
 
 
 def daily_levels(bars):
