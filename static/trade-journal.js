@@ -18,13 +18,14 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--st-accent);outl
 .note:before{content:"";position:absolute;top:-6px;left:50%;width:46px;height:14px;margin-left:-23px;background:rgba(228,203,132,.72);transform:rotate(-2deg)}
 .note:after{content:"";position:absolute;right:0;bottom:0;border:solid transparent;border-width:0 0 14px 14px;border-left-color:#E8D48F;border-top-left-radius:6px}
 .note small{display:block;font-size:12px;color:#7D6A34}
-.note p{font-size:16px;line-height:1.45;font-weight:600;overflow-wrap:anywhere;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
-.note p+small{margin-top:7px}
+.note p{font-size:16px;line-height:1.45;font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.note p span{display:inline-block}.note p+small{margin-top:7px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
 .chips button{min-height:38px;padding:0 13px;border-radius:19px;background:color-mix(in srgb,var(--st-ink) 6%,transparent);color:var(--st-ink-soft);font-size:14px;transition:background-color .12s ${OUT},color .12s ${OUT}}
 .chips [aria-pressed=true]{background:#FFE48F;color:#3F3312;font-weight:700}`;
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const phrase = s => esc(s).replace(/[^、]+、?/g, '<span>$&</span>'); // 換行時不把一個詞切成兩半
   const calm = matchMedia('(prefers-reduced-motion:reduce)');
   const masked = () => window.__stockbotHomePrivacyMasked === true;
   const md = d => d ? +d.slice(5, 7) + '/' + +d.slice(8, 10) : '';
@@ -72,7 +73,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--st-accent);outl
     }
     const blank = () => lots.filter(l => !l.text);
     const when = of => { const d = [...new Set(of.map(l => md(l.date)).filter(Boolean))]; return d.length ? (d.length > 2 ? d[0] + ' 等 ' + d.length + ' 天買的' : d.join('、') + ' 買的') : '當初買的時候'; };
-    const slip = (g, i, more) => `<button type="button" class="note" data-i="${i}"><small>${esc(when(g.of))}，因為</small><p>${esc(g.text)}</p>${more ? `<small>還有 ${more} 張便條</small>` : ''}</button>`;
+    const slip = (g, i, more) => `<button type="button" class="note" data-i="${i}"><small>${esc(when(g.of))}，因為</small><p>${phrase(g.text)}</p>${more ? `<small>還有 ${more} 張便條</small>` : ''}</button>`;
     function show(open, fresh) {
       const list = groups(), rest = list.length - 1, none = blank();
       const add = `<button type="button" class="empty" data-add><i aria-hidden="true">＋</i>${list.length ? `有 ${none.length} 筆沒寫，補一句` : '記一句當初為什麼買'}</button>`;
@@ -125,7 +126,7 @@ svg{display:block;width:100%;height:178px;overflow:visible}text{font:12px var(--
     const gain = d.pl == null ? d.price - d.cost : d.pl, tone = gain > 0 ? 'u' : gain < 0 ? 'd' : 'flat', color = gain > 0 ? 'var(--st-up)' : gain < 0 ? 'var(--st-down)' : 'var(--st-ink-soft)';
     const pct = d.pct == null ? (d.price / d.cost - 1) * 100 : d.pct, why = d.reasons || [];
     const seal = `<div class="seal ${tone}"><b data-pct>${sign(pct, 1)}%</b><small>${d.pl == null ? (gain >= 0 ? '賺' : '賠') : masked() ? '******' : (gain >= 0 ? '賺 ' : '賠 ') + px(Math.abs(Math.round(d.pl)))}</small></div>`;
-    const root = paint(host, REVIEW + `<div class="top${why.length ? '' : ' solo'}">${why.length ? `<div class="note">${why.slice(0, 2).map(r => `<small>${md(r.date)} 你寫的</small><p>${esc(r.text)}</p>`).join('')}${why.length > 2 ? `<small>還有 ${why.length - 2} 句</small>` : ''}</div>` : ''}${seal}</div>
+    const root = paint(host, REVIEW + `<div class="top${why.length ? '' : ' solo'}">${why.length ? `<div class="note">${why.slice(0, 2).map(r => `<small>${md(r.date)} 你寫的</small><p>${phrase(r.text)}</p>`).join('')}${why.length > 2 ? `<small>還有 ${why.length - 2} 句</small>` : ''}</div>` : ''}${seal}</div>
 <svg role="img" aria-label="從買進到賣出的股價"></svg>
 <div class="ends"><span>${d.buys.length > 1 ? '均價' : (d.buys[0] ? md(d.buys[0].date) + ' ' : '') + '買'}<b>${masked() ? '******' : px(d.cost)}</b></span><span>${d.days ? '抱了 ' + d.days + ' 天' : ''}${d.why_sell ? '<br>' + esc(d.why_sell) : ''}</span><span>${md(d.sold_on)} 賣<b>${px(d.price)}</b></span></div>
 ${why.length ? '<div class="judge"><h3>當初想的，後來發生了嗎？</h3><div class="pick" role="group"><button type="button" data-v="yes">有</button><button type="button" data-v="no">沒有</button><button type="button" data-v="unsure">說不準</button></div><div data-after hidden><p class="say" role="status"></p><div class="dots" aria-hidden="true"></div><p class="sum"></p></div></div>' : ''}`);
@@ -218,7 +219,7 @@ ${gap.length ? `<path class="line" d="${seg(gap)}" stroke="${color}" stroke-dash
       const words = ((form.querySelector('[name="position_note"]') || {}).value || '').trim(); if (!words) return;
       const date = (form.querySelector('[name="bought_on"]') || {}).value;
       const host = insert(card);
-      const root = paint(host, `<style>.note{width:auto;max-width:270px;margin:10px auto 6px;transform:rotate(-1.6deg)}.tip{font-size:13px;color:var(--st-ink-soft);text-align:center;margin-top:12px}</style><div class="note"><small>${date ? md(date) + ' ' : '今天'}買，因為</small><p>${esc(words)}</p></div><p class="tip">賣的時候，會拿出來跟結果對照</p>`);
+      const root = paint(host, `<style>.note{width:auto;max-width:270px;margin:10px auto 6px;transform:rotate(-1.6deg)}.tip{font-size:13px;color:var(--st-ink-soft);text-align:center;margin-top:12px}</style><div class="note"><small>${date ? md(date) + ' ' : '今天'}買，因為</small><p>${phrase(words)}</p></div><p class="tip">賣的時候，會拿出來跟結果對照</p>`);
       host.hidden = false; drop(root.querySelector('.note'), -1.6, 200);
       return;
     }
