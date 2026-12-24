@@ -37,6 +37,7 @@ from welcome_pages import render_about_page, render_welcome_page
 from leaderboard_view import render_member_holdings, render_strategy_details
 import math
 import caution
+import trade_journal
 import struct
 import zlib
 import gzip
@@ -30093,11 +30094,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=8"></script>
 <script defer src="/static/active-etf-dashboard.js?v=15"></script>
-<link rel="stylesheet" href="/static/trade-completion.css?v=20261117-2">
+<link rel="stylesheet" href="/static/trade-completion.css?v=20261225-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-9">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261224-4">
 <link rel="stylesheet" href="/static/today.css?v=home-1234">
-<script defer src="/static/trade-completion.js?v=20261117-2"></script>
+<script defer src="/static/trade-completion.js?v=20261225-1"></script>
 <script defer src="/static/settings-theme.js?v=style-1219"></script>
 <script defer src="/static/industry-map.js?v=35"></script>
 <script defer src="/static/position-allocation.js?v=20261222-3"></script>
@@ -35029,6 +35030,12 @@ def _total_spark(points):
     <small>近 1 月 <b>{change:+.1f}%</b></small></button>'''
 
 
+def _journal_strip(position):
+    """持股面板上那張「當初為什麼買」的便條；畫面由 trade-journal.js 畫。"""
+    data = json.dumps(trade_journal.strip(position["code"], position.get("lots") or []), ensure_ascii=False)
+    return f'<div data-tj-strip="{html.escape(data, quote=True)}"></div>'
+
+
 def _position_sheet(code, name, body, chart=True, marks="", day_pl=None, cost=None):
     """點一檔從下面拉出的面板：當日走勢、四個數字、判讀，再來是買賣和明細。"""
     day_cls = "flat" if day_pl is None else "up" if day_pl >= 0 else "down"
@@ -35628,7 +35635,7 @@ def web_positions(uid):
       </details>
       {lots_html(p, name, price['close'])}
     </div>"""
-            sheet = _position_sheet(code_attr, html.escape(str(name)), actions, marks=stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code']))), day_pl=day_pl, cost=p['cost'])
+            sheet = _position_sheet(code_attr, html.escape(str(name)), _journal_strip(p) + actions, marks=stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code']))), day_pl=day_pl, cost=p['cost'])
             rows_html.append(f"""
 <article class="position-card p3-card" data-position-code="{code_attr}"
  data-sort-value="{value:.2f}" data-sort-pl="{net_amt:.2f}" data-sort-pct="{pl:.4f}" data-sort-day="{price['pct']:.4f}" data-sort-weight="{weight:.4f}" data-sort-name="{html.escape(str(name), quote=True)}">
@@ -35654,7 +35661,7 @@ def web_positions(uid):
       {lots_html(p, p['code'], None)}
       <p class="p3-stamp"><span class="flat position-quote-stamp" data-position-stamp="1">暫無可驗證行情</span></p>
     </div>"""
-            sheet = _position_sheet(code_attr, code_attr, actions)
+            sheet = _position_sheet(code_attr, code_attr, _journal_strip(p) + actions)
             rows_html.append(f"""
 <article class="position-card p3-card position-card-noquote" data-position-code="{code_attr}" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-day="0" data-sort-weight="0" data-sort-name="{code_attr}">
   <details class="position-more">
@@ -35918,22 +35925,24 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       <input id="p2-trade-fee" name="buy_fee" inputmode="numeric" placeholder="0"></div>
     <div><label for="p2-trade-date">買進日期（可略）</label>
       <input id="p2-trade-date" name="bought_on" type="date"></div>
-    <div><label for="p2-trade-note">操作備註（可略）</label>
-      <input id="p2-trade-note" name="position_note" maxlength="200" placeholder="例如：調整權重"></div>
+    <div style="grid-column:1/-1"><label for="p2-trade-note">為什麼買？（可跳過）</label>
+      <input id="p2-trade-note" name="position_note" maxlength="200" autocomplete="off" placeholder="一句話就好，賣的時候拿出來對照">
+      <div data-tj-chips></div></div>
   </div>
   <div class="p2-trade-preview" aria-live="polite"><span>成交金額<b data-p2-trade-gross>—</b></span><span>手續費<b data-p2-trade-fee-total>—</b></span><strong>預估投入<b data-p2-trade-total>—</b></strong></div>
   <button type="submit">確認記錄買進</button>
   <div class="sell-hint">
     直接抄券商庫存頁的「成本價」就好，那個數字已含買進手續費，手續費欄留空即可。<br>
-    新增後會同步記入操作日報；備註只保存你自己輸入的內容。若填的是純成交價，在手續費欄填實際金額，會自動攤進每股成本。
+    新增後會同步記入操作日報；若填的是純成交價，在手續費欄填實際金額，會自動攤進每股成本。
   </div>
 </form>
 </section>
 </dialog>
-<script src="/static/portfolio-v2.js?v=20261222-4" defer></script>
+<script src="/static/portfolio-v2.js?v=20261225-1" defer></script>
 <script src="/static/positions-hero.js?v=7" defer></script>
 <script src="/static/positions-intraday.js?v=8" defer></script>
 <script src="/static/risk-check.js?v=2" defer></script>
+<script src="/static/trade-journal.js?v=1" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -35986,7 +35995,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     var qty=num(s), unit=isAdd?num(cost):num(price);
     var total=qty!=null && unit!=null ? qty*unit : null;
     var rows=isAdd
-      ? [['股數',shares(s)],['成本價',cost?money(cost,2)+'／股':'未填'],['預計金額',total!=null?money(total,0)+' 元':'—'],['買進手續費',fee?money(fee,0)+' 元':'未填／不另加'],['買進日期',date],['備註',note||'—']]
+      ? [['股數',shares(s)],['成本價',cost?money(cost,2)+'／股':'未填'],['預計金額',total!=null?money(total,0)+' 元':'—'],['買進手續費',fee?money(fee,0)+' 元':'未填／不另加'],['買進日期',date],['為什麼買',note||'沒寫']]
       : [['賣出股數',shares(s)],['賣出價',price?money(price,2)+'／股':'市價／送出後估算'],['成交金額',total!=null?money(total,0)+' 元':'送出後計算'],['手續費',fee?money(fee,0)+' 元':'系統估算'],['證交稅',tax?money(tax,0)+' 元':'系統估算'],['理由',reason||'換股']];
     var html='<div class="position-confirm-backdrop" id="position-confirm-backdrop" role="dialog" aria-modal="true">'+
       '<div class="position-confirm-modal">'+
@@ -36362,6 +36371,18 @@ def web_positions_intraday(uid):
         out["lines"] = position_intraday.lines(
             [c.strip() for c in request.args.get("codes", "").split(",")], markets, ttl)
     return jsonify(out), 200, {"Cache-Control": "no-store"}
+
+
+def _journal_changed(uid):
+    for page in ("positions", "positions-fast"):
+        _web_fragment_cache_clear(page, uid)
+
+
+trade_journal.register(
+    app, request=request, login_required=web_login_required, connect=lambda: get_db_connection(),
+    release=lambda conn: release_db_connection(conn), today=taiwan_today, csrf_ok=valid_web_csrf,
+    reply=lambda payload, status=200: _workbench_json_response(payload, status),
+    name_of=lambda code: stock_display_name(code), bars=lambda code: _daily_bars().get(code), changed=_journal_changed)
 
 
 @app.get("/web/api/positions/risk")
@@ -36939,6 +36960,7 @@ def web_positions_history(uid):
         trades = get_realized_trades(uid, limit=1000)
         logs = _filter_voided_same_day_logs(get_position_change_logs(uid, limit=1000))
         events = []
+        noted = trade_journal.noted_buys(logs)
         for trade in trades:
             code = str(trade.get("code") or "").strip()
             shares = int(trade.get("shares") or 0)
@@ -36952,6 +36974,7 @@ def web_positions_history(uid):
                 "fee": float(trade["fee"]) if trade.get("fee") is not None else None,
                 "tax": float(trade["tax"]) if trade.get("tax") is not None else None,
                 "note": str(trade.get("sell_reason") or ""),
+                "journal": trade_journal.has_reason(trade, noted),
             })
         for log in logs:
             code = str(log.get("code") or "").strip()
