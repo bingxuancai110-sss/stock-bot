@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import chip_data  # noqa: E402
 import cost_basis  # noqa: E402
+import home_watch
+import price_levels
 
 
 def _stock(rows, adj=None):
@@ -82,10 +84,11 @@ def _range(*tail, adj=None):
 
 
 def test_prices_are_near_and_match_the_stock_page():
-    import price_levels
     data = _range((101, 100))
     block, bars = data["pressure"], [(day, close, high, low) for day, _o, high, low, close in data["bars"]]
-    assert (block["stop"], block["high"]) == price_levels.nearby(bars[:-1], 100)
+    assert (block["stop"], block["high"]) == price_levels.pair(bars[:-1], 100)
+    today = home_watch.levels(bars)      # 今日頁的持股卡片
+    assert (today["support"], today["resistance"]) == (block["stop"], block["high"])
     assert 88 < block["stop"] < 100 < block["high"] < 112 and block["state"] == "ahead"
 
 
@@ -126,18 +129,23 @@ def test_new_high_has_no_pressure_and_short_history_says_so():
     assert short["pressure"] is None and "日線太短" in cost_basis.render("1111", "測試", short)
 
 
-def test_prices_too_far_away_are_left_out():
+def test_far_prices_still_match_the_stock_page_and_say_they_are_far():
+    """台光電的例子：個股頁寫壓力 4,227.5，這裡不能說沒有壓力。"""
+    rows = [(c - 2, c + 2, c, 5) for c in [100, 104, 108, 104, 100, 96, 92, 96] * 9] + [(79, 81, 80, 5), (75, 77, 76, 5), (71, 73, 72, 5)]
+    data = cost_basis.compute(_stock(rows), 1000)
+    assert data["pressure"]["high"] > 72 * 1.2 and price_levels.text(data["pressure"]["high"]) in cost_basis.render("1111", "測試", data)
     rows = [(c - 2, c + 2, c, 5) for c in [100, 104, 108, 104, 100, 96, 92, 96] * 9] + [(159, 161, 160, 5)]
     data = cost_basis.compute(_stock(rows), 1000)
-    assert data["pressure"]["stop"] is None and data["pressure"]["high"] is None
-    assert "離現價 20% 內找不到" in cost_basis.render("1111", "測試", data)
+    html = cost_basis.render("1111", "測試", data)
+    assert data["pressure"]["high"] is None and data["pressure"]["stop"] < 128
+    assert "別等到那裡才停損" in html and "太遠，不適合當停損" in html and "縮小到 13%" not in html
 
 
 def test_advice_names_the_two_prices():
     for tail, title in (([(101, 100)], "碰到壓力"), ([(101, 100), (90, 86)], "停損價到了"), ([(101, 100), (113, 112)], "可以續抱")):
         data = _range(*tail)
         html, block = cost_basis.render("1111", "測試", data), data["pressure"]
-        for text in (title, "收盤站上，續抱" if block["high"] else "沒有", "不保證", *(cost_basis._money(block[k]) for k in ("high", "stop") if block[k])):
+        for text in (title, "收盤站上，續抱" if block["high"] else "沒有", "不保證" if block["stop"] else "沒有", *(price_levels.text(block[k]) for k in ("high", "stop") if block[k])):
             assert text in html
 
 

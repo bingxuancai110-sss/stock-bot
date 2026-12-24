@@ -41,8 +41,8 @@ def test_every_message_fits_the_lock_screen():
             assert push_layout.width(title) <= push_layout.TITLE and got == kind
             assert all(push_layout.width(line) <= push_layout.LINE + 2 for line in body.split("\n")), body
             assert body.count("\n") < push_layout.ROWS
-    assert za.describe({**base, "kind": "failed"}) == ("世芯-KY 跌破支撐", "收盤 1,234，跌破 1,111\n停損價到了")
-    assert za.describe({**base, "kind": "touch", "stop": None})[1] == "股價 1,234，先看收盤\n站上 1,250 續抱"
+    assert za.describe({**base, "kind": "failed"}) == ("世芯-KY 跌破支撐", "收盤 1,234.5，跌破 1,111\n停損價到了")
+    assert za.describe({**base, "kind": "touch", "stop": None})[1] == "股價 1,234.5，先看收盤\n站上 1,250 續抱"
 
 
 def test_button_shows_the_right_side_and_says_when_phone_is_off():
