@@ -4,8 +4,8 @@
 (function () {
   'use strict';
   const CSS = `
-:host{display:block;--bg:var(--st-page);--card:var(--st-surface);--ink:var(--st-ink);--sub:var(--st-ink-soft);--line:var(--st-sep,var(--st-line));--soft:color-mix(in srgb,var(--st-ink) 5%,transparent);--me:var(--st-accent);--mk:var(--st-ink-faint);--up:var(--st-up);--dn:var(--st-down);--hot:#C26A00;font:15px/1.55 var(--st-font);color:var(--ink);font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}
-:host([data-dark]){--hot:#E7A244}
+:host{display:block;--bg:var(--st-page);--card:var(--st-surface);--ink:var(--st-ink);--sub:var(--st-ink-soft);--line:var(--st-sep,var(--st-line));--soft:color-mix(in srgb,var(--st-ink) 5%,transparent);--me:var(--st-accent);--mk:var(--st-ink-faint);--up:var(--st-up);--dn:var(--st-down);--hot:#C26A00;--wet:#fff;font:15px/1.55 var(--st-font);color:var(--ink);font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}
+:host([data-dark]){--hot:#E7A244;--wet:#0B1620}
 *{box-sizing:border-box;min-width:0;margin:0}
 section{background:var(--card);border-block:1px solid var(--line);padding:18px 16px;margin-top:10px}
 section:first-child{margin-top:0}
@@ -23,13 +23,13 @@ input:focus-visible{outline:2px solid var(--me);border-radius:8px}
 .ends{display:flex;justify-content:space-between;font-size:12.5px;color:var(--sub);margin-top:-6px}
 .read{display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:58px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;color:var(--sub)}.read b{color:var(--ink);font-size:16px;display:block}.read>:last-child{text-align:right;flex:none}
 .hit{cursor:pointer}.u{color:var(--up)!important}.d{color:var(--dn)!important}
-.try{margin-top:12px;padding-top:14px;border-top:1px solid var(--line)}.try h3{font-size:15px}.try svg{margin-top:10px}.key{display:flex;gap:16px;margin-top:8px;font-size:13px;color:var(--sub)}.key span{display:flex;align-items:center;gap:6px}.key i{width:11px;height:11px;border-radius:3px}.read b.h{color:var(--hot)}.try .read{margin-top:4px}
+.try{margin-top:12px;padding-top:14px;border-top:1px solid var(--line)}.try h3{font-size:15px}.try svg{margin-top:10px}.pick{display:flex;gap:6px;margin-top:12px}.pick button{flex:1;min-height:44px;border:0;border-radius:12px;background:var(--soft);color:var(--sub);font:inherit;font-size:14px;padding:0}.pick [aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:700}.read b.h{color:var(--hot)}.try .read{border:0;margin-top:4px;padding-top:6px}
 .ind{margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}.ind h3{font-size:15px;margin-bottom:8px}.bar{display:flex;gap:2px;height:22px}.bar i{border-radius:4px;background:var(--me)}.ind ul{list-style:none;padding:0;margin-top:9px;font-size:13px;color:var(--sub);display:flex;flex-wrap:wrap;gap:3px 14px}.ind li{display:flex;gap:5px;align-items:center}.ind li i{width:11px;height:11px;border-radius:3px;background:var(--me)}.ind li b{color:var(--ink)}
 .scale{display:flex;align-items:center;gap:3px;font-size:12.5px;color:var(--sub);margin-top:10px}.scale i{width:15px;height:15px;border-radius:3px}.scale span{margin:0 5px}
 footer{padding:12px 16px 8px;font-size:12.5px;color:var(--sub)}
 .wait{min-height:220px;display:grid;place-content:center;justify-items:center;gap:12px;text-align:center;color:var(--sub)}
 .wait button{font:inherit;font-weight:700;color:var(--st-on-accent,#fff);background:var(--me);border:0;border-radius:22px;min-height:44px;padding:0 22px}
-@media(prefers-reduced-motion:no-preference){.draw{stroke-dasharray:1;animation:dr 1.1s ease-out}@keyframes dr{from{stroke-dashoffset:1}}.rib{transition:opacity .25s,fill .25s}.wait i{width:26px;height:26px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--me);animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}}
+@media(prefers-reduced-motion:no-preference){.sway .w1{animation:wv 4.2s linear infinite}.sway .w2{animation:wv 3.1s linear infinite reverse}@keyframes wv{to{transform:translateX(80px)}}.draw{stroke-dasharray:1;animation:dr 1.1s ease-out}@keyframes dr{from{stroke-dashoffset:1}}.rib{transition:opacity .25s,fill .25s}.wait i{width:26px;height:26px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--me);animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}}
 @media(max-width:699px){section,footer{margin-inline:calc(50% - 50vw)}}
 @media(min-width:700px){section{border:1px solid var(--line);border-radius:var(--st-radius,16px)}}`;
 
@@ -50,8 +50,8 @@ footer{padding:12px 16px 8px;font-size:12.5px;color:var(--sub)}
 <div class="try">
 <h3 id="kh3"></h3>
 <div class="lead" id="kl"></div>
-<div class="key" id="key"></div>
-<svg id="cmp" height="196"></svg>
+<svg id="cmp" height="238"></svg>
+<div class="pick" id="pick"><button type="button" data-k="0">不賣</button><button type="button" data-k="3">3 成</button><button type="button" data-k="5">一半</button><button type="button" data-k="10">全賣</button></div>
 <div class="read" id="cmr"></div>
 </div>
 <div class="ind" id="ind"></div>
@@ -171,49 +171,53 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
       $('tp').textContent = `方塊越大，放的錢越多。${ups ? '紅綠' : '綠色'}數字是大盤跌 ${p}% 時，每檔大約${ups ? ups === N ? '多' : '多或少' : '少'}幾元。點一檔看細節。`;
       $('tr').innerHTML = `<span><b>${esc(D.n[i])}</b>${Math.abs(D.b[i]) < .05 ? '幾乎不跟著大盤動' : `大盤跌 1%，它平均${D.b[i] < 0 ? '漲' : '跌'} ${Math.abs(D.b[i]).toFixed(1)}%`}</span><span><b>${(wt[i] * 100).toFixed(1)}%</b>佔你的錢</span>`;
     }
-    /* 賣掉試算：綠色是還會少的錢（反向的是紅色多的錢），橘色是跟不賣差的那一截。
-     * 第一次捲到時柱子先長到「不賣」的高度，再各自降下來；換一檔或點一根也會動，拖拉桿時直接跟著走。 */
-    const plans = [[0, '不賣'], [3, '賣 3 成'], [5, '賣一半'], [10, '全賣']], still = calm.matches || !('IntersectionObserver' in window);
+    /* 賣掉試算：一缸水是還會少的錢（反向的是會多的錢），橘色是跟不賣差的那一截，虛線是不賣的水位。
+     * 第一次捲到時先裝滿到「不賣」再降下來；換一檔或換幾成也會動，拖大盤跌幅時直接跟著走。 */
+    const still = calm.matches || !('IntersectionObserver' in window), PLAN = {0: '不賣', 3: '賣 3 成', 5: '賣一半', 10: '全賣'};
     let shown = null, waiting = !still, timer = 0;
-    const goal = () => { const now = T - after(p); return {now, left: plans.map(([k]) => now + move(selT) * k / 10)}; };
-    function bars({now, left}, live = goal()) {
-      const s = $('cmp'), W = s.clientWidth, H = 196, bot = H - 26, z = W / plans.length, bar = Math.min(64, z - 16);
-      const most = Math.max(...live.left.map(Math.abs), Math.abs(live.now)) || 1, tall = v => Math.min(1, Math.abs(v) / most) * (bot - 26);
-      const box = (x, a, b, o) => b - a > .4 ? `<rect x="${x}" y="${bot - b}" width="${bar}" height="${b - a}" rx="${Math.min(6, (b - a) / 2)}" ${o}/>` : '';
-      s.innerHTML = plans.map(([k, name], i) => {
-        const v = left[i], on = k === sold, x = i * z + (z - bar) / 2, mid = i * z + z / 2, a = Math.min(tall(v), tall(now)), b = Math.max(tall(v), tall(now)), c = `var(${v < 0 ? '--up' : '--dn'})`;
-        const bold = `font-size:13px;font-weight:${on ? 700 : 400};fill:var(${on ? '--ink' : '--sub'})`, kept = k && b - a > .4;
-        return `<g class="hit" data-k="${k}"><rect x="${i * z}" width="${z}" height="${H}" fill="transparent"/>${box(x, 0, kept ? a - 1 : b, `fill="${c}" fill-opacity="${on ? 1 : .4}"`)}${kept ? box(x, a + 1, b, `fill="var(--hot)" fill-opacity="${on ? 1 : .4}"`) : ''}
-${tx(mid, bot - b - 8, (Math.abs(v) < .5 ? '' : v < 0 ? '多 ' : '少 ') + cash(v), `text-anchor="middle" style="${bold}"`)}${tx(mid, H - 6, name, `text-anchor="middle" style="${bold}"`)}</g>`;
-      }).join('') + `<path d="M0 ${bot}H${W}" stroke="var(--line)"/>`;
-      shown = {now, left};
+    const goal = () => { const now = T - after(p), left = k => now + move(selT) * k / 10; return {now, v: left(sold), most: Math.max(Math.abs(now), Math.abs(left(10))) || 1}; };
+    const wave = (w, y) => { let d = `M-160 ${y}`; for (let x = -160; x < w + 160; x += 80) d += `q20 -9 40 0t40 0`; return d + `V400H-160Z`; };
+    function tank({now, v, most, filling}) {
+      const s = $('cmp'), W = s.clientWidth, w = Math.min(W, 320), x0 = (W - w) / 2, bot = 238, full = bot - 30, mid = W / 2;
+      const tall = n => Math.min(1, Math.abs(n) / most) * full, line = bot - tall(now), a = Math.min(tall(v), tall(now)), b = Math.max(tall(v), tall(now)), top = bot - a;
+      const says = fill => tx(mid, bot - 74, (Math.abs(v) < .5 ? now : v) < 0 ? '會多' : '會少', `text-anchor="middle" style="font-size:15px;fill:${fill}"`) + tx(mid, bot - 36, cash(v), `text-anchor="middle" style="font-size:36px;font-weight:700;fill:${fill}"`);
+      if (!s.firstChild || s.dataset.w !== String(W)) {
+        s.dataset.w = W;
+        s.innerHTML = `<defs><clipPath id="tk"><rect x="${x0}" y="0" width="${w}" height="${bot}" rx="26"/></clipPath><clipPath id="wl"><rect id="wr" x="0" width="${W}" height="400"/></clipPath></defs>
+<g clip-path="url(#tk)"><rect x="${x0}" width="${w}" height="${bot}" fill="var(--soft)"/><rect id="gap" x="${x0}" width="${w}" fill="#F39A2D" fill-opacity=".38"/><g id="dry"></g><g id="sea"><g transform="translate(${x0} 0)"><path class="w1" d="${wave(w, 0)}" fill-opacity=".45"/><path class="w2" d="${wave(w, 3)}"/></g></g><g clip-path="url(#wl)"><g id="wet"></g></g></g><g id="mark"></g>`;
+      }
+      $('gap').setAttribute('y', bot - b); $('gap').setAttribute('height', filling ? 0 : Math.max(0, b - a + (a > 1 ? 12 : 0)));
+      $('sea').setAttribute('transform', `translate(0 ${a > 1 ? top : 400})`); $('sea').setAttribute('fill', `var(${v < 0 ? '--up' : '--dn'})`);
+      $('wr').setAttribute('y', a > 1 ? top + 3 : 400);
+      $('dry').innerHTML = says('var(--ink)'); $('wet').innerHTML = says('var(--wet)');
+      const word = differs(now, v), room = !filling && b - a > 34;
+      $('mark').innerHTML = `<path d="M${x0} ${line}H${x0 + w}" stroke="var(--hot)" stroke-width="2" stroke-dasharray="5 4"/>` + tx(x0 + 18, line - 8, `不賣 ${cash(now)}`, 'style="font-size:12.5px;fill:var(--ink)"')
+        + (room ? tx(mid, Math.min(bot - (a + b) / 2, bot - 125) + 6, `${word} ${cash(now - v)}`, 'text-anchor="middle" style="font-size:16px;font-weight:700;fill:var(--ink)"') : '');
+      shown = {now, v, most};
     }
-    function run(steps) {
+    const differs = (now, v) => now < 0 ? (now - v < 0 ? '少賺' : '多賺') : now - v < 0 ? '多賠' : '少賠';
+    function run(...steps) {
       cancelAnimationFrame(timer);
-      const end = goal();
-      if (still) { bars(end); return; }
+      if (still) { tank(goal()); return; }
       let n = 0, from = shown, t0 = performance.now();
       const tick = t => {
         if (!host.isConnected) return;
-        const [to, ms] = steps[n], u = Math.min(1, Math.max(0, t - t0) / ms), e = 1 - (1 - u) ** 3, mix = (a, b) => a + (b - a) * e;
-        bars({now: mix(from.now, to.now), left: to.left.map((v, i) => mix(from.left[i], v))}, end);
+        const [to, ms] = steps[n], u = Math.min(1, Math.max(0, t - t0) / ms), e = 1 - (1 - u) ** 3, mix = k => from[k] + (to[k] - from[k]) * e;
+        tank({now: mix('now'), v: mix('v'), most: mix('most'), filling: to.filling});
         if (u === 1) { n++; from = to; t0 = t; }
         if (n < steps.length) timer = requestAnimationFrame(tick);
       };
       timer = requestAnimationFrame(tick);
     }
-    const flat = v => ({now: v, left: plans.map(() => v)});
-    function trial(how) {
-      const end = goal(), {now, left} = end, at = plans.findIndex(o => o[0] === sold), gain = now - left[at];
-      const word = now < 0 ? (gain < 0 ? '少賺' : '多賺') : gain < 0 ? '多賠' : '少賠';
+    function trial(go) {
+      const end = goal(), {now, v} = end;
       $('kh3').textContent = `試算：如果賣掉一些${D.n[selT]}`;
       $('kl').textContent = `大盤跌 ${p}% 時，你全部持股會${now < 0 ? '多' : '少'}幾元`;
-      $('key').innerHTML = `<span><i style="background:var(${now < 0 ? '--up' : '--dn'})"></i>${now < 0 ? '會多' : '會少'}的錢</span><span><i style="background:var(--hot)"></i>比不賣${now < 0 ? (now - left[3] < 0 ? '少賺' : '多賺') : now - left[3] < 0 ? '多賠' : '少賠'}</span>`;
-      $('cmr').innerHTML = sold ? `<span><b>${plans[at][1]}</b>拿回 ${cash(D.v[selT] * sold / 10)} 元</span><span><b class="h">${word} ${cash(gain)} 元</b>跟不賣比</span>` : '<span><b>不賣</b>維持現在這樣</span>';
-      if (waiting) bars(flat(0));
-      else if (how === 'move') run([[end, 450]]);
-      else if (how === 'pick') { shown = {now, left: left.map((v, i) => i === at ? now : v)}; run([[end, 600]]); }
-      else { cancelAnimationFrame(timer); bars(end); }
+      root.querySelectorAll('[data-k]').forEach(e => e.setAttribute('aria-pressed', String(+e.dataset.k === sold)));
+      $('cmr').innerHTML = sold ? `<span><b>${PLAN[sold]}</b>拿回 ${cash(D.v[selT] * sold / 10)} 元</span><span><b class="h">${differs(now, v)} ${cash(now - v)} 元</b>跟不賣比</span>` : '<span><b>不賣</b>維持現在這樣</span>';
+      if (waiting) tank({now, v: 0, most: end.most, filling: true});
+      else if (go) run([end, 700]);
+      else { cancelAnimationFrame(timer); tank(end); }
     }
     {
       const g = {};
@@ -349,19 +353,21 @@ ${tx(mid, bot - b - 8, (Math.abs(v) < .5 ? '' : v < 0 ? '多 ' : '少 ') + cash(
     const draw = () => { money(); if (has.together) ring(); if (has.worth) { bub(); strip(); } if (has.year) cal(); };
     $('drop').addEventListener('input', e => { p = +e.target.value; money(); });
     const pick = (id, key, then) => { const s = $(id); if (s) s.addEventListener('click', e => { const g = e.target.closest(`[data-${key}]`); if (g) then(g.dataset[key]); }); };
-    pick('tree', 'i', v => { selT = +v; tree(); trial('move'); });
-    pick('cmp', 'k', v => { sold = +v; trial('pick'); });
+    pick('tree', 'i', v => { selT = +v; tree(); trial(true); });
+    pick('pick', 'k', v => { sold = +v; trial(true); });
     pick('ring', 'i', v => { selR = +v; ring(); });
     pick('bub', 'i', v => { selB = +v; bub(); strip(); });
     pick('cal', 'd', v => { selC = v; cal(); });
 
     let lastW = 0, hid = masked(), seen = null, grow = null;
-    if (waiting) {
-      grow = new IntersectionObserver(es => {
-        if (!es.some(e => e.isIntersecting) || !lastW) return;
-        grow.disconnect(); waiting = false;
+    if (!still) {
+      grow = new IntersectionObserver(es => {  // 看不到時水波停下來，省電
+        const near = es.at(-1).isIntersecting;
+        $('cmp').classList.toggle('sway', near);
+        if (!near || !waiting || !lastW) return;
+        waiting = false;
         const end = goal();
-        run([[flat(end.now), 600], [end, 800]]);
+        run([{...end, v: end.now, filling: true}, 800], [end, 900]);
       }, {threshold: .4});
       grow.observe($('cmp'));
     }
