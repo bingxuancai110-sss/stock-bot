@@ -101,9 +101,6 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content .rank-de
 html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content .more-item{min-height:54px!important;gap:12px!important;transition:background-color 200ms cubic-bezier(.22,.8,.26,1)!important}
 html body#stockbot-app[data-app-view=more] #stockbot-shell #app-page-content .more-group>.more-item{padding-block:8px!important}
 html body#stockbot-app[data-app-view=more] #stockbot-shell #app-page-content .more-group>.more-item>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
-html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content .wb-lab-hero{align-items:center!important;gap:10px;padding:12px!important}
-html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content .wb-lab-hero h3{margin:0!important;font-size:1rem!important}
-html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content .wb-lab-hero button{min-height:44px!important}
 html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content .more-item .more-icon{width:38px!important;height:38px!important;flex:0 0 38px!important;border-radius:11px!important;background:var(--suite-soft)!important;color:var(--sb-app-ink)!important}
 html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content .more-item:is(:active,.ui-pressed){background:var(--suite-press)!important;box-shadow:inset 3px 0 0 var(--app-art-hero)!important;transform:none!important}
 @media(hover:hover){html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content :is(.more-item,.market-quote-tile,#hv2 .hv2-feature-launcher>a):hover{background:var(--suite-soft)!important}}

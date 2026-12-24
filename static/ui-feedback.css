@@ -90,8 +90,8 @@ html body#stockbot-app #stockbot-shell #app-page-content:has(#loading.market-loa
 #loading[data-ui-load-state=error] .ui-shell-skeleton{display:none}
 html body .app-bottom-nav a{position:relative;transition:transform var(--sb-feedback-press) var(--sb-feedback-ease),background-color var(--sb-feedback-press) var(--sb-feedback-ease)}
 html body .app-bottom-nav a.ui-pressed{transform:scale(.95)!important;background:#e5f0e9!important;color:#315e45!important}
-#stockbot-app #stockbot-shell #app-page-content :is(.wb-skeleton,.wb-lab-loading){animation-duration:1.4s!important;animation-iteration-count:8!important}
-@media(prefers-reduced-motion:reduce){#stockbot-app #stockbot-shell #app-page-content :is(.wb-skeleton,.wb-lab-loading){animation:none!important}html body .app-bottom-nav a{transition:none!important}html body .app-bottom-nav a.ui-pressed{transform:none!important}}
+#stockbot-app #stockbot-shell #app-page-content .wb-skeleton{animation-duration:1.4s!important;animation-iteration-count:8!important}
+@media(prefers-reduced-motion:reduce){#stockbot-app #stockbot-shell #app-page-content .wb-skeleton{animation:none!important}html body .app-bottom-nav a{transition:none!important}html body .app-bottom-nav a.ui-pressed{transform:none!important}}
 @media(prefers-reduced-motion:reduce){#stockbot-app #stockbot-shell #app-page-content.app-page-enter{animation:none!important}}
 /* Do not replace SVG rotation transforms used to position donut arcs. */
 #stockbot-app #stockbot-shell #app-page-content svg .ui-pressed{transform:none!important;opacity:.82}
@@ -174,7 +174,7 @@ html body :is(.app-header,.position-confirm-backdrop,.position-submit-progress-b
 #stockbot-app #stockbot-shell #app-page-content .wb-row{
   background:transparent!important;border-radius:0!important;box-shadow:none!important;transform:none!important
 }
-#stockbot-app #stockbot-shell #app-page-content :is(.wb-lab-card,.wb-filter-panel,.wb-pulse){
+#stockbot-app #stockbot-shell #app-page-content :is(.wb-filter-panel,.wb-pulse){
   border-radius:14px!important;box-shadow:none!important
 }
 #stockbot-app #stockbot-shell #app-page-content :is(.portfolio-trend-card,.portfolio-chart-card){

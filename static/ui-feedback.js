@@ -267,8 +267,8 @@
     each(scope,'.portfolio-trend-tab',function(label){var input=document.getElementById(label.htmlFor);label.classList.toggle('ui-selected-control',!!input&&input.checked);});
 
     each(scope,'button,summary,label[for],[role=button],a[data-app-nav]',function(n){n.classList.add('ui-control');});
-    each(scope, 'button[aria-pressed],.tabs button,#rankTabs button,#historyTabs button,.wb-asset-tabs button,.wb-tabs button,.wb-lab-strategy', function (n) {
-      var classDriven=n.matches('.tabs button,#rankTabs button,#historyTabs button,.wb-asset-tabs button,.wb-tabs button,.wb-lab-strategy');
+    each(scope, 'button[aria-pressed],.tabs button,#rankTabs button,#historyTabs button,.wb-asset-tabs button,.wb-tabs button', function (n) {
+      var classDriven=n.matches('.tabs button,#rankTabs button,#historyTabs button,.wb-asset-tabs button,.wb-tabs button');
       var isOn=classDriven ? n.classList.contains('on')||n.classList.contains('active') : n.getAttribute('aria-pressed')==='true';
       n.classList.toggle('ui-selected-control',isOn);
       if(classDriven)n.setAttribute('aria-pressed',String(isOn));

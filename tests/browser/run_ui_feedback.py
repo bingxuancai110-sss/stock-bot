@@ -21,7 +21,10 @@ with sync_playwright() as p:
   # Fixture accounts have no personal quote credentials. Return the real denied
   # contract instead of HTML, which otherwise causes retries during navigation.
   if u.path=='/web/quote-lab/app-config':r.fulfill(status=403,json=dict(ok=False));return
-  if '/api/workbench/strategy-lab' in u.path:r.fulfill(json=dict(ok=True,active_strategy='四因子複合',strategy_library=[dict(key=k,available=True,status_label='可運作') for k in ['四因子複合','營收動能','價格動能']],strategy_data={},factors=[],reference={}));return
+  if '/api/workbench/strategy-lab' in u.path:
+   keys=['四因子複合','營收動能','價格動能','ROE品質','低波動','價值'];px=[100+i for i in range(61)]
+   stock=dict(name='台積電',ind='半導體業',roe=30,ret=12,win='半年',vol=2,rev=25,yoy=20,pe=14,pb=1.2,dy=4.5,close=160,px=px,day=[1,-1]*30,rv=[['11510',2,1,100],['11511',3,2,50]])
+   r.fulfill(json=dict(ok=True,view=dict(lists={k:['2330'] for k in keys},passed={'2330':[True]*4},stocks={'2330':stock},median=3.5,at=None)));return
   if u.path=='/web/api/positions/history':r.fulfill(json=dict(ok=True,events=[dict(date='2026-10-30',code='2330',name='台積電',type='sell',label='賣出',shares=10,price=1500,amount=15000,realized_pl=1200)]));return
   if u.path=='/web/api/pick-factors':
    if state.get('factor_hold'):state['held_factor']=r;return
@@ -355,10 +358,11 @@ with sync_playwright() as p:
  page.locator('#wb-filter').click()
  check('screener filter opens as wrapping touch controls',page.locator('#wb-filter-panel').evaluate('(e)=>!e.hidden&&getComputedStyle(e).display==="flex"&&getComputedStyle(e).flexWrap==="wrap"'))
  check('screener filter buttons meet mobile touch height',page.locator('#wb-filter-panel button').evaluate_all('(es)=>es.length>0&&es.every(e=>parseFloat(getComputedStyle(e).minHeight)>=36)'))
- page.locator('[data-asset=lab]').click();page.wait_for_selector('.wb-lab-strategy.active')
- check('strategy lab still initializes after shared upgrades','經典四項選股' in page.locator('.wb-lab-strategy.active').inner_text())
- page.locator('.wb-lab-strategy').nth(1).click();check('strategy selection still works',page.locator('.wb-lab-strategy.active').get_attribute('data-lab-strategy')=='營收動能')
- check('strategy text stays readable with shared feedback',page.locator('.wb-lab-strategy.active strong').evaluate('(e)=>getComputedStyle(e).webkitTextFillColor') not in ['rgb(255, 255, 255)','rgba(0, 0, 0, 0)'])
+ page.locator('[data-asset=lab]').click();lab=page.locator('#wb-lab-body');lab.locator('[data-open]').first.wait_for()
+ check('strategy lab still initializes after shared upgrades','1 檔四項全過' in lab.locator('#top h3').inner_text())
+ lab.get_by_role('button',name='營收',exact=True).click();check('strategy selection still works','今年營收是去年的' in lab.locator('#top h3').inner_text())
+ lab.locator('[data-open="2330"]').last.click();check('strategy stock opens in the shared drawer',page.locator('#wb-drawer').get_attribute('aria-hidden')=='false' and '看完整個股資料' in page.locator('.wb-lab-detail .go').text_content())
+ page.locator('#wb-close').click()
  page.screenshot(path=str(ROOT/(engine+'-workbench.png')))
  # Review polling is a bounded read tied to the actual visible page lifecycle.
  ready('/web/workbench');page.wait_for_selector('#wb-tabs button[data-source="成效"]');page.clock.install()
