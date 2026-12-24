@@ -468,7 +468,7 @@ PULSE_CSS = """
 #hv2 #mp2-ck-f:checked~.mp2-tiles label[for=mp2-ck-f],#hv2 #mp2-ck-x:checked~.mp2-tiles label[for=mp2-ck-x]{border-color:var(--st-accent,#2f6fdb)}
 #hv2 #mp2-ck-f:checked~.mp2-tiles label[for=mp2-ck-f] .mp2-more::after,#hv2 #mp2-ck-x:checked~.mp2-tiles label[for=mp2-ck-x] .mp2-more::after{content:" ▴"}
 #hv2 .mp2-panel{display:none;margin-top:8px;padding:10px 10px 8px;border-radius:12px;background:var(--st-soft,#f3f6f9)}
-#hv2 #mp2-ck-f:checked~.mp2-pf,#hv2 #mp2-ck-x:checked~.mp2-px{display:block;animation:mp2-rise .3s ease both}
+#hv2 #mp2-ck-f:checked~.mp2-pf,#hv2 #mp2-ck-x:checked~.mp2-px{display:block;animation:mp2-rise .28s cubic-bezier(.22,.8,.26,1) both}
 #hv2 .mp2-chart{display:block;width:100%;height:auto}
 #hv2 .mp2-chart text{font-size:9.5px;font-weight:700;fill:var(--st-ink-faint,#8b9bab)}
 #hv2 .mp2-chart .g{stroke:var(--st-sep,#dfe6ec);stroke-width:1;stroke-dasharray:3 3}
@@ -485,11 +485,11 @@ PULSE_CSS = """
 #hv2 .mp2-up{color:var(--st-up,#D93025)}#hv2 .mp2-down{color:var(--st-down,#0B8F55)}#hv2 .mp2-flat{color:var(--st-ink-faint,#94a3ae)}
 #hv2 .mp2-empty,#hv2 .mp2-loading{margin:6px 0 10px;color:var(--st-ink-faint,#94a3ae);font-size:12.5px}
 #hv2 .mp2-loading{min-height:180px}
-#hv2 .mp2-play .mp2-needle{animation:mp2-needle .95s cubic-bezier(.2,.9,.25,1.15) .15s both}
+#hv2 .mp2-play .mp2-needle{animation:mp2-needle .95s cubic-bezier(.2,1.2,.35,1) .15s both}
 #hv2 .mp2-play .mp2-bar .u,#hv2 .mp2-play .mp2-bar .d{animation:mp2-grow .7s ease .3s both}
-#hv2 .mp2-play .mp2-tile{animation:mp2-rise .4s ease both}
+#hv2 .mp2-play .mp2-tile{animation:mp2-rise .42s cubic-bezier(.22,.8,.26,1) both}
 #hv2 .mp2-play .mp2-tile:nth-child(1){animation-delay:.45s}#hv2 .mp2-play .mp2-tile:nth-child(2){animation-delay:.55s}
-#hv2 .mp2-play .mp2-side i{animation:mp2-grow .6s cubic-bezier(.2,.8,.3,1) both;animation-delay:calc(.65s + var(--i) * 80ms)}
+#hv2 .mp2-play .mp2-side i{animation:mp2-grow .42s cubic-bezier(.22,.8,.26,1) both;animation-delay:calc(.65s + var(--i) * 80ms)}
 #hv2 .mp2-wr{--i:0}
 @keyframes mp2-needle{from{transform:rotate(-90deg)}to{transform:rotate(var(--deg))}}
 @keyframes mp2-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}

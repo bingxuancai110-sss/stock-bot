@@ -670,7 +670,7 @@ html body#stockbot-app:has(#app-page-content .notice-center) :is(#page-nav-loade
 .notice-row .nr-line{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:.82rem;font-weight:500;line-height:1.4;color:var(--ui-muted,#556d7e)}
 .notice-row .nr-body{padding:0 14px 14px 62px}
 @media(prefers-reduced-motion:no-preference){
-  .notice-row>details[open]>.nr-body,.nz[open]>.notice-list{animation:nr-open .22s ease-out}
+  .notice-row>details[open]>.nr-body,.nz[open]>.notice-list{animation:nr-open .2s cubic-bezier(.22,.8,.26,1)}
   @keyframes nr-open{from{opacity:0;transform:translateY(-6px)}}
 }
 @media(max-width:380px){.notice-row .nr-body{padding-left:14px}}

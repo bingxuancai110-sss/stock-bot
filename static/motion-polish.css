@@ -9,5 +9,10 @@
 @media (prefers-reduced-motion:reduce){
   #hv2 .home-market-details.is-live .home-market-status::before{animation:none}
 }
+/* 面板打開時，後面的畫面一起慢慢變暗。 */
+@media (prefers-reduced-motion:no-preference){
+  dialog[open]::backdrop{animation:sb-backdrop-in .2s cubic-bezier(.22,.8,.26,1)}
+  @keyframes sb-backdrop-in{from{opacity:0}}
+}
 /* The bell swings from its top, like a real bell, when a new notice arrives. */
 .app-notice-link svg{transform-origin:50% 12%}

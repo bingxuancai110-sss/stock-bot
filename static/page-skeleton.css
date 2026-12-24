@@ -19,7 +19,7 @@ body.sbk-showing #page-nav-progress-card { display: none !important; }
   justify-self: center; display: inline-flex; align-items: center; gap: 8px;
   padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
   color: var(--sbk-ink); background: var(--sbk-surface); border: 1px solid var(--sbk-line);
-  animation: sbk-in .2s ease-out both;
+  animation: sbk-in .2s cubic-bezier(.22,.8,.26,1) both;
 }
 .sbk-spin {
   width: 12px; height: 12px; border-radius: 50%; flex: none;
@@ -27,7 +27,7 @@ body.sbk-showing #page-nav-progress-card { display: none !important; }
   animation: sbk-spin .7s linear infinite;
 }
 .sbk-body { display: grid; gap: 12px; }
-.sbk-body > * { animation: sbk-in .26s cubic-bezier(.2, .75, .25, 1) both; }
+.sbk-body > * { animation: sbk-in .28s cubic-bezier(.22,.8,.26,1) both; }
 .sbk-body > :nth-child(2) { animation-delay: .04s; }
 .sbk-body > :nth-child(3) { animation-delay: .08s; }
 .sbk-body > :nth-child(4) { animation-delay: .12s; }

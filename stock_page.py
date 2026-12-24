@@ -99,8 +99,10 @@ def risk_text(kline, chips):
 
 
 def placeholder(code):
+    """還在算的時候先擺出同樣高度的列，內容到了就不會把下面推開。"""
+    rows = "<i></i>" * (4 if str(code).startswith("00") else 7)
     return (f'<div data-lazy-src="/web/api/stock-page?code={escape(code)}">'
-            '<section class="wbk-card sp-wait" role="status">整理這檔的重點中…</section></div>')
+            f'<section class="wbk-card sp-wait sp-bones" role="status" aria-label="整理這檔的重點中">{rows}</section></div>')
 
 
 # ───────────── 小圖 ─────────────
@@ -229,7 +231,7 @@ def _trend_row(kline):
     word, tone = kline["trend"]
     rows = "".join(f'<li class="{"ok" if c["ok"] else ""}"><i>{wb_flow.TICK if c["ok"] else ""}</i><div><b>{escape(c["title"])}</b><p>{escape(c["text"])}</p></div><em>{escape(c["when"])}</em></li>'
                    for c in checks)
-    body = ('<div class="sp-in"><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"></div></div>'
+    body = ('<div class="sp-in"><div class="wbk-verdict" data-wbk="verdict"></div><div data-wbk="chart"><div class="wbk-loading" role="status"><b>K 線正在載入中…</b></div></div></div>'
             f'{_levels(kline)}'
             f'<div class="sp-in"><h4 class="wbk-h">趨勢走穩了嗎？<small>{len(checks)} 項達成 {done} 項</small></h4><ul class="wbk-checks">{rows}</ul></div>')
     return _row("trend", "股價/技術面", kline["verdict"].split("，")[-1], _line([v for v in kline["c"][-60:] if v is not None]), word, tone, body)
@@ -385,7 +387,7 @@ def render_answers(code, value, chips, kline, events, late=False, inst_until="",
             rows["profit"] = _profit_row(value["profit"], next(cards))
     if chips:
         rows["chips"] = _chips_row(chips, _split(wb_flow.render_chips(chips)[1]), inst_until)
-    rows["cost"] = _row("cost", "", "現在的股東買在哪，漲跌到哪裡要處理", "", "看分布", "soft", '<div data-sp-cost></div>')
+    rows["cost"] = _row("cost", "", "現在的股東買在哪，漲跌到哪裡要處理", "", "看分布", "soft", '<div data-sp-cost class="sp-hold">計算中…</div>')
     if kline:
         rows["trend"] = _trend_row(kline)
     if events is not None:
@@ -417,7 +419,7 @@ SCRIPT = """<script>(function(){
       if(lib)lib.mount(box,{mode:'stock',url:url});else{chart.innerHTML='<p class="wbk-foot">K 線暫時載入不了，收起來再點一次試試</p>';delete box.dataset.ready}}
     var lib=window.StockBotWorkbenchKline;
     if(lib&&lib.version===version){start();return}
-    chart.innerHTML='<p class="wbk-foot">K 線正在載入中…</p>';
+    if(!chart.querySelector('.wbk-loading'))chart.innerHTML='<div class="wbk-loading" role="status"><b>K 線正在載入中…</b></div>';
     var tag=document.createElement('script');tag.src='/static/workbench-kline.js?v='+version;
     tag.onload=tag.onerror=function(){tag.remove();start()};document.head.appendChild(tag);
   }
@@ -425,9 +427,9 @@ SCRIPT = """<script>(function(){
   /* 大家的成本要抓十年日線，點開才算 */
   root.addEventListener('toggle',function(e){
     var box=e.target.open&&e.target.matches('.sp-q[data-q="cost"]')&&e.target.querySelector('[data-sp-cost]');
-    if(!box||box.dataset.ready)return;box.dataset.ready='1';box.textContent='計算中…';
+    if(!box||box.dataset.ready)return;box.dataset.ready='1';box.className='sp-hold';box.textContent='計算中…';
     fetch('/web/api/chip-bins?code='+encodeURIComponent(code),{credentials:'same-origin'}).then(function(r){if(!r.ok)throw 0;return r.text()})
-      .then(function(html){box.innerHTML=html}).catch(function(){delete box.dataset.ready;box.textContent='暫時讀不到，收起來再點一次。'});
+      .then(function(html){box.className='';box.innerHTML=html}).catch(function(){box.className='';delete box.dataset.ready;box.textContent='暫時讀不到，收起來再點一次。'});
   },true);
   var tabs={cost:'cost',fund:'revenue',industry:'value',chips:'chips',tdcc:'chips',tech:'trend',events:'events'};
   /* 開頁時公告還沒抓完：晚一點只換那一列，已經點開的維持點開 */
@@ -446,7 +448,7 @@ SCRIPT = """<script>(function(){
     fetch('/web/api/stock-watch',{method:'POST',credentials:'same-origin',body:new URLSearchParams({code:button.dataset.spWatch,save:save?'1':'0',csrf_token:button.dataset.csrf})})
       .then(function(r){if(!r.ok)throw 0;button.setAttribute('aria-pressed',String(save));button.textContent=save?'✓ 已在自選':'＋ 加入自選';
         document.dispatchEvent(new CustomEvent('stockbot:noticeschanged'));
-        if(save)import('/static/notice-fly.js?v=1').then(function(m){m.fly(spot,button.dataset.name||code,'自選股消息')}).catch(function(){})})
+        if(save)import('/static/notice-fly.js?v=2').then(function(m){m.fly(spot,button.dataset.name||code,'自選股消息')}).catch(function(){})})
       .catch(function(){button.textContent='沒有存成功，再點一次'}).then(function(){button.disabled=false});
   });
   function filled(){
@@ -454,12 +456,13 @@ SCRIPT = """<script>(function(){
     root.querySelector('[data-sp-verdict]').textContent=qa.dataset.verdict;
     var risk=root.querySelector('[data-sp-risk]');
     if(risk&&qa.dataset.risk){risk.innerHTML='<b>要留意</b>';risk.appendChild(document.createTextNode(qa.dataset.risk));risk.hidden=false}
+    root.classList.remove('sp-loading');
     if('late' in qa.dataset)setTimeout(late,4000);
     var q=root.querySelector('[data-q="'+tabs[new URLSearchParams(location.search).get('tab')]+'"]');
     if(q){q.open=true;requestAnimationFrame(function(){q.scrollIntoView({block:'start'})})}
     return true;
   }
-  if(!filled()){var watch=new MutationObserver(function(){if(!root.isConnected||filled())watch.disconnect()});watch.observe(root,{childList:true,subtree:true})}
+  if(!filled()){var watch=new MutationObserver(function(){if(!root.isConnected||filled())watch.disconnect();else if(!root.querySelector('.sp-bones'))root.classList.remove('sp-loading')});watch.observe(root,{childList:true,subtree:true})}
 })();</script>"""
 
 
@@ -476,7 +479,7 @@ def external_links(code):
 
 
 def page(code, kline_version, head_html, css, watch=""):
-    return (f'<style>{css}{PAGE_CSS}</style><div id="sp-detail" data-code="{escape(code)}" data-kline="{kline_version}"><div class="sp-top">{BACK}{watch}</div><div class="wbk">{head_html}{placeholder(code)}{external_links(code)}'
+    return (f'<style>{css}{PAGE_CSS}</style><div id="sp-detail" class="sp-loading" data-code="{escape(code)}" data-kline="{kline_version}"><div class="sp-top">{BACK}{watch}</div><div class="wbk">{head_html}{placeholder(code)}{external_links(code)}'
             '<p class="sp-foot">評分和判讀只是篩選參考，不是買賣建議。資料來自證交所、櫃買中心、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div></div>' + SCRIPT)
 
 
@@ -543,6 +546,14 @@ PAGE_CSS = """
 #sp-detail .sp-mine{margin:10px 0 0;font-size:13.5px!important;color:var(--soft)!important}
 #sp-detail .sp-mine span{margin-left:12px}#sp-detail .sp-mine b{font-weight:700}
 #sp-detail .sp-wait{padding:44px 14px;text-align:center;font-size:14px;color:var(--soft)}
+#sp-detail .sp-bones{padding:2px 14px}
+#sp-detail .sp-bones i{display:flex;align-items:center;gap:40%;height:68px;box-sizing:content-box}#sp-detail .sp-bones i+i{border-top:1px solid var(--tint)}
+#sp-detail .sp-bones i::before,#sp-detail .sp-bones i::after{content:"";flex:1;height:12px;border-radius:6px;background:var(--tint)}#sp-detail .sp-bones i::after{flex:.5}
+#sp-detail.sp-loading [data-sp-verdict]:empty{display:block;height:24px;border-radius:8px;background:var(--tint)}
+#sp-detail.sp-loading [data-sp-risk][hidden]{display:block;width:70%;height:21px;border-radius:8px;background:var(--tint)}
+#sp-detail .sp-hold{min-height:100vh;font-size:13px;color:var(--soft)}
+@media(prefers-reduced-motion:no-preference){#sp-detail .sp-bones i,#sp-detail.sp-loading [data-sp-verdict]:empty,#sp-detail.sp-loading [data-sp-risk][hidden]{animation:sp-breathe 1.4s ease-in-out infinite alternate}
+@keyframes sp-breathe{to{opacity:.45}}#sp-detail .sp-qa{animation:sp-arrive .28s cubic-bezier(.22,.8,.26,1)}@keyframes sp-arrive{from{opacity:0}}}
 #sp-detail .sp-news{margin-top:0;border-top:0}
 #sp-detail .sp-news b{display:block;line-height:1.5}#sp-detail .sp-news a{display:block;color:inherit!important;text-decoration:none}
 #sp-detail .sp-news p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}

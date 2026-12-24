@@ -49,7 +49,7 @@ html body#stockbot-app .app-bottom-nav.experience-nav-ready .bottom-inner>a.on,
 html body#stockbot-app .app-bottom-nav.experience-nav-ready .bottom-inner>a.ui-nav-pending{background:transparent!important;box-shadow:none!important}
 html body#stockbot-app .app-bottom-nav.experience-nav-ready .bottom-inner>a.on::before{display:none!important}
 .app-nav-cursor{position:absolute;z-index:0;left:0;top:0;pointer-events:none;border-radius:12px;background:var(--sb-feedback-selected,#e5eef5);box-shadow:inset 0 0 0 1px rgba(77,110,134,.08);transition:none}
-.experience-nav-ready .app-nav-cursor{transition:transform 215ms var(--app-ease),background-color 140ms ease}
+.experience-nav-ready .app-nav-cursor{transition:transform 200ms var(--app-ease),background-color 120ms cubic-bezier(.22,.8,.26,1)}
 html body#stockbot-app[data-app-view] .app-bottom-nav:is(.experience-nav-preview,.experience-nav-moving) .app-nav-cursor{
   background:#e5eef5!important;
   box-shadow:inset 0 0 0 1.5px #8ca9bd!important;
@@ -127,7 +127,7 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench :is(#wb-tabs,#wb-asset-tabs) button.on{background:var(--sb-app-surface)!important;color:var(--sb-app-ink)!important;box-shadow:0 1px 3px rgba(24,43,60,.06)!important}
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench :is(#wb-filter,#wb-refresh,#wb-mobile-sort button){min-height:44px!important;font-size:13px!important;border-radius:10px!important}
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-count{font-size:12px!important;line-height:1.6!important;margin:0!important}
-  html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-rows .wb-row.wb-rich-row{padding:17px 2px!important;min-height:112px!important;gap:10px!important;transition:background-color 150ms ease!important}
+  html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-rows .wb-row.wb-rich-row{padding:17px 2px!important;min-height:112px!important;gap:10px!important;transition:background-color 120ms cubic-bezier(.22,.8,.26,1)!important}
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-rows .wb-name{font-size:16px!important;font-weight:750!important;line-height:1.4!important;white-space:normal!important}
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-rows .wb-price-block>b{font-size:17px!important;font-weight:750!important;line-height:1.3!important}
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-rows :is(.wb-price-block>small,.wb-industry,.wb-radar-rank){font-size:12px!important;line-height:1.5!important}
@@ -158,7 +158,7 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
   html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header::after{
     content:'';position:absolute;left:0;right:0;top:100%;height:34px;pointer-events:none;
     background:linear-gradient(to bottom,var(--app-fog),transparent);
-    opacity:0;transition:opacity 200ms ease;
+    opacity:0;transition:opacity 200ms cubic-bezier(.22,.8,.26,1);
   }
   html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell:has(#app-page-content)>.wrap>.app-header::after{opacity:1}
   html body#stockbot-app .app-bottom-nav{
@@ -171,7 +171,7 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
   html body#stockbot-app .app-bottom-nav::before{
     content:'';position:absolute;left:0;right:0;bottom:100%;height:40px;pointer-events:none;
     background:linear-gradient(to top,var(--app-fog),transparent);
-    opacity:0;transition:opacity 200ms ease;
+    opacity:0;transition:opacity 200ms cubic-bezier(.22,.8,.26,1);
   }
   html body#stockbot-app.app-can-scroll-down .app-bottom-nav::before{opacity:1}
   html body#stockbot-app #app-page-content :is(summary,.position-card,.wb-row,.hv2-sec){scroll-margin-top:106px;scroll-margin-bottom:110px}
@@ -194,7 +194,7 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
 @media(max-width:760px){
   html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header{
     transform-origin:center top;
-    transition:transform 220ms var(--app-ease),border-radius 220ms var(--app-ease),background-color var(--app-motion) ease,box-shadow var(--app-motion) ease!important;
+    transition:transform 200ms var(--app-ease),border-radius 200ms var(--app-ease),background-color var(--app-motion) ease,box-shadow var(--app-motion) ease!important;
   }
   html body#stockbot-app[data-app-view].app-chrome-compact #stockbot-shell:has(#app-page-content)>.wrap>.app-header:not(:has(:focus-visible)){
     /* 不縮小：縮小後左右會露出底下的內容，標題和圓鈕也會被壓扁 */
@@ -225,7 +225,7 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
     box-shadow:0 8px 24px rgba(24,43,60,.14);
     pointer-events:auto;
     transform-origin:center bottom;
-    transition:transform 220ms var(--app-ease);
+    transition:transform 200ms var(--app-ease);
   }
   html body#stockbot-app .app-bottom-nav .bottom-inner>a{
     min-height:50px!important;
@@ -256,7 +256,9 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
 }
 
 /* Scroll-linked editorial fade; no movement or filtering of content. */
-#stockbot-app #stockbot-shell #app-page-content .ui-section-arrive{animation:none!important;opacity:var(--ui-reveal-opacity,1);transition:opacity 180ms ease-out}
+#stockbot-app #stockbot-shell #app-page-content .ui-section-arrive{animation:none!important;opacity:var(--ui-reveal-opacity,1);transition:opacity 200ms cubic-bezier(.22,.8,.26,1)}
+/* 面板裡的標題不跟著頁面捲動淡入，不然會一直很淡。 */
+#stockbot-app #stockbot-shell #app-page-content dialog .ui-section-arrive{opacity:1}
 @media(prefers-reduced-motion:reduce){#stockbot-app #stockbot-shell #app-page-content .ui-section-arrive{opacity:1!important;transition:none!important}}
 
 #stockbot-app #stockbot-shell #app-page-content .ui-portfolio-zoom-reset{display:block;margin:8px 0 0 auto;min-width:96px;min-height:44px;padding:8px 14px;border:1px solid var(--sb-app-border,#cbd5dd);border-radius:10px;background:var(--sb-app-surface,#fff);color:var(--sb-app-ink,#244e69);font:inherit;font-size:13px;font-weight:700}
@@ -463,7 +465,7 @@ html body#stockbot-app dialog.sb-sections .sb-sheet-head button{width:48px!impor
 html body#stockbot-app dialog.sb-sections button:is(:active,:focus-visible,[aria-current]){background:var(--sheet-soft)!important}
 .sb-sheet-list button[aria-current]::after{content:"目前";margin-left:auto;white-space:nowrap;color:var(--sheet-muted);font-size:12px}
 @media(prefers-reduced-motion:no-preference){
-  dialog.sb-sections[open]{animation:sb-sheet-up 230ms cubic-bezier(.2,.8,.2,1)}
+  dialog.sb-sections[open]{animation:sb-sheet-up 200ms cubic-bezier(.22,.8,.26,1)}
   @keyframes sb-sheet-up{from{transform:translateY(100%)}to{transform:translateY(0)}}
 }
 /* Keep touch capture off the scrolling list. */
@@ -474,5 +476,5 @@ dialog.sb-sections.sb-dragging[open]{animation:none;cursor:grabbing}
 .sb-sections .sb-sheet-list{padding-bottom:4px}
 .sb-sections .sb-sheet-list button[aria-current]::before{color:inherit;font-weight:750}
 @media(prefers-reduced-motion:no-preference){
-  .sb-sections .sb-sheet-list button{transition:background-color 160ms ease}
+  .sb-sections .sb-sheet-list button{transition:background-color 200ms cubic-bezier(.22,.8,.26,1)}
 }

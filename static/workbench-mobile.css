@@ -320,7 +320,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   #stockbot-app[data-app-view="screener"] #stockbot-shell #app-page-content #stockbot-workbench .wb-row.wb-rich-row {
-    transition: background-color .14s ease, transform .14s ease !important;
+    transition: background-color .12s cubic-bezier(.22,.8,.26,1), transform .12s cubic-bezier(.22,.8,.26,1) !important;
   }
   #stockbot-app[data-app-view="screener"] #stockbot-shell #app-page-content #stockbot-workbench .wb-row.wb-rich-row:active {
     transform: scale(.995) !important;
@@ -884,11 +884,16 @@
 #stockbot-app #stockbot-shell #app-page-content #wb-drawer {
   transform:none!important;clip-path:inset(0 0 0 100%)!important;
   visibility:hidden!important;pointer-events:none!important;
-  transition:clip-path .18s ease-out,visibility .18s!important;
+  transition:clip-path .28s cubic-bezier(.22,.8,.26,1),visibility .28s!important;
 }
 #stockbot-app #stockbot-shell #app-page-content #wb-drawer.open {
   clip-path:inset(0)!important;visibility:visible!important;pointer-events:auto!important;
 }
+/* 內容跟著邊緣一起滑進來；只移動裡面，抽屜本身不位移，手機才不會多出橫向捲動。 */
+#stockbot-app #stockbot-shell #app-page-content #wb-drawer {overflow-x:clip!important}
+#stockbot-app #stockbot-shell #app-page-content #wb-drawer > * {translate:28% 0;transition:translate .28s cubic-bezier(.22,.8,.26,1)}
+#stockbot-app #stockbot-shell #app-page-content #wb-drawer.open > * {translate:none}
+@media(prefers-reduced-motion:reduce) {#stockbot-app #stockbot-shell #app-page-content #wb-drawer > * {translate:none;transition:none}}
 
 /* Final radar layout: keep its quote beside the name, and move the ranking
    explanation below it instead of squeezing it into a narrow score column. */
@@ -1127,8 +1132,8 @@
   :root[data-ui-theme=night] body[data-app-view=screener] :is(.app-header h1,.dateline,.bottom-inner a) {color:#e9f0f4!important}
   :root[data-ui-theme=night] #stockbot-workbench :is(.wb-table,.wb-row-wrap details,.wb-filter-panel,.wb-tabs button) {background:var(--wb-paper)!important;color:var(--wb-secondary)!important}
   @media(prefers-reduced-motion:no-preference){
-    #stockbot-workbench :is(.wb-tabs,.wb-asset-tabs,.wb-mobile-sort) button {transition:background-color .18s,color .18s,box-shadow .18s!important}
-    #stockbot-workbench .wb-filter-panel:not([hidden]),#stockbot-workbench .wb-row-wrap:nth-child(-n+6) {animation:wb-row-appear .22s ease-out}
+    #stockbot-workbench :is(.wb-tabs,.wb-asset-tabs,.wb-mobile-sort) button {transition:background-color .2s,color .2s,box-shadow .2s!important}
+    #stockbot-workbench .wb-filter-panel:not([hidden]),#stockbot-workbench .wb-row-wrap:nth-child(-n+6) {animation:wb-row-appear .2s cubic-bezier(.22,.8,.26,1)}
     #stockbot-workbench .wb-row-wrap:nth-child(2) {animation-duration:.27s}
     #stockbot-workbench .wb-row-wrap:nth-child(3) {animation-duration:.32s}
   }
@@ -1201,8 +1206,8 @@
   :root[data-ui-theme=night] #wb-drawer :is(#wb-detail,.wb-d-container,.wb-analysis,.wb-analysis-block,.wb-analysis-empty,.wb-d-section-head,.wb-d-note) {background:var(--sheet)!important;color:var(--sheet-text)!important}
   :root[data-ui-theme=night] #stockbot-workbench :is(.wb-lab-card h4,.wb-lab-hero h3,.wb-lab-strategy:not(.active) strong,.wb-lab-muted,.wb-lab-count,.wb-lab-strategy:not(.active) em) {color:var(--wb-text)!important}
   @media(prefers-reduced-motion:no-preference) {
-    #wb-detail [role=tabpanel]:not([hidden]), #stockbot-workbench :is(.wb-lab-picks-card,.wb-lab-nav) {animation:wb-row-appear .24s ease-out}
-    #stockbot-workbench :is(.wb-lab-strategy,.wb-lab-pick) {transition:transform .17s ease,box-shadow .2s ease!important}
+    #wb-detail [role=tabpanel]:not([hidden]), #stockbot-workbench :is(.wb-lab-picks-card,.wb-lab-nav) {animation:wb-row-appear .28s cubic-bezier(.22,.8,.26,1)}
+    #stockbot-workbench :is(.wb-lab-strategy,.wb-lab-pick) {transition:transform .2s cubic-bezier(.22,.8,.26,1),box-shadow .2s cubic-bezier(.22,.8,.26,1)!important}
     #stockbot-workbench :is(.wb-lab-strategy,.wb-lab-pick):active {transform:scale(.985)}
   }
   @media(prefers-reduced-motion:reduce) {#wb-drawer {transition:none!important}}

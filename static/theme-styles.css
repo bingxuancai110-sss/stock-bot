@@ -308,7 +308,7 @@ html[data-ui-theme] body:not(.auth-entry-page) .quote-lab button:not(.primary) {
 
 /* 切換風格時的過渡，讓變化看得出來又不刺眼 */
 html.sb-style-switching body, html.sb-style-switching body * {
-  transition:background-color .28s ease,color .28s ease,border-color .28s ease,border-radius .28s ease,box-shadow .28s ease !important;
+  transition:background-color .28s cubic-bezier(.22,.8,.26,1),color .28s cubic-bezier(.22,.8,.26,1),border-color .28s cubic-bezier(.22,.8,.26,1),border-radius .28s cubic-bezier(.22,.8,.26,1),box-shadow .28s cubic-bezier(.22,.8,.26,1) !important;
 }
 }
 

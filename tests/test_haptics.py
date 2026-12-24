@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=15" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=16" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 
@@ -35,7 +35,7 @@ def test_notification_switches_become_native_switches_under_the_finger():
     assert "input.setAttribute('switch', '');" in JS
     assert ".push-card .push-switch-input.hx-native{" in CSS
     assert "pointer-events:auto" in CSS
-    assert '/static/push-settings.css?v=8' in source()
+    assert '/static/push-settings.css?v=9' in source()
 
 
 def test_targets_exist_in_the_pages():

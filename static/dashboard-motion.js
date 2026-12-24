@@ -7,7 +7,7 @@
   function animate(node, frames, duration) {
     if (!node?.isConnected || !node.animate || document.hidden || reduced.matches) return false;
     active.get(node)?.cancel();
-    const animation = node.animate(frames, {duration, easing:"cubic-bezier(.2,.7,.3,1)"});
+    const animation = node.animate(frames, {duration, easing:"cubic-bezier(.22,.8,.26,1)"});
     active.set(node, animation);
     const release = () => { if (active.get(node) === animation) active.delete(node); };
     animation.finished.then(release, release);

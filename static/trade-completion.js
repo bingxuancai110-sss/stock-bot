@@ -18,7 +18,7 @@
     var close=document.createElement('button');close.type='button';close.className='trade-completion-close';close.textContent='完成';
     content.append(mark,title,message,state,retry,close);card.append(content);document.body.append(card);
     card.addEventListener('close',function(){card.remove();var focus=originalFocus&&originalFocus.isConnected?originalFocus:document.querySelector('[data-p2-add]');if(focus)focus.focus({preventScroll:true});},{once:true});
-    close.onclick=function(){card.close();};card.showModal();close.focus({preventScroll:true});
+    close.onclick=function(){if(window.StockBotMotion)StockBotMotion.close(card);else card.close();};if(window.StockBotMotion)StockBotMotion.attach(card);card.showModal();close.focus({preventScroll:true});
     var busy=false;
     function refresh(){
       if(busy)return;busy=true;retry.disabled=true;state.textContent='正在同步持股資料…';

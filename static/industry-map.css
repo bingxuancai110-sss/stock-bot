@@ -145,7 +145,7 @@
 .im-pager span { margin-right: auto; }
 .im-pager a { padding: 9px 2px; }
 .im-wrap :is(.im-tile,.im-chart-chip,.im-fav,.im-jumps a,.im-pager a,.im-control-row button) {
-  transition: transform 140ms ease, box-shadow 180ms ease, background-color 180ms ease;
+  transition: transform 120ms cubic-bezier(.22,.8,.26,1), box-shadow 200ms cubic-bezier(.22,.8,.26,1), background-color 200ms cubic-bezier(.22,.8,.26,1);
 }
 .im-wrap :is(.im-tile,.im-chart-chip,.im-fav,.im-jumps a,.im-pager a,.im-control-row button):active {
   transform: scale(.97);
@@ -234,7 +234,7 @@
 .im-concept-name :is(strong,small) { display: block; }
 .im-concept-name small { margin-top: 2px; font-size: .7rem; }
 .im-concept-list a > b { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: .86rem; }
-.im-current-dot { transition: opacity 180ms ease, stroke-width 180ms ease; }
+.im-current-dot { transition: opacity 200ms cubic-bezier(.22,.8,.26,1), stroke-width 200ms cubic-bezier(.22,.8,.26,1); }
 @media (max-width: 520px) {
   .im-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .im-controls .im-advanced .im-selects { grid-template-columns: repeat(2, minmax(0, 1fr)); }

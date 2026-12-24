@@ -492,7 +492,7 @@
   changeButton.addEventListener('click',()=>{forget('請輸入新的富果 API Key。');panel.open=true;keyInput.focus();});
   rememberInput.addEventListener('change',()=>{if(!rememberInput.checked)removeSaved();else rememberVerified();});
   keyInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();begin();}});
-  document.addEventListener('visibilitychange',visibility);document.addEventListener('stockbot:pageleaving',detach);window.addEventListener('pagehide',pagehide);window.addEventListener('popstate',queueMount);
+  document.addEventListener('visibilitychange',visibility);document.addEventListener('stockbot:pageleaving',detach);document.addEventListener('stockbot:pagecontentready',mount);window.addEventListener('pagehide',pagehide);window.addEventListener('popstate',queueMount);
   const observer=new MutationObserver(queueMount);observer.observe(document.documentElement,{childList:true,subtree:true});
   window.StockBotFugle={active:()=>running&&following,request:requestApply,resume:()=>{restoreSaved();requestApply();}};
   function restoreSaved(){

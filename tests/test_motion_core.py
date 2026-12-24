@@ -1,0 +1,42 @@
+"""開關、切換這類短動畫全站只用四種長度、三種曲線。"""
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LENGTHS = {120, 200, 280, 420}
+CURVES = {".22,.8,.26,1", ".45,.05,.3,1", ".2,1.2,.35,1"}
+# 介紹頁、新手導覽是一段一段的演出，不算開關。
+SKIP = ("welcome", "onboarding", "install-guide")
+
+
+def styles():
+    for path in sorted(ROOT.glob("static/*.css")) + sorted(ROOT.glob("*.py")):
+        if not any(word in path.name for word in SKIP):
+            yield path.name, path.read_text(encoding="utf-8")
+
+
+def test_short_motion_uses_shared_lengths_and_curves():
+    wrong = []
+    for name, text in styles():
+        for value in re.findall(r"(?<![\w-])(?:transition|animation)\s*:\s*([^;}\n]{3,500})", text):
+            for part in re.split(r",(?![^(]*\))", value):
+                found = re.search(r"(?<![\w.#-])(\d*\.?\d+)(ms|s)\b", part)
+                if "infinite" in part or not found:
+                    continue
+                length = round(float(found[1]) * (1 if found[2] == "ms" else 1000))
+                curve = re.search(r"cubic-bezier\(([^)]*)\)", part)
+                if (100 <= length <= 600 and length not in LENGTHS) or (curve and curve[1].replace(" ", "") not in CURVES):
+                    wrong.append((name, part.strip()[:90]))
+    assert not wrong, wrong
+
+
+def test_sheets_close_through_shared_motion():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    assert main.index("/static/motion-core.js?v=") < main.index("/static/ui-feedback.js?v=")
+    for name in ("positions-intraday.js", "portfolio-v2.js", "leaderboard.js", "trade-completion.js"):
+        assert "StockBotMotion" in (ROOT / "static" / name).read_text(encoding="utf-8"), name
+
+
+def test_home_watch_ships_with_page():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    assert 'data-home-watch="{html.escape(json.dumps(' in main

@@ -1,6 +1,6 @@
 /* 「加入通知」：按下去存起來，小卡片飄進右上角的通知台，鈴鐺響一下。
    成本卡片是點開才載入的片段，所以由按鈕自己 import 這支，不必等頁面外框更新。 */
-import {fly} from '/static/notice-fly.js?v=1';
+import {fly} from '/static/notice-fly.js?v=2';
 
 function save(code, on) {
   return fetch('/web/api/zone-alert', {method: 'POST', credentials: 'same-origin',

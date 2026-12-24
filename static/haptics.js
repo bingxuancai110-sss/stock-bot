@@ -107,7 +107,7 @@
     '.hx-card p{margin:0;font-size:12px;line-height:1.5;color:var(--ink-soft,#52697E)}' +
     '.hx-seg{position:relative;display:grid;grid-template-columns:repeat(3,1fr);margin:12px 0 8px;padding:3px;border-radius:12px;background:rgb(120 140 160 / .14)}' +
     '.hx-seg::before{content:"";position:absolute;top:3px;bottom:3px;left:3px;width:calc((100% - 6px) / 3);border-radius:9px;background:var(--st-surface,#fff);' +
-    'box-shadow:0 1px 3px rgb(20 40 60 / .16);transform:translateX(calc(var(--hx-i,2) * 100%));transition:transform .24s cubic-bezier(.3,1.25,.5,1)}' +
+    'box-shadow:0 1px 3px rgb(20 40 60 / .16);transform:translateX(calc(var(--hx-i,2) * 100%));transition:transform .2s cubic-bezier(.2,1.2,.35,1)}' +
     '.hx-seg button{position:relative;z-index:1;min-height:36px;border:0;background:none;font:inherit;font-size:14px;font-weight:650;color:var(--ink-soft,#52697E);border-radius:9px}' +
     '.hx-seg button[aria-pressed="true"]{color:var(--ink,#172B40)}' +
     ':root[data-ui-theme="night"] .hx-seg::before{background:#2a3a4c}' +

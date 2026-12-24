@@ -53,7 +53,7 @@
     var center = box.querySelector('[data-allocation-center-weight]');
     if (center) {
       center.animate([{ opacity: 0, scale: '.92' }, { opacity: 1, scale: '1' }],
-                     { duration: 320, delay: DRAW_MS * 0.55, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+                     { duration: 280, delay: DRAW_MS * 0.55, easing: 'cubic-bezier(.22,.8,.26,1)', fill: 'backwards' });
     }
   }
 
@@ -90,13 +90,13 @@
       { scale: '1.22', opacity: 1, offset: 0.55 },
       { scale: '.94', offset: 0.8 },
       { scale: '1', opacity: 1 }
-    ], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    ], { duration: 420, easing: 'cubic-bezier(.22,.8,.26,1)' });
     var icon = dot.parentElement && dot.parentElement.querySelector('svg');
     if (icon) {
       icon.animate([
         { rotate: '0deg' }, { rotate: '14deg', offset: 0.18 }, { rotate: '-11deg', offset: 0.4 },
         { rotate: '7deg', offset: 0.6 }, { rotate: '-3deg', offset: 0.8 }, { rotate: '0deg' }
-      ], { duration: 620, easing: 'ease-out', delay: 80 });
+      ], { duration: 620, easing: 'cubic-bezier(.22,.8,.26,1)', delay: 80 });
     }
   }
 

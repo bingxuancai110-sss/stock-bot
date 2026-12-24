@@ -65,7 +65,7 @@ body#stockbot-app .app-bottom-nav .bottom-inner > a {
   align-items: center !important; justify-content: center !important; gap: 3px !important; padding: 4px 2px !important;
   border: 0 !important; border-radius: 11px !important; background: transparent !important;
   color: #74848b !important; text-decoration: none !important; font-size: 9px !important; font-weight: 700 !important; line-height: 1.1 !important;
-  transition: color .16s ease, background-color .16s ease, transform .16s ease !important;
+  transition: color .2s cubic-bezier(.22,.8,.26,1), background-color .2s cubic-bezier(.22,.8,.26,1), transform .2s cubic-bezier(.22,.8,.26,1) !important;
 }
 body#stockbot-app .app-bottom-nav .bottom-inner > a .app-nav-icon { width: 19px !important; height: 19px !important; fill: none !important; stroke: currentColor !important; stroke-width: 1.8 !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
 body#stockbot-app .app-bottom-nav .bottom-inner > a:first-child .app-nav-icon path { fill: currentColor !important; stroke: none !important; }
@@ -444,7 +444,7 @@ body#stockbot-app[data-app-view="more"] #app-page-content .more-item {
   min-height: 64px !important;
   padding: 8px 6px !important;
   border-bottom-color: var(--sb-app-line) !important;
-  transition: background-color .16s ease, transform .16s ease !important;
+  transition: background-color .2s cubic-bezier(.22,.8,.26,1), transform .2s cubic-bezier(.22,.8,.26,1) !important;
 }
 body#stockbot-app[data-app-view="more"] #app-page-content .more-item b {
   color: var(--sb-app-ink) !important;
@@ -714,7 +714,7 @@ body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-a
   font-weight: 840 !important;
 }
 body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-heat :is(button,[role=button],[role=checkbox]) {
-  transition: transform .16s ease, border-color .16s ease, background-color .16s ease !important;
+  transition: transform .2s cubic-bezier(.22,.8,.26,1), border-color .2s cubic-bezier(.22,.8,.26,1), background-color .2s cubic-bezier(.22,.8,.26,1) !important;
 }
 body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-heat :is(button,[role=button],[role=checkbox]):active {
   transform: scale(.985) !important;
@@ -965,7 +965,7 @@ body#stockbot-app #stockbot-shell > .wrap > .app-header {
   -webkit-backdrop-filter: none;
 }
 body#stockbot-app #stockbot-shell > .wrap > #app-page-content {
-  animation: sb-workspace-enter .28s cubic-bezier(.2,.75,.25,1) both;
+  animation: sb-workspace-enter .28s cubic-bezier(.22,.8,.26,1) both;
 }
 @keyframes sb-workspace-enter {
   from { opacity: .72; transform: translateY(5px); }
@@ -996,7 +996,7 @@ body#stockbot-app #app-page-content .section-title::before {
   display: none !important;
 }
 body#stockbot-app #app-page-content :is(button,a[role=button],[role=button],summary) {
-  transition: color .16s ease, background-color .16s ease, border-color .16s ease, transform .16s ease, box-shadow .16s ease !important;
+  transition: color .2s cubic-bezier(.22,.8,.26,1), background-color .2s cubic-bezier(.22,.8,.26,1), border-color .2s cubic-bezier(.22,.8,.26,1), transform .2s cubic-bezier(.22,.8,.26,1), box-shadow .2s cubic-bezier(.22,.8,.26,1) !important;
 }
 body#stockbot-app #app-page-content :is(button,a[role=button],[role=button],summary):active {
   transform: scale(.985) !important;
@@ -1011,7 +1011,7 @@ body#stockbot-app[data-app-view="portfolio"] #app-page-content #hv2 > .hv2-sec.f
   box-shadow: none !important;
 }
 body#stockbot-app[data-app-view="portfolio"] #app-page-content #hv2 .hv2-sec:not(.first) {
-  transition: background-color .18s ease !important;
+  transition: background-color .2s cubic-bezier(.22,.8,.26,1) !important;
 }
 body#stockbot-app[data-app-view="portfolio"] #app-page-content #hv2 .home-impact-card {
   position: relative !important;
@@ -1049,7 +1049,7 @@ body#stockbot-app[data-app-view="market"] #app-page-content .market-search:focus
 }
 body#stockbot-app[data-app-view="market"] #app-page-content .market-quote-tile {
   position: relative !important;
-  transition: background-color .16s ease !important;
+  transition: background-color .2s cubic-bezier(.22,.8,.26,1) !important;
 }
 body#stockbot-app[data-app-view="market"] #app-page-content .market-quote-tile:hover {
   background: rgba(255,255,255,.68) !important;
@@ -1089,7 +1089,7 @@ body#stockbot-app[data-app-view="positions"] #app-page-content .totals > :first-
   font-size: clamp(23px,4vw,34px) !important;
 }
 body#stockbot-app[data-app-view="positions"] #app-page-content .rows:has(>.position-card) > .position-card {
-  transition: background-color .18s ease, padding .18s ease !important;
+  transition: background-color .2s cubic-bezier(.22,.8,.26,1), padding .2s cubic-bezier(.22,.8,.26,1) !important;
 }
 body#stockbot-app[data-app-view="positions"] #app-page-content .rows:has(>.position-card) > .position-card:hover {
   background: rgba(255,255,255,.56) !important;
@@ -1114,7 +1114,7 @@ body#stockbot-app[data-app-view="screener"] #app-page-content #stockbot-workbenc
   box-shadow: 0 3px 12px rgba(32,63,70,.06) !important;
 }
 body#stockbot-app[data-app-view="screener"] #app-page-content #stockbot-workbench .wb-row.wb-rich-row {
-  transition: background-color .16s ease !important;
+  transition: background-color .2s cubic-bezier(.22,.8,.26,1) !important;
 }
 body#stockbot-app[data-app-view="screener"] #app-page-content #stockbot-workbench .wb-row.wb-rich-row:hover {
   background: rgba(255,255,255,.78) !important;
@@ -1174,14 +1174,14 @@ body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-s
   border-top: 3px solid #548b82 !important;
   border-radius: 13px !important;
   background: linear-gradient(145deg,#fff,#f2f6f4) !important;
-  transition: transform .18s ease, box-shadow .18s ease !important;
+  transition: transform .2s cubic-bezier(.22,.8,.26,1), box-shadow .2s cubic-bezier(.22,.8,.26,1) !important;
 }
 body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-summary:hover {
   transform: translateY(-2px) !important;
   box-shadow: 0 8px 18px rgba(36,73,79,.08) !important;
 }
 body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-heat [role="checkbox"] {
-  transition: transform .16s ease, border-color .16s ease, background .16s ease !important;
+  transition: transform .2s cubic-bezier(.22,.8,.26,1), border-color .2s cubic-bezier(.22,.8,.26,1), background .2s cubic-bezier(.22,.8,.26,1) !important;
 }
 body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-heat [role="checkbox"]:hover {
   transform: translateY(-2px) !important;
@@ -1207,7 +1207,7 @@ body#stockbot-app[data-app-view="more"] #app-page-content .more-group-title {
 body#stockbot-app[data-app-view="more"] #app-page-content .more-item {
   min-height: 64px !important;
   border-radius: 0 !important;
-  transition: background-color .16s ease !important;
+  transition: background-color .2s cubic-bezier(.22,.8,.26,1) !important;
 }
 body#stockbot-app[data-app-view="more"] #app-page-content .more-item:hover {
   background: var(--sb-app-primary-soft) !important;

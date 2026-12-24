@@ -17,7 +17,7 @@
 }
 .sb-ptr.is-active{opacity:var(--sb-ptr-fade,0)}
 .sb-ptr.is-refreshing,.sb-ptr.is-done,.sb-ptr.is-failed{opacity:1}
-.sb-ptr.is-settling{transition:transform 280ms cubic-bezier(.2,.8,.2,1),opacity 220ms ease}
+.sb-ptr.is-settling{transition:transform 280ms cubic-bezier(.22,.8,.26,1),opacity 200ms cubic-bezier(.22,.8,.26,1)}
 .sb-ptr-dial{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;
   background:color-mix(in srgb,var(--st-accent,var(--sb-app-primary,#24677b)) 9%,transparent)}
 .sb-ptr-dial svg{display:block;width:22px;height:22px;overflow:visible}
@@ -27,23 +27,23 @@
   stroke-dasharray:var(--sb-ptr-progress,0) 100;transform:rotate(-90deg);transform-origin:12px 12px;
 }
 .sb-ptr-arrow{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;
-  transform-origin:12px 12px;transition:transform 200ms cubic-bezier(.3,1.4,.5,1),opacity 120ms ease}
+  transform-origin:12px 12px;transition:transform 200ms cubic-bezier(.2,1.2,.35,1),opacity 120ms cubic-bezier(.22,.8,.26,1)}
 .sb-ptr-check{fill:none;stroke:var(--st-accent,var(--sb-app-primary,#24677b));stroke-width:2.3;
   stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:10;stroke-dashoffset:10;opacity:0}
 .sb-ptr.is-ready .sb-ptr-arrow{transform:rotate(180deg)}
-.sb-ptr.is-ready .sb-ptr-dial{animation:sb-ptr-pop 240ms cubic-bezier(.3,1.5,.5,1)}
+.sb-ptr.is-ready .sb-ptr-dial{animation:sb-ptr-pop 280ms cubic-bezier(.2,1.2,.35,1)}
 .sb-ptr.is-refreshing .sb-ptr-arrow{opacity:0}
 .sb-ptr.is-refreshing .sb-ptr-ring{stroke-dasharray:30 100;animation:sb-ptr-spin 760ms linear infinite}
 .sb-ptr.is-done .sb-ptr-arrow,.sb-ptr.is-failed .sb-ptr-arrow{opacity:0}
-.sb-ptr.is-done .sb-ptr-ring{stroke-dasharray:100 100;transition:stroke-dasharray 200ms ease}
-.sb-ptr.is-done .sb-ptr-check{opacity:1;animation:sb-ptr-tick 320ms 60ms cubic-bezier(.3,.9,.4,1) forwards}
+.sb-ptr.is-done .sb-ptr-ring{stroke-dasharray:100 100;transition:stroke-dasharray 200ms cubic-bezier(.22,.8,.26,1)}
+.sb-ptr.is-done .sb-ptr-check{opacity:1;animation:sb-ptr-tick 280ms 60ms cubic-bezier(.22,.8,.26,1) forwards}
 .sb-ptr.is-failed .sb-ptr-ring{stroke:var(--st-down,#b85c38);stroke-dasharray:100 100}
 .sb-ptr-status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @keyframes sb-ptr-spin{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
 @keyframes sb-ptr-tick{to{stroke-dashoffset:0}}
 @keyframes sb-ptr-pop{50%{transform:scale(1.14)}}
 @media (prefers-reduced-motion:reduce){
-  .sb-ptr.is-settling{transition:opacity 150ms ease}
+  .sb-ptr.is-settling{transition:opacity 120ms cubic-bezier(.22,.8,.26,1)}
   .sb-ptr-arrow{transition:none}
   .sb-ptr.is-ready .sb-ptr-dial{animation:none}
   .sb-ptr.is-refreshing .sb-ptr-ring{animation:none;stroke-dasharray:100 100;opacity:.55}

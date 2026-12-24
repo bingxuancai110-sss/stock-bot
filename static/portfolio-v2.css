@@ -363,7 +363,7 @@
     to { opacity: 1; transform: translateY(0); }
   }
   #stockbot-app #stockbot-shell #app-page-content #portfolio-v2 .p2-concept-more[open] .p2-concept-extra {
-    animation: p2-concept-enter 200ms ease-out both;
+    animation: p2-concept-enter 200ms cubic-bezier(.22,.8,.26,1) both;
   }
 }
 
@@ -475,9 +475,11 @@
   :root[data-ui-theme=night] #portfolio-v2 :is(.position-allocation-center,.position-allocation-center *,.allocation-item *,.portfolio-trend-stat strong,.position-card-grid b:not(.up,.down),.p2-trade-sheet label) {color:#e9f0f4!important}
   @media(prefers-reduced-motion:no-preference){
     #portfolio-v2 .totals>div:first-child {animation:positions-tide .65s ease-out}
-    #portfolio-v2 .position-more[open] .position-detail-body,#portfolio-v2 .p2-trade-dialog[open] .p2-trade-sheet {animation:positions-in .22s ease-out}
+    #portfolio-v2 .position-more[open] .position-detail-body {animation:positions-in .2s cubic-bezier(.22,.8,.26,1)}
     #portfolio-v2 .allocation-item {transition:box-shadow .2s,background-color .2s}
   }
+  @media(prefers-reduced-motion:no-preference){#portfolio-v2 .p2-trade-dialog[open]{animation:trade-up .28s cubic-bezier(.22,.8,.26,1)}}
+  @keyframes trade-up {from{transform:translateY(100%)}}
   @keyframes positions-in {from{opacity:0;transform:translateY(7px)}}
   @keyframes positions-tide {from{background-position:115% bottom,center,center}}
 }

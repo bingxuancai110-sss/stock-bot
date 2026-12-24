@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS zone_alert_events (
 
 BELL = ('<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
         'stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-2 7-2 9h16c0-2-2-2-2-9M10 21h4"/></svg>')
-_PRESS = "var b=this;import('/static/zone-alert.js?v=4').then(function(m){{m.{}(b)}})"
+_PRESS = "var b=this;import('/static/zone-alert.js?v=5').then(function(m){{m.{}(b)}})"
 
 
 def first_state(block, day):
@@ -180,6 +180,6 @@ html body#stockbot-app #app-page-content a.nz-day{display:grid;grid-template-col
 .nz[open]>summary{margin-bottom:8px}.nz>summary small{display:block;font-size:.82rem;font-weight:500;color:var(--ui-muted,#556d7e)}
 .nz-name{display:flex;align-items:baseline;gap:7px}.nz-name em{font-style:normal;font-size:.76rem;font-weight:700;color:#3f6f95}.nz-name [data-nz-now]{margin-left:auto;font-size:.84rem;font-weight:600;font-variant-numeric:tabular-nums}
 .nz-rail{position:relative;height:4px;margin:9px 0 6px;border-radius:4px;background:var(--ui-line,#d3dee5)}
-.nz-rail i{position:absolute;top:50%;left:calc(var(--at)*1%);width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#3f6f95;box-shadow:0 0 0 3px var(--ui-surface,#fff);transition:left .5s ease-out}
+.nz-rail i{position:absolute;top:50%;left:calc(var(--at)*1%);width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#3f6f95;box-shadow:0 0 0 3px var(--ui-surface,#fff);transition:left .42s cubic-bezier(.22,.8,.26,1)}
 .nz-ends{display:flex;justify-content:space-between;gap:8px}.nz-row small{font-size:.82rem;font-weight:400;color:var(--ui-muted,#556d7e)}
 html body#stockbot-app #app-page-content .nz-row button{min-width:60px;min-height:44px;margin:0;border:0!important;background:none!important;box-shadow:none!important;color:var(--ui-muted,#556d7e)!important;-webkit-text-fill-color:currentColor!important;font-size:.84rem}"""

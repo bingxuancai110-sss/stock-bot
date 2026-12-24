@@ -11,7 +11,7 @@
   "use strict";
   if (window.StockBotPageAnim) return;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const EASE = "cubic-bezier(.2,.8,.2,1)";
+  const EASE = "cubic-bezier(.22,.8,.26,1)";
   const can = () => !reduced.matches && !document.hidden && typeof Element.prototype.animate === "function";
 
   function taipeiDay() {
@@ -118,7 +118,7 @@
     const bars = [...page.querySelectorAll("[data-home-contribution-rows] .hv2-row:not([hidden]) .hv2-cbar > i")].slice(0, 8);
     bars.forEach((bar, i) => bar.animate(
       [{transform: "scaleX(0)", transformOrigin: "left center"}, {transform: "scaleX(1)", transformOrigin: "left center"}],
-      {duration: 520, delay: 450 + i * 70, easing: EASE, fill: "backwards"}));
+      {duration: 420, delay: 450 + i * 70, easing: EASE, fill: "backwards"}));
   }
 
   /* ---------- 主動ETF 雷達進場：漲跌條從中間裂開、數字累加 ---------- */
@@ -188,7 +188,7 @@
       const delay = Math.min(index, 8) * 25;
       if (!prev) {
         row.animate([{opacity: 0, transform: "translateY(10px)"}, {opacity: 1, transform: "none"}],
-                    {duration: 320, delay, easing: EASE, fill: "backwards"});
+                    {duration: 280, delay, easing: EASE, fill: "backwards"});
         return;
       }
       // 自己往上爬的那列另有 leaderboard.js 的「升名次」動畫，交給它。
@@ -199,10 +199,10 @@
         row.animate([
           {transform: `translateY(${dy}px)`, zIndex: up ? 3 : 1, boxShadow: up ? "0 12px 28px rgba(16,40,64,.16)" : "none"},
           {transform: "translateY(0)", zIndex: up ? 3 : 1, boxShadow: "0 0 0 rgba(16,40,64,0)"}],
-          {duration: 450, delay, easing: "cubic-bezier(.2,1.15,.3,1)", fill: "backwards"});
+          {duration: 420, delay, easing: "cubic-bezier(.2,1.2,.35,1)", fill: "backwards"});
         const place = row.querySelector(".lb-place");
         if (place) place.animate([{transform: "rotateX(90deg)"}, {transform: "none"}],
-                                 {duration: 260, delay: delay + 150, easing: EASE, fill: "backwards"});
+                                 {duration: 280, delay: delay + 150, easing: EASE, fill: "backwards"});
       }
       const value = row.querySelector(".lb-performance"), to = num(value?.textContent);
       if (value && prev.value !== null && to !== null && prev.value !== to) countBetween(value, prev.value, to, 450);
