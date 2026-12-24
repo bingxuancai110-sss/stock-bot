@@ -71,22 +71,23 @@ class DailySnapshotMemoryTests(unittest.TestCase):
         ns['_background_work_memory_safe'].assert_called_with(reserve_mb=120, label='每日快照 picks-radar')
 
     def test_latest_n_query_deduplicates_codes_and_keeps_streak_semantics(self):
-        history = {'A': [3, 2, 0, 7] * 1000, 'B': [-2, -3, None, -4] * 1000}
-        cursor = Mock()
+        # 天數在資料庫裡數完，每檔只回一列。
+        cursor, seen = Mock(), []
         def execute(sql, params):
-            self.assertIn('CROSS JOIN LATERAL', sql)
+            self.assertIn('LEFT JOIN LATERAL', sql)
             self.assertIn('ORDER BY trade_date DESC LIMIT %s', sql)
+            self.assertIn('GROUP BY wanted.code', sql)
             codes, limit = params
-            self.assertEqual(codes, ['A', 'B'])
             self.assertEqual(limit, 3)
-            cursor.fetchall.return_value = [(c, i, v) for c in codes for i, v in enumerate(history[c][:limit])]
+            seen.append((codes, '> 0' in sql))
+            cursor.fetchall.return_value = [('A', 2)]
         cursor.execute.side_effect = execute
         ns = dict(get_db_connection=lambda: Mock(cursor=lambda: cursor), release_db_connection=Mock())
         exec(self.code['get_consecutive_days_batch'], ns)
         self.assertEqual(ns['get_consecutive_days_batch'](['A', 'B', 'A'], max_days=3), {'A': 2, 'B': 0})
-        self.assertEqual(ns['get_consecutive_days_batch'](['A', 'B'], 'sell', 3), {'A': 0, 'B': 2})
+        ns['get_consecutive_days_batch'](['A', 'B'], 'sell', 3)
         self.assertEqual(ns['get_consecutive_days_batch'](['A'], max_days=0), {'A': 0})
-        self.assertEqual(cursor.execute.call_count, 2)
+        self.assertEqual(seen, [(['A', 'B'], True), (['A', 'B'], False)])
 
     def test_serial_download_cap_is_thread_local_and_restored_after_failure(self):
         context = threading.local()

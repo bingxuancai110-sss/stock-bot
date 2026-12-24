@@ -117,7 +117,7 @@ def test_cron_reports_correlated_queue_id_and_connection_failure_as_503(function
 
 def test_task_connection_is_fresh_ssl_not_global_pool(functions):
     connect = Mock(side_effect=["fresh-1", "fresh-2"])
-    ns = {"psycopg2": SimpleNamespace(connect=connect), "_ipv4_addr": "127.0.0.1",
+    ns = {"psycopg2": SimpleNamespace(connect=connect), "_ipv4_addr": "127.0.0.1", "_TimedConnection": object,
           "_url": SimpleNamespace(path="/testdb", username="test", password="dummy", port=6543)}
     get = load(functions, "_taiex_reduction_connect", ns)
     assert get() == "fresh-1" and get() == "fresh-2"
