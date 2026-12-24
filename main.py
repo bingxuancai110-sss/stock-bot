@@ -17212,9 +17212,18 @@ def fetch_quote(symbol):
                             if quote_day is not None and day == quote_day]
                 if prior_days:
                     prev = prior_days[-1][1]
-                    if (tz_name == 'Asia/Taipei' and quote_day
-                            and _skips_trading_day(prior_days[-1][0], quote_day)):
-                        prev = _yahoo_reported_previous(meta) or prev
+                    # Yahoo 偶爾整天缺一根日K（美股指數也會），前一根就不是昨收。
+                    # 台股照交易日曆判斷；其他市場中間有平日就改用它自報的漲跌幅，
+                    # 遇到休市日那個漲跌幅本來就是對前一交易日，一樣正確。
+                    if quote_day:
+                        last_day = prior_days[-1][0]
+                        if tz_name == 'Asia/Taipei':
+                            gap = _skips_trading_day(last_day, quote_day)
+                        else:
+                            gap = any((last_day + timedelta(days=n)).weekday() < 5
+                                      for n in range(1, (quote_day - last_day).days))
+                        if gap:
+                            prev = _yahoo_reported_previous(meta) or prev
                 elif len(dated_closes) >= 2:
                     prev = dated_closes[-2][1]
                 elif same_day and meta.get('chartPreviousClose'):
