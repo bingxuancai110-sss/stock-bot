@@ -12,6 +12,9 @@ import app_installs
 import os
 import re
 import daily_gaps
+import db_usage
+import inst_store
+import snapshot_cache
 import price_levels
 import price_limits
 import live_quotes
@@ -2074,11 +2077,13 @@ def _db_diag_sql(sql):
 
 class _TimedCursor(psycopg2.extensions.cursor):
     def execute(self, query, vars=None):
+        run = super().execute
         if not DB_DIAG_ENABLED:
-            return super().execute(query, vars)
+            return run(query, vars)
         started = time.monotonic()
         try:
-            return super().execute(query, vars)
+            # 一般 cursor 在 execute 就把結果全部收完，所以這裡量到的就是這段 SQL 的下載量。
+            return db_usage.measured(self.connection, lambda: run(query, vars), query, vars)
         finally:
             elapsed_ms = (time.monotonic() - started) * 1000
             if elapsed_ms >= DB_DIAG_SQL_WARN_MS:
@@ -12336,6 +12341,7 @@ def save_t86_history(query_date, data):
         )
         conn.commit()
         cursor.close()
+        _INST_STORE.changed()
         print(f"💾 已存入 T86 歷史（{query_date}），共 {len(rows)} 檔")
     except Exception as e:
         try:
@@ -12358,6 +12364,22 @@ def _t86_revision_slot(now):
     if 1 <= now.weekday() <= 5 and 7 <= now.hour < 9:
         return "%s:am" % now.date().isoformat()
     return None
+
+
+def _inst_query(sql, params):
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, params or None)
+        rows = cur.fetchall()
+        conn.rollback()
+        cur.close()
+        return rows
+    finally:
+        release_db_connection(conn)
+
+
+_INST_STORE = inst_store.InstStore(_inst_query, lambda: taiwan_today())
 
 
 def _t86_stored_days(limit):
@@ -12702,19 +12724,23 @@ def get_consecutive_days_batch(codes, direction="buy", max_days=20):
     if not max_days:
         return {code: 0 for code in codes}
 
+    keep = "> 0" if direction == "buy" else "< 0"
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
+        # 連續天數在資料庫裡數完，每檔只回一列，不把 20 天明細整批搬回來。
         cursor.execute(
-            """
-            SELECT h.code, h.trade_date, h.total_net_lots
+            f"""
+            SELECT wanted.code,
+                   COALESCE(MIN(h.nth) FILTER (WHERE NOT COALESCE(h.total_net_lots, 0) {keep}) - 1, COUNT(h.nth))
             FROM unnest(%s::text[]) AS wanted(code)
-            CROSS JOIN LATERAL (
-                SELECT code, trade_date, total_net_lots FROM inst_history
+            LEFT JOIN LATERAL (
+                SELECT total_net_lots, ROW_NUMBER() OVER (ORDER BY trade_date DESC) AS nth
+                FROM inst_history
                 WHERE code = wanted.code
                 ORDER BY trade_date DESC LIMIT %s
-            ) h
-            ORDER BY h.code, h.trade_date DESC
+            ) h ON TRUE
+            GROUP BY wanted.code
             """,
             (codes, max_days),
         )
@@ -12726,22 +12752,7 @@ def get_consecutive_days_batch(codes, direction="buy", max_days=20):
     finally:
         release_db_connection(conn)
 
-    series = {}
-    for code, _trade_date, lots in rows:
-        series.setdefault(code, []).append(lots or 0)
-
-    result = {}
-    for code in codes:
-        streak = 0
-        for lots in series.get(code, [])[:max_days]:
-            if direction == "buy" and lots > 0:
-                streak += 1
-            elif direction == "sell" and lots < 0:
-                streak += 1
-            else:
-                break
-        result[code] = streak
-    return result
+    return {**{code: 0 for code in codes}, **{code: int(days) for code, days in rows}}
 
 
 # --- 產業別代碼對照（TWSE t187ap03_L 的「產業別」欄位是代碼，不是文字） ---
@@ -13095,16 +13106,7 @@ def _load_shared_data_snapshot(snapshot_key, max_age_seconds=None, *, bypass_mem
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute(
-            """
-            SELECT data_date, computed_at, payload, source_meta
-            FROM shared_data_snapshots
-            WHERE snapshot_key = %s
-            LIMIT 1
-            """,
-            (key,),
-        )
-        row = cur.fetchone()
+        row = snapshot_cache.CACHE.read(cur, [key]).get(key)
         cur.close()
     except Exception as exc:
         print(f"⚠️ 讀取共享資料快照失敗 {key}: {exc}")
@@ -13177,16 +13179,10 @@ def _load_shared_data_snapshots_bulk(snapshot_keys, max_age_seconds=None):
 
     started = time.monotonic()
     conn = None
-    rows = []
     try:
         conn = get_db_connection()
         cur = conn.cursor()
-        cur.execute(
-            """SELECT snapshot_key, data_date, computed_at, payload, source_meta
-               FROM shared_data_snapshots WHERE snapshot_key = ANY(%s)""",
-            (missing,),
-        )
-        rows = cur.fetchall()
+        row_by_key = snapshot_cache.CACHE.read(cur, missing)
         cur.close()
     except Exception as exc:
         print("⚠️ 批次讀取共享快照失敗（%s keys）：%s" % (len(missing), exc), flush=True)
@@ -13195,7 +13191,6 @@ def _load_shared_data_snapshots_bulk(snapshot_keys, max_age_seconds=None):
         if conn is not None:
             release_db_connection(conn)
 
-    row_by_key = {str(row[0]): row[1:] for row in rows}
     cache_updates = {}
     for key in missing:
         row = row_by_key.get(key)
@@ -14836,48 +14831,18 @@ def get_institutional_shift_candidates(prior_days=5, top_n=12):
         top_n = max(1, int(top_n))
     except (TypeError, ValueError):
         prior_days, top_n = 5, 12
-    conn = get_db_connection()
     try:
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            SELECT DISTINCT trade_date
-            FROM inst_history
-            ORDER BY trade_date DESC
-            LIMIT %s
-            """,
-            (prior_days + 1,),
-        )
-        dates = [row[0] for row in cursor.fetchall()]
-        if len(dates) < prior_days + 1:
-            cursor.close()
-            return []
-        latest_date = dates[0]
-        cursor.execute(
-            """
-            SELECT code, MAX(name) AS name, trade_date,
-                   COALESCE(foreign_net_lots, 0),
-                   COALESCE(trust_net_lots, 0),
-                   COALESCE(dealer_net_lots, 0),
-                   COALESCE(total_net_lots, 0)
-            FROM inst_history
-            WHERE trade_date = ANY(%s)
-              AND length(code) = 4 AND code ~ '^[0-9]+$'
-              AND code NOT LIKE '00%%'
-            GROUP BY code, trade_date,
-                     foreign_net_lots, trust_net_lots,
-                     dealer_net_lots, total_net_lots
-            ORDER BY code, trade_date DESC
-            """,
-            (dates,),
-        )
-        rows = cursor.fetchall()
-        cursor.close()
+        window = _INST_STORE.window()
     except Exception as exc:
         print(f"❌ 查詢法人方向突變失敗: {exc}")
         return []
-    finally:
-        release_db_connection(conn)
+    dates = sorted({row[1] for row in window}, reverse=True)[:prior_days + 1]
+    if len(dates) < prior_days + 1:
+        return []
+    latest_date = dates[0]
+    wanted = set(dates)
+    rows = [(code, name, day, foreign, trust, dealer, total)
+            for code, day, name, foreign, trust, dealer, total in window if day in wanted]
 
     by_code = {}
     for code, name, trade_date, foreign, trust, dealer, total in rows:
@@ -16520,26 +16485,13 @@ def fetch_tpex_institutional():
 
 
 def _load_latest_institutional_history():
-    """從 inst_history 讀最近一個已保存的真實法人交易日。"""
-    conn = get_db_connection()
+    """最近一個已保存的真實法人交易日；資料沒更新就不重讀資料庫。"""
     try:
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT h.code, h.trade_date, h.name,
-                   h.foreign_net_lots, h.trust_net_lots,
-                   h.dealer_net_lots, h.total_net_lots
-            FROM inst_history h
-            JOIN (SELECT MAX(trade_date) AS latest_date FROM inst_history) d
-              ON h.trade_date = d.latest_date
-            ORDER BY h.code
-        """)
-        rows = cursor.fetchall()
-        cursor.close()
+        latest = _INST_STORE.latest_day()
+        rows = _INST_STORE.day(latest) if latest else []
     except Exception as exc:
         print(f"⚠️ 讀取最新法人歷史快照失敗: {exc}")
         return {}, None
-    finally:
-        release_db_connection(conn)
 
     if not rows:
         return {}, None
@@ -22109,7 +22061,8 @@ def _taiex_reduction_connect(connect_timeout=10):
     # Task-owned connections are never returned to the global website pool.
     return psycopg2.connect(database=_url.path[1:], user=_url.username, password=_url.password,
         host=_ipv4_addr, port=_url.port, sslmode='require', options='-c timezone=Asia/Taipei',
-        connect_timeout=connect_timeout, keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3)
+        connect_timeout=connect_timeout, keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3,
+        connection_factory=_TimedConnection)
 
 
 def _taiex_reduction_store(*, short_term=False):
@@ -59916,7 +59869,7 @@ from industry_map_store import IndustryStore
 _industry_map_store = IndustryStore(
     lambda: _taiex_reduction_connect(connect_timeout=4), lambda conn: conn.close(),
     is_twse_trading_day, safe=lambda reserve_mb: _background_work_memory_safe(reserve_mb=reserve_mb, label="產業地圖"),
-    probe_connect=get_db_connection, probe_release=release_db_connection)
+    probe_connect=get_db_connection, probe_release=release_db_connection, inst_day=_INST_STORE.day)
 
 
 def _industry_expected_close(now=None):
@@ -60922,18 +60875,19 @@ def _home_chips_placeholder(position):
 
 
 def _inst_rows(days=25, codes=None, with_dealer=False):
-    """inst_history 近幾週的外資／投信買賣超（張）：[(code, date, name, foreign, trust)]。"""
+    """inst_history 近幾週的外資／投信買賣超（張）：[(code, date, name, foreign, trust)]。
+
+    不指定代號時是全市場，讀共用的那一份。
+    """
+    if not codes:
+        return [row[:6 if with_dealer else 5] for row in _INST_STORE.window(days)]
     conn = get_db_connection()
     try:
         cur = conn.cursor()
         since = taiwan_today() - timedelta(days=days)
         cols = "code, trade_date, name, foreign_net_lots, trust_net_lots" + (", dealer_net_lots" if with_dealer else "")
-        if codes:
-            cur.execute(f"""SELECT {cols} FROM inst_history
-                           WHERE trade_date >= %s AND code = ANY(%s)""", (since, list(codes)))
-        else:
-            cur.execute(f"""SELECT {cols} FROM inst_history
-                           WHERE trade_date >= %s AND code ~ '^[1-9][0-9]{{3}}$'""", (since,))
+        cur.execute(f"""SELECT {cols} FROM inst_history
+                       WHERE trade_date >= %s AND code = ANY(%s)""", (since, list(codes)))
         rows = cur.fetchall()
         conn.rollback()
         cur.close()
@@ -61165,17 +61119,17 @@ def web_hot_rank(uid):
 class _SwingStore:
     """波段清單的快照：每天一份收盤、每月一份營收，不過期。
 
-    直接查資料庫、不進共享快照的記憶體快取：一次要讀 61 天，留著會吃掉幾十 MB。
+    不進共享快照的記憶體快取：一次要讀 61 天，解開後留著會吃掉幾十 MB。
+    只留壓縮後的一份，沒變就不重新下載。
     """
-    def _run(self, sql, params, fetch=False):
+    def _run(self, work):
         conn = get_db_connection()
         try:
             cur = conn.cursor()
-            cur.execute(sql, params)
-            row = cur.fetchone() if fetch else None
+            result = work(cur)
             conn.commit()
             cur.close()
-            return row
+            return result
         except Exception:
             conn.rollback()
             raise
@@ -61183,21 +61137,29 @@ class _SwingStore:
             release_db_connection(conn)
 
     def load(self, key):
-        row = self._run("SELECT payload FROM shared_data_snapshots WHERE snapshot_key = %s", (key,), fetch=True)
-        if not row:
-            return None
-        return json.loads(row[0]) if isinstance(row[0], str) else row[0]
+        row = self._run(lambda cur: snapshot_cache.CACHE.read(cur, [key])).get(key)
+        return row[2] if row else None
 
     def save(self, key, payload):
-        self._run("""INSERT INTO shared_data_snapshots (snapshot_key, computed_at, payload, source_meta)
-                     VALUES (%s, NOW(), CAST(%s AS JSONB), CAST(%s AS JSONB))
-                     ON CONFLICT (snapshot_key) DO UPDATE SET
-                         computed_at = EXCLUDED.computed_at, payload = EXCLUDED.payload""",
-                  (key, json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-                   '{"source":"swing_list"}'))
+        self._run(lambda cur: cur.execute(
+            """INSERT INTO shared_data_snapshots (snapshot_key, computed_at, payload, source_meta)
+               VALUES (%s, NOW(), CAST(%s AS JSONB), CAST(%s AS JSONB))
+               ON CONFLICT (snapshot_key) DO UPDATE SET
+                   computed_at = EXCLUDED.computed_at, payload = EXCLUDED.payload""",
+            (key, json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+             '{"source":"swing_list"}')))
 
     def delete(self, key):
-        self._run("DELETE FROM shared_data_snapshots WHERE snapshot_key = %s", (key,))
+        self._run(lambda cur: cur.execute("DELETE FROM shared_data_snapshots WHERE snapshot_key = %s", (key,)))
+
+
+def _module_mark(*modules):
+    """程式檔內容的指紋：改了算法重新部署就會不同，今天的結果要重算。"""
+    digest = hashlib.sha256()
+    for module in modules:
+        with open(module.__file__, "rb") as source:
+            digest.update(source.read())
+    return digest.hexdigest()[:12]
 
 
 _SWING_JOB = {"at": 0.0, "done": ""}
@@ -61223,11 +61185,17 @@ def _queue_swing_list(now):
     def job():
         store = _SwingStore()
         before = store.load(swing_list.STATE_KEY) or {}
+        mark = _module_mark(swing_list)
+        if before.get("done") == [key, mark]:
+            _SWING_JOB["done"] = key  # 今天的已經算好，重新部署不必再讀一次每天的收盤
+            return "波段清單 今天已算好"
         told = {(n["day"], n["event_key"]) for n in before.get("news") or []}
         state = swing_list.update(before, now.replace(tzinfo=None), store, requests, is_trading_day=is_twse_trading_day)
+        finished = bool(state.get("books") and state.get("applied") == key)
+        state["done"] = [key, mark] if finished else None
         store.save(swing_list.STATE_KEY, state)
         _push_swing_news([n for n in state.get("news") or [] if (n["day"], n["event_key"]) not in told])
-        if state.get("books") and state.get("applied") == key:
+        if finished:
             _SWING_JOB["done"] = key
         books = state.get("books") or {}
         held = "/".join(str(len(b["holdings"])) for b in books.values())
@@ -61236,12 +61204,14 @@ def _queue_swing_list(now):
     run_in_background("波段清單", job)
 
 
+_CAUTION_DONE_KEY = "caution:done"
 _CAUTION_JOB = {"at": 0.0, "done": ""}
 _CAUTION_CACHE = {"at": 0.0, "rows": {}}
 
 
 def _queue_caution():
     """波段把今天的收盤存好後，接著更新避雷標示；第一次要分好幾輪補滿一年股價。"""
+    import swing_list
     day = _SWING_JOB["done"]
     if not day or _CAUTION_JOB["done"] == day or time.time() - _CAUTION_JOB["at"] < 240:
         return
@@ -61250,8 +61220,12 @@ def _queue_caution():
     _CAUTION_JOB["at"] = time.time()
 
     def job():
-        done, note = caution.run(_SwingStore(), requests, _revenue_growth, _financial_codes,
-                                 is_trading_day=is_twse_trading_day)
+        store, mark = _SwingStore(), _module_mark(caution, swing_list)
+        finished = store.load(_CAUTION_DONE_KEY) == [day, mark]
+        done, note = (True, "避雷 今天已算好") if finished else caution.run(
+            store, requests, _revenue_growth, _financial_codes, is_trading_day=is_twse_trading_day)
+        if done and not finished:
+            store.save(_CAUTION_DONE_KEY, [day, mark])
         if done:
             _CAUTION_JOB["done"] = day
             _CAUTION_CACHE["at"] = 0.0

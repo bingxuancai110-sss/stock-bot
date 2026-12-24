@@ -27,13 +27,16 @@ def completed_closes(cur, since, through):
 
 
 class IndustryStore:
-    def __init__(self, connect, release, trading_day, safe=None, probe_connect=None, probe_release=None):
+    def __init__(self, connect, release, trading_day, safe=None, probe_connect=None, probe_release=None,
+                 inst_day=None):
         self.connect = connect
         self.release = release
         # 「有沒有新收盤」只是一個小查詢，可走連線池，不必每次新開一條遠端連線。
         self.probe_connect = probe_connect or connect
         self.probe_release = probe_release or release
         self.trading_day = trading_day
+        # 某天全市場法人：[(代號, 日期, 名稱, 外資, 投信, 自營, 合計)]，由呼叫端提供共用的那一份。
+        self.inst_day = inst_day
         self.safe = safe
         self.roster_day = None
         self.roster = {}
@@ -275,7 +278,7 @@ class IndustryStore:
                 roster = self.roster or None
                 days = contiguous_days(combined.items(), self.trading_day)
                 inst = {}
-                if days:
+                if days and not self.inst_day:
                     cur.execute("""
                         SELECT code, foreign_net_lots, trust_net_lots, dealer_net_lots
                         FROM inst_history WHERE trade_date=%s
@@ -293,9 +296,12 @@ class IndustryStore:
                 if backfill_count and days:
                     print(f"產業地圖歷史快照：補入 {backfill_count} 日，"
                           f"有效連續 {len(days)} 日（{days[0]['day']} 至 {days[-1]['day']}）", flush=True)
-                return catalogue, days, inst, updated, roster is not None
         finally:
             self.release(conn)
+        if days and self.inst_day:
+            inst = {row[0]: dict(foreign=row[3], trust=row[4], dealer=row[5])
+                    for row in self.inst_day(date.fromisoformat(days[-1]["day"]))}
+        return catalogue, days, inst, updated, roster is not None
 
 def bundled_history(earliest, existing):
     """Read the one-time backfill without changing saved daily snapshots."""

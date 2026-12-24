@@ -15,9 +15,8 @@ def test_loading_shell_replaces_every_placeholder_it_uses():
 def test_inst_rows_regex_not_swallowed_by_fstring():
     """f-string 裡的 {3} 會被當成運算式變成 3，法人榜會永遠空白。"""
     from pathlib import Path
-    src = Path(__file__).resolve().parents[1].joinpath("main.py").read_text(encoding="utf-8")
-    start = src.index("def _inst_rows(")
-    body = src[start:start + 1500]
+    src = Path(__file__).resolve().parents[1].joinpath("inst_store.py").read_text(encoding="utf-8")
+    body = src[src.index("def window("):]
     assert "[0-9]{{3}}" in body and "[0-9]{3}$" not in body
 
 
