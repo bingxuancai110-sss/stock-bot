@@ -356,44 +356,7 @@ html body :is(.app-header,.position-confirm-backdrop,.position-submit-progress-b
   #stockbot-app #stockbot-shell #app-page-content:has(.rows>.position-card) .totals>div:nth-child(3),
   #stockbot-app #stockbot-shell #app-page-content:has(.rows>.position-card) .totals>div:nth-child(4){padding:0 10px!important;border-left:1px solid var(--ui-line,#dce3e9)!important}
 }
-/* The research radar keeps heat cells and alerts, while removing stacked section cards. */
-#stockbot-app #stockbot-shell #app-page-content #us-radar .us-section{
-  margin-top:18px!important;padding:19px 2px!important;border:0!important;border-top:1px solid #dbe4e5!important;
-  border-radius:0!important;background:transparent!important;box-shadow:none!important
-}
-#stockbot-app #stockbot-shell #app-page-content #us-radar .us-hero{
-  border-radius:18px!important;box-shadow:none!important
-}
-#stockbot-app #stockbot-shell #app-page-content #us-radar .us-summary{
-  padding:12px 9px!important;border:0!important;border-left:2px solid #9ab6b4!important;
-  border-radius:0!important;background:transparent!important
-}
-#stockbot-app #stockbot-shell #app-page-content #us-radar .us-heat-card{
-  border-radius:10px!important;box-shadow:none!important;transform:none!important
-}
-#stockbot-app #stockbot-shell #app-page-content #us-radar .us-rank-list{gap:0!important}
-#stockbot-app #stockbot-shell #app-page-content #us-radar .us-detail-box{
-  padding:13px 0!important;border:0!important;border-top:1px solid #e1e8e8!important;
-  border-radius:0!important;background:transparent!important
-}
-#stockbot-app #stockbot-shell #app-page-content #us-radar .us-alert-card{
-  padding:14px 12px!important;border:0!important;border-left:3px solid #c7d5d3!important;
-  border-bottom:1px solid #e1e7e6!important;border-radius:0!important;background:transparent!important
-}
-#stockbot-app #stockbot-shell #app-page-content #us-radar .us-alert-card.signal-on{border-left-color:#cf7567!important;background:#fff5f2!important}
-#stockbot-app #stockbot-shell #app-page-content #us-radar .us-alert-card.confirm-on{border-left-color:#4a9a7d!important;background:#f0f7f3!important}
-#stockbot-app #stockbot-shell #app-page-content #us-radar .us-tw-metrics>div{
-  border:0!important;border-left:1px solid #e0e7e6!important;border-radius:0!important;background:transparent!important
-}
-#stockbot-app #stockbot-shell #app-page-content #us-radar .us-advanced{
-  margin-top:10px!important;border:0!important;border-top:1px solid #dce4e4!important;border-bottom:1px solid #dce4e4!important;
-  border-radius:0!important;background:transparent!important;box-shadow:none!important
-}
-#stockbot-app #stockbot-shell #app-page-content #us-radar .us-advanced>summary{padding:14px 2px!important;color:#456b7e!important}
 @media(max-width:600px){
-  #stockbot-app #stockbot-shell #app-page-content #us-radar .us-section{padding:16px 1px!important}
-  #stockbot-app #stockbot-shell #app-page-content #us-radar .us-hero{border-radius:14px!important}
-  #stockbot-app #stockbot-shell #app-page-content #us-radar .us-alert-card{padding-left:9px!important;padding-right:8px!important}
 }
 .ui-global-status{position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);left:50%;transform:translateX(-50%);z-index:20000;display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 28px);box-sizing:border-box;padding:12px 15px;border:1px solid #a2c4ad;border-radius:12px;background:#edf6ef;color:#355f42;font-size:13px;line-height:1.7;box-shadow:0 6px 24px rgba(36,70,48,.12)}.ui-global-status button{flex:none;border:0;background:transparent;color:inherit;min-height:40px;font-weight:750}
 #stockbot-app #stockbot-shell #app-page-content .position-card-code.ui-allocation-row-select{min-height:36px!important;min-width:44px!important;margin:0!important;padding:6px 8px!important;white-space:nowrap!important;flex:none!important;font-size:11px!important}.ui-allocation-row-select::after{content:'◎';font-size:10px;margin-left:4px;opacity:.7}

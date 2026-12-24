@@ -226,17 +226,6 @@ body#stockbot-app[data-app-view="leaderboard"] #app-page-content .rank-explainer
 body#stockbot-app[data-app-view="leaderboard"] #app-page-content .rank-explainer-summary-title { font-size:13px!important; }
 body#stockbot-app[data-app-view="leaderboard"] #app-page-content .rank-explainer-summary-lead { font-size:10px!important; }
 
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar { max-width:none!important;padding:0!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-hero { margin:0 0 12px!important;padding:11px 0 13px!important;border:0!important;border-bottom:1px solid var(--sb-app-line)!important;border-radius:0!important;background:transparent!important;color:var(--sb-app-ink)!important;box-shadow:none!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-hero h1 { display:none!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-hero :is(p,.us-meta,.us-pill,.us-kicker) { color:var(--sb-app-muted)!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-section,
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-advanced { margin:0!important;padding:13px 1px!important;border:0!important;border-bottom:1px solid var(--sb-app-line)!important;border-radius:0!important;background:transparent!important;box-shadow:none!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-summary { padding:8px 7px!important;border:0!important;border-left:2px solid #88aaa6!important;border-radius:0!important;background:transparent!important;box-shadow:none!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-alert-card { padding:12px 0!important;border:0!important;border-top:1px solid var(--sb-app-line)!important;border-radius:0!important;background:transparent!important;box-shadow:none!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-alert-card.signal-on { border-top:3px solid #b6403a!important;background:linear-gradient(90deg,#faece9 0,transparent 95%)!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-alert-card.confirm-on { border-top:3px solid #147755!important;background:linear-gradient(90deg,#e8f3ed 0,transparent 95%)!important; }
-
 body#stockbot-app[data-app-view="more"] #app-page-content .more-hero .eyebrow { display:none!important; }
 body#stockbot-app[data-app-view="more"] #app-page-content .more-group-title { text-transform:none!important; }
 body#stockbot-app[data-app-view="more"] #app-page-content .more-item .more-icon { border-radius:9px!important; }
@@ -413,25 +402,6 @@ body#stockbot-app[data-app-view="market"] #app-page-content .market-quote-tile:a
   transform: scale(.992) !important;
 }
 
-/* Every asynchronous US dashboard panel should occupy its full grid width;
-   the stock snapshot loader was otherwise stranded in a narrow first column. */
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-summary > .ui-load-inline,
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-heat > .ui-load-inline,
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-ranking > .ui-load-inline {
-  grid-column: 1 / -1 !important;
-  width: 100% !important;
-  min-width: 0 !important;
-  min-height: 142px !important;
-  margin: 0 !important;
-  box-sizing: border-box !important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-summary > .ui-load-inline .ui-skeleton,
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-heat > .ui-load-inline .ui-skeleton,
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-ranking > .ui-load-inline .ui-skeleton {
-  min-height: 22px !important;
-  margin: 11px 0 !important;
-}
-
 /* More page: app-like tool groups with distinct but quiet category accents. */
 body#stockbot-app[data-app-view="more"] #app-page-content .more-group-title {
   margin-top: 19px !important;
@@ -460,7 +430,6 @@ body#stockbot-app[data-app-view="more"] #app-page-content .more-item .more-icon 
   background: #e7f0ef !important;
   color: #24677b !important;
 }
-body#stockbot-app[data-app-view="more"] #app-page-content .more-item[href="/web/us-rotation"] .more-icon { background: #f7efe0 !important; color: #9a7129 !important; }
 body#stockbot-app[data-app-view="more"] #app-page-content .more-item[href="/web/workbench"] .more-icon { background: #eeeafa !important; color: #6c56a0 !important; }
 body#stockbot-app[data-app-view="more"] #app-page-content .more-item:active {
   background: var(--sb-app-primary-soft) !important;
@@ -701,26 +670,6 @@ body#stockbot-app[data-app-view="leaderboard"] #app-page-content .rank-chart-pan
   flex-wrap: wrap !important;
   gap: 5px 8px !important;
   padding-top: 9px !important;
-}
-
-/* US rotation: reinforce selected periods and keep its data-rich sections calm. */
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-hero {
-  padding-top: 8px !important;
-  padding-bottom: 13px !important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-section > h2,
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-advanced > h2 {
-  color: var(--sb-app-ink) !important;
-  font-weight: 840 !important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-heat :is(button,[role=button],[role=checkbox]) {
-  transition: transform .2s cubic-bezier(.22,.8,.26,1), border-color .2s cubic-bezier(.22,.8,.26,1), background-color .2s cubic-bezier(.22,.8,.26,1) !important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-heat :is(button,[role=button],[role=checkbox]):active {
-  transform: scale(.985) !important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content .us-summary > div {
-  border-left-width: 3px !important;
 }
 
 /* More: tool rows have a stronger label, while retaining the uncluttered list. */
@@ -1165,35 +1114,6 @@ body#stockbot-app[data-app-view="leaderboard"] #app-page-content .rank-chart-pan
   background: #fff !important;
 }
 
-/* US rotation: the summary has distinct signal colors; the heatmap remains a
-   compact grid, and alerts carry clear state without changing calculations. */
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-summary {
-  min-height: 92px !important;
-  padding: 12px 15px !important;
-  border: 1px solid #dbe5e3 !important;
-  border-top: 3px solid #548b82 !important;
-  border-radius: 13px !important;
-  background: linear-gradient(145deg,#fff,#f2f6f4) !important;
-  transition: transform .2s cubic-bezier(.22,.8,.26,1), box-shadow .2s cubic-bezier(.22,.8,.26,1) !important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-summary:hover {
-  transform: translateY(-2px) !important;
-  box-shadow: 0 8px 18px rgba(36,73,79,.08) !important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-heat [role="checkbox"] {
-  transition: transform .2s cubic-bezier(.22,.8,.26,1), border-color .2s cubic-bezier(.22,.8,.26,1), background .2s cubic-bezier(.22,.8,.26,1) !important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-heat [role="checkbox"]:hover {
-  transform: translateY(-2px) !important;
-  border-color: #7fa69d !important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content .us-alert-card {
-  padding: 13px 15px !important;
-  border: 1px solid #dce5e5 !important;
-  border-radius: 13px !important;
-  background: rgba(255,255,255,.78) !important;
-}
-
 /* More: recognizable destinations, clear row affordance and tidy groups. */
 body#stockbot-app[data-app-view="more"] #app-page-content .more-group-title {
   display: flex !important;
@@ -1275,69 +1195,7 @@ body#stockbot-app[data-app-view="leaderboard"] #app-page-content > .rank-chart-p
 body#stockbot-app[data-app-view="leaderboard"] #stockbot-shell #app-page-content .section-head::before{display:none!important;content:none!important}
 body#stockbot-app[data-app-view="leaderboard"] #stockbot-shell #app-page-content .rank-chart-panel .leaderboard-chart-toggle{min-height:44px!important;margin:0!important;padding:8px 6px!important;border:0!important;border-radius:0!important;background:transparent!important;background-image:none!important;box-shadow:none!important;text-align:left!important;font-size:12px!important}
 body#stockbot-app[data-app-view="leaderboard"] #stockbot-shell #app-page-content .rank-chart-panel .leaderboard-chart-toggle[aria-pressed="false"]{opacity:.45!important}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-hero {
-  margin:0 0 6px!important;padding:16px 17px!important;border:0!important;
-  border-radius:14px!important;background:#e9f1f1!important;color:var(--sb-app-ink)!important;
-  box-shadow:none!important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-hero :is(h1,p,.us-kicker) {
-  color:var(--sb-app-ink)!important;text-shadow:none!important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-hero p { opacity:.82!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-pill {
-  border-color:#c9dad8!important;background:rgba(255,255,255,.6)!important;color:#48666d!important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-section {
-  margin:0!important;padding:16px 0!important;border:0!important;
-  border-bottom:1px solid var(--sb-app-line)!important;border-radius:0!important;
-  background:transparent!important;box-shadow:none!important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-section-head { margin-bottom:10px!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-summary-grid { gap:0!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-summary {
-  min-height:0!important;padding:9px 10px!important;border:0!important;
-  border-left:1px solid var(--sb-app-line)!important;border-radius:0!important;
-  background:transparent!important;box-shadow:none!important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-summary:first-child { border-left:0!important;padding-left:0!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-summary b { font-size:16px!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-heat { gap:0!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-heat-card {
-  min-height:88px!important;padding:10px 9px!important;border:0!important;
-  border-bottom:1px solid var(--sb-app-line)!important;border-radius:0!important;
-  background:transparent!important;box-shadow:none!important;transform:none!important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-heat-card:nth-child(odd) { border-right:1px solid var(--sb-app-line)!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-heat-card.selected { background:#edf4f2!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-heat-card:hover { box-shadow:none!important; }
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-detail-box {
-  padding:12px 0!important;border:0!important;border-top:1px solid var(--sb-app-line)!important;
-  border-radius:0!important;background:transparent!important;
-}
-body#stockbot-app[data-app-view="us_rotation"] #app-page-content #us-radar .us-alert-card {
-  border-radius:10px!important;box-shadow:none!important;
-}
 @media(max-width:700px) {
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-section { padding:14px 0!important; }
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-summary { padding:8px 6px!important; }
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-summary:first-child { padding-left:0!important; }
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-summary b { font-size:14px!important; }
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-hero {padding:8px 0 12px!important;border-radius:0!important;background:transparent!important;border-bottom:1px solid var(--sb-app-line)!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-hero .us-kicker {font-size:10px!important;letter-spacing:.08em!important;color:var(--sb-app-muted)!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-meta {gap:5px!important;margin-top:8px!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-pill {padding:4px 7px!important;font-size:10px!important;border-radius:6px!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-heat {display:block!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-heat-card {display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:4px 10px!important;min-height:76px!important;padding:10px 6px!important;border-right:0!important;border-radius:0!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-heat-top {grid-column:1!important;grid-row:1!important;flex-direction:row!important;align-items:center!important;gap:7px!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-heat-value {grid-column:2!important;grid-row:1!important;margin:0!important;font-size:18px!important;line-height:1.3!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-heat-foot {grid-column:1/-1!important;grid-row:2!important;flex-direction:row!important;justify-content:space-between!important;font-size:10px!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-alert-card {padding:13px!important;border-radius:0!important;border:0!important;border-left:3px solid var(--sb-app-line)!important;background:transparent!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-alert-card.signal-on {border-left-color:var(--sb-app-up)!important;background:#fff3f0!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-alert-card.confirm-on {border-left-color:var(--sb-app-down)!important;background:#edf6f1!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-alert-head h3 {font-size:14px!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-alert-value {font-size:28px!important;margin:8px 0 6px!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar .us-signal-distance {padding:0!important;margin:4px 0!important;border:0!important;background:transparent!important;font-size:11px!important}
-  body#stockbot-app[data-app-view="us_rotation"] #stockbot-shell #app-page-content #us-radar :is(.us-signal-condition,.us-signal-date) {font-size:11px!important;line-height:1.6!important}
 }
 
 /* 底部列標籤一律單行；四個字的「產業地圖」字稍小，跟「個股比較」一樣放得下。 */

@@ -133,8 +133,6 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-rows :is(.wb-price-block>small,.wb-industry,.wb-radar-rank){font-size:12px!important;line-height:1.5!important}
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-rows :is(.wb-macd,.wb-breakout){font-size:11px!important;line-height:1.4!important}
   html body#stockbot-app #stockbot-shell #app-page-content #stockbot-workbench #wb-rows details>summary{min-height:44px!important;padding:12px 2px!important;font-size:12px!important}
-  html body#stockbot-app #stockbot-shell #app-page-content #us-radar :is(.us-summary b,.us-heat-value){font-size:18px!important;line-height:1.35!important}
-  html body#stockbot-app #stockbot-shell #app-page-content #us-radar :is(.us-heat-foot,.us-meta,.us-signal-condition,.us-signal-date){font-size:12px!important;line-height:1.6!important}
   html body#stockbot-app #stockbot-shell #app-page-content :is(.rank-name,.market-quote-name){font-size:16px!important}
   html body#stockbot-app #stockbot-shell #app-page-content #hv2 .hv2-feature-launcher a{min-height:66px!important}
   html body#stockbot-app #stockbot-shell #app-page-content #hv2 .hv2-feature-launcher a b{font-size:15px!important;line-height:1.4!important}
