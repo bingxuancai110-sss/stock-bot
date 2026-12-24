@@ -69,5 +69,58 @@ def test_failure_keeps_the_last_price_and_backs_off(clean):
     lq.fetch(["3105"], {"3105": "上櫃"}, ok, NOW)
     clean.now += lq.KEEP + 1
     for _ in range(3):
-        assert lq.fetch(["3105"], {"3105": "上櫃"}, broken, NOW)["3105"]["price"] == 519
+        got = lq.fetch(["3105"], {"3105": "上櫃"}, broken, NOW)["3105"]
+        assert got["price"] == 519 and got["kind"] == "delay"
     assert len(calls) == 1
+    clean.now += lq.OLD         # 一直抓不到就不能再說「約慢 20 分鐘」
+    assert lq.fetch(["3105"], {"3105": "上櫃"}, broken, NOW)["3105"]["kind"] == "old"
+
+
+def fugle_row(code, now, **more):
+    return dict(code=code, price=110.0, reference_price=100.0, time=int(now.timestamp() * 1e6),
+                observed_at=now.timestamp() * 1000, closed=False, limit_up=110.0, limit_down=90.0, **more)
+
+
+def test_fugle_quote_uses_the_official_limit_price():
+    got = lq.from_fugle(fugle_row("3105", NOW))
+    assert (got["lim"], got["at"], got["kind"], got["final"]) == ("up", "09:45", "now", False)
+
+
+def service(monkeypatch, snapshot, status=200):
+    import fugle_background as fb
+    calls = []
+
+    class Session:
+        def get(self, url, **_):
+            code = url.rsplit("/", 1)[1]
+            calls.append(code)
+            body = {"symbol": code, "date": NOW.date().isoformat(), "referencePrice": 100,
+                    "lastTrade": {"price": 101, "time": int(NOW.timestamp() * 1e6)}}
+            return SimpleNamespace(status_code=status, json=lambda: body, raise_for_status=lambda: None)
+    collector = fb.Collector("key", session=Session(), clock=lambda: 1000.0)
+    return fb.BackgroundService("me", collector, holdings=None, load=lambda _: snapshot, save=None, lease=None), collector, calls
+
+
+def test_open_list_gets_live_prices_for_the_owner_only(monkeypatch):
+    snapshot = {"trading_date": NOW.date().isoformat(), "quotes": {"2308": fugle_row("2308", NOW)}}
+    svc, _, calls = service(monkeypatch, snapshot)
+    assert svc.quotes("someone", ["2308", "3105"], NOW) == {} and calls == []
+    assert set(svc.quotes("me", ["2308", "3105"], NOW)) == {"2308", "3105"} and calls == ["3105"]
+    svc.quotes("me", ["2308", "3105"], NOW)
+    assert calls == ["3105"]
+
+
+def test_open_list_never_eats_the_holdings_budget(monkeypatch):
+    svc, collector, calls = service(monkeypatch, {})
+    collector._cycle_size = 11
+    codes = [str(1000 + n) for n in range(40)]
+    assert len(svc.quotes("me", codes, NOW)) == 19 and len(calls) == 19
+    svc.quotes("me", codes, NOW)
+    assert len(calls) == 19
+
+
+def test_open_list_stops_asking_after_a_refusal(monkeypatch):
+    svc, collector, calls = service(monkeypatch, {}, status=429)
+    assert svc.quotes("me", ["3105"], NOW) == {}
+    svc.quotes("me", ["6614"], NOW)
+    assert calls == ["3105"]

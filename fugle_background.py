@@ -10,6 +10,7 @@ import copy
 import os
 import hashlib
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
 from zoneinfo import ZoneInfo
@@ -67,6 +68,9 @@ class Collector:
         self._cooldown = 0
         self._cursor = 0
         self._lock = threading.Lock()
+        self._cycle_size = 0
+        self._extra_calls = []
+        self._extra_lock = threading.Lock()
 
     def collect(self, codes, now, previous=None):
         if not self._lock.acquire(blocking=False):
@@ -81,6 +85,7 @@ class Collector:
         # The host resolves this list from the owner's actual current positions.
         if any(not code.isalnum() or not 4 <= len(code) <= 7 for code in codes):
             raise ValueError('invalid holdings symbol')
+        self._cycle_size = len(codes)
         old = previous or {}
         quotes = {code: dict(row) for code, row in old.get('quotes', {}).items()
                   if code in codes and old.get('trading_date') == now.date().isoformat()}
@@ -137,6 +142,42 @@ class Collector:
         return result
 
 
+    def extra(self, codes, now):
+        """Quotes for a list the owner has open right now: {code: row}.
+
+        Uses only what the holdings cycle leaves of the 30 calls per minute, so
+        opening a list can never delay the holdings. Over budget: just skipped.
+        """
+        if now.weekday() >= 5 or not 540 <= now.hour*60+now.minute <= 850:
+            return {}
+        with self._extra_lock:
+            tick = self._clock()
+            if tick < self._cooldown:
+                return {}
+            self._extra_calls = [stamp for stamp in self._extra_calls if tick-stamp < 60]
+            room = max(0, 30-max(self._cycle_size, 1)-len(self._extra_calls))
+            codes = [code for code in dict.fromkeys(codes) if code.isalnum() and 4 <= len(code) <= 7][:room]
+            self._extra_calls += [tick]*len(codes)
+
+        def fetch(code):
+            if self._clock() < self._cooldown:
+                return code, None
+            try:
+                response = self._session.get(URL+code, headers={'X-API-KEY': self._key},
+                                             timeout=(2, 3), allow_redirects=False)
+                if response.status_code in (401, 403, 429):
+                    self._cooldown = max(self._cooldown, self._clock()+(60 if response.status_code == 429 else 300))
+                    return code, None
+                response.raise_for_status()
+                return code, quote_row(code, response.json(), now)
+            except (requests.RequestException, ValueError, TypeError):
+                return code, None
+        if not codes:
+            return {}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return {code: row for code, row in pool.map(fetch, codes) if row}
+
+
 class BackgroundService:
     """Owner-scoped snapshots with a lease supplied by the existing database.
 
@@ -149,6 +190,29 @@ class BackgroundService:
         self._holdings, self._load, self._save, self._lease = holdings, load, save, lease
         self._snapshot = None
         self._snapshot_lock = threading.Lock()
+        self._extra = {}
+
+    def quotes(self, uid, codes, now, keep=50):
+        """Owner only: rows for any codes on screen, from the holdings snapshot or fetched now."""
+        if not self.enabled_for(uid):
+            return {}
+        try:
+            snapshot = self.read(uid)
+        except Exception:
+            snapshot = {}
+        today = now.date().isoformat()
+        rows = snapshot.get('quotes', {}) if snapshot.get('trading_date') == today else {}
+        def usable(row, seconds):
+            return bool(row) and (row.get('closed') is True or now.timestamp()-row['observed_at']/1000 < seconds)
+        found = {code: rows[code] for code in codes if usable(rows.get(code), 150)}
+        with self._snapshot_lock:
+            extra = {code: row for code, row in self._extra.items()
+                     if datetime.fromtimestamp(row['time']/1_000_000, TZ).date() == now.date()}
+        found.update({code: extra[code] for code in codes if code not in found and usable(extra.get(code), keep)})
+        fresh = self._collector.extra([code for code in codes if code not in found], now)
+        with self._snapshot_lock:
+            self._extra = {**extra, **fresh}
+        return {**found, **fresh}
 
     def enabled_for(self, uid):
         return hmac.compare_digest(str(uid).encode(), self._owner.encode())

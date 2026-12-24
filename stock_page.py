@@ -623,7 +623,7 @@ def render_list(groups, query="", message="", close_day=""):
             'autocomplete="off" enterkeyhint="search" aria-label="搜尋股票"><button type="submit">查詢</button></form>'
             f'{msg}{"".join(radios)}<div class="sk-tabs">{"".join(tabs)}</div>{"".join(panels)}{LIST_SCRIPT}{MARKS_SCRIPT}{live_quotes.JS}'
             '<script>sbLive(document.currentScript.parentNode)</script>'
-            '<p class="sk-foot">點一檔就看它的個股概況。名稱下面是最新股價，盤中約慢 20 分鐘；股價欄是和同業、和自己過去一年比；營收看近三個月，獲利看近四季，法人看近 10 天。ETF 沒有營收和獲利。</p></div>')
+            '<p class="sk-foot">點一檔就看它的個股概況。名稱下面是最新股價，時間寫在最上面；股價欄是和同業、和自己過去一年比；營收看近三個月，獲利看近四季，法人看近 10 天。ETF 沒有營收和獲利。</p></div>')
 
 
 def render_missing(query, message):
