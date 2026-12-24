@@ -297,8 +297,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   /* 支撐壓力尺 */
 
   /* 捷徑和日報 */
-  #hv2 .hv2-feature-launcher{grid-template-columns:repeat(8,minmax(0,1fr))!important}
-  #hv2 .hv2-feature-launcher:has(button:only-of-type){grid-template-columns:repeat(7,minmax(0,1fr))!important}
+  #hv2 .hv2-feature-launcher{grid-template-columns:repeat(3,minmax(0,1fr))!important}
   #hv2 .hv2-feature-launcher>button{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:5px!important;min-width:0!important;min-height:62px!important;margin:0!important;padding:4px 0!important;border:0!important;background:none!important;box-shadow:none!important;color:var(--day-ink)!important;-webkit-text-fill-color:currentColor!important}
   #hv2 .hv2-feature-launcher>button b{font-size:12px!important;font-weight:650!important;white-space:nowrap!important;color:var(--day-ink)!important}
   #hv2 .hv2-feature-launcher>:is(a,button) b{display:block!important;margin:0!important;line-height:17px!important}

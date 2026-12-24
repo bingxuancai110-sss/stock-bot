@@ -35,7 +35,7 @@ def test_no_entries_that_the_bottom_tabs_already_have():
 def test_every_row_has_one_icon_title_and_hint():
     page = render(admin=True)
     rows = page.count('class="mp-row')
-    assert rows == 12
+    assert rows == 9
     assert page.count('class="mp-icon"') == rows
     assert page.count("<small>") == rows + 1  # 帳號卡也有一行說明
     # 舊的符號圖示不再出現
@@ -70,6 +70,8 @@ def test_account_card_and_frequent_pages_moved_off_the_bottom_bar():
     page = render(admin=False)
     assert page.index('class="mp-account"') < page.index("<h2>常用</h2>")
     frequent = page[page.index("<h2>常用</h2>"):page.index("<h2>工具</h2>")]
-    for href in ("/web/compare", "/web/leaderboard", "/web/industry-map"):
+    for href in ("/web/leaderboard", "/web/industry-map"):
         assert f'href="{href}"' in frequent
+    for gone in ("/web/compare", "/web/hot-rank", "/web/watchlist"):
+        assert gone not in page
     assert "目前風格 霧藍" in page

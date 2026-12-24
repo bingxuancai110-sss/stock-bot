@@ -109,6 +109,12 @@
       grab.addEventListener('touchend', function () { startY = null; }, { passive: true });
     });
   }
+  // 休市日開著沒關、留到隔天的頁面：不是當天的泡泡就收掉。
+  function dropOldFab() {
+    var box = document.querySelector('[data-hc-fab]');
+    var now = new Date(Date.now() + 288e5), day = now.getUTCDay();  // 台灣時間
+    if (box && day > 0 && day < 6 && box.dataset.hcFab !== now.toISOString().slice(0, 10)) box.remove();
+  }
   // 盤中（週一至週五 9:00–15:30 台北時間）停在首頁時，每 60 秒靜靜換新大盤多空，不重播動畫。
   function inSession() {
     var t = new Date(Date.now() + (new Date().getTimezoneOffset() + 480) * 60000);
@@ -148,12 +154,13 @@
   }
   // 切回 App／從背景回來時，如果超過一分鐘沒換新就馬上換。
   function onBack() {
+    if (!document.hidden) dropOldFab();
     if (!document.hidden && Date.now() - lastPulseAt > 60000) refreshNow();
   }
   document.addEventListener('visibilitychange', onBack);
   window.addEventListener('pageshow', onBack);
   var baseFill = fill;
-  fill = function () { baseFill(); fab(); autoRefresh(); };
+  fill = function () { baseFill(); dropOldFab(); fab(); autoRefresh(); };
   window.StockBotMarketPulse = { fill: fill };
   document.addEventListener('stockbot:pagecontentready', fill);
   document.addEventListener('stockbot:homedetailready', fill);

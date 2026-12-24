@@ -9,6 +9,7 @@ import re
 import caution
 import live_quotes
 import price_limits
+import stock_compare
 import wb_flow
 import wb_value
 
@@ -394,7 +395,7 @@ def render_answers(code, value, chips, kline, events, late=False, inst_until="",
         rows["events"] = _events_row(code, events, late)
     verdict = value["verdict"] if value else chips["verdict"] if chips else kline["verdict"] if kline else ""
     risk = risk_text(kline, chips if value else None)
-    return (f'<section class="wbk-card sp-qa" data-verdict="{escape(verdict, quote=True)}" data-risk="{escape(risk, quote=True)}"{" data-late" if late else ""}>'
+    return (f'<section class="wbk-card sp-qa" data-verdict="{escape(verdict, quote=True)}" data-risk="{escape(risk, quote=True)}"{" data-late" if late else ""}{" data-behind" if chips and inst_until else ""}>'
             f'{"".join(_named(rows[key]) for key in TITLES if key in rows)}</section>')
 
 
@@ -432,11 +433,11 @@ SCRIPT = """<script>(function(){
       .then(function(html){box.className='';box.innerHTML=html}).catch(function(){box.className='';delete box.dataset.ready;box.textContent='暫時讀不到，收起來再點一次。'});
   },true);
   var tabs={cost:'cost',fund:'revenue',industry:'value',chips:'chips',tdcc:'chips',tech:'trend',events:'events'};
-  /* 開頁時公告還沒抓完：晚一點只換那一列，已經點開的維持點開 */
-  function late(){
-    var old=root.querySelector('[data-q="events"]');if(!old||!root.isConnected)return;
-    fetch('/web/api/stock-page?part=events&code='+encodeURIComponent(code),{credentials:'same-origin'}).then(function(r){return r.ok?r.text():''}).then(function(html){
-      var box=document.createElement('div');box.innerHTML=html;var row=box.querySelector('[data-q="events"]');if(!row)return;
+  /* 開頁時公告還沒抓完，或法人還是前一天的：晚一點只換那一列，已經點開的維持點開 */
+  function late(key){
+    var old=root.querySelector('[data-q="'+key+'"]');if(!old||!root.isConnected)return;
+    fetch('/web/api/stock-page?'+(key==='events'?'part=events&':'')+'code='+encodeURIComponent(code),{credentials:'same-origin'}).then(function(r){return r.ok?r.text():''}).then(function(html){
+      var box=document.createElement('div');box.innerHTML=html;var row=box.querySelector('[data-q="'+key+'"]');if(!row||(key==='chips'&&box.querySelector('[data-behind]')))return;
       var news=old.querySelector('[data-lazy-src]'),slot=row.querySelector('[data-lazy-src]');
       if(news&&slot)slot.replaceWith(news);
       row.open=old.open;old.replaceWith(row);
@@ -457,7 +458,8 @@ SCRIPT = """<script>(function(){
     var risk=root.querySelector('[data-sp-risk]');
     if(risk&&qa.dataset.risk){risk.innerHTML='<b>要留意</b>';risk.appendChild(document.createTextNode(qa.dataset.risk));risk.hidden=false}
     root.classList.remove('sp-loading');
-    if('late' in qa.dataset)setTimeout(late,4000);
+    if('late' in qa.dataset)setTimeout(function(){late('events')},4000);
+    if('behind' in qa.dataset)setTimeout(function(){late('chips')},25000);
     var q=root.querySelector('[data-q="'+tabs[new URLSearchParams(location.search).get('tab')]+'"]');
     if(q){q.open=true;requestAnimationFrame(function(){q.scrollIntoView({block:'start'})})}
     return true;
@@ -479,8 +481,8 @@ def external_links(code):
 
 
 def page(code, kline_version, head_html, css, watch=""):
-    return (f'<style>{css}{PAGE_CSS}</style><div id="sp-detail" class="sp-loading" data-code="{escape(code)}" data-kline="{kline_version}"><div class="sp-top">{BACK}{watch}</div><div class="wbk">{head_html}{placeholder(code)}{external_links(code)}'
-            '<p class="sp-foot">評分和判讀只是篩選參考，不是買賣建議。資料來自證交所、櫃買中心、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div></div>' + SCRIPT)
+    return (f'<style>{css}{PAGE_CSS}</style><div id="sp-detail" class="sp-loading" data-code="{escape(code)}" data-kline="{kline_version}"><div class="sp-top">{BACK}<div class="sp-acts">{stock_compare.BUTTON}{watch}</div></div><div class="wbk">{head_html}{stock_compare.BOX}{placeholder(code)}{external_links(code)}'
+            '<p class="sp-foot">評分和判讀只是篩選參考，不是買賣建議。資料來自證交所、櫃買中心、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div></div>' + SCRIPT + stock_compare.SCRIPT)
 
 
 # 收合列的樣式；工作台內頁也用，由 main.py 換成 #wb-detail
@@ -565,7 +567,7 @@ PAGE_CSS = """
 #sp-detail .sp-ext b::after{content:" ↗";font-weight:400}
 #sp-detail .sp-ext small{font-size:11.5px!important;color:var(--soft)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #sp-detail .sp-foot{margin:4px 6px 0;font-size:12px!important;line-height:1.6;color:var(--faint)!important}
-""" + ROW_CSS + caution.DETAIL_CSS
+""" + ROW_CSS + caution.DETAIL_CSS + stock_compare.CSS
 
 
 # ───────────── 清單頁 ─────────────

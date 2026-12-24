@@ -63,12 +63,10 @@
     '/web/active-etf': function () { return chips(3) + card(b('sbk-title', 46) + b('sbk-num', 40) + b('', 76)) + list(5, 'sbk-sq'); },
     '/web/leaderboard': function () { return chips(4) + card(b('sbk-title', 40) + b('', 70)) + list(7); },
     '/web/workbench': function () { return seg() + chips(5) + b('sbk-search') + cards(4); },
-    '/web/compare': function () { return b('sbk-search') + chips(3) + card(repeat(5, function (i) { return '<div class="sbk-split">' + b('', 30) + b('', 22) + b('', 22) + '</div>'; })); },
     '/web/more': function () {
       return repeat(3, function () { return card(b('sbk-title', 30) + '<div class="sbk-tiles">' + repeat(4, function () { return '<div class="sbk-col">' + b('sbk-sq') + b('', 80) + '</div>'; }) + '</div>'); });
     },
     '/web/settings': function () { return repeat(3, function () { return card(b('sbk-title', 36) + b('', 84) + b('', 60)); }); },
-    '/web/watchlist': function () { return chips(4) + list(7, 'sbk-sq'); },
     '/web/stock-analysis': function () { return card('<strong class="sbk-name" hidden></strong>' + b('sbk-title', 34) + b('', 26) + b('', 72) + b('', 88)) + list(6); },
     '/web/trades': function () { return stats3() + list(7, 'sbk-sq'); }
   };

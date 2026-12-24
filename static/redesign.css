@@ -792,25 +792,21 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .screener-fast-card { padding:16px !important; line-height:1.6 !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .screener-fast-card a { display:inline-flex !important; align-items:center !important; min-height:36px !important; padding:0 16px !important; margin-top:10px !important; border-radius:999px !important; text-decoration:none !important; }
 
-/* 8. 其他頁面：產業地圖分段、名單儀表板標題卡 */
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.im-primary-tabs,.im-local-kinds) {
-  display:grid !important; grid-template-columns:1fr 1fr !important; gap:0 !important; padding:4px !important; margin:10px 0 !important;
+/* 8. 其他頁面：產業地圖分段 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .im-primary-tabs {
+  display:grid !important; grid-template-columns:repeat(4,1fr) !important; gap:0 !important; padding:4px !important; margin:10px 0 !important;
   border:0 !important; border-radius:14px !important; background:color-mix(in srgb,var(--st-ink) 8%,transparent) !important; box-shadow:none !important;
 }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.im-primary-tabs,.im-local-kinds) > a {
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .im-primary-tabs > a {
   display:flex !important; align-items:center !important; justify-content:center !important; min-height:40px !important; margin:0 !important; padding:6px 4px !important;
   border:0 !important; border-radius:10px !important; background:transparent !important; box-shadow:none !important;
   color:var(--st-ink-soft) !important; -webkit-text-fill-color:var(--st-ink-soft) !important; font-size:14.5px !important; font-weight:650 !important; text-decoration:none !important;
 }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.im-primary-tabs,.im-local-kinds) > a strong { font:inherit !important; color:inherit !important; -webkit-text-fill-color:currentColor !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content :is(.im-primary-tabs,.im-local-kinds) > a[aria-current="page"] {
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .im-primary-tabs > a strong { font:inherit !important; color:inherit !important; -webkit-text-fill-color:currentColor !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .im-primary-tabs > a[aria-current="page"] {
   background:var(--st-surface) !important; color:var(--st-ink) !important; -webkit-text-fill-color:var(--st-ink) !important;
   font-weight:750 !important; box-shadow:0 1px 4px rgba(16,40,64,.14) !important;
 }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .im-local-kinds > a { min-height:36px !important; font-size:13.5px !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .watch-dashboard-intro { padding:16px 18px !important; border:0 !important; background:var(--st-surface) !important; border-radius:var(--st-radius,18px) !important; box-shadow:var(--st-shadow) !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .watch-dashboard-intro h2 { margin:0 0 4px !important; font-size:19px !important; font-weight:750 !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .watch-dashboard-intro p { margin:0 !important; font-size:13px !important; font-weight:400 !important; line-height:1.55 !important; color:var(--st-ink-faint) !important; }
 
 /* 盤前、新聞、個股等頁的 section.card 原本沒有內距，文字貼邊 */
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .loading-content > section.card { padding:16px !important; margin-bottom:12px !important; }
@@ -1138,14 +1134,14 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation .allocation-item, html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation .allocation-item :is(span,b) { color:var(--st-ink) !important; -webkit-text-fill-color:var(--st-ink) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation-legend:has([aria-pressed="true"]) .allocation-item:not([aria-pressed="true"]) { opacity:.42; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .position-allocation .allocation-item[aria-pressed="true"] { background:var(--st-chip-bg, #eef3f7) !important; box-shadow:0 0 0 5px var(--st-chip-bg, #eef3f7) !important; }
-/* 今日捷徑六顆（個股、熱門排行…）：手機三格兩排，桌機一排六格。 */
+/* 今日捷徑三顆（個股、產業、大盤）：一排三格。 */
 @media (max-width:699px){
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-feature-launcher { grid-template-columns:repeat(3,minmax(0,1fr)) !important; gap:6px !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-feature-launcher > a { padding:8px 8px !important; min-height:56px !important; justify-content:flex-start !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-feature-launcher > a b { font-size:11.5px !important; letter-spacing:-.02em; white-space:nowrap !important; }
 }
 @media (min-width:700px){
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-feature-launcher { grid-template-columns:repeat(6,minmax(0,1fr)) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #hv2 .hv2-feature-launcher { grid-template-columns:repeat(3,minmax(0,1fr)) !important; }
 }
 
 /* ===== 持股頁 v4（照 mockups/positions-v5 的 C）：總覽、對齊欄位、當日走勢、從下面拉出的面板 ===== */
