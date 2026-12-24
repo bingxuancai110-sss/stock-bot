@@ -177,6 +177,22 @@ def fetch_tdcc_week(http):
     return parse_tdcc(r.content.decode("utf-8-sig", errors="ignore"))
 
 
+def parse_outstanding(text):
+    """回傳 (資料日期 YYYYMMDD, {code: 總股數})；ETF 是發行單位數。"""
+    day, out = "", {}
+    for row in csv.reader(io.StringIO(text.lstrip("\ufeff"))):
+        if len(row) >= 5 and row[2].strip() == TDCC_TOTAL and (_num(row[4]) or 0) > 0:
+            day = day or row[0].strip()
+            out[_code(row[1])] = int(_num(row[4]))
+    return day, out
+
+
+def fetch_outstanding(http):
+    r = http.get("https://opendata.tdcc.com.tw/getOD.ashx", params={"id": "1-5"}, headers=_HEADERS, timeout=40)
+    r.raise_for_status()
+    return parse_outstanding(r.content.decode("utf-8-sig", errors="ignore"))
+
+
 # ───────────── 快取與背景補資料 ─────────────
 
 class ChipStore:
