@@ -6,6 +6,7 @@
 from html import escape
 import re
 
+import caution
 import live_quotes
 import price_limits
 import wb_flow
@@ -152,7 +153,7 @@ def _inside(cards):
     return "".join(out)
 
 
-TITLES = {"etf": "這檔 ETF", "trend": "股價/技術面", "chips": "法人/籌碼", "revenue": "營收", "profit": "獲利", "value": "估值", "events": "公告/新聞"}
+TITLES = {"caution": "避雷", "etf": "這檔 ETF", "trend": "股價/技術面", "chips": "法人/籌碼", "revenue": "營收", "profit": "獲利", "value": "估值", "events": "公告/新聞"}
 
 
 def _named(row):
@@ -365,9 +366,12 @@ def _etf_row(periods):
     return _row("etf", TITLES["etf"], line, "", word, tone, body)
 
 
-def render_answers(code, value, chips, kline, events, late=False, inst_until="", etf=None):
+def render_answers(code, value, chips, kline, events, late=False, inst_until="", etf=None, warned=None):
     """每一項都可以是 None（資料讀不到或這檔沒有，例如 ETF 沒有營收），那一題就不列。"""
     rows = {}
+    if found := caution.detail(warned):
+        text, picture, word, body = found
+        rows["caution"] = _row("caution", "", text, picture, word, "warn", body)
     if etf and (row := _etf_row(etf)):
         rows["etf"] = row
     if value:
@@ -540,7 +544,7 @@ PAGE_CSS = """
 #sp-detail .sp-ext b::after{content:" ↗";font-weight:400}
 #sp-detail .sp-ext small{font-size:11.5px!important;color:var(--soft)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #sp-detail .sp-foot{margin:4px 6px 0;font-size:12px!important;line-height:1.6;color:var(--faint)!important}
-""" + ROW_CSS
+""" + ROW_CSS + caution.DETAIL_CSS
 
 
 # ───────────── 清單頁 ─────────────

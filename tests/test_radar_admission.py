@@ -84,7 +84,7 @@ def test_workbench_api_exposes_actual_deferred_status_and_limited_scope():
     ns=producer(False)
     ns.update(_is_taiwan_intraday_window=lambda:False,_screener_recent_snapshot=lambda mode:(None,''),
               _screener_snapshot_valid_for_today=lambda snap:True,
-              _workbench_screener_rows=lambda mode,snapshot:[])
+              _mark_caution=lambda rows:rows,_workbench_screener_rows=lambda mode,snapshot:[])
     install(ns,'_workbench_source_payload')
     payload=ns['_workbench_source_payload']('fixture-user','雷達')
     assert payload['ok'] and not payload['meta']['available'] and not payload['meta']['building'] and payload['meta']['deferred']
@@ -108,7 +108,7 @@ def test_stale_radar_retains_old_rows_and_date_while_requesting_one_rebuild(admi
     snapshot={'source_date':'2026-11-16','rows':[{'code':'2330'}]}
     ns.update(_is_taiwan_intraday_window=lambda:False,_screener_recent_snapshot=lambda mode:(snapshot,'shared'),
               _screener_snapshot_valid_for_today=lambda snap:False,
-              _workbench_screener_rows=lambda mode,snap:snap['rows'])
+              _mark_caution=lambda rows:rows,_workbench_screener_rows=lambda mode,snap:snap['rows'])
     install(ns,'_workbench_source_payload')
     for _ in range(2):
         result=ns['_workbench_source_payload']('fixture-user','雷達')
@@ -121,7 +121,7 @@ def test_stale_radar_retains_old_rows_and_date_while_requesting_one_rebuild(admi
 def test_current_radar_does_not_queue_another_scan():
     ns=producer();ns.update(_is_taiwan_intraday_window=lambda:False,
         _screener_recent_snapshot=lambda mode:({'rows':[{'code':'2330'}],'source_date':'2026-11-17'},'shared'),
-        _screener_snapshot_valid_for_today=lambda snap:True,_workbench_screener_rows=lambda mode,snap:snap['rows'])
+        _screener_snapshot_valid_for_today=lambda snap:True,_mark_caution=lambda rows:rows,_workbench_screener_rows=lambda mode,snap:snap['rows'])
     install(ns,'_workbench_source_payload')
     assert not ns['_workbench_source_payload']('fixture-user','雷達')['meta']['stale']
     ns['_BACKGROUND_JOB_EXECUTOR'].submit.assert_not_called()

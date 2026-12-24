@@ -137,7 +137,7 @@ def test_risk_line_adds_what_the_verdict_leaves_out():
 
 def test_short_titles_and_trimmed_valuation():
     page = sp.render_answers("1111", _value(), _chips(), _kline(), [])
-    assert [title for title in sp.TITLES.values() if f"<b>{title}</b>" in page] == [title for key, title in sp.TITLES.items() if key != "etf"]
+    assert [title for title in sp.TITLES.values() if f"<b>{title}</b>" in page] == [title for key, title in sp.TITLES.items() if key not in ("etf", "caution")]
     assert "本益成長比" not in page and "本益比" in page
     # 工作台內頁維持原本的問句
     assert "現在貴不貴？" in sp.value_rows(_value())

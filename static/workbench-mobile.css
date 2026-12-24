@@ -1091,8 +1091,9 @@
     color:var(--wb-secondary)!important;background:var(--wb-paper)!important;-webkit-text-fill-color:currentColor!important;font-size:13px!important
   }
   #stockbot-workbench :is(.wb-tools,.wb-mobile-sort,.wb-filter-panel) button.on {background:#194567!important;color:white!important;border-color:transparent!important}
-  #stockbot-workbench .wb-mobile-sort {margin:0!important;padding:0!important;gap:5px!important}
-  #stockbot-workbench .wb-meta {padding:10px 0!important;margin:0!important;gap:8px!important;color:var(--wb-secondary)!important}
+  #stockbot-workbench .wb-mobile-sort {margin:10px 0 0!important;padding:0!important;gap:5px!important}
+  #stockbot-workbench .wb-mobile-sort button {margin:0!important}
+  #stockbot-workbench .wb-meta {align-items:center!important;padding:8px 0 10px!important;margin:0!important;gap:8px!important;color:var(--wb-secondary)!important}
   #stockbot-workbench #wb-count {color:var(--wb-blue)!important;font-size:12px!important;font-weight:700!important;flex-shrink:0!important}
   #stockbot-workbench #wb-note {text-align:right!important;line-height:1.5!important}
   #stockbot-workbench .wb-row-wrap {

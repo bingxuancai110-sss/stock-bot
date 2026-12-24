@@ -455,3 +455,9 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .ig-ph .dlg .bar em { color:#8E8E93 !important; -webkit-text-fill-color:currentColor !important; }
 :root[data-ui-theme="neon"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #hv2 .hv2-more { color:var(--st-accent) !important; -webkit-text-fill-color:currentColor !important; }
 }
+
+@layer sbstyle {
+/* 避雷標示（caution.py）：每種風格都要看得出是提醒色 */
+html body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content :is(.wbx-cau,.cau-line,.cau-line span,.cau-warn,.cau-row.on b) { color:#A85A00 !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content :is(.wbx-cau,.cau-line,.cau-line span,.cau-warn,.cau-row.on b) { color:#E59A45 !important; }
+}

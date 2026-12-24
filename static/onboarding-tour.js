@@ -45,7 +45,7 @@
     { page: 'active_etf', path: '/web/active-etf', sel: ['.etf-radar-overview', '.etf-radar-breadth', '.etf-radar', '.etf-radar-status'], chapter: '主動ETF', title: '雷達',
       text: '主動式 ETF 今天整體漲跌、經理人加碼與減碼的檔數，比例條一眼看出來。' },
     { page: 'screener', path: '/web/workbench', sel: ['.wb-tabs', '.wb-asset-tabs'], chapter: '選股', title: '策略分類',
-      text: '波段、雷達、籌碼、黑馬、成效。波段每週五收盤後選一次股；點分頁就切換。' },
+      text: '波段、雷達、籌碼、成效。波段每週五收盤後選一次股；點分頁就切換。' },
     { page: 'screener', path: '/web/workbench', sel: ['.wb-row-wrap', '.wb-rich-row', '.wb-row', '.wb-table', '.sw-card'], chapter: '選股', title: '名單與理由',
       text: '名單上的股票都附上榜依據；波段分頁還寫出選股規則和過去五年的回測。點一檔看完整分析。' },
     { page: 'more', path: '/web/more', sel: ['.mp-group'], chapter: '更多', title: '常用與工具',
