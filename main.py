@@ -30376,11 +30376,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1224b">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1224c">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-33">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-1">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
-<script defer src="/static/onboarding-tour.js?v=home-1224"></script>
+<script defer src="/static/onboarding-tour.js?v=home-1224b"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
