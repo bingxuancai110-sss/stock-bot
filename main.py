@@ -28804,7 +28804,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 {IOS_SPLASH_LINKS}
 <script src="/static/haptics.js?v=14" defer></script>
 <title>{title}｜台股 BOT</title>
-<style>@layer todaytop,sbstyle;</style>
+<style>@layer sbhome;</style><style>@layer todaytop,sbstyle;</style>
 <style>{BASE_CSS}</style>
 <style>{page_extra_css}</style>
 {workbench_route_link}
@@ -30374,6 +30374,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/fugle-live.js?v=20261221-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1224b">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-32">
+<link rel="stylesheet" href="/static/theme-refine.css?v=refine-1">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1224"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -46089,6 +46090,7 @@ def web_trim_planner(uid):
             page = source.read()
         payload = json.dumps(bootstrap, ensure_ascii=False, separators=(",", ":"))
         payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+        page = page.replace('<html lang="zh-Hant">', f'<html lang="zh-Hant" data-ui-theme="{get_web_ui_theme(uid)}">', 1)
         page = page.replace("__BOT_BOOTSTRAP_JSON__", payload)
         page = page.replace("__BOT_PORTFOLIO_VALUE__", str(round(total)))
         page = page.replace("__BOT_RELATIVE_TREND_PANEL__", trend_panel)
