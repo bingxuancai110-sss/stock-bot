@@ -25044,28 +25044,10 @@ input:focus,select:focus{outline:2px solid rgba(23,105,176,.25);border-color:#17
   .lotmark-date{color:var(--ink-faint);font-variant-numeric:tabular-nums}
   .lotmark-sh{font-variant-numeric:tabular-nums}
   .lotmark-px{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
-  .chip-head b{font-size:16px}
-  .chip-sub-tag{margin-left:7px;padding:2px 7px;background:var(--paper-2);border-radius:4px;color:var(--ink-faint);font-size:10px;vertical-align:middle}
-  .chip-head .sub{display:block;color:var(--ink-faint);font-size:11px;margin-top:2px}
-  .chip-summary{margin:9px 0 11px;padding:8px 10px;background:var(--paper-2);
-    border-radius:8px;color:var(--ink-soft);font-size:11.5px;line-height:1.6}
-  .chip-row{display:grid;grid-template-columns:104px 1fr 46px;gap:7px;
-    align-items:center;padding:3px 0;font-size:11px}
-  .chip-price{color:var(--ink-faint);font-variant-numeric:tabular-nums}
-  .chip-bar{background:var(--paper-2);height:13px;border-radius:3px;overflow:hidden}
-  .chip-bar i{display:block;height:100%}
-  .chip-pct{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink-soft)}
-  .chip-tag{color:var(--brass);font-weight:700;font-size:10px}
   .chip-note{margin-top:11px;color:var(--ink-faint);font-size:10.5px;line-height:1.6}
-  .chip-now{display:flex;align-items:center;gap:8px;margin:5px 0;color:var(--brass);font-size:11px;font-weight:700}
-  .chip-now::before,.chip-now::after{content:'';flex:1;border-top:1px dashed currentColor}
   .chip-how{margin-top:8px}
   .chip-how>summary{display:flex!important;align-items:center;justify-content:space-between;cursor:pointer;color:var(--ink-soft);font-size:11.5px}
   .chipdist-body{padding:4px 0 8px}
-  @media(max-width:640px){
-    .chip-row{grid-template-columns:92px 1fr 42px;gap:5px;font-size:10.5px}
-    .chip-price{font-size:10px}
-  }
   .realized-collapse{margin:22px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
   .realized-collapse>summary{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:15px 0;cursor:pointer;list-style:none;font-weight:700;color:var(--ink)}
   .realized-collapse>summary::-webkit-details-marker{display:none}

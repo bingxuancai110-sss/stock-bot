@@ -26,7 +26,7 @@ def test_new_buyers_replace_old_holders_in_proportion():
     assert data["profit"] == pytest.approx(.5)
     assert data["unknown"] == pytest.approx(.25)
     assert data["average"] == pytest.approx((100 * .25 + 50 * .5) / .75)
-    assert sum(b["ratio"] for b in data["bins"]) + data["unknown"] == pytest.approx(1)
+    assert data["trapped"] + data["profit"] + data["unknown"] == pytest.approx(1)
 
 
 def test_day_trades_do_not_change_holders():
@@ -48,8 +48,30 @@ def test_dividends_lower_the_cost_and_filled_days_keep_the_factor():
 def test_a_day_straddling_the_price_is_split_not_dropped():
     data = cost_basis.compute(_stock([(90, 110, 105, 1000)]), 1000)
     assert data["trapped"] == pytest.approx(.25)
-    assert sum(b["ratio"] for b in data["bins"] if b["above"]) == pytest.approx(.25)
-    assert any(b["high"] == pytest.approx(105) for b in data["bins"])
+    assert data["profit"] == pytest.approx(.75)
+
+
+def test_zone_finds_where_most_holders_bought():
+    parts = [(100, 110, .3), (150, 151, .05)]
+    start, end, share = cost_basis._zone(parts, 90, 160)
+    assert 97 < start < 102 and 108 < end < 113
+    assert share == pytest.approx(.3, abs=.04)
+    assert cost_basis._zone(parts, 200, 300) is None
+    assert cost_basis._zone(parts, 100, 100) is None
+
+
+def test_weekly_bars_keep_the_extremes_and_last_close():
+    bars = [("2026-12-21", 10, 12, 9, 11), ("2026-12-22", 11, 15, 10, 14), ("2026-12-28", 14, 16, 13, 15)]
+    assert cost_basis._weekly(bars) == [["2026-12-21", 10, 15, 9, 14], ["2026-12-28", 14, 16, 13, 15]]
+
+
+def test_periods_only_show_when_there_is_enough_history():
+    rows = [(100 + i % 7, 104 + i % 7, 102 + i % 7, 10) for i in range(120)]
+    short = cost_basis.render("1111", "測試", cost_basis.compute(_stock(rows[:30]), 1000))
+    full = cost_basis.render("1111", "測試", cost_basis.compute(_stock(rows), 1000))
+    assert [text in short for text in ("三個月", "半年", "一年")] == [True, False, False]
+    assert [text in full for text in ("三個月", "半年", "一年")] == [True, True, True]
+    assert full.count(" checked") == 1
 
 
 def test_ratio_uses_the_quarter_of_that_day():
@@ -67,9 +89,11 @@ def test_not_enough_data_is_reported_instead_of_guessed():
 def test_page_says_the_three_shares_and_that_it_is_an_estimate():
     html = cost_basis.render("1111", "<測試>", cost_basis.compute(
         _stock([(100, 100, 100, 500), (50, 50, 50, 500), (60, 60, 60, 0)]), 1000))
-    for text in ("平均成本約 <b>66.7</b>", "<b>25%</b> 套牢", "<b>50%</b> 獲利", "2026 年 1 月以前就持有", "現價 60.00", "估算", "&lt;測試&gt;"):
+    for text in ("<b>66.7</b>", "套牢 25%", "賺錢 50%", "查不到 25%", "2026 年 1 月以前就持有", "估算", "&lt;測試&gt;"):
         assert text in html
-    assert html.count('class="chip-now"') == 1
+    assert "<測試>" not in html
+    # 賺錢紅、套牢綠，和持股頁同一個意思
+    assert '<span class="cb-up">賺錢' in html and '<span class="cb-down">套牢' in html
 
 
 def test_bundled_ratios_cover_listed_otc_and_etf():

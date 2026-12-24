@@ -8,14 +8,15 @@
 
 只做計算與排版，不連網、不碰資料庫。
 """
+from datetime import date
 from html import escape
 import gzip
 import json
 from pathlib import Path
 
 RATIO_FILE = Path(__file__).with_name("data") / "daytrade_ratio.json.gz"
-ROWS = 12          # 圖上大約分幾格
-EDGE = 0.01        # 頭尾各 1% 的極端價位併進最外面那格
+LEVELS = 48        # 熱區上下切幾層
+PERIODS = (("3m", "三個月", 62), ("6m", "半年", 123), ("1y", "一年", 245))
 _RATIOS = None
 
 
@@ -76,26 +77,54 @@ def _share_between(parts, start, end):
     return total
 
 
-def _edges(parts, price):
-    """分格的價位：現價剛好落在格線上，上下兩邊才不會混在同一格。"""
-    middles = sorted(((low + high) / 2, weight) for low, high, weight in parts)
-    known = sum(weight for _m, weight in middles)
-    low = high = None
-    seen = 0.0
-    for middle, weight in middles:
-        seen += weight
-        if low is None and seen >= known * EDGE:
-            low = middle
-        if high is None and seen >= known * (1 - EDGE):
-            high = middle
-    low, high = min(low, price), max(high, price)
-    step = (high - low) / ROWS
-    if step <= price * 1e-6:
+def _curve(parts, low, high):
+    """每個價位有多少持股，兩旁略作平滑；只給畫圖和找密集區用。"""
+    step = (high - low) / LEVELS
+    raw = [_share_between(parts, low + step * i, low + step * (i + 1)) for i in range(LEVELS)]
+    return [sum(k * raw[min(max(i + j - 2, 0), LEVELS - 1)] for j, k in enumerate((1, 2, 3, 2, 1))) / 9 for i in range(LEVELS)]
+
+
+def _zone(parts, low, high):
+    """這段價位裡最多人買的一區：(低, 高, 占總股數比例)；幾乎沒人就回 None。"""
+    if high - low <= 0:
         return None
-    below = max(1, round((price - low) / step))
-    above = max(1, round((high - price) / step))
-    below = min(below, int((price - price * 1e-6) / step) or 1)   # 價位不能變成負的
-    return [price + step * k for k in range(-below, above + 1)]
+    curve = _curve(parts, low, high)
+    peak = max(range(LEVELS), key=curve.__getitem__)
+    first = last = peak
+    while first > 0 and curve[first - 1] >= curve[peak] * .6 and peak - first < LEVELS // 5:
+        first -= 1
+    while last < LEVELS - 1 and curve[last + 1] >= curve[peak] * .6 and last - peak < LEVELS // 5:
+        last += 1
+    step = (high - low) / LEVELS
+    start, end = low + step * first, low + step * (last + 1)
+    share = _share_between(parts, start, end)
+    return (start, end, share) if share >= .005 else None
+
+
+def _weekly(bars):
+    """日 K 併成週 K；一年份的日 K 在手機上會細到看不清楚。"""
+    out, week = [], None
+    for day, open_, high, low, close in bars:
+        key = date.fromisoformat(day).isocalendar()[:2]
+        if key != week:
+            out.append([day, open_, high, low, close])
+            week = key
+        else:
+            row = out[-1]
+            row[2], row[3], row[4] = max(row[2], high), min(row[3], low), close
+    return out
+
+
+def _bars(stock):
+    """[(日期, 開, 高, 低, 收)]；缺的欄位用收盤補。"""
+    closes = stock["closes"]
+    columns = [stock.get(name) if len(stock.get(name) or []) == len(closes) else closes for name in ("opens", "highs", "lows")]
+    out = []
+    for day, close, open_, high, low in list(zip(stock["close_dates"], closes, *columns))[-PERIODS[-1][2]:]:
+        if close:
+            open_ = open_ or close
+            out.append((str(day)[:10], open_, max(high or close, open_, close), min(low or close, open_, close), close))
+    return out
 
 
 def compute(stock, shares, ratios=()):
@@ -109,17 +138,11 @@ def compute(stock, shares, ratios=()):
     price = float(closes[-1])
     parts, unknown = layers(stock, float(shares), ratios)
     known = sum(weight for _l, _h, weight in parts)
-    edges = _edges(parts, price) if known > 0 else None
-    if not edges:
+    if known <= 0:
         return None
     far = float("inf")
-    bins = []
-    for i, (start, end) in enumerate(zip(edges, edges[1:])):
-        first, last = i == 0, i == len(edges) - 2
-        bins.append({"low": start, "high": end, "first": first, "last": last, "above": start >= price - price * 1e-9,
-                     "ratio": _share_between(parts, -far if first else start, far if last else end)})
     trapped = _share_between(parts, price, far)
-    return {"price": price, "bins": bins, "trapped": trapped, "profit": known - trapped, "unknown": unknown,
+    return {"price": price, "parts": parts, "bars": _bars(stock), "trapped": trapped, "profit": known - trapped, "unknown": unknown,
             "average": sum((low + high) / 2 * weight for low, high, weight in parts) / known,
             "since": str(stock["close_dates"][0])[:10], "days": len(parts)}
 
@@ -132,35 +155,111 @@ def _pct(value):
     return "不到 1%" if 0 < value < .01 else f"{value * 100:.0f}%"
 
 
+# 樣式跟著內容一起送：外框頁面還是舊版時，圖也不會變成一團黑
+CSS = """.cb{--cb-heat:var(--brass,#2f6f9f)}.cb h4{margin:0 0 12px;font-size:16px;color:var(--ink)}.cb h4 small{margin-left:8px;font-size:12px;font-weight:400;color:var(--ink-soft)}
+.cb-stats{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px;margin-bottom:14px}.cb-stats p{margin:0;min-width:0}
+.cb-stats small{display:block;font-size:12px;color:var(--ink-soft)}.cb-stats b{font-size:20px;line-height:1.35;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cb-pick{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}.cb-tabs{display:flex;gap:4px;padding:3px;margin-bottom:10px;border-radius:9px;background:var(--paper-2)}
+.cb-tabs label{flex:1;padding:8px 0;border-radius:7px;font-size:13px;font-weight:600;text-align:center;color:var(--ink-soft)!important;background:none!important;cursor:pointer;--sb-feedback-surface:transparent!important;--sb-feedback-ink:var(--ink-soft)!important}.cb-view{display:none}
+.cb-3m:checked~.cb-tabs .cb-t-3m,.cb-6m:checked~.cb-tabs .cb-t-6m,.cb-1y:checked~.cb-tabs .cb-t-1y{background:var(--card)!important;color:var(--ink)!important;--sb-feedback-surface:var(--card)!important;--sb-feedback-ink:var(--ink)!important;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.cb-3m:checked~.cb-v-3m,.cb-6m:checked~.cb-v-6m,.cb-1y:checked~.cb-v-1y{display:block}.cb-pick:focus-visible~.cb-tabs{outline:2px solid var(--cb-heat)}
+.cb-chart{display:block;width:100%;height:auto}.cb-chart text{font-size:12px;fill:var(--ink-soft);font-variant-numeric:tabular-nums}.cb-chart .cb-hot{font-weight:700;fill:var(--cb-heat)}
+.cb-chart .cb-note{font-size:11.5px;font-weight:700;fill:var(--cb-heat);stroke:var(--card);stroke-width:3.5px;paint-order:stroke}.cb-chart .cb-off{font-weight:700;fill:var(--ink)}
+.cb-chart stop{stop-color:var(--cb-heat)}.cb-frame{fill:none;stroke:var(--sep)}.cb-pill{fill:var(--ink)}.cb-chart .cb-pill-text{font-weight:700;fill:var(--card)}
+.cb-k{stroke-width:1}.cb-k.up{stroke:var(--up);fill:var(--up)}.cb-k.down{stroke:var(--down);fill:var(--down)}.cb-k.flat{stroke:var(--ink-faint);fill:var(--ink-faint)}
+.cb-now{stroke:var(--ink);stroke-dasharray:4 3}.cb-avg{stroke:var(--cb-heat);stroke-width:2}.cb-key{display:flex;align-items:center;gap:7px;margin:4px 0 0;font-size:12px;color:var(--ink-soft)}
+.cb-key i{width:72px;height:8px;border-radius:4px;border:1px solid var(--sep);background:linear-gradient(90deg,transparent,var(--cb-heat));opacity:.75}
+.cb-zones{margin:12px 0 0;border-top:1px solid var(--sep)}.cb-zones p{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin:0;padding:10px 0;border-bottom:1px solid var(--sep);font-size:12px;color:var(--ink-soft)}
+.cb-zones b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}.cb-zones span:nth-child(even){text-align:right}
+.cb-split{display:flex;gap:2px;height:10px;margin-top:16px;border-radius:5px;overflow:hidden}.cb-split i{display:block}
+.cb-split .cb-up{background:var(--up)}.cb-split .cb-down{background:var(--down)}.cb-split .cb-none{background:var(--ink-faint);opacity:.5}
+.cb-legend{display:flex;justify-content:space-between;margin-top:6px;font-size:13px;font-weight:700;color:var(--ink-soft)}.cb-legend .cb-up{color:var(--up)}.cb-legend .cb-down{color:var(--down)}"""
+
+
+def _view(code, key, bars, data):
+    """一個期間的 K 線：背景顏色越深越多人買在那裡，右邊標現價和最密集的價位。"""
+    width, plot, height = 350, 296, 236
+    price, average, parts = data["price"], data["average"], data["parts"]
+    if key == "1y":
+        bars = _weekly(bars)
+    low, high = min(min(b[3] for b in bars), price), max(max(b[2] for b in bars), price)
+    pad = (high - low) * .06 or price * .02
+    low, high = max(low - pad, 0), high + pad
+    y = lambda value: height - (value - low) / (high - low) * height
+    curve = _curve(parts, low, high)
+    top = max(curve) or 1
+    heat = f"cb-{escape(str(code))}-{key}"
+    stops = "".join(f'<stop offset="{(i + .5) / LEVELS:.3f}" stop-opacity="{(v / top) ** 1.4 * .6:.3f}"/>' for i, v in enumerate(reversed(curve)))
+    slot = plot / len(bars)
+    candles = {"up": "", "down": "", "flat": ""}
+    for i, (_day, open_, up, down, close) in enumerate(bars):
+        middle, body = slot * (i + .5), max(slot * .66, 1)
+        tone = "up" if close > open_ else "down" if close < open_ else "flat"
+        head, tail = y(max(open_, close)), y(min(open_, close))
+        candles[tone] += (f"M{middle:.1f} {y(up):.1f}V{y(down):.1f}M{middle - body / 2:.1f} {head:.1f}h{body:.1f}"
+                          f"v{max(tail - head, .6):.1f}h-{body:.1f}z")
+    now = y(price)
+    out = (f'<svg class="cb-chart" viewBox="0 0 {width} {height + 20}" role="img" aria-label="K 線與成本熱區，現價 {_money(price)}">'
+           f'<defs><linearGradient id="{heat}" x1="0" y1="0" x2="0" y2="1">{stops}</linearGradient></defs>'
+           f'<rect width="{plot}" height="{height}" rx="6" fill="url(#{heat})"/><rect class="cb-frame" x=".5" y=".5" width="{plot - 1}" height="{height - 1}" rx="6"/>'
+           + "".join(f'<path class="cb-k {tone}" d="{path}"/>' for tone, path in candles.items() if path))
+    used, zones = [now], []
+    for above, zone in ((True, _zone(parts, price, high)), (False, _zone(parts, low, price))):
+        if not zone:
+            continue
+        start, end, share = zone
+        gap = ((start + end) / 2 / price - 1) * 100
+        zones.append(f'<p><span>{"上方最多人套牢" if above else "下方最多人買在"}</span><span>占全部股票</span>'
+                     f'<b>{_money(start)}–{_money(end)}</b><span><b>{_pct(share)}</b>　離現價 {gap:+.0f}%</span></p>')
+        at = min(max(y((start + end) / 2), 12), height - 6)
+        if all(abs(at - other) > 17 for other in used):
+            used.append(at)
+            out += f'<text class="cb-hot" x="{plot + 6}" y="{at + 4:.1f}">{_money((start + end) / 2)}</text>'
+    if low < average < high:
+        at = y(average)
+        out += (f'<path class="cb-avg" d="M0 {at:.1f}H{plot}"/>'
+                f'<text class="cb-note" x="6" y="{at - 6 if at > 24 else at + 15:.1f}">平均成本 {_money(average)}</text>')
+    out += (f'<path class="cb-now" d="M0 {now:.1f}H{plot}"/><rect class="cb-pill" x="{plot + 2}" y="{now - 10:.1f}" width="52" height="20" rx="5"/>'
+            f'<text class="cb-pill-text" x="{plot + 28}" y="{now + 4:.1f}" text-anchor="middle">{_money(price)}</text>'
+            f'<text x="0" y="{height + 16}">{int(bars[0][0][5:7])}/{int(bars[0][0][8:10])}</text>'
+            f'<text x="{plot / 2:.0f}" y="{height + 16}" text-anchor="middle">{"週 K" if key == "1y" else "日 K"}</text>'
+            f'<text x="{plot}" y="{height + 16}" text-anchor="end">{int(bars[-1][0][5:7])}/{int(bars[-1][0][8:10])}</text></svg>')
+    outside = []
+    if not low < average < high:
+        outside.append(f'平均成本 {_money(average)} 在圖的{"下方" if average <= low else "上方"}')
+    under, over = _share_between(parts, float("-inf"), low), _share_between(parts, high, float("inf"))
+    if under >= .01:
+        outside.append(f"有 {_pct(under)} 的股票買在 {_money(low)} 以下")
+    if over >= .01:
+        outside.append(f"有 {_pct(over)} 的股票買在 {_money(high)} 以上")
+    return (out + '<p class="cb-key"><i></i>藍色越濃，越多人買在那裡</p>'
+            + (f'<div class="chip-note">圖沒畫到的：{"；".join(outside)}。</div>' if outside else "")
+            + (f'<div class="cb-zones">{"".join(zones)}</div>' if zones else ""))
+
+
 def render(code, name, data):
-    """上面兩句結論，中間橫條圖（紅＝套牢、綠＝獲利），下面說明怎麼算。"""
+    """三個數字、可切換期間的 K 線熱區、賺錢與套牢的比例條，最後說明怎麼算。"""
     if not data:
         return '<div class="sub">這檔的日線或股數資料不足，還算不出大家的成本。</div>'
-    price, average = data["price"], data["average"]
+    price, average, bars = data["price"], data["average"], data["bars"]
     gap = (price / average - 1) * 100
-    versus = "和平均成本差不多" if abs(gap) < 1 else f'比平均成本{"高" if gap > 0 else "低"} {abs(gap):.0f}%'
-    top = max(b["ratio"] for b in data["bins"]) or 1
-    rows, marked = [], False
-    line = f'<div class="chip-now"><span>現價 {price:,.2f}</span></div>'
-    for b in reversed(data["bins"]):
-        if not b["above"] and not marked:
-            rows.append(line)
-            marked = True
-        label = (f'{_money(b["high"])} 以下' if b["first"] else f'{_money(b["low"])} 以上' if b["last"]
-                 else f'{_money(b["low"])}–{_money(b["high"])}')
-        rows.append(f'<div class="chip-row"><span class="chip-price">{label}</span><span class="chip-bar">'
-                    f'<i style="width:{max(1.0, b["ratio"] / top * 100):.1f}%;background:{"#A82A20" if b["above"] else "#155C42"}"></i></span>'
-                    f'<span class="chip-pct">{b["ratio"] * 100:.1f}%</span></div>')
+    versus = "差不多" if abs(gap) < 1 else f'{"高" if gap > 0 else "低"} {abs(gap):.0f}%'
     year, month = data["since"][:4], int(data["since"][5:7])
-    old = (f'，另外 {_pct(data["unknown"])} 在 {year} 年 {month} 月以前就持有，查不到成本' if data["unknown"] >= .005 else "")
+    shares = [("up", "賺錢", data["profit"]), ("none", "查不到", data["unknown"]), ("down", "套牢", data["trapped"])]
+    shares = [row for row in shares if row[0] != "none" or row[2] >= .005]
+    old = f'<div class="chip-note">灰色的人在 {year} 年 {month} 月以前就持有，查不到成本。</div>' if len(shares) == 3 else ""
+    group = f"cb-{escape(str(code))}"
+    # 上市不久、資料不夠長的，不重複給同一張圖
+    periods = [p for i, p in enumerate(PERIODS) if not i or len(bars) > PERIODS[i - 1][2]]
+    picks = "".join(f'<input class="cb-pick cb-{key}" type="radio" name="{group}" id="{group}-{key}-p"{" checked" if key == "3m" else ""}>' for key, _t, _n in periods)
+    tabs = "".join(f'<label class="cb-t-{key}" for="{group}-{key}-p">{text}</label>' for key, text, _n in periods)
+    views = "".join(f'<div class="cb-view cb-v-{key}">{_view(code, key, bars[-count:], data)}</div>' for key, _t, count in periods)
     return f"""
-<div class="chip-head"><b>{escape(str(name))}</b><span class="chip-sub-tag">估算</span>
-  <span class="sub">{escape(str(code))}・現價 {price:,.2f}</span></div>
-<div class="chip-summary">大家的平均成本約 <b>{_money(average)}</b> 元，現價{versus}。<br>
-  現在的持股約 <b>{_pct(data["trapped"])}</b> 套牢、<b>{_pct(data["profit"])}</b> 獲利{old}。</div>
-{''.join(rows)}
-<div class="chip-note">紅色是買在現價之上的人，股價漲回那裡時可能想解套賣出；綠色是目前賺錢的人。百分比是占全部股數。</div>
+<style>{CSS}</style><div class="cb"><h4>{escape(str(name))}<small>{escape(str(code))}・估算</small></h4>
+<div class="cb-stats"><p><small>大家的平均成本</small><b>{_money(average)}</b></p><p><small>現價</small><b>{_money(price)}</b></p><p><small>現價比成本</small><b>{versus}</b></p></div>
+{picks}<div class="cb-tabs">{tabs}</div>{views}
+<div class="cb-split">{''.join(f'<i class="cb-{tone}" style="width:{value * 100:.1f}%"></i>' for tone, _t, value in shares)}</div>
+<div class="cb-legend">{''.join(f'<span class="cb-{tone}">{text} {_pct(value)}</span>' for tone, text, value in shares)}</div>{old}
 <details class="chip-how"><summary>怎麼算的？</summary><div class="chip-note">
-  從 {year} 年 {month} 月開始，每天看有多少股票換了主人（成交量扣掉當沖，除以總股數），新買的人用當天的價位，原本的股東按比例減少，一路算到今天。
-  領過的股利已經從成本扣掉。<br>
-  沒有人公布每位股東的買價，所以這是估算：它假設每位股東賣出的機會一樣，長期不賣的大股東實際成本可能更低。</div></details>"""
+  從 {year} 年 {month} 月開始，每天看有多少股票換了主人（成交量扣掉當沖，除以總股數），新買的人用當天的價位，原本的股東按比例減少，一路算到今天。領過的股利已經從成本扣掉。<br>
+  沒有人公布每位股東的買價，所以這是估算：它假設每位股東賣出的機會一樣，長期不賣的大股東實際成本可能更低。</div></details></div>"""
