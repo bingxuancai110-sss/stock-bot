@@ -115,6 +115,7 @@ def turning_points(bars, factors):
     bars 由舊到新，每根 (日期, 收盤, 最高, 最低)；factors 是同一天的還原比例，除息日不會被當成跌破。
     state: ahead 還在中間、inside 今天碰到壓力、broke 剛站上壓力、failed 剛跌破支撐。
     high 壓力、stop 支撐 (沒有就是 None)；line 是剛被站上或跌破的那個價位。
+    trail 移動停損價、peak 近 60 天最高收盤，支撐太遠時才有。
     """
     last = len(bars) - 1
     if last < 24:
@@ -122,7 +123,8 @@ def turning_points(bars, factors):
     around = lambda t: price_levels.pair(bars[max(0, t - 60):t], bars[t][1])
     price = bars[last][1]
     support, resistance = around(last)
-    found = {"state": "ahead", "high": resistance, "stop": support, "line": None}
+    trail, peak = price_levels.trail([bar[1] * factor / factors[last] for bar, factor in zip(bars, factors)], support)
+    found = {"state": "ahead", "high": resistance, "stop": support, "trail": trail, "peak": peak, "line": None}
     if resistance and bars[last][2] >= resistance:
         found["state"] = "inside"
     for t in range(last, last - RECENT, -1):
@@ -207,7 +209,7 @@ CSS = """.cb{--cb-heat:var(--brass,#2f6f9f)}.cb h4{margin:0 0 12px;font-size:16p
 .cb-zones{margin:12px 0 0;border-top:1px solid var(--sep)}.cb-zones p{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin:0;padding:10px 0;border-bottom:1px solid var(--sep);font-size:12px;color:var(--ink-soft)}
 .cb-zones b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}.cb-zones span:nth-child(even){text-align:right}
 .cb-plan{margin:0 0 14px;padding:12px;border-radius:12px;background:var(--paper-2)}.cb-title{font-size:17px;font-weight:700;color:var(--ink)}.cb-plan p{margin:4px 0 0;font-size:13px;line-height:1.55;color:var(--ink-soft)}
-.cb-two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.cb-two>div{padding:9px 10px;border-radius:9px;background:var(--card)}.cb-two small,.cb-two span{display:block;font-size:12px;color:var(--ink-soft)}
+.cb-two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.cb-two>div{padding:9px 10px;border-radius:9px;background:var(--card)}.cb-two>.cb-trail{grid-column:1/-1}.cb-two small,.cb-two span{display:block;font-size:12px;color:var(--ink-soft)}
 .cb-two b{font-size:20px;line-height:1.35;font-variant-numeric:tabular-nums}.cb-two b.cb-up{color:var(--up)!important;-webkit-text-fill-color:currentColor!important}.cb-two b.cb-down{color:var(--down)!important;-webkit-text-fill-color:currentColor!important}.cb-plan .cb-past{font-size:12px}
 .cb-s-broke .cb-title{color:var(--up)!important}.cb-s-failed .cb-title{color:var(--down)!important}.cb-rule{stroke-width:1.6}.cb-rule.up{stroke:var(--up)}.cb-rule.down{stroke:var(--down)}
 .cb-chart .cb-word{font-weight:700;stroke:var(--card);stroke-width:3.5px;paint-order:stroke}.cb-chart .cb-word.up{fill:var(--up)}.cb-chart .cb-word.down{fill:var(--down)}
@@ -244,7 +246,7 @@ def _view(code, key, bars, data):
            f'<rect width="{plot}" height="{height}" rx="6" fill="url(#{heat})"/><rect class="cb-frame" x=".5" y=".5" width="{plot - 1}" height="{height - 1}" rx="6"/>'
            + "".join(f'<path class="cb-k {tone}" d="{path}"/>' for tone, path in candles.items() if path))
     zones, block = [], data["pressure"] or {}
-    for value, tone, text in ((block.get("high"), "up", "壓力"), (block.get("stop"), "down", "支撐")):
+    for value, tone, text in ((block.get("high"), "up", "壓力"), (block.get("stop"), "down", "支撐"), (block.get("trail"), "down", "移動停損")):
         if value and low < value < high:
             at = y(value)
             # 壓力寫在線的上面、支撐寫在線的下面，兩條線再近字也不會疊在一起
@@ -282,6 +284,10 @@ def _view(code, key, bars, data):
 # 賣掉之後的那段時間，續跌和漲回去各約一半。
 PAST = "這兩個價位不能預測漲跌，用處是控制虧損。過去十年，收盤跌破支撐就賣，60 天裡最差的一成，虧損從約 20% 縮小到 13%，代價是平均少賺約 1.2%。賣掉之後，續跌和漲回去大約各半。以上沒扣手續費和稅，也不保證這次一樣。"
 
+# 同一批股票裡，支撐離現價超過兩成的 10,824 次：一直抱著最差的一成虧 25%、平均賺 5.2%；
+# 收盤比最高收盤低兩成就隔天賣，最差的一成虧 20%、平均賺 2.7%。碰到這種支撐之後守住 37%、跌破 53%，和隨便一條線差不多。
+PAST_FAR = "支撐太遠時改用移動停損：收盤比近 60 天最高收盤低兩成就賣。過去十年，60 天裡最差的一成，虧損從約 25% 縮小到 20%，代價是平均少賺約 2.5%。跌到起漲點後，守住的不到四成，別指望它一定反彈。以上沒扣手續費和稅，也不保證這次一樣。"
+
 
 def _advice(data):
     """壓力和支撐：哪個收盤價續抱、哪個收盤價停損。"""
@@ -303,6 +309,11 @@ def _advice(data):
     far_stop = bool(stop) and price_levels.far(stop, price)
     if far_stop:
         text = f"支撐在 {price_levels.text(stop)}，還要再跌 {(1 - stop / price) * 100:.0f}% 才到，別等到那裡才停損。"
+    trail, peak = block["trail"], block["peak"]
+    if trail:
+        text = f"{'支撐太遠' if stop else '下面沒有支撐'}，先看移動停損：收盤跌破 {price_levels.text(trail)} 就賣。"
+    elif peak:
+        text += f"現價已經比近 60 天最高收盤低 {(1 - price / peak) * 100:.0f}%。"
     freed = _share_between(data["parts"], price, high) if high else 0
     if freed >= .01:
         text += f"漲到壓力之前，有 {_pct(freed)} 的股票會解套。"
@@ -314,8 +325,10 @@ def _advice(data):
         return f'<div><small>{label}　{(value / price - 1) * 100:+.1f}%</small><b class="cb-{tone}" {paint}>{price_levels.text(value)}</b><span>{action}</span></div>'
 
     return (f'<div class="cb-plan cb-s-{state}"><div class="cb-title">{title}</div><p>{text}</p><div class="cb-two">'
-            f'{box("壓力", high, "up", "收盤站上，續抱")}{box("支撐", stop, "down", "太遠，不適合當停損" if far_stop else "收盤跌破，停損")}</div>{BUTTON_SLOT}'
-            + (f'<p class="cb-past">{PAST}</p>' if stop and not far_stop else "") + "</div>")
+            f'{box("壓力", high, "up", "收盤站上，續抱")}{box("支撐", stop, "down", "太遠，不適合當停損" if far_stop else "收盤跌破，停損")}'
+            + (f'<div class="cb-trail">{box("移動停損", trail, "down", "收盤跌破就賣，股價創新高會跟著往上移")[5:]}' if trail else "")
+            + f'</div>{BUTTON_SLOT}'
+            + (f'<p class="cb-past">{PAST_FAR if trail else PAST}</p>' if trail or stop and not far_stop else "") + "</div>")
 
 
 def render(code, name, data):

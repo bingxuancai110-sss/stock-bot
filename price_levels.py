@@ -7,6 +7,11 @@ bars 由舊到新，每根是 (日期, 收盤, 最高, 最低, …)。
 RADIUS = 2
 TOLERANCE = 0.015
 FAR = 0.20         # 離現價超過兩成：價位照樣列，但要說明太遠，不適合等到那裡才停損
+LAUNCH_DAYS = 20   # 起漲點最多往回找幾天
+BASE_DAYS = 5      # 整理區至少幾天
+BASE_RANGE = 1.12  # 整理區的收盤價高低最多差多少
+LIMIT = 1.11       # 一天漲超過這個幅度是減資之類的調整，不是跳空
+TRAIL = 0.80       # 移動停損：近 60 天最高收盤價的幾成
 
 
 def _pivots(bars, side):
@@ -23,8 +28,45 @@ def _pivots(bars, side):
     return found
 
 
+def _launch(bars, close):
+    """起漲點：最近一串還沒補的向上跳空，第一個跳空前那根的低點。沒有跳空就用最近一段整理區的低點。"""
+    if any(None in bar[1:4] for bar in bars):
+        return None
+    floor, found = bars[-1][3], None
+    for i in range(len(bars) - 2, max(len(bars) - 1 - LAUNCH_DAYS, 0), -1):
+        if bars[i][2] < min(floor, close) and bars[i + 1][1] <= bars[i][1] * LIMIT:
+            found = i
+        elif found is not None and found - i > 3:
+            break
+        floor = min(floor, bars[i][3])
+    if found is not None:
+        return bars[found][3]
+    for end in range(len(bars), BASE_DAYS - 1, -1):
+        start = end - BASE_DAYS
+        closes = [bar[1] for bar in bars[start:end]]
+        if max(closes) / min(closes) > BASE_RANGE or max(closes) >= close:
+            continue
+        while start and max(*closes, bars[start - 1][1]) / min(*closes, bars[start - 1][1]) <= BASE_RANGE:
+            start -= 1
+            closes.append(bars[start][1])
+        return min(bar[3] for bar in bars[start:end])
+    return None
+
+
 def structure_level(bars, close, side, ma20=None, ma60=None):
-    """(價位, 強度)；side 是 support（在現價下方找）或 resistance（在現價上方找），找不到回 (None, 0.0)。"""
+    """(價位, 強度)；side 是 support（在現價下方找）或 resistance（在現價上方找），找不到回 (None, 0.0)。
+
+    急漲的股票一路沒有拉回，波段低點會落在很遠的地方；支撐離現價超過兩成時，改看有沒有更近的起漲點。
+    """
+    level, strength = _structure(bars, close, side, ma20, ma60)
+    if side == "support" and bars and (level is None or far(level, close)):
+        start = _launch(bars[-60:], close)
+        if start and (level or 0) < start < close:
+            return round(float(start), 2), 2.0
+    return level, strength
+
+
+def _structure(bars, close, side, ma20, ma60):
     bars = bars[-60:]
     last = len(bars) - 1
     candidates = _pivots(bars, side) + [(float(ma), last, 1.0) for ma in (ma20, ma60) if ma]
@@ -73,6 +115,18 @@ def pair(bars, close):
         highs = [max(bar[2] for bar in bars[-20:]), max(bar[2] for bar in bars)]
         resistance = min((round(x, 2) for x in highs if x > close), default=None)
     return support, resistance
+
+
+def trail(closes, support):
+    """(移動停損價, 最高收盤)：支撐太遠或沒有時才給。已經比最高收盤低兩成就沒有停損價，只回最高收盤。
+
+    closes 是包含今天的收盤價，由舊到新。
+    """
+    close, peak = closes[-1], max(closes[-60:])
+    if support and not far(support, close):
+        return None, None
+    stop = round(peak * TRAIL, 1 if peak * TRAIL >= 100 else 2)
+    return (stop if (support or 0) < stop < close else None), peak
 
 
 def text(level):
