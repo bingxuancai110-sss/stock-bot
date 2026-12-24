@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS zone_alert_events (
 
 BELL = ('<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
         'stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-2 7-2 9h16c0-2-2-2-2-9M10 21h4"/></svg>')
-_PRESS = "var b=this;import('/static/zone-alert.js?v=1').then(function(m){{m.{}(b)}})"
+_PRESS = "var b=this;import('/static/zone-alert.js?v=2').then(function(m){{m.{}(b)}})"
 
 
 def first_state(block, day):

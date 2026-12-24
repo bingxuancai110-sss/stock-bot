@@ -392,6 +392,7 @@
     payload.set('save', button.value);
     const lookup = form.closest('.etf-lookup-v2');
     const feedback = lookup.querySelector('.lookup-feedback');
+    const spot = button.getBoundingClientRect();
     button.disabled = true;
     try {
       const response = await fetch(form.action, {method:'POST', body:payload, headers:{'X-Requested-With':'XMLHttpRequest'}});
@@ -399,7 +400,12 @@
       const {saved} = await response.json();
       button.value = saved ? '0' : '1';
       button.textContent = saved ? '★ 已收藏' : '☆ 收藏';
-      feedback.textContent = saved ? '已加入自選股。' : '已移出自選股。';
+      feedback.textContent = saved ? '已加入自選股，有消息會出現在通知台。' : '已移出自選股。';
+      if (saved) {
+        const name = form.closest('.lookup-title').querySelector('h3').textContent.replace(/^\S+\s+/, '');
+        import('/static/notice-fly.js?v=1').then(motion => motion.fly(spot, name, '自選股消息')).catch(() => {});
+      }
+      document.dispatchEvent(new CustomEvent('stockbot:noticeschanged'));
       const code = payload.get('code');
       const list = lookup.querySelector('.lookup-shortcuts');
       const link = [...list.querySelectorAll('a')].find(item => new URL(item.href).searchParams.get('q') === code);

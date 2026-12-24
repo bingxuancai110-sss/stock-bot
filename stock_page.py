@@ -73,10 +73,10 @@ def head(name, code, industry, price, pct, date_txt, mine=None, score=""):
             f'{own}<div class="wbk-verdict" data-sp-verdict></div><p class="sp-risk" data-sp-risk hidden></p>{score}</section>')
 
 
-def watch_button(code, watched, csrf):
+def watch_button(code, watched, csrf, name=""):
     if watched is None or not csrf:
         return ""
-    return (f'<button type="button" class="sp-watch" data-sp-watch="{escape(code)}" data-csrf="{escape(csrf, quote=True)}" aria-pressed="{str(bool(watched)).lower()}">'
+    return (f'<button type="button" class="sp-watch" data-sp-watch="{escape(code)}" data-name="{escape(name or code, quote=True)}" data-csrf="{escape(csrf, quote=True)}" aria-pressed="{str(bool(watched)).lower()}">'
             f'{"✓ 已在自選" if watched else "＋ 加入自選"}</button>')
 
 
@@ -442,9 +442,11 @@ SCRIPT = """<script>(function(){
   }
   root.addEventListener('click',function(e){
     var button=e.target.closest('[data-sp-watch]');if(!button||button.disabled)return;
-    var save=button.getAttribute('aria-pressed')!=='true';button.disabled=true;
+    var save=button.getAttribute('aria-pressed')!=='true',spot=button.getBoundingClientRect();button.disabled=true;
     fetch('/web/api/stock-watch',{method:'POST',credentials:'same-origin',body:new URLSearchParams({code:button.dataset.spWatch,save:save?'1':'0',csrf_token:button.dataset.csrf})})
-      .then(function(r){if(!r.ok)throw 0;button.setAttribute('aria-pressed',String(save));button.textContent=save?'✓ 已在自選':'＋ 加入自選'})
+      .then(function(r){if(!r.ok)throw 0;button.setAttribute('aria-pressed',String(save));button.textContent=save?'✓ 已在自選':'＋ 加入自選';
+        document.dispatchEvent(new CustomEvent('stockbot:noticeschanged'));
+        if(save)import('/static/notice-fly.js?v=1').then(function(m){m.fly(spot,button.dataset.name||code,'自選股消息')}).catch(function(){})})
       .catch(function(){button.textContent='沒有存成功，再點一次'}).then(function(){button.disabled=false});
   });
   function filled(){
