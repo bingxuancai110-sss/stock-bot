@@ -1,5 +1,6 @@
 """資料不齊時的補救：上櫃法人第二來源、選股紀錄日期、日線漏一天、記憶體量法。"""
 import datetime as dt
+import math
 import re
 import time
 from unittest.mock import Mock, mock_open, patch
@@ -56,12 +57,25 @@ def test_missing_otc_is_filled_only_after_listed_arrives():
     assert run([(1044, 0), (1044, 736)], {"6488": {}}) == (True, ["20261222"], None)
 
 
-def picks_scope(snapshot, existing=False):
+def picks_scope(snapshot, existing=False, mode="blackhorse"):
     saved = []
-    ns = scope("_record_closing_picks", "_ranked_picks", "as_taiwan_datetime", timezone=dt.timezone,
+    ns = scope("_record_closing_picks", "_ranked_picks", "_radar_rule_picks", "as_taiwan_datetime",
+               timezone=dt.timezone, math=math,
                _load_persisted_screener_snapshot=lambda mode: snapshot, _has_picks=lambda mode, day: existing,
                save_picks=lambda mode, rows, pick_date: saved.append((pick_date, [r["code"] for r in rows])) or len(rows))
-    return ns["_record_closing_picks"]("radar"), saved
+    return ns["_record_closing_picks"](mode), saved
+
+
+def test_radar_records_new_highs_with_small_volume_and_gain():
+    base = {"breakout": "破月高", "pct": 1.5, "vol_ratio": 1.1, "turnover": 3, "score": 10}
+    rows = [dict(base, code="1111"), dict(base, code="2222", turnover=9, breakout="季線新高"),
+            dict(base, code="3333", pct=3.0), dict(base, code="4444", vol_ratio=1.5),
+            dict(base, code="5555", breakout=""), dict(base, code="6666", pct=0, score=99),
+            dict(base, code="7777", vol_ratio=None)]
+    friday = dt.date(2026, 12, 18)
+    snap = {"rows": rows, "source_date": friday, "computed_at": dt.datetime(2026, 12, 18, 16, 47, tzinfo=TW)}
+    assert picks_scope(snap, mode="radar") == (True, [(friday, ["2222", "1111"])])
+    assert picks_scope(dict(snap, rows=rows[2:]), mode="radar") == (True, [])
 
 
 def test_picks_use_highest_scores_and_the_data_day():
