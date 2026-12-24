@@ -79,7 +79,7 @@ def test_bubble_shows_only_on_closed_days():
 
     from tests.main_function_loader import functions_tree
     scope = {"time": time, "_HOME_CHIPS_LOCK": threading.Lock(), "_restore_home_chips": lambda: None,
-             "_HOME_CHIPS_CACHE": {"html": "<p>x</p>", "at": time.time()}}
+             "_HOME_CHIPS_CACHE": {"html": "<p>x</p>", "at": time.time()}, "_home_chips_stale": lambda at: False}
     exec(compile(functions_tree({"_home_chips_placeholder"}), "<home>", "exec"), scope)
     for day, closed in ((date(2026, 12, 24), False), (date(2026, 12, 25), True), (date(2026, 12, 26), True)):
         scope.update(taiwan_today=lambda day=day: day, is_twse_trading_day=lambda d, closed=closed: not closed)
