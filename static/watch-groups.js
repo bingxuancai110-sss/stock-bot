@@ -4,7 +4,7 @@
   'use strict';
   if (window.StockBotWatch) { window.StockBotWatch.bind(); return; }
   const OUT = 'cubic-bezier(.22,.8,.26,1)', POP = 'cubic-bezier(.2,1.2,.35,1)';
-  const SOURCES = {week: '每週換', month: '每月換'}, TINT = {month: '#2F7DB5', week: '#D9962B', '': '#8FA0AF'};
+  const SOURCES = {week: '每週換', month: '每月換'};
   const CSS = `
 :host{display:block;font:15px/1.45 var(--st-font,system-ui);color:var(--st-ink);text-align:left;font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}
 *{box-sizing:border-box;min-width:0;margin:0}[hidden]{display:none!important}
@@ -26,9 +26,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--st-accent);outl
 .news{margin:0 16px 12px;padding:13px 14px;border-radius:14px;background:color-mix(in srgb,#2F7DB5 13%,var(--st-surface))}.news b{display:block;font-size:16px}.news p{margin-top:3px;font-size:14px;color:var(--st-ink-soft)}
 .big{display:block;width:100%;min-height:46px;margin-top:11px;border-radius:13px;background:var(--st-accent);color:var(--st-on-accent);font-weight:700;font-size:16px}.big[disabled]{opacity:.55}.warn{background:none;color:var(--st-ink-soft);font-weight:600;font-size:14px;margin-top:4px}
 .empty{padding:34px 20px;text-align:center;color:var(--st-ink-soft)}.foot{padding:12px 16px 4px;font-size:13px;line-height:1.6;color:var(--st-ink-faint)}
-.mix{padding:14px 16px 8px;background:var(--st-surface);border-bottom:1px solid var(--st-line)}.bar{display:flex;gap:2px;height:10px;margin:0 0 6px;border-radius:5px;overflow:hidden}.bar i{transition:flex-grow .42s ${OUT}}
-.m{display:grid;grid-template-columns:minmax(0,1fr) 88px 104px;gap:8px;align-items:center;min-height:50px;padding:4px 8px;margin:0 -8px;width:calc(100% + 16px);border-radius:11px;text-align:right;font-weight:600}.m[aria-pressed=true]{background:color-mix(in srgb,var(--st-ink) 8%,transparent)}
-.m span{font-size:14px}.m>:first-child{text-align:left;font-weight:700}.m i{display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:3px}.m small{margin-left:5px;font-size:12px;font-weight:500;color:var(--st-ink-faint)}.m u{display:block;text-decoration:none;font-size:12px;line-height:1.3;font-weight:500;color:var(--st-ink-faint)}.m em{display:block;font-style:normal;font-size:12px;line-height:1.3}
+.mix{padding:6px 10px 8px;background:var(--st-surface);border-bottom:1px solid var(--st-line)}.ms{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
+.m{padding:7px 6px 8px;border-radius:12px;text-align:left;transition:background .2s ${OUT}}.m[aria-pressed=true]{background:color-mix(in srgb,#2F7DB5 14%,transparent)}
+.m small{display:block;font-size:12.5px;color:var(--st-ink-soft)}.m b{display:block;font-size:19px;line-height:1.3}.m em{display:block;font-style:normal;font-size:13px;font-weight:600}
+.more{padding:7px 6px 0;font-size:13px;color:var(--st-ink-soft)}
 .tag{display:flex;align-items:center;gap:8px;margin:12px 0 2px;font-size:14px;color:var(--st-ink-soft)}.tag button{height:36px;padding:0 12px;border-radius:18px;background:color-mix(in srgb,var(--st-ink) 7%,transparent);font-weight:600;font-size:14px}.tag [aria-pressed=true]{background:var(--st-accent);color:var(--st-on-accent)}
 dialog{position:fixed;inset:auto 0 0;width:100%;max-width:560px;max-height:88dvh;margin:0 auto;padding:10px 18px calc(18px + env(safe-area-inset-bottom,0px));border:0;border-radius:22px 22px 0 0;background:var(--st-surface);color:var(--st-ink);overflow:auto}dialog::backdrop{background:rgba(12,28,44,.45)}
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:in .28s ${OUT}}@keyframes in{from{transform:translateY(100%)}}}
@@ -219,15 +220,17 @@ h3{font-size:19px;margin-bottom:12px}input[type=text]{width:100%;height:46px;pad
     if (!tagged) filter = '*';
     if (filter !== '*' && !list.some(x => x.tag === filter)) filter = '*';
     list.forEach(x => {
-      const name = x.card.querySelector('.p4-name'), word = [SOURCES[x.tag], total && x.value ? '占 ' + (x.value / total * 100).toFixed(1) + '%' : ''].filter(Boolean).join('・');
+      const name = x.card.querySelector('.p4-name'), word = [x.tag === 'month' ? '月' : x.tag === 'week' ? '週' : '', total && x.value ? (x.value / total * 100).toFixed(1) + '%' : ''].filter(Boolean).join(' ');
       if (name && name.dataset.share !== word) name.dataset.share = word;
       x.card.hidden = filter !== '*' && x.tag !== filter;
     });
     host.hidden = !tagged; if (!tagged) return;
     const sum = key => { const mine = key === '*' ? list : list.filter(x => x.tag === key), value = mine.reduce((a, x) => a + x.value, 0), gain = mine.reduce((a, x) => a + x.gain, 0), cost = mine.reduce((a, x) => a + x.cost, 0); return {key, n: mine.length, value, gain, share: total ? value / total * 100 : 0, rate: cost > 0 ? gain / cost * 100 : 0}; };
     const parts = ['month', 'week', ''].map(sum).filter(x => x.n), hide = masked();
-    const line = x => `<button type="button" class="m" data-m="${x.key}" aria-pressed="${filter === x.key}"><span>${x.key === '*' ? '全部' : `<i style="background:${TINT[x.key]}"></i>${SOURCES[x.key] || '其他'}`}<small>${x.n} 檔</small></span><span>${x.share.toFixed(1)}%<u>${hide ? '••••' : Math.round(x.value).toLocaleString('en-US')}</u></span><span class="${hide ? '' : tone(x.gain)}">${hide ? '••••' : (x.gain > 0 ? '+' : '') + Math.round(x.gain).toLocaleString('en-US')}<em>${hide ? '' : pct(x.rate)}</em></span></button>`;
-    const html = `<div class="mix"><div class="bar" aria-hidden="true">${parts.map(x => `<i style="flex:${Math.max(x.share, 1)} 1 0;background:${TINT[x.key]}"></i>`).join('')}</div>${line(sum('*'))}${parts.map(line).join('')}</div>`;
+    const word = x => SOURCES[x.key] || '其他', money = v => hide ? '••••' : Math.round(v).toLocaleString('en-US');
+    const cell = x => `<button type="button" class="m" data-m="${x.key}" aria-pressed="${filter === x.key}"><small>${word(x)}</small><b>${x.share.toFixed(1)}%</b><em class="${hide ? '' : tone(x.gain)}">${!hide && x.gain > 0 ? '+' : ''}${money(x.gain)}</em></button>`;
+    const on = parts.find(x => x.key === filter);
+    const html = `<div class="mix"><div class="ms">${parts.map(cell).join('')}</div>${on ? `<p class="more">${on.n} 檔，市值 ${money(on.value)}，${on.gain < 0 ? '賠' : '賺'} ${hide ? '••••' : Math.abs(on.rate).toFixed(1) + '%'}。再按一次看全部。</p>` : ''}</div>`;
     const box = paint(host); if (box.last === html) return;
     box.last = html; box.innerHTML = `<style>${CSS}</style>${html}`;
     if (!box.bound) { box.bound = true; box.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; choose(filter === b.dataset.m ? '*' : b.dataset.m); cards().filter(c => !c.hidden).forEach((c, i) => move(c, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], 200, OUT, Math.min(i, 10) * 20)); }); }

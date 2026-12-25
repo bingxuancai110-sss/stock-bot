@@ -303,10 +303,11 @@ def button(source, size, state, group):
     return f'<button type="button" class="wg-go" data-watch-import="{source}" data-size="{size}">{word}</button>'
 
 
-# 庫存每一檔下面的「每月換・占幾 %」；寫在屬性裡，別的程式讀股名不會多出字
+# 庫存股名旁邊的「週 25.7%」；寫在屬性裡，別的程式讀股名不會多出字
 HOLDING_CSS = """
 @media(max-width:699px){#portfolio-v2 [data-wg-top],#portfolio-v2 [data-wg-view],#portfolio-v2 [data-wg-mix]{margin:0 -16px}}
-@layer sbstyle{html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p4-name[data-share]::after{content:attr(data-share);display:block;margin-top:2px;font-size:12px;font-weight:600;line-height:1.35;white-space:nowrap;color:var(--st-ink-soft)!important;-webkit-text-fill-color:var(--st-ink-soft)!important}
+@layer sbstyle{html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p4-name[data-share]{display:grid!important;grid-template-columns:minmax(0,max-content) 1fr;column-gap:6px;align-items:baseline}html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p4-name[data-share]>small{grid-column:1/-1;width:0!important;min-width:100%!important}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p4-name[data-share]::after{content:attr(data-share);grid-area:1/2;font-size:12px;font-weight:600;white-space:nowrap;color:var(--st-ink-soft)!important;-webkit-text-fill-color:var(--st-ink-soft)!important}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p3-card[hidden]{display:none!important}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2.is-watch>:not([data-wg-top]):not([data-wg-view]):not(dialog){display:none!important}}
 """
