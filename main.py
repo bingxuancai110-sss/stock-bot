@@ -9,6 +9,7 @@ def _line_external_browser_url(url):
 
 
 import app_installs
+import hashlib
 import os
 import re
 import daily_gaps
@@ -71,6 +72,26 @@ except Exception:
 TW_TZ = timezone(timedelta(hours=8))
 APP_BUILD = "V292_HOME_LIGHT"
 UI_BUILD = "v3-industry-concepts-20261212"
+
+
+def _app_shell_version():
+    """外框版本：App 換頁只換內容，靠這個值發現有新部署，改用整頁載入換上新樣式。"""
+    commit = os.environ.get("RENDER_GIT_COMMIT", "").strip()
+    if commit:
+        return commit[:12]
+    root = os.path.dirname(os.path.abspath(__file__))
+    digest = hashlib.sha256()
+    paths = [os.path.join(root, "main.py")]
+    static_dir = os.path.join(root, "static")
+    paths += [os.path.join(static_dir, name) for name in sorted(os.listdir(static_dir))
+              if name.endswith((".css", ".js"))]
+    for path in paths:
+        with open(path, "rb") as source:
+            digest.update(source.read())
+    return digest.hexdigest()[:12]
+
+
+APP_SHELL_VERSION = _app_shell_version()
 # V262: separate official live quotes from slow-moving history, avoid MIS round-trips while
 # refreshing 3mo history, use known exchange suffixes, and stale-while-revalidate the TAIEX
 # index on page render so an upstream timeout cannot hold the whole page for six seconds.
@@ -1853,6 +1874,7 @@ def _disable_web_page_cache(response):
     """禁用動態 HTML 快取，並輸出總耗時供 Render 日誌與瀏覽器診斷。"""
     path = request.path or ""
     if path.startswith("/web"):
+        response.headers["X-StockBot-Shell"] = APP_SHELL_VERSION
         # 這兩個檔案是所有頁面共用且不含使用者資料的固定資產。原本 no-store
         # 會讓手機每次切頁都重新請求；若 Gunicorn 正忙著等 DB，連 400 bytes 的
         # manifest/icon 都會排隊數秒。只對固定資產使用瀏覽器快取，動態頁面仍 no-store。
@@ -30327,6 +30349,26 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   var appNavSeq = 0;
   var appNavController = null;
   var pageBehindNotices = null;
+  // 換頁只換內容，外框的樣式與腳本要整頁載入才會更新。伺服器回應的外框版本和這頁不同，
+  // 就是有新部署：不打斷正在看的畫面，等使用者下一次換頁或下拉更新時改用整頁載入。
+  var appShellVersion = '{APP_SHELL_VERSION}', appShellStale = false;
+  function noteShellVersion(response) {{
+    var latest = response.headers.get('X-StockBot-Shell');
+    if (latest) appShellStale = latest !== appShellVersion;
+    return appShellStale;
+  }}
+  function loadFreshShell(target) {{
+    // 部署交接時新舊伺服器可能輪流回應；一分鐘內最多整頁載入一次。
+    try {{
+      if (Date.now() - Number(sessionStorage.getItem('stockbot-shell-reload') || 0) < 60000) return false;
+      sessionStorage.setItem('stockbot-shell-reload', String(Date.now()));
+    }} catch (ignore) {{ return false; }}
+    var url = new URL(target.href);
+    ['fragment', 'fast', '_nav'].forEach(function(name) {{ url.searchParams.delete(name); }});
+    if (url.pathname + url.search === location.pathname + location.search) location.reload();
+    else location.assign(url.href);
+    return true;
+  }}
   var preloadedPages = new Map(), preloadAttempted = new Set();
   var preloadView = location.pathname;
   var preloadedData = new Map();
@@ -30348,6 +30390,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var job = {{key:key, controller:controller, result:fetch(href, {{
       credentials:'same-origin', cache:'no-store', priority:'low', signal:controller.signal
     }}).then(function(response) {{
+      noteShellVersion(response);
       return response.ok && !response.redirected ? response.text() : '';
     }}).then(function(fragment) {{
       if (!fragment.includes('data-notice-ids=') || controller.signal.aborted) return '';
@@ -30789,6 +30832,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }};
       job.fragmentResult = fetch(url, preloadOptions)
         .then(function(response) {{
+          noteShellVersion(response);
           if (response.status === 429) {{
             // 預載被伺服器暫緩：依 Retry-After 暫停，時間到再補抓這一頁。
             var retryAfter = Math.min(120, Math.max(3, Number(response.headers.get('Retry-After')) || 120));
@@ -31002,6 +31046,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var priorEtfStamp = refreshingEtf ? appContent.querySelector('[data-etf-snapshot-stamp]')?.dataset.etfSnapshotStamp : '';
     if (sameOrigin && restorePageFromNotices(target, pushState)) return;
     if (pushState && sameOrigin && appNavBusy && appNavKey === key) return;
+    if (appShellStale && sameOrigin && appRouteKeys[target.pathname] && loadFreshShell(target)) return;
     if (refreshingEtf) {{
       [preloadedPages, preloadAttempted].forEach(function(cache) {{
         Array.from(cache.keys()).forEach(function(item) {{ if (item.split('?')[0] === '/web/active-etf') cache.delete(item); }});
@@ -31073,6 +31118,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       .then(function(response) {{
         if (navSeq !== appNavSeq) return null;
         if (response.status === 401) {{ target.searchParams.delete('fragment'); window.location.assign(target.pathname + target.search); return null; }}
+        if (response.ok && noteShellVersion(response) && !compareProgress && loadFreshShell(target)) return null;
         if (!response.ok) throw new Error((response.status>=500?'伺服器暫時忙碌，請稍後再試':response.status===401||response.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
         if (compareProgress) return compareProgress.read(response);
         return response.text();
