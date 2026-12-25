@@ -7,6 +7,8 @@
   const SOURCES = {week: '每週換', month: '每月換'};
   const CSS = `
 :host{display:block;font:15px/1.45 var(--st-font,system-ui);color:var(--st-ink);text-align:left;font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}
+/* 外框自己收起來時也要真的收：:host 的 display 會蓋過瀏覽器內建的 hidden */
+:host([hidden]){display:none!important}
 *{box-sizing:border-box;min-width:0;margin:0}[hidden]{display:none!important}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
 button:focus-visible,input:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
@@ -36,7 +38,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--st-accent);outl
 dialog{position:fixed;inset:auto 0 0;width:100%;max-width:560px;max-height:88dvh;margin:0 auto;padding:10px 18px calc(18px + env(safe-area-inset-bottom,0px));border:0;border-radius:22px 22px 0 0;background:var(--st-surface);color:var(--st-ink);overflow:auto}dialog::backdrop{background:rgba(12,28,44,.45)}
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:in .28s ${OUT}}@keyframes in{from{transform:translateY(100%)}}}
 .grab{height:20px;margin-top:-6px}.grab:before{content:"";display:block;width:38px;height:4px;margin:0 auto;border-radius:2px;background:var(--st-line)}
-h3{font-size:19px;margin-bottom:12px}input[type=text]{width:100%;height:46px;padding:0 13px;border:1px solid var(--st-line);border-radius:12px;background:transparent;color:inherit;font:16px/1 inherit;font-family:inherit}
+h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;height:46px;padding:0 13px;border:1px solid var(--st-line);border-radius:12px;background:transparent;color:inherit;font-size:16px;line-height:1.2;font-family:inherit}
 .addrow{display:grid;grid-template-columns:1fr 74px;gap:8px;margin-top:10px}.addrow button{border-radius:12px;background:color-mix(in srgb,#2F7DB5 16%,transparent);color:var(--st-accent);font-weight:700}
 .pick{display:flex;align-items:center;gap:11px;min-height:46px;border-top:1px solid var(--st-line);font-weight:600}.pick input{width:21px;height:21px;accent-color:#1C5A86}.pick small{color:var(--st-ink-faint);font-weight:500}.picks{margin-top:12px}.err{min-height:20px;margin-top:8px;font-size:14px;color:var(--st-up)}`;
 
@@ -187,7 +189,7 @@ h3{font-size:19px;margin-bottom:12px}input[type=text]{width:100%;height:46px;pad
     if (group && group.source) {
       dialog.innerHTML = `<div class="grab"></div><h3>刪除「${esc(group.name)}」？</h3><p>一鍵匯入的股票會一起移出自選股。你自己加的，還有庫存，都不會動。</p><p class="err" role="alert"></p><button type="button" class="big" data-del>刪除群組</button><button type="button" class="big warn" data-close>先不要</button>`;
     } else {
-      dialog.innerHTML = `<div class="grab"></div><h3>${all ? '編輯自選股' : fresh ? '新群組' : '編輯群組'}</h3>${all ? '' : `<input type="text" data-name maxlength="10" placeholder="群組名字，例如：長期" aria-label="群組名字" value="${esc(group ? group.name : '')}">`}`
+      dialog.innerHTML = `<div class="grab"></div><h3 tabindex="-1" autofocus>${all ? '編輯自選股' : fresh ? '新群組' : '編輯群組'}</h3>${all ? '' : `<input type="text" data-name maxlength="10" autocomplete="off" enterkeyhint="done" placeholder="群組名字，例如：長期" aria-label="群組名字" value="${esc(group ? group.name : '')}">`}`
         + `<form class="addrow"><input type="text" data-q placeholder="加一檔：代號或名稱" aria-label="代號或名稱" autocomplete="off"><button>加入</button></form><p class="err" role="alert"></p>`
         + `<div class="picks">${list()}</div><button type="button" class="big" data-save>${all ? '沒打勾的移出自選股' : '存好'}</button>${group ? '<button type="button" class="big warn" data-del>刪除這個群組，股票留在自選股</button>' : ''}`;
     }

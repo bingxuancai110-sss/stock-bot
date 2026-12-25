@@ -375,4 +375,9 @@
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p3-lg-mkt i { background:rgba(17,17,17,.6) !important; }
 :root:is([data-ui-theme="glass"],[data-ui-theme="vivid"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 :is(.p3-chart-legend,.p3-chart-legend span,.p3-chart-tabs button) { color:var(--rf-hero-ink) !important; -webkit-text-fill-color:currentColor !important; }
 :root[data-ui-theme="glass"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content dialog:not(.md-stage,.rv) { background-color:#EEF1FF !important; }  /* 面板底要實色，後面的清單才不會透出來 */
+/* 13. iPhone 遇到小於 16px 的輸入框，一點就會把整頁放大，而且不會自己縮回來 */
+@media (pointer:coarse) {
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.etf-radar,#tradeFilters) :is(input:not([type="checkbox"],[type="radio"]),select),
+  html[data-ui-theme] body:not(.auth-entry-page) :is(#ql-key#ql-key,#ql-symbols#ql-symbols) { font-size:16px !important; }
+}
 }

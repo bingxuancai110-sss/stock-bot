@@ -1,6 +1,7 @@
 """自選股群組：一鍵匯入、換名單、該賣了、買法標籤。"""
 import json
 import unittest
+from pathlib import Path
 
 import watch_groups as wg
 
@@ -162,6 +163,18 @@ class ButtonTests(unittest.TestCase):
         text = " ".join(wg.SCHEMA)
         for table in ("watch_groups", "position_tags"):
             self.assertIn(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY", text)
+
+    def test_hidden_side_really_disappears(self):
+        """切回庫存時，自選股那一塊的外框要收起來，不能疊在庫存上面。"""
+        source = (Path(__file__).resolve().parents[1] / "static" / "watch-groups.js").read_text(encoding="utf-8")
+        self.assertIn(":host([hidden]){display:none!important}", source)
+
+    def test_group_name_box_does_not_zoom_the_iphone(self):
+        """iPhone 點到小於 16px 的輸入框會放大整頁；font 簡寫裡放 inherit 整句會失效，字就變回 13px。"""
+        source = (Path(__file__).resolve().parents[1] / "static" / "watch-groups.js").read_text(encoding="utf-8")
+        self.assertRegex(source, r"input\[type=text\]\{[^}]*font-size:16px")
+        for text in (source, wg.BUTTON_CSS):
+            self.assertNotRegex(text, r"font:[^;}]*px[^;}]* inherit")
 
 
 if __name__ == "__main__":
