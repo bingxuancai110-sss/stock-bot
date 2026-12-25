@@ -38,9 +38,12 @@ def test_independent_scheduler_authentication_session_and_ack(monkeypatch,author
 def test_staggered_schedule_has_no_new_paid_service_or_shared_secret():
     from pathlib import Path
     workflow=Path('.github/workflows/short-term-intraday.yml').read_text()
-    assert "5,15,25,35,45,55 1-4" in workflow and "5,15,25 5" in workflow
+    # Taiwan 13:45-16:55: the closing leaderboard check runs every trading day.
+    assert "'45,55 5 * * 1-5'" in workflow and "'5,15,25,35,45,55 6-8 * * 1-5'" in workflow
     assert 'id-token: write' in workflow and 'CRON_SECRET' not in workflow
-    assert '5,15,25,35,45,55 6-12' in workflow
+    # Morning triggers only exist while the intraday scan itself is switched on.
+    scan_enabled = 'SHORT_TERM_SCAN_ENABLED = True' in Path('main.py').read_text(encoding='utf-8-sig')
+    assert (' 1-4 * * 1-5' in workflow) == scan_enabled
 
 
 @pytest.mark.parametrize('hour,minute,open_day,saved,expected', [
@@ -84,6 +87,11 @@ def test_monitor_resumes_missing_close_after_evening_restart_without_a_page():
               is_twse_trading_day=lambda _: True, _short_term_service=service,
               threading=Mock(Timer=timer))
     ns['SHORT_TERM_SCAN_ENABLED'] = True
+    ns.update({name: Mock() for name in (
+        '_check_leaderboard_performance_refresh', '_queue_industry_close_retry', '_queue_company_events',
+        '_queue_t86_revision', '_queue_otc_fill', '_queue_zone_close', '_queue_today_picks',
+        '_queue_deferred_snapshot', '_queue_swing_list', '_queue_caution', '_queue_active_etf_market_sync',
+        '_queue_etf_research_bootstrap', '_queue_etf_report_notice_seed', '_arm_shadow_schedule')})
     install(ns, '_market_monitor_tick')
     ns['_market_monitor_tick']()
     service.payload.assert_called_once_with(schedule=True, quote_only=True)

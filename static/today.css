@@ -297,8 +297,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   /* 支撐壓力尺 */
 
   /* 捷徑和日報 */
-  #hv2 .hv2-feature-launcher{grid-template-columns:repeat(8,minmax(0,1fr))!important}
-  #hv2 .hv2-feature-launcher:has(button:only-of-type){grid-template-columns:repeat(7,minmax(0,1fr))!important}
+  #hv2 .hv2-feature-launcher{grid-template-columns:repeat(3,minmax(0,1fr))!important}
   #hv2 .hv2-feature-launcher>button{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:5px!important;min-width:0!important;min-height:62px!important;margin:0!important;padding:4px 0!important;border:0!important;background:none!important;box-shadow:none!important;color:var(--day-ink)!important;-webkit-text-fill-color:currentColor!important}
   #hv2 .hv2-feature-launcher>button b{font-size:12px!important;font-weight:650!important;white-space:nowrap!important;color:var(--day-ink)!important}
   #hv2 .hv2-feature-launcher>:is(a,button) b{display:block!important;margin:0!important;line-height:17px!important}
@@ -394,6 +393,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
 @layer todaytop {
   #app-page-content #hv2{font-family:var(--rd-num)!important;--gap:12px;--pad:16px;--track:#edf1f5;--tile:#eef3f8;--icon:#24557f}
   :root[data-ui-theme="night"] #app-page-content #hv2{--track:#ffffff17;--tile:#ffffff12;--icon:#a9cbe4}
+  :root[data-ui-theme="neon"] #app-page-content #hv2{--track:#ffffff17;--tile:#ffffff12;--icon:var(--st-accent)}
   #app-page-content #hv2 :is(.hv2-impact,.home-impact-section,.hv2-feature-launcher,.hv2-watch,.hv2-sec[aria-label="首頁完整持股明細"]){border:0!important;border-radius:20px!important;background:var(--day-paper)!important;box-shadow:none!important}
 
   #app-page-content #hv2 .hv2-sec.first{padding:20px 20px 0!important;border-radius:24px!important;background:linear-gradient(160deg,#0f2740 0%,#163c5e 62%,#1b4a70 100%)!important;box-shadow:none!important}

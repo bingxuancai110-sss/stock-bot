@@ -51,3 +51,22 @@ def test_travel_motion_is_wired():
     # 隱私遮罩和今日損益更新時，不能把翻滾中的數字蓋掉。
     assert "node.querySelector('.sb-odo')" in main
     assert "money.getAttribute('aria-label')!==shown" in main
+
+
+def test_blocks_that_change_height_in_place_are_animated():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    settle = (ROOT / "static" / "motion-settle.js").read_text(encoding="utf-8")
+    assert "/static/motion-settle.js?v=" in main
+    assert "prefers-reduced-motion: reduce" in settle
+    # 分頁切換由 motion-travel.js 負責，兩邊不能同時動。
+    assert '[role="tablist"]' in settle
+    assert {int(ms) for ms in re.findall(r"\? (\d+) : (\d+), easing", settle)[0]} <= LENGTHS
+
+
+def test_visible_motion_is_wired_and_can_be_turned_off():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    depth = (ROOT / "static" / "motion-depth.js").read_text(encoding="utf-8")
+    theme = (ROOT / "static" / "settings-theme.js").read_text(encoding="utf-8")
+    assert "/static/motion-depth.js?v=" in main and "StockBotDepth.scrub(" in main
+    assert "prefers-reduced-motion: reduce" in depth
+    assert "startViewTransition" in theme and "prefers-reduced-motion: reduce" in theme

@@ -7,14 +7,14 @@ NAV = (ROOT / "static" / "active-etf-nav.js").read_text(encoding="utf-8")
 
 
 def test_page_anim_is_loaded_with_current_version():
-    assert '<script defer src="/static/page-anim.js?v=3"></script>' in MAIN
+    assert '<script defer src="/static/page-anim.js?v=4"></script>' in MAIN
     assert '/static/active-etf-nav.js?v=12' in MAIN
 
 
-def test_page_anim_respects_reduced_motion_and_plays_once_a_day():
+def test_page_anim_respects_reduced_motion_and_does_not_replay_right_away():
     assert "prefers-reduced-motion: reduce" in JS
     assert "document.hidden" in JS
-    assert "localStorage" in JS and "firstToday(" in JS
+    assert "AGAIN = 180000" in JS and "due(" in JS
     assert "fill: \"backwards\"" in JS or 'fill: "backwards"' in JS
 
 

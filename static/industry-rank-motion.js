@@ -137,7 +137,7 @@
     if (!current) return;
     list = current;
     period = currentPeriod();
-    requestPlayback(location.hash === "#im-ranking" ? 380 : 110);
+    requestPlayback(110);
   }
 
   document.addEventListener("stockbot:industry-rankingdrawn", event => {
@@ -150,12 +150,6 @@
       requestPlayback();
     }
   }, true);
-  document.addEventListener("click", event => {
-    if (event.target.closest('#industry-map .im-jumps a[href="#im-ranking"]')) {
-      mount();
-      requestPlayback(380);
-    }
-  });
   document.addEventListener("stockbot:pagecontentready", mount);
   document.addEventListener("stockbot:industry-panelleaving", unmount);
   document.addEventListener("stockbot:pageleaving", unmount);

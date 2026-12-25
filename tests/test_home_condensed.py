@@ -8,7 +8,7 @@ NAMES = {"fmt_pct", "_hv2_group_html", "_hv2_versus", "_hv2_today_strip", "_hv2_
 
 
 def load(**stubs):
-    scope = {"html": html, "_market_pulse_placeholder": lambda: "", "_home_chips_placeholder": lambda where: "", **stubs}
+    scope = {"html": html, "_market_pulse_placeholder": lambda: "", **stubs}
     exec(compile(functions_tree(NAMES), "<home>", "exec"), scope)
     return scope
 
@@ -51,14 +51,11 @@ def test_group_shows_total_of_the_whole_side():
     assert ">0.00<" in ns["_hv2_group_html"]("up", "拉抬", 0, "", total=0)
 
 
-def test_market_and_chips_are_icon_buttons():
-    ns = load()
-    buttons, panels = ns["_hv2_panel_buttons"]()
+def test_market_is_the_only_icon_button():
+    buttons, panels = load()["_hv2_panel_buttons"]()
     assert buttons.count("<button") == 1 and "收盤後更新" in panels
-    ns = load(_market_pulse_placeholder=lambda: "<b>p</b>", _home_chips_placeholder=lambda where: "<b>c</b>")
-    buttons, panels = ns["_hv2_panel_buttons"]()
-    assert buttons.count("<button") == 2 and "data-home-tile=\"pulse\"" in buttons
-    assert panels.count("data-home-panel=") == 2 and "<b>c</b>" in panels
+    buttons, panels = load(_market_pulse_placeholder=lambda: "<b>p</b>")["_hv2_panel_buttons"]()
+    assert "data-home-tile=\"pulse\"" in buttons and "<b>p</b>" in panels and "法人" not in buttons
 
 
 def test_live_payload_carries_the_new_figures():

@@ -15,7 +15,7 @@ NOW=datetime(2026,11,3,13,25,tzinfo=ZoneInfo('Asia/Taipei'))
 
 @lru_cache(maxsize=1)
 def main_tree():
-    return functions_tree({'_get_homepage_render_prices','_homepage_merge_official_quotes','_fugle_market_quote','_usable_saved_home_final_quotes','_is_completed_home_close_payload','fetch_taiex_official_close','_fetch_taiex_historical_close_uncached','_parse_official_close_trade_date','_fetch_official_daily_close_market','_official_close_reconnect_wait'})
+    return functions_tree({'_get_homepage_render_prices','_homepage_merge_official_quotes','_fugle_market_quote','_usable_saved_home_final_quotes','_is_completed_home_close_payload','fetch_taiex_official_close','_close_retry_seconds','_fetch_taiex_historical_close_uncached','_parse_official_close_trade_date','_fetch_official_daily_close_market','_official_close_reconnect_wait'})
 
 
 @lru_cache(maxsize=1)
@@ -28,8 +28,9 @@ def functions():
 
 @lru_cache(maxsize=1)
 def official_close_function():
-    fn=next(n for n in main_tree().body if isinstance(n,ast.FunctionDef) and n.name=='fetch_taiex_official_close')
-    return compile(ast.Module(body=[fn],type_ignores=[]),'<official-close-cache>','exec')
+    names={'fetch_taiex_official_close','_close_retry_seconds'}
+    fns=[n for n in main_tree().body if isinstance(n,ast.FunctionDef) and n.name in names]
+    return compile(ast.Module(body=fns,type_ignores=[]),'<official-close-cache>','exec')
 
 
 @lru_cache(maxsize=1)
@@ -100,7 +101,7 @@ def test_official_close_restores_same_day_persisted_snapshot_without_network_fet
     state={'day':None,'data':None,'attempt_at':0,'running':False,'snapshot_checked_day':None}
     ns=dict(_taiwan_post_close=lambda current:True,taiwan_now=lambda:NOW,time=time,
         _TAIEX_OFFICIAL_CLOSE_LOCK=threading.Lock(),_TAIEX_OFFICIAL_CLOSE_CACHE=state,
-        TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS=30,TAIEX_OFFICIAL_CLOSE_SNAPSHOT_KEY='taiex_official_close',
+        TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS=30,CLOSE_PUBLISH_RETRY_SECONDS=30,TAIEX_OFFICIAL_CLOSE_SNAPSHOT_KEY='taiex_official_close',
         _load_shared_data_snapshot=load,_fetch_taiex_official_close_uncached=fetch,
         _save_shared_data_snapshot=Mock())
     exec(official_close_function(),ns)
@@ -119,7 +120,7 @@ def test_new_official_close_is_saved_once_and_tagged_by_trade_date():
     ns=dict(_taiwan_post_close=lambda current:True,taiwan_now=lambda:NOW,time=time,
         _TAIEX_OFFICIAL_CLOSE_LOCK=threading.Lock(),
         _TAIEX_OFFICIAL_CLOSE_CACHE={'day':None,'data':None,'attempt_at':0,'running':False,
-            'snapshot_checked_day':None},TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS=30,
+            'snapshot_checked_day':None},TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS=30,CLOSE_PUBLISH_RETRY_SECONDS=30,
         TAIEX_OFFICIAL_CLOSE_SNAPSHOT_KEY='taiex_official_close',
         TAIEX_OFFICIAL_CLOSE_ATTEMPT_KEY='taiex_official_close_attempt',
         _load_shared_data_snapshot=Mock(return_value=None),
@@ -138,7 +139,7 @@ def test_historical_official_close_fallback_is_persisted_too():
     ns=dict(_taiwan_post_close=lambda current:True,taiwan_now=lambda:NOW,time=time,
         _TAIEX_OFFICIAL_CLOSE_LOCK=threading.Lock(),
         _TAIEX_OFFICIAL_CLOSE_CACHE={'day':None,'data':None,'attempt_at':0,'running':False,
-            'snapshot_checked_day':None},TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS=30,
+            'snapshot_checked_day':None},TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS=30,CLOSE_PUBLISH_RETRY_SECONDS=30,
         TAIEX_OFFICIAL_CLOSE_SNAPSHOT_KEY='taiex_official_close',
         TAIEX_OFFICIAL_CLOSE_ATTEMPT_KEY='taiex_official_close_attempt',
         _load_shared_data_snapshot=Mock(return_value=None),
@@ -318,7 +319,7 @@ def test_failed_official_close_request_is_shared_and_cooled_down():
         taiwan_now=lambda:NOW,_TAIEX_OFFICIAL_CLOSE_LOCK=threading.Lock(),
         _TAIEX_OFFICIAL_CLOSE_CACHE={'day':None,'data':None,'attempt_at':0,'running':False,
             'snapshot_checked_day':None},
-        TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS=30,
+        TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS=30,CLOSE_PUBLISH_RETRY_SECONDS=30,
         TAIEX_OFFICIAL_CLOSE_SNAPSHOT_KEY='taiex_official_close',
         TAIEX_OFFICIAL_CLOSE_ATTEMPT_KEY='taiex_official_close_attempt',
         _load_shared_data_snapshot=Mock(return_value=None),
@@ -341,7 +342,7 @@ def test_failed_close_cooldown_is_restored_after_process_restart():
     ns=dict(time=SimpleNamespace(time=lambda:1000),_taiwan_post_close=lambda current:True,
         taiwan_now=lambda:NOW,_TAIEX_OFFICIAL_CLOSE_LOCK=threading.Lock(),
         _TAIEX_OFFICIAL_CLOSE_CACHE={'day':None,'data':None,'attempt_at':0,'running':False,
-            'snapshot_checked_day':None},TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS=300,
+            'snapshot_checked_day':None},TAIEX_OFFICIAL_CLOSE_RETRY_SECONDS=300,CLOSE_PUBLISH_RETRY_SECONDS=30,
         TAIEX_OFFICIAL_CLOSE_SNAPSHOT_KEY='taiex_official_close',
         TAIEX_OFFICIAL_CLOSE_ATTEMPT_KEY='taiex_official_close_attempt',
         _load_shared_data_snapshot=load,_save_shared_data_snapshot=Mock(),

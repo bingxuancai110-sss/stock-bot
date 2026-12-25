@@ -78,3 +78,12 @@ def test_weight_and_daily_return_are_on_separate_rows_and_code_stays_with_name()
     assert return_row["contents"][0]["text"] == "今日漲跌"
     assert return_row["contents"][1]["text"] == "+9.91%"
     assert "+9.91%" not in json.dumps(name_row)
+
+
+def test_date_only_quote_never_hides_newer_time_or_claims_midnight():
+    from line_holdings_layout import quote_footer
+    def timing(*stamps):
+        return quote_footer([(None, None, None, None, stamp + ' · 富果') for stamp in stamps])[0]['text']
+    assert timing('2026-11-10', '2026-11-10 10:42:00') == '行情時間 2026-11-10 10:42:00'
+    assert timing('2026-11-09', '2026-11-10 10:42:00') == '行情時間 2026-11-09–2026-11-10 10:42:00'
+    assert timing('2026-11-09', '2026-11-10') == '最近收盤日 2026-11-09–2026-11-10'

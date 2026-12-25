@@ -25,6 +25,7 @@ second=dict(row,code='2308',name='展開位置測試',
                               end_price=chart_low+.46*chart_span))
 with sync_playwright() as p:
  for engine in ('chromium','webkit'):
+  if not Path(getattr(p,engine).executable_path).exists():print(engine+': not installed, skipped',flush=True);continue
   browser=getattr(p,engine).launch();page=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);errors=[];directions=[];queries=[];held_count=[2];available=[True]
   page.on('pageerror',lambda e:errors.append(str(e)))
   show_second=[False]
@@ -67,7 +68,10 @@ with sync_playwright() as p:
   available[0]=False
   page.locator('.st-refresh').click()
   page.get_by_text('暫時無法讀取，顯示上次保存的結果',exact=True).wait_for()
-  assert page.locator('.st-desk-row[data-position="unknown"]').count()==1 and page.locator('.st-notice-event').count()==0
+  # 已知在場內的列留在原分組，但要標明是上次的結果，也不能再跳新訊號。
+  stale=page.locator('.st-desk-row[data-position="held"]')
+  assert stale.count()==1 and '上次場內' in stale.inner_text() and '待更新' in stale.inner_text()
+  assert page.locator('.st-notice-event').count()==0
   available[0]=True
   page.locator('.st-refresh').click()
   page.wait_for_function("document.querySelector('.st-status').textContent.includes('收盤')")

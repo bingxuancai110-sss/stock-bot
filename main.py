@@ -37,6 +37,7 @@ from welcome_pages import render_about_page, render_welcome_page
 from leaderboard_view import render_member_holdings, render_strategy_details
 import math
 import caution
+import trade_journal
 import struct
 import zlib
 import gzip
@@ -93,6 +94,8 @@ _HOMEPAGE_QUOTE_CACHE_SAVING = set()
 _HOMEPAGE_QUOTE_MAP_MEMORY_TTL = max(3600.0, float(os.environ.get("HOMEPAGE_QUOTE_MAP_MEMORY_TTL_SECONDS", "21600")))
 _HOMEPAGE_QUOTE_MAP_REFRESH_AFTER = max(900.0, float(os.environ.get("HOMEPAGE_QUOTE_MAP_REFRESH_AFTER_SECONDS", "1800")))
 _HOMEPAGE_QUOTE_MAP_MAX_STALE = max(86400.0, float(os.environ.get("HOMEPAGE_QUOTE_MAP_MAX_STALE_SECONDS", "604800")))
+_HOMEPAGE_QUOTE_SETTLED = (18, 0)  # 這時收盤日線已定案，之後到開盤前不用重抓
+_HOMEPAGE_QUOTE_REFRESH_DELAY = 6.0  # 主機只有 0.15 顆 CPU：先讓畫面出來，再重抓日線
 _HOMEPAGE_QUOTE_REFRESH_LOCK = threading.Lock()
 _HOMEPAGE_QUOTE_REFRESHING = set()
 _HOMEPAGE_QUOTE_REFRESH_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="quote-history-refresh")
@@ -429,6 +432,26 @@ def trading_days_since(start, end=None):
         if open_day:
             count += 1
     return count
+
+
+def saved_after_last_close(saved_at, ready=(13, 45), now=None):
+    """saved_at（秒）存的內容，是不是上一個交易日 ready 之後才算的，而且到現在還沒再開盤。
+
+    晚上存好的收盤內容，到隔天 09:00 開盤前（或整個連假）都不會變，不必重算。
+    """
+    now = now or taiwan_now()
+    day, clock = now.date(), (now.hour, now.minute)
+    if is_twse_trading_day(day):
+        if (9, 0) <= clock < ready:
+            return False
+        if clock < ready:
+            day -= timedelta(days=1)
+    for _ in range(30):
+        if is_twse_trading_day(day):
+            break
+        day -= timedelta(days=1)
+    boundary = datetime(day.year, day.month, day.day, *ready, tzinfo=TW_TZ)
+    return float(saved_at or 0) >= boundary.timestamp()
 
 
 def next_taiwan_trading_day(source_date):
@@ -2733,6 +2756,9 @@ def init_db():
         import zone_alerts
         for _zone_sql in zone_alerts.CREATE_SQL:
             cursor.execute(_zone_sql)
+        import price_alerts     # K 線上自己拖的到價提醒
+        for _price_sql in price_alerts.CREATE_SQL:
+            cursor.execute(_price_sql)
         # 不讓 Supabase 對外 API（anon／authenticated）讀到；伺服器以資料表擁有者連線不受影響。
         for _push_table in ("web_push_subscriptions", "web_push_prefs", "app_secrets", "web_app_installs", "zone_alerts", "zone_alert_events"):
             cursor.execute(f"ALTER TABLE {_push_table} ENABLE ROW LEVEL SECURITY")
@@ -5094,7 +5120,7 @@ def preserve_web_token(markup):
 
 
 _web_preload_lock = threading.Lock()
-WEB_PRELOAD_PATHS = {"/web/positions", "/web/compare", "/web/leaderboard", "/web/more", "/web/workbench"}
+WEB_PRELOAD_PATHS = {"/web/positions", "/web/leaderboard", "/web/more", "/web/workbench"}
 
 
 def _is_web_preload():
@@ -5125,11 +5151,11 @@ def web_login_required(view):
         feature_gate = {
             '/web/portfolio': 'portfolio', '/web/positions': 'positions',
             '/web/leaderboard': 'leaderboard', '/web/workbench': 'screener',
-            '/web/trades': 'trades', '/web/compare': 'compare',
+            '/web/trades': 'trades',
             '/web/settings': 'settings', '/web/api/settings/theme': 'settings', '/web/more': 'more',
             '/web/chips': 'chips', '/web/active-etf': 'etf',
             '/web/active-etf/shadow-funds.json': 'etf', '/web/active-etf/leader.json': 'etf',
-            '/web/watchlist': 'watchlist', '/web/premarket': 'premarket',
+            '/web/premarket': 'premarket',
         }
         gate_key = feature_gate.get(request.path)
         if request.path == '/web/screener':
@@ -5149,7 +5175,6 @@ def web_login_required(view):
                 "/web/leaderboard": "leaderboard",
                 "/web/workbench": "screener",
                 "/web/trades": "trades",
-                "/web/compare": "compare",
                 "/web/more": "more",
                 "/web/settings": "settings",
             }.get(path)
@@ -5172,14 +5197,12 @@ def web_login_required(view):
             "/web/chips": ("籌碼超人", "screener", ["正在讀取法人資料…", "正在整理資金方向…", "正在組裝籌碼分析…"], False),
             "/web/trades": ("交易紀錄", "trades", ["正在讀取交易紀錄…", "正在計算統計…"], False),
             "/web/leaderboard": ("排行榜", "leaderboard", ["正在讀取排行榜…", "正在整理績效資料…"], False),
-            "/web/compare": ("個股比較", "compare", ["正在讀取自選清單…", "正在抓報價與估值…", "正在整理對照表…"], False),
             "/web/settings": ("設定", "settings", ["正在讀取設定…", "正在整理你的偏好…"], False),
             "/web/more": ("更多", "more", ["正在讀取功能清單…", "正在整理可用功能…"], False),
-            "/web/watchlist": ("自選股", "watchlist", ["正在讀取自選股…", "正在整理行情…", "正在完成自選股頁面…"], False),
             "/web/leaderboard/history": ("排行榜歷史", "leaderboard", ["正在讀取歷史排名…", "正在整理賽季資料…"], False),
             "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股資料…", "正在整理走勢資料…"], False),
+            "/web/medals": ("成就勳章", "more", ["正在核對你的紀錄…"], False),
             "/web/industry-map": ("產業地圖", "industry_map", ["正在讀取產業收盤資料…", "正在計算族群強弱…", "正在完成產業地圖…"], False),
-            "/web/hot-rank": ("熱門排行", "hot_rank", ["正在讀取全市場收盤資料…", "正在整理漲跌與成交排行…"], False),
             "/web/stocks": ("個股概況", "stocks", ["正在讀取你的持股與自選股…", "正在整理基本面與籌碼重點…"], False),
             # 點手機推播會直接整頁開啟通知台；先回外殼，內容讀好再放進來。
             "/web/notifications": ("通知台", "portfolio", ["正在讀取最近 14 天通知…", "正在整理分類…"], False),
@@ -8769,6 +8792,9 @@ def render_monthly_review(user_id, month_key, today=None):
     status = ("已於月末封存" if payload.get("archived")
               else "本月累積中" if str(month_key) == (today or taiwan_today()).strftime("%Y-%m")
               else "整月結算")
+    # 有兩天以上的組合紀錄才播得出來；這個月還沒過完就播到今天為止。
+    play = (f'<div class="monthly-review-play"><button type="button" data-review-open="month:{html.escape(str(month_key), quote=True)}">播放這個月的回顧</button>'
+            '<a data-app-nav="1" href="/web/review">所有回顧 ›</a></div>' if payload.get("snapshot_count", 0) > 1 else "")
     snapshot_note = (f'組合紀錄 {payload.get("snapshot_count", 0)} 筆・最新 {payload.get("last_snapshot_date")}'
                      if payload.get("last_snapshot_date") else "尚無足夠組合紀錄，不顯示報酬比較")
     return f'''<section class="monthly-review">
@@ -8776,9 +8802,9 @@ def render_monthly_review(user_id, month_key, today=None):
   <div class="monthly-review-note">每月最後一個日曆日更新。操作彙總取自操作日誌；組合與大盤只在已有連續收盤紀錄時依收盤紀錄與交易紀錄估算。</div>
   <div class="monthly-action-grid">{action_html}</div>
   <div class="monthly-metrics">{performance}</div>
-  <div class="monthly-review-foot">{html.escape(snapshot_note)}</div>
+  {play}<div class="monthly-review-foot">{html.escape(snapshot_note)}</div>
 </section><style>
-.monthly-review{{margin:0 0 16px;padding:16px;border:1px solid #cbd9e4;border-top:4px solid #3d6382;border-radius:12px;background:#fbfdff;box-shadow:0 4px 14px rgba(35,55,74,.06)}}.monthly-review-head{{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}}.monthly-review h2{{margin:0;color:#1d3348;font-size:22px;line-height:1.2}}.monthly-review-head small,.monthly-review-foot{{display:block;margin-top:4px;color:#617486;font-size:12px;font-weight:700}}.monthly-review-head>span{{padding:5px 8px;border-radius:99px;background:#e8f1f7;color:#315a78;font-size:12px;font-weight:900;white-space:nowrap}}.monthly-review-note{{margin:12px 0;color:#536b7d;font-size:13px;line-height:1.65}}.monthly-action-grid,.monthly-metrics{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}}.monthly-action,.monthly-metric{{min-width:0;padding:10px;border:1px solid #e2e9ee;border-radius:8px;background:#fff}}.monthly-action small,.monthly-action span,.monthly-action em,.monthly-metric small{{display:block;color:#667788;font-size:11px;font-style:normal;line-height:1.4}}.monthly-action b,.monthly-metric b{{display:block;margin:4px 0 2px;font-size:16px;color:#1d2939;white-space:nowrap}}.monthly-action em{{margin-top:4px;overflow-wrap:anywhere}}.monthly-action.add b{{color:#D93025}}.monthly-action.reduce b{{color:#0B8F55}}.monthly-action.delete b{{color:#667085}}.monthly-review-foot{{margin-top:11px;padding-top:9px;border-top:1px solid #e2e9ee}}@media(max-width:640px){{.monthly-review{{padding:14px 12px}}.monthly-review h2{{font-size:21px}}.monthly-action-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}.monthly-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))}}.monthly-action b,.monthly-metric b{{font-size:15px}}}}
+.monthly-review{{margin:0 0 16px;padding:16px;border:1px solid #cbd9e4;border-top:4px solid #3d6382;border-radius:12px;background:#fbfdff;box-shadow:0 4px 14px rgba(35,55,74,.06)}}.monthly-review-head{{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}}.monthly-review h2{{margin:0;color:#1d3348;font-size:22px;line-height:1.2}}.monthly-review-head small,.monthly-review-foot{{display:block;margin-top:4px;color:#617486;font-size:12px;font-weight:700}}.monthly-review-head>span{{padding:5px 8px;border-radius:99px;background:#e8f1f7;color:#315a78;font-size:12px;font-weight:900;white-space:nowrap}}.monthly-review-note{{margin:12px 0;color:#536b7d;font-size:13px;line-height:1.65}}.monthly-action-grid,.monthly-metrics{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}}.monthly-action,.monthly-metric{{min-width:0;padding:10px;border:1px solid #e2e9ee;border-radius:8px;background:#fff}}.monthly-action small,.monthly-action span,.monthly-action em,.monthly-metric small{{display:block;color:#667788;font-size:11px;font-style:normal;line-height:1.4}}.monthly-action b,.monthly-metric b{{display:block;margin:4px 0 2px;font-size:16px;color:#1d2939;white-space:nowrap}}.monthly-action em{{margin-top:4px;overflow-wrap:anywhere}}.monthly-action.add b{{color:#D93025}}.monthly-action.reduce b{{color:#0B8F55}}.monthly-action.delete b{{color:#667085}}.monthly-review-play{{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}}.monthly-review-play button{{min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--st-accent,#2f6f9f);color:#fff;font:inherit;font-size:15px;font-weight:800;cursor:pointer}}.monthly-review-play a{{padding:12px 4px;color:var(--st-accent,#2f6f9f);font-size:14px;font-weight:800;text-decoration:none}}.monthly-review-foot{{margin-top:11px;padding-top:9px;border-top:1px solid #e2e9ee}}@media(max-width:640px){{.monthly-review{{padding:14px 12px}}.monthly-review h2{{font-size:21px}}.monthly-action-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}.monthly-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))}}.monthly-action b,.monthly-metric b{{font-size:15px}}}}
 </style>'''
 
 
@@ -16593,6 +16619,11 @@ def _fetch_institutional_data_impl(codes=None):
     merged, data_date = {}, None
     for days_back in range(0, 6):
         query_date = (taiwan_now() - timedelta(days=days_back)).strftime("%Y%m%d")
+        if query_date == history_date and len(history_data) >= 1000:
+            # 這天已經存好了：不必再抓一次，也不會因為證交所逾時退回更早的日子
+            merged.update(history_data)
+            data_date = query_date
+            break
         data = _fetch_t86_for_date(query_date)
         if data:
             merged.update(data)
@@ -16634,11 +16665,39 @@ def _fetch_institutional_data_impl(codes=None):
     return _t86_cache["data"]
 
 
-def fetch_institutional_data(codes=None):
-    """讀法人資料；全市場更新只允許單一背景請求執行，互動頁不可排隊等待。"""
+def _t86_refresh_due():
+    """記憶體裡的法人該不該更新；剛試過就先不試，免得證交所沒回應時每開一頁都再抓一次。"""
+    now = taiwan_now()
+    today = now.strftime("%Y%m%d")
+    if _t86_cache.get("cache_date") == today and _t86_cache.get("data") and (
+            _t86_cache.get("data_date") == today or now.hour < 15):
+        return False
+    return time.time() - _t86_cache.get("last_attempt", 0) > 900
+
+
+def _saved_institutional_data():
+    """開頁用：先給存好的最新一天，要更新就在背景抓；完全沒有存過才回空的。"""
+    cached = _t86_cache.get("data") or {}
+    if not _t86_refresh_due() and _t86_cache.get("cache_date"):
+        return cached
+    saved, day = _load_latest_institutional_history()
+    if _t86_refresh_due():
+        _refresh_in_thread(fetch_institutional_data)
+    return saved if saved and str(day or "") >= str(_t86_cache.get("data_date") or "") else cached
+
+
+def fetch_institutional_data(codes=None, wait=True):
+    """讀法人資料；全市場更新只允許單一背景請求執行，互動頁不可排隊等待。
+
+    wait=False 給開頁用：先回存好的資料，不在使用者的請求裡連證交所。
+    """
     requested_codes = {str(c).strip() for c in (codes or []) if str(c).strip()}
     if requested_codes:
         return _fetch_institutional_data_impl(requested_codes)
+    if not wait:
+        saved = _saved_institutional_data()
+        if saved:
+            return saved
 
     # 頁面請求若遇上背景 T86 更新，立即回傳已完成快取，避免同時抓取
     # 兩萬筆資料、寫入資料庫並佔住 Gunicorn worker。無快取時明確降級為空資料。
@@ -19359,7 +19418,7 @@ def _compute_stock_watchlist_scores(codes, allow_network_revenue_repair=True, pr
     if not codes:
         return {}
 
-    institutional_data = fetch_institutional_data() or {}
+    institutional_data = fetch_institutional_data(wait=allow_network_revenue_repair) or {}
     # LINE 即時查詢不能在營收公告期間同步重抓整批官方資料。背景 warmup
     # 已保存最新可用快照；若快照缺資料就讓營收因子顯示資料不足，避免卡住回覆。
     revenue_data = fetch_monthly_revenue(
@@ -28313,7 +28372,7 @@ def render_page(title, body, nav_active=None, user_name=None):
     # 盤前是獨立頁面，不能因為底部沒有專屬分頁就誤亮「今日」。
     active_nav = nav_active
     nav_items = [
-        # 底部只留五格（今日／持股／主動ETF／選股／更多）；個股比較、排行榜、產業地圖
+        # 底部只留五格（今日／持股／主動ETF／選股／更多）；排行榜、產業地圖
         # 移到今日捷徑與「更多」頁的「常用」群組。
         ("/web/portfolio", "今日", "portfolio", "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"),
         ("/web/positions", "持股", "positions", "M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v10a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5zM3 10h18M16 15h2"),
@@ -30014,51 +30073,53 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/ui-feedback.css?v=20261224-4">
 <link rel="stylesheet" href="/static/app-shell.css?v=layout-1225b">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-18">
-<link rel="stylesheet" href="/static/stock-compare.css?v=8">
-<script defer src="/static/stock-compare.js?v=7"></script>
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1226b">
 <script defer src="/static/motion-core.js?v=1"></script>
 <script defer src="/static/motion-travel.js?v=1"></script>
+<script defer src="/static/motion-settle.js?v=1"></script>
+<script defer src="/static/motion-depth.js?v=1"></script>
 <script defer src="/static/ui-feedback.js?v=20261225-2"></script>
 <script defer src="/static/app-experience.js?v=home-1224b"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=4">
-<script defer src="/static/page-skeleton.js?v=4"></script>
+<script defer src="/static/page-skeleton.js?v=5"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=2">
 <script defer src="/static/pull-refresh.js?v=3"></script>
-<link rel="stylesheet" href="/static/motion-polish.css?v=2">
+<link rel="stylesheet" href="/static/motion-polish.css?v=3">
 <script defer src="/static/motion-polish.js?v=2"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=8">
 <script defer src="/static/active-etf-nav.js?v=12"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=11">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=3"></script>
-<script defer src="/static/page-anim.js?v=3"></script>
+<script defer src="/static/page-anim.js?v=4"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=14"></script>
+<script defer src="/static/workbench-kline.js?v=15"></script>
 <script defer src="/static/strategy-lab.js?v=1"></script>
-<script defer src="/static/notification-center.js?v=11"></script>
+<script defer src="/static/notification-center.js?v=12"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=8"></script>
-<script defer src="/static/active-etf-dashboard.js?v=15"></script>
-<link rel="stylesheet" href="/static/trade-completion.css?v=20261117-2">
+<script defer src="/static/active-etf-dashboard.js?v=16"></script>
+<link rel="stylesheet" href="/static/trade-completion.css?v=20261225-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-9">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261224-4">
-<link rel="stylesheet" href="/static/today.css?v=home-1233">
-<script defer src="/static/trade-completion.js?v=20261117-2"></script>
-<script defer src="/static/settings-theme.js?v=style-1219"></script>
-<script defer src="/static/industry-map.js?v=34"></script>
+<link rel="stylesheet" href="/static/today.css?v=home-1234">
+<script defer src="/static/trade-completion.js?v=20261225-1"></script>
+<script defer src="/static/settings-theme.js?v=style-1225"></script>
+<script defer src="/static/medals.js?v=1"></script>
+<script defer src="/static/industry-map.js?v=35"></script>
 <script defer src="/static/position-allocation.js?v=20261222-3"></script>
 <script defer src="/static/alloc-unroll.js?v=5"></script>
-<script defer src="/static/market-pulse.js?v=8"></script>
+<script defer src="/static/market-pulse.js?v=9"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
+<script defer src="/static/review-boot.js?v=1"></script>
 <script defer src="/static/fugle-live.js?v=20261221-2"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1227">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-34">
-<link rel="stylesheet" href="/static/theme-refine.css?v=refine-2">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1228">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-35">
+<link rel="stylesheet" href="/static/theme-refine.css?v=refine-3">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
-<script defer src="/static/onboarding-tour.js?v=home-1225"></script>
+<script defer src="/static/onboarding-tour.js?v=home-1226"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -30337,7 +30398,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   var noticePreload = null, noticeFetchedAt = -Infinity;
   function preloadNotifications() {{
     var bell = document.querySelector('.app-notice-link[data-notice-scope]');
-    if (!bell || document.hidden || location.pathname !== '/web/portfolio' ||
+    // 今日頁內容還沒進來就先不抓，免得和它搶伺服器；內容一到會再觸發一次。
+    if (!bell || document.hidden || location.pathname !== '/web/portfolio' || !document.getElementById('hv2') ||
         noticePreload || performance.now() - noticeFetchedAt < 55000) return;
     var href = new URL(bell.href);
     var key = appViewKey(href.href);
@@ -30365,7 +30427,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   document.addEventListener('visibilitychange', preloadNotifications);
   setInterval(preloadNotifications, 60000);
   var preloadTargets = {{
-    '/web/positions': 'id="portfolio-v2"', '/web/compare': 'id="stock-compare"',
+    '/web/positions': 'id="portfolio-v2"',
     '/web/leaderboard': 'id="rankTabs"',
     '/web/more': 'class="mp-group"', '/web/workbench': 'id="stockbot-workbench"'
   }};
@@ -30399,16 +30461,17 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   var appCurrentViewKey = appViewKey(window.location.href);
   var appRouteKeys = {{
     '/web/portfolio':'portfolio','/web/positions':'positions','/web/workbench':'screener','/web/active-etf':'active_etf',
-    '/web/leaderboard':'leaderboard','/web/trades':'trades','/web/compare':'compare',
-    '/web/settings':'settings','/web/more':'more','/web/chips':'screener','/web/watchlist':'watchlist',
-    '/web/industry-map':'industry_map','/web/hot-rank':'hot_rank','/web/stocks':'stocks','/web/stock-analysis':'stocks','/web/notifications':'notifications'
+    '/web/leaderboard':'leaderboard','/web/trades':'trades',
+    '/web/settings':'settings','/web/more':'more','/web/chips':'screener',
+    '/web/industry-map':'industry_map','/web/stocks':'stocks','/web/stock-analysis':'stocks','/web/notifications':'notifications'
   }};
   var appTitles = {{
     '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股','/web/active-etf':'主動式 ETF',
-    '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/compare':'個股比較',
-    '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人','/web/watchlist':'名單儀表板',
-    '/web/industry-map':'產業地圖','/web/hot-rank':'熱門排行','/web/stocks':'個股概況','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
+    '/web/leaderboard':'排行榜','/web/trades':'紀錄',
+    '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人',
+    '/web/industry-map':'產業地圖','/web/stocks':'個股概況','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
   }};
+  appRouteKeys['/web/medals'] = 'more'; appTitles['/web/medals'] = '成就勳章';
   // 賣出後走勢：定義在殼層而不是片段裡。
   // 片段內的腳本標籤在這個環境不會執行（實測過三版都沒用）。
   // 但殼層腳本一定會跑——籌碼分布的 window.loadPositionChips 就是這樣做的，
@@ -31052,16 +31115,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var requestUrl = target.pathname + '?' + target.searchParams.toString();
     var navStartedAt = performance.now();
     var routeTitle = appTitles[target.pathname] || '頁面';
-    if (!warmFragment && !inlineEtf && !(target.pathname === '/web/compare' && target.searchParams.has('codes')) && window.showPageNavLoader) window.showPageNavLoader('正在開啟' + routeTitle, true);
-    var compareProgress = !warmFragment && !inFlight && sameOrigin && target.pathname === '/web/compare' &&
-      target.searchParams.has('codes') && window.stockComparisonProgress?.(controller?.signal);
+    if (!warmFragment && !inlineEtf && window.showPageNavLoader) window.showPageNavLoader('正在開啟' + routeTitle, true);
     var routeLoadTimedOut = false;
     var routeLoadTimeoutId = null;
     appContent.setAttribute('aria-busy', 'true');
     appContent.classList.add('app-page-loading');
     var retry = function() {{ switchAppPage(retryHref, pushState, replaceEtfResearch); }};
     if (window.StockBotUI && warmFragment) window.StockBotUI.routeEnd(null);
-    if (window.StockBotUI && !warmFragment && !inlineEtf && !compareProgress) window.StockBotUI.routeStart('正在開啟' + routeTitle + '…', target.pathname, controller ? function() {{
+    if (window.StockBotUI && !warmFragment && !inlineEtf) window.StockBotUI.routeStart('正在開啟' + routeTitle + '…', target.pathname, controller ? function() {{
       if (navSeq !== appNavSeq) return;
       if (matchingPreload) matchingPreload.controller.abort();
       cancelAppPageRequest();
@@ -31069,12 +31130,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if (warmFragment && routeChanged) window.StockBotExperience?.previewNavigation?.(target.pathname);
     function requestPage() {{
       if (navSeq !== appNavSeq || (controller && controller.signal.aborted)) return Promise.resolve(null);
-      return fetch(requestUrl, Object.assign({{credentials:'same-origin', cache:'no-store',headers:compareProgress ? {{'X-Compare-Progress':'1'}} : {{}}}}, controller ? {{signal:controller.signal}} : {{}}))
+      return fetch(requestUrl, Object.assign({{credentials:'same-origin', cache:'no-store'}}, controller ? {{signal:controller.signal}} : {{}}))
       .then(function(response) {{
         if (navSeq !== appNavSeq) return null;
         if (response.status === 401) {{ target.searchParams.delete('fragment'); window.location.assign(target.pathname + target.search); return null; }}
         if (!response.ok) throw new Error((response.status>=500?'伺服器暫時忙碌，請稍後再試':response.status===401||response.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
-        if (compareProgress) return compareProgress.read(response);
         return response.text();
       }});
     }}
@@ -31093,11 +31153,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         routeLoadTimedOut = true;
         if (controller) controller.abort();
         reject(new Error('頁面載入逾時。'));
-      }}, compareProgress ? 120000 : 60000);
+      }}, 60000);
     }});
     Promise.race([routeFetchPromise, routeTimeoutPromise])
       .then(function(fragment) {{
-        if (compareProgress) compareProgress.stop();
         if (fragment === null) return;
         if (navSeq !== appNavSeq || (controller && controller.signal.aborted)) return;
         if (fragment.indexOf('AUTH_EXPIRED') >= 0) {{
@@ -31189,7 +31248,6 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }})
       .catch(function(error) {{
         if (navSeq !== appNavSeq) return;
-        if (compareProgress) compareProgress.stop(true);
         window.StockBotExperience?.finishNavigation?.();
         if (window.StockBotUI) window.StockBotUI.routeEnd(false, routeLoadTimedOut ? '載入逾時，原畫面和資料仍保留。' : '頁面暫時無法開啟，原畫面和資料仍保留。', retry);
         if (error && error.name === 'AbortError' && !routeLoadTimedOut) {{
@@ -31330,7 +31388,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   // 造成按「確認送出」後卡在處理中、實際沒有送出。
   document.addEventListener('submit', function(e) {{
     var form = e.target;
-    if (!form || form.matches('#industry-map .im-controls, form.lookup-search, form.lookup-favorite, #stock-compare form')) return;
+    if (!form || form.matches('#industry-map .im-controls, form.lookup-search, form.lookup-favorite')) return;
     if (form.matches('.signal-date-form, .etf-flow-filters')) {{
       e.preventDefault();
       var signalTarget = new URL(form.action);
@@ -31484,6 +31542,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     window.__stockbotHomePrivacyMasked = next;
     try {{ window.localStorage.setItem(homePrivacyKey, next ? '1' : '0'); }} catch (ignore) {{}}
     applyHomePrivacy(document);
+    // 數字和星號是整片一起換，讓它們一起化開，不要閃一下。
+    if (!prefersReducedMotion()) Array.from(document.querySelectorAll('[data-home-sensitive]')).slice(0, 80).forEach(function (node) {{
+      var box = node.animate && node.getBoundingClientRect();
+      if (box && box.width && box.bottom > 0 && box.top < innerHeight) node.animate([{{opacity:.15,filter:'blur(5px)'}},{{opacity:1,filter:'blur(0)'}}], {{duration:280,easing:'cubic-bezier(.22,.8,.26,1)'}});
+    }});
   }}, true);
   applyHomePrivacy(document);
   if (appContent && window.MutationObserver) {{
@@ -32941,8 +33004,6 @@ _ADMIN_FEATURE_DEFAULTS = {
     'radar': ('技術雷達', True),
     'chips': ('籌碼超人', True),
     'etf': ('主動 ETF', True),
-    'compare': ('股票比較', True),
-    'watchlist': ('名單儀表板', True),
     'settings': ('提醒／設定', True),
     'premarket': ('盤前簡報', True),
     'more': ('更多功能', True),
@@ -34453,7 +34514,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 _NOTICE_READ_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="notice-read")
 
 
-_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events", "zone", "ahead"})
+_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events", "zone", "price", "review", "ahead"})
 _NOTICE_SHARED_CACHE = {}
 _NOTICE_SHARED_CACHE_LOCK = threading.Lock()
 _NOTICE_SHARED_SECONDS = 60.0
@@ -34489,6 +34550,10 @@ def _read_notice_feed_fresh(job, uid, today):
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
+            if job == "review":
+                import review_show
+                cur.execute("SELECT MIN(snapshot_date) FROM portfolio_snapshots WHERE user_id = %s", (str(uid),))
+                return review_show.notices(taiwan_now(), is_twse_trading_day, today - timedelta(days=13), (cur.fetchone() or [None])[0])
             if isinstance(job, tuple) and job[0] == "__rotation__":
                 return _industry_map_store.latest_rotation(cur, job[1], job[2])
             return read_events(cur, job, uid, today)
@@ -34537,8 +34602,150 @@ def web_notifications(uid):
         except Exception as exc:
             print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
     center_html = render_center(category, feeds, unavailable, allowed=allowed,
-                                zones=_zone_alerts_of(uid), today=today)
+                                zones=_zone_alerts_of(uid), prices=_price_alerts.waiting_of(uid), today=today)
     response = make_response(respond_page("通知台", center_html, "portfolio"))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+# ── 本週、本月、年度回顧（review_show.py 計算，static/review/ 畫面）──
+
+_REVIEW_MAX_AGE = 4 * 366 * 86400
+_REVIEW_BUILDS = {}      # {(uid, 期別): [完成了沒, 結果, 時間]}；同一份只算一次
+_REVIEW_BUILDS_LOCK = threading.Lock()
+
+
+def _review_record_span(uid):
+    """這個人第一天和最近一天的組合紀錄。"""
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT MIN(snapshot_date), MAX(snapshot_date) FROM portfolio_snapshots WHERE user_id = %s", (str(uid).strip(),))
+            return cur.fetchone() or (None, None)
+    finally:
+        release_db_connection(conn)
+
+
+def _build_review(uid, name):
+    """算出一期回顧；結束了而且資料齊全的存起來，之後直接讀。回 None 表示這期沒有紀錄。"""
+    import review_show
+    from portfolio_performance import repair_valuations
+    from risk_check import smooth_splits
+
+    kind, start, end = review_show.parse(name)
+    snapshots = get_portfolio_snapshots(uid, days=(taiwan_today() - start).days + 100)
+    span = review_show.window(snapshots, name)
+    if not span:
+        return None
+    actions, traded = _portfolio_performance_actions(uid, snapshots[0]["date"], snapshots[-1]["date"])
+    points, _repaired, _missing = repair_valuations(
+        snapshots, actions, traded, lambda symbol, days: _portfolio_official_closes(symbol, days))
+    sales = get_realized_by_date(uid, snapshots[0]["date"])
+    if sales is None:
+        raise RuntimeError("賣出紀錄暫時讀不到")
+    segments = []
+    compute_twr(points, realized=sales, segments=segments)
+    lots = review_show.lots_of(get_positions(uid), get_realized_trades(uid, limit=5000))
+    codes = review_show.codes_between(lots, *span)[:80]
+    closes = (_fetch_recent_closes(codes, span="2y") if kind == "year" else _year_closes(codes)) if codes else {}
+    closes = {code: smooth_splits(rows) for code, rows in closes.items()}
+    stocks, missing = review_show.by_stock(lots, closes, *span, stock_display_name)
+    final = review_show.finished(name, taiwan_now(), is_twse_trading_day)
+    data = review_show.build(name, uid, points, review_show.daily(points, sales, segments), stocks, final)
+    if data and final and not missing:
+        _save_shared_data_snapshot(f"review:{uid}:{name}", data, data_date=span[1], source_meta={"kind": "review", "version": 1})
+    return data
+
+
+@app.get("/web/api/review")
+@web_login_required
+def web_api_review(uid):
+    """一期回顧的資料。第一次要抓收盤價，超過 15 秒先回 retry，畫面會再來拿。"""
+    import review_show
+    headers = {"Cache-Control": "private, no-store"}
+    name = str(request.args.get("id") or "")
+    parsed = review_show.parse(name)
+    if not parsed or parsed[1] > taiwan_today():
+        return jsonify({"data": None, "note": "沒有這一份回顧。"}), 404, headers
+    saved = _load_shared_data_snapshot(f"review:{uid}:{name}", max_age_seconds=_REVIEW_MAX_AGE)
+    if saved and isinstance(saved.get("payload"), dict):
+        return jsonify({"data": saved["payload"]}), 200, headers
+    key = (uid, name)
+    with _REVIEW_BUILDS_LOCK:
+        for old in [k for k, job in _REVIEW_BUILDS.items() if job[0].is_set() and time.monotonic() - job[2] > 600]:
+            _REVIEW_BUILDS.pop(old, None)
+        job = _REVIEW_BUILDS.get(key)
+        mine = job is None
+        if mine:
+            job = _REVIEW_BUILDS[key] = [threading.Event(), None, time.monotonic()]
+
+    def run():
+        try:
+            job[1] = {"data": _build_review(uid, name)}
+        except Exception as exc:
+            print(f"⚠️ 回顧計算失敗 {name}：{type(exc).__name__}: {exc}", flush=True)
+        finally:
+            job[2] = time.monotonic()
+            job[0].set()
+
+    if mine:
+        _refresh_in_thread(run)
+    if not job[0].wait(15):
+        return jsonify({"data": None, "retry": True}), 200, headers
+    if job[1] is None:
+        with _REVIEW_BUILDS_LOCK:
+            _REVIEW_BUILDS.pop(key, None)
+        return jsonify({"data": None, "note": "現在讀不到資料，等一下再試。"}), 200, headers
+    return jsonify(job[1] if job[1]["data"] else {"data": None, "note": "這段時間沒有足夠的組合紀錄。"}), 200, headers
+
+
+@app.route("/web/api/review/due", methods=["GET", "POST"])
+@web_login_required
+def web_api_review_due(uid):
+    """打開 App 時問一次：有沒有剛結束、還沒看過的回顧。跳出來之後用 POST 記下來，換手機也不會再跳。
+
+    還沒到時間或這支手機看過了，都不用查資料庫。
+    """
+    import review_show
+    headers = {"Cache-Control": "private, no-store"}
+    names = [name for name in str(request.values.get("seen") or "").split(",") if review_show.parse(name)][:9]
+    seen_key = f"review_seen:{uid}"
+    if request.method == "POST":
+        # 只記現在會自動跳的那幾份；翻以前的回顧不用寫資料庫。
+        names = [name for name in review_show.due(taiwan_now(), is_twse_trading_day) if name in names]
+        if not names:
+            return jsonify({"ok": True}), 200, headers
+        saved = (_load_shared_data_snapshot(seen_key, max_age_seconds=_REVIEW_MAX_AGE) or {}).get("payload") or {}
+        kept = list(dict.fromkeys(names + list(saved.get("ids") or [])))[:12]
+        _save_shared_data_snapshot(seen_key, {"ids": kept}, data_date=taiwan_today(), source_meta={"kind": "review_seen"})
+        return jsonify({"ok": True}), 200, headers
+    now = taiwan_now()
+    waiting = review_show.due(now, is_twse_trading_day, names)
+    if waiting:
+        saved = (_load_shared_data_snapshot(seen_key, max_age_seconds=_REVIEW_MAX_AGE) or {}).get("payload") or {}
+        waiting = review_show.due(now, is_twse_trading_day, names + list(saved.get("ids") or []))
+    if waiting:
+        first, latest = _review_record_span(uid)
+
+        def ready(name):
+            _kind, start, end = review_show.parse(name)
+            session = review_show.last_session(start, end, is_twse_trading_day)
+            # 收盤後要等今天的組合紀錄存好；隔天還沒有就是那天沒有持股，用有的部分。
+            return bool(first and first < session and latest >= (session if now.date() <= session + timedelta(days=1) else start))
+        waiting = [name for name in waiting if ready(name)]
+    return jsonify({"ids": waiting}), 200, headers
+
+
+@app.route("/web/review")
+@web_login_required
+def web_review(uid):
+    import review_show
+    now, first = taiwan_now(), _review_record_span(uid)[0]
+    rows = []
+    if first:
+        since = max(first + timedelta(days=1), now.date() - timedelta(days=400))
+        rows = review_show.ended(now, is_twse_trading_day, since)
+    response = make_response(respond_page("所有回顧", review_show.render_list(rows, is_twse_trading_day, request.args.get("open", "")), "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -34981,6 +35188,12 @@ def _total_spark(points):
     <svg viewBox="0 0 {width} {height}" aria-hidden="true"><defs><linearGradient id="p4-spark-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-opacity=".28"/><stop offset="1" stop-opacity="0"/></linearGradient></defs>
       <polygon points="{xy[0][0]:.1f},{height} {path} {xy[-1][0]:.1f},{height}" fill="url(#p4-spark-fill)"/><polyline points="{path}"/><circle cx="{xy[-1][0]:.1f}" cy="{xy[-1][1]:.1f}" r="2.6"/></svg>
     <small>近 1 月 <b>{change:+.1f}%</b></small></button>'''
+
+
+def _journal_strip(position):
+    """持股面板上那張「當初為什麼買」的便條；畫面由 trade-journal.js 畫。"""
+    data = json.dumps(trade_journal.strip(position["code"], position.get("lots") or []), ensure_ascii=False)
+    return f'<div data-tj-strip="{html.escape(data, quote=True)}"></div>'
 
 
 def _position_sheet(code, name, body, chart=True, marks="", day_pl=None, cost=None):
@@ -35582,7 +35795,7 @@ def web_positions(uid):
       </details>
       {lots_html(p, name, price['close'])}
     </div>"""
-            sheet = _position_sheet(code_attr, html.escape(str(name)), actions, marks=stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code']))), day_pl=day_pl, cost=p['cost'])
+            sheet = _position_sheet(code_attr, html.escape(str(name)), _journal_strip(p) + actions, marks=stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code']))), day_pl=day_pl, cost=p['cost'])
             rows_html.append(f"""
 <article class="position-card p3-card" data-position-code="{code_attr}"
  data-sort-value="{value:.2f}" data-sort-pl="{net_amt:.2f}" data-sort-pct="{pl:.4f}" data-sort-day="{price['pct']:.4f}" data-sort-weight="{weight:.4f}" data-sort-name="{html.escape(str(name), quote=True)}">
@@ -35608,7 +35821,7 @@ def web_positions(uid):
       {lots_html(p, p['code'], None)}
       <p class="p3-stamp"><span class="flat position-quote-stamp" data-position-stamp="1">暫無可驗證行情</span></p>
     </div>"""
-            sheet = _position_sheet(code_attr, code_attr, actions)
+            sheet = _position_sheet(code_attr, code_attr, _journal_strip(p) + actions)
             rows_html.append(f"""
 <article class="position-card p3-card position-card-noquote" data-position-code="{code_attr}" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-day="0" data-sort-weight="0" data-sort-name="{code_attr}">
   <details class="position-more">
@@ -35853,7 +36066,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <section class="p2-activity-list" id="p2-panel-activity" role="tabpanel" data-p2-panel="activity" hidden><div class="p4-filters"><div class="p2-tabs p2-filter-tabs" role="group" aria-label="交易類型篩選"><button type="button" aria-pressed="true" data-p2-filter="all">全部</button><button type="button" aria-pressed="false" data-p2-filter="buy">買進</button><button type="button" aria-pressed="false" data-p2-filter="sell">賣出</button></div><input type="search" data-p2-search placeholder="名稱或代號" aria-label="搜尋股票"><input type="month" data-p2-month aria-label="月份"></div><ul class="p2-timeline" data-p2-timeline><li class="p2-empty">開啟分頁後載入你的交易紀錄…</li></ul></section>
 </section>
 {stock_page.MARKS_SCRIPT if positions else ''}
-<section class="p5-risk" id="p2-panel-risk" role="tabpanel" data-p2-panel="risk" hidden><div data-risk-check></div></section>
+<section class="p5-risk" id="p2-panel-risk" role="tabpanel" data-p2-panel="risk" hidden><div data-risk-check><div data-crash-replay></div></div></section>
 
 <dialog class="p2-trade-dialog" id="p2-trade-dialog" aria-labelledby="p2-trade-dialog-title">
 <section class="p2-trade-sheet">
@@ -35872,22 +36085,25 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       <input id="p2-trade-fee" name="buy_fee" inputmode="numeric" placeholder="0"></div>
     <div><label for="p2-trade-date">買進日期（可略）</label>
       <input id="p2-trade-date" name="bought_on" type="date"></div>
-    <div><label for="p2-trade-note">操作備註（可略）</label>
-      <input id="p2-trade-note" name="position_note" maxlength="200" placeholder="例如：調整權重"></div>
+    <div style="grid-column:1/-1"><label for="p2-trade-note">為什麼買？（可跳過）</label>
+      <input id="p2-trade-note" name="position_note" maxlength="200" autocomplete="off" placeholder="一句話就好，賣的時候拿出來對照">
+      <div data-tj-chips></div></div>
   </div>
   <div class="p2-trade-preview" aria-live="polite"><span>成交金額<b data-p2-trade-gross>—</b></span><span>手續費<b data-p2-trade-fee-total>—</b></span><strong>預估投入<b data-p2-trade-total>—</b></strong></div>
   <button type="submit">確認記錄買進</button>
   <div class="sell-hint">
     直接抄券商庫存頁的「成本價」就好，那個數字已含買進手續費，手續費欄留空即可。<br>
-    新增後會同步記入操作日報；備註只保存你自己輸入的內容。若填的是純成交價，在手續費欄填實際金額，會自動攤進每股成本。
+    新增後會同步記入操作日報；若填的是純成交價，在手續費欄填實際金額，會自動攤進每股成本。
   </div>
 </form>
 </section>
 </dialog>
-<script src="/static/portfolio-v2.js?v=20261222-4" defer></script>
-<script src="/static/positions-hero.js?v=7" defer></script>
+<script src="/static/portfolio-v2.js?v=20261225-1" defer></script>
+<script src="/static/positions-hero.js?v=8" defer></script>
 <script src="/static/positions-intraday.js?v=8" defer></script>
-<script src="/static/risk-check.js?v=2" defer></script>
+<script src="/static/crash-replay.js?v=1" defer></script>
+<script src="/static/risk-check.js?v=3" defer></script>
+<script src="/static/trade-journal.js?v=1" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -35940,7 +36156,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     var qty=num(s), unit=isAdd?num(cost):num(price);
     var total=qty!=null && unit!=null ? qty*unit : null;
     var rows=isAdd
-      ? [['股數',shares(s)],['成本價',cost?money(cost,2)+'／股':'未填'],['預計金額',total!=null?money(total,0)+' 元':'—'],['買進手續費',fee?money(fee,0)+' 元':'未填／不另加'],['買進日期',date],['備註',note||'—']]
+      ? [['股數',shares(s)],['成本價',cost?money(cost,2)+'／股':'未填'],['預計金額',total!=null?money(total,0)+' 元':'—'],['買進手續費',fee?money(fee,0)+' 元':'未填／不另加'],['買進日期',date],['為什麼買',note||'沒寫']]
       : [['賣出股數',shares(s)],['賣出價',price?money(price,2)+'／股':'市價／送出後估算'],['成交金額',total!=null?money(total,0)+' 元':'送出後計算'],['手續費',fee?money(fee,0)+' 元':'系統估算'],['證交稅',tax?money(tax,0)+' 元':'系統估算'],['理由',reason||'換股']];
     var html='<div class="position-confirm-backdrop" id="position-confirm-backdrop" role="dialog" aria-modal="true">'+
       '<div class="position-confirm-modal">'+
@@ -36318,12 +36534,23 @@ def web_positions_intraday(uid):
     return jsonify(out), 200, {"Cache-Control": "no-store"}
 
 
+def _journal_changed(uid):
+    for page in ("positions", "positions-fast"):
+        _web_fragment_cache_clear(page, uid)
+
+
+trade_journal.register(
+    app, request=request, login_required=web_login_required, connect=lambda: get_db_connection(),
+    release=lambda conn: release_db_connection(conn), today=taiwan_today, csrf_ok=valid_web_csrf,
+    reply=lambda payload, status=200: _workbench_json_response(payload, status),
+    name_of=lambda code: stock_display_name(code), bars=lambda code: _daily_bars().get(code), changed=_journal_changed)
+
+
 @app.get("/web/api/positions/risk")
 @web_login_required
 def web_positions_risk(uid):
     """持股頁「體檢」分頁：點開才算，一年收盤留在記憶體共用。"""
     import risk_check
-    global _RISK_CLOSES
     headers = {"Cache-Control": "no-store"}
     try:
         held = sorted(merge_positions(get_positions(uid)), key=lambda p: -p["cost"] * p["shares"])[:risk_check.MAX_HOLDINGS]
@@ -36335,22 +36562,7 @@ def web_positions_risk(uid):
     items = [{"code": p["code"], "name": stock_display_name(p["code"]), "shares": float(p["shares"]),
               "group": risk_check.etf_group(p["code"]) or _industry_group(industries.get(p["code"]))}
              for p in held]
-    if _RISK_CLOSES is None:
-        _RISK_CLOSES = risk_check.CloseStore()
-
-    def fetch(codes):
-        out = {}
-        if "TAIEX" in codes:
-            out["TAIEX"] = _fetch_taiex_history("1y")
-        stocks = [code for code in codes if code != "TAIEX"]
-        out.update(_fetch_recent_closes(stocks, span="1y") if stocks else {})
-        for code in [code for code in stocks if not out.get(code)][:5]:  # 讀不到的用各內頁存下來的日線
-            out[code] = [row[:2] for row in _bar_rows(_daily_bars().get(code))]
-        return out
-
-    market_open = _is_taiwan_intraday_window()
-    closes = _RISK_CLOSES.get(["TAIEX", *(p["code"] for p in items)], fetch,
-                              (taiwan_today(), market_open), 1800 if market_open else 3 * 3600)
+    closes = _year_closes(["TAIEX", *(p["code"] for p in items)])
     data = risk_check.analyze(items, closes, closes.get("TAIEX") or [])
     if not data:
         return jsonify({"data": None, "retry": True, "note": "現在讀不到股價，等一下再試。"}), 200, headers
@@ -36358,6 +36570,43 @@ def web_positions_risk(uid):
 
 
 _RISK_CLOSES = None
+
+
+def _year_closes(codes):
+    """{代號: [(日期, 收盤)]} 一年份；記憶體裡大家共用一份，體檢和每週每月的回顧都用它。"""
+    import risk_check
+    global _RISK_CLOSES
+    if _RISK_CLOSES is None:
+        _RISK_CLOSES = risk_check.CloseStore()
+
+    def fetch(missing):
+        out = {}
+        if "TAIEX" in missing:
+            out["TAIEX"] = _fetch_taiex_history("1y")
+        stocks = [code for code in missing if code != "TAIEX"]
+        out.update(_fetch_recent_closes(stocks, span="1y") if stocks else {})
+        for code in [code for code in stocks if not out.get(code)][:5]:  # 讀不到的用各內頁存下來的日線
+            out[code] = [row[:2] for row in _bar_rows(_daily_bars().get(code))]
+        return out
+
+    market_open = _is_taiwan_intraday_window()
+    return _RISK_CLOSES.get(codes, fetch, (taiwan_today(), market_open), 1800 if market_open else 3 * 3600)
+
+
+@app.get("/web/api/positions/crash")
+@web_login_required
+def web_positions_crash(uid):
+    """體檢「崩盤重播」：2020、2022 每天的漲跌。讀專案裡的檔案，不連網。"""
+    import crash_replay
+    import risk_check
+    headers = {"Cache-Control": "no-store"}
+    try:
+        codes = {p["code"] for p in merge_positions(get_positions(uid))}
+    except PositionsDataUnavailable:
+        return jsonify({"scenes": None}), 503, headers
+    groups = {code: _industry_group(value) for code, value in (get_industry_map() or {}).items()}
+    held = [{"code": code, "group": risk_check.etf_group(code) or groups.get(code)} for code in sorted(codes)]
+    return jsonify({"scenes": crash_replay.replay(held, groups) if held else []}), 200, headers
 
 
 def _cached_mis_quotes(codes):
@@ -36499,7 +36748,8 @@ _HOME_WATCH_CACHE = {}
 _HOME_WATCH_RUNNING = set()
 _HOME_WATCH_LOCK = threading.Lock()
 _HOME_WATCH_FRESH_SECONDS = 300
-_HOME_WATCH_STALE_SECONDS = 1800  # 超過半小時就不拿舊的頂，等重算
+_HOME_WATCH_STALE_SECONDS = 1800  # 盤中超過半小時就不拿舊的頂，等重算；收盤後算的可以用到下次開盤
+_HOME_WATCH_SETTLED = (20, 0)  # 這時日線和法人都到齊了，之後到開盤前不用再算
 
 
 def _build_home_watch(uid, positions, codes, key):
@@ -36568,9 +36818,12 @@ def _refresh_home_watch(uid, positions, codes, key):
 
 def _saved_home_watch(uid, key):
     try:
-        saved = (_load_shared_data_snapshot(f"home_watch:{uid}", _HOME_WATCH_STALE_SECONDS) or {}).get("payload") or {}
-        if saved.get("codes") == list(key[0]) and saved.get("day") == key[1].isoformat():
-            return float(saved["at"]), saved["result"]
+        saved = (_load_shared_data_snapshot(f"home_watch:{uid}", 14 * 86400) or {}).get("payload") or {}
+        if saved.get("codes") == list(key[0]):
+            at = float(saved["at"])
+            if saved_after_last_close(at) or (
+                    saved.get("day") == key[1].isoformat() and time.time() - at < _HOME_WATCH_STALE_SECONDS):
+                return at, saved["result"]
     except Exception as exc:
         print(f"⚠️ 今日頁支撐壓力讀取上次內容失敗: {type(exc).__name__}", flush=True)
     return None
@@ -36583,11 +36836,15 @@ def web_home_watch(uid):
     positions = merge_positions(get_positions(uid))
     codes = [str(p.get("code") or "").strip() for p in positions if p.get("code")][:40]
     key = (tuple(sorted(codes)), taiwan_today())
-    hit = _HOME_WATCH_CACHE.get(key) or (_saved_home_watch(uid, key) if codes else None)
+    hit = _HOME_WATCH_CACHE.get(key)
+    if not hit and codes:
+        hit = _saved_home_watch(uid, key)
+        if hit:
+            _HOME_WATCH_CACHE[key] = hit
     age = time.time() - hit[0] if hit else None
-    if hit and age < _HOME_WATCH_FRESH_SECONDS:
+    if hit and (age < _HOME_WATCH_FRESH_SECONDS or saved_after_last_close(hit[0], _HOME_WATCH_SETTLED)):
         return jsonify(hit[1]), 200, {"Cache-Control": "private, max-age=60"}
-    if hit and age < _HOME_WATCH_STALE_SECONDS:
+    if hit and (age < _HOME_WATCH_STALE_SECONDS or saved_after_last_close(hit[0])):
         _refresh_home_watch(uid, positions, codes, key)
         return jsonify(hit[1]), 200, {"Cache-Control": "private, max-age=60"}
     return jsonify(_build_home_watch(uid, positions, codes, key)), 200, {"Cache-Control": "private, max-age=60"}
@@ -36741,9 +36998,39 @@ def web_workbench_flow(uid):
     return jsonify(body), 200, {"Cache-Control": "no-store"}
 
 
+_ISSUED_SHARES_LOCK = threading.Lock()
+
+
+def _issued_shares():
+    """上市公司發行股數；一天更新一次。剛重啟先用上次存的，在背景抓新的，不讓開頁的人等證交所。"""
+    import market_pulse
+
+    def fresh():
+        shares = market_pulse.fetch_issued_shares(requests)
+        if shares:
+            _save_shared_data_snapshot("issued_shares", shares, data_date=taiwan_today())
+        return shares
+
+    def refresh():
+        if not _ISSUED_SHARES_LOCK.acquire(blocking=False):
+            return
+        try:
+            market_pulse._cached("shares", 86400, fresh)
+        finally:
+            _ISSUED_SHARES_LOCK.release()
+
+    hit = market_pulse._cache.get("shares")
+    if hit and time.time() - hit[0] < 86400:
+        return hit[1]
+    old = hit[1] if hit else (_load_shared_data_snapshot("issued_shares", 60 * 86400) or {}).get("payload")
+    if old:
+        _refresh_in_thread(refresh)
+        return old
+    return market_pulse._cached("shares", 86400, fresh) or {}
+
+
 def _wb_chips_data(code, get_bars, inst=None):
     """籌碼判讀 (資料, 是否齊全)；get_bars() 回 [(日期, 收盤, 成交股數)]，放最後才等它。"""
-    import market_pulse
     import wb_flow
 
     def attempt(label, work, default):
@@ -36759,8 +37046,7 @@ def _wb_chips_data(code, get_bars, inst=None):
     margin = attempt("融資券", lambda: store.series("margin", code), [])
     qfii = attempt("外資持股", lambda: store.series("qfii", code), [])
     tdcc = attempt("千張大戶", lambda: store.tdcc_series(code), [])
-    shares = attempt("發行股數", lambda: market_pulse._cached(
-        "shares", 86400, lambda: market_pulse.fetch_issued_shares(requests)), {}) or {}
+    shares = attempt("發行股數", _issued_shares, {}) or {}
     bars = attempt("日線", get_bars, []) or []
     data = attempt("計算", lambda: wb_flow.build_chips(inst, bars, margin, qfii, tdcc, shares.get(code)), None)
     return data, bool(bars and margin)
@@ -36856,6 +37142,7 @@ def web_positions_history(uid):
         trades = get_realized_trades(uid, limit=1000)
         logs = _filter_voided_same_day_logs(get_position_change_logs(uid, limit=1000))
         events = []
+        noted = trade_journal.noted_buys(logs)
         for trade in trades:
             code = str(trade.get("code") or "").strip()
             shares = int(trade.get("shares") or 0)
@@ -36869,6 +37156,7 @@ def web_positions_history(uid):
                 "fee": float(trade["fee"]) if trade.get("fee") is not None else None,
                 "tax": float(trade["tax"]) if trade.get("tax") is not None else None,
                 "note": str(trade.get("sell_reason") or ""),
+                "journal": trade_journal.has_reason(trade, noted),
             })
         for log in logs:
             code = str(log.get("code") or "").strip()
@@ -38934,7 +39222,7 @@ def _cost_card(code, max_age=None):
     if not quote:
         return '<div class="sub">暫時查不到這檔的行情，請稍後再試。</div>', False, code
     data = cost_basis.compute(quote, shares, cost_basis.day_trade_ratios(code))
-    name = stock_display_name(code, fetch_institutional_data() or {}, quote.get("name"))
+    name = stock_display_name(code, fetch_institutional_data(wait=False) or {}, quote.get("name"))
     card = (cost_basis.render(code, name, data), data["pressure"] if data else False, name)
     if data:
         with _COST_LOCK:
@@ -43312,138 +43600,22 @@ body #app-page-content .rank-rows .rank-detail>summary{padding:8px 0 2px!importa
     return respond_page("排行榜", body, "leaderboard")
 
 
+def _moved_page(path, **params):
+    """拿掉的頁面：舊書籤和舊連結轉到接手的地方，保留站內換頁要的參數。"""
+    params.update({key: request.args[key] for key in ("t", "fragment") if request.args.get(key)})
+    return redirect(path + ("?" + urlencode(params) if params else ""))
+
+
 @app.route("/web/compare")
 @web_login_required
 def web_compare(uid):
-    from stock_compare import controls, parse_codes
-    from html import escape as esc
+    """個股比較併進個股概況的「跟別檔比」；第一檔是主角，其餘帶過去比。"""
+    from stock_compare import parse_codes
     codes = parse_codes(request.args.getlist("codes"), normalize_code)
-    if not wants_fragment():
-        return render_loading_shell("個股比較", "compare",
-            ["正在讀取自選清單…", "正在取得行情…", "正在整理走勢…"], note="最多可同時比較 4 檔。")
-    inst = dict(_t86_cache.get("data") or {})
-
-    def page(content):
-        watchlist = get_user_watchlist(uid)
-        form = controls(codes, [(c, short_company_name(stock_display_name(c, inst))) for c in watchlist[:20]])
-        return respond_page("個股比較", form + content + "</section>", "compare")
-
-    if len(codes) < 2:
-        return page('<div class="pair-info"><b>輸入 2 至 4 檔股票</b><p>每格一個代號，按下一步可接著輸入。比較同期間漲跌、最大回撤、法人動向和估值。</p></div>')
-
-    from stock_compare import comparison_stream
-    tasks = [
-        ("行情與歷史價格", lambda: get_realtime_stocks_bulk(codes)),
-        ("月營收", lambda: fetch_monthly_revenue(homepage=True) or fetch_monthly_revenue()),
-        ("本益比與殖利率", fetch_valuation),
-        ("產業分類", get_industry_map),
-        ("法人連買", lambda: get_consecutive_days_batch(codes)),
-        ("近十日籌碼", lambda: get_cumulative_net_buy_for_codes(codes, days=10, breakdown=True)),
-    ]
-
-    def build(results):
-        return compare_results(codes, inst, page, *results)
-
-    if request.headers.get("X-Compare-Progress") == "1":
-        from flask import Response, stream_with_context
-        return Response(stream_with_context(comparison_stream(tasks, build)),
-                        mimetype="application/x-ndjson",
-                        headers={"Cache-Control":"private, no-store, no-transform", "X-Accel-Buffering":"no"})
-    return build([fn() or {} for _, fn in tasks])
-
-
-def compare_results(codes, inst, page, price_map, revenue, valuation, ind_map, streaks, cum_map):
-    from html import escape as esc
-    from stock_compare import comparison_groups
-    from wb_value import to_latest
-    items, missing = [], []
-    try:
-        valued_on = date.fromisoformat(str((_load_shared_data_snapshot("valuation") or {}).get("data_date"))[:10])
-    except ValueError:
-        valued_on = None
-    for slot, code in enumerate(codes):
-        pr = price_map.get(code)
-        if not pr or not pr.get("close"):
-            missing.append(code)
-            continue
-        pe, pb, dy = to_latest(valuation.get(code) or {}, [
-            (date.fromisoformat(str(day).replace("/", "-")[:10]), close)
-            for day, close in zip(pr.get("close_dates") or [], pr.get("closes") or []) if close], valued_on)
-        rev = revenue.get(code, {})
-        cum_lots, buy_days, *detail = cum_map.get(code, (None, None))
-        ind = ind_map.get(code)
-        items.append({
-            "code": code, "slot": slot, "buy_days": buy_days,
-            "name": short_company_name(stock_display_name(code, inst, pr["name"])),
-            "detail": detail[0] if detail else None,
-            "industry": industry_name(ind) if ind else "未分類",
-            "close": pr["close"], "pct": pr.get("pct"),
-            "pe": pe, "pb": pb, "yield": dy, "caution": _caution_flags().get(code),
-            "cum_yoy": rev.get("cum_yoy_pct"), "period": _revenue_period_label(rev.get("period") or (_revenue_cache.get("period") if rev and revenue is _revenue_cache.get("data") else None)),
-            "yoy": rev.get("yoy_pct"), "mom": rev.get("mom_pct"),
-            "pos": pr.get("pos_vs_60d_high"), "vol_ratio": pr.get("vol_ratio"),
-            "streak": streaks.get(code) if code in cum_map else None, "cum_lots": cum_lots,
-            "turnover": calc_turnover_billion(pr["close"], pr["volume"]) if pr.get("volume") is not None else None,
-        })
-
-    warning = f'<p class="pair-info">查無行情或代號無效：{"、".join(map(esc, missing))}</p>' if missing else ""
-    if len(items) < 2:
-        return page(warning + '<p class="pair-info">有效行情不足兩檔，請改選其他股票。</p>')
-    head = "".join(f'<th>{esc(it["name"])}<span class="code">{it["code"]}</span></th>' for it in items)
-
-    def row(label, key, fmt, better="high", note=""):
-        """
-        一列一個指標。標出該項較優的那檔，但缺資料的不參與比較——
-        不能因為沒資料就被當成最好或最差。
-        better=None 代表這項沒有好壞之分，只列不標。
-        """
-        vals = [it.get(key) for it in items]
-        best = None
-        if better:
-            valid = [(i, v) for i, v in enumerate(vals) if v is not None]
-            if len(valid) >= 2:
-                top = (max if better == "high" else min)(v for _, v in valid)
-                winners = [i for i, v in valid if v == top]
-                best = winners[0] if len(winners) == 1 else None  # 一樣高就不標
-        cells = ""
-        for i, v in enumerate(vals):
-            cls = ' class="best"' if i == best else ""
-            cells += f'<td{cls}>{fmt(v) if v is not None else "—"}</td>'
-        return (f'<tr><th class="rk">{label}'
-                f'{f"<span>{note}</span>" if note else ""}</th>{cells}</tr>')
-
-    rows = [
-        row("現價", "close", lambda v: f"{v:,.2f}", better=None),
-        row("今日", "pct", lambda v: f"{v:+.2f}%", better=None),
-        row("產業", "industry", lambda v: esc(v), better=None),
-        row("營收月份", "period", lambda v: esc(str(v)), None),
-        row("單月年增", "yoy", lambda v: f"{v:+.1f}%", None),
-        row("單月月增", "mom", lambda v: f"{v:+.1f}%", None),
-        row("營收年增", "cum_yoy", lambda v: f"{v:+.1f}%", "high", "累計"),
-        row("本益比", "pe", lambda v: f"{v:.1f}", "low"),
-        row("股價淨值比", "pb", lambda v: f"{v:.2f}", "low"),
-        row("殖利率", "yield", lambda v: f"{v:.2f}%", "high"),
-        row("距60日高", "pos", lambda v: f"{v:+.1f}%", "high"),
-        row("法人連買", "streak", lambda v: f"{v} 日", "high"),
-        row("買超天數", "buy_days", lambda v: f"{v} 日", "high", "近10日"),
-        row("法人淨買賣", "cum_lots", lambda v: f"{v:+,}", "high", "近10日・張"),
-        row("量能倍數", "vol_ratio", lambda v: f"{v:.2f}", "high", "vs 20日"),
-        row("成交金額", "turnover", lambda v: f"{v:.1f}", "high", "億"),
-    ]
-
-    quotes = ""
-    for it in items:
-        pct = it["pct"]
-        tone = "rise" if pct and pct > 0 else "fall" if pct else ""
-        pct_text = f"{pct:+.2f}%" if pct is not None else "—"
-        quotes += (f'<a data-app-nav="1" class="pair-quote" href="/web/stock-analysis?code={it["code"]}" style="--series:var(--line{it["slot"]})">'
-                   f'<span><i></i>{esc(it["name"])} <small>{it["code"]}</small></span>'
-                   f'<b>{it["close"]:,.2f}</b><strong class="{tone}">{pct_text}</strong></a>')
-    return page(warning + f'<div class="pair-quotes">{quotes}</div>' + comparison_groups(items, price_map) + f"""
-    <details class="pair-card pair-more" open><summary>完整指標對照 · {len(rows)} 項</summary>
-    <div class="cmp-wrap" tabindex="0"><table class="cmp"><thead><tr><th class="rk">指標</th>{head}</tr></thead>
-    <tbody>{''.join(rows)}</tbody></table></div>
-    <small>底色標示單項較高值，本益比和股價淨值比標示較低值。缺資料以「—」表示，不參與比較。</small></details>""")
+    if not codes:
+        return _moved_page("/web/stocks")
+    rest = {"compare": ",".join(codes[1:])} if len(codes) > 1 else {}
+    return _moved_page("/web/stock-analysis", code=codes[0], **rest)
 
 
 # ── 設定頁：綁定／解除 LINE ──
@@ -44010,10 +44182,12 @@ def _stock_page_answers(code, job, pool):
         events, late = _stock_events(code, network=False), True
     if not (value or chips or kline):
         return '<section class="wbk-card sp-wait">這檔的資料暫時讀不到，稍後再試</section>'
-    body = stock_page.render_answers(code, value, chips, kline, events, late,
-                                     _stale_inst_day(inst, bars()), etf, _caution_flags().get(code))
+    behind = _stale_inst_day(inst, bars())
+    if behind and _t86_refresh_due():  # 先給存好的，背景抓新的；畫面等一下會再要一次
+        _refresh_in_thread(fetch_institutional_data)
+    body = stock_page.render_answers(code, value, chips, kline, events, late, behind, etf, _caution_flags().get(code))
     # 有缺的只留 20 秒，剛好夠版頭後面那個請求拿去用
-    keep = None if complete and chips_complete and kline and not kline.get("saved") and not late else 20
+    keep = None if complete and chips_complete and kline and not kline.get("saved") and not late and not behind else 20
     with _WB_KLINE_LOCK:
         if len(_STOCK_PAGE_CACHE) >= 40:
             _STOCK_PAGE_CACHE.pop(next(iter(_STOCK_PAGE_CACHE)))
@@ -44278,6 +44452,75 @@ def web_stock_analysis(uid):
         return respond_page("個股概況", f'<section class="card"><h2>個股概況暫時無法完成</h2><p>資料來源或欄位發生錯誤，請稍後重試。</p><p class="sub">{html.escape(type(exc).__name__)}</p></section>', "portfolio")
 
 
+@app.get("/web/api/stock-compare")
+@web_login_required
+def web_stock_compare(uid):
+    """個股概況的「跟別檔比」：每檔用和自己那頁同一份日線、估值、營收和法人。"""
+    import stock_compare
+    import wb_value
+    codes = stock_compare.parse_codes([request.args.get("code", ""), request.args.get("with", "")], normalize_code)
+    if not codes:
+        return _html_fragment("", 400)
+    message, query = "", str(request.args.get("q") or "").strip()
+    if query:
+        found = _resolve_stock_query(query)
+        if not found or not _STOCK_CODE.fullmatch(found):
+            message = f"找不到「{query}」，改用股票代號試試。"
+        elif found in codes:
+            message = "這檔已經在比了。"
+        else:
+            codes = (codes + [found])[:stock_compare.MAX_CODES]
+
+    def attempt(label, work, default):
+        try:
+            return work()
+        except Exception as exc:
+            print("⚠️ 跟別檔比%s失敗：%s" % (label, type(exc).__name__), flush=True)
+            return default
+
+    stocks_only = [code for code in codes if not is_etf(code)]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        bars = {code: pool.submit(attempt, "日線", lambda code=code: _daily_bars().get(code), None) for code in codes}
+        revenue = pool.submit(attempt, "月營收", lambda: _revenue_history_rows(stocks_only) if stocks_only else {}, {})
+        inst = pool.submit(attempt, "法人", lambda: _inst_history_rows_many(codes, 10), {})
+        table = attempt("估值", fetch_valuation, {}) or {}
+        valued = attempt("估值日期", lambda: date.fromisoformat(str((_load_shared_data_snapshot("valuation") or {}).get("data_date"))[:10]), None)
+        mine = attempt("持股清單", lambda: _my_stock_codes(uid), [])
+        bars, revenue, inst = {code: job.result() or {} for code, job in bars.items()}, revenue.result(), inst.result()
+
+    names = attempt("名稱", lambda: fetch_institutional_data(wait=False), {}) or {}
+
+    def name(code):
+        return short_company_name(stock_display_name(code, names, (bars.get(code) or {}).get("name")))
+
+    missing = [code for code in codes[1:] if not bars[code].get("close")]
+    if missing:
+        message = f"{'、'.join(missing)} 目前拿不到股價，先不比。"
+    items = [stock_compare.item(
+        code, name(code), bars[code],
+        wb_value.to_latest(table.get(code) or {}, [bar[:2] for bar in _bar_rows(bars[code])], valued)[0] if code in stocks_only else None,
+        revenue.get(code), inst.get(code)) for code in codes if code not in missing]
+    choices = [(code, name(code)) for code in mine if code not in codes][:12]
+    return _html_fragment(stock_compare.card(items, choices, message))
+
+
+def _my_stock_codes(uid):
+    """我的持股（金額大的在前）和自選股，不重複。"""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("""SELECT code FROM positions WHERE user_id=%s GROUP BY code HAVING SUM(shares) > 0
+                       ORDER BY SUM(shares * cost) DESC""", (str(uid),))
+        codes = [str(row[0]) for row in cur.fetchall()]
+        cur.execute("SELECT code FROM watchlists WHERE user_id=%s ORDER BY code", (str(uid),))
+        codes += [str(row[0]) for row in cur.fetchall()]
+        conn.rollback()
+        cur.close()
+        return list(dict.fromkeys(codes))
+    finally:
+        release_db_connection(conn)
+
+
 @app.post("/web/api/stock-watch")
 @web_login_required
 def web_stock_watch(uid):
@@ -44303,7 +44546,7 @@ def web_line_stock_detail(uid):
         if not stock:
             body='<section class="card"><div class="sub">查無目前行情，請稍後再試。</div></section>'
         else:
-            inst=fetch_institutional_data() or {}
+            inst=fetch_institutional_data(wait=False) or {}
             scores=compute_watchlist_scores([code]); score=scores.get(code)
             ind_map=get_industry_map() or {}; industry=ind_map.get(code)
             name=short_company_name(stock_display_name(code, inst, stock.get("name")))
@@ -45859,16 +46102,13 @@ def web_more(uid):
                '<span class="mp-text"><b>我的帳號與設定</b>'
                f'<small>帳號、通知、外觀・目前風格 {theme_label or "預設"}</small></span>'
                '<svg class="mp-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>')
-    # 底部只剩五格：個股比較、排行榜、產業地圖放在最上面的「常用」。
+    # 底部只剩五格：排行榜、產業地圖放在最上面的「常用」。
     frequent = group("常用", [
-        row("/web/compare", "M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20", "個股比較", "最多四檔走勢、估值一起比", nav, "blue"),
         row("/web/leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20", "排行榜", "和其他人比報酬與穩定度", nav, "amber"),
-        row("/web/hot-rank", "M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.2-3.9 2.4-5 .2 1.8 1 2.9 2.1 3.3C11 9 11.3 5.6 12 3z", "熱門排行", "全市場漲幅、跌幅、成交金額、爆量", nav, "rose"),
         row("/web/industry-map", "M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z", "產業地圖", "哪些族群在漲、資金往哪去", nav, "teal"),
     ])
     tools = group("工具", [
         row("/web/trim-planner", "M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4", "加減碼規劃", "試算減碼、回補後的持股比例", "", "violet"),
-        row("/web/watchlist", "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01", "名單儀表板", "自選名單的即時表現", nav, "blue"),
         row("/web/trades", "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", "交易紀錄", "買賣明細與已實現損益", nav, "slate"),
     ])
     help_rows = group("說明", [
@@ -45878,6 +46118,8 @@ def web_more(uid):
         row("/web/portfolio#sources", "M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "資料來源", "行情、法人與 ETF 資料從哪來"),
     ])
     body = '<div class="mp-page">' + account + frequent + tools + help_rows
+    import medals
+    body = body.replace(account, account + medals.more_card(uid), 1)
     if is_admin(uid):
         body += group("管理員", [row("/web/admin", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", "管理員後台", "使用者、排程與資料狀態")])
     body += '</div><link rel="stylesheet" href="/static/more-page.css?v=4">'
@@ -46089,49 +46331,8 @@ def web_trim_planner_state(uid):
 @app.route("/web/watchlist")
 @web_login_required
 def web_watchlist_dashboard(uid):
-    """名單儀表板只讀取現有自選／行情／ETF評分資料，不建立另一套選股規則。"""
-    if not wants_fragment():
-        return render_loading_shell(
-            "名單儀表板", "watchlist",
-            ["正在讀取輸入名單…", "正在整理既有評分與行情…"],
-            note="最多一次查看 20 檔；不會自動新增到自選股。")
-    raw = request.args.get("codes", "")
-    entered = [normalize_code(value) for value in re.findall(r"\d{4,6}[A-Za-z]?", raw)]
-    entered = [code for code in dict.fromkeys(entered) if code][:20]
-    saved = get_user_watchlist(uid)
-    codes = entered or saved[:20]
-    chips = "".join(
-        f'<a class="tagchip" href="/web/watchlist?codes={quote(code, safe="")}">{html.escape(code)}</a>'
-        for code in saved[:20])
-    form = f'''<section class="watch-dashboard-intro"><div><h2>名單儀表板</h2><p>輸入代號後，以同一張表看既有個股／ETF資料；不會自動存入自選股。</p></div></section>
-<form method="get" class="add watch-dashboard-form"><div class="fields"><div><label>股票或 ETF 代號（空格、逗號分隔）</label><input name="codes" value="{html.escape(' '.join(codes))}" placeholder="2330 0050 00919" inputmode="text"></div></div><button type="submit">整理名單</button></form>
-{f'<div class="chips watch-dashboard-chips"><small>我的自選：</small>{chips}</div>' if chips else ''}'''
-    if not codes:
-        return respond_page("名單儀表板", form + '<div class="empty">輸入股票或 ETF 代號後，即可在同一頁查看既有分數、價格與關卡。</div>', "watchlist")
-    scores = compute_watchlist_scores(codes)
-    rows = []
-    for code in codes:
-        item = scores.get(code)
-        if not item:
-            rows.append(f'<div class="watch-dashboard-row"><div><b>{html.escape(code)}</b><small>查無可用行情或既有評分資料</small></div><span class="flat">—</span></div>')
-            continue
-        stock = item.get("stock") or {}
-        asset_type = "ETF" if is_etf(code) else "個股"
-        score = item.get("total")
-        close = stock.get("close")
-        change = stock.get("pct")
-        support, resistance = stock.get("support"), stock.get("resistance")
-        score_text = f'{float(score):.0f} 分' if score is not None else "尚無分數"
-        price_text = f'{float(close):,.2f}' if close is not None else "尚無價格"
-        change_text = f'{float(change):+.2f}%' if change is not None else "尚無漲跌"
-        change_cls = "up" if change is not None and change >= 0 else "down" if change is not None else "flat"
-        gate_text = (f'支撐 {float(support):,.2f}　壓力 {float(resistance):,.2f}'
-                     if support is not None and resistance is not None else "關卡資料尚未提供")
-        rows.append(f'''<div class="watch-dashboard-row"><div class="watch-dashboard-name"><span class="wb-tag {'ETF' if asset_type == 'ETF' else '持股'}">{html.escape(asset_type)}</span><b>{html.escape(str(item.get('name') or code))}</b><small>{html.escape(code)}・{html.escape(gate_text)}</small></div><div class="watch-dashboard-score"><small>既有評分</small><b>{html.escape(score_text)}</b></div><div class="watch-dashboard-price"><b>{html.escape(price_text)}</b><small class="{change_cls}">{html.escape(change_text)}</small></div></div>''')
-    body = form + f'''<section class="watch-dashboard"><div class="watch-dashboard-head"><h2>名單一覽</h2><small>{len(codes)} 檔・依輸入順序</small></div><div class="watch-dashboard-note">個股沿用既有自選股評分；ETF 沿用 ETF 專屬計算，兩者不互相比較。</div>{''.join(rows)}</section><style>
-.watch-dashboard-intro{{margin:0 0 12px;padding:15px 16px;border-left:4px solid #3d6382;background:#f2f7fb}}.watch-dashboard-intro h2,.watch-dashboard h2{{margin:0;color:#1d3348;font-size:21px}}.watch-dashboard-intro p,.watch-dashboard-note{{margin:6px 0 0;color:#5e7080;font-size:13px;line-height:1.6}}.watch-dashboard-chips{{margin:12px 0}}.watch-dashboard-chips small{{align-self:center;color:#667085;font-size:12px;font-weight:800}}.watch-dashboard{{margin-top:15px;border:1px solid #cbd9e4;border-radius:12px;overflow:hidden;background:#fff}}.watch-dashboard-head{{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:15px 16px;background:#edf5fb;border-bottom:1px solid #cbd9e4}}.watch-dashboard-head small{{color:#526b84;font-size:12px;font-weight:800}}.watch-dashboard-note{{margin:0;padding:10px 16px;background:#fbfdff;border-bottom:1px solid #e6edf2}}.watch-dashboard-row{{display:grid;grid-template-columns:minmax(0,1fr) 92px 90px;gap:10px;align-items:center;padding:13px 16px;border-bottom:1px solid #e6edf2}}.watch-dashboard-row:last-child{{border-bottom:0}}.watch-dashboard-name{{min-width:0}}.watch-dashboard-name .wb-tag{{margin-right:7px;vertical-align:middle}}.watch-dashboard-name b{{font-size:16px;color:#1d2939;overflow-wrap:anywhere}}.watch-dashboard-name small,.watch-dashboard-score small,.watch-dashboard-price small{{display:block;margin-top:4px;color:#667085;font-size:11px;line-height:1.35}}.watch-dashboard-score,.watch-dashboard-price{{text-align:right;min-width:0}}.watch-dashboard-score b,.watch-dashboard-price b{{font-size:15px;color:#1d2939;white-space:nowrap}}.watch-dashboard-price .up{{color:#D93025;font-weight:900}}.watch-dashboard-price .down{{color:#0B8F55;font-weight:900}}@media(max-width:640px){{.watch-dashboard-row{{grid-template-columns:minmax(0,1fr) 78px;gap:7px;padding:13px 12px}}.watch-dashboard-price{{grid-column:2;grid-row:1}}.watch-dashboard-score{{grid-column:2;grid-row:2}}.watch-dashboard-score small{{display:none}}.watch-dashboard-name{{grid-row:1 / span 2}}.watch-dashboard-name b{{font-size:17px}}}}
-</style>'''
-    return respond_page("名單儀表板", body, "watchlist")
+    """名單儀表板拿掉了；自選股在個股概況。"""
+    return _moved_page("/web/stocks")
 
 
 # ============================================================
@@ -46874,6 +47075,9 @@ _HV2_JS = r'''<script>
       +'<p><span>近一個月</span><span>我 '+brief(rows[n-1][1])+'　大盤 '+brief(rows[n-1][2])+'　<b>'+word+'</b></span></p>'
       +'<svg class="duel-days" viewBox="0 0 '+W+' 34" aria-hidden="true">'+days.map(function(v,i){var h=Math.max(2.5,Math.sqrt(Math.abs(v)/most)*15);return '<rect class="'+(v>0?'duel-win':'duel-lose')+'" x="'+(i*step+1).toFixed(1)+'" y="'+(v>0?16-h:18).toFixed(1)+'" width="'+Math.max(2,Math.min(26,step-3)).toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2.5"/>';}).join('')+'</svg>'
       +'<p><span>每天贏或輸大盤</span><b>'+days.length+' 天裡贏 '+won+' 天</b></p>';
+    // 光點和手指查看用的點 (motion-depth.js)。
+    box.duel={me:me};
+    if(window.StockBotDepth)StockBotDepth.scrub(box.querySelector('svg'),box,me,function(i){return [rows[i][0].slice(5).replace('-','/'),[['我',brief(rows[i][1])],['大盤',brief(rows[i][2])]]];});
   }
   // 支撐壓力和「要注意」：隨後補上，拿不到就只留股價。
   (function(){
@@ -47054,8 +47258,8 @@ _HV2_JS = r'''<script>
         if(open&&panel){
           // 內容還在背景整理或今天還沒公布時，不要打開一片空白。
           var note=panel.querySelector('[data-home-panel-note]');if(note)note.remove();
-          if(panel.offsetHeight<24){note=document.createElement('p');note.dataset.homePanelNote='';note.className='hv2-panel-note';note.textContent=other.dataset.homeTile==='pulse'?'今天的資料收盤後才會公布。':'資料整理中，稍等一下就會出現。';panel.appendChild(note);}
-          panel.querySelectorAll('.hc-fold').forEach(function(d){d.open=true;});panel.hidden=true;unfold(panel,true);panel.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}
+          if(panel.offsetHeight<24){note=document.createElement('p');note.dataset.homePanelNote='';note.className='hv2-panel-note';note.textContent='今天的資料收盤後才會公布。';panel.appendChild(note);}
+          panel.hidden=true;unfold(panel,true);panel.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}
       });
       return;
     }
@@ -47180,18 +47384,12 @@ def _hv2_today_strip(d):
 
 
 def _hv2_panel_buttons():
-    """大盤多空、法人排行：和捷徑同一排的圖示按鈕，點了在下面打開。回傳 (按鈕, 內容)。"""
-    items = [("pulse", "大盤", "大盤多空", '<path d="M4 17a8 8 0 0 1 16 0M12 17l4-6"/><circle cx="12" cy="17" r="1.4"/>', _market_pulse_placeholder()),
-             ("chips", "法人", "法人排行", '<path d="M4 20h16M6 20v-9m4 9v-9m4 9v-9m4 9v-9M3 11h18L12 4z"/>', _home_chips_placeholder("mid"))]
-    items = [item for item in items if item[4] or item[0] == "pulse"]
-    buttons = "".join(
-        f'<button type="button" class="{key}" data-home-tile="{key}" aria-expanded="false" aria-controls="home-panel-{key}" aria-label="{title}">'
-        f'<i aria-hidden="true"><svg viewBox="0 0 24 24">{icon}</svg></i><span><b>{short}</b></span></button>'
-        for key, short, title, icon, _body in items)
-    empty = '<p class="hv2-panel-note">收盤後更新</p>'
-    panels = "".join(f'<div id="home-panel-{key}" data-home-panel="{key}" hidden>{body or empty}</div>'
-                     for key, _short, _title, _icon, body in items)
-    return buttons, panels
+    """大盤多空：和捷徑同一排的圖示按鈕，點了在下面打開。回傳 (按鈕, 內容)。"""
+    button = ('<button type="button" class="pulse" data-home-tile="pulse" aria-expanded="false" aria-controls="home-panel-pulse" aria-label="大盤多空">'
+              '<i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 0 1 16 0M12 17l4-6"/><circle cx="12" cy="17" r="1.4"/></svg></i>'
+              '<span><b>大盤</b></span></button>')
+    body = _market_pulse_placeholder() or '<p class="hv2-panel-note">收盤後更新</p>'
+    return button, f'<div id="home-panel-pulse" data-home-panel="pulse" hidden>{body}</div>'
 
 
 def _hv2_head_html(d):
@@ -47254,17 +47452,13 @@ def _render_home_v2(d):
     {'<button type="button" class="home-quote-refresh" data-home-quote-refresh>更新行情</button>' if d["live_script"] else ''}
     <p class="home-quote-quality" data-home-quote-quality aria-live="polite">{html.escape(d.get("quote_quality", "持股行情同步中"))}</p>
   </section>
-  {_home_chips_placeholder("top")}
+  {_home_chips_placeholder()}
   {_morning_bubble_placeholder()}
 
   <section class="hv2-feature-section" aria-label="常用功能">
     <div class="hv2-feature-launcher">
       <a class="stocks" href="/web/stocks" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4M8.5 12.5l1.8-2 1.7 1.5 2-2.5"/></svg></i><span aria-label="個股概況"><b>個股</b></span><em aria-hidden="true">›</em></a>
-      <a class="hot" href="/web/hot-rank" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.2-3.9 2.4-5 .2 1.8 1 2.9 2.1 3.3C11 9 11.3 5.6 12 3z"/></svg></i><span aria-label="熱門排行"><b>熱門</b></span><em aria-hidden="true">›</em></a>
-      <a class="market" href="/web/compare" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18V8m5 10V4m5 14v-7m6 7V6M2 21h20"/></svg></i><span aria-label="個股比較"><b>比較</b></span><em aria-hidden="true">›</em></a>
       <a class="holdings industry" href="/web/industry-map" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z"/></svg></i><span aria-label="產業地圖"><b>產業</b></span><em aria-hidden="true">›</em></a>
-      <a class="screen watch" href="/web/watchlist" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></i><span aria-label="名單儀表板"><b>名單</b></span><em aria-hidden="true">›</em></a>
-      <a class="rank" href="/web/leaderboard" data-app-nav="1"><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4"/><path d="M2 21h20"/></svg></i><span aria-label="排行榜"><b>排行</b></span><em aria-hidden="true">›</em></a>
       {panel_buttons}
     </div>
   {panels}
@@ -48446,6 +48640,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         + '</div><button type="button" class="hv2-more" data-hv2-more hidden>查看其餘持股 ▾</button></div></section>')
     # 首頁不再重複顯示圓餅圖；目標配置由原本的配置功能負責。
     _home_allocation_html = ''
+
 
     # 記憶體裡有上一份「要注意」就跟著頁面一起給，不為了它多等。
     home_watch_now = (_HOME_WATCH_CACHE.get((tuple(sorted(str(h.get("code") or "").strip() for h in holdings or [] if h.get("code"))), calendar_today)) or (0, {}))[1]
@@ -49233,6 +49428,16 @@ def _homepage_quote_period_token():
     return f"{day}:{session}"
 
 
+def _homepage_history_stale(fetched_at, series_period, period, period_matches=True, now=None):
+    """歷史日線要不要在背景重抓；晚上抓好的到隔天開盤前都一樣，不算舊。"""
+    if not fetched_at or not series_period:
+        return True
+    if saved_after_last_close(fetched_at, _HOMEPAGE_QUOTE_SETTLED):
+        return False
+    return ((time.time() if now is None else now) - fetched_at >= _HOMEPAGE_QUOTE_MAP_REFRESH_AFTER
+            or not period_matches or series_period != period)
+
+
 def _homepage_quote_has_history(item):
     if not isinstance(item, dict):
         return False
@@ -49261,8 +49466,7 @@ def _homepage_quote_attach_freshness(prices, now=None, default_fetched_at=None,
             fetched_at = 0
         age = max(0.0, now - fetched_at) if fetched_at > 0 else _HOMEPAGE_QUOTE_MAP_MAX_STALE + 1
         series_period = item.get("_history_period")
-        stale = (age >= _HOMEPAGE_QUOTE_MAP_REFRESH_AFTER or not period_matches
-                 or not series_period or (current_period and series_period != current_period))
+        stale = _homepage_history_stale(fetched_at, series_period, current_period or series_period, period_matches, now)
         item["_history_fetched_at"] = fetched_at or None
         item["_history_period"] = series_period
         item["_history_cache_age_seconds"] = int(age) if fetched_at else None
@@ -49330,9 +49534,10 @@ def _schedule_homepage_quote_history_refresh(uid, codes, existing_prices=None,
 
     def worker():
         try:
+            time.sleep(_HOMEPAGE_QUOTE_REFRESH_DELAY)
             t0 = time.monotonic()
             fresh = get_realtime_stocks_bulk(
-                target, workers=min(6, max(1, len(target))), rng="3mo",
+                target, workers=min(2, max(1, len(target))), rng="3mo",
                 force_refresh=True, mis_force=False, skip_mis=True, request_timeout=5)
             updated = {}
             for code, item in (fresh or {}).items():
@@ -49435,8 +49640,7 @@ def _get_homepage_prices_cached(uid, codes, refresh_official=True):
             except (TypeError, ValueError):
                 fetched_at = 0
             series_period = (combined.get(code) or {}).get("_history_period")
-            if (not fetched_at or now_wall - fetched_at >= _HOMEPAGE_QUOTE_MAP_REFRESH_AFTER
-                    or not memory_period_matches or not series_period or series_period != period):
+            if _homepage_history_stale(fetched_at, series_period, period, memory_period_matches, now_wall):
                 stale_codes.append(code)
         tagged = _homepage_quote_attach_freshness(
             {code: combined[code] for code in codes}, now=now_wall,
@@ -49501,8 +49705,7 @@ def _get_homepage_prices_cached(uid, codes, refresh_official=True):
                 except (TypeError, ValueError):
                     fetched_at = 0
                 series_period = (combined.get(code) or {}).get("_history_period")
-                if (not fetched_at or now_wall - fetched_at >= _HOMEPAGE_QUOTE_MAP_REFRESH_AFTER
-                        or not snapshot_period_matches or not series_period or series_period != period):
+                if _homepage_history_stale(fetched_at, series_period, period, snapshot_period_matches, now_wall):
                     stale_codes.append(code)
             if stale_codes:
                 _schedule_homepage_quote_history_refresh(
@@ -49559,9 +49762,8 @@ def _get_homepage_prices_cached(uid, codes, refresh_official=True):
             usable[code].setdefault("_history_fetched_at", now_wall)
             usable[code].setdefault("_history_period", period)
             series_period = usable[code].get("_history_period")
-            usable[code]["_history_cache_stale"] = (
-                now_wall - float(usable[code].get("_history_fetched_at") or now_wall)
-                >= _HOMEPAGE_QUOTE_MAP_REFRESH_AFTER or not series_period or series_period != period)
+            usable[code]["_history_cache_stale"] = _homepage_history_stale(
+                float(usable[code].get("_history_fetched_at") or now_wall), series_period, period, now=now_wall)
         with _HOMEPAGE_QUOTE_MAP_LOCK:
             previous = _HOMEPAGE_QUOTE_MAP_CACHE.get(uid_key) or {}
             merged = dict(previous.get("prices") or {})
@@ -51483,6 +51685,10 @@ def _market_monitor_tick():
             _queue_zone_close(now)
         except Exception as exc:
             print(f"支撐壓力收盤檢查暫緩：{type(exc).__name__}", flush=True)
+        try:
+            _price_alerts.queue(now)
+        except Exception as exc:
+            print(f"價格提醒檢查暫緩：{type(exc).__name__}", flush=True)
         try:
             _queue_today_picks(now)
             _queue_deferred_snapshot(now)
@@ -53792,6 +53998,7 @@ def render_workbench_body(initial_tab=""):
         var k=act.getAttribute('data-wbx'),v=act.getAttribute('data-v');
         if(k==='turn-state')state.wbxTurnState=v;
         else if(k==='chip-group')state.wbxChipGroup=v;
+        else if(k==='chip-view')state.wbxChipView=v;
         else if(k==='more')state['wbxMore'+v]=true;
         render();
         return;
@@ -53979,8 +54186,35 @@ def render_workbench_body(initial_tab=""):
     return '<div class="wbx-panel"><div class="wbx-list">'+vis.map(wbxRichRow).join('')+'</div>'
       +(more.length?'<details class="wbx-moredet"><summary>其餘 '+more.length+' 檔</summary><div class="wbx-list">'+more.map(wbxRichRow).join('')+'</div></details>':'')+wbxRules(WBX_RADAR_RULES)+'</div>';
   }
+  /* 籌碼的四個看法：買賣榜是這裡自己的名單，另外三個是全市場排行 (home_chips.py)。 */
+  var WBX_CHIP_VIEWS=[['list','買賣榜'],['1','連買鎖碼'],['2','大戶增加'],['3','融資減少']];
+  function wbxChipViews(view){
+    return '<div class="wbx-tabs wbx-views">'+WBX_CHIP_VIEWS.map(function(x){return '<button type="button" data-wbx="chip-view" data-v="'+x[0]+'" class="wbx-tab'+(x[0]===view?' wbx-cur':'')+'" aria-current="'+(x[0]===view)+'">'+x[1]+'</button>';}).join('')+'</div>';
+  }
+  function renderChipsBoard(view){
+    var saved=state.wbxBoards,box=rowsEl.querySelector('.wbx-boards');
+    count.textContent='';
+    if(!box||box.dataset.done!==String(!!saved)){
+      rowsEl.innerHTML='<section class="wbx-panel wbx-boards" data-done="'+!!saved+'"><div data-wbx-views></div>'+(saved||'<div class="wb-skeleton" role="status" aria-label="正在讀取排行"></div>')+'</section>';
+      box=rowsEl.querySelector('.wbx-boards');
+    }
+    box.dataset.view=view;
+    box.querySelector('[data-wbx-views]').innerHTML=wbxChipViews(view);
+    if(saved||state.wbxBoardsLoading)return;
+    state.wbxBoardsLoading=true;
+    fetch('/web/api/home-chips',{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.text();}).then(function(html){
+      if(html.indexOf('hc-z-1')<0)throw 0;state.wbxBoards=html;state.wbxBoardsLoading=false;
+      if(root.isConnected&&state.source==='籌碼')render();
+    }).catch(function(){
+      state.wbxBoardsLoading=false;
+      var wait=root.isConnected&&rowsEl.querySelector('.wbx-boards .wb-skeleton');
+      if(wait)wait.outerHTML='<div class="wbx-empty"><b>排行暫時讀不到</b><small>點上面的分頁再試一次。</small></div>';
+    });
+  }
   function renderChipsGrouped(list){
     wbxBind();
+    var view=state.wbxChipView||'list';
+    if(view!=='list'){renderChipsBoard(view);return;}
     var labels=WBX_CHIP_GROUPS.map(function(g){return g[0];});
     var by={};labels.forEach(function(k){by[k]=[];});
     list.filter(wbxMatch).forEach(function(r){var k=labels.indexOf(r.signal)>=0&&r.signal!=='突變'?r.signal:'突變';by[k].push(r);});
@@ -53996,7 +54230,7 @@ def render_workbench_body(initial_tab=""):
     var body=shown.map(function(r,i){return wbxChipRow(r,g,i,maxAmt);}).join('');
     body=body?'<div class="wbx-list">'+body+'</div>':'<div class="wbx-empty"><b>這一類目前沒有標的</b><small>換上面的分類看看。</small></div>';
     var more=(!state.wbxMoreChip&&cur.length>10)?'<button type="button" class="wbx-more" data-wbx="more" data-v="Chip">顯示其餘 '+(cur.length-10)+' 檔</button>':'';
-    rowsEl.innerHTML='<section class="wbx-panel">'
+    rowsEl.innerHTML='<section class="wbx-panel">'+wbxChipViews(view)
       +'<header class="wbx-hd"><h3>籌碼</h3><p>法人資料 <b>'+esc(wbxMd(meta.date)||'—')+'</b> · 近 10 個交易日'+(meta.gap?'<br><span class="wbx-warn">'+esc(meta.gap)+'</span>':'')+'</p></header>'
       +'<div class="wbx-selrow">'+tabs+'</div>'
       +body+more+wbxRules(WBX_CHIP_RULES)
@@ -54478,7 +54712,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=14;
+  var WBK_V=15;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
@@ -56265,6 +56499,10 @@ WORKBENCH_V2_CSS = """<style id="wbx-css">
 #wb-rows .wbx-tab b{font-size:12px;margin-left:4px;color:var(--wbx-faint);font-weight:600}
 html body #wb-rows .wbx-tabs .wbx-tab.wbx-cur{color:var(--wbx-ink)!important;font-weight:700;background:transparent!important;box-shadow:none!important;border-radius:0!important;padding:8px 0 9px!important}
 #wb-rows .wbx-tab.wbx-cur:after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;border-radius:3px;background:var(--wbx-accent)}
+#wb-rows .wbx-views{gap:18px;margin:0 0 12px;overflow-x:auto;scrollbar-width:none}
+#wb-rows .wbx-views .wbx-tab{flex:none;min-height:44px!important}
+#wb-rows .wbx-boards .hc-ztabs,#wb-rows .wbx-boards .hc-z{display:none}
+#wb-rows .wbx-boards[data-view="1"] .hc-z-1,#wb-rows .wbx-boards[data-view="2"] .hc-z-2,#wb-rows .wbx-boards[data-view="3"] .hc-z-3{display:block!important}
 #wb-rows .wbx-help{margin:4px 2px 6px;font-size:12px;line-height:1.55;color:var(--wbx-faint)}
 #wb-rows .wbx-sec{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--wbx-soft);margin:14px 2px 6px}
 #wb-rows .wbx-sec:after{content:"";flex:1;height:1px;background:var(--wbx-line)}
@@ -56596,8 +56834,10 @@ html body#stockbot-app[data-app-view] #stockbot-shell #app-page-content #stockbo
 
 def render_workbench_page(tab=""):
     """工作台內容連同它的樣式；直接開籌碼網址也要用這份，不然版面會散掉。"""
+    import home_chips
     import stock_page
     return (render_workbench_body(tab) + WORKBENCH_COMPACT_CSS + WORKBENCH_V2_CSS
+            + f'<style>{home_chips.scoped_css("#wb-rows")}</style>'
             + "<style>" + (stock_page.ROW_CSS + caution.DETAIL_CSS).replace("#sp-detail", "#wb-detail") + stock_page.PANEL_CSS + "</style>")
 
 
@@ -60047,6 +60287,32 @@ def _market_pulse_ttl():
     return 60 if now.weekday() < 5 and 9 <= now.hour < 14 else 600
 
 
+def _market_pulse_saved_key():
+    """版面程式改過就換一把鑰匙，不會把舊版面的 HTML 拿出來用。"""
+    import market_pulse
+    with open(market_pulse.__file__, "rb") as source:
+        version = hashlib.sha256(source.read()).hexdigest()[:8]
+    return f"home_card:pulse:{version}"
+
+
+def _restore_market_pulse():
+    """剛重啟記憶體是空的：上次存的那份如果是最近一次收盤後做的，就先拿來用。"""
+    with _MARKET_PULSE_LOCK:
+        if _MARKET_PULSE_CACHE["html"] is not None:
+            return
+    try:
+        saved = (_load_shared_data_snapshot(_market_pulse_saved_key(), 14 * 86400) or {}).get("payload") or {}
+        html_, at = saved.get("html"), float(saved.get("at") or 0)
+        if not html_ or not saved_after_last_close(at):
+            return
+    except Exception as exc:
+        print("⚠️ 大盤多空讀取上次內容失敗：%s" % type(exc).__name__, flush=True)
+        return
+    with _MARKET_PULSE_LOCK:
+        if _MARKET_PULSE_CACHE["html"] is None:
+            _MARKET_PULSE_CACHE.update(at=at, html=html_)
+
+
 def _refresh_market_pulse(wait=False):
     """重新整理大盤多空卡（同時只跑一份）；失敗時保留舊內容。回傳是否成功。
 
@@ -60064,6 +60330,12 @@ def _refresh_market_pulse(wait=False):
             return False
         with _MARKET_PULSE_LOCK:
             _MARKET_PULSE_CACHE.update(at=time.time(), html=html_)
+        if html_:
+            try:
+                _save_shared_data_snapshot(_market_pulse_saved_key(), {"html": html_, "at": time.time()},
+                                           data_date=taiwan_today())
+            except Exception as exc:
+                print("⚠️ 大盤多空存檔失敗：%s" % type(exc).__name__, flush=True)
         return True
     except Exception as exc:
         print("⚠️ 大盤多空整理失敗：%s" % type(exc).__name__, flush=True)
@@ -60072,21 +60344,34 @@ def _refresh_market_pulse(wait=False):
         _MARKET_PULSE_REFRESH_LOCK.release()
 
 
-def _refresh_in_thread(fn):
-    t = threading.Thread(target=fn, daemon=True)
+def _refresh_market_pulse_if_stale():
+    """延後執行的更新：等的這段時間裡別人已經更新過就不重做。"""
+    with _MARKET_PULSE_LOCK:
+        at = _MARKET_PULSE_CACHE["at"]
+    return time.time() - at > _market_pulse_ttl() and _refresh_market_pulse()
+
+
+def _refresh_in_thread(fn, delay=0):
+    """delay 秒後在背景跑；畫面已經有內容可看時，等使用者的請求先跑完。"""
+    t = threading.Timer(delay, fn) if delay else threading.Thread(target=fn)
+    t.daemon = True
     t.start()
 
 
 def _market_pulse_placeholder():
     """首頁大盤多空：伺服器有現成快取就直接嵌進頁面（進來就是好的），過期則背景更新。"""
     import market_pulse
+    _restore_market_pulse()
     with _MARKET_PULSE_LOCK:
         html_, at = _MARKET_PULSE_CACHE["html"], _MARKET_PULSE_CACHE["at"]
     if html_ is None:
         _refresh_in_thread(_refresh_market_pulse)
         return market_pulse.placeholder_html()
     if time.time() - at > _market_pulse_ttl():
-        _refresh_in_thread(_refresh_market_pulse)
+        if saved_after_last_close(at):
+            _refresh_in_thread(_refresh_market_pulse_if_stale, delay=15)
+        else:
+            _refresh_in_thread(_refresh_market_pulse)
     if html_ == "":
         return ""
     return market_pulse.placeholder_html(html_, built_at=at)
@@ -60111,7 +60396,7 @@ def _build_market_pulse_html():
     futures_ttl = 300 if now.weekday() < 5 and 14 <= now.hour < 17 else 1800
     futures = market_pulse._cached("futures", futures_ttl, lambda: _futures_live_or_snapshot(now.date()))
     fx = market_pulse._cached("fx", 300, lambda: market_pulse.fetch_usd_twd(requests))
-    shares = market_pulse._cached("shares", 86400, lambda: market_pulse.fetch_issued_shares(requests))
+    shares = _issued_shares()
     try:
         index_prev = float(str(taiex.get("previous_close") or "").replace(",", ""))
     except ValueError:
@@ -60131,12 +60416,13 @@ def _build_market_pulse_html():
     import business_cycle
     cycle = market_pulse._cached("cycle", 43200, lambda: business_cycle.fetch_cycle(requests))
     return market_pulse.render(market_pulse.build_pulse(
-        board, futures, fx, contributions, label, asof=now.strftime("%H:%M:%S"), taiex=taiex, cycle=cycle))
+        board, futures, fx, contributions, label, asof=now.strftime("%m/%d %H:%M:%S"), taiex=taiex, cycle=cycle))
 
 
 @app.get("/web/api/market-pulse")
 @web_login_required
 def web_market_pulse(uid):
+    _restore_market_pulse()
     with _MARKET_PULSE_LOCK:
         body, at = _MARKET_PULSE_CACHE["html"], _MARKET_PULSE_CACHE["at"]
     if body is None:
@@ -60145,6 +60431,9 @@ def web_market_pulse(uid):
             body = _MARKET_PULSE_CACHE["html"]
         if body is None:
             return make_response('<p class="mp2-empty">公開資料暫時讀不到，稍後再試。</p>', 200)
+    elif time.time() - at > _market_pulse_ttl() and saved_after_last_close(at, (15, 30)):
+        # 收盤資料已到齊，到開盤前只剩匯率會動：先給現成的，晚點在背景更新。
+        _refresh_in_thread(_refresh_market_pulse_if_stale, delay=15)
     elif time.time() - at > _market_pulse_ttl():
         # 瀏覽器自己來要新的：等建完再回（約幾秒），不要回一份舊的又讓它多等一分鐘。
         _refresh_market_pulse(wait=True)
@@ -60723,7 +61012,7 @@ def _build_morning_focus(now):
     day, buys, sells = morning_focus.inst_money_board(rows, prices, names)
     focus.update(inst_day=day, buys=buys, sells=sells)
     try:
-        shares = market_pulse._cached("shares", 86400, lambda: market_pulse.fetch_issued_shares(requests)) or {}
+        shares = _issued_shares()
         _lock_day, lock = home_chips.lock_board(rows, shares, prices=prices)
         focus["lock"] = (lock.get("all") or [])[:5]
     except Exception:
@@ -60853,25 +61142,24 @@ def web_morning_brief(uid):
     return response
 
 
-def _home_chips_on_top():
-    """休市日（週末、國定假日）籌碼專區移到首頁最上面；開盤日放在大盤多空下面。"""
-    try:
-        return not is_twse_trading_day(taiwan_today())
-    except Exception:
-        return taiwan_today().weekday() >= 5
-
-
-def _home_chips_placeholder(position):
+def _home_chips_placeholder():
+    """休市日（週末、國定假日）首頁右下角的「籌碼」泡泡；開盤日不出現，要看就到選股台的「籌碼」。"""
     import home_chips
-    # 休市日改成首頁右下角的懸浮泡泡（點開是面板），開盤日直接放在大盤多空下面。
-    if (position == "top") != _home_chips_on_top():
+    today = taiwan_today()
+    try:
+        closed = not is_twse_trading_day(today)
+    except Exception:
+        closed = today.weekday() >= 5
+    if not closed:
         return ""
     _restore_home_chips()
     with _HOME_CHIPS_LOCK:
         html_, at = _HOME_CHIPS_CACHE["html"], _HOME_CHIPS_CACHE["at"]
-    if html_ is None or time.time() - at > 600:
+    if html_ is None:
         _refresh_in_thread(_refresh_home_chips)
-    return home_chips.placeholder("fab" if position == "top" else position, html_)
+    elif _home_chips_stale(at):
+        _refresh_in_thread(_refresh_home_chips_if_stale, delay=20)
+    return home_chips.placeholder(today, html_)
 
 
 def _inst_rows(days=25, codes=None, with_dealer=False):
@@ -60920,23 +61208,35 @@ def _home_chips_saved_key():
     import home_chips
     with open(home_chips.__file__, "rb") as source:
         version = hashlib.sha256(source.read()).hexdigest()[:8]
-    return f"home_card:chips:{int(_home_chips_on_top())}:{version}"
+    return f"home_card:chips:{version}"
 
 
 def _restore_home_chips():
-    """剛重啟記憶體是空的：拿上次存的那份頂著（at=0，視為過期、照樣背景更新）。"""
+    """剛重啟記憶體是空的：拿上次存的那份頂著；不是昨晚資料到齊後做的就記 at=0，照樣背景更新。"""
     with _HOME_CHIPS_LOCK:
         if _HOME_CHIPS_CACHE["html"] is not None:
             return
     try:
         saved = _load_shared_data_snapshot(_home_chips_saved_key(), 4 * 86400)
-        html_ = ((saved or {}).get("payload") or {}).get("html")
+        payload = (saved or {}).get("payload") or {}
+        html_, at = payload.get("html"), float(payload.get("at") or 0)
     except Exception as exc:
         print("⚠️ 首頁籌碼專區讀取上次內容失敗：%s" % type(exc).__name__, flush=True)
         return
     with _HOME_CHIPS_LOCK:
         if html_ and _HOME_CHIPS_CACHE["html"] is None:
-            _HOME_CHIPS_CACHE.update(at=0.0, html=html_)
+            _HOME_CHIPS_CACHE.update(at=0.0 if _home_chips_stale(at) else at, html=html_)
+
+
+def _home_chips_stale(at):
+    """十分鐘更新一次；晚上資料（融資約 21:30 公布）到齊後做的，用到隔天開盤前。"""
+    return time.time() - at > 600 and not saved_after_last_close(at, (22, 0))
+
+
+def _refresh_home_chips_if_stale():
+    with _HOME_CHIPS_LOCK:
+        at = _HOME_CHIPS_CACHE["at"]
+    return _home_chips_stale(at) and _refresh_home_chips()
 
 
 def _refresh_home_chips(wait=False):
@@ -60951,11 +61251,14 @@ def _refresh_home_chips(wait=False):
         if not html_ or not html_.strip():
             return False
         with _HOME_CHIPS_LOCK:
-            changed = _HOME_CHIPS_CACHE["html"] != html_
-            _HOME_CHIPS_CACHE.update(at=time.time(), html=html_)
+            before, now = _HOME_CHIPS_CACHE["at"], time.time()
+            # 內容沒變也要在資料到齊後補記一次時間，重啟後才知道不用重算。
+            changed = (_HOME_CHIPS_CACHE["html"] != html_
+                       or (saved_after_last_close(now, (22, 0)) and not saved_after_last_close(before, (22, 0))))
+            _HOME_CHIPS_CACHE.update(at=now, html=html_)
         if changed:
             try:
-                _save_shared_data_snapshot(_home_chips_saved_key(), {"html": html_}, data_date=taiwan_today())
+                _save_shared_data_snapshot(_home_chips_saved_key(), {"html": html_, "at": now}, data_date=taiwan_today())
             except Exception as exc:
                 print("⚠️ 首頁籌碼專區存檔失敗：%s" % type(exc).__name__, flush=True)
         return True
@@ -60968,8 +61271,7 @@ def _refresh_home_chips(wait=False):
 
 def _build_home_chips_html():
     import home_chips
-    import market_pulse
-    shares = market_pulse._cached("shares", 86400, lambda: market_pulse.fetch_issued_shares(requests)) or {}
+    shares = _issued_shares()
     close_rows = _latest_close_rows()
     prices = {code: (row or {}).get("close") for code, row in close_rows.items() if (row or {}).get("close")}
     lock_day, lock = home_chips.lock_board(_inst_rows(with_dealer=True), shares, prices=prices)
@@ -60985,14 +61287,13 @@ def _build_home_chips_html():
     mdays = _chip_store().day_snapshots("margin", 5)
     m_day, m_items = home_chips.margin_board(mdays, names)
     return home_chips.render_zones(lock_day, lock, weeks[0][0] if weeks else None, big,
-                                   len(weeks) >= 2, sheet=_home_chips_on_top(),
-                                   margin=(m_day, m_items, len(mdays)))
+                                   len(weeks) >= 2, margin=(m_day, m_items, len(mdays)))
 
 
 @app.get("/web/api/home-chips")
 @web_login_required
 def web_home_chips(uid):
-    """首頁「法人鎖碼」「大戶增加」專區（全市場、公開資料，所有人共用一份）。"""
+    """法人鎖碼、大戶增加、融資減少（全市場、公開資料，所有人共用一份）；選股台籌碼和休市日泡泡用。"""
     _restore_home_chips()
     with _HOME_CHIPS_LOCK:
         body, at = _HOME_CHIPS_CACHE["html"], _HOME_CHIPS_CACHE["at"]
@@ -61002,8 +61303,8 @@ def web_home_chips(uid):
             body = _HOME_CHIPS_CACHE["html"]
         if body is None:
             return make_response("", 200)
-    elif time.time() - at > 600:
-        _refresh_in_thread(_refresh_home_chips)
+    elif _home_chips_stale(at):
+        _refresh_in_thread(_refresh_home_chips_if_stale, delay=20)
     response = make_response(body)
     response.headers["Content-Type"] = "text/html; charset=utf-8"
     response.headers["Cache-Control"] = "private, no-store"
@@ -61101,19 +61402,8 @@ def web_stocks(uid):
 @app.get("/web/hot-rank")
 @web_login_required
 def web_hot_rank(uid):
-    """全市場熱門排行：只讀證交所／櫃買官方收盤，不動任何既有計算。"""
-    import hot_rank
-    include_etf = request.args.get("etf") == "1"
-    tab = request.args.get("tab", "gain")
-    try:
-        board = hot_rank.get_board(taiwan_now().replace(tzinfo=None), requests,
-                                   store=_HotRankDayStore(), include_etf=include_etf)
-    except Exception as exc:
-        print("⚠️ 熱門排行讀取失敗：%s" % type(exc).__name__, flush=True)
-        board = None
-    response = make_response(respond_page("熱門排行", hot_rank.render_page_body(board, tab, include_etf), "hot_rank"))
-    response.headers["Cache-Control"] = "private, no-store"
-    return response
+    """熱門排行拿掉了；想找股票就到選股台。"""
+    return _moved_page("/web/workbench")
 
 
 class _SwingStore:
@@ -61160,6 +61450,76 @@ def _module_mark(*modules):
         with open(module.__file__, "rb") as source:
             digest.update(source.read())
     return digest.hexdigest()[:12]
+
+
+_MEDALS_MEMO = {}
+
+
+def _medal_items(uid):
+    """這個人的 21 枚勳章：(清單, 收盤紀錄第一天)；算好的留兩分鐘，解鎖過哪些另外讀。"""
+    import medals
+    today, saved = taiwan_today(), _MEDALS_MEMO.get(uid)
+    if not saved or time.monotonic() - saved[0] > 120 or saved[1] != today:
+        snapshots, segments = get_portfolio_snapshots(uid, days=1095), []
+        portfolio_return_curve(uid, snapshots, segments=segments)
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("""
+                WITH ends AS (SELECT MAX(snapshot_date) AS day FROM leaderboard_rank_snapshots
+                              WHERE board = 'month' GROUP BY date_trunc('month', snapshot_date))
+                SELECT r.snapshot_date, r.rank, (SELECT COUNT(*) FROM leaderboard_rank_snapshots a
+                                                 WHERE a.board = 'month' AND a.snapshot_date = r.snapshot_date)
+                FROM leaderboard_rank_snapshots r JOIN ends ON ends.day = r.snapshot_date
+                WHERE r.board = 'month' AND r.user_id = %s""", (str(uid).strip(),))
+            ranks = [row for row in cur.fetchall() if next_taiwan_trading_day(row[0]).month != row[0].month and row[0] <= today]
+            cur.close()
+        finally:
+            release_db_connection(conn)
+        results = medals.evaluate(today, snapshots, segments, get_positions(uid), get_realized_trades(uid, limit=5000),
+                                  ranks, lambda code: short_company_name(stock_display_name(code)), is_twse_trading_day)
+        saved = (time.monotonic(), today, results, snapshots[0]["date"] if snapshots else None)
+        while len(_MEDALS_MEMO) >= 32:
+            _MEDALS_MEMO.pop(next(iter(_MEDALS_MEMO)), None)
+        _MEDALS_MEMO[uid] = saved
+    seen = _load_shared_data_snapshot(medals.SEEN_KEY + medals.scope(uid), max_age_seconds=20 * 366 * 86400) or {}
+    return medals.payload(saved[2], set((seen.get("payload") or {}).get("ids") or [])), saved[3]
+
+
+@app.get("/web/medals")
+@web_login_required
+def web_medals(uid):
+    """成就勳章：從「更多」進來的勳章牆。"""
+    import medals
+    items, since = _medal_items(uid)
+    return respond_page("成就勳章", medals.render_page(items, uid, current_web_csrf_token(), since), "more")
+
+
+@app.get("/web/api/medals/new")
+@web_login_required
+def web_medals_new(uid):
+    """收盤後第一次打開今日頁時問一次：有沒有剛達標、還沒看過解鎖動畫的勳章。"""
+    import medals
+    items, _ = _medal_items(uid)
+    return jsonify(scope=medals.scope(uid), csrf=current_web_csrf_token(), total=len(items),
+                   got=sum(1 for i in items if i["got"] and not i["fresh"]),
+                   medals=[i for i in items if i["fresh"]]), 200, {"Cache-Control": "no-store"}
+
+
+@app.post("/web/api/medals/seen")
+@web_login_required
+def web_medals_seen(uid):
+    """記下看過解鎖動畫的勳章；只收真的達標的。"""
+    import medals
+    if not valid_web_csrf(uid):
+        return jsonify(error="安全驗證失敗"), 403
+    asked, (items, _) = set(request.form.get("ids", "").split(",")), _medal_items(uid)
+    ids = [i["id"] for i in items if i["got"] and (not i["fresh"] or i["id"] in asked)]
+    if any(i["fresh"] and i["id"] in asked for i in items):
+        if not _save_shared_data_snapshot(medals.SEEN_KEY + medals.scope(uid), {"ids": ids}, data_date=taiwan_today(),
+                                          source_meta={"kind": "medals_seen"}):
+            return jsonify(error="暫時存不起來"), 503
+    return jsonify(ok=True)
 
 
 _SWING_JOB = {"at": 0.0, "done": ""}
@@ -61496,6 +61856,36 @@ _fugle_background_service = start_server_service(
     load_snapshot=_load_shared_data_snapshot, save_snapshot=_save_shared_data_snapshot,
     now=taiwan_now, on_start=on_web_process_start,
 )
+
+
+# ───────── 自訂價格提醒（K 線上拖線；判斷、文案和存取都在 price_alerts.py） ─────────
+def _price_alert_push(uid, title, body, url, tag):
+    message = TextSendMessage(text=f"{title}\n{body}")
+    message._app_push = {"title": title, "body": body, "url": url, "tag": tag}
+    _push_line_with_retry(uid, message)
+
+
+def _price_alert_detail(code):
+    import position_intraday
+    return position_intraday.detail(code, (get_market_map() or {}).get(code), 60)
+
+
+def _price_alert_close(code):
+    closes = [value for value in (_daily_bars().get(code) or {}).get("closes") or [] if value]
+    return float(closes[-1]) if closes else None
+
+
+import price_alerts
+_price_alerts = price_alerts.Service(
+    sql=_zone_sql, now=taiwan_now, trading_day=is_twse_trading_day,
+    live=lambda uid: bool(_fugle_background_service and _fugle_background_service.enabled_for(uid)),
+    quotes=lambda uid, codes, now: _fugle_background_service.quotes(uid, codes, now) if _fugle_background_service else {},
+    lines=lambda codes, day: _alert_lines(codes, 60, day), detail=_price_alert_detail, close=_price_alert_close,
+    exdiv=lambda day: {item["code"] for item in _exdiv_schedule(saved_first=True) if item.get("ex_date") == day.isoformat()},
+    quiet=is_user_quiet_hours, push=_price_alert_push)
+app.register_blueprint(price_alerts.create_blueprint(
+    _price_alerts, login=web_login_required, same_origin=_same_origin_json_post, reply=_push_json,
+    normalize=normalize_code, name_of=lambda code: short_company_name(stock_display_name(code)), reach=_zone_reach))
 
 from quote_lab import create_blueprint as create_quote_lab_blueprint
 app.register_blueprint(create_quote_lab_blueprint(

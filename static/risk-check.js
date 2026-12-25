@@ -42,6 +42,7 @@ footer{padding:12px 16px 8px;font-size:12.5px;color:var(--sub)}
 <input id="drop" type="range" min="1" max="30" value="10" aria-label="大盤跌幅">
 <div class="ends"><span>跌 1%</span><span>拖動改大盤跌幅</span><span>跌 30%</span></div>
 </section>
+<slot></slot>
 <section>
 <h2 id="th"></h2>
 <p id="tp"></p>
@@ -421,7 +422,12 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
         .then(j => {
           if (!host.isConnected) return;
           if (!j.data) { state = j.retry ? '' : 'empty'; note(`<span>${esc(j.note)}</span>${j.retry ? '<button type="button">再試一次</button>' : ''}`); }
-          else { state = 'ready'; stop = mount(host, freshen(j.data, app)); }
+          else {
+            const data = freshen(j.data, app);
+            state = 'ready'; stop = mount(host, data);
+            host.riskData = data;  // 崩盤重播用同一份市值
+            host.dispatchEvent(new CustomEvent('stockbot:risk-ready'));
+          }
         })
         .catch(() => { if (!host.isConnected) return; state = ''; note('<span>現在讀不到股價，等一下再試。</span><button type="button">再試一次</button>'); });
     }

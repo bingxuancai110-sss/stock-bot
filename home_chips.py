@@ -1,4 +1,4 @@
-"""首頁「法人鎖碼」「大戶增加」專區，與「個股」入口頁。
+"""「法人鎖碼」「大戶增加」「融資減少」：選股台的籌碼分頁，和休市日首頁的泡泡。
 
 只讀公開資料：證交所三大法人買賣超（inst_history）、發行股數（t187ap03_L）、
 集保股權分散表（每週一份，chip_data.ChipStore 累積）。不改任何既有計算。
@@ -211,17 +211,12 @@ def render_big(week, items, has_previous):
             '</section>')
 
 
-def render_zones(lock_day, lock, tdcc_week, big, has_previous, sheet=False, margin=None):
+def render_zones(lock_day, lock, tdcc_week, big, has_previous, margin=None):
     lock_html = render_lock(lock_day, lock)
     big_html = render_big(tdcc_week, big, has_previous)
     m_day, m_items, m_n = margin if margin else (None, [], 0)
     margin_html = render_margin_zone(m_day, m_items, m_n)
-    if not sheet:
-        # 交易日首頁：整組收合，預設只露一條標題列，點開才展開，不擋住原本首頁。
-        return ('<details class="hc-fold"><summary data-no-haptic><span class="hc-fold-t"><b>法人籌碼排行</b>'
-                '<em>法人鎖碼・大戶增加・融資減少</em></span></summary>'
-                f'<div class="hc-fold-b">{lock_html}{big_html}{margin_html}</div></details>')
-    # 休市日放在懸浮泡泡的面板裡：上面三顆切換，一次看一區。
+    # 一次看一區：泡泡裡用上面三顆切換，選股台由外面的分頁切換。
     return ('<div class="hc-zs"><input type="radio" name="hc-z" id="hc-z1" checked><input type="radio" name="hc-z" id="hc-z2">'
             '<input type="radio" name="hc-z" id="hc-z3">'
             '<div class="hc-tabs hc-ztabs"><label for="hc-z1" data-no-haptic>法人鎖碼</label><label for="hc-z2" data-no-haptic>大戶增加</label>'
@@ -230,17 +225,6 @@ def render_zones(lock_day, lock, tdcc_week, big, has_previous, sheet=False, marg
 
 
 HC_CSS = """
-#app-page-content #hv2 details.hc-fold{display:block!important;margin:0 0 12px!important;padding:0!important;border-radius:var(--st-radius,16px)!important;background:var(--st-surface,#fff)!important;box-shadow:var(--st-shadow,0 4px 16px rgba(20,40,60,.06))!important;overflow:hidden}
-#app-page-content #hv2 details.hc-fold>summary{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:10px;min-height:56px;padding:12px 16px!important;list-style:none!important;cursor:pointer;background:none!important;border:0!important;-webkit-tap-highlight-color:transparent}
-#hv2 .hc-fold>summary::-webkit-details-marker{display:none}
-#hv2 .hc-fold>summary::marker{content:""}
-#hv2 .hc-fold>summary::after{content:"›";flex:none;font-size:24px;line-height:1;font-weight:700;color:var(--st-ink-faint,#94a3ae);transform:rotate(90deg);transition:transform .2s}
-#hv2 .hc-fold[open]>summary::after{transform:rotate(-90deg)}
-#hv2 .hc-fold-t{display:flex!important;flex-direction:column;gap:2px;min-width:0}
-#hv2 .hc-fold-t b{display:block;font-size:15px;font-weight:900;color:var(--st-ink,#1d2939)}
-#hv2 .hc-fold-t em{display:block;font-style:normal;font-size:11.5px;font-weight:600;color:var(--st-ink-faint,#94a3ae)}
-#hv2 .hc-fold-b{padding:0 10px}
-#hv2 .hc-fold .hc-card{box-shadow:none;border-top:1px solid var(--st-sep,#eef2f5);border-radius:0;margin:0;padding-left:4px;padding-right:4px}
 #hv2 .hc-wrap{margin:0 0 12px}
 #hv2 .hc-banner{margin:0 0 10px;padding:9px 12px;border-radius:12px;background:var(--st-accent-soft,#e2edf6);color:var(--st-accent,#1c5a86);font-size:12.5px;font-weight:600}
 #hv2 .hc-banner b{font-weight:900}
@@ -289,11 +273,16 @@ HC_CSS = """
 #hv2 #hc-z1:checked~.hc-ztabs label[for=hc-z1],#hv2 #hc-z2:checked~.hc-ztabs label[for=hc-z2],#hv2 #hc-z3:checked~.hc-ztabs label[for=hc-z3]{background:var(--st-surface,#fff);color:var(--st-ink,#1d2939);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 #hv2 .hc-z-2,#hv2 .hc-z-3{display:none}#hv2 #hc-z2:checked~.hc-z-1,#hv2 #hc-z3:checked~.hc-z-1{display:none}#hv2 #hc-z2:checked~.hc-z-2,#hv2 #hc-z3:checked~.hc-z-3{display:block}
 #hv2 .hc-down{color:var(--st-down,#0B8F55)}#hv2 .hc-down+i s,#hv2 .hc-rt b.hc-down~i s{background:var(--st-down,#0B8F55)}
+"""
+
+# 休市日的泡泡和它拉出來的面板
+FAB_CSS = """
 #hv2 .hc-sheet .hc-card{box-shadow:none;padding:0;margin:0}
 #hv2 .hc-sheet .hc-card .hc-h b{display:none}
-#hv2 .hc-bubble{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 96px);z-index:900;display:flex;align-items:center;gap:6px;height:48px;padding:0 16px 0 12px;border-radius:24px;background:var(--st-ink,#0e2235);color:#fff;font-size:14px;font-weight:900;box-shadow:0 8px 24px rgba(14,34,53,.32);cursor:pointer;-webkit-tap-highlight-color:transparent}
+#hv2 .hc-bubble{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 96px);z-index:900;display:flex;align-items:center;gap:6px;height:48px;padding:0 16px 0 12px;border-radius:24px;background:var(--hc-ink,#0e2235);color:#fff;font-size:14px;font-weight:900;box-shadow:0 8px 24px rgba(14,34,53,.32);cursor:pointer;-webkit-tap-highlight-color:transparent}
+#hv2 .hc-fab{--hc-ink:var(--st-ink)}:root:is([data-ui-theme=night],[data-ui-theme=neon]) #hv2 .hc-fab{--hc-ink:#3672a8}
 #hv2 .hc-bubble svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#hv2 .hc-bubble i{position:absolute;top:6px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--st-up,#e5383b);border:2px solid var(--st-ink,#0e2235)}
+#hv2 .hc-bubble i{position:absolute;top:6px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--st-up,#e5383b);border:2px solid var(--hc-ink,#0e2235)}
 #hv2 .hc-fab.seen .hc-bubble i{display:none}
 #hv2 .hc-fab.bounce .hc-bubble{animation:hc-bounce 1.1s ease .6s both}
 @keyframes hc-bounce{0%{transform:translateY(30px) scale(.6);opacity:0}45%{transform:translateY(-8px) scale(1.04);opacity:1}65%{transform:translateY(0) scale(.98)}80%{transform:translateY(-3px)}100%{transform:none}}
@@ -313,14 +302,16 @@ HC_CSS = """
 """
 
 
-def placeholder(position, body=None):
-    """body 有值＝伺服器已備好內容，直接嵌入。"""
+def scoped_css(root):
+    """清單的樣式，換成別的容器用。"""
+    return HC_CSS.replace("#hv2", root)
+
+
+def placeholder(day, body=None):
+    """休市日的籌碼泡泡；day 給前端判斷，頁面留到隔天開盤就收起來。body 有值＝伺服器已備好內容，直接嵌入。"""
     inner = body or ""
     ready = ' data-hc-loaded="1" data-hc-inline="1"' if body else ""
-    if position != "fab":
-        return (f'<style>{HC_CSS}</style>'
-                f'<div class="hc-wrap" data-home-chips{ready} data-pos="{position}">{inner}</div>')
-    return (f'<style>{HC_CSS}</style><div class="hc-fab" data-hc-fab>'
+    return (f'<style>{HC_CSS}{FAB_CSS}</style><div class="hc-fab" data-hc-fab="{day:%Y-%m-%d}">'
             '<input type="checkbox" id="hc-open" aria-label="打開週末籌碼特別版">'
             '<label for="hc-open" class="hc-bubble" data-no-haptic><svg viewBox="0 0 24 24" aria-hidden="true">'
             '<path d="M4 19V10m5 9V5m5 14v-6m5 6V8"/></svg>籌碼<i aria-hidden="true"></i></label>'

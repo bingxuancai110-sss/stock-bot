@@ -59,20 +59,29 @@ def test_fresh_fugle_wins_and_mis_only_fetches_missing_symbols(compiled):
     assert ns['_line_hidden_operation_report'].call_args.kwargs['cash_amount'] == 120.0
 
 
-def test_card_keeps_real_flat_price_but_marks_old_quote_pending_and_shows_times(compiled):
+def test_card_keeps_real_flat_price_and_dates_old_quote_without_calling_it_today(compiled):
     ns = dict(FlexSendMessage=lambda **kw: kw, taiwan_today=lambda: datetime(2026,11,10).date(),
               stock_display_name=lambda c, *a: c, short_company_name=lambda n: n)
     exec(compiled['_line_hidden_holdings_flex'], ns)
     result = ns['_line_hidden_holdings_flex']('owner',
-        positions=[{'code': '2330', 'shares': 1}, {'code': '2383', 'shares': 1}],
+        positions=[{'code': '2330', 'shares': 1}, {'code': '2383', 'shares': 1},
+                   {'code': '2317', 'shares': 1}],
         prices={'2330': dict(close=100, pct=0, close_date='20261110', has_live_trade_price=True,
                              updated_at='2026-11-10 10:42:00', source='富果'),
-                '2383': dict(close=100, pct=0, close_date='20261109', has_live_trade_price=True)})
+                '2383': dict(close=100, pct=1.5, close_date='20261109', has_live_trade_price=True),
+                '2317': dict(close=100, pct=2.5)})
     import json
     text = json.dumps(result, ensure_ascii=False)
-    assert '+0.00%' in text  # A confirmed flat market quote is still valid.
-    assert '待更新' in text
-    assert '2026-11-10 10:42:00' in text
+    cards = result['contents']['body']['contents'][2]['contents']
+    card = {code: json.dumps(next(c for c in cards if code in json.dumps(c, ensure_ascii=False)),
+                             ensure_ascii=False) for code in ('2330', '2383', '2317')}
+    assert '今日漲跌' in card['2330'] and '+0.00%' in card['2330']  # A confirmed flat quote is valid.
+    # Yesterday's change stays visible, but is dated and never presented as today's.
+    assert '最近交易日漲跌' in card['2383'] and '+1.50%' in card['2383']
+    assert '資料截至 2026-11-09 收盤' in card['2383'] and '今日漲跌' not in card['2383']
+    # A change without a known trading day cannot be shown at all.
+    assert '待更新' in card['2317'] and '2.50%' not in card['2317']
+    assert '行情時間 2026-11-09–2026-11-10 10:42:00' in text and '00:00:00' not in text
     assert '富果' in text
 
 

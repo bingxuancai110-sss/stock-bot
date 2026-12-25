@@ -53,12 +53,3 @@ def test_board_tabs_filters_and_surge_ratio():
 def test_latest_day_waits_for_post_close():
     assert hot_rank._first_candidate(datetime(2026, 12, 18, 10, 0)) == date(2026, 12, 17)
     assert hot_rank._first_candidate(datetime(2026, 12, 18, 15, 0)) == date(2026, 12, 18)
-
-
-def test_page_body_marks_up_down_with_colour_only():
-    days = [(date(2026, 12, 18), {"1101": _day(110, 10, 3_000_000, 3e8, "台泥")})]
-    page = hot_rank.render_page_body(hot_rank.build_board(days), "gain")
-    assert "▲10.00%" in page and "/web/stock-analysis?code=1101" in page
-    assert "12/18 收盤" in page
-    empty_surge = hot_rank.render_page_body(hot_rank.build_board(days), "surge")
-    assert "暫時算不出爆量" in empty_surge

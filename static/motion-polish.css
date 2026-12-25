@@ -16,3 +16,25 @@
 }
 /* The bell swings from its top, like a real bell, when a new notice arrives. */
 .app-notice-link svg{transform-origin:50% 12%}
+/* 走勢線：帶著線跑的光點，和手指按住時的那一條。 */
+.sb-comet{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2}
+.sb-comet::before,.sb-comet::after{content:"";position:absolute;left:-5px;top:-5px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgb(255 255 255 / .28),0 0 18px 7px var(--sb-comet,rgb(255 143 134 / .75))}
+.sb-comet::after{box-shadow:none;background:none;border:2px solid #fff;box-sizing:border-box;opacity:0}
+.sb-comet.is-there::before{animation:sb-comet-out .28s cubic-bezier(.22,.8,.26,1) both}
+.sb-comet.is-there::after{animation:sb-comet-ring .42s cubic-bezier(.22,.8,.26,1) both}
+@keyframes sb-comet-out{to{opacity:0;transform:scale(.5)}}
+@keyframes sb-comet-ring{from{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(4.5)}}
+.sb-scrub-line{position:absolute;width:0;border-left:1.5px solid rgb(255 255 255 / .55);pointer-events:none;z-index:2}
+.sb-scrub-line::after{content:"";position:absolute;left:-7px;top:calc(var(--at) - 6px);width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgb(255 255 255 / .28)}
+.sb-scrub-tip{position:absolute;z-index:3;display:flex;gap:10px;align-items:baseline;padding:6px 11px;border-radius:12px;background:#fff;color:#14283c;font-size:12px;line-height:1.3;white-space:nowrap;pointer-events:none;translate:-50% 0;box-shadow:0 8px 22px rgb(0 0 0 / .28)}
+.sb-scrub-tip small{font-size:11px;color:#5b6f82}
+.sb-scrub-tip b{font-weight:750}
+:root[data-ui-theme="pop"] .sb-scrub-line{border-color:#111}
+:root[data-ui-theme="pop"] :is(.sb-scrub-line::after,.sb-comet::before){background:#111}
+/* 換風格：新的顏色從手指點的地方擴散開來 (settings-theme.js)。 */
+html.sb-theme-spread::view-transition-old(root),html.sb-theme-spread::view-transition-new(root){animation:none;mix-blend-mode:normal}
+html.sb-theme-spread::view-transition-new(root){z-index:1}
+html.sb-theme-spread::view-transition-old(root){z-index:0}
+#hv2 .duel-days rect{transform-box:fill-box;transform-origin:center}
+/* 面板打開時，退到後面的那一頁的外框 (motion-depth.js)。 */
+.sb-behind{position:fixed;inset:0;z-index:2147483000;border-radius:20px;box-shadow:0 0 0 80px #070b10;pointer-events:none}
