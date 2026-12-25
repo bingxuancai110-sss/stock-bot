@@ -30066,7 +30066,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/app-shell.css?v=layout-1225b">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-18">
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1226b">
-<script defer src="/static/motion-core.js?v=2"></script>
+<script defer src="/static/motion-core.js?v=3"></script>
 <script defer src="/static/motion-travel.js?v=2"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
 <script defer src="/static/motion-depth.js?v=2"></script>
@@ -30109,7 +30109,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/review-boot.js?v=1"></script>
 <script defer src="/static/fugle-live.js?v=20261221-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1228">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-36">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-37">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-4">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1227"></script>
@@ -36136,7 +36136,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </form>
 </section>
 </dialog>
-<script src="/static/portfolio-v2.js?v=20261225-1" defer></script>
+<script src="/static/portfolio-v2.js?v=20261226-1" defer></script>
 <script src="/static/positions-hero.js?v=8" defer></script>
 <script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
