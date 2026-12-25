@@ -25,7 +25,7 @@ h2{font-size:19px;line-height:1.35;font-weight:700}.sub{color:var(--sub);font-si
 .note{font-size:12.5px;color:var(--sub);margin-top:8px}
 .head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .head b{font-size:22px}
-.read{font-size:12.5px;color:var(--sub);min-height:38px;margin:4px 0}
+.read{font-size:12.5px;color:var(--sub);min-height:38px;margin:2px 0}
 svg{display:block;width:100%;touch-action:pan-y}text{font-size:11px;fill:var(--sub);font-family:var(--st-num-font)}
 .range{display:flex;gap:6px;margin-top:10px}
 .range button{flex:1;min-height:36px;border:0;border-radius:10px;background:color-mix(in srgb,var(--ink) 5%,transparent);color:var(--sub);font:inherit;font-size:13.5px}
@@ -59,16 +59,14 @@ ol{padding-left:18px;font-size:13.5px;color:var(--sub);margin-top:10px}
     return `<span class="tag ${d < 0 ? 's' : 'b'}">今天${d < 0 ? '賣出' : '買回'}訊號，下個交易日收盤做</span>`;
   }
 
-  /* 第一張卡只回答一件事：現在該做什麼。 */
-  function answer(P, M, open) {
+  /* 第一張卡只回答一件事：現在該做什麼。每檔幾股放在 K 線下面。 */
+  function answer(P, M) {
     const top = `<div class="when"><span class="sub">${day(M.as_of)} 收盤</span>${signal(M)}</div>`;
     if (!P || (!P.stock && !P.cash)) {
       return `${top}<p class="say">建議持股 ${M.target_pct}%</p><p class="sub">${P ? '記下第一檔持股，這裡會算每檔要賣或買幾股。' : '暫時讀不到持股，等一下再打開。'}</p>`;
     }
     const sell = P.action === 'sell', verb = sell ? '賣' : '買', tone = sell ? 's' : 'b';
     const say = P.action === 'none' ? '<p class="say">不用動</p>' : `<p class="say ${tone}">${verb}約 ${money(P.amount)}${masked() || P.amount < 10000 ? ' 元' : ''}</p>`;
-    const rows = (open ? P.rows : P.rows.slice(0, SHOWN)).map(r => `<div class="row"><b>${esc(r.name)}</b><b class="${tone}">${verb} ${hide(r.shares)} 股</b><span>${wan(r.value)}</span></div>`).join('');
-    const more = P.rows.length > SHOWN ? `<button type="button" class="more" aria-expanded="${open}">${open ? '收起來' : `看全部 ${P.rows.length} 檔`}</button>` : '';
     const notes = [];
     if (!P.cash) notes.push('現金是 0；上面「現金」旁可以填');
     if (P.monthly.length) notes.push(`「每月換」${P.monthly.length} 檔不算在內`);
@@ -76,7 +74,15 @@ ol{padding-left:18px;font-size:13.5px;color:var(--sub);margin-top:10px}
     return `${top}${say}
 <div class="bar"><i style="width:${P.now_pct}%"></i><u style="left:clamp(2px,${M.target_pct}%,100% - 2px)"></u></div>
 <div class="pair sub"><span>現在持股<b>${P.now_pct}%</b></span><span>建議<b>${M.target_pct}%</b></span></div>
-${rows ? `<div class="list">${rows}${more}</div>` : ''}${notes.length ? `<p class="note">${notes.join('<br>')}</p>` : ''}`;
+${notes.length ? `<p class="note">${notes.join('<br>')}</p>` : ''}`;
+  }
+
+  function stocks(P, open) {
+    if (!P || !P.rows.length) return '';
+    const sell = P.action === 'sell', verb = sell ? '賣' : '買', tone = sell ? 's' : 'b';
+    const rows = (open ? P.rows : P.rows.slice(0, SHOWN)).map(r => `<div class="row"><b>${esc(r.name)}</b><b class="${tone}">${verb} ${hide(r.shares)} 股</b><span>${wan(r.value)}</span></div>`).join('');
+    const more = P.rows.length > SHOWN ? `<button type="button" class="more" aria-expanded="${open}">${open ? '收起來' : `看全部 ${P.rows.length} 檔`}</button>` : '';
+    return `<h2>每檔${verb}幾股</h2><div class="list">${rows}${more}</div>`;
   }
 
   /* 兩個價位：到哪裡要做什麼。離現在近的放左邊。 */
@@ -100,18 +106,21 @@ ${rows ? `<div class="list">${rows}${more}</div>` : ''}${notes.length ? `<p clas
   function mount(host, D) {
     const root = host.shadowRoot, M = D.market;
     let open = false;
-    root.innerHTML = `<style>${CSS}</style><section id="gap">${answer(D.plan, M, open)}</section>
+    const list = stocks(D.plan, open);
+    root.innerHTML = `<style>${CSS}</style><section id="gap">${answer(D.plan, M)}</section>
 <section><div class="head"><h2>大盤</h2><span><b>${num(M.close)}</b> <span class="${M.close >= M.previous_close ? 'b' : 's'}">${M.close >= M.previous_close ? '▲' : '▼'}${Math.abs((M.close / M.previous_close - 1) * 100).toFixed(2)}%</span></span></div>
-${levels(M)}<p class="read" id="read"></p><svg id="k" role="img" aria-label="加權指數 K 線與賣出價、買回價"></svg>
-<div class="range">${[[63, '3 個月'], [126, '半年'], [250, '1 年']].map(([n, t]) => `<button type="button" data-n="${n}">${t}</button>`).join('')}</div></section>${HISTORY}`;
-    const card = root.getElementById('gap'), paint = () => { card.innerHTML = answer(D.plan, M, open); };
-    card.addEventListener('click', e => { if (e.target.closest('.more')) { open = !open; paint(); } });
+<p class="read" id="read"></p><svg id="k" role="img" aria-label="加權指數 K 線與賣出價、買回價"></svg>
+<div class="range">${[[63, '3 個月'], [126, '半年'], [250, '1 年']].map(([n, t]) => `<button type="button" data-n="${n}">${t}</button>`).join('')}</div>${levels(M)}</section>
+${list ? `<section id="stocks">${list}</section>` : ''}${HISTORY}`;
+    const card = root.getElementById('gap'), each = root.getElementById('stocks');
+    const paint = () => { card.innerHTML = answer(D.plan, M); if (each) each.innerHTML = stocks(D.plan, open); };
+    if (each) each.addEventListener('click', e => { if (e.target.closest('.more')) { open = !open; paint(); } });
     const svg = root.getElementById('k'), read = root.getElementById('read');
     let count = 126, view = null;
     const lines = M.halves.map(h => ({v: h.price, sell: h.held}));
     const resting = '手指點圖，看那天的價格';
     function draw() {
-      const W = svg.clientWidth || host.clientWidth || 340, H = 280, pad = {l: 2, r: 62, t: 14, b: 20};
+      const W = svg.clientWidth || host.clientWidth || 340, H = 240, pad = {l: 2, r: 62, t: 14, b: 20};
       const bars = M.bars.slice(-count), n = bars.length;
       let lo = Math.min(...bars.map(b => b[3]), ...lines.map(l => l.v)), hi = Math.max(...bars.map(b => b[2]), ...lines.map(l => l.v));
       const room = (hi - lo) * .06; lo -= room; hi += room;
