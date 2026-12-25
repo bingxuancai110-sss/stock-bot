@@ -29,7 +29,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--st-accent);outl
 .big{display:block;width:100%;min-height:46px;margin-top:11px;border-radius:13px;background:var(--st-accent);color:var(--st-on-accent);font-weight:700;font-size:16px}.big[disabled]{opacity:.55}.warn{background:none;color:var(--st-ink-soft);font-weight:600;font-size:14px;margin-top:4px}
 .empty{padding:34px 20px;text-align:center;color:var(--st-ink-soft)}.wait i{height:15px;border-radius:7px;background:var(--st-line)}.wait i:first-child{width:46%}@media(prefers-reduced-motion:no-preference){.wait i{animation:wait 1.1s ease-in-out infinite alternate}@keyframes wait{to{opacity:.4}}}.foot{padding:12px 16px 4px;font-size:13px;line-height:1.6;color:var(--st-ink-faint)}
 .mix{padding:6px 10px 8px;background:var(--st-surface);border-bottom:1px solid var(--st-line)}.ms{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
-.ms{position:relative}.ms>i{position:absolute;inset:0 auto 0 0;width:calc((100% - 8px)/3);border-radius:12px;background:color-mix(in srgb,#2F7DB5 16%,transparent);transform:translateX(calc(var(--at,0)*(100% + 4px)));transition:transform .42s ${OUT}}
+.ms{position:relative}.ms>i{position:absolute;inset:0 auto 0 0;width:calc((100% - 8px)/3);border-radius:12px;background:color-mix(in srgb,#2F7DB5 16%,transparent);transform:translateX(calc(var(--at,0)*(100% + 4px)));transition:transform .42s ${OUT},opacity .2s ${OUT}}
 .m{position:relative;padding:7px 6px 8px;border-radius:12px;text-align:left}.m small{display:block;font-size:12.5px;color:var(--st-ink-soft);transition:color .2s ${OUT}}.m[aria-pressed=true] small{color:var(--st-ink);font-weight:700}
 .m b{display:block;font-size:19px;line-height:1.3;transform-origin:0 60%}.m em{display:block;font-style:normal;font-size:13px;font-weight:600}
 .more{overflow:hidden;font-size:13px;color:var(--st-ink-soft)}.more p{padding:7px 6px 0}
@@ -294,8 +294,8 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
       const tall = box.offsetHeight + 'px';
       move(box, [{height: tall, opacity: 1}, {height: 0, opacity: 0}], 200).then(() => {
         cards().forEach(c => { if (codes.includes(c.dataset.positionCode)) { c.dataset.tag = yes.dataset.yes; if (data && c.dataset.positionCode in data.held) data.held[c.dataset.positionCode] = yes.dataset.yes; const h = c.querySelector('[data-wg-tag]'); if (h && h.redraw) h.redraw(); } });
-        mix();
-        cards().filter(c => codes.includes(c.dataset.positionCode)).forEach((c, i) => move(c.querySelector('.p4-name'), [{transform: 'none'}, {transform: 'scale(1.07)', offset: .4}, {transform: 'none'}], 420, POP, i * 60));
+        mix(); resort();
+        cards().filter(c => codes.includes(c.dataset.positionCode)).forEach((c, i) => move(c.querySelector('.wg-tag'), [{transform: 'none'}, {transform: 'scale(1.3)', offset: .4}, {transform: 'none'}], 420, POP, i * 60));
       });
     };
     if (!codes.length) return finish();
@@ -312,14 +312,19 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
     list.forEach(x => {
       const name = x.card.querySelector('.p4-name'), word = total && x.value ? (x.value / total * 100).toFixed(1) + '%' : '', sort = grouped ? {week: '每週', month: '每月'}[x.tag] || '其他' : '';
       if (name && name.dataset.share !== word) name.dataset.share = word;
-      if (name && (name.dataset.group || '') !== sort) { if (sort) name.dataset.group = sort; else delete name.dataset.group; }
+      let chip = x.card.querySelector('.wg-tag');
+      if (sort && !chip) { chip = document.createElement('span'); chip.className = 'wg-tag'; chip.setAttribute('role', 'button'); name.before(chip); }
+      if (chip && !sort) chip.remove();
+      else if (chip) { if (chip.textContent !== sort) { chip.textContent = sort; chip.dataset.wgChip = x.tag; } const say = filter === x.tag ? '看全部持股' : `只看${SOURCES[x.tag] || '其他'}`; if (chip.getAttribute('aria-label') !== say) chip.setAttribute('aria-label', say); }
+      x.card.dataset.sortGroup = ({week: 2000, month: 1000}[x.tag] || 0) + (total ? x.value / total * 100 : 0);
       x.card.hidden = filter !== '*' && x.tag !== filter;
     });
+    root.classList.toggle('wg-on', grouped); const head = root.querySelector('[data-p3-sort=group]'); if (head) head.hidden = !grouped;
     host.hidden = !grouped; if (!grouped) return;
     const sum = key => { const mine = key === '*' ? list : list.filter(x => x.tag === key), value = mine.reduce((a, x) => a + x.value, 0), gain = mine.reduce((a, x) => a + x.gain, 0), cost = mine.reduce((a, x) => a + x.cost, 0); return {key, n: mine.length, value, gain, share: total ? value / total * 100 : 0, rate: cost > 0 ? gain / cost * 100 : 0}; };
     const parts = ['*', 'week', 'month'].map(sum), hide = masked();
     const word = x => SOURCES[x.key] || '全部', money = v => hide ? '••••' : Math.round(v).toLocaleString('en-US');
-    const on = filter !== '*' && parts.find(x => x.key === filter), box = paint(host);
+    const on = filter !== '*' && (parts.find(x => x.key === filter) || sum(filter)), box = paint(host);
     if (!box.bound) {
       box.bound = true;
       box.innerHTML = `<style>${CSS}</style><div class="mix"><div class="ms"><i></i>${parts.map(x => `<button type="button" class="m" data-m="${x.key}"><small>${word(x)}</small><b></b><em></em></button>`).join('')}</div><div class="more" hidden><p></p></div></div><div class="ask" hidden></div>`;
@@ -338,8 +343,9 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
       put(b.querySelector('b'), x.share.toFixed(1) + '%'); put(em, (!hide && x.gain > 0 ? '+' : '') + money(x.gain)); em.className = hide ? '' : tone(x.gain);
       b.setAttribute('aria-pressed', String(x.key === filter)); if (x.key === filter) box.querySelector('.ms').style.setProperty('--at', n);
     });
+    box.querySelector('.ms>i').style.opacity = filter ? 1 : 0;
     const more = box.querySelector('.more'), line = more.firstChild, open = !more.hidden, changed = more.dataset.key !== filter;
-    if (on) { put(line, `${on.n} 檔，市值 ${money(on.value)}，${on.gain < 0 ? '賠' : '賺'} ${hide ? '••••' : Math.abs(on.rate).toFixed(1) + '%'}`); more.hidden = false; }
+    if (on) { put(line, `${on.key ? '' : '其他 '}${on.n} 檔，市值 ${money(on.value)}，${on.gain < 0 ? '賠' : '賺'} ${hide ? '••••' : Math.abs(on.rate).toFixed(1) + '%'}`); more.hidden = false; }
     if (changed) {
       const full = line.offsetHeight + 'px';
       if (on && !open) move(more, [{height: 0, opacity: 0}, {height: full, opacity: 1}], 280);
@@ -355,10 +361,24 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
     show(); host.redraw = show;
     box.addEventListener('click', e => {
       const b = e.target.closest('[data-k]'); if (!b || busy) return; const before = card.dataset.tag || ''; if (before === b.dataset.k) return;
-      busy = true; card.dataset.tag = b.dataset.k; show(); mix();
+      busy = true; card.dataset.tag = b.dataset.k; show(); mix(); resort();
       send({action: 'tag', code, tag: b.dataset.k}).then(() => { if (data && code in data.held) data.held[code] = b.dataset.k; }).catch(() => { card.dataset.tag = before; show('沒存到，再按一次'); mix(); }).finally(() => { busy = false; });
     });
   }
+
+  /* 點每檔最左邊的組別：只看那一組，再點一次看全部；不打開那一檔 */
+  let sorting = false;
+  function tapTag(e) {
+    const root = app(); if (!root || !root.contains(e.target)) return;
+    /* 點標題排序：每一列滑到新位置 */
+    const head = e.target.closest && e.target.closest('[data-p3-sort]');
+    if (head && !sorting) { e.preventDefault(); e.stopImmediatePropagation(); sorting = true; try { shift(() => head.click()); } finally { sorting = false; } return; }
+    const chip = e.target.closest && e.target.closest('.wg-tag'); if (!chip) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    shift(() => choose(filter === chip.dataset.wgChip ? '*' : chip.dataset.wgChip));
+  }
+  /* 改了組別，正照組別排的話就重新排 */
+  function resort() { const pick = app().querySelector('[data-p2-sort]'); if (pick && pick.value === 'group') pick.dispatchEvent(new Event('change', {bubbles: true})); }
 
   function bind() {
     const root = app(), top = root && root.querySelector('[data-wg-top]'); if (!top || root.dataset.wgBound) return;
@@ -391,6 +411,8 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
     });
     move(goal, [{transform: 'none'}, {transform: 'scale(1.16)'}, {transform: 'none'}], 420, POP, 720);
   }
+  /* 要比「點一列打開那一檔」更早收到，所以掛在 window */
+  window.addEventListener('click', tapTag, true);
   document.addEventListener('click', e => {
     const button = e.target.closest && e.target.closest('[data-watch-import]'); if (!button || busy) return;
     const source = button.dataset.watchImport, size = button.dataset.size; busy = true; button.disabled = true; const word = button.textContent; button.textContent = '匯入中…';

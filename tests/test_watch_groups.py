@@ -196,6 +196,15 @@ class ButtonTests(unittest.TestCase):
         for value in ("week", "month", "none"):
             self.assertIn(f'name="position_tag" value="{value}"', page)
 
+    def test_holdings_can_be_sorted_and_filtered_by_group(self):
+        root = Path(__file__).resolve().parents[1]
+        page = (root / "main.py").read_text(encoding="utf-8")
+        self.assertIn('data-p3-sort="group"', page)
+        self.assertIn('<option value="group">', page)
+        self.assertEqual(page.count(' data-sort-group="{'), 2)
+        source = (root / "static" / "watch-groups.js").read_text(encoding="utf-8")
+        self.assertIn("filter === chip.dataset.wgChip ? '*' : chip.dataset.wgChip", source)
+
     def test_group_name_box_does_not_zoom_the_iphone(self):
         """iPhone 點到小於 16px 的輸入框會放大整頁；font 簡寫裡放 inherit 整句會失效，字就變回 13px。"""
         source = (Path(__file__).resolve().parents[1] / "static" / "watch-groups.js").read_text(encoding="utf-8")

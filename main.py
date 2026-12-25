@@ -35535,6 +35535,7 @@ def web_positions(uid):
     positions = merge_positions(get_positions(uid))
     target_weights = _target_weights_future.result()
     _tags, _tag_lists = _tags_future.result()
+    _group_rank = {"week": 2000, "month": 1000}  # 照組別排：每週、每月、其他，同一組裡大的在前
     positions_data_done = time.monotonic()
     _positions_fragment_cache_key = None
     if request.method == "GET" and wants_fragment() and request.args.get("refresh") != "1":
@@ -35823,7 +35824,7 @@ def web_positions(uid):
             sheet = _position_sheet(code_attr, html.escape(str(name)), _journal_strip(p) + actions, marks=stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code']))), day_pl=day_pl, cost=p['cost'])
             rows_html.append(f"""
 <article class="position-card p3-card" data-position-code="{code_attr}" data-tag="{_tags.get(str(p['code']), '')}"
- data-sort-value="{value:.2f}" data-sort-pl="{net_amt:.2f}" data-sort-pct="{pl:.4f}" data-sort-day="{price['pct']:.4f}" data-sort-weight="{weight:.4f}" data-sort-name="{html.escape(str(name), quote=True)}">
+ data-sort-group="{_group_rank.get(_tags.get(str(p['code'])), 0) + weight:.2f}" data-sort-value="{value:.2f}" data-sort-pl="{net_amt:.2f}" data-sort-pct="{pl:.4f}" data-sort-day="{price['pct']:.4f}" data-sort-weight="{weight:.4f}" data-sort-name="{html.escape(str(name), quote=True)}">
   <details class="position-more">
   <summary class="p4-row" aria-label="{html.escape(str(name), quote=True)} 當日走勢與買賣">
     <span class="p4-name{' is-long' if len(str(name)) > 6 else ''}"><h3>{html.escape(str(name))}</h3><small><span data-home-sensitive>{p['shares']:,}</span> 股・均 <span data-home-sensitive>{_plain_price(p['cost'])}</span></small></span>
@@ -35848,7 +35849,7 @@ def web_positions(uid):
     </div>"""
             sheet = _position_sheet(code_attr, code_attr, _journal_strip(p) + actions)
             rows_html.append(f"""
-<article class="position-card p3-card position-card-noquote" data-position-code="{code_attr}" data-tag="{_tags.get(str(p['code']), '')}" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-day="0" data-sort-weight="0" data-sort-name="{code_attr}">
+<article class="position-card p3-card position-card-noquote" data-position-code="{code_attr}" data-tag="{_tags.get(str(p['code']), '')}" data-sort-group="{_group_rank.get(_tags.get(str(p['code'])), 0)}" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-day="0" data-sort-weight="0" data-sort-name="{code_attr}">
   <details class="position-more">
   <summary class="p4-row" aria-label="{code_attr} 買賣">
     <span class="p4-name"><h3>{html.escape(str(p['code']))}</h3><small><span data-home-sensitive>{p['shares']:,}</span> 股・均 <span data-home-sensitive>{_plain_price(p['cost'])}</span></small></span>
@@ -36081,9 +36082,9 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <section class="p2-current-list" id="p2-panel-current" role="tabpanel" data-p2-panel="current">
 <div data-wg-mix data-lists="{html.escape(json.dumps(_tag_lists), quote=True)}" hidden></div>
 <div class="p2-holdings-toolbar p3-sort p4-cols" role="group" aria-label="持股排序，預設照市值">
- <button type="button" data-p3-sort="name" aria-pressed="false">商品</button><span>當日走勢</span><button type="button" data-p3-sort="day" aria-pressed="false">現價</button><button type="button" data-p3-sort="pl" aria-pressed="false">損益</button>
+ <button type="button" data-p3-sort="group" aria-pressed="false" hidden>組別</button><button type="button" data-p3-sort="name" aria-pressed="false">商品</button><span>當日走勢</span><button type="button" data-p3-sort="day" aria-pressed="false">現價</button><button type="button" data-p3-sort="pl" aria-pressed="false">損益</button>
  <select id="p2-sort" data-p2-sort aria-label="持股排序" hidden>
- <option value="value">持股市值</option><option value="day">今日漲跌</option><option value="pct">損益百分比</option><option value="name">股票名稱</option><option value="weight">權重由高到低</option><option value="pl">損益金額</option>
+ <option value="value">持股市值</option><option value="day">今日漲跌</option><option value="pct">損益百分比</option><option value="name">股票名稱</option><option value="weight">權重由高到低</option><option value="pl">損益金額</option><option value="group">組別</option>
 </select></div>
 <div class="rows">
 {''.join(rows_html) if rows_html else '<div class="empty">還沒有持股。按右上的「＋」，記下第一檔。</div>'}
@@ -36140,7 +36141,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/trim-plan.js?v=2" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
 {price_limits.JS}{live_quotes.JS}
-<script src="/static/watch-groups.js?v=3" defer></script>
+<script src="/static/watch-groups.js?v=4" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -53665,7 +53666,7 @@ def render_workbench_body(initial_tab=""):
     initial_tab = "波段" if initial_tab == "策略研究" else initial_tab  # 策略研究換成波段裡的「每月換」
     if initial_tab not in {"雷達", "籌碼", "波段", "成效", "我的排行", "ETF"}:
         initial_tab = ""
-    body = price_limits.JS + live_quotes.JS + '<script src="/static/watch-groups.js?v=3" defer></script>' + r'''
+    body = price_limits.JS + live_quotes.JS + '<script src="/static/watch-groups.js?v=4" defer></script>' + r'''
 <section class="wb-shell" id="stockbot-workbench" data-workbench="snapshot-first-v1" data-initial-tab="__INITIAL_TAB__">
   <div class="wb-intro"><div class="wb-status" id="wb-status" role="status">讀取資料…</div></div>
   <div class="wb-tabs" id="wb-tabs" aria-label="選股資料來源"></div>
