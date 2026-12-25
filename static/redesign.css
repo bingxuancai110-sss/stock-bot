@@ -1263,6 +1263,9 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark small b { font-family:var(--rd-num); font-size:12px !important; font-weight:600 !important; color:var(--p4) !important; -webkit-text-fill-color:currentColor !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-name small::before { content:""; display:inline-block; width:6px; height:6px; margin-right:5px !important; border-radius:50%; vertical-align:1px; background:var(--p4-dot,transparent); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs > button { flex:none !important; }
+/* 分頁多到手機放不下時左右滑 */
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { min-width:0 !important; overflow-x:auto !important; scrollbar-width:none; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs::-webkit-scrollbar { display:none; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-big] .p4-grid { fill:none; stroke:var(--st-ink-faint) !important; stroke-width:1; opacity:.2; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-big] text { paint-order:stroke; stroke:var(--st-surface,#fff) !important; stroke-width:3px; stroke-linejoin:round; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-big] line.p4-cost { stroke:var(--st-accent) !important; stroke-width:1; stroke-dasharray:1 3; stroke-linecap:round; opacity:.9; }
@@ -1332,9 +1335,15 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-line { width:44px; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-row { --p4-net:74px; }
 }
+/* 六個分頁要在手機上一次看得到 */
+@media (max-width:430px) {
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:10px !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button { font-size:14.5px !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button i { margin-left:2px !important; font-size:12px !important; }
+}
 @media (max-width:339px) {
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:7px !important; }
-  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button { font-size:14px !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button { font-size:13px !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark { display:none !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-name small::before { display:none; }
 }

@@ -30108,10 +30108,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/review-boot.js?v=1"></script>
 <script defer src="/static/fugle-live.js?v=20261221-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1228">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-35">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-36">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-4">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
-<script defer src="/static/onboarding-tour.js?v=home-1226"></script>
+<script defer src="/static/onboarding-tour.js?v=home-1227"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">
@@ -36070,6 +36070,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-history" data-p2-view="history">已出清</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-activity" data-p2-view="activity">交易紀錄</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-risk" data-p2-view="risk">體檢</button>
+ <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-trim" data-p2-view="trim">加減碼</button>
 </div>
 <button type="button" class="p2-primary-action p3-add" data-p2-add aria-label="新增交易"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </div>
@@ -36092,6 +36093,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </section>
 {stock_page.MARKS_SCRIPT if positions else ''}
 <section class="p5-risk" id="p2-panel-risk" role="tabpanel" data-p2-panel="risk" hidden><div data-risk-check><div data-crash-replay></div></div></section>
+<section class="p6-trim" id="p2-panel-trim" role="tabpanel" data-p2-panel="trim" hidden><div data-trim-plan></div></section>
 
 <dialog class="p2-trade-dialog" id="p2-trade-dialog" aria-labelledby="p2-trade-dialog-title">
 <section class="p2-trade-sheet">
@@ -36128,6 +36130,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
 <script src="/static/risk-check.js?v=3" defer></script>
+<script src="/static/trim-plan.js?v=1" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
 {price_limits.JS}{live_quotes.JS}
 <script src="/static/watch-groups.js?v=2" defer></script>
@@ -46135,7 +46138,6 @@ def web_more(uid):
         row("/web/industry-map", "M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z", "產業地圖", "哪些族群在漲、資金往哪去", nav, "teal"),
     ])
     tools = group("工具", [
-        row("/web/trim-planner", "M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4", "加減碼規劃", "試算減碼、回補後的持股比例", "", "violet"),
         row("/web/trades", "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", "交易紀錄", "買賣明細與已實現損益", nav, "slate"),
     ])
     help_rows = group("說明", [
@@ -46153,206 +46155,63 @@ def web_more(uid):
     return respond_page("更多", body, nav_active="more")
 
 
-def _trim_planner_relative_trend(prices, positions, market):
-    """Compare each holding's MA20/MA60 distance with TAIEX on common daily dates."""
-    index_by_day = {day: float(close) for day, close in market if close and close > 0}
-    if len(index_by_day) < 60:
-        return ('<section class="card"><h2>持股相對大盤</h2><p class="hint">加權指數日線資料暫時不足，無法判讀。</p></section>', {})
-    groups = {"weak": [], "strong": [], "mixed": [], "unknown": []}
-    ranking = {}
-    observed_days = []
-    for position in positions:
-        code = str(position["code"])
-        price = prices.get(code) or {}
-        name = short_company_name(stock_display_name(code, fallback=price.get("name")))
-        if name == code:
-            name = STOCK_NAME_MAP.get(code, code)
-        if not name or name == code:
-            groups["unknown"].append((code, "名稱待確認", None, None))
-            continue
-        values = price.get("adj_closes") or price.get("closes") or []
-        dates = price.get("close_dates") or []
-        stock_by_day = {}
-        for raw_day, raw_close in zip(dates, values):
-            day = _parse_history_date(raw_day)
-            try:
-                close = float(raw_close)
-            except (TypeError, ValueError):
-                continue
-            if day and math.isfinite(close) and close > 0 and day in index_by_day:
-                stock_by_day[day] = close
-        common = sorted(stock_by_day)
-        if len(common) < 60:
-            groups["unknown"].append((code, name, None, None))
-            continue
-        day = common[-1]
-        observed_days.append(day)
-        metrics = []
-        for count in (20, 60):
-            dates_window = common[-count:]
-            stock_ma = sum(stock_by_day[d] for d in dates_window) / count
-            index_ma = sum(index_by_day[d] for d in dates_window) / count
-            stock_gap = (stock_by_day[day] / stock_ma - 1) * 100
-            index_gap = (index_by_day[day] / index_ma - 1) * 100
-            metrics.append(stock_gap - index_gap)
-        category = ("strong" if all(gap > 0 for gap in metrics)
-                    else "weak" if all(gap < 0 for gap in metrics) else "mixed")
-        score = round(sum(metrics), 3)
-        ranking[code] = {"category": category, "score": score}
-        groups[category].append((code, name, metrics[0], metrics[1]))
-    groups["weak"].sort(key=lambda row: row[2] + row[3])
-    groups["strong"].sort(key=lambda row: row[2] + row[3], reverse=True)
-    groups["mixed"].sort(key=lambda row: row[2] + row[3])
-
-    def group_html(category, title, empty):
-        items = []
-        for code, name, month_gap, quarter_gap in groups[category]:
-            detail = (f'月線 {month_gap:+.1f} 點・季線 {quarter_gap:+.1f} 點'
-                      if month_gap is not None else '名稱或日線資料待確認')
-            items.append(f'<div class="relative-row"><span><b>{html.escape(str(name))}</b>'
-                         f'<small>{html.escape(code)}・{html.escape(detail)}</small></span></div>')
-        content = "".join(items) if items else f'<p class="hint">{empty}</p>'
-        return (f'<div class="trend-group trend-{category}"><h3>{title}'
-                f'<small>{len(items)} 檔</small></h3>{content}</div>')
-
-    as_of = max(observed_days, default=None)
-    stamp = f'資料截至 {as_of.isoformat()}' if as_of else '資料日待確認'
-    panel = ('<section class="card relative-trend"><h2>持股相對大盤</h2>'
-             '<p class="hint">月線、季線都落後大盤的股票列在「相對弱」；兩條線都領先列在「相對強」。減碼時可選「相對弱勢優先」。</p>'
-             '<div class="trend-groups">'
-             + group_html("weak", "優先減碼・相對弱", "目前沒有兩條線都較弱的持股")
-             + group_html("strong", "優先保留・相對強", "目前沒有兩條線都較強的持股")
-             + '</div><div class="trend-secondary">'
-             + group_html("mixed", "訊號分歧", "沒有訊號分歧的持股")
-             + (group_html("unknown", "資料不足", "") if groups["unknown"] else "")
-             + f'</div><p class="hint">{stamp}；只比較趨勢，不代表未來報酬。</p></section>')
-    return panel, ranking
-
-
 @app.route("/web/trim-planner")
 @web_login_required
 def web_trim_planner(uid):
-    """Private copy of the calculator, seeded from this user's actual BOT holdings."""
+    """舊的獨立頁併進持股頁的「加減碼」分頁；留著讓舊書籤和連結能用。"""
+    return redirect("/web/positions?view=trim")
+
+
+_TRIM_MARKET = {"at": 0.0, "day": None, "data": None}
+
+
+def _trim_market():
+    """大盤 K 線和兩份規則的現況；十分鐘內大家共用一份。"""
+    import trim_plan
+    today = taiwan_today()
+    if _TRIM_MARKET["day"] == today and time.time() - _TRIM_MARKET["at"] < 600:
+        return _TRIM_MARKET["data"]
+    store = _taiex_reduction_store()
+    data = trim_plan.market(trim_plan.load_bars(today, store.load, store.save, requests.get))
+    if data:
+        _TRIM_MARKET.update(at=time.time(), day=today, data=data)
+    return data
+
+
+@app.get("/web/api/positions/trim")
+@web_login_required
+def web_positions_trim(uid):
+    """持股頁「加減碼」分頁：點開才算。"""
+    import trim_plan
+    import watch_groups
+    headers = {"Cache-Control": "no-store"}
+    try:
+        market = _trim_market()
+    except Exception as exc:
+        print("⚠️ 加減碼大盤資料讀取失敗：" + type(exc).__name__, flush=True)
+        market = None
+    if not market:
+        return jsonify({"market": None, "note": "現在讀不到大盤資料，等一下再試。"}), 200, headers
+    plan = None
     try:
         positions = merge_positions(get_positions(uid))
-        codes = [str(item["code"]) for item in positions]
-        prices = _get_homepage_prices_cached(uid, codes, refresh_official=False) if codes else {}
-        values = []
-        for item in positions:
-            price = prices.get(item["code"]) or {}
-            try:
-                close = float(price.get("close") or 0)
-            except (TypeError, ValueError):
-                close = 0
-            values.append(max(0.0, close) * max(0, int(item["shares"])))
-        total = sum(values)
-        stocks = []
-        for item, value in zip(positions, values):
-            code = str(item["code"])
-            name = short_company_name(stock_display_name(code, fallback=(prices.get(code) or {}).get("name")))
-            if name == code:
-                name = STOCK_NAME_MAP.get(code, code)
-            if not name or name == code:
-                name = "名稱待確認"
-            weight = round(value / total * 100, 3) if total else 0
-            stocks.append({"code": code, "name": str(name), "current": weight,
-                           "target": weight, "kind": "etf" if is_etf(code) else "stock"})
+        cash = get_portfolio_cash(uid)
         conn = get_db_connection()
         try:
-            cur = conn.cursor()
-            cur.execute("SELECT stocks, rebuy_plan FROM trim_planner_states WHERE user_id=%s", (str(uid),))
-            saved = cur.fetchone()
-            cur.close()
+            with conn.cursor() as cur:
+                tags = watch_groups.tags(cur, uid)
         finally:
             release_db_connection(conn)
-        saved_stocks = saved[0] if saved else None
-        if isinstance(saved_stocks, list):
-            resolved_names = {stock["code"]: stock["name"] for stock in stocks}
-            saved_stocks = [dict(row) for row in saved_stocks if isinstance(row, dict)]
-            for row in saved_stocks:
-                code = str(row.get("code") or "")
-                if str(row.get("name") or "").strip() in ("", code) and code in resolved_names:
-                    row["name"] = resolved_names[code]
-        market = _fetch_taiex_history("6mo")
-        trend_panel, relative_ranking = _trim_planner_relative_trend(prices, positions, market)
-        bootstrap = {"stocks": stocks, "savedStocks": saved_stocks,
-                     "savedRebuyPlan": saved[1] if saved else None,
-                     "relativeRanking": relative_ranking,
-                     "csrfToken": current_web_csrf_token()}
-        template_path = os.path.join(os.path.dirname(__file__), "trim_planner.html")
-        with open(template_path, "r", encoding="utf-8") as source:
-            page = source.read()
-        payload = json.dumps(bootstrap, ensure_ascii=False, separators=(",", ":"))
-        payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-        page = page.replace('<html lang="zh-Hant">', f'<html lang="zh-Hant" data-ui-theme="{get_web_ui_theme(uid)}">', 1)
-        page = page.replace("__BOT_BOOTSTRAP_JSON__", payload)
-        page = page.replace("__BOT_PORTFOLIO_VALUE__", str(round(total)))
-        page = page.replace("__BOT_RELATIVE_TREND_PANEL__", trend_panel)
-        if len(market) >= 20:
-            page = page.replace("__BOT_INDEX_CLOSE__", f"{market[-1][1]:.2f}")
-            page = page.replace("__BOT_INDEX_MA20__", f"{sum(value for _, value in market[-20:]) / 20:.2f}")
-            page = page.replace("__BOT_INDEX_DATE__", market[-1][0].isoformat())
-        else:
-            page = page.replace("__BOT_INDEX_CLOSE__", "").replace("__BOT_INDEX_MA20__", "")
-            page = page.replace("__BOT_INDEX_DATE__", "資料暫缺")
-        response = make_response(page)
-        response.headers["Cache-Control"] = "private, no-store, max-age=0"
-        return response
-    except PositionsDataUnavailable:
-        return respond_page("持股資料暫時無法確認", '<div class="empty">持股資料暫時無法確認，請稍後重試。</div>', "more"), 503
-
-
-@app.route("/web/trim-planner/state", methods=["POST"])
-@web_login_required
-def web_trim_planner_state(uid):
-    if not valid_web_csrf(uid):
-        return jsonify({"error": "安全驗證失敗"}), 403
-    try:
-        state = json.loads(request.form.get("state", ""))
-        raw_stocks = state.get("stocks")
-        raw_plan = state.get("rebuyPlan")
-        if not isinstance(raw_stocks, list) or len(raw_stocks) > 40 or not isinstance(raw_plan, dict):
-            raise ValueError("規劃資料格式不正確")
-        stocks = []
-        for row in raw_stocks:
-            if not isinstance(row, dict):
-                raise ValueError("持股資料格式不正確")
-            code, name = str(row.get("code") or "")[:16], str(row.get("name") or "")[:80]
-            current, target = float(row.get("current") or 0), float(row.get("target") or 0)
-            if not all(math.isfinite(v) and 0 <= v <= 100 for v in (current, target)):
-                raise ValueError("比例超出範圍")
-            stocks.append({"code": code, "name": name, "current": current,
-                           "target": target, "kind": "etf" if row.get("kind") == "etf" else "stock"})
-        steps = raw_plan.get("steps")
-        if not isinstance(steps, list) or not 1 <= len(steps) <= 5:
-            raise ValueError("回補批數不正確")
-        plan_steps = []
-        for step in steps:
-            trigger, target = float(step.get("trigger")), float(step.get("target"))
-            if not all(math.isfinite(v) and 0 <= v <= 100 for v in (trigger, target)):
-                raise ValueError("回補設定超出範圍")
-            plan_steps.append({"trigger": trigger, "target": target})
-        base = float(raw_plan.get("baseTargetPct") or 0)
-        if not math.isfinite(base) or not 0 <= base <= 100:
-            raise ValueError("基準比例超出範圍")
-        plan = {"steps": plan_steps, "baseTargetPct": base,
-                "isDefault": bool(raw_plan.get("isDefault"))}
-    except (TypeError, ValueError, AttributeError, json.JSONDecodeError) as exc:
-        return jsonify({"error": str(exc)}), 400
-    conn = get_db_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute('''
-            INSERT INTO trim_planner_states (user_id, stocks, rebuy_plan, updated_at)
-            VALUES (%s, CAST(%s AS JSONB), CAST(%s AS JSONB), NOW())
-            ON CONFLICT (user_id) DO UPDATE SET
-                stocks=EXCLUDED.stocks, rebuy_plan=EXCLUDED.rebuy_plan, updated_at=NOW()
-        ''', (str(uid), json.dumps(stocks, ensure_ascii=False), json.dumps(plan, ensure_ascii=False)))
-        conn.commit()
-        cur.close()
-    finally:
-        release_db_connection(conn)
-    return jsonify({"ok": True})
+        codes = [str(p["code"]) for p in positions]
+        prices = _get_homepage_prices_cached(uid, codes, refresh_official=False) if codes else {}
+        holdings = [{"code": code, "name": short_company_name(stock_display_name(code, fallback=(prices.get(code) or {}).get("name"))), "shares": int(p["shares"]),
+                     "price": float((prices.get(code) or {}).get("close") or 0), "monthly": tags.get(code) == "month"}
+                    for code, p in zip(codes, positions)]
+        if cash is not None:
+            plan = trim_plan.plan(holdings, cash, market["target_pct"])
+    except Exception as exc:
+        print("⚠️ 加減碼持股試算失敗：" + type(exc).__name__, flush=True)
+    return jsonify({"market": market, "plan": plan}), 200, headers
 
 
 @app.route("/web/watchlist")
