@@ -5,7 +5,7 @@
 會依裝置自動顯示 iPhone 或 Android 那一套；在 LINE 內建瀏覽器裡會先提醒換瀏覽器。
 """
 
-ICON = "/static/apple-touch-icon-180.png"
+ICON = "/static/apple-touch-icon-180.png?v=3"
 
 
 def _svg(d):

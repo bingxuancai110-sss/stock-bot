@@ -47,7 +47,7 @@ def test_manifest_icons_and_shortcuts_point_to_real_files():
     assert {"192x192", "512x512"} <= sizes
     for icon in manifest["icons"]:
         if icon["src"].startswith("/static/"):
-            assert (STATIC / icon["src"][len("/static/"):]).is_file(), icon["src"]
+            assert (STATIC / icon["src"][len("/static/"):].split("?")[0]).is_file(), icon["src"]
     assert [s["url"] for s in manifest["shortcuts"]] == ["/web/positions", "/web/workbench", "/web/active-etf"]
 
 
