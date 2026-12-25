@@ -25,11 +25,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--st-accent);outl
 .act{justify-self:end;min-height:36px;width:74px;border-radius:11px;font-size:13.5px;font-weight:700;background:color-mix(in srgb,#2F7DB5 15%,transparent);color:var(--st-accent)}.act.held{background:none;color:var(--st-ink-faint);font-weight:600}.act.due{background:#0B8F55;color:#fff}
 .news{margin:0 16px 12px;padding:13px 14px;border-radius:14px;background:color-mix(in srgb,#2F7DB5 13%,var(--st-surface))}.news b{display:block;font-size:16px}.news p{margin-top:3px;font-size:14px;color:var(--st-ink-soft)}
 .big{display:block;width:100%;min-height:46px;margin-top:11px;border-radius:13px;background:var(--st-accent);color:var(--st-on-accent);font-weight:700;font-size:16px}.big[disabled]{opacity:.55}.warn{background:none;color:var(--st-ink-soft);font-weight:600;font-size:14px;margin-top:4px}
-.empty{padding:34px 20px;text-align:center;color:var(--st-ink-soft)}.foot{padding:12px 16px 4px;font-size:13px;line-height:1.6;color:var(--st-ink-faint)}
+.empty{padding:34px 20px;text-align:center;color:var(--st-ink-soft)}.wait i{height:15px;border-radius:7px;background:var(--st-line)}.wait i:first-child{width:46%}@media(prefers-reduced-motion:no-preference){.wait i{animation:wait 1.1s ease-in-out infinite alternate}@keyframes wait{to{opacity:.4}}}.foot{padding:12px 16px 4px;font-size:13px;line-height:1.6;color:var(--st-ink-faint)}
 .mix{padding:6px 10px 8px;background:var(--st-surface);border-bottom:1px solid var(--st-line)}.ms{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
-.m{padding:7px 6px 8px;border-radius:12px;text-align:left;transition:background .2s ${OUT}}.m[aria-pressed=true]{background:color-mix(in srgb,#2F7DB5 14%,transparent)}
-.m small{display:block;font-size:12.5px;color:var(--st-ink-soft)}.m b{display:block;font-size:19px;line-height:1.3}.m em{display:block;font-style:normal;font-size:13px;font-weight:600}
-.more{padding:7px 6px 0;font-size:13px;color:var(--st-ink-soft)}
+.ms{position:relative}.ms>i{position:absolute;inset:0 auto 0 0;width:calc((100% - 8px)/3);border-radius:12px;background:color-mix(in srgb,#2F7DB5 16%,transparent);transform:translateX(calc(var(--at,0)*(100% + 4px)));transition:transform .42s ${OUT}}
+.m{position:relative;padding:7px 6px 8px;border-radius:12px;text-align:left}.m small{display:block;font-size:12.5px;color:var(--st-ink-soft);transition:color .2s ${OUT}}.m[aria-pressed=true] small{color:var(--st-ink);font-weight:700}
+.m b{display:block;font-size:19px;line-height:1.3;transform-origin:0 60%}.m em{display:block;font-style:normal;font-size:13px;font-weight:600}
+.more{overflow:hidden;font-size:13px;color:var(--st-ink-soft)}.more p{padding:7px 6px 0}
+.m,.act,.big,.gs button,.tag button{transition:transform .12s ${OUT},background-color .2s ${OUT},color .2s ${OUT}}.m:active,.act:active,.gs button:active,.tag button:active{transform:scale(.94)}.big:active{transform:scale(.97)}
 .tag{display:flex;align-items:center;gap:8px;margin:12px 0 2px;font-size:14px;color:var(--st-ink-soft)}.tag button{height:36px;padding:0 12px;border-radius:18px;background:color-mix(in srgb,var(--st-ink) 7%,transparent);font-weight:600;font-size:14px}.tag [aria-pressed=true]{background:var(--st-accent);color:var(--st-on-accent)}
 dialog{position:fixed;inset:auto 0 0;width:100%;max-width:560px;max-height:88dvh;margin:0 auto;padding:10px 18px calc(18px + env(safe-area-inset-bottom,0px));border:0;border-radius:22px 22px 0 0;background:var(--st-surface);color:var(--st-ink);overflow:auto}dialog::backdrop{background:rgba(12,28,44,.45)}
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:in .28s ${OUT}}@keyframes in{from{transform:translateY(100%)}}}
@@ -76,7 +78,12 @@ h3{font-size:19px;margin-bottom:12px}input[type=text]{width:100%;height:46px;pad
     const seg = paint(root.querySelector('[data-wg-top]')).querySelector('.seg');
     seg.classList.toggle('w', watch); seg.querySelectorAll('button').forEach((b, n) => b.setAttribute('aria-selected', String((n === 1) === watch)));
     const host = root.querySelector('[data-wg-view]'); host.hidden = !watch;
-    if (watch) { if (data) draw(!quiet); refresh(); }
+    if (watch) {
+      if (data) draw(!quiet);
+      else paint(host).innerHTML = `<style>${CSS}</style><div class="card wait" aria-busy="true">${'<div class="row"><i></i><i></i><i></i></div>'.repeat(7)}</div>`;
+      refresh();
+    }
+    else if (!quiet) [...root.children].filter(n => n.offsetHeight && n !== host && !n.matches('[data-wg-top],dialog')).forEach((n, i) => move(n, [{opacity: 0, transform: 'translateX(-22px)'}, {opacity: 1, transform: 'none'}], 280, OUT, i * 40));
   }
 
   function refresh() {
@@ -212,6 +219,34 @@ h3{font-size:19px;margin-bottom:12px}input[type=text]{width:100%;height:46px;pad
   /* ── 庫存：每一檔占幾 %，每週換／每月換／其他各占幾 % ── */
   const cards = () => { const root = app(); return root ? [...root.querySelectorAll('.p2-current-list .position-card')] : []; };
   function choose(key) { filter = key; mix(); }
+
+  /* 換一組看：不要的往左淡掉，留下的滑到新位置，清單高度跟著收放，下面的內容不會跳 */
+  let playing = [];
+  function shift(change) {
+    playing.forEach(stop => stop()); playing = [];
+    const rows = app().querySelector('.p2-current-list .rows');
+    if (!rows || calm.matches || !rows.animate) return change();
+    const top = () => rows.getBoundingClientRect().top, seen = new Map(), start = top(), tall = rows.offsetHeight;
+    cards().forEach(c => { if (!c.hidden) seen.set(c, c.getBoundingClientRect().top - start); });
+    change();
+    const base = top(), next = rows.offsetHeight, run = (node, frames, ms, delay = 0) => { const a = node.animate(frames, {duration: ms, delay, easing: OUT, fill: 'backwards'}); playing.push(() => a.cancel()); return a; };
+    let fresh = 0, gone = 0;
+    if (getComputedStyle(rows).position === 'static') rows.style.position = 'relative';
+    cards().forEach(c => {
+      const was = seen.get(c);
+      if (c.hidden) {
+        if (was == null) return;
+        const ghost = c.cloneNode(true); ghost.hidden = false; ghost.removeAttribute('data-position-code'); ghost.setAttribute('aria-hidden', 'true');
+        ghost.style.cssText = `position:absolute!important;left:0!important;right:0!important;top:${was}px!important;margin:0!important;pointer-events:none`;
+        rows.appendChild(ghost); playing.push(() => ghost.remove());
+        const wait = Math.min(gone++, 8) * 20;
+        run(ghost, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateX(-46px)'}], 200, wait).finished.catch(() => 0).then(() => ghost.remove());
+        setTimeout(() => { ghost.style.visibility = 'hidden'; }, wait + 190);
+      } else if (was == null) run(c, [{opacity: 0, transform: 'translateX(-46px)'}, {opacity: 1, transform: 'none'}], 280, 60 + Math.min(fresh++, 8) * 28);
+      else { const from = was - (c.getBoundingClientRect().top - base); if (Math.abs(from) > 1) run(c, [{transform: `translateY(${from}px)`}, {transform: 'none'}], 420); }
+    });
+    run(rows, [{height: tall + 'px', overflow: 'clip'}, {height: next + 'px', overflow: 'clip'}], 420);
+  }
   function mix() {
     const root = app(), host = root && root.querySelector('[data-wg-mix]'); if (!host) return;
     const list = cards().map(card => ({card, tag: card.dataset.tag || '', value: Number(card.dataset.sortValue) || 0, gain: Number(card.dataset.sortPl) || 0, rate: Number(card.dataset.sortPct) || 0}))
@@ -228,12 +263,32 @@ h3{font-size:19px;margin-bottom:12px}input[type=text]{width:100%;height:46px;pad
     const sum = key => { const mine = key === '*' ? list : list.filter(x => x.tag === key), value = mine.reduce((a, x) => a + x.value, 0), gain = mine.reduce((a, x) => a + x.gain, 0), cost = mine.reduce((a, x) => a + x.cost, 0); return {key, n: mine.length, value, gain, share: total ? value / total * 100 : 0, rate: cost > 0 ? gain / cost * 100 : 0}; };
     const parts = ['*', 'week', 'month'].map(sum), hide = masked();
     const word = x => SOURCES[x.key] || '全部', money = v => hide ? '••••' : Math.round(v).toLocaleString('en-US');
-    const cell = x => `<button type="button" class="m" data-m="${x.key}" aria-pressed="${filter === x.key}"><small>${word(x)}</small><b>${x.share.toFixed(1)}%</b><em class="${hide ? '' : tone(x.gain)}">${!hide && x.gain > 0 ? '+' : ''}${money(x.gain)}</em></button>`;
-    const on = filter !== '*' && parts.find(x => x.key === filter);
-    const html = `<div class="mix"><div class="ms">${parts.map(cell).join('')}</div>${on ? `<p class="more">${on.n} 檔，市值 ${money(on.value)}，${on.gain < 0 ? '賠' : '賺'} ${hide ? '••••' : Math.abs(on.rate).toFixed(1) + '%'}</p>` : ''}</div>`;
-    const box = paint(host); if (box.last === html) return;
-    box.last = html; box.innerHTML = `<style>${CSS}</style>${html}`;
-    if (!box.bound) { box.bound = true; box.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; choose(filter === b.dataset.m ? '*' : b.dataset.m); cards().filter(c => !c.hidden).forEach((c, i) => move(c, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], 200, OUT, Math.min(i, 10) * 20)); }); }
+    const on = filter !== '*' && parts.find(x => x.key === filter), box = paint(host);
+    if (!box.bound) {
+      box.bound = true;
+      box.innerHTML = `<style>${CSS}</style><div class="mix"><div class="ms"><i></i>${parts.map(x => `<button type="button" class="m" data-m="${x.key}"><small>${word(x)}</small><b></b><em></em></button>`).join('')}</div><div class="more" hidden><p></p></div></div>`;
+      box.addEventListener('click', e => {
+        const b = e.target.closest('[data-m]'); if (!b || b.dataset.m === filter) return;
+        shift(() => choose(b.dataset.m));
+        move(b.querySelector('b'), [{transform: 'none'}, {transform: 'scale(1.13)', offset: .4}, {transform: 'none'}], 420, POP);
+      });
+    }
+    /* 只換字，不重畫：藍底才滑得過去 */
+    const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+    parts.forEach((x, n) => {
+      const b = box.querySelector(`[data-m="${x.key}"]`), em = b.querySelector('em');
+      put(b.querySelector('b'), x.share.toFixed(1) + '%'); put(em, (!hide && x.gain > 0 ? '+' : '') + money(x.gain)); em.className = hide ? '' : tone(x.gain);
+      b.setAttribute('aria-pressed', String(x.key === filter)); if (x.key === filter) box.querySelector('.ms').style.setProperty('--at', n);
+    });
+    const more = box.querySelector('.more'), line = more.firstChild, open = !more.hidden, changed = more.dataset.key !== filter;
+    if (on) { put(line, `${on.n} 檔，市值 ${money(on.value)}，${on.gain < 0 ? '賠' : '賺'} ${hide ? '••••' : Math.abs(on.rate).toFixed(1) + '%'}`); more.hidden = false; }
+    if (changed) {
+      const full = line.offsetHeight + 'px';
+      if (on && !open) move(more, [{height: 0, opacity: 0}, {height: full, opacity: 1}], 280);
+      else if (on) move(line, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], 280);
+      else if (open) move(more, [{height: full, opacity: 1}, {height: 0, opacity: 0}], 200).then(() => { if (filter === '*') more.hidden = true; });
+      more.dataset.key = filter;
+    }
   }
 
   function tagPicker(host) {
