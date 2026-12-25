@@ -36070,8 +36070,8 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <div class="p3-list-head">
 <div class="p2-tabs p3-tabs" role="tablist" aria-label="持股檢視">
  <button type="button" role="tab" aria-selected="true" aria-controls="p2-panel-current" data-p2-view="current">明細<i>{len(positions)}</i></button>
- <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-trim" data-p2-view="trim">加減碼</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-trend" data-p2-view="trend">走勢</button>
+ <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-trim" data-p2-view="trim">加減碼</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-history" data-p2-view="history">已出清</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-activity" data-p2-view="activity">交易紀錄</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-risk" data-p2-view="risk">體檢</button>
