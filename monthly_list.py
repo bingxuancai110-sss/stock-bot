@@ -681,7 +681,7 @@ def _swap_card(book):
     return f'<div class="sw-card"><h4>這次換股<small>{_md(swap["day"])} 收盤選</small></h4><div class="gm-sw">{cells}</div></div>'
 
 
-def _actions(book):
+def _actions(book, foot=""):
     rows = []
     for code, reason in book["sell"].items():
         held = book["holdings"][code]
@@ -690,7 +690,7 @@ def _actions(book):
     if not rows:
         return ""
     note = '<p class="sw-note">開盤就漲停買不到，換下一名。</p>' if book["buy"] else ""
-    return f'<div class="sw-card"><h4>下個開盤日要做的<small>{len(rows)} 個動作</small></h4>{"".join(rows)}{note}</div>'
+    return f'<div class="sw-card"><h4>下個開盤日要做的<small>{len(rows)} 個動作</small></h4>{"".join(rows)}{note}{foot}</div>'
 
 
 def _log_card(book):
@@ -736,27 +736,28 @@ def _rules():
     return f'<div class="sw-card"><h4>規則</h4>{steps}</div>'
 
 
-def render_panel(state, today: date, is_trading_day=swing_list._weekday):
+def render_panel(state, today: date, is_trading_day=swing_list._weekday, foot=""):
     state = state or {}
     book, watch, month = state.get("book"), state.get("watch"), state.get("month")
     times = schedule(state, today, is_trading_day)
     started = bool(book) and watch is None
     parts = [_hero(book, times, started)]
     if started:
-        parts.append(_actions(book))
+        moves = _actions(book, foot)
+        parts.append(moves)
         held = sorted(book["holdings"].items(), key=lambda item: item[1]["place"] if item[0] not in book["sell"] else 999)
         if held:
             fresh = max(h["day"] for _, h in held)
             rows = "".join(_row(h, code, n, month, held=h, marks=swing_list._trades({"log": book["log"], "sell": {}}, code),
                                 new=h["day"] == fresh and h["day"] != min(x["day"] for _, x in held)) for n, (code, h) in enumerate(held, 1))
-            parts.append(f'<div class="sw-card"><h4>現在抱的 {len(held)} 檔<small data-live-cap>{_md(book["curve"][-1][0])} 收盤</small></h4>{rows}</div>')
+            parts.append(f'<div class="sw-card"><h4>現在抱的 {len(held)} 檔<small data-live-cap>{_md(book["curve"][-1][0])} 收盤</small></h4>{rows}{"" if moves else foot}</div>')
         if book["swap"]:
             parts.append(_swap_card(book))
         parts.append(swing_list._month_card(book))
     elif watch:
         rows = "".join(_row(p, p["code"], n, month) for n, p in enumerate(watch, 1))
         parts.append(f'<div class="sw-card"><h4>目前前 {len(watch)} 名・先不買<small data-live-cap>{_md(state["watch_day"])} 收盤</small></h4>{rows}'
-                     '<p class="sw-note">先給你看排名。到選股日會用最新資料重排，以那天的名單為準。</p></div>')
+                     '<p class="sw-note">先給你看排名。到選股日會用最新資料重排，以那天的名單為準。</p>' + foot + '</div>')
     else:
         have, pages = state.get("progress") or (0, 0)
         parts.append(f'<div class="sw-card"><h4>第一次要整理資料</h4><p class="sw-note" style="margin:0 0 10px">收盤 {min(have, PRICE_DAYS)}/{PRICE_DAYS} 天、'

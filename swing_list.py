@@ -856,7 +856,7 @@ def _hero(book, times=()):
             + (f'<dl class="sw-next">{"".join(f"<dt>{name}</dt><dd>{text}</dd>" for name, text in times)}</dl>' if times else "") + '</div></div>')
 
 
-def _actions(book):
+def _actions(book, foot=""):
     rows = []
     for code, reason in book["sell"].items():
         held = book["holdings"].get(code)
@@ -871,7 +871,7 @@ def _actions(book):
              for p in book["buy"]]
     body = "".join(rows) or '<div class="sw-calm">不用動。</div>'
     note = '<p class="sw-note">買進先買七成。點位先用收盤價算，開盤成交後會更新。</p>' if book["buy"] else ""
-    return f'<div class="sw-card"><h4>下一個交易日要做的<small>{len(rows)} 個動作</small></h4>{body}{note}</div>'
+    return f'<div class="sw-card"><h4>下一個交易日要做的<small>{len(rows)} 個動作</small></h4>{body}{note}{foot}</div>'
 
 
 def _top(book, pick, number):
@@ -974,19 +974,23 @@ def _gate_card(book):
     return f'<div class="sw-card"><h4>{head}<small>{day} 收盤</small></h4>{"".join(rows)}<p class="sw-note" style="margin:10px 0 8px">{note}</p></div>'
 
 
-def _book_panel(book, times=()):
-    parts = [_hero(book, times), _gate_card(book), _actions(book)]
+def _book_panel(book, times=(), foot=""):
+    """foot：匯入自選股的按鈕，放在第一張有名單的卡片下面。"""
+    busy = bool(book["buy"] or book["sell"])
+    parts = [_hero(book, times), _gate_card(book), _actions(book, foot if busy else "")]
+    foot = "" if busy else foot
     if book["holdings"]:
         held = sorted(book["holdings"].items(), key=lambda item: -_gain(item[1]))
         day = _md(book["curve"][-1][0])
         parts.append(f'<div class="sw-card"><h4>手上的股票<small data-live-cap>{day} 收盤</small></h4>'
                      + "".join(_holding(book, code, h) for code, h in held)
-                     + '<p class="sw-note">賣不賣看收盤價，盤中只更新股價。</p></div>')
+                     + '<p class="sw-note">賣不賣看收盤價，盤中只更新股價。</p>' + foot + '</div>')
+        foot = ""
     if book["watch"]:
         day = _md(book["curve"][-1][0])
         parts.append(f'<div class="sw-card"><h4>目前前 {len(book["watch"])} 名・先不買<small data-live-cap>{day} 收盤</small></h4>'
                      + "".join(_top(book, p, n) for n, p in enumerate(book["watch"], 1))
-                     + f'<p class="sw-note">名次和買賣照 {day} 收盤算，盤中只更新股價。</p></div>')
+                     + f'<p class="sw-note">名次和買賣照 {day} 收盤算，盤中只更新股價。</p>{foot}</div>')
     return "".join(parts)
 
 
@@ -1039,8 +1043,8 @@ def _log_card(book):
     return f'<div class="sw-card"><h4>買賣紀錄<small>最近 20 筆</small></h4>{rows}</div>'
 
 
-def render_page_body(state, times=(), monthly="", monthly_css=""):
-    """monthly：「每月換」那一面的內容；有給才出現上面的切換。"""
+def render_page_body(state, times=(), monthly="", monthly_css="", foots=None):
+    """monthly：「每月換」那一面的內容；有給才出現上面的切換。foots：{檔數: 匯入自選股的按鈕}。"""
     state = state or {}
     books = state.get("books") or {}
     parts = []
@@ -1055,7 +1059,7 @@ def render_page_body(state, times=(), monthly="", monthly_css=""):
                  + "".join(f'<label for="sw-size-{size}">買 {size} 檔</label>' for size in SIZES) + '</div>')
     for size in SIZES:
         book = books.get(str(size))
-        parts.append(f'<div class="sw-panel" data-size="{size}">{_book_panel(book, times) + _month_card(book) if book else ""}'
+        parts.append(f'<div class="sw-panel" data-size="{size}">{_book_panel(book, times, (foots or {}).get(size, "")) + _month_card(book) if book else ""}'
                      f'{_backtest(size)}{_log_card(book) if book else ""}</div>')
     parts.append(_rules_card())
     parts.append('<p class="sw-beta"><b>Beta 測試版</b>規則還在驗證，正式成績剛開始累積。</p>')

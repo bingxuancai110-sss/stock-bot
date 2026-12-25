@@ -2455,6 +2455,9 @@ def init_db():
         cursor.execute('''
             ALTER TABLE watchlists ADD COLUMN IF NOT EXISTS tag TEXT
         ''')
+        import watch_groups
+        for statement in watch_groups.SCHEMA:
+            cursor.execute(statement)
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS users (
                 user_id TEXT PRIMARY KEY,
@@ -35499,6 +35502,8 @@ def web_positions(uid):
                 add_result = add_position(uid, code, shares, cost,
                                   request.form.get("bought_on") or None,
                                   note=note or None, request_key=request_key)
+                if add_result is True:
+                    _tag_bought(uid, code, request.form.get("position_tag"))
                 if add_result == "conflict":
                     return trade_result_response("⚠️ 這份表單先前已送出不同內容，本次沒有新增。請先核對持股與操作日報，再開啟新的交易表單。")
                 if not add_result:
@@ -35520,8 +35525,10 @@ def web_positions(uid):
     # 只依賴 uid 的讀取改為並行；request.args 先在主執行緒取成純字串。
     _aux_pool = ThreadPoolExecutor(max_workers=3)
     _target_weights_future = _aux_pool.submit(get_portfolio_target_weights, uid)
+    _tags_future = _aux_pool.submit(_position_tags, uid)
     positions = merge_positions(get_positions(uid))
     target_weights = _target_weights_future.result()
+    _tags = _tags_future.result()
     positions_data_done = time.monotonic()
     _positions_fragment_cache_key = None
     if request.method == "GET" and wants_fragment() and request.args.get("refresh") != "1":
@@ -35694,6 +35701,7 @@ def web_positions(uid):
     allocation_items = []
     total_day_pl = 0.0
     import stock_page
+    import watch_groups
     _p4_marks = _cached_stock_marks([str(p["code"]) for p in positions])
     _cautions = _caution_flags()
     enriched = []
@@ -35791,6 +35799,7 @@ def web_positions(uid):
             lot_count = len(p.get("lots") or []) or 1
             actions = f"""<div class="position-card-actions">
       <div class="p4-actions"><button type="button" class="p3-buy" data-p2-buy="{code_attr}">買進</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/stock-analysis?code={code_attr}" data-app-nav="1">個股概況</a><button type="button" data-p4-more aria-expanded="false">明細</button></div>
+      <div data-wg-tag="{code_attr}"></div>
       <div class="p4-more" hidden>
         <p class="p3-stamp">市值 <b data-position-value data-home-sensitive>{value:,.0f}</b>・占持股 <b data-position-weight data-home-sensitive>{weight:.1f}%</b><br><span class="position-quote-stamp" data-position-stamp="1">{quote_stamp_safe}</span></p>
         <div class="p3-links"><button type="button" data-p3-open="trend">損益走勢</button><button type="button" data-p3-open="chipdist">套牢籌碼</button><button type="button" data-p3-open="lots">{lot_count} 筆買進</button></div>
@@ -35807,7 +35816,7 @@ def web_positions(uid):
     </div>"""
             sheet = _position_sheet(code_attr, html.escape(str(name)), _journal_strip(p) + actions, marks=stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code']))), day_pl=day_pl, cost=p['cost'])
             rows_html.append(f"""
-<article class="position-card p3-card" data-position-code="{code_attr}"
+<article class="position-card p3-card" data-position-code="{code_attr}" data-tag="{_tags.get(str(p['code']), '')}"
  data-sort-value="{value:.2f}" data-sort-pl="{net_amt:.2f}" data-sort-pct="{pl:.4f}" data-sort-day="{price['pct']:.4f}" data-sort-weight="{weight:.4f}" data-sort-name="{html.escape(str(name), quote=True)}">
   <details class="position-more">
   <summary class="p4-row" aria-label="{html.escape(str(name), quote=True)} 當日走勢與買賣">
@@ -35833,7 +35842,7 @@ def web_positions(uid):
     </div>"""
             sheet = _position_sheet(code_attr, code_attr, _journal_strip(p) + actions)
             rows_html.append(f"""
-<article class="position-card p3-card position-card-noquote" data-position-code="{code_attr}" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-day="0" data-sort-weight="0" data-sort-name="{code_attr}">
+<article class="position-card p3-card position-card-noquote" data-position-code="{code_attr}" data-tag="{_tags.get(str(p['code']), '')}" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-day="0" data-sort-weight="0" data-sort-name="{code_attr}">
   <details class="position-more">
   <summary class="p4-row" aria-label="{code_attr} 買賣">
     <span class="p4-name"><h3>{html.escape(str(p['code']))}</h3><small><span data-home-sensitive>{p['shares']:,}</span> 股・均 <span data-home-sensitive>{_plain_price(p['cost'])}</span></small></span>
@@ -36043,6 +36052,9 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     body = f"""
 <link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-4">
 <div id="portfolio-v2" data-marks-after="p4:lines">
+<style>{watch_groups.HOLDING_CSS}</style>
+<div data-wg-top style="min-height:60px"></div>
+<div data-wg-view hidden></div>
 {holding_card_css}
 {f'<div class="msg">{msg}</div>' if msg else ''}
 {exright_html}
@@ -36051,7 +36063,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <section class="p2-holdings" aria-label="投資組合持股">
 <div class="p3-list-head">
 <div class="p2-tabs p3-tabs" role="tablist" aria-label="持股檢視">
- <button type="button" role="tab" aria-selected="true" aria-controls="p2-panel-current" data-p2-view="current">庫存<i>{len(positions)}</i></button>
+ <button type="button" role="tab" aria-selected="true" aria-controls="p2-panel-current" data-p2-view="current">明細<i>{len(positions)}</i></button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-trend" data-p2-view="trend">走勢</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-history" data-p2-view="history">已出清</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-activity" data-p2-view="activity">交易紀錄</button>
@@ -36060,6 +36072,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <button type="button" class="p2-primary-action p3-add" data-p2-add aria-label="新增交易"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </div>
 <section class="p2-current-list" id="p2-panel-current" role="tabpanel" data-p2-panel="current">
+<div data-wg-mix hidden></div>
 <div class="p2-holdings-toolbar p3-sort p4-cols" role="group" aria-label="持股排序，預設照市值">
  <button type="button" data-p3-sort="name" aria-pressed="false">商品</button><span>當日走勢</span><button type="button" data-p3-sort="day" aria-pressed="false">現價</button><button type="button" data-p3-sort="pl" aria-pressed="false">損益</button>
  <select id="p2-sort" data-p2-sort aria-label="持股排序" hidden>
@@ -36114,6 +36127,8 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/crash-replay.js?v=1" defer></script>
 <script src="/static/risk-check.js?v=3" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
+{price_limits.JS}{live_quotes.JS}
+<script src="/static/watch-groups.js?v=1" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -53716,7 +53731,7 @@ def render_workbench_body(initial_tab=""):
     initial_tab = "波段" if initial_tab == "策略研究" else initial_tab  # 策略研究換成波段裡的「每月換」
     if initial_tab not in {"雷達", "籌碼", "波段", "成效", "我的排行", "ETF"}:
         initial_tab = ""
-    body = price_limits.JS + live_quotes.JS + r'''
+    body = price_limits.JS + live_quotes.JS + '<script src="/static/watch-groups.js?v=1" defer></script>' + r'''
 <section class="wb-shell" id="stockbot-workbench" data-workbench="snapshot-first-v1" data-initial-tab="__INITIAL_TAB__">
   <div class="wb-intro"><div class="wb-status" id="wb-status" role="status">讀取資料…</div></div>
   <div class="wb-tabs" id="wb-tabs" aria-label="選股資料來源"></div>
@@ -53836,6 +53851,7 @@ def render_workbench_body(initial_tab=""):
     if(state.source==='波段'&&!document.hidden&&state.swingHtml&&Date.now()>=state.swingUntil&&!rowsEl.querySelector('.sw-k[open]'))renderSwing();
   }
   setInterval(swingTick,30000);document.addEventListener('visibilitychange',swingTick);
+  document.addEventListener('stockbot:watch-imported',function(){state.swingHtml='';state.swingUntil=0;});
   function renderSwing(){
     count.textContent='';note.textContent='';status.textContent='波段清單';
     if(state.swingHtml&&!rowsEl.querySelector('#swing-list')){showSwing(state.swingHtml);}
@@ -60846,14 +60862,140 @@ def _swing_flows(codes, days=20):
     return flows
 
 
+def _watch_run(work, tries=2):
+    """自選股群組的一次交易。"""
+    for attempt in range(tries):
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            result = work(cur)
+            conn.commit()
+            cur.close()
+            return result
+        except psycopg2.OperationalError:
+            conn.rollback() if not conn.closed else None
+            if attempt == tries - 1:
+                raise
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            release_db_connection(conn)
+
+
+def _tag_bought(uid, code, tag):
+    """從自選股群組按「我買了」記的買進，標上每週換／每月換；標不上不影響記帳。"""
+    import watch_groups
+    try:
+        _watch_run(lambda cur: watch_groups.bought(cur, str(uid), str(code), tag))
+    except Exception as exc:
+        print(f"⚠️ 買法標籤沒存到：{type(exc).__name__}", flush=True)
+
+
+def _position_tags(uid):
+    import watch_groups
+    try:
+        return _watch_run(lambda cur: watch_groups.tags(cur, str(uid)))
+    except Exception as exc:
+        print(f"⚠️ 買法標籤讀不到：{type(exc).__name__}", flush=True)
+        return {}
+
+
+def _watch_buttons(uid, state, monthly):
+    """波段頁每份名單下面的「一鍵匯入自選股」：({檔數: 按鈕}, 每月換的按鈕)。"""
+    import watch_groups
+    try:
+        mine = {group["id"]: group for group in _watch_run(lambda cur: watch_groups.groups(cur, str(uid)))}
+    except Exception as exc:
+        print(f"⚠️ 自選股群組讀不到：{type(exc).__name__}", flush=True)
+        return {}, ""
+    return ({size: watch_groups.button("week", size, state, mine.get("week")) for size in watch_groups.SIZES["week"]},
+            watch_groups.button("month", watch_groups.SIZES["month"][0], monthly, mine.get("month")))
+
+
+def _watch_payload(uid):
+    """自選股那一面：群組、名次、哪些手上有，加上最近收盤價。"""
+    import monthly_list
+    import swing_list
+    import watch_groups
+    store = _SwingStore()
+    states = {"week": store.load(swing_list.STATE_KEY), "month": store.load(monthly_list.STATE_KEY)}
+    data = _watch_run(lambda cur: watch_groups.view(cur, str(uid), states))
+    day, rows = _latest_close_day()
+    codes = dict.fromkeys(data["all"] + [code for group in data["groups"] for code in group["come"] + group["leave"]])
+    stocks = {}
+    for code in codes:
+        row = rows.get(code) or {}
+        close, change = row.get("close"), row.get("change") or 0
+        name = row.get("name") or stock_display_name(code)
+        pct = change / (close - change) * 100 if close and close != change else None
+        stocks[code] = {"n": short_company_name(name) if name else code, "p": close, "t": pct,
+                        "lim": price_limits.state(close, pct, code) if close and pct is not None else ""}
+    return {"ok": True, "day": f"{day.month}/{day.day}" if day else "", "stocks": stocks, "csrf": current_web_csrf_token(), **data}
+
+
+@app.route("/web/api/watch", methods=["GET", "POST"])
+@web_login_required
+def web_watch_groups(uid):
+    """持股頁「自選股」：讀清單、一鍵匯入、管理群組。改完直接回最新的清單。"""
+    import monthly_list
+    import swing_list
+    import watch_groups
+    if request.method == "GET":
+        return _workbench_json_response(_watch_payload(uid))
+    if not valid_web_csrf(uid):
+        return jsonify(ok=False, note="安全驗證已過期，請重新整理"), 403
+    form, me = request.form, str(uid)
+    action, group_id = form.get("action"), str(form.get("id") or "")
+    codes = {key: [c for c in dict.fromkeys(form.get(key, "").split(",")) if _STOCK_CODE.fullmatch(c)][:watch_groups.MAX_STOCKS]
+             for key in ("put", "drop")}
+    made = group_id
+    try:
+        if action == "import":
+            source, size = str(form.get("source") or ""), form.get("size", type=int)
+            if source not in watch_groups.NAMES:
+                raise watch_groups.Refused("找不到這份名單")
+            state = _SwingStore().load(swing_list.STATE_KEY if source == "week" else monthly_list.STATE_KEY)
+            made = _watch_run(lambda cur: watch_groups.do_import(cur, me, source, size, state))
+        elif action == "save":
+            made = _watch_run(lambda cur: watch_groups.do_save(cur, me, group_id, form.get("name"), codes["put"], codes["drop"]))
+        elif action == "add":
+            code = _resolve_stock_query(str(form.get("q") or "")[:40])
+            if not code or not _STOCK_CODE.fullmatch(code):
+                raise watch_groups.Refused("找不到這檔，改用股票代號試試")
+            _watch_run(lambda cur: watch_groups.do_add(cur, me, group_id, code))
+        elif action == "remove":
+            _watch_run(lambda cur: watch_groups.do_remove(cur, me, codes["drop"]))
+        elif action == "delete":
+            _watch_run(lambda cur: watch_groups.do_delete(cur, me, group_id))
+            made = ""
+        elif action == "tag":
+            code, tag = str(form.get("code") or ""), str(form.get("tag") or "")
+            if not _STOCK_CODE.fullmatch(code) or tag not in ("", *watch_groups.NAMES):
+                return jsonify(ok=False), 400
+            _watch_run(lambda cur: watch_groups.set_tag(cur, me, code, tag))
+            for page in ("positions", "positions-fast"):
+                _web_fragment_cache_clear(page, uid)
+            return jsonify(ok=True)
+        else:
+            return jsonify(ok=False), 400
+    except watch_groups.Refused as reason:
+        return jsonify(ok=False, note=str(reason)), 409
+    if action == "import" and form.get("brief") == "1":
+        return jsonify(ok=True, id=made)
+    return _workbench_json_response({**_watch_payload(uid), "made": made})
+
+
 @app.get("/web/api/workbench/swing")
 @web_login_required
 def web_workbench_swing(uid):
     """選股台「波段」分頁：只讀已算好的名單，不在請求裡計算。"""
     import monthly_list
     import swing_list
+    import watch_groups
     store = _SwingStore()
     state, monthly = store.load(swing_list.STATE_KEY), store.load(monthly_list.STATE_KEY)
+    foots, month_foot = _watch_buttons(uid, state, monthly)
     chart_css = _stock_detail_css().replace("#sp-detail", "#swing-list")
     now, times, until = taiwan_now(), (), None
     if state and state.get("books"):
@@ -60861,7 +61003,8 @@ def web_workbench_swing(uid):
         until = max(int((until - now.replace(tzinfo=None)).total_seconds()), 60)
     return _workbench_json_response({"ok": True, "fresh_seconds": until or 120, "html": f"<style>{chart_css}</style>"
                                     + swing_list.render_page_body(
-                                        state, times, monthly_list.render_panel(monthly, now.date(), is_twse_trading_day), monthly_list.CSS)})
+                                        state, times, monthly_list.render_panel(monthly, now.date(), is_twse_trading_day, month_foot),
+                                        monthly_list.CSS + watch_groups.BUTTON_CSS, foots)})
 
 
 @app.get("/web/api/workbench/swing-flow")
