@@ -34,6 +34,9 @@ SCHEMA = (
            tag TEXT NOT NULL,
            PRIMARY KEY (user_id, code)
        )""",
+    # 不讓 Supabase 對外 API 讀到或改到
+    "ALTER TABLE watch_groups ENABLE ROW LEVEL SECURITY",
+    "ALTER TABLE position_tags ENABLE ROW LEVEL SECURITY",
 )
 
 
@@ -313,7 +316,7 @@ html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2.is-wat
 """
 
 BUTTON_CSS = """
-#swing-list .wg-go{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin:12px 0 2px;padding:0 14px;border:0;border-radius:14px;background:#1C5A86;color:#fff!important;-webkit-text-fill-color:#fff!important;font:700 16px/1.3 inherit;font-family:inherit;text-decoration:none;cursor:pointer;touch-action:manipulation;transition:transform .12s cubic-bezier(.22,.8,.26,1)}
+#swing-list .wg-go{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin:12px 0 2px;padding:0 14px;border:0;border-radius:14px;background:#1C5A86;color:#fff!important;-webkit-text-fill-color:#fff!important;font-size:16px;font-weight:700;line-height:1.3;font-family:inherit;text-decoration:none;cursor:pointer;touch-action:manipulation;transition:transform .12s cubic-bezier(.22,.8,.26,1)}
 #swing-list .wg-go:active{transform:scale(.97)}#swing-list a.wg-go{background:rgba(28,90,134,.12);color:#1C5A86!important;-webkit-text-fill-color:#1C5A86!important}#swing-list .wg-go[disabled]{opacity:.6}
 :root:is([data-ui-theme=night],[data-ui-theme=neon]) #swing-list a.wg-go{background:rgba(143,211,240,.14);color:#8FD3F0!important;-webkit-text-fill-color:#8FD3F0!important}
 """

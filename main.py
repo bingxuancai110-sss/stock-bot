@@ -30109,7 +30109,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/fugle-live.js?v=20261221-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1228">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-35">
-<link rel="stylesheet" href="/static/theme-refine.css?v=refine-3">
+<link rel="stylesheet" href="/static/theme-refine.css?v=refine-4">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1226"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -36130,7 +36130,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/risk-check.js?v=3" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
 {price_limits.JS}{live_quotes.JS}
-<script src="/static/watch-groups.js?v=1" defer></script>
+<script src="/static/watch-groups.js?v=2" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -53733,7 +53733,7 @@ def render_workbench_body(initial_tab=""):
     initial_tab = "波段" if initial_tab == "策略研究" else initial_tab  # 策略研究換成波段裡的「每月換」
     if initial_tab not in {"雷達", "籌碼", "波段", "成效", "我的排行", "ETF"}:
         initial_tab = ""
-    body = price_limits.JS + live_quotes.JS + '<script src="/static/watch-groups.js?v=1" defer></script>' + r'''
+    body = price_limits.JS + live_quotes.JS + '<script src="/static/watch-groups.js?v=2" defer></script>' + r'''
 <section class="wb-shell" id="stockbot-workbench" data-workbench="snapshot-first-v1" data-initial-tab="__INITIAL_TAB__">
   <div class="wb-intro"><div class="wb-status" id="wb-status" role="status">讀取資料…</div></div>
   <div class="wb-tabs" id="wb-tabs" aria-label="選股資料來源"></div>
