@@ -70,3 +70,25 @@ def test_visible_motion_is_wired_and_can_be_turned_off():
     assert "/static/motion-depth.js?v=" in main and "StockBotDepth.scrub(" in main
     assert "prefers-reduced-motion: reduce" in depth
     assert "startViewTransition" in theme and "prefers-reduced-motion: reduce" in theme
+
+
+def test_page_stage_motion_is_wired():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    stage = (ROOT / "static" / "motion-stage.js").read_text(encoding="utf-8")
+    assert "/static/motion-stage.js?v=" in main and "prefers-reduced-motion: reduce" in stage
+    assert "StockBotStage?.candles(" in (ROOT / "static" / "workbench-kline.js").read_text(encoding="utf-8")
+    assert "depth.scrub(" in (ROOT / "static" / "positions-intraday.js").read_text(encoding="utf-8")
+
+
+def test_hand_motion_is_wired():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    hand = (ROOT / "static" / "motion-hand.js").read_text(encoding="utf-8")
+    assert "/static/motion-hand.js?v=" in main and "prefers-reduced-motion: reduce" in hand
+    # 頁面下拉要用 top：transform 會讓頁內固定位置的按鈕跟著跑掉。
+    pull = hand[hand.index("function pull("):hand.index("function refreshed(")]
+    assert "root.style.top" in pull and "transform:" not in pull
+    assert "StockBotHand.pull(" in (ROOT / "static" / "pull-refresh.js").read_text(encoding="utf-8")
+    assert "StockBotHand.celebrate(" in (ROOT / "static" / "trade-completion.js").read_text(encoding="utf-8")
+    core = (ROOT / "static" / "motion-core.js").read_text(encoding="utf-8")
+    depth = (ROOT / "static" / "motion-depth.js").read_text(encoding="utf-8")
+    assert "stockbot:sheetdrag" in core and "stockbot:sheetdrag" in depth

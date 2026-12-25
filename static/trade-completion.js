@@ -5,7 +5,7 @@
   function complete(options){
     var root=document.getElementById('portfolio-v2'),form=options.form;
     if(!root||!form.isConnected)return;
-    var originalFocus=document.activeElement;
+    var originalFocus=document.activeElement,code=String(new FormData(form).get('code')||'').trim().toUpperCase();
     var tradeDialog=form.closest('dialog');if(tradeDialog&&tradeDialog.open)tradeDialog.close();
     var card=document.createElement('dialog');card.className='trade-completion-dialog';
     card.setAttribute('aria-labelledby','trade-completion-title');
@@ -17,8 +17,8 @@
     var retry=document.createElement('button');retry.type='button';retry.textContent='重新同步持股';retry.hidden=true;
     var close=document.createElement('button');close.type='button';close.className='trade-completion-close';close.textContent='完成';
     content.append(mark,title,message,state,retry,close);card.append(content);document.body.append(card);
-    card.addEventListener('close',function(){card.remove();var focus=originalFocus&&originalFocus.isConnected?originalFocus:document.querySelector('[data-p2-add]');if(focus)focus.focus({preventScroll:true});},{once:true});
-    close.onclick=function(){if(window.StockBotMotion)StockBotMotion.close(card);else card.close();};if(window.StockBotMotion)StockBotMotion.attach(card);card.showModal();close.focus({preventScroll:true});
+    card.addEventListener('close',function(){card.remove();var focus=originalFocus&&originalFocus.isConnected?originalFocus:document.querySelector('[data-p2-add]');if(focus)focus.focus({preventScroll:true});if(window.StockBotHand)StockBotHand.glow(code);},{once:true});
+    close.onclick=function(){if(window.StockBotMotion)StockBotMotion.close(card);else card.close();};if(window.StockBotMotion)StockBotMotion.attach(card);card.showModal();if(window.StockBotHand)StockBotHand.celebrate(mark,options.isBuy);close.focus({preventScroll:true});
     if(window.StockBotJournal)StockBotJournal.completed(card,form,options.isBuy);
     var busy=false;
     function refresh(){

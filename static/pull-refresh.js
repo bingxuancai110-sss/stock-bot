@@ -58,6 +58,8 @@
     node.style.setProperty('--sb-ptr-y', Math.round(pull - 52) + 'px');
     node.style.setProperty('--sb-ptr-progress', Math.min(100, Math.round(pull / READY * 100)));
     node.style.setProperty('--sb-ptr-fade', Math.min(1, pull / 28).toFixed(2));
+    // 整頁跟著手指下來 (motion-hand.js)。
+    if (window.StockBotHand) window.StockBotHand.pull(Math.round(pull), state !== 'pulling' || !gesture);
   }
 
   function setLabel(text) { if (label && label.textContent !== text) label.textContent = text; }
@@ -123,6 +125,7 @@
     setLabel(failed ? '更新失敗，保留原畫面' : '已更新');
     buzz(failed ? 30 : [8, 60, 8]);
     status.textContent = failed ? '更新失敗，保留原畫面' : '頁面已更新';
+    if (!failed && window.StockBotHand) window.StockBotHand.refreshed();
     hideTimer = setTimeout(retract, failed ? 1600 : 700);
   }
 

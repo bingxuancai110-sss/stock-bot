@@ -20,7 +20,6 @@
   var GROUPS = [
     ['#portfolio-v2 .p3-tabs', all('#portfolio-v2 [data-p2-panel]')],
     ['.p3-chart-tabs', null],
-    ['#wb-asset-tabs', all('#wb-table,#wb-strategy-lab')],
     ['#wb-tabs', all('#wb-table')],
     ['.etf-subnav', all('#app-page-content > *')],
     ['.im-primary-tabs', all('[data-im-active-panel]')],

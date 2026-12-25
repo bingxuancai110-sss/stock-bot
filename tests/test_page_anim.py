@@ -7,7 +7,7 @@ NAV = (ROOT / "static" / "active-etf-nav.js").read_text(encoding="utf-8")
 
 
 def test_page_anim_is_loaded_with_current_version():
-    assert '<script defer src="/static/page-anim.js?v=4"></script>' in MAIN
+    assert '<script defer src="/static/page-anim.js?v=7"></script>' in MAIN
     assert '/static/active-etf-nav.js?v=12' in MAIN
 
 
@@ -15,6 +15,8 @@ def test_page_anim_respects_reduced_motion_and_does_not_replay_right_away():
     assert "prefers-reduced-motion: reduce" in JS
     assert "document.hidden" in JS
     assert "AGAIN = 180000" in JS and "due(" in JS
+    # 從別頁切回來一定重播，不受 3 分鐘限制。
+    assert "arrived = at !== location.pathname" in JS and "!force && !arrived && last" in JS
     assert "fill: \"backwards\"" in JS or 'fill: "backwards"' in JS
 
 

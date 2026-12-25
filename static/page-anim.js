@@ -2,7 +2,7 @@
  *
  * 原則：
  * - 只改畫面，不改任何數字或計算；動畫結束後一律還原成伺服器／即時行情給的原文字。
- * - 進頁動畫每次回到這頁播一次；剛看過 (3 分鐘內) 就不重播。
+ * - 從別頁切回來，每次都播一次；停在同一頁時背景換內容，3 分鐘內不重播。
  * - 只用 transform／opacity／clip-path，不改版面高度；用 fill:"backwards"，腳本失敗時什麼都不會被藏起來。
  * - 系統開了「減少動態效果」、分頁在背景、或瀏覽器不支援 Web Animations 時全部略過。
  * 主動ETF 往下滑「數字飛進標題列」寫在 active-etf-nav.js（跟子選單摘要條同一處管理）。
@@ -14,13 +14,13 @@
   const EASE = "cubic-bezier(.22,.8,.26,1)";
   const can = () => !reduced.matches && !document.hidden && typeof Element.prototype.animate === "function";
 
-  // 離上次播超過 3 分鐘才再播；force 給測試與重播按鈕用。
+  // 剛從別頁過來就一定播；同一頁裡重抓內容要離上次超過 3 分鐘。force 給下拉更新與測試用。
   const AGAIN = 180000;
+  let arrived = false, at = "";
   function due(key, force) {
-    if (force) return true;
     try {
       const k = "sb-anim:" + key, now = Date.now(), last = Number(localStorage.getItem(k));
-      if (last && now - last >= 0 && now - last < AGAIN) return false;
+      if (!force && !arrived && last && now - last >= 0 && now - last < AGAIN) return false;
       localStorage.setItem(k, String(now));
     } catch (_) { /* 無法存就照播，不影響功能 */ }
     return true;
@@ -128,13 +128,15 @@
         {duration: 280, delay: i / all.length * BEAT, easing: "cubic-bezier(.2,1.2,.35,1)", fill: "backwards"}));
     } else duel?.animate([{clipPath: "inset(-8px 100% -8px 0)"}, {clipPath: "inset(-8px 0 -8px 0)"}], {duration: BEAT, easing: EASE});
     const money = page.querySelector("[data-home-today-money]");
-    if (money && window.__stockbotHomePrivacyMasked !== true) roll(money, 0, BEAT);
+    const rollMoney = () => window.__stockbotHomePrivacyMasked !== true && roll(money, 0, BEAT);
+    if (money && !rollMoney()) {
+      // 今天賺賠也一樣：行情晚一點才到，就等數字出現那一刻再翻。
+      const wait = new MutationObserver(() => { if (num(money.textContent) && rollMoney()) wait.disconnect(); });
+      wait.observe(money, {childList: true, characterData: true, subtree: true});
+      setTimeout(() => wait.disconnect(), 10000);
+    }
     fadeUp([...page.querySelectorAll(".hv2-cmp > div")], 180, 70);
     fadeUp([...page.querySelectorAll(".home-impact-card")], 320, 80, 400);
-    const bars = [...page.querySelectorAll("[data-home-contribution-rows] .hv2-row:not([hidden]) .hv2-cbar > i")].slice(0, 8);
-    bars.forEach((bar, i) => bar.animate(
-      [{transform: "scaleX(0)", transformOrigin: "left center"}, {transform: "scaleX(1)", transformOrigin: "left center"}],
-      {duration: 420, delay: BEAT - 420 - (bars.length - 1 - i) * 40, easing: EASE, fill: "backwards"}));
   }
 
   /* ---------- 持股：總市值翻滾，旁邊的小走勢同時畫到底 ---------- */
@@ -156,7 +158,7 @@
     const start = performance.now();
     const step = now => {
       if (el.dataset.animFinal !== final) return;
-      const p = Math.min(1, (now - start) / duration);
+      const p = Math.max(0, Math.min(1, (now - start) / duration));
       el.textContent = String(Math.round(to * (1 - Math.pow(1 - p, 3))));
       if (p < 1) requestAnimationFrame(step);
       else { el.textContent = final; delete el.dataset.animFinal; }
@@ -196,7 +198,7 @@
     el.dataset.animCounting = "1";
     const step = now => {
       if (!el.isConnected) return;
-      const p = Math.min(1, (now - start) / duration), v = from + (to - from) * (1 - Math.pow(1 - p, 3));
+      const p = Math.max(0, Math.min(1, (now - start) / duration)), v = from + (to - from) * (1 - Math.pow(1 - p, 3));
       el.textContent = p < 1 ? (v > 0 ? "+" : v < 0 ? "-" : "") + Math.abs(v).toFixed(digits) + "%" : final;
       if (p < 1) requestAnimationFrame(step); else delete el.dataset.animCounting;
     };
@@ -240,6 +242,9 @@
   let mounted = null;
   function mount() {
     const scope = document.getElementById("app-page-content") || document;
+    // 每一頁都要記，才知道是不是從別頁切回來的。
+    arrived = at !== location.pathname;
+    at = location.pathname;
     const home = scope.querySelector("#hv2");
     const overview = scope.querySelector(".etf-radar-overview");
     const positions = scope.querySelector("#portfolio-v2 .p4-sum");

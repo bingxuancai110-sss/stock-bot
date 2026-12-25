@@ -93,8 +93,8 @@ class WarmupMemoryTests(unittest.TestCase):
                  'fetch_twse_etf_product_metrics', 'fetch_twse_etf_distribution_history',
                  'build_etf_product_rankings', 'build_turning_observation',
                  '_warm_current_position_quotes', 'compute_screener_rows',
-                 'build_leaderboard', '_build_strategy_lab_payload', 'refresh_us_indices',
-                 '_save_shared_data_snapshot', '_save_strategy_lab_shared_cache']
+                 'build_leaderboard', 'refresh_us_indices',
+                 '_save_shared_data_snapshot']
         ns = {name: Mock() for name in names}
         research = Mock()
         ns.update(taiwan_now=lambda: now, taiwan_today=lambda: now.date(),

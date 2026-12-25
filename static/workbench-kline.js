@@ -4,7 +4,7 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 15;
+  const VERSION = 18;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
@@ -565,13 +565,17 @@
     const subs = SUBS[options.mode], simple = subs !== ALL;
     // 內頁的收合列；個股概況由伺服器排好，那邊只需要圖
     const rows = Object.keys(ROWS).map(key => [key, root.querySelector('.sp-q[data-q="' + key + '"][data-wbk-row]')]).filter(item => item[1]);
-    let alerts = null, bars = 60, main = MAINS[0], sub = subs[0], focus = sub, open = false, data = null, waiting = 0, retry = 0, tries = 0, observer = null, stopped = false, width = 0;
+    let alerts = null, bars = 60, main = MAINS[0], sub = subs[0], focus = sub, open = false, data = null, waiting = 0, retry = 0, tries = 0, observer = null, stopped = false, width = 0, grown = 0, grownAt = 0;
 
     function paint() {
       const canvas = chart.querySelector('.wbk-canvas');
       if (!canvas || !data) return;
       width = canvas.clientWidth;
       canvas.innerHTML = draw(data, bars, main, sub, width || 330);
+      // 第一次畫、或換 1 月／3 月／6 月時，一根一根長出來。
+      if (grown !== bars) { grown = bars; grownAt = performance.now(); }
+      // 長到一半版面變寬會重畫，接著從頭長完，不要突然整張跳出來。
+      if (performance.now() - grownAt < 700) window.StockBotStage?.candles(canvas.firstElementChild);
       alerts?.place(canvas, data, paint);
       const legend = chart.querySelector('.wbk-legend');
       legend.innerHTML = linesOf(main, data.plan).filter((line, i, all) => all.findIndex(other => other[2] === line[2]) === i)
@@ -600,15 +604,15 @@
       const arrow = (kind, tone, icon, name) => has(kind) ? '<em><span class="' + tone + '">' + icon + '</span>' + name + '</em>' : '';
       const items = arrow('buy', 'up', ARROW_UP, '買進') + arrow('add', 'up', ARROW_UP + ARROW_UP, '加碼') + arrow('sell', 'down', ARROW_DOWN, '賣出') +
         (data.lines.some(line => line.name === '壓力') ? '' : '<em>近 60 天的高點都在股價下面，上方沒有壓力</em>') +
-        (data.lines.some(line => line.name === '支撐') ? '' : '<em>' + (data.farSupport ? '最近的支撐 ' + priceText(data.farSupport) + ' 太遠，' : '') + '跌到' + data.lines[data.lines.length - 1].name + '價就賣</em>');
+        (options.plan.note ? '<em>' + esc(options.plan.note) + '</em>' : data.lines.some(line => line.name === '支撐') ? '' : '<em>' + (data.farSupport ? '最近的支撐 ' + priceText(data.farSupport) + ' 太遠，' : '') + '跌到' + data.lines[data.lines.length - 1].name + '價就賣</em>');
       return items ? '<p class="wbk-key">' + items + '</p>' : '';
     }
 
     function show(payload) {
       // 下面那條線就是會賣出的價位：支撐太遠時畫停損，免得以為要跌到支撐才賣
       const exit = options.plan?.exit, support = payload.lines?.find(line => line.text.startsWith('支撐'));
-      data = options.plan ? {...payload, plan: true, farSupport: support?.price < exit.price ? support.price : 0,
-        lines: [...payload.lines.filter(line => line.text.startsWith('壓力')).map(line => ({price: line.price, name: '壓力', tone: 'up'})), {...exit, tone: 'down'}],
+      data = options.plan ? {...payload, plan: true, farSupport: exit && support?.price < exit.price ? support.price : 0,
+        lines: [...payload.lines.filter(line => line.text.startsWith('壓力')).map(line => ({price: line.price, name: '壓力', tone: 'up'})), ...(exit ? [{tone: 'down', ...exit}] : [])],
         marks: [], trades: options.plan.marks.map(mark => ({i: payload.d.indexOf(mark.date), kind: mark.kind})).filter(mark => mark.i >= 0)} : payload;
       verdict.innerHTML = esc(data.verdict) + (data.note ? '<small>' + esc(data.note) + '</small>' : '');
       rows.forEach(item => fillRow(item[1], ...ROWS[item[0]](data)));

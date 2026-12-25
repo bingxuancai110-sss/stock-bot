@@ -113,6 +113,20 @@
       /* 大圖還沒到之前先用清單那條線，不讓面板空著 */
       var source = data || lines[code(card)], line = withLive(source, price(card), state);
       draw(svg, line, true, state.open);
+      /* 打開時光點帶著線畫一次；手指按住左右滑，看那一刻的股價 */
+      var depth = window.StockBotDepth, wrap = svg.parentElement;
+      if (depth && line && line.p.length > 1) {
+        var on = svg.querySelector("polyline").getAttribute("points").split(" ").map(function (pair) { return pair.split(",").map(Number); });
+        svg.trace = on; svg.line = line;
+        depth.scrub(svg, wrap, function () { return svg.trace; }, function (i) {
+          var at = svg.line.p[i], clock = 540 + Math.round(at[0]), gain = (at[1] / svg.line.prev - 1) * 100;
+          return [String(Math.floor(clock / 60)).padStart(2, "0") + ":" + String(clock % 60).padStart(2, "0"), [["股價", money(at[1])], ["漲跌", (gain > 0 ? "+" : "") + gain.toFixed(2) + "%"]]];
+        });
+        if (box.dataset.trace !== "1") {
+          box.dataset.trace = "1";
+          depth.comet(svg, wrap, on, 1200, null, getComputedStyle(svg.querySelector("polyline")).stroke);
+        }
+      }
       note.textContent = line && line.p.length > 1 ? (line.day === state.today ? "" : line.day.slice(5).replace("-", "/") + " 的走勢")
         : data === undefined ? "正在讀取當日走勢…" : state.open ? "今天的走勢還沒更新" : "目前沒有當日走勢";
       /* 有線可看時，日期放在圖的左上方，不壓在線上 */
@@ -167,7 +181,7 @@
       if (box.open && !box.matches(":modal")) { box.removeAttribute("open"); details_.open = false; }
       details_.addEventListener("toggle", function (e) {
         if (e.target !== details_) return;
-        if (details_.open && !box.open) { box.showModal(); box.scrollTop = 0; paintSheet(card); loadDetail(card); }
+        if (details_.open && !box.open) { delete box.dataset.trace; box.showModal(); box.scrollTop = 0; paintSheet(card); loadDetail(card); }
         else if (!details_.open && box.open) box.close();
       });
       box.addEventListener("close", function () {
