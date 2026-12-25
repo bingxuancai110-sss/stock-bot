@@ -17,6 +17,7 @@ SIZES = {"week": (3, 5, 10), "month": (10,)}
 MAX_GROUPS = 12
 MAX_STOCKS = 200
 NAME_LENGTH = 10
+TAG_LENGTH = 4  # 庫存最左邊直式放得下的字數
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS watch_groups (
@@ -123,12 +124,27 @@ def followed(cur, uid, source):
 
 def tags(cur, uid):
     cur.execute("SELECT code, tag FROM position_tags WHERE user_id = %s", (uid,))
-    return {str(code): tag for code, tag in cur.fetchall() if tag in NAMES}
+    return {str(code): tag for code, tag in cur.fetchall() if tag}
 
 
-def imported_lists(cur, uid):
-    """一鍵匯入過的名單各有哪些代號：{"week": [...], "month": [...]}。"""
-    return {group["id"]: [row["c"] for row in group["stocks"]] for group in groups(cur, uid) if group["id"] in NAMES}
+def holding_groups(cur, uid):
+    """庫存頁要的：({代號: 組別}, {每週換／每月換: 匯入過的代號}, {自己取名的組別 id: 名字})。"""
+    every = groups(cur, uid)
+    own = {group["id"]: group["name"] for group in every if group["id"] not in NAMES}
+    lists = {group["id"]: [row["c"] for row in group["stocks"]] for group in every if group["id"] in NAMES}
+    return {code: tag for code, tag in tags(cur, uid).items() if tag in NAMES or tag in own}, lists, own
+
+
+def new_tag(cur, uid, name):
+    """庫存裡自己取名的組別，跟自選股的群組是同一份；已經有同名的就用那個。"""
+    name = re.sub(r"\s+", " ", str(name or "")).strip()
+    if len(name) > TAG_LENGTH:
+        raise Refused(f"名字最多 {TAG_LENGTH} 個字")
+    if name == "其他":
+        raise Refused("已經有「其他」了")
+    ready = {title: key for key, title in NAMES.items()}
+    ready.update({group["name"]: group["id"] for group in groups(cur, uid)})
+    return ready.get(name) or do_save(cur, uid, "", name, [], [])
 
 
 def groups(cur, uid, lock=False):
@@ -252,11 +268,20 @@ def do_delete(cur, uid, group_id):
     group = _find(every, group_id)
     if group_id in NAMES:
         _take_back(cur, uid, group["stocks"], [g for g in every if g["id"] != group_id])
+    else:
+        cur.execute("DELETE FROM position_tags WHERE user_id = %s AND tag = %s", (uid, group_id))
     cur.execute("DELETE FROM watch_groups WHERE user_id = %s AND id = %s", (uid, group_id))
 
 
+def _known(cur, uid, tag):
+    return tag in NAMES or (bool(tag) and any(group["id"] == tag for group in groups(cur, uid)))
+
+
 def set_tag(cur, uid, code, tag):
-    if tag in NAMES:
+    """tag：week、month、自己取名的組別 id；空的就是「其他」。"""
+    if tag and not _known(cur, uid, tag):
+        raise Refused("找不到這一組，重新整理再試一次")
+    if tag:
         cur.execute("""INSERT INTO position_tags (user_id, code, tag) VALUES (%s, %s, %s)
                        ON CONFLICT (user_id, code) DO UPDATE SET tag = EXCLUDED.tag""", (uid, code, tag))
     else:
@@ -268,8 +293,9 @@ def bought(cur, uid, code, tag):
     沒帶選擇的 (舊畫面)，加碼維持原樣；以前賣光的舊標籤不能留給這次。"""
     if tag == "none":
         return set_tag(cur, uid, code, "")
+    tag = tag if _known(cur, uid, tag) else ""
     cur.execute("SELECT COUNT(*) FROM positions WHERE user_id = %s AND code = %s AND COALESCE(shares, 0) > 0", (uid, code))
-    if tag in NAMES or cur.fetchone()[0] <= 1:
+    if tag or cur.fetchone()[0] <= 1:
         set_tag(cur, uid, code, tag)
 
 
@@ -317,19 +343,21 @@ def button(source, size, state, group):
 # 庫存股名旁邊的「週 25.7%」；寫在屬性裡，別的程式讀股名不會多出字
 HOLDING_CSS = """
 @media(max-width:699px){#portfolio-v2 [data-wg-top],#portfolio-v2 [data-wg-view],#portfolio-v2 [data-wg-mix]{margin:0 -16px}}
-@layer sbstyle{html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p4-name[data-share]{display:grid!important;grid-template-columns:minmax(0,max-content) 1fr;column-gap:6px;align-items:baseline}html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p4-name[data-share]>small{grid-column:1/-1;width:0!important;min-width:100%!important}
+@layer sbstyle{html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p4-name[data-share]{display:grid!important;grid-template-columns:minmax(0,max-content) 1fr;column-gap:6px;align-items:baseline}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p4-name[data-share]>small{grid-column:1/-1;width:0!important;min-width:100%!important}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p4-name[data-share]::after{content:attr(data-share);grid-area:1/2;font-size:12px;font-weight:600;white-space:nowrap;color:var(--st-ink-soft)!important;-webkit-text-fill-color:var(--st-ink-soft)!important}
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on :is(.p4-cols,.p3-card>.position-more>summary.p4-row){grid-template-columns:26px minmax(0,1fr) 44px 70px 76px!important;gap:6px!important}
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on .p4-name small::before{display:none}
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on .p4-cols>[data-p3-sort=name]{text-align:left!important;justify-self:start}
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on .p4-name[data-share]{grid-template-columns:minmax(0,1fr) max-content;column-gap:4px}
-html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag{position:relative;justify-self:start;align-self:center;width:1em;font-size:17px;font-weight:800;line-height:1.16;text-align:center;overflow-wrap:anywhere;white-space:normal;cursor:pointer;touch-action:manipulation;color:#1C6FA8!important;-webkit-text-fill-color:currentColor!important;transition:transform .12s cubic-bezier(.22,.8,.26,1)}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag{position:relative;justify-self:start;align-self:center;width:1em;font-size:17px;font-weight:800;line-height:1.16;text-align:center;overflow-wrap:anywhere;white-space:normal;cursor:pointer;touch-action:manipulation;color:var(--c)!important;-webkit-text-fill-color:currentColor!important;transition:transform .12s cubic-bezier(.22,.8,.26,1)}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag::before{content:"";position:absolute;inset:-12px -9px -12px -16px}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag:active{transform:scale(.88)}
-html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-wg-chip=month]{color:#8A4FA8!important}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-wg-chip=""]{color:var(--st-ink-faint)!important;font-weight:600}
-html:is([data-ui-theme=night],[data-ui-theme=neon]) body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-wg-chip=week]{color:#6DB8EA!important}
-html:is([data-ui-theme=night],[data-ui-theme=neon]) body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-wg-chip=month]{color:#C79BE0!important}
+html:is([data-ui-theme=night],[data-ui-theme=neon]) body #app-page-content#app-page-content #portfolio-v2 .wg-tag:not([data-wg-chip=""]){color:color-mix(in srgb,var(--c) 58%,#fff)!important}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-len="3"]{font-size:14.5px}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-len="4"]{width:2em;font-size:13px;line-height:1.3}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-len=abc]{width:26px;font-size:11.5px;overflow-wrap:normal}
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on .p4-cols>[data-p3-sort=group]::after{margin-left:1px!important}
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on .p4-cols>[data-p3-sort=name]{padding-left:6px!important}
 @media(max-width:380px){html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on :is(.p4-cols,.p3-card>.position-more>summary.p4-row){grid-template-columns:26px minmax(0,1fr) 36px 68px 74px!important;gap:4px!important}}
@@ -337,11 +365,17 @@ html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pi
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick legend{padding:0;margin-bottom:6px;font-size:13px;color:var(--st-ink-soft)!important}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick label{position:relative;display:block;margin:0!important}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick input{position:absolute;inset:0;width:100%!important;height:100%!important;min-height:0!important;margin:0;opacity:0}
-html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick label span{display:block;height:42px;border-radius:12px;font-size:15px;font-weight:700;line-height:42px;text-align:center;color:var(--st-ink-soft)!important;-webkit-text-fill-color:currentColor!important;background:color-mix(in srgb,var(--st-ink) 7%,transparent);transition:transform .12s cubic-bezier(.22,.8,.26,1),background-color .2s cubic-bezier(.22,.8,.26,1)}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick label span{display:block;height:42px;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:12px;font-size:15px;font-weight:700;line-height:42px;text-align:center;color:var(--st-ink-soft)!important;-webkit-text-fill-color:currentColor!important;background:color-mix(in srgb,var(--st-ink) 7%,transparent);transition:transform .12s cubic-bezier(.22,.8,.26,1),background-color .2s cubic-bezier(.22,.8,.26,1)}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick label:active span{transform:scale(.95)}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick input:checked+span{background:#1C5A86;color:#fff!important}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick input[value=month]:checked+span{background:#7A4B94}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick label[style]>input:checked+span{background:var(--c)}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick input:focus-visible+span{outline:2px solid var(--st-accent);outline-offset:2px}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick .wg-new{height:42px;min-height:0!important;width:auto!important;margin:0!important;padding:0!important;border:1.5px dashed color-mix(in srgb,var(--st-ink) 25%,transparent)!important;border-radius:12px!important;background:none!important;color:var(--st-accent)!important;-webkit-text-fill-color:currentColor!important;font-size:15px!important;font-weight:700!important}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick .wg-name{grid-column:1/-1;display:grid;grid-template-columns:1fr 84px;gap:8px}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick .wg-name[hidden]{display:none!important}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick .wg-name input{position:static;height:44px!important;padding:0 13px!important;opacity:1;font-size:16px!important}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick .wg-name button{width:auto!important;min-height:44px!important;margin:0!important;border:0!important;border-radius:12px!important;background:var(--st-accent)!important;color:var(--st-on-accent)!important;-webkit-text-fill-color:currentColor!important;font-size:15px!important;font-weight:700!important}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick p{grid-column:1/-1;margin:0!important;font-size:13px!important;color:var(--st-ink-soft)!important}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p3-card[hidden]{display:none!important}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2.is-watch>:not([data-wg-top]):not([data-wg-view]):not(dialog){display:none!important}}

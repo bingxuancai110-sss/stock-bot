@@ -35534,8 +35534,9 @@ def web_positions(uid):
     _tags_future = _aux_pool.submit(_position_tags, uid)
     positions = merge_positions(get_positions(uid))
     target_weights = _target_weights_future.result()
-    _tags, _tag_lists = _tags_future.result()
-    _group_rank = {"week": 2000, "month": 1000}  # 照組別排：每週、每月、其他，同一組裡大的在前
+    _tags, _tag_lists, _own_tags = _tags_future.result()
+    # 照組別排：每週、每月、自己取名的、其他；同一組裡大的在前
+    _group_rank = {key: 1000 * (20 - n) for n, key in enumerate(["week", "month", *_own_tags])}
     positions_data_done = time.monotonic()
     _positions_fragment_cache_key = None
     if request.method == "GET" and wants_fragment() and request.args.get("refresh") != "1":
@@ -36080,7 +36081,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <button type="button" class="p2-primary-action p3-add" data-p2-add aria-label="新增交易"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </div>
 <section class="p2-current-list" id="p2-panel-current" role="tabpanel" data-p2-panel="current">
-<div data-wg-mix data-lists="{html.escape(json.dumps(_tag_lists), quote=True)}" hidden></div>
+<div data-wg-mix data-lists="{html.escape(json.dumps(_tag_lists), quote=True)}" data-own="{html.escape(json.dumps(list(_own_tags.items())), quote=True)}" hidden></div>
 <div class="p2-holdings-toolbar p3-sort p4-cols" role="group" aria-label="持股排序，預設照市值">
  <button type="button" data-p3-sort="group" aria-pressed="false" hidden>組別</button><button type="button" data-p3-sort="name" aria-pressed="false">商品</button><span>當日走勢</span><button type="button" data-p3-sort="day" aria-pressed="false">現價</button><button type="button" data-p3-sort="pl" aria-pressed="false">損益</button>
  <select id="p2-sort" data-p2-sort aria-label="持股排序" hidden>
@@ -36117,8 +36118,10 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       <input id="p2-trade-fee" name="buy_fee" inputmode="numeric" placeholder="0"></div>
     <div><label for="p2-trade-date">買進日期（可略）</label>
       <input id="p2-trade-date" name="bought_on" type="date"></div>
-    <fieldset class="wg-pick" data-wg-pick><legend>照哪一份名單買的？</legend>
+    <fieldset class="wg-pick" data-wg-pick><legend>放哪一組？</legend>
       <label><input type="radio" name="position_tag" value="week" required><span>每週換</span></label><label><input type="radio" name="position_tag" value="month"><span>每月換</span></label><label><input type="radio" name="position_tag" value="none" checked><span>其他</span></label>
+      <button type="button" class="wg-new" data-wg-new>＋ 自己取名</button>
+      <div class="wg-name" data-wg-name hidden><input type="text" maxlength="4" placeholder="最多 4 個字，例如：佈局" aria-label="組別名字" autocomplete="off" enterkeyhint="done"><button type="button">新增</button></div>
       <p data-wg-why aria-live="polite" hidden></p></fieldset>
     <div style="grid-column:1/-1"><label for="p2-trade-note">為什麼買？（可跳過）</label>
       <input id="p2-trade-note" name="position_note" maxlength="200" autocomplete="off" placeholder="一句話就好，賣的時候拿出來對照">
@@ -36141,7 +36144,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/trim-plan.js?v=2" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
 {price_limits.JS}{live_quotes.JS}
-<script src="/static/watch-groups.js?v=4" defer></script>
+<script src="/static/watch-groups.js?v=5" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -53666,7 +53669,7 @@ def render_workbench_body(initial_tab=""):
     initial_tab = "波段" if initial_tab == "策略研究" else initial_tab  # 策略研究換成波段裡的「每月換」
     if initial_tab not in {"雷達", "籌碼", "波段", "成效", "我的排行", "ETF"}:
         initial_tab = ""
-    body = price_limits.JS + live_quotes.JS + '<script src="/static/watch-groups.js?v=4" defer></script>' + r'''
+    body = price_limits.JS + live_quotes.JS + '<script src="/static/watch-groups.js?v=5" defer></script>' + r'''
 <section class="wb-shell" id="stockbot-workbench" data-workbench="snapshot-first-v1" data-initial-tab="__INITIAL_TAB__">
   <div class="wb-intro"><div class="wb-status" id="wb-status" role="status">讀取資料…</div></div>
   <div class="wb-tabs" id="wb-tabs" aria-label="選股資料來源"></div>
@@ -60828,13 +60831,13 @@ def _tag_bought(uid, code, tag):
 
 
 def _position_tags(uid):
-    """({代號: 買法}, {每週換／每月換: 匯入過的代號})。後者用來問他漏標的持股，不會自己標。"""
+    """({代號: 組別}, {每週換／每月換: 匯入過的代號}, {自己取名的組別: 名字})。中間那個用來問他漏標的持股，不會自己標。"""
     import watch_groups
     try:
-        return _watch_run(lambda cur: (watch_groups.tags(cur, str(uid)), watch_groups.imported_lists(cur, str(uid))))
+        return _watch_run(lambda cur: watch_groups.holding_groups(cur, str(uid)))
     except Exception as exc:
         print(f"⚠️ 買法標籤讀不到：{type(exc).__name__}", flush=True)
-        return {}, {}
+        return {}, {}, {}
 
 
 def _watch_buttons(uid, state, monthly):
@@ -60905,9 +60908,11 @@ def web_watch_groups(uid):
         elif action == "delete":
             _watch_run(lambda cur: watch_groups.do_delete(cur, me, group_id))
             made = ""
+        elif action == "newtag":
+            made = _watch_run(lambda cur: watch_groups.new_tag(cur, me, form.get("name")))
         elif action == "tag":
             picked, tag = form.get("code", "").split(",")[:watch_groups.MAX_STOCKS], str(form.get("tag") or "")
-            if not all(_STOCK_CODE.fullmatch(code) for code in picked) or tag not in ("", *watch_groups.NAMES):
+            if not all(_STOCK_CODE.fullmatch(code) for code in picked):
                 return jsonify(ok=False), 400
             _watch_run(lambda cur: [watch_groups.set_tag(cur, me, code, tag) for code in dict.fromkeys(picked)])
             for page in ("positions", "positions-fast"):
@@ -60919,7 +60924,7 @@ def web_watch_groups(uid):
         return jsonify(ok=False, note=str(reason)), 409
     for page in ("positions", "positions-fast"):
         _web_fragment_cache_clear(page, uid)
-    if action == "import" and form.get("brief") == "1":
+    if action == "newtag" or (action == "import" and form.get("brief") == "1"):
         return jsonify(ok=True, id=made)
     return _workbench_json_response({**_watch_payload(uid), "made": made})
 

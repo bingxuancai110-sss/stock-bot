@@ -37,7 +37,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--st-accent);outl
 .ask{overflow:hidden;padding:13px 16px 14px;background:color-mix(in srgb,#2F7DB5 13%,var(--st-surface));border-bottom:1px solid var(--st-line)}.ask b{display:block;font-size:16px}.ask p{margin-top:8px;font-size:13px;color:var(--st-ink-soft)}
 .who{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.who button{height:36px;padding:0 13px;border-radius:18px;font-size:14.5px;font-weight:700;background:none;color:var(--st-ink-faint);box-shadow:inset 0 0 0 1.5px var(--st-line);text-decoration:line-through;transition:transform .12s ${OUT}}.who button:active{transform:scale(.94)}.who [aria-pressed=true]{background:var(--st-surface);color:var(--st-ink);box-shadow:inset 0 0 0 1.5px #2F7DB5;text-decoration:none}
 .yes{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.yes .big{margin-top:12px}.yes .warn{font-size:15px}
-.tag{display:flex;align-items:center;gap:8px;margin:12px 0 2px;font-size:14px;color:var(--st-ink-soft)}.tag button{height:36px;padding:0 12px;border-radius:18px;background:color-mix(in srgb,var(--st-ink) 7%,transparent);font-weight:600;font-size:14px}.tag [aria-pressed=true]{background:var(--st-accent);color:var(--st-on-accent)}
+.tag{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 2px;font-size:14px;color:var(--st-ink-soft)}.tag button{height:36px;padding:0 12px;border-radius:18px;background:color-mix(in srgb,var(--st-ink) 7%,transparent);font-weight:600;font-size:14px}.tag [aria-pressed=true]{background:var(--st-accent);color:var(--st-on-accent)}
 dialog{position:fixed;inset:auto 0 0;width:100%;max-width:560px;max-height:88dvh;margin:0 auto;padding:10px 18px calc(18px + env(safe-area-inset-bottom,0px));border:0;border-radius:22px 22px 0 0;background:var(--st-surface);color:var(--st-ink);overflow:auto}dialog::backdrop{background:rgba(12,28,44,.45)}
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:in .28s ${OUT}}@keyframes in{from{transform:translateY(100%)}}}
 .grab{height:20px;margin-top:-6px}.grab:before{content:"";display:block;width:38px;height:4px;margin:0 auto;border-radius:2px;background:var(--st-line)}
@@ -92,7 +92,7 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
   }
 
   function refresh() {
-    load().then(d => { const same = JSON.stringify(d) === JSON.stringify(data), first = !data; data = d; if (!same) draw(first); })
+    load().then(d => { const same = JSON.stringify(d) === JSON.stringify(data), first = !data; data = d; follow(); if (!same) draw(first); })
       .catch(e => { if (!data) { const host = app() && app().querySelector('[data-wg-view]'); if (host) paint(host).innerHTML = `<style>${CSS}</style><div class="empty">${esc(e.message)}</div>`; } });
   }
 
@@ -163,16 +163,57 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
     const host = app() && app().querySelector('[data-wg-mix]');
     try { return JSON.parse(host.dataset.lists || '{}'); } catch (e) { return {}; }
   }
+  /* 自己取名的組別：跟自選股的群組是同一份 */
+  const COLORS = ['#B26A00', '#0B7F91', '#4A56C6', '#7A5B3A'], WEEK = '#1C6FA8', MONTH = '#8A4FA8';
+  const mixHost = () => app() && app().querySelector('[data-wg-mix]');
+  function own() { try { return JSON.parse(mixHost().dataset.own || '[]'); } catch (e) { return []; } }
+  const label = tag => SOURCES[tag] || (own().find(x => x[0] === tag) || [])[1] || '其他';
+  const short = tag => ({week: '每週', month: '每月'}[tag] || label(tag).slice(0, 4));
+  const color = tag => tag === 'week' ? WEEK : tag === 'month' ? MONTH : COLORS[own().findIndex(x => x[0] === tag) % COLORS.length] || '';
+  const rank = tag => { const n = ['week', 'month', ...own().map(x => x[0])].indexOf(tag); return n < 0 ? 0 : 1000 * (20 - n); };
+  function setOwn(list) {
+    const host = mixHost(), next = JSON.stringify(list); if (!host || host.dataset.own === next) return;
+    host.dataset.own = next; ownRadios();
+    app().querySelectorAll('[data-wg-tag]').forEach(h => h.redraw && h.redraw()); mix(); resort();
+  }
+  /* 在自選股那面新增、改名、刪除群組，庫存跟著變 */
+  const follow = () => { if (data) setOwn(data.groups.filter(g => !g.source).map(g => [g.id, g.name])); };
+  function newTag(name) {
+    return send({action: 'newtag', name}).then(d => {
+      if (!SOURCES[d.id] && !own().some(x => x[0] === d.id)) setOwn([...own(), [d.id, name.trim()]]);
+      if (data) refresh();
+      return d.id;
+    });
+  }
+  function ownRadios() {
+    const box = app().querySelector('[data-wg-pick]'); if (!box) return;
+    const on = (box.querySelector('[name=position_tag]:checked') || {}).value;
+    box.querySelectorAll('[data-own-tag]').forEach(x => x.remove());
+    const last = box.querySelector('[value=none]').closest('label');
+    own().forEach(([id, name]) => {
+      const row = document.createElement('label'); row.dataset.ownTag = id; row.style.setProperty('--c', color(id));
+      row.innerHTML = `<input type="radio" name="position_tag" value="${esc(id)}"${on === id ? ' checked' : ''}><span>${esc(name)}</span>`; last.before(row);
+    });
+  }
+  function bindNew(box) {
+    const open = box.querySelector('[data-wg-new]'), row = box.querySelector('[data-wg-name]'), input = row.querySelector('input'), go = row.querySelector('button');
+    open.addEventListener('click', () => { row.hidden = !row.hidden; if (!row.hidden) { input.focus(); move(row, [{opacity: 0, transform: 'translateY(-8px)'}, {opacity: 1, transform: 'none'}], 280); } });
+    const add = () => {
+      if (busy || !input.value.trim()) return; busy = true;
+      newTag(input.value).then(id => { picked = true; pick(id); input.value = ''; row.hidden = true; }).catch(e => { const note = box.querySelector('[data-wg-why]'); note.textContent = e.message; note.hidden = false; }).finally(() => { busy = false; });
+    };
+    go.addEventListener('click', add); input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  }
   const listed = code => ['week', 'month'].filter(k => (lists()[k] || []).includes(code));
   function pick(tag, why) {
     const box = app() && app().querySelector('[data-wg-pick]'); if (!box) return;
-    box.querySelectorAll('input').forEach(x => { x.checked = x.value === tag; });
+    box.querySelectorAll('[name=position_tag]').forEach(x => { x.checked = x.value === tag; });
     const note = box.querySelector('[data-wg-why]'); note.textContent = why || ''; note.hidden = !why;
   }
   function suggest(code) {
     if (picked) return;
     const card = code && app().querySelector(`.position-card[data-position-code="${CSS_escape(code)}"]`), mine = listed(code);
-    if (card && card.dataset.tag) pick(card.dataset.tag, `你手上這檔是${SOURCES[card.dataset.tag]}，先幫你選好了`);
+    if (card && card.dataset.tag) pick(card.dataset.tag, `你手上這檔是「${label(card.dataset.tag)}」，先幫你選好了`);
     else if (card) pick('none');
     else if (mine.length === 1) pick(mine[0], `在你匯入的${SOURCES[mine[0]]}名單裡，先幫你選好了`);
     else if (mine.length) pick('', '兩份名單都有這檔，選你是照哪一份買的');
@@ -181,7 +222,7 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
   function buy(code) {
     const group = current(), form = app().querySelector('#p2-trade-dialog form.add'), dialog = document.getElementById('p2-trade-dialog'); if (!form) return;
     form.elements.code.value = code; form.elements.shares.value = ''; form.elements.cost.value = '';
-    picked = false; if (group && group.source) pick(group.source); else suggest(code);
+    picked = false; if (group) pick(group.id); else suggest(code);
     try { dialog.showModal(); } catch (e) { dialog.setAttribute('open', ''); }
     form.elements.shares.focus({preventScroll: true});
   }
@@ -214,7 +255,7 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
         + `<div class="picks">${list()}</div><button type="button" class="big" data-save>${all ? '沒打勾的移出自選股' : '存好'}</button>${group ? '<button type="button" class="big warn" data-del>刪除這個群組，股票留在自選股</button>' : ''}`;
     }
     const err = dialog.querySelector('.err'), fail = e => { err.textContent = e.message; }, once = work => { if (busy) return; busy = true; err.textContent = ''; work().catch(fail).finally(() => { busy = false; }); };
-    const done = next => { close(); data = next; if (next.made != null && !all) chosen = next.made; remember(true); setTimeout(() => draw(true), calm.matches ? 0 : 200); };
+    const done = next => { close(); data = next; follow(); if (next.made != null && !all) chosen = next.made; remember(true); setTimeout(() => draw(true), calm.matches ? 0 : 200); };
     dialog.onclick = e => {
       if (e.target === dialog || e.target.closest('[data-close]')) return close();
       if (e.target.closest('[data-del]')) return once(() => send({action: 'delete', id: group.id}).then(done));
@@ -304,19 +345,19 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
   }
   function mix() {
     const root = app(), host = root && root.querySelector('[data-wg-mix]'); if (!host) return;
-    const list = cards().map(card => ({card, tag: card.dataset.tag || '', value: Number(card.dataset.sortValue) || 0, gain: Number(card.dataset.sortPl) || 0, rate: Number(card.dataset.sortPct) || 0}))
+    const list = cards().map(card => ({card, tag: rank(card.dataset.tag) ? card.dataset.tag : '', value: Number(card.dataset.sortValue) || 0, gain: Number(card.dataset.sortPl) || 0, rate: Number(card.dataset.sortPct) || 0}))
       .map(x => ({...x, cost: x.gain && x.rate ? x.gain / x.rate * 100 : x.value - x.gain}));
     const total = list.reduce((a, x) => a + x.value, 0), tagged = list.some(x => x.tag), asking = missing(list), grouped = tagged || !!asking;
     if (!tagged) filter = '*';
     if (filter !== '*' && !list.some(x => x.tag === filter)) filter = '*';
     list.forEach(x => {
-      const name = x.card.querySelector('.p4-name'), word = total && x.value ? (x.value / total * 100).toFixed(1) + '%' : '', sort = grouped ? {week: '每週', month: '每月'}[x.tag] || '其他' : '';
+      const name = x.card.querySelector('.p4-name'), word = total && x.value ? (x.value / total * 100).toFixed(1) + '%' : '', sort = grouped ? short(x.tag) : '';
       if (name && name.dataset.share !== word) name.dataset.share = word;
       let chip = x.card.querySelector('.wg-tag');
       if (sort && !chip) { chip = document.createElement('span'); chip.className = 'wg-tag'; chip.setAttribute('role', 'button'); name.before(chip); }
       if (chip && !sort) chip.remove();
-      else if (chip) { if (chip.textContent !== sort) { chip.textContent = sort; chip.dataset.wgChip = x.tag; } const say = filter === x.tag ? '看全部持股' : `只看${SOURCES[x.tag] || '其他'}`; if (chip.getAttribute('aria-label') !== say) chip.setAttribute('aria-label', say); }
-      x.card.dataset.sortGroup = ({week: 2000, month: 1000}[x.tag] || 0) + (total ? x.value / total * 100 : 0);
+      else if (chip) { if (chip.textContent !== sort) chip.textContent = sort; if (chip.dataset.wgChip !== x.tag || !chip.dataset.len) chip.dataset.wgChip = x.tag; chip.dataset.len = /^[\x20-\x7e]+$/.test(sort) ? 'abc' : sort.length; chip.style.setProperty('--c', color(x.tag)); const say = filter === x.tag ? '看全部持股' : `只看${label(x.tag)}`; if (chip.getAttribute('aria-label') !== say) chip.setAttribute('aria-label', say); }
+      x.card.dataset.sortGroup = rank(x.tag) + (total ? x.value / total * 100 : 0);
       x.card.hidden = filter !== '*' && x.tag !== filter;
     });
     root.classList.toggle('wg-on', grouped); const head = root.querySelector('[data-p3-sort=group]'); if (head) head.hidden = !grouped;
@@ -345,7 +386,7 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
     });
     box.querySelector('.ms>i').style.opacity = filter ? 1 : 0;
     const more = box.querySelector('.more'), line = more.firstChild, open = !more.hidden, changed = more.dataset.key !== filter;
-    if (on) { put(line, `${on.key ? '' : '其他 '}${on.n} 檔，市值 ${money(on.value)}，${on.gain < 0 ? '賠' : '賺'} ${hide ? '••••' : Math.abs(on.rate).toFixed(1) + '%'}`); more.hidden = false; }
+    if (on) { put(line, `${SOURCES[on.key] ? '' : `${label(on.key)} `}${on.n} 檔，${SOURCES[on.key] ? '' : `占 ${on.share.toFixed(1)}%，`}市值 ${money(on.value)}，${on.gain < 0 ? '賠' : '賺'} ${hide ? '••••' : Math.abs(on.rate).toFixed(1) + '%'}`); more.hidden = false; }
     if (changed) {
       const full = line.offsetHeight + 'px';
       if (on && !open) move(more, [{height: 0, opacity: 0}, {height: full, opacity: 1}], 280);
@@ -356,13 +397,26 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
   }
 
   function tagPicker(host) {
-    const box = paint(host), code = host.dataset.wgTag, card = host.closest('.position-card');
-    const show = note => { box.innerHTML = `<style>${CSS}</style><div class="tag"><span>${note || '買法'}</span>${[['month', '每月換'], ['week', '每週換'], ['', '其他']].map(([k, w]) => `<button type="button" data-k="${k}" aria-pressed="${(card.dataset.tag || '') === k}">${w}</button>`).join('')}</div>`; };
-    show(); host.redraw = show;
+    const box = paint(host), code = host.dataset.wgTag, card = host.closest('.position-card'); let naming = false;
+    const show = note => {
+      const now = rank(card.dataset.tag) ? card.dataset.tag : '', all = [['week', '每週換'], ['month', '每月換'], ...own(), ['', '其他']];
+      box.innerHTML = `<style>${CSS}</style><div class="tag"><span>${esc(note || '組別')}</span>${all.map(([k, w]) => `<button type="button" data-k="${esc(k)}" aria-pressed="${now === k}">${esc(w)}</button>`).join('')}<button type="button" data-add aria-expanded="${naming}">＋</button></div>`
+        + (naming ? '<form class="addrow"><input type="text" maxlength="4" placeholder="自己取名，例如：佈局" aria-label="組別名字" autocomplete="off" enterkeyhint="done"><button>新增</button></form>' : '');
+      const form = box.querySelector('form'); if (!form) return;
+      form.onsubmit = e => {
+        e.preventDefault(); const name = form.querySelector('input').value; if (busy || !name.trim()) return; busy = true;
+        newTag(name).then(id => { naming = false; busy = false; put(id); }).catch(err => { busy = false; show(err.message); });
+      };
+    };
+    function put(tag) {
+      const before = card.dataset.tag || ''; if (busy) return; if (before === tag) return show();
+      busy = true; card.dataset.tag = tag; show(); mix(); resort();
+      send({action: 'tag', code, tag}).then(() => { if (data && code in data.held) data.held[code] = tag; }).catch(() => { card.dataset.tag = before; show('沒存到，再按一次'); mix(); resort(); }).finally(() => { busy = false; });
+    }
+    show(); host.redraw = () => { if (!naming) show(); };
     box.addEventListener('click', e => {
-      const b = e.target.closest('[data-k]'); if (!b || busy) return; const before = card.dataset.tag || ''; if (before === b.dataset.k) return;
-      busy = true; card.dataset.tag = b.dataset.k; show(); mix(); resort();
-      send({action: 'tag', code, tag: b.dataset.k}).then(() => { if (data && code in data.held) data.held[code] = b.dataset.k; }).catch(() => { card.dataset.tag = before; show('沒存到，再按一次'); mix(); }).finally(() => { busy = false; });
+      if (e.target.closest('[data-add]')) { naming = !naming; show(); const form = box.querySelector('form'); if (form) { form.querySelector('input').focus(); move(form, [{opacity: 0, transform: 'translateY(-8px)'}, {opacity: 1, transform: 'none'}], 280); } return; }
+      const b = e.target.closest('[data-k]'); if (b) put(b.dataset.k);
     });
   }
 
@@ -386,7 +440,7 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
     const box = paint(top);
     box.innerHTML = `<style>${CSS}</style><div class="seg" role="tablist" aria-label="庫存或自選股"><i></i><button type="button" role="tab" aria-selected="true">庫存</button><button type="button" role="tab" aria-selected="false">自選股</button></div>`;
     box.querySelectorAll('button').forEach((b, n) => b.addEventListener('click', () => { if (root.classList.contains('is-watch') !== (n === 1)) showSide(n === 1); }));
-    root.querySelectorAll('[data-wg-tag]').forEach(tagPicker);
+    root.querySelectorAll('[data-wg-tag]').forEach(tagPicker); ownRadios(); bindNew(root.querySelector('[data-wg-pick]'));
     root.addEventListener('click', e => { const open = e.target.closest('[data-p2-add],[data-p2-buy]'); if (open) { picked = false; suggest(open.dataset.p2Buy || (root.querySelector('#p2-trade-code') || {}).value || ''); } if (e.target.closest('[data-home-privacy-toggle]')) setTimeout(mix, 30); }, true);
     root.addEventListener('input', e => { if (e.target.id === 'p2-trade-code') suggest(e.target.value.trim().toUpperCase()); });
     root.addEventListener('change', e => { if (e.target.name === 'position_tag') { picked = true; const note = root.querySelector('[data-wg-why]'); if (note) note.hidden = true; } });
