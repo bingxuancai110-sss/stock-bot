@@ -36134,7 +36134,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
 <script src="/static/risk-check.js?v=3" defer></script>
-<script src="/static/trim-plan.js?v=1" defer></script>
+<script src="/static/trim-plan.js?v=2" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
 {price_limits.JS}{live_quotes.JS}
 <script src="/static/watch-groups.js?v=2" defer></script>
