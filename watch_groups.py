@@ -319,16 +319,20 @@ HOLDING_CSS = """
 @media(max-width:699px){#portfolio-v2 [data-wg-top],#portfolio-v2 [data-wg-view],#portfolio-v2 [data-wg-mix]{margin:0 -16px}}
 @layer sbstyle{html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p4-name[data-share]{display:grid!important;grid-template-columns:minmax(0,max-content) 1fr;column-gap:6px;align-items:baseline}html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p4-name[data-share]>small{grid-column:1/-1;width:0!important;min-width:100%!important}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .p4-name[data-share]::after{content:attr(data-share);grid-area:1/2;font-size:12px;font-weight:600;white-space:nowrap;color:var(--st-ink-soft)!important;-webkit-text-fill-color:var(--st-ink-soft)!important}
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on :is(.p4-cols,.p3-card>.position-more>summary.p4-row){grid-template-columns:38px minmax(0,1fr) 38px 70px 76px!important;gap:5px!important}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on :is(.p4-cols,.p3-card>.position-more>summary.p4-row){grid-template-columns:26px minmax(0,1fr) 44px 70px 76px!important;gap:6px!important}
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on .p4-name small::before{display:none}
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on .p4-cols>[data-p3-sort=name]{text-align:left!important;justify-self:start}
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on .p4-name[data-share]{grid-template-columns:minmax(0,1fr) max-content;column-gap:4px}
-html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag{position:relative;justify-self:start;padding:0 5px!important;border-radius:6px;font-size:12px;font-weight:700;line-height:21px;white-space:nowrap;cursor:pointer;touch-action:manipulation;background:#1C5A86;color:#fff!important;-webkit-text-fill-color:#fff!important;transition:transform .12s cubic-bezier(.22,.8,.26,1)}
-html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag::before{content:"";position:absolute;inset:-20px -5px -20px -16px}
-html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag:active{transform:scale(.9)}
-html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-wg-chip=month]{background:#7A4B94}
-html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-wg-chip=""]{background:color-mix(in srgb,var(--st-ink) 9%,transparent);color:var(--st-ink-soft)!important;-webkit-text-fill-color:var(--st-ink-soft)!important}
-@media(max-width:380px){html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on :is(.p4-cols,.p3-card>.position-more>summary.p4-row){grid-template-columns:38px minmax(0,1fr) 34px 68px 74px!important;gap:4px!important}}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag{position:relative;justify-self:start;align-self:center;width:1em;font-size:17px;font-weight:800;line-height:1.16;text-align:center;overflow-wrap:anywhere;white-space:normal;cursor:pointer;touch-action:manipulation;color:#1C6FA8!important;-webkit-text-fill-color:currentColor!important;transition:transform .12s cubic-bezier(.22,.8,.26,1)}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag::before{content:"";position:absolute;inset:-12px -9px -12px -16px}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag:active{transform:scale(.88)}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-wg-chip=month]{color:#8A4FA8!important}
+html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-wg-chip=""]{color:var(--st-ink-faint)!important;font-weight:600}
+html:is([data-ui-theme=night],[data-ui-theme=neon]) body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-wg-chip=week]{color:#6DB8EA!important}
+html:is([data-ui-theme=night],[data-ui-theme=neon]) body #app-page-content#app-page-content #portfolio-v2 .wg-tag[data-wg-chip=month]{color:#C79BE0!important}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on .p4-cols>[data-p3-sort=group]::after{margin-left:1px!important}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on .p4-cols>[data-p3-sort=name]{padding-left:6px!important}
+@media(max-width:380px){html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2.wg-on :is(.p4-cols,.p3-card>.position-more>summary.p4-row){grid-template-columns:26px minmax(0,1fr) 36px 68px 74px!important;gap:4px!important}}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;min-width:0;margin:0;padding:0;border:0}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick legend{padding:0;margin-bottom:6px;font-size:13px;color:var(--st-ink-soft)!important}
 html[data-ui-theme] body #app-page-content#app-page-content #portfolio-v2 .wg-pick label{position:relative;display:block;margin:0!important}
