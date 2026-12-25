@@ -30077,23 +30077,24 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-core.js?v=1"></script>
 <script defer src="/static/motion-travel.js?v=1"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
-<script defer src="/static/motion-depth.js?v=1"></script>
+<script defer src="/static/motion-depth.js?v=2"></script>
+<script defer src="/static/motion-stage.js?v=1"></script>
 <script defer src="/static/ui-feedback.js?v=20261225-2"></script>
 <script defer src="/static/app-experience.js?v=home-1224b"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=4">
 <script defer src="/static/page-skeleton.js?v=5"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=2">
 <script defer src="/static/pull-refresh.js?v=3"></script>
-<link rel="stylesheet" href="/static/motion-polish.css?v=3">
+<link rel="stylesheet" href="/static/motion-polish.css?v=4">
 <script defer src="/static/motion-polish.js?v=2"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=8">
 <script defer src="/static/active-etf-nav.js?v=12"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=11">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=3"></script>
-<script defer src="/static/page-anim.js?v=4"></script>
+<script defer src="/static/page-anim.js?v=5"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=15"></script>
+<script defer src="/static/workbench-kline.js?v=16"></script>
 <script defer src="/static/strategy-lab.js?v=1"></script>
 <script defer src="/static/notification-center.js?v=12"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
@@ -36100,7 +36101,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261225-1" defer></script>
 <script src="/static/positions-hero.js?v=8" defer></script>
-<script src="/static/positions-intraday.js?v=8" defer></script>
+<script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
 <script src="/static/risk-check.js?v=3" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
@@ -54712,7 +54713,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=15;
+  var WBK_V=16;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);

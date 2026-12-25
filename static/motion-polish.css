@@ -18,8 +18,8 @@
 .app-notice-link svg{transform-origin:50% 12%}
 /* 走勢線：帶著線跑的光點，和手指按住時的那一條。 */
 .sb-comet{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2}
-.sb-comet::before,.sb-comet::after{content:"";position:absolute;left:-5px;top:-5px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px rgb(255 255 255 / .28),0 0 18px 7px var(--sb-comet,rgb(255 143 134 / .75))}
-.sb-comet::after{box-shadow:none;background:none;border:2px solid #fff;box-sizing:border-box;opacity:0}
+.sb-comet::before,.sb-comet::after{content:"";position:absolute;left:-5px;top:-5px;width:10px;height:10px;border-radius:50%;background:var(--sb-comet-dot,#fff);box-shadow:0 0 0 4px rgb(255 255 255 / .28),0 0 18px 7px var(--sb-comet,rgb(255 143 134 / .75))}
+.sb-comet::after{box-shadow:none;background:none;border:2px solid var(--sb-comet-dot,#fff);box-sizing:border-box;opacity:0}
 .sb-comet.is-there::before{animation:sb-comet-out .28s cubic-bezier(.22,.8,.26,1) both}
 .sb-comet.is-there::after{animation:sb-comet-ring .42s cubic-bezier(.22,.8,.26,1) both}
 @keyframes sb-comet-out{to{opacity:0;transform:scale(.5)}}
@@ -38,3 +38,7 @@ html.sb-theme-spread::view-transition-old(root){z-index:0}
 #hv2 .duel-days rect{transform-box:fill-box;transform-origin:center}
 /* 面板打開時，退到後面的那一頁的外框 (motion-depth.js)。 */
 .sb-behind{position:fixed;inset:0;z-index:2147483000;border-radius:20px;box-shadow:0 0 0 80px #070b10;pointer-events:none}
+/* 從點的地方放大到整個畫面 (motion-stage.js)。 */
+.sb-grow{position:fixed;inset:0;z-index:890;pointer-events:none}
+.p4-sheet .sb-scrub-line{border-color:rgb(90 110 130 / .6)}
+.p4-sheet .sb-scrub-line::after{background:var(--st-accent,#245b82);box-shadow:0 0 0 4px rgb(120 140 160 / .3)}

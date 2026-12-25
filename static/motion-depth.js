@@ -31,10 +31,11 @@
     return [s.left - b.left + x / view.width * s.width, s.top - b.top + y / view.height * s.height];
   }
 
-  function comet(svg, box, points, ms, done) {
+  function comet(svg, box, points, ms, done, color) {
     if (still() || !svg || points.length < 2 || !svg.getClientRects().length) { if (done) done(); return; }
     var head = document.createElement('i'), start = performance.now(), width = svg.viewBox.baseVal.width;
     head.className = 'sb-comet'; head.setAttribute('aria-hidden', 'true');
+    if (color) { head.style.setProperty('--sb-comet-dot', color); head.style.setProperty('--sb-comet', color); }
     if (getComputedStyle(box).position === 'static') box.style.position = 'relative';
     box.appendChild(head);
     var first = points[0][0], last = points[points.length - 1][0];
@@ -57,8 +58,12 @@
   function scrub(svg, box, points, read) {
     if (!svg || svg.dataset.scrub || !window.PointerEvent) return;
     svg.dataset.scrub = '1'; svg.style.touchAction = 'pan-y';
+    var given = points;
     var line = null, tip = null, on = false, seen = -1;
     function show(event) {
+      // 圖會跟著行情重畫的，每次都拿最新的點。
+      if (typeof given === 'function') points = given();
+      if (!points || points.length < 2) return;
       var r = svg.getBoundingClientRect(), x = (event.clientX - r.left) / r.width * svg.viewBox.baseVal.width, near = 0;
       points.forEach(function (point, i) { if (Math.abs(point[0] - x) < Math.abs(points[near][0] - x)) near = i; });
       if (!line) {
@@ -141,6 +146,11 @@
       setTimeout(function () { move.cancel(); if (move.effect.target.className === 'sb-behind') move.effect.target.remove(); }, 290);
     });
   }
+  // 換頁時直接歸位：新頁的股名要飛到正確的位置。
+  function drop() {
+    back.forEach(function (move) { var node = move.effect.target; move.cancel(); if (node.className === 'sb-behind') node.remove(); });
+    back = []; sunk = null;
+  }
   new MutationObserver(function (records) {
     records.forEach(function (record) {
       var box = record.target;
@@ -150,7 +160,7 @@
     });
     if (sunk && !sunk.isConnected) rise();
   }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['open', 'data-closing'] });
-  document.addEventListener('stockbot:pageleaving', function () { if (sunk) rise(); });
+  ['stockbot:skeleton', 'stockbot:pageleaving'].forEach(function (name) { document.addEventListener(name, function () { if (sunk) drop(); }); });
 
   /* ---------- 3. 按下去會沉 ---------- */
   var held = null;

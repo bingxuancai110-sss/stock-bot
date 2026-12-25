@@ -131,10 +131,6 @@
     if (money && window.__stockbotHomePrivacyMasked !== true) roll(money, 0, BEAT);
     fadeUp([...page.querySelectorAll(".hv2-cmp > div")], 180, 70);
     fadeUp([...page.querySelectorAll(".home-impact-card")], 320, 80, 400);
-    const bars = [...page.querySelectorAll("[data-home-contribution-rows] .hv2-row:not([hidden]) .hv2-cbar > i")].slice(0, 8);
-    bars.forEach((bar, i) => bar.animate(
-      [{transform: "scaleX(0)", transformOrigin: "left center"}, {transform: "scaleX(1)", transformOrigin: "left center"}],
-      {duration: 420, delay: BEAT - 420 - (bars.length - 1 - i) * 40, easing: EASE, fill: "backwards"}));
   }
 
   /* ---------- 持股：總市值翻滾，旁邊的小走勢同時畫到底 ---------- */

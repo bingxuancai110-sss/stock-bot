@@ -70,3 +70,11 @@ def test_visible_motion_is_wired_and_can_be_turned_off():
     assert "/static/motion-depth.js?v=" in main and "StockBotDepth.scrub(" in main
     assert "prefers-reduced-motion: reduce" in depth
     assert "startViewTransition" in theme and "prefers-reduced-motion: reduce" in theme
+
+
+def test_page_stage_motion_is_wired():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    stage = (ROOT / "static" / "motion-stage.js").read_text(encoding="utf-8")
+    assert "/static/motion-stage.js?v=" in main and "prefers-reduced-motion: reduce" in stage
+    assert "StockBotStage?.candles(" in (ROOT / "static" / "workbench-kline.js").read_text(encoding="utf-8")
+    assert "depth.scrub(" in (ROOT / "static" / "positions-intraday.js").read_text(encoding="utf-8")
