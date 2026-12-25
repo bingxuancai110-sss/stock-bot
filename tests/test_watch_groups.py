@@ -158,6 +158,11 @@ class ButtonTests(unittest.TestCase):
         self.assertIn("換成新名單", wg.button("month", 10, month(["6221"]), group))
         self.assertEqual(wg.button("month", 10, {}, None), "")
 
+    def test_new_tables_are_closed_to_the_public_api(self):
+        text = " ".join(wg.SCHEMA)
+        for table in ("watch_groups", "position_tags"):
+            self.assertIn(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY", text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -34,6 +34,9 @@ SCHEMA = (
            tag TEXT NOT NULL,
            PRIMARY KEY (user_id, code)
        )""",
+    # 不讓 Supabase 對外 API 讀到或改到
+    "ALTER TABLE watch_groups ENABLE ROW LEVEL SECURITY",
+    "ALTER TABLE position_tags ENABLE ROW LEVEL SECURITY",
 )
 
 
