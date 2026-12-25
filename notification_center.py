@@ -278,9 +278,10 @@ def read_events(cur, category, uid, today):
     if category == "zone":
         return read_zone_events(cur, uid, since)
     if category == "swing":
-        cur.execute("SELECT payload->'news' FROM shared_data_snapshots WHERE snapshot_key = 'swing_list:state'")
-        row = cur.fetchone()
-        return [(event["day"], event) for event in (row and row[0]) or [] if event["day"] >= since.isoformat()]
+        cur.execute("SELECT payload->'news' FROM shared_data_snapshots WHERE snapshot_key IN ('swing_list:state', 'monthly_list:state')")
+        # 每月換的代號前面加記號，免得同一天和每週換選到同一檔時互相蓋掉
+        return [(event["day"], {**event, "event_key": f'month:{event["event_key"]}'} if event.get("mode") == "month" else event)
+                for row in cur.fetchall() for event in row[0] or [] if event["day"] >= since.isoformat()]
     if category == "industry_map":
         from industry_map_store import completed_closes
 
@@ -432,7 +433,8 @@ def _plain(kind, event):
         from zone_alerts import link
         return event["title"].split(" ")[0], title, detail, escape(link(event["code"]), quote=True)
     if kind == "swing":
-        return title, f"波段{title}", detail, escape(CATEGORIES["swing"][1], quote=True)
+        monthly = event.get("mode") == "month"
+        return title, f'{"每月換" if monthly else "波段"}{title}', detail, escape(CATEGORIES["swing"][1] + ("&mode=month" if monthly else ""), quote=True)
     if kind in ("holding_events", ROUTINE):
         code = (event.get("evidence") or {}).get("code") or ""
         name = title.split("｜")[0].removesuffix(f" {code}")

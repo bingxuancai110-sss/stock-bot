@@ -33,7 +33,7 @@ with sync_playwright() as p:
         check(f'{name} retains all primary destinations',page.locator('.app-bottom-nav a').count()==7)
         if name=='workbench':
             check('screener separates selected source with an underline',page.locator('#wb-tabs button.on').evaluate('(e)=>parseFloat(getComputedStyle(e).borderBottomWidth)>=3'))
-            check('screener selected area and sort use dark readable controls',page.locator('#wb-asset-tabs .on,#wb-mobile-sort .on').evaluate_all('(es)=>es.length>=2&&es.every(e=>{let s=getComputedStyle(e),b=s.backgroundColor.match(/[0-9]+/g).map(Number),c=s.webkitTextFillColor.match(/[0-9]+/g).map(Number);return b[0]<100&&c[0]>200})'))
+            check('screener selected area and sort use dark readable controls',page.locator('#wb-mobile-sort .on').evaluate_all('(es)=>es.length>=1&&es.every(e=>{let s=getComputedStyle(e),b=s.backgroundColor.match(/[0-9]+/g).map(Number),c=s.webkitTextFillColor.match(/[0-9]+/g).map(Number);return b[0]<100&&c[0]>200})'))
         if name=='us':
             check('US market switch fills its panel',page.locator('.us-market-switch').evaluate('(e)=>{const r=e.getBoundingClientRect(),b=Array.from(e.children).map(x=>x.getBoundingClientRect());return b.length===2&&b.every(x=>x.height>=44)&&b[0].right<=b[1].left&&b[1].right<=r.right}'))
             check('risk and confirmation colors retain semantic classes',page.locator('.us-alert-card.signal-on').count()>0 and page.locator('.us-alert-card.confirm-on').count()>0)

@@ -9,7 +9,7 @@ import pytest
 
 SOURCE=Path('main.py').read_text(encoding='utf-8-sig')
 def install(ns,name):
-    fragment=re.search(r'(?ms)^def '+name+r'\b.*?(?=^def |^@|\Z)',SOURCE)[0]
+    fragment=re.search(r'(?ms)^def '+name+r'\b.*?(?=^def |^@|^[A-Z_]{4,} = |\Z)',SOURCE)[0]
     node=next(n for n in ast.parse(fragment).body if isinstance(n,ast.FunctionDef))
     exec(compile(ast.Module(body=[node],type_ignores=[]),'actual-radar','exec'),ns)
 
