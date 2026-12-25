@@ -4,7 +4,7 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 15;
+  const VERSION = 17;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
@@ -600,15 +600,15 @@
       const arrow = (kind, tone, icon, name) => has(kind) ? '<em><span class="' + tone + '">' + icon + '</span>' + name + '</em>' : '';
       const items = arrow('buy', 'up', ARROW_UP, '買進') + arrow('add', 'up', ARROW_UP + ARROW_UP, '加碼') + arrow('sell', 'down', ARROW_DOWN, '賣出') +
         (data.lines.some(line => line.name === '壓力') ? '' : '<em>近 60 天的高點都在股價下面，上方沒有壓力</em>') +
-        (data.lines.some(line => line.name === '支撐') ? '' : '<em>' + (data.farSupport ? '最近的支撐 ' + priceText(data.farSupport) + ' 太遠，' : '') + '跌到' + data.lines[data.lines.length - 1].name + '價就賣</em>');
+        (options.plan.note ? '<em>' + esc(options.plan.note) + '</em>' : data.lines.some(line => line.name === '支撐') ? '' : '<em>' + (data.farSupport ? '最近的支撐 ' + priceText(data.farSupport) + ' 太遠，' : '') + '跌到' + data.lines[data.lines.length - 1].name + '價就賣</em>');
       return items ? '<p class="wbk-key">' + items + '</p>' : '';
     }
 
     function show(payload) {
       // 下面那條線就是會賣出的價位：支撐太遠時畫停損，免得以為要跌到支撐才賣
       const exit = options.plan?.exit, support = payload.lines?.find(line => line.text.startsWith('支撐'));
-      data = options.plan ? {...payload, plan: true, farSupport: support?.price < exit.price ? support.price : 0,
-        lines: [...payload.lines.filter(line => line.text.startsWith('壓力')).map(line => ({price: line.price, name: '壓力', tone: 'up'})), {...exit, tone: 'down'}],
+      data = options.plan ? {...payload, plan: true, farSupport: exit && support?.price < exit.price ? support.price : 0,
+        lines: [...payload.lines.filter(line => line.text.startsWith('壓力')).map(line => ({price: line.price, name: '壓力', tone: 'up'})), ...(exit ? [{tone: 'down', ...exit}] : [])],
         marks: [], trades: options.plan.marks.map(mark => ({i: payload.d.indexOf(mark.date), kind: mark.kind})).filter(mark => mark.i >= 0)} : payload;
       verdict.innerHTML = esc(data.verdict) + (data.note ? '<small>' + esc(data.note) + '</small>' : '');
       rows.forEach(item => fillRow(item[1], ...ROWS[item[0]](data)));

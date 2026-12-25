@@ -18,7 +18,6 @@ import snapshot_cache
 import price_levels
 import price_limits
 import live_quotes
-import strategy_lab_view
 import calendar
 import html
 import base64
@@ -2742,6 +2741,7 @@ def init_db():
             cursor.execute(f"ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS {_ev_col} BOOLEAN NOT NULL DEFAULT TRUE")
         # 波段買賣通知：沒選過（NULL）時只有管理員會收到。
         cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS swing BOOLEAN")
+        cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS monthly BOOLEAN")
         # 伺服器自己的設定值（目前只有推播用的 VAPID 金鑰；有 VAPID_PRIVATE_KEY 環境變數時優先用它）。
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS app_secrets (
@@ -13030,7 +13030,6 @@ _SHARED_SNAPSHOT_MAX_AGE = {
     "etf_distribution_history": 3 * 86400,
     "turning_observation": 900,
     "etf_product_rankings": 3 * 86400,
-    "strategy_lab": 1800,
 }
 
 
@@ -23938,17 +23937,6 @@ def _do_warmup():
     else:
         done.append("排行榜 資料略過（等待收盤）")
 
-    # 策略研究室是所有使用者共用的資料；在 warmup 預先完成，
-    # 使用者第一次點進去直接讀 Supabase 快照，不再現場掃 180 檔 Yahoo。
-    try:
-        strategy_payload = _guarded_background_stage(
-            "策略研究室", _build_strategy_lab_payload, reserve_mb=120)
-        saved = _save_strategy_lab_shared_cache(strategy_payload)
-        done.append("策略研究室 " + ("已預熱" if saved else "已計算"))
-    except Exception as e:
-        print(f"⚠️ 預熱策略研究室失敗: {e}")
-        done.append("策略研究室 失敗")
-
     # 美股指數單獨更新一次。首頁讀的盤前快照是前一晚 18:xx 建立的，
     # 那時抓到的美股是「再前一晚」收盤；warmup 在 07:50 跑，
     # 美股已於約 04:00 收盤，這時抓到的才是最新一盤。
@@ -30075,7 +30063,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-18">
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1226b">
 <script defer src="/static/motion-core.js?v=1"></script>
-<script defer src="/static/motion-travel.js?v=1"></script>
+<script defer src="/static/motion-travel.js?v=2"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
 <script defer src="/static/motion-depth.js?v=1"></script>
 <script defer src="/static/ui-feedback.js?v=20261225-2"></script>
@@ -30093,8 +30081,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=3"></script>
 <script defer src="/static/page-anim.js?v=4"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=15"></script>
-<script defer src="/static/strategy-lab.js?v=1"></script>
+<script defer src="/static/workbench-kline.js?v=17"></script>
 <script defer src="/static/notification-center.js?v=12"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=14"></script>
@@ -32239,7 +32226,8 @@ def web_push_config(uid):
     quiet_on, quiet_start, quiet_end = get_quiet_hours(uid)
     return _push_json({"ok": True, "publicKey": public_key,
                        "devices": len(_web_push_subscriptions(uid)),
-                       "daily": daily, "anomaly": anomaly, "swing": str(uid) in _swing_push_users([uid]), **_web_push_event_prefs(uid),
+                       "daily": daily, "anomaly": anomaly, "swing": str(uid) in _swing_push_users([uid]),
+                       "monthly": str(uid) in _swing_push_users([uid], "monthly"), **_web_push_event_prefs(uid),
                        "quiet": bool(quiet_on), "quietStart": int(quiet_start), "quietEnd": int(quiet_end),
                        "canChooseLine": admin,
                        "lineToo": _web_push_line_too(uid) if admin else False,
@@ -32300,14 +32288,16 @@ def _web_push_event_prefs(user_id):
         release_db_connection(conn)
 
 
-def _swing_push_users(only=None):
-    """開著波段買賣通知的人；沒選過的只算管理員。only 有給就只看這幾位，沒給就看所有開了 App 通知的人。"""
+def _swing_push_users(only=None, column="swing"):
+    """開著波段買賣（column="monthly" 是每月換）通知的人；沒選過的只算管理員。only 有給就只看這幾位，沒給就看所有開了 App 通知的人。"""
+    if column not in ("swing", "monthly"):
+        raise ValueError(column)
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT u.user_id, p.swing FROM (SELECT unnest(%s::text[]) AS user_id) u "
+        cur.execute(f"SELECT u.user_id, p.{column} FROM (SELECT unnest(%s::text[]) AS user_id) u "
                     "LEFT JOIN web_push_prefs p ON p.user_id = u.user_id" if only else
-                    "SELECT u.user_id, p.swing FROM (SELECT DISTINCT user_id FROM web_push_subscriptions) u "
+                    f"SELECT u.user_id, p.{column} FROM (SELECT DISTINCT user_id FROM web_push_subscriptions) u "
                     "LEFT JOIN web_push_prefs p ON p.user_id = u.user_id", ([str(u) for u in only],) if only else None)
         rows = cur.fetchall()
         conn.rollback()
@@ -32335,6 +32325,24 @@ def _push_swing_news(news):
         except Exception as exc:
             print(f"⚠️ 波段通知失敗：{type(exc).__name__}", flush=True)
     print(f"🔔 波段通知 {len(news)} 則，送到 {sent} 台裝置", flush=True)
+    return sent
+
+
+def _push_monthly_news(news, morning=False):
+    """每月換選好股：當天晚上推一次，隔天開盤前再提醒一次。"""
+    import monthly_list
+    if not news:
+        return 0
+    title, body = monthly_list.push_text(news, morning)
+    sent = 0
+    for user in _swing_push_users(column="monthly"):
+        try:
+            if not is_user_quiet_hours(user):
+                sent += send_web_push(user, title, body, "/web/workbench?tab=波段&mode=month",
+                                      tag=f'monthly-{news[0]["day"]}{"-am" if morning else ""}', urgency="high")
+        except Exception as exc:
+            print(f"⚠️ 每月換通知失敗：{type(exc).__name__}", flush=True)
+    print(f"🔔 每月換通知 {len(news)} 則，送到 {sent} 台裝置", flush=True)
     return sent
 
 
@@ -32430,7 +32438,7 @@ def web_push_prefs(uid):
     data = request.get_json(silent=True) or {}
     if "lineToo" in data and not is_admin(uid):
         abort(403)
-    columns = {"daily": "daily", "anomaly": "anomaly", "swing": "swing", "lineToo": "line_too", **_EV_PUSH_COLUMNS}
+    columns = {"daily": "daily", "anomaly": "anomaly", "swing": "swing", "monthly": "monthly", "lineToo": "line_too", **_EV_PUSH_COLUMNS}
     updates = {col: bool(data[key]) for key, col in columns.items() if key in data}
     if updates:
         conn = get_db_connection()
@@ -34480,8 +34488,10 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
       <input type="checkbox" class="push-switch-input" data-push-pref="daily"><i class="push-switch" aria-hidden="true"></i></label>
     <label class="push-row"><span><b>持股關鍵價位</b><small>跌破支撐、月線、成本，或站上壓力才通知</small><em class="push-ch" data-push-chip="anomaly"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="anomaly"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>波段買賣</b><small>大盤轉強或轉弱、要買、加碼、賣時，收盤後通知</small><em class="push-ch" data-push-chip="swing"></em></span>
+    <label class="push-row"><span><b>波段・每週換</b><small>大盤轉強或轉弱、要買、加碼、賣時，收盤後通知</small><em class="push-ch" data-push-chip="swing"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="swing"><i class="push-switch" aria-hidden="true"></i></label>
+    <label class="push-row"><span><b>波段・每月換</b><small>一個月一次：選股當晚，隔天 8:30 開盤前再提醒</small><em class="push-ch" data-push-chip="monthly"></em></span>
+      <input type="checkbox" class="push-switch-input" data-push-pref="monthly"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-row push-fixed"><span><b>排行榜結算</b><small>有參加排行榜時，月榜、賽季結算各一則</small><em class="push-ch" data-push-chip="leaderboard"></em></span></div>
     <label class="push-row" data-push-taiex-row hidden><span><b>大盤加減碼提醒</b><small>管理員已開通你的權限</small><em class="push-ch" data-push-chip="taiex"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="taiex"><i class="push-switch" aria-hidden="true"></i></label>
@@ -34507,7 +34517,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=11" defer></script>
+<script src="/static/push-settings.js?v=12" defer></script>
 """
 
 
@@ -51703,6 +51713,11 @@ def _market_monitor_tick():
         except Exception as exc:
             print(f"避雷暫緩：{type(exc).__name__}", flush=True)
         try:
+            _queue_monthly_list(now)
+            _queue_monthly_reminder(now)
+        except Exception as exc:
+            print(f"每月換暫緩：{type(exc).__name__}", flush=True)
+        try:
             _queue_active_etf_market_sync(now)
             _queue_etf_research_bootstrap(now)
             _queue_etf_report_notice_seed(now)
@@ -53698,23 +53713,20 @@ def render_workbench_body(initial_tab=""):
     initial_tab = "波段" if initial_tab == "換股" else initial_tab      # 舊網址
     initial_tab = "籌碼" if initial_tab == "轉折" else initial_tab      # 轉折併進籌碼
     initial_tab = "雷達" if initial_tab == "黑馬" else initial_tab      # 黑馬分頁已拿掉
-    if initial_tab not in {"雷達", "籌碼", "波段", "成效", "我的排行", "ETF", "策略研究"}:
+    initial_tab = "波段" if initial_tab == "策略研究" else initial_tab  # 策略研究換成波段裡的「每月換」
+    if initial_tab not in {"雷達", "籌碼", "波段", "成效", "我的排行", "ETF"}:
         initial_tab = ""
     body = price_limits.JS + live_quotes.JS + r'''
 <section class="wb-shell" id="stockbot-workbench" data-workbench="snapshot-first-v1" data-initial-tab="__INITIAL_TAB__">
   <div class="wb-intro"><div class="wb-status" id="wb-status" role="status">讀取資料…</div></div>
-  <div class="wb-asset-tabs" id="wb-asset-tabs" aria-label="工作台專區"><button type="button" class="on" data-asset="stock">個股</button><button type="button" data-asset="lab">策略研究</button></div>
   <div class="wb-tabs" id="wb-tabs" aria-label="選股資料來源"></div>
   <div class="wb-tools"><label><span aria-hidden="true">⌕</span><input id="wb-search" placeholder="搜尋股票" aria-label="搜尋代號、名稱或產業" autocomplete="off"></label><button type="button" id="wb-filter">篩選</button><button type="button" id="wb-refresh">重新整理</button></div>
   <div class="wb-filter-panel" id="wb-filter-panel" hidden><div><b>當日漲跌</b><button type="button" data-dir="all" class="on">不限</button><button type="button" data-dir="up">上漲</button><button type="button" data-dir="down">下跌</button></div></div><div class="wb-mobile-sort" id="wb-mobile-sort" aria-label="排序方式"><span>排序</span><button type="button" data-sort="score" class="on">分數</button><button type="button" data-sort="change_pct">漲跌</button><button type="button" data-sort="institutional_lots">法人</button><button type="button" data-sort="radar_rank" hidden>成交額</button></div>
   <div class="wb-meta"><span id="wb-count">正在讀取…</span><span id="wb-note"></span></div>
   <button type="button" id="wb-radar-arrivals" hidden></button>
   <div class="wb-table" id="wb-table" aria-live="polite"><div class="wb-head"><span>標的</span><button type="button" data-sort="score">綜合分數</button><button type="button" data-sort="change_pct">報酬／漲跌</button><button type="button" data-sort="institutional_lots">法人方向</button><span>訊號</span><span></span></div><div id="wb-rows"><div class="wb-skeleton"></div><div class="wb-skeleton"></div><div class="wb-skeleton"></div></div></div>
-  <div class="wb-strategy-lab" id="wb-strategy-lab" hidden>
-  <div id="wb-lab-body"></div>
-</div>
 <style>
-.wb-strategy-lab{padding:4px 0 28px}.wb-lab-active .wb-tabs{display:none!important}.wb-lab-active .wb-tools,.wb-lab-active .wb-filter-panel,.wb-lab-active .wb-mobile-sort,.wb-lab-active .wb-meta,.wb-lab-active .wb-table,.wb-lab-active .wb-intro,.wb-lab-active .wb-pulse{display:none!important} .wb-d-lazy-chart{margin-top:12px;padding:12px;border:1px solid #e6edf4;border-radius:14px;background:#fbfdff}.wb-d-lazy-chart button{border:1px solid #cbd9e6;background:#fff;color:#315b82;border-radius:10px;padding:9px 12px;font-weight:800;cursor:pointer}.wb-d-chart-status{margin-top:8px;color:#718096;font-size:12px}
+.wb-d-lazy-chart{margin-top:12px;padding:12px;border:1px solid #e6edf4;border-radius:14px;background:#fbfdff}.wb-d-lazy-chart button{border:1px solid #cbd9e6;background:#fff;color:#315b82;border-radius:10px;padding:9px 12px;font-weight:800;cursor:pointer}.wb-d-chart-status{margin-top:8px;color:#718096;font-size:12px}
 .wb-d-progress{padding:14px 15px;border:1px solid #dfe8f1;border-radius:14px;background:linear-gradient(180deg,#f9fbfd,#f3f7fb);margin-top:10px}.wb-d-progress-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:9px}.wb-d-progress-top b{font-size:13px;color:#2b4e73}.wb-d-progress-top strong{font-size:18px;color:#274c77}.wb-d-progress-track{height:9px;border-radius:99px;background:#e4ebf2;overflow:hidden}.wb-d-progress-bar{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#6d95bb,#274c77);transition:width .42s cubic-bezier(.22,.8,.26,1)}.wb-d-progress-note{display:block;margin-top:7px;font-size:11px;color:#7a8998}
 .wb-d-price-svg .price-grid{stroke:#e7edf3;stroke-width:1}.wb-d-price-svg .price-line{stroke:#2f6fd6;stroke-width:4;fill:none;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 2px 3px rgba(47,111,214,.18))}.wb-d-price-svg .price-dot{fill:#2f6fd6;stroke:#fff;stroke-width:2}.wb-d-price-chart{min-height:225px}.wb-d-chart-loading{display:flex;align-items:center;gap:9px;padding:10px 4px;color:#5d7184;font-size:12px;font-weight:800}.wb-d-spinner{width:18px;height:18px;border:3px solid #dce7f1;border-top-color:#2f6fd6;border-radius:50%;animation:wbSpin .75s linear infinite;flex:0 0 auto}@keyframes wbSpin{to{transform:rotate(360deg)}}.wb-d-inline-spinner{width:15px;height:15px;border:2.5px solid rgba(255,255,255,.42);border-top-color:#fff;border-radius:50%;display:inline-block;vertical-align:-3px;margin-left:7px;animation:wbSpin .65s linear infinite}.wb-d-chart-loading-live{min-height:48px;justify-content:center;background:linear-gradient(90deg,#f7fbff,#eef6ff,#f7fbff);background-size:220% 100%;animation:wbLoadingSweep 1.2s ease-in-out infinite;border-radius:10px}@keyframes wbLoadingSweep{0%,100%{background-position:0 0}50%{background-position:100% 0}}.wb-d-lazy-chart button.wb-loading{opacity:.94;pointer-events:none}.wb-d-loading-dots{display:inline-block;min-width:18px;margin-left:2px}
 .wb-d-lazy-chart button.wb-loading{position:relative;cursor:wait;transform:translateY(0);box-shadow:0 0 0 3px rgba(47,111,214,.08);animation:wbPulse 1.15s ease-in-out infinite}.wb-d-lazy-chart button.wb-loading:after{content:'';width:13px;height:13px;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;display:inline-block;vertical-align:-2px;margin-left:8px;animation:wbSpin .7s linear infinite}@keyframes wbPulse{50%{filter:brightness(1.06)}}
@@ -53737,7 +53749,7 @@ def render_workbench_body(initial_tab=""):
 (function(){
   var root=document.getElementById('stockbot-workbench'); if(!root) return;
   var initialTab=(root.dataset.initialTab||new URLSearchParams(location.search).get('tab')||'').trim();if(initialTab==='轉折')initialTab='籌碼';if(initialTab==='黑馬')initialTab='雷達';
-  var state={rows:[],sources:{},personal:{},scoreChanges:[],scoreChangeSort:'score_desc',assetMode:'stock',source:'波段',query:'',kind:'all',dir:'all',sort:'score',desc:true,filterOpen:false,marketOpen:false,timer:null,screenerRefreshTimer:null,review:null,reviewLoading:false,quoteLoading:false,quoteUpdatedAt:'',returnScroll:0,loadedSources:{},loadingSource:'',closingDrawer:false};
+  var state={rows:[],sources:{},personal:{},scoreChanges:[],scoreChangeSort:'score_desc',source:'波段',query:'',kind:'all',dir:'all',sort:'score',desc:true,filterOpen:false,marketOpen:false,timer:null,screenerRefreshTimer:null,review:null,reviewLoading:false,quoteLoading:false,quoteUpdatedAt:'',returnScroll:0,loadedSources:{},loadingSource:'',closingDrawer:false};
   var tabs=document.getElementById('wb-tabs'), scoreChangePanel=document.getElementById('wb-score-change-panel'), rowsEl=document.getElementById('wb-rows'), note=document.getElementById('wb-note'), count=document.getElementById('wb-count'), status=document.getElementById('wb-status'), drawer=document.getElementById('wb-drawer'), mask=document.getElementById('wb-mask');
   var wbLoadStartedAt=performance.now(), wbLoadClock=null, wbLoadFinished=false;
   var wbElapsed=document.createElement('span'); wbElapsed.className='wb-load-elapsed'; wbElapsed.textContent='載入 0.0 秒';
@@ -53760,30 +53772,6 @@ def render_workbench_body(initial_tab=""):
   function workbenchStatusText(data, marketOpen){return '最近資料：'+latestSourceDate(data)+'｜'+(marketOpen?'只更新目前可見標的，每 15 秒一次；排名仍依資料':'價格不再輪詢，固定使用已確認的正式收盤校正');}
   function isEtf(row){return row&&row.source==='ETF';}
   function sources(){var order=['波段','雷達','籌碼','成效','我的排行'];return order.filter(function(s){if(s==='成效')return true;if(s==='我的排行')return !!(state.personal&&Object.keys(state.personal.rank_summary||{}).length);return true;});}
-  function renderAssetTabs(){document.querySelectorAll('#wb-asset-tabs button').forEach(function(b){b.classList.toggle('on',b.dataset.asset===state.assetMode);});}
-  /* 策略研究：畫面在 static/strategy-lab.js，這裡只負責網址、開關內頁。 */
-  function strategyLab(){
-    var host=document.getElementById('wb-lab-body');
-    if(!host||!window.StockBotStrategyLab)return null;
-    var lab=window.StockBotStrategyLab.mount(host,{
-      url:function(force){return api('/web/api/workbench/strategy-lab'+(force?'?refresh=1':''));},
-      stockUrl:function(code){return '/web/stock-analysis?code='+encodeURIComponent(code)+(token()?'&t='+encodeURIComponent(token()):'');},
-      /* 內頁在 shadow root 裡，換頁程式看不到裡面的連結，用外面的連結代按。 */
-      go:function(url){var a=document.createElement('a');a.href=url;document.getElementById('wb-detail').appendChild(a);a.click();a.remove();},
-      done:function(){finishWorkbenchLoad('策略研究完成');},
-      open:function(code){
-        var detail=document.getElementById('wb-detail'),dr=document.getElementById('wb-drawer'),mk=document.getElementById('wb-mask');
-        if(!detail||!dr)return;
-        state.returnScroll=window.scrollY||0;
-        detail.innerHTML='<div class="wb-lab-detail"></div>';
-        lab.detail(detail.firstChild,code);
-        dr.classList.add('open');dr.setAttribute('aria-hidden','false');if(mk)mk.hidden=false;
-        dr.scrollTop=0;detail.scrollTop=0;
-      }
-    });
-    return lab;
-  }
-  function loadStrategyLab(force){var lab=strategyLab();if(lab)lab.load(force);}
   function renderTabs(){var list=sources();if(list.indexOf(state.source)<0)state.source=list[0]||'';tabs.innerHTML=list.map(function(s){var loaded=!!state.loadedSources[s];var n=s==='波段'?' <small>Beta</small>':s==='成效'||s==='我的排行'?'':(loaded?' <small>'+state.rows.filter(function(r){return r.source===s}).length+'</small>':'');return '<button type="button" class="'+(state.source===s?'on':'')+'" data-source="'+esc(s)+'">'+esc(s)+n+'</button>'}).join('');}
   function filtered(){var q=state.query.trim().toLowerCase();return state.rows.filter(function(r){var etf=r.source==='ETF';return (state.source==='全部'||r.source===state.source)&&(!q||[r.code,r.name,r.industry].join(' ').toLowerCase().indexOf(q)>-1)&&(state.kind==='all'||(state.kind==='etf'?etf:!etf))&&(state.dir==='all'||(state.dir==='up'&&Number(r.change_pct)>0)||(state.dir==='down'&&Number(r.change_pct)<0));}).sort(function(a,b){var av=sortValue(a),bv=sortValue(b);if(av==null||bv==null)return (av==null)-(bv==null);return state.desc?bv-av:av-bv;});}
   /* 排序要和畫面上看到的數字一致：雷達圓圈顯示的是 legacy_score，不是空的 score。沒有數字的一律排最後。 */
@@ -53819,11 +53807,28 @@ def render_workbench_body(initial_tab=""):
     });
   }
   rowsEl.addEventListener('toggle',function(e){if(e.target.classList.contains('sw-k'))swingCharts();},true);
-  rowsEl.addEventListener('change',function(e){if(e.target.classList.contains('sw-pick'))swingCharts();});
+  rowsEl.addEventListener('change',function(e){
+    if(!e.target.classList.contains('sw-pick'))return;
+    if(e.target.name==='sw-mode'){try{localStorage.setItem('stockbot_swing_mode',e.target.id);}catch(x){}}
+    swingCharts();
+  });
+  // 「每月換」過去 14 年：點哪一年，下面就換那一年的數字
+  function pickYear(e){
+    var year=e.target.closest('[data-gm-year]');
+    if(!year||e.type==='keydown'&&e.key!=='Enter'&&e.key!==' ')return;
+    e.preventDefault();
+    var card=year.closest('.sw-card');
+    card.querySelectorAll('[data-gm-year]').forEach(function(x){x.classList.toggle('pk',x===year);});
+    card.querySelector('[data-gm-at]').textContent=year.dataset.gmYear;
+    card.querySelector('[data-gm-mine]').textContent=year.dataset.mine;
+    card.querySelector('[data-gm-market]').textContent=year.dataset.market;
+  }
+  rowsEl.addEventListener('click',pickYear);rowsEl.addEventListener('keydown',pickYear);
   function showSwing(html){
-    var picked=rowsEl.querySelector('.sw-pick:checked');
+    var picked=[].map.call(rowsEl.querySelectorAll('.sw-pick:checked'),function(x){return x.id;}),mode=new URLSearchParams(location.search).get('mode');
+    if(!picked.length){try{picked=[mode?'sw-mode-'+mode:localStorage.getItem('stockbot_swing_mode')];}catch(e){}}
     rowsEl.innerHTML=html;
-    if(picked&&document.getElementById(picked.id))document.getElementById(picked.id).checked=true;
+    picked.forEach(function(id){var x=id&&document.getElementById(id);if(x)x.checked=true;});
     swingCharts();window.sbLive(rowsEl,api);
   }
   // 頁面一直開著：過了更新時間就自己換新名單；正在看某一檔時不打斷
@@ -54374,7 +54379,7 @@ function bindFactors(){
     read();
   });
 }
-  function render(){syncSort();radarBanner.hidden=true;arrivalObserver?.disconnect();renderAssetTabs();renderTabs();var lab=state.assetMode==='lab'||state.source==='策略研究';root.classList.toggle('wb-lab-active',lab);var tools=document.querySelector('.wb-tools'),fp=document.getElementById('wb-filter-panel'),ms=document.getElementById('wb-mobile-sort'),meta=document.querySelector('.wb-meta'),table=document.getElementById('wb-table'),labEl=document.getElementById('wb-strategy-lab'),sourceTabs=document.getElementById('wb-tabs'),intro=document.querySelector('.wb-intro');[tools,ms,meta,table,sourceTabs,intro].forEach(function(el){if(el)el.hidden=lab;});[tools,meta].forEach(function(el){if(!el)return;if(state.source==='波段')el.style.setProperty('display','none','important');else el.style.removeProperty('display');});var wbxOwn=state.source==='轉折'||state.source==='籌碼'||state.source==='波段';root.classList.toggle('wbx-own',wbxOwn);root.classList.toggle('wbx-review',state.source==='成效');if(ms&&wbxOwn)ms.hidden=true;if(fp)fp.hidden=lab||wbxOwn||!state.filterOpen;var filterButton=document.getElementById('wb-filter');if(filterButton)filterButton.hidden=wbxOwn;if(filterButton)filterButton.setAttribute('aria-expanded',String(!!state.filterOpen));if(labEl)labEl.hidden=!lab;if(lab){state.source='策略研究';status.textContent='策略研究實驗室';loadStrategyLab(false);return;}document.querySelector('.wb-head').hidden=['波段','成效','轉折','籌碼','ETF','我的排行'].indexOf(state.source)>=0;if(state.source==='波段'){renderSwing();return;}if(state.source==='成效'){renderReview();return;}if(state.source!=='黑馬'&&state.source!=='雷達'&&state.source!=='成效'&&state.source!=='我的排行'&&!state.loadedSources[state.source]){rowsEl.innerHTML='<div class="wb-empty">正在準備 '+esc(state.source)+'…</div>';return;}var list=filtered();if(state.source==='轉折'){renderTurningGrouped();return;}if(state.source==='籌碼'){renderChipsGrouped(list);return;}if(state.source==='ETF'){renderEtfGrouped(list);return;}document.querySelectorAll('.wb-head button').forEach(function(b){b.classList.toggle('on',b.dataset.sort===state.sort)});if(state.source==='我的排行'){var rank=state.personal&&state.personal.rank_summary||{};var rankHtml=['short','long'].map(function(k){var r=rank[k]||{},delta=r.delta==null?'尚無前次比較':(r.delta>0?'↑ '+r.delta:'↓ '+Math.abs(r.delta))+' 名';return '<div class="wb-rank-card"><small>'+esc(r.label||k)+'</small><b>'+(r.rank==null?'尚無名次':'第 '+esc(r.rank)+' 名')+'</b><span class="'+(r.direction==='up'?'wb-up':r.direction==='down'?'wb-down':'wb-flat')+'">'+esc(delta)+'</span><em>'+esc(r.snapshot_date||'尚無已保存排名')+'</em></div>';}).join('');count.textContent='只顯示你的已保存排行榜名次';rowsEl.innerHTML='<div class="wb-rank-grid">'+(rankHtml||'<div class="wb-rank-card">目前尚無已保存排名。</div>')+'</div>';return;}var sourceTotal=(state.source==='黑馬'||state.source==='雷達')?state.rows.filter(function(r){return r.source===state.source;}).length:list.length;var sourceMeta=state.sources[state.source]||{};if(state.source==='雷達'||state.source==='黑馬'){var stamp=sourceMeta.computed_at?new Date(String(sourceMeta.computed_at).replace(' ','T')).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'未標時間';note.textContent='更新 '+stamp+(sourceMeta.stale?(sourceMeta.building?' · 更新中':' · 更新暫緩'):'');}if((state.source==='黑馬'||state.source==='雷達')&&sourceMeta.building&&!sourceTotal){count.textContent='資料更新中';rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(state.source)+'資料正在重新整理</b><small>'+esc(sourceMeta.note||'目前沒有可用資料，系統正在背景掃描；完成後會自動載入。')+'</small></div>';return;}count.innerHTML='符合條件 <b>'+list.length+'</b> 檔';if(state.source==='黑馬'||state.source==='雷達'){if(!list.length){var emptyMessage=sourceTotal?'目前的搜尋或篩選條件沒有符合資料。':(sourceMeta.no_candidates?'完整掃描已完成，但目前沒有符合雷達條件的標的。':'目前沒有可用的'+state.source+'結果。');var emptyNote=sourceTotal?'請清除搜尋文字或放寬篩選條件。':(sourceMeta.note||('資料日期：'+(sourceMeta.date||'未標日期')+'；可稍後重新整理。'));rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(emptyMessage)+'</b><small>'+esc(emptyNote)+'</small></div>'+(state.source==='雷達'?'<div class="wbx-panel">'+wbxRules(WBX_RADAR_RULES)+'</div>':'');renderRadarArrivals();return;}rowsEl.innerHTML=wbxRichList(list);wbxSparkLoad();renderRadarArrivals();return;}rowsEl.innerHTML=list.length?list.map(renderRichRow).join(''):'<div class="wb-skeleton" style="animation:none;background:#fff;color:#746d61;padding:18px">目前沒有符合條件的已保存資料。</div>';}   var detailMotionCleanups=[];
+  function render(){syncSort();radarBanner.hidden=true;arrivalObserver?.disconnect();renderTabs();var tools=document.querySelector('.wb-tools'),fp=document.getElementById('wb-filter-panel'),ms=document.getElementById('wb-mobile-sort'),meta=document.querySelector('.wb-meta');if(ms)ms.hidden=false;[tools,meta].forEach(function(el){if(!el)return;if(state.source==='波段')el.style.setProperty('display','none','important');else el.style.removeProperty('display');});var wbxOwn=state.source==='轉折'||state.source==='籌碼'||state.source==='波段';root.classList.toggle('wbx-own',wbxOwn);root.classList.toggle('wbx-review',state.source==='成效');if(ms&&wbxOwn)ms.hidden=true;if(fp)fp.hidden=wbxOwn||!state.filterOpen;var filterButton=document.getElementById('wb-filter');if(filterButton)filterButton.hidden=wbxOwn;if(filterButton)filterButton.setAttribute('aria-expanded',String(!!state.filterOpen));document.querySelector('.wb-head').hidden=['波段','成效','轉折','籌碼','ETF','我的排行'].indexOf(state.source)>=0;if(state.source==='波段'){renderSwing();return;}if(state.source==='成效'){renderReview();return;}if(state.source!=='黑馬'&&state.source!=='雷達'&&state.source!=='成效'&&state.source!=='我的排行'&&!state.loadedSources[state.source]){rowsEl.innerHTML='<div class="wb-empty">正在準備 '+esc(state.source)+'…</div>';return;}var list=filtered();if(state.source==='轉折'){renderTurningGrouped();return;}if(state.source==='籌碼'){renderChipsGrouped(list);return;}if(state.source==='ETF'){renderEtfGrouped(list);return;}document.querySelectorAll('.wb-head button').forEach(function(b){b.classList.toggle('on',b.dataset.sort===state.sort)});if(state.source==='我的排行'){var rank=state.personal&&state.personal.rank_summary||{};var rankHtml=['short','long'].map(function(k){var r=rank[k]||{},delta=r.delta==null?'尚無前次比較':(r.delta>0?'↑ '+r.delta:'↓ '+Math.abs(r.delta))+' 名';return '<div class="wb-rank-card"><small>'+esc(r.label||k)+'</small><b>'+(r.rank==null?'尚無名次':'第 '+esc(r.rank)+' 名')+'</b><span class="'+(r.direction==='up'?'wb-up':r.direction==='down'?'wb-down':'wb-flat')+'">'+esc(delta)+'</span><em>'+esc(r.snapshot_date||'尚無已保存排名')+'</em></div>';}).join('');count.textContent='只顯示你的已保存排行榜名次';rowsEl.innerHTML='<div class="wb-rank-grid">'+(rankHtml||'<div class="wb-rank-card">目前尚無已保存排名。</div>')+'</div>';return;}var sourceTotal=(state.source==='黑馬'||state.source==='雷達')?state.rows.filter(function(r){return r.source===state.source;}).length:list.length;var sourceMeta=state.sources[state.source]||{};if(state.source==='雷達'||state.source==='黑馬'){var stamp=sourceMeta.computed_at?new Date(String(sourceMeta.computed_at).replace(' ','T')).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'未標時間';note.textContent='更新 '+stamp+(sourceMeta.stale?(sourceMeta.building?' · 更新中':' · 更新暫緩'):'');}if((state.source==='黑馬'||state.source==='雷達')&&sourceMeta.building&&!sourceTotal){count.textContent='資料更新中';rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(state.source)+'資料正在重新整理</b><small>'+esc(sourceMeta.note||'目前沒有可用資料，系統正在背景掃描；完成後會自動載入。')+'</small></div>';return;}count.innerHTML='符合條件 <b>'+list.length+'</b> 檔';if(state.source==='黑馬'||state.source==='雷達'){if(!list.length){var emptyMessage=sourceTotal?'目前的搜尋或篩選條件沒有符合資料。':(sourceMeta.no_candidates?'完整掃描已完成，但目前沒有符合雷達條件的標的。':'目前沒有可用的'+state.source+'結果。');var emptyNote=sourceTotal?'請清除搜尋文字或放寬篩選條件。':(sourceMeta.note||('資料日期：'+(sourceMeta.date||'未標日期')+'；可稍後重新整理。'));rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(emptyMessage)+'</b><small>'+esc(emptyNote)+'</small></div>'+(state.source==='雷達'?'<div class="wbx-panel">'+wbxRules(WBX_RADAR_RULES)+'</div>':'');renderRadarArrivals();return;}rowsEl.innerHTML=wbxRichList(list);wbxSparkLoad();renderRadarArrivals();return;}rowsEl.innerHTML=list.length?list.map(renderRichRow).join(''):'<div class="wb-skeleton" style="animation:none;background:#fff;color:#746d61;padding:18px">目前沒有符合條件的已保存資料。</div>';}   var detailMotionCleanups=[];
   function clearDetailMotion(){
     detailMotionCleanups.splice(0).forEach(function(stop){stop();});
   }
@@ -54712,7 +54717,7 @@ function bindFactors(){
   }
   /* App 換頁只換內容、不重載程式：部署新版後，手機裡留著的還是舊的 K 線程式。
      版本對不上就在這裡補載新版。WBK_V 要和 workbench-kline.js 的 VERSION 一致。 */
-  var WBK_V=15;
+  var WBK_V=17;
   function wbkMount(root,opts){
     var lib=window.StockBotWorkbenchKline,stop=null,dead=false;
     if(lib&&lib.version===WBK_V)return lib.mount(root,opts);
@@ -55144,7 +55149,6 @@ function bindFactors(){
     state.source=source;
     // Explicit navigation may finish during drawer dismissal. viewEpoch still rejects older responses.
     state.closingDrawer=false;
-    state.assetMode='stock';
     render();
     if(state.loadedSources[source]&&!forceRefresh){
       status.removeAttribute('data-loading-source');
@@ -55173,27 +55177,14 @@ function bindFactors(){
   function load(){
     var target=initialTab;
     initialTab='';
-    if(target==='策略研究'){
-      state.assetMode='lab';state.source=target;render();
-      if(window.stockBotFinishPageLoading)window.stockBotFinishPageLoading();
-      return;
-    }
     if(workbenchSources.indexOf(target)<0){
-      state.assetMode='stock';state.source=(target==='成效'||target==='我的排行')?target:'波段';render();
+      state.source=(target==='成效'||target==='我的排行')?target:'波段';render();
       finishWorkbenchLoad('已開啟');
       if(window.stockBotFinishPageLoading)window.stockBotFinishPageLoading();
       return;
     }
     loadSource(target,false);
   }
-  document.getElementById('wb-asset-tabs').addEventListener('click',function(e){
-    var button=e.target.closest('button[data-asset]');
-    if(!button)return;
-    state.assetMode=button.dataset.asset;
-    state.source=state.assetMode==='lab'?'策略研究':'波段';
-    state.query='';
-    render();
-  });
   tabs.addEventListener('click',function(e){
     var button=e.target.closest('button[data-source]');
     if(!button)return;
@@ -55215,8 +55206,7 @@ function bindFactors(){
     this.setAttribute('aria-expanded',String(state.filterOpen));
   };
   document.getElementById('wb-refresh').onclick=function(){
-    if(state.assetMode==='lab')loadStrategyLab(true);
-    else if(state.source==='波段'){state.swingHtml=null;render();}
+    if(state.source==='波段'){state.swingHtml=null;render();}
     else if(state.source==='成效'){state.reviewPollCount=0;requestReview(true);}
     else loadSource(state.source||'雷達',true);
   };
@@ -55642,839 +55632,6 @@ def _workbench_source_payload(uid, source):
     return {"ok":False,"error":"不支援的工作台來源。"}
 
 
-_STRATEGY_LAB_CACHE = {"at": 0.0, "data": None}
-_STRATEGY_LAB_CACHE_TTL = 12 * 3600  # 12 小時；研究室每日預熱一次，白天直接讀快照
-_STRATEGY_LAB_SCHEMA_VERSION = 14  # ROE安全回填＋JS載入動畫；保留既有研究快照資料
-_STRATEGY_LAB_CACHE_LOCK = threading.Lock()
-
-def _normalize_strategy_lab_payload(payload):
-    """把舊版策略研究快照升級成目前格式，避免舊快取把綜合條件顯示成 0/4。"""
-    if not isinstance(payload, dict):
-        return payload
-    payload["strategy_lab_schema"] = _STRATEGY_LAB_SCHEMA_VERSION
-    data = payload.get("strategy_data")
-    if not isinstance(data, dict):
-        return payload
-    # 產業存的是證交所代碼（"24"），畫面要顯示名稱（半導體業）。
-    for recs in data.values():
-        for rec in recs if isinstance(recs, list) else ():
-            if isinstance(rec, dict) and str(rec.get("industry") or "").strip().isdigit():
-                rec["industry"] = industry_name(rec["industry"])
-    for key in ("混合", "四因子複合"):
-        recs = data.get(key)
-        if not isinstance(recs, list):
-            continue
-        for rec in recs:
-            if not isinstance(rec, dict):
-                continue
-            # 先用新欄位；舊快照若沒有，從 tags / reason / matched_factors 補回。
-            fmap = rec.get("factor_rank_map")
-            if not isinstance(fmap, dict):
-                fmap = {}
-            names = rec.get("factor_names") or rec.get("matched_factors") or list(fmap.keys())
-            if not isinstance(names, list):
-                names = []
-            # 四因子複合的通過數以 factor_pass 為準；舊快照可能殘留錯誤的 hit_count。
-            fp = rec.get("factor_pass")
-            if key == "四因子複合" and isinstance(fp, dict) and fp:
-                hc = sum(1 for v in fp.values() if bool(v))
-            else:
-                try:
-                    hc = int(rec.get("hit_count"))
-                except Exception:
-                    hc = 0
-            if hc <= 0:
-                for t in (rec.get("tags") or []):
-                    m = re.search(r"(\d+)\s*/\s*4", str(t))
-                    if m:
-                        hc = int(m.group(1)); break
-            if hc <= 0:
-                m = re.search(r"(\d+)\s*/\s*4", str(rec.get("reason") or ""))
-                if m: hc = int(m.group(1))
-            if hc <= 0:
-                hc = len(names) or len(fmap)
-            rec["factor_rank_map"] = fmap
-            rec["factor_names"] = list(names)
-            rec["matched_factors"] = list(names)
-            rec["hit_count"] = max(0, min(4, hc))
-            # 舊版只有模糊的「3/4」時，至少讓使用者看到正確數量；新快照會提供具體條件。
-            if rec.get("reason") and "符合" not in str(rec["reason"]):
-                rec["reason"] = f"符合 {rec['hit_count']}/4 個研究條件"
-    return payload
-
-def _strategy_lab_view(payload):
-    """畫面要的名單、走勢與每月營收；讀不到就少畫一張圖，名單照樣出得來。
-
-    走勢有讀到才放進 payload 一起存；沒讀到的下一次打開再補。
-    """
-    if payload.get("view"):
-        return payload["view"]
-    codes = strategy_lab_view.listed_codes(payload)
-    closes, revenue, names = {}, {}, {}
-    try:
-        # 共用快取可能只有三個月，這裡要半年，所以自己抓一份、不寫回共用快取。
-        spark = _fetch_yahoo_spark_bulk(codes, rng="6mo", force_refresh=True, cache_result=False,
-                                        market_map=get_market_map() or {})
-        closes = {code: quote.get("closes") for code, quote in spark.items()}
-    except Exception as exc:
-        print(f"⚠️ 策略研究走勢讀取失敗：{exc}")
-    conn = None
-    try:
-        conn = get_db_connection()
-        cur = conn.cursor()
-        cur.execute("""
-            SELECT code, period, month_revenue, yoy_pct FROM (
-                SELECT code, period, month_revenue, yoy_pct,
-                       ROW_NUMBER() OVER (PARTITION BY code ORDER BY period DESC) AS rn
-                FROM revenue_history WHERE code = ANY(%s)
-            ) recent WHERE rn <= %s ORDER BY code, period
-        """, (codes, strategy_lab_view.MONTHS))
-        for code, period, amount, yoy in cur.fetchall():
-            revenue.setdefault(str(code), []).append((period, amount, yoy))
-        cur.close()
-    except Exception as exc:
-        if conn is not None:
-            conn.rollback()
-        print(f"⚠️ 策略研究每月營收讀取失敗：{exc}")
-    finally:
-        if conn is not None:
-            release_db_connection(conn)
-    try:
-        names = get_name_map() or {}
-    except Exception as exc:
-        print(f"⚠️ 策略研究名稱讀取失敗：{exc}")
-    view = strategy_lab_view.build_view(payload, closes, revenue, names)
-    if closes:
-        payload["view"] = view
-    return view
-
-
-def _load_strategy_lab_shared_cache(force_refresh=False):
-    """讀取研究室完整結果快照；避免每次進頁都重新掃 Yahoo／DB。"""
-    if not force_refresh:
-        now = time.time()
-        with _STRATEGY_LAB_CACHE_LOCK:
-            data = _STRATEGY_LAB_CACHE.get("data")
-            at = float(_STRATEGY_LAB_CACHE.get("at") or 0)
-            if data and now - at < _STRATEGY_LAB_CACHE_TTL and data.get("strategy_lab_schema") == _STRATEGY_LAB_SCHEMA_VERSION:
-                return _normalize_strategy_lab_payload(data)
-        try:
-            shared = _load_shared_data_snapshot("strategy_lab", max_age_seconds=_STRATEGY_LAB_CACHE_TTL)
-            payload = (shared.get("payload") if shared else None) or {}
-            if isinstance(payload, dict) and payload.get("ok"):
-                raw_schema = payload.get("strategy_lab_schema")
-                # 舊共享快照沒有目前 schema，直接失效，讓 API 重新計算一次。
-                if raw_schema != _STRATEGY_LAB_SCHEMA_VERSION:
-                    return None
-                payload = _normalize_strategy_lab_payload(payload)
-                with _STRATEGY_LAB_CACHE_LOCK:
-                    _STRATEGY_LAB_CACHE.update({"at": time.time(), "data": payload})
-                return payload
-        except Exception as exc:
-            print(f"⚠️ 讀取策略研究室共享快照失敗：{exc}")
-    return None
-
-def _save_strategy_lab_shared_cache(payload):
-    if not isinstance(payload, dict) or not payload.get("ok"):
-        return False
-    payload = _normalize_strategy_lab_payload(payload)
-    _strategy_lab_view(payload)
-    with _STRATEGY_LAB_CACHE_LOCK:
-        _STRATEGY_LAB_CACHE.update({"at": time.time(), "data": payload})
-    try:
-        return bool(_save_shared_data_snapshot(
-            "strategy_lab", payload, data_date=taiwan_today(),
-            source_meta={"source": "strategy_lab", "ttl_seconds": _STRATEGY_LAB_CACHE_TTL},
-        ))
-    except Exception as exc:
-        print(f"⚠️ 保存策略研究室共享快照失敗：{exc}")
-        return False
-
-
-def _fetch_strategy_roe_from_twse(codes=None):
-    """研究室 ROE 快速版。
-
-    重點：TWSE / TPEx 財報 OpenAPI 的最新快照不一定帶完整「年度／季別」欄位，
-    因此不能因為 period 欄位缺失就把整批資料丟掉。
-
-    策略：
-      1. 只抓上市／上櫃一般業 4 個端點，四個請求並行。
-      2. 若 API 有年度／季別／資料年月，就使用它。
-      3. 若最新快照沒有期間欄位，使用目前已公告財報季度推定年化倍率，
-         但仍要求損益表與資產負債表以同一批最新資料配對。
-      4. 不再補抓 20 個特殊產業端點，避免首載入被拖到 20~30 秒。
-
-    ROE = 歸屬母公司業主淨利（最新累計）／歸屬母公司業主權益 × 年化倍率。
-    """
-    wanted=set()
-    for c in (codes or []):
-        m=re.search(r"(?<!\d)(\d{4})(?!\d)", str(c or ""))
-        if m:
-            wanted.add(m.group(1))
-    if not wanted:
-        return {}
-
-    def norm_key(v):
-        return re.sub(r"[\s\u3000()（）%％_\-／/．.：:，,\[\]{}]", "", str(v or "")).lower()
-
-    def pick(row, aliases):
-        amap={norm_key(k):v for k,v in row.items()}
-        for a in aliases:
-            v=amap.get(norm_key(a))
-            if v not in (None, "", "-", "--", "N/A", "NA", "null", "None"):
-                return v
-        return None
-
-    def norm_code(v):
-        st=str(v or "").strip()
-        m=re.search(r"(?<!\d)(\d{4})(?!\d)", st)
-        return m.group(1) if m else None
-
-    def num(v):
-        if v in (None, "", "-", "--", "N/A", "NA"):
-            return None
-        try:
-            st=str(v).strip().replace(",", "").replace("，", "")
-            st=st.replace("－", "-").replace("−", "-").replace("△", "-")
-            neg=st.startswith("(") and st.endswith(")")
-            st=st.strip("()")
-            st=st.replace("％", "").replace("%", "")
-            try:
-                x=float(st)
-            except Exception:
-                m=re.search(r"-?\d+(?:\.\d+)?", st)
-                if not m:
-                    return None
-                x=float(m.group(0))
-            return -x if neg and x>0 else x
-        except Exception:
-            return None
-
-    def roc_or_ad_year(v):
-        n=num(v)
-        if n is None:
-            return None
-        y=int(n)
-        if 90 <= y <= 150:
-            return y + 1911
-        return y
-
-    def period_key(row):
-        # 先讀年度＋季別。
-        year=pick(row, ["年度","資料年度","財報年度","年","Year","year"])
-        q=pick(row, ["季別","季度","財報季別","季","Quarter","quarter","Q"])
-        y=roc_or_ad_year(year)
-        qn=num(q)
-        if y is not None and qn is not None and 1 <= int(qn) <= 4:
-            qi=int(qn)
-            return (y, qi, f"{y}Q{qi}")
-
-        # 再讀年月；同時支援西元 YYYYMM / YYYY-MM / 民國 YYYMM。
-        raw=pick(row, ["資料年月","財報年月","年月","資料日期","出表日期","報表日期","日期","Date","date"])
-        txt=str(raw or "").strip()
-        digits=re.sub(r"[^0-9]", "", txt)
-        if digits:
-            try:
-                if len(digits) >= 8:
-                    yy=int(digits[:4]); mo=int(digits[4:6])
-                elif len(digits) == 6:
-                    yy=int(digits[:4]); mo=int(digits[4:6])
-                elif len(digits) == 5:
-                    yy=int(digits[:3])+1911; mo=int(digits[3:5])
-                else:
-                    yy=None; mo=None
-                if yy is not None and 1 <= int(mo) <= 12:
-                    if 90 <= yy <= 150:
-                        yy += 1911
-                    return (int(yy),(int(mo)-1)//3+1,txt)
-            except Exception:
-                pass
-
-        # 最新快照有時沒有期間欄位：先給同一個 latest key，
-        # 配對時仍會要求 income/equity 都是 latest。
-        return (0,0,"最新財報")
-
-    def latest_report_quarter():
-        """依目前日期推定「已經通常公告」的最新財報季度。
-        這只在 API 缺少期間欄位時使用，並非用來替代有期間欄位的資料。
-        """
-        try:
-            d=taiwan_today()
-            y=int(d.year); m=int(d.month)
-        except Exception:
-            import datetime as _dt
-            d=_dt.date.today(); y=int(d.year); m=int(d.month)
-        if m <= 2:
-            return y-1, 3
-        if m <= 4:
-            return y-1, 4
-        if m <= 7:
-            return y, 1
-        if m <= 10:
-            return y, 2
-        return y, 3
-
-    code_alias=["公司代號","證券代號","股票代號","公司碼","SecuritiesCompanyCode","Code"]
-    net_alias=[
-        "歸屬於母公司業主之淨利（淨損）","歸屬於母公司業主之淨利（損）",
-        "歸屬於母公司業主之淨利","歸屬母公司業主淨利","歸屬母公司業主之淨利",
-        "母公司業主之淨利（損）","母公司業主之淨利",
-        "本期淨利（淨損）","本期淨利","本期淨損","本期稅後淨利","稅後淨利",
-        "稅後純益","歸屬母公司淨利","歸屬於母公司之淨利",
-        "本期綜合損益總額","綜合損益總額",
-        "ProfitAfterTax","NetIncome","NetProfit",
-    ]
-    eq_alias=[
-        "歸屬於母公司業主之權益","歸屬於母公司業主之權益合計",
-        "權益總額（歸屬於母公司業主）","歸屬母公司業主之權益",
-        "歸屬母公司業主權益","股東權益總額","權益總額","股東權益","業主權益",
-        "EquityAttributableToOwnersOfParent","TotalEquity","Equity",
-    ]
-
-    # 先抓 consolidated/ci；金融股若在 ci 快照缺欄位，再同批補一般財報端點。
-    # 不用推測 ROE，仍必須由同期間的損益＋權益配對後計算。
-    endpoints=[
-        (f"{TWSE_BASE}/opendata/t187ap06_L_ci","income","TWSE-ci"),
-        (f"{TWSE_BASE}/opendata/t187ap07_L_ci","equity","TWSE-ci"),
-        (f"{TPEX_BASE}/mopsfin_t187ap06_O_ci","income","TPEX-ci"),
-        (f"{TPEX_BASE}/mopsfin_t187ap07_O_ci","equity","TPEX-ci"),
-        (f"{TWSE_BASE}/opendata/t187ap06_L","income","TWSE"),
-        (f"{TWSE_BASE}/opendata/t187ap07_L","equity","TWSE"),
-        (f"{TPEX_BASE}/mopsfin_t187ap06_O","income","TPEX"),
-        (f"{TPEX_BASE}/mopsfin_t187ap07_O","equity","TPEX"),
-    ]
-
-    try:
-        fetched=fetch_json_bulk([u for u,_,_ in endpoints], timeout=7, workers=4)
-    except Exception as exc:
-        print(f"⚠️ 財報 ROE 批次讀取失敗：{exc}")
-        return {}
-
-    income={}; equity={}
-    for url,kind,market in endpoints:
-        rows=fetched.get(url)
-        if not isinstance(rows,list):
-            continue
-        for row in rows:
-            if not isinstance(row,dict):
-                continue
-            code=norm_code(pick(row,code_alias))
-            if code not in wanted:
-                continue
-            period=period_key(row)
-            if kind=="income":
-                value=num(pick(row,net_alias))
-                if value is None:
-                    continue
-                income.setdefault(code,[]).append((period,value,market))
-            else:
-                value=num(pick(row,eq_alias))
-                if value is None or value <= 0:
-                    continue
-                equity.setdefault(code,[]).append((period,value,market))
-
-    # 同一家公司可能同時有多筆季度資料；不要各自取「最新一筆」後再硬配。
-    # 先找損益與權益真正共有的最新期間，金融股尤其容易踩到這個差異。
-    for code in list(income):
-        income[code]=sorted(income[code], key=lambda x:x[0][:2], reverse=True)
-    for code in list(equity):
-        equity[code]=sorted(equity[code], key=lambda x:x[0][:2], reverse=True)
-
-    fallback_y, fallback_q=latest_report_quarter()
-    out={}
-    for code,records in income.items():
-        eqrecords=equity.get(code) or []
-        if not eqrecords:
-            continue
-        pair=None
-        # 優先同期間配對；沒有期間欄位時才退回最新快照。
-        eq_by_period={tuple(rec[0][:2]):rec for rec in eqrecords}
-        for rec in records:
-            ip,net,imarket=rec
-            if tuple(ip[:2]) in eq_by_period and tuple(ip[:2])!=(0,0):
-                pair=(rec,eq_by_period[tuple(ip[:2])]);break
-        if pair is None and any(tuple(rec[0][:2])==(0,0) for rec in records) and any(tuple(rec[0][:2])==(0,0) for rec in eqrecords):
-            pair=(next(rec for rec in records if tuple(rec[0][:2])==(0,0)), next(rec for rec in eqrecords if tuple(rec[0][:2])==(0,0)))
-        if pair is None:
-            continue
-        (ip,net,imarket),(ep,eq,emarket)=pair
-        if ip[:2] != (0,0):
-            y,q=ip[0],ip[1]
-            period_label=ip[2]
-        else:
-            y,q=fallback_y,fallback_q
-            period_label=f"{y}Q{q}（最新資料推定）"
-
-        annualize={1:4.0,2:2.0,3:4.0/3.0,4:1.0}.get(int(q),1.0)
-        roe=net*annualize/eq*100.0
-        if -200 <= roe <= 500:
-            out[code]={
-                "roe":round(roe,2),
-                "period":period_label,
-                "data_scope":f"{imarket}/{emarket} 最新累計財報年化；ROE 無期間欄位時依最新公告季度推定年化",
-            }
-
-    print(f"ℹ️ 策略研究室 ROE：{len(out)}/{len(wanted)} 檔可驗證；財報 API=8 個並行，含一般財報備援端點")
-    return out
-
-def _build_strategy_lab_payload():
-    """策略研究室：一次載入全部研究策略所需資料，切換策略只在前端換榜，不重新整理。"""
-    def pct_rank(items, reverse=False):
-        vals=[v for _,v in items if v is not None]
-        if not vals: return {}
-        ordered=sorted(set(vals), reverse=reverse)
-        n=max(1,len(ordered)-1)
-        return {v: (100.0 if len(ordered)==1 else (ordered.index(v)/n)*100.0) for v in ordered}
-
-    def make_rec(code, name, industry, metric, metric_label, tags, reason, scores=None, extra=None):
-        out={"code":str(code),"name":str(name or code),"industry":str(industry or ""),
-             "metric":metric,"metric_label":metric_label,"tags":list(tags or [])[:3],
-             "reason":reason,"scores":scores or {}}
-        if extra: out.update(extra)
-        return out
-
-    def extract_roe(row):
-        """從既有快照中找目前可驗證的 ROE；沒有就回傳 None。
-        這不是 point-in-time 歷史 ROE，因此只用來做「目前研究候選」，
-        不會拿來冒充完整 FinLab 歷史回測。
-        """
-        if not isinstance(row, dict):
-            return None
-        candidates = [
-            row.get("roe"), row.get("ROE"), row.get("roe_pct"),
-            row.get("roe_percent"), row.get("return_on_equity"),
-        ]
-        detail = row.get("detail")
-        if isinstance(detail, dict):
-            candidates += [detail.get("roe"), detail.get("ROE"), detail.get("roe_pct"), detail.get("roe_percent")]
-        for v in candidates:
-            try:
-                if v is not None and str(v).strip() != "":
-                    n=float(v)
-                    if -200 <= n <= 500:
-                        return n
-            except Exception:
-                pass
-        return None
-
-    try:
-        conn=get_db_connection(); cur=conn.cursor()
-        cur.execute("SELECT COUNT(*), MAX(period) FROM revenue_history")
-        revenue_count,revenue_period=cur.fetchone() or (0,None)
-        cur.execute("SELECT COUNT(DISTINCT code), COUNT(DISTINCT trade_date) FROM inst_history")
-        inst_count,inst_days=cur.fetchone() or (0,0)
-        cur.execute("""
-            WITH ranked AS (
-              SELECT r.code,r.cum_yoy_pct,r.yoy_pct,r.mom_pct,r.period,
-                     LAG(r.yoy_pct) OVER (PARTITION BY r.code ORDER BY r.period) AS prev_yoy_pct,
-                     LAG(r.cum_yoy_pct) OVER (PARTITION BY r.code ORDER BY r.period) AS prev_cum_yoy_pct,
-                     ROW_NUMBER() OVER (PARTITION BY r.code ORDER BY r.period DESC) AS rn
-              FROM revenue_history r
-              WHERE r.cum_yoy_pct IS NOT NULL
-            )
-            SELECT r.code,r.cum_yoy_pct,r.yoy_pct,r.mom_pct,r.period,
-                   r.prev_yoy_pct,r.prev_cum_yoy_pct,
-                   COALESCE(s.name,r.code),COALESCE(s.industry,'')
-            FROM ranked r
-            LEFT JOIN stock_info s ON s.code=r.code
-            WHERE r.rn=1
-            ORDER BY r.cum_yoy_pct DESC NULLS LAST
-        """)
-        rev_rows=cur.fetchall()
-        cur.close(); release_db_connection(conn)
-    except Exception as exc:
-        print(f"⚠️ 策略研究室資料讀取失敗：{exc}")
-        revenue_count=revenue_period=inst_count=inst_days=0; rev_rows=[]
-
-    # 研究宇宙優先使用已保存的黑馬完整快照，避免進實驗室時重新掃全市場。
-    universe=[]
-    try:
-        snap=_load_persisted_screener_snapshot("blackhorse")
-        if snap and isinstance(snap.get("rows"),list):
-            universe=snap["rows"]
-    except Exception as exc:
-        print(f"⚠️ 讀取策略研究股票池失敗：{exc}")
-    by_code={str(r.get("code")):r for r in universe if isinstance(r,dict) and re.fullmatch(r"\d{4}",str(r.get("code") or ""))}
-    # 名稱一律補自既有名稱快照，避免不同來源的研究列出現「只有代號」。
-    try:
-        name_map = get_name_map() or {}
-    except Exception:
-        name_map = {}
-    for c,r in by_code.items():
-        if not r.get("name") or str(r.get("name")) == c:
-            r["name"] = name_map.get(c) or r.get("name") or c
-
-    # 把營收資料補進研究宇宙；前 180 檔是為了讓營收動能不受黑馬當日排名限制。
-    rev_map={}
-    for row in rev_rows:
-        code=str(row[0]); rev_map[code]={"cum_yoy":row[1],"yoy":row[2],"mom":row[3],"period":row[4],"prev_yoy":row[5],"prev_cum_yoy":row[6],"name":row[7],"industry":row[8]}
-        if code not in by_code and len(by_code)<180:
-            by_code[code]={"code":code,"name":row[7] or name_map.get(code) or code,"industry":row[8]}
-    codes=list(by_code)[:180]
-
-    # ROE 安全回填：如果本次即時財報來源失敗，先保留「上一份已驗證研究快照」裡的 ROE。
-    # 這是為了避免重新整理研究室時，把原本經典四項已經有的 ROE 全部洗成「找不到」。
-    prior_roe_by_code={}
-    try:
-        _prior_shared=_load_shared_data_snapshot("strategy_lab", max_age_seconds=_STRATEGY_LAB_CACHE_TTL)
-        _prior_payload=(_prior_shared.get("payload") if _prior_shared else None) or {}
-        _prior_data=_prior_payload.get("strategy_data") if isinstance(_prior_payload,dict) else None
-        if isinstance(_prior_data,dict):
-            for _pk,_plist in _prior_data.items():
-                if not isinstance(_plist,list):
-                    continue
-                for _pr in _plist:
-                    if not isinstance(_pr,dict):
-                        continue
-                    _pc=str(_pr.get("code") or "").strip()
-                    if not re.fullmatch(r"\d{4,6}",_pc):
-                        continue
-                    _cands=[_pr.get("roe"),_pr.get("ROE"),_pr.get("roe_pct"),_pr.get("roe_percent")]
-                    _detail=_pr.get("detail")
-                    if isinstance(_detail,dict):
-                        _cands += [_detail.get("roe"),_detail.get("ROE"),_detail.get("roe_pct"),_detail.get("roe_percent")]
-                    for _rv in _cands:
-                        try:
-                            _n=float(_rv)
-                            if -200 <= _n <= 500:
-                                prior_roe_by_code[_pc]=_n
-                                break
-                        except Exception:
-                            pass
-    except Exception as _exc:
-        print(f"⚠️ 策略研究室舊 ROE 快照回填失敗：{_exc}")
-    for _c,_v in prior_roe_by_code.items():
-        if _c in by_code and by_code[_c].get("roe") in (None, "", "找不到"):
-            by_code[_c]["roe"]=_v
-            by_code[_c]["roe_source"]="既有研究資料回填"
-
-    # ROE 只在研究室預熱時抓一次，之後跟整份研究結果一起快取；不在使用者切換策略時重抓。
-    twse_roe={}
-    try:
-        twse_roe=_fetch_strategy_roe_from_twse(codes)
-    except Exception as exc:
-        print(f"⚠️ 策略研究室 TWSE ROE 計算失敗：{exc}")
-    for c,v in twse_roe.items():
-        if c in by_code:
-            by_code[c]["roe"]=v.get("roe")
-            by_code[c]["roe_period"]=v.get("period")
-            by_code[c]["roe_data_scope"]=v.get("data_scope")
-            by_code[c]["roe_source"]="即時財報計算"
-
-    # 法人與估值都是既有資料；不因切換策略再查一次。
-    try:
-        inst_data,_=_load_latest_institutional_history()
-    except Exception:
-        inst_data={}
-    try:
-        valuation=fetch_valuation() or {}
-    except Exception as exc:
-        print(f"⚠️ 策略研究室估值讀取失敗：{exc}"); valuation={}
-
-    # ROE 來源優先序：既有資料庫欄位 → 任一既有財務表的 ROE 欄位 →
-    # 若環境有 FinLab 套件與登入憑證，再讀公開資料欄位。沒有就維持「待建置」，不虛構。
-    roe_db={}
-    try:
-        conn=get_db_connection(); cur=conn.cursor()
-        cur.execute("""
-            SELECT table_name,column_name
-            FROM information_schema.columns
-            WHERE table_schema='public'
-              AND lower(column_name) IN ('roe','roe_pct','roe_percent','return_on_equity','roe_tax_after')
-            ORDER BY CASE WHEN lower(column_name)='roe' THEN 1 WHEN lower(column_name)='roe_pct' THEN 2 ELSE 3 END
-            LIMIT 8
-        """)
-        candidates=cur.fetchall() or []
-        for table,col in candidates:
-            try:
-                cur.execute(f'SELECT code, "{col}" FROM "{table}" WHERE "{col}" IS NOT NULL')
-                for code,val in cur.fetchall():
-                    try:
-                        n=float(val)
-                        if -200 <= n <= 500: roe_db[str(code)]=n
-                    except Exception:
-                        pass
-                if roe_db: break
-            except Exception:
-                continue
-        cur.close(); release_db_connection(conn)
-    except Exception as exc:
-        print(f"⚠️ 策略研究室 ROE 資料庫讀取失敗：{exc}")
-
-    if not roe_db:
-        try:
-            if os.getenv("FINLAB_TOKEN") or os.getenv("FINLAB_API_TOKEN"):
-                from finlab import data as _finlab_data
-                _roe = _finlab_data.get("fundamental_features:ROE稅後")
-                _roe = _roe.index_str_to_date()
-                if _roe is not None and len(_roe.index):
-                    latest = _roe.iloc[-1]
-                    for code,val in latest.items():
-                        try:
-                            n=float(val)
-                            if -200 <= n <= 500: roe_db[str(code)]=n
-                        except Exception:
-                            pass
-        except Exception as exc:
-            print(f"⚠️ FinLab ROE 尚未可用：{exc}")
-
-    # 把資料庫 ROE 補進研究宇宙。
-    for c,v in roe_db.items():
-        if c in by_code:
-            by_code[c]['roe']=v
-            by_code[c]['roe_source']='資料庫 ROE'
-
-    # 一次批次取得 1 年 spark 日線。這一份同時供價格動能與低波策略使用。
-    spark={}
-    if codes:
-        try:
-            spark=_fetch_yahoo_spark_bulk(codes,rng="6mo",force_refresh=False,market_map=get_market_map() or {})
-        except Exception as exc:
-            print(f"⚠️ 策略研究室價格批次失敗：{exc}")
-
-    def hist_metrics(code):
-        q=spark.get(code) or {}; closes=[float(x) for x in (q.get("closes") or []) if x not in (None,0)]
-        if len(closes)<20:return None
-        ret20=(closes[-1]/closes[-21]-1)*100 if len(closes)>=21 else None
-        ret60=(closes[-1]/closes[-61]-1)*100 if len(closes)>=61 else None
-        ret120=(closes[-1]/closes[-121]-1)*100 if len(closes)>=121 else None
-        series=closes[-121:] if len(closes)>=121 else closes[-61:]
-        daily=[series[i]/series[i-1]-1 for i in range(1,len(series)) if series[i-1]]
-        vol=(statistics.pstdev(daily)*100) if len(daily)>=20 else None
-        hi=max(series) if series else None; lo=min(series) if series else None
-        close=float(q.get("close") or series[-1]) if series else None
-        range_pos=((close-lo)/(hi-lo)*100) if hi is not None and lo is not None and hi>lo and close is not None else None
-        peak=series[0] if series else None; max_dd=0.0
-        for px in series:
-            peak=max(peak,px) if peak is not None else px
-            if peak: max_dd=min(max_dd,(px/peak-1)*100)
-        return {"close":close,"pct":q.get("pct"),"ret20":ret20,"ret60":ret60,"ret120":ret120,"vol":vol,"high120":hi,"low120":lo,"range_pos":range_pos,"max_drawdown":max_dd}
-
-    metrics={c:hist_metrics(c) for c in codes}
-    active_rows=[(c,by_code[c]) for c in codes]
-
-    # ROE：先使用既有快照可驗證的「目前 ROE」。
-    # 沒有 point-in-time 歷史資料時，不把它冒充成完整 FinLab 回測因子。
-    roe_items=[]
-    for c,r in active_rows:
-        rv=extract_roe(r)
-        if rv is not None:
-            roe_items.append((c,rv))
-    roe_items.sort(key=lambda x:x[1], reverse=True)
-    roe_recs=[]
-    for i,(c,v) in enumerate(roe_items[:25],1):
-        r=by_code[c]
-        roe_recs.append(make_rec(c,r.get("name"),r.get("industry"),v,"目前 ROE",["ROE品質"],f"目前可驗證 ROE {v:+.1f}%",extra={"rank":i,"roe":v,"data_scope":str(r.get("roe_data_scope") or "最新累計財報年化；非 point-in-time 歷史資料"),"detail_metrics":[("ROE",f"{v:.2f}%"),("財報期間",str(r.get("roe_period") or "最新財報")),("資料口徑",str(r.get("roe_data_scope") or "最新累計財報年化")),("ROE來源",str(r.get("roe_source") or "既有研究資料"))]}))
-
-    # 1. 營收動能
-    revenue_items=[]
-    for c,r in rev_map.items():
-        if r.get("cum_yoy") is None: continue
-        v=float(r["cum_yoy"])
-        # 先排除極端基期／資料異常值，避免 1,000,000% 類型的數字把研究榜洗掉。
-        # FinLab 公開的營收動能研究也使用 10%～150% 的月營收 YoY 範圍來降低基期失真。
-        if 10 <= v <= 150:
-            revenue_items.append((c,v))
-    revenue_items.sort(key=lambda x:x[1],reverse=True)
-    revenue_recs=[]
-    for i,(c,val) in enumerate(revenue_items[:25],1):
-        r=rev_map[c]; tags=[]
-        if val>=30: tags.append("累計YoY強")
-        elif val>0: tags.append("累計YoY+")
-        if r.get("yoy") is not None and float(r["yoy"])>0: tags.append("當月YoY+")
-        if r.get("mom") is not None and float(r["mom"])>0: tags.append("MoM+")
-        revenue_recs.append(make_rec(c,r["name"],r["industry"],val,"累計營收 YoY",tags,f"最新累計營收年增 {val:+.1f}%",extra={"rank":i,"period":str(r.get("period") or ""),"detail_metrics":[("最新累計營收年增",f"{val:+.1f}%"),("當月YoY",f'{float(r.get("yoy")):+.1f}%' if r.get("yoy") is not None else "待確認"),("MoM",f'{float(r.get("mom")):+.1f}%' if r.get("mom") is not None else "待確認"),("前期當月YoY",f'{float(r.get("prev_yoy")):+.1f}%' if r.get("prev_yoy") is not None else "待確認"),("累計YoY前期",f'{float(r.get("prev_cum_yoy")):+.1f}%' if r.get("prev_cum_yoy") is not None else "待確認"),("資料期別",str(r.get("period") or "最新"))]}))
-
-    # 2. 價格動能：120D 優先，資料不足才退回 60D，並把資料視窗寫清楚。
-    mom_items=[]
-    for c,r in active_rows:
-        m=metrics.get(c) or {}; v=m.get("ret120") if m.get("ret120") is not None else m.get("ret60")
-        if v is not None: mom_items.append((c,float(v)))
-    mom_items.sort(key=lambda x:x[1],reverse=True)
-    mom_recs=[]
-    for i,(c,v) in enumerate(mom_items[:25],1):
-        r=by_code[c]; window="120D" if (metrics[c] or {}).get("ret120") is not None else "60D"
-        mom_recs.append(make_rec(c,r.get("name"),r.get("industry"),v,window+" 報酬",[window+"動能",("正報酬" if v>0 else "負報酬")],f"近{window}報酬 {v:+.1f}%",extra={"rank":i,"detail_metrics":[("20日報酬",f"{float((metrics[c] or {}).get("ret20")):+.1f}%" if (metrics[c] or {}).get("ret20") is not None else "待確認"),("60日報酬",f"{float((metrics[c] or {}).get("ret60")):+.1f}%" if (metrics[c] or {}).get("ret60") is not None else "待確認"),("120日報酬",f"{float((metrics[c] or {}).get("ret120")):+.1f}%" if (metrics[c] or {}).get("ret120") is not None else "待確認"),("現價",f"{float((metrics[c] or {}).get("close")):.2f}" if (metrics[c] or {}).get("close") is not None else "待確認")]}))
-
-    # 3. 低波：波動越低越前。
-    lowvol_items=[(c,float((metrics[c] or {}).get("vol"))) for c in codes if (metrics[c] or {}).get("vol") is not None]
-    lowvol_items.sort(key=lambda x:x[1])
-    lowvol_recs=[]
-    for i,(c,v) in enumerate(lowvol_items[:25],1):
-        r=by_code[c]; m=metrics[c] or {}; lowvol_recs.append(make_rec(c,r.get("name"),r.get("industry"),v,"近120D/60D波動",["低波"],f"歷史日報酬波動度約 {v:.2f}%",extra={"rank":i,"detail_metrics":[("波動率",f"{v:.2f}%"),("120日最高",f"{float(m.get("high120")):.2f}" if m.get("high120") is not None else "待確認"),("120日最低",f"{float(m.get("low120")):.2f}" if m.get("low120") is not None else "待確認"),("目前區間位置",f"{float(m.get("range_pos")):.0f}%" if m.get("range_pos") is not None else "待確認"),("最大回撤",f"{float(m.get("max_drawdown")):.1f}%" if m.get("max_drawdown") is not None else "待確認")]}))
-
-    # 4. 價值：低 PB＋低 PE＋高殖利率；至少有一項資料才入榜。
-    value_items=[]
-    for c in codes:
-        v=valuation.get(c) or {}; pb=v.get("pb"); pe=v.get("pe"); dy=v.get("yield")
-        nums=[]
-        if pb is not None and float(pb)>0: nums.append(("PB",float(pb)))
-        if pe is not None and float(pe)>0: nums.append(("PE",float(pe)))
-        if dy is not None: nums.append(("殖利率",float(dy)))
-        if nums:
-            # 各指標先做簡單橫斷面百分位，再取平均；方向：PB/PE越低越好、殖利率越高越好。
-            value_items.append((c,pb,pe,dy))
-    # 用排序名次組合，避免不同單位直接相加。
-    def rankmap(vals,ascending=True):
-        vals=[x for x in vals if x is not None]
-        order=sorted(set(vals),reverse=not ascending); n=max(1,len(order)-1)
-        # rankmap 的輸出一律「越好越高」：ascending=True 時最小值拿 100。
-        return {v:(100 if len(order)==1 else (100 - order.index(v)/n*100)) for v in order}
-    pb_rank=rankmap([float(x[1]) for x in value_items if x[1] is not None],True)
-    pe_rank=rankmap([float(x[2]) for x in value_items if x[2] is not None],True)
-    dy_rank=rankmap([float(x[3]) for x in value_items if x[3] is not None],False)
-    val_scored=[]
-    for c,pb,pe,dy in value_items:
-        parts=[]
-        if pb is not None: parts.append(pb_rank.get(float(pb),50))
-        if pe is not None: parts.append(pe_rank.get(float(pe),50))
-        if dy is not None: parts.append(dy_rank.get(float(dy),50))
-        score=sum(parts)/len(parts) if parts else None
-        val_scored.append((c,score,pb,pe,dy))
-    val_scored.sort(key=lambda x:x[1] if x[1] is not None else -1,reverse=True)
-    value_recs=[]
-    for i,(c,score,pb,pe,dy) in enumerate(val_scored[:25],1):
-        r=by_code[c]; facts=[]
-        if pb is not None:facts.append(f"PB {float(pb):.2f}")
-        if pe is not None:facts.append(f"PE {float(pe):.1f}")
-        if dy is not None:facts.append(f"殖利率 {float(dy):.2f}%")
-        value_recs.append(make_rec(c,r.get("name"),r.get("industry"),score,"價值綜合排名",["低PB/PE","高殖利率"],"、".join(facts),extra={"rank":i,"pb":pb,"pe":pe,"yield":dy,"detail_metrics":[("本益比 PE",f"{float(pe):.1f} 倍" if pe is not None else "待確認"),("PE 研究門檻","≤ 15 倍"),("股價淨值比 PB",f"{float(pb):.2f} 倍" if pb is not None else "待確認"),("PB 研究門檻","≤ 1.5 倍"),("殖利率",f"{float(dy):.2f}%" if dy is not None else "待確認"),("殖利率研究門檻","≥ 4%"),("符合估值條件",f"{sum([pe is not None and float(pe)<=15,pb is not None and float(pb)<=1.5,dy is not None and float(dy)>=4])}/3")]}))
-
-    # 5. 籌碼：用「法人淨買超張數／當日成交張數」衡量強度，避免單純比張數。
-    chip_items=[]
-    for c in codes:
-        inst=inst_data.get(c) or {}; q=spark.get(c) or {}; lots=inst.get("total_net_lots")
-        vol=q.get("volume")
-        if lots is None or not vol: continue
-        turnover_lots=max(float(vol)/1000,1)
-        strength=float(lots)/turnover_lots*100
-        chip_items.append((c,strength,int(float(lots))))
-    chip_items.sort(key=lambda x:x[1],reverse=True)
-    chip_recs=[]
-    for i,(c,v,lots) in enumerate(chip_items[:25],1):
-        r=by_code[c]; chip_recs.append(make_rec(c,r.get("name"),r.get("industry"),v,"法人／成交強度",["法人淨買超" if lots>0 else "法人淨賣超"],f"法人淨額 {lots:+,} 張，約占當日成交量 {v:+.2f}%",extra={"rank":i,"net_lots":lots,"detail_metrics":[("今日法人淨買超",f"{lots:+,} 張"),("占當日成交量",f"{v:+.2f}%"),("估算名目金額",f"約 {abs(float(lots))*float((spark.get(c) or {}).get("close") or 0)*1000/1e8:.2f} 億元" if (spark.get(c) or {}).get("close") else "待確認"),("計算方式","股價 × 淨買超張數 × 1,000；不代表實際資金流入"),("資料口徑","最新可用法人資料；詳細20日圖表按需載入")]}))
-
-    # 6. 成長：營收＋營收加速度，先以目前可驗證的月營收資料運作。
-    growth_items=[]
-    for c,r in rev_map.items():
-        cy=r.get("cum_yoy"); y=r.get("yoy"); m=r.get("mom")
-        if cy is None: continue
-        cyv=float(cy)
-        if not (-100 < cyv <= 1500): continue
-        # 極端基期／缺值造成的單月 YoY 不拿來主導「成長性」排序。
-        # 仍保留累計 YoY 與 MoM，讓成長性回答「速度／加速度」，而不是被異常百分比洗榜。
-        yv=float(y) if y is not None else None
-        mv=float(m) if m is not None else None
-        if yv is not None and not (-100.0 < yv <= 1500.0):
-            yv=None
-        if mv is not None and not (-100.0 < mv <= 1000.0):
-            mv=None
-        accel=(yv if yv is not None else cyv)*0.6 + cyv*0.4 + (mv if mv is not None else 0)*0.2
-        growth_items.append((c,accel))
-    growth_items.sort(key=lambda x:x[1],reverse=True)
-    growth_recs=[]
-    for i,(c,v) in enumerate(growth_items[:25],1):
-        r=rev_map[c]
-        yraw=float(r["yoy"]) if r.get("yoy") is not None else None
-        mraw=float(r["mom"]) if r.get("mom") is not None else None
-        if yraw is not None and not (-100.0 < yraw <= 1500.0):
-            growth_reason=f"累計YoY {float(r['cum_yoy']):+.1f}%；當月YoY {yraw:+.1f}% 屬極端基期，未納入成長性排序"
-        else:
-            growth_reason=f"累計YoY {float(r['cum_yoy']):+.1f}%、當月YoY {yraw:+.1f}%" if yraw is not None else f"累計YoY {float(r['cum_yoy']):+.1f}%"
-        growth_recs.append(make_rec(c,r["name"],r["industry"],v,"成長速度／加速度",["累計成長","當月速度","加速度"],growth_reason,extra={"rank":i,"detail_metrics":[("累計營收YoY",f"{float(r['cum_yoy']):+.1f}%"),("當月營收YoY",f"{yraw:+.1f}%" if yraw is not None else "待確認"),("月增率MoM",f"{mraw:+.1f}%" if mraw is not None else "待確認"),("研究口徑","極端基期 YoY 不直接主導排序")]}))
-
-    # 7. 混合：目前先做可驗證的四路交集分數，不冒充完整 FinLab。
-    maps={}
-    for key,items in (("營收動能",revenue_items),("價格動能",mom_items),("低波動",[(c,-v) for c,v in lowvol_items]),("價值",[(c,v) for c,v,_,_,_ in val_scored])):
-        ordered=sorted(items,key=lambda x:x[1],reverse=True); maps[key]={c:i for i,(c,_) in enumerate(ordered,1)}
-    hybrid=[]
-    for c in codes:
-        ranks=[maps[k][c] for k in maps if c in maps[k]]
-        if len(ranks)>=2: hybrid.append((c,sum(1/r for r in ranks),ranks))
-    hybrid.sort(key=lambda x:x[1],reverse=True)
-    hybrid_recs=[]
-    hybrid_labels={"營收動能":"營收成長","價格動能":"股價趨勢","低波動":"價格穩定度","價值":"估值條件"}
-    for i,(c,score,ranks) in enumerate(hybrid[:25],1):
-        r=by_code[c]
-        factor_rank_map={}
-        for fk in maps:
-            if c in maps[fk]:
-                factor_rank_map[hybrid_labels.get(fk,fk)]=maps[fk][c]
-        hit_names=list(factor_rank_map.keys())
-        detail_text="、".join([f"{name}第{rank}名" for name,rank in factor_rank_map.items()])
-        reason=(f"符合 {len(ranks)}/4 個研究條件" + (f"：{detail_text}" if detail_text else ""))
-        hybrid_recs.append(make_rec(c,r.get("name"),r.get("industry"),score,"多條件共識",[f"{len(ranks)}/4 條件有排名"],reason,extra={"rank":i,"factor_ranks":ranks,"factor_rank_map":factor_rank_map,"factor_names":hit_names,"hit_count":len(ranks),"matched_factors":hit_names,"factor_pass":{lab:(lab in hit_names) for lab in hybrid_labels.values()},"score_explanation":"這是研究排序用的共識分數；同時納入的條件越多、各條件排名越前，分數越高，不是報酬率或百分比。"}))
-
-    # 8. 經典四項：真正計算「ROE＋股價趨勢＋價格穩定度＋營收成長」。
-    # 不再使用空陣列；每一檔股票逐項判定，並保留每一項的實際數據供詳情卡使用。
-    composite=[]
-    valid_mom=[v for c,v in mom_items if v is not None]
-    valid_vol=[v for c,v in lowvol_items if v is not None]
-    vol_median=statistics.median(valid_vol) if valid_vol else None
-    roe_by={c:v for c,v in roe_items}
-    mom_by={c:v for c,v in mom_items}
-    vol_by={c:v for c,v in lowvol_items}
-    # 百分位分數：動能／營收／ROE 越高越前；波動率越低越前。
-    def percentile_score(values, value, reverse=False):
-        vals=[float(x) for x in values if x is not None]
-        if not vals or value is None: return None
-        vals=sorted(vals)
-        if reverse: vals=list(reversed(vals))
-        if len(vals)==1: return 100.0
-        rank=sum(1 for x in vals if (x>=value if reverse else x<=value))
-        return max(0.0,min(100.0,(rank/len(vals))*100.0))
-    for c in codes:
-        r=by_code[c]; rv=roe_by.get(c); mv=mom_by.get(c); vv=vol_by.get(c); rr=rev_map.get(c) or {}
-        cy=rr.get("cum_yoy");
-        if rv is None or mv is None or vv is None or cy is None: continue
-        # 四項的「通過」定義寫死且透明：ROE>=15%、120D/60D報酬>0、波動率不高於全體中位數、累計營收YoY>=10%。
-        passes=[rv>=15.0, mv>0.0, vv<=vol_median if vol_median is not None else False, float(cy)>=10.0]
-        hit=sum(1 for x in passes if x)
-        if hit<2: continue
-        roe_score=max(0.0,min(100.0,rv/30.0*100.0))
-        mom_score=percentile_score(valid_mom,mv,False) or 0.0
-        stability_score=percentile_score(valid_vol,vv,True) or 0.0
-        revenue_score=percentile_score([x[1] for x in revenue_items],float(cy),False) or 0.0
-        score=roe_score*0.20+mom_score*0.20+stability_score*0.40+revenue_score*0.20
-        m=metrics[c] or {}
-        window="120D" if m.get("ret120") is not None else "60D"
-        factor_names=[]; factor_details=[]
-        labels=["公司獲利能力","股價趨勢","價格穩定度","營收成長"]
-        vals=[passes[0],passes[1],passes[2],passes[3]]
-        for lab,ok in zip(labels,vals):
-            factor_names.append(lab+((" ✓") if ok else " ×"))
-        reason=f"符合 {hit}/4 項；ROE {rv:.1f}%、{window}報酬 {mv:+.1f}%、波動 {vv:.2f}%、累計營收YoY {float(cy):+.1f}%"
-        detail_metrics=[
-            ("四項通過",f"{hit}/4"),("ROE",f"{rv:.2f}%"),("ROE門檻","≥15%"),
-            (f"{window}報酬",f"{mv:+.1f}%"),("股價趨勢門檻","> 0%"),
-            ("波動率",f"{vv:.2f}%"),("全體波動中位數",f"{vol_median:.2f}%" if vol_median is not None else "待確認"),
-            ("120日價格區間",f"{float(m.get('low120')):.2f} ～ {float(m.get('high120')):.2f}" if m.get("low120") is not None and m.get("high120") is not None else "待確認"),
-            ("目前區間位置",f"{float(m.get('range_pos')):.0f}%" if m.get("range_pos") is not None else "待確認"),
-            ("最大回撤",f"{float(m.get('max_drawdown')):.1f}%" if m.get("max_drawdown") is not None else "待確認"),
-            ("當月營收YoY",f"{float(rr.get('yoy')):+.1f}%" if rr.get("yoy") is not None else "待確認"),
-            ("去年同期對照",f"前期當月YoY {float(rr.get('prev_yoy')):+.1f}%" if rr.get("prev_yoy") is not None else "前期資料待確認"),
-            ("累計營收YoY",f"{float(cy):+.1f}%"),
-        ]
-        composite.append((c,score,hit,vals,detail_metrics,factor_names,reason,rv))
-    composite.sort(key=lambda x:(x[2],x[1]),reverse=True)
-    composite_recs=[]
-    for i,(c,score,hit,vals,details,factor_names,reason,rv) in enumerate(composite[:25],1):
-        r=by_code[c]
-        tags=[f"{hit}/4通過"]+["ROE通過" if vals[0] else "ROE未過","趨勢通過" if vals[1] else "趨勢未過"]
-        composite_recs.append(make_rec(c,r.get("name"),r.get("industry"),score,"經典四項綜合分",tags[:3],reason,extra={"rank":i,"hit_count":hit,"roe":rv,"roe_period":r.get("roe_period"),"factor_names":factor_names,"matched_factors":[labels[j] for j in range(4) if vals[j]],"factor_pass":dict(zip(labels,vals)),"detail_metrics":details,"score_explanation":"經典四項：ROE 20%＋股價趨勢 20%＋價格穩定度 40%＋營收成長 20%。4 項是否通過採固定門檻判定；綜合分用各項橫斷面分數加權。"}))
-
-    strategy_data={
-        "營收動能":revenue_recs,"價格動能":mom_recs,"低波動":lowvol_recs,"價值":value_recs,
-        "籌碼":chip_recs,"成長":growth_recs,"混合":hybrid_recs,
-        # 目前 ROE：若快照有可驗證欄位就先提供研究候選；完整四因子仍需 point-in-time ROE。
-        "ROE品質":roe_recs,"四因子複合":composite_recs
-    }
-    return {
-        "ok":True,"version":"F5","strategy_data":strategy_data,
-        "built_at":datetime.now(timezone.utc).isoformat(),
-    }
-
-
 # 手機上的選股清單：一檔一張小卡。套牢籌碼分布在點開的詳細頁就有，清單裡不再每檔重複一列；
 # 沒有訊號時的空白列也拿掉。放在頁面內容裡，主畫面 App 的舊外框也會套用。
 WORKBENCH_COMPACT_CSS = """<style id="wb-compact-css">
@@ -56880,24 +56037,6 @@ def web_workbench_strategy_detail(uid):
         except Exception: pass
         print(f"⚠️ 研究圖表按需資料失敗（{kind}/{code}）：{exc}")
         return _workbench_json_response({"ok":False,"error":"詳細圖表資料暫時無法取得。"},503)
-
-@app.route("/web/api/workbench/strategy-lab")
-@web_login_required
-def web_workbench_strategy_lab(uid):
-    try:
-        force_refresh = request.args.get("refresh") == "1"
-        payload = _load_strategy_lab_shared_cache(force_refresh=force_refresh)
-        if not payload:
-            payload = _normalize_strategy_lab_payload(_build_strategy_lab_payload())
-        saved = bool(payload.get("view"))
-        view = _strategy_lab_view(payload)
-        if not saved and payload.get("view"):
-            _save_strategy_lab_shared_cache(payload)
-        return _workbench_json_response({"ok": True, "view": view})
-    except Exception as exc:
-        print(f"❌ 策略研究室 API 失敗（uid={uid}）：{exc}")
-        return _workbench_json_response({"ok": False, "error": "策略研究設定暫時無法載入。"}, 503)
-
 
 @app.route("/web/api/workbench/snapshot")
 @web_login_required
@@ -61594,6 +60733,54 @@ def _queue_caution():
     run_in_background("避雷", job)
 
 
+_MONTHLY_JOB = {"at": 0.0, "done": "", "reminded": ""}
+
+
+def _queue_monthly_list(now):
+    """避雷更新完後，接著走「每月換」今天的帳；選股日要等到晚上才選。"""
+    import monthly_list
+    day = _CAUTION_JOB["done"]
+    if not day or _MONTHLY_JOB["done"] == day or time.time() - _MONTHLY_JOB["at"] < 240:
+        return
+    if not _background_work_memory_safe(reserve_mb=80, label="每月換"):
+        return
+    _MONTHLY_JOB["at"] = time.time()
+
+    def job():
+        store = _SwingStore()
+        before = store.load(monthly_list.STATE_KEY) or {}
+        if before.get("done") == day:
+            _MONTHLY_JOB["done"] = day
+            return "每月換 今天已算好"
+        told = {(n["day"], n["event_key"]) for n in before.get("news") or []}
+        state, done, note = monthly_list.update(before, now.replace(tzinfo=None), store, requests, is_trading_day=is_twse_trading_day)
+        state["done"] = day if done else None
+        store.save(monthly_list.STATE_KEY, state)
+        _push_monthly_news([n for n in state.get("news") or [] if (n["day"], n["event_key"]) not in told])
+        if done:
+            _MONTHLY_JOB["done"] = day
+        return note
+
+    run_in_background("每月換", job)
+
+
+def _queue_monthly_reminder(now):
+    """選股隔天開盤前再提醒一次要賣要買什麼。"""
+    import monthly_list
+    today = now.strftime("%Y%m%d")
+    if not (8, 30) <= (now.hour, now.minute) < (9, 0) or _MONTHLY_JOB["reminded"] == today or not is_twse_trading_day(now.date()):
+        return
+    _MONTHLY_JOB["reminded"] = today
+    store = _SwingStore()
+    state = store.load(monthly_list.STATE_KEY)
+    news = monthly_list.pending_news(state)
+    if not news or state.get("reminded") == today:
+        return
+    state["reminded"] = today
+    store.save(monthly_list.STATE_KEY, state)
+    _push_monthly_news(news, morning=True)
+
+
 def _revenue_growth(periods):
     """{期別: {代號: 單月年增%}}，讀已存的月營收。"""
     conn = get_db_connection()
@@ -61663,15 +60850,18 @@ def _swing_flows(codes, days=20):
 @web_login_required
 def web_workbench_swing(uid):
     """選股台「波段」分頁：只讀已算好的名單，不在請求裡計算。"""
+    import monthly_list
     import swing_list
-    state = _SwingStore().load(swing_list.STATE_KEY)
+    store = _SwingStore()
+    state, monthly = store.load(swing_list.STATE_KEY), store.load(monthly_list.STATE_KEY)
     chart_css = _stock_detail_css().replace("#sp-detail", "#swing-list")
     now, times, until = taiwan_now(), (), None
     if state and state.get("books"):
         times, until = swing_list.schedule(state, now.replace(tzinfo=None), is_twse_trading_day)
         until = max(int((until - now.replace(tzinfo=None)).total_seconds()), 60)
     return _workbench_json_response({"ok": True, "fresh_seconds": until or 120, "html": f"<style>{chart_css}</style>"
-                                    + swing_list.render_page_body(state, times)})
+                                    + swing_list.render_page_body(
+                                        state, times, monthly_list.render_panel(monthly, now.date(), is_twse_trading_day), monthly_list.CSS)})
 
 
 @app.get("/web/api/workbench/swing-flow")

@@ -6,6 +6,7 @@
 - 每檔先買七成，漲 5% 再加三成；從買進後最高收盤回落 25% 就賣；曾經漲到 30% 以上的改成回落 15%。出場價只會跟著往上。
 - 選股日還在前 30 名就續抱；掉出去才賣，空位由前面的名次補。
 - 每天收盤檢查：跌破前 20 天最低收盤（支撐）或平均成本 15% 就賣，先到先賣；大盤收在 20 日均線下、或 20 日均線低於 60 日均線，就全部賣掉。
+- 大盤要兩關都過才買：收盤站上月線、月線在季線上面（頁面「能不能進場」那張卡）。
 - 訊號當天收盤後出，下一個交易日開盤價成交；開盤就跌停當作賣不掉，再等一天。
 
 規則來自 2022–2026 回測（見 docs/swing-list.md），上線後的成績才算數。
@@ -41,6 +42,7 @@ INDEX_NAME = "發行量加權股價指數"
 REV_URL = "https://mopsov.twse.com.tw/nas/t21/{market}/t21sc03_{roc}_{month}_{kind}.html"
 STATE_KEY = "swing_list:state"
 READY_AT = time(15, 30)      # 收盤資料大致到齊，這之後才更新
+KEEP_DAYS = 125             # 收盤多留幾天，「每月換」要看 120 天均線
 RULES = "20261223b"          # 挑股規則改了就換；還沒進場的帳會用新規則重排一次
 _HEADERS = {"User-Agent": "Mozilla/5.0"}
 
@@ -509,8 +511,8 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2, is_t
         store.save(day_key(text), snapshot)
         have.add(text)
     state["closed"] = sorted(closed)[-60:]
-    state["days"] = sorted(have)[-80:]
-    for old in sorted(have)[:-80]:
+    state["days"] = sorted(have)[-KEEP_DAYS:]
+    for old in sorted(have)[:-KEEP_DAYS]:
         store.delete(day_key(old))
 
     days = state["days"]
@@ -615,6 +617,13 @@ CSS = """
 .sw-q>summary::-webkit-details-marker{display:none}.sw-q>summary:after{content:"";flex:none;width:8px;height:8px;margin-right:4px;border:solid #8290A0;border-width:0 2px 2px 0;transform:rotate(45deg)}.sw-q[open]>summary:after{transform:rotate(225deg)}
 :root[data-ui-theme=night] .sw-fac>div{background:#223240}:root[data-ui-theme=night] .sw-chips span{background:#223240;color:#DCE6EE}:root[data-ui-theme=night] .sw-chips.out span{background:#133326;color:#7FDDB2}
 :root[data-ui-theme=night] #swing-list :is(.sw-step p,.sw-q p,.sw-fac small){color:#A9B8C6!important;-webkit-text-fill-color:#A9B8C6!important}
+.sw-gate{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:11px;align-items:center;padding:11px 0;border-top:1px solid var(--sw-line,#EDF0F4)}
+.sw-gate>i{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#8290A0;color:#fff;font-style:normal;font-size:13px;font-weight:800}.sw-gate.ok>i{background:#1F5C87}
+.sw-gate b{font-size:15px;font-weight:700}.sw-gate p{display:flex;justify-content:space-between;gap:8px;margin:0;font-size:12.5px;color:var(--ink-soft,#526071)}.sw-gate em{min-width:62px;text-align:right;font-style:normal;font-size:14px;font-weight:800;white-space:nowrap}
+.sw-gbar{position:relative;height:8px;margin:7px 0 6px;border-radius:4px;background:var(--sw-line,#E8EDF2)}.sw-gbar:after{content:"";position:absolute;left:70%;top:-3px;width:2px;height:14px;border-radius:1px;background:var(--ink,#1D2939)}
+.sw-gbar u{display:block;height:100%;border-radius:4px;background:#A9B6C3;transform-origin:left;animation:sw-wide .42s cubic-bezier(.22,.8,.26,1) both}.sw-gate.ok .sw-gbar u{background:#1F5C87}
+@layer sbstyle{:root:is([data-ui-theme=night],[data-ui-theme=neon]) #app-page-content #swing-list summary .up{color:#FF7A70!important;-webkit-text-fill-color:#FF7A70!important}:root:is([data-ui-theme=night],[data-ui-theme=neon]) #app-page-content #swing-list summary .down{color:#4FCB94!important;-webkit-text-fill-color:#4FCB94!important}}
+:root[data-ui-theme=night] .sw-gate.ok .sw-gbar u{background:#69B7DE}
 .sw-log{display:grid;grid-template-columns:46px 42px minmax(0,1fr) auto;gap:8px;padding:9px 0;border-top:1px solid var(--sw-line,#EDF0F4);font-size:13px}
 .sw-log small{display:block;color:var(--ink-soft,#667085);font-size:12px}
 .sw-note{line-height:1.7;margin:0 4px 16px}
@@ -658,7 +667,11 @@ CSS = """
 :root[data-ui-theme=night] #swing-list :is(.sw-flow small,.sw-flow-w span){color:#A9B8C6!important;-webkit-text-fill-color:#A9B8C6!important}
 .sw-month{display:grid;grid-template-columns:62px 1fr 1fr 40px;gap:8px;align-items:center;padding:9px 0;border-top:1px solid var(--sw-line,#EDF0F4);font-size:13px;font-weight:500}
 .sw-month em{justify-self:end;font-style:normal;font-size:14px;font-weight:800}
-.sw-pick{position:absolute;opacity:0;pointer-events:none}.sw-panel{display:none}
+.sw-pick{position:absolute;opacity:0;pointer-events:none}.sw-panel,.sw-mode{display:none}
+.sw-sizes.two{grid-template-columns:1fr 1fr}
+#sw-mode-week:checked~.sw-mode[data-mode=week],#sw-mode-month:checked~.sw-mode[data-mode=month]{display:block}
+#stockbot-app #app-page-content #swing-list :is(#sw-mode-week:checked~.sw-sizes label[for=sw-mode-week],#sw-mode-month:checked~.sw-sizes label[for=sw-mode-month]){background:#1F5C87!important;color:#fff!important;-webkit-text-fill-color:#fff!important}
+#sw-mode-week:focus-visible~.sw-sizes label[for=sw-mode-week],#sw-mode-month:focus-visible~.sw-sizes label[for=sw-mode-month]{outline:2px solid #69B7DE;outline-offset:2px}
 .sw-sizes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:10px 0 0;padding:4px;border-radius:14px;background:#E8EDF2}
 .sw-sizes label{display:grid;place-items:center;min-height:40px;border-radius:11px;font-size:14px;font-weight:700;color:#526071;cursor:pointer}
 :root[data-ui-theme=night] .sw-sizes{background:#223240}:root[data-ui-theme=night] .sw-sizes label{color:#A9B8C6}
@@ -904,17 +917,18 @@ def _backtest(size):
 FACTORS = (("漲得多", "近 60 天的漲幅"), ("夠活潑", "近 20 天每天漲跌的幅度"),
            ("營收好", "最新月營收，離一年最高多近"))
 STEPS = (
+    ("看", "先看大盤，兩關都過才買", "沒有固定點數，看均線。兩關都過之後，等那週最後一個交易日收盤選股，下個開盤日才買。",
+     ("大盤收盤站上月線（20 日均線）", "月線在季線（60 日均線）上面")),
     ("挑", "每週五收盤後排一次名次", "三項各占三分之一，加起來由高排到低，從第 1 名往下買。",
      ("週五休市就提前一個交易日", "股價 10–1000 元", "平均一天成交 3 億以上", "60 天漲超過 150% 不買", "股價在季線下不買")),
     ("買", "下個開盤日進場，每檔錢一樣多", "先買七成，方向對了再補滿。開盤就漲停買不到，放棄不追。",
      ("先買 70%", f"漲 {ADD_AT * 100:.0f}% 再買 30%")),
     ("抱", "還強就不賣", "選股日還在前 30 名就續抱，時間到也不用換。", ("前 30 名續抱", "掉出去才換")),
     ("賣", "每天收盤檢查，碰到一項就賣", "出場價只會跟著股價往上調，不會往下。跌停賣不掉，就一直掛到賣掉。",
-     (f"跌破前 {SUPPORT_DAYS} 天最低收盤", f"比平均成本低 {STOP * 100:.0f}%", f"從最高收盤回落 {TRAIL * 100:.0f}%", f"漲過 {LOCK_AT * 100:.0f}% 後，回落 {LOCK_TRAIL * 100:.0f}%", "選股日掉出前 30 名", "大盤轉弱，全部賣")),
+     (f"跌破前 {SUPPORT_DAYS} 天最低收盤", f"比平均成本低 {STOP * 100:.0f}%", f"從最高收盤回落 {TRAIL * 100:.0f}%", f"漲過 {LOCK_AT * 100:.0f}% 後，回落 {LOCK_TRAIL * 100:.0f}%", "選股日掉出前 30 名", "大盤兩關少一關，全部賣")),
 )
 QUESTIONS = (
     ("為什麼是週五選、週一買？", "五年測下來，週五收盤選、週一開盤買 3 檔平均每年 +53%，週四選 +41%。但拖到收盤才買就沒差別（+28% 和 +30%），所以重點是開盤就買。"),
-    ("怎樣算大盤轉強、轉弱？", "加權指數收在月線上，而且月線高於季線，才算強。少一項就算弱：隔天全部賣掉，等週五選股時轉強再買。"),
     ("法人有買，會加分嗎？", "不會，法人圖是給你參考的。把法人買超放進排名測過：2024 年 11 月以後變好，2022 到 2024 年 9 月卻明顯變差，不穩定就不採用。"),
     ("漲很多了還追？", "會買漲多的，但 60 天漲超過 150% 不買。五年測下來，等拉回或靠近支撐才買，成績反而比較差。"),
     ("賺到的會吐回去多少？", "100 元買、最高收 120，最慢跌破 90 就賣；最高收過 130 以上就收緊，像漲到 150，跌破 127.5 就賣。隔天才成交，遇到跌停會更低。"),
@@ -936,8 +950,32 @@ def _rules_card():
             f'<div class="sw-card"><h4>常見問題</h4>{asked}</div>')
 
 
+def _gate_card(book):
+    """能不能進場：大盤的兩關，現在幾點、還差多少。"""
+    closes = book["index"]
+    if len(closes) < 60:
+        return ""
+    now, month, quarter = closes[-1], sum(closes[-20:]) / 20, sum(closes[-60:]) / 60
+    day, rows = _md(book["curve"][-1][0]), []
+    for title, name, value, base_name, base in (("大盤站上月線", "大盤", now, "月線", month), ("月線在季線上面", "月線", month, "季線", quarter)):
+        passed = value > base
+        low, high = min(value, base), max(value, base)
+        # 刻度線在 70%，條子長度照比例，差 10% 就到頭
+        width = 70 + max(min((value / base - 1) / 0.1, 1), -1) * 30
+        rows.append(f'<div class="sw-gate{" ok" if passed else ""}"><i>{"✓" if passed else "✕"}</i><div><b>{title}</b>'
+                    f'<div class="sw-gbar"><u style="width:{width:.0f}%"></u></div>'
+                    f'<p>{name} {value:,.0f}<span>{base_name} {base:,.0f}</span></p></div>'
+                    f'<em>{"過了" if passed else f"還差 {round(high) - round(low):,}"}</em></div>')
+    passed = sum(value > base for value, base in ((now, month), (month, quarter)))
+    if passed == 2:
+        head, note = "可以進場", "兩關都過。每週最後一個交易日收盤選股，下個開盤日買。手上有股票時少一關，下個開盤日全部賣。"
+    else:
+        head, note = f"先不要買，過了 {passed} 關", "兩關都過才買。過了之後，還要等那週最後一個交易日收盤選股，下個開盤日才進場。"
+    return f'<div class="sw-card"><h4>{head}<small>{day} 收盤</small></h4>{"".join(rows)}<p class="sw-note" style="margin:10px 0 8px">{note}</p></div>'
+
+
 def _book_panel(book, times=()):
-    parts = [_hero(book, times), _actions(book)]
+    parts = [_hero(book, times), _gate_card(book), _actions(book)]
     if book["holdings"]:
         held = sorted(book["holdings"].items(), key=lambda item: -_gain(item[1]))
         day = _md(book["curve"][-1][0])
@@ -1001,7 +1039,8 @@ def _log_card(book):
     return f'<div class="sw-card"><h4>買賣紀錄<small>最近 20 筆</small></h4>{rows}</div>'
 
 
-def render_page_body(state, times=()):
+def render_page_body(state, times=(), monthly="", monthly_css=""):
+    """monthly：「每月換」那一面的內容；有給才出現上面的切換。"""
     state = state or {}
     books = state.get("books") or {}
     parts = []
@@ -1021,4 +1060,9 @@ def render_page_body(state, times=()):
     parts.append(_rules_card())
     parts.append('<p class="sw-beta"><b>Beta 測試版</b>規則還在驗證，正式成績剛開始累積。</p>')
     parts.append('<p class="sw-note">成績以訊號下一個交易日的開盤價成交計算，已扣手續費、稅和滑價，沒算零股手續費低消。這是照規則跑的模擬紀錄，不會下單，也不是投資建議。</p>')
-    return f'<style>{CSS}</style><section class="sw" id="swing-list">{"".join(parts)}</section>'
+    body = "".join(parts)
+    if monthly:
+        body = ('<input class="sw-pick" type="radio" name="sw-mode" id="sw-mode-week" checked><input class="sw-pick" type="radio" name="sw-mode" id="sw-mode-month">'
+                '<div class="sw-sizes two" role="group" aria-label="多久換一次股"><label for="sw-mode-week">每週換</label><label for="sw-mode-month">每月換</label></div>'
+                f'<div class="sw-mode" data-mode="week">{body}</div><div class="sw-mode" data-mode="month">{monthly}</div>')
+    return f'<style>{CSS}{monthly_css}</style><section class="sw" id="swing-list">{body}</section>'
