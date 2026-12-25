@@ -226,11 +226,11 @@ h3{font-size:19px;margin-bottom:12px}input[type=text]{width:100%;height:46px;pad
     });
     host.hidden = !tagged; if (!tagged) return;
     const sum = key => { const mine = key === '*' ? list : list.filter(x => x.tag === key), value = mine.reduce((a, x) => a + x.value, 0), gain = mine.reduce((a, x) => a + x.gain, 0), cost = mine.reduce((a, x) => a + x.cost, 0); return {key, n: mine.length, value, gain, share: total ? value / total * 100 : 0, rate: cost > 0 ? gain / cost * 100 : 0}; };
-    const parts = ['month', 'week', ''].map(sum).filter(x => x.n), hide = masked();
-    const word = x => SOURCES[x.key] || '其他', money = v => hide ? '••••' : Math.round(v).toLocaleString('en-US');
+    const parts = ['*', 'week', 'month'].map(sum), hide = masked();
+    const word = x => SOURCES[x.key] || '全部', money = v => hide ? '••••' : Math.round(v).toLocaleString('en-US');
     const cell = x => `<button type="button" class="m" data-m="${x.key}" aria-pressed="${filter === x.key}"><small>${word(x)}</small><b>${x.share.toFixed(1)}%</b><em class="${hide ? '' : tone(x.gain)}">${!hide && x.gain > 0 ? '+' : ''}${money(x.gain)}</em></button>`;
-    const on = parts.find(x => x.key === filter);
-    const html = `<div class="mix"><div class="ms">${parts.map(cell).join('')}</div>${on ? `<p class="more">${on.n} 檔，市值 ${money(on.value)}，${on.gain < 0 ? '賠' : '賺'} ${hide ? '••••' : Math.abs(on.rate).toFixed(1) + '%'}。再按一次看全部。</p>` : ''}</div>`;
+    const on = filter !== '*' && parts.find(x => x.key === filter);
+    const html = `<div class="mix"><div class="ms">${parts.map(cell).join('')}</div>${on ? `<p class="more">${on.n} 檔，市值 ${money(on.value)}，${on.gain < 0 ? '賠' : '賺'} ${hide ? '••••' : Math.abs(on.rate).toFixed(1) + '%'}</p>` : ''}</div>`;
     const box = paint(host); if (box.last === html) return;
     box.last = html; box.innerHTML = `<style>${CSS}</style>${html}`;
     if (!box.bound) { box.bound = true; box.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; choose(filter === b.dataset.m ? '*' : b.dataset.m); cards().filter(c => !c.hidden).forEach((c, i) => move(c, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], 200, OUT, Math.min(i, 10) * 20)); }); }
