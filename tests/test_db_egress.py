@@ -122,3 +122,16 @@ def test_usage_labels_and_report_line():
 
 def test_measuring_never_breaks_a_query_when_the_host_has_no_tcp_info():
     assert db_usage.measured(object(), lambda: "結果", "SELECT 1", None) == "結果"
+
+
+def test_notification_page_does_not_download_unchanged_company_events_again(monkeypatch):
+    import notification_center
+    db = Snapshots()
+    db.put("company_events:v1", "1", BIG)
+    monkeypatch.setattr(notification_center, "CACHE", SnapshotCache(1 << 20))
+    for _open in range(3):
+        assert notification_center._snapshot(db, "company_events:v1")["名稱"].startswith("台積電")
+    assert db.sent == ["company_events:v1"]
+    db.put("company_events:v1", "2", '{"名稱": "新公告"}')
+    assert notification_center._snapshot(db, "company_events:v1") == {"名稱": "新公告"}
+    assert notification_center._snapshot(db, "沒有這份") == {}

@@ -9,6 +9,8 @@ import re
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
+from snapshot_cache import CACHE
+
 
 CATEGORIES = {
     "price": ("到價提醒", "/web/stocks"),
@@ -357,10 +359,9 @@ def _held(cur, uid):
 
 
 def _snapshot(cur, key):
-    cur.execute("SELECT payload FROM shared_data_snapshots WHERE snapshot_key = %s", (key,))
-    row = cur.fetchone()
-    payload = (row and row[0]) or {}
-    return json.loads(payload) if isinstance(payload, str) else payload
+    """讀一份共享快照；內容和上次一樣時資料庫不會再整包送一次。"""
+    row = CACHE.read(cur, [key]).get(key)
+    return (row and row[2]) or {}
 
 
 def read_ahead(cur, uid, today):
