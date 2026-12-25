@@ -26,12 +26,13 @@
     var from = getComputedStyle(box), ms = speed > .9 ? 120 : 200;
     var timing = { duration: ms, easing: OUT, fill: 'forwards' };
     var moves = [box.animate([{ transform: from.transform, opacity: from.opacity }, exitOf(box)], timing)];
-    try { moves.push(box.animate([{ opacity: 1 }, { opacity: 0 }], Object.assign({ pseudoElement: '::backdrop' }, timing))); } catch (ignore) { /* 舊瀏覽器：背景直接消失 */ }
+    try { moves.push(box.animate([{ opacity: box.style.getPropertyValue('--sb-dim') || 1 }, { opacity: 0 }], Object.assign({ pseudoElement: '::backdrop' }, timing))); } catch (ignore) { /* 舊瀏覽器：背景直接消失 */ }
     // 用計時器收尾：切到別的 App 時動畫可能不會回報結束。
     setTimeout(function () {
       delete box.dataset.closing;
       box.style.transform = box.style.transition = '';
       if (box.open) box.close();
+      box.style.removeProperty('--sb-dim');
       moves.forEach(function (move) { move.cancel(); });
     }, ms);
   }
@@ -43,7 +44,12 @@
     if (!handle) return;
     handle.style.touchAction = 'none';
     var start = null, path = [];
-    function drop() { start = null; box.style.transition = ''; box.style.transform = ''; }
+    // 後面那一頁跟著手指靠近 (motion-depth.js)。
+    function tell(share) {
+      box.style.setProperty('--sb-dim', String(1 - share * .85));
+      document.dispatchEvent(new CustomEvent('stockbot:sheetdrag', { detail: { box: box, share: share } }));
+    }
+    function drop() { start = null; box.style.transition = ''; box.style.transform = ''; tell(0); }
     handle.addEventListener('touchstart', function (e) {
       if (e.touches.length !== 1 || box.dataset.closing) return;
       start = e.touches[0].clientY; path = [[e.timeStamp, start]];
@@ -54,6 +60,7 @@
       var y = e.touches[0].clientY;
       path = path.filter(function (p) { return e.timeStamp - p[0] < 90; }).concat([[e.timeStamp, y]]);
       box.style.transform = 'translateY(' + Math.max(0, y - start) + 'px)';
+      tell(Math.min(1, Math.max(0, y - start) / Math.max(1, box.offsetHeight)));
     }, { passive: true });
     handle.addEventListener('touchend', function (e) {
       if (start === null) return;

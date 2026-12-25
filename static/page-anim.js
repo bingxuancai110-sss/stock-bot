@@ -152,7 +152,7 @@
     const start = performance.now();
     const step = now => {
       if (el.dataset.animFinal !== final) return;
-      const p = Math.min(1, (now - start) / duration);
+      const p = Math.max(0, Math.min(1, (now - start) / duration));
       el.textContent = String(Math.round(to * (1 - Math.pow(1 - p, 3))));
       if (p < 1) requestAnimationFrame(step);
       else { el.textContent = final; delete el.dataset.animFinal; }
@@ -192,7 +192,7 @@
     el.dataset.animCounting = "1";
     const step = now => {
       if (!el.isConnected) return;
-      const p = Math.min(1, (now - start) / duration), v = from + (to - from) * (1 - Math.pow(1 - p, 3));
+      const p = Math.max(0, Math.min(1, (now - start) / duration)), v = from + (to - from) * (1 - Math.pow(1 - p, 3));
       el.textContent = p < 1 ? (v > 0 ? "+" : v < 0 ? "-" : "") + Math.abs(v).toFixed(digits) + "%" : final;
       if (p < 1) requestAnimationFrame(step); else delete el.dataset.animCounting;
     };

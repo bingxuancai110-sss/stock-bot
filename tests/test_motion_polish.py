@@ -8,7 +8,7 @@ CSS = (ROOT / "static" / "motion-polish.css").read_text(encoding="utf-8")
 
 
 def test_motion_polish_is_loaded_after_pull_refresh():
-    pull = MAIN.index('<script defer src="/static/pull-refresh.js?v=3"></script>')
+    pull = MAIN.index('<script defer src="/static/pull-refresh.js?v=4"></script>')
     css = MAIN.index('<link rel="stylesheet" href="/static/motion-polish.css?v=4">')
     js = MAIN.index('<script defer src="/static/motion-polish.js?v=2"></script>')
     assert pull < css < js

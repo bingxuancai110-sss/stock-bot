@@ -146,6 +146,14 @@
       setTimeout(function () { move.cancel(); if (move.effect.target.className === 'sb-behind') move.effect.target.remove(); }, 290);
     });
   }
+  // 拖著面板往下：拉多少，後面那一頁就回來多少；放開沒關掉就再退回去。
+  document.addEventListener('stockbot:sheetdrag', function (event) {
+    if (event.detail.box !== sunk) return;
+    back.forEach(function (move) {
+      if (event.detail.share) { move.pause(); move.currentTime = 280 * (1 - event.detail.share) * (1 - event.detail.share); }
+      else if (move.playState === 'paused') move.play();
+    });
+  });
   // 換頁時直接歸位：新頁的股名要飛到正確的位置。
   function drop() {
     back.forEach(function (move) { var node = move.effect.target; move.cancel(); if (node.className === 'sb-behind') node.remove(); });
