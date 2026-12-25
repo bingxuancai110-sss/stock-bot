@@ -63,7 +63,26 @@
 
     // 由左往右揭開。不用虛線位移：線設了「粗細不隨縮放」，Safari 算虛線時用的是螢幕長度，
     // 和 getTotalLength 給的長度對不上，後段的線會一直缺著。
-    if (animate && !reduce && svg.animate) {
+    var mineAt = rows.map(function (r, i) { return [x(i), y(r[1])]; }), marketAt = [], depth = window.StockBotDepth, before = plot.chart;
+    rows.forEach(function (r, i) { if (r[2] != null) marketAt.push([x(i), y(r[2])]); });
+    plot.chart = {period: period, mine: mineAt, market: marketAt};
+    if (depth) depth.scrub(svg, plot, mineAt, function (i) {
+      return [String(rows[i][0]).slice(2).replace(/-/g, "/"), [["我", sign(rows[i][1])]].concat(rows[i][2] == null ? [] : [["大盤", sign(rows[i][2])]])];
+    });
+    if (animate && depth && !depth.still() && plot.getClientRects().length) {
+      dot.style.opacity = "0";
+      var land = function () { dot.style.opacity = ""; };
+      if (before && before.period !== period && before.market.length > 1 && marketAt.length > 1) {
+        // 換期間：舊的線直接長成新的線。
+        var area = svg.querySelector(".p3-area"), other = svg.querySelector(".p3-market"), text = function (line) { return line.map(function (p) { return p[0].toFixed(1) + "," + p[1].toFixed(1); }).join(" "); };
+        var shape = area.getAttribute("d");
+        depth.morph([[before.mine, mineAt], [before.market, marketAt]], W, 420, function (lines) {
+          if (!svg.isConnected) return false;
+          line.setAttribute("points", text(lines[0])); other.setAttribute("points", text(lines[1]));
+          area.setAttribute("d", "M" + text(lines[0]).replace(/ /g, " L") + " L" + W + "," + H + " L0," + H + " Z");
+        }, function () { line.setAttribute("points", port.join(" ")); other.setAttribute("points", market.join(" ")); area.setAttribute("d", shape); land(); });
+      } else depth.comet(svg, plot, mineAt, 1200, land);
+    } else if (animate && !reduce && svg.animate) {
       svg.animate([{clipPath: "inset(-6px 100% -6px -6px)"}, {clipPath: "inset(-6px -6px -6px -6px)"}],
         {duration: 900, easing: "cubic-bezier(.22,.8,.26,1)"});
       dot.style.opacity = "0";

@@ -28,8 +28,31 @@
     if (valid.indexOf(theme) === -1) return;
     var root = document.documentElement;
     if (root.dataset.uiTheme === theme) return;
+    if (spread(theme)) return;
+    paint(theme);
+  }
+  // 新風格從手指點的地方像水一樣蓋過來；瀏覽器不支援就照舊淡過去。
+  var tap = null;
+  document.addEventListener('pointerdown', function (event) { tap = [event.clientX, event.clientY]; }, {passive: true, capture: true});
+  function spread(theme) {
+    var root = document.documentElement;
+    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) return false;
+    var x = tap ? tap[0] : innerWidth / 2, y = tap ? tap[1] : innerHeight / 2;
+    var far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    root.classList.add('sb-theme-spread');
+    var move = document.startViewTransition(function () { paint(theme, true); });
+    move.ready.then(function () {
+      root.animate([{clipPath: 'circle(0 at ' + x + 'px ' + y + 'px)'}, {clipPath: 'circle(' + far + 'px at ' + x + 'px ' + y + 'px)'}],
+        {duration: 700, easing: 'cubic-bezier(.45,.05,.3,1)', pseudoElement: '::view-transition-new(root)'});
+    }).catch(function () { /* 被下一次切換打斷：直接顯示新的 */ });
+    var done = function () { root.classList.remove('sb-theme-spread'); };
+    move.finished.then(done, done);
+    return true;
+  }
+  function paint(theme, quick) {
+    var root = document.documentElement;
     // 短暫打開過渡動畫，讓換風格看得出變化。
-    root.classList.add('sb-style-switching');
+    if (!quick) root.classList.add('sb-style-switching');
     clearTimeout(switchTimer);
     switchTimer = setTimeout(function () { root.classList.remove('sb-style-switching'); }, 400);
     root.dataset.uiTheme = theme;

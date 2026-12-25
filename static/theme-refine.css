@@ -374,4 +374,5 @@
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 :is(.p3-chart-dot,.p3-lg-port i) { background:#D42A20 !important; }
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p3-lg-mkt i { background:rgba(17,17,17,.6) !important; }
 :root:is([data-ui-theme="glass"],[data-ui-theme="vivid"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 :is(.p3-chart-legend,.p3-chart-legend span,.p3-chart-tabs button) { color:var(--rf-hero-ink) !important; -webkit-text-fill-color:currentColor !important; }
+:root[data-ui-theme="glass"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content dialog:not(.md-stage,.rv) { background-color:#EEF1FF !important; }  /* 面板底要實色，後面的清單才不會透出來 */
 }

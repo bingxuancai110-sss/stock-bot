@@ -30077,20 +30077,21 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-core.js?v=1"></script>
 <script defer src="/static/motion-travel.js?v=1"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
+<script defer src="/static/motion-depth.js?v=1"></script>
 <script defer src="/static/ui-feedback.js?v=20261225-2"></script>
 <script defer src="/static/app-experience.js?v=home-1224b"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=4">
 <script defer src="/static/page-skeleton.js?v=5"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=2">
 <script defer src="/static/pull-refresh.js?v=3"></script>
-<link rel="stylesheet" href="/static/motion-polish.css?v=2">
+<link rel="stylesheet" href="/static/motion-polish.css?v=3">
 <script defer src="/static/motion-polish.js?v=2"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=8">
 <script defer src="/static/active-etf-nav.js?v=12"></script>
 <link rel="stylesheet" href="/static/shadow-fund.css?v=11">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=3"></script>
-<script defer src="/static/page-anim.js?v=3"></script>
+<script defer src="/static/page-anim.js?v=4"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
 <script defer src="/static/workbench-kline.js?v=15"></script>
 <script defer src="/static/strategy-lab.js?v=1"></script>
@@ -30104,7 +30105,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/app-polish.css?v=20261224-4">
 <link rel="stylesheet" href="/static/today.css?v=home-1234">
 <script defer src="/static/trade-completion.js?v=20261225-1"></script>
-<script defer src="/static/settings-theme.js?v=style-1219"></script>
+<script defer src="/static/settings-theme.js?v=style-1225"></script>
 <script defer src="/static/medals.js?v=1"></script>
 <script defer src="/static/industry-map.js?v=35"></script>
 <script defer src="/static/position-allocation.js?v=20261222-3"></script>
@@ -36098,7 +36099,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </section>
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261225-1" defer></script>
-<script src="/static/positions-hero.js?v=7" defer></script>
+<script src="/static/positions-hero.js?v=8" defer></script>
 <script src="/static/positions-intraday.js?v=8" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
 <script src="/static/risk-check.js?v=3" defer></script>
@@ -47074,6 +47075,9 @@ _HV2_JS = r'''<script>
       +'<p><span>近一個月</span><span>我 '+brief(rows[n-1][1])+'　大盤 '+brief(rows[n-1][2])+'　<b>'+word+'</b></span></p>'
       +'<svg class="duel-days" viewBox="0 0 '+W+' 34" aria-hidden="true">'+days.map(function(v,i){var h=Math.max(2.5,Math.sqrt(Math.abs(v)/most)*15);return '<rect class="'+(v>0?'duel-win':'duel-lose')+'" x="'+(i*step+1).toFixed(1)+'" y="'+(v>0?16-h:18).toFixed(1)+'" width="'+Math.max(2,Math.min(26,step-3)).toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2.5"/>';}).join('')+'</svg>'
       +'<p><span>每天贏或輸大盤</span><b>'+days.length+' 天裡贏 '+won+' 天</b></p>';
+    // 光點和手指查看用的點 (motion-depth.js)。
+    box.duel={me:me};
+    if(window.StockBotDepth)StockBotDepth.scrub(box.querySelector('svg'),box,me,function(i){return [rows[i][0].slice(5).replace('-','/'),[['我',brief(rows[i][1])],['大盤',brief(rows[i][2])]]];});
   }
   // 支撐壓力和「要注意」：隨後補上，拿不到就只留股價。
   (function(){

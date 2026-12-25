@@ -2,7 +2,7 @@
  *
  * 原則：
  * - 只改畫面，不改任何數字或計算；動畫結束後一律還原成伺服器／即時行情給的原文字。
- * - 進頁動畫每頁每天只播第一次（localStorage），換頁回來不重播。
+ * - 進頁動畫每次回到這頁播一次；剛看過 (3 分鐘內) 就不重播。
  * - 只用 transform／opacity／clip-path，不改版面高度；用 fill:"backwards"，腳本失敗時什麼都不會被藏起來。
  * - 系統開了「減少動態效果」、分頁在背景、或瀏覽器不支援 Web Animations 時全部略過。
  * 主動ETF 往下滑「數字飛進標題列」寫在 active-etf-nav.js（跟子選單摘要條同一處管理）。
@@ -14,17 +14,14 @@
   const EASE = "cubic-bezier(.22,.8,.26,1)";
   const can = () => !reduced.matches && !document.hidden && typeof Element.prototype.animate === "function";
 
-  function taipeiDay() {
-    try { return new Date().toLocaleDateString("sv-SE", {timeZone: "Asia/Taipei"}); }
-    catch (_) { return new Date().toISOString().slice(0, 10); }
-  }
-  // 每頁每天第一次才播；force 給測試與重播按鈕用。
-  function firstToday(key, force) {
+  // 離上次播超過 3 分鐘才再播；force 給測試與重播按鈕用。
+  const AGAIN = 180000;
+  function due(key, force) {
     if (force) return true;
     try {
-      const k = "sb-anim:" + key, d = taipeiDay();
-      if (localStorage.getItem(k) === d) return false;
-      localStorage.setItem(k, d);
+      const k = "sb-anim:" + key, now = Date.now(), last = Number(localStorage.getItem(k));
+      if (last && now - last >= 0 && now - last < AGAIN) return false;
+      localStorage.setItem(k, String(now));
     } catch (_) { /* 無法存就照播，不影響功能 */ }
     return true;
   }
@@ -112,7 +109,7 @@
   }
 
   function playHome(page, force) {
-    if (!can() || !firstToday("home", force)) return;
+    if (!can() || !due("home", force)) return;
     const hero = page.querySelector("[data-home-privacy-card] .hv2-px");
     if (hero && !heroRoll(hero, page)) {
       // 行情還沒到（顯示 0 或「更新中」）：等第一次真正的數字出現再翻，最多等 10 秒。
@@ -122,7 +119,14 @@
       watch.observe(hero, {childList: true, characterData: true, subtree: true});
       setTimeout(() => watch.disconnect(), 10000);
     }
-    page.querySelector("[data-home-duel]")?.animate([{clipPath: "inset(-8px 100% -8px 0)"}, {clipPath: "inset(-8px 0 -8px 0)"}], {duration: BEAT, easing: EASE});
+    const duel = page.querySelector("[data-home-duel]"), depth = window.StockBotDepth;
+    if (duel?.duel && depth) {
+      // 光點帶著線跑，下面每天的小柱跟著一根根長出來。
+      depth.comet(duel.querySelector("svg"), duel, duel.duel.me, BEAT + 300);
+      duel.querySelectorAll(".duel-days rect").forEach((bar, i, all) => bar.animate(
+        [{transform: "scaleY(0)"}, {transform: "scaleY(1)"}],
+        {duration: 280, delay: i / all.length * BEAT, easing: "cubic-bezier(.2,1.2,.35,1)", fill: "backwards"}));
+    } else duel?.animate([{clipPath: "inset(-8px 100% -8px 0)"}, {clipPath: "inset(-8px 0 -8px 0)"}], {duration: BEAT, easing: EASE});
     const money = page.querySelector("[data-home-today-money]");
     if (money && window.__stockbotHomePrivacyMasked !== true) roll(money, 0, BEAT);
     fadeUp([...page.querySelectorAll(".hv2-cmp > div")], 180, 70);
@@ -135,7 +139,7 @@
 
   /* ---------- 持股：總市值翻滾，旁邊的小走勢同時畫到底 ---------- */
   function playPositions(sum, force) {
-    if (!can() || !firstToday("positions", force)) return;
+    if (!can() || !due("positions", force)) return;
     const total = sum.querySelector('[data-fugle-total="value"]'), day = num(sum.querySelector('[data-fugle-total="day_pl"]')?.textContent);
     if (total && day !== null && window.__stockbotHomePrivacyMasked !== true && !sum.classList.contains("is-privacy-hidden")) {
       roll(total, num(total.textContent) - day, BEAT);   // 起點＝昨收市值，只是動畫起點
@@ -161,7 +165,7 @@
   }
 
   function playEtf(overview, force) {
-    if (!can() || !firstToday("etf", force)) return;
+    if (!can() || !due("etf", force)) return;
     const bar = overview.querySelector(".etf2-breadth");
     if (bar) bar.animate([{clipPath: "inset(0 50% 0 50% round 99px)"}, {clipPath: "inset(0 0 0 0 round 99px)"}],
                          {duration: BEAT, easing: EASE, fill: "backwards"});
