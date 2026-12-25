@@ -10,7 +10,7 @@ FUGLE = (ROOT / "static" / "fugle-live.js").read_text(encoding="utf-8")
 
 def render(admin):
     start = SRC.index("def web_more(uid):")
-    end = SRC.index("def _trim_planner_relative_trend")
+    end = SRC.index('@app.route("/web/trim-planner")')
     import html
     namespace = {"respond_page": lambda title, body, nav_active=None: body, "is_admin": lambda uid: admin,
                  "html": html, "WEB_UI_THEMES": {"mist": {"label": "霧藍"}}, "get_web_ui_theme": lambda uid: "mist"}
@@ -35,7 +35,7 @@ def test_no_entries_that_the_bottom_tabs_already_have():
 def test_every_row_has_one_icon_title_and_hint():
     page = render(admin=True)
     rows = page.count('class="mp-row')
-    assert rows == 9
+    assert rows == 8
     assert page.count('class="mp-icon"') == rows
     assert page.count("<small>") == rows + 1  # 帳號卡也有一行說明
     # 舊的符號圖示不再出現

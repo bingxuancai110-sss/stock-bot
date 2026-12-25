@@ -49,7 +49,7 @@
     { page: 'screener', path: '/web/workbench', sel: ['.wb-row-wrap', '.wb-rich-row', '.wb-row', '.wb-table', '.sw-card'], chapter: '選股', title: '名單與理由',
       text: '名單上的股票都附上榜依據；波段分頁還寫出選股規則和過去五年的回測。點一檔看完整分析。' },
     { page: 'more', path: '/web/more', sel: ['.mp-group'], chapter: '更多', title: '常用與工具',
-      text: '排行榜、產業地圖、加減碼規劃、交易紀錄，都收在這裡。' },
+      text: '排行榜、產業地圖、交易紀錄，都收在這裡。' },
     { page: 'more', path: '/web/more', sel: ['[data-sb-tour-start]', '.mp-page'], chapter: '更多', title: '換風格・重看導覽',
       text: '「我的帳號與設定 → 外觀」可以換網站風格，也有深色的；想再看一次導覽，就點這裡。' }
   ];

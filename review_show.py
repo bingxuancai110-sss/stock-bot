@@ -280,14 +280,15 @@ def title(name):
 
 
 def notices(now, is_open, since, first_record):
-    """通知台：放出來的每一期一則。first_record 是這個人第一天的組合紀錄。"""
+    """通知台：月度、年度各一則。每週的打開 App 就會自己跳出來，不另外佔通知台。
+
+    first_record 是這個人第一天的組合紀錄。"""
     out = []
-    for day, name in ended(now, is_open, since):
+    for day, name in ended(now, is_open, since, ("year", "month")):
         if not first_record or first_record >= day:
             continue
         kind = name.split(":")[0]
-        what = {"week": f"{span_text(name, is_open)} 賺還是賠、誰影響最大",
-                "month": "這個月每一週的賺賠，和大盤比輸贏",
+        what = {"month": "這個月每一週的賺賠，和大盤比輸贏",
                 "year": "這一年走過的山，從第一天走到最後一天"}[kind]
         out.append((day.isoformat(), {"title": f"{title(name)}出來了", "detail": what, "event_key": name}))
     return out

@@ -9,6 +9,8 @@ import re
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
+from snapshot_cache import CACHE
+
 
 CATEGORIES = {
     "price": ("到價提醒", "/web/stocks"),
@@ -20,11 +22,12 @@ CATEGORIES = {
     "etf_anomaly": ("ETF 異常", "/web/active-etf?view=research&research=anomaly"),
     "holding_events": ("持股事件", "/web/positions"),
     "swing": ("波段", "/web/workbench?tab=波段"),
+    "trim": ("加減碼", "/web/positions?view=trim"),
     "zone": ("支撐壓力", "/web/stocks"),
     "review": ("回顧", "/web/review"),
 }
 # 你的：和自己的持股、自選或按過的「加入通知」有關，一則一列，也只有這些算進鈴鐺的未讀數。
-MINE = ("review", "price", "zone", "swing", "holding_events", "etf_anomaly", "etf_lookup", "leaderboard")
+MINE = ("review", "trim", "price", "zone", "swing", "holding_events", "etf_anomaly", "etf_lookup", "leaderboard")
 # 自己股票的例行公告（子公司、捐贈、人事稽核之類）：列在後面給想看的人看，不算未讀。
 ROUTINE = "routine"
 AHEAD = "ahead"      # 不是通知，是最上面的「接下來」
@@ -277,6 +280,13 @@ def read_events(cur, category, uid, today):
         return read_hits(cur, uid, since)
     if category == "zone":
         return read_zone_events(cur, uid, since)
+    if category == "trim":
+        # 有庫存的人才看得到：這是「你的持股要不要加減」。
+        cur.execute("SELECT 1 FROM positions WHERE user_id = %s AND shares > 0 LIMIT 1", (str(uid),))
+        if not cur.fetchone():
+            return []
+        return [(item["day"], item) for item in _snapshot(cur, "trim_signal:state").get("news") or []
+                if item["day"] >= since.isoformat()]
     if category == "swing":
         cur.execute("SELECT payload->'news' FROM shared_data_snapshots WHERE snapshot_key IN ('swing_list:state', 'monthly_list:state')")
         # 每月換的代號前面加記號，免得同一天和每週換選到同一檔時互相蓋掉
@@ -349,10 +359,9 @@ def _held(cur, uid):
 
 
 def _snapshot(cur, key):
-    cur.execute("SELECT payload FROM shared_data_snapshots WHERE snapshot_key = %s", (key,))
-    row = cur.fetchone()
-    payload = (row and row[0]) or {}
-    return json.loads(payload) if isinstance(payload, str) else payload
+    """讀一份共享快照；內容和上次一樣時資料庫不會再整包送一次。"""
+    row = CACHE.read(cur, [key]).get(key)
+    return (row and row[2]) or {}
 
 
 def read_ahead(cur, uid, today):
@@ -380,6 +389,7 @@ ICONS = {
     "price": ("M18 9a6 6 0 0 0-12 0c0 6-2 6-2 8h16c0-2-2-2-2-8M10 20.5h4", True),
     "zone": ("M3 8h18M4 19l5-6 4 3 7-12", True),
     "swing": ("M7 20V5m0 0L3.5 8.5M7 5l3.5 3.5M17 4v15m0 0-3.5-3.5M17 19l3.5-3.5", True),
+    "trim": ("M4 19h16M7 15l4-5 3 3 5-7M19 6v4M19 6h-4", True),
     "holding_events": ("M4 10v4h3l7 4V6l-7 4zM17.5 9.5a4 4 0 0 1 0 5M7 14l1 5h2.5", True),
     "etf_anomaly": ("M12 4 3 20h18zM12 10v4m0 3v.01", False),
     "etf_lookup": ("M11 4a8.5 8.5 0 1 0 9 9h-9zM15 3.5a8 8 0 0 1 5.5 5.5H15z", False),
@@ -432,6 +442,8 @@ def _plain(kind, event):
     if kind == "zone":
         from zone_alerts import link
         return event["title"].split(" ")[0], title, detail, escape(link(event["code"]), quote=True)
+    if kind == "trim":
+        return "大盤", title, detail, escape(CATEGORIES["trim"][1], quote=True)
     if kind == "swing":
         monthly = event.get("mode") == "month"
         return title, f'{"每月換" if monthly else "波段"}{title}', detail, escape(CATEGORIES["swing"][1] + ("&mode=month" if monthly else ""), quote=True)

@@ -95,10 +95,11 @@ class Money(unittest.TestCase):
 
 class Pages(unittest.TestCase):
     def test_notice_opens_the_right_one(self):
-        rows = rs.notices(at(date(2026, 12, 24)), is_open, date(2026, 12, 20), date(2026, 10, 5))
-        self.assertEqual([row[1]["event_key"] for row in rows], ["week:2026-W52"])
-        self.assertIn("12/21–12/24", rows[0][1]["detail"])
-        self.assertEqual(rs.notices(at(date(2026, 12, 24)), is_open, date(2026, 12, 20), None), [])
+        # 每週的只自動跳出來，不寫進通知台
+        self.assertEqual(rs.notices(at(date(2026, 12, 24)), is_open, date(2026, 12, 20), date(2026, 10, 5)), [])
+        rows = rs.notices(at(date(2026, 12, 31)), is_open, date(2026, 12, 20), date(2026, 10, 5))
+        self.assertEqual([row[1]["event_key"] for row in rows], ["year:2026", "month:2026-12"])
+        self.assertEqual(rs.notices(at(date(2026, 12, 31)), is_open, date(2026, 12, 20), None), [])
         import notification_center
         self.assertIn("review", notification_center.CATEGORIES)
 
