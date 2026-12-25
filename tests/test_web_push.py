@@ -272,7 +272,7 @@ def test_app_only_users_are_not_capped_by_line_quota():
 def test_everyone_can_choose_app_notification_types():
     src = source()
     body = _fn("web_push_prefs")
-    assert "abort(403)" in body and 'columns = {"daily": "daily", "anomaly": "anomaly", "swing": "swing", "monthly": "monthly", "lineToo": "line_too", **_EV_PUSH_COLUMNS}' in body
+    assert "abort(403)" in body and 'columns = {"daily": "daily", "anomaly": "anomaly", "swing": "swing", "monthly": "monthly", "trim": "trim", "lineToo": "line_too", **_EV_PUSH_COLUMNS}' in body
     # App 勾選的人會進每日與異常名單，但必須真的有推播訂閱。
     assert "WHERE p.daily AND EXISTS (SELECT 1 FROM web_push_subscriptions" in _fn("get_notify_users")
     assert "p.anomaly" in _fn("get_anomaly_notify_users")

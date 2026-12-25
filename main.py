@@ -2745,6 +2745,7 @@ def init_db():
         # 波段買賣通知：沒選過（NULL）時只有管理員會收到。
         cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS swing BOOLEAN")
         cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS monthly BOOLEAN")
+        cursor.execute("ALTER TABLE web_push_prefs ADD COLUMN IF NOT EXISTS trim BOOLEAN")
         # 伺服器自己的設定值（目前只有推播用的 VAPID 金鑰；有 VAPID_PRIVATE_KEY 環境變數時優先用它）。
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS app_secrets (
@@ -32232,7 +32233,8 @@ def web_push_config(uid):
     return _push_json({"ok": True, "publicKey": public_key,
                        "devices": len(_web_push_subscriptions(uid)),
                        "daily": daily, "anomaly": anomaly, "swing": str(uid) in _swing_push_users([uid]),
-                       "monthly": str(uid) in _swing_push_users([uid], "monthly"), **_web_push_event_prefs(uid),
+                       "monthly": str(uid) in _swing_push_users([uid], "monthly"),
+                       "trim": str(uid) in _swing_push_users([uid], "trim"), **_web_push_event_prefs(uid),
                        "quiet": bool(quiet_on), "quietStart": int(quiet_start), "quietEnd": int(quiet_end),
                        "canChooseLine": admin,
                        "lineToo": _web_push_line_too(uid) if admin else False,
@@ -32295,7 +32297,7 @@ def _web_push_event_prefs(user_id):
 
 def _swing_push_users(only=None, column="swing"):
     """開著波段買賣（column="monthly" 是每月換）通知的人；沒選過的只算管理員。only 有給就只看這幾位，沒給就看所有開了 App 通知的人。"""
-    if column not in ("swing", "monthly"):
+    if column not in ("swing", "monthly", "trim"):
         raise ValueError(column)
     conn = get_db_connection()
     try:
@@ -32443,7 +32445,7 @@ def web_push_prefs(uid):
     data = request.get_json(silent=True) or {}
     if "lineToo" in data and not is_admin(uid):
         abort(403)
-    columns = {"daily": "daily", "anomaly": "anomaly", "swing": "swing", "monthly": "monthly", "lineToo": "line_too", **_EV_PUSH_COLUMNS}
+    columns = {"daily": "daily", "anomaly": "anomaly", "swing": "swing", "monthly": "monthly", "trim": "trim", "lineToo": "line_too", **_EV_PUSH_COLUMNS}
     updates = {col: bool(data[key]) for key, col in columns.items() if key in data}
     if updates:
         conn = get_db_connection()
@@ -34497,6 +34499,8 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
       <input type="checkbox" class="push-switch-input" data-push-pref="swing"><i class="push-switch" aria-hidden="true"></i></label>
     <label class="push-row"><span><b>波段・每月換</b><small>一個月一次：選股當晚，隔天 8:30 開盤前再提醒</small><em class="push-ch" data-push-chip="monthly"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="monthly"><i class="push-switch" aria-hidden="true"></i></label>
+    <label class="push-row"><span><b>持股加減碼</b><small>大盤出現賣出或買回訊號時，收盤後通知你要賣或買多少</small><em class="push-ch" data-push-chip="trim"></em></span>
+      <input type="checkbox" class="push-switch-input" data-push-pref="trim"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-row push-fixed"><span><b>排行榜結算</b><small>有參加排行榜時，月榜、賽季結算各一則</small><em class="push-ch" data-push-chip="leaderboard"></em></span></div>
     <label class="push-row" data-push-taiex-row hidden><span><b>大盤加減碼提醒</b><small>管理員已開通你的權限</small><em class="push-ch" data-push-chip="taiex"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="taiex"><i class="push-switch" aria-hidden="true"></i></label>
@@ -34522,14 +34526,14 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=12" defer></script>
+<script src="/static/push-settings.js?v=13" defer></script>
 """
 
 
 _NOTICE_READ_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="notice-read")
 
 
-_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events", "zone", "price", "review", "ahead"})
+_NOTICE_USER_JOBS = frozenset({"leaderboard", "etf_lookup", "etf_anomaly", "holding_events", "zone", "price", "review", "ahead", "trim"})
 _NOTICE_SHARED_CACHE = {}
 _NOTICE_SHARED_CACHE_LOCK = threading.Lock()
 _NOTICE_SHARED_SECONDS = 60.0
@@ -36066,11 +36070,11 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <div class="p3-list-head">
 <div class="p2-tabs p3-tabs" role="tablist" aria-label="持股檢視">
  <button type="button" role="tab" aria-selected="true" aria-controls="p2-panel-current" data-p2-view="current">明細<i>{len(positions)}</i></button>
+ <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-trim" data-p2-view="trim">加減碼</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-trend" data-p2-view="trend">走勢</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-history" data-p2-view="history">已出清</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-activity" data-p2-view="activity">交易紀錄</button>
  <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-risk" data-p2-view="risk">體檢</button>
- <button type="button" role="tab" aria-selected="false" aria-controls="p2-panel-trim" data-p2-view="trim">加減碼</button>
 </div>
 <button type="button" class="p2-primary-action p3-add" data-p2-add aria-label="新增交易"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </div>
@@ -46165,6 +46169,84 @@ def web_trim_planner(uid):
 _TRIM_MARKET = {"at": 0.0, "day": None, "data": None}
 
 
+def _trim_user_plan(uid, target_pct):
+    """這個人照建議持股比例，每檔要賣或買幾股；沒填現金回 None。"""
+    import trim_plan
+    import watch_groups
+    positions = merge_positions(get_positions(uid))
+    cash = get_portfolio_cash(uid)
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            tags = watch_groups.tags(cur, uid)
+    finally:
+        release_db_connection(conn)
+    codes = [str(p["code"]) for p in positions]
+    prices = _get_homepage_prices_cached(uid, codes, refresh_official=False) if codes else {}
+    holdings = [{"code": code, "name": short_company_name(stock_display_name(code, fallback=(prices.get(code) or {}).get("name"))), "shares": int(p["shares"]),
+                 "price": float((prices.get(code) or {}).get("close") or 0), "monthly": tags.get(code) == "month"}
+                for code, p in zip(codes, positions)]
+    return trim_plan.plan(holdings, cash, target_pct) if cash is not None else None
+
+
+_TRIM_STATE_KEY = "trim_signal:state"
+_TRIM_JOB = {"at": 0.0, "done": ""}
+
+
+def _queue_trim_signal(now):
+    """收盤後看一次大盤加減碼有沒有變；有變就放進通知台並推到手機。"""
+    today = now.date()
+    day = today.isoformat()
+    if (now.hour, now.minute) < (13, 45) or not is_twse_trading_day(today):
+        return
+    if _TRIM_JOB["done"] == day or time.time() - _TRIM_JOB["at"] < 240:
+        return
+    _TRIM_JOB["at"] = time.time()
+
+    def job():
+        import trim_plan
+        store = _SwingStore()
+        state = store.load(_TRIM_STATE_KEY) or {}
+        if state.get("checked") == day:
+            _TRIM_JOB["done"] = day
+            return "加減碼訊號 今天看過了"
+        market = trim_plan.market(trim_plan.load_bars(today, _load_shared_data_snapshot, _save_shared_data_snapshot, requests.get))
+        if not market or market["as_of"] != day:
+            return "加減碼訊號 還沒有今天的收盤"
+        item = trim_plan.news(market, state.get("checked"))
+        since = (today - timedelta(days=30)).isoformat()
+        news = [n for n in state.get("news") or [] if n["day"] >= since] + ([item] if item else [])
+        # 先存再推：存不起來就下一輪重來，不會推了卻在通知台找不到。
+        store.save(_TRIM_STATE_KEY, {"checked": day, "news": news})
+        _TRIM_JOB["done"] = day
+        if item:
+            _push_trim_news(item)
+        return "加減碼訊號 " + (item["title"] if item else "沒有變化")
+
+    run_in_background("加減碼訊號", job)
+
+
+def _push_trim_news(item):
+    """大盤加減碼訊號推到手機，內文帶這個人自己要賣或買多少。"""
+    import trim_plan
+    sent = 0
+    for user in _swing_push_users(column="trim"):
+        try:
+            if is_user_quiet_hours(user) or not get_positions(user):
+                continue
+            try:
+                result = _trim_user_plan(user, item["target_pct"])
+            except Exception as exc:
+                print(f"⚠️ 加減碼通知試算失敗：{type(exc).__name__}", flush=True)
+                result = None
+            sent += send_web_push(user, item["title"], trim_plan.push_body(item, result), "/web/positions?view=trim",
+                                  tag=item["event_key"], urgency="high")
+        except Exception as exc:
+            print(f"⚠️ 加減碼通知失敗：{type(exc).__name__}", flush=True)
+    print(f"🔔 加減碼通知送到 {sent} 台裝置", flush=True)
+    return sent
+
+
 def _trim_market():
     """大盤 K 線和兩份規則的現況；十分鐘內大家共用一份。"""
     import trim_plan
@@ -46182,8 +46264,6 @@ def _trim_market():
 @web_login_required
 def web_positions_trim(uid):
     """持股頁「加減碼」分頁：點開才算。"""
-    import trim_plan
-    import watch_groups
     headers = {"Cache-Control": "no-store"}
     try:
         market = _trim_market()
@@ -46194,21 +46274,7 @@ def web_positions_trim(uid):
         return jsonify({"market": None, "note": "現在讀不到大盤資料，等一下再試。"}), 200, headers
     plan = None
     try:
-        positions = merge_positions(get_positions(uid))
-        cash = get_portfolio_cash(uid)
-        conn = get_db_connection()
-        try:
-            with conn.cursor() as cur:
-                tags = watch_groups.tags(cur, uid)
-        finally:
-            release_db_connection(conn)
-        codes = [str(p["code"]) for p in positions]
-        prices = _get_homepage_prices_cached(uid, codes, refresh_official=False) if codes else {}
-        holdings = [{"code": code, "name": short_company_name(stock_display_name(code, fallback=(prices.get(code) or {}).get("name"))), "shares": int(p["shares"]),
-                     "price": float((prices.get(code) or {}).get("close") or 0), "monthly": tags.get(code) == "month"}
-                    for code, p in zip(codes, positions)]
-        if cash is not None:
-            plan = trim_plan.plan(holdings, cash, market["target_pct"])
+        plan = _trim_user_plan(uid, market["target_pct"])
     except Exception as exc:
         print("⚠️ 加減碼持股試算失敗：" + type(exc).__name__, flush=True)
     return jsonify({"market": market, "plan": plan}), 200, headers
@@ -51580,6 +51646,10 @@ def _market_monitor_tick():
             _queue_deferred_snapshot(now)
         except Exception as exc:
             print(f"選股紀錄補存暫緩：{type(exc).__name__}", flush=True)
+        try:
+            _queue_trim_signal(now)
+        except Exception as exc:
+            print(f"加減碼訊號暫緩：{type(exc).__name__}", flush=True)
         try:
             _queue_swing_list(now)
         except Exception as exc:

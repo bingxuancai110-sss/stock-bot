@@ -83,6 +83,32 @@ def market(bars):
     }
 
 
+def news(info, checked):
+    """上次看到 checked (ISO 日期) 之後，建議持股有沒有變。第一次看只算當天。沒變回 None。"""
+    day = info["as_of"]
+    since = checked or info["bars"][-2][0]
+    net = sum(50 if e["buy"] else -50 for e in info["events"] if since < e["d"] <= day)
+    if not net:
+        return None
+    target = info["target_pct"]
+    word = "買回" if net > 0 else "賣出"
+    return {"day": day, "event_key": f"trim-{day}", "buy": net > 0, "target_pct": target,
+            "title": f"大盤{word}訊號：建議持股 {target}%",
+            "detail": f"加權指數收 {info['close']:,.0f}，建議持股 {target - net}% 改成 {target}%。"}
+
+
+def push_body(item, result):
+    """手機通知內文：大盤一行，再加這個人自己要賣或買多少。"""
+    lines = [item["detail"]]
+    if result and result["action"] != "none":
+        word = "賣" if result["action"] == "sell" else "買"
+        amount = result["amount"]
+        lines.append(f"照你的持股約要{word} {amount / 10000:,.1f} 萬元" if amount >= 10000 else f"照你的持股約要{word} {amount:,} 元")
+    elif result:
+        lines.append("你現在的比例已經差不多，不用動")
+    return "\n".join(lines)
+
+
 def plan(holdings, cash, target_pct):
     """holdings: [{code, name, shares, price, monthly}]。回傳照目標比例每檔要賣或買幾股。
 

@@ -82,3 +82,27 @@ def test_tab_is_on_the_positions_page_and_old_address_redirects():
     assert 'data-p2-view="trim">加減碼</button>' in main
     assert 'redirect("/web/positions?view=trim"' in main
     assert not (ROOT / "trim_planner.html").exists()
+
+
+def test_signal_only_when_the_suggested_position_changes():
+    info = trim_plan.market(bars([100.0] * 70 + [90.0]))
+    item = trim_plan.news(info, None)
+    assert (item["target_pct"], item["buy"], item["title"]) == (0, False, "大盤賣出訊號：建議持股 0%")
+    assert "100% 改成 0%" in item["detail"] and item["day"] == info["as_of"]
+    assert trim_plan.news(info, info["as_of"]) is None          # 看過了
+    quiet = trim_plan.market(bars([100.0] * 70 + [90.0, 90.0]))
+    assert trim_plan.news(quiet, None) is None                  # 第一次只看當天
+    assert trim_plan.news(quiet, info["bars"][-2][0])["target_pct"] == 0   # 漏看一天會補
+
+    held = [holding("甲", 1000, 600)]
+    body = trim_plan.push_body(item, trim_plan.plan(held, cash=0, target_pct=0))
+    assert body.splitlines()[1] == "照你的持股約要賣 60.0 萬元"
+    assert trim_plan.push_body(item, None) == item["detail"]
+
+
+def test_signal_shows_up_in_the_notice_center():
+    import notification_center as nc
+    item = trim_plan.news(trim_plan.market(bars([100.0] * 70 + [90.0])), None)
+    page = nc.render_center("all", {"trim": [(item["day"], item)]}, today=date.fromisoformat(item["day"]))
+    assert "大盤賣出訊號：建議持股 0%" in page and 'href="/web/positions?view=trim"' in page
+    assert "trim" in nc.MINE
