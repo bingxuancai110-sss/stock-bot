@@ -613,6 +613,8 @@ body.wl.wl-ab{--ab-ink:#1B3244;--ab-mark:#2F8FC4;background:radial-gradient(1200
 .wl-gbtn>span{position:relative;z-index:1}
 .wl-agree{margin:8px 2px 0;color:var(--wl-ink-soft);font-size:12px;line-height:1.7}
 .wl-agree a,.wl-faq a,.wl-doc a:not([class]){color:var(--wl-accent)!important;font-weight:800;text-decoration:underline}
+.wl-demo{display:block;margin-top:10px;padding:12px;border-radius:14px;border:1.5px solid var(--wl-line);text-align:center;text-decoration:none;font-size:15px;font-weight:800;color:var(--wl-accent)!important}
+.wl-demo:active{background:var(--wl-accent-soft)}
 .wl-foot nav{display:flex;flex-wrap:wrap;gap:6px 16px}
 .wl-doc{max-width:760px;padding:12px 0 24px}
 .wl-doc h1{margin:8px 0 6px;font-size:30px;line-height:1.3}

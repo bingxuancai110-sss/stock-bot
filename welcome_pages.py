@@ -207,6 +207,7 @@ def _auth_buttons(dark_bg=True):
     <span class="wl-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></a>
   <p class="wl-auth-note" data-wl-note>只會建立新帳號，不會因為 Email 相同就和舊帳號合併。</p>
   <p class="wl-agree">按下按鈕代表同意<a href="/terms">使用條款</a>和<a href="/privacy">隱私說明</a>。本站只保存 Google 帳號代號和 Email。</p>
+  <a class="wl-demo" href="/demo" rel="nofollow">先逛逛，不用登入 →</a>
   <div class="wl-trust"><span>不會自動下單</span><span>持股不會公開給別人</span></div>
 </div>'''
 
@@ -266,6 +267,7 @@ SOURCES_SHORT = ("收盤價和法人買賣來自證交所、櫃買中心；盤�
                  "自己填富果 API 金鑰的人可以看即時價。每個畫面以上面標的日期和時間為準。")
 
 FAQ = (
+    ("可以先試再註冊嗎？", '可以。按<a href="/demo" rel="nofollow">先逛逛</a>就能打開真正的頁面，股價和市場資料是真的，持股是示範的，只能看不能改。'),
     ("要收費嗎？", FEE_NOTE or "收費方式尚未公布。"),
     ("行情是即時的嗎？資料哪裡來？", SOURCES_SHORT + "月營收和公司公告來自公開資訊觀測站，主動 ETF 持股來自各投信官網。"),
     ("用 Google 登入，你們會拿到什麼？",
@@ -337,7 +339,7 @@ def render_about_page():
       <h1 id="wl-title"><span class="wl-nw">從大盤到持股，</span><br><span class="wl-grad wl-nw">一個工作台就夠。</span></h1>
       <p class="wl-hero-lead">今天賺多少、大盤怎麼走、主動 ETF 經理人在買什麼，都整理在同一個地方。手機、電腦打開網頁就能用。</p>
       <ul class="wl-checks"><li>{_icon("check")}免下載</li><li>{_icon("check")}Google 一鍵註冊</li><li>{_icon("check")}持股不會公開給別人</li></ul>
-      <div class="wl-auth"><a class="wl-btn wl-btn-light" href="/auth/choose">開始使用 →</a><a class="wl-btn wl-btn-glass" href="#tour">先看裡面長怎樣</a></div>
+      <div class="wl-auth"><a class="wl-btn wl-btn-light" href="/auth/choose">開始使用 →</a><a class="wl-btn wl-btn-glass" href="/demo" rel="nofollow">先逛逛，不用登入</a></div>
     </div>
     <div class="ab-hero-phone">{_phone_mock()}</div>
   </section>

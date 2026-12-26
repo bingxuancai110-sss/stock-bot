@@ -32,6 +32,7 @@ from market_quotes import quote_freshness, prefer_quote
 from web_process import on_web_process_start
 from taiex_reduction import ReductionAlerts, push_text as push_reduction_text, render_admin as render_reduction_admin
 from taiex_line_cards import admin_action as taiex_line_admin_action
+import demo_mode
 from welcome_pages import (render_about_page, render_privacy_page,
                            render_terms_page, render_welcome_page,
                            render_not_found_page)
@@ -1995,6 +1996,15 @@ ETF_PRODUCT_METADATA = {
     },
 }
 
+@app.after_request
+def _demo_banner(response):
+    """晚註冊的 after_request 先執行，所以這裡拿到的是壓縮前的 HTML。"""
+    if (request.path.startswith("/web") and getattr(flask_g, "web_uid", None) == demo_mode.UID
+            and response.mimetype == "text/html" and not response.direct_passthrough):
+        response.set_data(demo_mode.add_banner(response.get_data(as_text=True)))
+    return response
+
+
 # --- 首頁與健康檢查 ---
 @app.route("/about", methods=["GET"])
 def public_product_landing():
@@ -2016,6 +2026,26 @@ def public_privacy_page():
 @app.route("/terms", methods=["GET"])
 def public_terms_page():
     return make_response(render_terms_page())
+
+
+@app.route("/demo", methods=["GET"])
+def start_demo():
+    """先逛逛：給一個短期 Cookie，用示範持股看真正的頁面；已登入的人直接回自己的首頁。"""
+    response = redirect("/web/portfolio")
+    if not current_web_user():
+        response.set_cookie(demo_mode.COOKIE, "1", max_age=demo_mode.HOURS * 3600, path="/",
+                            httponly=True, samesite="Lax", secure=True)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
+@app.route("/demo/exit", methods=["GET"])
+def end_demo():
+    response = redirect("/auth/choose")
+    response.delete_cookie(demo_mode.COOKIE, path="/")
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.errorhandler(404)
@@ -5158,11 +5188,30 @@ def _is_web_preload():
     return (request.path in WEB_PRELOAD_PATHS) and set(request.args) <= {"fragment", "t"}
 
 
+def _demo_gate():
+    """「先逛逛」的訪客：清單內的頁面放行（回 None），其餘回「要登入才能用」。"""
+    api = request.path.startswith("/web/api/")
+    if demo_mode.allows(request):
+        if not demo_mode.too_busy():
+            return None
+        return "", 429, {"Retry-After": "60"}
+    if api or "application/json" in (request.headers.get("Accept") or ""):
+        return jsonify({"ok": False, "demo": True, "error": demo_mode.BLOCKED_TEXT}), 403
+    if request.args.get("fragment") == "1":
+        return make_response(demo_mode.BLOCKED_HTML)
+    return render_page("要登入才能用", demo_mode.BLOCKED_HTML), 403
+
+
 def web_login_required(view):
     """未登入就導向說明頁，不直接報錯——使用者可能只是連結過期。"""
     @wraps(view)
     def wrapper(*args, **kwargs):
         uid = current_web_user()
+        if not uid and demo_mode.visiting(request):
+            blocked = _demo_gate()
+            if blocked is not None:
+                return blocked
+            uid = demo_mode.UID
         if uid:
             # 外框用來分辨「這個分頁快取是誰的」，只放雜湊，不放原始帳號。
             flask_g.web_uid = uid
@@ -5207,7 +5256,7 @@ def web_login_required(view):
             if path == "/web/screener":
                 mode = request.args.get("mode", "blackhorse")
                 feature = "radar" if mode == "radar" else "blackhorse" if mode == "blackhorse" else "screener"
-            if feature:
+            if feature and uid != demo_mode.UID:
                 record_activity_in_background(uid, feature, action="open", source="web")
 
         # V226：LINE／外部瀏覽器直接打開完整端點時，先秒回首頁同款全螢幕 Loader。
@@ -5291,6 +5340,8 @@ def _positions_data_unavailable(exc):
 
 
 def get_positions(user_id):
+    if str(user_id).strip() == demo_mode.UID:
+        return demo_mode.positions()
     last_error = None
     for attempt in range(2):
         conn = None
