@@ -5,6 +5,7 @@ import sqlite3
 import unittest
 
 import trade_journal as tj
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parents[1]
 D = date
@@ -118,7 +119,7 @@ class DatabaseTests(unittest.TestCase):
 
 class WiringTests(unittest.TestCase):
     def test_reason_reuses_existing_note_field(self):
-        main = (ROOT / "main.py").read_text(encoding="utf-8")
+        main = main_source()
         self.assertIn('id="p2-trade-note" name="position_note"', main)
         self.assertNotIn('name="position_note" required', main)
         self.assertIn("trade_journal.register(", main)

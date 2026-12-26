@@ -1,8 +1,9 @@
 """更多頁：帳號卡＋只放底部五格沒有的去處，分成常用、工具、設定、說明。"""
 from pathlib import Path
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = (ROOT / "main.py").read_text(encoding="utf-8")
+SRC = main_source()
 CSS = (ROOT / "static" / "more-page.css").read_text(encoding="utf-8")
 THEME = (ROOT / "static" / "theme-styles.css").read_text(encoding="utf-8")
 FUGLE = (ROOT / "static" / "fugle-live.js").read_text(encoding="utf-8")

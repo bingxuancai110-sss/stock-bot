@@ -12,6 +12,7 @@ from revenue_parser import parse_html, parse_csv, parse_rows, VERSION
 from revenue_repair import RepairStore, checked_rows, period_key
 import revenue_repair
 import revenue_repair_routes
+from main_function_loader import source as main_source
 
 # Captured public 2026-10 MOPS header and rows; these are parser regression fixtures.
 HEADER = ['公司代號','公司名稱','當月營收','上月營收','去年當月營收','上月比較增減(%)',
@@ -60,7 +61,7 @@ def test_inconsistent_percentage_rejected_and_negative_official_month_preserved(
 
 
 def score_functions():
-    source=Path('main.py').read_text(encoding='utf-8-sig');ns={}
+    source=main_source();ns={}
     for name in ('score_from_cum_revenue_growth','score_from_valuation'):
         match=re.search(r'(?ms)^def '+name+r'\b.*?(?=^(?:def |class |@)|\Z)',source)
         exec(compile(ast.parse(match[0]),name,'exec'),ns)

@@ -1,8 +1,9 @@
 from pathlib import Path
 import re
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN = (ROOT / "main.py").read_text(encoding="utf-8")
+MAIN = main_source()
 JS = (ROOT / "static" / "motion-polish.js").read_text(encoding="utf-8")
 CSS = (ROOT / "static" / "motion-polish.css").read_text(encoding="utf-8")
 

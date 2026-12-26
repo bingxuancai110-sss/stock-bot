@@ -4,6 +4,7 @@ from pathlib import Path
 
 import price_levels
 import stock_alerts as sa
+from main_function_loader import source as main_source
 
 
 def levels(prev=100.0, **lines):
@@ -67,7 +68,7 @@ def test_structure_levels_group_nearby_turning_points():
 
 
 def test_wiring():
-    src = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
+    src = main_source()
     cron = re.search(r"(?ms)^def cron_radar_live\(.*?(?=^def |^@)", src)[0]
     assert cron.index("_key_level_tick") < cron.index("_background_work_memory_safe")  # 雷達暫緩時照樣會看
     push = re.search(r"(?ms)^def _push_key_level_alerts\(.*?(?=^def |^@|^# ──)", src)[0]
@@ -84,7 +85,7 @@ def test_yesterdays_bar_missing_the_closing_auction_uses_the_official_close():
 
 def test_alert_levels_no_longer_skip_that_etf():
     from datetime import date
-    src = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
+    src = main_source()
     code = re.search(r"(?ms)^def _alert_levels\(.*?(?=^def )", src)[0]
     days = [f"2026-11-{d:02d}" for d in range(2, 28)] + ["2026-12-22", "2026-12-23"]
     closes = [20.0] * 27 + [18.71]

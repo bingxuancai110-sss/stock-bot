@@ -10,6 +10,7 @@ import pytest
 import notification_center
 import price_alerts as pa
 import push_layout
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parent.parent
 DAY = date(2026, 12, 28)
@@ -81,7 +82,7 @@ def test_center_lists_waiting_prices_and_hits():
 
 
 def test_hits_are_personal_and_never_shared():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     assert '"price"' in re.search(r"_NOTICE_USER_JOBS = frozenset\((.*?)\)", main)[1]
     assert pa.read_hits(None, None, DAY) == []
 
@@ -227,7 +228,7 @@ def test_other_people_cannot_touch_mine(web):
 
 # ───────── 前端接點 ─────────
 def test_scripts_point_at_the_same_version():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     kline = (ROOT / "static" / "workbench-kline.js").read_text(encoding="utf-8")
     script = (ROOT / "static" / "price-alert.js").read_text(encoding="utf-8")
     version = re.search(r"const VERSION = (\d+);", kline)[1]

@@ -9,6 +9,7 @@ import pytest
 
 from main_function_loader import functions_tree
 from portfolio_performance import parse_twse_stock_month, repair_valuations
+from main_function_loader import source as main_source
 
 
 def d(day):
@@ -75,7 +76,7 @@ def render_test_portfolio_chart(*args, **kwargs):
     scope = {"math": math, "datetime": datetime, "timedelta": timedelta,
              "html": html, "json": json, "urlencode": urlencode,
              "taiwan_today": lambda: date(2026, 9, 30), "PORTFOLIO_ONE_MONTH_DAYS": 30}
-    source = Path("main.py").read_text(encoding="utf8")
+    source = main_source()
     start = source.index("def render_trend_chart(")
     end = source.index("\ndef _clear_portfolio_trend_html_cache(", start)
     exec(compile(source[start:end], "main.py", "exec"), scope)
@@ -128,7 +129,7 @@ def test_monthly_history_distinguishes_saved_without_return_from_missing_snapsho
 def test_leaderboard_draws_all_long_board_members_and_connects_own_verified_history():
     import re
 
-    source = Path("main.py").read_text(encoding="utf8")
+    source = main_source()
     start = source.index("def render_leaderboard_chart(")
     end = source.index("def leaderboard_month_info(", start)
     scope = {"safe_html_text": html.escape, "html": html, "json": json, "math": math}
@@ -219,7 +220,7 @@ def test_portfolio_relative_return_requires_same_date_index_close(index_close, m
 
 
 def test_leaderboard_benchmark_uses_the_members_actual_valuation_dates():
-    source = Path("main.py").read_text(encoding="utf8")
+    source = main_source()
     start = source.index("def leaderboard_aligned_benchmark(")
     end = source.index('\n@app.route("/web/leaderboard"', start)
     scope = {"math": math, "timedelta": timedelta}
@@ -246,7 +247,7 @@ def test_leaderboard_benchmark_uses_the_members_actual_valuation_dates():
 
 
 def test_leaderboard_route_registers_the_login_protected_page_handler():
-    lines = Path("main.py").read_text(encoding="utf8").splitlines()
+    lines = main_source().splitlines()
     route = '@app.route("/web/leaderboard", methods=["GET", "POST"])'
     assert lines.count(route) == 1
     index = lines.index(route)

@@ -9,6 +9,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
+from main_function_loader import source as main_source
 
 NOW=datetime(2026,11,3,13,25,tzinfo=ZoneInfo('Asia/Taipei'))
 
@@ -278,7 +279,7 @@ def test_completed_close_snapshot_requires_final_same_day_market_and_holdings_qu
 
 
 def test_incomplete_home_refresh_uses_exponential_backoff():
-    tree=ast.parse((Path(__file__).parents[1]/'main.py').read_text(encoding='utf-8'))
+    tree=ast.parse(main_source())
     fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and
             n.name=='_schedule_home_intraday_payload_refresh')
     now={'value':100.0}

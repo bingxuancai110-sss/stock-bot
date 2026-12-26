@@ -6,6 +6,7 @@ from datetime import datetime, date
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from unittest.mock import Mock
+from main_function_loader import source as main_source
 
 NOW=datetime(2026,11,3,10,0,tzinfo=ZoneInfo('Asia/Taipei'))
 
@@ -21,7 +22,7 @@ def actual_namespace():
             fetch_taiex_official_close=lambda **kw:{'pct':1},_is_taiwan_intraday_window=lambda now=None:True,
             get_profile=lambda uid:{},get_portfolio_target_weights=lambda uid:{'2308':50},
             _mis_quote_is_current_for_contribution=lambda q:True)
-    tree=ast.parse((Path(__file__).parents[1]/'main.py').read_text())
+    tree=ast.parse(main_source())
     constants={'BROKER_FEE_RATE','TAX_RATE_STOCK','TAX_RATE_ETF','DEFAULT_FEE_DISCOUNT','DEFAULT_MIN_FEE'}
     for n in tree.body:
         if isinstance(n,ast.Assign) and any(getattr(t,'id','') in constants for t in n.targets):exec(compile(ast.Module(body=[n],type_ignores=[]),'<actual-constants>','exec'),ns)

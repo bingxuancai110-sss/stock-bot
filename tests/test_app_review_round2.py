@@ -7,6 +7,7 @@ import pytest
 
 import line_link
 from main_function_loader import functions_tree
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,7 +19,7 @@ def load_functions(*names, **space):
 
 
 def _calendar():
-    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    source = main_source()
     start = source.index("_TWSE_MARKET_CALENDAR = {")
     space = {}
     exec(source[start:source.index("def _twse_calendar_day_info", start)], space)
@@ -94,7 +95,7 @@ def test_line_link_tables_enable_row_level_security():
 
 
 def test_etf_zone_is_gone_and_old_links_go_somewhere():
-    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    source = main_source()
     assert "etf_zone" not in source and 'href="/web/etf"' not in source
     ns = load_functions("web_etf", "web_line_etf_detail", redirect=lambda url: url, normalize_code=lambda code: code,
                         is_etf=lambda code: False, request=SimpleNamespace(args={}))

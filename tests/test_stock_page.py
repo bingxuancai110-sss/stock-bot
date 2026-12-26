@@ -13,6 +13,7 @@ import stock_page as sp  # noqa: E402
 import wb_flow  # noqa: E402
 import wb_kline  # noqa: E402
 import wb_value  # noqa: E402
+from main_function_loader import source as main_source
 
 LAST = dt.date(2026, 12, 21)
 DAYS = [LAST - dt.timedelta(days=79 - i) for i in range(80)]
@@ -104,7 +105,7 @@ def test_list_rows_and_missing_marks():
 
 
 def test_main_wires_the_page_and_drops_the_old_endpoints():
-    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    source = main_source()
     for route in ("/web/api/stock-page", "/web/api/stock-news", "/web/api/stocks/marks"):
         assert source.count(f'@app.get("{route}")') == 1
     for gone in ("/web/api/stock-fund", "/web/api/stock-industry", "/web/api/company-events"):
@@ -122,7 +123,7 @@ def test_holding_marks_wait_until_ready_and_skip_etf():
 
 
 def test_positions_page_shows_allocation_above_holdings():
-    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    source = main_source()
     body = source[source.index('<link rel="stylesheet" href="/static/portfolio-v2.css'):]
     assert body.index("{totals}") < body.index("{allocation_html}") < body.index('<section class="p2-holdings"') < body.index("{stock_page.MARKS_SCRIPT")
 
@@ -155,7 +156,7 @@ def test_event_titles_keep_spaces_between_latin_words():
 
 def _route(name, scope):
     """只取 main.py 裡的一個函式來跑，不載入整個主程式。"""
-    source = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
+    source = main_source()
     body = source[source.index(f"def {name}("):]
     exec(body[:re.search(r"\n\n\n", body).start()], scope)
     return scope[name]

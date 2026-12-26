@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 import watch_groups as wg
+from main_function_loader import source as main_source
 
 
 def month(codes, watch=False):
@@ -216,13 +217,13 @@ class ButtonTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         source = (root / "static" / "watch-groups.js").read_text(encoding="utf-8")
         self.assertIn("if (group) pick(group.id); else suggest(code);", source)
-        page = (root / "main.py").read_text(encoding="utf-8")
+        page = main_source()
         for value in ("week", "month", "none"):
             self.assertIn(f'name="position_tag" value="{value}"', page)
 
     def test_holdings_can_be_sorted_and_filtered_by_group(self):
         root = Path(__file__).resolve().parents[1]
-        page = (root / "main.py").read_text(encoding="utf-8")
+        page = main_source()
         self.assertIn('data-p3-sort="group"', page)
         self.assertIn('<option value="group">', page)
         self.assertEqual(page.count(' data-sort-group="{'), 2)

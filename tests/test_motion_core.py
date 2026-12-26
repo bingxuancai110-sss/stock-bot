@@ -1,6 +1,7 @@
 """開關、切換這類短動畫全站只用四種長度、三種曲線。"""
 import re
 from pathlib import Path
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parent.parent
 LENGTHS = {120, 200, 280, 420}
@@ -31,19 +32,19 @@ def test_short_motion_uses_shared_lengths_and_curves():
 
 
 def test_sheets_close_through_shared_motion():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     assert main.index("/static/motion-core.js?v=") < main.index("/static/ui-feedback.js?v=")
     for name in ("positions-intraday.js", "portfolio-v2.js", "leaderboard.js", "trade-completion.js"):
         assert "StockBotMotion" in (ROOT / "static" / name).read_text(encoding="utf-8"), name
 
 
 def test_home_watch_ships_with_page():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     assert 'data-home-watch="{html.escape(json.dumps(' in main
 
 
 def test_travel_motion_is_wired():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     travel = (ROOT / "static" / "motion-travel.js").read_text(encoding="utf-8")
     skeleton = (ROOT / "static" / "page-skeleton.js").read_text(encoding="utf-8")
     assert "/static/motion-travel.js?v=" in main
@@ -54,7 +55,7 @@ def test_travel_motion_is_wired():
 
 
 def test_blocks_that_change_height_in_place_are_animated():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     settle = (ROOT / "static" / "motion-settle.js").read_text(encoding="utf-8")
     assert "/static/motion-settle.js?v=" in main
     assert "prefers-reduced-motion: reduce" in settle
@@ -64,7 +65,7 @@ def test_blocks_that_change_height_in_place_are_animated():
 
 
 def test_visible_motion_is_wired_and_can_be_turned_off():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     depth = (ROOT / "static" / "motion-depth.js").read_text(encoding="utf-8")
     theme = (ROOT / "static" / "settings-theme.js").read_text(encoding="utf-8")
     assert "/static/motion-depth.js?v=" in main and "StockBotDepth.scrub(" in main
@@ -73,7 +74,7 @@ def test_visible_motion_is_wired_and_can_be_turned_off():
 
 
 def test_page_stage_motion_is_wired():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     stage = (ROOT / "static" / "motion-stage.js").read_text(encoding="utf-8")
     assert "/static/motion-stage.js?v=" in main and "prefers-reduced-motion: reduce" in stage
     assert "StockBotStage?.candles(" in (ROOT / "static" / "workbench-kline.js").read_text(encoding="utf-8")
@@ -81,7 +82,7 @@ def test_page_stage_motion_is_wired():
 
 
 def test_hand_motion_is_wired():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     hand = (ROOT / "static" / "motion-hand.js").read_text(encoding="utf-8")
     assert "/static/motion-hand.js?v=" in main and "prefers-reduced-motion: reduce" in hand
     # 頁面下拉要用 top：transform 會讓頁內固定位置的按鈕跟著跑掉。
@@ -103,7 +104,7 @@ def test_sheet_follows_the_finger_from_anywhere():
 
 
 def test_list_motion_is_wired():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     lists = (ROOT / "static" / "motion-lists.js").read_text(encoding="utf-8")
     stage = (ROOT / "static" / "motion-stage.js").read_text(encoding="utf-8")
     assert main.index("/static/motion-stage.js?v=") < main.index("/static/motion-lists.js?v=")
@@ -117,7 +118,7 @@ def test_list_motion_is_wired():
 
 
 def test_stock_sections_motion_is_wired():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     stock = (ROOT / "static" / "motion-stock.js").read_text(encoding="utf-8")
     stage = (ROOT / "static" / "motion-stage.js").read_text(encoding="utf-8")
     assert main.index("/static/motion-stage.js?v=") < main.index("/static/motion-stock.js?v=")
@@ -130,7 +131,7 @@ def test_stock_sections_motion_is_wired():
 
 
 def test_etf_motion_is_wired():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     etf = (ROOT / "static" / "motion-etf.js").read_text(encoding="utf-8")
     stage = (ROOT / "static" / "motion-stage.js").read_text(encoding="utf-8")
     assert main.index("/static/motion-stage.js?v=") < main.index("/static/motion-etf.js?v=")
@@ -149,6 +150,6 @@ def test_counting_numbers_never_replaces_nodes():
 
 def test_auth_expired_is_matched_exactly():
     # 交易紀錄頁的程式碼提到這串字，用「有沒有出現」判斷會誤以為登入過期而整頁重載。
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     assert "includes('AUTH_EXPIRED')" not in main and "indexOf('AUTH_EXPIRED')" not in main
     assert "window.stockBotSwitchPage(href, false)" in main and "appRouteKeys['/web/review']" in main

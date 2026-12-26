@@ -1,8 +1,9 @@
 from pathlib import Path
 import re
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN = (ROOT / "main.py").read_text(encoding="utf-8")
+MAIN = main_source()
 CSS = (ROOT / "static/theme-refine.css").read_text(encoding="utf-8")
 THEMES = ("mist", "night", "paper", "vivid", "glass", "neon", "pop")
 

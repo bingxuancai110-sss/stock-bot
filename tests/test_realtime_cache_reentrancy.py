@@ -14,10 +14,11 @@ import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
+from main_function_loader import source as main_source
 
 
 def _probe():
-    source = (Path(__file__).parents[1] / 'main.py').read_text(encoding='utf-8')
+    source = main_source()
     # Parse just the production functions, not the unrelated multi-megabyte
     # inline HTML templates, and never import main's startup/background jobs.
     lock = re.search(r'^_realtime_cache_lock = .+$', source, re.M).group(0)

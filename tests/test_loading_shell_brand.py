@@ -1,9 +1,10 @@
 from pathlib import Path
+from main_function_loader import source as main_source
 
 
 def test_loading_shell_replaces_every_placeholder_it_uses():
     """載入殼的 HTML 是普通字串，佔位符要靠 .replace 帶入；漏掉就會把 {…} 原樣顯示在手機上。"""
-    src = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
+    src = main_source()
     start = src.index("def render_loading_shell")
     end = src.index("def wants_fragment", start)
     body = src[start:end]
@@ -22,7 +23,7 @@ def test_inst_rows_regex_not_swallowed_by_fstring():
 
 def test_warrant_codes_are_not_collected():
     from pathlib import Path
-    src = Path(__file__).resolve().parents[1].joinpath("main.py").read_text(encoding="utf-8")
+    src = main_source()
     start = src.index("def _is_warrant_code(")
     ns = {}
     exec(src[start:src.index("def save_t86_history")], ns)

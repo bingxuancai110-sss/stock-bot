@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import wb_kline
+from main_function_loader import source as main_source
 
 
 def _stock(closes, vols=None, highs=None, lows=None):
@@ -94,7 +95,7 @@ def test_series_lengths_match_and_wiring():
     data = wb_kline.build_payload(_stock([50 + (i % 11) for i in range(200)]), [], "radar")
     assert {len(data[k]) for k in ("d", "o", "h", "l", "c", "v", "vma", "ma5", "ma20", "ma60",
                                    "k", "kd", "dif", "dea", "hist", "inst")} == {wb_kline.VIEW_BARS}
-    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    source = main_source()
     assert "/static/workbench-kline.js?v=" in source
     assert '@app.route("/web/api/workbench/kline")' in source
 
@@ -148,7 +149,7 @@ def test_cached_quote_only_fills_in_when_fresh():
 def test_script_version_is_the_same_everywhere():
     # App 換頁不重載程式，版本對不上時內頁會自己補載；三個地方必須同號
     import re
-    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    source = main_source()
     js = (ROOT / "static/workbench-kline.js").read_text(encoding="utf-8")
     version = re.search(r"const VERSION = (\d+);", js)[1]
     assert re.findall(r"/static/workbench-kline\.js\?v=(\d+)", source) == [version]

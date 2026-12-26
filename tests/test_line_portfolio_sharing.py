@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from line_portfolio_sharing import shared_owner, SharingSettings
+from main_function_loader import source as main_source
 
 
 def test_single_owner_and_explicit_multi_admin_mapping():
@@ -23,7 +24,7 @@ def test_ambiguous_or_non_admin_account_is_never_exposed(env):
 
 @pytest.fixture(scope="module")
 def selected_tree():
-    source = Path("main.py").read_text(encoding="utf-8-sig")
+    source = main_source()
     names = {"handle_message", "_line_shared_owner_portfolio_flex"}
     selected = []
     for name in names:
