@@ -6,6 +6,7 @@ from flask import Flask, jsonify, make_response, send_from_directory
 
 from tests.main_function_loader import source
 from main_function_loader import source as main_source
+from static_pages import WEB_OFFLINE_HTML
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"
@@ -22,7 +23,7 @@ def _ns():
     ns = {"jsonify": jsonify, "make_response": make_response,
           "send_from_directory": send_from_directory}
     exec(_block("_IOS_SPLASH_SIZES = [", r"^def render_page\("), ns)
-    exec(_block("WEB_OFFLINE_HTML = ", r"^@app\.route\('/web/offline'\)"), ns)
+    ns["WEB_OFFLINE_HTML"] = WEB_OFFLINE_HTML
     for name in ("web_pwa_manifest", "web_service_worker", "web_offline_page"):
         m = re.search(r"(?ms)^def " + name + r"\b.*?(?=^@app|^def |^[A-Z_]+ = )", source())
         exec(m[0], ns)
