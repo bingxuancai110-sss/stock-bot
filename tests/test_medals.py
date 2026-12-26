@@ -200,7 +200,7 @@ def unlocked(*groups, short=()):
 def test_rewards_only_for_a_full_opened_set():
     assert all(len(ids) == 5 for _, ids in medals.GROUPS) and [g for g, _ in medals.GROUPS] == list(medals.REWARDS)
     given = [(k, v) for r in medals.REWARDS.values() for k, v in r.items()]
-    assert len(given) == len(set(given)) and {v for _, v in given} == set(medals.REWARD_NAMES)
+    assert len(given) == len(set(given)) and set(given) == {(k, v) for k, names in medals.REWARD_NAMES.items() for v in names}
     wear = {"bg": "forest", "line": "bolt", "name": "silver"}
     assert medals.allowed(wear, unlocked("抱得住")) == {"bg": "forest", "name": "silver"}
     assert medals.allowed(wear, unlocked("抱得住", short=("hold3",))) == {}

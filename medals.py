@@ -24,20 +24,19 @@ GROUPS = (
 REWARDS = {
     "抱得住": {"bg": "forest", "line": "stardust", "name": "silver"},
     "贏大盤": {"bg": "onyx", "line": "bolt", "name": "iris"},
-    "排行榜": {"bg": "city", "name": "crown", "party": "ribbon"},
+    "排行榜": {"bg": "city", "line": "neon", "name": "crown"},
     "守得穩": {"bg": "snow", "line": "ice"},
-    "衝上去": {"bg": "dawn", "line": "fire", "party": "rocket"},
-    "賣得好": {"bg": "sea", "party": "coins"},
-    "不硬凹": {"bg": "rain", "line": "phoenix"},
-    "存大錢": {"bg": "mint", "name": "gold", "party": "fireworks"},
+    "衝上去": {"bg": "dawn", "line": "fire"},
+    "賣得好": {"bg": "sea", "line": "water"},
+    "不硬凹": {"bg": "rain", "line": "rainbow"},
+    "存大錢": {"bg": "mint", "line": "gold", "name": "gold"},
 }
 REWARD_NAMES = {
-    "forest": "森林", "onyx": "黑金", "city": "夜景", "snow": "雪山", "dawn": "日出", "sea": "深海", "rain": "雨夜", "mint": "金庫",
-    "stardust": "星塵", "bolt": "閃電", "ice": "冰晶", "fire": "火焰", "phoenix": "火鳳凰",
-    "silver": "銀色名字", "iris": "虹彩名字", "crown": "皇冠", "gold": "金色名字",
-    "ribbon": "彩帶", "rocket": "火箭", "coins": "金幣雨", "fireworks": "煙火",
+    "bg": {"forest": "森林", "onyx": "黑金", "city": "夜景", "snow": "雪山", "dawn": "日出", "sea": "深海", "rain": "雨夜", "mint": "金庫"},
+    "line": {"stardust": "星光線", "bolt": "電光線", "neon": "霓虹線", "ice": "結霜線", "fire": "火光線", "water": "水光線", "rainbow": "彩虹線", "gold": "金線"},
+    "name": {"silver": "銀色名字", "iris": "虹彩名字", "crown": "皇冠名字", "gold": "金色名字"},
 }
-REWARD_KINDS = ("bg", "line", "name", "party")
+REWARD_KINDS = ("bg", "line", "name")
 # 成就卡：集滿幾套換哪一張。
 CARDS = ((0, "藍卡"), (1, "銀卡"), (3, "金卡"), (5, "虹彩卡"), (8, "黑卡"))
 # 代號: (名稱, 條件, 金屬, 底色, 點綴色)。圖在 static/medals/，做法見 scripts/medals_art/。
@@ -498,7 +497,7 @@ def _top(items):
 
 def _gift(row):
     """一套下面的獎勵列：沒集滿也能點開看、試用。"""
-    names = "、".join(REWARD_NAMES[row["reward"][kind]] for kind in REWARD_KINDS if kind in row["reward"])
+    names = "、".join(REWARD_NAMES[kind][row["reward"][kind]] for kind in REWARD_KINDS if kind in row["reward"])
     lead = "已經是你的了" if row["done"] else f"集滿送，還差 {row['total'] - row['have']} 枚"
     return (f'<button type="button" class="md-gift{" is-done" if row["done"] else ""}" data-md-gift="{row["group"]}">'
             f'<i class="md-swatch" data-bg="{row["reward"]["bg"]}" aria-hidden="true"></i>'

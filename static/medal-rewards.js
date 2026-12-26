@@ -1,11 +1,11 @@
-/* 勳章獎勵：集滿一套送的主卡背景、走勢線特效、名字樣式、慶祝動畫。預覽、試用、換上都在這裡。 */
+/* 勳章獎勵：集滿一套送的主卡背景、走勢線特效、名字樣式。預覽、試用、換上都在這裡。 */
 (function () {
   'use strict';
   if (window.StockBotRewards) return;
-  var V = '1', WEAR = 'stockbot-medals-wear', TRIAL = 'stockbot-medals-trial', PARTY = 'stockbot-medals-party';
+  var V = '1', WEAR = 'stockbot-medals-wear', TRIAL = 'stockbot-medals-trial';
   var still = matchMedia('(prefers-reduced-motion: reduce)'), synced = null, home = null, sheet = null;
-  var KINDS = { bg: '主卡背景', line: '走勢線', name: '排行榜名字', party: '慶祝動畫' };
-  var VEIL = { rain: .12, dawn: .08, snow: .14, city: .06, mint: .2, onyx: .1 };
+  var KINDS = { bg: '主卡背景', line: '走勢線', name: '排行榜名字' };
+  var VEIL = { rain: .12, dawn: .10, snow: .14, city: .3, mint: .44, onyx: .42 };
 
   function read(store, key) { try { return JSON.parse(store.getItem(key) || 'null'); } catch (e) { return null; } }
   function write(store, key, value) { try { value == null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); } catch (e) { /* 無痕模式：只在這次有效 */ } }
@@ -21,9 +21,9 @@
   function ratio(most) { return Math.min(most, window.devicePixelRatio || 1); }
   function canvas(name, w, h, k) { var c = document.createElement('canvas'); c.className = name; c.width = Math.round(w * k); c.height = Math.round(h * k); c.setAttribute('aria-hidden', 'true'); return c; }
 
-  /* 一張卡上的三層：背景 (最底)、走勢線、慶祝。line() 回傳目前走勢線的取樣點。 */
+  /* 一張卡上的兩層：背景 (最底)、走勢線。line() 回傳目前走勢線的取樣點。 */
   function dress(card, line) {
-    var bg = null, bgId = '', lineId = '', back = null, veil = null, fx = null, effect = null, party = null, raf = 0, before = 0, lastBg = 0, start = performance.now(), touched = start, seen = true;
+    var bg = null, bgId = '', lineId = '', back = null, veil = null, fx = null, effect = null, raf = 0, before = 0, lastBg = 0, start = performance.now(), touched = start, seen = true;
     var eye = window.IntersectionObserver && new IntersectionObserver(function (e) { seen = e[e.length - 1].isIntersecting; wake(); });
     if (eye) eye.observe(card);
     function size() { return [card.clientWidth, card.clientHeight]; }
@@ -34,19 +34,14 @@
       if (document.hidden || !seen) return;
       var dt = Math.min(.04, (now - (before || now)) / 1000), box = size(); before = now;
       if (back && bg && (Math.abs(back.w - box[0]) > 1 || Math.abs(back.h - box[1]) > 1)) fit(back, box);
-      if (bg && now - lastBg > 32) { lastBg = now; bg(12 + Math.max(0, now - start) / 1000); }
+      if (bg && now - lastBg > 32) { lastBg = now; bg(12 + Math.max(0, now - start) / 1600); }
       if (effect) {
         if (fx.w !== box[0] || fx.h !== box[1]) fit(fx, box);
         var points = line(), pen = clear(fx);
         if (points && points.length > 1) effect(pen, points, Math.max(0, now - fx.born) / 1000, dt);
       }
-      if (party) {
-        party.t += dt;
-        var brush = clear(party.c);
-        if (!party.f(brush, party.t, dt)) { party.c.remove(); party = null; }
-      }
       // 沒人動手機一分鐘就停在原地，省電；碰一下再動。
-      if ((bg || effect || party) && !still.matches && now - touched < 60000) raf = requestAnimationFrame(tick);
+      if ((bg || effect) && !still.matches && now - touched < 60000) raf = requestAnimationFrame(tick);
     }
     function fit(c, box) { c.width = Math.round(box[0] * c.k); c.height = Math.round(box[1] * c.k); c.w = box[0]; c.h = box[1]; }
     function clear(c) { var x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height); x.setTransform(c.k, 0, 0, c.k, 0, 0); x.globalAlpha = 1; x.lineJoin = x.lineCap = 'round'; return x; }
@@ -68,14 +63,9 @@
       if (!id || still.matches) return;
       fx = layer('mr-fx', 2); fx.born = performance.now(); effect = RewardFx.line(id); card.append(fx);
     }
-    function celebrate(id) {
-      if (party) { party.c.remove(); party = null; }
-      if (!id || still.matches) return;
-      var c = layer('mr-fx mr-party', 2); card.append(c); party = { c: c, t: 0, f: RewardFx.party(id, c.w, c.h) }; wake();
-    }
     function stop() { cancelAnimationFrame(raf); raf = 0; if (eye) eye.disconnect(); document.removeEventListener('visibilitychange', wake); removeEventListener('pointerdown', wake); if (back) Skins.free(back); }
     document.addEventListener('visibilitychange', wake); addEventListener('pointerdown', wake, { passive: true });
-    return { set: function (w) { setBg(w.bg || ''); setLine(w.line || ''); wake(); }, party: celebrate, stop: stop, wake: wake };
+    return { set: function (w) { setBg(w.bg || ''); setLine(w.line || ''); wake(); }, stop: stop, wake: wake };
   }
 
   /* ---------- 今日頁 ---------- */
@@ -95,7 +85,7 @@
   function paint() {
     var card = document.querySelector('#hv2 > .hv2-sec.first'), t = trial(), w = t ? t.wear : read(localStorage, WEAR) || {};
     if (home && home.card !== card) { home.kit.stop(); home = null; }
-    if (!card || !card.querySelector('.duel-top') || (!home && !w.bg && !w.line && !w.party)) return Promise.resolve();
+    if (!card || !card.querySelector('.duel-top') || (!home && !w.bg && !w.line)) return Promise.resolve();
     return tools().then(function () {
       if (!card.isConnected) return;
       if (!home) home = { card: card, kit: dress(card, sampler(card)), key: '' };
@@ -108,7 +98,7 @@
         if (w.line) it.wait = setTimeout(function () { if (home === it) it.kit.set({ bg: w.bg, line: w.line }); }, it.warm ? 0 : 1500);
         it.warm = true;
       }
-      if (t) badge(t); else cheer(w.party);
+      if (t) badge(t);
     }).catch(function () { /* 載不到就維持原本的卡片 */ });
   }
   function badge(t) {
@@ -118,24 +108,7 @@
     function end() { clearInterval(clock); box.remove(); write(sessionStorage, TRIAL, null); if (home) paint(); }
     function step() { var left = Math.ceil((t.until - Date.now()) / 1000); if (left <= 0) return end(); box.hidden = !document.getElementById('hv2'); box.firstChild.textContent = '試用中，剩 ' + left + ' 秒'; }
     var clock = setInterval(step, 500); step(); box.lastChild.onclick = end;
-    if (!t.shown && t.wear.party) { t.shown = true; write(sessionStorage, TRIAL, t); setTimeout(function () { if (home) home.kit.party(t.wear.party); }, 1200); }
   }
-  // 收盤後今天有賺：第一次看到今日頁時慶祝一次。
-  function cheer(id) {
-    var money = document.querySelector('#hv2 [data-home-today-money].up'), label = document.querySelector('#hv2 [data-home-today-label]');
-    if (!id || !money || !label) return;
-    var now = new Date(Date.now() + 8 * 3600000), clock = now.getUTCHours() * 60 + now.getUTCMinutes(), day = label.dataset.day || '';
-    if (/今/.test(day)) { if (clock < 13 * 60 + 35) return; day = (now.getUTCMonth() + 1) + '/' + now.getUTCDate(); }
-    if (read(localStorage, PARTY) === day) return;
-    var it = home;
-    setTimeout(function go() {
-      if (home !== it || !it.card.isConnected) return;
-      if (document.hidden || (window.StockBotMedals && StockBotMedals.busy())) { setTimeout(go, 3000); return; }
-      if (read(localStorage, PARTY) === day) return;
-      write(localStorage, PARTY, day); it.kit.party(id);
-    }, 1800);
-  }
-
   /* ---------- 存、同步 ---------- */
   function took(data) { synced = data; write(localStorage, WEAR, data.wear || {}); }
   function sync() {
@@ -171,15 +144,14 @@
       if (window.StockBotMotion) StockBotMotion.attach(box, q('.mr-head'));
       var card = q('.mr-card'), pts = sample(card.clientWidth), kit = dress(card, function () { return pts; });
       q('path').setAttribute('d', 'M' + pts.map(function (p) { return p.x.toFixed(1) + ' ' + p.y.toFixed(1); }).join('L'));
-      kit.set(set.reward); if (set.reward.party) setTimeout(function () { kit.party(set.reward.party); }, 500);
+      kit.set(set.reward);
       function rows() {
         q('.mr-list').innerHTML = '';
         kinds.forEach(function (k) {
           var id = set.reward[k], on = wear[k] === id, row = document.createElement('div'); row.className = 'mr-row';
           var text = document.createElement('div'), b = document.createElement('b'), s = document.createElement('small');
-          s.textContent = KINDS[k]; b.textContent = pack.names[id]; if (k === 'name') { b.className = 'lb-nm'; b.dataset.mdName = id; }
+          s.textContent = KINDS[k]; b.textContent = pack.names[k][id]; if (k === 'name') { b.className = 'lb-nm'; b.dataset.mdName = id; }
           text.append(s, b); row.append(text);
-          if (k === 'party') row.append(button('再看一次', false, function () { kit.party(id); }));
           if (set.done) row.append(button(on ? '拿下來' : '換上', !on, function (me) {
             me.disabled = true;
             save(k, on ? '' : id, pack.csrf).then(function (now) { wear = pack.wear = now; rows(); }).catch(function () { me.disabled = false; q('.mr-say').textContent = '沒有存成功，再按一次試試。'; });
@@ -192,7 +164,7 @@
       q('.mr-say').textContent = set.done ? '不同套的獎勵可以混搭。' : '已經 ' + set.have + ' 枚，還差 ' + (set.total - set.have) + ' 枚。';
       var go = q('.mr-go'); go.textContent = set.done ? '去今日頁看' : '在我的今日頁試用 30 秒';
       go.onclick = function () {
-        if (!set.done) write(sessionStorage, TRIAL, { until: Date.now() + 32000, wear: { bg: set.reward.bg, line: set.reward.line, party: set.reward.party } });
+        if (!set.done) write(sessionStorage, TRIAL, { until: Date.now() + 32000, wear: { bg: set.reward.bg, line: set.reward.line } });
         if (document.getElementById('hv2')) return close(function () { paint(); scrollTo({ top: 0, behavior: 'smooth' }); });
         close(function () { var a = document.createElement('a'); a.href = '/web/portfolio'; a.dataset.appNav = '1'; document.body.append(a); a.click(); a.remove(); });
       };

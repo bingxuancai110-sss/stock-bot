@@ -5,10 +5,10 @@
 :root:is([data-ui-theme=night],[data-ui-theme=neon]) [data-md-name=silver]{--g:linear-gradient(100deg,#9fb0c2 0 20%,#fff 36%,#c4d0dd 44%,#9fb0c2 50% 70%,#fff 86%,#c4d0dd 94%,#9fb0c2)}
 :root:is([data-ui-theme=night],[data-ui-theme=neon]) :is([data-md-name=gold],[data-md-name=crown]){--g:linear-gradient(100deg,#e0a62e 0 18%,#fff0b0 36%,#f0bd48 44%,#e0a62e 50% 68%,#fff0b0 86%,#f0bd48 94%,#e0a62e)}
 :root:is([data-ui-theme=night],[data-ui-theme=neon]) [data-md-name=iris]{--g:linear-gradient(95deg,#ff86c8,#b3a0ff 17%,#6fd0ff 34%,#6fe6bd 42%,#ff86c8 50%,#b3a0ff 67%,#6fd0ff 84%,#6fe6bd 92%,#ff86c8)}
-.lb-nm.lb-nm{display:inline-block;max-width:100%;background:var(--g) 0 0/220% 100%!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important;-webkit-text-fill-color:transparent!important;font-weight:800!important;animation:lb-nm 3.4s linear infinite}
+.lb-nm.lb-nm{display:inline-block;max-width:100%;background:var(--g) 0 0/220% 100%!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important;-webkit-text-fill-color:transparent!important;font-weight:800!important;animation:lb-nm 9s linear infinite}
 .lb-pin{width:25px;height:25px;margin-left:5px;vertical-align:-7px}
 #app-page-content #leaderboard-page .lb-member[data-md-name]{position:relative}
-#app-page-content #leaderboard-page .lb-member[data-md-name]::before{content:"";position:absolute;z-index:1;inset:0;border-radius:inherit;padding:2px;background:var(--g) 0 0/220% 100%;pointer-events:none;animation:lb-nm 3.4s linear infinite;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+#app-page-content #leaderboard-page .lb-member[data-md-name]::before{content:"";position:absolute;z-index:1;inset:0;border-radius:inherit;padding:1.5px;background:var(--g) 0 0/220% 100%;pointer-events:none;opacity:.7;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
 #leaderboard-page [data-md-name=crown] .lb-place{position:relative;overflow:visible}
 #leaderboard-page [data-md-name=crown] .lb-place::after{content:"";position:absolute;left:50%;top:-15px;width:28px;height:23px;transform:translateX(-50%);background:url("/static/medals/crown.svg") center/contain no-repeat}
 /* 深色風格會把所有字改成白色，這裡蓋回來 (同一層才壓得過，見 theme-styles.css 開頭)。 */
@@ -16,4 +16,4 @@
   :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .lb-name .lb-nm.lb-nm.lb-nm{color:transparent!important;-webkit-text-fill-color:transparent!important;background:var(--g) 0 0/220% 100%!important;-webkit-background-clip:text!important;background-clip:text!important}
 }
 @keyframes lb-nm{to{background-position:-220% 0}}
-@media(prefers-reduced-motion:reduce){.lb-nm.lb-nm,#app-page-content #leaderboard-page .lb-member[data-md-name]::before{animation:none}}
+@media(prefers-reduced-motion:reduce){.lb-nm.lb-nm{animation:none}}
