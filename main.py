@@ -36121,7 +36121,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     <fieldset class="wg-pick" data-wg-pick><legend>放哪一組？</legend>
       <label><input type="radio" name="position_tag" value="week" required><span>每週換</span></label><label><input type="radio" name="position_tag" value="month"><span>每月換</span></label><label><input type="radio" name="position_tag" value="none" checked><span>其他</span></label>
       <button type="button" class="wg-new" data-wg-new>＋ 自己取名</button>
-      <div class="wg-name" data-wg-name hidden><input type="text" maxlength="4" placeholder="最多 4 個字，例如：佈局" aria-label="組別名字" autocomplete="off" enterkeyhint="done"><button type="button">新增</button></div>
+      <div class="wg-name" data-wg-name hidden><input type="text" maxlength="4" placeholder="自己取名，最多 4 個字" aria-label="組別名字" autocomplete="off" enterkeyhint="done"><button type="button">新增</button></div>
       <p data-wg-why aria-live="polite" hidden></p></fieldset>
     <div style="grid-column:1/-1"><label for="p2-trade-note">為什麼買？（可跳過）</label>
       <input id="p2-trade-note" name="position_note" maxlength="200" autocomplete="off" placeholder="一句話就好，賣的時候拿出來對照">
@@ -36144,7 +36144,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/trim-plan.js?v=2" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
 {price_limits.JS}{live_quotes.JS}
-<script src="/static/watch-groups.js?v=5" defer></script>
+<script src="/static/watch-groups.js?v=6" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -53669,7 +53669,7 @@ def render_workbench_body(initial_tab=""):
     initial_tab = "波段" if initial_tab == "策略研究" else initial_tab  # 策略研究換成波段裡的「每月換」
     if initial_tab not in {"雷達", "籌碼", "波段", "成效", "我的排行", "ETF"}:
         initial_tab = ""
-    body = price_limits.JS + live_quotes.JS + '<script src="/static/watch-groups.js?v=5" defer></script>' + r'''
+    body = price_limits.JS + live_quotes.JS + '<script src="/static/watch-groups.js?v=6" defer></script>' + r'''
 <section class="wb-shell" id="stockbot-workbench" data-workbench="snapshot-first-v1" data-initial-tab="__INITIAL_TAB__">
   <div class="wb-intro"><div class="wb-status" id="wb-status" role="status">讀取資料…</div></div>
   <div class="wb-tabs" id="wb-tabs" aria-label="選股資料來源"></div>

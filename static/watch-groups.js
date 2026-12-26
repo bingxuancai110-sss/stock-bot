@@ -401,7 +401,7 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
     const show = note => {
       const now = rank(card.dataset.tag) ? card.dataset.tag : '', all = [['week', '每週換'], ['month', '每月換'], ...own(), ['', '其他']];
       box.innerHTML = `<style>${CSS}</style><div class="tag"><span>${esc(note || '組別')}</span>${all.map(([k, w]) => `<button type="button" data-k="${esc(k)}" aria-pressed="${now === k}">${esc(w)}</button>`).join('')}<button type="button" data-add aria-expanded="${naming}">＋</button></div>`
-        + (naming ? '<form class="addrow"><input type="text" maxlength="4" placeholder="自己取名，例如：佈局" aria-label="組別名字" autocomplete="off" enterkeyhint="done"><button>新增</button></form>' : '');
+        + (naming ? '<form class="addrow"><input type="text" maxlength="4" placeholder="自己取名，最多 4 個字" aria-label="組別名字" autocomplete="off" enterkeyhint="done"><button>新增</button></form>' : '');
       const form = box.querySelector('form'); if (!form) return;
       form.onsubmit = e => {
         e.preventDefault(); const name = form.querySelector('input').value; if (busy || !name.trim()) return; busy = true;
