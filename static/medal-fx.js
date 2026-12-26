@@ -32,28 +32,31 @@ dawn:`vec3 skin(vec2 u,vec2 p){float hz=.21;vec2 s=vec2(.39,hz+.045);vec3 a=vec3
  if(u.y<hz){float dp=(hz-u.y)/hz;c*=mix(.72,.22,dp);float w=n(vec2(p.x*9./(dp+.12)*.6,u.y*230.*(1.-dp*.6)+T*1.6));float gl=S(.52,.80,w)*S(.05+dp*.17,.0,abs(p.x-s.x));c+=vec3(1.,.62,.28)*gl;c+=vec3(.7,.25,.2)*S(.62,.9,w)*.18;}
  float m1=hz+.055*ridge(p.x,2.6,3.)-.018;c=mix(c,vec3(.20,.05,.13),S(m1+.002,m1-.002,u.y)*step(hz,u.y)*S(.16,.42,abs(p.x-s.x)));
  return c;}`,
-city:`vec3 skin(vec2 u,vec2 p){vec3 c=mix(vec3(.10,.09,.30),vec3(.012,.018,.065),S(.0,.75,u.y));c+=vec3(.0,.35,.55)*exp(-u.y*5.5)*.7;
- vec2 g=floor(p*150.);float st=step(.9965,h(g))*S(.4,.9,u.y);c+=st*(.35+.35*sin(T*2.+h(g+3.)*40.));
- for(int L=0;L<3;L++){float l=float(L);float sc=9.-l*1.9;float x=p.x*sc+l*17.3+T*.010*(l+1.);float id=floor(x);float fx=fract(x);float w=.42+.07*h1(id+l*5.);float ht=(.50-.105*l)*(.50+.62*h1(id*1.3+l*11.));float inb=S(w,w-.01,abs(fx-.5));float top=ht;
-  if(h1(id*2.1+l)>.6)top+=.022*step(abs(fx-.5),.16);float body=inb*S(top+.001,top-.001,u.y);vec3 bc=mix(vec3(.055,.085,.22),vec3(.012,.018,.055),l/2.);c=mix(c,bc+vec3(.0,.10,.16)*(1.-u.y*1.8)*.5,body);
-  vec2 wq=vec2(fx*(5.+l),u.y*(58.-l*10.));vec2 wi=floor(wq),wf=fract(wq);float on=step(.60,h(wi+id*7.+l*31.));float win=S(.12,.22,wf.x)*S(.88,.78,wf.x)*S(.2,.32,wf.y)*S(.8,.68,wf.y);vec3 wc=h(wi+id)>.72?vec3(.35,.9,1.):h(wi+id)>.12?vec3(1.,.78,.42):vec3(1.,.4,.6);c+=wc*win*on*body*step(u.y,ht-.008)*(.30+.24*l);
-  float an=S(.012*sc*.12,.0,abs(fx-.5))*step(top,u.y)*step(u.y,top+.035)*step(.72,h1(id+l*3.));c=mix(c,bc,an);c+=vec3(1.,.15,.2)*S(.007,.0,length(vec2((fx-.5)/sc,u.y-top-.036)))*step(.72,h1(id+l*3.))*(.5+.5*sin(T*2.4+id));}
- return c;}`,
-snow:`vec3 skin(vec2 u,vec2 p){vec3 c=mix(vec3(.16,.34,.50),vec3(.018,.045,.12),S(.1,.95,u.y));vec2 g=floor(p*170.);c+=step(.9968,h(g))*S(.45,.9,u.y)*(.45+.35*sin(T*1.6+h(g+3.)*40.));
- float au=fb(vec2(p.x*3.+T*.05,T*.05));float ay=.66+.16*(au-.5)+.05*sin(p.x*7.+T*.2);float cu=S(.0,.02,u.y-ay)*exp(-(u.y-ay)*7.)*(.55+.45*n(vec2(p.x*46.+T*.3,1.)));c+=mix(vec3(.10,.85,.62),vec3(.35,.35,.95),S(.0,.25,u.y-ay))*cu*.36;
- for(int L=0;L<3;L++){float l=float(L);float bs=.20-.085*l;float top=-1.,side=0.,pk=0.;
-  for(int j=0;j<5;j++){float k=float(j)+l*7.;float cx=-.02+.21*float(j)+.10*(h1(k+1.)-.5)+l*.07;float ht=(.25-.055*l)*(.45+.6*h1(k*1.7+4.));float dx=p.x-cx;float wob=(fb(vec2(p.x*9.+k,k))-.5)*.05+(n(vec2(p.x*60.,k))-.5)*.010;float yy=bs+ht-abs(dx)*(1.05-.1*l)+wob*S(.0,.05,abs(dx));if(yy>top){top=yy;pk=bs+ht;side=dx+(fb(vec2(u.y*17.+k,k*3.))-.5)*.10*S(.0,.08,pk-u.y);}}
-  float m=S(top+.0015,top-.0015,u.y);float lit=S(-.004,.004,side);float dep=pk-u.y;float cr=fb(vec2(p.x*24.-side*18.,u.y*30.+l*9.));float snowy=S(.02,-.02,dep-.085+(cr-.5)*.26);
-  vec3 rock=mix(vec3(.16,.28,.42),vec3(.03,.07,.13),l/2.)*mix(1.25,.72,lit);vec3 sn=mix(vec3(.93,.97,1.),vec3(.36,.54,.74),lit);vec3 mc=mix(rock,sn,snowy);mc=mix(mc,vec3(.17,.35,.52),(1.-l/2.)*.38+.0);mc=mix(mc,mix(vec3(.15,.32,.48),vec3(.05,.12,.20),l/2.),S(.05,.17-.02*l,dep));c=mix(c,mc,m);}
- for(int i=0;i<40;i++){float f=float(i);float y=fract(h1(f)-T*(.03+.04*h1(f+1.)));float x=fract(h1(f+2.)+.03*sin(T*.7+f)+T*.008)*.8;float r=.0012+.0024*h1(f+6.);c+=S(r,r*.2,length(p-vec2(x,y)))*.6;}return c;}`,
+city:`float sky(float x,float l,out float id,out float fx){float q=x*(17.-l*3.6)+l*17.3;id=floor(q);fx=fract(q);float a=h1(id*1.3+l*11.);float ht=(.115-.018*l)+(.235-.045*l)*a*a+.05*h1(floor(q*.35)+l);float d=abs(fx-.5);if(a>.78)ht+=.030*step(d,.20)+.045*S(.05,.0,d);else if(a>.5)ht+=.012*step(d,.30);return ht*step(d,.485);}
+vec3 skin(vec2 u,vec2 p){float hz=.155;float wt=step(u.y,hz);float y=mix(u.y-hz,(hz-u.y)*1.5,wt);float x=p.x+wt*(n(vec2(p.x*5.,u.y*170.+T*1.1))-.5)*.030*(.3+y*7.);
+ vec3 c=mix(vec3(.13,.09,.30),vec3(.010,.014,.052),S(.0,.62,y));c+=vec3(.42,.20,.42)*exp(-y*8.)*.42+vec3(.05,.30,.46)*exp(-length(vec2(x-.56,y*1.5))*4.6)*.55;
+ vec2 g=floor(p*150.);c+=step(.9950,h(g))*S(.42,.12,length(fract(p*150.)-.5))*1.5*S(.45,.9,u.y)*(.30+.25*sin(T*1.4+h(g+3.)*40.));
+ for(int L=0;L<3;L++){float l=float(L),id,fx;float ht=sky(x,l,id,fx);float b=S(ht+.002,ht-.002,y)*step(.001,ht);vec3 bc=mix(vec3(.105,.095,.26),vec3(.012,.016,.050),l*.5);bc+=vec3(.26,.14,.30)*exp(-y*14.)*(.55-.2*l);bc*=1.+.35*S(.35,.5,fx);c=mix(c,bc,b);
+  vec2 wq=vec2(fx*(7.+l*2.),y*(150.-l*22.));vec2 wi=floor(wq),wf=fract(wq);float r=h(wi+id*7.+l*31.);float on=step(.74,r)*step(.2,h1(id*3.7+l));float wn=S(.5,.12,abs(wf.x-.5))*S(.46,.10,abs(wf.y-.5));vec3 wc=r>.965?vec3(.55,.85,1.):vec3(1.,.76,.44);c+=wc*wn*on*b*step(y,ht-.010)*step(.004,y)*(.20+.15*l)*(.75+.25*sin(T*.5+r*90.));}
+ c=mix(c,c*.50+vec3(.012,.020,.055),wt);c+=vec3(.75,.55,.60)*S(.004,.0,abs(u.y-hz))*.16;c*=1.-.45*wt*S(.0,.2,y);return c;}`,
+snow:`vec3 skin(vec2 u,vec2 p){vec3 c=mix(vec3(.17,.33,.48),vec3(.014,.038,.105),S(.12,.95,u.y));vec2 g=floor(p*170.);c+=step(.9950,h(g))*S(.42,.12,length(fract(p*170.)-.5))*1.5*S(.45,.9,u.y)*(.40+.3*sin(T*1.6+h(g+3.)*40.));
+ float au=fb(vec2(p.x*2.2+T*.04,T*.04));float ay=.70+.17*(au-.5)+.05*sin(p.x*5.+T*.15);float cu=S(.0,.03,u.y-ay)*exp(-(u.y-ay)*6.)*(.62+.38*n(vec2(p.x*30.+T*.25,1.)));c+=mix(vec3(.10,.78,.60),vec3(.32,.34,.92),S(.0,.25,u.y-ay))*cu*.34;
+ float far=.265+.10*ridge(p.x+.3,2.4,7.)-.02;c=mix(c,mix(vec3(.12,.25,.39),vec3(.20,.37,.53),S(.0,.10,far-u.y)),S(far+.002,far-.002,u.y));
+ float top=-1.,ri=0.,pk=0.;for(int j=0;j<2;j++){vec3 q=j==0?vec3(.47,.470,.94):vec3(.17,.330,.80);float k=float(j);float dx=p.x-q.x;float ax=abs(dx);float yy=q.y-ax*q.z*(1.-.42*S(.0,.42,ax))+(fb(vec2(p.x*7.+k*3.,k))-.48)*.085*S(.0,.07,ax)+(fb(vec2(p.x*34.,k+4.))-.5)*.014;if(yy>top){top=yy;pk=q.y;ri=dx-(q.y-u.y)*.20+(fb(vec2(u.y*9.+k*5.,k))-.5)*.15*S(.0,.10,q.y-u.y);}}
+ float m=S(top+.0016,top-.0016,u.y),dp=pk-u.y;float a1=fb(vec2(p.x*11.+ri*9.,u.y*6.-abs(ri)*16.)),a2=fb(vec2(p.x*30.+ri*26.,u.y*15.-abs(ri)*30.));float lt=S(.010,-.012,ri+(a1-.5)*.12*S(.02,.12,dp));lt=clamp(lt*(.70+.75*(a2-.35))+.10,0.,1.);
+ vec3 sn=mix(vec3(.125,.225,.365),vec3(.60,.72,.85),lt);float rk=S(.56,.68,a2+.18*S(.05,.24,dp)-.06*lt);vec3 mc=mix(sn,mix(vec3(.045,.095,.165),vec3(.13,.21,.31),lt),rk*.8);mc=mix(mc,vec3(.13,.27,.41),S(.10,.30,dp)*.80);c=mix(c,mc,m);
+ for(int L=0;L<2;L++){float l=float(L);float b=.165-.075*l+.035*sin(p.x*(4.-l)+2.+l*2.4);float x=p.x*(58.-l*20.)+l*9.;float id=floor(x);float fx=abs(fract(x)-.5);float ht=(.024+.016*l)*(.45+.75*h1(id+l*5.));float yy=(u.y-b)/ht;float tr=max(S(.52*(1.-yy)+.04,.52*(1.-yy)-.08,fx)*step(yy,1.),S(b+.002,b-.002,u.y));c=mix(c,mix(vec3(.045,.115,.185),vec3(.012,.040,.075),l),tr);c+=vec3(.15,.28,.40)*S(.055,.0,abs(u.y-b+.02))*fb(vec2(p.x*3.+T*.03,u.y*9.+l*4.))*(.42-.2*l);}
+ for(int i=0;i<30;i++){float f=float(i);float y=fract(h1(f)-T*(.025+.03*h1(f+1.)));float x=fract(h1(f+2.)+.03*sin(T*.6+f)+T*.006)*.8;float r=.0011+.0021*h1(f+6.);c+=S(r,r*.2,length(p-vec2(x,y)))*.5;}return c;}`,
 onyx:`vec3 skin(vec2 u,vec2 p){vec2 q=p*1.7;vec2 w=vec2(fb(q+T*.02),fb(q+5.2-T*.015));vec2 w2=vec2(fb(q+3.*w+1.7),fb(q+3.*w+9.2));float f=fb(q+3.2*w2);
  vec3 c=mix(vec3(.018,.017,.022),vec3(.085,.078,.082),f*f*1.6);float v=abs(f-.5+.05*sin(w.x*9.));float ln=S(.011,.0,v);float v2=abs(fract(f*7.)-.5);float fine=S(.05,.0,v2)*S(.35,.6,w2.x);
  float sh=.35+.65*pow(.5+.5*sin((p.x+p.y*.7)*5.-T*.7+w.x*6.),3.);vec3 au=mix(vec3(.45,.25,.06),vec3(1.,.83,.45),sh);c=mix(c,au,ln*.95);c+=au*fine*.17;c+=au*exp(-v*42.)*.12;
  vec2 g=p*95.;float sp=step(.988,h(floor(g)))*S(.4,.0,length(fract(g)-.5))*exp(-v*13.);c+=vec3(1.,.85,.5)*sp*(.4+.6*sin(T*3.+h(floor(g)+2.)*50.));return c;}`,
-mint:`vec3 skin(vec2 u,vec2 p){vec2 o=p-vec2(.62,.30);float r=length(o),a=atan(o.y,o.x);vec3 c=mix(vec3(.008,.085,.065),vec3(.012,.20,.15),S(.9,.0,r));float g=0.;
- for(int i=0;i<7;i++){float k=float(i);float rr=.085+.050*k+.016*sin(a*(12.+k*2.)+T*.10*(mod(k,2.)*2.-1.));g+=S(.0034,.0005,abs(r-rr));float rs=.085+.050*k-.016*sin(a*(12.+k*2.)-T*.10*(mod(k,2.)*2.-1.));g+=S(.0034,.0005,abs(r-rs));float rq=.085+.050*k+.022*cos(a*(18.+k*3.)+T*.05);g+=.6*S(.0028,.0004,abs(r-rq));}
- float sw=pow(.5+.5*cos(a*2.+r*5.-T*.7),4.);vec3 au=mix(vec3(.30,.38,.16),vec3(1.,.86,.48),sw);c+=au*g*(.22+.62*sw)*S(.0,.06,r);
- float cn=S(.071,.069,r);float rim=S(.004,.0,abs(r-.064))+S(.0025,.0,abs(r-.054));vec3 coin=mix(vec3(.46,.29,.07),vec3(1.,.84,.45),.5+.5*sin(a+1.1+.5*sin(T*.6)));coin*=.72+.35*S(.0,.07,r);coin=mix(coin,vec3(1.,.93,.68),rim*.7);vec2 e=o/.05;float ln=1e3;vec2 A=vec2(-.72,-.42);for(int i=0;i<3;i++){vec2 B=i==0?vec2(-.24,.08):i==1?vec2(.10,-.20):vec2(.66,.50);vec2 pa=e-A,ba=B-A;ln=min(ln,length(pa-ba*clamp(dot(pa,ba)/dot(ba,ba),0.,1.)));A=B;}coin=mix(coin,vec3(.33,.18,.03),S(.12,.07,ln));c=mix(c,coin,cn);c*=1.-.35*S(.085,.069,r)*(1.-cn);return c;}`,
+mint:`vec3 skin(vec2 u,vec2 p){float si=fb(vec2(p.x*1.5+p.y*1.1,p.y*.7-p.x*.5)+T*.012);float fo=.5+.5*sin((p.x*.9+p.y*1.5)*4.6+si*5.);
+ vec3 c=mix(vec3(.004,.042,.034),vec3(.018,.165,.122),fo*fo*.8+.12*u.y);c+=vec3(.05,.20,.14)*pow(fo,9.)*.55;
+ float w=.150,gd=0.,tn=0.;vec2 q=p+vec2(.02,.0);
+ for(int k=0;k<4;k++){float row=floor(q.y/(w*.5))-1.+float(3-k);float sh=mod(row,2.)*.5;float cx=(floor(q.x/w-sh)+.5+sh)*w;float d=length(q-vec2(cx,row*w*.5));if(d<w*.5){float r=d/w;gd=S(.0105,.0,abs(r-.490))+.75*S(.008,.0,abs(r-.375))+.55*S(.007,.0,abs(r-.265))+.4*S(.006,.0,abs(r-.160));tn=r;}}
+ float li=pow(.5+.5*cos(p.x*4.2-p.y*3.-T*.42+si*2.),5.);float ed=S(.62,-.02,u.y)*.55+S(.15,1.1,u.x)*.45;
+ vec3 au=mix(vec3(.40,.27,.08),vec3(1.,.86,.52),li);c+=au*gd*(.17+.60*li)*ed;c*=.92+.16*tn;return c;}`,
 forest:`vec3 skin(vec2 u,vec2 p){vec3 c=mix(vec3(.30,.44,.30),vec3(.012,.055,.065),S(.12,.85,u.y));vec2 mo=p-vec2(.60,.60);c+=vec3(.75,.9,.65)*exp(-length(mo)*6.5)*.30;
  for(int L=0;L<5;L++){float l=float(L);float sc=19.-l*3.2;float x=p.x*sc+l*13.7;float y0=.40-.085*l+.035*n(vec2(p.x*3.+l*4.,l));float m=0.;for(int j=-1;j<=1;j++){float id=floor(x)+float(j);float cx=id+.5+.35*(h1(id+l*7.)-.5);float ht=(.115+.02*l)*(.55+.75*h1(id*1.9+l*3.));float yy=(u.y-(y0-.06))/(ht+.06);float dx=abs(x-cx-.02*sin(T*.7+id)*yy);float saw=fract(yy*7.);float w=(1.-yy)*.56*(.62+.38*(1.-saw))+.012;m=max(m,S(w,w-.05,dx)*step(yy,1.)*step(0.,yy));}m=max(m,S(y0-.05,y0-.06,u.y));vec3 tc=mix(vec3(.17,.31,.25),vec3(.006,.030,.034),pow(l/4.,.7));c=mix(c,tc,m);float fg=fb(vec2(p.x*2.6+T*.03*(1.+l*.4)+l*3.,u.y*7.));c+=mix(vec3(.42,.56,.40),vec3(.08,.16,.14),l/4.)*S(.10,.0,abs(u.y-(y0-.07)))*fg*.42;}
  for(int i=0;i<22;i++){float f=float(i);vec2 q=vec2(h1(f)*.8+.035*sin(T*.31+f*2.),.04+.36*h1(f+4.)+.02*sin(T*.5+f*3.));float d=length(p-q);float b=pow(.5+.5*sin(T*1.1+f*5.),2.);c+=vec3(1.,.90,.42)*(S(.0035,.0,d)+.30*exp(-d*95.))*b;}return c;}`
@@ -80,89 +83,144 @@ function free(cv){var g=cv.getContext('webgl'),e=g&&g.getExtension('WEBGL_lose_c
 window.Skins={free:free,list:Object.keys(K),skin:function(cv,id){return make(cv,K[id])},card:function(cv,l){return make(cv,CARD,l)}};
 })();
 
-/* 走勢線的質感八種。只畫在線的旁邊幾個像素內，線的位置和形狀不變，數字和圖例都不蓋到。
-   RewardFx.line(kind) -> draw(ctx, 取樣點, 秒)；不動的部分先畫成一張圖，每格只補一點光。 */
+/* 走勢線的質感八種。線的位置和形狀不變，加工只在線旁邊幾個像素和線下一小段漸層，數字和圖例都不蓋到。
+   RewardFx.line(kind) -> draw(ctx, 取樣點, 秒)；不動的部分先畫成一張圖，每格只補光。 */
 (function () {
   'use strict';
+  // edge 線的暗邊、ink 線身 (左到右)、pool 線下的光、lit 走過去那道光
   var LOOKS = {
-    stardust: { ink: ['#b9c8ff', '#ffffff', '#ffe7ae', '#ffffff'], halo: '#9fb4ff' },
-    bolt: { ink: ['#8fd0ff', '#f2fbff', '#a9c4ff'], halo: '#4da3ff' },
-    neon: { ink: ['#ff8ad2', '#ffd7f1', '#9fe9ff'], halo: '#ff5cc0', halo2: '#36c9ff' },
-    ice: { ink: ['#ffffff', '#bfe9ff', '#ffffff', '#cfeeff'], halo: '#8fd8ff' },
-    fire: { ink: ['#ff8a3c', '#ffd27a', '#ff9a45', '#ffe3a0'], halo: '#ff5a1f' },
-    water: { ink: ['#7fe3f0', '#e6fdff', '#79c8ff'], halo: '#2cb7d8' },
-    rainbow: { ink: ['#ffffff', '#ffffff'], halo: '#ffffff' },
-    gold: { ink: ['#c98f1c', '#ffe9a6', '#dca431', '#fff3c8', '#c98f1c'], halo: '#e0a62e' }
+    stardust: { edge: '#39407c', ink: ['#aebcff', '#fff', '#ffe3a1', '#fff', '#c5ccff'], pool: '150,170,255', lit: '#fff' },
+    bolt: { edge: '#123a72', ink: ['#5db4ff', '#eaf7ff', '#7fb2ff', '#eaf7ff'], pool: '64,150,255', lit: '#fff' },
+    neon: { edge: '#5a1450', ink: ['#ff63c4', '#f29bff', '#55d8ff'], pool: '225,90,215', lit: '#fff' },
+    ice: { edge: '#2c6f9b', ink: ['#d9f3ff', '#8fd6f7', '#f6fdff', '#a5def8'], pool: '130,215,255', lit: '#fff' },
+    fire: { edge: '#7a1c05', ink: ['#ff7a2a', '#ffc35a', '#ff8430', '#ffd27a'], pool: '255,96,30', lit: '#fff3c4' },
+    water: { edge: '#0a5a78', ink: ['#5fdcec', '#d7fbff', '#63bdf5'], pool: '40,190,220', lit: '#fff' },
+    rainbow: { edge: '#39406a', ink: ['#fff', '#fff'], pool: '170,190,255', lit: '#fff' },
+    gold: { edge: '#5c3a04', ink: ['#d59a24', '#ffe08a', '#d59a24'], pool: '240,180,60', lit: '#fffbe6' }
   };
-  var BANDS = ['#ff8d8d', '#ffc27a', '#fff09a', '#9be8b0', '#8cc6ff', '#c3a6ff'];
+  var BANDS = ['#ff7f86', '#ffb765', '#ffec86', '#86e2a4', '#78b9ff', '#b797ff'], POOL = 58, COAT = 1.2;
   function trace(x, L, a, b, dy) { x.beginPath(); for (var i = a; i <= b; i++) { if (i === a) x.moveTo(L[i].x, L[i].y + dy); else x.lineTo(L[i].x, L[i].y + dy); } }
+  function line(x, L, width, color, alpha, dy) { x.lineWidth = width; x.globalAlpha = alpha; x.strokeStyle = color; trace(x, L, 0, L.length - 1, dy || 0); x.stroke(); }
   function blend(x, L, colors) { var g = x.createLinearGradient(L[0].x, 0, L[L.length - 1].x, 0); colors.forEach(function (c, i) { g.addColorStop(i / (colors.length - 1), c); }); return g; }
-  function glint(x, px, py, r, a) {
-    x.globalAlpha = a; x.beginPath();
-    for (var i = 0; i < 8; i++) { var q = i * Math.PI / 4, k = i % 2 ? r * .24 : r; x.lineTo(px + Math.cos(q) * k, py + Math.sin(q) * k); }
-    x.closePath(); x.fill();
+  function star(x, px, py, r, points, thin, turn) {
+    x.beginPath();
+    for (var i = 0; i < points * 2; i++) { var q = i * Math.PI / points + (turn || 0), k = i % 2 ? r * thin : r; x.lineTo(px + Math.sin(q) * k, py - Math.cos(q) * k); }
+    x.closePath();
   }
+  function dab(x, px, py, r, rgb, a) { var g = x.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, 'rgba(' + rgb + ',' + a + ')'); g.addColorStop(1, 'rgba(' + rgb + ',0)'); x.globalAlpha = 1; x.fillStyle = g; x.fillRect(px - r, py - r, r * 2, r * 2); }
+  function mix(a, b, k) { return 'rgb(' + a.map(function (v, i) { return Math.round(v + (b[i] - v) * k); }).join(',') + ')'; }
+
   function fixed(x, L, kind, look) {
-    var end = L.length - 1, halo = look.halo2 ? blend(x, L, [look.halo, look.halo2]) : look.halo;
-    [[11, .07], [7.5, .10], [5, .16]].forEach(function (w) { x.lineWidth = w[0]; x.globalAlpha = w[1]; x.strokeStyle = halo; trace(x, L, 0, end, 0); x.stroke(); });
-    if (kind === 'rainbow') BANDS.forEach(function (c, i) { x.lineWidth = 1.5; x.globalAlpha = .8 - i * .07; x.strokeStyle = c; trace(x, L, 0, end, 2.2 + i * 1.35); x.stroke(); });
-    if (kind === 'gold') { x.lineWidth = 4; x.globalAlpha = .9; x.strokeStyle = '#6b4708'; trace(x, L, 0, end, .6); x.stroke(); }
-    x.lineWidth = 2.6; x.globalAlpha = 1; x.strokeStyle = blend(x, L, look.ink); trace(x, L, 0, end, 0); x.stroke();
-    if (kind === 'gold' || kind === 'neon') { x.lineWidth = .9; x.globalAlpha = .75; x.strokeStyle = '#fff'; trace(x, L, 0, end, -.5); x.stroke(); }
+    var end = L.length - 1, i, g;
+    // 線下的光：每一直條從線往下淡掉，像材質把光映在下面。
+    for (i = 0; i < end; i++) {
+      var y = L[i].y, fade = Math.min(1, i / 16, (end - i) / 16), k = kind === 'water' ? .75 + .25 * Math.sin(i * .21) * Math.sin(i * .083) : kind === 'ice' ? .72 + .28 * ((i * 53 % 17) / 17) : 1;
+      g = x.createLinearGradient(0, y, 0, y + POOL); g.addColorStop(0, 'rgba(' + look.pool + ',' + .46 * k * fade + ')'); g.addColorStop(.35, 'rgba(' + look.pool + ',' + .17 * k * fade + ')'); g.addColorStop(1, 'rgba(' + look.pool + ',0)');
+      x.globalAlpha = 1; x.fillStyle = g; x.fillRect(L[i].x, y, L[i + 1].x - L[i].x + .02, POOL);
+    }
+    [[13, .06], [9, .10], [6.5, .16]].forEach(function (w) { line(x, L, w[0], 'rgb(' + look.pool + ')', w[1]); });
+    if (kind === 'rainbow') { line(x, L, 11, look.edge, .35, 4.6); BANDS.forEach(function (c, n) { line(x, L, 1.75, c, .95 - n * .07, 2.3 + n * 1.5); }); }
+    else line(x, L, 5, '#020814', .4, 1.6);
+    line(x, L, 4.6, look.edge, 1, .3);
+    if (kind === 'gold' || kind === 'ice') {
+      // 金屬和冰有平面感：每一小段照角度決定亮或暗。
+      var dark = kind === 'gold' ? [176, 116, 18] : [104, 184, 224], light = kind === 'gold' ? [255, 240, 178] : [255, 255, 255];
+      x.lineWidth = 3.4; x.globalAlpha = 1;
+      for (i = 0; i < end; i += 2) { var b = L[Math.min(end, i + 3)], tilt = Math.atan2(b.y - L[i].y, b.x - L[i].x); x.strokeStyle = mix(dark, light, Math.pow(.5 + .5 * Math.cos(tilt * 2.6 + .9 + i * .012), 1.4)); trace(x, L, i, Math.min(end, i + 2), 0); x.stroke(); }
+    } else line(x, L, 3.4, blend(x, L, look.ink), 1);
+    line(x, L, 1, '#fff', kind === 'neon' ? .95 : .7, kind === 'neon' ? 0 : -.9);
     if (kind === 'ice') {
-      // 線上方結的霜：長短固定，看起來像結在上面，不會飄。
-      x.lineWidth = 1; x.strokeStyle = '#e4f7ff';
-      for (var i = 6; i < end - 4; i += 5) { var h = 2 + (i * 37 % 11) * .42, lean = (i * 13 % 5 - 2) * .7; x.globalAlpha = .55; x.beginPath(); x.moveTo(L[i].x, L[i].y - 1); x.lineTo(L[i].x + lean, L[i].y - 1 - h); x.stroke(); }
+      // 結在線上的霜，長短固定，不會飄。
+      x.strokeStyle = '#eefaff'; x.lineWidth = .9;
+      for (i = 5; i < end - 10; i += 3) { var h = 1.6 + (i * 37 % 13) * .24, lean = (i * 13 % 7 - 3) * .5; x.globalAlpha = .6; x.beginPath(); x.moveTo(L[i].x, L[i].y - 2); x.lineTo(L[i].x + lean, L[i].y - 2 - h); x.stroke(); }
     }
   }
-  // 一段柔和的亮光沿著線走過去，走完停幾秒。
-  function sheen(x, L, t, every, color, width) {
-    var end = L.length - 1, at = (t % every) / 2.6 * (end + 80) - 40, half = 34;
+  // 一道光沿著線走過去，線下的影子跟著亮，走完停幾秒。
+  function sheen(x, L, t, every, look, width) {
+    var end = L.length - 1, at = (t % every) / 2.4 * (end + 90) - 45, half = 40, mid = L[Math.max(0, Math.min(end, Math.round(at)))];
     if (at > end + half) return;
-    x.strokeStyle = color; x.lineWidth = width;
-    for (var i = Math.max(0, Math.ceil(at - half)); i < Math.min(end, at + half); i += 2) {
-      var k = 1 - Math.abs(i - at) / half; x.globalAlpha = k * k * .9; trace(x, L, i, Math.min(end, i + 2), 0); x.stroke();
-    }
+    if (at > 0 && at < end) { x.save(); x.beginPath(); trace(x, L, Math.max(0, Math.round(at - half)), Math.min(end, Math.round(at + half)), 0); x.lineTo(Math.min(L[end].x, mid.x + 60), mid.y + 90); x.lineTo(Math.max(L[0].x, mid.x - 60), mid.y + 90); x.clip(); dab(x, mid.x, mid.y, 44, look.pool, .42); x.restore(); }
+    x.strokeStyle = look.lit; x.lineWidth = width;
+    for (var i = Math.max(0, Math.ceil(at - half)); i < Math.min(end, at + half); i += 2) { var k = 1 - Math.abs(i - at) / half; x.globalAlpha = k * k; trace(x, L, i, Math.min(end, i + 2), 0); x.stroke(); }
+  }
+  function flames(x, L, t, tall, color, alpha, seed) {
+    var end = L.length - 1, i; x.fillStyle = color; x.globalAlpha = alpha; x.beginPath(); x.moveTo(L[0].x, L[0].y);
+    for (i = 0; i <= end; i += 2) { var h = Math.sin(i * .33 + t * 2.3 + seed) + Math.sin(i * .87 - t * 3.6 + seed) * .7 + Math.sin(i * .12 + t * 1.3); x.lineTo(L[i].x + Math.sin(i * .5 + t * 2) * .8, L[i].y - 1 - Math.max(0, h + .8) * tall); }
+    for (i = end; i >= 0; i -= 2) x.lineTo(L[i].x, L[i].y); x.closePath(); x.fill();
   }
   var MOVES = {
-    stardust: function (x, L, t) {
-      x.fillStyle = '#fff';
-      for (var i = 0; i < 13; i++) { var p = L[Math.round((i + .5) / 13 * (L.length - 1))], a = Math.max(0, Math.sin(t * .9 + i * 2.4)); glint(x, p.x, p.y + (i * 5 % 9 - 4), 2.2 + i * 7 % 4 * .7, a * a * .95); }
+    stardust: function (x, L, t, look) {
+      for (var i = 0; i < 15; i++) {
+        var p = L[Math.round((i + .5) / 15 * (L.length - 1))], a = Math.max(0, Math.sin(t * .85 + i * 2.4)), dy = i * 5 % 11 - 5, r = 2.6 + i * 7 % 5 * .75;
+        if (a < .05) continue; x.fillStyle = i % 3 ? '#fff' : '#ffe7a8'; x.globalAlpha = a * a; star(x, p.x, p.y + dy, r * (.6 + .4 * a), 4, .2); x.fill();
+      }
+      sheen(x, L, t, 6, look, 3.6);
     },
-    bolt: function (x, L, t) {
-      var end = L.length - 1, at = (t % 5) / 1.6 * (end + 60), beat = Math.floor(t * 14);
-      if (at > end + 60) return;
-      x.strokeStyle = '#e8f6ff'; x.lineWidth = 1; x.globalAlpha = .8; x.beginPath();
-      for (var i = Math.max(0, Math.round(at - 60)), first = true; i <= Math.min(end, at); i += 4) { var j = Math.sin(i * 12.9 + beat * 7.3) * 4; if (first) x.moveTo(L[i].x, L[i].y + j); else x.lineTo(L[i].x, L[i].y + j); first = false; }
-      x.stroke();
+    bolt: function (x, L, t, look) {
+      sheen(x, L, t, 5, look, 3.6);
+      var end = L.length - 1, at = (t % 5) / 2.4 * (end + 90) - 20, beat = Math.floor(t * 13);
+      if (at > end + 70) return;
+      for (var n = 0; n < 2; n++) {
+        x.strokeStyle = n ? '#8fc8ff' : '#f4fbff'; x.lineWidth = n ? .9 : 1.2; x.globalAlpha = n ? .7 : .95; x.beginPath();
+        for (var i = Math.max(0, Math.round(at - 75)), first = true; i <= Math.min(end, at); i += 4) { var j = Math.sin(i * 12.9 + beat * 7.3 + n * 40) * 5.5; if (first) x.moveTo(L[i].x, L[i].y + j); else x.lineTo(L[i].x, L[i].y + j); first = false; }
+        x.stroke();
+      }
     },
-    neon: function (x, L, t) { x.lineWidth = 7; x.strokeStyle = blend(x, L, ['#ff5cc0', '#36c9ff']); x.globalAlpha = .10 + .08 * Math.sin(t * 1.1); trace(x, L, 0, L.length - 1, 0); x.stroke(); },
-    ice: function (x, L, t) { sheen(x, L, t, 6, '#ffffff', 3.4); },
-    fire: function (x, L, t) {
-      // 貼著線的一層矮火，最高 8px。
-      var end = L.length - 1; x.fillStyle = '#ff9a3c'; x.globalAlpha = .38; x.beginPath(); x.moveTo(L[0].x, L[0].y);
-      for (var i = 0; i <= end; i += 2) { var h = Math.sin(i * .31 + t * 2.1) + Math.sin(i * .83 - t * 3.3) * .7 + Math.sin(i * .11 + t * 1.2); x.lineTo(L[i].x, L[i].y - 1 - Math.max(0, h + .7) * 2.4); }
-      for (i = end; i >= 0; i -= 2) x.lineTo(L[i].x, L[i].y);
-      x.fill(); sheen(x, L, t, 6, '#fff0c0', 2.6);
+    neon: function (x, L, t, look) { line(x, L, 9, blend(x, L, ['#ff5cc0', '#36c9ff']), .12 + .09 * Math.sin(t * 1.2)); sheen(x, L, t, 6, look, 3.4); },
+    ice: function (x, L, t, look) {
+      sheen(x, L, t, 6, look, 3.6); x.fillStyle = '#fff';
+      for (var i = 0; i < 6; i++) { var p = L[Math.round((i + .5) / 6 * (L.length - 1))], a = Math.max(0, Math.sin(t * .8 + i * 1.9)); x.globalAlpha = a * a * a; star(x, p.x, p.y - 4, 3.2, 4, .16); x.fill(); }
     },
-    water: function (x, L, t) {
-      x.strokeStyle = '#c9f8ff'; x.lineWidth = 1; x.globalAlpha = .5; x.beginPath();
-      for (var i = 0; i < L.length; i += 2) { var y = L[i].y + 4 + Math.sin(i * .16 - t * 1.5) * 2; if (i) x.lineTo(L[i].x, y); else x.moveTo(L[i].x, y); }
-      x.stroke(); sheen(x, L, t, 6, '#ffffff', 3);
+    fire: function (x, L, t, look) {
+      flames(x, L, t, 3.1, '#ff5a1c', .42, 0); flames(x, L, t * 1.15, 1.9, '#ffc04a', .5, 2);
+      line(x, L, 2.6, blend(x, L, look.ink), 1);
+      for (var i = 0; i < 9; i++) { var c = t * .45 + i * .37, a = c % 1, p = L[Math.floor(Math.abs(Math.sin((Math.floor(c) + 1) * 12.7 + i * 5.1)) * (L.length - 1))]; x.globalAlpha = (1 - a) * .9; x.fillStyle = a < .4 ? '#ffe09a' : '#ff8a3c'; x.beginPath(); x.arc(p.x + Math.sin(a * 5 + i) * 3, p.y - 4 - a * 15, 1.1 * (1 - a * .5), 0, 7); x.fill(); }
+      sheen(x, L, t, 6, look, 3);
     },
-    rainbow: function (x, L, t) { sheen(x, L, t, 7, '#ffffff', 4); },
-    gold: function (x, L, t) { sheen(x, L, t, 5, '#fffbe6', 4); }
+    water: function (x, L, t, look) {
+      x.save(); trace(x, L, 0, L.length - 1, 0); x.lineTo(L[L.length - 1].x, 9999); x.lineTo(L[0].x, 9999); x.clip();
+      for (var n = 0; n < 3; n++) { x.strokeStyle = '#c9f8ff'; x.lineWidth = 1.1 - n * .2; x.globalAlpha = .55 - n * .15; x.beginPath(); for (var i = 0; i < L.length; i += 2) { var y = L[i].y + 6 + n * 7 + Math.sin(i * (.15 - n * .02) - t * (1.5 - n * .3) + n * 2) * (2 + n * .4); if (i) x.lineTo(L[i].x, y); else x.moveTo(L[i].x, y); } x.stroke(); }
+      x.restore(); sheen(x, L, t, 6, look, 3.4);
+    },
+    rainbow: function (x, L, t, look) { sheen(x, L, t, 6, look, 4); },
+    gold: function (x, L, t, look) {
+      sheen(x, L, t, 5, look, 3.8); var at = (t % 5) / 2.4 * (L.length + 89) - 45, p = L[Math.round(at)];
+      if (p) { x.fillStyle = '#fffbe6'; x.globalAlpha = Math.min(1, at / 20, (L.length - at) / 20); star(x, p.x, p.y, 8, 4, .1); x.fill(); }
+    }
   };
+  // 線尾的小圖案，6px 以內，蓋在原本的圓點上。
+  function badge(x, p, kind, look, t) {
+    var X = p.x, Y = p.y, i, a = .5 + .5 * Math.sin(t * 1.7);
+    dab(x, X, Y, 13 + a * 3, look.pool, .55 + a * .25);
+    x.globalAlpha = 1; x.lineWidth = 1.2; x.strokeStyle = look.edge; x.fillStyle = look.ink[1] || '#fff';
+    if (kind === 'stardust') { star(x, X, Y, 6.6, 5, .5, 0); x.fillStyle = '#fff1c2'; }
+    else if (kind === 'bolt') { x.beginPath(); [[1.4, -7], [-4, 1], [-.6, 1], [-1.6, 7], [4.2, -1.6], [.8, -1.6]].forEach(function (q) { x.lineTo(X + q[0], Y + q[1]); }); x.closePath(); x.fillStyle = '#fff'; }
+    else if (kind === 'fire' || kind === 'water') { var up = kind === 'fire' ? 7.4 : 7; x.beginPath(); x.moveTo(X, Y - up); x.bezierCurveTo(X + 1.5, Y - 3.4, X + 5, Y - 1, X + 4.6, Y + 1.8); x.arc(X, Y + 1.6, 4.6, 0, Math.PI); x.bezierCurveTo(X - 5, Y - 1, X - 1.5, Y - 3.4, X, Y - up); x.closePath(); }
+    else if (kind === 'ice') {
+      x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath();
+      for (i = 0; i < 6; i++) { var c = Math.cos(i * Math.PI / 3 + .52), s = Math.sin(i * Math.PI / 3 + .52); x.moveTo(X, Y); x.lineTo(X + c * 6.6, Y + s * 6.6); x.moveTo(X + c * 4 - s * 2, Y + s * 4 + c * 2); x.lineTo(X + c * 3, Y + s * 3); x.lineTo(X + c * 4 + s * 2, Y + s * 4 - c * 2); }
+      x.stroke(); return;
+    } else if (kind === 'rainbow') { x.lineWidth = 1.6; BANDS.forEach(function (c, n) { x.strokeStyle = c; x.beginPath(); x.arc(X, Y, 5.2, n * 1.047 - 1.57, n * 1.047 - .5); x.stroke(); }); x.fillStyle = '#fff'; x.beginPath(); x.arc(X, Y, 3.3, 0, 7); x.fill(); return; }
+    else if (kind === 'neon') { x.strokeStyle = '#6fe0ff'; x.lineWidth = 1.8; x.beginPath(); x.arc(X, Y, 5.2, 0, 7); x.stroke(); x.fillStyle = '#fff'; x.beginPath(); x.arc(X, Y, 2.3, 0, 7); x.fill(); return; }
+    else { var g = x.createLinearGradient(X - 5, Y - 5, X + 5, Y + 5); g.addColorStop(0, '#fff6cf'); g.addColorStop(.5, '#f0bd48'); g.addColorStop(1, '#a96d0c'); x.beginPath(); x.moveTo(X, Y - 6.6); x.lineTo(X + 6.2, Y); x.lineTo(X, Y + 6.6); x.lineTo(X - 6.2, Y); x.closePath(); x.fillStyle = g; }
+    x.stroke(); x.fill();
+    if (kind === 'fire') { x.fillStyle = '#fff6c9'; x.beginPath(); x.arc(X, Y + 2.4, 2, 0, 7); x.fill(); }
+    if (kind === 'water') { x.fillStyle = '#fff'; x.beginPath(); x.arc(X - 1.6, Y + 1.4, 1.3, 0, 7); x.fill(); }
+  }
   window.RewardFx = { line: function (kind) {
     var look = LOOKS[kind], base = null, made = null, scale = 0, wide = 0;
     return function (x, L, t) {
-      var c = x.canvas, k = x.getTransform().a;
+      var c = x.canvas, k = x.getTransform().a, end = L.length - 1, w = c.width / k, h = c.height / k;
       if (made !== L || scale !== k || wide !== c.width) {
         base = document.createElement('canvas'); base.width = c.width; base.height = c.height; made = L; scale = k; wide = c.width;
         var pen = base.getContext('2d'); pen.scale(k, k); pen.lineJoin = pen.lineCap = 'round'; fixed(pen, L, kind, look);
       }
-      x.save(); x.globalAlpha = Math.min(1, t / .6); x.drawImage(base, 0, 0, c.width / k, c.height / k); x.restore();
-      if (t > .6) { MOVES[kind](x, L, t - .6); x.globalAlpha = 1; }
+      if (t >= COAT) { x.globalAlpha = 1; x.drawImage(base, 0, 0, w, h); MOVES[kind](x, L, t - COAT, look); badge(x, L[end], kind, look, t); x.globalAlpha = 1; return; }
+      // 進場：一個亮點把材質沿著原本的白線塗上去。
+      var go = t / COAT, p = L[Math.round((go < .5 ? 2 * go * go : 1 - 2 * (1 - go) * (1 - go)) * end)];
+      line(x, L, 2.6, '#fff', 1); x.globalAlpha = 1;
+      x.save(); x.beginPath(); x.rect(0, 0, p.x, h); x.clip(); x.drawImage(base, 0, 0, w, h); x.restore();
+      dab(x, p.x, p.y, 20, look.pool, .9); dab(x, p.x, p.y, 7, '255,255,255', 1);
     };
   } };
 })();

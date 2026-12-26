@@ -5,7 +5,7 @@
   var V = '1', WEAR = 'stockbot-medals-wear', TRIAL = 'stockbot-medals-trial';
   var still = matchMedia('(prefers-reduced-motion: reduce)'), synced = null, home = null, sheet = null;
   var KINDS = { bg: '主卡背景', line: '走勢線', name: '排行榜名字' };
-  var VEIL = { rain: .12, dawn: .10, snow: .14, city: .3, mint: .44, onyx: .42 };
+  var VEIL = { rain: .12, dawn: .10, snow: .14, city: .12, mint: .12, onyx: .42 };
 
   function read(store, key) { try { return JSON.parse(store.getItem(key) || 'null'); } catch (e) { return null; } }
   function write(store, key, value) { try { value == null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); } catch (e) { /* 無痕模式：只在這次有效 */ } }
