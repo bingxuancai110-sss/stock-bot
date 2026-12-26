@@ -1,4 +1,4 @@
-"""熱門排行：只用官方收盤資料排序，不改其他計算。"""
+"""全市場每日收盤：只用官方收盤資料，且只讀最近一個交易日。"""
 from datetime import date, datetime
 
 import hot_rank
@@ -31,23 +31,32 @@ def _day(close, change, volume, value, name="A"):
     return {"name": name, "close": close, "change": change, "volume": volume, "value": value, "market": "上市"}
 
 
-def test_board_tabs_filters_and_surge_ratio():
-    latest = {
-        "1101": _day(110, 10, 3_000_000, 3e8),       # 漲 10%、量是平常 3 倍
-        "1102": _day(90, -10, 500_000, 4.5e7),       # 跌 10%
-        "1103": _day(20, 2, 50_000, 1e6),            # 只有 50 張，不進漲幅榜
-        "0050": _day(200, 1, 9_000_000, 1.8e9),      # ETF 預設不列
-    }
-    history = [{"1101": _day(100, 0, 1_000_000, 1e8), "1102": _day(100, 0, 500_000, 5e7)} for _ in range(5)]
-    days = [(date(2026, 12, 18), latest)] + [(date(2026, 12, 17 - i), h) for i, h in enumerate(history)]
-    board = hot_rank.build_board(days)
-    assert [i["code"] for i in board["gain"]] == ["1101"]
-    assert [i["code"] for i in board["loss"]] == ["1102"]
+def test_board_counts_and_turnover_order():
+    board = hot_rank.build_board(date(2026, 12, 18), {
+        "1101": _day(110, 10, 3_000_000, 3e8),
+        "1102": _day(90, -10, 500_000, 4.5e7),
+        "1103": _day(20, 0, 50_000, 1e6),
+        "0050": _day(200, 1, 9_000_000, 1.8e9),      # ETF 不列也不算家數
+    })
     assert [i["code"] for i in board["value"]] == ["1101", "1102", "1103"]
-    assert [i["code"] for i in board["surge"]] == ["1101"]
-    assert round(board["surge"][0]["ratio"], 2) == 3.0
-    with_etf = hot_rank.build_board(days, include_etf=True)
-    assert with_etf["value"][0]["code"] == "0050"
+    assert (board["up"], board["down"], board["count"], board["day"]) == (1, 1, 3, "2026-12-18")
+    assert board["value"][0]["pct"] == 10
+
+
+def test_board_reads_only_the_latest_trading_day(monkeypatch):
+    monkeypatch.setattr(hot_rank, "_day_cache", {})
+    monkeypatch.setattr(hot_rank, "_empty_day_at", {})
+    monkeypatch.setattr(hot_rank, "_board_cache", {"at": 0.0, "key": None, "data": None})
+
+    class Store:
+        asked = []
+
+        def load(self, key):
+            self.asked.append(key)
+            return {"1101": _day(110, 10, 3_000_000, 3e8)}
+
+    assert hot_rank.get_board(datetime(2026, 12, 18, 15, 0), None, store=Store())["day"] == "2026-12-18"
+    assert Store.asked == ["20261218"]
 
 
 def test_latest_day_waits_for_post_close():
