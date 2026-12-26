@@ -5,6 +5,7 @@ from pathlib import Path
 from flask import Flask, jsonify, make_response, send_from_directory
 
 from tests.main_function_loader import source
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"
@@ -96,4 +97,4 @@ def test_push_receipt_follows_the_notification():
     worker = (root / "static" / "sw.js").read_text(encoding="utf-8")
     push = worker[worker.index("addEventListener('push'"):worker.index("addEventListener('notificationclick'")]
     assert push.index("showNotification") < push.index("receipt(data.tag, true)")
-    assert '"/web/api/push/receipt"' in (root / "main.py").read_text(encoding="utf-8")
+    assert '"/web/api/push/receipt"' in main_source()

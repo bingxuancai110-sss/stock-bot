@@ -8,6 +8,7 @@ import pytest
 import company_events as ce
 import exright_auto
 import split_auto
+from main_function_loader import source as main_source
 
 TODAY = date(2026, 12, 22)
 
@@ -86,7 +87,7 @@ def test_share_adjustments_are_one_line():
 
 
 def _main(*names, **env):
-    tree = ast.parse((Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8"))
+    tree = ast.parse(main_source())
     nodes = [n for n in tree.body if getattr(n, "name", None) in names
              or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) in names)]
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "main.py", "exec"), env)

@@ -5,11 +5,12 @@ from unittest.mock import Mock
 from urllib.parse import quote
 
 import pytest
+from main_function_loader import source as main_source
 
 
 @pytest.fixture(scope="module")
 def functions():
-    tree = ast.parse((Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8"))
+    tree = ast.parse(main_source())
     selected = {}
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name in {

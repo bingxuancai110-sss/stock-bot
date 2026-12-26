@@ -6,9 +6,10 @@ from unittest.mock import Mock
 import pytest
 
 import exdividend
+from main_function_loader import source as main_source
 
 SOURCE = Path(__file__).parents[1] / "main.py"
-TREE = ast.parse(SOURCE.read_text(encoding="utf-8"))
+TREE = ast.parse(main_source())
 
 
 def load(*names, **scope):

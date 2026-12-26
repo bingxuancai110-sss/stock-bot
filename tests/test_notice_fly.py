@@ -6,6 +6,7 @@ import active_etf_intelligence_ui as ui
 import active_etf_lookup
 import stock_page
 import zone_alerts
+from main_function_loader import source as main_source
 
 STATIC = Path(__file__).parents[1] / "static"
 
@@ -14,7 +15,7 @@ def test_every_button_loads_the_same_version():
     fly = {version for name in ("zone-alert.js", "active-etf-lookup-v2.js") for version in re.findall(r"notice-fly\.js\?v=(\d+)", (STATIC / name).read_text(encoding="utf-8"))}
     fly |= set(re.findall(r"notice-fly\.js\?v=(\d+)", stock_page.SCRIPT)) | set(re.findall(r"notice-fly\.js\?v=(\d+)", Path(ui.__file__).read_text(encoding="utf-8")))
     assert len(fly) == 1
-    main = (STATIC.parent / "main.py").read_text(encoding="utf-8-sig")
+    main = main_source()
     shell = re.findall(r"active-etf-lookup-v2\.js\?v=(\d+)", main)
     assert set(shell) == set(re.findall(r"active-etf-lookup-v2\.js\?v=(\d+)", Path(active_etf_lookup.__file__).read_text(encoding="utf-8")))
 

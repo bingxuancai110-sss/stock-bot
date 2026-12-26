@@ -2,8 +2,9 @@
 import ast
 from datetime import date, datetime
 from pathlib import Path
+from main_function_loader import source as main_source
 
-SOURCE = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
+SOURCE = main_source()
 
 
 def _load(latest):

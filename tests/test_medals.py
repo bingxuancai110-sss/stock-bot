@@ -4,9 +4,10 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import medals
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN = (ROOT / "main.py").read_text(encoding="utf-8")
+MAIN = main_source()
 CLOSED = {date(2026, 9, 25)}
 
 

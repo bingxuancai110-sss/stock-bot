@@ -14,8 +14,9 @@ from types import SimpleNamespace
 import psycopg2
 from psycopg2 import pool as pg_pool
 import pytest
+from main_function_loader import source as main_source
 
-SOURCE = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
+SOURCE = main_source()
 
 
 def _functions(*names):

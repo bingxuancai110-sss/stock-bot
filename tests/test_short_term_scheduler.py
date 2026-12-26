@@ -6,6 +6,7 @@ import pytest
 from flask import Flask, request, jsonify, abort
 import taiex_cron_auth
 from test_radar_admission import install
+from main_function_loader import source as main_source
 
 
 @pytest.mark.parametrize('authorized,in_session,building,status,state',[
@@ -42,7 +43,7 @@ def test_staggered_schedule_has_no_new_paid_service_or_shared_secret():
     assert "'45,55 5 * * 1-5'" in workflow and "'5,15,25,35,45,55 6-8 * * 1-5'" in workflow
     assert 'id-token: write' in workflow and 'CRON_SECRET' not in workflow
     # Morning triggers only exist while the intraday scan itself is switched on.
-    scan_enabled = 'SHORT_TERM_SCAN_ENABLED = True' in Path('main.py').read_text(encoding='utf-8-sig')
+    scan_enabled = 'SHORT_TERM_SCAN_ENABLED = True' in main_source()
     assert (' 1-4 * * 1-5' in workflow) == scan_enabled
 
 

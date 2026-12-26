@@ -3,10 +3,11 @@ import re
 from datetime import date
 from pathlib import Path
 from unittest.mock import Mock
+from main_function_loader import source as main_source
 
 
 MAIN = Path(__file__).parents[1] / "main.py"
-SOURCE = MAIN.read_text(encoding="utf-8")
+SOURCE = main_source()
 
 
 def function_node(name):

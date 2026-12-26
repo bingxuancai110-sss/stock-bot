@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import review_show as rs
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parents[1]
 CLOSED = {date(2026, 12, 25), date(2027, 1, 1)}
@@ -127,7 +128,7 @@ class Pages(unittest.TestCase):
             self.assertRegex(path.read_text(encoding="utf-8"), r"pick\(d|d\.up|versus|d\.lead", path.name)
 
     def test_app_opens_only_load_the_small_starter(self):
-        main = (ROOT / "main.py").read_text(encoding="utf-8")
+        main = main_source()
         self.assertEqual(re.findall(r'/static/review[^"\']*', main), ["/static/review-boot.js?v=2"])
         self.assertLess((ROOT / "static/review-boot.js").stat().st_size, 6000)
 

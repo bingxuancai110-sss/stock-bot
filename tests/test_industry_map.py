@@ -8,6 +8,7 @@ from flask import Flask, request
 from industry_map import Catalogue, base_catalogue, catalogue_source, contiguous_days, period_metrics, quadrant, summarize
 from industry_map_store import bundled_seed
 from industry_map_ui import _axis, _place_labels, heat_level, home, parse_options, line_card, render, tag_links, treemap
+from main_function_loader import source as main_source
 
 
 @pytest.fixture(scope="module")
@@ -178,7 +179,7 @@ def test_market_rank_motion_keeps_previous_leader_that_fell_to_another_page(seed
     assert '名次 1 變為 21' in outside
 
 def test_existing_bot_wiring_keeps_industry_map_in_more_and_reads_closes_only():
-    source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
+    source = main_source()
     section = source.split("    nav_items = [", 1)[1].split("    ]", 1)[0]
     assert '/web/industry-map' not in section
     more = source.split("def web_more(uid):", 1)[1].split("\ndef ", 1)[0]

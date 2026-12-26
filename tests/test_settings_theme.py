@@ -10,8 +10,9 @@ from flask import Flask, request, abort, make_response
 import pytest
 
 from settings_theme import ThemeStore, create_blueprint
+from main_function_loader import source as main_source
 
-SOURCE = Path('main.py').read_text(encoding='utf-8-sig')
+SOURCE = main_source()
 THEMES = ast.literal_eval(re.search(r'(?ms)^WEB_UI_THEMES = (\{.*?^\})', SOURCE)[1])
 
 
