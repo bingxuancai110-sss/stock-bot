@@ -78,7 +78,7 @@ TW = timezone(timedelta(hours=8))
 
 
 def after_close(saved, now, ready=(13, 45)):
-    ns = load({"saved_after_last_close"}, datetime=datetime, timedelta=timedelta, TW_TZ=TW,
+    ns = load({"saved_after_last_close", "last_closed_session"}, datetime=datetime, timedelta=timedelta, TW_TZ=TW,
               is_twse_trading_day=lambda day: day.weekday() < 5 and day != date(2026, 12, 25))
     return ns["saved_after_last_close"](datetime(*saved, tzinfo=TW).timestamp(), ready, datetime(*now, tzinfo=TW))
 

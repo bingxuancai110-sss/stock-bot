@@ -437,22 +437,28 @@ def trading_days_since(start, end=None):
     return count
 
 
+def last_closed_session(ready=(13, 45), now=None):
+    """最近一個已經過了 ready 的交易日；休市日和收盤前就是上一個交易日。"""
+    now = now or taiwan_now()
+    day = now.date()
+    if is_twse_trading_day(day) and (now.hour, now.minute) < ready:
+        day -= timedelta(days=1)
+    for _ in range(30):
+        if is_twse_trading_day(day):
+            break
+        day -= timedelta(days=1)
+    return day
+
+
 def saved_after_last_close(saved_at, ready=(13, 45), now=None):
     """saved_at（秒）存的內容，是不是上一個交易日 ready 之後才算的，而且到現在還沒再開盤。
 
     晚上存好的收盤內容，到隔天 09:00 開盤前（或整個連假）都不會變，不必重算。
     """
     now = now or taiwan_now()
-    day, clock = now.date(), (now.hour, now.minute)
-    if is_twse_trading_day(day):
-        if (9, 0) <= clock < ready:
-            return False
-        if clock < ready:
-            day -= timedelta(days=1)
-    for _ in range(30):
-        if is_twse_trading_day(day):
-            break
-        day -= timedelta(days=1)
+    if (9, 0) <= (now.hour, now.minute) < ready and is_twse_trading_day(now.date()):
+        return False
+    day = last_closed_session(ready, now)
     boundary = datetime(day.year, day.month, day.day, *ready, tzinfo=TW_TZ)
     return float(saved_at or 0) >= boundary.timestamp()
 
@@ -45243,7 +45249,7 @@ def _queue_trim_signal(now):
         if state.get("checked") == day:
             _TRIM_JOB["done"] = day
             return "加減碼訊號 今天看過了"
-        market = trim_plan.market(trim_plan.load_bars(today, _load_shared_data_snapshot, _save_shared_data_snapshot, requests.get))
+        market = trim_plan.market(trim_plan.load_bars(today, _taiex_reduction_store().load_many, _save_shared_data_snapshot, requests.get))
         if not market or market["as_of"] != day:
             return "加減碼訊號 還沒有今天的收盤"
         item = trim_plan.news(market, state.get("checked"))
@@ -45281,13 +45287,15 @@ def _push_trim_news(item):
 
 
 def _trim_market():
-    """大盤 K 線和兩份規則的現況；十分鐘內大家共用一份。"""
+    """大盤 K 線和兩份規則的現況；大家共用一份，已有最近一次收盤就留到下次收盤，否則十分鐘。"""
     import trim_plan
-    today = taiwan_today()
-    if _TRIM_MARKET["day"] == today and time.time() - _TRIM_MARKET["at"] < 600:
+    today, closed = taiwan_today(), last_closed_session(ready=(13, 30))
+    if _TRIM_MARKET["day"] == today and (_TRIM_MARKET["data"]["as_of"] >= closed.isoformat()
+                                         or time.time() - _TRIM_MARKET["at"] < 600):
         return _TRIM_MARKET["data"]
     store = _taiex_reduction_store()
-    data = trim_plan.market(trim_plan.load_bars(today, store.load, store.save, requests.get))
+    data = trim_plan.market(trim_plan.load_bars(today, store.load_many, store.save, requests.get,
+                                                closed_through=closed))
     if data:
         _TRIM_MARKET.update(at=time.time(), day=today, data=data)
     return data
