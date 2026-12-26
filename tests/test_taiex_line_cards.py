@@ -35,7 +35,7 @@ def test_change_and_test_cards_are_flex_without_fake_test_quotes():
     test = alert_card(test_date="2026-11-09")
     body = json.dumps(test, ensure_ascii=False)
     assert "並非真實加減碼訊號" in body and "當日收盤" not in body
-    assert test["contents"]["header"]["backgroundColor"] != down["contents"]["header"]["backgroundColor"]
+    assert "減碼訊號" in raw and "減碼訊號" not in body.replace("並非真實加減碼訊號", "")
 
 
 def test_directory_is_paginated_and_targets_stable_user_ids():

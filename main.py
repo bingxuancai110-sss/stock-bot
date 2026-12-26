@@ -33,6 +33,7 @@ from web_process import on_web_process_start
 from taiex_reduction import ReductionAlerts, push_text as push_reduction_text, render_admin as render_reduction_admin
 from taiex_line_cards import admin_action as taiex_line_admin_action
 import demo_mode
+import line_cards
 from welcome_pages import (render_about_page, render_privacy_page,
                            render_terms_page, render_welcome_page,
                            render_not_found_page)
@@ -51,7 +52,7 @@ import psycopg2
 from psycopg2 import pool
 import psycopg2.extensions
 from psycopg2.extras import execute_values
-from urllib.parse import quote, urlencode, urlparse
+from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlsplit
 from html.parser import HTMLParser
 from flask import Flask, abort, has_request_context, request, jsonify
 from linebot import LineBotApi, WebhookHandler
@@ -3779,13 +3780,7 @@ def send_line_test_notification(user_id):
     if not uid:
         return False, "無效的 LINE 使用者。"
     try:
-        now = taiwan_now().strftime("%Y/%m/%d %H:%M:%S")
-        msg = TextSendMessage(text=(
-            "🧪 TAIWAN STOCK BOT 測試通知\n\n"
-            f"時間：{now}\n"
-            "如果你看到這則訊息，代表 LINE 主動推播正常。\n\n"
-            "這只是測試，不會消耗你的異常提醒額度。"
-        ))
+        msg = _line_card("測試通知，收到就代表正常", line_cards.message("測試通知", "通知正常", [f"{taiwan_now().strftime('%m/%d %H:%M')} 送出"]))
         _push_line_with_retry(uid, msg, reply=True)
         return True, "測試通知已發送。請確認 LINE 是否收到。"
     except Exception as exc:
@@ -3793,7 +3788,8 @@ def send_line_test_notification(user_id):
         return False, "測試通知發送失敗，請檢查 LINE Channel Access Token 與使用者是否仍可接收訊息。"
 
 
-def build_line_notification_settings(user_id):
+def build_line_notification_settings(user_id, notice=""):
+    """LINE 通知設定卡；notice 是剛剛改了什麼。"""
     conn = get_db_connection()
     try:
         cur = conn.cursor()
@@ -3810,35 +3806,21 @@ def build_line_notification_settings(user_id):
     finally:
         release_db_connection(conn)
     if not row:
-        return "⚙️ LINE 通知設定\n\n目前還沒有建立使用者設定。請先與 Bot 互動一次。"
+        return TextSendMessage(text="設定暫時讀不到，請稍後再試。")
     notify, anomaly, limit, cooldown, bypass, quiet, start, end = row
-    lines = [
-        "⚙️ 我的 LINE 通知設定", "─" * 14,
-        f"🌅 盤前推播：{'🟢 開啟' if notify else '🔴 關閉'}",
-        f"🚨 異常提醒：{'🟢 開啟' if anomaly else '🔴 關閉'}",
-    ]
+    rows = [("早上盤前", "開" if notify else "關", notify), ("持股提醒", "開" if anomaly else "關", anomaly),
+            ("靜音時段", f"{int(start):02d}:00 到 {int(end):02d}:00" if quiet else "關", quiet)]
     # 異常額度／冷卻／S級突破屬管理者控制項；一般使用者不在設定頁暴露。
     if is_admin(user_id):
-        lines.extend([
-            f"每日異常上限：{limit} 則",
-            f"異常冷卻：{cooldown} 分鐘",
-            f"S級突破上限：{'🟢 是' if bypass else '🔴 否'}",
-        ])
-    lines.extend([
-        f"🔕 靜音時段：{'🟢 ' + f'{int(start):02d}:00～{int(end):02d}:00' if quiet else '🔴 關閉'}",
-        "",
-        "指令：",
-        "・靜音 23 07 → 開啟 23:00～07:00",
-        "・靜音關 → 關閉靜音",
-        "・推播開／推播關 → 每日推播",
-    ])
-    return "\n".join(lines)
+        rows += [("每日提醒上限", f"{limit} 則", True), ("提醒間隔", f"{cooldown} 分鐘", True), ("重大提醒不受上限", "是" if bypass else "否", bypass)]
+    return _line_card(notice or "LINE 通知設定", line_cards.settings(
+        rows, _line_page_url(user_id, "/web/settings?s=notify"), notice or "靜音 23 07、靜音關"))
 
 def infer_line_feature(text):
     raw = (text or "").strip()
     exact = {
-        "盤前": "premarket", "解盤": "debrief", "黑馬": "blackhorse",
-        "雷達": "radar", "籌碼": "chips", "籌碼超人": "chips",
+        "盤前": "premarket", "解盤": "debrief", "黑馬": "radar", "選股": "radar",
+        "雷達": "radar", "籌碼": "chips", "籌碼超人": "chips", "轉折": "chips", "波段": "swing",
         "自選": "positions", "新聞": "news", "網頁": "web_entry",
         "持股": "positions_export", "庫存": "positions_export",
         "匯出持股": "positions_export", "持股匯出": "positions_export",
@@ -4705,10 +4687,14 @@ def _push_key_level_alerts(users, base_url):
             if hit and (uid, code, hit["side"]) not in zone_said and stock_alerts.worth_saying(hit, levels[code]["bars"], said.get(f'level_{code}_{hit["side"]}'), day):
                 hits[code] = hit
         for title, body, codes in stock_alerts.build(hits, {code: _stock_name_for_digest(code) for code in hits}):
-            message = TextSendMessage(text=f"{title}\n{body}" + (f"\n\n看持股：{base_url}/web/positions" if base_url else ""))
-            message._app_push = {"title": title, "body": body, "tag": f"level-{codes[0]}-{hits[codes[0]]['side']}",
-                                 "url": f"/web/stock-analysis?code={codes[0]}" if len(codes) == 1 else "/web/positions"}
+            single = hits[codes[0]] if len(codes) == 1 else None
+            facts = [(label, value, tone) for label, value, tone in (
+                ("我的賺賠", line_cards.move(single["gain"], 1) if single["gain"] is not None else "", line_cards.tone(single["gain"])),
+                ("下個支撐" if single["side"] == "down" else "下個壓力", stock_alerts.money(single["next"]) if single["next"] else "沒有了", line_cards.INK)) if value] if single else ()
             try:
+                message = _line_alert(uid, title, body, f"/web/stock-analysis?code={codes[0]}" if single else "/web/positions",
+                                      f"level-{codes[0]}-{hits[codes[0]]['side']}", "打開看 K 線" if single else "打開持股頁", facts=facts,
+                                      card_body=f"現在 {stock_alerts.money(single['price'])}" if single else None)
                 _push_line_with_retry(uid, message)
                 _mark_alert(day, uid, [f'level_{code}_{hits[code]["side"]}' for code in codes])
                 sent += 1
@@ -5279,6 +5265,7 @@ def web_login_required(view):
             "/web/more": ("更多", "more", ["正在讀取功能清單…", "正在整理可用功能…"], False),
             "/web/leaderboard/history": ("排行榜歷史", "leaderboard", ["正在讀取歷史排名…", "正在整理賽季資料…"], False),
             "/web/position-trend": ("持股走勢", "positions", ["正在讀取持股資料…", "正在整理走勢資料…"], False),
+            "/web/calendar": ("行事曆", "more", ["正在讀取這個月的大事…"], False),
             "/web/medals": ("成就勳章", "more", ["正在核對你的紀錄…"], False),
             "/web/industry-map": ("產業地圖", "industry_map", ["正在讀取產業收盤資料…", "正在計算族群強弱…", "正在完成產業地圖…"], False),
             "/web/stocks": ("個股概況", "stocks", ["正在讀取你的持股與自選股…", "正在整理基本面與籌碼重點…"], False),
@@ -15673,7 +15660,7 @@ def _start_turning_background_refresh():
     return True
 
 
-def build_holdings_text(uid):
+def build_holdings_text(uid, limit=4800):
     """
     把持股整理成純文字，供使用者複製後貼給其他 AI 檢視。
 
@@ -15802,9 +15789,8 @@ def build_holdings_text(uid):
 
     # LINE 單則訊息上限 5000 字。超過會被整則拒收（不是截斷），
     # 所以這裡自己截，並明確告訴使用者少了幾檔——
-    # 悄悄少掉幾檔比講出來危險，貼給別人分析時會漏掉部位。
-    limit = 4800
-    if len(out) > limit:
+    # 悄悄少掉幾檔比講出來危險，貼給別人分析時會漏掉部位。網頁複製沒有這個上限 (limit=None)。
+    if limit and len(out) > limit:
         keep, used = [], 0
         for block in out.split("\n\n"):
             if used + len(block) > limit - 200:
@@ -16152,7 +16138,7 @@ def _line_full_web_url(user_id, base_url, target, extra_params=None):
 
 def _line_feature_web_url(user_id, feature, base_url=None, code=None):
     routes={
-        "positions":("/web/portfolio",{}),
+        "positions":("/web/stocks",{}),
         "positions_export":("/web/positions",{}),
         "quote":("/web/stock",{"code":normalize_code(code or "")}),
         "etf":("/web/stock-analysis",{"code":normalize_code(code or "")}),
@@ -16160,9 +16146,9 @@ def _line_feature_web_url(user_id, feature, base_url=None, code=None):
         "premarket":("/web/premarket",{}),
         "debrief":("/web/portfolio",{}),
         "chips":("/web/workbench",{"tab":"籌碼"}),
-        "turning":("/web/workbench",{"tab":"轉折"}),
-        "blackhorse":("/web/workbench",{"tab":"雷達"}),
+        "swing":("/web/workbench",{"tab":"波段"}),
         "radar":("/web/workbench",{"tab":"雷達"}),
+        "home":("/web/portfolio",{}),
         "leaderboard":("/web/leaderboard",{}),
     }
     target,params=routes.get(str(feature or ""),("/web/portfolio",{}))
@@ -16170,76 +16156,581 @@ def _line_feature_web_url(user_id, feature, base_url=None, code=None):
     return _line_full_web_url(user_id,base_url,target,params)
 
 
+def _line_card(alt, bubble):
+    """卡片包成 LINE 訊息；alt 是手機通知列和聊天列表看到的那行字。"""
+    return FlexSendMessage(alt_text=str(alt)[:400], contents=bubble)
+
+
+def _line_try(label, work, default=None):
+    """一張卡有好幾個資料來源，其中一個失敗就少那幾格，不讓整張卡出不來。"""
+    try:
+        return work()
+    except Exception as exc:
+        print(f"⚠️ LINE 卡片{label}讀取失敗: {type(exc).__name__}", flush=True)
+        return default
+
+
+def _line_quote_day(quote):
+    """報價是哪一天的 (YYYYMMDD)；沒有日期或日期在未來都回空字串，不猜。"""
+    day = re.sub(r"\D", "", str((quote or {}).get("close_date") or ""))[:8]
+    return day if len(day) == 8 and day <= taiwan_today().strftime("%Y%m%d") else ""
+
+
+def _line_short_day(day):
+    """20261225 或 2026-12-25 → 12/25；看不懂就空白。"""
+    digits = re.sub(r"\D", "", str(day or ""))[:8]
+    return f"{int(digits[4:6])}/{int(digits[6:])}" if len(digits) == 8 else ""
+
+
+def _line_day_label(day):
+    """卡片右上角的日期：盤中寫時間，其他時候寫哪一天收盤，不把舊價說成今天。"""
+    label = _line_short_day(day)
+    if not label:
+        return ""
+    if day == taiwan_today().strftime("%Y%m%d") and _is_taiwan_intraday_window():
+        return f"{label} {taiwan_now().strftime('%H:%M')}"
+    return label + " 收盤"
+
+
+def _line_moves(codes, prices):
+    """每檔的 (代號, 現價, 漲跌%)，和整批最新是哪一天；不是那一天的報價不寫漲跌。"""
+    days = {code: _line_quote_day(prices.get(code)) for code in codes}
+    newest = max(days.values(), default="")
+    rows = []
+    for code in codes:
+        quote = prices.get(code) or {}
+        try:
+            now, pct = float(quote.get("close") or quote.get("price") or 0) or None, quote.get("pct")
+            pct = float(pct) if pct is not None and newest and days[code] == newest else None
+        except (TypeError, ValueError):
+            now, pct = None, None
+        rows.append((code, now, pct))
+    return rows, newest
+
+
+def _line_previous(now, pct):
+    """用現價和漲跌幅反推昨收。"""
+    return None if now is None or pct is None or pct <= -100 else now / (1 + pct / 100)
+
+
+def _line_stock_name(code, quote=None):
+    return short_company_name(stock_display_name(code, None, (quote or {}).get("name")))
+
+
+def _line_page_url(user_id, path, base_url=None):
+    """站內網址（可以帶參數和 #）換成帶登入的 LINE 按鈕網址。"""
+    parts = urlsplit(path)
+    url = _line_full_web_url(user_id, base_url, parts.path, dict(parse_qsl(parts.query)))
+    return url and url + (f"#{parts.fragment}" if parts.fragment else "")
+
+
+def _line_alert(user_id, title, body, path, tag, label="打開看 K 線", kind="提醒", facts=(), card_body=None):
+    """主動提醒：App 收標題和內文，LINE 收一張小卡。不會走 LINE 的人不必產生登入連結。"""
+    text = f"{title}\n{body}"
+    if _line_chat_id(user_id) and not _uses_app_push_only(user_id):
+        message = _line_card(text, line_cards.alert(title, body if card_body is None else card_body, _line_page_url(user_id, path), label, kind,
+                                                   f"{taiwan_now():%H:%M}", facts))
+    else:
+        message = TextSendMessage(text=text)
+    message._app_push = {"title": title, "body": body, "url": path, "tag": tag}
+    return message
+
+
+def _line_market_history():
+    """加權指數近一年收盤，算「大盤同期」用；收盤後 Yahoo 還沒補上今天時，用官方收盤補。"""
+    import market_pulse
+    history = list(market_pulse._cached("line_taiex_year", 1800, lambda: _fetch_taiex_history("1y") or None) or [])
+    today = _line_try("大盤", fetch_taiex_summary) or {}
+    day, close = _parse_history_date(_iso_day(today.get("date"))), _line_number(today.get("close"))
+    if history and day and close and day > history[-1][0]:
+        history.append((day, close))
+    return history
+
+
+def _iso_day(value):
+    digits = re.sub(r"\D", "", str(value or ""))[:8]
+    return f"{digits[:4]}-{digits[4:6]}-{digits[6:]}" if len(digits) == 8 else ""
+
+
+def _line_number(value):
+    try:
+        return float(str(value).replace(",", "").replace("+", "").replace("%", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def _line_trend(stock, now, day):
+    """近一週、一個月、三個月、一年的漲跌，和同一段日子的大盤；日線不夠長的那格不放。"""
+    today = _parse_history_date(_iso_day(day))
+    rows = [row for row in _history_from_quote(stock) if today and row[0] < today]
+    if not rows or not now:
+        return []
+    market, out = _line_market_history(), []
+    for label, back in (("1 週", 5), ("1 個月", 20), ("3 個月", 60), ("1 年", 238)):
+        if len(rows) >= back:
+            start, close = rows[-back]
+            same = _market_return_for_window(market, start, today) if market and market[-1][0] >= today else None
+            out.append((label, (now / close - 1) * 100, same))
+    return out
+
+
+def _line_price_levels(code):
+    """支撐和壓力，和今日頁、個股頁是同一組數字；算不出來就不畫。"""
+    import home_watch
+
+    def work():
+        stock = _daily_bars().get(code) or {}
+        rows = zip(*(stock.get(field) or [] for field in ("close_dates", "closes", "highs", "lows")))
+        return home_watch.levels([row for row in rows if all(row[1:])])
+    return _line_try(f"支撐壓力 {code}", work) or {}
+
+
+def _line_many_levels(codes):
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        return dict(zip(codes, pool.map(_line_price_levels, codes)))
+
+
+def _line_streak(rows, column):
+    import home_watch
+    return home_watch.streak([row[column] for row in rows or []])
+
+
+def _line_flow_note(rows):
+    """一檔最值得講的法人動向：外資或投信連續比較多天的那個；只有一天不算。"""
+    runs = [(who, _line_streak(rows, column)) for who, column in (("外資", 1), ("投信", 2))]
+    who, run = max(runs, key=lambda item: abs(item[1]))
+    return f"{who}連{'買' if run > 0 else '賣'} {abs(run)} 天" if abs(run) >= 2 else ""
+
+
+def _line_quote_cells(stock, now, pct):
+    try:
+        volume = float(stock.get("volume") or 0) / 1000
+    except (TypeError, ValueError):
+        volume = 0
+    return {"open": (stock.get("opens") or [None])[-1], "high": stock.get("high"), "low": stock.get("low"), "prev": _line_previous(now, pct),
+            "volume": volume, "ratio": stock.get("vol_ratio"), "ma20": stock.get("ma20"), "ma60": stock.get("ma60")}
+
+
+def _line_holding(user_id, code, now):
+    """我有沒有這一檔：股數、成本、扣掉費用後的賺賠，和持股頁同一種算法。"""
+    held = next((row for row in merge_positions([p for p in get_positions(user_id) if str(p.get("code")) == code])), None) if user_id else None
+    if not held or not now:
+        return None
+    profit, percent, _fee = net_profit(code, held["shares"], held["cost"], now, held.get("lots"), *_positions_fee_settings(user_id))
+    return None if profit is None else {"shares": held["shares"], "cost": held["cost"], "profit": profit, "profit_pct": percent}
+
+
+def _line_basics(code, stock):
+    """基本面九格：月營收、EPS、估值、股利、三率；沒資料的格子不留。"""
+    import wb_value
+    out, ink = [], line_cards.INK
+    move, tone = line_cards.move, line_cards.tone
+    revenue = _line_try("月營收", lambda: wb_value._revenue(_revenue_history_rows([code]).get(code)))
+    if revenue:
+        month, run = revenue["months"][-1], revenue["streak"]
+        out.append((f"{month['label']}營收", _line_billion(month["now"]), ink,
+                    f"連 {run} 個月{'增' if revenue['growing'] else '減'}" if run >= 2 else ""))
+        if month["yoy"] is not None:
+            out.append(("比去年同月", move(month["yoy"], 1), tone(month["yoy"])))
+    profit = _line_try("季報", lambda: wb_value._profit(_financial_store().quarters(code)))
+    if profit and profit["eps4"] is not None:
+        out.append(("近四季 EPS", f"{profit['eps4']:.2f} 元"))
+
+    def value():
+        day = (_load_shared_data_snapshot("valuation") or {}).get("data_date")
+        return wb_value.to_latest((fetch_valuation() or {}).get(code) or {}, [bar[:2] for bar in _bar_rows(stock)], date.fromisoformat(str(day)[:10]) if day else None)
+    pe, _pb, dividend = _line_try("估值", value) or (None, None, None)
+    out += [("本益比", f"{pe:.1f} 倍" if pe else ""), ("殖利率", f"{dividend:.2f}%" if dividend else "")]
+    ex = _line_next_dividend(code)
+    if ex:
+        out.append((f"下次{ex['label']}", ex["day"], ink, ex["text"]))
+    if profit:
+        last, before = profit["last"], profit["rows"][-2] if len(profit["rows"]) > 1 else {}
+        for label, key in (("毛利率", "gross"), ("營益率", "op"), ("淨利率", "net")):
+            if last.get(key) is not None:
+                out.append((label, f"{last[key]:.1f}%", ink, move(last[key] - before[key], 1, "") if before.get(key) is not None else ""))
+    return out
+
+
+def _line_billion(value):
+    """幾億；小公司留小數。"""
+    return f"{value:,.0f} 億" if abs(value) >= 100 else f"{value:,.1f} 億" if abs(value) >= 1 else f"{value:,.2f} 億"
+
+
+def _line_next_dividend(code):
+    import exdividend
+    today = taiwan_today().isoformat()
+    item = next(iter(sorted((row for row in _line_try("除權息", lambda: _exdiv_schedule(saved_first=True), []) if row["code"] == code and row["ex_date"] >= today),
+                            key=lambda row: row["ex_date"])), None)
+    return item and {"label": exdividend.label(item), "day": _line_short_day(item["ex_date"]), "text": _line_dividend_text(item)}
+
+
+def _line_dividend_text(item):
+    """5 元；有配股的寫股數，沒有就不提。"""
+    bits = [f"{item['cash']:g} 元"] if item.get("cash") else []
+    if item.get("stock"):
+        bits.append(f"千股配 {item['stock'] * 1000:,.0f} 股")
+    return " ".join(bits)
+
+
+def _line_big_holders(code):
+    """籌碼三格：千張大戶、融資、券資比。"""
+    out, ink = [], line_cards.INK
+    store = _line_try("籌碼", _chip_store)
+    if not store:
+        return out
+    weeks = _line_try("千張大戶", lambda: store.tdcc_series(code)) or []
+    if weeks:
+        share = weeks[-1][1][0]
+        out.append(("千張大戶", f"{share:.1f}%", ink, "比上週 " + line_cards.move(share - weeks[-2][1][0]) if len(weeks) > 1 else ""))
+    margin = _line_try("融資券", lambda: store.series("margin", code)) or []
+    if margin:
+        loan, change, short, _short_change = margin[-1][1]
+        out.append(("融資", f"{loan:,} 張", ink, f"{change:+,}" if change else ""))
+        if loan:
+            out.append(("券資比", f"{short / loan * 100:.2f}%"))
+    return out
+
+
+def _line_etf_payouts(meta, now):
+    """ETF 的配息：多久配一次、近一年配息率；紀錄不滿一年就不算配息率。"""
+    records = _etf_recent_distribution_records(meta, limit=40)
+    start = (taiwan_today() - timedelta(days=365)).isoformat()
+    year = [row for row in records if row["ex_date"] > start]
+    facts = []
+    if meta.get("distribution_policy") == "non_distributing":
+        return [("配息", "不配息")], []
+    if records and records[-1]["ex_date"] <= start and year:
+        often = {12: "每月", 4: "每季", 2: "每半年", 1: "每年"}.get(len(year))
+        facts = [("配息", often)] if often else []
+        if now:
+            facts.append(("近一年配息率", f"{sum(row['amount'] for row in year) / now * 100:.2f}%"))
+    return facts, [(row["ex_date"].replace("-", "/"), f"{row['amount']:g} 元") for row in records[:2]]
+
+
+def _line_portfolio_quotes(user_id, positions):
+    """持股報價：先用存好的和富果，盤中只補缺的，收盤後才補最近一天收盤。"""
+    codes = list(dict.fromkeys(str(x.get("code") or "").strip() for x in positions if x.get("code")))
+    if not codes:
+        return {}
+    # Use the recent per-user quote snapshot first. During market hours only,
+    # refresh from the official MIS batch endpoint; do not make LINE wait for
+    # a per-symbol Yahoo history fan-out after a cold start.
+    prices = _load_line_holdings_quote_snapshot(user_id, codes)
+    fugle_quotes = _line_fugle_holdings_quotes(user_id, codes)
+    missing_live = [code for code in codes if code not in fugle_quotes]
+    if missing_live and _is_taiwan_intraday_window():
+        try:
+            fresh = _fetch_twse_mis_quotes(
+                missing_live, market_suffix=_home_market_suffix_map(missing_live),
+                force_refresh=True, cache_result=False, quick_mode=True)
+            prices.update(fresh or {})
+        except Exception as quote_exc:
+            print("⚠️ LINE 官方盤中行情刷新失敗：%s" % type(quote_exc).__name__, flush=True)
+    # A fallback cannot overwrite a fresh, owner-scoped Fugle observation.
+    prices.update(fugle_quotes)
+    if _is_taiwan_intraday_window():
+        return prices
+
+    def _has_close(quote):
+        try:
+            return isinstance(quote, dict) and float(quote.get("close") or quote.get("price") or 0) > 0
+        except (TypeError, ValueError):
+            return False
+
+    # 休市或開盤前沒有官方盤中報價時，補抓最近日 K 收盤；週末快取週期
+    # 已固定指向上週五的 postclose key，因此不會把週五資料標成今日行情。
+    try:
+        # 只抓一天沒有前一天可以比，漲跌會變成 0.00%。
+        fallback = get_realtime_stocks_bulk(
+            codes, workers=3, rng="5d", skip_mis=True, request_timeout=5) or {}
+    except Exception as quote_exc:
+        print("⚠️ LINE 最近收盤回退失敗：%s" % type(quote_exc).__name__, flush=True)
+        return prices
+    for code, quote in fallback.items():
+        if _has_close(quote):
+            existing = prices.get(code) or {}
+            old_day, new_day = _line_quote_day(existing), _line_quote_day(quote)
+            if (not _has_close(existing) or not old_day or new_day > old_day or
+                    (new_day == old_day and not existing.get("close_is_final"))):
+                prices[code] = quote
+    return prices
+
+
+def _line_position_notes(user_id, positions):
+    """持股要留意的幾個字：[(股名, 離支撐 3.2%)]；和今日頁「要注意」同一份，再加一週內的除權息。"""
+    import exdividend
+    today = taiwan_today()
+    notes = [(short_company_name(item["name"]), item["text"].split("，")[0]) for item in (_line_try("要注意", lambda: _home_watch_payload(user_id, positions)) or {}).get("notes") or []]
+    coming = exdividend.upcoming_for_positions(_line_try("除權息", lambda: _exdiv_schedule(saved_first=True), []), {str(p["code"]): p["shares"] for p in positions}, today, 7)
+    dividends = [(short_company_name(item["name"]), f"{_line_short_day(item['ex_date'])} {exdividend.label(item)} {_line_dividend_text(item)}".strip()) for item in coming]
+    return (notes[:2] if dividends else notes) + dividends + (notes[2:] if dividends else [])
+
+
+def _line_market_pct(day):
+    """大盤同一天的漲跌%；大盤還停在別天就不比。"""
+    taiex = _line_try("大盤", fetch_taiex_summary) or {}
+    if not day or re.sub(r"\D", "", str(taiex.get("date") or ""))[:8] != day:
+        return None
+    pct = _line_number(taiex.get("pct"))
+    return None if pct is None else abs(pct) * (-1 if taiex.get("sign") == "-" else 1)
+
+
+def build_line_holdings_message(user_id, base_url=None):
+    """LINE 持股：總市值、今天賺賠、每一檔；算法和持股頁一樣（賺賠扣掉手續費和稅）。"""
+    url = _line_feature_web_url(user_id, "positions_export", base_url)
+    positions = merge_positions(get_positions(user_id))
+    if not positions:
+        return _line_card("還沒有持股", line_cards.message("我的持股", "還沒有持股", ["到網頁加進來"], [url and line_cards.link("到網頁加", url)]))
+    prices = _line_portfolio_quotes(user_id, positions)
+    moves, day = _line_moves([str(position["code"]) for position in positions], prices)
+    fees = _positions_fee_settings(user_id)
+    rows, value, cost, today, profit = [], 0.0, 0.0, 0.0, 0.0
+    for position, (code, now, pct) in zip(positions, moves):
+        paid, before = position["cost"] * position["shares"], _line_previous(now, pct)
+        gain, gain_pct = None, None
+        if now:
+            gain, gain_pct, fee = net_profit(code, position["shares"], position["cost"], now, position.get("lots"), *fees)
+            value, cost, profit = value + now * position["shares"], cost + paid, profit + now * position["shares"] - paid - fee
+            today += (now - before) * position["shares"] if before else 0
+        rows.append({"name": _line_stock_name(code, prices.get(code)), "code": code, "pct": pct, "shares": position["shares"], "cost": position["cost"],
+                     "now": now, "profit": gain, "profit_pct": gain_pct, "worth": (now or 0) * position["shares"]})
+    rows.sort(key=lambda row: row["worth"], reverse=True)
+    # 少一檔報價，加總就會少算，寧可不寫。
+    whole, moved = all(row["now"] for row in rows), all(row["pct"] is not None for row in rows)
+    day_pct = today / (value - today) * 100 if whole and moved and value > today else None
+    market = _line_market_pct(day)
+    gap = None if day_pct is None or market is None else day_pct - market
+    summary = {"value": value if whole else None, "day_profit": today if whole and moved else None, "day_pct": day_pct,
+               "profit": profit if whole else None, "profit_pct": profit / cost * 100 if whole and cost else None,
+               "cash": get_portfolio_cash(user_id) or None, "market_pct": market, "day_word": "今天" if day == taiwan_today().strftime("%Y%m%d") else _line_short_day(day),
+               "up": sum((row["pct"] or 0) > 0 for row in rows), "down": sum((row["pct"] or 0) < 0 for row in rows),
+               "notes": _line_try("要留意", lambda: _line_position_notes(user_id, positions), [])}
+    # 通知列不寫金額，免得旁邊的人看到。
+    return _line_card(f"我的持股　{summary['up']} 漲 {summary['down']} 跌", line_cards.holdings(
+        summary, rows, len(rows), url, _line_day_label(day), lead="" if gap is None or abs(gap) < .005 else f"{'贏' if gap > 0 else '輸'}大盤 {abs(gap):.2f}%"))
+
+
+def _line_public_portfolio(owner, url=None):
+    """公開持股：占比最大的幾檔、現金、最近一天的操作；沒有股數、成本和金額。"""
+    positions = merge_positions(get_positions(owner))
+    prices = _line_portfolio_quotes(owner, positions) if positions else {}
+    moves, day = _line_moves([str(position["code"]) for position in positions], prices)
+    cash = get_portfolio_cash(owner)
+    worth = {code: now * float(position.get("shares") or 0) if now else None for (code, now, _), position in zip(moves, positions)}
+    held = sum(value or 0 for value in worth.values())
+    total = (cash or 0) + held
+    # 少一檔報價或沒填現金，占比就會算錯，整張都不寫占比。
+    known = cash is not None and total > 0 and all(value is not None for value in worth.values())
+    rows = [(_line_stock_name(code, prices.get(code)), code, worth[code] / total * 100 if known else None, pct) for code, _, pct in moves]
+    rows.sort(key=lambda row: row[2] or 0, reverse=True)
+    before = sum(worth[code] / (1 + pct / 100) for code, _, pct in moves if pct is not None and worth[code]) if known and all(row[2] is not None for row in moves) else 0
+    return _line_card("秉軒的持股　" + "　".join(f"{row[0]} {line_cards.move(row[3])}" for row in rows[:3]), line_cards.shared_portfolio(
+        "秉軒", rows, cash / total * 100 if known else None, _line_latest_operations(owner, worth if known else {}, total), url, _line_day_label(day),
+        lead=f"股票 {line_cards.move((held / before - 1) * 100)}" if before else ""))
+
+
+def _line_latest_operations(user_id, worth=None, total=0):
+    """最近一個有操作的交易日：[(12/25 加碼, 智邦 9% 到 14%)]；同一檔多筆合起來算，占比用現在的價格回推。"""
+    dated = []
+    for item in _filter_voided_same_day_logs(get_position_change_logs(user_id, limit=100) or []):
+        day, delta = _position_change_date(item.get("trade_date")), int(float(item.get("shares_delta") or 0))
+        if day and delta and item.get("action") in ("add", "reduce"):
+            dated.append((day, delta, item))
+    if not dated:
+        return []
+    latest, merged = max(row[0] for row in dated), {}
+    for _, delta, item in sorted((row for row in dated if row[0] == latest), key=lambda row: int(row[2].get("id") or 0)):
+        whole = merged.setdefault(str(item.get("code")), {"delta": 0, "shares_before": item.get("shares_before")})
+        whole.update(delta=whole["delta"] + delta, shares_after=item.get("shares_after"))
+    out = []
+    for code, whole in merged.items():
+        if not whole["delta"]:
+            continue
+        label, _ = _position_change_journal_status({**whole, "action": "add" if whole["delta"] > 0 else "reduce"})
+        text, after, before = _line_stock_name(code), int(whole["shares_after"] or 0), int(whole["shares_before"] or 0)
+        if (worth or {}).get(code) and total and after:
+            now = worth[code] / total * 100
+            text += f" {now * before / after:.0f}% 到 {now:.0f}%" if before else f" {now:.0f}%"
+        out.append((f"{latest.month}/{latest.day} {({'刪除': '賣光', '新增': '新買'}).get(label, label)}", text))
+    return out
+
+
+def _line_market_flows(day):
+    """三大法人買賣超 [(外資, 億, 連買 3 天)]；day 那天還沒公布就回空的。"""
+    import home_watch
+    totals = []
+    current = date.fromisoformat(_iso_day(day))
+    for back in range(12):
+        when = current - timedelta(days=back)
+        if not is_twse_trading_day(when):
+            continue
+        # 每天只跟證交所要一次，抓過的存起來；最多往回看六個交易日。
+        found = _institutional_total_on(when)
+        if not found:
+            break
+        totals.append(found)
+        if len(totals) == 6:
+            break
+    if not totals:
+        return []
+    out = []
+    for label in ("外資", "投信", "自營商"):
+        # 「外資自營商」算外資；自營商分自行買賣和避險兩列，合起來講。
+        values = [sum(value for name, value in total.items() if name.startswith(label)) / 1e8 for total in reversed(totals)]
+        run = home_watch.streak(values)
+        many = "以上" if abs(run) == len(values) else ""  # 往回只看到這裡，可能更久
+        out.append((label, values[-1], f"連{'買' if run > 0 else '賣'} {abs(run)} 天{many}" if abs(run) >= 2 else ""))
+    return out
+
+
+def _institutional_total_on(day):
+    """某一天三大法人的買賣金額 {單位: 元}；證交所還沒公布就回 None，不拿別天的代替。"""
+    key = f"institutional_total:{day.isoformat()}"
+    saved = (_load_shared_data_snapshot(key, 40 * 86400) or {}).get("payload")
+    if saved:
+        return saved
+    found = fetch_institutional_total(day)
+    if not found or found.get("date") != day.strftime("%Y%m%d"):
+        return None
+    _save_shared_data_snapshot(key, found["breakdown"], data_date=day)
+    return found["breakdown"]
+
+
+def _line_us_stocks():
+    """盤前卡的三檔美股；和盤前頁同一個來源，十分鐘內共用。"""
+    import market_pulse
+    wanted = (("台積電 ADR", "TSM"), ("輝達", "NVDA"), ("美光", "MU"))
+    quotes = market_pulse._cached("line_us_stocks", 600, lambda: fetch_quotes_bulk([symbol for _, symbol in wanted]) or None) or {}
+    return [(name, f"{quotes[symbol][0]:,.2f}", quotes[symbol][1]) for name, symbol in wanted if quotes.get(symbol)]
+
+
+def _line_today_events(user_id):
+    """今天留意：我的持股要注意的、今天公布的美國數據；一件一行、幾個字。"""
+    positions = merge_positions(get_positions(user_id))
+    lines = [f"{name}　{what}" for name, what in (_line_position_notes(user_id, positions) if positions else [])[:3]]
+    today = taiwan_today()
+    return lines + [f"{event['time']}　{event['title']}".strip("　") for event in _calendar_events_between(today, today)][:2]
+
+
+def build_line_swing_message(user_id, base_url=None):
+    """LINE 波段：準備買賣的和手上的；和波段頁預設的 3 檔同一份。"""
+    import swing_list
+    state = _SwingStore().load(swing_list.STATE_KEY) or {}
+    book = (state.get("books") or {}).get(str(swing_list.SIZES[0])) or {}
+    held, price = book.get("holdings") or {}, line_cards.price
+    buying, selling, keeping, gains = [], [], [], []
+    for pick in book.get("buy") or []:
+        buying.append((short_company_name(pick["name"]), pick["code"], f"停損 {price(swing_list._fresh_levels(pick)['exit'])}", line_cards.INK, "", price(pick["close"])))
+    for code, stock in held.items():
+        gain, at = swing_list._gain(stock) * 100, swing_list.levels(stock)
+        gains.append(gain)
+        row = (short_company_name(stock["name"]), code, line_cards.move(gain), line_cards.tone(gain), f"成本 {price(at['cost'])}　跌破 {price(at['exit'])} 賣", price(stock["close"]))
+        (selling if code in (book.get("sell") or {}) else keeping).append(row)
+    day = re.sub(r"\D", "", str((book.get("curve") or [[""]])[-1][0]))[:8]
+    coming = ""
+    if len(day) == 8:
+        following = date.fromisoformat(_iso_day(day)) + timedelta(days=1)
+        while not is_twse_trading_day(following):
+            following += timedelta(days=1)
+        coming = f"{following.month}/{following.day}"
+    empty = "名單還在整理" if not book else "大盤偏弱，先不買" if not book.get("market_ok") else "手上沒有股票"
+    names = [row[0] for row in buying + selling + keeping]
+    return _line_card("波段：" + ("、".join(names[:3]) or empty), line_cards.picks(
+        "波段名單", [("準備買", coming, buying), ("準備賣", coming, selling), ("手上的", "買進後", keeping)], url=_line_feature_web_url(user_id, "swing", base_url),
+        label="看完整波段", when=f"{_line_short_day(day)} 收盤" if day else "", empty=empty, lead=f"平均 {line_cards.move(sum(gains) / len(gains), 1)}" if gains else ""))
+
+
+def build_line_industry_message(user_id, text, base_url=None):
+    """產業地圖、產業轉強／轉弱、概念股、#題材：一張卡，按鈕進產業地圖。"""
+    import industry_map_ui
+    catalogue, days, _, _, _ = _industry_map_store.snapshot()
+    return _line_card(*industry_map_ui.line_card(catalogue, days, text, lambda path: _line_page_url(user_id, path, base_url), short_company_name))
+
+
+def _leaderboard_result(user_id, kind):
+    """這一期我的名次和報酬、第一名、大盤；沒有我的成績就回 None。"""
+    boards, (series, market) = build_leaderboard(top_n=100, days=365)
+    if kind == "month":
+        rows, mine, same = _build_current_month_board(boards, series, market)[0], "month_ret", "month_mkt_ret"
+    else:
+        rows, mine, same = boards.get("season") or [], "season_ret", "season_mkt_ret"
+    place = next((number for number, row in enumerate(rows, 1) if str(row.get("user_id")) == str(user_id) and row.get(mine) is not None), None)
+    if not place:
+        return None
+    row, move, tone = rows[place - 1], line_cards.move, line_cards.tone
+    return place, [(label, move(value), tone(value)) for label, value in (("你的報酬", row[mine]), ("第 1 名", rows[0].get(mine)), ("大盤", row.get(same))) if value is not None]
+
+
+# 選單卡：小標、[(按鈕字, 送出的指令, static/line-icons 的圖示)]
+LINE_MENU = (
+    ("我的", (("持股", "持股", "positions"), ("自選", "自選", "watch"), ("新聞", "新聞", "news"), ("行事曆", "行事曆", "calendar"))),
+    ("市場", (("盤前", "盤前", "premarket"), ("解盤", "解盤", "close"), ("產業地圖", "產業地圖", "map"), ("概念股", "概念股", "concept"))),
+    ("選股", (("雷達", "雷達", "radar"), ("籌碼", "籌碼", "chips"), ("波段", "波段", "swing"))),
+    ("其他", (("通知設定", "設定", "bell"), ("安裝教學", "安裝教學", "install"), ("匯出持股", "匯出持股", "copy"))),
+)
+
+
+def _calendar_events_between(start, end):
+    """這段日子的大事：美國數據、FOMC 和台股休市，由近到遠。"""
+    events, month = [], date(start.year, start.month, 1)
+    while month <= end:
+        events += [{"day": date.fromisoformat(item["date"]), "time": item["display_time"], "title": item["title"].split("＋")[0], "kind": "data"}
+                   for item in _international_calendar_events(month.year, month.month)]
+        month = (month + timedelta(days=32)).replace(day=1)
+    names = {key: note for year in {start.year, end.year} for key, note in _TWSE_MARKET_CALENDAR.get(year, {}).items()}
+    events += [{"day": date.fromisoformat(key), "time": "", "title": f"休市 {note.split('（')[0].removeprefix('中華民國')}", "kind": "holiday"} for key, note in names.items()
+               if date.fromisoformat(key).weekday() < 5]
+    return sorted((event for event in events if start <= event["day"] <= end), key=lambda event: (event["day"], event["time"]))
+
+
+def build_line_web_message(user_id, base_url=None):
+    """「網頁」：一顆按鈕用手機瀏覽器打開；想自己選瀏覽器可以拿網址。"""
+    url = _line_full_web_url(user_id, base_url, "/web/login")
+    if not url:
+        return TextSendMessage(text="登入連結暫時做不出來，請稍後再試。")
+    return _line_card("打開台股 BOT 網頁版", line_cards.message(
+        "網頁版", "打開台股 BOT", ["不用再登入"],
+        [line_cards.link("打開網頁", _line_external_browser_url(url)), line_cards.say("給我網址，我自己貼", "產生登入網址"),
+         line_cards.say("加到手機主畫面", "安裝教學")]))
+
+
+def build_line_install_message(user_id, base_url=None):
+    url = _line_full_web_url(user_id, base_url, "/web/install")
+    return _line_card("把台股 BOT 加到手機主畫面", line_cards.message(
+        "安裝教學", "加到手機主畫面", ["iPhone：Safari → 分享 → 加入主畫面", "Android：Chrome → ⋮ → 加到主畫面"], [url and line_cards.link("看圖文教學", url)]))
+
+
 def build_line_chips_message(user_id, base_url=None):
-    """LINE 籌碼超人：只顯示三個重點區塊，完整五區資料由網頁查看。"""
+    """LINE 籌碼：和網頁籌碼同一份名單，一起買的三檔，其他各兩檔。"""
     result = build_chips_payload()
     payload = result.get("payload") or {}
+    url = _line_feature_web_url(user_id, "chips", base_url)
     if not payload.get("available"):
-        return TextSendMessage(
-            text="❌ 法人歷史資料還不夠，籌碼超人需要至少幾個交易日的累積；請稍後再試。")
+        return _line_card("籌碼資料整理中", line_cards.message("選股", "籌碼還在整理", ["等一下再打一次「籌碼」"], [url and line_cards.link("先到網頁看", url)]))
+    lists = payload.get("groups") or {}
 
-    web_url = _line_feature_web_url(user_id, "chips", base_url)
-    data_date = result.get("data_date") or payload.get("data_date") or "未標日期"
-    actual = payload.get("actual_days") or 0
-    contents = [
-        {"type": "text", "text": "🦸 籌碼超人｜今日摘要", "weight": "bold",
-         "size": "xl", "color": "#1B2027"},
-        {"type": "text", "text": f"資料來源：{result.get('source')}・資料日：{data_date}・近 {actual} 日",
-         "size": "xs", "color": "#767D85", "margin": "sm", "wrap": True},
-    ]
-    shift_items = (payload.get("institutional_shifts") or [])[:3]
-    contents.append({"type": "separator", "margin": "lg", "color": "#E8EAE6"})
-    contents.append({"type": "text", "text": "⚡ 法人籌碼突變", "weight": "bold",
-                     "size": "md", "color": "#6E5228", "margin": "lg"})
-    contents.append({"type": "text", "text": "比較最新 T86 與前幾個交易日方向，不代表即時法人資料。",
-                     "size": "xs", "color": "#767D85", "margin": "xs", "wrap": True})
-    if not shift_items:
-        contents.append({"type": "text", "text": "目前沒有符合方向反轉或異常放大條件的標的。",
-                         "size": "sm", "color": "#767D85", "margin": "sm", "wrap": True})
-    for item in shift_items:
-        changes = "、".join(item.get("investor_changes") or []) or "三大法人合計方向變化"
-        current_total = int(item.get("current_total_lots") or 0)
-        ratio = float(item.get("magnitude_ratio") or 0)
-        ratio_text = f"・約前期平均 {ratio:.1f} 倍" if ratio >= 2.5 else ""
-        contents.append({"type": "text", "text":
-                         f"・{item.get('name')}（{item.get('code')}） {item.get('event_type')}｜"
-                         f"{changes}｜今日 {current_total:+,} 張{ratio_text}｜{item.get('consensus')}",
-                         "size": "sm", "color": "#454C55", "margin": "sm", "wrap": True})
-    labels = [
-        ("both_buy", "🔥 外資投信同買", "兩種資金同時站買方"),
-        ("trust_buy", "🏦 投信認養", "至少 6／10 天持續同方向"),
-        ("trust_sell", "📉 今日需留意調節", "投信近十日持續賣超"),
-    ]
-    for key, title, note in labels:
-        contents.append({"type": "separator", "margin": "lg", "color": "#E8EAE6"})
-        contents.append({"type": "text", "text": title, "weight": "bold",
-                         "size": "md", "color": "#6E5228", "margin": "lg"})
-        contents.append({"type": "text", "text": note, "size": "xs",
-                         "color": "#767D85", "margin": "xs", "wrap": True})
-        items = (payload.get("groups") or {}).get(key) or []
-        if not items:
-            contents.append({"type": "text", "text": "近期無符合標的", "size": "sm",
-                             "color": "#767D85", "margin": "sm"})
-        for item in items[:3]:
-            days_text = (f"・{item.get('hit_days', 0)}/{item.get('total_days', 0)}天"
-                         if key == "trust_buy" or key == "trust_sell" else "")
-            contents.append({"type": "text", "text":
-                             f"・{item.get('name')}（{item.get('code')}）"
-                             f" {item.get('amount_billion', 0):,.0f}億{days_text}",
-                             "size": "sm", "color": "#454C55", "margin": "sm", "wrap": True})
-    if web_url:
-        contents += [
-            {"type": "separator", "margin": "lg", "color": "#E8EAE6"},
-            {"type": "button", "style": "primary", "height": "sm",
-             "color": "#6E5228", "margin": "lg",
-             "action": {"type": "uri", "label": "查看完整籌碼分析", "uri": web_url}},
-        ]
-    bubble = {"type": "bubble",
-              "body": {"type": "box", "layout": "vertical", "contents": contents,
-                        "paddingAll": "18px", "backgroundColor": "#FFFFFF"},
-              "styles": {"body": {"backgroundColor": "#FFFFFF"}}}
-    alt = f"🦸 籌碼超人｜近 {actual} 日｜資料日 {data_date}"
-    return FlexSendMessage(alt_text=alt, contents=bubble)
+    def row(item, side, under):
+        close = item.get("snapshot_price")
+        return (short_company_name(item.get("name") or item["code"]), item["code"], f"{'買' if side > 0 else '賣'} {_line_billion(abs(item['amount_billion']))}",
+                line_cards.tone(side), under, line_cards.price(close) if close else "")
+
+    def top(key, count):
+        return sorted(lists.get(key) or [], key=lambda item: -abs(item.get("amount_billion") or 0))[:count]
+
+    def worth(item, who):
+        return _line_billion(item[f"{who}_lots"] * item["snapshot_price"] / 1e5) if item.get("snapshot_price") else f"{item[f'{who}_lots']:,} 張"
+
+    both = [row(item, 1, f"外資 {worth(item, 'foreign')}　投信 {worth(item, 'trust')}") for item in top("both_buy", 3)]
+    fans = [row(item, 1, f"{item['total_days']} 天買 {item['hit_days']} 天") for item in top("trust_buy", 2)]
+    left = [row(item, -1, f"{item['total_days']} 天賣 {item['hit_days']} 天") for item in top("trust_sell", 2)]
+    turned = [item for item in payload.get("institutional_shifts") or [] if item.get("event_type") in ("賣轉買", "買轉賣")][:2]
+    shifts = [(short_company_name(item["name"]), item["code"], item["event_type"], line_cards.tone(item["current_total_lots"]),
+               f"{'買' if item['current_total_lots'] > 0 else '賣'} {abs(item['current_total_lots']):,} 張", "") for item in turned]
+    day = _line_short_day(result.get("data_date") or payload.get("data_date"))
+    groups = [("外資投信同買", "", both), ("投信認養", "", fans), ("突變", _line_short_day(turned[0].get("data_date")) if turned else "", shifts), ("投信調節", "", left)]
+    return _line_card("法人買賣：" + ("、".join(item[0] for item in (both or fans)[:3]) or "目前沒有"), line_cards.picks(
+        "法人買賣", groups, url=url, label="看完整籌碼", when="，".join(bit for bit in (f"近 {payload['actual_days']} 天" if payload.get("actual_days") else "", day and f"到 {day}") if bit)))
 
 
 def render_chips_web_body(result):
@@ -16806,13 +17297,6 @@ def fetch_institutional_data(codes=None, wait=True):
     finally:
         _T86_REFRESH_LOCK.release()
 
-
-def format_data_date(yyyymmdd):
-    """把 20260818 轉成 08/18；轉不了就原樣回傳，不要因為格式問題就沒有日期。"""
-    d = str(yyyymmdd or "")
-    if len(d) == 8 and d.isdigit():
-        return f"{d[4:6]}/{d[6:8]}"
-    return d or "未知"
 
 # --- 真實評分邏輯 ---
 def score_from_net_lots(lots):
@@ -18759,10 +19243,11 @@ def _market_date_matches(value, expected_date):
 
 
 # --- 三大法人合計買賣超金額（跟 T86 同體系的 rwd JSON API） ---
-def fetch_institutional_total():
+def fetch_institutional_total(day=None):
+    """三大法人買賣金額；day 不給就是最近一天。回傳 total、breakdown {單位: 元}、date (YYYYMMDD)。"""
     try:
         url = "https://www.twse.com.tw/rwd/zh/fund/BFI82U"
-        res = requests.get(url, params={"response": "json"}, timeout=10, headers={'User-Agent': 'Mozilla/5.0'}).json()
+        res = requests.get(url, params={"response": "json", **({"type": "day", "dayDate": day.strftime("%Y%m%d")} if day else {})}, timeout=10, headers={'User-Agent': 'Mozilla/5.0'}).json()
         if res.get("stat") != "OK":
             return None
 
@@ -18810,205 +19295,78 @@ def fetch_institutional_total():
         # 萬一某天沒有「合計」列，才自行加總各單位
         if total_net is None:
             total_net = sum(breakdown.values())
-        return {"total": total_net, "breakdown": breakdown}
+        return {"total": total_net, "breakdown": breakdown, "date": str(res.get("date") or "")}
     except Exception as e:
         print(f"❌ 抓取法人合計金額錯誤: {e}")
         return None
 
 # --- 盤後解盤：使用者手動輸入關鍵字才觸發，不自動推播 ---
-def build_market_recap():
-    inst_data = fetch_institutional_data()
-    if not inst_data:
-        return "❌ 目前無法取得盤後資料，可能是非交易日或資料尚未公布，請稍後再試。"
-
-    # 一定要標資料日期。沒有日期的話，非交易日或資料還沒公布時
-    # 看到的是上一個交易日的數字，但畫面長得跟今天的一模一樣，
-    # 使用者只會覺得「怎麼沒更新」而不知道原因。
-    tw_today = taiwan_now().strftime("%m/%d")
-    inst_dd = format_data_date(_t86_cache.get("data_date"))
-
-    taiex = fetch_taiex_summary()
-    taiex_dd = format_data_date(taiex.get("date")) if taiex else None
-
-    lines = ["📊 盤後解盤"]
-
-    # 大盤與法人來自不同資料源，發布時間不同步——各自標日期，
-    # 不要用一個日期涵蓋整份報告。兩者同一天時才合併成一行寫。
-    if taiex and taiex.get("close"):
-        arrow = ("▲" if taiex.get("sign") == "+"
-                 else ("▼" if taiex.get("sign") == "-" else "－"))
-        tag = "" if taiex_dd == inst_dd else f"　{taiex_dd}"
-        lines.append(f"─" * 14)
-        lines.append(f"大盤 {taiex['close']}　{arrow}{taiex.get('pts','?')}"
-                     f"（{taiex.get('pct','?')}%）{tag}")
-    else:
-        lines.append("─" * 14)
-        lines.append("大盤：資料暫缺")
-
-    if taiex_dd and taiex_dd == inst_dd:
-        lines[0] = f"📊 盤後解盤　{inst_dd} 收盤"
-    else:
-        lines[0] = f"📊 盤後解盤"
-        lines.insert(1, f"法人 {inst_dd}"
-                        + (f"　大盤 {taiex_dd}" if taiex_dd else ""))
-
-    stale = "" if inst_dd == tw_today else f"（法人非今日；今天是 {tw_today}）"
-    if stale:
-        lines.insert(1, stale)
-
-    inst_total = fetch_institutional_total()
-    if inst_total:
-        total_yi = inst_total["total"] / 100_000_000
-        lines.append(f"三大法人合計：{total_yi:+.1f}億")
-        for name, val in inst_total["breakdown"].items():
-            # 名稱裡的半形括號會讓「(2886) +22」這類樣式被當成電話號碼，
-            # 這裡雖然沒有數字相鄰，仍統一成全形以免日後改動時踩到
-            nm = name.replace("(", "（").replace(")", "）")
-            lines.append(f"　{nm}　{val/100_000_000:+.1f}億")
-    lines.append("─" * 14)
-
-    stock_rows = [
-        (code, info) for code, info in inst_data.items()
-        if len(code) == 4 and code.isdigit()
-        and not code.startswith("00")  # 排除 ETF
-    ]
-    buy_leaders = sorted(stock_rows, key=lambda x: x[1]["total_net_lots"], reverse=True)[:3]
-    sell_leaders = sorted(stock_rows, key=lambda x: x[1]["total_net_lots"])[:3]
-
-    lines.append("🟢 法人買超前3")
-    for code, info in buy_leaders:
-        lines.append(f"{info['name']}（{code}）+{info['total_net_lots']:,}張")
-
-    lines.append("")
-    lines.append("🔴 法人賣超前3")
-    for code, info in sell_leaders:
-        lines.append(f"{info['name']}（{code}）{info['total_net_lots']:,}張")
-
-    if stale:
-        lines += ["─" * 14,
-                  "※ 今日資料尚未公布或非交易日，",
-                  "　 以上為最近一個交易日的數字。",
-                  "　 T86 約在收盤後陸續發布。"]
-    return "\n".join(lines)
+def _taiex_turnover(day):
+    """集中市場成交金額 (當天, 前一個交易日)，單位元；當天還沒公布就回 None。"""
+    def load():
+        rows = {}
+        for month in (day.replace(day=1) - timedelta(days=1), day):  # 月初第一天要拿上個月最後一天來比
+            data = requests.get("https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK", params={"response": "json", "date": month.strftime("%Y%m%d")},
+                                timeout=10, headers={"User-Agent": "Mozilla/5.0"}).json()
+            for row in data.get("data") or []:
+                year, rest = str(row[0]).split("/", 1)
+                rows[f"{int(year) + 1911}-{rest.replace('/', '-')}"] = _line_number(row[2])
+        return rows
+    rows = _company_cached(f"taiex_turnover:{day.isoformat()}", 600, load) or {}
+    before = max((key for key in rows if key < day.isoformat()), default=None)
+    return (rows[day.isoformat()], rows.get(before)) if rows.get(day.isoformat()) else None
 
 
 def build_market_recap_line_message(user_id, base_url=None):
-    """完整盤後報告直接顯示於 LINE；不把主要分析藏在網頁按鈕後。"""
-    recap_text = build_market_recap()
-    # 使用現有資料來源，不以缺失資料推測市場事實。
-    try:
-        positions = merge_positions(get_positions(user_id))
-    except Exception as exc:
-        print(f"⚠️ 盤後報告讀取持股失敗：{exc}")
-        positions = []
-    try:
-        macro_news = _morning_macro_news() or []
-    except Exception as exc:
-        print(f"⚠️ 盤後報告讀取總經新聞失敗：{exc}")
-        macro_news = []
-
-    # LINE Flex 每個文字元件控制長度；把報告拆成明確區塊，完整內容留在 LINE。
-    raw_lines = [line.rstrip() for line in str(recap_text or "").splitlines()]
-    clean_lines = [line for line in raw_lines if line.strip("─").strip()]
-    if clean_lines and clean_lines[0].startswith("📊"):
-        report_title = clean_lines.pop(0)
-    else:
-        report_title = "📊 台股盤後完整分析"
-
-    def add_text(text, size="sm", color="#454C55", weight=None, margin="sm"):
-        item = {"type": "text", "text": str(text)[:4000] or "資料暫缺",
-                "size": size, "color": color, "wrap": True, "margin": margin}
-        if weight:
-            item["weight"] = weight
-        return item
-
-    def add_section(title, body, color="#6E5228"):
-        if not body:
-            body = "目前沒有足夠的已確認資料。"
-        return {"type": "box", "layout": "vertical", "spacing": "xs",
-                "margin": "md", "paddingAll": "12px", "cornerRadius": "10px",
-                "backgroundColor": "#F7F9FC", "contents": [
-                    add_text(title, size="md", color=color, weight="bold", margin="none"),
-                    add_text("\n".join(body) if isinstance(body, list) else body,
-                             size="sm", margin="sm")
-                ]}
-
-    # 市場與法人：沿用已存在的正式資料，並明確標示資料不足。
-    market_lines = []
-    institutional_lines = []
-    section = "market"
-    for line in clean_lines:
-        if line.startswith("🟢"):
-            section = "buy"
-            continue
-        if line.startswith("🔴"):
-            section = "sell"
-            continue
-        if line.startswith("※") or line.startswith("　"):
-            target = market_lines if section == "market" else institutional_lines
-            target.append(line.strip())
-            continue
-        if section == "market":
-            market_lines.append(line)
-        else:
-            institutional_lines.append(line)
-    if not market_lines:
-        market_lines = ["大盤資料暫缺；不以舊資料冒充今日收盤。"]
-    if not institutional_lines:
-        institutional_lines = ["法人資料尚未完整取得，請以資料日期為準。"]
-
-    # 個人持股只呈現資料庫內實際記錄的股數與成本，不臆測現價／損益。
-    holdings_lines = []
-    for item in positions[:20]:
-        code = str(item.get("code") or "").strip()
-        shares = item.get("shares") or 0
-        cost = item.get("cost")
-        name = _stock_name_for_digest(code) if code else code
-        try:
-            cost_text = f"均價成本 {float(cost):,.2f}" if cost is not None else "成本資料暫缺"
-        except (TypeError, ValueError):
-            cost_text = "成本資料暫缺"
-        holdings_lines.append(f"• {name}（{code}）：{int(shares):,} 股；{cost_text}")
-    if not holdings_lines:
-        holdings_lines = ["目前沒有讀取到已登錄的持股。"]
-
-    news_lines = []
-    for item in macro_news[:5]:
-        title = str(item.get("title") or "").strip()
-        source = str(item.get("source") or "").strip()
-        if title:
-            news_lines.append(f"• {title}" + (f"（來源：{source}）" if source else ""))
-    if not news_lines:
-        news_lines = ["目前沒有取得可列出的近期總經新聞標題；不自行編造新聞。"]
-
-    sections = [
-        add_section("🌎 一、今日市場與資料日期", market_lines, "#315E9B"),
-        add_section("🏦 二、法人買賣超", institutional_lines, "#6E5228"),
-        add_section("📌 三、你的持股清單", holdings_lines, "#155C42"),
-        add_section("📰 四、近期總經新聞（原始標題）", news_lines, "#6B4C8A"),
-        add_section("🧭 五、解讀與風險", [
-            "本報告只對已取得的市場與持股資料做整理。新聞標題本身不足以證明營收或 EPS 影響，未核實的因果關係不會當成事實。",
-            "現有資料未提供足夠的即時持股價格與逐因子歷史版本，因此本則不虛構未實現損益、五大因子扣分原因或明日目標價。",
-            "以上為資料整理，不構成買賣建議。"
-        ], "#A82A20")
-    ]
-
-    bubble = {
-        "type": "bubble",
-        "size": "giga",
-        "body": {"type": "box", "layout": "vertical", "spacing": "none",
-                 "paddingAll": "16px", "contents": [
-            add_text(report_title, size="xl", color="#1B2027", weight="bold", margin="none"),
-            add_text(f"產生時間：{taiwan_now().strftime('%Y/%m/%d %H:%M')}（台灣時間）｜各資料源日期可能不同，請以各區標示為準。",
-                     size="xs", color="#767D85", margin="sm"),
-            {"type": "separator", "margin": "md", "color": "#E8EAE6"},
-            *sections
-        ]},
-        "styles": {"body": {"backgroundColor": "#FFFFFF"}}
-    }
-    # altText 僅放短摘要，避免 LINE 1500 字元限制拒收；完整報告放在 Flex 本文。
-    alt_text = "台股盤後完整分析：市場、法人、持股清單、近期新聞與風險說明。"
-    return FlexSendMessage(alt_text=alt_text[:400], contents=bubble)
+    """LINE 解盤：指數、成交金額、漲跌家數、三大法人、拉抬拖累、買賣超前三。"""
+    import hot_rank
+    import market_pulse
+    url = _line_feature_web_url(user_id, "debrief", base_url)
+    taiex = fetch_taiex_summary() or {}
+    close, points, pct = (_line_number(taiex.get(key)) for key in ("close", "pts", "pct"))
+    day = re.sub(r"\D", "", str(taiex.get("date") or ""))[:8]
+    if close is None or len(day) != 8:
+        return _line_card("大盤資料還沒到", line_cards.message("收盤", "大盤資料還沒到", ["晚一點再打一次「解盤」"], [url and line_cards.link("打開網頁", url)]))
+    sign = -1 if taiex.get("sign") == "-" else 1
+    points, pct = (value if value is None else abs(value) * sign for value in (points, pct))
+    today, now = date.fromisoformat(_iso_day(day)), taiwan_now()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        flows = pool.submit(_line_try, "三大法人", lambda: _line_market_flows(day), [])
+        futures = pool.submit(_line_try, "外資期貨", lambda: market_pulse._cached("futures", 300 if 14 <= now.hour < 17 else 1800, lambda: _futures_live_or_snapshot(now.date())))
+        fx = pool.submit(_line_try, "匯率", lambda: market_pulse._cached("fx", 300, lambda: market_pulse.fetch_usd_twd(requests)))
+        days = _line_try("收盤行情", lambda: hot_rank.collect_days(now.replace(tzinfo=None), requests, _HotRankDayStore(), need=1), []) or []
+        flows, futures, fx = flows.result(), futures.result(), fx.result()
+    # 每個來源公布的時間不一樣；不是同一天的就不放，不混在一起說。
+    rows = days[0][1] if days and days[0][0] == today else {}
+    quote, traded = [], _line_try("成交金額", lambda: _taiex_turnover(today))
+    if traded:
+        quote.append(("成交金額", f"{traded[0] / 1e8:,.0f} 億", line_cards.INK, line_cards.move((traded[0] / traded[1] - 1) * 100, 0) if traded[1] else ""))
+    history = _line_try("大盤月線", _line_market_history, [])
+    closes = [value for when, value in history if when <= today][-20:]
+    if len(closes) == 20 and history[-1][0] >= today:
+        average = sum(closes) / 20
+        quote.append(("月線", f"{average:,.0f}", line_cards.INK, line_cards.move((close / average - 1) * 100, 1)))
+    if fx:
+        quote.append(("美元兌台幣", f"{fx['rate']:.2f}"))
+    board = hot_rank.build_board(days[:1]) if rows else None
+    breadth = (board["up"], board["count"] - board["up"] - board["down"], board["down"]) if board else None
+    others = []
+    if futures and re.sub(r"\D", "", str(futures.get("day") or ""))[:8] == day:
+        net, change = futures["net"], futures.get("change")
+        more = "" if not change else f"{'多' if (change > 0) == (net > 0) else '少'} {abs(change):,} 口"
+        others.append(("外資台指期", f"{'多單' if net > 0 else '空單'} {abs(net) / 10000:.1f} 萬口", line_cards.tone(net), more))
+    pulls = _line_try("拉抬拖累", lambda: market_pulse.index_contributions(rows, _issued_shares(), _line_number(taiex.get("previous_close"))), []) if rows else []
+    pulls = sorted(((short_company_name(name), value) for _code, name, value in pulls or []), key=lambda item: -item[1])
+    pulls = [item for item in pulls[:3] if item[1] > 0] + [item for item in pulls[::-1][:3] if item[1] < 0]
+    bought = _line_try("買賣超", lambda: fetch_institutional_data(wait=False), {}) or {}
+    ranked = []
+    if re.sub(r"\D", "", str(_t86_cache.get("data_date") or ""))[:8] == day:
+        ranked = sorted(((short_company_name(info["name"]), info["total_net_lots"]) for code, info in bought.items()
+                         if len(code) == 4 and code.isdigit() and not code.startswith("00")), key=lambda item: -item[1])
+    remark = "" if flows or others else "三大法人下午三點後公布"
+    return _line_card(f"加權指數 {close:,.0f} {line_cards.move(pct)}", line_cards.recap(
+        close, points, pct, quote=quote, flows=flows, remark=remark, breadth=breadth, others=others, pulls=pulls,
+        buys=[item for item in ranked[:3] if item[1] > 0], sells=[item for item in ranked[::-1][:3] if item[1] < 0], url=url, when=_line_day_label(day)))
 
 
 # --- 自選股健檢：用長線指標評估「這檔還健康嗎」，不是評估「今天漲不漲」 ---
@@ -19882,1091 +20240,76 @@ def _format_stock_detail_lines(code, name, stock, score=None, bd=None,
     return lines
 
 
-def _line_timed_stock_stage(code, stage, callback):
-    """Expose the last completed section of a slow LINE stock report in logs."""
-    started = time.monotonic()
-    print("🧭 LINE 個股報告階段=%s 開始 code=%s" % (stage, code), flush=True)
-    try:
-        result = callback()
-    except Exception as exc:
-        print("❌ LINE 個股報告階段=%s 失敗 code=%s error=%s" % (
-            stage, code, type(exc).__name__), flush=True)
-        raise
-    else:
-        print("🧭 LINE 個股報告階段=%s 完成 code=%s 耗時=%.1fs" % (
-            stage, code, time.monotonic() - started), flush=True)
-        return result
-
-def _flex_report_contents(text):
-    """把報告逐行轉成 Flex 元件，讓重點字級與粗細一致。"""
-    contents = []
-    first = True
-    for raw_line in str(text or "").split("\n"):
-        line = raw_line.strip()
-        if not line:
-            continue
-        if set(line) == {"─"}:
-            contents.append({"type": "separator", "margin": "sm", "color": "#D9DDE2"})
-            first = False
-            continue
-
-        component = {
-            "type": "text",
-            "text": line,
-            "size": "sm",
-            "color": "#454C55",
-            "wrap": True,
-            "margin": "none" if first else "xs",
-        }
-        if line.startswith("📊") or (line.startswith("【") and "📊" in line[:12]):
-            component.update({"size": "md", "weight": "bold", "color": "#1B2027",
-                              "margin": "none" if first else "sm"})
-        elif line.startswith("💰"):
-            component.update({"size": "md", "weight": "bold", "color": "#1B2027",
-                              "margin": "md"})
-        elif "綜合評分" in line:
-            component.update({"size": "md", "weight": "bold", "color": "#1B2027",
-                              "margin": "md"})
-        elif line.startswith("【"):
-            component.update({"weight": "bold", "color": "#1B2027", "margin": "md"})
-        elif line.startswith("※"):
-            component.update({"size": "xs", "color": "#6F7782", "margin": "md"})
-        contents.append(component)
-        first = False
-    return contents
-
-
-def _build_text_flex_message(text, alt_text=None):
-    """把沒有可點擊元件的報告也放進與新聞版相同的 Flex 卡片。"""
-    return FlexSendMessage(
-        alt_text=(alt_text or text)[:400],
-        contents={"type": "bubble",
-                  "body": {"type": "box", "layout": "vertical",
-                           "contents": _flex_report_contents(text),
-                           "paddingAll": "18px",
-                           "backgroundColor": "#FFFFFF"},
-                  "styles": {"body": {"backgroundColor": "#FFFFFF"}}})
-
-
-def _build_split_stock_flex_messages(contents, code, name, alt_text, target_bytes=23000):
-    """將個股報告的 Flex 元件分成多張有格式的 bubble；每張保留安全大小餘裕。"""
-    import json
-    base_prefix = f"📊 {code} {name} 個股分析"
-    chunks, current = [], []
-    def make_bubble(items, part, total_hint=""):
-        title = f"{base_prefix}｜第 {part} 張"
-        payload = {"type": "bubble", "size": "giga", "body": {
-            "type": "box", "layout": "vertical", "contents": items,
-            "paddingAll": "16px", "backgroundColor": "#FFFFFF"},
-            "styles": {"body": {"backgroundColor": "#FFFFFF"}}}
-        return payload
-    def size_of(items, part=1):
-        return len(json.dumps(make_bubble(items, part), ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-    for component in contents:
-        candidate = current + [component]
-        if current and size_of(candidate, len(chunks)+1) > target_bytes:
-            chunks.append(current)
-            current = [component]
-        else:
-            current = candidate
-        if size_of(current, len(chunks)+1) > target_bytes:
-            # A single pathological component should be shortened safely rather than sent oversized.
-            comp = dict(current[-1])
-            if comp.get("type") == "text" and isinstance(comp.get("text"), str):
-                comp["text"] = comp["text"][:180]
-                current[-1] = comp
-            if size_of(current, len(chunks)+1) > 25000:
-                current[-1] = {"type":"text", "text":"此項內容過長，請查看完整個股分析頁。", "size":"xs", "color":"#6F7782", "wrap":True}
-    if current:
-        chunks.append(current)
-    total = len(chunks)
-    messages = []
-    for idx, items in enumerate(chunks, 1):
-        heading = {"type":"text", "text":f"📊 {code} {name} 個股分析  ·  {idx}/{total}",
-                   "size":"md", "weight":"bold", "color":"#1B3552", "wrap":True, "margin":"none"}
-        card_contents = [heading, {"type":"separator", "margin":"md", "color":"#D9E2EC"}] + items
-        bubble = make_bubble(card_contents, idx)
-        nbytes = len(json.dumps(bubble, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-        if nbytes > 25000:
-            # Last-resort safe bubble: keep the key heading and compact text-only summary.
-            compact = []
-            for c in items:
-                if c.get("type") == "text":
-                    t = str(c.get("text") or "")[:120]
-                    compact.append({"type":"text", "text":t, "size":"xs", "color":"#454C55", "wrap":True})
-            bubble = make_bubble([heading] + compact[:24], idx)
-            nbytes = len(json.dumps(bubble, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-        if nbytes > 30000:
-            raise ValueError(f"個股分析第 {idx} 張 Flex 仍超限：{nbytes} bytes")
-        print(f"📦 LINE 個股 Flex 第 {idx}/{total} 張大小：{nbytes} bytes")
-        messages.append(FlexSendMessage(alt_text=f"{alt_text}（{idx}/{total}）"[:400], contents=bubble))
-    return messages
-
-
-
-def _build_stock_visual_flex_messages(code, name, stock, score, bd, lines, news=None, target_bytes=23000):
-    """以真正的視覺化 Flex 元件呈現個股分析；每張卡片獨立控管大小。"""
-    import json
-    navy, muted, line, red, green, blue = "#203A52", "#667085", "#E5EAF0", "#D93025", "#0B8F55", "#527FA5"
-    def txt(text, size="sm", color="#344054", weight=None, margin="sm", wrap=True):
-        d={"type":"text","text":str(text) if text not in (None, "") else "暫無資料","size":size,"color":color,"wrap":wrap,"margin":margin}
-        if weight: d["weight"]=weight
-        return d
-    def section(title, items):
-        return {"type":"box","layout":"vertical","spacing":"sm","margin":"lg","contents":[txt(title,"md",navy,"bold","none"), {"type":"separator","color":line,"margin":"sm"}, *items]}
-    def metric(label, value, color=navy):
-        return {"type":"box","layout":"vertical","flex":1,"paddingAll":"12px","backgroundColor":"#F3F6FA","cornerRadius":"12px","contents":[txt(label,"xs",muted,None,"none"),txt(value,"md",color,"bold","xs")]}
-    def bubble(title, subtitle, body):
-        return {"type":"bubble","size":"giga","body":{"type":"box","layout":"vertical","paddingAll":"18px","spacing":"md","contents":[txt(title,"xl",navy,"bold","none"),txt(subtitle,"xs",muted,None,"none"),{"type":"separator","color":"#DCE4EC","margin":"md"},*body]},"styles":{"body":{"backgroundColor":"#FFFFFF"}}}
-    # Parsed values are taken from the existing report formatter, not fabricated.
-    def find(prefix, default="暫無資料"):
-        for ln in lines:
-            st=ln.strip()
-            if st.startswith(prefix): return st[len(prefix):].strip()
-        return default
-    close=stock.get('close'); pct=stock.get('pct'); volume=stock.get('volume')
-    close_txt=f"{float(close):,.2f}" if close is not None else "暫無資料"
-    try: pct_txt=f"{float(pct):+.2f}%" if pct is not None else "暫無資料"
-    except (ValueError,TypeError): pct_txt="暫無資料"
-    try: volume_txt=f"{int(float(volume)/1000):,} 張" if volume is not None else "暫無資料"
-    except (ValueError,TypeError): volume_txt="暫無資料"
-    quote_day=str(stock.get('close_date') or '日期未提供').replace('-', '/')
-    quote_items=[{ "type":"box","layout":"horizontal","spacing":"sm","contents":[metric("最新價",close_txt),metric("漲跌幅",pct_txt,red if pct is not None and float(pct or 0)>=0 else green),metric("成交量",volume_txt)]},
-      section("價位參考",[ {"type":"box","layout":"horizontal","spacing":"sm","contents":[metric("支撐",find("🛡️ 支撐")),metric("壓力",find("🚧 壓力"))]} ])]
-    if score:
-        caps=score.get('caps',[20,25,30,5,20]); vals=[score.get('revenue',0),score.get('valuation',0),score.get('momentum',0),score.get('streak_score',0),score.get('chip_tech',0)]
-        labels=['營收成長','估值','產業動能','法人連續性','籌碼／技術']; factor_rows=[]
-        previous = score.get("previous_snapshot") or {}
-        # 歷史快照可能來自新舊欄位版本：優先讀 factor_*，若該欄為 NULL 才回退舊欄位。
-        # 舊版只保存 revenue / valuation 等欄位時，至少要顯示實際有保存的前次分數；
-        # 沒有對應因子資料就保留 None，不拿其他不同意義的欄位猜分數。
-        previous_vals = [
-            previous.get("factor_revenue") if previous.get("factor_revenue") is not None else previous.get("revenue"),
-            previous.get("factor_valuation") if previous.get("factor_valuation") is not None else previous.get("valuation"),
-            previous.get("factor_momentum"),
-            previous.get("factor_streak"),
-            previous.get("factor_chip_tech"),
-        ]
-        for label,val,cap,prev_val in zip(labels,vals,caps,previous_vals):
-            try: v=float(val); c=max(float(cap),1); ratio=max(0,min(100,v/c*100))
-            except (TypeError,ValueError): v=0; c=1; ratio=0
-            try: prev_ratio=max(0,min(100,float(prev_val)/c*100)) if prev_val is not None else None
-            except (TypeError,ValueError): prev_ratio=None
-            # 單列比較：前次與今日各一條細軌，名稱、分數與變化同列；不再附加說明行。
-            prev_width = prev_ratio if prev_ratio is not None else 0.0
-            delta = (v - float(prev_val)) if prev_val is not None else None
-            delta_color = red if delta is not None and delta > 0 else green if delta is not None and delta < 0 else muted
-            mini_tracks = {"type":"box","layout":"vertical","flex":1,"spacing":"xs","contents":[
-                {"type":"box","layout":"vertical","height":"5px","backgroundColor":"#E9EEF3","cornerRadius":"4px","contents":[{"type":"box","layout":"vertical","width":f"{prev_width:.1f}%","height":"5px","backgroundColor":"#B8CDE0","cornerRadius":"4px","contents":[]}]},
-                {"type":"box","layout":"vertical","height":"5px","backgroundColor":"#E9EEF3","cornerRadius":"4px","contents":[{"type":"box","layout":"vertical","width":f"{ratio:.1f}%","height":"5px","backgroundColor":(red if delta is not None and delta > 0 else green if delta is not None and delta < 0 else blue),"cornerRadius":"4px","contents":[]}]}
-            ]}
-            score_text = f"{float(prev_val):g}→{v:g}" if prev_val is not None else f"今日 {v:g}"
-            delta_text = (f"{delta:+g}" if delta is not None else "—")
-            factor_rows.append({"type":"box","layout":"horizontal","spacing":"sm","margin":"sm","alignItems":"center","contents":[
-                {"type":"box","layout":"vertical","width":"82px","contents":[txt(label,"sm",navy,"bold","none")]},
-                mini_tracks,
-                {"type":"text","text":score_text,"size":"xs","weight":"bold","color":(red if delta is not None and delta > 0 else green if delta is not None and delta < 0 else navy),"align":"end","flex":0,"wrap":False},
-                {"type":"text","text":delta_text,"size":"xs","weight":"bold","color":delta_color,"align":"end","flex":0,"wrap":False}
-            ]})
-        total=score.get('total','暫無資料')
-        change=find('模型分數')
-        factor_legend={"type":"box","layout":"horizontal","spacing":"md","contents":[
-            {"type":"box","layout":"horizontal","flex":1,"spacing":"xs","contents":[{"type":"box","layout":"vertical","width":"10px","height":"5px","backgroundColor":"#B8CDE0","cornerRadius":"2px","contents":[]},txt("前次分數","xs",muted,None,"none")]},
-            {"type":"box","layout":"horizontal","flex":1,"spacing":"xs","contents":[{"type":"box","layout":"vertical","width":"10px","height":"5px","backgroundColor":blue,"cornerRadius":"2px","contents":[]},txt("今日分數（升紅降綠）","xs",muted,None,"none")]}
-        ]}
-        factor_body=[{"type":"box","layout":"horizontal","alignItems":"center","contents":[txt("五大因子綜合分數","sm",muted,None,"none"),{"type":"text","text":f"{total}/100","size":"xxl","weight":"bold","color":navy,"align":"end","flex":1}]},factor_legend,*factor_rows]
-        if score.get("data_correction_note"):
-            factor_body.append(txt(score["data_correction_note"],"xs",muted,None,"md"))
-        sc=find("📉")
-        if sc!="暫無資料": factor_body.append(txt(sc,"xs",muted,None,"md"))
-        factor_section=section("五大因子評分",factor_body)
-        key_items=[txt(find("累計營收年增"),"sm"),txt(find("PE "),"sm"),txt(find("估值模型："),"sm"),txt(find("※ 這裡的 PEG"),"xs",muted)]
-        model=find("", "")
-    else:
-        factor_section=section("五大因子評分",[txt("目前沒有取得可用的五大因子分數。","sm",muted)])
-        key_items=[txt("基本面與估值資料暫無資料","sm",muted)]
-    # 第二張：基本面＋法人籌碼。所有數值均從既有 score/report 資料讀取；不捏造財報欄位。
-    fundamentals=[]
-    _cum_yoy = score.get("cum_yoy") if isinstance(score, dict) else None
-    _pe = score.get("pe") if isinstance(score, dict) else None
-    _peg = score.get("peg") if isinstance(score, dict) else None
-    _yield = score.get("yield") if isinstance(score, dict) else None
-    def _metric_card(label, value, color=navy, note=None):
-        _contents=[txt(label,"xs",muted,None,"none"),txt(value,"lg",color,"bold","xs")]
-        if note: _contents.append(txt(note,"xs",muted,None,"none"))
-        return {"type":"box","layout":"vertical","flex":1,"paddingAll":"12px","backgroundColor":"#F3F6FA","cornerRadius":"12px","spacing":"xs","contents":_contents}
-    _fund_grid=[]
-    if _cum_yoy is not None:
-        _fund_grid.append(_metric_card("累計營收年增",f"{float(_cum_yoy):+.1f}%",red if float(_cum_yoy)>=0 else green,"營運成長指標"))
-    else:
-        _fund_grid.append(_metric_card("累計營收年增","暫無資料",muted))
-    _fund_grid.append(_metric_card("本益比 PE",f"{float(_pe):.1f} 倍" if _pe is not None else "暫無資料",navy))
-    _fund_grid.append(_metric_card("PEG",f"{float(_peg):.2f}" if _peg is not None else "不適用／暫無",navy))
-    _fund_grid.append(_metric_card("現金殖利率",f"{float(_yield):.2f}%" if _yield is not None else "暫無資料",navy))
-    fundamentals=[{"type":"box","layout":"horizontal","spacing":"sm","contents":_fund_grid[:2]},
-                  {"type":"box","layout":"horizontal","spacing":"sm","contents":_fund_grid[2:]}]
-    # 月營收：從既有 monthly_revenue 快照取最新一期；歷史趨勢則讀 revenue_history，沒有資料不造值。
-    try:
-        _revenue_map = fetch_monthly_revenue(homepage=True) or {}
-        _rev = _revenue_map.get(str(code)) or _revenue_map.get(str(code).zfill(4)) or {}
-    except Exception as _rev_exc:
-        print(f"⚠️ 個股月營收讀取失敗 {code}: {_rev_exc}")
-        _rev = {}
-    _monthly_cards=[]
-    _month_rev = _rev.get("month_revenue")
-    _month_yoy = _rev.get("yoy_pct")
-    _month_mom = _rev.get("mom_pct")
-    _period = str(_rev.get("period") or _rev.get("month") or "最新一期")
-    def _fmt_revenue(v):
-        try: return f"{float(v)/100000:.2f} 億" if abs(float(v)) >= 100000 else f"{float(v):,.0f}"
-        except (TypeError, ValueError): return "暫無資料"
-    # 營收 KPI：營收金額欄加寬、金額與「億」不留空格；百分比不換行，避免擠到相鄰欄。
-    _monthly_cards.append({"type":"box","layout":"vertical","flex":12,"paddingAll":"10px","backgroundColor":"#F3F6FA","cornerRadius":"12px","spacing":"xs","contents":[txt("最新月營收","xs",muted,None,"none"),{"type":"text","text":_fmt_revenue(_month_rev).replace(" 億","億"),"size":"md","weight":"bold","color":navy,"wrap":False},txt(_period,"xs",muted,None,"none")]})
-    _monthly_cards.append({"type":"box","layout":"vertical","flex":10,"paddingAll":"10px","backgroundColor":"#F3F6FA","cornerRadius":"12px","spacing":"xs","contents":[txt("單月營收年增","xs",muted,None,"none"),{"type":"text","text":f"{float(_month_yoy):+.1f}%" if _month_yoy is not None else "暫無資料","size":"md","weight":"bold","color":red if _month_yoy is not None and float(_month_yoy)>=0 else green if _month_yoy is not None else muted,"wrap":False}]})
-    _monthly_cards.append({"type":"box","layout":"vertical","flex":10,"paddingAll":"10px","backgroundColor":"#F3F6FA","cornerRadius":"12px","spacing":"xs","contents":[txt("單月營收月增","xs",muted,None,"none"),{"type":"text","text":f"{float(_month_mom):+.1f}%" if _month_mom is not None else "暫無資料","size":"md","weight":"bold","color":red if _month_mom is not None and float(_month_mom)>=0 else green if _month_mom is not None else muted,"wrap":False}]})
-    fundamentals = [section("營收成長", [{"type":"box","layout":"horizontal","spacing":"sm","contents":_monthly_cards}])] + fundamentals
-    try:
-        _conn_rev=get_db_connection()
-        try:
-            _cur_rev=_conn_rev.cursor()
-            _cur_rev.execute("SELECT period, month_revenue, yoy_pct, mom_pct FROM revenue_history WHERE code=%s ORDER BY period DESC LIMIT 3", (str(code),))
-            _rev_rows=_cur_rev.fetchall(); _cur_rev.close()
-        finally:
-            release_db_connection(_conn_rev)
-        if _rev_rows:
-            _trend=[]
-            for _rr in reversed(_rev_rows):
-                _period_text=str(_rr[0] or "月份未提供")
-                _revenue_text=_fmt_revenue(_rr[1])
-                _yoy_text=f"{float(_rr[2]):+.1f}%" if _rr[2] is not None else "暫無資料"
-                _mom_text=f"{float(_rr[3]):+.1f}%" if len(_rr)>3 and _rr[3] is not None else "暫無資料"
-                _yoy_color=red if _rr[2] is not None and float(_rr[2])>=0 else green if _rr[2] is not None else muted
-                _mom_color=red if len(_rr)>3 and _rr[3] is not None and float(_rr[3])>=0 else green if len(_rr)>3 and _rr[3] is not None else muted
-                _trend.append({"type":"box","layout":"vertical","spacing":"sm","paddingAll":"10px","backgroundColor":"#F5F7FA","cornerRadius":"10px","contents":[
-                    txt(f"{_period_text}　營收 {_revenue_text.replace(' 億','億')}","sm",navy,"bold","none",False),
-                    {"type":"box","layout":"horizontal","spacing":"md","contents":[
-                        {"type":"box","layout":"vertical","flex":1,"spacing":"xs","contents":[txt("月增 MoM","xs",muted,None,"none"),{"type":"text","text":_mom_text,"size":"sm","weight":"bold","color":_mom_color,"wrap":False}]},
-                        {"type":"box","layout":"vertical","flex":1,"spacing":"xs","contents":[txt("年增 YoY","xs",muted,None,"none"),{"type":"text","text":_yoy_text,"size":"sm","weight":"bold","color":_yoy_color,"wrap":False}]}
-                    ]}
-                ]})
-            fundamentals.append(section("近 3 個月營收｜每月 MoM＋YoY", _trend))
-        else:
-            fundamentals.append(section("近 3 個月營收｜每月 MoM＋YoY", [txt("營收歷史尚無資料，請確認 revenue_history 是否已累積。","sm",muted)]))
-    except Exception as _trend_exc:
-        print(f"⚠️ 個股近3期營收趨勢讀取失敗 {code}: {_trend_exc}")
-    # 直接讀 inst_history 最近 20 個交易日，畫出每日三大法人合計買賣超。
-    # 資料不存在時明確顯示缺資料，不以近 10 日摘要假裝成歷史圖表。
-    inst_history=[]
-    try:
-        _conn=get_db_connection()
-        try:
-            _cur=_conn.cursor()
-            _cur.execute("""
-                SELECT recent.trade_date, recent.foreign_net_lots, recent.trust_net_lots,
-                       recent.dealer_net_lots, recent.total_net_lots
-                FROM (
-                    SELECT trade_date, foreign_net_lots, trust_net_lots,
-                           dealer_net_lots, total_net_lots
-                    FROM inst_history
-                    WHERE code=%s
-                    ORDER BY trade_date DESC
-                    LIMIT 20
-                ) recent
-                ORDER BY recent.trade_date ASC
-            """, (str(code),))
-            inst_history=[{"date":r[0].strftime("%m/%d") if r[0] else "—",
-                           "foreign":int(r[1] or 0),"trust":int(r[2] or 0),
-                           "dealer":int(r[3] or 0),"total":int(r[4] or 0)} for r in _cur.fetchall()]
-            _cur.close()
-        finally:
-            release_db_connection(_conn)
-    except Exception as _hist_exc:
-        print(f"⚠️ 個股法人20日圖讀取失敗 {code}: {_hist_exc}")
-        inst_history=[]
-
-    # 不再畫法人柱狀圖。依使用者要求，改為外資、投信、自營商、三大法人合計四個文字摘要區塊。
-    # 數值只使用 inst_history 實際讀到的資料；無資料時明確標示，不補猜測值。
-    inst_lines=[]
-    if inst_history:
-        investor_defs = [
-            ("外資", "foreign"),
-            ("投信", "trust"),
-            ("自營商", "dealer"),
-            ("三大法人合計", "total"),
-        ]
-        for _label, _key in investor_defs:
-            _values=[int(_d.get(_key) or 0) for _d in inst_history]
-            _sum=sum(_values)
-            _color=red if _sum>0 else green if _sum<0 else muted
-            _positive=sum(1 for _v in _values if _v>0)
-            _negative=sum(1 for _v in _values if _v<0)
-            _latest=inst_history[-1]
-            _latest_value=int(_latest.get(_key) or 0)
-            _recent=inst_history[-5:]
-            _recent_sum=sum(int(_d.get(_key) or 0) for _d in _recent)
-            _recent_color=red if _recent_sum>0 else green if _recent_sum<0 else muted
-            _detail=[
-                {"type":"box","layout":"horizontal","alignItems":"center","contents":[
-                    txt(f"近 {len(inst_history)} 日累計", "xs", muted, None, "none"),
-                    {"type":"text","text":f"{_sum:+,} 張", "size":"lg","weight":"bold","color":_color,"align":"end","flex":1,"wrap":False}
-                ]},
-                {"type":"box","layout":"horizontal","contents":[
-                    txt(f"買超 {_positive} 日 · 賣超 {_negative} 日", "xs", muted, None, "none"),
-                    {"type":"text","text":f"近 5 日 {_recent_sum:+,}","size":"xs","weight":"bold","color":_recent_color,"align":"end","flex":1,"wrap":False}
-                ]},
-                txt(f"最新交易日 { _latest.get('date','—') }：{_latest_value:+,} 張", "xs", muted, None, "none"),
-            ]
-            inst_lines.append({"type":"box","layout":"vertical","spacing":"xs","paddingAll":"10px","backgroundColor":"#F5F7FA","cornerRadius":"10px","contents":[
-                txt(_label,"sm",navy,"bold","none"), * _detail
-            ]})
-    else:
-        # 資料庫沒有近 20 日明細時，仍把四類清楚列出，但不偽造金額。
-        for _label in ("外資", "投信", "自營商", "三大法人合計"):
-            inst_lines.append({"type":"box","layout":"vertical","paddingAll":"10px","backgroundColor":"#F5F7FA","cornerRadius":"10px","contents":[txt(_label,"sm",navy,"bold","none"),txt("近 20 日資料暫無資料","xs",muted,None,"none")]})
-    tech_lines=[]; in_tech=False
-    _tech_end_markers=("【關鍵數據】","【模型解讀】","【模型解讀與風險】","【法人籌碼】","【相關新聞】","📰 相關新聞")
-    for ln in lines:
-        if "【位階】" in ln: in_tech=True; continue
-        if in_tech and any(mark in ln for mark in _tech_end_markers): break
-        if in_tech and ln.strip(): tech_lines.append(txt(ln.strip(),"sm"))
-    if not tech_lines: tech_lines=[txt("均線與位階資料暫無資料","sm",muted)]
-    # 模型觀察要寫有用的結論：以當次五大因子實際分數找出相對強弱，並帶上產業標籤；不寫模型原理或固定空話。
-    _model_items=[]
-    _industry_label=None
-    for _ln in lines:
-        _st=_ln.strip()
-        if _st.startswith("📌"):
-            _industry_label=_st.replace("📌", "", 1).strip()
-            break
-    _factor_defs=[("營收成長", "revenue"), ("估值", "valuation"), ("產業動能", "momentum"), ("法人連續性", "streak_score"), ("籌碼／技術", "chip_tech")]
-    _available_factors=[]
-    if isinstance(score, dict):
-        for _factor_label, _factor_key in _factor_defs:
-            try:
-                _factor_value=float(score.get(_factor_key))
-                _caps=score.get("caps") or [20,25,30,5,20]
-                _factor_index=[x[1] for x in _factor_defs].index(_factor_key)
-                _factor_cap=float(_caps[_factor_index]) if len(_caps)>_factor_index else 0
-                if _factor_cap>0: _available_factors.append((_factor_label,_factor_value/_factor_cap))
-            except (TypeError,ValueError,IndexError):
-                continue
-    if _available_factors:
-        _strong=max(_available_factors,key=lambda x:x[1])[0]
-        _weak=min(_available_factors,key=lambda x:x[1])[0]
-        _prefix=f"{_industry_label}｜" if _industry_label else ""
-        if _strong==_weak:
-            _observation=f"{_prefix}五大因子目前分布接近，持續觀察營收與法人變化。"
-        else:
-            _observation=f"{_prefix}{_strong}相對突出，{_weak}是目前較弱的一環。"
-        _model_items=[txt(_observation,"md", "#243B53")]
-    else:
-        _model_items=[txt(f"{_industry_label}｜五大因子分數資料不足，暫時無法判斷強弱。" if _industry_label else "五大因子分數資料不足，暫時無法判斷強弱。", "md", "#243B53")]
-    _news_items=[]
-    for it in (news or []):
-        _title=str(it.get('title') or '相關新聞').strip()
-        _src=str(it.get('source') or '').strip()
-        _date=str(it.get('date') or it.get('published') or '').strip()
-        _label=' · '.join(x for x in (_date,_src) if x)
-        _news_items.append(section(_title,([txt(_label,"xs",muted,None,"none")] if _label else []) + ([{"type":"text","text":"閱讀原文 ↗","size":"sm","color":blue,"wrap":True,"decoration":"underline","action":{"type":"uri","uri":_valid_news_uri(it.get('link'))},"margin":"sm"}] if _valid_news_uri(it.get('link')) else [txt("暫無原文連結","xs",muted)])))
-    if not _news_items: _news_items=[txt("目前沒有取得相關新聞。","sm",muted)]
-    # 第三張：加強視覺層級與留白，避免細小文字、細分隔線和重複巢狀區塊。
-    # 保留簡短內容：技術位階、模型觀察、風險、新聞。
-    _risk_text="資料不足，留意估值與法人籌碼變化。"
-    try:
-        _risk_pe=float(score.get("pe")) if isinstance(score,dict) and score.get("pe") is not None else None
-        _risk_chip=float(score.get("chip_tech")) if isinstance(score,dict) and score.get("chip_tech") is not None else None
-        _risk_cap=float((score.get("caps") or [20,25,30,5,20])[4]) if isinstance(score,dict) else 0
-        _risk_parts=[]
-        if _risk_pe is not None and _risk_pe>=35: _risk_parts.append("本益比偏高")
-        if _risk_chip is not None and _risk_cap>0 and _risk_chip/_risk_cap<0.4: _risk_parts.append("籌碼／技術分數偏弱")
-        if _risk_parts: _risk_text="、".join(_risk_parts)+"，留意回檔風險。"
-        elif _risk_pe is not None and _risk_chip is not None: _risk_text="目前未觸發明顯估值／籌碼警示，仍須留意資料變化。"
-    except (TypeError,ValueError,IndexError):
-        pass
-    _risk_items=[txt(_risk_text,"md", "#8A4B10", "bold", "none")]
-    def feature_section(title, items, bg="#F3F6FA", title_color=navy):
-        clean_items = items or [txt("暫無資料", "md", muted)]
-        return {"type":"box", "layout":"vertical", "spacing":"md", "margin":"lg",
-                "paddingAll":"16px", "cornerRadius":"14px", "backgroundColor":bg,
-                "contents":[txt(title,"lg",title_color,"bold","none"), *clean_items]}
-    # 第三張技術位階改為兩個大型並排方塊，正值紅、負值綠。
-    import re as _re_tech
-    _tech_text = " ".join(str(x.get("text", "")) for x in tech_lines if isinstance(x, dict))
-    _high_match = _re_tech.search(r"距\s*近?\s*60\s*日高點.*?([+-]?\d+(?:\.\d+)?)\s*%", _tech_text)
-    _ma_match = _re_tech.search(r"20\s*日均線.*?[（(]\s*([+-]?\d+(?:\.\d+)?)\s*%\s*[）)]", _tech_text)
-    _high_val = float(_high_match.group(1)) if _high_match else None
-    _ma_val = float(_ma_match.group(1)) if _ma_match else None
-    def _tech_tile(label, value, suffix):
-        _col = red if value is not None and value > 0 else green if value is not None and value < 0 else muted
-        _bg = "#FDECEC" if value is not None and value > 0 else "#EAF7F0" if value is not None and value < 0 else "#F2F5F9"
-        return {"type":"box","layout":"vertical","flex":1,"paddingAll":"14px","spacing":"md","cornerRadius":"14px","backgroundColor":_bg,"contents":[txt(label,"sm",muted,"bold","none"),txt(f"{value:+.1f}%" if value is not None else "暫無資料","xxl",_col,"bold","none"),txt(suffix,"xs",_col,None,"none")]}
-    _tech_display=[{"type":"box","layout":"horizontal","spacing":"sm","contents":[_tech_tile("距 60 日高點",_high_val,"相對前高"),_tech_tile("20 日均線差",_ma_val,"相對均線")]}]
-    _model_display=[]
-    for _item in _model_items:
-        _copy=dict(_item)
-        _copy["size"]="md"
-        _copy["color"]="#243B53"
-        _model_display.append(_copy)
-    # 新聞改成清楚的大標題＋日期來源＋獨立原文連結，不再每則新聞再套一層 section。
-    _news_display=[]
-    for _news in (news or [])[:3]:
-        _nt=str(_news.get('title') or '相關新聞').strip()
-        _ns=str(_news.get('source') or '').strip()
-        _nd=str(_news.get('date') or _news.get('published') or '').strip()
-        _meta=' · '.join(x for x in (_nd,_ns) if x)
-        _row=[txt(_nt,"md",navy,"bold","none")]
-        if _meta: _row.append(txt(_meta,"sm",muted,None,"none"))
-        _uri=_valid_news_uri(_news.get('link'))
-        if _uri:
-            _row.append({"type":"text","text":"閱讀原文 ↗","size":"md","weight":"bold","color":blue,"wrap":True,"decoration":"underline","action":{"type":"uri","uri":_uri,"label":"閱讀原文"},"margin":"sm"})
-        _news_display.append({"type":"box","layout":"vertical","spacing":"sm","paddingAll":"12px","backgroundColor":"#F7F9FC","cornerRadius":"10px","contents":_row})
-    if not _news_display:
-        _news_display=[txt("目前沒有取得相關新聞。","md",muted)]
-    cards=[bubble(f"📊 {code} {name}",f"個股總覽｜行情資料日 {quote_day}",quote_items+[factor_section]),
-           bubble(f"🏦 {code} {name}","基本面與法人籌碼",[section("關鍵基本面與估值",fundamentals),section("法人籌碼｜四類分開看",inst_lines)]),
-           bubble(f"📈 {code} {name}","技術位階・研究重點",[
-               feature_section("技術位階",_tech_display),
-               feature_section("模型觀察",_model_display,"#EEF4FA"),
-               feature_section("風險提醒",_risk_items,"#FFF4E8","#8A4B10"),
-               feature_section("相關新聞",_news_display)])]
-    messages=[]
-    for i,bub in enumerate(cards,1):
-        n=len(json.dumps(bub,ensure_ascii=False,separators=(',',':')).encode('utf-8'))
-        if n>target_bytes:
-            # If content-rich card is too large, shorten only long text fields and recheck.
-            def shorten(node):
-                if isinstance(node,dict):
-                    if node.get('type')=='text' and isinstance(node.get('text'),str): node['text']=node['text'][:220]
-                    for vv in node.values(): shorten(vv)
-                elif isinstance(node,list):
-                    for vv in node: shorten(vv)
-            shorten(bub); n=len(json.dumps(bub,ensure_ascii=False,separators=(',',':')).encode('utf-8'))
-        if n>25000: raise ValueError(f"個股視覺卡第{i}張仍超過安全大小：{n} bytes")
-        print(f"📦 LINE 個股視覺卡 {i}/{len(cards)}：{n} bytes")
-        messages.append(FlexSendMessage(alt_text=f"{code} {name} 個股分析 {i}/{len(cards)}"[:400],contents=bub))
-    return messages
-
-def build_single_stock_report(code, user_id=None):
-    """
-    單檔完整健檢。LINE 直接輸入代號就走這裡——
-    單檔與多檔自選股共用同一套手機版欄位，避免相同功能出現兩種格式。
-    """
-    report_started = time.monotonic()
-    print("🧭 LINE 個股報告開始 code=%s" % code, flush=True)
-    stock = _line_timed_stock_stage(
-        code, "行情", lambda: get_realtime_stock(code, request_timeout=5))
+def build_single_stock_report(code, user_id=None, base_url=None):
+    """LINE 打代號：左右滑兩張。第一張行情、支撐壓力、我的部位，第二張法人、基本面、籌碼、新聞。"""
+    stock = get_realtime_stock(code, request_timeout=5)
     if not stock:
-        return f"❌ 查無代號 {code} 的行情，請確認代號是否正確。"
+        return f"找不到 {code}，請確認代號。"
+    [(_, now, pct)], day = _line_moves([code], {code: stock})
+    if pct == 0 and not stock.get("volume") and day != taiwan_today().strftime("%Y%m%d"):
+        pct = None  # 舊日線缺漲跌時來源會補 0，不能當成平盤
+    name = _line_stock_name(code, stock)
+    year = _line_try("日線", lambda: _daily_bars().get(code)) or stock
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        trend = pool.submit(_line_try, "近期表現", lambda: _line_trend(year, now, day), [])
+        flows = pool.submit(_line_try, "法人", lambda: _inst_history_rows_many([code], 30).get(code), [])
+        basics = pool.submit(_line_try, "基本面", lambda: _line_basics(code, year), [])
+        chips = pool.submit(_line_try, "籌碼", lambda: _line_big_holders(code), [])
+        news = pool.submit(_line_try, "新聞", lambda: fetch_stock_news(name, max_items=2, within_hours=96, subject_name=name, known_names=_news_company_names([name])), [])
+        levels = _line_price_levels(code)
+        held = _line_try("持股", lambda: _line_holding(user_id, code, now))
+        flows = flows.result() or []
+        parties = [(who, flows[-1][column], sum(row[column] or 0 for row in flows[-10:]), _line_streak(flows, column))
+                   for column, who in enumerate(("外資", "投信", "自營商"), 1)] if flows else []
+        run = _line_streak(flows, 4)
+        flow_day = re.sub(r"\D", "", flows[-1][0])[:8] if flows else ""
+        group = _line_try("產業", lambda: (get_industry_map() or {}).get(code))
+        cards = line_cards.stock(
+            name, code, now, None if _line_previous(now, pct) is None else now - _line_previous(now, pct), pct,
+            quote=_line_quote_cells(stock, now, pct), support=levels.get("support"), resistance=levels.get("resistance"), trend=trend.result(),
+            parties=parties, flow_day="今天" if flow_day == taiwan_today().strftime("%Y%m%d") else _line_short_day(flow_day),
+            basics=basics.result(), chips=chips.result(), held=held,
+            news_rows=[(item["title"], _valid_news_uri(item.get("link")), item.get("source") or "") for item in news.result()],
+            url=user_id and _line_feature_web_url(user_id, "quote", base_url, code), when=_line_day_label(day),
+            watched=bool(user_id and code in get_user_watchlist(user_id)), industry=industry_name(group) if group else "",
+            lead=f"法人連{'買' if run > 0 else '賣'} {abs(run)} 天" if abs(run) >= 2 else "")
+    return _line_card(f"{name} {code}　{line_cards.price(now)} {line_cards.move(pct)}", line_cards.deck(cards))
 
-    # 資料品質保護：若只有舊日線收盤價，且來源同時回傳 0 漲跌與 0 成交量，
-    # 這通常代表當日行情欄位缺值，不應把缺值包裝成「當日 +0.00%、成交量 0 張」。
-    # 僅調整 LINE 顯示副本，不改動原始 stock，也不影響五大因子計算。
-    stock_for_display = dict(stock)
-    quote_day = str(stock_for_display.get("close_date") or "").replace("-", "")[:8]
-    today_key = taiwan_today().strftime("%Y%m%d")
-    try:
-        quote_pct = float(stock_for_display.get("pct")) if stock_for_display.get("pct") is not None else None
-    except (TypeError, ValueError):
-        quote_pct = None
-    try:
-        quote_volume = float(stock_for_display.get("volume")) if stock_for_display.get("volume") is not None else None
-    except (TypeError, ValueError):
-        quote_volume = None
-    if quote_day and quote_day != today_key and quote_pct == 0 and quote_volume == 0:
-        stock_for_display["pct"] = None
-        stock_for_display["volume"] = None
-        # 舊日線的 high/low 常被資料源補成 close；不能把它們誤呈現成今日高低點。
-        stock_for_display["high"] = None
-        stock_for_display["low"] = None
-
-    inst = dict(_t86_cache.get("data") or {})
-    # LINE 個股查詢優先讀取既有營收快照；避免為一檔股票同步補抓最多 24 個月官方資料。
-    # 缺少累計營收時保留資料不足，日常完整補建仍由預熱流程執行。
-    scores = _line_timed_stock_stage(
-        code, "五因子", lambda: compute_watchlist_scores(
-            [code], allow_network_revenue_repair=False))
-    score = scores.get(code)
-    ind_map = get_industry_map() or {}
-    industry = ind_map.get(code)
-    name = short_company_name(stock_display_name(code, inst, stock["name"]))
-
-    score_change = None
-    if score and user_id:
-        # 先讀取前次快照，再保存本次查詢分數；如此首次查詢不會把自己當成前次，
-        # 但從這次起，即使股票不在自選清單，後續查詢也能累積個股歷史分數。
-        prev = _line_timed_stock_stage(
-            code, "前次分數", lambda: get_previous_scores(user_id, [code]).get(code))
-        if prev:
-            score["previous_snapshot"] = prev
-        arrow, change_txt = describe_score_change(score, prev)
-        if arrow:
-            score_change = f"{arrow} {change_txt}"
-        try:
-            _line_timed_stock_stage(
-                code, "儲存分數", lambda: save_watchlist_scores(user_id, {code: score}))
-        except Exception as snapshot_exc:
-            print(f"⚠️ LINE 個股歷史分數快照保存失敗 {code}: {snapshot_exc}")
-
-    bd = _line_timed_stock_stage(
-        code, "法人資料", lambda: get_investor_breakdown([code]).get(code))
-    watchlist_status = None
-    if user_id:
-        in_wl = code in _line_timed_stock_stage(
-            code, "自選清單", lambda: get_user_watchlist(user_id))
-        watchlist_status = ("※ 已在自選清單" if in_wl
-                            else f"※ 輸入「加 {code}」加入自選")
-
-    lines = _format_stock_detail_lines(
-        code, name, stock_for_display, score=score, bd=bd,
-        industry_label=(f"📌 {score.get('category') or '個股'}" + (f"｜{industry_name(industry)}" if industry else "")) if score else (industry_name(industry) if industry else None),
-        score_change=score_change, watchlist_status=watchlist_status)
-
-    news = _line_timed_stock_stage(code, "新聞", lambda: fetch_stock_news(
-        name, max_items=2, within_hours=36,
-        subject_name=name, known_names=_news_company_names([name])))
-    core_report = "\n".join(lines)
-    if not news:
-        core_report += ("\n\n📰 相關新聞\n"
-                        f"目前沒有抓到以{name}為主體的相關新聞。")
-        result = _line_timed_stock_stage(code, "Flex 組裝", lambda: _build_stock_visual_flex_messages(code, name, stock_for_display, score, bd, lines + ["", "【關鍵數據】", f"累計營收年增 {score.get('cum_yoy'):+.1f}%" if score and score.get('cum_yoy') is not None else "累計營收年增：資料不足", f"PE {score.get('pe'):.1f} 倍" if score and score.get('pe') is not None else "PE：資料不足", f"PEG {score.get('peg'):.2f}（模型口徑，非標準 EPS-PEG）" if score and score.get('peg') is not None else "PEG：資料不足", f"殖利率 {score.get('yield'):.2f}%" if score and score.get('yield') is not None else "殖利率：資料不足", "【模型解讀】", build_web_factor_observation(score) if score else "模型解讀暫無資料"], news=[]))
-        print("✅ LINE 個股報告完成 code=%s 總耗時=%.1fs" % (code, time.monotonic()-report_started), flush=True)
-        return result
-
-    # 單檔查詢保留完整健檢文字，但新聞標題使用可點擊 Flex 元件，
-    # 不把 Google News 的長網址直接顯示在聊天室。
-    contents = _flex_report_contents(core_report)
-    contents += [
-        {"type": "separator", "margin": "lg", "color": "#E8EAE6"},
-        {"type": "text", "text": "📰 相關新聞", "weight": "bold",
-         "size": "sm", "color": "#1B2027", "margin": "lg"},
-    ]
-    for index, item in enumerate(news):
-        src = f"（{item['source']}）" if item.get("source") else ""
-        component = {"type": "text", "text": f"・{item['title']}{src}",
-                     "size": "sm", "color": "#4A5F7A", "wrap": True,
-                     "decoration": "underline",
-                     "margin": "md" if index else "sm"}
-        uri = _valid_news_uri(item.get("link"))
-        if uri:
-            component["action"] = {"type": "uri", "uri": uri}
-        else:
-            component.pop("decoration", None)
-            component["color"] = "#454C55"
-        contents.append(component)
-    alt_text = core_report + "\n📰 相關新聞\n" + "；".join(
-        item.get("title", "") for item in news)
-    result = _line_timed_stock_stage(code, "Flex 組裝", lambda: _build_stock_visual_flex_messages(code, name, stock_for_display, score, bd, lines + ["", "【關鍵數據】", f"累計營收年增 {score.get('cum_yoy'):+.1f}%" if score and score.get('cum_yoy') is not None else "累計營收年增：資料不足", f"PE {score.get('pe'):.1f} 倍" if score and score.get('pe') is not None else "PE：資料不足", f"PEG {score.get('peg'):.2f}（模型口徑，非標準 EPS-PEG）" if score and score.get('peg') is not None else "PEG：資料不足", f"殖利率 {score.get('yield'):.2f}%" if score and score.get('yield') is not None else "殖利率：資料不足", "【模型解讀】", build_web_factor_observation(score) if score else "模型解讀暫無資料"], news=news))
-    print("✅ LINE 個股報告完成 code=%s 總耗時=%.1fs" % (code, time.monotonic()-report_started), flush=True)
-    return result
-
-def _etf_price_drawdown_summary(closes, close_dates):
-    """用可取得的價格序列計算觀測期間最大回撤與是否回到前高。"""
-    values = []
-    for index, value in enumerate(closes or []):
-        try:
-            number = float(value)
-        except (TypeError, ValueError):
-            continue
-        if number <= 0:
-            continue
-        date_value = close_dates[index] if index < len(close_dates) else None
-        values.append((number, date_value))
-    if len(values) < 3:
-        return None
-    peak_value, peak_date = values[0]
-    peak_index = 0
-    max_drawdown = 0.0
-    trough_index = 0
-    trough_value = peak_value
-    for index, (value, date_value) in enumerate(values):
-        if value > peak_value:
-            peak_value, peak_date = value, date_value
-            peak_index = index
-        drawdown = value / peak_value - 1.0 if peak_value else 0.0
-        if drawdown < max_drawdown:
-            max_drawdown = drawdown
-            trough_index = index
-            trough_value = value
-    if max_drawdown >= 0:
-        return {"max_drawdown": 0.0, "peak_date": peak_date,
-                "trough_date": peak_date, "recovery_date": peak_date,
-                "recovery_days": 0, "latest_gap": 0.0}
-    recovery_index = None
-    for index in range(trough_index + 1, len(values)):
-        if values[index][0] >= peak_value:
-            recovery_index = index
-            break
-    latest_gap = values[-1][0] / peak_value - 1.0 if peak_value else None
-    return {
-        "max_drawdown": max_drawdown * 100,
-        "peak_date": peak_date,
-        "trough_date": values[trough_index][1],
-        "recovery_date": values[recovery_index][1] if recovery_index is not None else None,
-        "recovery_days": (recovery_index - trough_index) if recovery_index is not None else None,
-        "latest_gap": latest_gap * 100 if latest_gap is not None else None,
-    }
-
-
-def build_single_etf_report(code, user_id=None):
-    """ETF 單檔摘要；不套用個股營收、PE 或法人籌碼評分。"""
+def build_single_etf_report(code, user_id=None, base_url=None):
+    """LINE 打 ETF 代號：行情、近期表現、追蹤什麼、配息。"""
     code = str(code).strip()
-    meta = get_etf_metadata(code)
-    stock = get_realtime_stock(code, rng="5y")
+    stock = get_realtime_stock(code, request_timeout=5)
     if not stock:
-        return f"❌ 查無 ETF {code} 的行情，請確認代號是否正確。"
-
-    name = short_company_name(meta.get("name") or stock_display_name(code, fallback=stock.get("name")))
-    close = stock.get("close")
-    pct = stock.get("pct")
-    lines = [f"📦 {code} {name}",
-             f"{meta.get('category', '待分類')} ETF｜{meta.get('management_style', '待確認')}",
-             "─" * 14]
-    if close is not None and pct is not None:
-        lines.append(f"💰 最新價格 {close:,.2f}（{pct:+.2f}%）")
-    elif close is not None:
-        lines.append(f"💰 最新價格 {close:,.2f}（漲跌資料不足）")
-    else:
-        lines.append("💰 價格資料不足")
-    if stock.get("volume") is not None:
-        lines.append(f"📦 成交量 {int(stock['volume'] / 1000):,} 張")
-
-    lines += ["", "【ETF 商品】",
-              f"管理方式：{meta.get('management_style', '待確認')}",
-              f"策略分類：{meta.get('category', '待分類')}",
-              f"追蹤基準：{meta.get('benchmark') or '資料待確認'}"]
-    if meta.get("policy_note"):
-        # 配息來源備註屬於配息區塊，避免和商品基本資料混在一起。
-        policy_note = f"配息備註：{meta['policy_note']}"
-    else:
-        policy_note = None
-
-    distribution_records = meta.get("distribution_records") or []
-    lines += ["", "【配息明細】",
-              f"配息政策：{_etf_distribution_label(meta.get('distribution_policy'))}"]
-    if meta.get("distribution_frequency"):
-        lines.append(f"配息頻率：{meta['distribution_frequency']}")
-    if policy_note:
-        lines.append(policy_note)
-    if meta.get("distribution_policy") == "non_distributing":
-        lines.append("現金配息：不適用（不分配／累積型）")
-    elif distribution_records:
-        latest = _etf_recent_distribution_records(meta, limit=1)
-        latest = latest[0] if latest else distribution_records[0]
-        latest_amount = latest.get("amount")
-        latest_amount_text = (f"每單位 {float(latest_amount):.4f} 元"
-                              if latest_amount is not None else "金額待確認")
-        lines.append(f"最近一次除息：{latest.get('ex_date') or '未標日期'}・{latest_amount_text}")
-        lines.append(f"官方已核實配息：{len(distribution_records)} 筆")
-    elif meta.get("distribution_policy") == "distributing":
-        lines.append("現金配息：官方已發生金額待確認；空白不視為 0 元")
-    else:
-        lines.append("現金配息：官方配息政策或金額待確認")
-    if distribution_records:
-        recent_records = _etf_recent_distribution_records(meta, limit=4)
-        lines.append(_format_recent_distribution_records(recent_records))
-
-    # 單檔報告只讀取既有 ranking snapshot，不為了顯示對照而重掃全市場。
-    ranking_row = None
-    ranking_period_label = None
-    try:
-        ranking_payload, _ranking_fresh, _ranking_source = _load_etf_product_ranking_snapshot()
-        for period_key in ("short", "long"):
-            period_rows = ((ranking_payload or {}).get("categories") or {}) \
-                          .get(period_key, {})
-            found = []
-            for rows in period_rows.values() if isinstance(period_rows, dict) else []:
-                if isinstance(rows, list):
-                    found.extend(rows)
-            ranking_row = next((item for item in found
-                                if str(item.get("code") or "").strip().upper() == code.upper()), None)
-            if ranking_row:
-                period_info = ((ranking_payload or {}).get("periods") or {}).get(period_key) or {}
-                ranking_period_label = period_info.get("label") or ("短期" if period_key == "short" else "長期")
-                break
-    except Exception as exc:
-        print(f"⚠️ 單檔 ETF 報酬對照快照待確認: {exc}")
-
-    if ranking_row:
-        performance = _etf_performance_comparison(ranking_row)
-        lines += ["", f"【報酬對照｜{ranking_period_label}】",
-                  "價格報酬不含配息",
-                  f"ETF 價格報酬：{performance['return_text']}",
-                  f"同期大盤：{performance['market_text']}",
-                  f"超額報酬：{performance['excess_text']}（{performance['verdict_text']}）"]
-    else:
-        lines += ["", "【報酬對照】", "ETF／同期大盤／超額報酬：待排名紀錄確認"]
-
-    closes = [float(x) for x in (stock.get("closes") or []) if x not in (None, 0)]
-    close_dates = stock.get("close_dates") or []
-    if distribution_records and close is not None:
-        lines += ["", "【配息統計】"]
-        end_date = _parse_history_date(close_dates[-1]) if close_dates else taiwan_today()
-        trailing = _etf_trailing_distribution_metrics(meta, end_date, close)
-        stability = _etf_distribution_stability_metrics(meta, end_date, close)
-        if trailing.get("status") == "verified":
-            lines.append(f"近12個月官方現金配息：{float(trailing['amount']):.2f} 元")
-            lines.append(f"原始近12個月參考殖利率：{float(trailing['yield_pct']):.2f}%（以期末價格估算，非含息總報酬）")
-            if stability.get("stability_status") == "verified_four_records":
-                lines.append(f"評分用穩定殖利率：{float(stability['score_yield_pct']):.2f}%（近4次中位數／平均值調整，避免單次高配息直接灌高分）")
-            else:
-                lines.append("評分用穩定殖利率：待近4次官方配息資料完整")
-        elif trailing.get("status") == "partial":
-            observed = trailing.get("observed_yield_pct")
-            observed_text = (f"；觀察期率 {float(observed):.2f}%"
-                             if observed is not None else "")
-            lines.append(
-                f"已發生現金配息：{float(trailing['amount']):.2f} 元（{int(trailing.get('count') or 0)} 次）"
-                f"{observed_text}；官方紀錄覆蓋 {int(trailing.get('coverage_days') or 0)} 日，未滿 12 個月，暫不年化")
-    if len(closes) >= 2 and closes[0] > 0:
-        return_pct = (closes[-1] / closes[0] - 1) * 100
-        observed = f"{close_dates[0]} 至 {close_dates[-1]}" if close_dates else "可取得價格期間"
-        lines += ["", "【目前可計算】",
-                  f"可取得期間價格變化：{return_pct:+.2f}%",
-                  f"觀測期間：{observed}",
-                  "※ 第一版先顯示可追溯的價格序列，不把價格變化冒充完整含息總報酬。"]
-    else:
-        lines += ["", "【目前可計算】", "價格歷史資料不足，暫不計算報酬"]
-
-    drawdown = _etf_price_drawdown_summary(closes, close_dates)
-    if drawdown:
-        dd = float(drawdown.get("max_drawdown") or 0)
-        lines += ["", "【風險觀察】", f"可取得價格期間最大回撤：{dd:+.1f}%"]
-        if dd == 0:
-            lines.append("恢復狀態：觀測期間尚無明顯回撤")
-        elif drawdown.get("recovery_date"):
-            lines.append(f"恢復狀態：已於 {drawdown['recovery_date']} 回到前高（{drawdown['recovery_days']} 個交易日）")
-        else:
-            latest_gap = drawdown.get("latest_gap")
-            gap_text = f"；目前仍低於前高 {abs(float(latest_gap)):.1f}%" if latest_gap is not None and latest_gap < 0 else ""
-            lines.append(f"恢復狀態：尚未回到前高，截至 {close_dates[-1] if close_dates else '資料日'}{gap_text}")
-        lines.append("※ 目前使用價格序列計算，未把配息調整成含息總報酬回撤。")
-
-    lines += ["", "【資料成熟度】",
-              _etf_maturity_label(meta.get("listing_date")),
-              f"成立日：{meta.get('inception_date') or '待確認'}",
-              f"掛牌日：{meta.get('listing_date') or '待確認'}",
-              "", "※ ETF 不套用個股營收、PE、法人籌碼評分；資料不足會明確標示。"]
-    if user_id:
-        in_wl = code in get_user_watchlist(user_id)
-        lines.append("※ 已在自選清單" if in_wl else f"※ 輸入「加 {code}」加入自選")
-    return _build_text_flex_message("\n".join(lines), alt_text=f"{code} {name} ETF 分析")
-
-
-def build_healthcheck_report(user_id):
-    """LINE 多檔自選健檢；每檔與單檔查詢共用同一套手機版面。"""
-    codes = get_user_watchlist(user_id)
-    if not codes:
-        return "📂 自選股清單是空的\n輸入「加 3081」新增自選"
-
-    scores = compute_watchlist_scores(codes)
-    prev_scores = get_previous_scores(user_id, codes)
-    tags = get_watchlist_tags(user_id)
-    stock_codes = [code for code in codes if not is_etf(code)]
-    breakdowns = get_investor_breakdown(stock_codes) if stock_codes else {}
-    industry_map = get_industry_map() or {}
-
-    rows = []
-    for code in codes:
-        tag = tags.get(code)
-        score = scores.get(code)
-        if not score:
-            missing_label = (f"⚪ {code} ETF 資料待確認，暫不套用個股評分"
-                             if is_etf(code) else f"⚪ {code} 查無行情")
-            rows.append((tag, -1, missing_label))
-            continue
-
-        arrow, change_txt = describe_score_change(score, prev_scores.get(code))
-        score_change = f"{arrow} {change_txt}" if arrow else None
-        if score.get("asset_type") == "etf":
-            lines = _format_etf_watchlist_lines(
-                code, score, score_change=score_change,
-                watchlist_status="※ 已在自選清單")
-            sort_score = score.get("total") if score.get("total") is not None else -1
-            rows.append((tag, sort_score, "\n".join(lines)))
-            continue
-
-        stock = score["stock"]
-        name = score["name"]
-        industry = industry_map.get(code)
-        lines = _format_stock_detail_lines(
-            code, name, stock, score=score, bd=breakdowns.get(code),
-            industry_label=(f"📌 {score.get('category') or '個股'}" + (f"｜{industry_name(industry)}" if industry else "")) if score else (industry_name(industry) if industry else None),
-            score_change=score_change,
-            watchlist_status="※ 已在自選清單")
-        rows.append((tag, score["total"], "\n".join(lines)))
-
-    grouped = {}
-    for tag, total, text in rows:
-        grouped.setdefault(tag, []).append((total, text))
-
-    order = [t for t in WATCHLIST_TAGS if t in grouped]
-    if None in grouped:
-        order.append(None)
-
-    blocks = []
-    has_tags = any(t is not None for t in grouped)
-    for tag in order:
-        items = sorted(grouped[tag], key=lambda x: x[0], reverse=True)
-        numbered = [f"【{index}】 {text}"
-                    for index, (_, text) in enumerate(items, start=1)]
-        item_block = "\n\n────────────\n\n".join(numbered)
-        if has_tags:
-            icon = TAG_ICONS.get(tag, "📌")
-            label = tag or "未分類"
-            blocks.append(f"{icon}　{label}（{len(items)}）\n\n" + item_block)
-        else:
-            blocks.append(item_block)
-
-    body = "\n\n".join(blocks)
-    tag_hint = ("" if has_tags else
-                "\n分類：輸入「加 2330 長線」或「分類 2330 短線」")
-    has_stock = any(not is_etf(code) for code in codes)
-    has_etf = any(is_etf(code) for code in codes)
-    formula_lines = []
-    if has_stock:
-        formula_lines.append("個股評分＝營收成長20＋估值25＋產業動能30＋法人連續性5＋籌碼／技術20")
-    if has_etf:
-        formula_lines.append("ETF評分＝依類別權重計算超額報酬、價格報酬、配息殖利率、回撤、波動與資料完整度")
-    formula_text = "\n".join(formula_lines)
-    report = (
-        f"📋 自選股健檢（{len(codes)}檔）\n\n{body}\n\n"
-        f"{formula_text}\n"
-        f"🟢70+ 🟡45-69 🔴<45{tag_hint}\n"
-        f"※ ETF 與個股使用不同模型；觀察為數據歸納，非投資建議，請自行判斷"
-    )
-    if len(report) > 4800:
-        report = report[:4750] + "\n\n…（清單過長，已截斷）"
-    return report
-
-def render_watchlist_web_body(user_id):
-    """保留的內部舊版 renderer；目前不由 LINE 或網頁導覽使用，自選健檢留在 LINE。"""
-    codes = get_user_watchlist(user_id)
-    if not codes:
-        return ('<div class="tabs">'
-                '<a href="/web/screener?mode=blackhorse&view=list">黑馬</a>'
-                '<a href="/web/screener?mode=radar&view=list">雷達</a>'
-                '<a href="/web/chips">籌碼超人</a>'
-                '<a href="/web/screener?mode=review">成效</a></div>'
-                '<section class="card"><div class="empty">自選股清單是空的。<br><br>'
-                '請回 LINE 輸入「加 2330」新增自選股。</div></section>')
-
-    fetch_institutional_data()
-    scores = compute_watchlist_scores(codes)
-    prev_scores = get_previous_scores(user_id, codes)
-    tags = get_watchlist_tags(user_id)
-    breakdowns = get_investor_breakdown(codes)
-
-    def data_date_text():
-        value = _t86_cache.get("data_date")
-        if isinstance(value, (datetime, date)):
-            return value.isoformat()
-        return str(value or "未標日期")
-
-    grouped = {tag: [] for tag in WATCHLIST_TAGS}
-    grouped[None] = []
-    for code in codes:
-        tag = tags.get(code)
-        s = scores.get(code)
-        if not s:
-            grouped.setdefault(tag, []).append(
-                '<div class="watchlist-card watchlist-muted"><h3>⚪ '
-                f'{html.escape(str(code))}</h3><p>查無目前行情，暫不計算健檢分數。</p></div>')
-            continue
-
-        if s.get("asset_type") == "etf":
-            arrow, change_txt = describe_score_change(s, prev_scores.get(code))
-            score_change = f"{arrow} {change_txt}" if arrow else None
-            etf_lines = _format_etf_watchlist_lines(
-                code, s, score_change=score_change,
-                watchlist_status="※ 已在自選清單")
-            total = s.get("total")
-            flag = ("🟢" if total is not None and total >= 70
-                    else "🟡" if total is not None and total >= 45 else "⚪")
-            score_class = ("watchlist-good" if total is not None and total >= 70
-                           else "watchlist-mid" if total is not None and total >= 45
-                           else "watchlist-muted")
-            card = f'''<article class="watchlist-card {score_class} watchlist-etf-card">
-  <div class="watchlist-card-head"><div><h3>{flag} {html.escape(str(s.get("name") or code))}</h3>
-    <span class="watchlist-code">{html.escape(str(code))}　ETF 專用健檢</span></div>
-    <strong class="watchlist-score">{html.escape(str(total)) if total is not None else "待確認"}<small>{"分" if total is not None else ""}</small></strong></div>
-  <div class="watchlist-etf-lines">{"<br>".join(html.escape(str(line)) for line in etf_lines)}</div>
-</article>'''
-            grouped.setdefault(tag, []).append(card)
-            continue
-
-        stock = s["stock"]
-        name = s["name"]
-        cum_lots, buy_days, streak = s["cum_lots"], s["buy_days"], s["streak"]
-        chip_score, pos_score = s["chip"], s["position"]
-        rev_score, val_score = s["revenue"], s["valuation"]
-        cum_yoy, pe = s["cum_yoy"], s["pe"]
-        total = s["total"]
-        flag = "🟢" if total >= 70 else ("🟡" if total >= 45 else "🔴")
-        score_class = "watchlist-good" if total >= 70 else ("watchlist-mid" if total >= 45 else "watchlist-low")
-
-        bd = breakdowns.get(code)
-        trust = bd["trust"] if bd else None
-        if trust and trust["streak"] >= 3:
-            note = f"投信連 {trust['streak']} 日買超（累計 {trust['cum']:+,} 張）"
-        elif cum_lots < 0:
-            note = f"近10日賣超 {abs(cum_lots):,} 張"
-        elif streak >= 3:
-            note = f"連續買超 {streak} 天"
-        elif cum_lots > 0:
-            note = f"近10日買超 {cum_lots:,} 張（{buy_days} 天）"
-        else:
-            note = "近期無明顯動作"
-
-        pos_txt = (f"距高點 {stock['pos_vs_60d_high']:+.1f}%"
-                   if stock.get("pos_vs_60d_high") is not None else "位階資料不足")
-        rev_txt = f"營收年增 {cum_yoy:+.1f}%" if cum_yoy is not None else "營收無資料"
-        pe_txt = f"PE {pe:.1f}" if pe else "PE 無"
-        advice = build_watchlist_advice(total, chip_score, pos_score, rev_score,
-                                        val_score, cum_lots, streak, stock, cum_yoy, pe)
-        arrow, change_txt = describe_score_change(s, prev_scores.get(code))
-        bd_desc = describe_investor_breakdown(bd)
-        breakdown_html = (f'<p class="watchlist-breakdown">{html.escape(bd_desc)}</p>'
-                          if bd_desc else "")
-        change_html = (f'<span class="watchlist-change">{html.escape(arrow)} '
-                       f'{html.escape(change_txt)}</span>' if arrow else "")
-        stock_name = html.escape(str(name or code))
-        card = f'''<article class="watchlist-card {score_class}">
-  <div class="watchlist-card-head"><div><h3>{flag} {stock_name}</h3>
-    <span class="watchlist-code">{html.escape(str(code))}　{change_html}</span></div>
-    <strong class="watchlist-score">{int(total)}<small>分</small></strong></div>
-  <div class="watchlist-metrics"><span>現價 <b>{float(stock.get("close") or 0):,.2f}</b></span>
-    <span>今日 <b class="{'up' if (stock.get('pct') or 0) > 0 else ('down' if (stock.get('pct') or 0) < 0 else 'flat')}">{float(stock.get("pct") or 0):+.2f}%</b></span>
-    <span>{html.escape(pos_txt)}</span></div>
-  <div class="watchlist-facts"><span>{html.escape(note)}</span>
-    <span>{html.escape(rev_txt)}　{html.escape(pe_txt)}</span>
-    <span>🛡️{html.escape(fmt_support(stock))}　🚧{html.escape(fmt_resistance(stock.get("resistance")))}</span></div>
-  {breakdown_html}
-  <div class="watchlist-advice">{html.escape(advice).replace(chr(10), "<br>")}</div>
-</article>'''
-        grouped.setdefault(tag, []).append(card)
-
-    formula_lines = []
-    if any(not is_etf(code) for code in codes):
-        formula_lines.append("個股：營收成長 25＋估值 25＋產業動能 20＋法人連續性 20＋籌碼／技術 10")
-    if any(is_etf(code) for code in codes):
-        formula_lines.append("ETF：依類別權重計算超額報酬、價格報酬、配息殖利率、回撤、波動與資料完整度")
-    formula_text = "<br>".join(html.escape(text) for text in formula_lines)
-
-    tag_order = [tag for tag in WATCHLIST_TAGS if grouped.get(tag)]
-    if grouped.get(None):
-        tag_order.append(None)
-    sections = []
-    for tag in tag_order:
-        label = tag or "未分類"
-        icon = TAG_ICONS.get(tag, "📌")
-        cards = "".join(grouped[tag])
-        sections.append(f'<section class="watchlist-group"><h2>{icon} {html.escape(label)}'
-                        f'<small>（{len(grouped[tag])}）</small></h2>{cards}</section>')
-
-
-    # V284 Home Dashboard: use real account holdings for a compact preview and allocation ring.
-    # The display layer only; do not alter existing P/L, contribution or trade calculations.
-    _home_preview_rows = []
-    _home_preview_total = 0.0
-    for _h in (holdings or []):
-        try:
-            _code = str(_h.get("code") or "").strip()
-            _name = str(_h.get("name") or _code or "未命名").strip()
-            _shares = float(_h.get("shares") or _h.get("quantity") or _h.get("qty") or 0)
-            _quote = price_map.get(_code) if isinstance(price_map, dict) else None
-            if isinstance(_quote, dict):
-                _price = next((float(_quote[k]) for k in ("price", "close", "last", "current_price")
-                               if _quote.get(k) not in (None, "")), None)
-            else:
-                _price = float(_quote) if _quote not in (None, "") else None
-            if _price is None:
-                _raw_price = _h.get("current_price", _h.get("market_price", _h.get("price")))
-                if isinstance(_raw_price, dict):
-                    _price = next((float(_raw_price[k]) for k in ("price", "close", "last", "current_price")
-                                   if _raw_price.get(k) not in (None, "")), None)
-                elif _raw_price not in (None, ""):
-                    _price = float(_raw_price)
-            _value = max(0.0, _shares * _price) if _price is not None and _shares > 0 else 0.0
-            _home_preview_total += _value
-            _home_preview_rows.append({"code": _code, "name": _name, "shares": _shares,
-                                       "price": _price, "value": _value})
-        except (TypeError, ValueError, OverflowError):
-            continue
-    _home_preview_rows.sort(key=lambda _x: _x["value"], reverse=True)
-    _home_alloc_colors = ["#1769aa", "#2b9bd8", "#8646c6", "#e64f91", "#f29a26", "#9aa8b7"]
-    _home_alloc_parts = []
-    _home_alloc_legend = []
-    _home_alloc_start = 0.0
-    _home_alloc_items = list(_home_preview_rows)
-    _home_alloc_visible_value = sum(_x["value"] for _x in _home_alloc_items)
-    _home_alloc_other = max(0.0, _home_preview_total - _home_alloc_visible_value)
-    if _home_alloc_other > 0.5:
-        _home_alloc_items.append({"name": "其他持股", "code": "其餘", "value": _home_alloc_other})
-    if _home_preview_total > 0:
-        for _idx, _row in enumerate(_home_alloc_items):
-            _pct = max(0.0, _row["value"] / _home_preview_total * 100.0)
-            if _pct <= 0:
-                continue
-            _color = "#9aa8b7" if _row.get("code") == "其餘" else _home_alloc_colors[_idx % len(_home_alloc_colors)]
-            _home_alloc_parts.append(f"{_color} {_home_alloc_start:.2f}% {_home_alloc_start + _pct:.2f}%")
-            _home_alloc_start += _pct
-            _home_alloc_legend.append(
-                f'<div class="home-allocation-legend-row"><i style="background:{_color}"></i>'
-                f'<span>{html.escape(_row["name"])} <small>{html.escape(_row["code"])}</small></span>'
-                f'<b>{_pct:.1f}%</b></div>')
-    _home_alloc_gradient = ("conic-gradient(" + ", ".join(_home_alloc_parts) + ")") if _home_alloc_parts else "conic-gradient(#d9e3ed 0 100%)"
-    _home_holding_rows = []
-    for _row in _home_preview_rows:
-        _price_text = f'{_row["price"]:,.2f}' if _row["price"] is not None else "—"
-        _weight = (_row["value"] / _home_preview_total * 100.0) if _home_preview_total else 0.0
-        _home_holding_rows.append(
-            f'<a class="home-holding-row" href="/web/positions" data-app-nav="1">'
-            f'<span class="home-holding-name"><b>{html.escape(_row["name"])}</b><small>{html.escape(_row["code"])}</small></span>'
-            f'<span class="home-holding-price">{_price_text}</span>'
-            f'<span class="home-holding-value">{_row["value"]:,.0f}<small>{_weight:.1f}%</small></span></a>')
-    _home_holdings_preview_html = (
-        '<section class="home-dashboard-card home-holdings-preview" aria-label="持股明細">'
-        '<div class="home-dashboard-card-head"><div><h2>持股明細</h2><small>依市值排序・占持股＝占持股市值（不含現金）</small></div>'
-        '<a href="/web/positions" data-app-nav="1">查看全部 →</a></div>'
-        '<div class="home-holdings-table-head"><span>股票</span><span>現價</span><span>市值／占持股</span></div>'
-        + ("".join(_home_holding_rows) if _home_holding_rows else '<div class="home-dashboard-empty">目前沒有可顯示的持股行情。</div>')
-        + '</section>')
-    _home_alloc_legend_html = "".join(_home_alloc_legend) if _home_alloc_legend else '<div class="home-dashboard-empty">行情資料尚未齊全。</div>'
-    _home_allocation_html = (
-        '<section class="home-dashboard-card home-allocation-card" aria-label="持股配置">'
-        '<div class="home-dashboard-card-head"><div><h2>資產配置</h2><small>前五大持股與其餘持股占比（占持股市值，不含現金）</small></div>'
-        '<a href="/web/positions" data-app-nav="1">完整分析 →</a></div>'
-        f'<div class="home-allocation-body"><div class="home-allocation-donut" style="background:{_home_alloc_gradient}">'
-        f'<div><small>持股市值</small><b>{_home_preview_total:,.0f}</b></div></div>'
-        f'<div class="home-allocation-legend">{_home_alloc_legend_html}</div></div></section>')
-
-    return f'''<style>
-.watchlist-meta{{padding:13px 15px;margin:0 0 14px;border-left:3px solid var(--brass);background:#F9F9FB;color:var(--ink-soft);font-size:12px;line-height:1.6}}
-.watchlist-intro{{color:var(--ink-soft);font-size:13px;line-height:1.7;margin:0 0 15px}}
-.watchlist-group{{margin:20px 0 0}}.watchlist-group>h2{{font-size:19px;margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid var(--rule)}}.watchlist-group>h2 small{{font-size:12px;color:var(--ink-faint);font-weight:400;margin-left:5px}}
-.watchlist-card{{background:#FFF;border:1px solid #E5E5EA;border-left:4px solid #B8B5AB;border-radius:12px;padding:15px;margin:10px 0;box-shadow:0 3px 13px rgba(35,39,35,.05)}}.watchlist-card.watchlist-good{{border-left-color:#087A4B}}.watchlist-card.watchlist-mid{{border-left-color:#B18A39}}.watchlist-card.watchlist-low{{border-left-color:#B52F2F}}.watchlist-card-head{{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}}.watchlist-card h3{{font-size:18px;margin:0 0 3px;line-height:1.35}}.watchlist-code{{color:var(--ink-soft);font-size:12px}}.watchlist-change{{color:var(--brass);margin-left:6px}}.watchlist-score{{font-size:25px;line-height:1;color:var(--ink);white-space:nowrap}}.watchlist-score small{{font-size:12px;font-weight:400;margin-left:2px}}.watchlist-metrics{{display:flex;flex-wrap:wrap;gap:8px;margin:13px 0 9px;padding:9px 0;border-top:1px solid #EFEFF4;border-bottom:1px solid #EFEFF4;color:var(--ink-soft);font-size:12px}}.watchlist-metrics span{{padding-right:10px;border-right:1px solid #E5E5EA}}.watchlist-metrics span:last-child{{border-right:0}}.watchlist-metrics b{{color:var(--ink);margin-left:3px}}.watchlist-facts{{display:grid;gap:4px;color:var(--ink-soft);font-size:12px;line-height:1.55}}.watchlist-breakdown{{margin:10px 0 0;padding-top:9px;border-top:1px solid #EFEFF4;color:var(--ink-soft);font-size:12px;line-height:1.55}}.watchlist-advice{{margin-top:10px;padding:10px 11px;background:#F9F9FB;border-radius:8px;color:var(--ink-soft);font-size:12px;line-height:1.65}}.watchlist-muted{{color:var(--ink-soft)}}.watchlist-muted h3{{color:var(--ink)}}
-@media(max-width:640px){{.watchlist-metrics{{gap:6px}}.watchlist-metrics span{{padding-right:6px}}.watchlist-card h3{{font-size:17px}}}}
-</style>
-<div class="tabs"><a href="/web/screener?mode=blackhorse&view=list">黑馬</a><a href="/web/screener?mode=radar&view=list">雷達</a><a href="/web/chips">籌碼超人</a><a href="/web/screener?mode=review">成效</a></div>
-<div class="watchlist-meta">資料來源：即時健檢計算　法人資料日：<b>{html.escape(data_date_text())}</b>　共 <b>{len(codes)}</b> 檔</div>
-    <p class="watchlist-intro">{formula_text}。這裡是公開資料整理，提供檢視線索，不構成買賣建議。</p>
-{"".join(sections)}'''
+        return f"找不到 {code}，請確認代號。"
+    meta = _line_try("ETF 資料", lambda: get_etf_metadata(code)) or {}
+    [(_, now, pct)], day = _line_moves([code], {code: stock})
+    year = _line_try("日線", lambda: _daily_bars().get(code)) or stock
+    payout, dividends = _line_etf_payouts(meta, now)
+    target = str(meta.get("benchmark") or "").strip()
+    facts = ([("追蹤", target)] if target else [("類型", meta["category"])] if meta.get("category") not in (None, "", "待分類") else []) + payout
+    name = short_company_name(meta.get("name") if meta.get("name") not in (None, "", code) else stock_display_name(code, None, stock.get("name")))
+    return _line_card(f"{name} {code}　{line_cards.price(now)} {line_cards.move(pct)}", line_cards.etf(
+        name, code, now, None if _line_previous(now, pct) is None else now - _line_previous(now, pct), pct,
+        quote=_line_quote_cells(stock, now, pct), trend=_line_try("近期表現", lambda: _line_trend(year, now, day), []), facts=facts, dividends=dividends,
+        held=_line_try("持股", lambda: _line_holding(user_id, code, now)), url=user_id and _line_feature_web_url(user_id, "etf", base_url, code),
+        when=_line_day_label(day), watched=bool(user_id and code in get_user_watchlist(user_id))))
 
 
 def build_line_watchlist_message(user_id, base_url=None):
-    """LINE 自選股健檢：完整內容留在 LINE，避免與網頁版實際庫存混淆。"""
-    report = build_healthcheck_report(user_id)
-    if not report:
-        return TextSendMessage(text="📂 自選股清單是空的\n輸入「加 3081」新增自選")
-    msg=_build_text_flex_message(report, alt_text=report)
-    web_url=_line_feature_web_url(user_id,"positions",base_url)
-    if web_url and isinstance(msg,FlexSendMessage) and isinstance(msg.contents,dict):
-        msg.contents["body"]["contents"] += [
-            {"type":"separator","margin":"lg","color":"#E8EAE6"},
-            {"type":"button","style":"primary","height":"sm","color":"#6E5228","margin":"md",
-             "action":{"type":"uri","label":"查看完整自選健檢","uri":web_url}},
-        ]
-    return msg
+    """LINE 自選股：漲跌最大的 8 檔，附法人動向和支撐壓力。"""
+    url = _line_feature_web_url(user_id, "positions", base_url)
+    codes = get_user_watchlist(user_id)
+    if not codes:
+        return _line_card("還沒有自選股", line_cards.message("自選股", "還沒有自選股", ["打「加 2330」加進來"], [url and line_cards.link("到網頁加", url)]))
+    prices = get_realtime_stocks_bulk(codes, workers=3, rng="5d", request_timeout=5) or {}
+    moves, day = _line_moves(codes, prices)
+    moves.sort(key=lambda row: -1 if row[2] is None else abs(row[2]), reverse=True)
+    shown = [row[0] for row in moves[:line_cards.MAX_ROWS]]
+    levels, flows = _line_many_levels(shown), _line_try("法人", lambda: _inst_history_rows_many(shown, 30), {})
+    rows = [(_line_stock_name(code, prices.get(code)), code, now, pct, _line_flow_note(flows.get(code)), levels[code].get("support"), levels[code].get("resistance"))
+            for code, now, pct in moves[:line_cards.MAX_ROWS]]
+    return _line_card("自選股　" + "　".join(f"{row[0]} {line_cards.move(row[3])}" for row in rows[:3]),
+                      line_cards.watchlist(rows, len(codes), url, _line_day_label(day), sum((row[2] or 0) > 0 for row in moves), sum((row[2] or 0) < 0 for row in moves)))
 
 # --- 個股新聞（Google News RSS，免費、可帶關鍵字查詢） ---
 def _news_company_names(extra=None):
@@ -21105,6 +20448,7 @@ def fetch_stock_news(keyword, max_items=2, within_hours=30, subject_name=None,
         if subject_name and not _news_subject_relevant(title, subject_name, known_names):
             continue
 
+        ago = ""
         if pub:
             try:
                 pub_dt = datetime.strptime(
@@ -21113,21 +20457,20 @@ def fetch_stock_news(keyword, max_items=2, within_hours=30, subject_name=None,
                 age_seconds = (now - pub_dt).total_seconds()
                 if age_seconds < -7200 or age_seconds > within_hours * 3600:
                     continue
+                hours = int(age_seconds // 3600)
+                ago = "剛剛" if hours < 1 else f"{hours} 小時前" if hours < 24 else f"{hours // 24} 天前"
             except ValueError:
                 pass
 
         seen_titles.add(title_key)
-        items.append({"title": title, "source": source.strip(), "link": link})
+        items.append({"title": title, "source": source.strip(), "link": link, "ago": ago})
         if len(items) >= max_items:
             break
     return items
 
 
-def build_news_digest(user_id):
-    """
-    自選股新聞摘要：LINE 只顯示相關新聞標題，標題本身可點擊查看原文。
-    不在聊天室顯示完整網址，也不把新聞內文或 AI 解讀帶進來。
-    """
+def build_news_digest(user_id, base_url=None):
+    """自選股新聞：每檔先輪一則，最多八則，點標題看原文。沒有自選股回 None。"""
     codes = get_user_watchlist(user_id)
     if not codes:
         return None
@@ -21148,59 +20491,25 @@ def build_news_digest(user_id):
     with ThreadPoolExecutor(max_workers=min(4, len(codes))) as ex:
         news_map = dict(zip(codes, ex.map(fetch_one, codes)))
 
-    records = []
-    seen = set()
-    for code in codes:
-        for item in (news_map.get(code) or []):
-            title = str(item.get("title") or "").strip()
-            if not title or title.casefold() in seen:
-                continue
-            seen.add(title.casefold())
-            records.append({"code": code, "name": names[code], **item})
+    records, seen = [], set()
+    for turn in range(2):
+        for code in codes:
+            for item in (news_map.get(code) or [])[turn:turn + 1]:
+                title = str(item.get("title") or "").strip()
+                if title and title.casefold() not in seen:
+                    seen.add(title.casefold())
+                    records.append((code, title, _valid_news_uri(item.get("link")), item.get("ago") or ""))
 
+    url = _line_feature_web_url(user_id, "news", base_url)
     if not records:
-        return TextSendMessage(text="📰 自選股新聞\n\n今日沒有抓到符合自選股與財經主題的相關新聞。")
-
-    # LINE 只做入口，最多顯示 8 個標題，避免又變成長篇報告。
-    records = records[:8]
-    web_url = _line_feature_web_url(user_id, "news")
-    contents = [
-        {"type": "text", "text": f"📰 自選股新聞｜{taiwan_now().strftime('%m/%d')}",
-         "weight": "bold", "size": "xl", "color": "#1B2027"},
-        {"type": "text", "text": "只顯示相關新聞標題；點擊標題即可查看原文。",
-         "size": "xs", "color": "#767D85", "margin": "sm", "wrap": True},
-    ]
-    for index, item in enumerate(records):
-        uri = _valid_news_uri(item.get("link"))
-        component = {
-            "type": "text",
-            "text": f"・{item['name']}｜{item['title']}",
-            "size": "sm", "color": "#4A5F7A", "wrap": True,
-            "maxLines": 3, "margin": "md" if index else "lg",
-        }
-        if uri:
-            component["decoration"] = "underline"
-            component["action"] = {"type": "uri", "uri": uri}
-        contents.append(component)
-
-    alt_text = "📰 自選股新聞｜" + "；".join(item["title"] for item in records[:3])
-    if web_url:
-        contents += [
-            {"type": "separator", "margin": "lg", "color": "#E8EAE6"},
-            {"type": "button", "style": "primary", "height": "sm",
-             "color": "#6E5228", "margin": "md",
-             "action": {"type": "uri", "label": "看每檔的公告和新聞", "uri": web_url}},
-        ]
-    return FlexSendMessage(
-        alt_text=alt_text[:400],
-        contents={
-            "type": "bubble",
-            "body": {"type": "box", "layout": "vertical",
-                     "contents": contents, "paddingAll": "18px",
-                     "backgroundColor": "#FFFFFF"},
-            "styles": {"body": {"backgroundColor": "#FFFFFF"}},
-        },
-    )
+        return _line_card("自選股沒有新聞", line_cards.message("新聞", "自選股沒有新聞", ["近一天半"], [url and line_cards.link("看每檔的公告", url)]))
+    shown = records[:line_cards.MAX_ROWS]
+    asked = list(dict.fromkeys(row[0] for row in shown))
+    moves, _day = _line_moves(asked, _line_try("報價", lambda: get_realtime_stocks_bulk(asked, workers=3, rng="5d", request_timeout=5), {}) or {})
+    moved = {code: pct for code, _now, pct in moves}
+    rows = [(short_company_name(names[code]), title, link, ago, moved.get(code)) for code, title, link, ago in shown]
+    now = taiwan_now()
+    return _line_card("自選股新聞\n" + "\n".join(f"{row[0]}｜{row[1]}" for row in rows[:3]), line_cards.news(rows, len(records), url, f"{now.month}/{now.day}"))
 
 
 # ── 推播額度保護 ──
@@ -21357,23 +20666,6 @@ def _morning_macro_data():
     return data
 
 
-def _morning_macro_lines():
-    """純文字 fallback 用的盤前美股與總經摘要。"""
-    lines = ["☀️ 盤前／總經"]
-    for group in ("美股指數", "風險指標"):
-        values = []
-        for item in _morning_macro_data():
-            if item["group"] != group:
-                continue
-            if item["pct"] is None:
-                values.append(f"{item['label']} 資料暫缺")
-            else:
-                arrow = "⚪" if abs(item["pct"]) < 0.005 else ("🔴" if item["pct"] > 0 else "🟢")
-                values.append(f"{arrow} {item['label']} {item['pct']:+.2f}%")
-        lines.append(("美股　" if group == "美股指數" else "風險　") + "　".join(values))
-    return lines
-
-
 def _morning_macro_news():
     """取得最多兩則近期總經新聞；沒有真實新聞就不顯示新聞區塊。"""
     today = taiwan_today()
@@ -21411,73 +20703,6 @@ def _valid_news_uri(value):
         return parsed.geturl()
     except Exception:
         return None
-
-
-def _morning_macro_news_lines():
-    lines = []
-    for item in _morning_macro_news():
-        source = f"（{item['source']}）" if item["source"] else ""
-        line = f"・{item['title']}{source}"
-        uri = _valid_news_uri(item.get("link"))
-        if uri:
-            line += f"\n　{uri}"
-        lines.append(line)
-    return lines
-
-
-def _macro_metric_box(item):
-    """LINE 盤前指標卡：完整顯示指數點位／殖利率與日漲跌幅，避免手機版被截斷。"""
-    pct = item.get("pct")
-    close = item.get("close")
-    if close is None:
-        current_value = "資料暫缺"
-    elif item.get("symbol") == "^TNX":
-        current_value = f"{close:.3f}%"
-    else:
-        current_value = f"{close:,.2f}"
-
-    if pct is None:
-        change_value = "—"
-        value_color = "#767D85"
-    else:
-        change_value = f"{pct:+.2f}%"
-        value_color = "#B52F2F" if pct > 0 else ("#087A4B" if pct < 0 else "#767D85")
-
-    return {
-        "type": "box", "layout": "vertical", "flex": 1,
-        "backgroundColor": "#F9F9FB", "cornerRadius": "8px",
-        "paddingAll": "10px", "contents": [
-            {
-                "type": "text", "text": item["label"], "size": "xs",
-                "color": "#454C55", "weight": "bold",
-                "wrap": True, "maxLines": 2
-            },
-            {
-                "type": "text", "text": current_value, "size": "sm",
-                "weight": "bold", "color": "#454C55",
-                "margin": "sm", "wrap": False, "maxLines": 1,
-                "adjustMode": "shrink-to-fit"
-            },
-            {
-                "type": "text", "text": change_value, "size": "sm",
-                "weight": "bold", "color": value_color,
-                "margin": "xs", "wrap": False, "maxLines": 1
-            }
-        ]
-    }
-
-def _macro_metric_rows(group):
-    items = [item for item in _morning_macro_data() if item["group"] == group]
-    rows = []
-    for index in range(0, len(items), 2):
-        pair = items[index:index + 2]
-        contents = [_macro_metric_box(item) for item in pair]
-        if len(contents) == 1:
-            contents.append({"type": "box", "layout": "vertical", "flex": 1,
-                             "contents": []})
-        rows.append({"type": "box", "layout": "horizontal", "spacing": "sm",
-                     "margin": "sm" if rows else "none", "contents": contents})
-    return rows
 
 
 def _morning_ma20_brief(user_id):
@@ -21528,218 +20753,44 @@ def _morning_message_with_app_push(user_id):
 
 
 def build_morning_push_message(user_id, base_url=None):
-    """建立盤前 LINE 訊息：事件、美股與總經摘要，完整分析由按鈕導向今日網頁。"""
-    from taiex_morning import lines as ma20_lines, flex as ma20_flex
-    ma20_brief = _morning_ma20_brief(user_id)
-    events = merge_change_events(user_id, limit=3)
+    """盤前卡：昨夜美股、台指期夜盤、利率油價、今天留意、大盤加減碼。"""
+    data = {item.get("label"): item for item in _morning_macro_data() if item.get("pct") is not None and item.get("close") is not None}
 
-    news_lines = _morning_macro_news_lines()
-    plain_text = build_today_attention_push(user_id) + "\n\n" + "\n".join(_morning_macro_lines())
-    if news_lines:
-        plain_text += "\n\n📰 總經焦點\n" + "\n".join(news_lines)
-    if ma20_brief:
-        plain_text = "\n".join(ma20_lines(ma20_brief)) + "\n\n" + plain_text
-    web_url = _line_feature_web_url(user_id, "premarket", base_url)
-    if not web_url:
-        return TextSendMessage(text=plain_text)
-    contents = [{
-        "type": "text", "text": "🔥 今日值得注意", "weight": "bold",
-        "size": "xl", "color": "#1B2027"
-    }]
-    if ma20_brief:
-        contents.append(ma20_flex(ma20_brief))
-    if events:
-        for idx, event in enumerate(events[:3], 1):
-            contents.append({
-                "type": "text",
-                "text": f"{['①', '②', '③'][idx - 1]} {event['title']}",
-                "size": "sm", "color": "#454C55", "wrap": True,
-                "margin": "md"
-            })
-    else:
-        contents.append({
-            "type": "text", "text": "😴 今日市場訊號偏少",
-            "size": "sm", "color": "#767D85", "wrap": True,
-            "margin": "md"
-        })
+    def pick(pairs, form):
+        return [(show, form(show, data[label]["close"]), data[label]["pct"]) for label, show in pairs if label in data]
 
-    contents.append({"type": "separator", "margin": "lg", "color": "#E8EAE6"})
-    contents.append({"type": "text", "text": "☀️ 盤前／總經", "weight": "bold",
-                     "size": "md", "color": "#6E5228", "margin": "lg"})
-    contents.append({"type": "text", "text": "美股指數", "weight": "bold",
-                     "size": "xs", "color": "#767D85", "margin": "md"})
-    contents.extend(_macro_metric_rows("美股指數"))
-    contents.append({"type": "text", "text": "風險指標", "weight": "bold",
-                     "size": "xs", "color": "#767D85", "margin": "lg"})
-    contents.extend(_macro_metric_rows("風險指標"))
-    news = _morning_macro_news()
-    if news:
-        contents.append({"type": "separator", "margin": "lg", "color": "#E8EAE6"})
-        contents.append({"type": "text", "text": "📰 總經焦點", "weight": "bold",
-                         "size": "xs", "color": "#767D85", "margin": "lg"})
-        for item in news:
-            source = f"（{item['source']}）" if item["source"] else ""
-            news_component = {"type": "text",
-                              "text": f"・{item['title']}{source}",
-                              "size": "xs", "color": "#454C55", "wrap": True,
-                              "maxLines": 3, "margin": "sm"}
-            uri = _valid_news_uri(item.get("link"))
-            if uri:
-                news_component["color"] = "#4A5F7A"
-                news_component["decoration"] = "underline"
-                news_component["action"] = {"type": "uri", "uri": uri}
-            contents.append(news_component)
-    contents += [
-        {"type": "separator", "margin": "lg", "color": "#E8EAE6"},
-        {"type": "button", "style": "primary", "height": "sm",
-         "color": "#6E5228", "margin": "lg",
-         "action": {"type": "uri", "label": "查看完整盤前分析",
-                    "uri": web_url}}
-    ]
-    bubble = {
-        "type": "bubble",
-        "body": {"type": "box", "layout": "vertical",
-                  "contents": contents, "paddingAll": "18px",
-                  "backgroundColor": "#FFFFFF"},
-        "styles": {"body": {"backgroundColor": "#FFFFFF"}}
-    }
-    return FlexSendMessage(alt_text=plain_text[:400], contents=bubble)
+    indexes = pick((("費城半導體", "費城半導體"), ("那斯達克", "那斯達克"), ("S&P 500", "標普 500"), ("道瓊", "道瓊")), lambda _show, value: f"{value:,.2f}")
+    risks = pick((("美10年債殖利率", "美國 10 年債"), ("VIX 恐慌指數", "恐慌指數"), ("布蘭特原油", "布蘭特原油")), lambda show, value: f"{value:.2f}{'%' if '債' in show else ''}")
+    night = _line_try("夜盤", fetch_taifex_night_summary) or {}
+    brief, plan = _morning_ma20_brief(user_id), []
+    if brief and brief.get("target_pct") is None:
+        plan = [brief["title"]]
+    elif brief:
+        plan = [{"reduce": "減碼到", "refill": "加碼到"}.get(brief["kind"], "股票配置") + f" {brief['target_pct']}%", brief.get("prices") or ""]
+    events = _line_try("今天留意", lambda: _line_today_events(user_id), []) or []
+    now = taiwan_now()
+    alt = ["昨夜美股　" + ("　".join(f"{label} {line_cards.move(pct, 1)}" for label, _, pct in indexes[:3]) or "資料還沒到齊")]
+    alt += events[:1] + plan[:1]
+    return _line_card("\n".join(alt), line_cards.morning(
+        indexes, _line_try("美股個股", _line_us_stocks, []), risks, (f"{_line_number(night['close']):,.0f}", _line_number(night.get("pct"))) if _line_number(night.get("close")) else None,
+        events, [text for text in plan if text], (), _line_feature_web_url(user_id, "premarket", base_url), f"{now.month}/{now.day}"))
+
+
+def build_line_added_message(user_id, code, tag="", base_url=None):
+    """加自選的回覆：現價和漲跌，按鈕看這一檔。"""
+    quote = _line_try("報價", lambda: get_realtime_stock(code, request_timeout=3)) or {}
+    [(_, now, pct)], _day = _line_moves([code], {code: quote})
+    name, url = _line_stock_name(code, quote), _line_feature_web_url(user_id, "etf" if is_etf(code) else "quote", base_url, code)
+    lines = [f"{line_cards.price(now)}　{line_cards.move(pct)}"] if now else []
+    return _line_card(f"已加入自選：{name} {code}", line_cards.message(
+        "自選股", f"已加入 {name} {code}", lines + ([f"分類：{tag}"] if tag else []), [url and line_cards.link("看這檔", url), line_cards.say("看自選股", "自選")]))
 
 
 def build_push_request_message(user_id, base_url=None):
-    """推播申請回覆：確認申請已收到，並提供盤前總經頁的直接入口。"""
-    plain_text = (
-        "📮 已收到每日推播的申請\n\n"
-        "每日盤前推播為名額制，需由管理者開通。\n"
-        "已收到你的申請，開通後隔天早上就會自動收到。\n\n"
-        "在此之前，請按下「盤前」查看總體經濟面與今日盤前內容。"
-    )
-    token = create_web_token(user_id)
-    if not token:
-        return TextSendMessage(text=plain_text)
-    web_url = (f"{public_web_base_url(base_url)}/web/premarket?t="
-               f"{quote(token, safe='')}")
-    bubble = {
-        "type": "bubble",
-        "body": {"type": "box", "layout": "vertical", "contents": [
-            {"type": "text", "text": "📮 已收到每日推播的申請",
-             "weight": "bold", "size": "xl", "color": "#1B2027"},
-            {"type": "text", "text":
-             "每日盤前推播為名額制，需由管理者開通。\n"
-             "已收到你的申請，開通後隔天早上就會自動收到。\n\n"
-             "在此之前，請按下「盤前」查看總體經濟面與今日盤前內容。",
-             "size": "sm", "color": "#454C55", "wrap": True, "margin": "md"},
-            {"type": "separator", "margin": "lg", "color": "#E8EAE6"},
-            {"type": "button", "style": "primary", "height": "sm",
-             "color": "#6E5228", "margin": "lg",
-             "action": {"type": "uri", "label": "☀️ 開啟盤前",
-                        "uri": web_url}},
-        ], "paddingAll": "18px", "backgroundColor": "#FFFFFF"},
-        "styles": {"body": {"backgroundColor": "#FFFFFF"}},
-    }
-    return FlexSendMessage(alt_text=plain_text, contents=bubble)
-
-
-def build_turning_observation_line_message(user_id, base_url=None):
-    """LINE 轉折摘要只讀完成快照；沒有快照時背景刷新，不阻塞 webhook。"""
-    result, fresh, snapshot_source = _get_turning_web_snapshot()
-    status_note = None
-    if result is None:
-        _start_turning_background_refresh()
-        result = {"items": [], "data_date": None, "prior_days": 5}
-        status_note = "轉折資料正在整理，這則訊息不等待完整計算。"
-    elif not fresh:
-        _start_turning_background_refresh()
-        status_note = (f"先顯示{snapshot_source}（資料日 {result.get('data_date') or '未標日期'}）；"
-                       "最新資料正在背景更新。")
-    items = result.get("items") or []
-    data_date = result.get("data_date") or "未標日期"
-    prior_days = int(result.get("prior_days") or 5)
-    web_url = _line_feature_web_url(user_id, "turning", base_url)
-    contents = [
-        {"type": "text", "text": "🔄 轉折觀察", "weight": "bold",
-         "size": "xl", "color": "#1B2027"},
-        {"type": "text", "text": f"資料來源：{snapshot_source}・法人資料日：{data_date}",
-         "size": "xs", "color": "#767D85", "margin": "sm", "wrap": True},
-    ]
-    if status_note:
-        contents.append({"type": "text", "text": status_note,
-                         "size": "xs", "color": "#8A6A32", "margin": "sm", "wrap": True})
-    state_labels = (("confirmed", "✅ 已確認"), ("observing", "👀 觀察中"),
-                    ("invalid", "⚠️ 已失效"))
-    shown = 0
-    for state, state_label in state_labels:
-        group = [item for item in items if item.get("state") == state]
-        if not group:
-            continue
-        contents.append({"type": "text", "text": state_label, "weight": "bold",
-                         "size": "sm", "color": "#6E5228", "margin": "lg"})
-        for item in group[:3]:
-            state = str(item.get("state") or state)
-            state_text = "已確認" if state == "confirmed" else "觀察中" if state == "observing" else "已失效"
-            flow_label = str(item.get("direction_flow_label") or "")
-            if flow_label not in {"賣轉買", "買轉賣", "買方增強", "賣方增強"}:
-                legacy_label = str(item.get("direction_label") or "")
-                event_type_fallback = str(item.get("event_type") or "")
-                if legacy_label == "賣轉買" or event_type_fallback == "賣轉買" or "轉買" in event_type_fallback:
-                    flow_label = "賣轉買"
-                elif legacy_label == "買轉賣" or event_type_fallback == "買轉賣" or "轉賣" in event_type_fallback:
-                    flow_label = "買轉賣"
-                elif item.get("direction") == "up":
-                    flow_label = "買方增強"
-                elif item.get("direction") == "down":
-                    flow_label = "賣方增強"
-                else:
-                    flow_label = "方向不明"
-            details = [str(value) for value in
-                       (item.get("reason_details") or item.get("reasons") or [])
-                       if str(value).strip()]
-
-            def pick_fact(prefixes, fallback):
-                for value in details:
-                    if any(value.startswith(prefix) for prefix in prefixes):
-                        return value
-                return fallback
-
-            current = item.get("current_total_lots")
-            institutional = pick_fact(("三大法人今日", "外資由", "投信由", "自營由"),
-                                      f"法人今日{('買超' if item.get('direction') == 'up' else '賣超')} "
-                                      f"{int(current or 0):+,} 張")
-            price_fact = pick_fact(("收盤",), "價格／20日均線資料不足")
-            volume_fact = pick_fact(("成交量",), "成交量資料不足")
-            streak_fact = pick_fact(("連續上漲", "連續下跌", "今日為近期", "今日翻黑"), "")
-            facts = [institutional, price_fact, volume_fact]
-            if streak_fact:
-                facts.append(streak_fact)
-            if state == "invalid":
-                conclusion = str(item.get("state_reason") or "失效原因資料不足")
-            else:
-                score = int(item.get("score") or 0)
-                conclusion = (f"{item.get('event_type') or '法人方向變化'}；"
-                              f"符合 {score}/5 個條件，"
-                              f"{'已達確認門檻' if state == 'confirmed' else '尚未達確認門檻'}")
-            contents.append({"type": "text",
-                             "text": f"・{item.get('name') or item.get('code')}（{item.get('code')}）｜{flow_label}｜{state_text}\n"
-                                      f"  判讀：{conclusion}\n"
-                                      f"  " + "\n  ".join(facts),
-                              "size": "sm", "color": "#454C55", "wrap": True,
-                              "margin": "sm"})
-            shown += 1
-    if not shown:
-        contents.append({"type": "text", "text": "目前沒有足夠的法人與行情資料建立轉折觀察。",
-                         "size": "sm", "color": "#767D85", "margin": "lg", "wrap": True})
-    contents.append({"type": "separator", "margin": "lg", "color": "#E8EAE6"})
-    contents.append({"type": "text", "text": "※ 轉折觀察是規則式資料整理，不代表確定反轉或買賣建議。",
-                     "size": "xs", "color": "#767D85", "wrap": True, "margin": "md"})
-    if web_url:
-        contents.append({"type": "button", "style": "link", "height": "sm",
-                         "color": "#6E5228", "margin": "md",
-                         "action": {"type": "uri", "label": "查看完整轉折觀察",
-                                    "uri": web_url}})
-    return FlexSendMessage(alt_text="🔄 轉折觀察", contents={
-        "type": "bubble", "body": {"type": "box", "layout": "vertical",
-        "contents": contents, "paddingAll": "18px", "backgroundColor": "#FFFFFF"},
-        "styles": {"body": {"backgroundColor": "#FFFFFF"}}})
+    """申請每日推播的回覆。"""
+    url = _line_feature_web_url(user_id, "premarket", base_url)
+    return _line_card("已收到每日推播的申請", line_cards.message(
+        "盤前推播", "申請收到了", ["開通後每天早上自動送", "現在打「盤前」也看得到"], [url and line_cards.link("看今天的盤前", url)]))
 
 
 def _radar_live_cache_is_fresh(snapshot, max_age_seconds=None):
@@ -21800,202 +20851,55 @@ def _line_screener_snapshot(mode, intraday=False):
 
 def _build_line_radar_pending_message(user_id, base_url=None,
                                       already_running=False):
-    """LINE 盤中雷達的立即回覆；真正掃描在背景完成後另行推送。"""
-    web_url = _line_feature_web_url(user_id, "radar", base_url)
-    state = ("已有另一個即時全市場掃描正在處理，完成後請重新輸入「雷達」查看。"
-             if already_running else
-             "已啟動即時全市場行情掃描；完成後會再推送本次真實前三名。")
-    contents = [
-        {"type": "text", "text": "🚨 雷達｜即時掃描已啟動",
-         "weight": "bold", "size": "xl", "color": "#1B2027"},
-        {"type": "text", "text": state, "size": "sm", "color": "#454C55",
-         "margin": "md", "wrap": True},
-        {"type": "text", "text": "LINE 不再卡住等待；掃描期間不展示舊報酬率，也不以舊資料冒充即時結果。",
-         "size": "xs", "color": "#767D85", "margin": "sm", "wrap": True},
-    ]
-    if web_url:
-        contents += [
-            {"type": "separator", "margin": "lg", "color": "#E8EAE6"},
-            {"type": "button", "style": "primary", "height": "sm",
-             "color": "#6E5228", "margin": "lg",
-             "action": {"type": "uri", "label": "查看雷達網頁入口",
-                        "uri": web_url}},
-        ]
-    return FlexSendMessage(
-        alt_text="🚨 雷達即時全市場掃描已啟動",
-        contents={"type": "bubble",
-                  "body": {"type": "box", "layout": "vertical",
-                           "contents": contents, "paddingAll": "18px",
-                           "backgroundColor": "#FFFFFF"},
-                  "styles": {"body": {"backgroundColor": "#FFFFFF"}}})
+    """盤中第一次查雷達的立即回覆；掃完另外送結果。"""
+    url = _line_feature_web_url(user_id, "radar", base_url)
+    return _line_card("雷達正在掃描", line_cards.message(
+        "選股", "雷達正在掃描", ["等一下再打一次「雷達」" if already_running else "掃完會自動傳給你"], [url and line_cards.link("先到網頁看", url)]))
 
 
-def build_line_screener_message(user_id, mode, base_url=None,
-                                _completed_live_scan=False):
-    """LINE 黑馬／雷達快速回傳前 5 檔；不使用 Loading，避免快速結果被等待畫面打斷。"""
-    mode = "radar" if str(mode).strip() == "radar" else "blackhorse"
-    label = "雷達" if mode == "radar" else "黑馬"
-    icon = "🚨" if mode == "radar" else "🐎"
-
-    intraday = mode == "radar" and _is_taiwan_intraday_window()
+def build_line_screener_message(user_id, base_url=None, _completed_live_scan=False):
+    """LINE 雷達：挑法和網頁雷達同一套；只讀算好的結果，盤中還沒掃過才啟動一次掃描。"""
+    intraday = _is_taiwan_intraday_window()
     if intraday and not _completed_live_scan:
         # 正常點擊只讀最近 10 分鐘定時快照；不因同一使用者再次輸入而重掃。
-        live_snapshot = None
-        if "_load_recent_live_radar_snapshot" in globals():
-            live_snapshot = _load_recent_live_radar_snapshot(
-                max_age_seconds=globals().get("RADAR_LIVE_SNAPSHOT_MAX_AGE_SECONDS", 10 * 60))
-        if live_snapshot and isinstance(live_snapshot.get("rows"), list):
-            return build_line_screener_message(
-                user_id, "radar", base_url, _completed_live_scan=True)
+        live = _load_recent_live_radar_snapshot(max_age_seconds=RADAR_LIVE_SNAPSHOT_MAX_AGE_SECONDS)
+        if live and isinstance(live.get("rows"), list):
+            return build_line_screener_message(user_id, base_url, _completed_live_scan=True)
         # 尚未有定時快照時只允許一次冷啟動；之後由排程接手每 10 分鐘更新。
         started = _start_screener_background_refresh(
             "radar", intraday=True, radar_deep_limit=48,
             on_complete=lambda: _push_line_with_retry(
-                user_id, build_line_screener_message(
-                    user_id, "radar", base_url, _completed_live_scan=True), reply=True),
+                user_id, build_line_screener_message(user_id, base_url, _completed_live_scan=True), reply=True),
             on_failure=lambda _exc: _push_line_with_retry(
-                user_id, TextSendMessage(
-                    text="❌ 雷達即時掃描未完成，公開行情資料源暫時無法回應；請稍後再輸入「雷達」重試。"), reply=True))
-        return _build_line_radar_pending_message(
-            user_id, base_url, already_running=not started)
+                user_id, TextSendMessage(text="雷達這次沒有掃完，請稍後再打一次「雷達」。"), reply=True))
+        return _build_line_radar_pending_message(user_id, base_url, already_running=not started)
 
-    snapshot, snapshot_source, is_realtime_memory = _line_screener_snapshot(
-        mode, intraday=intraday)
-    is_realtime_scan = bool(_completed_live_scan and mode == "radar" and snapshot)
-    live_scan_error = None
-    background_started = False
-    if is_realtime_scan:
-        scan_count = int((snapshot or {}).get("scan_universe_count") or
-                         (_screener_cache.get("radar") or {}).get("scan_universe_count") or 0)
-        snapshot_source = f"盤中即時全市場掃描（{scan_count or '全市場'}檔）"
-        is_realtime_memory = False
-    if snapshot is not None:
-        rows = list(snapshot.get("rows") or [])
-        source_date = snapshot.get("source_date")
-        # 非今日的快照只作明示日期的暫時結果；即時掃描成功時不啟動背景重算。
-        source_date_obj = source_date
-        if isinstance(source_date_obj, str):
-            try:
-                source_date_obj = date.fromisoformat(source_date_obj[:10])
-            except ValueError:
-                source_date_obj = None
-        if ((intraday and not (is_realtime_memory or is_realtime_scan)) or
-                (not intraday and
-                 (not source_date_obj or source_date_obj != taiwan_today()))):
-            background_started = _start_screener_background_refresh(
-                mode, intraday=intraday)
-    else:
-        rows = []
-        source_date = None
-        background_started = _start_screener_background_refresh(
-            mode, intraday=intraday)
+    snapshot, _source, is_live = _line_screener_snapshot("radar", intraday=intraday)
+    source_day = re.sub(r"\D", "", str((snapshot or {}).get("source_date") or ""))[:8]
+    is_live = bool(intraday and snapshot and (is_live or _completed_live_scan))
+    if not is_live and (intraday or source_day != taiwan_today().strftime("%Y%m%d")):
+        _start_screener_background_refresh("radar", intraday=intraday)
 
-    if mode == "blackhorse":
-        rows = [r for r in rows if r.get("score") is not None]
-        rows.sort(key=lambda r: r.get("score", -1), reverse=True)
-    else:
-        def line_radar_key(r):
-            breakout = (2 if r.get("breakout") == "季線新高"
-                        else (1 if r.get("breakout") else 0))
-            fatigue = -1 if (r.get("up_streak") or 0) >= 5 else 0
-            return (breakout + fatigue, r.get("vol_ratio") or 0,
-                    r.get("streak", 0), r.get("pct", 0))
-        rows.sort(key=line_radar_key, reverse=True)
+    found = _radar_rule_picks((snapshot or {}).get("rows"))
+    shown = found[:5]
+    levels = _line_many_levels([str(row["code"]) for row in shown]) if shown else {}
 
-    web_url = _line_feature_web_url(user_id, mode, base_url)
+    def under(row):
+        run, support = int(row.get("streak") or 0), levels[str(row["code"])].get("support")
+        return "　".join(bit for bit in ("60 天新高" if row["breakout"] == "季線新高" else "20 天新高", f"法人連買 {run} 天" if run > 1 else "", f"支撐 {line_cards.price(support)}" if support else "") if bit)
 
-    date_text = (source_date.isoformat() if hasattr(source_date, "isoformat")
-                 else str(source_date or "未標日期"))
-    if intraday and is_realtime_scan:
-        source_text = snapshot_source or "盤中即時全市場掃描"
-        finished_at = snapshot.get("scan_finished_at") if snapshot else None
-        if finished_at:
-            date_text = f"掃描完成 {str(finished_at)[:16].replace('T', ' ')}・法人資料日 {date_text}"
-        else:
-            date_text = f"掃描完成・法人資料日 {date_text}"
-    elif intraday and is_realtime_memory:
-        source_text = "盤中記憶體快取（5分鐘內）"
-        date_text = (f"行情快取時間 {taiwan_now().strftime('%Y-%m-%d %H:%M')}・"
-                     f"法人資料日 {date_text}")
-    elif intraday:
-        source_text = "最近收盤紀錄（盤中更新中）"
-        date_text = f"收盤資料日 {date_text}"
-    elif snapshot is not None:
-        source_text = snapshot_source
-    else:
-        source_text = "整理中"
-        date_text = "尚無可用資料日"
-    contents = [
-        {"type": "text", "text": f"{icon} {label}｜前 5 名",
-         "weight": "bold", "size": "xl", "color": "#1B2027"},
-        {"type": "text", "text": f"資料來源：{source_text}・資料日：{date_text}",
-         "size": "xs", "color": "#767D85", "margin": "sm", "wrap": True},
-    ]
-
-    if not rows:
-        if mode == "radar" and snapshot is not None:
-            diagnostics = (snapshot.get("radar_diagnostics") or
-                           (_screener_cache.get("radar") or {}).get("radar_diagnostics") or {})
-            empty_text = "目前這次即時掃描沒有可列入雷達的標的。\n" + _radar_empty_summary(
-                diagnostics, skipped_liquidity=snapshot.get("skipped", 0))
-        else:
-            empty_text = (f"目前沒有符合條件的{label}標的。" if snapshot is not None else
-                          f"{label}完整資料正在整理，這則訊息不等待全市場計算；請稍後重新輸入或點下方網頁入口。")
-        contents.append({"type": "text", "text": empty_text,
-                         "size": "sm", "color": "#767D85", "margin": "lg", "wrap": True})
-    else:
-        for rank, row in enumerate(rows[:5], 1):
-            name = str(row.get("name") or row.get("code") or "未命名")
-            code = str(row.get("code") or "")
-            if mode == "blackhorse":
-                score = row.get("score")
-                score_text = f"黑馬指數 {score}／100" if score is not None else "黑馬指數尚無資料"
-                growth = (f"・累計年增 {row['cum_yoy']:+.1f}%"
-                          if row.get("cum_yoy") is not None else "")
-                detail = f"{score_text}{growth}・法人連買 {row.get('streak', 0)} 日"
-            else:
-                pct = row.get("pct")
-                pct_text = f"{pct:+.2f}%" if pct is not None else "漲跌尚無資料"
-                state = row.get("radar_state") or row.get("breakout") or "雷達訊號"
-                tags = [t for t in (str(row.get("ma_cross") or ""),
-                                    str(row.get("macd_cross") or ""))
-                        if t in ("黃金交叉", "死亡交叉", "MACD 金叉", "MACD 死叉")]
-                cross_text = ("・" + "・".join(tags)) if tags else ""
-                detail = (f"{pct_text}・{state}{cross_text}・"
-                          f"法人連買 {row.get('streak', 0)} 日")
-            contents.append({
-                "type": "box", "layout": "vertical", "margin": "lg",
-                "contents": [
-                    {"type": "text", "text": f"#{rank} {name}（{code}）",
-                     "weight": "bold", "size": "md", "color": "#1B2027", "wrap": True},
-                    {"type": "text", "text": detail, "size": "sm",
-                     "color": "#454C55", "margin": "xs", "wrap": True},
-                ],
-            })
-
-    if web_url:
-        contents += [
-            {"type": "separator", "margin": "lg", "color": "#E8EAE6"},
-            {"type": "button", "style": "primary", "height": "sm",
-             "color": "#6E5228", "margin": "lg",
-             "action": {"type": "uri", "label": f"查看完整{label}分析",
-                        "uri": web_url}},
-        ]
-    else:
-        contents.append({"type": "text", "text": "網頁入口暫時無法建立，請稍後再試。",
-                         "size": "xs", "color": "#767D85", "margin": "lg", "wrap": True})
-
-    alt_lines = [f"{icon} {label}｜前 5 名｜資料日 {date_text}"]
-    for rank, row in enumerate(rows[:5], 1):
-        alt_lines.append(f"#{rank} {row.get('name') or row.get('code')}")
-    plain_text = "\n".join(alt_lines)
-    bubble = {
-        "type": "bubble",
-        "body": {"type": "box", "layout": "vertical", "contents": contents,
-                  "paddingAll": "18px", "backgroundColor": "#FFFFFF"},
-        "styles": {"body": {"backgroundColor": "#FFFFFF"}},
-    }
-    return FlexSendMessage(alt_text=plain_text[:400], contents=bubble)
+    rows = [(short_company_name(row.get("name") or row["code"]), str(row["code"]), line_cards.move(row.get("pct")), line_cards.tone(row.get("pct")), under(row),
+             line_cards.price(row.get("close")) if row.get("close") else "") for row in shown]
+    when = f"{_line_short_day(source_day)} 收盤" if len(source_day) == 8 else ""
+    if is_live:
+        try:
+            scanned = datetime.fromisoformat(str(snapshot.get("scan_finished_at") or "").replace("Z", "+00:00"))
+            when = f"{(scanned.astimezone(taiwan_now().tzinfo) if scanned.tzinfo else scanned):%H:%M} 掃描"
+        except ValueError:
+            when = "盤中"
+    return _line_card("雷達：" + ("、".join(row[0] for row in rows) or "目前沒有"), line_cards.picks(
+        f"雷達 {len(found)} 檔" if found else "雷達", [("", "", rows)], url=_line_feature_web_url(user_id, "radar", base_url), when=when,
+        empty="目前沒有符合的股票" if snapshot is not None else "還在整理，等一下再打一次「雷達」", others=[("籌碼", "籌碼"), ("波段", "波段")]))
 
 
 def _leaderboard_settlement_periods(today=None):
@@ -22111,37 +21015,14 @@ def _mark_leaderboard_settlement_sent(today, user_id, periods):
 
 
 def build_leaderboard_settlement_push(user_id, periods, base_url=None):
-    """LINE 結算提醒：月末與季末若同日，合併成一則訊息，並附個人排行榜入口。"""
-    labels = []
-    for kind, period_id, label in periods:
-        if kind == "month":
-            labels.append(f"📅 {label}")
-        elif kind == "season":
-            labels.append(f"🏆 {label} 賽季")
-    if not labels:
+    """排行榜結算提醒：名次、報酬、第一名和大盤；月末和季末同一天合成一則。"""
+    if not periods:
         return None
-    web_url = _line_feature_web_url(user_id, "leaderboard", base_url)
-    title = "🏁 排行榜已完成結算"
-    text = (
-        f"{title}\n\n"
-        + "\n".join(labels)
-        + "\n\n本期排行榜資料已更新完成，成績單已產生。"
-        + "\n前往排行榜查看你的最終排名、報酬與結算成績。"
-    )
-    if not web_url:
-        return TextSendMessage(text=text)
-    contents = [
-        {"type": "text", "text": title, "weight": "bold", "size": "xl", "color": "#1B2027"},
-        {"type": "text", "text": "\n".join(labels), "weight": "bold", "size": "md", "color": "#6E5228", "margin": "md", "wrap": True},
-        {"type": "text", "text": "本期排行榜資料已更新完成，成績單已產生。\n前往排行榜查看你的最終排名、報酬與結算成績。", "size": "sm", "color": "#454C55", "margin": "lg", "wrap": True},
-        {"type": "separator", "margin": "lg", "color": "#E8EAE6"},
-        {"type": "button", "style": "primary", "height": "sm", "color": "#6E5228", "margin": "lg",
-         "action": {"type": "uri", "label": "🏆 前往排行榜查看成績單", "uri": web_url}},
-    ]
-    return FlexSendMessage(
-        alt_text=(title + "｜" + "、".join(labels)),
-        contents={"type": "bubble", "body": {"type": "box", "layout": "vertical", "contents": contents, "paddingAll": "18px", "backgroundColor": "#FFFFFF"}, "styles": {"body": {"backgroundColor": "#FFFFFF"}}}
-    )
+    push = _leaderboard_app_push(periods)
+    result = _line_try("排行榜名次", lambda: _leaderboard_result(user_id, "month" if any(period[0] == "month" for period in periods) else "season"))
+    place, facts = result or (None, [])
+    return _line_card(f"{push['title']}\n{f'你第 {place} 名' if place else push['body']}", line_cards.alert(
+        push["title"], f"你第 {place} 名" if place else "", _line_feature_web_url(user_id, "leaderboard", base_url), "看成績單", "排行榜", facts=facts))
 
 
 def _leaderboard_app_push(periods):
@@ -24781,29 +23662,10 @@ def start_loading_animation(user_id, seconds=60, max_attempts=3, timeout=(2.0, 5
 
 
 def build_quick_reply():
-    """
-    輸入框上方的快捷列。它會跟著最新一則訊息，不會像選單卡片那樣被
-    後續訊息往上推走——使用者看完長長的黑馬報告後，不必往回捲找選單。
-    LINE 上限 13 顆，這裡只放最常用的。
-    """
-    items = [
-        ("📋 選單", "選單"),
-        ("☀️ 盤前", "盤前"),
-        ("🐎 黑馬", "黑馬"),
-        ("🚨 雷達", "雷達"),
-        ("🦸 籌碼", "籌碼"),
-        ("📂 自選", "自選"),
-        ("📊 解盤", "解盤"),
-        ("📰 新聞", "新聞"),
-        ("📅 行事曆", "行事曆"),
-        ("⚙️ 設定", "設定"),
-        ("🧪 測試", "測試通知"),
-        ("🌐 網頁", "網頁"),
-        ("📱 安裝教學", "安裝教學"),
-    ]
+    """輸入框上方的快捷列，跟著最新一則訊息；和選單卡同一組，不必往回捲。"""
     return QuickReply(items=[
-        QuickReplyButton(action=MessageAction(label=label, text=text))
-        for label, text in items
+        QuickReplyButton(action=MessageAction(label=label, text=label))
+        for label in ("持股", "自選", "雷達", "籌碼", "波段", "盤前", "解盤", "新聞", "行事曆", "網頁", "選單")
     ])
 
 
@@ -24834,137 +23696,12 @@ def build_admin_quick_reply():
     ])
 
 
-def build_menu_flex(is_admin_user=False):
-    """
-    彩色選單（Flex Message）。LINE 純文字無法上色，分色只能用 Flex。
-    版面上把「按鈕」與「說明」左右並排，比上下堆疊省一半高度，
-    說明文字仍保留給第一次使用的人看。
-    """
-    # (分區名稱, 主色, 按鈕底色（主色的淡色版）, [(指令, 說明)])
-    groups = [
-        ("市場動態", "#3A6EA5", "#E8EFF7", [
-            ("盤前", "美股、殖利率、VIX 與自選摘要"),
-            ("解盤", "盤後大盤與三大法人資金"),
-            ("產業地圖", "台股族群強弱與概念標籤"),
-        ]),
-        ("網頁版", "#6B4E9E", "#EFEAF7", [
-            ("網頁", "組合分析、交易紀錄、選股成效"),
-            ("安裝教學", "iPhone Safari／Android Chrome 加入主畫面，像 App 一樣使用"),
-        ]),
-        ("我的自選", "#2E7D5B", "#E6F1EC", [
-            ("自選", "持股評分、位階與支撐壓力"),
-            ("新聞", "自選股相關新聞與連結"),
-        ]),
-        ("選股策略", "#B5822A", "#F7EFDF", [
-            ("黑馬", "營收成長＋估值＋產業動能"),
-            ("雷達", "帶量突破、法人買超強勢股"),
-            ("籌碼超人", "投信、外資各自在認養與撤退的標的"),
-        ]),
-        ("行事曆", "#3E6B5A", "#E8F2ED", [
-            ("行事曆", "本月台股＋美國重要總經與 FOMC"),
-        ]),
-        ("通知設定", "#7A8290", "#EDEFF1", [
-            ("設定", "通知開關、冷卻與靜音時段"),
-            ("測試通知", "實際發送一則 LINE 測試推播"),
-            ("申請推播", "🔒 VIP 限定　每日盤前自動發送\n非 VIP 可直接點上方「盤前」查看相同內容"),
-            ("推播關", "停止每日自動發送"),
-        ]),
-    ]
-    if is_admin_user:
-        groups.append(("管理者通知", "#8A4B2A", "#F6E9E1", [
-            ("異常額度", "調整指定使用者每日異常提醒則數"),
-        ]))
-    def row(label, desc, tint):
-        """一列＝左邊指令按鈕（該分區的淡色底），右邊說明文字。"""
-        return {
-            "type": "box", "layout": "horizontal", "margin": "lg",
-            "alignItems": "center", "spacing": "md",
-            "contents": [
-                {
-                    "type": "button", "style": "secondary", "height": "md",
-                    "color": tint, "flex": 4, "adjustMode": "shrink-to-fit",
-                    "action": {"type": "message", "label": label, "text": label},
-                },
-                {
-                    # xxs 對長輩太小，放大到 sm 並把灰階加深以提高對比
-                    "type": "text", "text": desc, "size": "sm", "flex": 7,
-                    "color": "#6B737B", "wrap": True, "gravity": "center",
-                },
-            ],
-        }
-
-    body = [
-        {"type": "text", "text": "台股 BOT", "weight": "bold",
-         "size": "xxl", "color": "#1B2027"},
-        {"type": "text", "text": "點按鈕即可執行，或直接輸入股票代號　·　查詢約需 20 秒",
-         "size": "sm", "color": "#8E959C", "margin": "sm", "wrap": True},
-        {"type": "separator", "margin": "lg", "color": "#E8EAE6"},
-    ]
-
-    for title, color, tint, items in groups:
-        body.append({
-            "type": "box", "layout": "horizontal", "margin": "lg",
-            "alignItems": "center", "spacing": "sm",
-            "contents": [
-                {"type": "box", "layout": "vertical", "width": "4px", "height": "18px",
-                 "backgroundColor": color, "cornerRadius": "2px", "contents": []},
-                {"type": "text", "text": title, "size": "md", "weight": "bold",
-                 "color": color},
-            ],
-        })
-        for label, desc in items:
-            body.append(row(label, desc, tint))
-
-    # 這段是「怎麼用」的核心說明，原本是灰色小字容易被略過，
-    # 改成有底色的區塊＋深色文字，並把要輸入的內容獨立成一行放大。
-    def howto(label, cmd, note):
-        """
-        一組「怎麼打」的說明。指令與說明改成上下堆疊而非並排——
-        並排時只要指令一長（例如「分類 2330 短線」），右邊的說明就會
-        被擠到換行且對不齊，長度不一的幾行看起來會參差不齊。
-        """
-        return {
-            "type": "box", "layout": "vertical", "margin": "lg", "spacing": "none",
-            "contents": [
-                {"type": "text", "text": label, "size": "xs",
-                 "color": "#8E959C", "weight": "bold"},
-                {"type": "text", "text": cmd, "size": "lg", "weight": "bold",
-                 "color": "#1B2027", "wrap": True, "margin": "xs"},
-                {"type": "text", "text": note, "size": "xs",
-                 "color": "#8E959C", "wrap": True, "margin": "xs"},
-            ],
-        }
-
-    body += [
-        {"type": "separator", "margin": "xl", "color": "#E8EAE6"},
-        {"type": "text", "text": "也可以直接打字", "size": "md",
-         "weight": "bold", "color": "#1B2027", "margin": "lg"},
-        {"type": "box", "layout": "vertical", "margin": "md",
-         "backgroundColor": "#F4F5F2", "cornerRadius": "4px",
-         "paddingAll": "14px", "spacing": "sm",
-         "contents": [
-             howto("加入自選", "加 2330", "也可同時分類：加 2330 長線"),
-             howto("設定分類", "分類 2330 短線", "長線／短線／觀察"),
-             howto("移除自選", "刪 2330", "從清單移除"),
-             howto("查詢個股", "2330", "只打代號即可"),
-             howto("通知設定", "設定", "調整推播、異常提醒、冷卻與靜音"),
-             howto("測試推播", "測試通知", "實際發送一則 LINE 測試訊息"),
-             howto("管理每日額度（管理者）", "異常上限 3 10", "把第3位使用者的每日異常提醒上限改成10則"),
-         ]},
-        {"type": "separator", "margin": "lg", "color": "#EEF0EC"},
-        {"type": "text", "text": "作者：蔡秉軒　敬上", "size": "sm",
-         "color": "#8E959C", "margin": "md", "align": "end"},
-    ]
-
-    bubble = {
-        "type": "bubble",
-        "body": {
-            "type": "box", "layout": "vertical", "contents": body,
-            "paddingAll": "22px", "backgroundColor": "#FFFFFF",
-        },
-        "styles": {"body": {"backgroundColor": "#FFFFFF"}},
-    }
-    return FlexSendMessage(alt_text="台股 BOT 選單", contents=bubble)
+def build_menu_flex(user_id, base_url=None):
+    """選單卡：一格一個指令，按了就查；最下面進網頁。"""
+    root = public_web_base_url(base_url)
+    return _line_card("台股 BOT 選單", line_cards.menu(
+        LINE_MENU, lambda name: f"{root}/static/line-icons/{name}.png", _line_full_web_url(user_id, base_url, "/web/portfolio"),
+        _line_full_web_url(user_id, base_url, "/web/admin") if is_admin(user_id) else None))
 
 
 # ============================================================
@@ -25876,7 +24613,7 @@ def rate_limit_ok(key, kind="normal"):
     return True, 0
 
 
-HEAVY_COMMANDS = {"黑馬", "雷達", "籌碼", "籌碼超人", "認養", "盤前", "早安"}
+HEAVY_COMMANDS = {"黑馬", "選股", "轉折", "雷達", "籌碼", "籌碼超人", "認養", "盤前", "早安"}
 
 
 WORKBENCH_TOUCH_CSS = r'''
@@ -30561,7 +29298,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人',
     '/web/industry-map':'產業地圖','/web/stocks':'個股概況','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
   }};
-  appRouteKeys['/web/medals'] = 'more'; appTitles['/web/medals'] = '成就勳章';
+  appRouteKeys['/web/medals'] = 'more'; appTitles['/web/medals'] = '成就勳章'; appRouteKeys['/web/calendar'] = 'more'; appTitles['/web/calendar'] = '行事曆';
   // 賣出後走勢：定義在殼層而不是片段裡。
   // 片段內的腳本標籤在這個環境不會執行（實測過三版都沒用）。
   // 但殼層腳本一定會跑——籌碼分布的 window.loadPositionChips 就是這樣做的，
@@ -34021,7 +32758,8 @@ def web_admin_system(uid):
 # =========================
 # 國際經濟行事曆＋LINE 大行事曆
 # =========================
-_INTERNATIONAL_EVENTS_2026 = [
+# 美國數據和聯準會日程（日期是台灣看到的那天）；每年 12 月補下一年，來源 BLS、BEA、Federal Reserve。
+_INTERNATIONAL_EVENTS = [
     *[dict(date=d, title='美國 非農就業／失業率', category='🇺🇸 非農', source='BLS') for d in ['2026-01-09','2026-02-11','2026-03-06','2026-04-03','2026-05-08','2026-06-05','2026-07-02','2026-08-07','2026-09-04','2026-10-02','2026-11-06','2026-12-04']],
     *[dict(date=d, title='美國 CPI 消費者物價指數', category='🇺🇸 CPI', source='BLS') for d in ['2026-01-13','2026-02-13','2026-03-11','2026-04-10','2026-05-12','2026-06-10','2026-07-14','2026-08-12','2026-09-11','2026-10-14','2026-11-10','2026-12-10']],
     *[dict(date=d, title='美國 PPI 生產者物價指數', category='🇺🇸 PPI', source='BLS') for d in ['2026-02-27','2026-03-18','2026-04-14','2026-05-13','2026-06-11','2026-07-15','2026-08-13','2026-09-10','2026-10-15','2026-11-13']],
@@ -34034,19 +32772,30 @@ _INTERNATIONAL_EVENTS_2026 = [
         ('2026-10-29','美國 GDP 第三季初值＋個人所得與支出'),('2026-11-25','美國 GDP 第三季第二估＋個人所得與支出'),
         ('2026-12-23','美國 GDP 第三季第三估＋個人所得與支出')]],
     *[dict(date=d, title='FOMC 利率決策／會議', category='🏦 FOMC', source='Federal Reserve') for d in ['2026-01-29','2026-03-19','2026-04-30','2026-06-18','2026-07-30','2026-09-17','2026-10-29','2026-12-10']],
+    *[dict(date=d, title='美國 非農就業／失業率', category='🇺🇸 非農', source='BLS') for d in ['2027-01-08','2027-02-05','2027-03-05','2027-04-02','2027-05-07','2027-06-04','2027-07-02','2027-08-06','2027-09-03','2027-10-08','2027-11-05','2027-12-03']],
+    *[dict(date=d, title='美國 CPI 消費者物價指數', category='🇺🇸 CPI', source='BLS') for d in ['2027-01-13','2027-02-11','2027-03-10','2027-04-13','2027-05-12','2027-06-10','2027-07-14','2027-08-11','2027-09-14','2027-10-14','2027-11-10','2027-12-10']],
+    *[dict(date=d, title='美國 PPI 生產者物價指數', category='🇺🇸 PPI', source='BLS') for d in ['2027-01-14','2027-02-12','2027-03-12','2027-04-14','2027-05-13','2027-06-11','2027-07-15','2027-08-10','2027-09-10','2027-10-15','2027-11-12','2027-12-15']],
+    *[dict(date=d, title=f'美國 GDP {t}＋個人所得與支出', category='🇺🇸 BEA', source='BEA') for d,t in [
+        ('2027-01-28','第四季初值'),('2027-02-25','第四季第二估'),('2027-03-31','第四季第三估'),('2027-04-29','第一季初值'),
+        ('2027-05-27','第一季第二估'),('2027-06-25','第一季第三估'),('2027-07-29','第二季初值'),('2027-08-25','第二季第二估'),
+        ('2027-09-30','第二季第三估'),('2027-10-28','第三季初值'),('2027-11-24','第三季第二估'),('2027-12-22','第三季第三估')]],
+    # 2027 年 10 月的會議只談長期策略，不宣布利率，所以不列。
+    *[dict(date=d, title='FOMC 利率決策／會議', category='🏦 FOMC', source='Federal Reserve') for d in ['2027-01-28','2027-03-18','2027-04-29','2027-06-10','2027-07-29','2027-09-16','2027-11-18']],
 ]
 
 def _us_release_tw_time(iso_date, et_time='08:30'):
     try:
         d=date.fromisoformat(str(iso_date)); h,m=[int(x) for x in str(et_time).split(':')[:2]]
-        offset=12 if date(2026,3,8) <= d < date(2026,11,1) else 13
+        # 美國夏令時間：三月第二個星期日到十一月第一個星期日。
+        first=lambda month: date(d.year,month,1)+timedelta(days=(6-date(d.year,month,1).weekday())%7)
+        offset=12 if first(3)+timedelta(days=7) <= d < first(11) else 13
         return f'{(h+offset)%24:02d}:{m:02d}'
     except Exception:
         return str(et_time)
 
 def _international_calendar_events(year, month):
     out=[]
-    for e in _INTERNATIONAL_EVENTS_2026:
+    for e in _INTERNATIONAL_EVENTS:
         d=date.fromisoformat(e['date'])
         if d.year==int(year) and d.month==int(month):
             item=dict(e); item['display_date']=d.strftime('%m/%d')
@@ -34054,56 +32803,16 @@ def _international_calendar_events(year, month):
             out.append(item)
     return sorted(out,key=lambda x:(x['date'],x['display_time'],x['title']))
 
-def _line_big_calendar_flex(user_id=None, base_url=None, year=None, month=None):
-    today=taiwan_today(); year=int(year or today.year); month=max(1,min(12,int(month or today.month)))
-    if year!=2026: year=2026
-    intl=_international_calendar_events(year,month); intl_dates={e['date'] for e in intl}; weeks=calendar.monthcalendar(year,month)
-    cells=[]
-    for n in ['一','二','三','四','五','六','日']:
-        cells.append({'type':'box','layout':'vertical','flex':1,'alignItems':'center','contents':[{'type':'text','text':n,'size':'xxs','color':'#667085','weight':'bold'}]})
-    for week in weeks:
-        for num in week:
-            if not num:
-                cells.append({'type':'box','layout':'vertical','flex':1,'minHeight':'74px','paddingAll':'5px','contents':[{'type':'text','text':'　','size':'sm','color':'#FFFFFF','align':'center'},{'type':'text','text':'　','size':'xxs','color':'#FFFFFF','align':'center'}]}); continue
-            d=date(year,month,num); info=_twse_calendar_day_info(d); has=d.isoformat() in intl_dates; past=d < today
-            # 休市／假日統一用紅色；國際事件改用藍紫色。若同日兼有事件與休市，以紅色為主、事件用小點提示。
-            if not info['open']:
-                bg='#FFF0F0'; mark='休'; mc='#C62828'
-            elif has:
-                bg='#EEF2FF'; mark='●'; mc='#4F46E5'
-            elif d==today:
-                bg='#E8EFF7'; mark='開'; mc='#16803C'
-            else:
-                bg='#E8F5EC'; mark='開'; mc='#16803C'
-            if has and not info['open']:
-                mark='休 · ●'; mc='#C62828'
-            day_color='#7A8797' if past else '#172033'
-            if d==today: day_color='#172033' 
-            cells.append({'type':'box','layout':'vertical','flex':1,'paddingAll':'5px','cornerRadius':'7px','backgroundColor':bg,'contents':[
-                {'type':'text','text':str(num),'size':'sm','weight':'bold','align':'center','color':day_color},
-                {'type':'text','text':mark,'size':'xxs','align':'center','color':mc}]})
-    event_lines=[]
-    for e in intl[:12]:
-        e_date=date.fromisoformat(e['date']); past=e_date < today
-        event_lines.append({'type':'box','layout':'horizontal','spacing':'sm','margin':'sm','contents':[
-            {'type':'text','text':('✓ ' if past else '')+e['display_date'],'size':'xs','weight':'bold','color':'#7A8797' if past else '#344054','flex':2},
-            {'type':'text','text':e['display_time'],'size':'xs','color':'#98A2B3' if past else '#667085','flex':2},
-            {'type':'text','text':('已公布 · ' if past else '待公布 · ')+e['title'],'size':'xs','wrap':True,'color':'#7A8797' if past else '#172033','flex':7}]})
-    if not event_lines: event_lines=[{'type':'text','text':'本月沒有已納入的重要國際總經事件。','size':'sm','color':'#667085','wrap':True}]
-    op=sum(1 for w in weeks for n in w if n and _twse_calendar_day_info(date(year,month,n))['open']); cl=sum(1 for w in weeks for n in w if n and not _twse_calendar_day_info(date(year,month,n))['open'])
-    grid=[{'type':'box','layout':'horizontal','spacing':'xs','contents':cells[:7]}]
-    grid += [{'type':'box','layout':'horizontal','spacing':'xs','margin':'xs','contents':cells[7+i*7:14+i*7]} for i in range(len(weeks))]
-    body=[
-        {'type':'text','text':f'📅 {year} 年 {month} 月行事曆','size':'xl','weight':'bold','color':'#172033'},
-        {'type':'text','text':f'台股＋國際總經｜交易日 {op} 天・休市 {cl} 天','size':'xs','color':'#667085','margin':'sm'},
-        {'type':'separator','margin':'md','color':'#E4E7EC'},
-        {'type':'box','layout':'vertical','margin':'md','spacing':'xs','contents':grid},
-        {'type':'text','text':'🔵 國際重要事件　🟢 台股交易日　🔴 台股休市','size':'xxs','color':'#667085','margin':'md'},
-        {'type':'separator','margin':'md','color':'#E4E7EC'},
-        {'type':'text','text':'🌎 本月重要國際事件','size':'md','weight':'bold','color':'#172033','margin':'md'},
-        *event_lines,
-        {'type':'text','text':'資料來源：BLS／BEA／Federal Reserve／TWSE','size':'xxs','color':'#98A2B3','margin':'md','wrap':True}]
-    return FlexSendMessage(alt_text=f'{year}年{month}月行事曆',contents={'type':'bubble','size':'giga','body':{'type':'box','layout':'vertical','paddingAll':'16px','contents':body}})
+def _line_big_calendar_flex(user_id=None, base_url=None):
+    """行事曆卡：從這週一開始兩週，加上接下來的大事；整個月在網頁。"""
+    today = taiwan_today()
+    events = _my_calendar_events(user_id, today, today + timedelta(days=45))
+    busy, monday = {event["day"] for event in events}, today - timedelta(days=today.weekday())
+    days = [monday + timedelta(days=n) for n in range(14)]
+    strip = [(day.day, _twse_calendar_day_info(day)["open"], day in busy, day == today) for day in days]
+    rows = [(f"{event['day'].month}/{event['day'].day}", event["time"], event["title"]) for event in events[:6]]
+    return _line_card("接下來的大事：" + ("、".join(f"{day} {title}" for day, _, title in rows[:3]) or "最近沒有"), line_cards.calendar(
+        strip, rows, user_id and _line_full_web_url(user_id, base_url, "/web/calendar")))
 
 # V103：LINE 安裝教學圖片。圖片來自使用者提供的實際教學頁截圖，
 # 由程式內嵌，部署時不需要另外放靜態檔。
@@ -34344,7 +33053,7 @@ def web_install(uid):
 def web_admin_international_calendar():
     uid=current_web_user()
     if not uid or not is_admin(uid): return make_response('Forbidden',403)
-    today=taiwan_today(); year=2026; month=max(1,min(12,int(request.args.get('month',today.month) or today.month))); intl=_international_calendar_events(year,month)
+    today=taiwan_today(); year=today.year; month=max(1,min(12,int(request.args.get('month',today.month) or today.month))); intl=_international_calendar_events(year,month)
     rows=''.join(f'<div class="ical-event" style="{'opacity:.58;' if date.fromisoformat(e['date']) < today else ''}"><b>{'✓ 已公布 · ' if date.fromisoformat(e['date']) < today else '待公布 · '}{html.escape(e["display_date"])} {html.escape(e["display_time"])}</b><span>{html.escape(e["title"])}</span><small>{html.escape(e["source"])}</small></div>' for e in intl)
     months=''.join(f'<a class="ical-month {"active" if m==month else ""}" href="/web/admin/international-calendar?month={m}">{m}月</a>' for m in range(1,13))
     empty='<div class="more-note">本月沒有已納入的重要事件。</div>'
@@ -35498,7 +34207,7 @@ def web_positions(uid):
         if succeeded is None:
             succeeded = str(message or "").lstrip().startswith("✅")
         body = (
-            '<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-4">'
+            '<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-5">'
             f'<section class="p2-trade-result {"waiting" if pending else "success" if succeeded else "error"}" role="status">'
             f'<span class="p2-result-mark" aria-hidden="true">{"…" if pending else "✓" if succeeded else "!"}</span>'
             f'<h2>{"結果待確認" if pending else "記帳完成" if succeeded else "操作未完成"}</h2>'
@@ -36187,7 +34896,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     _p2_history_html = "".join(_p2_history_rows) or '<li class="p2-empty"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="9" y="13" width="30" height="24" rx="4"/><path d="M9 21h30M17 13v-3h14v3M18 29l4 4 8-8"/></svg>還沒有賣光的股票。全部賣出後，總共賺賠多少會列在這裡。</li>'
 
     body = f"""
-<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-4">
+<link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-5">
 <div id="portfolio-v2" data-marks-after="p4:lines">
 <style>{watch_groups.HOLDING_CSS}</style>
 <div data-wg-top style="min-height:60px"></div>
@@ -36221,6 +34930,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </div>
 {f'<div id="positions-quote-status" class="sub" style="margin:10px 0 0;{"" if _is_taiwan_intraday_window() else "display:none"}">現價約每 5 秒更新一次；暫時讀不到時，先顯示最後一筆價格。</div>' if positions else ''}
 {_exdiv_placeholder()}
+{'<button type="button" class="p6-copy" data-holdings-copy>複製持股文字</button>' if positions else ''}
 </section>
 <section class="p4-trend" id="p2-panel-trend" role="tabpanel" data-p2-panel="trend" hidden>{trend_panel}</section>
 <section class="p2-history-list" id="p2-panel-history" role="tabpanel" data-p2-panel="history" hidden><ul class="p2-timeline">{_p2_history_html}</ul></section>
@@ -36271,6 +34981,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/crash-replay.js?v=1" defer></script>
 <script src="/static/risk-check.js?v=3" defer></script>
 <script src="/static/trim-plan.js?v=3" defer></script>
+<script src="/static/holdings-copy.js?v=1" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
 {price_limits.JS}{live_quotes.JS}
 <script src="/static/watch-groups.js?v=6" defer></script>
@@ -36999,11 +35710,8 @@ def _saved_home_watch(uid, key):
     return None
 
 
-@app.route("/web/api/home-watch")
-@web_login_required
-def web_home_watch(uid):
-    """今日頁的支撐壓力和「要注意」；頁面先出來，這份隨後補上。"""
-    positions = merge_positions(get_positions(uid))
+def _home_watch_payload(uid, positions):
+    """支撐壓力和「要注意」：有五分鐘內的就用，舊一點的先用、背景重算；LINE 持股卡也用這份。"""
     codes = [str(p.get("code") or "").strip() for p in positions if p.get("code")][:40]
     key = (tuple(sorted(codes)), taiwan_today())
     hit = _HOME_WATCH_CACHE.get(key)
@@ -37013,11 +35721,18 @@ def web_home_watch(uid):
             _HOME_WATCH_CACHE[key] = hit
     age = time.time() - hit[0] if hit else None
     if hit and (age < _HOME_WATCH_FRESH_SECONDS or saved_after_last_close(hit[0], _HOME_WATCH_SETTLED)):
-        return jsonify(hit[1]), 200, {"Cache-Control": "private, max-age=60"}
+        return hit[1]
     if hit and (age < _HOME_WATCH_STALE_SECONDS or saved_after_last_close(hit[0])):
         _refresh_home_watch(uid, positions, codes, key)
-        return jsonify(hit[1]), 200, {"Cache-Control": "private, max-age=60"}
-    return jsonify(_build_home_watch(uid, positions, codes, key)), 200, {"Cache-Control": "private, max-age=60"}
+        return hit[1]
+    return _build_home_watch(uid, positions, codes, key)
+
+
+@app.route("/web/api/home-watch")
+@web_login_required
+def web_home_watch(uid):
+    """今日頁的支撐壓力和「要注意」；頁面先出來，這份隨後補上。"""
+    return jsonify(_home_watch_payload(uid, merge_positions(get_positions(uid)))), 200, {"Cache-Control": "private, max-age=60"}
 
 
 _WB_KLINE_LOCK = threading.Lock()
@@ -38088,35 +36803,6 @@ def _etf_trailing_distribution_metrics(meta, end_date, end_close, days=365):
             "count": len(records),
             "status": "verified" if annualized else "partial",
             "coverage_days": coverage_days}
-
-
-def _etf_distribution_label(policy):
-    return {
-        "distributing": "配息型",
-        "non_distributing": "不分配／累積型",
-        "unknown": "配息政策待確認",
-    }.get(str(policy or "unknown"), "配息政策待確認")
-
-
-def _etf_maturity_label(listing_date):
-    """只根據實際上市日標示資料成熟度，不用不存在的歷史資料補值。"""
-    if not listing_date:
-        return "資料成熟度：上市日待確認"
-    try:
-        listed = date.fromisoformat(str(listing_date)[:10])
-        today = taiwan_today()
-        months = (today.year - listed.year) * 12 + today.month - listed.month
-        if today.day < listed.day:
-            months -= 1
-        if months < 6:
-            return "資料成熟度：未滿 6 個月，暫不排名"
-        if months < 12:
-            return "資料成熟度：6 個月至未滿 1 年，短期觀察"
-        if months < 36:
-            return "資料成熟度：1 年至未滿 3 年，歷史較短"
-        return "資料成熟度：滿 3 年，可做完整長期比較"
-    except (TypeError, ValueError):
-        return "資料成熟度：上市日格式待確認"
 
 
 # ── ETF 商品績效排名 ──
@@ -39636,10 +38322,9 @@ def _push_zone_alerts():
         if is_user_quiet_hours(uid):
             continue
         for title, body, hit, kind in zone_alerts.messages(mine):
-            message = TextSendMessage(text=f"{title}\n{body}")
-            message._app_push = {"title": title, "body": body, "tag": f"zone-{hit[0]}-{kind}",
-                                 "url": zone_alerts.link(hit[0]) if len(hit) == 1 else "/web/notifications?kind=zone"}
             try:
+                message = _line_alert(uid, title, body, zone_alerts.link(hit[0]) if len(hit) == 1 else "/web/notifications?kind=zone",
+                                      f"zone-{hit[0]}-{kind}", "打開看 K 線" if len(hit) == 1 else "看每一檔")
                 _push_line_with_retry(uid, message)
                 sent += 1
             except Exception as exc:
@@ -46262,6 +44947,24 @@ def web_leaderboard_history(uid):
 <script>(function(){{var t=document.getElementById('historyTabs');if(!t)return;t.addEventListener('click',function(e){{var b=e.target.closest('button[data-history]');if(!b)return;var k=b.getAttribute('data-history');t.querySelectorAll('button').forEach(function(x){{x.classList.toggle('on',x===b)}});document.querySelectorAll('[data-history-panel]').forEach(function(x){{x.style.display=x.getAttribute('data-history-panel')===k?'':'none'}})}})}})();</script>'''
     return respond_page("排行榜歷史", body, "more")
 
+@app.route("/web/calendar")
+@web_login_required
+def web_calendar(uid):
+    """行事曆：美國數據、台股休市和自己的除權息，一次看一個月。"""
+    import calendar_page
+    today = taiwan_today()
+    first = calendar_page.parse_month(request.args.get("m", ""), today)
+    events = _my_calendar_events(uid, first, calendar_page.month_end(first))
+    return respond_page("行事曆", calendar_page.render(first, events, today, lambda day: _twse_calendar_day_info(day)["open"]), nav_active="more")
+
+
+@app.route("/web/api/holdings-text")
+@web_login_required
+def web_holdings_text(uid):
+    """持股頁「複製持股」要放進剪貼簿的文字。"""
+    return build_holdings_text(uid, limit=None), 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store"}
+
+
 @app.route("/web/more")
 @web_login_required
 def web_more(uid):
@@ -46289,6 +44992,7 @@ def web_more(uid):
     ])
     tools = group("工具", [
         row("/web/trades", "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", "交易紀錄", "買賣明細與已實現損益", nav, "slate"),
+        row("/web/calendar", "M4 6h16v14H4zM4 10h16M8 3v4m8-4v4", "行事曆", "美國數據、休市日和你的除權息", nav, "rose"),
     ])
     help_rows = group("說明", [
         row("/web/install", "M7 2h10v20H7zM11 18h2", "加入主畫面", "像 App 一樣從桌面打開", ' data-mp-install="1"', "slate"),
@@ -51985,41 +50689,6 @@ def _render_radar_empty_state(diagnostics=None, skipped_liquidity=0,
 </div>'''
 
 
-def _radar_empty_summary(diagnostics=None, skipped_liquidity=0):
-    """LINE 用的雷達零結果簡版漏斗；沒有診斷資料就明示未保存，不補猜數字。"""
-    if not isinstance(diagnostics, dict) or not diagnostics:
-        return "雷達本次沒有結果；詳細淘汰漏斗尚未保存，請查看網頁完成狀態。"
-    d = diagnostics
-    universe = int(d.get("universe_count") or 0)
-    buy_count = int(d.get("institution_buy_count") or 0)
-    pct_below = int(d.get("spark_pct_below_threshold_count") or 0)
-    pct_missing = int(d.get("spark_pct_missing_count") or 0)
-    quote_missing = int(d.get("quote_missing_count") or 0)
-    qualified = int(d.get("spark_qualified_count") or 0)
-    deep = int(d.get("deep_candidate_count") or 0)
-    price_missing = int(d.get("price_missing_count") or 0)
-    daily_limit = int(d.get("daily_limit_rejected_count") or 0)
-    liquidity = int(d.get("liquidity_rejected_count") or skipped_liquidity or 0)
-    final_count = int(d.get("final_count") or 0)
-    if universe <= 0:
-        reason = "沒有可用股票代號 universe"
-    elif buy_count <= 0:
-        reason = "法人資料沒有買超標的"
-    elif qualified <= 0:
-        reason = (f"法人買超 {buy_count} 檔中，{pct_below} 檔漲幅低於 1.5%，"
-                  f"{pct_missing + quote_missing} 檔缺即時行情／漲幅")
-    elif deep <= 0:
-        reason = f"即時漲幅達門檻的 {qualified} 檔沒有技術候選"
-    elif final_count <= 0:
-        reason = (f"技術候選 {deep} 檔中，缺價格 {price_missing} 檔、"
-                  f"超過單日範圍 {daily_limit} 檔、流動性排除 {liquidity} 檔")
-    else:
-        reason = "完成掃描後沒有標的通過最後條件"
-    return (f"全市場 {universe} 檔・法人買超 {buy_count} 檔・"
-            f"即時漲幅≥1.5% {qualified} 檔・技術候選 {deep} 檔・"
-            f"最終 {final_count} 檔\n主要原因：{reason}")
-
-
 def build_screener_data_quality(cum_yoy, valuation, industry_stats,
                                  cum_lots, price, mode=None):
     """只用現有資料標示選股資料完整度，不用缺資料猜測分數。"""
@@ -57165,48 +55834,18 @@ def callback():
 
 @handler.add(FollowEvent)
 def handle_follow(event):
-    """
-    新用戶加好友時自動送出歡迎訊息與選單。
-    不能假設新用戶會自己想到要輸入「選單」，也不能假設他會注意到
-    聊天室下方的圖文選單——第一次接觸就把可用功能攤開來給他看。
-    """
+    """新用戶加好友：先給選單卡，再用一段文字講清楚這不是投資建議。"""
     user_id = event.source.user_id
     add_user_to_db(user_id)
-
-    welcome = TextSendMessage(text=(
-        "歡迎加入台股 BOT 📈\n\n"
-        "我是你的台股公開資料整理助手，可以查行情、法人籌碼、"
-        "營收、估值，也能建立自己的自選股清單。\n\n"
-        "接下來會先送上功能選單，再補上使用前的重要說明；"
-        "你可以先從選單開始探索。"
-    ))
-    usage_notice = TextSendMessage(text=(
-        "⚠️ 使用前請先了解\n\n"
-        "本服務只做「公開資料的整理與呈現」，"
-        "不是投資建議，也不推薦任何個股。\n\n"
-        "・「黑馬」「雷達」是依公開數據排序的結果，"
-        "分數高不代表會漲，也不代表適合你\n"
-        "・所有評分都是作者自訂的規則，沒有經過專業認證\n"
-        "・資料來自證交所、櫃買中心與 Yahoo Finance，"
-        "可能延遲或有誤，請以官方公告為準\n"
-        "・投資有風險，盈虧由你自己承擔\n\n"
-        "🔒 關於你的資料\n"
-        "自選股與持股只用於產生你自己的分析，"
-        "作者不會查看個別使用者的持股內容。\n\n"
-        "📌 操作小提醒\n"
-        "較重的查詢會先顯示分析動畫；資料整理完成後會自動回傳結果。\n"
-        "不用重複快速點擊，同一使用者同時間只會執行一個重型查詢。\n\n"
-        "看得懂數字背後的意思再做決定，"
-        "不要因為看到一個分數就進場。\n\n"
-        "隨時輸入「選單」都能再叫出功能選單。\n\n"
-        "———\n"
-        "作者：蔡秉軒　敬上"
-    ))
+    notice = TextSendMessage(text=(
+        "歡迎！直接打股票代號（例如 2330）就能查。\n\n"
+        "使用前請先了解：這裡只整理公開資料，不是投資建議，也不推薦任何個股。"
+        "資料可能延遲或有誤，請以官方公告為準；投資有風險，盈虧由你自己承擔。\n\n"
+        "你的自選股和持股只用來產生你自己的分析。\n\n"
+        "作者：蔡秉軒"))
     try:
-        menu = build_menu_flex(is_admin(user_id))
-        menu.quick_reply = build_quick_reply()
-        # 順序固定為：歡迎文字 → 大型功能選單 → 使用前警語與操作建議。
-        line_bot_api.reply_message(event.reply_token, [welcome, menu, usage_notice])
+        notice.quick_reply = build_quick_reply()
+        line_bot_api.reply_message(event.reply_token, [build_menu_flex(_account_for_line(user_id)), notice])
     except Exception as e:
         print(f"❌ 歡迎訊息發送失敗 {user_id}: {e}")
 
@@ -57215,25 +55854,23 @@ def handle_follow(event):
 # LINE V95 UX：版本化自訂 APNG Loading → 背景分析 → 完成結果
 # ============================================================
 # V95 使用真正可見的自訂 APNG 雷達掃描動畫；資產路徑使用版本號，避免 LINE/CDN 沿用舊版靜態圖。
-# 黑馬／雷達不顯示 Loading；其他重型查詢使用 LINE 官方原生 Loading，完成後優先 Reply 正式結果。
+# 查詢都使用 LINE 官方原生 Loading，完成後優先 Reply 正式結果。
 # 官方原生 Loading 不會送出計費訊息；只對真正的重型查詢使用。
 _LINE_UX_CONFIG = {
     "quote":       {"emoji": "📊", "name": "個股", "seconds": 30,
                      "accent": "#2F6FD6", "stages": ["抓取即時行情", "分析估值與基本面", "整理法人與新聞"]},
-    "positions":   {"emoji": "🩺", "name": "自選健檢", "seconds": 45,
+    "positions":   {"emoji": "🩺", "name": "自選", "seconds": 45,
                      "accent": "#2B8A78", "stages": ["讀取你的自選股", "逐檔檢查五大因子", "整理需要注意的標的"]},
     "news":        {"emoji": "📰", "name": "新聞", "seconds": 35,
                      "accent": "#7956C7", "stages": ["整理最新新聞", "篩選個股相關事件", "濃縮成重點摘要"]},
     "premarket":   {"emoji": "🌅", "name": "盤前", "seconds": 45,
                      "accent": "#B78635", "stages": ["掃描美股與總經", "判讀對台股的可能影響", "整理今日盤前重點"]},
-    "debrief":     {"emoji": "🌙", "name": "盤後解盤", "seconds": 45,
+    "debrief":     {"emoji": "🌙", "name": "解盤", "seconds": 45,
                      "accent": "#526B91", "stages": ["整理今日大盤", "分析法人與量價", "濃縮盤後重點"]},
-    "chips":       {"emoji": "🦸", "name": "籌碼超人", "seconds": 45,
+    "chips":       {"emoji": "🦸", "name": "籌碼", "seconds": 45,
                      "accent": "#C26A2E", "stages": ["整理三大法人", "追蹤近十日方向", "找出籌碼轉折"]},
-    "turning":     {"emoji": "🔄", "name": "轉折觀察", "seconds": 35,
-                     "accent": "#5367B5", "stages": ["整理法人方向", "比對量價與趨勢", "確認轉折狀態"]},
-    "blackhorse":  {"emoji": "🐎", "name": "黑馬", "seconds": 0,
-                     "accent": "#765225", "stages": ["掃描候選股票", "計算五大因子", "重新排列黑馬排名"]},
+    "swing":       {"emoji": "📈", "name": "波段", "seconds": 0,
+                     "accent": "#5367B5", "stages": ["讀取名單", "計算賣出價", "整理結果"]},
     "radar":       {"emoji": "🚨", "name": "雷達", "seconds": 0,
                      "accent": "#C34848", "stages": ["掃描即時行情", "檢查量價與突破", "比對法人異常訊號"]},
     "positions_export": {"emoji": "📦", "name": "持股", "seconds": 30,
@@ -57508,35 +56145,6 @@ def line_loading_asset(feature):
     return app.response_class(data, mimetype="image/png", headers={"Cache-Control":"no-cache, no-store, must-revalidate", "Pragma":"no-cache", "Expires":"0"})
 
 
-def _line_loading_message(user_id, feature, base_url=None):
-    """自製等待卡：真正的功能專屬 APNG 動畫 + 功能名稱 + 不帶結果的分析階段。"""
-    cfg=_line_ux_config(feature); base=public_web_base_url(base_url)
-    asset_url=f"{base}/line-assets/loading-v99/{quote(str(feature), safe='')}.png"
-    stages=cfg.get("stages") or ["準備資料","分析中","整理結果"]
-    # LINE Flex 的文字本身不能做逐幀動畫；因此不要再假裝第一個「●」會自己跳。
-    # 改成：把三階段進度點直接畫進 APNG，讓活動點真的會 1→2→3 循環。
-    contents=[
-        {"type":"text","text":f"{cfg['emoji']} {cfg['name']}正在分析","weight":"bold","size":"xl","color":"#18283A"},
-        {"type":"text","text":"資料正在整理，完成後會自動回傳結果。","size":"sm","color":"#687586","wrap":True,"margin":"sm"},
-        {"type":"image","url":asset_url,"animated":True,"size":"full","aspectMode":"fit","aspectRatio":"12:5","margin":"md"},
-    ]
-    # 階段文字固定，動畫點改由上方 APNG 控制，避免畫面永遠卡在第一階段。
-    for idx,stage in enumerate(stages):
-        dot_url = f"{base}/line-assets/loading-v99/{quote(str(feature), safe='')}/stage-{idx}.png"
-        contents.append({
-            "type": "box", "layout": "horizontal", "alignItems": "center",
-            "margin": "md" if idx == 0 else "xs", "spacing": "xs",
-            "contents": [
-                {"type": "image", "url": dot_url, "animated": True, "size": "18px",
-                 "aspectMode": "fit", "flex": 0},
-                {"type": "text", "text": str(stage), "size": "sm",
-                 "color": "#454C55", "weight": "regular", "flex": 1}
-            ]
-        })
-    contents.append({"type":"text","text":"不用重複輸入，完成後我會自己回來。","size":"xs","color":"#9AA3AC","margin":"lg"})
-    return FlexSendMessage(alt_text=f"{cfg['emoji']} {cfg['name']}分析中",contents={"type":"bubble","body":{"type":"box","layout":"vertical","contents":contents,"paddingAll":"18px","backgroundColor":"#FFFFFF"},"styles":{"body":{"backgroundColor":"#FFFFFF"}}})
-
-
 def _line_async_normalize_result(result):
     if isinstance(result, (TextSendMessage, FlexSendMessage)):
         return result
@@ -57554,7 +56162,7 @@ def _line_async_normalize_result(result):
 
 
 def _line_async_query(user_id, feature, build_fn, reply_token, base_url=None,
-                      quick_reply_builder=None, web_code=None):
+                      quick_reply_builder=None):
     """先用 LINE 原生 Loading（不傳送訊息），完成後優先使用 Reply API。
 
     Reply Token 只能使用一次且須在 webhook 收到後一分鐘內使用。
@@ -57677,21 +56285,6 @@ def _line_async_query(user_id, feature, build_fn, reply_token, base_url=None,
             result = build_fn()
             outbound = _line_async_normalize_result(result)
             outbound_messages = outbound if isinstance(outbound, list) else [outbound]
-            if web_code and feature in {"quote", "etf"}:
-                web_url = _line_feature_web_url(user_id, feature, base_url, code=web_code)
-                for message in outbound_messages:
-                    if web_url and isinstance(message, FlexSendMessage):
-                        body = message.contents
-                        if isinstance(body, dict):
-                            body.setdefault("body", {}).setdefault("contents", [])
-                            body["body"]["contents"] += [
-                                {"type": "separator", "margin": "lg", "color": "#E8EAE6"},
-                                {"type": "button", "style": "primary", "height": "sm",
-                                 "color": "#6E5228", "margin": "md",
-                                 "action": {"type": "uri",
-                                            "label": ("查看完整個股分析" if feature == "quote" else "查看完整 ETF 分析"),
-                                            "uri": web_url}}
-                            ]
             _send_final_messages(outbound_messages)
             print(f"✅ LINE 背景查詢完成 {user_id} {cfg['name']}（{time.time()-t0:.1f}s，訊息數={len(outbound_messages)}，NativeLoading={'有' if loading_ok else '無'}）")
         except Exception as exc:
@@ -57737,75 +56330,6 @@ def _line_async_query(user_id, feature, build_fn, reply_token, base_url=None,
         return False
 
 
-def _line_hidden_holdings_flex(user_id, positions=None, prices=None, cash_amount=0.0):
-    """隱藏指令：依持股比例由高到低顯示配置長條與最近交易日漲幅；不顯示金額。"""
-    positions = (merge_positions(get_positions(user_id)) if positions is None else positions)
-    if not positions and not cash_amount:
-        return FlexSendMessage(alt_text="秉軒持股", contents={"type":"bubble","body":{"type":"box","layout":"vertical","contents":[{"type":"text","text":"目前沒有持股資料","weight":"bold","size":"lg"},{"type":"text","text":"請先在網頁持股頁新增持股。","size":"sm","color":"#667085","wrap":True,"margin":"md"}]}})
-    codes=[str(x.get("code") or "").strip() for x in positions if x.get("code")]
-    # This is a LINE report on the small single-instance Render service; cap
-    # its fan-out so a holdings query does not open eight concurrent fetches.
-    if prices is None:
-        prices=get_realtime_stocks_bulk(codes,workers=3,rng="1d",request_timeout=5) or {}
-    staged=[]; total_market=0.0; priced_position_count=0
-    for pos in positions:
-        code=str(pos.get("code") or "").strip(); shares=float(pos.get("shares") or 0); q=prices.get(code) or {}
-        try: price=float(q.get("close") or q.get("price") or 0)
-        except (TypeError,ValueError): price=0
-        market=price*shares if shares > 0 and 0 < price < float("inf") else 0
-        if market > 0:
-            priced_position_count += 1
-            total_market += market
-        staged.append((pos,price,market,q))
-    positive_positions = sum(1 for pos in positions if float(pos.get("shares") or 0) > 0)
-    total_assets = total_market + (cash_amount or 0)
-    weights_complete = cash_amount is not None and positive_positions == priced_position_count and total_assets > 0
-    rows=[]
-    for pos,price,market,q in staged:
-        code=str(pos.get("code") or "").strip()
-        weight=market/total_assets*100 if weights_complete else None
-        # 休市時沿用最新交易日的日漲跌，並把資料日期標出來，不冒稱為今日變化。
-        today_pct=None
-        for key in ("pct","change_pct","pct_change","changePercent","percent","regularMarketChangePercent","today_change_pct","daily_change_pct"):
-            try:
-                if q.get(key) is not None:
-                    today_pct=float(q.get(key)); break
-            except (TypeError,ValueError):
-                pass
-        observed_raw = str(q.get("close_date") or "").strip()
-        observed_day = observed_raw.replace("-", "").replace("/", "")[:8]
-        current_day = taiwan_today().strftime("%Y%m%d")
-        if len(observed_day) != 8 or not observed_day.isdigit() or observed_day > current_day:
-            today_pct = None
-            observed_day = ""
-        pct_label = "今日漲跌" if observed_day == current_day else "最近交易日漲跌"
-        pct_date = (f"{observed_day[:4]}-{observed_day[4:6]}-{observed_day[6:8]}"
-                    if observed_day and observed_day != current_day and today_pct is not None else None)
-        name=short_company_name(stock_display_name(code,None,q.get("name")))
-        quote_note = str(q.get("updated_at") or q.get("trade_at") or
-                         (f"{observed_day[:4]}-{observed_day[4:6]}-{observed_day[6:8]}" if observed_day else "行情時間未提供"))
-        quote_note += " · " + str(q.get("source") or "最近可用行情")
-        limit_state = None
-        if today_pct is not None:
-            try:
-                upper = float(q.get("limit_up") or 0)
-                lower = float(q.get("limit_down") or 0)
-                if 0 < lower < upper:
-                    if abs(price - upper) < 0.001:
-                        limit_state = "漲停"
-                    elif abs(price - lower) < 0.001:
-                        limit_state = "跌停"
-            except (TypeError, ValueError):
-                pass
-        rows.append((name,code,weight,today_pct,quote_note,limit_state,pct_label,pct_date))
-    rows.append(("現金", "cash", cash_amount / total_assets * 100 if weights_complete else None,
-                 None, "", None))
-    rows.sort(key=lambda r:(r[2] is not None, r[2] or 0), reverse=True)
-    from line_holdings_layout import render_holdings
-    contents = render_holdings(rows)
-    return FlexSendMessage(alt_text="秉軒持股配置比例",contents={"type":"bubble","size":"mega","body":{"type":"box","layout":"vertical","paddingAll":"18px","contents":contents[:48]}})
-
-
 def _line_fugle_holdings_quotes(user_id, codes):
     """Read only the requesting owner's recent, same-day private collector rows."""
     service = globals().get("_fugle_background_service")
@@ -57837,336 +56361,15 @@ except Exception as _sharing_config_error:
     print("LINE具名持股分享設定檢查未完成：" + type(_sharing_config_error).__name__, flush=True)
 
 
-def _line_shared_owner_portfolio_flex():
+def _line_shared_owner_portfolio_flex(url=None):
+    """公開的持股卡。url 是「查的人」自己的登入連結，絕不能用持股主人的。"""
     from line_portfolio_sharing import SharingSettings
     owner = SharingSettings(get_db_connection, release_db_connection, os.environ).owner()
     if not owner:
         return TextSendMessage(text="秉軒的持股暫時無法讀取，請稍後再試。")
     # Everyone receives the same owner's public report. Never use requester ID
     # to select the portfolio; private web / trading access stays unchanged.
-    return _line_hidden_combined_portfolio_flex(owner)
-
-
-def _line_hidden_combined_portfolio_flex(user_id):
-    """單一隱藏指令：上半部顯示持股配置，下半部接續最近交易日操作日報。"""
-    started = time.monotonic()
-    print("🧭 LINE 持股報告階段=開始", flush=True)
-    positions = merge_positions(get_positions(user_id))
-    codes = list(dict.fromkeys(str(x.get("code") or "").strip()
-                               for x in positions if x.get("code")))
-    print("🧭 LINE 持股報告階段=持股讀取完成 檔數=%s" % len(codes), flush=True)
-    # Use the recent per-user quote snapshot first. During market hours only,
-    # refresh from the official MIS batch endpoint; do not make LINE wait for
-    # a per-symbol Yahoo history fan-out after a cold start.
-    prices = _load_line_holdings_quote_snapshot(user_id, codes) if codes else {}
-    fugle_quotes = _line_fugle_holdings_quotes(user_id, codes) if codes else {}
-    missing_live = [code for code in codes if code not in fugle_quotes]
-    if missing_live and _is_taiwan_intraday_window():
-        try:
-            fresh = _fetch_twse_mis_quotes(
-                missing_live, market_suffix=_home_market_suffix_map(missing_live),
-                force_refresh=True, cache_result=False, quick_mode=True)
-            prices.update(fresh or {})
-        except Exception as quote_exc:
-            print("⚠️ LINE 官方盤中行情刷新失敗：%s" % type(quote_exc).__name__, flush=True)
-    # A fallback cannot overwrite a fresh, owner-scoped Fugle observation.
-    prices.update(fugle_quotes)
-    def _has_close(quote):
-        try:
-            return isinstance(quote, dict) and float(quote.get("close") or quote.get("price") or 0) > 0
-        except (TypeError, ValueError):
-            return False
-
-    # 休市或開盤前沒有官方盤中報價時，補抓最近日 K 收盤；週末快取週期
-    # 已固定指向上週五的 postclose key，因此不會把週五資料標成今日行情。
-    missing_quotes = [code for code in codes if not _has_close(prices.get(code))]
-    closed_market = not _is_taiwan_intraday_window()
-    fallback_codes = codes if closed_market else []
-    if fallback_codes:
-        try:
-            fallback = get_realtime_stocks_bulk(
-                fallback_codes, workers=3, rng="1d", skip_mis=True, request_timeout=5) or {}
-            recovered = 0
-            for code, quote in fallback.items():
-                if _has_close(quote):
-                    existing = prices.get(code) or {}
-                    old_day = str(existing.get("close_date") or "").replace("-", "").replace("/", "")[:8]
-                    new_day = str(quote.get("close_date") or "").replace("-", "").replace("/", "")[:8]
-                    if (not _has_close(existing) or not old_day or
-                            (new_day and new_day > old_day) or
-                            (closed_market and new_day == old_day and not existing.get("close_is_final"))):
-                        prices[code] = quote
-                        recovered += 1
-            print("🕒 LINE 休市／缺漏收盤回退 已更新=%s/%s" % (recovered, len(fallback_codes)), flush=True)
-        except Exception as quote_exc:
-            print("⚠️ LINE 最近收盤回退失敗：%s" % type(quote_exc).__name__, flush=True)
-    missing_quotes = [code for code in codes if not _has_close(prices.get(code))]
-    print("⚡ LINE 持股行情快照命中 %s/%s；缺漏不阻塞回覆" % (
-        len(codes) - len(missing_quotes), len(codes)), flush=True)
-    print("🧭 LINE 持股報告階段=持股行情完成 已取得=%s/%s 耗時=%.1fs" % (
-        sum(1 for code in codes if _has_close(prices.get(code))), len(codes), time.monotonic()-started), flush=True)
-    cash_amount = get_portfolio_cash(user_id)
-    holdings_msg = _line_hidden_holdings_flex(user_id, positions=positions, prices=prices, cash_amount=cash_amount)
-    report_msg = _line_hidden_operation_report(user_id, positions=positions, price_map=prices, cash_amount=cash_amount)
-    print("🧭 LINE 持股報告階段=日報完成 總耗時=%.1fs" % (time.monotonic()-started), flush=True)
-    # line-bot-sdk v3 的 FlexSendMessage.contents 通常是 FlexContainer 物件，
-    # 不是 dict。先轉成 JSON dict 再合併；否則 isinstance(dict) 判斷失敗，
-    # 持股與日報內容都會被丟掉，最後只剩「近期操作日報」標題。
-    def _flex_container_to_dict(value):
-        if isinstance(value, dict):
-            return value
-        if value is None:
-            return {}
-        for method_name in ("as_json_dict", "to_dict"):
-            method = getattr(value, method_name, None)
-            if callable(method):
-                try:
-                    converted = method()
-                    if isinstance(converted, dict):
-                        return converted
-                except Exception:
-                    pass
-        try:
-            import json
-            if hasattr(value, "model_dump"):
-                converted = value.model_dump(mode="json", exclude_none=True)
-                if isinstance(converted, dict):
-                    return converted
-            if hasattr(value, "dict"):
-                converted = value.dict(exclude_none=True)
-                if isinstance(converted, dict):
-                    return converted
-            converted = json.loads(json.dumps(value, default=lambda obj: obj.as_json_dict()))
-            return converted if isinstance(converted, dict) else {}
-        except Exception as exc:
-            print(f"⚠️ Flex 合併內容轉換失敗：{type(value).__name__}: {exc}")
-            return {}
-
-    holdings_bubble = _flex_container_to_dict(getattr(holdings_msg, "contents", None))
-    report_bubble = _flex_container_to_dict(getattr(report_msg, "contents", None))
-    holdings_body = holdings_bubble.get("body", {}) if isinstance(holdings_bubble, dict) else {}
-    report_body = report_bubble.get("body", {}) if isinstance(report_bubble, dict) else {}
-    holdings_contents = list(holdings_body.get("contents", []) or [])
-    report_contents = list(report_body.get("contents", []) or [])
-
-    # 組成一張長圖卡：先持股、再操作日報，不再分兩次輸入指令。
-    # Flex body 的 contents 有數量限制，因此優先保留持股摘要與日報標題/欄位，
-    # 若內容過長則截斷日報最末端，不影響前面的持股配置。
-    contents = holdings_contents + [
-        {"type": "separator", "margin": "xl", "color": "#DDE5ED"},
-        {"type": "text", "text": "近期操作日報", "size": "xl", "weight": "bold", "color": "#203449", "margin": "xl"},
-    ]
-    # 日報本身已包含標題與日期；避免重複標題，只保留日期及下方表格內容。
-    report_contents = [x for x in report_contents if not (x.get("type") == "text" and x.get("text") == "操作日報")]
-    contents.extend(report_contents)
-    contents = contents[:48]
-    return FlexSendMessage(
-        alt_text="高雄許光漢持股與操作日報",
-        contents={"type": "bubble", "size": "giga", "body": {"type": "box", "layout": "vertical", "paddingAll": "14px", "spacing": "none", "contents": contents}},
-    )
-
-
-def _line_hidden_operation_report(user_id, positions=None, price_map=None, cash_amount=0.0):
-    """隱藏指令：以網站操作日報下半部為模板，只顯示最近一個交易日，不顯示金額與說明文字；狀態標籤使用合法 Flex box 容器。"""
-    positions = merge_positions(get_positions(user_id)) if positions is None else positions
-    price_map = dict(price_map or {})
-    held_value = 0.0
-    weights_complete = cash_amount is not None
-    for position in positions:
-        shares = float(position.get("shares") or 0)
-        if shares <= 0:
-            continue
-        quote = price_map.get(position.get("code")) or {}
-        try:
-            price = float(quote.get("close") or quote.get("price") or 0)
-        except (TypeError, ValueError):
-            price = 0
-        if not 0 < price < float("inf"):
-            weights_complete = False
-            break
-        held_value += price * shares
-    total_assets = held_value + (cash_amount or 0) if weights_complete else 0.0
-    logs = _filter_voided_same_day_logs(get_position_change_logs(user_id, limit=100) or [])
-    if not logs:
-        return FlexSendMessage(alt_text="秉軒操作日報", contents={"type":"bubble","size":"mega","body":{"type":"box","layout":"vertical","paddingAll":"16px","contents":[{"type":"text","text":"操作日報","size":"xl","weight":"bold","color":"#203449"},{"type":"text","text":"目前沒有操作紀錄。","size":"sm","color":"#667085","margin":"md"}]}})
-
-    # 日報只取「最近一個確實有有效操作」的日期：若今天沒有任何有效操作，
-    # 自動往前找上一個有操作的交易日，不顯示空白的當日區塊，也不硬顯示今天日期。
-    # 過濾掉日期無效、股數變動為 0、或不是加減碼的殘留日誌後，再挑最新日期。
-    dated = []
-    for item in logs:
-        trade_day = _position_change_date(item.get("trade_date"))
-        action = str(item.get("action") or "").strip()
-        try:
-            delta = int(float(item.get("shares_delta") or 0))
-        except (TypeError, ValueError):
-            delta = 0
-        if trade_day is None or delta == 0 or action not in {"add", "reduce"}:
-            continue
-        dated.append((trade_day, item))
-    valid_dates = [trade_day for trade_day, _ in dated]
-    latest_day = max(valid_dates) if valid_dates else None
-    logs = [item for trade_day, item in dated if trade_day == latest_day] if latest_day else []
-    if not logs:
-        return FlexSendMessage(
-            alt_text="近期操作日報",
-            contents={"type":"bubble","size":"mega","body":{"type":"box","layout":"vertical","paddingAll":"16px","contents":[
-                {"type":"text","text":"近期操作日報","size":"xl","weight":"bold","color":"#203449"},
-                {"type":"text","text":"目前沒有有效的持股操作紀錄。","size":"sm","color":"#667085","margin":"md","wrap":True}
-            ]}}
-        )
-
-    try:
-        codes = sorted({str(x.get("code") or "").strip() for x in positions + logs if x.get("code")})
-        def _has_close(quote):
-            try:
-                return isinstance(quote, dict) and float(quote.get("close") or quote.get("price") or 0) > 0
-            except (TypeError, ValueError):
-                return False
-        missing_codes = [code for code in codes if not _has_close(price_map.get(code))]
-        if missing_codes:
-            print("⚠️ LINE 操作日報行情快照缺漏 %s 檔；略過逐檔補抓" % (
-                len(missing_codes)), flush=True)
-        enriched = enrich_position_change_logs(logs, positions, price_map, total_assets)
-        # LINE 日報與網頁一致：同一交易日、同一股票的多筆原始操作合併成一列。
-        # 例如同一天「新增 +1」和「加碼 +1」合併為「新增」一列，而不是重複顯示。
-        merged_by_code = {}
-        for entry in sorted(enriched, key=lambda x: int(x.get("id") or 0)):
-            code = str(entry.get("code") or "").strip()
-            if not code:
-                continue
-            delta = int(float(entry.get("shares_delta") or 0))
-            if code not in merged_by_code:
-                merged = dict(entry)
-                merged["shares_delta"] = delta
-                merged["_first_before"] = entry.get("shares_before")
-                merged["_last_after"] = entry.get("shares_after")
-                merged["_first_id"] = int(entry.get("id") or 0)
-                merged["_event_weight_known"] = entry.get("event_weight") is not None
-                merged["_event_weight_sum"] = float(entry.get("event_weight")) if entry.get("event_weight") is not None else 0.0
-                merged_by_code[code] = merged
-            else:
-                merged = merged_by_code[code]
-                merged["shares_delta"] = int(merged.get("shares_delta") or 0) + delta
-                merged["_last_after"] = entry.get("shares_after", merged.get("_last_after"))
-                if entry.get("event_weight") is None:
-                    merged["_event_weight_known"] = False
-                else:
-                    merged["_event_weight_sum"] += float(entry.get("event_weight"))
-                # 同一股票合併後的變動幅度，以當日第一筆操作前持股為基準。
-                merged["trade_price"] = entry.get("trade_price", merged.get("trade_price"))
-        merged_enriched = []
-        for code, merged in merged_by_code.items():
-            net_delta = int(merged.get("shares_delta") or 0)
-            before = int(merged.get("_first_before") or 0)
-            after = max(0, int(merged.get("_last_after") or 0))
-            merged["shares_before"] = before
-            merged["shares_after"] = after
-            merged["change_pct"] = (net_delta / before * 100) if before > 0 else None
-            merged["event_weight"] = (merged.get("_event_weight_sum")
-                                       if merged.get("_event_weight_known") else None)
-            merged["action"] = "add" if net_delta > 0 else "reduce" if net_delta < 0 else merged.get("action")
-            merged["id"] = merged.get("_first_id")
-            for internal_key in ("_first_before", "_last_after", "_first_id", "_event_weight_sum", "_event_weight_known"):
-                merged.pop(internal_key, None)
-            if net_delta != 0:
-                merged_enriched.append(merged)
-        enriched = merged_enriched
-    except Exception as exc:
-        print(f"⚠️ 隱藏操作日報整理失敗：{exc}")
-        enriched, price_map = logs, {}
-
-    palette = {"加碼": ("#D93025", "#FDECEA"), "減碼": ("#18845B", "#E7F5EE"), "刪除": ("#667085", "#EEF1F5"), "新增": ("#376A9B", "#EAF2F8")}
-    day_text = latest_day.strftime("%Y/%m/%d") if latest_day else "最近交易日"
-    navy, muted, line, pale = "#203449", "#5B7085", "#DDE5ED", "#F4F7FB"
-    body = [
-        {"type":"text","text":"操作日報","size":"xl","weight":"bold","color":navy},
-        {"type":"text","text":day_text,"size":"md","weight":"bold","color":"#2D6F9F","margin":"sm"},
-        {"type":"separator","margin":"md","color":"#E5EAF0"},
-        {"type":"box","layout":"horizontal","paddingAll":"9px","backgroundColor":"#F7F9FC","contents":[
-            {"type":"text","text":"標的","size":"xs","weight":"bold","color":muted,"flex":3,"wrap":True},
-            {"type":"text","text":"狀態","size":"xs","weight":"bold","color":muted,"align":"center","flex":1,"wrap":True},
-            {"type":"text","text":"持股變動","size":"xs","weight":"bold","color":muted,"align":"center","flex":2,"wrap":True},
-            {"type":"text","text":"持股變動幅度","size":"xs","weight":"bold","color":muted,"align":"center","flex":2,"wrap":True},
-            {"type":"text","text":"目前權重\n權重變動","size":"xs","weight":"bold","color":muted,"align":"end","flex":2,"wrap":True}
-        ]},
-        {"type":"separator","color":"#E5EAF0"}
-    ]
-
-    # 和網站一樣依操作狀態分組，分組標題帶筆數；不顯示成交價、成本或任何金額。
-    grouped = []
-    for label in ("加碼", "減碼", "刪除", "新增"):
-        group_items = []
-        for item in enriched:
-            status, _ = _position_change_journal_status(item)
-            if status == label:
-                group_items.append(item)
-        if group_items:
-            grouped.append((label, group_items))
-
-    for label, group_items in grouped:
-        state_color, state_bg = palette.get(label, ("#376A9B", "#EAF2F8"))
-        # 四種操作分類都使用各自狀態色的淡底：加碼淡紅、減碼淡綠、刪除淡灰、新增淡藍。
-        # 與下方狀態標籤共用同一組 palette，避免只有加碼有底色。
-        group_bg = state_bg
-        body.append({"type":"box","layout":"horizontal","paddingAll":"10px","backgroundColor":group_bg,"margin":"none","contents":[
-            {"type":"text","text":label,"size":"md","weight":"bold","color":state_color,"flex":0},
-            {"type":"text","text":f"{len(group_items)} 檔","size":"sm","weight":"bold","color":muted,"margin":"md","flex":1}
-        ]})
-        body.append({"type":"separator","color":"#E1E7EE"})
-        for item in sorted(group_items, key=lambda row: row.get("current_weight") or 0, reverse=True):
-            code = str(item.get("code") or "").strip()
-            status, _ = _position_change_journal_status(item)
-            delta = item.get("shares_delta")
-            try:
-                delta_num = int(delta)
-                delta_text = "…"
-            except (TypeError, ValueError):
-                delta_num, delta_text = None, "…"
-            # LINE 操作日報依使用者要求不顯示實際股數，也不顯示操作前後股數。
-            share_detail = ""
-            ratio = item.get("change_pct")
-            try:
-                ratio_text = ("100.00%" if status == "新增" else f"{float(ratio):+.2f}%") if ratio is not None or status == "新增" else "—"
-            except (TypeError, ValueError):
-                ratio_text = "—"
-            weight = item.get("current_weight")
-            try:
-                weight_text = f"{float(weight):.2f}%" if weight is not None else "待確認"
-            except (TypeError, ValueError):
-                weight_text = "待確認"
-            event_weight = item.get("event_weight")
-            try:
-                event_weight_num = float(event_weight) if event_weight is not None else None
-                event_weight_text = f"{event_weight_num:+.2f}%" if event_weight_num is not None else "待確認"
-            except (TypeError, ValueError):
-                event_weight_num, event_weight_text = None, "待確認"
-            name = short_company_name(stock_display_name(code, None, (price_map.get(code) or {}).get("name")))
-            delta_color = "#D93025" if delta_num is not None and delta_num > 0 else "#18845B" if delta_num is not None and delta_num < 0 else navy
-            event_color = "#D93025" if event_weight_num is not None and event_weight_num > 0 else "#18845B" if event_weight_num is not None and event_weight_num < 0 else muted
-            left_contents = [
-                {"type":"text","text":name,"size":"sm","weight":"bold","color":navy,"wrap":True},
-                {"type":"text","text":code,"size":"xs","color":muted,"margin":"xs"}
-            ]
-            # LINE Flex Message 的 text 元件不支援 backgroundColor / paddingAll / cornerRadius。
-            # 將狀態文字包在 box 容器，避免整張 Flex 因不合法屬性被 LINE API 拒絕。
-            status_cell = {"type":"box","layout":"vertical","backgroundColor":state_bg,"cornerRadius":"8px","paddingAll":"4px","contents":[{"type":"text","text":status,"size":"xs","weight":"bold","color":state_color,"align":"center","wrap":True}]}
-            delta_contents = [{"type":"text","text":delta_text,"size":"sm","weight":"bold","color":delta_color,"align":"center","wrap":True}]
-            if share_detail:
-                delta_contents.append({"type":"text","text":share_detail,"size":"xxs","color":muted,"align":"center","wrap":True,"margin":"xs"})
-            body.append({"type":"box","layout":"horizontal","paddingAll":"10px","spacing":"xs","backgroundColor":"#FFFFFF","contents":[
-                {"type":"box","layout":"vertical","flex":3,"contents":left_contents},
-                {"type":"box","layout":"vertical","flex":1,"contents":[status_cell]},
-                {"type":"box","layout":"vertical","flex":2,"contents":delta_contents},
-                {"type":"box","layout":"vertical","flex":2,"contents":[{"type":"text","text":ratio_text,"size":"sm","weight":"bold","color":navy,"align":"center","wrap":True}]},
-                {"type":"box","layout":"vertical","flex":2,"contents":[
-                    {"type":"text","text":weight_text,"size":"sm","weight":"bold","color":navy,"align":"end","wrap":True},
-                    {"type":"text","text":event_weight_text,"size":"xs","weight":"bold","color":event_color,"align":"end","wrap":True,"margin":"xs"}
-                ]}
-            ]})
-            body.append({"type":"separator","color":line})
-
-    return FlexSendMessage(alt_text="秉軒操作日報", contents={"type":"bubble","size":"giga","body":{"type":"box","layout":"vertical","paddingAll":"12px","spacing":"none","contents":body[:48]}})
+    return _line_public_portfolio(owner, url)
 
 
 def _reply_taiex_line_card(event, payload):
@@ -58215,27 +56418,22 @@ def _line_link_account_summary(cur, account):
     return email, holdings, watch
 
 
+def _my_calendar_events(user_id, start, end):
+    """這段日子的大事，加上我手上股票的除權息；LINE 行事曆卡和網頁行事曆同一份。"""
+    import exdividend
+    events = _calendar_events_between(start, end)
+    positions = _line_try("持股", lambda: merge_positions(get_positions(user_id)), []) if user_id else []
+    schedule = _line_try("除權息", lambda: _exdiv_schedule(saved_first=True), []) if positions else []
+    for item in exdividend.upcoming_for_positions(schedule or [], {str(p["code"]): p["shares"] for p in positions}, start, (end - start).days):
+        events.append({"day": date.fromisoformat(item["ex_date"]), "time": "", "kind": "mine",
+                       "title": f"{short_company_name(item['name'])} {exdividend.label(item)} {_line_dividend_text(item)}".strip()})
+    return sorted(events, key=lambda event: (event["day"], event["time"]))
+
+
 def _line_link_confirm_card(code, email, holdings, watch):
-    who = email or "（沒有 Email 的帳號）"
-    contents = {
-        "type": "bubble", "size": "kilo",
-        "body": {"type": "box", "layout": "vertical", "spacing": "md", "paddingAll": "18px", "contents": [
-            {"type": "text", "text": "確認綁定帳號", "weight": "bold", "size": "lg", "color": "#0E2235"},
-            {"type": "text", "text": "要把這個 LINE 綁到下面這個台股 BOT 帳號嗎？綁定後提醒會送到這裡，也能在這裡查這個帳號的自選股。持股與紀錄不會搬動或合併。",
-             "wrap": True, "size": "sm", "color": "#4D6074"},
-            {"type": "box", "layout": "vertical", "backgroundColor": "#F3F6F9", "cornerRadius": "10px",
-             "paddingAll": "10px", "contents": [
-                {"type": "text", "text": "帳號", "size": "xs", "color": "#8B9BAB"},
-                {"type": "text", "text": who, "weight": "bold", "size": "md", "color": "#0E2235", "wrap": True},
-                {"type": "text", "text": f"持股 {holdings} 檔 · 自選 {watch} 檔", "size": "xs", "color": "#8B9BAB"},
-            ]},
-            {"type": "button", "style": "primary", "color": "#06C755", "height": "sm",
-             "action": {"type": "postback", "label": "確認綁定", "data": f"lk=ok&c={code}", "displayText": "確認綁定"}},
-            {"type": "button", "style": "secondary", "height": "sm",
-             "action": {"type": "postback", "label": "不是我，取消", "data": f"lk=no&c={code}", "displayText": "不是我，取消"}},
-        ]},
-    }
-    return FlexSendMessage(alt_text="確認綁定台股 BOT 帳號", contents=contents)
+    return _line_card("確認綁定台股 BOT 帳號", line_cards.message(
+        "綁定帳號", email or "沒有 Email 的帳號", [f"持股 {holdings} 檔，自選 {watch} 檔", "綁定後提醒會送到這個 LINE"],
+        [line_cards.postback("確認綁定", f"lk=ok&c={code}"), line_cards.postback("不是我，取消", f"lk=no&c={code}", "secondary")]))
 
 
 def _handle_line_link_text(event, line_uid, text):
@@ -58358,12 +56556,11 @@ def handle_message(event):
     if text in ("產業地圖", "產業排行", "產業轉強", "產業轉弱", "概念股") or text.startswith("概念股 ") or (text.startswith("#") and len(text) <= 65):
         allowed, _ = rate_limit_ok(user_id, "normal")
         if allowed:
-            from industry_map_ui import line_text
-            catalogue, days, _, _, _ = _industry_map_store.snapshot()
-            reply = line_text(catalogue, days, text, public_web_base_url())
+            reply = _line_try("產業地圖", lambda: build_line_industry_message(user_id, text, request.url_root.rstrip("/"))) or TextSendMessage(text="產業地圖暫時讀不到，請稍後再試。")
         else:
-            reply = "請稍後再查詢產業地圖。"
-        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply))
+            reply = TextSendMessage(text="查太快了，請稍後再試。")
+        reply.quick_reply = build_quick_reply()
+        line_bot_api.reply_message(event.reply_token, reply)
         return
 
     if text in ("名單", "使用者名單", "使用者", "VIP", "月線提醒管理", "月線提醒測試", "名單詳情"):
@@ -58398,7 +56595,7 @@ def handle_message(event):
                 text=f"⏳ 選單請稍等 {wait} 秒再試。", quick_reply=build_quick_reply()))
             return
         try:
-            menu_reply = build_menu_flex(is_admin(user_id))
+            menu_reply = build_menu_flex(user_id, request.url_root.rstrip("/"))
             menu_reply.quick_reply = build_quick_reply()
             line_bot_api.reply_message(event.reply_token, menu_reply)
         except Exception as exc:
@@ -58442,9 +56639,11 @@ def handle_message(event):
 
     if text == "秉軒持股":
         line_base_url = public_web_base_url(request.url_root.rstrip("/"))
+        # 按鈕用查的人自己的登入連結；群組裡大家都按得到，就不放按鈕。
+        url = _line_feature_web_url(user_id, "home", line_base_url) if getattr(event.source, "type", "") == "user" else None
         _line_async_query(
             user_id, "positions_export",
-            lambda: _line_shared_owner_portfolio_flex(),
+            lambda: _line_shared_owner_portfolio_flex(url),
             event.reply_token, line_base_url)
         return
 
@@ -58476,32 +56675,13 @@ def handle_message(event):
     # 📱 安裝教學：LINE 只顯示清楚步驟；完整截圖統一放在 Web 教學頁。
     if text in ("安裝教學", "加入主畫面", "手機App", "手機 APP"):
         try:
-            install_url = _line_full_web_url(user_id, line_base_url, "/web/install")
-            contents = {
-                "type":"bubble",
-                "size":"mega",
-                "body":{
-                    "type":"box","layout":"vertical","paddingAll":"20px",
-                    "contents":[
-                        {"type":"text","text":"📱 手機安裝教學","size":"xl","weight":"bold","color":"#172033","wrap":True},
-                        {"type":"text","text":"iPhone 與 Android 都能把台股 BOT 加到手機主畫面，之後像 App 一樣直接開啟。","size":"sm","color":"#667085","wrap":True,"margin":"sm"},
-                        {"type":"separator","margin":"lg"},
-                        {"type":"text","text":"🍎 iPhone｜Safari","size":"md","weight":"bold","color":"#315E9B","wrap":True,"margin":"lg"},
-                        {"type":"text","text":"點「🌐 瀏覽器登入」會離開 LINE，使用手機目前設定的外部瀏覽器。","size":"sm","color":"#667085","wrap":True,"margin":"xs"},
-                        {"type":"text","text":"① Safari：點「分享」","size":"md","weight":"bold","color":"#315E9B","wrap":True,"margin":"lg"},
-                        {"type":"text","text":"找到「加入主畫面」，確認後按「加入」。","size":"sm","color":"#667085","wrap":True,"margin":"xs"},
-                    {"type":"text","text":"🤖 Android：Chrome → ⋮ →「加到主畫面／安裝應用程式」→ 加入。","size":"sm","color":"#667085","wrap":True,"margin":"md"},
-                        {"type":"text","text":"🤖 Android｜Chrome","size":"md","weight":"bold","color":"#315E9B","wrap":True,"margin":"lg"},
-                        {"type":"text","text":"用 Chrome 或你的預設瀏覽器開啟後，點右上角「⋮」→「加到主畫面／安裝應用程式」→確認。","size":"sm","color":"#667085","wrap":True,"margin":"xs"},
-                        {"type":"button","style":"primary","color":"#315E9B","margin":"xl","action":{"type":"uri","label":"📖 查看完整圖文教學","uri":install_url}}
-                    ]
-                }
-            }
-            line_bot_api.reply_message(event.reply_token, FlexSendMessage(alt_text="📱 台股 BOT 加入主畫面教學", contents=contents))
+            install_reply = build_line_install_message(user_id, line_base_url)
+            install_reply.quick_reply = build_quick_reply()
+            line_bot_api.reply_message(event.reply_token, install_reply)
         except Exception as exc:
             print(f"❌ LINE 安裝教學失敗 {user_id}: {type(exc).__name__}: {exc}")
             try:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"📱 加入主畫面教學\n\n① 用 Safari 開啟台股 BOT\n② 點 Safari 的「分享」\n③ 選「加入主畫面」→「加入」\n\n完整圖文教學：{install_url}", quick_reply=build_quick_reply()))
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="安裝教學暫時打不開，請稍後再試。", quick_reply=build_quick_reply()))
             except Exception:
                 pass
         return
@@ -58528,59 +56708,40 @@ def handle_message(event):
         async_builder = lambda: build_line_watchlist_message(user_id, line_base_url)
     elif is_etf(pure_code) and 4 <= len(pure_code) <= 7 and len(text) <= 8 and " " not in text:
         async_feature = "etf"
-        async_builder = lambda: build_single_etf_report(pure_code, user_id)
+        async_builder = lambda: build_single_etf_report(pure_code, user_id, line_base_url)
     elif 4 <= len(pure_code) <= 7 and len(text) <= 8 and " " not in text:
         # 純股票代號（例如 2308）直接在 LINE 對話回傳個股健檢 Flex 訊息；
         # 網頁完整分析連結只是附加入口，不取代聊天內的分析內容。
         async_feature = "quote"
-        async_builder = lambda: build_single_stock_report(pure_code, user_id)
+        async_builder = lambda: build_single_stock_report(pure_code, user_id, line_base_url)
     elif text in ("新聞", "自選新聞"):
         async_feature = "news"
-        async_builder = lambda: build_news_digest(user_id)
+        async_builder = lambda: build_news_digest(user_id, line_base_url)
     elif text in ("盤前", "早安"):
         async_feature = "premarket"
         async_builder = lambda: build_morning_push_message(user_id, line_base_url)
     elif text in ("解盤", "盤後解盤", "盤後"):
         async_feature = "debrief"
         async_builder = lambda: build_market_recap_line_message(user_id, line_base_url)
-    elif text in ("籌碼", "籌碼超人", "認養"):
+    elif text in ("籌碼", "籌碼超人", "認養", "轉折", "轉折觀察"):
         async_feature = "chips"
         async_builder = lambda: build_line_chips_message(user_id, line_base_url)
-    elif text in ("轉折", "轉折觀察"):
-        async_feature = "turning"
-        async_builder = lambda: build_turning_observation_line_message(user_id, line_base_url)
-    elif text in ("黑馬", "雷達"):
-        async_feature = "blackhorse" if text == "黑馬" else "radar"
-        mode = async_feature
-        async_builder = lambda: build_line_screener_message(user_id, mode, line_base_url)
-    elif text in ("持股", "庫存", "匯出持股", "持股匯出"):
+    elif text in ("雷達", "選股", "黑馬"):
+        async_feature = "radar"
+        async_builder = lambda: build_line_screener_message(user_id, line_base_url)
+    elif text in ("波段", "波段名單"):
+        async_feature = "swing"
+        async_builder = lambda: build_line_swing_message(user_id, line_base_url)
+    elif text in ("持股", "庫存", "我的持股"):
+        async_feature = "positions_export"
+        async_builder = lambda: build_line_holdings_message(user_id, line_base_url)
+    elif text in ("匯出持股", "持股匯出"):
         async_feature = "positions_export"
         async_builder = lambda: build_holdings_text(user_id)
 
-    # 黑馬／雷達：結果本身很快，直接回前 5 檔，不顯示 Loading。
-    # 盤中雷達若遇到冷啟動，既有 builder 會自行處理背景刷新與後續 push。
-    if async_feature in {"blackhorse", "radar"} and async_builder:
-        try:
-            result = async_builder()
-            result = _line_async_normalize_result(result)
-            try:
-                result.quick_reply = build_quick_reply()
-            except Exception:
-                pass
-            line_bot_api.reply_message(event.reply_token, result)
-        except Exception as exc:
-            print(f"❌ LINE 快速篩選回覆失敗 {user_id} {async_feature}: {type(exc).__name__}: {exc}")
-            try:
-                line_bot_api.reply_message(
-                    event.reply_token,
-                    TextSendMessage(text="這次資料整理沒有完成，請稍後再試。", quick_reply=build_quick_reply()))
-            except Exception:
-                pass
-        return
-
     if async_feature and async_builder:
         _line_async_query(user_id, async_feature, async_builder,
-                          event.reply_token, line_base_url, web_code=(pure_code if async_feature in {"quote","etf"} else None))
+                          event.reply_token, line_base_url)
         # 重型查詢已在 _line_async_query 統一啟動 LINE 官方原生 Loading。
         return
 
@@ -58619,40 +56780,16 @@ def handle_message(event):
         base = request.url_root.rstrip("/")
         if token:
             reply = ("🧰 選股工作台\n\n"
-                     "黑馬、雷達、轉折與 ETF 會先顯示最近有效紀錄；\n"
+                     "雷達、籌碼、波段與 ETF 會先顯示最近有效紀錄；\n"
                      "開盤期間只局部更新價格，不會重新掃全市場。\n\n"
                      f"{base}/web/workbench?t={token}")
         else:
             reply = "❌ 產生選股工作台連結失敗，請稍後再試。"
 
     elif text in ["網頁", "WEB", "網頁版"]:
-        # V104：不要再把一大串個人登入 URL 直接印在 LINE 訊息裡。
-        # 使用者直接按按鈕即可開啟，避免手動選取／複製整段網址。
-        token = create_web_token(user_id)
-        base = request.url_root.rstrip("/")
-        if token:
-            login_url = f"{base}/web/login?t={token}"
-            login_external_url = _line_external_browser_url(login_url)
-            install_url = _line_full_web_url(user_id, base, "/web/install")
-            contents = {
-                "type":"bubble","size":"mega",
-                "body":{"type":"box","layout":"vertical","paddingAll":"18px","contents":[
-                    {"type":"text","text":"🌐 台股 BOT 網頁版","size":"xl","weight":"bold","color":"#172033"},
-                    {"type":"text","text":"不用複製網址，直接點下面的按鈕即可。","size":"sm","color":"#667085","wrap":True,"margin":"sm"},
-                    {"type":"separator","margin":"lg"},
-                    {"type":"text","text":"📱 手機使用","size":"md","weight":"bold","color":"#315E9B","margin":"lg"},
-                    {"type":"button","style":"primary","color":"#315E9B","margin":"sm","action":{"type":"uri","label":"🌐 瀏覽器登入","uri":login_external_url}},
-                    {"type":"button","style":"secondary","margin":"sm","action":{"type":"message","label":"🔗 產生登入網址","text":"產生登入網址"}},
-                    {"type":"button","style":"secondary","margin":"sm","action":{"type":"uri","label":"📱 安裝教學","uri":install_url}},
-                    {"type":"text","text":"💡「瀏覽器登入」會使用手機目前設定的外部瀏覽器；想自己指定 Safari、Chrome 等瀏覽器，請使用「🔗 產生登入網址」。","size":"xs","color":"#667085","wrap":True,"margin":"sm","lineSpacing":"4px"},
-                    {"type":"separator","margin":"lg"},
-                    {"type":"text","text":"網頁版可使用：持股管理、組合分析、交易紀錄、黑馬／雷達完整清單與行事曆。","size":"sm","color":"#475467","wrap":True,"margin":"lg","lineSpacing":"4px"}
-                ]}
-            }
-            flex_reply = FlexSendMessage(alt_text="🌐 台股 BOT 網頁版", contents=contents)
-            reply = None
-        else:
-            reply = "❌ 產生連結失敗，請稍後再試。"
+        # 不把一大串個人登入網址印在訊息裡，按按鈕就開；要自己貼網址的打「產生登入網址」。
+        flex_reply = build_line_web_message(user_id, line_base_url)
+        reply = None
 
     elif text in ["產生登入網址", "登入網址", "LOGIN URL"]:
         # V122：登入網址一定直接以純文字回傳。
@@ -58827,13 +56964,8 @@ def handle_message(event):
         success = add_watchlist_db(user_id, pure_code, tag)
         c_name = stock_display_name(pure_code) or STOCK_NAME_MAP.get(pure_code, pure_code)
         if success:
-            if tag:
-                reply = (f"✅ 新增自選成功：{pure_code} {c_name}\n"
-                         f"分類：{TAG_ICONS[tag]} {tag}")
-            else:
-                reply = (f"✅ 新增自選成功：{pure_code} {c_name}\n\n"
-                         f"想分類的話：輸入「分類 {pure_code} 長線」\n"
-                         f"可用分類：🌱長線　⚡短線　👀觀察")
+            flex_reply = build_line_added_message(user_id, pure_code, tag, line_base_url)
+            reply = None
         else:
             reply = f"❌ 新增自選失敗，資料庫寫入異常：{pure_code}"
 
@@ -58853,18 +56985,12 @@ def handle_message(event):
             reply = (f"❌ 自選清單裡沒有 {pure_code}\n"
                      f"先輸入「加 {pure_code} {tag}」新增")
 
-    # 1.6 持股匯出：純文字，供使用者複製後貼給其他工具檢視
-    elif text in ("持股", "庫存", "匯出持股", "持股匯出"):
-        try:
-            reply = build_holdings_text(user_id)
-        except Exception as exc:
-            print(f"❌ 持股匯出失敗 {user_id}: {exc}")
-            reply = "持股匯出暫時失敗，請稍後再試。"
-
     # 2. 刪自選
     elif "刪" in text and 4 <= len(pure_code) <= 7:
         remove_watchlist_db(user_id, pure_code)
-        reply = f"🗑️ 已從自選清單移除：{pure_code}"
+        flex_reply = _line_card(f"已從自選股拿掉 {pure_code}", line_cards.message(
+            "自選股", f"已拿掉 {_line_stock_name(pure_code)} {pure_code}", [], [line_cards.say("加回來", f"加 {pure_code}"), line_cards.say("看自選股", "自選")]))
+        reply = None
 
     # 2.75 管理者可直接替指定使用者設定靜音時段
     elif is_admin(user_id) and text.startswith("靜音") and text != "靜音關" and len(text.split()) == 4:
@@ -58898,12 +57024,14 @@ def handle_message(event):
     # 2.8 LINE 通知／靜音設定（使用者可自行調整）
     elif text in ["測試通知", "測試推播", "推播測試"]:
         ok, test_reply = send_line_test_notification(user_id)
-        reply = ("🧪 " + test_reply + "\n\n" + build_line_notification_settings(user_id)) if ok else ("❌ " + test_reply)
+        reply = test_reply
+        if ok:
+            flex_reply = build_line_notification_settings(user_id, "測試通知已送出")
     elif text in ["設定", "通知設定", "LINE設定", "LINE 設定"]:
-        reply = build_line_notification_settings(user_id)
+        reply, flex_reply = None, build_line_notification_settings(user_id)
     elif text.startswith("靜音關") or text in ["取消靜音", "關閉靜音"]:
         if set_push_flags(user_id, quiet_hours_enabled=False):
-            reply = "🔔 已關閉靜音時段。\n\n" + build_line_notification_settings(user_id)
+            reply, flex_reply = None, build_line_notification_settings(user_id, "已關閉靜音")
         else:
             reply = "❌ 靜音設定更新失敗，請稍後再試。"
     elif text.startswith("靜音"):
@@ -58915,7 +57043,7 @@ def handle_message(event):
             if not (0 <= start_h <= 23 and 0 <= end_h <= 23):
                 reply = "❌ 小時請輸入 0～23。"
             elif set_push_flags(user_id, quiet_hours_enabled=True, quiet_start=start_h, quiet_end=end_h):
-                reply = f"🔕 已開啟靜音時段：{start_h:02d}:00～{end_h:02d}:00\n\n" + build_line_notification_settings(user_id)
+                reply, flex_reply = None, build_line_notification_settings(user_id, f"{start_h:02d}:00 到 {end_h:02d}:00 靜音")
             else:
                 reply = "❌ 靜音設定更新失敗，請稍後再試。"
 
@@ -58933,94 +57061,13 @@ def handle_message(event):
     elif text in ["推播關", "關閉推播", "取消訂閱"]:
         # 關閉不需要審核，使用者隨時可以自己退出；同時清掉未處理申請。
         if set_push_flags(user_id, notify=False, requested=False):
-            reply = "🔕 已關閉每日推播。想再開啟請輸入「申請推播」。"
+            reply, flex_reply = None, build_line_notification_settings(user_id, "已關閉早上盤前")
         else:
             reply = "❌ 推播狀態沒有成功更新，請稍後再試。"
 
-    # 4+5. 自選清單與健檢已合併——完整內容留在 LINE，避免與實際庫存混淆。
-    elif text in ["自選", "WATCHLIST", "健檢", "自選健檢"]:
-        watchlist_reply = build_line_watchlist_message(
-            user_id, request.url_root.rstrip("/"))
-        if isinstance(watchlist_reply, FlexSendMessage):
-            flex_reply = watchlist_reply
-            reply = None
-        elif isinstance(watchlist_reply, TextSendMessage):
-            reply = watchlist_reply.text
-        else:
-            reply = str(watchlist_reply or "📂 自選股清單是空的")
-
-    # 6. 單獨查代號 → ETF 與個股分開走，避免把 ETF 套進個股健檢。
-    elif is_etf(pure_code) and 4 <= len(pure_code) <= 7 and len(text) <= 8 and " " not in text:
-        etf_reply = build_single_etf_report(pure_code, user_id)
-        if isinstance(etf_reply, FlexSendMessage):
-            flex_reply = etf_reply
-            reply = None
-        elif isinstance(etf_reply, TextSendMessage):
-            reply = etf_reply.text
-        else:
-            reply = str(etf_reply or "ETF 查詢失敗，請稍後再試。")
-    # 6.1 個股單獨查代號 → 直接給完整健檢
-    # 原本只回報價與位階，要看評分還得先加進自選再查健檢。
-    # 查一檔股票時想知道的本來就是「這檔現在如何」，沒理由分成兩個指令。
-    elif 4 <= len(pure_code) <= 7 and len(text) <= 8 and " " not in text:
-        stock_reply = build_single_stock_report(pure_code, user_id)
-        if isinstance(stock_reply, FlexSendMessage):
-            flex_reply = stock_reply
-            reply = None
-        elif isinstance(stock_reply, TextSendMessage):
-            reply = stock_reply.text
-        else:
-            reply = str(stock_reply or "查詢失敗，請稍後再試。")
-
-    # 6.5 自選股新聞：LINE 顯示可點擊標題，完整網址不直接塞在訊息內
-    elif text in ["新聞", "自選新聞"]:
-        news_reply = build_news_digest(user_id)
-        if isinstance(news_reply, FlexSendMessage):
-            flex_reply = news_reply
-            reply = None
-        elif isinstance(news_reply, TextSendMessage):
-            reply = news_reply.text
-        else:
-            reply = news_reply or "📂 自選清單是空的，先用「加 2330」新增自選"
-
-    # 7. 盤前速覽
-    elif text in ["盤前", "早安"]:
-        # 手動輸入也使用同一張短訊息＋今日網頁按鈕；網址沿用目前 request 網域。
-        flex_reply = build_morning_push_message(user_id, request.url_root.rstrip("/"))
-        reply = None
-
-    # 7.5 盤後解盤（使用者手動輸入才觸發，不自動推播）
-    elif text in ["解盤", "盤後解盤", "盤後"]:
-        # 與盤前一致：LINE 先給收盤摘要，再由按鈕進入網頁版完整分析。
-        flex_reply = build_market_recap_line_message(
-            user_id, request.url_root.rstrip("/"))
-        reply = None
-
-    # 7.65 籌碼超人：LINE 只顯示三個重點區塊，完整五區改由網頁查看
-    elif text in ["籌碼", "籌碼超人", "認養"]:
-        flex_reply = build_line_chips_message(
-            user_id, request.url_root.rstrip("/"))
-        reply = None
-
-    # 7.8 轉折觀察：獨立於黑馬與雷達，分為觀察、確認、失效三狀態。
-    elif text in ["轉折", "轉折觀察"]:
-        flex_reply = build_turning_observation_line_message(
-            user_id, request.url_root.rstrip("/"))
-        reply = None
-
-    # 8. 黑馬／雷達：LINE 只做快速摘要與網頁入口，完整分析留在網頁版
-    elif text in ["黑馬", "雷達"]:
-        mode = "blackhorse" if text == "黑馬" else "radar"
-        flex_reply = build_line_screener_message(
-            user_id, mode, request.url_root.rstrip("/"))
-        reply = None
-    elif text_upper in ["MENU", "選單", "幫助", "HELP"]:
-        flex_reply = build_menu_flex(is_admin(user_id))
-        reply = None
-
     else:
         # 指令沒對上時直接把選單給他，不要只回一句「請輸入選單」
-        flex_reply = build_menu_flex(is_admin(user_id))
+        flex_reply = build_menu_flex(user_id, line_base_url)
         reply = None
 
     qr = admin_quick_reply or build_quick_reply()
@@ -61336,9 +59383,7 @@ _fugle_background_service = start_server_service(
 
 # ───────── 自訂價格提醒（K 線上拖線；判斷、文案和存取都在 price_alerts.py） ─────────
 def _price_alert_push(uid, title, body, url, tag):
-    message = TextSendMessage(text=f"{title}\n{body}")
-    message._app_push = {"title": title, "body": body, "url": url, "tag": tag}
-    _push_line_with_retry(uid, message)
+    _push_line_with_retry(uid, _line_alert(uid, title, body, url, tag))
 
 
 def _price_alert_detail(code):

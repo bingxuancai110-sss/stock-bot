@@ -125,8 +125,8 @@ def stock_row(name, code, right, color=INK, under="", first=False, middle=""):
     top = [box([text(name, "md", weight="bold", flex=0), text(code, "xs", FAINT, flex=1, gravity="bottom", margin="sm")], "horizontal", flex=6)]
     if middle:
         top.append(text(middle, "sm", INK, align="end", gravity="center", flex=3))
-    top.append(text(right, "sm", color, weight="bold", align="end", gravity="center", flex=4 if not middle else 3))
-    parts = [box(top, "horizontal")]
+    top.append(text(right, "sm", color, weight="bold", align="end", gravity="center", flex=4))
+    parts = [box(top, "horizontal", spacing="xs")]
     if under:
         parts.append(text(under, "xs", SOFT, wrap=True, margin="xs"))
     return box(parts, margin="none" if first else "lg")
@@ -183,15 +183,16 @@ def mine(held):
 # ───────── 查詢 ─────────
 
 def stock(name, code, now, change, pct, *, quote=None, support=None, resistance=None, trend=(), parties=(), basics=(), chips=(), news_rows=(),
-          held=None, url=None, when="", watched=False, industry="", lead=""):
+          held=None, url=None, when="", watched=False, industry="", lead="", flow_day="今天"):
     """兩張左右滑：行情一張、公司和籌碼一張。沒資料的段落不畫，第二張全空就只回一張。
 
     trend：[(1 週, 漲跌%)]；parties：[(外資, 今天張數, 近 10 日張數, 連幾天)]；basics、chips：[(標題, 字, 顏色)]。
+    flow_day：法人資料是哪一天，今天的還沒公布就寫日期。
     """
     kind = industry or "個股"
     first = [quote_head(now, change, pct), *day_cells({"now": now, **(quote or {})}), *between(support, resistance, now)]
     first += section("近期表現", *spans(trend), side="下排是大盤") + mine(held)
-    second = section("法人買賣", *(table(["今天", "近 10 日", "連續"], [[who, lots(today), lots(total), run_text(run)] for who, today, total, run in parties]) if parties else []), side="張")
+    second = section("法人買賣", *(table([flow_day, "近 10 日", "連續"], [[who, lots(today), lots(total), run_text(run)] for who, today, total, run in parties]) if parties else []), side="張")
     second += section("基本面", *cells(basics)) + section("籌碼", *cells(chips))
     second += section("新聞", *[headline(*row) for row in news_rows[:2]])
     buttons = [url and link("看 K 線和完整分析", url), None if watched else say("加入自選", f"加 {code}")]
@@ -230,13 +231,13 @@ def watchlist(rows, total, url=None, when="", up=0, down=0, lead=""):
 
 
 def holdings(summary, rows, total, url=None, when="", lead=""):
-    """summary：value day_profit day_pct profit profit_pct cash up down market_pct notes[(股名, 幾個字)]；
+    """summary：value day_profit day_pct profit profit_pct cash up down market_pct day_word notes[(股名, 幾個字)]；
     rows：[{name code pct shares cost now profit profit_pct}]，市值大的在前。"""
-    body = [text("今天", "xs", FAINT),
+    body = [text(summary.get("day_word") or "今天", "xs", FAINT),
             box([text(money(summary["day_profit"]), "xxl", tone(summary["day_profit"]), weight="bold", flex=0),
                  text(move(summary["day_pct"]), "sm", tone(summary["day_pct"]), weight="bold", gravity="bottom", margin="md", flex=1)], "horizontal"),
-            *cells([("總市值", f"{summary['value']:,.0f}"), ("總賺賠", money(summary["profit"]), tone(summary["profit"])), ("報酬率", move(summary["profit_pct"]), tone(summary["profit_pct"])),
-                    ("現金", f"{summary['cash']:,.0f}" if summary.get("cash") is not None else ""), ("大盤今天", move(summary.get("market_pct")), tone(summary.get("market_pct")))])]
+            *cells([("總市值", "" if summary["value"] is None else f"{summary['value']:,.0f}"), ("總賺賠", money(summary["profit"]), tone(summary["profit"])), ("報酬率", move(summary["profit_pct"]), tone(summary["profit_pct"])),
+                    ("現金", f"{summary['cash']:,.0f}" if summary.get("cash") is not None else ""), ("大盤", move(summary.get("market_pct")), tone(summary.get("market_pct")))])]
     lines = []
     for row in rows[:MAX_ROWS]:
         lines.append(box([
@@ -327,7 +328,7 @@ def industry(strong, weak, url=None, when="", lead=""):
 
 def concept(name, pct, rows, total, url=None, when="", facts=(), lead=""):
     """rows：[(股名, 代號, 漲跌%, 現價, 下面一行)]，漲多的在前；facts 是整組的數字。"""
-    body = [box([text("整組今天", "sm", SOFT, flex=0, gravity="bottom"), text(move(pct), "xxl", tone(pct), weight="bold", align="end")], "horizontal"), *cells(facts)]
+    body = [box([text("整組漲跌", "sm", SOFT, flex=0, gravity="bottom"), text(move(pct), "xxl", tone(pct), weight="bold", align="end")], "horizontal"), *cells(facts)]
     body += section("成分股", *[stock_row(n, c, move(v), tone(v), under, middle=price(now)) for n, c, v, now, under in rows[:MAX_ROWS]], side=f"共 {total} 檔") + more(total, len(rows[:MAX_ROWS]))
     return card("概念股", name, body, [url and link("看全部成分股", url)], when, lead=lead)
 

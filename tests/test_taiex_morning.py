@@ -1,15 +1,12 @@
-import ast
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime
 import json
-from pathlib import Path
 import re
-from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
 from taiex_cycle import change_event
-from taiex_morning import summarize, read_brief, flex, html, lines
+from taiex_morning import summarize, read_brief, html, lines
 
 CALENDAR=lambda day:day.weekday()<5
 
@@ -71,62 +68,35 @@ def test_reader_is_approved_enabled_user_scoped_and_read_only():
     assert read_brief(lambda:conn,release,'visitor',date(2026,11,13),CALENDAR) is None
 
 
-def test_card_and_html_are_safe_and_clearly_identify_summary():
+def test_html_is_safe_and_the_line_card_gets_one_short_price_line():
     brief=summarize(reduction(),date(2026,11,13),CALENDAR)
+    assert brief['prices']=='跌破 96 減碼　站回 90 加碼'
     brief['source']='<script>bad</script>'
-    card=flex(brief)
-    assert card['type']=='box' and '僅提醒，不自動交易' in json.dumps(card,ensure_ascii=False)
     assert '<script>' not in html(brief) and '&lt;script&gt;' in html(brief)
-    assert flex(None) is None and html(None)==''
+    assert html(None)==''
 
 
-def test_compact_card_separates_status_metrics_and_action():
-    card=flex(summarize(reduction(),date(2026,11,13),CALENDAR))
-    header=card['contents'][0]
-    assert header['layout']=='horizontal'
-    assert header['contents'][0]['text']=='大盤加減碼'
-    assert header['contents'][1]['text']=='2026-11-12'
-    assert card['contents'][1]['text']=='減碼' and card['contents'][1]['size']=='lg'
-    assert not any(k in card for k in ('borderWidth','backgroundColor','cornerRadius','paddingAll'))
-    metrics=card['contents'][2]
-    assert metrics['layout']=='horizontal' and len(metrics['contents'])==2
-    raw=json.dumps(card,ensure_ascii=False)
-    assert '今日收盤策略目標：股票配置降至 50%' in raw and raw.count('91.00')==1
-    assert 'TWSE 官方收盤' in raw
-
-
-def test_compact_unavailable_card_never_renders_zero_prices_or_a_clear_status():
-    brief=summarize(None,date(2026,11,13),CALENDAR)
-    raw=json.dumps(flex(brief),ensure_ascii=False)
-    assert '待更新' in raw and '等待第一筆' in raw
-    assert '加權收盤' not in raw and '0.00' not in raw and '無新訊號' not in raw
-
-
-def load_morning_builder(brief,url=True):
-    source=Path('main.py').read_text(encoding='utf-8-sig')
-    match=re.search(r'(?ms)^def build_morning_push_message\b.*?(?=^def |\Z)',source)
-    fn=next(n for n in ast.parse(match[0]).body if isinstance(n,ast.FunctionDef))
-    ns=dict(_morning_ma20_brief=Mock(return_value=brief),merge_change_events=Mock(return_value=[]),
-        _morning_macro_news_lines=lambda:[],build_today_attention_push=lambda uid:'原有盤前事件',
-        _morning_macro_lines=lambda:['原有市場摘要'],_morning_macro_news=lambda:[],
-        _line_feature_web_url=lambda *args:'https://example.test/premarket' if url else None,
-        _macro_metric_rows=lambda group:[],FlexSendMessage=lambda **kw:SimpleNamespace(**kw),
-        TextSendMessage=lambda **kw:SimpleNamespace(**kw))
-    exec(compile(ast.Module(body=[fn],type_ignores=[]),'morning','exec'),ns)
-    return ns
-
-
-def test_same_brief_in_daily_push_and_manual_premarket_without_new_alert_send():
-    ns=load_morning_builder(summarize(reduction(),date(2026,11,13),CALENDAR))
+def morning_card(brief):
+    """盤前卡：回傳 (通知列文字, 卡片 JSON)。"""
+    from main_function_loader import functions_tree
+    import line_cards
+    ns=dict(line_cards=line_cards,_morning_macro_data=lambda:[dict(label='費城半導體',close=7000.0,pct=1.25)],
+        fetch_taifex_night_summary=lambda:None,_line_number=lambda value:value,_morning_ma20_brief=Mock(return_value=brief),
+        _line_today_events=lambda uid:['21:30　美國 CPI'],_line_us_stocks=lambda:[],taiwan_now=lambda:datetime(2026,11,13,8,0),
+        _line_feature_web_url=lambda *args:'https://example.test/premarket',_line_try=lambda label,job,default=None:job(),
+        _line_card=lambda alt,card:(alt,json.dumps(card,ensure_ascii=False)))
+    exec(compile(functions_tree({'build_morning_push_message'}),'morning','exec'),ns)
     result=ns['build_morning_push_message']('owner')
-    raw=json.dumps(result.contents,ensure_ascii=False)
-    assert '減碼' in raw and '查看完整盤前分析' in raw and len(result.alt_text)<=400
     ns['_morning_ma20_brief'].assert_called_once_with('owner')
+    return result
 
 
-def test_text_fallback_keeps_warning_and_non_subscriber_has_no_new_card():
-    brief=summarize(reduction(),date(2026,11,13),CALENDAR)
-    result=load_morning_builder(brief,url=False)['build_morning_push_message']('owner')
-    assert '減碼' in result.text and '原有盤前事件' in result.text
-    result=load_morning_builder(None)['build_morning_push_message']('visitor')
-    assert '大盤加減碼' not in json.dumps(result.contents,ensure_ascii=False)
+def test_morning_card_shows_the_strategy_target_only_to_subscribers():
+    alt,card=morning_card(summarize(reduction(),date(2026,11,13),CALENDAR))
+    assert '減碼到 50%' in card and '站回 90 加碼' in card and '費城半導體' in alt and '21:30　美國 CPI' in card
+    assert '大盤加減碼' not in morning_card(None)[1]
+
+
+def test_morning_card_never_guesses_a_target_when_the_signal_is_missing():
+    card=morning_card(summarize(None,date(2026,11,13),CALENDAR))[1]
+    assert '待更新' in card and '0%' not in card

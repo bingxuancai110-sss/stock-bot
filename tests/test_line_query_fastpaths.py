@@ -69,8 +69,6 @@ def combined_holdings_report(in_session):
     codes = ["2330", "2383"]
     ns = {
         "time": __import__("time"),
-        "merge_positions": lambda rows: rows,
-        "get_positions": lambda _uid: [{"code": code} for code in codes],
         "_load_line_holdings_quote_snapshot": Mock(return_value={}),
         "_line_fugle_holdings_quotes": lambda *_args: {},
         "_is_taiwan_intraday_window": lambda: in_session,
@@ -78,12 +76,9 @@ def combined_holdings_report(in_session):
         "_fetch_twse_mis_quotes": Mock(return_value={"2330": {"close": 100}}),
         "get_realtime_stocks_bulk": Mock(return_value={
             code: {"close": 90, "close_date": "20261104"} for code in codes}),
-        "_line_hidden_holdings_flex": Mock(return_value=Mock(contents={})),
-        "_line_hidden_operation_report": Mock(return_value=Mock(contents={})),
-        "get_portfolio_cash": lambda _uid: 0.0,
-        "FlexSendMessage": lambda **kwargs: kwargs,
+        "_line_quote_day": lambda quote: str((quote or {}).get("close_date") or ""),
     }
-    load_function("_line_hidden_combined_portfolio_flex", ns)("owner")
+    ns["prices"] = load_function("_line_portfolio_quotes", ns)("owner", [{"code": code} for code in codes])
     return ns
 
 
@@ -93,16 +88,15 @@ def test_line_combined_holdings_report_has_no_per_symbol_history_fanout_in_sessi
     # One official batch request; a symbol it misses must not trigger a history fan-out.
     ns["_fetch_twse_mis_quotes"].assert_called_once()
     ns["get_realtime_stocks_bulk"].assert_not_called()
-    report = function_node("_line_hidden_operation_report")
-    assert "get_realtime_stocks_bulk" not in {
-        node.func.id for node in ast.walk(report)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    for builder in ("build_line_holdings_message", "_line_public_portfolio", "_line_latest_operations"):
+        assert "get_realtime_stocks_bulk" not in {
+            node.func.id for node in ast.walk(function_node(builder))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
 
 
 def test_line_combined_holdings_report_reads_last_close_once_with_bounded_request_when_closed():
     ns = combined_holdings_report(in_session=False)
     ns["_fetch_twse_mis_quotes"].assert_not_called()
     ns["get_realtime_stocks_bulk"].assert_called_once_with(
-        ["2330", "2383"], workers=3, rng="1d", skip_mis=True, request_timeout=5)
-    prices = ns["_line_hidden_holdings_flex"].call_args.kwargs["prices"]
-    assert {code: quote["close"] for code, quote in prices.items()} == {"2330": 90, "2383": 90}
+        ["2330", "2383"], workers=3, rng="5d", skip_mis=True, request_timeout=5)
+    assert {code: quote["close"] for code, quote in ns["prices"].items()} == {"2330": 90, "2383": 90}
