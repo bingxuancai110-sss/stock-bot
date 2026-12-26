@@ -114,3 +114,16 @@ def test_list_motion_is_wired():
     # 換檔數時長條自己變形，不能再疊一層舊的 CSS 進場。
     bars = (ROOT / "swing_list.py").read_text(encoding="utf-8")
     assert "sw-grow" not in bars[bars.index(".sw-bars i:after"):bars.index(".sw-bars i.me:after")]
+
+
+def test_stock_sections_motion_is_wired():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    stock = (ROOT / "static" / "motion-stock.js").read_text(encoding="utf-8")
+    stage = (ROOT / "static" / "motion-stage.js").read_text(encoding="utf-8")
+    assert main.index("/static/motion-stage.js?v=") < main.index("/static/motion-stock.js?v=")
+    # 重複點開時舊的觀察要先取消，不然同一塊會播兩次。
+    assert "stage.unobserve(node); act[1](node);" in stage
+    # 選擇器要跟版型用的名字一致，改名時這裡會先提醒。
+    pages = "".join((ROOT / name).read_text(encoding="utf-8") for name in ("wb_value.py", "stock_page.py", "cost_basis.py", "stock_compare.py", "wb_flow.py"))
+    for name in ("wbv-svg", "wbv-facts", "wbv-margins", "wbv-band", "wbf-road", "wbv-rows", "cb-chart", "cb-plan", "cb-split", "cb-zones", "wbk-checks", "vs-table", "sp-news"):
+        assert f".{name}" in stock and name in pages, name

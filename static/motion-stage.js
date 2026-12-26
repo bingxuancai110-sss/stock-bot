@@ -257,7 +257,7 @@
         if (acted.has(node)) return;
         acted.add(node);
         // 點了才出現、已經在畫面上的，畫出來之前就開始，免得先閃一下完整的樣子。
-        if (act[3] && !still() && onScreen(node) && inTime(act)) act[1](node); else stage.observe(node);
+        if (act[3] && !still() && onScreen(node) && inTime(act)) { stage.unobserve(node); act[1](node); } else stage.observe(node);
       });
     });
   }
