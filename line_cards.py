@@ -126,52 +126,24 @@ def stock_row(name, code, right, color=INK, under="", first=False, middle=""):
     parts = [box(top, "horizontal")]
     if under:
         parts.append(text(under, "xs", SOFT, wrap=True, margin="xs"))
-    return box(parts, margin="none" if first else "lg", **ask(code))
-
-
-def ask(code):
-    """點這一列等於打代號。"""
-    return {"action": {"type": "message", "label": f"查 {code}", "text": str(code)}}
+    return box(parts, margin="none" if first else "lg")
 
 
 def more(total, shown, unit="檔"):
     return [text(f"還有 {total - shown} {unit}，都在網頁裡", "xs", FAINT, margin="lg")] if total > shown else []
 
 
-def between(low, high, now, size="sm"):
-    """支撐和壓力之間的位置：一條橫線加一個點；清單裡用小的，兩端數字和線同一排。"""
+def between(low, high, now):
+    """支撐和壓力之間的位置：一條橫線加一個點。"""
     if not low or not high or not now or high <= low:
         return []
     spot = max(2, min(98, round((now - low) / (high - low) * 100)))
-    if size == "xs":
-        line = box([box([], flex=spot, height="3px", backgroundColor=BLUE, cornerRadius="2px"), box([], width="8px", height="8px", cornerRadius="4px", backgroundColor=BLUE),
-                    box([], flex=100 - spot, height="3px", backgroundColor=TRACK, cornerRadius="2px")], "horizontal", alignItems="center", flex=5)
-        return [box([text(f"支撐 {price(low)}", "xxs", FAINT, flex=0, gravity="center"), line, text(f"壓力 {price(high)}", "xxs", FAINT, flex=0, gravity="center")], "horizontal", spacing="md", alignItems="center", margin="sm")]
     track = box([box([], flex=spot, height="4px", backgroundColor=BLUE, cornerRadius="2px"),
                  box([], width="12px", height="12px", cornerRadius="6px", backgroundColor=BLUE),
                  box([], flex=100 - spot, height="4px", backgroundColor=TRACK, cornerRadius="2px")],
                 "horizontal", alignItems="center", margin="xl")
     ends = box([text(f"支撐 {price(low)}", "xs", SOFT), text(f"壓力 {price(high)}", "xs", SOFT, align="end")], "horizontal", margin="sm")
     return [track, ends]
-
-
-def candles(bars, height=84):
-    """小 K 線：一天一根，下面是成交量；bars：[(開, 高, 低, 收, 量)]，舊的在前。"""
-    bars = [row for row in bars if all(row[:4])][-20:]
-    if len(bars) < 5:
-        return []
-    top, floor, most = max(row[1] for row in bars), min(row[2] for row in bars), max(row[4] or 0 for row in bars) or 1
-    scale = height / ((top - floor) or 1)
-    part = lambda tall, color, wide: box([], height=f"{tall}px", width=f"{wide}px", backgroundColor=color)
-    days = []
-    for start, high, low, close, volume in bars:
-        color = UP if close >= start else DOWN
-        gap, upper, body, lower = (round(value * scale) for value in (top - high, high - max(start, close), abs(close - start), min(start, close) - low))
-        sticks = ([part(upper, color, 1)] if upper else []) + [part(max(1, body), color, 8)] + ([part(lower, color, 1)] if lower else [])
-        tall = max(1, round((volume or 0) / most * 18))
-        days.append(box([box(sticks, height=f"{height + 2}px", paddingTop=f"{gap}px", alignItems="center"),
-                         box([part(tall, color + "66", 8)], height="22px", paddingTop=f"{22 - tall}px", alignItems="center")], flex=1))
-    return [box(days, "horizontal", margin="xl")]
 
 
 def quote_head(now, change, pct):
@@ -206,27 +178,22 @@ def mine(held):
 # ───────── 查詢 ─────────
 
 def stock(name, code, now, change, pct, *, quote=None, support=None, resistance=None, trend=(), parties=(), basics=(), chips=(), news_rows=(),
-          held=None, url=None, when="", watched=False, industry="", bars=()):
+          held=None, url=None, when="", watched=False, industry=""):
     """兩張左右滑：行情一張、公司和籌碼一張。沒資料的段落不畫，第二張全空就只回一張。
 
     trend：[(1 週, 漲跌%)]；parties：[(外資, 今天張數, 近 10 日張數, 連幾天)]；basics、chips：[(標題, 字, 顏色)]。
     """
     kind = industry or "個股"
-    first = [quote_head(now, change, pct), *candles(bars), *between(support, resistance, now), *day_cells(quote or {})]
+    first = [quote_head(now, change, pct), *day_cells(quote or {}), *between(support, resistance, now)]
     first += section("近期表現", *spans(trend)) + mine(held)
     second = section("法人買賣", *(table(["今天", "近 10 日", "連續"], [[who, lots(today), lots(total), run_text(run)] for who, today, total, run in parties]) if parties else []), side="張")
     second += section("基本面", *cells(basics)) + section("籌碼", *cells(chips))
     second += section("新聞", *[headline(*row) for row in news_rows[:2]])
-    buttons = [url and link("看完整分析", url), actions(code, watched)]
+    buttons = [url and link("看 K 線和完整分析", url), None if watched else say("加入自選", f"加 {code}")]
     cards = [card(kind, f"{name} {code}", first, buttons, when)]
     if second:
         cards.append(card("公司和籌碼", f"{name} {code}", [{**second[1], "margin": "none"}, *second[2:]], (), when))
     return cards
-
-
-def actions(code, watched=False):
-    """個股卡片最下面一排：直接在聊天室做的事。"""
-    return box([say("到價提醒", f"提醒 {code}"), say("跟別檔比", f"比 {code}"), *([] if watched else [say("加自選", f"加 {code}")])], "horizontal", spacing="xs")
 
 
 def run_text(days):
@@ -239,41 +206,26 @@ def deck(cards):
     return cards[0] if len(cards) == 1 else {"type": "carousel", "contents": cards}
 
 
-def etf(name, code, now, change, pct, *, quote=None, trend=(), facts=(), dividends=(), held=None, url=None, when="", watched=False, bars=()):
+def etf(name, code, now, change, pct, *, quote=None, trend=(), facts=(), dividends=(), held=None, url=None, when="", watched=False):
     """facts：[(類型, 高股息)]；dividends：[(日期, 金額)]，最近的在前。"""
-    body = [quote_head(now, change, pct), *candles(bars), *day_cells(quote or {})]
+    body = [quote_head(now, change, pct), *day_cells(quote or {})]
     body += section("近期表現", *spans(trend)) + section("這檔 ETF", *[fact(*pair) for pair in facts])
     body += section("最近配息", *[fact(day, amount) for day, amount in dividends[:2]], side="每股") + mine(held)
-    return card("ETF", f"{name} {code}", body, [url and link("看完整分析", url), actions(code, watched)], when)
+    return card("ETF", f"{name} {code}", body, [url and link("看完整分析", url), None if watched else say("加入自選", f"加 {code}")], when)
 
 
 def watchlist(rows, total, url=None, when="", up=0, down=0):
     """rows：[(股名, 代號, 現價, 漲跌%, 下面一行, 支撐, 壓力)]，漲跌大的在前。"""
     body = []
     for i, (name, code, now, pct, under, low, high) in enumerate(rows[:MAX_ROWS]):
-        row = stock_row(name, code, move(pct), tone(pct), under, not i, price(now))
-        row["contents"] += between(low, high, now, "xs")
+        levels = [f"{label} {price(value)}" for label, value in (("支撐", low), ("壓力", high)) if value]
+        row = stock_row(name, code, move(pct), tone(pct), "　".join([part for part in (under, *levels) if part]), not i, price(now))
         body.append(row)
     return card("自選股", f"{total} 檔，{up} 漲 {down} 跌", body + more(total, len(rows[:MAX_ROWS])), [url and link("打開自選股", url)], when)
 
 
-SHADES = ("#2F62A8", "#5B8FD6", "#8FB6E8", "#BCD3F0")
-
-
-def shares_bar(parts):
-    """一條占比：前四大深到淺，其他和現金用灰；parts：[(名稱, 占比%)]，大的在前，現金放最後。"""
-    if not parts:
-        return []
-    colored = [(name, share, SHADES[i] if i < 4 and name != "現金" else "#C9D2DC") for i, (name, share) in enumerate(parts)]
-    strip = box([box([], flex=max(1, round(share)), height="12px", backgroundColor=color) for _, share, color in colored], "horizontal", cornerRadius="6px", margin="md")
-    named = colored[:4] + [part for part in colored[4:] if part[0] == "現金"]
-    keys = [box([box([], width="8px", height="8px", cornerRadius="4px", backgroundColor=color), text(f"{name} {share:.0f}%", "xs", SOFT, margin="sm", flex=1)], "horizontal", alignItems="center", flex=1) for name, share, color in named]
-    keys += [box([], flex=1)] * (-len(keys) % 3)
-    return [strip] + [box(keys[i:i + 3], "horizontal", margin="sm") for i in range(0, len(keys), 3)]
-
-
 def holdings(summary, rows, total, url=None, when=""):
-    """summary：value day_profit day_pct profit profit_pct cash up down market_pct parts[(名稱, 占比%)]；
+    """summary：value day_profit day_pct profit profit_pct cash up down market_pct；
     rows：[{name code pct shares cost now profit profit_pct}]，市值大的在前。"""
     body = [text("今天", "xs", FAINT),
             box([text(money(summary["day_profit"]), "xxl", tone(summary["day_profit"]), weight="bold", flex=0),
@@ -285,8 +237,8 @@ def holdings(summary, rows, total, url=None, when=""):
         lines.append(box([
             box([box([text(row["name"], "md", weight="bold", flex=0), text(row["code"], "xs", FAINT, flex=1, gravity="bottom", margin="sm")], "horizontal", flex=6),
                  text(price(row["now"]), "sm", align="end", gravity="center", flex=3), text(move(row["pct"]), "sm", tone(row["pct"]), weight="bold", align="end", gravity="center", flex=3)], "horizontal"),
-            box([text(f"{row['shares']:,.0f} 股　成本 {price(row['cost'])}", "xs", SOFT, flex=6), text(f"{money(row['profit'])}　{move(row['profit_pct'], 1)}", "xs", tone(row["profit"]), align="end", flex=6)], "horizontal", margin="xs")], margin="lg", **ask(row["code"])))
-    return card("我的持股", f"{total} 檔，{summary['up']} 漲 {summary['down']} 跌", body + section("錢放在哪", *shares_bar(summary.get("parts") or ())) + section("每一檔", *lines, side="下排是總賺賠") + more(total, len(rows[:MAX_ROWS])), [url and link("打開持股頁", url)], when)
+            box([text(f"{row['shares']:,.0f} 股　成本 {price(row['cost'])}", "xs", SOFT, flex=6), text(f"{money(row['profit'])}　{move(row['profit_pct'], 1)}", "xs", tone(row["profit"]), align="end", flex=6)], "horizontal", margin="xs")], margin="lg"))
+    return card("我的持股", f"{total} 檔，{summary['up']} 漲 {summary['down']} 跌", body + section("每一檔", *lines, side="下排是總賺賠") + more(total, len(rows[:MAX_ROWS])), [url and link("打開持股頁", url)], when)
 
 
 def shared_portfolio(owner, rows, cash=None, logs=(), url=None, when=""):
@@ -325,10 +277,10 @@ def headline(title, uri=None, source=""):
     return {**item, "action": {"type": "uri", "label": "看原文", "uri": uri}} if uri else item
 
 
-def recap(close, points, pct, *, quote=(), flows=(), remark="", breadth=None, others=(), pulls=(), buys=(), sells=(), url=None, when="", bars=()):
+def recap(close, points, pct, *, quote=(), flows=(), remark="", breadth=None, others=(), pulls=(), buys=(), sells=(), url=None, when=""):
     """flows：[(外資, 億)]；breadth：(漲幾家, 平幾家, 跌幾家)；buys、sells：[(股名, 張數)]；
     others：[(外資台指期, 字, 顏色)]；pulls：[(股名, 影響幾點)]"""
-    body = [quote_head(close, points, pct), *candles(bars), *cells(quote)]
+    body = [quote_head(close, points, pct), *cells(quote)]
     if breadth:
         up, flat, down = breadth
         whole = max(up + flat + down, 1)
@@ -409,44 +361,13 @@ def picks(title, groups, *, url=None, when="", others=(), empty="目前沒有符
 
 # ───────── 提醒 ─────────
 
-def alert(title, body, url=None, label="打開看 K 線", kind="提醒", when="", facts=(), buttons=(), bars=()):
+def alert(title, body, url=None, label="打開看 K 線", kind="提醒", when="", facts=(), buttons=()):
     """facts：[(標題, 數字, 顏色)]，例如現價、今天漲跌、支撐、成本。"""
     lines = [line.strip() for line in str(body).splitlines() if line.strip()]
     content = [text(line, "sm" if i else "md", SOFT if i else INK, wrap=True, margin="sm" if i else "none") for i, line in enumerate(lines[:8])] or [note("點下面看內容")]
-    content += candles(bars, 60)
     if facts:
         content += [rule("lg"), *cells(facts)]
     return card(kind, title, content, [url and link(label, url), *buttons], when)
-
-
-def alert_choices(name, code, now, options, waiting=(), when=""):
-    """設到價提醒：options：[(說明, 價位)]，點一下就設好；waiting：[(說明, 編號)] 這檔已經在等的。"""
-    body = [box([text("現在", "sm", SOFT, flex=0, gravity="bottom"), text(price(now), "xl", weight="bold", align="end")], "horizontal")]
-    row = lambda label, value: box([text(label, "sm", flex=5, gravity="center"), text(price(value), "sm", tone(value - now), weight="bold", align="end", gravity="center", flex=3), text("設定", "sm", BLUE, weight="bold", align="end", gravity="center", flex=2)],
-                                   "horizontal", margin="md", paddingAll="12px", cornerRadius="10px", backgroundColor=MIST, action={"type": "message", "label": "設定", "text": f"提醒 {code} {value:g}"})
-    body += section("到了就通知我", *[row(*option) for option in options])
-    body += section("已經在等", *[waiting_row(*one) for one in waiting])
-    body += section("想自己決定價格", note(f"打「提醒 {code} {options[0][1]:g}」，數字換成你要的。", margin="md"))
-    return card("到價提醒", f"{name} {code}", body, when=when)
-
-
-def waiting_row(label, number):
-    return box([text(label, "sm", weight="bold", flex=1, gravity="center"), text("取消", "sm", FAINT, align="end", flex=0, gravity="center", action={"type": "message", "label": "取消", "text": f"取消提醒 {number}"})], "horizontal", margin="lg")
-
-
-def alert_list(rows, url=None):
-    """我的到價提醒；rows：[(說明, 編號)]"""
-    return card("到價提醒", f"{len(rows)} 個在等", [waiting_row(*one) for one in rows[:12]] or [note("還沒設。打「提醒 2330」就可以設。")], [url and link("到網頁看", url)])
-
-
-def compare(names, rows, url=None, when=""):
-    """names：[(股名, 代號)] 兩到三檔；rows：[(項目, [(字, 顏色)], 哪一檔比較好或 None)]，好的那格前面加圓點。"""
-    line = lambda label, values, **extra: box([text(label, "xs", FAINT, flex=4, gravity="center"), *values], "horizontal", **extra)
-    body = [line(" ", [box([text(name, "sm", weight="bold", align="end"), text(code, "xxs", FAINT, align="end")], flex=4, **ask(code)) for name, code in names])]
-    for label, values, best in rows:
-        body += [rule("md"), line(label, [box([text("●" if i == best else " ", "xxs", BLUE, align="end", gravity="center", flex=1), text(value, "sm", color, weight="bold", align="end", flex=0)], "horizontal", spacing="xs", flex=4) for i, (value, color) in enumerate(values)], margin="md")]
-    body.append(text("藍點是這一項比較好的那檔", "xxs", FAINT, margin="lg"))
-    return card("比較", " 和 ".join(name for name, _ in names), body, [url and link("看完整比較", url)], when)
 
 
 # ───────── 入口與設定 ─────────
@@ -460,8 +381,8 @@ def menu(groups, icon, url=None, admin=None):
     body = []
     for name, tiles in groups:
         body += [text(name, "xs", BLUE, weight="bold", margin="xl" if body else "none"), box([tile(*item) for item in tiles] + [box([], flex=1)] * (4 - len(tiles)), "horizontal", margin="md")]
-    body.append(box([text("直接打字也可以", "sm", weight="bold"), *[box([text(words, "sm", BLUE, weight="bold", flex=5), text(hint, "sm", SOFT, flex=5)], "horizontal", margin="sm")
-                     for words, hint in (("2330", "查一檔股票"), ("加 2330", "加進自選股"), ("提醒 2330 1400", "到價通知我"), ("比 2330 2317", "兩檔放一起看"))]],
+    body.append(box([text("直接打字也可以", "sm", weight="bold"), *[box([text(words, "sm", BLUE, weight="bold", flex=4), text(hint, "sm", SOFT, flex=6)], "horizontal", margin="sm")
+                     for words, hint in (("2330", "查一檔股票"), ("加 2330", "加進自選股"), ("刪 2330", "從自選股拿掉"), ("#散熱", "找概念股"))]],
                     margin="xl", paddingAll="14px", cornerRadius="12px", backgroundColor=MIST))
     return card("選單", "台股 BOT", body, [url and link("打開網頁", url), admin and link("管理後台", admin, "secondary")])
 
