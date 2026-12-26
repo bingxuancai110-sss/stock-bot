@@ -1,0 +1,15 @@
+name: Purge Deleted Accounts
+
+on:
+  schedule:
+    # 每天台北 01:00 跑一次；封存帳號保留到禮拜天結束，過了才會被清掉（漏跑的下次補清）
+    - cron: "0 17 * * *"
+  workflow_dispatch:
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Purge expired account archives
+        run: |
+          curl -X POST "${{ vars.STOCKBOT_BASE_URL || 'https://stock-bot-sg.onrender.com' }}/cron/purge-deleted-accounts?token=${{ secrets.CRON_SECRET }}" --max-time 60 --retry 3 --retry-delay 20
