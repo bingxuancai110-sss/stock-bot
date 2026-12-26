@@ -21,7 +21,7 @@
     var ends = nodes.map(function (node) { return [node, node.textContent, parseFloat(node.textContent)]; }), start = performance.now();
     (function step(now) {
       var p = Math.min(1, (now - start) / ms), k = 1 - Math.pow(1 - p, 3);
-      ends.forEach(function (end) { end[0].textContent = p < 1 && isFinite(end[2]) ? sign(end[2] * k) : end[1]; });
+      ends.forEach(function (end) { var only = end[0].firstChild, text = p < 1 && isFinite(end[2]) ? sign(end[2] * k) : end[1]; if (only && only.nodeType === 3 && !only.nextSibling) only.data = text; else end[0].textContent = text; });
       if (p < 1 && nodes[0].isConnected) requestAnimationFrame(step);
     })(start);
   }

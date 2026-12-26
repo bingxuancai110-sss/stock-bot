@@ -151,6 +151,11 @@
   }
 
   /* ---------- 主動ETF 雷達進場：漲跌條從中間裂開、數字累加 ---------- */
+  // 只改文字節點的內容；用 textContent 整個換掉，每一格都會讓整頁樣式重算，手機上會卡。
+  function write(el, text) {
+    const only = el.childNodes.length === 1 && el.firstChild;
+    if (only && only.nodeType === 3) only.data = text; else el.textContent = text;
+  }
   function countUp(el, duration) {
     const final = el.textContent.trim(), to = num(final);
     if (!(to > 0) || !/^\d+$/.test(final)) return;
@@ -159,9 +164,9 @@
     const step = now => {
       if (el.dataset.animFinal !== final) return;
       const p = Math.max(0, Math.min(1, (now - start) / duration));
-      el.textContent = String(Math.round(to * (1 - Math.pow(1 - p, 3))));
+      write(el, String(Math.round(to * (1 - Math.pow(1 - p, 3)))));
       if (p < 1) requestAnimationFrame(step);
-      else { el.textContent = final; delete el.dataset.animFinal; }
+      else { write(el, final); delete el.dataset.animFinal; }
     };
     requestAnimationFrame(step);
   }
@@ -199,7 +204,7 @@
     const step = now => {
       if (!el.isConnected) return;
       const p = Math.max(0, Math.min(1, (now - start) / duration)), v = from + (to - from) * (1 - Math.pow(1 - p, 3));
-      el.textContent = p < 1 ? (v > 0 ? "+" : v < 0 ? "-" : "") + Math.abs(v).toFixed(digits) + "%" : final;
+      write(el, p < 1 ? (v > 0 ? "+" : v < 0 ? "-" : "") + Math.abs(v).toFixed(digits) + "%" : final);
       if (p < 1) requestAnimationFrame(step); else delete el.dataset.animCounting;
     };
     requestAnimationFrame(step);

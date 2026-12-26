@@ -30163,12 +30163,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-travel.js?v=3"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
 <script defer src="/static/motion-depth.js?v=2"></script>
-<script defer src="/static/motion-stage.js?v=4"></script>
+<script defer src="/static/motion-stage.js?v=5"></script>
 <script defer src="/static/motion-lists.js?v=1"></script>
 <script defer src="/static/motion-stock.js?v=1"></script>
 <script defer src="/static/motion-etf.js?v=1"></script>
 <script defer src="/static/motion-hand.js?v=1"></script>
-<script defer src="/static/ui-feedback.js?v=20261225-2"></script>
+<script defer src="/static/ui-feedback.js?v=20261226-1"></script>
 <script defer src="/static/app-experience.js?v=home-1224b"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=4">
 <script defer src="/static/page-skeleton.js?v=5"></script>
@@ -30181,7 +30181,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/shadow-fund.css?v=11">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=3"></script>
-<script defer src="/static/page-anim.js?v=8"></script>
+<script defer src="/static/page-anim.js?v=9"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
 <script defer src="/static/workbench-kline.js?v=18"></script>
 <script defer src="/static/notification-center.js?v=12"></script>
@@ -30562,6 +30562,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     '/web/industry-map':'產業地圖','/web/stocks':'個股概況','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
   }};
   appRouteKeys['/web/medals'] = 'more'; appTitles['/web/medals'] = '成就勳章';
+  appRouteKeys['/web/review'] = 'portfolio'; appTitles['/web/review'] = '所有回顧';
   // 賣出後走勢：定義在殼層而不是片段裡。
   // 片段內的腳本標籤在這個環境不會執行（實測過三版都沒用）。
   // 但殼層腳本一定會跑——籌碼分布的 window.loadPositionChips 就是這樣做的，
@@ -30626,7 +30627,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           return r.text();
         }})
         .then(function (html) {{
-          if (!previewIsCurrent() || html.indexOf('AUTH_EXPIRED') >= 0) return;
+          if (!previewIsCurrent() || html.trim() === 'AUTH_EXPIRED') return;
           var host = pageBehindNotices && pageBehindNotices.content.contains(preview)
             ? pageBehindNotices.content : appContent;
           if (host === appContent) document.dispatchEvent(new CustomEvent('stockbot:pageleaving'));
@@ -30797,7 +30798,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     prefetching[key] = fetch(url.pathname + url.search, {{credentials:'same-origin', cache:'no-store'}})
       .then(function(response) {{ return response.ok && !response.redirected ? response.text() : ''; }})
       .then(function(fragment) {{
-        if (!fragment || fragment.includes('AUTH_EXPIRED')) return false;
+        if (!fragment || fragment.trim() === 'AUTH_EXPIRED') return false;
         if (etfSnapshotView(url) && /class="active-etf[ "]/.test(fragment)) {{ rememberEtfSnapshot(key, fragment); return true; }}
         var marker = revisitTargets[url.pathname];
         if (!marker || !fragment.includes(marker) || fragment.includes('data-fast-preview') || fragment.includes('daily-fast-sync')) return false;
@@ -30953,7 +30954,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           return response.json().then(function(packet) {{
             if (controller.signal.aborted) return '';
             for (var entry of packet.fragments || []) {{
-              if (!entry.html || entry.html.includes('AUTH_EXPIRED')) continue;
+              if (!entry.html || entry.html.trim() === 'AUTH_EXPIRED') continue;
               for (var href of entry.urls) {{
                 var related = new URL(href, location.origin);
                 if (url.searchParams.get('t')) related.searchParams.set('t', url.searchParams.get('t'));
@@ -30967,7 +30968,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           var etf = etfSnapshotView(url);
           var marker = etf ? 'class="active-etf ' : preloadTargets[url.pathname];
           if (controller.signal.aborted || !marker || !fragment.includes(marker) ||
-              fragment.includes('AUTH_EXPIRED')) return '';
+              fragment.trim() === 'AUTH_EXPIRED') return '';
           if (etf) {{
             rememberEtfSnapshot(key, fragment);
             preloadAttempted.delete(key);
@@ -31249,7 +31250,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       .then(function(fragment) {{
         if (fragment === null) return;
         if (navSeq !== appNavSeq || (controller && controller.signal.aborted)) return;
-        if (fragment.indexOf('AUTH_EXPIRED') >= 0) {{
+        // 要整份回應就是這串字才算登入過期；頁面自己的程式碼也可能提到它，不能用「有沒有出現」判斷。
+        if (fragment.trim() === 'AUTH_EXPIRED') {{
           target.searchParams.delete('fragment');
           window.location.assign(target.pathname + target.search);
           return;
@@ -36266,7 +36268,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </section>
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261226-1" defer></script>
-<script src="/static/positions-hero.js?v=8" defer></script>
+<script src="/static/positions-hero.js?v=9" defer></script>
 <script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
 <script src="/static/risk-check.js?v=3" defer></script>
@@ -40598,48 +40600,16 @@ def web_trades(uid):
 (function () {{
   var form = document.getElementById('tradeFilters');
   if (!form) return;
-  var busy = false;
-  function token() {{
-    try {{
-      return new URLSearchParams(window.location.search).get('t')
-             || localStorage.getItem('stockbot_web_token') || '';
-    }} catch (ignore) {{ return ''; }}
-  }}
   function apply() {{
-    if (busy) return;
-    busy = true;
     var params = new URLSearchParams(new FormData(form));
-    var tk = token();
-    if (tk) params.set('t', tk);
-    params.set('fragment', '1');
-    var target = document.getElementById('app-page-content') || document.body;
-    target.style.opacity = '0.55';
-    fetch('/web/trades?' + params.toString(), {{ credentials: 'same-origin' }})
-      .then(function (r) {{
-        if (!r.ok) throw new Error((r.status>=500?'伺服器暫時忙碌，請稍後再試':r.status===401||r.status===403?'登入已過期，請重新開啟':'網路不穩，請重新整理'));
-        return r.text();
-      }})
-      .then(function (html) {{
-        if (html.indexOf('AUTH_EXPIRED') >= 0) {{
-          window.location.reload();
-          return;
-        }}
-        target.innerHTML = html;
-        // 換掉網址但不留下一堆歷史紀錄，返回鍵才不會卡在篩選之間
-        var shown = new URLSearchParams(new FormData(form));
-        try {{
-          window.history.replaceState(null, '',
-            window.location.pathname + '?' + shown.toString());
-        }} catch (ignore) {{}}
-      }})
-      .catch(function (e) {{
-        // 前端切換失敗就退回整頁送出，不要讓使用者卡住
-        form.submit();
-      }})
-      .finally(function () {{
-        busy = false;
-        target.style.opacity = '';
-      }});
+    Array.from(params.keys()).forEach(function (name) {{ if (!params.get(name)) params.delete(name); }});
+    var here = new URLSearchParams(window.location.search).get('t');
+    if (here) params.set('t', here);
+    var query = params.toString(), href = window.location.pathname + (query ? '?' + query : '');
+    if (!window.stockBotSwitchPage) {{ form.submit(); return; }}
+    // 換掉網址但不留下一堆歷史紀錄，返回鍵才不會卡在篩選之間；內容交給共用的換頁程式，不整頁重載。
+    window.history.replaceState(window.history.state, '', href);
+    window.stockBotSwitchPage(href, false);
   }}
   form.addEventListener('change', function (e) {{
     if (e.target && e.target.name) apply();

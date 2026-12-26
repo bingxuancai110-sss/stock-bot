@@ -137,3 +137,18 @@ def test_etf_motion_is_wired():
     # ETF 標題下的檔數會讀雷達卡的數字：跑到一半要留終點，而且雷達卡由 page-anim.js 跑，不能兩支一起。
     assert "node.dataset.animFinal = final" in stage and "dataset.animFinal" in (ROOT / "static" / "active-etf-nav.js").read_text(encoding="utf-8")
     assert "etf-radar-breadth" not in etf and "etf-radar-total" not in etf
+
+
+def test_counting_numbers_never_replaces_nodes():
+    # textContent = 每一格都會讓整頁樣式重算，排行榜在手機上就會卡 (2026-12-26 用戶回報)。
+    for name in ("motion-stage.js", "page-anim.js"):
+        text = (ROOT / "static" / name).read_text(encoding="utf-8")
+        assert "only.data = text" in text, name
+        assert "textContent = mine.shown" not in text and "textContent = p < 1" not in text and "textContent = String(Math.round" not in text, name
+
+
+def test_auth_expired_is_matched_exactly():
+    # 交易紀錄頁的程式碼提到這串字，用「有沒有出現」判斷會誤以為登入過期而整頁重載。
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    assert "includes('AUTH_EXPIRED')" not in main and "indexOf('AUTH_EXPIRED')" not in main
+    assert "window.stockBotSwitchPage(href, false)" in main and "appRouteKeys['/web/review']" in main
