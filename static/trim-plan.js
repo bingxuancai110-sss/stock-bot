@@ -103,6 +103,27 @@ ${notes.length ? `<p class="note">${notes.join('<br>')}</p>` : ''}`;
 <li>第二份：收盤跌破近 60 日最高收盤的 92% 就賣；回到線上、又比近 20 日低點高 5% 才買回。</li>
 <li>訊號出現的下一個交易日收盤執行。這裡只試算，不會下單。</li></ol></details></section>`;
 
+  /* 進場：K 線由左往右長出來，兩條價位線接著拉開，持股比例推到現在的位置。只動畫面，不改數字。 */
+  const OUT = 'cubic-bezier(.22,.8,.26,1)', SPRING = 'cubic-bezier(.2,1.2,.35,1)', calm = matchMedia('(prefers-reduced-motion:reduce)');
+  const play = (node, from, to, duration, delay = 0, easing = OUT) => { if (node && node.animate && !calm.matches && !document.hidden) node.animate([from, to], {duration, delay, easing, fill: 'backwards'}); };
+  function growChart(svg, wide, span) {
+    svg.querySelectorAll('.k').forEach(node => {
+      const x = parseFloat(node.getAttribute('x') || node.getAttribute('x1')) || 0;
+      node.style.transformBox = 'fill-box'; node.style.transformOrigin = '50% 50%';
+      play(node, {transform: 'scaleY(0)', opacity: 0}, {transform: 'none', opacity: 1}, 280, x / wide * span, SPRING);
+    });
+    svg.querySelectorAll('.goal').forEach(node => { node.style.transformBox = 'fill-box'; node.style.transformOrigin = '0 50%'; play(node, {transform: 'scaleX(0)'}, {transform: 'none'}, 420, span * .7); });
+    svg.querySelectorAll('.goal-tag,.flag').forEach(node => play(node, {opacity: 0}, {opacity: 1}, 280, span));
+  }
+  function enter(root) {
+    const card = root.getElementById('gap'), fill = card.querySelector('.bar i'), mark = card.querySelector('.bar u');
+    play(card.querySelector('.say'), {opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}, 420);
+    if (fill) { fill.style.transformOrigin = '0 50%'; play(fill, {transform: 'scaleX(0)'}, {transform: 'none'}, 420, 120); }
+    play(mark, {opacity: 0, transform: 'translateY(-12px)'}, {opacity: 1, transform: 'none'}, 280, 420, SPRING);
+    root.querySelectorAll('.level').forEach((n, i) => play(n, {opacity: 0, transform: 'translateY(18px)'}, {opacity: 1, transform: 'none'}, 420, 280 + i * 90));
+    root.querySelectorAll('#stocks .row').forEach((n, i) => play(n, {opacity: 0, transform: 'translateX(24px)'}, {opacity: 1, transform: 'none'}, 280, 420 + i * 45));
+  }
+
   function mount(host, D) {
     const root = host.shadowRoot, M = D.market;
     let open = false;
@@ -119,7 +140,7 @@ ${list ? `<section id="stocks">${list}</section>` : ''}${HISTORY}`;
     let count = 126, view = null;
     const lines = M.halves.map(h => ({v: h.price, sell: h.held}));
     const resting = '手指點圖，看那天的價格';
-    function draw() {
+    function draw(span) {
       const W = svg.clientWidth || host.clientWidth || 340, H = 240, pad = {l: 2, r: 62, t: 14, b: 20};
       const bars = M.bars.slice(-count), n = bars.length;
       let lo = Math.min(...bars.map(b => b[3]), ...lines.map(l => l.v)), hi = Math.max(...bars.map(b => b[2]), ...lines.map(l => l.v));
@@ -128,24 +149,25 @@ ${list ? `<section id="stocks">${list}</section>` : ''}${HISTORY}`;
       let out = '';
       bars.forEach((b, i) => {
         const [, o, h, l, c] = b, col = c >= o ? 'var(--up)' : 'var(--dn)', w = Math.max(1, step * .68);
-        out += `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(h)}" y2="${Y(l)}" stroke="${col}" stroke-width="1"/><rect x="${X(i) - w / 2}" y="${Y(Math.max(o, c))}" width="${w}" height="${Math.max(1, Math.abs(Y(o) - Y(c)))}" fill="${col}"/>`;
+        out += `<line class="k" x1="${X(i)}" x2="${X(i)}" y1="${Y(h)}" y2="${Y(l)}" stroke="${col}" stroke-width="1"/><rect class="k" x="${X(i) - w / 2}" y="${Y(Math.max(o, c))}" width="${w}" height="${Math.max(1, Math.abs(Y(o) - Y(c)))}" fill="${col}"/>`;
       });
       /* 兩條線靠很近時，標籤上下錯開 */
       const tags = lines.map(l => ({...l, y: Y(l.v)})).sort((a, b) => a.y - b.y);
       if (tags[1].y - tags[0].y < 28) { const mid = (tags[0].y + tags[1].y) / 2; tags[0].ty = mid - 14; tags[1].ty = mid + 14; }
       tags.forEach(t => {
         const col = t.sell ? 'var(--dn)' : 'var(--up)', ty = t.ty ?? t.y;
-        out += `<line x1="${pad.l}" x2="${W - pad.r + 2}" y1="${t.y}" y2="${t.y}" stroke="${col}" stroke-width="1.6" stroke-dasharray="6 4"/>
-<text x="${W - pad.r + 6}" y="${ty - 2}" style="fill:${col};font-weight:700">${t.sell ? '賣出' : '買回'}</text><text x="${W - pad.r + 6}" y="${ty + 11}" style="fill:${col}">${num(t.v)}</text>`;
+        out += `<line class="goal" x1="${pad.l}" x2="${W - pad.r + 2}" y1="${t.y}" y2="${t.y}" stroke="${col}" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text class="goal-tag" x="${W - pad.r + 6}" y="${ty - 2}" style="fill:${col};font-weight:700">${t.sell ? '賣出' : '買回'}</text><text class="goal-tag" x="${W - pad.r + 6}" y="${ty + 11}" style="fill:${col}">${num(t.v)}</text>`;
       });
       M.events.forEach(e => {
         const i = bars.findIndex(b => b[0] === e.d); if (i < 0) return;
         const x = X(i), y = e.buy ? Y(bars[i][3]) + 7 : Y(bars[i][2]) - 7, d = e.buy ? 5 : -5;
-        out += `<path d="M${x} ${y}l5 ${d * 1.6}h-10z" fill="${e.buy ? 'var(--up)' : 'var(--dn)'}" stroke="var(--card)" stroke-width="1"/>`;
+        out += `<path class="flag" d="M${x} ${y}l5 ${d * 1.6}h-10z" fill="${e.buy ? 'var(--up)' : 'var(--dn)'}" stroke="var(--card)" stroke-width="1"/>`;
       });
       out += `<text x="${pad.l}" y="${H - 5}">${day(bars[0][0])}</text><text x="${W - pad.r}" y="${H - 5}" text-anchor="end">${day(bars[n - 1][0])}</text><line id="cur" y1="${pad.t}" y2="${H - pad.b}" stroke="var(--sub)" stroke-dasharray="2 3" visibility="hidden"/>`;
       svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H); svg.innerHTML = out;
       view = {bars, X, step, pad, W};
+      if (span && svg.clientWidth) growChart(svg, W, span);
       read.textContent = resting;
       root.querySelectorAll('[data-n]').forEach(x => x.setAttribute('aria-pressed', String(+x.dataset.n === count)));
     }
@@ -159,11 +181,13 @@ ${list ? `<section id="stocks">${list}</section>` : ''}${HISTORY}`;
     }
     svg.addEventListener('pointerdown', point);
     svg.addEventListener('pointermove', point);
-    root.querySelectorAll('[data-n]').forEach(x => x.addEventListener('click', () => { count = +x.dataset.n; draw(); }));
+    root.querySelectorAll('[data-n]').forEach(x => x.addEventListener('click', () => { if (count === +x.dataset.n) return; count = +x.dataset.n; draw(360); }));
     let width = 0;
-    const size = new ResizeObserver(() => { if (svg.clientWidth && svg.clientWidth !== width) { width = svg.clientWidth; draw(); } });
+    const size = new ResizeObserver(() => { if (svg.clientWidth && svg.clientWidth !== width) { const first = !width; width = svg.clientWidth; draw(first && 700); } });
+    width = svg.clientWidth;
+    draw(700);
+    enter(root);
     size.observe(svg);
-    draw();
     /* 上面的眼睛切換隱藏金額時，跟著遮。點擊被全站處理器攔住了，所以看按鈕狀態 */
     const eye = document.querySelector('#portfolio-v2 [data-home-privacy-toggle]');
     const watch = new MutationObserver(paint);

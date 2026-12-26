@@ -6,7 +6,7 @@ from flask import Flask, request
 
 from industry_map import Catalogue, base_catalogue, catalogue_source, contiguous_days, period_metrics, quadrant, summarize
 from industry_map_store import bundled_seed
-from industry_map_ui import home, parse_options, line_text, render, tag_links
+from industry_map_ui import _axis, _place_labels, heat_level, home, parse_options, line_text, render, tag_links, treemap
 
 
 @pytest.fixture(scope="module")
@@ -87,9 +87,9 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
                       expected="2026-11-27", roster_confirmed=True)
     with app.test_client() as client:
         page = client.get("/web/industry-map").get_data(as_text=True)
-        assert 'class="im-tile up"' in page
-        active_heat = page.split('class="im-grid im-deck-latest">', 1)[1].split('</div>', 1)[0]
-        assert 0 < active_heat.count('class="im-tile ') <= 12
+        assert 'class="im-tile up" data-heat="' in page
+        active_heat = page.split('class="im-grid im-map im-deck-latest">', 1)[1].split('</div>', 1)[0]
+        assert 0 < active_heat.count('class="im-tile ') <= 36
         assert 'data-im-before=' in active_heat and 'data-im-place=' in active_heat
         assert [f'data-im-local-view="{view}"' in page for view in ("overview", "heat", "rotation", "ranking")] == [True] * 4
         assert page.count('data-im-local-view=') == 4 and '大類產業' in page and '細分概念' in page
@@ -105,7 +105,7 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
                         for page in (1, 2))
         assert key in match
         unavailable = client.get("/web/industry-map?days=60").get_data(as_text=True)
-        assert '有效 0/' in unavailable
+        assert 'data-heat="0"' in unavailable and '有效 0/' in unavailable
     assert "https://bot.test/web/industry-map" in line_text(catalogue, seed["days"], "產業排行", "https://bot.test")
     assert "待驗證" in (Path(__file__).resolve().parents[1] / "industry_map_ui.py").read_text(encoding="utf-8")
 
@@ -116,6 +116,34 @@ def test_concept_view_defaults_to_today_and_keeps_explicit_period(seed, catalogu
     assert 'data-im-active-panel="ranking"' in default
     assert 'data-im-rank-period="1" aria-pressed="true"' in default
     assert 'data-im-rank-period="5" aria-pressed="true"' in explicit
+
+
+def test_treemap_fills_the_box_without_overlap():
+    weights = [50, 3, 20, 20, 7]
+    boxes = treemap(weights, 100, 80)
+    for weight, (x, y, w, h) in zip(weights, boxes):
+        assert x >= 0 and y >= 0 and x + w <= 100.01 and y + h <= 100.01
+        assert w * h / 100 == pytest.approx(weight, abs=.05)
+    for i, (ax, ay, aw, ah) in enumerate(boxes):
+        for bx, by, bw, bh in boxes[i + 1:]:
+            across = min(ax + aw, bx + bw) - max(ax, bx)
+            down = min(ay + ah, by + bh) - max(ay, by)
+            assert across < .01 or down < .01
+    assert treemap([], 100, 80) == []
+
+
+def test_heat_level_needs_a_bigger_move_over_a_longer_period():
+    assert [heat_level(v, 1) for v in (None, .1, -1.2, 2.3, 4, -9)] == [0, 0, 2, 3, 4, 5]
+    assert heat_level(4, 20) < heat_level(4, 1)
+
+
+def test_rotation_axis_keeps_zero_and_labels_never_overlap():
+    low, high, ticks = _axis([-3.9, -.2])
+    assert low < -3.9 and high > 0 and 0 in ticks and 3 <= len(ticks) <= 6
+    assert _axis([0, 0])[0] < 0 < _axis([0, 0])[1]
+    bubbles = [("半導體業", 100, 100, 16), ("食品工業", 104, 103, 6), ("名字很長的一個產業", 340, 60, 8)]
+    placed = _place_labels(bubbles, (34, 24, 350, 270))
+    assert placed[0][0] == "半導體業" and placed[2] == ("名字很長的一…", 328, 64, "end")
 
 
 def test_old_links_open_the_matching_tab(seed, catalogue):

@@ -32,7 +32,10 @@ from market_quotes import quote_freshness, prefer_quote
 from web_process import on_web_process_start
 from taiex_reduction import ReductionAlerts, push_text as push_reduction_text, render_admin as render_reduction_admin
 from taiex_line_cards import admin_action as taiex_line_admin_action
-from welcome_pages import render_about_page, render_welcome_page
+import demo_mode
+from welcome_pages import (render_about_page, render_privacy_page,
+                           render_terms_page, render_welcome_page,
+                           render_not_found_page)
 from leaderboard_view import render_member_holdings, render_strategy_details
 import math
 import caution
@@ -1993,6 +1996,15 @@ ETF_PRODUCT_METADATA = {
     },
 }
 
+@app.after_request
+def _demo_banner(response):
+    """晚註冊的 after_request 先執行，所以這裡拿到的是壓縮前的 HTML。"""
+    if (request.path.startswith("/web") and getattr(flask_g, "web_uid", None) == demo_mode.UID
+            and response.mimetype == "text/html" and not response.direct_passthrough):
+        response.set_data(demo_mode.add_banner(response.get_data(as_text=True)))
+    return response
+
+
 # --- 首頁與健康檢查 ---
 @app.route("/about", methods=["GET"])
 def public_product_landing():
@@ -2003,6 +2015,46 @@ def public_product_landing():
     response.headers["X-Robots-Tag"] = "index, follow"
     response.headers["X-StockBot-UI-Version"] = UI_BUILD
     return response
+
+
+@app.route("/privacy", methods=["GET"])
+def public_privacy_page():
+    """公開的隱私說明，不含任何使用者資料。"""
+    return make_response(render_privacy_page())
+
+
+@app.route("/terms", methods=["GET"])
+def public_terms_page():
+    return make_response(render_terms_page())
+
+
+@app.route("/demo", methods=["GET"])
+def start_demo():
+    """先逛逛：給一個短期 Cookie，用示範持股看真正的頁面；已登入的人直接回自己的首頁。"""
+    response = redirect("/web/portfolio")
+    if not current_web_user():
+        response.set_cookie(demo_mode.COOKIE, "1", max_age=demo_mode.HOURS * 3600, path="/",
+                            httponly=True, samesite="Lax", secure=True)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
+@app.route("/demo/exit", methods=["GET"])
+def end_demo():
+    response = redirect("/auth/choose")
+    response.delete_cookie(demo_mode.COOKIE, path="/")
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.errorhandler(404)
+def friendly_not_found(error):
+    """人打開的網址找不到時給中文頁和返回連結；程式呼叫維持原本的回應。"""
+    if request.method != "GET" or request.path.startswith("/web/api") \
+            or "text/html" not in request.headers.get("Accept", ""):
+        return error
+    return render_not_found_page(), 404
 
 
 @app.route("/", methods=["GET"])
@@ -5136,11 +5188,33 @@ def _is_web_preload():
     return (request.path in WEB_PRELOAD_PATHS) and set(request.args) <= {"fragment", "t"}
 
 
+def _demo_gate():
+    """「先逛逛」的訪客：清單內的頁面放行（回 None），其餘回「要登入才能用」。"""
+    api = request.path.startswith("/web/api/")
+    if demo_mode.allows(request):
+        plain = demo_mode.without_force(request)
+        if plain:
+            return redirect(plain)
+        if not demo_mode.too_busy():
+            return None
+        return "", 429, {"Retry-After": "60"}
+    if api or "application/json" in (request.headers.get("Accept") or ""):
+        return jsonify({"ok": False, "demo": True, "error": demo_mode.BLOCKED_TEXT}), 403
+    if request.args.get("fragment") == "1":
+        return make_response(demo_mode.BLOCKED_HTML)
+    return render_page("要登入才能用", demo_mode.BLOCKED_HTML), 403
+
+
 def web_login_required(view):
     """未登入就導向說明頁，不直接報錯——使用者可能只是連結過期。"""
     @wraps(view)
     def wrapper(*args, **kwargs):
         uid = current_web_user()
+        if not uid and demo_mode.visiting(request):
+            blocked = _demo_gate()
+            if blocked is not None:
+                return blocked
+            uid = demo_mode.UID
         if uid:
             # 外框用來分辨「這個分頁快取是誰的」，只放雜湊，不放原始帳號。
             flask_g.web_uid = uid
@@ -5185,7 +5259,7 @@ def web_login_required(view):
             if path == "/web/screener":
                 mode = request.args.get("mode", "blackhorse")
                 feature = "radar" if mode == "radar" else "blackhorse" if mode == "blackhorse" else "screener"
-            if feature:
+            if feature and uid != demo_mode.UID:
                 record_activity_in_background(uid, feature, action="open", source="web")
 
         # V226：LINE／外部瀏覽器直接打開完整端點時，先秒回首頁同款全螢幕 Loader。
@@ -5269,6 +5343,8 @@ def _positions_data_unavailable(exc):
 
 
 def get_positions(user_id):
+    if str(user_id).strip() == demo_mode.UID:
+        return demo_mode.positions()
     last_error = None
     for attempt in range(2):
         conn = None
@@ -10897,8 +10973,25 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
     return value
 
 
+_DEMO_HISTORY = {"at": 0.0, "rows": []}
+
+
+def _demo_portfolio_history():
+    """示範持股的每日市值；六小時算一次，抓不到就沿用上次的。"""
+    if time.monotonic() - _DEMO_HISTORY["at"] > (6 * 3600 if _DEMO_HISTORY["rows"] else 300) or not _DEMO_HISTORY["at"]:
+        _DEMO_HISTORY["at"] = time.monotonic()
+        try:
+            bars = {row["code"]: _daily_bars().get(row["code"]) for row in demo_mode.positions()}
+            _DEMO_HISTORY["rows"] = demo_mode.history(bars, dict(_fetch_taiex_history("1y"))) or _DEMO_HISTORY["rows"]
+        except Exception as exc:
+            print(f"⚠️ 示範持股走勢讀取失敗: {type(exc).__name__}")
+    return _DEMO_HISTORY["rows"]
+
+
 def get_portfolio_snapshots(user_id, days=120):
     """取近 N 天的組合快照，依日期由舊到新排序（畫圖要正序）。"""
+    if str(user_id).strip() == demo_mode.UID:
+        return [dict(row) for row in _demo_portfolio_history()[-days:]]
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
@@ -30067,10 +30160,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-18">
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1226b">
 <script defer src="/static/motion-core.js?v=3"></script>
-<script defer src="/static/motion-travel.js?v=2"></script>
+<script defer src="/static/motion-travel.js?v=3"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
 <script defer src="/static/motion-depth.js?v=2"></script>
-<script defer src="/static/motion-stage.js?v=1"></script>
+<script defer src="/static/motion-stage.js?v=4"></script>
+<script defer src="/static/motion-lists.js?v=1"></script>
+<script defer src="/static/motion-stock.js?v=1"></script>
+<script defer src="/static/motion-etf.js?v=1"></script>
 <script defer src="/static/motion-hand.js?v=1"></script>
 <script defer src="/static/ui-feedback.js?v=20261225-2"></script>
 <script defer src="/static/app-experience.js?v=home-1224b"></script>
@@ -30085,7 +30181,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/shadow-fund.css?v=11">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=3"></script>
-<script defer src="/static/page-anim.js?v=7"></script>
+<script defer src="/static/page-anim.js?v=8"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
 <script defer src="/static/workbench-kline.js?v=18"></script>
 <script defer src="/static/notification-center.js?v=12"></script>
@@ -30101,17 +30197,17 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/settings-theme.js?v=style-1225"></script>
 <script defer src="/static/medals.js?v=2"></script>
 <script defer src="/static/medal-rewards.js?v=1"></script>
-<script defer src="/static/industry-map.js?v=35"></script>
+<script defer src="/static/industry-map.js?v=37"></script>
 <script defer src="/static/position-allocation.js?v=20261222-3"></script>
 <script defer src="/static/alloc-unroll.js?v=5"></script>
 <script defer src="/static/market-pulse.js?v=9"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
-<script defer src="/static/review-boot.js?v=1"></script>
+<script defer src="/static/review-boot.js?v=2"></script>
 <script defer src="/static/fugle-live.js?v=20261221-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1228">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-37">
-<link rel="stylesheet" href="/static/theme-refine.css?v=refine-4">
+<link rel="stylesheet" href="/static/theme-refine.css?v=refine-6">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1227"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -32791,7 +32887,7 @@ def auth_google_start():
         "client_id": os.environ["GOOGLE_CLIENT_ID"],
         "redirect_uri": _google_redirect_uri(),
         "response_type": "code",
-        "scope": "openid email profile",
+        "scope": "openid email",
         "state": state,
         # 明確顯示 Google 帳號選擇器，避免使用者誤以為另一個帳號已被綁定。
         "prompt": "select_account",
@@ -34646,17 +34742,14 @@ def _review_record_span(uid):
         release_db_connection(conn)
 
 
-def _build_review(uid, name):
-    """算出一期回顧；結束了而且資料齊全的存起來，之後直接讀。回 None 表示這期沒有紀錄。"""
+def _review_daily(uid, since):
+    """從 since 前三個月起的組合紀錄，和每天的賺賠、報酬、大盤；回 (原始紀錄, 校正後的紀錄, 每天)。"""
     import review_show
     from portfolio_performance import repair_valuations
-    from risk_check import smooth_splits
 
-    kind, start, end = review_show.parse(name)
-    snapshots = get_portfolio_snapshots(uid, days=(taiwan_today() - start).days + 100)
-    span = review_show.window(snapshots, name)
-    if not span:
-        return None
+    snapshots = get_portfolio_snapshots(uid, days=(taiwan_today() - since).days + 100)
+    if not snapshots:
+        return [], [], []
     actions, traded = _portfolio_performance_actions(uid, snapshots[0]["date"], snapshots[-1]["date"])
     points, _repaired, _missing = repair_valuations(
         snapshots, actions, traded, lambda symbol, days: _portfolio_official_closes(symbol, days))
@@ -34665,13 +34758,26 @@ def _build_review(uid, name):
         raise RuntimeError("賣出紀錄暫時讀不到")
     segments = []
     compute_twr(points, realized=sales, segments=segments)
+    return snapshots, points, review_show.daily(points, sales, segments)
+
+
+def _build_review(uid, name):
+    """算出一期回顧；結束了而且資料齊全的存起來，之後直接讀。回 None 表示這期沒有紀錄。"""
+    import review_show
+    from risk_check import smooth_splits
+
+    kind, start, end = review_show.parse(name)
+    snapshots, points, rows = _review_daily(uid, start)
+    span = review_show.window(snapshots, name)
+    if not span:
+        return None
     lots = review_show.lots_of(get_positions(uid), get_realized_trades(uid, limit=5000))
     codes = review_show.codes_between(lots, *span)[:80]
     closes = (_fetch_recent_closes(codes, span="2y") if kind == "year" else _year_closes(codes)) if codes else {}
     closes = {code: smooth_splits(rows) for code, rows in closes.items()}
     stocks, missing = review_show.by_stock(lots, closes, *span, stock_display_name)
     final = review_show.finished(name, taiwan_now(), is_twse_trading_day)
-    data = review_show.build(name, uid, points, review_show.daily(points, sales, segments), stocks, final)
+    data = review_show.build(name, uid, points, rows, stocks, final)
     if data and final and not missing:
         _save_shared_data_snapshot(f"review:{uid}:{name}", data, data_date=span[1], source_meta={"kind": "review", "version": 1})
     return data
@@ -34756,15 +34862,37 @@ def web_api_review_due(uid):
     return jsonify({"ids": waiting}), 200, headers
 
 
+def _review_periods(uid):
+    """這個人可以看的每一期，新的在前；最多往回 400 天。"""
+    import review_show
+    now, first = taiwan_now(), _review_record_span(uid)[0]
+    if not first:
+        return []
+    return review_show.ended(now, is_twse_trading_day, max(first + timedelta(days=1), now.date() - timedelta(days=400)))
+
+
+@app.get("/web/api/review/strips")
+@web_login_required
+def web_api_review_strips(uid):
+    """「所有回顧」清單旁邊的小走勢和輸贏，一次算完全部。"""
+    import review_show
+    headers = {"Cache-Control": "private, no-store"}
+    names = [name for _day, name in _review_periods(uid)]
+    if not names:
+        return jsonify({"strips": {}}), 200, headers
+    try:
+        _snapshots, points, rows = _review_daily(uid, min(review_show.parse(name)[1] for name in names))
+        return jsonify({"strips": review_show.strips(points, rows, names)}), 200, headers
+    except Exception as exc:
+        print(f"⚠️ 回顧清單計算失敗：{type(exc).__name__}: {exc}", flush=True)
+        return jsonify({"strips": {}}), 200, headers
+
+
 @app.route("/web/review")
 @web_login_required
 def web_review(uid):
     import review_show
-    now, first = taiwan_now(), _review_record_span(uid)[0]
-    rows = []
-    if first:
-        since = max(first + timedelta(days=1), now.date() - timedelta(days=400))
-        rows = review_show.ended(now, is_twse_trading_day, since)
+    rows = _review_periods(uid)
     response = make_response(respond_page("所有回顧", review_show.render_list(rows, is_twse_trading_day, request.args.get("open", "")), "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -36142,7 +36270,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
 <script src="/static/risk-check.js?v=3" defer></script>
-<script src="/static/trim-plan.js?v=2" defer></script>
+<script src="/static/trim-plan.js?v=3" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
 {price_limits.JS}{live_quotes.JS}
 <script src="/static/watch-groups.js?v=6" defer></script>
@@ -40771,7 +40899,7 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
             f'opacity="0.55"/>')
     axis_html = "".join(
         f'<span style="position:absolute;left:{X(d) / W * 100:.2f}%;'
-        f'transform:translateX(-50%);white-space:nowrap">{label}</span>'
+        f'transform:translateX(-{0 if X(d) < W * .04 else 100 if X(d) > W * .96 else 50}%);white-space:nowrap">{label}</span>'
         for d, label in ticks)
 
     return f"""
@@ -41491,7 +41619,7 @@ def web_leaderboard(uid):
             return ('<div class="empty">這個榜還沒有資料。<br><br>'
                     '<span style="font-size:12.5px">加入後會先進入排隊觀察；'
                     '有效資料達標後才會出現正式名次。</span></div>')
-        out = []
+        out, podium = [], len(rows) >= 3
         for current_rank, r in enumerate(rows, 1):
             mine = str(r.get("user_id")) == str(uid)
             rank = f"#{current_rank}"
@@ -41570,7 +41698,7 @@ def web_leaderboard(uid):
             participant_tag = f'<small class="lb-participant">{participant_label}</small>' if participant_label else ""
             look = medal_looks.get(str(r.get("user_id") or "").strip()) or ("", "", "")
             out.append(f"""
-<details class="lb-member" data-personal="{str(mine).lower()}" data-place="{current_rank}"{rise_attr}{look[0]}>
+<details class="lb-member" data-personal="{str(mine).lower()}" data-place="{current_rank}"{f' data-podium="{len(out) + 1}"' if podium and len(out) < 3 else ""}{rise_attr}{look[0]}>
   <summary class="lb-member-trigger">
     <span class="lb-place">{rank}</span>
     <span class="lb-name"><b{look[1]}>{nickname}</b>{look[2]}{participant_tag}</span>
@@ -41587,7 +41715,7 @@ def web_leaderboard(uid):
     {detail}
   </div>
 </details>""")
-        return f'<div class="lb-standings"><div class="lb-columns" aria-hidden="true"><span>名次</span><span>參與者</span><span>升降</span><span>期間報酬</span></div>{"".join(out)}</div>'
+        return f'<div class="lb-standings{" has-podium" if podium else ""}"><div class="lb-columns" aria-hidden="true"><span>名次</span><span>參與者</span><span>升降</span><span>期間報酬</span></div>{"".join(out)}</div>'
 
     # 兩榜都先渲染好。資料本來就都算過了（build_leaderboard 同時回 short/long），
     # 原本卻只挑一榜輸出、切換靠 <a> 重新載入整頁——等於為了換個排序
@@ -43562,7 +43690,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   }});
 }})();
 </script>
-<script src="/static/leaderboard.js?v=4"></script>
+<script src="/static/leaderboard.js?v=5"></script>
 
 {history_assets}
 <details class="disclosure leaderboard-method"><summary>這些數字怎麼來的</summary>
@@ -43944,6 +44072,11 @@ def web_settings(uid):
     if section not in ("account", "notify", "appearance", "advanced"):
         section = ""
 
+    SH_BELL, SH_BRUSH, SH_BOLT = (f'<svg viewBox="0 0 24 24"><path d="{path}"/></svg>' for path in (
+        "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4",
+        "M12 3a9 9 0 1 0 0 18c1.6 0 2-1 1.6-2.2-.5-1.5.4-2.8 2-2.8H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM7.500 12.500h.01M9.500 8h.01M14.500 8h.01",
+        "M13 3 5 13.500h6L10.500 21 19 10.500h-6z"))
+
     def sh_row(href, ico, tint, title, hint, right=""):
         return (f'<a class="sh-row" href="/web/settings?s={href}" data-app-nav="1">'
                 f'<span class="sh-ico sh-{tint}" aria-hidden="true">{ico}</span>'
@@ -44019,11 +44152,11 @@ def web_settings(uid):
             + sh_row("account", "L", "green", "LINE 綁定", "收 LINE 通知、在 LINE 查自選股",
                      (f'<span class="sh-badge {line_badge[0]}">{line_badge[1]}</span>' if line_badge[1] else ""))
             + '</div><div class="sh-sec">通知</div><div class="sh-card">'
-            + sh_row("notify", "🔔", "rose", "通知設定", "走 App 或 LINE、每種提醒的開關、靜音時段")
+            + sh_row("notify", SH_BELL, "rose", "通知設定", "走 App 或 LINE、每種提醒的開關、靜音時段")
             + '</div><div class="sh-sec">外觀</div><div class="sh-card">'
-            + sh_row("appearance", "🎨", "blue", "網站風格與觸覺回饋", "7 種風格點一下就換、點按震動", f'<span class="sh-val">{theme_label_now}</span>')
+            + sh_row("appearance", SH_BRUSH, "blue", "網站風格與觸覺回饋", "7 種風格點一下就換、點按震動", f'<span class="sh-val">{theme_label_now}</span>')
             + '</div><div class="sh-sec">進階</div><div class="sh-card">'
-            + sh_row("advanced", "⚡", "amber", "富果即時行情與交易成本說明", "盤中即時報價、手續費怎麼填")
+            + sh_row("advanced", SH_BOLT, "amber", "富果即時行情與交易成本說明", "盤中即時報價、手續費怎麼填")
             + '</div>' + logout_card
             + (admin_users_panel or ""))
     body = f'''<style>
@@ -46151,7 +46284,7 @@ def web_more(uid):
                '<svg class="mp-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>')
     # 底部只剩五格：排行榜、產業地圖放在最上面的「常用」。
     frequent = group("常用", [
-        row("/web/leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20", "排行榜", "和其他人比報酬與穩定度", nav, "amber"),
+        row("/web/leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20", "排行榜", "自己加入才列名，用暱稱比成績", nav, "amber"),
         row("/web/industry-map", "M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z", "產業地圖", "哪些族群在漲、資金往哪去", nav, "teal"),
     ])
     tools = group("工具", [
@@ -59701,6 +59834,8 @@ def web_exdiv_upcoming(uid):
             cur.execute("SELECT code, SUM(shares) FROM positions WHERE user_id = %s GROUP BY code HAVING SUM(shares) > 0",
                         (str(uid),))
             holdings = {str(code): int(shares) for code, shares in cur.fetchall()}
+            if uid == demo_mode.UID:
+                holdings = {row["code"]: row["shares"] for row in demo_mode.positions()}
             conn.rollback()
             cur.close()
         finally:
@@ -60459,6 +60594,8 @@ def web_stocks(uid):
         cur.execute("SELECT code, SUM(shares) FROM positions WHERE user_id=%s GROUP BY code HAVING SUM(shares) > 0 "
                     "ORDER BY SUM(shares * cost) DESC", (str(uid),))
         holding = [str(r[0]) for r in cur.fetchall()]
+        if uid == demo_mode.UID:
+            holding = [row["code"] for row in demo_mode.positions()]
         cur.execute("SELECT code FROM watchlists WHERE user_id=%s ORDER BY code", (str(uid),))
         watch = [str(r[0]) for r in cur.fetchall() if str(r[0]) not in holding]
         conn.rollback()

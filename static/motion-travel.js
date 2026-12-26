@@ -14,9 +14,12 @@
   function visible(node) { return node.getClientRects().length > 0; }
 
   /* ---------- 分頁 ---------- */
-  var ON = '[aria-selected="true"],[aria-current="page"],.on';
+  var ON = '[aria-selected="true"],[aria-current="page"],[aria-pressed="true"],.on';
+  // 用 <label> 做的選項，選中與否要看它對應的那顆 radio。
+  function chosen(tab) { return tab.matches(ON) || !!(tab.control && tab.control.checked); }
   function after(group) { return Array.prototype.slice.call(group.parentElement.children).filter(function (n) { return group.compareDocumentPosition(n) & 4; }); }
   function all(selector) { return function () { return Array.prototype.slice.call(document.querySelectorAll(selector)); }; }
+  var TABS = 'a,button,label';
   var GROUPS = [
     ['#portfolio-v2 .p3-tabs', all('#portfolio-v2 [data-p2-panel]')],
     ['.p3-chart-tabs', null],
@@ -24,12 +27,14 @@
     ['.etf-subnav', all('#app-page-content > *')],
     ['.im-primary-tabs', all('[data-im-active-panel]')],
     ['.hr-tabs', after],
-    ['#rankTabs', null]
+    ['#rankTabs', null],
+    ['.sw-sizes', null], ['.p2-filter-tabs', null],
+    ['.active-etf-panels', null], ['.lookup-view-switch', null], ['.lookup-range', null], ['.signal-segments', null]
   ];
 
   function look(group) {
-    var tabs = Array.prototype.slice.call(group.querySelectorAll('a,button')).filter(visible);
-    var on = tabs.filter(function (tab) { return tab.matches(ON); })[0];
+    var tabs = Array.prototype.slice.call(group.querySelectorAll(TABS)).filter(visible);
+    var on = tabs.filter(chosen)[0];
     if (!on) return null;
     var frame = group.getBoundingClientRect(), box = on.getBoundingClientRect();
     return { on: on, name: on.textContent.trim(), at: tabs.indexOf(on),
@@ -37,9 +42,9 @@
   }
 
   function glide(group, from, to) {
-    var timing = { duration: 200, easing: OUT }, dx = from.left - to.left;
+    var timing = { duration: 200, easing: OUT }, dx = from.left - to.left, dy = from.top - to.top;
     // 換色過程會讓讀到的底色是半路的顏色，先停掉。
-    var tabs = Array.prototype.slice.call(group.querySelectorAll('a,button')).filter(function (tab) { return !tab.style.transition; });
+    var tabs = Array.prototype.slice.call(group.querySelectorAll(TABS)).filter(function (tab) { return !tab.style.transition; });
     tabs.forEach(function (tab) { tab.style.setProperty('transition', 'none', 'important'); });
     setTimeout(function () { tabs.forEach(function (tab) { tab.style.removeProperty('transition'); }); }, timing.duration + 60);
     if (getComputedStyle(to.on, '::after').content !== 'none') {
@@ -58,7 +63,7 @@
     group.style.isolation = 'isolate';
     hold.forEach(function (rule) { to.on.style.setProperty(rule[0], rule[1], 'important'); });
     group.appendChild(mark);
-    mark.animate([{ transform: 'translateX(' + dx + 'px)', width: from.width + 'px' }, { transform: 'none', width: to.width + 'px' }], timing);
+    mark.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px)', width: from.width + 'px' }, { transform: 'none', width: to.width + 'px' }], timing);
     setTimeout(function () {
       mark.remove();
       group.style.position = position; group.style.isolation = isolation;
@@ -70,13 +75,13 @@
   document.addEventListener('click', function (event) {
     if (still() || !event.target.closest || event.metaKey || event.ctrlKey) return;
     var rule = GROUPS.filter(function (item) { return event.target.closest(item[0]); })[0];
-    var before = rule && event.target.closest('a,button') && look(event.target.closest(rule[0]));
+    var home = rule && event.target.closest(rule[0]), before = home && event.target.closest(TABS) && look(home);
     if (!before) return;
     var mine = ++turn, until = performance.now() + 5000;
     // 有的分頁當場切，有的要等伺服器；選中的那顆真的換了才開始動。
     (function wait() {
       if (mine !== turn || performance.now() > until) return;
-      var group = Array.prototype.filter.call(document.querySelectorAll(rule[0]), visible)[0], now = group && look(group);
+      var group = home.isConnected && visible(home) ? home : Array.prototype.filter.call(document.querySelectorAll(rule[0]), visible)[0], now = group && look(group);
       if (!now) return;
       if (now.name === before.name || now.at === before.at) { requestAnimationFrame(wait); return; }
       glide(group, before, now);

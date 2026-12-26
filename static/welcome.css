@@ -213,10 +213,10 @@ body.wl{margin:0;background:var(--wl-page);color:var(--wl-ink);font-family:var(-
 .wl-phone{width:276px;transform:none}
 .wl-screen{height:520px;background:#EAEFF4;overflow:hidden;overflow:clip}
 .wl-slide{left:0;right:0}
-.wl-slide .wl-shotimg{padding-top:14px}
+.wl-slide .wl-shotimg{padding-top:30px}
 .wl-slide{position:absolute;inset:0 0 52px 0;opacity:0;transform:translateX(20px);transition:opacity .45s ease,transform .45s cubic-bezier(.2,.8,.2,1);pointer-events:none;overflow:hidden}
 .wl-slide.on{opacity:1;transform:none}
-.wl-shotimg{position:relative;width:100%;line-height:0;background:#EAEFF4}
+.wl-shotimg{position:relative;width:100%;line-height:0;background:#EDF1F5}
 .wl-shotimg img{display:block;width:100%;height:auto}
 .wl-blur{position:absolute;border-radius:10px;-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);background:rgba(255,255,255,.18)}
 .wl-fade{position:absolute;left:0;right:0;bottom:0;top:var(--fade,80%);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);
@@ -605,3 +605,36 @@ body.wl.wl-ab{--ab-ink:#1B3244;--ab-mark:#2F8FC4;background:radial-gradient(1200
 @media (prefers-reduced-motion:reduce){
   .wl-ab [data-rv],.wl-ab .ab-hero-copy>*,.wl-ab .ab-hero-phone{opacity:1!important;filter:none!important;transform:none!important}
 }
+
+/* ── 信任與首屏（wl-18） ── */
+/* overflow:hidden 的區塊仍可被捲動：裝飾圓超出右邊，手機聚焦按鈕時整塊會往左滑掉。clip 就不能捲。 */
+.wl-hero,.ab-closing,.wl-closing{overflow:clip}
+/* 掃光在文字底下 */
+.wl-gbtn>span{position:relative;z-index:1}
+.wl-agree{margin:8px 2px 0;color:var(--wl-ink-soft);font-size:12px;line-height:1.7}
+.wl-agree a,.wl-faq a,.wl-doc a:not([class]){color:var(--wl-accent)!important;font-weight:800;text-decoration:underline}
+.wl-demo{display:block;margin-top:10px;padding:12px;border-radius:14px;border:1.5px solid var(--wl-line);text-align:center;text-decoration:none;font-size:15px;font-weight:800;color:var(--wl-accent)!important}
+.wl-demo:active{background:var(--wl-accent-soft)}
+.wl-foot nav{display:flex;flex-wrap:wrap;gap:6px 16px}
+.wl-doc{max-width:760px;padding:12px 0 24px}
+.wl-doc h1{margin:8px 0 6px;font-size:30px;line-height:1.3}
+.wl-doc h2{margin:0 0 8px;font-size:17px}
+.wl-doc-lead{margin:0;color:var(--wl-ink-soft)}
+.wl-doc-date{margin:6px 0 18px;color:var(--wl-faint);font-size:13px}
+.wl-doc section{margin-top:12px;padding:18px 20px;border-radius:var(--wl-radius-sm);background:var(--wl-surface);border:1px solid var(--wl-line);font-size:14.5px;line-height:1.85}
+.wl-doc p{margin:0}
+.wl-doc ul{margin:0;padding-left:20px}
+.wl-doc li+li{margin-top:6px}
+@media (max-width:900px){
+  .wl-hero.has-auth{grid-template-areas:"copy" "auth" "phone";gap:18px}
+}
+@media (max-width:560px){
+  /* 手機第一屏就要看到登入按鈕：標語、一句說明、登入卡 */
+  .has-auth .wl-pill,.has-auth .wl-checks{display:none}
+  .wl-hero.has-auth{padding:22px 16px}
+  .has-auth h1{margin:0 0 8px}
+  .has-auth .wl-hero-lead{font-size:14px;line-height:1.7}
+  .has-auth .wl-authcard{padding:12px}
+}
+/* 新圖示本身就有圓角和底色 */
+img.wl-mark,img.wl-note-app{display:block;background:none;object-fit:cover}

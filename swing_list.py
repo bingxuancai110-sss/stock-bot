@@ -600,7 +600,7 @@ CSS = """
 .sw-meter i.hot{background:#0B8F55}.sw-scale{display:flex;justify-content:space-between;font-size:11.5px;font-weight:500;color:#667085}
 .sw-years{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:2px 0 8px;text-align:center}
 .sw-bars{display:flex;justify-content:center;gap:4px;height:112px;position:relative}
-.sw-bars i{position:relative;width:15px;height:100%}.sw-bars i:after{content:"";position:absolute;left:0;right:0;top:var(--t);height:var(--h);border-radius:3px;background:#AEBAC6;transform-origin:50% var(--o);animation:sw-grow .7s ease-out both}
+.sw-bars i{position:relative;width:15px;height:100%}.sw-bars i:after{content:"";position:absolute;left:0;right:0;top:var(--t);height:var(--h);border-radius:3px;background:#AEBAC6;transform-origin:50% var(--o)}
 .sw-bars i.me:after{background:#1F5C87}@keyframes sw-grow{from{transform:scaleY(0)}to{transform:none}}
 .sw-years b{display:block;font-size:13px;font-weight:700}.sw-years small{display:block;font-size:11.5px;color:var(--ink-soft,#667085)}
 .sw-key{display:inline-block;width:9px;height:9px;margin:0 4px 0 8px;border-radius:2px;background:#AEBAC6}.sw-key.me{background:#1F5C87}

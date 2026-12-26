@@ -100,3 +100,40 @@ def test_sheet_follows_the_finger_from_anywhere():
     assert "box.addEventListener('touchmove'" in core and "{ passive: false }" in core
     assert "busyUnder(e, box)" in core and "requestAnimationFrame(paint)" in core
     assert "'.p2-trade-sheet-head'),true)" in (ROOT / "static" / "portfolio-v2.js").read_text(encoding="utf-8")
+
+
+def test_list_motion_is_wired():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    lists = (ROOT / "static" / "motion-lists.js").read_text(encoding="utf-8")
+    stage = (ROOT / "static" / "motion-stage.js").read_text(encoding="utf-8")
+    assert main.index("/static/motion-stage.js?v=") < main.index("/static/motion-lists.js?v=")
+    assert "prefers-reduced-motion: reduce" in lists
+    # 進場時機由 motion-stage.js 判斷，數字也用同一支去跑。
+    for name in ("count", "onScreen", "add", "again"):
+        assert f"{name}: {name}" in stage and f"stage.{name}(" in lists or f"stage.{name})" in lists, name
+    # 換檔數時長條自己變形，不能再疊一層舊的 CSS 進場。
+    bars = (ROOT / "swing_list.py").read_text(encoding="utf-8")
+    assert "sw-grow" not in bars[bars.index(".sw-bars i:after"):bars.index(".sw-bars i.me:after")]
+
+
+def test_stock_sections_motion_is_wired():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    stock = (ROOT / "static" / "motion-stock.js").read_text(encoding="utf-8")
+    stage = (ROOT / "static" / "motion-stage.js").read_text(encoding="utf-8")
+    assert main.index("/static/motion-stage.js?v=") < main.index("/static/motion-stock.js?v=")
+    # 重複點開時舊的觀察要先取消，不然同一塊會播兩次。
+    assert "stage.unobserve(node); act[1](node);" in stage
+    # 選擇器要跟版型用的名字一致，改名時這裡會先提醒。
+    pages = "".join((ROOT / name).read_text(encoding="utf-8") for name in ("wb_value.py", "stock_page.py", "cost_basis.py", "stock_compare.py", "wb_flow.py"))
+    for name in ("wbv-svg", "wbv-facts", "wbv-margins", "wbv-band", "wbf-road", "wbv-rows", "cb-chart", "cb-plan", "cb-split", "cb-zones", "wbk-checks", "vs-table", "sp-news"):
+        assert f".{name}" in stock and name in pages, name
+
+
+def test_etf_motion_is_wired():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    etf = (ROOT / "static" / "motion-etf.js").read_text(encoding="utf-8")
+    stage = (ROOT / "static" / "motion-stage.js").read_text(encoding="utf-8")
+    assert main.index("/static/motion-stage.js?v=") < main.index("/static/motion-etf.js?v=")
+    # ETF 標題下的檔數會讀雷達卡的數字：跑到一半要留終點，而且雷達卡由 page-anim.js 跑，不能兩支一起。
+    assert "node.dataset.animFinal = final" in stage and "dataset.animFinal" in (ROOT / "static" / "active-etf-nav.js").read_text(encoding="utf-8")
+    assert "etf-radar-breadth" not in etf and "etf-radar-total" not in etf
