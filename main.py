@@ -44003,6 +44003,12 @@ def web_settings_delete_account(uid):
                         _WEB_SESSION_CACHE.pop(key, None)
                 try:
                     _line_map_forget()
+                    _invalidate_home_intraday_payload_cache(uid)
+                    owners = _account_delete.snapshot_owner_ids(uid)
+                    with _SHARED_SNAPSHOT_MEMORY_LOCK:
+                        for key in list(_SHARED_SNAPSHOT_MEMORY_CACHE):
+                            if any(o in key.split(":") or key.startswith(o + ":") or key.endswith(":" + o) or (":" + o + ":") in key for o in owners):
+                                _SHARED_SNAPSHOT_MEMORY_CACHE.pop(key, None)
                 except Exception:
                     pass
                 response = make_response(_DELETE_DONE_HTML, 200)
