@@ -3481,6 +3481,8 @@ def _push_line_with_retry(user_id, message, max_attempts=3, reply=False):
     主動通知（盤前簡報、異常提醒…）也在這裡轉送到使用者已開啟推播的主畫面 App；
     使用者只用 App 通知時不再送 LINE，省下 LINE 每月額度。
     reply=True 是使用者在 LINE 查詢的回覆：一定送回 LINE，不轉送 App。"""
+    if _admin_console.is_blocked(user_id):   # 管理員停用的帳號：LINE 與 App 都不再推播
+        return None
     if not reply:
         try:
             if _mirror_line_push_to_web(user_id, message) and not _web_push_line_too(user_id):
@@ -3514,6 +3516,7 @@ def _push_line_with_retry(user_id, message, max_attempts=3, reply=False):
 
 # ── 帳號 ↔ LINE 對照 ──
 import account_delete as _account_delete
+import admin_console as _admin_console
 import line_link as _line_link
 
 _LINE_MAP_CACHE_SECONDS = 30
@@ -3702,6 +3705,8 @@ def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subs
     """送到這位使用者所有已開啟推播的裝置；失效的訂閱（404／410）直接刪除。
 
     urgency 一律 high：蘋果對 normal 會看手機省電狀況延後，鎖著的手機就等不到。"""
+    if _admin_console.is_blocked(user_id):
+        return 0
     subs = subscriptions if subscriptions is not None else _web_push_subscriptions(user_id)
     if not subs:
         return 0
@@ -32055,11 +32060,8 @@ def _admin_tx_html(rows):
 @web_login_required
 def web_admin(uid):
     if not is_admin(uid): return make_response('Forbidden',403)
-    d=_admin_dashboard_data(); state=_maintenance_state(); status='🟢 正常' if not state.get('active') else '🟠 維護中'
-    cards=f'''<div class="admin-grid"><div class="admin-stat"><b>{d['users']}</b><small>使用者</small></div><div class="admin-stat"><b>{d['active_today']}</b><small>今日活躍</small></div><div class="admin-stat"><b>{d['trades']}</b><small>正式賣出</small></div><div class="admin-stat"><b>{d['activity_today']}</b><small>今日操作</small></div></div>'''
-    body=f'''<style>.admin-wrap{{max-width:860px;margin:auto}}.admin-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}}.admin-stat,.admin-panel{{background:#fff;border:1px solid #e4e8ee;border-radius:18px;padding:16px;box-sizing:border-box}}.admin-stat b{{font-size:25px;display:block}}.admin-stat small{{color:#667085;display:block;margin-top:5px}}.admin-panel{{margin:12px 0}}.admin-links{{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}}.admin-link{{display:block;padding:14px;border:1px solid #e4e8ee;border-radius:14px;text-decoration:none;color:#172033;background:#fafbfc}}@media(max-width:650px){{.admin-grid{{grid-template-columns:repeat(2,1fr)}}.admin-links{{grid-template-columns:1fr}}}}</style><div class="admin-wrap"><div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>管理員後台</h1><p>系統總覽、資料、LINE、交易紀錄與維護都從這裡管理。</p></div>{cards}<div class="admin-panel"><h3>🩺 系統狀態</h3><b>{status}</b><p class="more-note">資料狀態詳情、資料與更新時間 → <a href="/web/admin/system">查看資料更新中心</a></p></div><div class="admin-panel"><h3>⚡ 快速管理</h3><div class="admin-links"><a class="admin-link" href="/web/admin/users">👥 使用者管理<br><small>活躍狀態與 LINE 設定</small></a><a class="admin-link" href="/web/admin/taiex-reduction">📉 大盤加減碼提醒<br><small>權限、收盤訊號與本人測試</small></a><a class="admin-link" href="/web/admin/notifications">📢 LINE 推播中心<br><small>額度、推播與異常提醒</small></a><a class="admin-link" href="/web/admin/leaderboard-settlement">🏆 排行榜結算通知<br><small>手動發送月榜／賽季結算 LINE</small></a><a class="admin-link" href="/web/admin/transactions">📋 歷史交易<br><small>真正的買進／加碼／賣出</small></a><a class="admin-link" href="/web/admin/history">🔍 紀錄異常檢查<br><small>疑似誤新增／撤回</small></a><a class="admin-link" href="/web/admin/exright-correction">🧾 歷史除權息補正<br><small>核對已完成配股事件、修正股數與成本</small></a><a class="admin-link" href="/web/admin/maintenance">🛠️ 維護模式<br><small>{status}</small></a><a class="admin-link" href="/web/admin/features">🔧 功能開關<br><small>管理功能狀態</small></a><a class="admin-link" href="/web/admin/market-calendar">📅 台股行事曆<br><small>開市、休市與今日交易狀態</small></a><a class="admin-link" href="/web/admin/international-calendar">🌎 國際行事曆<br><small>CPI、非農、PCE、GDP、FOMC</small></a><a class="admin-link" href="/web/admin/deleted-accounts">🗑️ 已刪除的帳號<br><small>封存中、本人要求時可還原</small></a><a class="admin-link" href="/web/admin/data-cleanup">🗄️ 資料清理<br><small>容量、RAM、可清理歷史資料</small></a><a class="admin-link" href="/web/admin/revenue-debug?code=2308">🧪 營收資料診斷<br><small>追查累計 YoY 到底斷在哪一層</small></a></div></div></div>'''
-    return render_page('管理員後台',body,'more')
-
+    state=_maintenance_state(); on=bool(state.get('active'))
+    return render_page('管理員後台',_admin_console.hub_html('🟠 維護中' if on else '🟢 正常',on),'more')
 
 def _leaderboard_periods_for_admin(target_date):
     d = target_date if isinstance(target_date, date) else date.fromisoformat(str(target_date))
@@ -32619,6 +32621,7 @@ def web_admin_users(uid):
             quiet_end=quiet_end,
         )
         message = '設定已儲存。' if ok else '儲存失敗：資料庫沒有更新這筆使用者設定。'
+        if ok: _admin_console.audit(uid,'user.settings',submitted_target,{'notify':request.form.get('notify')=='1','anomaly':request.form.get('anomaly_notify')=='1'})
         return redirect('/web/admin/users?target=' + quote(submitted_target, safe='') + '&status=' + quote(message, safe=''))
 
     chosen = next((r for r in users if str(r[0]).strip() == target), None)
@@ -32991,7 +32994,9 @@ def web_admin_features(uid):
     if request.method=='POST':
         if not valid_web_csrf(): return make_response('CSRF validation failed',400)
         key=str(request.form.get('feature_key') or '').strip(); enabled=str(request.form.get('enabled') or '0')=='1'
-        if _set_admin_feature_flag(key,enabled,uid): return redirect('/web/admin/features')
+        if _set_admin_feature_flag(key,enabled,uid):
+            _admin_console.audit(uid,'feature.toggle',key,{'enabled':enabled})
+            return redirect('/web/admin/features')
         return make_response('更新失敗',400)
     flags=_admin_feature_flags(); rows=[]
     for key,info in flags.items():
@@ -33126,6 +33131,7 @@ def web_admin_maintenance(uid=None):
         elif action=="stop": ok=_set_maintenance(False,None,None,"",uid)
         else: return make_response("未知操作",400)
         if not ok: return make_response("更新失敗",500)
+        _admin_console.audit(uid,'maintenance.change',action,{'reason':reason[:80],'end':str(end or '')})
         return redirect("/web/admin/maintenance")
     state=_maintenance_state(); status='維護中' if state.get('active') else ('已排程' if state.get('enabled') else '正常運作')
     body=f'''<style>.maint-admin{{max-width:760px;margin:auto}}.maint-status{{padding:18px;border-radius:18px;background:#f7f8fa;margin-bottom:16px}}.maint-status.active{{background:#fff3f0;border:1px solid #ffd4cc}}.maint-form{{background:#fff;border:1px solid #e6e8eb;border-radius:20px;padding:20px;margin-bottom:14px}}.maint-form label{{display:block;font-weight:700;margin:12px 0 6px}}.maint-form input,.maint-form textarea{{width:100%;box-sizing:border-box;padding:11px;border:1px solid #d9dde3;border-radius:10px;font-size:16px}}.maint-form button{{margin-top:14px;padding:11px 16px;border:0;border-radius:10px;background:#111;color:#fff;font-weight:700}}.maint-stop button{{background:#b42318}}</style><div class="maint-admin"><div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>🛠️ 維護模式</h1><p>後端攔截一般使用者；管理員仍可正常進入網站與後台。</p></div><div class="maint-status {'active' if state.get('active') else ''}"><b>目前狀態：{status}</b><br><small>開始：{safe_html_text(state.get('scheduled_start') or '立即／未設定')}<br>結束：{safe_html_text(state.get('estimated_end') or '未設定')}<br>原因：{safe_html_text(state.get('reason') or '—')}</small></div><form class="maint-form" method="post">{csrf_hidden_input()}<input type="hidden" name="action" value="start"><h3>立即開始</h3><label>預計結束</label><input type="datetime-local" name="estimated_end"><label>原因（選填）</label><textarea name="reason" rows="3" placeholder="例如：資料庫升級"></textarea><button>立即開始維護</button></form><form class="maint-form" method="post">{csrf_hidden_input()}<input type="hidden" name="action" value="schedule"><h3>排程維護</h3><label>開始時間</label><input type="datetime-local" name="scheduled_start" required><label>預計結束</label><input type="datetime-local" name="estimated_end"><label>原因（選填）</label><textarea name="reason" rows="3" placeholder="例如：系統更新"></textarea><button>建立維護排程</button></form><form class="maint-form maint-stop" method="post">{csrf_hidden_input()}<input type="hidden" name="action" value="stop"><h3>結束維護</h3><p>立即恢復一般使用者存取。</p><button>立即結束維護</button></form></div>'''
@@ -42669,6 +42675,7 @@ def web_admin_deleted_accounts(uid):
                 release_db_connection(conn)
             if msg.startswith("已還原"):
                 _line_map_forget()
+                _admin_console.audit(uid, 'account.restore', str(archive_id), {})
     conn = get_db_connection()
     try:
         cur = conn.cursor()
@@ -56600,6 +56607,9 @@ def handle_message(event):
         return
     # 綁定了 Google 帳號的 LINE 就代表那個帳號：查詢、自選、網頁登入都用那個帳號。
     user_id = _account_for_line(line_uid)
+    if _admin_console.is_blocked(user_id):
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text="這個帳號已被停用，如有疑問請聯絡經營者。"))
+        return
     flex_reply = None  # 若為 Flex 訊息（彩色選單），改用這個回覆
     admin_quick_reply = None
     text = event.message.text.strip()
@@ -59515,6 +59525,37 @@ def _start_boot_background_jobs():
         if enabled:
             _schedule_daily_snapshot_recovery()
             later(60, _market_monitor_tick)
+
+
+def _admin_console_forget_sessions(target):
+    with _WEB_SESSION_CACHE_LOCK:
+        for key in [k for k, v in _WEB_SESSION_CACHE.items() if v[1] == str(target)]:
+            _WEB_SESSION_CACHE.pop(key, None)
+
+
+def _admin_console_memory():
+    info = _admin_console.memory_info()
+    info["rss_mb"] = _current_process_rss_bytes() / 1048576 or info["rss_mb"]
+    info["limit_mb"] = float(RENDER_MEMORY_LIMIT_MB or 512)
+    return info
+
+
+def _admin_console_db_download():
+    meter = db_usage.METER
+    with meter.lock:
+        return meter.total, dict(meter.parts)
+
+
+_admin_console.register(
+    app, db=get_db_connection, release=release_db_connection, is_admin=is_admin,
+    login_required=web_login_required, csrf_ok=valid_web_csrf, csrf_input=csrf_hidden_input,
+    render_page=render_page, current_user=current_web_user, feature_label=_activity_feature_label,
+    forget_sessions=_admin_console_forget_sessions,
+    push=lambda uid, title, body, url, tag: send_web_push(uid, title, body, url, tag=tag),
+    memory=_admin_console_memory, db_download=_admin_console_db_download,
+    memory_ok=lambda name: (_background_work_memory_safe(reserve_mb=200, label="後台手動重跑 " + name), "主機記憶體已接近上限"),
+    job_actions={"預熱快取": lambda: run_in_background("預熱快取", _do_warmup)},
+)
 
 
 on_web_process_start(_start_boot_background_jobs)

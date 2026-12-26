@@ -133,7 +133,7 @@ def _fn(name):
 
 @pytest.fixture
 def ns():
-    ns = {"urlparse": urlparse, "threading": threading, "time": time,
+    ns = {"_admin_console": __import__("types").SimpleNamespace(is_blocked=lambda uid: False), "urlparse": urlparse, "threading": threading, "time": time,
           "_WEB_PUSH_ALLOWED_HOSTS": ("push.apple.com", "fcm.googleapis.com",
                                       "push.services.mozilla.com", "notify.windows.com")}
     for name in ("_web_push_endpoint_allowed", "_line_message_text", "_mirror_line_push_to_web",
