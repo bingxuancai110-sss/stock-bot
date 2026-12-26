@@ -1875,9 +1875,21 @@ def _move_url_token_to_cookie():
     response = redirect(target, code=302)
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Referrer-Policy"] = "no-referrer"
+    if token and _is_retired_link(token):
+        # 已經登入的瀏覽器照常打開；沒登入的說清楚怎麼拿新的連結。
+        return response if resolve_web_token(request.cookies.get("stockbot_token")) else _retired_link_page()
     if token and resolve_web_token(token):
         response.set_cookie("stockbot_token", token, **_web_session_cookie_kwargs())
     return response
+
+
+@app.before_request
+def _ignore_retired_url_token():
+    """API、分頁內容和表單帶著失效的 ?t= 時當作沒帶，改看 cookie。"""
+    token = str(request.args.get("t") or "").strip()
+    if token and request.path != "/web/login" and _is_retired_link(token):
+        request.args = type(request.args)(
+            [(k, v) for k, v in request.args.items(multi=True) if k != "t"])
 
 
 @app.after_request
@@ -5156,6 +5168,50 @@ def _revoke_web_token(token):
     finally:
         if conn is not None:
             release_db_connection(conn)
+
+
+# 這個時間以前發出的登入連結，可能曾被貼在群組裡，不能再從網址登入。
+# 連結和瀏覽器的登入是同一把權杖，所以不刪資料：cookie 裡的照用，沒有人會被登出。
+_LINK_LOGIN_SINCE = "2026-12-26 23:45:00+08"
+_LINK_AGE_CACHE = {}
+
+
+def _is_retired_link(token):
+    """網址帶來的權杖是不是太舊、而且不是這個瀏覽器自己正在用的那一把。"""
+    token = str(token or "").strip()
+    if not token or token == request.cookies.get("stockbot_token"):
+        return False
+    keys = _web_token_lookup_keys(token)
+    if keys[0] in _LINK_AGE_CACHE:
+        return _LINK_AGE_CACHE[keys[0]]
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT created_at < %s::timestamptz FROM web_sessions WHERE token = ANY(%s) LIMIT 1",
+                       (_LINK_LOGIN_SINCE, list(keys)))
+        row = cursor.fetchone()
+        conn.rollback()
+        cursor.close()
+    except Exception as exc:
+        print(f"⚠️ 查登入連結時間失敗: {type(exc).__name__}")
+        return True  # 查不到就先不讓網址登入，下次再查；cookie 不受影響
+    finally:
+        if conn is not None:
+            release_db_connection(conn)
+    if not row:
+        return False  # 沒有這把權杖，後面本來就不會放行
+    if len(_LINK_AGE_CACHE) > 4096:
+        _LINK_AGE_CACHE.clear()
+    _LINK_AGE_CACHE[keys[0]] = row[0] is not False
+    return _LINK_AGE_CACHE[keys[0]]
+
+
+def _retired_link_page():
+    response = make_response(render_page("連結已失效", RETIRED_LINK_HTML), 401)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 def current_web_user():
@@ -24584,6 +24640,15 @@ body>.page,.page-wrap,.main-wrap{animation:v180-reveal .28s cubic-bezier(.22,.8,
 
 """
 
+RETIRED_LINK_HTML = """
+<div class="card" style="padding:20px;margin:18px 0">
+  <h2>這個連結已經失效</h2>
+  <p>為了保護帳號，以前發出的登入連結都停用了。你的持股和設定都還在。</p>
+  <p>請到 LINE 和台股 BOT 的一對一聊天，打「網頁」，再按新的按鈕進來。</p>
+  <p class="sell-hint" style="margin-top:12px">原本就用 Google 登入的話，<a href="/auth/google?mode=login">按這裡登入</a>。</p>
+</div>
+"""
+
 NEED_LOGIN_HTML = """
 <div class="card" style="padding:20px;margin:18px 0">
   <h2>使用 Google 登入台股 BOT</h2>
@@ -30996,6 +31061,8 @@ def respond_page(title, body, nav_active):
 def web_login():
     """帶 ?t=權杖進來：換成 HttpOnly cookie 後導向不含權杖的乾淨網址。"""
     token = request.args.get("t", "")
+    if _is_retired_link(token):
+        return redirect("/web/portfolio") if resolve_web_token(request.cookies.get("stockbot_token")) else _retired_link_page()
     uid = resolve_web_token(token)
     if not uid:
         return render_page("需要登入", NEED_LOGIN_HTML), 401
@@ -31014,7 +31081,7 @@ def web_session_adopt():
         abort(403)
     payload = request.get_json(silent=True) or {}
     token = str(payload.get("token") or "").strip()
-    if not token or len(token) > 256 or not resolve_web_token(token):
+    if not token or len(token) > 256 or _is_retired_link(token) or not resolve_web_token(token):
         return make_response("", 401)
     resp = make_response("", 204)
     resp.headers["Cache-Control"] = "no-store"

@@ -28,16 +28,22 @@ def env():
         "_WEB_TOKEN_HASH_PREFIX": "h:",
         "_WEB_SESSION_CACHE": {GOOD: (0, "u1")}, "_WEB_SESSION_CACHE_LOCK": threading.RLock(),
         "resolve_web_token": lambda token: "u1" if token == GOOD else None,
+        "_LINK_AGE_CACHE": {}, "_LINK_LOGIN_SINCE": "2026-12-26 23:45:00+08", "RETIRED_LINK_HTML": "",
         "render_page": lambda title, body: f"<h1>{title}</h1>", "NEED_LOGIN_HTML": "",
         "get_db_connection": lambda: conn, "release_db_connection": lambda c: None,
     }
     for name in ("_web_session_cookie_kwargs", "_is_top_level_navigation",
-                 "_move_url_token_to_cookie", "preserve_web_token", "web_login",
+                 "_move_url_token_to_cookie", "_ignore_retired_url_token", "_is_retired_link",
+                 "_retired_link_page", "current_web_user", "preserve_web_token", "web_login",
                  "web_session_adopt", "_revoke_web_token", "_web_token_key",
                  "_web_token_lookup_keys"):
         exec(_fn(name), ns)
     app = Flask(__name__)
+    conn.cursor.return_value.fetchone.side_effect = lambda: (ns["old_link"],)
+    ns["old_link"] = False
     app.before_request(ns["_move_url_token_to_cookie"])
+    app.before_request(ns["_ignore_retired_url_token"])
+    app.add_url_rule("/web/api/who", "who", view_func=lambda: ns["current_web_user"]() or "nobody")
     app.add_url_rule("/web/login", view_func=ns["web_login"])
     app.add_url_rule("/web/session/adopt", view_func=ns["web_session_adopt"], methods=["POST"])
     app.add_url_rule("/web/portfolio", "page", view_func=lambda: "page")
@@ -121,3 +127,34 @@ def test_server_code_no_longer_builds_token_urls():
     src = source()
     for pattern in (r'[?&]t=\{quote\(', r'"[?&]t=" \+ quote\(', r"localStorage\.setItem\('stockbot_web_token'"):
         assert not re.search(pattern, src), pattern
+
+
+@pytest.mark.parametrize("path", ["/web/portfolio", "/web/admin", "/web/login"])
+def test_links_sent_before_the_cutoff_no_longer_log_in(env, path):
+    client, ns = env
+    ns["old_link"] = True
+    resp = client.get(f"{path}?t={GOOD}", headers=NAV)
+    assert resp.status_code == 401 and "連結已失效" in resp.text and not _cookie(resp)
+    assert client.get(f"/web/api/who?t={GOOD}").text == "nobody"
+    assert client.post("/web/session/adopt", json={"token": GOOD}).status_code == 401
+
+
+def test_browsers_already_logged_in_keep_working(env):
+    client, ns = env
+    ns["old_link"] = True
+    client.set_cookie("stockbot_token", GOOD, secure=False)
+    assert client.get("/web/api/who").text == "u1"
+    assert client.get(f"/web/api/who?t={GOOD}").text == "u1"
+    assert client.get(f"/web/portfolio?t={GOOD}", headers=NAV).headers["Location"] == "/web/portfolio"
+    # 帶著別把舊連結進來：用自己的登入，不會變成別人，也不會被擋。
+    assert client.get("/web/api/who?t=another-old-link").text == "u1"
+    for path in ("/web/portfolio", "/web/login"):
+        resp = client.get(f"{path}?t=another-old-link", headers=NAV)
+        assert resp.status_code == 302 and not _cookie(resp)
+
+
+def test_a_database_error_never_lets_a_link_in(env):
+    client, ns = env
+    ns["conn"].cursor.side_effect = RuntimeError("down")
+    assert client.get(f"/web/api/who?t={GOOD}").text == "nobody"
+    assert not ns["_LINK_AGE_CACHE"]
