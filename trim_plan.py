@@ -25,8 +25,10 @@ def _ohlc(raw, month, today):
     return [(day, *by_day[day], close) for day, close in closes]
 
 
-def load_bars(today, load, save, get, sleep=time.sleep):
-    """[(日期, 開, 高, 低, 收)]，約 18 個月。過去的月份用存好的，本月沒有今天才重抓。
+def load_bars(today, load_many, save, get, sleep=time.sleep, closed_through=None):
+    """[(日期, 開, 高, 低, 收)]，約 18 個月。過去的月份用存好的，本月缺 closed_through 才重抓。
+
+    closed_through 是最近一個已收盤的交易日（預設今天）；休市日和盤中就不會去要還不存在的資料。
 
     快取的 fetched_on 記「資料實際走到哪一天」，提醒工作看到它比今天舊就會自己重抓。
     """
@@ -34,13 +36,18 @@ def load_bars(today, load, save, get, sleep=time.sleep):
     for _ in range(MONTHS):
         months.append(cursor)
         cursor = (cursor - timedelta(days=1)).replace(day=1)
+    closed_through = closed_through or today
+    keys = {month: "taiex_official_month_" + month.strftime("%Y%m") for month in months}
+    saved = load_many(list(keys.values()), max_age_seconds=180 * 86400)
     bars = []
     for month in reversed(months):
-        key = "taiex_official_month_" + month.strftime("%Y%m")
-        cached = (load(key, max_age_seconds=180 * 86400) or {}).get("payload") or {}
+        key = keys[month]
+        cached = (saved.get(key) or {}).get("payload") or {}
         current = month == today.replace(day=1)
         last = (month.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
-        wanted = (today if current else last).isoformat()
+        if current and closed_through < month:
+            continue  # 這個月還沒有交易日收過盤
+        wanted = (closed_through if current else last).isoformat()
         raw = cached.get("raw")
         if not raw or cached.get("fetched_on", "") < wanted:
             try:

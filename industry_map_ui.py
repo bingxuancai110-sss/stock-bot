@@ -1,11 +1,12 @@
 """Read-only web and LINE presentation for the Taiwan industry map."""
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from html import escape
 import json
 from math import ceil, floor, log10
 from threading import Lock
 from urllib.parse import urlencode
 
+import line_cards
 from industry_map import (QUADRANTS, STATES, WINDOWS, benchmark_return, period_metrics,
                           daily_industry_rotation, industry_id, quadrant, stock_indicators,
                           stock_volume_ratio, summarize)
@@ -1143,45 +1144,79 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
             '<p>軌跡以本版成分回看，同一股票在同族群只計一次。待驗證題材僅供查詢。成交額、相對量及法人淨買賣分項顯示。</p></details></div>')
 
 
-def line_text(catalogue, days, message, base_url):
+def _line_leader(days, codes, up):
+    """帶頭的股票：和族群同方向、漲跌幅乘成交金額最大的那一檔。"""
+    quotes = days[-1]["quotes"]
+    moves = [(abs(quotes[code][0]) * (quotes[code][3] or 0), code) for code in codes
+             if code in quotes and quotes[code][0] and (quotes[code][0] > 0) == up]
+    return max(moves)[1] if moves else ""
+
+
+def _line_moves(rows):
+    """一行一個族群：名稱太長就截掉，漲跌一定看得到。"""
+    return [line_cards.box([line_cards.text(name.split("（")[0], "sm", line_cards.SOFT, flex=1),
+                            line_cards.text(line_cards.move(value), "sm", line_cards.tone(value), weight="bold", align="end", flex=0)],
+                           "horizontal", spacing="md", margin="md" if i else "none") for i, (name, value) in enumerate(rows)]
+
+
+def line_card(catalogue, days, message, link, short=None):
+    """產業地圖、產業轉強／轉弱、概念股、#題材 在 LINE 的卡片，回傳 (通知文字, 卡片)。
+
+    link(路徑)：換成這個人自己的登入連結；short(全名)：股票簡稱。
+    """
     raw = message.strip()
-    query = raw[1:] if raw.startswith("#") else raw.removeprefix("概念股").strip()
+    name = lambda code: (short(catalogue.stocks[code][0]) if short else "") or catalogue.stocks[code][0]
+    if not days:
+        return "產業地圖", line_cards.message("產業地圖", "收盤資料還沒整理好", [], [line_cards.link("打開產業地圖", link(PATH))])
+    day = date.fromisoformat(days[-1]["day"])
+    when = f"{day.month}/{day.day}"
     if raw.startswith(("#", "概念股")):
-        options = dict(mode="candidate", kind="concept", window=1, weight="equal", sort="return", query=query.casefold())
-        items = board(catalogue, days, **options)
-        exact = next((item for item in items if item[1].name.casefold() == options["query"]), None)
-        if exact is None:
-            exact = next((item for item in items if options["query"] in
-                          catalogue.group_alias_names.get(item[0], ())), None)
+        query = (raw[1:] if raw.startswith("#") else raw.removeprefix("概念股")).strip().casefold()
+        items = board(catalogue, days, mode="candidate", kind="concept", window=1, weight="equal", sort="return", query=query)
+        exact = query and (next((item for item in items if item[1].name.casefold() == query), None)
+                           or next((item for item in items if query in catalogue.group_alias_names.get(item[0], ())), None)
+                           or (items[0] if len(items) == 1 else None))
         if exact:
-            key, group, row = exact
-            codes = list(group.members)[:8]
-            return (f'#{group.name}｜關聯 {len(group.members)} 檔；排名資格 {row["count"]} 檔\n'
-                    f'{pct(row["return"])}｜有效 {row["valid"]} 檔\n'
-                    + "、".join(f'{catalogue.stocks[c][0]} {c}' for c in codes) +
-                    f'\n{base_url}{url(group=key, mode="candidate")}')
-        return ("題材搜尋：" + (query or "請輸入名稱，例如 #儲能系統") + "\n"
-                + "\n".join(g.name for _, g, _ in items[:8]) + f'\n{base_url}{url(kind="concept", q=query)}')
-    groups = board(catalogue, days, mode="candidate", kind="industry", window=1,
-                   weight="equal", sort="return", query="")
-    label = days[-1]["day"] if days else "等待收盤紀錄"
+            return _line_concept(catalogue, days, exact, link, name, when)
+        ready = [(group.name, row["return"]) for _, group, row in items if row["return"] is not None and (query or row["valid"] >= 3)][:8]
+        body = _line_moves(ready)
+        title = f"「{query}」相關" if query else "漲最多的概念"
+        buttons = [line_cards.link("看全部概念", link(url(kind="concept", **({"q": query} if query else {}))))]
+        buttons += [line_cards.say(name_.split("（")[0][:20], f"#{name_}") for name_, _ in ready[:2]]
+        return title, line_cards.card("概念股", title, body or [line_cards.note("找不到這個概念")], buttons, when)
+    groups = [item for item in board(catalogue, days, mode="candidate", kind="industry", window=1, weight="equal", sort="return", query="")
+              if item[2]["return"] is not None and item[2]["valid"] >= 3]
     if raw in ("產業轉強", "產業轉弱"):
-        wanted = raw[-2:]
-        candidates = []
-        for key, group, info in groups:
+        up, rows = raw == "產業轉強", []
+        for key, group, _row in groups:
             trail = history(days, catalogue.codes([key], "candidate"), 1, "equal")
-            latest = trail[-1] if trail else {}
-            previous = trail[-2] if len(trail) > 1 else {}
-            momentum, before = latest.get("momentum"), previous.get("momentum")
-            if momentum is None or before is None:
-                continue
-            if (wanted == "轉強" and before <= 0 < momentum) or (wanted == "轉弱" and before >= 0 > momentum):
-                candidates.append((group.name, momentum))
-        candidates.sort(key=lambda row: -abs(row[1]))
-        lines = [f'{name} {pct(value, " pp")}' for name, value in candidates[:6]]
-    else:
-        eligible = [(g.name, row["return"]) for _, g, row in groups if row["return"] is not None]
-        lines = [f'{name} {pct(value)}' for name, value in eligible[:5]]
-        if len(eligible) > 5:
-            lines += ["— 後段 —"] + [f'{name} {pct(value)}' for name, value in eligible[-5:]]
-    return f'{raw}｜{label}\n' + ("\n".join(lines) or "尚無符合條件的資料。") + f'\n{base_url}{PATH}'
+            momentum, before = (trail[-1].get("momentum"), trail[-2].get("momentum")) if len(trail) > 1 else (None, None)
+            if momentum is not None and before is not None and (before <= 0 < momentum if up else before >= 0 > momentum):
+                rows.append((abs(momentum), group.name, _row["return"], len(rows)))
+        # 挑轉折最明顯的六個，再照今天漲跌排，和右邊寫的數字才對得上。
+        rows = sorted(((title, value) for _, title, value, _ in sorted(rows, reverse=True)[:6]), key=lambda row: row[1], reverse=up)
+        title = "剛轉強的產業" if up else "剛轉弱的產業"
+        body = _line_moves(rows)
+        return title, line_cards.card("產業地圖", title, body or [line_cards.note("目前沒有")],
+                                      [line_cards.link("打開產業地圖", link(PATH))], when)
+    leader = lambda key, up: (lambda code: name(code) if code else "")(_line_leader(days, catalogue.codes([key], "candidate"), up))
+    strong = [(group.name, row["return"], leader(key, True)) for key, group, row in groups if row["return"] > 0][:5]
+    weak = [(group.name, row["return"], leader(key, False)) for key, group, row in reversed(groups) if row["return"] < 0][:5]
+    up, down = sum(row["return"] > 0 for _, _, row in groups), sum(row["return"] < 0 for _, _, row in groups)
+    alt = "產業地圖　" + "　".join(f"{label} {line_cards.move(value, 1)}" for label, value, _ in strong[:2] + weak[:1])
+    return alt, line_cards.industry(strong, weak, link(PATH), when, lead=f"{up} 漲　{down} 跌" if groups else "")
+
+
+def _line_concept(catalogue, days, item, link, name, when):
+    key, group, row = item
+    quotes, members = days[-1]["quotes"], catalogue.codes([key], "candidate")
+    rows = sorted(((name(code), code, quotes[code][0], quotes[code][1], "") for code in members
+                   if code in quotes and quotes[code][0] is not None), key=lambda stock: -stock[2])
+    facts = [("漲／跌", f"{row['up']}／{row['down']}", line_cards.INK)] if row["valid"] else []
+    for label, window in (("近 1 週", 5), ("近 1 個月", 20)):
+        if len(days) >= window:
+            value = summarize(members, *comparable(days, window, "equal", catalogue.stocks))["return"]
+            if value is not None:
+                facts.append((label, line_cards.move(value, 1), line_cards.tone(value)))
+    return (f"{group.name} {line_cards.move(row['return'])}",
+            line_cards.concept(group.name, row["return"], rows, len(members), link(url(group=key, mode="candidate")), when, facts=facts))

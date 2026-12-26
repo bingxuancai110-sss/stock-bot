@@ -58,12 +58,13 @@ def test_shared_command_reads_owner_but_replies_to_requester(functions, command)
               normalize_code=lambda text: "", public_web_base_url=lambda url: url,
               request=SimpleNamespace(url_root="https://example.test/"),
               _line_async_query=query,
-              _line_hidden_combined_portfolio_flex=lambda uid: {"read_user": uid})
+              _line_public_portfolio=lambda uid, url: {"read_user": uid, "url": url},
+              _line_feature_web_url=lambda uid, feature, base: f"link-of-{uid}")
     exec(functions, ns)
     event = SimpleNamespace(source=SimpleNamespace(user_id="visitor"),
                             message=SimpleNamespace(text=command), reply_token="visitor-token")
     ns["handle_message"](event)
-    assert calls == [("visitor", "positions_export", {"read_user": "owner"}, "visitor-token")]
+    assert calls == [("visitor", "positions_export", {"read_user": "owner", "url": None}, "visitor-token")]
 
 
 def test_binding_is_admin_only_atomic_and_idempotent():
@@ -96,12 +97,14 @@ def test_everyone_reads_same_authorized_owner_without_manual_binding(functions, 
               get_db_connection=lambda: conn, release_db_connection=lambda conn: None,
               normalize_code=lambda text: "", public_web_base_url=lambda url: url,
               request=SimpleNamespace(url_root="https://example.test/"),
-              _line_hidden_combined_portfolio_flex=lambda uid: {"read_user": uid},
+              _line_public_portfolio=lambda uid, url: {"read_user": uid, "url": url},
+              _line_feature_web_url=lambda uid, feature, base: f"link-of-{uid}",
               _line_async_query=lambda uid, feature, builder, token, base: replies.append((uid, builder())))
     exec(functions, ns)
     ns["handle_message"](SimpleNamespace(source=SimpleNamespace(user_id=requester, type="user"),
         message=SimpleNamespace(text="秉軒的持股"), reply_token="token"))
-    assert replies == [(requester, {"read_user": "owner"})]
+    # 按鈕只能是查的人自己的登入連結，不能把持股主人的帳號送出去。
+    assert replies == [(requester, {"read_user": "owner", "url": f"link-of-{requester}"})]
 
 
 @pytest.mark.parametrize("rows,expected", [([("owner",)], "owner"), ([], None),

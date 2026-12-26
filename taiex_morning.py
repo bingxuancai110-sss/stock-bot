@@ -45,6 +45,8 @@ def summarize(state, today, calendar):
         when = "今日收盤" if target_day==today.isoformat() and calendar(today) else target_day+" 收盤"
         result["lines"].append(f"{when}策略目標：股票配置{'降至' if down else '補至'} {row['target_pct']}%。")
     result["lines"].extend(price_lines(row))
+    # 兩半各自的下一個動作價，LINE 盤前卡只放這一行。
+    result["prices"] = "　".join(f"{'跌破' if row[half + '_in'] else '站回'} {row[half + '_price']:,.0f} {'減碼' if row[half + '_in'] else '加碼'}" for half in "ab")
     result["source"] = state.get("source") or "已保存的收盤分析"
     return result
 
@@ -72,40 +74,6 @@ def read_brief(connect, release, user_id, today, calendar):
 def lines(brief):
     if not brief:return []
     return [brief["title"]] + (["資料日："+brief["as_of"]] if brief.get("as_of") else []) + brief["lines"] + (["來源："+brief["source"]] if brief.get("source") else []) + ["收盤訊號摘要；僅提醒，不會自動交易。"]
-
-
-def flex(brief):
-    if not brief:return None
-    color=COLORS[brief["kind"]]
-    kind=brief["kind"]
-    status={"neutral":"無新訊號", "reduce":"減碼", "refill":"加碼", "unavailable":"待更新"}[kind]
-    def text(value,size="xs",tone="#68747F",bold=False,**extra):
-        return dict(type="text",text=value,size=size,color=tone,wrap=True,
-                    weight="bold" if bold else "regular",**extra)
-    content=[{"type":"box","layout":"horizontal","alignItems":"center","spacing":"sm",
-              "contents":[text("大盤加減碼","xxs","#7D8790",False,flex=1),
-                          text(brief.get("as_of", "收盤資料未確認"),"xxs","#7D8790",align="end",flex=1)]},
-             text(status,"lg",color,True,margin="sm")]
-    has_metrics=(isinstance(brief.get("close"),(int,float)) and math.isfinite(brief["close"])
-                 and brief["close"]>0 and brief.get("target_pct") in {0,50,100})
-    if has_metrics:
-        content.append({"type":"box","layout":"horizontal","margin":"md","spacing":"md",
-                        "contents":[{"type":"box","layout":"vertical","flex":1,"spacing":"xs",
-                                     "contents":[text(label,"xxs"),text(value,"sm","#40515E",True)]}
-                                    for label,value in (("加權收盤",f"{brief['close']:,.2f}"),
-                                                        ("策略股票配置",f"{brief['target_pct']}%"))]})
-    # The close and allocation live above in two columns; keep the action and trigger prices.
-    details=brief["lines"][1:] if has_metrics else brief["lines"]
-    for i,line in enumerate(details):
-        content.append(text(line,"sm" if kind in {"reduce","refill"} else "xs",color if kind in {"reduce","refill"} else "#68747F",
-                            kind in {"reduce","refill"} and i==0,margin="md" if i==0 else "sm"))
-    source=brief.get("source","")
-    source="TWSE 官方收盤" if "TWSE" in source else source
-    footer=(source+" · " if source else "")+"僅提醒，不自動交易"
-    content.append(text(footer,"xxs","#87919A",margin="sm"))
-    content.append({"type":"separator","margin":"lg","color":"#E9ECEF"})
-    return {"type":"box","layout":"vertical","margin":"lg",
-            "paddingTop":"4px","paddingBottom":"4px","contents":content}
 
 
 def html(brief):

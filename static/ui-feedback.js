@@ -13,9 +13,9 @@
   var loadStates = new Map(), formTimers = new Map(), chartCleanups = new Set();
   var nearObserver=null, revealObserver=null, nearJobs=new Map(), chartQueued=new WeakSet(), revealSeen=new WeakSet();
   var views=new Map();
-  function whenNear(host, work) {
+  function whenNear(host, work, rect) {
     if (!host || !host.isConnected) return;
-    var rect=host.getBoundingClientRect();
+    rect=rect||host.getBoundingClientRect();
     if (!window.IntersectionObserver || (rect.height>0 && rect.top<innerHeight+240 && rect.bottom>-240)) { work(); return; }
     if (!nearObserver) nearObserver=new IntersectionObserver(function(entries){entries.forEach(function(entry){
       if(!entry.isIntersecting)return;
@@ -70,17 +70,23 @@
         !section.matches('[data-home-sensitive],[data-position-price],[data-position-net],[data-position-pct]') &&
         !section.querySelector('form,input,button,[data-home-sensitive],[data-position-price],[data-position-net],[data-position-pct]');
     }
+    var found=[];
     each(scope,selector,function(section){
       if(revealSeen.has(section))return;
       if(!safe(section))return;
       var parent=section.parentElement&&section.parentElement.closest(selector);
       if(parent&&scope.contains(parent)&&safe(parent))return;
-      var rect=section.getBoundingClientRect();if(!rect.height)return;
-      revealSeen.add(section);
+      var rect=section.getBoundingClientRect();if(rect.height)found.push({section:section,top:rect.top});
+    });
+    if(!found.length)return;
+    // 先量完全部再改樣式；量一個改一個，瀏覽器每次都要重排整頁。
+    var edge=revealEdge();
+    found.forEach(function(item){
+      var section=item.section;revealSeen.add(section);
       // Below-viewport editorial text and plots fade with their scroll position.
       // Quotes, plot controls/readouts and initially visible content stay immediate.
-      var start=revealEdge()-(section.matches(revealCharts)?Math.min(180,innerHeight*.24):0);
-      if(rect.top>start){
+      var start=edge-(section.matches(revealCharts)?Math.min(180,innerHeight*.24):0);
+      if(item.top>start){
         section.style.setProperty('--ui-reveal-opacity',section.matches(revealCharts)?'.4':'.08');
         section.classList.add('ui-section-arrive');revealObserver.observe(section);
       }
@@ -129,7 +135,8 @@
   function each(scope, sel, fn) { if (!scope) return; scope.querySelectorAll(sel).forEach(fn); }
   function enter(node, cls) {
     if (!node || reduced()) return;
-    node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls);
+    if (node.classList.contains(cls)) { node.classList.remove(cls); void node.offsetWidth; }   // 沒在播就不用先強迫重排
+    node.classList.add(cls);
     node.addEventListener('animationend', function end() { node.classList.remove(cls); node.removeEventListener('animationend', end); });
   }
   function skeleton(label, inline) {
@@ -473,7 +480,9 @@
     each(scope,'.msg',function(box){if(box.dataset.uiOutcome)return;var text=box.textContent||'';var state=/失敗|錯誤|沒有儲存|不正確|過期|無法|請先|請填|未完成|⚠/.test(text)?'error':/成功|已儲存|已新增|已賣出|✅/.test(text)?'success':null;if(state){box.dataset.uiOutcome=state;box.dataset.state=state;box.classList.add('ui-form-status');box.setAttribute('role',state==='error'?'alert':'status');}});
     scanNumbers(scope); selectedControls(scope); prepareDetails(scope); prepareAllocation(scope);
     prepareViewport(scope);
-    each(scope, 'svg.portfolio-trend-svg,svg.ui-interactive-chart', function(svg){if(svg.dataset.uiChartBound||chartQueued.has(svg))return;chartQueued.add(svg);whenNear(svg,function(){chartQueued.delete(svg);bindChart(svg);});});
+    var charts=[];
+    each(scope, 'svg.portfolio-trend-svg,svg.ui-interactive-chart', function(svg){if(!svg.dataset.uiChartBound&&!chartQueued.has(svg))charts.push([svg,svg.getBoundingClientRect()]);});
+    charts.forEach(function(item){var svg=item[0];chartQueued.add(svg);whenNear(svg,function(){chartQueued.delete(svg);bindChart(svg);},item[1]);});
     nearJobs.forEach(function(_,host){if(!host.isConnected){nearJobs.delete(host);if(nearObserver)nearObserver.unobserve(host);}});
     loadStates.forEach(function (state, host) { if (!host.isConnected || !host.contains(state.box)) endLoad(host); });
     chartCleanups.forEach(function (cleanup) { if (!cleanup.svg.isConnected) cleanup(); });

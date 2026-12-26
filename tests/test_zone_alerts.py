@@ -85,7 +85,7 @@ class Desk:
             _zone_alert_rows=lambda: self.rows, _exdiv_schedule=lambda saved_first: self.exdiv,
             _alert_lines=lambda codes, ttl, d: {c: l for c, l in self.line.items() if c in codes}, _official_closes=lambda d: self.close,
             _zone_set=self.set, _zone_sql=self.sql, _cost_card=lambda code: ("", self.block, ""), is_user_quiet_hours=lambda uid: self.quiet,
-            TextSendMessage=lambda text: SimpleNamespace(text=text), _push_line_with_retry=lambda uid, m: self.pushed.append(m._app_push["title"]))
+            _line_alert=lambda uid, title, *rest, **more: title, _push_line_with_retry=lambda uid, title: self.pushed.append(title))
         exec(compile(functions_tree({"_push_zone_alerts"}), "main.py", "exec"), scope)
         return scope["_push_zone_alerts"]()
 

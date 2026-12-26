@@ -1,3 +1,4 @@
+import json
 from datetime import date
 from pathlib import Path
 
@@ -6,7 +7,7 @@ from flask import Flask, request
 
 from industry_map import Catalogue, base_catalogue, catalogue_source, contiguous_days, period_metrics, quadrant, summarize
 from industry_map_store import bundled_seed
-from industry_map_ui import _axis, _place_labels, heat_level, home, parse_options, line_text, render, tag_links, treemap
+from industry_map_ui import _axis, _place_labels, heat_level, home, parse_options, line_card, render, tag_links, treemap
 
 
 @pytest.fixture(scope="module")
@@ -106,8 +107,22 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
         assert key in match
         unavailable = client.get("/web/industry-map?days=60").get_data(as_text=True)
         assert 'data-heat="0"' in unavailable and '有效 0/' in unavailable
-    assert "https://bot.test/web/industry-map" in line_text(catalogue, seed["days"], "產業排行", "https://bot.test")
     assert "待驗證" in (Path(__file__).resolve().parents[1] / "industry_map_ui.py").read_text(encoding="utf-8")
+
+
+def test_line_card_ranks_industries_and_opens_one_concept(seed, catalogue):
+    link = lambda path: "https://bot.test" + path
+    alt, card = line_card(catalogue, seed["days"], "產業排行", link)
+    raw = json.dumps(card, ensure_ascii=False)
+    assert alt.startswith("產業地圖　") and "https://bot.test/web/industry-map" in raw and "漲最多" in raw
+    key, name, _ = catalogue.stock_tags["2308"][0]
+    title, card = line_card(catalogue, seed["days"], f"#{name}", link)
+    raw = json.dumps(card, ensure_ascii=False)
+    assert title.startswith(name) and "成分股" in raw and f"group={key}" in raw
+    for words in ("概念股", "概念股 電", "產業轉強", "產業轉弱", "#沒有這個題材"):
+        assert len(json.dumps(line_card(catalogue, seed["days"], words, link)[1], ensure_ascii=False).encode()) < 30000
+    assert "找不到這個概念" in str(line_card(catalogue, seed["days"], "#沒有這個題材", link)[1])
+    assert line_card(catalogue, [], "產業地圖", link)[1]["type"] == "bubble"
 
 
 def test_concept_view_defaults_to_today_and_keeps_explicit_period(seed, catalogue):

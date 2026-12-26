@@ -89,6 +89,11 @@
   function onScreen(node) { var r = node.getBoundingClientRect(); return r.height > 0 && r.top < innerHeight && r.bottom > 0; }
 
   // 數字由 from (預設 0) 跑到原本的值，最後一定放回原本的文字。
+  // 只改文字節點的內容。整個換掉 (textContent =) 會讓瀏覽器每一格都把整頁樣式重算一次，手機上就會卡。
+  function write(node, text) {
+    var only = node.childNodes.length === 1 && node.firstChild;
+    if (only && only.nodeType === 3) only.data = text; else node.textContent = text;
+  }
   var counting = new WeakMap();   // 還在跑的數字：畫面上的字和真正的終點；重跑時才不會把途中的數字當成終點
   function count(node, ms, delay, from) {
     var live = counting.get(node), final = live && live.shown === node.textContent ? live.final : node.textContent;
@@ -106,7 +111,7 @@
       var p = Math.max(0, Math.min(1, (now - start) / ms)), value = first + (to - first) * (1 - Math.pow(1 - p, 3)), text = Math.abs(value).toFixed(digits);
       var sign = value < 0 ? (minus ? found[1] : '-') : minus ? '' : found[1];
       mine.shown = p < 1 ? sign + (comma ? Number(text).toLocaleString('en-US', { minimumFractionDigits: digits }) : text) + found[3] : final;
-      node.textContent = mine.shown;
+      write(node, mine.shown);
       if (p < 1) requestAnimationFrame(step); else done();
     })(performance.now());
   }
@@ -168,13 +173,13 @@
       ], { duration: 420, easing: 'cubic-bezier(.45,.05,.3,1)' });
     });
   }
-  // 頒獎台：第三、第二、第一依序從地面升起，名次牌最後落下。
+  // 頒獎台：第三、第二、第一依序升起，名次牌最後落下。
   function stand(cards) {
     cards.slice().reverse().forEach(function (card, i) {
       var delay = i * 160, place = card.querySelector('.lb-place'), value = card.querySelector('.lb-performance');
-      card.animate([{ clipPath: 'inset(100% -20px -24px -20px)' }, { clipPath: 'inset(-24px -20px -24px -20px)' }], { duration: 420, delay: delay, easing: OUT, fill: 'backwards' });
-      card.animate([{ translate: '0 34px' }, { translate: '0 0' }], { duration: 420, delay: delay, easing: OUT, fill: 'backwards' });
-      if (place) place.animate([{ translate: '0 -18px', opacity: 0 }, { translate: '0 0', opacity: 1 }], { duration: 280, delay: delay + 280, easing: SPRING, fill: 'backwards' });
+      // 只用 transform 和 opacity：iPhone 的 Safari 遇到 clip-path 每一格都要重畫整張卡。
+      card.animate([{ transform: 'translateY(64px)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }], { duration: 420, delay: delay, easing: OUT, fill: 'backwards' });
+      if (place) place.animate([{ transform: 'translateY(-18px)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }], { duration: 280, delay: delay + 280, easing: SPRING, fill: 'backwards' });
       if (value) count(value, 700, delay + 120);
     });
   }

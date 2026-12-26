@@ -322,7 +322,7 @@ with sync_playwright() as p:
  check('phone gains and drags sit side by side',page.locator('.home-impact-groups').evaluate('(e)=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs(a.top-b.top)<1&&a.right<=b.left&&a.width>100&&b.width>100}'))
  group=page.locator('.hv2-g-up');group.locator('[data-hv2-more]').is_visible() and group.locator('[data-hv2-more]').click()
  check('homepage custom more state retained',group.locator('[data-home-chart-row]:visible').count()==4)
- row=group.locator('[data-home-chart-row]').first;row.click();check('homepage calculation details still open',row.get_attribute('aria-expanded')=='true')
+ row=group.locator('[data-home-chart-row]').first;row.click();check('homepage contribution rows are not clickable',row.get_attribute('aria-expanded') is None and row.get_attribute('role') is None and not row.locator('[data-hv2-chart-detail]').is_visible())
  page.locator('[data-hv2-sort=name]').click();check('homepage sorting feedback remains selected',page.locator('[data-hv2-sort=name]').get_attribute('aria-pressed')=='true')
  sensitive=page.locator('[data-home-sensitive]').first;sensitive.scroll_into_view_if_needed();page.wait_for_timeout(120);sensitive.evaluate('(e)=>{e.dataset.homeOriginal="71,000";e.textContent="71,000";}');page.wait_for_function('document.querySelectorAll(".ui-number-tween").length>0')
  page.locator('[data-home-privacy-toggle]').click();check('privacy immediately clears financial animation overlay',page.locator('.ui-number-tween').count()==0 and sensitive.inner_text()!='71,000')

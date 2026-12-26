@@ -51,7 +51,7 @@ def test_missing_saved_chips_leaves_the_cache_empty():
 def watch(age, closed=lambda at, ready=None: False):
     calls = []
     key = (("2330",), date(2026, 12, 23))
-    ns = load({"web_home_watch"}, time=time,
+    ns = load({"web_home_watch", "_home_watch_payload"}, time=time,
               get_positions=lambda uid: [{"code": "2330"}], merge_positions=lambda rows: rows,
               taiwan_today=lambda: key[1], jsonify=lambda data: data,
               _HOME_WATCH_CACHE={key: (time.time() - age, "old")},
@@ -78,7 +78,7 @@ TW = timezone(timedelta(hours=8))
 
 
 def after_close(saved, now, ready=(13, 45)):
-    ns = load({"saved_after_last_close"}, datetime=datetime, timedelta=timedelta, TW_TZ=TW,
+    ns = load({"saved_after_last_close", "last_closed_session"}, datetime=datetime, timedelta=timedelta, TW_TZ=TW,
               is_twse_trading_day=lambda day: day.weekday() < 5 and day != date(2026, 12, 25))
     return ns["saved_after_last_close"](datetime(*saved, tzinfo=TW).timestamp(), ready, datetime(*now, tzinfo=TW))
 
