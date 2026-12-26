@@ -50,7 +50,7 @@ def month_payload(month, days):
 
 
 def test_saved_current_month_never_claims_a_day_it_does_not_have():
-    saved, asked = {}, []
+    saved, asked, reads = {}, [], []
 
     class Reply:
         def __init__(self, raw): self.raw = raw
@@ -66,7 +66,10 @@ def test_saved_current_month_never_claims_a_day_it_does_not_have():
         saved[key] = payload
         return True
 
-    load = lambda key, **kwargs: {"payload": saved[key]} if key in saved else None
+    def load(keys, **kwargs):
+        reads.append(len(keys))
+        return {key: {"payload": saved[key]} for key in keys if key in saved}
+
     out = trim_plan.load_bars(date(2026, 12, 4), load, save, get, sleep=lambda s: None)
     assert out[-1] == (date(2026, 12, 3), 1000.0, 1010.0, 990.0, 1005.0)
     # 提醒工作用 fetched_on 判斷要不要重抓：本月只能記到實際有的那一天
@@ -75,6 +78,14 @@ def test_saved_current_month_never_claims_a_day_it_does_not_have():
     asked.clear()
     trim_plan.load_bars(date(2026, 12, 4), load, save, get, sleep=lambda s: None)
     assert asked == [date(2026, 12, 1)]
+    assert reads == [18, 18]   # 每次只查一次資料庫
+    # 休市日：已有最近一次收盤就不去證交所，內容一樣
+    asked.clear()
+    assert trim_plan.load_bars(date(2026, 12, 6), load, save, get, closed_through=date(2026, 12, 3)) == out
+    assert asked == []
+    # 新的月份還沒有交易日收過盤：只用到上個月
+    later = trim_plan.load_bars(date(2027, 1, 2), load, save, get, closed_through=date(2026, 12, 3))
+    assert later[-1] == out[-1] and date(2027, 1, 1) not in asked
 
 
 def test_tab_is_on_the_positions_page_and_old_address_redirects():

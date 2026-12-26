@@ -23,6 +23,22 @@ class SnapshotStore:
         finally:
             self.release(conn)
 
+    def load_many(self, keys, max_age_seconds=86400):
+        """一條連線一次讀完，回 {key: 和 load 相同的內容}；沒有或過期的 key 不在裡面。"""
+        conn = self.connect()
+        try:
+            with conn.cursor() as cur:
+                if self.load_timeout_ms:
+                    cur.execute("SELECT set_config('statement_timeout', %s, true)", (str(self.load_timeout_ms),))
+                cur.execute("""SELECT snapshot_key,data_date,computed_at,payload,source_meta FROM shared_data_snapshots
+                    WHERE snapshot_key=ANY(%s) AND computed_at >= NOW() - (%s * INTERVAL '1 second')""",
+                    (list(keys), max_age_seconds))
+                rows = cur.fetchall()
+            conn.commit()
+            return {row[0]: dict(zip(("data_date", "computed_at", "payload", "source_meta"), row[1:])) for row in rows}
+        finally:
+            self.release(conn)
+
     def save(self, key, payload, data_date=None, source_meta=None):
         conn = self.connect()
         try:
