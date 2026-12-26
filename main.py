@@ -30070,7 +30070,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-travel.js?v=2"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
 <script defer src="/static/motion-depth.js?v=2"></script>
-<script defer src="/static/motion-stage.js?v=2"></script>
+<script defer src="/static/motion-stage.js?v=3"></script>
 <script defer src="/static/motion-hand.js?v=1"></script>
 <script defer src="/static/ui-feedback.js?v=20261225-2"></script>
 <script defer src="/static/app-experience.js?v=home-1224b"></script>
@@ -30107,11 +30107,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/market-pulse.js?v=9"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
-<script defer src="/static/review-boot.js?v=1"></script>
+<script defer src="/static/review-boot.js?v=2"></script>
 <script defer src="/static/fugle-live.js?v=20261221-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1228">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-37">
-<link rel="stylesheet" href="/static/theme-refine.css?v=refine-5">
+<link rel="stylesheet" href="/static/theme-refine.css?v=refine-6">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1227"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -34646,17 +34646,14 @@ def _review_record_span(uid):
         release_db_connection(conn)
 
 
-def _build_review(uid, name):
-    """算出一期回顧；結束了而且資料齊全的存起來，之後直接讀。回 None 表示這期沒有紀錄。"""
+def _review_daily(uid, since):
+    """從 since 前三個月起的組合紀錄，和每天的賺賠、報酬、大盤；回 (原始紀錄, 校正後的紀錄, 每天)。"""
     import review_show
     from portfolio_performance import repair_valuations
-    from risk_check import smooth_splits
 
-    kind, start, end = review_show.parse(name)
-    snapshots = get_portfolio_snapshots(uid, days=(taiwan_today() - start).days + 100)
-    span = review_show.window(snapshots, name)
-    if not span:
-        return None
+    snapshots = get_portfolio_snapshots(uid, days=(taiwan_today() - since).days + 100)
+    if not snapshots:
+        return [], [], []
     actions, traded = _portfolio_performance_actions(uid, snapshots[0]["date"], snapshots[-1]["date"])
     points, _repaired, _missing = repair_valuations(
         snapshots, actions, traded, lambda symbol, days: _portfolio_official_closes(symbol, days))
@@ -34665,13 +34662,26 @@ def _build_review(uid, name):
         raise RuntimeError("賣出紀錄暫時讀不到")
     segments = []
     compute_twr(points, realized=sales, segments=segments)
+    return snapshots, points, review_show.daily(points, sales, segments)
+
+
+def _build_review(uid, name):
+    """算出一期回顧；結束了而且資料齊全的存起來，之後直接讀。回 None 表示這期沒有紀錄。"""
+    import review_show
+    from risk_check import smooth_splits
+
+    kind, start, end = review_show.parse(name)
+    snapshots, points, rows = _review_daily(uid, start)
+    span = review_show.window(snapshots, name)
+    if not span:
+        return None
     lots = review_show.lots_of(get_positions(uid), get_realized_trades(uid, limit=5000))
     codes = review_show.codes_between(lots, *span)[:80]
     closes = (_fetch_recent_closes(codes, span="2y") if kind == "year" else _year_closes(codes)) if codes else {}
     closes = {code: smooth_splits(rows) for code, rows in closes.items()}
     stocks, missing = review_show.by_stock(lots, closes, *span, stock_display_name)
     final = review_show.finished(name, taiwan_now(), is_twse_trading_day)
-    data = review_show.build(name, uid, points, review_show.daily(points, sales, segments), stocks, final)
+    data = review_show.build(name, uid, points, rows, stocks, final)
     if data and final and not missing:
         _save_shared_data_snapshot(f"review:{uid}:{name}", data, data_date=span[1], source_meta={"kind": "review", "version": 1})
     return data
@@ -34756,15 +34766,37 @@ def web_api_review_due(uid):
     return jsonify({"ids": waiting}), 200, headers
 
 
+def _review_periods(uid):
+    """這個人可以看的每一期，新的在前；最多往回 400 天。"""
+    import review_show
+    now, first = taiwan_now(), _review_record_span(uid)[0]
+    if not first:
+        return []
+    return review_show.ended(now, is_twse_trading_day, max(first + timedelta(days=1), now.date() - timedelta(days=400)))
+
+
+@app.get("/web/api/review/strips")
+@web_login_required
+def web_api_review_strips(uid):
+    """「所有回顧」清單旁邊的小走勢和輸贏，一次算完全部。"""
+    import review_show
+    headers = {"Cache-Control": "private, no-store"}
+    names = [name for _day, name in _review_periods(uid)]
+    if not names:
+        return jsonify({"strips": {}}), 200, headers
+    try:
+        _snapshots, points, rows = _review_daily(uid, min(review_show.parse(name)[1] for name in names))
+        return jsonify({"strips": review_show.strips(points, rows, names)}), 200, headers
+    except Exception as exc:
+        print(f"⚠️ 回顧清單計算失敗：{type(exc).__name__}: {exc}", flush=True)
+        return jsonify({"strips": {}}), 200, headers
+
+
 @app.route("/web/review")
 @web_login_required
 def web_review(uid):
     import review_show
-    now, first = taiwan_now(), _review_record_span(uid)[0]
-    rows = []
-    if first:
-        since = max(first + timedelta(days=1), now.date() - timedelta(days=400))
-        rows = review_show.ended(now, is_twse_trading_day, since)
+    rows = _review_periods(uid)
     response = make_response(respond_page("所有回顧", review_show.render_list(rows, is_twse_trading_day, request.args.get("open", "")), "portfolio"))
     response.headers["Cache-Control"] = "private, no-store"
     return response

@@ -110,6 +110,16 @@ class Pages(unittest.TestCase):
         self.assertNotIn("data-review-auto", page)
         self.assertIn('data-review-auto="year:2026"', rs.render_list([], is_open, "year:2026"))
 
+    def test_strips_match_the_review_they_open(self):
+        days = [date(2026, 12, 18), date(2026, 12, 21), date(2026, 12, 22), date(2026, 12, 24)]
+        points = [{"date": day, "value": 100, "cost": 100} for day in days]
+        rows = [(days[0], None, None, None), (days[1], 1, 1.02, 1.01), (days[2], 1, 1.05, 1), (days[3], -1, .9, 1.02)]
+        strip = rs.strips(points, rows, ["week:2026-W52", "week:2026-W40"])
+        whole = rs.build("week:2026-W52", "u", points, rows, [], True)
+        self.assertEqual(list(strip), ["week:2026-W52"])
+        self.assertEqual((strip["week:2026-W52"]["you"], strip["week:2026-W52"]["market"]), (whole["you"], whole["market"]))
+        self.assertEqual(strip["week:2026-W52"]["line"], [0, 2.0, 7.1, -3.61])
+
     def test_every_style_has_its_own_file_and_both_wordings(self):
         folder = ROOT / "static/review/styles"
         self.assertEqual(sorted(p.stem for p in folder.glob("*.js")), [f"{n:02d}" for n in range(1, rs.STYLES + 1)])
@@ -118,7 +128,7 @@ class Pages(unittest.TestCase):
 
     def test_app_opens_only_load_the_small_starter(self):
         main = (ROOT / "main.py").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r'/static/review[^"\']*', main), ["/static/review-boot.js?v=1"])
+        self.assertEqual(re.findall(r'/static/review[^"\']*', main), ["/static/review-boot.js?v=2"])
         self.assertLess((ROOT / "static/review-boot.js").stat().st_size, 6000)
 
 

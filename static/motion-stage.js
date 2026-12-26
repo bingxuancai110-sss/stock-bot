@@ -191,6 +191,34 @@
     rows('li,a.im-rank-row')(box);
     rise(list(box.querySelectorAll('.im-rank-bar > s')).filter(onScreen).slice(0, 12), 45, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }]);
   }
+  // 輪動圖：每顆泡泡從前一天的位置走到現在，到了才寫名字。
+  function travel(svg) {
+    list(svg.querySelectorAll('.im-rotation-group')).forEach(function (group, i) {
+      var way = (group.dataset.imWay || '').split(' ').map(function (p) { return p.split(',').map(Number); });
+      var dot = group.querySelector('.im-current-dot'), tail = group.querySelector('.im-tail'), name = group.querySelector('.im-bubble-name');
+      var end = way[way.length - 1], wait = i * 45, time = way.length > 1 ? 700 : 280;
+      if (!dot) return;
+      dot.animate(way.map(function (p, k) {
+        return { transform: 'translate(' + (p[0] - end[0]) + 'px,' + (p[1] - end[1]) + 'px)', opacity: k || way.length < 2 ? 1 : .2 };
+      }).concat(way.length < 2 ? [{ transform: 'none', opacity: 1 }] : []), { duration: time, delay: wait, easing: 'cubic-bezier(.45,.05,.3,1)', fill: 'backwards' });
+      if (tail && tail.getTotalLength) {
+        var length = tail.getTotalLength();
+        tail.animate([{ strokeDasharray: length + ' ' + length, strokeDashoffset: length }, { strokeDasharray: length + ' ' + length, strokeDashoffset: 0 }], { duration: time, delay: wait, easing: 'cubic-bezier(.45,.05,.3,1)', fill: 'backwards' });
+      }
+      if (name) name.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, delay: wait + time - 120, easing: OUT, fill: 'backwards' });
+    });
+  }
+  // 產業總覽：變強變弱的長條往中間推，三個代表從昨天的位置滑到今天。
+  function shift(box) {
+    rise(list(box.querySelectorAll('.im-breadth s')), 0, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], 420);
+    list(box.querySelectorAll('.im-breadth > b')).forEach(function (b) { b.animate([{ opacity: 0, translate: '0 10px' }, { opacity: 1, translate: '0 0' }], { duration: 420, easing: OUT, fill: 'backwards' }); });
+    list(box.querySelectorAll('.im-shift')).forEach(function (track, i) {
+      var from = track.querySelector('u'), to = track.querySelector('em'), bar = track.querySelector('s'), wait = 280 + i * 120;
+      var gap = from.getBoundingClientRect().left + from.offsetWidth / 2 - to.getBoundingClientRect().left - to.offsetWidth / 2;
+      to.animate([{ transform: 'translateX(' + gap + 'px)' }, { transform: 'none' }], { duration: 420, delay: wait, easing: 'cubic-bezier(.45,.05,.3,1)', fill: 'backwards' });
+      bar.animate([{ transform: 'scaleX(0)', transformOrigin: gap < 0 ? '0 50%' : '100% 50%' }, { transform: 'scaleX(1)', transformOrigin: gap < 0 ? '0 50%' : '100% 50%' }], { duration: 420, delay: wait, easing: 'cubic-bezier(.45,.05,.3,1)', fill: 'backwards' });
+    });
+  }
   function wipe(svg) { svg.animate([{ clipPath: 'inset(-8px 100% -8px -8px)' }, { clipPath: 'inset(-8px)' }], { duration: 1200, easing: 'cubic-bezier(.45,.05,.3,1)' }); }
   function bars(box) {
     rise(list(box.querySelectorAll('.hv2-row:not([hidden]) .hv2-cbar > i')).slice(0, 8), 60, [{ transform: 'scaleX(0)', transformOrigin: 'left center' }, { transform: 'scaleX(1)', transformOrigin: 'left center' }]);
@@ -199,6 +227,7 @@
   // [選擇器, 怎麼進場, 進頁後多久內出現才算進場 (之後才出現的是使用者自己切換的)]
   var ACTS = [
     ['#sp-detail .sp-score', score, 15000], ['#sp-detail .sp-mini', mini, 15000],
+    ['.im-rotation-plot', travel, 8000], ['.im-daily-rotation', shift, 8000],
     ['.im-map.im-deck-latest', heatmap, 8000], ['.im-grid:not(.im-map)', tiles, 2500], ['.lb-standings', podium, 2500], ['.lb-long-chart,.rank-chart-panel > svg', wipe, 600000],
     ['.etf-radar-results', rows('[data-etf-row]'), 2500], ['.im-rank-list,.im-section ol', ranking, 2500],
     ['[data-home-contribution-rows]', bars, 600000]

@@ -262,6 +262,30 @@ def build(name, uid, points, rows, stocks, final):
     }
 
 
+def strips(points, rows, names):
+    """「所有回顧」清單用：每一期你和大盤的 %，加一條小走勢；沒有完整紀錄的那期不回。"""
+    out = {}
+    for name in names:
+        span = window(points, name)
+        if not span:
+            continue
+        mine = market = 1.0
+        line, counted, matched = [0], False, False
+        for day, _money, factor, index in rows:
+            if not span[0] < day <= span[1]:
+                continue
+            mine *= factor or 1
+            market *= index or 1
+            counted, matched = counted or factor is not None, matched or index is not None
+            line.append(_number((mine - 1) * 100))
+        if not counted:
+            continue
+        step = max(1, -(-len(line) // 40))
+        out[name] = {"you": line[-1], "market": _number((market - 1) * 100) if matched else None,
+                     "line": line[:-1:step] + line[-1:]}
+    return out
+
+
 def span_text(name, is_open=None):
     kind, start, end = parse(name)
     if kind == "year":
@@ -311,9 +335,9 @@ def render_list(rows, is_open, opened=""):
     for kind, label in (("year", "年度"), ("month", "每個月"), ("week", "每一週")):
         items = [name for _day, name in rows if name.startswith(kind + ":")]
         if items:
-            groups.append(f'<section><h2>{label}</h2><ul>' + "".join(
+            groups.append(f'<section><h2>{label}</h2><ul data-review-strips>' + "".join(
                 f'<li><button type="button" data-review-open="{escape(name)}"><span>{escape(span_text(name, is_open))}</span>'
-                f'<i aria-hidden="true">播放 ›</i></button></li>' for name in items) + "</ul></section>")
+                f'<svg viewBox="0 0 84 34" aria-hidden="true"></svg><b></b><i aria-hidden="true">›</i></button></li>' for name in items) + "</ul></section>")
     body = "".join(groups) or "<p>還沒有回顧。每週、每月最後一個交易日收盤後會出現第一份。</p>"
     auto = f' data-review-auto="{escape(opened)}"' if parse(opened) else ""
     return f'<style>{CSS}</style><div class="rv-list"{auto}><h1>所有回顧</h1>{body}</div>'

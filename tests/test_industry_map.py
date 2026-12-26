@@ -6,7 +6,7 @@ from flask import Flask, request
 
 from industry_map import Catalogue, base_catalogue, catalogue_source, contiguous_days, period_metrics, quadrant, summarize
 from industry_map_store import bundled_seed
-from industry_map_ui import heat_level, home, parse_options, line_text, render, tag_links, treemap
+from industry_map_ui import _axis, _place_labels, heat_level, home, parse_options, line_text, render, tag_links, treemap
 
 
 @pytest.fixture(scope="module")
@@ -135,6 +135,15 @@ def test_treemap_fills_the_box_without_overlap():
 def test_heat_level_needs_a_bigger_move_over_a_longer_period():
     assert [heat_level(v, 1) for v in (None, .1, -1.2, 2.3, 4, -9)] == [0, 0, 2, 3, 4, 5]
     assert heat_level(4, 20) < heat_level(4, 1)
+
+
+def test_rotation_axis_keeps_zero_and_labels_never_overlap():
+    low, high, ticks = _axis([-3.9, -.2])
+    assert low < -3.9 and high > 0 and 0 in ticks and 3 <= len(ticks) <= 6
+    assert _axis([0, 0])[0] < 0 < _axis([0, 0])[1]
+    bubbles = [("半導體業", 100, 100, 16), ("食品工業", 104, 103, 6), ("名字很長的一個產業", 340, 60, 8)]
+    placed = _place_labels(bubbles, (34, 24, 350, 270))
+    assert placed[0][0] == "半導體業" and placed[2] == ("名字很長的一…", 328, 64, "end")
 
 
 def test_old_links_open_the_matching_tab(seed, catalogue):

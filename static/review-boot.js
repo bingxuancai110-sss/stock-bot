@@ -39,6 +39,7 @@
       .then(function () { asking = false; });
   }
   function arrive() {
+    if (document.querySelector('[data-review-strips]')) import('/static/review/strips.js?v=1').then(function (list) { list.draw(); }).catch(function () {});
     var auto = document.querySelector('[data-review-auto]');
     if (auto) { var id = auto.dataset.reviewAuto; auto.removeAttribute('data-review-auto'); mark([id]); play(id); return; }
     setTimeout(check, 1200);
