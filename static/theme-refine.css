@@ -440,15 +440,12 @@
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .lb-standings.has-podium > details[data-podium] .lb-relative { order:9 !important; }
 :root[data-ui-theme="paper"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .lb-standings.has-podium > details.lb-member[data-podium] { background:var(--st-surface) !important; }
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .lb-standings.has-podium > details.lb-member[data-podium="1"] { background:#FFE27A !important; }
-/* 17. 排版收齊：選股頁頂端多出來的藍線、成效卡片跟其他頁同寬、今日訊號的捷徑排成一排 */
+/* 17. 排版收齊：選股頁頂端多出來的藍線，成效卡片跟其他頁同寬 */
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #stockbot-workbench::before,:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #stockbot-workbench .wb-intro::after { display:none !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #stockbot-workbench .wb-intro { height:0 !important; padding:0 !important; min-height:0 !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #stockbot-workbench .wb-review-grid { padding:0 !important; gap:12px !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #stockbot-workbench .wb-review-card { border:0 !important; border-radius:var(--st-radius) !important; background:var(--st-surface) !important; box-shadow:var(--st-shadow) !important; padding:16px !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #stockbot-workbench .wb-score-validation { margin:12px 0 0 !important; border:0 !important; border-radius:var(--st-radius) !important; background:var(--st-surface) !important; box-shadow:var(--st-shadow) !important; }
-:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .signal-jump { display:flex !important; flex-wrap:nowrap !important; gap:8px !important; overflow-x:auto !important; scrollbar-width:none !important; margin-inline:-16px !important; padding:2px 16px !important; }
-:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .signal-jump::-webkit-scrollbar { display:none; }
-:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .signal-jump > a { flex:0 0 auto !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .signal-card .signal-card.signal-feature,:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .signal-feature { box-shadow:none !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #stockbot-workbench .wb-factors { background:transparent !important; }
 /* 18. 設定頁圖示改成跟「更多」同一套線條 */

@@ -127,3 +127,13 @@ def test_stock_sections_motion_is_wired():
     pages = "".join((ROOT / name).read_text(encoding="utf-8") for name in ("wb_value.py", "stock_page.py", "cost_basis.py", "stock_compare.py", "wb_flow.py"))
     for name in ("wbv-svg", "wbv-facts", "wbv-margins", "wbv-band", "wbf-road", "wbv-rows", "cb-chart", "cb-plan", "cb-split", "cb-zones", "wbk-checks", "vs-table", "sp-news"):
         assert f".{name}" in stock and name in pages, name
+
+
+def test_etf_motion_is_wired():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    etf = (ROOT / "static" / "motion-etf.js").read_text(encoding="utf-8")
+    stage = (ROOT / "static" / "motion-stage.js").read_text(encoding="utf-8")
+    assert main.index("/static/motion-stage.js?v=") < main.index("/static/motion-etf.js?v=")
+    # ETF 標題下的檔數會讀雷達卡的數字：跑到一半要留終點，而且雷達卡由 page-anim.js 跑，不能兩支一起。
+    assert "node.dataset.animFinal = final" in stage and "dataset.animFinal" in (ROOT / "static" / "active-etf-nav.js").read_text(encoding="utf-8")
+    assert "etf-radar-breadth" not in etf and "etf-radar-total" not in etf

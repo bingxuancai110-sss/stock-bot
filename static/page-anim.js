@@ -233,7 +233,7 @@
         if (place) place.animate([{transform: "rotateX(90deg)"}, {transform: "none"}],
                                  {duration: 280, delay: delay + 150, easing: EASE, fill: "backwards"});
       }
-      const value = row.querySelector(".lb-performance"), to = num(value?.textContent);
+      const value = row.querySelector(".lb-performance"), to = num(value?.dataset.animFinal || value?.textContent);
       if (value && prev.value !== null && to !== null && prev.value !== to) countBetween(value, prev.value, to, 450);
     });
   }

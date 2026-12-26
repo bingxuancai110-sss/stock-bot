@@ -30073,6 +30073,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-stage.js?v=4"></script>
 <script defer src="/static/motion-lists.js?v=1"></script>
 <script defer src="/static/motion-stock.js?v=1"></script>
+<script defer src="/static/motion-etf.js?v=1"></script>
 <script defer src="/static/motion-hand.js?v=1"></script>
 <script defer src="/static/ui-feedback.js?v=20261225-2"></script>
 <script defer src="/static/app-experience.js?v=home-1224b"></script>

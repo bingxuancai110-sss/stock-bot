@@ -28,7 +28,8 @@
     ['.im-primary-tabs', all('[data-im-active-panel]')],
     ['.hr-tabs', after],
     ['#rankTabs', null],
-    ['.sw-sizes', null], ['.p2-filter-tabs', null]
+    ['.sw-sizes', null], ['.p2-filter-tabs', null],
+    ['.active-etf-panels', null], ['.lookup-view-switch', null], ['.lookup-range', null], ['.signal-segments', null]
   ];
 
   function look(group) {

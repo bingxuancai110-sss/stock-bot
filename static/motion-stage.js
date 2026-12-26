@@ -93,18 +93,21 @@
   function count(node, ms, delay, from) {
     var live = counting.get(node), final = live && live.shown === node.textContent ? live.final : node.textContent;
     var found = final.match(/^([+\-−]?)([\d,]+(?:\.\d+)?)(.*)$/), start = performance.now() + (delay || 0);
-    if (!found || node.children.length) return;
+    // animFinal 是全站共用的記號：別的程式要讀這個數字時讀它，不會讀到途中的；已經有別支在跑就不搶。
+    if (!found || node.children.length || (node.dataset.animFinal && !live)) return;
     var minus = /[\-−]/.test(found[1]), size = parseFloat(found[2].replace(/,/g, '')), to = minus ? -size : size, first = from || 0;
     var digits = (found[2].split('.')[1] || '').length, comma = found[2].indexOf(',') > 0, mine = { final: final, shown: node.textContent };
     counting.set(node, mine);
+    node.dataset.animFinal = final;
+    function done() { counting.delete(node); delete node.dataset.animFinal; }
     (function step(now) {
       if (counting.get(node) !== mine) return;
-      if (!node.isConnected || node.textContent !== mine.shown) { counting.delete(node); return; }   // 途中有新行情寫進來就讓給它
+      if (!node.isConnected || node.textContent !== mine.shown) { done(); return; }   // 途中有新行情寫進來就讓給它
       var p = Math.max(0, Math.min(1, (now - start) / ms)), value = first + (to - first) * (1 - Math.pow(1 - p, 3)), text = Math.abs(value).toFixed(digits);
       var sign = value < 0 ? (minus ? found[1] : '-') : minus ? '' : found[1];
       mine.shown = p < 1 ? sign + (comma ? Number(text).toLocaleString('en-US', { minimumFractionDigits: digits }) : text) + found[3] : final;
       node.textContent = mine.shown;
-      if (p < 1) requestAnimationFrame(step); else counting.delete(node);
+      if (p < 1) requestAnimationFrame(step); else done();
     })(performance.now());
   }
 
