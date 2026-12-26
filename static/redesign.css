@@ -1349,7 +1349,7 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 }
 html:has(dialog.p4-sheet[open]) { overflow:hidden; }
 @media (prefers-reduced-motion:no-preference) {
-  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sheet[open] { animation:p4-up .28s cubic-bezier(.22,.8,.26,1); }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sheet[open] { animation:p4-up .42s cubic-bezier(.22,.8,.26,1); }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-sheet { transition:transform .2s cubic-bezier(.22,.8,.26,1); }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-line].p4-in { animation:p4-draw .7s calc(var(--i,0) * 45ms) cubic-bezier(.22,.8,.26,1) backwards; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 [data-p4-big] .p4-halo { transform-box:fill-box; transform-origin:center; animation:p4-pulse 1.8s ease-out infinite; }

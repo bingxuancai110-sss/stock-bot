@@ -36,6 +36,8 @@ class Shelf:
             self.rows = list(self.tags.items())
         elif sql.startswith("INSERT INTO position_tags"):
             self.tags[args[1]] = args[2]
+        elif sql.startswith("DELETE FROM position_tags") and "tag = %s" in sql:
+            self.tags = {code: tag for code, tag in self.tags.items() if tag != args[1]}
         elif sql.startswith("DELETE FROM position_tags"):
             self.tags.pop(args[1], None)
         elif sql.startswith("SELECT id, name, size, stocks"):
@@ -149,6 +151,46 @@ class TagTests(unittest.TestCase):
         self.assertEqual(shelf.tags, {"3029": "month"})
 
 
+    def test_choice_in_the_form_always_wins(self):
+        """新增交易裡選了哪一組就是哪一組；選「其他」連加碼的也拿掉。"""
+        shelf = Shelf(held=["3029", "3029"])
+        shelf.tags["3029"] = "month"
+        wg.bought(shelf, "u", "3029", "week")
+        self.assertEqual(shelf.tags, {"3029": "week"})
+        wg.bought(shelf, "u", "3029", "none")
+        self.assertEqual(shelf.tags, {})
+
+    def test_imported_lists_are_offered_but_nothing_is_labelled(self):
+        """庫存裡剛好也在名單上的，只拿來問，不能自己標。"""
+        shelf = Shelf(held=["3029"])
+        wg.do_import(shelf, "u", "month", 10, month(["3029", "6221"]))
+        wg.do_save(shelf, "u", "", "我的", ["3029"], [])
+        self.assertEqual(wg.holding_groups(shelf, "u")[1], {"month": ["3029", "6221"]})
+        self.assertEqual(shelf.tags, {})
+
+
+    def test_own_named_group(self):
+        """自己取名的組別：能新增、能標，刪掉群組後持股回到其他。"""
+        shelf = Shelf(held=["3029"])
+        made = wg.new_tag(shelf, "u", " 佈局 ")
+        self.assertEqual(wg.new_tag(shelf, "u", "佈局"), made)
+        self.assertEqual(wg.new_tag(shelf, "u", "每週換"), "week")
+        wg.bought(shelf, "u", "3029", made)
+        self.assertEqual(wg.holding_groups(shelf, "u"), ({"3029": made}, {}, {made: "佈局"}))
+        wg.do_delete(shelf, "u", made)
+        self.assertEqual(shelf.tags, {})
+        for name in ("其他", "五個字太長", ""):
+            with self.assertRaises(wg.Refused):
+                wg.new_tag(shelf, "u", name)
+
+    def test_unknown_group_is_never_saved(self):
+        shelf = Shelf(held=["3029"])
+        with self.assertRaises(wg.Refused):
+            wg.set_tag(shelf, "u", "3029", "gdeadbeef")
+        wg.bought(shelf, "u", "3029", "gdeadbeef")
+        self.assertEqual(shelf.tags, {})
+
+
 class ButtonTests(unittest.TestCase):
     def test_button_follows_the_group(self):
         shelf, state = Shelf(), month(["3029"])
@@ -168,6 +210,24 @@ class ButtonTests(unittest.TestCase):
         """切回庫存時，自選股那一塊的外框要收起來，不能疊在庫存上面。"""
         source = (Path(__file__).resolve().parents[1] / "static" / "watch-groups.js").read_text(encoding="utf-8")
         self.assertIn(":host([hidden]){display:none!important}", source)
+
+    def test_buying_from_the_all_view_still_picks_the_group(self):
+        """用戶在自選股「全部」按「我買了」，以前沒帶組別，買進後庫存看不出是哪一組。"""
+        root = Path(__file__).resolve().parents[1]
+        source = (root / "static" / "watch-groups.js").read_text(encoding="utf-8")
+        self.assertIn("if (group) pick(group.id); else suggest(code);", source)
+        page = (root / "main.py").read_text(encoding="utf-8")
+        for value in ("week", "month", "none"):
+            self.assertIn(f'name="position_tag" value="{value}"', page)
+
+    def test_holdings_can_be_sorted_and_filtered_by_group(self):
+        root = Path(__file__).resolve().parents[1]
+        page = (root / "main.py").read_text(encoding="utf-8")
+        self.assertIn('data-p3-sort="group"', page)
+        self.assertIn('<option value="group">', page)
+        self.assertEqual(page.count(' data-sort-group="{'), 2)
+        source = (root / "static" / "watch-groups.js").read_text(encoding="utf-8")
+        self.assertIn("filter === chip.dataset.wgChip ? '*' : chip.dataset.wgChip", source)
 
     def test_group_name_box_does_not_zoom_the_iphone(self):
         """iPhone 點到小於 16px 的輸入框會放大整頁；font 簡寫裡放 inherit 整句會失效，字就變回 13px。"""
