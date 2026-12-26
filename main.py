@@ -29288,17 +29288,17 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   var appCurrentViewKey = appViewKey(window.location.href);
   var appRouteKeys = {{
     '/web/portfolio':'portfolio','/web/positions':'positions','/web/workbench':'screener','/web/active-etf':'active_etf',
-    '/web/leaderboard':'leaderboard','/web/trades':'trades',
+    '/web/leaderboard':'leaderboard','/web/trades':'trades','/web/calendar':'more',
     '/web/settings':'settings','/web/more':'more','/web/chips':'screener',
     '/web/industry-map':'industry_map','/web/stocks':'stocks','/web/stock-analysis':'stocks','/web/notifications':'notifications'
   }};
   var appTitles = {{
     '/web/portfolio':'今日','/web/positions':'持股','/web/workbench':'選股','/web/active-etf':'主動式 ETF',
-    '/web/leaderboard':'排行榜','/web/trades':'紀錄',
+    '/web/leaderboard':'排行榜','/web/trades':'紀錄','/web/calendar':'行事曆',
     '/web/settings':'設定','/web/more':'更多','/web/chips':'籌碼超人',
     '/web/industry-map':'產業地圖','/web/stocks':'個股概況','/web/stock-analysis':'個股概況','/web/notifications':'通知台'
   }};
-  appRouteKeys['/web/medals'] = 'more'; appTitles['/web/medals'] = '成就勳章'; appRouteKeys['/web/calendar'] = 'more'; appTitles['/web/calendar'] = '行事曆';
+  appRouteKeys['/web/medals'] = 'more'; appTitles['/web/medals'] = '成就勳章';
   // 賣出後走勢：定義在殼層而不是片段裡。
   // 片段內的腳本標籤在這個環境不會執行（實測過三版都沒用）。
   // 但殼層腳本一定會跑——籌碼分布的 window.loadPositionChips 就是這樣做的，
