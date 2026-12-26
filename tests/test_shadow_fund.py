@@ -11,6 +11,7 @@ from shadow_fund import FUNDS, POLICY, account_fund, advance_episodes, allocatio
 from shadow_fund_inputs import normalize_session, verified_quote
 from shadow_fund_store import clock_slot, process_batch, read_funds, read_leaders
 from shadow_fund_ui import render_lab
+from main_function_loader import source as main_source
 
 TZ = timezone(timedelta(hours=8))
 
@@ -432,7 +433,7 @@ def test_shadow_tab_script_takes_the_click_before_the_router():
     css = open("static/shadow-fund.css", encoding="utf-8").read()
     assert "position:sticky;top:var(--sf-sticky-top,60px)" in css
     assert ".sf-tabpanel[hidden] {display:none!important}" in css
-    main = open("main.py", encoding="utf-8").read()
+    main = main_source()
     assert '<script defer src="/static/shadow-fund.js?v=2"></script>' in main
     assert "body += render_fund(_shadow_fund_tabs(options, span)" in main
 
@@ -461,7 +462,7 @@ def test_warmup_card_counts_complete_days_and_replaces_empty_positions():
 def test_report_time_is_readable_and_tab_script_ships_with_the_content():
     from shadow_fund_ui import stamp
     assert stamp("2026-12-18T19:01:00.633180+08:00") == "12/18 19:01"
-    main = open("main.py", encoding="utf-8").read()
+    main = main_source()
     assert "'<script defer src=\"/static/shadow-fund.js?v=2\"></script>'" in main
 
 
@@ -481,5 +482,5 @@ def test_empty_report_says_why_instead_of_empty_tables():
     html = render_fund(models, "SF02", "report")
     report = html.split('data-sf-panel="report"', 1)[1].split('class="sf-tabpanel"', 1)[0]
     assert "目前沒有紀錄" not in report and "滿 10 個完整交易日才開始建倉" in report
-    main = open("main.py", encoding="utf-8").read()
+    main = main_source()
     assert 'document.title="影子基金｜台股 BOT"' in main

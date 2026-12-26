@@ -6,8 +6,9 @@ import threading
 import time
 from unittest.mock import Mock
 import pytest
+from main_function_loader import source as main_source
 
-SOURCE=Path('main.py').read_text(encoding='utf-8-sig')
+SOURCE=main_source()
 def install(ns,name):
     fragment=re.search(r'(?ms)^def '+name+r'\b.*?(?=^def |^@|^[A-Z_]{4,} = |\Z)',SOURCE)[0]
     node=next(n for n in ast.parse(fragment).body if isinstance(n,ast.FunctionDef))

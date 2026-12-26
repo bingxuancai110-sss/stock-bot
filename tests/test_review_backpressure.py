@@ -7,12 +7,13 @@ from datetime import datetime, timedelta
 import unittest
 from unittest.mock import Mock
 from unittest.mock import patch, mock_open
+from main_function_loader import source as main_source
 
 
 class ReviewBackpressureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        source = (Path(__file__).parents[1] / 'main.py').read_text(encoding='utf-8')
+        source = main_source()
         cls.compiled = {}
         for name in {
                 '_start_workbench_review_background_refresh', 'evaluate_picks',

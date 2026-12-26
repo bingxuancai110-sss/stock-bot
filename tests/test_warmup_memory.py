@@ -5,12 +5,13 @@ from pathlib import Path
 import threading
 import unittest
 from unittest.mock import Mock
+from main_function_loader import source as main_source
 
 
 class WarmupMemoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        tree = ast.parse((Path(__file__).parents[1] / 'main.py').read_text(encoding='utf-8'))
+        tree = ast.parse(main_source())
         names = {'_guarded_background_stage', '_guarded_history_quotes',
                  'build_etf_product_rankings', '_build_etf_product_rankings',
                  'run_in_background', '_do_warmup'}

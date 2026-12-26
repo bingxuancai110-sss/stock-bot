@@ -1,7 +1,8 @@
 from pathlib import Path
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN = (ROOT / "main.py").read_text(encoding="utf-8")
+MAIN = main_source()
 JS = (ROOT / "static" / "page-anim.js").read_text(encoding="utf-8")
 NAV = (ROOT / "static" / "active-etf-nav.js").read_text(encoding="utf-8")
 

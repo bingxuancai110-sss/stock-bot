@@ -6,8 +6,9 @@ import shutil
 import subprocess
 
 import pytest
+from main_function_loader import source as main_source
 
-SOURCE = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
+SOURCE = main_source()
 
 
 def _order(rows, sort, desc=True, source="雷達"):

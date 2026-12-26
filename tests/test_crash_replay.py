@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 import crash_replay as cr
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -58,7 +59,7 @@ def test_notes_fall_inside_their_scene_in_order():
 
 
 def test_card_is_wired_into_the_risk_tab():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     risk = (ROOT / "static" / "risk-check.js").read_text(encoding="utf-8")
     card = (ROOT / "static" / "crash-replay.js").read_text(encoding="utf-8")
     assert "<div data-risk-check><div data-crash-replay></div></div>" in main

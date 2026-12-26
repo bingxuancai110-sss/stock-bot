@@ -6,11 +6,12 @@ from zoneinfo import ZoneInfo
 import time
 
 import pytest
+from main_function_loader import source as main_source
 
 
 @pytest.fixture(scope='module')
 def compiled():
-    tree = ast.parse((Path(__file__).parents[1] / 'main.py').read_text(encoding='utf-8'))
+    tree = ast.parse(main_source())
     names = {'_line_fugle_holdings_quotes'}
     return {n.name: compile(ast.Module(body=[n], type_ignores=[]), '<actual-line>', 'exec')
             for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names}

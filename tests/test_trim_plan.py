@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import trim_plan
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -89,7 +90,7 @@ def test_saved_current_month_never_claims_a_day_it_does_not_have():
 
 
 def test_tab_is_on_the_positions_page_and_old_address_redirects():
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = main_source()
     assert 'data-p2-view="trim">加減碼</button>' in main
     assert 'redirect("/web/positions?view=trim"' in main
     assert not (ROOT / "trim_planner.html").exists()

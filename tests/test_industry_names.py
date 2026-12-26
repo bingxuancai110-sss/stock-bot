@@ -2,8 +2,9 @@
 import ast
 from pathlib import Path
 import re
+from main_function_loader import source as main_source
 
-SOURCE = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
+SOURCE = main_source()
 
 
 def test_swing_list_says_fell_when_the_60_day_return_is_negative():

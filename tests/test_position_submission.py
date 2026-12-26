@@ -13,6 +13,7 @@ import re
 import sqlite3
 import unittest
 import textwrap
+from main_function_loader import source as main_source
 
 
 class SubmissionTests(unittest.TestCase):
@@ -46,7 +47,7 @@ class SubmissionTests(unittest.TestCase):
                     raise RuntimeError('commit succeeded, reply lost')
             def rollback(self): outer.db.rollback()
 
-        source = Path(__file__).resolve().parents[1].joinpath('main.py').read_text(encoding='utf-8')
+        source = main_source()
         schema = re.search(r'CREATE TABLE IF NOT EXISTS position_submission_dedup \([\s\S]+?\n            \)', source)
         self.assertIsNotNone(schema, 'startup must create the dedup table')
         self.db.execute(schema.group().replace('DEFAULT NOW()', 'DEFAULT CURRENT_TIMESTAMP'))
@@ -101,7 +102,7 @@ class SubmissionTests(unittest.TestCase):
 
 class ResultTests(unittest.TestCase):
     def setUp(self):
-        source = Path(__file__).resolve().parents[1].joinpath('main.py').read_text(encoding='utf-8')
+        source = main_source()
         start = source.index('    def trade_result_response(')
         end = source.index('\n    if request.method == "POST":', start)
         scope = dict(html=html, respond_page=lambda title, body, nav: body)

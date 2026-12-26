@@ -4,9 +4,15 @@ from functools import lru_cache
 from pathlib import Path
 import re
 
+# 從 main.py 搬出去的檔案，搬一個加一個。
+SPLIT_FILES = ('install_images.py',)
+
+
 @lru_cache(maxsize=1)
 def source():
-    return (Path(__file__).parents[1]/'main.py').read_text(encoding='utf-8-sig')
+    """main.py 加上從它搬出去的檔案；測試不必知道某個函式現在住在哪一檔。"""
+    root = Path(__file__).parents[1]
+    return '\n'.join((root/name).read_text(encoding='utf-8-sig') for name in ('main.py',) + SPLIT_FILES)
 
 
 def functions_tree(names):

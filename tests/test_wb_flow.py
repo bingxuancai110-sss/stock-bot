@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import wb_flow  # noqa: E402
 import wb_kline  # noqa: E402
+from main_function_loader import source as main_source
 
 START = dt.date(2026, 12, 1)
 
@@ -55,7 +56,7 @@ def test_crossing_the_wrong_way_is_not_counted(version, score):
 
 
 def test_source_only_scores_a_cross_in_the_same_direction():
-    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    source = main_source()
     assert 'if (direction == "up" and cross_up) or (direction == "down" and cross_down):' in source
     assert "if cross_up or cross_down:" not in source
 
@@ -148,7 +149,7 @@ def test_kline_for_turning_marks_the_day_and_price_levels():
 
 
 def test_pages_are_wired_up():
-    source = (ROOT / "main.py").read_text(encoding="utf-8")
+    source = main_source()
     script = (ROOT / "static/workbench-kline.js").read_text(encoding="utf-8")
     assert "'轉折':'turning','籌碼':'chips'" in source and '@app.route("/web/api/workbench/flow")' in source
     assert re.search(r"turning: \[.*\],\s*chips: \[", script)

@@ -4,6 +4,7 @@ import copy
 import pytest
 from flask import Flask
 import short_term as st
+from main_function_loader import source as main_source
 
 
 def market(n=100):
@@ -687,7 +688,7 @@ def test_technical_deep_coverage_includes_each_sector_without_forcing_entries():
 def test_radar_producer_is_independent_from_short_term_refresh():
     import ast,threading
     from pathlib import Path
-    source=Path('main.py').read_text(encoding='utf-8')
+    source=main_source()
     block=source.split('def _do_scheduled_radar_live_snapshot():',1)[1].split('\n@app.route',1)[0]
     node=ast.parse('def _do_scheduled_radar_live_snapshot():'+block).body[0]
     svc=Mock();ns=dict(_is_taiwan_intraday_window=lambda:True,

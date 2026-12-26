@@ -3,11 +3,12 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from flask import Flask, jsonify, request
+from main_function_loader import source as main_source
 
 
 def test_cash_form_returns_json_even_if_webview_rewrites_accept_header():
     source = Path(__file__).parents[1] / "main.py"
-    tree = ast.parse(source.read_text(encoding="utf-8"))
+    tree = ast.parse(main_source())
     route = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
                  and node.name == "web_positions")
     route.decorator_list = []

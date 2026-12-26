@@ -6,8 +6,9 @@ import unittest
 from flask import Flask, request
 
 import demo_mode
+from main_function_loader import source as main_source
 
-MAIN = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8-sig")
+MAIN = main_source()
 COOKIE = {"Cookie": demo_mode.COOKIE + "=1"}
 
 

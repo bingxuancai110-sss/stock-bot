@@ -9,9 +9,10 @@ from types import SimpleNamespace
 from urllib.parse import urlencode
 
 import pytest
+from main_function_loader import source as main_source
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / "main.py").read_text(encoding="utf-8")
+SOURCE = main_source()
 
 
 def load(names, ns):
