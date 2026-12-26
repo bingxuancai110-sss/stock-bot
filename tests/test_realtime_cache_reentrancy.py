@@ -52,7 +52,7 @@ def _probe():
         exec(compile(ast.Module(body=[fn], type_ignores=[]), '<real-line-worker>', 'exec'), ns)
     replies = []
     pushes = Mock(side_effect=AssertionError('successful Reply must not use Push'))
-    ns.update(_LINE_ASYNC_JOB_LOCK=threading.Lock(), _LINE_ASYNC_JOBS={},
+    ns.update(_LINE_CHAT=threading.local(), _LINE_ASYNC_JOB_LOCK=threading.Lock(), _LINE_ASYNC_JOBS={},
               _LINE_ASYNC_JOB_TTL=300, _LINE_HEAVY_QUERY_SLOT=threading.Lock(),
               _line_ux_config=lambda feature: dict(name=feature, emoji=''),
               # This probe checks the successful-loading / final Reply path.

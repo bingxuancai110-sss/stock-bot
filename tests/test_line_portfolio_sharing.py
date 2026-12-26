@@ -41,7 +41,8 @@ def functions(selected_tree):
         node.decorator_list = []
     # handle_message 現在會先看「綁定 LINE」指令、再把 LINE 換算成帳號；這裡的測試不涉及綁定，用直通版。
     stubs = ast.parse("_handle_line_link_text = lambda event, uid, text: False\n"
-                      "_account_for_line = lambda uid: uid\n").body
+                      "_account_for_line = lambda uid: uid\n"
+                      "class _LINE_CHAT: shared = False\n").body
     return compile(ast.Module(body=stubs + nodes, type_ignores=[]), "main.py", "exec")
 
 
@@ -59,9 +60,9 @@ def test_shared_command_reads_owner_but_replies_to_requester(functions, command)
               request=SimpleNamespace(url_root="https://example.test/"),
               _line_async_query=query,
               _line_public_portfolio=lambda uid, url: {"read_user": uid, "url": url},
-              _line_feature_web_url=lambda uid, feature, base: f"link-of-{uid}")
+              _line_feature_web_url=lambda uid, feature, base: None if ns["_LINE_CHAT"].shared else f"link-of-{uid}")
     exec(functions, ns)
-    event = SimpleNamespace(source=SimpleNamespace(user_id="visitor"),
+    event = SimpleNamespace(source=SimpleNamespace(user_id="visitor", type="group"),
                             message=SimpleNamespace(text=command), reply_token="visitor-token")
     ns["handle_message"](event)
     assert calls == [("visitor", "positions_export", {"read_user": "owner", "url": None}, "visitor-token")]
@@ -98,7 +99,7 @@ def test_everyone_reads_same_authorized_owner_without_manual_binding(functions, 
               normalize_code=lambda text: "", public_web_base_url=lambda url: url,
               request=SimpleNamespace(url_root="https://example.test/"),
               _line_public_portfolio=lambda uid, url: {"read_user": uid, "url": url},
-              _line_feature_web_url=lambda uid, feature, base: f"link-of-{uid}",
+              _line_feature_web_url=lambda uid, feature, base: None if ns["_LINE_CHAT"].shared else f"link-of-{uid}",
               _line_async_query=lambda uid, feature, builder, token, base: replies.append((uid, builder())))
     exec(functions, ns)
     ns["handle_message"](SimpleNamespace(source=SimpleNamespace(user_id=requester, type="user"),
@@ -146,3 +147,51 @@ def test_normal_holdings_command_still_reads_requester(selected_tree):
                and isinstance(node.body, ast.Call) and isinstance(node.body.func, ast.Name)
                and node.body.func.id == "build_holdings_text"]
     assert private and all(ast.unparse(node.body.args[0]) == "user_id" for node in private)
+
+
+def test_group_chats_never_get_a_login_link():
+    """登入網址等於帳號鑰匙：群組裡任何卡片都不能帶，一對一才有。"""
+    from main_function_loader import functions_tree
+    import line_cards
+    chat = SimpleNamespace(shared=True)
+    ns = dict(_LINE_CHAT=chat, create_web_token=lambda uid: "secret", public_web_base_url=lambda base: "https://bot.test", line_cards=line_cards,
+              urlencode=__import__("urllib.parse").parse.urlencode, is_admin=lambda uid: uid == "owner", LINE_MENU=[], _line_card=lambda alt, card: str(card))
+    exec(compile(functions_tree({"_line_full_web_url"}), "main.py", "exec"), ns)
+    source = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
+    start = source.index("def build_menu_flex(")
+    exec(source[start:source.index("\n\n\n", start)], ns)
+    menu = ns["build_menu_flex"]
+    assert "secret" not in menu("owner") and "管理後台" not in menu("owner") and "打開網頁" not in menu("owner")
+    chat.shared = False
+    assert "/web/admin?t=secret" in menu("owner") and "管理後台" not in menu("visitor")
+    assert line_cards.link("看網頁", None) is None
+
+
+@pytest.mark.parametrize("words", ["網頁", "產生登入網址", "顯示網址", "選股台"])
+def test_login_words_are_refused_in_groups(functions, words):
+    api = SimpleNamespace(reply_message=MagicMock())
+    ns = dict(normalize_code=lambda text: "", line_bot_api=api, TextSendMessage=lambda **kw: kw)
+    exec(functions, ns)
+    ns["handle_message"](SimpleNamespace(source=SimpleNamespace(user_id="owner", type="group"),
+                                         message=SimpleNamespace(text=words), reply_token="token"))
+    assert "一對一" in api.reply_message.call_args.args[1]["text"]
+
+
+def test_worker_thread_remembers_it_is_answering_a_group():
+    import threading
+    import time
+    from main_function_loader import functions_tree
+    seen, chat = [], threading.local()
+    ns = dict(time=time, threading=threading, _LINE_CHAT=chat, _LINE_ASYNC_JOB_LOCK=threading.Lock(), _LINE_ASYNC_JOBS={},
+              _LINE_ASYNC_JOB_TTL=300, _LINE_HEAVY_QUERY_SLOT=threading.Lock(), _line_ux_config=lambda f: dict(name=f, emoji=""),
+              start_loading_animation=lambda *a, **k: True, build_quick_reply=lambda: None, TextSendMessage=SimpleNamespace,
+              line_bot_api=SimpleNamespace(reply_message=lambda *a: None), _line_async_normalize_result=lambda v: [SimpleNamespace(text=str(v))])
+    exec(compile(functions_tree({"_line_job_key", "_line_async_claim", "_line_async_release", "_line_async_active_feature", "_line_async_query"}),
+                 "main.py", "exec"), ns)
+    for shared in (True, False):
+        chat.shared = shared
+        ns["_line_async_query"]("u", "quote", lambda: seen.append(chat.shared) or "ok", "r")
+        deadline = time.monotonic() + 2
+        while ns["_LINE_ASYNC_JOBS"] and time.monotonic() < deadline:
+            time.sleep(.01)
+    assert seen == [True, False]
