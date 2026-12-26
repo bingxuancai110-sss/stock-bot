@@ -97,6 +97,13 @@
   function rise(row) {
     const previous = Number(row.dataset.lbPrevious);
     const place = Number(row.dataset.place);
+    if (row.dataset.podium) {
+      // 升上頒獎台：從下面升起來站好，旁邊的人不用讓位。
+      const step = row.animate([{translate: '0 90px', opacity: 0}, {translate: '0 0', opacity: 1}],
+        {duration: 420, easing: 'cubic-bezier(.2,1.2,.35,1)'});
+      cleanup = () => step.cancel();
+      return;
+    }
     const rows = Array.from(row.parentElement.querySelectorAll('.lb-member'));
     const index = rows.indexOf(row);
     const crossed = rows.slice(index + 1, previous);

@@ -144,7 +144,16 @@
   // 期間、分類選了就換，不用再按「套用」；搜尋和進階篩選照樣按按鈕送出。
   document.addEventListener("change", event => {
     const field = event.target.closest("#industry-map .im-controls:not(.im-detail-controls) .im-control-row select");
-    if (field) field.form.requestSubmit();
+    if (!field) return;
+    keepScroll = window.scrollY;
+    field.form.requestSubmit();
+  });
+  // 換期間時停在原來的位置，才看得到格子從舊的大小、顏色變成新的。
+  let keepScroll = 0;
+  document.addEventListener("stockbot:pagecontentready", () => {
+    const top = keepScroll;
+    keepScroll = 0;
+    if (top && document.getElementById("industry-map")) requestAnimationFrame(() => window.scrollTo({top, behavior: "instant"}));
   });
 
   function readingArea() {
@@ -267,16 +276,22 @@
       previousButton.setAttribute("aria-pressed", String(showPrevious));
     }
     function reset() {
-      previous?.remove();
+      const old = previous;
       previous = null;
       latest.inert = false;
       stage.classList.remove("im-deck-paused");
+      // 同一格疊在同一個位置，淡掉就像整張圖換了顏色。
+      if (old?.isConnected && old.animate && !reduceMotion.matches) {
+        old.inert = true;
+        old.animate([{opacity: 1}, {opacity: 0}], motionTiming).finished.catch(() => {}).then(() => old.remove());
+      } else old?.remove();
       updateLabel(false);
     }
     function showPrevious() {
       previous = template.content.firstElementChild.cloneNode(true);
       latest.inert = true;
       stage.append(previous);
+      if (previous.animate && !reduceMotion.matches) previous.animate([{opacity: 0}, {opacity: 1}], motionTiming);
       updateLabel(true);
     }
     if (previousButton && template) {

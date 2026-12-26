@@ -30070,7 +30070,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-travel.js?v=2"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
 <script defer src="/static/motion-depth.js?v=2"></script>
-<script defer src="/static/motion-stage.js?v=1"></script>
+<script defer src="/static/motion-stage.js?v=2"></script>
 <script defer src="/static/motion-hand.js?v=1"></script>
 <script defer src="/static/ui-feedback.js?v=20261225-2"></script>
 <script defer src="/static/app-experience.js?v=home-1224b"></script>
@@ -30085,7 +30085,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/shadow-fund.css?v=11">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=3"></script>
-<script defer src="/static/page-anim.js?v=7"></script>
+<script defer src="/static/page-anim.js?v=8"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
 <script defer src="/static/workbench-kline.js?v=18"></script>
 <script defer src="/static/notification-center.js?v=12"></script>
@@ -30101,7 +30101,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/settings-theme.js?v=style-1225"></script>
 <script defer src="/static/medals.js?v=2"></script>
 <script defer src="/static/medal-rewards.js?v=1"></script>
-<script defer src="/static/industry-map.js?v=35"></script>
+<script defer src="/static/industry-map.js?v=37"></script>
 <script defer src="/static/position-allocation.js?v=20261222-3"></script>
 <script defer src="/static/alloc-unroll.js?v=5"></script>
 <script defer src="/static/market-pulse.js?v=9"></script>
@@ -30111,7 +30111,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/fugle-live.js?v=20261221-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1228">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-37">
-<link rel="stylesheet" href="/static/theme-refine.css?v=refine-4">
+<link rel="stylesheet" href="/static/theme-refine.css?v=refine-5">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1227"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
@@ -36142,7 +36142,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
 <script src="/static/risk-check.js?v=3" defer></script>
-<script src="/static/trim-plan.js?v=2" defer></script>
+<script src="/static/trim-plan.js?v=3" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
 {price_limits.JS}{live_quotes.JS}
 <script src="/static/watch-groups.js?v=6" defer></script>
@@ -40771,7 +40771,7 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
             f'opacity="0.55"/>')
     axis_html = "".join(
         f'<span style="position:absolute;left:{X(d) / W * 100:.2f}%;'
-        f'transform:translateX(-50%);white-space:nowrap">{label}</span>'
+        f'transform:translateX(-{0 if X(d) < W * .04 else 100 if X(d) > W * .96 else 50}%);white-space:nowrap">{label}</span>'
         for d, label in ticks)
 
     return f"""
@@ -41491,7 +41491,7 @@ def web_leaderboard(uid):
             return ('<div class="empty">這個榜還沒有資料。<br><br>'
                     '<span style="font-size:12.5px">加入後會先進入排隊觀察；'
                     '有效資料達標後才會出現正式名次。</span></div>')
-        out = []
+        out, podium = [], len(rows) >= 3
         for current_rank, r in enumerate(rows, 1):
             mine = str(r.get("user_id")) == str(uid)
             rank = f"#{current_rank}"
@@ -41570,7 +41570,7 @@ def web_leaderboard(uid):
             participant_tag = f'<small class="lb-participant">{participant_label}</small>' if participant_label else ""
             look = medal_looks.get(str(r.get("user_id") or "").strip()) or ("", "", "")
             out.append(f"""
-<details class="lb-member" data-personal="{str(mine).lower()}" data-place="{current_rank}"{rise_attr}{look[0]}>
+<details class="lb-member" data-personal="{str(mine).lower()}" data-place="{current_rank}"{f' data-podium="{len(out) + 1}"' if podium and len(out) < 3 else ""}{rise_attr}{look[0]}>
   <summary class="lb-member-trigger">
     <span class="lb-place">{rank}</span>
     <span class="lb-name"><b{look[1]}>{nickname}</b>{look[2]}{participant_tag}</span>
@@ -41587,7 +41587,7 @@ def web_leaderboard(uid):
     {detail}
   </div>
 </details>""")
-        return f'<div class="lb-standings"><div class="lb-columns" aria-hidden="true"><span>名次</span><span>參與者</span><span>升降</span><span>期間報酬</span></div>{"".join(out)}</div>'
+        return f'<div class="lb-standings{" has-podium" if podium else ""}"><div class="lb-columns" aria-hidden="true"><span>名次</span><span>參與者</span><span>升降</span><span>期間報酬</span></div>{"".join(out)}</div>'
 
     # 兩榜都先渲染好。資料本來就都算過了（build_leaderboard 同時回 short/long），
     # 原本卻只挑一榜輸出、切換靠 <a> 重新載入整頁——等於為了換個排序
@@ -43562,7 +43562,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   }});
 }})();
 </script>
-<script src="/static/leaderboard.js?v=4"></script>
+<script src="/static/leaderboard.js?v=5"></script>
 
 {history_assets}
 <details class="disclosure leaderboard-method"><summary>這些數字怎麼來的</summary>
@@ -43944,6 +43944,11 @@ def web_settings(uid):
     if section not in ("account", "notify", "appearance", "advanced"):
         section = ""
 
+    SH_BELL, SH_BRUSH, SH_BOLT = (f'<svg viewBox="0 0 24 24"><path d="{path}"/></svg>' for path in (
+        "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4",
+        "M12 3a9 9 0 1 0 0 18c1.6 0 2-1 1.6-2.2-.5-1.5.4-2.8 2-2.8H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM7.500 12.500h.01M9.500 8h.01M14.500 8h.01",
+        "M13 3 5 13.500h6L10.500 21 19 10.500h-6z"))
+
     def sh_row(href, ico, tint, title, hint, right=""):
         return (f'<a class="sh-row" href="/web/settings?s={href}" data-app-nav="1">'
                 f'<span class="sh-ico sh-{tint}" aria-hidden="true">{ico}</span>'
@@ -44019,11 +44024,11 @@ def web_settings(uid):
             + sh_row("account", "L", "green", "LINE 綁定", "收 LINE 通知、在 LINE 查自選股",
                      (f'<span class="sh-badge {line_badge[0]}">{line_badge[1]}</span>' if line_badge[1] else ""))
             + '</div><div class="sh-sec">通知</div><div class="sh-card">'
-            + sh_row("notify", "🔔", "rose", "通知設定", "走 App 或 LINE、每種提醒的開關、靜音時段")
+            + sh_row("notify", SH_BELL, "rose", "通知設定", "走 App 或 LINE、每種提醒的開關、靜音時段")
             + '</div><div class="sh-sec">外觀</div><div class="sh-card">'
-            + sh_row("appearance", "🎨", "blue", "網站風格與觸覺回饋", "7 種風格點一下就換、點按震動", f'<span class="sh-val">{theme_label_now}</span>')
+            + sh_row("appearance", SH_BRUSH, "blue", "網站風格與觸覺回饋", "7 種風格點一下就換、點按震動", f'<span class="sh-val">{theme_label_now}</span>')
             + '</div><div class="sh-sec">進階</div><div class="sh-card">'
-            + sh_row("advanced", "⚡", "amber", "富果即時行情與交易成本說明", "盤中即時報價、手續費怎麼填")
+            + sh_row("advanced", SH_BOLT, "amber", "富果即時行情與交易成本說明", "盤中即時報價、手續費怎麼填")
             + '</div>' + logout_card
             + (admin_users_panel or ""))
     body = f'''<style>

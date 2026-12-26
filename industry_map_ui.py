@@ -490,12 +490,49 @@ def overview(catalogue, days):
             f'{leaders(catalogue, days, "industry", "大類產業")}{leaders(catalogue, days, "concept", "細分概念")}</div>')
 
 
+def treemap(weights, width, height):
+    """把一塊長方形切給每個權重，盡量切得接近正方形。回傳跟 weights 同順序的 (左, 上, 寬, 高) 百分比。"""
+    order = sorted(range(len(weights)), key=lambda i: -weights[i])
+    scale = width * height / (sum(weights) or 1)
+    areas, boxes = [(i, weights[i] * scale) for i in order], [None] * len(weights)
+    x, y, w, h = 0.0, 0.0, float(width), float(height)
+
+    def worst(row, side):
+        total = sum(area for _, area in row)
+        return max(max(side * side * area / total ** 2, total ** 2 / (side * side * area)) for _, area in row)
+
+    while areas:
+        side, row = min(w, h), [areas.pop(0)]
+        while areas and worst(row + areas[:1], side) <= worst(row, side):
+            row.append(areas.pop(0))
+        thick, at = sum(area for _, area in row) / side, 0.0
+        for i, area in row:
+            length = area / thick
+            left, top, wide, high = (x, y + at, thick, length) if w >= h else (x + at, y, length, thick)
+            boxes[i] = tuple(round(100 * value, 3) for value in (left / width, top / height, wide / width, high / height))
+            at += length
+        if w >= h:
+            x, w = x + thick, w - thick
+        else:
+            y, h = y + thick, h - thick
+    return boxes
+
+
+HEAT_STEPS = (.35, 1.1, 2.2, 3.6, 6)
+
+
+def heat_level(value, window):
+    """0 到 5，數字越大顏色越深；看的期間越長，同樣的顏色代表越大的漲跌。"""
+    return 0 if value is None else sum(abs(value) / window ** .5 >= step for step in HEAT_STEPS)
+
+
 def home(catalogue, days, options, page, rank_page=1):
     """熱力圖、輪動圖、排行三個分頁的內容 {view: html}，共用同一次族群計算。"""
     groups = board(catalogue, days, **options)
     args = board_query(options)
     page_size = 12
-    page_count = max(1, ceil(len(groups) / page_size))
+    heat_size = 36 if options["kind"] == "industry" else 24
+    page_count = max(1, ceil(len(groups) / heat_size))
     page = min(page, page_count)
     metric = options["sort"]
     ranked = [item for item in groups if item[2][metric] is not None]
@@ -527,42 +564,47 @@ def home(catalogue, days, options, page, rank_page=1):
                 f'aria-label="{direction} {previous} → {current}" title="{previous} → {current}">'
                 f'{"↑" if up else "↓"}</span>')
 
-    def tile(key, group, row, historical=False):
+    def tile(key, group, row, box, historical=False):
         prior = previous_ranks.get(key)
         rank = heat_ranks.get(key)
         change = prior - rank if prior is not None and not historical and row[metric] is not None else 0
         ranks = f' data-im-before="{prior}" data-im-place="{rank}"' if change else ""
         value = row["return"]
-        intensity = min(56, 7 + 5 * abs(value or 0))
         name = escape(group.name)
-        badge = rank_arrow(prior, rank) if change else ""
-        content = (f'<span class="im-tile-name"><span>{name}</span>{badge}</span>'
-                   f'<strong>{pct(value)}</strong><small>{samples(row)}</small>')
+        breadth = f'上漲 {row["up"]}/{row["valid"]} 檔' if row["valid"] else "行情不足"
+        look = (f'class="im-tile {tone(value)}" data-heat="{heat_level(value, options["window"])}" '
+                f'style="--x:{box[0]}%;--y:{box[1]}%;--w:{box[2]}%;--h:{box[3]}%" data-im-key="{key}"')
+        content = (f'<span class="im-tile-name"><span>{name}</span></span>'
+                   f'<strong>{pct(value)}</strong><small>{breadth}</small>')
         if historical:
-            return (f'<div class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%"'
-                    f' data-im-key="{key}">{content}</div>')
+            return f'<div {look}>{content}</div>'
         target = escape(url(group=key, view="heat", **current))
-        return (f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
-                f'href="{target}" data-im-key="{key}" title="{name}"{ranks}>{content}</a>')
+        return f'<a {look} data-app-nav="1" href="{target}" title="{name} · {samples(row)}"{ranks}>{content}</a>'
 
-    start = (page - 1) * page_size
+    start = (page - 1) * heat_size
     comparison = ""
     previous_groups = board(catalogue, days[:-1], **options) if len(days) > options["window"] else []
     heat_ranks = {key: rank for rank, (key, _, _) in enumerate(groups, 1)}
     previous_ranks = {key: rank for rank, (key, _, row) in enumerate(previous_groups, 1)
                       if row[metric] is not None}
-    tiles = [tile(*item) for item in groups[start:start + page_size]]
+    shown = groups[start:start + heat_size]
+    # 格子大小看成交金額。開根號讓半導體不會吃掉整張圖，再留底限讓最小的格子也放得下名字。
+    sizes = [(row["turnover"] or row["valid"] or 0) ** .5 for _, _, row in shown]
+    floor_size = max(sizes, default=1) * .3 or 1
+    map_height = 420 if len(shown) <= 12 else 560 if len(shown) <= 24 else 660
+    boxes = treemap([max(size, floor_size) for size in sizes], 366, map_height)
+    tiles = [tile(*item, box) for item, box in zip(shown, boxes)]
     if tiles:
-        previous = previous_groups[start:start + page_size]
-        if any(row["return"] is not None for _, _, row in previous):
+        earlier = {key: row for key, _, row in previous_groups}
+        previous = [(key, group, earlier[key], box) for (key, group, _), box in zip(shown, boxes) if key in earlier]
+        if any(row["return"] is not None for _, _, row, _ in previous):
             old_day, new_day = escape(days[-2]["day"]), escape(days[-1]["day"])
             comparison = (
                 f'<div class="im-deck-controls" data-im-deck-controls>'
-                f'<div class="im-deck-dates"><strong>前日 → 最新</strong><small>{old_day[5:]} → {new_day[5:]}</small></div>'
-                '<div><button type="button" data-im-deck-previous hidden>看前日</button></div>'
-                f'<span class="im-deck-label" data-im-deck-label>最新交易日 · {new_day}</span></div>'
+                f'<span class="im-deck-label" data-im-deck-label>最新交易日 · {new_day}</span>'
+                '<div><button type="button" data-im-deck-previous hidden>看前日</button></div></div>'
                 f'<template data-im-deck="{old_day}" data-im-deck-latest="{new_day}">'
-                f'<div class="im-grid im-deck-previous">{"".join(tile(*item, historical=True) for item in previous)}</div></template>'
+                f'<div class="im-grid im-map im-deck-previous">{"".join(tile(*item, historical=True) for item in previous)}</div></template>'
             )
 
     strongest = sorted((item for item in groups if item[2]["relative"] is not None),
@@ -576,6 +618,7 @@ def home(catalogue, days, options, page, rank_page=1):
 
     rows = []
     offset = (rank_page - 1) * page_size
+    longest = max((abs(row[metric]) for _, _, row in ranked), default=0) or 1
     for rank, (key, group, row) in enumerate(ranked[offset:offset + page_size], offset + 1):
         value = row[metric]
         label = money(value) if metric == "turnover" else pct(value, " pp" if metric == "relative" else "%")
@@ -588,7 +631,9 @@ def home(catalogue, days, options, page, rank_page=1):
                          if delta else "")
         rows.append(f'<li{previous_attr}><a href="{target}" data-app-nav="1" data-im-key="{key}">'
                     f'<span class="im-rank-ladder"><span class="im-concept-rank">{rank}</span>{movement}</span><span class="im-concept-name">'
-                    f'<strong>{escape(group.name)}</strong><small>{samples(row)}</small></span>'
+                    f'<strong>{escape(group.name)}</strong>'
+                    f'<i class="im-rank-bar {color}" aria-hidden="true"><s style="width:{max(1.5, 100 * abs(value) / longest):.1f}%"></s></i>'
+                    f'<small>{samples(row)}</small></span>'
                     f'<b class="{color}">{label}</b><span aria-hidden="true">›</span></a></li>')
     # Compare the full standings before slicing the visible page.
     current_ranks = {key: rank for rank, (key, _, _) in enumerate(ranked, 1)}
@@ -607,9 +652,9 @@ def home(catalogue, days, options, page, rank_page=1):
     sections = {
         "heat": (
             '<section id="im-heat" class="im-section"><header><div>'
-            f'<h2 tabindex="-1">市場熱力圖</h2><small>{len(groups)} 個族群</small></div>'
-            '<div class="im-legend" aria-label="綠色表示下跌，紅色表示上漲"><span>跌</span><i></i><span>漲</span></div></header>'
-            f'{comparison}<div class="im-deck-stage"><div class="im-grid im-deck-latest">{"".join(tiles) or empty}</div></div>'
+            f'<h2 tabindex="-1">市場熱力圖</h2><small>{len(groups)} 個族群 · 格子越大，成交越多</small></div>'
+            '<div class="im-legend" aria-label="綠色表示下跌，紅色表示上漲，越深幅度越大"><span>跌</span><i></i><span>漲</span></div></header>'
+            f'{comparison}<div class="im-deck-stage" style="--map:{map_height}px"><div class="im-grid im-map im-deck-latest">{"".join(tiles) or empty}</div></div>'
             f'{pager(page, page_count, "page", "heat")}</section>'),
         "rotation": (
             '<section id="im-rotation" class="im-section"><header><div>'
@@ -1023,7 +1068,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 + "".join(f'<template data-im-panel="{name}">{content}</template>'
                           for name, content in panels.items()))
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=46">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=47">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<script defer src="/static/industry-rank-motion.js?v=4"></script>'
             '<script defer src="/static/industry-concepts.js?v=7"></script>'

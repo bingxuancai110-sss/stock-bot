@@ -3,7 +3,7 @@
  * 1. 點一列或一張卡片進到下一頁：那一塊從原本的位置放大到整個畫面。
  * 2. 往下滑：卡片和清單進到畫面時才浮上來；滑得很快時不動，免得擋住內容。
  * 3. K 線一根一根長出來、個股分數轉上去、小圖畫出來。
- * 4. 產業熱力圖一格一格彈出來、排行榜由第三名往第一名登場、名單由上往下排進來。
+ * 4. 產業熱力圖一格一格浮出來，換期間時格子滑到新位置；排行榜前三名依序升上頒獎台、名單由上往下排進來。
  * 每次進頁只播一次；只動畫面不改數字，開了「減少動態效果」就全部不動。
  */
 (function () {
@@ -125,7 +125,56 @@
       if (value) count(value, 700, far * .7);
     });
   }
+  // 熱力圖換期間或分類：同一個族群從舊的位置和大小滑到新的，沒有的才淡進來。
+  var oldMap = null;
+  document.addEventListener('stockbot:pageleaving', function () {
+    var grid = page() && page().querySelector('.im-map.im-deck-latest');
+    oldMap = null;
+    if (!grid || still() || !onScreen(grid)) return;
+    var a = grid.getBoundingClientRect(), box = {};
+    list(grid.children).forEach(function (tile) {
+      var r = tile.getBoundingClientRect();
+      box[tile.dataset.imKey] = { x: r.left - a.left, y: r.top - a.top, w: r.width, h: r.height, color: getComputedStyle(tile).backgroundColor };
+    });
+    oldMap = { at: performance.now(), box: box };
+  });
+  function heatmap(grid) {
+    var old = oldMap && performance.now() - oldMap.at < 8000 ? oldMap.box : null, a = grid.getBoundingClientRect(), all = list(grid.children);
+    oldMap = null;
+    if (!old || !all.some(function (tile) { return old[tile.dataset.imKey]; })) {
+      all.filter(onScreen).forEach(function (tile) {
+        var r = tile.getBoundingClientRect(), wait = Math.min(420, Math.hypot(r.left - a.left, r.top - a.top) * .7);
+        tile.animate([{ opacity: 0, scale: '.84' }, { opacity: 1, scale: '1' }], { duration: 420, delay: wait, easing: OUT, fill: 'backwards' });
+        var value = tile.querySelector('strong');
+        if (value) count(value, 700, wait);
+      });
+      return;
+    }
+    all.forEach(function (tile) {
+      var was = old[tile.dataset.imKey], r = tile.getBoundingClientRect();
+      if (!was) { tile.animate([{ opacity: 0, scale: '.84' }, { opacity: 1, scale: '1' }], { duration: 280, delay: 200, easing: OUT, fill: 'backwards' }); return; }
+      tile.animate([
+        { left: was.x + 'px', top: was.y + 'px', width: was.w + 'px', height: was.h + 'px', backgroundColor: was.color },
+        { left: r.left - a.left + 'px', top: r.top - a.top + 'px', width: r.width + 'px', height: r.height + 'px', backgroundColor: getComputedStyle(tile).backgroundColor }
+      ], { duration: 420, easing: 'cubic-bezier(.45,.05,.3,1)' });
+    });
+  }
+  // 頒獎台：第三、第二、第一依序從地面升起，名次牌最後落下。
+  function stand(cards) {
+    cards.slice().reverse().forEach(function (card, i) {
+      var delay = i * 160, place = card.querySelector('.lb-place'), value = card.querySelector('.lb-performance');
+      card.animate([{ clipPath: 'inset(100% -20px -24px -20px)' }, { clipPath: 'inset(-24px -20px -24px -20px)' }], { duration: 420, delay: delay, easing: OUT, fill: 'backwards' });
+      card.animate([{ translate: '0 34px' }, { translate: '0 0' }], { duration: 420, delay: delay, easing: OUT, fill: 'backwards' });
+      if (place) place.animate([{ translate: '0 -18px', opacity: 0 }, { translate: '0 0', opacity: 1 }], { duration: 280, delay: delay + 280, easing: SPRING, fill: 'backwards' });
+      if (value) count(value, 700, delay + 120);
+    });
+  }
   function podium(board) {
+    if (board.classList.contains('has-podium')) {
+      stand(list(board.querySelectorAll('[data-podium]')));
+      rise(list(board.querySelectorAll('.lb-member:not([data-podium])')).filter(onScreen).slice(0, 8), 60, [{ opacity: 0, translate: '0 24px' }, { opacity: 1, translate: '0 0' }], 420);
+      return;
+    }
     var rows = list(board.querySelectorAll('.lb-member')).filter(onScreen).slice(0, 8), top = rows.slice(0, 3).reverse();
     top.forEach(function (row, i) {
       var delay = i * 160, place = row.querySelector('.lb-place'), value = row.querySelector('.lb-performance');
@@ -138,6 +187,10 @@
   function rows(selector) {
     return function (box) { rise(list(box.querySelectorAll(selector)).filter(onScreen).slice(0, 12), 45, [{ opacity: 0, translate: '34px 0' }, { opacity: 1, translate: '0 0' }]); };
   }
+  function ranking(box) {
+    rows('li,a.im-rank-row')(box);
+    rise(list(box.querySelectorAll('.im-rank-bar > s')).filter(onScreen).slice(0, 12), 45, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }]);
+  }
   function wipe(svg) { svg.animate([{ clipPath: 'inset(-8px 100% -8px -8px)' }, { clipPath: 'inset(-8px)' }], { duration: 1200, easing: 'cubic-bezier(.45,.05,.3,1)' }); }
   function bars(box) {
     rise(list(box.querySelectorAll('.hv2-row:not([hidden]) .hv2-cbar > i')).slice(0, 8), 60, [{ transform: 'scaleX(0)', transformOrigin: 'left center' }, { transform: 'scaleX(1)', transformOrigin: 'left center' }]);
@@ -146,8 +199,8 @@
   // [選擇器, 怎麼進場, 進頁後多久內出現才算進場 (之後才出現的是使用者自己切換的)]
   var ACTS = [
     ['#sp-detail .sp-score', score, 15000], ['#sp-detail .sp-mini', mini, 15000],
-    ['.im-grid', tiles, 2500], ['.lb-standings', podium, 2500], ['.lb-long-chart,.rank-chart-panel > svg', wipe, 600000],
-    ['.etf-radar-results', rows('[data-etf-row]'), 2500], ['.im-rank-list,.im-section ol', rows('li,a.im-rank-row'), 2500],
+    ['.im-map.im-deck-latest', heatmap, 8000], ['.im-grid:not(.im-map)', tiles, 2500], ['.lb-standings', podium, 2500], ['.lb-long-chart,.rank-chart-panel > svg', wipe, 600000],
+    ['.etf-radar-results', rows('[data-etf-row]'), 2500], ['.im-rank-list,.im-section ol', ranking, 2500],
     ['[data-home-contribution-rows]', bars, 600000]
   ];
   var acted = new WeakSet(), came = performance.now();
