@@ -100,3 +100,17 @@ def test_sheet_follows_the_finger_from_anywhere():
     assert "box.addEventListener('touchmove'" in core and "{ passive: false }" in core
     assert "busyUnder(e, box)" in core and "requestAnimationFrame(paint)" in core
     assert "'.p2-trade-sheet-head'),true)" in (ROOT / "static" / "portfolio-v2.js").read_text(encoding="utf-8")
+
+
+def test_list_motion_is_wired():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    lists = (ROOT / "static" / "motion-lists.js").read_text(encoding="utf-8")
+    stage = (ROOT / "static" / "motion-stage.js").read_text(encoding="utf-8")
+    assert main.index("/static/motion-stage.js?v=") < main.index("/static/motion-lists.js?v=")
+    assert "prefers-reduced-motion: reduce" in lists
+    # 進場時機由 motion-stage.js 判斷，數字也用同一支去跑。
+    for name in ("count", "onScreen", "add", "again"):
+        assert f"{name}: {name}" in stage and f"stage.{name}(" in lists or f"stage.{name})" in lists, name
+    # 換檔數時長條自己變形，不能再疊一層舊的 CSS 進場。
+    bars = (ROOT / "swing_list.py").read_text(encoding="utf-8")
+    assert "sw-grow" not in bars[bars.index(".sw-bars i:after"):bars.index(".sw-bars i.me:after")]

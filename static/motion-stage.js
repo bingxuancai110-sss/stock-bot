@@ -88,17 +88,23 @@
   }
   function onScreen(node) { var r = node.getBoundingClientRect(); return r.height > 0 && r.top < innerHeight && r.bottom > 0; }
 
-  // 數字由 0 跑到原本的值，最後一定放回原本的文字。
-  function count(node, ms, delay) {
-    var final = node.textContent, found = final.match(/^([+\-−]?)([\d,]+(?:\.\d+)?)(.*)$/), start = performance.now() + (delay || 0);
+  // 數字由 from (預設 0) 跑到原本的值，最後一定放回原本的文字。
+  var counting = new WeakMap();   // 還在跑的數字：畫面上的字和真正的終點；重跑時才不會把途中的數字當成終點
+  function count(node, ms, delay, from) {
+    var live = counting.get(node), final = live && live.shown === node.textContent ? live.final : node.textContent;
+    var found = final.match(/^([+\-−]?)([\d,]+(?:\.\d+)?)(.*)$/), start = performance.now() + (delay || 0);
     if (!found || node.children.length) return;
-    var to = parseFloat(found[2].replace(/,/g, '')), digits = (found[2].split('.')[1] || '').length, shown = final;
+    var minus = /[\-−]/.test(found[1]), size = parseFloat(found[2].replace(/,/g, '')), to = minus ? -size : size, first = from || 0;
+    var digits = (found[2].split('.')[1] || '').length, comma = found[2].indexOf(',') > 0, mine = { final: final, shown: node.textContent };
+    counting.set(node, mine);
     (function step(now) {
-      if (!node.isConnected || node.textContent !== shown) return;   // 途中有新行情寫進來就讓給它
-      var p = Math.max(0, Math.min(1, (now - start) / ms));
-      shown = p < 1 ? found[1] + (to * (1 - Math.pow(1 - p, 3))).toFixed(digits) + found[3] : final;
-      node.textContent = shown;
-      if (p < 1) requestAnimationFrame(step);
+      if (counting.get(node) !== mine) return;
+      if (!node.isConnected || node.textContent !== mine.shown) { counting.delete(node); return; }   // 途中有新行情寫進來就讓給它
+      var p = Math.max(0, Math.min(1, (now - start) / ms)), value = first + (to - first) * (1 - Math.pow(1 - p, 3)), text = Math.abs(value).toFixed(digits);
+      var sign = value < 0 ? (minus ? found[1] : '-') : minus ? '' : found[1];
+      mine.shown = p < 1 ? sign + (comma ? Number(text).toLocaleString('en-US', { minimumFractionDigits: digits }) : text) + found[3] : final;
+      node.textContent = mine.shown;
+      if (p < 1) requestAnimationFrame(step); else counting.delete(node);
     })(performance.now());
   }
 
@@ -224,7 +230,7 @@
     rise(list(box.querySelectorAll('.hv2-row:not([hidden]) .hv2-cbar > i')).slice(0, 8), 60, [{ transform: 'scaleX(0)', transformOrigin: 'left center' }, { transform: 'scaleX(1)', transformOrigin: 'left center' }]);
   }
 
-  // [選擇器, 怎麼進場, 進頁後多久內出現才算進場 (之後才出現的是使用者自己切換的)]
+  // [選擇器, 怎麼進場, 進頁後多久內出現才算進場 (之後才出現的是使用者自己切換的), 點過畫面是否也算]
   var ACTS = [
     ['#sp-detail .sp-score', score, 15000], ['#sp-detail .sp-mini', mini, 15000],
     ['.im-rotation-plot', travel, 8000], ['.im-daily-rotation', shift, 8000],
@@ -232,20 +238,27 @@
     ['.etf-radar-results', rows('[data-etf-row]'), 2500], ['.im-rank-list,.im-section ol', ranking, 2500],
     ['[data-home-contribution-rows]', bars, 600000]
   ];
-  var acted = new WeakSet(), came = performance.now();
+  var acted = new WeakSet(), came = performance.now(), tapped = 0;
+  document.addEventListener('click', function () { tapped = performance.now(); }, true);
   var stage = window.IntersectionObserver ? new IntersectionObserver(function (entries) {
     entries.forEach(function (entry) {
       if (!entry.isIntersecting) return;
       stage.unobserve(entry.target);
       if (still()) return;
       var act = ACTS.filter(function (item) { return entry.target.matches(item[0]); })[0];
-      if (act && performance.now() - came < act[2]) act[1](entry.target);
+      if (act && inTime(act)) act[1](entry.target);
     });
   }) : null;
+  function inTime(act) { return performance.now() - (act[3] ? Math.max(came, tapped) : came) < act[2]; }
   function scan() {
     if (!stage || !page()) return;
     ACTS.forEach(function (act) {
-      list(page().querySelectorAll(act[0])).forEach(function (node) { if (!acted.has(node)) { acted.add(node); stage.observe(node); } });
+      list(page().querySelectorAll(act[0])).forEach(function (node) { 
+        if (acted.has(node)) return;
+        acted.add(node);
+        // 點了才出現、已經在畫面上的，畫出來之前就開始，免得先閃一下完整的樣子。
+        if (act[3] && !still() && onScreen(node) && inTime(act)) act[1](node); else stage.observe(node);
+      });
     });
   }
   var queued = 0;
@@ -280,5 +293,11 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 
-  window.StockBotStage = { candles: candles };
+  // 其他檔案把自己的進場加進來；again 讓一塊內容下次出現時重播。
+  function add(selector, play, ms, onTap) { ACTS.push([selector, play, ms, onTap]); soon(); }
+  function again(root) {
+    ACTS.forEach(function (act) { if (act[3]) list(root.querySelectorAll(act[0])).forEach(function (node) { acted.delete(node); }); });
+    soon();
+  }
+  window.StockBotStage = { candles: candles, count: count, onScreen: onScreen, add: add, again: again };
 })();
