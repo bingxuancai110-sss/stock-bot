@@ -7,6 +7,23 @@
 CONFIRM_PHRASE = "刪除我的帳號"
 
 
+def snapshot_owner_ids(uid):
+    """shared_data_snapshots 的 key 裡代表這個帳號的字串：帳號本身，加上用雜湊代替帳號的兩種 scope。"""
+    from medals import scope as medals_scope
+    from notification_center import notification_scope
+    return [str(uid), medals_scope(uid), notification_scope(uid)]
+
+
+def _esc(text):
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def snapshot_key_patterns(owner):
+    """以冒號為界的完整比對（u1 不會誤中 u10）：key 等於、開頭、結尾或中間剛好是 owner。"""
+    e = _esc(owner)
+    return [e, e + ":%", "%:" + e, "%:" + e + ":%"]
+
+
 def user_tables(cur):
     cur.execute(
         "SELECT table_name FROM information_schema.columns "
@@ -34,4 +51,9 @@ def delete_account(cur, uid):
                 "AND table_name='oauth_login_states' AND column_name='bind_user_id'")
     if cur.fetchone():
         cur.execute("DELETE FROM oauth_login_states WHERE bind_user_id = %s", (uid,))
+    # shared_data_snapshots 沒有 user_id 欄位，但 snapshot_key 帶著帳號，內容是個人資料
+    patterns = [pat for owner in snapshot_owner_ids(uid) for pat in snapshot_key_patterns(owner)]
+    cur.execute("DELETE FROM shared_data_snapshots WHERE snapshot_key LIKE ANY(%s)", (patterns,))
+    if cur.rowcount:
+        counts["shared_data_snapshots"] = cur.rowcount
     return counts
