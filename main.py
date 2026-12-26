@@ -10973,8 +10973,25 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
     return value
 
 
+_DEMO_HISTORY = {"at": 0.0, "rows": []}
+
+
+def _demo_portfolio_history():
+    """示範持股的每日市值；六小時算一次，抓不到就沿用上次的。"""
+    if time.monotonic() - _DEMO_HISTORY["at"] > (6 * 3600 if _DEMO_HISTORY["rows"] else 300) or not _DEMO_HISTORY["at"]:
+        _DEMO_HISTORY["at"] = time.monotonic()
+        try:
+            bars = {row["code"]: _daily_bars().get(row["code"]) for row in demo_mode.positions()}
+            _DEMO_HISTORY["rows"] = demo_mode.history(bars, dict(_fetch_taiex_history("1y"))) or _DEMO_HISTORY["rows"]
+        except Exception as exc:
+            print(f"⚠️ 示範持股走勢讀取失敗: {type(exc).__name__}")
+    return _DEMO_HISTORY["rows"]
+
+
 def get_portfolio_snapshots(user_id, days=120):
     """取近 N 天的組合快照，依日期由舊到新排序（畫圖要正序）。"""
+    if str(user_id).strip() == demo_mode.UID:
+        return [dict(row) for row in _demo_portfolio_history()[-days:]]
     conn = get_db_connection()
     try:
         cursor = conn.cursor()

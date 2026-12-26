@@ -4,7 +4,7 @@
 - 示範身分只在 web_login_required 裡、GET、而且網址在下面清單時才成立。
   綁定、設定、排行榜、通知、管理頁和所有寫入都看不到這個身分，等於沒登入。
   新加的頁面預設不開放，要開放才加進清單。
-- 不建立帳號、不寫資料庫；持股固定寫在這裡，股價和市場資料是真的。
+- 不建立帳號、不存訪客的任何資料；持股固定寫在這裡，股價和市場資料是真的。
 """
 from collections import deque
 from datetime import date, datetime
@@ -46,6 +46,20 @@ def positions():
     return [{"id": -i, "code": code, "shares": shares, "cost": cost, "bought_on": date.fromisoformat(day),
              "note": None, "created_at": datetime.fromisoformat(day + "T13:30:00")}
             for i, (code, shares, cost, day) in enumerate(_LOTS, 1)]
+
+
+def history(bars, taiex):
+    """示範持股每天收盤的總市值，格式同 get_portfolio_snapshots；從最後一次買進那天開始。
+
+    bars：代號 -> {close_dates, closes}；taiex：日期 -> 收盤。任何一檔缺那天就跳過。
+    """
+    start = max(date.fromisoformat(day) for *_rest, day in _LOTS)
+    closes = {code: dict(zip((bars.get(code) or {}).get("close_dates") or [], (bars.get(code) or {}).get("closes") or []))
+              for code, *_rest in _LOTS}
+    cost = sum(shares * price for _code, shares, price, _day in _LOTS)
+    days = set.intersection(*(set(day for day, close in row.items() if close) for row in closes.values()), set(taiex))
+    return [{"date": day, "value": round(sum(shares * closes[code][day] for code, shares, *_rest in _LOTS)),
+             "cost": cost, "taiex": taiex[day]} for day in sorted(days) if day >= start]
 
 
 def visiting(request):
