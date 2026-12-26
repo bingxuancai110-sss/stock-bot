@@ -16137,7 +16137,12 @@ def _refresh_chips_if_behind(result):
 
 
 def _line_full_web_url(user_id, base_url, target, extra_params=None):
-    """所有 LINE「查看完整分析」共用同一套 token + 路由組裝。"""
+    """所有 LINE「查看完整分析」共用同一套 token + 路由組裝。
+
+    網址等於這個人的登入鑰匙，所以群組裡一律回 None，卡片就不會有網頁按鈕。
+    """
+    if getattr(_LINE_CHAT, "shared", False):
+        return None
     token=create_web_token(user_id)
     if not token: return None
     params=dict(extra_params or {}); params["t"]=token
@@ -19356,7 +19361,7 @@ def build_market_recap_line_message(user_id, base_url=None):
         quote.append(("月線", f"{average:,.0f}", line_cards.INK, line_cards.move((close / average - 1) * 100, 1)))
     if fx:
         quote.append(("美元兌台幣", f"{fx['rate']:.2f}"))
-    board = hot_rank.build_board(days[:1]) if rows else None
+    board = hot_rank.build_board(*days[0]) if rows else None
     breadth = (board["up"], board["count"] - board["up"] - board["down"], board["down"]) if board else None
     others = []
     if futures and re.sub(r"\D", "", str(futures.get("day") or ""))[:8] == day:
@@ -56022,6 +56027,8 @@ def callback():
         # 已成功處理的事件仍由 dedup 表避免重複執行。
         print(f"❌ LINE webhook 處理失敗：{type(exc).__name__}: {exc}")
         return "Webhook processing failed", 500
+    finally:
+        _LINE_CHAT.shared = False  # 同一條執行緒接下來會處理別的請求
     return "OK"
 
 @handler.add(FollowEvent)
@@ -56071,6 +56078,7 @@ _LINE_UX_CONFIG = {
                      "accent": "#3B7A63", "stages": ["讀取 ETF 行情", "整理商品與配息資料", "整理報酬與風險資訊"]},
 }
 _LINE_ASYNC_JOB_LOCK = threading.Lock()
+_LINE_CHAT = threading.local()  # shared：正在回群組或多人聊天室，誰都按得到按鈕
 _LINE_ASYNC_JOBS = {}
 _LINE_ASYNC_JOB_TTL = 300
 # Render currently runs this service as one 512 MiB instance with one Gunicorn
@@ -56471,8 +56479,11 @@ def _line_async_query(user_id, feature, build_fn, reply_token, base_url=None,
                 print(f"❌ LINE 額外分段 Push 失敗 {user_id} {cfg['name']} {index}/{len(push_batch)}: {push_exc}")
                 break
 
+    shared = getattr(_LINE_CHAT, "shared", False)
+
     def worker():
         t0 = time.time()
+        _LINE_CHAT.shared = shared  # 換了執行緒要重新記住是不是群組
         try:
             result = build_fn()
             outbound = _line_async_normalize_result(result)
@@ -56723,6 +56734,7 @@ def _handle_line_link_postback(event, data):
 @handler.add(MessageEvent, message=TextMessage)
 def handle_message(event):
     line_uid = event.source.user_id
+    _LINE_CHAT.shared = getattr(event.source, "type", "user") != "user"
     if _handle_line_link_text(event, line_uid, event.message.text.strip()):
         return
     # 綁定了 Google 帳號的 LINE 就代表那個帳號：查詢、自選、網頁登入都用那個帳號。
@@ -56829,10 +56841,15 @@ def handle_message(event):
         line_bot_api.reply_message(event.reply_token, TextSendMessage(text=message))
         return
 
+    if _LINE_CHAT.shared and text_upper in ("網頁", "WEB", "網頁版", "產生登入網址", "登入網址", "LOGIN URL", "顯示登入網址", "顯示網址",
+                                            "選股台", "選股工作台", "工作台"):
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text="這個是你自己的登入連結，請到和我的一對一聊天室打。"))
+        return
+
     if text == "秉軒持股":
         line_base_url = public_web_base_url(request.url_root.rstrip("/"))
-        # 按鈕用查的人自己的登入連結；群組裡大家都按得到，就不放按鈕。
-        url = _line_feature_web_url(user_id, "home", line_base_url) if getattr(event.source, "type", "") == "user" else None
+        # 按鈕用查的人自己的登入連結，不是持股主人的。
+        url = _line_feature_web_url(user_id, "home", line_base_url)
         _line_async_query(
             user_id, "positions_export",
             lambda: _line_shared_owner_portfolio_flex(url),

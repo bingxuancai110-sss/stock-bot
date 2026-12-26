@@ -42,6 +42,8 @@ def price(value):
 
 
 def link(label, uri, style="primary"):
+    if not uri:  # 沒有登入連結 (例如在群組裡) 就不放按鈕
+        return None
     return {"type": "button", "style": style, "height": "sm", "action": {"type": "uri", "label": label[:20], "uri": uri},
             **({"color": BLUE} if style != "secondary" else {})}
 
