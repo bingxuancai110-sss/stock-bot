@@ -243,29 +243,65 @@ def _polyline(points, classes):
     return f'<polyline class="{classes}" points="{coords}" fill="none"/>'
 
 
-def _scale_limit(values):
-    top = max(.25, *(abs(v) for v in values))
-    unit = 10 ** floor(log10(top))
-    return ceil(top / unit) * unit
+def _axis(values, floor_span=.5):
+    """把軸收在有點的範圍，但一定看得到 0 那條線；回傳 (下限, 上限, 刻度)。"""
+    low, high = min(0, *values), max(0, *values)
+    span = max(high - low, floor_span)
+    low, high = low - .14 * span, high + .14 * span
+    unit = 10 ** floor(log10((high - low) / 4))
+    step = next(unit * n for n in (1, 2, 5, 10) if (high - low) / (unit * n) <= 5)
+    return low, high, [round(step * n, 6) for n in range(ceil(low / step), floor(high / step) + 1)]
 
 
-def rotation_chart(series):
-    ready = [(name, link, trail) for name, link, trail in series
+def _place_labels(bubbles, box):
+    """每顆泡泡旁邊放得下名字才放，不蓋到別顆，也不互相疊；回傳 {第幾顆: (字, x, y, 對齊)}。"""
+    left, top, right, bottom = box
+    taken = [(x - r, y - r, x + r, y + r) for _, x, y, r in bubbles]
+    placed = {}
+    for i in sorted(range(len(bubbles)), key=lambda i: -bubbles[i][3]):
+        name, x, y, r = bubbles[i]
+        name = name if len(name) <= 7 else name[:6] + "…"
+        wide = sum(10.5 if ord(c) > 255 else 6.3 for c in name)
+        for tx, ty, anchor in ((x + r + 4, y + 4, "start"), (x - r - 4, y + 4, "end"),
+                               (x, y - r - 5, "middle"), (x, y + r + 13, "middle")):
+            start = tx - {"start": 0, "end": wide, "middle": wide / 2}[anchor]
+            spot = (start, ty - 10, start + wide, ty + 3)
+            if (spot[0] >= left and spot[2] <= right and spot[1] >= top and spot[3] <= bottom and not any(
+                    spot[0] < o[2] and o[0] < spot[2] and spot[1] < o[3] and o[1] < spot[3]
+                    for k, o in enumerate(taken) if k != i)):
+                placed[i] = (name, tx, ty, anchor)
+                taken.append(spot)
+                break
+    return placed
+
+
+def rotation_chart(series, sizes=None):
+    """sizes 是每個族群的成交金額，泡泡面積照它；沒給就一樣大。"""
+    sizes = sizes or [None] * len(series)
+    ready = [(name, link, trail, size or 0) for (name, link, trail), size in zip(series, sizes)
              if trail and trail[-1]["momentum"] is not None]
     if not ready:
         return '<div class="im-empty">相同期間至少需要多一個完整交易日，才能判斷動能變化。</div>'
     marks, chips, summaries = [], [], []
-    available = [p for _, _, trail in ready for p in trail[-4:] if p["momentum"] is not None]
-    x_limit = _scale_limit(p["relative"] for p in available)
-    y_limit = _scale_limit(p["momentum"] for p in available)
+    available = [p for _, _, trail, _ in ready for p in trail[-4:] if p["momentum"] is not None]
+    x_low, x_high, x_ticks = _axis([p["relative"] for p in available])
+    y_low, y_high, y_ticks = _axis([p["momentum"] for p in available])
     regions = dict(zip(QUADRANTS, ("leading", "improving", "weakening", "lagging")))
-    cx, cy, dx, dy = 193, 139, 141, 101
+    left, top, right, bottom = 34, 24, 350, 270
+    at_x = lambda value: left + (value - x_low) / (x_high - x_low) * (right - left)
+    at_y = lambda value: bottom - (value - y_low) / (y_high - y_low) * (bottom - top)
+    point = lambda p: (at_x(p["relative"]), at_y(p["momentum"]))
+    largest = max(size for *_, size in ready)
+    radii = [6 + 10 * (size / largest) ** .5 if largest else 8 for *_, size in ready]
+    labels = _place_labels([(name, *point(trail[-1]), radius) for (name, _, trail, _), radius in zip(ready, radii)],
+                           (left, top, right, bottom))
 
-    for i, (name, link, trail) in enumerate(ready):
+    # 大的先畫，小的疊在上面才點得到
+    for i in sorted(range(len(ready)), key=lambda i: -radii[i]):
+        name, link, trail, _ = ready[i]
         trail = trail[-4:]
         current = trail[-1]
         region = regions[current["quadrant"]]
-        point = lambda p: (cx + dx * p["relative"] / x_limit, cy - dy * p["momentum"] / y_limit)
         paths = "".join(_polyline(line, "im-trail-line") for line in _chart_runs(
             point(p) if p["momentum"] is not None else None for p in trail))
         waypoints = [p for p in trail if p["momentum"] is not None]
@@ -290,14 +326,23 @@ def rotation_chart(series):
         x, y = point(current)
         previous = trail[-2] if len(trail) > 1 else None
         has_previous = bool(previous and previous["momentum"] is not None)
-        marks.append(f'<g class="im-rotation-group {region}" data-im-series="{i}">'
-                     f'<g class="im-trail">{paths}</g>'
-                     f'<circle class="im-rotation-hit" data-im-pick="{i}" cx="{x:.2f}" cy="{y:.2f}" r="13">'
+        # 尾巴只畫前一天到今天，八個族群一起看才不亂；更早的按「顯示近期變化」
+        way = [point(p) for p in ([previous] if has_previous else []) + [current]]
+        tail = _polyline(way, "im-tail") if len(way) > 1 else ""
+        text = ""
+        if i in labels:
+            word, tx, ty, anchor = labels[i]
+            text = f'<text class="im-bubble-name" x="{tx:.1f}" y="{ty:.1f}" text-anchor="{anchor}">{escape(word)}</text>'
+        marks.append(f'<g class="im-rotation-group {region}" data-im-series="{i}" '
+                     f'data-im-way="{" ".join(f"{px:.1f},{py:.1f}" for px, py in way)}">'
+                     f'{tail}<g class="im-trail">{paths}</g>'
+                     f'<circle class="im-rotation-hit" data-im-pick="{i}" cx="{x:.2f}" cy="{y:.2f}" r="{max(13, radii[i]):.1f}">'
                      f'<title>{escape(name)} · {current["quadrant"]}</title></circle>'
-                     f'<circle class="im-current-dot" cx="{x:.2f}" cy="{y:.2f}" r="5.5"/>'
-                     f'<g class="im-trail">{"".join(history_dots)}</g></g>')
-        chips.append(f'<button type="button" class="im-chart-chip {region}" data-im-pick="{i}" '
-                     f'aria-pressed="false"><i></i>{escape(name)}</button>')
+                     f'<circle class="im-current-dot" cx="{x:.2f}" cy="{y:.2f}" r="{radii[i]:.1f}"/>'
+                     f'{text}<g class="im-trail">{"".join(history_dots)}</g></g>')
+        chips.append((i, f'<button type="button" class="im-chart-chip {region}" data-im-pick="{i}" '
+                      f'aria-pressed="false"><i></i><span>{escape(name)}</span>'
+                      f'<b>{pct(current["relative"], "")}</b></button>'))
         summaries.append(f'<div class="im-rotation-read" data-im-reading="{i}" hidden><div class="im-rotation-title">'
                          f'<small>{escape(current["day"])} · {current["quadrant"]}</small>'
                          f'<strong>{escape(name)}</strong></div><div><small>相對大盤</small>'
@@ -308,31 +353,35 @@ def rotation_chart(series):
                             f'{escape(current["day"][5:])} {current["quadrant"]}</small>' if has_previous else "")
                          + f'{history}</div>')
 
-    grid = []
-    for step in (-1, -.5, 0, .5, 1):
-        x, y = cx + dx * step, cy - dy * step
-        kind = "im-zero" if step == 0 else "im-gridline"
-        grid.append(f'<path class="{kind}" d="M{x:g} 38V240 M52 {y:g}H334"/>')
-        grid.append(f'<text x="{x:g}" y="256" text-anchor="middle">{step * x_limit:g}</text>')
-        grid.append(f'<text x="44" y="{y+3:g}" text-anchor="end">{step * y_limit:g}</text>')
+    zero_x, zero_y = at_x(0), at_y(0)
+    zones = zone_names = ""
+    for region, word, x1, y1, x2, y2 in (("improving", "改善", left, top, zero_x, zero_y),
+                                         ("leading", "領先", zero_x, top, right, zero_y),
+                                         ("lagging", "落後", left, zero_y, zero_x, bottom),
+                                         ("weakening", "轉弱", zero_x, zero_y, right, bottom)):
+        zones += (f'<rect class="im-zone {region}" x="{x1:.1f}" y="{y1:.1f}" '
+                  f'width="{x2 - x1:.1f}" height="{y2 - y1:.1f}"/>')
+        if x2 - x1 > 34 and y2 - y1 > 18:
+            tx, anchor = (x1 + 6, "start") if x1 == left else (x2 - 6, "end")
+            zone_names += (f'<text class="im-zone-label {region}" x="{tx:.1f}" y="{y1 + 14 if y1 == top else y2 - 7:.1f}" '
+                           f'text-anchor="{anchor}">{word}</text>')
+    grid = "".join(f'<path class="{"im-zero" if v == 0 else "im-gridline"}" d="M{at_x(v):.1f} {top}V{bottom}"/>'
+                   f'<text x="{at_x(v):.1f}" y="{bottom + 13}" text-anchor="middle">{v:g}</text>' for v in x_ticks)
+    grid += "".join(f'<path class="{"im-zero" if v == 0 else "im-gridline"}" d="M{left} {at_y(v):.1f}H{right}"/>'
+                    f'<text x="{left - 5}" y="{at_y(v) + 3:.1f}" text-anchor="end">{v:g}</text>' for v in y_ticks)
     return (
         '<div class="im-interactive im-rotation" data-im-rotation>'
-        '<p class="im-rotation-guide">往右跑贏大盤，往上代表相對表現改善。</p>'
-        '<svg viewBox="0 0 360 284" class="im-chart im-rotation-plot" role="img" '
+        '<p class="im-rotation-guide">越右邊越贏大盤，越上面越比前一天好。'
+        + ('泡泡越大，成交越多；' if largest else '') + '尾巴是前一天的位置。</p>'
+        '<svg viewBox="0 0 360 304" class="im-chart im-rotation-plot" role="img" '
         'aria-label="四象限產業輪動及歷史軌跡">'
-        '<rect class="im-zone improving" x="52" y="38" width="141" height="101"/>'
-        '<rect class="im-zone leading" x="193" y="38" width="141" height="101"/>'
-        '<rect class="im-zone lagging" x="52" y="139" width="141" height="101"/>'
-        '<rect class="im-zone weakening" x="193" y="139" width="141" height="101"/>'
-        + "".join(grid) +
-        '<text class="im-axis-label" x="52" y="23">相對強度日變化（百分點）</text>'
-        '<text class="im-zone-label" x="60" y="54">改善</text><text class="im-zone-label" x="307" y="54">領先</text>'
-        '<text class="im-zone-label" x="60" y="230">落後</text><text class="im-zone-label" x="307" y="230">轉弱</text>'
+        + zones + grid + zone_names +
+        f'<text class="im-axis-label" x="{left}" y="15">比前一天（百分點）</text>'
         + "".join(marks) +
-        '<text class="im-axis-label" x="193" y="275" text-anchor="middle">相對大盤（百分點）</text></svg>'
+        f'<text class="im-axis-label" x="{right}" y="298" text-anchor="end">相對大盤（百分點）</text></svg>'
         '<div class="im-chart-chips" aria-label="選擇要查看的族群">'
-        + "".join(chips) +
-        '</div><div class="im-rotation-summary" aria-live="polite"><small data-im-hint>點選族群看數值</small>'
+        + "".join(chip for _, chip in sorted(chips)) +
+        '</div><div class="im-rotation-summary" aria-live="polite"><small data-im-hint>點泡泡或名字看數值</small>'
         + "".join(summaries) + '</div></div>'
     )
 
@@ -430,17 +479,22 @@ def board_query(options):
 
 def rotation_callouts(rotation, *, show_comparison=False):
     rows = []
+    reach = max((abs(value) for key in ("improving", "weakening") for row in rotation[key]
+                 for value in (row["before"], row["current"])), default=0) or 1
     for key, label, color in (("improving", "改善最快", "up"), ("weakening", "轉弱", "down")):
         for row in rotation[key]:
             name, delta = row["name"], row["delta"]
             href = escape(url(group=industry_id(name), view="rotation"))
-            comparison = ""
+            comparison = track = ""
             if show_comparison:
+                start, end = (50 + 46 * row[when] / reach for when in ("before", "current"))
+                track = (f'<i class="im-shift {color}" aria-hidden="true"><s style="left:{min(start, end):.1f}%;'
+                         f'width:{abs(end - start):.1f}%"></s><u style="left:{start:.1f}%"></u><em style="left:{end:.1f}%"></em></i>')
                 before, current = pct(row["before"], ""), pct(row["current"], "")
                 comparison = f'<span class="im-rotation-comparison">前一日 {before} → 本日 {current}</span>'
             rows.append(
                 f'<li><small>{label}</small><a data-app-nav="1" href="{href}">{escape(name)} ›</a>'
-                f'<b class="{color}">{pct(delta, " 百分點")}</b>{comparison}</li>'
+                f'<b class="{color}">{pct(delta, " 百分點")}</b>{track}{comparison}</li>'
             )
     return f'<ul class="im-rotation-callouts">{"".join(rows)}</ul>' if rows else '<p>相對強度與前一交易日持平。</p>'
 
@@ -451,9 +505,14 @@ def daily_rotation_section(catalogue, days):
     if not rotation:
         return ('<section class="im-section im-daily-rotation"><h2>收盤輪動摘要</h2>'
                 '<p class="im-empty">需要連續兩個交易日的產業收盤與大盤資料。</p></section>')
+    better, worse = rotation["improving_count"], rotation["weakening_count"]
+    share = 100 * better / ((better + worse) or 1)
     return (
         '<section class="im-section im-daily-rotation"><header><div><h2>收盤輪動摘要</h2>'
         f'<small>{escape(rotation["day"])} · 相對大盤較前一交易日的變化</small></div></header>'
+        f'<div class="im-breadth" role="img" aria-label="{better} 個產業變強，{worse} 個變弱">'
+        f'<b class="up">{better}<small> 個變強</small></b><b class="down">{worse}<small> 個變弱</small></b>'
+        f'<i><s class="up" style="width:{share:.1f}%"></s><s class="down" style="width:{100 - share:.1f}%"></s></i></div>'
         f'{rotation_callouts(rotation, show_comparison=True)}</section>'
     )
 
@@ -490,12 +549,49 @@ def overview(catalogue, days):
             f'{leaders(catalogue, days, "industry", "大類產業")}{leaders(catalogue, days, "concept", "細分概念")}</div>')
 
 
+def treemap(weights, width, height):
+    """把一塊長方形切給每個權重，盡量切得接近正方形。回傳跟 weights 同順序的 (左, 上, 寬, 高) 百分比。"""
+    order = sorted(range(len(weights)), key=lambda i: -weights[i])
+    scale = width * height / (sum(weights) or 1)
+    areas, boxes = [(i, weights[i] * scale) for i in order], [None] * len(weights)
+    x, y, w, h = 0.0, 0.0, float(width), float(height)
+
+    def worst(row, side):
+        total = sum(area for _, area in row)
+        return max(max(side * side * area / total ** 2, total ** 2 / (side * side * area)) for _, area in row)
+
+    while areas:
+        side, row = min(w, h), [areas.pop(0)]
+        while areas and worst(row + areas[:1], side) <= worst(row, side):
+            row.append(areas.pop(0))
+        thick, at = sum(area for _, area in row) / side, 0.0
+        for i, area in row:
+            length = area / thick
+            left, top, wide, high = (x, y + at, thick, length) if w >= h else (x + at, y, length, thick)
+            boxes[i] = tuple(round(100 * value, 3) for value in (left / width, top / height, wide / width, high / height))
+            at += length
+        if w >= h:
+            x, w = x + thick, w - thick
+        else:
+            y, h = y + thick, h - thick
+    return boxes
+
+
+HEAT_STEPS = (.35, 1.1, 2.2, 3.6, 6)
+
+
+def heat_level(value, window):
+    """0 到 5，數字越大顏色越深；看的期間越長，同樣的顏色代表越大的漲跌。"""
+    return 0 if value is None else sum(abs(value) / window ** .5 >= step for step in HEAT_STEPS)
+
+
 def home(catalogue, days, options, page, rank_page=1):
     """熱力圖、輪動圖、排行三個分頁的內容 {view: html}，共用同一次族群計算。"""
     groups = board(catalogue, days, **options)
     args = board_query(options)
     page_size = 12
-    page_count = max(1, ceil(len(groups) / page_size))
+    heat_size = 36 if options["kind"] == "industry" else 24
+    page_count = max(1, ceil(len(groups) / heat_size))
     page = min(page, page_count)
     metric = options["sort"]
     ranked = [item for item in groups if item[2][metric] is not None]
@@ -527,42 +623,47 @@ def home(catalogue, days, options, page, rank_page=1):
                 f'aria-label="{direction} {previous} → {current}" title="{previous} → {current}">'
                 f'{"↑" if up else "↓"}</span>')
 
-    def tile(key, group, row, historical=False):
+    def tile(key, group, row, box, historical=False):
         prior = previous_ranks.get(key)
         rank = heat_ranks.get(key)
         change = prior - rank if prior is not None and not historical and row[metric] is not None else 0
         ranks = f' data-im-before="{prior}" data-im-place="{rank}"' if change else ""
         value = row["return"]
-        intensity = min(56, 7 + 5 * abs(value or 0))
         name = escape(group.name)
-        badge = rank_arrow(prior, rank) if change else ""
-        content = (f'<span class="im-tile-name"><span>{name}</span>{badge}</span>'
-                   f'<strong>{pct(value)}</strong><small>{samples(row)}</small>')
+        breadth = f'上漲 {row["up"]}/{row["valid"]} 檔' if row["valid"] else "行情不足"
+        look = (f'class="im-tile {tone(value)}" data-heat="{heat_level(value, options["window"])}" '
+                f'style="--x:{box[0]}%;--y:{box[1]}%;--w:{box[2]}%;--h:{box[3]}%" data-im-key="{key}"')
+        content = (f'<span class="im-tile-name"><span>{name}</span></span>'
+                   f'<strong>{pct(value)}</strong><small>{breadth}</small>')
         if historical:
-            return (f'<div class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%"'
-                    f' data-im-key="{key}">{content}</div>')
+            return f'<div {look}>{content}</div>'
         target = escape(url(group=key, view="heat", **current))
-        return (f'<a class="im-tile {tone(value)}" style="--heat:{intensity:.1f}%" data-app-nav="1" '
-                f'href="{target}" data-im-key="{key}" title="{name}"{ranks}>{content}</a>')
+        return f'<a {look} data-app-nav="1" href="{target}" title="{name} · {samples(row)}"{ranks}>{content}</a>'
 
-    start = (page - 1) * page_size
+    start = (page - 1) * heat_size
     comparison = ""
     previous_groups = board(catalogue, days[:-1], **options) if len(days) > options["window"] else []
     heat_ranks = {key: rank for rank, (key, _, _) in enumerate(groups, 1)}
     previous_ranks = {key: rank for rank, (key, _, row) in enumerate(previous_groups, 1)
                       if row[metric] is not None}
-    tiles = [tile(*item) for item in groups[start:start + page_size]]
+    shown = groups[start:start + heat_size]
+    # 格子大小看成交金額。開根號讓半導體不會吃掉整張圖，再留底限讓最小的格子也放得下名字。
+    sizes = [(row["turnover"] or row["valid"] or 0) ** .5 for _, _, row in shown]
+    floor_size = max(sizes, default=1) * .3 or 1
+    map_height = 420 if len(shown) <= 12 else 560 if len(shown) <= 24 else 660
+    boxes = treemap([max(size, floor_size) for size in sizes], 366, map_height)
+    tiles = [tile(*item, box) for item, box in zip(shown, boxes)]
     if tiles:
-        previous = previous_groups[start:start + page_size]
-        if any(row["return"] is not None for _, _, row in previous):
+        earlier = {key: row for key, _, row in previous_groups}
+        previous = [(key, group, earlier[key], box) for (key, group, _), box in zip(shown, boxes) if key in earlier]
+        if any(row["return"] is not None for _, _, row, _ in previous):
             old_day, new_day = escape(days[-2]["day"]), escape(days[-1]["day"])
             comparison = (
                 f'<div class="im-deck-controls" data-im-deck-controls>'
-                f'<div class="im-deck-dates"><strong>前日 → 最新</strong><small>{old_day[5:]} → {new_day[5:]}</small></div>'
-                '<div><button type="button" data-im-deck-previous hidden>看前日</button></div>'
-                f'<span class="im-deck-label" data-im-deck-label>最新交易日 · {new_day}</span></div>'
+                f'<span class="im-deck-label" data-im-deck-label>最新交易日 · {new_day}</span>'
+                '<div><button type="button" data-im-deck-previous hidden>看前日</button></div></div>'
                 f'<template data-im-deck="{old_day}" data-im-deck-latest="{new_day}">'
-                f'<div class="im-grid im-deck-previous">{"".join(tile(*item, historical=True) for item in previous)}</div></template>'
+                f'<div class="im-grid im-map im-deck-previous">{"".join(tile(*item, historical=True) for item in previous)}</div></template>'
             )
 
     strongest = sorted((item for item in groups if item[2]["relative"] is not None),
@@ -576,6 +677,7 @@ def home(catalogue, days, options, page, rank_page=1):
 
     rows = []
     offset = (rank_page - 1) * page_size
+    longest = max((abs(row[metric]) for _, _, row in ranked), default=0) or 1
     for rank, (key, group, row) in enumerate(ranked[offset:offset + page_size], offset + 1):
         value = row[metric]
         label = money(value) if metric == "turnover" else pct(value, " pp" if metric == "relative" else "%")
@@ -588,7 +690,9 @@ def home(catalogue, days, options, page, rank_page=1):
                          if delta else "")
         rows.append(f'<li{previous_attr}><a href="{target}" data-app-nav="1" data-im-key="{key}">'
                     f'<span class="im-rank-ladder"><span class="im-concept-rank">{rank}</span>{movement}</span><span class="im-concept-name">'
-                    f'<strong>{escape(group.name)}</strong><small>{samples(row)}</small></span>'
+                    f'<strong>{escape(group.name)}</strong>'
+                    f'<i class="im-rank-bar {color}" aria-hidden="true"><s style="width:{max(1.5, 100 * abs(value) / longest):.1f}%"></s></i>'
+                    f'<small>{samples(row)}</small></span>'
                     f'<b class="{color}">{label}</b><span aria-hidden="true">›</span></a></li>')
     # Compare the full standings before slicing the visible page.
     current_ranks = {key: rank for rank, (key, _, _) in enumerate(ranked, 1)}
@@ -607,14 +711,14 @@ def home(catalogue, days, options, page, rank_page=1):
     sections = {
         "heat": (
             '<section id="im-heat" class="im-section"><header><div>'
-            f'<h2 tabindex="-1">市場熱力圖</h2><small>{len(groups)} 個族群</small></div>'
-            '<div class="im-legend" aria-label="綠色表示下跌，紅色表示上漲"><span>跌</span><i></i><span>漲</span></div></header>'
-            f'{comparison}<div class="im-deck-stage"><div class="im-grid im-deck-latest">{"".join(tiles) or empty}</div></div>'
+            f'<h2 tabindex="-1">市場熱力圖</h2><small>{len(groups)} 個族群 · 格子越大，成交越多</small></div>'
+            '<div class="im-legend" aria-label="綠色表示下跌，紅色表示上漲，越深幅度越大"><span>跌</span><i></i><span>漲</span></div></header>'
+            f'{comparison}<div class="im-deck-stage" style="--map:{map_height}px"><div class="im-grid im-map im-deck-latest">{"".join(tiles) or empty}</div></div>'
             f'{pager(page, page_count, "page", "heat")}</section>'),
         "rotation": (
             '<section id="im-rotation" class="im-section"><header><div>'
             '<h2 tabindex="-1">輪動四象限</h2><small>相對大盤最強與最弱的代表族群</small></div></header>'
-            f'{rotation_chart(trails)}</section>'),
+            f'{rotation_chart(trails, [row["turnover"] for _, _, row in picked])}</section>'),
         "ranking": (
             '<section id="im-ranking" class="im-section"><header><div>'
             f'<h2 tabindex="-1">族群排行</h2><small>{len(ranked)} 個族群 · 依{LABELS[metric]}排序</small></div>'
@@ -1023,7 +1127,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 + "".join(f'<template data-im-panel="{name}">{content}</template>'
                           for name, content in panels.items()))
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=46">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=47">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<script defer src="/static/industry-rank-motion.js?v=4"></script>'
             '<script defer src="/static/industry-concepts.js?v=7"></script>'

@@ -186,7 +186,7 @@
     const rows = new Map();
     panel.querySelectorAll(".lb-member").forEach(row => {
       const r = row.getBoundingClientRect();
-      rows.set(keyOf(row), {top: r.top, value: num(row.querySelector(".lb-performance")?.textContent)});
+      rows.set(keyOf(row), {top: r.top, left: r.left, width: r.width, value: num(row.querySelector(".lb-performance")?.textContent)});
     });
     return {board: panel.dataset.boardPanel, rows};
   }
@@ -222,18 +222,18 @@
       }
       // 自己往上爬的那列另有 leaderboard.js 的「升名次」動畫，交給它。
       if (row.hasAttribute("data-lb-previous")) return;
-      const dy = prev.top - row.getBoundingClientRect().top;
-      if (Math.abs(dy) > 1) {
+      const box = row.getBoundingClientRect(), dy = prev.top - box.top, dx = prev.left + prev.width / 2 - box.left - box.width / 2;
+      if (Math.abs(dy) > 1 || Math.abs(dx) > 1) {
         const up = dy > 0;
         row.animate([
-          {transform: `translateY(${dy}px)`, zIndex: up ? 3 : 1, boxShadow: up ? "0 12px 28px rgba(16,40,64,.16)" : "none"},
+          {transform: `translate(${dx}px,${dy}px)`, zIndex: up ? 3 : 1, boxShadow: up ? "0 12px 28px rgba(16,40,64,.16)" : "none"},
           {transform: "translateY(0)", zIndex: up ? 3 : 1, boxShadow: "0 0 0 rgba(16,40,64,0)"}],
           {duration: 420, delay, easing: "cubic-bezier(.2,1.2,.35,1)", fill: "backwards"});
         const place = row.querySelector(".lb-place");
         if (place) place.animate([{transform: "rotateX(90deg)"}, {transform: "none"}],
                                  {duration: 280, delay: delay + 150, easing: EASE, fill: "backwards"});
       }
-      const value = row.querySelector(".lb-performance"), to = num(value?.textContent);
+      const value = row.querySelector(".lb-performance"), to = num(value?.dataset.animFinal || value?.textContent);
       if (value && prev.value !== null && to !== null && prev.value !== to) countBetween(value, prev.value, to, 450);
     });
   }
