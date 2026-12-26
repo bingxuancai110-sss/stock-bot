@@ -1,7 +1,6 @@
-"""全市場熱門排行：漲幅、跌幅、成交金額、爆量。
+"""全市場每日收盤：漲跌家數與成交金額排行，給大盤多空、早報、產業地圖和支撐壓力提醒用。
 
-資料只取證交所 MI_INDEX 與櫃買中心上櫃日收盤兩份官方盤後資料，
-不另做評分；「爆量」= 當日成交股數 ÷ 前 5 個交易日平均成交股數。
+資料只取證交所 MI_INDEX 與櫃買中心上櫃日收盤兩份官方盤後資料，不另做評分。
 每一天的資料收盤後就不會再變，所以逐日快取（記憶體＋可選的共享快照）。
 """
 from __future__ import annotations
@@ -10,17 +9,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta
 
-TABS = (
-    ("gain", "漲幅"),
-    ("loss", "跌幅"),
-    ("value", "成交金額"),
-    ("surge", "爆量"),
-)
 TOP_N = 30
-SURGE_LOOKBACK = 5
-MIN_LOTS_FOR_MOVE = 100      # 漲跌幅排行只看成交 100 張以上，避免冷門股一張就上榜
-MIN_LOTS_FOR_SURGE = 1000    # 爆量至少 1,000 張
-MIN_SURGE_RATIO = 2.0
 POST_CLOSE_HHMM = (14, 30)   # 官方盤後資料約 14:00–14:30 公布
 BOARD_TTL = 600
 EMPTY_DAY_RETRY = 600
@@ -44,10 +33,6 @@ def _num(value):
 
 def is_common_stock(code: str) -> bool:
     return len(code) == 4 and code.isdigit() and not code.startswith("0")
-
-
-def is_etf(code: str) -> bool:
-    return code.startswith("00") and 4 <= len(code) <= 6
 
 
 def _parse_twse(payload, day_text):
@@ -174,7 +159,7 @@ def _first_candidate(now: datetime) -> date:
     return today - timedelta(days=1)
 
 
-def collect_days(now: datetime, http, store=None, need=1 + SURGE_LOOKBACK, max_back=20):
+def collect_days(now: datetime, http, store=None, need=1, max_back=20):
     """由近到遠取得 need 個交易日的收盤資料：[(date, rows), ...]。"""
     found = []
     cursor = _first_candidate(now)
@@ -195,53 +180,35 @@ def collect_days(now: datetime, http, store=None, need=1 + SURGE_LOOKBACK, max_b
     return found
 
 
-def build_board(days, include_etf=False):
-    if not days:
-        return None
-    latest_day, latest = days[0]
-    history = [rows for _, rows in days[1:]]
-
-    def wanted(code):
-        return is_common_stock(code) or (include_etf and is_etf(code))
-
+def build_board(latest_day, latest):
+    """最近一個交易日的漲跌家數和成交金額前 30 檔；只算一般股票。"""
     items = []
     for code, row in latest.items():
-        if not wanted(code):
+        if not is_common_stock(code):
             continue
         prev = row["close"] - row["change"]
-        pct = (row["change"] / prev * 100.0) if prev > 0 else None
-        past = [h[code]["volume"] for h in history if code in h and h[code].get("volume")]
-        avg = sum(past) / len(past) if len(past) >= 3 else None
         items.append({
             "code": code, "name": row["name"], "market": row.get("market", ""),
-            "close": row["close"], "change": row["change"], "pct": pct,
+            "close": row["close"], "change": row["change"],
+            "pct": (row["change"] / prev * 100.0) if prev > 0 else None,
             "lots": row["volume"] / 1000.0, "value": row["value"],
-            "ratio": (row["volume"] / avg) if avg else None,
         })
-
-    movers = [i for i in items if i["pct"] is not None and i["lots"] >= MIN_LOTS_FOR_MOVE]
-    gain = sorted((i for i in movers if i["pct"] > 0), key=lambda i: (-i["pct"], -i["value"]))[:TOP_N]
-    loss = sorted((i for i in movers if i["pct"] < 0), key=lambda i: (i["pct"], -i["value"]))[:TOP_N]
-    value = sorted((i for i in items if i["value"] > 0), key=lambda i: -i["value"])[:TOP_N]
-    surge = sorted((i for i in items if i["ratio"] and i["ratio"] >= MIN_SURGE_RATIO
-                    and i["lots"] >= MIN_LOTS_FOR_SURGE), key=lambda i: -i["ratio"])[:TOP_N]
-    up = sum(1 for i in items if i["change"] > 0)
-    down = sum(1 for i in items if i["change"] < 0)
     return {
-        "day": latest_day.isoformat(), "history_days": len(history),
-        "gain": gain, "loss": loss, "value": value, "surge": surge,
-        "up": up, "down": down, "count": len(items), "include_etf": include_etf,
+        "day": latest_day.isoformat(),
+        "value": sorted((i for i in items if i["value"] > 0), key=lambda i: -i["value"])[:TOP_N],
+        "up": sum(1 for i in items if i["change"] > 0),
+        "down": sum(1 for i in items if i["change"] < 0), "count": len(items),
     }
 
 
-def get_board(now: datetime, http, store=None, include_etf=False):
-    key = (_first_candidate(now).isoformat(), include_etf)
+def get_board(now: datetime, http, store=None):
+    key = _first_candidate(now).isoformat()
     with _lock:
         cached = _board_cache
         if cached["key"] == key and cached["data"] and time.time() - cached["at"] < BOARD_TTL:
             return cached["data"]
         days = collect_days(now, http, store)
-        board = build_board(days, include_etf=include_etf)
+        board = build_board(*days[0]) if days else None
         if board:
             _board_cache.update(at=time.time(), key=key, data=board)
         return board
