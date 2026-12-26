@@ -5,9 +5,15 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-17"
-WELCOME_JS_VERSION = "wl-13"
-ABOUT_SHOT_VERSION = "4"
+WELCOME_CSS_VERSION = "wl-18"
+WELCOME_JS_VERSION = "wl-14"
+ABOUT_SHOT_VERSION = "5"
+
+# 隱私說明、使用條款和常見問題共用。還沒決定的留 None，頁面會寫「尚未公布」，不要自己編。
+OPERATOR_NAME = None   # 經營者名稱
+CONTACT = None         # 聯絡方式（Email 或 LINE）
+FEE_NOTE = None        # 收費方式與以後的打算
+POLICY_UPDATED = "2026/12/26"
 
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
@@ -84,7 +90,7 @@ def _shot_img(key, blur, fade, alt):
     boxes = "".join(
         f'<i class="wl-blur" style="top:{t}%;left:{l}%;width:{w}%;height:{h}%"></i>' for t, l, w, h in blur)
     return (f'<div class="wl-shotimg" style="--fade:{fade}%"><img src="/static/about/{key}.jpg?v={ABOUT_SHOT_VERSION}" alt="{alt}" '
-            f'loading="lazy" decoding="async">{boxes}<span class="wl-fade"></span></div>')
+            f'decoding="async">{boxes}<span class="wl-fade"></span></div>')
 
 
 def _phone_mock():
@@ -158,12 +164,15 @@ def _top(links_html):
 </header>'''
 
 
-def _foot():
+def _foot(current=""):
+    links = "".join(f'<a href="{path}">{name}</a>' for path, name in (
+        ("/about", "認識台股 BOT"), ("/privacy", "隱私說明"), ("/terms", "使用條款"), ("/auth/choose", "登入／註冊"))
+        if path != current)
     return ('<footer class="wl-wrap wl-foot"><span>© 台股 BOT · 投資資訊僅供研究參考，不構成買賣建議，也不會替你自動下單。</span>'
-            '<a href="/about">認識台股 BOT →</a></footer>')
+            f'<nav aria-label="頁尾連結">{links}</nav></footer>')
 
 
-SHOT_BY_ICON = {"home": "today", "pie": "positions", "search": "screener", "etf": "etf", "map": "more", "trophy": "more"}
+SHOT_BY_ICON = {"home": "today", "pie": "positions", "search": "screener", "etf": "etf", "map": "more", "trophy": "more", "more": "more"}
 
 
 def _features(items, extra_class=""):
@@ -197,7 +206,8 @@ def _auth_buttons(dark_bg=True):
     <span class="wl-gt"><b data-wl-g1>用 Google 註冊</b><small data-wl-g2>10 秒建立你的投資空間</small></span>
     <span class="wl-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></a>
   <p class="wl-auth-note" data-wl-note>只會建立新帳號，不會因為 Email 相同就和舊帳號合併。</p>
-  <div class="wl-trust"><span>不會自動下單</span><span>只有你看得到持股</span></div>
+  <p class="wl-agree">按下按鈕代表同意<a href="/terms">使用條款</a>和<a href="/privacy">隱私說明</a>。本站只保存 Google 帳號代號和 Email。</p>
+  <div class="wl-trust"><span>不會自動下單</span><span>持股不會公開給別人</span></div>
 </div>'''
 
 
@@ -210,6 +220,7 @@ def render_welcome_page(logged_out=False):
         ("pie", "持股與損益", "記下買賣，市值、損益、配置比例與走勢自動整理。", ["組合 vs 加權走勢", "資產配置", "交易紀錄"]),
         ("search", "選股工作台", "波段、雷達、籌碼，每一檔都附上榜理由。", ["波段、雷達、籌碼", "上榜理由與避雷提醒", "篩選與搜尋"]),
         ("etf", "主動 ETF 動向", "經理人今天加碼、減碼什麼，一眼看懂。", ["ETF 雷達", "操作日報與今日訊號", "個股反查、影子基金"]),
+        ("more", "更多", "排行榜、產業地圖、交易紀錄和設定。", ["排行榜（自己加入才列名）", "產業地圖", "交易紀錄與風格設定"]),
     ])
     return _head("台股 BOT｜登入或註冊", "台股 BOT：大盤、持股損益、選股與主動 ETF 動向整理在同一個地方。", "/auth/choose") + f'''
 <body class="wl">
@@ -221,7 +232,7 @@ def render_welcome_page(logged_out=False):
     <div class="wl-hero-copy wl-rise">
       <span class="wl-pill"><i></i>手機、電腦都能開</span>
       <h1 id="wl-title"><span class="wl-nw">看懂大盤、記好持股，</span><br><span class="wl-grad wl-nw">每天 3 分鐘掌握台股。</span></h1>
-      <p class="wl-hero-lead">台股 BOT 把大盤、持股損益、選股線索和主動 ETF 動向整理在同一個地方，不用再到處切 App。</p>
+      <p class="wl-hero-lead">台股 BOT 把大盤、持股損益、選股線索和主動 ETF 動向整理在同一個地方。不用串券商、不會下單，只是幫你把帳看清楚。</p>
       <ul class="wl-checks"><li>{_icon("check")}免下載</li><li>{_icon("check")}Google 一鍵登入</li><li>{_icon("check")}新手有導覽</li></ul>
     </div>
     <div class="wl-rise wl-rise-2">{_phone_mock()}</div>
@@ -229,7 +240,7 @@ def render_welcome_page(logged_out=False):
   </section>
 
   <section class="wl-section" aria-labelledby="wl-features-title">
-    <div class="wl-head"><p class="wl-eyebrow">登入後可以做什麼</p><h2 id="wl-features-title">四個分頁，涵蓋你每天要看的事</h2></div>
+    <div class="wl-head"><p class="wl-eyebrow">登入後可以做什麼</p><h2 id="wl-features-title">五個分頁，涵蓋你每天要看的事</h2></div>
     {features}
   </section>
 
@@ -238,20 +249,37 @@ def render_welcome_page(logged_out=False):
     {_steps()}
   </section>
 
+  <section class="wl-section" id="faq" aria-labelledby="wl-faq-title">
+    <div class="wl-head"><p class="wl-eyebrow">常見問題</p><h2 id="wl-faq-title">費用、資料來源和隱私</h2></div>
+    {_faq()}
+  </section>
+
   <section class="wl-section">
     <div class="wl-band"><span class="wl-icon">{_icon("phone")}</span><div><b>不用到 App Store 下載</b><p>登入後可以照著教學，把台股 BOT 加到 iPhone 或 Android 主畫面，像 App 一樣一點就開。</p></div></div>
   </section>
 </main>
-{_foot()}
+{_foot("/auth/choose")}
 </body></html>'''
 
 
+SOURCES_SHORT = ("收盤價和法人買賣來自證交所、櫃買中心；盤中股價多半來自 Yahoo Finance，大約慢 20 分鐘，"
+                 "自己填富果 API 金鑰的人可以看即時價。每個畫面以上面標的日期和時間為準。")
+
 FAQ = (
+    ("要收費嗎？", FEE_NOTE or "收費方式尚未公布。"),
+    ("行情是即時的嗎？資料哪裡來？", SOURCES_SHORT + "月營收和公司公告來自公開資訊觀測站，主動 ETF 持股來自各投信官網。"),
+    ("用 Google 登入，你們會拿到什麼？",
+     "只保存你的 Google 帳號代號和 Email，用來認出是同一個人。拿不到你的密碼，也不會讀你的信件或聯絡人。"),
+    ("其他人能看到我的持股嗎？",
+     "看不到。排行榜預設沒有參加，要自己填暱稱加入；加入後別人只看得到暱稱和報酬率等成績，"
+     "另外勾選公開，才會顯示最大持股和最佳持股。詳情見<a href=\"/privacy\">隱私說明</a>。"),
     ("台股 BOT 是主動式 ETF 或基金嗎？", "不是。台股 BOT 是市場資訊整理與投資觀察工具，不發行基金、ETF 或其他投資商品。"),
-    ("行情是即時更新的嗎？", "資料來源、更新頻率會依功能頁與來源而不同，請以頁面顯示的行情日期、更新時間與資料狀態為準。"),
-    ("其他人能看到我的持股嗎？", "不會。個人持股與組合資料需要登入後才看得到，這個公開介紹頁不會顯示任何個人資料。"),
     ("台股 BOT 會幫我自動買賣嗎？", "不會。頁面提供市場觀察及分析工具，不會自動替使用者下單，投資決策與交易由使用者自行判斷。"),
 )
+
+
+def _faq():
+    return '<div class="wl-faq">' + "".join(f"<details><summary>{q}</summary><p>{a}</p></details>" for q, a in FAQ) + "</div>"
 
 
 # 「打開之後」逐頁導覽：截圖檔名、分頁、標題、說明、重點
@@ -297,7 +325,6 @@ def _story():
 
 def render_about_page():
     """公開產品介紹頁，可分享，不含任何使用者資料。"""
-    faq = "".join(f"<details><summary>{q}</summary><p>{a}</p></details>" for q, a in FAQ)
     return _head("台股 BOT｜你的台股投資工作台", "認識台股 BOT：今日總覽、持股損益、選股工作台、主動式 ETF 與產業地圖，整理在同一個工作台。", "/about") + f'''
 <body class="wl wl-ab">
 {_top('<a class="wl-top-link is-hide-sm" href="#tour">導覽</a><a class="wl-top-link is-hide-sm" href="#faq">常見問題</a><a class="wl-top-cta" href="/auth/choose">登入／註冊</a>')}
@@ -309,7 +336,7 @@ def render_about_page():
       <span class="wl-pill"><i></i>台股投資工作台</span>
       <h1 id="wl-title"><span class="wl-nw">從大盤到持股，</span><br><span class="wl-grad wl-nw">一個工作台就夠。</span></h1>
       <p class="wl-hero-lead">今天賺多少、大盤怎麼走、主動 ETF 經理人在買什麼，都整理在同一個地方。手機、電腦打開網頁就能用。</p>
-      <ul class="wl-checks"><li>{_icon("check")}免下載</li><li>{_icon("check")}Google 一鍵註冊</li><li>{_icon("check")}持股只有你看得到</li></ul>
+      <ul class="wl-checks"><li>{_icon("check")}免下載</li><li>{_icon("check")}Google 一鍵註冊</li><li>{_icon("check")}持股不會公開給別人</li></ul>
       <div class="wl-auth"><a class="wl-btn wl-btn-light" href="/auth/choose">開始使用 →</a><a class="wl-btn wl-btn-glass" href="#tour">先看裡面長怎樣</a></div>
     </div>
     <div class="ab-hero-phone">{_phone_mock()}</div>
@@ -337,7 +364,7 @@ def render_about_page():
 
   <section class="wl-section" id="faq" aria-labelledby="wl-faq-title">
     <div class="ab-head"><p class="ab-label">常見問題</p><h2 id="wl-faq-title">開始之前你可能想知道</h2></div>
-    <div class="wl-faq">{faq}</div>
+    {_faq()}
   </section>
 
   <section class="wl-section">
@@ -347,5 +374,82 @@ def render_about_page():
   </div>
 </main>
 {_sticky()}
+{_foot("/about")}
+</body></html>'''
+
+
+def _doc_page(path, title, lead, sections):
+    body = "".join(f'<section><h2>{h}</h2>{html}</section>' for h, html in sections)
+    contact = f"<p>經營者：{OPERATOR_NAME or '尚未公布'}<br>聯絡方式：{CONTACT or '尚未公布'}</p>"
+    return _head(f"台股 BOT｜{title}", lead, path) + f'''
+<body class="wl">
+{_top('<a class="wl-top-link" href="/about">產品介紹</a><a class="wl-top-cta" href="/auth/choose">登入／註冊</a>')}
+<main class="wl-wrap wl-doc">
+  <h1>{title}</h1>
+  <p class="wl-doc-lead">{lead}</p>
+  <p class="wl-doc-date">更新日期：{POLICY_UPDATED}</p>
+  {body}
+  <section><h2>經營者與聯絡方式</h2>{contact}</section>
+</main>
+{_foot(path)}
+</body></html>'''
+
+
+def _ul(*items):
+    return "<ul>" + "".join(f"<li>{i}</li>" for i in items) + "</ul>"
+
+
+def render_privacy_page():
+    return _doc_page("/privacy", "隱私說明", "台股 BOT 存了你哪些資料、放在哪裡、誰看得到。", (
+        ("登入時拿到什麼", _ul(
+            "用 Google 登入：只保存 Google 帳號代號和 Email。拿不到你的密碼，也不會讀信件、聯絡人或雲端硬碟。",
+            "有使用 LINE 或綁定 LINE：保存 LINE 使用者代號和顯示名稱。")),
+        ("你自己輸入的資料", _ul(
+            "持股、買賣紀錄、現金、自選股和群組、投資日記、價格提醒、個人設定、排行榜暱稱。",
+            "本站不串接券商，拿不到你的證券帳戶，也沒辦法下單。")),
+        ("使用時自動記下的資料", _ul(
+            "用了哪些功能和時間（不含持股內容），用來修問題和決定先改哪裡。",
+            "開啟手機通知時，保存推播需要的裝置訂閱資料；也會記下有沒有加到主畫面。",
+            "主機服務商會留一般的連線紀錄，例如 IP 位址和時間。")),
+        ("存在你瀏覽器裡的", _ul(
+            "登入用的 Cookie（最長 180 天，持續使用會自動延長）、外觀偏好、導覽看過的紀錄。",
+            "你自己填的富果 API 金鑰只存在那台裝置的瀏覽器裡，本站資料庫不保存。")),
+        ("放在哪裡", "<p>網站架在 Render，資料庫使用 Supabase，主機都在新加坡。</p>"),
+        ("誰看得到", _ul(
+            "其他使用者看不到你的持股和金額。",
+            "排行榜預設沒有參加，要自己填暱稱加入。加入後別人看得到暱稱、報酬率、最大回檔、持股檔數和加入天數。",
+            "另外勾選「公開我的最大持股與最佳持股」，別人才會看到最大持股的代號和比重、報酬最好的一檔、最大產業占比。隨時可以退出排行榜。",
+            "站方管理頁面不顯示持股明細，但維護資料庫的人在技術上接觸得到。")),
+        ("會不會給別人", _ul(
+            "不販售個人資料，也沒有放廣告追蹤工具。",
+            "抓行情時只帶股票代號，不帶你的身分。",
+            "登入透過 Google 或 LINE；通知透過 Apple、Google 的推播服務或 LINE 送出。")),
+        ("刪除資料", "<p>持股和自選股可以自己刪；排行榜可以自己退出。要刪除整個帳號和所有資料，請用下面的聯絡方式告訴我們。</p>"),
+    ))
+
+
+def render_terms_page():
+    return _doc_page("/terms", "使用條款", "使用台股 BOT 前，請先知道這幾件事。", (
+        ("這是什麼服務", "<p>台股 BOT 是整理台股資訊和記錄個人持股的工具，不是券商、投信或投資顧問，不代客操作，也不會自動下單。</p>"),
+        ("不是投資建議", "<p>選股名單、訊號、排行和回顧都是依公開資料算出來的參考，不代表建議買進或賣出。投資的盈虧由你自己負責。</p>"),
+        ("資料可能延遲或有錯", f"<p>{SOURCES_SHORT}來源延遲、中斷或有誤時，畫面可能跟實際不同，下單前請以券商和交易所為準。</p>"),
+        ("費用", f"<p>{FEE_NOTE or '收費方式尚未公布。'}</p>"),
+        ("你的帳號", _ul(
+            "一個 Google 帳號對應一個台股 BOT 帳號，請保管好自己的登入裝置。",
+            "排行榜暱稱請不要冒用他人或使用攻擊性字眼。",
+            "不要用程式大量抓取或干擾網站；違反時可能停用帳號。")),
+        ("服務變更", "<p>功能可能調整、暫停或停止。條款有變動時，會更新這一頁和上面的日期。</p>"),
+    ))
+
+
+def render_not_found_page():
+    return _head("台股 BOT｜找不到這一頁", "找不到這一頁", "/") + f'''
+<body class="wl">
+{_top('<a class="wl-top-link" href="/about">產品介紹</a>')}
+<main class="wl-wrap wl-doc">
+  <h1>找不到這一頁</h1>
+  <p class="wl-doc-lead">網址可能打錯了，或這個功能已經移走。</p>
+  <section><a href="/">回首頁</a></section>
+</main>
 {_foot()}
 </body></html>'''

@@ -32,7 +32,9 @@ from market_quotes import quote_freshness, prefer_quote
 from web_process import on_web_process_start
 from taiex_reduction import ReductionAlerts, push_text as push_reduction_text, render_admin as render_reduction_admin
 from taiex_line_cards import admin_action as taiex_line_admin_action
-from welcome_pages import render_about_page, render_welcome_page
+from welcome_pages import (render_about_page, render_privacy_page,
+                           render_terms_page, render_welcome_page,
+                           render_not_found_page)
 from leaderboard_view import render_member_holdings, render_strategy_details
 import math
 import caution
@@ -2003,6 +2005,26 @@ def public_product_landing():
     response.headers["X-Robots-Tag"] = "index, follow"
     response.headers["X-StockBot-UI-Version"] = UI_BUILD
     return response
+
+
+@app.route("/privacy", methods=["GET"])
+def public_privacy_page():
+    """公開的隱私說明，不含任何使用者資料。"""
+    return make_response(render_privacy_page())
+
+
+@app.route("/terms", methods=["GET"])
+def public_terms_page():
+    return make_response(render_terms_page())
+
+
+@app.errorhandler(404)
+def friendly_not_found(error):
+    """人打開的網址找不到時給中文頁和返回連結；程式呼叫維持原本的回應。"""
+    if request.method != "GET" or request.path.startswith("/web/api") \
+            or "text/html" not in request.headers.get("Accept", ""):
+        return error
+    return render_not_found_page(), 404
 
 
 @app.route("/", methods=["GET"])
@@ -32791,7 +32813,7 @@ def auth_google_start():
         "client_id": os.environ["GOOGLE_CLIENT_ID"],
         "redirect_uri": _google_redirect_uri(),
         "response_type": "code",
-        "scope": "openid email profile",
+        "scope": "openid email",
         "state": state,
         # 明確顯示 Google 帳號選擇器，避免使用者誤以為另一個帳號已被綁定。
         "prompt": "select_account",
@@ -46151,7 +46173,7 @@ def web_more(uid):
                '<svg class="mp-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>')
     # 底部只剩五格：排行榜、產業地圖放在最上面的「常用」。
     frequent = group("常用", [
-        row("/web/leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20", "排行榜", "和其他人比報酬與穩定度", nav, "amber"),
+        row("/web/leaderboard", "M4 19V9h4v10m4 0V4h4v15m4 0v-7h-4M2 21h20", "排行榜", "自己加入才列名，用暱稱比成績", nav, "amber"),
         row("/web/industry-map", "M3 4h7v7H3zm10 0h8v4h-8zm0 7h8v9h-8zM3 14h7v6H3z", "產業地圖", "哪些族群在漲、資金往哪去", nav, "teal"),
     ])
     tools = group("工具", [
