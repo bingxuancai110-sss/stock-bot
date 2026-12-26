@@ -5,9 +5,9 @@
 手機畫面是示意，數字固定，不是即時行情。
 """
 
-WELCOME_CSS_VERSION = "wl-18"
-WELCOME_JS_VERSION = "wl-14"
-ABOUT_SHOT_VERSION = "5"
+WELCOME_CSS_VERSION = "wl-19"
+WELCOME_JS_VERSION = "wl-15"
+ABOUT_SHOT_VERSION = "6"
 
 # 隱私說明、使用條款和常見問題共用。還沒決定的留 None，頁面會寫「尚未公布」，不要自己編。
 OPERATOR_NAME = None   # 經營者名稱
@@ -15,6 +15,7 @@ CONTACT = None         # 聯絡方式（Email 或 LINE）
 FEE_NOTE = None        # 收費方式與以後的打算
 POLICY_UPDATED = "2026/12/26"
 
+APP_ICON = "/static/apple-touch-icon-180.png?v=3"
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
     '<path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.8 6.1-15z"/>'
@@ -63,7 +64,7 @@ def _head(title, description, url_path):
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="台股 BOT">
 <link rel="manifest" href="/web/manifest.json">
-<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=3">
+<link rel="apple-touch-icon" sizes="180x180" href="{APP_ICON}">
 <link rel="stylesheet" href="/static/welcome.css?v={WELCOME_CSS_VERSION}">
 <script defer src="/static/welcome.js?v={WELCOME_JS_VERSION}"></script>
 <title>{title}</title>
@@ -145,7 +146,7 @@ NOTES = (
 
 def _notes():
     items = "".join(
-        f'<li class="wl-note"><span class="wl-note-app">{_icon("logo")}</span><div><p class="wl-note-h"><b>台股 BOT・{k}</b><time>{t}</time></p>'
+        f'<li class="wl-note"><img class="wl-note-app" src="{APP_ICON}" alt="" width="34" height="34"><div><p class="wl-note-h"><b>台股 BOT・{k}</b><time>{t}</time></p>'
         f'<p class="wl-note-t">{h}</p><p class="wl-note-b">{b}</p></div></li>'
         for k, t, h, b in NOTES)
     return (f'<div class="wl-notes-wrap"><div class="wl-lock-scr"><p class="wl-lock-time">18:05</p><p class="wl-lock-date">星期四 12月24日</p>'
@@ -159,7 +160,7 @@ def _sticky():
 
 def _top(links_html):
     return f'''<header class="wl-wrap wl-top">
-  <a class="wl-brand" href="/about" aria-label="台股 BOT 介紹"><span class="wl-mark">{_icon("logo")}</span>台股 BOT</a>
+  <a class="wl-brand" href="/about" aria-label="台股 BOT 介紹"><img class="wl-mark" src="{APP_ICON}" alt="" width="36" height="36">台股 BOT</a>
   <nav class="wl-top-links" aria-label="頁首連結">{links_html}</nav>
 </header>'''
 
@@ -172,7 +173,7 @@ def _foot(current=""):
             f'<nav aria-label="頁尾連結">{links}</nav></footer>')
 
 
-SHOT_BY_ICON = {"home": "today", "pie": "positions", "search": "screener", "etf": "etf", "map": "more", "trophy": "more", "more": "more"}
+SHOT_BY_ICON = {"home": "today", "pie": "positions", "search": "screener", "etf": "etf", "map": "industry", "trophy": "more", "more": "more"}
 
 
 def _features(items, extra_class=""):
@@ -298,9 +299,9 @@ STORY = (
     ("screener", "選股", "每一檔都看得到上榜理由",
      "波段、雷達、籌碼，各種條件先幫你篩過一輪，點進去看為什麼上榜。",
      ("多種選股名單", "上榜理由")),
-    ("more", "更多", "排行、產業地圖都在這",
-     "排行榜、產業地圖、交易紀錄，還能換成你喜歡的網站風格。",
-     ("常用功能", "投資小工具")),
+    ("industry", "更多", "哪些族群在漲，一張圖看完",
+     "產業熱力圖、輪動圖、排行榜、成就勳章，還能換成你喜歡的網站風格。",
+     ("產業熱力圖", "族群輪動")),
 )
 
 

@@ -101,7 +101,9 @@ BLOCKED_HTML = ('<div class="card" style="padding:22px;margin:18px 0"><h2>這裡
 BANNER = ('<div id="sb-demo-bar" role="note" style="position:relative;z-index:60;display:flex;align-items:center;justify-content:center;gap:14px;'
           'padding:calc(8px + env(safe-area-inset-top,0px)) 14px 8px;background:#1E3242;color:#fff;font-size:13px;font-weight:700;line-height:1.5">'
           '<span>示範持股，只能看；股價是真的</span>'
-          '<a href="/demo/exit" style="flex:none;padding:3px 12px;border-radius:99px;border:1px solid rgba(255,255,255,.45);color:#fff;text-decoration:none;font-weight:700">離開</a></div>')
+          '<a href="/demo/exit" style="flex:none;padding:3px 12px;border-radius:99px;border:1px solid rgba(255,255,255,.45);color:#fff;text-decoration:none;font-weight:700">離開</a></div>'
+          # 富果金鑰要登入才能填，示範模式不顯示那張卡。
+          '<style>#stockbot-fugle-panel{display:none!important}</style>')
 _BODY = re.compile(r"<body\b[^>]*>", re.I)
 
 

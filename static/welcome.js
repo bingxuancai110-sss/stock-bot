@@ -141,7 +141,7 @@
     sheet = document.createElement('div'); sheet.className = 'wl-sheet';
     sheet.innerHTML = '<div class="wl-sheet-card" role="dialog" aria-modal="true" aria-label="' + title + '畫面">' +
       '<div class="wl-sheet-head"><b>' + title + '</b><button type="button" class="wl-sheet-x" aria-label="關閉">×</button></div>' +
-      '<div class="wl-sheet-body"><div class="wl-sheet-phone"><img src="/static/about/' + key + '.jpg?v=5" alt="' + title + '頁面畫面"></div>' +
+      '<div class="wl-sheet-body"><div class="wl-sheet-phone"><img src="/static/about/' + key + '.jpg?v=6" alt="' + title + '頁面畫面"></div>' +
       '<p class="wl-sheet-note">畫面為示範資料，登入後看到的是你自己的資料。</p></div>' +
       '<div class="wl-sheet-foot"><a href="/auth/choose">開始使用 →</a></div></div>';
     document.body.appendChild(sheet); document.documentElement.classList.add('wl-sheet-open');

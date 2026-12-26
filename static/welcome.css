@@ -213,10 +213,10 @@ body.wl{margin:0;background:var(--wl-page);color:var(--wl-ink);font-family:var(-
 .wl-phone{width:276px;transform:none}
 .wl-screen{height:520px;background:#EAEFF4;overflow:hidden;overflow:clip}
 .wl-slide{left:0;right:0}
-.wl-slide .wl-shotimg{padding-top:14px}
+.wl-slide .wl-shotimg{padding-top:30px}
 .wl-slide{position:absolute;inset:0 0 52px 0;opacity:0;transform:translateX(20px);transition:opacity .45s ease,transform .45s cubic-bezier(.2,.8,.2,1);pointer-events:none;overflow:hidden}
 .wl-slide.on{opacity:1;transform:none}
-.wl-shotimg{position:relative;width:100%;line-height:0;background:#EAEFF4}
+.wl-shotimg{position:relative;width:100%;line-height:0;background:#EDF1F5}
 .wl-shotimg img{display:block;width:100%;height:auto}
 .wl-blur{position:absolute;border-radius:10px;-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);background:rgba(255,255,255,.18)}
 .wl-fade{position:absolute;left:0;right:0;bottom:0;top:var(--fade,80%);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);
@@ -636,3 +636,5 @@ body.wl.wl-ab{--ab-ink:#1B3244;--ab-mark:#2F8FC4;background:radial-gradient(1200
   .has-auth .wl-hero-lead{font-size:14px;line-height:1.7}
   .has-auth .wl-authcard{padding:12px}
 }
+/* 新圖示本身就有圓角和底色 */
+img.wl-mark,img.wl-note-app{display:block;background:none;object-fit:cover}
