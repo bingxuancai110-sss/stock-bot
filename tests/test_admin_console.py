@@ -327,3 +327,20 @@ def test_new_tables_are_not_swept_by_account_delete():
     src = inspect.getsource(ac.ensure_tables)
     assert not re.search(r"\buser_id\s+(TEXT|BIGINT|INTEGER)", src)   # 刪除帳號會封存每張有 user_id 欄位的表
     assert src.count("ROW LEVEL SECURITY") == 1 and "for table in" in src
+
+
+def test_is_blocked_for_line_and_push(env):
+    env.db.blocked = {"u2", ADMIN}
+    ac._BLOCKS.update(at=-1e9)
+    assert ac.is_blocked("u2") is True
+    assert ac.is_blocked("u3") is False
+    assert ac.is_blocked(ADMIN) is False          # 管理員永遠不會被擋
+    assert ac.is_blocked("") is False
+
+
+def test_main_checks_block_before_line_push_web_push_and_line_reply():
+    from pathlib import Path
+    src = Path(__file__).parents[1].joinpath("main.py").read_text(encoding="utf-8-sig")
+    for head in ("def _push_line_with_retry", "def send_web_push", "def handle_message"):
+        body = src[src.index(head):][:2500]
+        assert "_admin_console.is_blocked(" in body, head

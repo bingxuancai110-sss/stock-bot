@@ -273,6 +273,15 @@ def blocked_ids(force=False):
         return _BLOCKS["ids"]
 
 
+def is_blocked(user_id):
+    """給 LINE 機器人與推播用；管理員永遠不算停用。讀取失敗就當沒停用。"""
+    try:
+        uid = str(user_id or "")
+        return bool(uid) and uid in blocked_ids() and not D.is_admin(uid)
+    except Exception:
+        return False
+
+
 def _forget_blocks():
     _BLOCKS.update(at=-1e9)
 
@@ -623,7 +632,7 @@ def _person_page(uid):
              f'<div class="ac-note">登入中的裝置 {int(sessions[0])} 個｜帳號代號 …{esc(str(target)[-5:])}</div></div>'
              + (f'<div class="ac-flash">{flash}</div>' if flash else "") +
              f'<div class="ac-card"><h3>管理動作</h3>{actions}'
-             '<p class="ac-note">停用＝立刻登出並擋住網頁，資料原封不動，之後可恢復。強制登出＝清掉所有裝置的登入，本人重新從 LINE 登入即可。每個動作都會先請你確認並寫進操作紀錄。</p></div>'
+             '<p class="ac-note">停用＝立刻登出並擋住網頁和 LINE 機器人（只回一句已停用），也不再推播，資料原封不動，之後可恢復。強制登出＝清掉所有裝置的登入，本人重新從 LINE 登入即可。每個動作都會先請你確認並寫進操作紀錄。</p></div>'
              f'<div class="ac-card"><h3>近 14 天活躍</h3><div class="ac-bars">{bars}</div></div>'
              f'<div class="ac-card"><h3>最常用的功能（30 天）</h3>{feats}</div>'
              f'<div class="ac-card"><h3>App 通知裝置</h3>{devs}</div>'
@@ -632,7 +641,7 @@ def _person_page(uid):
 
 
 _OPS = {
-    "block": ("停用帳號", "這個人會立刻被登出，網頁全部打不開，直到你恢復為止。資料不會刪除。", True),
+    "block": ("停用帳號", "這個人會立刻被登出，網頁打不開，LINE 機器人只回「已停用」，也不再收到任何推播，直到你恢復為止。資料不會刪除。", True),
     "unblock": ("恢復帳號", "這個人可以重新登入使用。", False),
     "logout": ("強制登出所有裝置", "這個人所有裝置的登入都會失效，需要重新從 LINE 登入。資料不受影響。", False),
 }

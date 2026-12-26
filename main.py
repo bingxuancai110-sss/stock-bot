@@ -3481,6 +3481,8 @@ def _push_line_with_retry(user_id, message, max_attempts=3, reply=False):
     主動通知（盤前簡報、異常提醒…）也在這裡轉送到使用者已開啟推播的主畫面 App；
     使用者只用 App 通知時不再送 LINE，省下 LINE 每月額度。
     reply=True 是使用者在 LINE 查詢的回覆：一定送回 LINE，不轉送 App。"""
+    if _admin_console.is_blocked(user_id):   # 管理員停用的帳號：LINE 與 App 都不再推播
+        return None
     if not reply:
         try:
             if _mirror_line_push_to_web(user_id, message) and not _web_push_line_too(user_id):
@@ -3703,6 +3705,8 @@ def send_web_push(user_id, title, body, url="/web/notifications", tag=None, subs
     """送到這位使用者所有已開啟推播的裝置；失效的訂閱（404／410）直接刪除。
 
     urgency 一律 high：蘋果對 normal 會看手機省電狀況延後，鎖著的手機就等不到。"""
+    if _admin_console.is_blocked(user_id):
+        return 0
     subs = subscriptions if subscriptions is not None else _web_push_subscriptions(user_id)
     if not subs:
         return 0
@@ -56730,6 +56734,9 @@ def handle_message(event):
         return
     # 綁定了 Google 帳號的 LINE 就代表那個帳號：查詢、自選、網頁登入都用那個帳號。
     user_id = _account_for_line(line_uid)
+    if _admin_console.is_blocked(user_id):
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text="這個帳號已被停用，如有疑問請聯絡經營者。"))
+        return
     flex_reply = None  # 若為 Flex 訊息（彩色選單），改用這個回覆
     admin_quick_reply = None
     text = event.message.text.strip()
