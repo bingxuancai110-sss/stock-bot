@@ -513,3 +513,5 @@
     #portfolio-v2 .totals>div:nth-child(2),#portfolio-v2 .totals>div:nth-child(3) {grid-column:span 3!important}
   }
 }
+/* 明細最下面的「複製持股文字」 */
+#stockbot-app #app-page-content #portfolio-v2 button.p6-copy{display:block!important;width:100%!important;min-height:44px!important;margin:14px 0 0!important;border:0!important;border-radius:12px!important;box-shadow:none!important;background:var(--sb-app-primary-soft,#eaf2f8)!important;color:var(--sb-app-primary,#2766a8)!important;-webkit-text-fill-color:currentColor!important;font-size:14.5px!important;font-weight:700!important}

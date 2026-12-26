@@ -1,0 +1,37 @@
+/* 行事曆頁：月曆格子＋這個月的大事清單 */
+#app-page-content .cal-page{display:grid;gap:14px;padding:6px 0 18px;--cal-data:var(--sb-app-primary,#2766a8);--cal-holiday:#9aa9b6;--cal-mine:#c98a2b}
+#app-page-content .cal-card{padding:14px 16px;border-radius:20px;background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 6px 18px rgba(16,40,64,.06));color:var(--st-ink,#13283b)}
+#app-page-content .cal-top{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;margin:0 -8px 6px}
+html body#stockbot-app #app-page-content .cal-card h1{margin:0!important;font-size:18px!important;font-weight:750!important;text-align:center;color:inherit!important}
+#app-page-content .cal-step{display:grid;border:0;background:none;box-shadow:none;place-items:center;width:44px;height:44px;border-radius:12px;color:var(--sb-app-primary,#2766a8);-webkit-tap-highlight-color:transparent}
+#app-page-content a.cal-step:active{background:var(--sb-app-primary-soft,#eaf2f8)}
+#app-page-content .cal-step svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#app-page-content .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px 0;font-variant-numeric:tabular-nums}
+#app-page-content .cal-head{padding:4px 0 6px;text-align:center;font-size:12px;color:var(--st-ink-faint,#8495a6)}
+#app-page-content .cal-day{display:grid;justify-items:center;gap:3px;padding:3px 0 5px}
+#app-page-content .cal-day b{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font-size:15px;font-weight:600}
+#app-page-content .cal-day.off b{color:var(--st-ink-faint,#a3b0bc);font-weight:450}
+#app-page-content .cal-day.past{opacity:.5}
+#app-page-content .cal-day.now b{background:var(--sb-app-primary,#2766a8);color:#fff;font-weight:750}
+#app-page-content .cal-day i{display:flex;gap:3px;height:5px}
+#app-page-content .cal-page s{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--cal-data);text-decoration:none}
+#app-page-content .cal-page s.holiday{background:var(--cal-holiday)}
+#app-page-content .cal-page s.mine{background:var(--cal-mine)}
+#app-page-content .cal-legend{display:flex;justify-content:center;gap:16px;margin:8px 0 0;font-size:12px;color:var(--st-ink-faint,#8495a6)}
+#app-page-content .cal-legend span{display:inline-flex;align-items:center;gap:5px}
+#app-page-content .cal-list{padding:4px 16px}
+#app-page-content .cal-list>p{margin:14px 0;text-align:center;color:var(--st-ink-faint,#8495a6)}
+#app-page-content .cal-row{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;padding:12px 0}
+#app-page-content .cal-row+.cal-row{border-top:1px solid var(--st-sep,#e9eef2)}
+#app-page-content .cal-row.past{opacity:.5}
+#app-page-content .cal-row time{display:grid;justify-items:center;align-content:start;line-height:1.2}
+#app-page-content .cal-row time b{font-size:19px;font-weight:750;font-variant-numeric:tabular-nums}
+#app-page-content .cal-row time small{font-size:11.5px;color:var(--st-ink-faint,#8495a6)}
+#app-page-content .cal-row ul{display:grid;gap:8px;align-content:center;margin:0;padding:0;list-style:none}
+#app-page-content .cal-row li{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding-left:10px;border-left:3px solid var(--cal-data)}
+#app-page-content .cal-row li.holiday{border-color:var(--cal-holiday)}
+#app-page-content .cal-row li.mine{border-color:var(--cal-mine)}
+#app-page-content .cal-row li b{min-width:0;font-size:14.5px;font-weight:650;line-height:1.4}
+#app-page-content .cal-row li small{flex:none;font-size:12.5px;color:var(--st-ink-faint,#8495a6);font-variant-numeric:tabular-nums}
+#app-page-content .cal-note{margin:0;text-align:center;font-size:12px;color:var(--st-ink-faint,#8495a6)}
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) #app-page-content .cal-day.now b{color:#0d1822}

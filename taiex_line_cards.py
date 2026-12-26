@@ -1,53 +1,38 @@
 """LINE-native reminder cards and administrator controls; no market calculations."""
 from urllib.parse import parse_qs, urlencode
 
+import line_cards
 from taiex_cycle import RULE_LINES, price_lines
 
-NAVY = "#214B5B"
-MUTED = "#74808A"
+NAVY = line_cards.INK
+MUTED = line_cards.SOFT
 
 
-def text(value, size="sm", color="#20313C", **extra):
-    return {"type": "text", "text": str(value), "size": size, "color": color, "wrap": True, **extra}
+def text(value, size="sm", color=line_cards.INK, **extra):
+    return line_cards.text(value, size, color, wrap=True, **extra)
 
 
 def button(label, action, **params):
-    return {"type": "button", "height": "sm", "style": "secondary",
-            "action": {"type": "postback", "label": label,
-                       "data": urlencode({"tr": "1", "action": action, **params})}}
+    return line_cards.postback(label, urlencode({"tr": "1", "action": action, **params}), "link")
 
 
-def message(title, body, footer=None, color=NAVY):
-    bubble = {"type": "bubble", "size": "mega",
-              "header": {"type": "box", "layout": "vertical", "backgroundColor": color,
-                         "paddingAll": "18px", "contents": [text(title, "lg", "#FFFFFF", weight="bold")]},
-              "body": {"type": "box", "layout": "vertical", "paddingAll": "18px",
-                       "spacing": "md", "contents": body}}
-    if footer:
-        bubble["footer"] = {"type": "box", "layout": "vertical", "spacing": "sm", "contents": footer}
-    return {"type": "flex", "altText": title[:400], "contents": bubble}
+def message(title, body, footer=(), when="", lead=""):
+    return {"type": "flex", "altText": title[:400], "contents": line_cards.card("大盤加減碼", title, body, footer or (), when, lead=lead)}
 
 
 def alert_card(event=None, next_day=None, test_date=None):
+    """訊號卡會先存進資料庫再送，所以不放個人登入按鈕。"""
     if test_date is not None:
-        body = [text(str(test_date), "xs", MUTED), text("測試通知", "xl", NAVY, weight="bold"),
-                text("這是管理員手動測試，並非真實加減碼訊號。", color=NAVY, weight="bold")]
-        body += [text(line) for line in RULE_LINES]
-        body.append(text("只發提醒，不會自動交易或更動持股。", "xs", MUTED))
-        return message("大盤加減碼提醒｜卡片測試", body)
+        return message("卡片測試", [text("測試通知，並非真實加減碼訊號", weight="bold"),
+                                *[text(line, color=MUTED, margin="md") for line in RULE_LINES]], when=str(test_date))
     down = event["kind"] == "reduce"
-    color = "#B6313C" if down else "#187357"
     action = f"股票配置{'降至' if down else '補至'} {event['target_pct']}%"
-    body = [text(event["date"], "xs", MUTED), text(action, "xl", color, weight="bold"),
-            text(f"原本 {event['from_pct']}%", "xs", MUTED)]
-    body += [text(reason, "md", weight="bold") for reason in event["reasons"]]
-    body += [{"type": "separator", "color": "#E6EBEE"},
-             text(f"當日收盤 {event['close']:,.2f}", "lg", weight="bold"),
-             text(f"目標執行：{next_day.isoformat()} 收盤", color=color, weight="bold")]
-    body += [text(line, color=MUTED) for line in price_lines(event)]
-    body += [text("這是策略目標，並非你的實際成交或庫存。只發提醒，不會自動交易。", "xs", MUTED),
-             text(event.get("source") or "Yahoo Finance ^TWII；當日以TWSE正式收盤覆核。", "xxs", MUTED)]
-    return message(f"大盤加減碼｜{action}", body, color=color)
+    body = [text(reason, "md" if not i else "sm", weight="bold", margin="none" if not i else "sm") for i, reason in enumerate(event["reasons"])]
+    body += [line_cards.rule("lg"), *line_cards.cells([("加權收盤", f"{event['close']:,.0f}", line_cards.INK), ("原本配置", f"{event['from_pct']}%", line_cards.INK)], 2)]
+    body += [line_cards.fact("執行時間", f"{next_day.isoformat()} 收盤")]
+    body += line_cards.section("下一個價位", *[text(line, color=MUTED, margin="sm") for line in price_lines(event)])
+    body.append(text("策略目標，並非你的實際成交，也不會自動交易", "xs", line_cards.FAINT, margin="lg"))
+    return message(action, body, when=event["date"], lead="減碼訊號" if down else "加碼訊號")
 
 
 def state_label(state):
@@ -60,7 +45,7 @@ def directory(users, settings, offset=0):
     body = [text("點選使用者，直接在 LINE 編輯加減碼提醒。", color=MUTED)]
     for row in page:
         uid, name = str(row[0]), str(row[1])
-        body += [{"type": "separator", "color": "#E6EBEE"},
+        body += [line_cards.rule("lg"),
                  text(name[:100], "md", weight="bold"),
                  text(f"ID …{uid[-5:]} · 加減碼提醒：{state_label(settings.get(uid, {}))}", "xs", MUTED),
                  button("編輯加減碼提醒", "view", target=uid)]
@@ -72,8 +57,7 @@ def directory(users, settings, offset=0):
     if offset + 5 < len(users):
         footer.append(button("下一頁", "list", offset=offset + 5))
     footer += [button("測試新版卡片到我的 LINE", "test"),
-               {"type": "button", "height": "sm", "style": "link", "action": {
-                   "type": "message", "label": "查看原本完整名單", "text": "名單詳情"}}]
+               line_cards.say("查看原本完整名單", "名單詳情")]
     return message(f"使用者名單 · {len(users)} 人", body, footer)
 
 
@@ -83,7 +67,7 @@ def editor(user, settings, notice=""):
             text("大盤加減碼提醒", color=MUTED), text(state_label(settings.get(uid, {})), "lg", NAVY, weight="bold"),
             text("資金分兩半，各自依收盤訊號進出；配置為0%、50%或100%。", "xs", MUTED)]
     if notice:
-        body.insert(0, text(notice, color="#187357", weight="bold"))
+        body.insert(0, text(notice, color=line_cards.BLUE, weight="bold"))
     return message("編輯使用者提醒", body, [
         button("核准並開啟", "set", target=uid, mode="on"),
         button("核准但暫停通知", "set", target=uid, mode="allowed"),

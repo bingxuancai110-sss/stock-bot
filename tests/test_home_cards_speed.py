@@ -51,7 +51,7 @@ def test_missing_saved_chips_leaves_the_cache_empty():
 def watch(age, closed=lambda at, ready=None: False):
     calls = []
     key = (("2330",), date(2026, 12, 23))
-    ns = load({"web_home_watch"}, time=time,
+    ns = load({"web_home_watch", "_home_watch_payload"}, time=time,
               get_positions=lambda uid: [{"code": "2330"}], merge_positions=lambda rows: rows,
               taiwan_today=lambda: key[1], jsonify=lambda data: data,
               _HOME_WATCH_CACHE={key: (time.time() - age, "old")},
