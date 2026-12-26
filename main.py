@@ -33306,7 +33306,7 @@ def web_admin(uid):
     if not is_admin(uid): return make_response('Forbidden',403)
     d=_admin_dashboard_data(); state=_maintenance_state(); status='🟢 正常' if not state.get('active') else '🟠 維護中'
     cards=f'''<div class="admin-grid"><div class="admin-stat"><b>{d['users']}</b><small>使用者</small></div><div class="admin-stat"><b>{d['active_today']}</b><small>今日活躍</small></div><div class="admin-stat"><b>{d['trades']}</b><small>正式賣出</small></div><div class="admin-stat"><b>{d['activity_today']}</b><small>今日操作</small></div></div>'''
-    body=f'''<style>.admin-wrap{{max-width:860px;margin:auto}}.admin-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}}.admin-stat,.admin-panel{{background:#fff;border:1px solid #e4e8ee;border-radius:18px;padding:16px;box-sizing:border-box}}.admin-stat b{{font-size:25px;display:block}}.admin-stat small{{color:#667085;display:block;margin-top:5px}}.admin-panel{{margin:12px 0}}.admin-links{{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}}.admin-link{{display:block;padding:14px;border:1px solid #e4e8ee;border-radius:14px;text-decoration:none;color:#172033;background:#fafbfc}}@media(max-width:650px){{.admin-grid{{grid-template-columns:repeat(2,1fr)}}.admin-links{{grid-template-columns:1fr}}}}</style><div class="admin-wrap"><div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>管理員後台</h1><p>系統總覽、資料、LINE、交易紀錄與維護都從這裡管理。</p></div>{cards}<div class="admin-panel"><h3>🩺 系統狀態</h3><b>{status}</b><p class="more-note">資料狀態詳情、資料與更新時間 → <a href="/web/admin/system">查看資料更新中心</a></p></div><div class="admin-panel"><h3>⚡ 快速管理</h3><div class="admin-links"><a class="admin-link" href="/web/admin/users">👥 使用者管理<br><small>活躍狀態與 LINE 設定</small></a><a class="admin-link" href="/web/admin/taiex-reduction">📉 大盤加減碼提醒<br><small>權限、收盤訊號與本人測試</small></a><a class="admin-link" href="/web/admin/notifications">📢 LINE 推播中心<br><small>額度、推播與異常提醒</small></a><a class="admin-link" href="/web/admin/leaderboard-settlement">🏆 排行榜結算通知<br><small>手動發送月榜／賽季結算 LINE</small></a><a class="admin-link" href="/web/admin/transactions">📋 歷史交易<br><small>真正的買進／加碼／賣出</small></a><a class="admin-link" href="/web/admin/history">🔍 紀錄異常檢查<br><small>疑似誤新增／撤回</small></a><a class="admin-link" href="/web/admin/exright-correction">🧾 歷史除權息補正<br><small>核對已完成配股事件、修正股數與成本</small></a><a class="admin-link" href="/web/admin/maintenance">🛠️ 維護模式<br><small>{status}</small></a><a class="admin-link" href="/web/admin/features">🔧 功能開關<br><small>管理功能狀態</small></a><a class="admin-link" href="/web/admin/market-calendar">📅 台股行事曆<br><small>開市、休市與今日交易狀態</small></a><a class="admin-link" href="/web/admin/international-calendar">🌎 國際行事曆<br><small>CPI、非農、PCE、GDP、FOMC</small></a><a class="admin-link" href="/web/admin/data-cleanup">🗄️ 資料清理<br><small>容量、RAM、可清理歷史資料</small></a><a class="admin-link" href="/web/admin/revenue-debug?code=2308">🧪 營收資料診斷<br><small>追查累計 YoY 到底斷在哪一層</small></a></div></div></div>'''
+    body=f'''<style>.admin-wrap{{max-width:860px;margin:auto}}.admin-grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}}.admin-stat,.admin-panel{{background:#fff;border:1px solid #e4e8ee;border-radius:18px;padding:16px;box-sizing:border-box}}.admin-stat b{{font-size:25px;display:block}}.admin-stat small{{color:#667085;display:block;margin-top:5px}}.admin-panel{{margin:12px 0}}.admin-links{{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}}.admin-link{{display:block;padding:14px;border:1px solid #e4e8ee;border-radius:14px;text-decoration:none;color:#172033;background:#fafbfc}}@media(max-width:650px){{.admin-grid{{grid-template-columns:repeat(2,1fr)}}.admin-links{{grid-template-columns:1fr}}}}</style><div class="admin-wrap"><div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>管理員後台</h1><p>系統總覽、資料、LINE、交易紀錄與維護都從這裡管理。</p></div>{cards}<div class="admin-panel"><h3>🩺 系統狀態</h3><b>{status}</b><p class="more-note">資料狀態詳情、資料與更新時間 → <a href="/web/admin/system">查看資料更新中心</a></p></div><div class="admin-panel"><h3>⚡ 快速管理</h3><div class="admin-links"><a class="admin-link" href="/web/admin/users">👥 使用者管理<br><small>活躍狀態與 LINE 設定</small></a><a class="admin-link" href="/web/admin/taiex-reduction">📉 大盤加減碼提醒<br><small>權限、收盤訊號與本人測試</small></a><a class="admin-link" href="/web/admin/notifications">📢 LINE 推播中心<br><small>額度、推播與異常提醒</small></a><a class="admin-link" href="/web/admin/leaderboard-settlement">🏆 排行榜結算通知<br><small>手動發送月榜／賽季結算 LINE</small></a><a class="admin-link" href="/web/admin/transactions">📋 歷史交易<br><small>真正的買進／加碼／賣出</small></a><a class="admin-link" href="/web/admin/history">🔍 紀錄異常檢查<br><small>疑似誤新增／撤回</small></a><a class="admin-link" href="/web/admin/exright-correction">🧾 歷史除權息補正<br><small>核對已完成配股事件、修正股數與成本</small></a><a class="admin-link" href="/web/admin/maintenance">🛠️ 維護模式<br><small>{status}</small></a><a class="admin-link" href="/web/admin/features">🔧 功能開關<br><small>管理功能狀態</small></a><a class="admin-link" href="/web/admin/market-calendar">📅 台股行事曆<br><small>開市、休市與今日交易狀態</small></a><a class="admin-link" href="/web/admin/international-calendar">🌎 國際行事曆<br><small>CPI、非農、PCE、GDP、FOMC</small></a><a class="admin-link" href="/web/admin/deleted-accounts">🗑️ 已刪除的帳號<br><small>封存中、本人要求時可還原</small></a><a class="admin-link" href="/web/admin/data-cleanup">🗄️ 資料清理<br><small>容量、RAM、可清理歷史資料</small></a><a class="admin-link" href="/web/admin/revenue-debug?code=2308">🧪 營收資料診斷<br><small>追查累計 YoY 到底斷在哪一層</small></a></div></div></div>'''
     return render_page('管理員後台',body,'more')
 
 
@@ -43962,34 +43962,41 @@ def web_api_line_link_status(uid):
     return _push_json({"linked": bool(_line_chat_id(uid)) and not _line_link.is_line_native(uid)})
 
 
-_DELETE_DONE_HTML = """<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>帳號已刪除</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#eef2f6;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;color:#1f2a37}
-.c{max-width:360px;margin:24px;padding:28px 24px;background:#fff;border-radius:20px;box-shadow:0 8px 30px rgba(20,40,70,.08);text-align:center}
-h1{font-size:20px;margin:0 0 10px}p{font-size:14px;line-height:1.7;color:#4b5a6b;margin:0 0 18px}
-a{display:block;padding:13px;border-radius:12px;background:#2f6fb5;color:#fff;text-decoration:none;font-weight:700}</style></head>
-<body><div class="c"><h1>帳號已刪除</h1><p>你的持股、交易紀錄、自選股與設定都已從我們的資料庫清除。若之後想再使用，可以重新註冊一個新帳號。</p>
-<a href="/auth/choose">回到登入頁</a></div></body></html>"""
+def _delete_done_html(until):
+    from welcome_pages import CONTACT
+    return f"""<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>帳號已停用</title>
+<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#eef2f6;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;color:#1f2a37}}
+.c{{max-width:380px;margin:24px;padding:28px 24px;background:#fff;border-radius:20px;box-shadow:0 8px 30px rgba(20,40,70,.08)}}
+h1{{font-size:20px;margin:0 0 10px;text-align:center}}p{{font-size:14px;line-height:1.7;color:#4b5a6b;margin:0 0 14px}}
+.d{{background:#fff4d6;color:#6b4e00;border-radius:12px;padding:10px 12px}}
+a.b{{display:block;padding:13px;border-radius:12px;background:#2f6fb5;color:#fff;text-decoration:none;font-weight:700;text-align:center}}</style></head>
+<body><div class="c"><h1>帳號已停用</h1>
+<p>你的帳號已登出、停用，不會再收到通知，也不會出現在排行榜。</p>
+<p class="d">你的資料先放在封存區，<b>{until.month}/{until.day}（日）</b>結束後會永久刪除、無法救回。在那之前如果刪錯了，請聯絡經營者：{CONTACT}</p>
+<a class="b" href="/auth/choose">回到登入頁</a></div></body></html>"""
 
 
 @app.route("/web/settings/delete-account", methods=["GET", "POST"])
 @web_login_required
 def web_settings_delete_account(uid):
-    """自己刪除帳號：先看警示、勾選、輸入指定文字，後端再驗一次才真的刪。"""
+    """自己刪除帳號：先看警示、勾選、輸入指定文字，後端再驗一次，才停用並封存。"""
+    from welcome_pages import CONTACT
     msg = ""
+    until = _account_delete.purge_date(taiwan_now().date())
     if request.method == "POST":
         phrase = (request.form.get("confirm_text") or "").strip()
         if not valid_web_csrf():
             msg = "安全驗證已過期，請重新整理後再試。"
         elif request.form.get("understand") != "1":
-            msg = "請先勾選「我了解刪除後無法復原」。"
+            msg = "請先勾選「我了解刪除後帳號會停用」。"
         elif phrase != _account_delete.CONFIRM_PHRASE:
             msg = f"請完整輸入「{_account_delete.CONFIRM_PHRASE}」才能刪除。"
         else:
             conn = get_db_connection()
             try:
                 cur = conn.cursor()
-                counts = _account_delete.delete_account(cur, uid)
+                _aid, until, counts = _account_delete.archive_account(cur, uid, taiwan_now().date())
                 conn.commit()
                 cur.close()
             except Exception as exc:
@@ -43997,7 +44004,7 @@ def web_settings_delete_account(uid):
                 print(f"❌ 刪除帳號失敗：{type(exc).__name__}", flush=True)
                 msg = "刪除沒有成功，資料都還在，請稍後再試。"
             else:
-                print(f"🗑️ 使用者自行刪除帳號，共 {sum(counts.values())} 筆、{len(counts)} 張表", flush=True)
+                print(f"🗑️ 使用者自行刪除帳號（封存到 {until}），共 {sum(counts.values())} 筆、{len(counts)} 類", flush=True)
                 with _WEB_SESSION_CACHE_LOCK:
                     for key in [k for k, v in _WEB_SESSION_CACHE.items() if v[1] == str(uid)]:
                         _WEB_SESSION_CACHE.pop(key, None)
@@ -44011,13 +44018,14 @@ def web_settings_delete_account(uid):
                                 _SHARED_SNAPSHOT_MEMORY_CACHE.pop(key, None)
                 except Exception:
                     pass
-                response = make_response(_DELETE_DONE_HTML, 200)
+                response = make_response(_delete_done_html(until), 200)
                 response.delete_cookie("stockbot_token", path="/")
                 response.headers["Cache-Control"] = "no-store"
                 return response
             finally:
                 release_db_connection(conn)
     phrase_attr = html.escape(_account_delete.CONFIRM_PHRASE, quote=True)
+    until_txt = f"{until.month}/{until.day}（日）"
     body = f"""
 <style>
 .dz-wrap{{max-width:520px;margin:0 auto;padding:4px 2px 24px}}
@@ -44025,33 +44033,34 @@ def web_settings_delete_account(uid):
 .dz-alert h2{{margin:0 0 8px;font-size:19px;color:#b02323}}
 .dz-alert p,.dz-alert li{{font-size:14px;line-height:1.7;margin:0}}
 .dz-alert ul{{margin:8px 0 0;padding-left:20px}}
+.dz-when{{margin-top:12px;background:#fff4d6;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.7;color:#6b4e00}}
 .dz-keep{{margin-top:12px;background:#f3f6fa;border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.7;color:#4b5a6b}}
 .dz-form{{margin-top:14px;display:grid;gap:12px}}
 .dz-check{{display:flex;gap:10px;align-items:center;font-size:14px;line-height:1.5}}
 .dz-check input{{width:20px;height:20px;margin-top:1px;flex:none}}
 .dz-form label.t{{font-size:13px;color:#4b5a6b}}
 .dz-form input[type=text]{{width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #c9d3de;border-radius:12px;font-size:16px}}
-.dz-form .dz-btn{{padding:14px;border:0!important;border-radius:14px;background:#d64545!important;color:#fff!important;font-size:16px;font-weight:700;width:100%}}
-.dz-form .dz-btn:disabled{{background:#d9b4b4!important;opacity:.8}}
+.dz-form .dz-btn{{padding:14px;border-radius:14px;font-size:16px;font-weight:700;width:100%}}
 .dz-cancel{{display:block;text-align:center;padding:13px;border-radius:14px;background:#e8eef5;color:#2f4b6b;text-decoration:none;font-weight:700}}
 .dz-msg{{margin-top:12px;padding:10px 12px;background:#fff4d6;border-radius:12px;font-size:14px;color:#6b4e00}}
 </style>
 <div class="dz-wrap">
 <div class="dz-alert">
-<h2>⚠️ 刪除帳號：無法復原</h2>
-<p>按下刪除後，下面的資料會<b>立刻、永久</b>從資料庫清除，我們也無法幫你找回來：</p>
+<h2>⚠️ 刪除帳號</h2>
+<p>按下刪除後，帳號<b>立刻停用並登出所有裝置</b>，不再收到通知，也不會出現在排行榜。下面這些資料會被封存，之後<b>永久刪除</b>：</p>
 <ul><li>所有持股、成本、買進理由與賣出紀錄</li><li>已實現損益、交易日記、每日資產紀錄</li>
 <li>自選股、群組、價格提醒、支撐壓力提醒</li><li>排行榜名次與參加紀錄、成就勳章進度</li>
-<li>通知設定、LINE 綁定、這個帳號所有裝置上的登入</li></ul>
+<li>通知設定、LINE 綁定</li></ul>
 </div>
-<div class="dz-keep">不會被刪的：你的 Google 帳號本身（我們只存代號與 Email，且會一併刪掉）、LINE 好友關係，以及大家共用的股價與籌碼資料。若只是想換帳號或離開這台裝置，請改用「登出」，資料會保留。</div>
+<div class="dz-when"><b>{until_txt}結束後永久刪除，無法救回。</b>在那之前如果刪錯了，請聯絡經營者（{CONTACT}），可以幫你還原。</div>
+<div class="dz-keep">不會被刪的：LINE 好友關係，以及大家共用的股價與籌碼資料。若只是想換帳號或離開這台裝置，請改用「登出」，資料會保留。</div>
 {('<div class="dz-msg">' + html.escape(msg) + '</div>') if msg else ''}
 <form class="dz-form" method="post" action="/web/settings/delete-account" data-dz-form>
 {csrf_hidden_input()}
-<label class="dz-check"><input type="checkbox" name="understand" value="1" data-dz-check><span>我了解刪除後資料無法復原</span></label>
+<label class="dz-check"><input type="checkbox" name="understand" value="1" data-dz-check><span>我了解帳號會立刻停用，{until_txt}後資料永久刪除</span></label>
 <label class="t" for="dz-text">請輸入「<b>{phrase_attr}</b>」確認：</label>
 <input id="dz-text" type="text" name="confirm_text" autocomplete="off" autocapitalize="off" spellcheck="false" data-dz-text placeholder="{phrase_attr}">
-<button class="dz-btn" type="submit" data-dz-submit disabled style="background:#d64545!important;color:#fff!important;border:0!important">永久刪除我的帳號</button>
+<button class="dz-btn" type="submit" data-dz-submit disabled style="background:#d64545!important;color:#fff!important;border:0!important">刪除我的帳號</button>
 <a class="dz-cancel" href="/web/settings?s=account" data-app-nav="1">不刪了，回設定</a>
 </form></div>
 <script>(function(){{var f=document.querySelector('[data-dz-form]');if(!f)return;
@@ -44060,6 +44069,88 @@ function u(){{b.disabled=!(c.checked&&t.value.trim()==={json.dumps(_account_dele
 c.addEventListener('change',u);t.addEventListener('input',u);u();}})();</script>
 """
     return respond_page("刪除帳號", body, "settings")
+
+
+@app.route("/cron/purge-deleted-accounts", methods=["POST", "GET"])
+def cron_purge_deleted_accounts():
+    """永久刪除已過保留日（禮拜天）的封存帳號。可重複執行；GitHub 排程每天跑一次，開機時也會補跑。"""
+    if request.args.get("token") != os.environ.get("CRON_SECRET"):
+        abort(403)
+    return f"已永久刪除 {_purge_deleted_accounts()} 筆封存帳號", 200
+
+
+def _purge_deleted_accounts():
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        n = _account_delete.purge_expired(cur, taiwan_now().date())
+        conn.commit()
+        cur.close()
+        if n:
+            print(f"🧹 已永久刪除 {n} 筆封存帳號", flush=True)
+        return n
+    except Exception as exc:
+        conn.rollback()
+        print(f"⚠️ 清除封存帳號失敗：{type(exc).__name__}", flush=True)
+        return 0
+    finally:
+        release_db_connection(conn)
+
+
+@app.route("/web/admin/deleted-accounts", methods=["GET", "POST"])
+@web_login_required
+def web_admin_deleted_accounts(uid):
+    """管理員：看封存中的帳號、幫本人還原。"""
+    if not is_admin(uid):
+        return make_response("Forbidden", 403)
+    msg = ""
+    today = taiwan_now().date()
+    if request.method == "POST":
+        if not valid_web_csrf():
+            msg = "安全驗證已過期，請重新整理後再試。"
+        else:
+            try:
+                archive_id = int(request.form.get("archive_id") or 0)
+            except ValueError:
+                archive_id = 0
+            conn = get_db_connection()
+            try:
+                cur = conn.cursor()
+                ok, msg = _account_delete.restore_account(cur, archive_id, today)
+                (conn.commit if ok else conn.rollback)()
+                cur.close()
+            except Exception as exc:
+                conn.rollback()
+                print(f"❌ 還原帳號失敗：{type(exc).__name__}", flush=True)
+                msg = "還原沒有成功，封存資料都還在。"
+            finally:
+                release_db_connection(conn)
+            if msg.startswith("已還原"):
+                _line_map_forget()
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        items = _account_delete.list_archives(cur, today)
+        conn.commit()
+        cur.close()
+    finally:
+        release_db_connection(conn)
+    rows = []
+    for it in items:
+        who = html.escape(it["email"] or it["owner_ref"])
+        until = it["purge_after"]
+        note = ('<small style="color:#b02323">本人已重新註冊新帳號，要先請他刪掉新帳號才能還原</small>'
+                if it["has_new_account"] else "")
+        rows.append(
+            f'<div class="admin-panel"><b>{who}</b><br><small>{html.escape(str(it["owner_ref"]))}</small><br>'
+            f'<small>刪除於 {it["deleted_at"]:%m/%d %H:%M}，{until.month}/{until.day}（日）後永久刪除</small><br>{note}'
+            f'<form method="post">{csrf_hidden_input()}<input type="hidden" name="archive_id" value="{it["archive_id"]}">'
+            f'<button type="submit"{" disabled" if it["has_new_account"] else ""}>還原這個帳號</button></form></div>')
+    body = ('<div class="admin-wrap"><div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>已刪除的帳號</h1>'
+            '<p>使用者自己刪除的帳號先放在這裡，禮拜天過後永久刪除。本人聯絡時可以在這裡還原。</p></div>'
+            + (f'<div class="msg">{html.escape(msg)}</div>' if msg else "")
+            + ("".join(rows) or '<div class="admin-panel">目前沒有封存中的帳號。</div>') + '</div>')
+    return render_page("已刪除的帳號", body, "more")
 
 
 @app.route("/web/settings", methods=["GET", "POST"])
@@ -44214,7 +44305,7 @@ def web_settings(uid):
             '<section class="settings-panel settings-delete-panel">'
             '<div class="settings-panel-kicker" style="color:#b02323">危險操作</div>'
             '<h2>刪除我的帳號</h2>'
-            '<p>永久刪除這個帳號與全部資料（持股、交易紀錄、自選股、設定），無法復原。下一頁會再要你確認。</p>'
+            '<p>停用這個帳號並刪除全部資料（持股、交易紀錄、自選股、設定）。資料先封存到下個禮拜天，之後永久刪除。下一頁會再要你確認。</p>'
             '<a class="settings-account-btn is-danger" href="/web/settings/delete-account" data-app-nav="1">刪除帳號…</a>'
             '</section>')
     elif section == "notify":
@@ -61503,6 +61594,7 @@ def _start_boot_background_jobs():
         # 部署時新舊 process 會短暫並存；舊版只認明文權杖，等 10 分鐘舊版下線後
         # 才把剩下的明文列一次改存雜湊（用到時也會個別轉換）。
         later(600, _hash_legacy_web_sessions)
+        later(180, _purge_deleted_accounts)   # 漏跑（主機睡著）時開機補清封存帳號
         if enabled:
             _schedule_daily_snapshot_recovery()
             later(60, _market_monitor_tick)
