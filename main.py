@@ -30099,7 +30099,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/today.css?v=home-1234">
 <script defer src="/static/trade-completion.js?v=20261225-2"></script>
 <script defer src="/static/settings-theme.js?v=style-1225"></script>
-<script defer src="/static/medals.js?v=1"></script>
+<script defer src="/static/medals.js?v=2"></script>
+<script defer src="/static/medal-rewards.js?v=1"></script>
 <script defer src="/static/industry-map.js?v=35"></script>
 <script defer src="/static/position-allocation.js?v=20261222-3"></script>
 <script defer src="/static/alloc-unroll.js?v=5"></script>
@@ -41474,6 +41475,9 @@ def web_leaderboard(uid):
         return leaderboard_aligned_benchmark(curve, market_by_date, key, shown_return,
                                              _today, season_info["start"], month_info["start"])
 
+    medal_looks = _medal_name_looks({str(r.get("user_id") or "").strip() for rows in (boards[b] for b in ("short", "long", "season", "month"))
+                                     for r in rows if not r.get("is_bot")})
+
     def board_rows(rows, key, status_map):
         """用手機優先的簡潔卡片呈現榜單，明細只在使用者主動展開時讀取。"""
         if not rows:
@@ -41557,11 +41561,12 @@ def web_leaderboard(uid):
                       if is_bot else render_member_holdings(r.get("detail")))
             participant_label = ("ETF 對照" if is_benchmark else "策略機器人") if is_bot else ("我" if mine else "")
             participant_tag = f'<small class="lb-participant">{participant_label}</small>' if participant_label else ""
+            look = medal_looks.get(str(r.get("user_id") or "").strip()) or ("", "", "")
             out.append(f"""
-<details class="lb-member" data-personal="{str(mine).lower()}" data-place="{current_rank}"{rise_attr}>
+<details class="lb-member" data-personal="{str(mine).lower()}" data-place="{current_rank}"{rise_attr}{look[0]}>
   <summary class="lb-member-trigger">
     <span class="lb-place">{rank}</span>
-    <span class="lb-name"><b>{nickname}</b>{participant_tag}</span>
+    <span class="lb-name"><b{look[1]}>{nickname}</b>{look[2]}{participant_tag}</span>
     <span class="lb-movement">{movement}</span>
     <span class="lb-return"><strong class="lb-performance {cls}">{return_text}</strong>{relative_badge}</span>
     <span class="lb-chevron" aria-hidden="true"></span>
@@ -43452,6 +43457,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
     body = f"""
 {f'<div class="msg">{msg}</div>' if msg else ''}
 <link rel="stylesheet" href="/static/leaderboard.css?v=8">
+<link rel="stylesheet" href="/static/medal-names.css?v=1">
 <div id="leaderboard-page">
 <header class="lb-controls">
   {tabs}
@@ -60542,7 +60548,7 @@ _MEDALS_MEMO = {}
 
 
 def _medal_items(uid):
-    """這個人的 21 枚勳章：(清單, 收盤紀錄第一天)；算好的留兩分鐘，解鎖過哪些另外讀。"""
+    """這個人的全部勳章：(清單, 收盤紀錄第一天)；算好的留兩分鐘，解鎖過哪些另外讀。"""
     import medals
     today, saved = taiwan_today(), _MEDALS_MEMO.get(uid)
     if not saved or time.monotonic() - saved[0] > 120 or saved[1] != today:
@@ -60572,13 +60578,49 @@ def _medal_items(uid):
     return medals.payload(saved[2], set((seen.get("payload") or {}).get("ids") or [])), saved[3]
 
 
+def _medal_wear(uid, items=None):
+    """身上換了哪些獎勵；有給 items 就順便核對，不再擁有的拿下來。"""
+    import medals
+    key = medals.WEAR_KEY + medals.scope(uid)
+    saved = _load_shared_data_snapshot(key, max_age_seconds=20 * 366 * 86400) or {}
+    wear = (saved.get("payload") or {}).get("wear") or {}
+    if items is None:
+        return wear
+    kept = medals.allowed(wear, items)
+    # 一枚都沒有多半是紀錄暫時讀不到，不要因此把換好的東西清掉。
+    if kept != wear and any(i["got"] for i in items) and _save_medal_wear(uid, kept):
+        print("🏅 勳章獎勵：不再擁有的已拿下", flush=True)
+    return kept
+
+
+def _save_medal_wear(uid, wear):
+    import medals
+    saved = _save_shared_data_snapshot(medals.WEAR_KEY + medals.scope(uid), {"wear": wear}, data_date=taiwan_today(),
+                                       source_meta={"kind": "medals_wear"})
+    if saved:
+        _web_fragment_cache_clear("leaderboard")
+    return saved
+
+
+def _medal_name_looks(user_ids):
+    """排行榜上每個人的名字樣式；讀不到就照原本的樣子，不影響排行榜。"""
+    import medals
+    keys = {medals.WEAR_KEY + medals.scope(user_id): user_id for user_id in user_ids if user_id}
+    try:
+        rows = _load_shared_data_snapshots_bulk(sorted(keys), max_age_seconds=20 * 366 * 86400) or {}
+    except Exception as e:
+        print(f"⚠️ 名字樣式讀取失敗：{type(e).__name__}", flush=True)
+        return {}
+    return {keys[key]: medals.name_look((row or {}).get("payload")) for key, row in rows.items() if key in keys}
+
+
 @app.get("/web/medals")
 @web_login_required
 def web_medals(uid):
     """成就勳章：從「更多」進來的勳章牆。"""
     import medals
     items, since = _medal_items(uid)
-    return respond_page("成就勳章", medals.render_page(items, uid, current_web_csrf_token(), since), "more")
+    return respond_page("成就勳章", medals.render_page(items, uid, current_web_csrf_token(), since, _medal_wear(uid, items)), "more")
 
 
 @app.get("/web/api/medals/new")
@@ -60589,6 +60631,7 @@ def web_medals_new(uid):
     items, _ = _medal_items(uid)
     return jsonify(scope=medals.scope(uid), csrf=current_web_csrf_token(), total=len(items),
                    got=sum(1 for i in items if i["got"] and not i["fresh"]),
+                   sets=medals.sets(items), names=medals.REWARD_NAMES, wear=_medal_wear(uid, items),
                    medals=[i for i in items if i["fresh"]]), 200, {"Cache-Control": "no-store"}
 
 
@@ -60606,6 +60649,26 @@ def web_medals_seen(uid):
                                           source_meta={"kind": "medals_seen"}):
             return jsonify(error="暫時存不起來"), 503
     return jsonify(ok=True)
+
+
+@app.route("/web/api/medals/wear", methods=["GET", "POST"])
+@web_login_required
+def web_medals_wear(uid):
+    """集滿一套送的獎勵：看現在換了哪些、換上或拿下一樣。只收真的集滿的那幾套。"""
+    import medals
+    if request.method == "GET":
+        return jsonify(wear=_medal_wear(uid)), 200, {"Cache-Control": "no-store"}
+    if not valid_web_csrf(uid):
+        return jsonify(error="安全驗證失敗"), 403
+    kind, key = request.form.get("kind", ""), request.form.get("id", "")
+    items, _ = _medal_items(uid)
+    if kind not in medals.REWARD_KINDS or (key and not medals.allowed({kind: key}, items)):
+        return jsonify(error="這一套還沒集滿"), 400
+    wear = _medal_wear(uid, items)
+    wear = {k: v for k, v in {**wear, kind: key}.items() if v}
+    if not _save_medal_wear(uid, wear):
+        return jsonify(error="暫時存不起來"), 503
+    return jsonify(wear=wear)
 
 
 _SWING_JOB = {"at": 0.0, "done": ""}

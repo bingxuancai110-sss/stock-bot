@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   if (window.StockBotMedals) return;
-  var V = '1', OUT = 'cubic-bezier(.22,.8,.26,1)';
+  var V = '2', OUT = 'cubic-bezier(.22,.8,.26,1)';
   var CHECK = 'stockbot-medals-check', COUNT = 'stockbot-medals-count';
   var still = matchMedia('(prefers-reduced-motion: reduce)'), stage = null, maps = {};
   var SPARK = { gold: ['#ffe9a8', '#ffc23d', '#fff'], silver: ['#fff', '#cfdcf0', '#8fb4e8'], rose: ['#ffd9c7', '#ff9c78', '#fff'], iris: ['#8ff0ff', '#ff9be8', '#fff2a8', '#b8a6ff'] };
@@ -250,6 +250,17 @@
     };
   }
   var queue = Promise.resolve();
+  // 打開勳章之後重數每一套；這一次剛集滿的回傳出來，馬上把獎勵拿給他看。
+  function finish(pack) {
+    var won = null;
+    pack.sets.forEach(function (set) {
+      set.have = pack.medals.filter(function (m) { return m.group === set.group && m.got && !m.fresh; }).length + (set.before || 0);
+      if (!set.done && set.have >= set.total) { set.done = true; won = won || set; }
+    });
+    return won;
+  }
+  // 等「看過了」都存好再開，不然按「換上」時那邊還不知道已經集滿。
+  function reward(pack, set) { return queue.then(function () { if (window.StockBotRewards) window.StockBotRewards.open(set, pack); }); }
   function remember(scope, got, total) { write(COUNT, scope + ':' + got + ':' + total); }
 
   function wall() {
@@ -267,8 +278,13 @@
         cell.classList.remove('is-fresh'); cell.classList.add('is-lit');
         cell.querySelector('img').src = pic(m.id); cell.querySelector('small').textContent = m.got;
         if (!still.matches) cell.querySelector('.md-pic').animate([{ transform: 'scale(.7)' }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,1.2,.35,1)' });
-        var tally = cell.closest('.md-group').querySelector('h2 span');
-        tally.textContent = cell.closest('.md-group').querySelectorAll('.is-lit').length + tally.textContent.replace(/^\d+/, '');
+      });
+      pack.sets.forEach(function (set) {
+        var group = page.querySelector('[data-set="' + set.group + '"]'), gift = group.querySelector('.md-gift');
+        group.querySelector('h2 span').textContent = set.have + ' / ' + set.total;
+        gift.classList.toggle('is-done', set.done);
+        gift.querySelector('small').textContent = set.done ? '已經是你的了' : '集滿送，還差 ' + (set.total - set.have) + ' 枚';
+        gift.querySelector('em').textContent = set.done ? '換上' : '看看';
       });
       page.querySelector('[data-md-count]').textContent = count();
       remember(pack.scope, count(), pack.medals.length);
@@ -276,10 +292,15 @@
       if (button) { if (left) button.querySelector('b').textContent = left + ' 枚可以解鎖'; else button.remove(); }
     }
     page.addEventListener('click', function (e) {
+      var gift = e.target.closest('[data-md-gift]');
+      if (gift) { reward(pack, pack.sets.filter(function (set) { return set.group === gift.dataset.mdGift; })[0]); return; }
       var all = e.target.closest('[data-md-open-all]'), one = e.target.closest('[data-md]');
       if (!all && !one) return;
       var list = all ? pack.medals.filter(function (m) { return m.fresh; }) : [by[one.dataset.md]];
-      open(list, { unlock: list[0] && list[0].fresh, wall: true, seen: function (m) { if (m.fresh) save(m); } }).then(settle);
+      open(list, { unlock: list[0] && list[0].fresh, wall: true, seen: function (m) { if (m.fresh) save(m); } }).then(function (list) {
+        var won = finish(pack); settle(list);
+        if (won) reward(pack, won).then(function () { document.dispatchEvent(new CustomEvent('stockbot:medalsets', { detail: pack.sets })); });
+      });
     });
   }
 
@@ -309,12 +330,13 @@
         write(CHECK, day);
         remember(pack.scope, pack.got, pack.total);
         if (!pack.medals.length) return;
+        pack.sets.forEach(function (set) { set.before = set.have; });
         // 先把動畫要用的東西抓好，跳出來就能直接演。
         return Promise.all([style(), engine(), load(pack.medals[0].id)]).then(function show() {
           if (location.pathname !== '/web/portfolio') return;
           if (busy()) { setTimeout(show, 3000); return; }
           var save = saver(pack);
-          open(pack.medals, { unlock: true, seen: function (m) { save(m); pack.got++; remember(pack.scope, pack.got, pack.total); } });
+          open(pack.medals, { unlock: true, seen: function (m) { save(m); pack.got++; remember(pack.scope, pack.got, pack.total); } }).then(function () { var won = finish(pack); if (won) reward(pack, won); });
         });
       }).catch(function () { /* 這次沒問到，下次進今日頁再問 */ });
     }, 2600);
@@ -322,7 +344,7 @@
   function busy() { return !!stage || document.hidden || !document.getElementById('hv2') || !!document.querySelector('dialog[open],.sb-nq-float,[aria-modal="true"]:not([hidden])'); }
 
   function ready() { wall(); entry(); nudge(); }
-  window.StockBotMedals = { open: open };
+  window.StockBotMedals = { open: open, busy: busy };
   document.addEventListener('stockbot:pagecontentready', ready);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
 })();

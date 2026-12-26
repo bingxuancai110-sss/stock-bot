@@ -1,0 +1,20 @@
+/* 勳章獎勵：換上背景的主卡、預覽、試用提示。換了背景就固定用淺色字，不管現在哪一種風格。 */
+.mr-bg,.mr-line,.mr-card{position:relative!important;isolation:isolate}
+.mr-bg{overflow:hidden!important;--rf-hero:#0b1626!important;--rf-hero-ink:#fff!important;--rf-hero-soft:#dbe7f2!important;--rf-hero-up:#ffaaa6!important;--rf-hero-down:#86e8c4!important;--rf-hero-line:rgb(255 255 255/.24)!important;text-shadow:0 1px 5px rgb(2 8 18/.6)}
+.mr-back,.mr-veil,.mr-fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:inherit}
+.mr-back{z-index:-2}.mr-veil{z-index:-1;background:linear-gradient(180deg,rgb(3 9 20/.36) 0,rgb(3 9 20/.10) 36%,rgb(3 9 20/calc(.18 + var(--v,0))) 66%,rgb(3 9 20/calc(.52 + var(--v,0))) 84%,rgb(3 9 20/.8) 100%)}
+.mr-fx{z-index:1}.mr-party{z-index:4}
+.mr-line .duel-me{opacity:0!important}
+.mr-trial{position:fixed;z-index:9000;left:12px;top:calc(14px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:6px;padding:4px 4px 4px 18px;border-radius:99px;background:#10243a;color:#fff;font-size:15px;font-weight:650;white-space:nowrap;box-shadow:0 8px 24px rgb(8 20 36/.35);font-variant-numeric:tabular-nums}
+.mr-trial[hidden]{display:none}.mr-trial button{min-height:40px;margin:0;padding:0 16px;border:0;border-radius:99px;background:rgb(255 255 255/.18);color:#fff;font:inherit}
+dialog.mr-sheet{width:min(100%,430px);max-width:none;max-height:94dvh;margin:auto auto 0;padding:8px 16px calc(18px + env(safe-area-inset-bottom,0px));border:0;border-radius:24px 24px 0 0;overflow:auto;background:var(--st-surface,#fff);color:var(--st-ink,#13283b);box-sizing:border-box}
+dialog.mr-sheet::backdrop{background:rgb(8 18 32/.55)}
+.mr-head{display:flex;align-items:center;justify-content:space-between}.mr-sheet h2{margin:0;font-size:21px;font-weight:750;color:inherit}
+.mr-sheet button{min-height:44px;margin:0;padding:0 16px;border:0;border-radius:99px;background:var(--st-soft,#e8eef4);color:var(--st-ink,#13283b);font:inherit;font-size:15px;font-weight:650;box-shadow:none}
+.mr-sheet .mr-x{padding:0;width:44px;background:none;font-size:18px}
+.mr-card{height:300px;margin:6px 0 10px;border-radius:20px;overflow:hidden;background:linear-gradient(150deg,#10263d,#1b4b71);color:#fff}
+.mr-card>small,.mr-card>b,.mr-card>em{position:absolute;left:20px;color:#fff}.mr-card>small{top:16px;font-size:14px}.mr-card>b{top:34px;font-size:42px;line-height:1.15;font-weight:800;color:#ffaaa6;font-variant-numeric:tabular-nums}.mr-card>em{bottom:14px;font-size:13px;font-style:normal;color:#dbe7f2}
+.mr-card svg{position:absolute;inset:0;width:100%;height:100%}.mr-card path{stroke:#fff;stroke-width:2.6;stroke-linejoin:round}
+.mr-row{display:flex;align-items:center;gap:8px;min-height:62px;border-bottom:1px solid var(--st-line,#e3eaf1)}.mr-row>div{flex:1;min-width:0}.mr-row small{display:block;font-size:13px;color:var(--st-ink-soft,#586b7d)}.mr-row b{font-size:18px;font-weight:700}
+.mr-sheet .mr-row .is-main,.mr-sheet .mr-go{background:var(--st-accent,#17539a);color:var(--st-accent-ink,#fff)}
+.mr-say{margin:10px 0;font-size:14px;color:var(--st-ink-soft,#586b7d)}.mr-sheet .mr-go{display:block;width:100%;min-height:50px;font-size:16px}

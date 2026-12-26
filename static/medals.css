@@ -12,7 +12,18 @@
 .md-entry-pics img:nth-child(2){left:33px;top:0;width:72px;height:72px;z-index:1}
 
 #app-page-content .md-page{display:grid;gap:14px;padding:6px 0 22px}
-#app-page-content .md-top{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:16px;padding:16px 18px;border-radius:20px;background:var(--st-hero,linear-gradient(132deg,#244D68,#356B86));color:var(--st-hero-ink,#fff)}
+/* 成就卡：底色先有，光澤由 medal-rewards.js 畫上去。 */
+#app-page-content .md-top{--card:linear-gradient(135deg,#17456f,#2f79b4);position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:16px 20px;padding:20px 18px 18px;border-radius:20px;background:var(--card);color:#fff}
+#app-page-content .md-top[data-level="1"]{--card:linear-gradient(135deg,#c3ccd6,#eef2f6);color:#17293b}
+#app-page-content .md-top[data-level="2"]{--card:linear-gradient(135deg,#dba63a,#ffe39a);color:#3a2500}
+#app-page-content .md-top[data-level="3"]{--card:linear-gradient(135deg,#c9b8f5,#b9ecf2);color:#1c1f4a}
+#app-page-content .md-top[data-level="4"]{--card:linear-gradient(135deg,#0c0d12,#2a2c36);color:#ffe2a0}
+.md-top>canvas{position:absolute;z-index:-1;inset:0;width:100%;height:100%;opacity:0;transition:opacity .28s cubic-bezier(.22,.8,.26,1)}
+.md-top>canvas.is-drawn{opacity:1}
+#app-page-content .md-level{display:grid;gap:3px;justify-items:end;text-align:right}
+#app-page-content .md-level b{font-size:20px;font-weight:750;color:inherit!important}
+#app-page-content .md-level small{font-size:13px;color:inherit!important;font-variant-numeric:tabular-nums}
+#app-page-content .md-top>button{grid-column:1/-1}
 #app-page-content .md-count{display:grid;gap:2px}
 #app-page-content .md-count small{font-size:12px;color:inherit!important;opacity:.85}
 #app-page-content .md-count b{font-size:42px;line-height:1;font-weight:700;color:inherit;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -33,7 +44,9 @@
 #app-page-content .md-group{padding:14px 10px 16px;border-radius:20px;background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 6px 18px rgb(16 40 64/.06))}
 #app-page-content .md-group h2{display:flex;justify-content:space-between;align-items:baseline;margin:0 8px 12px!important;font-size:16px!important;font-weight:700!important;color:var(--st-ink,#13283b)!important}
 #app-page-content .md-group h2 span{font-size:12.5px;font-weight:500;color:var(--st-ink-soft,#586b7d);font-variant-numeric:tabular-nums}
-#app-page-content .md-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 4px}
+#app-page-content .md-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:18px 4px}
+#app-page-content .md-cell{grid-column:span 2}
+#app-page-content .md-cell:nth-child(4){grid-column:2/span 2}
 #app-page-content .md-cell{display:grid;justify-items:center;align-content:start;gap:3px;min-width:0;margin:0;padding:0 2px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--st-ink,#13283b);font:inherit;text-align:center;-webkit-tap-highlight-color:transparent}
 .md-pic{position:relative;display:block;width:96px;height:96px;margin-bottom:7px;transition:transform .12s cubic-bezier(.22,.8,.26,1);animation:md-in .42s cubic-bezier(.2,1.2,.35,1) calc(var(--n)*36ms) backwards}
 .md-pic::after{content:"";position:absolute;z-index:0;left:14%;right:14%;bottom:-7px;height:12px;border-radius:50%;background:radial-gradient(closest-side,rgb(16 34 54/.34),transparent)}
@@ -45,6 +58,15 @@
 #app-page-content .md-cell .md-bar{width:62px;margin-top:3px}
 #app-page-content .md-cell.is-fresh small{padding:2px 9px;border-radius:99px;background:#ffdf85;color:#4a3000!important;font-weight:650}
 .is-fresh .md-pic::before{content:"";position:absolute;inset:-9px;border-radius:50%;background:radial-gradient(closest-side,rgb(255 196 61/.75),rgb(255 196 61/0));animation:md-glow 1.6s cubic-bezier(.45,.05,.3,1) infinite alternate}
+#app-page-content .md-gift{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;margin:16px 0 0;padding:8px 10px;border:0;border-radius:16px;background:var(--st-soft,#eef2f6);color:var(--st-ink,#13283b);box-shadow:none;font:inherit;text-align:left;-webkit-tap-highlight-color:transparent;transition:transform .12s cubic-bezier(.22,.8,.26,1)}
+#app-page-content .md-gift:active{transform:scale(.98)}
+.md-swatch{flex:none;width:48px;height:48px;border-radius:12px;background:url("/static/medals/rewards.webp?v=2") calc(var(--i,0)*100%/7) 0/800% 100%}
+.md-swatch[data-bg=onyx]{--i:1}.md-swatch[data-bg=city]{--i:2}.md-swatch[data-bg=snow]{--i:3}.md-swatch[data-bg=dawn]{--i:4}.md-swatch[data-bg=sea]{--i:5}.md-swatch[data-bg=rain]{--i:6}.md-swatch[data-bg=mint]{--i:7}
+#app-page-content .md-gift span{display:grid;flex:1;gap:2px;min-width:0}
+#app-page-content .md-gift small{font-size:12.5px;color:var(--st-ink-soft,#586b7d)}
+#app-page-content .md-gift b{font-size:15px;font-weight:700;line-height:1.35;color:inherit}
+#app-page-content .md-gift em{flex:none;padding:7px 14px;border-radius:99px;background:var(--st-surface,#fff);color:var(--st-accent,#17539a);font-size:14px;font-style:normal;font-weight:650}
+#app-page-content .md-gift.is-done em{background:var(--st-accent,#17539a);color:var(--st-accent-ink,#fff)}
 #app-page-content .md-foot{margin:0;padding:0 8px;font-size:12px;color:var(--st-ink-soft,#586b7d);text-align:center}
 @keyframes md-in{from{opacity:0;transform:translateY(10px) scale(.8)}}
 @keyframes md-glow{from{opacity:.35;transform:scale(.9)}to{opacity:1;transform:scale(1.05)}}
@@ -73,7 +95,7 @@ dialog.md-stage::backdrop{background:none}
 .md-stage .md-next{width:min(100%,320px);border-radius:99px!important;background:#fff;color:#13283b;font-size:16px;font-weight:700}
 .md-stage .md-more{padding:0 18px;background:none;color:#c5d3e2;font-size:14px}
 .md-stage .md-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
-@media (min-width:700px){#app-page-content .md-grid{grid-template-columns:repeat(6,minmax(0,1fr))}#app-page-content .md-top{grid-template-columns:auto minmax(0,380px);justify-content:space-between}}
+@media (min-width:700px){#app-page-content .md-grid{grid-template-columns:repeat(5,minmax(0,1fr))}#app-page-content .md-grid .md-cell{grid-column:auto}}
 @media (prefers-reduced-motion:reduce){.md-pic,.is-fresh .md-pic::before{animation:none}.md-stage .md-words>*,.md-stage .md-foot-bar{transition:none}}
 /* 深色風格會把所有按鈕改成深色底，這裡蓋回來 (同一層才壓得過，見 theme-styles.css 開頭)。 */
 @layer sbstyle{
