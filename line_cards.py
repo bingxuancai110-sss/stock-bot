@@ -53,7 +53,7 @@ def say(label, words, style="link"):
 
 
 def card(kind, title, body, buttons=(), when="", size="mega", lead=""):
-    """lead：抬頭標題下面那句重點，一眼看懂今天怎麼了。"""
+    """lead：抬頭標題下面一小行，十個字以內，沒有就不放。"""
     head = [text(kind, "xs", BLUE, weight="bold", flex=1)]
     if when:
         head.append(text(when, "xs", FAINT, align="end", flex=0))
@@ -133,7 +133,7 @@ def stock_row(name, code, right, color=INK, under="", first=False, middle=""):
 
 
 def more(total, shown, unit="檔"):
-    return [text(f"還有 {total - shown} {unit}，都在網頁裡", "xs", FAINT, margin="lg")] if total > shown else []
+    return [text(f"還有 {total - shown} {unit}", "xs", FAINT, margin="lg")] if total > shown else []
 
 
 def between(low, high, now):
@@ -162,14 +162,14 @@ def day_cells(quote):
     shade = lambda value: INK if not value or not prev else tone(value - prev) if value != prev else INK
     pairs = [(label, price(quote.get(key)), shade(quote.get(key))) for label, key in (("開盤", "open"), ("最高", "high"), ("最低", "low"))]
     now, ratio = quote.get("now"), quote.get("ratio")
-    away = lambda key: f"{'在上面' if now >= quote[key] else '在下面'} {abs(now / quote[key] - 1) * 100:.1f}%" if now and quote.get(key) else ""
-    pairs += [("成交量", f"{quote['volume']:,.0f} 張" if quote.get("volume") else "", INK, f"平常的 {ratio:.1f} 倍" if ratio else ""), ("月線", price(quote.get("ma20")), INK, away("ma20")), ("季線", price(quote.get("ma60")), INK, away("ma60"))]
+    away = lambda key: move((now / quote[key] - 1) * 100, 1) if now and quote.get(key) else ""
+    pairs += [("成交量", f"{quote['volume']:,.0f} 張" if quote.get("volume") else "", INK, f"{ratio:.1f} 倍" if ratio else ""), ("月線", price(quote.get("ma20")), INK, away("ma20")), ("季線", price(quote.get("ma60")), INK, away("ma60"))]
     return cells(pairs)
 
 
 def spans(rows):
     """一排期間漲跌：[(1 週, 2.1, 大盤同期 0.8)]"""
-    return cells([(label, move(value, 1), tone(value), f"大盤 {move(market[0], 1 if abs(market[0]) < 10 else 0)}" if market and market[0] is not None else "") for label, value, *market in rows if value is not None], 4)
+    return cells([(label, move(value, 1), tone(value), move(market[0], 1) if market and market[0] is not None else "") for label, value, *market in rows if value is not None], 4)
 
 
 def mine(held):
@@ -190,7 +190,7 @@ def stock(name, code, now, change, pct, *, quote=None, support=None, resistance=
     """
     kind = industry or "個股"
     first = [quote_head(now, change, pct), *day_cells({"now": now, **(quote or {})}), *between(support, resistance, now)]
-    first += section("近期表現", *spans(trend)) + mine(held)
+    first += section("近期表現", *spans(trend), side="下排是大盤") + mine(held)
     second = section("法人買賣", *(table(["今天", "近 10 日", "連續"], [[who, lots(today), lots(total), run_text(run)] for who, today, total, run in parties]) if parties else []), side="張")
     second += section("基本面", *cells(basics)) + section("籌碼", *cells(chips))
     second += section("新聞", *[headline(*row) for row in news_rows[:2]])
@@ -214,7 +214,7 @@ def deck(cards):
 def etf(name, code, now, change, pct, *, quote=None, trend=(), facts=(), dividends=(), held=None, url=None, when="", watched=False, lead=""):
     """facts：[(類型, 高股息)]；dividends：[(日期, 金額)]，最近的在前。"""
     body = [quote_head(now, change, pct), *day_cells({"now": now, **(quote or {})})]
-    body += section("近期表現", *spans(trend)) + section("這檔 ETF", *[fact(*pair) for pair in facts])
+    body += section("近期表現", *spans(trend), side="下排是大盤") + section("這檔 ETF", *[fact(*pair) for pair in facts])
     body += section("最近配息", *[fact(day, amount) for day, amount in dividends[:2]], side="每股") + mine(held)
     return card("ETF", f"{name} {code}", body, [url and link("看完整分析", url), None if watched else say("加入自選", f"加 {code}")], when, lead=lead)
 
@@ -224,13 +224,13 @@ def watchlist(rows, total, url=None, when="", up=0, down=0, lead=""):
     body = []
     for i, (name, code, now, pct, under, low, high) in enumerate(rows[:MAX_ROWS]):
         levels = [f"{label} {price(value)}" for label, value in (("支撐", low), ("壓力", high)) if value]
-        row = stock_row(name, code, move(pct), tone(pct), "\n".join(part for part in (under, "　".join(levels)) if part), not i, price(now))
+        row = stock_row(name, code, move(pct), tone(pct), "　".join(part for part in (under, *levels) if part), not i, price(now))
         body.append(row)
     return card("自選股", f"{total} 檔，{up} 漲 {down} 跌", body + more(total, len(rows[:MAX_ROWS])), [url and link("打開自選股", url)], when, lead=lead)
 
 
 def holdings(summary, rows, total, url=None, when="", lead=""):
-    """summary：value day_profit day_pct profit profit_pct cash up down market_pct notes[一句話]；
+    """summary：value day_profit day_pct profit profit_pct cash up down market_pct notes[(股名, 幾個字)]；
     rows：[{name code pct shares cost now profit profit_pct}]，市值大的在前。"""
     body = [text("今天", "xs", FAINT),
             box([text(money(summary["day_profit"]), "xxl", tone(summary["day_profit"]), weight="bold", flex=0),
@@ -243,7 +243,7 @@ def holdings(summary, rows, total, url=None, when="", lead=""):
             box([box([text(row["name"], "md", weight="bold", flex=0), text(row["code"], "xs", FAINT, flex=1, gravity="bottom", margin="sm")], "horizontal", flex=6),
                  text(price(row["now"]), "sm", align="end", gravity="center", flex=3), text(move(row["pct"]), "sm", tone(row["pct"]), weight="bold", align="end", gravity="center", flex=3)], "horizontal"),
             box([text(f"{row['shares']:,.0f} 股　成本 {price(row['cost'])}", "xs", SOFT, flex=6), text(f"{money(row['profit'])}　{move(row['profit_pct'], 1)}", "xs", tone(row["profit"]), align="end", flex=6)], "horizontal", margin="xs")], margin="lg"))
-    return card("我的持股", f"{total} 檔，{summary['up']} 漲 {summary['down']} 跌", body + section("要留意", *[note(line, margin="md") for line in summary.get("notes", ())[:3]]) + section("每一檔", *lines, side="下排是總賺賠") + more(total, len(rows[:MAX_ROWS])), [url and link("打開持股頁", url)], when, lead=lead)
+    return card("我的持股", f"{total} 檔，{summary['up']} 漲 {summary['down']} 跌", body + section("要留意", *[fact(*pair) for pair in summary.get("notes", ())[:3]]) + section("每一檔", *lines, side="總賺賠") + more(total, len(rows[:MAX_ROWS])), [url and link("打開持股頁", url)], when, lead=lead)
 
 
 def shared_portfolio(owner, rows, cash=None, logs=(), url=None, when="", lead=""):
