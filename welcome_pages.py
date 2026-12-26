@@ -57,7 +57,7 @@ def _head(title, description, url_path):
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="台股 BOT">
 <link rel="manifest" href="/web/manifest.json">
-<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=2">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=3">
 <link rel="stylesheet" href="/static/welcome.css?v={WELCOME_CSS_VERSION}">
 <script defer src="/static/welcome.js?v={WELCOME_JS_VERSION}"></script>
 <title>{title}</title>
