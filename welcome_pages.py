@@ -10,8 +10,8 @@ WELCOME_JS_VERSION = "wl-15"
 ABOUT_SHOT_VERSION = "6"
 
 # 隱私說明、使用條款和常見問題共用。還沒決定的留 None，頁面會寫「尚未公布」，不要自己編。
-OPERATOR_NAME = None   # 經營者名稱
-CONTACT = None         # 聯絡方式（Email 或 LINE）
+OPERATOR_NAME = "蔡秉軒"   # 經營者名稱
+CONTACT = 'LINE 官方帳號 <a href="https://line.me/R/ti/p/@731ilkmb" rel="noopener">@731ilkmb</a>'         # 聯絡方式（Email 或 LINE）
 FEE_NOTE = None        # 收費方式與以後的打算
 POLICY_UPDATED = "2026/12/26"
 
