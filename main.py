@@ -8560,7 +8560,8 @@ def _filter_voided_same_day_realized_trades(user_id, trades):
     if not voided_ids:
         return raw
 
-    voided_reduce_keys = set()
+    # 同價賣兩次就有兩筆日誌：要記筆數，有幾筆撤回就濾幾筆。
+    voided_reduce_keys = {}
     for log in logs:
         lid = int(log.get("id") or 0)
         action = str(log.get("action") or "").strip()
@@ -8570,18 +8571,18 @@ def _filter_voided_same_day_realized_trades(user_id, trades):
         day = _position_change_date(log.get("trade_date"))
         price = log.get("trade_price")
         price_key = round(float(price), 6) if price is not None else None
-        voided_reduce_keys.add((str(log.get("code") or "").strip(), day, abs(delta), price_key))
+        key = (str(log.get("code") or "").strip(), day, abs(delta), price_key)
+        voided_reduce_keys[key] = voided_reduce_keys.get(key, 0) + 1
 
-    used = set()
     filtered = []
-    for idx, trade in enumerate(raw):
+    for trade in raw:
         day = _position_change_date(trade.get("sold_on"))
         price = trade.get("sell_price")
         key = (str(trade.get("code") or "").strip(), day,
                int(trade.get("shares") or 0),
                round(float(price), 6) if price is not None else None)
-        if key in voided_reduce_keys and key not in used:
-            used.add(key)
+        if voided_reduce_keys.get(key):
+            voided_reduce_keys[key] -= 1
             continue
         filtered.append(trade)
     return filtered
