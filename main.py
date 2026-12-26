@@ -28530,7 +28530,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="台股 BOT">
 <link rel="manifest" href="/web/manifest.json">
-<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=2">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=3">
 {IOS_SPLASH_LINKS}
 <script src="/static/haptics.js?v=16" defer></script>
 <title>{title}｜台股 BOT</title>
@@ -30066,7 +30066,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/app-shell.css?v=layout-1225b">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-18">
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1226b">
-<script defer src="/static/motion-core.js?v=2"></script>
+<script defer src="/static/motion-core.js?v=3"></script>
 <script defer src="/static/motion-travel.js?v=2"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
 <script defer src="/static/motion-depth.js?v=2"></script>
@@ -30099,7 +30099,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/today.css?v=home-1234">
 <script defer src="/static/trade-completion.js?v=20261225-2"></script>
 <script defer src="/static/settings-theme.js?v=style-1225"></script>
-<script defer src="/static/medals.js?v=1"></script>
+<script defer src="/static/medals.js?v=2"></script>
+<script defer src="/static/medal-rewards.js?v=1"></script>
 <script defer src="/static/industry-map.js?v=35"></script>
 <script defer src="/static/position-allocation.js?v=20261222-3"></script>
 <script defer src="/static/alloc-unroll.js?v=5"></script>
@@ -30109,7 +30110,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/review-boot.js?v=1"></script>
 <script defer src="/static/fugle-live.js?v=20261221-2"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1228">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-36">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-37">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-4">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1227"></script>
@@ -34167,19 +34168,19 @@ def web_pwa_manifest():
         "description": "台股投資、持股、盤前、選股與行事曆工具",
         "categories": ["finance"],
         "icons": [
-            {"src": "/static/app-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/static/app-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-            {"src": "/static/app-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+            {"src": "/static/app-icon-192.png?v=3", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/static/app-icon-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/static/app-icon-maskable-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
             {"src": "/web/app-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
         ],
         # 長按主畫面圖示的快捷入口（Android／桌面 Chrome 支援；iPhone 目前不顯示）。
         "shortcuts": [
             {"name": "持股", "short_name": "持股", "url": "/web/positions",
-             "icons": [{"src": "/static/app-icon-192.png", "sizes": "192x192", "type": "image/png"}]},
+             "icons": [{"src": "/static/app-icon-192.png?v=3", "sizes": "192x192", "type": "image/png"}]},
             {"name": "選股工作台", "short_name": "選股", "url": "/web/workbench",
-             "icons": [{"src": "/static/app-icon-192.png", "sizes": "192x192", "type": "image/png"}]},
+             "icons": [{"src": "/static/app-icon-192.png?v=3", "sizes": "192x192", "type": "image/png"}]},
             {"name": "主動式 ETF", "short_name": "主動ETF", "url": "/web/active-etf",
-             "icons": [{"src": "/static/app-icon-192.png", "sizes": "192x192", "type": "image/png"}]},
+             "icons": [{"src": "/static/app-icon-192.png?v=3", "sizes": "192x192", "type": "image/png"}]},
         ],
     })
 
@@ -34230,7 +34231,7 @@ def web_offline_page():
 
 @app.route('/web/app-icon.svg')
 def web_pwa_icon():
-    svg="""<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='42' fill='#315E9B'/><rect x='32' y='42' width='128' height='108' rx='20' fill='#fff'/><path d='M48 124L75 96l22 16 43-48' fill='none' stroke='#D93025' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'/><path d='M53 137h86' stroke='#315E9B' stroke-width='7' stroke-linecap='round'/><path d='M55 66h34' stroke='#315E9B' stroke-width='8' stroke-linecap='round'/></svg>"""
+    svg="""<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#4C82C6'/><stop offset='1' stop-color='#27528C'/></linearGradient></defs><rect width='1024' height='1024' rx='224' fill='url(#g)'/><rect x='212' y='262' width='600' height='500' rx='112' fill='#fff'/><path d='M308 626L436 494L532 564L716 366' fill='none' stroke='#E23A2E' stroke-width='66' stroke-linecap='round' stroke-linejoin='round'/></svg>"""
     resp = make_response(svg)
     resp.headers['Content-Type'] = 'image/svg+xml'
     return resp
@@ -35534,7 +35535,9 @@ def web_positions(uid):
     _tags_future = _aux_pool.submit(_position_tags, uid)
     positions = merge_positions(get_positions(uid))
     target_weights = _target_weights_future.result()
-    _tags = _tags_future.result()
+    _tags, _tag_lists, _own_tags = _tags_future.result()
+    # 照組別排：每週、每月、自己取名的、其他；同一組裡大的在前
+    _group_rank = {key: 1000 * (20 - n) for n, key in enumerate(["week", "month", *_own_tags])}
     positions_data_done = time.monotonic()
     _positions_fragment_cache_key = None
     if request.method == "GET" and wants_fragment() and request.args.get("refresh") != "1":
@@ -35823,7 +35826,7 @@ def web_positions(uid):
             sheet = _position_sheet(code_attr, html.escape(str(name)), _journal_strip(p) + actions, marks=stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code']))), day_pl=day_pl, cost=p['cost'])
             rows_html.append(f"""
 <article class="position-card p3-card" data-position-code="{code_attr}" data-tag="{_tags.get(str(p['code']), '')}"
- data-sort-value="{value:.2f}" data-sort-pl="{net_amt:.2f}" data-sort-pct="{pl:.4f}" data-sort-day="{price['pct']:.4f}" data-sort-weight="{weight:.4f}" data-sort-name="{html.escape(str(name), quote=True)}">
+ data-sort-group="{_group_rank.get(_tags.get(str(p['code'])), 0) + weight:.2f}" data-sort-value="{value:.2f}" data-sort-pl="{net_amt:.2f}" data-sort-pct="{pl:.4f}" data-sort-day="{price['pct']:.4f}" data-sort-weight="{weight:.4f}" data-sort-name="{html.escape(str(name), quote=True)}">
   <details class="position-more">
   <summary class="p4-row" aria-label="{html.escape(str(name), quote=True)} 當日走勢與買賣">
     <span class="p4-name{' is-long' if len(str(name)) > 6 else ''}"><h3>{html.escape(str(name))}</h3><small><span data-home-sensitive>{p['shares']:,}</span> 股・均 <span data-home-sensitive>{_plain_price(p['cost'])}</span></small></span>
@@ -35848,7 +35851,7 @@ def web_positions(uid):
     </div>"""
             sheet = _position_sheet(code_attr, code_attr, _journal_strip(p) + actions)
             rows_html.append(f"""
-<article class="position-card p3-card position-card-noquote" data-position-code="{code_attr}" data-tag="{_tags.get(str(p['code']), '')}" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-day="0" data-sort-weight="0" data-sort-name="{code_attr}">
+<article class="position-card p3-card position-card-noquote" data-position-code="{code_attr}" data-tag="{_tags.get(str(p['code']), '')}" data-sort-group="{_group_rank.get(_tags.get(str(p['code'])), 0)}" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-day="0" data-sort-weight="0" data-sort-name="{code_attr}">
   <details class="position-more">
   <summary class="p4-row" aria-label="{code_attr} 買賣">
     <span class="p4-name"><h3>{html.escape(str(p['code']))}</h3><small><span data-home-sensitive>{p['shares']:,}</span> 股・均 <span data-home-sensitive>{_plain_price(p['cost'])}</span></small></span>
@@ -36079,11 +36082,11 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <button type="button" class="p2-primary-action p3-add" data-p2-add aria-label="新增交易"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </div>
 <section class="p2-current-list" id="p2-panel-current" role="tabpanel" data-p2-panel="current">
-<div data-wg-mix hidden></div>
+<div data-wg-mix data-lists="{html.escape(json.dumps(_tag_lists), quote=True)}" data-own="{html.escape(json.dumps(list(_own_tags.items())), quote=True)}" hidden></div>
 <div class="p2-holdings-toolbar p3-sort p4-cols" role="group" aria-label="持股排序，預設照市值">
- <button type="button" data-p3-sort="name" aria-pressed="false">商品</button><span>當日走勢</span><button type="button" data-p3-sort="day" aria-pressed="false">現價</button><button type="button" data-p3-sort="pl" aria-pressed="false">損益</button>
+ <button type="button" data-p3-sort="group" aria-pressed="false" hidden>組別</button><button type="button" data-p3-sort="name" aria-pressed="false">商品</button><span>當日走勢</span><button type="button" data-p3-sort="day" aria-pressed="false">現價</button><button type="button" data-p3-sort="pl" aria-pressed="false">損益</button>
  <select id="p2-sort" data-p2-sort aria-label="持股排序" hidden>
- <option value="value">持股市值</option><option value="day">今日漲跌</option><option value="pct">損益百分比</option><option value="name">股票名稱</option><option value="weight">權重由高到低</option><option value="pl">損益金額</option>
+ <option value="value">持股市值</option><option value="day">今日漲跌</option><option value="pct">損益百分比</option><option value="name">股票名稱</option><option value="weight">權重由高到低</option><option value="pl">損益金額</option><option value="group">組別</option>
 </select></div>
 <div class="rows">
 {''.join(rows_html) if rows_html else '<div class="empty">還沒有持股。按右上的「＋」，記下第一檔。</div>'}
@@ -36116,6 +36119,11 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       <input id="p2-trade-fee" name="buy_fee" inputmode="numeric" placeholder="0"></div>
     <div><label for="p2-trade-date">買進日期（可略）</label>
       <input id="p2-trade-date" name="bought_on" type="date"></div>
+    <fieldset class="wg-pick" data-wg-pick><legend>放哪一組？</legend>
+      <label><input type="radio" name="position_tag" value="week" required><span>每週換</span></label><label><input type="radio" name="position_tag" value="month"><span>每月換</span></label><label><input type="radio" name="position_tag" value="none" checked><span>其他</span></label>
+      <button type="button" class="wg-new" data-wg-new>＋ 自己取名</button>
+      <div class="wg-name" data-wg-name hidden><input type="text" maxlength="4" placeholder="自己取名，最多 4 個字" aria-label="組別名字" autocomplete="off" enterkeyhint="done"><button type="button">新增</button></div>
+      <p data-wg-why aria-live="polite" hidden></p></fieldset>
     <div style="grid-column:1/-1"><label for="p2-trade-note">為什麼買？（可跳過）</label>
       <input id="p2-trade-note" name="position_note" maxlength="200" autocomplete="off" placeholder="一句話就好，賣的時候拿出來對照">
       <div data-tj-chips></div></div>
@@ -36129,7 +36137,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </form>
 </section>
 </dialog>
-<script src="/static/portfolio-v2.js?v=20261225-1" defer></script>
+<script src="/static/portfolio-v2.js?v=20261226-1" defer></script>
 <script src="/static/positions-hero.js?v=8" defer></script>
 <script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
@@ -36137,7 +36145,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/trim-plan.js?v=2" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
 {price_limits.JS}{live_quotes.JS}
-<script src="/static/watch-groups.js?v=2" defer></script>
+<script src="/static/watch-groups.js?v=6" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -41474,6 +41482,9 @@ def web_leaderboard(uid):
         return leaderboard_aligned_benchmark(curve, market_by_date, key, shown_return,
                                              _today, season_info["start"], month_info["start"])
 
+    medal_looks = _medal_name_looks({str(r.get("user_id") or "").strip() for rows in (boards[b] for b in ("short", "long", "season", "month"))
+                                     for r in rows if not r.get("is_bot")})
+
     def board_rows(rows, key, status_map):
         """用手機優先的簡潔卡片呈現榜單，明細只在使用者主動展開時讀取。"""
         if not rows:
@@ -41557,11 +41568,12 @@ def web_leaderboard(uid):
                       if is_bot else render_member_holdings(r.get("detail")))
             participant_label = ("ETF 對照" if is_benchmark else "策略機器人") if is_bot else ("我" if mine else "")
             participant_tag = f'<small class="lb-participant">{participant_label}</small>' if participant_label else ""
+            look = medal_looks.get(str(r.get("user_id") or "").strip()) or ("", "", "")
             out.append(f"""
-<details class="lb-member" data-personal="{str(mine).lower()}" data-place="{current_rank}"{rise_attr}>
+<details class="lb-member" data-personal="{str(mine).lower()}" data-place="{current_rank}"{rise_attr}{look[0]}>
   <summary class="lb-member-trigger">
     <span class="lb-place">{rank}</span>
-    <span class="lb-name"><b>{nickname}</b>{participant_tag}</span>
+    <span class="lb-name"><b{look[1]}>{nickname}</b>{look[2]}{participant_tag}</span>
     <span class="lb-movement">{movement}</span>
     <span class="lb-return"><strong class="lb-performance {cls}">{return_text}</strong>{relative_badge}</span>
     <span class="lb-chevron" aria-hidden="true"></span>
@@ -43452,6 +43464,7 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
     body = f"""
 {f'<div class="msg">{msg}</div>' if msg else ''}
 <link rel="stylesheet" href="/static/leaderboard.css?v=8">
+<link rel="stylesheet" href="/static/medal-names.css?v=1">
 <div id="leaderboard-page">
 <header class="lb-controls">
   {tabs}
@@ -53662,7 +53675,7 @@ def render_workbench_body(initial_tab=""):
     initial_tab = "波段" if initial_tab == "策略研究" else initial_tab  # 策略研究換成波段裡的「每月換」
     if initial_tab not in {"雷達", "籌碼", "波段", "成效", "我的排行", "ETF"}:
         initial_tab = ""
-    body = price_limits.JS + live_quotes.JS + '<script src="/static/watch-groups.js?v=2" defer></script>' + r'''
+    body = price_limits.JS + live_quotes.JS + '<script src="/static/watch-groups.js?v=6" defer></script>' + r'''
 <section class="wb-shell" id="stockbot-workbench" data-workbench="snapshot-first-v1" data-initial-tab="__INITIAL_TAB__">
   <div class="wb-intro"><div class="wb-status" id="wb-status" role="status">讀取資料…</div></div>
   <div class="wb-tabs" id="wb-tabs" aria-label="選股資料來源"></div>
@@ -60542,7 +60555,7 @@ _MEDALS_MEMO = {}
 
 
 def _medal_items(uid):
-    """這個人的 21 枚勳章：(清單, 收盤紀錄第一天)；算好的留兩分鐘，解鎖過哪些另外讀。"""
+    """這個人的全部勳章：(清單, 收盤紀錄第一天)；算好的留兩分鐘，解鎖過哪些另外讀。"""
     import medals
     today, saved = taiwan_today(), _MEDALS_MEMO.get(uid)
     if not saved or time.monotonic() - saved[0] > 120 or saved[1] != today:
@@ -60572,13 +60585,49 @@ def _medal_items(uid):
     return medals.payload(saved[2], set((seen.get("payload") or {}).get("ids") or [])), saved[3]
 
 
+def _medal_wear(uid, items=None):
+    """身上換了哪些獎勵；有給 items 就順便核對，不再擁有的拿下來。"""
+    import medals
+    key = medals.WEAR_KEY + medals.scope(uid)
+    saved = _load_shared_data_snapshot(key, max_age_seconds=20 * 366 * 86400) or {}
+    wear = (saved.get("payload") or {}).get("wear") or {}
+    if items is None:
+        return wear
+    kept = medals.allowed(wear, items)
+    # 一枚都沒有多半是紀錄暫時讀不到，不要因此把換好的東西清掉。
+    if kept != wear and any(i["got"] for i in items) and _save_medal_wear(uid, kept):
+        print("🏅 勳章獎勵：不再擁有的已拿下", flush=True)
+    return kept
+
+
+def _save_medal_wear(uid, wear):
+    import medals
+    saved = _save_shared_data_snapshot(medals.WEAR_KEY + medals.scope(uid), {"wear": wear}, data_date=taiwan_today(),
+                                       source_meta={"kind": "medals_wear"})
+    if saved:
+        _web_fragment_cache_clear("leaderboard")
+    return saved
+
+
+def _medal_name_looks(user_ids):
+    """排行榜上每個人的名字樣式；讀不到就照原本的樣子，不影響排行榜。"""
+    import medals
+    keys = {medals.WEAR_KEY + medals.scope(user_id): user_id for user_id in user_ids if user_id}
+    try:
+        rows = _load_shared_data_snapshots_bulk(sorted(keys), max_age_seconds=20 * 366 * 86400) or {}
+    except Exception as e:
+        print(f"⚠️ 名字樣式讀取失敗：{type(e).__name__}", flush=True)
+        return {}
+    return {keys[key]: medals.name_look((row or {}).get("payload")) for key, row in rows.items() if key in keys}
+
+
 @app.get("/web/medals")
 @web_login_required
 def web_medals(uid):
     """成就勳章：從「更多」進來的勳章牆。"""
     import medals
     items, since = _medal_items(uid)
-    return respond_page("成就勳章", medals.render_page(items, uid, current_web_csrf_token(), since), "more")
+    return respond_page("成就勳章", medals.render_page(items, uid, current_web_csrf_token(), since, _medal_wear(uid, items)), "more")
 
 
 @app.get("/web/api/medals/new")
@@ -60589,6 +60638,7 @@ def web_medals_new(uid):
     items, _ = _medal_items(uid)
     return jsonify(scope=medals.scope(uid), csrf=current_web_csrf_token(), total=len(items),
                    got=sum(1 for i in items if i["got"] and not i["fresh"]),
+                   sets=medals.sets(items), names=medals.REWARD_NAMES, wear=_medal_wear(uid, items),
                    medals=[i for i in items if i["fresh"]]), 200, {"Cache-Control": "no-store"}
 
 
@@ -60606,6 +60656,26 @@ def web_medals_seen(uid):
                                           source_meta={"kind": "medals_seen"}):
             return jsonify(error="暫時存不起來"), 503
     return jsonify(ok=True)
+
+
+@app.route("/web/api/medals/wear", methods=["GET", "POST"])
+@web_login_required
+def web_medals_wear(uid):
+    """集滿一套送的獎勵：看現在換了哪些、換上或拿下一樣。只收真的集滿的那幾套。"""
+    import medals
+    if request.method == "GET":
+        return jsonify(wear=_medal_wear(uid)), 200, {"Cache-Control": "no-store"}
+    if not valid_web_csrf(uid):
+        return jsonify(error="安全驗證失敗"), 403
+    kind, key = request.form.get("kind", ""), request.form.get("id", "")
+    items, _ = _medal_items(uid)
+    if kind not in medals.REWARD_KINDS or (key and not medals.allowed({kind: key}, items)):
+        return jsonify(error="這一套還沒集滿"), 400
+    wear = _medal_wear(uid, items)
+    wear = {k: v for k, v in {**wear, kind: key}.items() if v}
+    if not _save_medal_wear(uid, wear):
+        return jsonify(error="暫時存不起來"), 503
+    return jsonify(wear=wear)
 
 
 _SWING_JOB = {"at": 0.0, "done": ""}
@@ -60824,12 +60894,13 @@ def _tag_bought(uid, code, tag):
 
 
 def _position_tags(uid):
+    """({代號: 組別}, {每週換／每月換: 匯入過的代號}, {自己取名的組別: 名字})。中間那個用來問他漏標的持股，不會自己標。"""
     import watch_groups
     try:
-        return _watch_run(lambda cur: watch_groups.tags(cur, str(uid)))
+        return _watch_run(lambda cur: watch_groups.holding_groups(cur, str(uid)))
     except Exception as exc:
         print(f"⚠️ 買法標籤讀不到：{type(exc).__name__}", flush=True)
-        return {}
+        return {}, {}, {}
 
 
 def _watch_buttons(uid, state, monthly):
@@ -60900,11 +60971,13 @@ def web_watch_groups(uid):
         elif action == "delete":
             _watch_run(lambda cur: watch_groups.do_delete(cur, me, group_id))
             made = ""
+        elif action == "newtag":
+            made = _watch_run(lambda cur: watch_groups.new_tag(cur, me, form.get("name")))
         elif action == "tag":
-            code, tag = str(form.get("code") or ""), str(form.get("tag") or "")
-            if not _STOCK_CODE.fullmatch(code) or tag not in ("", *watch_groups.NAMES):
+            picked, tag = form.get("code", "").split(",")[:watch_groups.MAX_STOCKS], str(form.get("tag") or "")
+            if not all(_STOCK_CODE.fullmatch(code) for code in picked):
                 return jsonify(ok=False), 400
-            _watch_run(lambda cur: watch_groups.set_tag(cur, me, code, tag))
+            _watch_run(lambda cur: [watch_groups.set_tag(cur, me, code, tag) for code in dict.fromkeys(picked)])
             for page in ("positions", "positions-fast"):
                 _web_fragment_cache_clear(page, uid)
             return jsonify(ok=True)
@@ -60912,7 +60985,9 @@ def web_watch_groups(uid):
             return jsonify(ok=False), 400
     except watch_groups.Refused as reason:
         return jsonify(ok=False, note=str(reason)), 409
-    if action == "import" and form.get("brief") == "1":
+    for page in ("positions", "positions-fast"):
+        _web_fragment_cache_clear(page, uid)
+    if action == "newtag" or (action == "import" and form.get("brief") == "1"):
         return jsonify(ok=True, id=made)
     return _workbench_json_response({**_watch_payload(uid), "made": made})
 

@@ -92,3 +92,11 @@ def test_hand_motion_is_wired():
     core = (ROOT / "static" / "motion-core.js").read_text(encoding="utf-8")
     depth = (ROOT / "static" / "motion-depth.js").read_text(encoding="utf-8")
     assert "stockbot:sheetdrag" in core and "stockbot:sheetdrag" in depth
+
+
+def test_sheet_follows_the_finger_from_anywhere():
+    """半螢幕面板：內容在最上面時抓哪裡都能往下收；填資料的表單只有上緣能拖。"""
+    core = (ROOT / "static" / "motion-core.js").read_text(encoding="utf-8")
+    assert "box.addEventListener('touchmove'" in core and "{ passive: false }" in core
+    assert "busyUnder(e, box)" in core and "requestAnimationFrame(paint)" in core
+    assert "'.p2-trade-sheet-head'),true)" in (ROOT / "static" / "portfolio-v2.js").read_text(encoding="utf-8")
