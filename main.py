@@ -44029,20 +44029,34 @@ def web_settings_delete_account(uid):
     body = f"""
 <style>
 .dz-wrap{{max-width:520px;margin:0 auto;padding:4px 2px 24px}}
-.dz-alert{{background:#fdecec;border:2px solid #d64545;border-radius:18px;padding:18px 16px;color:#7a1f1f}}
-.dz-alert h2{{margin:0 0 8px;font-size:19px;color:#b02323}}
+.dz-alert{{border:2px solid #d64545;border-radius:18px;padding:18px 16px}}
+.dz-alert h2{{margin:0 0 8px;font-size:19px}}
 .dz-alert p,.dz-alert li{{font-size:14px;line-height:1.7;margin:0}}
 .dz-alert ul{{margin:8px 0 0;padding-left:20px}}
-.dz-when{{margin-top:12px;background:#fff4d6;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.7;color:#6b4e00}}
-.dz-keep{{margin-top:12px;background:#f3f6fa;border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.7;color:#4b5a6b}}
+.dz-when{{margin-top:12px;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.7}}
+.dz-keep{{margin-top:12px;border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.7}}
 .dz-form{{margin-top:14px;display:grid;gap:12px}}
 .dz-check{{display:flex;gap:10px;align-items:center;font-size:14px;line-height:1.5}}
 .dz-check input{{width:20px;height:20px;margin-top:1px;flex:none}}
-.dz-form label.t{{font-size:13px;color:#4b5a6b}}
+.dz-form label.t{{font-size:13px}}
 .dz-form input[type=text]{{width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #c9d3de;border-radius:12px;font-size:16px}}
 .dz-form .dz-btn{{padding:14px;border-radius:14px;font-size:16px;font-weight:700;width:100%}}
-.dz-cancel{{display:block;text-align:center;padding:13px;border-radius:14px;background:#e8eef5;color:#2f4b6b;text-decoration:none;font-weight:700}}
-.dz-msg{{margin-top:12px;padding:10px 12px;background:#fff4d6;border-radius:12px;font-size:14px;color:#6b4e00}}
+.dz-cancel{{display:block;text-align:center;padding:13px;border-radius:14px;text-decoration:none;font-weight:700}}
+.dz-msg{{margin-top:12px;padding:10px 12px;border-radius:12px;font-size:14px}}
+/* 顏色放進風格層、用高權重固定，七種風格都看得清楚（底色和字色一起固定） */
+@layer sbstyle{{
+#app-page-content#app-page-content .dz-alert{{background:#fdecec!important}}
+#app-page-content#app-page-content .dz-alert, #app-page-content#app-page-content .dz-alert *{{color:#7a1f1f!important}}
+#app-page-content#app-page-content .dz-alert h2{{color:#b02323!important}}
+#app-page-content#app-page-content .dz-when{{background:#fff4d6!important}}
+#app-page-content#app-page-content .dz-when, #app-page-content#app-page-content .dz-when *{{color:#6b4e00!important}}
+#app-page-content#app-page-content .dz-keep{{background:#f3f6fa!important}}
+#app-page-content#app-page-content .dz-keep, #app-page-content#app-page-content .dz-keep *{{color:#4b5a6b!important}}
+#app-page-content#app-page-content .dz-check, #app-page-content#app-page-content .dz-form label.t{{color:inherit!important;opacity:1!important;font-weight:600}}
+#app-page-content#app-page-content .dz-form input[type=text]{{background:#fff!important;color:#1f2a37!important}}
+#app-page-content#app-page-content .dz-cancel{{background:#e8eef5!important;color:#2f4b6b!important}}
+#app-page-content#app-page-content .dz-msg{{background:#fff4d6!important;color:#6b4e00!important}}
+}}
 </style>
 <div class="dz-wrap">
 <div class="dz-alert">
