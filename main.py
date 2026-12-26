@@ -5192,6 +5192,9 @@ def _demo_gate():
     """「先逛逛」的訪客：清單內的頁面放行（回 None），其餘回「要登入才能用」。"""
     api = request.path.startswith("/web/api/")
     if demo_mode.allows(request):
+        plain = demo_mode.without_force(request)
+        if plain:
+            return redirect(plain)
         if not demo_mode.too_busy():
             return None
         return "", 429, {"Retry-After": "60"}
@@ -59774,6 +59777,8 @@ def web_exdiv_upcoming(uid):
             cur.execute("SELECT code, SUM(shares) FROM positions WHERE user_id = %s GROUP BY code HAVING SUM(shares) > 0",
                         (str(uid),))
             holdings = {str(code): int(shares) for code, shares in cur.fetchall()}
+            if uid == demo_mode.UID:
+                holdings = {row["code"]: row["shares"] for row in demo_mode.positions()}
             conn.rollback()
             cur.close()
         finally:
@@ -60532,6 +60537,8 @@ def web_stocks(uid):
         cur.execute("SELECT code, SUM(shares) FROM positions WHERE user_id=%s GROUP BY code HAVING SUM(shares) > 0 "
                     "ORDER BY SUM(shares * cost) DESC", (str(uid),))
         holding = [str(r[0]) for r in cur.fetchall()]
+        if uid == demo_mode.UID:
+            holding = [row["code"] for row in demo_mode.positions()]
         cur.execute("SELECT code FROM watchlists WHERE user_id=%s ORDER BY code", (str(uid),))
         watch = [str(r[0]) for r in cur.fetchall() if str(r[0]) not in holding]
         conn.rollback()

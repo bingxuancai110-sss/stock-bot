@@ -11,6 +11,7 @@ from datetime import date, datetime
 import re
 import threading
 import time
+from urllib.parse import urlencode
 
 UID = "demo:guest"
 COOKIE = "stockbot_demo"
@@ -54,8 +55,15 @@ def visiting(request):
 
 def allows(request):
     return (visiting(request) and request.method in ("GET", "HEAD")
-            and (request.path in PAGES or request.path in APIS)
-            and not any(key in request.args for key in _FORCE))
+            and (request.path in PAGES or request.path in APIS))
+
+
+def without_force(request):
+    """網址帶了要求重抓的參數時，回傳去掉之後的網址；沒有就回 None。"""
+    kept = [(k, v) for k, v in request.args.items(multi=True) if k not in _FORCE]
+    if len(kept) == sum(1 for _ in request.args.items(multi=True)):
+        return None
+    return request.path + ("?" + urlencode(kept) if kept else "")
 
 
 def too_busy(now=None):
@@ -76,11 +84,10 @@ BLOCKED_HTML = ('<div class="card" style="padding:22px;margin:18px 0"><h2>這裡
                 'border-radius:12px;background:#244D68;color:#fff;font-weight:800;margin:12px 0">用 Google 註冊</a>'
                 '<a href="/web/portfolio" style="display:block;text-align:center;padding:10px">繼續逛</a></div>')
 
-BANNER = ('<div id="sb-demo-bar" role="note" style="position:relative;z-index:60;display:flex;align-items:center;justify-content:center;gap:12px;'
-          'padding:calc(8px + env(safe-area-inset-top,0px)) 14px 8px;background:#1E3242;color:#fff;font-size:13px;font-weight:700;line-height:1.4">'
-          '<span>示範持股，只能看</span>'
-          '<a href="/auth/choose" style="flex:none;padding:6px 12px;border-radius:99px;background:#fff;color:#1E3242;text-decoration:none;font-weight:800">用 Google 註冊</a>'
-          '<a href="/demo/exit" style="flex:none;color:#C9DCE8;font-weight:700">離開</a></div>')
+BANNER = ('<div id="sb-demo-bar" role="note" style="position:relative;z-index:60;display:flex;align-items:center;justify-content:center;gap:14px;'
+          'padding:calc(8px + env(safe-area-inset-top,0px)) 14px 8px;background:#1E3242;color:#fff;font-size:13px;font-weight:700;line-height:1.5">'
+          '<span>示範持股，只能看；股價是真的</span>'
+          '<a href="/demo/exit" style="flex:none;padding:3px 12px;border-radius:99px;border:1px solid rgba(255,255,255,.45);color:#fff;text-decoration:none;font-weight:700">離開</a></div>')
 _BODY = re.compile(r"<body\b[^>]*>", re.I)
 
 
