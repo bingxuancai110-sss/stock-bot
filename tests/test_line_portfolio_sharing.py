@@ -53,7 +53,7 @@ def test_shared_command_reads_owner_but_replies_to_requester(functions, command)
         calls.append((recipient, feature, builder(), reply_token))
     conn = MagicMock()
     conn.cursor.return_value.__enter__.return_value.fetchone.return_value = ({"user_id": "owner"},)
-    ns = dict(os=SimpleNamespace(environ={"ADMIN_USER_ID": "owner,other"}),
+    ns = dict(_admin_console=SimpleNamespace(is_blocked=lambda uid: False), os=SimpleNamespace(environ={"ADMIN_USER_ID": "owner,other"}),
               is_admin=lambda uid: uid in {"owner", "other"},
               get_db_connection=lambda: conn, release_db_connection=lambda conn: None,
               normalize_code=lambda text: "", public_web_base_url=lambda url: url,
@@ -94,7 +94,7 @@ def test_everyone_reads_same_authorized_owner_without_manual_binding(functions, 
     conn = MagicMock()
     conn.cursor.return_value.__enter__.return_value.fetchone.return_value = None
     replies = []
-    ns = dict(os=SimpleNamespace(environ={"ADMIN_USER_ID": "owner,other", "FUGLE_TEST_USER_ID": "owner"}),
+    ns = dict(_admin_console=SimpleNamespace(is_blocked=lambda uid: False), os=SimpleNamespace(environ={"ADMIN_USER_ID": "owner,other", "FUGLE_TEST_USER_ID": "owner"}),
               get_db_connection=lambda: conn, release_db_connection=lambda conn: None,
               normalize_code=lambda text: "", public_web_base_url=lambda url: url,
               request=SimpleNamespace(url_root="https://example.test/"),
@@ -133,7 +133,7 @@ def test_invalid_explicit_sharing_setting_does_not_select_another_account():
 @pytest.mark.parametrize("uid,source", [("visitor", "user"), ("owner", "group")])
 def test_public_sharing_setup_rejects_visitors_and_groups(functions, uid, source):
     api = SimpleNamespace(reply_message=MagicMock())
-    ns = dict(normalize_code=lambda text: "", is_admin=lambda uid: uid == "owner",
+    ns = dict(_admin_console=SimpleNamespace(is_blocked=lambda uid: False), normalize_code=lambda text: "", is_admin=lambda uid: uid == "owner",
               line_bot_api=api, TextSendMessage=lambda **kw: kw)
     exec(functions, ns)
     ns["handle_message"](SimpleNamespace(source=SimpleNamespace(user_id=uid, type=source),
@@ -154,7 +154,7 @@ def test_group_chats_never_get_a_login_link():
     from main_function_loader import functions_tree
     import line_cards
     chat = SimpleNamespace(shared=True)
-    ns = dict(_LINE_CHAT=chat, create_web_token=lambda uid: "secret", public_web_base_url=lambda base: "https://bot.test", line_cards=line_cards,
+    ns = dict(_admin_console=SimpleNamespace(is_blocked=lambda uid: False), _LINE_CHAT=chat, create_web_token=lambda uid: "secret", public_web_base_url=lambda base: "https://bot.test", line_cards=line_cards,
               urlencode=__import__("urllib.parse").parse.urlencode, is_admin=lambda uid: uid == "owner", LINE_MENU=[], _line_card=lambda alt, card: str(card))
     exec(compile(functions_tree({"_line_full_web_url"}), "main.py", "exec"), ns)
     source = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
@@ -170,7 +170,7 @@ def test_group_chats_never_get_a_login_link():
 @pytest.mark.parametrize("words", ["網頁", "產生登入網址", "顯示網址", "選股台"])
 def test_login_words_are_refused_in_groups(functions, words):
     api = SimpleNamespace(reply_message=MagicMock())
-    ns = dict(normalize_code=lambda text: "", line_bot_api=api, TextSendMessage=lambda **kw: kw)
+    ns = dict(_admin_console=SimpleNamespace(is_blocked=lambda uid: False), normalize_code=lambda text: "", line_bot_api=api, TextSendMessage=lambda **kw: kw)
     exec(functions, ns)
     ns["handle_message"](SimpleNamespace(source=SimpleNamespace(user_id="owner", type="group"),
                                          message=SimpleNamespace(text=words), reply_token="token"))
@@ -182,7 +182,7 @@ def test_worker_thread_remembers_it_is_answering_a_group():
     import time
     from main_function_loader import functions_tree
     seen, chat = [], threading.local()
-    ns = dict(time=time, threading=threading, _LINE_CHAT=chat, _LINE_ASYNC_JOB_LOCK=threading.Lock(), _LINE_ASYNC_JOBS={},
+    ns = dict(_admin_console=SimpleNamespace(is_blocked=lambda uid: False), time=time, threading=threading, _LINE_CHAT=chat, _LINE_ASYNC_JOB_LOCK=threading.Lock(), _LINE_ASYNC_JOBS={},
               _LINE_ASYNC_JOB_TTL=300, _LINE_HEAVY_QUERY_SLOT=threading.Lock(), _line_ux_config=lambda f: dict(name=f, emoji=""),
               start_loading_animation=lambda *a, **k: True, build_quick_reply=lambda: None, TextSendMessage=SimpleNamespace,
               line_bot_api=SimpleNamespace(reply_message=lambda *a: None), _line_async_normalize_result=lambda v: [SimpleNamespace(text=str(v))])
