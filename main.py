@@ -3506,6 +3506,7 @@ def _push_line_with_retry(user_id, message, max_attempts=3, reply=False):
 
 
 # ── 帳號 ↔ LINE 對照 ──
+import account_delete as _account_delete
 import line_link as _line_link
 
 _LINE_MAP_CACHE_SECONDS = 30
@@ -43961,6 +43962,100 @@ def web_api_line_link_status(uid):
     return _push_json({"linked": bool(_line_chat_id(uid)) and not _line_link.is_line_native(uid)})
 
 
+_DELETE_DONE_HTML = """<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>帳號已刪除</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#eef2f6;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;color:#1f2a37}
+.c{max-width:360px;margin:24px;padding:28px 24px;background:#fff;border-radius:20px;box-shadow:0 8px 30px rgba(20,40,70,.08);text-align:center}
+h1{font-size:20px;margin:0 0 10px}p{font-size:14px;line-height:1.7;color:#4b5a6b;margin:0 0 18px}
+a{display:block;padding:13px;border-radius:12px;background:#2f6fb5;color:#fff;text-decoration:none;font-weight:700}</style></head>
+<body><div class="c"><h1>帳號已刪除</h1><p>你的持股、交易紀錄、自選股與設定都已從我們的資料庫清除。若之後想再使用，可以重新註冊一個新帳號。</p>
+<a href="/auth/choose">回到登入頁</a></div></body></html>"""
+
+
+@app.route("/web/settings/delete-account", methods=["GET", "POST"])
+@web_login_required
+def web_settings_delete_account(uid):
+    """自己刪除帳號：先看警示、勾選、輸入指定文字，後端再驗一次才真的刪。"""
+    msg = ""
+    if request.method == "POST":
+        phrase = (request.form.get("confirm_text") or "").strip()
+        if not valid_web_csrf():
+            msg = "安全驗證已過期，請重新整理後再試。"
+        elif request.form.get("understand") != "1":
+            msg = "請先勾選「我了解刪除後無法復原」。"
+        elif phrase != _account_delete.CONFIRM_PHRASE:
+            msg = f"請完整輸入「{_account_delete.CONFIRM_PHRASE}」才能刪除。"
+        else:
+            conn = get_db_connection()
+            try:
+                cur = conn.cursor()
+                counts = _account_delete.delete_account(cur, uid)
+                conn.commit()
+                cur.close()
+            except Exception as exc:
+                conn.rollback()
+                print(f"❌ 刪除帳號失敗：{type(exc).__name__}", flush=True)
+                msg = "刪除沒有成功，資料都還在，請稍後再試。"
+            else:
+                print(f"🗑️ 使用者自行刪除帳號，共 {sum(counts.values())} 筆、{len(counts)} 張表", flush=True)
+                with _WEB_SESSION_CACHE_LOCK:
+                    for key in [k for k, v in _WEB_SESSION_CACHE.items() if v[1] == str(uid)]:
+                        _WEB_SESSION_CACHE.pop(key, None)
+                try:
+                    _line_map_forget()
+                except Exception:
+                    pass
+                response = make_response(_DELETE_DONE_HTML, 200)
+                response.delete_cookie("stockbot_token", path="/")
+                response.headers["Cache-Control"] = "no-store"
+                return response
+            finally:
+                release_db_connection(conn)
+    phrase_attr = html.escape(_account_delete.CONFIRM_PHRASE, quote=True)
+    body = f"""
+<style>
+.dz-wrap{{max-width:520px;margin:0 auto;padding:4px 2px 24px}}
+.dz-alert{{background:#fdecec;border:2px solid #d64545;border-radius:18px;padding:18px 16px;color:#7a1f1f}}
+.dz-alert h2{{margin:0 0 8px;font-size:19px;color:#b02323}}
+.dz-alert p,.dz-alert li{{font-size:14px;line-height:1.7;margin:0}}
+.dz-alert ul{{margin:8px 0 0;padding-left:20px}}
+.dz-keep{{margin-top:12px;background:#f3f6fa;border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.7;color:#4b5a6b}}
+.dz-form{{margin-top:14px;display:grid;gap:12px}}
+.dz-check{{display:flex;gap:10px;align-items:center;font-size:14px;line-height:1.5}}
+.dz-check input{{width:20px;height:20px;margin-top:1px;flex:none}}
+.dz-form label.t{{font-size:13px;color:#4b5a6b}}
+.dz-form input[type=text]{{width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #c9d3de;border-radius:12px;font-size:16px}}
+.dz-form .dz-btn{{padding:14px;border:0!important;border-radius:14px;background:#d64545!important;color:#fff!important;font-size:16px;font-weight:700;width:100%}}
+.dz-form .dz-btn:disabled{{background:#d9b4b4!important;opacity:.8}}
+.dz-cancel{{display:block;text-align:center;padding:13px;border-radius:14px;background:#e8eef5;color:#2f4b6b;text-decoration:none;font-weight:700}}
+.dz-msg{{margin-top:12px;padding:10px 12px;background:#fff4d6;border-radius:12px;font-size:14px;color:#6b4e00}}
+</style>
+<div class="dz-wrap">
+<div class="dz-alert">
+<h2>⚠️ 刪除帳號：無法復原</h2>
+<p>按下刪除後，下面的資料會<b>立刻、永久</b>從資料庫清除，我們也無法幫你找回來：</p>
+<ul><li>所有持股、成本、買進理由與賣出紀錄</li><li>已實現損益、交易日記、每日資產紀錄</li>
+<li>自選股、群組、價格提醒、支撐壓力提醒</li><li>排行榜名次與參加紀錄、成就勳章進度</li>
+<li>通知設定、LINE 綁定、這個帳號所有裝置上的登入</li></ul>
+</div>
+<div class="dz-keep">不會被刪的：你的 Google 帳號本身（我們只存代號與 Email，且會一併刪掉）、LINE 好友關係，以及大家共用的股價與籌碼資料。若只是想換帳號或離開這台裝置，請改用「登出」，資料會保留。</div>
+{('<div class="dz-msg">' + html.escape(msg) + '</div>') if msg else ''}
+<form class="dz-form" method="post" action="/web/settings/delete-account" data-dz-form>
+{csrf_hidden_input()}
+<label class="dz-check"><input type="checkbox" name="understand" value="1" data-dz-check><span>我了解刪除後資料無法復原</span></label>
+<label class="t" for="dz-text">請輸入「<b>{phrase_attr}</b>」確認：</label>
+<input id="dz-text" type="text" name="confirm_text" autocomplete="off" autocapitalize="off" spellcheck="false" data-dz-text placeholder="{phrase_attr}">
+<button class="dz-btn" type="submit" data-dz-submit disabled style="background:#d64545!important;color:#fff!important;border:0!important">永久刪除我的帳號</button>
+<a class="dz-cancel" href="/web/settings?s=account" data-app-nav="1">不刪了，回設定</a>
+</form></div>
+<script>(function(){{var f=document.querySelector('[data-dz-form]');if(!f)return;
+var c=f.querySelector('[data-dz-check]'),t=f.querySelector('[data-dz-text]'),b=f.querySelector('[data-dz-submit]');
+function u(){{b.disabled=!(c.checked&&t.value.trim()==={json.dumps(_account_delete.CONFIRM_PHRASE)});b.style.opacity=b.disabled?'.45':'1';}}
+c.addEventListener('change',u);t.addEventListener('input',u);u();}})();</script>
+"""
+    return respond_page("刪除帳號", body, "settings")
+
+
 @app.route("/web/settings", methods=["GET", "POST"])
 @web_login_required
 def web_settings(uid):
@@ -44109,6 +44204,12 @@ def web_settings(uid):
             '<h2>登出／切換帳號</h2>'
             '<p>要換帳號時先登出，再用另一個 Google 帳號登入。要回到原帳號，請用原本綁定的 Google 登入。</p>'
             '<a class="settings-account-btn is-danger" href="/auth/logout">登出目前帳號</a>'
+            '</section>'
+            '<section class="settings-panel settings-delete-panel">'
+            '<div class="settings-panel-kicker" style="color:#b02323">危險操作</div>'
+            '<h2>刪除我的帳號</h2>'
+            '<p>永久刪除這個帳號與全部資料（持股、交易紀錄、自選股、設定），無法復原。下一頁會再要你確認。</p>'
+            '<a class="settings-account-btn is-danger" href="/web/settings/delete-account" data-app-nav="1">刪除帳號…</a>'
             '</section>')
     elif section == "notify":
         section_html = (
