@@ -4224,6 +4224,21 @@ def is_admin(user_id):
     return str(user_id).strip() in admins if admins else False
 
 
+_CRON_SECRET_WARNED = False
+
+
+def _cron_secret_ok(supplied):
+    """排程網址的密碼檢查。CRON_SECRET 沒設時一律拒絕（否則「沒帶密碼」會等於「密碼相符」）。"""
+    global _CRON_SECRET_WARNED
+    expected = os.environ.get("CRON_SECRET") or ""
+    if not expected:
+        if not _CRON_SECRET_WARNED:
+            _CRON_SECRET_WARNED = True
+            print("❌ CRON_SECRET 沒有設定：所有排程網址 (/cron/*) 都會被拒絕。請到 Render 環境變數設定 CRON_SECRET，並和 GitHub Actions 的 CRON_SECRET 一致。", flush=True)
+        return False
+    return hmac.compare_digest(expected.encode(), str(supplied or "").encode())
+
+
 def set_push_flags(user_id, notify=None, requested=None, anomaly_notify=None, anomaly_daily_limit=None, anomaly_cooldown_minutes=None, anomaly_s_bypass_limit=None, quiet_hours_enabled=None, quiet_start=None, quiet_end=None):
     """在同一個 transaction 更新每日推播、申請狀態與異常提醒設定。"""
     fields, values = [], []
@@ -20600,7 +20615,7 @@ def push_to_users(users, build_fn, label):
 def cron_push_news():
     """盤後推播自選股新聞。建議每個交易日 15:00 跑一次，一天一則。"""
     secret = request.args.get("token")
-    if secret != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(secret):
         abort(403)
     return run_in_background(
         "新聞推播",
@@ -21096,7 +21111,7 @@ def push_leaderboard_settlement_notifications(today=None):
 def cron_push_leaderboard_settlement():
     """月末／季末收盤後提醒排行榜使用者查看結算成績單。"""
     secret = request.args.get("token")
-    if secret != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(secret):
         abort(403)
     return "排行榜結算通知已改為管理員手動發送，請至管理員後台 → 排行榜結算通知。", 410
 
@@ -21189,7 +21204,7 @@ def cron_taiex_reduction_status():
 def cron_push_watchlist():
     """早上推播盤前簡報＋自選股摘要。受 PUSH_MAX_USERS 額度保護。"""
     secret = request.args.get("token")
-    if secret != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(secret):
         abort(403)
     if not _admin_feature_enabled('line_daily'):
         return "LINE 每日推播目前已由管理員關閉。", 200
@@ -21201,7 +21216,7 @@ def cron_push_watchlist():
 def cron_detect_premarket_changes():
     """執行盤前變化偵測；可由管理者指定一個平日資料日做安全補抓。"""
     secret = request.args.get("token")
-    if secret != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(secret):
         abort(403)
 
     requested_raw = (request.args.get("date") or "").strip()
@@ -21233,7 +21248,7 @@ def cron_detect_premarket_changes():
 def cron_fetch_t86():
     """每個交易日收盤後自動抓一次 T86 並存進歷史表，不依賴使用者操作。"""
     secret = request.args.get("token")
-    if secret != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(secret):
         abort(403)
 
     return run_in_background("抓法人資料", _do_fetch_t86), 200
@@ -21748,7 +21763,7 @@ def _check_daily_snapshot_in_background():
 @app.route("/job-status", methods=["POST", "GET"])
 def job_status():
     """查背景工作的執行結果。用法：/job-status?token=..."""
-    if request.args.get("token") != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(request.args.get("token")):
         abort(403)
 
     conn = get_db_connection()
@@ -21832,7 +21847,7 @@ def cron_snapshot_portfolio():
     建議跟 /cron/fetch-t86 排在附近時段（收盤後），一天跑一次。
     """
     secret = request.args.get("token")
-    if secret != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(secret):
         abort(403)
     _schedule_daily_snapshot_recovery()
     return run_in_background("每日快照", _do_daily_snapshot), 200
@@ -22467,7 +22482,7 @@ def get_db_stats():
 @app.route("/db-stats", methods=["POST", "GET"])
 def db_stats():
     """資料庫用量診斷。用法：/db-stats?token=..."""
-    if request.args.get("token") != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(request.args.get("token")):
         abort(403)
 
     rows, total = get_db_stats()
@@ -22510,7 +22525,7 @@ def cron_cleanup():
     某一張刪失敗不影響其他張——清理是維運工作，
     不該因為一個錯誤就整批停擺。
     """
-    if request.args.get("token") != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(request.args.get("token")):
         abort(403)
 
     results = []
@@ -22940,7 +22955,7 @@ def _do_warmup():
 def sync_industry():
     """抓取並儲存上市公司產業別。一次性作業，之後想更新再打一次。"""
     secret = request.args.get("token")
-    if secret != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(secret):
         abort(403)
 
     count, sample = fetch_and_save_industry()
@@ -23040,7 +23055,7 @@ def check_pool():
     診斷選股台候選池。用法：/check-pool?token=...&cat=傳產
     逐層顯示每個階段剩下幾檔，一眼看出是卡在分類、買超查詢還是流動性門檻。
     """
-    if request.args.get("token") != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(request.args.get("token")):
         abort(403)
     cat = request.args.get("cat", "傳產")
 
@@ -23099,7 +23114,7 @@ def check_source():
     會顯示資料庫裡存了什麼，以及各來源的原始欄位名稱——
     欄位名稱各市場不一致，抓不到時多半是名稱對不上而不是沒資料。
     """
-    if request.args.get("token") != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(request.args.get("token")):
         abort(403)
     code = normalize_code(request.args.get("code", "")) or "7781"
     lines = [f"診斷代號：{code}", "=" * 30, ""]
@@ -23167,7 +23182,7 @@ def check_js():
     這頁刻意不碰任何正式邏輯，只放四種寫法各一個，
     打開就知道哪些會變成「✅ 有執行」。
     """
-    if request.args.get("token") != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(request.args.get("token")):
         abort(403)
 
     body = """
@@ -23250,7 +23265,7 @@ def check_revenue():
       (a) 官方還沒公布　(b) 抓到了但沒存　(c) 存了但畫面讀舊快照
     這三種。把三邊的月份並排列出來就一目了然。
     """
-    if request.args.get("token") != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(request.args.get("token")):
         abort(403)
     lines = [f"月營收診斷　{taiwan_now().strftime('%Y-%m-%d %H:%M:%S')}", "=" * 56, ""]
 
@@ -23350,7 +23365,7 @@ def check_mis():
     看不出是沒回、回了但欄位是 '-'、還是日期對不上。
     這裡直接把原始回應攤開，才有辦法判斷。
     """
-    if request.args.get("token") != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(request.args.get("token")):
         abort(403)
 
     raw = request.args.get("codes", "")
@@ -23439,7 +23454,7 @@ def check_inst():
     看似無關的樣子（例如連線在前一個錯誤後進入異常狀態，
     下一個查詢就報 SSL 錯誤），完全看不出真正壞在哪一步。
     """
-    if request.args.get("token") != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(request.args.get("token")):
         abort(403)
     code = normalize_code(request.args.get("code", "")) or "2330"
     try:
@@ -23553,7 +23568,7 @@ def check_inst():
 def check_industry():
     """列出每個產業別代碼＋對照名稱＋3家範例公司，用來人工確認對照表正確。"""
     secret = request.args.get("token")
-    if secret != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(secret):
         abort(403)
 
     conn = get_db_connection()
@@ -23589,7 +23604,7 @@ def backfill_t86():
     重複回補同一天不會產生重複資料。
     """
     secret = request.args.get("token")
-    if secret != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(secret):
         abort(403)
 
     try:
@@ -42750,7 +42765,7 @@ c.addEventListener('change',u);t.addEventListener('input',u);u();}})();</script>
 @app.route("/cron/purge-deleted-accounts", methods=["POST", "GET"])
 def cron_purge_deleted_accounts():
     """永久刪除已過保留日（禮拜天）的封存帳號。可重複執行；GitHub 排程每天跑一次，開機時也會補跑。"""
-    if request.args.get("token") != os.environ.get("CRON_SECRET"):
+    if not _cron_secret_ok(request.args.get("token")):
         abort(403)
     return f"已永久刪除 {_purge_deleted_accounts()} 筆封存帳號", 200
 
