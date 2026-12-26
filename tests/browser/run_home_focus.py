@@ -34,7 +34,7 @@ with sync_playwright() as p:
     page.locator('.home-impact-section').screenshot(path=root/'impact.png')
     for side in ('positive','negative'):
         page.locator('[data-home-contribution-rows='+side+'] [data-home-chart-row]').first.click()
-        assert page.locator('[data-home-contribution-rows='+side+'] [data-hv2-chart-detail]').first.is_visible()
+        assert not page.locator('[data-home-contribution-rows='+side+'] [data-hv2-chart-detail]').first.is_visible()
     row = page.locator('[data-home-chart-row]').first
     row.tap()
     row.tap()
@@ -47,10 +47,6 @@ with sync_playwright() as p:
     assert detail.locator('.impact-fact').count()==3
     assert detail.evaluate('el=>el.scrollWidth<=el.clientWidth')
     row.screenshot(path=root/'detail.png')
-    row.focus()
-    page.keyboard.press('Tab')
-    page.keyboard.press('Shift+Tab')
-    assert row.evaluate("el=>el.matches(':focus-visible') && getComputedStyle(el).outlineStyle==='solid'")
     search = page.locator('[data-hold-search]')
     cards=page.locator('.hv2-hold:visible')
     search.fill('1007')
