@@ -162,6 +162,10 @@ def restore_account(cur, archive_id, today):
         cur.execute(f'INSERT INTO "{target}" SELECT * FROM json_populate_recordset(NULL::"{target}", %s::json) '
                     "ON CONFLICT DO NOTHING", (json.dumps(rows, ensure_ascii=False),))
         restored[table] = cur.rowcount
+        # 有列撞號被略過 → 不要默默少一筆：整筆還原取消（呼叫端 rollback），封存保留。
+        # 共用快照是可重算的快取，撞到不算。
+        if cur.rowcount < len(rows) and table != SNAPSHOT_KEY:
+            return False, f"「{table}」有 {len(rows) - cur.rowcount} 筆資料和現有資料撞號，為了不少資料，沒有還原，封存仍保留。"
     cur.execute(f"DELETE FROM {ARCHIVE_TABLE} WHERE archive_id = %s", (archive_id,))
     return True, f"已還原 {sum(restored.values())} 筆資料（{len(restored)} 類）。請本人重新登入。"
 
