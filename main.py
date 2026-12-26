@@ -47363,8 +47363,6 @@ _HV2_JS = r'''<script>
     }
     var view=ev.target.closest('[data-impact-view]');
     if(view){switchImpact(view.dataset.impactView);return;}
-    var chartRow=ev.target.closest('[data-home-chart-row]');
-    if(chartRow){var detail=chartRow.querySelector('[data-hv2-chart-detail]'),open=chartRow.getAttribute('aria-expanded')!=='true';unfold(detail,open);chartRow.setAttribute('aria-expanded',open?'true':'false');return;}
     var more=ev.target.closest('[data-hv2-more]');
     if(more){var g=more.closest('[data-hv2-group]');if(g){g.classList.toggle('is-open');syncGroup(g);}return;}
     var trig=ev.target.closest('.hv2-hold-trigger');
@@ -47382,7 +47380,6 @@ _HV2_JS = r'''<script>
       root.querySelectorAll('[data-hv2-sort]').forEach(function(x){x.classList.toggle('is-active',x===sort);x.setAttribute('aria-pressed',x===sort?'true':'false');});
       writeText(root.querySelector('[data-hv2-sort-note]'),{name:'名稱',weight:'占比',gain:'今天賺賠',pnl:'總損益'}[key]+'，'+(key==='name'?(ascending?'筆畫少到多':'筆畫多到少'):key==='weight'?(ascending?'小到大':'大到小'):(ascending?'賠最多在前':'賺最多在前')));syncAll();return;}
   });
-  root.addEventListener('keydown',function(ev){if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('[data-home-chart-row]')){ev.preventDefault();ev.target.click();}});
   var busy=false;
   if(window.MutationObserver){new MutationObserver(function(){if(busy)return;busy=true;setTimeout(function(){busy=false;syncAll();},50);}).observe(root,{childList:true,subtree:true});}
   root.addEventListener('home:contributionsupdated',syncAll);
@@ -47425,6 +47422,10 @@ _HOME_FEEDBACK_STYLE = r'''<style>
 #app-page-content #hv2.hv2 [data-home-chart-row][aria-expanded=true]{background:#f1f7f3!important;border-color:#91b6a1!important;box-shadow:inset 3px 0 0 #759c82!important}
 #app-page-content #hv2.hv2 [data-home-chart-row] .hv2-row-main::after{content:'點看計算依據 ⌄';display:block;font-size:10px;line-height:1.7;margin-top:7px;color:#71877c}
 #app-page-content #hv2.hv2 [data-home-chart-row][aria-expanded=true] .hv2-row-main::after{content:'收合計算依據 ⌃';color:#315f49}
+/* 個股列預設不能點、不展開：整列只當顯示，避免手指放在列上滑動時捲不動 */
+#app-page-content #hv2.hv2 [data-home-chart-row]{cursor:default!important;-webkit-tap-highlight-color:transparent}
+#app-page-content #hv2.hv2 [data-home-chart-row] .hv2-row-main::after,#app-page-content #hv2.hv2 [data-home-chart-row] [data-hv2-chart-detail]{display:none!important}
+#app-page-content #hv2.hv2 [data-home-chart-row]:is(:hover,:active){background:#fff!important;border-color:#dce6e9!important;box-shadow:none!important;transform:none!important}
 #app-page-content #hv2.hv2 .hv2-chart-detail{border-top:1px solid #d2e1d7!important;padding:10px 0 0!important;margin-top:3px!important;color:#4f6b5a!important;font-size:11px!important;line-height:1.9!important}
 #app-page-content #hv2.hv2 .hv2-hold-trigger{display:block!important;width:100%!important;min-height:58px!important;text-align:left!important;padding:12px 10px!important;border:0!important;border-radius:11px!important;background:transparent!important;color:inherit!important;-webkit-text-fill-color:currentColor!important;transition:none!important;box-shadow:none!important}
 #app-page-content #hv2.hv2 .hv2-hold-trigger[aria-expanded=true]{background:#edf5ef!important;box-shadow:inset 3px 0 0 #759c82!important}
@@ -48330,7 +48331,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
             detail_html = (f'<div class="hv2-chart-detail" data-hv2-chart-detail hidden>'
                            f'個股漲跌 {pct:+.2f}%・{detail_basis}{realized_note}</div>')
             rows.append(
-                f'''<div class="hv2-row" data-hv2-item data-home-chart-row data-code="{code}" data-name="{html.escape(str(holding['name']), quote=True)}" data-contribution="{contribution:.6f}" data-stock-pct="{pct:.6f}" role="button" tabindex="0" aria-expanded="false"><div class="hv2-row-main"><b>{html.escape(str(holding['name']))}{f' <small>({code})</small>' if code else ''}</b><i class="hv2-cbar"><i style="width:{min(100.0, abs(contribution) / _mx * 100.0):.0f}%"></i></i></div><strong class="{value_class}">{contribution:+.2f} 個百分點</strong>{detail_html}</div>''')
+                f'''<div class="hv2-row" data-hv2-item data-home-chart-row data-code="{code}" data-name="{html.escape(str(holding['name']), quote=True)}" data-contribution="{contribution:.6f}" data-stock-pct="{pct:.6f}" data-no-haptic><div class="hv2-row-main"><b>{html.escape(str(holding['name']))}{f' <small>({code})</small>' if code else ''}</b><i class="hv2-cbar"><i style="width:{min(100.0, abs(contribution) / _mx * 100.0):.0f}%"></i></i></div><strong class="{value_class}">{contribution:+.2f} 個百分點</strong>{detail_html}</div>''')
         return ''.join(rows)
 
     positive_lead = positive_entries[0] if positive_entries else None
@@ -48453,7 +48454,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
   }
   function realized(item){if(item.realized_pl==null)return '';var n=Number(item.realized_pl);if(!Number.isFinite(n))return '';return '<small class="impact-realized '+(n>=0?'up':'down')+'">今日已實現損益：'+(n>=0?'+':'')+n.toLocaleString('zh-TW',{maximumFractionDigits:0})+' 元</small>';}
   function leadHtml(item,title,kind){if(!item)return '<div class="impact-lead impact-muted"><small>'+esc(title)+'</small><b>目前沒有資料</b></div>';var change=item.pct>0?'上漲':'下跌',amount=item.contribution>0?'增加約':'減少約';return '<div class="impact-lead '+kind+'"><small>'+esc(title)+'</small><h3>'+esc(item.name)+'</h3><p>今天'+change+' '+Math.abs(Number(item.pct)).toFixed(2)+'%・'+esc(item.basis_text)+'</p><strong><span>對整體組合'+amount+'</span><b>'+Math.abs(Number(item.contribution)).toFixed(2)+'%</b></strong></div>'; }
-  function rowsHtml(items,kind){if(!items||!items.length)return '<div class="hv2-empty">目前沒有可顯示的項目。</div>';var mx=Math.max.apply(null,items.map(function(x){return Math.abs(Number(x.contribution))||0;}).concat([0.0001]));return items.map(function(item){var contribution=Number(item.contribution)||0,pct=Number(item.pct)||0,realizedText=item.realized_pl==null?'':'・今日已實現 '+esc(Number(item.realized_pl).toLocaleString('zh-TW',{maximumFractionDigits:0}))+' 元';return '<div class="hv2-row" data-hv2-item data-home-chart-row data-code="'+esc(item.code||'')+'" data-name="'+esc(item.name)+'" data-contribution="'+contribution.toFixed(6)+'" data-stock-pct="'+pct.toFixed(6)+'" role="button" tabindex="0" aria-expanded="false"><div class="hv2-row-main"><b>'+esc(item.name)+'</b><i class="hv2-cbar"><i style="width:'+Math.min(100,Math.abs(contribution)/mx*100).toFixed(0)+'%"></i></i></div><strong class="'+kind+'">'+(contribution>0?'+':'')+contribution.toFixed(2)+' 個百分點</strong><div class="hv2-chart-detail" data-hv2-chart-detail hidden>個股漲跌 '+(pct>0?'+':'')+pct.toFixed(2)+'%・'+esc(item.basis_text)+realizedText+'</div></div>';}).join('');}
+  function rowsHtml(items,kind){if(!items||!items.length)return '<div class="hv2-empty">目前沒有可顯示的項目。</div>';var mx=Math.max.apply(null,items.map(function(x){return Math.abs(Number(x.contribution))||0;}).concat([0.0001]));return items.map(function(item){var contribution=Number(item.contribution)||0,pct=Number(item.pct)||0,realizedText=item.realized_pl==null?'':'・今日已實現 '+esc(Number(item.realized_pl).toLocaleString('zh-TW',{maximumFractionDigits:0}))+' 元';return '<div class="hv2-row" data-hv2-item data-home-chart-row data-code="'+esc(item.code||'')+'" data-name="'+esc(item.name)+'" data-contribution="'+contribution.toFixed(6)+'" data-stock-pct="'+pct.toFixed(6)+'" data-no-haptic><div class="hv2-row-main"><b>'+esc(item.name)+'</b><i class="hv2-cbar"><i style="width:'+Math.min(100,Math.abs(contribution)/mx*100).toFixed(0)+'%"></i></i></div><strong class="'+kind+'">'+(contribution>0?'+':'')+contribution.toFixed(2)+' 個百分點</strong><div class="hv2-chart-detail" data-hv2-chart-detail hidden>個股漲跌 '+(pct>0?'+':'')+pct.toFixed(2)+'%・'+esc(item.basis_text)+realizedText+'</div></div>';}).join('');}
   function patchContributionRows(container,items,kind){
     if(!container)return;
     if((!items||!items.length)&&!container.querySelector('[data-home-chart-row]')&&container.querySelector('.hv2-empty'))return;
