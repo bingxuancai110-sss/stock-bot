@@ -2200,6 +2200,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   }};
   // 看過的頁面保留多久再重抓：底欄頁 3 分鐘（行情由 fugle-live 進頁後自己更新），主動ETF 資料 10 分鐘。
   var PAGE_KEEP_TTL = 180000;
+  // 篩選／分類切換看過的結果在本頁暫存 2 分鐘，切回去立刻出現；不額外向伺服器要資料。
+  var filterPages = new Map(), FILTER_TTL = 120000;
+  var filterPaths = {{'/web/industry-map':1, '/web/workbench':1, '/web/screener':1}};
   // 「今日」不預載（伺服器要算 6–9 秒），但看過一次後切回來直接用。
   var revisitTargets = Object.assign({{'/web/portfolio': 'id="hv2"'}}, preloadTargets);
   // 跟持股無關、可以存進分頁 sessionStorage 撐過整頁重新載入的頁面。
@@ -2711,7 +2714,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       var entry = preloadedPages.get(item);
       if (!(entry?.etf || (backgrounded && entry?.keep))) preloadedPages.delete(item);
     }});
-    if (!backgrounded) preloadedData.clear();
+    if (!backgrounded) {{ preloadedData.clear(); filterPages.clear(); }}
     preloadAttempted.clear();
     noticeFetchedAt = -Infinity;
   }}
@@ -2747,7 +2750,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   }});
   window.addEventListener('pagehide', resetPagePreloads);
   // 送出任何表單（新增、賣出、修改持股或設定）後，今日／持股的舊畫面不能再拿來用。
-  document.addEventListener('submit', function() {{ resetPagePreloads(); savePageStore(); }}, true);
+  document.addEventListener('submit', function(e) {{
+    var f = e.target;
+    // GET 篩選表單只是換個看法，不是改資料，不必清掉預載。
+    if (f && f.getAttribute && (f.getAttribute('method') || 'get').toLowerCase() === 'get') return;
+    resetPagePreloads(); savePageStore();
+  }}, true);
 
   function noticeReturnUrl() {{
     var value = pageBehindNotices?.url || history.state?.stockbotNoticeReturn;
@@ -2846,6 +2854,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     // Measure before navigation feedback changes the header size or browser scroll anchoring.
     var noticeSource = sameOrigin && target.pathname === '/web/notifications' && location.pathname !== '/web/notifications'
       ? {{url:new URL(location.href), scrollY:window.scrollY}} : null;
+    var filterSaved = sameOrigin && filterPaths[target.pathname] && filterPages.get(key);
+    if (filterSaved) {{
+      if (performance.now() - filterSaved.at < FILTER_TTL) preloadedPages.set(key, {{fragment:filterSaved.fragment, expiresAt:performance.now() + 5000}});
+      else filterPages.delete(key);
+    }}
     var savedPage = sameOrigin && preloadedPages.get(key);
     var warmFragment = savedPage && savedPage.expiresAt > performance.now() ? savedPage.fragment : '';
     if (savedPage && !warmFragment) preloadedPages.delete(key);
@@ -2935,6 +2948,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         }}
         if (!warmFragment && sameOrigin && etfSnapshotView(target) && fragment.includes('class="active-etf ')) {{
           rememberEtfSnapshot(key, fragment);
+        }} else if (!warmFragment && sameOrigin && filterPaths[target.pathname] &&
+            Array.from(target.searchParams.keys()).some(function(param) {{ return ['fragment','t','_nav'].indexOf(param) < 0; }}) &&
+            !fragment.includes('data-fast-preview') && !fragment.includes('daily-fast-sync')) {{
+          filterPages.set(key, {{fragment:fragment, at:performance.now()}});
+          if (filterPages.size > 24) filterPages.delete(filterPages.keys().next().value);
         }} else if (!warmFragment && !inFlight && sameOrigin && revisitTargets[target.pathname] &&
             Array.from(target.searchParams.keys()).every(function(param) {{ return param === 'fragment' || param === 't' || param === '_nav'; }}) &&
             fragment.includes(revisitTargets[target.pathname]) &&
@@ -3060,10 +3078,6 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }});
   }}
   window.stockBotSwitchPage = switchAppPage;
-  document.addEventListener('change', function(e) {{
-    var sel = e.target;
-    if (sel && sel.matches && sel.matches('#industry-map .im-controls select') && sel.form && sel.form.requestSubmit) sel.form.requestSubmit();
-  }}, true);
   document.addEventListener('pointerdown', function(e) {{
     if(window.StockBotUI)return;
     var target = e.target.closest ? e.target.closest('a,button,[role="button"],[data-haptic]') : null;
@@ -3164,7 +3178,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     // 一般 GET 篩選表單（產業地圖、選股台篩選等）：原地換內容，不整頁重載。
     if (form && form.matches && appContent && appContent.contains(form) && !e.defaultPrevented &&
         (form.getAttribute('method') || 'get').toLowerCase() === 'get' &&
-        !form.matches('.signal-date-form, .etf-flow-filters, form.etfi-filters, form.lookup-search, form.lookup-favorite, [data-no-inplace]')) {{
+        !form.matches('#industry-map .im-controls, .signal-date-form, .etf-flow-filters, form.etfi-filters, form.lookup-search, form.lookup-favorite, [data-no-inplace]')) {{
       var goUrl;
       try {{ goUrl = new URL(form.getAttribute('action') || location.pathname, location.href); }} catch (ignore) {{ goUrl = null; }}
       if (goUrl && goUrl.origin === location.origin && appRouteKeys[goUrl.pathname]) {{
