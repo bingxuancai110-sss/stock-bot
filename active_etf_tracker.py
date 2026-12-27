@@ -25,6 +25,8 @@ UNION_INDEX = "https://www.ezmoney.com.tw/ETF/Transaction/RiskDisclosure?actionN
 DASHBOARD_SOURCES = {"catalog": [CATALOG, TPEX_CATALOG],
                      "quotes": [TWSE_DATED_QUOTES, TWSE_QUOTES, TPEX_QUOTES], "nav": [SITCA_NAV, NAV]}
 KEY = "active_etf_dashboard_v1"
+# 商品清單週末沒變就不會重存；預設 24 小時過期會讓頁面誤判「找不到官方資料」。
+KEY_MAX_AGE = 90 * 86400
 ACTIVE_CODE = re.compile(r"00\d{3}[AD]$")
 LOCK = Lock()
 CACHE = {"at": -1e6, "data": {}}
@@ -288,7 +290,7 @@ def refresh_catalog(now, read_snapshot, write_snapshot):
     global _catalog_checked_at
     today = now.date().isoformat()
     with LOCK:
-        old = (read_snapshot(KEY) or {}).get("payload") or {}
+        old = (read_snapshot(KEY, max_age_seconds=KEY_MAX_AGE) or {}).get("payload") or {}
         if catalog_is_current(old.get("catalog_checked"), today) or not catalog_check_due():
             return "官方名單今日已查核或等待重試"
         _catalog_checked_at = monotonic()
@@ -305,7 +307,7 @@ def refresh_catalog(now, read_snapshot, write_snapshot):
 
 
 def refresh_dashboard(now, read_snapshot, write_snapshot, target_day=None):
-    old = (read_snapshot(KEY) or {}).get("payload") or {}
+    old = (read_snapshot(KEY, max_age_seconds=KEY_MAX_AGE) or {}).get("payload") or {}
     products, catalog_checked = _merge_catalog(old, now.date().isoformat())
     twse = {}
     if target_day:
@@ -375,7 +377,7 @@ def dashboard(now, read_snapshot, write_snapshot, refresh=False, target_day=None
     # Serialize public source fetches and reuse one batch across users.
     with LOCK:
         if reload_saved or not CACHE["data"]:
-            saved = (read_snapshot(KEY) or {}).get("payload")
+            saved = (read_snapshot(KEY, max_age_seconds=KEY_MAX_AGE) or {}).get("payload")
             if saved:
                 CACHE["data"] = saved
         if not refresh:

@@ -1,4 +1,5 @@
 """Web Push encryption (RFC 8291), VAPID (RFC 8292) and the LINE→App mirror."""
+import ast
 import json
 import os
 import re
@@ -128,7 +129,7 @@ def test_send_posts_encrypted_body_with_required_headers():
 def _fn(name):
     match = re.search(r'(?ms)^def ' + re.escape(name) + r'\b.*?(?=^def |^@|^class |^# ──|\Z)', source())
     assert match, name
-    return match[0]
+    return ast.get_source_segment(match[0], ast.parse(match[0]).body[0])  # 只取函式本身，不帶到後面的變數
 
 
 @pytest.fixture

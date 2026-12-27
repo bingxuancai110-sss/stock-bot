@@ -128,6 +128,7 @@ def test_shadow_batch_retries_once_after_connection_failure(monkeypatch):
     calls, sleeps = [], []
     _stub_store(monkeypatch, calls)
     ns = _namespace(FakePool([]))
+    ns["db_core"] = SimpleNamespace(_DB_CONN_LOCK=ns["_DB_CONN_LOCK"])
     attempts = []
 
     def run(conn):
@@ -148,6 +149,7 @@ def test_final_slot_records_reason_when_retry_also_fails(monkeypatch):
     calls = []
     _stub_store(monkeypatch, calls)
     ns = _namespace(FakePool([]))
+    ns["db_core"] = SimpleNamespace(_DB_CONN_LOCK=ns["_DB_CONN_LOCK"])
     real_get = ns["get_db_connection"]
     failures = iter([RuntimeError("無法取得資料庫連線")] * 2)
 
@@ -169,6 +171,7 @@ def test_non_database_errors_are_not_retried(monkeypatch):
     calls, sleeps = [], []
     _stub_store(monkeypatch, calls)
     ns = _namespace(FakePool([]))
+    ns["db_core"] = SimpleNamespace(_DB_CONN_LOCK=ns["_DB_CONN_LOCK"])
     attempts = []
 
     def run(conn):

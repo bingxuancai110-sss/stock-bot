@@ -7,6 +7,19 @@ import time
 
 _lock = threading.Lock()
 _last_reclaim = float('-inf')
+_owners = []
+
+
+def register(namespace):
+    """放快取的檔案載入時登記自己的 globals()，回收時才找得到。"""
+    _owners.append(namespace)
+
+
+def cache_owners():
+    merged = {}
+    for namespace in _owners:
+        merged.update(namespace)
+    return merged
 
 
 def reclaim(namespace, now=None):
