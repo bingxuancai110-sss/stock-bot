@@ -354,3 +354,11 @@ def test_banner_goes_above_the_shell_not_over_the_header(env):
     data = html_in.encode()
     shell = data.find(b'<div id="stockbot-shell"')
     assert shell > 0 and b"position:fixed" not in markup
+
+
+def test_admin_pages_get_shared_skin_and_clean_timestamps(env):
+    page = env.app.get("/web/admin/people", headers={"X-U": ADMIN}).get_data(as_text=True)
+    assert 'id="admin-skin"' in page and page.index("admin-skin") < page.index("<body") if "<head>" in page else 'id="admin-skin"' in page
+    assert 'id="admin-skin"' not in env.app.get("/web/portfolio", headers={"X-U": "u2"}).get_data(as_text=True)
+    assert ac._TS.sub(lambda m: m.group(2) + b"/" + m.group(3) + b" " + m.group(4),
+                      "2026-12-26 23:29:12.685682+08:00".encode()) == "12/26 23:29".encode()

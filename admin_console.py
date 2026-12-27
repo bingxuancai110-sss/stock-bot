@@ -55,7 +55,7 @@ CSS = """<style>
 .ac-tabs a.on{background:#315E9B;border-color:#315E9B;color:#fff}
 .ac-btn{border:0;border-radius:10px;padding:11px 16px;font-size:14px;font-weight:800;background:#315E9B!important;color:#fff!important;cursor:pointer;text-decoration:none;display:inline-block}
 .ac-btn.red{background:#c0392b!important}.ac-btn.gray{background:#e9edf2!important;color:#344054!important}
-.ac-btn.sm{padding:7px 12px;font-size:12.5px}
+.ac-btn.sm{padding:7px 12px;font-size:12.5px;white-space:nowrap}
 .ac-form label{display:block;font-size:13px;font-weight:700;margin:12px 0 5px}
 .ac-form input[type=text],.ac-form input[type=search],.ac-form textarea,.ac-form select{width:100%;box-sizing:border-box;border:1px solid #cfd6df;border-radius:10px;padding:10px 12px;font-size:14px;background:var(--paper,#fff);color:inherit;font-family:inherit}
 .ac-form textarea{min-height:76px;resize:vertical}
@@ -376,7 +376,36 @@ def banner_markup(row):
 _BODY_TAG = re.compile(rb"<body[^>]*>", re.I)
 
 
+# 舊後台子頁 (功能開關、維護模式、排行榜結算…) 的共用外觀：只在 /web/admin 頁面補一份樣式，不動那些頁面的程式。
+ADMIN_SKIN = """<style id="admin-skin">
+html body .admin-wrap,html body .maint-admin,html body .user-settings-wrap{max-width:720px!important;margin:0 auto!important}
+html body :is(.admin-panel,.maint-form,.maint-status,.more-group,.user-settings-panel){background:var(--paper,#fff)!important;border:1px solid var(--rule,#e4e8ee)!important;border-radius:16px!important;box-shadow:none!important;padding:16px!important;margin:12px 0!important;box-sizing:border-box!important}
+html body .maint-status.active{background:#fff3f0!important;border-color:#ffd4cc!important}
+html body :is(.admin-panel,.maint-form,.more-group) h3{margin:0 0 10px!important;font-size:16px!important}
+html body :is(.admin-panel,.maint-form,.more-group) :is(input[type=checkbox],input[type=radio]){width:20px!important;height:20px!important;min-width:0!important;min-height:0!important;padding:0!important;margin:0 8px 0 0!important;flex:none!important;accent-color:#315E9B;box-shadow:none!important;appearance:auto!important;-webkit-appearance:auto!important;border-radius:4px}
+html body :is(.admin-panel,.maint-form,.more-group) input[type=radio]{border-radius:50%!important}
+html body :is(.admin-panel,.maint-form,.more-group) label:has(>input[type=checkbox],>input[type=radio]){display:flex!important;align-items:center!important;gap:6px!important;padding:9px 0!important;font-size:14px!important;font-weight:600!important;margin:0!important;width:auto!important}
+html body :is(.admin-panel,.maint-form,.user-settings-panel) :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea){width:100%!important;box-sizing:border-box!important;border:1px solid #cfd6df!important;border-radius:10px!important;padding:10px 12px!important;font-size:14px!important;background:var(--paper,#fff)!important;color:inherit!important;min-height:0!important}
+html body :is(.admin-panel,.maint-form) button:not(.ac-btn),html body .flag-btn{border:0!important;border-radius:10px!important;padding:10px 16px!important;font-size:14px!important;font-weight:800!important;background:#315E9B!important;color:#fff!important;min-height:0!important;width:auto!important}
+html body .flag-row{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;padding:13px 0!important}
+html body .flag-row>div{min-width:0!important;flex:1!important}
+html body .flag-row form{flex:none!important;margin:0!important}
+html body .flag-btn{border-radius:999px!important;padding:8px 14px!important;white-space:nowrap!important}
+html body#stockbot-app #stockbot-shell #app-page-content .more-group .more-item{display:flex!important;align-items:center!important;gap:10px!important;padding:12px 0!important;min-height:0!important}
+html body#stockbot-app #stockbot-shell #app-page-content .more-group .more-item>span{grid-column:1 / -1!important;flex:1!important;min-width:0!important;overflow-wrap:anywhere!important}
+html body#stockbot-app #stockbot-shell #app-page-content .more-group .more-item b{display:block!important;font-size:14px!important}
+html body#stockbot-app #stockbot-shell #app-page-content .more-group .more-item small{display:block!important;font-size:12px!important;line-height:1.5!important;color:var(--ink-soft,#667085)!important}
+html body pre{white-space:pre-wrap!important;word-break:break-word!important;font:13px/1.8 inherit!important;background:var(--paper,#fff)!important;border:1px solid var(--rule,#e4e8ee)!important;border-radius:16px!important;padding:16px!important;margin:12px 0!important}
+html body .admin-grid{display:grid!important;grid-template-columns:repeat(2,1fr)!important;gap:10px!important}
+html body .admin-stat{border-radius:16px!important;padding:14px!important}
+html body .admin-links{display:grid!important;grid-template-columns:1fr!important;gap:0!important}
+html body .admin-link{border:0!important;border-top:1px solid var(--rule,#edf0f4)!important;border-radius:0!important;background:transparent!important;padding:12px 0!important}
+</style>"""
+_TS = re.compile(rb"(\d{4})-(\d\d)-(\d\d)[ T](\d\d:\d\d):\d\d(?:\.\d+)?\+08:00")
+
+
 def _inject_banner(response):
+    """公告橫幅 (所有網頁)＋舊後台子頁的共用外觀 (只有 /web/admin)。"""
     try:
         path = request.path or ""
         if (request.method != "GET" or response.status_code != 200 or not path.startswith("/web")
@@ -385,19 +414,26 @@ def _inject_banner(response):
                 or not (response.mimetype or "").startswith("text/html")
                 or response.direct_passthrough or response.headers.get("Content-Encoding")):
             return response
+        is_admin_page = path.startswith("/web/admin")
         row = current_announcement()
-        if not row:
+        if not row and not is_admin_page:
             return response
         data = response.get_data()
-        markup = banner_markup(row).encode("utf-8")
-        shell = data.find(b'<div id="stockbot-shell"')
-        if shell >= 0:
-            response.set_data(data[:shell] + markup + data[shell:])
-        else:
-            match = _BODY_TAG.search(data)
-            if not match:
-                return response
-            response.set_data(data[:match.end()] + markup + data[match.end():])
+        if is_admin_page:
+            data = _TS.sub(lambda m: m.group(2) + b"/" + m.group(3) + b" " + m.group(4), data)
+            head = data.find(b"</head>")
+            skin = ADMIN_SKIN.encode("utf-8")
+            data = data[:head] + skin + data[head:] if head >= 0 else skin + data
+        if row:
+            markup = banner_markup(row).encode("utf-8")
+            shell = data.find(b'<div id="stockbot-shell"')
+            if shell >= 0:
+                data = data[:shell] + markup + data[shell:]
+            else:
+                match = _BODY_TAG.search(data)
+                if match:
+                    data = data[:match.end()] + markup + data[match.end():]
+        response.set_data(data)
     except Exception as exc:
         print(f"⚠️ 公告橫幅失敗：{type(exc).__name__}", flush=True)
     return response
@@ -621,10 +657,10 @@ def _people_page(uid):
         pager += f'<a class="ac-btn gray sm" href="{base}&p={page - 1}">上一頁</a> '
     if more:
         pager += f'<a class="ac-btn gray sm" href="{base}&p={page + 1}">下一頁</a>'
-    inner = (f'<div class="ac-grid"><div class="ac-stat"><b>{total}</b><small>使用者</small></div>'
-             f'<div class="ac-stat"><b>{today}</b><small>今日活躍</small></div>'
-             f'<div class="ac-stat"><b>{week}</b><small>7 天內活躍</small></div>'
-             f'<div class="ac-stat"><b>{app_users}</b><small>開了 App 通知</small></div></div>'
+    inner = (f'<div class="ac-statbar"><div><b>{total}</b><small>使用者</small></div>'
+             f'<div><b>{today}</b><small>今日活躍</small></div>'
+             f'<div><b>{week}</b><small>7 天內</small></div>'
+             f'<div><b>{app_users}</b><small>App 通知</small></div></div>'
              f'<form class="ac-search ac-form" method="get" action="/web/admin/people"><input type="hidden" name="f" value="{esc(flt)}">'
              f'<input type="search" name="q" value="{esc(q)}" placeholder="搜尋名稱或帳號代號"><button class="ac-btn" type="submit">搜尋</button></form>'
              f'<div class="ac-tabs">{tabs}</div><div class="ac-card">{items}</div><div>{pager}</div>'
@@ -1057,6 +1093,11 @@ _AUDIT_LABELS = {
 }
 
 
+_DETAIL_KEYS = {"name": "名稱", "reason": "原因", "sessions": "登入數", "message": "內容", "level": "類型", "hours": "時數",
+                "title": "標題", "body": "內文", "url": "連結", "recipients": "收件人", "users": "人數", "devices": "裝置數",
+                "reached_users": "收到人數", "enabled": "開啟", "end": "結束", "rows": "筆數", "why": "原因", "error": "錯誤"}
+
+
 def _audit_page(uid):
     ensure_tables()
     kind = request.args.get("k", "all")
@@ -1073,7 +1114,7 @@ def _audit_page(uid):
     items = ""
     for at, admin_ref, action, target, detail in rows:
         d = detail if isinstance(detail, dict) else {}
-        extra = "｜".join(f"{k}：{v}" for k, v in d.items())[:160]
+        extra = "｜".join(f"{_DETAIL_KEYS.get(k, k)}：{v}" for k, v in d.items())[:160]
         who = names.get(str(admin_ref), "管理員")
         items += (f'<div class="ac-row"><div><b>{esc(_AUDIT_LABELS.get(action, action))}</b>'
                   f'<small>{esc(_tw(at))}｜{esc(who)}{"｜對象 …" + esc(str(target)[-5:]) if target else ""}{"｜" + esc(extra) if extra else ""}</small></div></div>')
