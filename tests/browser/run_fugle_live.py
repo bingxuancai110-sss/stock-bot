@@ -13,7 +13,8 @@ os.environ['STOCKBOT_UI_ARTIFACTS']=str(ROOT)
 source=(REPO/'tests/browser/fixtures.py').read_text().replace('range(7)','range(10)').replace('[1355,1510,4705,26.57,1265,1060,637]','[1355,1510,4705,26.57,1265,1060,637,500,600,700]')
 fixture_globals={'__file__':str(REPO/'tests/browser/fixtures.py')};exec(compile(source,'<actual-ten-stock-renderer>','exec'),fixture_globals)
 shell_html=fixture_globals['ns']['render_loading_shell']('今日','portfolio',['讀取市場'],staged=False)
-tree=ast.parse((REPO/'main.py').read_text());home_fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='render_daily_home_top')
+from main_function_loader import source as app_source
+tree=ast.parse(app_source());home_fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='render_daily_home_top')
 live=next(n.value.value for n in ast.walk(home_fn) if isinstance(n,ast.Assign) and any(getattr(t,'id','')=='home_intraday_script' for t in n.targets) and isinstance(n.value,ast.Constant) and len(str(n.value.value))>100)
 for name in ['home.html','home-fragment.html']:
  f=ROOT/name;content=f.read_text();f.write_text(content.replace('</body>',live+'</body>') if '</body>' in content else content+live)

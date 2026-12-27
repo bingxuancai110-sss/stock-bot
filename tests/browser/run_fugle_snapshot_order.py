@@ -26,7 +26,8 @@ new['positions']['totals'].update(value=160000,net_pct=-20.5)
 new['positions']['updates'][0]['weight']=65
 late=json.loads(json.dumps(old));late['view_as_of']='2026-11-09 10:50:00';late['home']['fetched_at']='2026-11-09 10:50:00'
 state={'view':partial,'calls':0}
-tree=ast.parse((ROOT/'main.py').read_text())
+from main_function_loader import source as app_source
+tree=ast.parse(app_source())
 fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='render_daily_home_top')
 script=next(n.value.value for n in ast.walk(fn) if isinstance(n,ast.Assign) and any(getattr(t,'id','')=='home_intraday_script' for t in n.targets) and isinstance(n.value,ast.Constant) and len(str(n.value.value))>100)
 HTML='''<meta charset="utf-8"><div id="app-page-content"><div id="hv2">

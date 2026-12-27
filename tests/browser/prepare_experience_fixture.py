@@ -1,9 +1,11 @@
 """Reuse unchanged actual-renderer bodies with the current shared asset links."""
 from pathlib import Path
-import os,re
+import os,re,sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from main_function_loader import source as app_source
 source=Path(os.environ['STOCKBOT_UI_BASE'])
 target=Path(os.environ['STOCKBOT_UI_ARTIFACTS']);target.mkdir(parents=True,exist_ok=True)
-main=(Path(__file__).resolve().parents[2]/'main.py').read_text(encoding='utf-8')
+main=app_source()
 css=re.search(r'/static/app-experience\.css\?v=[^"\s]+',main)[0]
 js=re.search(r'/static/app-experience\.js\?v=[^"\s]+',main)[0]
 ui_js=re.search(r'/static/ui-feedback\.js\?v=[^"\s]+',main)[0]

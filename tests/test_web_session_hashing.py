@@ -10,15 +10,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import pytest
 from flask import Flask, request
 
-from tests.main_function_loader import source
-
-
-def _fn(name):
-    match = re.search(r'(?ms)^(?:@app\.\w+\(.*?\)\n)*def ' + re.escape(name)
-                      + r'\b.*?(?=^def |^@|^class |^# ??|^_[A-Z_]+ = |\Z)', source())
-    assert match, name
-    text = match[0]
-    return re.sub(r'(?m)^@app\.\w+\(.*?\)\n', '', text)
+from tests.main_function_loader import functions_tree, source
 
 
 class FakeDB:
@@ -97,7 +89,7 @@ def ns():
                  "_web_login_handoff_hash", "_create_web_login_handoff",
                  "_consume_web_login_handoff", "_safe_local_next", "web_session_handoff",
                  "_redirect_to_canonical_host"):
-        exec(_fn(name), ns)
+        exec(compile(functions_tree({name}), "main.py", "exec"), ns)
     ns["db"] = db
     return ns
 

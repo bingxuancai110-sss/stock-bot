@@ -158,9 +158,7 @@ def test_group_chats_never_get_a_login_link():
     ns = dict(_admin_console=SimpleNamespace(is_blocked=lambda uid: False), _LINE_CHAT=chat, create_web_token=lambda uid: "secret", public_web_base_url=lambda base: "https://bot.test", line_cards=line_cards,
               urlencode=__import__("urllib.parse").parse.urlencode, is_admin=lambda uid: uid == "owner", LINE_MENU=[], _line_card=lambda alt, card: str(card))
     exec(compile(functions_tree({"_line_full_web_url"}), "main.py", "exec"), ns)
-    source = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
-    start = source.index("def build_menu_flex(")
-    exec(source[start:source.index("\n\n\n", start)], ns)
+    exec(compile(functions_tree({"build_menu_flex"}), "main.py", "exec"), ns)
     menu = ns["build_menu_flex"]
     assert "secret" not in menu("owner") and "管理後台" not in menu("owner") and "打開網頁" not in menu("owner")
     chat.shared = False

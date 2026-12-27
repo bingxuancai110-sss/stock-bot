@@ -2,6 +2,8 @@
 import re
 from pathlib import Path
 
+from main_function_loader import source as app_source
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -10,14 +12,14 @@ def source(name):
 
 
 def test_app_shell_loads_pull_refresh_after_the_skeleton():
-    main = source("main.py")
+    main = app_source()
     skeleton = main.index('<script defer src="/static/page-skeleton.js?v=')
     assert main.index('<link rel="stylesheet" href="/static/pull-refresh.css?v=') > skeleton
     assert main.index('<script defer src="/static/pull-refresh.js?v=') > skeleton
 
 
 def test_router_exposes_an_in_place_refresh_that_skips_the_preloaded_copy():
-    main = source("main.py")
+    main = app_source()
     body = re.search(r"window\.StockBotRefreshPage = function\(\) \{\{(.*?)\n  \}\};", main, re.S)[1]
     assert "preloadedPages.delete(key)" in body and "preloadAttempted.delete(key)" in body
     assert "switchAppPage(location.href, false)" in body  # no extra history entry
