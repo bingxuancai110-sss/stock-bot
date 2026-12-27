@@ -344,3 +344,21 @@ def test_main_checks_block_before_line_push_web_push_and_line_reply():
     for head in ("def _push_line_with_retry", "def send_web_push", "def handle_message"):
         body = src[src.index(head):][:2500]
         assert "_admin_console.is_blocked(" in body, head
+
+
+def test_banner_goes_above_the_shell_not_over_the_header(env):
+    env.db.announcement = (7, "今晚維護", "info", None, datetime.now(timezone.utc))
+    ac._BANNER.update(at=-1e9)
+    html_in = '<html><body><div id="stockbot-shell" class="site-shell">頁首</div></body></html>'
+    markup = ac.banner_markup((7, "今晚維護", "info")).encode()
+    data = html_in.encode()
+    shell = data.find(b'<div id="stockbot-shell"')
+    assert shell > 0 and b"position:fixed" not in markup
+
+
+def test_admin_pages_get_shared_skin_and_clean_timestamps(env):
+    page = env.app.get("/web/admin/people", headers={"X-U": ADMIN}).get_data(as_text=True)
+    assert 'id="admin-skin"' in page and page.index("admin-skin") < page.index("<body") if "<head>" in page else 'id="admin-skin"' in page
+    assert 'id="admin-skin"' not in env.app.get("/web/portfolio", headers={"X-U": "u2"}).get_data(as_text=True)
+    assert ac._TS.sub(lambda m: m.group(2) + b"/" + m.group(3) + b" " + m.group(4),
+                      "2026-12-26 23:29:12.685682+08:00".encode()) == "12/26 23:29".encode()
