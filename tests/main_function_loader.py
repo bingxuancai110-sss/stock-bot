@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 # 從 main.py 搬出去的檔案，搬一個加一個。
-SPLIT_FILES = ('install_images.py',)
+SPLIT_FILES = ('install_images.py', 'shell_styles.py', 'workbench_styles.py', 'home_assets.py', 'static_pages.py')
 
 
 @lru_cache(maxsize=1)
