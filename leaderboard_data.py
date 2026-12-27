@@ -1968,6 +1968,11 @@ def _portfolio_chain_rows(rows):
     return norm
 
 
+def _portfolio_skipped_days(rows):
+    """這段期間有幾天紀錄對不起來、組合報酬沒算進去（曲線分段處跨掉的快照天數）。"""
+    return sum(b["session"] - a["session"] for a, b in zip(rows, rows[1:]) if a["segment"] != b["segment"])
+
+
 def portfolio_window_return(snapshots, return_curve=None, verified_segments=None,
                             days=PORTFOLIO_ONE_MONTH_DAYS, since=None):
     """近 N 個日曆天的組合報酬（%）。和持股頁「1 月」是同一個算法，兩邊數字一定相同。"""

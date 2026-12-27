@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from db_core import get_db_connection, release_db_connection
 from institutional_flows import fetch_institutional_data
 from leaderboard_data import (
-    PORTFOLIO_ONE_MONTH_DAYS, _portfolio_chain_rows, _portfolio_raw_rows, get_portfolio_snapshots,
+    PORTFOLIO_ONE_MONTH_DAYS, _portfolio_chain_rows, _portfolio_raw_rows, _portfolio_skipped_days, get_portfolio_snapshots,
     portfolio_return_curve,
 )
 from page_caches import (
@@ -974,6 +974,9 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
                 relative_return = f'<p class="portfolio-trend-relative" data-tone="down"><span class="trend-relative-label"><span aria-hidden="true">↓</span> 落後加權</span><strong>{abs(difference):.2f} <small>個百分點</small></strong></p>'
             else:
                 relative_return = '<p class="portfolio-trend-relative">與加權指數持平</p>'
+        skipped = _portfolio_skipped_days(rows)
+        skipped_note = (f'<p class="portfolio-trend-skipped">有 {skipped} 天紀錄對不起來，組合沒算</p>'
+                        if skipped else "")
         panels.append(
             f'''<section class="portfolio-trend-panel panel-{key}">
   <div class="portfolio-trend-range"><span>資料期間</span><b>{html.escape(fmt_date_full(norm[0]["date"]))} → {html.escape(fmt_date_full(norm[-1]["date"]))}</b></div>
@@ -983,6 +986,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     <div class="portfolio-trend-stat market-stat"><small>加權指數</small><strong class="market">{html.escape(fmt_pct(market_latest))}</strong></div>
   </div>
   {relative_return}
+  {skipped_note}
 </section>'''
         )
 
@@ -1053,6 +1057,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
   font-size:clamp(17px,5vw,23px)!important;font-variant-numeric:tabular-nums;
   white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;
 }
+.portfolio-trend-skipped{margin:8px 0 0;text-align:center;font-size:12px;color:#607B92}
 :is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-relative{
   --trend-tone:#526674;--trend-tint:#526674;
   display:flex!important;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px;
@@ -1225,7 +1230,7 @@ def portfolio_trend_series(snapshots, return_curve=None, verified_segments=None)
     if len(raw) < 2:
         return {}
 
-    out = {}
+    out, skipped = {}, {}
     last_year = raw[-1]["date"].year
     for key in ("1m", "3m", "ytd", "1y", "all"):
         if key == "all":
@@ -1241,6 +1246,11 @@ def portfolio_trend_series(snapshots, return_curve=None, verified_segments=None)
             rows = [row for row in raw if row["session"] >= cutoff]
         if len(rows) >= 2:
             out[key] = [[r[0].isoformat(), r[1], r[2]] for r in _portfolio_chain_rows(rows)]
+            days = _portfolio_skipped_days(rows)
+            if days:
+                skipped[key] = days
+    if skipped:
+        out["skipped"] = skipped
     return out
 
 

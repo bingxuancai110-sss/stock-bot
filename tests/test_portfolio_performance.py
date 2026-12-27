@@ -76,7 +76,7 @@ def render_test_portfolio_chart(*args, **kwargs):
     scope = {"math": math, "datetime": datetime, "timedelta": timedelta,
              "html": html, "json": json, "urlencode": urlencode,
              "taiwan_today": lambda: date(2026, 9, 30), "PORTFOLIO_ONE_MONTH_DAYS": 30}
-    exec(compile(functions_tree({"render_trend_chart", "_portfolio_chain_rows"}), "main.py", "exec"), scope)
+    exec(compile(functions_tree({"render_trend_chart", "_portfolio_chain_rows", "_portfolio_skipped_days"}), "main.py", "exec"), scope)
     return scope["render_trend_chart"](*args, **kwargs)
 
 
@@ -187,6 +187,7 @@ def test_portfolio_chart_connects_verified_returns_with_two_solid_series():
         path = re.search(rf'<path class="{kind}" d="([^"]*)"', all_panel).group(1)
         assert path.count("M ") == 1 and path.count("L ") == 3
     assert '2026/08/18 → 2026/12/11' in all_panel
+    assert all_panel.count("有 2 天紀錄對不起來，組合沒算") == 1
     assert 'data-date="2026/08/19" data-port="+1.25%"' in all_panel
     assert 'data-date="2026/12/07" data-port="+1.25%" data-market="+3.00%"' in all_panel
     assert 'data-date="2026/12/11" data-port="+14.28%" data-market="+4.00%"' in all_panel
