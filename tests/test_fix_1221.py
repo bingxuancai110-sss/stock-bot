@@ -70,3 +70,10 @@ def test_market_return_is_the_real_index_move_even_across_portfolio_breaks():
         {"date": date(2026, 12, 4), "port": 1.0, "taiex": 90, "segment": 1, "session": 3},
     ]
     assert ns["_portfolio_chain_rows"](rows)[-1][2] == -10.0
+
+
+def test_snapshots_are_read_with_full_precision():
+    # 6 位有效數字會把賣出日的成本差幾毛誤判成對不起來（2026-11-20 那天整天被跳過）
+    source = functions_tree({"get_portfolio_snapshots"})
+    import ast
+    assert "total_cost::double precision" in ast.unparse(source)

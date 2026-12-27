@@ -1834,7 +1834,10 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
 
 
 def get_portfolio_snapshots(user_id, days=120):
-    """取近 N 天的組合快照，依日期由舊到新排序（畫圖要正序）。"""
+    """取近 N 天的組合快照，依日期由舊到新排序（畫圖要正序）。
+
+    欄位是 REAL，正式站的連線只回 6 位有效數字（155,834.33 → 155,834），
+    差那幾毛會讓賣出日的成本對不起來、整天被當成無法核對，所以一律轉成雙精度再讀。"""
     if str(user_id).strip() == demo_mode.UID:
         return [dict(row) for row in _demo_portfolio_history()[-days:]]
     conn = get_db_connection()
@@ -1842,7 +1845,8 @@ def get_portfolio_snapshots(user_id, days=120):
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT snapshot_date, total_value, total_cost, taiex_close
+            SELECT snapshot_date, total_value::double precision, total_cost::double precision,
+                   taiex_close::double precision
             FROM portfolio_snapshots WHERE user_id = %s
             ORDER BY snapshot_date DESC LIMIT %s
             """,
