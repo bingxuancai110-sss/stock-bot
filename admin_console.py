@@ -75,6 +75,31 @@ CSS = """<style>
 .ac-pre{white-space:pre-wrap;word-break:break-all;font:11.5px/1.5 ui-monospace,Menlo,Consolas,monospace;background:#f4f6f9;border-radius:8px;padding:8px 10px;margin:6px 0 0;color:#344054;max-height:150px;overflow:auto}
 .ac-back{display:inline-block;margin:6px 0;font-size:13px}
 .ac-preview{padding:12px 14px;border-radius:12px;color:#fff;font-size:14px;line-height:1.5}
+.ac-statbar{display:grid;grid-template-columns:repeat(4,1fr);background:var(--paper,#fff);border:1px solid var(--rule,#e4e8ee);border-radius:16px;margin:12px 0;overflow:hidden}
+.ac-statbar div{padding:13px 6px;text-align:center;border-left:1px solid var(--rule,#edf0f4)}
+.ac-statbar div:first-child{border-left:0}
+.ac-statbar b{display:block;font-size:22px;line-height:1.1;font-variant-numeric:tabular-nums}
+.ac-statbar small{display:block;margin-top:4px;font-size:11px;color:var(--ink-soft,#667085)}
+.ac-sec{margin:20px 4px 7px;font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--ink-soft,#667085)}
+.ac-list{background:var(--paper,#fff);border:1px solid var(--rule,#e4e8ee);border-radius:16px;overflow:hidden}
+.ac-item{display:flex;align-items:center;gap:12px;padding:12px 14px;text-decoration:none;color:inherit;border-top:1px solid var(--rule,#edf0f4)}
+.ac-item:first-child{border-top:0}
+.ac-item:active{background:rgba(49,94,155,.07)}
+.ac-item i{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-style:normal;font-size:18px;background:#e8f0fb}
+.ac-item.g2 i{background:#fff0dc}.ac-item.g3 i{background:#e3f5ec}.ac-item.g4 i{background:#efe9fb}
+.ac-item span{flex:1;min-width:0}
+.ac-item b{display:block;font-size:14.5px;font-weight:750}
+.ac-item small{display:block;margin-top:2px;font-size:12px;line-height:1.45;color:var(--ink-soft,#667085)}
+.ac-item em{flex:none;font-style:normal;font-size:20px;color:#a3acb9}
+.ac-alerts{display:grid;gap:8px;margin:12px 0}
+.ac-alerts .ac-alert{margin:0}
+#admin-announcement{margin:calc(env(safe-area-inset-top,0px) + 10px) 14px 0;display:flex;gap:10px;align-items:flex-start;padding:11px 8px 11px 13px;border-radius:14px;background:#eaf1fb;color:#1f3b63;border:1px solid #cddbf0;font-size:13.5px;line-height:1.55;max-width:600px;box-sizing:border-box}
+#admin-announcement.warn{background:#fff4de;color:#7a4a05;border-color:#f1dba8}
+#admin-announcement svg{flex:none;width:18px;height:18px;margin-top:2px}
+#admin-announcement span{flex:1;min-width:0;overflow-wrap:anywhere}
+
+html[data-color-mode=dark] #admin-announcement,html[data-ui-theme=night] #admin-announcement{background:#1d2d47;color:#dbe7fb;border-color:#2c4468}
+html[data-color-mode=dark] #admin-announcement.warn,html[data-ui-theme=night] #admin-announcement.warn{background:#3a2d12;color:#f6dfae;border-color:#5b4620}
 @media(max-width:650px){.ac-grid{grid-template-columns:repeat(2,1fr)}.ac-links{grid-template-columns:1fr}}
 </style>"""
 
@@ -320,18 +345,30 @@ def current_announcement(force=False):
     return row
 
 
+_BANNER_CSS = ("<style>#admin-announcement{margin:calc(env(safe-area-inset-top,0px) + 10px) 14px 0;display:flex;gap:10px;"
+               "align-items:flex-start;padding:11px 8px 11px 13px;border-radius:14px;background:#eaf1fb;color:#1f3b63;"
+               "border:1px solid #cddbf0;font-size:13.5px;line-height:1.55;max-width:600px;box-sizing:border-box}"
+               "#admin-announcement.warn{background:#fff4de;color:#7a4a05;border-color:#f1dba8}"
+               "#admin-announcement svg{flex:none;width:18px;height:18px;margin-top:2px}"
+               "#admin-announcement span{flex:1;min-width:0;overflow-wrap:anywhere}"
+               "#admin-announcement button{flex:none;border:0!important;background:transparent!important;color:inherit!important;opacity:.55;"
+               "font-size:20px;line-height:1;padding:0!important;margin:0!important;width:26px;height:26px!important;min-height:0!important;"
+               "min-width:0!important;box-shadow:none!important;display:grid;place-items:center}"
+               "html[data-color-mode=dark] #admin-announcement,html[data-ui-theme=night] #admin-announcement{background:#1d2d47;color:#dbe7fb;border-color:#2c4468}"
+               "html[data-color-mode=dark] #admin-announcement.warn,html[data-ui-theme=night] #admin-announcement.warn{background:#3a2d12;color:#f6dfae;border-color:#5b4620}</style>")
+_MEGAPHONE = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+              'stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/>'
+              '<path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>')
+
+
 def banner_markup(row):
+    """一般流動的提示卡 (不蓋住頁首)，往下滑就跟著捲走；按 × 後這則不再出現。"""
     ann_id, message, level = row[0], row[1], row[2]
-    bg = "#a15c07" if level == "warn" else "#315E9B"
     key = f"sb_ann_{ann_id}"
-    return (f'<div id="admin-announcement" role="status" style="position:fixed;left:10px;right:10px;'
-            f'top:calc(env(safe-area-inset-top,0px) + 8px);z-index:2147483000;background:{bg};color:#fff;'
-            f'border-radius:12px;padding:10px 40px 10px 14px;font-size:13.5px;line-height:1.5;'
-            f'box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:560px;margin:0 auto">{esc(message)}'
-            f'<button type="button" aria-label="關閉" style="position:absolute;right:6px;top:6px;border:0;'
-            f'background:transparent;color:#fff;font-size:20px;line-height:1;padding:4px 9px" '
-            f'onclick="try{{localStorage.setItem(\'{key}\',\'1\')}}catch(e){{}}'
-            f'this.parentNode.remove()">×</button></div>'
+    return (_BANNER_CSS + f'<div id="admin-announcement" class="{"warn" if level == "warn" else ""}" role="status">'
+            f'{_MEGAPHONE}<span>{esc(message)}</span>'
+            f'<button type="button" aria-label="關閉" onclick="try{{localStorage.setItem(\'{key}\',\'1\')}}catch(e){{}}'
+            f'document.getElementById(\'admin-announcement\').remove()">×</button></div>'
             f'<script>try{{if(localStorage.getItem(\'{key}\')){{var a=document.getElementById(\'admin-announcement\');'
             f'a&&a.remove()}}}}catch(e){{}}</script>')
 
@@ -352,10 +389,15 @@ def _inject_banner(response):
         if not row:
             return response
         data = response.get_data()
-        match = _BODY_TAG.search(data)
-        if not match:
-            return response
-        response.set_data(data[:match.end()] + banner_markup(row).encode("utf-8") + data[match.end():])
+        markup = banner_markup(row).encode("utf-8")
+        shell = data.find(b'<div id="stockbot-shell"')
+        if shell >= 0:
+            response.set_data(data[:shell] + markup + data[shell:])
+        else:
+            match = _BODY_TAG.search(data)
+            if not match:
+                return response
+            response.set_data(data[:match.end()] + markup + data[match.end():])
     except Exception as exc:
         print(f"⚠️ 公告橫幅失敗：{type(exc).__name__}", flush=True)
     return response
@@ -472,10 +514,10 @@ def hub_html(maintenance_text="正常運作", maintenance_on=False):
                          for k, t in alerts) or '<div class="ac-alert ok"><span>✅</span><span>目前沒有需要處理的警示。</span></div>'
 
     def link(href, icon, title, sub):
-        return f'<a class="ac-link" href="{href}"><b>{icon} {esc(title)}</b><small>{sub}</small></a>'
+        return f'<a class="ac-item" href="{href}"><i>{icon}</i><span><b>{esc(title)}</b><small>{sub}</small></span><em>›</em></a>'
 
     groups = [
-        ("👥 使用者與溝通", [
+        ("使用者與溝通", "g1", [
             link("/web/admin/people", "🧑‍🤝‍🧑", "使用者總覽", f"搜尋、活躍度、停用與登出｜停用中 {blocked} 人"),
             link("/web/admin/users", "🔔", "推播與靜音設定", "每位使用者的 LINE 推播設定"),
             link("/web/admin/announcements", "📣", "全站公告", "在每個頁面頂端顯示一則訊息"),
@@ -483,20 +525,20 @@ def hub_html(maintenance_text="正常運作", maintenance_on=False):
             link("/web/admin/notifications", "📢", "LINE 推播中心", "額度、推播與異常提醒"),
             link("/web/admin/leaderboard-settlement", "🏆", "排行榜結算通知", "手動發送月榜／賽季結算 LINE"),
         ]),
-        ("🛠️ 開關與維護", [
+        ("開關與維護", "g2", [
             link("/web/admin/features", "🔧", "功能開關", "關掉出問題的功能"),
             link("/web/admin/maintenance", "🚧", "維護模式", esc(maintenance_text)),
             link("/web/admin/taiex-reduction", "📉", "大盤加減碼提醒", "權限、收盤訊號與本人測試"),
             link("/web/admin/deleted-accounts", "🗑️", "已刪除的帳號", "封存中、本人要求時可還原"),
         ]),
-        ("📡 主機與排程", [
+        ("主機與排程", "g3", [
             link("/web/admin/server", "🖥️", "主機狀況", "記憶體、資料庫容量與流量、慢的頁面"),
             link("/web/admin/jobs", "⏱️", "排程與背景工作", "最近執行結果、卡住提醒、手動重跑"),
             link("/web/admin/errors", "🚨", "錯誤紀錄", f"最近 1 小時 {errs} 筆"),
             link("/web/admin/system", "📊", "資料更新中心", "資料有沒有更新"),
             link("/web/admin/data-cleanup", "🗄️", "資料清理", "容量、RAM、可清理歷史資料"),
         ]),
-        ("🧾 紀錄與核對", [
+        ("紀錄與核對", "g4", [
             link("/web/admin/audit", "📜", "操作紀錄", "誰在什麼時候按了什麼"),
             link("/web/admin/transactions", "📋", "歷史交易", "真正的買進／加碼／賣出"),
             link("/web/admin/history", "🔍", "紀錄異常檢查", "疑似誤新增／撤回"),
@@ -506,15 +548,16 @@ def hub_html(maintenance_text="正常運作", maintenance_on=False):
             link("/web/admin/revenue-debug?code=2308", "🧪", "營收資料診斷", "追查累計 YoY 到底斷在哪一層"),
         ]),
     ]
-    sections = "".join(f'<div class="ac-card"><h3>{title}</h3><div class="ac-links">{"".join(items)}</div></div>'
-                       for title, items in groups)
-    stats = (f'<div class="ac-grid"><div class="ac-stat"><b>{total}</b><small>使用者</small></div>'
-             f'<div class="ac-stat"><b>{today}</b><small>今日活躍</small></div>'
-             f'<div class="ac-stat"><b>{week}</b><small>7 天內活躍</small></div>'
-             f'<div class="ac-stat"><b>{dormant}</b><small>超過 7 天沒來</small></div></div>')
+    sections = "".join(f'<div class="ac-sec">{title}</div><div class="ac-list">'
+                       + "".join(item.replace('class="ac-item"', f'class="ac-item {tone}"') for item in items) + '</div>'
+                       for title, tone, items in groups)
+    stats = (f'<div class="ac-statbar"><div><b>{total}</b><small>使用者</small></div>'
+             f'<div><b>{today}</b><small>今日活躍</small></div>'
+             f'<div><b>{week}</b><small>7 天內</small></div>'
+             f'<div><b>{dormant}</b><small>沉睡</small></div></div>')
     return (CSS + '<div class="ac-wrap"><div class="more-hero"><div class="eyebrow">ADMIN ONLY</div>'
             '<h1>管理員後台</h1><p>使用者、公告、排程、主機與紀錄都從這裡管理。這裡不會顯示任何人的持股明細。</p></div>'
-            + stats + f'<div class="ac-card"><h3>🩺 需要注意</h3>{alert_html}</div>' + sections + '</div>')
+            + stats + f'<div class="ac-alerts">{alert_html}</div>' + sections + '</div>')
 
 
 # ───────────────────────── 使用者總覽 ─────────────────────────
@@ -716,10 +759,9 @@ def _announcements_page(uid):
         if not message:
             return make_response("公告內容不能空白。", 400)
         if request.form.get("step") != "do":
-            preview_bg = "#a15c07" if level == "warn" else "#315E9B"
             inner = (f'<div class="ac-card ac-form"><h3>確認發布公告</h3>'
                      f'<p class="ac-note">發布後，所有使用者打開任何頁面，頂端都會看到這則訊息（可自己按 × 關掉）。</p>'
-                     f'<div class="ac-preview" style="background:{preview_bg}">{esc(message)}</div>'
+                     f'{banner_preview(message, level)}'
                      f'<p class="ac-note">類型：{esc(LEVELS[level])}｜顯示：{esc(dict(DURATIONS)[hours])}</p>'
                      f'<form method="post" action="/web/admin/announcements">{_hidden(op="publish", step="do", message=message, level=level, hours=hours)}'
                      '<button class="ac-btn red" type="submit">確認發布給所有人</button> <a class="ac-btn gray" href="/web/admin/announcements">取消</a></form></div>')
@@ -757,8 +799,11 @@ def _announcements_page(uid):
 
 
 def banner_preview(message, level):
-    bg = "#a15c07" if level == "warn" else "#315E9B"
-    return f'<div class="ac-preview" style="background:{bg}">{esc(message)}</div>'
+    """公告長什麼樣子的預覽 (和真的橫幅同色，不用 id，才不會跟頁面上真的那一則打架)。"""
+    bg, fg, line = ("#fff4de", "#7a4a05", "#f1dba8") if level == "warn" else ("#eaf1fb", "#1f3b63", "#cddbf0")
+    return (f'<div style="display:flex;gap:10px;align-items:flex-start;padding:11px 13px;border-radius:14px;'
+            f'background:{bg};color:{fg};border:1px solid {line};font-size:13.5px;line-height:1.55">'
+            f'<span style="width:18px;flex:none">{_MEGAPHONE}</span><span>{esc(message)}</span></div>')
 
 
 # ───────────────────────── 排程與背景工作 ─────────────────────────
