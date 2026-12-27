@@ -1,0 +1,144 @@
+"""成就勳章。"""
+import time
+from db_core import get_db_connection, release_db_connection
+from flask import jsonify, request
+from leaderboard_data import get_portfolio_snapshots, portfolio_return_curve
+from page_caches import _web_fragment_cache_clear
+from page_shell import respond_page
+from position_records import get_realized_trades
+from positions_store import get_positions
+from price_history import next_taiwan_trading_day
+from shared_snapshots import (
+    _load_shared_data_snapshot, _load_shared_data_snapshots_bulk, _save_shared_data_snapshot,
+)
+from stock_quotes import short_company_name, stock_display_name
+from tw_calendar import is_twse_trading_day, taiwan_today
+from user_accounts import current_web_csrf_token, valid_web_csrf
+from web_app import app, web_login_required
+
+
+_MEDALS_MEMO = {}
+
+
+def _medal_items(uid):
+    """這個人的全部勳章：(清單, 收盤紀錄第一天)；算好的留兩分鐘，解鎖過哪些另外讀。"""
+    import medals
+    today, saved = taiwan_today(), _MEDALS_MEMO.get(uid)
+    if not saved or time.monotonic() - saved[0] > 120 or saved[1] != today:
+        snapshots, segments = get_portfolio_snapshots(uid, days=1095), []
+        portfolio_return_curve(uid, snapshots, segments=segments)
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("""
+                WITH ends AS (SELECT MAX(snapshot_date) AS day FROM leaderboard_rank_snapshots
+                              WHERE board = 'month' GROUP BY date_trunc('month', snapshot_date))
+                SELECT r.snapshot_date, r.rank, (SELECT COUNT(*) FROM leaderboard_rank_snapshots a
+                                                 WHERE a.board = 'month' AND a.snapshot_date = r.snapshot_date)
+                FROM leaderboard_rank_snapshots r JOIN ends ON ends.day = r.snapshot_date
+                WHERE r.board = 'month' AND r.user_id = %s""", (str(uid).strip(),))
+            ranks = [row for row in cur.fetchall() if next_taiwan_trading_day(row[0]).month != row[0].month and row[0] <= today]
+            cur.close()
+        finally:
+            release_db_connection(conn)
+        results = medals.evaluate(today, snapshots, segments, get_positions(uid), get_realized_trades(uid, limit=5000),
+                                  ranks, lambda code: short_company_name(stock_display_name(code)), is_twse_trading_day)
+        saved = (time.monotonic(), today, results, snapshots[0]["date"] if snapshots else None)
+        while len(_MEDALS_MEMO) >= 32:
+            _MEDALS_MEMO.pop(next(iter(_MEDALS_MEMO)), None)
+        _MEDALS_MEMO[uid] = saved
+    seen = _load_shared_data_snapshot(medals.SEEN_KEY + medals.scope(uid), max_age_seconds=20 * 366 * 86400) or {}
+    return medals.payload(saved[2], set((seen.get("payload") or {}).get("ids") or [])), saved[3]
+
+
+def _medal_wear(uid, items=None):
+    """身上換了哪些獎勵；有給 items 就順便核對，不再擁有的拿下來。"""
+    import medals
+    key = medals.WEAR_KEY + medals.scope(uid)
+    saved = _load_shared_data_snapshot(key, max_age_seconds=20 * 366 * 86400) or {}
+    wear = (saved.get("payload") or {}).get("wear") or {}
+    if items is None:
+        return wear
+    kept = medals.allowed(wear, items)
+    # 一枚都沒有多半是紀錄暫時讀不到，不要因此把換好的東西清掉。
+    if kept != wear and any(i["got"] for i in items) and _save_medal_wear(uid, kept):
+        print("🏅 勳章獎勵：不再擁有的已拿下", flush=True)
+    return kept
+
+
+def _save_medal_wear(uid, wear):
+    import medals
+    saved = _save_shared_data_snapshot(medals.WEAR_KEY + medals.scope(uid), {"wear": wear}, data_date=taiwan_today(),
+                                       source_meta={"kind": "medals_wear"})
+    if saved:
+        _web_fragment_cache_clear("leaderboard")
+    return saved
+
+
+def _medal_name_looks(user_ids):
+    """排行榜上每個人的名字樣式；讀不到就照原本的樣子，不影響排行榜。"""
+    import medals
+    keys = {medals.WEAR_KEY + medals.scope(user_id): user_id for user_id in user_ids if user_id}
+    try:
+        rows = _load_shared_data_snapshots_bulk(sorted(keys), max_age_seconds=20 * 366 * 86400) or {}
+    except Exception as e:
+        print(f"⚠️ 名字樣式讀取失敗：{type(e).__name__}", flush=True)
+        return {}
+    return {keys[key]: medals.name_look((row or {}).get("payload")) for key, row in rows.items() if key in keys}
+
+
+@app.get("/web/medals")
+@web_login_required
+def web_medals(uid):
+    """成就勳章：從「更多」進來的勳章牆。"""
+    import medals
+    items, since = _medal_items(uid)
+    return respond_page("成就勳章", medals.render_page(items, uid, current_web_csrf_token(), since, _medal_wear(uid, items)), "more")
+
+
+@app.get("/web/api/medals/new")
+@web_login_required
+def web_medals_new(uid):
+    """收盤後第一次打開今日頁時問一次：有沒有剛達標、還沒看過解鎖動畫的勳章。"""
+    import medals
+    items, _ = _medal_items(uid)
+    return jsonify(scope=medals.scope(uid), csrf=current_web_csrf_token(), total=len(items),
+                   got=sum(1 for i in items if i["got"] and not i["fresh"]),
+                   sets=medals.sets(items), names=medals.REWARD_NAMES, wear=_medal_wear(uid, items),
+                   medals=[i for i in items if i["fresh"]]), 200, {"Cache-Control": "no-store"}
+
+
+@app.post("/web/api/medals/seen")
+@web_login_required
+def web_medals_seen(uid):
+    """記下看過解鎖動畫的勳章；只收真的達標的。"""
+    import medals
+    if not valid_web_csrf(uid):
+        return jsonify(error="安全驗證失敗"), 403
+    asked, (items, _) = set(request.form.get("ids", "").split(",")), _medal_items(uid)
+    ids = [i["id"] for i in items if i["got"] and (not i["fresh"] or i["id"] in asked)]
+    if any(i["fresh"] and i["id"] in asked for i in items):
+        if not _save_shared_data_snapshot(medals.SEEN_KEY + medals.scope(uid), {"ids": ids}, data_date=taiwan_today(),
+                                          source_meta={"kind": "medals_seen"}):
+            return jsonify(error="暫時存不起來"), 503
+    return jsonify(ok=True)
+
+
+@app.route("/web/api/medals/wear", methods=["GET", "POST"])
+@web_login_required
+def web_medals_wear(uid):
+    """集滿一套送的獎勵：看現在換了哪些、換上或拿下一樣。只收真的集滿的那幾套。"""
+    import medals
+    if request.method == "GET":
+        return jsonify(wear=_medal_wear(uid)), 200, {"Cache-Control": "no-store"}
+    if not valid_web_csrf(uid):
+        return jsonify(error="安全驗證失敗"), 403
+    kind, key = request.form.get("kind", ""), request.form.get("id", "")
+    items, _ = _medal_items(uid)
+    if kind not in medals.REWARD_KINDS or (key and not medals.allowed({kind: key}, items)):
+        return jsonify(error="這一套還沒集滿"), 400
+    wear = _medal_wear(uid, items)
+    wear = {k: v for k, v in {**wear, kind: key}.items() if v}
+    if not _save_medal_wear(uid, wear):
+        return jsonify(error="暫時存不起來"), 503
+    return jsonify(wear=wear)

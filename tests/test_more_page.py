@@ -11,7 +11,7 @@ FUGLE = (ROOT / "static" / "fugle-live.js").read_text(encoding="utf-8")
 
 def render(admin):
     start = SRC.index("def web_more(uid):")
-    end = SRC.index('@app.route("/web/trim-planner")')
+    end = SRC.index("\n\n\n", start)
     import html
     namespace = {"respond_page": lambda title, body, nav_active=None: body, "is_admin": lambda uid: admin,
                  "html": html, "WEB_UI_THEMES": {"mist": {"label": "霧藍"}}, "get_web_ui_theme": lambda uid: "mist"}
