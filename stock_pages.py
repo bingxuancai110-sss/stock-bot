@@ -39,84 +39,13 @@ from stock_valuation import fetch_valuation
 from trade_charts import _positions_fee_settings, net_profit
 from trade_fees import is_etf
 from tw_calendar import TW_TZ, _is_taiwan_intraday_window, is_twse_trading_day, taiwan_now, taiwan_today
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from user_accounts import add_watchlist_db, current_web_csrf_token, remove_watchlist_db, valid_web_csrf
 from watch_tags import _caution_flags
 from watchlist_scores import build_web_factor_observation, compute_watchlist_scores
 from web_app import app, web_login_required
 from workbench_styles import WORKBENCH_V2_CSS
 
-
-
-def _format_stock_detail_lines(code, name, stock, score=None, bd=None,
-                               industry_label=None, score_change=None,
-                               watchlist_status=None):
-    """LINE 個股查詢：先講事實，再講五大因子；不把模型分數包裝成買賣結論。"""
-    lines = [f"📊 {code} {name}"]
-    if industry_label:
-        lines.append(industry_label)
-    close_day = str(stock.get("close_date") or "").replace("-", "")[:8]
-    if len(close_day) == 8 and close_day.isdigit():
-        lines.append(f"📅 行情資料日 {close_day[:4]}/{close_day[4:6]}/{close_day[6:8]}")
-    else:
-        lines.append("📅 行情資料日未提供")
-    lines.append("─" * 14)
-
-    close, pct = stock.get("close"), stock.get("pct")
-    if close is not None and pct is not None:
-        lines.append(f"💰 {close:.2f}（{pct:+.2f}%）")
-    elif close is not None:
-        lines.append(f"💰 {close:.2f}（漲跌資料不足）")
-    else:
-        lines.append("💰 股價資料不足")
-    high, low = stock.get("high"), stock.get("low")
-    try:
-        high = float(high) if high is not None and float(high) > 0 else None
-        low = float(low) if low is not None and float(low) > 0 else None
-    except (TypeError, ValueError):
-        high, low = None, None
-    lines.append(f"高低 {high:.2f}/{low:.2f}" if high is not None and low is not None else "高低資料不足")
-    volume = stock.get("volume")
-    try:
-        volume = float(volume) if volume is not None and float(volume) >= 0 else None
-    except (TypeError, ValueError):
-        volume = None
-    lines.append(f"📦 {int(volume / 1000):,} 張" if volume is not None else "📦 成交量資料不足")
-    lines.append(f"🛡️ 支撐 {fmt_support(stock)}")
-    lines.append(f"🚧 壓力 {fmt_resistance(stock.get('resistance'))}")
-
-    if score:
-        caps = score.get('caps',[20,25,30,5,20])
-        lines += ["", "【五大因子】",
-                  f"營收成長　{score.get('revenue', 0):.0f}/{caps[0]:.0f}",
-                  f"估值　　　{score.get('valuation', 0):.0f}/{caps[1]:.0f}",
-                  f"產業動能　{score.get('momentum', 0):.0f}/{caps[2]:.0f}",
-                  f"法人連續性 {score.get('streak_score', 0):.0f}/{caps[3]:.0f}",
-                  f"籌碼／技術 {score.get('chip_tech', 0):.0f}/{caps[4]:.0f}",
-                  f"模型分數　{score['total']}／100"]
-        if score_change:
-            lines.append(score_change)
-
-        cum_yoy, pe, pb, dy, peg = score.get("cum_yoy"), score.get("pe"), score.get("pb"), score.get("yield"), score.get("peg")
-        lines += ["", "【關鍵數據】",
-                  f"累計營收年增 {cum_yoy:+.1f}%" if cum_yoy is not None else "累計營收年增：資料不足",
-                  f"PE {pe:.1f} 倍" if pe is not None else "PE：資料不足"]
-        if score.get('category') == '電子':
-            lines.append(f"估值模型：PE ÷ 累計營收年增率，PEG≈{peg:.2f}" if peg is not None else "估值模型：PE ÷ 累計營收年增率，PEG無法計算")
-            lines.append("※ 這裡的 PEG 不是標準 EPS-PEG，僅作模型比較")
-        else:
-            lines.append(f"PB {pb:.2f} 倍" if pb is not None else "PB：資料不足")
-            lines.append(f"殖利率 {dy:.2f}%" if dy is not None else "殖利率：資料不足")
-        lines += ["", "【模型解讀】", build_web_factor_observation(score),
-                  "※ 模型分數用來比較五大面向的相對強弱，不代表買賣建議。"]
-
-    lines += ["", "【法人籌碼】近10日"]
-    desc = describe_investor_breakdown(bd)
-    lines.append(desc if desc else "　尚無法人歷史資料")
-    lines += ["", "【位階】", build_position_desc(stock)]
-    if watchlist_status:
-        lines += ["", watchlist_status]
-    return lines
 
 
 def _spark_closes(codes):
@@ -418,23 +347,6 @@ def _wb_value_data(code, get_closes, rev_rows=None):
     data = attempt("計算", lambda: wb_value.build(code, closes, table, valued_on, industries, label, rev_rows, quarters), None)
     return data, bool(closes and rev_rows and quarters and table)
 
-
-def _render_report_lines_html(text, title=None):
-    """把既有 LINE 報告原文轉成簡潔網頁版；不改數據、不補不存在的值。"""
-    parts=[]
-    if title:
-        parts.append(f'<section class="card"><h2>{html.escape(title)}</h2></section>')
-    blocks=[]
-    for raw in str(text or "").splitlines():
-        line=raw.strip()
-        if not line: continue
-        if set(line)=={"─"}:
-            blocks.append('<hr style="border:0;border-top:1px solid #e8eae6;margin:12px 0">')
-        elif line.startswith("【") or line.startswith("📊") or line.startswith("💰") or line.startswith("📰"):
-            blocks.append(f'<h3 style="margin:18px 0 7px;color:#18283A;font-size:16px">{html.escape(line)}</h3>')
-        else:
-            blocks.append(f'<p style="margin:6px 0;color:#454C55;line-height:1.7">{html.escape(line)}</p>')
-    return '<section class="card">' + ''.join(blocks) + '</section>'
 
 _STOCK_CODE = re.compile(r"\d{4,6}[A-Z]?")
 
@@ -745,7 +657,7 @@ def web_stock_analysis(uid):
     import stock_page
     code = normalize_code(request.args.get("code", ""))
     if not _STOCK_CODE.fullmatch(code or ""):
-        return respond_page("個股概況", stock_page.render_missing(code or "", "這不是股票代號，請輸入代號或名稱再查一次。"), "portfolio")
+        return respond_page("個股概況", stock_page.render_missing(code or "", "這不是股票代號，請輸入代號或名稱再查一次。"), "stocks")
 
     def num(v):
         try:
@@ -761,7 +673,7 @@ def web_stock_analysis(uid):
         scoring.shutdown(wait=False)
         stock = prices().get(code) or {}
         if not stock:
-            return respond_page("個股概況", stock_page.render_missing(code, f"目前拿不到 {code} 的股價。請確認代號，或過幾分鐘再試。"), "portfolio")
+            return respond_page("個股概況", stock_page.render_missing(code, f"目前拿不到 {code} 的股價。請確認代號，或過幾分鐘再試。"), "stocks")
         name = short_company_name(stock_display_name(code, dict(_t86_cache.get("data") or {}), stock.get("name")))
         price, pct = num(stock.get("close") or stock.get("price")), num(stock.get("pct"))
 
@@ -797,10 +709,10 @@ def web_stock_analysis(uid):
             industry = industry_name(label) if label else ""
         head = stock_page.head(name, code, industry, price, pct, date_txt, mine,
                                stock_page.score_line(num(score.get("total")), score.get("factors") or stock_page.etf_factors(score.get("etf_selected") or {})))
-        return respond_page(name if len(name) > 5 else f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css(), stock_page.watch_button(code, watched, current_web_csrf_token(), name)), "portfolio")
+        return respond_page(name if len(name) > 5 else f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css(), stock_page.watch_button(code, watched, current_web_csrf_token(), name)), "stocks")
     except Exception as exc:
         print(f"❌ 獨立個股分析頁失敗 {code}: {type(exc).__name__}: {exc}")
-        return respond_page("個股概況", f'<section class="card"><h2>個股概況暫時無法完成</h2><p>資料來源或欄位發生錯誤，請稍後重試。</p><p class="sub">{html.escape(type(exc).__name__)}</p></section>', "portfolio")
+        return respond_page("個股概況", f'<section class="card"><h2>個股概況暫時無法完成</h2><p>資料來源或欄位發生錯誤，請稍後重試。</p><p class="sub">{html.escape(type(exc).__name__)}</p></section>', "stocks")
 
 
 @app.get("/web/api/stock-compare")
@@ -888,32 +800,12 @@ def web_stock_watch(uid):
 @app.route("/web/stock")
 @web_login_required
 def web_line_stock_detail(uid):
-    """LINE 個股完整頁；直接對應輸入的代號，不跳持股頁。"""
-    code=normalize_code(request.args.get("code", ""))
-    if not re.fullmatch(r"\d{4,6}[A-Za-z]?", code or ""):
-        return respond_page("個股分析", '<section class="card"><div class="sub">股票代號不正確。</div></section>', "screener")
-    try:
-        stock=get_realtime_stock(code)
-        if not stock:
-            body='<section class="card"><div class="sub">查無目前行情，請稍後再試。</div></section>'
-        else:
-            inst=fetch_institutional_data(wait=False) or {}
-            scores=compute_watchlist_scores([code]); score=scores.get(code)
-            ind_map=get_industry_map() or {}; industry=ind_map.get(code)
-            name=short_company_name(stock_display_name(code, inst, stock.get("name")))
-            bd=get_investor_breakdown([code]).get(code)
-            lines=_format_stock_detail_lines(code,name,stock,score=score,bd=bd,
-                industry_label=((f"📌 {score.get('category') or '個股'}" + (f"｜{industry_name(industry)}" if industry else "")) if score else (industry_name(industry) if industry else None)))
-            news=fetch_stock_news(name,max_items=5,within_hours=36,subject_name=name,known_names=_news_company_names([name]))
-            report='\n'.join(lines)
-            if news:
-                report += '\n\n📰 相關新聞\n' + '\n'.join(f"・{x.get('title','')}（{x.get('source','')}）" for x in news)
-            body=_render_report_lines_html(report, title=f"📊 {code} {name}｜完整個股分析")
-            body += '<section class="card"><div class="sub">LINE 輸入代號後的完整分析與這個頁面共用同一套個股資料邏輯。</div></section>'
-        return respond_page(f"{code} 個股分析", body, "screener")
-    except Exception as exc:
-        print(f"❌ LINE 個股完整頁失敗 {code}: {exc}")
-        return respond_page("個股分析", '<section class="card"><div class="sub">個股完整分析暫時無法取得，請稍後再試。</div></section>', "screener")
+    """舊的 LINE 個股完整頁已併入個股概況；舊連結和 LINE 按鈕直接帶過去。"""
+    code = normalize_code(request.args.get("code", ""))
+    params = {key: request.args[key] for key in ("t", "fragment") if request.args.get(key)}
+    if code and _STOCK_CODE.fullmatch(code):
+        return redirect("/web/stock-analysis?" + urlencode({"code": code, **params}))
+    return redirect("/web/stocks" + ("?" + urlencode(params) if params else ""))
 
 
 @app.route("/web/postmarket")

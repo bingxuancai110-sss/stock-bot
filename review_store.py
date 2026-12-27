@@ -12,7 +12,7 @@ from pick_records import (
 )
 from price_history import _workbench_number, trading_days_since
 from today_changes import _jsonable
-from tw_calendar import taiwan_now, taiwan_today
+from tw_calendar import is_twse_trading_day, taiwan_now, taiwan_today
 from web_app import app, web_login_required
 
 
@@ -120,7 +120,7 @@ def web_pick_factors(uid):
     updated = str(cached.get("computed_at") or "")
     parts = []
     if available:
-        parts.append('<div class="wb-factor-read-status">因子統計更新 '+html.escape(updated.replace('T',' ')[:19])+(' · 更新中' if not fresh else '')+'</div>')
+        parts.append('<div class="wb-factor-read-status">因子統計更新 '+html.escape(updated.replace('T',' ')[:19])+(' · 更新中' if not fresh and is_twse_trading_day() else '')+'</div>')
         for mode,label in (("blackhorse","黑馬"),("radar","雷達"),("turning","轉折")):
             parts.append(render_pick_factors(label,factors[mode]))
     else:
@@ -372,7 +372,10 @@ def build_workbench_review_payload():
                          if key == "radar" and any(str(p.get("date")) < "2026-12-22" for p in picks) else "")})
     building = bool(_WORKBENCH_REVIEW_REFRESH_RUNNING)
     deferred = not fresh and not building
+    # 休市日沒有新資料，背景重整不必在畫面上掛「更新中」。
+    quiet = not is_twse_trading_day()
     return {"ok": True, "modes": modes, "computed_at": cached.get("computed_at"), "statistics_building": building,
+            "statistics_quiet": quiet,
             "statistics_stale":not fresh,"missing_quotes":cached.get("missing_quotes",0),
             "statistics_deferred": deferred,
             "note": ("成效統計稍後更新，先顯示最近一次的結果，晚點重新開啟即可。" if deferred else

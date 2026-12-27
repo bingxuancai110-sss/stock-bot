@@ -214,6 +214,10 @@ class BackgroundService:
             self._extra = {**extra, **fresh}
         return {**found, **fresh}
 
+    def status(self):
+        """管理員後台用：背景行情最近一次的抓取結果（不含金鑰）。"""
+        return self.read(self._owner)
+
     def enabled_for(self, uid):
         return hmac.compare_digest(str(uid).encode(), self._owner.encode())
 

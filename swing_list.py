@@ -833,6 +833,9 @@ def _hero(book, times=()):
         score = scoreboard(book)
         word, tone, gap = _verdict(score["mine"], score["market"])
         head = "和大盤平手" if word == "平手" else f'<em class="{tone}">{word}大盤 {abs(gap):.1f}%</em>'
+        if not score["count"] and not count:
+            # 一筆都沒買賣時，和大盤的差距只是大盤自己的漲跌，不能算規則贏了。
+            head = "還沒進場，先不比輸贏"
         mine, market = [c[1] for c in curve], [c[2] / curve[0][2] for c in curve]
         low, high = min(mine + market), max(mine + market)
         done = score["count"]

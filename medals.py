@@ -521,7 +521,7 @@ def render_page(items, uid, csrf, since=None, wear=None):
             n += 1
         walls.append(f'<section class="md-group" data-set="{row["group"]}"><h2>{row["group"]}<span>{row["have"]} / {row["total"]}</span></h2>'
                      f'<div class="md-grid">{"".join(cells)}</div>{_gift(row)}</section>')
-    foot = f'<p class="md-foot">收盤紀錄從 {since.year} 年 {since.month} 月 {since.day} 日開始，更早的不算。</p>' if since else ""
+    foot = f'<p class="md-foot">要看每天收盤的勳章，紀錄從 {since.year} 年 {since.month} 月 {since.day} 日開始；抱多久、買賣賺賠這類照你填的日期算，可能更早。</p>' if since else ""
     data = _script_json({"scope": scope(uid), "csrf": csrf, "medals": items, "sets": rows, "names": REWARD_NAMES, "wear": wear or {}})
     return (f'<link rel="stylesheet" href="/static/medals.css?v={ASSET}"><div class="md-page" id="medal-wall">{_top(items)}{"".join(walls)}{foot}'
             f'<script type="application/json" data-md-data>{data}</script></div>')

@@ -660,6 +660,18 @@ def web_positions(uid):
                    p.get("lots"), fee_disc, min_fee)[2]
         for p, pr, _v, _c in enriched if pr)
 
+    # 上面資產配置長條的占比含現金；有現金時卡片把兩個數字都寫出來，才不會看起來對不起來。
+    try:
+        _cash_for_weight = float(_cash_and_ignored_future.result()[0] or 0)
+    except Exception:
+        _cash_for_weight = 0.0
+
+    def weight_all_html(value):
+        if _cash_for_weight <= 0 or not value:
+            return ""
+        return (f'（含現金占 <b data-position-weight-all data-home-sensitive>'
+                f'{value / (total_value + _cash_for_weight) * 100:.1f}%</b>）')
+
     for p, price, value, cost_total in sorted(
             enriched, key=lambda x: x[2], reverse=True):
         name = stock_display_name(p["code"], inst,
@@ -730,7 +742,7 @@ def web_positions(uid):
       <div class="p4-actions"><button type="button" class="p3-buy" data-p2-buy="{code_attr}">買進</button><button type="button" class="p2-sell-action" data-p2-sell>賣出</button><a href="/web/stock-analysis?code={code_attr}" data-app-nav="1">個股概況</a><button type="button" data-p4-more aria-expanded="false">明細</button></div>
       <div data-wg-tag="{code_attr}"></div>
       <div class="p4-more" hidden>
-        <p class="p3-stamp">市值 <b data-position-value data-home-sensitive>{value:,.0f}</b>・占持股 <b data-position-weight data-home-sensitive>{weight:.1f}%</b><br><span class="position-quote-stamp" data-position-stamp="1">{quote_stamp_safe}</span></p>
+        <p class="p3-stamp">市值 <b data-position-value data-home-sensitive>{value:,.0f}</b>・占持股 <b data-position-weight data-home-sensitive>{weight:.1f}%</b>{weight_all_html(value)}<br><span class="position-quote-stamp" data-position-stamp="1">{quote_stamp_safe}</span></p>
         <div class="p3-links"><button type="button" data-p3-open="trend">損益走勢</button><button type="button" data-p3-open="chipdist">套牢籌碼</button><button type="button" data-p3-open="lots">{lot_count} 筆買進</button></div>
       </div>
       <details class="disclosure trend" data-code="{code_attr}" ontoggle="window.loadPositionTrend(this)">
@@ -1059,7 +1071,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </section>
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261226-1" defer></script>
-<script src="/static/positions-hero.js?v=9" defer></script>
+<script src="/static/positions-hero.js?v=10" defer></script>
 <script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
 <script src="/static/risk-check.js?v=3" defer></script>
@@ -1067,7 +1079,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/holdings-copy.js?v=1" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
 {price_limits.JS}{live_quotes.JS}
-<script src="/static/watch-groups.js?v=6" defer></script>
+<script src="/static/watch-groups.js?v=7" defer></script>
 </div>"""
     body += '''<script>
 (function(){

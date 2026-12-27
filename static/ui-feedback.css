@@ -798,3 +798,8 @@ html body#stockbot-app #app-page-content.ui-route-pending{opacity:.88!important;
   #stockbot-app #stockbot-shell:has(#app-page-content .rows>.position-card) .app-header h1{align-self:center!important}
   #stockbot-app #stockbot-shell:has(#app-page-content .rows>.position-card) .app-header .dateline{align-self:start!important;font-size:12px!important}
 }
+
+/* 同一次使用裡的第二次整頁載入：不再蓋品牌畫面，只留骨架。 */
+html body#stockbot-app #stockbot-shell #app-page-content #loading.market-loading-screen.sb-quiet{position:static!important;display:block!important;height:auto!important;padding:12px 0!important;background:transparent!important;animation:none!important}
+html body#stockbot-app #stockbot-shell #app-page-content #loading.sb-quiet .market-loader-inner{display:none!important}
+html body#stockbot-app #stockbot-shell #app-page-content #loading.sb-quiet .ui-shell-skeleton{display:grid!important}

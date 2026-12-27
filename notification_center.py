@@ -456,7 +456,9 @@ def _plain(kind, event):
     name = title.removesuffix("持股異動")
     if event.get("up") is not None and event.get("down") is not None:
         up, down = int(event["up"]), int(event["down"])
-        title = f'{name} {"多數 ETF 加碼" if up > down else "多數 ETF 減碼" if down > up else "ETF 有買有賣"}'
+        # 只有一邊在動時直接講幾檔，不然 1 檔加碼也會寫成「多數」。
+        title = f'{name} ' + (f"{up} 檔 ETF 加碼" if up and not down else f"{down} 檔 ETF 減碼" if down and not up
+                              else "多數 ETF 加碼" if up > down else "多數 ETF 減碼" if down > up else "ETF 有買有賣")
         detail = f"{up} 檔加碼、{down} 檔減碼"
     return name, title, detail, _href("/web/active-etf", view="lookup", q=key)
 

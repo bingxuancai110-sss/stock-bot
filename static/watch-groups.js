@@ -350,8 +350,10 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
     const total = list.reduce((a, x) => a + x.value, 0), tagged = list.some(x => x.tag), asking = missing(list), grouped = tagged || !!asking;
     if (!tagged) filter = '*';
     if (filter !== '*' && !list.some(x => x.tag === filter)) filter = '*';
+    // 股名旁的占比和上面資產配置長條同一個分母（含現金），兩邊才對得起來。
+    const cash = Number(root.querySelector('.position-allocation')?.dataset.allocationCash || 0);
     list.forEach(x => {
-      const name = x.card.querySelector('.p4-name'), word = total && x.value ? (x.value / total * 100).toFixed(1) + '%' : '', sort = grouped ? short(x.tag) : '';
+      const name = x.card.querySelector('.p4-name'), word = total && x.value ? (x.value / (total + cash) * 100).toFixed(1) + '%' : '', sort = grouped ? short(x.tag) : '';
       if (name && name.dataset.share !== word) name.dataset.share = word;
       let chip = x.card.querySelector('.wg-tag');
       if (sort && !chip) { chip = document.createElement('span'); chip.className = 'wg-tag'; chip.setAttribute('role', 'button'); name.before(chip); }

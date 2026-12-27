@@ -147,3 +147,8 @@ def test_whats_coming_lists_own_dates_in_order():
     html = _center({"ahead": rows})
     assert "接下來 3 件事<small>明天 聯發科 除息</small>" in html and "12/29<small>週二</small>" in html
     assert "接下來" not in _center({}) and "接下來" not in _center({"ahead": rows}, "radar")
+
+
+def test_one_etf_is_not_called_most():
+    html = _center({"etf_lookup": [("2026-12-18", {"title": "台達電持股異動", "event_key": "2308", "up": 1, "down": 0})]})
+    assert "台達電 1 檔 ETF 加碼" in html and "多數" not in html

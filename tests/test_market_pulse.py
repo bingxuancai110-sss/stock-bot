@@ -114,3 +114,24 @@ def test_live_quotes_retry_and_keep_last_good_ones():
         raise TimeoutError
     # 這次整批失敗，仍沿用 10 分鐘內抓到的
     assert set(market_pulse.fetch_live_quotes(down, ["2330", "2317"], "20261221")) == {"2330", "2317"}
+
+
+def test_foreign_futures_steps_back_when_the_end_date_is_a_holiday():
+    from datetime import date
+
+    class Reply:
+        def __init__(self, ok):
+            self.ok = ok
+            self.content = ("日期,商品名稱,身份別,多空未平倉口數淨額\n"
+                            "2026/12/24,臺股期貨,外資及陸資,-99484\n").encode("big5")
+
+        def raise_for_status(self):
+            if not self.ok:
+                raise RuntimeError("HTTP error")
+
+    class Http:
+        def post(self, url, data, **kwargs):
+            return Reply(data["queryEndDate"] != "2026/12/25")
+
+    data = market_pulse.fetch_foreign_futures(Http(), date(2026, 12, 27))
+    assert data["day"] == "2026/12/24" and data["net"] == -99484

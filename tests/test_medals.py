@@ -139,7 +139,7 @@ def test_page_shows_unlockable_medals_grey_until_opened():
     page = medals.render_page(items, "u<1>", "tok", date(2026, 8, 17))
     assert page.count('class="md-cell') == 40 and page.count("is-fresh") == 1 and page.count("is-lit") == 1
     assert "1 枚可以解鎖" in page and "/static/medals/win1.webp" in page and "/static/medals/sell30-off.webp" in page
-    assert "收盤紀錄從 2026 年 8 月 17 日開始" in page and "u<1>" not in page
+    assert "紀錄從 2026 年 8 月 17 日開始" in page and "u<1>" not in page
 
 
 def test_new_sale_medals():

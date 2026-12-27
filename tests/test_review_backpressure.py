@@ -29,7 +29,7 @@ class ReviewBackpressureTests(unittest.TestCase):
         self.jobs = []
         self.executor = Mock()
         self.executor.submit.side_effect = self.jobs.append
-        self.ns = dict(threading=threading, time=Mock(time=lambda: 123),
+        self.ns = dict(threading=threading, time=Mock(time=lambda: 123), is_twse_trading_day=lambda *a: True,
                        _WORKBENCH_REVIEW_REFRESH_LOCK=threading.Lock(),
                        _WORKBENCH_REVIEW_REFRESH_RUNNING=False,
                        _workbench_review_lock=threading.Lock(),

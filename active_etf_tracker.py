@@ -588,6 +588,9 @@ def render_loading(code):
     return f'<section class="active-etf" data-active-etf-wait data-etf-code="{e(code)}"><p role="status">正在讀取官方 ETF 資料…</p><a data-app-nav="1" href="{url(code)}">重新讀取</a></section>'
 
 
+PINNED_CODE = "00981A"
+
+
 def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None, previous_day=None,
                 performance_days=None, favorites=()):
     items = []
@@ -599,7 +602,8 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
     disclosures = disclosures or {}
     performance_days = performance_days or {}
     market_tiles = []
-    order = sorted(products, key=lambda code: (-(quotes.get(code, {}).get("turnover") or 0), code))
+    # 00981A 固定排第一（換排序欄位時 active-etf.js 也照樣留在最上面）。
+    order = sorted(products, key=lambda code: (code != PINNED_CODE, -(quotes.get(code, {}).get("turnover") or 0), code))
     for code in order:
         p, q = products[code], quotes.get(code, {})
         n = next((x for x in reversed(history.get(code, [])) if x["day"] == q.get("day")), {})
@@ -626,7 +630,7 @@ def render_list(data, expected_day=None, *, disclosures=None, holdings_day=None,
                                  today=q.get("pct") if q.get("day") == close_day else None, **performance))
         items.append(
             f'<li data-etf-row data-etf-kind="{e(p.get("kind"))}" data-etf-disclosed="{int(bool(audit.get("current")))}" '
-            f'data-etf-favorite="{int(code in favorites)}" {sort_keys}>'
+            f'data-etf-favorite="{int(code in favorites)}" data-etf-pin="{int(code == PINNED_CODE)}" {sort_keys}>'
             f'<a data-app-nav="1" class="etf-radar-row" href="{url(code)}">'
             '<div class="etf-radar-fund" data-etf-name>'
             f'<strong>{e(name)}</strong><small>{e(code)}<span class="etf-radar-extra"> · {e(" · ".join(filter(None, meta)))}</span></small></div>'
