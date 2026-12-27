@@ -875,28 +875,9 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
             panels.append(f'<section class="portfolio-trend-panel panel-{key}"><div class="empty">{period_labels[key]}資料不足。</div></section>')
             continue
 
-        norm = []
-        groups = []
-        for row in rows:
-            if not groups or row["segment"] != groups[-1][0]["segment"]:
-                groups.append([])
-            groups[-1].append(row)
-        portfolio_growth = market_growth = 1.0
-        for group in groups:
-            pbase = 1 + group[0]["port"] / 100
-            tbase = next((r["taiex"] for r in group if r["taiex"]), None)
-            group_start = len(norm)
-            for row in group:
-                port = (portfolio_growth * ((1 + row["port"] / 100) / pbase) - 1) * 100
-                market = None
-                if tbase and row["taiex"] is not None:
-                    market = (market_growth * (row["taiex"] / tbase) - 1) * 100
-                norm.append({**row, "port": port, "taiex": market})
-            portfolio_growth = 1 + norm[-1]["port"] / 100
-            last_market = next((n["taiex"] for n in reversed(norm[group_start:])
-                                if n["taiex"] is not None), None)
-            if last_market is not None:
-                market_growth = 1 + last_market / 100
+        norm = [{**row, "port": port, "taiex": market}
+                for row, (_day, port, market) in zip(rows, _portfolio_chain_rows(rows))]
+        segment_count = len({row["segment"] for row in rows})
 
         vals = [r["port"] for r in norm] + [r["taiex"] for r in norm if r["taiex"] is not None] + [0]
         vmin, vmax = min(vals), max(vals)
@@ -913,7 +894,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
         # 交易日越多，每日可用寬度會逐步縮小；一年／全部仍可左右滑動。
         point_px = {"1w": 58, "1m": 24, "3m": 19, "1y": 13, "all": 11}.get(key, 16)
         min_width = {"1w": 650, "1m": 650, "3m": 850, "1y": 1400, "all": 1550}.get(key, 850)
-        fit_history = len(groups) > 1 and len(norm) <= 120
+        fit_history = segment_count > 1 and len(norm) <= 120
         W = 660 if fit_history else max(min_width, 110 + len(norm) * point_px)
         H, ML, MR, MT, MB = 510, 76, 22, 28, 56  # V281.5：整體縮短約15%，保留足夠繪圖高度
         PW, PH = W - ML - MR, H - MT - MB

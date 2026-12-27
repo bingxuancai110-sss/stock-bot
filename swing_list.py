@@ -1028,11 +1028,13 @@ def _month_card(book):
     months = scoreboard(book)["months"]
     if not months:
         return ""
-    won = sum(_verdict(mine, market)[0] == "贏" for _, mine, market in months)
+    # 整個月規則的資產一毛沒動＝沒進場，和大盤的差距只是大盤自己的漲跌，不算贏也不算輸。
+    verdicts = [("空手", "flat", 0.0) if abs(mine) < 1e-9 else _verdict(mine, market) for _, mine, market in months]
+    won = sum(word == "贏" for word, _, _ in verdicts)
     rows = "".join(
         f'<div class="sw-month"><span>{month[:4]}/{int(month[4:])}</span><span>規則 {_pct(mine)}</span><span>大盤 {_pct(market)}</span>'
-        f'<em><span class="{_verdict(mine, market)[1]}">{_verdict(mine, market)[0]}</span></em></div>'
-        for month, mine, market in reversed(months[-12:]))
+        f'<em><span class="{tone}">{word}</span></em></div>'
+        for (month, mine, market), (word, tone, _) in reversed(list(zip(months, verdicts))[-12:]))
     return f'<div class="sw-card"><h4>每個月的成績<small>{len(months)} 個月裡贏 {won} 個月</small></h4>{rows}</div>'
 
 
