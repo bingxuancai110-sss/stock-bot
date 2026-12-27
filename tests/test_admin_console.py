@@ -339,8 +339,8 @@ def test_is_blocked_for_line_and_push(env):
 
 
 def test_main_checks_block_before_line_push_web_push_and_line_reply():
-    from pathlib import Path
-    src = Path(__file__).parents[1].joinpath("main.py").read_text(encoding="utf-8-sig")
+    from main_function_loader import source
+    src = source()
     for head in ("def _push_line_with_retry", "def send_web_push", "def handle_message"):
         body = src[src.index(head):][:2500]
         assert "_admin_console.is_blocked(" in body, head

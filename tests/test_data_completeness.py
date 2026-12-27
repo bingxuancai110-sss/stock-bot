@@ -135,7 +135,8 @@ def test_memory_guard_leaves_out_every_reclaimable_page_but_keeps_mapped_code(ca
             raise OSError(path)
         return mock_open(read_data=files[path])()
 
-    ns = scope("_background_work_memory_safe", _current_process_rss_bytes=lambda: 270 * mb, RENDER_MEMORY_LIMIT_MB=512)
+    ns = scope("_background_work_memory_safe", _current_process_rss_bytes=lambda: 270 * mb, RENDER_MEMORY_LIMIT_MB=512,
+               _reclaim_market_scan_memory=lambda: False)
     with patch("builtins.open", fake_open):  # 420 − 20 − (120−40) − 10 = 310
         assert ns["_background_work_memory_safe"](reserve_mb=200)
         assert not ns["_background_work_memory_safe"](reserve_mb=205, label="法人")

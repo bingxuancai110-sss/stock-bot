@@ -5,14 +5,14 @@ from pathlib import Path
 import re
 
 # 從 main.py 搬出去的檔案，搬一個加一個。
-SPLIT_FILES = ('install_images.py', 'shell_styles.py', 'workbench_styles.py', 'home_assets.py', 'static_pages.py')
+SPLIT_FILES = ('install_images.py', 'shell_styles.py', 'workbench_styles.py', 'home_assets.py', 'static_pages.py', 'tw_calendar.py', 'db_core.py', 'db_schema.py', 'background_jobs.py', 'shared_snapshots.py', 'stock_quotes.py', 'user_accounts.py', 'push_service.py', 'positions_store.py')
 
 
 @lru_cache(maxsize=1)
 def source():
     """main.py 加上從它搬出去的檔案；測試不必知道某個函式現在住在哪一檔。"""
     root = Path(__file__).parents[1]
-    return '\n'.join((root/name).read_text(encoding='utf-8-sig') for name in ('main.py',) + SPLIT_FILES)
+    return '\n'.join(f'# ── {name} ──\n' + (root/name).read_text(encoding='utf-8-sig') for name in ('main.py',) + SPLIT_FILES)
 
 
 def functions_tree(names):

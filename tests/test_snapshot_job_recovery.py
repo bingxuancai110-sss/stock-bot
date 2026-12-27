@@ -164,7 +164,8 @@ def test_radar_quote_overrides_reach_history_calculation_without_refetching_mis(
     price=Mock(side_effect=lambda code,*a,**k:{'code':code,'close':(k.get('official_quote') or {}).get('close',90)})
     ns=dict(ThreadPoolExecutor=ThreadPoolExecutor,_market_cache={'map':{'2330':'上市','2308':'上市'}},
             _suffix_cache={},_load_stock_info_file_cache=Mock(),get_realtime_stock=price,
-            _fetch_twse_mis_quotes=Mock(side_effect=AssertionError('duplicate MIS request')))
+            _fetch_twse_mis_quotes=Mock(side_effect=AssertionError('duplicate MIS request')),
+            _DAILY_SNAPSHOT_DOWNLOAD_CONTEXT=SimpleNamespace())
     install(ns,'get_realtime_stocks_bulk')
     value=ns['get_realtime_stocks_bulk'](['2330','2308'],workers=2,skip_mis=True,quote_overrides={'2330':{'close':100}})
     assert value['2330']['close']==100 and value['2308']['close']==90
