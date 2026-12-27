@@ -5,6 +5,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta
 from db_core import get_db_connection, release_db_connection
+from flask import has_request_context, request
 from industry_data import TPEX_BASE, _get_json, _pick
 from psycopg2.extras import execute_values
 from shared_snapshots import _load_shared_data_snapshot, _save_shared_data_snapshot
@@ -47,19 +48,32 @@ def shares_to_lots(shares):
 
 # 證交所偶爾回一次空白或壞掉的內容，馬上再要多半就正常；依序等 2、5 秒。
 T86_RETRY_SECONDS = (2, 5)
+T86_RETRY_PAUSE = 900  # 重試完還是不通，就是真的連不上：15 分鐘內每天只試一次，不再等
+
+
+def _t86_retry_waits():
+    """這次可以等幾回；使用者正在等頁面，或剛確定連不上時，都不等。"""
+    if time.monotonic() < _t86_cache.get("no_retry_until", float("-inf")):
+        return ()
+    if has_request_context() and not request.path.startswith("/cron/"):
+        return ()
+    return T86_RETRY_SECONDS
 
 
 def _request_t86(query_date):
     """要一次 T86；內容壞掉或斷線就重試，逾時不重試（已經等了 10 秒）。最後仍失敗會丟出例外。"""
     url = "https://www.twse.com.tw/rwd/zh/fund/T86"
     params = {"date": query_date, "selectType": "ALL", "response": "json"}
-    for wait in (*T86_RETRY_SECONDS, None):
+    waits = _t86_retry_waits()
+    for wait in (*waits, None):
         try:
             return requests.get(url, params=params, timeout=10, headers={'User-Agent': 'Mozilla/5.0'}).json()
         except requests.exceptions.Timeout:
             raise
         except (ValueError, requests.exceptions.ConnectionError) as exc:
             if wait is None:
+                if waits:
+                    _t86_cache["no_retry_until"] = time.monotonic() + T86_RETRY_PAUSE
                 raise
             print(f"⚠️ 三大法人回應異常（{query_date}），{wait} 秒後重試：{type(exc).__name__}")
             time.sleep(wait)
