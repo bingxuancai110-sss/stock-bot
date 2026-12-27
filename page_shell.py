@@ -3060,6 +3060,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       }});
   }}
   window.stockBotSwitchPage = switchAppPage;
+  document.addEventListener('change', function(e) {{
+    var sel = e.target;
+    if (sel && sel.matches && sel.matches('#industry-map .im-controls select') && sel.form && sel.form.requestSubmit) sel.form.requestSubmit();
+  }}, true);
   document.addEventListener('pointerdown', function(e) {{
     if(window.StockBotUI)return;
     var target = e.target.closest ? e.target.closest('a,button,[role="button"],[data-haptic]') : null;
@@ -3157,6 +3161,25 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   // 造成按「確認送出」後卡在處理中、實際沒有送出。
   document.addEventListener('submit', function(e) {{
     var form = e.target;
+    // 一般 GET 篩選表單（產業地圖、選股台篩選等）：原地換內容，不整頁重載。
+    if (form && form.matches && appContent && appContent.contains(form) && !e.defaultPrevented &&
+        (form.getAttribute('method') || 'get').toLowerCase() === 'get' &&
+        !form.matches('.signal-date-form, .etf-flow-filters, form.etfi-filters, form.lookup-search, form.lookup-favorite, [data-no-inplace]')) {{
+      var goUrl;
+      try {{ goUrl = new URL(form.getAttribute('action') || location.pathname, location.href); }} catch (ignore) {{ goUrl = null; }}
+      if (goUrl && goUrl.origin === location.origin && appRouteKeys[goUrl.pathname]) {{
+        e.preventDefault();
+        var goParams = new URLSearchParams(new FormData(form));
+        Array.from(goParams.keys()).forEach(function(name) {{ if (!goParams.get(name)) goParams.delete(name); }});
+        var tokenNow = new URLSearchParams(location.search).get('t');
+        if (tokenNow && !goParams.has('t')) goParams.set('t', tokenNow);
+        goUrl.search = goParams.toString();
+        var goHref = goUrl.pathname + goUrl.search;
+        window.history.replaceState(window.history.state, '', goHref);
+        switchAppPage(goHref, false);
+        return;
+      }}
+    }}
     if (!form || form.matches('#industry-map .im-controls, form.lookup-search, form.lookup-favorite')) return;
     if (form.matches('.signal-date-form, .etf-flow-filters')) {{
       e.preventDefault();
