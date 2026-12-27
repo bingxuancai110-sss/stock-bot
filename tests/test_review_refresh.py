@@ -24,7 +24,7 @@ def test_review_refresh_is_scoped_and_get_is_read_only(monkeypatch,authorized,me
         _WORKBENCH_REVIEW_REFRESH_RUNNING=building,_WORKBENCH_REVIEW_CACHE_SECONDS=900,
         time=Mock(time=lambda:123),_workbench_review_cache=dict(at=100,computed_at='saved',
         evaluations={'turning':{'total_picks':10,'horizons':{'5–19 日':{'n':8}}}}))
-    install(ns,'cron_review_refresh');app=Flask(__name__)
+    install(ns,'review_refresh_state');install(ns,'cron_review_refresh');app=Flask(__name__)
     app.add_url_rule('/run',view_func=ns['cron_review_refresh'],methods=['GET','POST'])
     response=app.test_client().open('/run',method=method)
     assert response.status_code==status
