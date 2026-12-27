@@ -570,9 +570,8 @@ def web_leaderboard(uid):
     boards["month"] = _normalise_bot_names(_dedup_board(month_rows[:100])[:20])
     with _leaderboard_cache_lock:
         leaderboard_meta = dict(_leaderboard_cache.get((100, 365)) or {})
-    if leaderboard_meta.get("source") == "persisted_stale":
-        leaderboard_source = "已保存排名 · 更新中"
-    elif leaderboard_meta.get("source") == "persisted":
+    # 開頁不會重算排行榜，顯示的就是已保存的那份；寫「更新中」會讓人一直等（週末尤其明顯）。
+    if leaderboard_meta.get("source") in ("persisted", "persisted_stale"):
         leaderboard_source = "已保存排名"
     else:
         leaderboard_source = "本次完整計算"

@@ -47,8 +47,8 @@ from stock_valuation import fetch_valuation
 from today_changes import (
     _daily_signal_state, _format_level_price, _level_score_label, _premarket_display_date,
 )
-from trade_charts import PROFILE_FIELDS, net_profit, portfolio_trend_series_cached, update_profile
-from trade_fees import get_fee_settings, is_etf
+from trade_charts import PROFILE_FIELDS, _positions_fee_settings, net_profit, portfolio_trend_series_cached, update_profile
+from trade_fees import is_etf
 from tw_calendar import (
     _is_taiwan_intraday_window, _taiwan_post_close, is_twse_trading_day, taiwan_now, taiwan_today,
 )
@@ -280,7 +280,7 @@ def _hv2_group_html(kind, title, count, rows_html, limit=3, total=None):
     side = "positive" if kind == "up" else "negative"
     return (f'<div class="hv2-group hv2-g-{kind}" data-hv2-group data-limit="{limit}">'
             f'<div class="hv2-ghead"><span class="hv2-pill {kind}" data-impact-count="{side}">{title} {count} 檔</span>'
-            f'<b class="hv2-gsum {kind}" data-impact-sum="{side}">{f"{total:+.2f}" if total else "0.00"}</b></div>'
+            f'<b class="hv2-gsum {kind}" data-impact-sum="{side}">{f"{total:+.2f}%" if total else "0.00%"}</b></div>'
             f'<div data-home-contribution-rows="{side}" data-hv2-rows>{rows_html}</div>'
             f'<button type="button" class="hv2-more" data-hv2-more hidden>查看其餘 ▾</button></div>')
 
@@ -2345,7 +2345,8 @@ def web_portfolio(uid):
     full_started = time.monotonic()
     home_diag_request = "home-%x-%s" % (int(time.time() * 1000) & 0xfffffff, threading.get_ident() % 10000)
     _db_diag_set(operation="homepage", request_id=home_diag_request)
-    fee_disc, min_fee = get_fee_settings(profile)
+    # 手續費折扣與最低手續費要和持股頁讀同一份設定，否則兩頁總損益會差一截。
+    fee_disc, min_fee = _positions_fee_settings(uid)
     _home_cp("FEES_READY")
 
     # 這三項只依賴 user_id，與首頁前段的共享資料、持股行情彼此獨立。

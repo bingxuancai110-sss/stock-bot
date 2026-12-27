@@ -12,7 +12,7 @@ from test_radar_admission import install
 def test_factor_endpoint_only_reads_saved_groups(available,fresh,running,status):
     factor_data={m:{'n':6,'groups':[]} for m in ('blackhorse','radar','turning')} if available else {}
     render=Mock(side_effect=lambda label,value:'<section>'+label+'已保存分組</section>')
-    ns=dict(html=html,_get_workbench_review_snapshot=lambda:(dict(factor_data=factor_data,computed_at='saved'),fresh),
+    ns=dict(html=html,is_twse_trading_day=lambda *a:True,_get_workbench_review_snapshot=lambda:(dict(factor_data=factor_data,computed_at='saved'),fresh),
         _WORKBENCH_REVIEW_REFRESH_RUNNING=running,render_pick_factors=render,
         analyze_pick_factors=Mock(side_effect=AssertionError('request must never compute factors')))
     install(ns,'web_pick_factors');app=Flask(__name__)

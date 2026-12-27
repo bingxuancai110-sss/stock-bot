@@ -154,7 +154,7 @@ def web_notifications(uid):
             print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
     center_html = render_center(category, feeds, unavailable, allowed=allowed,
                                 zones=_zone_alerts_of(uid), prices=_price_alerts.waiting_of(uid), today=today)
-    response = make_response(respond_page("通知台", center_html, "portfolio"))
+    response = make_response(respond_page("通知台", center_html, "notifications"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 

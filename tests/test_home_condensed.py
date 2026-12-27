@@ -47,8 +47,8 @@ def test_strip_never_invents_numbers_when_quotes_are_missing():
 def test_group_shows_total_of_the_whole_side():
     ns = load()
     out = ns["_hv2_group_html"]("down", "拖累", 6, "<p></p>", limit=4, total=-2.456)
-    assert "拖累 6 檔" in out and ">-2.46<" in out and 'data-limit="4"' in out
-    assert ">0.00<" in ns["_hv2_group_html"]("up", "拉抬", 0, "", total=0)
+    assert "拖累 6 檔" in out and ">-2.46%<" in out and 'data-limit="4"' in out
+    assert ">0.00%<" in ns["_hv2_group_html"]("up", "拉抬", 0, "", total=0)
 
 
 def test_market_is_the_only_icon_button():

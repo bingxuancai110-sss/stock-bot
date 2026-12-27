@@ -113,6 +113,15 @@ def _revenue(rows):
     rows = [r for r in rows or [] if r[1]][-12:]
     if not rows:
         return None
+    # 只畫最後一段連續的月份：中間缺月份時，橫軸會從 9 月直接跳到 1 月，連續成長月數也會算錯。
+    month_no = []
+    for r in rows:
+        digits = "".join(ch for ch in str(r[0]) if ch.isdigit())
+        month_no.append(int(digits[:-2]) * 12 + int(digits[-2:]))
+    start = len(rows) - 1
+    while start and month_no[start] - month_no[start - 1] == 1:
+        start -= 1
+    rows = rows[start:]
     months = [{"label": f"{int(str(p)[-2:])}月", "now": rev / 1e5, "yoy": yoy,
                "last": rev / (1 + yoy / 100) / 1e5 if yoy is not None and yoy > -99 else None}
               for p, rev, yoy, _cum in rows]

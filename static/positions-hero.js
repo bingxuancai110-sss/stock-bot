@@ -96,7 +96,7 @@
         var diff = mine - bench;
         html += '<span class="p3-lg-mkt"><i></i>加權指數 <b>' + sign(bench) + "</b></span>" +
           '<span class="p3-lg-diff ' + (diff >= 0 ? "win" : "lose") + '">' + (diff >= 0 ? "贏大盤 " : "輸大盤 ") +
-          Math.abs(diff).toFixed(1) + " 點</span>";
+          Math.abs(diff).toFixed(1) + " 個百分點</span>";
       }
       legend.innerHTML = html;
       if (animate && !reduce && legend.offsetParent) count(Array.prototype.slice.call(legend.querySelectorAll("b")), 900);

@@ -92,6 +92,8 @@
     const asc = root.querySelector('[data-etf-direction]').getAttribute('aria-pressed') === 'true';
     const key = 'etf' + sort[0].toUpperCase() + sort.slice(1);
     rows.sort((a, b) => {
+      const pinned = Number(b.dataset.etfPin || 0) - Number(a.dataset.etfPin || 0);
+      if (pinned) return pinned;
       const left = a.dataset[key], right = b.dataset[key];
       if (!left || !right) return Number(!left) - Number(!right);
       return (Number(left) - Number(right)) * (asc ? 1 : -1);

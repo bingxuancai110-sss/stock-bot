@@ -332,7 +332,7 @@ def web_login_required(view):
             "/web/industry-map": ("產業地圖", "industry_map", ["正在讀取產業收盤資料…", "正在計算族群強弱…", "正在完成產業地圖…"], False),
             "/web/stocks": ("個股概況", "stocks", ["正在讀取你的持股與自選股…", "正在整理基本面與籌碼重點…"], False),
             # 點手機推播會直接整頁開啟通知台；先回外殼，內容讀好再放進來。
-            "/web/notifications": ("通知台", "portfolio", ["正在讀取最近 14 天通知…", "正在整理分類…"], False),
+            "/web/notifications": ("通知台", "notifications", ["正在讀取最近 14 天通知…", "正在整理分類…"], False),
         }
         # 選股工作台／screener 內有自己的特殊導覽與 redirect 邏輯，另外處理。
         shell_cfg = direct_shells.get(request.path)

@@ -441,7 +441,7 @@ _HV2_JS = r'''<script>
   var IMPACT_KEY='stockbot_impact_view',impactMode='share',impactRun=0;
   try{if(localStorage.getItem(IMPACT_KEY)==='pct')impactMode='pct';}catch(ignore){}
   function impactValue(row){return Number(impactMode==='pct'?row.dataset.stockPct:row.dataset.contribution);}
-  function impactText(value){return Number.isFinite(value)?signed(value)+(impactMode==='pct'?'%':''):'—';}
+  function impactText(value){return Number.isFinite(value)?signed(value)+'%':'—';}
   function syncImpact(){
     var rows=Array.prototype.slice.call(root.querySelectorAll('[data-home-chart-row]'));
     var mx=Math.max.apply(null,rows.map(function(row){return Math.abs(impactValue(row))||0;}).concat([0.0001]));
@@ -470,7 +470,7 @@ _HV2_JS = r'''<script>
       if(impactMode==='pct')total=own.length?own.reduce(function(sum,row){return sum+(impactValue(row)||0);},0)/own.length:0;
       var sum=root.querySelector('[data-impact-sum="'+side+'"]');
       writeText(root.querySelector('[data-impact-count="'+side+'"]'),(i?'拖累 ':'拉抬 ')+(counts[i]||0)+' 檔');
-      writeText(sum,total?impactText(total):'0.00');
+      writeText(sum,total?impactText(total):'0.00%');
       if(sum){sum.classList.toggle('up',total?total>0:!i);sum.classList.toggle('down',total?total<0:!!i);}
     });
     // 影響總資產時，橫條是兩邊力道；看漲跌時，是兩邊檔數。

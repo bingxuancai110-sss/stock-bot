@@ -1056,6 +1056,30 @@ def web_admin_notifications(uid):
     return render_page('LINE 通知管理','<div class="more-hero"><h1>📢 LINE 推播中心</h1><p>集中查看使用狀況與推播相關設定。</p></div><pre style="white-space:pre-wrap">'+html.escape(str(report))+'</pre>','more')
 
 
+_FUGLE_STATUS_TEXT = {
+    "ready": "正常", "partial": "有幾檔沒抓到", "outside_session": "非盤中，沒有抓",
+    "rate_limited": "富果限流，稍後自動重試", "credential_or_permission_error": "金鑰或權限有問題",
+    "storage_unavailable": "資料庫暫時讀不到", "waiting": "還沒抓過",
+}
+
+
+def _admin_fugle_card():
+    """富果背景行情的狀態與換金鑰說明只放在後台，一般頁面不顯示。"""
+    from fugle_quotes import _fugle_background_service
+    if not _fugle_background_service:
+        return '<div class="more-group"><div class="more-note">富果背景行情：沒有啟用。</div></div>'
+    try:
+        snap = _fugle_background_service.status()
+    except Exception:
+        snap = {"status": "storage_unavailable"}
+    status = str(snap.get("status") or "waiting")
+    checked = str(snap.get("checked_at") or "尚未抓過").replace("T", " ")[:19]
+    return ('<div class="more-group"><div class="more-note">富果背景行情</div>'
+            f'<div class="more-item"><span><b>{html.escape(_FUGLE_STATUS_TEXT.get(status, status))}</b>'
+            f'<small>最近抓取 {html.escape(checked)}・有資料 {len(snap.get("quotes") or {})} 檔</small>'
+            '<small>要換金鑰：到 Render 後台更新 FUGLE_BACKGROUND_API_KEY，再重新部署。</small></span></div></div>')
+
+
 @app.route('/web/admin/system')
 @web_login_required
 def web_admin_system(uid):
@@ -1063,7 +1087,7 @@ def web_admin_system(uid):
     d=_admin_dashboard_data(); report=_admin_system_data_status_report(); recent=_admin_recent_activity(12); health=_system_health_summary()
     rows=''.join(f'<div class="more-item"><span><b>{html.escape(str(r[1]))}</b><small>{html.escape(str(r[0]))} · {html.escape(str(r[2]))} · {html.escape(str(r[3]))}</small></span></div>' for r in recent) or '<div class="more-note">近期沒有操作紀錄。</div>'
     body=f'<div class="more-hero"><div class="eyebrow">ADMIN ONLY</div><h1>📊 資料更新中心</h1><p>快速看資料有沒有更新；單一項目失敗不代表整個資料系統壞掉。</p></div><div class="more-group"><div class="more-note">使用者 {d["users"]} · 今日活躍 {d["active_today"]} · 持股筆數 {d["positions"]} · 正式賣出 {d["trades"]}</div><div class="more-note">🧠 Worker RSS {_fmt_mb_bytes(health["rss"])} / {RENDER_MEMORY_LIMIT_MB:.0f} MB（{health["rss_pct"]:.1f}%） · 24H 峰值 {_fmt_mb_bytes(health["peak_24h"])} · <a href="/web/admin/data-cleanup">資料清理／健康監控</a></div><pre style="white-space:pre-wrap">{html.escape(str(report))}</pre></div><div class="more-group"><div class="more-group-title">最近系統操作</div>{rows}</div>'
-    return render_page('資料更新中心',body,'more')
+    return render_page('資料更新中心',body+_admin_fugle_card(),'more')
 
 # =========================
 # =========================

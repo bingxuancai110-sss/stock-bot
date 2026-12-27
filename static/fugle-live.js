@@ -32,7 +32,7 @@
   if(!root||root.dataset.ready==='1')return;
   const panel=document.createElement('details'),panelLabel=document.createElement('summary');panel.id='stockbot-fugle-panel';panelLabel.textContent='富果行情 · 尚未啟用';panel.append(panelLabel,root);
   let mountFrame=0;
-  function mount(){mountFrame=0;const host=document.getElementById('app-page-content');if(!host)return;document.querySelectorAll('#quote-lab').forEach(x=>{if(x!==root)x.remove();});const slotHere=host.querySelector('[data-fugle-slot]');panel.hidden=!(/^\/web\/(more|quote-lab)\/?$/.test(location.pathname)||(location.pathname==='/web/settings'&&slotHere));panel.classList.toggle('is-compact',location.pathname!=='/web/quote-lab');const slot=panel.hidden?null:slotHere;const parent=panel.hidden?document.body:(slot||host);if(panel.parentNode!==parent){if(panel.hidden||slot)parent.appendChild(panel);else parent.prepend(panel);}if(location.pathname==='/web/quote-lab')panel.open=true;}
+  function mount(){mountFrame=0;const host=document.getElementById('app-page-content');if(!host)return;document.querySelectorAll('#quote-lab').forEach(x=>{if(x!==root)x.remove();});const slotHere=host.querySelector('[data-fugle-slot]');panel.hidden=!!config.background_enabled&&location.pathname!=='/web/quote-lab'||!(/^\/web\/(more|quote-lab)\/?$/.test(location.pathname)||(location.pathname==='/web/settings'&&slotHere));const card=slotHere&&slotHere.closest('section');if(card)card.hidden=!!config.background_enabled;panel.classList.toggle('is-compact',location.pathname!=='/web/quote-lab');const slot=panel.hidden?null:slotHere;const parent=panel.hidden?document.body:(slot||host);if(panel.parentNode!==parent){if(panel.hidden||slot)parent.appendChild(panel);else parent.prepend(panel);}if(location.pathname==='/web/quote-lab')panel.open=true;}
   function queueMount(){if(!mountFrame)mountFrame=requestAnimationFrame(mount);}
   mount();
   root.dataset.ready='1';
@@ -520,7 +520,7 @@
     // 避免看起來像「按鈕按不下去」。
     ['label[for="ql-key"]','#ql-key','#ql-key-help','#ql-remember-status','label[for="ql-symbols"]','#ql-symbols','#ql-symbol-help','.ql-controls'].forEach(sel=>{const el=$(sel);if(el)el.style.setProperty('display','none','important');});
     [rememberInput,followInput].forEach(el=>{const label=el&&el.closest('label');if(label)label.style.setProperty('display','none','important');});
-    const serverNote=document.createElement('p');serverNote.className='ql-server-note';serverNote.textContent='富果 API Key 已存在伺服器，不需要在這裡輸入，也不用按啟用。要更換金鑰，請到 Render 後台更新 FUGLE_BACKGROUND_API_KEY 後重新部署。';
+    const serverNote=document.createElement('p');serverNote.className='ql-server-note';serverNote.textContent='行情由系統自動更新，不需要在這裡輸入金鑰，也不用按啟用。';
     const modeStatus=$('#ql-mode-status');if(modeStatus)modeStatus.after(serverNote);
     text(panelLabel,'富果行情 · 伺服器背景更新');
     text($('#ql-message'),'關閉 App 後仍由伺服器定時更新；本頁只讀取完成的行情。');
@@ -539,7 +539,7 @@
         document.dispatchEvent(new CustomEvent('stockbot:fuglequotes',{detail:view}));
         applyValuations(view);
         text(panelLabel,'富果行情 · 背景資料 '+(data.view.positions?.updates?.length||0)+'／'+allSymbols.length+' 檔');
-        text($('#ql-message'),['credential_or_permission_error','rate_limited','partial','storage_unavailable'].includes(data.status)?'背景更新尚未完整（'+data.status+'），保留最後有效行情。':data.view.positions?.note||'等待首份背景行情。');
+        text($('#ql-message'),['credential_or_permission_error','rate_limited','partial','storage_unavailable'].includes(data.status)?'這次更新沒有抓齊，先顯示最後一次有效行情。':data.view.positions?.note||'等待首份背景行情。');
       }catch(ignore){const message='背景行情暫時無法讀取，保留畫面最後有效資料；稍後自動重試。';text($('#ql-message'),message);document.querySelectorAll('[data-home-quote-quality],[data-home-live-note]').forEach(el=>text(el,message));}
       finally{clearTimeout(deadline);backgroundController=null;if(!document.hidden)backgroundTimer=setTimeout(readBackground,15000);}
     }

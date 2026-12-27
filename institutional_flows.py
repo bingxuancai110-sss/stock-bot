@@ -554,8 +554,9 @@ def describe_investor_breakdown(bd, compact=False):
         lo, hi = sorted([abs(t["cum"]), abs(f["cum"])])
         if (t["cum"] * f["cum"] < 0 and hi >= activity * 0.3
                 and lo >= hi * 0.5 and lo >= 500):
-            who = "投信買、外資賣" if t["cum"] > 0 else "外資買、投信賣"
-            note = f"{who}（{t['cum']:+,} / {f['cum']:+,} 張），力道相當，看法分歧"
+            buyer, seller = (("投信", t), ("外資", f)) if t["cum"] > 0 else (("外資", f), ("投信", t))
+            note = (f"{buyer[0]}買 {buyer[1]['cum']:+,} 張、{seller[0]}賣 {seller[1]['cum']:+,} 張，"
+                    "力道相當，看法分歧")
 
     if note:
         lines.append(f"　→ {note}")

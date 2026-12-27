@@ -95,6 +95,7 @@
       button.dataset.allocationWeight=weight;
       button.dataset.allocationValue=item.value;
       setPrivate(button.querySelector('b'),money(weight,1)+'%');
+      setPrivate(document.querySelector('[data-position-code="'+selector+'"] [data-position-weight-all]'),money(weight,1)+'%');
       slice.setAttribute('aria-label',button.dataset.allocationName+'，權重 '+money(weight,1)+'%');
       slice.setAttribute('stroke-dasharray',arc+' '+circumference);
       slice.setAttribute('stroke-dashoffset',-offset);

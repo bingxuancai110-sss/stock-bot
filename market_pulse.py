@@ -74,7 +74,7 @@ def parse_taifex_csv(text):
 
 def fetch_foreign_futures(http, today: date):
     # 結束日若還沒有資料（假日、收盤前），期交所會回錯誤頁，所以往前找最近有資料的一天。
-    rows = []
+    rows, error = [], None
     for back in range(6):
         end = today - timedelta(days=back)
         if end.weekday() >= 5:
@@ -90,11 +90,17 @@ def fetch_foreign_futures(http, today: date):
             except Exception:
                 if attempt:
                     raise
-        resp.raise_for_status()
+        try:
+            resp.raise_for_status()
+        except Exception as exc:
+            error = exc  # 平日休市（例如 12/25）結束日會回 HTTP 錯誤，改查前一天
+            continue
         rows = parse_taifex_csv(resp.content.decode("big5", errors="ignore"))
         if rows:
             break
     if not rows:
+        if error:
+            raise error
         return None
     day, net = rows[-1]
     prev = rows[-2][1] if len(rows) >= 2 else None
