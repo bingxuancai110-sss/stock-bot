@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 from tests.main_function_loader import functions_tree
 
-NAMES = {"_t86_refresh_due", "_saved_institutional_data", "fetch_institutional_data", "_fetch_institutional_data_impl", "_issued_shares"}
+NAMES = {"_t86_refresh_due", "_t86_day_missed", "_saved_institutional_data", "fetch_institutional_data", "_fetch_institutional_data_impl", "_issued_shares"}
 SAVED = {str(1000 + i): {"name": "x"} for i in range(1200)}
 
 

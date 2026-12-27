@@ -45,12 +45,33 @@ def shares_to_lots(shares):
     return int(shares / 1000)
 
 
+# 證交所偶爾回一次空白或壞掉的內容，馬上再要多半就正常；依序等 2、5 秒。
+T86_RETRY_SECONDS = (2, 5)
+
+
+def _request_t86(query_date):
+    """要一次 T86；內容壞掉或斷線就重試，逾時不重試（已經等了 10 秒）。最後仍失敗會丟出例外。"""
+    url = "https://www.twse.com.tw/rwd/zh/fund/T86"
+    params = {"date": query_date, "selectType": "ALL", "response": "json"}
+    for wait in (*T86_RETRY_SECONDS, None):
+        try:
+            return requests.get(url, params=params, timeout=10, headers={'User-Agent': 'Mozilla/5.0'}).json()
+        except requests.exceptions.Timeout:
+            raise
+        except (ValueError, requests.exceptions.ConnectionError) as exc:
+            if wait is None:
+                raise
+            print(f"⚠️ 三大法人回應異常（{query_date}），{wait} 秒後重試：{type(exc).__name__}")
+            time.sleep(wait)
+
+
 def _fetch_t86_for_date(query_date):
-    """向 TWSE 抓取指定日期的 T86 資料，成功回傳 dict，查無資料回傳 None。"""
+    """向 TWSE 抓取指定日期的 T86 資料，成功回傳 dict，查無資料或抓取失敗回傳 None。
+
+    抓取失敗（不是「還沒公布」）會記在 _t86_cache["failed_date"]，之後才知道要再試。
+    """
     try:
-        url = "https://www.twse.com.tw/rwd/zh/fund/T86"
-        params = {"date": query_date, "selectType": "ALL", "response": "json"}
-        res = requests.get(url, params=params, timeout=10, headers={'User-Agent': 'Mozilla/5.0'}).json()
+        res = _request_t86(query_date)
 
         if res.get("stat") != "OK":
             return None
@@ -100,6 +121,7 @@ def _fetch_t86_for_date(query_date):
         return result
     except Exception as e:
         print(f"❌ 抓取三大法人資料錯誤（{query_date}）: {e}")
+        _t86_cache["failed_date"] = query_date
         return None
 
 
@@ -1874,7 +1896,7 @@ def _fetch_institutional_data_impl(codes=None):
 
     # T86 約在收盤後陸續公布，15:00 前不必重試
     past_publish = tw_now.hour >= 15
-    should_retry = (cache_fresh and not data_is_today and past_publish
+    should_retry = (cache_fresh and not data_is_today and (past_publish or _t86_day_missed())
                     and time.time() - last_try > 900)   # 每 15 分鐘重試一次
 
     # 同一程序已命中且尚未進入重試窗口時直接返回，不多做資料庫查詢。
@@ -1893,6 +1915,7 @@ def _fetch_institutional_data_impl(codes=None):
         return history_data
 
     _t86_cache["last_attempt"] = time.time()
+    _t86_cache["failed_date"] = None
     merged, data_date = {}, None
     for days_back in range(0, 6):
         query_date = (taiwan_now() - timedelta(days=days_back)).strftime("%Y%m%d")
@@ -1942,12 +1965,18 @@ def _fetch_institutional_data_impl(codes=None):
     return _t86_cache["data"]
 
 
+def _t86_day_missed():
+    """手上的資料比「抓失敗的那天」還舊：那天可能其實有資料，不必等到 15:00 才再試。"""
+    failed = _t86_cache.get("failed_date")
+    return bool(failed) and str(failed) > str(_t86_cache.get("data_date") or "")
+
+
 def _t86_refresh_due():
     """記憶體裡的法人該不該更新；剛試過就先不試，免得證交所沒回應時每開一頁都再抓一次。"""
     now = taiwan_now()
     today = now.strftime("%Y%m%d")
     if _t86_cache.get("cache_date") == today and _t86_cache.get("data") and (
-            _t86_cache.get("data_date") == today or now.hour < 15):
+            _t86_cache.get("data_date") == today or (now.hour < 15 and not _t86_day_missed())):
         return False
     return time.time() - _t86_cache.get("last_attempt", 0) > 900
 
