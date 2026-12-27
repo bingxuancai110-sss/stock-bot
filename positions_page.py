@@ -1071,7 +1071,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </section>
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261226-1" defer></script>
-<script src="/static/positions-hero.js?v=10" defer></script>
+<script src="/static/positions-hero.js?v=11" defer></script>
 <script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
 <script src="/static/risk-check.js?v=3" defer></script>

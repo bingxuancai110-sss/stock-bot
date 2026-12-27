@@ -602,25 +602,7 @@ def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), pr
       <div class="notice-tools"><a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1" aria-label="重新整理">{_svg(REFRESH)}</a>
       <a class="notice-refresh" data-app-nav="1" href="/web/settings?s=notify" aria-label="通知設定">{_svg(SETTINGS)}</a></div></div>
       {filtered}<div data-notice-panel="{category}" data-page="1" data-notice-ids="{notification_ids(shown_ids)}">{waiting}{status}{feed}</div>
-    </section>{TODAY_NAV_COMPAT}'''
-
-
-# A fresh notification fragment can arrive in a home shell opened before its
-# route table was updated. Correct that shell's selection as soon as it mounts.
-TODAY_NAV_COMPAT = """
-<script>
-(() => {
-  if (location.pathname !== '/web/notifications') return;
-  document.querySelectorAll('.app-bottom-nav [data-app-nav-key], .top-nav [data-app-nav-key]').forEach(link => {
-    const today = link.dataset.appNavKey === 'portfolio';
-    link.classList.toggle('on', today);
-    if (today) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  });
-  window.StockBotExperience?.sync();
-})();
-</script>
-"""
+    </section>'''
 
 
 HEADER_CSS = """

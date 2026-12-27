@@ -1834,7 +1834,10 @@ def build_leaderboard(top_n=20, days=365, force_rebuild=False):
 
 
 def get_portfolio_snapshots(user_id, days=120):
-    """取近 N 天的組合快照，依日期由舊到新排序（畫圖要正序）。"""
+    """取近 N 天的組合快照，依日期由舊到新排序（畫圖要正序）。
+
+    欄位是 REAL，正式站的連線只回 6 位有效數字（155,834.33 → 155,834），
+    差那幾毛會讓賣出日的成本對不起來、整天被當成無法核對，所以一律轉成雙精度再讀。"""
     if str(user_id).strip() == demo_mode.UID:
         return [dict(row) for row in _demo_portfolio_history()[-days:]]
     conn = get_db_connection()
@@ -1842,7 +1845,8 @@ def get_portfolio_snapshots(user_id, days=120):
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT snapshot_date, total_value, total_cost, taiex_close
+            SELECT snapshot_date, total_value::double precision, total_cost::double precision,
+                   taiex_close::double precision
             FROM portfolio_snapshots WHERE user_id = %s
             ORDER BY snapshot_date DESC LIMIT %s
             """,
@@ -1942,28 +1946,31 @@ def _portfolio_raw_rows(pts, return_curve=None, verified_segments=None):
 def _portfolio_chain_rows(rows):
     """把分段的報酬曲線串成一條連續曲線，以第一列為 0%。回傳 [(日期, 組合%, 加權%或None)]。
 
-    組合與加權指數都用同一套串接；某一天缺大盤收盤時只讓那一天的加權空白，
-    不會讓後面整條加權線消失。"""
+    組合只串接可核對的區間；加權指數一律是「那天收盤 ÷ 第一天收盤」，不跟著分段，
+    否則組合斷開那天的大盤漲跌會被漏掉，和證交所的數字對不起來。
+    某一天缺大盤收盤時只讓那一天的加權空白。"""
     norm, groups = [], []
     for row in rows:
         if not groups or row["segment"] != groups[-1][0]["segment"]:
             groups.append([])
         groups[-1].append(row)
-    portfolio_growth, market_growth = 1.0, 1.0
+    portfolio_growth = 1.0
+    tbase = next((r["taiex"] for r in rows if r["taiex"]), None)
     for group in groups:
         pbase = 1 + group[0]["port"] / 100
-        tbase = next((r["taiex"] for r in group if r["taiex"]), None)
         for row in group:
             port = (portfolio_growth * ((1 + row["port"] / 100) / pbase) - 1) * 100
             market = None
             if tbase and row["taiex"] is not None:
-                market = (market_growth * (row["taiex"] / tbase) - 1) * 100
+                market = (row["taiex"] / tbase - 1) * 100
             norm.append((row["date"], round(port, 3), None if market is None else round(market, 3)))
         portfolio_growth = 1 + norm[-1][1] / 100
-        last_market = next((n[2] for n in reversed(norm[-len(group):]) if n[2] is not None), None)
-        if last_market is not None:
-            market_growth = 1 + last_market / 100
     return norm
+
+
+def _portfolio_skipped_days(rows):
+    """這段期間有幾天紀錄對不起來、組合報酬沒算進去（曲線分段處跨掉的快照天數）。"""
+    return sum(b["session"] - a["session"] for a, b in zip(rows, rows[1:]) if a["segment"] != b["segment"])
 
 
 def portfolio_window_return(snapshots, return_curve=None, verified_segments=None,

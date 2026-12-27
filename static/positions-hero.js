@@ -98,6 +98,8 @@
           '<span class="p3-lg-diff ' + (diff >= 0 ? "win" : "lose") + '">' + (diff >= 0 ? "贏大盤 " : "輸大盤 ") +
           Math.abs(diff).toFixed(1) + " 個百分點</span>";
       }
+      var skipped = (series.skipped || {})[period];
+      if (skipped) html += '<small class="p3-lg-skip" style="flex-basis:100%;opacity:.75">有 ' + Number(skipped) + " 天紀錄對不起來，組合沒算</small>";
       legend.innerHTML = html;
       if (animate && !reduce && legend.offsetParent) count(Array.prototype.slice.call(legend.querySelectorAll("b")), 900);
     }

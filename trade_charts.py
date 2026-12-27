@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from db_core import get_db_connection, release_db_connection
 from institutional_flows import fetch_institutional_data
 from leaderboard_data import (
-    PORTFOLIO_ONE_MONTH_DAYS, _portfolio_chain_rows, _portfolio_raw_rows, get_portfolio_snapshots,
+    PORTFOLIO_ONE_MONTH_DAYS, _portfolio_chain_rows, _portfolio_raw_rows, _portfolio_skipped_days, get_portfolio_snapshots,
     portfolio_return_curve,
 )
 from page_caches import (
@@ -875,28 +875,9 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
             panels.append(f'<section class="portfolio-trend-panel panel-{key}"><div class="empty">{period_labels[key]}資料不足。</div></section>')
             continue
 
-        norm = []
-        groups = []
-        for row in rows:
-            if not groups or row["segment"] != groups[-1][0]["segment"]:
-                groups.append([])
-            groups[-1].append(row)
-        portfolio_growth = market_growth = 1.0
-        for group in groups:
-            pbase = 1 + group[0]["port"] / 100
-            tbase = next((r["taiex"] for r in group if r["taiex"]), None)
-            group_start = len(norm)
-            for row in group:
-                port = (portfolio_growth * ((1 + row["port"] / 100) / pbase) - 1) * 100
-                market = None
-                if tbase and row["taiex"] is not None:
-                    market = (market_growth * (row["taiex"] / tbase) - 1) * 100
-                norm.append({**row, "port": port, "taiex": market})
-            portfolio_growth = 1 + norm[-1]["port"] / 100
-            last_market = next((n["taiex"] for n in reversed(norm[group_start:])
-                                if n["taiex"] is not None), None)
-            if last_market is not None:
-                market_growth = 1 + last_market / 100
+        norm = [{**row, "port": port, "taiex": market}
+                for row, (_day, port, market) in zip(rows, _portfolio_chain_rows(rows))]
+        segment_count = len({row["segment"] for row in rows})
 
         vals = [r["port"] for r in norm] + [r["taiex"] for r in norm if r["taiex"] is not None] + [0]
         vmin, vmax = min(vals), max(vals)
@@ -913,7 +894,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
         # 交易日越多，每日可用寬度會逐步縮小；一年／全部仍可左右滑動。
         point_px = {"1w": 58, "1m": 24, "3m": 19, "1y": 13, "all": 11}.get(key, 16)
         min_width = {"1w": 650, "1m": 650, "3m": 850, "1y": 1400, "all": 1550}.get(key, 850)
-        fit_history = len(groups) > 1 and len(norm) <= 120
+        fit_history = segment_count > 1 and len(norm) <= 120
         W = 660 if fit_history else max(min_width, 110 + len(norm) * point_px)
         H, ML, MR, MT, MB = 510, 76, 22, 28, 56  # V281.5：整體縮短約15%，保留足夠繪圖高度
         PW, PH = W - ML - MR, H - MT - MB
@@ -993,6 +974,9 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
                 relative_return = f'<p class="portfolio-trend-relative" data-tone="down"><span class="trend-relative-label"><span aria-hidden="true">↓</span> 落後加權</span><strong>{abs(difference):.2f} <small>個百分點</small></strong></p>'
             else:
                 relative_return = '<p class="portfolio-trend-relative">與加權指數持平</p>'
+        skipped = _portfolio_skipped_days(rows)
+        skipped_note = (f'<p class="portfolio-trend-skipped">有 {skipped} 天紀錄對不起來，組合沒算</p>'
+                        if skipped else "")
         panels.append(
             f'''<section class="portfolio-trend-panel panel-{key}">
   <div class="portfolio-trend-range"><span>資料期間</span><b>{html.escape(fmt_date_full(norm[0]["date"]))} → {html.escape(fmt_date_full(norm[-1]["date"]))}</b></div>
@@ -1002,6 +986,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
     <div class="portfolio-trend-stat market-stat"><small>加權指數</small><strong class="market">{html.escape(fmt_pct(market_latest))}</strong></div>
   </div>
   {relative_return}
+  {skipped_note}
 </section>'''
         )
 
@@ -1072,6 +1057,7 @@ def render_trend_chart(snapshots, requested_period="3m", show_benchmark=True, au
   font-size:clamp(17px,5vw,23px)!important;font-variant-numeric:tabular-nums;
   white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;
 }
+.portfolio-trend-skipped{margin:8px 0 0;text-align:center;font-size:12px;color:#607B92}
 :is(#stockbot-app #app-page-content #portfolio-trend,#portfolio-trend) .portfolio-trend-relative{
   --trend-tone:#526674;--trend-tint:#526674;
   display:flex!important;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px;
@@ -1244,7 +1230,7 @@ def portfolio_trend_series(snapshots, return_curve=None, verified_segments=None)
     if len(raw) < 2:
         return {}
 
-    out = {}
+    out, skipped = {}, {}
     last_year = raw[-1]["date"].year
     for key in ("1m", "3m", "ytd", "1y", "all"):
         if key == "all":
@@ -1260,6 +1246,11 @@ def portfolio_trend_series(snapshots, return_curve=None, verified_segments=None)
             rows = [row for row in raw if row["session"] >= cutoff]
         if len(rows) >= 2:
             out[key] = [[r[0].isoformat(), r[1], r[2]] for r in _portfolio_chain_rows(rows)]
+            days = _portfolio_skipped_days(rows)
+            if days:
+                skipped[key] = days
+    if skipped:
+        out["skipped"] = skipped
     return out
 
 

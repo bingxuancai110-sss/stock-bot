@@ -58,3 +58,22 @@ def test_shadow_fund_batch_panel_hides_backend_wording():
                                  "coverage": {"slot": "retry", "expected": 27, "comparable": 15}}})
     for word in ("門檻", "覆蓋", "排程", "warm", "cron"):
         assert word not in html
+
+
+def test_market_return_is_the_real_index_move_even_across_portfolio_breaks():
+    ns = _ns({"_portfolio_chain_rows"})
+    rows = [
+        {"date": date(2026, 12, 1), "port": 0.0, "taiex": 100, "segment": 0, "session": 0},
+        {"date": date(2026, 12, 2), "port": 1.0, "taiex": 100, "segment": 0, "session": 1},
+        # 組合在這裡斷開，當天大盤跌 10% 仍然要算進去
+        {"date": date(2026, 12, 3), "port": 0.0, "taiex": 90, "segment": 1, "session": 2},
+        {"date": date(2026, 12, 4), "port": 1.0, "taiex": 90, "segment": 1, "session": 3},
+    ]
+    assert ns["_portfolio_chain_rows"](rows)[-1][2] == -10.0
+
+
+def test_snapshots_are_read_with_full_precision():
+    # 6 位有效數字會把賣出日的成本差幾毛誤判成對不起來（2026-11-20 那天整天被跳過）
+    source = functions_tree({"get_portfolio_snapshots"})
+    import ast
+    assert "total_cost::double precision" in ast.unparse(source)

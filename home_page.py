@@ -52,7 +52,7 @@ from trade_fees import is_etf
 from tw_calendar import (
     _is_taiwan_intraday_window, _taiwan_post_close, is_twse_trading_day, taiwan_now, taiwan_today,
 )
-from user_accounts import valid_web_csrf
+from user_accounts import get_portfolio_cash, valid_web_csrf
 from web_app import app, web_login_required
 
 
@@ -1518,10 +1518,12 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
                 _home_cost_by_code[_hc] = _cost_total
         except (TypeError, ValueError, OverflowError):
             pass
-    _home_max_weight = max(((_x["value"] / _home_preview_total * 100.0) for _x in _home_preview_rows), default=0.0) if _home_preview_total else 0.0
+    # 占比和持股頁同一個分母：持股市值加現金。
+    _home_weight_base = _home_preview_total + (get_portfolio_cash(uid) or 0.0) if _home_preview_total else 0.0
+    _home_max_weight = max(((_x["value"] / _home_weight_base * 100.0) for _x in _home_preview_rows), default=0.0) if _home_weight_base else 0.0
     for _row in _home_preview_rows:
         _price_text = f'{_row["price"]:,.2f}'.removesuffix(".00") if _row["price"] is not None else "—"
-        _weight = (_row["value"] / _home_preview_total * 100.0) if _home_preview_total else 0.0
+        _weight = (_row["value"] / _home_weight_base * 100.0) if _home_weight_base else 0.0
         _bar_width = min(100.0, max(0.0, _weight))
         _meta_bar = min(100.0, max(0.0, _weight / _home_max_weight * 100.0)) if _home_max_weight > 0 else 0.0
         _cost = _home_cost_by_code.get(_row["code"])
