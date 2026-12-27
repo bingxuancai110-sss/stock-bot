@@ -76,10 +76,7 @@ def render_test_portfolio_chart(*args, **kwargs):
     scope = {"math": math, "datetime": datetime, "timedelta": timedelta,
              "html": html, "json": json, "urlencode": urlencode,
              "taiwan_today": lambda: date(2026, 9, 30), "PORTFOLIO_ONE_MONTH_DAYS": 30}
-    source = main_source()
-    start = source.index("def render_trend_chart(")
-    end = source.index("\ndef _clear_portfolio_trend_html_cache(", start)
-    exec(compile(source[start:end], "main.py", "exec"), scope)
+    exec(compile(functions_tree({"render_trend_chart"}), "main.py", "exec"), scope)
     return scope["render_trend_chart"](*args, **kwargs)
 
 
@@ -129,15 +126,10 @@ def test_monthly_history_distinguishes_saved_without_return_from_missing_snapsho
 def test_leaderboard_draws_all_long_board_members_and_connects_own_verified_history():
     import re
 
-    source = main_source()
-    start = source.index("def render_leaderboard_chart(")
-    end = source.index("def leaderboard_month_info(", start)
     scope = {"safe_html_text": html.escape, "html": html, "json": json, "math": math}
-    metrics_start = source.index("def leaderboard_verified_long_return(")
-    metrics_end = source.index("def _load_persisted_leaderboard_page(", metrics_start)
     scope["max_drawdown"] = lambda points: 28.0
-    exec(compile(source[metrics_start:metrics_end], "main.py", "exec"), scope)
-    exec(compile(source[start:end], "main.py", "exec"), scope)
+    exec(compile(functions_tree({"leaderboard_verified_long_return", "leaderboard_verified_long_rows",
+                                 "render_leaderboard_chart"}), "main.py", "exec"), scope)
     draw = scope["render_leaderboard_chart"]
     early = [(date(2026, 8, 18), 0), (date(2026, 9, 1), -10)]
     mid = [(date(2026, 9, 28), 0), (date(2026, 10, 14), -20)]

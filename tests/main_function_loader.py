@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 # 從 main.py 搬出去的檔案，搬一個加一個。
-SPLIT_FILES = ('install_images.py', 'shell_styles.py', 'workbench_styles.py', 'home_assets.py', 'static_pages.py', 'tw_calendar.py', 'db_core.py', 'db_schema.py', 'background_jobs.py', 'shared_snapshots.py', 'stock_quotes.py', 'user_accounts.py', 'push_service.py', 'positions_store.py', 'industry_data.py', 'market_index.py', 'monthly_revenue.py', 'stock_valuation.py', 'world_quotes.py', 'stock_scores.py', 'institutional_flows.py')
+SPLIT_FILES = ('install_images.py', 'shell_styles.py', 'workbench_styles.py', 'home_assets.py', 'static_pages.py', 'tw_calendar.py', 'db_core.py', 'db_schema.py', 'background_jobs.py', 'shared_snapshots.py', 'stock_quotes.py', 'user_accounts.py', 'push_service.py', 'positions_store.py', 'industry_data.py', 'market_index.py', 'monthly_revenue.py', 'stock_valuation.py', 'world_quotes.py', 'stock_scores.py', 'institutional_flows.py', 'page_caches.py', 'trade_fees.py', 'price_history.py', 'etf_info.py', 'position_records.py', 'pick_records.py', 'leaderboard_data.py', 'home_quotes.py', 'position_ledger.py', 'cum_revenue_repair.py', 'watchlist_scores.py')
 
 
 @lru_cache(maxsize=1)
@@ -18,7 +18,7 @@ def source():
 def functions_tree(names):
     nodes=[]
     for name in sorted(names):
-        match=re.search(r'(?ms)^def '+re.escape(name)+r'\b.*?(?=^def |^@|^class |\Z)',source())
+        match=re.search(r'(?ms)^def '+re.escape(name)+r'\b.*?(?=^def |^@(?!media|keyframes|supports|layer)|^class |\Z)',source())
         if not match:raise AssertionError('Production function missing: '+name)
         nodes.append(next(n for n in ast.parse(match[0]).body if isinstance(n,ast.FunctionDef) and n.name==name))
     return ast.Module(body=nodes,type_ignores=[])
