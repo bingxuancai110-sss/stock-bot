@@ -1,5 +1,14 @@
-"""固定內容的小段頁面：需要登入、離線、通知設定卡。"""
+"""固定內容的小段頁面：需要登入、連結失效、離線、通知設定卡。"""
 
+
+RETIRED_LINK_HTML = """
+<div class="card" style="padding:20px;margin:18px 0">
+  <h2>這個連結已經失效</h2>
+  <p>為了保護帳號，以前發出的登入連結都停用了。你的持股和設定都還在。</p>
+  <p>請到 LINE 和台股 BOT 的一對一聊天，打「網頁」，再按新的按鈕進來。</p>
+  <p class="sell-hint" style="margin-top:12px">原本就用 Google 登入的話，<a href="/auth/google?mode=login">按這裡登入</a>。</p>
+</div>
+"""
 
 NEED_LOGIN_HTML = """
 <div class="card" style="padding:20px;margin:18px 0">
