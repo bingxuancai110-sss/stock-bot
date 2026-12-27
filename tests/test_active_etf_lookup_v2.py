@@ -150,7 +150,7 @@ def test_official_nav_stays_available_without_matching_close(monkeypatch):
         ("00981A", day): {"day": day, "nav": 19, "source": tracker.SITCA_NAV},
         ("00998A", prior): {"day": prior, "nav": 18, "source": tracker.SITCA_NAV},
     })
-    result = tracker.refresh_dashboard(datetime.fromisoformat(day), lambda key: None, lambda *args, **kw: False, day)
+    result = tracker.refresh_dashboard(datetime.fromisoformat(day), lambda key, max_age_seconds=None: None, lambda *args, **kw: False, day)
     assert len(result["products"]) == 2
     assert result["published_nav"]["00998A"]["day"] == prior
     assert "00998A" not in result["history"]
@@ -174,7 +174,7 @@ def test_active_etf_discovery_includes_new_listings_before_quotes_and_retries_fa
     saved = {"products": {"00998A": {"market": "上櫃"}}, "close_day": prior,
              "quotes": {"00998A": prior_quote}, "published_nav": {"00998A": prior_nav}}
 
-    def read(key):
+    def read(key, max_age_seconds=None):
         assert key == tracker.KEY
         return {"payload": saved}
 
@@ -298,7 +298,7 @@ def test_late_official_nav_still_gets_the_units_mis_showed_that_day(monkeypatch)
     monkeypatch.setattr(tracker, "read_nav", lambda now: mis)
     monkeypatch.setattr(tracker, "read_sitca_nav", lambda today, products: {})
     saved = {}
-    first = tracker.refresh_dashboard(datetime.fromisoformat(day), lambda key: saved.get(key),
+    first = tracker.refresh_dashboard(datetime.fromisoformat(day), lambda key, max_age_seconds=None: saved.get(key),
                                       lambda key, value, **kw: saved.update({key: {"payload": value}}) or True, day)
     assert first["mis_units"]["00996A"][day]["units"] == 487399000.0
     assert "time" not in first["mis_units"]["00996A"][day]  # no churn on every refresh
@@ -307,7 +307,7 @@ def test_late_official_nav_still_gets_the_units_mis_showed_that_day(monkeypatch)
                                                                      "units": 487400000.0, "units_source": tracker.NAV}})
     monkeypatch.setattr(tracker, "read_sitca_nav", lambda today, products: {
         ("00996A", day): {"day": day, "nav": 9.28, "source": tracker.SITCA_NAV}})
-    second = tracker.refresh_dashboard(datetime.fromisoformat("2026-12-18T09:05:00"), lambda key: saved.get(key),
+    second = tracker.refresh_dashboard(datetime.fromisoformat("2026-12-18T09:05:00"), lambda key, max_age_seconds=None: saved.get(key),
                                        lambda key, value, **kw: saved.update({key: {"payload": value}}) or True, day)
     point = {p["day"]: p for p in second["history"]["00996A"]}[day]
     assert point["nav"] == 9.28 and point["units"] == 487399000.0 and point["source"] == tracker.SITCA_NAV
@@ -320,3 +320,21 @@ def test_mis_units_keep_only_recent_days():
     kept = tracker.remember_mis_units(old, {}, {"00996A": {}})
     assert list(kept) == ["00996A"] and len(kept["00996A"]) == tracker.MIS_UNITS_DAYS
     assert max(kept["00996A"]) == "2026-12-09"
+
+
+def test_dashboard_reads_catalog_snapshot_with_long_max_age():
+    import active_etf_tracker as tracker
+    from datetime import datetime
+    # 週末商品清單沒變 → 快照超過 24 小時；頁面不能因此顯示「找不到官方資料」。
+    seen = []
+    tracker.CACHE["data"] = {}
+    payload = {"products": {"00981A": {"code": "00981A"}}}
+
+    def read(key, max_age_seconds=None):
+        seen.append(max_age_seconds)
+        return {"payload": payload}
+
+    data = tracker.dashboard(datetime.fromisoformat("2026-12-27T08:52:00"), read, lambda *a, **k: False)
+    assert data == payload
+    assert seen == [tracker.KEY_MAX_AGE] and tracker.KEY_MAX_AGE >= 7 * 86400
+    tracker.CACHE["data"] = {}
