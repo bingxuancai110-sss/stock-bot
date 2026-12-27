@@ -4053,29 +4053,29 @@ def web_screener(uid):
   <input type="hidden" name="cat" value="{cat_filter}">
   <input type="hidden" name="view" value="list">
   <div class="fields">
-    <div><label>排序</label><select name="sort" onchange="this.form.submit()">
+    <div><label>排序</label><select name="sort" onchange="this.form.requestSubmit()">
       {opt('pattern','型態（突破→量能→連買）',sort_key)}
       {opt('vol','量能倍數',sort_key)}{opt('pct','當日漲幅',sort_key)}
       {opt('streak','法人連買天數',sort_key)}{opt('turnover','成交金額',sort_key)}
     </select></div>
-    <div><label>突破狀態</label><select name="breakout" onchange="this.form.submit()">
+    <div><label>突破狀態</label><select name="breakout" onchange="this.form.requestSubmit()">
       {opt('','不限',request.args.get('breakout',''))}
       {opt('60','僅創季線新高',request.args.get('breakout',''))}
       {opt('20','已突破月高以上',request.args.get('breakout',''))}
     </select></div>
-    <div><label>量能倍數</label><select name="min_vol" onchange="this.form.submit()">
+    <div><label>量能倍數</label><select name="min_vol" onchange="this.form.requestSubmit()">
       {opt('','不限',request.args.get('min_vol',''))}
       {opt('1.5','≥ 1.5 倍',request.args.get('min_vol',''))}
       {opt('2','≥ 2 倍',request.args.get('min_vol',''))}
       {opt('3','≥ 3 倍',request.args.get('min_vol',''))}
     </select></div>
-    <div><label>法人連買</label><select name="min_streak" onchange="this.form.submit()">
+    <div><label>法人連買</label><select name="min_streak" onchange="this.form.requestSubmit()">
       {opt('','不限',request.args.get('min_streak',''))}
       {opt('2','≥ 2 日',request.args.get('min_streak',''))}
       {opt('3','≥ 3 日',request.args.get('min_streak',''))}
       {opt('5','≥ 5 日',request.args.get('min_streak',''))}
     </select></div>
-    <div><label>顯示筆數</label><select name="limit" onchange="this.form.submit()">
+    <div><label>顯示筆數</label><select name="limit" onchange="this.form.requestSubmit()">
       {opt(10,'10 筆',limit)}{opt(20,'20 筆',limit)}{opt(50,'50 筆',limit)}
     </select></div>
   </div>
@@ -4087,28 +4087,28 @@ def web_screener(uid):
   <input type="hidden" name="view" value="{view}">
   <input type="hidden" name="cat" value="{cat_filter}">
   <div class="fields">
-    <div><label>排序</label><select name="sort" onchange="this.form.submit()">
+    <div><label>排序</label><select name="sort" onchange="this.form.requestSubmit()">
       {'' if cat_filter == '金融' else opt('score','綜合分數',sort_key)}{opt('pct','當日漲幅',sort_key)}
       {opt('yoy','營收年增',sort_key)}{opt('pe','本益比（低→高）',sort_key)}
       {opt('streak','法人連買天數',sort_key)}{opt('turnover','成交金額',sort_key)}
       {opt('yield','殖利率',sort_key)}{opt('pb','股價淨值比（低→高）',sort_key)}
     </select></div>
-    <div><label>顯示筆數</label><select name="limit" onchange="this.form.submit()">
+    <div><label>顯示筆數</label><select name="limit" onchange="this.form.requestSubmit()">
       {opt(10,'10 筆',limit)}{opt(20,'20 筆',limit)}{opt(50,'50 筆',limit)}
     </select></div>
-    {'' if cat_filter == '金融' else f'''<div><label>最低分數</label><select name="min_score" onchange="this.form.submit()">
+    {'' if cat_filter == '金融' else f'''<div><label>最低分數</label><select name="min_score" onchange="this.form.requestSubmit()">
       {opt('','不限',min_score)}{opt(60,'60 以上',min_score)}
       {opt(70,'70 以上',min_score)}{opt(80,'80 以上',min_score)}
     </select></div>'''}
-    <div><label>本益比上限</label><select name="max_pe" onchange="this.form.submit()">
+    <div><label>本益比上限</label><select name="max_pe" onchange="this.form.requestSubmit()">
       {opt('','不限',max_pe)}{opt(15,'15 倍',max_pe)}{opt(20,'20 倍',max_pe)}
       {opt(30,'30 倍',max_pe)}{opt(50,'50 倍',max_pe)}
     </select></div>
-    <div><label>產業</label><select name="industry" onchange="this.form.submit()">
+    <div><label>產業</label><select name="industry" onchange="this.form.requestSubmit()">
       {opt('','全部',industry_filter)}
       {''.join(opt(i, i, industry_filter) for i in industries)}
     </select></div>
-    <div><label>類股範圍</label><select name="cat" onchange="this.form.submit()">
+    <div><label>類股範圍</label><select name="cat" onchange="this.form.requestSubmit()">
       {opt('','全部',cat_filter)}
       {opt('電子','電子科技',cat_filter)}
       {opt('傳產','傳統產業',cat_filter)}
