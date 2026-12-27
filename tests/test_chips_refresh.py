@@ -1,8 +1,6 @@
 """籌碼頁資料日落後時要自己補算（12/23 停在 12/21 的回歸測試）。"""
-import ast
 from datetime import date, datetime
-from pathlib import Path
-from main_function_loader import source as main_source
+from main_function_loader import functions_tree, source as main_source
 
 SOURCE = main_source()
 
@@ -10,9 +8,7 @@ SOURCE = main_source()
 def _load(latest):
     scope, started = {"date": date, "datetime": datetime, "_latest_inst_history_date": lambda: latest}, []
     scope["_start_chips_background_refresh"] = lambda: started.append(1)
-    for name in ("_leaderboard_date", "_refresh_chips_if_behind"):
-        start = SOURCE.index("def " + name + "(")
-        exec(compile(ast.parse(SOURCE[start:SOURCE.find("\ndef ", start + 1)]), "main.py", "exec"), scope)
+    exec(compile(functions_tree(("_leaderboard_date", "_refresh_chips_if_behind")), "main.py", "exec"), scope)
     return scope["_refresh_chips_if_behind"], started
 
 

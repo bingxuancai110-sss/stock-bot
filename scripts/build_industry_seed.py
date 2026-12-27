@@ -91,7 +91,7 @@ def main():
     parser.add_argument("--history-only", action="store_true",
                         help="Write a streaming market history archive without the roster")
     args = parser.parse_args()
-    source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")
+    source = (Path(__file__).resolve().parents[1] / "stock_quotes.py").read_text(encoding="utf-8")
     mapping = ast.literal_eval(re.search(r"(?ms)^INDUSTRY_NAME_MAP = (\{.*?^\})", source)[1])
     roster, roster_day = roster_from_csv(args.folder / "twse-roster.csv", args.folder / "tpex-roster.csv", mapping)
     days = []

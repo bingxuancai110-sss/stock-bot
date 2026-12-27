@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 # 從 main.py 搬出去的檔案，搬一個加一個。
-SPLIT_FILES = ('install_images.py', 'shell_styles.py', 'workbench_styles.py', 'home_assets.py', 'static_pages.py', 'tw_calendar.py', 'db_core.py', 'db_schema.py', 'background_jobs.py', 'shared_snapshots.py', 'stock_quotes.py', 'user_accounts.py', 'push_service.py', 'positions_store.py')
+SPLIT_FILES = ('install_images.py', 'shell_styles.py', 'workbench_styles.py', 'home_assets.py', 'static_pages.py', 'tw_calendar.py', 'db_core.py', 'db_schema.py', 'background_jobs.py', 'shared_snapshots.py', 'stock_quotes.py', 'user_accounts.py', 'push_service.py', 'positions_store.py', 'industry_data.py', 'market_index.py', 'monthly_revenue.py', 'stock_valuation.py', 'world_quotes.py', 'stock_scores.py', 'institutional_flows.py')
 
 
 @lru_cache(maxsize=1)
