@@ -99,6 +99,7 @@ import screener_engine  # noqa: F401 載入時登記網址或背景工作
 import industry_data  # noqa: F401 載入時登記網址或背景工作
 import shared_snapshots  # noqa: F401 載入時登記網址或背景工作
 import monthly_revenue  # noqa: F401 載入時登記網址或背景工作
+from revenue_backfill import backfill_revenue_history
 import stock_valuation  # noqa: F401 載入時登記網址或背景工作
 import stock_scores  # noqa: F401 載入時登記網址或背景工作
 import line_links  # noqa: F401 載入時登記網址或背景工作
@@ -271,6 +272,7 @@ def _start_boot_background_jobs():
         later(600, _hash_legacy_web_sessions)
         later(180, _purge_deleted_accounts)   # 漏跑（主機睡著）時開機補清封存帳號
         if enabled:
+            later(90, backfill_revenue_history)   # 缺漏月份的月營收，補齊後自動跳過
             _schedule_daily_snapshot_recovery()
             later(60, _market_monitor_tick)
 
