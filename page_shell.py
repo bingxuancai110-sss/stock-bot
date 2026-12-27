@@ -1860,8 +1860,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=3"></script>
 <script defer src="/static/page-anim.js?v=9"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=18"></script>
-<script defer src="/static/notification-center.js?v=12"></script>
+<script defer src="/static/workbench-kline.js?v=19"></script>
+<script defer src="/static/notification-center.js?v=13"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=15"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=8"></script>
@@ -1882,9 +1882,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/review-boot.js?v=2"></script>
 <script defer src="/static/fugle-live.js?v=20261227-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1228">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-37">
-<link rel="stylesheet" href="/static/theme-refine.css?v=refine-6">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1229">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-38">
+<link rel="stylesheet" href="/static/theme-refine.css?v=refine-7">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1227"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">

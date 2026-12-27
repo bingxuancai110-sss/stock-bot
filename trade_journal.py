@@ -9,7 +9,7 @@ import re
 LIMIT = 200  # 跟買進表單一樣
 VERDICTS = {"yes": "想對了", "no": "沒想對", "unsure": "說不準"}
 SOLD = "賣出"
-_SYSTEM = re.compile(r"^(除權調整 |歷史除權補正 |\S{1,8}自動調整 )")
+_SYSTEM = re.compile(r"^(除權調整 |歷史除權補正|\S{1,8}自動調整 )")
 
 
 def _split(note):
@@ -20,6 +20,18 @@ def _split(note):
 
 def own_words(note):
     return " / ".join(_split(note)[0])
+
+
+def is_system(note):
+    """整筆都是程式做的調整（配股之類），不是使用者自己買賣。"""
+    words, system = _split(note)
+    return bool(system) and not words
+
+
+def shown(note):
+    """畫面上的備註：只留使用者自己寫的；程式接上去的調整紀錄換成一句看得懂的話。"""
+    words, system = _split(note)
+    return " / ".join(words + (["除權配股，總成本不變"] if system else []))
 
 
 def with_words(note, words):

@@ -364,7 +364,7 @@
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .position-history-summary { background:var(--st-soft) !important; border-color:transparent !important; }
 :root[data-ui-theme="paper"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .monthly-metric b.flat { color:var(--st-ink-soft) !important; -webkit-text-fill-color:currentColor !important; }
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .etf-radar a.etf-radar-report-link :is(span,strong,b,em,small) { color:var(--rf-hero-ink) !important; -webkit-text-fill-color:currentColor !important; }
-:root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 :is(.p3-chart-legend,.p3-chart-legend b,.p3-chart-legend span,.p3-chart-empty,.p3-chart-tabs button) { color:var(--rf-hero-ink) !important; -webkit-text-fill-color:currentColor !important; }
+:root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 :is(.p3-chart-dates,.p3-chart-legend,.p3-chart-legend b,.p3-chart-legend span,.p3-chart-empty,.p3-chart-tabs button) { color:var(--rf-hero-ink) !important; -webkit-text-fill-color:currentColor !important; }
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p3-chart-tabs button[aria-selected="true"] { background:#111 !important; color:#FFD43B !important; }
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p3-lg-diff.win { color:#B3140C !important; }
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p3-lg-diff.lose { color:#0B5C36 !important; }
@@ -373,7 +373,7 @@
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p3-chart-svg .p3-zero { stroke:rgba(17,17,17,.22) !important; }
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 :is(.p3-chart-dot,.p3-lg-port i) { background:#D42A20 !important; }
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p3-lg-mkt i { background:rgba(17,17,17,.6) !important; }
-:root:is([data-ui-theme="glass"],[data-ui-theme="vivid"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 :is(.p3-chart-legend,.p3-chart-legend span,.p3-chart-tabs button) { color:var(--rf-hero-ink) !important; -webkit-text-fill-color:currentColor !important; }
+:root:is([data-ui-theme="glass"],[data-ui-theme="vivid"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 :is(.p3-chart-dates,.p3-chart-legend,.p3-chart-legend span,.p3-chart-tabs button) { color:var(--rf-hero-ink) !important; -webkit-text-fill-color:currentColor !important; }
 :root[data-ui-theme="glass"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content dialog:not(.md-stage,.rv) { background-color:#EEF1FF !important; }  /* 面板底要實色，後面的清單才不會透出來 */
 /* 13. iPhone 遇到小於 16px 的輸入框，一點就會把整頁放大，而且不會自己縮回來 */
 @media (pointer:coarse) {

@@ -4,6 +4,8 @@
 bars 由舊到新，每根是 (日期, 收盤, 最高, 最低, …)。
 """
 
+from price_limits import _tick as tick
+
 RADIUS = 2
 TOLERANCE = 0.015
 FAR = 0.20         # 離現價超過兩成：價位照樣列，但要說明太遠，不適合等到那裡才停損
@@ -12,6 +14,17 @@ BASE_DAYS = 5      # 整理區至少幾天
 BASE_RANGE = 1.12  # 整理區的收盤價高低最多差多少
 LIMIT = 1.11       # 一天漲超過這個幅度是減資之類的調整，不是跳空
 TRAIL = 0.80       # 移動停損：近 60 天最高收盤價的幾成
+
+
+def on_tick(level, close=None):
+    """把算出來的平均值改成掛得出去的價位。給了現價，就保證還在現價原本的那一邊。"""
+    if level is None:
+        return None
+    step = tick(level)
+    price = round(round(level / step) * step, 2)
+    if close is not None and level != close and (price - close) * (level - close) <= 0:
+        price = round(price + (step if level > close else -step), 2)
+    return price
 
 
 def _pivots(bars, side):
@@ -62,8 +75,8 @@ def structure_level(bars, close, side, ma20=None, ma60=None):
     if side == "support" and bars and (level is None or far(level, close)):
         start = _launch(bars[-60:], close)
         if start and (level or 0) < start < close:
-            return round(float(start), 2), 2.0
-    return level, strength
+            return on_tick(float(start), close), 2.0
+    return on_tick(level, close), strength
 
 
 def _structure(bars, close, side, ma20, ma60):
@@ -114,7 +127,7 @@ def pair(bars, close):
     if resistance is None:
         highs = [max(bar[2] for bar in bars[-20:]), max(bar[2] for bar in bars)]
         resistance = min((round(x, 2) for x in highs if x > close), default=None)
-    return support, resistance
+    return on_tick(support, close), on_tick(resistance, close)
 
 
 def trail(closes, support):
@@ -125,13 +138,13 @@ def trail(closes, support):
     close, peak = closes[-1], max(closes[-60:])
     if support and not far(support, close):
         return None, None
-    stop = round(peak * TRAIL, 1 if peak * TRAIL >= 100 else 2)
+    stop = on_tick(peak * TRAIL)
     return (stop if (support or 0) < stop < close else None), peak
 
 
 def text(level):
-    """價位的寫法，每個畫面都一樣：最多兩位小數，後面的 0 不寫。"""
-    return f"{level:,.2f}".rstrip("0").rstrip(".")
+    """價位的寫法，每個畫面都一樣：不到 100 元寫兩位小數（19.50），其他把後面的 0 拿掉。"""
+    return f"{level:,.2f}" if abs(level) < 100 else f"{level:,.2f}".rstrip("0").rstrip(".")
 
 
 def far(level, close):

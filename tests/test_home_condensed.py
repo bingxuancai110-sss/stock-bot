@@ -22,8 +22,8 @@ def strip(ns, pct, market, base=5_000_000):
 
 def test_versus_says_who_won_without_double_negative():
     ns = load()
-    assert ns["_hv2_versus"](0.4) == ("贏大盤", "0.40%")
-    assert ns["_hv2_versus"](-0.03) == ("輸大盤", "0.03%")
+    assert ns["_hv2_versus"](0.4) == ("贏大盤", "0.40 個百分點")
+    assert ns["_hv2_versus"](-0.03) == ("輸大盤", "0.03 個百分點")
     assert ns["_hv2_versus"](-0.004) == ("和大盤", "一樣")
     assert ns["_hv2_versus"](None) == ("和大盤比", "—")
 

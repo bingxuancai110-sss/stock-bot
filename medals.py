@@ -198,11 +198,12 @@ def _money(value):
     return f"{value:,.0f} 元"
 
 
-def evaluate(today, snapshots, segments, positions, trades, ranks, name_of, is_open=_weekday):
+def evaluate(today, snapshots, segments, positions, trades, ranks, name_of, is_open=_weekday, unrealized=None):
     """回 {代號: {got: 日期或 None, why, left, part, money}}。
 
     snapshots: [{date, value, cost, taiex}] 由舊到新；segments: portfolio_return_curve 給的可核對區間；
-    positions: 目前持股；trades: 已賣出 (新到舊)；ranks: [(月底結算日, 名次, 人數)]。
+    positions: 目前持股；trades: 已賣出 (新到舊)；ranks: [(月底結算日, 名次, 人數)]；
+    unrealized: 現在的未實現損益 (已扣賣出手續費和稅)，沒有就用收盤市值減成本。
     why 是怎麼拿到的，left 是還差多少，money 表示句子裡有金額 (要跟著隱私遮罩)。
     """
     out = {}
@@ -316,11 +317,11 @@ def evaluate(today, snapshots, segments, positions, trades, ranks, name_of, is_o
     good = next((r for _, r in full if r[1] >= 10), None)
     top = max((r[1] for _, r in full), default=None)
     put("month10", good and good[0], good and f"這個月賺了 {good[1]:.1f}%",
-        no_month if top is None else f"目前最好的一個月 {top:+.1f}%", max(0, top or 0) / 10)
+        no_month if top is None else f"紀錄完整的 {len(full)} 個月裡，最好的一個月 {top:+.1f}%", max(0, top or 0) / 10)
     calm = next((r for _, r in full if r[3] >= -3), None)
     top = max((r[3] for _, r in full), default=None)
     put("steady", calm and calm[0], calm and f"整個月最多只跌 {-calm[3]:.1f}%",
-        no_month if top is None else f"最穩的一個月跌過 {-top:.1f}%", 3 / -top if top else 0)
+        no_month if top is None else f"紀錄完整的 {len(full)} 個月裡，最穩的一個月跌過 {-top:.1f}%", 3 / -top if top else 0)
     full = [r for _, r in quarters if r and r[2] is not None]
     good = next((r for r in full if r[1] - r[2] >= 10), None)
     top = max((r[1] - r[2] for r in full), default=None)
@@ -419,6 +420,8 @@ def evaluate(today, snapshots, segments, positions, trades, ranks, name_of, is_o
                                  ("million2", 2_000_000, lambda r: r[1], "持股市值超過 200 萬元")):
         done = next((b[0] for a, b in zip(closes, closes[1:]) if min(pick(a), pick(b)) >= goal), None)
         now = pick(closes[-1]) if closes else 0
+        if key == "paper" and closes and unrealized is not None:
+            now = unrealized  # 「還差多少」和持股頁的未實現損益同一個數字 (已扣賣出手續費和稅)
         left = "還沒有收盤紀錄" if not closes else f"還差 {_money(goal - now)}" if now < goal else "明天收盤還在就拿到"
         put(key, done, why, left, now / goal, bool(closes) and not done and now < goal)
     return out

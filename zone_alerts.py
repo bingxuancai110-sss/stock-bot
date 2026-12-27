@@ -58,7 +58,7 @@ def rested(alert, day):
 
 def raised(alert, close):
     """移動停損：收盤創新高就往上移，不往下調；一般支撐維持按下時的價位。"""
-    return max(alert["stop"], round(close * price_levels.TRAIL, 2)) if alert["trail"] else alert["stop"]
+    return max(alert["stop"], price_levels.on_tick(close * price_levels.TRAIL)) if alert["trail"] else alert["stop"]
 
 
 def outcome(alert, close, waited):

@@ -131,22 +131,31 @@ def render_leaderboard_chart(series_map, chart_market, top_keys, highlight_key=N
         p = "M " + " L ".join(f"{X(d):.1f},{Y(v):.1f}" for d, v in chart_market)
         ui_market_points = html.escape(json.dumps([{'x':round(X(d),1),'y':round(Y(v),1),'date':d.isoformat(),'value':v,'name':'加權指數'} for d,v in chart_market],ensure_ascii=False),quote=True)
         parts.append(f'<path class="leaderboard-chart-market" data-ui-points="{ui_market_points}" d="{p}" fill="none" stroke="#8799A8" '
-                     f'stroke-width="1.8"/>')
+                     f'stroke-width="1.6" stroke-dasharray="5,4" vector-effect="non-scaling-stroke"/>')
 
-    tints = ["#2A72A5", "#D8443E", "#138568", "#7867B7", "#C18A2C", "#93446A", "#588246", "#3A8C9B"]
-    legend = []
-    for i, (key, name, curve) in enumerate(lines):
-        color = "#1E6B9D" if key == own_key else tints[i % len(tints)]
+    own_tint = "#1457B8"
+    own_mark = '<b style="color:inherit!important;font-weight:800!important">你</b> '
+    tints = ["#E5484D", "#17A673", "#F08C00", "#8E4EC6", "#12A5BC", "#D6409F", "#8A5A2B", "#7C8F1C"]
+    legend, others = [], 0
+    series = []
+    for key, name, curve in lines:
+        mine = key == own_key
+        color = own_tint if mine else tints[others % len(tints)]
+        others += not mine
         p = "M " + " L ".join(f"{X(d):.1f},{Y(v):.1f}" for d, v in curve)
         series_key_attr = html.escape(str(key), quote=True)
         ui_points = html.escape(json.dumps([{'x':round(X(d),1),'y':round(Y(v),1),'date':d.isoformat(),'value':v,'name':name} for d,v in curve],ensure_ascii=False),quote=True)
-        parts.append(f'<path class="leaderboard-chart-series" data-ui-points="{ui_points}" data-series-key="{series_key_attr}" d="{p}" fill="none" stroke="{color}" '
-                     f'stroke-width="2"/>')
-        legend.append(f'<button type="button" class="leaderboard-chart-toggle" data-series-toggle="{series_key_attr}" aria-pressed="true"><i style="background:{color}"></i>{name} '
+        series.append(f'<path class="leaderboard-chart-series" data-ui-points="{ui_points}" data-series-key="{series_key_attr}" d="{p}" fill="none" stroke="{color}" '
+                     f'stroke-width="{3.6 if mine else 1.6}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>')
+        legend.append(f'<button type="button" class="leaderboard-chart-toggle" data-series-toggle="{series_key_attr}" aria-pressed="true"><i style="background:{color}"></i>{own_mark if mine else ""}{name} '
                       f'{curve[-1][1]:+.1f}%</button>')
+    parts.extend(reversed(series))  # 自己排第一個，最後畫才會疊在最上面
     if chart_market:
+        # 大盤的第一個收盤比圖晚開始時，寫清楚從哪天算。
+        first_day = chart_market[0][0]
+        since = f"（{first_day.month}/{first_day.day} 起）" if first_day > all_dates[0] else ""
         legend.append(f'<span class="leaderboard-chart-market-toggle"><i style="background:#8799A8"></i>'
-                      f'大盤 {chart_market[-1][1]:+.1f}%</span>')
+                      f'大盤{since} {chart_market[-1][1]:+.1f}%</span>')
 
     # X 軸刻度：依涵蓋期間自動切換單位。
     #

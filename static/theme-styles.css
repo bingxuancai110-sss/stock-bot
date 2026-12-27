@@ -212,7 +212,8 @@ html[data-ui-theme] body:not(.auth-entry-page) .app-header :is(a,button) {
 
 /* 交易紀錄：列表是白卡片，字和金額不要貼到卡片邊 */
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .rows > .row { padding-inline:16px !important; }
-@media (max-width:480px) { html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #tradeFilters .fields { grid-template-columns:repeat(2,minmax(0,1fr)) !important; } }
+@media (max-width:480px) { html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #tradeFilters .fields { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content #tradeFilters .fields > div:last-child:nth-child(odd) { grid-column:1 / -1; } }
 
 /* 漫畫風格：反查的查詢鍵 */
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .etf-lookup .lookup-search button { background:var(--st-accent) !important; color:var(--st-on-accent) !important; -webkit-text-fill-color:currentColor !important; }

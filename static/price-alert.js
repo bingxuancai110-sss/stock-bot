@@ -8,7 +8,7 @@ const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || !E
 const BELL = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-2 7-2 9h16c0-2-2-2-2-9M10 21h4"/></svg>';
 const GRIP = '<svg viewBox="0 0 12 18" width="12" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6 6 2.5 9.5 6M2.5 12 6 15.5 9.5 12"/></svg>';
 const WORD = {up: '漲到', down: '跌到', '': '停在'};
-const text = value => value.toLocaleString('en-US', {maximumFractionDigits: 2});
+const text = value => value.toLocaleString('en-US', {minimumFractionDigits: value < 100 ? 2 : 0, maximumFractionDigits: 2});
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const ease = t => 1 - Math.pow(1 - t, 3);
 

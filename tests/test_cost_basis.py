@@ -149,7 +149,7 @@ def test_fast_climb_uses_the_day_before_the_gaps():
     bars = old + climb
     support, _pressure = price_levels.pair(bars, 222)
     assert support == 136 and price_levels.structure_level(bars, 222, "support")[0] == 136
-    assert price_levels.trail([bar[1] for bar in bars] + [222], support) == (177.6, 222)
+    assert price_levels.trail([bar[1] for bar in bars] + [222], support) == (177.5, 222)
     # 沒有跳空的急漲，看最近一段整理區的低點；減資造成的跳空不算起漲
     flat = old + [(200 + i, 100 + i % 3, 103, 97) for i in range(8)] + [(210 + i, 108 + i * 8, 112 + i * 8, 98 + i * 8) for i in range(6)]
     assert price_levels.pair(flat, 150)[0] == 97

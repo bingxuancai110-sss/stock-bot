@@ -6,18 +6,33 @@ from leaderboard_data import get_portfolio_snapshots, portfolio_return_curve
 from page_caches import _web_fragment_cache_clear
 from page_shell import respond_page
 from position_records import get_realized_trades
-from positions_store import get_positions
+from positions_store import get_positions, merge_positions
 from price_history import next_taiwan_trading_day
 from shared_snapshots import (
     _load_shared_data_snapshot, _load_shared_data_snapshots_bulk, _save_shared_data_snapshot,
 )
-from stock_quotes import short_company_name, stock_display_name
+from stock_quotes import get_realtime_stocks_bulk, short_company_name, stock_display_name
+from trade_charts import _positions_fee_settings, net_profit
 from tw_calendar import is_twse_trading_day, taiwan_today
 from user_accounts import current_web_csrf_token, valid_web_csrf
 from web_app import app, web_login_required
 
 
 _MEDALS_MEMO = {}
+
+
+def _unrealized(uid, positions):
+    """現在全部賣掉會賺賠多少，和持股頁同一個算法；缺任何一檔股價就回 None。"""
+    merged = merge_positions(positions)
+    try:
+        prices = get_realtime_stocks_bulk([p["code"] for p in merged]) if merged else {}
+        discount, min_fee = _positions_fee_settings(uid)
+        nets = [net_profit(p["code"], p["shares"], p["cost"], (prices.get(p["code"]) or {}).get("close"),
+                           p.get("lots"), discount, min_fee)[0] for p in merged]
+    except Exception as e:
+        print(f"⚠️ 勳章未實現損益讀取失敗：{type(e).__name__}", flush=True)
+        return None
+    return sum(nets) if nets and None not in nets else None
 
 
 def _medal_items(uid):
@@ -41,8 +56,10 @@ def _medal_items(uid):
             cur.close()
         finally:
             release_db_connection(conn)
-        results = medals.evaluate(today, snapshots, segments, get_positions(uid), get_realized_trades(uid, limit=5000),
-                                  ranks, lambda code: short_company_name(stock_display_name(code)), is_twse_trading_day)
+        positions = get_positions(uid)
+        results = medals.evaluate(today, snapshots, segments, positions, get_realized_trades(uid, limit=5000),
+                                  ranks, lambda code: short_company_name(stock_display_name(code)), is_twse_trading_day,
+                                  unrealized=_unrealized(uid, positions))
         saved = (time.monotonic(), today, results, snapshots[0]["date"] if snapshots else None)
         while len(_MEDALS_MEMO) >= 32:
             _MEDALS_MEMO.pop(next(iter(_MEDALS_MEMO)), None)

@@ -321,15 +321,10 @@ _HV2_JS = r'''<script>
   function syncAll(){syncImpact();root.querySelectorAll('[data-hv2-group]').forEach(syncGroup);syncToday();}
   // 走勢對決：近一個月我和大盤，贏的地方塗紅、輸的塗綠；下面是每天贏或輸。
   var duelKey='';
-  function curve(points){
-    // 單調三次曲線：線不會衝過實際的高低點。
-    var n=points.length,d='M'+points[0].join(' '),m=[],t=[];if(n<3)return d+'L'+points[n-1].join(' ');
-    for(var i=0;i<n-1;i++)m.push((points[i+1][1]-points[i][1])/(points[i+1][0]-points[i][0]));
-    t.push(m[0]);for(i=1;i<n-1;i++)t.push(m[i-1]*m[i]<=0?0:2*m[i-1]*m[i]/(m[i-1]+m[i]));t.push(m[n-2]);
-    for(i=0;i<n-1;i++){var h=(points[i+1][0]-points[i][0])/3;d+='C'+[points[i][0]+h,points[i][1]+t[i]*h,points[i+1][0]-h,points[i+1][1]-t[i+1]*h,points[i+1][0],points[i+1][1]].map(function(v){return v.toFixed(1);}).join(' ');}
-    return d;
-  }
+  // 每天一個收盤，兩點之間就是直線，和持股頁的走勢同一種畫法。
+  function curve(points){return 'M'+points.map(function(p){return p.join(' ');}).join('L');}
   function brief(v){return (v>0?'+':'')+v.toFixed(1)+'%';}
+  function md(day){return day.slice(5).split('-').map(Number).join('/');}
   function drawDuel(pct,market,rel){
     var box=root.querySelector('[data-home-duel]');if(!box)return;
     var key=[pct,market,rel].join('|');if(key===duelKey)return;duelKey=key;
@@ -341,15 +336,16 @@ _HV2_JS = r'''<script>
     var low=Math.min.apply(null,values),high=Math.max.apply(null,values),span=high-low||1;
     function at(i,v){return [+(4+i*(W-52)/(n-1)).toFixed(1),+(10+(high-v)/span*(H-22)).toFixed(1)];}
     var me=rows.map(function(r,i){return at(i,r[1]);}),mk=rows.map(function(r,i){return at(i,r[2]);}),meLine=curve(me),mkLine=curve(mk),end=me[n-1],mend=mk[n-1];
-    var area=meLine+'L'+mend.join(' ')+curve(mk.slice().reverse()).slice(1).replace(/^[^C]*/,'')+'Z';
+    var area=meLine+'L'+curve(mk.slice().reverse()).slice(1)+'Z';
     var gap=rows[n-1][1]-rows[n-1][2],push=Math.max(0,(15-Math.abs(end[1]-mend[1]))/2)*(end[1]<=mend[1]?-1:1);
     var days=[];for(var i=1;i<n;i++)days.push(((1+rows[i][1]/100)/(1+rows[i-1][1]/100)-(1+rows[i][2]/100)/(1+rows[i-1][2]/100))*100);
     if(Number.isFinite(rel)&&rows[n-1][0]===box.dataset.day)days[days.length-1]=rel;
     var most=Math.max.apply(null,days.map(Math.abs))||1,step=W/days.length,won=days.filter(function(v){return v>0;}).length;
-    var word=Math.abs(gap)<.05?'和大盤差不多':(gap>0?'贏 ':'輸 ')+Math.abs(gap).toFixed(1)+'%';
+    var word=Math.abs(gap)<.05?'和大盤差不多':(gap>0?'贏 ':'輸 ')+Math.abs(gap).toFixed(1)+' 個百分點';
     box.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="近一個月我 '+signed(rows[n-1][1])+'%，大盤 '+signed(rows[n-1][2])+'%"><defs><linearGradient id="duelGlow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fc4ee" stop-opacity=".34"/><stop offset="1" stop-color="#8fc4ee" stop-opacity="0"/></linearGradient><clipPath id="duelUp"><path d="'+mkLine+'L'+mend[0]+' 0L4 0Z"/></clipPath><clipPath id="duelDown"><path d="'+mkLine+'L'+mend[0]+' '+H+'L4 '+H+'Z"/></clipPath></defs>'
       +'<path class="duel-glow" fill="url(#duelGlow)" d="'+meLine+'L'+end[0]+' '+H+'L'+me[0][0]+' '+H+'Z"/><path class="duel-win" clip-path="url(#duelUp)" d="'+area+'"/><path class="duel-lose" clip-path="url(#duelDown)" d="'+area+'"/><path class="duel-market" d="'+mkLine+'"/><path class="duel-me" d="'+meLine+'"/>'
       +'<circle cx="'+end[0]+'" cy="'+end[1]+'" r="4.5"/><text class="me" x="'+(end[0]+9)+'" y="'+(end[1]+4+push)+'">我</text><text x="'+(mend[0]+9)+'" y="'+(mend[1]+4-push)+'">大盤</text></svg>'
+      +'<p class="duel-dates"><span>'+md(rows[0][0])+'</span><span>'+md(rows[n-1][0])+'</span></p>'
       +'<p><span>近一個月</span><span>我 '+brief(rows[n-1][1])+'　大盤 '+brief(rows[n-1][2])+'　<b>'+word+'</b></span></p>'
       +'<svg class="duel-days" viewBox="0 0 '+W+' 34" aria-hidden="true">'+days.map(function(v,i){var h=Math.max(2.5,Math.sqrt(Math.abs(v)/most)*15);return '<rect class="'+(v>0?'duel-win':'duel-lose')+'" x="'+(i*step+1).toFixed(1)+'" y="'+(v>0?16-h:18).toFixed(1)+'" width="'+Math.max(2,Math.min(26,step-3)).toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2.5"/>';}).join('')+'</svg>'
       +'<p><span>每天贏或輸大盤</span><b>'+days.length+' 天裡贏 '+won+' 天</b></p>';
@@ -372,7 +368,7 @@ _HV2_JS = r'''<script>
         var levels=data.levels||{};
         root.querySelectorAll('.hv2-hold[data-code]').forEach(function(card){
           var level=levels[card.dataset.code];if(!level)return;
-          function money(v){return v?Number(v).toLocaleString('en-US',{maximumFractionDigits:v>=1000?1:2}):'—';}
+          function money(v){return v?Number(v).toLocaleString('en-US',{minimumFractionDigits:v<100?2:0,maximumFractionDigits:2}):'—';}
           var slot=card.querySelector('[data-home-rail]'),price=card.querySelector('[data-home-holding-price]'),span=level[1]-level[0];if(!level[0]||!level[1]||!(span>0))return;
           slot.innerHTML='<span class="rail"><i></i></span><small>撐 '+money(level[0])+'</small><small>壓 '+money(level[1])+'</small>';
           function place(){var now=Number(price.textContent.replace(/,/g,''));if(now>0)slot.querySelector('i').style.left=(Math.max(0,Math.min(1,(now-level[0])/span))*100).toFixed(1)+'%';}
@@ -412,7 +408,7 @@ _HV2_JS = r'''<script>
     drawDuel(pct,market,rel);
     writeText(root.querySelector('[data-home-versus-label]'),!known?'和大盤比':same?'和大盤':rel>0?'贏大盤':'輸大盤');
     var versus=root.querySelector('[data-home-versus]');
-    writeText(versus,!known?'—':same?'一樣':Math.abs(rel).toFixed(2)+'%');tone(versus,known&&!same?rel:0);
+    writeText(versus,!known?'—':same?'一樣':Math.abs(rel).toFixed(2)+' 個百分點');tone(versus,known&&!same?rel:0);
   }
   function formatImpactDetail(row){
     var box=row.querySelector('[data-hv2-chart-detail]');

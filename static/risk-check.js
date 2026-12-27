@@ -97,6 +97,8 @@ footer{padding:12px 16px 8px;font-size:12.5px;color:var(--sub)}
     host.toggleAttribute('data-dark', /^(night|neon)$/.test(document.documentElement.dataset.uiTheme || ''));
     const $ = i => root.getElementById(i), N = D.n.length, all = [...Array(N).keys()], full = all.filter(i => D.r[i]);
     const T = D.v.reduce((a, b) => a + b), wt = D.v.map(v => v / T), beta = wt.reduce((a, w, i) => a + w * D.b[i], 0);
+    /* 「佔你的錢」把現金算進分母（和持股清單一致）；大盤下跌的試算只算股票 */
+    const share = D.v.map(v => v / (T + (D.money || 0)));
     const css = v => { const e = document.createElement('i'); e.style.color = `var(${v})`; root.append(e); const c = getComputedStyle(e).color; e.remove(); return c; };
     const move = i => -D.v[i] * Math.min(1, D.b[i] * p / 100), tone = v => v > 0 ? 'u' : 'd', hue = v => v > 0 ? '--up' : '--dn';
     /* 名字放不下時，ETF 改寫代號：截短的「元大台灣50」會認錯檔 */
@@ -166,17 +168,19 @@ ${q >= 0 && q < hist.length - 5 ? `<circle cx="${x(q)}" cy="${y(hist[q])}" r="4"
         }
         return `<g class="hit" data-i="${i}"><rect x="${x + 1.5}" y="${y + 1.5}" width="${a}" height="${b}" rx="${Math.min(7, a / 3, b / 3)}" fill="var(--me)" fill-opacity="${(.06 + wt[i] / deep * .22).toFixed(2)}" stroke="var(--me)" stroke-width="${i === selT ? 2 : 0}"/>${line}
 ${room ? tx(x + 9, y + 21, esc(label(i, (w - 14) / size)), `style="font-size:${size}px;font-weight:700;fill:var(--ink)"`) : ''}
-${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"') + tx(x + 9, y + 58, signed(v), `style="font-size:14.5px;font-weight:700;fill:var(${hue(v)})"`) : room && h > 50 ? tx(x + 9, y + 38, wide(signed(v)) * 12 < w - 10 ? signed(v) : '', `style="font-size:12px;font-weight:600;fill:var(${hue(v)})"`) : ''}</g>`;
+${big ? tx(x + 9, y + 39, Math.round(share[i] * 100) + '%', 'style="font-size:13px"') + tx(x + 9, y + 58, signed(v), `style="font-size:14.5px;font-weight:700;fill:var(${hue(v)})"`) : room && h > 50 ? tx(x + 9, y + 38, wide(signed(v)) * 12 < w - 10 ? signed(v) : '', `style="font-size:12px;font-weight:600;fill:var(${hue(v)})"`) : ''}</g>`;
       }).join('');
       const i = selT, v = move(i), ups = all.filter(j => D.b[j] < 0).length;
       $('tp').textContent = `方塊越大，放的錢越多。${ups ? '紅綠' : '綠色'}數字是大盤跌 ${p}% 時，每檔大約${ups ? ups === N ? '多' : '多或少' : '少'}幾元。點一檔看細節。`;
-      $('tr').innerHTML = `<span><b>${esc(D.n[i])}</b>${Math.abs(D.b[i]) < .05 ? '幾乎不跟著大盤動' : `大盤跌 1%，它平均${D.b[i] < 0 ? '漲' : '跌'} ${Math.abs(D.b[i]).toFixed(1)}%`}</span><span><b>${(wt[i] * 100).toFixed(1)}%</b>佔你的錢</span>`;
+      $('tr').innerHTML = `<span><b>${esc(D.n[i])}</b>${Math.abs(D.b[i]) < .05 ? '幾乎不跟著大盤動' : `大盤跌 1%，它平均${D.b[i] < 0 ? '漲' : '跌'} ${Math.abs(D.b[i]).toFixed(1)}%`}</span><span><b>${(share[i] * 100).toFixed(1)}%</b>佔你的錢</span>`;
     }
     /* 賣掉試算：一缸水是還會少的錢（反向的是會多的錢），橘色是跟不賣差的那一截，虛線是不賣的水位。
      * 第一次捲到時先裝滿到「不賣」再降下來；換一檔或換幾成也會動，拖大盤跌幅時直接跟著走。 */
     const still = calm.matches || !('IntersectionObserver' in window), PLAN = {0: '不賣', 3: '賣 3 成', 5: '賣一半', 10: '全賣'};
     let shown = null, waiting = !still, timer = 0;
-    const goal = () => { const now = T - after(p), left = k => now + move(selT) * k / 10; return {now, v: left(sold), most: Math.max(Math.abs(now), Math.abs(left(10))) || 1}; };
+    /* 只能賣整數股：幾成換算成最接近的股數 */
+    const lots = k => Math.round(D.q[selT] * k / 10), part = k => D.q[selT] ? lots(k) / D.q[selT] : 0;
+    const goal = () => { const now = T - after(p), left = k => now + move(selT) * part(k); return {now, v: left(sold), most: Math.max(Math.abs(now), Math.abs(left(10))) || 1}; };
     const wave = (w, y) => { let d = `M-160 ${y}`; for (let x = -160; x < w + 160; x += 80) d += `q20 -9 40 0t40 0`; return d + `V400H-160Z`; };
     function tank({now, v, most, filling}) {
       const s = $('cmp'), W = s.clientWidth, w = Math.min(W, 320), x0 = (W - w) / 2, bot = 238, full = bot - 30, mid = W / 2;
@@ -215,14 +219,14 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
       $('kh3').textContent = `試算：如果賣掉一些${D.n[selT]}`;
       $('kl').textContent = `大盤跌 ${p}% 時，你全部持股會${now < 0 ? '多' : '少'}幾元`;
       root.querySelectorAll('[data-k]').forEach(e => e.setAttribute('aria-pressed', String(+e.dataset.k === sold)));
-      $('cmr').innerHTML = sold ? `<span><b>${PLAN[sold]}</b>拿回 ${cash(D.v[selT] * sold / 10)} 元</span><span><b class="h">${differs(now, v)} ${cash(now - v)} 元</b>跟不賣比</span>` : '<span><b>不賣</b>維持現在這樣</span>';
+      $('cmr').innerHTML = sold ? `<span><b>${PLAN[sold]}（${lots(sold).toLocaleString()} 股）</b>拿回 ${cash(D.v[selT] * part(sold))} 元</span><span><b class="h">${differs(now, v)} ${cash(now - v)} 元</b>跟不賣比</span>` : '<span><b>不賣</b>維持現在這樣</span>';
       if (waiting) tank({now, v: 0, most: end.most, filling: true});
       else if (go) run([end, 700]);
       else { cancelAnimationFrame(timer); tank(end); }
     }
     {
       const g = {};
-      D.g.forEach((k, i) => { g[k] = (g[k] || 0) + wt[i]; });
+      D.g.forEach((k, i) => { g[k] = (g[k] || 0) + share[i]; });
       let a = Object.entries(g).sort((x, y) => y[1] - x[1]);
       if (a.length > 6) a = [...a.slice(0, 5), ['其他', a.slice(5).reduce((x, y) => x + y[1], 0)]];
       const op = [1, .68, .46, .3, .2, .13];
@@ -329,7 +333,7 @@ ${big ? tx(x + 9, y + 39, Math.round(wt[i] * 100) + '%', 'style="font-size:13px"
     }
 
     /* 標題由資料算出；資料不夠的圖整張不放 */
-    $('th').textContent = N > 3 ? `你有 ${Math.round((wt[0] + wt[1] + wt[2]) * 100)}% 的錢放在前三檔` : `你有 ${Math.round(wt[0] * 100)}% 的錢放在${D.n[0]}`;
+    $('th').textContent = N > 3 ? `你有 ${Math.round((share[0] + share[1] + share[2]) * 100)}% 的錢放在前三檔` : `你有 ${Math.round(share[0] * 100)}% 的錢放在${D.n[0]}`;
     const has = {together: order.length > 2, worth: full.length > 0, year: ret.length > 0};
     Object.keys(has).forEach(k => { if (!has[k]) $(k).remove(); });
     if (has.together) {

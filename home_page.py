@@ -291,7 +291,7 @@ def _hv2_versus(relative):
         return "和大盤比", "—"
     if abs(relative) < 0.005:
         return "和大盤", "一樣"
-    return ("贏大盤" if relative > 0 else "輸大盤"), f"{abs(relative):.2f}%"
+    return ("贏大盤" if relative > 0 else "輸大盤"), f"{abs(relative):.2f} 個百分點"
 
 
 def _hv2_today_strip(d):

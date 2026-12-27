@@ -61,7 +61,7 @@ def test_structure_levels_group_nearby_turning_points():
     closes = [100, 97, 94, 97, 100, 103, 106, 103, 100, 97, 94.5, 97, 100]
     bars = [(str(i), c, c + 1, c - 1) for i, c in enumerate(closes)]
     support, strength = price_levels.structure_level(bars, 100, "support")
-    assert support == 93.25 and strength == 4.5
+    assert support == 93.2 and strength == 4.5
     assert price_levels.structure_level(bars, 100, "resistance")[0] == 107
     assert price_levels.structure_level(bars, 90, "support") == (None, 0.0)
     assert sa.daily_levels(bars) is None  # 上市太短不猜

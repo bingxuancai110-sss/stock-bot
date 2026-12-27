@@ -3,6 +3,7 @@
 只做計算，不連網、不碰資料庫；畫圖在 static/workbench-kline.js。
 指標算法沿用個股頁（stock_profile），兩邊看到的數字才會一致。
 """
+import price_levels
 from stock_profile import _boll_series, _kd_series, _ma_series, _macd_series, _ohlc, _rsi_series
 
 VIEW_BARS = 125        # 前端最多看 6 個月
@@ -20,7 +21,7 @@ def _md(day):
 
 
 def _price(value):
-    return f"{value:,.2f}".rstrip("0").rstrip(".")
+    return price_levels.text(value)
 
 
 def _last_cross(a, b, up=True):
