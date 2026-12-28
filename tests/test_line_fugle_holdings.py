@@ -37,7 +37,7 @@ def test_private_collector_is_owner_scoped_and_rejects_old_observations(compiled
 
 TODAY = datetime(2026, 11, 10).date()
 NAMES = {'_line_number', '_line_quote_day', '_line_short_day', '_line_day_label', '_line_moves', '_line_previous', '_line_portfolio_quotes',
-         'build_line_holdings_message', '_line_public_portfolio', '_line_latest_operations'}
+         'build_line_holdings_message'}
 
 
 def desk(positions, prices, cash=None, logs=(), notes=()):
@@ -95,18 +95,3 @@ def test_missing_price_hides_every_total():
 def test_amounts_stay_out_of_the_notification_line():
     alt, card = desk([dict(code='2330', shares=1000, cost=90)], {'2330': quote(110, 10)})['build_line_holdings_message']('owner')
     assert alt == '我的持股　1 漲 0 跌' and '贏大盤 9.50%' in card
-
-
-def test_public_card_shows_weights_without_shares_cost_or_money():
-    rows = [dict(code='2330', shares=1000, cost=91.5), dict(code='2383', shares=1000, cost=17.3)]
-    logs = [dict(id=1, code='2330', trade_date=TODAY, action='add', shares_delta=500, shares_before=500, shares_after=1000)]
-    alt, card = desk(rows, {'2330': quote(80, 1), '2383': quote(20, -1)}, cash=50000, logs=logs)['_line_public_portfolio']('owner', 'https://bot.test/?t=visitor')
-    assert '53.3%' in card and '33.3%' in card and '13.3%' in card
-    assert '11/10 加碼' in card and '27% 到 53%' in card
-    assert 't=visitor' in card and 't=mine' not in card
-    assert not any(secret in card for secret in ('1,000', '80,000', '50,000', '91.5', '17.3', '股數', '成本'))
-
-
-def test_public_card_without_cash_hides_weights():
-    alt, card = desk([dict(code='2330', shares=1000, cost=90)], {'2330': quote(80, 1)})['_line_public_portfolio']('owner')
-    assert '100.0%' not in card and '台積電' in card

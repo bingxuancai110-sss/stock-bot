@@ -89,7 +89,7 @@ def test_line_combined_holdings_report_has_no_per_symbol_history_fanout_in_sessi
     # One official batch request; a symbol it misses must not trigger a history fan-out.
     ns["_fetch_twse_mis_quotes"].assert_called_once()
     ns["get_realtime_stocks_bulk"].assert_not_called()
-    for builder in ("build_line_holdings_message", "_line_public_portfolio", "_line_latest_operations"):
+    for builder in ("build_line_holdings_message", "_line_hidden_combined_portfolio_flex", "_line_hidden_operation_report"):
         assert "get_realtime_stocks_bulk" not in {
             node.func.id for node in ast.walk(function_node(builder))
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}

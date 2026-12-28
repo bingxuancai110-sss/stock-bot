@@ -20,13 +20,14 @@ from db_core import get_db_connection, release_db_connection
 from flask import abort, request
 from line_links import _LINE_CHAT, _line_card, _line_full_web_url, public_web_base_url
 from line_messages import (
-    LINE_MENU, _line_big_calendar_flex, _line_feature_web_url, _line_public_portfolio, _line_stock_name,
+    LINE_MENU, _line_big_calendar_flex, _line_stock_name,
     build_holdings_text, build_line_added_message, build_line_chips_message, build_line_holdings_message,
     build_line_industry_message, build_line_install_message, build_line_screener_message,
     build_line_swing_message, build_line_watchlist_message, build_line_web_message,
     build_market_recap_line_message, build_morning_push_message, build_news_digest,
     build_push_request_message, build_single_etf_report, build_single_stock_report,
 )
+from line_shared_card import _line_hidden_combined_portfolio_flex
 from linebot import WebhookHandler
 from linebot.exceptions import InvalidSignatureError
 from linebot.models import (
@@ -782,15 +783,14 @@ except Exception as _sharing_config_error:
     print("LINE具名持股分享設定檢查未完成：" + type(_sharing_config_error).__name__, flush=True)
 
 
-def _line_shared_owner_portfolio_flex(url=None):
-    """公開的持股卡。url 是「查的人」自己的登入連結，絕不能用持股主人的。"""
+def _line_shared_owner_portfolio_flex():
     from line_portfolio_sharing import SharingSettings
     owner = SharingSettings(get_db_connection, release_db_connection, os.environ).owner()
     if not owner:
         return TextSendMessage(text="秉軒的持股暫時無法讀取，請稍後再試。")
     # Everyone receives the same owner's public report. Never use requester ID
     # to select the portfolio; private web / trading access stays unchanged.
-    return _line_public_portfolio(owner, url)
+    return _line_hidden_combined_portfolio_flex(owner)
 
 
 def _reply_taiex_line_card(event, payload):
@@ -1057,11 +1057,9 @@ def handle_message(event):
 
     if text == "秉軒持股":
         line_base_url = public_web_base_url(request.url_root.rstrip("/"))
-        # 按鈕用查的人自己的登入連結，不是持股主人的。
-        url = _line_feature_web_url(user_id, "home", line_base_url)
         _line_async_query(
             user_id, "positions_export",
-            lambda: _line_shared_owner_portfolio_flex(url),
+            lambda: _line_shared_owner_portfolio_flex(),
             event.reply_token, line_base_url)
         return
 
