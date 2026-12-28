@@ -82,7 +82,9 @@ _HOME_WATCH_LOCK = threading.Lock()
 
 _HOME_WATCH_FRESH_SECONDS = 300
 
-_HOME_WATCH_STALE_SECONDS = 1800  # 盤中超過半小時就不拿舊的頂，等重算；收盤後算的可以用到下次開盤
+_HOME_WATCH_STALE_SECONDS = 1800  # 盤中超過半小時，和現在股價有關的提醒就不再顯示，等重算；收盤後算的可以用到下次開盤
+
+_HOME_WATCH_KEEP_SECONDS = 4 * 86400  # 更舊的連支撐壓力也不拿出來
 
 _HOME_WATCH_SETTLED = (20, 0)  # 這時日線和法人都到齊了，之後到開盤前不用再算
 
@@ -155,17 +157,39 @@ def _saved_home_watch(uid, key):
     try:
         saved = (_load_shared_data_snapshot(f"home_watch:{uid}", 14 * 86400) or {}).get("payload") or {}
         if saved.get("codes") == list(key[0]):
-            at = float(saved["at"])
-            if saved_after_last_close(at) or (
-                    saved.get("day") == key[1].isoformat() and time.time() - at < _HOME_WATCH_STALE_SECONDS):
-                return at, saved["result"]
+            return float(saved["at"]), saved["result"]
     except Exception as exc:
         print(f"⚠️ 今日頁支撐壓力讀取上次內容失敗: {type(exc).__name__}", flush=True)
     return None
 
 
-def _home_watch_payload(uid, positions):
-    """支撐壓力和「要注意」：有五分鐘內的就用，舊一點的先用、背景重算；LINE 持股卡也用這份。"""
+def _home_watch_view(hit):
+    """上一份現在可以怎麼給網頁看；不夠新就帶 pending 和資料時間，沒有就回 None。
+
+    盤中超過半小時的，跌破、離支撐、漲跌停可能已經不對，先拿掉；隔天的連外資連買賣也拿掉。
+    """
+    import home_watch
+    if not hit:
+        return None
+    at, result = hit
+    age = time.time() - at
+    if age < _HOME_WATCH_FRESH_SECONDS or saved_after_last_close(at):
+        return result
+    if age >= _HOME_WATCH_KEEP_SECONDS:
+        return None
+    made = datetime.fromtimestamp(at, TW_TZ)
+    today = made.date() == taiwan_today()
+    view = {**result, "pending": True, "as_of": f"{made:%H:%M}" if today else f"{made.month}/{made.day} {made:%H:%M}"}
+    if age >= _HOME_WATCH_STALE_SECONDS or not today:
+        view["notes"] = home_watch.without_prices(result.get("notes")) if today else []
+    return view
+
+
+def _home_watch_payload(uid, positions, wait=True):
+    """支撐壓力和「要注意」：有五分鐘內的就用，舊一點的先用、背景重算；LINE 持股卡也用這份。
+
+    wait=False（網頁）：不管多舊都不讓畫面等，先給上一份能看的部分，算好再由畫面來拿。
+    """
     codes = [str(p.get("code") or "").strip() for p in positions if p.get("code")][:40]
     key = (tuple(sorted(codes)), taiwan_today())
     hit = _HOME_WATCH_CACHE.get(key)
@@ -178,15 +202,19 @@ def _home_watch_payload(uid, positions):
         return hit[1]
     if hit and (age < _HOME_WATCH_STALE_SECONDS or saved_after_last_close(hit[0])):
         _refresh_home_watch(uid, positions, codes, key)
-        return hit[1]
-    return _build_home_watch(uid, positions, codes, key)
+        return hit[1] if wait else _home_watch_view(hit)
+    if wait or not codes:
+        return _build_home_watch(uid, positions, codes, key)
+    _refresh_home_watch(uid, positions, codes, key)
+    return _home_watch_view(hit) or {"ok": True, "notes": [], "levels": {}, "pending": True}
 
 
 @app.route("/web/api/home-watch")
 @web_login_required
 def web_home_watch(uid):
     """今日頁的支撐壓力和「要注意」；頁面先出來，這份隨後補上。"""
-    return jsonify(_home_watch_payload(uid, merge_positions(get_positions(uid)))), 200, {"Cache-Control": "private, max-age=60"}
+    payload = _home_watch_payload(uid, merge_positions(get_positions(uid)), wait=False)
+    return jsonify(payload), 200, {"Cache-Control": "private, no-store" if payload.get("pending") else "private, max-age=60"}
 
 _MARKET_PULSE_CACHE = {"at": 0.0, "html": None}
 

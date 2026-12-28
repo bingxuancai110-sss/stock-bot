@@ -1862,7 +1862,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/page-anim.js?v=9"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
 <script defer src="/static/workbench-kline.js?v=20"></script>
-<script defer src="/static/notification-center.js?v=13"></script>
+<script defer src="/static/notification-center.js?v=14"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=15"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=8"></script>
@@ -1870,7 +1870,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261225-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-9">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261224-4">
-<link rel="stylesheet" href="/static/today.css?v=home-1234">
+<link rel="stylesheet" href="/static/today.css?v=home-1235">
 <script defer src="/static/trade-completion.js?v=20261225-2"></script>
 <script defer src="/static/settings-theme.js?v=style-1225"></script>
 <script defer src="/static/medals.js?v=2"></script>

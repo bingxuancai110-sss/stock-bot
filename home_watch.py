@@ -34,6 +34,16 @@ def streak(values):
     return count
 
 
+def without_prices(items):
+    """資料已經舊了：跌破、離支撐、漲跌停都要看現在的股價，拿掉；外資連買賣一天才變一次，留著。"""
+    kept = []
+    for item in items or []:
+        parts = [part for part in item.get("parts") or [] if part[0].startswith("外資連")]
+        if parts:
+            kept.append({**item, "parts": parts, "text": "，".join(part[0] for part in parts), "tone": parts[0][1], "limit": ""})
+    return kept
+
+
 def notes(stocks):
     """stocks：[{code, name, weight, levels, streak, limit}]；一檔一行，跌停、漲停最前面，再來是跌破的。
 

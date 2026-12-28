@@ -329,8 +329,9 @@ def test_notifications_read_categories_in_parallel_on_separate_connections():
     assert peak[0] >= 2  # categories really overlap
     assert results["market"][0][1]["title"] == "market" and results["bad"] == "failed"
     route = re.search(r"(?ms)^def web_notifications\(.*?(?=^@app)", src)[0]
-    assert "_NOTICE_READ_EXECUTOR.submit(_read_notice_feed" in route
-    assert '{**event, "rotation": rotation}' in route  # never writes into the shared cached event
+    assert "_read_notice_feeds(live, uid, today" in route
+    assert "_NOTICE_READ_EXECUTOR.submit(_read_notice_feed" in block
+    assert '{**event, "rotation": rotation}' in block  # never writes into the shared cached event
 
 
 def test_page_skeleton_is_loaded_and_covers_the_main_tabs():

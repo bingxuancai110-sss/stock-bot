@@ -48,33 +48,55 @@ def test_missing_saved_chips_leaves_the_cache_empty():
     assert ns["_HOME_CHIPS_CACHE"]["html"] is None
 
 
-def watch(age, closed=lambda at, ready=None: False):
+TW = timezone(timedelta(hours=8))
+OLD = {"levels": {"2330": [90, 110]}, "notes": [
+    {"code": "2330", "name": "台積電", "text": "跌破月線，外資連賣 4 天", "tone": "down", "limit": "down",
+     "parts": [["跌破月線", "down"], ["外資連賣 4 天", "down"]]},
+    {"code": "2317", "name": "鴻海", "text": "離支撐 1.0%", "tone": "warn", "limit": "", "parts": [["離支撐 1.0%", "warn"]]}]}
+
+
+def watch(age, closed=lambda at, ready=None: False, saved=True, wait=False, same_day=True):
     calls = []
-    key = (("2330",), date(2026, 12, 23))
-    ns = load({"web_home_watch", "_home_watch_payload"}, time=time,
+    key = (("2330",), datetime.now(TW).date() if same_day else date(2030, 1, 1))
+    ns = load({"web_home_watch", "_home_watch_payload", "_home_watch_view"}, time=time, datetime=datetime, TW_TZ=TW,
               get_positions=lambda uid: [{"code": "2330"}], merge_positions=lambda rows: rows,
-              taiwan_today=lambda: key[1], jsonify=lambda data: data,
-              _HOME_WATCH_CACHE={key: (time.time() - age, "old")},
+              taiwan_today=lambda: datetime.now(TW).date() if same_day else date(2030, 1, 1), jsonify=lambda data: data,
+              _HOME_WATCH_CACHE={key: (time.time() - age, OLD)} if saved else {},
               saved_after_last_close=closed, _HOME_WATCH_SETTLED=(20, 0),
-              _HOME_WATCH_FRESH_SECONDS=300, _HOME_WATCH_STALE_SECONDS=1800,
+              _HOME_WATCH_FRESH_SECONDS=300, _HOME_WATCH_STALE_SECONDS=1800, _HOME_WATCH_KEEP_SECONDS=4 * 86400,
               _saved_home_watch=lambda uid, k: None,
               _refresh_home_watch=lambda *a: calls.append("background"),
               _build_home_watch=lambda *a: calls.append("now") or "new")
+    if wait:
+        return ns["_home_watch_payload"]("u", [{"code": "2330"}]), calls
     return ns["web_home_watch"]("u")[0], calls
 
 
 def test_home_watch_serves_recent_result_and_recomputes_behind():
-    assert watch(10) == ("old", [])
-    assert watch(600) == ("old", ["background"])
-    assert watch(4000) == ("new", ["now"])
+    assert watch(10) == (OLD, [])
+    view, calls = watch(600)
+    assert calls == ["background"] and view["pending"] and view["as_of"] and view["notes"] == OLD["notes"]
+
+
+def test_home_watch_never_makes_the_page_wait_and_drops_outdated_price_notes():
+    view, calls = watch(4000)
+    assert calls == ["background"] and view["pending"] and view["levels"] == OLD["levels"]
+    assert [(n["code"], n["text"], n["limit"]) for n in view["notes"]] == [("2330", "外資連賣 4 天", "")]
+    assert OLD["notes"][0]["limit"] == "down"      # 原本那份沒被改到
+    view, calls = watch(4000, same_day=False)
+    assert view["notes"] == [] and "/" in view["as_of"] and calls == ["background"]
+    for view, calls in (watch(5 * 86400, same_day=False), watch(0, saved=False)):
+        assert view == {"ok": True, "notes": [], "levels": {}, "pending": True} and calls == ["background"]
+
+
+def test_line_card_still_waits_for_the_new_numbers():
+    assert watch(600, wait=True) == (OLD, ["background"])
+    assert watch(4000, wait=True) == ("new", ["now"])
 
 
 def test_home_watch_made_after_the_close_is_used_until_the_next_open():
-    assert watch(40000, lambda at, ready=None: True) == ("old", [])
-    assert watch(40000, lambda at, ready=None: ready is None) == ("old", ["background"])
-
-
-TW = timezone(timedelta(hours=8))
+    assert watch(40000, lambda at, ready=None: True) == (OLD, [])
+    assert watch(40000, lambda at, ready=None: ready is None) == (OLD, ["background"])
 
 
 def after_close(saved, now, ready=(13, 45)):

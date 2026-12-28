@@ -118,6 +118,98 @@ def _read_notice_feed_fresh(job, uid, today):
         release_db_connection(conn)
 
 
+# 這兩類講的是現在的股價，不能拿上一份頂；查詢也小。
+_NOTICE_LIVE_JOBS = frozenset({"price", "zone"})
+
+_NOTICE_PAGES = {}      # {uid: 上一次讀到的各類通知}；只放記憶體，不多佔資料庫流量
+
+_NOTICE_PAGES_RUNNING = set()
+
+_NOTICE_PAGES_LOCK = threading.Lock()
+
+
+def _saved_notices(uid, today, jobs):
+    """今天稍早讀過的那份；換日或類別不齊就回 None，當場重讀。"""
+    with _NOTICE_PAGES_LOCK:
+        saved = _NOTICE_PAGES.get(uid)
+    if saved and saved["day"] == today and all(job in saved["feeds"] or job in saved["unavailable"] for job in jobs):
+        return saved
+    return None
+
+
+def _keep_notices(uid, today, at, feeds, unavailable):
+    with _NOTICE_PAGES_LOCK:
+        _NOTICE_PAGES.pop(uid, None)
+        while len(_NOTICE_PAGES) >= 50:
+            _NOTICE_PAGES.pop(next(iter(_NOTICE_PAGES)))
+        _NOTICE_PAGES[uid] = {"day": today, "at": at, "feeds": feeds, "unavailable": unavailable}
+
+
+def _add_rotation(feeds, today, refresh=False):
+    """產業地圖那則補上輪動摘要。"""
+    industry_feed = feeds.get("industry_map")
+    if not industry_feed:
+        return
+    day, event = industry_feed[0]
+    try:
+        rotation = _read_notice_feed(("__rotation__", day, event.get("observed_at")), None, today, refresh)
+        # The feed list is shared (cached); attach the summary to a copy.
+        feeds["industry_map"] = [(day, {**event, "rotation": rotation})] + list(industry_feed[1:])
+    except Exception as exc:
+        print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
+
+
+def _read_notice_feeds(jobs, uid, today, refresh=False):
+    """讀這幾類通知，回 (各類內容, 讀不到的類別)。
+
+    每一類各是一次遠端查詢（約 0.3～1 秒），分三條連線同時查；所有會員共用的類別再保留 60 秒。
+    """
+    feeds, unavailable = {}, []
+    futures = [(job, _NOTICE_READ_EXECUTOR.submit(_read_notice_feed, job, uid, today, refresh))
+               for job in jobs]
+    for job, future in futures:
+        try:
+            feeds[job] = future.result(timeout=20)
+        except Exception as exc:
+            unavailable.append(job)
+            print(f"通知台 {job} 讀取失敗：{type(exc).__name__}", flush=True)
+    _add_rotation(feeds, today, refresh)
+    return feeds, unavailable
+
+
+def _refresh_notices(uid, today, jobs):
+    """在背景把上一份換成新的；同一個人同時只跑一次，一類接一類查，不和開著的頁面搶。"""
+    with _NOTICE_PAGES_LOCK:
+        if uid in _NOTICE_PAGES_RUNNING:
+            return
+        _NOTICE_PAGES_RUNNING.add(uid)
+    started = time.time()
+
+    def run():
+        try:
+            feeds, unavailable = {}, []
+            old = (_saved_notices(uid, today, jobs) or {}).get("feeds") or {}
+            for job in jobs:
+                if job in _NOTICE_LIVE_JOBS:
+                    feeds[job] = []      # 每次打開都另外讀最新的，這裡只佔位
+                    continue
+                try:
+                    feeds[job] = _read_notice_feed(job, uid, today)
+                except Exception as exc:
+                    print(f"通知台 {job} 背景更新失敗：{type(exc).__name__}", flush=True)
+                    unavailable.append(job)
+                    if job in old:
+                        feeds[job] = old[job]
+            if "industry_map" not in unavailable:
+                _add_rotation(feeds, today)
+            _keep_notices(uid, today, started, feeds, unavailable)
+        finally:
+            with _NOTICE_PAGES_LOCK:
+                _NOTICE_PAGES_RUNNING.discard(uid)
+
+    _refresh_in_thread(run)
+
+
 @app.route("/web/notifications")
 @web_login_required
 def web_notifications(uid):
@@ -128,32 +220,30 @@ def web_notifications(uid):
     today = taiwan_today()
     admin = is_admin(uid)
     allowed = [kind for kind in CATEGORIES if admin or _admin_feature_enabled(kind)]
-    feeds, unavailable = {}, []
     refresh = request.args.get("refresh") == "1"
-    # 每一類各是一次遠端查詢（約 0.3～1 秒）；以前一類接一類查要 3 秒，
-    # 現在分三條連線同時查，所有會員共用的類別再保留 60 秒，結果與順序不變。
     jobs = allowed + (["ahead"] if "holding_events" in allowed else [])      # ahead 是最上面的「接下來」
-    futures = [(job, _NOTICE_READ_EXECUTOR.submit(_read_notice_feed, job, uid, today, refresh))
-               for job in jobs]
-    for job, future in futures:
-        try:
-            value = future.result(timeout=20)
-        except Exception as exc:
-            unavailable.append(job)
-            print(f"通知台 {job} 讀取失敗：{type(exc).__name__}", flush=True)
-            continue
-        feeds[job] = value
-    industry_feed = feeds.get("industry_map")
-    if industry_feed:
-        day, event = industry_feed[0]
-        try:
-            rotation = _read_notice_feed(("__rotation__", day, event.get("observed_at")), None, today, refresh)
-            # The feed list is shared (cached); attach the summary to a copy.
-            feeds["industry_map"] = [(day, {**event, "rotation": rotation})] + list(industry_feed[1:])
-        except Exception as exc:
-            print(f"通知台輪動摘要暫緩：{type(exc).__name__}", flush=True)
+    saved = None if refresh else _saved_notices(uid, today, jobs)
+    since = request.args.get("since", type=float)
+    if since is not None and not refresh and saved and saved["at"] <= since:
+        # 畫面在等背景讀好的新內容，還沒好；這時不查資料庫。
+        return "", 204, {"Cache-Control": "private, no-store"}
+    # 到價和支撐壓力一定讀最新的；其他類別有上一份就先用，同時在背景更新。
+    live = [job for job in jobs if job in _NOTICE_LIVE_JOBS] if saved else jobs
+    zones = _NOTICE_READ_EXECUTOR.submit(_zone_alerts_of, uid)
+    prices = _NOTICE_READ_EXECUTOR.submit(_price_alerts.waiting_of, uid)
+    if saved:
+        feeds, unavailable = _read_notice_feeds(live, uid, today)
+        feeds = {**{job: value for job, value in saved["feeds"].items() if job not in _NOTICE_LIVE_JOBS}, **feeds}
+        unavailable += [job for job in saved["unavailable"] if job not in _NOTICE_LIVE_JOBS]
+        if since is None:
+            _refresh_notices(uid, today, jobs)
+    else:
+        started = time.time()
+        feeds, unavailable = _read_notice_feeds(live, uid, today, refresh)
+        _keep_notices(uid, today, started, feeds, unavailable)
     center_html = render_center(category, feeds, unavailable, allowed=allowed,
-                                zones=_zone_alerts_of(uid), prices=_price_alerts.waiting_of(uid), today=today)
+                                zones=zones.result(timeout=20), prices=prices.result(timeout=20), today=today,
+                                pending=saved["at"] if saved and since is None else None)
     response = make_response(respond_page("通知台", center_html, "notifications"))
     response.headers["Cache-Control"] = "private, no-store"
     return response
