@@ -85,6 +85,18 @@ def _zone_reach(uid):
     return bool(_web_push_subscriptions(uid) or _line_chat_id(uid))
 
 
+def last_zone_push(uid):
+    """最近七天最後一則支撐壓力通知的 (標題, 內文, 網址, 標籤)，和當時送到手機的一樣；沒有就回 None。"""
+    import zone_alerts
+    rows = _zone_sql("SELECT code, name, kind, price, high, stop FROM zone_alert_events WHERE user_id = %s AND day >= %s "
+                     "ORDER BY id DESC LIMIT 1", (str(uid), taiwan_today() - timedelta(days=7)), fetch=True)
+    if not rows:
+        return None
+    event = dict(zip(("code", "name", "kind", "price", "high", "stop"), rows[0]))
+    title, body, codes, kind = zone_alerts.messages([event])[0]
+    return title, body, zone_alerts.link(codes[0]), f"zone-{codes[0]}-{kind}"
+
+
 def _zone_said_today(day):
     """今天已經講過支撐壓力的 {(使用者, 代號, 方向)}。"""
     import zone_alerts

@@ -29,6 +29,7 @@
   var LITE = [
     '[data-push-enable]',
     '[data-push-test]',
+    '[data-push-resend]',
     'form[action^="/web/watchlist"] button[type="submit"]',
     '[data-p2-buy]',
     '[data-p2-sell]',
