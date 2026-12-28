@@ -186,19 +186,30 @@ def test_new_group_needs_a_quiet_month_before_and_the_tag_expires():
     assert tags[:5] == [True] * 5 and tags[-1] is False
 
 
-def test_next_stock_is_the_best_waiting_one_in_the_same_group():
+def test_groups_offer_a_stock_still_low_and_never_repeat_one():
     from industry_map import base_catalogue
-    on, wait = ("3029", "6690", "7765"), [{"code": "2330", "name": "台積電", "close": 1000.0, "below": 0.0},
-                                           {"code": "6245", "name": "立端", "close": 98.0, "below": 0.03}, {"code": "6416", "name": "瑞祺電通", "close": 50.0, "below": 0.0}]
-    board = {"rows": [{"code": code, "name": code, "industry": "資訊服務業"} for code in on], "waiting": wait, "history": [["d", []]] * 20 + [["d", list(on)]]}
+    low = lambda code, name, ago: {"code": code, "name": name, "close": 98.0, "ago": ago, "average": 100.72, "low": 0.08, "rev": 0.9}
+    on = ("3029", "6690", "7765")
+    board = {"rows": [{"code": code, "name": code, "industry": "資訊服務業"} for code in on], "history": [["d", []]] * 20 + [["d", list(on)]],
+             "turning": [low("2330", "台積電", 0), low("6690", "已在榜", 0), low("6245", "立端", 2), low("6416", "瑞祺電通", None)]}
     groups = S.concept_groups(board, base_catalogue())
     assert groups[0]["name"] == "資安" and groups[0]["new"] and groups[0]["next"]["code"] == "6245"
-    page = S._groups_html(board["rows"], groups, {"6245": "營收離高點太遠"})
-    assert "新族群" in page and "離半年高點 3.0%，收盤站上 101" in page and "⚠ 營收離高點太遠" in page
+    picked = [item["next"]["code"] for item in groups if item["next"]]
+    assert len(picked) == len(set(picked)) and "6690" not in picked
+    page = S._groups_html(board["rows"], groups[:1], {"6245": "營收離高點太遠"})
+    assert "新族群" in page and "2 個交易日前站回月線，比半年低點高 8%" in page and "⚠ 營收離高點太遠" in page
+    assert "收盤站上 101 才算轉強" in S._next_html(low("6416", "瑞祺電通", None), {})
+    assert "現在沒有" in S._next_html(None, {}) and "半年高點" not in page
 
 
-def test_waiting_list_is_everyone_after_the_twentieth():
-    returns = {str(1000 + n): drift(20 + n) for n in range(25)}
-    rows, waiting = S.rank_all(returns, today(**{f"c{code}": {} for code in returns}), {})
-    assert len(rows) == 20 and len(waiting) == 5 and not {row["code"] for row in rows} & {row["code"] for row in waiting}
-    assert all(row["below"] >= 0 for row in waiting)
+def test_turning_wants_low_stocks_that_just_crossed_the_month_line():
+    fall = [-60] * 100
+    returns = {"1111": fall + [0] * 17 + [150, 100, 50],        # 跌深後兩天前站回月線
+               "2222": fall + [0] * 20,                         # 還貼在月線下
+               "3333": drift(30),                               # 一路漲上來的，不算底部
+               "4444": fall + [-60] * 20,                       # 還在跌，離月線太遠
+               "5555": fall + [0] * 17 + [150, 100, 50]}
+    returns["2222"][-1] = -100
+    found = S.turning(returns, today(c1111={}, c2222={}, c3333={}, c4444={}, c5555={"value": 29.0}), {"1111": 0.2, "2222": 0.9})
+    assert [(row["code"], row["ago"]) for row in found] == [("1111", 2), ("2222", None)]      # 站回的先，再看營收
+    assert found[1]["average"] > 100 and found[0]["low"] > 0
