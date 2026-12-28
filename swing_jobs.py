@@ -366,7 +366,7 @@ def web_workbench_strength(uid):
     chart_css = _stock_detail_css().replace("#sp-detail", "#swing-list")
     return _workbench_json_response({"ok": True, "fresh_seconds": 120 if waiting else 900, "html": f"<style>{chart_css}</style>"
                                     + strength_list.render(board, {code: field["text"] for code, field in found.items() if field},
-                                                           strength_list.concept_groups(board["rows"], base_catalogue()) if board else ())})
+                                                           strength_list.concept_groups(board, base_catalogue()) if board else ())})
 
 
 @app.get("/web/api/workbench/swing-flow")

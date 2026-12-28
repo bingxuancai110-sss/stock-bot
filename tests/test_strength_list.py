@@ -140,7 +140,7 @@ def test_page_shows_ranks_not_trades():
     _, board, _ = S.update(None, None, DAYS[:120], store, lambda code: "半導體業")
     page = S.render(board, {"1111": "營收離高點太遠"})
     assert 'data-panel="雷達"' in page and page.count("<details class=\"sw-k\"") == 2 and page.count('data-live="') == 2
-    assert "現在最強 2 檔" in page and "在榜 20 天以上" in page and "半導體" in page and "⚠ 營收離高點太遠" in page
+    assert "現在最強 2 檔" in page and "在榜 25 天以上" in page and "半導體" in page and "⚠ 營收離高點太遠" in page
     assert "不是買賣建議" in page and "停損" not in page
     empty = S.render({**board, "rows": []})
     assert "現在沒有夠強的" in empty and "sw-k\"" not in empty.split("</style>")[1]
@@ -168,8 +168,37 @@ def test_concepts_merge_same_theme_and_skip_singles():
     catalogue = base_catalogue()
     names = {group.name for group in catalogue.groups.values()}
     assert set(S._SAME_CONCEPT) <= names                             # 名冊改名時要跟著改
-    rows = [{"code": code, "name": name} for code, name in
-            (("3029", "零壹"), ("6690", "安碁資訊"), ("7765", "中華資安"), ("6245", "立端"), ("6416", "瑞祺電通"), ("2207", "和泰車"))]
-    groups = S.concept_groups(rows, catalogue)
-    assert groups[0] == ("資安", ["零壹", "安碁資訊", "中華資安", "立端", "瑞祺電通"])
-    assert all(len(members) >= 2 for _, members in groups) and not any("和泰車" in members for _, members in groups)
+    names = {"3029": "零壹", "6690": "安碁資訊", "7765": "中華資安", "6245": "立端", "6416": "瑞祺電通", "2207": "和泰車"}
+    board = {"rows": [{"code": code, "name": name} for code, name in names.items()], "history": [["d", list(names)]]}
+    groups = S.concept_groups(board, catalogue)
+    assert (groups[0]["name"], groups[0]["stocks"], groups[0]["new"], groups[0]["next"]) == ("資安", list(names.values())[:5], False, None)
+    assert all(len(item["stocks"]) >= 2 and "和泰車" not in item["stocks"] for item in groups)
+
+
+def test_new_group_needs_a_quiet_month_before_and_the_tag_expires():
+    codes, quiet, busy = {"1", "2", "3", "4"}, ["1"], ["1", "2", "3"]
+    days = lambda *lists: [["d", names] for names in lists]
+    assert S._is_new(days(*[quiet] * 20, busy), codes)
+    assert not S._is_new(days(*[["1", "2"]] * 20, busy), codes)          # 之前就有兩檔，不算新
+    assert not S._is_new(days(*[quiet] * 19, busy), codes)               # 前面不到 20 天，不亂標
+    assert not S._is_new(days(*[quiet] * 20, busy, quiet), codes)        # 今天已經散掉
+    tags = [S._is_new(days(*[quiet] * 20, *[busy] * n)[-S.NEW_LOOK - S.NEW_DAYS:], codes) for n in range(1, 9)]
+    assert tags[:5] == [True] * 5 and tags[-1] is False
+
+
+def test_next_stock_is_the_best_waiting_one_in_the_same_group():
+    from industry_map import base_catalogue
+    on, wait = ("3029", "6690", "7765"), [{"code": "2330", "name": "台積電", "close": 1000.0, "below": 0.0},
+                                           {"code": "6245", "name": "立端", "close": 98.0, "below": 0.03}, {"code": "6416", "name": "瑞祺電通", "close": 50.0, "below": 0.0}]
+    board = {"rows": [{"code": code, "name": code, "industry": "資訊服務業"} for code in on], "waiting": wait, "history": [["d", []]] * 20 + [["d", list(on)]]}
+    groups = S.concept_groups(board, base_catalogue())
+    assert groups[0]["name"] == "資安" and groups[0]["new"] and groups[0]["next"]["code"] == "6245"
+    page = S._groups_html(board["rows"], groups, {"6245": "營收離高點太遠"})
+    assert "新族群" in page and "離半年高點 3.0%，收盤站上 101" in page and "⚠ 營收離高點太遠" in page
+
+
+def test_waiting_list_is_everyone_after_the_twentieth():
+    returns = {str(1000 + n): drift(20 + n) for n in range(25)}
+    rows, waiting = S.rank_all(returns, today(**{f"c{code}": {} for code in returns}), {})
+    assert len(rows) == 20 and len(waiting) == 5 and not {row["code"] for row in rows} & {row["code"] for row in waiting}
+    assert all(row["below"] >= 0 for row in waiting)
