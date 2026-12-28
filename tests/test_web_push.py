@@ -187,16 +187,11 @@ def test_line_push_is_mirrored_to_the_app(ns):
     assert calls["web"] == [("U1", "異常提醒", "2330 急跌")] and calls["line"] == ["U1"]
 
 
-def test_morning_brief_gets_its_own_app_notification_that_opens_the_panel(ns):
-    calls = _wire(ns, [{"endpoint": "e"}], line_too=False)
-    ns["send_web_push"] = lambda uid, title, body, subscriptions=None, url=None, tag=None, urgency=None: calls["web"].append((uid, title, body, url, tag, urgency))
-    msg = SimpleNamespace(alt_text="🔥 今日值得注意\n月線",
-                          _app_push={"title": "盤前早報", "body": "昨夜美股：費城半導體 +1.30%",
-                                     "url": "/web/portfolio?open=morning", "tag": "morning-brief"})
-    ns["_push_line_with_retry"]("U1", msg)
+def test_line_only_message_never_reaches_the_app(ns):
+    calls = _wire(ns, [{"endpoint": "e"}], line_too=True)
+    ns["_push_line_with_retry"]("U1", SimpleNamespace(alt_text="盤前卡", _app_push=False))
     _join_threads()
-    assert calls["web"] == [("U1", "盤前早報", "昨夜美股：費城半導體 +1.30%", "/web/portfolio?open=morning", "morning-brief", "high")]
-    assert calls["line"] == []
+    assert calls["web"] == [] and len(calls["line"]) == 1
 
 
 def test_app_only_users_skip_line(ns):
@@ -274,8 +269,9 @@ def test_everyone_can_choose_app_notification_types():
     src = source()
     body = _fn("web_push_prefs")
     assert "abort(403)" in body and 'columns = {"daily": "daily", "anomaly": "anomaly", "swing": "swing", "monthly": "monthly", "trim": "trim", "lineToo": "line_too", **_EV_PUSH_COLUMNS}' in body
-    # App 勾選的人會進每日與異常名單，但必須真的有推播訂閱。
-    assert "WHERE p.daily AND EXISTS (SELECT 1 FROM web_push_subscriptions" in _fn("get_notify_users")
+    # 盤前簡報 12/28 從 App 拿掉：名單只剩 LINE，設定頁也沒有開關。
+    assert "web_push" not in _fn("get_notify_users") and 'data-push-pref="daily"' not in src
+    assert "_uses_app_push_only(u)" in _fn("cron_push_watchlist")
     assert "p.anomaly" in _fn("get_anomaly_notify_users")
     assert "ADD COLUMN IF NOT EXISTS daily BOOLEAN" in src
     # 第一次開啟推播時兩種通知預設打開。

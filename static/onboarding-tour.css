@@ -138,3 +138,18 @@ html.sb-nq-touring body .sb-qtoast.is-in{transform:translate(-50%,0)}
 html.sb-nq-touring.sb-nq-low body .sb-qtoast{top:calc(env(safe-area-inset-top,0px) + 14px)!important; bottom:auto!important; transform:translate(-50%,-140%)}
 html.sb-nq-touring.sb-nq-low body .sb-qtoast.is-in{transform:translate(-50%,0)}
 }
+@layer sbstyle {
+/* ── 問要不要開通知（push-invite.js）：同一張卡，從底部導航上方浮出來 ── */
+html body .sb-nq.sb-nq-float.sb-pi{transform:translateY(16px)}
+html body .sb-nq.sb-nq-float.sb-pi.is-in{transform:none}
+html body .sb-nq.sb-nq-float.sb-pi.is-leaving{transform:translateY(12px)}
+html body .sb-nq-float .sb-pi-list{list-style:none!important; margin:8px 14px 0!important; padding:2px 12px!important; border-radius:calc(var(--n-radius) - 4px)!important; background:var(--n-soft)!important; max-height:calc(100vh - 350px)!important; overflow-y:auto!important; overscroll-behavior:contain}
+html body .sb-nq-float .sb-pi-list li{display:flex!important; align-items:center!important; gap:9px!important; min-height:40px!important; margin:0!important; padding:0!important; border:0!important; background:none!important; cursor:pointer!important; -webkit-user-select:none; user-select:none}
+html body .sb-nq-float .sb-pi-list li + li{border-top:1px solid var(--n-line)!important}
+html body .sb-nq-float .sb-pi-list i{flex:0 0 22px!important; width:22px!important; height:22px!important; display:grid!important; place-items:center!important; border-radius:7px!important; border:2px solid var(--n-faint)!important; background:var(--n-surface)!important; color:transparent!important; transition:background .15s ease,border-color .15s ease}
+html body .sb-nq-float .sb-pi-list i svg{width:13px!important; height:13px!important; stroke-width:3.4!important}
+html body .sb-nq-float .sb-pi-list li[aria-checked="true"] i{background:var(--n-accent)!important; border-color:var(--n-accent)!important; color:var(--n-on-accent)!important}
+html body .sb-nq-float .sb-pi-list b{flex:none!important; font-size:13.5px!important; font-weight:800!important; color:var(--n-ink)!important}
+html body .sb-nq-float .sb-pi-list span{flex:1!important; min-width:0!important; font-size:12.5px!important; line-height:1.35!important; color:var(--n-soft-ink)!important; text-align:right!important}
+html body .sb-nq .sb-nq-btn:disabled{opacity:.45!important}
+}

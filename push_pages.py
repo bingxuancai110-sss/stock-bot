@@ -79,7 +79,7 @@ def web_push_config(uid):
     daily, anomaly = _web_push_type_prefs(uid)
     quiet_on, quiet_start, quiet_end = get_quiet_hours(uid)
     return _push_json({"ok": True, "publicKey": public_key,
-                       "devices": len(_web_push_subscriptions(uid)),
+                       "devices": len(_web_push_subscriptions(uid)), "chosen": _web_push_prefs_saved(uid),
                        "daily": daily, "anomaly": anomaly, "swing": str(uid) in _swing_push_users([uid]),
                        "monthly": str(uid) in _swing_push_users([uid], "monthly"),
                        "trim": str(uid) in _swing_push_users([uid], "trim"), **_web_push_event_prefs(uid),
@@ -198,6 +198,22 @@ def _push_monthly_news(news, morning=False):
             print(f"⚠️ 每月換通知失敗：{type(exc).__name__}", flush=True)
     print(f"🔔 每月換通知 {len(news)} 則，送到 {sent} 台裝置", flush=True)
     return sent
+
+
+def _web_push_prefs_saved(user_id):
+    """這個帳號選過要收哪些通知了嗎；沒選過的，詢問卡片用建議的勾選。"""
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM web_push_prefs WHERE user_id = %s", (str(user_id),))
+        saved = cur.fetchone() is not None
+        cur.close()
+        return saved
+    except Exception:
+        return False
+    finally:
+        conn.rollback()
+        release_db_connection(conn)
 
 
 def _web_push_type_prefs(user_id):
