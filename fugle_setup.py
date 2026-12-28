@@ -3,7 +3,6 @@
 金鑰欄位本身由 static/fugle-live.js 放進 `data-fugle-slot`（只存在使用者的裝置，不經過伺服器）。
 """
 
-REGISTER_URL = "https://www.fugle.tw/account/register?referrer=api"
 KEYS_URL = "https://developer.fugle.tw/docs/key/"
 
 _CSS = """<style>
@@ -107,38 +106,37 @@ def section_html(server_connected, slot_html):
         '<div class="fg-vs"><div>不填，照樣能用<b>慢約 20 分</b>公開資料</div>'
         '<div class="is-on">填了金鑰<b>盤中即時</b>開著網站就更新</div></div>'
         '<p class="fg-soft">金鑰是一串通行碼，只能看行情，不能下單，也不是你的密碼。</p>'
-        '<section class="fg-card fg-fugle"><h3>富果官方連結</h3>'
-        + _fugle_link(REGISTER_URL, "註冊富果帳號", "www.fugle.tw")
-        + _fugle_link(KEYS_URL, "申請行情金鑰", "developer.fugle.tw")
+        '<section class="fg-card fg-fugle"><h3>富果官方連結</h3><p>註冊和申請金鑰都從這一個連結進去。</p>'
+        + _fugle_link(KEYS_URL, "富果金鑰頁", "developer.fugle.tw")
         + '</section>')
     owner = ('<section class="fg-card fg-owner"><h3>你的帳號已經接好了，不用填</h3>'
              '<p>你用的是網站主機上的金鑰。下面是其他使用者要照著做的步驟。</p></section>') if server_connected else ''
 
-    step1 = _step(1, "先註冊富果（免費）",
-        '<p>按下面的按鈕，輸入手機號碼或電子信箱，照畫面做完。已經有帳號就跳到第 2 步。</p>'
-        '<div class="fg-mock" aria-hidden="true"><strong>註冊富果</strong>'
-        '<div class="fg-field">輸入手機號碼或電子信箱</div><div class="fg-fake fg-mark">下一步</div></div>'
-        '<p class="fg-soft">示意圖</p>' + _link(REGISTER_URL, "打開富果註冊頁"))
-    step2 = _step(2, "打開金鑰頁，登入",
+    step1 = _step(1, "打開金鑰頁，登入或註冊",
         '<p>按下面的按鈕，再按藍色的「登入富果」。</p>'
         '<figure class="fg-shot"><img src="/static/fugle-guide/keys-login.jpg" width="562" height="290" loading="lazy" '
         'alt="富果金鑰頁，上面有「登入富果」連結"><figcaption>富果網站的金鑰頁</figcaption></figure>'
+        '<p>有帳號就直接登入（也可以用 Google、LINE、Apple）。<b>還沒有帳號</b>就按登入框下面的「立即註冊」。</p>'
+        '<div class="fg-mock" aria-hidden="true"><strong>登入富果</strong>'
+        '<div class="fg-field">請輸入手機號碼或電子信箱</div>'
+        '<p>還不是會員？<b class="fg-mark">立即註冊</b></p></div>'
+        '<p class="fg-soft">示意圖。註冊完如果沒有回到金鑰頁，再按一次下面的按鈕。</p>'
         + _link(KEYS_URL, "打開富果金鑰頁"))
-    step3 = _step(3, "產生金鑰，複製起來",
+    step2 = _step(2, "產生金鑰，複製起來",
         '<p>登入後會看到「API 金鑰清單」，按右邊的<b>「新增 API 金鑰」</b>。</p>'
         '<figure class="fg-shot"><img src="/static/fugle-guide/keys-add.jpg" width="840" height="500" loading="lazy" '
         'alt="API 金鑰清單，右上方圈起「新增 API 金鑰」"><figcaption>富果金鑰頁（裁切放大）。紅框就是要按的地方。</figcaption></figure>'
         '<p>清單裡出現一長串英文和數字後，整串複製起來，不要手打。</p>'
         '<p class="fg-soft">產生金鑰代表同意富果的行情使用規範（不能轉給別人用）。這串不要貼到群組或截圖給人。</p>')
     if server_connected:
-        step4 = _step(4, "回到這裡貼上，按「啟用」",
+        step3 = _step(3, "回到這裡貼上，按「啟用」",
             '<div class="fg-mock" aria-hidden="true"><strong>行情 API Key</strong>'
             '<div class="fg-field">••••••••••••••••</div><div class="fg-fake fg-mark">啟用富果行情</div></div>'
             '<p class="fg-soft">示意圖（你的帳號不用做這步）</p>')
     else:
-        step4 = _step(4, "貼在這裡，按「啟用」",
+        step3 = _step(3, "貼在這裡，按「啟用」",
             '<p>長按格子 → 貼上 → 按「啟用富果行情」。結果會顯示在按鈕下面。</p>' + slot_html)
-    result = _step(5, "看結果",
+    result = _step(4, "看結果",
         '<p><b style="color:#2f8f6b">已連線</b>：成功了，不用再做任何事。</p>'
         '<p><b style="color:#c4473d">金鑰無效</b>：多半是沒複製到完整一串，回富果重新複製再貼一次。</p>'
         '<p>還沒有任何持股的話會啟用不了，先到「持股」新增一檔再回來。</p>')
@@ -152,4 +150,4 @@ def section_html(server_connected, slot_html):
         '</section>')
 
     return (_CSS + '<div class="fg-page">' + intro + owner + '<div class="fg-sec">怎麼申請，照順序做</div><div class="fg-steps">'
-            + step1 + step2 + step3 + step4 + ('' if server_connected else result) + '</div>' + faq + '</div>')
+            + step1 + step2 + step3 + ('' if server_connected else result) + '</div>' + faq + '</div>')
