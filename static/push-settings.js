@@ -252,7 +252,9 @@
     }).then(function (reg) {
       return reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: keyBytes(publicKey)});
     }).then(function (sub) {
-      return post('/web/api/push/subscribe', {subscription: sub.toJSON()});
+      var keeper = window.sbPushKeeper;
+      return post('/web/api/push/subscribe', {subscription: sub.toJSON(), replaces: keeper ? keeper.last() : ''})
+        .then(function (res) { if (res.ok && keeper) keeper.on(sub.endpoint); return res; });
     }).then(function (res) {
       if (!res.ok) throw new Error('save');
       return loadConfig().catch(function () { return null; });
@@ -270,8 +272,16 @@
     });
   });
 
+  // 打開 App 時自動補好登記（push-keeper.js），畫面跟著改成已開啟。
+  document.addEventListener('sb-push-renewed', function () {
+    if (!document.contains(card)) return;
+    render('on');
+    loadConfig().catch(function () {});
+  });
+
   if (disableBtn) disableBtn.addEventListener('click', function () {
     disableBtn.disabled = true;
+    if (window.sbPushKeeper) window.sbPushKeeper.off();  // 自己關掉的，打開 App 時不要又補回來
     registration().then(function (reg) { return reg.pushManager.getSubscription(); })
       .then(function (sub) {
         if (!sub) return null;
