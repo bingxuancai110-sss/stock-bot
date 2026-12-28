@@ -10,7 +10,7 @@ CSS = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
 
 def test_every_page_loads_the_haptics_script_once():
     src = source()
-    assert src.count('<script src="/static/haptics.js?v=16" defer></script>') == 1
+    assert src.count('<script src="/static/haptics.js?v=17" defer></script>') == 1
     assert "if (window.__stockbotHaptics) return;" in JS
 
 
@@ -120,7 +120,7 @@ def test_push_card_draws_from_memory_and_checks_in_parallel():
     assert "Promise.all([loadConfig(), currentSubscription()])" in js
     assert "navigator.serviceWorker.getRegistration('/web/')" in js
     assert "data-push-toggle" in js and 'data-push-toggle hidden' in source()
-    assert "/static/push-settings.js?v=13" in source()
+    assert "/static/push-settings.js?v=14" in source()
 
 
 def test_leaderboard_trend_chart_toggles_are_plain_taps():

@@ -105,9 +105,10 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
       <input type="checkbox" class="push-switch-input" data-push-pref="lineToo"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-foot">
       <button type="button" class="push-secondary" data-push-test>送一則 App 測試通知</button>
+      <button type="button" class="push-secondary" data-push-resend>重送上一則支撐壓力通知</button>
       <button type="button" class="push-link" data-push-disable>關閉這台裝置的通知</button>
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=13" defer></script>
+<script src="/static/push-settings.js?v=14" defer></script>
 """

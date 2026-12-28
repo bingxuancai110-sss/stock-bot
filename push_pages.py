@@ -366,6 +366,26 @@ def web_push_test(uid):
     return _push_json({"ok": sent > 0, "sent": sent})
 
 
+@app.route("/web/api/push/resend", methods=["POST"])
+@web_login_required
+def web_push_resend(uid):
+    """把最近一則支撐壓力通知原樣再送一次，用來確認正式通知手機跳不跳得出來。"""
+    from zone_notices import last_zone_push
+    if not _same_origin_json_post():
+        abort(403)
+    if not _web_push_subscriptions(uid):
+        return _push_json({"ok": False, "reason": "off"})
+    last = last_zone_push(uid)
+    if not last:
+        return _push_json({"ok": False, "reason": "none"})
+    title, body, url, tag = last
+    # 換一個標籤，才不會被當成更新手機上原本那則而不出聲；晚十秒送，讓使用者來得及鎖上手機
+    timer = threading.Timer(10, send_web_push, args=(uid, title, body, url, f"{tag}-again-{taiwan_now():%H%M%S}"))
+    timer.daemon = True
+    timer.start()
+    return _push_json({"ok": True, "title": title})
+
+
 @app.route("/web/api/push/receipt", methods=["POST"])
 @web_login_required
 def web_push_receipt(uid):

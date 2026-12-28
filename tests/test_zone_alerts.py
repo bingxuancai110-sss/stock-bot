@@ -215,3 +215,46 @@ def test_card_has_one_slot_for_the_button():
     days = [date(2025, 1, 1) + timedelta(days=i) for i in range(90)]
     stock = {"close_dates": days, "closes": [100 + i for i in range(90)], "highs": [101 + i for i in range(90)], "lows": [99 + i for i in range(90)], "volumes": [10] * 90}
     assert cost_basis.render("1111", "測試", cost_basis.compute(stock, 1000)).count(cost_basis.BUTTON_SLOT) == 1
+
+
+def test_resend_repeats_the_last_notice_word_for_word():
+    asked = {}
+    row = ("8996", "高力", "dip", 1155.0, 1347.38, 1165.0)
+    scope = {"timedelta": timedelta, "taiwan_today": lambda: TUE,
+             "_zone_sql": lambda sql, args=(), fetch=False: asked.update(args=args) or [row]}
+    exec(compile(functions_tree({"last_zone_push"}), "main.py", "exec"), scope)
+    title, body, url, tag = scope["last_zone_push"]("U1")
+    assert (title, body) == za.describe(dict(zip(("code", "name", "kind", "price", "high", "stop"), row)))
+    assert url == za.link("8996") and tag == "zone-8996-dip" and asked["args"][0] == "U1"
+    scope["_zone_sql"] = lambda *a, **k: []
+    assert scope["last_zone_push"]("U1") is None
+
+
+def test_resend_only_reaches_the_person_who_pressed_it():
+    sent = []
+
+    class Now:
+        def __init__(self, wait, call, args):
+            self.go = lambda: sent.append((wait, args))
+
+        def start(self):
+            self.go()
+
+    state = {"subs": [1], "last": ("高力 盤中破停損價", "股價", "/web/x", "zone-8996-dip")}
+    scope = {"threading": SimpleNamespace(Timer=Now), "send_web_push": None, "taiwan_now": lambda: datetime(2026, 12, 28, 10, 55, 1),
+             "_same_origin_json_post": lambda: True, "_web_push_subscriptions": lambda uid: state["subs"], "_push_json": lambda data, status=200: data}
+    import sys
+    saved, sys.modules["zone_notices"] = sys.modules.get("zone_notices"), SimpleNamespace(last_zone_push=lambda uid: state["last"])
+    try:
+        exec(compile(functions_tree({"web_push_resend"}), "main.py", "exec"), scope)
+        assert scope["web_push_resend"]("U1") == {"ok": True, "title": "高力 盤中破停損價"}
+        assert sent == [(10, ("U1", "高力 盤中破停損價", "股價", "/web/x", "zone-8996-dip-again-105501"))]
+        state["last"] = None
+        assert scope["web_push_resend"]("U1")["reason"] == "none"
+        state["subs"] = []
+        assert scope["web_push_resend"]("U1")["reason"] == "off" and len(sent) == 1
+    finally:
+        if saved is None:
+            del sys.modules["zone_notices"]
+        else:
+            sys.modules["zone_notices"] = saved

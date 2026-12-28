@@ -13,6 +13,7 @@
   var enableBtn = card.querySelector('[data-push-enable]');
   var disableBtn = card.querySelector('[data-push-disable]');
   var testBtn = card.querySelector('[data-push-test]');
+  var resendBtn = card.querySelector('[data-push-resend]');
   var extra = card.querySelector('[data-push-extra]');
   var quietText = card.querySelector('[data-push-quiet-text]');
   var switches = card.querySelectorAll('[data-push-pref]');
@@ -290,6 +291,15 @@
       say(res.ok ? '第一則馬上到。請鎖上手機，一分鐘後會再跳一則。' : '測試通知沒送出，請關閉後重新開啟通知。');
     }).catch(function () { say('測試通知沒送出，請稍後再試。'); })
       .then(function () { testBtn.disabled = false; });
+  });
+
+  if (resendBtn) resendBtn.addEventListener('click', function () {
+    resendBtn.disabled = true;
+    post('/web/api/push/resend').then(function (res) {
+      say(res.ok ? '十秒後重送「' + res.title + '」，請現在鎖上手機。'
+        : res.reason === 'none' ? '最近七天沒有支撐壓力通知可以重送。' : '沒有送出，請先開啟這台裝置的通知。');
+    }).catch(function () { say('沒有送出，請稍後再試。'); })
+      .then(function () { resendBtn.disabled = false; });
   });
 
 })();
