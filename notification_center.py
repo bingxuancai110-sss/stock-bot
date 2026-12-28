@@ -602,6 +602,7 @@ def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), pr
       <a class="notice-home-link" data-app-nav="1" href="/web/portfolio"><span aria-hidden="true">‹</span> <b data-notice-return-label>返回首頁</b></a>
       <div class="notice-tools"><a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1" aria-label="重新整理">{_svg(REFRESH)}</a>
       <a class="notice-refresh" data-app-nav="1" href="/web/settings?s=notify" aria-label="通知設定">{_svg(SETTINGS)}</a></div></div>
+      <button type="button" class="notice-push" data-push-open><b>手機通知還沒開</b><span>選擇要收哪些 ›</span></button>
       {filtered}<div data-notice-panel="{category}" data-page="1" data-notice-ids="{notification_ids(shown_ids)}">{waiting}{status}{feed}</div>
     </section>'''
 
@@ -651,6 +652,12 @@ html body#stockbot-app:has(#app-page-content .notice-center) :is(#page-nav-loade
 .notice-center .notice-home-link{gap:6px;white-space:nowrap;color:#244b65;background:#e4eef5;border-color:#9bb6c9}
 .notice-home-link [aria-hidden]{font-size:1.18rem;line-height:1}
 .notice-center h2{margin:20px 0 8px;padding-inline:3px;font-weight:700}
+.notice-push{display:none}
+html.sb-push-off body .notice-center .notice-push{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;
+  margin:10px 0 0;padding:10px 16px;box-sizing:border-box;border:1px solid var(--ui-line,#d3dee5);border-radius:15px;
+  background:var(--ui-surface,#fff);color:var(--ui-ink,#18374a);font:inherit;text-align:left;cursor:pointer}
+.notice-push b{font-weight:700}.notice-push span{font-size:.88rem;color:var(--ui-muted,#556d7e)}
+.notice-push[aria-busy="true"]{opacity:.6}
 .notice-only{display:flex;align-items:center;justify-content:space-between;margin:10px 3px 0;font-size:.9rem;color:var(--ui-muted,#556d7e)}
 .notice-only a{display:inline-flex;align-items:center;min-height:44px}
 .notice-older{margin-top:18px}.notice-older>summary{display:flex;align-items:center;min-height:44px;padding-inline:3px;list-style:none;cursor:pointer;

@@ -56,6 +56,11 @@ def _safe_local_next(value):
     return value
 
 
+def _mark_fresh_login(resp):
+    """剛登入：進站後馬上問要不要收手機通知（static/push-invite.js 問完就清掉）。"""
+    resp.set_cookie("sb_login", "1", max_age=600, path="/", samesite="Lax", secure=True)
+
+
 @app.route("/web/session/handoff", methods=["GET"])
 def web_session_handoff():
     """New host: trade the one-time code from the old host for this host's cookie."""
@@ -198,6 +203,7 @@ def auth_line_callback():
     if not token:
         return render_page("LINE 登入暫時失敗", '<div class="msg">無法建立登入工作階段，請稍後再試。</div>'), 503
     resp = make_response(redirect("/web/portfolio"))
+    _mark_fresh_login(resp)
     resp.set_cookie("stockbot_token", token, max_age=WEB_SESSION_DAYS * 86400,
                     path="/", httponly=True, samesite="Lax", secure=True)
     return resp
@@ -509,6 +515,7 @@ def auth_google_callback():
 
     # OAuth 成功後設置同一個 cookie 名稱，以新帳號 session 取代舊瀏覽器 session。
     resp = make_response(redirect("/web/portfolio"))
+    _mark_fresh_login(resp)
     if intent == "register":
         # 新帳號第一次進站自動播放新手導覽（static/onboarding-tour.js 看完後會清掉）。
         resp.set_cookie("sb_tour", "pending", max_age=30 * 86400, path="/", samesite="Lax", secure=True)

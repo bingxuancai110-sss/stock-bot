@@ -89,6 +89,35 @@ def web_push_config(uid):
                        **_notify_channel_state(uid)})
 
 
+@app.route("/web/api/push/invite")
+@web_login_required
+def web_push_invite(uid):
+    """詢問卡片要的東西。登入後要馬上跳出來，所以只查一次，不像設定頁的 config 查十幾次。"""
+    kinds = {"anomaly": "anomaly", "swing": "swing", "monthly": "monthly", "trim": "trim", **_EV_PUSH_COLUMNS}
+    conn = None
+    try:
+        public_key = _web_push.vapid_public_key_b64(_web_push_private_key())
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT (SELECT COUNT(*) FROM web_push_subscriptions WHERE user_id = %s), p.user_id IS NOT NULL, "
+                    + ", ".join(f"p.{column}" for column in kinds.values())
+                    + " FROM (SELECT 1) one LEFT JOIN web_push_prefs p ON p.user_id = %s", (str(uid), str(uid)))
+        devices, chosen, *ticks = cur.fetchone()
+        cur.close()
+        installed = app_installs.is_installed(conn, uid)
+    except Exception as exc:
+        print(f"⚠️ 通知詢問卡片讀取失敗：{type(exc).__name__}", flush=True)
+        return _push_json({"ok": False}, 503)
+    finally:
+        if conn is not None:
+            conn.rollback()
+            release_db_connection(conn)
+    prefs = dict(zip(kinds, ticks))
+    # 沒選過波段這三種的，只有管理員算開著（和 _swing_push_users 一樣）。
+    return _push_json({"ok": True, "publicKey": public_key, "devices": int(devices), "chosen": bool(chosen), "installed": bool(installed),
+                       **{kind: is_admin(uid) if on is None and kind in ("swing", "monthly", "trim") else bool(on) for kind, on in prefs.items()}})
+
+
 def _notify_channel_state(uid):
     """設定頁「通知」區要標每種提醒走 App 還是 LINE：LINE 有沒有連上、LINE 端的開關。"""
     state = {"lineLinked": bool(_line_chat_id(uid)), "lineNative": _line_link.is_line_native(uid),

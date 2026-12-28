@@ -129,7 +129,7 @@ class Pages(unittest.TestCase):
 
     def test_app_opens_only_load_the_small_starter(self):
         main = main_source()
-        self.assertEqual(re.findall(r'/static/review[^"\']*', main), ["/static/review-boot.js?v=2"])
+        self.assertEqual(re.findall(r'/static/review[^"\']*', main), ["/static/review-boot.js?v=3"])
         self.assertLess((ROOT / "static/review-boot.js").stat().st_size, 6000)
 
 

@@ -194,6 +194,8 @@
   var WHERE = { page: 'more', path: '/web/more', sel: ['.mp-account'], chapter: '更多', title: '以後想改通知，從這裡進去',
     text: '更多 → 我的帳號與設定 → 通知設定，每一種都能單獨打開或關掉。' };
 
+  var afterWhere = null;   // 新手登入時：看完在哪裡改通知，接著開始導覽
+
   function start(task) {
     if (tour) return;
     if (!document.querySelector('.app-bottom-nav, .top-nav')) return; // 未登入頁面不顯示
@@ -235,6 +237,8 @@
     setTimeout(function () { t.remove(); }, 220);
     syncQuest();
     if (finished) toast('導覽完成，隨時可在「更多」重看');
+    var next = afterWhere; afterWhere = null;
+    if (next) setTimeout(next, 260);
     if (whole) document.dispatchEvent(new CustomEvent('sb-tour-closed'));   // 還沒問過要不要通知的，接著問（push-invite.js）
   }
 
@@ -486,7 +490,7 @@
 
   window.StockBotTour = {
     start: function () { start(); },
-    whereToChange: function () { start(WHERE); },
+    whereToChange: function (next) { afterWhere = next || null; start(WHERE); },
     reset: function () { [DONE_KEY, HIDE_KEY, STATE_KEY, OPEN_KEY].forEach(function (k) { try { localStorage.removeItem(scoped(k)); } catch (e) {} }); }
   };
 
@@ -539,7 +543,8 @@
   function autoStart() {
     if (autoStarted || tour || done() || flag(HIDE_KEY)) return;
     autoStarted = true;
-    setTimeout(function () { start(); }, 450);
+    // 先問要不要收通知，答完再開始導覽（push-invite.js）；不用問的直接開始。
+    setTimeout(function () { if (window.sbPushInvite) window.sbPushInvite.first(function () { start(); }); else start(); }, 450);
   }
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href]');
