@@ -4,15 +4,17 @@
    - 通知台上面另有一列「手機通知還沒開」，這台沒開就一直在，按了隨時打開同一張卡片。
    系統的允許視窗只能由使用者按按鈕觸發，所以先出我們的卡片，按「同意」才跳系統的。
    不煩人：這台開好了、自己關掉過、或系統已封鎖，都不問。按「先不要」隔 7 天再問，
-   第二次隔 30 天，第三次起不再問；沒理它就關掉 App 的，隔天再問。重新登入不受這些天數限制。 */
+   第二次隔 30 天，第三次起不再問；沒理它就關掉 App 的，隔天再問。重新登入不受這些天數限制。
+   改版後 (ROUND) 每支手機都從頭問一次，已經開著的也問，回答過才算；八種都先勾好。
+   卡片開著時後面的畫面鎖住，沒有叉叉，一定要按下面的按鈕才會關。 */
 (function () {
   'use strict';
   var KEY = 'sb_push_invite_v1', DAY = 86400000, WAITS = [7, 30], FOREVER = 36500;
   var PAGES = /^\/web\/(portfolio|positions|active-etf|workbench|more|notifications)\/?$/;
   var BELL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2.2 2.2 0 0 0 4 0"/></svg>';
-  var CROSS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   var TICK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7"/></svg>';
   var ua = navigator.userAgent, card = null, publicKey = '', timer = 0;
+  var ROUND = '1', on = false;   // ROUND 加一，全部的手機就會再問一次；on = 這台現在開著
   var fresh = /(^|; )sb_login=1/.test(document.cookie), asking = false, after = null;
   var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   var mobile = ios || /Android/.test(ua);
@@ -24,7 +26,10 @@
   // 沒回答就離開：隔天再問；當天第一次去通知台還會再問一次 (soft)。
   function shown() { save({n: load().n || 0, until: Date.now() + 0.8 * DAY, soft: atBell() ? 0 : 1}); }
   function atBell() { return /^\/web\/notifications/.test(location.pathname); }
-  function snoozed() { var state = load(); return !fresh && Date.now() < (state.until || 0) && !(state.soft && atBell()); }
+  function roundKey() { return 'sb_push_invite_round:' + user(); }
+  function owed() { try { return localStorage.getItem(roundKey()) !== ROUND; } catch (e) { return false; } }
+  function answeredRound() { try { localStorage.setItem(roundKey(), ROUND); } catch (e) {} }
+  function snoozed() { var state = load(); return !fresh && !(able() && owed()) && Date.now() < (state.until || 0) && !(state.soft && atBell()); }
   function declined() { var n = load().n || 0; later(n < WAITS.length ? WAITS[n] : FOREVER, n + 1); }
 
   function standalone() {
@@ -48,9 +53,10 @@
       // 已經加過主畫面的人平常只是剛好用瀏覽器看，不問；剛登入而且還沒有任何手機在收，才告訴他從主畫面開。
       return config().then(function (cfg) { return !cfg.installed ? 'install' : fresh && !cfg.devices ? 'home' : ''; });
     }
-    if (Notification.permission === 'denied' || !window.sbPushKeeper || (window.sbPushKeeper.declined() && !fresh)) return Promise.resolve('');
+    if (Notification.permission === 'denied' || !window.sbPushKeeper || (window.sbPushKeeper.declined() && !fresh && !owed())) return Promise.resolve('');
     return Promise.all([config(), local()]).then(function (both) {
-      if (both[0].devices > 0 && (both[1] || !mobile)) return '';       // 手機已經在收，電腦就不用再問
+      on = both[0].devices > 0 && !!both[1];
+      if (both[0].devices > 0 && (!mobile || (on && !owed()))) return '';   // 手機已經在收，電腦就不用再問
       use(both[0]);
       return 'ask';
     });
@@ -62,17 +68,16 @@
     return '<button type="button" class="sb-nq-btn ' + (primary ? 'is-primary' : 'is-ghost') + '" data-invite="' + act + '">' + label + '</button>';
   }
   function view(title, body, buttons) {
-    return '<div class="sb-nq-k"><em>' + BELL + '手機通知</em>' +
-      '<button type="button" class="sb-nq-x" data-invite="close" aria-label="關閉">' + CROSS + '</button></div>' +
+    return '<div class="sb-nq-k"><em>' + BELL + '手機通知</em></div>' +
       '<h3>' + title + '</h3>' + body + '<div class="sb-nq-f">' + buttons + '</div>';
   }
-  // 代號（和設定頁同一組）、名稱、說明、第一次問時要不要先勾。
-  var KINDS = [['anomaly', '關鍵價位', '持股跌破支撐或站上壓力', 1], ['evExdiv', '除權息', '前一天提醒，寫出約領多少', 1], ['evConference', '法說會', '開會前一天提醒', 1],
-    ['evMaterial', '重大訊息', '增減資、併購等大事', 1], ['evInsider', '董監賣股', '申報在市場上賣股時', 1],
-    ['swing', '波段每週換', '收盤後說要買或要賣', 0], ['monthly', '波段每月換', '一個月選一次股', 0],
-    ['trim', '持股加減碼', '大盤出現賣出或買回訊號', 0]];
+  // 代號（和設定頁同一組）、名稱、說明。沒選過的人八種都先勾。
+  var KINDS = [['anomaly', '關鍵價位', '持股跌破支撐或站上壓力'], ['evExdiv', '除權息', '前一天提醒，寫出約領多少'], ['evConference', '法說會', '開會前一天提醒'],
+    ['evMaterial', '重大訊息', '增減資、併購等大事'], ['evInsider', '董監賣股', '申報在市場上賣股時'],
+    ['swing', '波段每週換', '收盤後說要買或要賣'], ['monthly', '波段每月換', '一個月選一次股'],
+    ['trim', '持股加減碼', '大盤出現賣出或買回訊號']];
   var picks = {};
-  function suggest(cfg) { KINDS.forEach(function (k) { picks[k[0]] = cfg.chosen ? !!cfg[k[0]] : !!(k[3] || cfg[k[0]]); }); }
+  function suggest(cfg) { KINDS.forEach(function (k) { picks[k[0]] = owed() || !cfg.chosen || !!cfg[k[0]]; }); }
   function count() { return KINDS.filter(function (k) { return picks[k[0]]; }).length; }
   function savePicks() {
     return fetch('/web/api/push/prefs', {method: 'POST', credentials: 'same-origin',
@@ -82,10 +87,10 @@
   }
   var VIEWS = {
     ask: function () {
-      return view('想收哪些通知？', '<p class="sb-pi-hint">點一下就能勾選或取消。</p><ul class="sb-pi-list">' + KINDS.map(function (k) {
+      return view('想收哪些通知？', '<p class="sb-pi-hint">不想收的，點一下取消勾選。</p><ul class="sb-pi-list">' + KINDS.map(function (k) {
         return '<li role="checkbox" tabindex="0" data-kind="' + k[0] + '" aria-checked="' + !!picks[k[0]] + '"><i aria-hidden="true">' + TICK + '</i><b>' + k[1] + '</b><span>' + k[2] + '</span></li>';
-      }).join('') + '</ul><p class="sb-nq-meta">按「同意」後，手機會跳出視窗，請選「允許」。</p>',
-        button('no', '先不要') + button('yes', '同意', true));
+      }).join('') + '</ul>' + (Notification.permission === 'granted' ? '' : '<p class="sb-nq-meta">按「同意」後，手機會跳出視窗，請選「允許」。</p>'),
+        button('no', on ? '維持原本設定' : '不同意') + button('yes', '同意', true));
     },
     install: function () {
       return view('想收通知，先加到主畫面',
@@ -105,19 +110,42 @@
         : '到瀏覽器的網站設定，把這個網站的「通知」改成允許') + '，再回來就會自動開好。</p>', button('close', '知道了', true));
     },
     failed: function () {
-      return view('這次沒有開成功', '<p>可能是網路不穩，再試一次看看。</p>', button('no', '先不要') + button('yes', '再試一次', true));
+      return view('這次沒有開成功', '<p>可能是網路不穩，再試一次看看。</p>', button('no', '不同意') + button('yes', '再試一次', true));
     }
   };
 
+  // 鎖住後面：不能點、不能滑，鍵盤也進不去。回傳解鎖的函式。
+  function lock(host) {
+    var scrim = document.createElement('div'), root = document.documentElement;
+    var behind = Array.prototype.filter.call(document.body.children, function (n) { return n !== host && !n.inert; });
+    function still(e) {
+      var list = e.target.closest && e.target.closest('.sb-pi-list');
+      if (!list || list.scrollHeight <= list.clientHeight) e.preventDefault();
+    }
+    scrim.className = 'sb-pi-scrim';
+    document.body.appendChild(scrim);
+    behind.forEach(function (n) { n.inert = true; });
+    root.classList.add('sb-pi-locked');
+    host.setAttribute('aria-modal', 'true');
+    [scrim, host].forEach(function (n) { n.addEventListener('touchmove', still, {passive: false}); });
+    return function () {
+      host.removeEventListener('touchmove', still);
+      host.setAttribute('aria-modal', 'false');
+      behind.forEach(function (n) { n.inert = false; });
+      root.classList.remove('sb-pi-locked');
+      scrim.remove();
+    };
+  }
+
   // 把卡片畫進 host；結束時呼叫 done()。導覽和單獨跳出的卡片共用。
   function mount(host, mode, done) {
-    var answered = false;
+    var answered = false, unlock = lock(host);
     function draw(name) {
       host.innerHTML = VIEWS[name]();
       host.setAttribute('aria-label', host.querySelector('h3').textContent);
       host.classList.remove('is-swap'); void host.offsetWidth; host.classList.add('is-swap');
     }
-    function finish(where) { host.onclick = host.onkeydown = null; done(where); }
+    function finish(where) { host.onclick = host.onkeydown = null; unlock(); done(where); }
     function toggle(row) {
       var kind = row.getAttribute('data-kind');
       picks[kind] = !picks[kind];
@@ -126,15 +154,16 @@
     }
     function agree(hit) {
       hit.disabled = true; hit.textContent = '開啟中…';
-      window.sbPushKeeper.enable(publicKey).then(savePicks).then(function () { answered = true; draw('on'); }, function (err) {
+      window.sbPushKeeper.enable(publicKey).then(savePicks).then(function () { answered = true; answeredRound(); draw('on'); }, function (err) {
         var why = err && err.message;
-        if (why === 'dismissed') { declined(); finish(); return; }     // 系統視窗被關掉：當作先不要
+        if (why === 'dismissed') { declined(); answeredRound(); finish(); return; }     // 系統視窗被關掉：當作先不要
         answered = why === 'denied';
         if (answered) savePicks().catch(function () {});               // 之後在手機打開時，照這次勾的收
         draw(answered ? 'denied' : 'failed');
       });
     }
     draw(mode);
+    if (mode === 'ask') host.querySelector('[data-invite=yes]').disabled = !count();
     shown();
     host.onclick = function (e) {
       var row = e.target.closest && e.target.closest('[data-kind]');
@@ -144,6 +173,7 @@
       var act = hit.getAttribute('data-invite');
       if (act === 'yes') { agree(hit); return; }
       if (!answered) declined();
+      if (able()) answeredRound();
       if (act === 'teach') after = null;                               // 要離開這一頁，導覽等回來再開始
       finish(act === 'where');
       if (act === 'teach') location.href = '/web/install';
@@ -227,6 +257,7 @@
     clearTimeout(timer);
     row.setAttribute('aria-busy', 'true');
     config().then(function (cfg) {
+      on = false;                                                      // 這一列只在沒開的手機出現
       use(cfg);
       if (!card) open(!able() ? (cfg.installed ? 'home' : 'install') : Notification.permission === 'denied' ? 'denied' : 'ask');
     }).catch(function () { location.href = '/web/settings?s=notify'; }).then(function () { row.removeAttribute('aria-busy'); });

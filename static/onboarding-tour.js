@@ -244,6 +244,7 @@
 
   function onKey(e) {
     if (!tour) return;
+    if (document.querySelector('.sb-pi-scrim')) return;   // 正在問要不要收通知：要按按鈕才能關
     if (e.key === 'Escape') { e.preventDefault(); close(false); return; }
     if (step >= 0 && !taskMode && !/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) {
       if (e.key === 'ArrowRight') { e.preventDefault(); go(step + 1); }
