@@ -1138,7 +1138,8 @@ def web_active_etf(uid):
                                 names=_etf_lookup_names())
         else:
             model, options, span = _shadow_lab_payload()
-            body += render_lab(model, **options, span=span)
+            body += render_lab(model, **options, span=span,
+                               names=_etf_lookup_names() if model.get("today") else None)
         response = make_response(respond_page(title, body, "active_etf"))
         response.headers["Cache-Control"] = "private, no-store"
         return response

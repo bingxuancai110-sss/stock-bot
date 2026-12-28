@@ -146,10 +146,36 @@
 .sfx-hold .wt {position:relative;grid-column:1/-1;height:6px;margin-top:9px;border-radius:3px;background:var(--sfx-off)} .sfx-hold .wt i {display:block;height:100%;border-radius:3px;background:var(--sfx-accent)} .sfx-hold .wt u {position:absolute;top:-3px;width:2px;height:12px;margin-left:-1px;border-radius:1px;background:var(--sfx-ink)}
 .sfx-hold .sfx-nums {padding:12px 14px;border-radius:12px;background:var(--sfx-tint)} .sfx-hold dd {font-size:15px}
 #app-page-content .sfx-hold>a {display:flex;align-items:center;min-height:44px;color:var(--sfx-accent);font-size:13.5px;font-weight:700;text-decoration:none}
-.sfx-log {padding:0;list-style:none} .sfx-log li {display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--sfx-line)} .sfx-log.plain li {grid-template-columns:minmax(0,1fr) auto}
+.sfx-log {padding:0;list-style:none} .sfx-log li {display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:0 12px;padding:10px 0;border-top:1px solid var(--sfx-line)} .sfx-log.plain li {grid-template-columns:minmax(0,1fr) auto}
 .sfx-log li:first-child {border-top:0;padding-top:0} .sfx-log li:last-child {padding-bottom:0}
 .sfx-log li>i {display:grid;place-items:center;height:28px;border-radius:8px;font-size:12.5px;font-style:normal;font-weight:700}
 .sfx-log .b {background:color-mix(in srgb,var(--sfx-up) 12%,transparent);color:var(--sfx-up)} .sfx-log .s {background:color-mix(in srgb,var(--sfx-down) 13%,transparent);color:var(--sfx-down)}
+
+/* 操作日報：買進紅、賣出綠；比重長條看得出這次多了或少了多少 */
+.sfx-did {display:block;margin-bottom:4px;font-size:22px;font-weight:800}
+.sfx-did~.sfx-nums {margin-top:14px;padding-top:14px;border-top:1px solid var(--sfx-line)}
+.sfx-flow {margin-top:10px} .sfx-flow p {display:flex;justify-content:space-between;font-size:13px} .sfx-flow p b {font-size:16px;font-weight:800}
+.sfx-flow>div {display:flex;gap:2px;height:10px;margin-top:6px;border-radius:5px;overflow:hidden} .sfx-flow>div i {min-width:4px}
+.sfx-flow .b,.shift .b,.key .b {background:var(--sfx-up)!important} .sfx-flow .s {background:var(--sfx-down)}
+.shift .s,.key .s {background:repeating-linear-gradient(135deg,var(--sfx-down) 0 3px,transparent 3px 6px)!important}
+.sfx-turn {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+#app-page-content .sfx-turn a {display:grid;place-items:center;min-height:42px;border-radius:11px;background:var(--sfx-tint);color:var(--sfx-ink);font-size:14px;font-weight:700;text-decoration:none}
+.sfx-turn+.sfx-more {margin-top:8px;border-top:0!important}
+.sfx-soft.key i+i,.sfx-soft.key i.b,.sfx-soft.key i.s {margin-left:10px}
+.sf-lab .nm b small {display:inline}
+.sfx-log.day .rt u {margin:0 4px;font-size:12px;font-weight:500;text-decoration:none;color:var(--sfx-soft)}
+.sfx-log.day :is(.shift,.more),.sfx-log .score {grid-column:2/-1} .sfx-log.plain .score {grid-column:1/-1}
+.sfx-log .shift {display:flex;height:8px;margin-top:8px;border-radius:4px;overflow:hidden;background:var(--sfx-off)} .sfx-log .shift i {background:var(--sfx-accent)}
+.sfx-log .more {margin-top:6px;font-size:12px;color:var(--sfx-soft)}
+.sfx-log .score {position:relative;height:6px;margin-top:8px;border-radius:3px;background:var(--sfx-off)} .sfx-log .score i {display:block;height:100%;border-radius:3px;background:var(--sfx-accent)} .sfx-log .score.low i {background:var(--sfx-down)}
+.sfx-log .score u {position:absolute;top:-3px;width:2px;height:12px;margin-left:-1px;border-radius:1px;background:var(--sfx-ink)}
+#app-page-content a.sfx-did-row {display:block;margin-top:14px;padding:14px 0 0;border-top:1px solid var(--sfx-line);background:transparent;color:var(--sfx-ink);text-decoration:none}
+.sfx-did-row .hd {display:flex;align-items:center;gap:8px} .sfx-did-row .hd>i {width:10px;height:10px;border-radius:3px;background:var(--c)} .sfx-did-row .hd b {font-size:15px;font-weight:700} .sfx-did-row .hd small {color:var(--sfx-soft)}
+.sfx-did-row .go {width:8px;height:8px;margin-left:auto;border:solid var(--sfx-soft);border-width:2px 2px 0 0;transform:rotate(45deg);opacity:.6}
+.sfx-did-row .ln {display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:12px;margin-top:9px} .sfx-did-row .ln>b {font-size:14px;font-weight:600} .sfx-did-row .ln small {font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--sfx-soft)}
+.sfx-did-row .ln>i {display:grid;place-items:center;height:26px;border-radius:8px;font-size:12.5px;font-style:normal;font-weight:700}
+.sfx-did-row .b {background:color-mix(in srgb,var(--sfx-up) 12%,transparent);color:var(--sfx-up)} .sfx-did-row .s {background:color-mix(in srgb,var(--sfx-down) 13%,transparent);color:var(--sfx-down)}
+.sfx-rest {margin-top:14px!important;padding-top:12px;border-top:1px solid var(--sfx-line)}
 
 /* 規則：和選股台同一種畫法，一步一圈，條件是小標籤 */
 .sfx-rule {position:relative;display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;padding:0 0 20px}
@@ -202,7 +228,7 @@
 
 /* 深色風格的通用規則會把連結、粗體一律改成白字和深底，漲跌色和選中的分頁在這裡要回來。 */
 @layer sbstyle {
-  :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) #app-page-content#app-page-content .sf-lab a.sf-rank-row {background:transparent!important;box-shadow:none!important}
+  :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) #app-page-content#app-page-content .sf-lab :is(a.sf-rank-row,a.sfx-did-row) {background:transparent!important;box-shadow:none!important}
   :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) #app-page-content#app-page-content .sf-lab .sf-up {color:var(--sfx-up)!important;-webkit-text-fill-color:currentColor!important}
   :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) #app-page-content#app-page-content .sf-lab .sf-down {color:var(--sfx-down)!important;-webkit-text-fill-color:currentColor!important}
   :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) #app-page-content#app-page-content .sf-lab .sfx-say .sf-up {color:var(--rf-hero-up)!important}

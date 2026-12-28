@@ -315,7 +315,9 @@ def test_postgres_recovery_atomic_fills_reports_and_rollback(postgres):
                    for row in report["fills"])
         events = read_leaders(cursor,symbol="2330")["observations"]
         assert events and events[0]["raw"] != 0
-        assert "當天買賣" in render_lab(report,"SF01","report")
+        assert "買賣了什麼" in render_lab(report,"SF01","report")
+        today = read_funds(cursor)["today"]
+        assert today and {row["fund"] for row in today} <= set(FUNDS) and all(row["actual"] is not None for row in today)
 def test_postgres_five_sessions_and_publish_rollback(postgres, monkeypatch):
     import shadow_fund_store as store
 
@@ -548,3 +550,36 @@ def test_allocation_adds_up_and_folds_small_industries():
     rows = shares({f"產業{index}": .1 for index in range(8)}, .2)
     assert len(rows) == 7 and rows[-1][0] == "現金" and abs(sum(row[1] for row in rows) - 1) < 1e-9
     assert shares({}, 1) == [("現金", 1, "cash")]
+
+
+def _fill(symbol, action, gross, **extra):
+    return dict(symbol=symbol, action=action, qty=1000, price=gross / 1000, gross=gross, fees=10, tax=0, slippage=5,
+                day="2026-12-28", **extra)
+
+
+def test_daily_report_says_what_was_traded_and_why():
+    fills = [_fill("1519", "出清", 700_000), _fill("2603", "加碼", 200_000), _fill("2330", "出清", 100_000)]
+    decisions = [dict(symbol="1519", status="已成交", score=31, previous=.07, actual=0),
+                 dict(symbol="2603", status="已成交", score=97, previous=.10, actual=.12),
+                 dict(symbol="2330", status="已成交", score=88, previous=.01, actual=0, reason="持股成本風控"),
+                 dict(symbol="3017", status="非定期調倉日", score=80, previous=.07, actual=.07),
+                 dict(symbol="2454", status="非定期調倉日", score=20, previous=0, actual=0)]
+    model = dict(latest={"SF05": dict(day="2026-12-28", assets=1e7, cash_weight=.7, cumulative=0)}, ready_streak=10,
+                 fills=fills, decisions=decisions, days=["2026-12-28", "2026-12-24", "2026-12-23"],
+                 report=dict(day="2026-12-24", assets=1e7, cash_weight=.7, reason="依策略、緩衝與成交限制檢查"))
+    html = render_lab(model, "SF05", "report", names={"1519": "華城"})
+    assert "買進 1 檔，賣出 2 檔" in html and "華城" in html
+    assert "信念 31 分，不到 50 分" in html and "信念 97 分" in html and "比成本低太多，停損" in html
+    assert html.index("加碼</i>") < html.index("出清</i>")
+    assert "1 檔沒動" in html and "3017" in html and "2454" not in html  # 沒買過的候選不列
+    assert "‹ 12/23" in html and "12/28 ›" in html
+    assert html.count("<div") == html.count("</div>")
+
+
+def test_front_page_lists_what_each_fund_traded_today():
+    latest = {code: dict(day="2026-12-28", assets=1e7, cash_weight=.7, cumulative=.01) for code in FUNDS}
+    today = [dict(fund="SF02", symbol="2881", action="新增", gross=9e5, previous=None, actual=.09)]
+    html = render_lab({"latest": latest, "today": today}, names={"2881": "富邦金"})
+    assert "富邦金" in html and "0.0% 到 9.0%" in html and "lab_tab=report" in html
+    assert "共識擴散、連續增持、逆勢信念、BOT 綜合策略沒有買賣" in html
+    assert "五檔都沒有買賣" in render_lab({"latest": latest, "today": []})

@@ -317,6 +317,14 @@ def read_funds(cursor, *, fund=None, tab="overview", day=None, symbol=None, page
                           FROM shadow_fund_day {where}) AS recent WHERE n <= %s ORDER BY day, fund""",
                        (fund, span) if fund else (span,))
         model["series"] = [dict(summary, fund=key, day=date) for key, date, summary in cursor.fetchall()]
+    if not fund and latest:
+        # 首頁的「今天的操作日報」：五檔基金最近一個交易日的成交。
+        cursor.execute("""SELECT f.fund, f.symbol, f.data->>'action', (f.data->>'gross')::float,
+                                 (d.data->>'previous')::float, (d.data->>'actual')::float
+                          FROM shadow_fill f LEFT JOIN shadow_decision d USING (fund, day, symbol)
+                          WHERE f.day=%s ORDER BY f.fund, f.symbol""", (max(row["day"] for row in latest.values()),))
+        model["today"] = [dict(zip(("fund", "symbol", "action", "gross", "previous", "actual"), row))
+                          for row in cursor.fetchall()]
     if not fund or fund not in latest or tab not in {"positions", "report", "ledger"}:
         return model
     chosen = day or latest[fund]["day"]
@@ -347,7 +355,8 @@ def read_funds(cursor, *, fund=None, tab="overview", day=None, symbol=None, page
         model["fills"] = [dict(data, day=date) for date, data in cursor.fetchall()]
     if tab == "report":
         cursor.execute("""SELECT symbol, data FROM shadow_decision WHERE fund=%s AND day=%s
-                          ORDER BY (data->>'status' IN ('已成交','部分成交')) DESC,symbol
+                          ORDER BY (data->>'status' IN ('已成交','部分成交')) DESC,
+                                   (data->>'previous')::float DESC NULLS LAST, symbol
                           LIMIT %s OFFSET %s""", (fund,chosen,PAGE_SIZE+1,(page-1)*PAGE_SIZE))
         model["decisions"] = [dict(data, symbol=code) for code, data in cursor.fetchall()]
     return model
