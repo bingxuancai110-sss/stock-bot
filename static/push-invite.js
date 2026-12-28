@@ -1,7 +1,7 @@
 /* 主動問「要不要收通知」：不用自己去通知台或設定頁找。
    - 已經有帳號的人：登入或打開 App，在五個主要分頁上從下面浮出一張小卡片。
    - 新手：導覽最後一步問；中途跳過導覽的，關掉導覽後就問（onboarding-tour.js）。
-   系統的允許視窗只能由使用者按按鈕觸發，所以先出我們的卡片，按「開啟通知」才跳系統的。
+   系統的允許視窗只能由使用者按按鈕觸發，所以先出我們的卡片，按「同意」才跳系統的。
    不煩人：這台開好了、自己關掉過、或系統已封鎖，都不問。按「先不要」隔 7 天再問，
    第二次隔 30 天，第三次起不再問；沒理它就關掉 App 的，隔天再問。 */
 (function () {
@@ -56,13 +56,15 @@
       '<button type="button" class="sb-nq-x" data-invite="close" aria-label="關閉">' + CROSS + '</button></div>' +
       '<h3>' + title + '</h3>' + body + '<div class="sb-nq-f">' + buttons + '</div>';
   }
+  // 只列一開好就會收到的（伺服器預設全開）；波段、加減碼要自己到設定打開，不寫在這裡。
+  var KINDS = [['關鍵價位', '持股跌破支撐或站上壓力'], ['盤前簡報', '交易日早上一則'], ['除權息', '前一天提醒，寫出約領多少'],
+    ['法說會', '開會前一天提醒'], ['重大訊息', '增減資、併購等大事'], ['董監賣股', '申報在市場上賣股時']];
   var VIEWS = {
     ask: function () {
-      return view('要開啟通知嗎？',
-        '<ul class="sb-pi-list"><li><b>持股到關鍵價位</b>跌破支撐、站上壓力</li>' +
-        '<li><b>開盤前簡報</b>交易日早上一則</li><li><b>持股大事</b>除權息、法說會、重大訊息</li></ul>' +
-        '<p class="sb-nq-meta">按下後手機會再問一次，請選「允許」。</p>',
-        button('no', '先不要') + button('yes', '開啟通知', true));
+      return view('要接收這些通知嗎？', '<ul class="sb-pi-list">' + KINDS.map(function (k) {
+        return '<li><b>' + k[0] + '</b>' + k[1] + '</li>';
+      }).join('') + '</ul><p class="sb-nq-meta">按「同意」後，手機會跳出視窗，選「允許」就全部開好。</p>',
+        button('no', '先不要') + button('yes', '同意', true));
     },
     install: function () {
       return view('想收通知，先加到主畫面',
@@ -70,7 +72,7 @@
         button('no', '先不要') + button('teach', '教我怎麼加', true));
     },
     on: function () {
-      return view('通知開好了', '<p>有事才會響。想少收幾種，或設定不打擾的時段，到設定調整就好。</p>', button('settings', '去設定') + button('close', '完成', true));
+      return view('全部開好了', '<p>不用再做任何設定，有事就會直接跳出來。</p>', button('close', '完成', true));
     },
     denied: function () {
       return view('手機沒有允許通知', '<p>' + (ios ? '到 iPhone「設定 › 通知 › 台股 BOT」打開「允許通知」'
@@ -109,7 +111,6 @@
       if (!answered) declined();
       finish();
       if (act === 'teach') location.href = '/web/install';
-      if (act === 'settings') location.href = '/web/settings?s=notify';
     };
   }
 
