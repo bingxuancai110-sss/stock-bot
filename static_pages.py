@@ -35,7 +35,7 @@ img{width:64px;height:64px;border-radius:15px}h1{font-size:21px;margin:16px 0 8p
 button{appearance:none;border:0;border-radius:12px;background:var(--brand);color:#fff;font-size:16px;font-weight:700;padding:12px 26px;min-width:160px}
 small{display:block;margin-top:14px;color:var(--soft);font-size:12px}
 </style></head><body><main><div class="card">
-<img src="/static/app-icon-192.png" alt="">
+<img src="/static/app-icon-192.png?v=4" alt="">
 <h1>目前沒有網路連線</h1>
 <p>持股與行情需要連線才能顯示。<br>網路恢復後會自動重新載入。</p>
 <button type="button" onclick="location.reload()">重新整理</button>

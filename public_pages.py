@@ -133,19 +133,18 @@ def web_pwa_manifest():
         "description": "台股投資、持股、盤前、選股與行事曆工具",
         "categories": ["finance"],
         "icons": [
-            {"src": "/static/app-icon-192.png?v=3", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/static/app-icon-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-            {"src": "/static/app-icon-maskable-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
-            {"src": "/web/app-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+            {"src": "/static/app-icon-192.png?v=4", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/static/app-icon-512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/static/app-icon-maskable-512.png?v=4", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
         ],
         # 長按主畫面圖示的快捷入口（Android／桌面 Chrome 支援；iPhone 目前不顯示）。
         "shortcuts": [
             {"name": "持股", "short_name": "持股", "url": "/web/positions",
-             "icons": [{"src": "/static/app-icon-192.png?v=3", "sizes": "192x192", "type": "image/png"}]},
+             "icons": [{"src": "/static/app-icon-192.png?v=4", "sizes": "192x192", "type": "image/png"}]},
             {"name": "選股工作台", "short_name": "選股", "url": "/web/workbench",
-             "icons": [{"src": "/static/app-icon-192.png?v=3", "sizes": "192x192", "type": "image/png"}]},
+             "icons": [{"src": "/static/app-icon-192.png?v=4", "sizes": "192x192", "type": "image/png"}]},
             {"name": "主動式 ETF", "short_name": "主動ETF", "url": "/web/active-etf",
-             "icons": [{"src": "/static/app-icon-192.png?v=3", "sizes": "192x192", "type": "image/png"}]},
+             "icons": [{"src": "/static/app-icon-192.png?v=4", "sizes": "192x192", "type": "image/png"}]},
         ],
     })
 
@@ -170,7 +169,5 @@ def web_offline_page():
 
 @app.route('/web/app-icon.svg')
 def web_pwa_icon():
-    svg="""<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#4C82C6'/><stop offset='1' stop-color='#27528C'/></linearGradient></defs><rect width='1024' height='1024' rx='224' fill='url(#g)'/><rect x='212' y='262' width='600' height='500' rx='112' fill='#fff'/><path d='M308 626L436 494L532 564L716 366' fill='none' stroke='#E23A2E' stroke-width='66' stroke-linecap='round' stroke-linejoin='round'/></svg>"""
-    resp = make_response(svg)
-    resp.headers['Content-Type'] = 'image/svg+xml'
-    return resp
+    # 圖示改成 3D 算圖，沒有向量版；已安裝的舊捷徑仍可能來要這個網址。
+    return redirect('/static/app-icon-512.png?v=4')
