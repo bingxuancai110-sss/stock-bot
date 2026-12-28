@@ -82,7 +82,56 @@
       updateBell(fromElement(center), openedIds);
       animateNewNotices(center);
       drawZones(center);
+      catchUp(center);
     }
+  }
+
+  /* 先看到的是上一份內容：背景更新好就換上，有變才動畫面。 */
+  let catching;
+  const place = item => item.classList.contains('nz') ? (item.classList.contains('nz-price') ? 'price' : item.querySelector('[data-nz-count]') ? 'zone' : 'ahead')
+    : item.classList.contains('notice-older') ? 'older'
+    : item.closest('.notice-list')?.previousElementSibling?.textContent + item.closest('.notice-row')?.dataset.kind;
+  function catchUp(center, waits = [3, 4, 6, 9, 14]) {
+    const label = center.querySelector('[data-notice-pending]');
+    if (!label || catching === label) return;
+    catching = label;
+    const {noticePending} = label.dataset;
+    const url = new URL('/web/notifications', location.origin);
+    for (const key of ['kind', 't']) {
+      const value = new URLSearchParams(location.search).get(key);
+      if (value) url.searchParams.set(key, value);
+    }
+    url.searchParams.set('fragment', '1');
+    url.searchParams.set('since', noticePending);
+    const again = () => {
+      const wait = waits.shift();
+      if (!wait) { label.textContent = label.textContent.replace('更新中', '暫時更新不到'); return; }
+      setTimeout(ask, wait * 1000);
+    };
+    const ask = () => {
+      if (!label.isConnected) return;
+      if (document.hidden) { catching = null; return; }      // 回到畫面時 markOpened 會再來
+      fetch(url, {credentials:'same-origin', cache:'no-store'})
+        .then(response => response.status === 200 ? response.text() : '')
+        .then(html => {
+          if (!label.isConnected) return;
+          const fresh = html && new DOMParser().parseFromString(html, 'text/html').querySelector('.notice-center[data-notice-ids]');
+          if (!fresh) { again(); return; }
+          label.remove();
+          const panel = center.querySelector('[data-notice-panel]'), next = fresh.querySelector('[data-notice-panel]');
+          if (panel.dataset.noticeRev === next.dataset.noticeRev) return;
+          // 已經展開的、標著新的，換上之後維持原樣。
+          const open = new Set([...panel.querySelectorAll('details[open]')].map(place));
+          next.querySelectorAll('details').forEach(item => { if (open.has(place(item))) item.open = true; });
+          const marked = new Set([...panel.querySelectorAll('.notice-row[data-new]')].flatMap(row => row.dataset.ids.split(' ')));
+          next.querySelectorAll('.notice-row[data-ids]').forEach(row => { if (row.dataset.ids.split(' ').some(id => marked.has(id))) row.dataset.new = ''; });
+          panel.replaceWith(next);
+          center.dataset.noticeIds = fresh.dataset.noticeIds;
+          delete center.dataset.zonesDrawn;
+          markOpened();
+        }).catch(again);
+    };
+    again();
   }
 
   /* 「正在幫你看」：把現價放進停損和壓力中間，收合時寫出離得最近的那一檔。

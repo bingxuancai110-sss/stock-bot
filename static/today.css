@@ -444,6 +444,7 @@ body[data-app-view="portfolio"] .app-bottom-nav [data-etf-nav-group="main"] a sp
   #app-page-content #hv2 :is(.hv2-watch,.home-impact-section,.hv2-sec[aria-label="首頁完整持股明細"]){margin:var(--gap) 0 0!important;padding:var(--pad)!important}
   #app-page-content #hv2 .hv2-watch.hv2-watch.hv2-watch{padding-bottom:4px!important}
   #app-page-content #hv2 .hv2-watch::before{content:"要注意"!important;display:block!important;margin-bottom:2px!important;color:var(--day-ink)!important;font-size:16px!important;font-weight:700!important;line-height:1.4!important}
+  #app-page-content #hv2 .hv2-watch .hv2-watch-asof{margin:0 0 6px!important;color:var(--day-muted)!important;font-size:12.5px!important;font-weight:500!important}
   #app-page-content #hv2 .hv2-watch a{background:none!important;min-height:46px!important;padding:0!important;gap:8px!important;font-size:14.5px!important}
   #app-page-content #hv2 .hv2-watch a i{display:none!important}
   #app-page-content #hv2 .hv2-watch a b{font-weight:700!important}

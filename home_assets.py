@@ -360,22 +360,36 @@ _HV2_JS = r'''<script>
     var box=root.querySelector('[data-home-watch]'),shown='';
     // 上一份已經跟著頁面一起來了，先放上去，畫面就不會等一下再被推開。
     try{show(JSON.parse(box.dataset.homeWatch||'{}'),true);}catch(ignore){}
-    fetch('/web/api/home-watch'+(token?'?t='+encodeURIComponent(token):''),{credentials:'same-origin',headers:{Accept:'application/json'}})
-      .then(function(response){return response.ok?response.json():{};})
-      .then(show)
-      .catch(function(){}).then(function(){root.querySelectorAll('[data-home-rail]:empty').forEach(function(slot){slot.hidden=true;});});
+    // 不夠新的那份會帶 pending：背景正在重算，隔一會兒再來拿，最多三次。
+    var waits=[12,14,20];
+    load();
+    function load(){
+      fetch('/web/api/home-watch'+(token?'?t='+encodeURIComponent(token):''),{credentials:'same-origin',headers:{Accept:'application/json'}})
+        .then(function(response){return response.ok?response.json():{};})
+        .then(function(data){
+          var again=data.pending&&waits.shift();
+          if(data.pending&&!again)data.late=true;
+          show(data);
+          if(again)setTimeout(function(){if(root.isConnected&&!document.hidden)load();},again*1000);
+        })
+        .catch(function(){}).then(function(){root.querySelectorAll('[data-home-rail]:empty').forEach(function(slot){slot.hidden=true;});});
+    }
     function show(data,first){
         var levels=data.levels||{};
         root.querySelectorAll('.hv2-hold[data-code]').forEach(function(card){
           var level=levels[card.dataset.code];if(!level)return;
           function money(v){return v?Number(v).toLocaleString('en-US',{minimumFractionDigits:v<100?2:0,maximumFractionDigits:2}):'—';}
           var slot=card.querySelector('[data-home-rail]'),price=card.querySelector('[data-home-holding-price]'),span=level[1]-level[0];if(!level[0]||!level[1]||!(span>0))return;
+          // 舊的支撐壓力如果已經被現在的股價穿過，就不是現在的了，等新的。
+          var live=Number(price.textContent.replace(/,/g,''));if(data.pending&&live>0&&(live<level[0]||live>level[1])){slot.textContent='';return;}
+          slot.hidden=false;
           slot.innerHTML='<span class="rail"><i></i></span><small>撐 '+money(level[0])+'</small><small>壓 '+money(level[1])+'</small>';
           function place(){var now=Number(price.textContent.replace(/,/g,''));if(now>0)slot.querySelector('i').style.left=(Math.max(0,Math.min(1,(now-level[0])/span))*100).toFixed(1)+'%';}
           place();if(slot.dataset.live)return;slot.dataset.live='1';new MutationObserver(place).observe(price,{childList:true,characterData:true,subtree:true});
         });
-        var list=data.notes||[],key=JSON.stringify(list);if(!box||key===shown)return;
-        shown=key;box.textContent='';if(!list.length){box.hidden=true;return;}
+        var list=data.notes||[],stamp=data.pending&&data.as_of?data.as_of+(data.late?' 的資料，暫時更新不到':' 的資料，更新中'):'',key=JSON.stringify([list,stamp]);if(!box||key===shown)return;
+        shown=key;box.textContent='';if(!list.length&&!stamp){box.hidden=true;return;}
+        if(stamp){var asof=document.createElement('p');asof.className='hv2-watch-asof';asof.textContent=stamp;box.appendChild(asof);}
         list.forEach(function(item){
           var link=document.createElement('a'),dot=document.createElement('i'),name=document.createElement('b'),text=document.createElement('span');
           link.href='/web/stock-analysis?code='+encodeURIComponent(item.code);link.dataset.appNav='1';dot.className=item.tone;var card=root.querySelector('.hv2-hold[data-code="'+item.code+'"]');name.textContent=card&&card.dataset.name||item.name;if(item.parts){item.parts.forEach(function(part,i){if(i)text.append('，');var bit=document.createElement('span');bit.className=part[1];bit.textContent=part[0];text.append(bit);});}else{text.className=item.tone;text.textContent=item.text;}

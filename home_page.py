@@ -16,7 +16,7 @@ from db_core import DB_DIAG_ENABLED, DB_POOL_MAX, _DB_DIAG_LOCAL, connection_poo
 from flask import request
 from home_assets import _HOME_FEEDBACK_STYLE, _HOME_IMPACT_STYLE, _HV2_CSS, _HV2_CTRL_CSS, _HV2_JS
 from home_cards import (
-    _HOME_WATCH_CACHE, _home_chips_placeholder, _market_pulse_placeholder, _morning_bubble_placeholder,
+    _HOME_WATCH_CACHE, _home_chips_placeholder, _home_watch_view, _market_pulse_placeholder, _morning_bubble_placeholder,
 )
 from home_prices import (
     _get_homepage_render_prices, _homepage_quote_for, _same_day_home_quote_map,
@@ -1571,7 +1571,7 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
 
 
     # 記憶體裡有上一份「要注意」就跟著頁面一起給，不為了它多等。
-    home_watch_now = (_HOME_WATCH_CACHE.get((tuple(sorted(str(h.get("code") or "").strip() for h in holdings or [] if h.get("code"))), calendar_today)) or (0, {}))[1]
+    home_watch_now = _home_watch_view(_HOME_WATCH_CACHE.get((tuple(sorted(str(h.get("code") or "").strip() for h in holdings or [] if h.get("code"))), calendar_today))) or {}
     return f'''<style>
 /* 持股互動卡片：明確按鈕、色彩分類、展開狀態與排序控制。 */
 .home-holdings-preview{{border:1px solid #C8DDED!important;border-radius:20px!important;box-shadow:0 8px 26px rgba(28,77,119,.09)!important;padding:16px!important}}
