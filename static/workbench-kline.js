@@ -4,7 +4,7 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 18;
+  const VERSION = 19;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
@@ -37,7 +37,7 @@
   })[ch]);
   const f1 = value => value.toFixed(1);
   const textWidth = text => Array.from(text).reduce((sum, ch) => sum + (ch.charCodeAt(0) > 255 ? 11 : 6.4), 0);
-  const priceText = value => value.toLocaleString('zh-TW', {maximumFractionDigits: 2});
+  const priceText = value => value.toLocaleString('zh-TW', {minimumFractionDigits: Math.abs(value) < 100 ? 2 : 0, maximumFractionDigits: 2});
 
   function niceStep(span) {
     const raw = span / 4, base = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -686,7 +686,7 @@
       else if ('retry' in button.dataset) load();
     }
     chart.addEventListener('click', click);
-    if (options.mode === 'stock') import('/static/price-alert.js?v=1').then(lib => {
+    if (options.mode === 'stock') import('/static/price-alert.js?v=2').then(lib => {
       if (stopped) return;
       alerts = lib.attach(new URL(options.url, location.origin).searchParams.get('code'));
       paint();

@@ -2,8 +2,11 @@
 import calendar
 import html
 from datetime import date, datetime, timedelta
+import trade_journal
 from db_core import get_db_connection, release_db_connection
-from leaderboard_data import get_portfolio_snapshots, portfolio_return_curve, taiex_series
+from leaderboard_data import (
+    _portfolio_chain_rows, _portfolio_raw_rows, get_portfolio_snapshots, portfolio_return_curve,
+)
 from position_records import (
     _filter_position_change_logs, _filter_voided_same_day_logs, _position_change_date,
     enrich_position_change_logs, get_position_change_logs, get_realized_trades,
@@ -102,8 +105,10 @@ def render_position_change_history(user_id, current_positions=None, price_map=No
             after = int(log.get("shares_after") or 0)
             log_day = _position_change_date(log.get("trade_date"))
             price = log.get("trade_price")
-            price_text = f"{price:,.2f}" if price is not None else "待確認"
-            note = html.escape(str(log.get("note") or ""))
+            # 配股沒有成交價，不是漏填。
+            price_text = (f"{price:,.2f}" if price is not None else
+                          "配股" if trade_journal.is_system(log.get("note")) else "待確認")
+            note = html.escape(trade_journal.shown(log.get("note")))
             delta_cls = "up" if delta > 0 else "down"
             weekday = "一二三四五六日"[log_day.weekday()] if log_day else "—"
             inner.append(f'''<div class="stock-log-row">
@@ -177,13 +182,20 @@ def get_monthly_review_user_ids():
         release_db_connection(conn)
 
 
+REVIEW_CALC = 2     # 月度回顧的算法版本；改了就加一，舊的存檔會自動改用原始紀錄重算
+
+
 def build_monthly_review_payload(user_id, month_key, logs=None, realized_trades=None,
-                                 snapshots=None, today=None):
+                                 snapshots=None, today=None, current_positions=None):
     """月度回顧只整理已保存紀錄；快照不足時保留 None，不推估組合或大盤報酬。"""
     start, end = _month_review_bounds(month_key, today=today)
     if not start or not end or end < start:
         return None
     all_logs = list(logs) if logs is not None else get_position_change_logs(user_id, limit=5000)
+    # 先用目前庫存推回每一筆的前後股數，才分得出「新增／加碼」「減碼／刪除」（和完整操作歷程同一套）。
+    if current_positions is None:
+        current_positions = merge_positions(get_positions(user_id))
+    all_logs = enrich_position_change_logs(all_logs, current_positions, {}, 0)
     period_logs = _filter_position_change_logs(all_logs, start_date=start, end_date=end)
     period_logs = _filter_voided_same_day_logs(period_logs)
     statuses = (("新增", "new"), ("加碼", "add"), ("減碼", "reduce"), ("刪除", "delete"))
@@ -211,16 +223,20 @@ def build_monthly_review_payload(user_id, month_key, logs=None, realized_trades=
     ordered_snapshots = sorted(all_snapshots, key=lambda item: item.get("date") or date.min)
     in_month = [item for item in ordered_snapshots
                 if start <= (item.get("date") or date.min) <= end]
-    preceding = [item for item in ordered_snapshots
-                 if (item.get("date") or date.min) < start]
-    calculation_points = (preceding[-1:] + in_month) if in_month else []
-    portfolio_curve = portfolio_return_curve(user_id, calculation_points)
-    market_curve = taiex_series(calculation_points, since=portfolio_curve[0][0] if portfolio_curve else None)
-    portfolio_pct = portfolio_curve[-1][1] if len(portfolio_curve) >= 2 else None
-    market_pct = market_curve[-1][1] if len(market_curve) >= 2 else None
+    # 和持股頁走勢圖同一套：整段紀錄算可核對區間，再取這個月的第一筆收盤當起點。
+    points = [item for item in ordered_snapshots
+              if item.get("value") and item["value"] > 0 and item["date"] <= end]
+    portfolio_pct = market_pct = None
+    if len(points) >= 2:
+        segments = []
+        curve = portfolio_return_curve(user_id, points, segments=segments)
+        rows = [row for row in _portfolio_raw_rows(points, curve, segments) if row["date"] >= start]
+        if len(rows) >= 2:
+            _day, portfolio_pct, market_pct = _portfolio_chain_rows(rows)[-1]
     last_snapshot = in_month[-1] if in_month else None
 
     return {
+        "calc": REVIEW_CALC,
         "month": str(month_key), "start_date": start.isoformat(), "end_date": end.isoformat(),
         "actions": actions, "operation_count": len(period_logs),
         "realized_count": len(priced_realized),
@@ -254,7 +270,8 @@ def load_monthly_review_payload(user_id, month_key, today=None):
     if str(month_key) != current_month:
         saved = _load_shared_data_snapshot(_month_review_key(user_id, month_key),
                                            max_age_seconds=4 * 366 * 86400)
-        if saved and isinstance(saved.get("payload"), dict):
+        # 舊算法存的月份不拿來用，改用原始紀錄重算，才會和本月、走勢圖同一套。
+        if saved and isinstance(saved.get("payload"), dict) and saved["payload"].get("calc") == REVIEW_CALC:
             payload = dict(saved["payload"])
             payload["archived"] = True
             payload["archived_at"] = (saved.get("computed_at").isoformat()
@@ -510,8 +527,9 @@ def render_position_change_journal(user_id, current_positions=None, price_map=No
                 event_weight_class = ("up" if event_weight is not None and event_weight > 0 else
                                       "down" if event_weight is not None and event_weight < 0 else "flat")
                 price = log.get("trade_price")
-                price_text = f"成交 {price:,.2f}" if price is not None else "成交價待確認"
-                note = html.escape(str(log.get("note") or ""))
+                price_text = (f"成交 {price:,.2f}" if price is not None else
+                              "配股" if trade_journal.is_system(log.get("note")) else "成交價待確認")
+                note = html.escape(trade_journal.shown(log.get("note")))
                 note_html = f'<small>{note}</small>' if note else ''
                 merged_count = int(log.get("_merged_count") or 1)
                 merged_logs = list(log.get("_merged_logs") or [])

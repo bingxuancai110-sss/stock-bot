@@ -301,13 +301,20 @@ def _clean(text):
     return re.sub(r"(?<![!-~])\s+|\s+(?![!-~])", "", re.sub(r"\s+", " ", str(text or "").strip()))
 
 
+def _event_title(event):
+    """法說會的標題自己帶日期；前面已經寫了日期，就只留時間。"""
+    if event.get("kind") == "conference":
+        return f'法說會 {event.get("time") or ""}'.strip()
+    return _clean(event["title"])
+
+
 def _events_row(code, events, late):
     """events: [(分類, 事件)]，來自 company_events.pick()；late=公告還沒抓完。新聞比較慢，展開區裡另外載入。"""
     empty = "公告還在整理，等一下再打開看看" if late else "近 60 天沒有重大訊息、法說會、庫藏股或董監轉讓"
     items = "".join(
-        f'<li><b>{escape(_clean(e["title"]))}</b><p>{int(e["day"][5:7])}/{int(e["day"][8:10])} {escape(tag)}'
+        f'<li><b>{escape(_event_title(e))}</b><p>{int(e["day"][5:7])}/{int(e["day"][8:10])} {escape(tag)}'
         + (f'：<span>{escape(_clean(e["detail"])[:120])}</span>' if e.get("detail") else "") + "</p></li>" for tag, e in events)
-    line = f'{int(events[0][1]["day"][5:7])}/{int(events[0][1]["day"][8:10])} {_clean(events[0][1]["title"])}' if events else "公告還在整理" if late else "近 60 天沒有公告"
+    line = f'{int(events[0][1]["day"][5:7])}/{int(events[0][1]["day"][8:10])} {_event_title(events[0][1])}' if events else "公告還在整理" if late else "近 60 天沒有公告"
     body = (f'<ul class="wbf-next sp-news">{items}</ul>' if items else f'<p class="wbv-line">{empty}</p>') + (
         f'<div data-lazy-src="/web/api/stock-news?code={escape(code)}" data-lazy-quiet></div>')
     return _row("events", TITLES["events"], line, "", f"{len(events)} 則" if events else "看新聞", "soft", f'<div class="sp-in">{body}</div>')

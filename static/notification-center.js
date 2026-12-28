@@ -97,7 +97,7 @@
         for (const row of rows) {
           const price = lines?.[row.dataset.code]?.p?.at(-1)?.[1];
           if (!price) continue;
-          row.querySelector('[data-nz-now]').textContent = '現價 ' + price.toLocaleString('zh-TW', {maximumFractionDigits:2});
+          row.querySelector('[data-nz-now]').textContent = '現價 ' + price.toLocaleString('zh-TW', {minimumFractionDigits:price < 100 ? 2 : 0, maximumFractionDigits:2});
           const list = row.closest('.nz'), run = row.querySelector('.nz-run');
           const closer = (gap, word) => {
             if (gap >= 0 && !(nearest.get(list)?.gap <= gap)) nearest.set(list, {gap, word, name: row.querySelector('b').textContent});

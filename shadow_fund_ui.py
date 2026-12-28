@@ -409,7 +409,8 @@ def render_leader(model, *, etf=None, symbol=None, window=90, signals=False, pag
             bits += metric(f"{horizon} 日超額／樣本", (f"{value:+.2f} pp" if value is not None else "—")+f"／{result.get('n',0)}")
         sectors = "、".join(f"{name} {count} 次" for name,count in row.get("industries",[]))
         stocks = "、".join(f"{name} {count} 次" for name,count in row.get("stocks",[]))
-        content += panel("布局領先能力", f'<div class="sf-controls">{link("90 日",code=etf,leader_window=90)}'
+        ready = row.get("samples") or row.get("score") is not None
+        content += panel("布局領先能力", '<p>資料累積中，有足夠的布局事件後才會出現。</p>' if not ready else f'<div class="sf-controls">{link("90 日",code=etf,leader_window=90)}'
                          f'{link("180 日",code=etf,leader_window=180)}</div><div class="sf-metrics">{bits}</div>'
                          f'<p>常見領先產業 {h(sectors or "樣本不足")}<br>常見領先個股 {h(stocks or "樣本不足")}</p>')
     if signals and data:

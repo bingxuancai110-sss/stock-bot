@@ -845,6 +845,7 @@ def web_positions(uid):
   <div class="p3-hero-chart" data-p3-chart>
     <script type="application/json" data-p3-series>{_p3_series_json}</script>
     <div class="p3-chart-plot" data-p3-plot>{'' if _p3_series else '<p class="p3-chart-empty">走勢資料累積中，收盤紀錄滿 2 天後會出現。</p>'}</div>
+    <div class="p3-chart-dates" data-p3-dates></div>
     <div class="p3-chart-legend" data-p3-legend></div>
     <div class="p3-chart-tabs" role="tablist" aria-label="走勢期間"{'' if _p3_series else ' hidden'}>{''.join(f'<button type="button" role="tab" data-p3-period="{k}" aria-selected="false"{"" if k in _p3_series else " disabled"}>{label}</button>' for k, label in (("1m", "1月"), ("3m", "3月"), ("ytd", "今年"), ("1y", "1年"), ("all", "全部")))}</div>
   </div>
@@ -1071,10 +1072,10 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </section>
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261226-1" defer></script>
-<script src="/static/positions-hero.js?v=11" defer></script>
+<script src="/static/positions-hero.js?v=12" defer></script>
 <script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
-<script src="/static/risk-check.js?v=3" defer></script>
+<script src="/static/risk-check.js?v=4" defer></script>
 <script src="/static/trim-plan.js?v=3" defer></script>
 <script src="/static/holdings-copy.js?v=1" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
@@ -1535,6 +1536,7 @@ def web_positions_risk(uid):
     data = risk_check.analyze(items, closes, closes.get("TAIEX") or [])
     if not data:
         return jsonify({"data": None, "retry": True, "note": "現在讀不到股價，等一下再試。"}), 200, headers
+    data["money"] = get_portfolio_cash(uid) or 0  # 占比和持股清單同一個分母：股票加現金
     return jsonify({"data": data}), 200, headers
 
 _RISK_CLOSES = None
@@ -1625,7 +1627,7 @@ def web_positions_history(uid):
                 "amount": shares * float(price) if price is not None else None,
                 "realized_pl": None,
                 "fee": None, "tax": None,
-                "note": str(log.get("note") or ""),
+                "note": trade_journal.shown(log.get("note")),
             })
         events.sort(key=lambda item: item.get("date") or "", reverse=True)
         return _workbench_json_response({"ok": True, "events": events[:1000],

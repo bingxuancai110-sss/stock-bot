@@ -61,6 +61,16 @@
     dot.style.top = (y(last[1]) / H * 100) + "%";
     plot.appendChild(dot);
 
+    var axis = box.querySelector("[data-p3-dates]");
+    if (axis) {
+      var cross = String(rows[0][0]).slice(0, 4) !== String(last[0]).slice(0, 4);
+      axis.replaceChildren.apply(axis, [rows[0], rows[Math.floor((n - 1) / 2)], last].map(function (r) {
+        var day = String(r[0]).split("-").map(Number), node = document.createElement("span");
+        node.textContent = (cross ? day[0] + "/" : "") + day[1] + "/" + day[2];
+        return node;
+      }));
+    }
+
     // 由左往右揭開。不用虛線位移：線設了「粗細不隨縮放」，Safari 算虛線時用的是螢幕長度，
     // 和 getTotalLength 給的長度對不上，後段的線會一直缺著。
     var mineAt = rows.map(function (r, i) { return [x(i), y(r[1])]; }), marketAt = [], depth = window.StockBotDepth, before = plot.chart;

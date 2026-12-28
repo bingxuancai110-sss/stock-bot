@@ -102,6 +102,7 @@ def analyze(holdings, closes, market):
     return {
         "code": [row["code"] for row in rows], "n": [row["name"] for row in rows],
         "g": [row["group"] for row in rows], "v": [round(row["value"], 2) for row in rows],
+        "q": [row["shares"] for row in rows],
         "b": [round(row["beta"], 3) for row in rows],
         "sd": [None if row["short"] else round(row["sd"] * 100, 2) for row in rows],
         "yr": [None if row["short"] else round((row["line"][-1] / row["line"][0] - 1) * 100, 1) for row in rows],

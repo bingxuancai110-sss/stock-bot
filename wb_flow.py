@@ -6,6 +6,7 @@
 from html import escape
 import re
 
+import price_levels
 from wb_value import _label, _n, _row, _tone
 
 NAMES = (("foreign", "外資"), ("trust", "投信"), ("dealer", "自營商"))
@@ -34,7 +35,7 @@ def _plus(value):
 
 
 def _price(value):
-    return _n(round(float(value), 2))
+    return price_levels.text(float(value))
 
 
 def _number(text):

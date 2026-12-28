@@ -564,6 +564,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2, is_t
 # ── 畫面 ──
 
 # 五年回測：各年報酬、換不同天開始時最慘的回落（%）、賺錢的比例（%）。
+BACKTEST_END = "12/21"         # 2026 年只測到這天，規則和大盤都是
 MARKET_YEARS = (("2022", -22), ("2023", 27), ("2024", 28), ("2025", 26), ("2026", 36))
 BACKTEST = {3: ((-5, 86, 101, 39, 64), 27, 50), 5: ((-3, 60, 91, 42, 36), 23, 47), 10: ((1, 40, 53, 32, 34), 18, 45)}
 OTHER_DAYS = {3: 33, 5: 29, 10: 23}       # 改在週一到週四選，四天的平均年化
@@ -913,7 +914,7 @@ def _backtest(size):
     behind += " 輸大盤。" if behind else ""
     return (f'<div class="sw-card"><h4>過去五年買 {size} 檔<small><i class="sw-key me"></i>規則<i class="sw-key"></i>大盤</small></h4>'
             f'<div class="sw-years">{years}</div>'
-            f'<p class="sw-note" style="margin:0 0 8px">{behind}途中最慘從高點跌掉 {worst}%，買 100 次約賺 {win} 次。'
+            f'<p class="sw-note" style="margin:0 0 8px">{behind}{MARKET_YEARS[-1][0]} 年只算到 {BACKTEST_END}。途中最慘從高點跌掉 {worst}%，買 100 次約賺 {win} 次。'
             f'週五選是五天裡成績最好的，改週一到週四選平均每年 +{OTHER_DAYS[size]}%，把這裡的數字打個折看。</p></div>')
 
 
@@ -1031,8 +1032,11 @@ def _month_card(book):
     # 整個月規則的資產一毛沒動＝沒進場，和大盤的差距只是大盤自己的漲跌，不算贏也不算輸。
     verdicts = [("空手", "flat", 0.0) if abs(mine) < 1e-9 else _verdict(mine, market) for _, mine, market in months]
     won = sum(word == "贏" for word, _, _ in verdicts)
+    # 第一個月是從開始記帳那天算，不是整個月，要標出來。
+    began = str(book["curve"][0][0])
+    since = f"<small>{int(began[4:6])}/{int(began[6:8])} 起</small>" if months[0][0] == began[:6] else ""
     rows = "".join(
-        f'<div class="sw-month"><span>{month[:4]}/{int(month[4:])}</span><span>規則 {_pct(mine)}</span><span>大盤 {_pct(market)}</span>'
+        f'<div class="sw-month"><span>{month[:4]}/{int(month[4:])}{since if month == months[0][0] else ""}</span><span>規則 {_pct(mine)}</span><span>大盤 {_pct(market)}</span>'
         f'<em><span class="{tone}">{word}</span></em></div>'
         for (month, mine, market), (word, tone, _) in reversed(list(zip(months, verdicts))[-12:]))
     return f'<div class="sw-card"><h4>每個月的成績<small>{len(months)} 個月裡贏 {won} 個月</small></h4>{rows}</div>'
