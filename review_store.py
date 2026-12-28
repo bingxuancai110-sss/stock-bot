@@ -12,6 +12,7 @@ from pick_records import (
 )
 from price_history import _workbench_number, trading_days_since
 from today_changes import _jsonable
+from strength_list import SINCE
 from tw_calendar import is_twse_trading_day, taiwan_now, taiwan_today
 from web_app import app, web_login_required
 
@@ -368,8 +369,8 @@ def build_workbench_review_payload():
             "recent": recent, "horizons": horizon_rows, "statistics_ready": bool(evaluation),
             "note": (f"已累積 {len(picks)} 筆既有推薦紀錄；近期推薦先列出，成熟樣本才計算報酬與同期大盤比較。"
                      if picks else "近 90 日尚未找到既有推薦紀錄。") + (
-                         " 12/21 以前記的是成交金額較大的前五檔；12/22 起記分數前五；改版後記新挑法的前五檔，三段不能直接相比。"
-                         if key == "radar" and any(str(p.get("date")) < "2026-12-22" for p in picks) else "")})
+                         f" {SINCE[5:].replace('-', '/')} 以前記的是舊挑法，之後記「強勢排行」每天的前五名，不能直接相比。"
+                         if key == "radar" and any(str(p.get("date")) < SINCE for p in picks) else "")})
     building = bool(_WORKBENCH_REVIEW_REFRESH_RUNNING)
     deferred = not fresh and not building
     # 休市日沒有新資料，背景重整不必在畫面上掛「更新中」。

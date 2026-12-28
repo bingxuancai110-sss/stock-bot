@@ -8,7 +8,7 @@ import time
 from background_jobs import run_in_background
 from company_stores import _chip_store, _company_cached, _exdiv_schedule, _issued_shares
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from etf_info import _parse_history_date, get_etf_metadata
 from etf_rankings import _etf_recent_distribution_records, _history_from_quote, _market_return_for_window
 from flask import abort, request
@@ -25,7 +25,6 @@ from line_links import _line_card, _line_full_web_url, _line_page_url, _uses_app
 from linebot.models import FlexSendMessage, TextSendMessage
 from market_index import fetch_institutional_total, fetch_taiex_summary, fetch_taifex_night_summary
 from monthly_revenue import fetch_monthly_revenue
-from pick_records import _load_persisted_screener_snapshot, _radar_rule_picks
 from position_history import _position_change_journal_status
 from position_records import _filter_voided_same_day_logs, _position_change_date, get_position_change_logs
 from positions_store import get_positions, merge_positions
@@ -33,11 +32,6 @@ from premarket_changes import _morning_ma20_brief, build_today_attention_push
 from price_history import _daily_bars, _fetch_taiex_history
 from push_service import _push_line_with_retry
 from review_pages import _calendar_events_between, _line_dividend_text, _line_try, _my_calendar_events
-from screener_engine import (
-    RADAR_LIVE_SNAPSHOT_MAX_AGE_SECONDS, SCREENER_CACHE_SECONDS, _load_recent_live_radar_snapshot,
-    _radar_live_cache_is_fresh, _screener_cache, _screener_snapshot_is_recent,
-    _start_screener_background_refresh,
-)
 from shared_snapshots import _load_shared_data_snapshot, _save_shared_data_snapshot
 from stock_news import (
     _morning_macro_cache, _morning_macro_cache_lock, _news_company_names, _valid_news_uri,
@@ -57,10 +51,9 @@ from tw_calendar import (
     taiwan_now, taiwan_today,
 )
 from user_accounts import get_notify_users, get_portfolio_cash, get_user_watchlist, is_user_quiet_hours
-from watch_tags import _SwingStore
+from watch_tags import _SwingStore, load_strength_board
 from web_app import app
 from world_quotes import BRIEF_INDICES, BRIEF_MACRO, BRIEF_STOCKS, fetch_quotes_bulk
-
 
 
 def _line_external_browser_url(url):
@@ -1285,94 +1278,22 @@ def build_push_request_message(user_id, base_url=None):
         "盤前推播", "申請收到了", ["開通後每天早上自動送", "現在打「盤前」也看得到"], [url and line_cards.link("看今天的盤前", url)]))
 
 
-def _line_screener_snapshot(mode, intraday=False):
-    """LINE 只讀已完成結果；盤中優先使用最近的 radar_live 快照。"""
-    now = time.time()
-    if intraday and mode == "radar":
-        live = _load_recent_live_radar_snapshot()
-        if live and isinstance(live.get("rows"), list):
-            live_meta = live.get("source_meta") or {}
-            live_cache = {
-                "at": now, "rows": live.get("rows") or [],
-                "radar_live": True,
-                "skipped": live.get("skipped", 0),
-                "momentum": live.get("momentum") or {},
-                "source_date": live.get("source_date"),
-                "scan_universe_count": live.get("scan_universe_count") or live_meta.get("scan_universe_count"),
-                "scan_finished_at": live.get("scan_finished_at") or live_meta.get("scan_finished_at"),
-                "radar_diagnostics": live.get("radar_diagnostics") or live_meta.get("radar_diagnostics") or {},
-            }
-            _screener_cache[mode] = live_cache
-            return live_cache, "盤中跨 worker 即時資料", True
-    cached = _screener_cache.get(mode)
-    if cached and isinstance(cached.get("rows"), list):
-        age = now - float(cached.get("at") or 0)
-        if (intraday and age <= SCREENER_CACHE_SECONDS and
-                _radar_live_cache_is_fresh(cached)):
-            return cached, "盤中記憶體快取（5分鐘內）", True
-        if not intraday and _screener_snapshot_is_recent(cached, 3):
-            return cached, "最近完整資料", False
-
-    persisted = _load_persisted_screener_snapshot(mode)
-    if persisted and _screener_snapshot_is_recent(persisted, 3):
-        if not intraday:
-            return persisted, "共享完整資料", False
-        # 盤中可先顯示最近收盤結果，但不可把它稱為即時行情。
-        return persisted, "最近收盤紀錄（盤中更新中）", False
-    return None, "尚無可用資料", False
-
-
-def _build_line_radar_pending_message(user_id, base_url=None,
-                                      already_running=False):
-    """盤中第一次查雷達的立即回覆；掃完另外送結果。"""
-    url = _line_feature_web_url(user_id, "radar", base_url)
-    return _line_card("雷達正在掃描", line_cards.message(
-        "選股", "雷達正在掃描", ["等一下再打一次「雷達」" if already_running else "掃完會自動傳給你"], [url and line_cards.link("先到網頁看", url)]))
-
-
-def build_line_screener_message(user_id, base_url=None, _completed_live_scan=False):
-    """LINE 雷達：挑法和網頁雷達同一套；只讀算好的結果，盤中還沒掃過才啟動一次掃描。"""
-    intraday = _is_taiwan_intraday_window()
-    if intraday and not _completed_live_scan:
-        # 正常點擊只讀最近 10 分鐘定時快照；不因同一使用者再次輸入而重掃。
-        live = _load_recent_live_radar_snapshot(max_age_seconds=RADAR_LIVE_SNAPSHOT_MAX_AGE_SECONDS)
-        if live and isinstance(live.get("rows"), list):
-            return build_line_screener_message(user_id, base_url, _completed_live_scan=True)
-        # 尚未有定時快照時只允許一次冷啟動；之後由排程接手每 10 分鐘更新。
-        started = _start_screener_background_refresh(
-            "radar", intraday=True, radar_deep_limit=48,
-            on_complete=lambda: _push_line_with_retry(
-                user_id, build_line_screener_message(user_id, base_url, _completed_live_scan=True), reply=True),
-            on_failure=lambda _exc: _push_line_with_retry(
-                user_id, TextSendMessage(text="雷達這次沒有掃完，請稍後再打一次「雷達」。"), reply=True))
-        return _build_line_radar_pending_message(user_id, base_url, already_running=not started)
-
-    snapshot, _source, is_live = _line_screener_snapshot("radar", intraday=intraday)
-    source_day = re.sub(r"\D", "", str((snapshot or {}).get("source_date") or ""))[:8]
-    is_live = bool(intraday and snapshot and (is_live or _completed_live_scan))
-    if not is_live and (intraday or source_day != taiwan_today().strftime("%Y%m%d")):
-        _start_screener_background_refresh("radar", intraday=intraday)
-
-    found = _radar_rule_picks((snapshot or {}).get("rows"))
-    shown = found[:5]
-    levels = _line_many_levels([str(row["code"]) for row in shown]) if shown else {}
+def build_line_screener_message(user_id, base_url=None):
+    """LINE 雷達：和網頁雷達同一份名次，列前五名；只讀已排好的結果。"""
+    board = load_strength_board()
+    ranked = (board or {}).get("rows") or []
+    shown = ranked[:5]
+    levels = _line_many_levels([row["code"] for row in shown]) if shown else {}
 
     def under(row):
-        run, support = int(row.get("streak") or 0), levels[str(row["code"])].get("support")
-        return "　".join(bit for bit in ("60 天新高" if row["breakout"] == "季線新高" else "20 天新高", f"法人連買 {run} 天" if run > 1 else "", f"支撐 {line_cards.price(support)}" if support else "") if bit)
+        support = levels[row["code"]].get("support")
+        return "　".join(bit for bit in (f"在榜 {row['days']} 天" if row["days"] > 1 else "新上榜", f"2 週 {row['short'] * 100:+.0f}%", f"支撐 {line_cards.price(support)}" if support else "") if bit)
 
-    rows = [(short_company_name(row.get("name") or row["code"]), str(row["code"]), line_cards.move(row.get("pct")), line_cards.tone(row.get("pct")), under(row),
-             line_cards.price(row.get("close")) if row.get("close") else "") for row in shown]
-    when = f"{_line_short_day(source_day)} 收盤" if len(source_day) == 8 else ""
-    if is_live:
-        try:
-            scanned = datetime.fromisoformat(str(snapshot.get("scan_finished_at") or "").replace("Z", "+00:00"))
-            when = f"{(scanned.astimezone(taiwan_now().tzinfo) if scanned.tzinfo else scanned):%H:%M} 掃描"
-        except ValueError:
-            when = "盤中"
+    rows = [(row["name"], row["code"], line_cards.move(row["today"] * 100), line_cards.tone(row["today"] * 100), under(row), line_cards.price(row["close"])) for row in shown]
     return _line_card("雷達：" + ("、".join(row[0] for row in rows) or "目前沒有"), line_cards.picks(
-        f"雷達 {len(found)} 檔" if found else "雷達", [("", "", rows)], url=_line_feature_web_url(user_id, "radar", base_url), when=when,
-        empty="目前沒有符合的股票" if snapshot is not None else "還在整理，等一下再打一次「雷達」", others=[("籌碼", "籌碼"), ("波段", "波段")]))
+        f"現在最強 {len(ranked)} 檔" if ranked else "雷達", [("", "", rows)], url=_line_feature_web_url(user_id, "radar", base_url),
+        when=f"{_line_short_day(board['day'])} 收盤" if board else "",
+        empty="目前沒有夠強的股票" if board else "還在整理，等一下再打一次「雷達」", others=[("籌碼", "籌碼"), ("波段", "波段")]))
 
 
 def _line_holdings_quote_snapshot_key(uid):

@@ -343,7 +343,7 @@ def web_login_required(view):
         if request.method == "GET" and request.path == "/web/workbench" and request.args.get("fragment") != "1" and request.args.get("_nav") != "1":
             return render_loading_shell("選股工作台", "screener", ["正在讀取選股資料…", "正在整理五大因子與策略…", "正在完成選股工作台…"], note="資料準備完成後自動進入選股工作台。", staged=False)
 
-        if request.method == "GET" and request.path == "/web/screener" and request.args.get("fragment") != "1" and request.args.get("_nav") != "1" and request.args.get("mode", "blackhorse") != "review":
+        if request.method == "GET" and request.path == "/web/screener" and request.args.get("fragment") != "1" and request.args.get("_nav") != "1" and request.args.get("mode", "blackhorse") not in ("review", "radar"):
             return render_loading_shell("選股", "screener", ["正在讀取選股資料…", "正在整理候選名單…", "正在完成選股頁面…"], note="資料準備完成後自動進入選股頁面。", staged=False)
 
         if not _is_web_preload():

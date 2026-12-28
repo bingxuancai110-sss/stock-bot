@@ -70,7 +70,7 @@ def test_structure_levels_group_nearby_turning_points():
 def test_wiring():
     src = main_source()
     cron = re.search(r"(?ms)^def cron_radar_live\(.*?(?=^def |^@)", src)[0]
-    assert cron.index("_key_level_tick") < cron.index("_background_work_memory_safe")  # 雷達暫緩時照樣會看
+    assert cron.index("_key_level_tick") < cron.index("_maybe_start_scheduled_blackhorse_refresh")  # 其他更新暫緩時照樣會看
     push = re.search(r"(?ms)^def _push_key_level_alerts\(.*?(?=^def |^@|^# ──)", src)[0]
     assert "is_twse_trading_day(day)" in push and "is_user_quiet_hours" in push and "_exdiv_schedule" in push
     assert "盤後精華" not in src and "price_levels.structure_level(hist, close" in src

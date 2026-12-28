@@ -17,9 +17,7 @@ from institutional_flows import (
 )
 from leaderboard_data import get_fast_rank_summary
 from page_shell import fmt_pct, render_loading_shell, render_page, respond_page, wants_fragment
-from pick_records import (
-    RADAR_SCHEDULED_DEEP_SCAN_LIMIT, _load_persisted_screener_snapshot, _radar_rule_picks, evaluate_picks,
-)
+from pick_records import RADAR_SCHEDULED_DEEP_SCAN_LIMIT, _load_persisted_screener_snapshot, evaluate_picks
 from positions_store import get_positions, merge_positions
 from price_history import _workbench_number
 from review_store import _workbench_json_response
@@ -922,8 +920,6 @@ def _workbench_screener_rows(mode, snapshot=None):
     """把黑馬／雷達已保存列轉為前端工作台資料，不呼叫完整選股計算。"""
     snapshot = snapshot if isinstance(snapshot, dict) else {}
     rows = snapshot.get("rows") if isinstance(snapshot.get("rows"), list) else []
-    if mode == "radar":
-        rows = _radar_rule_picks(rows)
     normalized = []
     for raw in rows:
         if not isinstance(raw, dict):
@@ -1370,20 +1366,6 @@ def build_workbench_snapshot_payload(uid=None):
         sources["黑馬"] = {"date": str(blackhorse.get("source_date") or "未標日期"),
                          "computed_at": str(blackhorse.get("computed_at") or "")}
 
-    radar_live = safe("雷達盤中", lambda: _load_recent_live_radar_snapshot()) if _is_taiwan_intraday_window() else None
-    # 盤中 live radar 還沒產生／暫時過期時，仍須保留已保存 radar；不能把入口整個移除。
-    radar = radar_live or safe("雷達", lambda: _load_persisted_screener_snapshot("radar"))
-    if radar:
-        rows.extend(_workbench_screener_rows("radar", radar))
-        sources["雷達"] = {"date": str(radar.get("source_date") or "未標日期"),
-                         "computed_at": str(radar.get("scan_finished_at") or radar.get("computed_at") or ""),
-                         "intraday": bool(radar_live and radar.get("scan_finished_at")),
-                         "source": "盤中雷達快照" if radar_live else "最近已保存雷達資料"}
-    else:
-        # 來源分頁必須固定存在；資料尚未可用時只顯示事實性的空狀態。
-        sources["雷達"] = {"date": "未標日期", "available": False,
-                         "note": "目前尚無可用雷達資料，入口保留並等待既有掃描完成。"}
-
     turning, turning_fresh, turning_source = safe("轉折", _get_turning_web_snapshot, (None, False, "尚未建立資料"))
     if not turning_fresh:
         # 工作台只讀已存資料；落後時順手在背景重算（同時只會跑一個），下次進來就是最新。
@@ -1595,7 +1577,7 @@ def render_workbench_body(initial_tab=""):
   function workbenchStatusText(data, marketOpen){return '最近資料：'+latestSourceDate(data)+'｜'+(marketOpen?'只更新目前可見標的，每 15 秒一次；排名仍依資料':'價格不再輪詢，固定使用已確認的正式收盤校正');}
   function isEtf(row){return row&&row.source==='ETF';}
   function sources(){var order=['波段','雷達','籌碼','成效','我的排行'];return order.filter(function(s){if(s==='成效')return true;if(s==='我的排行')return !!(state.personal&&Object.keys(state.personal.rank_summary||{}).length);return true;});}
-  function renderTabs(){var list=sources();if(list.indexOf(state.source)<0)state.source=list[0]||'';tabs.innerHTML=list.map(function(s){var loaded=!!state.loadedSources[s];var n=s==='波段'?' <small>Beta</small>':s==='成效'||s==='我的排行'?'':(loaded?' <small>'+state.rows.filter(function(r){return r.source===s}).length+'</small>':'');return '<button type="button" class="'+(state.source===s?'on':'')+'" data-source="'+esc(s)+'">'+esc(s)+n+'</button>'}).join('');}
+  function renderTabs(){var list=sources();if(list.indexOf(state.source)<0)state.source=list[0]||'';tabs.innerHTML=list.map(function(s){var loaded=!!state.loadedSources[s];var n=s==='波段'?' <small>Beta</small>':s==='雷達'||s==='成效'||s==='我的排行'?'':(loaded?' <small>'+state.rows.filter(function(r){return r.source===s}).length+'</small>':'');return '<button type="button" class="'+(state.source===s?'on':'')+'" data-source="'+esc(s)+'">'+esc(s)+n+'</button>'}).join('');}
   function filtered(){var q=state.query.trim().toLowerCase();return state.rows.filter(function(r){var etf=r.source==='ETF';return (state.source==='全部'||r.source===state.source)&&(!q||[r.code,r.name,r.industry].join(' ').toLowerCase().indexOf(q)>-1)&&(state.kind==='all'||(state.kind==='etf'?etf:!etf))&&(state.dir==='all'||(state.dir==='up'&&Number(r.change_pct)>0)||(state.dir==='down'&&Number(r.change_pct)<0));}).sort(function(a,b){var av=sortValue(a),bv=sortValue(b);if(av==null||bv==null)return (av==null)-(bv==null);return state.desc?bv-av:av-bv;});}
   /* 排序要和畫面上看到的數字一致：雷達圓圈顯示的是 legacy_score，不是空的 score。沒有數字的一律排最後。 */
   function sortValue(r){
@@ -1654,22 +1636,29 @@ def render_workbench_body(initial_tab=""):
     picked.forEach(function(id){var x=id&&document.getElementById(id);if(x)x.checked=true;});
     swingCharts();window.sbLive(rowsEl,api);
   }
+  // 波段、雷達由伺服器排好整頁再送來；兩頁各自記內容和下次更新時間
+  var PANELS={'波段':{url:'/web/api/workbench/swing',name:'波段清單'},'雷達':{url:'/web/api/workbench/strength',name:'雷達排行'}};
+  function panelShown(){var shown=rowsEl.querySelector('#swing-list');return shown?shown.dataset.panel||'波段':'';}
   // 頁面一直開著：過了更新時間就自己換新名單；正在看某一檔時不打斷
-  function swingTick(){
-    if(state.source==='波段'&&!document.hidden&&state.swingHtml&&Date.now()>=state.swingUntil&&!rowsEl.querySelector('.sw-k[open]'))renderSwing();
+  function panelTick(){
+    var panel=PANELS[state.source];
+    if(panel&&!document.hidden&&panel.html&&Date.now()>=panel.until&&!rowsEl.querySelector('.sw-k[open]'))renderPanel();
   }
-  setInterval(swingTick,30000);document.addEventListener('visibilitychange',swingTick);
-  document.addEventListener('stockbot:watch-imported',function(){state.swingHtml='';state.swingUntil=0;});
-  function renderSwing(){
-    count.textContent='';note.textContent='';status.textContent='波段清單';
-    if(state.swingHtml&&!rowsEl.querySelector('#swing-list')){showSwing(state.swingHtml);}
-    if(state.swingHtml&&Date.now()<state.swingUntil)return;
-    if(!state.swingHtml)rowsEl.innerHTML='<div class="wb-empty" role="status">正在讀取波段清單…</div>';
-    if(state.swingLoading)return;
-    state.swingLoading=true;
-    fetch(api('/web/api/workbench/swing'),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(function(data){
-      state.swingLoading=false;state.swingUntil=Date.now()+data.fresh_seconds*1000;if(data.html===state.swingHtml&&rowsEl.querySelector('#swing-list'))return;state.swingHtml=data.html;if(state.source==='波段')showSwing(data.html);
-    }).catch(function(){state.swingLoading=false;state.swingUntil=Date.now()+120000;if(state.source==='波段'&&!state.swingHtml)rowsEl.innerHTML='<div class="wb-empty">波段清單暫時讀不到，稍後再點一次。</div>';});
+  setInterval(panelTick,30000);document.addEventListener('visibilitychange',panelTick);
+  document.addEventListener('stockbot:watch-imported',function(){PANELS['波段'].html='';PANELS['波段'].until=0;});
+  function renderPanel(){
+    var source=state.source,panel=PANELS[source];
+    count.textContent='';note.textContent='';status.textContent=panel.name;
+    if(panel.html&&panelShown()!==source)showSwing(panel.html);
+    if(panel.html&&Date.now()<panel.until)return;
+    if(!panel.html)rowsEl.innerHTML='<div class="wb-empty" role="status">正在讀取'+panel.name+'…</div>';
+    if(panel.loading)return;
+    panel.loading=true;
+    fetch(api(panel.url),{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(function(data){
+      panel.loading=false;panel.until=Date.now()+data.fresh_seconds*1000;
+      if(data.html===panel.html&&panelShown()===source)return;
+      panel.html=data.html;if(state.source===source)showSwing(data.html);
+    }).catch(function(){panel.loading=false;panel.until=Date.now()+120000;if(state.source===source&&!panel.html)rowsEl.innerHTML='<div class="wb-empty">'+panel.name+'暫時讀不到，稍後再點一次。</div>';});
   }
   function reviewPct(v){return v==null?'待確認':(Number(v)>0?'+':'')+Number(v).toFixed(1)+'%';}
   function reviewRate(v){return v==null?'待確認':Number(v).toFixed(0)+'%';}
@@ -1913,13 +1902,6 @@ def render_workbench_body(initial_tab=""):
         +(s.chips?'<div class="wbx-chips">'+s.chips.map(function(x){return '<span>'+x+'</span>';}).join('')+'</div>':'')+'</div></div>';}).join('')+'</section>';
   }
   var WBX_CAUTION_STEP={key:'雷',title:'有警訊會標出來',text:'中兩項以上才標。過去這種股票平均每月比一般股票少賺 0.6% 到 0.9%，只是提醒，不會從名單拿掉。',chips:['近三個月營收年增排最後 20%','營收離一年高點最遠的 20%','近八季有三季以上虧損','股價離一年高點最遠的 20%']};
-  var WBX_RADAR_RULES=[
-    {key:'找',title:'先從全市場找 240 檔',text:'成交金額大、漲幅前面的先挑出來，再一檔一檔檢查。',chips:['電子股成交 1 億以上','其他股票 3 千萬以上']},
-    {key:'選',title:'三個都符合才列',boxes:[['創新高','超過前 20 或 60 天最高'],['沒漲太多','當天漲不到 3%'],['沒爆量','不到平均量的 1.5 倍']]},
-    {key:'問',title:'漲超過 3% 為什麼不列？',text:'回測裡當天漲越多、量越大的，之後表現越差。3% 是看過過去資料後畫的線，不是超過就一定跌。'},
-    {key:'排',title:'成交金額大的排前面',text:'盤中的量還沒走完，名單會變，看收盤後的比較準。',chips:['通常一天 2 檔左右','有時一檔都沒有']},
-    {key:'比',title:'比亂買好，但沒贏大盤',text:'過去五年每檔抱 60 天，平均一年約 14%，同期大盤含息約 19%。'},
-    WBX_CAUTION_STEP];
   var WBX_CHIP_RULES=[
     {key:'買',title:'誰在持續買',boxes:[['同買','外資和投信都在買'],['投信買','10 天裡至少買 6 天'],['外資買','近 10 天持續買']],text:'回測裡「同買」最好，但多半是因為裡面大型股多。外資也可能是跟著指數或 ETF 調整。'},
     {key:'變',title:'今天突然換方向',text:'最新一天的買賣和前 5 天平均相反，或突然放大。看不出接下來會漲或跌。'},
@@ -2013,7 +1995,7 @@ def render_workbench_body(initial_tab=""):
     wbxBind();
     var vis=list.slice(0,20),more=list.slice(20);
     return '<div class="wbx-panel"><div class="wbx-list">'+vis.map(wbxRichRow).join('')+'</div>'
-      +(more.length?'<details class="wbx-moredet"><summary>其餘 '+more.length+' 檔</summary><div class="wbx-list">'+more.map(wbxRichRow).join('')+'</div></details>':'')+wbxRules(WBX_RADAR_RULES)+'</div>';
+      +(more.length?'<details class="wbx-moredet"><summary>其餘 '+more.length+' 檔</summary><div class="wbx-list">'+more.map(wbxRichRow).join('')+'</div></details>':'')+'</div>';
   }
   /* 籌碼的四個看法：買賣榜是這裡自己的名單，另外三個是全市場排行 (home_chips.py)。 */
   var WBX_CHIP_VIEWS=[['list','買賣榜'],['1','連買鎖碼'],['2','大戶增加'],['3','融資減少']];
@@ -2150,7 +2132,7 @@ def render_workbench_body(initial_tab=""):
     // 因子分析放在成效卡片之後，收合、展開才載入。
     // 它要抓所有推薦過標的的報價，比成效頁本身更重，
     // 不該讓每個開成效頁的人都先等它算完。
-    +[['blackhorse','黑馬'],['radar','雷達']].map(function(x){return '<details class="wb-score-validation" style="margin:10px 14px" data-score-mode="'+x[0]+'"><summary><span><b>'+x[1]+'分數準不準？</b><small>分數高低對照推薦後的漲跌</small></span><em>展開</em></summary><div class="wb-score-validation-body"></div></details>';}).join('')
+    +[['blackhorse','黑馬']].map(function(x){return '<details class="wb-score-validation" style="margin:10px 14px" data-score-mode="'+x[0]+'"><summary><span><b>'+x[1]+'分數準不準？</b><small>分數高低對照推薦後的漲跌</small></span><em>展開</em></summary><div class="wb-score-validation-body"></div></details>';}).join('')
     +'<details class="wb-factors" id="wbFactors">'
     +'<summary>因子分析　<small>分組成效</small></summary>'
     +'<div id="wbFactorsBox" class="wb-empty">展開查看已保存的因子分析。</div>'
@@ -2203,7 +2185,7 @@ function bindFactors(){
     read();
   });
 }
-  function render(){syncSort();radarBanner.hidden=true;arrivalObserver?.disconnect();renderTabs();var tools=document.querySelector('.wb-tools'),fp=document.getElementById('wb-filter-panel'),ms=document.getElementById('wb-mobile-sort'),meta=document.querySelector('.wb-meta');if(ms)ms.hidden=false;[tools,meta].forEach(function(el){if(!el)return;if(state.source==='波段')el.style.setProperty('display','none','important');else el.style.removeProperty('display');});var wbxOwn=state.source==='轉折'||state.source==='籌碼'||state.source==='波段';root.classList.toggle('wbx-own',wbxOwn);root.classList.toggle('wbx-review',state.source==='成效');if(ms&&wbxOwn)ms.hidden=true;if(fp)fp.hidden=wbxOwn||!state.filterOpen;var filterButton=document.getElementById('wb-filter');if(filterButton)filterButton.hidden=wbxOwn;if(filterButton)filterButton.setAttribute('aria-expanded',String(!!state.filterOpen));document.querySelector('.wb-head').hidden=['波段','成效','轉折','籌碼','ETF','我的排行'].indexOf(state.source)>=0;if(state.source==='波段'){renderSwing();return;}if(state.source==='成效'){renderReview();return;}if(state.source!=='黑馬'&&state.source!=='雷達'&&state.source!=='成效'&&state.source!=='我的排行'&&!state.loadedSources[state.source]){rowsEl.innerHTML='<div class="wb-empty">正在準備 '+esc(state.source)+'…</div>';return;}var list=filtered();if(state.source==='轉折'){renderTurningGrouped();return;}if(state.source==='籌碼'){renderChipsGrouped(list);return;}if(state.source==='ETF'){renderEtfGrouped(list);return;}document.querySelectorAll('.wb-head button').forEach(function(b){b.classList.toggle('on',b.dataset.sort===state.sort)});if(state.source==='我的排行'){var rank=state.personal&&state.personal.rank_summary||{};var rankHtml=['short','long'].map(function(k){var r=rank[k]||{},delta=r.delta==null?'尚無前次比較':(r.delta>0?'↑ '+r.delta:'↓ '+Math.abs(r.delta))+' 名';return '<div class="wb-rank-card"><small>'+esc(r.label||k)+'</small><b>'+(r.rank==null?'尚無名次':'第 '+esc(r.rank)+' 名')+'</b><span class="'+(r.direction==='up'?'wb-up':r.direction==='down'?'wb-down':'wb-flat')+'">'+esc(delta)+'</span><em>'+esc(r.snapshot_date||'尚無已保存排名')+'</em></div>';}).join('');count.textContent='只顯示你的已保存排行榜名次';rowsEl.innerHTML='<div class="wb-rank-grid">'+(rankHtml||'<div class="wb-rank-card">目前尚無已保存排名。</div>')+'</div>';return;}var sourceTotal=(state.source==='黑馬'||state.source==='雷達')?state.rows.filter(function(r){return r.source===state.source;}).length:list.length;var sourceMeta=state.sources[state.source]||{};if(state.source==='雷達'||state.source==='黑馬'){var stamp=sourceMeta.computed_at?new Date(String(sourceMeta.computed_at).replace(' ','T')).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'';if(!stamp){var day=String(sourceMeta.date||'');stamp=/^\\d/.test(day)?'資料日 '+day:'';}note.textContent=(stamp?(sourceMeta.computed_at?'更新 ':'')+stamp:'')+(sourceMeta.stale?(sourceMeta.building?' · 更新中':' · 更新暫緩'):'');}if((state.source==='黑馬'||state.source==='雷達')&&sourceMeta.building&&!sourceTotal){count.textContent='資料更新中';rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(state.source)+'資料正在重新整理</b><small>'+esc(sourceMeta.note||'目前沒有可用資料，系統正在背景掃描；完成後會自動載入。')+'</small></div>';return;}count.innerHTML='符合條件 <b>'+list.length+'</b> 檔';if(state.source==='黑馬'||state.source==='雷達'){if(!list.length){var emptyMessage=sourceTotal?'目前的搜尋或篩選條件沒有符合資料。':(sourceMeta.no_candidates?'完整掃描已完成，但目前沒有符合雷達條件的標的。':'目前沒有可用的'+state.source+'結果。');var emptyNote=sourceTotal?'請清除搜尋文字或放寬篩選條件。':(sourceMeta.note||('資料日期：'+(sourceMeta.date||'未標日期')+'；可稍後重新整理。'));rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(emptyMessage)+'</b><small>'+esc(emptyNote)+'</small></div>'+(state.source==='雷達'?'<div class="wbx-panel">'+wbxRules(WBX_RADAR_RULES)+'</div>':'');renderRadarArrivals();return;}rowsEl.innerHTML=wbxRichList(list);wbxSparkLoad();renderRadarArrivals();return;}rowsEl.innerHTML=list.length?list.map(renderRichRow).join(''):'<div class="wb-skeleton" style="animation:none;background:#fff;color:#746d61;padding:18px">目前沒有符合條件的已保存資料。</div>';}   var detailMotionCleanups=[];
+  function render(){syncSort();radarBanner.hidden=true;arrivalObserver?.disconnect();renderTabs();var tools=document.querySelector('.wb-tools'),fp=document.getElementById('wb-filter-panel'),ms=document.getElementById('wb-mobile-sort'),meta=document.querySelector('.wb-meta');if(ms)ms.hidden=false;[tools,meta].forEach(function(el){if(!el)return;if(PANELS[state.source])el.style.setProperty('display','none','important');else el.style.removeProperty('display');});var wbxOwn=state.source==='轉折'||state.source==='籌碼'||!!PANELS[state.source];root.classList.toggle('wbx-own',wbxOwn);root.classList.toggle('wbx-review',state.source==='成效');if(ms&&wbxOwn)ms.hidden=true;if(fp)fp.hidden=wbxOwn||!state.filterOpen;var filterButton=document.getElementById('wb-filter');if(filterButton)filterButton.hidden=wbxOwn;if(filterButton)filterButton.setAttribute('aria-expanded',String(!!state.filterOpen));document.querySelector('.wb-head').hidden=['波段','雷達','成效','轉折','籌碼','ETF','我的排行'].indexOf(state.source)>=0;if(PANELS[state.source]){renderPanel();return;}if(state.source==='成效'){renderReview();return;}if(state.source!=='黑馬'&&state.source!=='雷達'&&state.source!=='成效'&&state.source!=='我的排行'&&!state.loadedSources[state.source]){rowsEl.innerHTML='<div class="wb-empty">正在準備 '+esc(state.source)+'…</div>';return;}var list=filtered();if(state.source==='轉折'){renderTurningGrouped();return;}if(state.source==='籌碼'){renderChipsGrouped(list);return;}if(state.source==='ETF'){renderEtfGrouped(list);return;}document.querySelectorAll('.wb-head button').forEach(function(b){b.classList.toggle('on',b.dataset.sort===state.sort)});if(state.source==='我的排行'){var rank=state.personal&&state.personal.rank_summary||{};var rankHtml=['short','long'].map(function(k){var r=rank[k]||{},delta=r.delta==null?'尚無前次比較':(r.delta>0?'↑ '+r.delta:'↓ '+Math.abs(r.delta))+' 名';return '<div class="wb-rank-card"><small>'+esc(r.label||k)+'</small><b>'+(r.rank==null?'尚無名次':'第 '+esc(r.rank)+' 名')+'</b><span class="'+(r.direction==='up'?'wb-up':r.direction==='down'?'wb-down':'wb-flat')+'">'+esc(delta)+'</span><em>'+esc(r.snapshot_date||'尚無已保存排名')+'</em></div>';}).join('');count.textContent='只顯示你的已保存排行榜名次';rowsEl.innerHTML='<div class="wb-rank-grid">'+(rankHtml||'<div class="wb-rank-card">目前尚無已保存排名。</div>')+'</div>';return;}var sourceTotal=(state.source==='黑馬'||state.source==='雷達')?state.rows.filter(function(r){return r.source===state.source;}).length:list.length;var sourceMeta=state.sources[state.source]||{};if(state.source==='雷達'||state.source==='黑馬'){var stamp=sourceMeta.computed_at?new Date(String(sourceMeta.computed_at).replace(' ','T')).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'';if(!stamp){var day=String(sourceMeta.date||'');stamp=/^\\d/.test(day)?'資料日 '+day:'';}note.textContent=(stamp?(sourceMeta.computed_at?'更新 ':'')+stamp:'')+(sourceMeta.stale?(sourceMeta.building?' · 更新中':' · 更新暫緩'):'');}if((state.source==='黑馬'||state.source==='雷達')&&sourceMeta.building&&!sourceTotal){count.textContent='資料更新中';rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(state.source)+'資料正在重新整理</b><small>'+esc(sourceMeta.note||'目前沒有可用資料，系統正在背景掃描；完成後會自動載入。')+'</small></div>';return;}count.innerHTML='符合條件 <b>'+list.length+'</b> 檔';if(state.source==='黑馬'||state.source==='雷達'){if(!list.length){var emptyMessage=sourceTotal?'目前的搜尋或篩選條件沒有符合資料。':(sourceMeta.no_candidates?'完整掃描已完成，但目前沒有符合雷達條件的標的。':'目前沒有可用的'+state.source+'結果。');var emptyNote=sourceTotal?'請清除搜尋文字或放寬篩選條件。':(sourceMeta.note||('資料日期：'+(sourceMeta.date||'未標日期')+'；可稍後重新整理。'));rowsEl.innerHTML='<div class="wb-empty"><b>'+esc(emptyMessage)+'</b><small>'+esc(emptyNote)+'</small></div>';renderRadarArrivals();return;}rowsEl.innerHTML=wbxRichList(list);wbxSparkLoad();renderRadarArrivals();return;}rowsEl.innerHTML=list.length?list.map(renderRichRow).join(''):'<div class="wb-skeleton" style="animation:none;background:#fff;color:#746d61;padding:18px">目前沒有符合條件的已保存資料。</div>';}   var detailMotionCleanups=[];
   function clearDetailMotion(){
     detailMotionCleanups.splice(0).forEach(function(stop){stop();});
   }
@@ -2748,7 +2730,7 @@ function bindFactors(){
   state.closingDrawer = !!state.closingDrawer;
   state.loadingSources = state.loadingSources || {};
   state.snapshotRetryCounts = state.snapshotRetryCounts || {};
-  var workbenchSources = ['雷達','籌碼'];
+  var workbenchSources = ['籌碼'];
 
   // 選股台限制背景預載併發：目前可見來源優先，其他資料一次載一個，
   // 避免 5 個來源加成效 API 同時打到只有 4 個 Gunicorn threads 的服務而互相排隊。
@@ -2969,7 +2951,7 @@ function bindFactors(){
   }
 
   function loadSource(source, forceRefresh){
-    if(!source||source==='波段'||source==='成效'||source==='我的排行')return;
+    if(!source||PANELS[source]||source==='成效'||source==='我的排行')return;
     state.source=source;
     // Explicit navigation may finish during drawer dismissal. viewEpoch still rejects older responses.
     state.closingDrawer=false;
@@ -3002,7 +2984,7 @@ function bindFactors(){
     var target=initialTab;
     initialTab='';
     if(workbenchSources.indexOf(target)<0){
-      state.source=(target==='成效'||target==='我的排行')?target:'波段';render();
+      state.source=(target==='雷達'||target==='成效'||target==='我的排行')?target:'波段';render();
       finishWorkbenchLoad('已開啟');
       if(window.stockBotFinishPageLoading)window.stockBotFinishPageLoading();
       return;
@@ -3013,12 +2995,12 @@ function bindFactors(){
     var button=e.target.closest('button[data-source]');
     if(!button)return;
     var source=button.dataset.source;
-    if(source==='波段'||source==='成效'||source==='我的排行'){
+    if(PANELS[source]||source==='成效'||source==='我的排行'){
       state.source=source;
       render();
       return;
     }
-    loadSource(source,source==='雷達');
+    loadSource(source,false);
   });
   document.getElementById('wb-search').addEventListener('input',function(e){
     state.query=e.target.value;
@@ -3030,9 +3012,9 @@ function bindFactors(){
     this.setAttribute('aria-expanded',String(state.filterOpen));
   };
   document.getElementById('wb-refresh').onclick=function(){
-    if(state.source==='波段'){state.swingHtml=null;render();}
+    if(PANELS[state.source]){PANELS[state.source].html='';render();}
     else if(state.source==='成效'){state.reviewPollCount=0;requestReview(true);}
-    else loadSource(state.source||'雷達',true);
+    else loadSource(state.source,true);
   };
   document.getElementById('wb-filter-panel').addEventListener('click',function(e){
     var button=e.target.closest('button');
@@ -3269,10 +3251,9 @@ def _workbench_holding_rows(uid):
 
 
 def _build_workbench_core_payload(uid):
-    """選股台首屏只讀兩份已保存快照；禁止在 HTTP 首屏做任何重掃描或額外排行查詢。
+    """選股台首屏只讀已保存快照；禁止在 HTTP 首屏做任何重掃描或額外排行查詢。
 
     黑馬：正式 screener 快照。
-    雷達：盤中先讀最近 radar_live 快照，沒有才讀正式 radar 快照。
     成效、轉折、籌碼、ETF、持股與個人排行全部延後，不阻塞入口。
     """
     cache_key = "core:" + str(uid or "anonymous")
@@ -3284,7 +3265,7 @@ def _build_workbench_core_payload(uid):
 
     sources = {
         "黑馬": {"available": False, "lazy": False},
-        "雷達": {"available": False, "lazy": False},
+        "雷達": {"available": True, "lazy": True, "note": "點開分頁後才載入收盤後排好的名次。"},
         "轉折": {"available": True, "lazy": True, "note": "點開分頁後才載入最近有效轉折資料。"},
         "籌碼": {"available": True, "lazy": True, "note": "點開分頁後才載入最近有效籌碼資料。"},
         "ETF": {"available": True, "lazy": True, "note": "點開分頁後才載入最近有效 ETF 排名。"},
@@ -3293,7 +3274,6 @@ def _build_workbench_core_payload(uid):
     }
     rows=[]
 
-    # 只做兩次極輕量快照讀取；任何一份失敗都不能阻塞另一份。
     try:
         snap = _load_persisted_screener_snapshot("blackhorse")
         if snap:
@@ -3309,41 +3289,6 @@ def _build_workbench_core_payload(uid):
         print(f"⚠️ 工作台黑馬快照讀取失敗：{exc}")
         sources["黑馬"]["note"]="黑馬資料暫時無法載入，其他來源不受影響。"
 
-    try:
-        radar = None
-        if _is_taiwan_intraday_window():
-            try:
-                radar = _load_recent_live_radar_snapshot(max_age_seconds=RADAR_LIVE_SNAPSHOT_MAX_AGE_SECONDS)
-            except Exception as exc:
-                print(f"⚠️ 工作台盤中雷達快照略過：{exc}")
-        if radar:
-            sources["雷達"].update({"available": True,
-                "date": str(radar.get("source_date") or "未標日期"),
-                "computed_at": str(radar.get("scan_finished_at") or ""),
-                "intraday": True, "source": "盤中雷達快照"})
-        else:
-            radar = _load_persisted_screener_snapshot("radar")
-            if radar:
-                sources["雷達"].update({"available": True,
-                    "date": str(radar.get("source_date") or "未標日期"),
-                    "computed_at": str(radar.get("computed_at") or ""),
-                    "intraday": False, "source": "最近已保存雷達資料"})
-        if radar:
-            radar_rows = _workbench_screener_rows("radar", radar)
-            rows.extend(radar_rows)
-            if not radar_rows:
-                sources["雷達"].update({"no_candidates": True,
-                    "note": "完整掃描已完成，但目前沒有通過雷達條件的標的。"})
-        else:
-            started = _start_screener_background_refresh(
-                "radar", intraday=_is_taiwan_intraday_window(),
-                radar_deep_limit=RADAR_SCHEDULED_DEEP_SCAN_LIMIT if _is_taiwan_intraday_window() else None)
-            sources["雷達"].update(_screener_refresh_status("radar", started))
-            print("⚠️ 工作台首屏雷達快照不可用，背景重建%s" % ("已啟動" if started else "已在執行"))
-    except Exception as exc:
-        print(f"⚠️ 工作台雷達快照讀取失敗：{exc}")
-        sources["雷達"]["note"]="雷達資料暫時無法載入，其他來源不受影響。"
-
     # 分數變化不再阻塞首屏；點開黑馬／成效時再讀取。
     server_time=taiwan_now().isoformat()
     for meta in sources.values():
@@ -3358,7 +3303,7 @@ def _build_workbench_core_payload(uid):
            "score_changes":[],
            "market_open":bool(_is_taiwan_intraday_window()),
            "server_time":server_time,
-           "note":"首屏只讀已保存的黑馬／雷達資料；分數變化、成效、轉折、籌碼、ETF、持股與排行均延後載入。"}
+           "note":"首屏只讀已保存的黑馬資料；雷達、分數變化、成效、轉折、籌碼、ETF、持股與排行均延後載入。"}
     with _workbench_snapshot_cache_lock:
         _workbench_snapshot_cache[cache_key]={"at":time.time(),"value":value}
     return value
@@ -3376,19 +3321,12 @@ def _mark_caution(rows):
 
 def _workbench_source_payload(uid, source):
     source=str(source or "").strip()
-    if source in ("黑馬","雷達"):
-        mode="blackhorse" if source=="黑馬" else "radar"
+    if source=="黑馬":
+        mode="blackhorse"
         snap = None
         snap_source = ""
         # 選股台必須先吃既有的程序內快照；只有沒有記憶體快取時才落到 Supabase。
         # 這是入口效能的關鍵：warmup 已經算好的結果不應再次建立 DB 讀取瓶頸。
-        if mode == "radar" and _is_taiwan_intraday_window():
-            try:
-                snap = _load_recent_live_radar_snapshot(max_age_seconds=RADAR_LIVE_SNAPSHOT_MAX_AGE_SECONDS)
-                if snap:
-                    snap_source = "盤中雷達快照"
-            except Exception as exc:
-                print(f"⚠️ 工作台讀取盤中雷達快照失敗：{exc}")
         if not snap:
             try:
                 snap, snap_source = _screener_recent_snapshot(mode)
@@ -3398,10 +3336,7 @@ def _workbench_source_payload(uid, source):
         rows=_mark_caution(_workbench_screener_rows(mode, snap)) if snap else []
         # 快照缺失／過期／無效空清單不能被偽裝成「已載入 0 檔」；啟動背景重建並讓前端輪詢。
         if not snap:
-            in_market = (mode == "radar" and _is_taiwan_intraday_window())
-            started = _start_screener_background_refresh(
-                mode, intraday=in_market,
-                radar_deep_limit=RADAR_SCHEDULED_DEEP_SCAN_LIMIT if in_market else None)
+            started = _start_screener_background_refresh(mode)
             refresh_status = _screener_refresh_status(mode, started)
             return {"ok":True,"source":source,"rows":[],"score_changes":[],
                     "meta":{"available":False,**refresh_status,
@@ -3412,32 +3347,24 @@ def _workbench_source_payload(uid, source):
                             "note": refresh_status["note"]}}
         # 黑馬首屏只讀快照；今日分數變化需要額外資料庫比對，不能阻塞首屏。
         changes=[]
-        stale = bool(not _screener_snapshot_valid_for_today(snap)) if mode == "radar" else _blackhorse_snapshot_due(snap)[0]
+        stale = _blackhorse_snapshot_due(snap)[0]
         refresh_status = {}
         if stale:
             started = _start_screener_background_refresh(mode, intraday=_is_taiwan_intraday_window())
             refresh_status = _screener_refresh_status(mode, started)
-        empty_radar = (mode == "radar" and not rows)
-        diagnostics = ((snap or {}).get("radar_diagnostics") or
-                       ((snap or {}).get("source_meta") or {}).get("radar_diagnostics") or {})
-        deep_count = int(diagnostics.get("deep_candidate_count") or 0)
-        qualified_count = int(diagnostics.get("spark_qualified_count") or 0)
-        scan_limited = bool(mode == "radar" and deep_count and qualified_count > deep_count)
         market_open = bool(_is_taiwan_intraday_window())
         return {"ok":True,"source":source,"rows":rows,"score_changes":changes,
                 "meta":{"available":True,
                         "building":bool(refresh_status.get("building")),
                         "stale":stale, "deferred":bool(refresh_status.get("deferred")),
-                        "no_candidates":empty_radar,
-                        "scan_limited":scan_limited,"deep_scanned":deep_count,
                         "intraday": market_open,
                         "market_open": market_open,
                         "computed_at": str((snap or {}).get("computed_at") or ""),
                         "quote_date": ((snap or {}).get("source_meta") or {}).get("quote_date"),
                         "quote_date_min": ((snap or {}).get("source_meta") or {}).get("quote_date_min"),
                         "unknown_quote_count": ((snap or {}).get("source_meta") or {}).get("unknown_quote_count", 0),
-                        "refresh_interval_seconds": 1800 if mode == "blackhorse" else 600,
-                        "note": (refresh_status.get("note", "") if stale else "完整掃描已完成，但目前沒有通過雷達條件的標的。" if empty_radar else ""),
+                        "refresh_interval_seconds": 1800,
+                        "note": (refresh_status.get("note", "") if stale else ""),
                         "date":str((snap or {}).get("source_date") or "未標日期"),
                         "source":snap_source or "最近已保存資料"}}
     if source=="持股":
@@ -3609,6 +3536,8 @@ def web_workbench_quotes(uid):
 @web_login_required
 def web_screener(uid):
     mode = request.args.get("mode", "blackhorse")
+    if mode == "radar":
+        return redirect("/web/workbench?tab=雷達")
     if mode == "review" and request.args.get("legacy") != "1":
         return redirect("/web/workbench?tab=成效")
     detail_request = request.args.get("detail") == "1"

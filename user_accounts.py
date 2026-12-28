@@ -1469,6 +1469,4 @@ def _is_web_preload():
     if (request.method != "GET" or request.args.get("fragment") != "1"
             or request.headers.get("X-StockBot-Preload") != "1"):
         return False
-    if request.path == "/web/api/workbench/source":
-        return request.args.get("source") == "雷達" and set(request.args) <= {"fragment", "t", "source"}
-    return (request.path in WEB_PRELOAD_PATHS) and set(request.args) <= {"fragment", "t"}
+    return request.path in WEB_PRELOAD_PATHS and set(request.args) <= {"fragment", "t"}

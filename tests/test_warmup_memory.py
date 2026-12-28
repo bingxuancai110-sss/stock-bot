@@ -102,7 +102,7 @@ class WarmupMemoryTests(unittest.TestCase):
                   _run_taiex_reduction_alerts=lambda: 'signals checked',
                   _background_work_memory_safe=Mock(return_value=False),
                   _current_process_rss_bytes=lambda: 400 * 1024**2,
-                  LIGHT_STAGE_RESERVE_MB=100, RADAR_LIGHT_SCAN_RESERVE_MB=96, RADAR_SCHEDULED_DEEP_SCAN_LIMIT=240,
+                  LIGHT_STAGE_RESERVE_MB=100, RADAR_LIGHT_SCAN_RESERVE_MB=96,
                   _revenue_cache={}, _valuation_cache={},
                   _load_etf_product_ranking_snapshot=lambda: ({'old': True}, False, 'old'),
                   _taiwan_post_close=lambda: True,
@@ -110,7 +110,7 @@ class WarmupMemoryTests(unittest.TestCase):
         exec(self.code['_guarded_background_stage'], ns)
         exec(self.code['_do_warmup'], ns)
         result = ns['_do_warmup']()
-        self.assertIn('保留網站記憶體', result)
+        self.assertIn('排行榜 失敗', result)
         for name in names:
             ns[name].assert_not_called()
         research.assert_not_called()

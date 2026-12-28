@@ -81,17 +81,14 @@ def test_explicit_small_depth_normalizes_and_caps_history_workers(limit):
     assert ns['compute_screener_rows'].call_args.kwargs['radar_deep_limit']==4
     assert ns['compute_screener_rows'].call_args.kwargs['price_workers']==2
 
-def test_workbench_api_exposes_actual_deferred_status_and_limited_scope():
+def test_workbench_api_exposes_actual_deferred_status():
     ns=producer(False)
     ns.update(_is_taiwan_intraday_window=lambda:False,_screener_recent_snapshot=lambda mode:(None,''),
-              _screener_snapshot_valid_for_today=lambda snap:True,
+              _blackhorse_snapshot_due=lambda snap:(False,0),
               _mark_caution=lambda rows:rows,_workbench_screener_rows=lambda mode,snapshot:[])
     install(ns,'_workbench_source_payload')
-    payload=ns['_workbench_source_payload']('fixture-user','雷達')
+    payload=ns['_workbench_source_payload']('fixture-user','黑馬')
     assert payload['ok'] and not payload['meta']['available'] and not payload['meta']['building'] and payload['meta']['deferred']
-    ns['_screener_recent_snapshot']=lambda mode:({'rows':[{}],'source_meta':{'radar_diagnostics':{'deep_candidate_count':4,'spark_qualified_count':1600}}},'fixture')
-    payload=ns['_workbench_source_payload']('fixture-user','雷達')
-    assert payload['meta']['scan_limited'] and payload['meta']['deep_scanned']==4
 
 
 @pytest.mark.parametrize('used,allowed',[(380,True),(415,True),(416,False),(480,False)])
@@ -104,25 +101,25 @@ def test_bounded_scan_admission_with_realistic_512mib_baseline(monkeypatch,used,
 
 
 @pytest.mark.parametrize('admitted',[True,False])
-def test_stale_radar_retains_old_rows_and_date_while_requesting_one_rebuild(admitted):
+def test_stale_blackhorse_retains_old_rows_and_date_while_requesting_one_rebuild(admitted):
     ns=producer(admitted)
     snapshot={'source_date':'2026-11-16','rows':[{'code':'2330'}]}
     ns.update(_is_taiwan_intraday_window=lambda:False,_screener_recent_snapshot=lambda mode:(snapshot,'shared'),
-              _screener_snapshot_valid_for_today=lambda snap:False,
+              _blackhorse_snapshot_due=lambda snap:(True,0),
               _mark_caution=lambda rows:rows,_workbench_screener_rows=lambda mode,snap:snap['rows'])
     install(ns,'_workbench_source_payload')
     for _ in range(2):
-        result=ns['_workbench_source_payload']('fixture-user','雷達')
+        result=ns['_workbench_source_payload']('fixture-user','黑馬')
         assert result['rows']==snapshot['rows'] and result['meta']['date']=='2026-11-16'
         assert result['meta']['stale'] and result['meta']['building'] is admitted
         assert result['meta']['deferred'] is not admitted
     assert ns['_BACKGROUND_JOB_EXECUTOR'].submit.call_count==int(admitted)
 
 
-def test_current_radar_does_not_queue_another_scan():
+def test_current_blackhorse_does_not_queue_another_scan():
     ns=producer();ns.update(_is_taiwan_intraday_window=lambda:False,
         _screener_recent_snapshot=lambda mode:({'rows':[{'code':'2330'}],'source_date':'2026-11-17'},'shared'),
-        _screener_snapshot_valid_for_today=lambda snap:True,_mark_caution=lambda rows:rows,_workbench_screener_rows=lambda mode,snap:snap['rows'])
+        _blackhorse_snapshot_due=lambda snap:(False,0),_mark_caution=lambda rows:rows,_workbench_screener_rows=lambda mode,snap:snap['rows'])
     install(ns,'_workbench_source_payload')
-    assert not ns['_workbench_source_payload']('fixture-user','雷達')['meta']['stale']
+    assert not ns['_workbench_source_payload']('fixture-user','黑馬')['meta']['stale']
     ns['_BACKGROUND_JOB_EXECUTOR'].submit.assert_not_called()

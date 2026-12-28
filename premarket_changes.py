@@ -336,23 +336,6 @@ def _pick_events(today, yesterday):
     return events
 
 
-def _radar_events(today, yesterday):
-    old = {x["code"]: x for x in yesterday or []}
-    new = {x["code"]: x for x in today or []}
-    events = []
-    entered = sorted(set(new) - set(old))
-    if entered:
-        names = "、".join(new[c]["name"] for c in entered[:4])
-        stocks = [new[c].get("notice_stock") or {"code": c, "name": new[c]["name"]} for c in entered]
-        events.append(_event("A" if len(entered) < 3 else "S", "radar", f"雷達新增 {len(entered)} 檔訊號", names, "radar_entered", {"codes": entered, "stocks": stocks}))
-    for code in sorted(set(new) & set(old)):
-        before, after = old[code].get("breakout"), new[code].get("breakout")
-        if before != after and after:
-            events.append(_event("S" if "跌破" in after else "A", "breakout", f"{new[code]['name']} 出現{after}",
-                "今日雷達型態狀態與前一交易日不同。", f"breakout_{code}", {"code": code, "old": before, "new": after}))
-    return events
-
-
 def _institutional_events(current, previous):
     events = []
     old = previous or {}
@@ -519,7 +502,6 @@ def build_global_events(snapshot, previous):
         return []
     events = []
     events += _pick_events(snapshot["blackhorse"], previous.get("blackhorse"))
-    events += _radar_events(snapshot["radar"], previous.get("radar"))
     events += _market_events(snapshot["market"], previous.get("market"))
     events += _institutional_events(snapshot.get("institutional", {}), previous.get("institutional", {}))
     events += _news_events(snapshot["news"], previous.get("news"))
@@ -938,7 +920,7 @@ def web_premarket(uid):
         radar = snapshot.get("radar") or []
         radar_items = []
         for item in radar[:8]:
-            extra = item.get("breakout") or "雷達訊號"
+            extra = f'第 {item["rank"]} 名' if item.get("rank") else "雷達"
             radar_items.append(
                 f'<div class="premarket-row"><b>{text(item.get("name"))} '
                 f'<small>({text(item.get("code"))})</small></b><span>{text(extra)}</span></div>')
@@ -1033,7 +1015,7 @@ def web_premarket(uid):
 
         snapshot_sections = (
             section("🔥 黑馬前 5", "".join(blackhorse_items), "目前資料沒有黑馬資料") +
-            section("🚨 雷達訊號", "".join(radar_items), "目前資料沒有雷達資料") +
+            section("🚨 雷達強勢排行", "".join(radar_items), "目前資料沒有雷達資料") +
             section("📰 相關新聞", "".join(news_items), "目前資料沒有新聞資料") +
             section("🏦 法人資料", "".join(inst_items), "目前資料沒有法人資料")
         )

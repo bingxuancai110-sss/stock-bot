@@ -330,8 +330,9 @@ def read_events(cur, category, uid, today):
             seen.add(key)
         events.append((str(day), dict(title=title, detail=detail, observed_at=observed_at,
                                       evidence=evidence or {}, event_key=event_key, stocks=stocks)))
-    # 雷達一天掃幾十批，弱訊號與重複股票只留在雷達頁，通知台只放重點。
-    return focus_radar_feed(events)[:120]
+    # 上面是 2026-12 以前盤中一批一批掃的舊紀錄；現在一天一則，跟著收盤後的強勢排行走。
+    news = [(item["day"], item) for item in _snapshot(cur, "strength_list:board").get("news") or [] if item["day"] >= since.isoformat()]
+    return sorted(news + focus_radar_feed(events), key=lambda pair: pair[0], reverse=True)[:120]
 
 
 def read_zone_events(cur, uid, since):
@@ -510,7 +511,7 @@ def market_row(day, feeds):
     names = dict(pair for event in feeds.get("radar", ()) for pair in radar_names(event))
     if names:
         shown = list(names.values())
-        lines.append(("雷達", f"{len(names)} 檔新訊號", "、".join(shown[:4]) + ("…" if len(shown) > 4 else ""), escape(CATEGORIES["radar"][1], quote=True)))
+        lines.append(("雷達", f"{len(names)} 檔新上榜", "、".join(shown[:4]) + ("…" if len(shown) > 4 else ""), escape(CATEGORIES["radar"][1], quote=True)))
     for event in feeds.get("etf_reports", ())[:1]:
         funds = event.get("funds") or []
         lines.append(("ETF 日報", f'{event["fund_count"]} 檔有異動', "、".join(fund["name"] for fund in funds[:2]) + ("…" if len(funds) > 2 else ""),

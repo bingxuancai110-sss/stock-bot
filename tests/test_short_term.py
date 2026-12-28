@@ -685,23 +685,6 @@ def test_technical_deep_coverage_includes_each_sector_without_forcing_entries():
     assert any(sectors[c]=='傳產' for c in chosen)
 
 
-def test_radar_producer_is_independent_from_short_term_refresh():
-    import ast,threading
-    from pathlib import Path
-    source=main_source()
-    block=source.split('def _do_scheduled_radar_live_snapshot():',1)[1].split('\n@app.route',1)[0]
-    node=ast.parse('def _do_scheduled_radar_live_snapshot():'+block).body[0]
-    svc=Mock();ns=dict(_is_taiwan_intraday_window=lambda:True,
-        _SCREENER_REFRESH_LOCK=threading.Lock(),_SCREENER_REFRESH_RUNNING={},
-        compute_screener_rows=Mock(return_value=([{}],0,None)),
-        RADAR_SCHEDULED_DEEP_SCAN_LIMIT=4,RADAR_LIVE_SNAPSHOT_INTERVAL_SECONDS=600,
-        _short_term_service=svc,taiwan_now=lambda:datetime(2026,11,18,10))
-    exec(compile(ast.Module(body=[node],type_ignores=[]),'<actual-radar-producer>','exec'),ns)
-    assert '已完成' in ns['_do_scheduled_radar_live_snapshot']()
-    svc.refresh_from_radar.assert_not_called()
-    svc.payload.assert_not_called()
-    assert not ns['_SCREENER_REFRESH_RUNNING']['radar']
-
 @pytest.mark.parametrize('events,active,provisional,expected',[
  ([],False,False,'waiting'),([],True,False,'held'),
  ([dict(type='entry')],True,False,'held'),

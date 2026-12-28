@@ -44,9 +44,8 @@ from market_index import (
 from monthly_revenue import _revenue_cache, fetch_monthly_revenue
 from page_shell import plain_text_page
 from pick_records import (
-    LIGHT_STAGE_RESERVE_MB, RADAR_SCHEDULED_DEEP_SCAN_LIMIT, _DEFERRED_SNAPSHOT,
-    _load_persisted_screener_snapshot, _queue_today_picks, _radar_rule_picks, _ranked_picks,
-    _record_closing_picks, save_industry_recent_performance, save_picks, save_turning_picks,
+    LIGHT_STAGE_RESERVE_MB, _DEFERRED_SNAPSHOT, _queue_today_picks, _ranked_picks, _record_closing_picks,
+    save_industry_recent_performance, save_picks, save_turning_picks,
 )
 from position_history import archive_monthly_reviews_if_due
 from positions_store import get_positions, merge_positions
@@ -63,12 +62,9 @@ from review_store import (
     review_refresh_state,
 )
 from screener_engine import (
-    RADAR_LIGHT_SCAN_RESERVE_MB, RADAR_LIVE_SNAPSHOT_INTERVAL_SECONDS,
-    RADAR_LIVE_SNAPSHOT_REFRESH_DUE_SECONDS, _SCREENER_REFRESH_ERRORS, _SCREENER_REFRESH_LOCK,
-    _SCREENER_REFRESH_RUNNING, _blackhorse_snapshot_due, _do_scheduled_radar_live_snapshot,
-    _load_recent_live_radar_snapshot, _maybe_start_scheduled_blackhorse_refresh, _screener_recent_snapshot,
-    _screener_snapshot_valid_for_today, _screener_source_date, _start_screener_background_refresh,
-    compute_screener_rows,
+    RADAR_LIGHT_SCAN_RESERVE_MB, _SCREENER_REFRESH_LOCK, _SCREENER_REFRESH_RUNNING,
+    _blackhorse_snapshot_due, _maybe_start_scheduled_blackhorse_refresh, _screener_recent_snapshot,
+    _start_screener_background_refresh, compute_screener_rows,
 )
 from shared_snapshots import _save_shared_data_snapshot
 from stock_news import fetch_stock_news
@@ -77,7 +73,9 @@ from stock_quotes import (
     get_realtime_stocks_bulk,
 )
 from stock_valuation import _valuation_cache, fetch_valuation
-from swing_jobs import _queue_caution, _queue_monthly_list, _queue_monthly_reminder, _queue_swing_list
+from swing_jobs import (
+    _queue_caution, _queue_monthly_list, _queue_monthly_reminder, _queue_strength_list, _queue_swing_list,
+)
 from trades_page import _queue_trim_signal
 from tw_calendar import (
     _is_taiwan_intraday_window, _taiwan_post_close, as_taiwan_datetime, is_twse_trading_day, taiwan_now,
@@ -85,6 +83,7 @@ from tw_calendar import (
 )
 from user_accounts import _admin_format_time, _is_web_preload, get_notify_users, get_user_watchlist
 from watchlist_scores import compute_watchlist_scores, save_watchlist_scores
+from watch_tags import load_strength_board
 from web_app import _stockbot_background_jobs_enabled, app
 from zone_notices import _queue_zone_close
 
@@ -93,9 +92,8 @@ from zone_notices import _queue_zone_close
 def collect_daily_snapshot(snapshot_date=None):
     snapshot_date = snapshot_date or taiwan_today()
     blackhorse_rows, _, _ = compute_screener_rows("blackhorse")
-    radar_rows, _, _ = compute_screener_rows("radar")
     blackhorse = _normalise_pick_rows(sorted(blackhorse_rows or [], key=lambda x: x.get("score") if x.get("score") is not None else -1, reverse=True), "blackhorse")[:20]
-    radar = _normalise_pick_rows(radar_rows, "radar")[:50]
+    radar = _normalise_pick_rows((load_strength_board() or {}).get("rows"), "radar")
     market = _current_market()
     news = fetch_stock_news("台股 OR 台積電 OR 聯準會", max_items=20, within_hours=36) or []
     institutional = {}
@@ -966,6 +964,9 @@ def _do_daily_snapshot(core_only_recovery=False):
         for idx, mode in enumerate(modes):
             if idx < start:
                 continue
+            if mode == "radar":             # 雷達排好名次時自己記，這裡不用掃
+                _job_mark_progress(job_name, "picks", idx + 1, len(modes))
+                continue
             if mode != "turning" and _record_closing_picks(mode):
                 picks_saved += 5
                 _job_mark_progress(job_name, "picks", idx + 1, len(modes))
@@ -978,7 +979,7 @@ def _do_daily_snapshot(core_only_recovery=False):
                     picks_saved += save_turning_picks()
                 else:
                     rows, _skipped, _mom = compute_screener_rows(mode)
-                    picks_saved += save_picks(mode, _radar_rule_picks(rows) if mode == "radar" else _ranked_picks(rows))
+                    picks_saved += save_picks(mode, _ranked_picks(rows))
             except Exception as exc:
                 print(f"❌ {mode} 選股名單快照失敗，繼續後續階段: {exc}")
                 pick_failures.append(mode)
@@ -1322,39 +1323,6 @@ def _do_warmup():
         print(f"❌ 預熱持股行情失敗: {e}")
         done.append("持股行情 失敗")
 
-    # 順便把雷達的候選池也算好，使用者進來就是快取命中；
-    # 黑馬不在這裡掃：全市場掃描佔用最多，黑馬名單由選股頁和收盤快照更新。
-    # compute_screener_rows 會在完整計算後保存 rows，若已命中持久化快照則不重掃 Yahoo。
-    for mode in ("radar",):
-        # Warmup has already prepared the critical shared datasets above. Full-market
-        # scanners are optional; on a small single web instance, preserve page and
-        # trade availability when memory headroom is low.
-        if not _background_work_memory_safe(reserve_mb=RADAR_LIGHT_SCAN_RESERVE_MB, label=f"預熱 {mode}"):
-            done.append(f"{mode} 略過（保留網站記憶體；沿用最近資料）")
-            continue
-        stage_started = time.perf_counter()
-        try:
-            rows, _s, _m = compute_screener_rows(
-                mode,
-                # 預熱和盤中 producer 使用相同候選覆蓋率；由引擎分批補抓歷史。
-                radar_deep_limit=(RADAR_SCHEDULED_DEEP_SCAN_LIMIT
-                                  if mode == "radar" else None),
-                price_workers=2 if mode == "radar" else 4,
-            )
-            persisted = _load_persisted_screener_snapshot(mode)
-            elapsed = time.perf_counter() - stage_started
-            if persisted and _screener_snapshot_valid_for_today(persisted):
-                done.append(f"{mode} {len(rows)} 檔（資料 {persisted.get('source_date') or '未標日期'}；{elapsed:.1f}s）")
-            else:
-                source_date = (persisted or {}).get("source_date") or "未標日期"
-                latest_date = _screener_source_date() or "未知"
-                print(f"⚠️ 預熱 {mode} 快照未命中：快照資料日={source_date}，最新法人資料日={latest_date}，耗時={elapsed:.1f}s")
-                done.append(f"{mode} {len(rows)} 檔（資料未命中；{elapsed:.1f}s）")
-        except Exception as e:
-            elapsed = time.perf_counter() - stage_started
-            print(f"❌ 預熱 {mode} 失敗（{elapsed:.1f}s）: {e}")
-            done.append(f"{mode} 失敗（{elapsed:.1f}s）")
-
     # 排行榜在正式收盤後整合；台股 13:30 收盤，不必等到 16:00。
     # 週末則使用最近一個交易日的已保存快照。
     if taiwan_today().weekday() >= 5 or _taiwan_post_close():
@@ -1562,6 +1530,10 @@ def _market_monitor_tick():
         except Exception as exc:
             print(f"波段清單暫緩：{type(exc).__name__}", flush=True)
         try:
+            _queue_strength_list()
+        except Exception as exc:
+            print(f"雷達排名暫緩：{type(exc).__name__}", flush=True)
+        try:
             _queue_caution()
         except Exception as exc:
             print(f"避雷暫緩：{type(exc).__name__}", flush=True)
@@ -1642,33 +1614,19 @@ def cron_short_term_live():
 
 @app.route("/cron/radar-live", methods=["POST", "GET"])
 def cron_radar_live():
-    """既有盤中排程會檢查雷達與短線快照。"""
+    """盤中每十分鐘叫一次：關鍵價通知、短線快照、黑馬更新。雷達改成收盤後才排，這裡不再掃。"""
     secret = request.args.get("token")
     expected_secret = os.environ.get("CRON_SECRET")
     if not expected_secret or secret != expected_secret:
         abort(403)
     if not _is_taiwan_intraday_window():
-        return "目前非台股一般盤中時段，未啟動盤中雷達資料。", 200
-    # 只抓一批報價，很輕；放在記憶體檢查前面，雷達暫緩時通知照樣會送。
+        return "目前非台股一般盤中時段，沒有要更新的。", 200
+    # 只抓一批報價，很輕；放在記憶體檢查前面，其他更新暫緩時通知照樣會送。
     threading.Thread(target=_key_level_tick, name="key-level-alerts", daemon=True).start()
     short_term_service = _short_term_service
     if short_term_service and short_term_service.intraday():
         run_in_background("短線盤中更新檢查", lambda: short_term_service.payload(schedule=True, quote_only=True))
-    if not _background_work_memory_safe(reserve_mb=RADAR_LIGHT_SCAN_RESERVE_MB, label="盤中雷達"):
-        with _SCREENER_REFRESH_LOCK:
-            _SCREENER_REFRESH_ERRORS["radar"] = time.monotonic()
-        print("⚠️ 雷達盤中排程暫緩：回收快取後仍無足夠記憶體，未完成更新", flush=True)
-        return "目前網站記憶體負載較高，已保留最近雷達快照並略過本輪掃描。", 200
-    # If Radar is already fresh, use this idle cron tick to refresh Blackhorse if due.
-    # If Radar needs a full scan, Blackhorse is queued from the Radar completion path,
-    # after the global screener compute lock has been released.
-    if _load_recent_live_radar_snapshot(max_age_seconds=RADAR_LIVE_SNAPSHOT_REFRESH_DUE_SECONDS):
-        _maybe_start_scheduled_blackhorse_refresh()
-        return (f"最近 {RADAR_LIVE_SNAPSHOT_INTERVAL_SECONDS // 60} 分鐘已有盤中雷達資料；已檢查黑馬更新，本次雷達略過。", 200)
-    with _SCREENER_REFRESH_LOCK:
-        radar_scan_running = bool(_SCREENER_REFRESH_RUNNING.get("radar"))
-    if radar_scan_running:
-        return "已有雷達背景掃描正在執行，本次排程略過。", 200
-    return run_in_background("盤中雷達快照", _do_scheduled_radar_live_snapshot), 200
+    started = _maybe_start_scheduled_blackhorse_refresh()
+    return "已檢查關鍵價；黑馬" + ("開始更新。" if started else "還不用更新或暫緩。"), 200
 
 _short_term_service = None

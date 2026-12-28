@@ -2452,9 +2452,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
   }}
 
   function preloadDataPath(path) {{
-    if (path === '/web/workbench') return '/web/api/workbench/source?source=' + encodeURIComponent('雷達');
-
-    return '';
+    return '';       // 目前沒有哪一頁需要另外預抓資料
   }}
 
   function preloadDataKey(url) {{

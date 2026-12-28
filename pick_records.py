@@ -25,7 +25,7 @@ def _sync_today_pick_factors_from_screener_snapshot(mode):
     不從其他日期猜資料，也不覆蓋已有的非 NULL 歷史值。
     """
     mode = str(mode or "").strip()
-    if mode not in ("blackhorse", "radar"):
+    if mode != "blackhorse":
         return 0
     snap = _load_persisted_screener_snapshot(mode)
     if not snap or not isinstance(snap.get("rows"), list):
@@ -632,7 +632,7 @@ def _record_closing_picks(mode):
         return True
     if computed.date() > day and is_twse_trading_day(computed.date()) and computed.hour >= 9:
         return False  # 隔天盤中重算的，價格已經不是那天的收盤
-    ranked = _radar_rule_picks(snap["rows"]) if mode == "radar" else _ranked_picks(snap["rows"])
+    ranked = _ranked_picks(snap["rows"])
     if not ranked:
         return True  # 今天沒有符合條件的股票，不用再試
     return bool(save_picks(mode, ranked, pick_date=day))
@@ -647,10 +647,10 @@ def _queue_today_picks(now):
             or not is_twse_trading_day(day)):
         return
     done = job["done"].setdefault(day, set())
-    if len(done) == 3:
+    if len(done) == 2:
         return
     job["at"] = time.time()
-    for mode in ("blackhorse", "radar", "turning"):
+    for mode in ("blackhorse", "turning"):          # 雷達排好名次時自己記
         if mode in done:
             continue
         try:
@@ -759,6 +759,11 @@ def save_picks(mode, rows, top_n=5, pick_date=None):
         return 0
     finally:
         release_db_connection(conn)
+
+
+def save_picks_once(mode, rows, day):
+    """那天已經記過就不動，回傳那天是否已有紀錄。沒有股票可記也算完成。"""
+    return not rows or _has_picks(mode, day) or bool(save_picks(mode, rows, pick_date=day))
 
 
 def get_picks_since(mode, days=90):
@@ -1266,23 +1271,3 @@ def _radar_snapshot_matches_policy(snapshot):
                 and not any(is_etf(str(row.get("code") or ""))
                             for row in snapshot.get("rows", []) if isinstance(row, dict)))
 
-
-def _radar_rule_picks(rows):
-    """雷達挑法 (2026-12 回測後)：收盤創 20／60 日新高、當天漲但不到 3%、量不到均量 1.5 倍，
-    成交金額大的排前面。分數、爆量、大漲在回測裡都是反指標，所以不再拿來挑。"""
-    def number(value):
-        try:
-            value = float(value)
-        except (TypeError, ValueError):
-            return None
-        return value if math.isfinite(value) else None
-
-    picked = []
-    for row in rows or []:
-        if not isinstance(row, dict) or row.get("breakout") not in ("季線新高", "破月高"):
-            continue
-        pct, ratio = number(row.get("pct")), number(row.get("vol_ratio"))
-        if pct is None or ratio is None or not (0 < pct < 3 and 0 <= ratio < 1.5):
-            continue
-        picked.append(row)
-    return sorted(picked, key=lambda r: number(r.get("turnover")) or 0.0, reverse=True)
