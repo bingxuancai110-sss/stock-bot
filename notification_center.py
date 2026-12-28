@@ -556,6 +556,10 @@ def _day_title(day, today):
     return "今天" if ago == 0 else "昨天" if ago == 1 else f'{when.month}/{when.day} 週{"一二三四五六日"[when.weekday()]}'
 
 
+# 只有收不到通知的手機看得到（push-invite.js 加上 sb-push-off），按了打開詢問卡片。
+PUSH_ROW = '<button type="button" class="notice-push" data-push-open><b>手機通知還沒開</b><span>選擇要收哪些 ›</span></button>'
+
+
 def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), prices=(), today=None):
     """一條清單、一天一組：你的通知在前，市場消息合成最後一列。category 只用來從手機通知點進來時只看那一類。"""
     today = today or datetime.now(TAIPEI).date()
@@ -593,7 +597,7 @@ def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), pr
     status = "".join(f'<p class="notice-center-empty" role="status">{note}</p>' for note in notes)
     from zone_alerts import LIST_CSS, waiting as waiting_list
     from price_alerts import waiting as waiting_prices
-    waiting = ((waiting_prices(prices) if "price" in only else "")
+    waiting = (PUSH_ROW + (waiting_prices(prices) if "price" in only else "")
                + (waiting_list(zones) if "zone" in only else "")
                + (ahead_block(feeds.get(AHEAD), today) if "holding_events" in only else ""))
     filtered = (f'<p class="notice-only">只看「{title}」<a data-app-nav="1" href="/web/notifications">看全部 ›</a></p>' if category != "all" else "")
@@ -602,7 +606,6 @@ def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), pr
       <a class="notice-home-link" data-app-nav="1" href="/web/portfolio"><span aria-hidden="true">‹</span> <b data-notice-return-label>返回首頁</b></a>
       <div class="notice-tools"><a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1" aria-label="重新整理">{_svg(REFRESH)}</a>
       <a class="notice-refresh" data-app-nav="1" href="/web/settings?s=notify" aria-label="通知設定">{_svg(SETTINGS)}</a></div></div>
-      <button type="button" class="notice-push" data-push-open><b>手機通知還沒開</b><span>選擇要收哪些 ›</span></button>
       {filtered}<div data-notice-panel="{category}" data-page="1" data-notice-ids="{notification_ids(shown_ids)}">{waiting}{status}{feed}</div>
     </section>'''
 
