@@ -103,6 +103,8 @@ JS = """<script>window.sbLive=window.sbLive||(function(){
     var box=row.querySelector('[data-live-box]'),price=row.querySelector('[data-live-price]'),change=row.querySelector('[data-live-pct]');
     if(!box||!price||!change)return;
     var mark=change.dataset.livePct==='mark',word={up:'漲停 ',down:'跌停 '}[q.lim]||'',day=row.querySelector('[data-live-old]');
+    /* 自選股的股價跟著外框的顏色走，換價格時顏色也要一起換 */
+    if(box.matches('.up,.down,.flat')){var v=Math.abs(q.pct)<0.005?0:q.pct;box.classList.toggle('up',v>0);box.classList.toggle('down',v<0);box.classList.toggle('flat',v===0)}
     price.textContent=num(q.price,mark);if(price.tagName==='DATA')price.value=q.price;
     change.innerHTML=(mark?'':(old?q.at+' ':'')+word)+pct(q.pct,mark);box.dataset.lim=q.lim;row.dataset.liveDone='1';
     if(day){day.hidden=!old;if(old)day.textContent=q.at}
