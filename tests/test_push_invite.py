@@ -64,16 +64,16 @@ def test_not_now_waits_longer_each_time_then_stops():
 
 
 def test_only_the_ticked_kinds_are_turned_on():
-    first = {"anomaly", "daily", "evExdiv", "evConference", "evMaterial", "evInsider"}
+    first = {"anomaly", "evExdiv", "evConference", "evMaterial", "evInsider"}
 
     def on(**cfg):
         return {kind for kind, ticked in run(**cfg)[2][0].items() if ticked}
 
     assert on(pick=[]) == first
     assert on(pick=["+evConference", "+swing"]) == first - {"evConference"} | {"swing"}
-    assert on(pick=["+trim"], prefs={"chosen": True, "daily": True}) == {"daily", "trim"}    # 以前選過的照舊
-    assert on(pick=["+daily"], fail="denied") == first - {"daily"}       # 之後在手機打開，也照這次勾的收
-    assert run(pick=["+daily"], prefs={"chosen": True, "daily": True})[1:] == [[True], []]   # 一個都沒勾不能按
+    assert on(pick=["+trim"], prefs={"chosen": True, "anomaly": True}) == {"anomaly", "trim"}    # 以前選過的照舊
+    assert on(pick=["+anomaly"], fail="denied") == first - {"anomaly"}       # 之後在手機打開，也照這次勾的收
+    assert run(pick=["+anomaly"], prefs={"chosen": True, "anomaly": True})[1:] == [[True], []]   # 一個都沒勾不能按
 
 
 def test_tour_asks_and_every_page_has_it():

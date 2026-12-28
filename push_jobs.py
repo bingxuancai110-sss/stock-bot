@@ -14,10 +14,10 @@ from futures_snapshot import _taiex_reduction_connect, _taiex_reduction_store
 from institutional_flows import check_data_integrity
 from leaderboard_data import build_leaderboard, clear_leaderboard_cache, save_leaderboard_rank_snapshots
 from leaderboard_page import _leaderboard_settlement_periods
-from line_links import _line_alert, _line_card, _line_page_url
+from line_links import _line_alert, _line_card, _line_page_url, _uses_app_push_only
 from line_messages import (
     PUSH_MAX_USERS, PUSH_MONTHLY_QUOTA, _apply_line_push_quota, _leaderboard_result, _line_feature_web_url,
-    _morning_message_with_app_push, push_to_users,
+    build_morning_push_message, push_to_users,
 )
 from linebot.models import TextSendMessage
 from market_index import fetch_taiex_official_close
@@ -484,9 +484,17 @@ def cron_taiex_reduction_status():
         return jsonify({"state": "error", "error": type(exc).__name__}), 503
 
 
+def _morning_line_message(user_id):
+    """LINE 盤前卡；標記成不轉送 App（管理員開著「LINE 也同時發送」時，App 也不會再收到）。"""
+    message = build_morning_push_message(user_id)
+    if message is not None:
+        message._app_push = False
+    return message
+
+
 @app.route("/cron/push-watchlist", methods=["POST", "GET"])
 def cron_push_watchlist():
-    """早上推播盤前簡報＋自選股摘要。受 PUSH_MAX_USERS 額度保護。"""
+    """早上的 LINE 盤前卡，只給管理員開通的 LINE 名單；App 的盤前簡報 12/28 已拿掉。"""
     secret = request.args.get("token")
     if secret != os.environ.get("CRON_SECRET"):
         abort(403)
@@ -494,7 +502,7 @@ def cron_push_watchlist():
         return "LINE 每日推播目前已由管理員關閉。", 200
     return run_in_background(
         "盤前推播",
-        lambda: push_to_users(get_notify_users(), _morning_message_with_app_push, "盤前推播")), 200
+        lambda: push_to_users([u for u in get_notify_users() if not _uses_app_push_only(u)], _morning_line_message, "盤前推播")), 200
 
 
 def _send_manual_leaderboard_settlement(target_ids, periods):
