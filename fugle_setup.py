@@ -78,9 +78,11 @@ def section_html(server_connected, slot_html):
         'alt="富果金鑰頁，上面有「登入富果」連結"><figcaption>富果網站的金鑰頁</figcaption></figure>'
         + _link(KEYS_URL, "打開富果金鑰頁"))
     step3 = _step(3, "產生金鑰，複製起來",
-        '<p>登入後在同一頁按新增 API Key（行情的），畫面會出現一長串英文和數字。'
-        '整串複製起來，不要手打。</p>'
-        '<p class="fg-soft">這串不要貼到群組，也不要截圖給別人。</p>')
+        '<p>登入後會看到「API 金鑰清單」，按右邊的<b>「新增 API 金鑰」</b>。</p>'
+        '<figure class="fg-shot"><img src="/static/fugle-guide/keys-add.jpg" width="840" height="500" loading="lazy" '
+        'alt="API 金鑰清單，右上方圈起「新增 API 金鑰」"><figcaption>富果金鑰頁（裁切放大）。紅框就是要按的地方。</figcaption></figure>'
+        '<p>清單裡出現一長串英文和數字後，整串複製起來，不要手打。</p>'
+        '<p class="fg-soft">產生金鑰代表同意富果的行情使用規範（不能轉給別人用）。這串不要貼到群組或截圖給人。</p>')
     if server_connected:
         step4 = _step(4, "回到這裡貼上，按「啟用」",
             '<div class="fg-mock" aria-hidden="true"><strong>行情 API Key</strong>'
