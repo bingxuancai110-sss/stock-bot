@@ -99,6 +99,16 @@ def test_tpex_falls_back_to_dated_csv_and_rejects_an_incomplete_file():
                       session, "tpex_ex")
 
 
+def test_expensive_stock_is_bought_in_odd_lots():
+    market = {"3661": dict(_market(), close=4125)}
+    signal = {"3661": {"SF05": dict(score=90, entry=True, keep=True, factors={}, reason="")}}
+    result = account_fund("SF05", {"cash": 10_000_000, "positions": {}}, market, signal, "2026-12-31",
+                          rebalance=True, ready=True)
+    bought = result[4][0]
+    assert bought["qty"] % 1000 and bought["symbol"] == "3661"
+    assert bought["gross"] <= 10_000_000 * result[3]["3661"]["target"]
+
+
 def test_mature_leaders_ties_and_cooldown():
     def new(etf):
         return dict(etf=etf, symbol="2330", bps=23, new_layout=True, industry="電子")

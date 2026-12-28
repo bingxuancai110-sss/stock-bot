@@ -147,7 +147,7 @@ def rules(fund=None):
               chips=("四分之三以上的 ETF 資料到齊才算", "連續 10 天齊全才開始買")),
         picked,
         _part("買", f'信念 {POLICY["entry"]} 分以上才買', "分數越高買越多，沒有夠好的就留現金。", art=_scale(),
-              chips=(f"平均一天成交 {lots}以上", "波動大的少買", "同產業太擠就少買")),
+              chips=("零股也買", f"平均一天成交 {lots}以上", "波動大的少買", "同產業太擠就少買")),
         _part("換", "一週調整一次", weekly, art=_week(any_day),
               chips=(f'差不到 {POLICY["buffer"] * 100:.0f} 個百分點不動', "用當天收盤價成交", "扣手續費、稅和滑價")),
         _part("賣", "每天檢查，碰到一項就賣", "跌停或停牌賣不掉，就等下一個交易日。", art=_stop(), chips=outs, out=True),

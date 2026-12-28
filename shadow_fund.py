@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 from math import isfinite, prod, sqrt
 
-VERSION = "shadow-1.3.0"
+VERSION = "shadow-1.4.0"
 EXECUTION_MODEL = "SAME_DAY_CLOSE_POST_DISCLOSURE"
 DISCLAIMER = "假設性模擬績效。盤後訊號以當日官方收盤價模擬成交，存在時點偏差。"
 FUNDS = {
@@ -15,9 +15,9 @@ FUNDS = {
     "SF05": ("BOT 綜合策略基金", "ETF 買盤 70%（前四種方法符合的取平均），加上營收 30%。"),
 }
 POLICY = {
-    "entry": 70, "exit": 50, "cash_factor": 1.5, "buffer": .01, "bps": 5,
+    "entry": 70, "exit": 50, "cash_factor": .5, "buffer": .01, "bps": 5,
     "starting_cash": 10_000_000, "units": 1_000_000,
-    "lot": 1000, "min_turnover": 20_000_000, "participation": .01,
+    "lot": 1, "min_turnover": 20_000_000, "participation": .01,
     "slippage": .001, "fee": .001425, "tax": .003,
     "stock_cap": None, "industry_cap": None,
     "composite_weights": (.70, .30),
