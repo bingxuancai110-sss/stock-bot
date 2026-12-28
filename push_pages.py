@@ -217,12 +217,43 @@ def _web_push_type_prefs(user_id):
         release_db_connection(conn)
 
 
+@app.route("/web/api/push/check", methods=["POST"])
+@web_login_required
+def web_push_check(uid):
+    """App 打開時問：這台的登記伺服器還有沒有。known=有、missing=沒有、other=登記在別的帳號。"""
+    if not _same_origin_json_post():
+        abort(403)
+    data = request.get_json(silent=True)
+    endpoint = str((data if isinstance(data, dict) else {}).get("endpoint") or "")
+    state = "missing"
+    try:
+        public_key = _web_push.vapid_public_key_b64(_web_push_private_key())
+        if endpoint:
+            conn = get_db_connection()
+            try:
+                cur = conn.cursor()
+                cur.execute("SELECT user_id FROM web_push_subscriptions WHERE endpoint = %s", (endpoint,))
+                row = cur.fetchone()
+                cur.close()
+            finally:
+                conn.rollback()
+                release_db_connection(conn)
+            if row:
+                state = "known" if str(row[0]) == str(uid) else "other"
+    except Exception as exc:
+        print(f"⚠️ App 推播登記檢查失敗：{type(exc).__name__}", flush=True)
+        return _push_json({"ok": False}, 503)
+    return _push_json({"ok": True, "state": state, "publicKey": public_key})
+
+
 @app.route("/web/api/push/subscribe", methods=["POST"])
 @web_login_required
 def web_push_subscribe(uid):
     if not _same_origin_json_post():
         abort(403)
-    sub = (request.get_json(silent=True) or {}).get("subscription") or {}
+    data = request.get_json(silent=True) or {}
+    sub = data.get("subscription") or {}
+    replaces = str(data.get("replaces") or "")  # 同一台手機的舊登記，換新時一起刪掉
     endpoint = str(sub.get("endpoint") or "")
     keys = sub.get("keys") or {}
     p256dh, auth = str(keys.get("p256dh") or ""), str(keys.get("auth") or "")
@@ -244,6 +275,8 @@ def web_push_subscribe(uid):
               SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh,
                   auth = EXCLUDED.auth, device = EXCLUDED.device
         """, (endpoint, uid, p256dh, auth, device))
+        if replaces and replaces != endpoint:
+            cur.execute("DELETE FROM web_push_subscriptions WHERE endpoint = %s AND user_id = %s", (replaces, uid))
         # 第一次開啟推播時，每日簡報與持股異常預設打開；之後尊重使用者自己的選擇。
         cur.execute("""
             INSERT INTO web_push_prefs (user_id, daily, anomaly) VALUES (%s, TRUE, TRUE)
@@ -257,6 +290,8 @@ def web_push_subscribe(uid):
         return _push_json({"ok": False}, 500)
     finally:
         release_db_connection(conn)
+    if data.get("renewed") is True:
+        print("🔁 App 推播登記失效，已自動補上", flush=True)
     _web_push_forget(uid)
     return _push_json({"ok": True, "devices": len(_web_push_subscriptions(uid))})
 
