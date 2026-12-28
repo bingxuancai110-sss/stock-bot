@@ -32,7 +32,7 @@
   if(!root||root.dataset.ready==='1')return;
   const panel=document.createElement('details'),panelLabel=document.createElement('summary');panel.id='stockbot-fugle-panel';panelLabel.textContent='富果行情 · 尚未啟用';panel.append(panelLabel,root);
   let mountFrame=0;
-  function mount(){mountFrame=0;const host=document.getElementById('app-page-content');if(!host)return;document.querySelectorAll('#quote-lab').forEach(x=>{if(x!==root)x.remove();});const slotHere=host.querySelector('[data-fugle-slot]');panel.hidden=!!config.background_enabled&&location.pathname!=='/web/quote-lab'||!(/^\/web\/(more|quote-lab)\/?$/.test(location.pathname)||(location.pathname==='/web/settings'&&slotHere));const card=slotHere&&slotHere.closest('section');if(card)card.hidden=!!config.background_enabled;panel.classList.toggle('is-compact',location.pathname!=='/web/quote-lab');const slot=panel.hidden?null:slotHere;const parent=panel.hidden?document.body:(slot||host);if(panel.parentNode!==parent){if(panel.hidden||slot)parent.appendChild(panel);else parent.prepend(panel);}if(location.pathname==='/web/quote-lab')panel.open=true;}
+  function mount(){mountFrame=0;const host=document.getElementById('app-page-content');if(!host)return;document.querySelectorAll('#quote-lab').forEach(x=>{if(x!==root)x.remove();});const slotHere=host.querySelector('[data-fugle-slot]');panel.hidden=!!config.background_enabled&&location.pathname!=='/web/quote-lab'||!(/^\/web\/quote-lab\/?$/.test(location.pathname)||(location.pathname==='/web/settings'&&slotHere));panel.classList.toggle('is-compact',location.pathname!=='/web/quote-lab');const slot=panel.hidden?null:slotHere;const parent=panel.hidden?document.body:(slot||host);if(panel.parentNode!==parent){if(panel.hidden||slot)parent.appendChild(panel);else parent.prepend(panel);}if(location.pathname==='/web/quote-lab'||!panel.hidden&&slot)panel.open=true;}
   function queueMount(){if(!mountFrame)mountFrame=requestAnimationFrame(mount);}
   mount();
   root.dataset.ready='1';
@@ -186,7 +186,7 @@
       if(!running||mine!==generation)return false;
       if(data.ok!==true||!Array.isArray(data.holdings)||data.holdings.some(h=>!h||!/^\d{4,6}[A-Z]?$/.test(h.code))||new Set(data.holdings.map(h=>h.code)).size!==data.holdings.length)throw new Error('invalid holdings');
       const nextAll=data.holdings.map(h=>h.code),held=new Set(nextAll);
-      if(!nextAll.length){stop(data.unsupported_count?'BOT 沒有可查詢的上市櫃持股代碼，已停止行情。':'BOT 目前已無持股，已停止行情。');return false;}
+      if(!nextAll.length){stop(data.unsupported_count?'BOT 沒有可查詢的上市櫃持股代碼，已停止行情。':'還沒有持股，所以沒有啟用。請先到「持股」新增一檔，再回來按一次「啟用富果行情」。');return false;}
       data.holdings.forEach(h=>{if(h.name)names[h.code]=String(h.name);});
       const next=[...new Set([...symbols.filter(c=>held.has(c)),...preferred.filter(c=>held.has(c)),...nextAll])].slice(0,5);
       const changed=JSON.stringify(allSymbols)!==JSON.stringify(nextAll)||JSON.stringify(symbols)!==JSON.stringify(next);
@@ -345,7 +345,7 @@
     const selected=symbolsInput.value.toUpperCase().split(/[\s,，、]+/).filter(Boolean);
     if((selected.length===0&&!followInput.checked)||selected.length>5||new Set(selected).size!==selected.length||selected.some(s=>!/^\d{4,6}[A-Z]?$/.test(s))){status('error','請確認代碼','請輸入 1～5 個不重複的上市櫃股票代碼，以逗號或空格分隔。');return;}
     const supplied=keyInput.value.trim()||(rememberInput.checked&&saved?saved.key:'');if(!supplied){status('error','尚未輸入金鑰','請輸入你申請的富果行情 API Key。');return;}
-    restoreBlocked=false;apiKey=supplied;keyInput.value='';if(location.pathname!=='/web/quote-lab')panel.open=false;preferred=selected;following=followInput.checked;symbols=following?[]:selected;allSymbols=[];events=retries=failures=0;restPause=0;running=true;generation++;controls();
+    restoreBlocked=false;apiKey=supplied;keyInput.value='';if(location.pathname!=='/web/quote-lab'&&!panel.closest('[data-fugle-slot]'))panel.open=false;preferred=selected;following=followInput.checked;symbols=following?[]:selected;allSymbols=[];events=retries=failures=0;restPause=0;running=true;generation++;controls();
     indexQuote=null;indexAttempt=0;rows.clear();models.clear();flashes.forEach(clearTimer);flashes.clear();$('#ql-quotes').replaceChildren();text($('#ql-events'),'0');text($('#ql-retries'),'0');status('connecting','準備中',following?'正在確認你的 BOT 持股…':'正在準備串流…');
     acquireConnection();
   }
@@ -498,7 +498,7 @@
   function restoreSaved(){
     if(config.background_enabled)return;
     if(running||disposed||document.hidden||restoreBlocked)return;
-    saved=readSaved();rememberInput.checked=!!saved;showRemember();
+    saved=readSaved();rememberInput.checked=!!saved||!!document.querySelector('[data-fugle-slot]');showRemember();
     if(!saved)return;
     symbolsInput.value=saved.symbols;followInput.checked=saved.follow;
     if(saved.autoStart)begin();
