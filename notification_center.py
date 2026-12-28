@@ -556,10 +556,6 @@ def _day_title(day, today):
     return "今天" if ago == 0 else "昨天" if ago == 1 else f'{when.month}/{when.day} 週{"一二三四五六日"[when.weekday()]}'
 
 
-# 只有收不到通知的手機看得到（push-invite.js 加上 sb-push-off），按了打開詢問卡片。
-PUSH_ROW = '<button type="button" class="notice-push" data-push-open><b>手機通知還沒開</b><span>選擇要收哪些 ›</span></button>'
-
-
 def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), prices=(), today=None):
     """一條清單、一天一組：你的通知在前，市場消息合成最後一列。category 只用來從手機通知點進來時只看那一類。"""
     today = today or datetime.now(TAIPEI).date()
@@ -635,6 +631,9 @@ html body#stockbot-app #stockbot-shell > .wrap > .app-header > .app-header-actio
 }
 .app-notice-link .app-notice-dot[hidden]{display:none!important}
 """
+
+# 只有收不到通知的手機看得到（push-invite.js 加上 sb-push-off），按了打開詢問卡片。
+PUSH_ROW = '<button type="button" class="notice-push" data-push-open><b>手機通知還沒開</b><span>選擇要收哪些 ›</span></button>'
 
 CENTER_CSS = """
 /* The rendered feed also arrives in app shells opened before a deployment.
