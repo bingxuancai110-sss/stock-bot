@@ -16,7 +16,8 @@
   // 導覽中、有別的視窗開著、不在今日頁：先不跳。
   function free() {
     return !document.hidden && document.body.dataset.appView === 'portfolio' && !document.body.classList.contains('auth-entry-page')
-      && !document.documentElement.classList.contains('sb-nq-touring') && !/(^|; )sb_tour=pending/.test(document.cookie) && !document.querySelector('dialog[open]');
+      && !document.documentElement.classList.contains('sb-nq-touring') && !/(^|; )sb_tour=pending/.test(document.cookie) && !document.querySelector('dialog[open],.sb-pi')
+      && !/(^|; )sb_login=1/.test(document.cookie);      // 剛登入先問要不要收通知（push-invite.js）
   }
   function check() {
     if (asking || Date.now() - asked < 600000 || !free()) return;
@@ -54,6 +55,7 @@
     mark([id]);
   }, true);
   document.addEventListener('stockbot:pagecontentready', arrive);
+  document.addEventListener('sb-invite-done', function () { setTimeout(check, 1200); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
   if (document.readyState === 'complete') arrive(); else addEventListener('load', arrive);
 })();

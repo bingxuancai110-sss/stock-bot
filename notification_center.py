@@ -556,8 +556,10 @@ def _day_title(day, today):
     return "今天" if ago == 0 else "昨天" if ago == 1 else f'{when.month}/{when.day} 週{"一二三四五六日"[when.weekday()]}'
 
 
-def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), prices=(), today=None):
-    """一條清單、一天一組：你的通知在前，市場消息合成最後一列。category 只用來從手機通知點進來時只看那一類。"""
+def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), prices=(), today=None, pending=None):
+    """一條清單、一天一組：你的通知在前，市場消息合成最後一列。category 只用來從手機通知點進來時只看那一類。
+
+    pending：先給上一份內容時，那一份的時間（秒）；畫面會標出來，等背景更新好再換上。"""
     today = today or datetime.now(TAIPEI).date()
     known = [key for key in CATEGORIES if allowed is None or key in allowed]
     wanted = {"active_etf": ("etf_anomaly", "etf_lookup", "etf_reports")}.get(category, (category,))
@@ -593,16 +595,19 @@ def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), pr
     status = "".join(f'<p class="notice-center-empty" role="status">{note}</p>' for note in notes)
     from zone_alerts import LIST_CSS, waiting as waiting_list
     from price_alerts import waiting as waiting_prices
-    waiting = ((waiting_prices(prices) if "price" in only else "")
+    waiting = (PUSH_ROW + (waiting_prices(prices) if "price" in only else "")
                + (waiting_list(zones) if "zone" in only else "")
                + (ahead_block(feeds.get(AHEAD), today) if "holding_events" in only else ""))
     filtered = (f'<p class="notice-only">只看「{title}」<a data-app-nav="1" href="/web/notifications">看全部 ›</a></p>' if category != "all" else "")
+    panel = f"{waiting}{status}{feed}"
+    asof = (f'<small class="notice-asof" role="status" data-notice-pending="{pending!r}">{datetime.fromtimestamp(pending, TAIPEI):%H:%M} 的內容，更新中</small>'
+            if pending else "")
     return f'''<style>{CENTER_CSS}{LIST_CSS}</style><section class="notice-center" aria-label="通知台" data-notice-ids="{notification_ids(mine_ids)}">
       <div class="notice-center-head">
       <a class="notice-home-link" data-app-nav="1" href="/web/portfolio"><span aria-hidden="true">‹</span> <b data-notice-return-label>返回首頁</b></a>
-      <div class="notice-tools"><a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1" aria-label="重新整理">{_svg(REFRESH)}</a>
+      {asof}<div class="notice-tools"><a class="notice-refresh" data-app-nav="1" href="/web/notifications?kind={category}&amp;refresh=1" aria-label="重新整理">{_svg(REFRESH)}</a>
       <a class="notice-refresh" data-app-nav="1" href="/web/settings?s=notify" aria-label="通知設定">{_svg(SETTINGS)}</a></div></div>
-      {filtered}<div data-notice-panel="{category}" data-page="1" data-notice-ids="{notification_ids(shown_ids)}">{waiting}{status}{feed}</div>
+      {filtered}<div data-notice-panel="{category}" data-page="1" data-notice-rev="{sha256(panel.encode()).hexdigest()[:16]}" data-notice-ids="{notification_ids(shown_ids)}">{panel}</div>
     </section>'''
 
 
@@ -632,6 +637,9 @@ html body#stockbot-app #stockbot-shell > .wrap > .app-header > .app-header-actio
 .app-notice-link .app-notice-dot[hidden]{display:none!important}
 """
 
+# 只有收不到通知的手機看得到（push-invite.js 加上 sb-push-off），按了打開詢問卡片。
+PUSH_ROW = '<button type="button" class="notice-push" data-push-open><b>手機通知還沒開</b><span>選擇要收哪些 ›</span></button>'
+
 CENTER_CSS = """
 /* The rendered feed also arrives in app shells opened before a deployment.
    Suppress the shell's page overlays while the user is reading this feed. */
@@ -645,12 +653,19 @@ html body#stockbot-app:has(#app-page-content .notice-center) :is(#page-nav-loade
 }
 .notice-center a{font-weight:750;color:inherit}
 .notice-tools{display:flex;align-items:center;gap:6px}
+.notice-center .notice-asof{flex:1;min-width:0;text-align:right;font-size:.76rem;color:var(--ui-muted,#556d7e)}
 .notice-refresh{justify-content:center;width:44px}.notice-refresh,.notice-home-link{padding:9px 10px;min-height:44px;display:inline-flex;
   align-items:center;box-sizing:border-box;font-size:.86rem;border:1px solid var(--ui-line,#d3dee5);border-radius:12px;
   background:var(--ui-surface,#fff);text-decoration:none}
 .notice-center .notice-home-link{gap:6px;white-space:nowrap;color:#244b65;background:#e4eef5;border-color:#9bb6c9}
 .notice-home-link [aria-hidden]{font-size:1.18rem;line-height:1}
 .notice-center h2{margin:20px 0 8px;padding-inline:3px;font-weight:700}
+.notice-push{display:none}
+html.sb-push-off body .notice-center .notice-push{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;
+  margin:10px 0 0;padding:10px 16px;box-sizing:border-box;border:1px solid var(--ui-line,#d3dee5);border-radius:15px;
+  background:var(--ui-surface,#fff);color:var(--ui-ink,#18374a);font:inherit;text-align:left;cursor:pointer}
+.notice-push b{font-weight:700}.notice-push span{font-size:.88rem;color:var(--ui-muted,#556d7e)}
+.notice-push[aria-busy="true"]{opacity:.6}
 .notice-only{display:flex;align-items:center;justify-content:space-between;margin:10px 3px 0;font-size:.9rem;color:var(--ui-muted,#556d7e)}
 .notice-only a{display:inline-flex;align-items:center;min-height:44px}
 .notice-older{margin-top:18px}.notice-older>summary{display:flex;align-items:center;min-height:44px;padding-inline:3px;list-style:none;cursor:pointer;
