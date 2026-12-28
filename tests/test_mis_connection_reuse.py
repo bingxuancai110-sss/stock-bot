@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 import threading
 import time
+import requests
 from types import SimpleNamespace
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
@@ -19,7 +20,7 @@ def test_official_polls_reuse_session_without_rebootstrapping_each_time():
     response.json.return_value={'rtcode':'0000','msgArray':[dict(c='2330',d='20261102',ex='tse',t='10:44:59',z='100',y='99',h='101',l='98',v='10')]}
     session.get.return_value=response
     factory=Mock(return_value=session)
-    ns=dict(requests=SimpleNamespace(Session=factory),HTTPAdapter=Mock(),
+    ns=dict(requests=SimpleNamespace(Session=factory,exceptions=requests.exceptions),HTTPAdapter=Mock(),
             _TWSE_MIS_SESSION_LOCAL=threading.local(),time=time,
             taiwan_now=lambda:now,taiwan_today=lambda:now.date(),
             _realtime_cache_lock=threading.Lock(),_TWSE_MIS_CACHE={'day':None,'data':{}},
