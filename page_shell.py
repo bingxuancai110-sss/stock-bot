@@ -1861,7 +1861,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=3"></script>
 <script defer src="/static/page-anim.js?v=9"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=19"></script>
+<script defer src="/static/workbench-kline.js?v=20"></script>
 <script defer src="/static/notification-center.js?v=13"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=15"></script>

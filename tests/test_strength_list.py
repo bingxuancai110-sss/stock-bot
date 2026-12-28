@@ -140,7 +140,7 @@ def test_page_shows_ranks_not_trades():
     _, board, _ = S.update(None, None, DAYS[:120], store, lambda code: "半導體業")
     page = S.render(board, {"1111": "營收離高點太遠"})
     assert 'data-panel="雷達"' in page and page.count("<details class=\"sw-k\"") == 2 and page.count('data-live="') == 2
-    assert "現在最強 2 檔" in page and "在榜 25 天以上" in page and "半導體" in page and "⚠ 營收離高點太遠" in page
+    assert "現在最強 2 檔" in page and "半導體" in page and "⚠ 營收離高點太遠" in page
     assert "不是買賣建議" in page and "停損" not in page
     empty = S.render({**board, "rows": []})
     assert "現在沒有夠強的" in empty and "sw-k\"" not in empty.split("</style>")[1]
@@ -186,19 +186,77 @@ def test_new_group_needs_a_quiet_month_before_and_the_tag_expires():
     assert tags[:5] == [True] * 5 and tags[-1] is False
 
 
-def test_next_stock_is_the_best_waiting_one_in_the_same_group():
+def test_groups_offer_a_stock_still_low_and_never_repeat_one():
     from industry_map import base_catalogue
-    on, wait = ("3029", "6690", "7765"), [{"code": "2330", "name": "台積電", "close": 1000.0, "below": 0.0},
-                                           {"code": "6245", "name": "立端", "close": 98.0, "below": 0.03}, {"code": "6416", "name": "瑞祺電通", "close": 50.0, "below": 0.0}]
-    board = {"rows": [{"code": code, "name": code, "industry": "資訊服務業"} for code in on], "waiting": wait, "history": [["d", []]] * 20 + [["d", list(on)]]}
+    low = lambda code, name, ago: {"code": code, "name": name, "close": 98.0, "today": 0.012, "ago": ago, "average": 100.72, "low": 0.08, "rev": 0.9}
+    on = ("3029", "6690", "7765")
+    board = {"rows": [{"code": code, "name": code, "industry": "資訊服務業"} for code in on], "history": [["d", []]] * 20 + [["d", list(on)]],
+             "turning": [low("2330", "台積電", 0), low("6690", "已在榜", 0), low("6245", "立端", 2), low("6416", "瑞祺電通", None)]}
     groups = S.concept_groups(board, base_catalogue())
     assert groups[0]["name"] == "資安" and groups[0]["new"] and groups[0]["next"]["code"] == "6245"
-    page = S._groups_html(board["rows"], groups, {"6245": "營收離高點太遠"})
-    assert "新族群" in page and "離半年高點 3.0%，收盤站上 101" in page and "⚠ 營收離高點太遠" in page
+    picked = [item["next"]["code"] for item in groups if item["next"]]
+    assert len(picked) == len(set(picked)) and "6690" not in picked
+    page = S._groups_html(board["rows"], groups[:1]) + S._low_card(groups[:1], [], {"6245": "營收離高點太遠"})
+    assert "新族群" in page and "底部轉強" in page and "資安・跌破 101 算失敗" in page and "⚠ 營收離高點太遠" in page
+    assert page.count('<details class="sw-k" data-live="6245"') == 1 and 'data-wbk="chart"' in page and "data-flow" in page and "data-live-price>98" in page
+    assert "資安・站上 101 才算" in S._next_html(low("6416", "瑞祺電通", None), "資安")
+    assert "現在沒有" in S._low_card([], [], {})
 
 
-def test_waiting_list_is_everyone_after_the_twentieth():
-    returns = {str(1000 + n): drift(20 + n) for n in range(25)}
-    rows, waiting = S.rank_all(returns, today(**{f"c{code}": {} for code in returns}), {})
-    assert len(rows) == 20 and len(waiting) == 5 and not {row["code"] for row in rows} & {row["code"] for row in waiting}
-    assert all(row["below"] >= 0 for row in waiting)
+def test_turning_wants_low_stocks_that_just_crossed_the_month_line():
+    fall = [-60] * 100
+    returns = {"1111": fall + [0] * 17 + [150, 100, 50],        # 跌深後兩天前站回月線
+               "2222": fall + [0] * 20,                         # 還貼在月線下
+               "3333": drift(30),                               # 一路漲上來的，不算底部
+               "4444": fall + [-60] * 20,                       # 還在跌，離月線太遠
+               "5555": fall + [0] * 17 + [150, 100, 50]}
+    returns["2222"][-1] = -100
+    found = S.turning(returns, today(c1111={}, c2222={}, c3333={}, c4444={}, c5555={"value": 29.0}), {"1111": 0.2, "2222": 0.9})
+    assert [(row["code"], row["ago"]) for row in found] == [("1111", 2), ("2222", None)]      # 站回的先，再看營收
+    assert found[1]["average"] > 100 and found[0]["low"] > 0
+
+
+def test_a_listed_turn_that_falls_back_under_the_month_line_is_called_a_failure():
+    days, flat = DAYS[:120], [0] * 118
+    item = {"code": "1111", "name": "甲", "listed": days[-2], "ago": 0, "failed": None}
+    prices = today(c1111={"close": 95.0, "gain": -0.05})
+    failed = S.follow([item], days, {"1111": flat + [100, -500]}, prices)
+    assert (failed[0]["failed"], failed[0]["since"], failed[0]["close"]) == (days[-1], -0.05, 95.0)
+    assert S.follow(failed, days, {"1111": flat + [100, -500]}, prices) == failed                    # 同一天重跑不變
+    assert S.follow([item], days, {"1111": flat + [100, 50]}, prices)[0]["failed"] is None
+    assert S.follow([{**item, "listed": days[-1]}], days, {"1111": flat + [100, -500]}, prices) == []   # 今天列的，今天不判
+    back = S.follow(failed, DAYS[1:121], {"1111": flat[1:] + [100, -500, 900]}, prices)
+    assert back[0]["failed"] == days[-1]                                                          # 失敗過就是失敗，不會改口
+    keep = lambda n, field: S.follow([{**item, "listed": days[-1 - n] if field == "listed" else days[-9], "failed": days[-1 - n] if field == "failed" else None}],
+                                     days, {"1111": flat + [100, 50]}, prices)
+    assert keep(10, "listed") and not keep(11, "listed") and keep(4, "failed") and not keep(5, "failed")
+    page = S._low_card([], failed, {})
+    assert "轉強失敗" in page and "4/30 失敗・列入後" in page and "-5.0%" in page and 'data-wbk="chart"' in page
+    assert "現在沒有" in S._low_card([], [item], {})
+
+
+def test_failed_stock_is_not_offered_again_until_it_crosses_back():
+    from industry_map import base_catalogue
+    on = ("3029", "6690", "7765")
+    low = lambda ago: {"code": "6245", "name": "立端", "close": 98.0, "today": 0.0, "ago": ago, "average": 100.0, "low": 0.08, "rev": 0.9}
+    board = {"rows": [{"code": code, "name": code} for code in on], "history": [], "turns": [{"code": "6245", "failed": DAYS[0]}]}
+    offered = lambda ago: [item["next"] for item in S.concept_groups({**board, "turning": [low(ago)]}, base_catalogue()) if item["next"]]
+    assert offered(None) == [] and offered(0)
+
+
+def test_update_follows_turns_day_by_day_and_reruns_the_same():
+    from industry_map import base_catalogue
+    store = market(DAYS)
+    for n, day in enumerate(DAYS):
+        rows = store[swing_list.day_key(day)]["r"]
+        rows["3029"] = rows["1111"][:3] + ["零壹", 99.0]
+        rows["6690"] = rows["1111"][:3] + ["安碁資訊", 99.0]
+        rows["6245"] = [-0.006 if n < 100 else 0.03 if n == 116 else -0.04 if n == 119 else 0.0, 50.0, 300.0, "立端", 50.0]
+    run = lambda state, board, until: S.update(state, board, DAYS[:until], store, lambda code: "", base_catalogue())[:2]
+    state, board = run(None, None, 120)
+    assert [(item["code"], item["listed"], item["failed"]) for item in board["turns"]] == [("6245", DAYS[116], DAYS[119])]
+    assert run(state, board, 120)[1] == board
+    state, board = run(state, {key: value for key, value in board.items() if not key.startswith("turns")}, 120)     # 舊名單沒有追蹤紀錄，也補得回來
+    assert board["turns"][0]["failed"] == DAYS[119] and "轉強失敗" in S.render(board)
+    _, later = run(state, board, 125)
+    assert "6245" not in [item["code"] for item in later["turns"] if item["failed"] == DAYS[119]]

@@ -82,6 +82,7 @@ def _queue_strength_list():
     import monthly_list
     import strength_list
     import swing_list
+    from industry_map import base_catalogue
     day = _SWING_JOB["done"]
     if not day or _STRENGTH_JOB["done"] == day or time.time() - _STRENGTH_JOB["at"] < 240:
         return
@@ -99,7 +100,7 @@ def _queue_strength_list():
         back = (store.load(monthly_list.STATE_KEY) or {}).get("back") or []
         days = sorted(set(back) | set((store.load(swing_list.STATE_KEY) or {}).get("days") or []))
         state, board, note = strength_list.update(store.load(strength_list.STATE_KEY), board, days, store,
-                                                  lambda code: industry_name(industries[code]) if industries.get(code) else "其他")
+                                                  lambda code: industry_name(industries[code]) if industries.get(code) else "其他", base_catalogue())
         if not board:
             return note
         store.save(strength_list.STATE_KEY, state)
