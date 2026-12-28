@@ -48,14 +48,14 @@ def test_every_message_fits_the_lock_screen():
 def test_button_shows_the_right_side_and_says_when_phone_is_off():
     off, on = za.button("3231", "<緯創>", None, True), za.button("3231", "緯創", alert(), False)
     assert 'data-on="0"' in off and "&lt;緯創&gt;" in off and "加入通知" in off
-    assert 'data-on="1"' in on and "手機通知還沒開" in on and "站上 176 續抱，跌破 160 停損" in on
+    assert 'data-on="1"' in on and "手機通知還沒開" in on and "收盤站上 176 續抱，跌破 160 停損" in on
     assert "手機通知還沒開" not in za.button("3231", "緯創", alert(), True)
     assert "{" not in off.split("</style>")[1].replace("(function(m){m.add(b)})", "").replace("(function(m){m.remove(b)})", "")
 
 
 def test_center_lists_what_is_waiting_and_hides_it_from_others():
     page = render_center("all", {}, zones=[alert(), alert(code="2345", name="智邦", state="touched")])
-    assert 'class="nz"' in page and 'data-nz-low="160" data-nz-high="176"' in page and "站上 176 續抱" in page and page.count("<em>碰到壓力了</em>") == 1
+    assert 'class="nz"' in page and 'data-nz-low="160" data-nz-high="176"' in page and "收盤站上 176" in page and "收盤跌破 160" in page and page.count("<em>碰到壓力了</em>") == 1
     assert "tab=cost" in page
     assert 'class="nz"' not in render_center("all", {})
     event = za.notice({"code": "3231", "name": "緯創", "kind": "failed", "price": 169, "high": 195, "stop": 171, "at": "2026-12-22T06:40:00+00:00"})
@@ -78,13 +78,16 @@ class Desk:
     def sql(self, _sql, args=(), fetch=False):
         self.events.append(args)
 
+    def said(self, day):
+        return {(args[0], args[1], za.SIDE[args[3]]) for args in self.events if args[4] == day}
+
     def tick(self, day, hour=10):
         scope = dict(
             taiwan_today=lambda: day, taiwan_now=lambda: datetime(day.year, day.month, day.day, hour, 0), timedelta=timedelta,
             is_twse_trading_day=lambda d: d.weekday() < 5, _is_taiwan_intraday_window=lambda: hour < 14, _ZONE_REFRESH=6,
             _zone_alert_rows=lambda: self.rows, _exdiv_schedule=lambda saved_first: self.exdiv,
             _alert_lines=lambda codes, ttl, d: {c: l for c, l in self.line.items() if c in codes}, _official_closes=lambda d: self.close,
-            _zone_set=self.set, _zone_sql=self.sql, _cost_card=lambda code: ("", self.block, ""), is_user_quiet_hours=lambda uid: self.quiet,
+            _zone_set=self.set, _zone_said_today=self.said, _zone_sql=self.sql, _cost_card=lambda code: ("", self.block, ""), is_user_quiet_hours=lambda uid: self.quiet,
             _line_alert=lambda uid, title, *rest, **more: title, _push_line_with_retry=lambda uid, title: self.pushed.append(title))
         exec(compile(functions_tree({"_push_zone_alerts"}), "main.py", "exec"), scope)
         return scope["_push_zone_alerts"]()
@@ -112,6 +115,26 @@ def test_touch_then_fail_is_two_messages():
     desk.tick(TUE, 15); desk.tick(TUE, 16)
     assert desk.pushed == ["緯創 碰到壓力", "緯創 跌破停損價"]
     assert desk.rows[0]["state"] == "rest" and desk.rows[0]["resolved_on"] == TUE
+
+
+def test_intraday_dip_is_told_once_a_day_and_the_close_still_decides():
+    desk = Desk(alert())
+    desk.line = line(170, 165, 158, 161)      # 跌破又站回去，不講
+    desk.tick(MON)
+    assert desk.pushed == []
+    desk.line = line(170, 161, 158)
+    desk.tick(MON); desk.tick(MON)
+    assert desk.pushed == ["緯創 盤中破停損價"] and desk.rows[0]["state"] == "watch"
+    desk.close = {"3231": 162}                # 收盤站回去，明天再跌破再講
+    desk.tick(MON, 15)
+    assert len(desk.pushed) == 1
+    desk.line = line(162, 157)
+    desk.tick(TUE)
+    desk.close = {"3231": 158}
+    desk.tick(TUE, 15)
+    assert desk.pushed[1:] == ["緯創 盤中破停損價", "緯創 跌破停損價"] and desk.rows[0]["state"] == "rest"
+    desk.tick(WED)
+    assert len(desk.pushed) == 3
 
 
 def test_support_break_is_told_without_touching_the_pressure_first():

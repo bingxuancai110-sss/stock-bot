@@ -1,4 +1,4 @@
-"""支撐壓力通知：使用者按「加入通知」之後，碰到壓力、收盤站上、收盤跌破支撐時各講一次。
+"""支撐壓力通知：使用者按「加入通知」之後，碰到壓力、收盤站上、收盤跌破支撐時各講一次；盤中跌破停損價先提醒，一天最多一次。
 
 價位來自 cost_basis.turning_points；這裡只決定「現在該不該講、講什麼」，不連網、不碰資料庫。
 按下去時的兩個價位固定住（只有移動停損會跟著新高往上移），收盤站上或跌破才算有結果；每天重算的話支撐會一直跟著股價跑，容易被洗出去。
@@ -77,8 +77,8 @@ def _plan(alert, sep):
     return sep.join(filter(None, parts))
 
 
-SIDE = {"touch": "up", "broke": "up", "failed": "down"}
-_TAIL = {"touch": "碰到壓力", "broke": "站上壓力", "failed": "跌破停損價"}
+SIDE = {"touch": "up", "broke": "up", "dip": "down", "failed": "down"}
+_TAIL = {"touch": "碰到壓力", "broke": "站上壓力", "dip": "盤中破停損價", "failed": "跌破停損價"}
 
 
 def describe(event):
@@ -87,6 +87,8 @@ def describe(event):
     title = f'{event["name"]} {_TAIL[event["kind"]]}'
     if event["kind"] == "touch":
         return title, f"股價 {price}，先看收盤\n" + _plan(event, "\n")
+    if event["kind"] == "dip":
+        return title, f'股價 {price}，停損 {money(event["stop"])}\n先看收盤有沒有站回去'
     if event["kind"] == "broke":
         return title, f'收盤 {price}，站上 {money(event["high"])}\n可以續抱'
     return title, f'收盤 {price}，跌破 {money(event["stop"])}\n停損價到了'
@@ -95,13 +97,14 @@ def describe(event):
 def messages(events):
     """[(標題, 內文, [代號], 種類)]；同一次同一種有好幾檔就合成一則，一檔一行。"""
     out = []
-    for kind in ("failed", "broke", "touch"):
+    for kind in ("failed", "broke", "dip", "touch"):
         found = [event for event in events if event["kind"] == kind]
         if len(found) == 1:
             out.append((*describe(found[0]), [found[0]["code"]], kind))
         elif found:
             line = {"touch": lambda e: f'{e["name"]} {money(e["price"])}，壓力 {money(e["high"])}',
                     "broke": lambda e: f'{e["name"]} {money(e["price"])}，續抱',
+                    "dip": lambda e: f'{e["name"]} {money(e["price"])}，停損 {money(e["stop"])}',
                     "failed": lambda e: f'{e["name"]} {money(e["price"])}，停損價到了'}[kind]
             out.append((push_layout.who([event["name"] for event in found], _TAIL[kind]),
                         push_layout.rows(map(line, found), "檔"), [event["code"] for event in found], kind))
@@ -126,7 +129,7 @@ def status(alert):
     plan = _plan(alert, "，")
     if not plan:
         return "下個交易日重新找價位"
-    return f"碰到壓力了，{plan}" if alert["state"] == "touched" else plan
+    return f"碰到壓力了，收盤{plan}" if alert["state"] == "touched" else f"收盤{plan}"
 
 
 CSS = """.za{margin:12px 0 2px}.za button.za-add{display:flex!important;align-items:center;justify-content:center;gap:7px;width:100%;min-height:46px;margin:0;border:0!important;border-radius:11px;
@@ -139,7 +142,7 @@ background:var(--brass,#2f6f9f)!important;color:#fff!important;-webkit-text-fill
 def note(alert, reach):
     """按鈕下面那句：會通知什麼，以及現在收不收得到。alert 是已經加入的那一筆，還沒加入給 None。"""
     if not alert:
-        return "碰到壓力，或收盤站上、跌破時提醒你。價位以按下時為準，移動停損會跟著新高往上移。"
+        return "碰到壓力、盤中跌破，或收盤站上、跌破時提醒你。價位以按下時為準，移動停損會跟著新高往上移。"
     text = f"{status(alert)}。"
     return text if reach else f'{text}手機通知還沒開，現在只會留在通知台。<a href="/web/settings?s=notify">去開啟 ›</a>'
 
@@ -162,7 +165,7 @@ def waiting(alerts):
             # 停損在左、壓力在右；現價由 notification-center.js 補上，抓不到就只有兩端的價位。
             hit = "<em>碰到壓力了</em>" if alert["state"] == "touched" else ""
             what = (f'<span class="nz-rail" data-nz-low="{low:g}" data-nz-high="{high:g}"><i hidden></i></span>'
-                    f'<span class="nz-ends"><small>跌破 {money(low)} 停損</small><small>站上 {money(high)} 續抱</small></span>')
+                    f'<span class="nz-ends"><small>收盤跌破 {money(low)}</small><small>收盤站上 {money(high)}</small></span>')
         else:
             hit, what = "", f"<small>{escape(status(alert))}</small>"
         return (f'<div class="nz-row" data-code="{code}"><a data-app-nav="1" href="{escape(link(alert["code"]))}">'
