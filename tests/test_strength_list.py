@@ -232,6 +232,7 @@ def test_a_listed_turn_that_falls_back_under_the_month_line_is_called_a_failure(
                                      days, {"1111": flat + [100, 50]}, prices)
     assert keep(10, "listed") and not keep(11, "listed") and keep(4, "failed") and not keep(5, "failed")
     page = S._low_card([], failed, {})
+    assert page.index("現在沒有") < page.index("最近失敗 1 檔") < page.index('data-code="1111"') and '<details class="st-fold st-old"><summary>' in page   # 失敗的不算備選，預設收合
     assert "轉強失敗" in page and "4/30 失敗・列入後" in page and "-5.0%" in page and 'data-wbk="chart"' in page
     assert "現在沒有" in S._low_card([], [item], {})
 
