@@ -38,17 +38,24 @@ def _ring(parts, *, radius, width, center, start=0.0, gap=1.5):
 
 # 每檔基金的 Logo：底色是基金的顏色，圖案用白色。t 是半透明，k 是挖空露出底色。
 LOGOS = {
-    # 共識擴散：三個圈重疊的地方就是共識
-    "SF01": '<circle class="t" cx="24" cy="18.5" r="11"/><circle class="t" cx="18" cy="29" r="11"/><circle class="t" cx="30" cy="29" r="11"/>'
-            '<path class="w" d="M24 19.8A11 11 0 0 1 29 28.3 11 11 0 0 1 19 28.3 11 11 0 0 1 24 19.8Z"/>',
-    # 領先布局：第一個把旗子插上山頂
-    "SF02": '<path class="t" d="M20 38 31 22 42 38Z"/><path class="w" d="M6 38 19 20 32 38Z"/>'
-            '<path class="l" d="M19 21V9"/><path class="w" d="M19 8.5H31L27.5 12.5 31 16.5H19Z"/>',
-    # 連續增持：一階一階往上疊
-    "SF03": '<rect class="t" x="9" y="29" width="8.5" height="9" rx="2"/><rect class="t" x="19.8" y="22" width="8.5" height="16" rx="2"/>'
-            '<rect class="w" x="30.6" y="15" width="8.5" height="23" rx="2"/><path class="l" d="M9 20 18 12.5M18 12.5H11.5M18 12.5V19"/>',
-    # 逆勢信念：跌下去的線，有人把它扛回來
-    "SF04": '<path class="l t" d="M9 12 20 31"/><path class="l" d="M20 31 27 23 38 12.5M38 12.5H29.5M38 12.5V21"/><circle class="w" cx="20" cy="32" r="4.6"/>',
+    # 共識擴散：大聲公，一個喊大家都跟
+    "SF01": '<g transform="translate(1.5 2.8) scale(.88)"><path class="w" d="M8 19H16V31H8Q5 31 5 28V22Q5 19 8 19Z"/><path '
+            'class="w" d="M18 18.6 30 11.2Q33 9.6 33 13V37Q33 40.4 30 38.8L18 31.4Z"/><path class="w" d="M9.5 33H16.5L18.5 '
+            '40Q19 42.5 16.5 42.5H14.5Q12.5 42.5 12 40.5Z"/><path class="l" d="M37.5 19.5Q40.5 25 37.5 30.5"/><path '
+            'class="l t" d="M42 14.5Q47 25 42 35.5"/></g>',
+    # 領先布局：火箭，第一個衝出去
+    "SF02": '<g transform="translate(3.2 4.8) scale(.82) rotate(45 24 24)"><path class="w" d="M24 2.5Q33.5 10 33.5 '
+            '22V32H14.5V22Q14.5 10 24 2.5Z"/><path class="w" d="M12.5 23V36L7 39V31Q7 26 12.5 23ZM35.5 23V36L41 39V31Q41 '
+            '26 35.5 23Z"/><circle class="k" cx="24" cy="18.5" r="4.2"/><path class="t" d="M18.5 34.5H29.5Q29.5 41 24 47 '
+            '18.5 41 18.5 34.5Z"/></g>',
+    # 連續增持：一直沒熄的火
+    "SF03": '<path class="w" d="M25.5 5.5C27 12 37.5 17.5 37.5 29A13.5 13.5 0 0 1 10.5 29C10.5 22.5 14.5 18.5 16.5 14.5 '
+            '18.5 16 19.8 18 20.2 20.5 23.8 17 25.8 11.5 25.5 5.5Z"/><path class="k" d="M24.5 24.5C25.5 28 30 29.8 30 '
+            '34.2A6 6 0 0 1 18 34.2C18 31.2 19.8 29.8 20.8 28 21.6 28.8 22 29.4 22.2 30.2 23.6 28.8 24.5 26.8 24.5 24.5Z"/>',
+    # 逆勢信念：下雨天照樣出門
+    "SF04": '<path class="w" d="M24 9.5Q41 10.5 42.5 27 39.5 24 36.3 24T30.2 27Q27 24 24 24T17.8 27Q15 24 11.7 24T5.5 27Q7 '
+            '10.5 24 9.5Z"/><rect class="w" x="22.4" y="5.5" width="3.2" height="7" rx="1.6"/><path class="l" d="M24 '
+            '24V37.5Q24 41.5 28 41.5T32 37.5"/><path class="l t" d="M12.5 32V37M39 32V35"/>',
     # BOT 綜合策略：機器人，嘴巴的五格是四種方法加上營收
     "SF05": '<path class="l" d="M24 14V9.5"/><circle class="w" cx="24" cy="8.5" r="2.6"/><rect class="w" x="9.5" y="14" width="29" height="24" rx="7"/>'
             '<rect class="w" x="5" y="22" width="3" height="8" rx="1.5"/><rect class="w" x="40" y="22" width="3" height="8" rx="1.5"/>'
