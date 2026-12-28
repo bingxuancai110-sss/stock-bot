@@ -135,3 +135,33 @@ def test_notification_page_does_not_download_unchanged_company_events_again(monk
     db.put("company_events:v1", "2", '{"名稱": "新公告"}')
     assert notification_center._snapshot(db, "company_events:v1") == {"名稱": "新公告"}
     assert notification_center._snapshot(db, "沒有這份") == {}
+
+
+class Saved:
+    """假的 shared_data_snapshots：照 SQL 有沒有限定日期決定送出哪些內容。"""
+    def __init__(self, rows):
+        self.rows, self.sent = rows, []
+
+    def execute(self, sql, params):
+        keys, _cutoff, *day = params
+        assert ("data_date = %s" in sql) == bool(day)
+        self.out = [(key, data_day, None, payload) for key, (data_day, payload) in self.rows.items()
+                    if key in keys and (not day or data_day == day[0])]
+        self.sent += [key for key, *_ in self.out]
+
+    def fetchall(self):
+        return self.out
+
+
+def test_shadow_fund_downloads_the_daily_close_only_for_its_own_day():
+    from shadow_fund_inputs import market_session, read_saved
+    quote = {"close": 100, "pct": 1, "volume": 5, "turnover": 500, "issued_shares": 9,
+             "close_is_final": True, "close_date": "2026-12-28"}
+    db = Saved({"official_daily_close_quotes:twse": ("2026-12-28", {"day": "2026-12-28", "quotes": {"2330": quote}}),
+                "shadow:verified-actions:2026-12-25": ("2026-12-25", {"stocks": {"2330": {"ratio": 2}}})})
+    quotes, actions = market_session(db, "2026-12-25", None, {"2330"})
+    assert quotes == {} and actions["stocks"] == {"2330": {"ratio": 2}}
+    assert db.sent == ["shadow:verified-actions:2026-12-25"]
+    assert market_session(db, "2026-12-28", None, {"2330"})[0] == {"2330": [1, 100, 5, 500, 9]}
+    # 其他讀法（持股、配息、批次狀態）不限日期。
+    assert read_saved(db, ["official_daily_close_quotes:twse"], None)["official_daily_close_quotes:twse"][0] == "2026-12-28"

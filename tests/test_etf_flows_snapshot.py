@@ -1,9 +1,12 @@
 """今日訊號：資料沒更新就讀存好的內容，排程有新資料才重算。"""
 import hashlib
 import json
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+
+import pytest
 
 from main_function_loader import functions_tree
 
@@ -63,3 +66,45 @@ def test_an_empty_catalog_is_not_saved():
     body, _, store = scope({"now": "a"})
     body({}, "2026-12-23", {})
     assert store == {}
+
+
+@pytest.mark.skipif(not os.getenv("SHADOW_TEST_DSN"), reason="需要 SHADOW_TEST_DSN（本機測試資料庫）")
+def test_stamp_follows_the_data_on_the_page_not_the_ten_minute_status():
+    import psycopg2
+    conn = psycopg2.connect(os.environ["SHADOW_TEST_DSN"])
+    cur = conn.cursor()
+    cur.execute("""CREATE TEMP TABLE shared_data_snapshots
+                   (snapshot_key text primary key, computed_at timestamptz, payload jsonb)""")
+    clock = iter(range(1000))
+
+    def save(key, payload="{}"):
+        cur.execute("""INSERT INTO shared_data_snapshots VALUES (%s, to_timestamp(%s), %s)
+                       ON CONFLICT (snapshot_key) DO UPDATE SET computed_at = EXCLUDED.computed_at,
+                       payload = EXCLUDED.payload""", (key, next(clock), payload))
+
+    ns = dict(get_db_connection=lambda: conn, release_db_connection=lambda _: None,
+              _etf_flows_version=lambda: "v", _shadow_read=lambda reader: "", _etf_flows_leader_day=None)
+    exec(compile(functions_tree({"_etf_flows_stamp"}), "main.py", "exec"), ns)
+
+    def changed():
+        before, now = changed.last, ns["_etf_flows_stamp"]("2026-12-28")
+        changed.last = now
+        return before != now
+
+    changed.last = None
+    try:
+        for key in ("active_etf_holdings:00981A", "active_etf_holdings_sync_status", "active_etf_dashboard_v1",
+                    "active_etf_intelligence:v1:index", "industry-map:close:v1:twse:2026-12-28"):
+            save(key)
+        assert changed() and not changed()
+        save("active_etf_holdings_sync_status", '{"updated_at": "17:10"}')
+        save("active_etf_intelligence:v1:index")
+        assert not changed()
+        for key, payload in (("active_etf_holdings:00981A", "{}"), ("active_etf_holdings:00982A", "{}"),
+                             ("active_etf_dashboard_v1", "{}"), ("industry-map:close:v1:tpex:2026-12-28", "{}"),
+                             ("active_etf_intelligence:v1:index", '{"packed": "新"}')):
+            save(key, payload)
+            assert changed(), key
+    finally:
+        conn.rollback()
+        conn.close()

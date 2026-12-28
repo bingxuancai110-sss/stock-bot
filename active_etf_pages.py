@@ -528,25 +528,36 @@ def _etf_flows_version():
 
 
 def _etf_flows_stamp(holdings_day):
-    """只看來源資料的更新時間（不讀內容）；排程沒有寫入新資料，這個值就不會變。"""
+    """只看畫面用到的資料有沒有變（不下載內容）；同步狀態每 10 分鐘重存一次，不能拿來當依據。"""
     from active_etf_intelligence import PREFIX
+    from active_etf_tracker import KEY
     from industry_map import ARCHIVE_PREFIX
     from shadow_fund_store import enabled
 
-    keys = [ACTIVE_ETF_SYNC_STATUS, PREFIX + "index",
-            f"{ARCHIVE_PREFIX}twse:{holdings_day}", f"{ARCHIVE_PREFIX}tpex:{holdings_day}"]
+    holdings, index = "active_etf_holdings:", PREFIX + "index"
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT snapshot_key, computed_at FROM shared_data_snapshots WHERE snapshot_key = ANY(%s)",
-                        (keys,))
-            saved = {key: str(stamp) for key, stamp in cur.fetchall()}
+            # 研究索引內容沒變也會定時重存，所以比對內容而不是時間。
+            cur.execute("""SELECT CASE WHEN starts_with(snapshot_key, %s) THEN 'holdings'
+                                       WHEN starts_with(snapshot_key, %s) THEN 'closes'
+                                       ELSE snapshot_key END AS source,
+                                  COUNT(*),
+                                  COALESCE(MAX(MD5(payload::text)), MAX(computed_at)::text)
+                           FROM (SELECT snapshot_key, computed_at,
+                                        CASE WHEN snapshot_key = %s THEN payload END AS payload
+                                 FROM shared_data_snapshots
+                                 WHERE starts_with(snapshot_key, %s) OR starts_with(snapshot_key, %s)
+                                    OR snapshot_key = ANY(%s)) used
+                           GROUP BY source ORDER BY source""",
+                        (holdings, ARCHIVE_PREFIX, index, holdings, ARCHIVE_PREFIX, [KEY, index]))
+            saved = [f"{source}={count}@{version}" for source, count, version in cur.fetchall()]
     finally:
         release_db_connection(conn)
     leader = ""
     if enabled("active_etf_leader_v1"):
         leader = str(_shadow_read(_etf_flows_leader_day) or "on")
-    return "|".join([_etf_flows_version(), holdings_day, leader] + [saved.get(key, "") for key in keys])
+    return "|".join([_etf_flows_version(), holdings_day, leader, *saved])
 
 
 def _etf_flows_leader_day(cursor):
