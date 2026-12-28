@@ -55,7 +55,7 @@ def page_markup():
     <p class="ql-muted">先到 <a href="https://www.fugle.tw/account/register?referrer=api" target="_blank" rel="noopener noreferrer">富果註冊</a>並依<a href="https://developer.fugle.tw/docs/key/" target="_blank" rel="noopener noreferrer">官方說明申請行情 API Key</a>。不需要提供證券帳戶密碼。</p>
     <label for="ql-key">行情 API Key</label>
     <input id="ql-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="輸入富果行情 API Key" aria-describedby="ql-key-help">
-    <p id="ql-key-help" class="ql-muted">金鑰直接送往富果，不傳給 BOT 後端。勾選下方選項可記住在這個瀏覽器，下次開網站自動連線；共用裝置請勿勾選。</p>
+    <p id="ql-key-help" class="ql-muted">金鑰直接送給富果，不會傳到本網站的主機。勾選下方選項可記住在這個瀏覽器，下次開網站自動連線；共用裝置請勿勾選。</p>
     <label class="ql-follow"><input id="ql-remember" type="checkbox"> 記住此裝置，下次自動連線</label>
     <p id="ql-remember-status" class="ql-muted" role="status">尚未儲存金鑰；未勾選時僅在本次開啟期間使用。</p>
     <label class="ql-follow"><input id="ql-follow" type="checkbox" checked> 自動追蹤我的 BOT 持股</label>
@@ -66,7 +66,7 @@ def page_markup():
   </section>
   <section class="ql-panel" aria-labelledby="ql-status-title">
     <div class="ql-status-head"><h2 id="ql-status-title">連線狀態</h2><span id="ql-state" class="ql-state" role="status">尚未連線</span></div>
-    <p id="ql-message" role="status">輸入金鑰後開始。只建立一條連線，不會自動訂閱付費方案。</p>
+    <p id="ql-message" role="status">貼上金鑰後按「啟用富果行情」。</p>
     <div class="ql-stats"><div><small>本次新成交</small><b id="ql-events">0</b></div><div><small>自動重連次數</small><b id="ql-retries">0</b></div><div><small>串流檔數</small><b id="ql-count">0 / 5</b></div></div>
     <p id="ql-holdings-status" class="ql-muted" role="status">開始後每 15 秒確認 BOT 持股；券商交易尚未更新到 BOT 時無法得知。</p>
     <p id="ql-rest-status" class="ql-muted" role="status">定時查詢尚未開始。</p>

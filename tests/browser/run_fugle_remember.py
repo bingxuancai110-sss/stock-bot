@@ -38,10 +38,10 @@ with sync_playwright() as p:
   if u.path=='/web/quote-lab/holdings':r.fulfill(json={'ok':True,'holdings':[{'code':'2308','name':'台達電'}]});return
   if u.path=='/web/quote-lab/apply':r.fulfill(json={'ok':True,'positions':{'updates':[]},'home':{}});return
   if u.hostname=='api.fugle.tw':r.fulfill(status=503,json={'error':'fixture offline'});return
-  r.fulfill(body='<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app-page-content"></div><script defer src="/static/fugle-live.js"></script></body></html>',content_type='text/html')
+  r.fulfill(body='<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="app-page-content">'+('<div data-fugle-slot></div>' if u.path=='/web/settings' else '')+'</div><script defer src="/static/fugle-live.js"></script></body></html>',content_type='text/html')
  context.route('https://fixture.test/**',route);context.route('https://api.fugle.tw/**',route)
  page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
- def ready(path='/web/more'):
+ def ready(path='/web/settings'):
   page.goto('https://fixture.test'+path);page.wait_for_function('!!window.StockBotFugle')
  def open_panel():
   if not page.locator('#stockbot-fugle-panel').evaluate('(e)=>e.open'):page.locator('#stockbot-fugle-panel>summary').click()
