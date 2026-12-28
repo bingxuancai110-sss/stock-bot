@@ -1844,7 +1844,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-stage.js?v=5"></script>
 <script defer src="/static/motion-lists.js?v=1"></script>
 <script defer src="/static/motion-stock.js?v=1"></script>
-<script defer src="/static/motion-etf.js?v=1"></script>
+<script defer src="/static/motion-etf.js?v=2"></script>
 <script defer src="/static/motion-hand.js?v=1"></script>
 <script defer src="/static/ui-feedback.js?v=20261226-1"></script>
 <script defer src="/static/app-experience.js?v=home-1224b"></script>
@@ -1866,7 +1866,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=15"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=8"></script>
-<script defer src="/static/active-etf-dashboard.js?v=16"></script>
+<script defer src="/static/active-etf-dashboard.js?v=17"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261225-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-9">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261224-4">
@@ -1884,7 +1884,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/review-boot.js?v=2"></script>
 <script defer src="/static/fugle-live.js?v=20261227-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1229">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-38">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-39">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-7">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
 <script defer src="/static/onboarding-tour.js?v=home-1227"></script>
