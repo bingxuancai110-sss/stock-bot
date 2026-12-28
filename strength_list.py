@@ -316,6 +316,11 @@ CSS = """
 .st-card u{margin-left:7px;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap;vertical-align:1px;background:#FFF1D6;color:#8A5300;-webkit-text-fill-color:#8A5300}
 .st-card u.turn{background:#E1EEF7;color:#1F5C87;-webkit-text-fill-color:#1F5C87}.st-card u.wait{background:#EDF0F4;color:#526071;-webkit-text-fill-color:#526071}
 #swing-list .st-card .sw-k:first-of-type{border-top:0}.st-none{margin:4px 0 0;font-size:13px;color:var(--ink-soft,#667085)}
+[data-st-pick]{cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;transition:opacity .28s,transform .2s cubic-bezier(.22,.8,.26,1),background-color .2s,box-shadow .2s}
+.st-fine[data-st-pick]{margin:0 -8px;padding-left:8px;padding-right:8px}.st-fine[data-on]{border-radius:12px}
+[data-st-pick]:active{transform:scale(.98)}.is-picking [data-st-pick]:not([data-on]){opacity:.38}
+#swing-list [data-st-pick][data-on]{background:#D5E7F4;box-shadow:inset 0 0 0 1.5px #1F5C87;border-top-color:transparent}
+:root[data-ui-theme=night] #swing-list [data-st-pick][data-on]{background:#26455C;box-shadow:inset 0 0 0 1.5px #69B7DE}
 #swing-list .st-rules>summary{display:flex;justify-content:space-between;align-items:center;margin:0;padding:0!important;border:0;background:none!important;box-shadow:none!important;list-style:none;cursor:pointer}
 #swing-list .st-rules>summary::-webkit-details-marker,#swing-list .st-rules>summary:before{display:none}#swing-list .st-rules>summary h4{margin:0;font-size:16px;font-weight:700}#swing-list .st-rules{padding:16px}#swing-list .st-rules+.sw-note{margin-top:14px}
 #swing-list .st-rules>summary:after{content:"";position:static!important;inset:auto!important;flex:none;width:7px;height:7px;margin:0 3px 0 0!important;border:solid #98A5B3;border-width:0 2px 2px 0;background:none;transform:translateY(-2px) rotate(45deg)}
@@ -462,12 +467,17 @@ def _low_card(concepts, turns, warnings):
     return f'<div class="sw-card st-card st-lows"><h4>底部備選<small>同概念、還沒漲的</small></h4>{body or """<p class="st-none">現在沒有</p>"""}</div>'
 
 
+def _pick(name, codes):
+    """點一下只看這幾檔，再點一次還原；行為在 workbench_pages 的 pickGroup。"""
+    return f'data-st-pick="{html.escape(" ".join(codes))}" data-name="{html.escape(name)}" data-no-haptic role="checkbox" aria-checked="false" tabindex="0"'
+
+
 def _groups_html(rows, concepts):
     big = Counter(_short_industry(row["industry"]) for row in rows).most_common(4)
-    fine = "".join(f'<div class="st-fine"><b>{html.escape(item["name"])}{"<u>新族群</u>" if item["new"] else ""}</b><i>{len(item["stocks"])} 檔</i>'
+    fine = "".join(f'<div class="st-fine" {_pick(item["name"], sorted(item["key"]))}><b>{html.escape(item["name"])}{"<u>新族群</u>" if item["new"] else ""}</b><i>{len(item["stocks"])} 檔</i>'
                    f'<small>{html.escape("、".join(item["stocks"]))}</small></div>' for item in concepts)
-    return ('<div class="sw-card st-card"><h4>強的集中在哪</h4><p class="st-label">大類</p><div class="st-group">'
-            + "".join(f'<div><small>{html.escape(name)}</small><b>{count} 檔</b></div>' for name, count in big) + '</div>'
+    return ('<div class="sw-card st-card"><h4>強的集中在哪<small>點一下只看那幾檔</small></h4><p class="st-label">大類</p><div class="st-group">'
+            + "".join(f'<div {_pick(name, [row["code"] for row in rows if _short_industry(row["industry"]) == name])}><small>{html.escape(name)}</small><b>{count} 檔</b></div>' for name, count in big) + '</div>'
             + (f'<p class="st-label">細分概念</p>{fine}' if fine else "") + '</div>')
 
 
@@ -517,7 +527,7 @@ def render(board, warnings=None, concepts=()):
         parts.append(_groups_html(rows, concepts))
         if concepts or board.get("turns"):
             parts.append(_low_card(concepts, board.get("turns"), warnings))
-        parts.append(f'<div class="sw-card"><h4>強勢排行<small data-live-cap>{day} 收盤價</small></h4>'
+        parts.append(f'<div class="sw-card st-rank"><h4><span data-st-title>強勢排行</span><small data-live-cap>{day} 收盤價</small></h4>'
                      + "".join(_row_html(row, warnings.get(row["code"], "")) for row in rows) + '</div>')
     names = lambda items: html.escape("、".join(items)) or "沒有"
     parts.append('<div class="sw-card"><h4>今天的變化</h4><div class="st-change">'
