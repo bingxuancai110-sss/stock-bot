@@ -7,6 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 import threading
 import time
+import requests
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
@@ -24,7 +25,7 @@ def context(rows):
     now=datetime(2026,11,3,9,40,tzinfo=ZoneInfo('Asia/Taipei'))
     response=Mock();response.json.return_value={'rtcode':'0000','msgArray':rows}
     session=Mock();session.get.return_value=response
-    ns=dict(taiwan_today=lambda:now.date(),taiwan_now=lambda:now,datetime=datetime,time=time,
+    ns=dict(requests=requests,taiwan_today=lambda:now.date(),taiwan_now=lambda:now,datetime=datetime,time=time,
             TW_TZ=ZoneInfo('Asia/Taipei'),_realtime_cache_lock=threading.Lock(),
             _TWSE_MIS_CACHE={'day':now.date().isoformat(),'at':0,'data':{}},
             _TWSE_MIS_CACHE_SECONDS=5,_TWSE_MIS_BATCH_SIZE=20,_twse_mis_session=lambda:session,

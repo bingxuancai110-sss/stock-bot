@@ -76,7 +76,16 @@ def _store_realtime_cache(cache_key, data, at=None):
         while len(_realtime_cache) > REALTIME_CACHE_MAX_ITEMS:
             _realtime_cache.pop(next(iter(_realtime_cache)), None)
 
-_TWSE_MIS_CACHE = {"day": None, "at": 0, "data": {}, "failure_at": 0}
+_TWSE_MIS_CACHE = {"day": None, "at": 0, "data": {}, "failure_at": 0, "unreachable_at": 0}
+
+# 收盤後逐檔補價前先看這個：剛剛才整批連不上，就不要每一檔都再等一次連線失敗。
+_TWSE_MIS_UNREACHABLE_SECONDS = 30
+
+
+def _mis_recently_unreachable():
+    with _realtime_cache_lock:
+        failed_at = float(_TWSE_MIS_CACHE.get("unreachable_at") or 0)
+    return time.time() - failed_at < _TWSE_MIS_UNREACHABLE_SECONDS
 
 _TWSE_MIS_CACHE_SECONDS = 5
 
@@ -237,6 +246,10 @@ def _fetch_twse_mis_quotes(codes, market_suffix=None, force_refresh=False, cache
     # 將獨立批次並行，總等待時間接近最慢的一批，而非每批等待時間相加。
     parsed = {}
     batch_results = list(_TWSE_MIS_EXECUTOR.map(fetch_one, batches))
+    unreachable = bool(batch_results) and all(
+        isinstance(error, requests.exceptions.ConnectionError) for _batch, _payload, error in batch_results)
+    with _realtime_cache_lock:
+        _TWSE_MIS_CACHE["unreachable_at"] = time.time() if unreachable else 0
     # MIS may return metadata for an entire batch but omit z/pz for most symbols.
     # Repeating that same batch does not recover the missing prices. Retry only
     # missing daily channels individually, using the same bounded session pool.
@@ -642,7 +655,7 @@ def get_realtime_stock(code, rng="3mo", market_suffix=None, force_refresh=False,
             # Yahoo 在收盤集合競價後可能仍停在盤中最後成交，不能拿來代表正式收盤。
             official_quote = official_quote or (
                 _fetch_twse_mis_quotes([code], {code: suffix}).get(code)
-                if include_mis and _taiwan_post_close() else None)
+                if include_mis and _taiwan_post_close() and not _mis_recently_unreachable() else None)
             # 僅官方 MIS 報價可當成「目前盤中價」。沒有官方報價時，
             # Yahoo 的 regularMarketPrice 可能是延遲／舊值，不能只因它有數字
             # 就當作今天成交價；一律退回 Yahoo 最後一根有日期的日 K，並由 UI
