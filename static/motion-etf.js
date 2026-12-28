@@ -25,7 +25,7 @@
     var items = list(box.children);
     rise(items, 60);
     items.filter(stage.onScreen).slice(0, 12).forEach(function (item, i) {
-      list(item.querySelectorAll('.dr-mixtext > span')).forEach(function (mark, k) {
+      list(item.querySelectorAll('.etf-report-index-row > *:not(.etf-report-fund) > *')).forEach(function (mark, k) {
         play(mark, [{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], 280, 120 + i * 60 + k * 45, SPRING);
       });
     });
@@ -33,16 +33,16 @@
   function shares(box) { rise(list(box.children), 60); numbers(box); }
 
   document.addEventListener('click', function (event) {
-    var target = event.target.closest && event.target.closest('.active-etf-panels button,.lookup-view-switch button,.dr-fund > summary');
-    var page = target && (target.matches('.dr-fund > summary') ? target.parentElement : target.closest('.active-etf'));
+    var target = event.target.closest && event.target.closest('.active-etf-panels button,.lookup-view-switch button,.etf-report-index-row');
+    var page = target && (target.matches('.etf-report-index-row') ? target.parentElement : target.closest('.active-etf'));
     if (page) requestAnimationFrame(function () { if (page.isConnected && page.open !== false) stage.again(page); });
   }, true);
 
-  [['.etf-metrics,.signal-metrics,.signal-hero,.lookup-summary,.dr-total', numbers],
-    ['.dr-list', reports],
+  [['.etf-metrics,.signal-metrics,.signal-hero,.lookup-summary,.etf-report-summary', numbers],
+    ['.etf-report-index-list', reports],
     ['.etf-legend,.lookup-ownership-list', shares],
     ['.etf-holdings-table tbody', rows('tr')],
-    ['.dr-rows', rows(':scope > li')],
+    ['.etf-report tbody', rows('tr')],
     ['.lookup-roster', rows(':scope > li')],
     ['.lookup-day-detail ul', rows('li')]
   ].forEach(function (act) { stage.add(act[0], act[1], 8000, true); });

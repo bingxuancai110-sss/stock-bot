@@ -431,7 +431,7 @@
     const details = event.target;
     if (!details.open || !details.matches('.active-etf details')) return;
     const summary = details.querySelector(':scope > summary');
-    if (summary?.matches('.dr-fund > summary') || details.matches(
+    if (summary?.matches('.etf-report-index-row') || details.matches(
       '.signal-feature,.signal-inline,.lookup-manager-fund,.lookup-event-more,.lookup-disclosure,.etfi-more,.etf-holder-history',
     )) {
       const body = summary?.nextElementSibling;

@@ -1102,7 +1102,7 @@ def cron_shadow_funds():
 @app.route("/web/active-etf")
 @web_login_required
 def web_active_etf(uid):
-    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_holding_history, render_list
+    from active_etf_tracker import ACTIVE_CODE, dashboard, fetch_holdings, holdings_due, render_detail, render_holding_history, render_list, render_reports
     from notification_center import ETF_NOTICE_URL
     from asset_versions import ACTIVE_ETF_CSS_VERSION
     from shadow_fund_store import enabled, read_leaders
@@ -1272,8 +1272,6 @@ def web_active_etf(uid):
     elif reports_view:
         products = data.get("products") or {}
         audit = _active_etf_disclosure_audit(products, holdings_day, previous_day, include_positions=True) if products else {}
-        from etf_daily_report import render_reports
-
         body = render_reports(data, audit, holdings_day, previous_day)
     elif not data.get("products") or (code and code not in data["products"]):
         body = ('<section class="active-etf"><p>目前找不到這份官方資料。</p>'

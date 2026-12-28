@@ -88,6 +88,6 @@ def test_saved_result_from_before_a_trade_is_not_reused():
 
 
 def test_etf_report_marks_new_holdings_apart_from_increases():
-    from etf_daily_report import mix_text, tally
-    out = mix_text(tally([{"status": "新增"}, {"status": "加碼"}]))
-    assert 'class="new">新增 1' in out and 'class="add">加碼 1' in out
+    import active_etf_tracker
+    out = active_etf_tracker.report_mix([{"status": "新增"}, {"status": "加碼"}])
+    assert 'etf-mix-new">新增 1' in out and 'etf-mix-up">加碼 1' in out
