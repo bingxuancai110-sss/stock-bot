@@ -59,7 +59,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
   </div>
 
   <ul class="push-benefits" data-push-benefits hidden>
-    <li><b>持股關鍵價位</b>跌破支撐、成本或站上壓力才通知</li>
+    <li><b>關鍵價位</b>持股跌破支撐、成本或站上壓力才通知</li>
     <li><b>持股大事</b>除權息、法說會前一天提醒，重大訊息也會通知</li>
     <li><b>不用 LINE</b>像一般 App 一樣直接跳出來</li>
   </ul>
