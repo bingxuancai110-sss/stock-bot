@@ -1,0 +1,310 @@
+"""選股台「雷達」分頁：現在誰最強。每天收盤後排一次名次，不是買賣訊號。
+
+- 先看線型：股價 > 月線 > 季線 > 半年線，離半年高點 10% 以內；股價 10 元以上、當天成交 1 億以上。
+- 再排名次：近 10 日、近 120 日漲幅各除以近 60 日波動，取百分位平均，佔三分之二；營收名次佔三分之一。取前 20。
+- 不設漲幅和量能上限，漲停、爆量都留著。
+- 盤中只換股價，名次等收盤後再排，名單才不會一直跳。
+
+排法是回測 816 種挑出來的（見 docs/strength-list.md）。
+股價沿用「波段」每天存好的全市場收盤，營收沿用「每月換」的營收表，不另外抓資料。
+"""
+from __future__ import annotations
+
+import html
+import json
+from collections import Counter
+from datetime import date
+
+import price_limits
+import swing_list
+from monthly_list import REV_KEY, REV_PAGES, _months_back, _over, _ranks
+from swing_list import _line, _md, _pct, _price, day_key
+
+SIZE = 20
+DAYS = 120                  # 均線、高點和漲幅最長看 120 個交易日
+SHORT, LONG, SWING = 10, 120, 60
+MIN_TRADED = 100
+MIN_PRICE = 10
+MIN_VALUE_M = 100           # 當天成交金額（百萬元）
+NEAR_HIGH = 0.9             # 離半年高點 10% 以內
+MIN_SWING = 0.003           # 幾乎不動的股票（例如等下市收購），波動太小不能拿來除
+MISSING = 0.3               # 沒資料的名次
+REV_WEIGHT = 1 / 3
+SEED = 20                   # 第一次上線往回算幾天，才知道每檔已經在榜多久
+RECORD = 5                  # 每天前幾名記進「成效」
+SINCE = "2026-12-29"        # 成效從這天起是新排法
+STATE_KEY = "strength_list:state"
+BOARD_KEY = "strength_list:board"
+
+
+# ── 收盤資料：每檔留 120 天日報酬，不必每天重讀 120 份全市場收盤 ──
+
+def _add_day(state, day, snapshot):
+    """接上一天的收盤；returns 裡 None 是那天沒交易。報酬存成萬分之幾，省空間。"""
+    count, returns = len(state["days"]), state["r"]
+    for code, row in snapshot["r"].items():
+        returns.setdefault(code, [None] * count).append(round(row[0] * 10000))
+    for values in returns.values():
+        if len(values) == count:
+            values.append(None)
+    state["days"].append(day)
+    state["index"].append(snapshot["i"])
+
+
+def fill(state, days, store):
+    """補上 state 還沒有的日子並丟掉太舊的。中間缺日子就整份重建。"""
+    have = state.get("days") or []
+    kept = [day for day in have if day in days]
+    if not have or kept != days[:len(kept)]:
+        state.update(days=[], index=[], r={})
+        kept = []
+    state.setdefault("index", [])
+    for day in days[len(kept):]:
+        snapshot = store.load(day_key(day))
+        if not snapshot:
+            return False
+        _add_day(state, day, snapshot)
+    extra = len(state["days"]) - DAYS
+    if extra > 0:
+        state["days"], state["index"] = state["days"][extra:], state["index"][extra:]
+        state["r"] = {code: values[extra:] for code, values in state["r"].items() if any(v is not None for v in values[extra:])}
+    return True
+
+
+# ── 營收名次：每個月公布完算一次 ──
+
+def revenue_ranks(revenue, months):
+    """{代號: 0–1}。三項百分位平均：近三月年增、離近一年高點多近、比平常多賺多少（營收驚喜）。"""
+    growth, near, surprise = {}, {}, {}
+    for code in set().union(*(revenue.get(month, {}) for month in months[:3])):
+        sales = [revenue.get(month, {}).get(code) for month in months]
+        if None in sales[:12]:
+            continue
+        if max(sales[:12]) > 0:
+            near[code] = sales[0] / max(sales[:12])
+        if len(sales) >= 15 and None not in sales[12:15]:
+            rate = _over(sum(sales[:3]), sum(sales[12:15]))
+            if rate is not None:
+                growth[code] = rate - 1
+        if len(sales) >= 37 and None not in sales[:37]:
+            more = [sales[n] - sales[n + 12] for n in range(25)]
+            mean = sum(more[1:]) / 24
+            spread = (sum((v - mean) ** 2 for v in more[1:]) / 24) ** 0.5
+            if spread > 0:
+                surprise[code] = (more[0] - mean) / spread
+    tables = [_ranks(values) for values in (growth, near, surprise)]
+    return _ranks({code: sum(table.get(code, MISSING) for table in tables) / 3 for code in near})
+
+
+def fill_revenue(state, day, store):
+    """換了新月份、而且「每月換」已經收齊，才重算；還沒收齊就沿用上個月的名次。"""
+    months = _months_back(day, 37)
+    if (state.get("rev") or {}).get("month") == months[0]:
+        return
+    table = store.load(REV_KEY) or {}
+    if set(months[:REV_PAGES]) <= set(table.get("own") or []):
+        state["rev"] = {"month": months[0], "p": {code: round(p, 4) for code, p in revenue_ranks(table["m"], months).items()}}
+
+
+# ── 排名次 ──
+
+def _shape(returns):
+    """一檔的走勢、波動，以及線型合不合格。"""
+    level, levels = 1.0, [1.0]
+    for value in returns:
+        level *= 1 + (value or 0) / 10000
+        levels.append(level)
+    recent = [(value or 0) / 10000 for value in returns[-SWING:]]
+    mean = sum(recent) / len(recent)
+    swing = (sum((v - mean) ** 2 for v in recent) / (len(recent) - 1)) ** 0.5
+    average = lambda n: sum(levels[-n:]) / min(n, len(levels))
+    m20, m60, m120 = average(20), average(60), average(120)
+    return {"levels": levels, "swing": swing if swing > MIN_SWING else None,
+            "up": level > m20 > m60 > m120 and level >= max(levels[-DAYS:]) * NEAR_HIGH}
+
+
+def rank(returns, today, revenue, missing_days=0):
+    """returns：{代號: 日報酬（萬分之幾，舊到新）}；today：{代號: [日報酬, 收盤, 成交金額百萬, 名稱, …]}。名次由前到後。"""
+    pool = {}
+    for code, row in today.items():
+        values = returns.get(code) or []
+        if row[1] >= MIN_PRICE and row[2] >= MIN_VALUE_M and sum(v is not None for v in values) >= MIN_TRADED - missing_days:
+            pool[code] = _shape(values)
+    gain = lambda levels, n: levels[-1] / levels[-1 - min(n, len(levels) - 1)] - 1
+    tables = [_ranks({code: gain(shape["levels"], n) / shape["swing"] for code, shape in pool.items() if shape["swing"]})
+              for n in (SHORT, LONG)]
+    scored = []
+    for code, shape in pool.items():
+        if shape["up"] and shape["swing"]:
+            price = sum(table[code] for table in tables) / len(tables)
+            scored.append((price * (1 - REV_WEIGHT) + revenue.get(code, MISSING) * REV_WEIGHT, code))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [{"code": code, "name": today[code][3], "close": today[code][1], "today": today[code][0], "place": place,
+             "score": round(score, 4), "rev": revenue.get(code),
+             "short": round(gain(pool[code]["levels"], SHORT), 4), "month": round(gain(pool[code]["levels"], 20), 4),
+             "half": round(gain(pool[code]["levels"], LONG), 4), "spark": [round(v, 3) for v in pool[code]["levels"][-60:]]}
+            for place, (score, code) in enumerate(scored[:SIZE], 1)]
+
+
+def next_board(before, day, rows):
+    """和前一天的名單比：名次升降、在榜幾天、誰進來誰出去。"""
+    before = before or {}
+    old = {row["code"]: row for row in before.get("rows") or []}
+    codes = {row["code"] for row in rows}
+    for row in rows:
+        was = old.get(row["code"])
+        row["days"] = was["days"] + 1 if was else 1
+        row["move"] = was["place"] - row["place"] if was else None
+        row["more"] = bool(was and was.get("more"))
+    entered = [row for row in rows if old and row["code"] not in old]
+    left = [row["name"] for code, row in old.items() if code not in codes]
+    news = [item for item in before.get("news") or [] if item["day"] != _iso(day)]
+    if entered:
+        news.insert(0, {"day": _iso(day), "event_key": "radar_entered", "title": f"雷達新上榜 {len(entered)} 檔",
+                        "detail": "、".join(row["name"] for row in entered), "evidence": {"codes": [row["code"] for row in entered]},
+                        "stocks": [{"code": row["code"], "name": row["name"]} for row in entered]})
+    return {"day": day, "rows": rows, "in": [row["name"] for row in entered], "out": left, "news": news[:10]}
+
+
+def _iso(day):
+    return f"{day[:4]}-{day[4:6]}-{day[6:]}"
+
+
+def board_date(board):
+    return date.fromisoformat(_iso(board["day"]))
+
+
+def update(state, board, days, store, industry):
+    """days：手上有收盤的日子（舊到新）。industry(代號) 回傳產業名稱。
+
+    回傳 (state, board, 說明)；資料不夠時 board 是 None。
+    """
+    state, days = dict(state or {}), days[-DAYS:]
+    if len(days) < DAYS:
+        return state, None, f"雷達 收盤還在補 {len(days)}/{DAYS} 天"
+    if not fill(state, days, store):
+        return state, None, "雷達 有一天收盤讀不到，下次再試"
+    fill_revenue(state, days[-1], store)
+    revenue = (state.get("rev") or {}).get("p") or {}
+    todo = [day for day in days if day > board["day"]] if board else days[-SEED:]
+    if not todo:                    # 改了排法重算今天：和前一天比的結果留著
+        same = {row["code"]: row for row in board["rows"]}
+        rows = rank(state["r"], store.load(day_key(days[-1]))["r"], revenue)
+        for row in rows:
+            was = same.get(row["code"]) or {}
+            row.update(days=was.get("days", 1), move=was.get("move"), more=was.get("more", False))
+        board = {**board, "rows": rows}
+    first = not board
+    for day in todo:
+        back = len(days) - 1 - days.index(day)
+        returns = {code: values[:len(values) - back] for code, values in state["r"].items()} if back else state["r"]
+        board = next_board(board, day, rank(returns, store.load(day_key(day))["r"], revenue, back))
+        if first and day == todo[0]:
+            for row in board["rows"]:
+                row["more"] = True          # 再往前就沒算了，只知道至少這麼多天
+    if first:                       # 往回算的那幾天只是為了知道在榜多久，不補發通知
+        board["news"] = [item for item in board["news"] if item["day"] == _iso(board["day"])]
+    for row in board["rows"]:
+        row["industry"] = industry(row["code"])
+    board["market"] = round(state["index"][-1] / state["index"][-21] - 1, 4)
+    return state, board, f"雷達 {_md(board['day'])} 排好 {len(board['rows'])} 檔，新上榜 {len(board['in'])} 檔"
+
+
+# ── 畫面 ──
+
+CSS = """
+.st-group{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:0 0 10px}
+.st-group>div{padding:9px 5px;border-radius:12px;background:#EAF1F7;text-align:center}
+.st-group small{display:block;overflow:hidden;font-size:12px;font-weight:500;color:#526071;white-space:nowrap;text-overflow:ellipsis}.st-group b{font-size:16px;font-weight:800}
+#swing-list summary.sw-row.st-row{display:grid;grid-template-columns:26px minmax(0,1fr) 52px auto 12px;gap:4px 9px;align-items:center;padding:12px 0 11px!important}
+#swing-list summary.sw-row.st-row:after{grid-area:1/5;justify-self:end;margin:0!important}
+.st-no{font-style:normal;font-size:16px;font-weight:800;color:#8290A0;text-align:center}.st-no.top{font-size:19px;color:#E07B1A}
+.st-row .sw-who b{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px}
+.st-row .sw-who b>span{font-size:11.5px;font-weight:500;white-space:nowrap;color:var(--ink-soft,#667085)}
+#swing-list .st-row .sw-who b>.st-new{padding:1px 6px;border-radius:6px;font-weight:700;background:#FFF1D6!important;color:#8A5300!important;-webkit-text-fill-color:#8A5300!important}
+.st-row .sw-who b>.st-move{font-weight:700}
+.st-spark{width:52px;height:30px}.st-spark path{fill:none;stroke:#1F5C87;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+:root[data-ui-theme=night] .st-spark path{stroke:#69B7DE}
+.st-gain{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:2px 16px;font-size:12.5px;font-weight:500;color:var(--ink-soft,#667085)}.st-gain>span{white-space:nowrap}.st-gain b{margin-left:4px;font-size:13px;font-weight:700}
+.st-warn{color:#B25E00}
+.st-change small{font-size:12.5px;color:var(--ink-soft,#667085)}.st-change p{margin:2px 0 12px;font-size:14px;line-height:1.6}
+:root[data-ui-theme=night] .st-group>div{background:#223240}:root[data-ui-theme=night] #swing-list .st-group small{color:#A9B8C6!important;-webkit-text-fill-color:#A9B8C6!important}
+:root[data-ui-theme=night] #swing-list .st-warn{color:#F0B45C!important;-webkit-text-fill-color:#F0B45C!important}
+"""
+
+
+def _gain(value):
+    """漲幅：整數百分比就好，看的是大小。"""
+    return f'<b>{_pct(value, 0)}</b>'
+
+
+def _median(values):
+    ordered, half = sorted(values), len(values) // 2
+    return ordered[half] if len(ordered) % 2 else (ordered[half - 1] + ordered[half]) / 2
+
+
+def _short_industry(name):
+    return {"電腦及週邊設備業": "電腦週邊", "化學生技醫療": "生技醫療"}.get(name, name.removesuffix("工業").removesuffix("業") or name)
+
+
+def _row_html(row, warning=""):
+    code, close, today = html.escape(row["code"]), row["close"], row["today"]
+    limit = price_limits.state(close, today * 100, row["code"])
+    if row["move"] is None:
+        tag = '<span class="st-new">新</span>' if row["days"] == 1 else ""
+    elif row["move"]:
+        tag = f'<span class="st-move {"up" if row["move"] > 0 else "down"}">{"↑" if row["move"] > 0 else "↓"}{abs(row["move"])}</span>'
+    else:
+        tag = ""
+    if row["days"] > 1:
+        tag += f'<span>在榜 {row["days"]} 天{"以上" if row["more"] else ""}</span>'
+    revenue = "沒資料" if row["rev"] is None else f'前 {max(round((1 - row["rev"]) * 100), 1)}%'
+    spark = f'<svg class="st-spark" viewBox="0 0 52 30" aria-hidden="true"><path d="{_line(row["spark"], 52, 30)}"/></svg>'
+    plan = html.escape(json.dumps({"marks": [], "exit": None, "note": "這是強勢排名，不是買賣建議"}, ensure_ascii=False), quote=True)
+    warn = f'<span class="st-warn">⚠ {html.escape(warning)}</span>' if warning else ""
+    return (f'<details class="sw-k" data-live="{code}" data-code="{code}" data-plan="{plan}"><summary class="sw-row st-row">'
+            f'<i class="st-no{" top" if row["place"] <= 3 else ""}">{row["place"]}</i>'
+            f'<div class="sw-who"><b>{html.escape(row["name"])}{tag}</b><small>{code}・{html.escape(_short_industry(row["industry"]))}</small></div>{spark}'
+            f'<div class="sw-px" data-live-box data-lim="{limit}"><data value="{close}" data-live-price>{_price(close).removesuffix(".0")}</data>'
+            f'<small data-live-pct>{ {"up": "漲停 ", "down": "跌停 "}.get(limit, "")}{_pct(today)}</small></div>'
+            f'<div class="st-gain"><span>2 週{_gain(row["short"])}</span><span>半年{_gain(row["half"])}</span><span>營收<b>{revenue}</b></span>{warn}</div></summary>'
+            '<div class="sw-in"><div class="wbk"><div data-wbk="verdict" hidden></div><div data-wbk="chart"></div></div>'
+            '<div data-flow><small>正在讀取法人買賣…</small></div></div></details>')
+
+
+def _rules():
+    steps = (("選", "先看線型", "股價在月線上，月線、季線、半年線由上往下排好，離半年高點 10% 以內。股價 10 元以上，當天成交 1 億以上。"),
+             ("排", "再比誰強", "近 2 週和近半年的漲幅佔三分之二，本來就上下震很大的會打折；營收成長的名次佔三分之一。取前 20 名。"),
+             ("留", "漲多不會被刷掉", "漲停、爆量都照排。名次每天收盤後排一次，盤中只換股價。"),
+             ("準", "過去準不準", "比過 816 種排法，用 2013 到 2019 年挑出這一種。拿到 2020 年以後看，上榜後 10 天平均比大盤多 0.9%（沒扣手續費和稅），"
+                             "每 10 天約有 6 天是贏的。隔天還在榜上的約七成。"))
+    return ('<div class="sw-card"><h4>怎麼排的</h4>'
+            + "".join(f'<div class="sw-step"><i>{key}</i><div><b>{title}</b><p>{text}</p></div></div>' for key, title, text in steps) + "</div>")
+
+
+def render(board, warnings=None):
+    """warnings：{代號: 避雷的一句話}。"""
+    warnings = warnings or {}
+    if not board:
+        body = '<div class="sw-hero is-out"><small>雷達</small><h3>正在整理</h3><p>第一次要讀半年的收盤，排好會自動換上。</p></div>' + _rules()
+        return f'<style>{swing_list.CSS}{CSS}</style><section class="sw" id="swing-list" data-panel="雷達">{body}</section>'
+    rows, day = board["rows"], _md(board["day"])
+    market = f'{board["market"] * 100:+.0f}%'
+    if rows:
+        middle = _median([row["month"] for row in rows])
+        hero = (f'<h3>現在最強 {len(rows)} 檔</h3><p>近一個月大盤 {market}，這 {len(rows)} 檔中間那檔 {middle * 100:+.0f}%。</p>')
+    else:
+        hero = f'<h3>現在沒有夠強的</h3><p>近一個月大盤 {market}，沒有股票通過線型這一關。</p>'
+    parts = [f'<div class="sw-hero{"" if rows else " is-out"}"><small>{day} 收盤</small>{hero}</div>']
+    if rows:
+        groups = Counter(_short_industry(row["industry"]) for row in rows).most_common(4)
+        parts.append(f'<div class="sw-card"><h4>強的集中在哪<small>{len(rows)} 檔裡</small></h4><div class="st-group">'
+                     + "".join(f'<div><small>{html.escape(name)}</small><b>{count} 檔</b></div>' for name, count in groups) + '</div></div>')
+        parts.append(f'<div class="sw-card"><h4>強勢排行<small data-live-cap>{day} 收盤價</small></h4>'
+                     + "".join(_row_html(row, warnings.get(row["code"], "")) for row in rows) + '</div>')
+    names = lambda items: html.escape("、".join(items)) or "沒有"
+    parts.append('<div class="sw-card"><h4>今天的變化<small>和前一個交易日比</small></h4><div class="st-change">'
+                 f'<small>新上榜</small><p>{names(board["in"])}</p><small>掉出去</small><p>{names(board["out"])}</p></div></div>')
+    parts.append(_rules())
+    parts.append('<p class="sw-note">這裡只看誰強，不是買賣建議。要照規則買賣，看「波段」。</p>')
+    return f'<style>{swing_list.CSS}{CSS}</style><section class="sw" id="swing-list" data-panel="雷達">{"".join(parts)}</section>'

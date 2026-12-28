@@ -1,0 +1,163 @@
+"""雷達「強勢排行」：線型門檻、名次、在榜天數、只補缺的收盤、畫面。"""
+import datetime as dt
+import re
+from pathlib import Path
+
+import pytest
+
+import monthly_list
+import strength_list as S
+import swing_list
+
+DAYS = [(dt.date(2026, 1, 1) + dt.timedelta(days=n)).strftime("%Y%m%d") for n in range(140)]
+
+
+class Store(dict):
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.reads = []
+
+    def load(self, key):
+        self.reads.append(key)
+        return self.get(key)
+
+
+def drift(up, wobble=60):
+    """每天固定漲一點，加上規律的上下震，單位萬分之一。"""
+    return [up + (wobble if n % 2 else -wobble) for n in range(S.DAYS)]
+
+
+def today(**rows):
+    base = {"value": 500.0, "close": 100.0, "gain": 0.01}
+    return {code[1:]: [{**base, **row}["gain"], {**base, **row}["close"], {**base, **row}["value"], f"股{code[1:]}", 100.0] for code, row in rows.items()}
+
+
+def test_only_rising_lines_near_the_high_with_enough_trading_are_ranked():
+    returns = {"1111": drift(30), "2222": drift(-30), "3333": drift(30)[:-10] + [-300] * 10, "4444": drift(30), "5555": drift(30),
+               "6666": [None] * 30 + drift(30)[30:], "7777": [0] * S.DAYS}
+    rows = S.rank(returns, today(c1111={}, c2222={}, c3333={}, c4444={"value": 99.0}, c5555={"close": 9.9}, c6666={}, c7777={}), {})
+    assert [row["code"] for row in rows] == ["1111"]
+
+
+def test_big_gains_and_limit_up_are_not_removed():
+    returns = {"1111": drift(20), "2222": drift(20)[:-1] + [1000]}
+    rows = S.rank(returns, today(c1111={}, c2222={"gain": 0.1}), {"1111": 0.5, "2222": 0.5})
+    assert {row["code"] for row in rows} == {"1111", "2222"}
+
+
+def test_same_gain_with_less_wobble_ranks_higher_and_revenue_counts_a_third():
+    returns = {"1111": drift(20, 30), "2222": drift(20, 120)}
+    rows = today(c1111={}, c2222={})
+    assert [r["code"] for r in S.rank(returns, rows, {})] == ["1111", "2222"]
+    # 漲勢名次差 1.0 對 0.5，佔三分之二；營收差到 1.0 以上才翻得過來
+    first, second = S.rank(returns, rows, {"1111": 0.4, "2222": 0.9})
+    assert (first["code"], first["score"]) == ("1111", round(1 * 2 / 3 + 0.4 / 3, 4)) and second["score"] == round(0.5 * 2 / 3 + 0.9 / 3, 4)
+    assert [r["code"] for r in S.rank(returns, rows, {"1111": 0.0, "2222": 1.01})] == ["2222", "1111"]
+
+
+def test_revenue_rank_prefers_growth_and_needs_a_full_year():
+    months = [f"m{n}" for n in range(37)]
+    table = {month: {"1111": 200.0 if n < 3 else 100.0, "2222": 100.0 if n else 60.0} for n, month in enumerate(months)}
+    table["m0"]["3333"] = 5.0
+    ranks = S.revenue_ranks(table, months)
+    assert ranks["1111"] > ranks["2222"] and "3333" not in ranks
+
+
+def test_revenue_waits_until_the_new_month_is_complete(monkeypatch):
+    months = S._months_back("20270111", 37)
+    old = {"month": "202611", "p": {"1111": 0.9}}
+    state, store = {"rev": old}, Store({S.REV_KEY: {"own": months[1:], "m": {}}})
+    S.fill_revenue(state, "20270111", store)
+    assert state["rev"] is old
+    store[S.REV_KEY] = {"own": months[:S.REV_PAGES], "m": {month: {"1111": 100.0} for month in months}}
+    S.fill_revenue(state, "20270111", store)
+    assert state["rev"]["month"] == months[0] and set(state["rev"]["p"]) == {"1111"}
+    store.reads.clear()
+    S.fill_revenue(state, "20270112", store)
+    assert not store.reads          # 同一個月不再讀整張營收表
+
+
+def rows(*codes):
+    return [{"code": code, "name": f"股{code}", "place": n} for n, code in enumerate(codes, 1)]
+
+
+def test_board_counts_days_moves_and_who_came_and_left():
+    first = S.next_board(None, "20261224", rows("1", "2", "3"))
+    assert first["in"] == [] and first["news"] == [] and [r["move"] for r in first["rows"]] == [None] * 3
+    second = S.next_board(first, "20261228", rows("2", "1", "4"))
+    assert [(r["code"], r["move"], r["days"]) for r in second["rows"]] == [("2", 1, 2), ("1", -1, 2), ("4", None, 1)]
+    assert second["in"] == ["股4"] and second["out"] == ["股3"]
+    assert second["news"][0]["day"] == "2026-12-28" and second["news"][0]["stocks"] == [{"code": "4", "name": "股4"}]
+    assert S.board_date(second) == dt.date(2026, 12, 28)
+
+
+def market(days):
+    store = Store()
+    for n, day in enumerate(days):
+        store[swing_list.day_key(day)] = {"i": 100.0 + n, "r": {
+            "1111": [(0.006 if n % 2 else 0.0), 100.0, 500.0, "甲", 99.0], "2222": [(0.009 if n % 2 else -0.004), 50.0, 300.0, "乙", 49.0]}}
+    return store
+
+
+def test_first_run_looks_back_and_later_runs_only_read_the_new_day():
+    store = market(DAYS)
+    state, board, note = S.update(None, None, DAYS[:119], store, lambda code: "半導體業")
+    assert board is None and "119/120" in note
+    late = market(DAYS)
+    for day in DAYS[:110]:
+        late[swing_list.day_key(day)]["r"]["2222"][0] = -0.02       # 還沒站上均線，之後才進榜
+    for day in DAYS[110:120]:
+        late[swing_list.day_key(day)]["r"]["2222"][0] = 0.09
+    entered = S.update(None, None, DAYS[:120], late, lambda code: "")[1]
+    assert [row["days"] < S.SEED for row in entered["rows"] if row["code"] == "2222"] in ([True], []) and entered["news"] == []
+    state, board, _ = S.update(None, None, DAYS[:120], store, lambda code: "半導體業")
+    assert board["day"] == DAYS[119] and {row["code"] for row in board["rows"]} == {"1111", "2222"}
+    assert all(row["days"] == S.SEED and row["more"] for row in board["rows"])
+    assert board["market"] == pytest.approx(219 / 199 - 1, abs=1e-4) and board["rows"][0]["industry"] == "半導體業"
+    store.reads.clear()
+    state, board, _ = S.update(state, board, DAYS[:121], store, lambda code: "半導體業")
+    assert {key for key in store.reads if key.startswith("swing_list:day:")} == {swing_list.day_key(DAYS[120])}
+    assert board["day"] == DAYS[120] and board["rows"][0]["days"] == S.SEED + 1
+    assert state["days"] == DAYS[1:121] and all(len(v) == S.DAYS for v in state["r"].values()) and len(state["index"]) == S.DAYS
+
+
+def test_rerun_on_the_same_day_keeps_days_and_moves():
+    store = market(DAYS)
+    state, board, _ = S.update(None, None, DAYS[:120], store, lambda code: "")
+    state, board, _ = S.update(state, board, DAYS[:121], store, lambda code: "")
+    _, again, _ = S.update(state, board, DAYS[:121], store, lambda code: "")
+    assert again == board
+
+
+def test_a_missing_day_stops_without_a_board():
+    store = market(DAYS)
+    del store[swing_list.day_key(DAYS[60])]
+    assert S.update(None, None, DAYS[:120], store, lambda code: "")[1] is None
+
+
+def test_page_shows_ranks_not_trades():
+    store = market(DAYS)
+    _, board, _ = S.update(None, None, DAYS[:120], store, lambda code: "半導體業")
+    page = S.render(board, {"1111": "營收離高點太遠"})
+    assert 'data-panel="雷達"' in page and page.count("<details class=\"sw-k\"") == 2 and page.count('data-live="') == 2
+    assert "現在最強 2 檔" in page and "在榜 20 天以上" in page and "半導體" in page and "⚠ 營收離高點太遠" in page
+    assert "不是買賣建議" in page and "停損" not in page
+    empty = S.render({**board, "rows": []})
+    assert "現在沒有夠強的" in empty and "sw-k\"" not in empty.split("</style>")[1]
+    assert "正在整理" in S.render(None)
+
+
+def test_names_are_escaped():
+    store = market(DAYS)
+    store[swing_list.day_key(DAYS[119])]["r"]["1111"][3] = "<b>壞"
+    _, board, _ = S.update(None, None, DAYS[:120], store, lambda code: "")
+    assert "<b>壞" not in S.render(board)
+
+
+def test_radar_no_longer_scans_during_the_day():
+    root = Path(__file__).parents[1]
+    jobs = (root / "daily_jobs.py").read_text(encoding="utf-8")
+    assert 'compute_screener_rows("radar")' not in jobs and "_queue_strength_list()" in jobs
+    page = (root / "workbench_pages.py").read_text(encoding="utf-8")
+    assert "'雷達':{url:'/web/api/workbench/strength'" in page and "漲不到 3%" not in page
+    assert re.search(r"def build_line_screener_message.*?load_strength_board\(\)", (root / "line_messages.py").read_text(encoding="utf-8"), re.S)

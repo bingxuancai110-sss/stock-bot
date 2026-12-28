@@ -64,11 +64,11 @@ class DailySnapshotMemoryTests(unittest.TestCase):
         ns['_job_mark_progress'].assert_called_once_with('每日快照', 'watchlist', 0, 1)
 
     def test_picks_preserve_completed_mode_checkpoint_when_next_mode_defers(self):
-        ns, run = self.snapshot('picks', [True, False])
+        ns, run = self.snapshot('picks', [True, False])        # 黑馬掃完、雷達不用掃，輪到轉折時記憶體不夠
         self.assertIn('暫緩 picks', run())
         ns['compute_screener_rows'].assert_called_once_with('blackhorse')
-        self.assertEqual(ns['_job_mark_progress'].call_args.args, ('每日快照', 'picks', 1, 3))
-        ns['_background_work_memory_safe'].assert_called_with(reserve_mb=120, label='每日快照 picks-radar')
+        self.assertEqual(ns['_job_mark_progress'].call_args.args, ('每日快照', 'picks', 2, 3))
+        ns['_background_work_memory_safe'].assert_called_with(reserve_mb=100, label='每日快照 picks-turning')
 
     def test_latest_n_query_deduplicates_codes_and_keeps_streak_semantics(self):
         # 天數在資料庫裡數完，每檔只回一列。

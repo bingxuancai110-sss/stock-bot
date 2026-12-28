@@ -45,6 +45,17 @@ class _SwingStore:
     def delete(self, key):
         self._run(lambda cur: cur.execute("DELETE FROM shared_data_snapshots WHERE snapshot_key = %s", (key,)))
 
+
+def load_strength_board():
+    """最近一次排好的雷達名次；還沒排過或讀不到就回傳 None。"""
+    import strength_list
+    try:
+        return _SwingStore().load(strength_list.BOARD_KEY)
+    except Exception as exc:
+        print(f"⚠️ 雷達名次讀取失敗：{type(exc).__name__}", flush=True)
+        return None
+
+
 _CAUTION_CACHE = {"at": 0.0, "rows": {}}
 
 

@@ -6,7 +6,6 @@ import time
 from background_jobs import _BACKGROUND_JOB_EXECUTOR, _background_work_memory_safe
 from datetime import date, datetime, timezone
 from db_core import get_db_connection, release_db_connection
-from futures_snapshot import _taiex_reduction_connect
 from industry_data import get_industry_momentum
 from institutional_flows import (
     _t86_cache, fetch_institutional_data, get_consecutive_days_batch, get_cumulative_net_buy,
@@ -16,7 +15,6 @@ from pick_records import (
     RADAR_SCAN_POLICY_VERSION, RADAR_SCHEDULED_DEEP_SCAN_LIMIT, _load_persisted_screener_snapshot,
     _radar_snapshot_matches_policy, _screener_empty_result_has_scan_evidence,
 )
-from premarket_changes import _normalise_pick_rows, _radar_events
 from price_history import _workbench_number
 from stock_quotes import (
     _fetch_twse_mis_quotes, _fetch_yahoo_spark_bulk, get_industry_map, get_market_map,
@@ -683,65 +681,17 @@ def compute_screener_rows(mode, inst=None, revenue=None, valuation=None,
                 persisted_meta["scan_finished_at"] = cache_item.get("scan_finished_at")
                 if persist_live and not persist:
                     persisted_mode = "radar_live"
-            prior_live = None
-            if persisted_mode == "radar_live":
-                try:
-                    prior_live = _load_recent_live_radar_snapshot(max_age_seconds=1800)
-                except Exception as exc:
-                    print(f"雷達通知基準讀取失敗：{type(exc).__name__}", flush=True)
             saved = _save_persisted_screener_snapshot(
                 persisted_mode, rows, skipped_liquidity, momentum,
                 source_date=source_date, source_meta=persisted_meta,
             )
             if saved is False:
                 raise RuntimeError("選股快照未確認保存，請稍後重試")
-            if prior_live and prior_live.get("rows"):
-                try:
-                    _archive_live_radar_changes(prior_live, rows)
-                except Exception as exc:
-                    print(f"雷達通知保存失敗：{type(exc).__name__}", flush=True)
         _screener_cache[mode] = cache_item
         return rows, skipped_liquidity, momentum
 
 _SCREENER_REFRESH_LOCK = threading.Lock()
 
-
-def _archive_live_radar_changes(previous, rows):
-    from notification_center import RADAR_PREFIX, radar_event_identity, save_events
-    from screener_freshness import date_text
-    now = taiwan_now()
-    before = previous.get("computed_at")
-    if not before or not _is_taiwan_intraday_window(now):
-        return
-    local_before = before.replace(tzinfo=timezone.utc) if before.tzinfo is None else before
-    if local_before.astimezone(now.tzinfo).date() != now.date():
-        return
-    day = now.date().isoformat()
-    previous_rows = previous["rows"][:50]
-    prior_dated = {str(row.get("code") or "").strip() for row in previous_rows
-                   if date_text(row.get("quote_date")) == day}
-    old = _normalise_pick_rows(previous_rows, "radar")
-    new = _normalise_pick_rows([row for row in rows[:50]
-                               if date_text(row.get("quote_date")) == day], "radar")
-    if not old or not new:
-        return
-    by_code = {row["code"]: row["notice_stock"] for row in new}
-    stamp = now.isoformat()
-    events = {}
-    for item in _radar_events(new, old):
-        evidence = {key: value for key, value in item["evidence"].items() if key != "stocks"}
-        codes = evidence.get("codes") or [evidence.get("code")]
-        stocks = [by_code[code] for code in codes if code in by_code]
-        if item["event_key"] == "radar_entered":
-            detail = "相較上一批盤中雷達資料新增。"
-        else:
-            if evidence.get("code") not in prior_dated:
-                continue
-            detail = f'上一批 {evidence.get("old") or "無型態"} → 本批 {evidence.get("new") or "無型態"}'
-        events[radar_event_identity(item)] = dict(
-            title=item["title"], detail=detail, observed_at=stamp,
-            evidence=evidence, event_key=item["event_key"], stocks=stocks)
-    save_events(lambda: _taiex_reduction_connect(connect_timeout=4), RADAR_PREFIX, now.date(), events)
 
 _SCREENER_REFRESH_RUNNING = {"blackhorse": False, "radar": False}
 
@@ -943,31 +893,6 @@ def _maybe_start_scheduled_blackhorse_refresh():
     due, age = _blackhorse_intraday_refresh_due()
     if not due:return False
     return _start_screener_background_refresh("blackhorse", intraday=False, price_workers=2)
-
-
-def _do_scheduled_radar_live_snapshot():
-    """排程用盤中雷達 producer；結果只寫 radar_live，不覆蓋收盤 radar。"""
-    if not _is_taiwan_intraday_window():
-        return "目前非台股一般盤中時段，未抓取盤中雷達資料"
-    with _SCREENER_REFRESH_LOCK:
-        if _SCREENER_REFRESH_RUNNING.get("radar"):
-            return "已有雷達背景掃描正在執行，本次略過"
-        _SCREENER_REFRESH_RUNNING["radar"] = True
-    try:
-        rows, skipped, _momentum = compute_screener_rows(
-            "radar", persist=False, force_refresh=True,
-            radar_deep_limit=RADAR_SCHEDULED_DEEP_SCAN_LIMIT, persist_live=True,
-            price_workers=2)
-        result = (f"已完成盤中雷達資料：掃描 {len(rows) + int(skipped or 0)} 檔候選、"
-                  f"輸出 {len(rows)} 檔；有效期 {RADAR_LIVE_SNAPSHOT_INTERVAL_SECONDS // 60} 分鐘")
-        # Short-term has its own staggered authenticated schedule. Radar failures
-        # must not gate it, and successful Radar jobs must not double-trigger it.
-        # Keep the 10-minute Radar producer isolated from Blackhorse. The next
-        # idle cron tick may refresh Blackhorse if RSS has returned to a safe level.
-        return result
-    finally:
-        with _SCREENER_REFRESH_LOCK:
-            _SCREENER_REFRESH_RUNNING["radar"] = False
 
 
 def build_screener_data_quality(cum_yoy, valuation, industry_stats,

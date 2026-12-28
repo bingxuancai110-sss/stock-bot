@@ -51,7 +51,11 @@ def test_weak_batches_disappear_and_same_day_repeats_collapse():
 
 def test_radar_feed_is_focused_when_read():
     src = (ROOT / "notification_center.py").read_text(encoding="utf-8")
-    assert "return focus_radar_feed(events)[:120]" in src
+    assert "news + focus_radar_feed(events)" in src
+    news = ("2026-12-29", {"event_key": "radar_entered", "title": "雷達新上榜 2 檔", "detail": "甲、乙", "evidence": {"codes": ["1111", "2222"]},
+                           "stocks": [{"code": "1111", "name": "甲"}, {"code": "2222", "name": "乙"}]})
+    from notification_center import radar_names
+    assert radar_names(news[1]) == [("1111", "甲"), ("2222", "乙")]
 
 
 def test_line_query_replies_go_to_line_not_the_app():
@@ -60,7 +64,6 @@ def test_line_query_replies_go_to_line_not_the_app():
     assert "    if not reply:\n        try:\n            if _mirror_line_push_to_web" in src.replace("\r\n", "\n")
     assert src.count("_push_line_with_retry(user_id, message, reply=True)") == 2
     assert "_push_line_with_retry(user_id, error_message, reply=True)" in src
-    assert "_completed_live_scan=True), reply=True)" in src
     assert "_push_line_with_retry(uid, msg, reply=True)" in src  # LINE 測試通知
 
 
@@ -86,7 +89,7 @@ def test_market_news_is_one_row_a_day_and_stays_out_of_the_bell():
     html = _center(feeds)
     today, yesterday = html.split("<h2>昨天</h2>")
     assert today.count('<article class="notice-row"') == yesterday.count('<article class="notice-row"') == 1
-    assert "雷達 2 檔新訊號、ETF 日報 7 檔有異動" in today and "view=reports&amp;date=2026-12-18" in today
+    assert "雷達 2 檔新上榜、ETF 日報 7 檔有異動" in today and "view=reports&amp;date=2026-12-18" in today
     assert 'data-notice-ids=""' in html and "data-notice-id=" not in html
 
 

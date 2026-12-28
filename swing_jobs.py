@@ -12,12 +12,13 @@ from db_core import get_db_connection, release_db_connection
 from flask import jsonify, request
 from page_caches import _web_fragment_cache_clear
 from push_pages import _push_monthly_news, _push_swing_news
+from pick_records import save_picks_once
 from review_store import _workbench_json_response
 from stock_pages import _STOCK_CODE, _resolve_stock_query, _stock_detail_css
-from stock_quotes import get_industry_map, is_financial, short_company_name, stock_display_name
+from stock_quotes import get_industry_map, industry_name, is_financial, short_company_name, stock_display_name
 from tw_calendar import is_twse_trading_day, taiwan_now
 from user_accounts import current_web_csrf_token, valid_web_csrf
-from watch_tags import _CAUTION_CACHE, _SwingStore, _watch_run
+from watch_tags import _CAUTION_CACHE, _SwingStore, _caution_flags, _watch_run
 from web_app import app, web_login_required
 
 
@@ -70,6 +71,47 @@ def _queue_swing_list(now):
         return f"波段清單 {state.get('collected')} 天、持有 {held or 0} 檔"
 
     run_in_background("波段清單", job)
+
+_STRENGTH_DONE_KEY = "strength_list:done"
+
+_STRENGTH_JOB = {"at": 0.0, "done": ""}
+
+
+def _queue_strength_list():
+    """波段把今天的收盤存好後，排雷達的強勢名次，並把前幾名記進成效。"""
+    import monthly_list
+    import strength_list
+    import swing_list
+    day = _SWING_JOB["done"]
+    if not day or _STRENGTH_JOB["done"] == day or time.time() - _STRENGTH_JOB["at"] < 240:
+        return
+    if not _background_work_memory_safe(reserve_mb=60, label="雷達排名"):
+        return
+    _STRENGTH_JOB["at"] = time.time()
+
+    def job():
+        store, mark = _SwingStore(), _module_mark(strength_list)
+        board = store.load(strength_list.BOARD_KEY)
+        if store.load(_STRENGTH_DONE_KEY) == [day, mark]:
+            _STRENGTH_JOB["done"] = day
+            return "雷達 今天已排好"
+        industries = get_industry_map() or {}
+        back = (store.load(monthly_list.STATE_KEY) or {}).get("back") or []
+        days = sorted(set(back) | set((store.load(swing_list.STATE_KEY) or {}).get("days") or []))
+        state, board, note = strength_list.update(store.load(strength_list.STATE_KEY), board, days, store,
+                                                  lambda code: industry_name(industries[code]) if industries.get(code) else "其他")
+        if not board:
+            return note
+        store.save(strength_list.STATE_KEY, state)
+        store.save(strength_list.BOARD_KEY, board)
+        if save_picks_once("radar", [{key: row[key] for key in ("code", "name", "industry", "close")}
+                                    for row in board["rows"][:strength_list.RECORD]], strength_list.board_date(board)):
+            store.save(_STRENGTH_DONE_KEY, [day, mark])
+            _STRENGTH_JOB["done"] = day
+        return note
+
+    run_in_background("雷達排名", job)
+
 
 _CAUTION_DONE_KEY = "caution:done"
 
@@ -308,6 +350,21 @@ def web_workbench_swing(uid):
                                     + swing_list.render_page_body(
                                         state, times, monthly_list.render_panel(monthly, now.date(), is_twse_trading_day, month_foot),
                                         monthly_list.CSS + watch_groups.BUTTON_CSS, foots)})
+
+
+@app.get("/web/api/workbench/strength")
+@web_login_required
+def web_workbench_strength(uid):
+    """選股台「雷達」分頁：只讀已排好的名次，不在請求裡計算。"""
+    import strength_list
+    board = _SwingStore().load(strength_list.BOARD_KEY)
+    found = {code: caution.list_field(row) for code, row in _caution_flags().items()} if board else {}
+    now = taiwan_now()
+    waiting = not board or (is_twse_trading_day(now.date()) and (now.hour, now.minute) >= (15, 30)
+                            and board["day"] < now.strftime("%Y%m%d"))
+    chart_css = _stock_detail_css().replace("#sp-detail", "#swing-list")
+    return _workbench_json_response({"ok": True, "fresh_seconds": 120 if waiting else 900, "html": f"<style>{chart_css}</style>"
+                                    + strength_list.render(board, {code: field["text"] for code, field in found.items() if field})})
 
 
 @app.get("/web/api/workbench/swing-flow")
