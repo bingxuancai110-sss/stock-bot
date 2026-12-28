@@ -16,10 +16,13 @@ ACTION_SOURCE = "shadow:verified-actions:"
 BENCHMARK = "0050"
 
 
-def read_saved(cursor, keys, cutoff):
+def read_saved(cursor, keys, cutoff, day=None):
+    """給 day 時只下載那一天的資料，別天的整包行情不必傳回來再丟掉。"""
     cursor.execute("""SELECT snapshot_key, data_date, computed_at, payload
                       FROM shared_data_snapshots
-                      WHERE snapshot_key = ANY(%s) AND computed_at <= %s""", (list(keys), cutoff))
+                      WHERE snapshot_key = ANY(%s) AND computed_at <= %s"""
+                   + (" AND data_date = %s" if day else ""),
+                   (list(keys), cutoff, day) if day else (list(keys), cutoff))
     return {key: (str(day), stamp, payload) for key, day, stamp, payload in cursor.fetchall()}
 
 
@@ -68,7 +71,7 @@ def market_session(cursor, day, cutoff, universe):
     exchange_key = SOURCE_PREFIX + day
     keys = [action_key, exchange_key, *(f"{ARCHIVE_PREFIX}{market}:{day}" for market in ("twse", "tpex")),
             *(f"official_daily_close_quotes:{market}" for market in ("twse", "tpex"))]
-    records = read_saved(cursor, keys, cutoff)
+    records = read_saved(cursor, keys, cutoff, day)
     quotes = {}
     for key, (data_day, _, payload) in records.items():
         if data_day != day or key in {action_key, exchange_key}:
