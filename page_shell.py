@@ -1856,7 +1856,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-polish.js?v=2"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=8">
 <script defer src="/static/active-etf-nav.js?v=12"></script>
-<link rel="stylesheet" href="/static/shadow-fund.css?v=11">
+<link rel="stylesheet" href="/static/shadow-fund.css?v=12">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=3"></script>
 <script defer src="/static/page-anim.js?v=9"></script>

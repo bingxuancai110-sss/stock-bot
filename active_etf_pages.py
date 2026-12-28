@@ -1123,7 +1123,7 @@ def web_active_etf(uid):
         if not wants_fragment():
             return render_loading_shell(title, "active_etf", ["正在讀取影子基金帳本…"], staged=False)
         # The previous tab may still be using an older shell after deployment.
-        body = ('<link rel="stylesheet" href="/static/shadow-fund.css?v=11">'
+        body = ('<link rel="stylesheet" href="/static/shadow-fund.css?v=12">'
                 # A home-screen app keeps the shell it opened with; ship the tab script with the
                 # content so tabs switch in place even before that shell reloads.
                 '<script defer src="/static/shadow-fund.js?v=2"></script>'

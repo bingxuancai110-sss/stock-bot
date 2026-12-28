@@ -176,7 +176,7 @@ def test_recovery_clock_and_initial_browser_empty_state():
     assert [clock(18,50),clock(19,0),clock(19,15),clock(19,30),clock(19,31)] == [
         "preflight","primary","retry","final",None]
     html = render_lab({})
-    assert all(fund in html for fund in FUNDS) and "尚未成立" in html and "19:00" in html
+    assert all(fund in html for fund in FUNDS) and "未成立" in html and "19:00" in html
 
 
 def test_waiting_batch_explains_gates_without_a_full_width_hero_graphic():
@@ -188,8 +188,8 @@ def test_waiting_batch_explains_gates_without_a_full_width_hero_graphic():
     # 一般使用者只看到一句白話；覆蓋率、門檻與排程時間這些後台細節不顯示。
     assert "資料確認中" in html and "確認完成後會自動更新" in html
     assert "門檻 21 檔" not in html and "基金單位數待核對" not in html and "下一次排程" not in html
-    hero = html.split('class="sf-hero"', 1)[1].split("</header>", 1)[0]
-    assert "<svg" not in hero and "-webkit-text-fill-color:#fff!important" in hero
+    head = html.split('class="sfx-top"', 1)[1].split("</header>", 1)[0]
+    assert "<svg" not in head
 
 
 def test_incomplete_batch_explains_absent_daily_report():
@@ -197,7 +197,7 @@ def test_incomplete_batch_explains_absent_daily_report():
                  coverage={"expected": 27, "comparable": 0, "rejected": {"00419A": "基金單位數待核對"}})
     for fund, tab in ((None, "overview"), ("SF01", "report")):
         html = render_lab({"batch": batch}, fund, tab)
-        assert "今天沒有模擬成交" in html and "2026-12-14" in html
+        assert "12/14 沒有模擬成交" in html
         assert "0 <small>/ 27</small>" not in html and "基金單位數待核對" not in html
 
 
@@ -206,7 +206,7 @@ def test_expired_batch_shows_last_check_and_missing_sources():
                  coverage={"expected": 27, "comparable": 15,
                            "corporate_actions": {"listed": True, "otc": False}})
     html = render_lab({"batch": batch})
-    assert "今天還沒有結果" in html
+    assert "12/15 還沒有結果" in html
     assert "15 <small>/ 27</small>" not in html and "1 <small>/ 2</small>" not in html
 
 
@@ -315,7 +315,7 @@ def test_postgres_recovery_atomic_fills_reports_and_rollback(postgres):
                    for row in report["fills"])
         events = read_leaders(cursor,symbol="2330")["observations"]
         assert events and events[0]["raw"] != 0
-        assert "模擬成交帳本" in render_lab(report,"SF01","report")
+        assert "當天買賣" in render_lab(report,"SF01","report")
 def test_postgres_five_sessions_and_publish_rollback(postgres, monkeypatch):
     import shadow_fund_store as store
 
@@ -401,6 +401,9 @@ def test_postgres_late_nav_day_is_recomputed_next_session(postgres):
     assert run("2026-12-09",late=True) == "incomplete"
     broken = signal_days()[0]
     assert broken[:2] == ("2026-12-09",False)
+    with postgres, postgres.cursor() as cursor:
+        model = read_funds(cursor)
+        assert model["ready_streak"] == 0 and model["ready_pending"]["day"] == "2026-12-09"
     assert run("2026-12-10") == "completed"
     newest, healed, _ = signal_days()
     assert newest[:2] == ("2026-12-10",True)
@@ -455,15 +458,15 @@ def test_fund_page_renders_every_tab_once_and_switches_without_reload():
     models = {key: {"batch": batch, "latest": latest, "series": [], "positions": [], "fills": [],
                     "decisions": [], "days": [], "report": {}} for key in TABS}
     html = render_fund(models, "SF05", "positions")
-    assert html.count('class="sf-tabs"') == 1 and html.count("<section") == html.count("</section>")
+    assert html.count('class="sf-tabs"') == 1 and html.count("<div") == html.count("</div>")
     for key in TABS:
         assert f'data-sf-panel="{key}"' in html and f'data-sf-tab="{key}"' in html
     panels = {key: html.split(f'data-sf-panel="{key}"', 1)[1].split('class="sf-tabpanel"', 1)[0] for key in TABS}
     assert not panels["positions"].lstrip().startswith("hidden")
     assert all(panels[key].lstrip().startswith("hidden") for key in TABS if key != "positions")
-    # Batch status only on the overview tab; key numbers first, the rest folded away.
-    assert "最近更新" in panels["overview"] and "最近更新" not in panels["ledger"]
-    assert 'class="sf-metrics sf-key"' in panels["overview"] and "更多數據" in panels["overview"]
+    # Batch status once, above the tabs; key numbers first, the rest folded away.
+    assert html.count("12/18 已更新") == 1 and "錢放在哪" in panels["overview"]
+    assert "資產總值" in panels["overview"] and "更多數據" in panels["overview"]
     assert "目前 100% 現金，沒有持股" in panels["positions"] and "沒有調倉與成交" in panels["ledger"]
 
 
@@ -494,10 +497,13 @@ def test_warmup_card_counts_complete_days_and_replaces_empty_positions():
     models = {key: {"latest": latest, "ready_streak": 2, "positions": []} for key in TABS}
     html = render_fund(models, "SF01", "overview")
     positions = html.split('data-sf-panel="positions"', 1)[1].split('class="sf-tabpanel"', 1)[0]
-    assert "資料累積中" in positions and "還差 <b>8</b> 個交易日" in positions
-    assert "持股權重分布" not in positions
-    assert 'value="2"' in render_lab({"ready_streak": 2})
-    assert "資料累積中" not in render_lab({"ready_streak": 10})
+    assert "再 8 天資料齊了就開始買" in html and "資料還在累積" in positions
+    assert render_lab({"ready_streak": 2}).count('<i class="on"></i>') == 2
+    assert "資料齊了就開始買" not in render_lab({"ready_streak": 10})
+    # 最新一天等補算時不顯示歸零，已累積的天數留著，那一格標成待補。
+    waiting = render_lab({"ready_streak": 0, "ready_pending": {"day": "2026-12-28", "streak": 6}})
+    assert waiting.count('<i class="on"></i>') == 6 and waiting.count('<i class="wait"></i>') == 1
+    assert "再 4 天" in waiting and "12/28 的 ETF 資料還沒到齊" in waiting
 
 
 def test_report_time_is_readable_and_tab_script_ships_with_the_content():
@@ -513,7 +519,7 @@ def test_fund_list_is_one_ranking_table_sorted_by_return():
     html = render_lab({"latest": latest, "ready_streak": 10})
     assert "sf-tile" not in html and html.count('class="sf-rank-row') == 5
     assert html.index('data-code="SF03"') < html.index('data-code="SF01"') < html.index('data-code="SF02"')
-    assert "未成立" in html and "現金 10.00%" in html
+    assert "未成立" in html and "現金 10%" in html
 
 
 def test_empty_report_says_why_instead_of_empty_tables():
@@ -525,3 +531,20 @@ def test_empty_report_says_why_instead_of_empty_tables():
     assert "目前沒有紀錄" not in report and "滿 10 個完整交易日才開始建倉" in report
     main = main_source()
     assert 'document.title="影子基金｜台股 BOT"' in main
+
+
+def test_rules_are_drawn_from_the_policy_numbers():
+    html = render_lab({})
+    assert html.count('class="sfx-rule"') == 5 and html.count('class="sfx-art ') == 10
+    assert f"信念 {POLICY['entry']} 分以上才買" in html and f"信念低於 {POLICY['exit']} 分" in html
+    assert "比成本低 15%" in html and "2,000 萬以上" in html
+    leading = render_lab({}, "SF02", "strategy")
+    assert "有新訊號就買" in leading and "最多抱約 20 個交易日" in leading
+    assert "20 個交易日" not in render_lab({}, "SF03", "strategy")
+
+
+def test_allocation_adds_up_and_folds_small_industries():
+    from shadow_fund_figures import shares
+    rows = shares({f"產業{index}": .1 for index in range(8)}, .2)
+    assert len(rows) == 7 and rows[-1][0] == "現金" and abs(sum(row[1] for row in rows) - 1) < 1e-9
+    assert shares({}, 1) == [("現金", 1, "cash")]

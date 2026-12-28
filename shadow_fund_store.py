@@ -301,13 +301,16 @@ def read_funds(cursor, *, fund=None, tab="overview", day=None, symbol=None, page
     if batch:
         model["batch"] = dict(day=batch[0], status=batch[1], coverage=batch[2], time=batch[3])
     # 連續幾個交易日的資料完整：策略要滿 10 天才開始評分建倉。
-    cursor.execute("SELECT ready FROM shadow_signal_day ORDER BY day DESC LIMIT 10")
-    streak = 0
-    for (ready,) in cursor.fetchall():
-        if not ready:
-            break
-        streak += 1
-    model["ready_streak"] = streak
+    cursor.execute("SELECT day::text, ready FROM shadow_signal_day ORDER BY day DESC LIMIT 11")
+    signal_days = cursor.fetchall()
+
+    def complete_run(rows):
+        return next((index for index, (_, ready) in enumerate(rows) if not ready), len(rows))
+
+    model["ready_streak"] = complete_run(signal_days)
+    # 最新一天不完整、但前一天還是完整的：下次結帳會重算那一天（見 advance_research）。
+    if signal_days and not signal_days[0][1] and complete_run(signal_days[1:]):
+        model["ready_pending"] = {"day": signal_days[0][0], "streak": complete_run(signal_days[1:])}
     if tab in {"overview", "performance"}:
         cursor.execute(f"""SELECT fund, day::text, summary FROM (
                           SELECT fund,day,summary,row_number() OVER(PARTITION BY fund ORDER BY day DESC) AS n

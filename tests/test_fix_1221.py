@@ -50,7 +50,7 @@ def _funds(cash_weight, cumulative=0.0):
 
 def test_shadow_fund_without_holdings_gets_no_rank():
     html = render_lab({"latest": _funds(1.0)})
-    assert "sf-rank-wait" in html
+    assert html.count("還沒買</strong>") == 5 and "+0.00%" not in html
 
 
 def test_shadow_fund_batch_panel_hides_backend_wording():
