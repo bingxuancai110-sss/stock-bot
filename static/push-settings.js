@@ -44,14 +44,6 @@
       .then(function (r) { return r.json().catch(function () { return {ok: false}; }); });
   }
 
-  function keyBytes(b64) {
-    var p = '='.repeat((4 - b64.length % 4) % 4);
-    var raw = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/'));
-    var out = new Uint8Array(raw.length);
-    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-    return out;
-  }
-
   function isStandalone() {
     return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
       window.navigator.standalone === true;
@@ -246,17 +238,7 @@
   if (enableBtn) enableBtn.addEventListener('click', function () {
     enableBtn.disabled = true;
     enableBtn.textContent = '開啟中…';
-    Notification.requestPermission().then(function (perm) {
-      if (perm !== 'granted') throw new Error('denied');
-      return registration();
-    }).then(function (reg) {
-      return reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: keyBytes(publicKey)});
-    }).then(function (sub) {
-      var keeper = window.sbPushKeeper;
-      return post('/web/api/push/subscribe', {subscription: sub.toJSON(), replaces: keeper ? keeper.last() : ''})
-        .then(function (res) { if (res.ok && keeper) keeper.on(sub.endpoint); return res; });
-    }).then(function (res) {
-      if (!res.ok) throw new Error('save');
+    window.sbPushKeeper.enable(publicKey).then(function () {
       return loadConfig().catch(function () { return null; });
     }).then(function () {
       card.setAttribute('data-open', '1');
@@ -265,7 +247,7 @@
     }).catch(function (err) {
       say(err && err.message === 'denied'
         ? '通知權限被拒絕。請到 iPhone「設定 › 通知 › 台股 BOT」打開後再按一次。'
-        : '開啟失敗，請稍後再試。');
+        : err && err.message === 'dismissed' ? '還沒開啟，再按一次並選「允許」就好。' : '開啟失敗，請稍後再試。');
     }).then(function () {
       enableBtn.disabled = false;
       enableBtn.textContent = '開啟手機通知';

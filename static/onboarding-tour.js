@@ -214,7 +214,8 @@
 
   function close(finished) {
     if (!tour) return;
-    if (!taskMode) markDone();
+    var whole = !taskMode;
+    if (whole) markDone();
     taskMode = null;
     clearUrlFlag();
     cancelAnimationFrame(rafId);
@@ -229,6 +230,7 @@
     setTimeout(function () { t.remove(); }, 220);
     syncQuest();
     if (finished) toast('導覽完成，隨時可在「更多」重看');
+    if (whole) document.dispatchEvent(new CustomEvent('sb-tour-closed'));   // 還沒問過要不要通知的，接著問（push-invite.js）
   }
 
   function onKey(e) {
@@ -270,14 +272,27 @@
     warmAll();
   }
 
-  function showFinish() {
+  // 最後一步：問要不要收手機通知（push-invite.js）。不用問的人直接到完成卡。
+  function askNotify() {
+    var invite = window.sbPushInvite, token = ++navToken;
+    step = -1; curTarget = null; hideHl(); setLow(false);
+    if (!invite) { showFinish(); return; }
+    invite.ready().then(function (mode) {
+      if (!tour || token !== navToken) return;
+      if (mode !== 'ask') { if (mode) invite.shown(); showFinish(mode === 'install'); return; }
+      invite.mount(tour, mode, function () { if (tour) showFinish(); });
+    });
+  }
+
+  function showFinish(needInstall) {
     step = -1; curTarget = null; hideHl();
     remember('tour');
     tour.setAttribute('aria-label', '導覽完成');
     render(
       '<div class="sb-nq-k"><em class="is-ok">' + icon(I_OK) + '導覽完成</em>' + CLOSE_X + '</div>' +
       '<h3>從第一筆持股開始吧</h3>' +
-      '<p>記下一筆持股，今日頁就會開始幫你算損益。也可以把台股 BOT 加到手機主畫面，像 App 一樣打開。</p>' +
+      '<p>記下一筆持股，今日頁就會開始幫你算損益。' + (needInstall ? '想收手機通知，先把台股 BOT 加到主畫面，從那裡打開就會問你要不要開啟。'
+        : '也可以把台股 BOT 加到手機主畫面，像 App 一樣打開。') + '</p>' +
       '<div class="sb-nq-f"><a class="sb-nq-btn is-ghost" href="/web/install" data-act="link">加到主畫面</a>' +
       '<a class="sb-nq-btn is-primary" href="/web/positions" data-app-nav="1" data-act="link">新增第一筆持股</a></div>',
       { close: function () { close(true); }, link: function () { close(true); } });
@@ -285,7 +300,7 @@
 
   function go(i) {
     if (!tour || i < 0) return;
-    if (i >= STEPS.length) { showFinish(); return; }
+    if (i >= STEPS.length) { askNotify(); return; }
     step = i;
     var s = STEPS[i], token = ++navToken;
     curTarget = null; hideHl();

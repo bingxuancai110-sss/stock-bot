@@ -138,3 +138,13 @@ html.sb-nq-touring body .sb-qtoast.is-in{transform:translate(-50%,0)}
 html.sb-nq-touring.sb-nq-low body .sb-qtoast{top:calc(env(safe-area-inset-top,0px) + 14px)!important; bottom:auto!important; transform:translate(-50%,-140%)}
 html.sb-nq-touring.sb-nq-low body .sb-qtoast.is-in{transform:translate(-50%,0)}
 }
+@layer sbstyle {
+/* ── 問要不要開通知（push-invite.js）：同一張卡，從底部導航上方浮出來 ── */
+html body .sb-nq.sb-nq-float.sb-pi{transform:translateY(16px)}
+html body .sb-nq.sb-nq-float.sb-pi.is-in{transform:none}
+html body .sb-nq.sb-nq-float.sb-pi.is-leaving{transform:translateY(12px)}
+html body .sb-nq-float .sb-pi-list{list-style:none!important; margin:8px 14px 0!important; padding:2px 12px!important; border-radius:calc(var(--n-radius) - 4px)!important; background:var(--n-soft)!important}
+html body .sb-nq-float .sb-pi-list li{display:flex!important; justify-content:space-between!important; align-items:baseline!important; gap:10px!important; margin:0!important; padding:9px 0!important; border:0!important; background:none!important; font-size:12.5px!important; line-height:1.4!important; color:var(--n-soft-ink)!important; text-align:right!important}
+html body .sb-nq-float .sb-pi-list li + li{border-top:1px solid var(--n-line)!important}
+html body .sb-nq-float .sb-pi-list b{flex:none!important; font-size:13.5px!important; font-weight:800!important; color:var(--n-ink)!important}
+}

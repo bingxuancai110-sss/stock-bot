@@ -110,5 +110,5 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=15" defer></script>
+<script src="/static/push-settings.js?v=16" defer></script>
 """
