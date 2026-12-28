@@ -249,19 +249,6 @@ def holdings(summary, rows, total, url=None, when="", lead=""):
     return card("我的持股", f"{total} 檔，{summary['up']} 漲 {summary['down']} 跌", body + section("要留意", *[fact(*pair) for pair in summary.get("notes", ())[:3]]) + section("每一檔", *lines, side="總賺賠") + more(total, len(rows[:MAX_ROWS])), [url and link("打開持股頁", url)], when, lead=lead)
 
 
-def shared_portfolio(owner, rows, cash=None, logs=(), url=None, when="", lead=""):
-    """rows：[(股名, 代號, 占比%, 漲跌%)]，占比大的在前。公開給別人看的，沒有股數和金額。"""
-    body = []
-    for i, (name, code, weight, pct) in enumerate(rows[:10]):
-        body.append(box([box([text(name, "sm", weight="bold", flex=0), text(code, "xs", FAINT, flex=4, gravity="bottom", margin="sm"), text(move(pct), "sm", tone(pct), weight="bold", align="end", flex=3),
-                              text(f"{weight:.1f}%" if weight is not None else "—", "sm", align="end", flex=2)], "horizontal"), bar(weight)],
-                        margin="none" if not i else "md"))
-    if cash is not None:
-        body.append(box([box([text("現金", "sm", weight="bold", flex=1), text(f"{cash:.1f}%", "sm", align="end", flex=1)], "horizontal"), bar(cash, FAINT)], margin="md"))
-    body += more(len(rows), len(rows[:10]))
-    return card("公開持股", f"{owner}的持股", body + section("最近操作", *[fact(what, who) for what, who in logs[:4]]), [url and link("打開台股 BOT", url)], when, lead=lead)
-
-
 # ───────── 市場 ─────────
 
 def morning(indexes, stocks=(), risks=(), night=None, events=(), plan=(), news_rows=(), url=None, when="", lead=""):

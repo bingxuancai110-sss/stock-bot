@@ -26,7 +26,7 @@ from linebot.models import FlexSendMessage, TextSendMessage
 from market_index import fetch_institutional_total, fetch_taiex_summary, fetch_taifex_night_summary
 from monthly_revenue import fetch_monthly_revenue
 from position_history import _position_change_journal_status
-from position_records import _filter_voided_same_day_logs, _position_change_date, get_position_change_logs
+from position_records import get_position_change_logs
 from positions_store import get_positions, merge_positions
 from premarket_changes import _morning_ma20_brief, build_today_attention_push
 from price_history import _daily_bars, _fetch_taiex_history
@@ -540,51 +540,6 @@ def build_line_holdings_message(user_id, base_url=None):
     # 通知列不寫金額，免得旁邊的人看到。
     return _line_card(f"我的持股　{summary['up']} 漲 {summary['down']} 跌", line_cards.holdings(
         summary, rows, len(rows), url, _line_day_label(day), lead="" if gap is None or abs(gap) < .005 else f"{'贏' if gap > 0 else '輸'}大盤 {abs(gap):.2f}%"))
-
-
-def _line_public_portfolio(owner, url=None):
-    """公開持股：占比最大的幾檔、現金、最近一天的操作；沒有股數、成本和金額。"""
-    positions = merge_positions(get_positions(owner))
-    prices = _line_portfolio_quotes(owner, positions) if positions else {}
-    moves, day = _line_moves([str(position["code"]) for position in positions], prices)
-    cash = get_portfolio_cash(owner)
-    worth = {code: now * float(position.get("shares") or 0) if now else None for (code, now, _), position in zip(moves, positions)}
-    held = sum(value or 0 for value in worth.values())
-    total = (cash or 0) + held
-    # 少一檔報價或沒填現金，占比就會算錯，整張都不寫占比。
-    known = cash is not None and total > 0 and all(value is not None for value in worth.values())
-    rows = [(_line_stock_name(code, prices.get(code)), code, worth[code] / total * 100 if known else None, pct) for code, _, pct in moves]
-    rows.sort(key=lambda row: row[2] or 0, reverse=True)
-    before = sum(worth[code] / (1 + pct / 100) for code, _, pct in moves if pct is not None and worth[code]) if known and all(row[2] is not None for row in moves) else 0
-    return _line_card("秉軒的持股　" + "　".join(f"{row[0]} {line_cards.move(row[3])}" for row in rows[:3]), line_cards.shared_portfolio(
-        "秉軒", rows, cash / total * 100 if known else None, _line_latest_operations(owner, worth if known else {}, total), url, _line_day_label(day),
-        lead=f"股票 {line_cards.move((held / before - 1) * 100)}" if before else ""))
-
-
-def _line_latest_operations(user_id, worth=None, total=0):
-    """最近一個有操作的交易日：[(12/25 加碼, 智邦 9% 到 14%)]；同一檔多筆合起來算，占比用現在的價格回推。"""
-    dated = []
-    for item in _filter_voided_same_day_logs(get_position_change_logs(user_id, limit=100) or []):
-        day, delta = _position_change_date(item.get("trade_date")), int(float(item.get("shares_delta") or 0))
-        if day and delta and item.get("action") in ("add", "reduce"):
-            dated.append((day, delta, item))
-    if not dated:
-        return []
-    latest, merged = max(row[0] for row in dated), {}
-    for _, delta, item in sorted((row for row in dated if row[0] == latest), key=lambda row: int(row[2].get("id") or 0)):
-        whole = merged.setdefault(str(item.get("code")), {"delta": 0, "shares_before": item.get("shares_before")})
-        whole.update(delta=whole["delta"] + delta, shares_after=item.get("shares_after"))
-    out = []
-    for code, whole in merged.items():
-        if not whole["delta"]:
-            continue
-        label, _ = _position_change_journal_status({**whole, "action": "add" if whole["delta"] > 0 else "reduce"})
-        text, after, before = _line_stock_name(code), int(whole["shares_after"] or 0), int(whole["shares_before"] or 0)
-        if (worth or {}).get(code) and total and after:
-            now = worth[code] / total * 100
-            text += f" {now * before / after:.0f}% 到 {now:.0f}%" if before else f" {now:.0f}%"
-        out.append((f"{latest.month}/{latest.day} {({'刪除': '賣光', '新增': '新買'}).get(label, label)}", text))
-    return out
 
 
 def _line_market_flows(day):
