@@ -1629,7 +1629,52 @@ def render_workbench_body(initial_tab=""):
     card.querySelector('[data-gm-market]').textContent=year.dataset.market;
   }
   rowsEl.addEventListener('click',pickYear);rowsEl.addEventListener('keydown',pickYear);
+  // 雷達：點一個產業，排行只留那幾檔；再點一次變回全部。
+  // 點的那格以下收起來、排行往上滑，以上的不動，再點一次時還在原位。
+  var stPicked=null;
+  function stFold(el,hide,delay){
+    if(!el.stAnim&&hide===(el.style.display==='none'))return;
+    var from=el.style.display==='none'?0:el.offsetHeight,faded=from?getComputedStyle(el).opacity:0;
+    if(el.stAnim){el.stAnim.onfinish=null;el.stAnim.cancel();el.stAnim=null;}
+    var style=getComputedStyle(el);
+    el.style.display='';
+    var full=el.offsetHeight,edge={marginBottom:style.marginBottom,paddingTop:style.paddingTop,paddingBottom:style.paddingBottom};
+    var shut={height:'0px',opacity:0,marginBottom:'0px',paddingTop:'0px',paddingBottom:'0px'};
+    if(!el.animate||matchMedia('(prefers-reduced-motion:reduce)').matches){el.style.display=hide?'none':'';return;}
+    el.style.overflow='hidden';
+    var open=Object.assign({height:full+'px',opacity:1},edge),now=Object.assign({},from?open:shut,{height:from+'px',opacity:faded});
+    var a=el.stAnim=el.animate([now,hide?shut:open],{duration:280,delay:delay||0,easing:'cubic-bezier(.22,.8,.26,1)',fill:'both'});
+    a.onfinish=function(){el.stAnim=null;el.style.display=hide?'none':'';el.style.overflow='';a.cancel();};
+  }
+  function pickGroup(on){
+    var page=rowsEl.querySelector('#swing-list[data-panel="雷達"]'),rank=page&&page.querySelector('.st-rank');
+    if(!rank||on===stPicked)return;
+    stPicked=on;
+    var codes=on?on.dataset.stPick.split(' '):null,late=0;
+    page.classList.toggle('is-picking',!!on);
+    var cells=page.querySelectorAll('[data-st-pick]');
+    cells.forEach(function(x){x.toggleAttribute('data-on',x===on);x.setAttribute('aria-checked',String(x===on));});
+    page.querySelectorAll('.st-label,.st-fine').forEach(function(x){
+      var under=!!on&&!on.contains(x)&&!!(on.compareDocumentPosition(x)&4);
+      stFold(x,under);
+    });
+    var low=page.querySelector('.st-lows');if(low)stFold(low,!!on);
+    rank.querySelectorAll('.sw-k').forEach(function(x){
+      var hide=!!codes&&codes.indexOf(x.dataset.code)<0;
+      stFold(x,hide,hide?0:Math.min(late++,8)*22);
+    });
+    var title=rank.querySelector('[data-st-title]');
+    title.textContent=on?on.dataset.name+' '+codes.length+' 檔':'強勢排行';
+    if(title.animate)title.animate([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:280,easing:'cubic-bezier(.22,.8,.26,1)'});
+  }
+  function pickCell(e){
+    var cell=e.target.closest('[data-st-pick]');
+    if(!cell||e.type==='keydown'&&e.key!=='Enter'&&e.key!==' ')return;
+    e.preventDefault();pickGroup(stPicked===cell?null:cell);
+  }
+  rowsEl.addEventListener('click',pickCell);rowsEl.addEventListener('keydown',pickCell);
   function showSwing(html){
+    stPicked=null;
     var picked=[].map.call(rowsEl.querySelectorAll('.sw-pick:checked'),function(x){return x.id;}),mode=new URLSearchParams(location.search).get('mode');
     if(!picked.length){try{picked=[mode?'sw-mode-'+mode:localStorage.getItem('stockbot_swing_mode')];}catch(e){}}
     rowsEl.innerHTML=html;
@@ -1642,7 +1687,7 @@ def render_workbench_body(initial_tab=""):
   // 頁面一直開著：過了更新時間就自己換新名單；正在看某一檔時不打斷
   function panelTick(){
     var panel=PANELS[state.source];
-    if(panel&&!document.hidden&&panel.html&&Date.now()>=panel.until&&!rowsEl.querySelector('.sw-k[open]'))renderPanel();
+    if(panel&&!document.hidden&&panel.html&&Date.now()>=panel.until&&!rowsEl.querySelector('.sw-k[open],.is-picking'))renderPanel();
   }
   setInterval(panelTick,30000);document.addEventListener('visibilitychange',panelTick);
   document.addEventListener('stockbot:watch-imported',function(){PANELS['波段'].html='';PANELS['波段'].until=0;});

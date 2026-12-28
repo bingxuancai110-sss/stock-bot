@@ -199,6 +199,7 @@ def test_groups_offer_a_stock_still_low_and_never_repeat_one():
     page = S._groups_html(board["rows"], groups[:1]) + S._low_card(groups[:1], [], {"6245": "營收離高點太遠"})
     assert "新族群" in page and "底部轉強" in page and "資安・跌破 101 算失敗" in page and "⚠ 營收離高點太遠" in page
     assert page.count('<details class="sw-k" data-live="6245"') == 1 and 'data-wbk="chart"' in page and "data-flow" in page and "data-live-price>98" in page
+    assert 'data-st-pick="3029 6690 7765" data-name="資安"' in page and 'data-name="資訊服務"' in page       # 點產業就只看那幾檔
     assert "資安・站上 101 才算" in S._next_html(low("6416", "瑞祺電通", None), "資安")
     assert "現在沒有" in S._low_card([], [], {})
 
