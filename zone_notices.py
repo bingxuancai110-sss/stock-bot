@@ -146,7 +146,7 @@ def _official_closes(day):
 
 
 def push_zone_alerts():
-    """支撐壓力提醒：盤中看有沒有碰到，收盤後看站上還是跌破。"""
+    """支撐壓力提醒：盤中看有沒有碰到壓力或跌破停損，收盤後看站上還是跌破。"""
     if not _ZONE_LOCK.acquire(blocking=False):
         return "支撐壓力提醒：上一輪還沒跑完"
     try:
@@ -240,6 +240,13 @@ def _push_zone_alerts():
                 continue
             if max(point[1] for point in line["p"]) >= alert["high"] and _zone_set(alert, state="touched", touched_on=day):
                 happened(alert, "touch", line["p"][-1][1], day)
+        # 停損要看收盤才算數，盤中先提醒；已經站回去的不講，一天最多一次。
+        said = _zone_said_today(day)
+        for alert in alerts:
+            line = lines.get(alert["code"])
+            if (line and priced(alert) and alert["stop"] is not None and line["p"][-1][1] < alert["stop"]
+                    and (str(alert["user_id"]), alert["code"], "down") not in said):
+                happened(alert, "dip", line["p"][-1][1], day)
 
     # 三、先寫進通知台，再送手機。
     per_user = {}

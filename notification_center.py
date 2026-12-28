@@ -335,7 +335,7 @@ def read_events(cur, category, uid, today):
 
 
 def read_zone_events(cur, uid, since):
-    """自己加入的支撐壓力提醒：碰到、站上、跌破各一則。"""
+    """自己加入的支撐壓力提醒：碰到、站上、盤中跌破、收盤跌破各一則。"""
     from zone_alerts import notice
     if uid is None:
         return []
