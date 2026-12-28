@@ -1038,6 +1038,11 @@ def _queue_shadow_funds(now):
             priority = _shadow_read(read_open_symbols)
             reports = get_reports(started.date(), priority=priority)
             _save_shared_data_snapshot(action_key, reports, data_date=day)
+        try:
+            from active_etf_tracker import refresh_missing_nav
+            refresh_missing_nav(taiwan_now(), _load_shared_data_snapshot, _save_shared_data_snapshot, day)
+        except Exception as exc:
+            print(f"影子基金淨值補抓暫緩：{type(exc).__name__}", flush=True)
         mapping = {symbol: industry_name(value) for symbol, value in get_industry_map().items()}
         return _run_shadow_batch_with_retry(
             lambda conn: process_batch(conn, taiwan_now(), previous=_active_etf_previous_day,
@@ -1118,7 +1123,7 @@ def web_active_etf(uid):
         if not wants_fragment():
             return render_loading_shell(title, "active_etf", ["正在讀取影子基金帳本…"], staged=False)
         # The previous tab may still be using an older shell after deployment.
-        body = ('<link rel="stylesheet" href="/static/shadow-fund.css?v=11">'
+        body = ('<link rel="stylesheet" href="/static/shadow-fund.css?v=12">'
                 # A home-screen app keeps the shell it opened with; ship the tab script with the
                 # content so tabs switch in place even before that shell reloads.
                 '<script defer src="/static/shadow-fund.js?v=2"></script>'
@@ -1133,7 +1138,8 @@ def web_active_etf(uid):
                                 names=_etf_lookup_names())
         else:
             model, options, span = _shadow_lab_payload()
-            body += render_lab(model, **options, span=span)
+            body += render_lab(model, **options, span=span,
+                               names=_etf_lookup_names() if model.get("today") else None)
         response = make_response(respond_page(title, body, "active_etf"))
         response.headers["Cache-Control"] = "private, no-store"
         return response

@@ -51,11 +51,12 @@ def test_settings_link_to_notifications_and_hide_install_in_the_app():
     assert "@media (display-mode:standalone){#app-page-content .mp-row[data-mp-install]{display:none}}" in CSS
 
 
-def test_quote_panel_moved_to_settings_advanced_page():
+def test_quote_panel_lives_on_its_own_settings_page():
     assert "<div data-fugle-slot></div>" not in render(admin=False)
     assert "<div data-fugle-slot></div>" in SRC[SRC.index("def web_settings(uid):"):]
-    assert "host.querySelector('[data-fugle-slot]')" in FUGLE or "slotHere=host.querySelector('[data-fugle-slot]')" in FUGLE
-    assert "/static/fugle-live.js?v=20261227-1" in SRC
+    assert 'sh_row("fugle"' in SRC
+    assert "slotHere=host.querySelector('[data-fugle-slot]')" in FUGLE
+    assert "/static/fugle-live.js?v=20261228-1" in SRC
 
 
 def test_rows_keep_plain_text_colours_in_dark_themes():

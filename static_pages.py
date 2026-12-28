@@ -35,7 +35,7 @@ img{width:64px;height:64px;border-radius:15px}h1{font-size:21px;margin:16px 0 8p
 button{appearance:none;border:0;border-radius:12px;background:var(--brand);color:#fff;font-size:16px;font-weight:700;padding:12px 26px;min-width:160px}
 small{display:block;margin-top:14px;color:var(--soft);font-size:12px}
 </style></head><body><main><div class="card">
-<img src="/static/app-icon-192.png" alt="">
+<img src="/static/app-icon-192.png?v=4" alt="">
 <h1>目前沒有網路連線</h1>
 <p>持股與行情需要連線才能顯示。<br>網路恢復後會自動重新載入。</p>
 <button type="button" onclick="location.reload()">重新整理</button>
@@ -59,8 +59,8 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
   </div>
 
   <ul class="push-benefits" data-push-benefits hidden>
-    <li><b>盤前簡報</b>每天開盤前整理好自選股與大盤</li>
-    <li><b>持股關鍵價位</b>跌破支撐、成本或站上壓力才通知</li>
+    <li><b>關鍵價位</b>持股跌破支撐、成本或站上壓力才通知</li>
+    <li><b>持股大事</b>除權息、法說會前一天提醒，重大訊息也會通知</li>
     <li><b>不用 LINE</b>像一般 App 一樣直接跳出來</li>
   </ul>
   <button type="button" class="push-primary" data-push-enable hidden>開啟手機通知</button>
@@ -73,9 +73,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 
   <div class="push-settings" data-push-extra hidden>
     <p class="push-rule">開了 App 通知，下面的提醒都改走 App，不占 LINE 每月額度；沒開才走 LINE。每一列下方標的是「現在會送到哪裡」。</p>
-    <div class="push-group-title">每天</div>
-    <label class="push-row"><span><b>每日盤前簡報與新聞</b><small>交易日早上一則</small><em class="push-ch" data-push-chip="daily"></em></span>
-      <input type="checkbox" class="push-switch-input" data-push-pref="daily"><i class="push-switch" aria-hidden="true"></i></label>
+    <div class="push-group-title">買賣時機</div>
     <label class="push-row"><span><b>持股關鍵價位</b><small>跌破支撐、月線、成本，或站上壓力才通知</small><em class="push-ch" data-push-chip="anomaly"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="anomaly"><i class="push-switch" aria-hidden="true"></i></label>
     <label class="push-row"><span><b>波段・每週換</b><small>大盤轉強或轉弱、要買、加碼、賣時，收盤後通知</small><em class="push-ch" data-push-chip="swing"></em></span>
@@ -110,5 +108,5 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=15" defer></script>
+<script src="/static/push-settings.js?v=17" defer></script>
 """

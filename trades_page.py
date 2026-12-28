@@ -29,6 +29,13 @@ from web_app import app, web_login_required
 
 
 
+COST_NOTE = (
+    '<details style="margin:18px 2px;font-size:13px;line-height:1.85"><summary style="cursor:pointer;font-weight:700">'
+    '手續費和證交稅怎麼算？</summary>'
+    '<p>買進時填在「新增持股」的手續費欄，賣出時填在賣出面板。照對帳單上的實際金額填最準。</p>'
+    '<p>持股頁的「淨損益」是還沒賣出的估計值，用牌價手續費和證交稅試算；賣出後一律以你填的金額為準。</p></details>')
+
+
 @app.route("/web/trades")
 @web_login_required
 def web_trades(uid):
@@ -166,7 +173,7 @@ def web_trades(uid):
 </script>"""
 
     if not st:
-        body = controls + monthly_review_html + journal_html + '<div class="empty">這個範圍內沒有已實現損益紀錄；若有加碼／減碼，請查看上方完整操作歷程。</div>'
+        body = controls + monthly_review_html + journal_html + '<div class="empty">這個範圍內沒有已實現損益紀錄；若有加碼／減碼，請查看上方完整操作歷程。</div>' + COST_NOTE
         return respond_page("交易紀錄", body, "trades")
 
     payoff_txt = f"{st['payoff']:.2f}" if st["payoff"] else "—"
@@ -265,7 +272,7 @@ def web_trades(uid):
   <span class="section-note">依賣出日期排序・{len(trades)} 筆</span></div>
 <div class="rows">{''.join(trade_row(t) for t in trades)}</div>
 """
-    return respond_page("交易紀錄", body, "trades")
+    return respond_page("交易紀錄", body + COST_NOTE, "trades")
 
 
 @app.route("/web/trim-planner")

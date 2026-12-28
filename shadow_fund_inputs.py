@@ -14,6 +14,7 @@ from shadow_fund_actions import SOURCE_PREFIX
 
 ACTION_SOURCE = "shadow:verified-actions:"
 BENCHMARK = "0050"
+REVENUE_KEY = "strength_list:state"
 
 
 def read_saved(cursor, keys, cutoff, day=None):
@@ -243,10 +244,10 @@ def build_inputs(cursor, day, cutoff, catalog, industry, previous, held):
                     volatility=pstdev(log(value) for value in returns) if all(returns) else None,
                     return5=report5, relative5=benchmark5-report5 if benchmark5 is not None and report5 is not None else None)
 
-    cursor.execute("""SELECT row->>'code', row->>'score'
-                      FROM screener_result_snapshots
-                      CROSS JOIN LATERAL jsonb_array_elements(rows_json) AS row
-                      WHERE mode = 'blackhorse' AND snapshot_date = %s AND computed_at <= %s
-                      AND row ?& ARRAY['rev','val','mom','streak_score','chip']""", (day, cutoff))
-    factors = {code: score for code, score in cursor.fetchall() if code in symbols}
+    # 強勢排行每月算好的全市場營收名次（0 到 1），和「每月換」讀同一份營收。只取這次用到的股票。
+    cursor.execute("""SELECT rank.key, rank.value
+                      FROM shared_data_snapshots
+                      CROSS JOIN LATERAL jsonb_each_text(payload->'rev'->'p') AS rank
+                      WHERE snapshot_key = %s AND rank.key = ANY(%s)""", (REVENUE_KEY, sorted(symbols)))
+    factors = {code: float(rank) * 100 for code, rank in cursor.fetchall()}
     return dates, symbols, history, products, nav, market_days, fund_actions, factors

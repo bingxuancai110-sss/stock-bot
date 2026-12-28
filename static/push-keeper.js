@@ -29,8 +29,27 @@
   var keeper = window.sbPushKeeper = {
     on: function (endpoint) { write(WANT, 1); write(LAST, endpoint); write(CHECKED, Date.now()); },
     off: function () { write(WANT, 0); },
-    last: function () { return read(LAST) || ''; }
+    last: function () { return read(LAST) || ''; },
+    declined: function () { return read(WANT) === '0'; },
+    enable: enable
   };
+
+  // 使用者按了「開啟」：要權限、登記、告訴伺服器。設定頁和詢問卡片共用；一定要直接在按鈕的點擊裡呼叫。
+  function enable(publicKey) {
+    return Notification.requestPermission().then(function (perm) {
+      // 被擋住的先記得他想開：之後到手機設定改成允許，回到 App 就會自動補上登記。
+      if (perm === 'denied') write(WANT, 1);
+      if (perm !== 'granted') throw new Error(perm === 'denied' ? 'denied' : 'dismissed');
+      return navigator.serviceWorker.register('/web/sw.js', {scope: '/web/'});
+    }).then(function () { return navigator.serviceWorker.ready; }).then(function (reg) {
+      return reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: keyBytes(publicKey)});
+    }).then(function (sub) {
+      return post('/web/api/push/subscribe', {subscription: sub.toJSON(), replaces: keeper.last()}).then(function (res) {
+        if (!res.ok) throw new Error('save');
+        keeper.on(sub.endpoint);
+      });
+    });
+  }
 
   function renew(reg, publicKey) {
     write(TRIED, Date.now());

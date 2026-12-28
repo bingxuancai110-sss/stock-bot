@@ -44,14 +44,6 @@
       .then(function (r) { return r.json().catch(function () { return {ok: false}; }); });
   }
 
-  function keyBytes(b64) {
-    var p = '='.repeat((4 - b64.length % 4) % 4);
-    var raw = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/'));
-    var out = new Uint8Array(raw.length);
-    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-    return out;
-  }
-
   function isStandalone() {
     return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
       window.navigator.standalone === true;
@@ -89,7 +81,7 @@
   }
 
   // 每種提醒現在會送到哪裡。伺服器的規則：帳號有任何一台 App 通知 → 走 App（管理員可加送 LINE）；
-  // 一台都沒有 → 走 LINE（帳號要連著 LINE）。每日簡報的 LINE 版要管理員開通。
+  // 一台都沒有 → 走 LINE（帳號要連著 LINE）。
   function routes(cfg) {
     var app = (cfg.devices || 0) > 0, line = !!cfg.lineLinked;
     var viaApp = '走 App' + (cfg.lineToo && line ? '＋LINE' : '');
@@ -99,10 +91,7 @@
       if (line && lineOk) return ['走 LINE', 'line'];
       return [offText || '開 App 通知才收得到', 'off'];
     }
-    var dailyOff = cfg.daily && !app ? (line ? (cfg.lineRequested ? '開 App 通知才收得到；LINE 每日推播申請中'
-      : '開 App 通知才收得到；LINE 版需管理員開通') : '開 App 通知或綁定 LINE 才收得到') : '';
     var out = {
-      daily: cfg.lineDaily ? pick(true, true) : pick(cfg.daily && app, false, dailyOff),
       anomaly: cfg.lineAnomaly ? pick(true, true) : pick(cfg.anomaly && app, false, cfg.anomaly ? '開 App 通知才收得到' : ''),
       leaderboard: app ? [viaApp, 'app'] : (line ? ['走 LINE', 'line'] : ['只在通知台顯示', 'off']),
       exright: app ? ['走 App', 'app'] : ['只在持股頁顯示', 'off'],
@@ -139,7 +128,7 @@
     show(card.querySelector('[data-push-line-row]'), !!cfg.canChooseLine);
     show(card.querySelector('[data-push-taiex-row]'), !!cfg.taiexApproved);
     // 開關顯示「收不收」：LINE 那一半開著也算開。
-    var values = {daily: cfg.daily || cfg.lineDaily, anomaly: cfg.anomaly || cfg.lineAnomaly, quiet: cfg.quiet,
+    var values = {anomaly: cfg.anomaly || cfg.lineAnomaly, quiet: cfg.quiet,
                   lineToo: cfg.lineToo, taiex: cfg.taiex, swing: cfg.swing, monthly: cfg.monthly, trim: cfg.trim,
                   evExdiv: cfg.evExdiv, evMaterial: cfg.evMaterial, evConference: cfg.evConference, evInsider: cfg.evInsider};
     Array.prototype.forEach.call(switches, function (el) {
@@ -163,7 +152,7 @@
   }
 
   function bindSettings() {
-    var labels = {daily: '每日盤前簡報', anomaly: '持股關鍵價位', quiet: '靜音時段', lineToo: 'LINE 同時發送',
+    var labels = {anomaly: '持股關鍵價位', quiet: '靜音時段', lineToo: 'LINE 同時發送',
                   taiex: '月線減碼提醒', swing: '波段每週換', monthly: '波段每月換', trim: '持股加減碼',
                   evExdiv: '快除權息', evMaterial: '重大訊息', evConference: '法說會', evInsider: '董監申報賣股'};
     function remember_current() { var m = recall(); if (m && m.cfg) remember({cfg: current}); }
@@ -178,7 +167,6 @@
           if (!res.ok) throw new Error('save');
           current[key] = el.checked;
           // 關掉就是不收：伺服器同時關掉 LINE 那一半。
-          if (key === 'daily' && !el.checked) { current.lineDaily = false; current.lineRequested = false; }
           if (key === 'anomaly' && !el.checked) current.lineAnomaly = false;
           drawChips();
           remember_current();
@@ -246,26 +234,16 @@
   if (enableBtn) enableBtn.addEventListener('click', function () {
     enableBtn.disabled = true;
     enableBtn.textContent = '開啟中…';
-    Notification.requestPermission().then(function (perm) {
-      if (perm !== 'granted') throw new Error('denied');
-      return registration();
-    }).then(function (reg) {
-      return reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: keyBytes(publicKey)});
-    }).then(function (sub) {
-      var keeper = window.sbPushKeeper;
-      return post('/web/api/push/subscribe', {subscription: sub.toJSON(), replaces: keeper ? keeper.last() : ''})
-        .then(function (res) { if (res.ok && keeper) keeper.on(sub.endpoint); return res; });
-    }).then(function (res) {
-      if (!res.ok) throw new Error('save');
+    window.sbPushKeeper.enable(publicKey).then(function () {
       return loadConfig().catch(function () { return null; });
     }).then(function () {
       card.setAttribute('data-open', '1');
       render('on');
-      say('開好了！每日簡報與持股異常已幫你打開，不想收的可以關掉。');
+      say('開好了！持股關鍵價位和持股事件已幫你打開，不想收的可以關掉。');
     }).catch(function (err) {
       say(err && err.message === 'denied'
         ? '通知權限被拒絕。請到 iPhone「設定 › 通知 › 台股 BOT」打開後再按一次。'
-        : '開啟失敗，請稍後再試。');
+        : err && err.message === 'dismissed' ? '還沒開啟，再按一次並選「允許」就好。' : '開啟失敗，請稍後再試。');
     }).then(function () {
       enableBtn.disabled = false;
       enableBtn.textContent = '開啟手機通知';

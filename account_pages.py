@@ -1,6 +1,8 @@
 """設定、LINE 綁定、刪除帳號，以及已搬走頁面的轉址。"""
 import account_delete as _account_delete
 import admin_console as _admin_console
+import fugle_quotes
+import fugle_setup
 import html
 import json
 import line_link as _line_link
@@ -524,7 +526,9 @@ def web_settings(uid):
     section = (request.args.get("s") or "").strip()
     if request.method == "POST":
         section = {"save_ui_theme": "appearance", "unlink_line": "account"}.get((request.form.get("action") or "").strip(), section)
-    if section not in ("account", "notify", "appearance", "advanced"):
+    if section == "advanced":  # 舊網址：原本富果放在「進階」
+        section = "fugle"
+    if section not in ("account", "notify", "appearance", "fugle"):
         section = ""
 
     SH_BELL, SH_BRUSH, SH_BOLT = (f'<svg viewBox="0 0 24 24"><path d="{path}"/></svg>' for path in (
@@ -594,17 +598,10 @@ def web_settings(uid):
             '</form></section>'
             '<section class="settings-panel"><div class="settings-panel-kicker">這台裝置</div>'
             '<h2>觸覺回饋</h2><div id="haptics-slot"></div></section>')
-    elif section == "advanced":
-        section_html = (
-            sh_back("進階") +
-            '<section class="settings-panel"><div class="settings-panel-kicker">即時行情</div>'
-            '<h2>富果即時行情</h2>'
-            '<p>其他使用者要自己申請富果行情 API 金鑰，貼在下面的欄位即可開啟盤中即時報價，金鑰只存在你這台裝置。</p>'
-            '<div data-fugle-slot></div></section>' +
-            '<section class="settings-panel"><div class="settings-panel-kicker">交易紀錄說明</div>'
-            '<h2>關於交易成本</h2>'
-            '<p>手續費與證交稅請在交易當下直接填寫：買進時填在「新增持股」的手續費欄，賣出時填在賣出面板。以對帳單上的實際金額為準，比用折扣推算準確。</p>'
-            '<p style="margin-top:10px">持股頁的「淨損益」是未實現的估計值，會依牌價手續費與證交稅試算；實際賣出時一律以你填寫的交易成本為準。</p></section>')
+    elif section == "fugle":
+        service = fugle_quotes._fugle_background_service
+        section_html = sh_back("富果即時股價") + fugle_setup.section_html(
+            bool(service and service.enabled_for(uid)), '<div data-fugle-slot></div>')
     else:
         section_html = (
             '<script>(function(){var m={"#notify":"notify","#appearance":"appearance","#account":"account","#line":"account"},k=m[location.hash];if(k&&!/[?&]s=/.test(location.search))location.replace("/web/settings?s="+k)})()</script>'
@@ -616,8 +613,8 @@ def web_settings(uid):
             + sh_row("notify", SH_BELL, "rose", "通知設定", "走 App 或 LINE、每種提醒的開關、靜音時段")
             + '</div><div class="sh-sec">外觀</div><div class="sh-card">'
             + sh_row("appearance", SH_BRUSH, "blue", "網站風格與觸覺回饋", "7 種風格點一下就換、點按震動", f'<span class="sh-val">{theme_label_now}</span>')
-            + '</div><div class="sh-sec">進階</div><div class="sh-card">'
-            + sh_row("advanced", SH_BOLT, "amber", "富果即時行情與交易成本說明", "盤中即時報價、手續費怎麼填")
+            + '</div><div class="sh-sec">即時股價</div><div class="sh-card">'
+            + sh_row("fugle", SH_BOLT, "amber", "富果即時股價", "不填也能用；填了盤中股價即時更新")
             + '</div>' + logout_card
             + (admin_users_panel or ""))
     body = f'''<style>

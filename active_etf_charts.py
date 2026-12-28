@@ -22,7 +22,7 @@ def chart_tone(value):
     return "up" if value > 0 else "down" if value < 0 else "neutral"
 
 
-def time_chart(rows, series, title, unit, *, steps=(), bars=False, signed=False, continuity=None, precision=2):
+def time_chart(rows, series, title, unit, *, steps=(), bars=False, signed=False, continuity=None, precision=2, digits=None):
     columns = [[float(row[key]) if row.get(key) is not None and isfinite(row[key]) else None
                 for row in rows] for key, _ in series]
     known = [value for column in columns for value in column if value is not None]
@@ -41,7 +41,7 @@ def time_chart(rows, series, title, unit, *, steps=(), bars=False, signed=False,
         low, high = low - pad, high + pad
 
     ticks = [high - i * (high - low) / 4 for i in range(5)]
-    labels = tick_labels(ticks)
+    labels = tick_labels(ticks) if digits is None else [f"{value + 0:.{digits}f}" for value in ticks]
     # 刻度數字越長，左邊就多留一點，免得開頭被切掉。
     left = max(48, 12 + 6 * max(map(len, labels)))
 

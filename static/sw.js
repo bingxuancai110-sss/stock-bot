@@ -10,7 +10,7 @@ var VERSION = 'sb-sw-v1';
 var SHELL_CACHE = VERSION + '-shell';
 var STATIC_CACHE = VERSION + '-static';
 var OFFLINE_URL = '/web/offline';
-var SHELL_ASSETS = [OFFLINE_URL, '/static/app-icon-192.png'];
+var SHELL_ASSETS = [OFFLINE_URL, '/static/app-icon-192.png?v=4'];
 var STATIC_LIMIT = 80;
 
 self.addEventListener('install', function (event) {
@@ -92,8 +92,8 @@ self.addEventListener('push', function (event) {
   var title = data.title || '台股 BOT';
   var options = {
     body: data.body || '',
-    icon: '/static/app-icon-192.png',
-    badge: '/static/app-icon-192.png',
+    icon: '/static/app-icon-192.png?v=4',
+    badge: '/static/app-icon-192.png?v=4',
     data: {url: (data.url && data.url.charAt(0) === '/') ? data.url : '/web/notifications'}
   };
   if (data.tag) { options.tag = data.tag; options.renotify = true; }

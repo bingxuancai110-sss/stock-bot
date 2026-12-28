@@ -51,10 +51,16 @@ def episodes_recent(cursor, start):
 
 def advance_research(cursor, new_inputs, cutoff):
     dates, symbols, history, products, nav, markets, fund_actions, _ = new_inputs
-    cursor.execute("SELECT day::text, session_no FROM shadow_signal_day WHERE day >= %s ORDER BY day", (dates[0],))
-    saved = dict(cursor.fetchall())
+    cursor.execute("SELECT day::text, session_no, ready FROM shadow_signal_day WHERE day >= %s ORDER BY day",
+                   (dates[0],))
+    rows = cursor.fetchall()
+    saved = {day: number for day, number, _ in rows}
+    complete = {day: ready for day, _, ready in rows}
     latest = max(saved, default=None)
     start_index = max(21, dates.index(latest) + 1 if latest in dates else len(dates) - 21)
+    # 上一個交易日若只是因為資料晚到而打斷連續完整天數，用現在已到齊的資料重算那一天。
+    if latest in dates[1:-1] and not complete[latest] and complete.get(dates[dates.index(latest) - 1]):
+        start_index = dates.index(latest)
     if not saved:
         cursor.execute("SELECT COALESCE(MAX(session_no),0) FROM shadow_signal_day")
         base = cursor.fetchone()[0] + 1 - start_index
@@ -78,8 +84,11 @@ def advance_research(cursor, new_inputs, cutoff):
             dates[:index+1], fund_actions[day])
         rows = [row for row in rows if row["symbol"] in symbols]
         benchmark = markets[day].get(BENCHMARK, {}).get("relative")
-        cursor.execute("INSERT INTO shadow_signal_day VALUES (%s,%s,%s,%s,%s,%s)",
+        cursor.execute("""INSERT INTO shadow_signal_day VALUES (%s,%s,%s,%s,%s,%s)
+                          ON CONFLICT(day) DO UPDATE SET ready=EXCLUDED.ready, source_hash=EXCLUDED.source_hash,
+                          coverage=EXCLUDED.coverage, benchmark_relative=EXCLUDED.benchmark_relative""",
                        (day, session, ready, digest, Json(coverage), benchmark))
+        cursor.execute("DELETE FROM shadow_etf_event WHERE day=%s", (day,))
         insert_rows(cursor, "INSERT INTO shadow_etf_event(day,symbol,etf,details) VALUES %s",
                     [(day, row["symbol"], row["etf"], Json(row)) for row in rows])
         for (event_day, symbol), event in states.items():
@@ -194,12 +203,8 @@ def process_batch(conn, now, *, previous, is_open, industry, leader_on, funds_on
             session = advance_research(cursor, inputs, cutoff)
             window, _ = read_signal_window(cursor, dates[-20:], market)
             episodes = {row["symbol"]: row for row in episodes_recent(cursor, dates[-21])}
-            cursor.execute("""SELECT EXISTS(SELECT 1 FROM shadow_leader_day WHERE day=%s
-                              AND window_sessions=90 AND data->>'score' IS NOT NULL)""", (day,))
-            mature_leader_data = cursor.fetchone()[0]
             signals = signals_by_stock(window, symbols & market.keys(), market, episodes, factors,
-                                       session, coverage["comparable"],
-                                       leader_data_ready=mature_leader_data) if ready else {}
+                                       session, coverage["comparable"]) if ready else {}
             completed = "completed" if ready else "incomplete"
             published = clock() if clock else now
             persist_status(cursor, day, published, slot, completed, coverage, digest)
@@ -292,19 +297,30 @@ def read_funds(cursor, *, fund=None, tab="overview", day=None, symbol=None, page
     if batch:
         model["batch"] = dict(day=batch[0], status=batch[1], coverage=batch[2], time=batch[3])
     # 連續幾個交易日的資料完整：策略要滿 10 天才開始評分建倉。
-    cursor.execute("SELECT ready FROM shadow_signal_day ORDER BY day DESC LIMIT 10")
-    streak = 0
-    for (ready,) in cursor.fetchall():
-        if not ready:
-            break
-        streak += 1
-    model["ready_streak"] = streak
+    cursor.execute("SELECT day::text, ready FROM shadow_signal_day ORDER BY day DESC LIMIT 11")
+    signal_days = cursor.fetchall()
+
+    def complete_run(rows):
+        return next((index for index, (_, ready) in enumerate(rows) if not ready), len(rows))
+
+    model["ready_streak"] = complete_run(signal_days)
+    # 最新一天不完整、但前一天還是完整的：下次結帳會重算那一天（見 advance_research）。
+    if signal_days and not signal_days[0][1] and complete_run(signal_days[1:]):
+        model["ready_pending"] = {"day": signal_days[0][0], "streak": complete_run(signal_days[1:])}
     if tab in {"overview", "performance"}:
         cursor.execute(f"""SELECT fund, day::text, summary FROM (
                           SELECT fund,day,summary,row_number() OVER(PARTITION BY fund ORDER BY day DESC) AS n
                           FROM shadow_fund_day {where}) AS recent WHERE n <= %s ORDER BY day, fund""",
                        (fund, span) if fund else (span,))
         model["series"] = [dict(summary, fund=key, day=date) for key, date, summary in cursor.fetchall()]
+    if not fund and latest:
+        # 首頁的「今天的操作日報」：五檔基金最近一個交易日的成交。
+        cursor.execute("""SELECT f.fund, f.symbol, f.data->>'action', (f.data->>'gross')::float,
+                                 (d.data->>'previous')::float, (d.data->>'actual')::float
+                          FROM shadow_fill f LEFT JOIN shadow_decision d USING (fund, day, symbol)
+                          WHERE f.day=%s ORDER BY f.fund, f.symbol""", (max(row["day"] for row in latest.values()),))
+        model["today"] = [dict(zip(("fund", "symbol", "action", "gross", "previous", "actual"), row))
+                          for row in cursor.fetchall()]
     if not fund or fund not in latest or tab not in {"positions", "report", "ledger"}:
         return model
     chosen = day or latest[fund]["day"]
@@ -335,7 +351,8 @@ def read_funds(cursor, *, fund=None, tab="overview", day=None, symbol=None, page
         model["fills"] = [dict(data, day=date) for date, data in cursor.fetchall()]
     if tab == "report":
         cursor.execute("""SELECT symbol, data FROM shadow_decision WHERE fund=%s AND day=%s
-                          ORDER BY (data->>'status' IN ('已成交','部分成交')) DESC,symbol
+                          ORDER BY (data->>'status' IN ('已成交','部分成交')) DESC,
+                                   (data->>'previous')::float DESC NULLS LAST, symbol
                           LIMIT %s OFFSET %s""", (fund,chosen,PAGE_SIZE+1,(page-1)*PAGE_SIZE))
         model["decisions"] = [dict(data, symbol=code) for code, data in cursor.fetchall()]
     return model

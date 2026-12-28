@@ -300,10 +300,10 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="台股 BOT">
 <link rel="manifest" href="/web/manifest.json">
-<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=3">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=4">
 {IOS_SPLASH_LINKS}
 <script src="/static/haptics.js?v=17" defer></script>
-<script src="/static/push-keeper.js?v=1" defer></script>
+<script src="/static/push-keeper.js?v=2" defer></script>
 <title>{title}｜台股 BOT</title>
 <style>@layer sbhome;</style><style>@layer todaytop,sbstyle;</style>
 <style>{BASE_CSS}</style>
@@ -1856,7 +1856,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-polish.js?v=2"></script>
 <link rel="stylesheet" href="/static/active-etf-nav.css?v=8">
 <script defer src="/static/active-etf-nav.js?v=12"></script>
-<link rel="stylesheet" href="/static/shadow-fund.css?v=11">
+<link rel="stylesheet" href="/static/shadow-fund.css?v=12">
 <script defer src="/static/shadow-fund.js?v=2"></script>
 <script defer src="/static/dashboard-motion.js?v=3"></script>
 <script defer src="/static/page-anim.js?v=9"></script>
@@ -1882,12 +1882,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/review-boot.js?v=2"></script>
-<script defer src="/static/fugle-live.js?v=20261227-1"></script>
+<script defer src="/static/fugle-live.js?v=20261228-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1229">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-38">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-7">
-<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-11">
-<script defer src="/static/onboarding-tour.js?v=home-1227"></script>
+<link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-12">
+<script defer src="/static/onboarding-tour.js?v=home-1228"></script>
+<script defer src="/static/push-invite.js?v=1"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">

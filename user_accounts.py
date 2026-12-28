@@ -783,36 +783,17 @@ def set_notify(user_id, flag: bool):
 
 
 def get_notify_users():
-    """每日推播名單：管理員開通的 LINE 名單，加上自己在 App 開啟「每日簡報」的人。
-
-    App 那一半只收有推播訂閱的人，而且他們的通知只走 App（見 _web_push_line_too），
-    所以不會占用 LINE 額度，也不受 PUSH_MAX_USERS 限制（見 _apply_line_push_quota）。"""
+    """每日推播名單：管理員開通的 LINE 名單。"""
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("""
-            SELECT user_id FROM users WHERE notify = TRUE
-            UNION
-            SELECT p.user_id FROM web_push_prefs p
-             WHERE p.daily AND EXISTS (SELECT 1 FROM web_push_subscriptions s WHERE s.user_id = p.user_id)
-            ORDER BY 1
-        """)
+        cursor.execute("SELECT user_id FROM users WHERE notify = TRUE ORDER BY user_id")
         ids = [row[0] for row in cursor.fetchall()]
         cursor.close()
         return ids
     except Exception as e:
-        # App 名單查不到時，至少讓原本的 LINE 名單照常推播。
-        print(f"⚠️ 讀取 App 通知名單失敗，改用 LINE 名單: {type(e).__name__}")
-        try:
-            conn.rollback()
-            cursor = conn.cursor()
-            cursor.execute("SELECT user_id FROM users WHERE notify = TRUE")
-            ids = [row[0] for row in cursor.fetchall()]
-            cursor.close()
-            return ids
-        except Exception as e2:
-            print(f"❌ 讀取通知名單錯誤: {e2}")
-            return []
+        print(f"❌ 讀取通知名單錯誤: {e}")
+        return []
     finally:
         release_db_connection(conn)
 

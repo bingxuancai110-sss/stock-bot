@@ -120,10 +120,6 @@ def test_failed_read_is_not_mistaken_for_the_first_build():
         env["_company_event_store"](strict=True)
 
 
-def test_leaderboard_and_morning_texts():
+def test_leaderboard_text():
     env = _main("_leaderboard_app_push")
     assert env["_leaderboard_app_push"]([("month", "2026-12", ""), ("season", "2026Q4", "")])["title"] == "12 月、第 4 季排行榜結算了"
-    rows = [{"group": "美股指數", "label": label, "pct": pct} for label, pct in (("S&P 500", .21), ("那斯達克", -.5), ("費城半導體", 1.3))]
-    env = _main("_morning_app_push", "_push_move", _morning_bubble_visible=lambda: True, _morning_macro_data=lambda: rows)
-    push = env["_morning_app_push"]("u")
-    assert (push["title"], push["body"]) == ("昨夜費半 ▲1.3%", "標普 ▲0.2%　那斯達克 ▼0.5%")

@@ -397,6 +397,24 @@ def dashboard(now, read_snapshot, write_snapshot, refresh=False, target_day=None
         return CACHE["data"]
 
 
+def refresh_missing_nav(now, read_snapshot, write_snapshot, day):
+    """影子基金結帳前：有台股 ETF 還缺當天淨值或單位數就再抓一次。
+
+    公會淨值傍晚陸續公布，平常的行情快照收盤到齊後兩小時才重抓，會趕不上 19:30。
+    """
+    with LOCK:
+        data = (read_snapshot(KEY, max_age_seconds=KEY_MAX_AGE) or {}).get("payload") or {}
+        history = data.get("history") or {}
+        missing = [code for code, meta in (data.get("products") or {}).items()
+                   if meta.get("kind") == "台股" and meta.get("listed") and meta["listed"] < day
+                   and not any(point.get("day") == day and point.get("units") for point in history.get(code, []))]
+        if not missing:
+            return False
+        CACHE["at"] = monotonic()
+        CACHE["data"] = refresh_dashboard(now, read_snapshot, write_snapshot, day)
+        return True
+
+
 def union_links():
     markup = fetch(UNION_INDEX).text
     links = {}

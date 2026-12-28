@@ -188,7 +188,11 @@
   }
 
   /* ───── 2. 導覽：同一張卡浮在頂端 ───── */
-  var tour = null, step = -1, taskMode = null, navToken = 0, curTarget = null, hl = null, rafId = 0;
+  var tour = null, step = -1, taskMode = null, navToken = 0, curTarget = null, onTarget = null, hl = null, rafId = 0;
+
+  // 開好通知後的「下一步」：帶到更多頁，框出以後要改通知時從哪裡進去。
+  var WHERE = { page: 'more', path: '/web/more', sel: ['.mp-account'], chapter: '更多', title: '以後想改通知，從這裡進去',
+    text: '更多 → 我的帳號與設定 → 通知設定，每一種都能單獨打開或關掉。' };
 
   function start(task) {
     if (tour) return;
@@ -208,13 +212,15 @@
     window.addEventListener('scroll', schedulePlace, true);
     syncDock();
     requestAnimationFrame(function () { tour && tour.classList.add('is-in'); });
-    if (task) { taskMode = task; go(task.step); }
+    if (task === WHERE) { taskMode = task; go(0, WHERE); }
+    else if (task) { taskMode = task; go(task.step); }
     else showWelcome();
   }
 
   function close(finished) {
     if (!tour) return;
-    if (!taskMode) markDone();
+    var whole = !taskMode;
+    if (whole) markDone();
     taskMode = null;
     clearUrlFlag();
     cancelAnimationFrame(rafId);
@@ -229,6 +235,7 @@
     setTimeout(function () { t.remove(); }, 220);
     syncQuest();
     if (finished) toast('導覽完成，隨時可在「更多」重看');
+    if (whole) document.dispatchEvent(new CustomEvent('sb-tour-closed'));   // 還沒問過要不要通知的，接著問（push-invite.js）
   }
 
   function onKey(e) {
@@ -270,28 +277,48 @@
     warmAll();
   }
 
-  function showFinish() {
+  // 最後一步：問要不要收手機通知（push-invite.js）。不用問的人直接到完成卡。
+  function askNotify() {
+    var invite = window.sbPushInvite, token = ++navToken;
+    step = -1; curTarget = null; hideHl(); setLow(false);
+    if (!invite) { showFinish(); return; }
+    invite.ready().then(function (mode) {
+      if (!tour || token !== navToken) return;
+      if (mode !== 'ask') { if (mode) invite.shown(); showFinish(mode === 'install'); return; }
+      invite.mount(tour, mode, function (where) { if (tour) { if (where) go(0, WHERE); else showFinish(); } });
+    });
+  }
+
+  function showFinish(needInstall) {
     step = -1; curTarget = null; hideHl();
     remember('tour');
     tour.setAttribute('aria-label', '導覽完成');
     render(
       '<div class="sb-nq-k"><em class="is-ok">' + icon(I_OK) + '導覽完成</em>' + CLOSE_X + '</div>' +
       '<h3>從第一筆持股開始吧</h3>' +
-      '<p>記下一筆持股，今日頁就會開始幫你算損益。也可以把台股 BOT 加到手機主畫面，像 App 一樣打開。</p>' +
+      '<p>記下一筆持股，今日頁就會開始幫你算損益。' + (needInstall ? '想收手機通知，先把台股 BOT 加到主畫面，從那裡打開就會問你要不要開啟。'
+        : '也可以把台股 BOT 加到手機主畫面，像 App 一樣打開。') + '</p>' +
       '<div class="sb-nq-f"><a class="sb-nq-btn is-ghost" href="/web/install" data-act="link">加到主畫面</a>' +
       '<a class="sb-nq-btn is-primary" href="/web/positions" data-app-nav="1" data-act="link">新增第一筆持股</a></div>',
       { close: function () { close(true); }, link: function () { close(true); } });
   }
 
-  function go(i) {
+  function go(i, extra) {
     if (!tour || i < 0) return;
-    if (i >= STEPS.length) { showFinish(); return; }
-    step = i;
-    var s = STEPS[i], token = ++navToken;
+    if (i >= STEPS.length) { askNotify(); return; }
+    step = extra ? -1 : i;
+    onTarget = null;
+    var s = extra || STEPS[i], token = ++navToken;
     curTarget = null; hideHl();
     setLow(false);
     var html, bind = { close: function () { close(false); } };
-    if (taskMode) {
+    if (extra) {
+      tour.setAttribute('aria-label', s.title);
+      html = '<div class="sb-nq-k"><em>手機通知</em><span>' + s.chapter + '</span>' + CLOSE_X + '</div>' +
+        '<h3>' + s.title + '</h3><p>' + s.text + '</p><div class="sb-nq-f">' + btn('ok', '知道了', true) + '</div>';
+      bind.ok = function () { if (taskMode) close(false); else showFinish(); };
+      onTarget = function () { close(false); };   // 直接點框起來的那一列：讓他進去，卡片收掉
+    } else if (taskMode) {
       var tk = taskMode, n = TASKS.indexOf(tk) + 1;
       tour.setAttribute('aria-label', '任務 ' + n + ' / ' + TASKS.length + '：' + tk.title);
       html = '<div class="sb-nq-k"><em>任務 ' + n + ' / ' + TASKS.length + '</em><span>' + s.chapter + '</span>' + CLOSE_X + '</div>' +
@@ -318,7 +345,7 @@
       if (token !== navToken || !tour) return;
       waiting(s, false);
       curTarget = t; place();
-      var next = taskMode ? null : STEPS[step + 1];
+      var next = taskMode || extra ? null : STEPS[step + 1];
       if (next && next.page !== s.page) prefetch(next.page);
     });
   }
@@ -459,10 +486,12 @@
 
   window.StockBotTour = {
     start: function () { start(); },
+    whereToChange: function () { start(WHERE); },
     reset: function () { [DONE_KEY, HIDE_KEY, STATE_KEY, OPEN_KEY].forEach(function (k) { try { localStorage.removeItem(scoped(k)); } catch (e) {} }); }
   };
 
   document.addEventListener('click', function (e) {
+    if (tour && onTarget && curTarget && curTarget.contains(e.target)) onTarget();
     var b = e.target.closest && e.target.closest('[data-sb-tour-start]');
     if (!b) return;
     e.preventDefault();

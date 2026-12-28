@@ -14,7 +14,7 @@ from etf_rankings import _etf_recent_distribution_records, _history_from_quote, 
 from flask import abort, request
 from fugle_quotes import _fugle_background_service
 from futures_snapshot import _futures_live_or_snapshot
-from home_cards import _bar_rows, _home_watch_payload, _morning_bubble_visible
+from home_cards import _bar_rows, _home_watch_payload
 from home_quotes import _home_market_suffix_map
 from industry_pages import _industry_map_store
 from institutional_flows import (
@@ -1158,38 +1158,6 @@ def _morning_macro_data():
         _morning_macro_cache["date"] = today
         _morning_macro_cache["data"] = list(data)
     return data
-
-
-def _push_move(pct):
-    """通知不能上色，用 ▲▼ 代替正負號，和 App 裡的寫法一致。"""
-    return "平盤" if abs(pct) < .05 else f"{'▲' if pct > 0 else '▼'}{abs(pct):.1f}%"
-
-
-def _morning_app_push(user_id):
-    """App 手機通知版的盤前訊息：只有昨夜美股指數，點開回首頁。"""
-    if not _morning_bubble_visible():
-        return None
-    parts = []
-    for item in _morning_macro_data():
-        if item.get("group") == "美股指數" and item.get("pct") is not None and item.get("label") in ("費城半導體", "那斯達克", "S&P 500"):
-            parts.append((item["label"], f"{item['label'].replace('費城半導體', '費半').replace('S&P 500', '標普')} {_push_move(item['pct'])}"))
-    if not parts:
-        return None
-    parts = [text for _label, text in sorted(parts, key=lambda p: p[0] != "費城半導體")]
-    return {"title": f"昨夜{parts[0]}", "body": "　".join(parts[1:]) or "美股收盤",
-            "url": "/web/portfolio", "tag": "morning-brief"}
-
-
-def _morning_message_with_app_push(user_id):
-    """排程用：盤前 LINE 訊息，並附上給 App 通知用的內容（只有 App 訂閱者會用到）。"""
-    message = build_morning_push_message(user_id)
-    try:
-        app_push = _morning_app_push(user_id)
-        if message is not None and app_push:
-            message._app_push = app_push
-    except Exception as exc:
-        print("⚠️ 早報 App 通知內容整理失敗：%s" % type(exc).__name__, flush=True)
-    return message
 
 
 def build_morning_push_message(user_id, base_url=None):

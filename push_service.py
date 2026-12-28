@@ -19,7 +19,7 @@ line_bot_api = LineBotApi(os.environ.get("LINE_CHANNEL_ACCESS_TOKEN"))
 def _push_line_with_retry(user_id, message, max_attempts=3, reply=False):
     """LINE push 的有限重試：429/5xx/網路錯誤才重試，避免瞬間故障直接丟失通知。
 
-    主動通知（盤前簡報、異常提醒…）也在這裡轉送到使用者已開啟推播的主畫面 App；
+    主動通知（異常提醒、排行榜結算…）也在這裡轉送到使用者已開啟推播的主畫面 App；
     使用者只用 App 通知時不再送 LINE，省下 LINE 每月額度。
     reply=True 是使用者在 LINE 查詢的回覆：一定送回 LINE，不轉送 App。"""
     if _admin_console.is_blocked(user_id):   # 管理員停用的帳號：LINE 與 App 都不再推播
@@ -253,6 +253,8 @@ def _mirror_line_push_to_web(user_id, message):
     if not subs:
         return False
     override = getattr(message, "_app_push", None)
+    if override is False:   # 只給 LINE 的訊息
+        return False
     if isinstance(override, dict) and override.get("title"):
         threading.Thread(target=send_web_push, args=(user_id, override["title"], override.get("body", "")),
                          kwargs={"subscriptions": subs, "url": override.get("url") or "/web/notifications",

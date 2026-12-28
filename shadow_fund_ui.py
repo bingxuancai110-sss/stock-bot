@@ -1,17 +1,19 @@
 """Server-rendered ETF research panels and Shadow Fund views."""
 
-from collections import Counter, defaultdict
+from collections import defaultdict
+from datetime import date
 from html import escape
 from urllib.parse import urlencode
 from statistics import stdev
-from math import ceil, sqrt
+from math import sqrt
 
 from active_etf_charts import time_chart
-from shadow_fund import DISCLAIMER, FUNDS, POLICY, VERSION
+from shadow_fund import DISCLAIMER, FUNDS, POLICY
+from shadow_fund_figures import IDEAS, allocation_bar, allocation_ring, curve, logo, rules
 from shadow_fund_store import PAGE_SIZE
 
-TABS = {"overview": "總覽", "positions": "成分股", "report": "操作日報", "performance": "績效",
-        "ledger": "交易帳本", "strategy": "策略"}
+TABS = {"overview": "總覽", "positions": "成分股", "report": "日報", "performance": "績效",
+        "ledger": "帳本", "strategy": "規則"}
 
 
 def h(value):
@@ -63,15 +65,6 @@ def pages(page, available, **params):
     return '<div class="sf-controls">' + "".join(links) + "</div>" if links else ""
 
 
-def bars(allocation):
-    parts = []
-    for label, weight in sorted(allocation.items(), key=lambda row: -row[1]):
-        progress = max(0, min(100, 100*weight))
-        parts.append(f'<div class="sf-bar sf-reveal"><span>{h(label)}</span><b>{progress:.2f}%</b>'
-                     f'<progress max="100" value="{progress:.5f}" aria-label="{h(label)}"></progress></div>')
-    return "".join(parts) or '<p class="sf-subtle">沒有股票曝險。</p>'
-
-
 def comparisons(model, fund):
     lines = defaultdict(dict)
     for row in model.get("series", []):
@@ -80,30 +73,48 @@ def comparisons(model, fund):
             values[row["fund"]] = row["cumulative"]*100
         if row.get("benchmark") is not None:
             values["benchmark"] = 100*row["benchmark"]
-    legend = [(code, title) for code, (title, _) in FUNDS.items() if not fund or code == fund]
+    legend = [(code, title.removesuffix("基金")) for code, (title, _) in FUNDS.items() if not fund or code == fund]
     if any("benchmark" in row for row in lines.values()):
         legend.append(("benchmark", "0050 含息"))
     rows = [dict(values, day=day) for day, values in sorted(lines.items())]
-    chart = time_chart(rows, legend, "成立以來累積報酬", "%")
+    chart = time_chart(rows, legend, "成立以來累積報酬", "%", digits=1)
     if not any("benchmark" in row for row in lines.values()):
-        chart += '<p class="sf-subtle">0050 含息資料尚未齊全。</p>'
-    return chart
+        chart += '<p class="sfx-soft">0050 含息資料尚未齊全。</p>'
+    return f'<div class="sfx-one {fund}">{chart}</div>' if fund else chart
 
 
 WARMUP_SESSIONS = 10  # signals_by_stock 需要連續 10 個完整交易日
 
 
-def warmup(model):
-    """資料還沒累積滿 10 個完整交易日前，說明為什麼全是現金、還差幾天。"""
+def short_day(value):
+    return f"{int(value[5:7])}/{int(value[8:10])}" if value else ""
+
+
+def progress(model):
+    """已連續幾天資料完整、哪一天還在等補；滿 10 天後回傳 None。"""
     streak = model.get("ready_streak")
     if streak is None or streak >= WARMUP_SESSIONS:
+        return None
+    pending = model.get("ready_pending")
+    if not streak and pending:
+        return min(pending["streak"], WARMUP_SESSIONS - 1), pending["day"]
+    return streak, None
+
+
+def warmup(model):
+    """資料還沒累積滿 10 個完整交易日前，說明為什麼全是現金、還差幾天。"""
+    state = progress(model)
+    if state is None:
         return ""
-    left = WARMUP_SESSIONS - streak
-    return (f'<section class="sf-panel sf-warmup sf-reveal"><h2>資料累積中</h2>'
-            f'<div class="sf-warmup-count"><strong>{streak}</strong><small>/ {WARMUP_SESSIONS} 個完整交易日</small></div>'
-            f'<progress max="{WARMUP_SESSIONS}" value="{streak}" aria-label="資料累積進度"></progress>'
-            f'<p>策略要有連續 {WARMUP_SESSIONS} 個交易日的完整 ETF 持股資料才開始評分建倉，'
-            f'還差 <b>{left}</b> 個交易日。中間有一天資料不完整就重新累積；在這之前各基金都是 100% 現金。</p></section>')
+    done, pending = state
+    left = WARMUP_SESSIONS - done
+    marks = "".join(f'<i class="{"on" if index < done else "wait" if pending and index == done else ""}"></i>'
+                    for index in range(WARMUP_SESSIONS))
+    note = (f'{short_day(pending)} 的 ETF 資料還沒到齊，下個交易日收盤後補算。'
+            if pending else "中間有一天資料不完整就重新累積。")
+    return (f'<div class="sfx-wait"><h2>再 {left} 天資料齊了就開始買</h2>'
+            f'<div class="sfx-days" role="img" aria-label="已完整 {done} 天，需要 {WARMUP_SESSIONS} 天">{marks}</div>'
+            f'<p><b>{done}</b> / {WARMUP_SESSIONS} 個完整交易日</p><p>{note}在這之前都是現金。</p></div>')
 
 
 def stamp(value):
@@ -115,104 +126,298 @@ def stamp(value):
         return str(value or "")
 
 
-def batch_checks(coverage):
-    expected, passed = coverage.get("expected"), coverage.get("comparable")
-    actions = coverage.get("corporate_actions") or {}
-    checks = []
-    if expected and passed is not None:
-        minimum = ceil(expected * POLICY["minimum_coverage"])
-        checks.append(("ETF 持股比對", passed, expected, f"門檻 {minimum} 檔", passed >= minimum))
-    if actions:
-        count = sum(value is True for value in actions.values())
-        checks.append(("公司行動報表", count, len(actions), "需全數核對", count == len(actions)))
-    if not checks:
-        return ""
-    tiles = "".join(
-        f'<div class="sf-check sf-reveal" data-pass="{int(ok)}">'
-        f'<span>{name}</span><strong>{done} <small>/ {total}</small></strong>'
-        f'<progress max="{total}" value="{done}" aria-label="{name}"></progress>'
-        f'<small>{hint}</small></div>'
-        for name, done, total, hint, ok in checks
-    )
-    return f'<div class="sf-check-grid">{tiles}</div>'
-
-
-def fund_card(code, label, rule, row):
-    value = row.get("cumulative")
-    result = (f'<strong class="{tone(value)}">{pct(value)}</strong><small>成立以來</small>'
-              if value is not None else f'<small>{"報酬待確認" if row else "尚未成立"}</small>')
-    stats = ""
-    if row:
-        stats = (f'<footer><span>淨值 <b>{number(row.get("nav"),3)}</b></span>'
-                 f'<span>現金 <b>{pct(row.get("cash_weight")).lstrip("+")}</b></span>'
-                 f'<time>{h(row.get("day",""))}</time></footer>')
-    return (f'<a class="sf-tile sf-reveal" data-code="{code}" data-app-nav="1" href="{href(view="shadow",fund=code)}">'
-            f'<div><small>{code}</small><b>{h(label)}</b></div><div>{result}</div>'
-            f'<p>{h(rule)}</p>{stats}</a>')
-
-
-def batch_status(batch, latest):
+def batch_status(batch, brief=False):
     """給一般使用者看的一句話；盤後批次、覆蓋率與公司行動核對這些後台細節不顯示。"""
     status = batch.get("status")
-    label = {"completed": "日報已更新", "waiting": "資料確認中", "incomplete": "今天沒有模擬成交",
-             "expired": "今天還沒有結果"}
+    label = {"completed": "已更新", "waiting": "資料確認中", "incomplete": "沒有模擬成交",
+             "expired": "還沒有結果"}.get(status, "尚無紀錄")
     text = {
-        "completed": "可進入各基金的操作日報查看當日成交與淨值。",
-        "waiting": "今天的資料還在確認，確認完成後會自動更新。",
-        "incomplete": "今天的資料不夠完整，為了不失真，這一天不做模擬成交。",
-        "expired": "今天的模擬還沒有結果，下個交易日收盤後會再更新。",
-    }.get(status, "等待第一個交易日的結果。")
-    day = batch.get("day") or ""
-    return (f'<aside class="sf-batch" data-status="{h(status or "pending")}" aria-label="更新狀態">'
-            f'<div><span>最近更新</span><time>{h(day)}</time></div>'
-            f'<strong>{label.get(status, "尚無紀錄")}</strong><p>{text}</p></aside>')
+        "completed": "",
+        "waiting": "確認完成後會自動更新。",
+        "incomplete": "資料還沒到齊，為了不失真，這一天不成交。",
+        "expired": "下個交易日收盤後會再更新。",
+    }.get(status, "每個交易日 19:00 起更新。")
+    if brief:  # 上面的累積說明已經講過原因
+        text = ""
+    day = short_day(batch.get("day") or "")
+    return (f'<div class="sfx-state" data-state="{h(status or "pending")}"><i></i>'
+            f'<p><b>{(day + " ") if day else ""}{label}</b>{text}</p></div>')
+
+
+def combined(series):
+    """五檔基金平均起來的累積報酬，和 0050 同一段期間比。"""
+    days = defaultdict(list)
+    market = {}
+    for row in series:
+        if row.get("cumulative") is not None:
+            days[row["day"]].append(row["cumulative"])
+        if row.get("benchmark") is not None:
+            market.setdefault(row["day"], row["benchmark"])
+    ordered = sorted(days)
+    return [sum(days[day]) / len(days[day]) for day in ordered], [market.get(day) for day in ordered]
+
+
+def invested(row):
+    """已經有部位才算開始操作；全部現金的基金還沒有績效可以比。"""
+    weight = row.get("cash_weight")
+    return row.get("cumulative") is not None and (weight is None or weight < 0.9995)
+
+
+def top(model, fund):
+    latest = model.get("latest", {})
+    rows = [row for code, row in latest.items() if not fund or code == fund]
+    title = FUNDS[fund][0] if fund else "五檔模擬基金"
+    art = logo(fund) if fund else ""
+    intro = f'<div class="sfx-name">{art}<div><h1>{h(title)}</h1><p>{h(IDEAS[fund][0] if fund else "照主動 ETF 經理人的動作，用五種方法模擬買賣")}</p></div></div>'
+    body = ""
+    if any(invested(row) for row in rows):
+        mine, market = combined(model.get("series", []))
+        returns = [row["cumulative"] for row in rows if row.get("cumulative") is not None]
+        value = sum(returns) / len(returns)
+        bench = next((row["benchmark"] for row in rows if row.get("benchmark") is not None), None)
+        gap = round((value - bench) * 100, 1) if bench is not None else None
+        head = (f'<em class="{tone(value)}">{pct(value)}</em>' if gap is None else "和 0050 平手" if not gap else
+                f'<em class="{tone(gap)}">{"贏" if gap > 0 else "輸"} 0050 {abs(gap):.1f}%</em>')
+        since = next((row["founded"] for row in rows if row.get("founded")), None)
+        body = (f'<strong class="sfx-say">{head}</strong><div class="sfx-vs"><div><small><i class="me"></i>{"這檔" if fund else "五檔平均"}</small><b>{pct(value)}</b></div>'
+                f'<div><small><i></i>0050 含息</small><b>{pct(bench)}</b></div></div>{curve(mine, market)}'
+                + (f'<small class="sfx-since">從 {short_day(since)} 成立算起</small>' if since else ""))
+    elif progress(model) is not None:
+        body = warmup(model)
+    elif latest:
+        body = '<strong class="sfx-say">還沒買進</strong><small class="sfx-since">目前 100% 現金，等夠好的標的出現。</small>'
+    return f'<header class="sfx-top">{intro}{body}{batch_status(model.get("batch", {}), brief="ready_pending" in model)}</header>'
+
+
+def box(title, body, note=""):
+    side = f"<small>{h(note)}</small>" if note else ""
+    return f'<div class="sfx-box"><h2>{h(title)}{side}</h2>{body}</div>'
+
+
+def nums(rows):
+    return '<dl class="sfx-nums">' + "".join(
+        f'<div><dt>{h(label)}</dt><dd class="{mood}">{h(value)}</dd></div>' for label, value, mood in rows) + "</dl>"
 
 
 def fund_ranking(latest):
-    """五檔基金排成一張表：成立以來報酬由高到低，一檔一列，點了進基金頁。"""
-    def started(row):
-        """已經有部位才算開始操作；全部現金（100%）的基金還沒有績效可以比。"""
-        cash_weight = row.get("cash_weight")
-        return row.get("cumulative") is not None and (cash_weight is None or cash_weight < 0.9995)
-
+    """五檔基金一檔一列：看法小圖、報酬、錢放在哪；成立以來報酬由高到低。"""
     def key(item):
         row = latest.get(item[0], {})
         value = row.get("cumulative")
-        return (not started(row), value is None, -(value or 0), item[0])
-    ranked_count = sum(1 for code in FUNDS if started(latest.get(code, {})))
-    # 至少兩檔已有部位才有「名次」可言；否則一律不編號，不給虛假的先後。
-    show_rank = ranked_count >= 2
+        return (not invested(row), value is None, -(value or 0), item[0])
     rows = []
-    rank = 0
     for code, (label, _) in sorted(FUNDS.items(), key=key):
         row = latest.get(code, {})
         value = row.get("cumulative")
-        in_race = show_rank and started(row)
-        if in_race:
-            rank += 1
-        result = (f'<strong class="{tone(value)}">{pct(value)}</strong>' if value is not None
-                  else f'<strong>{"待確認" if row else "未成立"}</strong>')
-        cash = f'現金 {pct(row.get("cash_weight")).lstrip("+")}' if row.get("cash_weight") is not None else ""
-        nav = f' · 淨值 {number(row.get("nav"), 3)}' if row.get("nav") is not None else ""
-        rows.append(f'<a class="sf-rank-row sf-reveal" data-code="{code}" data-app-nav="1" '
-                    f'href="{href(view="shadow", fund=code)}"><span class="sf-rank-no">{rank if in_race else "—"}</span>'
-                    f'<span class="sf-rank-name"><b>{h(label)}</b><small>{code}{nav}</small></span>'
-                    f'<span class="sf-rank-ret">{result}<small>{cash}</small></span>'
-                    f'<span class="sf-rank-go" aria-hidden="true">›</span></a>')
+        cash = row.get("cash_weight")
+        result = (f'<strong class="{tone(value)}">{pct(value)}</strong>' if invested(row)
+                  else f'<strong class="wait">{"還沒買" if row else "未成立"}</strong>')
+        mix = words = ""
+        if invested(row) and cash is not None:
+            mix = allocation_bar(row.get("industries"), cash)
+            words = f'<small class="mix">股票 {1 - cash:.0%}・現金 {cash:.0%}・{number(row.get("positions"))} 檔</small>'
+        rows.append(f'<a class="sf-rank-row sf-reveal {code}" data-code="{code}" data-app-nav="1" '
+                    f'href="{href(view="shadow", fund=code)}">{logo(code)}'
+                    f'<span class="nm"><b>{h(label.removesuffix("基金"))}</b><small>{h(IDEAS[code][0])}</small></span>'
+                    f'<span class="rt">{result}</span><span class="go" aria-hidden="true"></span>{mix}{words}</a>')
     day = max((row.get("day", "") for row in latest.values()), default="")
-    note = f'<small>成立以來報酬 · {h(day)}</small>' if day else '<small>成立以來報酬</small>'
-    if not show_rank:
-        note += ('<p class="sf-rank-wait">目前還沒有兩檔以上的基金持有股票'
-                 '（多數仍是 100% 現金），先不排名；有部位、有績效之後才會列出名次。</p>')
-    return (f'<section class="sf-panel sf-ranking"><h2>基金排行</h2>{note}'
-            f'<div class="sf-rank-list">{"".join(rows)}</div></section>')
+    return box("五檔基金", f'<div class="sfx-funds">{"".join(rows)}</div>', f"成立以來・{short_day(day)} 收盤" if day else "")
 
 
 def quiet_note(model, what):
     """還沒有調倉或成交時，一句話說明原因，不放空表格。"""
-    reason = ("資料還在累積，滿 10 個完整交易日才開始建倉；在那之前" if warmup(model)
-              else "這段期間")
-    return f'<p class="sf-subtle sf-quiet">{reason}沒有{what}。</p>'
+    reason = "資料還在累積，滿 10 個完整交易日才開始建倉；在那之前" if progress(model) else "這段期間"
+    return f'<p class="sfx-soft sf-quiet">{reason}沒有{what}。</p>'
+
+
+def spans(fund, tab, span):
+    return '<div class="sfx-spans">' + "".join(
+        f'<a data-app-nav="1" aria-current="{"true" if key == span else "false"}" href="'
+        + href(**({"fund": fund} if fund else {}), view="shadow", lab_tab=tab, lab_span=key) + f'">{label}</a>'
+        for key, label in (("1m", "1 月"), ("3m", "3 月"), ("6m", "6 月"), ("all", "全部"))) + "</div>"
+
+
+def holding_row(row, fund, names, widest):
+    """一檔持股：權重長條上的直線是目標權重，點開看其他數字。"""
+    code, source = row["symbol"], row["decision"]
+    gain = row["unrealized"] / row["cost"] if row.get("cost") else None
+    target = source.get("target")
+    mark = f'<u style="left:{min(100, target / widest * 100):.1f}%"></u>' if target else ""
+    more = nums((("股數", number(row["qty"]), ""), ("平均成本", number(row["cost"] / row["qty"], 2), ""),
+                 ("市值", number(row["value"]), ""), ("未實現損益", number(row["unrealized"]), tone(row["unrealized"])),
+                 ("目標權重", pct(target).lstrip("+"), ""), ("信念分數", number(source.get("score"), 1), "")))
+    return (f'<details class="sfx-hold"><summary><span class="nm"><b>{h(names.get(code) or code)}</b><small>{h(code)}・{h(row["industry"])}</small></span>'
+            f'<span class="rt"><strong>{row["weight"]:.1%}</strong><small class="{tone(gain)}">{pct(gain)}</small></span>'
+            f'<span class="wt"><i style="width:{min(100, row["weight"] / widest * 100):.1f}%"></i>{mark}</span></summary>{more}'
+            + link("看信念分數走勢", view="shadow", fund=fund, lab_tab="positions", lab_symbol=code) + "</details>")
+
+
+def trade_rows(fills, names):
+    rows = []
+    for row in fills:
+        buy = row["action"] in {"新增", "加碼"}
+        cost = row["fees"] + row["tax"] + row["slippage"]
+        code = row["symbol"]
+        rows.append(f'<li><i class="{"b" if buy else "s"}">{h(row["action"])}</i>'
+                    f'<span class="nm"><b>{h(names.get(code) or code)}</b><small>{short_day(row["day"])}・{number(row["qty"])} 股・{number(row["price"], 0 if row["price"] >= 1000 else 2)} 元</small></span>'
+                    f'<span class="rt"><strong>{number(row["gross"])}</strong><small>費用 {number(cost)}</small></span></li>')
+    return f'<ul class="sfx-log">{"".join(rows)}</ul>'
+
+
+# 帳本裡的狀態用白話講。
+PLAIN = {
+    "非定期調倉日": "不是調整日，不動", "未達調倉緩衝": "差不到 1 個百分點，不動", "持股已符合目標": "股數剛好，不動",
+    "現金、成交量上限或最小交易單位限制": "錢不夠買一股，或成交量不夠", "停牌、漲跌停或成交條件未確認": "停牌或漲跌停，沒成交",
+    "依策略、緩衝與成交限制檢查": "", "無有效收盤價": "沒有收盤價，沒成交", "資料不足": "資料還沒到齊，不動", "ETF 訊號資料不足": "ETF 資料還沒到齊",
+}
+
+
+# 想買賣但沒成交。
+FAILED = {"現金、成交量上限或最小交易單位限制", "停牌、漲跌停或成交條件未確認", "無有效收盤價"}
+
+
+def plain(text):
+    return PLAIN.get(text, text or "")
+
+
+BUYS = ("新增", "加碼")
+
+
+def why(row, decision):
+    """這筆買賣的理由，用當天決定時留下的分數和風控結果來說。"""
+    score, reason = decision.get("score"), decision.get("reason")
+    if reason == "持股成本風控":
+        return "比成本低太多，停損"
+    if reason == "逆勢策略持有期到期":
+        return "抱滿約 20 天，換股"
+    said = f"信念 {score:.0f} 分" if score is not None else ""
+    if row["action"] == "出清":
+        return f"{said}，不到 {POLICY['exit']} 分" if score is not None and score < POLICY["exit"] else "買進的理由消失"
+    if row["action"] == "減碼":
+        return f"{said}，比重調低" if said else "比重調低"
+    return said
+
+
+def flow_bar(fills):
+    """買進和賣出的金額比例。"""
+    bought = sum(row["gross"] for row in fills if row["action"] in BUYS)
+    sold = sum(row["gross"] for row in fills) - bought
+    return (f'<div class="sfx-flow"><p><span class="sf-up">買進 <b>{number(bought)}</b></span>'
+            f'<span class="sf-down">賣出 <b>{number(sold)}</b></span></p>'
+            f'<div aria-hidden="true">{f"""<i class="b" style="flex:{bought:.0f}"></i>""" if bought else ""}'
+            f'{f"""<i class="s" style="flex:{sold:.0f}"></i>""" if sold else ""}</div></div>')
+
+
+def shift_bar(before, after, widest):
+    """比重變化：深色是留著的部分，紅色是這次買進的，綠色斜線是這次賣掉的。"""
+    kept, moved = min(before, after) / widest * 100, abs(after - before) / widest * 100
+    return (f'<span class="shift" aria-hidden="true"><i style="width:{kept:.1f}%"></i>'
+            f'<i class="{"b" if after > before else "s"}" style="width:{moved:.1f}%"></i></span>')
+
+
+def said(fills):
+    buys = sum(row["action"] in BUYS for row in fills)
+    sells = len(fills) - buys
+    return "，".join(filter(None, (buys and f"買進 {buys} 檔", sells and f"賣出 {sells} 檔"))) or "沒有買賣"
+
+
+def report_trades(fills, decisions, names):
+    """當天每一筆買賣：理由、股數和價格、比重從多少變多少。"""
+    by_symbol = {row["symbol"]: row for row in decisions}
+    order = ("新增", "加碼", "減碼", "出清")
+    rows = []
+    weights = [by_symbol.get(row["symbol"], {}).get(key) or 0 for row in fills for key in ("previous", "actual")]
+    widest = max(weights, default=0) or 1
+    for row in sorted(fills, key=lambda item: (order.index(item["action"]) if item["action"] in order else 9, -item["gross"])):
+        code = row["symbol"]
+        decision = by_symbol.get(code, {})
+        before, after = decision.get("previous") or 0, decision.get("actual") or 0
+        cost = row["fees"] + row["tax"] + row["slippage"]
+        price = number(row["price"], 0 if row["price"] >= 1000 else 2)
+        change = (f'<strong>{before:.1%}<u>到</u>{after:.1%}</strong>' if decision else "")
+        rows.append(f'<li><i class="{"b" if row["action"] in BUYS else "s"}">{h(row["action"])}</i>'
+                    f'<span class="nm"><b>{h(names.get(code) or code)} <small>{h(code)}</small></b><small>{h(why(row, decision))}</small></span>'
+                    f'<span class="rt">{change}<small>{number(row["gross"])} 元</small></span>'
+                    f'{shift_bar(before, after, widest) if decision else ""}'
+                    f'<small class="more">{number(row["qty"])} 股・每股 {price} 元・費用 {number(cost)}</small></li>')
+    return f'<ul class="sfx-log day">{"".join(rows)}</ul>'
+
+
+def failed_rows(rows, names):
+    """想買賣卻沒成交的，和原因。"""
+    out = "".join(f'<li><span class="nm"><b>{h(names.get(row["symbol"]) or row["symbol"])} <small>{h(row["symbol"])}</small></b>'
+                  f'<small>{h(plain(row["status"]))}</small></span></li>' for row in rows)
+    return f'<ul class="sfx-log plain">{out}</ul>'
+
+
+def day_picker(days, current, fund):
+    """前一天、後一天，和更早的日子。days 由新到舊。"""
+    def go(target, label):
+        return (f'<a data-app-nav="1" href="{href(view="shadow", fund=fund, lab_tab="report", lab_day=target)}">{label}</a>'
+                if target else "<span></span>")
+    older = next((value for value in days if value < current), None)
+    newer = next((value for value in reversed(days) if value > current), None)
+    if not older and not newer:
+        return ""
+    others = "".join(go(value, short_day(value)) for value in days if value != current)
+    weekday = "一二三四五六日"[date.fromisoformat(current).weekday()]
+    return (f'<nav class="sfx-turn" aria-label="換日期">{go(older, f"‹ {short_day(older)}")}'
+            f'<details><summary>{short_day(current)} 週{weekday}</summary><div class="sfx-dates">{others}</div></details>'
+            f'{go(newer, f"{short_day(newer)} ›")}</nav>')
+
+
+def fund_report(model, fund, day, names):
+    """單檔基金的操作日報：那天買賣了什麼、為什麼。沒動的持股看「成分股」。"""
+    report = model.get("report") or {}
+    fills, decisions = model.get("fills", []), model.get("decisions", [])
+    current = report.get("day") or day or ""
+    updated = f'更新 {stamp(report.get("updated"))}' if report.get("updated") else ""
+    if progress(model) and not fills:
+        lead = quiet_note(model, "買賣")
+    elif not report:
+        lead = '<p class="sfx-soft">這一天沒有日報。</p>'
+    else:
+        reason = plain(report.get("reason"))
+        note = reason or ("" if fills else "檢查過持股，沒有要調整的。")
+        lead = (f'<strong class="sfx-did">{said(fills)}</strong>' + (f'<p class="sfx-soft">{h(note)}</p>' if note else "")
+                + (flow_bar(fills) if fills else "")
+                + nums((("今日報酬", pct(report.get("daily")), tone(report.get("daily"))),
+                        ("成立以來", pct(report.get("cumulative")), tone(report.get("cumulative"))),
+                        ("資產", number(report.get("assets")), ""),
+                        ("現金比例", pct(report.get("cash_weight")).lstrip("+"), ""))))
+    body = day_picker(model.get("days", []), current, fund) + box("操作日報", lead, updated or short_day(current))
+    if fills:
+        body += box("買賣了什麼", '<p class="sfx-soft key"><i></i>留著<i class="b"></i>這次買進<i class="s"></i>這次賣掉</p>'
+                    + report_trades(fills, decisions, names), "右邊是佔基金的比重")
+    failed = [row for row in decisions if row.get("status") in FAILED]
+    if failed:
+        body += box("想買賣但沒成交", failed_rows(failed, names), f"{len(failed)} 檔")
+    return body
+
+
+def today_report(model, names):
+    """首頁：五檔基金最近一個交易日各買賣了什麼。"""
+    fills = model.get("today") or []
+    latest = model.get("latest", {})
+    day = max((row.get("day", "") for row in latest.values()), default="")
+    if not fills:
+        return box("操作日報", '<p class="sfx-soft">五檔都沒有買賣。每週最後一個交易日調整比重，平常只檢查要不要賣。</p>', short_day(day))
+    groups, quiet = [], []
+    for code, (label, _) in FUNDS.items():
+        rows = [row for row in fills if row["fund"] == code]
+        label = label.removesuffix("基金")
+        if not rows:
+            quiet.append(label)
+            continue
+        items = "".join(
+            f'<span class="ln"><i class="{"b" if row["action"] in BUYS else "s"}">{h(row["action"])}</i>'
+            f'<b>{h(names.get(row["symbol"]) or row["symbol"])}</b>'
+            f'<small>{row["previous"] or 0:.1%} 到 {row["actual"] or 0:.1%}</small></span>'
+            for row in sorted(rows, key=lambda item: (item["action"] not in BUYS, -item["gross"])))
+        groups.append(f'<a class="sfx-did-row {code}" data-app-nav="1" href="{href(view="shadow", fund=code, lab_tab="report")}">'
+                      f'<span class="hd">{logo(code)}<b>{h(label)}</b><small>{said(rows)}</small><span class="go" aria-hidden="true"></span></span>{items}</a>')
+    rest = f'<p class="sfx-soft sfx-rest">{h("、".join(quiet))}沒有買賣。</p>' if quiet else ""
+    return box("操作日報", flow_bar(fills) + "".join(groups) + rest, f"{short_day(day)}・佔基金比重")
 
 
 def render_fund(models, fund, tab="overview", *, page=1, day=None, symbol=None, span="all", names=None):
@@ -220,7 +425,7 @@ def render_fund(models, fund, tab="overview", *, page=1, day=None, symbol=None, 
 
     Day, symbol and page only apply to the tab they were opened from.
     """
-    head = render_lab(models[tab], fund, tab, span=span, names=names, part="head")
+    head = render_lab(models["overview"], fund, tab, span=span, names=names, part="head")
     panels = []
     for key in TABS:
         options = dict(page=page, day=day, symbol=symbol) if key == tab else {}
@@ -228,166 +433,106 @@ def render_fund(models, fund, tab="overview", *, page=1, day=None, symbol=None, 
         hidden = "" if key == tab else " hidden"
         panels.append(f'<div class="sf-tabpanel" id="sf-panel-{key}" role="tabpanel" '
                       f'aria-labelledby="sf-tab-{key}" data-sf-panel="{key}"{hidden}>{content}</div>')
-    return head + "".join(panels) + "</section>"
+    return head + "".join(panels) + "</div>"
 
 
 def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=None, span="all", names=None,
                part="all"):
     names = names or {}
     latest = model.get("latest", {})
-    batch = model.get("batch", {})
     selected = latest.get(fund, {})
-    title, description = FUNDS[fund] if fund else ("影子基金", "五檔模擬策略 · 交易日 19:00 起核對")
-    backlink = link("‹ 全部基金", view="shadow") if fund else ""
-    fund_tag = f'<span>{h(fund)} · 影子基金</span>' if fund else ""
-    head = (f'<section class="active-etf sf-lab">{backlink}<header class="sf-hero">{fund_tag}'
-            f'<h1 style="color:#fff!important;-webkit-text-fill-color:#fff!important">{h(title)}</h1>'
-            f'<p>{h(description)}</p></header>')
-    status = f'{batch_status(batch, latest)}<aside class="sf-notice">{h(DISCLAIMER)}</aside>'
+    head = '<div class="sf-lab">'
+    if fund:
+        head += f'<div class="sfx-back">{link("‹ 全部基金", view="shadow")}</div>'
+    head += top(model, fund)
+    note = f'<p class="sfx-foot">{h(DISCLAIMER)}</p>'
     body = ""
+
+    if fund:
+        tabs = "".join(f'<a data-app-nav="1" data-sf-tab="{key}" id="sf-tab-{key}" '
+                       f'aria-controls="sf-panel-{key}" aria-current="{"page" if key == tab else "false"}" '
+                       f'class="{"is-on" if key == tab else ""}" '
+                       f'href="{href(view="shadow",fund=fund,lab_tab=key)}">{label}</a>' for key, label in TABS.items())
+        head += f'<nav class="sf-tabs" aria-label="基金內容">{tabs}</nav>'
 
     def done():
         if part == "head":
             return head
         if part == "content":
             return body
-        return head + body + "</section>"
+        return head + body + "</div>"
 
-    if not fund:
-        head += status + warmup(model)
-        total = sum(row["assets"] for row in latest.values())
-        metrics = metric("已成立基金總資產", "NT$ " + number(total) if latest else "尚未成立")
-        metrics += metric("初始模擬本金合計", "NT$ " + number(len(FUNDS)*POLICY["starting_cash"]))
-        body += panel("基金總覽", f'<div class="sf-metrics">{metrics}</div>')
-        body += fund_ranking(latest)
-    else:
-        if part == "all":
-            head += status
-        tabs = "".join(f'<a data-app-nav="1" data-sf-tab="{key}" id="sf-tab-{key}" '
-                       f'aria-controls="sf-panel-{key}" aria-current="{"page" if key == tab else "false"}" '
-                       f'class="{"is-on" if key == tab else ""}" '
-                       f'href="{href(view="shadow",fund=fund,lab_tab=key)}">{label}</a>' for key, label in TABS.items())
-        head += f'<nav class="sf-tabs" aria-label="基金內容">{tabs}</nav>'
-        if part == "content" and tab == "overview":
-            # 全分頁模式：批次狀態只放在總覽。
-            body += status + warmup(model)
-        if not selected:
-            body += '<p class="sf-subtle">這檔基金尚未完成首個有效交易日批次。</p>'
-
-    if not latest and tab in {"overview", "performance", "positions", "report", "ledger"}:
-        return done()
-    if tab in {"overview", "performance"}:
-        if fund:
-            value = selected.get("cumulative")
-            returns = [row["daily"] for row in model.get("series", []) if row.get("daily") is not None]
-            volatility = stdev(returns)*sqrt(252) if len(returns) >= 20 else None
-            alpha = value-selected["benchmark"] if value is not None and selected.get("benchmark") is not None else None
-            key_facts = "".join((metric("資產總值", number(selected.get("assets"))),
-                                 metric("成立以來", pct(value), tone(value)),
-                                 metric("今日報酬", pct(selected.get("daily")), tone(selected.get("daily"))),
-                                 metric("現金比例", pct(selected.get("cash_weight")).lstrip("+"))))
-            facts = "".join((metric("單位淨值", number(selected.get("nav"),3)),
-                             metric("應收股利", number(selected.get("outstanding_cash"),2)),
-                             metric("發放日待確認", number(selected.get("payment_unconfirmed"),2)),
-                             metric("持有檔數", number(selected.get("positions"))),
-                             metric("最大回撤", pct(selected.get("mdd")), tone(selected.get("mdd"))),
-                             metric("已實現／未實現", number(selected.get("realized")) + "／" + number(selected.get("unrealized"))),
-                             metric("累計交易成本", number(selected.get("costs"))),
-                             metric("當日換手率", pct(selected.get("turnover")).lstrip("+")),
-                             metric("年化波動率", pct(volatility).lstrip("+")),
-                             metric("相對 0050", (f"{alpha*100:+.2f} pp" if alpha is not None else "—"),tone(alpha))))
-            body += panel("基金概況", f'<div class="sf-metrics sf-key">{key_facts}</div>'
-                          f'<details class="sf-more"><summary>更多數據</summary>'
-                          f'<div class="sf-metrics">{facts}</div></details>')
-        ranges = "".join(link(label, **({"fund": fund} if fund else {}), view="shadow", lab_tab=tab, lab_span=key)
-                         for key,label in (("1m","1 月"),("3m","3 月"),("6m","6 月"),("all","成立以來")))
-        body += panel("績效比較", f'<div class="sf-controls">{ranges}</div>{comparisons(model, fund)}')
-        if fund and tab == "performance":
-            charts = (("nav","基金淨值", "元"), ("drawdown","回撤", "%"),
-                      ("cash_weight","現金比例", "%"), ("positions","持股檔數", "檔"))
-            for key, label, unit in charts:
-                values = [dict(day=row["day"], n=(row[key]*100 if unit=="%" else row[key])
-                               if row.get(key) is not None and row.get("status") != "暫估淨值" else None)
-                          for row in model.get("series", [])]
-                if key=="nav":
-                    for item, row in zip(values,model.get("series", [])):
-                        item["benchmark"] = 10*(1+row["benchmark"]) if row.get("benchmark") is not None else None
-                series = (("n",label),("benchmark","0050 含息（基期 10）")) if key=="nav" else (("n",label),)
-                body += panel(label, time_chart(values, series, label, unit))
-    if fund and tab == "positions" and not model.get("positions") and not symbol:
-        body += warmup(model) or panel("成分股", '<p class="sf-subtle">目前 100% 現金，沒有持股。</p>')
-    elif fund and tab == "positions":
-        positions = model.get("positions", [])
-        rows = []
-        for row in positions[:PAGE_SIZE]:
-            code = row["symbol"]
-            source = row["decision"]
-            rows.append((link(f'{code} {names.get(code,"")}',view="shadow",fund=fund,lab_tab=tab,lab_symbol=code),
-                         number(row["qty"]), number(row["cost"]/row["qty"],2), number(row["value"]),
-                         pct(row["weight"]).lstrip("+"), pct(source.get("target")).lstrip("+"),
-                         number(source.get("score"),1), h(row["industry"]), number(row["unrealized"]),
-                         number(source.get("turnover20")), pct(source.get("volatility")).lstrip("+")))
-        body += panel("成分股與目標權重", list_table(("股票","股數","平均成本","市值","實際","目標","信念","產業","未實現","20 日均成交額","日波動"),rows)
-                      + pages(page, positions, view="shadow", fund=fund, lab_tab=tab))
-        body += panel("持股權重分布", bars({row["symbol"]:row["weight"] for row in positions[:PAGE_SIZE]}))
-        body += panel("產業配置與現金", bars(dict(selected.get("industries", {}),
-                      **({"現金":selected["cash_weight"]} if "cash_weight" in selected else {}))))
-        if symbol:
-            scores = [dict(day=date,n=score) for date, score in model.get("scores", [])]
-            decision = next((row["decision"] for row in positions if row["symbol"]==symbol), {})
-            details = "".join(metric({"raw_strength":"信念強度","volatility":"波動折減","liquidity":"流動性折減",
-                                      "coverage":"證據覆蓋","concentration":"產業折減"}.get(key,key), number(value,3))
-                              for key,value in decision.get("risk", {}).items())
-            factors = decision.get("factors") or {}
-            contributions = "".join(metric(key+" 貢獻分數",number(value,1)) for key,value in factors.items()
-                                    if fund=="SF05")
-            body += panel(f"{symbol} 信念歷史", time_chart(scores, (("n","信念評分"),), "信念評分", "分")
-                          + f'<div class="sf-metrics">{details}{contributions}</div>')
-    if fund and tab in {"report","ledger"}:
-        report = model.get("report") or {}
-        if tab=="report":
-            report_day = report.get("day") or day
-            reports = "".join(link("成立日",view="shadow",fund=fund,lab_tab=tab,lab_day=selected["founded"])
-                              for _ in [0] if selected.get("founded"))
-            reports += "".join(link(d,view="shadow",fund=fund,lab_tab=tab,lab_day=d) for d in model.get("days", []))
-            facts = "".join(metric(label,value) for label,value in (
-                ("今日報酬",pct(report.get("daily"))),("成立以來",pct(report.get("cumulative"))),
-                ("淨值",number(report.get("nav"),3)),("資產",number(report.get("assets"))),
-                ("現金比例",pct(report.get("cash_weight")).lstrip("+")),("成交筆數",number(report.get("fills")))))
-            body += panel("每日操作日報", f'<details><summary>選擇日報日期</summary><div class="sf-controls">{reports}</div></details>'
-                          f'<p>{h(report_day or "")} · {h(report.get("status","尚無日報"))} · {h(report.get("reason",""))}</p>'
-                          f'<div class="sf-metrics">{facts}</div>'
-                          f'<small class="sf-meta">更新 {h(stamp(report.get("updated")))} · 策略版本 {h(report.get("version",""))}</small>')
-            decision_list = model.get("decisions", [])
-            rows = [(h(row["symbol"]),pct(row["previous"]).lstrip("+"),pct(row["target"]).lstrip("+"),
-                     pct(row["actual"]).lstrip("+"),number(row.get("score"),1),h(row.get("status","")),
-                     h(row.get("reason",""))) for row in decision_list[:PAGE_SIZE]]
-            if rows:
-                body += panel("調倉決策｜公開持股推估", list_table(("股票","原權重","目標","實際","信念","結果","原因"),rows))
-            if report.get("industries"):
-                body += panel("當日產業配置", bars(report["industries"]))
-        fills = model.get("fills", [])
-        rows = [(h(row["day"]),h(row["symbol"]),h(row["action"]),number(row["qty"]),
-                 number(row["price"],2),number(row["gross"]),number(row["fees"]+row["tax"]+row["slippage"],2),
-                 h(row["id"])) for row in fills[:PAGE_SIZE]]
-        if not rows and not model.get("decisions"):
-            body += panel("調倉與成交" if tab == "report" else "模擬成交帳本", quiet_note(model, "調倉與成交"))
-        else:
-            body += panel("模擬成交帳本", list_table(("交易日","股票","操作","股數","當日收盤","成交額","費稅滑價","成交 ID"),rows)
-                          + pages(page,max((fills,model.get("decisions",[])),key=len),view="shadow",fund=fund,
-                                  lab_tab=tab,**({"lab_day":day} if day else {})))
-        timeline = [row for row in fills[:PAGE_SIZE] if row["action"] in {"新增","出清"}]
-        if timeline:
-            body += panel("新增與出清時間軸", '<ol class="sf-timeline">' + "".join(
-                f'<li class="sf-reveal"><b class="{tone(1 if row["action"]=="新增" else -1)}">{h(row["symbol"])} {h(row["action"])}</b><small>{h(row["day"])}</small></li>'
-                for row in timeline) + "</ol>")
+    if part == "head":
+        return head
     if fund and tab == "strategy":
-        body += panel(f"策略 {VERSION}", f'<p>{h(description)}</p><div class="sf-metrics">'
-                      + metric("進場信念門檻", str(POLICY["entry"])) + metric("出清信念門檻", str(POLICY["exit"]))
-                      + metric("現金保留因子", str(POLICY["cash_factor"])) + metric("調倉緩衝", "1 個百分點")
-                      + '</div><p>信念強度按波動、流動性、揭露覆蓋及產業集中度調整。持股檔數與現金比例隨訊號變動。</p>'
-                      '<p>初版硬性風險上限待確認：單股 8%、產業 30%。目前採動態風險折減。</p>'
-                      '<p>一般基金在每週最後交易日調倉。領先布局基金可隨新訊號調整，所有基金每日檢查風險。</p>')
+        body += rules(fund) + note
+        return done()
+    if not fund:
+        body += fund_ranking(latest)
+        if any(invested(row) for row in latest.values()):
+            body += today_report(model, names)
+            body += box("走勢比較", spans(fund, tab, span) + comparisons(model, fund))
+        body += rules() + note
+        return done()
+    if not selected:
+        body += box("還沒成立", '<p class="sfx-soft">這檔基金尚未完成首個有效交易日批次。</p>')
+        return done()
+
+    if tab == "overview":
+        cash = selected.get("cash_weight")
+        body += box("錢放在哪", allocation_ring(selected.get("industries"), cash, selected.get("positions"))
+                    if cash is not None else '<p class="sfx-soft">配置待確認。</p>', short_day(selected.get("day")) + " 收盤")
+        returns = [row["daily"] for row in model.get("series", []) if row.get("daily") is not None]
+        volatility = stdev(returns)*sqrt(252) if len(returns) >= 20 else None
+        main = nums((("資產總值", number(selected.get("assets")), ""),
+                     ("今日報酬", pct(selected.get("daily")), tone(selected.get("daily"))),
+                     ("單位淨值", number(selected.get("nav"), 3), ""),
+                     ("最深跌幅", pct(selected.get("mdd")), tone(selected.get("mdd")))))
+        more = nums((("已實現損益", number(selected.get("realized")), tone(selected.get("realized"))),
+                     ("未實現損益", number(selected.get("unrealized")), tone(selected.get("unrealized"))),
+                     ("累計交易成本", number(selected.get("costs")), ""),
+                     ("當日換手率", pct(selected.get("turnover")).lstrip("+"), ""),
+                     ("年化波動率", pct(volatility).lstrip("+"), ""),
+                     ("應收股利", number(selected.get("outstanding_cash")), ""),
+                     ("發放日待確認", number(selected.get("payment_unconfirmed")), "")))
+        body += box("重點數字", f'{main}<details class="sfx-more"><summary>更多數據</summary>{more}</details>')
+        body += note
+    if tab == "performance":
+        body += box("和 0050 比", spans(fund, tab, span) + comparisons(model, fund))
+        charts = (("nav","基金淨值", "元", 2), ("drawdown","從高點回落", "%", 1),
+                  ("cash_weight","現金比例", "%", 0), ("positions","持股檔數", "檔", 0))
+        for key, label, unit, digits in charts:
+            values = [dict(day=row["day"], n=(row[key]*100 if unit=="%" else row[key])
+                           if row.get(key) is not None and row.get("status") != "暫估淨值" else None)
+                      for row in model.get("series", [])]
+            body += box(label, f'<div class="sfx-one {fund}">' + time_chart(values, (("n", label),), label, unit, digits=digits) + "</div>", unit)
+    if tab == "positions":
+        positions = model.get("positions", [])
+        if not positions:
+            body += box("成分股", quiet_note(model, "持股") if progress(model) else '<p class="sfx-soft">目前 100% 現金，沒有持股。</p>')
+        else:
+            if symbol:
+                scores = [dict(day=date,n=score) for date, score in model.get("scores", [])]
+                decision = next((row["decision"] for row in positions if row["symbol"]==symbol), {})
+                labels = {"raw_strength":"信念強度","volatility":"波動折減","liquidity":"流動性折減",
+                          "coverage":"證據覆蓋","concentration":"產業折減"}
+                details = [(labels[key], number(value,3), "") for key,value in decision.get("risk", {}).items() if key in labels]
+                if fund == "SF05":
+                    details += [(FUNDS[key][0].removesuffix("基金") if key in FUNDS else "營收", number(value,1) + " 分", "")
+                                for key,value in (decision.get("factors") or {}).items()]
+                body += box(f"{names.get(symbol) or symbol} 信念分數", time_chart(scores, (("n","信念分數"),), "信念分數", "分", digits=0) + nums(details))
+            shown = positions[:PAGE_SIZE]
+            widest = max(max(row["weight"], row["decision"].get("target") or 0) for row in shown) or 1
+            body += box("成分股", '<p class="sfx-soft key"><i></i>現在權重<u></u>目標權重</p>'
+                        + "".join(holding_row(row, fund, names, widest) for row in shown)
+                        + pages(page, positions, view="shadow", fund=fund, lab_tab=tab),
+                        f'{number(selected.get("positions"))} 檔')
+    if tab == "report":
+        body += fund_report(model, fund, day, names)
+    if tab == "ledger":
+        fills = model.get("fills", [])
+        body += box("模擬成交帳本", trade_rows(fills[:PAGE_SIZE], names)
+                    + pages(page, fills, view="shadow", fund=fund, lab_tab=tab) if fills else quiet_note(model, "調倉與成交"))
     return done()
 
 
