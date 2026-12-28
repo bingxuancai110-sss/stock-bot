@@ -37,6 +37,7 @@ NEW_DAYS, NEW_LOOK = 5, 20  # 標記留 5 天
 TURN_VALUE_M, TURN_LOW = 30, 1.2    # 底部轉強：當天成交 3000 萬以上，離半年最低收盤 20% 以內，而且在半年高低點的下半部
 TURN_DAYS, TURN_BELOW = 5, 0.95     # 5 天內站回月線算剛轉強；還在月線下 5% 以內算等轉強
 TURN_SIZE = 300
+TURN_FOLLOW, TURN_FAILED = 10, 5    # 列過底部轉強的追蹤 10 個交易日，收盤跌回月線下就是轉強失敗，標 5 天
 RECORD = 5                  # 每天前幾名記進「成效」
 SINCE = "2026-12-28"        # 成效從這天起是新排法
 STATE_KEY = "strength_list:state"
@@ -182,6 +183,55 @@ def turning(returns, today, revenue):
     return found[:TURN_SIZE]
 
 
+def _low_picks(day, picks):
+    """今天附在概念下的「底部轉強」，記下來才知道後來有沒有失敗。還在月線下的不算，因為還沒轉強過。"""
+    return [{"code": row["code"], "name": row["name"], "listed": day, "ago": row["ago"], "failed": None} for row in picks if row and row["ago"] is not None]
+
+
+def follow(turns, days, returns, today):
+    """列過的每天看一次收盤有沒有跌回月線下。days、returns 都到今天為止；同一天重跑結果一樣。"""
+    day, kept = days[-1], []
+    for item in turns:
+        values = returns.get(item["code"])
+        if item["listed"] >= day or item["listed"] not in days or not values:
+            continue                    # 今天列的等一下重記
+        item, levels = dict(item), [1.0]
+        for value in values:
+            levels.append(levels[-1] * (1 + (value or 0) / 10000))
+        if item["failed"] in (None, day):
+            item["failed"] = day if levels[-1] < sum(levels[-20:]) / 20 else None
+        age = len(days) - 1 - days.index(item["failed"] or item["listed"]) if (item["failed"] or item["listed"]) in days else len(days)
+        if age >= (TURN_FAILED if item["failed"] else TURN_FOLLOW + 1):
+            continue
+        row = today.get(item["code"])
+        if row:
+            item.update(close=row[1], today=row[0])
+        item["since"] = round(levels[-1] / levels[days.index(item["listed"]) - len(days)] - 1, 4)
+        kept.append(item)
+    return kept
+
+
+def _follow_turns(state, board, days, store, revenue, catalogue):
+    """補上還沒追蹤的日子。第一次照名單紀錄往回算，才不用等好幾天才看得到。"""
+    past = [item for item in board["history"] if item[0] in days]
+    turns, last = board.get("turns") or [], board.get("turns_day")
+    todo = [at for at, item in enumerate(past) if item[0] > last] if last else range(max(len(past) - TURN_FOLLOW, 0), len(past))
+    for at in todo or [len(past) - 1]:
+        day, codes = past[at]
+        end = days.index(day) + 1
+        returns = {code: values[:end - len(days)] for code, values in state["r"].items()} if end < len(days) else state["r"]
+        today = store.load(day_key(day))["r"]
+        turns = follow(turns, days[:end], returns, today)
+        rows = [{"code": code, "name": today[code][3] if code in today else code} for code in codes]
+        picks = concept_groups({"rows": rows, "history": past[:at + 1], "turning": turning(returns, today, revenue), "turns": turns}, catalogue)
+        listed = _low_picks(day, [item["next"] for item in picks])
+        again = {item["code"] for item in listed}
+        # 還在追蹤的留著原來那筆；失敗後又站回月線、再被列出來的重新開始
+        going = {item["code"] for item in turns if not item["failed"]}
+        turns = [item for item in turns if not item["failed"] or item["code"] not in again] + [item for item in listed if item["code"] not in going]
+    return turns
+
+
 def next_board(before, day, rows):
     """和前一天的名單比：名次升降、在榜幾天、誰進來誰出去。"""
     before = before or {}
@@ -211,8 +261,8 @@ def board_date(board):
     return date.fromisoformat(_iso(board["day"]))
 
 
-def update(state, board, days, store, industry):
-    """days：手上有收盤的日子（舊到新）。industry(代號) 回傳產業名稱。
+def update(state, board, days, store, industry, catalogue=None):
+    """days：手上有收盤的日子（舊到新）。industry(代號) 回傳產業名稱。catalogue：概念名冊，追蹤底部轉強用。
 
     回傳 (state, board, 說明)；資料不夠時 board 是 None。
     """
@@ -232,7 +282,7 @@ def update(state, board, days, store, industry):
             row.update(days=was.get("days", 1), move=was.get("move"), more=was.get("more", False))
         history = [item for item in board.get("history") or [] if item[0] != board["day"]]
         board = {**board, "rows": rows, "history": history + [[board["day"], [row["code"] for row in rows]]]}
-    first = not board
+    first, before = not board, board or {}
     for day in todo:
         back = len(days) - 1 - days.index(day)
         returns = {code: values[:len(values) - back] for code, values in state["r"].items()} if back else state["r"]
@@ -245,6 +295,9 @@ def update(state, board, days, store, industry):
     for row in board["rows"]:
         row["industry"] = industry(row["code"])
     board["turning"] = turning(state["r"], store.load(day_key(board["day"]))["r"], revenue)
+    if catalogue and board["history"]:
+        board.update(turns=before.get("turns"), turns_day=before.get("turns_day"))
+        board.update(turns=_follow_turns(state, board, days, store, revenue, catalogue), turns_day=board["day"])
     board["market"] = round(state["index"][-1] / state["index"][-21] - 1, 4)
     return state, board, f"雷達 {_md(board['day'])} 排好 {len(board['rows'])} 檔，新上榜 {len(board['in'])} 檔"
 
@@ -265,7 +318,8 @@ CSS = """
 #swing-list summary.sw-row.st-next{display:grid;grid-template-columns:minmax(0,1fr) auto 12px;gap:2px 10px;align-items:center;min-height:0;padding:6px 0!important;font-size:13px;line-height:1.55}
 #swing-list summary.sw-row.st-next:after{grid-area:1/3;justify-self:end;margin:0!important}
 .st-next span{margin-right:7px;font-weight:700;color:#1F5C87}.st-fine .st-next b{font-size:14px}.st-next em{grid-column:1/-1;font-style:normal;font-size:12.5px;color:var(--ink-soft,#667085)}.st-next em.st-warn{color:#B25E00}
-:root[data-ui-theme=night] #swing-list .st-next div>span{color:#69B7DE!important;-webkit-text-fill-color:#69B7DE!important}
+.st-failed{margin-top:14px;margin-bottom:0}#swing-list .st-next.is-failed div>span{color:#B25E00!important;-webkit-text-fill-color:#B25E00!important}:root[data-ui-theme=night] #swing-list .st-next.is-failed div>span{color:#F0B45C!important;-webkit-text-fill-color:#F0B45C!important}
+:root[data-ui-theme=night] #swing-list .st-next:not(.is-failed) div>span{color:#69B7DE!important;-webkit-text-fill-color:#69B7DE!important}
 #swing-list summary.sw-row.st-row{display:grid;grid-template-columns:26px minmax(0,1fr) 52px auto 12px;gap:4px 9px;align-items:center;padding:12px 0 11px!important}
 #swing-list summary.sw-row.st-row:after{grid-area:1/5;justify-self:end;margin:0!important}
 .st-no{font-style:normal;font-size:16px;font-weight:800;color:#8290A0;text-align:center}.st-no.top{font-size:19px;color:#E07B1A}
@@ -354,8 +408,10 @@ def concept_groups(board, catalogue, size=4):
         if item["key"] not in seen:                               # 同一批股票不用列兩次
             seen.add(item["key"])
             result.append(item)
+    failed = {item["code"] for item in board.get("turns") or [] if item["failed"]}
     for item in result[:size]:
-        item["next"] = next((row for row in turning_rows if row["code"] in item["codes"] and row["code"] not in listed), None)
+        item["next"] = next((row for row in turning_rows if row["code"] in item["codes"] and row["code"] not in listed
+                             and not (row["ago"] is None and row["code"] in failed)), None)      # 剛失敗的不再列成「等轉強」
         if item["next"]:
             listed.add(item["next"]["code"])
     return result[:size]
@@ -382,25 +438,36 @@ def _price_html(row):
 def _next_html(row, warnings):
     if not row:
         return '<p class="st-next"><span>底部轉強</span>現在沒有</p>'
+    level = price_levels.on_tick(row["average"], row["close"])
+    level = price_levels.text(level if level >= row["average"] else level + price_levels.tick(level))     # 往上取，才真的站上
     if row["ago"] is None:
-        level = price_levels.on_tick(row["average"], row["close"])
-        level = price_levels.text(level if level >= row["average"] else level + price_levels.tick(level))     # 往上取，才真的站上
         label, state = "等轉強", f"還在月線下，收盤站上 {level} 才算轉強"
     else:
-        label, state = "底部轉強", ("今天" if not row["ago"] else f'{row["ago"]} 個交易日前') + "站回月線" + (f'，比半年低點高 {row["low"] * 100:.0f}%' if row["low"] >= 0.005 else "，就在半年低點")
+        label, state = "底部轉強", ("今天" if not row["ago"] else f'{row["ago"]} 個交易日前') + "站回月線" + (f'，比半年低點高 {row["low"] * 100:.0f}%' if row["low"] >= 0.005 else "，就在半年低點") + f"。收盤跌破 {level} 算失敗"
     warn = f'<em class="st-warn">⚠ {html.escape(warnings[row["code"]])}</em>' if warnings.get(row["code"]) else ""
     note = "還在底部的觀察名單，不是買賣建議"
     return (_open_k(row, note) + f'<summary class="sw-row st-next"><div><span>{label}</span><b>{html.escape(row["name"])}</b> {html.escape(row["code"])}</div>'
             f'{_price_html(row)}<em>{state}</em>{warn}</summary>{_K_BODY}')
 
 
-def _groups_html(rows, concepts, warnings):
+def _failed_html(turns):
+    """轉強失敗：之前列過、後來收盤又跌回月線下的。"""
+    failed = sorted((item for item in turns or [] if item["failed"] and "close" in item), key=lambda item: item["failed"], reverse=True)
+    if not failed:
+        return ""
+    rows = "".join(
+        f'{_open_k(item, "轉強失敗，已經跌回月線下")}<summary class="sw-row st-next is-failed"><div><span>轉強失敗</span><b>{html.escape(item["name"])}</b> {html.escape(item["code"])}</div>'
+        f'{_price_html(item)}<em>{_md(item["listed"])} 列入，{_md(item["failed"])} 收盤跌回月線下，列入後 {_pct(item["since"])}</em></summary>{_K_BODY}' for item in failed)
+    return f'<p class="st-label st-failed">轉強失敗<small>標 {TURN_FAILED} 個交易日</small></p><div class="st-fine">{rows}</div>'
+
+
+def _groups_html(rows, concepts, warnings, turns=()):
     big = Counter(_short_industry(row["industry"]) for row in rows).most_common(4)
     fine = "".join(f'<div class="st-fine"><b>{html.escape(item["name"])}{"<u>新族群</u>" if item["new"] else ""}</b><i>{len(item["stocks"])} 檔</i>'
                    f'<small>{html.escape("、".join(item["stocks"]))}</small>{_next_html(item["next"], warnings)}</div>' for item in concepts)
     return (f'<div class="sw-card"><h4>強的集中在哪<small>{len(rows)} 檔裡</small></h4><p class="st-label">大類</p><div class="st-group">'
             + "".join(f'<div><small>{html.escape(name)}</small><b>{count} 檔</b></div>' for name, count in big) + '</div>'
-            + (f'<p class="st-label">細分概念<small>一檔可以算進好幾個</small></p>{fine}' if fine else "") + '</div>')
+            + (f'<p class="st-label">細分概念<small>一檔可以算進好幾個</small></p>{fine}' if fine else "") + _failed_html(turns) + '</div>')
 
 
 def _row_html(row, warning=""):
@@ -430,7 +497,9 @@ def _rules():
                              "每 10 天約有 6 天是贏的。隔天還在榜上的約七成。"),
              ("新", "新族群", "同一個概念有 3 檔以上在榜，而且之前一個月幾乎沒有，就標新族群，留 5 天。"),
              ("底", "底部轉強", "同概念裡還沒漲的：離半年低點 20% 以內，5 天內剛站回月線，挑營收最好的一檔。沒有的話，列離月線 5% 以內、還在等站上的。"
-                              "回測 10 天後平均比大盤少 0.3% 左右，漲跌都比同族群小，沒有比較會漲，當觀察名單用。"))
+                              "回測 10 天後平均比大盤少 0.3% 左右，漲跌都比同族群小，沒有比較會漲，當觀察名單用。"),
+             ("敗", "轉強失敗", "列入底部轉強後 10 個交易日內，收盤又跌回月線下，就標失敗，留 5 天。這很常見：過去每 3 檔約有 2 檔會失敗，多半在頭 3 天。"
+                              "失敗後再過 10 天，平均比大盤少 0.7% 到 1.3%。"))
     return ('<div class="sw-card"><h4>怎麼排的</h4>'
             + "".join(f'<div class="sw-step"><i>{key}</i><div><b>{title}</b><p>{text}</p></div></div>' for key, title, text in steps) + "</div>")
 
@@ -450,7 +519,7 @@ def render(board, warnings=None, concepts=()):
         hero = f'<h3>現在沒有夠強的</h3><p>近一個月大盤 {market}，沒有股票通過線型這一關。</p>'
     parts = [f'<div class="sw-hero{"" if rows else " is-out"}"><small>{day} 收盤</small>{hero}</div>']
     if rows:
-        parts.append(_groups_html(rows, concepts, warnings))
+        parts.append(_groups_html(rows, concepts, warnings, board.get("turns")))
         parts.append(f'<div class="sw-card"><h4>強勢排行<small data-live-cap>{day} 收盤價</small></h4>'
                      + "".join(_row_html(row, warnings.get(row["code"], "")) for row in rows) + '</div>')
     names = lambda items: html.escape("、".join(items)) or "沒有"
