@@ -15,7 +15,7 @@ CONTACT = 'LINE 官方帳號 <a href="https://line.me/R/ti/p/@731ilkmb" rel="noo
 FEE_NOTE = "目前免費。以後如果要收費，會先公告，不會自動扣款。"        # 收費方式與以後的打算
 POLICY_UPDATED = "2026/12/26"
 
-APP_ICON = "/static/apple-touch-icon-180.png?v=3"
+APP_ICON = "/static/apple-touch-icon-180.png?v=4"
 GOOGLE_G = (
     '<svg class="wl-g" viewBox="0 0 48 48" aria-hidden="true">'
     '<path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.8 6.1-15z"/>'
