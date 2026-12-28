@@ -172,11 +172,9 @@
 .sfx-soft.key i+i,.sfx-soft.key i.b,.sfx-soft.key i.s {margin-left:10px}
 .sf-lab .nm b small {display:inline}
 .sfx-log.day .rt u {margin:0 4px;font-size:12px;font-weight:500;text-decoration:none;color:var(--sfx-soft)}
-.sfx-log.day :is(.shift,.more),.sfx-log .score {grid-column:2/-1} .sfx-log.plain .score {grid-column:1/-1}
+.sfx-log.day :is(.shift,.more) {grid-column:2/-1}
 .sfx-log .shift {display:flex;height:8px;margin-top:8px;border-radius:4px;overflow:hidden;background:var(--sfx-off)} .sfx-log .shift i {background:var(--sfx-accent)}
 .sfx-log .more {margin-top:6px;font-size:12px;color:var(--sfx-soft)}
-.sfx-log .score {position:relative;height:6px;margin-top:8px;border-radius:3px;background:var(--sfx-off)} .sfx-log .score i {display:block;height:100%;border-radius:3px;background:var(--sfx-accent)} .sfx-log .score.low i {background:var(--sfx-down)}
-.sfx-log .score u {position:absolute;top:-3px;width:2px;height:12px;margin-left:-1px;border-radius:1px;background:var(--sfx-ink)}
 #app-page-content a.sfx-did-row {display:block;margin-top:14px;padding:14px 0 0;border-top:1px solid var(--sfx-line);background:transparent;color:var(--sfx-ink);text-decoration:none}
 .sfx-did-row .hd {display:flex;align-items:center;gap:8px} .sfx-did-row .hd b {font-size:15px;font-weight:700} .sfx-did-row .hd small {color:var(--sfx-soft)}
 .sfx-did-row .go {width:8px;height:8px;margin-left:auto;border:solid var(--sfx-soft);border-width:2px 2px 0 0;transform:rotate(45deg);opacity:.6}

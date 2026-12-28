@@ -578,7 +578,7 @@ def test_daily_report_says_what_was_traded_and_why():
                  dict(symbol="2603", status="已成交", score=97, previous=.10, actual=.12),
                  dict(symbol="2330", status="已成交", score=88, previous=.01, actual=0, reason="持股成本風控"),
                  dict(symbol="3017", status="非定期調倉日", score=80, previous=.07, actual=.07),
-                 dict(symbol="2454", status="非定期調倉日", score=20, previous=0, actual=0)]
+                 dict(symbol="2454", status="停牌、漲跌停或成交條件未確認", score=90, previous=0, actual=0)]
     model = dict(latest={"SF05": dict(day="2026-12-28", assets=1e7, cash_weight=.7, cumulative=0)}, ready_streak=10,
                  fills=fills, decisions=decisions, days=["2026-12-28", "2026-12-24", "2026-12-23"],
                  report=dict(day="2026-12-24", assets=1e7, cash_weight=.7, reason="依策略、緩衝與成交限制檢查"))
@@ -586,7 +586,8 @@ def test_daily_report_says_what_was_traded_and_why():
     assert "買進 1 檔，賣出 2 檔" in html and "華城" in html
     assert "信念 31 分，不到 50 分" in html and "信念 97 分" in html and "比成本低太多，停損" in html
     assert html.index("加碼</i>") < html.index("出清</i>")
-    assert "1 檔沒動" in html and "3017" in html and "2454" not in html  # 沒買過的候選不列
+    assert "3017" not in html  # 沒動的持股不列，想買沒買到的要說
+    assert "想買賣但沒成交" in html and "2454" in html and "停牌或漲跌停，沒成交" in html
     assert "‹ 12/23" in html and "12/28 ›" in html and "12/24 週四" in html
     assert html.count("<div") == html.count("</div>")
 

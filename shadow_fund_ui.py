@@ -281,7 +281,6 @@ def plain(text):
 
 
 BUYS = ("新增", "加碼")
-TRADED = {"已成交", "部分成交"}
 
 
 def why(row, decision):
@@ -344,17 +343,11 @@ def report_trades(fills, decisions, names):
     return f'<ul class="sfx-log day">{"".join(rows)}</ul>'
 
 
-def kept_rows(rows, names):
-    """有持股但當天沒動、或想買賣卻沒成交的：信念分數離賣出線多遠。"""
-    out = []
-    for row in rows:
-        code, score = row["symbol"], row.get("score")
-        bar = (f'<span class="score{" low" if score < POLICY["exit"] else ""}" aria-hidden="true"><i style="width:{min(100, max(0, score)):.0f}%"></i>'
-               f'<u style="left:{POLICY["exit"]}%"></u></span>' if score is not None else "")
-        out.append(f'<li><span class="nm"><b>{h(names.get(code) or code)} <small>{h(code)}</small></b><small>{h(plain(row.get("status")))}</small></span>'
-                   f'<span class="rt"><strong>{f"{score:.0f} 分" if score is not None else "—"}</strong><small>佔 {row.get("actual") or 0:.1%}</small></span>{bar}</li>')
-    return (f'<p class="sfx-soft key"><i></i>信念分數<u></u>低於 {POLICY["exit"]} 分就賣</p>'
-            f'<ul class="sfx-log plain">{"".join(out)}</ul>')
+def failed_rows(rows, names):
+    """想買賣卻沒成交的，和原因。"""
+    out = "".join(f'<li><span class="nm"><b>{h(names.get(row["symbol"]) or row["symbol"])} <small>{h(row["symbol"])}</small></b>'
+                  f'<small>{h(plain(row["status"]))}</small></span></li>' for row in rows)
+    return f'<ul class="sfx-log plain">{out}</ul>'
 
 
 def day_picker(days, current, fund):
@@ -374,7 +367,7 @@ def day_picker(days, current, fund):
 
 
 def fund_report(model, fund, day, names):
-    """單檔基金的操作日報：那天買賣了什麼、為什麼、其他持股離賣出線多遠。"""
+    """單檔基金的操作日報：那天買賣了什麼、為什麼。沒動的持股看「成分股」。"""
     report = model.get("report") or {}
     fills, decisions = model.get("fills", []), model.get("decisions", [])
     current = report.get("day") or day or ""
@@ -396,10 +389,9 @@ def fund_report(model, fund, day, names):
     if fills:
         body += box("買賣了什麼", '<p class="sfx-soft key"><i></i>留著<i class="b"></i>這次買進<i class="s"></i>這次賣掉</p>'
                     + report_trades(fills, decisions, names), "右邊是佔基金的比重")
-    kept = [row for row in decisions if row.get("status") not in TRADED
-            and ((row.get("actual") or 0) > 0 or row.get("status") in FAILED)]
-    if kept:
-        body += box("其他持股", kept_rows(kept, names), f"{len(kept)} 檔沒動")
+    failed = [row for row in decisions if row.get("status") in FAILED]
+    if failed:
+        body += box("想買賣但沒成交", failed_rows(failed, names), f"{len(failed)} 檔")
     return body
 
 
