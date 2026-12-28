@@ -112,7 +112,7 @@ def test_mature_leaders_ties_and_cooldown():
     assert advance_episodes("2026-12-20",12,[new("C")],{"2330":updated},{})[0]["session"] == 1
 
 
-def test_five_strategy_eligibility_and_asof_five_factors():
+def test_five_strategy_eligibility_and_revenue():
     symbols = {"2330","2454"}
     def day(count):
         return {"events":[dict(symbol="2330",etf=str(index),bps=20) for index in range(count)],
@@ -123,7 +123,14 @@ def test_five_strategy_eligibility_and_asof_five_factors():
     market = {"2330":_market(), "2454":dict(_market(),return5=.09,relative5=-.09)}
     result = signals_by_stock(daily,symbols,market,episode,{"2330":95},17,4)["2330"]
     assert all(result[fund]["entry"] for fund in FUNDS)
-    assert result["SF05"]["factors"]["BOT"] == 28.5
+    assert result["SF05"]["factors"]["REV"] == 28.5
+    met = [result[fund]["score"] for fund in list(FUNDS)[:4]]
+    assert result["SF05"]["score"] == pytest.approx(.70 * sum(met) / 4 + 28.5)
+    # 還沒有領先 ETF 的紀錄時，照其他符合的方法算，不會整檔不能買。
+    early = signals_by_stock(daily,symbols,market,{},{"2330":95},17,4)["2330"]
+    met = [early[fund]["score"] for fund in ("SF01","SF03","SF04")]
+    assert early["SF05"]["entry"] and "SF02" not in early["SF05"]["factors"]
+    assert early["SF05"]["score"] == pytest.approx(.70 * sum(met) / 3 + 28.5)
     missing = signals_by_stock(daily,symbols,market,episode,{},17,4)["2330"]["SF05"]
     assert missing["score"] is None
     expired = signals_by_stock(daily,symbols,market,episode,{"2330":95},35,4)["2330"]["SF02"]
@@ -226,7 +233,6 @@ def postgres():
             cursor.execute(sql.SQL("CREATE SCHEMA {}").format(scope))
             cursor.execute(sql.SQL("SET search_path TO {},public").format(scope))
             cursor.execute("CREATE TABLE shared_data_snapshots(snapshot_key text primary key,data_date date,computed_at timestamptz,payload jsonb)")
-            cursor.execute("CREATE TABLE screener_result_snapshots(mode text,snapshot_date date,computed_at timestamptz,rows_json jsonb)")
     migrations = Path(__file__).parents[1] / "migrations"
     with conn.cursor() as cursor:
         cursor.execute((migrations / "001_shadow_fund.sql").read_text(encoding="utf-8"))
@@ -278,8 +284,7 @@ def _stage_source(conn, days, *, fill=False):
                           "0050":[0,50,10000000,500000000,1000000]}
                 save(f"industry-map:close:v1:twse:{day}",day,{"packed":b64encode(zlib.compress(json.dumps({"day":day,"quotes":prices}).encode())).decode()},
                      datetime.fromisoformat(day).replace(hour=16,tzinfo=TZ))
-            cursor.execute("""INSERT INTO screener_result_snapshots VALUES ('blackhorse',%s,%s,%s)""",
-                           (last,now,Json([dict(code="2330",score=99,rev=1,val=1,mom=1,streak_score=1,chip=1)])))
+            save("strength_list:state",last,{"rev":{"month":"202611","p":{"2330":.99,"9999":.5}}},now)
 
 
 def test_postgres_recovery_atomic_fills_reports_and_rollback(postgres):
@@ -537,7 +542,7 @@ def test_empty_report_says_why_instead_of_empty_tables():
 
 def test_rules_are_drawn_from_the_policy_numbers():
     html = render_lab({})
-    assert html.count('class="sfx-rule"') == 5 and html.count('class="sfx-art ') == 10
+    assert html.count('class="sfx-rule"') == 5 and html.count('class="sfx-art ') == 5 and html.count('class="sfx-logo ') == 5
     assert f"信念 {POLICY['entry']} 分以上才買" in html and f"信念低於 {POLICY['exit']} 分" in html
     assert "比成本低 15%" in html and "2,000 萬以上" in html
     leading = render_lab({}, "SF02", "strategy")
@@ -572,7 +577,7 @@ def test_daily_report_says_what_was_traded_and_why():
     assert "信念 31 分，不到 50 分" in html and "信念 97 分" in html and "比成本低太多，停損" in html
     assert html.index("加碼</i>") < html.index("出清</i>")
     assert "1 檔沒動" in html and "3017" in html and "2454" not in html  # 沒買過的候選不列
-    assert "‹ 12/23" in html and "12/28 ›" in html
+    assert "‹ 12/23" in html and "12/28 ›" in html and "12/24 週四" in html
     assert html.count("<div") == html.count("</div>")
 
 

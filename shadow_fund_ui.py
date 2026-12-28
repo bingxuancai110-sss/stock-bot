@@ -1,6 +1,7 @@
 """Server-rendered ETF research panels and Shadow Fund views."""
 
 from collections import defaultdict
+from datetime import date
 from html import escape
 from urllib.parse import urlencode
 from statistics import stdev
@@ -8,7 +9,7 @@ from math import sqrt
 
 from active_etf_charts import time_chart
 from shadow_fund import DISCLAIMER, FUNDS, POLICY
-from shadow_fund_figures import IDEAS, allocation_bar, allocation_ring, curve, figure, rules
+from shadow_fund_figures import IDEAS, allocation_bar, allocation_ring, curve, logo, rules
 from shadow_fund_store import PAGE_SIZE
 
 TABS = {"overview": "總覽", "positions": "成分股", "report": "日報", "performance": "績效",
@@ -166,7 +167,7 @@ def top(model, fund):
     latest = model.get("latest", {})
     rows = [row for code, row in latest.items() if not fund or code == fund]
     title = FUNDS[fund][0] if fund else "五檔模擬基金"
-    art = figure(fund) if fund else ""
+    art = logo(fund) if fund else ""
     intro = f'<div class="sfx-name">{art}<div><h1>{h(title)}</h1><p>{h(IDEAS[fund][0] if fund else "照主動 ETF 經理人的動作，用五種方法模擬買賣")}</p></div></div>'
     body = ""
     if any(invested(row) for row in rows):
@@ -216,7 +217,7 @@ def fund_ranking(latest):
             mix = allocation_bar(row.get("industries"), cash)
             words = f'<small class="mix">股票 {1 - cash:.0%}・現金 {cash:.0%}・{number(row.get("positions"))} 檔</small>'
         rows.append(f'<a class="sf-rank-row sf-reveal {code}" data-code="{code}" data-app-nav="1" '
-                    f'href="{href(view="shadow", fund=code)}">{figure(code)}'
+                    f'href="{href(view="shadow", fund=code)}">{logo(code)}'
                     f'<span class="nm"><b>{h(label.removesuffix("基金"))}</b><small>{h(IDEAS[code][0])}</small></span>'
                     f'<span class="rt">{result}</span><span class="go" aria-hidden="true"></span>{mix}{words}</a>')
     day = max((row.get("day", "") for row in latest.values()), default="")
@@ -366,8 +367,10 @@ def day_picker(days, current, fund):
     if not older and not newer:
         return ""
     others = "".join(go(value, short_day(value)) for value in days if value != current)
-    return (f'<nav class="sfx-turn" aria-label="換日期">{go(older, f"‹ {short_day(older)}")}{go(newer, f"{short_day(newer)} ›")}</nav>'
-            f'<details class="sfx-more"><summary>選其他天</summary><div class="sfx-dates">{others}</div></details>')
+    weekday = "一二三四五六日"[date.fromisoformat(current).weekday()]
+    return (f'<nav class="sfx-turn" aria-label="換日期">{go(older, f"‹ {short_day(older)}")}'
+            f'<details><summary>{short_day(current)} 週{weekday}</summary><div class="sfx-dates">{others}</div></details>'
+            f'{go(newer, f"{short_day(newer)} ›")}</nav>')
 
 
 def fund_report(model, fund, day, names):
@@ -389,7 +392,7 @@ def fund_report(model, fund, day, names):
                         ("成立以來", pct(report.get("cumulative")), tone(report.get("cumulative"))),
                         ("資產", number(report.get("assets")), ""),
                         ("現金比例", pct(report.get("cash_weight")).lstrip("+"), ""))))
-    body = box(f"{short_day(current)} 操作日報".strip(), lead + day_picker(model.get("days", []), current, fund), updated)
+    body = day_picker(model.get("days", []), current, fund) + box("操作日報", lead, updated or short_day(current))
     if fills:
         body += box("買賣了什麼", '<p class="sfx-soft key"><i></i>留著<i class="b"></i>這次買進<i class="s"></i>這次賣掉</p>'
                     + report_trades(fills, decisions, names), "右邊是佔基金的比重")
@@ -420,7 +423,7 @@ def today_report(model, names):
             f'<small>{row["previous"] or 0:.1%} 到 {row["actual"] or 0:.1%}</small></span>'
             for row in sorted(rows, key=lambda item: (item["action"] not in BUYS, -item["gross"])))
         groups.append(f'<a class="sfx-did-row {code}" data-app-nav="1" href="{href(view="shadow", fund=code, lab_tab="report")}">'
-                      f'<span class="hd"><i></i><b>{h(label)}</b><small>{said(rows)}</small><span class="go" aria-hidden="true"></span></span>{items}</a>')
+                      f'<span class="hd">{logo(code)}<b>{h(label)}</b><small>{said(rows)}</small><span class="go" aria-hidden="true"></span></span>{items}</a>')
     rest = f'<p class="sfx-soft sfx-rest">{h("、".join(quiet))}沒有買賣。</p>' if quiet else ""
     return box("操作日報", flow_bar(fills) + "".join(groups) + rest, f"{short_day(day)}・佔基金比重")
 
@@ -523,7 +526,7 @@ def render_lab(model, fund=None, tab="overview", *, page=1, day=None, symbol=Non
                           "coverage":"證據覆蓋","concentration":"產業折減"}
                 details = [(labels[key], number(value,3), "") for key,value in decision.get("risk", {}).items() if key in labels]
                 if fund == "SF05":
-                    details += [(FUNDS[key][0].removesuffix("基金") if key in FUNDS else "BOT 五因子", number(value,1) + " 分", "")
+                    details += [(FUNDS[key][0].removesuffix("基金") if key in FUNDS else "營收", number(value,1) + " 分", "")
                                 for key,value in (decision.get("factors") or {}).items()]
                 body += box(f"{names.get(symbol) or symbol} 信念分數", time_chart(scores, (("n","信念分數"),), "信念分數", "分", digits=0) + nums(details))
             shown = positions[:PAGE_SIZE]

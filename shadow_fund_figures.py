@@ -13,7 +13,7 @@ IDEAS = {
     "SF02": ("跟著先買又買對的 ETF", "以前常率先布局、後來也贏大盤的 ETF，5 天內新買了什麼。"),
     "SF03": ("天天都有人買", "近 5 天至少 3 天在加碼，最新一天還在買。"),
     "SF04": ("下跌時經理人還在買", "近 5 天連股息算跌 3% 以上，ETF 卻持續加碼。"),
-    "SF05": ("把前四種加上五因子一起看", "共識 20%、領先 20%、連續 15%、逆勢 15%、BOT 五因子 30%。"),
+    "SF05": ("經理人在買，營收也要好", "前四種方法符合的取平均，佔 70%。營收名次佔 30%。"),
 }
 
 
@@ -36,8 +36,34 @@ def _ring(parts, *, radius, width, center, start=0.0, gap=1.5):
     return "".join(drawn)
 
 
+# 每檔基金的 Logo：底色是基金的顏色，圖案用白色。t 是半透明，k 是挖空露出底色。
+LOGOS = {
+    # 共識擴散：三個圈重疊的地方就是共識
+    "SF01": '<circle class="t" cx="24" cy="18.5" r="11"/><circle class="t" cx="18" cy="29" r="11"/><circle class="t" cx="30" cy="29" r="11"/>'
+            '<path class="w" d="M24 19.8A11 11 0 0 1 29 28.3 11 11 0 0 1 19 28.3 11 11 0 0 1 24 19.8Z"/>',
+    # 領先布局：第一個把旗子插上山頂
+    "SF02": '<path class="t" d="M20 38 31 22 42 38Z"/><path class="w" d="M6 38 19 20 32 38Z"/>'
+            '<path class="l" d="M19 21V9"/><path class="w" d="M19 8.5H31L27.5 12.5 31 16.5H19Z"/>',
+    # 連續增持：一階一階往上疊
+    "SF03": '<rect class="t" x="9" y="29" width="8.5" height="9" rx="2"/><rect class="t" x="19.8" y="22" width="8.5" height="16" rx="2"/>'
+            '<rect class="w" x="30.6" y="15" width="8.5" height="23" rx="2"/><path class="l" d="M9 20 18 12.5M18 12.5H11.5M18 12.5V19"/>',
+    # 逆勢信念：跌下去的線，有人把它扛回來
+    "SF04": '<path class="l t" d="M9 12 20 31"/><path class="l" d="M20 31 27 23 38 12.5M38 12.5H29.5M38 12.5V21"/><circle class="w" cx="20" cy="32" r="4.6"/>',
+    # BOT 綜合策略：機器人，嘴巴的五格是四種方法加上營收
+    "SF05": '<path class="l" d="M24 14V9.5"/><circle class="w" cx="24" cy="8.5" r="2.6"/><rect class="w" x="9.5" y="14" width="29" height="24" rx="7"/>'
+            '<rect class="w" x="5" y="22" width="3" height="8" rx="1.5"/><rect class="w" x="40" y="22" width="3" height="8" rx="1.5"/>'
+            '<circle class="k" cx="18" cy="23" r="2.9"/><circle class="k" cx="30" cy="23" r="2.9"/>'
+            + "".join(f'<rect class="k" x="{14.5 + index * 4}" y="30" width="3" height="3.6" rx="1"/>' for index in range(5)),
+}
+
+
+def logo(code):
+    return (f'<svg class="sfx-logo {code}" viewBox="0 0 48 48" aria-hidden="true"><rect class="bg" width="48" height="48" rx="13"/>'
+            f'{LOGOS[code]}</svg>')
+
+
 def figure(code):
-    """五檔基金各自的看法，一張小圖。"""
+    """五檔基金各自的看法，一張小圖。規則裡用來說明方法。"""
     if code == "SF01":  # 前 5 天 1 檔在買，近 5 天 3 檔在買
         art = (_dots(14, 1) + _dots(58, 3)
                + '<path class="soft" d="M25 25H45M40 20l5 5-5 5"/>')
@@ -53,9 +79,9 @@ def figure(code):
                + "".join(f'<rect class="on" x="{7 + index * 16}" y="{44 - height}" width="9" height="{height}" rx="2"/>'
                          for index, height in enumerate((5, 9, 13, 16))))
     else:
-        weights = POLICY["composite_weights"]
+        etf, revenue = POLICY["composite_weights"]
         art = '<g transform="translate(12 0)">' + _ring(
-            [(weight, f"c{index}") for index, weight in enumerate(weights)], radius=17, width=9, center=24) + "</g>"
+            [(etf, "c0"), (revenue, "c4")], radius=17, width=9, center=24) + "</g>"
     return f'<svg class="sfx-art {code}" viewBox="0 0 72 48" aria-hidden="true">{art}</svg>'
 
 

@@ -203,12 +203,8 @@ def process_batch(conn, now, *, previous, is_open, industry, leader_on, funds_on
             session = advance_research(cursor, inputs, cutoff)
             window, _ = read_signal_window(cursor, dates[-20:], market)
             episodes = {row["symbol"]: row for row in episodes_recent(cursor, dates[-21])}
-            cursor.execute("""SELECT EXISTS(SELECT 1 FROM shadow_leader_day WHERE day=%s
-                              AND window_sessions=90 AND data->>'score' IS NOT NULL)""", (day,))
-            mature_leader_data = cursor.fetchone()[0]
             signals = signals_by_stock(window, symbols & market.keys(), market, episodes, factors,
-                                       session, coverage["comparable"],
-                                       leader_data_ready=mature_leader_data) if ready else {}
+                                       session, coverage["comparable"]) if ready else {}
             completed = "completed" if ready else "incomplete"
             published = clock() if clock else now
             persist_status(cursor, day, published, slot, completed, coverage, digest)

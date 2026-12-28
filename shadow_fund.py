@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 from math import isfinite, prod, sqrt
 
-VERSION = "shadow-1.2.1"
+VERSION = "shadow-1.3.0"
 EXECUTION_MODEL = "SAME_DAY_CLOSE_POST_DISCLOSURE"
 DISCLAIMER = "假設性模擬績效。盤後訊號以當日官方收盤價模擬成交，存在時點偏差。"
 FUNDS = {
@@ -12,7 +12,7 @@ FUNDS = {
     "SF02": ("領先布局基金", "追蹤具有成熟樣本與正超額報酬的領先 ETF，最長 20 個交易日。"),
     "SF03": ("連續增持基金", "近五日至少三日淨增持，最新一日仍為正。"),
     "SF04": ("逆勢信念基金", "近五日含息報酬下跌至少 3%，ETF 仍持續增持。"),
-    "SF05": ("BOT 綜合策略基金", "整合共識 20%、領先 20%、連續 15%、逆勢 15% 與 BOT 五因子 30%。"),
+    "SF05": ("BOT 綜合策略基金", "ETF 買盤 70%（前四種方法符合的取平均），加上營收 30%。"),
 }
 POLICY = {
     "entry": 70, "exit": 50, "cash_factor": 1.5, "buffer": .01, "bps": 5,
@@ -20,7 +20,7 @@ POLICY = {
     "lot": 1000, "min_turnover": 20_000_000, "participation": .01,
     "slippage": .001, "fee": .001425, "tax": .003,
     "stock_cap": None, "industry_cap": None,
-    "composite_weights": (.20, .20, .15, .15, .30),
+    "composite_weights": (.70, .30),
     "minimum_etfs": 3, "minimum_coverage": .75, "stop": .15,
 }
 
@@ -150,7 +150,7 @@ def advance_episodes(day, session, events, prior, stats):
     return list(updates.values())
 
 
-def signals_by_stock(daily, symbols, market, episodes, factors, session, etf_count, *, leader_data_ready=True):
+def signals_by_stock(daily, symbols, market, episodes, factors, session, etf_count):
     """Build a shared feature set once. Missing horizons stay null."""
     combined = {symbol: [defaultdict(float) for _ in daily] for symbol in symbols}
     for index, rows in enumerate(daily):
@@ -217,16 +217,19 @@ def signals_by_stock(daily, symbols, market, episodes, factors, session, etf_cou
                 "lead_score" in row,
                 row["positive_days"] >= 2 and row["strength"] > 0,
                 row["relative"] is not None and row["relative"] <= 0 and row["strength"] > 0]
-        # No qualified leader is an observed failed gate; missing price history
-        # and missing five-factor input remain unknown.
-        dependencies = [score if allowed else 0 for score, allowed in zip(scores, eligible)]
-        bot = numeric(factors.get(symbol))
+        # 前四種方法各看不同情況，很少同時成立，所以只平均符合的那幾種。
+        # 已經持有、今天沒有新訊號的，改看還符合續抱的方法。沒有營收資料就不給分。
+        passed = eligible if any(eligible) else keep
+        matched = {fund: score for fund, score, allowed in zip(FUNDS, scores, passed)
+                   if allowed and score is not None}
+        revenue = numeric(factors.get(symbol))
         composite = None
         contributions = {}
-        if (leader_data_ready and bot is not None and 0 <= bot <= 100
+        if (revenue is not None and 0 <= revenue <= 100
                 and row["relative"] is not None and row["downside"] is not None):
-            contributions = {key: weight * value for key, value, weight in zip(
-                (*tuple(FUNDS)[:4], "BOT"), (*dependencies, bot), POLICY["composite_weights"])}
+            etf_weight, revenue_weight = POLICY["composite_weights"]
+            contributions = {fund: etf_weight * score / len(matched) for fund, score in matched.items()}
+            contributions["REV"] = revenue_weight * revenue
             composite = sum(contributions.values())
         output[symbol] = {
             fund: dict(score=scores[index], entry=liquid and eligible[index], keep=keep[index],
