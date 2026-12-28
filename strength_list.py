@@ -314,17 +314,18 @@ CSS = """
 .st-fine b{font-size:15px;font-weight:700}.st-fine i{font-style:normal;font-size:15px;font-weight:800;white-space:nowrap}
 .st-fine small{grid-column:1/-1;font-size:12.5px;line-height:1.55;color:var(--ink-soft,#667085)}
 .st-card u{margin-left:7px;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap;vertical-align:1px;background:#FFF1D6;color:#8A5300;-webkit-text-fill-color:#8A5300}
-.st-card u.turn{background:#E1EEF7;color:#1F5C87;-webkit-text-fill-color:#1F5C87}.st-card u.wait{background:#EDF0F4;color:#526071;-webkit-text-fill-color:#526071}
+.st-card u.turn{background:#E1EEF7;color:#1F5C87;-webkit-text-fill-color:#1F5C87}.st-old{margin:4px 0 0;padding:12px 0 10px;border-top:1px solid var(--sw-line,#EDF0F4)}#swing-list .st-old{border-width:1px 0 0;border-radius:0;background:none;box-shadow:none}#swing-list .st-old>summary{font-size:13px;font-weight:500;color:var(--ink-soft,#667085)}
+.st-card u.wait{background:#EDF0F4;color:#526071;-webkit-text-fill-color:#526071}
 #swing-list .st-card .sw-k:first-of-type{border-top:0}.st-none{margin:4px 0 0;font-size:13px;color:var(--ink-soft,#667085)}
 [data-st-pick]{cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;transition:opacity .28s,transform .2s cubic-bezier(.22,.8,.26,1),background-color .2s,box-shadow .2s}
 .st-fine[data-st-pick]{margin:0 -8px;padding-left:8px;padding-right:8px}.st-fine[data-on]{border-radius:12px}
 [data-st-pick]:active{transform:scale(.98)}.is-picking [data-st-pick]:not([data-on]){opacity:.38}
 #swing-list [data-st-pick][data-on]{background:#D5E7F4;box-shadow:inset 0 0 0 1.5px #1F5C87;border-top-color:transparent}
 :root[data-ui-theme=night] #swing-list [data-st-pick][data-on]{background:#26455C;box-shadow:inset 0 0 0 1.5px #69B7DE}
-#swing-list .st-rules>summary{display:flex;justify-content:space-between;align-items:center;margin:0;padding:0!important;border:0;background:none!important;box-shadow:none!important;list-style:none;cursor:pointer}
-#swing-list .st-rules>summary::-webkit-details-marker,#swing-list .st-rules>summary:before{display:none}#swing-list .st-rules>summary h4{margin:0;font-size:16px;font-weight:700}#swing-list .st-rules{padding:16px}#swing-list .st-rules+.sw-note{margin-top:14px}
-#swing-list .st-rules>summary:after{content:"";position:static!important;inset:auto!important;flex:none;width:7px;height:7px;margin:0 3px 0 0!important;border:solid #98A5B3;border-width:0 2px 2px 0;background:none;transform:translateY(-2px) rotate(45deg)}
-#swing-list .st-rules[open]>summary:after{transform:translateY(2px) rotate(225deg)}#swing-list .st-rules[open]>summary{margin-bottom:12px}
+#swing-list .st-fold>summary{display:flex;justify-content:space-between;align-items:center;margin:0;padding:0!important;border:0;background:none!important;box-shadow:none!important;list-style:none;cursor:pointer}
+#swing-list .st-fold>summary::-webkit-details-marker,#swing-list .st-fold>summary:before{display:none}#swing-list .st-fold>summary h4{margin:0;font-size:16px;font-weight:700}#swing-list .st-rules{padding:16px}#swing-list .st-rules+.sw-note{margin-top:14px}
+#swing-list .st-fold>summary:after{content:"";position:static!important;inset:auto!important;flex:none;width:7px;height:7px;margin:0 3px 0 0!important;border:solid #98A5B3;border-width:0 2px 2px 0;background:none;transform:translateY(-2px) rotate(45deg)}
+#swing-list .st-fold[open]>summary:after{transform:translateY(2px) rotate(225deg)}#swing-list .st-fold[open]>summary{margin-bottom:12px}
 #swing-list summary.sw-row.st-row{display:grid;grid-template-columns:26px minmax(0,1fr) 52px auto 12px;gap:4px 9px;align-items:center;padding:12px 0 11px!important}
 #swing-list summary.sw-row.st-row:after{grid-area:1/5;justify-self:end;margin:0!important}
 .st-no{font-style:normal;font-size:16px;font-weight:800;color:#8290A0;text-align:center}.st-no.top{font-size:19px;color:#E07B1A}
@@ -443,7 +444,7 @@ def _price_html(row):
 def _low_row(row, tag, name, text, note, warning=""):
     code = html.escape(row["code"])
     warn = f'<small class="st-warn">⚠ {html.escape(warning)}</small>' if warning else ""
-    return (_open_k(row, note) + f'<summary class="sw-row st-low"><div class="sw-who"><b>{html.escape(row["name"])}<u class="{tag}">{name}</u></b>'
+    return (_open_k(row, note) + f'<summary class="sw-row st-low"><div class="sw-who"><b>{html.escape(row["name"])}{f'<u class="{tag}">{name}</u>' if name else ""}</b>'
             f'<small>{code}・{text}</small>{warn}</div>{_price_html(row)}</summary>{_K_BODY}')
 
 
@@ -456,15 +457,17 @@ def _next_html(row, concept, warning=""):
 
 
 def _failed_html(item):
-    return _low_row(item, "fail", "轉強失敗", f'{_md(item["failed"])} 失敗・列入後 {_pct(item["since"])}', "轉強失敗，已經跌回月線下")
+    return _low_row(item, "", "", f'{_md(item["failed"])} 失敗・列入後 {_pct(item["since"])}', "轉強失敗，已經跌回月線下")
 
 
 def _low_card(concepts, turns, warnings):
-    """底部備選：每個概念一檔還在低檔的，後面接轉強失敗的。"""
+    """底部備選：每個概念一檔還在低檔的。失敗的不算備選，收在最下面一行，點開才看得到。"""
     rows = sorted((item for item in concepts if item["next"]), key=lambda item: item["next"]["ago"] is None)
     failed = sorted((item for item in turns or [] if item["failed"] and "close" in item), key=lambda item: item["failed"], reverse=True)
-    body = "".join([_next_html(item["next"], item["name"], warnings.get(item["next"]["code"], "")) for item in rows] + [_failed_html(item) for item in failed])
-    return f'<div class="sw-card st-card st-lows"><h4>底部備選<small>同概念、還沒漲的</small></h4>{body or """<p class="st-none">現在沒有</p>"""}</div>'
+    body = "".join([_next_html(item["next"], item["name"], warnings.get(item["next"]["code"], "")) for item in rows]) or '<p class="st-none">現在沒有</p>'
+    if failed:
+        body += f'<details class="st-fold st-old"><summary>最近失敗 {len(failed)} 檔</summary>{"".join(_failed_html(item) for item in failed)}</details>'
+    return f'<div class="sw-card st-card st-lows"><h4>底部備選<small>同概念、還沒漲的</small></h4>{body}</div>'
 
 
 def _pick(name, codes):
@@ -505,7 +508,7 @@ def _rules():
              ("新", "新族群", "同概念 3 檔以上在榜，之前一個月幾乎沒有。標 5 天。"),
              ("底", "底部備選", "離半年低點 20% 以內，5 天內剛站回月線，挑營收最好的。還沒站上的列「等轉強」。回測沒有比大盤好，當觀察用。"),
              ("敗", "轉強失敗", "列入後 10 個交易日內，收盤跌回月線下。過去每 3 檔約有 2 檔會失敗。標 5 天。"))
-    return ('<details class="sw-card st-rules"><summary><h4>怎麼排的</h4></summary>'
+    return ('<details class="sw-card st-fold st-rules"><summary><h4>怎麼排的</h4></summary>'
             + "".join(f'<div class="sw-step"><i>{key}</i><div><b>{title}</b><p>{text}</p></div></div>' for key, title, text in steps) + "</details>")
 
 
