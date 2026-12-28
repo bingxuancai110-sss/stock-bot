@@ -176,7 +176,7 @@ def turning(returns, today, revenue):
         ago = next((n for n in range(TURN_DAYS) if above[-1 - n] and not above[-2 - n]), None) if above[-1] else None
         if ago is None and (above[-1] or level < average * TURN_BELOW):
             continue
-        found.append({"code": code, "name": row[3], "close": row[1], "ago": ago, "average": round(row[1] * average / level, 2),
+        found.append({"code": code, "name": row[3], "close": row[1], "today": row[0], "ago": ago, "average": round(row[1] * average / level, 2),
                       "low": round(level / low - 1, 4), "rev": revenue.get(code)})
     found.sort(key=lambda item: (item["ago"] is None, -(item["rev"] if item["rev"] is not None else MISSING), item["code"]))
     return found[:TURN_SIZE]
@@ -261,8 +261,11 @@ CSS = """
 .st-fine b{font-size:15px;font-weight:700}.st-fine i{font-style:normal;font-size:15px;font-weight:800;white-space:nowrap}
 .st-fine small{grid-column:1/-1;font-size:12.5px;line-height:1.55;color:var(--ink-soft,#667085)}
 .st-fine u{margin-left:7px;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:700;text-decoration:none;vertical-align:1px;background:#FFF1D6;color:#8A5300;-webkit-text-fill-color:#8A5300}
-.st-fine .st-next{grid-column:1/-1;margin:5px 0 0;font-size:13px;line-height:1.55}.st-next>span{margin-right:7px;font-weight:700;color:#1F5C87}.st-next b{font-size:14px}.st-next em{display:block;font-style:normal;font-size:12.5px;color:var(--ink-soft,#667085)}.st-next em.st-warn{color:#B25E00}
-:root[data-ui-theme=night] #swing-list .st-next>span{color:#69B7DE!important;-webkit-text-fill-color:#69B7DE!important}
+.st-fine>.sw-k,.st-fine>.st-next{grid-column:1/-1}.st-fine>p.st-next{margin:5px 0 0;font-size:13px}#swing-list .st-fine>.sw-k{margin-top:4px;border-top:0}
+#swing-list summary.sw-row.st-next{display:grid;grid-template-columns:minmax(0,1fr) auto 12px;gap:2px 10px;align-items:center;min-height:0;padding:6px 0!important;font-size:13px;line-height:1.55}
+#swing-list summary.sw-row.st-next:after{grid-area:1/3;justify-self:end;margin:0!important}
+.st-next span{margin-right:7px;font-weight:700;color:#1F5C87}.st-fine .st-next b{font-size:14px}.st-next em{grid-column:1/-1;font-style:normal;font-size:12.5px;color:var(--ink-soft,#667085)}.st-next em.st-warn{color:#B25E00}
+:root[data-ui-theme=night] #swing-list .st-next div>span{color:#69B7DE!important;-webkit-text-fill-color:#69B7DE!important}
 #swing-list summary.sw-row.st-row{display:grid;grid-template-columns:26px minmax(0,1fr) 52px auto 12px;gap:4px 9px;align-items:center;padding:12px 0 11px!important}
 #swing-list summary.sw-row.st-row:after{grid-area:1/5;justify-self:end;margin:0!important}
 .st-no{font-style:normal;font-size:16px;font-weight:800;color:#8290A0;text-align:center}.st-no.top{font-size:19px;color:#E07B1A}
@@ -358,6 +361,24 @@ def concept_groups(board, catalogue, size=4):
     return result[:size]
 
 
+def _open_k(row, note):
+    """點開才讀 K 線和法人買賣，跟「波段」同一套。"""
+    code = html.escape(row["code"])
+    plan = html.escape(json.dumps({"marks": [], "exit": None, "note": note}, ensure_ascii=False), quote=True)
+    return f'<details class="sw-k" data-live="{code}" data-code="{code}" data-plan="{plan}">'
+
+
+_K_BODY = ('<div class="sw-in"><div class="wbk"><div data-wbk="verdict" hidden></div><div data-wbk="chart"></div></div>'
+           '<div data-flow><small>正在讀取法人買賣…</small></div></div></details>')
+
+
+def _price_html(row):
+    close, today = row["close"], row["today"]
+    limit = price_limits.state(close, today * 100, row["code"])
+    return (f'<div class="sw-px" data-live-box data-lim="{limit}"><data value="{close}" data-live-price>{_price(close).removesuffix(".0")}</data>'
+            f'<small data-live-pct>{ {"up": "漲停 ", "down": "跌停 "}.get(limit, "")}{_pct(today)}</small></div>')
+
+
 def _next_html(row, warnings):
     if not row:
         return '<p class="st-next"><span>底部轉強</span>現在沒有</p>'
@@ -368,8 +389,9 @@ def _next_html(row, warnings):
     else:
         label, state = "底部轉強", ("今天" if not row["ago"] else f'{row["ago"]} 個交易日前') + "站回月線" + (f'，比半年低點高 {row["low"] * 100:.0f}%' if row["low"] >= 0.005 else "，就在半年低點")
     warn = f'<em class="st-warn">⚠ {html.escape(warnings[row["code"]])}</em>' if warnings.get(row["code"]) else ""
-    return (f'<p class="st-next"><span>{label}</span><b>{html.escape(row["name"])}</b> {html.escape(row["code"])}'
-            f'<em>{state}</em>{warn}</p>')
+    note = "還在底部的觀察名單，不是買賣建議"
+    return (_open_k(row, note) + f'<summary class="sw-row st-next"><div><span>{label}</span><b>{html.escape(row["name"])}</b> {html.escape(row["code"])}</div>'
+            f'{_price_html(row)}<em>{state}</em>{warn}</summary>{_K_BODY}')
 
 
 def _groups_html(rows, concepts, warnings):
@@ -382,8 +404,7 @@ def _groups_html(rows, concepts, warnings):
 
 
 def _row_html(row, warning=""):
-    code, close, today = html.escape(row["code"]), row["close"], row["today"]
-    limit = price_limits.state(close, today * 100, row["code"])
+    code = html.escape(row["code"])
     if row["move"] is None:
         tag = '<span class="st-new">新</span>' if row["days"] == 1 else ""
     elif row["move"]:
@@ -394,16 +415,11 @@ def _row_html(row, warning=""):
         tag += f'<span>在榜 {row["days"]} 天{"以上" if row["more"] else ""}</span>'
     revenue = "沒資料" if row["rev"] is None else f'前 {max(round((1 - row["rev"]) * 100), 1)}%'
     spark = f'<svg class="st-spark" viewBox="0 0 52 30" aria-hidden="true"><path d="{_line(row["spark"], 52, 30)}"/></svg>'
-    plan = html.escape(json.dumps({"marks": [], "exit": None, "note": "這是強勢排名，不是買賣建議"}, ensure_ascii=False), quote=True)
     warn = f'<span class="st-warn">⚠ {html.escape(warning)}</span>' if warning else ""
-    return (f'<details class="sw-k" data-live="{code}" data-code="{code}" data-plan="{plan}"><summary class="sw-row st-row">'
+    return (_open_k(row, "這是強勢排名，不是買賣建議") + '<summary class="sw-row st-row">'
             f'<i class="st-no{" top" if row["place"] <= 3 else ""}">{row["place"]}</i>'
-            f'<div class="sw-who"><b>{html.escape(row["name"])}{tag}</b><small>{code}・{html.escape(_short_industry(row["industry"]))}</small></div>{spark}'
-            f'<div class="sw-px" data-live-box data-lim="{limit}"><data value="{close}" data-live-price>{_price(close).removesuffix(".0")}</data>'
-            f'<small data-live-pct>{ {"up": "漲停 ", "down": "跌停 "}.get(limit, "")}{_pct(today)}</small></div>'
-            f'<div class="st-gain"><span>2 週{_gain(row["short"])}</span><span>半年{_gain(row["half"])}</span><span>營收<b>{revenue}</b></span>{warn}</div></summary>'
-            '<div class="sw-in"><div class="wbk"><div data-wbk="verdict" hidden></div><div data-wbk="chart"></div></div>'
-            '<div data-flow><small>正在讀取法人買賣…</small></div></div></details>')
+            f'<div class="sw-who"><b>{html.escape(row["name"])}{tag}</b><small>{code}・{html.escape(_short_industry(row["industry"]))}</small></div>{spark}{_price_html(row)}'
+            f'<div class="st-gain"><span>2 週{_gain(row["short"])}</span><span>半年{_gain(row["half"])}</span><span>營收<b>{revenue}</b></span>{warn}</div></summary>{_K_BODY}')
 
 
 def _rules():

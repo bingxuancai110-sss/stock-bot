@@ -188,7 +188,7 @@ def test_new_group_needs_a_quiet_month_before_and_the_tag_expires():
 
 def test_groups_offer_a_stock_still_low_and_never_repeat_one():
     from industry_map import base_catalogue
-    low = lambda code, name, ago: {"code": code, "name": name, "close": 98.0, "ago": ago, "average": 100.72, "low": 0.08, "rev": 0.9}
+    low = lambda code, name, ago: {"code": code, "name": name, "close": 98.0, "today": 0.012, "ago": ago, "average": 100.72, "low": 0.08, "rev": 0.9}
     on = ("3029", "6690", "7765")
     board = {"rows": [{"code": code, "name": code, "industry": "資訊服務業"} for code in on], "history": [["d", []]] * 20 + [["d", list(on)]],
              "turning": [low("2330", "台積電", 0), low("6690", "已在榜", 0), low("6245", "立端", 2), low("6416", "瑞祺電通", None)]}
@@ -198,6 +198,7 @@ def test_groups_offer_a_stock_still_low_and_never_repeat_one():
     assert len(picked) == len(set(picked)) and "6690" not in picked
     page = S._groups_html(board["rows"], groups[:1], {"6245": "營收離高點太遠"})
     assert "新族群" in page and "2 個交易日前站回月線，比半年低點高 8%" in page and "⚠ 營收離高點太遠" in page
+    assert page.count('<details class="sw-k" data-live="6245"') == 1 and 'data-wbk="chart"' in page and "data-flow" in page and "data-live-price>98" in page
     assert "收盤站上 101 才算轉強" in S._next_html(low("6416", "瑞祺電通", None), {})
     assert "現在沒有" in S._next_html(None, {}) and "半年高點" not in page
 
