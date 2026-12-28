@@ -36,7 +36,7 @@ NEW_SIZE, NEW_BEFORE = 3, 1 # 新族群：榜上有 3 檔以上，而且之前 2
 NEW_DAYS, NEW_LOOK = 5, 20  # 標記留 5 天
 WAITING = 100               # 排在榜外、線型合格的留幾檔，找族群的「下一檔」用
 RECORD = 5                  # 每天前幾名記進「成效」
-SINCE = "2026-12-29"        # 成效從這天起是新排法
+SINCE = "2026-12-28"        # 成效從這天起是新排法
 STATE_KEY = "strength_list:state"
 BOARD_KEY = "strength_list:board"
 
