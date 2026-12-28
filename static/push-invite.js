@@ -10,6 +10,7 @@
   var PAGES = /^\/web\/(portfolio|positions|active-etf|workbench|more)\/?$/;
   var BELL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2.2 2.2 0 0 0 4 0"/></svg>';
   var CROSS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  var TICK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7"/></svg>';
   var ua = navigator.userAgent, card = null, publicKey = '', timer = 0;
   var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   var mobile = ios || /Android/.test(ua);
@@ -43,6 +44,7 @@
       var cfg = both[0], elsewhere = (cfg.devices || 0) > 0;
       if (!cfg.ok || (elsewhere && (both[1] || !mobile))) return '';    // 手機已經在收，電腦就不用再問
       publicKey = cfg.publicKey;
+      suggest(cfg);
       return 'ask';
     });
   }
@@ -56,14 +58,26 @@
       '<button type="button" class="sb-nq-x" data-invite="close" aria-label="關閉">' + CROSS + '</button></div>' +
       '<h3>' + title + '</h3>' + body + '<div class="sb-nq-f">' + buttons + '</div>';
   }
-  // 只列一開好就會收到的（伺服器預設全開）；波段、加減碼要自己到設定打開，不寫在這裡。
-  var KINDS = [['關鍵價位', '持股跌破支撐或站上壓力'], ['盤前簡報', '交易日早上一則'], ['除權息', '前一天提醒，寫出約領多少'],
-    ['法說會', '開會前一天提醒'], ['重大訊息', '增減資、併購等大事'], ['董監賣股', '申報在市場上賣股時']];
+  // 代號（和設定頁同一組）、名稱、說明、第一次問時要不要先勾。
+  var KINDS = [['anomaly', '關鍵價位', '持股跌破支撐或站上壓力', 1], ['daily', '盤前簡報', '交易日早上一則', 1],
+    ['evExdiv', '除權息', '前一天提醒，寫出約領多少', 1], ['evConference', '法說會', '開會前一天提醒', 1],
+    ['evMaterial', '重大訊息', '增減資、併購等大事', 1], ['evInsider', '董監賣股', '申報在市場上賣股時', 1],
+    ['swing', '波段每週換', '收盤後說要買或要賣', 0], ['monthly', '波段每月換', '一個月選一次股', 0],
+    ['trim', '持股加減碼', '大盤出現賣出或買回訊號', 0]];
+  var picks = {};
+  function suggest(cfg) { KINDS.forEach(function (k) { picks[k[0]] = cfg.chosen ? !!cfg[k[0]] : !!(k[3] || cfg[k[0]]); }); }
+  function count() { return KINDS.filter(function (k) { return picks[k[0]]; }).length; }
+  function savePicks() {
+    return fetch('/web/api/push/prefs', {method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify(picks)})
+      .then(function (r) { if (!r.ok) throw new Error('save'); return r.json(); })
+      .then(function (res) { if (!res.ok) throw new Error('save'); });
+  }
   var VIEWS = {
     ask: function () {
-      return view('要接收這些通知嗎？', '<ul class="sb-pi-list">' + KINDS.map(function (k) {
-        return '<li><b>' + k[0] + '</b>' + k[1] + '</li>';
-      }).join('') + '</ul><p class="sb-nq-meta">按「同意」後，手機會跳出視窗，選「允許」就全部開好。</p>',
+      return view('想收哪些通知？', '<p class="sb-pi-hint">點一下就能勾選或取消。</p><ul class="sb-pi-list">' + KINDS.map(function (k) {
+        return '<li role="checkbox" tabindex="0" data-kind="' + k[0] + '" aria-checked="' + !!picks[k[0]] + '"><i aria-hidden="true">' + TICK + '</i><b>' + k[1] + '</b><span>' + k[2] + '</span></li>';
+      }).join('') + '</ul><p class="sb-nq-meta">按「同意」後，手機會跳出視窗，請選「允許」。</p>',
         button('no', '先不要') + button('yes', '同意', true));
     },
     install: function () {
@@ -72,7 +86,7 @@
         button('no', '先不要') + button('teach', '教我怎麼加', true));
     },
     on: function () {
-      return view('全部開好了', '<p>不用再做任何設定，有事就會直接跳出來。</p>', button('close', '完成', true));
+      return view('開好了，會收到 ' + count() + ' 種通知', '<p>以後想改，按「下一步」帶你看在哪裡改。</p>', button('where', '下一步', true));
     },
     denied: function () {
       return view('手機沒有允許通知', '<p>' + (ios ? '到 iPhone「設定 › 通知 › 台股 BOT」打開「允許通知」'
@@ -91,26 +105,39 @@
       host.setAttribute('aria-label', host.querySelector('h3').textContent);
       host.classList.remove('is-swap'); void host.offsetWidth; host.classList.add('is-swap');
     }
-    function finish() { host.onclick = null; done(); }
+    function finish(where) { host.onclick = host.onkeydown = null; done(where); }
+    function toggle(row) {
+      var kind = row.getAttribute('data-kind');
+      picks[kind] = !picks[kind];
+      row.setAttribute('aria-checked', String(picks[kind]));
+      host.querySelector('[data-invite=yes]').disabled = !count();
+    }
+    function agree(hit) {
+      hit.disabled = true; hit.textContent = '開啟中…';
+      window.sbPushKeeper.enable(publicKey).then(savePicks).then(function () { answered = true; draw('on'); }, function (err) {
+        var why = err && err.message;
+        if (why === 'dismissed') { declined(); finish(); return; }     // 系統視窗被關掉：當作先不要
+        answered = why === 'denied';
+        if (answered) savePicks().catch(function () {});               // 之後在手機打開時，照這次勾的收
+        draw(answered ? 'denied' : 'failed');
+      });
+    }
     draw(mode);
     shown();
     host.onclick = function (e) {
+      var row = e.target.closest && e.target.closest('[data-kind]');
+      if (row) { if (!host.querySelector('[data-invite=yes]').textContent.match(/…/)) toggle(row); return; }
       var hit = e.target.closest && e.target.closest('[data-invite]');
       if (!hit) return;
       var act = hit.getAttribute('data-invite');
-      if (act === 'yes') {
-        hit.disabled = true; hit.textContent = '開啟中…';
-        window.sbPushKeeper.enable(publicKey).then(function () { answered = true; draw('on'); }, function (err) {
-          var why = err && err.message;
-          if (why === 'dismissed') { declined(); finish(); return; }     // 系統視窗被關掉：當作先不要
-          answered = why === 'denied';
-          draw(answered ? 'denied' : 'failed');
-        });
-        return;
-      }
+      if (act === 'yes') { agree(hit); return; }
       if (!answered) declined();
-      finish();
+      finish(act === 'where');
       if (act === 'teach') location.href = '/web/install';
+    };
+    host.onkeydown = function (e) {
+      var row = (e.key === ' ' || e.key === 'Enter') && e.target.closest && e.target.closest('[data-kind]');
+      if (row) { e.preventDefault(); row.click(); }
     };
   }
 
@@ -131,7 +158,8 @@
     card.setAttribute('role', 'dialog');
     card.style.setProperty('--sb-nq-low', Math.max(16, low) + 'px');
     document.body.appendChild(card);
-    mount(card, mode, function () {
+    mount(card, mode, function (where) {
+      if (where && window.StockBotTour) window.StockBotTour.whereToChange();
       var old = card; card = null;
       old.classList.remove('is-in'); old.classList.add('is-leaving');
       setTimeout(function () { old.remove(); }, 240);

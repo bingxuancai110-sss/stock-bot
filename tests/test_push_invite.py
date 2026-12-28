@@ -15,17 +15,24 @@ def('navigator', {userAgent: cfg.ua || 'iPhone', standalone: !!cfg.standalone, s
 def('Notification', {permission: cfg.permission || 'default'});
 def('window', Object.assign({addEventListener() {}, sbPushKeeper: {declined: () => !!cfg.off, enable: async () => { if (cfg.fail) throw new Error(cfg.fail); }}}, cfg.nopush ? {} : {PushManager: 1, Notification: 1}));
 def('document', {readyState: 'loading', addEventListener() {}, body: {getAttribute: () => cfg.guest ? '' : 'u'}});
-def('fetch', async url => ({ok: !cfg.http, json: async () => url.endsWith('config') ? {ok: true, publicKey: 'k', devices: cfg.devices || 0} : {ok: true, installed: !!cfg.installed}}));
+const sent = [];
+def('fetch', async (url, o) => { if (o && o.body) sent.push(JSON.parse(o.body));
+  return {ok: !cfg.http, json: async () => url.endsWith('config') ? Object.assign({ok: true, publicKey: 'k', devices: cfg.devices || 0}, cfg.prefs) : {ok: true, installed: !!cfg.installed}}; });
 require(process.argv[1]);
 (async () => {
   const mode = await window.sbPushInvite.ready(), waits = [];
-  const host = {setAttribute() {}, querySelector: () => ({}), classList: {add() {}, remove() {}}};
-  const tap = act => host.onclick({target: {closest: () => ({getAttribute: () => act})}});
+  const button = {textContent: '', disabled: false}, host = {setAttribute() {}, querySelector: () => button, classList: {add() {}, remove() {}}};
+  const tap = act => host.onclick({target: {closest: q => (q === '[data-kind]') === act.startsWith('+') ? {getAttribute: () => act.replace('+', ''), setAttribute() {}} : null}});
   for (const act of cfg.taps || []) {
     window.sbPushInvite.mount(host, 'ask', () => {}); tap(act); await new Promise(r => setTimeout(r, 5));
     const s = JSON.parse(store['sb_push_invite_v1:u']); waits.push(Math.round((s.until - Date.now()) / 864e5));
   }
-  console.log(JSON.stringify([mode, waits]));
+  if (cfg.pick) {
+    window.sbPushInvite.mount(host, 'ask', () => {}); cfg.pick.forEach(tap); waits.push(button.disabled);
+    if (!button.disabled) tap('yes');
+    await new Promise(r => setTimeout(r, 9));
+  }
+  console.log(JSON.stringify([mode, waits, sent]));
 })();
 """
 
@@ -54,6 +61,19 @@ def test_iphone_browser_is_told_to_install_first():
 def test_not_now_waits_longer_each_time_then_stops():
     assert run(taps=["no", "close", "no"])[1] == [7, 30, 36500]
     assert run(taps=["yes"], fail="dismissed")[1] == [7]              # 關掉系統視窗＝先不要
+
+
+def test_only_the_ticked_kinds_are_turned_on():
+    first = {"anomaly", "daily", "evExdiv", "evConference", "evMaterial", "evInsider"}
+
+    def on(**cfg):
+        return {kind for kind, ticked in run(**cfg)[2][0].items() if ticked}
+
+    assert on(pick=[]) == first
+    assert on(pick=["+evConference", "+swing"]) == first - {"evConference"} | {"swing"}
+    assert on(pick=["+trim"], prefs={"chosen": True, "daily": True}) == {"daily", "trim"}    # 以前選過的照舊
+    assert on(pick=["+daily"], fail="denied") == first - {"daily"}       # 之後在手機打開，也照這次勾的收
+    assert run(pick=["+daily"], prefs={"chosen": True, "daily": True})[1:] == [[True], []]   # 一個都沒勾不能按
 
 
 def test_tour_asks_and_every_page_has_it():
