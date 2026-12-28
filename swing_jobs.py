@@ -357,6 +357,7 @@ def web_workbench_swing(uid):
 def web_workbench_strength(uid):
     """選股台「雷達」分頁：只讀已排好的名次，不在請求裡計算。"""
     import strength_list
+    from industry_map import base_catalogue
     board = _SwingStore().load(strength_list.BOARD_KEY)
     found = {code: caution.list_field(row) for code, row in _caution_flags().items()} if board else {}
     now = taiwan_now()
@@ -364,7 +365,8 @@ def web_workbench_strength(uid):
                             and board["day"] < now.strftime("%Y%m%d"))
     chart_css = _stock_detail_css().replace("#sp-detail", "#swing-list")
     return _workbench_json_response({"ok": True, "fresh_seconds": 120 if waiting else 900, "html": f"<style>{chart_css}</style>"
-                                    + strength_list.render(board, {code: field["text"] for code, field in found.items() if field})})
+                                    + strength_list.render(board, {code: field["text"] for code, field in found.items() if field},
+                                                           strength_list.concept_groups(board["rows"], base_catalogue()) if board else ())})
 
 
 @app.get("/web/api/workbench/swing-flow")

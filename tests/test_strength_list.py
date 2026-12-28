@@ -161,3 +161,15 @@ def test_radar_no_longer_scans_during_the_day():
     page = (root / "workbench_pages.py").read_text(encoding="utf-8")
     assert "'雷達':{url:'/web/api/workbench/strength'" in page and "漲不到 3%" not in page
     assert re.search(r"def build_line_screener_message.*?load_strength_board\(\)", (root / "line_messages.py").read_text(encoding="utf-8"), re.S)
+
+
+def test_concepts_merge_same_theme_and_skip_singles():
+    from industry_map import base_catalogue
+    catalogue = base_catalogue()
+    names = {group.name for group in catalogue.groups.values()}
+    assert set(S._SAME_CONCEPT) <= names                             # 名冊改名時要跟著改
+    rows = [{"code": code, "name": name} for code, name in
+            (("3029", "零壹"), ("6690", "安碁資訊"), ("7765", "中華資安"), ("6245", "立端"), ("6416", "瑞祺電通"), ("2207", "和泰車"))]
+    groups = S.concept_groups(rows, catalogue)
+    assert groups[0] == ("資安", ["零壹", "安碁資訊", "中華資安", "立端", "瑞祺電通"])
+    assert all(len(members) >= 2 for _, members in groups) and not any("和泰車" in members for _, members in groups)

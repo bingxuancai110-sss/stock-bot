@@ -216,6 +216,11 @@ CSS = """
 .st-group{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:0 0 10px}
 .st-group>div{padding:9px 5px;border-radius:12px;background:#EAF1F7;text-align:center}
 .st-group small{display:block;overflow:hidden;font-size:12px;font-weight:500;color:#526071;white-space:nowrap;text-overflow:ellipsis}.st-group b{font-size:16px;font-weight:800}
+.st-label{display:flex;justify-content:space-between;align-items:baseline;margin:2px 0 7px;font-size:13px;font-weight:700}.st-label small{font-size:12px;font-weight:500;color:var(--ink-soft,#667085)}
+.st-group+.st-label{margin-top:16px;margin-bottom:0}
+.st-fine{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 0;border-top:1px solid rgba(130,144,160,.2)}.st-label+.st-fine{border-top:0}
+.st-fine b{font-size:15px;font-weight:700}.st-fine i{font-style:normal;font-size:15px;font-weight:800;white-space:nowrap}
+.st-fine small{grid-column:1/-1;font-size:12.5px;line-height:1.55;color:var(--ink-soft,#667085)}
 #swing-list summary.sw-row.st-row{display:grid;grid-template-columns:26px minmax(0,1fr) 52px auto 12px;gap:4px 9px;align-items:center;padding:12px 0 11px!important}
 #swing-list summary.sw-row.st-row:after{grid-area:1/5;justify-self:end;margin:0!important}
 .st-no{font-style:normal;font-size:16px;font-weight:800;color:#8290A0;text-align:center}.st-no.top{font-size:19px;color:#E07B1A}
@@ -245,6 +250,62 @@ def _median(values):
 
 def _short_industry(name):
     return {"電腦及週邊設備業": "電腦週邊", "化學生技醫療": "生技醫療"}.get(name, name.removesuffix("工業").removesuffix("業") or name)
+
+
+# 概念名冊裡意思一樣、名字不同的題材，算集中度時合成一個。
+_SAME_CONCEPT = {old: new for new, olds in {
+    "資安": ("資安服務", "資訊安全"),
+    "系統整合": ("資訊系統整合", "資訊服務／系統整合與企業IT", "企業資訊服務"),
+    "雲端服務": ("雲端服務與SI", "雲端服務 MSP"),
+    "企業軟體": ("企業軟體與SaaS", "ERP／企業軟體"),
+    "工業電腦": ("工業電腦與嵌入式系統", "工業電腦／嵌入式與邊緣運算", "邊緣AI工業電腦", "強固型筆電與工業運算"),
+    "金融科技": ("金融科技與支付", "金融科技／支付、金融系統與數位服務"),
+    "網通設備": ("寬頻與無線網路設備", "網路通訊設備", "5G通訊供應鏈", "5G小型基地台與射頻", "射頻與無線通信設備"),
+    "低軌衛星": ("衛星通訊供應鏈（低軌／地面接收／RF／PCB／NTN）", "衛星射頻微波"),
+    "AI伺服器": ("AI伺服器供應鏈", "AI伺服器與資料中心供應鏈", "AI伺服器整機與ODM", "GPU伺服器平台"),
+    "輝達供應鏈": ("NVIDIA輝達供應鏈",), "蘋果供應鏈": ("Apple蘋果供應鏈",), "特斯拉供應鏈": ("Tesla特斯拉供應鏈",),
+    "散熱": ("散熱零組件", "AI伺服器液冷系統與元件", "熱管／均熱板", "均熱板與熱管", "散熱與機構零組件", "CDU冷卻分配設備"),
+    "PCB": ("硬板PCB", "PCB板廠", "HDI高密度板", "PCB與電路板組裝"),
+    "載板": ("ABF載板", "IC載板（ABF／BT）"),
+    "CPO／矽光子": ("矽光子供應鏈", "CPO共同封裝光學"),
+    "光通訊": ("光通訊零組件", "光收發模組", "光纖連接與被動光元件"),
+    "記憶體模組": ("記憶體模組／SSD", "企業SSD與工控儲存"),
+    "電源管理IC": ("PMIC 電源管理 IC",), "微控制器": ("MCU 微控制器", "MCU微控制器"),
+    "ASIC／矽智財": ("ASIC設計與矽智財（含AI／雲端自研晶片）", "ASIC設計服務", "矽智財IP", "IC設計與ASIC"),
+    "封測": ("封測服務", "半導體封裝測試"),
+    "碳化矽／氮化鎵": ("SiC碳化矽", "GaN氮化鎵", "第三代半導體（SiC／GaN）"),
+    "電阻電容": ("電阻", "鋁質／固態電容", "MLCC（積層陶瓷電容，含NP0／C0G）"),
+    "資料中心電源": ("資料中心電源與備援（PSU／BBU／Power Shelf／800V HVDC）", "伺服器電源", "BBU備援電池", "資料中心電力系統"),
+    "智慧電網": ("智慧電網／電網數位化與能源管理",), "營建": ("住宅建商與不動產開發", "住宅建商", "建設／住宅開發與營造"),
+    "遊戲": ("電玩遊戲", "遊戲與數位娛樂"), "隱形眼鏡": ("隱形眼鏡／角膜接觸鏡設計、製造與銷售",),
+}.items() for old in olds}
+
+
+def concept_groups(rows, catalogue, size=4):
+    """榜上股票集中在哪些細分概念：[(概念, [股票名稱])]，至少兩檔才算，檔數一樣時範圍小的在前。"""
+    found, reach = {}, Counter()
+    for key, group in catalogue.groups.items():
+        if group.kind != "concept":
+            continue
+        members = catalogue.codes([key], "candidate")
+        name = _SAME_CONCEPT.get(group.name, group.name)
+        reach[name] += len(members)
+        found.setdefault(name, set()).update(row["code"] for row in rows if row["code"] in members)
+    result, seen = [], set()
+    for name, codes in sorted(found.items(), key=lambda item: (-len(item[1]), reach[item[0]], item[0])):
+        if len(codes) >= 2 and frozenset(codes) not in seen:      # 同一批股票不用列兩次
+            seen.add(frozenset(codes))
+            result.append((name, [row["name"] for row in rows if row["code"] in codes]))
+    return result[:size]
+
+
+def _groups_html(rows, concepts):
+    big = Counter(_short_industry(row["industry"]) for row in rows).most_common(4)
+    fine = "".join(f'<div class="st-fine"><b>{html.escape(name)}</b><i>{len(members)} 檔</i><small>{html.escape("、".join(members))}</small></div>'
+                   for name, members in concepts)
+    return (f'<div class="sw-card"><h4>強的集中在哪<small>{len(rows)} 檔裡</small></h4><p class="st-label">大類</p><div class="st-group">'
+            + "".join(f'<div><small>{html.escape(name)}</small><b>{count} 檔</b></div>' for name, count in big) + '</div>'
+            + (f'<p class="st-label">細分概念<small>一檔可以算進好幾個</small></p>{fine}' if fine else "") + '</div>')
 
 
 def _row_html(row, warning=""):
@@ -282,8 +343,8 @@ def _rules():
             + "".join(f'<div class="sw-step"><i>{key}</i><div><b>{title}</b><p>{text}</p></div></div>' for key, title, text in steps) + "</div>")
 
 
-def render(board, warnings=None):
-    """warnings：{代號: 避雷的一句話}。"""
+def render(board, warnings=None, concepts=()):
+    """warnings：{代號: 避雷的一句話}；concepts：concept_groups() 的結果。"""
     warnings = warnings or {}
     if not board:
         body = '<div class="sw-hero is-out"><small>雷達</small><h3>正在整理</h3><p>第一次要讀半年的收盤，排好會自動換上。</p></div>' + _rules()
@@ -297,9 +358,7 @@ def render(board, warnings=None):
         hero = f'<h3>現在沒有夠強的</h3><p>近一個月大盤 {market}，沒有股票通過線型這一關。</p>'
     parts = [f'<div class="sw-hero{"" if rows else " is-out"}"><small>{day} 收盤</small>{hero}</div>']
     if rows:
-        groups = Counter(_short_industry(row["industry"]) for row in rows).most_common(4)
-        parts.append(f'<div class="sw-card"><h4>強的集中在哪<small>{len(rows)} 檔裡</small></h4><div class="st-group">'
-                     + "".join(f'<div><small>{html.escape(name)}</small><b>{count} 檔</b></div>' for name, count in groups) + '</div></div>')
+        parts.append(_groups_html(rows, concepts))
         parts.append(f'<div class="sw-card"><h4>強勢排行<small data-live-cap>{day} 收盤價</small></h4>'
                      + "".join(_row_html(row, warnings.get(row["code"], "")) for row in rows) + '</div>')
     names = lambda items: html.escape("、".join(items)) or "沒有"
