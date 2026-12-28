@@ -270,12 +270,9 @@ def _line_hidden_operation_report(user_id, positions=None, price_map=None, cash_
         {"type":"text","text":"操作日報","size":"xl","weight":"bold","color":navy},
         {"type":"text","text":day_text,"size":"md","weight":"bold","color":"#2D6F9F","margin":"sm"},
         {"type":"separator","margin":"md","color":"#E5EAF0"},
-        {"type":"box","layout":"horizontal","paddingAll":"9px","backgroundColor":"#F7F9FC","contents":[
-            {"type":"text","text":"標的","size":"xs","weight":"bold","color":muted,"flex":3,"wrap":True},
-            {"type":"text","text":"狀態","size":"xs","weight":"bold","color":muted,"align":"center","flex":1,"wrap":True},
-            {"type":"text","text":"持股變動","size":"xs","weight":"bold","color":muted,"align":"center","flex":2,"wrap":True},
-            {"type":"text","text":"持股變動幅度","size":"xs","weight":"bold","color":muted,"align":"center","flex":2,"wrap":True},
-            {"type":"text","text":"目前權重\n權重變動","size":"xs","weight":"bold","color":muted,"align":"end","flex":2,"wrap":True}
+        {"type":"box","layout":"horizontal","paddingAll":"9px","backgroundColor":"#F7F9FC","margin":"md","contents":[
+            {"type":"text","text":"標的","size":"xs","weight":"bold","color":muted,"flex":1},
+            {"type":"text","text":"目前權重","size":"xs","weight":"bold","color":muted,"align":"end","flex":0}
         ]},
         {"type":"separator","color":"#E5EAF0"}
     ]
@@ -304,17 +301,9 @@ def _line_hidden_operation_report(user_id, positions=None, price_map=None, cash_
         for item in sorted(group_items, key=lambda row: row.get("current_weight") or 0, reverse=True):
             code = str(item.get("code") or "").strip()
             status, _ = _position_change_journal_status(item)
-            delta = item.get("shares_delta")
-            try:
-                delta_num = int(delta)
-                delta_text = "…"
-            except (TypeError, ValueError):
-                delta_num, delta_text = None, "…"
-            # LINE 操作日報依使用者要求不顯示實際股數，也不顯示操作前後股數。
-            share_detail = ""
             ratio = item.get("change_pct")
             try:
-                ratio_text = ("100.00%" if status == "新增" else f"{float(ratio):+.2f}%") if ratio is not None or status == "新增" else "—"
+                ratio_text = f"{float(ratio):+.2f}%" if ratio is not None else "—"
             except (TypeError, ValueError):
                 ratio_text = "—"
             weight = item.get("current_weight")
@@ -322,6 +311,8 @@ def _line_hidden_operation_report(user_id, positions=None, price_map=None, cash_
                 weight_text = f"{float(weight):.2f}%" if weight is not None else "待確認"
             except (TypeError, ValueError):
                 weight_text = "待確認"
+            if status == "刪除":
+                weight_text = "0.00%"
             event_weight = item.get("event_weight")
             try:
                 event_weight_num = float(event_weight) if event_weight is not None else None
@@ -329,26 +320,20 @@ def _line_hidden_operation_report(user_id, positions=None, price_map=None, cash_
             except (TypeError, ValueError):
                 event_weight_num, event_weight_text = None, "待確認"
             name = short_company_name(stock_display_name(code, None, (price_map.get(code) or {}).get("name")))
-            delta_color = "#D93025" if delta_num is not None and delta_num > 0 else "#18845B" if delta_num is not None and delta_num < 0 else navy
             event_color = "#D93025" if event_weight_num is not None and event_weight_num > 0 else "#18845B" if event_weight_num is not None and event_weight_num < 0 else muted
-            left_contents = [
-                {"type":"text","text":name,"size":"sm","weight":"bold","color":navy,"wrap":True},
-                {"type":"text","text":code,"size":"xs","color":muted,"margin":"xs"}
-            ]
-            # LINE Flex Message 的 text 元件不支援 backgroundColor / paddingAll / cornerRadius。
-            # 將狀態文字包在 box 容器，避免整張 Flex 因不合法屬性被 LINE API 拒絕。
-            status_cell = {"type":"box","layout":"vertical","backgroundColor":state_bg,"cornerRadius":"8px","paddingAll":"4px","contents":[{"type":"text","text":status,"size":"xs","weight":"bold","color":state_color,"align":"center","wrap":True}]}
-            delta_contents = [{"type":"text","text":delta_text,"size":"sm","weight":"bold","color":delta_color,"align":"center","wrap":True}]
-            if share_detail:
-                delta_contents.append({"type":"text","text":share_detail,"size":"xxs","color":muted,"align":"center","wrap":True,"margin":"xs"})
-            body.append({"type":"box","layout":"horizontal","paddingAll":"10px","spacing":"xs","backgroundColor":"#FFFFFF","contents":[
-                {"type":"box","layout":"vertical","flex":3,"contents":left_contents},
-                {"type":"box","layout":"vertical","flex":1,"contents":[status_cell]},
-                {"type":"box","layout":"vertical","flex":2,"contents":delta_contents},
-                {"type":"box","layout":"vertical","flex":2,"contents":[{"type":"text","text":ratio_text,"size":"sm","weight":"bold","color":navy,"align":"center","wrap":True}]},
-                {"type":"box","layout":"vertical","flex":2,"contents":[
-                    {"type":"text","text":weight_text,"size":"sm","weight":"bold","color":navy,"align":"end","wrap":True},
-                    {"type":"text","text":event_weight_text,"size":"xs","weight":"bold","color":event_color,"align":"end","wrap":True,"margin":"xs"}
+            # 一檔兩行：上行名稱和目前權重，下行狀態和兩個變動。手機寬度放不下五欄。
+            # 不顯示實際股數，也不顯示操作前後股數。
+            # LINE Flex 的 text 不支援底色和圓角，狀態標籤要包在 box 裡。
+            body.append({"type":"box","layout":"vertical","paddingAll":"10px","spacing":"sm","contents":[
+                {"type":"box","layout":"horizontal","spacing":"sm","alignItems":"center","contents":[
+                    {"type":"text","text":f"{name}（{code}）","size":"sm","weight":"bold","color":navy,"wrap":True,"flex":1},
+                    {"type":"text","text":weight_text,"size":"md","weight":"bold","color":navy,"align":"end","flex":0}
+                ]},
+                {"type":"box","layout":"horizontal","spacing":"sm","alignItems":"center","contents":[
+                    {"type":"box","layout":"vertical","flex":0,"backgroundColor":state_bg,"cornerRadius":"6px","paddingStart":"6px","paddingEnd":"6px","paddingTop":"2px","paddingBottom":"2px",
+                     "contents":[{"type":"text","text":status,"size":"xxs","weight":"bold","color":state_color}]},
+                    {"type":"text","text":"新買進" if status == "新增" else f"持股 {ratio_text}","size":"xxs","color":muted,"flex":1},
+                    {"type":"text","text":f"權重 {event_weight_text}","size":"xxs","weight":"bold","color":event_color,"align":"end","flex":0}
                 ]}
             ]})
             body.append({"type":"separator","color":line})
