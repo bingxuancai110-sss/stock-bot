@@ -140,7 +140,7 @@ def test_page_shows_ranks_not_trades():
     _, board, _ = S.update(None, None, DAYS[:120], store, lambda code: "半導體業")
     page = S.render(board, {"1111": "營收離高點太遠"})
     assert 'data-panel="雷達"' in page and page.count("<details class=\"sw-k\"") == 2 and page.count('data-live="') == 2
-    assert "現在最強 2 檔" in page and "在榜 25 天以上" in page and "半導體" in page and "⚠ 營收離高點太遠" in page
+    assert "現在最強 2 檔" in page and "半導體" in page and "⚠ 營收離高點太遠" in page
     assert "不是買賣建議" in page and "停損" not in page
     empty = S.render({**board, "rows": []})
     assert "現在沒有夠強的" in empty and "sw-k\"" not in empty.split("</style>")[1]
@@ -196,11 +196,11 @@ def test_groups_offer_a_stock_still_low_and_never_repeat_one():
     assert groups[0]["name"] == "資安" and groups[0]["new"] and groups[0]["next"]["code"] == "6245"
     picked = [item["next"]["code"] for item in groups if item["next"]]
     assert len(picked) == len(set(picked)) and "6690" not in picked
-    page = S._groups_html(board["rows"], groups[:1], {"6245": "營收離高點太遠"})
-    assert "新族群" in page and "2 個交易日前站回月線，比半年低點高 8%" in page and "⚠ 營收離高點太遠" in page
+    page = S._groups_html(board["rows"], groups[:1]) + S._low_card(groups[:1], [], {"6245": "營收離高點太遠"})
+    assert "新族群" in page and "底部轉強" in page and "資安・跌破 101 算失敗" in page and "⚠ 營收離高點太遠" in page
     assert page.count('<details class="sw-k" data-live="6245"') == 1 and 'data-wbk="chart"' in page and "data-flow" in page and "data-live-price>98" in page
-    assert "收盤站上 101 才算轉強" in S._next_html(low("6416", "瑞祺電通", None), {})
-    assert "現在沒有" in S._next_html(None, {}) and "半年高點" not in page
+    assert "資安・站上 101 才算" in S._next_html(low("6416", "瑞祺電通", None), "資安")
+    assert "現在沒有" in S._low_card([], [], {})
 
 
 def test_turning_wants_low_stocks_that_just_crossed_the_month_line():
@@ -230,9 +230,9 @@ def test_a_listed_turn_that_falls_back_under_the_month_line_is_called_a_failure(
     keep = lambda n, field: S.follow([{**item, "listed": days[-1 - n] if field == "listed" else days[-9], "failed": days[-1 - n] if field == "failed" else None}],
                                      days, {"1111": flat + [100, 50]}, prices)
     assert keep(10, "listed") and not keep(11, "listed") and keep(4, "failed") and not keep(5, "failed")
-    page = S._failed_html(failed)
-    assert "轉強失敗" in page and "4/29 列入，4/30 收盤跌回月線下" in page and "-5.0%" in page and 'data-wbk="chart"' in page
-    assert S._failed_html(back[:0]) == "" and S._failed_html([item]) == ""
+    page = S._low_card([], failed, {})
+    assert "轉強失敗" in page and "4/30 失敗・列入後" in page and "-5.0%" in page and 'data-wbk="chart"' in page
+    assert "現在沒有" in S._low_card([], [item], {})
 
 
 def test_failed_stock_is_not_offered_again_until_it_crosses_back():

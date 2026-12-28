@@ -313,13 +313,13 @@ CSS = """
 .st-fine{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 0;border-top:1px solid rgba(130,144,160,.2)}.st-label+.st-fine{border-top:0}
 .st-fine b{font-size:15px;font-weight:700}.st-fine i{font-style:normal;font-size:15px;font-weight:800;white-space:nowrap}
 .st-fine small{grid-column:1/-1;font-size:12.5px;line-height:1.55;color:var(--ink-soft,#667085)}
-.st-fine u{margin-left:7px;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:700;text-decoration:none;vertical-align:1px;background:#FFF1D6;color:#8A5300;-webkit-text-fill-color:#8A5300}
-.st-fine>.sw-k,.st-fine>.st-next{grid-column:1/-1}.st-fine>p.st-next{margin:5px 0 0;font-size:13px}#swing-list .st-fine>.sw-k{margin-top:4px;border-top:0}
-#swing-list summary.sw-row.st-next{display:grid;grid-template-columns:minmax(0,1fr) auto 12px;gap:2px 10px;align-items:center;min-height:0;padding:6px 0!important;font-size:13px;line-height:1.55}
-#swing-list summary.sw-row.st-next:after{grid-area:1/3;justify-self:end;margin:0!important}
-.st-next span{margin-right:7px;font-weight:700;color:#1F5C87}.st-fine .st-next b{font-size:14px}.st-next em{grid-column:1/-1;font-style:normal;font-size:12.5px;color:var(--ink-soft,#667085)}.st-next em.st-warn{color:#B25E00}
-.st-failed{margin-top:14px;margin-bottom:0}#swing-list .st-next.is-failed div>span{color:#B25E00!important;-webkit-text-fill-color:#B25E00!important}:root[data-ui-theme=night] #swing-list .st-next.is-failed div>span{color:#F0B45C!important;-webkit-text-fill-color:#F0B45C!important}
-:root[data-ui-theme=night] #swing-list .st-next:not(.is-failed) div>span{color:#69B7DE!important;-webkit-text-fill-color:#69B7DE!important}
+.st-card u{margin-left:7px;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap;vertical-align:1px;background:#FFF1D6;color:#8A5300;-webkit-text-fill-color:#8A5300}
+.st-card u.turn{background:#E1EEF7;color:#1F5C87;-webkit-text-fill-color:#1F5C87}.st-card u.wait{background:#EDF0F4;color:#526071;-webkit-text-fill-color:#526071}
+#swing-list .st-card .sw-k:first-of-type{border-top:0}.st-none{margin:4px 0 0;font-size:13px;color:var(--ink-soft,#667085)}
+#swing-list .st-rules>summary{display:flex;justify-content:space-between;align-items:center;margin:0;padding:0!important;border:0;background:none!important;box-shadow:none!important;list-style:none;cursor:pointer}
+#swing-list .st-rules>summary::-webkit-details-marker,#swing-list .st-rules>summary:before{display:none}#swing-list .st-rules>summary h4{margin:0;font-size:16px;font-weight:700}#swing-list .st-rules{padding:16px}#swing-list .st-rules+.sw-note{margin-top:14px}
+#swing-list .st-rules>summary:after{content:"";position:static!important;inset:auto!important;flex:none;width:7px;height:7px;margin:0 3px 0 0!important;border:solid #98A5B3;border-width:0 2px 2px 0;background:none;transform:translateY(-2px) rotate(45deg)}
+#swing-list .st-rules[open]>summary:after{transform:translateY(2px) rotate(225deg)}#swing-list .st-rules[open]>summary{margin-bottom:12px}
 #swing-list summary.sw-row.st-row{display:grid;grid-template-columns:26px minmax(0,1fr) 52px auto 12px;gap:4px 9px;align-items:center;padding:12px 0 11px!important}
 #swing-list summary.sw-row.st-row:after{grid-area:1/5;justify-self:end;margin:0!important}
 .st-no{font-style:normal;font-size:16px;font-weight:800;color:#8290A0;text-align:center}.st-no.top{font-size:19px;color:#E07B1A}
@@ -329,7 +329,7 @@ CSS = """
 .st-row .sw-who b>.st-move{font-weight:700}
 .st-spark{width:52px;height:30px}.st-spark path{fill:none;stroke:#1F5C87;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 :root[data-ui-theme=night] .st-spark path{stroke:#69B7DE}
-.st-gain{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:2px 16px;font-size:12.5px;font-weight:500;color:var(--ink-soft,#667085)}.st-gain>span{white-space:nowrap}.st-gain b{margin-left:4px;font-size:13px;font-weight:700}
+.st-gain{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12.5px;font-weight:500;color:var(--ink-soft,#667085)}.st-gain>span{white-space:nowrap}.st-gain b{margin-left:4px;font-size:13px;font-weight:700}
 .st-warn{color:#B25E00}
 .st-change small{font-size:12.5px;color:var(--ink-soft,#667085)}.st-change p{margin:2px 0 12px;font-size:14px;line-height:1.6}
 :root[data-ui-theme=night] .st-group>div{background:#223240}:root[data-ui-theme=night] #swing-list .st-group small{color:#A9B8C6!important;-webkit-text-fill-color:#A9B8C6!important}
@@ -420,7 +420,7 @@ def concept_groups(board, catalogue, size=4):
 def _open_k(row, note):
     """點開才讀 K 線和法人買賣，跟「波段」同一套。"""
     code = html.escape(row["code"])
-    plan = html.escape(json.dumps({"marks": [], "exit": None, "note": note}, ensure_ascii=False), quote=True)
+    plan = html.escape(json.dumps({"marks": [], "exit": None, "support": True, "note": note}, ensure_ascii=False), quote=True)
     return f'<details class="sw-k" data-live="{code}" data-code="{code}" data-plan="{plan}">'
 
 
@@ -435,39 +435,40 @@ def _price_html(row):
             f'<small data-live-pct>{ {"up": "漲停 ", "down": "跌停 "}.get(limit, "")}{_pct(today)}</small></div>')
 
 
-def _next_html(row, warnings):
-    if not row:
-        return '<p class="st-next"><span>底部轉強</span>現在沒有</p>'
+def _low_row(row, tag, name, text, note, warning=""):
+    code = html.escape(row["code"])
+    warn = f'<small class="st-warn">⚠ {html.escape(warning)}</small>' if warning else ""
+    return (_open_k(row, note) + f'<summary class="sw-row st-low"><div class="sw-who"><b>{html.escape(row["name"])}<u class="{tag}">{name}</u></b>'
+            f'<small>{code}・{text}</small>{warn}</div>{_price_html(row)}</summary>{_K_BODY}')
+
+
+def _next_html(row, concept, warning=""):
     level = price_levels.on_tick(row["average"], row["close"])
     level = price_levels.text(level if level >= row["average"] else level + price_levels.tick(level))     # 往上取，才真的站上
-    if row["ago"] is None:
-        label, state = "等轉強", f"還在月線下，收盤站上 {level} 才算轉強"
-    else:
-        label, state = "底部轉強", ("今天" if not row["ago"] else f'{row["ago"]} 個交易日前') + "站回月線" + (f'，比半年低點高 {row["low"] * 100:.0f}%' if row["low"] >= 0.005 else "，就在半年低點") + f"。收盤跌破 {level} 算失敗"
-    warn = f'<em class="st-warn">⚠ {html.escape(warnings[row["code"]])}</em>' if warnings.get(row["code"]) else ""
-    note = "還在底部的觀察名單，不是買賣建議"
-    return (_open_k(row, note) + f'<summary class="sw-row st-next"><div><span>{label}</span><b>{html.escape(row["name"])}</b> {html.escape(row["code"])}</div>'
-            f'{_price_html(row)}<em>{state}</em>{warn}</summary>{_K_BODY}')
+    wait = row["ago"] is None
+    return _low_row(row, "wait" if wait else "turn", "等轉強" if wait else "底部轉強",
+                    f'{html.escape(concept)}・{"站上" if wait else "跌破"} {level} {"才算" if wait else "算失敗"}', "還在底部的觀察名單，不是買賣建議", warning)
 
 
-def _failed_html(turns):
-    """轉強失敗：之前列過、後來收盤又跌回月線下的。"""
+def _failed_html(item):
+    return _low_row(item, "fail", "轉強失敗", f'{_md(item["failed"])} 失敗・列入後 {_pct(item["since"])}', "轉強失敗，已經跌回月線下")
+
+
+def _low_card(concepts, turns, warnings):
+    """底部備選：每個概念一檔還在低檔的，後面接轉強失敗的。"""
+    rows = sorted((item for item in concepts if item["next"]), key=lambda item: item["next"]["ago"] is None)
     failed = sorted((item for item in turns or [] if item["failed"] and "close" in item), key=lambda item: item["failed"], reverse=True)
-    if not failed:
-        return ""
-    rows = "".join(
-        f'{_open_k(item, "轉強失敗，已經跌回月線下")}<summary class="sw-row st-next is-failed"><div><span>轉強失敗</span><b>{html.escape(item["name"])}</b> {html.escape(item["code"])}</div>'
-        f'{_price_html(item)}<em>{_md(item["listed"])} 列入，{_md(item["failed"])} 收盤跌回月線下，列入後 {_pct(item["since"])}</em></summary>{_K_BODY}' for item in failed)
-    return f'<p class="st-label st-failed">轉強失敗<small>標 {TURN_FAILED} 個交易日</small></p><div class="st-fine">{rows}</div>'
+    body = "".join([_next_html(item["next"], item["name"], warnings.get(item["next"]["code"], "")) for item in rows] + [_failed_html(item) for item in failed])
+    return f'<div class="sw-card st-card st-lows"><h4>底部備選<small>同概念、還沒漲的</small></h4>{body or """<p class="st-none">現在沒有</p>"""}</div>'
 
 
-def _groups_html(rows, concepts, warnings, turns=()):
+def _groups_html(rows, concepts):
     big = Counter(_short_industry(row["industry"]) for row in rows).most_common(4)
     fine = "".join(f'<div class="st-fine"><b>{html.escape(item["name"])}{"<u>新族群</u>" if item["new"] else ""}</b><i>{len(item["stocks"])} 檔</i>'
-                   f'<small>{html.escape("、".join(item["stocks"]))}</small>{_next_html(item["next"], warnings)}</div>' for item in concepts)
-    return (f'<div class="sw-card"><h4>強的集中在哪<small>{len(rows)} 檔裡</small></h4><p class="st-label">大類</p><div class="st-group">'
+                   f'<small>{html.escape("、".join(item["stocks"]))}</small></div>' for item in concepts)
+    return ('<div class="sw-card st-card"><h4>強的集中在哪</h4><p class="st-label">大類</p><div class="st-group">'
             + "".join(f'<div><small>{html.escape(name)}</small><b>{count} 檔</b></div>' for name, count in big) + '</div>'
-            + (f'<p class="st-label">細分概念<small>一檔可以算進好幾個</small></p>{fine}' if fine else "") + _failed_html(turns) + '</div>')
+            + (f'<p class="st-label">細分概念</p>{fine}' if fine else "") + '</div>')
 
 
 def _row_html(row, warning=""):
@@ -478,8 +479,6 @@ def _row_html(row, warning=""):
         tag = f'<span class="st-move {"up" if row["move"] > 0 else "down"}">{"↑" if row["move"] > 0 else "↓"}{abs(row["move"])}</span>'
     else:
         tag = ""
-    if row["days"] > 1:
-        tag += f'<span>在榜 {row["days"]} 天{"以上" if row["more"] else ""}</span>'
     revenue = "沒資料" if row["rev"] is None else f'前 {max(round((1 - row["rev"]) * 100), 1)}%'
     spark = f'<svg class="st-spark" viewBox="0 0 52 30" aria-hidden="true"><path d="{_line(row["spark"], 52, 30)}"/></svg>'
     warn = f'<span class="st-warn">⚠ {html.escape(warning)}</span>' if warning else ""
@@ -490,18 +489,14 @@ def _row_html(row, warning=""):
 
 
 def _rules():
-    steps = (("選", "先看線型", "股價在月線上，月線、季線、半年線由上往下排好，離半年高點 10% 以內。股價 10 元以上，當天成交 1 億以上。"),
-             ("排", "再比誰強", "近 2 週和近半年的漲幅佔三分之二，本來就上下震很大的會打折；營收成長的名次佔三分之一。取前 20 名。"),
-             ("留", "漲多不會被刷掉", "漲停、爆量都照排。名次每天收盤後排一次，盤中只換股價。"),
-             ("準", "過去準不準", "比過 816 種排法，用 2013 到 2019 年挑出這一種。拿到 2020 年以後看，上榜後 10 天平均比大盤多 0.9%（沒扣手續費和稅），"
-                             "每 10 天約有 6 天是贏的。隔天還在榜上的約七成。"),
-             ("新", "新族群", "同一個概念有 3 檔以上在榜，而且之前一個月幾乎沒有，就標新族群，留 5 天。"),
-             ("底", "底部轉強", "同概念裡還沒漲的：離半年低點 20% 以內，5 天內剛站回月線，挑營收最好的一檔。沒有的話，列離月線 5% 以內、還在等站上的。"
-                              "回測 10 天後平均比大盤少 0.3% 左右，漲跌都比同族群小，沒有比較會漲，當觀察名單用。"),
-             ("敗", "轉強失敗", "列入底部轉強後 10 個交易日內，收盤又跌回月線下，就標失敗，留 5 天。這很常見：過去每 3 檔約有 2 檔會失敗，多半在頭 3 天。"
-                              "失敗後再過 10 天，平均比大盤少 0.7% 到 1.3%。"))
-    return ('<div class="sw-card"><h4>怎麼排的</h4>'
-            + "".join(f'<div class="sw-step"><i>{key}</i><div><b>{title}</b><p>{text}</p></div></div>' for key, title, text in steps) + "</div>")
+    steps = (("選", "先看線型", "月線、季線、半年線由上往下排好，股價在最上面，離半年高點 10% 以內，當天成交 1 億以上。"),
+             ("排", "再比誰強", "近 2 週和近半年的漲幅佔三分之二，營收成長佔三分之一，取前 20。收盤後排一次。"),
+             ("準", "過去準不準", "2020 年以後，上榜 10 天平均比大盤多 0.9%（沒扣手續費和稅），10 天約有 6 天贏。"),
+             ("新", "新族群", "同概念 3 檔以上在榜，之前一個月幾乎沒有。標 5 天。"),
+             ("底", "底部備選", "離半年低點 20% 以內，5 天內剛站回月線，挑營收最好的。還沒站上的列「等轉強」。回測沒有比大盤好，當觀察用。"),
+             ("敗", "轉強失敗", "列入後 10 個交易日內，收盤跌回月線下。過去每 3 檔約有 2 檔會失敗。標 5 天。"))
+    return ('<details class="sw-card st-rules"><summary><h4>怎麼排的</h4></summary>'
+            + "".join(f'<div class="sw-step"><i>{key}</i><div><b>{title}</b><p>{text}</p></div></div>' for key, title, text in steps) + "</details>")
 
 
 def render(board, warnings=None, concepts=()):
@@ -519,11 +514,13 @@ def render(board, warnings=None, concepts=()):
         hero = f'<h3>現在沒有夠強的</h3><p>近一個月大盤 {market}，沒有股票通過線型這一關。</p>'
     parts = [f'<div class="sw-hero{"" if rows else " is-out"}"><small>{day} 收盤</small>{hero}</div>']
     if rows:
-        parts.append(_groups_html(rows, concepts, warnings, board.get("turns")))
+        parts.append(_groups_html(rows, concepts))
+        if concepts or board.get("turns"):
+            parts.append(_low_card(concepts, board.get("turns"), warnings))
         parts.append(f'<div class="sw-card"><h4>強勢排行<small data-live-cap>{day} 收盤價</small></h4>'
                      + "".join(_row_html(row, warnings.get(row["code"], "")) for row in rows) + '</div>')
     names = lambda items: html.escape("、".join(items)) or "沒有"
-    parts.append('<div class="sw-card"><h4>今天的變化<small>和前一個交易日比</small></h4><div class="st-change">'
+    parts.append('<div class="sw-card"><h4>今天的變化</h4><div class="st-change">'
                  f'<small>新上榜</small><p>{names(board["in"])}</p><small>掉出去</small><p>{names(board["out"])}</p></div></div>')
     parts.append(_rules())
     parts.append('<p class="sw-note">這裡只看誰強，不是買賣建議。要照規則買賣，看「波段」。</p>')
