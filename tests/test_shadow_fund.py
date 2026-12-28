@@ -368,6 +368,47 @@ def test_postgres_five_sessions_and_publish_rollback(postgres, monkeypatch):
         print(f"five-session isolated PostgreSQL tables including indexes: {added} bytes")
 
 
+def test_postgres_late_nav_day_is_recomputed_next_session(postgres):
+    def session(day):
+        return day.weekday() < 5
+
+    def previous(day):
+        prior = date.fromisoformat(day)-timedelta(days=1)
+        while not session(prior):
+            prior -= timedelta(days=1)
+        return prior.isoformat()
+
+    def run(day, *, late=False):
+        dates = [day]
+        for _ in range(50):
+            dates.insert(0,previous(dates[0]))
+        _stage_source(postgres,dates,fill=True)
+        if late:  # 當天淨值還沒公布
+            with postgres, postgres.cursor() as cursor:
+                cursor.execute("""UPDATE shared_data_snapshots SET payload=jsonb_set(payload,'{history}',
+                    (SELECT jsonb_object_agg(etf, items #- '{-1}') FROM jsonb_each(payload->'history') AS h(etf,items)))
+                    WHERE snapshot_key='active_etf_dashboard_v1'""")
+        when = datetime.fromisoformat(day).replace(hour=19,minute=30,tzinfo=TZ)
+        return process_batch(postgres,when,previous=previous,is_open=session,industry={},
+                             leader_on=True,funds_on=True)
+
+    def signal_days():
+        with postgres, postgres.cursor() as cursor:
+            cursor.execute("SELECT day::text, ready, session_no FROM shadow_signal_day ORDER BY day DESC LIMIT 3")
+            return cursor.fetchall()
+
+    assert run("2026-12-08") == "completed"
+    assert run("2026-12-09",late=True) == "incomplete"
+    broken = signal_days()[0]
+    assert broken[:2] == ("2026-12-09",False)
+    assert run("2026-12-10") == "completed"
+    newest, healed, _ = signal_days()
+    assert newest[:2] == ("2026-12-10",True)
+    assert healed == ("2026-12-09",True,broken[2])
+    with postgres, postgres.cursor() as cursor:
+        assert read_funds(cursor)["ready_streak"] >= 3
+
+
 def test_public_action_evidence_cross_checks_dates_and_ratios():
     from shadow_fund_actions import ex_action, mops_schedule, official_rows, reduction, split_action, twse_split_ratios
 

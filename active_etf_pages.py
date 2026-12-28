@@ -1038,6 +1038,11 @@ def _queue_shadow_funds(now):
             priority = _shadow_read(read_open_symbols)
             reports = get_reports(started.date(), priority=priority)
             _save_shared_data_snapshot(action_key, reports, data_date=day)
+        try:
+            from active_etf_tracker import refresh_missing_nav
+            refresh_missing_nav(taiwan_now(), _load_shared_data_snapshot, _save_shared_data_snapshot, day)
+        except Exception as exc:
+            print(f"影子基金淨值補抓暫緩：{type(exc).__name__}", flush=True)
         mapping = {symbol: industry_name(value) for symbol, value in get_industry_map().items()}
         return _run_shadow_batch_with_retry(
             lambda conn: process_batch(conn, taiwan_now(), previous=_active_etf_previous_day,
