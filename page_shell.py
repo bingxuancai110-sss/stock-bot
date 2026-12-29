@@ -1885,7 +1885,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/fugle-live.js?v=20261228-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1229b">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-38">
-<link rel="stylesheet" href="/static/theme-refine.css?v=refine-7">
+<link rel="stylesheet" href="/static/theme-refine.css?v=refine-8">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-13">
 <script defer src="/static/onboarding-tour.js?v=home-1229"></script>
 <script defer src="/static/push-invite.js?v=3"></script>
