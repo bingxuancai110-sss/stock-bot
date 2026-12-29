@@ -1876,7 +1876,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/medals.js?v=2"></script>
 <script defer src="/static/medal-rewards.js?v=1"></script>
 <script defer src="/static/industry-map.js?v=37"></script>
-<script defer src="/static/position-allocation.js?v=20261227-1"></script>
+<script defer src="/static/position-allocation.js?v=20261227-1-c1"></script>
 <script defer src="/static/alloc-unroll.js?v=5"></script>
 <script defer src="/static/market-pulse.js?v=9"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>

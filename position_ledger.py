@@ -5,6 +5,7 @@ import json
 import math
 import re
 from datetime import date
+from cash_ledger import adjust_cash, pay_for_new_lot, refund_deleted_lot
 from db_core import get_db_connection, release_db_connection
 from home_quotes import _invalidate_home_intraday_payload_cache
 from institutional_flows import fetch_institutional_data
@@ -352,7 +353,7 @@ def auto_apply_verified_exrights(user_id, items):
 
 
 def add_position(user_id, code, shares, cost, bought_on=None, note=None,
-                 request_key=None):
+                 request_key=None, from_cash=False):
     try:
         shares = int(shares)
         cost = float(cost)
@@ -400,6 +401,8 @@ def add_position(user_id, code, shares, cost, bought_on=None, note=None,
             (str(user_id).strip(), str(code).strip(), int(shares),
              float(cost), bought_on or None, note or None),
         )
+        if from_cash:
+            pay_for_new_lot(cursor, user_id, shares * cost, shares)
         cursor.execute(
             """
             INSERT INTO position_change_logs
@@ -524,6 +527,7 @@ def delete_position_exact_id(user_id, pos_id):
             conn.rollback(); cursor.close()
             return False, f"找不到這筆持股（ID {pos_id}）"
         actual_id, code_raw, shares_raw, cost_raw, bought_on_raw = row
+        refund_deleted_lot(cursor, uid, actual_id)
         cursor.execute(
             "DELETE FROM positions WHERE id = %s AND user_id = %s",
             (int(actual_id), uid),
@@ -642,6 +646,7 @@ def delete_position(user_id, pos_id, fallback_code=None, fallback_shares=None,
         shares = int(shares_raw or 0)
         cost = cost_raw
 
+        refund_deleted_lot(cursor, uid, actual_id)
         cursor.execute(
             "DELETE FROM positions WHERE id = %s AND user_id = %s",
             (int(actual_id), uid),
@@ -776,7 +781,9 @@ def sell_position_all(user_id, code, sell_price=None, fee=None, tax=None,
 
     # sell_position 的 summary 用的鍵是 pl（不是 realized_pl）
     total_pl = sum(float(r.get("pl") or 0) for r in results)
-    return True, {"lots": done, "shares": requested_shares, "realized_pl": total_pl}
+    cash_change = sum(r.get("cash_change") or 0 for r in results) or None
+    return True, {"lots": done, "shares": requested_shares, "realized_pl": total_pl,
+                  "cash_change": cash_change}
 
 
 def normalize_sell_reason(raw):
@@ -944,6 +951,7 @@ def sell_position(user_id, pos_id, sell_shares,
             (uid, str(code).strip(), -int(sell_shares), float(sell_price),
              taiwan_today(), "賣出"),
         )
+        cash_change = adjust_cash(cursor, uid, gross - fee - tax)
         conn.commit()
         cursor.close()
         try: _invalidate_home_intraday_payload_cache(uid)
@@ -953,7 +961,7 @@ def sell_position(user_id, pos_id, sell_shares,
             "code": str(code).strip(), "shares": sell_shares,
             "sell_price": sell_price, "cost": lot_cost,
             "pl": realized_pl, "pct": realized_pct,
-            "fee": fee, "tax": tax,
+            "fee": fee, "tax": tax, "cash_change": cash_change,
             "held_days": ((taiwan_today() - bought_on).days if bought_on else None),
         }
     except Exception as exc:
