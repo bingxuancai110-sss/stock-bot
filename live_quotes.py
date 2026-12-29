@@ -156,7 +156,8 @@ JS = """<script>window.sbLive=window.sbLive||(function(){
   function all(back){watched.forEach(function(w){var here=w.root.isConnected;w.tick(back||(here&&w.away));w.away=!here})}
   setInterval(function(){all(false)},2000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)all(true)});
-  window.addEventListener('pageshow',function(){all(true)});window.addEventListener('online',function(){all(true)});
+  /* 一般開頁也會發 pageshow，那時第一次請求還在路上，不能當成斷掉的丟掉；只有從快取回來才算 */
+  window.addEventListener('pageshow',function(e){if(e.persisted)all(true)});window.addEventListener('online',function(){all(true)});
   return function(root,url){
     if(!root)return;
     watched=watched.filter(function(w){return w.root!==root}).slice(-3);watched.push(watch(root,url));
