@@ -74,7 +74,7 @@ def test_event_text_and_news_links_are_safe():
 
 def test_head_shows_holding_only_when_owned():
     owned = sp.head("台積電", "2330", "半導體業", 2125.0, 1.67, "12/18 收盤", (2000, 18.4))
-    assert "持有 2,000 股" in owned and "+18.4%" in owned and "▲1.67%" in owned and "半導體業 · 12/18 收盤" in owned
+    assert "持有 2,000 股" in owned and "+18.4%" in owned and "▲1.67%" in owned and "半導體業 · <span data-live-cap>12/18 收盤</span>" in owned
     assert "持有" not in sp.head("台積電", "2330", "半導體業", 2125.0, -1.0, "")
 
 
@@ -192,5 +192,12 @@ def test_list_price_shows_which_day_until_todays_price_arrives():
     assert "<u" not in sp.list_row("1111", "測試", 88.0, 1.0, mark, mark)
     cell = sp.quote_cell("2308", 993.0, -6.32)
     assert "993.00" in cell["html"] and "6.32%" in cell["html"] and cell["lim"] == ""
-    page = sp.render_list([("持股", "mine", [old], "")], close_day="12/22")
+    page = sp.render_list([("持股", "mine", [old], "")], cap="12/22 收盤")
     assert "data-live-cap>12/22 收盤<" in page and "window.sbLive" in page
+
+
+def test_head_price_can_be_replaced_by_the_live_quote():
+    head = sp.head("光寶科", "2301", "電腦及週邊設備業", 229.0, 6.26, "12/29 盤中")
+    for hook in ('data-live="2301"', "data-live-box", "data-live-price", 'data-live-pct="mark"', "<span data-live-cap>12/29 盤中</span>"):
+        assert hook in head
+    assert "sbLive(document.getElementById(\"sp-detail\"))" in sp.page("2301", 1, head, "")

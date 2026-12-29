@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import timedelta, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -113,10 +113,10 @@ def test_open_list_gets_live_prices_for_the_owner_only(monkeypatch):
 def test_open_list_never_eats_the_holdings_budget(monkeypatch):
     svc, collector, calls = service(monkeypatch, {})
     collector._cycle_size = 11
-    codes = [str(1000 + n) for n in range(40)]
-    assert len(svc.quotes("me", codes, NOW)) == 19 and len(calls) == 19
+    codes = [str(1000 + n) for n in range(60)]
+    assert len(svc.quotes("me", codes, NOW)) == 44 and len(calls) == 44
     svc.quotes("me", codes, NOW)
-    assert len(calls) == 19
+    assert len(calls) == 44
 
 
 def test_open_list_stops_asking_after_a_refusal(monkeypatch):
@@ -124,3 +124,25 @@ def test_open_list_stops_asking_after_a_refusal(monkeypatch):
     assert svc.quotes("me", ["3105"], NOW) == {}
     svc.quotes("me", ["6614"], NOW)
     assert calls == ["3105"]
+
+
+def test_over_budget_keeps_the_recent_fugle_price_and_takes_turns(monkeypatch):
+    svc, collector, calls = service(monkeypatch, {})
+    collector._cycle_size = 11
+    codes = [str(1000 + n) for n in range(60)]
+    first = svc.quotes("me", codes, NOW)                        # 44 檔拿到，其餘交給 Yahoo
+    assert len(first) == 44 and set(codes[44:]).isdisjoint(first)
+    collector._clock = lambda: 1061.0                           # 下一分鐘
+    second = svc.quotes("me", codes, NOW + timedelta(seconds=61))
+    assert sorted(calls[44:60]) == codes[44:]                           # 上次沒輪到的先抓
+    assert len(second) == 60
+    stale = [code for code in codes if second[code].get("stale")]
+    assert len(stale) == 16 and lq.from_fugle(second[stale[0]])["kind"] == "old"
+
+
+def test_refused_requests_fall_back_to_the_recent_price_then_yahoo(monkeypatch):
+    svc, collector, _ = service(monkeypatch, {})
+    svc.quotes("me", ["3105"], NOW)
+    collector._cooldown = 9999.0                                # 富果回 429 之後
+    assert svc.quotes("me", ["3105"], NOW + timedelta(seconds=90))["3105"]["stale"]
+    assert svc.quotes("me", ["3105"], NOW + timedelta(seconds=200)) == {}

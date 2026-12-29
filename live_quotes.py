@@ -47,7 +47,8 @@ def parse(payload, now):
 def from_fugle(row):
     """富果的一列轉成同一種格式；漲跌停價有給就直接比對。"""
     price, before = row["price"], row["reference_price"]
-    quote = {"price": price, "pct": (price / before - 1) * 100, "final": row.get("closed") is True, "kind": "now",
+    quote = {"price": price, "pct": (price / before - 1) * 100, "final": row.get("closed") is True,
+             "kind": "old" if row.get("stale") else "now",
              "at": datetime.fromtimestamp(row["time"] / 1_000_000, _TZ).strftime("%H:%M")}
     up, down = row.get("limit_up"), row.get("limit_down")
     if up and down:
