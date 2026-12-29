@@ -1,0 +1,14 @@
+/* 創作者專屬主卡「創世」。底色和文字顏色沿用 medal-rewards.css 的 .mr-bg，這裡只補差別。 */
+.mr-bg.cl-on{--rf-hero-soft:#f3f1fa!important;text-shadow:0 1px 4px rgb(14 6 28/.7)}
+.cl-stage,.cl-fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:inherit}
+.cl-stage{z-index:-1;overflow:hidden;background:#05071a}
+.cl-fx{z-index:1}
+.cl-stage>*{position:absolute;inset:0;width:100%;height:100%;max-width:none}
+/* 寬度對齊，走勢線走到哪、山才會長到哪；高度不同就從上面裁。 */
+.cl-stage>img,.cl-stage>video{object-fit:cover;object-position:50% 100%}
+.cl-stage>video{opacity:0}.cl-stage>video.is-on{opacity:1}
+.cl-line .duel-me,.cl-line .duel-chart circle{opacity:0!important}
+.cl-tag{position:absolute;z-index:2;padding:6px 7px;border:1px solid rgb(255 255 255/.35);border-radius:99px;background:rgb(255 255 255/.13);color:#fff;font:700 9.5px/1 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.14em;white-space:nowrap;text-shadow:none;opacity:0;pointer-events:none;transition:color .42s,border-color .42s,background .42s,box-shadow .42s}
+.cl-tag.is-on{opacity:1}
+.cl-tag.is-gold{color:#ffe8b8;border-color:rgb(255 214 130/.9);background:rgb(255 190 90/.22);box-shadow:0 0 12px rgb(255 190 90/.55)}
+.cl-sheen{position:absolute;z-index:2;padding-right:20px;white-space:nowrap;pointer-events:none;color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none;background:linear-gradient(105deg,transparent calc(var(--x) - 55px),#ffe2b0 calc(var(--x) - 18px),#fff var(--x),#ffe2b0 calc(var(--x) + 18px),transparent calc(var(--x) + 55px));-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 0 7px rgb(255 205 130/.8))}
