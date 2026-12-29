@@ -2,7 +2,7 @@
 import time
 from db_core import get_db_connection, release_db_connection
 from fugle_background import start_server_service
-from home_quotes import _calculate_home_quote_payload, _fugle_market_quote
+from home_quotes import _calculate_home_quote_payload, _fugle_market_quote, day_pl_by_code
 from page_caches import _FUGLE_BG_VIEW_CACHE, _WEB_FRAGMENT_CACHE_LOCK
 from position_records import get_position_change_logs
 from positions_store import get_positions, merge_positions
@@ -49,7 +49,8 @@ def _apply_fugle_browser_quotes(uid, raw, market_raw=None, background=False):
     fee_disc, min_fee = get_fee_settings(get_profile(uid))
     targets = get_portfolio_target_weights(uid)
     updates = []
-    total_value = total_cost = total_fee = total_day = 0.0
+    total_value = total_cost = total_fee = 0.0
+    day_by_code, total_day, day_base = day_pl_by_code(positions, quotes, logs)
     for p in positions:
         code = str(p["code"])
         total_cost += float(p["cost"]) * int(p["shares"])
@@ -59,10 +60,9 @@ def _apply_fugle_browser_quotes(uid, raw, market_raw=None, background=False):
         shares, cost, price = int(p["shares"]), float(p["cost"]), q["close"]
         value = price * shares
         net, net_pct, fee = net_profit(code, shares, cost, price, p.get("lots"), fee_disc, min_fee)
-        day_pl = (price - q["previous_close"]) * shares
+        day_pl = day_by_code.get(code)
         total_value += value
         total_fee += float(fee or 0)
-        total_day += day_pl
         updates.append(dict(code=code,price=price,pct=q["pct"],day_pl=day_pl,value=value,target_pct=targets.get(code),
                             gross_pct=(price-cost)/cost*100 if cost else None,
                             net_pl=net,net_pct=net_pct,source=q["source"],updated_at=q["updated_at"]))
@@ -73,7 +73,8 @@ def _apply_fugle_browser_quotes(uid, raw, market_raw=None, background=False):
     totals = dict(complete=complete,value=total_value if complete else None,
                   net_pl=total_value-total_cost-total_fee if complete else None,
                   net_pct=(total_value-total_cost-total_fee)/total_cost*100 if complete and total_cost else None,
-                  day_pl=total_day if complete else None,fee=total_fee if complete else None)
+                  day_pl=total_day if complete else None,fee=total_fee if complete else None,
+                  day_pct=total_day/day_base*100 if complete and day_base else None)
     import hashlib, json
     view_context = hashlib.sha256(json.dumps(
         {"uid": str(uid), "positions": sorted(positions, key=lambda p: str(p.get("code"))),

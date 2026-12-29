@@ -26,7 +26,7 @@ def actual_namespace():
     constants={'BROKER_FEE_RATE','TAX_RATE_STOCK','TAX_RATE_ETF','DEFAULT_FEE_DISCOUNT','DEFAULT_MIN_FEE'}
     for n in tree.body:
         if isinstance(n,ast.Assign) and any(getattr(t,'id','') in constants for t in n.targets):exec(compile(ast.Module(body=[n],type_ignores=[]),'<actual-constants>','exec'),ns)
-    names={'_position_change_date','_build_daily_pretrade_exposure','_today_realized_by_code','is_etf','broker_fee','net_profit','get_fee_settings','_calculate_home_quote_payload','_apply_fugle_browser_quotes','_fugle_market_quote'}
+    names={'day_pl_by_code','_position_change_date','_build_daily_pretrade_exposure','_today_realized_by_code','is_etf','broker_fee','net_profit','get_fee_settings','_calculate_home_quote_payload','_apply_fugle_browser_quotes','_fugle_market_quote'}
     for n in tree.body:
         if isinstance(n,ast.FunctionDef) and n.name in names:exec(compile(ast.Module(body=[n],type_ignores=[]),'<actual-calculation>','exec'),ns)
     return ns
@@ -104,3 +104,26 @@ def test_server_snapshot_uses_real_index_but_counts_only_current_holdings():
     index['time']-=86400_000000
     result=ns['_apply_fugle_browser_quotes']('owner',quotes()+[index],background=True)
     assert result['home']['market']['source']=='fixture market'
+
+
+def test_shares_bought_today_only_count_from_the_trade_price():
+    import pytest
+    ns=actual_namespace()
+    # 持有 10 股，其中 5 股是今天用 110 買的；昨收 100、現價 120。
+    log=dict(code='2308',action='add',shares_delta=5,trade_price=110,trade_date=NOW.date(),id=1,created_at='2026-11-03 09:30:00')
+    by_code,total,base=ns['day_pl_by_code']([dict(code='2308',shares=10)],{'2308':dict(close=120,pct=20)},[log])
+    assert total==pytest.approx(5*20+5*10) and by_code['2308']==pytest.approx(total)
+    assert base==pytest.approx(500)
+    # 除權息自動調整的股數不是今天買的。
+    by_code,total,base=ns['day_pl_by_code']([dict(code='2308',shares=10)],{'2308':dict(close=120,pct=20)},
+                                            [dict(log,trade_price=None,source='exright')])
+    assert total==pytest.approx(200) and base==pytest.approx(1000)
+
+
+def test_both_pages_report_the_same_day_profit_after_a_trade():
+    import pytest
+    ns=actual_namespace()
+    ns['get_position_change_logs']=lambda *a,**kw:[dict(code='2308',action='add',shares_delta=5,trade_price=110,trade_date=NOW.date(),id=1,created_at='2026-11-03 09:30:00')]
+    r=ns['_apply_fugle_browser_quotes']('owner',quotes())
+    totals,home=r['positions']['totals'],r['home']['portfolio']
+    assert totals['day_pct']==pytest.approx(home['pct'])

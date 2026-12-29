@@ -50,7 +50,8 @@ def _build_daily_pretrade_exposure(holdings, price_map, today_logs, inst_data=No
             continue
         code = str(raw.get("code") or "").strip()
         delta = int(raw.get("shares_delta") or 0)
-        if not code or delta == 0:
+        # 除權息／分割自動調整股數不是買賣，不能當成「今天才買」。
+        if not code or delta == 0 or raw.get("source") == "exright":
             continue
         # created_at 是目前唯一可用的日內順序；若舊資料沒有，就退回 id。
         logs_by_code.setdefault(code, []).append(raw)
@@ -112,7 +113,7 @@ def _build_daily_pretrade_exposure(holdings, price_map, today_logs, inst_data=No
         contribution_value = None
         basis = "current"
         basis_available = True
-        if opening_total_value > 0 and prev is not None and current_price is not None:
+        if prev is not None and current_price is not None:
             if not logs:
                 contribution_value = opening * (current_price - prev)
                 basis = "current"
@@ -174,10 +175,32 @@ def _build_daily_pretrade_exposure(holdings, price_map, today_logs, inst_data=No
             "basis": basis,
             "basis_available": basis_available,
             "contribution_pct": contribution_pct,
+            "day_pl": contribution_value,
             "opening_total_value": opening_total_value,
         }
         rows.append(item)
     return rows
+
+
+def day_pl_by_code(positions, quotes, today_logs):
+    """今日損益金額，今日頁、持股頁、LINE 共用同一個算法。
+
+    今天買的股數從成交價算起，今天賣掉的算到成交價為止。
+    回傳 ({代號: 金額}, 合計, 日初市值)；今天全部賣掉的代號也算在合計裡。
+    """
+    holdings = [{"code": str(p.get("code") or "").strip(), "name": str(p.get("code")), "shares": int(p.get("shares") or 0),
+                 "price": (quotes or {}).get(str(p.get("code") or "").strip())}
+                for p in positions]
+    # 報價還停在前一個交易日（開盤前、休市）時，今天記的買賣先不切。
+    today = taiwan_today().strftime("%Y%m%d")
+    def live(code):
+        day = str(((quotes or {}).get(code) or {}).get("close_date") or "").replace("-", "")[:8]
+        return not day or day == today
+    today_logs = [log for log in today_logs or [] if live(str(log.get("code") or "").strip())]
+    rows = _build_daily_pretrade_exposure(holdings, quotes, today_logs)
+    by_code = {r["code"]: r["day_pl"] for r in rows if r["day_pl"] is not None}
+    base = rows[0]["opening_total_value"] if rows else 0.0
+    return by_code, sum(by_code.values()), base
 
 
 def _today_realized_by_code(realized_trades, today=None):

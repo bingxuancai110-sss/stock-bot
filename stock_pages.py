@@ -608,12 +608,32 @@ def web_live_quotes(uid):
     if codes and clock >= (9, 0):
         service = _fugle_background_service
         if service:         # 金鑰只給本人用；其他帳號回空的，照舊用 Yahoo
-            found = {code: live_quotes.from_fugle(row) for code, row in service.quotes(uid, codes, now).items()}
+            found = {code: live_quotes.from_fugle(row) for code, row in service.quotes(uid, codes, now, bulk=len(codes) > 1).items()}
         rest = [code for code in codes if code not in found]
         if rest:
             found.update(live_quotes.fetch(rest, get_market_map() or {}, requests.get, now))
     quotes = {code: {"lim": price_limits.state(q["price"], q["pct"], code), **q} for code, q in found.items()}
     return jsonify(ok=True, quotes=quotes, open=clock < (14, 30)), 200, {"Cache-Control": "no-store"}
+
+
+def _owner_live(uid, codes, fetch=True):
+    """帳號本人今天的富果價格 {代號: 報價}，讓頁面第一眼就和持股頁同一個價；其他帳號回空的。
+
+    fetch=False 只讀持股背景抓好的那份，不連富果（清單一次很多檔，開頁不能等）。
+    """
+    service, now = _fugle_background_service, taiwan_now()
+    if not service or not is_twse_trading_day(now.date()) or now.hour < 9 or not service.enabled_for(uid):
+        return {}
+    try:
+        if fetch:
+            rows = service.quotes(uid, codes, now)
+        else:
+            snapshot = service.read(uid)
+            rows = snapshot.get("quotes", {}) if snapshot.get("trading_date") == now.date().isoformat() else {}
+        return {code: live_quotes.from_fugle(rows[code]) for code in codes if code in rows}
+    except Exception as exc:
+        print(f"⚠️ 個股頁富果即時價讀不到：{type(exc).__name__}", flush=True)
+        return {}
 
 
 @app.get("/web/api/stocks/marks")
@@ -676,6 +696,9 @@ def web_stock_analysis(uid):
             return respond_page("個股概況", stock_page.render_missing(code, f"目前拿不到 {code} 的股價。請確認代號，或過幾分鐘再試。"), "stocks")
         name = short_company_name(stock_display_name(code, dict(_t86_cache.get("data") or {}), stock.get("name")))
         price, pct = num(stock.get("close") or stock.get("price")), num(stock.get("pct"))
+        live = _owner_live(uid, [code]).get(code)
+        if live:
+            price, pct = live["price"], live["pct"]
 
         # 個人持倉：有持有才在版頭顯示一行；自選讀不到時就不放按鈕
         mine = watched = None
@@ -703,6 +726,8 @@ def web_stock_analysis(uid):
         day = str(stock.get("close_date") or (stock.get("close_dates") or [""])[-1]).replace("-", "")[:8]
         trading = day == taiwan_today().strftime("%Y%m%d") and _is_taiwan_intraday_window()
         date_txt = f"{int(day[4:6])}/{int(day[6:8])} {'盤中' if trading else '收盤'}" if re.fullmatch(r"\d{8}", day) else ""
+        if live:
+            date_txt = "今天收盤價" if live["final"] else f"盤中 {live['at']}"
         industry = "ETF" if is_etf(code) else ""
         if not industry:
             label = (get_industry_map() or {}).get(code)
@@ -966,6 +991,7 @@ def web_stocks(uid):
     # 今天已經開盤、官方收盤還沒公布：別檔換成今天的價格後，還沒換到的那列要標出是哪一天
     dated = f"{close_day.month}/{close_day.day}" if (
         close_day and close_day < now.date() and now.hour >= 9 and is_twse_trading_day(now.date())) else ""
+    live = _owner_live(uid, codes, fetch=False)
     revenue, fin = {}, _financial_store()
     if codes:
         try:
@@ -982,12 +1008,20 @@ def web_stocks(uid):
             quarters = []
         marks = stock_page.trend_marks(revenue.get(code), quarters)
         name = quote_row.get("name") or stock_display_name(code)
-        return stock_page.list_row(code, short_company_name(name) if name else code, close,
-                                   change / (close - change) * 100 if close and close != change else None, *marks, dated=dated)
+        pct = change / (close - change) * 100 if close and close != change else None
+        now_quote = live.get(code)
+        if now_quote:
+            close, pct = now_quote["price"], now_quote["pct"]
+        # 有些列已經是今天的價格時，還停在舊收盤的列要直接看得出來
+        return stock_page.list_row(code, short_company_name(name) if name else code, close, pct, *marks,
+                                   dated="" if now_quote else dated, show_dated=bool(live))
 
     groups = [("我的持股", "hold", [row(c) for c in holding], "還沒有持股；可以在上面搜尋任一檔。"),
               ("自選股", "watch", [row(c) for c in watch], "還沒有自選股。")]
-    body = stock_page.render_list(groups, query, message, f"{close_day.month}/{close_day.day}" if close_day else "")
+    cap = f"{close_day.month}/{close_day.day} 收盤" if close_day else ""
+    if live:
+        cap = "今天收盤價" if all(q["final"] for q in live.values()) else "盤中 " + max(q["at"] for q in live.values())
+    body = stock_page.render_list(groups, query, message, cap)
     response = make_response(respond_page("個股概況", body, "stocks"))
     response.headers["Cache-Control"] = "private, no-store"
     return response

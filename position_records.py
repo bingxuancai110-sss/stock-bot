@@ -102,7 +102,7 @@ def get_position_change_logs(user_id, limit=5000, code=None, trade_date=None):
         cur.execute(
             f"""
             SELECT id, code, action, shares_delta, trade_price,
-                   trade_date, note, created_at
+                   trade_date, note, created_at, source
             FROM position_change_logs
             WHERE {' AND '.join(where)}
             ORDER BY trade_date DESC NULLS LAST, id DESC
@@ -113,7 +113,7 @@ def get_position_change_logs(user_id, limit=5000, code=None, trade_date=None):
         return [{
             "id": r[0], "code": str(r[1]).strip(), "action": r[2],
             "shares_delta": int(r[3]), "trade_price": float(r[4]) if r[4] is not None else None,
-            "trade_date": r[5], "note": r[6], "created_at": r[7],
+            "trade_date": r[5], "note": r[6], "created_at": r[7], "source": r[8],
         } for r in rows]
     except Exception as exc:
         print(f"❌ 讀取持股操作日誌失敗: {exc}")

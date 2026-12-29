@@ -19,6 +19,10 @@ import requests
 
 TZ = ZoneInfo('Asia/Taipei')
 URL = 'https://api.fugle.tw/marketdata/v1.0/stock/intraday/quote/'
+LIST_LIMIT = 55  # 富果基本方案每分鐘 60 次；開清單最多用到這裡，留一點餘裕
+HOLDINGS_RESERVE = 30  # 還不知道持股有幾檔時 (剛重啟) 先替持股留這麼多
+SINGLE_SPARE = 8  # 清單不能用掉的額度，留給正在看的個股頁和價格提醒
+BACKUP_SECONDS = 180  # 額度用完時，這麼多秒內的富果價仍比慢 20 分鐘的 Yahoo 準
 
 
 def quote_row(symbol, payload, now):
@@ -70,6 +74,7 @@ class Collector:
         self._lock = threading.Lock()
         self._cycle_size = 0
         self._extra_calls = []
+        self._extra_cooldown = 0
         self._extra_lock = threading.Lock()
 
     def collect(self, codes, now, previous=None):
@@ -142,31 +147,35 @@ class Collector:
         return result
 
 
-    def extra(self, codes, now):
+    def extra(self, codes, now, bulk=False):
         """Quotes for a list the owner has open right now: {code: row}.
 
-        Uses only what the holdings cycle leaves of the 30 calls per minute, so
-        opening a list can never delay the holdings. Over budget: just skipped.
+        Priority: the holdings cycle (home and positions pages) always comes
+        first. This uses only what it leaves of LIST_LIMIT calls per minute, and
+        a refusal here pauses only these lookups, never the holdings.
+        bulk (a whole list) also leaves SINGLE_SPARE calls for the single-stock
+        page and price alerts.
         """
         if now.weekday() >= 5 or not 540 <= now.hour*60+now.minute <= 850:
             return {}
         with self._extra_lock:
             tick = self._clock()
-            if tick < self._cooldown:
+            if tick < max(self._cooldown, self._extra_cooldown):
                 return {}
             self._extra_calls = [stamp for stamp in self._extra_calls if tick-stamp < 60]
-            room = max(0, 30-max(self._cycle_size, 1)-len(self._extra_calls))
+            room = max(0, LIST_LIMIT-(self._cycle_size or HOLDINGS_RESERVE)-len(self._extra_calls)
+                       - (SINGLE_SPARE if bulk else 0))
             codes = [code for code in dict.fromkeys(codes) if code.isalnum() and 4 <= len(code) <= 7][:room]
             self._extra_calls += [tick]*len(codes)
 
         def fetch(code):
-            if self._clock() < self._cooldown:
+            if self._clock() < max(self._cooldown, self._extra_cooldown):
                 return code, None
             try:
                 response = self._session.get(URL+code, headers={'X-API-KEY': self._key},
                                              timeout=(2, 3), allow_redirects=False)
                 if response.status_code in (401, 403, 429):
-                    self._cooldown = max(self._cooldown, self._clock()+(60 if response.status_code == 429 else 300))
+                    self._extra_cooldown = self._clock()+(60 if response.status_code == 429 else 300)
                     return code, None
                 response.raise_for_status()
                 return code, quote_row(code, response.json(), now)
@@ -192,8 +201,14 @@ class BackgroundService:
         self._snapshot_lock = threading.Lock()
         self._extra = {}
 
-    def quotes(self, uid, codes, now, keep=50):
-        """Owner only: rows for any codes on screen, from the holdings snapshot or fetched now."""
+    def quotes(self, uid, codes, now, keep=50, bulk=False):
+        """Owner only: rows for any codes on screen, from the holdings snapshot or fetched now.
+
+        Backup order when the per-minute budget is spent or Fugle refuses:
+        1. the Fugle price we already have from the last BACKUP_SECONDS, marked stale;
+        2. otherwise the code is left out and the caller uses Yahoo.
+        Codes waiting longest are fetched first, so a long list takes turns.
+        """
         if not self.enabled_for(uid):
             return {}
         try:
@@ -209,10 +224,16 @@ class BackgroundService:
             extra = {code: row for code, row in self._extra.items()
                      if datetime.fromtimestamp(row['time']/1_000_000, TZ).date() == now.date()}
         found.update({code: extra[code] for code in codes if code not in found and usable(extra.get(code), keep)})
-        fresh = self._collector.extra([code for code in codes if code not in found], now)
+        known = {code: max((row for row in (rows.get(code), extra.get(code)) if row),
+                           key=lambda row: row['observed_at'], default=None) for code in codes}
+        wanted = sorted((code for code in codes if code not in found),
+                        key=lambda code: known[code]['observed_at'] if known[code] else 0)
+        fresh = self._collector.extra(wanted, now, bulk)
         with self._snapshot_lock:
             self._extra = {**extra, **fresh}
-        return {**found, **fresh}
+        backup = {code: dict(known[code], stale=True) for code in wanted
+                  if code not in fresh and usable(known[code], BACKUP_SECONDS)}
+        return {**found, **backup, **fresh}
 
     def status(self):
         """管理員後台用：背景行情最近一次的抓取結果（不含金鑰）。"""

@@ -47,7 +47,8 @@ def parse(payload, now):
 def from_fugle(row):
     """富果的一列轉成同一種格式；漲跌停價有給就直接比對。"""
     price, before = row["price"], row["reference_price"]
-    quote = {"price": price, "pct": (price / before - 1) * 100, "final": row.get("closed") is True, "kind": "now",
+    quote = {"price": price, "pct": (price / before - 1) * 100, "final": row.get("closed") is True,
+             "kind": "old" if row.get("stale") else "now",
              "at": datetime.fromtimestamp(row["time"] / 1_000_000, _TZ).strftime("%H:%M")}
     up, down = row.get("limit_up"), row.get("limit_down")
     if up and down:
@@ -155,7 +156,8 @@ JS = """<script>window.sbLive=window.sbLive||(function(){
   function all(back){watched.forEach(function(w){var here=w.root.isConnected;w.tick(back||(here&&w.away));w.away=!here})}
   setInterval(function(){all(false)},2000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)all(true)});
-  window.addEventListener('pageshow',function(){all(true)});window.addEventListener('online',function(){all(true)});
+  /* 一般開頁也會發 pageshow，那時第一次請求還在路上，不能當成斷掉的丟掉；只有從快取回來才算 */
+  window.addEventListener('pageshow',function(e){if(e.persisted)all(true)});window.addEventListener('online',function(){all(true)});
   return function(root,url){
     if(!root)return;
     watched=watched.filter(function(w){return w.root!==root}).slice(-3);watched.push(watch(root,url));

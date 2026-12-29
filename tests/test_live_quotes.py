@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import timedelta, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -96,7 +96,7 @@ def service(monkeypatch, snapshot, status=200):
             calls.append(code)
             body = {"symbol": code, "date": NOW.date().isoformat(), "referencePrice": 100,
                     "lastTrade": {"price": 101, "time": int(NOW.timestamp() * 1e6)}}
-            return SimpleNamespace(status_code=status, json=lambda: body, raise_for_status=lambda: None)
+            return SimpleNamespace(status_code=status, headers={}, json=lambda: body, raise_for_status=lambda: None)
     collector = fb.Collector("key", session=Session(), clock=lambda: 1000.0)
     return fb.BackgroundService("me", collector, holdings=None, load=lambda _: snapshot, save=None, lease=None), collector, calls
 
@@ -113,10 +113,10 @@ def test_open_list_gets_live_prices_for_the_owner_only(monkeypatch):
 def test_open_list_never_eats_the_holdings_budget(monkeypatch):
     svc, collector, calls = service(monkeypatch, {})
     collector._cycle_size = 11
-    codes = [str(1000 + n) for n in range(40)]
-    assert len(svc.quotes("me", codes, NOW)) == 19 and len(calls) == 19
+    codes = [str(1000 + n) for n in range(60)]
+    assert len(svc.quotes("me", codes, NOW)) == 44 and len(calls) == 44
     svc.quotes("me", codes, NOW)
-    assert len(calls) == 19
+    assert len(calls) == 44
 
 
 def test_open_list_stops_asking_after_a_refusal(monkeypatch):
@@ -124,3 +124,48 @@ def test_open_list_stops_asking_after_a_refusal(monkeypatch):
     assert svc.quotes("me", ["3105"], NOW) == {}
     svc.quotes("me", ["6614"], NOW)
     assert calls == ["3105"]
+
+
+def test_over_budget_keeps_the_recent_fugle_price_and_takes_turns(monkeypatch):
+    svc, collector, calls = service(monkeypatch, {})
+    collector._cycle_size = 11
+    codes = [str(1000 + n) for n in range(60)]
+    first = svc.quotes("me", codes, NOW)                        # 44 檔拿到，其餘交給 Yahoo
+    assert len(first) == 44 and set(codes[44:]).isdisjoint(first)
+    collector._clock = lambda: 1061.0                           # 下一分鐘
+    second = svc.quotes("me", codes, NOW + timedelta(seconds=61))
+    assert set(codes[44:]) <= set(calls[44:])                   # 上次沒輪到的這次一定有抓
+    assert not any(second[code].get("stale") for code in codes[44:])
+    assert len(second) == 60
+    stale = [code for code in codes if second[code].get("stale")]
+    assert len(stale) == 16 and lq.from_fugle(second[stale[0]])["kind"] == "old"
+
+
+def test_refused_requests_fall_back_to_the_recent_price_then_yahoo(monkeypatch):
+    svc, collector, _ = service(monkeypatch, {})
+    svc.quotes("me", ["3105"], NOW)
+    collector._extra_cooldown = 9999.0                                # 富果回 429 之後
+    assert svc.quotes("me", ["3105"], NOW + timedelta(seconds=90))["3105"]["stale"]
+    assert svc.quotes("me", ["3105"], NOW + timedelta(seconds=200)) == {}
+
+
+@pytest.mark.parametrize("status", [429, 403])
+def test_a_refused_list_lookup_never_pauses_the_holdings(monkeypatch, status):
+    svc, collector, calls = service(monkeypatch, {}, status=status)
+    assert svc.quotes("me", ["3105"], NOW) == {}
+    result = collector.collect(["2308"], NOW)                   # 持股那一輪照樣去問
+    assert calls == ["3105", "2308"] and result["requested"] == 1
+
+
+def test_lists_leave_room_for_holdings_before_the_first_cycle(monkeypatch):
+    svc, _, calls = service(monkeypatch, {})
+    svc.quotes("me", [str(1000 + n) for n in range(60)], NOW)
+    assert len(calls) == 25                                     # 55 扣掉替持股留的 30
+
+
+def test_a_long_list_leaves_room_for_the_single_stock_page(monkeypatch):
+    svc, collector, calls = service(monkeypatch, {})
+    collector._cycle_size = 11
+    listed = svc.quotes("me", [str(1000 + n) for n in range(60)], NOW, bulk=True)
+    assert len(listed) == 36                                    # 55 - 持股 11 - 保留 8
+    assert set(svc.quotes("me", ["2301"], NOW)) == {"2301"}     # 之後開個股頁照樣即時

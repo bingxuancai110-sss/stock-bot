@@ -461,3 +461,9 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme
 html body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content :is(.wbx-cau,.cau-line,.cau-line span,.cau-warn,.cau-row.on b) { color:#A85A00 !important; -webkit-text-fill-color:currentColor !important; }
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content :is(.wbx-cau,.cau-line,.cau-line span,.cau-warn,.cau-row.on b) { color:#E59A45 !important; }
 }
+
+/* 漲停跌停的白字要贏過各頁自己的紅綠字色。首頁持股列的規則放在更前面的 sbhome 層
+   (層越前面，!important 越優先)，所以白字這條也要放在同一層，權重再高一級。 */
+@layer sbhome {
+:root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content#app-page-content :is(.p4-num:has(> .is-limit-board),[data-lim=up],[data-lim=down],.p4-num:has(> .is-limit-board) *,[data-lim=up] *,[data-lim=down] *) { color:#FFFFFF !important; -webkit-text-fill-color:#FFFFFF !important; }
+}

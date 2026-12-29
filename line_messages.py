@@ -15,7 +15,7 @@ from flask import abort, request
 from fugle_quotes import _fugle_background_service
 from futures_snapshot import _futures_live_or_snapshot
 from home_cards import _bar_rows, _home_watch_payload
-from home_quotes import _home_market_suffix_map
+from home_quotes import _home_market_suffix_map, day_pl_by_code
 from industry_pages import _industry_map_store
 from institutional_flows import (
     _HotRankDayStore, _t86_cache, build_chips_payload, fetch_institutional_data, get_cumulative_net_buy,
@@ -516,20 +516,29 @@ def build_line_holdings_message(user_id, base_url=None):
     prices = _line_portfolio_quotes(user_id, positions)
     moves, day = _line_moves([str(position["code"]) for position in positions], prices)
     fees = _positions_fee_settings(user_id)
-    rows, value, cost, today, profit = [], 0.0, 0.0, 0.0, 0.0
+    # 今天賺賠和網頁同一個算法。
+    logs = _line_try("今日買賣", lambda: get_position_change_logs(user_id, 5000, trade_date=taiwan_today()), [])
+    day_quotes = {code: {"close": now, "pct": pct} for code, now, pct in moves if now and pct is not None}
+    sold_out = sorted({str(log["code"]) for log in logs if log["shares_delta"] < 0} - set(day_quotes))
+    if sold_out and day == taiwan_today().strftime("%Y%m%d"):
+        day_quotes.update(_line_try("今日賣出", lambda: _line_portfolio_quotes(
+            user_id, [{"code": code} for code in sold_out]), {}))
+    if day != taiwan_today().strftime("%Y%m%d"):
+        logs = []
+    _, today, day_base = day_pl_by_code(positions, day_quotes, logs)
+    rows, value, cost, profit = [], 0.0, 0.0, 0.0
     for position, (code, now, pct) in zip(positions, moves):
-        paid, before = position["cost"] * position["shares"], _line_previous(now, pct)
+        paid = position["cost"] * position["shares"]
         gain, gain_pct = None, None
         if now:
             gain, gain_pct, fee = net_profit(code, position["shares"], position["cost"], now, position.get("lots"), *fees)
             value, cost, profit = value + now * position["shares"], cost + paid, profit + now * position["shares"] - paid - fee
-            today += (now - before) * position["shares"] if before else 0
         rows.append({"name": _line_stock_name(code, prices.get(code)), "code": code, "pct": pct, "shares": position["shares"], "cost": position["cost"],
                      "now": now, "profit": gain, "profit_pct": gain_pct, "worth": (now or 0) * position["shares"]})
     rows.sort(key=lambda row: row["worth"], reverse=True)
     # 少一檔報價，加總就會少算，寧可不寫。
     whole, moved = all(row["now"] for row in rows), all(row["pct"] is not None for row in rows)
-    day_pct = today / (value - today) * 100 if whole and moved and value > today else None
+    day_pct = today / day_base * 100 if whole and moved and day_base else None
     market = _line_market_pct(day)
     gap = None if day_pct is None or market is None else day_pct - market
     summary = {"value": value if whole else None, "day_profit": today if whole and moved else None, "day_pct": day_pct,

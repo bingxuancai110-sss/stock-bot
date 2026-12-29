@@ -68,9 +68,10 @@ def head(name, code, industry, price, pct, date_txt, mine=None, score=""):
     own = ""
     if mine:
         own = f'<p class="sp-mine">持有 {mine[0]:,.0f} 股<span>損益 <b class="{_tone(mine[1])}">{mine[1]:+.1f}%</b></span></p>'
-    sub = " · ".join(x for x in (industry, date_txt) if x)
-    return (f'<section class="wbk-card wbk-main"><div class="wbk-head"><div><h3>{escape(name)}<small>{escape(code)}</small></h3><p>{escape(sub)}</p></div>'
-            f'<div class="wbk-price" data-lim="{price_limits.state(price, pct, code)}"><b>{price_text(price)}</b>{change_html(pct)}</div></div>'
+    # data-live-*：開著頁面時由 live_quotes.JS 換成今天的價格
+    sub = " · ".join(x for x in (escape(industry), f"<span data-live-cap>{escape(date_txt)}</span>" if date_txt else "") if x)
+    return (f'<section class="wbk-card wbk-main"><div class="wbk-head" data-live="{escape(code)}"><div><h3>{escape(name)}<small>{escape(code)}</small></h3><p>{sub}</p></div>'
+            f'<div class="wbk-price" data-live-box data-lim="{price_limits.state(price, pct, code)}"><b data-live-price>{price_text(price)}</b><span data-live-pct="mark">{change_html(pct)}</span></div></div>'
             f'{own}<div class="wbk-verdict" data-sp-verdict></div><p class="sp-risk" data-sp-risk hidden></p>{score}</section>')
 
 
@@ -489,7 +490,8 @@ def external_links(code):
 
 def page(code, kline_version, head_html, css, watch=""):
     return (f'<style>{css}{PAGE_CSS}</style><div id="sp-detail" class="sp-loading" data-code="{escape(code)}" data-kline="{kline_version}"><div class="sp-top">{BACK}<div class="sp-acts">{stock_compare.BUTTON}{watch}</div></div><div class="wbk">{head_html}{stock_compare.BOX}{placeholder(code)}{external_links(code)}'
-            '<p class="sp-foot">評分和判讀只是篩選參考，不是買賣建議。資料來自證交所、櫃買中心、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div></div>' + SCRIPT + stock_compare.SCRIPT)
+            '<p class="sp-foot">評分和判讀只是篩選參考，不是買賣建議。資料來自證交所、櫃買中心、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div></div>' + SCRIPT + stock_compare.SCRIPT
+            + live_quotes.JS + '<script>sbLive(document.getElementById("sp-detail"))</script>')
 
 
 # 收合列的樣式；工作台內頁也用，由 main.py 換成 #wb-detail
@@ -628,19 +630,18 @@ def quote_cell(code, price, pct):
             "lim": price_limits.state(price, pct, code)}
 
 
-def list_row(code, name, price, pct, revenue, profit, dated=""):
+def list_row(code, name, price, pct, revenue, profit, dated="", show_dated=False):
     """dated：股價不是今天的時候是哪一天的收盤；表頭統一標，只有別檔都更新了、這檔沒更新時才在這列標。"""
     quote = quote_cell(code, price, pct)
-    day = f'<u data-live-old hidden>{escape(dated)}</u>' if dated else ""
+    day = f'<u data-live-old{'' if show_dated else ' hidden'}>{escape(dated)}</u>' if dated else ""
     cell = lambda mark: f'<em class="t-{mark[1]}">{escape(mark[0])}</em>'
     wait = lambda key: f'<em class="t-soft" data-mark="{key}">…</em>'
     return (f'<a class="sk-r" href="/web/stock-analysis?code={escape(code)}" data-app-nav="1" data-marks="{escape(code)}" data-live="{escape(code)}">'
             f'<span><b>{escape(name)}</b><small data-live-box data-lim="{quote["lim"]}">{quote["html"]}</small>{day}</span>{wait("v")}{cell(revenue)}{cell(profit)}{wait("f")}</a>')
 
 
-def render_list(groups, query="", message="", close_day=""):
-    """groups: [(標題, id, [列 html...], 空白說明)]；close_day 是股價那天，例如 12/23。"""
-    cap = f"{close_day} 收盤" if close_day else ""
+def render_list(groups, query="", message="", cap=""):
+    """groups: [(標題, id, [列 html...], 空白說明)]；cap 是說明股價時間的那行字，例如 12/23 收盤。"""
     radios, tabs, panels = [], [], []
     for i, (title, gid, rows, empty) in enumerate(groups):
         radios.append(f'<input type="radio" name="sk-g" id="sk-{gid}"{" checked" if i == 0 else ""}>')

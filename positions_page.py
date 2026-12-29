@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from daily_home_context import _HOMEPAGE_CACHE_LOCK
 from flask import jsonify, redirect, request
 from home_cards import _bar_rows, _fetch_recent_closes
+from home_quotes import day_pl_by_code
 from home_prices import _get_homepage_prices_cached
 from industry_data import _industry_group
 from institutional_flows import _t86_cache
@@ -527,6 +528,7 @@ def web_positions(uid):
         {"".join(f'<option value="{r}">{r}</option>' for r in SELL_REASONS)}
       </select></div>
   </div>
+  <p class="sell-weight" data-trade-weight hidden><span>這檔占比</span><b data-home-sensitive></b></p>
   <div class="row-actions">
     <a class="cancel-link" href="/web/positions" data-no-busy="1">返回／取消</a>
     <button type="submit">確認賣出</button>
@@ -585,7 +587,7 @@ def web_positions(uid):
   <input type="hidden" name="action" value="sell_all">
   <input type="hidden" name="code" value="{html.escape(str(code), quote=True)}">
   <div class="fields">
-    <div><label>賣出股數（依最早買進順序）</label>
+    <div><label>賣出股數</label>
       <input type="number" name="sell_shares" min="1" max="{total}" step="1" placeholder="最多 {total:,} 股" required></div>
     <div><label>賣出價</label>
       <input type="number" step="0.01" name="sell_price" placeholder="{px}"></div>
@@ -599,6 +601,7 @@ def web_positions(uid):
         {"".join(f'<option value="{r}">{r}</option>' for r in SELL_REASONS)}
       </select></div>
   </div>
+  <p class="sell-weight" data-trade-weight hidden><span>這檔占比</span><b data-home-sensitive></b></p>
   <button type="submit">確認賣出指定股數</button>
   <div class="sell-hint">
     會先賣出最早買進的批次（FIFO）；若指定股數跨越多筆，系統會依各筆成本分別計算已實現損益。
@@ -628,7 +631,6 @@ def web_positions(uid):
 
     rows_html, total_value, total_cost = [], 0.0, 0.0
     allocation_items = []
-    total_day_pl = 0.0
     import stock_page
     import watch_groups
     _p4_marks = _cached_stock_marks([str(p["code"]) for p in positions])
@@ -654,6 +656,21 @@ def web_positions(uid):
         else:
             enriched.append((p, None, 0.0, p["cost"] * p["shares"]))
             total_cost += p["cost"] * p["shares"]
+
+    # 今日損益和今日頁、LINE 用同一個算法（今天買賣的部分按成交價切開）。
+    try:
+        _today_logs = get_position_change_logs(uid, 5000, trade_date=taiwan_today())
+    except Exception:
+        _today_logs = []
+    _day_quotes = dict(price_map)
+    _sold_out = sorted({str(log["code"]) for log in _today_logs if log["shares_delta"] < 0}
+                       - set(map(str, _position_codes)))
+    if _sold_out:
+        try:
+            _day_quotes.update(_fetch_twse_mis_quotes(_sold_out, force_refresh=False, quick_mode=True))
+        except Exception:
+            pass
+    _day_by_code, total_day_pl, _p3_day_base = day_pl_by_code(positions, _day_quotes, _today_logs)
 
     total_fee = sum(
         net_profit(p["code"], p["shares"], p["cost"], pr["close"],
@@ -696,12 +713,7 @@ def web_positions(uid):
                 p["code"], p["shares"], p["cost"], price["close"],
                 p.get("lots"), fee_disc, min_fee)
             pl = pl if pl is not None else gross_pl
-            # 今日損益金額：用漲跌幅反推昨收，再乘持股數。
-            # 直接用「今收 − 昨收」比用市值差可靠——市值差會受到當天
-            # 新增或賣出持股影響，那不是股價造成的損益。
-            prev_close = price["close"] / (1 + price["pct"] / 100) if price["pct"] != -100 else price["close"]
-            day_pl = (price["close"] - prev_close) * p["shares"]
-            total_day_pl += day_pl
+            day_pl = _day_by_code.get(str(p["code"]), 0.0)
             net_amt = net_amt if net_amt is not None else (value - cost_total)
             held = ((taiwan_now().date() - p["bought_on"]).days
                     if p["bought_on"] else None)
@@ -757,7 +769,7 @@ def web_positions(uid):
     </div>"""
             sheet = _position_sheet(code_attr, html.escape(str(name)), _journal_strip(p) + actions, marks=stock_page.holding_marks(p['code'], is_etf(p['code']), _p4_marks.get(str(p['code']))), day_pl=day_pl, cost=p['cost'])
             rows_html.append(f"""
-<article class="position-card p3-card" data-position-code="{code_attr}" data-tag="{_tags.get(str(p['code']), '')}"
+<article class="position-card p3-card" data-position-code="{code_attr}" data-tag="{_tags.get(str(p['code']), '')}" data-shares="{p['shares']}"
  data-sort-group="{_group_rank.get(_tags.get(str(p['code'])), 0) + weight:.2f}" data-sort-value="{value:.2f}" data-sort-pl="{net_amt:.2f}" data-sort-pct="{pl:.4f}" data-sort-day="{price['pct']:.4f}" data-sort-weight="{weight:.4f}" data-sort-name="{html.escape(str(name), quote=True)}">
   <details class="position-more">
   <summary class="p4-row" aria-label="{html.escape(str(name), quote=True)} 當日走勢與買賣">
@@ -783,7 +795,7 @@ def web_positions(uid):
     </div>"""
             sheet = _position_sheet(code_attr, code_attr, _journal_strip(p) + actions)
             rows_html.append(f"""
-<article class="position-card p3-card position-card-noquote" data-position-code="{code_attr}" data-tag="{_tags.get(str(p['code']), '')}" data-sort-group="{_group_rank.get(_tags.get(str(p['code'])), 0)}" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-day="0" data-sort-weight="0" data-sort-name="{code_attr}">
+<article class="position-card p3-card position-card-noquote" data-position-code="{code_attr}" data-tag="{_tags.get(str(p['code']), '')}" data-shares="{p['shares']}" data-sort-group="{_group_rank.get(_tags.get(str(p['code'])), 0)}" data-sort-value="0" data-sort-pl="0" data-sort-pct="0" data-sort-day="0" data-sort-weight="0" data-sort-name="{code_attr}">
   <details class="position-more">
   <summary class="p4-row" aria-label="{code_attr} 買賣">
     <span class="p4-name"><h3>{html.escape(str(p['code']))}</h3><small><span data-home-sensitive>{p['shares']:,}</span> 股・均 <span data-home-sensitive>{_plain_price(p['cost'])}</span></small></span>
@@ -820,7 +832,6 @@ def web_positions(uid):
         print(f"⚠️ 持股頁組合走勢載入失敗: {exc}")
         _p3_series = {}
     _p3_net_total = total_value - total_cost - total_fee
-    _p3_day_base = total_value - total_day_pl
     _p3_day_pct = (total_day_pl / _p3_day_base * 100) if _p2_valuation_complete and _p3_day_base > 0 else None
     _p3_series_json = json.dumps(_p3_series, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     totals = f"""
@@ -926,6 +937,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 @keyframes positionSubmitWaiting{from{transform:translateX(0)}to{transform:translateX(145%)}}
 @media(prefers-reduced-motion:reduce){.position-submit-progress-bar.is-waiting{animation:none;transform:none}}
 .position-submit-progress-percent{display:none!important}
+.sell-weight{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:10px 0;padding:10px 13px;border-radius:12px;border:1px solid rgba(127,150,170,.3);font-size:12px}.sell-weight[hidden]{display:none}.sell-weight b{margin-left:auto;font-size:16px;font-variant-numeric:tabular-nums}
 .position-confirm-backdrop{position:fixed;inset:0;background:rgba(18,38,56,.48);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);z-index:99999;display:flex;align-items:flex-end;justify-content:center;padding:16px;box-sizing:border-box}
 .position-confirm-modal{width:min(520px,100%);background:#fff;border:1px solid rgba(31,71,107,.14);border-radius:24px;box-shadow:0 24px 70px rgba(14,36,55,.28);overflow:hidden;animation:positionConfirmIn .2s cubic-bezier(.22,.8,.26,1)}
 @keyframes positionConfirmIn{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}
@@ -1063,6 +1075,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       <div data-tj-chips></div></div>
   </div>
   <div class="p2-trade-preview" aria-live="polite"><span>成交金額<b data-p2-trade-gross>—</b></span><span>手續費<b data-p2-trade-fee-total>—</b></span><strong>預估投入<b data-p2-trade-total>—</b></strong></div>
+  <p class="sell-weight" data-trade-weight hidden><span>這檔占比</span><b data-home-sensitive></b></p>
   <button type="submit">確認記錄買進</button>
   <div class="sell-hint">
     直接抄券商庫存頁的「成本價」就好，那個數字已含買進手續費，手續費欄留空即可。<br>
@@ -1072,6 +1085,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </section>
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261226-1" defer></script>
+<script src="/static/trade-weight.js?v=3" defer></script>
 <script src="/static/positions-hero.js?v=12" defer></script>
 <script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
@@ -1130,11 +1144,14 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     var title=isAdd?'確認加碼':(isSwap?'確認換股':'確認賣出');
     var subtitle=isAdd?'確認後才會寫入持股與操作日報':(isSwap?'你選擇「換股」，確認後才會執行賣出並寫入交易紀錄':'確認後才會執行賣出並更新持股與交易紀錄');
     var icon=isAdd?'＋':(isSwap?'⇄':'−');
+    var weight=window.StockBotTradeWeight?window.StockBotTradeWeight.text(form):'';
+    if(window.__stockbotHomePrivacyMasked===true&&weight) weight='******';
     var qty=num(s), unit=isAdd?num(cost):num(price);
     var total=qty!=null && unit!=null ? qty*unit : null;
     var rows=isAdd
       ? [['股數',shares(s)],['成本價',cost?money(cost,2)+'／股':'未填'],['預計金額',total!=null?money(total,0)+' 元':'—'],['買進手續費',fee?money(fee,0)+' 元':'未填／不另加'],['買進日期',date],['為什麼買',note||'沒寫']]
       : [['賣出股數',shares(s)],['賣出價',price?money(price,2)+'／股':'市價／送出後估算'],['成交金額',total!=null?money(total,0)+' 元':'送出後計算'],['手續費',fee?money(fee,0)+' 元':'系統估算'],['證交稅',tax?money(tax,0)+' 元':'系統估算'],['理由',reason||'換股']];
+    if(weight) rows.push(['這檔占比',weight]);
     var html='<div class="position-confirm-backdrop" id="position-confirm-backdrop" role="dialog" aria-modal="true">'+
       '<div class="position-confirm-modal">'+
       '<div class="position-confirm-head"><div class="position-confirm-icon">'+icon+'</div><div><h3>'+esc(title)+'</h3><p>'+esc(subtitle)+'</p></div></div>'+
@@ -1306,7 +1323,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       if(data.valuation_complete){
         var totalValue=document.querySelector('[data-fugle-total="value"]'),totalNet=document.querySelector('[data-fugle-total="net_pl"]'),totalDay=document.querySelector('[data-fugle-total="day_pl"]');
         function putTotal(el,value,plain){if(!el||value==null)return;var shown=plain?numberText(value,0):signedText(value,0);el.dataset.homeOriginal=shown;var card=el.closest('[data-home-privacy-card]');el.textContent=card&&card.classList.contains('is-privacy-hidden')?'******':shown;el.classList.toggle('up',Number(value)>=0);el.classList.toggle('down',Number(value)<0);el.classList.remove('flat')}
-        putTotal(totalValue,data.total_value,true);putTotal(totalNet,data.total_net_pl,false);putTotal(totalDay,data.total_day_pl,false);var dayPct=totalDay&&totalDay.parentElement.querySelector('em'),dayBase=data.total_value-data.total_day_pl;if(dayPct&&dayBase>0){putTotal(dayPct,data.total_day_pl,false);var dayText=signedText(data.total_day_pl/dayBase*100,2)+'%';dayPct.dataset.homeOriginal=dayText;if(dayPct.textContent!=='******')dayPct.textContent=dayText;}
+        putTotal(totalValue,data.total_value,true);putTotal(totalNet,data.total_net_pl,false);putTotal(totalDay,data.total_day_pl,false);var dayPct=totalDay&&totalDay.parentElement.querySelector('em');if(dayPct&&data.total_day_pct!=null){putTotal(dayPct,data.total_day_pl,false);var dayText=signedText(data.total_day_pct,2)+'%';dayPct.dataset.homeOriginal=dayText;if(dayPct.textContent!=='******')dayPct.textContent=dayText;}
         var netSub=totalNet&&totalNet.parentElement.querySelector('.total-sub');if(netSub&&data.total_net_pct!=null){netSub.classList.toggle('up',data.total_net_pct>=0);netSub.classList.toggle('down',data.total_net_pct<0);var pctText=signedText(data.total_net_pct,2)+'%';netSub.dataset.homeOriginal=pctText;var privacyCard=netSub.closest('[data-home-privacy-card]');netSub.textContent=privacyCard&&privacyCard.classList.contains('is-privacy-hidden')?'******':pctText}
       }
   }
@@ -1823,8 +1840,15 @@ def web_positions_quotes(uid):
             codes, force_refresh=False, quick_mode=True)
         updates = []
         fee_disc, min_fee = _positions_fee_settings(uid)
-        total_value = total_net_pl = total_day_pl = 0.0
+        total_value = total_net_pl = 0.0
         valued_count = 0
+        today_logs = get_position_change_logs(uid, 5000, trade_date=taiwan_today())
+        sold_out = sorted({str(log["code"]) for log in today_logs if log["shares_delta"] < 0}
+                          - set(position_by_code))
+        if sold_out:
+            official_quotes = dict(official_quotes, **_fetch_twse_mis_quotes(
+                sold_out, force_refresh=False, quick_mode=True))
+        day_by_code, total_day_pl, day_base = day_pl_by_code(positions, official_quotes, today_logs)
         for code in codes:
             quote_data = official_quotes.get(code)
             if not isinstance(quote_data, dict):
@@ -1836,7 +1860,6 @@ def web_positions_quotes(uid):
                 continue
             if price <= 0:
                 continue
-            previous = price / (1 + pct / 100) if pct != -100 else price
             limit_known = bool(quote_data.get("limit_known")) and (
                 market_open or quote_data.get("close_is_final")) and quote_data.get("has_live_trade_price")
             limit_state = None
@@ -1859,11 +1882,10 @@ def web_positions_quotes(uid):
                 value = price * shares
                 net_pl, net_pct, _ = net_profit(
                     code, shares, avg_cost, price, position.get("lots"), fee_disc, min_fee)
-                day_pl = (price - previous) * shares
+                day_pl = day_by_code.get(code)
                 if net_pl is not None:
                     total_value += value
                     total_net_pl += net_pl
-                    total_day_pl += day_pl
                     valued_count += 1
                 update.update({"price": price, "pct": pct,
                                "day_pl": day_pl,
@@ -1887,6 +1909,8 @@ def web_positions_quotes(uid):
                                          "total_net_pct": (total_net_pl / total_cost * 100
                                                            if valuation_complete and total_cost else None),
                                          "total_day_pl": total_day_pl if valuation_complete else None,
+                                         "total_day_pct": (total_day_pl / day_base * 100
+                                                           if valuation_complete and day_base else None),
                                          "fetched_at": taiwan_now().strftime("%Y-%m-%d %H:%M:%S"),
                                          "official_count": len(updates),
                                          "requested_count": len(codes),
