@@ -96,7 +96,7 @@ def service(monkeypatch, snapshot, status=200):
             calls.append(code)
             body = {"symbol": code, "date": NOW.date().isoformat(), "referencePrice": 100,
                     "lastTrade": {"price": 101, "time": int(NOW.timestamp() * 1e6)}}
-            return SimpleNamespace(status_code=status, json=lambda: body, raise_for_status=lambda: None)
+            return SimpleNamespace(status_code=status, headers={}, json=lambda: body, raise_for_status=lambda: None)
     collector = fb.Collector("key", session=Session(), clock=lambda: 1000.0)
     return fb.BackgroundService("me", collector, holdings=None, load=lambda _: snapshot, save=None, lease=None), collector, calls
 
@@ -144,6 +144,20 @@ def test_over_budget_keeps_the_recent_fugle_price_and_takes_turns(monkeypatch):
 def test_refused_requests_fall_back_to_the_recent_price_then_yahoo(monkeypatch):
     svc, collector, _ = service(monkeypatch, {})
     svc.quotes("me", ["3105"], NOW)
-    collector._cooldown = 9999.0                                # 富果回 429 之後
+    collector._extra_cooldown = 9999.0                                # 富果回 429 之後
     assert svc.quotes("me", ["3105"], NOW + timedelta(seconds=90))["3105"]["stale"]
     assert svc.quotes("me", ["3105"], NOW + timedelta(seconds=200)) == {}
+
+
+@pytest.mark.parametrize("status", [429, 403])
+def test_a_refused_list_lookup_never_pauses_the_holdings(monkeypatch, status):
+    svc, collector, calls = service(monkeypatch, {}, status=status)
+    assert svc.quotes("me", ["3105"], NOW) == {}
+    result = collector.collect(["2308"], NOW)                   # 持股那一輪照樣去問
+    assert calls == ["3105", "2308"] and result["requested"] == 1
+
+
+def test_lists_leave_room_for_holdings_before_the_first_cycle(monkeypatch):
+    svc, _, calls = service(monkeypatch, {})
+    svc.quotes("me", [str(1000 + n) for n in range(60)], NOW)
+    assert len(calls) == 25                                     # 55 扣掉替持股留的 30

@@ -20,6 +20,7 @@ import requests
 TZ = ZoneInfo('Asia/Taipei')
 URL = 'https://api.fugle.tw/marketdata/v1.0/stock/intraday/quote/'
 LIST_LIMIT = 55  # 富果基本方案每分鐘 60 次；開清單最多用到這裡，留一點餘裕
+HOLDINGS_RESERVE = 30  # 還不知道持股有幾檔時 (剛重啟) 先替持股留這麼多
 BACKUP_SECONDS = 180  # 額度用完時，這麼多秒內的富果價仍比慢 20 分鐘的 Yahoo 準
 
 
@@ -72,6 +73,7 @@ class Collector:
         self._lock = threading.Lock()
         self._cycle_size = 0
         self._extra_calls = []
+        self._extra_cooldown = 0
         self._extra_lock = threading.Lock()
 
     def collect(self, codes, now, previous=None):
@@ -147,28 +149,29 @@ class Collector:
     def extra(self, codes, now):
         """Quotes for a list the owner has open right now: {code: row}.
 
-        Uses only what the holdings cycle leaves of LIST_LIMIT calls per minute,
-        so opening a list can never delay the holdings. Over budget: just skipped.
+        Priority: the holdings cycle (home and positions pages) always comes
+        first. This uses only what it leaves of LIST_LIMIT calls per minute, and
+        a refusal here pauses only these lookups, never the holdings.
         """
         if now.weekday() >= 5 or not 540 <= now.hour*60+now.minute <= 850:
             return {}
         with self._extra_lock:
             tick = self._clock()
-            if tick < self._cooldown:
+            if tick < max(self._cooldown, self._extra_cooldown):
                 return {}
             self._extra_calls = [stamp for stamp in self._extra_calls if tick-stamp < 60]
-            room = max(0, LIST_LIMIT-max(self._cycle_size, 1)-len(self._extra_calls))
+            room = max(0, LIST_LIMIT-(self._cycle_size or HOLDINGS_RESERVE)-len(self._extra_calls))
             codes = [code for code in dict.fromkeys(codes) if code.isalnum() and 4 <= len(code) <= 7][:room]
             self._extra_calls += [tick]*len(codes)
 
         def fetch(code):
-            if self._clock() < self._cooldown:
+            if self._clock() < max(self._cooldown, self._extra_cooldown):
                 return code, None
             try:
                 response = self._session.get(URL+code, headers={'X-API-KEY': self._key},
                                              timeout=(2, 3), allow_redirects=False)
                 if response.status_code in (401, 403, 429):
-                    self._cooldown = max(self._cooldown, self._clock()+(60 if response.status_code == 429 else 300))
+                    self._extra_cooldown = self._clock()+(60 if response.status_code == 429 else 300)
                     return code, None
                 response.raise_for_status()
                 return code, quote_row(code, response.json(), now)
