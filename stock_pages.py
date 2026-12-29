@@ -608,7 +608,7 @@ def web_live_quotes(uid):
     if codes and clock >= (9, 0):
         service = _fugle_background_service
         if service:         # 金鑰只給本人用；其他帳號回空的，照舊用 Yahoo
-            found = {code: live_quotes.from_fugle(row) for code, row in service.quotes(uid, codes, now).items()}
+            found = {code: live_quotes.from_fugle(row) for code, row in service.quotes(uid, codes, now, bulk=len(codes) > 1).items()}
         rest = [code for code in codes if code not in found]
         if rest:
             found.update(live_quotes.fetch(rest, get_market_map() or {}, requests.get, now))

@@ -161,3 +161,11 @@ def test_lists_leave_room_for_holdings_before_the_first_cycle(monkeypatch):
     svc, _, calls = service(monkeypatch, {})
     svc.quotes("me", [str(1000 + n) for n in range(60)], NOW)
     assert len(calls) == 25                                     # 55 扣掉替持股留的 30
+
+
+def test_a_long_list_leaves_room_for_the_single_stock_page(monkeypatch):
+    svc, collector, calls = service(monkeypatch, {})
+    collector._cycle_size = 11
+    listed = svc.quotes("me", [str(1000 + n) for n in range(60)], NOW, bulk=True)
+    assert len(listed) == 36                                    # 55 - 持股 11 - 保留 8
+    assert set(svc.quotes("me", ["2301"], NOW)) == {"2301"}     # 之後開個股頁照樣即時
