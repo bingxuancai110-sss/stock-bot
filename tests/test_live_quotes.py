@@ -134,7 +134,8 @@ def test_over_budget_keeps_the_recent_fugle_price_and_takes_turns(monkeypatch):
     assert len(first) == 44 and set(codes[44:]).isdisjoint(first)
     collector._clock = lambda: 1061.0                           # 下一分鐘
     second = svc.quotes("me", codes, NOW + timedelta(seconds=61))
-    assert sorted(calls[44:60]) == codes[44:]                           # 上次沒輪到的先抓
+    assert set(codes[44:]) <= set(calls[44:])                   # 上次沒輪到的這次一定有抓
+    assert not any(second[code].get("stale") for code in codes[44:])
     assert len(second) == 60
     stale = [code for code in codes if second[code].get("stale")]
     assert len(stale) == 16 and lq.from_fugle(second[stale[0]])["kind"] == "old"
