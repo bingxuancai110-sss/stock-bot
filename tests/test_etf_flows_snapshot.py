@@ -108,3 +108,55 @@ def test_stamp_follows_the_data_on_the_page_not_the_ten_minute_status():
     finally:
         conn.rollback()
         conn.close()
+
+
+def test_warming_skips_the_saved_page_and_rebuilds_only_on_new_data():
+    stamps, asked = {"now": "a"}, []
+    body, builds, store = scope(stamps)
+    body.__globals__["_etf_flows_saved_stamp"] = lambda key: (
+        asked.append(key), ((store.get(key) or {}).get("payload") or {}).get("stamp"))[1]
+    body.__globals__["_load_shared_data_snapshot"] = None  # 預先算好時不准下載整頁
+    body(DATA, "2026-12-23", {}, warm=True)
+    body(DATA, "2026-12-23", {}, warm=True)
+    assert len(builds) == 1 and len(asked) == 2
+    stamps["now"] = "b"
+    body(DATA, "2026-12-23", {}, warm=True)
+    assert len(builds) == 2
+
+
+class Holdings:
+    """假的 shared_data_snapshots：版本相同就不送內容，並記下送了哪些 ETF。"""
+    def __init__(self):
+        self.rows, self.sent = {}, []
+
+    def execute(self, sql, params):
+        assert "xmin" in sql
+        days, _legacy, keys, seen = params
+        self.out = []
+        for key, version in zip(keys, seen):
+            if key in self.rows:
+                now, history = self.rows[key]
+                if now != version:
+                    self.sent.append(key[-6:])
+                self.out.append((key, now, None if now == version else json.dumps(
+                    {day: rows for day, rows in history.items() if day in days})))
+
+    def fetchall(self):
+        return self.out
+
+
+def test_only_changed_funds_are_downloaded_again():
+    from etf_holdings_cache import HoldingsCache
+    db, cache = Holdings(), HoldingsCache()
+    one, two = {"2330": {"shares": 1}}, {"2330": {"shares": 2}}
+    db.rows = {"active_etf_holdings:00981A": ("1", {"12-28": one}), "active_etf_holdings:00982A": ("1", {"12-24": one})}
+    codes, days = ["00981A", "00982A", "00983A"], ["12-28", "12-25"]
+    assert cache.read(db, codes, days) == {"00981A": {"12-28": one}}
+    assert cache.read(db, codes, days) == {"00981A": {"12-28": one}} and db.sent == ["00981A", "00982A"]
+    db.rows["active_etf_holdings:00982A"] = ("2", {"12-28": two})
+    assert cache.read(db, codes, days) == {"00981A": {"12-28": one}, "00982A": {"12-28": two}}
+    assert db.sent == ["00981A", "00982A", "00982A"]
+    assert cache.read(db, codes, ["12-28"])["00981A"] == {"12-28": one} and len(db.sent) == 3
+    # 多看幾天時，手上那份不夠，重抓。
+    cache.read(db, codes, days + ["12-24"])
+    assert len(db.sent) == 5

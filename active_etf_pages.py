@@ -1,5 +1,6 @@
 """主動 ETF 與影子基金：頁面、更新與通知。"""
 import db_core
+import etf_holdings_cache
 import hashlib
 import hmac
 import html
@@ -7,6 +8,7 @@ import json
 import os
 import psycopg2
 import re
+import snapshot_cache
 import threading
 import time
 import zlib
@@ -565,8 +567,22 @@ def _etf_flows_leader_day(cursor):
     return cursor.fetchone()[0]
 
 
-def _etf_flows_body(data, holdings_day, args, read_snapshot=None):
-    """今日訊號：來源資料沒變就直接用上次算好的內容，有新資料才重算並存起來。"""
+def _etf_flows_saved_stamp(key):
+    """只讀存好那份的版本，不下載整頁內容。"""
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT payload->>'stamp' FROM shared_data_snapshots WHERE snapshot_key = %s", (key,))
+            return (cur.fetchone() or [None])[0]
+    finally:
+        release_db_connection(conn)
+
+
+def _etf_flows_body(data, holdings_day, args, read_snapshot=None, *, warm=False):
+    """今日訊號：來源資料沒變就直接用上次算好的內容，有新資料才重算並存起來。
+
+    warm 是排程預先算好用的，不需要內容，存好的那份還能用就不下載。
+    """
     filters = {key: args.get(key) for key in _ETF_FLOWS_FILTERS if args.get(key)}
     # 個股搜尋的字串千變萬化，不存。
     if str(args.get("q") or "").strip():
@@ -580,9 +596,13 @@ def _etf_flows_body(data, holdings_day, args, read_snapshot=None):
         except Exception as exc:
             print(f"⚠️ 今日訊號版本讀取失敗：{type(exc).__name__}", flush=True)
             return _build_etf_flows_body(data, holdings_day, filters, read_snapshot)
-        saved = (_load_shared_data_snapshot(key, max_age_seconds=14 * 86400) or {}).get("payload") or {}
-        if saved.get("stamp") == stamp and saved.get("body"):
-            return saved["body"]
+        if warm:
+            if _etf_flows_saved_stamp(key) == stamp:
+                return ""
+        else:
+            saved = (_load_shared_data_snapshot(key, max_age_seconds=14 * 86400) or {}).get("payload") or {}
+            if saved.get("stamp") == stamp and saved.get("body"):
+                return saved["body"]
         body = _build_etf_flows_body(data, holdings_day, filters, read_snapshot)
         # 持股還沒讀到時不存，免得把空白頁留到下次排程。
         if data.get("products"):
@@ -597,7 +617,7 @@ def _warm_etf_flows_view():
     now = taiwan_now()
     data = dashboard(now, _load_shared_data_snapshot, _save_shared_data_snapshot,
                      target_day=_industry_expected_close(now))
-    _etf_flows_body(data, _active_etf_target_day(now), {})
+    _etf_flows_body(data, _active_etf_target_day(now), {}, warm=True)
     return "今日訊號已算好"
 
 
@@ -645,29 +665,13 @@ def _active_etf_signal_data(products, days, read_snapshot=None):
     read_snapshot = read_snapshot or _load_shared_data_snapshot
     if not days:
         return {}, {}, {}
-    prefix = "active_etf_holdings:"
-    keys = [prefix + code for code in products]
     markets = ("twse", "tpex")
-    histories = {}
     quotes = {day: {} for day in days}
     market_quotes = {day: {} for day in days}
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute("""
-                SELECT snapshot_key, item->>'day', item->'rows'
-                FROM shared_data_snapshots
-                CROSS JOIN LATERAL jsonb_array_elements(payload->'history') AS history(item)
-                WHERE snapshot_key = ANY(%s)
-                  AND item->>'day' = ANY(%s)
-                  AND (item->>'unit' = 'shares' OR
-                       (NOT (item ? 'unit') AND snapshot_key = ANY(%s)))
-                  AND jsonb_typeof(item->'rows') = 'object'
-                  AND item->'rows' <> '{}'::jsonb
-                  AND NULLIF(item->>'source', '') IS NOT NULL
-            """, (keys, days, [prefix + "00981A", prefix + "00403A"]))
-            for key, day, rows in cur.fetchall():
-                histories.setdefault(key.removeprefix(prefix), {})[day] = rows
+            histories = etf_holdings_cache.CACHE.read(cur, products, days)
             symbols_by_day = defaultdict(set)
             for day, previous in zip(days, days[1:]):
                 for holdings in histories.values():
@@ -677,12 +681,8 @@ def _active_etf_signal_data(products, days, read_snapshot=None):
             archives = {f"{ARCHIVE_PREFIX}{market}:{day}": day for day in symbols_by_day for market in markets}
             archive_keys = list(archives)
             for offset in range(0, len(archive_keys), 12):
-                cur.execute("""
-                    SELECT snapshot_key, data_date, payload
-                    FROM shared_data_snapshots
-                    WHERE snapshot_key = ANY(%s)
-                """, (archive_keys[offset:offset + 12],))
-                for key, saved_date, raw in cur.fetchall():
+                saved = snapshot_cache.CACHE.read(cur, archive_keys[offset:offset + 12])
+                for key, (saved_date, _, raw, _) in saved.items():
                     day = archives[key]
                     if str(saved_date) != day:
                         continue
