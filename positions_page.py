@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from daily_home_context import _HOMEPAGE_CACHE_LOCK
 from flask import jsonify, redirect, request
 from home_cards import _bar_rows, _fetch_recent_closes
+from home_quotes import day_pl_by_code
 from home_prices import _get_homepage_prices_cached
 from industry_data import _industry_group
 from institutional_flows import _t86_cache
@@ -628,7 +629,6 @@ def web_positions(uid):
 
     rows_html, total_value, total_cost = [], 0.0, 0.0
     allocation_items = []
-    total_day_pl = 0.0
     import stock_page
     import watch_groups
     _p4_marks = _cached_stock_marks([str(p["code"]) for p in positions])
@@ -654,6 +654,21 @@ def web_positions(uid):
         else:
             enriched.append((p, None, 0.0, p["cost"] * p["shares"]))
             total_cost += p["cost"] * p["shares"]
+
+    # 今日損益和今日頁、LINE 用同一個算法（今天買賣的部分按成交價切開）。
+    try:
+        _today_logs = get_position_change_logs(uid, 5000, trade_date=taiwan_today())
+    except Exception:
+        _today_logs = []
+    _day_quotes = dict(price_map)
+    _sold_out = sorted({str(log["code"]) for log in _today_logs if log["shares_delta"] < 0}
+                       - set(map(str, _position_codes)))
+    if _sold_out:
+        try:
+            _day_quotes.update(_fetch_twse_mis_quotes(_sold_out, force_refresh=False, quick_mode=True))
+        except Exception:
+            pass
+    _day_by_code, total_day_pl, _p3_day_base = day_pl_by_code(positions, _day_quotes, _today_logs)
 
     total_fee = sum(
         net_profit(p["code"], p["shares"], p["cost"], pr["close"],
@@ -696,12 +711,7 @@ def web_positions(uid):
                 p["code"], p["shares"], p["cost"], price["close"],
                 p.get("lots"), fee_disc, min_fee)
             pl = pl if pl is not None else gross_pl
-            # 今日損益金額：用漲跌幅反推昨收，再乘持股數。
-            # 直接用「今收 − 昨收」比用市值差可靠——市值差會受到當天
-            # 新增或賣出持股影響，那不是股價造成的損益。
-            prev_close = price["close"] / (1 + price["pct"] / 100) if price["pct"] != -100 else price["close"]
-            day_pl = (price["close"] - prev_close) * p["shares"]
-            total_day_pl += day_pl
+            day_pl = _day_by_code.get(str(p["code"]), 0.0)
             net_amt = net_amt if net_amt is not None else (value - cost_total)
             held = ((taiwan_now().date() - p["bought_on"]).days
                     if p["bought_on"] else None)
@@ -820,7 +830,6 @@ def web_positions(uid):
         print(f"⚠️ 持股頁組合走勢載入失敗: {exc}")
         _p3_series = {}
     _p3_net_total = total_value - total_cost - total_fee
-    _p3_day_base = total_value - total_day_pl
     _p3_day_pct = (total_day_pl / _p3_day_base * 100) if _p2_valuation_complete and _p3_day_base > 0 else None
     _p3_series_json = json.dumps(_p3_series, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     totals = f"""
@@ -1306,7 +1315,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       if(data.valuation_complete){
         var totalValue=document.querySelector('[data-fugle-total="value"]'),totalNet=document.querySelector('[data-fugle-total="net_pl"]'),totalDay=document.querySelector('[data-fugle-total="day_pl"]');
         function putTotal(el,value,plain){if(!el||value==null)return;var shown=plain?numberText(value,0):signedText(value,0);el.dataset.homeOriginal=shown;var card=el.closest('[data-home-privacy-card]');el.textContent=card&&card.classList.contains('is-privacy-hidden')?'******':shown;el.classList.toggle('up',Number(value)>=0);el.classList.toggle('down',Number(value)<0);el.classList.remove('flat')}
-        putTotal(totalValue,data.total_value,true);putTotal(totalNet,data.total_net_pl,false);putTotal(totalDay,data.total_day_pl,false);var dayPct=totalDay&&totalDay.parentElement.querySelector('em'),dayBase=data.total_value-data.total_day_pl;if(dayPct&&dayBase>0){putTotal(dayPct,data.total_day_pl,false);var dayText=signedText(data.total_day_pl/dayBase*100,2)+'%';dayPct.dataset.homeOriginal=dayText;if(dayPct.textContent!=='******')dayPct.textContent=dayText;}
+        putTotal(totalValue,data.total_value,true);putTotal(totalNet,data.total_net_pl,false);putTotal(totalDay,data.total_day_pl,false);var dayPct=totalDay&&totalDay.parentElement.querySelector('em');if(dayPct&&data.total_day_pct!=null){putTotal(dayPct,data.total_day_pl,false);var dayText=signedText(data.total_day_pct,2)+'%';dayPct.dataset.homeOriginal=dayText;if(dayPct.textContent!=='******')dayPct.textContent=dayText;}
         var netSub=totalNet&&totalNet.parentElement.querySelector('.total-sub');if(netSub&&data.total_net_pct!=null){netSub.classList.toggle('up',data.total_net_pct>=0);netSub.classList.toggle('down',data.total_net_pct<0);var pctText=signedText(data.total_net_pct,2)+'%';netSub.dataset.homeOriginal=pctText;var privacyCard=netSub.closest('[data-home-privacy-card]');netSub.textContent=privacyCard&&privacyCard.classList.contains('is-privacy-hidden')?'******':pctText}
       }
   }
@@ -1823,8 +1832,15 @@ def web_positions_quotes(uid):
             codes, force_refresh=False, quick_mode=True)
         updates = []
         fee_disc, min_fee = _positions_fee_settings(uid)
-        total_value = total_net_pl = total_day_pl = 0.0
+        total_value = total_net_pl = 0.0
         valued_count = 0
+        today_logs = get_position_change_logs(uid, 5000, trade_date=taiwan_today())
+        sold_out = sorted({str(log["code"]) for log in today_logs if log["shares_delta"] < 0}
+                          - set(position_by_code))
+        if sold_out:
+            official_quotes = dict(official_quotes, **_fetch_twse_mis_quotes(
+                sold_out, force_refresh=False, quick_mode=True))
+        day_by_code, total_day_pl, day_base = day_pl_by_code(positions, official_quotes, today_logs)
         for code in codes:
             quote_data = official_quotes.get(code)
             if not isinstance(quote_data, dict):
@@ -1836,7 +1852,6 @@ def web_positions_quotes(uid):
                 continue
             if price <= 0:
                 continue
-            previous = price / (1 + pct / 100) if pct != -100 else price
             limit_known = bool(quote_data.get("limit_known")) and (
                 market_open or quote_data.get("close_is_final")) and quote_data.get("has_live_trade_price")
             limit_state = None
@@ -1859,11 +1874,10 @@ def web_positions_quotes(uid):
                 value = price * shares
                 net_pl, net_pct, _ = net_profit(
                     code, shares, avg_cost, price, position.get("lots"), fee_disc, min_fee)
-                day_pl = (price - previous) * shares
+                day_pl = day_by_code.get(code)
                 if net_pl is not None:
                     total_value += value
                     total_net_pl += net_pl
-                    total_day_pl += day_pl
                     valued_count += 1
                 update.update({"price": price, "pct": pct,
                                "day_pl": day_pl,
@@ -1887,6 +1901,8 @@ def web_positions_quotes(uid):
                                          "total_net_pct": (total_net_pl / total_cost * 100
                                                            if valuation_complete and total_cost else None),
                                          "total_day_pl": total_day_pl if valuation_complete else None,
+                                         "total_day_pct": (total_day_pl / day_base * 100
+                                                           if valuation_complete and day_base else None),
                                          "fetched_at": taiwan_now().strftime("%Y-%m-%d %H:%M:%S"),
                                          "official_count": len(updates),
                                          "requested_count": len(codes),

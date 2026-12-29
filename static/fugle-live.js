@@ -373,6 +373,8 @@
     const pct=n=>(Number(n)>=0?'+':'')+money(n,2)+'%';
     const setPrivate=(el,shown)=>{if(!el)return;el.setAttribute('data-home-original',shown);el.textContent=window.__stockbotHomePrivacyMasked===true?'******':shown;};
     if(complete)document.querySelectorAll('[data-fugle-total]').forEach(el=>{const field=el.dataset.fugleTotal,value=totals[field],shown=value==null?'資料不足':field==='net_pct'?pct(value):money(value);if(el.hasAttribute('data-home-sensitive')){el.dataset.homeOriginal=shown;if(!el.closest('.is-privacy-hidden'))el.textContent=shown;}else el.textContent=shown;if(['net_pl','net_pct','day_pl'].includes(field)){el.classList.toggle('up',value>=0);el.classList.toggle('down',value<0);}});
+    const dayEm=complete&&totals.day_pct!=null?document.querySelector('[data-fugle-total="day_pl"]')?.parentElement.querySelector('em'):null;
+    if(dayEm){setPrivate(dayEm,pct(totals.day_pct));dayEm.classList.toggle('up',totals.day_pct>=0);dayEm.classList.toggle('down',totals.day_pct<0);}
     const hero=document.querySelector('[data-home-privacy-card] .hv2-px[data-home-sensitive]');
     if(hero&&complete){const value=totals.value==null?'資料不足':money(totals.value);hero.dataset.homeOriginal=value;if(!hero.closest('.is-privacy-hidden'))hero.textContent=value;const gain=document.querySelector('#hv2 .hv2-head-r>b');if(gain){gain.textContent=totals.net_pct==null?'資料不足':pct(totals.net_pct);gain.classList.toggle('up',totals.net_pct>=0);gain.classList.toggle('down',totals.net_pct<0);}}
     (positions.updates||[]).forEach(item=>{

@@ -36,7 +36,7 @@ def test_private_collector_is_owner_scoped_and_rejects_old_observations(compiled
 
 
 TODAY = datetime(2026, 11, 10).date()
-NAMES = {'_line_number', '_line_quote_day', '_line_short_day', '_line_day_label', '_line_moves', '_line_previous', '_line_portfolio_quotes',
+NAMES = {'day_pl_by_code', '_build_daily_pretrade_exposure', '_line_number', '_line_quote_day', '_line_short_day', '_line_day_label', '_line_moves', '_line_previous', '_line_portfolio_quotes',
          'build_line_holdings_message'}
 
 
@@ -50,7 +50,7 @@ def desk(positions, prices, cash=None, logs=(), notes=()):
               merge_positions=lambda rows: rows, get_positions=lambda uid: positions, get_portfolio_cash=lambda uid: cash,
               _positions_fee_settings=lambda uid: (1, 0), net_profit=lambda code, shares, cost, now, lots, *fees: ((now - cost) * shares, (now / cost - 1) * 100, 0),
               _line_stock_name=lambda code, *rest: {'2330': '台積電', '2383': '台光電', '2317': '鴻海'}[code], _line_market_pct=lambda day: 0.5,
-              _line_position_notes=lambda uid, rows: notes, _line_feature_web_url=lambda *a, **k: 'https://bot.test/x?t=mine',
+              _line_position_notes=lambda uid, rows: notes, stock_display_name=lambda code, *a: code, _line_feature_web_url=lambda *a, **k: 'https://bot.test/x?t=mine',
               _line_try=lambda label, job, default=None: job(), _filter_voided_same_day_logs=lambda rows: rows,
               get_position_change_logs=lambda *a, **k: list(logs), _position_change_date=lambda value: value,
               _position_change_journal_status=lambda item: ('加碼' if item['action'] == 'add' else '減碼', ''),
