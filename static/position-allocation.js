@@ -169,7 +169,6 @@
       const cashChanged=Number(box.dataset.allocationCash)!==Number(data.cash);
       input.value=data.cash;
       box.dataset.allocationCash=data.cash;
-      box.dataset.cashTracked='1';
       status.textContent='已儲存';
       setPrivate(box.querySelector('[data-position-cash-balance]'),Number(data.cash).toLocaleString('zh-TW',{maximumFractionDigits:2}));
       if(box.dataset.allocationReady==='true'){

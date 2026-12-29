@@ -1,6 +1,5 @@
 """持股頁：清單、體檢、崩盤重播、歷史與相關接口。"""
 import caution
-from cash_ledger import cash_tracked
 import html
 import json
 import live_quotes
@@ -159,7 +158,7 @@ _POSITION_ALLOCATION_COLORS = ["#1C5A86", "#5B8FD6", "#2FA37A", "#E0A33A",
 
 
 def render_position_allocation(allocation_items, total_value, held_count, cash_amount, reopen=False,
-                               total_cost=None, realized_total=None, cash_is_tracked=False):
+                               total_cost=None, realized_total=None):
     allocation_ready = cash_amount is not None and len(allocation_items) == held_count
     asset_total = total_value + (cash_amount or 0)
     allocation_items = list(allocation_items)
@@ -208,7 +207,7 @@ def render_position_allocation(allocation_items, total_value, held_count, cash_a
                       f'<div><small>已實現損益</small><b class="{"up" if (realized_total or 0) > 0 else "down" if (realized_total or 0) < 0 else "flat"}" data-home-sensitive>{f"{realized_total:+,.0f}" if realized_total else "0"}</b></div></div>')
     asset_note = (f'<small class="p3-alloc-total">占比含現金・總資產 <span data-home-sensitive>{asset_total:,.0f}</span></small>'
                   if allocation_ready and asset_total else "")
-    return f'''<section class="position-allocation" data-allocation-ready="{str(allocation_ready).lower()}" data-allocation-cash="{cash_amount if cash_amount is not None else ''}" data-cash-tracked="{'1' if cash_is_tracked else ''}" aria-label="資產配置互動圖表">
+    return f'''<section class="position-allocation" data-allocation-ready="{str(allocation_ready).lower()}" data-allocation-cash="{cash_amount if cash_amount is not None else ''}" aria-label="資產配置互動圖表">
   <div class="position-allocation-head"><h2>資產配置</h2>{asset_note}<button type="button" data-allocation-reset{' hidden' if not _arc_html else ''}>顯示全部</button></div>
   <div class="p3-alloc-foot">{stats_html}{cash_form}</div>
   <p class="position-allocation-pending"{' hidden' if allocation_ready else ''}>資料尚未齊全，比例待確認。</p>
@@ -275,11 +274,6 @@ def web_positions(uid):
             return respond_page("持股", _cached_positions_fast_body, "positions")
 
     fee_disc = min_fee = None
-
-    def cash_note(change):
-        if not change:
-            return ""
-        return f"<br>現金已{'加回' if change > 0 else '扣掉'} {abs(change):,.0f} 元。"
 
     msg = ""
     def trade_result_response(message, succeeded=None, pending=False):
@@ -351,7 +345,7 @@ def web_positions(uid):
             if ok:
                 msg = (f"✅ 已賣出 {info['shares']:,} 股（FIFO：優先賣出最早買進的批次，"
                        f"共涉及 {info['lots']} 筆），已實現損益 "
-                       f"{info['realized_pl']:+,.0f} 元。" + cash_note(info.get("cash_change")))
+                       f"{info['realized_pl']:+,.0f} 元。")
             else:
                 msg = f"賣出失敗：{info}"
             return trade_result_response(msg, succeeded=ok)
@@ -404,7 +398,7 @@ def web_positions(uid):
                        f"實現{sign} <b>{summary['pl']:+,.0f}</b> "
                        f"（{summary['pct']:+.2f}%），"
                        f"已扣手續費 {summary['fee']:,.0f}、"
-                       f"證交稅 {summary['tax']:,.0f}。" + cash_note(summary.get("cash_change")))
+                       f"證交稅 {summary['tax']:,.0f}。")
             else:
                 msg = "已賣出，但查不到報價，這筆沒有損益紀錄。"
             return trade_result_response(msg, succeeded=ok)
@@ -432,11 +426,9 @@ def web_positions(uid):
                 request_key = (request.form.get("submission_key") or "").strip()
                 if not request_key:
                     return trade_result_response("⚠️ 此交易表單版本已過期，本次沒有新增。請重新開啟持股頁後填寫。")
-                from_cash = request.form.get("from_cash") == "1"
                 add_result = add_position(uid, code, shares, cost,
                                   request.form.get("bought_on") or None,
-                                  note=note or None, request_key=request_key,
-                                  from_cash=from_cash)
+                                  note=note or None, request_key=request_key)
                 if add_result is True:
                     _tag_bought(uid, code, request.form.get("position_tag"))
                 if add_result == "conflict":
@@ -489,7 +481,7 @@ def web_positions(uid):
     _trend_future = _aux_pool.submit(portfolio_trend_series_cached, uid)
     _realized_future = _aux_pool.submit(get_realized_trades, uid, 5000)
     _cash_and_ignored_future = _aux_pool.submit(
-        lambda: (get_portfolio_cash(uid), get_exright_ignored(uid), cash_tracked(uid)))
+        lambda: (get_portfolio_cash(uid), get_exright_ignored(uid)))
     if fee_disc is None or min_fee is None:
         fee_disc, min_fee = get_fee_settings(get_profile(uid))
     inst_started = time.monotonic()
@@ -535,7 +527,7 @@ def web_positions(uid):
         {"".join(f'<option value="{r}">{r}</option>' for r in SELL_REASONS)}
       </select></div>
   </div>
-  <p class="sell-weight" data-trade-weight hidden><span>這檔占比</span><b data-home-sensitive></b><small></small></p>
+  <p class="sell-weight" data-trade-weight hidden><span>這檔占比</span><b data-home-sensitive></b></p>
   <div class="row-actions">
     <a class="cancel-link" href="/web/positions" data-no-busy="1">返回／取消</a>
     <button type="submit">確認賣出</button>
@@ -608,7 +600,7 @@ def web_positions(uid):
         {"".join(f'<option value="{r}">{r}</option>' for r in SELL_REASONS)}
       </select></div>
   </div>
-  <p class="sell-weight" data-trade-weight hidden><span>這檔占比</span><b data-home-sensitive></b><small></small></p>
+  <p class="sell-weight" data-trade-weight hidden><span>這檔占比</span><b data-home-sensitive></b></p>
   <button type="submit">確認賣出指定股數</button>
   <div class="sell-hint">
     會先賣出最早買進的批次（FIFO）；若指定股數跨越多筆，系統會依各筆成本分別計算已實現損益。
@@ -811,9 +803,9 @@ def web_positions(uid):
     except Exception:
         _p2_realized = []
     try:
-        _portfolio_cash, _exright_ignored, _cash_tracked = _cash_and_ignored_future.result()
+        _portfolio_cash, _exright_ignored = _cash_and_ignored_future.result()
     except Exception:
-        _portfolio_cash, _exright_ignored, _cash_tracked = None, {}, False
+        _portfolio_cash, _exright_ignored = None, {}
     _p2_realized_total = sum(float(item.get("realized_pl") or 0) for item in _p2_realized
                              if item.get("realized_pl") is not None)
     _p2_priced_count = sum(1 for _p, _pr, _v, _c in enriched if _pr)
@@ -864,8 +856,7 @@ def web_positions(uid):
     allocation_html = render_position_allocation(
         allocation_items, total_value, sum(p["shares"] > 0 for p in positions),
         _portfolio_cash, reopen=request.method == "POST" and request.form.get("action") == "save_cash",
-        total_cost=total_cost if positions else None, realized_total=_p2_realized_total,
-        cash_is_tracked=_cash_tracked)
+        total_cost=total_cost if positions else None, realized_total=_p2_realized_total)
     if request.args.get("cash_saved") == "1":
         msg = "現金餘額已儲存"
 
@@ -937,8 +928,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 @keyframes positionSubmitWaiting{from{transform:translateX(0)}to{transform:translateX(145%)}}
 @media(prefers-reduced-motion:reduce){.position-submit-progress-bar.is-waiting{animation:none;transform:none}}
 .position-submit-progress-percent{display:none!important}
-.sell-weight{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:10px 0;padding:10px 13px;border-radius:12px;border:1px solid rgba(127,150,170,.3);font-size:12px}.sell-weight[hidden]{display:none}.sell-weight b{margin-left:auto;font-size:16px;font-variant-numeric:tabular-nums}.sell-weight small{flex-basis:100%;text-align:right;opacity:.7;font-size:11px}.sell-weight small:empty{display:none}
-.from-cash{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:13px}.from-cash[hidden]{display:none}.from-cash input{width:18px!important;height:18px;min-height:0!important;flex:none;margin:0}
+.sell-weight{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:10px 0;padding:10px 13px;border-radius:12px;border:1px solid rgba(127,150,170,.3);font-size:12px}.sell-weight[hidden]{display:none}.sell-weight b{margin-left:auto;font-size:16px;font-variant-numeric:tabular-nums}
 .position-confirm-backdrop{position:fixed;inset:0;background:rgba(18,38,56,.48);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);z-index:99999;display:flex;align-items:flex-end;justify-content:center;padding:16px;box-sizing:border-box}
 .position-confirm-modal{width:min(520px,100%);background:#fff;border:1px solid rgba(31,71,107,.14);border-radius:24px;box-shadow:0 24px 70px rgba(14,36,55,.28);overflow:hidden;animation:positionConfirmIn .2s cubic-bezier(.22,.8,.26,1)}
 @keyframes positionConfirmIn{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}
@@ -1076,8 +1066,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       <div data-tj-chips></div></div>
   </div>
   <div class="p2-trade-preview" aria-live="polite"><span>成交金額<b data-p2-trade-gross>—</b></span><span>手續費<b data-p2-trade-fee-total>—</b></span><strong>預估投入<b data-p2-trade-total>—</b></strong></div>
-  <p class="sell-weight" data-trade-weight hidden><span>這檔占比</span><b data-home-sensitive></b><small></small></p>
-  <label class="from-cash" data-from-cash{'' if _cash_tracked and _portfolio_cash else ' hidden'}><input type="checkbox" name="from_cash" value="1" checked> 從現金扣掉這筆</label>
+  <p class="sell-weight" data-trade-weight hidden><span>這檔占比</span><b data-home-sensitive></b></p>
   <button type="submit">確認記錄買進</button>
   <div class="sell-hint">
     直接抄券商庫存頁的「成本價」就好，那個數字已含買進手續費，手續費欄留空即可。<br>
@@ -1087,7 +1076,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </section>
 </dialog>
 <script src="/static/portfolio-v2.js?v=20261226-1" defer></script>
-<script src="/static/trade-weight.js?v=2" defer></script>
+<script src="/static/trade-weight.js?v=3" defer></script>
 <script src="/static/positions-hero.js?v=12" defer></script>
 <script src="/static/positions-intraday.js?v=9" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
@@ -1154,8 +1143,6 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       ? [['股數',shares(s)],['成本價',cost?money(cost,2)+'／股':'未填'],['預計金額',total!=null?money(total,0)+' 元':'—'],['買進手續費',fee?money(fee,0)+' 元':'未填／不另加'],['買進日期',date],['為什麼買',note||'沒寫']]
       : [['賣出股數',shares(s)],['賣出價',price?money(price,2)+'／股':'市價／送出後估算'],['成交金額',total!=null?money(total,0)+' 元':'送出後計算'],['手續費',fee?money(fee,0)+' 元':'系統估算'],['證交稅',tax?money(tax,0)+' 元':'系統估算'],['理由',reason||'換股']];
     if(weight) rows.push(['這檔占比',weight]);
-    var fromCash=form.querySelector('[data-from-cash]:not([hidden]) input');
-    if(fromCash) rows.push(['現金',fromCash.checked?'扣掉這筆':'不扣']);
     var html='<div class="position-confirm-backdrop" id="position-confirm-backdrop" role="dialog" aria-modal="true">'+
       '<div class="position-confirm-modal">'+
       '<div class="position-confirm-head"><div class="position-confirm-icon">'+icon+'</div><div><h3>'+esc(title)+'</h3><p>'+esc(subtitle)+'</p></div></div>'+

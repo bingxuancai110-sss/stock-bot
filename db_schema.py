@@ -244,9 +244,6 @@ def init_db():
         cursor.execute('''
             CREATE INDEX IF NOT EXISTS idx_positions_user ON positions (user_id)
         ''')
-        # 這筆買進從現金扣了多少（記錯刪掉時還回去）
-        cursor.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS cash_paid NUMERIC(16,2)")
-        cursor.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS cash_paid_shares INTEGER")
         # 持股操作日誌：獨立於目前庫存與已實現損益，保留每次加碼／減碼事件。
         # shares_delta 正數代表加碼，負數代表減碼；成交價與備註由使用者輸入或由既有交易流程帶入。
         cursor.execute('''
@@ -323,8 +320,6 @@ def init_db():
             ("drawdown_experience", "TEXT"),
             ("ui_theme", "TEXT"),
             ("portfolio_cash", "NUMERIC(16,2) NOT NULL DEFAULT 0"),
-            # 現金扣到 0 之後，賣股的錢仍要加得回來
-            ("portfolio_cash_tracked", "BOOLEAN NOT NULL DEFAULT FALSE"),
         ]:
             cursor.execute(
                 f"ALTER TABLE user_profile ADD COLUMN IF NOT EXISTS {_col} {_type}")

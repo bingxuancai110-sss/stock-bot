@@ -149,9 +149,9 @@ def save_portfolio_cash(user_id, raw):
     try:
         conn = get_db_connection()
         with conn.cursor() as cur:
-            cur.execute("""INSERT INTO user_profile(user_id, portfolio_cash, portfolio_cash_tracked)
-                VALUES (%s, %s, TRUE) ON CONFLICT(user_id) DO UPDATE
-                SET portfolio_cash=EXCLUDED.portfolio_cash, portfolio_cash_tracked=TRUE
+            cur.execute("""INSERT INTO user_profile(user_id, portfolio_cash)
+                VALUES (%s, %s) ON CONFLICT(user_id) DO UPDATE
+                SET portfolio_cash=EXCLUDED.portfolio_cash
                 RETURNING portfolio_cash""", (user_id, Decimal(raw)))
             saved = cur.fetchone()[0]
         conn.commit()
