@@ -14,7 +14,7 @@ from shared_snapshots import (
 from stock_quotes import get_realtime_stocks_bulk, short_company_name, stock_display_name
 from trade_charts import _positions_fee_settings, net_profit
 from tw_calendar import is_twse_trading_day, taiwan_today
-from user_accounts import current_web_csrf_token, valid_web_csrf
+from user_accounts import current_web_csrf_token, is_admin, valid_web_csrf
 from web_app import app, web_login_required
 
 
@@ -74,13 +74,16 @@ def _medal_wear(uid, items=None):
     key = medals.WEAR_KEY + medals.scope(uid)
     saved = _load_shared_data_snapshot(key, max_age_seconds=20 * 366 * 86400) or {}
     wear = (saved.get("payload") or {}).get("wear") or {}
+    # 創作者專屬那款不靠勳章：只給管理員帳號，沒選過就是換上；其他人就算存了也拿不到。
+    creator = {"creator": wear.get("creator", medals.CREATOR_LOOK)} if is_admin(uid) else {}
+    wear = {k: v for k, v in wear.items() if k != "creator"}
     if items is None:
-        return wear
+        return {**wear, **creator}
     kept = medals.allowed(wear, items)
     # 一枚都沒有多半是紀錄暫時讀不到，不要因此把換好的東西清掉。
-    if kept != wear and any(i["got"] for i in items) and _save_medal_wear(uid, kept):
+    if kept != wear and any(i["got"] for i in items) and _save_medal_wear(uid, {**kept, **creator}):
         print("🏅 勳章獎勵：不再擁有的已拿下", flush=True)
-    return kept
+    return {**kept, **creator}
 
 
 def _save_medal_wear(uid, wear):
@@ -151,11 +154,21 @@ def web_medals_wear(uid):
     if not valid_web_csrf(uid):
         return jsonify(error="安全驗證失敗"), 403
     kind, key = request.form.get("kind", ""), request.form.get("id", "")
+    if kind == "creator":
+        if not is_admin(uid) or key not in ("", medals.CREATOR_LOOK):
+            return jsonify(error="這一款是創作者專屬"), 403
+        wear = {**_medal_wear(uid), "creator": key}
+        if not _save_medal_wear(uid, wear):
+            return jsonify(error="暫時存不起來"), 503
+        return jsonify(wear=wear)
     items, _ = _medal_items(uid)
     if kind not in medals.REWARD_KINDS or (key and not medals.allowed({kind: key}, items)):
         return jsonify(error="這一套還沒集滿"), 400
     wear = _medal_wear(uid, items)
-    wear = {k: v for k, v in {**wear, kind: key}.items() if v}
+    creator = {"creator": wear.pop("creator")} if "creator" in wear else {}
+    if creator and key and kind in ("bg", "line"):
+        creator["creator"] = ""  # 換上別套的主卡或走勢線，創世就先收起來
+    wear = {**{k: v for k, v in {**wear, kind: key}.items() if v}, **creator}
     if not _save_medal_wear(uid, wear):
         return jsonify(error="暫時存不起來"), 503
     return jsonify(wear=wear)

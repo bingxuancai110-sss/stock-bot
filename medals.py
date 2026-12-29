@@ -37,6 +37,8 @@ REWARD_NAMES = {
     "name": {"silver": "銀色名字", "iris": "虹彩名字", "crown": "皇冠名字", "gold": "金色名字"},
 }
 REWARD_KINDS = ("bg", "line", "name")
+# 創作者專屬的主卡，只有管理員帳號有 (medal_pages.py)；畫面在 static/creator-look.js。
+CREATOR_LOOK = "genesis"
 # 成就卡：集滿幾套換哪一張。
 CARDS = ((0, "藍卡"), (1, "銀卡"), (3, "金卡"), (5, "虹彩卡"), (8, "黑卡"))
 # 代號: (名稱, 條件, 金屬, 底色, 點綴色)。圖在 static/medals/，做法見 scripts/medals_art/。
@@ -507,6 +509,17 @@ def _gift(row):
             f'<span><small>{lead}</small><b>{names}</b></span><em>{"換上" if row["done"] else "看看"}</em></button>')
 
 
+def _creator_card(wear, csrf):
+    """創作者專屬那一款：wear 裡有 creator 這一項的才看得到。"""
+    if "creator" not in (wear or {}):
+        return ""
+    on = wear["creator"] == CREATOR_LOOK
+    return ('<section class="md-group"><h2>創作者專屬</h2>'
+            f'<button type="button" class="md-gift is-done" data-md-creator data-csrf="{escape(csrf)}" aria-pressed="{"true" if on else "false"}">'
+            '<i class="md-swatch" style="background:url(/static/creator/genesis-day.webp?v=1) 50% 88%/170% auto" aria-hidden="true"></i>'
+            f'<span><small>只有你有</small><b>創世</b></span><em>{"拿下來" if on else "換上"}</em></button></section>')
+
+
 def render_page(items, uid, csrf, since=None, wear=None):
     walls, n = [], 0
     by_id, rows = {i["id"]: i for i in items}, sets(items)
@@ -526,7 +539,7 @@ def render_page(items, uid, csrf, since=None, wear=None):
                      f'<div class="md-grid">{"".join(cells)}</div>{_gift(row)}</section>')
     foot = f'<p class="md-foot">要看每天收盤的勳章，紀錄從 {since.year} 年 {since.month} 月 {since.day} 日開始；抱多久、買賣賺賠這類照你填的日期算，可能更早。</p>' if since else ""
     data = _script_json({"scope": scope(uid), "csrf": csrf, "medals": items, "sets": rows, "names": REWARD_NAMES, "wear": wear or {}})
-    return (f'<link rel="stylesheet" href="/static/medals.css?v={ASSET}"><div class="md-page" id="medal-wall">{_top(items)}{"".join(walls)}{foot}'
+    return (f'<link rel="stylesheet" href="/static/medals.css?v={ASSET}"><div class="md-page" id="medal-wall">{_top(items)}{_creator_card(wear, csrf)}{"".join(walls)}{foot}'
             f'<script type="application/json" data-md-data>{data}</script></div>')
 
 

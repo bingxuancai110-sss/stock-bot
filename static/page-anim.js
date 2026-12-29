@@ -120,7 +120,8 @@
       setTimeout(() => watch.disconnect(), 10000);
     }
     const duel = page.querySelector("[data-home-duel]"), depth = window.StockBotDepth;
-    if (duel?.duel && depth) {
+    if (document.documentElement.hasAttribute("data-creator-look")) { /* 創作者專屬主卡自己畫線 (creator-look.js) */ }
+    else if (duel?.duel && depth) {
       // 光點帶著線跑，下面每天的小柱跟著一根根長出來。
       depth.comet(duel.querySelector("svg"), duel, duel.duel.me, BEAT + 300);
       duel.querySelectorAll(".duel-days rect").forEach((bar, i, all) => bar.animate(

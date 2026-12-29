@@ -240,6 +240,36 @@ def test_wired_into_the_app():
     assert "valid_web_csrf(uid)" in seen
     wear = MAIN[MAIN.index("def web_medals_wear(uid):"):][:1200]
     assert "valid_web_csrf(uid)" in wear and "medals.allowed(" in wear
-    assert '/static/medal-rewards.js?v=1' in MAIN and '/static/medal-names.css?v=1' in MAIN
+    assert '/static/medal-rewards.js?v=2' in MAIN and '/static/medal-names.css?v=1' in MAIN
     script = (ROOT / "static" / "medals.js").read_text(encoding="utf-8")
     assert f"var V = '{medals.ASSET}'" in script
+
+
+def _wear(admin, saved):
+    from main_function_loader import functions_tree
+    ns = {"is_admin": lambda uid: admin, "taiwan_today": date.today, "_save_medal_wear": lambda uid, wear: True,
+          "_load_shared_data_snapshot": lambda *a, **k: {"payload": {"wear": dict(saved)}}}
+    exec(compile(functions_tree({"_medal_wear"}), "medal_pages.py", "exec"), ns)
+    return ns["_medal_wear"]
+
+
+def test_creator_look_is_for_the_admin_account_only():
+    look = medals.CREATOR_LOOK
+    assert _wear(True, {})("u")["creator"] == look  # 沒選過就是換上
+    assert _wear(True, {"creator": ""})("u")["creator"] == ""
+    worn = _wear(False, {"creator": look, "bg": "forest"})
+    assert worn("u") == {"bg": "forest"} and worn("u", unlocked("抱得住")) == {"bg": "forest"}
+    assert _wear(True, {"bg": "forest"})("u", unlocked()) == {"creator": look}
+    assert medals._creator_card({"bg": "forest"}, "x") == "" and "拿下來" in medals._creator_card({"creator": look}, "x")
+
+
+def test_creator_look_files_and_timetable_match():
+    script = (ROOT / "static" / "creator-look.js").read_text(encoding="utf-8")
+    bake = (ROOT / "scripts" / "creator_look" / "bake.js").read_text(encoding="utf-8")
+    for name in ("T0", "T1", "X0", "X1"):
+        value = re.search(rf"\b{name} = ([\d.]+)", bake).group(1)
+        assert re.search(rf"\b{name} = {re.escape(value)}\b", script), name
+    intro, blend = (float(re.search(rf"\b{n} = ([\d.]+)", bake).group(1)) for n in ("INTRO", "BLEND"))
+    assert float(re.search(r"LIVE = ([\d.]+)", script).group(1)) == intro + blend
+    for file in ("genesis-intro.mp4", "genesis-loop.mp4", "genesis-day.webp", "genesis-night.webp"):
+        assert (ROOT / "static" / "creator" / file).stat().st_size > 10000

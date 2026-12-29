@@ -3,7 +3,7 @@
   'use strict';
   if (window.StockBotRewards) return;
   var V = '1', WEAR = 'stockbot-medals-wear', TRIAL = 'stockbot-medals-trial';
-  var still = matchMedia('(prefers-reduced-motion: reduce)'), synced = null, home = null, sheet = null;
+  var still = matchMedia('(prefers-reduced-motion: reduce)'), synced = null, home = null, sheet = null, creator = null, place = null, fresh = false;
   var KINDS = { bg: '主卡背景', line: '走勢線', name: '排行榜名字' };
   var VEIL = { rain: .12, dawn: .10, snow: .14, city: .12, mint: .12, onyx: .42 };
 
@@ -82,8 +82,26 @@
       return points;
     };
   }
+  /* 創作者專屬的「創世」(只有管理員帳號會收到 creator)：試用別套時先讓開。 */
+  function wantsCreator() { return !trial() && (read(localStorage, WEAR) || {}).creator === 'genesis'; }
+  function flag(on) { document.documentElement.toggleAttribute('data-creator-look', on && !still.matches); }
+  function genesis(card) {
+    if (home) { home.kit.set({}); home.kit.stop(); home = null; }
+    if (creator && creator.card === card) return Promise.resolve();
+    if (creator) { creator.kit.stop(); creator = null; }
+    if (!card || !card.querySelector('.duel-top')) return Promise.resolve();
+    // 剛進今日頁才演開場；同一頁背景換內容就直接給日出後的樣子。
+    var intro = fresh; fresh = false;
+    return Promise.all([need('script', '/static/creator-look.js?v=1'), need('link', '/static/medal-rewards.css?v=' + V), need('link', '/static/creator-look.css?v=1')]).then(function () {
+      if (!card.isConnected || !wantsCreator() || creator && creator.card === card) return;
+      creator = { card: card, kit: StockBotCreator.mount(card, sampler(card), { intro: intro }) };
+    }).catch(function () { flag(false); /* 載不到就維持原本的卡片 */ });
+  }
   function paint() {
     var card = document.querySelector('#hv2 > .hv2-sec.first'), t = trial(), w = t ? t.wear : read(localStorage, WEAR) || {};
+    flag(wantsCreator());
+    if (wantsCreator()) return genesis(card);
+    if (creator) { creator.kit.stop(); creator = null; }
     if (home && home.card !== card) { home.kit.stop(); home = null; }
     if (!card || !card.querySelector('.duel-top') || (!home && !w.bg && !w.line)) return Promise.resolve();
     return tools().then(function () {
@@ -209,7 +227,18 @@
     var card = top.querySelector('[data-md-card]'); top.dataset.level = card.dataset.mdCard = at; delete card.dataset.ready; cards();
   });
 
-  function ready() { cards(); if (document.getElementById('hv2')) { sync(); } paint(); }
+  /* 勳章頁最上面那張「創作者專屬」 */
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-md-creator]'); if (!b || b.disabled) return;
+    var on = b.getAttribute('aria-pressed') !== 'true', say = b.querySelector('em'); b.disabled = true;
+    save('creator', on ? 'genesis' : '', b.dataset.csrf).then(function () { b.setAttribute('aria-pressed', String(on)); say.textContent = on ? '拿下來' : '換上'; })
+      .catch(function () { say.textContent = '再按一次'; }).then(function () { b.disabled = false; });
+  });
+
+  // 進場的光點動畫 (page-anim.js) 看這個記號讓開，原本的白線也先藏起來，不會閃一下。
+  var hide = document.createElement('style'); hide.textContent = ':root[data-creator-look] #hv2 .duel-me{opacity:0!important}'; document.head.appendChild(hide);
+  flag(wantsCreator());
+  function ready() { fresh = fresh || place !== location.pathname; place = location.pathname; cards(); if (document.getElementById('hv2')) { sync(); } paint(); }
   window.StockBotRewards = { open: open, took: took };
   document.addEventListener('stockbot:pagecontentready', ready);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
