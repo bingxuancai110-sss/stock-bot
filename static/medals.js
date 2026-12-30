@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   if (window.StockBotMedals) return;
-  var V = '2', OUT = 'cubic-bezier(.22,.8,.26,1)';
+  var V = '3', OUT = 'cubic-bezier(.22,.8,.26,1)';
   var CHECK = 'stockbot-medals-check', COUNT = 'stockbot-medals-count';
   var still = matchMedia('(prefers-reduced-motion: reduce)'), stage = null, maps = {};
   var SPARK = { gold: ['#ffe9a8', '#ffc23d', '#fff'], silver: ['#fff', '#cfdcf0', '#8fb4e8'], rose: ['#ffd9c7', '#ff9c78', '#fff'], iris: ['#8ff0ff', '#ff9be8', '#fff2a8', '#b8a6ff'] };

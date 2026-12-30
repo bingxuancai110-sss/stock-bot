@@ -217,12 +217,26 @@ def test_name_look_ignores_unknown_values():
 
 
 def test_reward_art_exists_for_every_reward():
-    fx = (ROOT / "static" / "medal-fx.js").read_text(encoding="utf-8")
+    lines = (ROOT / "static" / "medal-fx.js").read_text(encoding="utf-8")
+    scene = (ROOT / "static" / "medal-scene.js").read_text(encoding="utf-8")
     css = (ROOT / "static" / "medal-names.css").read_text(encoding="utf-8")
-    for reward in medals.REWARDS.values():
-        for kind, key in reward.items():
-            assert f"[data-md-name={key}]" in css if kind == "name" else re.search(rf"\b{key}\s*[:=]", fx), key
+    for group, reward in medals.REWARDS.items():
+        assert f"{reward['bg']}:['{group}'," in scene  # 主卡小標寫的是這一套的名字
+        for file in ("intro.mp4", "loop.mp4", "day.webp", "night.webp"):
+            assert (ROOT / "static" / "medal-scenes" / f"{reward['bg']}-{file}").stat().st_size > 3000
+        assert re.search(rf"\b{reward['line']}\s*[:=]", lines) and re.search(rf"\b{reward['line']}:\{{a:", scene)
+        assert "name" not in reward or f"[data-md-name={reward['name']}]" in css
     assert (ROOT / "static" / "medals" / "rewards.webp").stat().st_size > 3000
+
+
+def test_scene_timetable_matches_the_baked_videos():
+    script = (ROOT / "static" / "medal-scene.js").read_text(encoding="utf-8")
+    bake = (ROOT / "scripts" / "medal_scenes" / "bake.js").read_text(encoding="utf-8")
+    for name in ("T0", "T1", "X0", "X1"):
+        value = re.search(rf"\b{name} = ([\d.]+)", bake).group(1)
+        assert re.search(rf"\b{name}={re.escape(value)}\b", script), name
+    intro, blend = (float(re.search(rf"\b{n} = ([\d.]+)", bake).group(1)) for n in ("INTRO", "BLEND"))
+    assert float(re.search(r"LIVE=([\d.]+)", script).group(1)) == intro + blend
 
 
 def test_every_medal_has_art_and_same_colours_as_the_renderer():
@@ -240,7 +254,7 @@ def test_wired_into_the_app():
     assert "valid_web_csrf(uid)" in seen
     wear = MAIN[MAIN.index("def web_medals_wear(uid):"):][:1200]
     assert "valid_web_csrf(uid)" in wear and "medals.allowed(" in wear
-    assert '/static/medal-rewards.js?v=2' in MAIN and '/static/medal-names.css?v=1' in MAIN
+    assert '/static/medal-rewards.js?v=3' in MAIN and '/static/medal-names.css?v=1' in MAIN
     script = (ROOT / "static" / "medals.js").read_text(encoding="utf-8")
     assert f"var V = '{medals.ASSET}'" in script
 
