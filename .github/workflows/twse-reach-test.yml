@@ -1,0 +1,20 @@
+name: TWSE reachability test (temporary)
+on:
+  push:
+    branches: [claude/project-thread-90zdso]
+    paths: [.github/workflows/twse-reach-test.yml]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          for u in \
+            "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261230&selectType=ALL&response=json" \
+            "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date=20261230&type=ALLBUT0999&response=json" \
+            "https://openapi.twse.com.tw/v1/opendata/t187ap04_L" \
+            "https://www.twse.com.tw/rwd/zh/exRight/TWT49U?startDate=20261230&endDate=20261230&response=json"; do
+            curl -s -o /dev/null -m 30 -A "Mozilla/5.0" -w "%{http_code} %{size_download}B %{time_total}s $u\n" "$u" || echo "FAIL $u"
+            sleep 3
+          done
