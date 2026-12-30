@@ -132,8 +132,10 @@ def workbench_route_css():
 import push_pages  # noqa: F401 載入時登記網址或背景工作
 from site_switches import _maintenance_state
 import install_images
+import twse_relay  # 證交所連不上時的備援；載入時接管對證交所的要求
 
 install_images.register(app)
+twse_relay.register(app)
 
 
 @app.before_request
