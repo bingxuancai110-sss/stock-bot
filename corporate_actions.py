@@ -119,7 +119,7 @@ def _refresh_company_events(extra_events=None):
     if not events:
         return 0
     store = _company_event_store(strict=True)
-    first_build = not store.get("events")
+    first_build = "events" not in store  # 空的事件庫不算第一次，不然那天的提醒會漏掉
     store, added = company_events.merge(store, events, today, seen_at=now.isoformat(timespec="minutes"))
     if not added:
         return 0
