@@ -1,9 +1,9 @@
-"""公司行事曆、除權息、分割與法說提醒。"""
+"""除權息提醒、配股與分割自動調整。"""
 import demo_mode
 import requests
 import threading
 import time
-from company_stores import _COMPANY_EVENTS_CACHE, _company_cached, _company_event_store, _exdiv_schedule
+from company_stores import _company_event_store, _exdiv_schedule
 from datetime import date, timedelta
 from db_core import get_db_connection, release_db_connection
 from flask import make_response
@@ -16,7 +16,7 @@ from user_accounts import is_user_quiet_hours
 from web_app import app, web_login_required
 
 
-_COMPANY_EVENTS_JOB = {"at": 0.0, "conf_at": 0.0, "running": False}
+_COMPANY_EVENTS_JOB = {"at": 0.0, "running": False}
 
 
 @app.get("/web/api/exdiv-upcoming")
@@ -49,12 +49,6 @@ def web_exdiv_upcoming(uid):
     return response
 
 
-def _company_conferences(today):
-    import company_events
-    return _company_cached("conferences", 6 * 3600,
-                           lambda: company_events.fetch_conferences(requests, today)) or []
-
-
 def _holding_event_users(codes):
     """{代號: {使用者: 股數}}：只算真的持有的人；自選股的事件留在通知中心，不推播。"""
     if not codes:
@@ -74,15 +68,11 @@ def _holding_event_users(codes):
         out.setdefault(str(code), {})[str(user)] = int(shares)
     return out
 
-_EV_KIND_PREF = {"material": "evMaterial", "buyback": "evMaterial", "conference": "evConference",
-                 "insider": "evInsider", "exdiv": "evExdiv"}
-
-
 def _push_holding_events(events):
-    """把持股的事件推給有開對應開關的人：例行公告不推，同一次有好幾則就合成一則。"""
+    """把持股的除權息提醒推給有開開關的人；同一次有好幾則就合成一則。"""
     import company_events
     today = taiwan_today()
-    worth = [e for e in events if company_events.push_text(e, today=today)]
+    worth = [e for e in events if e.get("kind") == "exdiv"]
     if not worth:
         return 0
     holders = _holding_event_users({e["code"] for e in worth})
@@ -95,14 +85,14 @@ def _push_holding_events(events):
         try:
             if not _web_push_subscriptions(user) or is_user_quiet_hours(user):
                 continue
-            prefs = _web_push_event_prefs(user)
+            if not _web_push_event_prefs(user)["evExdiv"]:
+                continue
             texts, names, first = {}, {}, None
             for ev, shares in items:
-                if prefs.get(_EV_KIND_PREF.get(ev["kind"], "evMaterial"), True):
-                    first = first or ev
-                    title, body = company_events.push_text(ev, shares, today)
-                    texts.setdefault(title, body)
-                    names[title] = ev.get("name") or ev["code"]
+                first = first or ev
+                title, body = company_events.push_text(ev, shares, today)
+                texts.setdefault(title, body)
+                names[title] = ev.get("name") or ev["code"]
             if len(texts) == 1:
                 title, body = next(iter(texts.items()))
                 sent += send_web_push(user, title, body, f"/web/stock-analysis?code={first['code']}", tag="ev-" + first["id"])
@@ -115,45 +105,30 @@ def _push_holding_events(events):
 
 
 def _refresh_company_events(extra_events=None):
-    """收新的重大訊息／董監申報轉讓／法說會進事件庫，並推播新事件。第一次建庫只存不推。"""
+    """晚上把明天要除權息的收進事件庫，並推播新的。第一次建庫只存不推。"""
     import company_events
     now = taiwan_now()
     today = now.date()
-    store = _company_event_store(strict=True)
     events = list(extra_events or [])
-    if extra_events is None:
+    if extra_events is None and now.hour >= 18:
         try:
-            events += company_events.fetch_daily(requests)
+            import exdividend
+            events += exdividend.reminder_events(_exdiv_schedule(), today, is_twse_trading_day)
         except Exception as exc:
-            print("⚠️ 每日重大訊息／申報轉讓抓取失敗：%s" % type(exc).__name__, flush=True)
-        if time.time() - _COMPANY_EVENTS_JOB["conf_at"] > 6 * 3600:
-            try:
-                conf = company_events.fetch_conferences(requests, today)
-                _COMPANY_EVENTS_CACHE["conferences"] = (time.time(), conf)
-                # 已經開過的法說會不當成新事件，只把還沒開的收進事件庫。
-                events += [e for e in conf if e["day"] >= today.isoformat()]
-                _COMPANY_EVENTS_JOB["conf_at"] = time.time()
-            except Exception as exc:
-                print("⚠️ 法說會一覽抓取失敗：%s" % type(exc).__name__, flush=True)
-        if now.hour >= 18:
-            try:
-                import exdividend
-                schedule = _exdiv_schedule()
-                events += exdividend.reminder_events(schedule, today, is_twse_trading_day)
-            except Exception as exc:
-                print("⚠️ 除權息提醒整理失敗：%s" % type(exc).__name__, flush=True)
-    first_build = not store.get("events")
+            print("⚠️ 除權息提醒整理失敗：%s" % type(exc).__name__, flush=True)
+    if not events:
+        return 0
+    store = _company_event_store(strict=True)
+    first_build = "events" not in store  # 空的事件庫不算第一次，不然那天的提醒會漏掉
     store, added = company_events.merge(store, events, today, seen_at=now.isoformat(timespec="minutes"))
-    # 法說會不在公布時吵，前一個交易日晚上才提醒一次
-    due = company_events.conferences_due(store, today, is_twse_trading_day) if now.hour >= 18 else []
-    if not added and not due:
+    if not added:
         return 0
     _save_shared_data_snapshot(company_events.STORE_KEY, store, data_date=today,
-                               source_meta={"source": "MOPS/TWSE/TPEx 公司動態"})
+                               source_meta={"source": "TWSE/TPEx 除權除息預告表"})
     if first_build:
-        print("✅ 公司動態事件庫建立：%s 筆（第一次不推播）" % len(added), flush=True)
+        print("✅ 持股事件庫建立：%s 筆（第一次不推播）" % len(added), flush=True)
         return 0
-    return _push_holding_events([e for e in added if e["kind"] != "conference"] + due)
+    return _push_holding_events(added)
 
 
 def apply_official_exright(user_id, code, ex_date, ratio, label="除權", desc=None, allow_reverse=False):
@@ -321,7 +296,7 @@ def _queue_company_events(now):
         try:
             _refresh_company_events()
         except Exception as exc:
-            print("⚠️ 公司動態更新失敗：%s" % type(exc).__name__, flush=True)
+            print("⚠️ 除權息提醒更新失敗：%s" % type(exc).__name__, flush=True)
         try:
             _run_official_exrights()
         except Exception as exc:

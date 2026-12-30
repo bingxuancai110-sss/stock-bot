@@ -69,7 +69,7 @@ def test_line_query_replies_go_to_line_not_the_app():
 
 def test_switches_are_drawn_so_site_styles_cannot_hide_state():
     src = source()
-    assert src.count('class="push-switch-input" data-push-pref=') == 11
+    assert src.count('class="push-switch-input" data-push-pref=') == 8
     css = (ROOT / "static" / "push-settings.css").read_text(encoding="utf-8")
     assert ".push-switch-input:checked + .push-switch{background:#34C759}" in css
     js = (ROOT / "static" / "push-settings.js").read_text(encoding="utf-8")
@@ -95,10 +95,10 @@ def test_market_news_is_one_row_a_day_and_stays_out_of_the_bell():
 
 def test_own_notices_come_first_and_many_of_a_kind_share_a_row():
     def event(n):
-        return ("2026-12-18", {"title": f"測試{n} 2330", "badge": "重大訊息", "headline": f"測試{n} 要減資", "brief": f"減資 {n}%", "detail": f"內容{n}", "event_key": str(n), "evidence": {"code": "2330"}})
+        return ("2026-12-18", {"title": f"測試{n} 2330", "badge": "除權息", "headline": f"測試{n} 要除息", "brief": f"配息 {n} 元", "detail": f"內容{n}", "event_key": str(n), "evidence": {"code": "2330"}})
     html = _center({"holding_events": [event(n) for n in range(5)], "radar": [_batch("2026-12-18", "12:05", [STRONG])]})
     assert html.count('<article class="notice-row"') == 2
-    assert html.index("持股事件 5 則") < html.index("市場動態") and "減資 4%" in html
+    assert html.index("持股事件 5 則") < html.index("市場動態") and "配息 4 元" in html
     assert len(html.split('data-notice-ids="', 1)[1].split('"', 1)[0].split()) == 5
     assert _center({"holding_events": [event(1), event(2)]}).count('<article class="notice-row"') == 2
 
@@ -123,32 +123,17 @@ def test_a_single_notice_opens_its_page_directly_and_etf_rows_say_which_way():
     assert "短線升到第 3 名" in html and "原本第 5 名，近 30 天報酬 +4.20%" in html and "/web/leaderboard?board=short" in html
 
 
-def test_routine_announcements_wait_at_the_back_and_do_not_ring():
-    from company_events import notice_event
-    def event(n, title, **more):
-        return ("2026-12-18", notice_event({"id": n, "code": "2330", "name": "台積電", "kind": "material", "day": "2026-12-18", "title": title, **more}))
-    html = _center({"holding_events": [event("a", "代子公司公告取得機器設備"), event("b", "公告本公司董事會決議辦理現金增資"),
-                                       event("c", "公告本公司對基金會捐贈"),
-                                       event("d", "除息", kind="exdiv", day="2026-12-25", cash=6)]})
-    assert html.index("台積電 要現金增資") < html.index("台積電 12/25 除息") < html.index("例行公告 2 則") and "每股配 6 元" in html
-    assert len(html.split('data-notice-ids="', 1)[1].split('"', 1)[0].split()) == 2
-
-
 def test_whats_coming_lists_own_dates_in_order():
     from datetime import date
     from company_events import upcoming
-    store = {"events": {"a": {"kind": "conference", "code": "2382", "name": "廣達", "day": "2026-12-29", "time": "14:00"},
-                        "b": {"kind": "conference", "code": "9999", "name": "別人的", "day": "2026-12-20"},
-                        "c": {"kind": "conference", "code": "2382", "name": "廣達", "day": "2026-12-17"}}}
     schedule = [{"code": "2454", "name": "聯發科", "ex_date": "2026-12-19", "kind": "息", "cash": 29.0, "stock": 0.0},
                 {"code": "2382", "name": "廣達", "ex_date": "2027-01-05", "kind": "息", "cash": 0.0, "stock": 0.0},
                 {"code": "2382", "name": "廣達", "ex_date": "2027-06-30", "kind": "息", "cash": 9.0, "stock": 0.0}]
-    rows = upcoming(store, schedule, {"2454": 20, "2382": 0}, date(2026, 12, 18))
+    rows = upcoming(schedule, {"2454": 20, "2382": 0}, date(2026, 12, 18))
     assert [(day, name, what, detail) for day, name, what, detail, _code in rows] == [
-        ("2026-12-19", "聯發科", "除息", "每股配 29 元，約領 580 元"), ("2026-12-29", "廣達", "法說會", "14:00 開始"),
-        ("2027-01-05", "廣達", "除息", "配多少還沒公布")]
+        ("2026-12-19", "聯發科", "除息", "每股配 29 元，約領 580 元"), ("2027-01-05", "廣達", "除息", "配多少還沒公布")]
     html = _center({"ahead": rows})
-    assert "接下來 3 件事<small>明天 聯發科 除息</small>" in html and "12/29<small>週二</small>" in html
+    assert "接下來 2 件事<small>明天 聯發科 除息</small>" in html and "<small>週二</small>" in html
     assert "接下來" not in _center({}) and "接下來" not in _center({"ahead": rows}, "radar")
 
 

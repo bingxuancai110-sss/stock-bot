@@ -157,7 +157,7 @@ def _inside(cards):
     return "".join(out)
 
 
-TITLES = {"caution": "避雷", "etf": "這檔 ETF", "trend": "股價/技術面", "chips": "法人/籌碼", "cost": "大家的成本", "revenue": "營收", "profit": "獲利", "value": "估值", "events": "公告/新聞"}
+TITLES = {"caution": "避雷", "etf": "這檔 ETF", "trend": "股價/技術面", "chips": "法人/籌碼", "cost": "大家的成本", "revenue": "營收", "profit": "獲利", "value": "估值", "news": "新聞"}
 
 
 def _named(row):
@@ -202,12 +202,74 @@ def _profit_row(profit, card):
     return _row("profit", "有沒有賺錢？", line, _bars(values, None if min(values) < 0 else "wbv-b-now", len(values) - 4), word, tone, _inside([card]))
 
 
-def _chips_row(chips, cards, until=""):
+DAY_SPANS = (1, 3, 5, 10)
+INST_DAYS_CSS = """
+.idv{margin:0 0 14px}
+.idv>input{position:absolute!important;width:1px!important;height:1px!important;min-width:0!important;margin:0!important;padding:0!important;border:0!important;opacity:0;pointer-events:none;-webkit-appearance:none;appearance:none}
+.idv-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:3px;margin:0 0 10px;border-radius:11px;background:var(--st-soft,#eef2f5)}
+.idv-tabs label{display:flex;align-items:center;justify-content:center;min-height:36px;border-radius:9px;font-size:13px;font-weight:700;color:var(--st-ink-soft,#5b6976);cursor:pointer}
+.idv-p{display:none}
+.idv-p>p{margin:0 0 6px;font-size:12px;color:var(--st-ink-faint,#7b8795)}
+.idv-n{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center}
+.idv-n span{font-size:12px;color:var(--st-ink-faint,#7b8795)}
+.idv-n b{display:block;margin-top:2px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--st-ink,#1d2939)}
+.idv-more{margin:8px 0 0!important}
+.p4-inst{margin:14px 0 0;padding:12px 0 0;border-top:1px solid var(--st-line,#e6ebef)}
+.p4-inst>h4{margin:0 0 9px!important;font-size:14px}
+.idv-more>summary{display:flex!important;align-items:center;justify-content:space-between;min-height:40px!important;padding:6px 0!important;font-size:13px;font-weight:700;color:var(--st-ink-soft,#5b6976);cursor:pointer}
+.idv-d{border-top:1px solid var(--st-line,#e6ebef)}
+.idv-d div{display:grid;grid-template-columns:44px repeat(4,minmax(0,1fr));gap:4px;padding:7px 0;border-bottom:1px solid var(--st-line,#e6ebef);font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums;color:var(--st-ink,#1d2939)}
+.idv-d div>:first-child{text-align:left}
+.idv-d .idv-h{font-size:11.5px;color:var(--st-ink-faint,#7b8795)}
+.idv .idv-up{color:var(--st-up,#d93025)!important;-webkit-text-fill-color:currentColor!important}
+.idv .idv-down{color:var(--st-down,#17845b)!important;-webkit-text-fill-color:currentColor!important}
+""" + "".join(f'.idv>input:nth-of-type({i}):checked~.idv-p:nth-of-type({i + 1}){{display:block}}'
+              f'.idv>input:nth-of-type({i}):checked~.idv-tabs label:nth-of-type({i}){{background:var(--st-surface,#fff);color:var(--st-ink,#1d2939);box-shadow:0 1px 3px rgba(20,40,60,.14)}}'
+              f'.idv>input:nth-of-type({i}):focus-visible~.idv-tabs label:nth-of-type({i}){{outline:2px solid var(--st-accent,#1c5a86)}}'
+              for i in range(1, len(DAY_SPANS) + 1))
+
+
+def _md(day):
+    return f"{int(day[5:7])}/{int(day[8:10])}"
+
+
+def _lots_cell(value, tag="b"):
+    tone = "up" if value > 0 else "down" if value < 0 else ""
+    return f'<{tag}{f""" class="idv-{tone}" """.rstrip() if tone else ""}>{f"{value:+,.0f}" if value else "0"}</{tag}>'
+
+
+def inst_days(code, rows):
+    """三大法人各買賣幾張：當日、3、5、10 日切換，下面一天一列。rows 由舊到新：[(日期, 外資, 投信, 自營商, 合計)]。"""
+    rows = [(str(r[0])[:10], *(float(x or 0) for x in r[1:5])) for r in rows or []][-DAY_SPANS[-1]:]
+    if not rows:
+        return '<p class="wbv-line">還沒有這檔的法人買賣資料</p>'
+    name = "idv-" + escape(code, quote=True)
+    spans = DAY_SPANS
+    inputs = "".join(f'<input type="radio" name="{name}" id="{name}-{n}"{" checked" if n == spans[0] else ""}>' for n in spans)
+    labels = "".join(f'<label for="{name}-{n}">{"當日" if n == 1 else f"{n} 日"}</label>' for n in spans)
+    panels = ""
+    for n in spans:
+        part = rows[-n:]
+        when = _md(part[-1][0]) + " 當天" if len(part) == 1 else f"{_md(part[0][0])} 到 {_md(part[-1][0])}，{len(part)} 天合計"
+        cells = "".join(f'<span>{title}{_lots_cell(sum(r[k] for r in part))}</span>' for k, title in enumerate(("外資", "投信", "自營商", "合計"), 1))
+        panels += f'<div class="idv-p"><p>{when}，＋買 －賣（張）</p><div class="idv-n">{cells}</div></div>'
+    days = "".join(f'<div><span>{_md(r[0])}</span>{"".join(_lots_cell(v, "span") for v in r[1:5])}</div>' for r in reversed(rows))
+    return (f'<style>{INST_DAYS_CSS}</style><div class="idv">{inputs}<div class="idv-tabs">{labels}</div>{panels}'
+            f'<details class="idv-more"><summary>看每天各買賣幾張</summary><div class="idv-d"><div class="idv-h"><span>每天</span><span>外資</span><span>投信</span><span>自營</span><span>合計</span></div>{days}</div></details></div>')
+
+
+def _chips_row(chips, cards, code=""):
+    """有 code 是個股頁：先看當日張數；沒有的是選股工作台內頁，維持十日合計。"""
     word, tone = wb_flow.side_word(chips)
-    act = "買" if chips["total"] > 0 else "賣"
-    keep = [c for i, c in enumerate(cards) if not i or "散戶和大戶呢？" in c]
-    return _row("chips", "誰在買、誰在賣？", f'{chips["count"]} 天{act} {abs(chips["total"]):,.0f} 張' + (f"（只到 {until}）" if until else ""), _bars(chips["bars"], pale=len(chips["bars"]) - chips["count"]),
-                word if word == "拉鋸" else "法人" + word, tone, _inside(keep))
+    keep = [c for i, c in enumerate(cards) if (not i and not code) or "散戶和大戶呢？" in c]
+    if code:
+        day, last = chips["daily"][-1][0], chips["daily"][-1][4]
+        line, mark = f'{_md(day)} {"買" if last > 0 else "賣"} {abs(last):,.0f} 張', f'{chips["count"]} 天{word}'
+        body = f'<div class="sp-in">{inst_days(code, chips["daily"])}</div>'
+    else:
+        line = f'{chips["count"]} 天{"買" if chips["total"] > 0 else "賣"} {abs(chips["total"]):,.0f} 張'
+        mark, body = word if word == "拉鋸" else "法人" + word, ""
+    return _row("chips", "誰在買、誰在賣？", line, _bars(chips["bars"], pale=len(chips["bars"]) - chips["count"]), mark, tone, body + _inside(keep))
 
 
 def _levels(kline):
@@ -297,28 +359,10 @@ def chips_rows(d):
     return out
 
 
-def _clean(text):
-    """公告原文常在中文字中間斷行；英文名稱、日期時間之間的空格留著。"""
-    return re.sub(r"(?<![!-~])\s+|\s+(?![!-~])", "", re.sub(r"\s+", " ", str(text or "").strip()))
-
-
-def _event_title(event):
-    """法說會的標題自己帶日期；前面已經寫了日期，就只留時間。"""
-    if event.get("kind") == "conference":
-        return f'法說會 {event.get("time") or ""}'.strip()
-    return _clean(event["title"])
-
-
-def _events_row(code, events, late):
-    """events: [(分類, 事件)]，來自 company_events.pick()；late=公告還沒抓完。新聞比較慢，展開區裡另外載入。"""
-    empty = "公告還在整理，等一下再打開看看" if late else "近 60 天沒有重大訊息、法說會、庫藏股或董監轉讓"
-    items = "".join(
-        f'<li><b>{escape(_event_title(e))}</b><p>{int(e["day"][5:7])}/{int(e["day"][8:10])} {escape(tag)}'
-        + (f'：<span>{escape(_clean(e["detail"])[:120])}</span>' if e.get("detail") else "") + "</p></li>" for tag, e in events)
-    line = f'{int(events[0][1]["day"][5:7])}/{int(events[0][1]["day"][8:10])} {_event_title(events[0][1])}' if events else "公告還在整理" if late else "近 60 天沒有公告"
-    body = (f'<ul class="wbf-next sp-news">{items}</ul>' if items else f'<p class="wbv-line">{empty}</p>') + (
-        f'<div data-lazy-src="/web/api/stock-news?code={escape(code)}" data-lazy-quiet></div>')
-    return _row("events", TITLES["events"], line, "", f"{len(events)} 則" if events else "看新聞", "soft", f'<div class="sp-in">{body}</div>')
+def _news_row(code):
+    """新聞比較慢，展開區裡另外載入。"""
+    body = f'<div data-lazy-src="/web/api/stock-news?code={escape(code)}"></div>'
+    return _row("news", TITLES["news"], "近三天的相關新聞", "", "看新聞", "soft", f'<div class="sp-in">{body}</div>')
 
 
 def etf_factors(row):
@@ -377,7 +421,7 @@ def _etf_row(periods):
     return _row("etf", TITLES["etf"], line, "", word, tone, body)
 
 
-def render_answers(code, value, chips, kline, events, late=False, inst_until="", etf=None, warned=None):
+def render_answers(code, value, chips, kline, inst_until="", etf=None, warned=None):
     """每一項都可以是 None（資料讀不到或這檔沒有，例如 ETF 沒有營收），那一題就不列。"""
     rows = {}
     if found := caution.detail(warned):
@@ -395,26 +439,25 @@ def render_answers(code, value, chips, kline, events, late=False, inst_until="",
         if value["profit"]:
             rows["profit"] = _profit_row(value["profit"], next(cards))
     if chips:
-        rows["chips"] = _chips_row(chips, _split(wb_flow.render_chips(chips)[1]), inst_until)
+        rows["chips"] = _chips_row(chips, _split(wb_flow.render_chips(chips)[1]), code)
     rows["cost"] = _row("cost", "", "現在的股東買在哪，漲跌到哪裡要處理", "", "看分布", "soft", '<div data-sp-cost class="sp-hold">計算中…</div>')
     if kline:
         rows["trend"] = _trend_row(kline)
-    if events is not None:
-        rows["events"] = _events_row(code, events, late)
+    rows["news"] = _news_row(code)
     verdict = value["verdict"] if value else chips["verdict"] if chips else kline["verdict"] if kline else ""
     risk = risk_text(kline, chips if value else None)
-    return (f'<section class="wbk-card sp-qa" data-verdict="{escape(verdict, quote=True)}" data-risk="{escape(risk, quote=True)}"{" data-late" if late else ""}{" data-behind" if chips and inst_until else ""}>'
+    return (f'<section class="wbk-card sp-qa" data-verdict="{escape(verdict, quote=True)}" data-risk="{escape(risk, quote=True)}"{" data-behind" if chips and inst_until else ""}>'
             f'{"".join(_named(rows[key]) for key in TITLES if key in rows)}</section>')
 
 
 def render_news(items):
     """items: [(標題, 來源, 連結)]。"""
     if not items:
-        return ""
+        return '<p class="wbv-line">近三天沒有相關新聞</p>'
     rows = "".join(
         f'<li><a href="{escape(link, quote=True)}" target="_blank" rel="noopener"><b>{escape(title)}</b><p>{escape(source)}</p></a></li>' if LINK.match(link or "")
         else f"<li><b>{escape(title)}</b><p>{escape(source)}</p></li>" for title, source, link in items)
-    return f'<h5>相關新聞</h5><ul class="wbf-next sp-news">{rows}</ul>'
+    return f'<ul class="wbf-next sp-news">{rows}</ul>'
 
 
 # 內容是晚一點才載入的：載好後補上結論、打開網址指定的那一題，點開走勢才抓 K 線，技術指標接在圖下面。
@@ -440,14 +483,12 @@ SCRIPT = """<script>(function(){
     fetch('/web/api/chip-bins?code='+encodeURIComponent(code),{credentials:'same-origin'}).then(function(r){if(!r.ok)throw 0;return r.text()})
       .then(function(html){box.className='';box.innerHTML=html}).catch(function(){box.className='';delete box.dataset.ready;box.textContent='暫時讀不到，收起來再點一次。'});
   },true);
-  var tabs={cost:'cost',fund:'revenue',industry:'value',chips:'chips',tdcc:'chips',tech:'trend',events:'events'};
-  /* 開頁時公告還沒抓完，或法人還是前一天的：晚一點只換那一列，已經點開的維持點開 */
+  var tabs={cost:'cost',fund:'revenue',industry:'value',chips:'chips',tdcc:'chips',tech:'trend',events:'news'};
+  /* 法人還是前一天的：晚一點只換那一列，已經點開的維持點開 */
   function late(key){
     var old=root.querySelector('[data-q="'+key+'"]');if(!old||!root.isConnected)return;
-    fetch('/web/api/stock-page?'+(key==='events'?'part=events&':'')+'code='+encodeURIComponent(code),{credentials:'same-origin'}).then(function(r){return r.ok?r.text():''}).then(function(html){
+    fetch('/web/api/stock-page?code='+encodeURIComponent(code),{credentials:'same-origin'}).then(function(r){return r.ok?r.text():''}).then(function(html){
       var box=document.createElement('div');box.innerHTML=html;var row=box.querySelector('[data-q="'+key+'"]');if(!row||(key==='chips'&&box.querySelector('[data-behind]')))return;
-      var news=old.querySelector('[data-lazy-src]'),slot=row.querySelector('[data-lazy-src]');
-      if(news&&slot)slot.replaceWith(news);
       row.open=old.open;old.replaceWith(row);
     }).catch(function(){});
   }
@@ -466,7 +507,6 @@ SCRIPT = """<script>(function(){
     var risk=root.querySelector('[data-sp-risk]');
     if(risk&&qa.dataset.risk){risk.innerHTML='<b>要留意</b>';risk.appendChild(document.createTextNode(qa.dataset.risk));risk.hidden=false}
     root.classList.remove('sp-loading');
-    if('late' in qa.dataset)setTimeout(function(){late('events')},4000);
     if('behind' in qa.dataset)setTimeout(function(){late('chips')},25000);
     var q=root.querySelector('[data-q="'+tabs[new URLSearchParams(location.search).get('tab')]+'"]');
     if(q){q.open=true;requestAnimationFrame(function(){q.scrollIntoView({block:'start'})})}

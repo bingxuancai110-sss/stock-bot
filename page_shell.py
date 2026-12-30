@@ -1883,12 +1883,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/review-boot.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261228-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1230">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1230b">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-38">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-8">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-13">
-<script defer src="/static/onboarding-tour.js?v=home-1229"></script>
-<script defer src="/static/push-invite.js?v=3"></script>
+<script defer src="/static/onboarding-tour.js?v=home-1230"></script>
+<script defer src="/static/push-invite.js?v=4"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <div id="page-nav-loader" aria-hidden="true">
   <div class="nav-loader-card">

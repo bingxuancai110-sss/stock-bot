@@ -308,7 +308,7 @@ def build_chips(inst_rows, bars, margin=None, qfii=None, tdcc=None, issued=None)
     main = max((foreign, trust), key=lambda p: abs(sum(p["bars"])))
     cost = _cost(main["name"], list(zip((r[0] for r in rows), main["bars"])), closes)
     span = [closes[r[0]] for r in rows if r[0] in closes] + ([price] if price else [])
-    return {"day": rows[-1][0], "count": count, "people": people, "total": total, "buy": buy, "sell": sell, "share": share, "price": price,
+    return {"day": rows[-1][0], "daily": rows[-WINDOW:], "count": count, "people": people, "total": total, "buy": buy, "sell": sell, "share": share, "price": price,
             "before": bars[-2][1] if bars and len(bars) > 1 else None, "price_day": str(bars[-1][0])[:10] if bars else "",
             "issued": total * 1000 / issued * 100 if issued else None, "amount": total * price / 1e5 if price else None,
             "bars": [r[4] for r in rows], "cost": cost, "low": min(span) if span else None, "high": max(span) if span else None, "length": len(rows),

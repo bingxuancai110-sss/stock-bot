@@ -1024,7 +1024,7 @@ def build_news_digest(user_id, base_url=None):
 
     url = _line_feature_web_url(user_id, "news", base_url)
     if not records:
-        return _line_card("自選股沒有新聞", line_cards.message("新聞", "自選股沒有新聞", ["近一天半"], [url and line_cards.link("看每檔的公告", url)]))
+        return _line_card("自選股沒有新聞", line_cards.message("新聞", "自選股沒有新聞", ["近一天半"], [url and line_cards.link("看每檔的新聞", url)]))
     shown = records[:line_cards.MAX_ROWS]
     asked = list(dict.fromkeys(row[0] for row in shown))
     moves, _day = _line_moves(asked, _line_try("報價", lambda: get_realtime_stocks_bulk(asked, workers=3, rng="5d", request_timeout=5), {}) or {})

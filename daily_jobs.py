@@ -1502,7 +1502,7 @@ def _market_monitor_tick():
         try:
             _queue_company_events(now)
         except Exception as exc:
-            print(f"公司動態排程暫緩：{type(exc).__name__}", flush=True)
+            print(f"除權息與配股排程暫緩：{type(exc).__name__}", flush=True)
         try:
             _queue_t86_revision(now)
             _queue_otc_fill(now)

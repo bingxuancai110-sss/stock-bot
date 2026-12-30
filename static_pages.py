@@ -60,7 +60,7 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
 
   <ul class="push-benefits" data-push-benefits hidden>
     <li><b>關鍵價位</b>持股跌破支撐、成本或站上壓力才通知</li>
-    <li><b>持股大事</b>除權息、法說會前一天提醒，重大訊息也會通知</li>
+    <li><b>持股大事</b>除權息前一天提醒</li>
     <li><b>不用 LINE</b>像一般 App 一樣直接跳出來</li>
   </ul>
   <button type="button" class="push-primary" data-push-enable hidden>開啟手機通知</button>
@@ -88,12 +88,6 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     <div class="push-group-title">持股事件</div>
     <label class="push-row"><span><b>快除權息</b><small>前一天晚上提醒，寫出大約領多少</small><em class="push-ch" data-push-chip="evExdiv"></em></span>
       <input type="checkbox" class="push-switch-input" data-push-pref="evExdiv"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>重大訊息</b><small>增減資、併購、換董事長、買庫藏股等大事才通知</small><em class="push-ch" data-push-chip="evMaterial"></em></span>
-      <input type="checkbox" class="push-switch-input" data-push-pref="evMaterial"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>法說會</b><small>開會前一天晚上提醒</small><em class="push-ch" data-push-chip="evConference"></em></span>
-      <input type="checkbox" class="push-switch-input" data-push-pref="evConference"><i class="push-switch" aria-hidden="true"></i></label>
-    <label class="push-row"><span><b>董監申報賣股</b><small>要在市場上賣才通知，贈與、信託不算</small><em class="push-ch" data-push-chip="evInsider"></em></span>
-      <input type="checkbox" class="push-switch-input" data-push-pref="evInsider"><i class="push-switch" aria-hidden="true"></i></label>
     <div class="push-row push-fixed"><span><b>配股／分割自動調股數</b><small>股數有變動一定通知，不能關</small><em class="push-ch" data-push-chip="exright"></em></span></div>
     <div class="push-group-title">不打擾</div>
     <label class="push-row"><span><b>靜音時段</b><small data-push-quiet-text>23:00–07:00 不打擾</small><em class="push-ch is-both">LINE 和 App 都不發</em></span>
@@ -108,5 +102,5 @@ PUSH_SETTINGS_CARD_HTML = """<link rel="stylesheet" href="/static/push-settings.
     </div>
   </div>
 </section>
-<script src="/static/push-settings.js?v=17" defer></script>
+<script src="/static/push-settings.js?v=18" defer></script>
 """

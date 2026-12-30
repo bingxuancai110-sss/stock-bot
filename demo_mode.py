@@ -24,7 +24,7 @@ PAGES = frozenset({
     "/web/active-etf/leader.json", "/web/active-etf/shadow-funds.json", "/web/active-etf/lookup-suggestions",
 })
 APIS = frozenset("/web/api/" + name for name in (
-    "chip-bins", "exdiv-upcoming", "home-chips", "home-watch", "live-quotes", "market-pulse",
+    "chip-bins", "exdiv-upcoming", "home-chips", "home-watch", "inst-days", "live-quotes", "market-pulse",
     "portfolio/intraday", "positions/crash", "positions/factors", "positions/history", "positions/intraday",
     "positions/quotes", "positions/risk", "positions/trim", "pick-factors",
     "stock-chips", "stock-compare", "stock-news", "stock-page", "stock-quarterly", "stock-resolve", "stocks/marks",

@@ -54,12 +54,6 @@ def test_exright_record_hides_the_admin_note():
     assert trade_journal.shown("看好") == "看好" and not trade_journal.is_system("看好") and not trade_journal.is_system(None)
 
 
-def test_conference_row_writes_the_date_once():
-    event = {"kind": "conference", "day": "2026-12-07", "time": "14:30", "title": "法說會 12/7 14:30", "detail": ""}
-    out = stock_page._events_row("2330", [("法說會", event)], False)
-    assert "12/7 法說會 14:30" in out and "法說會12/7" not in out
-
-
 def test_paper_medal_shortfall_matches_the_positions_page():
     snaps = [{"date": date(2026, 12, 24), "value": 128372, "cost": 154310, "taiex": 1}]
     out = medals.evaluate(date(2026, 12, 24), snaps, [], [], [], [], str, unrealized=-26343)

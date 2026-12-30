@@ -27,7 +27,7 @@ def job_ns(**extra):
     ns = {"threading": threading, "time": time, "ThreadPoolExecutor": ThreadPoolExecutor,
           "_STOCK_PAGE_CACHE": {}, "_STOCK_PAGE_JOBS": {}, "_STOCK_PAGE_LOCK": threading.Lock(),
           "_WB_KLINE_LOCK": threading.Lock(), "_is_taiwan_intraday_window": lambda: False,
-          "_cached_mis_quotes": lambda codes: {}, "_stock_events": lambda code: []}
+          "_cached_mis_quotes": lambda codes: {}}
     ns.update(extra)
     ns.setdefault("_DAILY_BARS", None)
     ns.setdefault("_load_shared_data_snapshot", lambda *a, **k: None)

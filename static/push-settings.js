@@ -97,7 +97,7 @@
       exright: app ? ['走 App', 'app'] : ['只在持股頁顯示', 'off'],
       taiex: cfg.taiex && line ? ['走 LINE', 'line'] : (cfg.taiex ? ['帳號沒連 LINE，收不到', 'off'] : ['不會收到', 'off'])
     };
-    ['swing', 'monthly', 'trim', 'evExdiv', 'evMaterial', 'evConference', 'evInsider'].forEach(function (k) {
+    ['swing', 'monthly', 'trim', 'evExdiv'].forEach(function (k) {
       out[k] = !cfg[k] ? ['不會收到', 'off'] : (app ? ['走 App', 'app'] : ['開 App 通知才收得到', 'off']);
     });
     return out;
@@ -130,7 +130,7 @@
     // 開關顯示「收不收」：LINE 那一半開著也算開。
     var values = {anomaly: cfg.anomaly || cfg.lineAnomaly, quiet: cfg.quiet,
                   lineToo: cfg.lineToo, taiex: cfg.taiex, swing: cfg.swing, monthly: cfg.monthly, trim: cfg.trim,
-                  evExdiv: cfg.evExdiv, evMaterial: cfg.evMaterial, evConference: cfg.evConference, evInsider: cfg.evInsider};
+                  evExdiv: cfg.evExdiv};
     Array.prototype.forEach.call(switches, function (el) {
       el.checked = !!values[el.getAttribute('data-push-pref')];
       mark(el);
@@ -154,7 +154,7 @@
   function bindSettings() {
     var labels = {anomaly: '持股關鍵價位', quiet: '靜音時段', lineToo: 'LINE 同時發送',
                   taiex: '月線減碼提醒', swing: '波段每週換', monthly: '波段每月換', trim: '持股加減碼',
-                  evExdiv: '快除權息', evMaterial: '重大訊息', evConference: '法說會', evInsider: '董監申報賣股'};
+                  evExdiv: '快除權息'};
     function remember_current() { var m = recall(); if (m && m.cfg) remember({cfg: current}); }
     Array.prototype.forEach.call(switches, function (el) {
       el.addEventListener('change', function () {
