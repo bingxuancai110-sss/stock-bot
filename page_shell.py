@@ -1873,8 +1873,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/today.css?v=home-1235">
 <script defer src="/static/trade-completion.js?v=20261225-2"></script>
 <script defer src="/static/settings-theme.js?v=style-1225"></script>
-<script defer src="/static/medals.js?v=2"></script>
-<script defer src="/static/medal-rewards.js?v=2"></script>
+<script defer src="/static/medals.js?v=3"></script>
+<script defer src="/static/medal-rewards.js?v=3"></script>
 <script defer src="/static/industry-map.js?v=37"></script>
 <script defer src="/static/position-allocation.js?v=20261227-1"></script>
 <script defer src="/static/alloc-unroll.js?v=5"></script>
@@ -1883,7 +1883,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/review-boot.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261228-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1229b">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1230">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-38">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-8">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-13">

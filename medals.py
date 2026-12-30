@@ -20,7 +20,7 @@ GROUPS = (
     ("不硬凹", ("cutloss", "chute", "scale", "helmet", "boomerang")),
     ("存大錢", ("pocket", "paper", "million", "chest", "million2")),
 )
-# 集滿一套送的東西。畫面都在 static/medal-fx.js，名字樣式在 static/medal-names.css。
+# 集滿一套送的東西。主卡背景在 static/medal-scene.js (影片由 scripts/medal_scenes/ 先算好)，走勢線在 static/medal-fx.js，名字樣式在 static/medal-names.css。
 REWARDS = {
     "抱得住": {"bg": "forest", "line": "stardust", "name": "silver"},
     "贏大盤": {"bg": "onyx", "line": "bolt", "name": "iris"},
@@ -32,8 +32,8 @@ REWARDS = {
     "存大錢": {"bg": "mint", "line": "gold", "name": "gold"},
 }
 REWARD_NAMES = {
-    "bg": {"forest": "森林", "onyx": "黑金", "city": "夜景", "snow": "雪山", "dawn": "日出", "sea": "深海", "rain": "雨夜", "mint": "金庫"},
-    "line": {"stardust": "星光線", "bolt": "電光線", "neon": "霓虹線", "ice": "結霜線", "fire": "火光線", "water": "水光線", "rainbow": "彩虹線", "gold": "金線"},
+    "bg": {"forest": "森林", "onyx": "黑金", "city": "夜景", "snow": "雪山", "dawn": "火山", "sea": "深海", "rain": "雨後彩虹", "mint": "金庫"},
+    "line": {"stardust": "螢光線", "bolt": "電光線", "neon": "霓虹線", "ice": "結霜線", "fire": "火光線", "water": "水光線", "rainbow": "彩虹線", "gold": "金線"},
     "name": {"silver": "銀色名字", "iris": "虹彩名字", "crown": "皇冠名字", "gold": "金色名字"},
 }
 REWARD_KINDS = ("bg", "line", "name")
@@ -88,7 +88,7 @@ MEDALS = {
 STEADY = {"hold100", "hold200", "hold365", "hold3", "beat3", "beat6", "stay3", "sell5", "cutloss", "chute", "pocket", "chest", "paper", "million", "million2"}
 SEEN_KEY = "medals-seen:"
 WEAR_KEY = "medals-wear:"
-ASSET = "2"
+ASSET = "3"
 
 
 def scope(uid):

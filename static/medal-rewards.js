@@ -2,10 +2,9 @@
 (function () {
   'use strict';
   if (window.StockBotRewards) return;
-  var V = '1', WEAR = 'stockbot-medals-wear', TRIAL = 'stockbot-medals-trial';
+  var V = '2', WEAR = 'stockbot-medals-wear', TRIAL = 'stockbot-medals-trial';
   var still = matchMedia('(prefers-reduced-motion: reduce)'), synced = null, home = null, sheet = null, creator = null, place = null, fresh = false;
   var KINDS = { bg: '主卡背景', line: '走勢線', name: '排行榜名字' };
-  var VEIL = { rain: .12, dawn: .10, snow: .14, city: .12, mint: .12, onyx: .42 };
 
   function read(store, key) { try { return JSON.parse(store.getItem(key) || 'null'); } catch (e) { return null; } }
   function write(store, key, value) { try { value == null ? store.removeItem(key) : store.setItem(key, JSON.stringify(value)); } catch (e) { /* 無痕模式：只在這次有效 */ } }
@@ -17,56 +16,9 @@
     document.head.appendChild(el);
     return el.wait;
   }
-  function tools() { return Promise.all([need('script', '/static/medal-fx.js?v=' + V), need('link', '/static/medal-rewards.css?v=' + V), need('link', '/static/medal-names.css?v=' + V)]); }
+  function tools() { return Promise.all([need('script', '/static/medal-fx.js?v=' + V), need('script', '/static/medal-scene.js?v=' + V), need('link', '/static/medal-rewards.css?v=' + V), need('link', '/static/medal-names.css?v=' + V)]); }
   function ratio(most) { return Math.min(most, window.devicePixelRatio || 1); }
   function canvas(name, w, h, k) { var c = document.createElement('canvas'); c.className = name; c.width = Math.round(w * k); c.height = Math.round(h * k); c.setAttribute('aria-hidden', 'true'); return c; }
-
-  /* 一張卡上的兩層：背景 (最底)、走勢線。line() 回傳目前走勢線的取樣點。 */
-  function dress(card, line) {
-    var bg = null, bgId = '', lineId = '', back = null, veil = null, fx = null, effect = null, raf = 0, before = 0, lastBg = 0, start = performance.now(), touched = start, seen = true;
-    var eye = window.IntersectionObserver && new IntersectionObserver(function (e) { seen = e[e.length - 1].isIntersecting; wake(); });
-    if (eye) eye.observe(card);
-    function size() { return [card.clientWidth, card.clientHeight]; }
-    function wake() { touched = performance.now(); if (!raf && card.isConnected) { before = 0; raf = requestAnimationFrame(tick); } }
-    function tick(now) {
-      raf = 0;
-      if (!card.isConnected) { stop(); return; }
-      if (document.hidden || !seen) return;
-      var dt = Math.min(.04, (now - (before || now)) / 1000), box = size(); before = now;
-      if (back && bg && (Math.abs(back.w - box[0]) > 1 || Math.abs(back.h - box[1]) > 1)) fit(back, box);
-      if (bg && now - lastBg > 32) { lastBg = now; bg(12 + Math.max(0, now - start) / 1600); }
-      if (effect) {
-        if (fx.w !== box[0] || fx.h !== box[1]) fit(fx, box);
-        var points = line(), pen = clear(fx);
-        if (points && points.length > 1) effect(pen, points, Math.max(0, now - fx.born) / 1000, dt);
-      }
-      // 沒人動手機一分鐘就停在原地，省電；碰一下再動。
-      if ((bg || effect) && !still.matches && now - touched < 60000) raf = requestAnimationFrame(tick);
-    }
-    function fit(c, box) { c.width = Math.round(box[0] * c.k); c.height = Math.round(box[1] * c.k); c.w = box[0]; c.h = box[1]; }
-    function clear(c) { var x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height); x.setTransform(c.k, 0, 0, c.k, 0, 0); x.globalAlpha = 1; x.lineJoin = x.lineCap = 'round'; return x; }
-    function layer(name, most) { var b = size(), k = ratio(most), c = canvas(name, b[0], b[1], k); c.k = k; c.w = b[0]; c.h = b[1]; return c; }
-    function setBg(id) {
-      if (id === bgId) return; bgId = id;
-      if (back) { Skins.free(back); back.remove(); veil.remove(); back = veil = bg = null; }
-      card.classList.toggle('mr-bg', !!id);
-      if (!id) return;
-      back = layer('mr-back', 1.5); veil = document.createElement('div'); veil.className = 'mr-veil'; veil.style.setProperty('--v', VEIL[id] || 0);
-      card.prepend(back, veil);
-      try { bg = Skins.skin(back, id); bg(12); } catch (e) { back.remove(); veil.remove(); back = veil = bg = null; card.classList.remove('mr-bg'); }
-      if (back) back.addEventListener('webglcontextlost', function () { if (back === this) setBg(''); });
-    }
-    function setLine(id) {
-      if (id === lineId) return; lineId = id;
-      if (fx) { fx.remove(); fx = effect = null; }
-      card.classList.toggle('mr-line', !!id && !still.matches);
-      if (!id || still.matches) return;
-      fx = layer('mr-fx', 2); fx.born = performance.now(); effect = RewardFx.line(id); card.append(fx);
-    }
-    function stop() { cancelAnimationFrame(raf); raf = 0; if (eye) eye.disconnect(); document.removeEventListener('visibilitychange', wake); removeEventListener('pointerdown', wake); if (back) Skins.free(back); }
-    document.addEventListener('visibilitychange', wake); addEventListener('pointerdown', wake, { passive: true });
-    return { set: function (w) { setBg(w.bg || ''); setLine(w.line || ''); wake(); }, stop: stop, wake: wake };
-  }
 
   /* ---------- 今日頁 ---------- */
   function trial() { var t = read(sessionStorage, TRIAL); if (t && t.until > Date.now()) return t; if (t) write(sessionStorage, TRIAL, null); return null; }
@@ -84,9 +36,9 @@
   }
   /* 創作者專屬的「創世」(只有管理員帳號會收到 creator)：試用別套時先讓開。 */
   function wantsCreator() { return !trial() && (read(localStorage, WEAR) || {}).creator === 'genesis'; }
-  function flag(on) { document.documentElement.toggleAttribute('data-creator-look', on && !still.matches); }
+  function flag(on) { document.documentElement.toggleAttribute('data-creator-look', !!on && !still.matches); }
   function genesis(card) {
-    if (home) { home.kit.set({}); home.kit.stop(); home = null; }
+    if (home) { home.kit.stop(); home = null; }
     if (creator && creator.card === card) return Promise.resolve();
     if (creator) { creator.kit.stop(); creator = null; }
     if (!card || !card.querySelector('.duel-top')) return Promise.resolve();
@@ -98,26 +50,19 @@
     }).catch(function () { flag(false); /* 載不到就維持原本的卡片 */ });
   }
   function paint() {
-    var card = document.querySelector('#hv2 > .hv2-sec.first'), t = trial(), w = t ? t.wear : read(localStorage, WEAR) || {};
-    flag(wantsCreator());
+    var card = document.querySelector('#hv2 > .hv2-sec.first'), t = trial(), w = t ? t.wear : read(localStorage, WEAR) || {}, key = [w.bg, w.line].join('|');
+    flag(wantsCreator() || w.line);
     if (wantsCreator()) return genesis(card);
     if (creator) { creator.kit.stop(); creator = null; }
-    if (home && home.card !== card) { home.kit.stop(); home = null; }
-    if (!card || !card.querySelector('.duel-top') || (!home && !w.bg && !w.line)) return Promise.resolve();
+    if (home && (home.card !== card || home.key !== key)) { home.kit.stop(); home = null; }
+    if (!card || !card.querySelector('.duel-top') || !w.bg && !w.line) return Promise.resolve();
+    // 剛進今日頁、或剛開始試用才演開場；同一頁換內容就直接給開場後的樣子。
+    var intro = fresh || t && !t.shown; fresh = false; if (t) { t.shown = true; write(sessionStorage, TRIAL, t); }
     return tools().then(function () {
-      if (!card.isConnected) return;
-      if (!home) home = { card: card, kit: dress(card, sampler(card)), key: '' };
-      var key = [w.bg, w.line].join('|'), it = home;
-      if (it.key !== key) {
-        it.key = key;
-        // 走勢線的進場動畫先跑完 (page-anim.js)，特效再接手。
-        it.kit.set({ bg: w.bg });
-        clearTimeout(it.wait);
-        if (w.line) it.wait = setTimeout(function () { if (home === it) it.kit.set({ bg: w.bg, line: w.line }); }, it.warm ? 0 : 1500);
-        it.warm = true;
-      }
+      if (!card.isConnected || home && home.card === card) return;
+      home = { card: card, key: key, kit: MedalScene.mount(card, sampler(card), { bg: w.bg, line: w.line, intro: intro }) };
       if (t) badge(t);
-    }).catch(function () { /* 載不到就維持原本的卡片 */ });
+    }).catch(function () { flag(false); /* 載不到就維持原本的卡片 */ });
   }
   function badge(t) {
     var old = document.querySelector('.mr-trial'); if (old) old.remove();
@@ -142,10 +87,11 @@
   }
 
   /* ---------- 看獎勵：真的在動的預覽 ---------- */
+  // 走勢線放在和今日頁一樣的左右位置，光和背景才對得上。
   var MINE = [34, 42, 39, 48, 44, 57, 50, 61, 55, 47, 38, 44, 33, 40, 52, 49, 63, 58, 70, 66, 79, 75, 88];
   function sample(w) {
     var n = MINE.length - 1, out = [], g = function (i) { return MINE[Math.max(0, Math.min(n, i))]; };
-    for (var i = 0; i < n; i++) for (var k = 0; k < 14; k++) { var t = k / 14, a = g(i - 1), b = g(i), c = g(i + 1), d = g(i + 2); out.push({ x: 20 + (i + t) / n * (w - 44), y: 232 - (.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t) - 20) * 1.75 }); }
+    for (var i = 0; i < n; i++) for (var k = 0; k < 14; k++) { var t = k / 14, a = g(i - 1), b = g(i), c = g(i + 1), d = g(i + 2); out.push({ x: w * (MedalScene.X0 + (i + t) / n * (MedalScene.X1 - MedalScene.X0)), y: 232 - (.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t) - 20) * 1.75 }); }
     return out;
   }
   function open(set, pack) {
@@ -160,9 +106,9 @@
       q('h2').textContent = set.done ? set.group + '集滿了' : set.group + '集滿 5 枚送';
       document.body.append(box); box.showModal();
       if (window.StockBotMotion) StockBotMotion.attach(box, q('.mr-head'));
-      var card = q('.mr-card'), pts = sample(card.clientWidth), kit = dress(card, function () { return pts; });
+      var card = q('.mr-card'), pts = sample(card.clientWidth), kit;
       q('path').setAttribute('d', 'M' + pts.map(function (p) { return p.x.toFixed(1) + ' ' + p.y.toFixed(1); }).join('L'));
-      kit.set(set.reward);
+      kit = MedalScene.mount(card, function () { return pts; }, { bg: set.reward.bg, line: set.reward.line, intro: true });
       function rows() {
         q('.mr-list').innerHTML = '';
         kinds.forEach(function (k) {
@@ -237,7 +183,7 @@
 
   // 進場的光點動畫 (page-anim.js) 看這個記號讓開，原本的白線也先藏起來，不會閃一下。
   var hide = document.createElement('style'); hide.textContent = ':root[data-creator-look] #hv2 .duel-me{opacity:0!important}'; document.head.appendChild(hide);
-  flag(wantsCreator());
+  var worn = trial() ? trial().wear : read(localStorage, WEAR) || {}; flag(wantsCreator() || worn.line);
   function ready() { fresh = fresh || place !== location.pathname; place = location.pathname; cards(); if (document.getElementById('hv2')) { sync(); } paint(); }
   window.StockBotRewards = { open: open, took: took };
   document.addEventListener('stockbot:pagecontentready', ready);

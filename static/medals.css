@@ -60,7 +60,7 @@
 .is-fresh .md-pic::before{content:"";position:absolute;inset:-9px;border-radius:50%;background:radial-gradient(closest-side,rgb(255 196 61/.75),rgb(255 196 61/0));animation:md-glow 1.6s cubic-bezier(.45,.05,.3,1) infinite alternate}
 #app-page-content .md-gift{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;margin:16px 0 0;padding:8px 10px;border:0;border-radius:16px;background:var(--st-soft,#eef2f6);color:var(--st-ink,#13283b);box-shadow:none;font:inherit;text-align:left;-webkit-tap-highlight-color:transparent;transition:transform .12s cubic-bezier(.22,.8,.26,1)}
 #app-page-content .md-gift:active{transform:scale(.98)}
-.md-swatch{flex:none;width:48px;height:48px;border-radius:12px;background:url("/static/medals/rewards.webp?v=2") calc(var(--i,0)*100%/7) 0/800% 100%}
+.md-swatch{flex:none;width:48px;height:48px;border-radius:12px;background:url("/static/medals/rewards.webp?v=3") calc(var(--i,0)*100%/7) 0/800% 100%}
 .md-swatch[data-bg=onyx]{--i:1}.md-swatch[data-bg=city]{--i:2}.md-swatch[data-bg=snow]{--i:3}.md-swatch[data-bg=dawn]{--i:4}.md-swatch[data-bg=sea]{--i:5}.md-swatch[data-bg=rain]{--i:6}.md-swatch[data-bg=mint]{--i:7}
 #app-page-content .md-gift span{display:grid;flex:1;gap:2px;min-width:0}
 #app-page-content .md-gift small{font-size:12.5px;color:var(--st-ink-soft,#586b7d)}
