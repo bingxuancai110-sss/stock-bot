@@ -466,4 +466,9 @@ html body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-cont
    (層越前面，!important 越優先)，所以白字這條也要放在同一層，權重再高一級。 */
 @layer sbhome {
 :root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content#app-page-content :is(.p4-num:has(> .is-limit-board),[data-lim=up],[data-lim=down],.p4-num:has(> .is-limit-board) *,[data-lim=up] *,[data-lim=down] *) { color:#FFFFFF !important; -webkit-text-fill-color:#FFFFFF !important; }
+/* 首頁持股的漲停跌停色塊比一般漲跌寬，「390.50 +10.00%」會超出中間欄、右邊貼邊被切。
+   色塊縮小一點，兩段字都不壓縮，放不下時平均往兩側欄距借位置。 */
+:root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content#app-page-content #hv2 .hq-quote:has(small:is([data-lim=up],[data-lim=down])) { gap:4px !important; }
+:root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content#app-page-content #hv2 .hq-quote:has(small:is([data-lim=up],[data-lim=down])) > * { flex:none !important; }
+:root body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content#app-page-content#app-page-content #hv2 .hq-quote small:is([data-lim=up],[data-lim=down]) { margin:0 !important; padding:2px 4px !important; font-size:12.5px !important; letter-spacing:-.02em !important; }
 }
