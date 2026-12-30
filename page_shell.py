@@ -1883,7 +1883,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/review-boot.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261228-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1230">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1230b">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-38">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-8">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-13">

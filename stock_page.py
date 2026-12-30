@@ -202,12 +202,74 @@ def _profit_row(profit, card):
     return _row("profit", "有沒有賺錢？", line, _bars(values, None if min(values) < 0 else "wbv-b-now", len(values) - 4), word, tone, _inside([card]))
 
 
-def _chips_row(chips, cards, until=""):
+DAY_SPANS = (1, 3, 5, 10)
+INST_DAYS_CSS = """
+.idv{margin:0 0 14px}
+.idv>input{position:absolute!important;width:1px!important;height:1px!important;min-width:0!important;margin:0!important;padding:0!important;border:0!important;opacity:0;pointer-events:none;-webkit-appearance:none;appearance:none}
+.idv-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:3px;margin:0 0 10px;border-radius:11px;background:var(--st-soft,#eef2f5)}
+.idv-tabs label{display:flex;align-items:center;justify-content:center;min-height:36px;border-radius:9px;font-size:13px;font-weight:700;color:var(--st-ink-soft,#5b6976);cursor:pointer}
+.idv-p{display:none}
+.idv-p>p{margin:0 0 6px;font-size:12px;color:var(--st-ink-faint,#7b8795)}
+.idv-n{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center}
+.idv-n span{font-size:12px;color:var(--st-ink-faint,#7b8795)}
+.idv-n b{display:block;margin-top:2px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--st-ink,#1d2939)}
+.idv-more{margin:8px 0 0!important}
+.p4-inst{margin:14px 0 0;padding:12px 0 0;border-top:1px solid var(--st-line,#e6ebef)}
+.p4-inst>h4{margin:0 0 9px!important;font-size:14px}
+.idv-more>summary{display:flex!important;align-items:center;justify-content:space-between;min-height:40px!important;padding:6px 0!important;font-size:13px;font-weight:700;color:var(--st-ink-soft,#5b6976);cursor:pointer}
+.idv-d{border-top:1px solid var(--st-line,#e6ebef)}
+.idv-d div{display:grid;grid-template-columns:44px repeat(4,minmax(0,1fr));gap:4px;padding:7px 0;border-bottom:1px solid var(--st-line,#e6ebef);font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums;color:var(--st-ink,#1d2939)}
+.idv-d div>:first-child{text-align:left}
+.idv-d .idv-h{font-size:11.5px;color:var(--st-ink-faint,#7b8795)}
+.idv .idv-up{color:var(--st-up,#d93025)!important;-webkit-text-fill-color:currentColor!important}
+.idv .idv-down{color:var(--st-down,#17845b)!important;-webkit-text-fill-color:currentColor!important}
+""" + "".join(f'.idv>input:nth-of-type({i}):checked~.idv-p:nth-of-type({i + 1}){{display:block}}'
+              f'.idv>input:nth-of-type({i}):checked~.idv-tabs label:nth-of-type({i}){{background:var(--st-surface,#fff);color:var(--st-ink,#1d2939);box-shadow:0 1px 3px rgba(20,40,60,.14)}}'
+              f'.idv>input:nth-of-type({i}):focus-visible~.idv-tabs label:nth-of-type({i}){{outline:2px solid var(--st-accent,#1c5a86)}}'
+              for i in range(1, len(DAY_SPANS) + 1))
+
+
+def _md(day):
+    return f"{int(day[5:7])}/{int(day[8:10])}"
+
+
+def _lots_cell(value, tag="b"):
+    tone = "up" if value > 0 else "down" if value < 0 else ""
+    return f'<{tag}{f""" class="idv-{tone}" """.rstrip() if tone else ""}>{f"{value:+,.0f}" if value else "0"}</{tag}>'
+
+
+def inst_days(code, rows):
+    """三大法人各買賣幾張：當日、3、5、10 日切換，下面一天一列。rows 由舊到新：[(日期, 外資, 投信, 自營商, 合計)]。"""
+    rows = [(str(r[0])[:10], *(float(x or 0) for x in r[1:5])) for r in rows or []][-DAY_SPANS[-1]:]
+    if not rows:
+        return '<p class="wbv-line">還沒有這檔的法人買賣資料</p>'
+    name = "idv-" + escape(code, quote=True)
+    spans = DAY_SPANS
+    inputs = "".join(f'<input type="radio" name="{name}" id="{name}-{n}"{" checked" if n == spans[0] else ""}>' for n in spans)
+    labels = "".join(f'<label for="{name}-{n}">{"當日" if n == 1 else f"{n} 日"}</label>' for n in spans)
+    panels = ""
+    for n in spans:
+        part = rows[-n:]
+        when = _md(part[-1][0]) + " 當天" if len(part) == 1 else f"{_md(part[0][0])} 到 {_md(part[-1][0])}，{len(part)} 天合計"
+        cells = "".join(f'<span>{title}{_lots_cell(sum(r[k] for r in part))}</span>' for k, title in enumerate(("外資", "投信", "自營商", "合計"), 1))
+        panels += f'<div class="idv-p"><p>{when}，＋買 －賣（張）</p><div class="idv-n">{cells}</div></div>'
+    days = "".join(f'<div><span>{_md(r[0])}</span>{"".join(_lots_cell(v, "span") for v in r[1:5])}</div>' for r in reversed(rows))
+    return (f'<style>{INST_DAYS_CSS}</style><div class="idv">{inputs}<div class="idv-tabs">{labels}</div>{panels}'
+            f'<details class="idv-more"><summary>看每天各買賣幾張</summary><div class="idv-d"><div class="idv-h"><span>每天</span><span>外資</span><span>投信</span><span>自營</span><span>合計</span></div>{days}</div></details></div>')
+
+
+def _chips_row(chips, cards, code=""):
+    """有 code 是個股頁：先看當日張數；沒有的是選股工作台內頁，維持十日合計。"""
     word, tone = wb_flow.side_word(chips)
-    act = "買" if chips["total"] > 0 else "賣"
-    keep = [c for i, c in enumerate(cards) if not i or "散戶和大戶呢？" in c]
-    return _row("chips", "誰在買、誰在賣？", f'{chips["count"]} 天{act} {abs(chips["total"]):,.0f} 張' + (f"（只到 {until}）" if until else ""), _bars(chips["bars"], pale=len(chips["bars"]) - chips["count"]),
-                word if word == "拉鋸" else "法人" + word, tone, _inside(keep))
+    keep = [c for i, c in enumerate(cards) if (not i and not code) or "散戶和大戶呢？" in c]
+    if code:
+        day, last = chips["daily"][-1][0], chips["daily"][-1][4]
+        line, mark = f'{_md(day)} {"買" if last > 0 else "賣"} {abs(last):,.0f} 張', f'{chips["count"]} 天{word}'
+        body = f'<div class="sp-in">{inst_days(code, chips["daily"])}</div>'
+    else:
+        line = f'{chips["count"]} 天{"買" if chips["total"] > 0 else "賣"} {abs(chips["total"]):,.0f} 張'
+        mark, body = word if word == "拉鋸" else "法人" + word, ""
+    return _row("chips", "誰在買、誰在賣？", line, _bars(chips["bars"], pale=len(chips["bars"]) - chips["count"]), mark, tone, body + _inside(keep))
 
 
 def _levels(kline):
@@ -377,7 +439,7 @@ def render_answers(code, value, chips, kline, inst_until="", etf=None, warned=No
         if value["profit"]:
             rows["profit"] = _profit_row(value["profit"], next(cards))
     if chips:
-        rows["chips"] = _chips_row(chips, _split(wb_flow.render_chips(chips)[1]), inst_until)
+        rows["chips"] = _chips_row(chips, _split(wb_flow.render_chips(chips)[1]), code)
     rows["cost"] = _row("cost", "", "現在的股東買在哪，漲跌到哪裡要處理", "", "看分布", "soft", '<div data-sp-cost class="sp-hold">計算中…</div>')
     if kline:
         rows["trend"] = _trend_row(kline)

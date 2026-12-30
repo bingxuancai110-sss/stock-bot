@@ -145,7 +145,8 @@ def _position_sheet(code, name, body, chart=True, marks="", day_pl=None, cost=No
       <div class="p4-hours"><span>09:00</span><span>10</span><span>11</span><span>12</span><span>13:30</span></div>
       <div class="p4-range"><span>最低<b data-p4-stat="low">—</b></span><i data-p4-range><u></u></i><span>最高<b data-p4-stat="high">—</b></span></div>
       <div class="p4-stats"><span>你的均價<b data-home-sensitive>{_plain_price(cost) if cost else "—"}</b></span><span>總量<b data-p4-stat="lots">—</b></span><span>未實現<b data-p4-copy="net" data-home-sensitive>—</b></span><span>今日損益<b class="{day_cls}" data-position-day-pl="1" data-home-sensitive>{"—" if day_pl is None else f"{day_pl:+,.0f}"}</b></span></div>
-      {marks}''' if chart else ""
+      {marks}
+      <div class="p4-inst"><h4>三大法人買賣</h4><div data-inst-days="{code}"></div></div>''' if chart else ""
     return f'''<dialog class="p4-sheet" aria-label="{name}"><div class="position-detail-body" tabindex="-1" autofocus>
     <div class="p4-top"><button type="button" class="p4-close" data-p4-close aria-label="收起"></button>
       <div class="p4-head"><b>{name}<small>{code}</small></b><span><b data-p4-copy="price">—</b><em data-p4-copy="pct"></em></span></div></div>
@@ -1087,7 +1088,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/portfolio-v2.js?v=20261226-1" defer></script>
 <script src="/static/trade-weight.js?v=3" defer></script>
 <script src="/static/positions-hero.js?v=12" defer></script>
-<script src="/static/positions-intraday.js?v=9" defer></script>
+<script src="/static/positions-intraday.js?v=10" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
 <script src="/static/risk-check.js?v=4" defer></script>
 <script src="/static/trim-plan.js?v=3" defer></script>

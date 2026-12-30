@@ -144,6 +144,16 @@
       track.classList.toggle("is-ready", at != null);
       if (at != null) track.style.setProperty("--at", Math.max(0, Math.min(1, at)) * 100 + "%");
     }
+    /* 三大法人每天買賣幾張：打開面板才讀，讀過就留著 */
+    function loadInst(card) {
+      var slot = card.querySelector("[data-inst-days]"), t = token();
+      if (!slot || slot.dataset.state) return;
+      slot.dataset.state = "loading"; slot.textContent = "讀取中…";
+      fetch("/web/api/inst-days?code=" + encodeURIComponent(code(card)) + (t ? "&t=" + encodeURIComponent(t) : ""), {credentials: "same-origin", cache: "no-store"})
+        .then(function (r) { if (!r.ok) throw 0; return r.text(); })
+        .then(function (html) { slot.innerHTML = html; slot.dataset.state = "done"; })
+        .catch(function () { slot.textContent = "暫時讀不到，收起來再點一次。"; delete slot.dataset.state; });
+    }
     function take(data) { if (data.today) { state.open = !!data.open; state.today = data.today; } }
     function loadDetail(card) {
       return get("code=" + encodeURIComponent(code(card))).then(function (data) {
@@ -181,7 +191,7 @@
       if (box.open && !box.matches(":modal")) { box.removeAttribute("open"); details_.open = false; }
       details_.addEventListener("toggle", function (e) {
         if (e.target !== details_) return;
-        if (details_.open && !box.open) { delete box.dataset.trace; box.showModal(); box.scrollTop = 0; paintSheet(card); loadDetail(card); }
+        if (details_.open && !box.open) { delete box.dataset.trace; box.showModal(); box.scrollTop = 0; paintSheet(card); loadDetail(card); loadInst(card); }
         else if (!details_.open && box.open) box.close();
       });
       box.addEventListener("close", function () {

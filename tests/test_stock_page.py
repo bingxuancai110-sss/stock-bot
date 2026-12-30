@@ -179,3 +179,19 @@ def test_head_price_can_be_replaced_by_the_live_quote():
     for hook in ('data-live="2301"', "data-live-box", "data-live-price", 'data-live-pct="mark"', "<span data-live-cap>12/29 盤中</span>"):
         assert hook in head
     assert "sbLive(document.getElementById(\"sp-detail\"))" in sp.page("2301", 1, head, "")
+
+
+def test_inst_days_shows_the_latest_day_first_and_sums_the_rest():
+    rows = [(f"2026-12-{day}", day, -1, 0, day - 1) for day in range(11, 23)]
+    page = sp.inst_days("1111", rows)
+    assert page.count("checked") == 1 + sp.INST_DAYS_CSS.count("checked")
+    panels = page.split('<div class="idv-p">')[1:]
+    assert "12/22 當天" in panels[0] and "+22" in panels[0] and "+21" in panels[0]
+    assert "12/20 到 12/22，3 天合計" in panels[1] and "+63" in panels[1] and "-3" in panels[1]
+    assert page.index("<span>12/22</span>") < page.index("<span>12/13</span>") and "<span>12/12</span>" not in page
+    assert "還沒有" in sp.inst_days("1111", [])
+
+
+def test_stock_page_says_today_first():
+    page = sp.render_answers("1111", None, _chips(), None)
+    assert "12/21 買 100 張" in page and "10 天買進" in page and page.count('class="idv"') == 1

@@ -461,6 +461,21 @@ def _stock_page_answers(code, job, pool):
     return body
 
 
+@app.get("/web/api/inst-days")
+@web_login_required
+def web_inst_days(uid):
+    """持股詳情面板的「三大法人買賣」；點開那一檔才讀。"""
+    import stock_page
+    code = normalize_code(request.args.get("code", ""))
+    if not _STOCK_CODE.fullmatch(code or ""):
+        return _html_fragment("", 400)
+    try:
+        return _html_fragment(stock_page.inst_days(code, _inst_history_rows(code, 10)))
+    except Exception as exc:
+        print("⚠️ 法人每日買賣讀取失敗 %s：%s" % (code, type(exc).__name__), flush=True)
+        return _html_fragment("", 503)
+
+
 @app.get("/web/api/stock-news")
 @web_login_required
 def web_stock_news(uid):
