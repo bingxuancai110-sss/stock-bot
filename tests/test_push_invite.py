@@ -99,15 +99,15 @@ def test_only_the_ticked_kinds_are_turned_on():
     def on(**cfg):
         return {kind for kind, ticked in run(**cfg)[2][0].items() if ticked}
 
-    every = {"anomaly", "evExdiv", "evConference", "evMaterial", "evInsider", "swing", "monthly", "trim"}
-    assert on(pick=[]) == every                                              # 八種都先勾好
-    assert on(pick=["+evConference", "+swing"]) == every - {"evConference", "swing"}
+    every = {"anomaly", "evExdiv", "swing", "monthly", "trim"}
+    assert on(pick=[]) == every                                              # 五種都先勾好
+    assert on(pick=["+evExdiv", "+swing"]) == every - {"evExdiv", "swing"}
     assert on(pick=["+trim"], prefs={"chosen": True, "anomaly": True}) == {"anomaly", "trim"}    # 以前選過的照舊
     assert on(pick=["+anomaly"], fail="denied") == every - {"anomaly"}       # 之後在手機打開，也照這次勾的收
     assert run(pick=["+anomaly"], prefs={"chosen": True, "anomaly": True})[1:3] == [[True], []]   # 一個都沒勾不能按
 
 
 def test_tour_asks_and_every_page_has_it():
-    assert "/static/push-invite.js?v=3" in (ROOT / "page_shell.py").read_text(encoding="utf-8")
+    assert "/static/push-invite.js?v=4" in (ROOT / "page_shell.py").read_text(encoding="utf-8")
     tour = (ROOT / "static/onboarding-tour.js").read_text(encoding="utf-8")
     assert "if (i >= STEPS.length) { askNotify(); return; }" in tour and "sb-tour-closed" in tour

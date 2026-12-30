@@ -148,17 +148,16 @@ def _notify_channel_state(uid):
         release_db_connection(conn)
     return state
 
-_EV_PUSH_COLUMNS = {"evExdiv": "ev_exdiv", "evMaterial": "ev_material",
-                    "evConference": "ev_conference", "evInsider": "ev_insider"}
+_EV_PUSH_COLUMNS = {"evExdiv": "ev_exdiv"}
 
 
 def _web_push_event_prefs(user_id):
-    """持股事件四個推播開關；沒設定過時都是開。"""
+    """持股事件（除權息）推播開關；沒設定過時都是開。"""
     defaults = {key: True for key in _EV_PUSH_COLUMNS}
     conn = get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT ev_exdiv, ev_material, ev_conference, ev_insider FROM web_push_prefs WHERE user_id = %s",
+        cur.execute("SELECT ev_exdiv FROM web_push_prefs WHERE user_id = %s",
                     (str(user_id),))
         row = cur.fetchone()
         conn.rollback()

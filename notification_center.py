@@ -28,8 +28,6 @@ CATEGORIES = {
 }
 # 你的：和自己的持股、自選或按過的「加入通知」有關，一則一列，也只有這些算進鈴鐺的未讀數。
 MINE = ("review", "trim", "price", "zone", "swing", "holding_events", "etf_anomaly", "etf_lookup", "leaderboard")
-# 自己股票的例行公告（子公司、捐贈、人事稽核之類）：列在後面給想看的人看，不算未讀。
-ROUTINE = "routine"
 AHEAD = "ahead"      # 不是通知，是最上面的「接下來」
 # 其他（雷達、ETF 日報、產業地圖）每天都有、和你買什麼無關，一天合成一列「市場動態」。
 LEADERBOARD_BOARDS = {
@@ -366,15 +364,15 @@ def _snapshot(cur, key):
 
 
 def read_ahead(cur, uid, today):
-    """「接下來」：自己的股票 30 天內的除權息和法說會。"""
-    from company_events import STORE_KEY, upcoming
+    """「接下來」：自己的股票 30 天內的除權息。"""
+    from company_events import upcoming
     if uid is None or not (held := _held(cur, uid)):
         return []
-    return upcoming(_snapshot(cur, STORE_KEY), _snapshot(cur, "exdiv_schedule:v1").get("items"), held, today)
+    return upcoming(_snapshot(cur, "exdiv_schedule:v1").get("items"), held, today)
 
 
 def read_holding_events(cur, uid, since):
-    """持股或自選股的除權息、重大訊息、法說會、董監申報轉讓（公司動態事件庫）。"""
+    """持股或自選股的除權息提醒（持股事件庫）。"""
     from company_events import STORE_KEY, events_for_codes, notice_event
     if uid is None or not (held := _held(cur, uid)):
         return []
@@ -395,7 +393,6 @@ ICONS = {
     "etf_anomaly": ("M12 4 3 20h18zM12 10v4m0 3v.01", False),
     "etf_lookup": ("M11 4a8.5 8.5 0 1 0 9 9h-9zM15 3.5a8 8 0 0 1 5.5 5.5H15z", False),
     "leaderboard": ("M4 20v-6h5v6M9 20V7h6v13M15 20v-9h5v9M2.5 20h19", False),
-    ROUTINE: ("M6 3h8l4 4v14H6zM9.5 11h5M9.5 15h5", False),
     "digest": ("M4 20V11M10 20V5M16 20v-7M21.5 20h-19", False),
 }
 REFRESH, SETTINGS = "M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5", "M4 8h8.5M17.5 8H20M15 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5M4 16h2.5M11.5 16H20M9 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5"
@@ -448,7 +445,7 @@ def _plain(kind, event):
     if kind == "swing":
         monthly = event.get("mode") == "month"
         return title, f'{"每月換" if monthly else "波段"}{title}', detail, escape(CATEGORIES["swing"][1] + ("&mode=month" if monthly else ""), quote=True)
-    if kind in ("holding_events", ROUTINE):
+    if kind == "holding_events":
         code = (event.get("evidence") or {}).get("code") or ""
         name = title.split("｜")[0].removesuffix(f" {code}")
         return name, event.get("headline") or f'{name} {event.get("badge") or "持股事件"}', event.get("brief") or detail, _href("/web/stock-analysis", code=code)
@@ -478,9 +475,9 @@ def _rank_links(changes):
 
 
 def mine_rows(day, kind, events):
-    """同一天同一類：一兩則各一列，直接點過去；再多就合成一列，展開來選。ETF、排名和例行公告兩則就合。"""
-    label = "例行公告" if kind == ROUTINE else CATEGORIES[kind][0]
-    ids = [] if kind == ROUTINE else list(dict.fromkeys(notification_id(day, kind, event) for event in events))
+    """同一天同一類：一兩則各一列，直接點過去；再多就合成一列，展開來選。ETF 和排名兩則就合。"""
+    label = CATEGORIES[kind][0]
+    ids = list(dict.fromkeys(notification_id(day, kind, event) for event in events))
     if kind == "leaderboard":
         links = [link for event in events for link in _rank_links(event["leaderboard"])]
         if len(links) == 1:
@@ -488,11 +485,11 @@ def mine_rows(day, kind, events):
             return notice_row(kind, ids, title, line, href=href)
         return notice_row(kind, ids, "我的排名變動", "、".join(title for title, *_ in links), links=links)
     items = [_plain(kind, event) for event in events]
-    if len(items) <= (1 if kind in ("etf_lookup", ROUTINE) else 2):
+    if len(items) <= (1 if kind == "etf_lookup" else 2):
         rows = []
         for event, (_name, title, line, href) in zip(events, items):
             at = _instant(event.get("observed_at")) if kind in ("price", "zone") else None
-            rows.append(notice_row(kind, ids and [notification_id(day, kind, event)], title, line, href=href,
+            rows.append(notice_row(kind, [notification_id(day, kind, event)], title, line, href=href,
                                    at=f"{at.astimezone(TAIPEI):%H:%M}" if at else ""))
         return "".join(rows)
     line = _names([name for name, *_ in items])
@@ -570,16 +567,15 @@ def render_center(category, feeds, unavailable=(), *, allowed=None, zones=(), pr
     days, mine_ids, shown_ids = {}, [], []
     for kind in known:
         for day, event in feeds.get(kind, ()):
-            group = ROUTINE if kind == "holding_events" and not event.get("headline") else kind
-            if group in MINE:
+            if kind in MINE:
                 mine_ids.append((day, kind, event))
             if kind in only:
-                days.setdefault(str(day), {}).setdefault(group, []).append(event)
-                if group in MINE:
+                days.setdefault(str(day), {}).setdefault(kind, []).append(event)
+                if kind in MINE:
                     shown_ids.append((day, kind, event))
     groups = []
     for day in sorted(days, reverse=True):
-        rows = "".join(mine_rows(day, kind, days[day][kind]) for kind in (*MINE, ROUTINE) if kind in days[day]) + market_row(day, days[day])
+        rows = "".join(mine_rows(day, kind, days[day][kind]) for kind in MINE if kind in days[day]) + market_row(day, days[day])
         if rows:
             groups.append((sum(len(days[day].get(kind, ())) for kind in MINE), f'<h2>{_day_title(day, today)}</h2><div class="notice-list">{rows}</div>'))
     feed = "".join(html for _count, html in groups[:OPEN_DAYS])

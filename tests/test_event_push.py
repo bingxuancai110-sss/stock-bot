@@ -1,4 +1,4 @@
-"""手機上的持股事件通知：只推要做決定的事，一則一行看完。"""
+"""手機上的持股事件通知：除權息與股數調整。"""
 import ast
 from datetime import date
 from pathlib import Path
@@ -17,68 +17,10 @@ def ev(kind, title, **extra):
     return {"id": title, "kind": kind, "code": "1111", "name": "測試", "day": "2026-12-23", "time": "14:30", "title": title, **extra}
 
 
-@pytest.mark.parametrize("title", [
-    "公告本公司受邀參加統一證券舉辦之線上法人說明會", "代子公司百威登控股有限公司公告減資退還股款事宜",
-    "富邦金控代富邦期貨公告現金增資認股基準日", "公告本公司董事會決議註銷限制員工權利新股之減資基準日",
-    "公告本公司副總經理退休", "公告處分有價證券", "公告更正115年度現金增資公開說明書",
-    "國內第三次無擔保轉換公司債轉換普通股\n之增資基準日",
-])
-def test_routine_notices_stay_out_of_the_phone(title):
-    assert ce.push_text(ev("material", title)) is None
-
-
-def test_notices_worth_a_decision_say_what_happened_in_one_line():
-    chairman = ev("material", "公告本公司董事長異動", detail="2.人員別（請輸入董事長或總經理）:董事長\n3.舊任者姓名:王大明\n5.新任者姓名:不適用")
-    assert ce.push_text(chairman) == ("測試 董事長換人", "王大明 卸任，接任者還沒公布")
-    spend = ev("material", "公告本公司董事會通過新增資本支出預算案", detail="3.預計投資金額:約新台幣146.5億元。")
-    assert ce.push_text(spend) == ("測試 要擴大投資", "預計投入 146.5億元")
-    swap = ev("material", "本公司董事會決議通過與甲公司進行股份交換案")
-    assert ce.push_text(swap) == ("測試 有併購或換股", "與甲公司進行股份交換案")
-
-
-def test_buyback_only_when_decided_not_progress_reports():
-    detail = "6.預定買回之數量(股):6,000,000\n7.買回區間價格(元):222.60~416.90，公司股價低於區間價格下限，將繼續買回"
-    assert ce.push_text(ev("buyback", "公告本公司董事會決議買回庫藏股", detail=detail)) == ("測試 要買回庫藏股", "最多 6,000 張\n222.6 到 416.9 元")
-    assert ce.push_text(ev("buyback", "公告本公司庫藏股買回達一定標準申報", detail=detail)) is None
-
-
-def test_insiders_only_when_they_sell_on_the_market():
-    span = "轉讓期間 2026-12-24 ～ 2027-01-23"
-    assert ce.push_text(ev("insider", "董事本人某某 申報一般交易(每日得轉讓股數限制) 100 張", shares=100000, detail=span)) == (
-        "測試 董事要賣 100 張", "12/24 到 1/23 之間賣出")
-    for method in ("贈與", "信託", "洽特定人"):
-        assert ce.push_text(ev("insider", f"董事本人某某 申報{method} 100 張", shares=100000, detail=span)) is None
-
-
 def test_dividend_says_how_much_the_holder_gets():
     assert ce.push_text(ev("exdiv", "12/23 除息", cash=4.95238), 2000, TODAY) == ("測試 明天除息", "每股配 4.95 元，約領 9,905 元")
     assert ce.push_text(ev("exdiv", "12/28 除權", stock=0.1, day="2026-12-28"), 0, TODAY) == ("測試 12/28 除權", "每千股配 100 股")
     assert ce.push_text(ev("exdiv", "12/23 除權｜現金增資除權（無配息配股）"), 0, TODAY) == ("測試 明天除權", "公司現金增資，可以認購新股")
-
-
-def test_conference_is_reminded_once_the_evening_before():
-    store = {"events": {"a": ev("conference", "法說會 12/23"), "b": ev("conference", "法說會 12/30", day="2026-12-30")}}
-    due = ce.conferences_due(store, TODAY)
-    assert [ce.push_text(e, today=TODAY) for e in due] == [("測試 明天開法說會", "14:30 開始")]
-    assert ce.conferences_due(store, TODAY) == []
-    monday = {"events": {"a": ev("conference", "法說會", day="2026-12-28")}}
-    assert len(ce.conferences_due(monday, date(2026, 12, 25))) == 1  # 週五晚上提醒週一的
-
-
-def test_one_dead_source_does_not_lose_the_others():
-    class Http:
-        def get(self, url, **_kw):
-            if "twse" in url:
-                raise ConnectionError
-            rows = [{"公司代號": "1111", "公司名稱": "測試", "主旨": "公告減資", "發言日期": "1151221", "發言時間": "150000"}] if "t187ap04" in url else []
-            return type("R", (), {"raise_for_status": lambda self: None, "json": lambda self: rows})()
-    assert [e["title"] for e in ce.fetch_daily(Http())] == ["公告減資"]
-
-    class Dead:
-        def get(self, *_a, **_kw):
-            raise ConnectionError
-    with pytest.raises(ConnectionError):
-        ce.fetch_daily(Dead())
 
 
 def test_share_adjustments_are_one_line():
@@ -94,17 +36,18 @@ def _main(*names, **env):
     return env
 
 
-def test_only_holders_are_notified_and_several_events_become_one():
-    sent = []
-    env = _main("_push_holding_events", "_EV_KIND_PREF", taiwan_today=lambda: TODAY,
+def test_only_holders_with_the_switch_on_are_notified():
+    sent, off = [], set()
+    env = _main("_push_holding_events", taiwan_today=lambda: TODAY,
                 _holding_event_users=lambda codes: {"1111": {"holder": 1000}}, _web_push_subscriptions=lambda u: [1],
-                is_user_quiet_hours=lambda u: False, _web_push_event_prefs=lambda u: {"evInsider": False},
+                is_user_quiet_hours=lambda u: False, _web_push_event_prefs=lambda u: {"evExdiv": u not in off},
                 send_web_push=lambda u, t, b, url, tag=None: sent.append((u, t, b, url)) or 1)
-    cut, paid = ev("material", "公告本公司減資案"), ev("exdiv", "12/23 除息", cash=5)
-    env["_push_holding_events"]([cut, dict(cut, code="2222")])
-    env["_push_holding_events"]([cut, paid])
-    assert sent == [("holder", "測試 要減資", "點開看公告內容", "/web/stock-analysis?code=1111"),
-                    ("holder", "測試 有 2 則消息", "測試 要減資\n測試 明天除息，約領 5,000 元", "/web/notifications?kind=holding_events")]
+    paid = ev("exdiv", "12/23 除息", cash=5)
+    env["_push_holding_events"]([ev("material", "舊快照裡的公告")])
+    env["_push_holding_events"]([paid])
+    off.add("holder")
+    env["_push_holding_events"]([paid])
+    assert sent == [("holder", "測試 明天除息", "每股配 5 元，約領 5,000 元", "/web/stock-analysis?code=1111")]
 
 
 def test_failed_read_is_not_mistaken_for_the_first_build():

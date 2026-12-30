@@ -297,7 +297,7 @@ def news(rows, total, url=None, when="", lead=""):
     for i, (name, title, uri, source, pct) in enumerate(rows[:8]):
         item = box([box([text(name, "xs", BLUE, weight="bold", flex=0), text(move(pct), "xs", tone(pct), margin="md", flex=1), text(source, "xxs", FAINT, align="end", flex=1)], "horizontal"), text(title, "sm", wrap=True, maxLines=2, margin="xs")], margin="none" if not i else "lg")
         body.append({**item, "action": {"type": "uri", "label": "看原文", "uri": uri}} if uri else item)
-    return card("新聞", "自選股新聞", body + more(total, len(rows[:8]), "則"), [url and link("看每檔的公告和新聞", url)], when, lead=lead)
+    return card("新聞", "自選股新聞", body + more(total, len(rows[:8]), "則"), [url and link("看每檔的新聞", url)], when, lead=lead)
 
 
 def ranked_bars(rows, top):

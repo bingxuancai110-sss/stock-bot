@@ -43,33 +43,24 @@ def _questions(page):
 
 
 def test_all_questions_in_order_and_closed():
-    event = {"day": "2026-12-17", "title": "公告 取得設備", "detail": ""}
-    page = sp.render_answers("1111", _value(), _chips(), _kline(), [("重訊", event)])
-    assert _questions(page) == ["trend", "chips", "cost", "revenue", "profit", "value", "events"]
-    assert "<details open" not in page and "12/17 公告取得設備" in page
+    page = sp.render_answers("1111", _value(), _chips(), _kline())
+    assert _questions(page) == ["trend", "chips", "cost", "revenue", "profit", "value", "news"]
+    assert "<details open" not in page and "公告" not in page
     assert _value()["verdict"] in page
     assert page.count("<div") == page.count("</div>") and page.count("<section") == page.count("</section>") == 1
 
 
 def test_questions_without_data_are_left_out():
     # ETF 沒有估值、營收、獲利
-    page = sp.render_answers("0050", None, _chips(), _kline(), [])
-    assert _questions(page) == ["trend", "chips", "cost", "events"] and "近 60 天沒有公告" in page
-    assert _questions(sp.render_answers("1111", _value(rev=[], quarters=[]), None, None, None)) == ["cost", "value"]
+    page = sp.render_answers("0050", None, _chips(), _kline())
+    assert _questions(page) == ["trend", "chips", "cost", "news"]
+    assert _questions(sp.render_answers("1111", _value(rev=[], quarters=[]), None, None)) == ["cost", "value", "news"]
 
 
-def test_late_announcements_are_not_reported_as_none():
-    page = sp.render_answers("1111", None, None, None, [], late=True)
-    assert "公告還在整理" in page and "沒有" not in page
-
-
-def test_event_text_and_news_links_are_safe():
-    event = {"day": "2026-12-17", "title": "<script>x</script>", "detail": "<b>"}
-    page = sp.render_answers("1111", None, None, None, [("重訊", event)])
-    assert "<script>" not in page and "&lt;b&gt;" in page
-    news = sp.render_news([("好新聞", "來源", "https://a.tw/1"), ("壞連結", "來源", "javascript:alert(1)")])
-    assert 'href="https://a.tw/1"' in news and "javascript:" not in news and "壞連結" in news
-    assert sp.render_news([]) == ""
+def test_news_links_are_safe():
+    news = sp.render_news([("<script>x</script>", "來源", "https://a.tw/1"), ("壞連結", "來源", "javascript:alert(1)")])
+    assert 'href="https://a.tw/1"' in news and "javascript:" not in news and "壞連結" in news and "<script>" not in news
+    assert "沒有相關新聞" in sp.render_news([])
 
 
 def test_head_shows_holding_only_when_owned():
@@ -137,7 +128,7 @@ def test_risk_line_adds_what_the_verdict_leaves_out():
 
 
 def test_short_titles_and_trimmed_valuation():
-    page = sp.render_answers("1111", _value(), _chips(), _kline(), [])
+    page = sp.render_answers("1111", _value(), _chips(), _kline())
     assert [title for title in sp.TITLES.values() if f"<b>{title}</b>" in page] == [title for key, title in sp.TITLES.items() if key not in ("etf", "caution")]
     assert "本益成長比" not in page and "本益比" in page
     # 工作台內頁維持原本的問句
@@ -149,25 +140,12 @@ def test_watch_button_states():
     assert 'aria-pressed="true"' in sp.watch_button("1111", True, "x")
 
 
-def test_event_titles_keep_spaces_between_latin_words():
-    assert sp._clean("法說會 12/16 13:30") == "法說會12/16 13:30"
-    assert sp._clean("代子公司 PEONY INVESTMENT 公告\n董事會 決議") == "代子公司PEONY INVESTMENT公告董事會決議"
-
-
 def _route(name, scope):
     """只取 main.py 裡的一個函式來跑，不載入整個主程式。"""
     source = main_source()
     body = source[source.index(f"def {name}("):]
     exec(body[:re.search(r"\n\n\n", body).start()], scope)
     return scope[name]
-
-
-def test_late_events_row_is_served_alone():
-    event = ("重大訊息", {"day": "2026-12-20", "title": "公告董事會決議", "detail": ""})
-    route = _route("web_stock_page_answers", {
-        "normalize_code": str, "_STOCK_CODE": re.compile(r"\d{4}"), "request": SimpleNamespace(args={"code": "1111", "part": "events"}),
-        "_html_fragment": lambda html, status=200: html, "_stock_events": lambda code: [event]})
-    assert 'data-q="events"' in route("u") and "公告董事會決議" in route("u")
 
 
 def test_watch_route_needs_csrf_and_saves_or_removes():

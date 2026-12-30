@@ -227,7 +227,7 @@ def _hbars(items, fmt, color, empty="目前沒有資料"):
 
 
 def _focus_html(focus):
-    """今日焦點：昨天資金集中的個股、昨夜美股龍頭、重大訊息與總經新聞（全是已發生的事實）。"""
+    """今日焦點：昨天資金集中的個股、昨夜美股龍頭與總經新聞（全是已發生的事實）。"""
     if not focus:
         return ""
     out = []
@@ -260,16 +260,8 @@ def _focus_html(focus):
         out.append(f'<div class="mb-ch wide"><small>昨夜美股半導體龍頭</small><div class="mb-chips" style="margin-top:6px">{chips}</div></div>')
     sec = f'<div class="mb-sec">昨天資金動向（個股）</div><div class="mb-cards">{"".join(out)}</div>' if out else ""
     news = ""
-    evs = focus.get("events") or []
     items = focus.get("news") or []
     lines = ""
-    for ev in evs:
-        title = str(ev.get("title") or "")
-        title = title if len(title) <= 46 else title[:45] + "…"
-        lines += (f'<div class="mb-nw"><a href="/web/stock-analysis?code={escape(str(ev.get("code")))}" data-app-nav="1">'
-                  f'<b>{escape(str(ev.get("name") or ev.get("code")))}</b><small>{escape(str(ev.get("code")))}'
-                  f'・{escape(_md(ev.get("day")))} {escape(str(ev.get("time") or ""))}</small>'
-                  f'<span>{escape(title)}</span></a></div>')
     for it in items:
         src = f"（{it['source']}）" if it.get("source") else ""
         inner = f'<b>總經</b><small>{escape(src)}</small><span>{escape(str(it["title"]))}</span>'
@@ -277,7 +269,7 @@ def _focus_html(focus):
         lines += (f'<div class="mb-nw"><a href="{escape(link)}" target="_blank" rel="noopener noreferrer">{inner}</a></div>'
                   if link else f'<div class="mb-nw"><a>{inner}</a></div>')
     if lines:
-        news = f'<div class="mb-sec">重大訊息與新聞</div><div class="mb-ch wide">{lines}</div>'
+        news = f'<div class="mb-sec">總經新聞</div><div class="mb-ch wide">{lines}</div>'
     if not (sec or news):
         return ""
     foot = '<p class="mb-note">以上都是昨天已發生的資料，不代表今天會延續，也不是買賣建議；法人金額為買賣超張數 × 收盤價的估算。</p>'

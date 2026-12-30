@@ -10,8 +10,8 @@ import requests
 import threading
 import time
 from company_stores import (
-    _COMPANY_EVENTS_CACHE, _STOCK_MARK_CACHE, _WB_KLINE_LOCK, _cached_stock_marks, _chip_store,
-    _company_cached, _company_event_store, _issued_shares, _latest_close_day, _latest_close_rows,
+    _STOCK_MARK_CACHE, _WB_KLINE_LOCK, _cached_stock_marks, _chip_store,
+    _company_cached, _issued_shares, _latest_close_day, _latest_close_rows,
 )
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
@@ -373,8 +373,6 @@ def web_stock_page_answers(uid):
         return _html_fragment('<p class="sp-empty">參數不正確。</p>', 400)
     try:
         import stock_page
-        if request.args.get("part") == "events":  # 開頁時公告還沒抓完，晚一點單獨補這一列
-            return _html_fragment(stock_page._events_row(code, _stock_events(code), False))
         return _html_fragment(_stock_page_body(code) or _stock_page_job(code)["answers"].result())
     except Exception as exc:
         print("❌ 個股頁內容失敗 %s：%s: %s" % (code, type(exc).__name__, exc), flush=True)
@@ -390,7 +388,7 @@ def _stock_page_body(code):
 
 
 def _stock_page_job(code):
-    """開頁那一刻就把日線、公告和六題一起開始準備，版頭和六題兩個請求共用同一份。
+    """開頁那一刻就把日線和六題一起開始準備，版頭和六題兩個請求共用同一份。
 
     同一檔正在準備時直接共用，不重複抓。日線不等證交所即時行情 (MIS)：新加坡主機
     常連不上，每次都要空等近兩秒，手上有現成的就用，沒有就用 Yahoo 日線。
@@ -400,8 +398,7 @@ def _stock_page_job(code):
         if job:
             return job
         pool = ThreadPoolExecutor(max_workers=4)
-        job = {"price": pool.submit(lambda: {code: _daily_bars().get(code)}),
-               "events": pool.submit(_stock_events, code)}
+        job = {"price": pool.submit(lambda: {code: _daily_bars().get(code)})}
         job["answers"] = pool.submit(_stock_page_answers, code, job, pool)
         _STOCK_PAGE_JOBS[code] = job
 
@@ -425,12 +422,11 @@ def _stale_inst_day(inst, bars):
 
 
 def _stock_page_answers(code, job, pool):
-    """六題的 HTML；估值和籌碼同時讀，公告最多等到開頁後 2.5 秒。"""
+    """六題的 HTML；估值和籌碼同時讀。"""
     import stock_page
     saved = _stock_page_body(code)
     if saved:
         return saved
-    started = time.time()
 
     def bars():
         return _bar_rows(job["price"].result().get(code))
@@ -450,20 +446,14 @@ def _stock_page_answers(code, job, pool):
         print("⚠️ 個股頁日線失敗 %s：%s" % (code, type(exc).__name__), flush=True)
         stock = {}
     kline = _wb_kline_payload(code, "stock", stock, [(row[0], row[4]) for row in inst])
-    late = False
-    try:
-        events = job["events"].result(timeout=max(.1, 2.5 - (time.time() - started)))
-    except Exception as exc:  # 逾時就先用事件庫裡的，背景抓完會留在快取
-        print("⚠️ 個股頁公告失敗 %s：%s" % (code, type(exc).__name__), flush=True)
-        events, late = _stock_events(code, network=False), True
     if not (value or chips or kline):
         return '<section class="wbk-card sp-wait">這檔的資料暫時讀不到，稍後再試</section>'
     behind = _stale_inst_day(inst, bars())
     if behind and _t86_refresh_due():  # 先給存好的，背景抓新的；畫面等一下會再要一次
         _refresh_in_thread(fetch_institutional_data)
-    body = stock_page.render_answers(code, value, chips, kline, events, late, behind, etf, _caution_flags().get(code))
+    body = stock_page.render_answers(code, value, chips, kline, behind, etf, _caution_flags().get(code))
     # 有缺的只留 20 秒，剛好夠版頭後面那個請求拿去用
-    keep = None if complete and chips_complete and kline and not kline.get("saved") and not late and not behind else 20
+    keep = None if complete and chips_complete and kline and not kline.get("saved") and not behind else 20
     with _WB_KLINE_LOCK:
         if len(_STOCK_PAGE_CACHE) >= 40:
             _STOCK_PAGE_CACHE.pop(next(iter(_STOCK_PAGE_CACHE)))
@@ -471,32 +461,10 @@ def _stock_page_answers(code, job, pool):
     return body
 
 
-def _stock_events(code, network=True):
-    """這檔近期的重大訊息、法說會、庫藏股、董監轉讓。"""
-    import company_events
-    today = taiwan_today()
-    material = []
-    if network:
-        material = _company_cached("material:" + code, 6 * 3600,
-                                   lambda: company_events.fetch_company_material(requests, code, today)) or []
-        if today.month == 1:
-            last_year = date(today.year - 1, 12, 31)
-            material = material + (_company_cached("material_prev:" + code, 24 * 3600,
-                                   lambda: company_events.fetch_company_material(requests, code, last_year)) or [])
-    store_events = list((_company_event_store().get("events") or {}).values())
-    known = {e["id"] for e in material}
-    material = material + [e for e in store_events if e.get("code") == code and e.get("kind") in ("material", "buyback")
-                           and e["id"] not in known]
-    # 法說會一覽要連抓四頁、中間還要停頓，約 10 秒；背景工作每 6 小時會抓好，開頁不現場抓。
-    fetched = (_COMPANY_EVENTS_CACHE.get("conferences") or (0, None))[1]
-    conferences = fetched or [e for e in store_events if e.get("kind") == "conference"]
-    return company_events.pick(code, material, conferences, [e for e in store_events if e.get("kind") == "insider"], today)
-
-
 @app.get("/web/api/stock-news")
 @web_login_required
 def web_stock_news(uid):
-    """個股頁「最近有什麼事」裡的新聞；比較慢，所以分開載入。"""
+    """個股頁「新聞」那一列；比較慢，所以分開載入。"""
     import stock_page
     code = normalize_code(request.args.get("code", ""))
     if not _STOCK_CODE.fullmatch(code or ""):
@@ -843,7 +811,7 @@ def web_line_postmarket(uid):
 @app.route("/web/news")
 @web_login_required
 def web_line_news(uid):
-    """舊的自選股新聞頁已併入個股概況（每檔最下面有公告和新聞）。"""
+    """舊的自選股新聞頁已併入個股概況（每檔最下面有新聞）。"""
     return redirect("/web/stocks")
 
 

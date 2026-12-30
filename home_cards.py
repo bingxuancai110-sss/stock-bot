@@ -5,9 +5,9 @@ import price_limits
 import requests
 import threading
 import time
-from company_stores import _chip_store, _company_event_store, _inst_rows, _issued_shares, _latest_close_rows
+from company_stores import _chip_store, _inst_rows, _issued_shares, _latest_close_rows
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from flask import jsonify, make_response
 from futures_snapshot import _futures_live_or_snapshot
 from institutional_flows import _HotRankDayStore, _refresh_in_thread
@@ -428,7 +428,7 @@ def _morning_series_bulk(symbols):
 
 
 def _build_morning_focus(now):
-    """早報「昨天資金動向（個股）」與重大訊息；每一項失敗就只是少一塊。"""
+    """早報「昨天資金動向（個股）」與總經新聞；每一項失敗就只是少一塊。"""
     import hot_rank
     import home_chips
     import market_pulse
@@ -439,11 +439,9 @@ def _build_morning_focus(now):
     close_rows = _latest_close_rows()
     prices = {code: (row or {}).get("close") for code, row in close_rows.items() if (row or {}).get("close")}
     names = {code: (row or {}).get("name") for code, row in close_rows.items()}
-    rank = {}
     if board:
         focus["day"] = board.get("day")
         focus["value"] = list(board.get("value") or [])[:5]
-        rank = {i["code"]: n for n, i in enumerate(board.get("value") or [], 1)}
     rows = _inst_rows(days=12, with_dealer=True)
     day, buys, sells = morning_focus.inst_money_board(rows, prices, names)
     focus.update(inst_day=day, buys=buys, sells=sells)
@@ -458,18 +456,6 @@ def _build_morning_focus(now):
         focus["us"] = [(label, (quotes.get(sym) or (None, None))[1]) for label, sym in BRIEF_STOCKS if sym != "TSM"]
     except Exception:
         focus["us"] = []
-    try:
-        store = _company_event_store()
-        values = sorted(((code, (row or {}).get("value") or 0) for code, row in (close_rows or {}).items()),
-                        key=lambda kv: -kv[1])[:100]
-        rank100 = {code: n for n, (code, _v) in enumerate(values, 1)}
-        since = (now.date() - timedelta(days=3)).isoformat()
-        focus["events"] = morning_focus.pick_events(
-            list((store.get("events") or {}).values()), rank100, since)
-        for ev in focus["events"]:
-            ev.setdefault("name", names.get(ev.get("code")))
-    except Exception:
-        focus["events"] = []
     try:
         focus["news"] = [dict(item, link=_valid_news_uri(item.get("link"))) for item in _morning_macro_news()]
     except Exception:

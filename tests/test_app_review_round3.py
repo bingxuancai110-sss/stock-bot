@@ -23,12 +23,12 @@ def test_limit_down_comes_first_even_without_other_reason():
 
 
 def test_etf_row_shows_return_against_market_and_latest_payout():
-    page = stock_page.render_answers("00919", None, None, None, [], etf={"long": ROW, "short": {}})
-    row = page[page.index('data-q="etf"'):page.index('data-q="events"')]
+    page = stock_page.render_answers("00919", None, None, None, etf={"long": ROW, "short": {}})
+    row = page[page.index('data-q="etf"'):page.index('data-q="news"')]
     text = re.sub(r"<[^>]+>", " ", row)
     for word in ("輸大盤", "+16.7%", "+32.2%", "5,684 億", "167.2 萬", "第 3 名", "1.25 元", "12/16", "1/13"):
         assert word in text
-    assert 'data-q="etf"' not in stock_page.render_answers("00919", None, None, None, [], etf={})
+    assert 'data-q="etf"' not in stock_page.render_answers("00919", None, None, None, etf={})
 
 
 def test_etf_score_uses_plain_names():
