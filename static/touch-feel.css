@@ -26,9 +26,6 @@ html body#stockbot-app dialog.tf-sheet .tf-menu>:first-child{border-top:0!import
 
 /* 賣出表單 */
 html body#stockbot-app .sellpanel .fields :is(input,select){min-height:44px!important;font-size:16px!important}
-.sell-quick{display:flex;gap:6px;margin-top:6px}
-html body#stockbot-app .sellpanel .sell-quick button{flex:1;min-width:0;min-height:44px!important;margin:0!important;padding:0 6px!important;border:0!important;border-radius:11px!important;background:var(--st-accent-soft,#E3ECF2)!important;color:var(--st-ink,#172B40)!important;-webkit-text-fill-color:currentColor!important;box-shadow:none!important;font-size:14.5px!important;font-weight:600!important}
-html body#stockbot-app .sellpanel .sell-quick button[aria-pressed=true]{background:var(--st-accent,#1F5A85)!important;color:var(--st-on-accent,#fff)!important}
 
 /* 個股搜尋 */
 .sk-found{margin:-4px 0 12px;overflow:hidden;border-radius:16px;background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 6px 18px rgba(16,40,64,.08))}
@@ -44,4 +41,33 @@ html body#stockbot-app #app-page-content .sk-found a:first-child{border-top:0}
 html body#stockbot-app #app-page-content .sk-seen a{flex:none;display:flex!important;align-items:center;min-height:40px;padding:0 14px!important;border-radius:20px!important;background:var(--st-surface,#fff)!important;color:var(--st-ink,#172B40)!important;text-decoration:none!important;font-size:14.5px;white-space:nowrap}
 @media (prefers-reduced-motion:reduce){dialog.tf-sheet[open],dialog.tf-sheet[open]::backdrop{animation:none}.tf-held{transform:none!important;transition:none!important}}
 /* 可以左右滑換分頁的地方：上下捲動由手機自己處理，程式不插手。 */
-html body#stockbot-app :is(#portfolio-v2 .p2-holdings,#portfolio-v2 [data-p2-panel],.sk-wrap){touch-action:pan-y pinch-zoom}
+html body#stockbot-app :is(#portfolio-v2 .p2-holdings,#portfolio-v2 [data-p2-panel],.sk-wrap,#stockbot-workbench,#leaderboard-page,#industry-map){touch-action:pan-y pinch-zoom}
+html body#stockbot-app.etf-subnav-on #app-page-content{touch-action:pan-y pinch-zoom}
+/* 賣出股數滑桿 */
+.sell-slide{margin:0 0 6px}
+.sell-slide output{display:block;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--st-ink-soft,#4D6074)}
+.sell-slide input::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--st-accent,#1F5A85) var(--p,0%),color-mix(in srgb,var(--st-ink,#172B40) 16%,transparent) var(--p,0%))}
+.sell-slide input::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--st-accent,#1F5A85) var(--p,0%),color-mix(in srgb,var(--st-ink,#172B40) 16%,transparent) var(--p,0%))}
+.sell-slide input::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-10px;border-radius:50%;background:var(--st-surface,#fff);border:7px solid var(--st-accent,#1F5A85);box-shadow:0 2px 8px rgba(15,35,55,.28)}
+.sell-slide input::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--st-surface,#fff);border:7px solid var(--st-accent,#1F5A85)}
+
+/* 小按鈕：看起來一樣大，手指碰得到的範圍加大 */
+@layer sbstyle{
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .sellpanel .sell-slide input[type=range]{appearance:none!important;-webkit-appearance:none!important;display:block!important;width:100%!important;height:44px!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important;touch-action:pan-y}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p4-cols>[data-p3-sort=name]{text-align:left!important}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #hv2#hv2 .home-quote-refresh{height:44px!important;min-height:44px!important;margin:-13px -12px!important;padding:0 12px!important}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p4-sum .positions-privacy-toggle{height:44px!important;margin:-6px 0!important}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p4-cols{padding-block:0!important}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p4-cols>:is(button,span){height:44px!important;line-height:44px!important}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p4-sum + .position-allocation .allocation-item{min-height:36px!important;padding:0!important}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #portfolio-v2 .p4-sum + .position-allocation .position-allocation-legend{row-gap:0!important}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .rank-chart-panel .leaderboard-chart-toggle{min-height:40px!important}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .sellpanel button[type=submit]{width:100%!important;min-height:48px!important}
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #hv2#hv2 .home-impact-section button[aria-pressed]{min-height:38px!important}
+}
+/* 今日頁自己的樣式在更早的 layer，要寫在同一層才蓋得過 */
+@layer todaytop{
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #hv2#hv2 .first .duel-now>button.hv2-eye.hv2-eye{width:44px!important;height:44px!important;min-height:0!important;margin:-11px -11px -11px -5px!important;padding:0!important;align-items:center!important;justify-content:center!important}
+}
+/* 內容很短或還在讀取時，下面的空白也能左右滑 */
+html body#stockbot-app :is(#stockbot-workbench,#industry-map),html body#stockbot-app.etf-subnav-on #app-page-content{min-height:72dvh}

@@ -586,10 +586,10 @@ def web_positions(uid):
   {csrf_hidden_input()}
   <input type="hidden" name="action" value="sell_all">
   <input type="hidden" name="code" value="{html.escape(str(code), quote=True)}">
+  {f'<div class="sell-slide"><output>左右拖曳選股數</output><input type="range" min="0" max="{min(10, total)}" step="1" value="0" data-sell-slide="{total}" aria-label="拖曳選賣出股數"></div>' if total > 1 else ''}
   <div class="fields">
     <div><label>賣出股數</label>
-      <input type="number" name="sell_shares" min="1" max="{total}" step="1" inputmode="numeric" placeholder="最多 {total:,} 股" required>
-      <div class="sell-quick" role="group" aria-label="快速填股數"><button type="button" data-sell-fill="{total}" aria-pressed="false">全部</button>{f'<button type="button" data-sell-fill="{total // 2}" aria-pressed="false">一半</button>' if total > 1 else ''}</div></div>
+      <input type="number" name="sell_shares" min="1" max="{total}" step="1" inputmode="numeric" placeholder="最多 {total:,} 股" required></div>
     <div><label>賣出價</label>
       <input type="number" step="0.01" inputmode="decimal" name="sell_price" placeholder="{px}"></div>
     <div><label>手續費</label>
@@ -1087,12 +1087,12 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </form>
 </section>
 </dialog>
-<script src="/static/portfolio-v2.js?v=20261231-1" defer></script>
+<script src="/static/portfolio-v2.js?v=20261231-2" defer></script>
 <script src="/static/trade-weight.js?v=3" defer></script>
 <script src="/static/positions-hero.js?v=12" defer></script>
 <script src="/static/positions-intraday.js?v=10" defer></script>
 <script src="/static/crash-replay.js?v=1" defer></script>
-<script src="/static/risk-check.js?v=4" defer></script>
+<script src="/static/risk-check.js?v=5" defer></script>
 <script src="/static/trim-plan.js?v=3" defer></script>
 <script src="/static/holdings-copy.js?v=1" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>

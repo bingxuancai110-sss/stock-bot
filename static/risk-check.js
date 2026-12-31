@@ -357,6 +357,7 @@ ${big ? tx(x + 9, y + 39, Math.round(share[i] * 100) + '%', 'style="font-size:13
     const money = () => { hero(); tree(); trial(); };
     const draw = () => { money(); if (has.together) ring(); if (has.worth) { bub(); strip(); } if (has.year) cal(); };
     $('drop').addEventListener('input', e => { p = +e.target.value; money(); });
+    if (window.StockBotSlide) window.StockBotSlide($('drop'));
     const pick = (id, key, then) => { const s = $(id); if (s) s.addEventListener('click', e => { const g = e.target.closest(`[data-${key}]`); if (g) then(g.dataset[key]); }); };
     pick('tree', 'i', v => { selT = +v; tree(); trial(true); });
     pick('pick', 'k', v => { sold = +v; trial(true); });

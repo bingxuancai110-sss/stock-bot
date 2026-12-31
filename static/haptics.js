@@ -196,27 +196,34 @@
     lastTick = now;
     dragging.wanted = true;
   }
-  function dragSurface(el) {
-    if (!isIOS || mode() !== 'full') return;
+  // scroll：上下滑時放掉，讓頁面照常捲動 (左右拖的滑桿用)。
+  function dragSurface(el, scroll) {
+    if (!isIOS || mode() !== 'full') return null;
     var host = document.createElement('span'), sw = document.createElement('input');
     host.setAttribute('aria-hidden', 'true');
-    host.style.cssText = 'all:initial;position:absolute;inset:-10px -16px;display:block;overflow:hidden;z-index:2;touch-action:none;pointer-events:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent';
+    host.style.cssText = 'all:initial;position:absolute;inset:' + (scroll ? '0 -8px' : '-10px -16px') + ';display:block;overflow:hidden;z-index:2;touch-action:' + (scroll ? 'pan-y' : 'none') + ';pointer-events:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent';
     sw.type = 'checkbox'; sw.setAttribute('switch', ''); sw.tabIndex = -1;
     sw.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;margin:0;opacity:0';
     host.attachShadow({ mode: 'closed' }).appendChild(sw);
-    surfaces.set(host, sw);
+    surfaces.set(host, { sw: sw, scroll: !!scroll });
     el.appendChild(host);
+    return host;
   }
   if (isIOS) {
     var quiet = { capture: true, passive: true };
     window.addEventListener('touchstart', function (event) {
-      var el = event.target, sw = surfaces.get(el), nav = !sw && el.matches && el.matches('.app-bottom-nav .hx-cover');
+      var el = event.composedPath()[0], own = surfaces.get(el), sw = own && own.sw, nav = !sw && el.matches && el.matches('.app-bottom-nav .hx-cover');
       if (dragging || event.touches.length !== 1 || !(sw || nav)) return;
-      dragging = { sw: sw || el, box: sw ? el : el.parentNode, from: el, x: event.touches[0].clientX, at: performance.now(), side: 0, wanted: false, wide: false, old: (sw || el).style.cssText };
+      dragging = { sw: sw || el, box: sw ? el : el.parentNode, from: el, x: event.touches[0].clientX, x0: event.touches[0].clientX, y0: event.touches[0].clientY, scroll: own && own.scroll, at: performance.now(), side: 0, wanted: false, wide: false, old: (sw || el).style.cssText };
     }, quiet);
     window.addEventListener('touchmove', function (event) {
-      if (!dragging || event.target !== dragging.from) return;
+      if (!dragging || event.composedPath()[0] !== dragging.from) return;
       dragging.x = event.touches[0].clientX;
+      if (dragging.scroll) {
+        var side = Math.abs(dragging.x - dragging.x0), down = Math.abs(event.touches[0].clientY - dragging.y0);
+        if (down > side) dragging.sw.disabled = true;
+        if (Math.max(side, down) > 6) dragging.scroll = false;
+      }
       // 還沒要震之前不動它，一般點按照舊。
       if (dragging.wanted && !dragging.wide) { dragging.wide = true; follow(); }
       if (dragging.wanted) { dragging.wanted = false; dragging.side = 1 - dragging.side; }
@@ -224,9 +231,10 @@
     }, quiet);
     ['touchend', 'touchcancel'].forEach(function (name) {
       window.addEventListener(name, function (event) {
-        if (!dragging || event.target !== dragging.from) return;
+        if (!dragging || event.composedPath()[0] !== dragging.from) return;
         var done = dragging;
         dragging = null;
+        if (surfaces.has(done.from)) done.sw.disabled = false;
         if (!done.wide) return;
         // 先藏起來：放手那一下不要再震，也不要變成點擊。
         done.sw.style.setProperty('display', 'none', 'important');
@@ -264,11 +272,11 @@
     sw.addEventListener('touchmove', function (event) {
       var t = event.touches[0];
       if (!touch) return;
-      var far = Math.max(Math.abs(t.clientX - touch.x), Math.abs(t.clientY - touch.y));
+      var side = Math.abs(t.clientX - touch.x), down = Math.abs(t.clientY - touch.y), far = Math.max(side, down);
       if (far > 10) touch.moved = true;
       // 手指一滑就把開關停用，iPhone 才會讓頁面照常捲動。按著超過 0.18 秒後系統開始抓開關，
-      // 所以那之後只要動一點點就放掉。底部選單的左右滑要靠開關震動，不放。
-      if (!sw.disabled && !inNav && far > (Date.now() - touch.at > 180 ? 0 : 3)) sw.disabled = true;
+      // 所以那之後只要動一點點就放掉。底部選單的左右滑要靠開關震動，只有往上下滑才放。
+      if (!sw.disabled && (inNav ? down > 3 && down > side : far > (Date.now() - touch.at > 180 ? 0 : 3))) sw.disabled = true;
     }, { passive: true });
     function letScroll(event) {
       if (!sw.disabled) return;

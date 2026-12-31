@@ -1857,7 +1857,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-etf.js?v=1"></script>
 <script defer src="/static/motion-hand.js?v=2"></script>
 <script defer src="/static/ui-feedback.js?v=20261226-1"></script>
-<script defer src="/static/app-experience.js?v=nav-1231b"></script>
+<script defer src="/static/app-experience.js?v=nav-1231c"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=4">
 <script defer src="/static/page-skeleton.js?v=5"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=2">
@@ -1894,7 +1894,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/review-boot.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261228-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1231">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-40">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-41">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-8">
 <link rel="stylesheet" href="/static/touch-feel.css?v=2">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-13">

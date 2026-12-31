@@ -19,7 +19,8 @@ def test_capsule_slides_and_respects_reduced_motion():
         assert f"addEventListener('{event}'" in script
     assert "&&!motion.matches){" in script
     css = (STATIC / "redesign.css").read_text(encoding="utf-8")
-    assert "touch-action:none" in css[css.index("2. 底欄"):css.index("主動ETF 子分頁膠囊在頁首下方")]
+    # 橫著滑是移動底塊 (guardNav 擋住頁面)，往上下滑照常捲頁面
+    assert "guardNav" in script and "touch-action:pan-y" in css[css.index("2. 底欄"):css.index("主動ETF 子分頁膠囊在頁首下方")]
 
 
 def test_styles_colour_the_capsule_through_variables():

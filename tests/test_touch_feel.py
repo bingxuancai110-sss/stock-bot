@@ -28,7 +28,7 @@ def test_sell_form_uses_number_keyboard_and_quick_fill():
     text = source()
     form = text[text.index("def sell_all_form"):text.index("def lots_html")]
     assert all("inputmode=" in line for line in re.findall(r'<input type="number"[^>]*>', form))
-    assert 'data-sell-fill="{total}"' in form and 'data-sell-fill="{total // 2}"' in form
+    assert 'data-sell-slide="{total}"' in form and "data-sell-fill" not in form
 
 
 def test_suggest_puts_the_most_likely_stock_first():
@@ -47,7 +47,7 @@ def test_suggest_puts_the_most_likely_stock_first():
 
 def test_drag_ticks_only_in_full_mode_and_leave_taps_alone():
     assert "if (mode() !== 'full') return;" in HAPTICS
-    assert "if (!isIOS || mode() !== 'full') return;" in HAPTICS
+    assert "if (!isIOS || mode() !== 'full') return null;" in HAPTICS
     assert "if (dragging.wanted && !dragging.wide)" in HAPTICS
 
 
@@ -61,4 +61,15 @@ def test_scrolling_is_never_held_back():
     assert "touch-action:pan-y" in css
     assert "passive: false" not in FEEL
     # 手指一滑就放掉震動用的開關，底部選單除外
-    assert "!sw.disabled && !inNav" in HAPTICS and "sw.disabled = false" in HAPTICS
+    assert "!sw.disabled && (inNav ? down > 3 && down > side" in HAPTICS and "sw.disabled = false" in HAPTICS
+
+
+def test_sliders_tick_and_do_not_switch_tabs():
+    assert "StockBotSlide" in (ROOT / "static" / "risk-check.js").read_text(encoding="utf-8")
+    assert "[data-sell-slide],.im-history-slider input" in FEEL
+    assert "data-no-swipe" in FEEL and "composedPath().some" in FEEL
+
+
+def test_every_tabbed_page_can_be_swiped():
+    for area in ("#portfolio-v2", ".sk-wrap", "#stockbot-workbench", "#leaderboard-page", "#industry-map", ".etf-subnav-on"):
+        assert f"area: '{area}" in FEEL, area
