@@ -142,6 +142,32 @@ def _active_etf_saved_dates(codes):
         release_db_connection(conn)
 
 
+ACTIVE_ETF_STALE_ALERT = "active_etf_stale_alert"
+
+
+def _alert_stale_etf_holdings(products, dates, target_day):
+    """新出現落後的 ETF 才推播給管理員一次；追上後再落後會重新提醒。"""
+    from active_etf_tracker import stale_holdings
+    from push_service import send_web_push
+
+    stale = stale_holdings(products, dates, target_day, _active_etf_previous_day(target_day))
+    saved = (_load_shared_data_snapshot(ACTIVE_ETF_STALE_ALERT, max_age_seconds=ACTIVE_ETF_HOLDINGS_MAX_AGE)
+             or {}).get("payload") or {}
+    known = set(saved.get("codes") or [])
+    fresh = [code for code in stale if code not in known]
+    text = "、".join(f"{code}（{'停在 ' + day[5:] if day else '沒有資料'}）" for code, day in stale.items())
+    if stale:
+        print(f"主動 ETF 持股落後：{text}", flush=True)
+    if fresh:
+        admins = [uid.strip() for uid in os.environ.get("ADMIN_USER_ID", "").split(",") if uid.strip()]
+        sent = sum(send_web_push(uid, "主動 ETF 持股沒抓到", text, "/web/active-etf", tag="etf-stale")
+                   for uid in admins)
+        if not sent:  # 沒送到就下一輪再試
+            return
+    if set(stale) != known:
+        _save_shared_data_snapshot(ACTIVE_ETF_STALE_ALERT, {"codes": sorted(stale)}, data_date=target_day)
+
+
 def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
     from active_etf_tracker import dashboard, fetch_holdings, get_source, union_links, holdings_due
     from etf_issuer_holdings import has_reader, issuer_for
@@ -209,6 +235,10 @@ def _refresh_active_etf_after_close(target_day=None, *, missing_only=False):
         print(f"ETF 自選通知更新失敗：{type(exc).__name__}", flush=True)
     if not _save_shared_data_snapshot(ACTIVE_ETF_SYNC_STATUS, status, data_date=target_day):
         return "主動 ETF 狀態保存失敗"
+    try:
+        _alert_stale_etf_holdings(products, dates, target_day)
+    except Exception as exc:
+        print(f"ETF 落後提醒失敗：{type(exc).__name__}", flush=True)
     try:
         _save_etf_report_notice(products, target_day, audit)
     except Exception as exc:

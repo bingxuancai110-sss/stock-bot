@@ -480,7 +480,8 @@ def skipped_dated_days(code, name, day, known, limit=3):
 
 
 def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, links=None, name="", target_day=None):
-    from etf_issuer_holdings import PUBLIC_HOLDINGS, fetch_issuer, has_reader, issuer_for
+    from etf_issuer_holdings import (PUBLIC_SOURCES, align_shared_tickers, fetch_issuer,
+                                     has_reader, issuer_for)
 
     key = f"active_etf_holdings:{code}"
     old = (read_snapshot(key) or {}).get("payload") or {}
@@ -508,8 +509,10 @@ def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, link
 
         updated = {item["day"]: item for item in history}
         previous = updated.get(current["day"])
-        if (previous and current["source"].startswith(PUBLIC_HOLDINGS)
-                and not previous["source"].startswith(PUBLIC_HOLDINGS)):
+        current = align_shared_tickers(current, previous or next(
+            (updated[day] for day in sorted(updated, reverse=True) if day < current["day"]), None))
+        if (previous and current["source"].startswith(PUBLIC_SOURCES)
+                and not previous["source"].startswith(PUBLIC_SOURCES)):
             return history
         if previous and {k: v for k, v in previous.items() if k not in {"obtained_at", "published_at"}} == current:
             return history
@@ -519,7 +522,7 @@ def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, link
         current = {**current, "obtained_at": now.isoformat()}
         updated[current["day"]] = current
         for item in skipped_dated_days(code, name, current["day"], updated):
-            updated[item["day"]] = {**item, "obtained_at": now.isoformat()}
+            updated[item["day"]] = {**align_shared_tickers(item, current), "obtained_at": now.isoformat()}
         saved =[updated[day] for day in sorted(updated)[-HOLDINGS_HISTORY_LIMIT:]]
         if saved != old.get("history") and write_snapshot(
             key, {"history": saved, "revisions": revisions}, data_date=saved[-1]["day"],
@@ -530,6 +533,19 @@ def fetch_holdings(code, now, read_snapshot, write_snapshot, refresh=False, link
     finally:
         with LOCK:
             ISSUER_IN_FLIGHT.discard(code)
+
+
+def stale_holdings(products, dates, target_day, previous_day):
+    """台股型落後兩個交易日以上，或掛牌超過一週還抓不到任何持股。"""
+    listed_before = (date.fromisoformat(target_day) - timedelta(days=7)).isoformat()
+    stale = {}
+    for code, fund in sorted(products.items()):
+        day = dates.get(code)
+        if not day and str(fund.get("listed") or "9999") <= listed_before:
+            stale[code] = None
+        elif day and fund.get("kind") == "台股" and day < previous_day:
+            stale[code] = day
+    return stale
 
 
 def holding_changes(previous, current):
