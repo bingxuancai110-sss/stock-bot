@@ -54,3 +54,11 @@ def test_drag_ticks_only_in_full_mode_and_leave_taps_alone():
 def test_back_never_adds_history_without_a_finger():
     handler = FEEL[FEEL.index("window.StockBotSheetBack"):FEEL.index("3. 長按股票列 ----")]
     assert "hold()" not in handler and "regain()" in handler
+
+
+def test_scrolling_is_never_held_back():
+    css = (ROOT / "static" / "touch-feel.css").read_text(encoding="utf-8")
+    assert "touch-action:pan-y" in css
+    assert "passive: false" not in FEEL
+    # 手指一滑就放掉震動用的開關，底部選單除外
+    assert "!sw.disabled && !inNav" in HAPTICS and "sw.disabled = false" in HAPTICS

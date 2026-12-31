@@ -43,3 +43,5 @@ html body#stockbot-app #app-page-content .sk-found a:first-child{border-top:0}
 .sk-seen small{flex:none}
 html body#stockbot-app #app-page-content .sk-seen a{flex:none;display:flex!important;align-items:center;min-height:40px;padding:0 14px!important;border-radius:20px!important;background:var(--st-surface,#fff)!important;color:var(--st-ink,#172B40)!important;text-decoration:none!important;font-size:14.5px;white-space:nowrap}
 @media (prefers-reduced-motion:reduce){dialog.tf-sheet[open],dialog.tf-sheet[open]::backdrop{animation:none}.tf-held{transform:none!important;transition:none!important}}
+/* 可以左右滑換分頁的地方：上下捲動由手機自己處理，程式不插手。 */
+html body#stockbot-app :is(#portfolio-v2 .p2-holdings,#portfolio-v2 [data-p2-panel],.sk-wrap){touch-action:pan-y pinch-zoom}

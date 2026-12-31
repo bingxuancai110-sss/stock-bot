@@ -256,15 +256,38 @@
     sw.setAttribute('aria-hidden', 'true');
     // 手指落在開關上再滑動時，iPhone 會把開關「拖」過去，也算一次點擊。
     // 只有手指幾乎沒動、很快放開的才算真的點按，其餘當成捲動，不轉給按鈕。
-    var touch = null;
+    var touch = null, inNav = !!el.closest('.app-bottom-nav');
     sw.addEventListener('touchstart', function (event) {
       var t = event.touches[0];
       touch = { x: t.clientX, y: t.clientY, at: Date.now(), moved: false };
     }, { passive: true });
     sw.addEventListener('touchmove', function (event) {
       var t = event.touches[0];
-      if (touch && (Math.abs(t.clientX - touch.x) > 10 || Math.abs(t.clientY - touch.y) > 10)) touch.moved = true;
+      if (!touch) return;
+      var far = Math.max(Math.abs(t.clientX - touch.x), Math.abs(t.clientY - touch.y));
+      if (far > 10) touch.moved = true;
+      // 手指一滑就把開關停用，iPhone 才會讓頁面照常捲動。按著超過 0.18 秒後系統開始抓開關，
+      // 所以那之後只要動一點點就放掉。底部選單的左右滑要靠開關震動，不放。
+      if (!sw.disabled && !inNav && far > (Date.now() - touch.at > 180 ? 0 : 3)) sw.disabled = true;
     }, { passive: true });
+    function letScroll(event) {
+      if (!sw.disabled) return;
+      var gesture = touch;
+      touch = null;
+      setTimeout(function () { sw.disabled = false; sw.checked = false; }, 350);
+      // 只是點的時候手抖了一下：開關已停用，直接替按鈕補一次點擊。
+      if (event.type === 'touchend' && gesture && !gesture.moved && Date.now() - gesture.at <= 600 &&
+          !el.disabled && el.getAttribute('aria-disabled') !== 'true') setTimeout(function () {
+        // 不用 el.click()：持股的排序鈕會在處理途中再點自己一次，那樣會被瀏覽器略過。
+        if (el.isConnected) el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      }, 0);
+    }
+    sw.addEventListener('touchend', letScroll, { passive: true });
+    sw.addEventListener('touchcancel', letScroll, { passive: true });
+    // 上面已經補過的那一下，手機若又自己送一次點擊就不算，免得按一次變兩次。
+    el.addEventListener('click', function (event) {
+      if (sw.disabled && event.isTrusted) { event.preventDefault(); event.stopImmediatePropagation(); }
+    }, true);
     sw.addEventListener('click', function (event) {
       // 開關本身吃掉這次點擊（手機會震），再把點擊轉給底下的按鈕。
       event.stopPropagation();

@@ -212,6 +212,8 @@
     { area: '#portfolio-v2 .p2-holdings,#portfolio-v2 [data-p2-panel]', tabs: '#portfolio-v2 .p3-tabs > button', panes: '#portfolio-v2 [data-p2-panel]', on: function (tab) { return tab.getAttribute('aria-selected') === 'true'; } },
     { area: '.sk-wrap', tabs: '.sk-tabs label', panes: '.sk-panel', on: function (tab) { return tab.control && tab.control.checked; } }
   ];
+  // 上下捲動完全交給手機 (touch-feel.css 的 touch-action: pan-y)，這裡只看不攔，
+  // 頁面正忙著更新股價時手指也不會卡住。
   // 這些地方的左右滑是拿來看圖、捲橫向內容或打字的。
   var BUSY = 'dialog,[data-scrub],[data-no-swipe],canvas,input:not(.hx-cover),textarea,select,[role="slider"],[role="tablist"],.sk-tabs';
   var drag = null;
@@ -250,8 +252,9 @@
     if (!drag) return;
     var t = event.touches[0], dx = t.clientX - drag.x, dy = t.clientY - drag.y;
     if (!drag.on) {
-      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
-      if (!event.cancelable || Math.abs(dx) < Math.abs(dy) * 1.5) { drag = null; return; }
+      if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
+      // 拇指往上滑時會帶一點斜，要明顯是橫的才算換分頁。
+      if (Math.abs(dx) < Math.abs(dy) * 2) { drag = null; return; }
       var seen = function (item) { return item.getClientRects().length > 0; };
       drag.tabs = Array.prototype.filter.call(document.querySelectorAll(drag.rule.tabs), seen);
       drag.panes = Array.prototype.filter.call(document.querySelectorAll(drag.rule.panes), seen);
@@ -260,12 +263,11 @@
       drag.on = true; letGo();
       drag.panes.forEach(function (pane) { pane.classList.add('tf-swiping'); });
     }
-    event.preventDefault();
     drag.dx = dx;
     var next = drag.tabs[drag.now + (dx < 0 ? 1 : -1)];
     // 隔壁沒有分頁時拉得比較重。
     lay(dx * (next ? .55 : .18));
-  }, { passive: false });
+  }, { passive: true });
   document.addEventListener('touchend', function (event) {
     if (!drag) return;
     var fast = Math.abs(drag.dx) / Math.max(1, event.timeStamp - drag.at) > .45, far = Math.abs(drag.dx) > Math.min(110, innerWidth * .28);
