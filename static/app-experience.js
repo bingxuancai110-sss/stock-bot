@@ -4,7 +4,7 @@
   if(window.StockBotExperience)return;
   var nav,inner,cursor,pendingPath=null,navFrame=0,scrollFrame=0;
   var arrived=new WeakSet(),homeStatusObserver=null,homeStatusRoot=null;
-  var navigationMotion=null,cursorTimer=0;
+  var navigationMotion=null,cursorTimer=0,cursorMotion=null,slide=null,passing=false,quietUntil=0;
   var handoffKey='stockbot-app-navigation';
   var motion=matchMedia('(prefers-reduced-motion: reduce)');
   var phone=matchMedia('(max-width:760px)'), lastScrollY=null, turnY=0, direction=0;
@@ -13,7 +13,7 @@
     if(!inner)return;
     if(!cursor||cursor.parentNode!==inner){cursor?.remove();cursor=document.createElement('span');cursor.className='app-nav-cursor';cursor.setAttribute('aria-hidden','true');inner.appendChild(cursor);}
     inner.querySelectorAll('a').forEach(function(link){
-      var match=!!pendingPath&&pendingPath!=='/web/active-etf'&&!nav.hasAttribute('aria-busy')&&new URL(link.href,location.href).pathname===pendingPath;
+      var match=!!pendingPath&&!nav.hasAttribute('aria-busy')&&new URL(link.href,location.href).pathname===pendingPath;
       link.classList.toggle('experience-nav-target',match);
     });
     var active=inner.querySelector('a.on');
@@ -21,6 +21,7 @@
     nav.classList.toggle('experience-nav-preview',Boolean(preview&&active));
     var target=preview||active;
     if(!target){cursor.hidden=true;return;}
+    if(slide&&slide.moved)return;   // 手指正拿著底塊
     // Measure before the floating bar's scroll scale is applied.
     cursor.hidden=false;
     cursor.style.width=target.offsetWidth+'px';
@@ -30,11 +31,70 @@
       var movingNav=nav;
       movingNav.classList.add('experience-nav-moving');
       clearTimeout(cursorTimer);
-      cursorTimer=setTimeout(function(){movingNav.classList.remove('experience-nav-moving');},215);
+      cursorTimer=setTimeout(function(){movingNav.classList.remove('experience-nav-moving');},420);
+      glide(target);
     }
     cursor.style.transform=nextPosition;
     requestAnimationFrame(function(){if(nav&&nav.isConnected)nav.classList.add('experience-nav-ready');});
   }
+  // 底塊像水滴一樣拉長滑過去。只動 transform，換頁內容正在塞進來時也不會卡。
+  function glide(target){
+    if(!cursor.animate)return;
+    var here=new DOMMatrixReadOnly(getComputedStyle(cursor).transform),x=target.offsetLeft,y=target.offsetTop,cell=target.offsetWidth||1;
+    var far=Math.abs(x-here.m41)/cell,goal='translate3d('+x+'px,'+y+'px,0) ';
+    if(far<.02&&Math.abs(here.a-1)<.02)return;
+    cursorMotion?.cancel();
+    cursorMotion=cursor.animate(far<.6?[
+      {transform:'translate3d('+here.m41+'px,'+y+'px,0) scale('+here.a+','+here.d+')'},{transform:goal+'scale(1)'}
+    ]:[
+      {transform:'translate3d('+here.m41+'px,'+y+'px,0) scale('+here.a+','+here.d+')',easing:'cubic-bezier(.4,0,.8,.7)'},
+      {transform:'translate3d('+(here.m41+(x-here.m41)*.55)+'px,'+y+'px,0) scale('+Math.min(2,1.25+far*.25)+',.84)',offset:.35,easing:'cubic-bezier(.2,.5,.3,1)'},
+      {transform:goal+'scale(.95,1.06)',offset:.78},
+      {transform:goal+'scale(1)'}
+    ],{duration:far<.6?200:420,easing:far<.6?'cubic-bezier(.22,.8,.26,1)':'linear'});
+  }
+  /* 按住選單左右滑：底塊跟著手指，放開就去那一頁。 */
+  function slideCell(){
+    var links=Array.from(inner.querySelectorAll('a'));
+    var middle=slide.x+slide.width/2,best=links[0];
+    links.forEach(function(link){if(Math.abs(link.offsetLeft+link.offsetWidth/2-middle)<Math.abs(best.offsetLeft+best.offsetWidth/2-middle))best=link;});
+    return best;
+  }
+  function slideStart(event){
+    var link=event.target.closest?.('.app-bottom-nav .bottom-inner > a');
+    if(!link||!cursor||cursor.hidden||slide||!event.isPrimary||event.button>0||!phone.matches||!inner.contains(link))return;
+    slide={id:event.pointerId,from:event.clientX,moved:false,width:link.offsetWidth};
+  }
+  function slideMove(event){
+    if(!slide||event.pointerId!==slide.id)return;
+    if(!slide.moved){
+      if(Math.abs(event.clientX-slide.from)<10)return;
+      slide.moved=true;cursorMotion?.cancel();nav.classList.add('is-sliding');
+    }
+    slide.x=Math.max(0,Math.min(inner.clientWidth-slide.width,event.clientX-inner.getBoundingClientRect().left-slide.width/2));
+    cursor.style.transform='translate3d('+slide.x+'px,0px,0px)';
+    var under=slideCell();
+    if(under!==slide.under){slide.under?.classList.remove('is-under');under.classList.add('is-under');slide.under=under;}
+  }
+  function slideEnd(event){
+    if(!slide||event.pointerId!==slide.id)return;
+    var done=slide;slide=null;
+    if(!done.moved)return;
+    quietUntil=performance.now()+350;
+    nav.classList.remove('is-sliding');done.under?.classList.remove('is-under');
+    if(event.type==='pointerup'&&done.under?.isConnected&&!done.under.matches('.on')){passing=true;try{done.under.click();}finally{passing=false;}}
+    syncNav();
+  }
+  // 滑動放手後，瀏覽器可能再補一次點擊；那一下不算。
+  window.addEventListener('click',function(event){
+    if(passing||performance.now()>quietUntil||!event.target.closest?.('.app-bottom-nav'))return;
+    event.preventDefault();event.stopImmediatePropagation();
+  },true);
+  document.addEventListener('pointerdown',slideStart,{passive:true});
+  document.addEventListener('pointermove',slideMove,{passive:true});
+  document.addEventListener('pointerup',slideEnd,{passive:true});
+  document.addEventListener('pointercancel',slideEnd,{passive:true});
+  document.addEventListener('dragstart',function(event){if(event.target.closest?.('.app-bottom-nav'))event.preventDefault();});
   function scheduleNav(){if(!navFrame)navFrame=requestAnimationFrame(syncNav);}
   function stopNavigationMotion(){
     navigationMotion?.cancel();
@@ -50,10 +110,10 @@
     scheduleNav();
     stopNavigationMotion();
     if(!content?.isConnected||!content.animate||motion.matches||document.hidden)return;
-    var x=direction==='forward'?18:direction==='backward'?-18:0;
-    var y=x?0:6;
+    // 左右換分頁時，內容由 motion-depth.js 一塊一塊順著方向滑進來，這裡只淡入。
+    var y=direction?0:6;
     var animation=content.animate([
-      {opacity:.74,transform:'translate3d('+x+'px,'+y+'px,0)'},
+      {opacity:.74,transform:'translate3d(0,'+y+'px,0)'},
       {opacity:1,transform:'translate3d(0,0,0)'}
     ],{duration:200,easing:'cubic-bezier(.22,.8,.26,1)'});
     animation.id='stockbot-navigation-arrival';

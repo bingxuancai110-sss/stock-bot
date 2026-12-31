@@ -168,11 +168,10 @@ html[data-ui-theme] body:not(.auth-entry-page) :is(.daily-fast-hero,.daily-hero,
 html[data-ui-theme] body:not(.auth-entry-page) .daily-fast-hero-copy { background:transparent !important; }
 
 /* 底部導航與頂部分頁 */
-html[data-ui-theme] body:not(.auth-entry-page) :is(.app-bottom-nav,.top-nav) {
+html[data-ui-theme] body:not(.auth-entry-page) .top-nav {
   background:var(--st-nav-bg) !important; border-color:var(--st-line) !important;
 }
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a { color:var(--st-ink-faint) !important; }
-html[data-ui-theme] body:not(.auth-entry-page) :is(.app-bottom-nav a.on,.top-nav a.on) {
+html[data-ui-theme] body:not(.auth-entry-page) .top-nav a.on {
   color:var(--st-on-accent) !important; background:var(--st-accent) !important; border-color:var(--st-accent) !important;
 }
 html[data-ui-theme] body:not(.auth-entry-page) :is(.tabs a.on,.tab-button.active,.filter-chip.active,.history-tabs button.on,.wb-asset-tabs button.on) {
@@ -236,8 +235,8 @@ html[data-ui-theme] body:not(.auth-entry-page) .quote-lab button:not(.primary) {
 }
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content :is(p,small,.muted,.section-note,.help-text) { color:var(--st-ink-soft) !important; }
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content a { color:var(--st-accent) !important; -webkit-text-fill-color:currentColor !important; }
-:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) :is(.app-bottom-nav,.top-nav,.etf-nav-surface) { background:var(--st-nav-bg) !important; }
-:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) :is(.app-bottom-nav,.etf-nav-surface) a:not(.on) { color:var(--st-ink-faint) !important; background:transparent !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) :is(.top-nav,.etf-nav-surface) { background:var(--st-nav-bg) !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) .etf-nav-surface a:not(.on) { color:var(--st-ink-faint) !important; background:transparent !important; }
 
 /* 深色風格：淺色按鈕與連結卡片改成深色 */
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content :is(a.ui-control,button.ui-control,summary.ui-control,a.btn):not(.on):not(.active):not([aria-pressed="true"]):not([aria-selected="true"]):not([type="submit"]) {
@@ -295,16 +294,12 @@ html[data-ui-theme] body:not(.auth-entry-page) .quote-lab button:not(.primary) {
   border:1px solid var(--st-ink) !important;
 }
 :root[data-ui-theme="paper"] body:not(.auth-entry-page) #app-page-content :is(h2,h3) { border-bottom:1px solid var(--st-sep); padding-bottom:4px; }
-:root[data-ui-theme="paper"] body:not(.auth-entry-page) .app-bottom-nav { border-top:2px solid var(--st-ink) !important; border-radius:0 !important; box-shadow:none !important; }
-:root[data-ui-theme="paper"] body:not(.auth-entry-page) .app-bottom-nav a.on { border-radius:0 !important; }
 
 /* 活力漸層：大圓角、漂浮陰影、無框、膠囊導航 */
 :root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-header h1 {
   background:linear-gradient(90deg,#6A4CF0,#E0559D); -webkit-background-clip:text; background-clip:text;
   -webkit-text-fill-color:transparent !important;
 }
-:root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-bottom-nav { border-radius:28px !important; border:0 !important; box-shadow:0 10px 30px rgba(106,76,240,.22) !important; }
-:root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-bottom-nav a.on { background:linear-gradient(135deg,#6A4CF0,#C04FD8) !important; border-radius:18px !important; }
 :root[data-ui-theme="vivid"] body:not(.auth-entry-page) #app-page-content :is(.btn,.btn-primary,button[type="submit"]):not([class*="ghost"]):not([class*="secondary"]):not([class*="link"]) {
   background:linear-gradient(135deg,#6A4CF0,#C04FD8) !important; border-radius:999px !important; border:0 !important;
 }
@@ -358,11 +353,6 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme
   -webkit-backdrop-filter:saturate(1.6) blur(16px) !important; backdrop-filter:saturate(1.6) blur(16px) !important;
   border:1px solid rgba(255,255,255,.8) !important;
 }
-:root[data-ui-theme="glass"] body:not(.auth-entry-page) .app-bottom-nav {
-  background:rgba(255,255,255,.5) !important; border-top:1px solid rgba(255,255,255,.8) !important;
-  -webkit-backdrop-filter:saturate(1.8) blur(22px) !important; backdrop-filter:saturate(1.8) blur(22px) !important;
-}
-:root[data-ui-theme="glass"] body:not(.auth-entry-page) .app-bottom-nav .app-nav-cursor::before { background:rgba(61,99,242,.14) !important; }
 :root[data-ui-theme="glass"] body:not(.auth-entry-page) :is(.daily-fast-hero,.daily-hero,.home-portfolio-card,.home-start-card .hs-head,[class*="hero"]:not([class*="icon"])) {
   box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 14px 34px rgba(61,99,242,.28) !important;
 }
@@ -380,10 +370,6 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme
 :root[data-ui-theme="neon"] body:not(.auth-entry-page) #app-page-content :is(.btn,.btn-primary,button[type="submit"]):not([class*="ghost"]):not([class*="secondary"]):not([class*="link"]) {
   box-shadow:0 0 14px rgba(45,226,255,.45) !important;
 }
-:root[data-ui-theme="neon"] body:not(.auth-entry-page) .app-bottom-nav { border-top:1px solid rgba(45,226,255,.35) !important; box-shadow:0 -8px 30px rgba(124,77,255,.18) !important; }
-:root[data-ui-theme="neon"] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on { color:var(--st-accent) !important; }
-:root[data-ui-theme="neon"] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on .app-nav-icon { filter:drop-shadow(0 0 6px rgba(45,226,255,.8)); }
-:root[data-ui-theme="neon"] body:not(.auth-entry-page) .app-bottom-nav .app-nav-cursor::before { background:rgba(45,226,255,.12) !important; box-shadow:0 0 0 1px rgba(45,226,255,.35) inset !important; }
 :root[data-ui-theme="neon"] body:not(.auth-entry-page) :is(.daily-fast-hero,.daily-hero,.home-portfolio-card) {
   box-shadow:0 0 0 1px rgba(255,61,201,.35),0 0 32px rgba(255,61,201,.22) !important;
 }
@@ -403,9 +389,6 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme
   box-shadow:0 0 0 2px #111,5px 5px 0 2px #111 !important;
 }
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) :is(.daily-fast-hero,.daily-hero,.home-portfolio-card) :is(*:not(svg):not(svg *)) { color:#111 !important; -webkit-text-fill-color:#111 !important; }
-:root[data-ui-theme="pop"] body:not(.auth-entry-page) .app-bottom-nav { border-top:2px solid #111 !important; box-shadow:none !important; background:#FFFFFF !important; }
-:root[data-ui-theme="pop"] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on { color:#111 !important; }
-:root[data-ui-theme="pop"] body:not(.auth-entry-page) .app-bottom-nav .app-nav-cursor::before { background:#FFD43B !important; box-shadow:0 0 0 2px #111 inset !important; }
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) :is(input:not([type="radio"]):not([type="checkbox"]):not([type="range"]),select,textarea) { border:2px solid #111 !important; }
 
 /* 財經報刊加強：方角、細黑線取代陰影 */
@@ -413,9 +396,6 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme
   border-radius:0 !important;
 }
 :root[data-ui-theme="paper"] { --st-shadow:0 0 0 1px #1C1915; }
-:root[data-ui-theme="paper"] body:not(.auth-entry-page) .app-bottom-nav .app-nav-cursor::before { border-radius:0 !important; background:#1C1915 !important; }
-:root[data-ui-theme="paper"] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on { color:#1C1915 !important; }
-:root[data-ui-theme="paper"] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on .app-nav-icon { color:#FBF7EE !important; }
 :root[data-ui-theme="paper"] body:not(.auth-entry-page) #stockbot-shell .app-header > :is(.app-header-actions > a,.sb-outline-trigger) { border-radius:0 !important; box-shadow:0 0 0 1px #1C1915 !important; }
 
 /* 活力漸層加強：淡紫漸層背景、膠囊按鈕 */
@@ -423,9 +403,14 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content .settings-theme
   background:linear-gradient(180deg,#F1ECFF 0%,#FDEFF6 100%) !important; background-attachment:fixed !important;
 }
 :root[data-ui-theme="vivid"] body:not(.auth-entry-page) #stockbot-shell .app-header { background:transparent !important; }
-:root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-bottom-nav .app-nav-cursor::before { background:linear-gradient(135deg,#6A4CF0,#C04FD8) !important; }
-:root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on .app-nav-icon { color:#FFFFFF !important; }
-:root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on { color:#6A4CF0 !important; }
+
+/* 底部膠囊：各風格的顏色（長相在 redesign.css 第 2 節） */
+:root[data-ui-theme="night"] { --nav-glass:rgba(32,45,58,.82); --nav-edge:inset 0 0 0 .5px rgba(255,255,255,.12),inset 0 1px 0 rgba(255,255,255,.10); --nav-shadow:0 12px 32px rgba(0,0,0,.5); --nav-pill:rgba(125,185,214,.18); }
+:root[data-ui-theme="paper"] { --nav-round:0px; --nav-glass:#FBF7EE; --nav-edge:inset 0 0 0 1.5px #1C1915; --nav-shadow:0 6px 16px rgba(28,25,21,.16); --nav-pill:#1C1915; --nav-pill-edge:none; --nav-on:#FBF7EE; }
+:root[data-ui-theme="vivid"] { --nav-shadow:0 12px 32px rgba(106,76,240,.28); --nav-pill:linear-gradient(135deg,#6A4CF0,#B14BD6); --nav-pill-edge:none; --nav-on:#FFFFFF; }
+:root[data-ui-theme="glass"] { --nav-glass:rgba(255,255,255,.66); --nav-edge:inset 0 0 0 1px rgba(255,255,255,.75); --nav-shadow:0 12px 32px rgba(61,99,242,.22); --nav-pill:rgba(61,99,242,.15); }
+:root[data-ui-theme="neon"] { --nav-glass:rgba(22,18,56,.84); --nav-edge:inset 0 0 0 1px rgba(45,226,255,.38); --nav-shadow:0 0 26px rgba(124,77,255,.38),0 12px 30px rgba(0,0,0,.5); --nav-pill:rgba(45,226,255,.15); --nav-pill-edge:inset 0 0 0 1px rgba(45,226,255,.5),0 0 14px rgba(45,226,255,.28); }
+:root[data-ui-theme="pop"] { --nav-round:20px; --nav-glass:#FFFFFF; --nav-edge:inset 0 0 0 2px #111; --nav-shadow:4px 4px 0 0 #111; --nav-pill:#FFD43B; --nav-pill-edge:inset 0 0 0 2px #111; --nav-on:#111; }
 
 /* 深色風格的主動 ETF 內頁：漲跌、增減要看得出紅綠；狀態標籤只留文字顏色，不用亮底 */
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .active-etf :is(span,b,small,strong,td,em).up { color:var(--st-up) !important; -webkit-text-fill-color:var(--st-up) !important; }

@@ -141,18 +141,27 @@ def render_page(title, body, nav_active=None, user_name=None):
         ("/web/active-etf", "主動ETF", "active_etf", "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12l5-5"),
         ("/web/workbench", "選股", "screener", "M10.8 18a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4zM16 16l5 5"),
     ]
+    # 底部選單選中時換成實心圖示；頂部分頁列只用線條版。
+    nav_fills = {
+        "portfolio": "M10.9 3.2a1.7 1.7 0 0 1 2.2 0l7.3 6.4c.4.4.6.9.6 1.4v8.3c0 1-.8 1.7-1.7 1.7H15v-5.3c0-.6-.5-1-1-1h-4c-.6 0-1 .4-1 1V21H4.7c-1 0-1.7-.8-1.7-1.7V11c0-.5.2-1 .6-1.4z",
+        "positions": "M5.5 4h13A3.5 3.5 0 0 1 22 7.5V8.8H2V7.5A3.5 3.5 0 0 1 5.5 4zM2 10.6h20v6.9a3.5 3.5 0 0 1-3.5 3.5h-13A3.5 3.5 0 0 1 2 17.5zM15 14.2a1.2 1.2 0 0 0 0 2.4h2.5a1.2 1.2 0 0 0 0-2.4z",
+        "active_etf": "M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19zm0 3.3a6.2 6.2 0 1 1 0 12.4 6.2 6.2 0 0 1 0-12.4zm0 3a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4z",
+        "screener": "M10.8 2.5a8.3 8.3 0 1 0 4.9 15l4.2 4.2a1.4 1.4 0 0 0 2-2l-4.2-4.2a8.3 8.3 0 0 0-6.9-13zm0 3a5.3 5.3 0 1 1 0 10.6 5.3 5.3 0 0 1 0-10.6z",
+        "more": "M5 3.5h4.5A1.5 1.5 0 0 1 11 5v4.5A1.5 1.5 0 0 1 9.5 11H5a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 5 3.5zm9.5 0H19A1.5 1.5 0 0 1 20.5 5v4.5A1.5 1.5 0 0 1 19 11h-4.5A1.5 1.5 0 0 1 13 9.5V5a1.5 1.5 0 0 1 1.5-1.5zM5 13h4.5a1.5 1.5 0 0 1 1.5 1.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19v-4.5A1.5 1.5 0 0 1 5 13zm9.5 0H19a1.5 1.5 0 0 1 1.5 1.5V19a1.5 1.5 0 0 1-1.5 1.5h-4.5A1.5 1.5 0 0 1 13 19v-4.5a1.5 1.5 0 0 1 1.5-1.5z",
+    }
     primary_nav_keys = {key for _, _, key, _ in nav_items}
     more_on = bool(active_nav and active_nav not in primary_nav_keys)
 
-    def nav_link(href, label, key, icon_path):
+    def nav_link(href, label, key, icon_path, solid=False):
         selected = key == active_nav or (key == "more" and more_on)
         classes = "on" if selected else ""
         current = ' aria-current="page"' if selected else ""
         refresh = ' data-fresh-nav="1"' if href == "/web/portfolio" else ""
         accessible_label = "主動式 ETF" if key == "active_etf" else label
+        fill = f'<path class="nav-solid" fill-rule="evenodd" d="{nav_fills[key]}"/>' if solid else ""
         return (f'<a href="{href}" class="{classes}"{current}{refresh} data-app-nav="1" data-app-nav-key="{key}" '
                 f'aria-label="{accessible_label}"><svg class="app-nav-icon" viewBox="0 0 24 24" '
-                f'aria-hidden="true"><path d="{icon_path}"/></svg><span>{label}</span></a>')
+                f'aria-hidden="true"><path d="{icon_path}"/>{fill}</svg><span>{label}</span></a>')
 
     nav = ""
     if nav_active:
@@ -182,8 +191,8 @@ def render_page(title, body, nav_active=None, user_name=None):
                       '<div class="etf-subnav-track">' + "".join(etf_chips) + '</div></nav>')
     bottom_nav = ('<nav class="app-bottom-nav" data-etf-nav aria-label="主要導覽">'
                   + '<div class="bottom-inner" data-etf-nav-group="main">'
-                  + "".join(nav_link(href, label, key, icon) for href, label, key, icon in nav_items)
-                  + nav_link("/web/more", "更多", "more", MORE_NAV_ICON)
+                  + "".join(nav_link(href, label, key, icon, solid=True) for href, label, key, icon in nav_items)
+                  + nav_link("/web/more", "更多", "more", MORE_NAV_ICON, solid=True)
                   + '</div></nav>')
 
     # LINE WebView 偶爾不保留 cookie；導覽列也必須帶著有效 token，不能只有內容區帶。
@@ -1840,14 +1849,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-core.js?v=3"></script>
 <script defer src="/static/motion-travel.js?v=3"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
-<script defer src="/static/motion-depth.js?v=2"></script>
+<script defer src="/static/motion-depth.js?v=3"></script>
 <script defer src="/static/motion-stage.js?v=5"></script>
 <script defer src="/static/motion-lists.js?v=1"></script>
 <script defer src="/static/motion-stock.js?v=1"></script>
 <script defer src="/static/motion-etf.js?v=1"></script>
-<script defer src="/static/motion-hand.js?v=1"></script>
+<script defer src="/static/motion-hand.js?v=2"></script>
 <script defer src="/static/ui-feedback.js?v=20261226-1"></script>
-<script defer src="/static/app-experience.js?v=home-1224b"></script>
+<script defer src="/static/app-experience.js?v=nav-1231"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=4">
 <script defer src="/static/page-skeleton.js?v=5"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=2">
@@ -1870,7 +1879,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261225-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-9">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261224-4">
-<link rel="stylesheet" href="/static/today.css?v=home-1235">
+<link rel="stylesheet" href="/static/today.css?v=home-1236">
 <script defer src="/static/trade-completion.js?v=20261225-2"></script>
 <script defer src="/static/settings-theme.js?v=style-1225"></script>
 <script defer src="/static/medals.js?v=3"></script>
@@ -1883,8 +1892,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/review-boot.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261228-1"></script>
-<link rel="stylesheet" href="/static/theme-styles.css?v=style-1230b">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-38">
+<link rel="stylesheet" href="/static/theme-styles.css?v=style-1231">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-39">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-8">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-13">
 <script defer src="/static/onboarding-tour.js?v=home-1230"></script>
@@ -2850,6 +2859,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     }}
     var routeChanged = sameOrigin && appCurrentViewKey.split('?')[0] !== target.pathname;
     var tabDirection = routeChanged ? appTabDirection(target.pathname) : '';
+    window.StockBotNavWay = tabDirection;   // motion-depth.js：內容從哪一邊滑進來
     // Measure before navigation feedback changes the header size or browser scroll anchoring.
     var noticeSource = sameOrigin && target.pathname === '/web/notifications' && location.pathname !== '/web/notifications'
       ? {{url:new URL(location.href), scrollY:window.scrollY}} : null;
@@ -2918,7 +2928,12 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         return response.text();
       }});
     }}
-    var routeFetchPromise = warmFragment ? Promise.resolve(warmFragment) : inFlight ?
+    // 看過的頁面馬上就能換，但換內容會佔住畫面；先讓底部選單的動畫跑出第一格再換。
+    var firstFrame = warmFragment && routeChanged && !document.hidden && !prefersReducedMotion() ? new Promise(function(resolve) {{
+      window.setTimeout(resolve, 80);
+      requestAnimationFrame(function() {{ window.setTimeout(resolve, 0); }});
+    }}) : Promise.resolve();
+    var routeFetchPromise = warmFragment ? firstFrame.then(function() {{ return warmFragment; }}) : inFlight ?
       inFlight.then(function(fragment) {{ return preloadedPages.get(key)?.fragment ||
         (matchingPreload.key === key && fragment) || requestPage(); }}) : requestPage();
     if (target.pathname === '/web/workbench') routeFetchPromise = routeFetchPromise.then(function(fragment) {{
