@@ -75,3 +75,19 @@ def test_worker_refuses_other_hosts():
     with pytest.raises(ValueError):
         worker.fetch({"url": "https://example.com/", "method": "GET", "body": base64.b64encode(b"").decode()})
     assert worker.AUDIENCE == twse_relay.AUDIENCE
+
+
+def test_worker_hands_over_only_on_duty(monkeypatch, tmp_path):
+    from datetime import datetime
+
+    assert worker.on_duty(datetime(2026, 12, 31, 13, 40, tzinfo=worker.TAIPEI))
+    assert not worker.on_duty(datetime(2026, 12, 31, 23, 0, tzinfo=worker.TAIPEI))
+    assert not worker.on_duty(datetime(2027, 1, 2, 13, 40, tzinfo=worker.TAIPEI))
+    output = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(worker, "run_once", lambda: 0)
+    monkeypatch.setattr(worker.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(worker, "RUN_SECONDS", -1)
+    monkeypatch.setattr(worker, "on_duty", lambda now=None: True)
+    worker.main()
+    assert output.read_text() == "relay_next=true\n"
