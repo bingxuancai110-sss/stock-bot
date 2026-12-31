@@ -208,12 +208,19 @@
   }
 
   /* ---------- 4. 左右滑換分頁 ---------- */
+  function lit(tab) { return tab.matches('.on,.active,.is-active,[aria-selected="true"],[aria-current]:not([aria-current="false"])'); }
   var SWIPES = [
     { area: '#portfolio-v2 .p2-holdings,#portfolio-v2 [data-p2-panel]', tabs: '#portfolio-v2 .p3-tabs > button', panes: '#portfolio-v2 [data-p2-panel]', on: function (tab) { return tab.getAttribute('aria-selected') === 'true'; } },
-    { area: '.sk-wrap', tabs: '.sk-tabs label', panes: '.sk-panel', on: function (tab) { return tab.control && tab.control.checked; } }
+    { area: '.sk-wrap', tabs: '.sk-tabs label', panes: '.sk-panel', on: function (tab) { return tab.control && tab.control.checked; } },
+    { area: '#stockbot-workbench', tabs: '#wb-tabs button', panes: '#wb-table', on: lit },
+    { area: '#leaderboard-page', tabs: '#rankTabs button', panes: '#leaderboard-page > :not(header)', on: lit },
+    { area: '#industry-map', tabs: '.im-primary-tabs a', panes: '#industry-map [data-im-active-panel]', on: lit },
+    { area: '.etf-subnav-on #app-page-content', tabs: '.etf-subnav.is-active :is(a,button)', panes: '#app-page-content > #content', on: lit }
   ];
+  // 上下捲動完全交給手機 (touch-feel.css 的 touch-action: pan-y)，這裡只看不攔，
+  // 頁面正忙著更新股價時手指也不會卡住。
   // 這些地方的左右滑是拿來看圖、捲橫向內容或打字的。
-  var BUSY = 'dialog,[data-scrub],[data-no-swipe],canvas,input:not(.hx-cover),textarea,select,[role="slider"],[role="tablist"],.sk-tabs';
+  var BUSY = 'dialog,.wb-drawer,[data-rank-chart],.rank-chart-panel svg,[data-im-history],[data-im-rotation] svg,svg.ui-chart-tracking,.wb-tabs,.rank-tabs,.im-primary-tabs,.im-rail,[data-scrub],[data-no-swipe],canvas,input:not(.hx-cover),textarea,select,[role="slider"],[role="tablist"],.sk-tabs';
   var drag = null;
   function sideways(node, stop) {
     for (; node && node !== stop; node = node.parentElement) if (node.scrollWidth > node.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(node).overflowX)) return true;
@@ -241,7 +248,8 @@
     if (event.touches.length !== 1) return;
     var t = event.touches[0], node = event.target;
     // 最左邊、最右邊留給 iPhone 自己的返回手勢。
-    if (!node.closest || t.clientX < 26 || t.clientX > innerWidth - 26 || node.closest(BUSY)) return;
+    // 體檢的滑桿和圖在 shadow root 裡，要看整條路徑。
+    if (!node.closest || t.clientX < 26 || t.clientX > innerWidth - 26 || event.composedPath().some(function (item) { return item.nodeType === 1 && item.matches(BUSY); })) return;
     var rule = SWIPES.filter(function (item) { return node.closest(item.area); })[0];
     if (!rule || sideways(node, node.closest(rule.area))) return;
     drag = { rule: rule, x: t.clientX, y: t.clientY, at: event.timeStamp, on: false, dx: 0, panes: [] };
@@ -250,8 +258,9 @@
     if (!drag) return;
     var t = event.touches[0], dx = t.clientX - drag.x, dy = t.clientY - drag.y;
     if (!drag.on) {
-      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
-      if (!event.cancelable || Math.abs(dx) < Math.abs(dy) * 1.5) { drag = null; return; }
+      if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
+      // 拇指往上滑時會帶一點斜，要明顯是橫的才算換分頁。
+      if (Math.abs(dx) < Math.abs(dy) * 2) { drag = null; return; }
       var seen = function (item) { return item.getClientRects().length > 0; };
       drag.tabs = Array.prototype.filter.call(document.querySelectorAll(drag.rule.tabs), seen);
       drag.panes = Array.prototype.filter.call(document.querySelectorAll(drag.rule.panes), seen);
@@ -260,18 +269,56 @@
       drag.on = true; letGo();
       drag.panes.forEach(function (pane) { pane.classList.add('tf-swiping'); });
     }
-    event.preventDefault();
     drag.dx = dx;
     var next = drag.tabs[drag.now + (dx < 0 ? 1 : -1)];
     // 隔壁沒有分頁時拉得比較重。
     lay(dx * (next ? .55 : .18));
-  }, { passive: false });
+  }, { passive: true });
   document.addEventListener('touchend', function (event) {
     if (!drag) return;
     var fast = Math.abs(drag.dx) / Math.max(1, event.timeStamp - drag.at) > .45, far = Math.abs(drag.dx) > Math.min(110, innerWidth * .28);
     finish(drag.on && (far || (fast && Math.abs(drag.dx) > 34)) ? drag.tabs[drag.now + (drag.dx < 0 ? 1 : -1)] : null);
   }, { passive: true });
   document.addEventListener('touchcancel', function () { if (drag) finish(null); }, { passive: true });
+
+  /* ---------- 滑桿：每過一格震一下 ---------- */
+  // iPhone 原生滑桿不會震，也要剛好按到圓鈕才拖得動；蓋一層會震的，按在哪裡都能拖。
+  function slider(input) {
+    if (!input || input.dataset.tfSlide) return;
+    input.dataset.tfSlide = '1';
+    var feel = window.StockBotHaptics || {}, box = document.createElement('span'), last = input.value;
+    box.style.cssText = 'position:relative;display:block;width:100%';
+    box.setAttribute('data-no-swipe', '');
+    input.before(box); box.appendChild(input);
+    input.addEventListener('input', function () { if (input.value !== last) { last = input.value; if (feel.tick) feel.tick(); } });
+    var top = feel.dragSurface && feel.dragSurface(box, true), hold = null;
+    if (!top) return;
+    function to(x) {
+      var r = input.getBoundingClientRect(), min = +input.min, max = +input.max, step = +input.step || 1;
+      var value = min + Math.round(Math.max(0, Math.min(1, (x - r.left - 14) / (r.width - 28))) * (max - min) / step) * step;
+      if (value === +input.value) return;
+      last = input.value; input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    }
+    top.addEventListener('pointerdown', function (event) { if (event.isPrimary) hold = { x: event.clientX, y: event.clientY, on: false }; });
+    top.addEventListener('pointermove', function (event) {
+      if (!hold) return;
+      var dx = Math.abs(event.clientX - hold.x), dy = Math.abs(event.clientY - hold.y);
+      if (!hold.on) { if (Math.max(dx, dy) < 5) return; if (dy > dx) { hold = null; return; } hold.on = true; }
+      to(event.clientX);
+    });
+    top.addEventListener('pointerup', function (event) { if (hold) to(event.clientX); hold = null; });
+    top.addEventListener('pointercancel', function () { hold = null; });
+  }
+  window.StockBotSlide = slider;
+  var looking = false;
+  function sliders() {
+    if (looking) return;
+    looking = true;
+    requestAnimationFrame(function () { looking = false; document.querySelectorAll('[data-sell-slide],.im-history-slider input').forEach(slider); });
+  }
+  new MutationObserver(sliders).observe(document.documentElement, { childList: true, subtree: true });
+  sliders();
 
   /* ---------- 5. 個股搜尋 ---------- */
   function seenKey() { return 'sb-seen-stocks:' + (document.body.dataset.sbUser || ''); }

@@ -9,7 +9,7 @@
   var motion=matchMedia('(prefers-reduced-motion: reduce)');
   var phone=matchMedia('(max-width:760px)'), lastScrollY=null, turnY=0, direction=0;
   function syncNav(){
-    navFrame=0;nav=document.querySelector('.app-bottom-nav');inner=nav&&nav.querySelector('.bottom-inner:not([hidden])');
+    navFrame=0;nav=document.querySelector('.app-bottom-nav');inner=nav&&nav.querySelector('.bottom-inner:not([hidden])');guardNav();
     if(!inner)return;
     if(!cursor||cursor.parentNode!==inner){cursor?.remove();cursor=document.createElement('span');cursor.className='app-nav-cursor';cursor.setAttribute('aria-hidden','true');inner.appendChild(cursor);}
     inner.querySelectorAll('a').forEach(function(link){
@@ -90,6 +90,19 @@
     if(passing||performance.now()>quietUntil||!event.target.closest?.('.app-bottom-nav'))return;
     event.preventDefault();event.stopImmediatePropagation();
   },true);
+  // 選單上往上下滑是在捲頁面 (touch-action: pan-y)；橫著滑就別讓頁面跟著動。
+  function guardNav(){
+    if(!nav||nav.dataset.touchReady)return;
+    nav.dataset.touchReady='1';
+    var from=null;
+    nav.addEventListener('touchstart',function(event){var t=event.touches[0];from=event.touches.length===1?{x:t.clientX,y:t.clientY,side:null}:null;},{passive:true});
+    nav.addEventListener('touchmove',function(event){
+      if(!from)return;
+      var t=event.touches[0],dx=Math.abs(t.clientX-from.x),dy=Math.abs(t.clientY-from.y);
+      if(from.side===null&&(dx||dy))from.side=dx>=dy;
+      if(from.side&&event.cancelable)event.preventDefault();
+    },{passive:false});
+  }
   document.addEventListener('pointerdown',slideStart,{passive:true});
   document.addEventListener('pointermove',slideMove,{passive:true});
   document.addEventListener('pointerup',slideEnd,{passive:true});

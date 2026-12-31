@@ -196,27 +196,34 @@
     lastTick = now;
     dragging.wanted = true;
   }
-  function dragSurface(el) {
-    if (!isIOS || mode() !== 'full') return;
+  // scroll：上下滑時放掉，讓頁面照常捲動 (左右拖的滑桿用)。
+  function dragSurface(el, scroll) {
+    if (!isIOS || mode() !== 'full') return null;
     var host = document.createElement('span'), sw = document.createElement('input');
     host.setAttribute('aria-hidden', 'true');
-    host.style.cssText = 'all:initial;position:absolute;inset:-10px -16px;display:block;overflow:hidden;z-index:2;touch-action:none;pointer-events:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent';
+    host.style.cssText = 'all:initial;position:absolute;inset:' + (scroll ? '0 -8px' : '-10px -16px') + ';display:block;overflow:hidden;z-index:2;touch-action:' + (scroll ? 'pan-y' : 'none') + ';pointer-events:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent';
     sw.type = 'checkbox'; sw.setAttribute('switch', ''); sw.tabIndex = -1;
     sw.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;margin:0;opacity:0';
     host.attachShadow({ mode: 'closed' }).appendChild(sw);
-    surfaces.set(host, sw);
+    surfaces.set(host, { sw: sw, scroll: !!scroll });
     el.appendChild(host);
+    return host;
   }
   if (isIOS) {
     var quiet = { capture: true, passive: true };
     window.addEventListener('touchstart', function (event) {
-      var el = event.target, sw = surfaces.get(el), nav = !sw && el.matches && el.matches('.app-bottom-nav .hx-cover');
+      var el = event.composedPath()[0], own = surfaces.get(el), sw = own && own.sw, nav = !sw && el.matches && el.matches('.app-bottom-nav .hx-cover');
       if (dragging || event.touches.length !== 1 || !(sw || nav)) return;
-      dragging = { sw: sw || el, box: sw ? el : el.parentNode, from: el, x: event.touches[0].clientX, at: performance.now(), side: 0, wanted: false, wide: false, old: (sw || el).style.cssText };
+      dragging = { sw: sw || el, box: sw ? el : el.parentNode, from: el, x: event.touches[0].clientX, x0: event.touches[0].clientX, y0: event.touches[0].clientY, scroll: own && own.scroll, at: performance.now(), side: 0, wanted: false, wide: false, old: (sw || el).style.cssText };
     }, quiet);
     window.addEventListener('touchmove', function (event) {
-      if (!dragging || event.target !== dragging.from) return;
+      if (!dragging || event.composedPath()[0] !== dragging.from) return;
       dragging.x = event.touches[0].clientX;
+      if (dragging.scroll) {
+        var side = Math.abs(dragging.x - dragging.x0), down = Math.abs(event.touches[0].clientY - dragging.y0);
+        if (down > side) dragging.sw.disabled = true;
+        if (Math.max(side, down) > 6) dragging.scroll = false;
+      }
       // 還沒要震之前不動它，一般點按照舊。
       if (dragging.wanted && !dragging.wide) { dragging.wide = true; follow(); }
       if (dragging.wanted) { dragging.wanted = false; dragging.side = 1 - dragging.side; }
@@ -224,9 +231,10 @@
     }, quiet);
     ['touchend', 'touchcancel'].forEach(function (name) {
       window.addEventListener(name, function (event) {
-        if (!dragging || event.target !== dragging.from) return;
+        if (!dragging || event.composedPath()[0] !== dragging.from) return;
         var done = dragging;
         dragging = null;
+        if (surfaces.has(done.from)) done.sw.disabled = false;
         if (!done.wide) return;
         // 先藏起來：放手那一下不要再震，也不要變成點擊。
         done.sw.style.setProperty('display', 'none', 'important');
@@ -256,15 +264,38 @@
     sw.setAttribute('aria-hidden', 'true');
     // 手指落在開關上再滑動時，iPhone 會把開關「拖」過去，也算一次點擊。
     // 只有手指幾乎沒動、很快放開的才算真的點按，其餘當成捲動，不轉給按鈕。
-    var touch = null;
+    var touch = null, inNav = !!el.closest('.app-bottom-nav');
     sw.addEventListener('touchstart', function (event) {
       var t = event.touches[0];
       touch = { x: t.clientX, y: t.clientY, at: Date.now(), moved: false };
     }, { passive: true });
     sw.addEventListener('touchmove', function (event) {
       var t = event.touches[0];
-      if (touch && (Math.abs(t.clientX - touch.x) > 10 || Math.abs(t.clientY - touch.y) > 10)) touch.moved = true;
+      if (!touch) return;
+      var side = Math.abs(t.clientX - touch.x), down = Math.abs(t.clientY - touch.y), far = Math.max(side, down);
+      if (far > 10) touch.moved = true;
+      // 手指一滑就把開關停用，iPhone 才會讓頁面照常捲動。按著超過 0.18 秒後系統開始抓開關，
+      // 所以那之後只要動一點點就放掉。底部選單的左右滑要靠開關震動，只有往上下滑才放。
+      if (!sw.disabled && (inNav ? down > 3 && down > side : far > (Date.now() - touch.at > 180 ? 0 : 3))) sw.disabled = true;
     }, { passive: true });
+    function letScroll(event) {
+      if (!sw.disabled) return;
+      var gesture = touch;
+      touch = null;
+      setTimeout(function () { sw.disabled = false; sw.checked = false; }, 350);
+      // 只是點的時候手抖了一下：開關已停用，直接替按鈕補一次點擊。
+      if (event.type === 'touchend' && gesture && !gesture.moved && Date.now() - gesture.at <= 600 &&
+          !el.disabled && el.getAttribute('aria-disabled') !== 'true') setTimeout(function () {
+        // 不用 el.click()：持股的排序鈕會在處理途中再點自己一次，那樣會被瀏覽器略過。
+        if (el.isConnected) el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      }, 0);
+    }
+    sw.addEventListener('touchend', letScroll, { passive: true });
+    sw.addEventListener('touchcancel', letScroll, { passive: true });
+    // 上面已經補過的那一下，手機若又自己送一次點擊就不算，免得按一次變兩次。
+    el.addEventListener('click', function (event) {
+      if (sw.disabled && event.isTrusted) { event.preventDefault(); event.stopImmediatePropagation(); }
+    }, true);
     sw.addEventListener('click', function (event) {
       // 開關本身吃掉這次點擊（手機會震），再把點擊轉給底下的按鈕。
       event.stopPropagation();

@@ -108,7 +108,7 @@ html[data-ui-theme] {
     border:0 !important; border-radius:var(--nav-round) !important;
     background:var(--nav-glass) !important; box-shadow:var(--nav-shadow),var(--nav-edge) !important;
     -webkit-backdrop-filter:saturate(1.8) blur(20px) !important; backdrop-filter:saturate(1.8) blur(20px) !important;
-    touch-action:none; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;
+    touch-action:pan-y; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;
     transform:none !important; scale:1; transition:scale .28s var(--rd-spring) !important;
   }
   html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.is-sliding { scale:1.03; }
