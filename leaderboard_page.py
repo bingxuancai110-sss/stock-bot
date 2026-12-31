@@ -810,7 +810,8 @@ def web_leaderboard(uid):
   <button type="submit">儲存</button>
 </form>
 <form method="post" style="margin-top:12px"
-      onsubmit="return confirm('退出後你的成績會從榜上移除。確定嗎？')">
+      data-confirm="退出後你的成績會從榜上移除。" data-confirm-title="退出排行榜？" data-confirm-ok="退出" data-confirm-danger
+      onsubmit="return !!window.StockBotConfirm||confirm(this.dataset.confirm)">
   <input type="hidden" name="action" value="leave">
   <button class="del" type="submit">退出排行榜</button>
 </form>"""

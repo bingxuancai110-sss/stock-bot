@@ -551,8 +551,8 @@ def web_positions(uid):
         shares = int(lot.get("shares") or 0)
         cost = float(lot.get("cost") or 0)
         return (f'<form method="post" style="display:inline;margin:0" '
-                f'onsubmit="return confirm(\'刪除是把這筆持股整筆移除，'
-                f'不會記入已實現損益。確定刪除 {name}？\')">'
+                f'data-confirm="這筆持股會整筆移除，不會記入已實現損益。" data-confirm-title="刪除 {html.escape(str(name), quote=True)}？" '
+                f'data-confirm-ok="刪除" data-confirm-danger onsubmit="return !!window.StockBotConfirm||confirm(this.dataset.confirm)">'
                 f'{csrf_hidden_input()}'
                 f'<input type="hidden" name="action" value="delete_exact">'
                 f'<input type="hidden" name="delete_lot_id" value="{lot_id}">'
@@ -582,20 +582,20 @@ def web_positions(uid):
         est_tax = round(gross * tax_rate) if gross else 0
         return f'''
 <details class="sellbox sellbox-all"><summary>全部賣出（{len(p.get("lots", []))} 筆・<span data-home-sensitive>{total:,} 股</span>）</summary>
-<form method="post" action="/web/positions" class="sellpanel"
-      onsubmit="return confirm('確認依最早買進順序賣出所選股數？');">
+<form method="post" action="/web/positions" class="sellpanel">
   {csrf_hidden_input()}
   <input type="hidden" name="action" value="sell_all">
   <input type="hidden" name="code" value="{html.escape(str(code), quote=True)}">
   <div class="fields">
     <div><label>賣出股數</label>
-      <input type="number" name="sell_shares" min="1" max="{total}" step="1" placeholder="最多 {total:,} 股" required></div>
+      <input type="number" name="sell_shares" min="1" max="{total}" step="1" inputmode="numeric" placeholder="最多 {total:,} 股" required>
+      <div class="sell-quick" role="group" aria-label="快速填股數"><button type="button" data-sell-fill="{total}" aria-pressed="false">全部</button>{f'<button type="button" data-sell-fill="{total // 2}" aria-pressed="false">一半</button>' if total > 1 else ''}</div></div>
     <div><label>賣出價</label>
-      <input type="number" step="0.01" name="sell_price" placeholder="{px}"></div>
+      <input type="number" step="0.01" inputmode="decimal" name="sell_price" placeholder="{px}"></div>
     <div><label>手續費</label>
-      <input type="number" step="1" name="fee" placeholder="{est_fee}"></div>
+      <input type="number" step="1" inputmode="numeric" name="fee" placeholder="{est_fee}"></div>
     <div><label>證交稅</label>
-      <input type="number" step="1" name="tax" placeholder="{est_tax}"></div>
+      <input type="number" step="1" inputmode="numeric" name="tax" placeholder="{est_tax}"></div>
     <div><label>賣出理由（選填）</label>
       <select name="sell_reason">
         <option value="">未填</option>
@@ -939,16 +939,18 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 @media(prefers-reduced-motion:reduce){.position-submit-progress-bar.is-waiting{animation:none;transform:none}}
 .position-submit-progress-percent{display:none!important}
 .sell-weight{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:10px 0;padding:10px 13px;border-radius:12px;border:1px solid rgba(127,150,170,.3);font-size:12px}.sell-weight[hidden]{display:none}.sell-weight b{margin-left:auto;font-size:16px;font-variant-numeric:tabular-nums}
-.position-confirm-backdrop{position:fixed;inset:0;background:rgba(18,38,56,.48);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);z-index:99999;display:flex;align-items:flex-end;justify-content:center;padding:16px;box-sizing:border-box}
-.position-confirm-modal{width:min(520px,100%);background:#fff;border:1px solid rgba(31,71,107,.14);border-radius:24px;box-shadow:0 24px 70px rgba(14,36,55,.28);overflow:hidden;animation:positionConfirmIn .2s cubic-bezier(.22,.8,.26,1)}
-@keyframes positionConfirmIn{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}
+.position-confirm-backdrop{position:fixed;inset:0;background:rgba(18,38,56,.48);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);z-index:99999;display:flex;align-items:flex-end;justify-content:center;padding:0;box-sizing:border-box;animation:positionConfirmDim .28s cubic-bezier(.22,.8,.26,1)}
+.position-confirm-modal{width:min(520px,100%);background:#fff;border:0;border-radius:24px 24px 0 0;max-height:92dvh;padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:border-box;box-shadow:0 -12px 44px rgba(14,36,55,.28);overflow:auto;animation:positionConfirmIn .28s cubic-bezier(.22,.8,.26,1)}
+@keyframes positionConfirmIn{from{transform:translateY(100%)}to{transform:translateY(0)}}
+@keyframes positionConfirmDim{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){.position-confirm-backdrop,.position-confirm-modal{animation:none}}
 .position-confirm-head{padding:20px 20px 14px;border-bottom:1px solid #edf1f4;display:flex;align-items:center;gap:12px}
 .position-confirm-icon{width:42px;height:42px;border-radius:14px;background:#edf5fb;color:#1e5a86;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:900;flex:0 0 auto}
 .position-confirm-head h3{margin:0;color:#173b5d;font-size:19px;line-height:1.25}.position-confirm-head p{margin:4px 0 0;color:#7a8ea0;font-size:12px}
 .position-confirm-body{padding:16px 20px 8px}.position-confirm-stock{padding:12px 14px;border-radius:15px;background:#f6f9fc;border:1px solid #e1eaf1;margin-bottom:12px}.position-confirm-stock b{display:block;color:#173b5d;font-size:18px}.position-confirm-stock span{display:block;margin-top:3px;color:#71859a;font-size:11px}
 .position-confirm-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.position-confirm-item{background:#fafbfd;border:1px solid #edf1f4;border-radius:12px;padding:10px 11px;min-width:0}.position-confirm-item small{display:block;color:#7a8ea0;font-size:10px;margin-bottom:4px}.position-confirm-item b{display:block;color:#294e6d;font-size:14px;line-height:1.35;overflow-wrap:anywhere}.position-confirm-warning{margin:12px 0 6px;padding:10px 12px;border-radius:12px;background:#fff8ed;border:1px solid #f2d9aa;color:#8a631d;font-size:11px;line-height:1.6}
-.position-confirm-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:14px 20px 18px}.position-confirm-actions button{appearance:none;border:0;border-radius:13px;padding:13px 12px;font-size:15px;font-weight:850;cursor:pointer}.position-confirm-cancel{background:#f1f4f7;color:#526879}.position-confirm-submit{background:#1e5f8a;color:#fff;box-shadow:0 7px 16px rgba(30,95,138,.2)}
-@media(max-width:520px){.position-confirm-backdrop{padding:10px}.position-confirm-modal{border-radius:22px}.position-confirm-head{padding:18px 17px 13px}.position-confirm-body{padding:14px 17px 7px}.position-confirm-actions{padding:12px 17px 16px}.position-confirm-grid{gap:7px}.position-confirm-item{padding:9px}.position-confirm-item b{font-size:13px}}
+.position-confirm-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:14px 20px 18px}.position-confirm-actions button{appearance:none;border:0;border-radius:13px;padding:13px 12px;font-size:15px;font-weight:850;cursor:pointer}.position-confirm-cancel{background:#f1f4f7;color:#526879}.position-confirm-actions button{min-height:52px}.position-confirm-submit{background:#1e5f8a;color:#fff;box-shadow:none}.position-confirm-submit.is-sell{background:#C63A32}
+@media(max-width:520px){.position-confirm-head{padding:18px 17px 13px}.position-confirm-body{padding:14px 17px 7px}.position-confirm-actions{padding:12px 17px 16px}.position-confirm-grid{gap:7px}.position-confirm-item{padding:9px}.position-confirm-item b{font-size:13px}}
 @media(max-width:520px){.target-allocation-panel{padding:13px;border-radius:16px}.target-allocation-list{grid-template-columns:1fr}.target-allocation-head h3{font-size:16px}.target-allocation-row{padding:9px 0}.target-allocation-foot{align-items:stretch;flex-direction:column}.target-allocation-foot button{width:100%;padding:13px}.position-target-summary{gap:5px 8px}}
 /* V36: Compact holdings list with a single clear row of key numbers. */
 .rows{display:grid;gap:8px}
@@ -1085,7 +1087,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 </form>
 </section>
 </dialog>
-<script src="/static/portfolio-v2.js?v=20261226-1" defer></script>
+<script src="/static/portfolio-v2.js?v=20261231-1" defer></script>
 <script src="/static/trade-weight.js?v=3" defer></script>
 <script src="/static/positions-hero.js?v=12" defer></script>
 <script src="/static/positions-intraday.js?v=10" defer></script>
@@ -1095,7 +1097,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
 <script src="/static/holdings-copy.js?v=1" defer></script>
 <script src="/static/trade-journal.js?v=1" defer></script>
 {price_limits.JS}{live_quotes.JS}
-<script src="/static/watch-groups.js?v=7" defer></script>
+<script src="/static/watch-groups.js?v=8" defer></script>
 </div>"""
     body += '''<script>
 (function(){
@@ -1148,10 +1150,10 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
     var weight=window.StockBotTradeWeight?window.StockBotTradeWeight.text(form):'';
     if(window.__stockbotHomePrivacyMasked===true&&weight) weight='******';
     var qty=num(s), unit=isAdd?num(cost):num(price);
-    var total=qty!=null && unit!=null ? qty*unit : null;
+    var total=qty && unit ? qty*unit : null;
     var rows=isAdd
       ? [['股數',shares(s)],['成本價',cost?money(cost,2)+'／股':'未填'],['預計金額',total!=null?money(total,0)+' 元':'—'],['買進手續費',fee?money(fee,0)+' 元':'未填／不另加'],['買進日期',date],['為什麼買',note||'沒寫']]
-      : [['賣出股數',shares(s)],['賣出價',price?money(price,2)+'／股':'市價／送出後估算'],['成交金額',total!=null?money(total,0)+' 元':'送出後計算'],['手續費',fee?money(fee,0)+' 元':'系統估算'],['證交稅',tax?money(tax,0)+' 元':'系統估算'],['理由',reason||'換股']];
+      : [['賣出股數',shares(s)],['賣出價',price?money(price,2)+'／股':'市價／送出後估算'],['成交金額',total!=null?money(total,0)+' 元':'送出後計算'],['手續費',fee?money(fee,0)+' 元':'系統估算'],['證交稅',tax?money(tax,0)+' 元':'系統估算'],['理由',reason||'未填']];
     if(weight) rows.push(['這檔占比',weight]);
     var html='<div class="position-confirm-backdrop" id="position-confirm-backdrop" role="dialog" aria-modal="true">'+
       '<div class="position-confirm-modal">'+
@@ -1159,7 +1161,7 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
       '<div class="position-confirm-body"><div class="position-confirm-stock"><b>'+esc(name||'股票')+' <span style="font-size:13px;color:#71859a">'+esc(code)+'</span></b><span>'+ (isAdd?'這筆資料將新增為一筆持股':(isSwap?'這筆資料將從目前持股中賣出並記錄換股':'這筆資料將從目前持股中賣出')) +'</span></div>'+
       '<div class="position-confirm-grid">'+rows.map(function(r){return '<div class="position-confirm-item"><small>'+esc(r[0])+'</small><b>'+esc(r[1])+'</b></div>'}).join('')+'</div>'+
       (isAdd?'<div class="position-confirm-warning">送出後會立即寫入持股，並產生一筆加碼操作紀錄。若股數填錯，之後還要再修正，請先確認股數。</div>':'<div class="position-confirm-warning">這筆操作會正式賣出：更新持股、已實現損益與交易紀錄。為避免重複賣出，送出後請等待完成提示，不要重複點擊。</div>')+
-      '</div><div class="position-confirm-actions"><button type="button" class="position-confirm-cancel">返回</button><button type="button" class="position-confirm-submit">確認送出</button></div></div></div>';
+      '</div><div class="position-confirm-actions"><button type="button" class="position-confirm-cancel">返回</button><button type="button" class="position-confirm-submit'+(isAdd?'':' is-sell')+'">'+(isAdd?'確認買進':'確認賣出')+'</button></div></div></div>';
     // Native modal dialogs make everything outside their top layer inert.
     // Keep the confirmation and pending feedback inside the active trade sheet.
     var overlayHost=form.closest('dialog[open]') || document.body;

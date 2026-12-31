@@ -74,7 +74,7 @@
     slide.x=Math.max(0,Math.min(inner.clientWidth-slide.width,event.clientX-inner.getBoundingClientRect().left-slide.width/2));
     cursor.style.transform='translate3d('+slide.x+'px,0px,0px)';
     var under=slideCell();
-    if(under!==slide.under){slide.under?.classList.remove('is-under');under.classList.add('is-under');slide.under=under;}
+    if(under!==slide.under){if(slide.under)window.StockBotHaptics?.tick?.();slide.under?.classList.remove('is-under');under.classList.add('is-under');slide.under=under;}
   }
   function slideEnd(event){
     if(!slide||event.pointerId!==slide.id)return;

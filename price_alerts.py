@@ -126,7 +126,7 @@ def waiting(alerts):
         f'<span class="nz-name"><b>{escape(alert["name"])}</b><i class="nz-goal" data-side="{alert["side"]}">{goal(alert)}</i><span data-nz-now></span></span>'
         f'<span class="nz-run" data-side="{alert["side"]}" data-nz-goal="{alert["price"]:g}" data-nz-base="{alert["base"]:g}"><i></i></span></a>'
         f'<button type="button" aria-label="取消 {escape(alert["name"], quote=True)} {goal(alert)} 的提醒" '
-        f'''onclick="var b=this;import('/static/price-alert.js?v=2').then(function(m){{m.drop(b)}})">取消</button></div>''' for alert in alerts)
+        f'''onclick="var b=this;import('/static/price-alert.js?v=3').then(function(m){{m.drop(b)}})">取消</button></div>''' for alert in alerts)
     return (f'<style>{LIST_CSS}</style><details class="nz nz-price"><summary><span>正在等 <span data-nz-count>{len(alerts)}</span> 個價格'
             f'<small data-nz-near></small></span></summary><div class="notice-list">{rows}</div></details>')
 

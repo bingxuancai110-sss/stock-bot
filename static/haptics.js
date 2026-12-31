@@ -170,6 +170,74 @@
     document.head.appendChild(style);
   }
 
+  /* ---- 拖曳時一格一格震 ------------------------------------------------- *
+   * 除了點按，手指把原生開關「拖過中線」時 iPhone 也會震一下。拖曳時讓一個很寬的透明開關
+   * 跟著手指，需要震的時候把它換到手指的另一邊，手指下一次移動就越過中線。
+   * 手指按下 0.2 秒後系統才開始追蹤，所以一開始滑太快的那幾格不會震。
+   * 做法參考 MIT 授權的 vibration (github.com/ilyassesalama/vibration)。
+   * 兩種來源：底部選單每格原本就蓋著的開關，以及 dragSurface() 蓋上去的專用開關。 */
+  var WIDE = 4000, HOLD = 250, dragging = null, surfaces = new WeakMap(), lastTick = 0;
+  function put(name, value) { dragging.sw.style.setProperty(name, value, 'important'); }
+  function follow() {
+    var box = dragging.box.getBoundingClientRect(), scale = box.width / dragging.box.offsetWidth || 1;
+    put('left', ((dragging.x - box.left) / scale - WIDE * (dragging.side ? .75 : .25)) + 'px');
+    put('width', WIDE + 'px');
+    void dragging.sw.offsetWidth;   // 開關處理觸控時會馬上讀位置
+  }
+  function tick() {
+    if (mode() !== 'full') return;
+    var now = performance.now();
+    if (now - lastTick < 40) return;
+    if (!isIOS) {
+      if (typeof navigator.vibrate === 'function') { lastTick = now; try { navigator.vibrate(8); } catch (ignore) {} }
+      return;
+    }
+    if (!dragging || now - dragging.at < HOLD) return;
+    lastTick = now;
+    dragging.wanted = true;
+  }
+  function dragSurface(el) {
+    if (!isIOS || mode() !== 'full') return;
+    var host = document.createElement('span'), sw = document.createElement('input');
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'all:initial;position:absolute;inset:-10px -16px;display:block;overflow:hidden;z-index:2;touch-action:none;pointer-events:auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent';
+    sw.type = 'checkbox'; sw.setAttribute('switch', ''); sw.tabIndex = -1;
+    sw.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;margin:0;opacity:0';
+    host.attachShadow({ mode: 'closed' }).appendChild(sw);
+    surfaces.set(host, sw);
+    el.appendChild(host);
+  }
+  if (isIOS) {
+    var quiet = { capture: true, passive: true };
+    window.addEventListener('touchstart', function (event) {
+      var el = event.target, sw = surfaces.get(el), nav = !sw && el.matches && el.matches('.app-bottom-nav .hx-cover');
+      if (dragging || event.touches.length !== 1 || !(sw || nav)) return;
+      dragging = { sw: sw || el, box: sw ? el : el.parentNode, from: el, x: event.touches[0].clientX, at: performance.now(), side: 0, wanted: false, wide: false, old: (sw || el).style.cssText };
+    }, quiet);
+    window.addEventListener('touchmove', function (event) {
+      if (!dragging || event.target !== dragging.from) return;
+      dragging.x = event.touches[0].clientX;
+      // 還沒要震之前不動它，一般點按照舊。
+      if (dragging.wanted && !dragging.wide) { dragging.wide = true; follow(); }
+      if (dragging.wanted) { dragging.wanted = false; dragging.side = 1 - dragging.side; }
+      if (dragging.wide) follow();
+    }, quiet);
+    ['touchend', 'touchcancel'].forEach(function (name) {
+      window.addEventListener(name, function (event) {
+        if (!dragging || event.target !== dragging.from) return;
+        var done = dragging;
+        dragging = null;
+        if (!done.wide) return;
+        // 先藏起來：放手那一下不要再震，也不要變成點擊。
+        done.sw.style.setProperty('display', 'none', 'important');
+        void done.box.offsetWidth;
+        setTimeout(function () { done.sw.style.cssText = done.old; }, 80);
+      }, quiet);
+    });
+  }
+  window.StockBotHaptics.tick = tick;
+  window.StockBotHaptics.dragSurface = dragSurface;
+
   function cover(el) {
     if (el.__hxCover || el.closest('.hx-cover') || skipped(el) || tooBig(el)) return;
     if (window.getComputedStyle(el).position === 'static') {

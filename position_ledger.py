@@ -173,7 +173,9 @@ def render_exright_cards(items, csrf_html=""):
     {f"畸零股 {it['fraction']:.3f} 股不會發放，券商會折現，這裡一併捨去。" if it.get('fraction') else ""}
   </div>
   <form method="post" action="/web/positions" style="display:inline"
-        onsubmit="return confirm('確定將 {html.escape(str(it['name']))}（{html.escape(str(it['code']))}）調整為 {it['new_shares']:,} 股、成本 {it['new_cost']:,.2f}？');">
+        data-confirm-title="調整 {html.escape(str(it['name']), quote=True)}？" data-confirm-ok="套用調整"
+        data-confirm="{html.escape(str(it['code']), quote=True)} 會改成 {it['new_shares']:,} 股、每股成本 {it['new_cost']:,.2f}。"
+        onsubmit="return !!window.StockBotConfirm||confirm(this.dataset.confirm)">
     {csrf_html}
     <input type="hidden" name="action" value="exright_apply">
     <input type="hidden" name="code" value="{html.escape(str(it['code']), quote=True)}">

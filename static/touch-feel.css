@@ -1,0 +1,45 @@
+/* 全站共用的手感：確認面板、長按選單、左右滑、個股搜尋建議。程式在 static/touch-feel.js。 */
+dialog.tf-sheet{position:fixed;inset:auto 0 0;box-sizing:border-box;width:100%;max-width:520px;max-height:86dvh;margin:0 auto;padding:10px 18px calc(18px + env(safe-area-inset-bottom,0px));overflow:auto;border:0;border-radius:24px 24px 0 0;background:var(--st-surface,#fff);color:var(--st-ink,#172B40);box-shadow:0 -12px 44px rgba(16,24,32,.22);-webkit-user-select:none;user-select:none}
+dialog.tf-sheet::backdrop{background:rgba(12,24,36,.46)}
+dialog.tf-sheet[open]{animation:tf-up .28s cubic-bezier(.22,.8,.26,1)}
+dialog.tf-sheet[open]::backdrop{animation:tf-dim .28s cubic-bezier(.22,.8,.26,1)}
+@keyframes tf-up{from{transform:translateY(100%)}}
+@keyframes tf-dim{from{opacity:0}}
+.tf-sheet .tf-grab{width:38px;height:5px;margin:0 auto 14px;border-radius:3px;background:var(--st-line,#DCE3E9)}
+.tf-sheet h3{margin:0;font-size:20px;font-weight:700;line-height:1.35;color:var(--st-ink,#172B40)}
+.tf-sheet h3 small{margin-left:8px;font-size:14px;font-weight:400;color:var(--st-ink-faint,#708092)}
+.tf-sheet p{margin:8px 0 0;font-size:15px;line-height:1.6;color:var(--st-ink-soft,#52697E)}
+html body#stockbot-app dialog.tf-sheet :is(button,a){box-sizing:border-box;display:flex!important;align-items:center;width:100%!important;min-height:52px!important;margin:0!important;border:0!important;border-radius:14px!important;box-shadow:none!important;font:inherit;font-size:16px!important;font-weight:600!important;text-decoration:none!important;cursor:pointer;touch-action:manipulation}
+.tf-sheet .tf-do{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;margin-top:20px}
+html body#stockbot-app dialog.tf-sheet .tf-do button{justify-content:center;padding:0 14px!important;background:var(--st-soft,#EEF2F5)!important;color:var(--st-ink,#172B40)!important;-webkit-text-fill-color:currentColor!important}
+html body#stockbot-app dialog.tf-sheet .tf-do button.tf-ok{background:var(--st-accent,#1F5A85)!important;color:var(--st-on-accent,#fff)!important;font-weight:700!important}
+html body#stockbot-app dialog.tf-sheet .tf-do button.tf-ok.is-danger{background:#C63A32!important;color:#fff!important}
+.tf-sheet .tf-menu{display:grid;margin-top:10px}
+html body#stockbot-app dialog.tf-sheet .tf-menu>*{gap:14px;padding:0 4px!important;border-radius:0!important;border-top:1px solid var(--st-sep,#E8EDF1)!important;background:none!important;color:var(--st-ink,#172B40)!important;-webkit-text-fill-color:currentColor!important;text-align:left}
+html body#stockbot-app dialog.tf-sheet .tf-menu>:first-child{border-top:0!important}
+.tf-sheet .tf-menu svg{flex:none;width:22px;height:22px;fill:none;stroke:var(--st-accent,#1F5A85);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tf-sheet .tf-menu [hidden]{display:none!important}
+/* 長按時那一列慢慢沉下去，讓人知道快出來了 */
+.tf-held{transform:scale(.965)!important;transition:transform .42s cubic-bezier(.22,.8,.26,1)!important}
+/* 左右滑：內容跟著手指 */
+.tf-swiping{will-change:transform}
+
+/* 賣出表單 */
+html body#stockbot-app .sellpanel .fields :is(input,select){min-height:44px!important;font-size:16px!important}
+.sell-quick{display:flex;gap:6px;margin-top:6px}
+html body#stockbot-app .sellpanel .sell-quick button{flex:1;min-width:0;min-height:44px!important;margin:0!important;padding:0 6px!important;border:0!important;border-radius:11px!important;background:var(--st-accent-soft,#E3ECF2)!important;color:var(--st-ink,#172B40)!important;-webkit-text-fill-color:currentColor!important;box-shadow:none!important;font-size:14.5px!important;font-weight:600!important}
+html body#stockbot-app .sellpanel .sell-quick button[aria-pressed=true]{background:var(--st-accent,#1F5A85)!important;color:var(--st-on-accent,#fff)!important}
+
+/* 個股搜尋 */
+.sk-found{margin:-4px 0 12px;overflow:hidden;border-radius:16px;background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 6px 18px rgba(16,40,64,.08))}
+.sk-found[hidden],.sk-seen[hidden]{display:none}
+html body#stockbot-app #app-page-content .sk-found a{display:flex!important;align-items:center;gap:10px;min-height:50px;padding:0 16px!important;border-top:1px solid var(--st-sep,#EEF2F5);color:var(--st-ink,#172B40)!important;text-decoration:none!important;font-size:16px}
+html body#stockbot-app #app-page-content .sk-found a:first-child{border-top:0}
+.sk-found small,.sk-seen small{color:var(--st-ink-faint,#6B7F92);font-size:13.5px}
+.sk-found small{margin-left:auto;font-variant-numeric:tabular-nums}
+.sk-found mark{background:none;color:var(--st-accent,#1F5A85);font-weight:700}
+.sk-seen{display:flex;align-items:center;gap:8px;margin:0 0 12px;overflow-x:auto;scrollbar-width:none}
+.sk-seen::-webkit-scrollbar{display:none}
+.sk-seen small{flex:none}
+html body#stockbot-app #app-page-content .sk-seen a{flex:none;display:flex!important;align-items:center;min-height:40px;padding:0 14px!important;border-radius:20px!important;background:var(--st-surface,#fff)!important;color:var(--st-ink,#172B40)!important;text-decoration:none!important;font-size:14.5px;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){dialog.tf-sheet[open],dialog.tf-sheet[open]::backdrop{animation:none}.tf-held{transform:none!important;transition:none!important}}
