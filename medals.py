@@ -88,7 +88,9 @@ MEDALS = {
 STEADY = {"hold100", "hold200", "hold365", "hold3", "beat3", "beat6", "stay3", "sell5", "cutloss", "chute", "pocket", "chest", "paper", "million", "million2"}
 SEEN_KEY = "medals-seen:"
 WEAR_KEY = "medals-wear:"
+LAST_KEY = "medals-last:"
 ASSET = "3"
+CSS = "4"  # 只改樣式時加這個，圖不用重抓
 
 
 def scope(uid):
@@ -429,6 +431,24 @@ def evaluate(today, snapshots, segments, positions, trades, ranks, name_of, is_o
     return out
 
 
+def pack(results, since):
+    """算好的結果存起來，下次先拿來顯示。"""
+    return {"since": since and since.isoformat(),
+            "results": {key: {**row, "got": row["got"] and row["got"].isoformat()} for key, row in results.items()}}
+
+
+def unpack(saved):
+    """pack 的反向，回 (結果, 收盤紀錄第一天)；勳章增減過的舊資料不能用，回 None。"""
+    try:
+        results = {key: {**row, "got": date.fromisoformat(row["got"]) if row["got"] else None}
+                   for key, row in saved["results"].items()}
+        if set(results) != set(MEDALS):
+            return None
+        return results, date.fromisoformat(saved["since"]) if saved["since"] else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def payload(results, seen):
     """給頁面和動畫用的資料，照牆上的順序。"""
     items = []
@@ -520,7 +540,7 @@ def _creator_card(wear, csrf):
             f'<span><small>只有你有</small><b>創世</b></span><em>{"拿下來" if on else "換上"}</em></button></section>')
 
 
-def render_page(items, uid, csrf, since=None, wear=None):
+def render_page(items, uid, csrf, since=None, wear=None, pending=False):
     walls, n = [], 0
     by_id, rows = {i["id"]: i for i in items}, sets(items)
     for row in rows:
@@ -538,15 +558,16 @@ def render_page(items, uid, csrf, since=None, wear=None):
         walls.append(f'<section class="md-group" data-set="{row["group"]}"><h2>{row["group"]}<span>{row["have"]} / {row["total"]}</span></h2>'
                      f'<div class="md-grid">{"".join(cells)}</div>{_gift(row)}</section>')
     foot = f'<p class="md-foot">要看每天收盤的勳章，紀錄從 {since.year} 年 {since.month} 月 {since.day} 日開始；抱多久、買賣賺賠這類照你填的日期算，可能更早。</p>' if since else ""
+    note = '<p class="md-foot" data-md-note role="status">先顯示上次的結果，正在更新</p>' if pending else ""
     data = _script_json({"scope": scope(uid), "csrf": csrf, "medals": items, "sets": rows, "names": REWARD_NAMES, "wear": wear or {}})
-    return (f'<link rel="stylesheet" href="/static/medals.css?v={ASSET}"><div class="md-page" id="medal-wall">{_top(items)}{_creator_card(wear, csrf)}{"".join(walls)}{foot}'
+    return (f'<link rel="stylesheet" href="/static/medals.css?v={CSS}"><div class="md-page" id="medal-wall"{" data-md-pending" if pending else ""}>{note}{_top(items)}{_creator_card(wear, csrf)}{"".join(walls)}{foot}'
             f'<script type="application/json" data-md-data>{data}</script></div>')
 
 
 def more_card(uid):
     """「更多」頁的入口。拿到幾枚由 medals.js 從這台裝置記下的數字補上，不為了這一行去讀資料庫。"""
     pics = "".join(f'<img src="/static/medals/{key}.webp?v={ASSET}" alt="" width="64" height="64">' for key in ("beat1", "top1", "hold100"))
-    return (f'<link rel="stylesheet" href="/static/medals.css?v={ASSET}">'
+    return (f'<link rel="stylesheet" href="/static/medals.css?v={CSS}">'
             f'<a class="md-entry" href="/web/medals" data-app-nav="1" data-md-scope="{scope(uid)}">'
             '<span class="md-entry-text"><b>成就勳章</b><em data-md-entry>抱得住、贏大盤，都算數</em></span>'
             f'<span class="md-entry-pics" aria-hidden="true">{pics}</span></a>')

@@ -287,3 +287,38 @@ def test_creator_look_files_and_timetable_match():
     assert float(re.search(r"LIVE = ([\d.]+)", script).group(1)) == intro + blend
     for file in ("genesis-intro.mp4", "genesis-loop.mp4", "genesis-day.webp", "genesis-night.webp"):
         assert (ROOT / "static" / "creator" / file).stat().st_size > 10000
+
+
+def test_last_results_survive_a_round_trip():
+    out, _ = run(positions=[{"code": "2330", "bought_on": date(2026, 1, 1)}])
+    since = date(2026, 3, 2)
+    import json
+    assert medals.unpack(json.loads(json.dumps(medals.pack(out, since)))) == (out, since)
+    assert medals.unpack(None) is None and medals.unpack({"since": None, "results": {"gone": out["hold100"]}}) is None
+
+
+def _page(fresh, last, ready=""):
+    """開勳章頁：回 (內容, 叫了幾次重算, 有沒有拿清單去核對身上的獎勵)。"""
+    from types import SimpleNamespace
+    from main_function_loader import functions_tree
+    built, checked = [], []
+    ns = {"request": SimpleNamespace(args={"ready": ready}), "_medal_fresh": lambda uid: fresh, "_last_medals": lambda uid: last,
+          "_refresh_in_thread": lambda job: built.append("background"), "_build_medals": lambda uid: built.append("wait") or fresh_row(),
+          "_load_shared_data_snapshot": lambda *a, **k: None, "current_web_csrf_token": lambda: "t",
+          "_medal_wear": lambda uid, items=None: checked.append(items is not None) or {}, "respond_page": lambda title, body, nav: body}
+    exec(compile(functions_tree({"web_medals", "_medal_items"}), "medal_pages.py", "exec"), ns)
+    return ns["web_medals"]("u"), built, checked
+
+
+def fresh_row():
+    return (0, date(2026, 12, 24), run()[0], None)
+
+
+def test_medal_page_shows_last_results_while_recounting():
+    body, built, checked = _page(None, (run()[0], None))
+    assert "data-md-pending" in body and built == ["background"] and checked == [False]
+    body, built, checked = _page(fresh_row(), None)
+    assert "data-md-pending" not in body and built == [] and checked == [True]
+    body, built, _ = _page(None, None)
+    assert "data-md-pending" not in body and built == ["wait"]
+    assert _page(None, (run()[0], None), ready="1")[0][1] == 204

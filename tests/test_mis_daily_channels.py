@@ -16,7 +16,7 @@ from market_quotes import prefer_quote
 
 @lru_cache(maxsize=1)
 def functions():
-    names={'_twse_mis_quote_symbols','_fetch_twse_mis_quotes'}
+    names={'_twse_mis_quote_symbols','_fetch_twse_mis_quotes','_mis_down_for_polling'}
     tree=functions_tree(names)
     return compile(ast.Module(body=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in names],type_ignores=[]), '<mis-production>','exec')
 
@@ -28,7 +28,7 @@ def context(rows):
     ns=dict(requests=requests,taiwan_today=lambda:now.date(),taiwan_now=lambda:now,datetime=datetime,time=time,
             TW_TZ=ZoneInfo('Asia/Taipei'),_realtime_cache_lock=threading.Lock(),
             _TWSE_MIS_CACHE={'day':now.date().isoformat(),'at':0,'data':{}},
-            _TWSE_MIS_CACHE_SECONDS=5,_TWSE_MIS_BATCH_SIZE=20,_twse_mis_session=lambda:session,
+            _TWSE_MIS_CACHE_SECONDS=5,_TWSE_MIS_DOWN_SECONDS=300,_TWSE_MIS_BATCH_SIZE=20,_twse_mis_session=lambda:session,
             _taiwan_post_close=lambda:False,prefer_quote=prefer_quote)
     exec(functions(),ns)
     return ns,session

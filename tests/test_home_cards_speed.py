@@ -16,12 +16,19 @@ def test_market_pulse_skips_public_downloads_before_the_close():
     def no_download(*args, **kwargs):
         raise AssertionError("盤中不該抓公開資料")
 
-    ns = load({"_build_market_pulse_html"},
-              taiwan_now=lambda: datetime(2026, 12, 23, 10, 0),
-              fetch_taiex_summary=lambda: {"date": "today"},
-              _market_date_matches=lambda value, day: True,
-              _HotRankDayStore=no_download)
+    ns = load({"_build_market_pulse_html", "_market_pulse_waits_for_close", "_market_pulse_placeholder"},
+              taiwan_now=lambda: datetime(2026, 12, 23, 9, 5), is_twse_trading_day=lambda day: True,
+              fetch_taiex_summary=no_download, _HotRankDayStore=no_download, _restore_market_pulse=no_download)
     assert ns["_build_market_pulse_html"]() == ""
+    assert ns["_market_pulse_placeholder"]() == ""
+
+
+def test_market_pulse_is_only_hidden_while_the_market_is_open():
+    def hidden(hour, minute, open_day=True):
+        return load({"_market_pulse_waits_for_close"}, taiwan_now=lambda: datetime(2026, 12, 23, hour, minute),
+                    is_twse_trading_day=lambda day: open_day)["_market_pulse_waits_for_close"]()
+    assert hidden(9, 0) and hidden(13, 29)
+    assert not hidden(8, 59) and not hidden(13, 30) and not hidden(10, 0, open_day=False)
 
 
 def chips_scope(saved):
