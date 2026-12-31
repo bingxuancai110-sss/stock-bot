@@ -22,7 +22,7 @@ def mis(monkeypatch):
     monkeypatch.setattr(sq, "taiwan_today", lambda: NOW.date())
     monkeypatch.setattr(sq, "_taiwan_post_close", lambda *a: True)
     monkeypatch.setattr(sq, "_realtime_cache", {})
-    monkeypatch.setattr(sq, "_TWSE_MIS_CACHE", {"day": None, "at": 0, "data": {}, "failure_at": 0, "unreachable_at": 0})
+    monkeypatch.setattr(sq, "_TWSE_MIS_CACHE", {"day": None, "at": 0, "data": {}, "failure_at": 0, "unreachable_at": 0, "down_at": 0})
     monkeypatch.setattr(sq.time, "sleep", lambda s: None)
     monkeypatch.setattr(sq.daily_gaps, "fill", lambda *a, **k: {})
     monkeypatch.setattr(sq.daily_gaps, "last_session", lambda *a, **k: {})
@@ -60,3 +60,52 @@ def test_unreachable_mark_expires(mis, monkeypatch):
     later = sq.time.time() + sq._TWSE_MIS_UNREACHABLE_SECONDS + 1
     monkeypatch.setattr(sq.time, "time", lambda: later)
     assert not sq._mis_recently_unreachable()
+
+
+@pytest.fixture
+def clock(mis, monkeypatch):
+    """盤中，時間由測試撥。"""
+    at = [1_800_000_000.0]
+    monkeypatch.setattr(sq, "_taiwan_post_close", lambda *a: False)
+    monkeypatch.setattr(sq.time, "time", lambda: at[0])
+    return at
+
+
+def poll():
+    return sq._fetch_twse_mis_quotes(["2330"], ".TW", quick_mode=True)
+
+
+@pytest.mark.parametrize("error", [requests.exceptions.ConnectionError, requests.exceptions.ReadTimeout])
+def test_intraday_polling_waits_minutes_after_mis_is_down(mis, clock, error):
+    mis.get.side_effect = error("down")
+    poll()
+    assert mis.get.call_count == 2
+    clock[0] += 299
+    poll()
+    assert mis.get.call_count == 2
+    clock[0] += 2
+    poll()   # 只探一次，不再重試
+    assert mis.get.call_count == 3
+
+
+def test_polling_returns_to_normal_once_mis_answers(mis, clock):
+    mis.get.side_effect = requests.exceptions.ConnectionError("down")
+    poll()
+    clock[0] += 301
+    mis.get.side_effect = None
+    mis.get.return_value.json.return_value = {"rtcode": "0000", "msgArray": [
+        {"c": "2330", "ex": "tse", "d": "20261228", "t": "10:00:00", "z": "110", "y": "100"}]}
+    assert poll()["2330"]["close"] == 110
+    tried = mis.get.call_count
+    clock[0] += 6
+    poll()
+    assert mis.get.call_count == tried + 1
+
+
+def test_closing_prices_do_not_wait_minutes(mis, clock, monkeypatch):
+    mis.get.side_effect = requests.exceptions.ConnectionError("down")
+    poll()
+    monkeypatch.setattr(sq, "_taiwan_post_close", lambda *a: True)
+    clock[0] += 31
+    poll()
+    assert mis.get.call_count == 3

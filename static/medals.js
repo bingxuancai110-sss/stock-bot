@@ -29,7 +29,7 @@
     if (document.querySelector('link[href^="/static/medals.css"]')) return Promise.resolve();
     return new Promise(function (ok) {
       var l = document.createElement('link');
-      l.rel = 'stylesheet'; l.href = '/static/medals.css?v=' + V; l.onload = l.onerror = ok; document.head.appendChild(l);
+      l.rel = 'stylesheet'; l.href = '/static/medals.css?v=4'; l.onload = l.onerror = ok; document.head.appendChild(l);
     });
   }
   function hush(text, money) { return money && read('stockbot_home_value_masked_v1') === '1' ? text.replace(/[\d,]+(?= 元)/, '******') : text; }
@@ -269,6 +269,7 @@
     page.dataset.ready = '1';
     var pack = JSON.parse(page.querySelector('[data-md-data]').textContent), by = {}, save = saver(pack);
     pack.medals.forEach(function (m) { by[m.id] = m; });
+    if (page.hasAttribute('data-md-pending')) catchUp(page, 0);
     function count() { return pack.medals.filter(function (m) { return m.got && !m.fresh; }).length; }
     remember(pack.scope, count(), pack.medals.length);
     function settle(list) {
@@ -302,6 +303,25 @@
         if (won) reward(pack, won).then(function () { document.dispatchEvent(new CustomEvent('stockbot:medalsets', { detail: pack.sets })); });
       });
     });
+  }
+
+  // 先看到的是上次的結果：等伺服器算好再換上。正在看勳章或有面板開著就等一下，不搶畫面。
+  function catchUp(page, tries) {
+    setTimeout(function () {
+      if (!page.isConnected) return;
+      if (document.hidden || stage || document.querySelector('dialog[open],[aria-modal="true"]:not([hidden])')) return catchUp(page, tries);
+      var note = page.querySelector('[data-md-note]');
+      if (tries >= 10) { if (note) note.textContent = '這是上次的結果，暫時沒辦法更新'; return; }
+      fetch('/web/medals?fragment=1&ready=1', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
+        return r.ok && r.status !== 204 ? r.text() : '';
+      }).then(function (html) {
+        var next = html && new DOMParser().parseFromString(html, 'text/html').getElementById('medal-wall');
+        if (!next || !page.isConnected || stage) return catchUp(page, tries + 1);
+        next.classList.add('is-swapped');
+        page.replaceWith(next);
+        wall();
+      }).catch(function () { catchUp(page, tries + 1); });
+    }, tries ? 3000 : 2500);
   }
 
   function entry() {

@@ -295,6 +295,8 @@ def _refresh_market_pulse_if_stale():
 def _market_pulse_placeholder():
     """首頁大盤多空：伺服器有現成快取就直接嵌進頁面（進來就是好的），過期則背景更新。"""
     import market_pulse
+    if _market_pulse_waits_for_close():
+        return ""
     _restore_market_pulse()
     with _MARKET_PULSE_LOCK:
         html_, at = _MARKET_PULSE_CACHE["html"], _MARKET_PULSE_CACHE["at"]
@@ -311,11 +313,19 @@ def _market_pulse_placeholder():
     return market_pulse.placeholder_html(html_, built_at=at)
 
 
+def _market_pulse_waits_for_close(now=None):
+    """開盤日 13:30 前整張卡不出現。看行事曆就好：剛開盤時大盤報價的日期常停在昨天，會誤判成休市而整張重抓。"""
+    now = now or taiwan_now()
+    return (9, 0) <= (now.hour, now.minute) < (13, 30) and is_twse_trading_day(now.date())
+
+
 def _build_market_pulse_html():
     """大盤多空卡內容：只讀公開資料，失敗的項目就不顯示。"""
     import hot_rank
     import market_pulse
     now = taiwan_now()
+    if _market_pulse_waits_for_close(now):
+        return ""
     taiex = fetch_taiex_summary() or {}
     trading_today = _market_date_matches(taiex.get("date"), now.date())
     # 收盤前收盤資料一定還沒齊、整張卡不顯示：不要白抓一輪公開資料（免費主機要 10～20 秒）。
@@ -372,7 +382,7 @@ def web_market_pulse(uid):
         # 瀏覽器自己來要新的：等建完再回（約幾秒），不要回一份舊的又讓它多等一分鐘。
         _refresh_market_pulse(wait=True)
         with _MARKET_PULSE_LOCK:
-            body = _MARKET_PULSE_CACHE["html"] or body
+            body = _MARKET_PULSE_CACHE["html"]  # 盤中是空的：整張卡先收起來，不要再給昨天那份
     response = make_response(body)
     response.headers["Content-Type"] = "text/html; charset=utf-8"
     response.headers["Cache-Control"] = "private, no-store"

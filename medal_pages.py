@@ -1,7 +1,9 @@
 """成就勳章。"""
+import threading
 import time
 from db_core import get_db_connection, release_db_connection
 from flask import jsonify, request
+from institutional_flows import _refresh_in_thread
 from leaderboard_data import get_portfolio_snapshots, portfolio_return_curve
 from page_caches import _web_fragment_cache_clear
 from page_shell import respond_page
@@ -20,6 +22,10 @@ from web_app import app, web_login_required
 
 _MEDALS_MEMO = {}
 
+_MEDALS_BUILDING = {}  # {uid: 正在算的鎖}；同一個人同時只算一份
+
+_MEDALS_BUILDING_LOCK = threading.Lock()
+
 
 def _unrealized(uid, positions):
     """現在全部賣掉會賺賠多少，和持股頁同一個算法；缺任何一檔股價就回 None。"""
@@ -35,11 +41,22 @@ def _unrealized(uid, positions):
     return sum(nets) if nets and None not in nets else None
 
 
-def _medal_items(uid):
-    """這個人的全部勳章：(清單, 收盤紀錄第一天)；算好的留兩分鐘，解鎖過哪些另外讀。"""
+def _medal_fresh(uid):
+    """兩分鐘內算好的那份：(算好的時間, 哪一天, 結果, 收盤紀錄第一天)；沒有就回 None。"""
+    saved = _MEDALS_MEMO.get(uid)
+    return saved if saved and time.monotonic() - saved[0] <= 120 and saved[1] == taiwan_today() else None
+
+
+def _build_medals(uid):
+    """從全部紀錄重算一次，並留一份在資料庫，下次開頁先給他看。"""
     import medals
-    today, saved = taiwan_today(), _MEDALS_MEMO.get(uid)
-    if not saved or time.monotonic() - saved[0] > 120 or saved[1] != today:
+    with _MEDALS_BUILDING_LOCK:
+        building = _MEDALS_BUILDING.setdefault(uid, threading.Lock())
+    with building:
+        saved = _medal_fresh(uid)
+        if saved:
+            return saved
+        today = taiwan_today()
         snapshots, segments = get_portfolio_snapshots(uid, days=1095), []
         portfolio_return_curve(uid, snapshots, segments=segments)
         conn = get_db_connection()
@@ -64,6 +81,22 @@ def _medal_items(uid):
         while len(_MEDALS_MEMO) >= 32:
             _MEDALS_MEMO.pop(next(iter(_MEDALS_MEMO)), None)
         _MEDALS_MEMO[uid] = saved
+        _save_shared_data_snapshot(medals.LAST_KEY + medals.scope(uid), medals.pack(results, saved[3]), data_date=today,
+                                   source_meta={"kind": "medals_last"})
+        return saved
+
+
+def _last_medals(uid):
+    """上次算好的那份 (結果, 收盤紀錄第一天)；沒有、或勳章改版過就回 None。"""
+    import medals
+    row = _load_shared_data_snapshot(medals.LAST_KEY + medals.scope(uid), max_age_seconds=60 * 86400) or {}
+    return medals.unpack(row.get("payload"))
+
+
+def _medal_items(uid, saved=None):
+    """這個人的全部勳章：(清單, 收盤紀錄第一天)；解鎖過哪些另外讀。"""
+    import medals
+    saved = saved or _medal_fresh(uid) or _build_medals(uid)
     seen = _load_shared_data_snapshot(medals.SEEN_KEY + medals.scope(uid), max_age_seconds=20 * 366 * 86400) or {}
     return medals.payload(saved[2], set((seen.get("payload") or {}).get("ids") or [])), saved[3]
 
@@ -110,10 +143,20 @@ def _medal_name_looks(user_ids):
 @app.get("/web/medals")
 @web_login_required
 def web_medals(uid):
-    """成就勳章：從「更多」進來的勳章牆。"""
+    """成就勳章：從「更多」進來的勳章牆。先給上次算好的，背景重算好再由畫面用 ready=1 來拿。"""
     import medals
-    items, since = _medal_items(uid)
-    return respond_page("成就勳章", medals.render_page(items, uid, current_web_csrf_token(), since, _medal_wear(uid, items)), "more")
+    fresh = _medal_fresh(uid)
+    if request.args.get("ready") and not fresh:
+        return "", 204, {"Cache-Control": "no-store"}
+    last = None if fresh else _last_medals(uid)
+    if last:
+        _refresh_in_thread(lambda: _build_medals(uid))
+        items, since = _medal_items(uid, (0, None, *last))
+        wear = _medal_wear(uid)  # 舊的清單不能拿來判斷身上的獎勵還算不算數
+    else:
+        items, since = _medal_items(uid, fresh)
+        wear = _medal_wear(uid, items)
+    return respond_page("成就勳章", medals.render_page(items, uid, current_web_csrf_token(), since, wear, pending=bool(last)), "more")
 
 
 @app.get("/web/api/medals/new")
