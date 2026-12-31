@@ -90,69 +90,83 @@ html[data-ui-theme] body:not(.auth-entry-page) #stockbot-shell .app-header > .sb
   clip:rect(0 0 0 0) !important; white-space:nowrap !important;
 }
 
-/* ───────── 2. 底欄：五格＋會滑動的淺色膠囊 ───────── */
+/* ───────── 2. 底欄：浮動玻璃膠囊 ─────────
+   選中的底塊是 .app-nav-cursor：位置、拉長、跟著手指滑都由 app-experience.js 控制，這裡只管長相。
+   各風格的顏色在 theme-styles.css，用 --nav-* 變數改。 */
+html[data-ui-theme] {
+  --nav-round:999px; --nav-glass:color-mix(in srgb,var(--st-surface) 78%,transparent);
+  --nav-edge:inset 0 0 0 .5px color-mix(in srgb,var(--st-ink) 10%,transparent),inset 0 1px 0 rgba(255,255,255,.75);
+  --nav-shadow:0 10px 30px rgba(16,40,64,.20),0 2px 6px rgba(16,40,64,.07);
+  --nav-pill:color-mix(in srgb,var(--st-accent) 14%,transparent); --nav-pill-edge:inset 0 0 0 .5px color-mix(in srgb,var(--st-accent) 16%,transparent);
+  --nav-off:color-mix(in srgb,var(--st-ink) 66%,var(--st-surface)); --nav-on:var(--st-accent);
+}
 @media (max-width:760px) {
   html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav {
-    left:0 !important; right:0 !important; bottom:0 !important; width:auto !important; max-width:none !important;
-    margin:0 !important; transform:none !important;
-    padding:6px 8px calc(env(safe-area-inset-bottom,0px) + 6px) !important;
-    border:0 !important; border-top:1px solid var(--st-line) !important; border-radius:0 !important;
-    background:var(--st-nav-bg) !important; box-shadow:0 -6px 24px rgba(16,40,64,.05) !important;
-    -webkit-backdrop-filter:saturate(1.6) blur(16px) !important; backdrop-filter:saturate(1.6) blur(16px) !important;
+    left:max(14px,env(safe-area-inset-left,0px)) !important; right:max(14px,env(safe-area-inset-right,0px)) !important;
+    bottom:max(12px,calc(env(safe-area-inset-bottom,0px) - 12px)) !important; width:auto !important; max-width:520px !important;
+    margin:0 auto !important; padding:5px !important; box-sizing:border-box !important; pointer-events:auto !important;
+    border:0 !important; border-radius:var(--nav-round) !important;
+    background:var(--nav-glass) !important; box-shadow:var(--nav-shadow),var(--nav-edge) !important;
+    -webkit-backdrop-filter:saturate(1.8) blur(20px) !important; backdrop-filter:saturate(1.8) blur(20px) !important;
+    touch-action:none; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;
+    transform:none !important; scale:1; transition:scale .28s var(--rd-spring) !important;
   }
-  html[data-ui-theme] body:not(.auth-entry-page).app-chrome-compact .app-bottom-nav { transform:none !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.is-sliding { scale:1.03; }
   html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner {
     grid-template-columns:repeat(5,minmax(0,1fr)) !important; gap:0 !important; width:100% !important;
-    max-width:520px !important; margin:0 auto !important; padding:0 !important;
-    background:transparent !important; border:0 !important; box-shadow:none !important;
+    max-width:none !important; margin:0 !important; padding:0 !important; transform:none !important;
+    background:transparent !important; border:0 !important; border-radius:var(--nav-round) !important; box-shadow:none !important;
+    -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
   }
 }
+@media (prefers-reduced-transparency:reduce) { html[data-ui-theme] { --nav-glass:var(--st-surface); } }
 html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a {
-  min-height:50px !important; padding:0 !important; gap:3px !important; border-radius:0 !important;
+  min-height:54px !important; padding:0 !important; gap:3px !important; border-radius:var(--nav-round) !important;
   display:flex !important; flex-direction:column !important; align-items:center !important; justify-content:center !important;
   background:transparent !important; box-shadow:none !important; border:0 !important;
-  color:var(--st-ink-faint) !important; -webkit-tap-highlight-color:transparent !important;
+  color:var(--nav-off) !important; -webkit-tap-highlight-color:transparent !important; -webkit-user-drag:none;
 }
 html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a::before,
 html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a::after { display:none !important; }
 html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a > span {
-  font-size:11px !important; font-weight:550 !important; letter-spacing:.01em !important; line-height:1.1 !important;
+  font-size:11px !important; font-weight:600 !important; letter-spacing:.01em !important; line-height:1.1 !important;
   white-space:nowrap !important; color:inherit !important;
 }
 html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a .app-nav-icon {
-  width:23px !important; height:23px !important; padding:4px 16px !important; box-sizing:content-box !important;
-  border-radius:999px !important; fill:none !important; stroke:currentColor !important; stroke-width:1.8 !important;
-  stroke-linecap:round !important; stroke-linejoin:round !important; overflow:visible !important;
-  transition:transform .28s var(--rd-spring), stroke-width .2s cubic-bezier(.22,.8,.26,1) !important;
+  width:24px !important; height:24px !important; padding:0 !important; box-sizing:content-box !important;
+  fill:none !important; stroke:currentColor !important; stroke-width:1.8 !important;
+  stroke-linecap:round !important; stroke-linejoin:round !important; overflow:visible !important; background:none !important;
 }
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a .app-nav-icon path { fill:none !important; stroke:currentColor !important; }
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on {
-  color:var(--st-accent) !important; background:transparent !important;
-}
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on > span { font-weight:750 !important; }
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a.on .app-nav-icon { stroke-width:2.2 !important; }
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a:active .app-nav-icon { transform:scale(.86) !important; transition-duration:.08s !important; }
-/* 選中膠囊：app-experience.js 的 .app-nav-cursor 會量好選中那格並滑過去，這裡只畫出圖示背後那顆 */
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a .app-nav-icon path { fill:none !important; stroke:currentColor !important; transition:opacity .12s cubic-bezier(.22,.8,.26,1) !important; }
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner > a .app-nav-icon .nav-solid { fill:currentColor !important; stroke:none !important; opacity:0; }
+/* 亮起來的那一格：平常是目前這頁；點下去馬上換成要去的那頁；滑動時是手指下面那格。 */
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:not(.experience-nav-preview,.is-sliding) .bottom-inner > a.on,
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:not(.is-sliding) .bottom-inner > a.experience-nav-target,
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.is-sliding .bottom-inner > a.is-under { color:var(--nav-on) !important; background:transparent !important; }
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:is(.experience-nav-preview,.is-sliding) .bottom-inner > a.on:not(.is-under,.experience-nav-target) { color:var(--nav-off) !important; background:transparent !important; }
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:not(.experience-nav-preview,.is-sliding) .bottom-inner > a.on > span,
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:not(.is-sliding) .bottom-inner > a.experience-nav-target > span,
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.is-sliding .bottom-inner > a.is-under > span { font-weight:800 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:not(.experience-nav-preview,.is-sliding) .bottom-inner > a.on .app-nav-icon path,
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:not(.is-sliding) .bottom-inner > a.experience-nav-target .app-nav-icon path,
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.is-sliding .bottom-inner > a.is-under .app-nav-icon path { opacity:0; }
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:not(.experience-nav-preview,.is-sliding) .bottom-inner > a.on .app-nav-icon .nav-solid,
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:not(.is-sliding) .bottom-inner > a.experience-nav-target .app-nav-icon .nav-solid,
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.is-sliding .bottom-inner > a.is-under .app-nav-icon .nav-solid { opacity:1; }
 html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .app-nav-cursor {
-  background:transparent !important; box-shadow:none !important; border-radius:0 !important;
+  background:transparent !important; box-shadow:none !important; border-radius:0 !important; transition:none !important;
 }
 html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav .app-nav-cursor::before {
-  content:""; position:absolute; left:50%; top:calc(50% - 22px); width:56px; height:31px; margin-left:-28px;
-  border-radius:999px; background:var(--st-accent-soft);
-  transition:transform .28s var(--rd-spring), opacity .2s cubic-bezier(.22,.8,.26,1);
+  content:""; position:absolute; inset:0; border-radius:var(--nav-round); background:var(--nav-pill); box-shadow:var(--nav-pill-edge);
+  transition:scale .28s var(--rd-spring), box-shadow .2s cubic-bezier(.22,.8,.26,1);
 }
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.experience-nav-ready .app-nav-cursor {
-  transition:transform .28s var(--rd-spring) !important;
-}
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:is(.experience-nav-preview,.experience-nav-moving) .app-nav-cursor { background:transparent !important; box-shadow:none !important; }
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.experience-nav-moving .app-nav-cursor::before { transform:scaleX(1.18); }
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.experience-nav-preview .app-nav-cursor::before { opacity:.7; }
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.experience-nav-ready .bottom-inner > a.on,
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.experience-nav-ready.experience-nav-preview .bottom-inner > a.on { background:transparent !important; }
-/* 沒有 JS 量位置時（第一次畫面），選中那格自己畫膠囊 */
-html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:not(.experience-nav-ready) .bottom-inner > a.on .app-nav-icon { background:var(--st-accent-soft) !important; }
+/* 按住滑動：底塊浮起來一點 */
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav.is-sliding .app-nav-cursor::before { scale:1.08 1.14; box-shadow:var(--nav-pill-edge),0 6px 18px rgba(16,40,64,.18); }
+/* 沒有 JS 量位置時（第一次畫面），選中那格自己畫底塊 */
+html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav:not(.experience-nav-ready) .bottom-inner > a.on { background:var(--nav-pill) !important; }
 @media (prefers-reduced-motion:reduce) {
-  html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav :is(.app-nav-cursor,.app-nav-cursor::before,.app-nav-icon) { transition:none !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav,
+  html[data-ui-theme] body:not(.auth-entry-page) .app-bottom-nav :is(.app-nav-cursor,.app-nav-cursor::before,.app-nav-icon path) { transition:none !important; }
 }
 
 /* 主動ETF 子分頁膠囊在頁首下方：跟著風格。舊的全站 nav 樣式會加上下框線與內距，這裡清掉。 */

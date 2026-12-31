@@ -72,7 +72,6 @@
 :root[data-ui-theme="vivid"] body:not(.auth-entry-page) .app-header .sb-reading-track { background:linear-gradient(90deg,#6A4CF0,#E0559D) !important; }
 :root[data-ui-theme="pop"] body:not(.auth-entry-page) .app-header .sb-reading-track { background:#111 !important; }
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) .app-header .app-notice-dot { background:#D9363B !important; color:#fff !important; }
-:root[data-ui-theme="paper"] body:not(.auth-entry-page) .app-bottom-nav .bottom-inner { border-radius:0 !important; }
 
 /* ───────────── 3. 今日 ───────────── */
 /* 主卡 */

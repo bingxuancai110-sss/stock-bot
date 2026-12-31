@@ -132,17 +132,6 @@
     setTimeout(function () { mine.forEach(function (line) { line.remove(); }); }, ms + 60);
   }
 
-  /* ---------- 底部的底色拉長 ---------- */
-  document.addEventListener('click', function (event) {
-    var link = event.target.closest && event.target.closest('.app-bottom-nav .bottom-inner > a'), cursor = link && document.querySelector('.app-nav-cursor');
-    var on = cursor && link.parentElement.querySelector('a.on');
-    if (!on || on === link || still()) return;
-    // 底色畫在 ::before，拉長的那一邊朝著要去的方向。
-    var way = link.offsetLeft > on.offsetLeft ? 1 : -1, wide = Math.min(2.1, 1.45 + Math.abs(link.offsetLeft - on.offsetLeft) / 600), pill = parseFloat(getComputedStyle(cursor, '::before').width) || 56;
-    cursor.animate([{ scale: '1 1', translate: '0 0' }, { scale: wide + ' .72', translate: -way * pill * (wide - 1) / 2 + 'px 0', offset: .4 }, { scale: '1 1', translate: '0 0' }],
-      { duration: 420, easing: OUT, pseudoElement: '::before' });
-  }, true);
-
   /* ---------- 4. 記帳完成 ---------- */
   function celebrate(mark, buy) {
     if (!mark || still()) return;

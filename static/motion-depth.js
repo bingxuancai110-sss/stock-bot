@@ -200,11 +200,7 @@
   document.addEventListener('click', function (event) {
     var link = event.target.closest && event.target.closest('.app-bottom-nav .bottom-inner > a'), icon = link && link.querySelector('svg');
     if (!icon || still()) return;
-    icon.animate([{ translate: '0 0', scale: '.86' }, { translate: '0 -5px', scale: '1.14', offset: .45 }, { translate: '0 0', scale: '1' }], { duration: 420, easing: OUT });
-    icon.querySelectorAll('path,rect,circle,line,polyline').forEach(function (stroke) {
-      var length = stroke.getTotalLength ? stroke.getTotalLength() : 0;
-      if (length) stroke.animate([{ strokeDasharray: '0 ' + length }, { strokeDasharray: length + ' ' + length }], { duration: 420, easing: OUT });
-    });
+    icon.animate([{ scale: '.72' }, { scale: '1.2', offset: .5 }, { scale: '1' }], { duration: 420, easing: OUT });
   }, true);
 
   /* ---------- 5. 進頁 ---------- */
@@ -229,8 +225,10 @@
     if (!root || came === location.href || still() || root.querySelector('.sbk,[data-page-skeleton]')) return;
     came = location.href;
     if (scrollY > 80) return;   // 回到原本捲到的位置，不要再動一次
+    // 底部選單往右換就從右邊進來，往左換從左邊進來；其他進頁方式由下往上。
+    var way = { forward: '56px 0', backward: '-56px 0' }[window.StockBotNavWay] || '0 24px';
     blocks(root).forEach(function (block, i) {
-      block.animate([{ opacity: .35, translate: '0 24px' }, { opacity: 1, translate: '0 0' }], { duration: 420, delay: i * 40, easing: OUT, fill: 'backwards' });
+      block.animate([{ opacity: .35, translate: way }, { opacity: 1, translate: '0 0' }], { duration: 420, delay: i * 40, easing: OUT, fill: 'backwards' });
     });
   }
   document.addEventListener('stockbot:pagecontentready', arrive);
