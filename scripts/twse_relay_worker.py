@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import time
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
@@ -10,8 +11,10 @@ from urllib.request import Request, urlopen
 AUDIENCE = "https://stock-bot-6xct.onrender.com/cron/twse-relay"
 BASE = (os.environ.get("STOCKBOT_BASE_URL") or "https://stock-bot-sg.onrender.com").rstrip("/")
 HOSTS = {"www.twse.com.tw", "openapi.twse.com.tw"}
-RUN_SECONDS = 540
-IDLE_SECONDS = 40
+# GitHub 的定時排程常晚好幾小時、也常整次略過，所以一次跑很久，結束時由 workflow 接下一棒。
+RUN_SECONDS = 340 * 60
+IDLE_SECONDS = 60
+TAIPEI = timezone(timedelta(hours=8))
 PAUSE_SECONDS = 3  # 證交所連續請求太快會擋
 
 
@@ -59,6 +62,12 @@ def run_once():
     return done
 
 
+def on_duty(now=None):
+    """台北平日 07:30–23:00 要一直有人顧著；其他時間看一次就走。"""
+    now = now or datetime.now(TAIPEI)
+    return now.weekday() < 5 and (7, 30) <= (now.hour, now.minute) < (23, 0)
+
+
 def main():
     deadline = time.monotonic() + RUN_SECONDS
     while True:
@@ -67,10 +76,14 @@ def main():
         except Exception as exc:  # 網站部署中或還沒有這個網址：等一下再試
             done = 0
             print("網站暫時連不上", type(exc).__name__, flush=True)
-        if time.monotonic() > deadline:
-            return
+        if time.monotonic() > deadline or not on_duty():
+            break
         if not done:
             time.sleep(IDLE_SECONDS)
+    output = os.environ.get("GITHUB_OUTPUT")
+    if output and on_duty():
+        with open(output, "a") as stream:
+            stream.write("relay_next=true\n")
 
 
 if __name__ == "__main__":
