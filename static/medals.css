@@ -106,3 +106,4 @@ dialog.md-stage::backdrop{background:none}
   :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .md-cell.is-fresh small{color:#4a3000!important;-webkit-text-fill-color:#4a3000!important}
 }
 :root[data-ui-theme="pop"] .md-top .md-bar u{background:currentColor}
+.md-page.is-swapped .md-pic{animation:none}

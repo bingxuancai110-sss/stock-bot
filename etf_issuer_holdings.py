@@ -1,6 +1,7 @@
 """Read public holdings from ETF issuers and normalize to dated positions."""
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
+from hashlib import sha1
 from html import unescape
 from io import BytesIO
 from html.parser import HTMLParser
@@ -36,7 +37,10 @@ MEGA = "https://www.megafunds.com.tw/MEGA/etf/trade_pcf.aspx"
 JPM = "https://am.jpmorgan.com/tw/zh/asset-management/twetf/"
 CATHAY_API = "https://cwapi.cathaysite.com.tw/api"
 PUBLIC_HOLDINGS = "https://popostock.cc/etf/"
+# MoneyDJ 的完整持股頁是第二個備用來源；只用在台股型，非台股掛牌代號視為網站標錯。
+MONEYDJ = "https://www.moneydj.com/ETF/X/Basic/Basic0007B.xdjhtm?etfid="
 PUBLIC_HOLDINGS_CODES = {"00400A", "00996A"}
+PUBLIC_SOURCES = (PUBLIC_HOLDINGS, MONEYDJ)
 
 
 def request(url, *, params=None, form=None, payload=None, session=None, headers=None):
@@ -78,20 +82,57 @@ def disclosure_day(raw):
     return None
 
 
-def normalize(source, ref_day, entries, size=None, unit="shares"):
+def ticker_key(ticker, name):
+    """不同公司撞到同一個代號時的識別碼（例：西班牙與法國都有 SAN）。"""
+    return f"{ticker}:{sha1(name.encode()).hexdigest()[:6].upper()}"
+
+
+def align_shared_tickers(snapshot, previous):
+    """沿用上一期的識別碼，撞號的其中一檔進出時，另一檔不會被看成換了股票。"""
+    if not previous:
+        return snapshot
+    known = {(row.get("display_code", key), row["name"]): key for key, row in previous["rows"].items()}
+    rows = {}
+    for key, row in snapshot["rows"].items():
+        ticker = row.get("display_code", key)
+        if row["name"] == key and key in previous["rows"]:
+            row = {**row, "name": previous["rows"][key]["name"]}
+        kept = known.get((ticker, row["name"]), key)
+        if kept != key and ":" in kept + key:
+            key = kept
+            row = {**row, "code": key}
+            if ":" in key:
+                row["display_code"] = ticker
+            else:
+                row.pop("display_code", None)
+        rows[key] = row
+    return {**snapshot, "rows": rows}
+
+
+def normalize(source, ref_day, entries, size=None, unit="shares", *, shared_tickers=False):
     day = disclosure_day(ref_day)
     if not day:
         return None
     result = {}
-    for row in entries:
-        raw_code, name, shares, weight = row[:4]
-        code = str(raw_code or "").strip().upper()
+    entries = [(str(row[0] or "").strip().upper(), *row[1:4]) for row in entries]
+    shared = set()
+    if shared_tickers:
+        names = {}
+        for code, name, *_ in entries:
+            names.setdefault(code, set()).add(str(name or code).strip())
+        shared = {code for code, seen in names.items() if len(seen) > 1}
+    for code, name, shares, weight in entries:
         if re.fullmatch(r"\d{4,6}[A-Z]? TT", code):
             code = code[:-3]
+        ticker = None
+        if code in shared:
+            ticker, code = code, ticker_key(code, str(name or code).strip())
         shares, weight = numeric(shares), numeric(weight)
         if not code or code in result or shares is None or shares <= 0 or weight is None or not 0 <= weight <= 100:
             return None
         result[code] = {"code": code, "name": str(name or code).strip(), "shares": shares, "weight": weight}
+        if ticker:
+            result[code]["display_code"] = ticker
     if not result or not 50 <= sum(row["weight"] for row in result.values()) <= 105:
         return None
     return {"day": day, "source": source, "rows": result, "net_assets": numeric(size), "unit": unit}
@@ -387,8 +428,40 @@ def read_public_holdings(code, today):
     return parse_public_holdings(request(source).text, source, code, today)
 
 
+def parse_moneydj(markup, source, code, today):
+    if f"({code}.TW)-全部持股" not in markup:
+        return None
+    basis = re.search(r"資料日期[：:]\s*(\d{4}/\d{2}/\d{2})", markup)
+    start = markup.find("MainContent_stable3")
+    if not basis or start < 0 or not (day := disclosure_day(basis[1])) or day > today.isoformat():
+        return None
+    table = markup[start:markup.find("</table>", start)]
+    rows = re.findall(r'<td class="col05">(.*?)</td><td class="col06">(.*?)</td><td class="col07">(.*?)</td>',
+                      table, re.S)
+    # 表格每一列都要讀得懂，少一列就整份不用。
+    if len(rows) != table.count("<tr") - 1:
+        return None
+    entries = []
+    for cell, weight, shares in rows:
+        title = unescape(re.sub(r"<[^>]*>", "", cell)).strip()
+        if title.endswith(".TF)"):  # 期貨不算持股
+            continue
+        matched = re.fullmatch(r"(.+?)\((\d{4}[A-Z]?)\.([A-Z]+)\)", title)
+        if not matched:
+            return None
+        name, symbol, market = matched.groups()
+        entries.append((symbol, name if market in {"TW", "TWO"} else symbol, shares, weight))
+    return normalize(source, day, entries)
+
+
+def read_moneydj(code, today):
+    source = f"{MONEYDJ}{code}.TW"
+    # 網站沒有回報編碼，直接用 UTF-8 解，避免中文變亂碼。
+    return parse_moneydj(request(source).content.decode("utf-8", "replace"), source, code, today)
+
+
 def holdings_source_label(source):
-    return "公開持股彙整" if source.startswith(PUBLIC_HOLDINGS) else "投信原始公告"
+    return "公開持股彙整" if source.startswith(PUBLIC_SOURCES) else "投信原始公告"
 
 
 def mega(code, name, today):
@@ -477,7 +550,7 @@ def jpmorgan(code, name, today, *, exact=False):
             records = [(r["A"], r["B"], r["C"], r["E"]) for r in rows[begin + 1:]
                        if r.get("A") and r.get("B") and numeric(r.get("C")) is not None
                        and numeric(r.get("E")) is not None]
-            return normalize(reply.url, basis, records)
+            return normalize(reply.url, basis, records, shared_tickers=True)
 
 
 def yuanta(code, name, today):
@@ -630,19 +703,27 @@ def fetch_issuer(code, name, today):
     if reader:
         try:
             official = reader(code, name, today)
-        except requests.RequestException:
+        except requests.RequestException as exc:
             if code not in PUBLIC_HOLDINGS_CODES:
                 raise
+            status = getattr(exc.response, "status_code", None)
+            print(f"主動 ETF {code} 投信官網讀取失敗：{type(exc).__name__} {status or ''}，改用備用來源", flush=True)
         except (IndexError, BadZipFile, ElementTree.ParseError) as exc:
             raise ValueError("Invalid public issuer disclosure") from exc
     if code not in PUBLIC_HOLDINGS_CODES or (official and official["day"] == today.isoformat()):
         return official
-    try:
-        fallback = read_public_holdings(code, today)
-    except requests.RequestException:
-        if official:
-            return official
-        raise
-    if fallback and (not official or fallback["day"] > official["day"]):
-        return fallback
-    return official
+    best, failure = official, None
+    for reader in (read_public_holdings, read_moneydj):
+        if best and best["day"] == today.isoformat():
+            break
+        try:
+            fallback = reader(code, today)
+        except requests.RequestException as exc:
+            print(f"主動 ETF {code} 備用來源讀取失敗：{type(exc).__name__}", flush=True)
+            failure = exc
+            continue
+        if fallback and (not best or fallback["day"] > best["day"]):
+            best = fallback
+    if not best and failure:
+        raise failure
+    return best

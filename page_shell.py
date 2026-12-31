@@ -1883,7 +1883,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/today.css?v=home-1236">
 <script defer src="/static/trade-completion.js?v=20261225-2"></script>
 <script defer src="/static/settings-theme.js?v=style-1225"></script>
-<script defer src="/static/medals.js?v=3"></script>
+<script defer src="/static/medals.js?v=4"></script>
 <script defer src="/static/medal-rewards.js?v=3"></script>
 <script defer src="/static/industry-map.js?v=37"></script>
 <script defer src="/static/position-allocation.js?v=20261227-1"></script>

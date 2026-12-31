@@ -76,7 +76,8 @@ def _store_realtime_cache(cache_key, data, at=None):
         while len(_realtime_cache) > REALTIME_CACHE_MAX_ITEMS:
             _realtime_cache.pop(next(iter(_realtime_cache)), None)
 
-_TWSE_MIS_CACHE = {"day": None, "at": 0, "data": {}, "failure_at": 0, "unreachable_at": 0}
+_TWSE_MIS_CACHE = {"day": None, "at": 0, "data": {}, "failure_at": 0, "unreachable_at": 0,
+                    "down_at": 0}
 
 # 收盤後逐檔補價前先看這個：剛剛才整批連不上，就不要每一檔都再等一次連線失敗。
 _TWSE_MIS_UNREACHABLE_SECONDS = 30
@@ -86,6 +87,16 @@ def _mis_recently_unreachable():
     with _realtime_cache_lock:
         failed_at = float(_TWSE_MIS_CACHE.get("unreachable_at") or 0)
     return time.time() - failed_at < _TWSE_MIS_UNREACHABLE_SECONDS
+
+# 盤中整批都連不上（連線失敗或逾時）：畫面的更新先停這麼久再試一次，不要每 30 秒白等一輪逾時。
+_TWSE_MIS_DOWN_SECONDS = 300
+
+
+def _mis_down_for_polling():
+    """收盤後不停這麼久：正式收盤價要盡快補到。"""
+    with _realtime_cache_lock:
+        down_at = float(_TWSE_MIS_CACHE.get("down_at") or 0)
+    return bool(down_at) and time.time() - down_at < _TWSE_MIS_DOWN_SECONDS and not _taiwan_post_close()
 
 _TWSE_MIS_CACHE_SECONDS = 5
 
@@ -159,6 +170,7 @@ def _fetch_twse_mis_quotes(codes, market_suffix=None, force_refresh=False, cache
     today = taiwan_today().isoformat()
     today_key = today.replace("-", "")
     now_epoch = time.time()
+    paused = quick_mode and not single_recovery_limit and _mis_down_for_polling()
     with _realtime_cache_lock:
         if _TWSE_MIS_CACHE.get("day") != today:
             _TWSE_MIS_CACHE.update({"day": today, "at": 0, "data": {}, "failure_at": 0})
@@ -167,7 +179,7 @@ def _fetch_twse_mis_quotes(codes, market_suffix=None, force_refresh=False, cache
         # incident. Keep returning last valid quotes for 30s after a degraded
         # quick request, then try again automatically.
         failure_at = float(_TWSE_MIS_CACHE.get("failure_at") or 0)
-        if quick_mode and not single_recovery_limit and failure_at and now_epoch - failure_at < 30:
+        if paused or (quick_mode and not single_recovery_limit and failure_at and now_epoch - failure_at < 30):
             cached = _TWSE_MIS_CACHE.get("data") or {}
             return {c: dict(cached[c]) for c in codes
                     if c in cached and str(cached[c].get("close_date") or "").replace("-", "")[:8] == today_key}
@@ -180,6 +192,9 @@ def _fetch_twse_mis_quotes(codes, market_suffix=None, force_refresh=False, cache
             if valid_cached and all(code in valid_cached for code in codes):
                 return {c: dict(valid_cached[c]) for c in codes}
 
+        # 上次整批連不上，這次只探一下通了沒，不再重試第二回。
+        probing = bool(_TWSE_MIS_CACHE.get("down_at"))
+
     symbols = _twse_mis_quote_symbols(codes, market_suffix)
     batch_size = batch_size or _TWSE_MIS_BATCH_SIZE
     batches = [symbols[i:i + batch_size] for i in range(0, len(symbols), batch_size)]
@@ -188,7 +203,7 @@ def _fetch_twse_mis_quotes(codes, market_suffix=None, force_refresh=False, cache
         last_exc = None
         # Quick requests still get one retry for transient TLS/connection resets.
         # Portfolio refreshes use quick_mode=False and retain the more resilient 3-attempt path.
-        attempts = 2 if quick_mode else 3
+        attempts = (1 if probing else 2) if quick_mode else 3
         timeout_seconds = 3.0 if quick_mode else 4.5
         session = _twse_mis_session()
         for attempt in range(attempts):
@@ -248,8 +263,12 @@ def _fetch_twse_mis_quotes(codes, market_suffix=None, force_refresh=False, cache
     batch_results = list(_TWSE_MIS_EXECUTOR.map(fetch_one, batches))
     unreachable = bool(batch_results) and all(
         isinstance(error, requests.exceptions.ConnectionError) for _batch, _payload, error in batch_results)
+    down = bool(batch_results) and all(
+        isinstance(error, (requests.exceptions.ConnectionError, requests.exceptions.Timeout))
+        for _batch, _payload, error in batch_results)
     with _realtime_cache_lock:
         _TWSE_MIS_CACHE["unreachable_at"] = time.time() if unreachable else 0
+        _TWSE_MIS_CACHE["down_at"] = time.time() if down else 0
     # MIS may return metadata for an entire batch but omit z/pz for most symbols.
     # Repeating that same batch does not recover the missing prices. Retry only
     # missing daily channels individually, using the same bounded session pool.
