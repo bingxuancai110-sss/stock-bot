@@ -24,6 +24,7 @@ from institutional_flows import (
     _get_turning_web_snapshot, _refresh_in_thread, _t86_cache, _t86_refresh_due,
     describe_investor_breakdown, fetch_institutional_data, get_investor_breakdown,
 )
+from page_caches import _web_fragment_cache_clear
 from page_shell import respond_page
 from price_history import _cached_mis_quotes, _daily_bars
 from shared_snapshots import (
@@ -31,7 +32,7 @@ from shared_snapshots import (
 )
 from stock_news import _news_company_names, _valid_news_uri, fetch_stock_news
 from stock_quotes import (
-    STOCK_NAME_MAP, _fetch_yahoo_spark_bulk, get_industry_map, get_market_map, get_realtime_stock,
+    STOCK_NAME_MAP, _fetch_yahoo_spark_bulk, get_industry_map, get_market_map, get_name_map, get_realtime_stock,
     industry_name, normalize_code, short_company_name, stock_display_name,
 )
 from stock_scores import build_position_desc, fmt_resistance, fmt_support
@@ -938,6 +939,74 @@ def web_stock_resolve(uid):
     """個股搜尋：代號或名稱 → 代號（讓搜尋框不必整頁重載）。"""
     code = _resolve_stock_query(request.args.get("q", ""))
     resp = jsonify({"code": code or ""})
+    resp.headers["Cache-Control"] = "private, no-store"
+    return resp
+
+
+def _suggest_stocks(query, limit=8):
+    """打到一半的代號或名稱 → 最像的幾檔；代號開頭、名稱開頭的排前面。只查記憶體裡的名單。"""
+    word = str(query or "").strip().casefold()[:20]
+    if not word:
+        return []
+    names = {str(code): short_company_name(name) for code, name in (get_name_map() or {}).items() if name}
+    rows = _latest_close_rows()
+    names.update({str(code): row["name"] for code, row in rows.items() if (row or {}).get("name")})
+    found = []
+    for code, name in names.items():
+        if not re.fullmatch(r"\d{4,6}[A-Z]?", code):
+            continue
+        low = str(name).casefold()
+        rank = (0 if code.casefold() == word or low == word else 1 if code.casefold().startswith(word)
+                else 2 if low.startswith(word) else 3 if word in low else None)
+        if rank is not None:
+            # 一樣像的時候，成交金額大的排前面：打「台」先看到台積電
+            found.append((rank, -((rows.get(code) or {}).get("value") or 0), code, str(name)))
+    return [{"c": code, "n": name} for _rank, _value, code, name in sorted(found)[:limit]]
+
+
+@app.get("/web/api/stock-suggest")
+@web_login_required
+def web_stock_suggest(uid):
+    """個股搜尋邊打邊出的建議。"""
+    resp = jsonify({"items": _suggest_stocks(request.args.get("q"))})
+    resp.headers["Cache-Control"] = "private, max-age=600"
+    return resp
+
+
+@app.route("/web/api/stock-menu", methods=["GET", "POST"])
+@web_login_required
+def web_stock_menu(uid):
+    """長按股票列的快捷選單：在不在自選股；POST 加入或移除。"""
+    import watch_groups
+    code = str(request.values.get("code") or "").strip().upper()
+    if not re.fullmatch(r"\d{4,6}[A-Z]?", code):
+        return jsonify(ok=False), 400
+    if request.method == "POST" and not valid_web_csrf(uid):
+        return jsonify(ok=False, note="安全驗證已過期，請重新整理"), 403
+    me, conn = str(uid), get_db_connection()
+    try:
+        cur = conn.cursor()
+        if request.method == "POST":
+            if request.form.get("watching") == "1":
+                watch_groups.do_add(cur, me, "", code)
+            else:
+                watch_groups.do_remove(cur, me, [code])
+            conn.commit()
+        cur.execute("SELECT 1 FROM watchlists WHERE user_id = %s AND code = %s", (me, code))
+        watching = cur.fetchone() is not None
+        conn.rollback()
+        cur.close()
+    except watch_groups.Refused as reason:
+        conn.rollback()
+        return jsonify(ok=False, note=str(reason)), 409
+    finally:
+        release_db_connection(conn)
+    if request.method == "POST":
+        for page in ("positions", "positions-fast"):
+            _web_fragment_cache_clear(page, uid)
+    name = (_latest_close_rows().get(code) or {}).get("name") or stock_display_name(code)
+    resp = jsonify(ok=True, code=code, name=short_company_name(name) if name else code, watching=watching,
+                   csrf=current_web_csrf_token())
     resp.headers["Cache-Control"] = "private, no-store"
     return resp
 

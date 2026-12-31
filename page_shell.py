@@ -311,7 +311,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <link rel="manifest" href="/web/manifest.json">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon-180.png?v=4">
 {IOS_SPLASH_LINKS}
-<script src="/static/haptics.js?v=17" defer></script>
+<script src="/static/haptics.js?v=18" defer></script>
 <script src="/static/push-keeper.js?v=2" defer></script>
 <title>{title}｜台股 BOT</title>
 <style>@layer sbhome;</style><style>@layer todaytop,sbstyle;</style>
@@ -1847,6 +1847,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-18">
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-1226b">
 <script defer src="/static/motion-core.js?v=3"></script>
+<script defer src="/static/touch-feel.js?v=1"></script>
 <script defer src="/static/motion-travel.js?v=3"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
 <script defer src="/static/motion-depth.js?v=3"></script>
@@ -1856,7 +1857,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-etf.js?v=1"></script>
 <script defer src="/static/motion-hand.js?v=2"></script>
 <script defer src="/static/ui-feedback.js?v=20261226-1"></script>
-<script defer src="/static/app-experience.js?v=nav-1231"></script>
+<script defer src="/static/app-experience.js?v=nav-1231b"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=4">
 <script defer src="/static/page-skeleton.js?v=5"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=2">
@@ -1870,7 +1871,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/dashboard-motion.js?v=3"></script>
 <script defer src="/static/page-anim.js?v=10"></script>
 <script defer src="/static/institutional-chart.js?v=20261221-1"></script>
-<script defer src="/static/workbench-kline.js?v=20"></script>
+<script defer src="/static/workbench-kline.js?v=21"></script>
 <script defer src="/static/notification-center.js?v=14"></script>
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=15"></script>
@@ -1893,8 +1894,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/review-boot.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261228-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1231">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-39">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-40">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-8">
+<link rel="stylesheet" href="/static/touch-feel.css?v=1">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-13">
 <script defer src="/static/onboarding-tour.js?v=home-1230"></script>
 <script defer src="/static/push-invite.js?v=4"></script>
@@ -3152,7 +3154,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     }}
     switchAppPage(appLink.href, true, appLink.dataset.etfiReplace === '1');
   }}, true);
-  window.addEventListener('popstate', function() {{
+  window.addEventListener('popstate', function(event) {{
+    if (window.StockBotSheetBack && window.StockBotSheetBack(event)) return;
     if (restorePageFromNotices(new URL(location.href), false)) return;
     if (appRouteKeys[window.location.pathname]) {{
       switchAppPage(window.location.href, false);

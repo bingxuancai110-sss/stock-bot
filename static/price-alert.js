@@ -34,7 +34,7 @@ const CSS = `
 #stockbot-app #app-page-content #sp-detail .pa-layer button.pa-grip{display:flex!important;align-items:center;gap:8px;width:auto!important;min-width:0!important;height:36px!important;min-height:0!important;padding:0 14px 0 11px!important;border-radius:18px!important;background:var(--tone)!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font-size:14px!important;font-weight:700!important;white-space:nowrap;box-shadow:0 0 0 2px var(--card),0 6px 16px rgba(16,40,64,.26)!important;touch-action:none;cursor:ns-resize;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #stockbot-app #app-page-content #sp-detail .pa-grip::after{content:"";position:absolute;inset:-10px -16px}
 #stockbot-app #app-page-content #sp-detail .pa-grip.held{box-shadow:0 0 0 2px var(--card),0 0 0 8px color-mix(in srgb,var(--tone) 22%,transparent),0 8px 20px rgba(16,40,64,.3)!important}
-#stockbot-app #app-page-content #sp-detail .pa-grip>*{pointer-events:none}
+#stockbot-app #app-page-content #sp-detail .pa-grip>:not([aria-hidden=true][style]){pointer-events:none}
 #stockbot-app #app-page-content #sp-detail .pa{margin:8px 0 14px;font-variant-numeric:tabular-nums}
 #stockbot-app #app-page-content #sp-detail .pa button{appearance:none;margin:0!important;border:0!important;box-shadow:none!important;font:inherit;cursor:pointer;touch-action:manipulation}
 #stockbot-app #app-page-content #sp-detail .pa button.pa-new{display:flex!important;align-items:center;justify-content:center;gap:7px;width:100%;min-height:44px!important;border-radius:12px!important;background:var(--tint)!important;color:var(--navy)!important;-webkit-text-fill-color:currentColor!important;font-size:14.5px!important;font-weight:700!important}
@@ -267,6 +267,7 @@ export function attach(code) {
     parts = {box: make('<div class="pa-now"><div class="pa-gap"></div><div class="pa-line"></div><button type="button" class="pa-grip" role="slider" aria-label="上下拖動價格" aria-orientation="vertical" data-haptic="none">' + GRIP + '<span></span></button></div>')};
     Object.assign(parts, {gap: parts.box.children[0], line: parts.box.children[1], grip: parts.box.children[2], word: parts.box.querySelector('span')});
     grab(parts.grip);
+    window.StockBotHaptics?.dragSurface?.(parts.grip);   // iPhone：拖過一檔震一下
     layer.appendChild(parts.box);
     render(); layout();
     const inner = panel.firstElementChild;
@@ -359,7 +360,7 @@ export function attach(code) {
   // ── 拖曳 ──
   function grab(grip) {
     // 下拉更新在 window 上聽觸控，抓著把手時不要讓它一起動
-    ['touchstart', 'touchmove'].forEach(name => grip.addEventListener(name, event => { event.stopPropagation(); if (event.cancelable) event.preventDefault(); }, {passive: false}));
+    ['touchstart', 'touchmove'].forEach(name => grip.addEventListener(name, event => { event.stopPropagation(); if (event.cancelable && event.target === grip) event.preventDefault(); }, {passive: false}));
     grip.addEventListener('pointerdown', event => {
       if (event.button || busy) return;
       cancelAnimationFrame(gliding); cancelAnimationFrame(stretching);
@@ -406,7 +407,7 @@ export function attach(code) {
     let price = priceAt(clamp(y, top, bottom));
     const magnet = levels().find(row => Math.abs(yOf(row[1]) - y) < 6);    // 靠近支撐、壓力會吸過去
     price = magnet ? magnet[1] : snap(price, etf);
-    if (price !== edit.price) setPrice(price);
+    if (price !== edit.price) { setPrice(price); window.StockBotHaptics?.tick?.(); }
   }
 
   function nudge(move) {
@@ -449,6 +450,8 @@ export function attach(code) {
     // 從通知台點進來：直接打開那一條來改
     const asked = items.find(item => item.id === +new URLSearchParams(location.search).get('alert'));
     if (asked) start(asked);
+    // 從長按選單的「設到價提醒」進來：直接長出一條新的線
+    else if (new URLSearchParams(location.search).get('alert') === 'new' && items.length < MAX) start();
   }).catch(() => {});
 
   return {place};

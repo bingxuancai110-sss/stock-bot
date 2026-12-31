@@ -996,11 +996,11 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 
 /* 分頁＋新增鈕 */
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-list-head { display:flex; align-items:center; justify-content:space-between; margin:22px 0 10px; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { display:flex !important; gap:18px !important; padding:0 !important; margin:0 !important; background:none !important; border:0 !important; box-shadow:none !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button { position:relative; padding:4px 0 8px !important; min-height:0 !important; height:auto !important; border:0 !important; border-radius:0 !important; background:none !important; box-shadow:none !important;
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { display:flex !important; gap:8px !important; padding:0 !important; margin:0 0 0 -5px !important; background:none !important; border:0 !important; box-shadow:none !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button { position:relative; padding:4px 5px 8px !important; min-height:44px !important; height:auto !important; border:0 !important; border-radius:0 !important; background:none !important; box-shadow:none !important;
   font-size:17px !important; font-weight:600 !important; color:var(--st-ink-faint) !important; -webkit-text-fill-color:var(--st-ink-faint) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button[aria-selected="true"] { color:var(--st-ink) !important; -webkit-text-fill-color:var(--st-ink) !important; font-weight:800 !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button[aria-selected="true"]::after { content:""; position:absolute; left:0; right:0; bottom:0; height:3px; border-radius:2px; background:var(--st-accent); }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button[aria-selected="true"]::after { content:""; position:absolute; left:5px; right:5px; bottom:0; height:3px; border-radius:2px; background:var(--st-accent); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button i { font-style:normal; margin-left:4px; font-size:13px; font-weight:600; color:var(--st-ink-faint); -webkit-text-fill-color:var(--st-ink-faint); font-family:var(--rd-num); }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-add { width:44px !important; height:44px !important; min-height:0 !important; padding:0 !important; border-radius:14px !important; display:grid !important; place-items:center; background:var(--st-accent) !important; box-shadow:0 6px 14px -6px rgba(31,90,133,.6) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-add svg { width:22px; height:22px; fill:none; stroke:#fff; stroke-width:2.4; stroke-linecap:round; }
@@ -1190,7 +1190,7 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-alloc-foot .position-cash > form > :is(label,.position-cash-status) { grid-column:1 / -1; margin:0 !important; font-size:13px !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-alloc-foot .position-cash > form > input:not([type=hidden]) { width:100% !important; min-width:0; height:46px !important; margin:0 !important; padding:0 14px !important; border-radius:12px !important; font-size:17px !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-alloc-foot .position-cash > form > button { height:46px !important; min-height:0 !important; margin:0 !important; padding:0 20px !important; border-radius:12px !important; }
-html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-list-head { margin:10px 0 0 !important; }
+html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-list-head { margin:4px 0 0 !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-add { width:40px !important; height:40px !important; background:none !important; box-shadow:none !important; border:0 !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-add svg { stroke:var(--st-accent) !important; }
 html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-cols { display:grid !important; grid-template-columns:minmax(0,1fr) 58px 72px 78px !important; align-items:center !important; gap:8px !important; margin:0 !important; padding:4px 16px !important; overflow:visible; border-top:1px solid var(--st-line) !important; }
@@ -1345,20 +1345,20 @@ html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-conten
 }
 @media (max-width:379px) {
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark, html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark svg { width:104px !important; }
-  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:10px !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:0 !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-cols, html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-card > .position-more > summary.p4-row { grid-template-columns:minmax(0,1fr) 44px 70px 74px !important; gap:6px !important; padding-inline:14px !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-line { width:44px; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-row { --p4-net:74px; }
 }
 /* 六個分頁要在手機上一次看得到 */
 @media (max-width:430px) {
-  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:10px !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:0 !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button { font-size:14.5px !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button i { margin-left:2px !important; font-size:12px !important; }
 }
 @media (max-width:339px) {
-  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:7px !important; }
-  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button { font-size:13px !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs { gap:0 !important; }
+  html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p3-tabs button { padding-inline:3px !important; font-size:13px !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-spark { display:none !important; }
   html[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content #portfolio-v2 .p4-name small::before { display:none; }
 }

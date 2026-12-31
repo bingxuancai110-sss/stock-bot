@@ -481,6 +481,8 @@ h3{font-size:19px;outline:none;margin-bottom:12px}input[type=text]{width:100%;he
     }).catch(err => { button.disabled = false; button.textContent = err.message; setTimeout(() => { if (button.isConnected) button.textContent = word; }, 2600); }).finally(() => { busy = false; });
   });
 
+  document.addEventListener('stockbot:watchchanged', () => { if (data) refresh(); });
+
   window.StockBotWatch = {bind};
   bind();
   ['DOMContentLoaded', 'stockbot:page-ready', 'stockbot:page-enter'].forEach(name => document.addEventListener(name, bind));

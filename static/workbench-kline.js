@@ -4,7 +4,7 @@
   'use strict';
 
   // 改這支程式時，main.py 的 ?v= 與 WBK_V 要一起加
-  const VERSION = 20;
+  const VERSION = 21;
   if (window.StockBotWorkbenchKline?.version === VERSION) return;
 
   const RANGES = [['1月', 22], ['3月', 60], ['6月', 125]];
@@ -689,7 +689,7 @@
       else if ('retry' in button.dataset) load();
     }
     chart.addEventListener('click', click);
-    if (options.mode === 'stock') import('/static/price-alert.js?v=2').then(lib => {
+    if (options.mode === 'stock') import('/static/price-alert.js?v=3').then(lib => {
       if (stopped) return;
       alerts = lib.attach(new URL(options.url, location.origin).searchParams.get('code'));
       paint();
