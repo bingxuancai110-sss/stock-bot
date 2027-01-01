@@ -438,7 +438,7 @@ def render_signals(products, histories, days, quotes, *, filters, target, availa
     groups = defaultdict(list)
     for symbol, item in stocks.items():
         industry = catalog.stocks.get(symbol, (None, None, "未分類"))[2]
-        for kind, label in [("industry", industry)] + [("concept", tag[1]) for tag in catalog.stock_tags.get(symbol, ()) if tag[2] == "production_verified" and catalog.rank_eligible.get((symbol, tag[0]), True)]:
+        for kind, label in [("industry", industry)] + [("concept", tag[1]) for tag in catalog.stock_tags.get(symbol, ())]:
             groups[kind, label].append((symbol, item))
     industry_rows = []
     for (kind, label), entries in groups.items():

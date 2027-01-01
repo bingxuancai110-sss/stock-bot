@@ -7,7 +7,7 @@ from threading import Lock
 from urllib.parse import urlencode
 
 import line_cards
-from industry_map import (QUADRANTS, STATES, WINDOWS, benchmark_return, period_metrics,
+from industry_map import (QUADRANTS, WINDOWS, benchmark_return, period_metrics,
                           daily_industry_rotation, industry_id, quadrant, stock_indicators,
                           stock_volume_ratio, summarize)
 
@@ -32,59 +32,26 @@ def tone(value):
     return "up" if value is not None and value > 0 else "down" if value is not None and value < 0 else "flat"
 
 
-def membership_label(catalogue, code, key, status):
-    label = STATES[status]
-    if not catalogue.rank_eligible.get((code, key), True) and status != "watch_unverified":
-        label += "・不納排名"
-    return label
-
-
 def tag_links(catalogue, code, *, compact=False):
     tags = catalogue.stock_tags.get(code, ())
     if not tags:
         return ""
 
     def link(item):
-        key, name, status = item
-        label = membership_label(catalogue, code, key, status)
-        target = url(group=key, focus=code,
-                     mode="verified" if status == "production_verified" else "candidate")
+        key, name = item
         style = ('' if compact else ' style="border:1px solid currentColor;border-radius:18px;'
                   'padding:5px 9px;font-size:.78rem;text-decoration:none"')
-        if compact:
-            eligible = catalogue.rank_eligible.get((code, key), True)
-            compact_label = ("待驗證" if status == "watch_unverified" else "不排名")
-            badge = f' <small>{compact_label}</small>' if not eligible else ""
-        else:
-            badge = f' <small>{label}</small>'
-        title = f' title="{escape(name)} · {label}"' if compact else ""
-        return (f'<a{style}{title} data-app-nav="1" href="{escape(target)}">'
-                f'<span>#{escape(name)}</span>{badge}</a>')
+        return (f'<a{style} data-app-nav="1" href="{escape(url(group=key, focus=code))}">'
+                f'<span>#{escape(name)}</span></a>')
 
     if not compact:
         return ('<div class="im-stock-tags" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">'
                 + "".join(map(link, tags)) + '</div>')
-
-    # Verified and initial classifications take precedence; tentative links
-    # are still available with a visibly different status.
-    priority = {"production_verified": 0, "watch_unverified": 2}
-    ordered = sorted(tags, key=lambda item: priority.get(item[2], 1))
-    classifications = [item for item in ordered if item[2] != "watch_unverified"]
-    tentative = [item for item in ordered if item[2] == "watch_unverified"]
-    primary = link(classifications[0]) if classifications else ""
-    remaining = classifications[1:]
-    count = len(remaining) + len(tentative)
-    if not count:
-        return f'<div class="p2-concept-tags" aria-label="概念股標籤">{primary}</div>'
-    label = f'其他題材 ＋{count}' if primary else f'待核對題材 ＋{count}'
-    extra = '<div class="p2-concept-links">' + "".join(map(link, remaining)) + '</div>' if remaining else ""
-    if tentative:
-        extra += ('<div class="p2-concept-watch"><b>待核對</b>'
-                  '<p>題材關聯尚缺可核對的來源，未納入族群統計。</p>'
-                  '<div class="p2-concept-links">' + "".join(map(link, tentative)) + '</div></div>')
-    return (f'<div class="p2-concept-tags has-more" aria-label="概念股標籤">{primary}'
-            f'<details class="p2-concept-more"><summary>{label}</summary>'
-            f'<div class="p2-concept-extra">{extra}</div></details></div>')
+    if len(tags) == 1:
+        return f'<div class="p2-concept-tags" aria-label="概念股標籤">{link(tags[0])}</div>'
+    return (f'<div class="p2-concept-tags has-more" aria-label="概念股標籤">{link(tags[0])}'
+            f'<details class="p2-concept-more"><summary>其他分類 ＋{len(tags) - 1}</summary>'
+            f'<div class="p2-concept-extra"><div class="p2-concept-links">{"".join(map(link, tags[1:]))}</div></div></details></div>')
 
 
 def select(name, choices, value, label):
@@ -93,11 +60,10 @@ def select(name, choices, value, label):
     return f'<label>{label}<select name="{name}">{options}</select></label>'
 
 
-def controls(args, *, window, kind, mode, weight, sort, query, group="", view=""):
+def controls(args, *, window, kind, weight, sort, query, group="", view=""):
     options = [
         select("days", [(n, "今日" if n == 1 else f"{n} 日") for n in WINDOWS], window, "期間"),
-        select("kind", [("industry", "大類產業"), ("concept", "細分概念")], kind, "分類"),
-        select("mode", [("candidate", "含初步分類"), ("verified", "僅已驗證")], mode, "驗證狀態"),
+        select("kind", [("industry", "大類產業"), ("concept", "細分與題材")], kind, "分類"),
         select("weight", [("equal", "等權"), ("cap", "市值加權")], weight, "權重"),
         select("sort", LABELS.items(), sort, "排序"),
     ]
@@ -114,7 +80,7 @@ def controls(args, *, window, kind, mode, weight, sort, query, group="", view=""
                    f'<input type="hidden" name="q" value="{escape(query)}">'
                    f'<input type="hidden" name="rank_page" value="{escape(str(args.get("rank_page", 1)))}">'
                    if group else "")
-    advanced_open = " open" if mode != "candidate" or weight != "equal" or (not group and sort != "return") else ""
+    advanced_open = " open" if weight != "equal" or (not group and sort != "return") else ""
     search = (f'<input type="search" name="q" aria-label="搜尋題材、公司名稱或股票代號" '
               f'placeholder="搜尋題材、公司或股票代號" value="{escape(query)}">' if not group else "")
     visible_options = options[:1] if group else options[:2]
@@ -453,20 +419,17 @@ def comparable(days, window, weight, codes):
     return metrics, benchmark_return(days, window)
 
 
-def board(catalogue, days, *, mode, kind, window, weight, sort, query, v3_only=False):
+def board(catalogue, days, *, kind, window, weight, sort, query):
     metrics, reference = comparable(days, window, weight, catalogue.stocks)
     found = {code for code, record in catalogue.stocks.items()
              if query and any(query in part.casefold() for part in (code, record[0]))}
     groups = []
     for key, group in catalogue.groups.items():
-        if v3_only and catalogue.v3_groups and key not in catalogue.v3_groups:
-            continue
         if group.kind != kind or (query and query not in group.name.casefold()
                                   and query not in group.category.casefold()
-                                  and not any(query in name for name in catalogue.group_alias_names.get(key, ()))
                                   and not found.intersection(group.members)):
             continue
-        eligible = catalogue.codes([key], mode)
+        eligible = catalogue.codes([key])
         summary = summarize(eligible, metrics, reference)
         groups.append((key, group, summary))
     groups.sort(key=lambda item: (item[2][sort] is None, -(item[2][sort] or 0), item[1].name))
@@ -474,7 +437,7 @@ def board(catalogue, days, *, mode, kind, window, weight, sort, query, v3_only=F
 
 
 def board_query(options):
-    return dict(days=options["window"], weight=options["weight"], mode=options["mode"],
+    return dict(days=options["window"], weight=options["weight"], 
                 kind=options["kind"], sort=options["sort"], q=options["query"])
 
 
@@ -524,8 +487,8 @@ VIEWS = {"overview": "總覽", **BOARD_VIEWS}
 
 def leaders(catalogue, days, kind, title):
     """總覽用：一種分類裡今天漲最多、跌最多的幾個族群；少於 3 檔的族群不列，免得一檔就上榜。"""
-    groups = board(catalogue, days, mode="candidate", kind=kind, window=1, weight="equal",
-                   sort="return", query="", v3_only=kind == "concept")
+    groups = board(catalogue, days, kind=kind, window=1, weight="equal",
+                   sort="return", query="")
     ready = [(key, group, row) for key, group, row in groups if row["return"] is not None and row["valid"] >= 3]
     more = (f'<a class="im-more" data-app-nav="1" href="{escape(url(view="ranking", kind=kind))}">完整排行 ›</a>')
     head = f'<header><div><h2>{title}</h2><small>{len(ready)} 個族群 · 今日漲跌</small></div>{more}</header>'
@@ -672,7 +635,7 @@ def home(catalogue, days, options, page, rank_page=1):
     picked = strongest[:4] + strongest[max(4, len(strongest)-4):]
     trails = [
         (group.name, url(group=key, view="rotation", **current), history(
-            days, catalogue.codes([key], options["mode"]), options["window"], options["weight"]))
+            days, catalogue.codes([key]), options["window"], options["weight"]))
         for key, group, _ in picked
     ]
 
@@ -743,8 +706,8 @@ def concept_rankings(catalogue, days):
     for index, (window, (_, note, trend_label, stock_label)) in enumerate(CONCEPT_PERIODS.items(), start=2):
         sort = "return" if window == 1 else "relative"
         suffix = "%" if window == 1 else " 百分點"
-        options = dict(mode="candidate", kind="concept", window=window, weight="equal",
-                       sort=sort, query="", v3_only=True)
+        options = dict(kind="concept", window=window, weight="equal",
+                       sort=sort, query="")
         groups = board(catalogue, days, **options)
         previous_ranks = {"main": {}, "small": {}}
         if len(days) > window:
@@ -757,7 +720,7 @@ def concept_rankings(catalogue, days):
             value = values[sort]
             if value is None:
                 continue
-            eligible = catalogue.codes([key], "candidate")
+            eligible = catalogue.codes([key])
             trail = history(days, eligible, window, "equal", points=20)
             scope = "small" if values["valid"] < 3 else "main"
             rows = scopes[scope]
@@ -782,7 +745,7 @@ def concept_stock_quotes(catalogue, days, rankings):
             for rows in entry["scopes"].values() for row in rows}
     groups, quotes = {}, {}
     for key in sorted(keys):
-        groups[key] = sorted(catalogue.codes([key], "candidate"))
+        groups[key] = sorted(catalogue.codes([key]))
     codes = {code for members in groups.values() for code in members}
     intervals = [period_metrics(days, codes, n) for n in CONCEPT_PERIODS if n != 1]
     for code in sorted(codes):
@@ -951,7 +914,7 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
             from_strength=False, small_sample=False, filters="", view="heat", rank_page=1):
     group = catalogue.groups[key]
     focused = source_code if source_code in group.members else ""
-    eligible = catalogue.codes([key], options["mode"])
+    eligible = catalogue.codes([key])
     metrics, benchmark = comparable(days, options["window"], options["weight"], eligible)
     score = summarize(eligible, metrics, benchmark)
     boxes = [
@@ -973,31 +936,24 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
     for code in members:
         name = catalogue.stocks[code][0]
         edge = group.members[code]
-        status = membership_label(catalogue, code, key, edge[0]) if edge else "大類成分"
-        source = f'<small>{escape(edge[1])}</small>' if edge and edge[1] else ""
-        if edge and edge[2].startswith("https://"):
-            source += f' <a href="{escape(edge[2])}" rel="noopener noreferrer" target="_blank">證據</a>'
-        reason = catalogue.reasons.get((code, key), "")
-        if reason:
-            source += f'<small>{escape(reason)}</small>'
-        if source:
-            source = ('<details class="im-membership-reason"><summary>判定理由與來源</summary>'
-                      f'{source}</details>')
+        source = "官方產業別"
+        if edge:
+            source = escape(edge[0])
+            if edge[1].startswith("https://"):
+                source += f' <a href="{escape(edge[1])}" rel="noopener noreferrer" target="_blank">看名單</a>'
         value = metrics.get(code, {}).get("return")
-        included = code in eligible
-        status_class = "im-member-included" if included else "im-member-reference"
         mark = f' id="im-source-{escape(code)}" class="im-source-member"' if code == focused else ""
         badge = '<small class="im-source-badge">來源股票</small>' if code == focused else ""
         tr.append(f'<tr{mark}><td><a data-app-nav="1" href="/web/stock-analysis?code={escape(code)}">'
                   f'<b>{escape(name)}</b><small>{escape(code)}</small></a>{badge}</td>'
-                  f'<td><span class="im-member-status {status_class}">{status}</span>{source}</td>'
+                  f'<td><small>{source}</small></td>'
                   f'<td class="{tone(value)}">{pct(value)}</td></tr>')
     shared = {}
     for code in group.members:
-        for related, _, _ in catalogue.stock_tags.get(code, ()):
+        for related, _ in catalogue.stock_tags.get(code, ()):
             if related != key:
                 shared[related] = shared.get(related, 0) + 1
-    neighbors = "".join(f'<a data-app-nav="1" href="{escape(url(group=g, mode=options["mode"]))}">'
+    neighbors = "".join(f'<a data-app-nav="1" href="{escape(url(group=g))}">'
                         f'#{escape(catalogue.groups[g].name)}</a>'
                         for g in sorted(shared, key=lambda g: (-shared[g], g))[:8])
     trajectory = history(days, eligible, options["window"], options["weight"])
@@ -1033,14 +989,14 @@ def details(catalogue, days, key, options, inst, page, source_code, *,
             '</details>'
             f'<details class="im-section im-detail-extra"><summary>成交、均線與法人圖表</summary>{secondary}</details>'
             f'<section class="im-section"><header><div><h2>完整成分股</h2>'
-            f'<small>{len(members)} 檔關聯 · {len(eligible)} 檔納入本設定的統計範圍</small></div></header>'
-            '<table class="im-table"><thead><tr><th>股票</th><th>關聯狀態</th><th>區間漲跌</th></tr></thead>'
+            f'<small>{len(members)} 檔，全部納入排名與統計</small></div></header>'
+            '<table class="im-table"><thead><tr><th>股票</th><th>來源</th><th>區間漲跌</th></tr></thead>'
             f'<tbody>{"".join(tr)}</tbody></table></section>'
             f'<section class="im-section"><h2>相關概念</h2><div class="im-related">{neighbors or "—"}</div></section>')
 
 
 def parse_options(args):
-    values = {"kind": ("industry", "concept"), "mode": ("candidate", "verified"),
+    values = {"kind": ("industry", "concept"),
               "weight": ("equal", "cap"), "sort": tuple(LABELS)}
     options = {key: args.get(key) if args.get(key) in valid else valid[0] for key, valid in values.items()}
     try:
@@ -1057,13 +1013,11 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     options, page = parse_options(args)
     key = args.get("group", "")
     if key not in catalogue.groups:
-        key = catalogue.group_aliases.get(key, "")
-    if key not in catalogue.groups:
         key = ""
     if key:
         options["kind"] = catalogue.groups[key].kind
     # 舊網址沒有 view、但帶了分頁或篩選條件的，直接到熱力圖；什麼都沒帶就是總覽。
-    old_board = any(args.get(name) for name in ("kind", "days", "mode", "weight", "sort", "q", "page", "group"))
+    old_board = any(args.get(name) for name in ("kind", "days", "weight", "sort", "q", "page", "group"))
     old_board = old_board or args.get("view") == "market"
     view = args.get("view") if args.get("view") in VIEWS else "heat" if old_board else "overview"
     strength = args.get("view") == "concept-strength" and (not key or options["kind"] == "concept")
@@ -1073,7 +1027,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
     small_sample = args.get("sample") == "small"
     if strength:
         period = options["window"] if args.get("days") and options["window"] in CONCEPT_PERIODS else 1
-        options.update(window=period, mode="candidate", weight="equal")
+        options.update(window=period, weight="equal")
     last_day = days[-1]["day"] if days else None
     covered = len(set(days[-1]["quotes"]).intersection(catalogue.official_codes)) if days else 0
     stamp = escape(updated or "尚未同步")
@@ -1083,7 +1037,7 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
             message = f"{published} 收盤已存檔 · 本頁更新暫緩"
         else:
             message = f"等待 {expected} 完整收盤資料"
-        params = {key: args[key] for key in ("view", "days", "group", "kind", "mode", "weight",
+        params = {key: args[key] for key in ("view", "days", "group", "kind", "weight",
                                             "sort", "q", "sample", "focus") if key in args}
         pending = (f'<small class="im-freshness-note">{escape(message)} '
                    f'<a data-app-nav="1" href="{escape(url(refresh=1, **params))}">重新讀取 ›</a></small>')
@@ -1133,15 +1087,15 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
             '<script defer src="/static/industry-rank-motion.js?v=4"></script>'
             '<script defer src="/static/industry-concepts.js?v=7"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
-            f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 概念庫 {escape(catalogue.version)}'
-            f' · {len(catalogue.pending)} 檔待補題材。</p>'
+            f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 分類版本 {escape(catalogue.version)}'
+            f' · {len(catalogue.pending)} 檔只有大類。</p>'
             '<p>個股區間報酬＝每日交易所參考漲跌幅連乘。採除權息調整參考價，未另外加入或再投資現金股息。'
             '等權是有效個股區間報酬平均。市值加權用區間前一交易日之收盤價 × 當日可得已發行股數。'
             '停牌、缺價、新上市未滿區間及缺市值權重，均排除並顯示樣本數。</p>'
             '<p>相對強度＝族群區間報酬 − 同期間加權指數報酬。動能＝當日相對強度 − 前一交易日相對強度。'
-            '題材成份依 V3 查核欄位分類；只有「排名資格」為是的項目納入族群統計。排除項目保留於來源檔，'
-            '未列在官方普通股名冊的題材股票不併入官方產業分類。</p>'
-            '<p>軌跡以本版成分回看，同一股票在同族群只計一次。待驗證題材僅供查詢。成交額、相對量及法人淨買賣分項顯示。</p></details></div>')
+            '大類是證交所／櫃買中心的產業別；細分取自兩所的產業價值鏈資訊平台；熱門題材取自 MoneyDJ 概念股。'
+            '名單上的股票全部納入排名；一檔股票可以同時屬於多個細分與題材。</p>'
+            '<p>軌跡以本版成分回看，同一股票在同族群只計一次。成交額、相對量及法人淨買賣分項顯示。</p></details></div>')
 
 
 def _line_leader(days, codes, up):
@@ -1172,9 +1126,8 @@ def line_card(catalogue, days, message, link, short=None):
     when = f"{day.month}/{day.day}"
     if raw.startswith(("#", "概念股")):
         query = (raw[1:] if raw.startswith("#") else raw.removeprefix("概念股")).strip().casefold()
-        items = board(catalogue, days, mode="candidate", kind="concept", window=1, weight="equal", sort="return", query=query)
+        items = board(catalogue, days, kind="concept", window=1, weight="equal", sort="return", query=query)
         exact = query and (next((item for item in items if item[1].name.casefold() == query), None)
-                           or next((item for item in items if query in catalogue.group_alias_names.get(item[0], ())), None)
                            or (items[0] if len(items) == 1 else None))
         if exact:
             return _line_concept(catalogue, days, exact, link, name, when)
@@ -1184,12 +1137,12 @@ def line_card(catalogue, days, message, link, short=None):
         buttons = [line_cards.link("看全部概念", link(url(kind="concept", **({"q": query} if query else {}))))]
         buttons += [line_cards.say(name_.split("（")[0][:20], f"#{name_}") for name_, _ in ready[:2]]
         return title, line_cards.card("概念股", title, body or [line_cards.note("找不到這個概念")], buttons, when)
-    groups = [item for item in board(catalogue, days, mode="candidate", kind="industry", window=1, weight="equal", sort="return", query="")
+    groups = [item for item in board(catalogue, days, kind="industry", window=1, weight="equal", sort="return", query="")
               if item[2]["return"] is not None and item[2]["valid"] >= 3]
     if raw in ("產業轉強", "產業轉弱"):
         up, rows = raw == "產業轉強", []
         for key, group, _row in groups:
-            trail = history(days, catalogue.codes([key], "candidate"), 1, "equal")
+            trail = history(days, catalogue.codes([key]), 1, "equal")
             momentum, before = (trail[-1].get("momentum"), trail[-2].get("momentum")) if len(trail) > 1 else (None, None)
             if momentum is not None and before is not None and (before <= 0 < momentum if up else before >= 0 > momentum):
                 rows.append((abs(momentum), group.name, _row["return"], len(rows)))
@@ -1199,7 +1152,7 @@ def line_card(catalogue, days, message, link, short=None):
         body = _line_moves(rows)
         return title, line_cards.card("產業地圖", title, body or [line_cards.note("目前沒有")],
                                       [line_cards.link("打開產業地圖", link(PATH))], when)
-    leader = lambda key, up: (lambda code: name(code) if code else "")(_line_leader(days, catalogue.codes([key], "candidate"), up))
+    leader = lambda key, up: (lambda code: name(code) if code else "")(_line_leader(days, catalogue.codes([key]), up))
     strong = [(group.name, row["return"], leader(key, True)) for key, group, row in groups if row["return"] > 0][:5]
     weak = [(group.name, row["return"], leader(key, False)) for key, group, row in reversed(groups) if row["return"] < 0][:5]
     up, down = sum(row["return"] > 0 for _, _, row in groups), sum(row["return"] < 0 for _, _, row in groups)
@@ -1209,7 +1162,7 @@ def line_card(catalogue, days, message, link, short=None):
 
 def _line_concept(catalogue, days, item, link, name, when):
     key, group, row = item
-    quotes, members = days[-1]["quotes"], catalogue.codes([key], "candidate")
+    quotes, members = days[-1]["quotes"], catalogue.codes([key])
     rows = sorted(((name(code), code, quotes[code][0], quotes[code][1], "") for code in members
                    if code in quotes and quotes[code][0] is not None), key=lambda stock: -stock[2])
     facts = [("漲／跌", f"{row['up']}／{row['down']}", line_cards.INK)] if row["valid"] else []
@@ -1219,4 +1172,4 @@ def _line_concept(catalogue, days, item, link, name, when):
             if value is not None:
                 facts.append((label, line_cards.move(value, 1), line_cards.tone(value)))
     return (f"{group.name} {line_cards.move(row['return'])}",
-            line_cards.concept(group.name, row["return"], rows, len(members), link(url(group=key, mode="candidate")), when, facts=facts))
+            line_cards.concept(group.name, row["return"], rows, len(members), link(url(group=key)), when, facts=facts))

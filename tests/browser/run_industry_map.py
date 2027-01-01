@@ -16,8 +16,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 seed = bundled_seed()
 catalogue = Catalogue(catalogue_source(), seed["roster"])
 home = "http://industry-preview.test/web/industry-map"
-stock_group = next(key for key, name, status in catalogue.stock_tags["2308"]
-                   if status != "watch_unverified")
+stock_group = catalogue.stock_tags["2308"][0][0]
 header = '''<style>html{background:#edf1f3;font-family:system-ui,sans-serif}
 body{margin:0;color:#203642;}main{margin:auto;max-width:930px;padding:58px 10px 78px}
 .preview-header{position:fixed;top:0;left:0;right:0;padding:14px;background:#fffffff4;border-bottom:1px solid #dce4e8;z-index:2;font-weight:850}
@@ -120,10 +119,8 @@ with sync_playwright() as playwright:
     assert page.locator(".im-reveal").count() == 0
     page.goto("http://industry-preview.test/web/positions")
     assert page.locator(".p2-concept-tags > a:visible").count() == 1
-    assert not page.get_by_text("未納入族群統計", exact=False).is_visible()
     page.locator(".p2-concept-more summary").click()
-    assert page.get_by_text("未納入族群統計", exact=False).is_visible()
-    assert page.locator(".p2-concept-watch a:visible").count() > 0
+    assert page.locator(".p2-concept-links a:visible").count() > 0
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
     browser.close()
