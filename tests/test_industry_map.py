@@ -1,3 +1,4 @@
+import re
 import json
 from datetime import date
 from pathlib import Path
@@ -5,7 +6,7 @@ from pathlib import Path
 import pytest
 from flask import Flask, request
 
-from industry_map import Catalogue, base_catalogue, catalogue_source, contiguous_days, period_metrics, quadrant, summarize
+from industry_map import Catalogue, catalogue_source, contiguous_days, period_metrics, quadrant, summarize
 from industry_map_store import bundled_seed
 from industry_map_ui import _axis, _place_labels, heat_level, home, parse_options, line_card, render, tag_links, treemap
 from main_function_loader import source as main_source
@@ -21,13 +22,19 @@ def catalogue(seed):
     return Catalogue(catalogue_source(), seed["roster"])
 
 
-def test_attachment_and_official_roster_cross_checks(catalogue, seed):
+def test_catalogue_and_official_roster_cross_checks(catalogue, seed):
     source = catalogue_source()
     assert len(source["stocks"]) == len(catalogue.stocks) == 1987
-    assert len({(r[0], r[1]) for r in source["memberships"]}) == 3021
-    assert not any(r[4] == "production_verified" for r in source["memberships"])
-    assert sum(group.kind == "concept" for group in catalogue.groups.values()) == 486
-    assert len(catalogue.pending) == 32
+    assert len({(r[0], r[1]) for r in source["memberships"]}) == len(source["memberships"]) > 7000
+    assert all(r[4] and r[5].startswith(("https://ic.tpex.org.tw/", "https://www.moneydj.com/"))
+               for r in source["memberships"])
+    concepts = [group for group in catalogue.groups.values() if group.kind == "concept"]
+    assert len(concepts) > 500 and len({group.name for group in concepts}) == len(concepts)
+    assert len(catalogue.pending) < 60
+    optics = {name for _, name in catalogue.stock_tags["3163"]}
+    assert {"光通訊設備", "矽光子／CPO"} <= optics
+    cpo = next(group for group in concepts if group.name == "矽光子／CPO")
+    assert {"3163", "3363", "6442"} <= cpo.members.keys()
     sessions = {row["day"]: row["quotes"] for row in seed["days"]}
     assert len(sessions) == 7
     assert len(sessions["2026-12-01"]) == 1962
@@ -58,27 +65,15 @@ def test_missing_session_breaks_chain_and_rotation_is_mathematical():
         "領先","改善","轉弱","落後",None]
 
 
-def test_verified_candidate_and_watch_groups_do_not_mix():
-    raw = {"version": "1", "review": [], "stocks": [
-        ["2330", "A", "上市", "晶圓"], ["2308", "B", "上市", "晶圓"]],
-        "memberships": [["2330", "t_111111111111", "題材", "技術", "candidate_unverified", "來源", "", ""],
-                        ["2308", "t_111111111111", "題材", "技術", "watch_unverified", "來源", "", ""]]}
+def test_every_listed_stock_counts_and_carries_its_source():
+    raw = {"version": "1", "stocks": [["2330", "A", "上市", "晶圓"], ["2308", "B", "上市", "晶圓"]],
+           "memberships": [[code, "t_111111111111", "題材", "技術", "來源", "https://example.test/list", ""]
+                           for code in ("2330", "2308", "9999")]}
     catalogue = Catalogue(raw)
-    concept = "t_111111111111"
     official = next(k for k in catalogue.groups if k.startswith("i_"))
-    assert catalogue.codes([official, concept], "candidate") == {"2330","2308"}
-    assert catalogue.codes([concept], "candidate") == {"2330"}
-    assert not catalogue.codes([concept], "verified")
-    edits = [{"action":"upsert","ticker":"2308","theme_id":concept,"theme":"題材","category":"技術",
-              "status":"production_verified","source":"公司正式公告"}]
-    with pytest.raises(ValueError):
-        Catalogue(raw, edits=edits)
-    edits[0].update(evidence_url="https://example.test/company-release", verified_at="2026-11-29")
-    edits.append({"action":"rename","theme_id":concept,"theme":"新題材","category":"技術"})
-    verified = Catalogue(raw, edits=edits)
-    assert verified.codes([concept], "verified") == {"2308"}
-    assert verified.groups[concept].name == "新題材"
-    assert "待驗證" in tag_links(catalogue, "2308")
+    assert catalogue.codes(["t_111111111111"]) == catalogue.codes([official]) == {"2330", "2308"}
+    links = tag_links(catalogue, "2308")
+    assert "#題材" in links and "待驗證" not in links and "不排名" not in links
 
 
 def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
@@ -94,7 +89,7 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
         assert 0 < active_heat.count('class="im-tile ') <= 36
         assert 'data-im-before=' in active_heat and 'data-im-place=' in active_heat
         assert [f'data-im-local-view="{view}"' in page for view in ("overview", "heat", "rotation", "ranking")] == [True] * 4
-        assert page.count('data-im-local-view=') == 4 and '大類產業' in page and '細分概念' in page
+        assert page.count('data-im-local-view=') == 4 and '大類產業' in page and '細分與題材' in page
         assert f'data-im-deck="{seed["days"][-3]["day"]}"' in page
         assert '進階篩選' in page and 'id="im-heat"' in page
         assert 'id="im-rotation"' in page and 'id="im-ranking"' in page
@@ -108,7 +103,7 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
         assert key in match
         unavailable = client.get("/web/industry-map?days=60").get_data(as_text=True)
         assert 'data-heat="0"' in unavailable and '有效 0/' in unavailable
-    assert "待驗證" in (Path(__file__).resolve().parents[1] / "industry_map_ui.py").read_text(encoding="utf-8")
+    assert "待驗證" not in details and "不排名" not in details and "驗證狀態" not in page
 
 
 def test_line_card_ranks_industries_and_opens_one_concept(seed, catalogue):
@@ -116,7 +111,7 @@ def test_line_card_ranks_industries_and_opens_one_concept(seed, catalogue):
     alt, card = line_card(catalogue, seed["days"], "產業排行", link)
     raw = json.dumps(card, ensure_ascii=False)
     assert alt.startswith("產業地圖　") and "https://bot.test/web/industry-map" in raw and "漲最多" in raw
-    key, name, _ = catalogue.stock_tags["2308"][0]
+    key, name = catalogue.stock_tags["2308"][0]
     title, card = line_card(catalogue, seed["days"], f"#{name}", link)
     raw = json.dumps(card, ensure_ascii=False)
     assert title.startswith(name) and "成分股" in raw and f"group={key}" in raw
@@ -176,7 +171,7 @@ def test_market_rank_motion_keeps_previous_leader_that_fell_to_another_page(seed
     ranking = html.split('id="im-ranking"', 1)[1].split("</section>", 1)[0]
     first_page, outside = ranking.split('<p class="im-rank-outside">', 1)
     assert first_page.count('class="im-concept-rank"') == 12
-    assert '名次 1 變為 21' in outside
+    assert re.search('名次 2 變為 1\\d\\d', outside)  # 實際名次隨名單增減
 
 def test_existing_bot_wiring_keeps_industry_map_in_more_and_reads_closes_only():
     source = main_source()
@@ -191,40 +186,11 @@ def test_existing_bot_wiring_keeps_industry_map_in_more_and_reads_closes_only():
     assert "_industry_live_overlay" not in source
 
 
-def test_v3_membership_and_rank_eligibility_match_source():
-    import csv
-
-    from industry_map import DATA
-
-    catalogue = base_catalogue()
-    with (DATA / "industry_concepts_v3.csv").open(encoding="utf-8-sig", newline="") as source:
-        rows = list(csv.DictReader(source))
-
-    groups_by_name = {}
-    for key, group in catalogue.groups.items():
-        if group.kind == "concept":
-            groups_by_name.setdefault(group.name, []).append(key)
-    ranked_by_key = {}
-    for row in rows:
-        name, code = row["題材名稱"], row["股票代號"]
-        matching = groups_by_name.get(name, [])
-        if row["查核判定"].startswith("excluded"):
-            assert all(code not in catalogue.groups[key].members for key in matching)
-            continue
-        assert len(matching) == 1
-        key = matching[0]
-        assert code in catalogue.groups[key].members
-        if key not in ranked_by_key:
-            ranked_by_key[key] = catalogue.codes([key], "candidate")
-        assert (code in ranked_by_key[key]) == (row["排名資格"] == "是")
-        assert (key, name) in [(tag_key, tag_name) for tag_key, tag_name, _ in catalogue.stock_tags[code]]
-
-    assert sum(map(len, ranked_by_key.values())) == sum(row["排名資格"] == "是" for row in rows)
-    assert catalogue.official_codes == {row[0] for row in catalogue_source()["stocks"]}
-    assert "人形機器人" not in groups_by_name
-    assert len(catalogue.v3_groups) == len(ranked_by_key)
-    assert "BBU 延伸題材" not in groups_by_name
-    key = groups_by_name["資料中心電源與備援（PSU／BBU／Power Shelf／800V HVDC）"][0]
-    old_key = "t_74994b0d8215"
-    assert catalogue.group_aliases[old_key] == key
-    assert "判定理由" in render(catalogue, [], {}, {"group": old_key, "focus": "2308"})
+def test_catalogue_already_has_the_manual_corrections():
+    root = Path(__file__).resolve().parents[1] / "data"
+    raw = json.loads((root / "industry_catalogue.json").read_text(encoding="utf-8"))
+    fixes = json.loads((root / "industry_corrections.json").read_text(encoding="utf-8"))
+    themes = {(row[0], row[2]) for row in raw["memberships"] if row[3] == "熱門題材"}
+    assert not [(code, name) for code, names in fixes["remove"].items()
+                for name in names if (code, name) in themes]
+    assert all((code, name) in themes for code, names in fixes["add"].items() for name in names)

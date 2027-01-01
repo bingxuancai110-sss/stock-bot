@@ -194,7 +194,7 @@
       summary.append(label,stamp);details.append(summary,body);box.appendChild(details);
     }
     parts.forEach(function(node){if(!body.contains(node))body.appendChild(node);});homeStatusRoot=home;
-    var heading=home.querySelector('.home-impact-section .hv2-h');if(heading)heading.textContent='今日組合貢獻';
+    var heading=home.querySelector('.home-impact-section .hv2-h');if(heading)heading.textContent=heading.dataset.title||'今日組合貢獻';
     function update(){
       var title=body.querySelector('[data-home-live-title]'),quality=body.querySelector('[data-home-quote-quality]');
       var pending=!!quality&&/尚待確認|同步中|無法|暫缺|等待|未完成/.test(quality.textContent);
@@ -202,7 +202,8 @@
       if(label.textContent!==text)label.textContent=text;
       details.classList.toggle('is-pending',pending);
       var source=(quality&&quality.textContent)||body.textContent,time=source.match(/(?:T|\s)(\d{2}:\d{2})(?::\d{2})?/);
-      var clock=time?time[1]+' 更新':'更新詳情';if(stamp.textContent!==clock)stamp.textContent=clock;
+      var closed=/休市/.test(text);
+      var clock=closed?'詳情':time?time[1]+' 更新':'更新詳情';if(stamp.textContent!==clock)stamp.textContent=clock;
     }
     update();homeStatusObserver=new MutationObserver(update);homeStatusObserver.observe(body,{subtree:true,childList:true,characterData:true});
   }

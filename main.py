@@ -31,7 +31,7 @@ import leaderboard_view  # noqa: F401 載入時登記網址或背景工作
 import caution  # noqa: F401 載入時登記網址或背景工作
 import trade_journal
 from flask import request
-from tw_calendar import taiwan_now, taiwan_today
+from tw_calendar import closed_day_label, taiwan_now, taiwan_today
 
 APP_BUILD = "V292_HOME_LIGHT"
 
@@ -251,6 +251,7 @@ app.register_blueprint(create_quote_lab_blueprint(
     apply_quotes=_apply_fugle_browser_quotes,
     background_service=_fugle_background_service,
     apply_background=lambda uid, rows: _fugle_background_view(uid, rows),
+    market_closed=closed_day_label,
 ))
 
 

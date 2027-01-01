@@ -105,7 +105,7 @@ class WarmupMemoryTests(unittest.TestCase):
                   LIGHT_STAGE_RESERVE_MB=100, RADAR_LIGHT_SCAN_RESERVE_MB=96,
                   _revenue_cache={}, _valuation_cache={},
                   _load_etf_product_ranking_snapshot=lambda: ({'old': True}, False, 'old'),
-                  _taiwan_post_close=lambda: True,
+                  _taiwan_post_close=lambda: True, is_twse_trading_day=lambda *_: True,
                   app=Mock(blueprints={}))
         exec(self.code['_guarded_background_stage'], ns)
         exec(self.code['_do_warmup'], ns)

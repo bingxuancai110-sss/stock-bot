@@ -8,7 +8,7 @@ import time
 import zlib
 
 from industry_map import (ARCHIVE_PREFIX, DATA, ROSTER_KEY, Catalogue, base_catalogue,
-                          catalogue_edits, catalogue_source, contiguous_days,
+                          catalogue_source, contiguous_days,
                           daily_concept_rotation, number, pack_market)
 
 
@@ -108,7 +108,7 @@ class IndustryStore:
                     complete.setdefault(entry["day"], entry)
         if not all(item in complete for item in days):
             return None
-        catalogue = (Catalogue(catalogue_source(), roster=roster, edits=catalogue_edits())
+        catalogue = (Catalogue(catalogue_source(), roster=roster)
                      if roster else base_catalogue())
         return daily_concept_rotation(catalogue, [complete[item] for item in days])
 
@@ -285,8 +285,7 @@ class IndustryStore:
                     """, (days[-1]["day"],))
                     inst = {code: dict(foreign=foreign, trust=trust, dealer=dealer)
                             for code, foreign, trust, dealer in cur.fetchall()}
-                catalogue = Catalogue(catalogue_source(), roster=roster,
-                                      edits=catalogue_edits()) if roster else base_catalogue()
+                catalogue = Catalogue(catalogue_source(), roster=roster) if roster else base_catalogue()
                 updated = stamps.get(days[-1]["day"]) if days else None
                 if updated is None and days:
                     old = self.cached[3] if self.cached and previous else None

@@ -357,35 +357,6 @@ def _short_industry(name):
     return {"電腦及週邊設備業": "電腦週邊", "化學生技醫療": "生技醫療"}.get(name, name.removesuffix("工業").removesuffix("業") or name)
 
 
-# 概念名冊裡意思一樣、名字不同的題材，算集中度時合成一個。
-_SAME_CONCEPT = {old: new for new, olds in {
-    "資安": ("資安服務", "資訊安全"),
-    "系統整合": ("資訊系統整合", "資訊服務／系統整合與企業IT", "企業資訊服務"),
-    "雲端服務": ("雲端服務與SI", "雲端服務 MSP"),
-    "企業軟體": ("企業軟體與SaaS", "ERP／企業軟體"),
-    "工業電腦": ("工業電腦與嵌入式系統", "工業電腦／嵌入式與邊緣運算", "邊緣AI工業電腦", "強固型筆電與工業運算"),
-    "金融科技": ("金融科技與支付", "金融科技／支付、金融系統與數位服務"),
-    "網通設備": ("寬頻與無線網路設備", "網路通訊設備", "5G通訊供應鏈", "5G小型基地台與射頻", "射頻與無線通信設備"),
-    "低軌衛星": ("衛星通訊供應鏈（低軌／地面接收／RF／PCB／NTN）", "衛星射頻微波"),
-    "AI伺服器": ("AI伺服器供應鏈", "AI伺服器與資料中心供應鏈", "AI伺服器整機與ODM", "GPU伺服器平台"),
-    "輝達供應鏈": ("NVIDIA輝達供應鏈",), "蘋果供應鏈": ("Apple蘋果供應鏈",), "特斯拉供應鏈": ("Tesla特斯拉供應鏈",),
-    "散熱": ("散熱零組件", "AI伺服器液冷系統與元件", "熱管／均熱板", "均熱板與熱管", "散熱與機構零組件", "CDU冷卻分配設備"),
-    "PCB": ("硬板PCB", "PCB板廠", "HDI高密度板", "PCB與電路板組裝"),
-    "載板": ("ABF載板", "IC載板（ABF／BT）"),
-    "CPO／矽光子": ("矽光子供應鏈", "CPO共同封裝光學"),
-    "光通訊": ("光通訊零組件", "光收發模組", "光纖連接與被動光元件"),
-    "記憶體模組": ("記憶體模組／SSD", "企業SSD與工控儲存"),
-    "電源管理IC": ("PMIC 電源管理 IC",), "微控制器": ("MCU 微控制器", "MCU微控制器"),
-    "ASIC／矽智財": ("ASIC設計與矽智財（含AI／雲端自研晶片）", "ASIC設計服務", "矽智財IP", "IC設計與ASIC"),
-    "封測": ("封測服務", "半導體封裝測試"),
-    "碳化矽／氮化鎵": ("SiC碳化矽", "GaN氮化鎵", "第三代半導體（SiC／GaN）"),
-    "電阻電容": ("電阻", "鋁質／固態電容", "MLCC（積層陶瓷電容，含NP0／C0G）"),
-    "資料中心電源": ("資料中心電源與備援（PSU／BBU／Power Shelf／800V HVDC）", "伺服器電源", "BBU備援電池", "資料中心電力系統"),
-    "智慧電網": ("智慧電網／電網數位化與能源管理",), "營建": ("住宅建商與不動產開發", "住宅建商", "建設／住宅開發與營造"),
-    "遊戲": ("電玩遊戲", "遊戲與數位娛樂"), "隱形眼鏡": ("隱形眼鏡／角膜接觸鏡設計、製造與銷售",),
-}.items() for old in olds}
-
-
 def _is_new(history, codes):
     """這幾天才冒出來的族群：某天榜上達到 NEW_SIZE 檔，而那天之前 NEW_LOOK 天平均不到 NEW_BEFORE 檔。"""
     counts = [len(codes.intersection(names)) for _, names in history]
@@ -402,7 +373,7 @@ def concept_groups(board, catalogue, size=4):
     rows, members = board["rows"], {}
     for key, group in catalogue.groups.items():
         if group.kind == "concept":
-            members.setdefault(_SAME_CONCEPT.get(group.name, group.name), set()).update(catalogue.codes([key], "candidate"))
+            members.setdefault(group.name, set()).update(catalogue.codes([key]))
     found = []
     for name, codes in members.items():
         listed = [row for row in rows if row["code"] in codes]

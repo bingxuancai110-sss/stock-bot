@@ -1,6 +1,7 @@
 """個股頁：概況、技術、籌碼、營收與走勢小圖。"""
 import demo_mode
 import html
+import industry_map
 import live_quotes
 import math
 import os
@@ -717,7 +718,8 @@ def web_stock_analysis(uid):
             label = (get_industry_map() or {}).get(code)
             industry = industry_name(label) if label else ""
         head = stock_page.head(name, code, industry, price, pct, date_txt, mine,
-                               stock_page.score_line(num(score.get("total")), score.get("factors") or stock_page.etf_factors(score.get("etf_selected") or {})))
+                               stock_page.score_line(num(score.get("total")), score.get("factors") or stock_page.etf_factors(score.get("etf_selected") or {})),
+                               classes=stock_page.class_rows(code, *industry_map.stock_labels(code)))
         return respond_page(name if len(name) > 5 else f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css(), stock_page.watch_button(code, watched, current_web_csrf_token(), name)), "stocks")
     except Exception as exc:
         print(f"❌ 獨立個股分析頁失敗 {code}: {type(exc).__name__}: {exc}")

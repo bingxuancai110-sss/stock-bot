@@ -163,11 +163,17 @@ def test_radar_no_longer_scans_during_the_day():
     assert re.search(r"def build_line_screener_message.*?load_strength_board\(\)", (root / "line_messages.py").read_text(encoding="utf-8"), re.S)
 
 
-def test_concepts_merge_same_theme_and_skip_singles():
-    from industry_map import base_catalogue
-    catalogue = base_catalogue()
-    names = {group.name for group in catalogue.groups.values()}
-    assert set(S._SAME_CONCEPT) <= names                             # 名冊改名時要跟著改
+def security_catalogue():
+    """只有一個「資安」分類的小名冊，測試不跟著每次重抓的分類資料變動。"""
+    from industry_map import Catalogue
+    codes = ["3029", "6690", "7765", "6245", "6416", "2207"]
+    return Catalogue({"version": "t", "stocks": [[code, code, "上市", "資訊服務"] for code in codes],
+                      "memberships": [[code, "t_111111111111", "資安", "熱門題材", "來源", "", ""]
+                                      for code in codes if code != "2207"]})
+
+
+def test_concepts_skip_singles():
+    catalogue = security_catalogue()
     names = {"3029": "零壹", "6690": "安碁資訊", "7765": "中華資安", "6245": "立端", "6416": "瑞祺電通", "2207": "和泰車"}
     board = {"rows": [{"code": code, "name": name} for code, name in names.items()], "history": [["d", list(names)]]}
     groups = S.concept_groups(board, catalogue)
@@ -187,12 +193,11 @@ def test_new_group_needs_a_quiet_month_before_and_the_tag_expires():
 
 
 def test_groups_offer_a_stock_still_low_and_never_repeat_one():
-    from industry_map import base_catalogue
     low = lambda code, name, ago: {"code": code, "name": name, "close": 98.0, "today": 0.012, "ago": ago, "average": 100.72, "low": 0.08, "rev": 0.9}
     on = ("3029", "6690", "7765")
     board = {"rows": [{"code": code, "name": code, "industry": "資訊服務業"} for code in on], "history": [["d", []]] * 20 + [["d", list(on)]],
              "turning": [low("2330", "台積電", 0), low("6690", "已在榜", 0), low("6245", "立端", 2), low("6416", "瑞祺電通", None)]}
-    groups = S.concept_groups(board, base_catalogue())
+    groups = S.concept_groups(board, security_catalogue())
     assert groups[0]["name"] == "資安" and groups[0]["new"] and groups[0]["next"]["code"] == "6245"
     picked = [item["next"]["code"] for item in groups if item["next"]]
     assert len(picked) == len(set(picked)) and "6690" not in picked
@@ -242,19 +247,18 @@ def test_failed_stock_is_not_offered_again_until_it_crosses_back():
     on = ("3029", "6690", "7765")
     low = lambda ago: {"code": "6245", "name": "立端", "close": 98.0, "today": 0.0, "ago": ago, "average": 100.0, "low": 0.08, "rev": 0.9}
     board = {"rows": [{"code": code, "name": code} for code in on], "history": [], "turns": [{"code": "6245", "failed": DAYS[0]}]}
-    offered = lambda ago: [item["next"] for item in S.concept_groups({**board, "turning": [low(ago)]}, base_catalogue()) if item["next"]]
+    offered = lambda ago: [item["next"] for item in S.concept_groups({**board, "turning": [low(ago)]}, security_catalogue()) if item["next"]]
     assert offered(None) == [] and offered(0)
 
 
 def test_update_follows_turns_day_by_day_and_reruns_the_same():
-    from industry_map import base_catalogue
     store = market(DAYS)
     for n, day in enumerate(DAYS):
         rows = store[swing_list.day_key(day)]["r"]
         rows["3029"] = rows["1111"][:3] + ["零壹", 99.0]
         rows["6690"] = rows["1111"][:3] + ["安碁資訊", 99.0]
         rows["6245"] = [-0.006 if n < 100 else 0.03 if n == 116 else -0.04 if n == 119 else 0.0, 50.0, 300.0, "立端", 50.0]
-    run = lambda state, board, until: S.update(state, board, DAYS[:until], store, lambda code: "", base_catalogue())[:2]
+    run = lambda state, board, until: S.update(state, board, DAYS[:until], store, lambda code: "", security_catalogue())[:2]
     state, board = run(None, None, 120)
     assert [(item["code"], item["listed"], item["failed"]) for item in board["turns"]] == [("6245", DAYS[116], DAYS[119])]
     assert run(state, board, 120)[1] == board

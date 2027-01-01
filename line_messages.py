@@ -1,5 +1,6 @@
 """LINE 回覆內容：持股、自選、解盤、籌碼、個股。"""
 import html
+import industry_map
 import line_cards
 import os
 import re
@@ -950,6 +951,8 @@ def build_single_stock_report(code, user_id=None, base_url=None):
             news_rows=[(item["title"], _valid_news_uri(item.get("link")), item.get("source") or "") for item in news.result()],
             url=user_id and _line_feature_web_url(user_id, "quote", base_url, code), when=_line_day_label(day),
             watched=bool(user_id and code in get_user_watchlist(user_id)), industry=industry_name(group) if group else "",
+            classes=[(label, [name for _, name in items])
+                     for label, items in zip(("細分", "題材"), industry_map.stock_labels(code))],
             lead=f"法人連{'買' if run > 0 else '賣'} {abs(run)} 天" if abs(run) >= 2 else "")
     return _line_card(f"{name} {code}　{line_cards.price(now)} {line_cards.move(pct)}", line_cards.deck(cards))
 

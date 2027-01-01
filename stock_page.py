@@ -63,8 +63,25 @@ def score_line(total, factors):
             f'<div><div class="wbk-seg">{seg}</div><p>{words}</p></div></div>')
 
 
-def head(name, code, industry, price, pct, date_txt, mine=None, score=""):
-    """mine=(股數, 損益%) 或 None。"""
+def class_rows(code, segments, themes, shown=3):
+    """版頭下的「細分」「題材」兩列，點下去看同一組的股票。多的收在「＋N」。"""
+    def chip(item):
+        key, name = item
+        return f'<a data-app-nav="1" href="/web/industry-map?group={escape(key)}&amp;focus={escape(code)}">{escape(name)}</a>'
+    rows = ""
+    for label, items in (("細分", segments), ("題材", themes)):
+        if not items:
+            continue
+        more = ""
+        if len(items) > shown:
+            more = (f'<details><summary>＋{len(items) - shown}</summary>'
+                    f'<div>{"".join(map(chip, items[shown:]))}</div></details>')
+        rows += f'<div class="sp-class"><small>{label}</small><div>{"".join(map(chip, items[:shown]))}{more}</div></div>'
+    return rows
+
+
+def head(name, code, industry, price, pct, date_txt, mine=None, score="", classes=""):
+    """mine=(股數, 損益%) 或 None。classes：class_rows() 的結果。"""
     own = ""
     if mine:
         own = f'<p class="sp-mine">持有 {mine[0]:,.0f} 股<span>損益 <b class="{_tone(mine[1])}">{mine[1]:+.1f}%</b></span></p>'
@@ -72,7 +89,7 @@ def head(name, code, industry, price, pct, date_txt, mine=None, score=""):
     sub = " · ".join(x for x in (escape(industry), f"<span data-live-cap>{escape(date_txt)}</span>" if date_txt else "") if x)
     return (f'<section class="wbk-card wbk-main"><div class="wbk-head" data-live="{escape(code)}"><div><h3>{escape(name)}<small>{escape(code)}</small></h3><p>{sub}</p></div>'
             f'<div class="wbk-price" data-live-box data-lim="{price_limits.state(price, pct, code)}"><b data-live-price>{price_text(price)}</b><span data-live-pct="mark">{change_html(pct)}</span></div></div>'
-            f'{own}<div class="wbk-verdict" data-sp-verdict></div><p class="sp-risk" data-sp-risk hidden></p>{score}</section>')
+            f'{classes}{own}<div class="wbk-verdict" data-sp-verdict></div><p class="sp-risk" data-sp-risk hidden></p>{score}</section>')
 
 
 def watch_button(code, watched, csrf, name=""):
@@ -536,6 +553,12 @@ def page(code, kline_version, head_html, css, watch=""):
 
 # 收合列的樣式；工作台內頁也用，由 main.py 換成 #wb-detail
 ROW_CSS = """
+#sp-detail .sp-class{display:flex;gap:8px;align-items:flex-start;margin-top:8px}
+#sp-detail .sp-class>small{flex:none;line-height:26px;opacity:.6;font-size:12px}
+#sp-detail .sp-class>div{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+#sp-detail .sp-class a,#sp-detail .sp-class summary{display:inline-block;padding:0 10px;line-height:26px;border-radius:13px;background:var(--tint);color:inherit;text-decoration:none;font-size:12px}
+#sp-detail .sp-class summary{cursor:pointer;list-style:none}#sp-detail .sp-class summary::-webkit-details-marker{display:none}
+#sp-detail .sp-class details[open]{flex-basis:100%}#sp-detail .sp-class details>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 #sp-detail .sp-score{display:flex;gap:12px;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--tint)}
 #sp-detail .sp-score>div{flex:1;min-width:0}
 #sp-detail .sp-score .wbk-ring{width:48px;height:48px}#sp-detail .sp-score .wbk-ring i{width:38px;height:38px;font-size:17px}

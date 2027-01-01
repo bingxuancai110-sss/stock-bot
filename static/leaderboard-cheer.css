@@ -1,0 +1,26 @@
+html body#stockbot-app dialog.lbc{position:fixed!important;inset:0!important;margin:auto!important;box-sizing:border-box!important;width:min(340px,calc(100vw - 32px));height:fit-content!important;max-height:calc(100dvh - 40px);padding:0;overflow:hidden auto;border:1px solid #e2e7eb;border-radius:24px;background:var(--sb-app-surface,#fff);color:var(--sb-app-ink,#203142);box-shadow:0 24px 80px #14233140}
+.lbc::backdrop{background:#13212f66;backdrop-filter:blur(5px)}
+.lbc-card{padding:18px 20px 20px;text-align:center}
+.lbc-scene{position:relative;height:184px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.lbc h2{margin:14px 0 6px;font-size:23px}
+.lbc p{margin:0 auto;font-size:14px;line-height:1.65;color:var(--sb-app-muted,#647483)}
+.lbc-badge{display:inline-flex;align-items:center;gap:8px;max-width:100%;box-sizing:border-box;padding:6px 16px 6px 6px;border:1px solid #dce3e8;border-radius:999px;background:var(--sb-app-surface,#fff);color:var(--sb-app-ink,#203142);box-shadow:0 6px 18px #14233126;transform-origin:50% 100%}
+.lbc-badge i{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#1f5a85;color:#fff;-webkit-text-fill-color:#fff;font:800 14px/1 sans-serif}
+.lbc-badge b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lbc-podium{display:flex;align-items:flex-end;justify-content:center;gap:8px;height:104px}
+.lbc-block{display:grid;place-items:center;width:66px;border-radius:12px 12px 4px 4px;font:800 24px/1 sans-serif;color:#fff;-webkit-text-fill-color:#fff;transform-origin:50% 100%}
+.lbc-p1{height:100px;background:linear-gradient(#f4c24d,#dc9b1f)}
+.lbc-p2{height:74px;background:linear-gradient(#b9c6d2,#91a2b3)}
+.lbc-p3{height:56px;background:linear-gradient(#dfaa80,#c4834f)}
+.lbc-line{width:100%;margin:8px 0;border-top:3px dashed #b9c6d2}
+.lbc-bit{position:absolute;left:50%;top:72px;width:7px;height:11px;border-radius:2px;pointer-events:none;opacity:0}
+.lbc-dots{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:14px}
+.lbc-dots i{width:13px;height:13px;box-sizing:border-box;border:2px solid #9fb0bf;border-radius:50%}
+.lbc-dots small{margin-left:3px;font-size:12px;color:var(--sb-app-muted,#647483)}
+.lbc-leave .lbc-scene{justify-content:flex-start;height:168px;padding-top:4px}
+.lbc-row,.lbc-slot{flex:none;width:100%;height:30px;margin-bottom:10px;border-radius:10px;background:#8aa0b32e}
+.lbc-slot{display:flex;align-items:center;justify-content:center;height:46px;background:none}
+.lbc-check{margin-top:14px;width:58px;height:58px}
+.lbc-check svg{width:58px;height:58px;fill:none;stroke:#52697e;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
+html body#stockbot-app dialog.lbc button.lbc-done{display:block!important;width:100%!important;min-height:46px!important;margin:18px 0 0!important;border:0!important;border-radius:13px!important;background:#1b3340!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font:700 15px/1.2 inherit;font-size:15px!important;font-weight:700!important;cursor:pointer}
+:root[data-ui-theme="night"] .lbc-badge{border-color:#3a4c60}

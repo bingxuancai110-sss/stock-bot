@@ -185,7 +185,7 @@ def mine(held):
 # ───────── 查詢 ─────────
 
 def stock(name, code, now, change, pct, *, quote=None, support=None, resistance=None, trend=(), parties=(), basics=(), chips=(), news_rows=(),
-          held=None, url=None, when="", watched=False, industry="", lead="", flow_day="今天"):
+          held=None, url=None, when="", watched=False, industry="", lead="", flow_day="今天", classes=()):
     """兩張左右滑：行情一張、公司和籌碼一張。沒資料的段落不畫，第二張全空就只回一張。
 
     trend：[(1 週, 漲跌%)]；parties：[(外資, 今天張數, 近 10 日張數, 連幾天)]；basics、chips：[(標題, 字, 顏色)]。
@@ -195,6 +195,8 @@ def stock(name, code, now, change, pct, *, quote=None, support=None, resistance=
     first = [quote_head(now, change, pct), *day_cells({"now": now, **(quote or {})}), *between(support, resistance, now)]
     first += section("近期表現", *spans(trend), side="下排是大盤") + mine(held)
     second = section("法人買賣", *(table([flow_day, "近 10 日", "連續"], [[who, lots(today), lots(total), run_text(run)] for who, today, total, run in parties]) if parties else []), side="張")
+    second += section("產業分類", *[text(f"{label}　{'、'.join(names[:4])}{f' 等 {len(names)} 個' if len(names) > 4 else ''}", "sm", SOFT, wrap=True)
+                               for label, names in classes if names])
     second += section("基本面", *cells(basics)) + section("籌碼", *cells(chips))
     second += section("新聞", *[headline(*row) for row in news_rows[:2]])
     buttons = [url and link("看 K 線和完整分析", url), None if watched else say("加入自選", f"加 {code}")]
