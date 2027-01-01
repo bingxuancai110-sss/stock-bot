@@ -691,6 +691,11 @@ def init_db():
         cursor.execute(
             "ALTER TABLE leaderboard_members "
             "ADD COLUMN IF NOT EXISTS show_holdings BOOLEAN DEFAULT FALSE")
+        # 退出過的人原本的起算日：再加入時沿用，不能靠退出重來把虧損洗掉。
+        cursor.execute(
+            "CREATE TABLE IF NOT EXISTS leaderboard_past "
+            "(user_id TEXT PRIMARY KEY, joined_on DATE NOT NULL)")
+        cursor.execute("ALTER TABLE leaderboard_past ENABLE ROW LEVEL SECURITY")
         # 排行榜每日名次快照：用來顯示昨日到今日的上升／下降與連續天數。
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS leaderboard_rank_snapshots (
