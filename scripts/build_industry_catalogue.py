@@ -6,6 +6,9 @@
 
 用法：python scripts/build_industry_catalogue.py
 任何一頁抓不到或解析不到就中止，舊檔案不動。
+
+data/industry_corrections.json 是逐檔對照公司登記「主要經營業務」後的人工修正，
+只動熱門題材，重抓時照樣套用。
 """
 import collections
 import html
@@ -21,6 +24,7 @@ import requests
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 OUTPUT = DATA / "industry_catalogue.json"
+CORRECTIONS = DATA / "industry_corrections.json"
 IC = "https://ic.tpex.org.tw/"
 MDJ = "https://www.moneydj.com/"
 THEME_CATEGORY = "熱門題材"
@@ -120,6 +124,22 @@ def short(name):
     return re.sub(r"[（(]如.*[）)]$", "", name).strip()
 
 
+def correct(memberships, stocks, corrections):
+    """套用逐檔核對的刪除與補入；名單已經沒有的題材就略過。"""
+    removed = {(code, name) for code, names in corrections["remove"].items() for name in names}
+    rows = [row for row in memberships
+            if row[3] != THEME_CATEGORY or (row[0], row[2]) not in removed]
+    gids = {row[2]: row[1] for row in memberships if row[3] == THEME_CATEGORY}
+    have = {(row[0], row[2]) for row in rows}
+    known = {row[0] for row in stocks}
+    for code, names in corrections["add"].items():
+        for name in names:
+            if code in known and name in gids and (code, name) not in have:
+                rows.append([code, gids[name], name, THEME_CATEGORY, "公司登記主要經營業務",
+                             f"{IC}company_basic.php?stk_code={code}", corrections["date"]])
+    return rows
+
+
 def build(stocks, nodes, theme_rows, today):
     known = {row[0] for row in stocks}
     same_name = collections.Counter(short(node[3]) for node in nodes)
@@ -158,6 +178,8 @@ def build(stocks, nodes, theme_rows, today):
 def main():
     stocks = json.loads(OUTPUT.read_text(encoding="utf-8"))["stocks"]
     result = build(stocks, official_nodes(), themes(), date.today().isoformat())
+    result["memberships"] = correct(result["memberships"], stocks,
+                                    json.loads(CORRECTIONS.read_text(encoding="utf-8")))
     OUTPUT.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n",
                       encoding="utf-8")
     groups = {row[1] for row in result["memberships"]}

@@ -1,5 +1,7 @@
+import re
 import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 from flask import Flask, request
@@ -169,7 +171,7 @@ def test_market_rank_motion_keeps_previous_leader_that_fell_to_another_page(seed
     ranking = html.split('id="im-ranking"', 1)[1].split("</section>", 1)[0]
     first_page, outside = ranking.split('<p class="im-rank-outside">', 1)
     assert first_page.count('class="im-concept-rank"') == 12
-    assert '名次 2 變為 102' in outside
+    assert re.search('名次 2 變為 1\\d\\d', outside)  # 實際名次隨名單增減
 
 def test_existing_bot_wiring_keeps_industry_map_in_more_and_reads_closes_only():
     source = main_source()
@@ -182,3 +184,13 @@ def test_existing_bot_wiring_keeps_industry_map_in_more_and_reads_closes_only():
     assert "_industry_map_store.snapshot(" in route
     assert "_industry_expected_close()" in route
     assert "_industry_live_overlay" not in source
+
+
+def test_catalogue_already_has_the_manual_corrections():
+    root = Path(__file__).resolve().parents[1] / "data"
+    raw = json.loads((root / "industry_catalogue.json").read_text(encoding="utf-8"))
+    fixes = json.loads((root / "industry_corrections.json").read_text(encoding="utf-8"))
+    themes = {(row[0], row[2]) for row in raw["memberships"] if row[3] == "熱門題材"}
+    assert not [(code, name) for code, names in fixes["remove"].items()
+                for name in names if (code, name) in themes]
+    assert all((code, name) in themes for code, names in fixes["add"].items() for name in names)
