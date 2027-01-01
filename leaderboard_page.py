@@ -387,12 +387,17 @@ def web_leaderboard(uid):
     """
     page_started = time.monotonic()
     msg = ""
+    cheer = None  # ("join"|"leave", 暱稱)：成功時播一次動畫
     if request.method == "POST" and not valid_web_csrf():
         return respond_page("排行榜", '<div class="msg">安全驗證已過期，請重新整理後再送出。</div>', "leaderboard")
     if request.method == "POST":
+        before = get_leaderboard_member(uid)
         if request.form.get("action") == "leave":
-            leave_leaderboard(uid)
-            msg = "已退出排行榜。"
+            if leave_leaderboard(uid):
+                msg = "已退出排行榜。"
+                cheer = ("leave", before["nickname"]) if before else None
+            else:
+                msg = "退出失敗，請稍後再試。"
         else:
             ok, err = join_leaderboard(
                 uid, request.form.get("nickname", ""),
@@ -400,6 +405,10 @@ def web_leaderboard(uid):
             msg = ("已完成排行榜報名；目前先進入排隊觀察中，"
                    "有效資料達標後會依既有規則正式納入。" if ok
                    else (err or "加入失敗"))
+            if ok and before:
+                msg = "已儲存排行榜設定。"
+            elif ok:
+                cheer = ("join", request.form.get("nickname", "").strip()[:12])
 
     # 送出表單後直接回完整頁面：載入殼會再 GET 一次，「已完成報名」或錯誤訊息就不見了。
     if not wants_fragment() and request.method != "POST":
@@ -766,7 +775,10 @@ def web_leaderboard(uid):
 
     # ── 參加／退出 ──
     waiting_user_ids = {str(r.get("user_id")) for r in (boards.get("waiting") or [])}
-    me_is_waiting = bool(me and str(uid) in waiting_user_ids)
+    ranked_user_ids = {str(r.get("user_id")) for name in ("short", "long", "season", "month")
+                       for r in (boards.get(name) or [])}
+    # 剛加入時快照裡可能還沒有自己，一樣算排隊中。
+    me_is_waiting = bool(me and (str(uid) in waiting_user_ids or str(uid) not in ranked_user_ids))
     # 自己在排隊時，講清楚還差幾筆——只說「尚不足」會讓人不知道要等多久
     my_wait_note = "有效每日紀錄尚不足，達標後自動納入正式名次。"
     if me_is_waiting:
@@ -2865,8 +2877,15 @@ body #app-page-content .rank-rows .rank-card .bot-history-price-values {
   {panel}
 </section>'''
 
+    cheer_html = (
+        f'<div id="lb-cheer" hidden data-kind="{cheer[0]}" data-name="{safe_html_text(cheer[1])}" '
+        f'data-need="{LEADERBOARD_MIN_SNAPSHOTS}"></div>'
+        '<link rel="stylesheet" href="/static/leaderboard-cheer.css?v=1">'
+        '<script defer src="/static/leaderboard-cheer.js?v=1"></script>') if cheer else ''
+
     body = f"""
 {f'<div class="msg">{msg}</div>' if msg else ''}
+{cheer_html}
 <link rel="stylesheet" href="/static/leaderboard.css?v=8">
 <link rel="stylesheet" href="/static/medal-names.css?v=1">
 <div id="leaderboard-page">
