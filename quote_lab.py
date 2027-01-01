@@ -82,7 +82,7 @@ def page_markup():
 
 def create_blueprint(*, web_login_required, render_page, get_db_connection, release_db_connection,
                      csrf_token=None, valid_csrf=None, apply_quotes=None, background_service=None,
-                     apply_background=None):
+                     apply_background=None, market_closed=None):
     bp = Blueprint('quote_lab', __name__)
 
     owner_cache = {}
@@ -161,6 +161,9 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection, rele
         check_owner(uid)
         if not background_service or not background_service.enabled_for(uid):
             abort(404)
+        # 休市日沒有今天的成交，算了只會讓首頁總市值變回「更新中」。
+        if market_closed and market_closed():
+            return private(jsonify(ok=False, market_closed=True))
         # Reading a completed snapshot must never trigger a provider download.
         snapshot = background_service.read(uid)
         rows = list((snapshot.get('quotes') or {}).values())
@@ -184,6 +187,8 @@ def create_blueprint(*, web_login_required, render_page, get_db_connection, rele
             abort(403)
         if not callable(apply_quotes):
             abort(503)
+        if market_closed and market_closed():
+            return private(jsonify(ok=False, market_closed=True))
         try:
             raw = json.loads(request.form.get('quotes', 'null'))
             market = json.loads(request.form['market']) if 'market' in request.form else None

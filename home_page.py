@@ -51,6 +51,7 @@ from trade_charts import PROFILE_FIELDS, _positions_fee_settings, net_profit, po
 from trade_fees import is_etf
 from tw_calendar import (
     _is_taiwan_intraday_window, _taiwan_post_close, is_twse_trading_day, taiwan_now, taiwan_today,
+    closed_day_label,
 )
 from user_accounts import get_portfolio_cash, valid_web_csrf
 from web_app import app, web_login_required
@@ -393,7 +394,7 @@ def _render_home_v2(d):
   <section class="hv2-watch" data-home-watch="{html.escape(json.dumps(d.get('watch') or {}, ensure_ascii=False), quote=True)}" aria-label="要注意的持股" hidden></section>
 
   <section class="hv2-sec home-impact-section" aria-label="今日持股對組合的影響">
-    <div class="hv2-st"><span class="hv2-h">今日組合貢獻</span><div class="hi-mode" data-impact-mode="share" role="group" aria-label="切換貢獻卡的數字"><i aria-hidden="true"></i><button type="button" data-impact-view="share" aria-pressed="true">影響總資產</button><button type="button" data-impact-view="pct" aria-pressed="false">個股漲跌</button></div></div>
+    <div class="hv2-st"><span class="hv2-h"{' data-title="%s"' % d["impact_title"] if d.get("impact_title") else ""}>{d.get("impact_title") or "今日組合貢獻"}</span><div class="hi-mode" data-impact-mode="share" role="group" aria-label="切換貢獻卡的數字"><i aria-hidden="true"></i><button type="button" data-impact-view="share" aria-pressed="true">影響總資產</button><button type="button" data-impact-view="pct" aria-pressed="false">個股漲跌</button></div></div>
     {"" if d["contribution_day_label"] == "今日" else '<p class="hi-day">' + html.escape(d["contribution_day_label"]) + '</p>'}
     {d["stale_notice"]}{d.get("impact_basis_notice", "")}
     <div class="hv2-impact">
@@ -559,6 +560,14 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
             market_status_text = "大盤正式收盤資料尚未確認，未使用舊資料"
         home_sync_title = "今日資料已整合完成"
         home_sync_detail = "收盤資料與今日事件已載入；詳細貢獻明細可往下展開查看。"
+    closed_label = closed_day_label(calendar_today)
+    if closed_label:
+        # 休市日沒有新行情：直接講休市，不寫任何「更新中／等行情」的字。
+        day_text = f"{market_data_target_day:%m/%d}"
+        home_sync_title = closed_label
+        home_sync_detail = f"顯示 {day_text} 收盤資料。"
+        market_status_text = (f"大盤 {day_text} 收盤" if market_pct is not None
+                              else f"沒有 {day_text} 大盤收盤資料")
     # The contribution date is a market-session date, not always the calendar date.
     # On weekends/holidays and before the opening bell we use the latest prior TWSE session.
     # After close we use today's completed daily bar; during a live session we require fresh
@@ -777,7 +786,11 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
             html.escape(str(h.get("name") or h.get("code")))
             for h in stale_holdings[:4])
         more = f" 等 {len(stale_holdings)} 檔" if len(stale_holdings) > 4 else ""
-        if contribution_target_day != calendar_today:
+        if closed_label:
+            stale_notice = (
+                f'<p class="impact-stale">{names}{more} 沒有 {contribution_target_day:%m/%d} 收盤資料，'
+                f'不計入該日貢獻。</p>')
+        elif contribution_target_day != calendar_today:
             stale_notice = (
                 f'<p class="impact-stale">{names}{more} 尚未取得 {contribution_target_day:%m/%d} 最近交易日的有效收盤資料，'
                 f'暫不計入該日貢獻；資料更新後會自動補上。</p>')
@@ -1118,7 +1131,8 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
   <p>{html.escape(focus_detail)}</p>
   <a href="{focus_href}">{html.escape(focus_cta)} →</a>
 </section>'''
-    market_text = fmt_pct(market_pct) if market_pct is not None else "資料尚未更新"
+    market_text = (fmt_pct(market_pct) if market_pct is not None
+                   else "—" if closed_label else "資料尚未更新")
     # 今日組合不可回退成持有至今的未實現損益率；兩者口徑不同。
     portfolio_text = fmt_pct(portfolio_pct) if portfolio_pct is not None else "資料不足"
     relative_text = fmt_pct(relative) if relative is not None else "資料不足"
@@ -2054,9 +2068,11 @@ def render_daily_home_top(uid, holdings, total_value, total_cost, price_map, pl_
         "market_status": market_status_text, "portfolio_label": portfolio_label, "portfolio_html": portfolio_text,
         "total_value": float(total_value or 0), "total_cost": float(total_cost or 0),
         "pl_html": fmt_pct(pl_total) if pl_total is not None else "—", "holdings_count": len(holdings or []),
-        "quote_quality": quote_freshness({str(h.get("code")): (price_map or {}).get(str(h.get("code"))) for h in holdings}, now=taiwan_now())["text"],
+        "quote_quality": (f"{closed_label}，顯示 {contribution_target_day:%m/%d} 收盤資料。" if closed_label else
+                          quote_freshness({str(h.get("code")): (price_map or {}).get(str(h.get("code"))) for h in holdings}, now=taiwan_now())["text"]),
         "sync_title": home_sync_title, "sync_detail": home_sync_detail,
         "contribution_day_label": _contribution_day_label, "stale_notice": stale_notice,
+        "impact_title": f"{contribution_target_day:%m/%d} 組合貢獻" if closed_label else "",
         "impact_basis_notice": basis_notice, "impact_counts": impact_counts, "impact_sums": impact_sums,
         "trend_rows": trend_rows or [], "trend_day": contribution_target_day.isoformat(),
         "day_word": "今天" if contribution_target_day == calendar_today else f"{contribution_target_day:%m/%d} ",
