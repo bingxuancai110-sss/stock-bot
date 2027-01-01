@@ -75,12 +75,14 @@ def closed_day_label(day=None):
     name = _TWSE_MARKET_CALENDAR.get(d.year, {}).get(d.isoformat())
     if not name:
         return "今天週末休市"
+    # 官方名稱太長或少人這樣叫的，換成平常講的節日名。
     name = name.split("（")[0]
-    if (d.month, d.day) == (12, 25):
-        name = "聖誕節"
-    elif "掃墓節" in name or name == "兒童節補假":
+    if "掃墓節" in name or name == "兒童節補假":
         name = "清明連假"
-    name = {"中華民國開國紀念日": "元旦", "農曆除夕及春節": "春節"}.get(name, name)
+    for official, common in (("中華民國開國紀念日", "元旦"), ("開國紀念日", "元旦"), ("農曆除夕及春節", "春節"),
+                             ("臺灣光復暨金門古寧頭大捷紀念日", "光復節"), ("孔子誕辰紀念日／教師節", "教師節"),
+                             ("行憲紀念日", "聖誕節")):
+        name = name.replace(official, common)
     return "今天%s%s" % (name, "" if name.endswith("休市") else "休市")
 
 
