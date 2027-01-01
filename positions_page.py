@@ -1280,7 +1280,8 @@ body #app-page-content .rows:has(.position-card) .position-card-grid>div{border-
   window.__positionConfirmBound=true;
   document.addEventListener('submit',function(e){
     var form=e.target;
-    if(!form || !form.matches('form.add, form.sellpanel')) return;
+    // 這個監聽掛在 document 上，換頁後還在；排行榜的表單也叫 form.add，所以只認持股的表單。
+    if(!form || !form.matches('form.add[action="/web/positions"], form.sellpanel')) return;
     if(form.dataset.uiSubmitting==='1'){e.preventDefault();return;}
     if(form.dataset.confirmed==='1'){delete form.dataset.confirmed;return}
     if(form.matches('form.add')){e.preventDefault();showConfirm(form,'add');return}
