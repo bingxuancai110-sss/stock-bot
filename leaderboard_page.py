@@ -401,7 +401,8 @@ def web_leaderboard(uid):
                    "有效資料達標後會依既有規則正式納入。" if ok
                    else (err or "加入失敗"))
 
-    if not wants_fragment():
+    # 送出表單後直接回完整頁面：載入殼會再 GET 一次，「已完成報名」或錯誤訊息就不見了。
+    if not wants_fragment() and request.method != "POST":
         return render_loading_shell(
             "排行榜", "leaderboard",
             ["正在讀取成員名單…", "正在計算每人的報酬率…", "正在整理排名…"],
