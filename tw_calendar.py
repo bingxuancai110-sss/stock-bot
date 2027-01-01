@@ -35,8 +35,8 @@ def as_taiwan_datetime(value):
 def _taiwan_post_close(now=None):
     """13:30 後才可把官方 MIS 的最後成交價視為當日正式收盤口徑。"""
     current = now if now is not None else taiwan_now()
-    return current.weekday() < 5 and (current.hour > 13 or
-                                      (current.hour == 13 and current.minute >= 30))
+    return is_twse_trading_day(current.date()) and (current.hour > 13 or
+                                                    (current.hour == 13 and current.minute >= 30))
 
 # 管理員後台：台股交易日曆（以 TWSE 官方市場開休市日期為準）
 # =========================
@@ -65,8 +65,29 @@ def _twse_calendar_day_info(day):
     return {"date": key, "open": True, "kind": "open", "note": "正常交易日"}
 
 
+def closed_day_label(day=None):
+    """休市日回「今天元旦休市」這類一句話；開盤日回空字串。"""
+    d = day or taiwan_today()
+    info = _twse_calendar_day_info(d)
+    if info.get("open"):
+        return ""
+    # 假日剛好落在週末也叫它的名字；日曆裡查不到名字的週末才寫「週末」。
+    name = _TWSE_MARKET_CALENDAR.get(d.year, {}).get(d.isoformat())
+    if not name:
+        return "今天週末休市"
+    # 官方名稱太長或少人這樣叫的，換成平常講的節日名。
+    name = name.split("（")[0]
+    if "掃墓節" in name or name == "兒童節補假":
+        name = "清明連假"
+    for official, common in (("中華民國開國紀念日", "元旦"), ("開國紀念日", "元旦"), ("農曆除夕及春節", "春節"),
+                             ("臺灣光復暨金門古寧頭大捷紀念日", "光復節"), ("孔子誕辰紀念日／教師節", "教師節"),
+                             ("行憲紀念日", "聖誕節")):
+        name = name.replace(official, common)
+    return "今天%s%s" % (name, "" if name.endswith("休市") else "休市")
+
+
 def _is_taiwan_intraday_window(now=None):
-    """判斷台股平日一般盤中時段；週末與盤前／盤後走收盤快照。"""
+    """判斷台股開盤日的一般盤中時段；休市日與盤前／盤後走收盤快照。"""
     now = now or taiwan_now()
     minutes = now.hour * 60 + now.minute
-    return (now.weekday() < 5 and 9 * 60 <= minutes <= 13 * 60 + 30)
+    return 9 * 60 <= minutes <= 13 * 60 + 30 and is_twse_trading_day(now.date())

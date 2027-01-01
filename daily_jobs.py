@@ -1324,8 +1324,8 @@ def _do_warmup():
         done.append("持股行情 失敗")
 
     # 排行榜在正式收盤後整合；台股 13:30 收盤，不必等到 16:00。
-    # 週末則使用最近一個交易日的已保存快照。
-    if taiwan_today().weekday() >= 5 or _taiwan_post_close():
+    # 休市日則使用最近一個交易日的已保存快照。
+    if not is_twse_trading_day(taiwan_today()) or _taiwan_post_close():
         try:
             # 若持久化頁面的曲線最新日還不是今天，收盤 warmup 必須重建一次；
             # 不能因快照仍在有效期限內就把前一交易日排名當成今日排名。

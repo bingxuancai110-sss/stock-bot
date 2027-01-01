@@ -17,6 +17,7 @@ class CloseRetryTests(unittest.TestCase):
 
     def ns(self, **extra):
         ns = dict(CLOSE_PUBLISH_RETRY_SECONDS=60, datetime=datetime, **extra)
+        ns.setdefault('is_twse_trading_day', lambda *_: True)
         exec(self.code['_taiwan_post_close'], ns)
         exec(self.code['_close_retry_seconds'], ns)
         exec(self.code['_background_work_memory_safe'], ns)
