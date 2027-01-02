@@ -2191,7 +2191,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var bell = document.querySelector('.app-notice-link');
     if (bell) select(bell, path === new URL(bell.href, window.location.href).pathname);
     var h1 = document.querySelector('.app-header h1');
-    if (h1 && appTitles[path]) h1.textContent = appTitles[path];
+    var stockTitle = path === '/web/stock-analysis' && document.querySelector('#sp-detail')?.dataset.title;
+    if (h1 && appTitles[path]) h1.textContent = stockTitle || appTitles[path];
     if (appTitles[path]) document.title = appTitles[path] + '｜台股 BOT';
   }}
   // 選股頁樣式在其他頁先載入但不套用；切過去前確認已下載，避免內容先以無樣式出現。
@@ -3026,7 +3027,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         return;
       }}
     }}
-    if (!form || form.matches('#industry-map .im-controls, form.lookup-search, form.lookup-favorite')) return;
+    if (!form || form.matches('#industry-map .im-controls, form.lookup-search, form.lookup-favorite, [data-own-submit]')) return;
     if (form.matches('.signal-date-form, .etf-flow-filters')) {{
       e.preventDefault();
       var signalTarget = new URL(form.action);

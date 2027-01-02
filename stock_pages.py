@@ -720,7 +720,8 @@ def web_stock_analysis(uid):
         head = stock_page.head(name, code, industry, price, pct, date_txt, mine,
                                stock_page.score_line(num(score.get("total")), score.get("factors") or stock_page.etf_factors(score.get("etf_selected") or {})),
                                classes=stock_page.class_rows(code, *industry_map.stock_labels(code)))
-        return respond_page(name if len(name) > 5 else f"{name} 個股概況", stock_page.page(code, _wbk_version(), head, _stock_detail_css(), stock_page.watch_button(code, watched, current_web_csrf_token(), name)), "stocks")
+        title = name if len(name) > 5 else f"{name} 個股概況"
+        return respond_page(title, stock_page.page(code, _wbk_version(), head, _stock_detail_css(), stock_page.watch_button(code, watched, current_web_csrf_token(), name), title), "stocks")
     except Exception as exc:
         print(f"❌ 獨立個股分析頁失敗 {code}: {type(exc).__name__}: {exc}")
         return respond_page("個股概況", f'<section class="card"><h2>個股概況暫時無法完成</h2><p>資料來源或欄位發生錯誤，請稍後重試。</p><p class="sub">{html.escape(type(exc).__name__)}</p></section>', "stocks")

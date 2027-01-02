@@ -511,6 +511,9 @@ SCRIPT = """<script>(function(){
     fetch('/web/api/chip-bins?code='+encodeURIComponent(code),{credentials:'same-origin'}).then(function(r){if(!r.ok)throw 0;return r.text()})
       .then(function(html){box.className='';box.innerHTML=html}).catch(function(){box.className='';delete box.dataset.ready;box.textContent='暫時讀不到，收起來再點一次。'});
   },true);
+  /* 換頁時外框只認得「個股概況」，補上是哪一檔 */
+  function title(){var h=document.querySelector('.app-header h1');if(h&&root.isConnected&&root.dataset.title)h.textContent=root.dataset.title}
+  title();document.addEventListener('stockbot:pagecontentready',title,{once:true});
   var tabs={cost:'cost',fund:'revenue',industry:'value',chips:'chips',tdcc:'chips',tech:'trend',events:'news'};
   /* 法人還是前一天的：晚一點只換那一列，已經點開的維持點開 */
   function late(key){
@@ -591,7 +594,7 @@ def switch_dialog():
     """「換一檔」面板：搜尋框和清單頁同一套 (touch-feel.js 會接上建議和最近看過)，持股與自選打開才讀。"""
     return (f'<dialog class="sp-pick" data-sp-pick aria-label="換一檔股票"><div class="sp-pick-h" data-sp-grip><i></i><b>換一檔看</b>'
             '<button type="button" data-sp-shut aria-label="關閉">✕</button></div><div class="sp-pick-b">'
-            '<form class="sk-search" method="get" action="/web/stocks" role="search" data-no-inplace>'
+            '<form class="sk-search" method="get" action="/web/stocks" role="search" data-no-inplace data-own-submit>'
             '<input type="search" name="q" placeholder="輸入代號或名稱" autocomplete="off" enterkeyhint="search" aria-label="搜尋股票">'
             f'<button type="submit">查詢</button></form><div data-sp-mine></div>{LIST_SCRIPT}</div></dialog>')
 
@@ -604,8 +607,8 @@ def switch_list(groups):
     return out or '<p class="sp-pick-n">還沒有其他持股或自選股，用上面的搜尋找。</p>'
 
 
-def page(code, kline_version, head_html, css, watch=""):
-    return (f'<style>{css}{PAGE_CSS}{SEARCH_CSS}</style><div id="sp-detail" class="sp-loading" data-code="{escape(code)}" data-kline="{kline_version}"><div class="sp-top">{BACK}<div class="sp-acts">{SWITCH_BUTTON}{stock_compare.BUTTON}{watch}</div></div>{switch_dialog()}<div class="wbk">{head_html}{stock_compare.BOX}{placeholder(code)}{external_links(code)}'
+def page(code, kline_version, head_html, css, watch="", title=""):
+    return (f'<style>{css}{PAGE_CSS}{SEARCH_CSS}</style><div id="sp-detail" class="sp-loading" data-code="{escape(code)}" data-title="{escape(title, quote=True)}" data-kline="{kline_version}"><div class="sp-top">{BACK}<div class="sp-acts">{SWITCH_BUTTON}{stock_compare.BUTTON}{watch}</div></div>{switch_dialog()}<div class="wbk">{head_html}{stock_compare.BOX}{placeholder(code)}{external_links(code)}'
             '<p class="sp-foot">評分和判讀只是篩選參考，不是買賣建議。資料來自證交所、櫃買中心、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div></div>' + SCRIPT + stock_compare.SCRIPT
             + live_quotes.JS + '<script>sbLive(document.getElementById("sp-detail"))</script>')
 
