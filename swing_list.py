@@ -23,6 +23,7 @@ from datetime import date, datetime, time, timedelta
 import hot_rank
 import price_limits
 import push_layout
+import revenue_feed
 
 WINDOW = 61                 # 60 個日報酬需要 61 天
 SIZES = (3, 5, 10)          # 同時持有幾檔；第一個是頁面預設
@@ -39,7 +40,6 @@ LOCK_AT, LOCK_TRAIL = 0.3, 0.15     # 最高曾比平均成本漲這麼多，回
 LIMIT = 0.093               # 視為漲跌停的日漲跌幅
 BUY_COST, SELL_COST = 0.00186, 0.00486      # 手續費、稅和滑價
 INDEX_NAME = "發行量加權股價指數"
-REV_URL = "https://mopsov.twse.com.tw/nas/t21/{market}/t21sc03_{roc}_{month}_{kind}.html"
 STATE_KEY = "swing_list:state"
 READY_AT = time(15, 30)      # 收盤資料大致到齊，這之後才更新
 KEEP_DAYS = 125             # 收盤多留幾天，「每月換」要看 120 天均線
@@ -98,33 +98,26 @@ def fetch_day(day: date, http):
     return {"i": index, "r": out}
 
 
-def parse_revenue(text):
-    """公開資訊觀測站月營收彙總表 → {代號: 當月營收（千元）}。"""
-    out = {}
-    for code, rest in re.findall(r"<tr align=right><td align=center>(\d{4})</td>(.*?)</tr>", text, re.S):
-        cells = re.findall(r"<td[^>]*>(.*?)</td>", rest, re.S | re.I)
-        if len(cells) > 1:
-            value = hot_rank._num(cells[1].strip())
-            if value is not None:
-                out[code] = value
-    return out
-
-
 def fetch_revenue(month: str, http):
-    year, number = int(month[:4]), int(month[4:])
-    out = {}
-    for market in ("sii", "otc"):
-        for kind in (0, 1):             # 1 是外國公司（KY）
-            res = http.get(REV_URL.format(market=market, roc=year - 1911, month=number, kind=kind),
-                           headers=_HEADERS, timeout=30)
-            if res.status_code == 404 and kind == 1:
-                continue
-            res.raise_for_status()
-            rows = parse_revenue(res.content.decode("big5", "ignore"))
-            if kind == 0 and not rows:
-                raise ValueError("月營收表格讀不到")
-            out.update(rows)
-    return out
+    return revenue_feed.fetch(month, http, pause=3.0)[0]
+
+
+def revenue_tables(months, store, http):
+    """各月營收（新到舊）。最新一個月若存得太早、比前一個月少很多公司，再抓一次補齊。"""
+    tables = []
+    for month in months:
+        table = store.load(rev_key(month))
+        if not table:
+            table = fetch_revenue(month, http)
+            store.save(rev_key(month), table)
+        tables.append(table)
+    if len(tables) > 1 and sum(code not in tables[0] for code in tables[1]) > 0.005 * len(tables[1]):
+        try:
+            tables[0] = {**tables[0], **fetch_revenue(months[0], http)}
+            store.save(rev_key(months[0]), tables[0])
+        except Exception as exc:
+            print(f"{months[0]} 營收還沒齊，這次補抓失敗：{type(exc).__name__}", flush=True)
+    return tables
 
 
 # ── 計算 ──
@@ -542,7 +535,7 @@ def update(state, now: datetime, store, http, day_budget=4, month_budget=2, is_t
             store.save(rev_key(month), fetch_revenue(month, http))
         if len(absent) <= month_budget:
             history = [store.load(day_key(d)) for d in days[-WINDOW:]]
-            ranked = rank_all(history, [store.load(rev_key(m)) for m in months])
+            ranked = rank_all(history, revenue_tables(months, store, http))
             books = books or {str(size): new_book(days[-1], history, size) for size in SIZES}
             for book in books.values():
                 rebalance(book, days[-1], ranked)

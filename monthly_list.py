@@ -22,6 +22,7 @@ import caution
 import price_limits
 import push_layout
 import quarterly_financials
+import revenue_feed
 import swing_list
 from swing_list import ARROW, _line, _md, _pct, _price, day_key
 
@@ -41,6 +42,11 @@ REV_PAGES = 25              # 每頁附去年同月，25 頁就湊得滿 37 個�
 WEIGHTS = (1, 2, 1, 1, 1)
 SIGNAL_DAY = 11             # 上個月營收 10 日前公布
 READY_AT = clock(20, 30)    # 10 日遇假日會順延到當天，晚一點選才收得齊
+# 當晚營收還沒收齊就等到隔天早上：公布期限已過，9 點前選好照樣趕得上開盤買
+MORNING = clock(8, 0)
+LAST_CALL = clock(8, 15)    # 到這時還缺幾家就照選，並寫出缺哪些
+TOO_LATE = clock(8, 50)     # 再晚就來不及開盤買，改等收盤後
+SHORT_MAX = 0.05            # 缺超過這個比例就不選
 STATE_KEY = "monthly_list:state"
 REV_KEY = "monthly_list:rev"
 _HEADERS = {"User-Agent": "Mozilla/5.0"}
@@ -53,37 +59,6 @@ EXRIGHT_URL = "https://www.twse.com.tw/rwd/zh/exRight/TWT49U"
 
 
 # ── 抓資料 ──
-
-def fetch_revenue(month, http, pause=0.0):
-    """一個月的營收彙總表 → ({代號: 當月營收}, {代號: 去年同月營收})，單位千元。
-
-    pause：每頁之間停幾秒；公開資訊觀測站連續抓四頁左右就會擋。
-    """
-    now, before = {}, {}
-    for market in ("sii", "otc"):
-        for kind in (0, 1):             # 1 是外國公司（KY）
-            if pause and (market, kind) != ("sii", 0):
-                time.sleep(pause)
-            url = swing_list.REV_URL.format(market=market, roc=int(month[:4]) - 1911, month=int(month[4:]), kind=kind)
-            res = http.get(url, headers=_HEADERS, timeout=30)
-            if res.status_code == 404 and kind == 1:
-                continue
-            res.raise_for_status()
-            if res.status_code != 200 or b"SECURITY REASONS" in res.content[:2000]:
-                raise ValueError("被公開資訊觀測站擋下")
-            found = 0
-            for code, rest in re.findall(r"<tr align=right><td align=center>(\d{4})</td>(.*?)</tr>",
-                                         res.content.decode("big5", "ignore"), re.S):
-                cells = [quarterly_financials._num(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", rest, re.S | re.I)]
-                if len(cells) > 3 and cells[1] is not None:
-                    now[code] = cells[1]
-                    found += 1
-                    if cells[3] is not None:
-                        before[code] = cells[3]
-            if kind == 0 and not found:
-                raise ValueError("月營收表格讀不到")
-    return now, before
-
 
 def fetch_shares(http):
     """{代號: 已發行普通股數}。"""
@@ -189,27 +164,29 @@ def _months_back(day, count):
     return [caution._shift(latest, -n) for n in range(count)]          # 新到舊
 
 
-def fill_revenue(table, months, http, budget, fresh=False, pause=4.0):
-    """table：{"own": 抓過的月份, "m": {月份: {代號: 營收}}}。回傳是否齊了。
-
-    fresh：最新一個月重抓一次，晚交的公司才收得到。
-    """
+def _merge_month(table, month, now, before):
     own, data = table.setdefault("own", []), table.setdefault("m", {})
-    todo = [m for m in months[:REV_PAGES] if m not in own or (fresh and m == months[0])]
+    data.setdefault(month, {}).update(now)
+    last_year = data.setdefault(caution._shift(month, -12), {})
+    for code, value in before.items():
+        last_year.setdefault(code, value)
+    if month not in own:
+        own.append(month)
+
+
+def fill_revenue(table, months, http, budget, pause=4.0):
+    """table：{"own": 抓過的月份, "m": {月份: {代號: 營收}}}。回傳是否齊了。"""
+    own, data = table.setdefault("own", []), table.setdefault("m", {})
+    todo = [m for m in months[:REV_PAGES] if m not in own]
     for number, month in enumerate(todo[:budget]):
         if number and pause:
             time.sleep(pause)
         try:
-            now, before = fetch_revenue(month, http, pause)
+            now, before = revenue_feed.fetch(month, http, pause)
         except Exception as exc:
             print(f"每月換 {month} 營收暫時抓不到：{type(exc).__name__}", flush=True)
             return False
-        data.setdefault(month, {}).update(now)
-        last_year = data.setdefault(caution._shift(month, -12), {})
-        for code, value in before.items():
-            last_year.setdefault(code, value)
-        if month not in own:
-            own.append(month)
+        _merge_month(table, month, now, before)
     keep = set(months)
     for month in [m for m in data if m not in keep]:
         del data[month]
@@ -499,12 +476,36 @@ def signal_due(book, day, now):
     return now.strftime("%Y%m%d") > day or now.time() >= READY_AT
 
 
+def pick_stage(last, now: datetime, is_trading_day=swing_list._weekday):
+    """收盤日 last 的名單，現在能不能選。
+
+    wait：收齊就選；quiet：半夜先不選；final：最後一次，缺幾家也選；closed：來不及開盤買，等收盤後。
+    """
+    day = datetime.strptime(last, "%Y%m%d").date()
+    if now.date() == day:
+        return "wait"
+    opening = _next_open(day, is_trading_day)
+    if now.date() > opening or now.date() == opening and now.time() >= TOO_LATE:
+        return "closed"
+    if now.time() < MORNING:
+        return "quiet"
+    return "final" if now.date() == opening and now.time() >= LAST_CALL else "wait"
+
+
+def overdue(book, today: date, is_trading_day=swing_list._weekday):
+    """這個月的選股日過了還沒選（營收沒收齊）。"""
+    return bool(book) and (book["signal_day"] or "")[:6] != today.strftime("%Y%m") and \
+        next_signal(today.replace(day=1), is_trading_day) < today
+
+
 def schedule(state, today: date, is_trading_day=swing_list._weekday):
     """主卡上的時間。"""
     word = swing_list._day_word
     book = (state or {}).get("book")
     if book and (book["sell"] or book["buy"]):
         return [("買賣", f"{word(_next_open(datetime.strptime(book['curve'][-1][0], '%Y%m%d').date(), is_trading_day))} 開盤")]
+    if overdue(book, today, is_trading_day):
+        return [("下次選股", "等營收收齊"), ("買賣", "選好的下個開盤日")]
     after = today - timedelta(days=1)
     if book and book["signal_day"] == today.strftime("%Y%m%d"):
         after = today
@@ -532,12 +533,23 @@ def update(state, now: datetime, store, http, is_trading_day=swing_list._weekday
         waits = int(last[6:]) >= SIGNAL_DAY and (book["signal_day"] or "")[:6] != last[:6]
         return state, not waits and etf_ready, f"每月換 持有 {len(book['holdings'])} 檔" + ("，等晚上選股" if waits else "")
 
+    select, months = book is not None, _months_back(last, REV_MONTHS)
+    stage = pick_stage(last, now, is_trading_day) if select else "wait"
+    if stage == "closed":
+        _tell_postponed(state, last, months[0], store)
+        return state, False, "每月換 來不及開盤買，等今天收盤後再選"
     span = fill_prices(state, days, store, http, day_budget, is_trading_day)
-    months = _months_back(last, REV_MONTHS)
     table = store.load(REV_KEY) or {}
     before = list(table.get("own") or [])
-    select = book is not None
-    filled = fill_revenue(table, months, http, page_budget, fresh=select, pause=pause)
+    status = None
+    if select:
+        feed = revenue_feed.refresh(months[0], store, http, now, gap=1800 if stage == "quiet" else 200, pause=pause)
+        if not feed["now"]:
+            return state, False, "每月換 上個月營收還沒抓到"
+        _merge_month(table, months[0], feed["now"], feed["before"])
+        status = revenue_feed.survey(feed, table["m"].get(months[1], {}), store.load(day_key(last))["r"])
+        store.save(revenue_feed.STATUS_KEY, status)
+    filled = fill_revenue(table, months, http, page_budget, pause=pause)
     if table.get("own") != before or select:
         store.save(REV_KEY, table)
     state["progress"] = [len(state["back"]) + len(days), len(table["own"])]
@@ -546,8 +558,14 @@ def update(state, now: datetime, store, http, is_trading_day=swing_list._weekday
     highs = _year_high(last, store)
     if highs is None:
         return state, False, "每月換 等避雷算完一年高點"
-    if select and len(table["m"].get(months[0], {})) < 0.95 * len(table["m"].get(months[1], {})) and now.strftime("%Y%m%d") == last and now.hour < 23:
-        return state, False, "每月換 上個月營收還沒公布齊，晚點再選"
+    if select:
+        short, month = status["n"], int(months[0][4:])
+        if stage == "quiet":
+            return state, False, f"每月換 {month} 月營收缺 {short} 家，早上再選"
+        if short and stage != "final":
+            return state, False, f"每月換 {month} 月營收還缺 {short} 家，收齊再選"
+        if short and (short > SHORT_MAX * status["total"] or status["ok"][:8] != now.strftime("%Y%m%d")):
+            return state, False, f"每月換 {month} 月營收缺 {short} 家，太多或今天還沒抓成功，先不選"
     failed = {}
     ranked = score(_price_facts(span, store), highs, table["m"], months, _quarter_facts(last, store), fetch_shares(http), failed)
     if len(ranked) < 3:
@@ -562,8 +580,40 @@ def update(state, now: datetime, store, http, is_trading_day=swing_list._weekday
     if state.pop("watch", None) is not None:        # 第一次正式選股，成績從今天起算
         state["book"] = book = new_book(last, book["index"])
     rebalance(book, last, ranked, failed)
-    state["news"] = (news_for(book, last) + (state.get("news") or []))[:60]
+    state["short"] = status if status["n"] else None
+    state["news"] = (news_for(book, last) + _short_news(status, last) + (state.get("news") or []))[:60]
     return state, True, f"每月換 選好了：賣 {len(book['sell'])}、買 {len(to_buy(book))}"
+
+
+def _month_word(month):
+    return f"{int(month[4:])} 月營收"
+
+
+def _names(status, count=10):
+    names = "、".join(f"{name} {code}" for code, name in status["missing"][:count])
+    return names + (f'…等 {status["n"]} 家' if status["n"] > count else "")
+
+
+def _info(day, key, title, detail):
+    return {"day": f"{day[:4]}-{day[4:6]}-{day[6:]}", "event_key": key, "title": title, "detail": detail, "mode": "month"}
+
+
+def _short_news(status, day):
+    """選股時還缺幾家：寫進通知台，不要默默選。"""
+    if not status["n"]:
+        return []
+    return [_info(day, "short", f'選股時有 {status["n"]} 家沒公布{_month_word(status["month"])}', f"{_names(status)}。這幾家的名次會偏低。")]
+
+
+def _tell_postponed(state, day, month, store):
+    """早上來不及選：說一次今天不換股。"""
+    if state.get("postponed") == day:
+        return
+    state["postponed"] = day
+    status = store.load(revenue_feed.STATUS_KEY) or {}
+    short = status["n"] if status.get("month") == month else 0
+    why = f"{_month_word(month)}還缺 {short} 家" if short else "昨晚名單沒有選成"
+    state["news"] = ([_info(day, "late", "今天先不換股", f"{why}，收盤後晚上再選。")] + (state.get("news") or []))[:60]
 
 
 def _catch_up(state, book, days, store, http):
@@ -614,6 +664,8 @@ def pending_news(state):
 
 def push_text(news, morning=False):
     """手機通知：賣一行、買一行，寫幾檔和前幾個名字；全部名單點開看。"""
+    if news[0]["event_key"] == "late":
+        return "每月換 今天先不換股", push_layout.lines(*news[0]["detail"].rstrip("。").split("，"))
     if news[0]["event_key"] == "same":
         return "每月換 這個月不用換", push_layout.lines(news[0]["detail"].rstrip("。"))
     out = []
@@ -626,7 +678,10 @@ def push_text(news, morning=False):
             if push_layout.width(line) <= push_layout.LINE:
                 break
         out.append(line)
-    if not morning:
+    short = next((n for n in news if n["event_key"] == "short"), None)
+    if short:
+        out.append(short["title"].removeprefix("選股時"))
+    elif not morning:
         out.append("名單點開看，開盤前再提醒")
     return "9 點開盤換股" if morning else "每月換 下個開盤日換股", "\n".join(out)
 
@@ -638,7 +693,7 @@ YEARS = ((2013, 31, 12), (2014, 36, 11), (2015, 45, -7), (2016, 63, 16), (2017, 
          (2020, 51, 27), (2021, 76, 27), (2022, -10, -19), (2023, 108, 31), (2024, 48, 32), (2025, 53, 29), (2026, 35, 31))
 SIZES = ((1, 52, 44, 60), (3, 52, 47, 39), (5, 52, 45, 36), (7, 52, 48, 32), (10, 52, 44, 30), (12, 51, 42, 29), (15, 49, 36, 30), (20, 49, 37, 28))
 STEPS = (
-    ("篩", "每月 11 日起，第一個交易日收盤後篩", "那時上個月營收都公布了。上市上櫃都看，下面每一條都要符合。",
+    ("篩", "每月 11 日起，第一個交易日收盤後篩", "那時上個月營收都公布了，還缺就等到隔天早上 8 點多再選。上市上櫃都看，下面每一條都要符合。",
      ("站上 20、60、120 日線", "離一年高點 10% 以內", "近三月營收年增不在最後兩成", "營收離一年高點不在最差兩成",
       "近八季虧損不到 3 季", "每天成交 2,000 萬以上", "股價 10 元以上")),
     ("排", "用五項排名次", "每項看它在全市場排第幾，加起來越高越前面。",
@@ -827,13 +882,38 @@ def _rules():
     return f'<div class="sw-card"><h4>規則</h4>{steps}</div>'
 
 
-def render_panel(state, today: date, is_trading_day=swing_list._weekday, foot=""):
+def _revenue_card(state, status, today, is_trading_day):
+    """選股前：上個月營收公布到哪、還缺誰。選好後只在當時有缺才留著。"""
+    book = state.get("book")
+    picked = bool(book) and (book["signal_day"] or "")[:6] == today.strftime("%Y%m")
+    if picked:
+        status = state.get("short")
+    if not status or status["month"] != revenue_feed.previous_month(today) or not status["at"]:
+        return ""
+    have, when = status["total"] - status["n"], datetime.strptime(status["at"], revenue_feed.STAMP)
+    if picked:
+        text = f'選股時還有 {status["n"]} 家沒公布，這幾家的名次會偏低。'
+    elif not status["n"]:
+        text = f'{have:,} 家都公布了，可以照時間選股。'
+    else:
+        last = swing_list._day_word(revenue_feed.deadline(status["month"], is_trading_day))
+        text = f'已公布 {have:,}／{status["total"]:,} 家，最晚 {last}。選股那晚沒收齊，就等到隔天早上 8 點多再選，一樣 9 點買。'
+    names = ""
+    if status["n"]:
+        rest = f'…等 {status["n"]} 家' if status["n"] > len(status["missing"]) else ""
+        listed = html.escape("、".join(f"{name} {code}" for code, name in status["missing"])) + rest
+        names = f'<details class="sw-q"><summary>還缺的 {status["n"]:,} 家（成交大的在前）</summary><p class="sw-note">{listed}</p></details>'
+    return (f'<div class="sw-card"><h4>{_month_word(status["month"])}<small>{when.month}/{when.day} {when:%H:%M} 更新</small></h4>'
+            f'<p class="sw-note" style="margin:0 0 8px">{text}</p>{names}</div>')
+
+
+def render_panel(state, today: date, is_trading_day=swing_list._weekday, foot="", revenue=None):
     state = state or {}
     book, watch, month = state.get("book"), state.get("watch"), state.get("month")
     times = schedule(state, today, is_trading_day)
     started = bool(book) and watch is None
     real = record(book, state.get("etf") or {}) if started else []
-    parts = [_hero(book, times, started, real, today, is_trading_day)]
+    parts = [_hero(book, times, started, real, today, is_trading_day), _revenue_card(state, revenue, today, is_trading_day)]
     if started:
         moves = _actions(book, foot)
         parts.append(moves)

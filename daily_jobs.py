@@ -74,7 +74,7 @@ from stock_quotes import (
 )
 from stock_valuation import _valuation_cache, fetch_valuation
 from swing_jobs import (
-    _queue_caution, _queue_monthly_list, _queue_monthly_reminder, _queue_strength_list, _queue_swing_list,
+    _queue_caution, _queue_monthly_list, _queue_monthly_reminder, _queue_revenue_feed, _queue_strength_list, _queue_swing_list,
 )
 from trades_page import _queue_trim_signal
 from tw_calendar import (
@@ -1207,7 +1207,7 @@ def _do_warmup():
     snapshot_jobs = [
         ("monthly_revenue", shared_data.get("月營收"),
          _revenue_cache.get("source"), _revenue_cache.get("source_date"),
-         {"period": str(_revenue_cache.get("period") or ""), "filled": True}),
+         {"period": str(_revenue_cache.get("period") or ""), "filled": True, "complete": True}),
         ("valuation", shared_data.get("估值"),
          _valuation_cache.get("source"), _valuation_cache.get("source_date"),
          {}),
@@ -1537,6 +1537,10 @@ def _market_monitor_tick():
             _queue_caution()
         except Exception as exc:
             print(f"避雷暫緩：{type(exc).__name__}", flush=True)
+        try:
+            _queue_revenue_feed(now)
+        except Exception as exc:
+            print(f"月營收進度暫緩：{type(exc).__name__}", flush=True)
         try:
             _queue_monthly_list(now)
             _queue_monthly_reminder(now)
