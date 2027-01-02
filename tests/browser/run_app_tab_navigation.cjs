@@ -135,7 +135,7 @@ async function run() {
     assert.equal(await more.getAttribute('aria-busy'), null);
 
     await page.goBack();
-    await page.waitForFunction(() => scrollY > 400 && !!document.querySelector('.position-card'));
+    await page.waitForFunction(() => scrollY < 2 && !!document.querySelector('.position-card'));
     assert.equal(await positions.getAttribute('aria-current'), 'page');
     assert.equal(await content.getAttribute('data-app-tab-direction'), 'backward');
 

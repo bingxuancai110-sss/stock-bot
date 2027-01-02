@@ -1812,7 +1812,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/active-etf.css?v={ACTIVE_ETF_CSS_VERSION}">
 <script defer src="/static/active-etf.js?v=15"></script>
 <script defer src="/static/active-etf-lookup-v2.js?v=8"></script>
-<script defer src="/static/active-etf-dashboard.js?v=16"></script>
+<script defer src="/static/active-etf-dashboard.js?v=17"></script>
 <link rel="stylesheet" href="/static/trade-completion.css?v=20261225-1">
 <link rel="stylesheet" href="/static/portfolio-polish.css?v=20261212-9">
 <link rel="stylesheet" href="/static/app-polish.css?v=20261224-4">
@@ -1821,7 +1821,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/settings-theme.js?v=style-1225"></script>
 <script defer src="/static/medals.js?v=4"></script>
 <script defer src="/static/medal-rewards.js?v=3"></script>
-<script defer src="/static/industry-map.js?v=37"></script>
+<script defer src="/static/industry-map.js?v=38"></script>
 <script defer src="/static/position-allocation.js?v=20261227-1"></script>
 <script defer src="/static/alloc-unroll.js?v=6"></script>
 <script defer src="/static/market-pulse.js?v=9"></script>
@@ -2059,6 +2059,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     return url.pathname + url.search;
   }}
   var appCurrentViewKey = appViewKey(window.location.href);
+  // 換到別的頁面一律從最上面開始（用戶 2027-01-02 決定），瀏覽器也不要自己捲回舊位置。
+  // StockBotLandTop：這次是換頁還是原頁重抓；各頁自己的捲動還原要先看它。
+  window.StockBotLandTop = true;
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  window.addEventListener('pageshow', function(event) {{ if (event.persisted) window.scrollTo({{top:0, behavior:'instant'}}); }});
   var appRouteKeys = {{
     '/web/portfolio':'portfolio','/web/positions':'positions','/web/workbench':'screener','/web/active-etf':'active_etf',
     '/web/leaderboard':'leaderboard','/web/trades':'trades','/web/calendar':'more',
@@ -2146,7 +2151,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           document.dispatchEvent(new CustomEvent('stockbot:pagecontentready'));
           if (host === appContent && window.StockBotUI && pathname === '/web/portfolio') {{
             var restored = window.StockBotUI.restoreView(appCurrentViewKey);
-            if (restored) window.scrollTo({{top:restored, behavior:'instant'}});
+            if (restored && !window.StockBotLandTop) window.scrollTo({{top:restored, behavior:'instant'}});
           }}
         }})
         .catch(function (e) {{
@@ -2645,9 +2650,6 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       overlay.animate([{{opacity:1}},{{opacity:0}}], {{duration:280}});
       motion.finished.then(function() {{overlay.remove();}}, function() {{overlay.remove();}});
     }}
-    // Restore the stored scroll ourselves before the browser can apply its offset from the notices view.
-    var nativeScrollRestoration = history.scrollRestoration;
-    if (nativeScrollRestoration) history.scrollRestoration = 'manual';
     appContent.classList.remove('app-page-enter','ui-route-arrive');
     appContent.replaceChildren(...saved.content.childNodes);
     if (pushState) history.replaceState({{stockbotApp:true}}, '', saved.url);
@@ -2655,13 +2657,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     setAppNavState(target.pathname);
     window.StockBotExperience?.sync();
     document.dispatchEvent(new CustomEvent('stockbot:noticesclosed'));
-    window.scrollTo({{top:saved.scrollY, behavior:'instant'}});
-    requestAnimationFrame(function() {{
-      if (location.href !== target.href) return;
-      if (nativeScrollRestoration) history.scrollRestoration = nativeScrollRestoration;
-      if (!appNavBusy && appCurrentViewKey === appViewKey(target.href))
-        window.scrollTo({{top:saved.scrollY, behavior:'instant'}});
-    }});
+    window.scrollTo({{top:0, behavior:'instant'}});
     schedulePagePreload();
     return true;
   }}
@@ -2694,7 +2690,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     window.StockBotNavWay = tabDirection;   // motion-depth.js：內容從哪一邊滑進來
     // Measure before navigation feedback changes the header size or browser scroll anchoring.
     var noticeSource = sameOrigin && target.pathname === '/web/notifications' && location.pathname !== '/web/notifications'
-      ? {{url:new URL(location.href), scrollY:window.scrollY}} : null;
+      ? {{url:new URL(location.href)}} : null;
     var filterSaved = sameOrigin && filterPaths[target.pathname] && filterPages.get(key);
     if (filterSaved) {{
       if (performance.now() - filterSaved.at < FILTER_TTL) preloadedPages.set(key, {{fragment:filterSaved.fragment, expiresAt:performance.now() + 5000}});
@@ -2821,7 +2817,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           parked.inert = true;
           var panel = document.createElement('div');
           pageBehindNotices = {{content:parked, panel:panel,
-            url:priorPage.pathname + priorPage.search + priorPage.hash, scrollY:noticeSource?.scrollY ?? window.scrollY}};
+            url:priorPage.pathname + priorPage.search + priorPage.hash}};
           parked.append(...appContent.childNodes);
           appContent.append(parked, panel);
         }}
@@ -2859,6 +2855,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           var signalAnchor = target.pathname === '/web/active-etf' && target.hash.startsWith('#etf-signal-') ? target.hash : '';
           history[method](state, '', target.pathname + target.search + signalAnchor);
         }}
+        window.StockBotLandTop = appCurrentViewKey !== appViewKey(target.href);
         appCurrentViewKey = appViewKey(target.href);
         setAppNavState(target.pathname);
         if (notices) syncNoticeReturnLink();
@@ -2875,9 +2872,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           var navElapsed = Math.round((performance.now() - navStartedAt) * 10) / 10;
           console.info('[台股 BOT] 頁面切換完成', target.pathname, navElapsed + 'ms');
         }} catch (ignore) {{}}
-        // Restore only after the actual fragment and its controls are ready.
+        // 展開、期間等選擇照舊還原；捲動位置只有原頁重抓才保留。
         var restoredScroll = window.StockBotUI && !pageBehindNotices ? window.StockBotUI.restoreView(appCurrentViewKey) : 0;
-        window.scrollTo({{top:preserveEtfScroll && pushState ? etfScroll : restoredScroll, behavior:'instant'}});
+        window.scrollTo({{top:preserveEtfScroll && pushState ? etfScroll : window.StockBotLandTop ? 0 : restoredScroll, behavior:'instant'}});
         window.StockBotExperience?.finishNavigation?.(routeChanged && !notices ? appContent : null, tabDirection);
         if (noticeEntering && fragmentHost.animate && !prefersReducedMotion()) {{
           fragmentHost.animate([{{transform:'translateX(76px)',opacity:.30}},{{transform:'translateX(0)',opacity:1}}],

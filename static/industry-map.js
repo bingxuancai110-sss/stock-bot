@@ -435,7 +435,7 @@
     viewFrame = requestAnimationFrame(() => {
       viewFrame = 0;
       if (!root.isConnected) return;
-      if (saved && Number.isFinite(saved.scroll)) {
+      if (saved && !window.StockBotLandTop && Number.isFinite(saved.scroll)) {
         window.scrollTo({top: Math.max(0, saved.scroll), behavior: "instant"});
       }
       revealOnScroll(root);

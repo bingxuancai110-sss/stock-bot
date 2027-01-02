@@ -76,8 +76,7 @@ with sync_playwright() as p:
     state.pop('held').fulfill(body=(ROOT/'positions-fragment.html').read_text(encoding='utf-8'),content_type='text/html');state['hold']=False
     page.wait_for_selector('.position-card');page.wait_for_timeout(150)
     actual=page.evaluate('scrollY')
-    if abs(actual-saved)>=3:print({'saved_scroll':saved,'restored_scroll':actual},flush=True)
-    check('back restores scroll after loading rather than an 80ms timer',abs(actual-saved)<3)
+    check('back lands at the top of the page',saved>100 and actual<3)
     check('chart period and benchmark visibility return together',page.locator('#trend-period-1w').is_checked() and not page.locator('#trend-benchmark').is_checked())
     page.locator('.app-bottom-nav a[href="/web/leaderboard"]').click();page.wait_for_url('**/web/leaderboard');page.wait_for_timeout(150)
     check('revisiting leaderboard restores its selected comparison',page.locator('#rankTabs button[data-board="long"]').get_attribute('aria-pressed')=='true')
