@@ -124,3 +124,11 @@ def test_removed_pages_redirect_and_keep_page_switch_args():
             ("web_hot_rank", "?tab=loss", "/web/workbench")):
         with app.test_request_context("/x" + query):
             assert scope[name]("u").location == target
+
+
+def test_rows_say_which_side_is_which():
+    """往下捲到數字時，能力圖上的股名已經不在畫面裡，列表自己要寫，而且會停在上面。"""
+    blank = {**{m[0]: None for m in sc.METRICS}, "inst": [], "weeks": 0, "months": [], "quarters": []}
+    html = sc.rows({**blank, "name": "台達電"}, {**blank, "name": "<華城>"})
+    assert html.index("台達電") < html.index("&lt;華城&gt;") < html.index('data-vs-chart="0"')
+    assert ".vs-top{position:sticky" in sc.CSS
