@@ -19,6 +19,8 @@ from user_accounts import (
 
 
 UI_BUILD = "v3-industry-concepts-20261212"
+# 底部選單直接到得了的頁面不放返回鍵。
+MAIN_TAB_PATHS = ("/web/portfolio", "/web/positions", "/web/active-etf", "/web/workbench", "/web/screener", "/web/more")
 
 
 def plain_text_page(lines):
@@ -213,10 +215,12 @@ def render_page(title, body, nav_active=None, user_name=None):
         page_extra_css += "\n.auth-entry-page .app-header,.auth-entry-page .top-nav,.auth-entry-page .app-bottom-nav,.auth-entry-page .app-account-link{display:none!important}\n.auth-entry-page .wrap{padding-bottom:28px!important}\n.auth-entry-page #app-page-content{padding-top:0!important}"
     body = inject_csrf_inputs(body)
     body = preserve_web_token(body)
+    # 返回鍵每頁都放 (頁內換頁不重畫頁首)，底部五格的主頁面藏起來；換頁時由 setAppNavState 切換。
     page_back = ""
-    if nav_active and nav_active not in primary_nav_keys and title != "更多":
-        page_back = preserve_web_token(
-            '<div class="page-back"><a href="#" data-history-back="1" aria-label="回上一頁">‹ 上一頁</a></div>')
+    if nav_active:
+        main_page = has_request_context() and request.path in MAIN_TAB_PATHS
+        page_back = ('<div class="page-back"' + (' hidden' if main_page else '') + '>'
+                     '<a href="#" data-history-back="1" aria-label="返回">‹</a></div>')
     header_user = current_web_user()
     page_theme = get_web_ui_theme(header_user) if header_user and title != "登入台股 BOT" else "mist"
     # 右上角圖示不變；已登入的人讀到的是「我的帳號」，不能再寫註冊／登入。
@@ -1774,7 +1778,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 </style>
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style><!--/shell-->
 <link rel="stylesheet" href="/static/ui-feedback.css?v=20270102-3">
-<link rel="stylesheet" href="/static/app-shell.css?v=layout-0102">
+<link rel="stylesheet" href="/static/app-shell.css?v=back-0102">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-18">
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-0102">
 <script defer src="/static/motion-core.js?v=3"></script>
@@ -1909,7 +1913,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 {etf_subnav}
 {nav}
 <main id="app-page-content" class="app-page-content">{body}</main>
-<script src="/static/page-flags.js?v=1"></script>
+<script src="/static/page-flags.js?v=2"></script>
 
 <!--shell:js:app--><script>
 (function() {{
@@ -2190,6 +2194,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     window.StockBotEtfNav?.syncSelection?.();
     var bell = document.querySelector('.app-notice-link');
     if (bell) select(bell, path === new URL(bell.href, window.location.href).pathname);
+    var back = document.querySelector('.app-header .page-back');
+    if (back) back.hidden = {list(MAIN_TAB_PATHS)}.indexOf(path) >= 0;
     var h1 = document.querySelector('.app-header h1');
     var stockTitle = path === '/web/stock-analysis' && document.querySelector('#sp-detail')?.dataset.title;
     if (h1 && appTitles[path]) h1.textContent = stockTitle || appTitles[path];
@@ -2579,6 +2585,18 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     resetPagePreloads(); savePageStore();
   }}, true);
 
+  // 返回鍵要退幾步：同一頁裡切分頁也會各記一筆，按返回要一次退回上一個頁面。0 表示沒有上一頁。
+  function backSteps() {{
+    if (typeof history.state?.sbBack === 'number') return history.state.sbBack;
+    var inApp = !!history.state?.stockbotApp || document.referrer.indexOf(location.origin + '/') === 0;
+    return inApp && history.length > 1 ? 1 : 0;
+  }}
+
+  // 設定的各個子頁網址只差在 ?s=，也算不同頁。
+  function backPage(url) {{
+    return url.pathname + (url.pathname === '/web/settings' ? url.searchParams.get('s') || '' : '');
+  }}
+
   function noticeReturnUrl() {{
     var value = pageBehindNotices?.url || history.state?.stockbotNoticeReturn;
     if (!value) return null;
@@ -2836,6 +2854,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
           if (notices && pageBehindNotices) state.stockbotNoticeReturn = pageBehindNotices.url;
           else if (previousNoticeReturn) state.stockbotNoticeReturn = previousNoticeReturn.pathname + previousNoticeReturn.search + previousNoticeReturn.hash;
           var method = replaceEtfResearch || refreshingEtf || (notices && !noticeEntering) ? 'replaceState' : 'pushState';
+          var steps = backSteps();
+          state.sbBack = method === 'replaceState' ? steps : backPage(target) !== backPage(new URL(location.href)) ? 1 : steps ? steps + 1 : 0;
           var signalAnchor = target.pathname === '/web/active-etf' && target.hash.startsWith('#etf-signal-') ? target.hash : '';
           history[method](state, '', target.pathname + target.search + signalAnchor);
         }}
@@ -2929,15 +2949,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if (backLink) {{
       e.preventDefault();
       if (appNavBusy) return;
-      try {{
-        var ref = document.referrer || '';
-        var sameOrigin = false;
-        try {{ sameOrigin = ref.indexOf(window.location.origin + '/') === 0; }} catch (ignoreRef) {{}}
-        var ownState = false;
-        try {{ ownState = !!(history.state && history.state.stockbotApp); }} catch (ignoreState) {{}}
-        if ((sameOrigin || ownState) && history.length > 1) history.back();
-        else window.location.assign('/web/more');
-      }} catch (ignore) {{ window.location.assign('/web/more'); }}
+      var steps = backSteps();
+      // 關掉的面板會在紀錄裡多留一格 (touch-feel.js)。
+      if (steps) history.go(-(steps + (history.state?.sbSheet ? 1 : 0)));
+      else switchAppPage(backPage(new URL(location.href)).startsWith('/web/settings') && location.search.includes('s=')
+        ? '/web/settings' : '/web/more', true);
       return;
     }}
     var fullNav = e.target.closest ? e.target.closest('a[data-full-navigation="1"]') : null;

@@ -1008,7 +1008,7 @@ body #app-page-content .rows[data-sb-has~="card"] .position-card-grid>div{border
 
     body = f"""
 <link rel="stylesheet" href="/static/portfolio-v2.css?v=positions-5">
-<script>/* 換版時還開著的舊畫面沒有這支，補上才不會跑版。 */window.StockBotPageFlags||document.head.appendChild(Object.assign(document.createElement('script'),{{src:'/static/page-flags.js?v=1'}}))</script>
+<script>/* 換版時還開著的舊畫面沒有這支，補上才不會跑版。 */window.StockBotPageFlags||document.head.appendChild(Object.assign(document.createElement('script'),{{src:'/static/page-flags.js?v=2'}}))</script>
 <div id="portfolio-v2" data-marks-after="p4:lines">
 <style>{watch_groups.HOLDING_CSS}</style>
 <div data-wg-top style="min-height:60px"></div>

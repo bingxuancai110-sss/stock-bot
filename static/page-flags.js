@@ -35,6 +35,8 @@
     var body = [];
     if (main.querySelector('.notice-center')) body.push('notice');
     if (main.getAttribute('aria-busy') !== 'true' && main.querySelector('#industry-map')) body.push('industry');
+    // 內容自己已經有返回鍵的頁面，頁首那顆就收起來，免得兩顆。
+    if (main.querySelector('.sp-back, .im-back, .ac-back, .sfx-back, .notice-home-link')) body.push('ownback');
     put(document.body, body);
   }
   // 觀察器在畫面畫出來之前就會跑，樣式不會晚一拍。
