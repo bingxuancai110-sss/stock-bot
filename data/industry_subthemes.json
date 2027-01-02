@@ -213,7 +213,9 @@
    "category": "散熱",
    "name": "液冷 CDU 與熱交換器",
    "members": {
-    "8996": "https://uanalyze.com.tw/articles/7598933352"
+    "8996": "https://uanalyze.com.tw/articles/7598933352",
+    "2308": "https://www.pocket.tw/school/articles/article-mvqcc90u/",
+    "2421": "https://www.pocket.tw/school/articles/article-mvqcc90u/"
    }
   },
   {
@@ -385,7 +387,9 @@
    "category": "AI伺服器",
    "name": "AI伺服器－遠端管理晶片（BMC）",
    "members": {
-    "5274": "https://blog.growin.tv/ai-server-stocks-2026/"
+    "5274": "https://blog.growin.tv/ai-server-stocks-2026/",
+    "4919": "https://www.digitimes.com.tw/tech/dt/n/shwnws.asp?CnlID=13&id=770817",
+    "6231": "https://uanalyze.com.tw/articles/1263559087"
    }
   },
   {
@@ -456,7 +460,8 @@
    "category": "半導體材料",
    "name": "研磨（CMP）耗材",
    "members": {
-    "1560": "https://www.my-finance.com.tw/tw/News_detail/2310/半導體材料概念股"
+    "1560": "https://www.my-finance.com.tw/tw/News_detail/2310/半導體材料概念股",
+    "7768": "https://www.moneyweekly.com.tw/_Article?AID=250753"
    }
   },
   {
@@ -573,6 +578,83 @@
     "2610": "https://www.sinotrade.com.tw/richclub/industry/2026%E8%88%AA%E9%81%8B%E8%82%A1%E6%9C%89%E5%93%AA%E4%BA%9B-%E8%B2%A8%E6%AB%83%E4%B8%89%E9%9B%84%E9%95%B7%E6%A6%AE-%E9%99%BD%E6%98%8E-%E8%90%AC%E6%B5%B7%E6%AF%94%E8%BC%83-%E6%B2%B9%E5%83%B9-%E9%81%8B%E5%83%B9%E5%BD%B1%E9%9F%BF%E4%B8%80%E6%AC%A1%E7%9C%8B-663dc2d09535c847acb8237b",
     "2618": "https://www.sinotrade.com.tw/richclub/industry/2026%E8%88%AA%E9%81%8B%E8%82%A1%E6%9C%89%E5%93%AA%E4%BA%9B-%E8%B2%A8%E6%AB%83%E4%B8%89%E9%9B%84%E9%95%B7%E6%A6%AE-%E9%99%BD%E6%98%8E-%E8%90%AC%E6%B5%B7%E6%AF%94%E8%BC%83-%E6%B2%B9%E5%83%B9-%E9%81%8B%E5%83%B9%E5%BD%B1%E9%9F%BF%E4%B8%80%E6%AC%A1%E7%9C%8B-663dc2d09535c847acb8237b",
     "2646": "https://ic.tpex.org.tw/company_basic.php?stk_code=2646"
+   }
+  },
+  {
+   "category": "散熱",
+   "name": "晶片均熱片",
+   "members": {
+    "3653": "https://www.pocket.tw/school/articles/article-mvqcc90u/"
+   }
+  },
+  {
+   "category": "散熱",
+   "name": "散熱風扇",
+   "members": {
+    "2421": "https://www.pocket.tw/school/articles/article-mvqcc90u/"
+   }
+  },
+  {
+   "category": "綠能",
+   "name": "離岸風電風機零組件",
+   "members": {
+    "3708": "https://udn.com/news/story/7241/9393066",
+    "1503": "https://udn.com/news/story/7241/9393066"
+   }
+  },
+  {
+   "category": "連接器與線材",
+   "name": "AI高速連接器與線纜",
+   "members": {
+    "3665": "https://udn.com/news/story/7240/9442057",
+    "6290": "https://udn.com/news/story/7240/9442057",
+    "3533": "https://udn.com/news/story/7240/9442057",
+    "6715": "https://udn.com/news/story/7240/9442057",
+    "3217": "https://udn.com/news/story/7240/9442057",
+    "3605": "https://udn.com/news/story/7240/9442057",
+    "8103": "https://udn.com/news/story/7240/9442057",
+    "6190": "https://udn.com/news/story/7240/9442057",
+    "6197": "https://ww2.money-link.com.tw/realtimenews/NewsContent.aspx?PU=0017&SN=72862900",
+    "6913": "https://ww2.money-link.com.tw/realtimenews/NewsContent.aspx?PU=0017&SN=72862900",
+    "3023": "https://ww2.money-link.com.tw/realtimenews/NewsContent.aspx?PU=0017&SN=72862900"
+   }
+  },
+  {
+   "category": "被動元件環節",
+   "name": "積層陶瓷電容（MLCC）",
+   "members": {
+    "2327": "https://www.pocket.tw/school/articles/7501/",
+    "2492": "https://www.pocket.tw/school/articles/7501/",
+    "6173": "https://www.pocket.tw/school/articles/7501/",
+    "3026": "https://www.pocket.tw/school/articles/7501/"
+   }
+  },
+  {
+   "category": "被動元件環節",
+   "name": "鋁電解與固態電容",
+   "members": {
+    "2472": "https://www.pocket.tw/school/articles/7501/",
+    "2375": "https://www.pocket.tw/school/articles/7501/",
+    "8042": "https://www.pocket.tw/school/articles/7501/",
+    "6449": "https://www.pocket.tw/school/articles/7501/"
+   }
+  },
+  {
+   "category": "晶片測試",
+   "name": "AI晶片測試介面（探針卡、測試座）",
+   "members": {
+    "6683": "https://uanalyze.com.tw/articles/7960356572",
+    "6223": "https://finance.technews.tw/2026/12/01/top-three-probe-card-makers-hit-record-highs-aggressively-expand-production",
+    "6510": "https://finance.technews.tw/2026/12/01/top-three-probe-card-makers-hit-record-highs-aggressively-expand-production",
+    "6515": "https://finance.technews.tw/2026/12/01/top-three-probe-card-makers-hit-record-highs-aggressively-expand-production"
+   }
+  },
+  {
+   "category": "晶片測試",
+   "name": "AI晶片晶圓與成品測試",
+   "members": {
+    "2449": "https://uanalyze.com.tw/articles/7960356572",
+    "6257": "https://uanalyze.com.tw/articles/7960356572"
    }
   }
  ]
