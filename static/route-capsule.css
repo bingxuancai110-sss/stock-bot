@@ -1,0 +1,45 @@
+/* 換頁、換篩選的呈現（動作在 route-capsule.js）：右上角小膠囊＋底部選單外圈的光。 */
+.route-capsule{
+  position:fixed;z-index:2147483000;top:calc(env(safe-area-inset-top,0px) + 15px);right:16px;
+  width:42px;height:42px;box-sizing:border-box;border-radius:21px;overflow:hidden;contain:layout;
+  background:#0d1620;color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 8px 24px -8px rgba(10,25,40,.5);
+  opacity:0;transform:scale(.5);transform-origin:right;pointer-events:none;
+  transition:width .42s cubic-bezier(.2,1.2,.35,1),transform .42s cubic-bezier(.2,1.2,.35,1),opacity .2s cubic-bezier(.22,.8,.26,1);
+}
+.route-capsule.is-on{opacity:1;transform:none}
+.route-capsule-row{display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 32px);height:42px;padding:0 15px;box-sizing:border-box;font-size:13px;font-weight:700;line-height:1;white-space:nowrap}
+.route-capsule-text{min-width:0;padding:3px 0;overflow:hidden;text-overflow:ellipsis;animation:route-text .28s cubic-bezier(.22,.8,.26,1) both}
+.route-capsule-bars{display:flex;align-items:flex-end;gap:3px;height:16px;flex:none}
+.route-capsule-bars i{width:3.5px;height:16px;border-radius:2px;background:#ff6b62;transform-origin:bottom;animation:route-bar .8s ease-in-out infinite alternate}
+.route-capsule-bars i:nth-child(2){background:#3ecf8e;animation-delay:-.62s}
+.route-capsule-bars i:nth-child(3){animation-delay:-.44s}
+.route-capsule-bars i:nth-child(4){background:#ffd27a;animation-delay:-.26s}
+.route-capsule-mark{flex:none;color:#5fe0a5;font-size:15px}
+.route-capsule[data-state=error] .route-capsule-mark{width:8px;height:8px;border-radius:50%;background:#ff8a75}
+#stockbot-app .route-capsule button{all:unset;position:relative;flex:none;box-sizing:border-box;padding:8px 12px;border-radius:99px;background:rgba(255,255,255,.17);color:#fff;font-size:12px;font-weight:700;line-height:1;cursor:pointer;pointer-events:auto;-webkit-tap-highlight-color:transparent}
+#stockbot-app .route-capsule button::after{content:'';position:absolute;inset:-9px -5px}
+#stockbot-app .route-capsule button:active{background:rgba(255,255,255,.3)}
+#stockbot-app .route-capsule button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+#stockbot-app .route-capsule button.is-close{margin:0 -8px 0 -6px;padding:8px;background:transparent;color:rgba(255,255,255,.7)}
+.route-capsule:not(.is-on) button{pointer-events:none!important}
+/* 膠囊出來時，原本的圓按鈕先淡掉，不會露出半顆。 */
+#stockbot-app .app-header :is(.app-header-actions,.sb-outline-trigger){transition:opacity .2s cubic-bezier(.22,.8,.26,1)!important}
+#stockbot-app.route-capsule-on .app-header :is(.app-header-actions,.sb-outline-trigger){opacity:0!important;pointer-events:none!important}
+@keyframes route-bar{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
+@keyframes route-text{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+
+/* 光只轉裡面那塊，外框用遮罩留一圈；轉動交給顯示晶片，不會每格重畫。 */
+.route-ring{position:absolute;z-index:3;inset:-3px;padding:4px;border-radius:999px;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .28s cubic-bezier(.22,.8,.26,1);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.route-ring.is-on{opacity:1}
+.route-ring>i{position:absolute;left:50%;top:50%;width:106%;aspect-ratio:1;translate:-50% -50%;will-change:transform;
+  background:conic-gradient(transparent 0 50%,rgba(30,110,170,.25) 60%,#1f7ab8 80%,#39b4ff 95%,#bfe8ff 99%,transparent 100%);animation:route-spin 1.7s linear infinite}
+.route-ring[data-state=error]>i{animation:none;background:#e0694d}
+@keyframes route-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){
+  .route-capsule,.route-ring{transition-duration:0s}
+  .route-capsule-bars i,.route-capsule-text{animation:none}
+  .route-ring>i{animation:none;background:#39b4ff;opacity:.7}
+}
+@media print{.route-capsule,.route-ring{display:none!important}}

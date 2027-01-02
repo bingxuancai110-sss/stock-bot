@@ -199,12 +199,12 @@ with sync_playwright() as p:
  # SPA route keeps the current page visible and uses the shared top progress line.
  state['delay_nav']=True
  page.evaluate('window.stockBotSwitchPage("/web/leaderboard",true)')
- check('route does not insert a blocking skeleton card',page.locator('.ui-feedback-route').count()==0)
+ check('route does not insert a blocking skeleton card',page.locator('#app-page-content .route-capsule').count()==0)
  check('route keeps previous page visible and interactive',page.locator('#app-page-content').evaluate('(e)=>getComputedStyle(e).opacity==="1"&&getComputedStyle(e).pointerEvents!=="none"') and page.locator('#portfolio-v2').is_visible(),page.locator('#app-page-content').evaluate('(e)=>({opacity:getComputedStyle(e).opacity,pointerEvents:getComputedStyle(e).pointerEvents,classes:e.className})'))
  check('navigation immediately acknowledges leaderboard selection',page.locator('.app-bottom-nav a[href="/web/leaderboard"]').evaluate('(e)=>e.classList.contains("ui-nav-pending")'))
  state['delay_nav']=False;held_route().fulfill(body=ROOT.joinpath('rank-fragment.html').read_text(),content_type='text/html')
  page.wait_for_selector('#rankTabs');page.wait_for_timeout(150)
- check('route remains free of a blocking card after success',page.locator('.ui-feedback-route').count()==0)
+ check('route remains free of a blocking card after success',page.locator('#app-page-content .route-capsule').count()==0)
  check('selected destination follows the loaded page',page.locator('.app-bottom-nav a[href="/web/leaderboard"]').get_attribute('aria-current')=='page')
  check('page-specific styling follows SPA navigation',page.locator('body').get_attribute('data-app-view')=='leaderboard')
  count=len(requests);page.locator('#rankTabs [data-board=long]').click();check('period selection applies immediately',page.locator('[data-board-panel=long]').is_visible())
@@ -236,7 +236,7 @@ with sync_playwright() as p:
   check('rank no horizontal overflow '+str(width),page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
   page.screenshot(path=str(ROOT/(engine+'-rank-'+str(width)+'.png')))
  # Preserve old content and selected nav if a route fails.
- state['fail_nav']=True;page.evaluate('window.stockBotSwitchPage("/web/positions",true)');page.wait_for_selector('.ui-feedback-route[data-state=error]');state['fail_nav']=False
+ state['fail_nav']=True;page.evaluate('window.stockBotSwitchPage("/web/positions",true)');page.wait_for_selector('.route-capsule[data-state=error]');state['fail_nav']=False
  check('failed route retains current leaderboard',page.locator('#rankTabs').count()==1)
  check('failed route clears pending state',page.locator('.ui-nav-pending').count()==0 and page.locator('.ui-route-pending').count()==0)
  # Return and verify confirmation does not multiply on repeated fragments.
@@ -263,8 +263,8 @@ with sync_playwright() as p:
  edge.evaluate("var f=document.getElementById('settings-form');f.addEventListener('submit',e=>e.preventDefault(),{once:true});f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))")
  edge.clock.run_for(20);check('client-cancelled submit restores original button',not edge.locator('#settings-form button').is_disabled() and edge.locator('#settings-form button').inner_text()=='儲存設定')
  state['delay_nav']=True;edge.evaluate('window.stockBotSwitchPage("/web/leaderboard",true)');held=held_route();edge.clock.fast_forward(18001)
- check('slow navigation keeps old page and offers cancel',edge.locator('.ui-feedback-route[data-state=waiting] .ui-skeleton').count()==0 and edge.locator('.ui-feedback-route button').inner_text()=='取消等待' and edge.locator('#settings-form').is_visible())
- edge.locator('.ui-feedback-route button').click();edge.clock.run_for(40);check('cancel restores old page and pending navigation',edge.locator('#settings-form').count()==1 and edge.locator('.ui-nav-pending').count()==0)
+ check('slow navigation keeps old page and offers cancel',edge.locator('.route-capsule[data-state=slow] button').inner_text()=='取消' and edge.locator('#settings-form').is_visible())
+ edge.locator('.route-capsule button').click();edge.clock.run_for(40);check('cancel restores old page and pending navigation',edge.locator('#settings-form').count()==1 and edge.locator('.ui-nav-pending').count()==0)
  try:held.fulfill(body=ROOT.joinpath('rank-fragment.html').read_text(),content_type='text/html')
  except Exception:pass
  # Two quick navigation requests: stale completion cannot replace the newer page.

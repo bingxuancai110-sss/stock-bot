@@ -1719,14 +1719,6 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
 <style id="stockbot-v2-template">{STOCKBOT_V2_TEMPLATE_CSS}</style>
 <style id="hv2-global">{_HV2_GLOBAL_CSS}</style>
 <style id="internal-top-loading">
-/* 換頁、換篩選時唯一的進度線：先快後慢往前走，內容到了補滿再淡掉。 */
-#page-nav-loader{{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);z-index:2147483001;height:2.5px;overflow:hidden;opacity:0;transition:opacity .2s cubic-bezier(.22,.8,.26,1);pointer-events:none}}
-#page-nav-loader.show{{opacity:1}}
-#page-nav-loader-bar{{height:100%;border-radius:0 3px 3px 0;background:var(--st-accent,var(--sb-app-primary,#245B82));transform:scaleX(0);transform-origin:left}}
-#page-nav-loader.show #page-nav-loader-bar{{animation:nav-line-advance 14s linear both}}
-#page-nav-loader.done #page-nav-loader-bar{{animation:none;transform:scaleX(1);transition:transform .2s cubic-bezier(.22,.8,.26,1)}}
-@keyframes nav-line-advance{{0%{{transform:scaleX(.04)}}3%{{transform:scaleX(.3)}}10%{{transform:scaleX(.52)}}28%{{transform:scaleX(.72)}}60%{{transform:scaleX(.86)}}100%{{transform:scaleX(.94)}}}}
-@media(prefers-reduced-motion:reduce){{#page-nav-loader.show #page-nav-loader-bar{{animation:none;transform:scaleX(.6)}}}}
 /* Final iOS touch-state override: prevent the dark flash on holdings cards. */
 .home-holdings-preview .home-holding-card > .home-holding-trigger,
 .home-holdings-preview .home-holding-card > .home-holding-trigger:active,
@@ -1781,7 +1773,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 @media(prefers-reduced-motion:reduce){{#app-page-content.app-page-enter :is(.daily-fast-hero,.daily-hero,.home-portfolio-card,.daily-fast-card,.portfolio-chart-card,.daily-operation-report,.position-card,.position-fast-card,.holding-card,.rank-situation,.rank-spotlight,.rank-card,.wb-row,.wb-row-wrap,.more-group,.trade-row,.watchlist-row),#app-page-content.app-page-enter .market-chart-card,.market-page-enter .market-chart-card,.market-chart-card.is-fullscreen,.app-bottom-nav a.on{{animation:none!important;transition:none!important;transform:none!important}}}}
 </style>
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style><!--/shell-->
-<link rel="stylesheet" href="/static/ui-feedback.css?v=20270102-2">
+<link rel="stylesheet" href="/static/ui-feedback.css?v=20270102-3">
 <link rel="stylesheet" href="/static/app-shell.css?v=layout-0102">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-18">
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-0102">
@@ -1795,9 +1787,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-stock.js?v=1"></script>
 <script defer src="/static/motion-etf.js?v=1"></script>
 <script defer src="/static/motion-hand.js?v=2"></script>
-<script defer src="/static/ui-feedback.js?v=20270102-1"></script>
+<script defer src="/static/ui-feedback.js?v=20270102-2"></script>
 <script defer src="/static/app-experience.js?v=nav-1231c"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=5">
+<link rel="stylesheet" href="/static/route-capsule.css?v=1">
 <script defer src="/static/page-skeleton.js?v=6"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=2">
 <script defer src="/static/pull-refresh.js?v=4"></script>
@@ -1840,37 +1833,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/onboarding-tour.js?v=home-1230"></script>
 <script defer src="/static/push-invite.js?v=4"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
-<div id="page-nav-loader" aria-hidden="true"><div id="page-nav-loader-bar"></div></div>
+<script src="/static/route-capsule.js?v=1"></script>
 <script id="internal-top-loading-js">
 (function(){{
-  const loader=document.getElementById('page-nav-loader');
-  if(!loader)return;
-  const bar=document.getElementById('page-nav-loader-bar');
-  let active=false,hideTimer=0,workbenchNavigationPending=false;
-
-  window.showPageNavLoader=function(){{
-    window.clearTimeout(hideTimer);
-    if(active)return;              // 同一次換頁可能被叫兩次，線不要退回起點。
-    active=true;
-    loader.classList.remove('show','done');
-    void bar.offsetWidth;
-    loader.classList.add('show');
-  }};
-
-  window.finishPageNavLoader=function(){{
-    window.clearTimeout(hideTimer);
-    if(!active){{loader.classList.remove('show','done');return;}}
-    active=false;
-    // 先停在目前的位置，再補滿。
-    bar.style.transform=getComputedStyle(bar).transform;
-    loader.classList.add('done');
-    void bar.offsetWidth;
-    bar.style.transform='';
-    hideTimer=window.setTimeout(function(){{
-      loader.classList.remove('show');
-      hideTimer=window.setTimeout(function(){{loader.classList.remove('done');}},220);
-    }},200);
-  }};
+  let workbenchNavigationPending=false;
 
   // 持股五大因子放在持久 shell，fragment 導航後仍可用；避免長 inline JS 造成 HTML 引號解析錯誤。
   (function(){{
@@ -1923,19 +1889,19 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if(a.matches('[data-im-local-view]')&&a.closest('#industry-map[data-im-local-ready]'))return;
     // 新手導覽按鈕在同一頁打開導覽卡、不換頁；不能叫出換頁計時，否則它永遠不會收起（曾卡 346 秒）。
     if(a.closest('[data-sb-tour-start]'))return;
-    if(a.dataset && a.dataset.appNav === '1')return; // SPA／分頁導覽由 switchAppPage 統一顯示單一頂部進度條。
-    showPageNavLoader();
+    if(a.dataset && a.dataset.appNav === '1')return; // SPA／分頁導覽由 switchAppPage 統一顯示。
+    showPageNavLoader('打開頁面');
   }},true);
 
   try{{
     var bootQuery=new URLSearchParams(location.search);
     if(location.pathname==='/web/workbench'&&bootQuery.get('_nav')==='1'){{
       workbenchNavigationPending=true;
-      window.showPageNavLoader();
+      window.showPageNavLoader('打開選股');
     }}
   }}catch(ignore){{}}
   window.addEventListener('pageshow',function(){{
-    if(!workbenchNavigationPending)finishPageNavLoader();
+    if(!workbenchNavigationPending)finishPageNavLoader(true);
   }});
 }})();
 </script><div class="site-shell" id="stockbot-shell"><div class="wrap">
@@ -2300,7 +2266,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     appContent.classList.remove('app-page-loading');
     if (window.StockBotUI) window.StockBotUI.routeEnd(null);
     window.StockBotExperience?.finishNavigation?.();
-    finishTopNavLoading();
+    window.finishPageNavLoader?.(true);
   }}
 
   function stopPagePreload() {{
@@ -2732,7 +2698,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if (!appRouteKeys[target.pathname]) {{
       if (appNavBusy) cancelAppPageRequest();
       var fullRouteTitle = appTitles[target.pathname] || '頁面';
-      if (window.showPageNavLoader) window.showPageNavLoader();
+      if (window.showPageNavLoader) window.showPageNavLoader('打開' + fullRouteTitle);
       if (window.StockBotUI) window.StockBotUI.routeStart('正在開啟' + fullRouteTitle + '…', target.pathname);
       if (routeChanged) window.StockBotExperience?.handoffNavigation?.(target.pathname, tabDirection);
       window.location.assign(target.pathname + target.search);
@@ -2752,18 +2718,21 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var requestUrl = target.pathname + '?' + target.searchParams.toString();
     var navStartedAt = performance.now();
     var routeTitle = appTitles[target.pathname] || '頁面';
-    if (!warmFragment && window.showPageNavLoader) window.showPageNavLoader();
+    var cancelRoute = controller ? function() {{
+      if (navSeq !== appNavSeq) return;
+      if (matchingPreload) matchingPreload.controller.abort();
+      if (window.StockBotUI) window.StockBotUI.routeEnd(false);
+      cancelAppPageRequest();
+    }} : null;
+    if (warmFragment) window.finishPageNavLoader?.(true);
+    else window.showPageNavLoader?.((routeChanged ? '打開' : '更新') + routeTitle, cancelRoute);
     var routeLoadTimedOut = false;
     var routeLoadTimeoutId = null;
     appContent.setAttribute('aria-busy', 'true');
     appContent.classList.add('app-page-loading');
     var retry = function() {{ switchAppPage(retryHref, pushState, replaceEtfResearch); }};
     if (window.StockBotUI && warmFragment) window.StockBotUI.routeEnd(null);
-    if (window.StockBotUI && !warmFragment && !inlineEtf) window.StockBotUI.routeStart('正在開啟' + routeTitle + '…', target.pathname, controller ? function() {{
-      if (navSeq !== appNavSeq) return;
-      if (matchingPreload) matchingPreload.controller.abort();
-      cancelAppPageRequest();
-    }} : null, retry, target.href);
+    if (window.StockBotUI && !warmFragment && !inlineEtf) window.StockBotUI.routeStart('正在開啟' + routeTitle + '…', target.pathname, target.href);
     if (warmFragment && routeChanged) window.StockBotExperience?.previewNavigation?.(target.pathname);
     function requestPage() {{
       if (navSeq !== appNavSeq || (controller && controller.signal.aborted)) return Promise.resolve(null);
@@ -2897,7 +2866,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       .catch(function(error) {{
         if (navSeq !== appNavSeq) return;
         window.StockBotExperience?.finishNavigation?.();
-        if (window.StockBotUI) window.StockBotUI.routeEnd(false, routeLoadTimedOut ? '等太久沒有回應' : navigator.onLine === false ? '目前沒有網路' : '這次沒有連上', retry);
+        if (window.StockBotUI) window.StockBotUI.routeEnd(false);
+        window.failPageNavLoader?.(routeLoadTimedOut ? '等太久沒有回應' : navigator.onLine === false ? '目前沒有網路' : '這次沒有連上', retry);
         if (error && error.name === 'AbortError' && !routeLoadTimedOut) {{
           if (window.finishPageNavLoader) window.finishPageNavLoader();
           hideLocalPageLoading();

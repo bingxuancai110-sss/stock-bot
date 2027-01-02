@@ -2702,15 +2702,6 @@ body.auth-entry-page .app-header .page-back,
     padding-top: calc(env(safe-area-inset-top, 0px) + 125px) !important;
     padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important;
   }
-  #page-nav-progress-card.show {
-    top: calc(env(safe-area-inset-top, 0px) + 108px) !important;
-    padding: 8px 10px !important;
-  }
-}
-@media (min-width: 700px) {
-  #page-nav-progress-card.show {
-    top: 108px !important;
-  }
 }
 
 '''

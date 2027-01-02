@@ -65,7 +65,7 @@ html body a.ui-nav-pending::after{content:'';position:absolute;bottom:3px;left:c
 #stockbot-app #stockbot-shell #app-page-content .ui-bound-skeleton{min-height:110px;background:#edf3ef;border-radius:12px}
 
 @media(prefers-reduced-motion:reduce){:root{--sb-feedback-press:0ms;--sb-feedback-expand:0ms;--sb-feedback-page:0ms;--sb-feedback-number:0ms}.ui-skeleton::after,.ui-status-spinner,.ui-chart-period,.ui-rank-enter,.ui-rank-moved{animation:none!important}#stockbot-app #stockbot-shell #app-page-content :is(.ui-pressed,.ui-selected-control){transition:none!important;transform:none!important}}
-@media print{.ui-route-note,.ui-chart-readout,.ui-form-status,.ui-number-tween{display:none!important}.ui-number-source,.ui-number-source *{color:inherit!important;-webkit-text-fill-color:currentColor!important}#app-page-content :is(.position-journal,.rank-chart-panel){content-visibility:visible!important;contain-intrinsic-size:none!important}#stockbot-app #stockbot-shell #app-page-content details.ui-disclosure{height:auto!important;overflow:visible!important}}
+@media print{.ui-chart-readout,.ui-form-status,.ui-number-tween{display:none!important}.ui-number-source,.ui-number-source *{color:inherit!important;-webkit-text-fill-color:currentColor!important}#app-page-content :is(.position-journal,.rank-chart-panel){content-visibility:visible!important;contain-intrinsic-size:none!important}#stockbot-app #stockbot-shell #app-page-content details.ui-disclosure{height:auto!important;overflow:visible!important}}
 /* Initial document load: one composed full-screen motion scene, never a stack of skeleton cards. */
 /* One restrained launch animation; page switches retain the existing thin progress rail. */
 html body#stockbot-app #stockbot-shell #app-page-content:has(#loading.market-loading-screen:not(.is-hidden)){animation:none!important;transform:none!important;filter:none!important;contain:none!important}
@@ -521,10 +521,6 @@ html body#stockbot-app #stockbot-shell .more-item:active{background:#eaf1f3!impo
 
 
 /* Route transitions: signal navigation immediately without covering the page. */
-@keyframes sb-route-progress {
-  0% { transform: translateX(-125%); }
-  100% { transform: translateX(240%); }
-}
 @keyframes sb-route-nav-spin {
   to { transform: rotate(360deg); }
 }
@@ -619,31 +615,6 @@ body#stockbot-app .app-bottom-nav .bottom-inner>a:active{transform:none!importan
   #stockbot-app #app-page-content :is(.ui-chart-period,.ui-rank-enter){animation:none!important}
 }
 
-/* 等資料時的呈現：頂端一條進度線，要被換掉的那幾塊淡下來慢慢呼吸；
-   等比較久或沒連上，才把標題下方的日期換成一行字，不另外蓋東西在內容上。 */
-#stockbot-app #app-page-content .ui-refreshing{animation:ui-refreshing 1.5s ease-in-out .12s infinite alternate}
-@keyframes ui-refreshing{0%{opacity:.62}100%{opacity:.34}}
-#stockbot-app #app-page-content .ui-refreshed{animation:ui-refreshed 280ms cubic-bezier(.22,.8,.26,1)}
-@keyframes ui-refreshed{from{opacity:.5}to{opacity:1}}
-.ui-route-note{display:flex;align-items:center;gap:8px;min-width:0;color:var(--st-ink-soft,var(--sb-app-muted,#5f7482));font-size:12px;font-weight:650;line-height:16px;white-space:nowrap}
-.ui-route-note>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-#stockbot-app .ui-route-note>button{all:unset;position:relative;flex:none;cursor:pointer;color:var(--st-accent,var(--sb-app-primary,#245b82));font-weight:800;-webkit-tap-highlight-color:transparent}
-#stockbot-app .ui-route-note>button::after{content:'';position:absolute;inset:-14px -12px}
-#stockbot-app .ui-route-note>button:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:4px}
-#stockbot-app .ui-route-note>button+button{color:inherit}
-.ui-route-note[data-state=error]{color:#a8452f}
-:root:is([data-ui-theme=night],[data-ui-theme=neon]) .ui-route-note[data-state=error]{color:#ffb09c}
-.ui-route-note[data-state=error]::before{content:'';width:6px;height:6px;flex:none;border-radius:50%;background:currentColor}
-html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header>.ui-route-note{grid-area:date!important;align-self:center!important;position:relative;z-index:2}
-html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header:has(>.ui-route-note) .dateline{visibility:hidden!important}
-html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header:has(>.ui-route-note) h1{transform:none!important;opacity:1!important}
-.ui-route-note.is-floating{position:fixed;z-index:2147483000;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;translate:-50% 0;max-width:calc(100vw - 32px);box-sizing:border-box;padding:9px 16px;border-radius:999px;background:var(--st-surface,#fff);box-shadow:0 2px 12px rgba(20,35,45,.14)}
-.ui-route-note>*{animation:ui-note-in 280ms cubic-bezier(.22,.8,.26,1) both}
-@keyframes ui-note-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){
-  #stockbot-app #app-page-content .ui-refreshing{animation:none!important;opacity:.5}
-  #stockbot-app #app-page-content .ui-refreshed,.ui-route-note>*{animation:none!important}
-}
 /* Retain the launch illustration without the perpetual jumping bars. */
 #stockbot-app #stockbot-shell #app-page-content #loading .market-loader-chart i{animation:none!important}
 

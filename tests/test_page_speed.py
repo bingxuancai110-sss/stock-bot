@@ -2,6 +2,7 @@
 import re
 import threading
 import time
+from pathlib import Path
 
 from tests.main_function_loader import source
 
@@ -485,3 +486,25 @@ def test_notifications_full_page_opens_with_the_loading_shell():
     src = source()
     shells = re.search(r"(?ms)direct_shells = \{.*?\n        \}", src)[0]
     assert '"/web/notifications": ("通知台", "notifications"' in shells
+
+
+def test_every_route_uses_the_capsule_and_nav_light():
+    root = Path(__file__).resolve().parents[1]
+    src = source()
+    js = (root / "static" / "route-capsule.js").read_text(encoding="utf-8")
+    css = (root / "static" / "route-capsule.css").read_text(encoding="utf-8")
+    assert '<script src="/static/route-capsule.js?v=' in src and "/static/route-capsule.css?v=" in src
+    for name in ("showPageNavLoader", "finishPageNavLoader", "failPageNavLoader"):
+        assert f"window.{name} = function" in js
+    assert "'取消'" in js and "'重試'" in js and "SLOW = 5000" in js
+    assert "prefers-reduced-motion:reduce" in css
+    # 舊的右下角方塊、跳秒數和重複的進度線不要再回來。
+    styles = "".join(path.read_text(encoding="utf-8") for path in (root / "static").glob("*.css"))
+    for old in ("page-nav-progress", "page-nav-loader", "已等待 0.0 秒", "sb-route-progress 950ms", "experience-route-status"):
+        assert old not in src and old not in styles, old
+
+
+def test_filters_go_back_when_the_new_data_never_arrived():
+    js = (Path(__file__).resolve().parents[1] / "static" / "ui-feedback.js").read_text(encoding="utf-8")
+    # 只有取消或沒連上才退回；連續換兩個篩選時，第二次的選擇不能被第一次的收尾洗掉。
+    assert "if (ok === false && old.form && old.form.isConnected) old.form.reset();" in js
