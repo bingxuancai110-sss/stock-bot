@@ -47,6 +47,9 @@ _HEADERS = {"User-Agent": "Mozilla/5.0"}
 SHARES_URLS = (("https://openapi.twse.com.tw/v1/opendata/t187ap03_L", "公司代號", "已發行普通股數或TDR原股發行股數"),
                ("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O", "SecuritiesCompanyCode", "IssueShares"))
 TOTAL_RETURN_URL = "https://www.twse.com.tw/rwd/zh/TAIEX/MFI94U"
+ETF = "0050"                # 真實成績拿它來比
+ETF_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY"
+EXRIGHT_URL = "https://www.twse.com.tw/rwd/zh/exRight/TWT49U"
 
 
 # ── 抓資料 ──
@@ -104,6 +107,78 @@ def fetch_total_return(month, http):
     for day, value in res.json().get("data") or []:
         year, number, date_ = day.strip().split("/")
         out[f"{int(year) + 1911}{number}{date_}"] = quarterly_financials._num(value)
+    return out
+
+
+def fetch_etf(month, http):
+    """0050 一個月的日成交：{日期: [當天漲跌, 開盤, 收盤]}，含息。
+
+    除息日證交所的漲跌寫 X0.00（不比價），改用除息參考價算，配的息才不會漏掉。
+    """
+    res = http.get(ETF_URL, params={"date": month + "01", "stockNo": ETF, "response": "json"}, headers=_HEADERS, timeout=15)
+    res.raise_for_status()
+    rows, marked = {}, []
+    for row in res.json().get("data") or []:
+        year, number, date_ = row[0].strip().split("/")
+        day = f"{int(year) + 1911}{number}{date_}"
+        opened, close = quarterly_financials._num(row[3]), quarterly_financials._num(row[6])
+        diff = str(row[7]).strip()
+        if not opened or not close:
+            continue
+        if diff.startswith("X"):
+            marked.append(day)
+            rows[day] = [0.0, opened, close]
+        else:
+            move = quarterly_financials._num(diff.lstrip("+")) or 0.0
+            rows[day] = [round(close / (close - move) - 1, 6), opened, close]
+    if marked:
+        res = http.get(EXRIGHT_URL, params={"startDate": marked[0], "endDate": marked[-1], "response": "json"},
+                       headers=_HEADERS, timeout=15)
+        res.raise_for_status()
+        payload = res.json()
+        if payload.get("stat") != "OK":
+            raise ValueError("除權息參考價讀不到")
+        for row in payload.get("data") or []:
+            if str(row[1]).strip() != ETF:
+                continue
+            year, number, date_ = re.findall(r"\d+", row[0])
+            day, reference = f"{int(year) + 1911}{number}{date_}", quarterly_financials._num(row[4])
+            if day in marked and reference:
+                rows[day][0] = round(rows[day][2] / reference - 1, 6)
+    return rows
+
+
+def fill_etf(state, book, http):
+    """開始記帳後的每一天都要有 0050。回傳是否齊了；抓不到下次再補。"""
+    saved = state.setdefault("etf", {})
+    missing = [point[0] for point in book["curve"][1:] if point[0] not in saved]
+    for month in sorted({d[:6] for d in missing}):
+        try:
+            rows = fetch_etf(month, http)
+        except Exception as exc:
+            print(f"每月換 {ETF} 收盤暫時抓不到：{type(exc).__name__}", flush=True)
+            continue
+        saved.update({d: rows[d] for d in missing if d in rows})
+    return all(d in saved for d in missing)
+
+
+def record(book, etf):
+    """真實成績：[[日期, 名單, 0050]]，第一筆是開始買的那天、兩邊都是 1。
+
+    0050 跟名單同一天開盤買、算一樣的買進成本。某天 0050 還沒抓到，兩邊都只算到前一天，期間才一致。
+    """
+    points = book["curve"][1:]
+    if not points or points[0][0] not in etf:
+        return []
+    start, base = points[0][0], book["curve"][0][1]
+    out, value = [[start, 1.0, 1.0]], None
+    for point in points:
+        row = etf.get(point[0])
+        if not row:
+            break
+        move, opened, close = row
+        value = (1 - swing_list.BUY_COST) * close / opened if value is None else value * (1 + move)
+        out.append([point[0], point[1] / base, round(value, 5)])
     return out
 
 
@@ -447,12 +522,15 @@ def update(state, now: datetime, store, http, is_trading_day=swing_list._weekday
         return state, False, "每月換 等波段收盤"
     last = days[-1]
     book = state.get("book")
+    etf_ready = True
     if book:
         _catch_up(state, book, days, store, http)
+        if state.get("watch") is None:
+            etf_ready = fill_etf(state, book, http)
     due = book is None or signal_due(book, last, now)
     if not due:
         waits = int(last[6:]) >= SIGNAL_DAY and (book["signal_day"] or "")[:6] != last[:6]
-        return state, not waits, f"每月換 持有 {len(book['holdings'])} 檔" + ("，等晚上選股" if waits else "")
+        return state, not waits and etf_ready, f"每月換 持有 {len(book['holdings'])} 檔" + ("，等晚上選股" if waits else "")
 
     span = fill_prices(state, days, store, http, day_budget, is_trading_day)
     months = _months_back(last, REV_MONTHS)
@@ -644,7 +722,13 @@ def _row(stock, code, number, month, held=None, marks=(), new=False):
             '<div data-flow><small>正在讀取法人買賣…</small></div></div></details>')
 
 
-def _hero(book, times, started):
+def _money(value):
+    """每 10 萬元現在賺賠多少。"""
+    amount = round((value - 1) * 100000)
+    return "沒賺沒賠" if not amount else f'{"賺" if amount > 0 else "賠"} {abs(amount):,} 元'
+
+
+def _hero(book, times, started, real, today, is_trading_day):
     pending = to_buy(book) if book else []
     if book and (book["sell"] or pending):
         words = [f"{word} {n} 檔" for word, n in (("賣", len(book["sell"])), ("買", len(pending))) if n]
@@ -652,22 +736,29 @@ def _hero(book, times, started):
     elif started and book["holdings"]:
         now, why = f'抱著 {len(book["holdings"])} 檔', "照名單抱，這個月不用動。"
     else:
-        now, why = "還沒開始買", "等下次選股再進場，成績也從那天開始記。"
-    curve = book["curve"] if book else []
-    if started and len(curve) > 1:
-        board = swing_list.scoreboard(book)
-        word, tone, gap = swing_list._verdict(board["mine"], board["market"])
-        head = "和大盤平手" if word == "平手" else f'<em class="{tone}">{word}大盤 {abs(gap):.1f}%</em>'
-        mine, market = [c[1] / curve[0][1] for c in curve], [c[2] / curve[0][2] for c in curve]
-        low, high = min(mine + market), max(mine + market)
-        body = (f'<small>{_md(curve[0][0])} 到 {_md(curve[-1][0])} 收盤</small><h3>{head}</h3>'
-                f'<div class="sw-vs"><div><small><i class="me"></i>{NAME}</small><b>{(mine[-1] - 1) * 100:+.1f}%</b></div>'
-                f'<div><small><i></i>大盤</small><b>{(market[-1] - 1) * 100:+.1f}%</b></div></div>'
-                '<svg class="sw-curve" viewBox="0 0 320 64" preserveAspectRatio="none" role="img" aria-label="成長不追貴和大盤的走勢">'
-                f'<path pathLength="1" stroke="rgba(255,255,255,.42)" d="{_line(market, 320, 64, low, high)}"/>'
-                f'<path pathLength="1" stroke="#8FD3F0" d="{_line(mine, 320, 64, low, high)}"/></svg>')
+        now, why = "還沒開始買", "等下次選股再進場。"
+    if real:
+        _, mine, etf = real[-1]
+        word, tone, gap = swing_list._verdict(mine - 1, etf - 1)
+        head = f"和 {ETF} 平手" if word == "平手" else f'<em class="{tone}">{word} {ETF} {abs(gap):.1f}%</em>'
+        lines = [[p[i] for p in real] for i in (1, 2)]
+        low, high = min(lines[0] + lines[1]), max(lines[0] + lines[1])
+        body = (f'<small>真實成績・{_md(real[0][0])} 開盤到 {_md(real[-1][0])} 收盤</small><h3>{head}</h3>'
+                f'<div class="sw-vs"><div><small><i class="me"></i>{NAME}</small><b>{(mine - 1) * 100:+.1f}%</b></div>'
+                f'<div><small><i></i>{ETF} 含息</small><b>{(etf - 1) * 100:+.1f}%</b></div></div>'
+                f'<svg class="sw-curve" viewBox="0 0 320 64" preserveAspectRatio="none" role="img" aria-label="{NAME}和 {ETF} 的走勢">'
+                f'<path pathLength="1" stroke="rgba(255,255,255,.42)" d="{_line(lines[1], 320, 64, low, high)}"/>'
+                f'<path pathLength="1" stroke="#8FD3F0" d="{_line(lines[0], 320, 64, low, high)}"/></svg>'
+                f'<p>各放 10 萬元：名單{_money(mine)}，{ETF} {_money(etf)}。</p>')
     else:
-        body = f"<small>每月換一次・買 {SIZE} 檔</small><h3>{NAME}</h3><p>營收長得快、股價又不貴的股票。</p>"
+        # 第一次買進的日子：已經選好就是下一個開盤日，還沒選就是下次選股的隔天
+        if started:
+            first = _next_open(datetime.strptime(book["curve"][-1][0], "%Y%m%d").date(), is_trading_day)
+        else:
+            first = _next_open(next_signal(today - timedelta(days=1), is_trading_day), is_trading_day)
+        begin = (f"真實成績還在整理 {ETF} 的資料。" if started and len(book["curve"]) > 1
+                 else f"真實成績從 {swing_list._day_word(first)}開盤買進起算，和 {ETF} 一起比。")
+        body = f"<small>每月換一次・買 {SIZE} 檔</small><h3>{NAME}</h3><p>營收長得快、股價又不貴的股票。{begin}</p>"
     rows = "".join(f"<dt>{name}</dt><dd>{text}</dd>" for name, text in times)
     return f'<div class="sw-hero">{body}<div class="sw-now"><b>{now}</b><p>{why}</p><dl class="sw-next">{rows}</dl></div></div>'
 
@@ -741,7 +832,8 @@ def render_panel(state, today: date, is_trading_day=swing_list._weekday, foot=""
     book, watch, month = state.get("book"), state.get("watch"), state.get("month")
     times = schedule(state, today, is_trading_day)
     started = bool(book) and watch is None
-    parts = [_hero(book, times, started)]
+    real = record(book, state.get("etf") or {}) if started else []
+    parts = [_hero(book, times, started, real, today, is_trading_day)]
     if started:
         moves = _actions(book, foot)
         parts.append(moves)
@@ -753,7 +845,8 @@ def render_panel(state, today: date, is_trading_day=swing_list._weekday, foot=""
             parts.append(f'<div class="sw-card"><h4>現在抱的 {len(held)} 檔<small data-live-cap>{_md(book["curve"][-1][0])} 收盤</small></h4>{rows}{"" if moves else foot}</div>')
         if book["swap"]:
             parts.append(_swap_card(book))
-        parts.append(swing_list._month_card(book))
+        if real:
+            parts.append(swing_list._month_card({**book, "curve": real}, ETF))
     elif watch:
         rows = "".join(_row(p, p["code"], n, month) for n, p in enumerate(watch, 1))
         parts.append(f'<div class="sw-card"><h4>目前前 {len(watch)} 名・先不買<small data-live-cap>{_md(state["watch_day"])} 收盤</small></h4>{rows}'
@@ -763,5 +856,5 @@ def render_panel(state, today: date, is_trading_day=swing_list._weekday, foot=""
         parts.append(f'<div class="sw-card"><h4>第一次要整理資料</h4><p class="sw-note" style="margin:0 0 10px">收盤 {min(have, PRICE_DAYS)}/{PRICE_DAYS} 天、'
                      f"營收 {pages}/{REV_PAGES} 個月，大約要一兩個小時。</p></div>")
     parts += [_years(), _sizes(), _rules(), _log_card(book) if started else "",
-              '<p class="sw-note">成績用開盤價成交計算，已扣手續費、稅和滑價，大盤含股息。這是照規則跑的模擬紀錄，不會下單，也不是投資建議。</p>']
+              '<p class="sw-note">成績用開盤價成交計算，已扣手續費、稅和滑價，0050 和回測的大盤都含股息。這是照規則跑的模擬紀錄，不會下單，也不是投資建議。</p>']
     return "".join(parts)
