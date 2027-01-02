@@ -164,17 +164,26 @@ def test_waits_for_late_companies_and_picks_when_they_arrive(world):
 
 def test_last_call_picks_and_says_who_is_missing(world):
     state = world[1]
-    drop(world[2], CODES[-1])
+    del world[2].rows["sii"][CODES[0]]               # 排第一名，但沒公布
     state, done, _ = run(world, state, 12, 8, 10)
     assert not done
     state, done, _ = run(world, state, 12, 8, 16)
     assert done and state["short"]["n"] == 1
     extra = next(n for n in state["news"] if n["event_key"] == "short")
-    assert "1 家沒公布12 月營收" in extra["title"].replace(" 12", "12") and CODES[-1] in extra["detail"]
+    assert CODES[0] not in [p["code"] for p in state["book"]["buy"]] and len(M.to_buy(state["book"])) == 10
+    assert "1 家沒公布12 月營收" in extra["title"].replace(" 12", "12") and CODES[0] in extra["detail"]
     title, body = M.push_text(state["news"], True)
     assert title == "9 點開盤換股" and "有 1 家沒公布" in body
     page = M.render_panel(state, D.date(2027, 1, 12))
-    assert "選股時還有 1 家沒公布" in page and CODES[-1] in page
+    assert "選股時還有 1 家沒公布" in page and CODES[0] in page
+
+
+def test_held_company_that_is_late_is_not_sold_for_the_missing_number():
+    book = M.new_book("20270210", 100.0)
+    for n in (1, 25, 26):
+        book["holdings"][CODES[n - 1]] = {**pick(n), "value": 0.1, "growth": 1.0, "day": "20270112"}
+    M.rebalance(book, "20270211", [pick(n) for n in range(1, 31)], {}, {CODES[24]})
+    assert list(book["sell"]) == [CODES[25]]
 
 
 def test_too_many_missing_or_site_down_postpones_instead_of_picking(world):

@@ -44,7 +44,7 @@ SIGNAL_DAY = 11             # 上個月營收 10 日前公布
 READY_AT = clock(20, 30)    # 10 日遇假日會順延到當天，晚一點選才收得齊
 # 當晚營收還沒收齊就等到隔天早上：公布期限已過，9 點前選好照樣趕得上開盤買
 MORNING = clock(8, 0)
-LAST_CALL = clock(8, 15)    # 到這時還缺幾家就照選，並寫出缺哪些
+LAST_CALL = clock(8, 15)    # 到這時還沒公布的就跳過，選其他的，並寫出缺哪些
 TOO_LATE = clock(8, 50)     # 再晚就來不及開盤買，改等收盤後
 SHORT_MAX = 0.05            # 缺超過這個比例就不選
 STATE_KEY = "monthly_list:state"
@@ -449,8 +449,11 @@ def step(book, day, snapshot, market=None):
     book["curve"] = (book["curve"] + [[day, round(equity(book), 5), round(book["curve"][-1][2] * (1 + market), 5)]])[-1200:]
 
 
-def rebalance(book, day, ranked, failed=None):
-    """選股日：前 20 名續抱，掉出去的賣，空位由前面的名次補。"""
+def rebalance(book, day, ranked, failed=None, late=()):
+    """選股日：前 20 名續抱，掉出去的賣，空位由前面的名次補。
+
+    late：過了期限還沒公布營收的。不買；已經抱著的不因為少了這個數字掉名次就賣。
+    """
     by_code = {p["code"]: p for p in ranked}
     book["signal_day"], book["sell"] = day, {}
     for code, held in book["holdings"].items():
@@ -459,13 +462,13 @@ def rebalance(book, day, ranked, failed=None):
             held.update({k: now[k] for k in FACTS})
         if not now:
             book["sell"][code] = (failed or {}).get(code, "成交或股價太低")
-        elif now["place"] > KEEP_PLACE:
+        elif now["place"] > KEEP_PLACE and code not in late:
             book["sell"][code] = f'掉到第 {now["place"]} 名'
     if not book["holdings"]:
         book["cash"] = book["cash"] or 1.0
     staying = [code for code in book["holdings"] if code not in book["sell"]]
     # 多留幾名當候補：開盤就漲停買不到時往下遞補
-    book["buy"] = [p for p in ranked if p["code"] not in book["holdings"]][:SIZE + KEEP_PLACE] if len(staying) < SIZE else []
+    book["buy"] = [p for p in ranked if p["code"] not in book["holdings"] and p["code"] not in late][:SIZE + KEEP_PLACE] if len(staying) < SIZE else []
     book["swap"] = {"day": day, "sell": [book["holdings"][c]["name"] for c in book["sell"]], "buy": [p["name"] for p in to_buy(book)],
                     "keep": [book["holdings"][c]["name"] for c in staying]}
 
@@ -606,7 +609,8 @@ def update(state, now: datetime, store, http, is_trading_day=swing_list._weekday
         return state, True, f"每月換 資料齊了，過關 {len(ranked)} 檔"
     if state.pop("watch", None) is not None:        # 第一次正式選股，成績從今天起算
         state["book"] = book = new_book(last, book["index"])
-    rebalance(book, last, ranked, failed)
+    late = {code for code in revenue_feed.expected(store.load(day_key(last))["r"]) if code not in feed["now"]}
+    rebalance(book, last, ranked, failed, late)
     state["short"] = status if status["n"] else None
     state["news"] = (news_for(book, last) + _short_news(status, last) + (state.get("news") or []))[:60]
     return state, True, f"每月換 選好了：賣 {len(book['sell'])}、買 {len(to_buy(book))}"
@@ -629,7 +633,7 @@ def _short_news(status, day):
     """選股時還缺幾家：寫進通知台，不要默默選。"""
     if not status["n"]:
         return []
-    return [_info(day, "short", f'選股時有 {status["n"]} 家沒公布{_month_word(status["month"])}', f"{_names(status)}。這幾家的名次會偏低。")]
+    return [_info(day, "short", f'選股時有 {status["n"]} 家沒公布{_month_word(status["month"])}', f"{_names(status)}。這次不買這幾家。")]
 
 
 def _tell_postponed(state, day, month, store):
@@ -919,7 +923,7 @@ def _revenue_card(state, status, today, is_trading_day):
         return ""
     have, when = status["total"] - status["n"], datetime.strptime(status["at"], revenue_feed.STAMP)
     if picked:
-        text = f'選股時還有 {status["n"]} 家沒公布，這幾家的名次會偏低。'
+        text = f'選股時還有 {status["n"]} 家沒公布，這次不買這幾家。'
     elif not status["n"]:
         text = f'{have:,} 家都公布了，可以照時間選股。'
     else:
