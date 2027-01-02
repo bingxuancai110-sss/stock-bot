@@ -190,10 +190,10 @@
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .rows > .row { border-color:var(--st-sep) !important; }
 
 /* ───────────── 11. 產業地圖、美股輪動 ───────────── */
-:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.wbx-views .wbx-tab,.vs-table :is(th,td,button),.vs-h button,a.im-more,.im-leader-columns li a,#wb-rows a.hc-it) { background:transparent !important; }
+:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .vs-chips:not(.vs-groups) > button[aria-pressed="true"] { background:var(--vs-tb) !important; color:var(--st-surface) !important; -webkit-text-fill-color:currentColor !important; }
+:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.wbx-views .wbx-tab,.vs-h button,.vs-row,.vs-pop button,a.im-more,.im-leader-columns li a,#wb-rows a.hc-it) { background:transparent !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .wbx-views .wbx-tab { color:var(--st-ink-soft) !important; -webkit-text-fill-color:currentColor !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .wbx-views .wbx-tab.wbx-cur { color:var(--st-ink) !important; }
-:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .vs-table td.best { background:color-mix(in srgb,var(--st-accent) 13%,transparent) !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.pair-slot,.pair-tabs,.pair-readout,.pair-gap,.pair-jumps,.pair-metric > div) { background:var(--st-soft) !important; border-color:transparent !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .pair-slot { border:max(1px,var(--rf-edge)) solid var(--st-line) !important; border-radius:var(--st-radius-sm) !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .im-tile.flat :is(strong,small,span) { color:var(--st-ink-soft) !important; -webkit-text-fill-color:currentColor !important; }

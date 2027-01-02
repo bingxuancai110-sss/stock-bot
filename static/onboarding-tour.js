@@ -23,7 +23,7 @@
     { page: 'portfolio', path: '/web/portfolio', sel: ['[data-home-privacy-card]'], chapter: '今日', title: '總市值與損益',
       text: '你的總市值、成本和持倉損益。還沒有持股時是 0，記下第一筆就會開始算；點眼睛可以把金額藏起來。' },
     { page: 'portfolio', path: '/web/portfolio', sel: ['.hv2-feature-launcher a[href^="/web/stocks"]'], chapter: '今日', title: '個股概況',
-      text: '搜尋任何一檔：現在貴不貴、營收有沒有成長、有沒有賺錢、誰在買賣、股價走到哪、最近有什麼事，點一題就展開細節。右上角「跟別檔比」可以拿幾檔一起比。' },
+      text: '搜尋任何一檔：現在貴不貴、營收有沒有成長、有沒有賺錢、誰在買賣、股價走到哪、最近有什麼事，點一題就展開細節。右上角「跟別檔比」會挑同類的股票，用能力圖比強弱。' },
     { page: 'portfolio', path: '/web/portfolio', sel: ['.hv2-feature-launcher'], chapter: '今日', title: '捷徑',
       text: '個股概況、產業地圖、大盤多空，一點就到。' },
     { page: 'portfolio', path: '/web/portfolio', sel: ['.duel-top', '.hv2-cmp'], chapter: '今日', title: '大盤對照',
