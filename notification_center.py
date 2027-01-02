@@ -639,7 +639,7 @@ PUSH_ROW = '<button type="button" class="notice-push" data-push-open><b>手機�
 CENTER_CSS = """
 /* The rendered feed also arrives in app shells opened before a deployment.
    Suppress the shell's page overlays while the user is reading this feed. */
-html body#stockbot-app:has(#app-page-content .notice-center) :is(#page-nav-loader,#page-nav-progress-card){
+html body#stockbot-app#stockbot-app[data-sb-has~="notice"] :is(#page-nav-loader,#page-nav-progress-card){
   display:none!important
 }
 .notice-center{max-width:720px;margin:0 auto;color:var(--ui-ink,#18374a)}

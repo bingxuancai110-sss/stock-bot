@@ -11,6 +11,7 @@ except Exception:
 
 import line_messages  # noqa: F401 載入時登記網址或背景工作
 import app_installs  # noqa: F401 載入時登記網址或背景工作
+import gzip
 import os
 import daily_gaps  # noqa: F401 載入時登記網址或背景工作
 import db_usage
@@ -36,6 +37,7 @@ from tw_calendar import closed_day_label, taiwan_now, taiwan_today
 APP_BUILD = "V292_HOME_LIGHT"
 
 from page_shell import WORKBENCH_ROUTE_CSS, render_page
+from shell_assets import shell_asset
 import daily_home_context  # noqa: F401 載入時登記網址或背景工作
 import home_page  # noqa: F401 載入時登記網址或背景工作
 from positions_page import _journal_changed
@@ -126,6 +128,28 @@ def workbench_route_css():
     response = make_response(WORKBENCH_ROUTE_CSS)
     response.headers["Content-Type"] = "text/css; charset=utf-8"
     response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
+
+
+@app.route("/assets/shell-<name>")
+def shell_asset_file(name):
+    asset = shell_asset(name)
+    if asset is None:
+        # 剛重開機、還沒有人開過頁面：先組一頁，讓內容登記進來。
+        render_page("台股 BOT", "")
+        asset = shell_asset(name)
+    if asset is None:
+        return "", 404
+    version, packed, content_type = asset
+    if "gzip" in request.headers.get("Accept-Encoding", "").lower():
+        response = make_response(packed)
+        response.headers["Content-Encoding"] = "gzip"
+    else:
+        response = make_response(gzip.decompress(packed))
+    response.headers["Content-Type"] = content_type
+    response.headers["Vary"] = "Accept-Encoding"
+    response.headers["Cache-Control"] = (
+        "public, max-age=31536000, immutable" if request.args.get("v") == version else "no-store")
     return response
 
 

@@ -396,20 +396,42 @@ def test_industry_history_shares_market_metrics_without_changing_results():
 def test_concept_rankings_are_built_once_per_data():
     import industry_map_ui as ui
     calls = []
-    real = ui.concept_rankings
-    ui.concept_rankings = lambda catalogue, days: calls.append(1) or {1: {"scopes": {"main": [], "small": []}}}
+    real = ui.concept_ranking
+    ui.concept_ranking = lambda catalogue, days, window: calls.append(window) or {"scopes": {"main": [], "small": []}}
     real_quotes = ui.concept_stock_quotes
-    ui.concept_stock_quotes = lambda catalogue, days, rankings: {"groups": {}, "stocks": {}}
+    ui.concept_stock_quotes = lambda catalogue, days: {"groups": {}, "stocks": {}}
     try:
         cat, days, other = object(), [], []
-        first = ui._concept_payload(cat, days)
-        assert ui._concept_payload(cat, days) is first and len(calls) == 1
-        ui._concept_payload(cat, other)  # new snapshot list -> rebuilt
-        ui._concept_payload(object(), other)  # new catalogue -> rebuilt
-        assert len(calls) == 3
+        first = ui.concept_data(cat, days, 1)
+        assert ui.concept_data(cat, days, 1) is first and calls == [1]
+        assert ui.concept_data(cat, days, "stocks") and calls == [1]
+        ui.concept_data(cat, other, 1)  # new snapshot list -> rebuilt
+        ui.concept_data(object(), other, 1)  # new catalogue -> rebuilt
+        assert calls == [1, 1, 1]
     finally:
-        ui.concept_rankings, ui.concept_stock_quotes = real, real_quotes
-        ui._CONCEPT_CACHE.update(source=None, value=None)
+        ui.concept_ranking, ui.concept_stock_quotes = real, real_quotes
+        ui._CONCEPT_CACHE.update(source=None, parts={})
+
+
+def test_industry_page_only_carries_the_ranking_it_shows():
+    """細分題材的走勢和成分股有近 2 MB，打開排行才另外抓；看熱力圖不該跟著下載。"""
+    import gzip
+    import json
+    import industry_map_ui as ui
+    from industry_map import base_catalogue
+    catalogue = base_catalogue()
+    days = [{"day": f"2026-11-{d:02d}", "benchmark": .1 * d,
+             "quotes": {c: [((i * 7 + d * 3) % 11 - 5) / 2, 50.0, 1000, 5000.0, 1e6]
+                        for i, c in enumerate(catalogue.stocks)}} for d in range(1, 26)]
+    page = ui.render(catalogue, days, {}, {"kind": "concept", "view": "heat"}, expected="2026-11-25")
+    assert len(page) < 150_000 and 'data-im-concept-day="2026-11-25"' in page
+    data = json.loads(gzip.decompress(ui.concept_data(catalogue, days, 5)))
+    row = data["scopes"]["main"][0]
+    assert len(data["days"]) == len(row["trend"]) == 20 and data["days"][-1] == "2026-11-25"
+    full = ui.history(days, catalogue.codes([row["key"]]), 5, "equal", points=20)
+    assert row["trend"] == [round(p["relative"], 2) if p["relative"] is not None else None for p in full]
+    stocks = json.loads(gzip.decompress(ui.concept_data(catalogue, days, "stocks")))
+    assert set(stocks["groups"][row["key"]]) == set(catalogue.codes([row["key"]]))
 
 
 def test_page_visits_prebuild_the_industry_map_in_the_background():
@@ -419,7 +441,7 @@ def test_page_visits_prebuild_the_industry_map_in_the_background():
     release = threading.Event()
     built = []
 
-    def body(args):
+    def body(args, max_age):
         built.append(dict(args))
         started.set()
         release.wait(2)
@@ -427,7 +449,7 @@ def test_page_visits_prebuild_the_industry_map_in_the_background():
     from concurrent.futures import ThreadPoolExecutor
     ns = {"time": time, "threading": threading, "_INDUSTRY_WARM_EXECUTOR": ThreadPoolExecutor(1),
           "_industry_warm_lock": threading.Lock(), "_industry_warm_next": 0.0,
-          "_INDUSTRY_WARM_SECONDS": 600.0, "_background_work_memory_safe": lambda reserve_mb, label: True,
+          "_INDUSTRY_WARM_SECONDS": 600.0, "_INDUSTRY_WARM_DELAY_SECONDS": 0.0, "_background_work_memory_safe": lambda reserve_mb, label: True,
           "_industry_map_body": body}
     exec(block, ns)
     t = time.perf_counter()

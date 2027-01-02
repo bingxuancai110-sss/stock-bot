@@ -1,7 +1,9 @@
 """不用登入的頁面：介紹、隱私、條款、示範、安裝檔。"""
 import demo_mode
-from flask import g as flask_g, jsonify, make_response, redirect, request, send_from_directory
+import os
+from flask import g as flask_g, jsonify, make_response, redirect, request
 from page_shell import UI_BUILD
+from shell_assets import static_manifest
 from static_pages import WEB_OFFLINE_HTML
 from user_accounts import _revoke_web_token, current_web_user
 from web_app import app
@@ -152,7 +154,8 @@ def web_pwa_manifest():
 @app.route('/web/sw.js')
 def web_service_worker():
     """Service Worker 必須從 /web/ 底下提供，才能管理整個 /web/ 範圍。"""
-    resp = send_from_directory(app.static_folder, 'sw.js', max_age=0)
+    with open(os.path.join(app.static_folder, 'sw.js'), encoding='utf-8') as script:
+        resp = make_response(script.read().replace('{/*ASSETS*/}', static_manifest(), 1))
     resp.headers['Content-Type'] = 'application/javascript; charset=utf-8'
     resp.headers['Cache-Control'] = 'no-cache'
     resp.headers['Service-Worker-Allowed'] = '/web/'

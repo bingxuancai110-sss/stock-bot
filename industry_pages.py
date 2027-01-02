@@ -1,4 +1,5 @@
 """產業地圖：收盤存檔、名冊更新與頁面。"""
+import gzip
 import re
 import threading
 import time
@@ -105,7 +106,8 @@ _INDUSTRY_RENDER_CACHE = {}
 
 _INDUSTRY_RENDER_CACHE_LOCK = threading.Lock()
 
-_INDUSTRY_RENDER_CACHE_SECONDS = 1800.0
+# 內容只跟收盤資料和名冊走，兩者都在鍵裡；放久一點，背景才不用每半小時重算同一頁。
+_INDUSTRY_RENDER_CACHE_SECONDS = 6 * 3600.0
 
 _INDUSTRY_RENDER_CACHE_MAX = 24
 
@@ -115,6 +117,7 @@ def _industry_render_cached(render, catalogue, days, inst, args, **kwargs):
     60 天歷史在 Render 上組裝要 8～13 秒、輸出約 1.5 MB，同一份資料重算沒有意義。"""
     key = (len(days), days[-1]["day"] if days else None, len(inst or {}),
            len(getattr(catalogue, "groups", ()) or ()), len(getattr(catalogue, "stocks", ()) or ()),
+           getattr(catalogue, "version", None),
            tuple(sorted((k, tuple(args.getlist(k))) for k in args.keys()
                         if k not in {"t", "fragment", "_nav", "refresh"})),
            tuple(sorted(kwargs.items())))
@@ -131,11 +134,15 @@ def _industry_render_cached(render, catalogue, days, inst, args, **kwargs):
     return body
 
 
-def _industry_map_body(args):
+# 開頁面直接用手上那份；有沒有更新由下面的背景預建每十分鐘去看，不讓人等資料庫。
+_INDUSTRY_PAGE_MAX_AGE = 3600.0
+
+
+def _industry_map_body(args, max_age=_INDUSTRY_PAGE_MAX_AGE):
     from industry_map_ui import render
     expected = _industry_expected_close()
     catalogue, days, inst, updated, roster_confirmed = _industry_map_store.snapshot(
-        expected=expected, force=args.get("refresh") == "1")
+        expected=expected, force=args.get("refresh") == "1", max_age=max_age)
     published = None
     if expected and (not days or days[-1]["day"] < expected):
         try:
@@ -156,6 +163,9 @@ _industry_warm_next = 0.0
 
 _INDUSTRY_WARM_SECONDS = 600.0
 
+# 剛打開 App 時主機正忙著送第一頁，預建晚一點再跑，不跟它搶。
+_INDUSTRY_WARM_DELAY_SECONDS = 20.0
+
 
 def _warm_industry_map_in_background():
     """Build the default industry map before anyone opens it.
@@ -172,11 +182,12 @@ def _warm_industry_map_in_background():
 
     def run():
         try:
+            time.sleep(_INDUSTRY_WARM_DELAY_SECONDS)
             if not _background_work_memory_safe(reserve_mb=80, label="產業地圖預熱"):
                 return
             from werkzeug.datastructures import ImmutableMultiDict
             started = time.perf_counter()
-            _industry_map_body(ImmutableMultiDict())
+            _industry_map_body(ImmutableMultiDict(), max_age=180.0)
             ms = (time.perf_counter() - started) * 1000
             if ms > 1000:
                 print(f"⏱️ 產業地圖背景預建 {ms:.0f}ms", flush=True)
@@ -191,6 +202,27 @@ def _warm_industry_map_in_background():
         _industry_warm_lock.release()
         return False
     return True
+
+
+@app.get("/web/industry-map/concepts")
+@web_login_required
+def web_industry_concepts(uid):
+    """概念股排行的走勢和成分股。打開排行分頁才抓，不再塞進每一次的產業地圖。"""
+    from industry_map_ui import CONCEPT_PERIODS, concept_data
+    part = request.args.get("part", "1")
+    if part != "stocks":
+        part = int(part) if part in {str(n) for n in CONCEPT_PERIODS} else 1
+    catalogue, days, *_ = _industry_map_store.snapshot(
+        expected=_industry_expected_close(), max_age=_INDUSTRY_PAGE_MAX_AGE)
+    packed = concept_data(catalogue, days, part)
+    if "gzip" in request.headers.get("Accept-Encoding", "").lower():
+        response = make_response(packed)
+        response.headers["Content-Encoding"] = "gzip"
+    else:
+        response = make_response(gzip.decompress(packed))
+    response.headers["Content-Type"] = "application/json; charset=utf-8"
+    response.headers["Vary"] = "Accept-Encoding"
+    return response
 
 
 @app.get("/web/industry-map")

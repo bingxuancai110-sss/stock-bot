@@ -1075,9 +1075,9 @@ def web_premarket(uid):
       .premarket-empty-state p {{ margin:.55rem 0 0; }}
       .premarket-raw {{ margin-top:14px; }}
       /* V267：盤前頁不在第一張卡片前額外留白；LINE WebView 與 Safari 共用。 */
-      .app-page-content:has(.premarket-market-card) {{ margin-top:0!important; padding-top:0!important; }}
-      .app-page-content:has(.premarket-market-card) > .premarket-market-card {{ margin-top:0!important; }}
-      .app-page-content:has(.premarket-market-card) > .premarket-market-card:first-child {{ transform:none!important; }}
+      .app-page-content[data-sb-has~="premarket"] {{ margin-top:0!important; padding-top:0!important; }}
+      .app-page-content[data-sb-has~="premarket"] > .premarket-market-card {{ margin-top:0!important; }}
+      .app-page-content[data-sb-has~="premarket"] > .premarket-market-card:first-child {{ transform:none!important; }}
       /* LINE WebView／iPhone：避免盤前長文字把欄位擠出畫面。 */
       .premarket-market-card,.premarket-section,.premarket-status,.premarket-event-card{{min-width:0;max-width:100%;}}
       .premarket-row,.premarket-metric{{min-width:0;align-items:flex-start;}}

@@ -68,7 +68,7 @@ body#stockbot-app:has(.experience-route-status:not([hidden])) #page-nav-progress
 body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-status{display:none!important}
 @media(max-width:760px){
   html body#stockbot-app #stockbot-shell>.wrap{padding-left:16px!important;padding-right:16px!important}
-  html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header{
+  html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header{
     position:sticky!important;top:0!important;z-index:800!important;box-sizing:border-box!important;
     display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;grid-template-areas:"title account" "date account"!important;grid-template-rows:28px 16px!important;gap:0 12px!important;align-content:center!important;align-items:center!important;
     height:calc(72px + env(safe-area-inset-top,0px))!important;min-height:calc(72px + env(safe-area-inset-top,0px))!important;
@@ -76,14 +76,14 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
     background:var(--sb-app-canvas,#f3f6f5)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
     transition:background-color var(--app-motion) ease,box-shadow var(--app-motion) ease!important;
   }
-  html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header h1{font-size:22px!important;line-height:1.2!important;font-weight:750!important;letter-spacing:-.025em!important;transition:transform var(--app-motion) var(--app-ease)!important}
-  html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header .dateline{font-size:11px!important;transition:opacity var(--app-motion) ease!important}
-  html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header h1{grid-area:title!important;align-self:center!important}
-  html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header .dateline{grid-area:date!important;align-self:center!important}
-  html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header .app-account-link{grid-area:account!important;align-self:center!important}
-  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell:has(#app-page-content)>.wrap>.app-header{background:var(--sb-app-surface,#fff)!important;box-shadow:0 2px 8px rgba(24,43,60,.05)!important}
-  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell:has(#app-page-content)>.wrap>.app-header h1{transform:translateY(7px)!important}
-  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell:has(#app-page-content)>.wrap>.app-header .dateline{opacity:0!important}
+  html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header h1{font-size:22px!important;line-height:1.2!important;font-weight:750!important;letter-spacing:-.025em!important;transition:transform var(--app-motion) var(--app-ease)!important}
+  html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header .dateline{font-size:11px!important;transition:opacity var(--app-motion) ease!important}
+  html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header h1{grid-area:title!important;align-self:center!important}
+  html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header .dateline{grid-area:date!important;align-self:center!important}
+  html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header .app-account-link{grid-area:account!important;align-self:center!important}
+  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell#stockbot-shell>.wrap>.app-header{background:var(--sb-app-surface,#fff)!important;box-shadow:0 2px 8px rgba(24,43,60,.05)!important}
+  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell#stockbot-shell>.wrap>.app-header h1{transform:translateY(7px)!important}
+  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell#stockbot-shell>.wrap>.app-header .dateline{opacity:0!important}
   html body#stockbot-app .app-bottom-nav{padding-top:7px!important;padding-bottom:calc(7px + env(safe-area-inset-bottom,0px))!important}
   html body#stockbot-app .app-bottom-nav .bottom-inner>a{min-height:54px!important;gap:5px!important;font-size:10.5px!important;font-weight:650!important;letter-spacing:0!important}
   html body#stockbot-app .app-bottom-nav .bottom-inner>a .app-nav-icon{width:22px!important;height:22px!important;stroke-width:1.7!important}
@@ -147,18 +147,18 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
   :root{--app-glass:color-mix(in srgb,var(--ui-surface,#fff) 74%,transparent);--app-fog:color-mix(in srgb,var(--ui-page,#f1f4f7) 72%,transparent)}
 }
 @media(max-width:760px){
-  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell:has(#app-page-content)>.wrap>.app-header{
+  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell#stockbot-shell>.wrap>.app-header{
     background:var(--app-glass)!important;
     -webkit-backdrop-filter:blur(18px) saturate(1.2)!important;backdrop-filter:blur(18px) saturate(1.2)!important;
     border-bottom-color:rgba(195,207,218,.36)!important;
     box-shadow:0 10px 24px -15px rgba(23,43,62,.28),inset 0 -1px rgba(255,255,255,.45)!important;
   }
-  html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header::after{
+  html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header::after{
     content:'';position:absolute;left:0;right:0;top:100%;height:34px;pointer-events:none;
     background:linear-gradient(to bottom,var(--app-fog),transparent);
     opacity:0;transition:opacity 200ms cubic-bezier(.22,.8,.26,1);
   }
-  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell:has(#app-page-content)>.wrap>.app-header::after{opacity:1}
+  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell#stockbot-shell>.wrap>.app-header::after{opacity:1}
   html body#stockbot-app .app-bottom-nav{
     background:var(--app-glass)!important;
     -webkit-backdrop-filter:blur(22px) saturate(1.2)!important;backdrop-filter:blur(22px) saturate(1.2)!important;
@@ -175,30 +175,30 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
   html body#stockbot-app #app-page-content :is(summary,.position-card,.wb-row,.hv2-sec){scroll-margin-top:106px;scroll-margin-bottom:110px}
 }
 @media(prefers-reduced-transparency:reduce){
-  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell:has(#app-page-content)>.wrap>.app-header,
+  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell#stockbot-shell>.wrap>.app-header,
   html body#stockbot-app .app-bottom-nav{background:var(--sb-app-surface,#fff)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
-  html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header::after,
+  html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header::after,
   html body#stockbot-app .app-bottom-nav::before{display:none!important}
 }
 @media(prefers-reduced-motion:reduce){
-  html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header::after,
+  html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header::after,
   html body#stockbot-app .app-bottom-nav::before{transition:none!important}
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell:has(#app-page-content)>.wrap>.app-header,
+  html body#stockbot-app[data-app-view].app-is-scrolled #stockbot-shell#stockbot-shell>.wrap>.app-header,
   html body#stockbot-app .app-bottom-nav{background:var(--sb-app-surface,#fff)!important}
 }
 
 @media(max-width:760px){
-  html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header{
+  html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header{
     transform-origin:center top;
     transition:transform 200ms var(--app-ease),border-radius 200ms var(--app-ease),background-color var(--app-motion) ease,box-shadow var(--app-motion) ease!important;
   }
-  html body#stockbot-app[data-app-view].app-chrome-compact #stockbot-shell:has(#app-page-content)>.wrap>.app-header:not(:has(:focus-visible)){
+  html body#stockbot-app[data-app-view].app-chrome-compact #stockbot-shell#stockbot-shell>.wrap>.app-header:not(:has(:focus-visible)){
     /* 不縮小：縮小後左右會露出底下的內容，標題和圓鈕也會被壓扁 */
     transform:none!important;
   }
-  html body#stockbot-app[data-app-view].app-chrome-compact #stockbot-shell:has(#app-page-content)>.wrap>.app-header::after{
+  html body#stockbot-app[data-app-view].app-chrome-compact #stockbot-shell#stockbot-shell>.wrap>.app-header::after{
     opacity:1;
   }
   html body#stockbot-app #stockbot-shell>.wrap{
@@ -249,7 +249,7 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
   }
 }
 @media(max-width:760px) and (prefers-reduced-motion:reduce){
-  html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header,
+  html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header,
   html body#stockbot-app .app-bottom-nav .bottom-inner{transition:none!important;transform:none!important}
 }
 
@@ -418,7 +418,7 @@ html body#stockbot-app #app-page-content #wb-radar-arrivals:not([hidden]){
 
 /* Phone section index */
 @media(max-width:760px){
-  html body#stockbot-app[data-app-view] #stockbot-shell:has(#app-page-content)>.wrap>.app-header:has(.sb-outline-trigger){
+  html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header:has(.sb-outline-trigger){
     grid-template-columns:minmax(0,1fr) auto auto!important;grid-template-areas:"title menu account" "date menu account"!important;column-gap:8px!important
   }
   html body#stockbot-app #stockbot-shell>.wrap>.app-header:has(.sb-outline-trigger) :is(h1,.dateline){

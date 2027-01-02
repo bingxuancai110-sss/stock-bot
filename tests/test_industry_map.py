@@ -99,7 +99,7 @@ def test_web_route_and_line_reads_only_saved_market(seed, catalogue):
         assert '完整成分股' in details and '2308' in details
         assert 'data-im-fav=' in details
         match = "".join(client.get(f"/web/industry-map?q=2308&kind=concept&page={page}").get_data(as_text=True)
-                        for page in (1, 2))
+                        for page in (1, 2, 3, 4))
         assert key in match
         unavailable = client.get("/web/industry-map?days=60").get_data(as_text=True)
         assert 'data-heat="0"' in unavailable and '有效 0/' in unavailable
@@ -180,7 +180,7 @@ def test_existing_bot_wiring_keeps_industry_map_in_more_and_reads_closes_only():
     more = source.split("def web_more(uid):", 1)[1].split("\ndef ", 1)[0]
     # 底部只剩五格：產業地圖放在「更多」的常用群組
     assert '/web/us-rotation' not in more and '/web/industry-map' in more
-    route = source.split("def _industry_map_body(args):", 1)[1].split("\ndef ", 1)[0]
+    route = source.split("def _industry_map_body(args", 1)[1].split("\ndef ", 1)[0]
     assert "_industry_map_store.snapshot(" in route
     assert "_industry_expected_close()" in route
     assert "_industry_live_overlay" not in source

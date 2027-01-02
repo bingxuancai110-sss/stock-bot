@@ -2017,10 +2017,10 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(47,120,168,.
 /* V267：Google 綁定入口加上可辨識文字；避免只有 G 圖示而不知用途。 */
 .app-header .app-account-link{z-index:3;max-width:calc(100vw - 28px)}
 /* V267：LINE 內建瀏覽器盤前頁緊貼固定頁首，移除不必要的大段空白。 */
-.app-page-content:has(.premarket-market-card){margin-top:0!important;padding-top:0!important}
-.app-page-content:has(.premarket-market-card)>.premarket-market-card{margin-top:0!important}
-.app-page-content:has(.premarket-market-card) .premarket-meta{margin-top:0!important}
-.app-page-content:has(.premarket-market-card) .premarket-market-card:first-child{transform:none!important}
+.app-page-content[data-sb-has~="premarket"]{margin-top:0!important;padding-top:0!important}
+.app-page-content[data-sb-has~="premarket"]>.premarket-market-card{margin-top:0!important}
+.app-page-content[data-sb-has~="premarket"] .premarket-meta{margin-top:0!important}
+.app-page-content[data-sb-has~="premarket"] .premarket-market-card:first-child{transform:none!important}
 /* V268：籌碼超人改修實際 /web/chips 卡片；強制覆蓋舊版手機 display:block。 */
 .chips-section .chips-row-rich{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(92px,auto)!important;gap:12px!important;align-items:center!important;text-align:left!important}
 .chips-section .chips-row-rich>div{grid-column:1;min-width:0;text-align:left!important}
@@ -2029,9 +2029,9 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(47,120,168,.
 @media(max-width:620px){.chips-section .chips-row-rich{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(82px,100px)!important;gap:9px!important;padding:13px 0!important}.chips-section .chips-row-rich>strong{display:block!important;grid-column:2;grid-row:1;margin:0!important;max-width:100px;font-size:12px;padding:7px 6px}.chips-section .chips-row-rich>div{grid-column:1;grid-row:1}}
 @media(max-width:360px){.chips-section .chips-row-rich{grid-template-columns:minmax(0,1fr) 78px!important;gap:7px!important}.chips-section .chips-row-rich>strong{max-width:78px;font-size:11px;padding:6px 4px}}
 /* V268：盤前頁在 LINE WebView 的固定頁首下緊接內容，清除容器與第一張卡片的累積間距。 */
-#app-page-content:has(.premarket-market-card){margin-top:0!important;padding-top:0!important;transform:none!important}
-#app-page-content:has(.premarket-market-card) .premarket-market-card:first-child{margin-block-start:0!important;position:relative;top:0!important}
-#app-page-content:has(.premarket-market-card) .premarket-meta:first-child{margin-block-start:0!important}
+#app-page-content[data-sb-has~="premarket"]{margin-top:0!important;padding-top:0!important;transform:none!important}
+#app-page-content[data-sb-has~="premarket"] .premarket-market-card:first-child{margin-block-start:0!important;position:relative;top:0!important}
+#app-page-content[data-sb-has~="premarket"] .premarket-meta:first-child{margin-block-start:0!important}
 /* V267：籌碼超人卡片使用明確的左右資訊分區，避免主文被壓成窄欄。 */
 .wb-chip-card .wb-chip-row{display:grid!important;grid-template-columns:minmax(0,1.35fr) minmax(92px,.72fr) minmax(110px,.82fr) 16px!important;grid-template-areas:"main price meta arrow" "main price meta arrow"!important;gap:10px!important;align-items:center!important;padding:15px 12px!important;min-width:0!important;text-align:left!important}
 .wb-chip-card .wb-chip-row>.wb-row-main{grid-area:main!important;min-width:0!important;align-self:start!important}

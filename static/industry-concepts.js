@@ -7,6 +7,27 @@
     catch (_) { return {}; }
   }
   const rankingViews = new WeakMap();
+  // 走勢和成分股打開排行才抓；同一個交易日抓過的留著，來回切換不用再等。
+  const store = {day: null, ready: {}, waiting: {}};
+  function need(day, part) {
+    if (store.day !== day) Object.assign(store, {day, ready: {}, waiting: {}});
+    const {ready, waiting} = store;
+    if (!waiting[part]) {
+      waiting[part] = fetch("/web/industry-map/concepts?part=" + part + "&day=" + encodeURIComponent(day),
+        {credentials: "same-origin"}).then((response) => {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+      }).then((data) => {
+        if (data.scopes) {
+          for (const rows of Object.values(data.scopes)) {
+            for (const row of rows) row.trend = row.trend.map((value, index) => [data.days[index], value]);
+          }
+        }
+        return ready[part] = data;
+      }).catch((error) => { delete waiting[part]; throw error; });
+    }
+    return waiting[part];
+  }
   const quoteFormat = new Intl.NumberFormat("zh-TW", {minimumFractionDigits: 2, maximumFractionDigits: 2});
   function conceptTrend(points, tone, cursor = null) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -131,7 +152,7 @@
     panel.append(detail);
     return panel;
   }
-  function rankingRow(row, period, scope, quotes, config, expanded) {
+  function rankingRow(row, period, scope, day, config, expanded) {
     const item = document.createElement("li");
     const group = document.createElement("details");
     group.className = "im-concept-group";
@@ -177,9 +198,19 @@
     summary.append(rankCell, name, conceptTrend(row.trend || [], row.tone), value, arrow);
     group.append(summary);
     function fill() {
-      if (group.open && group.childElementCount === 1) {
-        group.append(conceptStockPanel(row, "/web/industry-map?" + params, quotes, period, config));
-      }
+      if (!group.open || group.childElementCount > 1) return;
+      const show = (quotes) => group.append(
+        conceptStockPanel(row, "/web/industry-map?" + params, quotes, period, config));
+      if (store.day === day && store.ready.stocks) { show(store.ready.stocks); return; }
+      const note = document.createElement("p");
+      note.className = "im-concept-wait";
+      note.setAttribute("role", "status");
+      note.textContent = "正在讀取成分股…";
+      group.append(note);
+      need(day, "stocks").then((quotes) => { note.remove(); show(quotes); }, () => {
+        note.remove();
+        group.open = false;
+      });
     }
     group.open = expanded;
     fill();
@@ -188,9 +219,18 @@
     return item;
   }
   function initRanking(board) {
-    if (!board || !board.dataset.imConceptPeriods || rankingViews.has(board)) return;
-    const rankings = JSON.parse(board.dataset.imConceptPeriods);
-    const quotes = JSON.parse(board.dataset.imConceptQuotes || '{"groups":{},"stocks":{}}');
+    if (!board || rankingViews.has(board) || starting.has(board)) return;
+    const day = board.dataset.imConceptDay;
+    const first = board.dataset.imPeriod;
+    if (store.day === day && store.ready[first]) { startRanking(board, day); return; }
+    starting.add(board);
+    board.setAttribute("aria-busy", "true");
+    const done = () => { starting.delete(board); board.removeAttribute("aria-busy"); };
+    need(day, first).then(() => { done(); if (board.isConnected) startRanking(board, day); }, done);
+  }
+  const starting = new WeakSet();
+  function startRanking(board, day) {
+    const rankings = store.ready;
     const rankingBatch = Number(board.dataset.imBatch);
     const list = board.querySelector("[data-im-rank-list]");
     const search = board.querySelector("[data-im-rank-search]");
@@ -207,10 +247,8 @@
     let period = board.dataset.imPeriod;
     let limit = Number.isFinite(restored.limit) ? restored.limit : Number(board.dataset.imLimit);
     const categories = new Set();
-    for (const entry of Object.values(rankings)) {
-      for (const rows of Object.values(entry.scopes)) {
-        for (const row of rows) categories.add(row.category);
-      }
+    for (const rows of Object.values(rankings[period].scopes)) {
+      for (const row of rows) categories.add(row.category);
     }
     for (const label of [...categories].sort((a, b) => a.localeCompare(b, "zh-Hant"))) {
       category.add(new Option(label, label));
@@ -220,6 +258,7 @@
     order.value = restored.order === "weak" ? "weak" : "strong";
     scope.value = restored.scope === "small" || restored.scope === "main" ? restored.scope : board.dataset.imScope;
     let visible = 0;
+    let asked = period;
     const openGroups = () => [...list.querySelectorAll("details[open] > summary")]
       .map((summary) => summary.dataset.imKey);
     let restoredGroups = new Set(Array.isArray(restored.expanded) ? restored.expanded : []);
@@ -234,7 +273,7 @@
       const expanded = new Set([...restoredGroups, ...openGroups()]);
       restoredGroups.clear();
       list.replaceChildren(...rows.slice(0, visible).map((row) =>
-        rankingRow(row, period, scope.value, quotes, current, expanded.has(row.key))));
+        rankingRow(row, period, scope.value, day, current, expanded.has(row.key))));
       board.querySelector("[data-im-rank-note]").textContent = current.note;
       if (rankUnit) rankUnit.textContent = current.trend_label;
       count.textContent = rows.length ? `顯示 ${visible} / ${rows.length} 個題材` : "沒有符合條件且有有效行情的題材。";
@@ -261,8 +300,22 @@
       list.children[firstNew]?.querySelector("summary")?.focus();
     }
     periods.forEach((button) => button.addEventListener("click", () => {
-      period = button.dataset.imRankPeriod;
-      applyFilters();
+      const wanted = button.dataset.imRankPeriod;
+      asked = wanted;
+      const show = () => {
+        list.removeAttribute("aria-busy");
+        if (asked !== wanted) return;
+        period = wanted;
+        applyFilters();
+      };
+      if (store.day === day && rankings[wanted]) { show(); return; }
+      periods.forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
+      list.setAttribute("aria-busy", "true");
+      need(day, wanted).then(show, () => {
+        list.removeAttribute("aria-busy");
+        if (asked === wanted) periods.forEach((other) =>
+          other.setAttribute("aria-pressed", String(other.dataset.imRankPeriod === period)));
+      });
     }));
     search.addEventListener("input", applyFilters);
     [category, order, scope].forEach((field) => field.addEventListener("change", applyFilters));
@@ -276,9 +329,10 @@
     board.querySelectorAll("[data-im-rank-controls]:not(.im-rank-columns)").forEach((element) => {
       element.hidden = false;
     });
+    need(day, "stocks").catch(() => {});
   }
   function currentBoard() {
-    return document.querySelector("[data-im-concept-periods]");
+    return document.querySelector("[data-im-concept-day]");
   }
   function init() { initRanking(currentBoard()); }
   function save() {

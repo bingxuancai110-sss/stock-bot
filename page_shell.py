@@ -7,6 +7,7 @@ import re
 from asset_versions import ACTIVE_ETF_CSS_VERSION
 from flask import g as flask_g, has_request_context, make_response, request
 from home_assets import _HV2_NAV_CSS, _HV2_TREND_CSS
+from shell_assets import link_shell_blocks
 from shell_styles import (
     BASE_CSS, GLOBAL_VISUAL_CSS, STOCKBOT_V2_TEMPLATE_CSS, USER_UI_THEME_CSS, VISUAL_ONLY_POLISH_CSS,
     WORKBENCH_CSS, WORKBENCH_TOUCH_CSS,
@@ -298,7 +299,7 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 }
 '''
 
-    return f"""<!DOCTYPE html>
+    return link_shell_blocks(f"""<!DOCTYPE html>
 <html lang="zh-Hant" data-ui-theme="{page_theme}"><head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -315,12 +316,12 @@ body #app-page-content .rank-card .rank-number,body #app-page-content .rank-card
 <script src="/static/push-keeper.js?v=2" defer></script>
 <title>{title}｜台股 BOT</title>
 <style>@layer sbhome;</style><style>@layer todaytop,sbstyle;</style>
-<style>{BASE_CSS}</style>
+<!--shell:css:base--><style>{BASE_CSS}</style><!--/shell-->
 <style>{page_extra_css}</style>
 {workbench_route_link}
-<style id="global-visual-refresh-v236">{GLOBAL_VISUAL_CSS}</style>
+<!--shell:css:visual--><style id="global-visual-refresh-v236">{GLOBAL_VISUAL_CSS}</style><!--/shell-->
 <style id="v12-final-page-overrides">{late_page_css}</style>
-<style id="v274-visual-only-polish">{VISUAL_ONLY_POLISH_CSS}</style>
+<!--shell:css:late--><style id="v274-visual-only-polish">{VISUAL_ONLY_POLISH_CSS}</style>
 <style id="visual-refresh-v234">
 /* V234 VISUAL-ONLY REFRESH
    Only presentation overrides: no data, calculations, routes, event handlers or DOM behavior changed. */
@@ -1841,11 +1842,11 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 #app-page-content .position-journal,#app-page-content .rank-chart-panel{{content-visibility:auto;contain-intrinsic-size:auto 360px}}
 @media(prefers-reduced-motion:reduce){{#app-page-content.app-page-enter :is(.daily-fast-hero,.daily-hero,.home-portfolio-card,.daily-fast-card,.portfolio-chart-card,.daily-operation-report,.position-card,.position-fast-card,.holding-card,.rank-situation,.rank-spotlight,.rank-card,.wb-row,.wb-row-wrap,.more-group,.trade-row,.watchlist-row),#app-page-content.app-page-enter .market-chart-card,.market-page-enter .market-chart-card,.market-chart-card.is-fullscreen,.app-bottom-nav a.on{{animation:none!important;transition:none!important;transform:none!important}}}}
 </style>
-<style id="user-account-color-theme">{USER_UI_THEME_CSS}</style>
-<link rel="stylesheet" href="/static/ui-feedback.css?v=20261227-1">
-<link rel="stylesheet" href="/static/app-shell.css?v=layout-1225b">
+<style id="user-account-color-theme">{USER_UI_THEME_CSS}</style><!--/shell-->
+<link rel="stylesheet" href="/static/ui-feedback.css?v=20270102-1">
+<link rel="stylesheet" href="/static/app-shell.css?v=layout-0102">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-18">
-<link rel="stylesheet" href="/static/app-experience.css?v=menu-1226b">
+<link rel="stylesheet" href="/static/app-experience.css?v=menu-0102">
 <script defer src="/static/motion-core.js?v=3"></script>
 <script defer src="/static/touch-feel.js?v=2"></script>
 <script defer src="/static/motion-travel.js?v=3"></script>
@@ -1887,14 +1888,14 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/medal-rewards.js?v=3"></script>
 <script defer src="/static/industry-map.js?v=37"></script>
 <script defer src="/static/position-allocation.js?v=20261227-1"></script>
-<script defer src="/static/alloc-unroll.js?v=5"></script>
+<script defer src="/static/alloc-unroll.js?v=6"></script>
 <script defer src="/static/market-pulse.js?v=9"></script>
 <script defer src="/static/morning-brief.js?v=4"></script>
 <script defer src="/static/lazy-panels.js?v=3"></script>
 <script defer src="/static/review-boot.js?v=3"></script>
 <script defer src="/static/fugle-live.js?v=20261228-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1231">
-<link rel="stylesheet" href="/static/redesign.css?v=rd-41">
+<link rel="stylesheet" href="/static/redesign.css?v=rd-42">
 <link rel="stylesheet" href="/static/theme-refine.css?v=refine-8">
 <link rel="stylesheet" href="/static/touch-feel.css?v=2">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-13">
@@ -2097,8 +2098,9 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 {etf_subnav}
 {nav}
 <main id="app-page-content" class="app-page-content">{body}</main>
+<script src="/static/page-flags.js?v=1"></script>
 
-<script>
+<!--shell:js:app--><script>
 (function() {{
   // 登入權杖只放在 HttpOnly cookie。舊版曾把權杖存進 localStorage：
   // 一律清掉；若此刻剛好是登入失效頁，就用 POST 本文（不放網址）把它換成
@@ -3383,7 +3385,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     }}, 300);
   }}
 }})();
-</script>
+</script><!--/shell-->
 <footer>
 以上為你輸入之持股的數據整理，不構成投資建議。<br>
 你輸入的持股只用於產生你自己的分析，作者不會查看個別使用者的持股內容。<br>
@@ -3391,7 +3393,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 </footer>
 {bottom_nav}
 
-</div></div></body></html>"""
+</div></div></body></html>""")
 
 
 def fmt_pct(v):
@@ -3833,7 +3835,10 @@ try{{if(sessionStorage.getItem('sb_launched'))document.getElementById('loading')
 
   function fetchWithTimeout(url, timeoutMs) {{
     var timeoutId = null;
-    var request = fetch(url, {{ credentials: 'same-origin', cache: 'no-store' }});
+    var first = window.__sbFirstFetch;
+    window.__sbFirstFetch = null;
+    var request = first && first.url === url ? first.request
+      : fetch(url, {{ credentials: 'same-origin', cache: 'no-store' }});
     var timeout = new Promise(function (_, reject) {{
       timeoutId = window.setTimeout(function () {{ reject(new Error('載入逾時，請重新整理查看最新狀態')); }}, timeoutMs);
     }});
@@ -3946,7 +3951,17 @@ try{{if(sessionStorage.getItem('sb_launched'))document.getElementById('loading')
              .replace("{loader_foot}", str(loader_foot))
              .replace("{launch_scene_html}", launch_scene_html))
     # 骨架也要走 render_page，才會帶上樣式與導覽列。
-    return render_page(title, shell, nav_active=nav_active)
+    page = render_page(title, shell, nav_active=nav_active)
+    # 內容請求放在最前面就送出，不等後面二十個樣式檔下載完才開口要。
+    return page.replace('<meta charset="UTF-8">', '<meta charset="UTF-8">\n' + _EARLY_FETCH % staged_literal, 1)
+
+
+# 網址要跟載入畫面裡組的一模一樣，那邊才會接手用這一份。
+_EARLY_FETCH = """<script>(function(){try{
+var q=new URLSearchParams(location.search);q.set('fragment','1');if(%s)q.set('fast','1');
+var url=location.pathname+'?'+q,request=fetch(url,{credentials:'same-origin',cache:'no-store'});
+request.catch(function(){});window.__sbFirstFetch={url:url,request:request};
+}catch(e){}})();</script>"""
 
 
 def wants_fragment():
