@@ -45,6 +45,7 @@ READY_AT = clock(20, 30)    # 10 日遇假日會順延到當天，晚一點選�
 # 當晚營收還沒收齊就等到隔天早上：公布期限已過，9 點前選好照樣趕得上開盤買
 MORNING = clock(8, 0)
 LAST_CALL = clock(8, 15)    # 到這時還沒公布的就跳過，選其他的，並寫出缺哪些
+GIVE_UP = clock(8, 40)      # 還有公司逐家查不到結果，等到這時就不再等
 TOO_LATE = clock(8, 50)     # 再晚就來不及開盤買，改等收盤後
 SHORT_MAX = 0.05            # 缺超過這個比例就不選
 STATE_KEY = "monthly_list:state"
@@ -577,7 +578,11 @@ def update(state, now: datetime, store, http, is_trading_day=swing_list._weekday
         if not feed["now"]:
             return state, False, "每月換 上個月營收還沒抓到"
         _merge_month(table, months[0], feed["now"], feed["before"])
-        status = revenue_feed.survey(feed, store.load(day_key(last))["r"])
+        rows = store.load(day_key(last))["r"]
+        if now.strftime("%Y%m%d") > last:       # 期限過了還缺的，逐家確認是沒交還是漏抓
+            revenue_feed.confirm(feed, rows, store, http, now, pause=pause and pause + 1)
+            _merge_month(table, months[0], feed["now"], feed["before"])
+        status = revenue_feed.survey(feed, rows)
         store.save(revenue_feed.STATUS_KEY, status)
     filled = fill_revenue(table, months, http, page_budget, pause=pause)
     if table.get("own") != before or select:
@@ -596,6 +601,8 @@ def update(state, now: datetime, store, http, is_trading_day=swing_list._weekday
             return state, False, f"每月換 {month} 月營收還缺 {short} 家，收齊再選"
         if short and (short > SHORT_MAX * status["total"] or status["ok"][:8] != now.strftime("%Y%m%d")):
             return state, False, f"每月換 {month} 月營收缺 {short} 家，太多或今天還沒抓成功，先不選"
+        if status["unsure"] and now.time() < GIVE_UP:
+            return state, False, f"每月換 {month} 月營收缺 {short} 家，還有 {status['unsure']} 家沒確認是不是真的沒交"
     failed = {}
     ranked = score(_price_facts(span, store), highs, table["m"], months, _quarter_facts(last, store), fetch_shares(http), failed)
     if len(ranked) < 3:
@@ -609,7 +616,7 @@ def update(state, now: datetime, store, http, is_trading_day=swing_list._weekday
         return state, True, f"每月換 資料齊了，過關 {len(ranked)} 檔"
     if state.pop("watch", None) is not None:        # 第一次正式選股，成績從今天起算
         state["book"] = book = new_book(last, book["index"])
-    late = {code for code in revenue_feed.expected(store.load(day_key(last))["r"]) if code not in feed["now"]}
+    late = {code for code in revenue_feed.expected(rows) if code not in feed["now"]} if select else ()
     rebalance(book, last, ranked, failed, late)
     state["short"] = status if status["n"] else None
     state["news"] = (news_for(book, last) + _short_news(status, last) + (state.get("news") or []))[:60]
@@ -629,11 +636,18 @@ def _info(day, key, title, detail):
     return {"day": f"{day[:4]}-{day[4:6]}-{day[6:]}", "event_key": key, "title": title, "detail": detail, "mode": "month"}
 
 
+def _proof(status):
+    sure = status["n"] - status.get("unsure", 0)
+    if not status.get("unsure", 0):
+        return "已逐家向官方查過，確定沒交。"
+    return f'{sure} 家查過確定沒交，{status["unsure"]} 家官方查詢沒回應。'
+
+
 def _short_news(status, day):
     """選股時還缺幾家：寫進通知台，不要默默選。"""
     if not status["n"]:
         return []
-    return [_info(day, "short", f'選股時有 {status["n"]} 家沒公布{_month_word(status["month"])}', f"{_names(status)}。這次不買這幾家。")]
+    return [_info(day, "short", f'選股時有 {status["n"]} 家沒公布{_month_word(status["month"])}', f"{_names(status)}。這次不買這幾家。{_proof(status)}")]
 
 
 def _tell_postponed(state, day, month, store):
@@ -923,7 +937,7 @@ def _revenue_card(state, status, today, is_trading_day):
         return ""
     have, when = status["total"] - status["n"], datetime.strptime(status["at"], revenue_feed.STAMP)
     if picked:
-        text = f'選股時還有 {status["n"]} 家沒公布，這次不買這幾家。'
+        text = f'選股時還有 {status["n"]} 家沒公布，這次不買這幾家。{_proof(status)}'
     elif not status["n"]:
         text = f'{have:,} 家都公布了，可以照時間選股。'
     else:

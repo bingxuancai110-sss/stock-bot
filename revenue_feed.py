@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 import time
 from datetime import date, datetime, timedelta
@@ -15,7 +16,8 @@ from datetime import date, datetime, timedelta
 MARKETS = ("sii", "otc")
 CSV_URL = "https://mopsov.twse.com.tw/server-java/FileDownLoad"
 HTML_URL = "https://mopsov.twse.com.tw/nas/t21/{market}/t21sc03_{roc}_{month}_{kind}.html"
-KEY = "revenue_feed:latest"         # {"month", "at", "ok", "now": {代號: 千元}, "before": {代號: 去年同月}}
+ONE_URL = "https://mops.twse.com.tw/mops/api/t05st10_ifrs"     # 一家公司一個月
+KEY = "revenue_feed:latest"         # {"month", "at", "ok", "now": {代號: 千元}, "before": {代號: 去年同月}, "none": {代號: 確認沒交的時間}}
 STATUS_KEY = "revenue_feed:status"  # survey() 的結果，畫面只讀這一小份
 DUE_DAY = 10
 LISTED = 200                        # 缺的公司最多列幾家
@@ -155,9 +157,63 @@ def refresh(month, store, http, now: datetime, gap=240, pause=3.0):
     return saved
 
 
+def ask_company(month, code, http):
+    """單獨查一家：有交回傳 (當月, 去年同月)，官方說「查無相符資料」回傳 None；被擋或看不懂就丟例外，不當成沒交。"""
+    res = http.post(ONE_URL, headers=_HEADERS, timeout=15, json={
+        "companyId": code, "dataType": "2", "year": str(int(month[:4]) - 1911), "month": str(int(month[4:])), "subsidiaryCompanyId": ""})
+    raw = _check(res)
+    try:
+        reply = json.loads(raw)
+    except ValueError:
+        raise Blocked("單家查詢被擋")
+    if reply.get("code") == 406 and "查無" in str(reply.get("message")):
+        return None
+    result = reply.get("result") or {}
+    found = {}
+    for name, value, *_ in result.get("data") or []:
+        found.setdefault(name, _num(value))
+    if result.get("yymm") != f"{int(month[:4]) - 1911}{month[4:]}" or found.get("本月") is None:
+        raise ValueError("單家查詢格式不對")
+    return found["本月"], found.get("去年同期")
+
+
+def confirm(saved, rows, store, http, now: datetime, budget=10, pause=5.0):
+    """總表上缺的公司逐家去查，分清楚是它沒交還是我們漏抓。
+
+    查到就補上；官方說沒有才記成「確認沒交」，當天有效。被擋就停，下一輪接著查。
+    """
+    none, asked = saved.setdefault("none", {}), 0
+    for code in _missing(saved, rows):
+        if none.get(code, "")[:8] == now.strftime("%Y%m%d"):
+            continue
+        if asked >= budget:
+            break
+        if asked and pause:
+            time.sleep(pause)
+        asked += 1
+        try:
+            got = ask_company(saved["month"], code, http)
+        except Exception as exc:
+            print(f"月營收單查 {code} 沒有結果：{type(exc).__name__}", flush=True)
+            break
+        if got is None:
+            none[code] = now.strftime(STAMP)
+            continue
+        print(f"月營收單查 {code}：總表沒有，但公司已經交了，補上", flush=True)
+        saved["now"][code] = got[0]
+        if got[1] is not None:
+            saved["before"][code] = got[1]
+    if asked:
+        store.save(KEY, saved)
+
+
 def expected(rows):
     """要公布月營收的股票：有成交的上市上櫃，存託憑證除外。"""
     return [code for code in rows if not code.startswith("91")]
+
+
+def _missing(saved, rows):
+    return sorted((code for code in expected(rows) if code not in saved["now"]), key=lambda code: -rows[code][2])
 
 
 def survey(saved, rows):
@@ -165,7 +221,7 @@ def survey(saved, rows):
 
     直接拿有成交的股票來對，不靠上個月的名單，新上市的也不會漏。已下市、停止交易的不算缺。成交大的排前面。
     """
-    wanted = expected(rows)
-    missing = sorted((code for code in wanted if code not in saved["now"]), key=lambda code: -rows[code][2])
-    return {"month": saved["month"], "at": saved["at"], "ok": saved["ok"], "total": len(wanted), "n": len(missing),
+    missing, checked = _missing(saved, rows), saved.get("none") or {}
+    return {"month": saved["month"], "at": saved["at"], "ok": saved["ok"], "total": len(expected(rows)), "n": len(missing),
+            "unsure": sum(checked.get(code, "")[:8] != saved["at"][:8] for code in missing),     # 今天還沒逐家確認的
             "missing": [[code, rows[code][3]] for code in missing[:LISTED]]}

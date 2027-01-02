@@ -24,7 +24,7 @@ class Store(dict):
 
 class Reply:
     def __init__(self, text, status=200):
-        self.content, self.status_code = text.encode("utf-8-sig"), status
+        self.content, self.status_code = text.encode("utf-8" if text[:1] in "{<" else "utf-8-sig"), status
 
     def raise_for_status(self):
         if self.status_code >= 400:
@@ -35,8 +35,16 @@ class Mops:
     """假的公開資訊觀測站；rows 是 {市場: {代號: (當月, 去年)}}，blocked 裡的市場會被擋。"""
     def __init__(self, rows, period="115/12"):
         self.rows, self.period, self.blocked, self.asked = rows, period, set(), []
+        self.singles, self.filed, self.single_blocked = [], set(), False
 
-    def post(self, url, data, **_):
+    def post(self, url, data=None, json=None, **_):
+        if json:                        # 單一公司查詢
+            self.singles.append(json["companyId"])
+            if self.single_blocked:
+                return Reply("<html>FOR SECURITY REASONS</html>")
+            if json["companyId"] not in self.filed:
+                return Reply('{"code":406,"message":"查無相符資料","result":null}')
+            return Reply('{"code":200,"result":{"yymm":"11512","data":[["本月","1,234"],["去年同期","1,000"],["增減金額","234"]]}}')
         market = data["filePath"].strip("/").split("/")[1]
         self.asked.append(data["fileName"])
         if market in self.blocked:
@@ -176,6 +184,31 @@ def test_last_call_picks_and_says_who_is_missing(world):
     assert title == "9 點開盤換股" and "有 1 家沒公布" in body
     page = M.render_panel(state, D.date(2027, 1, 12))
     assert "選股時還有 1 家沒公布" in page and CODES[0] in page
+
+
+def test_company_dropped_by_the_table_is_found_by_asking_directly(world):
+    """總表漏了但公司其實交了：單家查得到就補上，照常參加排名。"""
+    state, site = world[1], world[2]
+    del site.rows["sii"][CODES[0]]
+    site.filed = {CODES[0]}
+    run(world, state, 11, 23, 0)
+    assert not site.singles                                     # 期限還沒過，不用問
+    state, done, _ = run(world, state, 12, 8, 1)
+    assert done and state["short"] is None and world[0][F.KEY]["now"][CODES[0]] == 1234
+    assert world[0][M.REV_KEY]["m"]["202612"][CODES[0]] == 1234 and CODES[0] in [p["code"] for p in state["book"]["buy"]]
+
+
+def test_no_answer_is_not_the_same_as_not_filed(world):
+    state, site = world[1], world[2]
+    del site.rows["sii"][CODES[0]]
+    site.single_blocked = True
+    state, done, note = run(world, state, 12, 8, 20)
+    assert not done and "沒確認" in note
+    site.single_blocked = False
+    late = dict(state)
+    state, done, _ = run(world, state, 12, 8, 26)
+    assert done and "確定沒交" in state["news"][-1]["detail"] and state["short"]["unsure"] == 0
+    assert late is not state
 
 
 def test_held_company_that_is_late_is_not_sold_for_the_missing_number():
