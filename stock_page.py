@@ -630,7 +630,7 @@ ROW_CSS = """
 #stockbot-app #stockbot-shell #app-page-content #sp-detail .sp-q>summary,#sp-detail .sp-q>summary{display:grid;grid-template-columns:minmax(0,1fr) 78px 66px 9px;gap:10px;align-items:center;min-height:68px;margin:0;padding:15px 0!important;list-style:none;cursor:pointer;touch-action:manipulation}
 #sp-detail .sp-q>summary::-webkit-details-marker{display:none}
 #sp-detail .sp-q>summary::after{content:"";position:static!important;width:7px;height:7px;margin:0;border:solid var(--faint);border-width:0 1.8px 1.8px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s}
-#sp-detail .sp-q[open]>summary::after{transform:translateY(2px) rotate(225deg)}
+#sp-detail .sp-q[open]:not([data-ui-closing])>summary::after{transform:translateY(2px) rotate(225deg)}
 #sp-detail .sp-t b{display:block;font-size:15.5px!important;font-weight:700!important;line-height:1.35;white-space:nowrap;color:var(--ink)!important}
 #sp-detail .sp-t small{display:block;margin-top:2px;overflow:hidden;text-overflow:ellipsis;font-size:12.5px!important;font-weight:400!important;white-space:nowrap;color:var(--soft)!important}
 #sp-detail .sp-q>summary>em{font-style:normal;font-size:15.5px;font-weight:700;text-align:right;white-space:nowrap}

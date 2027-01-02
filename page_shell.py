@@ -1791,7 +1791,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-stock.js?v=2"></script>
 <script defer src="/static/motion-etf.js?v=1"></script>
 <script defer src="/static/motion-hand.js?v=2"></script>
-<script defer src="/static/ui-feedback.js?v=20270102-2"></script>
+<script defer src="/static/ui-feedback.js?v=20270102-3"></script>
 <script defer src="/static/app-experience.js?v=nav-1231c"></script>
 <link rel="stylesheet" href="/static/page-skeleton.css?v=5">
 <link rel="stylesheet" href="/static/route-capsule.css?v=1">

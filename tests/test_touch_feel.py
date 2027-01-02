@@ -73,3 +73,11 @@ def test_sliders_tick_and_do_not_switch_tabs():
 def test_every_tabbed_page_can_be_swiped():
     for area in ("#portfolio-v2", ".sk-wrap", "#stockbot-workbench", "#leaderboard-page", "#industry-map", ".etf-subnav-on"):
         assert f"area: '{area}" in FEEL, area
+
+
+def test_disclosure_animation_keeps_sticky_titles_in_place():
+    """展開動畫用 clip：hidden 會變成捲動區，個股頁固定的標題會先往下掉再跳回來。"""
+    from pathlib import Path
+    script = (Path(__file__).resolve().parents[1] / "static" / "ui-feedback.js").read_text(encoding="utf-8")
+    body = script[script.index("function animateSize("):script.index("function toggleDetails(")]
+    assert "style.overflow='visible clip'" in body
