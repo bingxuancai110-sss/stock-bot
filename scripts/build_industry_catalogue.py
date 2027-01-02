@@ -9,6 +9,8 @@
 
 data/industry_corrections.json 是逐檔對照公司登記「主要經營業務」後的人工修正，
 只動熱門題材，重抓時照樣套用。
+data/industry_subthemes.json 是按產業環節整理的細分 (每筆附出處)，一個環節只有一類；
+parents 裡的題材改成由底下環節合併，不用 MoneyDJ 的整包名單。
 """
 import collections
 import html
@@ -25,6 +27,9 @@ import requests
 DATA = Path(__file__).resolve().parents[1] / "data"
 OUTPUT = DATA / "industry_catalogue.json"
 CORRECTIONS = DATA / "industry_corrections.json"
+SUBTHEMES = DATA / "industry_subthemes.json"
+# 產業鏈細項的顯示名稱，讓常用簡稱搜得到。
+SEGMENT_NAMES = {"銅箔基板": "銅箔基板 CCL"}
 IC = "https://ic.tpex.org.tw/"
 MDJ = "https://www.moneydj.com/"
 THEME_CATEGORY = "熱門題材"
@@ -140,6 +145,30 @@ def correct(memberships, stocks, corrections):
     return rows
 
 
+def add_subthemes(memberships, stocks, subthemes):
+    """環節細分排在最前面；父題材的成分改成底下環節的聯集。重跑不會疊加。"""
+    day = subthemes["date"]
+    known = {row[0] for row in stocks}
+    own = {group["name"] for group in subthemes["groups"]}
+    parents = {row[2]: row[1] for row in memberships if row[2] in subthemes["parents"]}
+    rows = []
+    for group in subthemes["groups"]:
+        gid = group_id("sub", group["name"])
+        rows += [[code, gid, group["name"], group["category"], f"產業環節整理｜{group['name']}",
+                  url, day] for code, url in group["members"].items() if code in known]
+    for name, children in subthemes["parents"].items():
+        links = {}
+        for group in subthemes["groups"]:
+            if group["name"] in children:
+                for code, url in group["members"].items():
+                    links.setdefault(code, url)
+        gid = parents.get(name) or group_id("theme", name)
+        rows += [[code, gid, name, THEME_CATEGORY, f"產業環節整理｜{name}", url, day]
+                 for code, url in sorted(links.items()) if code in known]
+    replaced = own | set(subthemes["parents"])
+    return rows + [row for row in memberships if row[2] not in replaced]
+
+
 def build(stocks, nodes, theme_rows, today):
     known = {row[0] for row in stocks}
     same_name = collections.Counter(short(node[3]) for node in nodes)
@@ -147,7 +176,7 @@ def build(stocks, nodes, theme_rows, today):
     memberships = []
     names = []
     for chain, stage, _key, raw_name, _members, _url, _parent in nodes:
-        name = short(raw_name)
+        name = SEGMENT_NAMES.get(short(raw_name), short(raw_name))
         if same_name[name] > 1 or name.startswith("其他"):
             name = f"{chain}－{name}"
         if same_in_chain[chain, short(raw_name)] > 1 and stage:
@@ -180,6 +209,8 @@ def main():
     result = build(stocks, official_nodes(), themes(), date.today().isoformat())
     result["memberships"] = correct(result["memberships"], stocks,
                                     json.loads(CORRECTIONS.read_text(encoding="utf-8")))
+    result["memberships"] = add_subthemes(result["memberships"], stocks,
+                                          json.loads(SUBTHEMES.read_text(encoding="utf-8")))
     OUTPUT.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n",
                       encoding="utf-8")
     groups = {row[1] for row in result["memberships"]}

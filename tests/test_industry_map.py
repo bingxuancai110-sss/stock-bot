@@ -26,8 +26,10 @@ def test_catalogue_and_official_roster_cross_checks(catalogue, seed):
     source = catalogue_source()
     assert len(source["stocks"]) == len(catalogue.stocks) == 1987
     assert len({(r[0], r[1]) for r in source["memberships"]}) == len(source["memberships"]) > 7000
-    assert all(r[4] and r[5].startswith(("https://ic.tpex.org.tw/", "https://www.moneydj.com/"))
-               for r in source["memberships"])
+    # 每筆都要有出處；產業環節整理的出處是公開報導，其餘只來自兩個固定網站。
+    assert all(r[4] and r[5].startswith("https://") for r in source["memberships"])
+    assert all(r[5].startswith(("https://ic.tpex.org.tw/", "https://www.moneydj.com/"))
+               for r in source["memberships"] if not r[4].startswith("產業環節整理"))
     concepts = [group for group in catalogue.groups.values() if group.kind == "concept"]
     assert len(concepts) > 500 and len({group.name for group in concepts}) == len(concepts)
     assert len(catalogue.pending) < 60
@@ -171,7 +173,7 @@ def test_market_rank_motion_keeps_previous_leader_that_fell_to_another_page(seed
     ranking = html.split('id="im-ranking"', 1)[1].split("</section>", 1)[0]
     first_page, outside = ranking.split('<p class="im-rank-outside">', 1)
     assert first_page.count('class="im-concept-rank"') == 12
-    assert re.search('名次 2 變為 1\\d\\d', outside)  # 實際名次隨名單增減
+    assert int(re.search(r'名次 2 變為 (\d+)', outside).group(1)) > 12  # 實際名次隨名單增減
 
 def test_existing_bot_wiring_keeps_industry_map_in_more_and_reads_closes_only():
     source = main_source()
@@ -194,3 +196,16 @@ def test_catalogue_already_has_the_manual_corrections():
     assert not [(code, name) for code, names in fixes["remove"].items()
                 for name in names if (code, name) in themes]
     assert all((code, name) in themes for code, names in fixes["add"].items() for name in names)
+
+
+def test_cpo_is_split_by_step_and_npo_exists():
+    root = Path(__file__).resolve().parents[1] / "data"
+    raw = json.loads((root / "industry_catalogue.json").read_text(encoding="utf-8"))
+    members = {}
+    for row in raw["memberships"]:
+        members.setdefault(row[2], set()).add(row[0])
+    parts = [codes for name, codes in members.items() if name.startswith("CPO－")]
+    assert members["矽光子／CPO"] == set().union(*parts)
+    assert {"3081", "2455"} <= members["CPO－磷化銦磊晶與化合物晶圓"]
+    assert "3363" in members["CPO－光纖陣列與光纖元件"]
+    assert members["NPO 近封裝光學－光元件與光引擎"]

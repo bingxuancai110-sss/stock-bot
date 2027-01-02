@@ -1,0 +1,353 @@
+{
+ "date": "2027-01-02",
+ "parents": {
+  "矽光子／CPO": [
+   "CPO－矽光晶片與晶圓",
+   "CPO－磷化銦磊晶與化合物晶圓",
+   "CPO－雷射光源",
+   "CPO－光纖陣列與光纖元件",
+   "CPO－微透鏡與光學元件",
+   "CPO－封裝與光引擎",
+   "CPO－光收發模組",
+   "CPO－測試與故障分析",
+   "CPO－耦光與封裝設備",
+   "CPO－交換器系統",
+   "CPO－Micro LED 光互連"
+  ]
+ },
+ "groups": [
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－矽光晶片與晶圓",
+   "members": {
+    "2330": "https://vocus.cc/article/6a734225fd89780001783b12",
+    "2303": "https://tw.news.yahoo.com/%E7%9F%BD%E5%85%89%E5%AD%90%E6%B5%AA%E6%BD%AE-npo%E7%95%B0%E8%BB%8D%E7%AA%81%E8%B5%B7-%E6%94%9C%E6%89%8Bcpo%E5%B8%B6%E6%97%BA%E5%8F%B0%E5%BB%A02028%E6%94%BE%E9%87%8F-234000829.html",
+    "6488": "https://www.bnext.com.tw/article/92079/globalwafers-advanced-packaging-cpo-soi-wafer"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－磷化銦磊晶與化合物晶圓",
+   "members": {
+    "3081": "https://www.pocket.tw/school/articles/7688/",
+    "2455": "https://www.pocket.tw/school/articles/7688/",
+    "3105": "https://www.pocket.tw/school/articles/7688/",
+    "4971": "https://pttstock.tw/silicon-photonics-cpo-stocks/",
+    "4991": "https://vocus.cc/article/6a734225fd89780001783b12"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－雷射光源",
+   "members": {
+    "3081": "https://www.pocket.tw/school/articles/7688/",
+    "3450": "https://www.pocket.tw/school/articles/7688/",
+    "4977": "https://pttstock.tw/silicon-photonics-cpo-stocks/",
+    "3234": "https://ic.tpex.org.tw/company_basic.php?stk_code=3234",
+    "3714": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－光纖陣列與光纖元件",
+   "members": {
+    "3363": "https://www.pocket.tw/school/articles/7688/",
+    "3163": "https://www.pocket.tw/school/articles/7688/",
+    "6442": "https://www.pocket.tw/school/articles/7688/",
+    "3008": "https://www.pocket.tw/school/articles/7688/",
+    "3665": "https://tw.news.yahoo.com/%E7%9F%BD%E5%85%89%E5%AD%90%E6%B5%AA%E6%BD%AE-npo%E7%95%B0%E8%BB%8D%E7%AA%81%E8%B5%B7-%E6%94%9C%E6%89%8Bcpo%E5%B8%B6%E6%97%BA%E5%8F%B0%E5%BB%A02028%E6%94%BE%E9%87%8F-234000829.html",
+    "4979": "https://vocus.cc/article/6a734225fd89780001783b12"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－微透鏡與光學元件",
+   "members": {
+    "3008": "https://www.pocket.tw/school/articles/7688/",
+    "6789": "https://finlab.finance/stocks/themes/cpo",
+    "3406": "https://tw.news.yahoo.com/%E7%9F%BD%E5%85%89%E5%AD%90%E6%B5%AA%E6%BD%AE-npo%E7%95%B0%E8%BB%8D%E7%AA%81%E8%B5%B7-%E6%94%9C%E6%89%8Bcpo%E5%B8%B6%E6%97%BA%E5%8F%B0%E5%BB%A02028%E6%94%BE%E9%87%8F-234000829.html"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－封裝與光引擎",
+   "members": {
+    "2330": "https://www.pocket.tw/school/articles/7688/",
+    "3711": "https://www.pocket.tw/school/articles/7688/",
+    "6451": "https://www.pocket.tw/school/articles/7688/",
+    "6239": "https://tw.news.yahoo.com/%E7%9F%BD%E5%85%89%E5%AD%90%E6%B5%AA%E6%BD%AE-npo%E7%95%B0%E8%BB%8D%E7%AA%81%E8%B5%B7-%E6%94%9C%E6%89%8Bcpo%E5%B8%B6%E6%97%BA%E5%8F%B0%E5%BB%A02028%E6%94%BE%E9%87%8F-234000829.html"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－光收發模組",
+   "members": {
+    "4977": "https://www.pocket.tw/school/articles/7688/",
+    "4979": "https://www.pocket.tw/school/articles/7688/",
+    "6451": "https://www.pocket.tw/school/articles/7688/",
+    "3450": "https://pttstock.tw/silicon-photonics-cpo-stocks/",
+    "4908": "https://pttstock.tw/silicon-photonics-cpo-stocks/",
+    "6530": "https://ic.tpex.org.tw/company_basic.php?stk_code=6530"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－測試與故障分析",
+   "members": {
+    "6223": "https://finlab.finance/stocks/themes/cpo",
+    "6515": "https://finlab.finance/stocks/themes/cpo",
+    "2360": "https://finlab.finance/stocks/themes/cpo",
+    "7769": "https://money.udn.com/money/amp/story/5607/9834024",
+    "6830": "https://www.pocket.tw/school/articles/7688/",
+    "3587": "https://www.pocket.tw/school/articles/7688/",
+    "3289": "https://www.pocket.tw/school/articles/7688/",
+    "6257": "https://ieknet.iek.org.tw/ieknews/news_open.aspx?nsl_id=04c0b26c963f4479af51b8dd89aca9b2",
+    "3265": "https://uanalyze.com.tw/articles/8658155018"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－耦光與封裝設備",
+   "members": {
+    "6187": "https://finlab.finance/stocks/themes/cpo",
+    "6706": "https://finlab.finance/stocks/themes/cpo",
+    "7734": "https://finlab.finance/stocks/themes/cpo"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－交換器系統",
+   "members": {
+    "2345": "https://finlab.finance/stocks/themes/cpo",
+    "2317": "https://tw.news.yahoo.com/%E7%9F%BD%E5%85%89%E5%AD%90%E6%B5%AA%E6%BD%AE-npo%E7%95%B0%E8%BB%8D%E7%AA%81%E8%B5%B7-%E6%94%9C%E6%89%8Bcpo%E5%B8%B6%E6%97%BA%E5%8F%B0%E5%BB%A02028%E6%94%BE%E9%87%8F-234000829.html"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－Micro LED 光互連",
+   "members": {
+    "3714": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain",
+    "6854": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain",
+    "2409": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain",
+    "3481": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain",
+    "2426": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain",
+    "6218": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "NPO 近封裝光學－光元件與光引擎",
+   "members": {
+    "6451": "https://www.bnext.com.tw/article/92197/what-is-npo-vs-cpo-optical-communication",
+    "3363": "https://www.bnext.com.tw/article/92197/what-is-npo-vs-cpo-optical-communication",
+    "3163": "https://www.bnext.com.tw/article/92197/what-is-npo-vs-cpo-optical-communication",
+    "3081": "https://www.bnext.com.tw/article/92197/what-is-npo-vs-cpo-optical-communication",
+    "4979": "https://www.bnext.com.tw/article/92197/what-is-npo-vs-cpo-optical-communication",
+    "4977": "https://www.bnext.com.tw/article/92197/what-is-npo-vs-cpo-optical-communication"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "NPO 近封裝光學－板材與插座",
+   "members": {
+    "2383": "https://wantrich.chinatimes.com/news/20261125900001-420101",
+    "3037": "https://wantrich.chinatimes.com/news/20261125900001-420101",
+    "4958": "https://wantrich.chinatimes.com/news/20261125900001-420101",
+    "2313": "https://wantrich.chinatimes.com/news/20261125900001-420101",
+    "3533": "https://tw.news.yahoo.com/%E7%9F%BD%E5%85%89%E5%AD%90%E6%B5%AA%E6%BD%AE-npo%E7%95%B0%E8%BB%8D%E7%AA%81%E8%B5%B7-%E6%94%9C%E6%89%8Bcpo%E5%B8%B6%E6%97%BA%E5%8F%B0%E5%BB%A02028%E6%94%BE%E9%87%8F-234000829.html"
+   }
+  },
+  {
+   "category": "PCB與高頻材料",
+   "name": "高階銅箔基板（CCL M8／M9）",
+   "members": {
+    "2383": "https://money.udn.com/money/amp/story/5607/9834900",
+    "6274": "https://money.udn.com/money/amp/story/5607/9834900",
+    "6213": "https://money.udn.com/money/amp/story/5607/9834900"
+   }
+  },
+  {
+   "category": "PCB與高頻材料",
+   "name": "HVLP 高階銅箔",
+   "members": {
+    "8358": "https://money.udn.com/money/amp/story/5607/9834900"
+   }
+  },
+  {
+   "category": "PCB與高頻材料",
+   "name": "低介電玻纖布（Q布）",
+   "members": {
+    "1802": "https://news.tvbs.com.tw/money/4038193",
+    "1815": "https://news.tvbs.com.tw/money/4038193",
+    "5340": "https://news.tvbs.com.tw/money/4038193",
+    "5475": "https://news.tvbs.com.tw/money/4038193"
+   }
+  },
+  {
+   "category": "PCB與高頻材料",
+   "name": "PCB 鑽針",
+   "members": {
+    "8021": "https://www.sinotrade.com.tw/richclub/hotstock/PCB鑽孔概念股迎AI浪潮-尖點-大量-鉅橡營收創高-供應缺口延續至2026年-股市話題-6967394f40a06825db0c56e6",
+    "5498": "https://www.pocket.tw/school/articles/6851/"
+   }
+  },
+  {
+   "category": "PCB與高頻材料",
+   "name": "AI伺服器 PCB",
+   "members": {
+    "2368": "https://money.udn.com/money/amp/story/5607/9834900",
+    "4958": "https://money.udn.com/money/amp/story/5607/9834900",
+    "2313": "https://money.udn.com/money/amp/story/5607/9834900"
+   }
+  },
+  {
+   "category": "散熱",
+   "name": "液冷水冷板與快接頭",
+   "members": {
+    "3017": "https://uanalyze.com.tw/articles/7598933352",
+    "6805": "https://uanalyze.com.tw/articles/7598933352",
+    "3324": "https://uanalyze.com.tw/articles/7598933352"
+   }
+  },
+  {
+   "category": "散熱",
+   "name": "液冷 CDU 與熱交換器",
+   "members": {
+    "8996": "https://uanalyze.com.tw/articles/7598933352"
+   }
+  },
+  {
+   "category": "電源",
+   "name": "800V HVDC 電源",
+   "members": {
+    "2308": "https://www.pocket.tw/school/articles/7523/",
+    "2301": "https://www.pocket.tw/school/articles/7523/",
+    "6781": "https://www.pocket.tw/school/articles/7523/",
+    "3211": "https://www.pocket.tw/school/articles/7523/",
+    "4931": "https://www.pocket.tw/school/articles/7523/"
+   }
+  },
+  {
+   "category": "電源",
+   "name": "重電與變壓器",
+   "members": {
+    "1519": "https://www.sinotrade.com.tw/richclub/industry/2026%E9%87%8D%E9%9B%BB%E6%A6%82%E5%BF%B5%E8%82%A1",
+    "1513": "https://www.sinotrade.com.tw/richclub/industry/2026%E9%87%8D%E9%9B%BB%E6%A6%82%E5%BF%B5%E8%82%A1",
+    "1503": "https://www.sinotrade.com.tw/richclub/industry/2026%E9%87%8D%E9%9B%BB%E6%A6%82%E5%BF%B5%E8%82%A1",
+    "1514": "https://www.sinotrade.com.tw/richclub/industry/2026%E9%87%8D%E9%9B%BB%E6%A6%82%E5%BF%B5%E8%82%A1"
+   }
+  },
+  {
+   "category": "機器人零組件",
+   "name": "機器人減速機",
+   "members": {
+    "2464": "https://pttstock.tw/humanoid-robot-stocks/",
+    "2049": "https://pttstock.tw/humanoid-robot-stocks/",
+    "1536": "https://pttstock.tw/humanoid-robot-stocks/",
+    "2233": "https://pttstock.tw/humanoid-robot-stocks/",
+    "4583": "https://vocus.cc/article/6b176418fd89780001123ae7"
+   }
+  },
+  {
+   "category": "機器人零組件",
+   "name": "機器人滾珠螺桿與線性傳動",
+   "members": {
+    "2049": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "4576": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "1597": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "1590": "https://pttstock.tw/humanoid-robot-stocks/"
+   }
+  },
+  {
+   "category": "機器人零組件",
+   "name": "機器人馬達",
+   "members": {
+    "4576": "https://pttstock.tw/humanoid-robot-stocks/",
+    "1504": "https://pttstock.tw/humanoid-robot-stocks/",
+    "4590": "https://pttstock.tw/humanoid-robot-stocks/"
+   }
+  },
+  {
+   "category": "機器人零組件",
+   "name": "機器人視覺",
+   "members": {
+    "2359": "https://pttstock.tw/humanoid-robot-stocks/",
+    "2374": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "3019": "https://vocus.cc/article/6b176418fd89780001123ae7"
+   }
+  },
+  {
+   "category": "機器人零組件",
+   "name": "機器人整機與系統整合",
+   "members": {
+    "4585": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "8374": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "6215": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "6188": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "2317": "https://pttstock.tw/humanoid-robot-stocks/"
+   }
+  },
+  {
+   "category": "低軌衛星",
+   "name": "衛星射頻微波元件",
+   "members": {
+    "3491": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "3105": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "6271": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "5222": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan"
+   }
+  },
+  {
+   "category": "低軌衛星",
+   "name": "衛星地面終端",
+   "members": {
+    "6285": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "6190": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "3138": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "3701": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "2314": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "2312": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan"
+   }
+  },
+  {
+   "category": "低軌衛星",
+   "name": "衛星用板與高頻材料",
+   "members": {
+    "2313": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "2367": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "2355": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "2383": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "6274": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "6672": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan"
+   }
+  },
+  {
+   "category": "先進封裝",
+   "name": "玻璃基板 TGV",
+   "members": {
+    "3037": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "4958": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "3481": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "3673": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "3149": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "4768": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "1595": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "8027": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "6664": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "3580": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "8064": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "3055": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv"
+   }
+  },
+  {
+   "category": "先進封裝",
+   "name": "先進封裝設備",
+   "members": {
+    "3131": "https://www.pocket.tw/school/articles/article-mvgetj5s/",
+    "3583": "https://www.pocket.tw/school/articles/article-mvgetj5s/",
+    "6640": "https://www.pocket.tw/school/articles/article-mvgetj5s/",
+    "6187": "https://www.pocket.tw/school/articles/article-mvgetj5s/"
+   }
+  }
+ ]
+}
