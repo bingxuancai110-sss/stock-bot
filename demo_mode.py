@@ -27,7 +27,7 @@ APIS = frozenset("/web/api/" + name for name in (
     "chip-bins", "exdiv-upcoming", "home-chips", "home-watch", "inst-days", "live-quotes", "market-pulse",
     "portfolio/intraday", "positions/crash", "positions/factors", "positions/history", "positions/intraday",
     "positions/quotes", "positions/risk", "positions/trim", "pick-factors",
-    "stock-chips", "stock-compare", "stock-news", "stock-page", "stock-quarterly", "stock-resolve", "stock-suggest", "stocks/marks",
+    "stock-chips", "stock-compare", "stock-news", "stock-page", "stock-quarterly", "stock-resolve", "stock-suggest", "stock-switch", "stocks/marks",
     "taiex/intraday", "workbench/flow", "workbench/kline", "workbench/quotes", "workbench/short-term",
     "workbench/snapshot", "workbench/source", "workbench/sparklines", "workbench/strategy-detail",
     "workbench/swing", "workbench/swing-flow", "workbench/value"))

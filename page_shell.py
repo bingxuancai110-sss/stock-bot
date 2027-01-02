@@ -1778,7 +1778,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-18">
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-0102">
 <script defer src="/static/motion-core.js?v=3"></script>
-<script defer src="/static/touch-feel.js?v=2"></script>
+<script defer src="/static/touch-feel.js?v=3"></script>
 <script defer src="/static/motion-travel.js?v=3"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
 <script defer src="/static/motion-depth.js?v=4"></script>
@@ -1827,7 +1827,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/fugle-live.js?v=20261228-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1231">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-42">
-<link rel="stylesheet" href="/static/theme-refine.css?v=refine-9">
+<link rel="stylesheet" href="/static/theme-refine.css?v=refine-10">
 <link rel="stylesheet" href="/static/touch-feel.css?v=2">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-13">
 <script defer src="/static/onboarding-tour.js?v=compare-0102"></script>
@@ -2191,7 +2191,8 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var bell = document.querySelector('.app-notice-link');
     if (bell) select(bell, path === new URL(bell.href, window.location.href).pathname);
     var h1 = document.querySelector('.app-header h1');
-    if (h1 && appTitles[path]) h1.textContent = appTitles[path];
+    var stockTitle = path === '/web/stock-analysis' && document.querySelector('#sp-detail')?.dataset.title;
+    if (h1 && appTitles[path]) h1.textContent = stockTitle || appTitles[path];
     if (appTitles[path]) document.title = appTitles[path] + '｜台股 BOT';
   }}
   // 選股頁樣式在其他頁先載入但不套用；切過去前確認已下載，避免內容先以無樣式出現。
@@ -3026,7 +3027,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
         return;
       }}
     }}
-    if (!form || form.matches('#industry-map .im-controls, form.lookup-search, form.lookup-favorite')) return;
+    if (!form || form.matches('#industry-map .im-controls, form.lookup-search, form.lookup-favorite, [data-own-submit]')) return;
     if (form.matches('.signal-date-form, .etf-flow-filters')) {{
       e.preventDefault();
       var signalTarget = new URL(form.action);

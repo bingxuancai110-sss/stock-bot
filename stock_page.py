@@ -34,7 +34,7 @@ def change_html(pct):
 
 BACK = ('<a class="sp-back" href="/web/stocks" data-no-haptic '
         'onclick="try{if(history.length>1&&((history.state&&history.state.stockbotApp)||document.referrer.indexOf(location.origin+\'/\')===0))'
-        '{history.back();return false}}catch(e){}">‹ 返回上一頁</a>')
+        '{history.back();return false}}catch(e){}" aria-label="返回上一頁">‹ 返回</a>')
 
 COLORS = ("mom", "rev", "val", "chip")
 
@@ -59,25 +59,27 @@ def score_line(total, factors):
     color = lambda i: COLORS[i % len(COLORS)]
     seg = "".join(f'<i class="wbk-c-{color(i)}" style="width:{max(0, v):.1f}%"></i>' for i, (_n, v) in enumerate(parts))
     words = "".join(f'<span><s class="wbk-c-{color(i)}"></s>{escape(n)} {v:.0f}</span>' for i, (n, v) in enumerate(parts))
-    return (f'<div class="sp-score"><span class="wbk-ring" style="--p:{max(0, min(100, total)):.0f}"><i>{total:.0f}</i></span>'
+    return (f'<div class="sp-score"><span class="wbk-ring" style="--p:{max(0, min(100, total)):.0f}"><i>{total:.0f}</i><small>分</small></span>'
             f'<div><div class="wbk-seg">{seg}</div><p>{words}</p></div></div>')
 
 
-def class_rows(code, segments, themes, shown=3):
-    """版頭下的「細分」「題材」兩列，點下去看同一組的股票。多的收在「＋N」。"""
+def class_rows(code, segments, themes):
+    """版頭下的「細分」「題材」，點標籤看同一組的股票。兩個以內直接列；多的收成一行，點開才全部列出來。"""
     def chip(item):
         key, name = item
         return f'<a data-app-nav="1" href="/web/industry-map?group={escape(key)}&amp;focus={escape(code)}">{escape(name)}</a>'
-    rows = ""
-    for label, items in (("細分", segments), ("題材", themes)):
-        if not items:
-            continue
-        more = ""
-        if len(items) > shown:
-            more = (f'<details><summary>＋{len(items) - shown}</summary>'
-                    f'<div>{"".join(map(chip, items[shown:]))}</div></details>')
-        rows += f'<div class="sp-class"><small>{label}</small><div>{"".join(map(chip, items[:shown]))}{more}</div></div>'
-    return rows
+    count = len(segments) + len(themes)
+    if not count:
+        return ""
+    rows = "".join(f'<div class="sp-class"><small>{label}</small><div>{"".join(map(chip, items))}</div></div>'
+                   for label, items in (("細分", segments), ("題材", themes)) if items)
+    if count <= 2:
+        return rows
+    # 「CPO－封裝與光引擎」這種是某個題材底下的一環，單看不好懂；有一般的細分就先寫它
+    first = next((name for _key, name in segments if "－" not in name), segments[0][1] if segments else None)
+    brief = "・".join(([first] if first else []) + [name for _key, name in themes[:1 if first else 2]])
+    return (f'<details class="sp-tags"><summary><span>{escape(brief)}</span><em>全部 {count} 個</em></summary>'
+            f'<div>{rows}</div></details>')
 
 
 def head(name, code, industry, price, pct, date_txt, mine=None, score="", classes=""):
@@ -281,7 +283,9 @@ def _chips_row(chips, cards, code=""):
     keep = [c for i, c in enumerate(cards) if (not i and not code) or "散戶和大戶呢？" in c]
     if code:
         day, last = chips["daily"][-1][0], chips["daily"][-1][4]
-        line, mark = f'{_md(day)} {"買" if last > 0 else "賣"} {abs(last):,.0f} 張', f'{chips["count"]} 天{word}'
+        # 右邊寫最近一天，左邊寫這幾天合計；兩個方向常常相反，都要標明是哪一段
+        line = f'{chips["count"]} 天買賣{word}' if word == "拉鋸" else f'{chips["count"]} 天共{word} {abs(chips["total"]):,.0f} 張'
+        mark, tone = (f'{_md(day)} {"買" if last > 0 else "賣"}', "up" if last > 0 else "down") if last else ("沒買賣", "soft")
         body = f'<div class="sp-in">{inst_days(code, chips["daily"])}</div>'
     else:
         line = f'{chips["count"]} 天{"買" if chips["total"] > 0 else "賣"} {abs(chips["total"]):,.0f} 張'
@@ -304,6 +308,13 @@ def _levels(kline):
     return (f'<div class="sp-in"><h4 class="wbk-h">支撐和壓力在哪？</h4>{road}<ul class="wbf-next"><li><b>支撐{" " + price(low) if low else ""}</b><p>{down}</p></li>'
             f'<li><b>壓力{" " + price(high) if high else ""}</b><p>{up}</p></li></ul>'
             '<p class="wbk-foot">支撐是跌到附近常有人接的價位，壓力是漲到附近常有人賣的價位，用近期高低點和均線估的。</p></div>')
+
+
+def _cost_line(kline):
+    """「大家的成本」收著時寫支撐壓力，和技術面那組同一份數字。"""
+    levels = (kline or {}).get("levels") or {}
+    ends = [f"{name} {wb_flow._price(levels[key])}" for name, key in (("支撐", "support"), ("壓力", "resistance")) if levels.get(key)]
+    return "・".join(ends) or "現在的股東買在哪，漲跌到哪裡要處理"
 
 
 def _trend_row(kline):
@@ -457,7 +468,7 @@ def render_answers(code, value, chips, kline, inst_until="", etf=None, warned=No
             rows["profit"] = _profit_row(value["profit"], next(cards))
     if chips:
         rows["chips"] = _chips_row(chips, _split(wb_flow.render_chips(chips)[1]), code)
-    rows["cost"] = _row("cost", "", "現在的股東買在哪，漲跌到哪裡要處理", "", "看分布", "soft", '<div data-sp-cost class="sp-hold">計算中…</div>')
+    rows["cost"] = _row("cost", "", _cost_line(kline), "", "看分布", "soft", '<div data-sp-cost class="sp-hold">計算中…</div>')
     if kline:
         rows["trend"] = _trend_row(kline)
     rows["news"] = _news_row(code)
@@ -500,6 +511,9 @@ SCRIPT = """<script>(function(){
     fetch('/web/api/chip-bins?code='+encodeURIComponent(code),{credentials:'same-origin'}).then(function(r){if(!r.ok)throw 0;return r.text()})
       .then(function(html){box.className='';box.innerHTML=html}).catch(function(){box.className='';delete box.dataset.ready;box.textContent='暫時讀不到，收起來再點一次。'});
   },true);
+  /* 換頁時外框只認得「個股概況」，補上是哪一檔 */
+  function title(){var h=document.querySelector('.app-header h1');if(h&&root.isConnected&&root.dataset.title)h.textContent=root.dataset.title}
+  title();document.addEventListener('stockbot:pagecontentready',title,{once:true});
   var tabs={cost:'cost',fund:'revenue',industry:'value',chips:'chips',tdcc:'chips',tech:'trend',events:'news'};
   /* 法人還是前一天的：晚一點只換那一列，已經點開的維持點開 */
   function late(key){
@@ -518,6 +532,34 @@ SCRIPT = """<script>(function(){
         if(save)import('/static/notice-fly.js?v=2').then(function(m){m.fly(spot,button.dataset.name||code,'自選股消息')}).catch(function(){})})
       .catch(function(){button.textContent='沒有存成功，再點一次'}).then(function(){button.disabled=false});
   });
+  /* 展開的那一題標題固定在上方；捲過去後出現「收起」 */
+  var eyes=new WeakMap(),page=document.documentElement;page.removeAttribute('data-sp-stuck');
+  function stuck(head,on){head.classList.toggle('is-stuck',on);page.toggleAttribute('data-sp-stuck',!!root.querySelector('.sp-q>.is-stuck'))}
+  root.addEventListener('toggle',function(e){
+    var q=e.target;if(!q.matches('.sp-q'))return;var head=q.firstElementChild,eye=eyes.get(q);
+    if(eye){eye.disconnect();eyes.delete(q)}stuck(head,false);
+    if(!q.open||!window.IntersectionObserver)return;
+    var top=parseFloat(getComputedStyle(head).top)||0;
+    eye=new IntersectionObserver(function(rows){var r=rows[rows.length-1];if(root.isConnected)stuck(head,q.open&&r.intersectionRatio<1&&r.boundingClientRect.top<=top+1)},{rootMargin:-(top+1)+'px 0px 0px 0px',threshold:[0,1]});
+    eye.observe(head);eyes.set(q,eye);
+  },true);
+  /* 捲到一半收起來：畫面停在這一題，不要掉到下面幾題 */
+  root.addEventListener('click',function(e){
+    var head=e.target.closest('.sp-q>summary.is-stuck');if(!head)return;e.preventDefault();
+    var q=head.parentNode;q.open=false;stuck(head,false);
+    q.scrollIntoView({block:'start',behavior:'instant'});
+  });
+  var pick=root.querySelector('[data-sp-pick]');
+  function shutPick(){if(window.StockBotMotion)window.StockBotMotion.close(pick);else pick.close()}
+  root.querySelector('[data-sp-switch]').addEventListener('click',function(){
+    if(window.StockBotMotion)window.StockBotMotion.attach(pick,pick.querySelector('[data-sp-grip]'));
+    pick.showModal();
+    var mine=pick.querySelector('[data-sp-mine]');if(mine.dataset.ready)return;mine.dataset.ready='1';
+    mine.innerHTML='<p class="sp-pick-n">讀取持股和自選中…</p>';
+    fetch('/web/api/stock-switch?code='+encodeURIComponent(code),{credentials:'same-origin'}).then(function(r){if(!r.ok)throw 0;return r.text()})
+      .then(function(html){mine.innerHTML=html}).catch(function(){delete mine.dataset.ready;mine.innerHTML='<p class="sp-pick-n">持股和自選暫時讀不到，可以直接搜尋。</p>'});
+  });
+  pick.addEventListener('click',function(e){if(e.target===pick||e.target.closest('[data-sp-shut]'))shutPick()});
   function filled(){
     var qa=root.querySelector('.sp-qa');if(!qa)return false;
     root.querySelector('[data-sp-verdict]').textContent=qa.dataset.verdict;
@@ -545,8 +587,28 @@ def external_links(code):
     return f'<section class="sp-ext" aria-label="外部網站"><p>想看更深，到這些網站直接看這一檔（會另開新分頁）</p><div>{links}</div></section>'
 
 
-def page(code, kline_version, head_html, css, watch=""):
-    return (f'<style>{css}{PAGE_CSS}</style><div id="sp-detail" class="sp-loading" data-code="{escape(code)}" data-kline="{kline_version}"><div class="sp-top">{BACK}<div class="sp-acts">{stock_compare.BUTTON}{watch}</div></div><div class="wbk">{head_html}{stock_compare.BOX}{placeholder(code)}{external_links(code)}'
+SWITCH_BUTTON = '<button type="button" class="sp-vs-open" data-sp-switch aria-haspopup="dialog">換一檔</button>'
+
+
+def switch_dialog():
+    """「換一檔」面板：搜尋框和清單頁同一套 (touch-feel.js 會接上建議和最近看過)，持股與自選打開才讀。"""
+    return (f'<dialog class="sp-pick" data-sp-pick aria-label="換一檔股票"><div class="sp-pick-h" data-sp-grip><i></i><b>換一檔看</b>'
+            '<button type="button" data-sp-shut aria-label="關閉">✕</button></div><div class="sp-pick-b">'
+            '<form class="sk-search" method="get" action="/web/stocks" role="search" data-no-inplace data-own-submit>'
+            '<input type="search" name="q" placeholder="輸入代號或名稱" autocomplete="off" enterkeyhint="search" aria-label="搜尋股票">'
+            f'<button type="submit">查詢</button></form><div data-sp-mine></div>{LIST_SCRIPT}</div></dialog>')
+
+
+def switch_list(groups):
+    """groups: [(標題, [(代號, 名稱)])]。"""
+    out = "".join(f'<h4>{escape(title)}</h4><div class="sp-pick-g">' + "".join(
+        f'<a href="/web/stock-analysis?code={escape(code)}" data-app-nav="1"><b>{escape(name)}</b><small>{escape(code)}</small></a>'
+        for code, name in rows) + "</div>" for title, rows in groups if rows)
+    return out or '<p class="sp-pick-n">還沒有其他持股或自選股，用上面的搜尋找。</p>'
+
+
+def page(code, kline_version, head_html, css, watch="", title=""):
+    return (f'<style>{css}{PAGE_CSS}{SEARCH_CSS}</style><div id="sp-detail" class="sp-loading" data-code="{escape(code)}" data-title="{escape(title, quote=True)}" data-kline="{kline_version}"><div class="sp-top">{BACK}<div class="sp-acts">{SWITCH_BUTTON}{stock_compare.BUTTON}{watch}</div></div>{switch_dialog()}<div class="wbk">{head_html}{stock_compare.BOX}{placeholder(code)}{external_links(code)}'
             '<p class="sp-foot">評分和判讀只是篩選參考，不是買賣建議。資料來自證交所、櫃買中心、集保、公開資訊觀測站與 Yahoo，更新時間各不相同。</p></div></div>' + SCRIPT + stock_compare.SCRIPT
             + live_quotes.JS + '<script>sbLive(document.getElementById("sp-detail"))</script>')
 
@@ -554,14 +616,12 @@ def page(code, kline_version, head_html, css, watch=""):
 # 收合列的樣式；工作台內頁也用，由 main.py 換成 #wb-detail
 ROW_CSS = """
 #sp-detail .sp-class{display:flex;gap:8px;align-items:flex-start;margin-top:8px}
-#sp-detail .sp-class>small{flex:none;line-height:26px;opacity:.6;font-size:12px}
+#sp-detail .sp-class>small{flex:none;line-height:32px;opacity:.7;font-size:12px}
 #sp-detail .sp-class>div{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
-#sp-detail .sp-class a,#sp-detail .sp-class summary{display:inline-block;padding:0 10px;line-height:26px;border-radius:13px;background:var(--tint);color:inherit;text-decoration:none;font-size:12px}
-#sp-detail .sp-class summary{cursor:pointer;list-style:none}#sp-detail .sp-class summary::-webkit-details-marker{display:none}
-#sp-detail .sp-class details[open]{flex-basis:100%}#sp-detail .sp-class details>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+#sp-detail .sp-class a{display:inline-block;padding:0 11px;line-height:32px;border-radius:16px;background:var(--tint);color:inherit;text-decoration:none;font-size:12.5px}
 #sp-detail .sp-score{display:flex;gap:12px;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--tint)}
 #sp-detail .sp-score>div{flex:1;min-width:0}
-#sp-detail .sp-score .wbk-ring{width:48px;height:48px}#sp-detail .sp-score .wbk-ring i{width:38px;height:38px;font-size:17px}
+#sp-detail .sp-score .wbk-ring{position:relative;width:48px;height:48px}#sp-detail .sp-score .wbk-ring i{width:38px;height:38px;padding-bottom:9px;box-sizing:border-box;font-size:16px;line-height:1}#sp-detail .sp-score .wbk-ring small{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:10px!important;line-height:1;color:var(--soft)!important}
 #sp-detail .sp-score p{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;margin:7px 0 0;font-size:12px!important;color:var(--soft)!important}
 #sp-detail .sp-score s{display:inline-block;width:8px;height:8px;border-radius:3px;margin-right:4px}
 #sp-detail .sp-qa{padding:2px 14px}
@@ -638,6 +698,38 @@ PAGE_CSS = """
 #sp-detail .sp-ext b{font-size:14px!important;font-weight:700!important;color:var(--st-accent,#1F5A85)!important}
 #sp-detail .sp-ext b::after{content:" ↗";font-weight:400}
 #sp-detail .sp-ext small{font-size:11.5px!important;color:var(--soft)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sp-detail .sp-tags{margin:12px 0 0;border:0;border-radius:12px;background:var(--tint)}
+#stockbot-app #stockbot-shell #app-page-content #sp-detail .sp-tags>summary{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;padding:0 30px 0 12px!important;border:0;background:none;list-style:none;cursor:pointer;touch-action:manipulation}
+#sp-detail .sp-tags>summary>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;font-weight:700;color:var(--ink)}
+#sp-detail .sp-tags>summary>em{flex:none;font-style:normal;font-size:12.5px;color:var(--soft)}
+#sp-detail .sp-tags>div{padding:0 12px 12px}#sp-detail .sp-tags .sp-class:first-child{margin-top:0}#sp-detail .sp-tags .sp-class a{background:var(--card)}
+#stockbot-app #stockbot-shell #app-page-content #sp-detail .sp-q[open]>summary{position:sticky!important;z-index:5;top:calc(72px + env(safe-area-inset-top,0px));margin:0 -14px;padding:15px 14px!important}
+html[data-sp-stuck] body#stockbot-app #stockbot-shell#stockbot-shell>.wrap>.app-header::after{display:none!important}
+/* 玻璃的卡片半透明，要給實色；夜色和霓虹的底色在 theme-refine.css */
+#sp-detail{--sp-solid:var(--st-surface,#fff)}html[data-ui-theme=glass] #sp-detail{--sp-solid:#F6F7FF}
+#stockbot-app #stockbot-shell #app-page-content #sp-detail .sp-q>summary.is-stuck{background:var(--sp-solid)!important;box-shadow:0 10px 16px -14px rgba(16,40,64,.45)}
+#sp-detail .sp-q>summary.is-stuck>:is(svg,em,.sp-band,.sp-dots){visibility:hidden}
+#sp-detail .sp-q>summary.is-stuck::before{content:"收起";position:absolute;right:34px;top:50%;height:34px;margin-top:-17px;padding:0 14px;border-radius:17px;background:var(--tint);font-size:13.5px;font-weight:700;line-height:34px;color:var(--navy);pointer-events:none}
+@media(max-width:374px){#sp-detail .sp-acts{gap:6px}#stockbot-app #sp-detail#sp-detail .sp-top :is(.sp-back,.sp-vs-open,.sp-watch){padding:8px 10px!important;font-size:13px!important;white-space:nowrap}}
+@media(min-width:761px){#stockbot-app #stockbot-shell #app-page-content #sp-detail .sp-q[open]>summary{position:relative!important;top:auto}}
+#stockbot-app #app-page-content #sp-detail .sp-pick{position:fixed;inset:auto 0 0;box-sizing:border-box;width:min(560px,100%)!important;max-width:none;height:auto;max-height:86dvh;margin:0 auto!important;padding:0!important;overflow:hidden auto;overscroll-behavior:contain;border:0!important;border-radius:24px 24px 0 0!important;background:var(--sp-solid)!important;color:var(--st-ink,#13283B)!important}
+#stockbot-app #app-page-content #sp-detail .sp-pick:not([open]){display:none}
+#sp-detail .sp-pick::backdrop{background:rgba(12,22,34,.38)}
+#sp-detail .sp-pick-h{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:18px 8px 6px 18px;background:var(--sp-solid)}
+#sp-detail .sp-pick-h>i{position:absolute;top:8px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:2px;background:var(--st-line,#d5dde4)}
+#sp-detail .sp-pick-h>b{font-size:18px;font-weight:700}
+#stockbot-app #sp-detail#sp-detail .sp-pick-h button{appearance:none;display:grid;place-items:center;width:44px!important;height:44px;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;border-radius:50%!important;background:none!important;box-shadow:none!important;font-size:16px!important;color:var(--st-ink-soft,#4D6074)!important;-webkit-text-fill-color:currentColor!important}
+#sp-detail .sp-pick-b{padding:0 18px calc(22px + env(safe-area-inset-bottom,0px))}
+#app-page-content #sp-detail .sp-pick .sk-search input{background:var(--st-soft,#EEF2F5);box-shadow:none}
+#sp-detail .sp-pick .sk-found{background:var(--st-soft,#EEF2F5);box-shadow:none}
+html body#stockbot-app #app-page-content #sp-detail .sp-pick .sk-seen a{background:var(--st-soft,#EEF2F5)!important}
+#sp-detail .sp-pick h4{margin:14px 0 8px;font-size:13px!important;font-weight:400!important;color:var(--st-ink-soft,#4D6074)!important}
+#sp-detail .sp-pick-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#stockbot-app #app-page-content #sp-detail .sp-pick-g a{display:block;min-width:0;padding:10px 6px!important;border-radius:12px;background:var(--st-soft,#EEF2F5);text-align:center;text-decoration:none!important;color:var(--st-ink,#13283B)!important;touch-action:manipulation}
+#sp-detail .sp-pick-g b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:700}
+#sp-detail .sp-pick-g small{font-size:12px;color:var(--st-ink-soft,#4D6074)}
+#sp-detail .sp-pick-n{margin:10px 0;font-size:14px!important;color:var(--st-ink-soft,#4D6074)!important}
+@media(prefers-reduced-motion:no-preference){#sp-detail .sp-pick[open]{animation:sp-pick-up .42s cubic-bezier(.22,.8,.26,1)}@keyframes sp-pick-up{from{transform:translateY(100%)}}}
 #sp-detail .sp-foot{margin:4px 6px 0;font-size:12px!important;line-height:1.6;color:var(--faint)!important}
 """ + ROW_CSS + caution.DETAIL_CSS + stock_compare.CSS
 
@@ -748,12 +840,15 @@ LIST_SCRIPT = """<script>(function(){
 })();</script>"""
 
 
-LIST_CSS = """
-.sk-wrap{max-width:560px;margin:0 auto}
+SEARCH_CSS = """
 .sk-search{display:flex;gap:8px;margin:4px 0 12px}
 #app-page-content .sk-search input{flex:1;min-width:0;height:48px;margin:0;padding:0 14px;border-radius:14px;border:0;background:var(--st-surface,#fff);font-size:16px;color:var(--st-ink,#13283B);box-shadow:var(--st-shadow,0 6px 18px rgba(16,40,64,.05))}
 #app-page-content .sk-search button{height:48px!important;margin:0!important;padding:0 18px!important;border-radius:14px!important;border:0!important;background:var(--st-accent,#1F5A85)!important;color:#fff!important;font-weight:700!important;font-size:15px!important}
 .sk-msg{margin:-4px 0 10px;font-size:13px;color:var(--st-warn,#B25E00)}
+"""
+
+LIST_CSS = SEARCH_CSS + """
+.sk-wrap{max-width:560px;margin:0 auto}
 .sk-wrap>input{position:absolute!important;width:1px!important;height:1px!important;margin:0!important;padding:0!important;opacity:0;pointer-events:none;-webkit-appearance:none;appearance:none}
 .sk-tabs{display:flex;gap:2px;margin:0 0 12px;padding:4px;border-radius:14px;background:var(--st-surface,#fff);box-shadow:var(--st-shadow,0 6px 18px rgba(16,40,64,.05))}
 .sk-tabs label{flex:1;height:40px;line-height:40px;margin:0;border-radius:10px;text-align:center;font-size:14.5px;color:var(--st-ink-soft,#4D6074);cursor:pointer}
