@@ -112,13 +112,14 @@ def join_leaderboard(user_id, nickname, show_holdings=False):
         cur = conn.cursor()
         cur.execute(
             """
-            INSERT INTO leaderboard_members (user_id, nickname, show_holdings)
-            VALUES (%s, %s, %s)
+            INSERT INTO leaderboard_members (user_id, nickname, show_holdings, joined_on)
+            VALUES (%s, %s, %s, COALESCE(
+                (SELECT joined_on FROM leaderboard_past WHERE user_id = %s), CURRENT_DATE))
             ON CONFLICT (user_id) DO UPDATE SET
                 nickname = EXCLUDED.nickname,
                 show_holdings = EXCLUDED.show_holdings
             """,
-            (str(user_id).strip(), nick, bool(show_holdings)))
+            (str(user_id).strip(), nick, bool(show_holdings), str(user_id).strip()))
         conn.commit()
         cur.close()
         _clear_leaderboard_member_cache(user_id)
@@ -136,6 +137,12 @@ def leave_leaderboard(user_id):
     conn = get_db_connection()
     try:
         cur = conn.cursor()
+        # 先記下起算日，跟刪除同一筆交易。
+        cur.execute(
+            "INSERT INTO leaderboard_past (user_id, joined_on) "
+            "SELECT user_id, COALESCE(joined_on, CURRENT_DATE) FROM leaderboard_members "
+            "WHERE user_id = %s ON CONFLICT (user_id) DO NOTHING",
+            (str(user_id).strip(),))
         cur.execute("DELETE FROM leaderboard_members WHERE user_id = %s",
                     (str(user_id).strip(),))
         conn.commit()

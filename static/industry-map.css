@@ -368,6 +368,15 @@
   list-style: none;
   cursor: pointer;
 }
+/* 走勢資料抓回來以前先畫的那幾列，格子跟正式的一樣，換上去才不會跳。 */
+#industry-map .im-concept-list .im-concept-quick {
+  grid-template-columns: 2.5rem minmax(0, 1fr) minmax(46px, 84px) auto .75rem;
+  min-height: 64px;
+  padding: 8px 3px;
+}
+#industry-map .im-concept-quick > b { font-size: .92rem; }
+.im-concept-wait { margin: 2px 0 9px 1.25rem; padding: 10px 8px; color: var(--im-muted); font-size: .78rem; }
+.im-concept-list[aria-busy=true] { opacity: .6; transition: opacity 120ms; }
 .im-concept-group > summary::-webkit-details-marker { display: none; }
 .im-concept-group > summary > b { font-size: .92rem; font-variant-numeric: tabular-nums; }
 .im-concept-group > summary:focus-visible { outline: 2px solid var(--im-accent); outline-offset: -2px; }
@@ -410,6 +419,11 @@
     grid-template-columns: 2.25rem minmax(0, 1fr) minmax(28px, 50px) auto .55rem;
     gap: 4px;
   }
+  #industry-map .im-concept-list .im-concept-quick {
+    grid-template-columns: 2.25rem minmax(0, 1fr) minmax(28px, 50px) auto .55rem;
+    gap: 4px;
+  }
+  #industry-map .im-concept-quick > b { font-size: .81rem; }
   .im-concept-name strong { font-size: .85rem; }
   .im-concept-name small { font-size: .67rem; }
   .im-concept-group > summary > b { font-size: .81rem; }
@@ -669,11 +683,6 @@
   display:block;grid-column:1/-1;font-size:.69rem;line-height:1.4;color:var(--im-muted)
 }
 #industry-map .im-daily-rotation .im-rotation-callouts a {text-wrap:pretty}
-
-/* A mounted industry view should not inherit the previous page's loader. */
-body:has(#app-page-content:not([aria-busy=true]) #industry-map) > :is(#page-nav-loader,#page-nav-progress-card) {
-  display:none!important
-}
 
 #industry-map .im-concept-list[data-im-rank-animation] { position: relative; }
 

@@ -40,6 +40,7 @@ class IndustryStore:
         self.safe = safe
         self.roster_day = None
         self.roster = {}
+        self.built_roster = None
         self.lock = Lock()
         self.loaded_at = -float("inf")
         self.retry_after = -float("inf")
@@ -178,12 +179,12 @@ class IndustryStore:
         finally:
             self.probe_release(conn)
 
-    def snapshot(self, *, expected=None, force=False):
+    def snapshot(self, *, expected=None, force=False, max_age=180):
         now = time.monotonic()
         previous_days = self.cached[1] if self.cached else []
         latest = previous_days[-1]["day"] if previous_days else None
         behind = bool(expected and (not latest or latest < expected))
-        if now < self.retry_after or (not force and not behind and now - self.loaded_at < 180):
+        if now < self.retry_after or (not force and not behind and now - self.loaded_at < max_age):
             return self.cached or (base_catalogue(), [], {}, None, False)
         if not self.lock.acquire(blocking=False):
             return self.cached or (base_catalogue(), [], {}, None, False)
@@ -206,7 +207,13 @@ class IndustryStore:
                 if not published or published <= latest:
                     self.retry_after = now + 60
                     return self.cached
-            self.cached = self.read()
+            fresh = self.read()
+            if self.cached:
+                # 沒有新的一天就沿用同一份，掛在它上面算好的排行和走勢才不用重算。
+                old = self.cached[1]
+                if len(old) == len(fresh[1]) and all(a is b for a, b in zip(old, fresh[1])):
+                    fresh = (fresh[0], old, *fresh[2:])
+            self.cached = fresh
             self.loaded_at = now
             after = self.cached[1][-1]["day"] if self.cached[1] else ""
             if expected and after < expected:
@@ -285,7 +292,12 @@ class IndustryStore:
                     """, (days[-1]["day"],))
                     inst = {code: dict(foreign=foreign, trust=trust, dealer=dealer)
                             for code, foreign, trust, dealer in cur.fetchall()}
-                catalogue = Catalogue(catalogue_source(), roster=roster) if roster else base_catalogue()
+                if not roster:
+                    catalogue = base_catalogue()
+                elif self.cached and self.built_roster == roster:
+                    catalogue = self.cached[0]
+                else:
+                    catalogue, self.built_roster = Catalogue(catalogue_source(), roster=roster), roster
                 updated = stamps.get(days[-1]["day"]) if days else None
                 if updated is None and days:
                     old = self.cached[3] if self.cached and previous else None

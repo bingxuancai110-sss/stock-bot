@@ -14,6 +14,7 @@ from functools import wraps
 from page_shell import render_loading_shell, render_page, respond_page
 from positions_store import PositionsDataUnavailable
 from push_service import _CANONICAL_BASE_URL
+from shell_assets import static_hash
 from site_switches import _admin_feature_block, _admin_feature_enabled
 from static_pages import NEED_LOGIN_HTML, RETIRED_LINK_HTML
 from urllib.parse import urlencode, urlparse
@@ -172,6 +173,14 @@ def _ignore_retired_url_token():
 def _disable_web_page_cache(response):
     """禁用動態 HTML 快取，並輸出總耗時供 Render 日誌與瀏覽器診斷。"""
     path = request.path or ""
+    if path.startswith("/static/") and response.status_code in (200, 304):
+        # 網址帶版本號的檔案留在手機上，不必每次打開 App 都把六十幾個檔案再問一遍。
+        # X-Asset 是內容代碼，Service Worker 用它發現「內容改了、版本號忘了加」的檔案。
+        if request.args.get("v"):
+            response.headers["Cache-Control"] = "public, max-age=604800"
+        code = static_hash(path[len("/static/"):])
+        if code:
+            response.headers["X-Asset"] = code
     if path.startswith("/web"):
         # 這兩個檔案是所有頁面共用且不含使用者資料的固定資產。原本 no-store
         # 會讓手機每次切頁都重新請求；若 Gunicorn 正忙著等 DB，連 400 bytes 的

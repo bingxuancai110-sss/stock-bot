@@ -101,7 +101,7 @@ body#stockbot-app[data-app-view="positions"] #app-page-content .totals {
   margin: 4px 0 2px !important; padding: 13px 14px 12px !important; border: 1px solid #d8e3e1 !important;
   border-radius: 16px !important; background: var(--ui-surface-soft, #e9f0ef) !important; box-shadow: none !important;
 }
-body#stockbot-app[data-app-view="positions"] #app-page-content .rows:has(>.position-card) {
+body#stockbot-app[data-app-view="positions"] #app-page-content .rows[data-sb-has~="card-child"] {
   display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; column-gap: 16px !important; row-gap: 0 !important;
   margin: 6px 0 20px !important; padding: 0 !important; border: 0 !important; border-top: 1px solid var(--sb-app-line) !important;
   border-radius: 0 !important; background: transparent !important; box-shadow: none !important; overflow: visible !important;
@@ -126,7 +126,7 @@ body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-pr
 body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-primary > div { min-width: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 4px 5px !important; border: 0 !important; border-left: 1px solid #e6ecea !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
 body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-primary > div:first-child { padding-left: 0 !important; border-left: 0 !important; }
 body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-primary > div:nth-child(3),
-#stockbot-app #stockbot-shell #app-page-content:has(.rows > .position-card) .position-card-primary > div:nth-child(3) { grid-column: 1 / -1 !important; display: flex !important; flex-direction: row !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; min-height: 0 !important; margin-top: 3px !important; padding: 6px 0 1px !important; border-top: 1px solid #e6ecea !important; border-left: 0 !important; }
+#stockbot-app #stockbot-shell #app-page-content[data-sb-has~="positions"][data-sb-has~="positions"] .position-card-primary > div:nth-child(3) { grid-column: 1 / -1 !important; display: flex !important; flex-direction: row !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; min-height: 0 !important; margin-top: 3px !important; padding: 6px 0 1px !important; border-top: 1px solid #e6ecea !important; border-left: 0 !important; }
 body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-primary small { display: block !important; margin-bottom: 2px !important; color: var(--sb-app-muted) !important; font-size: 9px !important; line-height: 1.2 !important; white-space: nowrap !important; }
 body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-primary b { display: block !important; margin: 0 !important; font-size: 11px !important; line-height: 1.3 !important; font-weight: 780 !important; white-space: nowrap !important; font-variant-numeric: tabular-nums !important; }
 body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-primary > div:nth-child(3) small { margin: 0 !important; text-align: left !important; }
@@ -250,31 +250,23 @@ body#stockbot-app[data-app-view="more"] #app-page-content .more-item .more-icon 
   body#stockbot-app #stockbot-shell > .wrap > .top-nav > a.on { background: #e5eef5 !important; color: #244e69 !important; }
   body#stockbot-app #stockbot-shell > .wrap > #app-page-content { max-width: 1320px !important; }
   body#stockbot-app .app-bottom-nav { display: none !important; }
-  #stockbot-app #stockbot-shell #app-page-content:has(.rows > .position-card) .rows { grid-template-columns: repeat(3,minmax(0,1fr)) !important; column-gap: 24px !important; }
+  #stockbot-app #stockbot-shell #app-page-content[data-sb-has~="positions"][data-sb-has~="positions"] .rows { grid-template-columns: repeat(3,minmax(0,1fr)) !important; column-gap: 24px !important; }
 }
 @media (max-width: 899px) {
-  body#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content:has(.rows > .position-card) .rows { grid-template-columns:repeat(2,minmax(0,1fr))!important;column-gap:16px!important; }
+  body#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content[data-sb-has~="positions"][data-sb-has~="positions"] .rows { grid-template-columns:repeat(2,minmax(0,1fr))!important;column-gap:16px!important; }
 }
 @media (min-width: 640px) and (max-width: 899px) {
-  body#stockbot-app[data-app-view="positions"] #app-page-content .rows:has(>.position-card) { grid-template-columns:repeat(2,minmax(0,1fr))!important;column-gap:20px!important; }
+  body#stockbot-app[data-app-view="positions"] #app-page-content .rows[data-sb-has~="card-child"] { grid-template-columns:repeat(2,minmax(0,1fr))!important;column-gap:20px!important; }
 }
 @media (max-width: 380px) {
   body#stockbot-app #stockbot-shell > .wrap { padding-left: 12px !important; padding-right: 12px !important; }
   body#stockbot-app #stockbot-shell > .wrap > .app-header { margin-left: -12px !important; margin-right: -12px !important; padding-left: 13px !important; padding-right: 13px !important; }
-  body#stockbot-app[data-app-view="positions"] #app-page-content .rows:has(>.position-card) { column-gap: 12px !important; }
+  body#stockbot-app[data-app-view="positions"] #app-page-content .rows[data-sb-has~="card-child"] { column-gap: 12px !important; }
   body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-title h3 { font-size: 12px !important; }
   body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-primary small { font-size: 7px !important; }
 }
 @media (prefers-reduced-motion: reduce) {
   body#stockbot-app .app-bottom-nav *, body#stockbot-app #app-page-content * { scroll-behavior: auto !important; transition-duration: .001ms !important; animation-duration: .001ms !important; }
-}
-
-/* Verified on the live layout: keep route feedback in the top progress line,
-   never in a floating timer that covers the page the user is still reading. */
-body#stockbot-app #page-nav-progress-card.show {
-  visibility: hidden !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
 }
 
 /* The workbench's desktop table gets cramped on tablets and narrow windows.
@@ -712,7 +704,7 @@ body#stockbot-app[data-app-view="more"] #app-page-content .more-item b {
 }
 
 /* Holdings phone layout: readable market tiles, not squeezed mini tables. */
-body#stockbot-app[data-app-view="positions"] #app-page-content .rows:has(>.position-card) {
+body#stockbot-app[data-app-view="positions"] #app-page-content .rows[data-sb-has~="card-child"] {
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   column-gap: 14px !important;
   row-gap: 0 !important;
@@ -836,7 +828,7 @@ body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-gr
   border-right: 1px solid #e0e8e6 !important;
 }
 @media (max-width: 380px) {
-  body#stockbot-app[data-app-view="positions"] #app-page-content .rows:has(>.position-card) {
+  body#stockbot-app[data-app-view="positions"] #app-page-content .rows[data-sb-has~="card-child"] {
     column-gap: 10px !important;
   }
   body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-title {
@@ -851,13 +843,13 @@ body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-gr
 }
 
 /* Final cascade guard: shared feedback styles use three IDs, so match their weight. */
-#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content:has(.rows > .position-card) .position-card-top {
+#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content[data-sb-has~="positions"][data-sb-has~="positions"] .position-card-top {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr) !important;
   align-items: stretch !important;
   gap: 8px !important;
 }
-#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content:has(.rows > .position-card) .position-card-title {
+#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content[data-sb-has~="positions"][data-sb-has~="positions"] .position-card-title {
   display: flex !important;
   align-items: center !important;
   gap: 8px !important;
@@ -865,11 +857,11 @@ body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-gr
   min-width: 0 !important;
   grid-template-columns: none !important;
 }
-#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content:has(.rows > .position-card) .position-card-title > div {
+#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content[data-sb-has~="positions"][data-sb-has~="positions"] .position-card-title > div {
   flex: 1 1 auto !important;
   min-width: 0 !important;
 }
-#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content:has(.rows > .position-card) .position-card-title h3 {
+#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content[data-sb-has~="positions"][data-sb-has~="positions"] .position-card-title h3 {
   display: block !important;
   width: 100% !important;
   margin: 0 !important;
@@ -880,7 +872,7 @@ body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-gr
   font-size: clamp(12px, 3.6vw, 14px) !important;
   line-height: 1.3 !important;
 }
-#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content:has(.rows > .position-card) .position-card-title small {
+#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content[data-sb-has~="positions"][data-sb-has~="positions"] .position-card-title small {
   display: flex !important;
   flex-wrap: wrap !important;
   gap: 2px 7px !important;
@@ -888,7 +880,7 @@ body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-gr
   font-size: 10px !important;
   line-height: 1.35 !important;
 }
-#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content:has(.rows > .position-card) .position-card-price {
+#stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content[data-sb-has~="positions"][data-sb-has~="positions"] .position-card-price {
   display: flex !important;
   flex-direction: row !important;
   align-items: baseline !important;
@@ -898,7 +890,7 @@ body#stockbot-app[data-app-view="positions"] #app-page-content .position-card-gr
   text-align: left !important;
 }
 @media (max-width: 380px) {
-  #stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content:has(.rows > .position-card) .position-card-title {
+  #stockbot-app[data-app-view="positions"] #stockbot-shell #app-page-content[data-sb-has~="positions"][data-sb-has~="positions"] .position-card-title {
     grid-template-columns: none !important;
   }
 }
@@ -1037,10 +1029,10 @@ body#stockbot-app[data-app-view="positions"] #app-page-content .totals > :first-
   color: #204e66 !important;
   font-size: clamp(23px,4vw,34px) !important;
 }
-body#stockbot-app[data-app-view="positions"] #app-page-content .rows:has(>.position-card) > .position-card {
+body#stockbot-app[data-app-view="positions"] #app-page-content .rows[data-sb-has~="card-child"] > .position-card {
   transition: background-color .2s cubic-bezier(.22,.8,.26,1), padding .2s cubic-bezier(.22,.8,.26,1) !important;
 }
-body#stockbot-app[data-app-view="positions"] #app-page-content .rows:has(>.position-card) > .position-card:hover {
+body#stockbot-app[data-app-view="positions"] #app-page-content .rows[data-sb-has~="card-child"] > .position-card:hover {
   background: rgba(255,255,255,.56) !important;
 }
 body#stockbot-app[data-app-view="positions"] #app-page-content .position-more[open] {

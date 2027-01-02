@@ -1,11 +1,15 @@
 """Home-screen app shell: service worker, offline page, icons and iPhone splash screens."""
+import gzip
+import json
+import os
 import re
 from pathlib import Path
 
-from flask import Flask, jsonify, make_response, send_from_directory
+from flask import Flask, jsonify, make_response
 
 from tests.main_function_loader import source
 from main_function_loader import source as main_source
+from shell_assets import link_shell_blocks, shell_asset, static_hash, static_manifest
 from static_pages import WEB_OFFLINE_HTML
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,7 +25,7 @@ def _block(start, end_pattern):
 
 def _ns():
     ns = {"jsonify": jsonify, "make_response": make_response,
-          "send_from_directory": send_from_directory}
+          "os": os, "static_manifest": static_manifest}
     exec(_block("_IOS_SPLASH_SIZES = [", r"^def render_page\("), ns)
     ns["WEB_OFFLINE_HTML"] = WEB_OFFLINE_HTML
     for name in ("web_pwa_manifest", "web_service_worker", "web_offline_page"):
@@ -83,9 +87,56 @@ def test_service_worker_never_caches_pages():
     sw = (STATIC / "sw.js").read_text(encoding="utf-8")
     # Only /static/ responses are written to the cache; pages fall back to the offline page.
     assert sw.count("cache.put(") == 1
-    assert "staleWhileRevalidate" in sw and "indexOf('/static/') === 0" in sw
+    assert "cacheFirst" in sw and "indexOf('/static/') === 0" in sw and "indexOf('/assets/') === 0" in sw
     assert "request.mode === 'navigate'" in sw and "networkWithOfflineFallback" in sw
     assert "request.method !== 'GET'" in sw
+
+
+def test_service_worker_knows_every_stylesheet_and_script():
+    """手機上的檔案靠內容代碼判斷要不要重抓，忘了改版本號也不會一直看到舊的。"""
+    sent = _client(_ns()).get("/web/sw.js").get_data(as_text=True)
+    table = json.loads(re.search(r"var ASSETS = (\{.*?\});", sent)[1])
+    assert table == json.loads(static_manifest())
+    assert table["redesign.css"] == static_hash("redesign.css") and len(table) > 60
+    assert static_hash("../main.py") is None and static_hash("app-icon-192.png") is None
+    # 影片要能分段讀，不可以從快取整包回。
+    worker = (STATIC / "sw.js").read_text(encoding="utf-8")
+    assert worker.index("MEDIA.test(url.pathname)") < worker.index("event.respondWith(cacheFirst")
+
+
+def test_shared_styles_and_script_leave_the_page_but_keep_their_order():
+    page = ('<head><!--shell:css:demo--><style id="a">a{}</style>\n<style>b{}</style><!--/shell--><style>c{}</style></head>'
+            '<body><!--shell:js:demo--><script>go()</script><!--/shell--><p>x</p></body>')
+    out = link_shell_blocks(page)
+    links = re.findall(r'(?:href|src)="/assets/(shell-demo\.(?:css|js))\?v=(\w+)"', out)
+    assert [name for name, _ in links] == ["shell-demo.css", "shell-demo.js"]
+    assert "a{}" not in out and "go()" not in out and "<style>c{}</style>" in out and "<p>x</p>" in out
+    version, packed, kind = shell_asset("demo.css")
+    assert version == links[0][1] and kind.startswith("text/css")
+    assert gzip.decompress(packed).decode().split() == ["a{}", "b{}"]
+    assert link_shell_blocks("<p>沒有圈起來</p>") == "<p>沒有圈起來</p>"
+    assert link_shell_blocks(page.replace("b{}", "b{x}")) != out
+
+
+def test_first_content_request_starts_before_the_stylesheets():
+    src = source()
+    assert "'<meta charset=\"UTF-8\">\\n' + _EARLY_FETCH % staged_literal" in src
+    # 兩邊組網址的順序要一樣，載入畫面才接得到同一份，不會要兩次。
+    assert "q.set('fragment','1');if(%s)q.set('fast','1')" in src
+    assert "first && first.url === url ? first.request" in src
+
+
+def test_whole_page_styles_use_flags_instead_of_has():
+    """「整頁有沒有某東西」寫成 :has() 會讓動畫每一格都重算整頁，持股頁因此掉格。"""
+    rule = re.compile(r"(?:#stockbot-shell|#app-page-content|\.app-page-content|\.rows):has\(([^{]*)")
+    allowed = ("#loading.market-loading-screen", "#rankTabs")
+    for name in [*STATIC.glob("*.css"), *ROOT.glob("*.py")]:
+        for found in rule.findall(name.read_text(encoding="utf-8-sig")):
+            assert found.startswith(allowed), (name.name, found[:80])
+    flags = (STATIC / "page-flags.js").read_text(encoding="utf-8")
+    used = set(re.findall(r'data-sb-has~="([\w-]+)"', source() + "".join(
+        p.read_text(encoding="utf-8") for p in STATIC.glob("*.css")) + (ROOT / "notification_center.py").read_text(encoding="utf-8")))
+    assert used and all(f"'{n}'" in flags or f"{n}:" in flags for n in used), used
 
 
 def test_pages_register_the_service_worker():

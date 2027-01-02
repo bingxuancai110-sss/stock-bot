@@ -1,5 +1,6 @@
 """Read-only web and LINE presentation for the Taiwan industry map."""
 from datetime import date, datetime, timezone, timedelta
+import gzip
 from html import escape
 import json
 from math import ceil, floor, log10
@@ -126,6 +127,19 @@ def _market_metrics(days, stop, window, weight):
     return metrics
 
 
+def _market_benchmark(days, stop, window):
+    """benchmark_return(days[:stop], window)，同一份行情只算一次。"""
+    key = ("benchmark", stop, window)
+    with _MARKET_METRICS_LOCK:
+        if _MARKET_METRICS["days"] is days and key in _MARKET_METRICS["data"]:
+            return _MARKET_METRICS["data"][key]
+    value = benchmark_return(days[:stop], window)
+    with _MARKET_METRICS_LOCK:
+        if _MARKET_METRICS["days"] is days:
+            _MARKET_METRICS["data"][key] = value
+    return value
+
+
 def _market_matrix(days):
     """Day x stock arrays of growth factors and turnover; NaN marks a missing point."""
     import numpy as np
@@ -182,13 +196,19 @@ def history(days, codes, window, weight, points=7):
     result = []
     previous = None
     for stop in end_points:
-        active = days[:stop]
-        value = summarize(codes, _market_metrics(days, stop, window, weight),
-                          benchmark_return(active, window))
-        relative = value["relative"]
+        metrics = _market_metrics(days, stop, window, weight)
+        reference = _market_benchmark(days, stop, window)
+        if weight == "equal":
+            # 只要平均漲跌，不必把家數、成交額也算一遍；上百個族群 × 20 天差很多。
+            sample = [metrics[code]["return"] for code in codes if code in metrics]
+            change = sum(sample) / len(sample) if sample else None
+            relative = change - reference if sample and reference is not None else None
+        else:
+            value = summarize(codes, metrics, reference)
+            change, relative = value["return"], value["relative"]
         momentum = relative - previous if relative is not None and previous is not None else None
-        result.append({"day": active[-1]["day"], "relative": relative, "momentum": momentum,
-                       "return": value["return"], "quadrant": quadrant(relative, momentum)})
+        result.append({"day": days[stop - 1]["day"], "relative": relative, "momentum": momentum,
+                       "return": change, "quadrant": quadrant(relative, momentum)})
         previous = relative
     return result[-points:]
 
@@ -701,50 +721,50 @@ CONCEPT_PERIODS = {
 }
 
 
-def concept_rankings(catalogue, days):
-    rankings = {}
-    for index, (window, (_, note, trend_label, stock_label)) in enumerate(CONCEPT_PERIODS.items(), start=2):
-        sort = "return" if window == 1 else "relative"
-        suffix = "%" if window == 1 else " 百分點"
-        options = dict(kind="concept", window=window, weight="equal",
-                       sort=sort, query="")
-        groups = board(catalogue, days, **options)
-        previous_ranks = {"main": {}, "small": {}}
-        if len(days) > window:
-            for key, _, values in board(catalogue, days[:-1], **options):
-                if values[sort] is not None:
-                    ranks = previous_ranks["small" if values["valid"] < 3 else "main"]
-                    ranks[key] = len(ranks) + 1
-        scopes = {"main": [], "small": []}
-        for key, group, values in groups:
-            value = values[sort]
-            if value is None:
-                continue
-            eligible = catalogue.codes([key])
-            trail = history(days, eligible, window, "equal", points=20)
-            scope = "small" if values["valid"] < 3 else "main"
-            rows = scopes[scope]
-            rows.append({
-                "key": key, "name": group.name, "category": group.category,
-                "rank": len(rows) + 1,
-                "previous_rank": previous_ranks[scope].get(key),
-                "measure": pct(value, suffix),
-                "tone": tone(value),
-                "trend": [[p["day"], round(p[sort], 2) if p[sort] is not None else None] for p in trail],
-                "samples": (f'上漲 {values["up"]}/{values["valid"]} 檔 · '
-                            f'有效 {values["valid"]}/{values["count"]} 檔'),
-            })
-        rankings[window] = dict(note=note, scopes=scopes, suffix=suffix, stock_index=index,
-                                stock_label=stock_label, trend_label=f"近 20 個交易日 · {trend_label}")
-    return rankings
+def concept_ranking(catalogue, days, window, trends=True):
+    """一個期間的概念股名次。走勢要逐日重算最花時間，頁面先畫的前幾名不需要。"""
+    _, note, trend_label, stock_label = CONCEPT_PERIODS[window]
+    sort = "return" if window == 1 else "relative"
+    suffix = "%" if window == 1 else " 百分點"
+    options = dict(kind="concept", window=window, weight="equal",
+                   sort=sort, query="")
+    groups = board(catalogue, days, **options)
+    previous_ranks = {"main": {}, "small": {}}
+    if len(days) > window:
+        for key, _, values in board(catalogue, days[:-1], **options):
+            if values[sort] is not None:
+                ranks = previous_ranks["small" if values["valid"] < 3 else "main"]
+                ranks[key] = len(ranks) + 1
+    scopes = {"main": [], "small": []}
+    trend_days = []
+    for key, group, values in groups:
+        value = values[sort]
+        if value is None:
+            continue
+        scope = "small" if values["valid"] < 3 else "main"
+        rows = scopes[scope]
+        row = {
+            "key": key, "name": group.name, "category": group.category,
+            "rank": len(rows) + 1,
+            "previous_rank": previous_ranks[scope].get(key),
+            "measure": pct(value, suffix),
+            "tone": tone(value),
+            "samples": (f'上漲 {values["up"]}/{values["valid"]} 檔 · '
+                        f'有效 {values["valid"]}/{values["count"]} 檔'),
+        }
+        if trends:
+            trail = history(days, catalogue.codes([key]), window, "equal", points=20)
+            trend_days = trend_days or [p["day"] for p in trail]
+            row["trend"] = [round(p[sort], 2) if p[sort] is not None else None for p in trail]
+        rows.append(row)
+    return dict(note=note, scopes=scopes, suffix=suffix, stock_index=2 + list(CONCEPT_PERIODS).index(window),
+                stock_label=stock_label, trend_label=f"近 20 個交易日 · {trend_label}", days=trend_days)
 
 
-def concept_stock_quotes(catalogue, days, rankings):
+def concept_stock_quotes(catalogue, days):
     latest = days[-1]["quotes"] if days else {}
-    keys = {row["key"] for entry in rankings.values()
-            for rows in entry["scopes"].values() for row in rows}
     groups, quotes = {}, {}
-    for key in sorted(keys):
+    for key in sorted(key for key, group in catalogue.groups.items() if group.kind == "concept"):
         groups[key] = sorted(catalogue.codes([key]))
     codes = {code for members in groups.values() for code in members}
     intervals = [period_metrics(days, codes, n) for n in CONCEPT_PERIODS if n != 1]
@@ -752,38 +772,35 @@ def concept_stock_quotes(catalogue, days, rankings):
         quote = latest.get(code)
         quotes[code] = [catalogue.stocks[code][0], quote[1] if quote else None,
                         quote[0] if quote else None,
-                        *(round(interval[code]["return"], 7) if code in interval else None
+                        *(round(interval[code]["return"], 4) if code in interval else None
                           for interval in intervals)]
     return {"groups": groups, "stocks": quotes}
 
 
 _CONCEPT_LOCK = Lock()
-_CONCEPT_CACHE = {"source": None, "value": None}
+_CONCEPT_CACHE = {"source": None, "parts": {}}
 
 
-def _concept_payload(catalogue, days):
-    """Rankings for every period plus their JSON; the same for all views and pages.
+def concept_data(catalogue, days, part):
+    """排行分頁打開後才抓的 JSON（已壓縮）；part 是期間 1／5／20，或 "stocks" 成分股。
 
-    Tied to these exact catalogue and days objects (both held), so a new
-    snapshot or catalogue always recomputes.
+    同一份名單和行情只算一次。這些資料攤開有近 2 MB，以前每次看熱力圖也跟著送。
     """
     with _CONCEPT_LOCK:
         source = _CONCEPT_CACHE["source"]
-        if source is not None and source[0] is catalogue and source[1] is days:
-            return _CONCEPT_CACHE["value"]
-    rankings = concept_rankings(catalogue, days)
-    payload = escape(json.dumps(rankings, ensure_ascii=False, separators=(",", ":")))
-    quotes = escape(json.dumps(concept_stock_quotes(catalogue, days, rankings),
-                               ensure_ascii=False, separators=(",", ":")))
-    value = (rankings, payload, quotes)
-    with _CONCEPT_LOCK:
-        _CONCEPT_CACHE["source"], _CONCEPT_CACHE["value"] = (catalogue, days), value
-    return value
+        if source is None or source[0] is not catalogue or source[1] is not days:
+            _CONCEPT_CACHE["source"], _CONCEPT_CACHE["parts"] = (catalogue, days), {}
+        parts = _CONCEPT_CACHE["parts"]
+        if part in parts:
+            return parts[part]
+    value = concept_stock_quotes(catalogue, days) if part == "stocks" else concept_ranking(catalogue, days, part)
+    parts[part] = gzip.compress(
+        json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 5, mtime=0)
+    return parts[part]
 
 
 def concept_strength(catalogue, days, window, page, small_sample=False, explicit_period=False):
-    rankings, payload, quotes = _concept_payload(catalogue, days)
-    current = rankings[window]
+    current = concept_ranking(catalogue, days, window, trends=False)
     scope = "small" if small_sample else "main"
     rows = current["scopes"][scope]
     limit = max(CONCEPT_BATCH, min(len(rows), page * CONCEPT_BATCH))
@@ -794,16 +811,17 @@ def concept_strength(catalogue, days, window, page, small_sample=False, explicit
         f'<button type="button" data-im-rank-period="{n}" aria-pressed="{str(window == n).lower()}">{tab}</button>'
         for n, (tab, _, _, _) in CONCEPT_PERIODS.items())
     fallback = "".join(
-        f'<li><a href="{escape(url(group=row["key"], **query))}">'
+        f'<li><a class="im-concept-quick" href="{escape(url(group=row["key"], **query))}">'
         f'<span class="im-concept-rank">{row["rank"]}</span><span class="im-concept-name">'
         f'<strong>{escape(row["name"])}</strong><small>{row["samples"]}</small></span>'
-        f'<b class="{row["tone"]}">{row["measure"]}</b></a></li>' for row in rows[:CONCEPT_BATCH]
+        '<svg class="im-concept-trend" viewBox="0 0 100 30" aria-hidden="true"></svg>'
+        f'<b class="{row["tone"]}">{row["measure"]}</b>'
+        '<span class="im-concept-chevron" aria-hidden="true">⌄</span></a></li>' for row in rows[:CONCEPT_BATCH]
     )
     return (
         f'<section class="im-section im-concept" data-im-board="{url(view="concept-strength")}" '
-        f'data-im-concept-periods="{payload}" data-im-period="{window}" data-im-scope="{scope}" '
+        f'data-im-concept-day="{escape(days[-1]["day"] if days else "")}" data-im-period="{window}" data-im-scope="{scope}" '
         f'data-im-explicit-period="{str(explicit_period).lower()}" '
-        f'data-im-concept-quotes="{quotes}" '
         f'data-im-limit="{limit}" data-im-batch="{CONCEPT_BATCH}">'
         f'<header><div><h2>概念股強弱</h2>'
         f'<small data-im-rank-note>{current["note"]}</small></div>'
@@ -1082,10 +1100,10 @@ def render(catalogue, days, inst, args, *, expected=None, updated=None, roster_c
                 + "".join(f'<template data-im-panel="{name}">{content}</template>'
                           for name, content in panels.items()))
     favs = '<section class="im-rail" hidden><b>收藏</b><div data-im-favorites></div></section>' if not key else ""
-    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=47">'
+    return (f'<link rel="stylesheet" href="/static/industry-map.css?v=48">'
             f'<div id="industry-map" class="im-wrap">{freshness}{tabs}{favs}{controls_html}{body}'
             '<script defer src="/static/industry-rank-motion.js?v=4"></script>'
-            '<script defer src="/static/industry-concepts.js?v=7"></script>'
+            '<script defer src="/static/industry-concepts.js?v=8"></script>'
             '<details class="im-method"><summary>計算方式與資料說明</summary>'
             f'<p>{("官方名冊已核對" if roster_confirmed else "附件名冊基準")} · 分類版本 {escape(catalogue.version)}'
             f' · {len(catalogue.pending)} 檔只有大類。</p>'

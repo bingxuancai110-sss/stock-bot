@@ -358,7 +358,7 @@ _HV2_EMPTY_STYLE = r"""<style>
 #app-page-content #hv2.hv2 a.hv2-empty-add{flex:none!important;display:inline-flex!important;align-items:center!important;min-height:36px!important;padding:0 14px!important;border-radius:99px!important;border:1px solid rgba(255,255,255,.32)!important;background:rgba(255,255,255,.16)!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font-size:13px!important;font-weight:800!important;text-decoration:none!important;white-space:nowrap!important}
 #app-page-content #hv2.hv2 a.hv2-empty-add:active{transform:scale(.97)!important}
 #hv2[data-home-empty] :is(.home-impact-section,[aria-label="首頁完整持股明細"],.hv2-watch,.hv2-journal-wrap,.home-quote-quality,.home-quote-refresh,.hv2-sync){display:none!important}
-#app-page-content:has(#hv2[data-home-empty]) :is(.home-analysis-disclosure,.today-target-section){display:none!important}
+#app-page-content#app-page-content[data-sb-has~="home-empty"] :is(.home-analysis-disclosure,.today-target-section){display:none!important}
 </style>"""
 
 

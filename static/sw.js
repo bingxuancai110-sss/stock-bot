@@ -1,17 +1,21 @@
 /* 台股 BOT Service Worker
  *
  * - 頁面（含持股、帳戶資料）一律走網路，不存進快取；連不上時改顯示離線頁。
- * - /static/ 底下的樣式、腳本、圖示帶版本號，先用快取、背景再更新，切頁更快。
+ * - /static/ 和 /assets/ 帶版本號的檔案留在手機上直接用，不再每次打開都問主機。
+ *   主機送出這支檔案時會填上每個樣式和腳本的內容代碼，代碼對不上才重新下載。
  * - 其他請求（API、片段、登入）完全不經手。
  */
 'use strict';
 
-var VERSION = 'sb-sw-v1';
+var VERSION = 'sb-sw-v2';
 var SHELL_CACHE = VERSION + '-shell';
 var STATIC_CACHE = VERSION + '-static';
 var OFFLINE_URL = '/web/offline';
 var SHELL_ASSETS = [OFFLINE_URL, '/static/app-icon-192.png?v=4'];
-var STATIC_LIMIT = 80;
+var STATIC_LIMIT = 240;
+var ASSETS = {/*ASSETS*/};
+var MEDIA = /\.(?:mp4|webm|mov|m4v|mp3)$/;
+var IMAGE_DAYS = 7;
 
 self.addEventListener('install', function (event) {
   event.waitUntil(
@@ -42,23 +46,46 @@ function trimCache(cacheName, limit) {
   });
 }
 
-function staleWhileRevalidate(event) {
+// 手機上那份還能不能直接用。
+function usable(response, url) {
+  if (!url.searchParams.has('v')) return false;
+  if (url.pathname.indexOf('/assets/') === 0) return true;
+  var code = ASSETS[url.pathname.slice('/static/'.length)];
+  if (code) return response.headers.get('X-Asset') === code;
+  var saved = Date.parse(response.headers.get('Date') || '');
+  return saved > 0 && Date.now() - saved < IMAGE_DAYS * 86400000;
+}
+
+function keep(cache, request, response) {
+  return cache.put(request, response).then(function () {
+    return cache.keys(request, {ignoreSearch: true});
+  }).then(function (same) {
+    return Promise.all(same.map(function (key) {
+      return key.url === request.url ? null : cache.delete(key);
+    }));
+  }).then(function () { return trimCache(STATIC_CACHE, STATIC_LIMIT); }).catch(function () {});
+}
+
+function cacheFirst(event, url) {
   var request = event.request;
   return caches.open(STATIC_CACHE).then(function (cache) {
     return cache.match(request).then(function (cached) {
-      var network = fetch(request).then(function (response) {
-        if (response && response.ok && response.type === 'basic') {
-          cache.put(request, response.clone())
-            .then(function () { return trimCache(STATIC_CACHE, STATIC_LIMIT); })
-            .catch(function () {});
+      if (cached && usable(cached, url)) return cached;
+      var again = cached ? fetch(request.url, {cache: 'no-cache', credentials: 'same-origin'}) : fetch(request);
+      return again.then(function (response) {
+        if (response.status === 200 && response.type === 'basic') {
+          event.waitUntil(keep(cache, request, response.clone()));
+          return response;
         }
-        return response;
+        if (response.ok || response.status === 304) return response;
+        // 剛換版、主機還沒醒：先用手機上的舊檔，畫面才不會沒有樣式。
+        return cache.match(request, {ignoreSearch: true}).then(function (old) { return old || response; });
+      }, function (error) {
+        return cache.match(request, {ignoreSearch: true}).then(function (old) {
+          if (old) return old;
+          throw error;
+        });
       });
-      if (cached) {
-        event.waitUntil(network.catch(function () {}));
-        return cached;
-      }
-      return network;
     });
   });
 }
@@ -129,7 +156,10 @@ self.addEventListener('fetch', function (event) {
     event.respondWith(networkWithOfflineFallback(request));
     return;
   }
-  if (url.pathname.indexOf('/static/') === 0 && url.pathname !== '/static/sw.js') {
-    event.respondWith(staleWhileRevalidate(event));
+  // 影片要能分段讀，交給瀏覽器自己來。
+  if (MEDIA.test(url.pathname) || request.headers.has('range')) return;
+  if ((url.pathname.indexOf('/static/') === 0 && url.pathname !== '/static/sw.js') ||
+      url.pathname.indexOf('/assets/') === 0) {
+    event.respondWith(cacheFirst(event, url));
   }
 });

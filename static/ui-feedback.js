@@ -139,17 +139,17 @@
     node.classList.add(cls);
     node.addEventListener('animationend', function end() { node.classList.remove(cls); node.removeEventListener('animationend', end); });
   }
-  function skeleton(label, inline) {
-    var box = el('div', inline ? 'ui-load-inline' : 'ui-feedback-route');
+  function skeleton(label) {
+    var box = el('div', 'ui-load-inline');
     box.setAttribute('role', 'status'); box.setAttribute('aria-live', 'polite');
-    box.appendChild(el(inline ? 'span' : 'p', '', label || '正在載入…'));
-    var grid = el('div', inline ? '' : 'ui-skeleton-grid'); grid.setAttribute('aria-hidden', 'true');
+    box.appendChild(el('span', '', label || '正在載入…'));
+    var grid = el('div'); grid.setAttribute('aria-hidden', 'true');
     ['ui-skeleton', 'ui-skeleton', 'ui-skeleton wide'].forEach(function (cls) { grid.appendChild(el('div', cls)); });
     box.appendChild(grid); return box;
   }
   function load(host, label) {
     if (!host || loadStates.has(host)) return;
-    var box = skeleton(label, true); host.replaceChildren(box); host.setAttribute('aria-busy', 'true');
+    var box = skeleton(label); host.replaceChildren(box); host.setAttribute('aria-busy', 'true');
     var state = { box: box, timer: 0 }; loadStates.set(host, state);
     state.timer = setTimeout(function () {
       if (!host.isConnected || !host.contains(box)) return endLoad(host);
@@ -158,24 +158,19 @@
     }, 20000);
   }
   function endLoad(host) { var state = loadStates.get(host); if (state) clearTimeout(state.timer); loadStates.delete(host); if (host) host.removeAttribute('aria-busy'); }
-  function routeEnd(ok, message, retry) {
+  // 記住按的是哪個篩選欄位；沒換成功時要把它退回原本的選項。
+  var anchor = null;
+  ['pointerdown', 'change', 'submit', 'click'].forEach(function (type) {
+    document.addEventListener(type, function (e) { var page = root(); anchor = page && e.target instanceof Element && page.contains(e.target) ? e.target : null; }, {capture: true, passive: true});
+  });
+  function routeEnd(ok) {
     if (!route) return;
-    var old = route; route = null; clearTimeout(old.timer);
+    var old = route; route = null;
     if (old.content) { old.content.classList.remove('ui-route-pending'); old.content.removeAttribute('aria-busy'); }
     each(document, '.ui-nav-pending', function (n) { n.classList.remove('ui-nav-pending'); n.removeAttribute('aria-busy'); });
-    if (old.box && old.box.isConnected) old.box.remove();
     document.dispatchEvent(new CustomEvent('stockbot:routecomplete',{detail:{ok:ok}}));
-    if (ok === false && old.content && old.content.isConnected) {
-      var error = el('div', 'ui-feedback-route'); error.dataset.state = 'error'; error.setAttribute('role', 'alert');
-      error.appendChild(el('p', '', message || '頁面未能載入，保留原本內容。請再次點選分頁重試。'));
-      if (typeof retry === 'function') {
-        var retryButton = el('button', '', '重試載入'); retryButton.type = 'button';
-        retryButton.onclick = function () { error.remove(); retry(); };
-        error.appendChild(retryButton);
-      }
-      var dismiss = el('button', '', '繼續查看原頁面'); dismiss.type = 'button'; dismiss.onclick = function () { error.remove(); };
-      error.appendChild(dismiss); old.content.before(error);
-    }
+    // 沒換成功：篩選欄位退回畫面上這份資料原本的選項，免得選單寫的和看到的不一樣。
+    if (ok === false && old.form && old.form.isConnected) old.form.reset();
   }
   function routeKey(href) {
     var url = new URL(href, location.href);
@@ -183,13 +178,10 @@
     url.searchParams.sort();
     return url.origin + url.pathname + url.search;
   }
-  function routeStart(label, path, cancel, retry, href) {
-    routeEnd(null); each(document, '.ui-feedback-route[data-state=error]', function (n) { n.remove(); });
+  function routeStart(label, path, href) {
+    routeEnd(null);
     var content = root(); if (!content) return;
     content.classList.remove('ui-route-arrive');
-    // Keep the current page in place while the next fragment loads. The shared
-    // top progress line and pending tab provide feedback without covering the
-    // whole screen with a second skeleton card.
     content.classList.add('ui-route-pending'); content.setAttribute('aria-busy', 'true');
     var destination = routeKey(href || path || location.href);
     each(document, 'a[data-app-nav]', function (a) {
@@ -197,21 +189,8 @@
       a.classList.add('ui-nav-pending');
       a.setAttribute('aria-busy', 'true');
     });
-    var state = { box: null, content: content, timer: 0, path:path }; route = state;
+    route = { content: content, form: path === location.pathname && anchor && content.contains(anchor) ? anchor.closest('form') : null };
     document.dispatchEvent(new CustomEvent('stockbot:routepending',{detail:{label:label,path:path}}));
-    state.timer = setTimeout(function () {
-      if (route !== state) return;
-      var notice = el('div', 'ui-feedback-route'); notice.dataset.state = 'waiting'; notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
-      notice.appendChild(el('p', '', '載入比平常久，原畫面仍可操作。'));
-      var clock=el('small','ui-route-elapsed',document.getElementById('page-nav-progress-time')?.textContent||'');
-      clock.dataset.routeElapsed='';clock.setAttribute('aria-hidden','true');notice.appendChild(clock);
-      var button = el('button', '', cancel ? '取消等待' : '收起提示'); button.type = 'button'; button.onclick = function () {
-        if (cancel) { routeEnd(false, '已取消等待，原畫面仍可使用。', state.retry); cancel(); }
-        else { if (notice.isConnected) notice.remove(); state.box = null; }
-      };
-      notice.appendChild(button); content.before(notice); state.box = notice;
-    }, 7000);
-    state.retry = typeof retry === 'function' ? retry : null;
   }
   function notify(message,state){
     if(notification)notification.remove();clearTimeout(notificationTimer);

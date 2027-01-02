@@ -43,7 +43,7 @@
     var sw = lerp(20, 12, kk), gap = lerp(1.6, 2, kk), top = lerp(14, 8, kk);
     var ay = top + sw / 2, maxY = ay;
     var anySelected = segs.some(function (s) { return s.on; });
-    var html = '';
+    var used = 0;
     segs.forEach(function (s) {
       var a = s.a * L + gap / 2, b = Math.min(s.b, reveal) * L - gap / 2;
       if (b <= a) return;
@@ -54,10 +54,18 @@
         if (y > maxY) maxY = y;
         d += (i ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
       }
-      html += '<path d="' + d + '" fill="none" stroke="' + s.color + '" stroke-width="' + sw.toFixed(2) +
-        '" opacity="' + (anySelected && !s.on ? .28 : 1) + '"/>';
+      // 同一條線改形狀就好。每格刪掉重畫的話，全站監看內容變動的程式都會跟著每格掃一遍整頁。
+      var path = state.svg.children[used++];
+      if (!path) {
+        path = state.svg.appendChild(document.createElementNS(SVGNS, 'path'));
+        path.setAttribute('fill', 'none');
+      }
+      path.setAttribute('d', d);
+      path.setAttribute('stroke', s.color);
+      path.setAttribute('stroke-width', sw.toFixed(2));
+      path.setAttribute('opacity', anySelected && !s.on ? .28 : 1);
     });
-    state.svg.innerHTML = html;
+    while (state.svg.children.length > used) state.svg.lastElementChild.remove();
     // 攤平後兩端收成圓角；捲動途中不裁，免得切到圓弧。
     state.svg.style.clipPath = kk > .995 ? 'inset(' + (ay - sw / 2) + 'px 0 calc(100% - ' + (ay + sw / 2) + 'px) 0 round 4px)' : '';
     // 圓環時數字在圓心；攤成長條後移到長條下方一行。內容照抄原本圓心的三個欄位
