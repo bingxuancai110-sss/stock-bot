@@ -166,7 +166,17 @@ def add_subthemes(memberships, stocks, subthemes):
         rows += [[code, gid, name, THEME_CATEGORY, f"產業環節整理｜{name}", url, day]
                  for code, url in sorted(links.items()) if code in known]
     replaced = own | set(subthemes["parents"])
-    return rows + [row for row in memberships if row[2] not in replaced]
+    removed = {tuple(pair) for pair in subthemes.get("removals", [])}
+    kept = [row for row in memberships
+            if row[2] not in replaced and (row[0], row[2]) not in removed]
+    # 原有細分漏掉的公司：依公司登記業務補進去。
+    present = {(row[0], row[2]) for row in kept}
+    existing = {row[2]: (row[1], row[3]) for row in kept if row[3] != THEME_CATEGORY}
+    for name, members in subthemes.get("additions", {}).items():
+        gid, category = existing[name]
+        kept += [[code, gid, name, category, f"產業環節整理｜{name}", url, day]
+                 for code, url in sorted(members.items()) if code in known and (code, name) not in present]
+    return rows + kept
 
 
 def build(stocks, nodes, theme_rows, today):
