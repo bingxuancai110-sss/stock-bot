@@ -194,4 +194,32 @@ def test_inst_days_shows_the_latest_day_first_and_sums_the_rest():
 
 def test_stock_page_says_today_first():
     page = sp.render_answers("1111", None, _chips(), None)
-    assert "12/21 買 100 張" in page and "10 天買進" in page and page.count('class="idv"') == 1
+    assert "12/21 買</em>" in page and "10 天共買進 1,000 張" in page and page.count('class="idv"') == 1
+
+
+def test_long_tag_lists_fold_into_one_line():
+    themes = [(f"t{i}", f"題材{i}") for i in range(5)]
+    html = sp.class_rows("2330", [("a", "CPO－封裝"), ("b", "晶圓製造")], themes)
+    assert "<details" in html and "全部 7 個" in html and "<span>晶圓製造・題材0</span>" in html
+    assert html.count("<a ") == 7 and "<details open" not in html
+    assert "<details" not in sp.class_rows("1111", [("b", "晶圓製造")], themes[:1]) and sp.class_rows("1111", [], []) == ""
+
+
+def test_chips_row_says_which_days_each_word_covers():
+    # 十天合計買，但最近一天賣：兩邊都要標明是哪一段，顏色跟著右邊那一天
+    page = sp._chips_row(_chips([(d.isoformat(), v, 0, 0, v) for d, v in zip(DAYS[-30:], [500] * 29 + [-300])]), [], "1111")
+    assert "10 天共買進 4,200 張" in page and '<em class="wbv-down">12/21 賣</em>' in page
+
+
+def test_cost_row_shows_the_same_levels_as_the_chart():
+    assert sp._cost_line({"levels": {"support": 1965.0, "resistance": 2420.0}}) == "支撐 1,965・壓力 2,420"
+    assert sp._cost_line({"levels": {"support": 1965.0, "resistance": None}}) == "支撐 1,965"
+    assert "買在哪" in sp._cost_line(None)
+
+
+def test_switch_sheet_lists_my_stocks_safely():
+    html = sp.switch_list([("我的持股", [("2317", "<b>鴻海")]), ("自選股", [])])
+    assert "code=2317" in html and "&lt;b&gt;鴻海" in html and "自選股" not in html
+    assert "還沒有其他持股" in sp.switch_list([("我的持股", [])])
+    page = sp.page("2330", 1, "", "")
+    assert "data-sp-switch" in page and page.count('class="sk-search"') == 1

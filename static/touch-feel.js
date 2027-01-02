@@ -335,7 +335,9 @@
     var form = document.querySelector('.sk-search');
     if (!form || form.dataset.tf) return;
     form.dataset.tf = '1';
-    var input = form.elements.q, found = document.createElement('div'), past = document.createElement('div'), timer = 0, turn = 0, known = new Map(), list = seen();
+    var input = form.elements.q, found = document.createElement('div'), past = document.createElement('div'), timer = 0, turn = 0, known = new Map();
+    var now = location.pathname === '/web/stock-analysis' ? new URLSearchParams(location.search).get('code') : '';
+    var list = seen().filter(function (item) { return item.c !== now; });   // 個股頁的「換一檔」不列正在看的這檔
     found.className = 'sk-found'; found.hidden = true;
     past.className = 'sk-seen'; past.dataset.noSwipe = '';
     past.innerHTML = '<small>最近看過</small>' + list.map(function (item) { return row(item.c, esc(item.n)); }).join('');

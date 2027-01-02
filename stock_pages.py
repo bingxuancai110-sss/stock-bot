@@ -802,21 +802,42 @@ def web_stock_compare(uid):
         [(code, items[code]["name"]) for code in items if code != me and (code in peers or code == other)], message))
 
 
-def _my_stock_codes(uid):
-    """我的持股（金額大的在前）和自選股，不重複。"""
+def _my_stocks(uid):
+    """我的持股（金額大的在前）、自選股，各一串代號。"""
     conn = get_db_connection()
     try:
         cur = conn.cursor()
         cur.execute("""SELECT code FROM positions WHERE user_id=%s GROUP BY code HAVING SUM(shares) > 0
                        ORDER BY SUM(shares * cost) DESC""", (str(uid),))
-        codes = [str(row[0]) for row in cur.fetchall()]
+        held = [str(row[0]) for row in cur.fetchall()]
         cur.execute("SELECT code FROM watchlists WHERE user_id=%s ORDER BY code", (str(uid),))
-        codes += [str(row[0]) for row in cur.fetchall()]
+        watched = [str(row[0]) for row in cur.fetchall()]
         conn.rollback()
         cur.close()
-        return list(dict.fromkeys(codes))
+        return held, watched
     finally:
         release_db_connection(conn)
+
+
+def _my_stock_codes(uid):
+    """持股在前、自選在後，不重複。"""
+    held, watched = _my_stocks(uid)
+    return list(dict.fromkeys(held + watched))
+
+
+@app.get("/web/api/stock-switch")
+@web_login_required
+def web_stock_switch(uid):
+    """個股概況的「換一檔」：我的持股和自選股，不含正在看的這一檔。"""
+    import stock_page
+    now = normalize_code(request.args.get("code", ""))
+    held, watched = _my_stocks(uid)
+    names, rows = get_name_map() or {}, _latest_close_rows()
+
+    def items(codes):
+        return [(code, short_company_name(names.get(code) or (rows.get(code) or {}).get("name") or code)) for code in codes if code != now]
+
+    return _html_fragment(stock_page.switch_list([("我的持股", items(held)), ("自選股", items([c for c in watched if c not in held]))]))
 
 
 @app.post("/web/api/stock-watch")
