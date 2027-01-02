@@ -1,0 +1,1084 @@
+{
+ "date": "2027-01-02",
+ "parents": {
+  "矽光子／CPO": [
+   "CPO－矽光晶片與晶圓",
+   "CPO－磷化銦磊晶與化合物晶圓",
+   "CPO－雷射光源",
+   "CPO－光纖陣列與光纖元件",
+   "CPO－微透鏡與光學元件",
+   "CPO－封裝與光引擎",
+   "CPO－光收發模組",
+   "CPO－測試與故障分析",
+   "CPO－耦光與封裝設備",
+   "CPO－交換器系統",
+   "CPO－Micro LED 光互連"
+  ]
+ },
+ "groups": [
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－矽光晶片與晶圓",
+   "members": {
+    "2330": "https://vocus.cc/article/6a734225fd89780001783b12",
+    "2303": "https://tw.news.yahoo.com/%E7%9F%BD%E5%85%89%E5%AD%90%E6%B5%AA%E6%BD%AE-npo%E7%95%B0%E8%BB%8D%E7%AA%81%E8%B5%B7-%E6%94%9C%E6%89%8Bcpo%E5%B8%B6%E6%97%BA%E5%8F%B0%E5%BB%A02028%E6%94%BE%E9%87%8F-234000829.html",
+    "6488": "https://www.bnext.com.tw/article/92079/globalwafers-advanced-packaging-cpo-soi-wafer"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－磷化銦磊晶與化合物晶圓",
+   "members": {
+    "3081": "https://www.pocket.tw/school/articles/7688/",
+    "2455": "https://www.pocket.tw/school/articles/7688/",
+    "3105": "https://www.pocket.tw/school/articles/7688/",
+    "4971": "https://pttstock.tw/silicon-photonics-cpo-stocks/",
+    "4991": "https://vocus.cc/article/6a734225fd89780001783b12"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－雷射光源",
+   "members": {
+    "3081": "https://www.pocket.tw/school/articles/7688/",
+    "3450": "https://www.pocket.tw/school/articles/7688/",
+    "4977": "https://pttstock.tw/silicon-photonics-cpo-stocks/",
+    "3234": "https://ic.tpex.org.tw/company_basic.php?stk_code=3234",
+    "3714": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain",
+    "4908": "https://ic.tpex.org.tw/company_basic.php?stk_code=4908"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－光纖陣列與光纖元件",
+   "members": {
+    "3363": "https://www.pocket.tw/school/articles/7688/",
+    "3163": "https://www.pocket.tw/school/articles/7688/",
+    "6442": "https://www.pocket.tw/school/articles/7688/",
+    "3008": "https://www.pocket.tw/school/articles/7688/",
+    "3665": "https://tw.news.yahoo.com/%E7%9F%BD%E5%85%89%E5%AD%90%E6%B5%AA%E6%BD%AE-npo%E7%95%B0%E8%BB%8D%E7%AA%81%E8%B5%B7-%E6%94%9C%E6%89%8Bcpo%E5%B8%B6%E6%97%BA%E5%8F%B0%E5%BB%A02028%E6%94%BE%E9%87%8F-234000829.html",
+    "4979": "https://vocus.cc/article/6a734225fd89780001783b12",
+    "3548": "https://ic.tpex.org.tw/company_basic.php?stk_code=3548"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－微透鏡與光學元件",
+   "members": {
+    "3008": "https://www.pocket.tw/school/articles/7688/",
+    "6789": "https://finlab.finance/stocks/themes/cpo",
+    "3406": "https://tw.news.yahoo.com/%E7%9F%BD%E5%85%89%E5%AD%90%E6%B5%AA%E6%BD%AE-npo%E7%95%B0%E8%BB%8D%E7%AA%81%E8%B5%B7-%E6%94%9C%E6%89%8Bcpo%E5%B8%B6%E6%97%BA%E5%8F%B0%E5%BB%A02028%E6%94%BE%E9%87%8F-234000829.html"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－封裝與光引擎",
+   "members": {
+    "2330": "https://www.pocket.tw/school/articles/7688/",
+    "3711": "https://www.pocket.tw/school/articles/7688/",
+    "6451": "https://www.pocket.tw/school/articles/7688/",
+    "6239": "https://tw.news.yahoo.com/%E7%9F%BD%E5%85%89%E5%AD%90%E6%B5%AA%E6%BD%AE-npo%E7%95%B0%E8%BB%8D%E7%AA%81%E8%B5%B7-%E6%94%9C%E6%89%8Bcpo%E5%B8%B6%E6%97%BA%E5%8F%B0%E5%BB%A02028%E6%94%BE%E9%87%8F-234000829.html"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－光收發模組",
+   "members": {
+    "4977": "https://www.pocket.tw/school/articles/7688/",
+    "4979": "https://www.pocket.tw/school/articles/7688/",
+    "6451": "https://www.pocket.tw/school/articles/7688/",
+    "3450": "https://pttstock.tw/silicon-photonics-cpo-stocks/",
+    "4908": "https://pttstock.tw/silicon-photonics-cpo-stocks/",
+    "6530": "https://ic.tpex.org.tw/company_basic.php?stk_code=6530"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－測試與故障分析",
+   "members": {
+    "6223": "https://finlab.finance/stocks/themes/cpo",
+    "6515": "https://finlab.finance/stocks/themes/cpo",
+    "2360": "https://finlab.finance/stocks/themes/cpo",
+    "7769": "https://money.udn.com/money/amp/story/5607/9834024",
+    "6830": "https://www.pocket.tw/school/articles/7688/",
+    "3587": "https://www.pocket.tw/school/articles/7688/",
+    "3289": "https://www.pocket.tw/school/articles/7688/",
+    "6257": "https://ieknet.iek.org.tw/ieknews/news_open.aspx?nsl_id=04c0b26c963f4479af51b8dd89aca9b2",
+    "3265": "https://uanalyze.com.tw/articles/8658155018"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－耦光與封裝設備",
+   "members": {
+    "6187": "https://finlab.finance/stocks/themes/cpo",
+    "6706": "https://finlab.finance/stocks/themes/cpo",
+    "7734": "https://finlab.finance/stocks/themes/cpo"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－交換器系統",
+   "members": {
+    "2345": "https://finlab.finance/stocks/themes/cpo",
+    "2317": "https://tw.news.yahoo.com/%E7%9F%BD%E5%85%89%E5%AD%90%E6%B5%AA%E6%BD%AE-npo%E7%95%B0%E8%BB%8D%E7%AA%81%E8%B5%B7-%E6%94%9C%E6%89%8Bcpo%E5%B8%B6%E6%97%BA%E5%8F%B0%E5%BB%A02028%E6%94%BE%E9%87%8F-234000829.html"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "CPO－Micro LED 光互連",
+   "members": {
+    "3714": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain",
+    "6854": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain",
+    "2409": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain",
+    "3481": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain",
+    "2426": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain",
+    "6218": "https://www.bnext.com.tw/article/90985/micro-led-cpo-taiwan-supply-chain"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "NPO 近封裝光學－光元件與光引擎",
+   "members": {
+    "6451": "https://www.bnext.com.tw/article/92197/what-is-npo-vs-cpo-optical-communication",
+    "3363": "https://www.bnext.com.tw/article/92197/what-is-npo-vs-cpo-optical-communication",
+    "3163": "https://www.bnext.com.tw/article/92197/what-is-npo-vs-cpo-optical-communication",
+    "3081": "https://www.bnext.com.tw/article/92197/what-is-npo-vs-cpo-optical-communication",
+    "4979": "https://www.bnext.com.tw/article/92197/what-is-npo-vs-cpo-optical-communication",
+    "4977": "https://www.bnext.com.tw/article/92197/what-is-npo-vs-cpo-optical-communication"
+   }
+  },
+  {
+   "category": "矽光子與光通訊",
+   "name": "NPO 近封裝光學－板材與插座",
+   "members": {
+    "2383": "https://wantrich.chinatimes.com/news/20261125900001-420101",
+    "3037": "https://wantrich.chinatimes.com/news/20261125900001-420101",
+    "4958": "https://wantrich.chinatimes.com/news/20261125900001-420101",
+    "2313": "https://wantrich.chinatimes.com/news/20261125900001-420101",
+    "3533": "https://tw.news.yahoo.com/%E7%9F%BD%E5%85%89%E5%AD%90%E6%B5%AA%E6%BD%AE-npo%E7%95%B0%E8%BB%8D%E7%AA%81%E8%B5%B7-%E6%94%9C%E6%89%8Bcpo%E5%B8%B6%E6%97%BA%E5%8F%B0%E5%BB%A02028%E6%94%BE%E9%87%8F-234000829.html"
+   }
+  },
+  {
+   "category": "PCB與高頻材料",
+   "name": "高階銅箔基板（CCL M8／M9）",
+   "members": {
+    "2383": "https://money.udn.com/money/amp/story/5607/9834900",
+    "6274": "https://money.udn.com/money/amp/story/5607/9834900",
+    "6213": "https://money.udn.com/money/amp/story/5607/9834900"
+   }
+  },
+  {
+   "category": "PCB與高頻材料",
+   "name": "HVLP 高階銅箔",
+   "members": {
+    "8358": "https://money.udn.com/money/amp/story/5607/9834900",
+    "4989": "https://www.pocket.tw/school/articles/6483/"
+   }
+  },
+  {
+   "category": "PCB與高頻材料",
+   "name": "低介電玻纖布（Q布）",
+   "members": {
+    "1802": "https://news.tvbs.com.tw/money/4038193",
+    "1815": "https://news.tvbs.com.tw/money/4038193",
+    "5340": "https://news.tvbs.com.tw/money/4038193",
+    "5475": "https://news.tvbs.com.tw/money/4038193"
+   }
+  },
+  {
+   "category": "PCB與高頻材料",
+   "name": "PCB 鑽針",
+   "members": {
+    "8021": "https://www.sinotrade.com.tw/richclub/hotstock/PCB鑽孔概念股迎AI浪潮-尖點-大量-鉅橡營收創高-供應缺口延續至2026年-股市話題-6967394f40a06825db0c56e6",
+    "5498": "https://www.pocket.tw/school/articles/6851/",
+    "6234": "https://ic.tpex.org.tw/company_basic.php?stk_code=6234"
+   }
+  },
+  {
+   "category": "PCB與高頻材料",
+   "name": "AI伺服器 PCB",
+   "members": {
+    "2368": "https://money.udn.com/money/amp/story/5607/9834900",
+    "4958": "https://money.udn.com/money/amp/story/5607/9834900",
+    "2313": "https://money.udn.com/money/amp/story/5607/9834900"
+   }
+  },
+  {
+   "category": "散熱",
+   "name": "液冷水冷板與快接頭",
+   "members": {
+    "3017": "https://uanalyze.com.tw/articles/7598933352",
+    "6805": "https://uanalyze.com.tw/articles/7598933352",
+    "3324": "https://uanalyze.com.tw/articles/7598933352",
+    "6933": "https://ic.tpex.org.tw/company_basic.php?stk_code=6933"
+   }
+  },
+  {
+   "category": "散熱",
+   "name": "液冷 CDU 與熱交換器",
+   "members": {
+    "8996": "https://uanalyze.com.tw/articles/7598933352",
+    "2308": "https://www.pocket.tw/school/articles/article-mvqcc90u/",
+    "2421": "https://www.pocket.tw/school/articles/article-mvqcc90u/"
+   }
+  },
+  {
+   "category": "電源",
+   "name": "800V HVDC 電源",
+   "members": {
+    "2308": "https://www.pocket.tw/school/articles/7523/",
+    "2301": "https://www.pocket.tw/school/articles/7523/",
+    "6781": "https://www.pocket.tw/school/articles/7523/",
+    "3211": "https://www.pocket.tw/school/articles/7523/",
+    "4931": "https://www.pocket.tw/school/articles/7523/",
+    "3597": "https://ic.tpex.org.tw/company_basic.php?stk_code=3597"
+   }
+  },
+  {
+   "category": "電源",
+   "name": "重電與變壓器",
+   "members": {
+    "1519": "https://www.sinotrade.com.tw/richclub/industry/2026%E9%87%8D%E9%9B%BB%E6%A6%82%E5%BF%B5%E8%82%A1",
+    "1513": "https://www.sinotrade.com.tw/richclub/industry/2026%E9%87%8D%E9%9B%BB%E6%A6%82%E5%BF%B5%E8%82%A1",
+    "1503": "https://www.sinotrade.com.tw/richclub/industry/2026%E9%87%8D%E9%9B%BB%E6%A6%82%E5%BF%B5%E8%82%A1",
+    "1514": "https://www.sinotrade.com.tw/richclub/industry/2026%E9%87%8D%E9%9B%BB%E6%A6%82%E5%BF%B5%E8%82%A1",
+    "1529": "https://ic.tpex.org.tw/company_basic.php?stk_code=1529",
+    "7869": "https://ic.tpex.org.tw/company_basic.php?stk_code=7869",
+    "1303": "https://ic.tpex.org.tw/company_basic.php?stk_code=1303"
+   }
+  },
+  {
+   "category": "機器人零組件",
+   "name": "機器人減速機",
+   "members": {
+    "2464": "https://pttstock.tw/humanoid-robot-stocks/",
+    "2049": "https://pttstock.tw/humanoid-robot-stocks/",
+    "1536": "https://pttstock.tw/humanoid-robot-stocks/",
+    "2233": "https://pttstock.tw/humanoid-robot-stocks/",
+    "4583": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "4571": "https://ic.tpex.org.tw/company_basic.php?stk_code=4571"
+   }
+  },
+  {
+   "category": "機器人零組件",
+   "name": "機器人滾珠螺桿與線性傳動",
+   "members": {
+    "2049": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "4576": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "1597": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "1590": "https://pttstock.tw/humanoid-robot-stocks/",
+    "4540": "https://ic.tpex.org.tw/company_basic.php?stk_code=4540"
+   }
+  },
+  {
+   "category": "機器人零組件",
+   "name": "機器人馬達",
+   "members": {
+    "4576": "https://pttstock.tw/humanoid-robot-stocks/",
+    "1504": "https://pttstock.tw/humanoid-robot-stocks/",
+    "4590": "https://pttstock.tw/humanoid-robot-stocks/"
+   }
+  },
+  {
+   "category": "機器人零組件",
+   "name": "機器人視覺",
+   "members": {
+    "2359": "https://pttstock.tw/humanoid-robot-stocks/",
+    "2374": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "3019": "https://vocus.cc/article/6b176418fd89780001123ae7"
+   }
+  },
+  {
+   "category": "機器人零組件",
+   "name": "機器人整機與系統整合",
+   "members": {
+    "4585": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "8374": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "6215": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "6188": "https://vocus.cc/article/6b176418fd89780001123ae7",
+    "2317": "https://pttstock.tw/humanoid-robot-stocks/",
+    "4571": "https://ic.tpex.org.tw/company_basic.php?stk_code=4571",
+    "2359": "https://ic.tpex.org.tw/company_basic.php?stk_code=2359",
+    "2236": "https://ic.tpex.org.tw/company_basic.php?stk_code=2236"
+   }
+  },
+  {
+   "category": "低軌衛星",
+   "name": "衛星射頻微波元件",
+   "members": {
+    "3491": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "3105": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "6271": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "5222": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "7812": "https://ic.tpex.org.tw/company_basic.php?stk_code=7812",
+    "4916": "https://ic.tpex.org.tw/company_basic.php?stk_code=4916",
+    "4909": "https://ic.tpex.org.tw/company_basic.php?stk_code=4909",
+    "4163": "https://ic.tpex.org.tw/company_basic.php?stk_code=4163"
+   }
+  },
+  {
+   "category": "低軌衛星",
+   "name": "衛星地面終端",
+   "members": {
+    "6285": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "6190": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "3138": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "3701": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "2314": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "2312": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan"
+   }
+  },
+  {
+   "category": "低軌衛星",
+   "name": "衛星用板與高頻材料",
+   "members": {
+    "2313": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "2367": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "2355": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "2383": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "6274": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan",
+    "6672": "https://www.bnext.com.tw/article/93249/leo-satellite-concept-stocks-spacex-starmind-taiwan"
+   }
+  },
+  {
+   "category": "先進封裝",
+   "name": "玻璃基板 TGV",
+   "members": {
+    "3037": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "4958": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "3481": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "3673": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "3149": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "4768": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "1595": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "8027": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "6664": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "3580": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "8064": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv",
+    "3055": "https://www.bnext.com.tw/article/91547/glass-substrate-concept-stocks-tgv"
+   }
+  },
+  {
+   "category": "先進封裝",
+   "name": "先進封裝設備",
+   "members": {
+    "3131": "https://www.pocket.tw/school/articles/article-mvgetj5s/",
+    "3583": "https://www.pocket.tw/school/articles/article-mvgetj5s/",
+    "6640": "https://www.pocket.tw/school/articles/article-mvgetj5s/",
+    "6187": "https://www.pocket.tw/school/articles/article-mvgetj5s/",
+    "2467": "https://ic.tpex.org.tw/company_basic.php?stk_code=2467"
+   }
+  },
+  {
+   "category": "AI伺服器",
+   "name": "AI伺服器－整機與整櫃代工",
+   "members": {
+    "2317": "https://blog.growin.tv/ai-server-stocks-2026/",
+    "2382": "https://blog.growin.tv/ai-server-stocks-2026/",
+    "6669": "https://blog.growin.tv/ai-server-stocks-2026/",
+    "3231": "https://blog.growin.tv/ai-server-stocks-2026/",
+    "2356": "https://blog.growin.tv/ai-server-stocks-2026/",
+    "2376": "https://blog.growin.tv/ai-server-stocks-2026/",
+    "3706": "https://blog.growin.tv/ai-server-stocks-2026/",
+    "6933": "https://ic.tpex.org.tw/company_basic.php?stk_code=6933",
+    "7711": "https://ic.tpex.org.tw/company_basic.php?stk_code=7711"
+   }
+  },
+  {
+   "category": "AI伺服器",
+   "name": "AI伺服器－滑軌",
+   "members": {
+    "2059": "https://vocus.cc/article/6ae2b45afd89780001514c15",
+    "6584": "https://vocus.cc/article/6ae2b45afd89780001514c15",
+    "6805": "https://vocus.cc/article/6ae2b45afd89780001514c15"
+   }
+  },
+  {
+   "category": "AI伺服器",
+   "name": "AI伺服器－機殼與機櫃",
+   "members": {
+    "8210": "https://vocus.cc/article/6ae2b45afd89780001514c15",
+    "3013": "https://vocus.cc/article/6ae2b45afd89780001514c15",
+    "3693": "https://vocus.cc/article/6ae2b45afd89780001514c15",
+    "2474": "https://vocus.cc/article/6ae2b45afd89780001514c15",
+    "6933": "https://ic.tpex.org.tw/company_basic.php?stk_code=6933"
+   }
+  },
+  {
+   "category": "AI伺服器",
+   "name": "AI伺服器－遠端管理晶片（BMC）",
+   "members": {
+    "5274": "https://blog.growin.tv/ai-server-stocks-2026/",
+    "4919": "https://www.digitimes.com.tw/tech/dt/n/shwnws.asp?CnlID=13&id=770817",
+    "6231": "https://uanalyze.com.tw/articles/1263559087"
+   }
+  },
+  {
+   "category": "AI伺服器",
+   "name": "AI伺服器－電源供應器",
+   "members": {
+    "2308": "https://vocus.cc/article/6ae2b45afd89780001514c15",
+    "2301": "https://vocus.cc/article/6ae2b45afd89780001514c15",
+    "3015": "https://vocus.cc/article/6ae2b45afd89780001514c15",
+    "6282": "https://vocus.cc/article/6ae2b45afd89780001514c15",
+    "6412": "https://vocus.cc/article/6ae2b45afd89780001514c15"
+   }
+  },
+  {
+   "category": "網通",
+   "name": "資料中心交換器",
+   "members": {
+    "2345": "https://www.pocket.tw/school/articles/article-mxzsm8jj/",
+    "3380": "https://www.pocket.tw/school/articles/article-mxzsm8jj/",
+    "6285": "https://www.pocket.tw/school/articles/article-mxzsm8jj/"
+   }
+  },
+  {
+   "category": "記憶體",
+   "name": "記憶體模組廠",
+   "members": {
+    "3260": "https://www.cw.com.tw/article/5141395",
+    "2451": "https://www.cw.com.tw/article/5141395",
+    "8271": "https://www.cw.com.tw/article/5141395",
+    "4967": "https://www.cw.com.tw/article/5141395",
+    "4973": "https://ic.tpex.org.tw/company_basic.php?stk_code=4973",
+    "5289": "https://ic.tpex.org.tw/company_basic.php?stk_code=5289",
+    "5386": "https://ic.tpex.org.tw/company_basic.php?stk_code=5386",
+    "8088": "https://ic.tpex.org.tw/company_basic.php?stk_code=8088"
+   }
+  },
+  {
+   "category": "半導體材料",
+   "name": "矽晶圓",
+   "members": {
+    "6488": "https://www.my-finance.com.tw/tw/News_detail/2310/半導體材料概念股",
+    "3532": "https://www.my-finance.com.tw/tw/News_detail/2310/半導體材料概念股",
+    "6182": "https://www.my-finance.com.tw/tw/News_detail/2310/半導體材料概念股"
+   }
+  },
+  {
+   "category": "半導體材料",
+   "name": "光阻與微影化學品",
+   "members": {
+    "4749": "https://www.moneyweekly.com.tw/_Article?AID=210966",
+    "1711": "https://www.moneyweekly.com.tw/_Article?AID=210966",
+    "1717": "https://ic.tpex.org.tw/company_basic.php?stk_code=1717"
+   }
+  },
+  {
+   "category": "半導體材料",
+   "name": "半導體特用氣體",
+   "members": {
+    "4772": "https://www.moneyweekly.com.tw/_Article?AID=210966",
+    "4768": "https://www.moneyweekly.com.tw/_Article?AID=210966"
+   }
+  },
+  {
+   "category": "半導體材料",
+   "name": "顯影蝕刻與電子級溶劑",
+   "members": {
+    "4755": "https://www.moneyweekly.com.tw/_Article?AID=210966",
+    "1773": "https://www.moneyweekly.com.tw/_Article?AID=210966",
+    "1727": "https://www.moneyweekly.com.tw/_Article?AID=210966",
+    "3131": "https://ic.tpex.org.tw/company_basic.php?stk_code=3131",
+    "4306": "https://ic.tpex.org.tw/company_basic.php?stk_code=4306"
+   }
+  },
+  {
+   "category": "半導體材料",
+   "name": "研磨（CMP）耗材",
+   "members": {
+    "1560": "https://www.my-finance.com.tw/tw/News_detail/2310/半導體材料概念股",
+    "7768": "https://www.moneyweekly.com.tw/_Article?AID=250753"
+   }
+  },
+  {
+   "category": "半導體材料",
+   "name": "晶圓與光罩載具",
+   "members": {
+    "3680": "https://www.my-finance.com.tw/tw/News_detail/2310/半導體材料概念股"
+   }
+  },
+  {
+   "category": "第三代半導體環節",
+   "name": "SiC／GaN 基板與晶圓",
+   "members": {
+    "6488": "https://www.bnext.com.tw/article/91529/sic-power-semiconductor-taiwan-supply-chain",
+    "6182": "https://www.bnext.com.tw/article/91529/sic-power-semiconductor-taiwan-supply-chain"
+   }
+  },
+  {
+   "category": "第三代半導體環節",
+   "name": "SiC／GaN 磊晶",
+   "members": {
+    "3016": "https://www.bnext.com.tw/article/91529/sic-power-semiconductor-taiwan-supply-chain"
+   }
+  },
+  {
+   "category": "第三代半導體環節",
+   "name": "SiC／GaN 晶圓代工",
+   "members": {
+    "3707": "https://www.bnext.com.tw/article/91529/sic-power-semiconductor-taiwan-supply-chain",
+    "4991": "https://ic.tpex.org.tw/company_basic.php?stk_code=4991"
+   }
+  },
+  {
+   "category": "廠務工程",
+   "name": "晶圓廠無塵室與機電工程",
+   "members": {
+    "2404": "https://money.udn.com/money/amp/story/5607/9763808",
+    "6139": "https://money.udn.com/money/amp/story/5607/9763808",
+    "6196": "https://money.udn.com/money/amp/story/5607/9763808",
+    "6691": "https://money.udn.com/money/amp/story/5607/9763808",
+    "5536": "https://money.udn.com/money/amp/story/5607/9763808",
+    "6944": "https://money.udn.com/money/amp/story/5607/9763808",
+    "6613": "https://money.udn.com/money/amp/story/5607/9763808",
+    "6903": "https://ic.tpex.org.tw/company_basic.php?stk_code=6903",
+    "3402": "https://ic.tpex.org.tw/company_basic.php?stk_code=3402"
+   }
+  },
+  {
+   "category": "軍工與無人機",
+   "name": "軍艦與船舶建造",
+   "members": {
+    "6753": "https://www.sinotrade.com.tw/richclub/hotopic/%E5%9C%8B%E9%98%B2%E9%83%A8500%E5%84%84%E5%A4%A7%E6%A8%99%E6%A1%88-%E8%BB%8D%E5%B7%A5-%E7%84%A1%E4%BA%BA%E6%A9%9F%E6%A6%82%E5%BF%B5%E8%82%A1%E9%A3%9B%E4%B8%8A%E5%A4%A9-%E8%BB%8D%E5%B7%A5%E5%BC%B7%E5%8B%A2%E6%A6%82%E5%BF%B5%E8%82%A1%E4%B8%80%E6%AC%A1%E7%9C%8B-6892b35651b74d3e49813598",
+    "2208": "https://ic.tpex.org.tw/company_basic.php?stk_code=2208"
+   }
+  },
+  {
+   "category": "軍工與無人機",
+   "name": "無人機整機與系統整合",
+   "members": {
+    "2634": "https://www.cw.com.tw/article/5141880",
+    "8033": "https://www.cw.com.tw/article/5141880",
+    "3718": "https://www.cw.com.tw/article/5141880",
+    "2645": "https://www.cw.com.tw/article/5141880",
+    "2630": "https://www.cw.com.tw/article/5141880",
+    "3231": "https://www.cw.com.tw/article/5141880"
+   }
+  },
+  {
+   "category": "軍工與無人機",
+   "name": "無人機關鍵零組件",
+   "members": {
+    "4541": "https://www.cw.com.tw/article/5141880",
+    "6829": "https://www.cw.com.tw/article/5141880",
+    "3019": "https://www.cw.com.tw/article/5141880",
+    "4572": "https://www.cw.com.tw/article/5141880",
+    "7714": "https://www.cw.com.tw/article/5141880",
+    "2231": "https://www.cw.com.tw/article/5141880",
+    "7402": "https://www.cw.com.tw/article/5141880",
+    "2417": "https://www.cw.com.tw/article/5141880"
+   }
+  },
+  {
+   "category": "車用電子",
+   "name": "車用連接器與線束",
+   "members": {
+    "3665": "https://www.my-finance.com.tw/tw/News_Detail/2319",
+    "6279": "https://www.my-finance.com.tw/tw/News_Detail/2319",
+    "5276": "https://ic.tpex.org.tw/company_basic.php?stk_code=5276"
+   }
+  },
+  {
+   "category": "綠能",
+   "name": "離岸風電水下基礎",
+   "members": {
+    "9958": "https://www.bnext.com.tw/article/90433/2026-century-offshore-wind",
+    "2072": "https://ic.tpex.org.tw/company_basic.php?stk_code=2072"
+   }
+  },
+  {
+   "category": "綠能",
+   "name": "離岸風電海纜",
+   "members": {
+    "1605": "https://udn.com/news/story/7238/9186225"
+   }
+  },
+  {
+   "category": "生技",
+   "name": "生物藥與製藥委託開發製造（CDMO）",
+   "members": {
+    "6472": "https://www.pocket.tw/school/articles/5378/",
+    "6589": "https://www.pocket.tw/school/articles/5378/",
+    "4726": "https://www.pocket.tw/school/articles/5378/",
+    "6934": "https://ic.tpex.org.tw/company_basic.php?stk_code=6934",
+    "6986": "https://ic.tpex.org.tw/company_basic.php?stk_code=6986"
+   }
+  },
+  {
+   "category": "航運與航空",
+   "name": "航空公司",
+   "members": {
+    "2610": "https://www.sinotrade.com.tw/richclub/industry/2026%E8%88%AA%E9%81%8B%E8%82%A1%E6%9C%89%E5%93%AA%E4%BA%9B-%E8%B2%A8%E6%AB%83%E4%B8%89%E9%9B%84%E9%95%B7%E6%A6%AE-%E9%99%BD%E6%98%8E-%E8%90%AC%E6%B5%B7%E6%AF%94%E8%BC%83-%E6%B2%B9%E5%83%B9-%E9%81%8B%E5%83%B9%E5%BD%B1%E9%9F%BF%E4%B8%80%E6%AC%A1%E7%9C%8B-663dc2d09535c847acb8237b",
+    "2618": "https://www.sinotrade.com.tw/richclub/industry/2026%E8%88%AA%E9%81%8B%E8%82%A1%E6%9C%89%E5%93%AA%E4%BA%9B-%E8%B2%A8%E6%AB%83%E4%B8%89%E9%9B%84%E9%95%B7%E6%A6%AE-%E9%99%BD%E6%98%8E-%E8%90%AC%E6%B5%B7%E6%AF%94%E8%BC%83-%E6%B2%B9%E5%83%B9-%E9%81%8B%E5%83%B9%E5%BD%B1%E9%9F%BF%E4%B8%80%E6%AC%A1%E7%9C%8B-663dc2d09535c847acb8237b",
+    "2646": "https://ic.tpex.org.tw/company_basic.php?stk_code=2646"
+   }
+  },
+  {
+   "category": "散熱",
+   "name": "晶片均熱片",
+   "members": {
+    "3653": "https://www.pocket.tw/school/articles/article-mvqcc90u/",
+    "2486": "https://udn.com/news/story/7253/9209788"
+   }
+  },
+  {
+   "category": "散熱",
+   "name": "散熱風扇",
+   "members": {
+    "2421": "https://www.pocket.tw/school/articles/article-mvqcc90u/",
+    "3071": "https://ic.tpex.org.tw/company_basic.php?stk_code=3071",
+    "6591": "https://ic.tpex.org.tw/company_basic.php?stk_code=6591",
+    "7732": "https://ic.tpex.org.tw/company_basic.php?stk_code=7732",
+    "2308": "https://ic.tpex.org.tw/company_basic.php?stk_code=2308"
+   }
+  },
+  {
+   "category": "綠能",
+   "name": "離岸風電風機零組件",
+   "members": {
+    "3708": "https://udn.com/news/story/7241/9393066",
+    "1503": "https://udn.com/news/story/7241/9393066"
+   }
+  },
+  {
+   "category": "連接器與線材",
+   "name": "AI高速連接器與線纜",
+   "members": {
+    "3665": "https://udn.com/news/story/7240/9442057",
+    "6290": "https://udn.com/news/story/7240/9442057",
+    "3533": "https://udn.com/news/story/7240/9442057",
+    "6715": "https://udn.com/news/story/7240/9442057",
+    "3217": "https://udn.com/news/story/7240/9442057",
+    "3605": "https://udn.com/news/story/7240/9442057",
+    "8103": "https://udn.com/news/story/7240/9442057",
+    "6190": "https://udn.com/news/story/7240/9442057",
+    "6197": "https://ww2.money-link.com.tw/realtimenews/NewsContent.aspx?PU=0017&SN=72862900",
+    "6913": "https://ww2.money-link.com.tw/realtimenews/NewsContent.aspx?PU=0017&SN=72862900",
+    "3023": "https://ww2.money-link.com.tw/realtimenews/NewsContent.aspx?PU=0017&SN=72862900",
+    "3597": "https://ic.tpex.org.tw/company_basic.php?stk_code=3597",
+    "8147": "https://ic.tpex.org.tw/company_basic.php?stk_code=8147",
+    "3526": "https://ic.tpex.org.tw/company_basic.php?stk_code=3526"
+   }
+  },
+  {
+   "category": "被動元件環節",
+   "name": "積層陶瓷電容（MLCC）",
+   "members": {
+    "2327": "https://www.pocket.tw/school/articles/7501/",
+    "2492": "https://www.pocket.tw/school/articles/7501/",
+    "6173": "https://www.pocket.tw/school/articles/7501/",
+    "3026": "https://www.pocket.tw/school/articles/7501/"
+   }
+  },
+  {
+   "category": "被動元件環節",
+   "name": "鋁電解與固態電容",
+   "members": {
+    "2472": "https://www.pocket.tw/school/articles/7501/",
+    "2375": "https://www.pocket.tw/school/articles/7501/",
+    "8042": "https://www.pocket.tw/school/articles/7501/",
+    "6449": "https://www.pocket.tw/school/articles/7501/"
+   }
+  },
+  {
+   "category": "晶片測試",
+   "name": "AI晶片測試介面（探針卡、測試座）",
+   "members": {
+    "6683": "https://uanalyze.com.tw/articles/7960356572",
+    "6223": "https://finance.technews.tw/2026/12/01/top-three-probe-card-makers-hit-record-highs-aggressively-expand-production",
+    "6510": "https://finance.technews.tw/2026/12/01/top-three-probe-card-makers-hit-record-highs-aggressively-expand-production",
+    "6515": "https://finance.technews.tw/2026/12/01/top-three-probe-card-makers-hit-record-highs-aggressively-expand-production",
+    "6217": "https://ic.tpex.org.tw/company_basic.php?stk_code=6217",
+    "7856": "https://ic.tpex.org.tw/company_basic.php?stk_code=7856"
+   }
+  },
+  {
+   "category": "晶片測試",
+   "name": "AI晶片晶圓與成品測試",
+   "members": {
+    "2449": "https://uanalyze.com.tw/articles/7960356572",
+    "6257": "https://uanalyze.com.tw/articles/7960356572",
+    "3264": "https://ic.tpex.org.tw/company_basic.php?stk_code=3264",
+    "3567": "https://ic.tpex.org.tw/company_basic.php?stk_code=3567",
+    "8162": "https://ic.tpex.org.tw/company_basic.php?stk_code=8162",
+    "3265": "https://ic.tpex.org.tw/company_basic.php?stk_code=3265",
+    "5344": "https://ic.tpex.org.tw/company_basic.php?stk_code=5344",
+    "6147": "https://ic.tpex.org.tw/company_basic.php?stk_code=6147"
+   }
+  },
+  {
+   "category": "廠務工程",
+   "name": "晶圓廠氣體化學供應系統",
+   "members": {
+    "2221": "https://ic.tpex.org.tw/company_basic.php?stk_code=2221",
+    "3402": "https://ic.tpex.org.tw/company_basic.php?stk_code=3402",
+    "6196": "https://ic.tpex.org.tw/company_basic.php?stk_code=6196",
+    "6613": "https://ic.tpex.org.tw/company_basic.php?stk_code=6613",
+    "6667": "https://ic.tpex.org.tw/company_basic.php?stk_code=6667",
+    "6725": "https://ic.tpex.org.tw/company_basic.php?stk_code=6725",
+    "7631": "https://ic.tpex.org.tw/company_basic.php?stk_code=7631",
+    "7703": "https://ic.tpex.org.tw/company_basic.php?stk_code=7703",
+    "7848": "https://ic.tpex.org.tw/company_basic.php?stk_code=7848",
+    "8383": "https://ic.tpex.org.tw/company_basic.php?stk_code=8383"
+   }
+  },
+  {
+   "category": "廠務工程",
+   "name": "晶圓再生與零件清洗再生",
+   "members": {
+    "8028": "https://ic.tpex.org.tw/company_basic.php?stk_code=8028",
+    "3583": "https://ic.tpex.org.tw/company_basic.php?stk_code=3583",
+    "1560": "https://ic.tpex.org.tw/company_basic.php?stk_code=1560",
+    "3551": "https://ic.tpex.org.tw/company_basic.php?stk_code=3551",
+    "6698": "https://ic.tpex.org.tw/company_basic.php?stk_code=6698"
+   }
+  },
+  {
+   "category": "電源",
+   "name": "UPS 不斷電系統",
+   "members": {
+    "3043": "https://ic.tpex.org.tw/company_basic.php?stk_code=3043",
+    "3617": "https://ic.tpex.org.tw/company_basic.php?stk_code=3617",
+    "3628": "https://ic.tpex.org.tw/company_basic.php?stk_code=3628",
+    "6409": "https://ic.tpex.org.tw/company_basic.php?stk_code=6409"
+   }
+  },
+  {
+   "category": "檢測驗證",
+   "name": "電磁相容與安規檢測",
+   "members": {
+    "6146": "https://ic.tpex.org.tw/company_basic.php?stk_code=6146",
+    "6840": "https://ic.tpex.org.tw/company_basic.php?stk_code=6840",
+    "2459": "https://ic.tpex.org.tw/company_basic.php?stk_code=2459"
+   }
+  },
+  {
+   "category": "自動化設備",
+   "name": "自動光學檢測（AOI）設備",
+   "members": {
+    "3030": "https://ic.tpex.org.tw/company_basic.php?stk_code=3030",
+    "3455": "https://ic.tpex.org.tw/company_basic.php?stk_code=3455",
+    "3535": "https://ic.tpex.org.tw/company_basic.php?stk_code=3535",
+    "3563": "https://ic.tpex.org.tw/company_basic.php?stk_code=3563",
+    "6877": "https://ic.tpex.org.tw/company_basic.php?stk_code=6877",
+    "6983": "https://ic.tpex.org.tw/company_basic.php?stk_code=6983",
+    "7825": "https://ic.tpex.org.tw/company_basic.php?stk_code=7825",
+    "5443": "https://ic.tpex.org.tw/company_basic.php?stk_code=5443",
+    "7822": "https://ic.tpex.org.tw/company_basic.php?stk_code=7822",
+    "7751": "https://ic.tpex.org.tw/company_basic.php?stk_code=7751"
+   }
+  },
+  {
+   "category": "功率半導體",
+   "name": "功率元件（二極體與MOSFET）",
+   "members": {
+    "2302": "https://ic.tpex.org.tw/company_basic.php?stk_code=2302",
+    "2481": "https://ic.tpex.org.tw/company_basic.php?stk_code=2481",
+    "3675": "https://ic.tpex.org.tw/company_basic.php?stk_code=3675",
+    "5425": "https://ic.tpex.org.tw/company_basic.php?stk_code=5425",
+    "6573": "https://ic.tpex.org.tw/company_basic.php?stk_code=6573",
+    "8261": "https://ic.tpex.org.tw/company_basic.php?stk_code=8261",
+    "6435": "https://ic.tpex.org.tw/company_basic.php?stk_code=6435",
+    "4923": "https://ic.tpex.org.tw/company_basic.php?stk_code=4923",
+    "3317": "https://ic.tpex.org.tw/company_basic.php?stk_code=3317",
+    "5299": "https://ic.tpex.org.tw/company_basic.php?stk_code=5299",
+    "7712": "https://ic.tpex.org.tw/company_basic.php?stk_code=7712",
+    "6719": "https://ic.tpex.org.tw/company_basic.php?stk_code=6719",
+    "6138": "https://ic.tpex.org.tw/company_basic.php?stk_code=6138",
+    "3707": "https://ic.tpex.org.tw/company_basic.php?stk_code=3707",
+    "6525": "https://ic.tpex.org.tw/company_basic.php?stk_code=6525",
+    "6693": "https://ic.tpex.org.tw/company_basic.php?stk_code=6693",
+    "3450": "https://ic.tpex.org.tw/company_basic.php?stk_code=3450"
+   }
+  },
+  {
+   "category": "IC設計服務",
+   "name": "ASIC 設計服務",
+   "members": {
+    "3035": "https://ic.tpex.org.tw/company_basic.php?stk_code=3035",
+    "3443": "https://ic.tpex.org.tw/company_basic.php?stk_code=3443",
+    "3661": "https://ic.tpex.org.tw/company_basic.php?stk_code=3661",
+    "8227": "https://ic.tpex.org.tw/company_basic.php?stk_code=8227",
+    "8054": "https://ic.tpex.org.tw/company_basic.php?stk_code=8054",
+    "6720": "https://ic.tpex.org.tw/company_basic.php?stk_code=6720"
+   }
+  },
+  {
+   "category": "化合物半導體",
+   "name": "砷化鎵晶圓代工與磊晶",
+   "members": {
+    "3105": "https://ic.tpex.org.tw/company_basic.php?stk_code=3105",
+    "8086": "https://ic.tpex.org.tw/company_basic.php?stk_code=8086",
+    "2455": "https://ic.tpex.org.tw/company_basic.php?stk_code=2455",
+    "4991": "https://ic.tpex.org.tw/company_basic.php?stk_code=4991",
+    "4971": "https://ic.tpex.org.tw/company_basic.php?stk_code=4971",
+    "2426": "https://ic.tpex.org.tw/company_basic.php?stk_code=2426"
+   }
+  },
+  {
+   "category": "被動元件環節",
+   "name": "石英元件",
+   "members": {
+    "2484": "https://ic.tpex.org.tw/company_basic.php?stk_code=2484",
+    "3042": "https://ic.tpex.org.tw/company_basic.php?stk_code=3042",
+    "6174": "https://ic.tpex.org.tw/company_basic.php?stk_code=6174",
+    "8182": "https://ic.tpex.org.tw/company_basic.php?stk_code=8182",
+    "8289": "https://ic.tpex.org.tw/company_basic.php?stk_code=8289"
+   }
+  },
+  {
+   "category": "被動元件環節",
+   "name": "保護元件（熱敏電阻與壓敏電阻）",
+   "members": {
+    "2428": "https://ic.tpex.org.tw/company_basic.php?stk_code=2428",
+    "6224": "https://ic.tpex.org.tw/company_basic.php?stk_code=6224",
+    "6642": "https://ic.tpex.org.tw/company_basic.php?stk_code=6642",
+    "6432": "https://ic.tpex.org.tw/company_basic.php?stk_code=6432",
+    "6761": "https://ic.tpex.org.tw/company_basic.php?stk_code=6761",
+    "6284": "https://ic.tpex.org.tw/company_basic.php?stk_code=6284"
+   }
+  },
+  {
+   "category": "材料",
+   "name": "銲錫與錫球材料",
+   "members": {
+    "3305": "https://ic.tpex.org.tw/company_basic.php?stk_code=3305",
+    "3631": "https://ic.tpex.org.tw/company_basic.php?stk_code=3631"
+   }
+  },
+  {
+   "category": "軍工與無人機",
+   "name": "航太零組件與維修",
+   "members": {
+    "2634": "https://ic.tpex.org.tw/company_basic.php?stk_code=2634",
+    "2645": "https://ic.tpex.org.tw/company_basic.php?stk_code=2645",
+    "2630": "https://ic.tpex.org.tw/company_basic.php?stk_code=2630",
+    "4541": "https://ic.tpex.org.tw/company_basic.php?stk_code=4541",
+    "4572": "https://ic.tpex.org.tw/company_basic.php?stk_code=4572",
+    "6829": "https://ic.tpex.org.tw/company_basic.php?stk_code=6829",
+    "8222": "https://ic.tpex.org.tw/company_basic.php?stk_code=8222",
+    "3004": "https://ic.tpex.org.tw/company_basic.php?stk_code=3004",
+    "4916": "https://ic.tpex.org.tw/company_basic.php?stk_code=4916",
+    "8938": "https://ic.tpex.org.tw/company_basic.php?stk_code=8938"
+   }
+  },
+  {
+   "category": "製鞋",
+   "name": "運動鞋代工製造",
+   "members": {
+    "6768": "https://ic.tpex.org.tw/company_basic.php?stk_code=6768",
+    "6890": "https://ic.tpex.org.tw/company_basic.php?stk_code=6890",
+    "6965": "https://ic.tpex.org.tw/company_basic.php?stk_code=6965",
+    "9802": "https://ic.tpex.org.tw/company_basic.php?stk_code=9802",
+    "9904": "https://ic.tpex.org.tw/company_basic.php?stk_code=9904",
+    "9910": "https://ic.tpex.org.tw/company_basic.php?stk_code=9910"
+   }
+  }
+ ],
+ "additions": {
+  "觸控面板": {
+   "6456": "https://ic.tpex.org.tw/company_basic.php?stk_code=6456"
+  },
+  "消費性IC": {
+   "2363": "https://ic.tpex.org.tw/company_basic.php?stk_code=2363",
+   "7749": "https://ic.tpex.org.tw/company_basic.php?stk_code=7749"
+  },
+  "IC封裝測試": {
+   "6525": "https://ic.tpex.org.tw/company_basic.php?stk_code=6525"
+  },
+  "半導體－其他IC/二極體製造": {
+   "6573": "https://ic.tpex.org.tw/company_basic.php?stk_code=6573"
+  },
+  "輸出入介面IC": {
+   "6921": "https://ic.tpex.org.tw/company_basic.php?stk_code=6921"
+  },
+  "平面顯示器驅動IC": {
+   "6962": "https://ic.tpex.org.tw/company_basic.php?stk_code=6962"
+  },
+  "電感器": {
+   "6862": "https://ic.tpex.org.tw/company_basic.php?stk_code=6862"
+  },
+  "硬板、軟板、IC載板製造": {
+   "6924": "https://ic.tpex.org.tw/company_basic.php?stk_code=6924"
+  },
+  "預拌混凝土": {
+   "5546": "https://ic.tpex.org.tw/company_basic.php?stk_code=5546"
+  },
+  "鈑金": {
+   "2243": "https://ic.tpex.org.tw/company_basic.php?stk_code=2243"
+  },
+  "整車組裝、修理及技術服務": {
+   "2258": "https://ic.tpex.org.tw/company_basic.php?stk_code=2258"
+  },
+  "車燈": {
+   "3717": "https://ic.tpex.org.tw/company_basic.php?stk_code=3717"
+  },
+  "汽車－其他": {
+   "2250": "https://ic.tpex.org.tw/company_basic.php?stk_code=2250",
+   "4557": "https://ic.tpex.org.tw/company_basic.php?stk_code=4557",
+   "4569": "https://ic.tpex.org.tw/company_basic.php?stk_code=4569",
+   "4581": "https://ic.tpex.org.tw/company_basic.php?stk_code=4581",
+   "6988": "https://ic.tpex.org.tw/company_basic.php?stk_code=6988"
+  },
+  "車用機械傳動設備及零配件": {
+   "2236": "https://ic.tpex.org.tw/company_basic.php?stk_code=2236"
+  },
+  "汽電共生－發電營運": {
+   "8931": "https://ic.tpex.org.tw/company_basic.php?stk_code=8931"
+  },
+  "專用機械": {
+   "4552": "https://ic.tpex.org.tw/company_basic.php?stk_code=4552",
+   "4560": "https://ic.tpex.org.tw/company_basic.php?stk_code=4560"
+  },
+  "娛樂服務業": {
+   "2762": "https://ic.tpex.org.tw/company_basic.php?stk_code=2762"
+  },
+  "運動用品": {
+   "8467": "https://ic.tpex.org.tw/company_basic.php?stk_code=8467",
+   "8442": "https://ic.tpex.org.tw/company_basic.php?stk_code=8442"
+  },
+  "成衣及其它家居紡織類品": {
+   "4439": "https://ic.tpex.org.tw/company_basic.php?stk_code=4439"
+  },
+  "塑膠製品": {
+   "1341": "https://ic.tpex.org.tw/company_basic.php?stk_code=1341",
+   "8466": "https://ic.tpex.org.tw/company_basic.php?stk_code=8466"
+  },
+  "農業科技業": {
+   "4148": "https://ic.tpex.org.tw/company_basic.php?stk_code=4148"
+  },
+  "化妝品": {
+   "4190": "https://ic.tpex.org.tw/company_basic.php?stk_code=4190",
+   "6431": "https://ic.tpex.org.tw/company_basic.php?stk_code=6431",
+   "6666": "https://ic.tpex.org.tw/company_basic.php?stk_code=6666"
+  },
+  "電腦及週邊設備－其他電腦及週邊設備": {
+   "2432": "https://ic.tpex.org.tw/company_basic.php?stk_code=2432"
+  },
+  "人造纖維": {
+   "4763": "https://ic.tpex.org.tw/company_basic.php?stk_code=4763"
+  },
+  "其他－其他": {
+   "6671": "https://ic.tpex.org.tw/company_basic.php?stk_code=6671",
+   "6807": "https://ic.tpex.org.tw/company_basic.php?stk_code=6807",
+   "6957": "https://ic.tpex.org.tw/company_basic.php?stk_code=6957",
+   "8482": "https://ic.tpex.org.tw/company_basic.php?stk_code=8482"
+  },
+  "其他－其他電子產品及電子服務產業": {
+   "8499": "https://ic.tpex.org.tw/company_basic.php?stk_code=8499"
+  },
+  "無線通訊設備": {
+   "6863": "https://ic.tpex.org.tw/company_basic.php?stk_code=6863"
+  },
+  "環保潔能服務產業": {
+   "6887": "https://ic.tpex.org.tw/company_basic.php?stk_code=6887",
+   "6969": "https://ic.tpex.org.tw/company_basic.php?stk_code=6969",
+   "4530": "https://ic.tpex.org.tw/company_basic.php?stk_code=4530"
+  },
+  "網路安全防護": {
+   "6902": "https://ic.tpex.org.tw/company_basic.php?stk_code=6902",
+   "7823": "https://ic.tpex.org.tw/company_basic.php?stk_code=7823"
+  },
+  "應用/系統軟體設計開發": {
+   "7835": "https://ic.tpex.org.tw/company_basic.php?stk_code=7835"
+  },
+  "金屬製品": {
+   "8488": "https://ic.tpex.org.tw/company_basic.php?stk_code=8488"
+  },
+  "建設業": {
+   "1316": "https://ic.tpex.org.tw/company_basic.php?stk_code=1316"
+  },
+  "保健食品代理銷售及通路": {
+   "5314": "https://ic.tpex.org.tw/company_basic.php?stk_code=5314"
+  }
+ },
+ "removals": [
+  [
+   "1316",
+   "塑膠製品"
+  ],
+  [
+   "1410",
+   "IC封裝測試"
+  ],
+  [
+   "1432",
+   "染整"
+  ],
+  [
+   "1456",
+   "人造纖維產品(例如尼龍纖維、聚酯纖維、嫘縈纖維等)"
+  ],
+  [
+   "1456",
+   "織布"
+  ],
+  [
+   "3052",
+   "封裝/模組"
+  ],
+  [
+   "4530",
+   "餐飲連鎖"
+  ],
+  [
+   "5314",
+   "裝潢業"
+  ],
+  [
+   "5457",
+   "高壓AMI"
+  ],
+  [
+   "5457",
+   "人工關節"
+  ],
+  [
+   "5457",
+   "衛生用品"
+  ],
+  [
+   "5398",
+   "連接器設計、組裝及製造"
+  ],
+  [
+   "2426",
+   "精簡型電腦"
+  ],
+  [
+   "2465",
+   "營運發行"
+  ],
+  [
+   "3339",
+   "IP設計/IC設計代工服務"
+  ],
+  [
+   "3339",
+   "IC模組"
+  ],
+  [
+   "3339",
+   "IC通路"
+  ],
+  [
+   "5457",
+   "醫療耗材"
+  ],
+  [
+   "5457",
+   "生物檢測"
+  ],
+  [
+   "5457",
+   "醫療器材－其他"
+  ],
+  [
+   "5206",
+   "軟體服務－系統整合服務"
+  ]
+ ]
+}
