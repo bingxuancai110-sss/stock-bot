@@ -1781,10 +1781,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/touch-feel.js?v=2"></script>
 <script defer src="/static/motion-travel.js?v=3"></script>
 <script defer src="/static/motion-settle.js?v=1"></script>
-<script defer src="/static/motion-depth.js?v=3"></script>
+<script defer src="/static/motion-depth.js?v=4"></script>
 <script defer src="/static/motion-stage.js?v=5"></script>
 <script defer src="/static/motion-lists.js?v=1"></script>
-<script defer src="/static/motion-stock.js?v=1"></script>
+<script defer src="/static/motion-stock.js?v=2"></script>
 <script defer src="/static/motion-etf.js?v=1"></script>
 <script defer src="/static/motion-hand.js?v=2"></script>
 <script defer src="/static/ui-feedback.js?v=20270102-2"></script>
@@ -1827,10 +1827,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/fugle-live.js?v=20261228-1"></script>
 <link rel="stylesheet" href="/static/theme-styles.css?v=style-1231">
 <link rel="stylesheet" href="/static/redesign.css?v=rd-42">
-<link rel="stylesheet" href="/static/theme-refine.css?v=refine-8">
+<link rel="stylesheet" href="/static/theme-refine.css?v=refine-9">
 <link rel="stylesheet" href="/static/touch-feel.css?v=2">
 <link rel="stylesheet" href="/static/onboarding-tour.css?v=tour-13">
-<script defer src="/static/onboarding-tour.js?v=home-1230"></script>
+<script defer src="/static/onboarding-tour.js?v=compare-0102"></script>
 <script defer src="/static/push-invite.js?v=4"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
 <script src="/static/route-capsule.js?v=1"></script>

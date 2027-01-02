@@ -3,7 +3,7 @@
  * 1. 營收、獲利、法人買賣的長條從零那條線長出來，數字跟著跑。
  * 2. 估值、支撐壓力：圓點從最左邊滑到現在的位置。
  * 3. 大家的成本：K 線由左往右畫，壓力和支撐線接著拉出來，賺錢和套牢的比例往右推滿。
- * 4. 檢查項目一項一項打勾，跟別檔比的表格一列一列出來。
+ * 4. 檢查項目一項一項打勾。
  */
 (function () {
   'use strict';
@@ -62,17 +62,11 @@
   function plan(box) { rise(box.querySelectorAll('.cb-title,.cb-two > div,.za'), 60); }
   function split(bar) { wipe(bar, 700); if (bar.nextElementSibling) rise(bar.nextElementSibling.children, 60, 420); }
 
-  /* ---------- 4. 檢查項目、比較表、清單 ---------- */
+  /* ---------- 4. 檢查項目、清單 ---------- */
   function checks(box) {
     list(box.children).forEach(function (row, i) {
       play(row, [{ opacity: 0, translate: '0 14px' }, { opacity: 1, translate: '0 0' }], 280, i * 60);
       play(row.querySelector('i'), [{ transform: 'scale(0)' }, { transform: 'scale(1)' }], 420, 120 + i * 60, SPRING);
-    });
-  }
-  function versus(table) {
-    list(table.querySelectorAll('tbody tr')).forEach(function (row, i) {
-      play(row, [{ opacity: 0, translate: '0 14px' }, { opacity: 1, translate: '0 0' }], 280, i * 60);
-      list(row.querySelectorAll('td b')).forEach(function (value) { stage.count(value, 700, i * 60); });
     });
   }
   function rows(selector) { return function (box) { rise(box.querySelectorAll(selector), 60); }; }
@@ -80,6 +74,6 @@
   [['.wbv-svg', bars], ['.wbv-facts,.cb-stats', facts], ['.wbv-margins', rows(':scope > div')],
     ['.wbv-band,.wbf-road', slide], ['.wbv-rows', rows(':scope > details')],
     ['.cb-chart', cost], ['.cb-plan', plan], ['.cb-split', split], ['.cb-zones', rows('p')],
-    ['.wbk-checks', checks], ['.vs-table', versus], ['.sp-news', rows('li')]
+    ['.wbk-checks', checks], ['.sp-news', rows('li')]
   ].forEach(function (act) { stage.add(act[0], act[1], 600000, true); });
 })();

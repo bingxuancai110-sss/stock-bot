@@ -729,21 +729,25 @@ def web_stock_analysis(uid):
 @app.get("/web/api/stock-compare")
 @web_login_required
 def web_stock_compare(uid):
-    """個股概況的「跟別檔比」：每檔用和自己那頁同一份日線、估值、營收和法人。"""
+    """個股概況的「跟別檔比」：每檔用和自己那頁同一份日線、估值、營收、季報、法人和大戶。
+
+    with 是對手，group 是拿來排名次的那一類 (細分 id 或 mine)；都沒給就挑範圍最小的細分、成交最多的那檔。
+    """
     import stock_compare
     import wb_value
     codes = stock_compare.parse_codes([request.args.get("code", ""), request.args.get("with", "")], normalize_code)
     if not codes:
         return _html_fragment("", 400)
+    me, other = codes[0], codes[1] if len(codes) > 1 else ""
     message, query = "", str(request.args.get("q") or "").strip()
     if query:
         found = _resolve_stock_query(query)
         if not found or not _STOCK_CODE.fullmatch(found):
             message = f"找不到「{query}」，改用股票代號試試。"
-        elif found in codes:
-            message = "這檔已經在比了。"
+        elif found == me:
+            message = "這檔就是正在看的股票，換一檔試試。"
         else:
-            codes = (codes + [found])[:stock_compare.MAX_CODES]
+            other = found
 
     def attempt(label, work, default):
         try:
@@ -752,30 +756,50 @@ def web_stock_compare(uid):
             print("⚠️ 跟別檔比%s失敗：%s" % (label, type(exc).__name__), flush=True)
             return default
 
-    stocks_only = [code for code in codes if not is_etf(code)]
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        bars = {code: pool.submit(attempt, "日線", lambda code=code: _daily_bars().get(code), None) for code in codes}
-        revenue = pool.submit(attempt, "月營收", lambda: _revenue_history_rows(stocks_only) if stocks_only else {}, {})
-        inst = pool.submit(attempt, "法人", lambda: _inst_history_rows_many(codes, 10), {})
+    catalogue = industry_map.base_catalogue()
+    members = lambda key: catalogue.groups[key].members
+    groups = attempt("分類", lambda: stock_compare.pick_groups(industry_map.stock_labels(me)[0], members), [])
+    mine = [code for code in attempt("持股清單", lambda: _my_stock_codes(uid), []) if code != me]
+    if mine:
+        groups.append((stock_compare.MINE, "我的持股和自選"))
+    keys = [key for key, _name in groups]
+    group = str(request.args.get("group") or "")
+    if group not in keys:  # 指定了對手就先用兩檔都在的那一類
+        shared = [key for key in keys if other and key != stock_compare.MINE and other in members(key)]
+        group = (shared or keys or [""])[0]
+    closing = attempt("收盤", _latest_close_rows, {}) or {}
+    if group == stock_compare.MINE:
+        peers = mine[:stock_compare.POOL - 1]
+    else:
+        peers = stock_compare.busiest(members(group), closing, me) if group else []
+    other = other or (peers[0] if peers else "")
+    pool = list(dict.fromkeys([me, *([other] if other else []), *peers]))
+
+    stocks_only = [code for code in pool if not is_etf(code)]
+    with ThreadPoolExecutor(max_workers=8) as jobs:
+        bars = {code: jobs.submit(attempt, "日線", lambda code=code: _daily_bars().get(code), None) for code in pool}
+        revenue = jobs.submit(attempt, "月營收", lambda: _revenue_history_rows(stocks_only) if stocks_only else {}, {})
+        inst = jobs.submit(attempt, "法人", lambda: _inst_history_rows_many(pool, 10), {})
         table = attempt("估值", fetch_valuation, {}) or {}
         valued = attempt("估值日期", lambda: date.fromisoformat(str((_load_shared_data_snapshot("valuation") or {}).get("data_date"))[:10]), None)
-        mine = attempt("持股清單", lambda: _my_stock_codes(uid), [])
+        quarters = {code: attempt("季報", lambda code=code: _financial_store().quarters(code), []) for code in stocks_only}
+        holders = {code: attempt("大戶", lambda code=code: _chip_store().tdcc_series(code), []) for code in pool}
         bars, revenue, inst = {code: job.result() or {} for code, job in bars.items()}, revenue.result(), inst.result()
 
     names = attempt("名稱", lambda: fetch_institutional_data(wait=False), {}) or {}
 
     def name(code):
-        return short_company_name(stock_display_name(code, names, (bars.get(code) or {}).get("name")))
+        return short_company_name(stock_display_name(code, names, (bars.get(code) or {}).get("name") or (closing.get(code) or {}).get("name")))
 
-    missing = [code for code in codes[1:] if not bars[code].get("close")]
-    if missing:
-        message = f"{'、'.join(missing)} 目前拿不到股價，先不比。"
-    items = [stock_compare.item(
+    if other and not bars[other].get("close"):
+        message, other = f"{name(other)} 目前拿不到股價，先不比。", ""
+    items = {code: stock_compare.item(
         code, name(code), bars[code],
         wb_value.to_latest(table.get(code) or {}, [bar[:2] for bar in _bar_rows(bars[code])], valued)[0] if code in stocks_only else None,
-        revenue.get(code), inst.get(code)) for code in codes if code not in missing]
-    choices = [(code, name(code)) for code in mine if code not in codes][:12]
-    return _html_fragment(stock_compare.card(items, choices, message))
+        revenue.get(code), inst.get(code), quarters.get(code), holders[code]) for code in pool if code == me or bars[code].get("close")}
+    return _html_fragment(stock_compare.card(
+        items[me], items.get(other), list(items.values()), groups, group,
+        [(code, items[code]["name"]) for code in items if code != me and (code in peers or code == other)], message))
 
 
 def _my_stock_codes(uid):

@@ -124,7 +124,8 @@
       .filter(function (node) { return node && node.getClientRects().length; });
   }
   function sink(box) {
-    if (sunk || still() || innerWidth >= 700) return;
+    // data-stay：浮在中間的小卡自己會把後面變暗、變模糊，不用再退一層。
+    if (sunk || still() || innerWidth >= 700 || box.hasAttribute('data-stay')) return;
     var r = box.getBoundingClientRect();
     // 蓋滿整個畫面的（勳章、回顧）看不到後面，不用退。
     if (r.width >= innerWidth - 2 && r.height >= innerHeight - 2) return;
