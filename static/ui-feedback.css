@@ -24,16 +24,15 @@
 #stockbot-app #stockbot-shell #app-page-content .ui-selected-control .up{color:var(--sb-feedback-up)!important}#stockbot-app #stockbot-shell #app-page-content .ui-selected-control .down{color:var(--sb-feedback-down)!important}
 html body a.ui-nav-pending{background:var(--sb-feedback-surface)!important;color:var(--sb-feedback-ink)!important;box-shadow:inset 0 3px 0 var(--sb-feedback-border)!important}
 html body a.ui-nav-pending::after{content:'';position:absolute;bottom:3px;left:calc(50% - 2px);width:4px;height:4px;border-radius:50%;background:var(--sb-feedback-ink)}
-.ui-feedback-route{margin:0 0 14px;padding:16px;border:1px solid #d6e3db;background:#f9fbfa;border-radius:16px;min-height:226px;color:#4c6b58;box-sizing:border-box}
-.ui-feedback-route>p{margin:0 0 14px;font-size:13px;font-weight:750}.ui-skeleton-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ui-skeleton-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .ui-skeleton{position:relative;overflow:hidden;min-height:60px;border-radius:10px;background:#e6ece9;contain:paint}
 .ui-skeleton::after{content:'';position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent);animation:ui-shimmer 1.4s ease-in-out 8}
 .ui-skeleton.wide{grid-column:1/-1;min-height:92px}.ui-skeleton.line{min-height:12px;margin:8px 0;width:76%}
 @keyframes ui-shimmer{to{transform:translateX(100%)}}
 .ui-load-inline{min-height:118px;padding:12px;box-sizing:border-box;border-radius:12px;background:#f6f9f7}.ui-load-inline>span{display:block;margin-bottom:12px;font-size:12px;color:#59725e}
 .ui-load-inline .ui-skeleton{min-height:18px;margin:9px 0}.ui-load-inline .ui-skeleton:nth-child(2){width:68%}.ui-load-inline .ui-skeleton:nth-child(3){width:90%}
-.ui-loading-ended .ui-skeleton::after{animation:none}.ui-feedback-route[data-state=error]{border-color:#d7ab92;background:#fff8f0;min-height:0}
-.ui-feedback-route button,.ui-load-inline button{min-height:44px;border:1px solid #b9d1c1;border-radius:9px;background:#f1f6f2;color:#315a43;font-weight:750;padding:9px 13px;margin:8px 6px 0 0}
+.ui-loading-ended .ui-skeleton::after{animation:none}
+.ui-load-inline button{min-height:44px;border:1px solid #b9d1c1;border-radius:9px;background:#f1f6f2;color:#315a43;font-weight:750;padding:9px 13px;margin:8px 6px 0 0}
 .ui-route-pending{opacity:.5;pointer-events:none;transition:opacity var(--sb-feedback-page) var(--sb-feedback-ease)}
 #stockbot-app #stockbot-shell #app-page-content.app-page-loading{opacity:1;transition:none}
 #stockbot-app #stockbot-shell #app-page-content.app-page-enter{animation:sb-page-enter 280ms var(--sb-feedback-ease) both}
@@ -64,9 +63,9 @@ html body a.ui-nav-pending::after{content:'';position:absolute;bottom:3px;left:c
 @keyframes ui-enter{from{opacity:.3;transform:translateY(4px)}to{opacity:1;transform:none}}
 .ui-rank-feedback{font-size:12px;color:#4a7057;margin:10px 0;min-height:20px}.ui-rank-moved{animation:ui-rank-badge 420ms var(--sb-feedback-ease)}@keyframes ui-rank-badge{50%{box-shadow:0 0 0 3px #d6e7db}}
 #stockbot-app #stockbot-shell #app-page-content .ui-bound-skeleton{min-height:110px;background:#edf3ef;border-radius:12px}
-@media(max-width:600px){.ui-feedback-route{min-height:218px}}
+
 @media(prefers-reduced-motion:reduce){:root{--sb-feedback-press:0ms;--sb-feedback-expand:0ms;--sb-feedback-page:0ms;--sb-feedback-number:0ms}.ui-skeleton::after,.ui-status-spinner,.ui-chart-period,.ui-rank-enter,.ui-rank-moved{animation:none!important}#stockbot-app #stockbot-shell #app-page-content :is(.ui-pressed,.ui-selected-control){transition:none!important;transform:none!important}}
-@media print{.ui-feedback-route,.ui-chart-readout,.ui-form-status,.ui-number-tween{display:none!important}.ui-number-source,.ui-number-source *{color:inherit!important;-webkit-text-fill-color:currentColor!important}#app-page-content :is(.position-journal,.rank-chart-panel){content-visibility:visible!important;contain-intrinsic-size:none!important}#stockbot-app #stockbot-shell #app-page-content details.ui-disclosure{height:auto!important;overflow:visible!important}}
+@media print{.ui-route-note,.ui-chart-readout,.ui-form-status,.ui-number-tween{display:none!important}.ui-number-source,.ui-number-source *{color:inherit!important;-webkit-text-fill-color:currentColor!important}#app-page-content :is(.position-journal,.rank-chart-panel){content-visibility:visible!important;contain-intrinsic-size:none!important}#stockbot-app #stockbot-shell #app-page-content details.ui-disclosure{height:auto!important;overflow:visible!important}}
 /* Initial document load: one composed full-screen motion scene, never a stack of skeleton cards. */
 /* One restrained launch animation; page switches retain the existing thin progress rail. */
 html body#stockbot-app #stockbot-shell #app-page-content:has(#loading.market-loading-screen:not(.is-hidden)){animation:none!important;transform:none!important;filter:none!important;contain:none!important}
@@ -465,7 +464,6 @@ html body :is(.app-header,.position-confirm-backdrop,.position-submit-progress-b
 
 /* Restore the original non-blocking full-page route transition. */
 .ui-route-pending{opacity:1;pointer-events:auto;transition:none}
-.ui-feedback-route[data-state=error],.ui-feedback-route[data-state=waiting]{min-height:0;padding:10px 13px}
 
 /* Shared app shell: stable navigation, readable content width, and safe-area spacing. */
 :root{--sb-shell-ink:var(--ui-ink,#193247);--sb-shell-muted:var(--ink-soft,#6d8291);--sb-shell-line:var(--ui-line,#dce5e9);--sb-shell-canvas:var(--ui-page,#f3f6f7);--sb-shell-accent:var(--ui-blue,#246786);--sb-shell-surface:var(--ui-surface,#fff);--sb-shell-soft:var(--ui-blue-soft,#eaf3f4)}
@@ -539,20 +537,6 @@ html body#stockbot-app #app-page-content[aria-busy="true"] {
 html body#stockbot-app #app-page-content {
   transition: opacity 200ms cubic-bezier(.22,.8,.26,1), transform 200ms cubic-bezier(.22,.8,.26,1), filter 200ms cubic-bezier(.22,.8,.26,1) !important;
 }
-html body#stockbot-app:has(#app-page-content[aria-busy="true"])::after {
-  content: "";
-  position: fixed;
-  z-index: 2147483000;
-  top: env(safe-area-inset-top, 0px);
-  left: 0;
-  width: 34%;
-  height: 3px;
-  border-radius: 0 4px 4px 0;
-  background: linear-gradient(90deg, #2c6c86, #77a991, #d9b777);
-  box-shadow: 0 1px 5px rgba(37, 92, 116, .22);
-  pointer-events: none;
-  animation: sb-route-progress 950ms cubic-bezier(.4,0,.2,1) infinite alternate;
-}
 html body#stockbot-app a.ui-nav-pending {
   position: relative;
   background: transparent !important;
@@ -578,7 +562,6 @@ html body#stockbot-app a.ui-nav-pending::after {
     transform: none !important;
     filter: none !important;
   }
-  html body#stockbot-app:has(#app-page-content[aria-busy="true"])::after,
   html body#stockbot-app a.ui-nav-pending::after {
     animation: none !important;
   }
@@ -636,43 +619,31 @@ body#stockbot-app .app-bottom-nav .bottom-inner>a:active{transform:none!importan
   #stockbot-app #app-page-content :is(.ui-chart-period,.ui-rank-enter){animation:none!important}
 }
 
-/* A single quiet indeterminate rail; slow-navigation status stays out of the
-   title area. Financial data and the previous page remain visible underneath. */
-body#stockbot-app #page-nav-loader .nav-loader-bar{background:var(--sb-app-primary,#24677b)!important}
-body#stockbot-app #page-nav-loader .nav-loader-bar:after{display:none!important;animation:none!important}
-body#stockbot-app #page-nav-progress-card.show:not(.stock-analysis-loader){
-  visibility:visible!important;opacity:1!important;
-  top:auto!important;left:auto!important;right:16px!important;
-  bottom:calc(82px + env(safe-area-inset-bottom,0px))!important;
-  transform:none!important;width:auto!important;max-width:calc(100vw - 32px)!important;
-  gap:16px!important;padding:11px 14px!important;border:1px solid var(--sb-app-line,#dce5e3)!important;
-  border-radius:10px!important;background:var(--sb-app-surface,#fff)!important;
-  box-shadow:0 2px 8px rgba(20,35,45,.06)!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+/* 等資料時的呈現：頂端一條進度線，要被換掉的那幾塊淡下來慢慢呼吸；
+   等比較久或沒連上，才把標題下方的日期換成一行字，不另外蓋東西在內容上。 */
+#stockbot-app #app-page-content .ui-refreshing{animation:ui-refreshing 1.5s ease-in-out .12s infinite alternate}
+@keyframes ui-refreshing{0%{opacity:.62}100%{opacity:.34}}
+#stockbot-app #app-page-content .ui-refreshed{animation:ui-refreshed 280ms cubic-bezier(.22,.8,.26,1)}
+@keyframes ui-refreshed{from{opacity:.5}to{opacity:1}}
+.ui-route-note{display:flex;align-items:center;gap:8px;min-width:0;color:var(--st-ink-soft,var(--sb-app-muted,#5f7482));font-size:12px;font-weight:650;line-height:16px;white-space:nowrap}
+.ui-route-note>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#stockbot-app .ui-route-note>button{all:unset;position:relative;flex:none;cursor:pointer;color:var(--st-accent,var(--sb-app-primary,#245b82));font-weight:800;-webkit-tap-highlight-color:transparent}
+#stockbot-app .ui-route-note>button::after{content:'';position:absolute;inset:-14px -12px}
+#stockbot-app .ui-route-note>button:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:4px}
+#stockbot-app .ui-route-note>button+button{color:inherit}
+.ui-route-note[data-state=error]{color:#a8452f}
+:root:is([data-ui-theme=night],[data-ui-theme=neon]) .ui-route-note[data-state=error]{color:#ffb09c}
+.ui-route-note[data-state=error]::before{content:'';width:6px;height:6px;flex:none;border-radius:50%;background:currentColor}
+html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header>.ui-route-note{grid-area:date!important;align-self:center!important;position:relative;z-index:2}
+html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header:has(>.ui-route-note) .dateline{visibility:hidden!important}
+html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header:has(>.ui-route-note) h1{transform:none!important;opacity:1!important}
+.ui-route-note.is-floating{position:fixed;z-index:2147483000;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;translate:-50% 0;max-width:calc(100vw - 32px);box-sizing:border-box;padding:9px 16px;border-radius:999px;background:var(--st-surface,#fff);box-shadow:0 2px 12px rgba(20,35,45,.14)}
+.ui-route-note>*{animation:ui-note-in 280ms cubic-bezier(.22,.8,.26,1) both}
+@keyframes ui-note-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){
+  #stockbot-app #app-page-content .ui-refreshing{animation:none!important;opacity:.5}
+  #stockbot-app #app-page-content .ui-refreshed,.ui-route-note>*{animation:none!important}
 }
-body#stockbot-app #page-nav-progress-card.show:not(.stock-analysis-loader):before{content:none!important}
-body#stockbot-app #page-nav-progress-card.show:not(.stock-analysis-loader) #page-nav-progress-head{
-  color:var(--sb-app-ink,#1d3445)!important;font-size:12px!important;font-weight:600!important;
-}
-body#stockbot-app #page-nav-progress-card.show:not(.stock-analysis-loader) #page-nav-progress-time{
-  padding:0!important;background:none!important;color:var(--sb-app-muted,#687d89)!important;
-  font-size:11px!important;font-weight:500!important;
-}
-body#stockbot-app #page-nav-progress-card.show:not(.stock-analysis-loader) #page-nav-progress-time:before{display:none!important}
-body#stockbot-app .ui-feedback-route:is([data-state=waiting],[data-state=error]){
-  position:fixed;z-index:2147483000;right:16px;left:auto;
-  bottom:calc(82px + env(safe-area-inset-bottom,0px));
-  width:min(340px,calc(100vw - 32px));margin:0;box-sizing:border-box;
-  border:1px solid var(--sb-app-line,#dce5e3);border-radius:10px;
-  background:var(--sb-app-surface,#fff);box-shadow:0 2px 8px rgba(20,35,45,.06);
-}
-body#stockbot-app .ui-feedback-route[data-state=error]{border-color:#d7ab92}
-body#stockbot-app .ui-feedback-route button{min-height:44px}
-body#stockbot-app .ui-feedback-route[data-state=error] button + button{margin-inline-start:6px}
-body#stockbot-app .ui-feedback-route[data-state=waiting] .ui-route-elapsed{
-  color:var(--sb-app-muted,#687d89);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap;
-}
-body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) #page-nav-progress-card.show:not(.stock-analysis-loader){visibility:hidden!important}
 /* Retain the launch illustration without the perpetual jumping bars. */
 #stockbot-app #stockbot-shell #app-page-content #loading .market-loader-chart i{animation:none!important}
 

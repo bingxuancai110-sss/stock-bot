@@ -684,11 +684,6 @@
 }
 #industry-map .im-daily-rotation .im-rotation-callouts a {text-wrap:pretty}
 
-/* A mounted industry view should not inherit the previous page's loader. */
-body#stockbot-app#stockbot-app[data-sb-has~="industry"] > :is(#page-nav-loader,#page-nav-progress-card) {
-  display:none!important
-}
-
 #industry-map .im-concept-list[data-im-rank-animation] { position: relative; }
 
 #industry-map .im-rank-outside {

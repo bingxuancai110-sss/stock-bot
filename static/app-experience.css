@@ -60,12 +60,6 @@ html body#stockbot-app[data-app-view] .app-bottom-nav.experience-nav-ready.exper
 html body#stockbot-app[data-app-view] .app-bottom-nav.experience-nav-ready.experience-nav-moving:not(.experience-nav-preview) .bottom-inner>a.on{
   color:#203e54!important;
 }
-@keyframes app-busy{to{transform:rotate(360deg)}}
-.experience-route-status{position:fixed;z-index:1250;bottom:calc(80px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:12px 17px;border:1px solid var(--sb-app-line,#dce5e3);border-radius:12px;background:var(--sb-app-surface,#fff);color:var(--sb-app-ink,#1d3445);font-size:14px;font-weight:650;box-shadow:0 4px 18px rgba(25,44,62,.09);pointer-events:none}
-.experience-route-status[hidden]{display:none!important}
-.experience-route-status::before{content:'';width:16px;height:16px;flex:none;box-sizing:border-box;border:2px solid #dae5ed;border-top-color:var(--sb-app-primary,#24677b);border-radius:50%;animation:app-busy .75s linear infinite}
-body#stockbot-app:has(.experience-route-status:not([hidden])) #page-nav-progress-card.show:not(.stock-analysis-loader){visibility:hidden!important}
-body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-status{display:none!important}
 @media(max-width:760px){
   html body#stockbot-app #stockbot-shell>.wrap{padding-left:16px!important;padding-right:16px!important}
   html body#stockbot-app[data-app-view] #stockbot-shell#stockbot-shell>.wrap>.app-header{
@@ -137,8 +131,6 @@ body#stockbot-app:has(.ui-feedback-route[data-state=waiting]) .experience-route-
   html body#stockbot-app #stockbot-shell #app-page-content #hv2 .hv2-feature-launcher a{min-height:66px!important}
   html body#stockbot-app #stockbot-shell #app-page-content #hv2 .hv2-feature-launcher a b{font-size:15px!important;line-height:1.4!important}
 }
-@media(min-width:900px){.experience-route-status{left:auto;right:24px;bottom:24px;transform:none}}
-@media(prefers-reduced-motion:reduce){:root{--app-motion:0ms}.app-nav-cursor,.experience-route-status::before,html body#stockbot-app .app-bottom-nav a.experience-nav-target::after{animation:none!important;transition:none!important}}
 
 /* Frosted viewport edges: content moves behind a small, fixed glass surface.
    Keep blur off the document and quote rows; no scroll interception is needed. */

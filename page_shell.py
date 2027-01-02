@@ -1719,76 +1719,14 @@ button:active, .btn:active, .filter-chip:active, .tab-button:active {{ filter:br
 <style id="stockbot-v2-template">{STOCKBOT_V2_TEMPLATE_CSS}</style>
 <style id="hv2-global">{_HV2_GLOBAL_CSS}</style>
 <style id="internal-top-loading">
-#page-nav-loader{{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);z-index:2147483001;height:3px;overflow:hidden;transform:translateY(-110%);opacity:0;transition:transform .12s cubic-bezier(.22,.8,.26,1),opacity .12s cubic-bezier(.22,.8,.26,1);pointer-events:none;display:block;background:transparent}}
-#page-nav-loader.show{{transform:translateY(0);opacity:1}}
-#page-nav-loader .nav-loader-card{{width:100%;height:3px;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}}
-#page-nav-loader .nav-loader-head{{display:none!important}}
-#page-nav-loader .nav-loader-title,#page-nav-loader .nav-loader-spinner,#page-nav-loader .nav-loader-percent{{display:none!important}}
-/* 導覽等待狀態不顯示估算百分比或開發診斷文字。 */
-#page-nav-progress-card{{position:fixed;z-index:2147483000;top:calc(env(safe-area-inset-top,0px) + 14px);left:50%;transform:translateX(-50%);width:min(390px,calc(100vw - 28px));padding:13px 15px;border:1px solid #d8e3ec;border-radius:13px;background:rgba(250,252,254,.98);box-shadow:0 8px 26px rgba(29,41,57,.16);color:#27445d;display:none;box-sizing:border-box;pointer-events:none}}
-#page-nav-progress-card{{display:none!important}}
-#page-nav-progress-card.show{{
-  position:fixed!important;z-index:2147483000!important;top:calc(env(safe-area-inset-top,0px) + 108px)!important;
-  left:50%!important;right:auto!important;transform:translateX(-50%)!important;
-  width:min(450px,calc(100vw - 22px))!important;box-sizing:border-box!important;
-  display:flex!important;align-items:center!important;justify-content:space-between!important;gap:10px!important;
-  padding:10px 11px!important;border:1px solid #BCD0DF!important;border-radius:12px!important;
-  background:rgba(255,255,255,.98)!important;color:#173F59!important;
-  box-shadow:0 6px 22px rgba(20,48,69,.18)!important;pointer-events:none!important;backdrop-filter:blur(8px)!important;
-}}
-#page-nav-progress-card.show:before{{content:"";position:absolute;left:0;right:0;top:0;height:3px;border-radius:12px 12px 0 0;
-  background:linear-gradient(90deg,#245B82 0%,#4C91C5 45%,#7DB9D7 70%,#B99A67 100%)}}
-#page-nav-progress-card.show #page-nav-progress-head{{flex:1;min-width:0;display:block!important;margin:0!important;padding:0!important;
-  color:#173F59!important;font-size:12px!important;font-weight:900!important;line-height:1.35!important}}
-#page-nav-progress-card.show #page-nav-progress-title{{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
-#page-nav-progress-card.show #page-nav-progress-track{{display:none!important}}
-#page-nav-progress-card.show #page-nav-progress-time{{display:inline-flex!important;flex:0 0 auto;align-items:center;justify-content:center;
-  margin:0!important;padding:5px 8px!important;border-radius:8px!important;color:#FFFFFF!important;
-  background:linear-gradient(90deg,#245B82 0%,#4C91C5 48%,#7DB9D7 72%,#B99A67 100%)!important;
-  font-size:12px!important;font-weight:950!important;line-height:1.2!important;white-space:nowrap!important;
-  font-variant-numeric:tabular-nums!important}}
-#page-nav-progress-card.show #page-nav-progress-time:before{{content:"";display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:#FFFFFF;opacity:.95}}
-@media(max-width:360px){{#page-nav-progress-card.show{{width:calc(100vw - 14px)!important;padding:8px!important;gap:6px!important}}
-#page-nav-progress-card.show #page-nav-progress-head{{font-size:11px!important}}#page-nav-progress-card.show #page-nav-progress-time{{font-size:11px!important;padding:5px 6px!important}}}}
-#page-nav-progress-head{{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;font-weight:800}}
-#page-nav-progress-track{{height:5px;margin-top:10px;border-radius:99px;overflow:hidden;background:#e4ebf1}}
-#page-nav-progress-bar{{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#356b91,#7ba8c7,#b99a67);transition:width .2s linear}}
-#page-nav-progress-time{{display:block;margin-top:6px;font-size:10.5px;line-height:1.35;color:#71879a;font-variant-numeric:tabular-nums}}
-@media(prefers-reduced-motion:reduce){{#page-nav-progress-card{{animation:none}}#page-nav-progress-bar{{transition:none}}}}
-#page-nav-loader .nav-loader-track{{display:block;height:3px;margin:0;border-radius:0;overflow:hidden;background:rgba(219,231,242,.40)}}
-#page-nav-loader .nav-loader-bar{{position:relative;height:100%;width:0;border-radius:0;background:linear-gradient(90deg,#245B82,#4C91C5,#B99A67);transition:width .12s linear;overflow:hidden}}
-#page-nav-loader.show .nav-loader-bar{{width:38%!important;animation:nav-progress-sweep 1.05s ease-in-out infinite}}
-#page-nav-loader.done .nav-loader-bar{{width:100%!important;animation:none;transition:width .12s linear}}
-#page-nav-loader .nav-loader-bar:after{{content:"";position:absolute;top:0;bottom:0;width:25%;left:-30%;background:rgba(255,255,255,.68);animation:nav-bar-shimmer 1s linear infinite}}
-#page-nav-loader.done .nav-loader-bar:after{{animation:none;display:none}}
-@keyframes nav-bar-shimmer{{to{{left:115%}}}}
-@keyframes nav-progress-sweep{{0%{{transform:translateX(0)}}50%{{transform:translateX(85%)}}100%{{transform:translateX(0)}}}}
-@media(prefers-reduced-motion:reduce){{#page-nav-loader,#page-nav-loader .nav-loader-bar,#page-nav-loader .nav-loader-bar:after{{transition:none!important;animation:none!important}}}}
-
-/* 個股分析專用等待畫面：導覽開始即顯示暖白遮罩與動態研究指示，不只頂部細線。 */
-#page-nav-progress-card.stock-analysis-loader.show{{
-  inset:0!important;top:0!important;left:0!important;right:0!important;bottom:0!important;
-  width:100vw!important;height:100vh!important;height:100dvh!important;max-width:none!important;
-  transform:none!important;border:0!important;border-radius:0!important;padding:0!important;
-  background:rgba(248,247,241,.97)!important;box-shadow:none!important;backdrop-filter:blur(5px)!important;
-  display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;
-  gap:12px!important;pointer-events:none!important;color:#26382f!important;
-}}
-#page-nav-progress-card.stock-analysis-loader.show:before{{
-  content:"";position:static!important;display:block!important;flex:none!important;width:58px;height:58px;
-  border:3px solid #dce5da;border-top-color:#557b62;border-right-color:#b49a6b;border-radius:50%;
-  background:transparent!important;animation:stock-analysis-loader-spin .9s linear infinite!important;
-}}
-#page-nav-progress-card.stock-analysis-loader.show #page-nav-progress-head{{display:block!important;flex:none!important;text-align:center!important;margin:0!important;padding:0!important;color:#26382f!important;font-size:17px!important;font-weight:850!important;}}
-#page-nav-progress-card.stock-analysis-loader.show #page-nav-progress-title{{white-space:normal!important;font-size:17px!important;color:#26382f!important;}}
-#page-nav-progress-card.stock-analysis-loader.show #page-nav-progress-time{{display:block!important;flex:none!important;margin:0!important;padding:0!important;background:transparent!important;color:#7b857a!important;font-size:12px!important;font-weight:650!important;}}
-#page-nav-progress-card.stock-analysis-loader.show #page-nav-progress-time:before{{display:none!important}}
-#page-nav-progress-card.stock-analysis-loader.show #page-nav-progress-track{{display:block!important;width:min(260px,68vw)!important;height:5px!important;margin:2px 0 0!important;border-radius:99px!important;background:#e3e7df!important;overflow:hidden!important}}
-#page-nav-progress-card.stock-analysis-loader.show #page-nav-progress-bar{{height:100%!important;width:36%!important;border-radius:99px!important;background:linear-gradient(90deg,#557b62,#b8c7a9,#b49a6b)!important;animation:nav-analysis-sweep 1.2s ease-in-out infinite alternate}}
-@keyframes nav-analysis-sweep{{to{{transform:translateX(175%)}}}}
-@media(prefers-reduced-motion:reduce){{#page-nav-progress-card.stock-analysis-loader.show #page-nav-progress-bar{{animation:none!important}}}}
-@keyframes stock-analysis-loader-spin{{to{{transform:rotate(360deg)}}}}
-@media(prefers-reduced-motion:reduce){{#page-nav-progress-card.stock-analysis-loader.show:before{{animation:none!important}}}}
+/* 換頁、換篩選時唯一的進度線：先快後慢往前走，內容到了補滿再淡掉。 */
+#page-nav-loader{{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);z-index:2147483001;height:2.5px;overflow:hidden;opacity:0;transition:opacity .2s cubic-bezier(.22,.8,.26,1);pointer-events:none}}
+#page-nav-loader.show{{opacity:1}}
+#page-nav-loader-bar{{height:100%;border-radius:0 3px 3px 0;background:var(--st-accent,var(--sb-app-primary,#245B82));transform:scaleX(0);transform-origin:left}}
+#page-nav-loader.show #page-nav-loader-bar{{animation:nav-line-advance 14s linear both}}
+#page-nav-loader.done #page-nav-loader-bar{{animation:none;transform:scaleX(1);transition:transform .2s cubic-bezier(.22,.8,.26,1)}}
+@keyframes nav-line-advance{{0%{{transform:scaleX(.04)}}3%{{transform:scaleX(.3)}}10%{{transform:scaleX(.52)}}28%{{transform:scaleX(.72)}}60%{{transform:scaleX(.86)}}100%{{transform:scaleX(.94)}}}}
+@media(prefers-reduced-motion:reduce){{#page-nav-loader.show #page-nav-loader-bar{{animation:none;transform:scaleX(.6)}}}}
 /* Final iOS touch-state override: prevent the dark flash on holdings cards. */
 .home-holdings-preview .home-holding-card > .home-holding-trigger,
 .home-holdings-preview .home-holding-card > .home-holding-trigger:active,
@@ -1843,7 +1781,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 @media(prefers-reduced-motion:reduce){{#app-page-content.app-page-enter :is(.daily-fast-hero,.daily-hero,.home-portfolio-card,.daily-fast-card,.portfolio-chart-card,.daily-operation-report,.position-card,.position-fast-card,.holding-card,.rank-situation,.rank-spotlight,.rank-card,.wb-row,.wb-row-wrap,.more-group,.trade-row,.watchlist-row),#app-page-content.app-page-enter .market-chart-card,.market-page-enter .market-chart-card,.market-chart-card.is-fullscreen,.app-bottom-nav a.on{{animation:none!important;transition:none!important;transform:none!important}}}}
 </style>
 <style id="user-account-color-theme">{USER_UI_THEME_CSS}</style><!--/shell-->
-<link rel="stylesheet" href="/static/ui-feedback.css?v=20270102-1">
+<link rel="stylesheet" href="/static/ui-feedback.css?v=20270102-2">
 <link rel="stylesheet" href="/static/app-shell.css?v=layout-0102">
 <link rel="stylesheet" href="/static/workbench-mobile.css?v=screen-18">
 <link rel="stylesheet" href="/static/app-experience.css?v=menu-0102">
@@ -1857,10 +1795,10 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/motion-stock.js?v=1"></script>
 <script defer src="/static/motion-etf.js?v=1"></script>
 <script defer src="/static/motion-hand.js?v=2"></script>
-<script defer src="/static/ui-feedback.js?v=20261226-1"></script>
+<script defer src="/static/ui-feedback.js?v=20270102-1"></script>
 <script defer src="/static/app-experience.js?v=nav-1231c"></script>
-<link rel="stylesheet" href="/static/page-skeleton.css?v=4">
-<script defer src="/static/page-skeleton.js?v=5"></script>
+<link rel="stylesheet" href="/static/page-skeleton.css?v=5">
+<script defer src="/static/page-skeleton.js?v=6"></script>
 <link rel="stylesheet" href="/static/pull-refresh.css?v=2">
 <script defer src="/static/pull-refresh.js?v=4"></script>
 <link rel="stylesheet" href="/static/motion-polish.css?v=4">
@@ -1902,113 +1840,36 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
 <script defer src="/static/onboarding-tour.js?v=home-1230"></script>
 <script defer src="/static/push-invite.js?v=4"></script>
 </head><body id="stockbot-app" class="{'auth-entry-page' if title == '登入台股 BOT' else ''}" data-sb-user="{_shell_user_tag()}" data-app-view="{html.escape(str(active_nav or 'page'), quote=True)}" data-stockbot-ui-version="v2-template-refactor">
-<div id="page-nav-loader" aria-hidden="true">
-  <div class="nav-loader-card">
-    <div class="nav-loader-head">
-      <div class="nav-loader-title">
-        <span class="nav-loader-spinner"></span>
-        <span id="page-nav-loader-title">正在開啟頁面</span>
-      </div>
-      <span class="nav-loader-percent" id="page-nav-loader-percent">0%</span>
-    </div>
-    <div class="nav-loader-track"><div class="nav-loader-bar" id="page-nav-loader-bar"></div></div>
-  </div>
-</div>
-<div id="page-nav-progress-card" role="status" aria-live="polite" aria-atomic="true">
-  <div id="page-nav-progress-head"><span id="page-nav-progress-title">正在載入頁面…</span></div>
-  <div id="page-nav-progress-track"><div id="page-nav-progress-bar"></div></div>
-  <small id="page-nav-progress-time" aria-hidden="true">已等待 0.0 秒</small>
-</div>
+<div id="page-nav-loader" aria-hidden="true"><div id="page-nav-loader-bar"></div></div>
 <script id="internal-top-loading-js">
 (function(){{
   const loader=document.getElementById('page-nav-loader');
   if(!loader)return;
   const bar=document.getElementById('page-nav-loader-bar');
-  const pct=document.getElementById('page-nav-loader-percent');
-  const title=document.getElementById('page-nav-loader-title');
-  const progressCard=document.getElementById('page-nav-progress-card');
-  const progressTitle=document.getElementById('page-nav-progress-title');
-  const progressTime=document.getElementById('page-nav-progress-time');
-  let active=false,hideTimer=0,resetTimer=0,progressRevealTimer=0,progressTimer=0,progressStartedAt=0,progressStartedPerf=0,progressElapsedBase=0,workbenchNavigationPending=false;
+  let active=false,hideTimer=0,workbenchNavigationPending=false;
 
-  function clearProgressTimers(){{
-    window.clearTimeout(progressRevealTimer);window.clearInterval(progressTimer);
-    progressRevealTimer=0;progressTimer=0;
-  }}
-  function paintElapsedTime(){{
-    if(!active)return;
-    // 使用 performance.now() 計算頁內經過時間，避免系統時間校正造成計時停住；
-    // 跨整頁導覽時只把保存的牆鐘差值當作起始偏移。
-    var sec=Math.max(0,progressElapsedBase+(performance.now()-progressStartedPerf)/1000);
-    var text='已等待 '+sec.toFixed(1)+' 秒';
-    if(progressTime)progressTime.textContent=text;
-    if(sec>=7){{
-      var slowTime=document.querySelector('.ui-feedback-route[data-state="waiting"] [data-route-elapsed]');
-      if(slowTime)slowTime.textContent=text;
-    }}
-  }}
-
-  window.showPageNavLoader=function(label, internalNavigation, handoffToNextPage){{
-    label=label||'正在開啟頁面';
-    var sameNavigation=active&&progressTitle&&progressTitle.textContent===label, now=Date.now(), savedStart=0, isWorkbenchHandoff=false;
-    try{{
-      savedStart=Number(sessionStorage.getItem('stockbot_nav_started_at')||0);
-      var navQuery=new URLSearchParams(location.search);
-      isWorkbenchHandoff=(location.pathname==='/web/workbench'&&navQuery.get('_nav')==='1');
-    }}catch(ignore){{}}
+  window.showPageNavLoader=function(){{
+    window.clearTimeout(hideTimer);
+    if(active)return;              // 同一次換頁可能被叫兩次，線不要退回起點。
     active=true;
-    if(sameNavigation&&progressStartedAt){{
-      // 同一個尚未完成的導覽可能會被共用函式啟動兩次；沿用這次導覽的起點。
-    }}else if(isWorkbenchHandoff&&savedStart>0&&now>=savedStart&&now-savedStart<120000){{
-      // 只有選股工作台使用整頁導覽，需要跨文件延續計時；一般頁面切換不能沿用舊時間。
-      progressStartedAt=savedStart;
-      progressStartedPerf=performance.now();
-      progressElapsedBase=(now-savedStart)/1000;
-    }}else{{
-      progressStartedAt=now;
-      progressStartedPerf=performance.now();
-      progressElapsedBase=0;
-    }}
-    try{{
-      if(handoffToNextPage||isWorkbenchHandoff)sessionStorage.setItem('stockbot_nav_started_at',String(progressStartedAt));
-      else sessionStorage.removeItem('stockbot_nav_started_at');
-    }}catch(ignore){{}}
-    clearProgressTimers();
-    window.clearTimeout(hideTimer);window.clearTimeout(resetTimer);
-    if(title){{ title.textContent=label||'正在開啟頁面'; loader.setAttribute('aria-label',title.textContent); }}
-    if(progressTitle)progressTitle.textContent=label||'正在開啟頁面';
-    if(progressCard){{
-      progressCard.classList.toggle('stock-analysis-loader',String(label||'').indexOf('個股概況')>=0||window.__stockAnalysisNavPending===true);
-      if(!sameNavigation)progressCard.classList.remove('show');
-      if(internalNavigation&&!progressCard.classList.contains('show')){{
-        progressRevealTimer=window.setTimeout(function(){{if(active)progressCard.classList.add('show');}},700);
-      }}else{{progressCard.classList.add('show');}}
-    }}
-    loader.classList.remove('done');loader.classList.add('show');
-    progressTimer=window.setInterval(paintElapsedTime,250);
-    paintElapsedTime();
+    loader.classList.remove('show','done');
+    void bar.offsetWidth;
+    loader.classList.add('show');
   }};
 
   window.finishPageNavLoader=function(){{
-    if(!active){{
-      // 即使呼叫端已經完成或切頁被中斷，也要清掉舊的浮動提示與過期起始時間。
-      clearProgressTimers();
-      try{{sessionStorage.removeItem('stockbot_nav_started_at');}}catch(ignore){{}}
-      if(progressCard)progressCard.classList.remove('show','stock-analysis-loader');
-      loader.classList.remove('show');
-      return;
-    }}
-    active=false;clearProgressTimers();window.__stockAnalysisNavPending=false;
-    try{{sessionStorage.removeItem('stockbot_nav_started_at');}}catch(ignore){{}}
+    window.clearTimeout(hideTimer);
+    if(!active){{loader.classList.remove('show','done');return;}}
+    active=false;
+    // 先停在目前的位置，再補滿。
+    bar.style.transform=getComputedStyle(bar).transform;
     loader.classList.add('done');
+    void bar.offsetWidth;
+    bar.style.transform='';
     hideTimer=window.setTimeout(function(){{
       loader.classList.remove('show');
-      if(progressCard)progressCard.classList.remove('show','stock-analysis-loader');
-      resetTimer=window.setTimeout(function(){{
-        loader.classList.remove('done');
-        if(bar)bar.style.width='0%';
-      }},100);
-    }},120);
+      hideTimer=window.setTimeout(function(){{loader.classList.remove('done');}},220);
+    }},200);
   }};
 
   // 持股五大因子放在持久 shell，fragment 導航後仍可用；避免長 inline JS 造成 HTML 引號解析錯誤。
@@ -2062,35 +1923,19 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if(a.matches('[data-im-local-view]')&&a.closest('#industry-map[data-im-local-ready]'))return;
     // 新手導覽按鈕在同一頁打開導覽卡、不換頁；不能叫出換頁計時，否則它永遠不會收起（曾卡 346 秒）。
     if(a.closest('[data-sb-tour-start]'))return;
-    window.__stockAnalysisNavPending=(u.pathname==='/web/stock-analysis');
     if(a.dataset && a.dataset.appNav === '1')return; // SPA／分頁導覽由 switchAppPage 統一顯示單一頂部進度條。
-    const labels={{
-      '/web/':'正在開啟首頁',
-      '/web/portfolio':'正在開啟首頁',
-      '/web/positions':'正在開啟持股',
-      '/web/stock-analysis':'正在載入個股概況',
-      '/web/workbench':'正在開啟選股台'
-    }};
-    showPageNavLoader(labels[u.pathname]||'正在開啟頁面', true);
+    showPageNavLoader();
   }},true);
 
   try{{
     var bootQuery=new URLSearchParams(location.search);
     if(location.pathname==='/web/workbench'&&bootQuery.get('_nav')==='1'){{
       workbenchNavigationPending=true;
-      window.showPageNavLoader('正在開啟選股工作台',true);
+      window.showPageNavLoader();
     }}
   }}catch(ignore){{}}
   window.addEventListener('pageshow',function(){{
-    if(active&&!workbenchNavigationPending)finishPageNavLoader();
-    if(!active){{
-      if(progressCard)progressCard.classList.remove('show');
-      loader.classList.remove('show','done');
-    }}
-    if(!workbenchNavigationPending){{
-      clearProgressTimers();
-      try{{sessionStorage.removeItem('stockbot_nav_started_at');}}catch(ignore){{}}
-    }}
+    if(!workbenchNavigationPending)finishPageNavLoader();
   }});
 }})();
 </script><div class="site-shell" id="stockbot-shell"><div class="wrap">
@@ -2423,15 +2268,13 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     window.setTimeout(function() {{ if (toast.parentNode) toast.parentNode.removeChild(toast); }}, 1800);
   }}
   function ensureTopNavLoadingForFullNavigation(title, steps) {{
-    if (window.showPageNavLoader) window.showPageNavLoader(title || '正在開啟頁面');
+    if (window.showPageNavLoader) window.showPageNavLoader();
   }}
   function finishTopNavLoading() {{
     if (window.finishPageNavLoader) window.finishPageNavLoader();
   }}
   function showLocalPageLoading(message) {{
-    // V254：所有分頁共用固定在 viewport 頂端的彩色進度條與秒數膠囊。
-    // 不再把計時器插在可捲動內容內，避免使用者捲動後找不到載入秒數。
-    if (window.showPageNavLoader) window.showPageNavLoader(message || '正在開啟頁面', true);
+    if (window.showPageNavLoader) window.showPageNavLoader();
   }}
   function hideLocalPageLoading() {{
     var banner = document.getElementById('app-page-local-loading');
@@ -2889,7 +2732,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     if (!appRouteKeys[target.pathname]) {{
       if (appNavBusy) cancelAppPageRequest();
       var fullRouteTitle = appTitles[target.pathname] || '頁面';
-      if (window.showPageNavLoader) window.showPageNavLoader('正在開啟' + fullRouteTitle, true, true);
+      if (window.showPageNavLoader) window.showPageNavLoader();
       if (window.StockBotUI) window.StockBotUI.routeStart('正在開啟' + fullRouteTitle + '…', target.pathname);
       if (routeChanged) window.StockBotExperience?.handoffNavigation?.(target.pathname, tabDirection);
       window.location.assign(target.pathname + target.search);
@@ -2909,7 +2752,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
     var requestUrl = target.pathname + '?' + target.searchParams.toString();
     var navStartedAt = performance.now();
     var routeTitle = appTitles[target.pathname] || '頁面';
-    if (!warmFragment && !inlineEtf && window.showPageNavLoader) window.showPageNavLoader('正在開啟' + routeTitle, true);
+    if (!warmFragment && window.showPageNavLoader) window.showPageNavLoader();
     var routeLoadTimedOut = false;
     var routeLoadTimeoutId = null;
     appContent.setAttribute('aria-busy', 'true');
@@ -3054,7 +2897,7 @@ body:not([data-app-view="screener"]) #app-page-content.app-page-enter :is(.wb-ro
       .catch(function(error) {{
         if (navSeq !== appNavSeq) return;
         window.StockBotExperience?.finishNavigation?.();
-        if (window.StockBotUI) window.StockBotUI.routeEnd(false, routeLoadTimedOut ? '載入逾時，原畫面和資料仍保留。' : '頁面暫時無法開啟，原畫面和資料仍保留。', retry);
+        if (window.StockBotUI) window.StockBotUI.routeEnd(false, routeLoadTimedOut ? '等太久沒有回應' : navigator.onLine === false ? '目前沒有網路' : '這次沒有連上', retry);
         if (error && error.name === 'AbortError' && !routeLoadTimedOut) {{
           if (window.finishPageNavLoader) window.finishPageNavLoader();
           hideLocalPageLoading();

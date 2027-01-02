@@ -637,11 +637,6 @@ html body#stockbot-app #stockbot-shell > .wrap > .app-header > .app-header-actio
 PUSH_ROW = '<button type="button" class="notice-push" data-push-open><b>手機通知還沒開</b><span>選擇要收哪些 ›</span></button>'
 
 CENTER_CSS = """
-/* The rendered feed also arrives in app shells opened before a deployment.
-   Suppress the shell's page overlays while the user is reading this feed. */
-html body#stockbot-app#stockbot-app[data-sb-has~="notice"] :is(#page-nav-loader,#page-nav-progress-card){
-  display:none!important
-}
 .notice-center{max-width:720px;margin:0 auto;color:var(--ui-ink,#18374a)}
 .notice-center-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:4px 2px}
 .notice-center h2,.notice-center article small{

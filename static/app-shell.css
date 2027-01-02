@@ -269,14 +269,6 @@ body#stockbot-app[data-app-view="more"] #app-page-content .more-item .more-icon 
   body#stockbot-app .app-bottom-nav *, body#stockbot-app #app-page-content * { scroll-behavior: auto !important; transition-duration: .001ms !important; animation-duration: .001ms !important; }
 }
 
-/* Verified on the live layout: keep route feedback in the top progress line,
-   never in a floating timer that covers the page the user is still reading. */
-body#stockbot-app #page-nav-progress-card.show {
-  visibility: hidden !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-
 /* The workbench's desktop table gets cramped on tablets and narrow windows.
    Reflow the same data into a readable two-column quote row without hiding fields. */
 @media (min-width: 700px) and (max-width: 899px) {

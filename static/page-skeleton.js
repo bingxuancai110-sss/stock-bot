@@ -81,8 +81,7 @@
     var node = document.createElement('div');
     node.className = 'sbk';
     node.dataset.path = pending.path;
-    node.innerHTML = '<div class="sbk-hint" role="status" aria-live="polite"><span class="sbk-spin" aria-hidden="true"></span>' +
-      '<span data-sbk-text>正在開啟' + esc(pending.title) + '…</span></div>' +
+    node.innerHTML = '<div class="sbk-hint" role="status" aria-live="polite"><span data-sbk-text>正在開啟' + esc(pending.title) + '…</span></div>' +
       '<div class="sbk-body" aria-hidden="true">' + (templates[pending.path] || generic)() + '</div>';
     pending.node = node;
     pending.scrollY = window.scrollY || 0;

@@ -2,7 +2,6 @@
  * 只負責外觀；顏色跟著「網站風格」的變數走，夜間風格也正確。 */
 #app-page-content.sbk-on > :not(.sbk) { display: none !important; }
 html body#stockbot-app #app-page-content.sbk-on { opacity: 1 !important; }
-body.sbk-showing #page-nav-progress-card { display: none !important; }
 
 .sbk {
   --sbk-surface: var(--st-surface, #fff);
@@ -15,17 +14,8 @@ body.sbk-showing #page-nav-progress-card { display: none !important; }
 }
 :root[data-ui-theme="night"] .sbk, :root[data-ui-theme="neon"] .sbk { --sbk-shine: rgba(255, 255, 255, .07); }
 
-.sbk-hint {
-  justify-self: center; display: inline-flex; align-items: center; gap: 8px;
-  padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
-  color: var(--sbk-ink); background: var(--sbk-surface); border: 1px solid var(--sbk-line);
-  animation: sbk-in .2s cubic-bezier(.22,.8,.26,1) both;
-}
-.sbk-spin {
-  width: 12px; height: 12px; border-radius: 50%; flex: none;
-  border: 2px solid var(--sbk-line); border-top-color: var(--st-accent, #356B86);
-  animation: sbk-spin .7s linear infinite;
-}
+/* 標題已經換成目的頁的名字，這行只給螢幕報讀用。 */
+.sbk-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sbk-body { display: grid; gap: 12px; }
 .sbk-body > * { animation: sbk-in .28s cubic-bezier(.22,.8,.26,1) both; }
 .sbk-body > :nth-child(2) { animation-delay: .04s; }
