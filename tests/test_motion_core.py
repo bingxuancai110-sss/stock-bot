@@ -126,7 +126,7 @@ def test_stock_sections_motion_is_wired():
     assert "stage.unobserve(node); act[1](node);" in stage
     # 選擇器要跟版型用的名字一致，改名時這裡會先提醒。
     pages = "".join((ROOT / name).read_text(encoding="utf-8") for name in ("wb_value.py", "stock_page.py", "cost_basis.py", "stock_compare.py", "wb_flow.py"))
-    for name in ("wbv-svg", "wbv-facts", "wbv-margins", "wbv-band", "wbf-road", "wbv-rows", "cb-chart", "cb-plan", "cb-split", "cb-zones", "wbk-checks", "vs-table", "sp-news"):
+    for name in ("wbv-svg", "wbv-facts", "wbv-margins", "wbv-band", "wbf-road", "wbv-rows", "cb-chart", "cb-plan", "cb-split", "cb-zones", "wbk-checks", "sp-news"):
         assert f".{name}" in stock and name in pages, name
 
 

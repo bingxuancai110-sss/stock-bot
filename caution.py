@@ -207,13 +207,7 @@ def run(store, http, get_yoy, get_skip, day_budget=4, is_trading_day=swing_list.
         return False, f"避雷 補一年股價，已到 {state.get('first')}"
     day = state["last"]
     months = swing_list.revenue_months(day)
-    revenues = []
-    for month in months:
-        table = store.load(swing_list.rev_key(month))
-        if not table:
-            table = swing_list.fetch_revenue(month, http)
-            store.save(swing_list.rev_key(month), table)
-        revenues.append(table)
+    revenues = swing_list.revenue_tables(months, store, http)
     periods = [f"{int(m[:4]) - 1911}{m[4:]}" for m in months[:3]]
     rates = get_yoy(periods)
     top = {}

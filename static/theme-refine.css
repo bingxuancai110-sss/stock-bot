@@ -190,10 +190,10 @@
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .rows > .row { border-color:var(--st-sep) !important; }
 
 /* ───────────── 11. 產業地圖、美股輪動 ───────────── */
-:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.wbx-views .wbx-tab,.vs-table :is(th,td,button),.vs-h button,a.im-more,.im-leader-columns li a,#wb-rows a.hc-it) { background:transparent !important; }
+:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .vs-chips:not(.vs-groups) > button[aria-pressed="true"] { background:var(--vs-tb) !important; color:var(--st-surface) !important; -webkit-text-fill-color:currentColor !important; }
+:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.wbx-views .wbx-tab,.vs-h button,.vs-row,.vs-pop button,a.im-more,.im-leader-columns li a,#wb-rows a.hc-it) { background:transparent !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .wbx-views .wbx-tab { color:var(--st-ink-soft) !important; -webkit-text-fill-color:currentColor !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .wbx-views .wbx-tab.wbx-cur { color:var(--st-ink) !important; }
-:root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .vs-table td.best { background:color-mix(in srgb,var(--st-accent) 13%,transparent) !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.pair-slot,.pair-tabs,.pair-readout,.pair-gap,.pair-jumps,.pair-metric > div) { background:var(--st-soft) !important; border-color:transparent !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .pair-slot { border:max(1px,var(--rf-edge)) solid var(--st-line) !important; border-radius:var(--st-radius-sm) !important; }
 :root[data-ui-theme] body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content .im-tile.flat :is(strong,small,span) { color:var(--st-ink-soft) !important; -webkit-text-fill-color:currentColor !important; }
@@ -212,6 +212,7 @@
  * 前面的規則把所有 section、summary 都塗成卡片色，連只負責排版的外層也變成一條色帶。 */
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(#stockbot-workbench,#leaderboard-page > section,#leaderboard-page > div > section,.lb-section,.active-etf,#stock-compare,#hot-rank,#habits,.notice-center,.notice-center-head,.notice-tools,.notice-only,.notice-only a,.nz,.nz-row a,.notice-older,.nr-go,.nr-link,.notice-card-meta,.notice-list,.pair-section,.sp-ext,.wbx-panel) { background-color:transparent !important; box-shadow:none !important; }
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content details > summary:not(.app-history-tab) { background-color:transparent !important; box-shadow:none !important; }
+:root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content #sp-detail .sp-q > summary.is-stuck { background-color:var(--st-surface) !important; }
 
 /* 分段按鈕：深色風格原本「選中的比沒選的更暗」，看起來像反過來 */
 :root:is([data-ui-theme="night"],[data-ui-theme="neon"]) body:not(.auth-entry-page) #app-page-content#app-page-content#app-page-content :is(.rank-tabs,.im-primary-tabs,.im-local-kinds,.im-switch,.im-tabs,.active-etf-panels,.us-market-switch,.us-periods) > :is(a,button):is(.on,.is-active,.active,[aria-pressed="true"],[aria-current="page"],[aria-selected="true"]) { background:var(--st-accent-soft) !important; color:var(--st-accent) !important; -webkit-text-fill-color:currentColor !important; box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--st-accent) 34%,transparent) !important; }

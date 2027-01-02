@@ -4,6 +4,7 @@ import hashlib
 import price_limits
 import re
 import requests
+import revenue_feed
 import time
 from background_jobs import _background_work_memory_safe, run_in_background
 from company_stores import _latest_close_day
@@ -143,6 +144,72 @@ def _queue_caution():
 
     run_in_background("避雷", job)
 
+_REVENUE_JOB = {"at": 0.0}
+
+
+def _queue_revenue_feed(now):
+    """月初開始追上個月營收公布到哪，缺誰記下來；選股日晚上由「每月換」自己每幾分鐘抓一次。"""
+    import swing_list
+    today, month = now.date(), revenue_feed.previous_month(now.date())
+    last = revenue_feed.deadline(month, is_twse_trading_day)
+    if today > last + timedelta(days=3):
+        return
+    wait = 3 * 3600 if today.day < revenue_feed.DUE_DAY else 1800 if today == last and now.hour >= 17 else 3600
+    if time.time() - _REVENUE_JOB["at"] < wait or not _background_work_memory_safe(reserve_mb=30, label="月營收進度"):
+        return
+    _REVENUE_JOB["at"] = time.time()
+
+    def job():
+        store, clock = _SwingStore(), now.replace(tzinfo=None)
+        status = store.load(revenue_feed.STATUS_KEY) or {}
+        if status.get("month") == month and status["at"] and not status["n"]:
+            return f"月營收 {month} 已經到齊"
+        days = (store.load(swing_list.STATE_KEY) or {}).get("days") or []
+        if not days:
+            return "月營收進度 等波段資料"
+        saved = revenue_feed.refresh(month, store, requests, clock, gap=wait - 600)
+        status = revenue_feed.survey(saved, store.load(swing_list.day_key(days[-1]))["r"])
+        store.save(revenue_feed.STATUS_KEY, status)
+        return (f"月營收 {month} 已公布 {status['total'] - status['n']}/{status['total']} 家，缺 {status['n']} 家"
+                + ("" if saved["ok"] == saved["at"] else "（這次沒抓成功）"))
+
+    run_in_background("月營收進度", job)
+
+
+_REFILL_JOB = {"at": 0.0, "day": ""}
+
+
+def _queue_revenue_refill(now):
+    """新上市櫃的公司，上市前存的舊月份沒有它們；慢慢回補，補完一天只看一次。"""
+    import monthly_list
+    import swing_list
+    day = _SWING_JOB["done"]
+    if now.hour >= 20:          # 晚上留給選股抓最新月份，免得互相害對方被擋
+        return
+    if not day or _REFILL_JOB["day"] == day or time.time() - _REFILL_JOB["at"] < 900:
+        return
+    if not _background_work_memory_safe(reserve_mb=60, label="營收回補"):
+        return
+    _REFILL_JOB["at"] = time.time()
+
+    def job():
+        store = _SwingStore()
+        table, rows = store.load(monthly_list.REV_KEY), store.load(swing_list.day_key(day))
+        if not table or not rows:
+            _REFILL_JOB["day"] = day
+            return "營收回補 還沒有資料"
+        before = dict(table.get("none") or {})
+        fetched = monthly_list.refill(table, monthly_list._months_back(day, monthly_list.REV_MONTHS),
+                                      revenue_feed.expected(rows["r"]), requests)
+        if fetched or table["none"] != before:
+            store.save(monthly_list.REV_KEY, table)
+        else:
+            _REFILL_JOB["day"] = day
+        return f"營收回補 重抓 {fetched} 個月"
+
+    run_in_background("營收回補", job)
+
+
 _MONTHLY_JOB = {"at": 0.0, "done": "", "reminded": ""}
 
 
@@ -165,8 +232,12 @@ def _queue_monthly_list(now):
         told = {(n["day"], n["event_key"]) for n in before.get("news") or []}
         state, done, note = monthly_list.update(before, now.replace(tzinfo=None), store, requests, is_trading_day=is_twse_trading_day)
         state["done"] = day if done else None
+        # 隔天早上才選好：這一則就是開盤前的提醒，8:30 不再推一次
+        morning = now.strftime("%Y%m%d") > day and is_twse_trading_day(now.date())
+        if done and morning:
+            state["reminded"] = now.strftime("%Y%m%d")
         store.save(monthly_list.STATE_KEY, state)
-        _push_monthly_news([n for n in state.get("news") or [] if (n["day"], n["event_key"]) not in told])
+        _push_monthly_news([n for n in state.get("news") or [] if (n["day"], n["event_key"]) not in told], morning)
         if done:
             _MONTHLY_JOB["done"] = day
         return note
@@ -349,7 +420,8 @@ def web_workbench_swing(uid):
         until = max(int((until - now.replace(tzinfo=None)).total_seconds()), 60)
     return _workbench_json_response({"ok": True, "fresh_seconds": until or 120, "html": f"<style>{chart_css}</style>"
                                     + swing_list.render_page_body(
-                                        state, times, monthly_list.render_panel(monthly, now.date(), is_twse_trading_day, month_foot),
+                                        state, times, monthly_list.render_panel(monthly, now.date(), is_twse_trading_day, month_foot,
+                                                                  store.load(revenue_feed.STATUS_KEY)),
                                         monthly_list.CSS + watch_groups.BUTTON_CSS, foots)})
 
 

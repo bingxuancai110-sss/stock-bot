@@ -1,5 +1,6 @@
 """月營收：抓取、備援、存檔、連續成長月數。"""
 import re
+import revenue_feed
 import threading
 import time
 from db_core import get_db_connection, release_db_connection
@@ -104,6 +105,8 @@ _REVENUE_REFRESH_LOCK = threading.Lock()
 
 REVENUE_CACHE_CHECK_SECONDS = 600
 
+REVENUE_COMPLETE = 0.8      # 新月份公布到上個月家數的這個比例 (上市加上櫃約 84%)，全站才換成新月份
+
 
 def _normalize_revenue_period(raw):
     """把月營收的民國年月轉成可比較的 YYYYMM 整數。
@@ -129,7 +132,7 @@ def _revenue_period_label(period):
 
 
 def _load_latest_revenue_history():
-    """讀取資料庫已保存的最新月營收快照，不把資料庫內容冒充成今日更新。"""
+    """讀取資料庫裡最新一個「已經公布得差不多」的月份；月初只有幾家公布的新月份先不用。"""
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
@@ -137,10 +140,14 @@ def _load_latest_revenue_history():
             SELECT r.code, r.period, r.yoy_pct, r.cum_yoy_pct,
                    r.mom_pct, r.month_revenue
             FROM revenue_history r
-            JOIN (SELECT MAX(period) AS latest_period FROM revenue_history) p
-              ON r.period = p.latest_period
+            JOIN (
+                SELECT MAX(period) FILTER (WHERE n >= %s * most) AS latest_period
+                FROM (SELECT period, n, MAX(n) OVER () AS most
+                      FROM (SELECT period, COUNT(*) AS n FROM revenue_history
+                            GROUP BY period ORDER BY period DESC LIMIT 4) recent) counted
+            ) p ON r.period = p.latest_period
             ORDER BY r.code
-        """)
+        """, (REVENUE_COMPLETE,))
         rows = cursor.fetchall()
         cursor.close()
     except Exception as exc:
@@ -227,25 +234,20 @@ def _fetch_mops_revenue_csv(target_key, target_code=None, market=None):
     else:
         markets = [("上市", "sii"), ("上櫃", "otc"), ("興櫃", "rotc")]
 
+    combined = {}
     for label, market_path in markets:
-        url = (
-            "https://mops.twse.com.tw/server-java/FileDownLoad"
-            f"?step=9&functionName=show_file&filePath=%2Fhome%2Fhtml%2Fnas%2Ft21%2F{market_path}%2F"
-            f"&fileName=t21sc03_{roc_year}_{month}.csv"
-        )
         try:
-            r = _session.get(url, timeout=8, headers={
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
-                "Referer": "https://mops.twse.com.tw/",
-            })
-            r.raise_for_status()
-            data = _parse_mops_revenue_csv(r.content, key, target_code=target_code)
-            if data:
-                print(f"⚡ MOPS CSV 月營收成功（{period_text}/{label}），{('單股 '+str(target_code)) if target_code else str(len(data))+' 檔'}")
-                return data, period_text
+            raw = revenue_feed.download(str(key), market_path, _session, timeout=10)
+            data = _parse_mops_revenue_csv(raw, key, target_code=target_code)
         except Exception as exc:
-            print(f"⚠️ MOPS CSV {label} {period_text} 失敗: {exc}")
-    return {}, None
+            print(f"⚠️ MOPS CSV {label} {period_text} 失敗: {type(exc).__name__}")
+            continue
+        if data:
+            print(f"⚡ MOPS CSV 月營收成功（{period_text}/{label}），{('單股 '+str(target_code)) if target_code else str(len(data))+' 檔'}")
+            combined.update(data)
+            if target_code:
+                break
+    return (combined, period_text) if combined else ({}, None)
 
 
 def _fetch_mops_revenue_fallback(target_key, target_code=None, market=None):
@@ -315,8 +317,12 @@ def _load_shared_monthly_revenue():
     period = meta.get("period")
     if not (isinstance(data, dict) and data and period):
         return {}, None, None
-    if not meta.get("filled"):  # 舊快照可能少了整個上櫃
-        data = _fill_missing_revenue(data, period, *_load_latest_revenue_history())
+    if not meta.get("complete"):  # 舊快照可能少了整個市場，或月初只有幾家
+        history, history_period = _load_latest_revenue_history()
+        filled = _fill_missing_revenue(data, period, history, history_period)
+        if filled is data and len(data) < REVENUE_COMPLETE * len(history):
+            return history, str(history_period), None
+        data = filled
     return data, str(period), shared.get("data_date")
 
 
@@ -548,7 +554,7 @@ def fetch_monthly_revenue(force_refresh=False, homepage=False):
     expected_key = (today.year * 100 + today.month) - 1
     if today.month == 1:
         expected_key = (today.year - 1) * 100 + 12
-    if release_window and latest_key < expected_key:
+    if latest_key < expected_key:
         print("⚠️ 月營收官方 OpenAPI 仍停在 %s，預期至少 %s；啟動 MOPS 歷史頁 fallback" %
               (_revenue_period_label(latest_key), _revenue_period_label(expected_key)))
         mops_data, mops_period = _fetch_mops_revenue_fallback(expected_key)
@@ -561,6 +567,15 @@ def fetch_monthly_revenue(force_refresh=False, homepage=False):
             print("⚠️ MOPS 歷史頁也無法取得 %s，保留舊資料，不猜測新月份" %
                   _revenue_period_label(expected_key))
             return fallback_data
+
+    # 月初只有幾家公布：先存起來，全站仍用上個月的完整資料，等公布得差不多再一起換。
+    if (_normalize_revenue_period(latest_period) != _normalize_revenue_period(history_period)
+            and len(result) < REVENUE_COMPLETE * len(history_data)):
+        print("⏳ %s 月營收才公布 %s 家，先沿用 %s（%s 家）" %
+              (_revenue_period_label(latest_period), len(result), _revenue_period_label(history_period), len(history_data)))
+        save_revenue_history(latest_period, result)
+        _revenue_cache.update(period=history_period, data=history_data, source="history", source_date=None)
+        return history_data
 
     fetched_count = len(result)
     result = _fill_missing_revenue(result, latest_period, history_data, history_period)
@@ -578,6 +593,6 @@ def fetch_monthly_revenue(force_refresh=False, homepage=False):
     save_revenue_history(latest_period, result)
     _save_shared_data_snapshot(
         "monthly_revenue", result, data_date=today,
-        source_meta={"source": "TWSE+TPEx", "period": latest_period, "filled": True},
+        source_meta={"source": "TWSE+TPEx", "period": latest_period, "filled": True, "complete": True},
     )
     return result

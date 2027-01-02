@@ -161,23 +161,21 @@ def test_missing_numbers_get_a_low_place_instead_of_dropping_out():
     assert M._why(ranked[0], months[0]).count("—") == 2
 
 
-class Page:
+class Pages:
+    """假的公開資訊觀測站，記下抓了哪幾個月。"""
     status_code = 200
 
-    def __init__(self, rows):
-        self.content = "".join(f"<tr align=right><td align=center>{c}</td><td>名</td><td>{a:,}</td><td>1</td><td>{b:,}</td></tr>" for c, a, b in rows).encode("big5")
+    def __init__(self):
+        self.asked = []
 
     def raise_for_status(self):
         pass
 
-
-class Pages:
-    def __init__(self):
-        self.asked = []
-
-    def get(self, url, **_):
-        self.asked.append(re.search(r"_(\d+_\d+)_\d\.html", url)[1])
-        return Page([("2330", 200, 100)])
+    def post(self, url, data, **_):
+        self.asked.append(data["fileName"])
+        year, month = re.findall(r"_(\d+)", data["fileName"])
+        self.content = f"資料年月,公司代號,營業收入-當月營收,營業收入-去年當月營收\n{year}/{month},2330,200,100".encode("utf-8-sig")
+        return self
 
 
 def test_revenue_pages_fill_37_months_from_25_pages():
@@ -185,12 +183,10 @@ def test_revenue_pages_fill_37_months_from_25_pages():
     rounds = 0
     while not M.fill_revenue(table, months, web, 4, pause=0):
         rounds += 1
-    assert rounds == 6 and len(web.asked) == 100
+    assert rounds == 6 and len(web.asked) == 50
     assert set(table["m"]) == set(months) and table["m"][months[0]]["2330"] == 200 and table["m"][months[-1]]["2330"] == 100
     M.fill_revenue(table, months, web, 4, pause=0)
-    assert len(web.asked) == 100
-    M.fill_revenue(table, months, web, 4, fresh=True, pause=0)       # 選股時最新一個月重抓
-    assert len(web.asked) == 104
+    assert len(web.asked) == 50
 
 
 def test_prices_are_filled_back_to_120_days_and_removed_when_not_needed(monkeypatch):
@@ -277,6 +273,8 @@ def test_update_goes_from_collecting_to_preview_to_first_selection(monkeypatch):
     monkeypatch.setattr(M, "fetch_total_return", lambda month, http: {})
     monkeypatch.setattr(M, "fetch_etf", lambda month, http: {"20270112": [0.0, 100.0, 101.0]})
     monkeypatch.setattr(M, "score", lambda *a: [pick(n) for n in range(1, 31)])
+    monkeypatch.setattr(M.revenue_feed, "refresh", lambda month, store, http, now, **k: {
+        "month": month, "at": "20270111 20:40", "ok": "20270111 20:40", "now": {c: 1 for c in day()["r"]}, "before": {}})
     run = lambda state, *at: M.update(state, D.datetime(*at), store, None, pause=0)
 
     state, done, note = run({}, 2026, 12, 25, 17, 0)
@@ -308,17 +306,6 @@ def test_gate_card_says_what_is_missing():
     assert "可以進場" in swing_list._gate_card(book)
     book["index"] = closes[::-1][:59]
     assert swing_list._gate_card(book) == ""
-
-
-def test_blocked_revenue_page_is_not_mistaken_for_an_empty_month():
-    class Blocked(Pages):
-        def get(self, url, **_):
-            page = super().get(url)
-            if url.endswith("_1.html"):
-                page.content = b"<html>FOR SECURITY REASONS, THIS PAGE CAN NOT BE ACCESSED</html>"
-            return page
-    with pytest.raises(ValueError):
-        M.fetch_revenue("202611", Blocked())
 
 
 class Reply:
