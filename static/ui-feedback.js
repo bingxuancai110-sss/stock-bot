@@ -262,20 +262,30 @@
     each(document, 'a[data-app-nav-key]', function (a) { if (a.classList.contains('on')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   }
   function prepareDetails(scope) { each(scope, 'details', function (d) { var summary = Array.from(d.children).find(function (x) { return x.tagName === 'SUMMARY'; }); if (summary) { d.classList.add('ui-disclosure'); summary.classList.add('ui-disclosure-summary'); summary.setAttribute('aria-expanded', String(d.open)); } }); }
-  function animateSize(node, start, end) {
-    var old = detailsAnimations.get(node); if (old) { old.cancel(); detailsAnimations.delete(node); }
-    if (reduced() || !node.animate || Math.abs(end-start)<1) return;
-    var overflow=node.style.overflow;node.style.overflow='hidden';
+  function settleSize(node) { var old = detailsAnimations.get(node); if (old) { old.settle(); old.cancel(); } }
+  function animateSize(node, start, end, done) {
+    settleSize(node);
+    if (reduced() || !node.animate || Math.abs(end-start)<1) { if (done) done(); return; }
+    var overflow=node.style.overflow;
+    // 用 clip，不用 hidden：hidden 會變成捲動區，裡面 sticky 的標題會先往下掉再跳回來。舊瀏覽器不認得就留 hidden。
+    node.style.overflow='hidden';node.style.overflow='visible clip';
     var a=node.animate([{height:start+'px'},{height:end+'px'}],{duration:duration('expand',220),easing:'cubic-bezier(.22,.8,.26,1)'});detailsAnimations.set(node,a);
-    function finish(){if(detailsAnimations.get(node)===a){node.style.overflow=overflow;detailsAnimations.delete(node);}}
-    a.onfinish=finish;a.oncancel=finish;
+    a.settle=function(){if(detailsAnimations.get(node)!==a)return;node.style.overflow=overflow;detailsAnimations.delete(node);};
+    a.onfinish=function(){if(detailsAnimations.get(node)!==a)return;if(done)done();a.settle();};a.oncancel=a.settle;
   }
   // Animate explicit disclosure actions only. Async quotes, nested charts and
   // viewport resizing must not start new layout animations while reading.
   function toggleDetails(d) {
     var summary=d.querySelector('summary'),start=d.getBoundingClientRect().height;
-    var running=detailsAnimations.get(d);if(running)running.cancel();
-    d.open=!d.open;summary.setAttribute('aria-expanded',String(d.open));
+    settleSize(d);
+    // 個股頁的大題：收合時內容留到動畫結束才拿掉，不然中間會空一大塊白的。
+    var closing=d.hasAttribute('data-ui-closing');d.removeAttribute('data-ui-closing');
+    if(d.open&&!closing&&d.matches('.sp-q')&&!reduced()){
+      d.setAttribute('data-ui-closing','');summary.setAttribute('aria-expanded','false');
+      animateSize(d,start,summary.offsetHeight+d.offsetHeight-d.clientHeight,function(){d.removeAttribute('data-ui-closing');d.open=false;});
+      return;
+    }
+    d.open=closing||!d.open;summary.setAttribute('aria-expanded',String(d.open));
     animateSize(d,start,d.getBoundingClientRect().height);
   }
   function allocationSelect(code) {
@@ -497,7 +507,7 @@
   });
   document.addEventListener('change', function (e) { if (e.target.matches('.trend-period-radio')) { requestAnimationFrame(function () { each(root(), '.portfolio-trend-panel', function (p) { if (p.getClientRects().length) enter(p, 'ui-chart-period'); }); }); } schedule(); });
   document.addEventListener('toggle', function (e) { if (e.target.tagName === 'DETAILS') { var s = e.target.querySelector('summary'); if (s) s.setAttribute('aria-expanded', String(e.target.open)); } }, true);
-  function cleanup() { clearPress();pendingNumbers.clear();fullScanPending=true;if(nearObserver)nearObserver.disconnect();if(revealObserver)revealObserver.disconnect();each(root(),'.ui-section-arrive',finishReveal);revealActive.clear();cancelAnimationFrame(revealFrame);revealFrame=0;nearJobs.clear();chartQueued=new WeakSet(); formTimers.forEach(clearTimeout);formTimers.clear(); stopNumbers(); detailsAnimations.forEach(function (a) { a.cancel(); }); detailsAnimations.clear(); chartCleanups.forEach(function (fn) { fn(); }); loadStates.forEach(function (_, host) { endLoad(host); }); cancelAnimationFrame(scanFrame); scanFrame = 0; }
+  function cleanup() { clearPress();pendingNumbers.clear();fullScanPending=true;if(nearObserver)nearObserver.disconnect();if(revealObserver)revealObserver.disconnect();each(root(),'.ui-section-arrive',finishReveal);revealActive.clear();cancelAnimationFrame(revealFrame);revealFrame=0;nearJobs.clear();chartQueued=new WeakSet(); formTimers.forEach(clearTimeout);formTimers.clear(); stopNumbers(); Array.from(detailsAnimations.keys()).forEach(settleSize); chartCleanups.forEach(function (fn) { fn(); }); loadStates.forEach(function (_, host) { endLoad(host); }); cancelAnimationFrame(scanFrame); scanFrame = 0; }
   function reduceReveal(){if(motion.matches)each(root(),'.ui-section-arrive',finishReveal);}
   if(motion.addEventListener)motion.addEventListener('change',reduceReveal);else if(motion.addListener)motion.addListener(reduceReveal);
   document.addEventListener('stockbot:pageleaving', cleanup);
