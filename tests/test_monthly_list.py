@@ -275,6 +275,7 @@ def test_update_goes_from_collecting_to_preview_to_first_selection(monkeypatch):
     monkeypatch.setattr(M, "_quarter_facts", lambda *a: {})
     monkeypatch.setattr(M, "fetch_shares", lambda http: {})
     monkeypatch.setattr(M, "fetch_total_return", lambda month, http: {})
+    monkeypatch.setattr(M, "fetch_etf", lambda month, http: {"20270112": [0.0, 100.0, 101.0]})
     monkeypatch.setattr(M, "score", lambda *a: [pick(n) for n in range(1, 31)])
     run = lambda state, *at: M.update(state, D.datetime(*at), store, None, pause=0)
 
@@ -318,3 +319,51 @@ def test_blocked_revenue_page_is_not_mistaken_for_an_empty_month():
             return page
     with pytest.raises(ValueError):
         M.fetch_revenue("202611", Blocked())
+
+
+class Reply:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.payload
+
+
+def test_0050_counts_the_dividend_on_the_ex_day():
+    class Http:
+        def get(self, url, **_):
+            if url == M.ETF_URL:
+                row = lambda d, o, c, move: [d, "", "", o, "", "", c, move, "", ""]
+                return Reply({"data": [row("115/07/20", "100.20", "99.20", "-0.95"), row("115/07/21", "100.00", "102.50", "X0.00")]})
+            return Reply({"stat": "OK", "data": [["115年07月21日", "0050", "元大台灣50", "99.20", "98.60"]]})
+    rows = M.fetch_etf("202607", Http())
+    assert rows["20260720"][0] == pytest.approx(99.2 / 100.15 - 1, abs=1e-6)
+    assert rows["20260721"] == [pytest.approx(102.5 / 98.6 - 1, abs=1e-6), 100.0, 102.5]
+
+
+def test_real_record_buys_0050_at_the_same_open_and_stops_at_a_missing_day():
+    book = bought()
+    M.step(book, "20270113", day({f"{2000 + n}": 0.02 for n in range(1, 41)}))
+    M.step(book, "20270114", day())
+    assert M.record(book, {}) == []
+    real = M.record(book, {"20270112": [0.5, 100.0, 101.0], "20270113": [0.01, 101.0, 102.0]})
+    assert [p[0] for p in real] == ["20270112", "20270112", "20270113"]      # 14 日還沒有 0050
+    assert real[1][2] == pytest.approx((1 - swing_list.BUY_COST) * 1.01, abs=1e-5)
+    assert real[1][1] == pytest.approx(1 - swing_list.BUY_COST, abs=1e-5)
+    assert real[2][2] == pytest.approx(real[1][2] * 1.01, abs=1e-5)
+
+
+def test_page_compares_the_real_record_with_0050():
+    book = bought()
+    state = {"book": book, "month": "202612", "etf": {"20270112": [0.0, 100.0, 101.0]}}
+    page = M.render_panel(state, D.date(2027, 1, 12))
+    assert "真實成績・1/12 開盤到 1/12 收盤" in page and "0050 含息" in page and "輸 0050 1.0%" in page
+    assert "各放 10 萬元" in page and "0050 賺" in page and "每個月的成績" in page
+    waiting = M.new_book("20270111", 100.0)
+    M.rebalance(waiting, "20270111", [pick(n) for n in range(1, 31)])
+    assert "1/12（二）開盤買進起算" in M.render_panel({"book": waiting, "month": "202612"}, D.date(2027, 1, 11))
+    before = {"book": M.new_book("20261225", 100.0), "watch": [pick(1)], "watch_day": "20261225", "month": "202611"}
+    assert "1/12（二）開盤買進起算" in M.render_panel(before, D.date(2027, 1, 2))

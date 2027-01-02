@@ -666,7 +666,7 @@ CSS = """
 .sw-flow-w{display:flex;justify-content:space-between;gap:6px}.sw-flow-w span{font-size:12px;font-weight:500;color:#526071;white-space:nowrap}.sw-flow-w b{font-weight:700}
 :root[data-ui-theme=night] .sw-flow{background:#1E2D3A}:root[data-ui-theme=night] .sw-flow line{stroke:#3B4D5E}:root[data-ui-theme=night] .sw-flow .b-up{fill:#FF7A70}:root[data-ui-theme=night] .sw-flow .b-down{fill:#4FCB94}
 :root[data-ui-theme=night] #swing-list :is(.sw-flow small,.sw-flow-w span){color:#A9B8C6!important;-webkit-text-fill-color:#A9B8C6!important}
-.sw-month{display:grid;grid-template-columns:62px 1fr 1fr 40px;gap:8px;align-items:center;padding:9px 0;border-top:1px solid var(--sw-line,#EDF0F4);font-size:13px;font-weight:500}
+.sw-month small{display:block;white-space:nowrap}.sw-month{display:grid;grid-template-columns:62px 1fr 1fr 40px;gap:8px;align-items:center;padding:9px 0;border-top:1px solid var(--sw-line,#EDF0F4);font-size:13px;font-weight:500}
 .sw-month em{justify-self:end;font-style:normal;font-size:14px;font-weight:800}
 .sw-pick{position:absolute;opacity:0;pointer-events:none}.sw-panel,.sw-mode{display:none}
 .sw-sizes.two{grid-template-columns:1fr 1fr}
@@ -1025,7 +1025,8 @@ def _verdict(mine, market):
     return ("贏", "up", gap) if gap > 0 else ("輸", "down", gap) if gap < 0 else ("平手", "flat", gap)
 
 
-def _month_card(book):
+def _month_card(book, base="大盤"):
+    """base：拿來比的對象，對應 curve 第三欄。"""
     months = scoreboard(book)["months"]
     if not months:
         return ""
@@ -1036,7 +1037,7 @@ def _month_card(book):
     began = str(book["curve"][0][0])
     since = f"<small>{int(began[4:6])}/{int(began[6:8])} 起</small>" if months[0][0] == began[:6] else ""
     rows = "".join(
-        f'<div class="sw-month"><span>{month[:4]}/{int(month[4:])}{since if month == months[0][0] else ""}</span><span>規則 {_pct(mine)}</span><span>大盤 {_pct(market)}</span>'
+        f'<div class="sw-month"><span>{month[:4]}/{int(month[4:])}{since if month == months[0][0] else ""}</span><span>規則 {_pct(mine)}</span><span>{base} {_pct(market)}</span>'
         f'<em><span class="{tone}">{word}</span></em></div>'
         for (month, mine, market), (word, tone, _) in reversed(list(zip(months, verdicts))[-12:]))
     return f'<div class="sw-card"><h4>每個月的成績<small>{len(months)} 個月裡贏 {won} 個月</small></h4>{rows}</div>'
