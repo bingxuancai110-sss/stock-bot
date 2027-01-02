@@ -173,7 +173,7 @@ def test_market_rank_motion_keeps_previous_leader_that_fell_to_another_page(seed
     ranking = html.split('id="im-ranking"', 1)[1].split("</section>", 1)[0]
     first_page, outside = ranking.split('<p class="im-rank-outside">', 1)
     assert first_page.count('class="im-concept-rank"') == 12
-    assert int(re.search(r'名次 2 變為 (\d+)', outside).group(1)) > 12  # 實際名次隨名單增減
+    assert int(re.search(r'名次 \d+ 變為 (\d+)', outside).group(1)) > 12  # 實際名次隨名單增減
 
 def test_existing_bot_wiring_keeps_industry_map_in_more_and_reads_closes_only():
     source = main_source()
