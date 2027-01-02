@@ -330,7 +330,8 @@ def _value(it, metric):
 
 
 def rows(a, b):
-    return "".join(
+    """第一列寫左右各是哪一檔，往下捲會停在頁首下面。"""
+    return (f'<div class="vs-top" data-vs-top><b class="vc-ta">{escape(a["name"])}</b><b class="vc-tb">{escape(b["name"])}</b></div>') + "".join(
         f'<button type="button" class="vs-row" data-vs-chart="{i}">{_value(a, metric)}<span>{metric[1]}<small>{_hint(metric[0], a, b)}</small></span>{_value(b, metric)}<i></i></button>'
         for i, metric in enumerate(METRICS))
 
@@ -411,6 +412,11 @@ CSS = """
 #stockbot-app #sp-detail#sp-detail .vs-form input{flex:1;min-width:0;height:44px!important;margin:0!important;padding:0 14px!important;border:1px solid var(--line)!important;border-radius:12px!important;background:var(--st-surface,#fff)!important;box-shadow:none!important;font-size:16px!important;color:var(--ink)!important}
 #stockbot-app #sp-detail#sp-detail .vs-form button{flex:none;width:auto!important;height:44px;min-height:0!important;margin:0!important;padding:0 16px!important;border:0!important;border-radius:12px!important;background:var(--navy)!important;box-shadow:none!important;font-size:15px!important;font-weight:700!important;color:var(--st-surface,#fff)!important;-webkit-text-fill-color:currentColor!important}
 #sp-detail .vs-rows{margin-top:12px}
+#sp-detail .vs-top{position:sticky;z-index:4;top:calc(72px + env(safe-area-inset-top,0px));display:flex;justify-content:space-between;gap:16px;margin:0 -12px;padding:10px 22px 10px 12px;background:var(--sp-solid)}
+#sp-detail .vs-top.is-stuck{box-shadow:0 10px 16px -14px rgba(16,40,64,.45)}
+#sp-detail .vs-top b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px!important;font-weight:700!important}
+#sp-detail .vs-top b::before{content:"";display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:50%;background:var(--vs-a)}#sp-detail .vs-top .vc-tb::before{background:var(--vs-b)}
+html[data-vs-stuck] body#stockbot-app #stockbot-shell#stockbot-shell>.wrap>.app-header::after{display:none!important}
 #stockbot-app #sp-detail#sp-detail .vs-row{appearance:none;display:grid;grid-template-columns:1fr 1.1fr 1fr 10px;align-items:center;width:100%!important;min-height:56px!important;margin:0!important;padding:8px 0!important;border:0!important;border-top:1px solid var(--tint)!important;border-radius:0!important;background:none!important;box-shadow:none!important;font:inherit;text-align:left!important;color:var(--ink)!important;-webkit-text-fill-color:currentColor!important;touch-action:manipulation}
 #sp-detail .vs-row b{font-size:16px!important;font-weight:700!important;white-space:nowrap;color:var(--ink)!important;-webkit-text-fill-color:currentColor!important}
 #sp-detail .vs-row b.up{color:var(--up)!important}#sp-detail .vs-row b.down{color:var(--down)!important}
@@ -468,7 +474,7 @@ SCRIPT = """<script>(function(){
       .then(function(r){if(!r.ok)throw 0;return r.text()})
       .then(function(html){if(mine!==turn)return;
         var old=[].map.call(box.querySelectorAll('.vs-chips'),function(row){return row.scrollLeft}),same=group===now('vsGroup');
-        box.innerHTML=html;wire();
+        box.innerHTML=html;wire();watch();
         box.querySelectorAll('.vs-chips').forEach(function(row,i){if(same||row.classList.contains('vs-groups'))row.scrollLeft=old[i]||0})})
       .catch(function(){
         if(mine!==turn)return;
@@ -476,6 +482,16 @@ SCRIPT = """<script>(function(){
         else{var card=box.firstElementChild,p=box.querySelector('.vs-msg')||card.insertBefore(document.createElement('p'),box.querySelector('.vs-chips,.vs-form'));p.className='vs-msg';p.textContent='沒有讀到，再試一次。'}
       }).then(function(){if(mine!==turn)return;box.classList.remove('is-busy');
         var form=box.querySelector('[data-vs-form]');if(form){delete form.dataset.submitted;form.querySelector('button').disabled=false}});
+  }
+  /* 股名列停在頁首下面時，頁首那層淡霧要收掉，不然會蓋住股名 */
+  var eye;
+  function stuck(head,on){if(head)head.classList.toggle('is-stuck',on);document.documentElement.toggleAttribute('data-vs-stuck',on)}
+  function watch(){
+    var head=box.querySelector('[data-vs-top]');if(eye)eye.disconnect();stuck(head,false);if(!head||!window.IntersectionObserver)return;
+    var top=parseFloat(getComputedStyle(head).top)||0;
+    eye=new IntersectionObserver(function(seen){var r=seen[seen.length-1];if(!root.isConnected){eye.disconnect();stuck(null,false);return}
+      stuck(head,r.intersectionRatio>0&&r.intersectionRatio<1&&r.boundingClientRect.top<=top+1)},{rootMargin:-(top+1)+'px 0px 0px 0px',threshold:[0,1]});
+    eye.observe(head);
   }
   function pop(){return box.querySelector('[data-vs-pop]')}
   function shut(){var box_=pop();if(window.StockBotMotion&&window.StockBotMotion.close)window.StockBotMotion.close(box_);else box_.close()}

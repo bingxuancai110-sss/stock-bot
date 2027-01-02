@@ -247,7 +247,7 @@
       const button=[...(document.getElementById(id)?.querySelectorAll('[data-signal-choice]')||[])].find(item=>item.dataset.signalChoice===key);
       button?.click();
     });
-    requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo({top:scroll,behavior:'instant'})));
+    if(!window.StockBotLandTop)requestAnimationFrame(()=>requestAnimationFrame(()=>window.scrollTo({top:scroll,behavior:'instant'})));
   });
   document.addEventListener('change',event=>{
     if(event.target.matches('.signal-date-form select')) event.target.form.elements.namedItem('end').setCustomValidity('');

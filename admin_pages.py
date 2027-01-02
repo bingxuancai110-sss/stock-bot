@@ -1146,7 +1146,7 @@ def _international_calendar_events(year, month):
 def web_install(uid):
     import install_guide
     body = install_guide.render()
-    return render_page('加入主畫面教學',body,'more')
+    return render_page('加入主畫面',body,'more')
 
 
 @app.route('/web/admin/international-calendar')

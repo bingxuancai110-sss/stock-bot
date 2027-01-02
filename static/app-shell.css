@@ -40,7 +40,14 @@ body#stockbot-app #stockbot-shell > .wrap > .app-header .app-account-link { grid
 body#stockbot-app #stockbot-shell > .wrap > .app-header .app-account-link.is-login { min-height: 38px !important; padding: 6px 10px !important; border-radius: 999px !important; font-size: 11px !important; }
 body#stockbot-app #stockbot-shell > .wrap > .app-header .app-account-link.is-login svg { width: 20px !important; height: 20px !important; }
 body#stockbot-app #stockbot-shell > .wrap > .app-header .app-account-settings-label { display: none !important; }
-body#stockbot-app #stockbot-shell > .wrap > .app-header .page-back { display: none !important; }
+/* 返回鍵：底部主頁面以外都放在標題左邊 */
+body#stockbot-app #stockbot-shell > .wrap > .app-header .page-back { grid-row: title-start / date-end !important; grid-column: title-start / title-end !important; position: static !important; display: block !important; align-self: center !important; justify-self: start !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
+body#stockbot-app #stockbot-shell > .wrap > .app-header .page-back > a { display: grid !important; place-items: center !important; width: 36px !important; height: 36px !important; min-height: 36px !important; box-sizing: border-box !important; padding: 0 0 3px !important; border: 1px solid var(--sb-app-line) !important; border-radius: 50% !important; background: var(--sb-app-surface) !important; color: var(--sb-app-ink) !important; font-size: 26px !important; font-weight: 600 !important; line-height: 1 !important; text-decoration: none !important; box-shadow: 0 2px 8px rgba(24,43,60,.07) !important; }
+body#stockbot-app #stockbot-shell > .wrap > .app-header .page-back > a::first-letter { font-size: inherit; }
+body#stockbot-app #stockbot-shell > .wrap > .app-header .page-back:not([hidden]) ~ :is(h1, .dateline) { margin-left: 44px !important; }
+body#stockbot-app #stockbot-shell > .wrap > .app-header .page-back[hidden],
+body#stockbot-app[data-sb-has~="ownback"] #stockbot-shell > .wrap > .app-header .page-back { display: none !important; }
+body#stockbot-app[data-sb-has~="ownback"] #stockbot-shell > .wrap > .app-header .page-back ~ :is(h1, .dateline) { margin-left: 0 !important; }
 
 /* The page is the workspace: no narrow centered website column on desktop. */
 body#stockbot-app #stockbot-shell > .wrap > #app-page-content { box-sizing: border-box !important; width: 100% !important; max-width: 1120px !important; min-width: 0 !important; margin: 0 auto !important; padding: 4px 0 20px !important; }

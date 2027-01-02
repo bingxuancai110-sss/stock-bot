@@ -542,15 +542,15 @@ def web_settings(uid):
                 f'<span class="sh-text"><b>{title}</b><small>{hint}</small></span>{right}'
                 '<span class="sh-chev" aria-hidden="true">›</span></a>')
 
-    def sh_back(title):
-        return (f'<div class="sh-top"><a class="sh-back" href="/web/settings" data-app-nav="1" aria-label="回到設定">‹</a>'
-                f'<h2>{title}</h2></div>')
+    def sh_title(title):
+        # 返回鍵用頁首共用那顆，這裡只放小標題。
+        return f'<div class="sh-top"><h2>{title}</h2></div>'
 
     logout_card = ('<div class="sh-card sh-logout"><a class="settings-account-btn is-danger" href="/auth/logout">登出目前帳號</a></div>'
                    '<p class="settings-muted sh-note">只會登出這個瀏覽器，不會刪除帳號、持股、交易紀錄、自選股或設定。</p>')
     if section == "account":
         section_html = (
-            sh_back("帳號") +
+            sh_title("帳號") +
             '<section class="settings-panel" id="account">'
             '<div class="settings-panel-kicker">登入方式</div>'
             f'<h2>Google{" · " + html.escape(google_email) if google_email else ""}</h2>'
@@ -577,7 +577,7 @@ def web_settings(uid):
             '</section>')
     elif section == "notify":
         section_html = (
-            sh_back("通知") +
+            sh_title("通知") +
             '<section class="settings-panel settings-notify-panel" id="notify">'
             '<div class="settings-panel-kicker">通知</div>'
             '<h2>通知要送到哪裡</h2>'
@@ -585,7 +585,7 @@ def web_settings(uid):
             '</section>')
     elif section == "appearance":
         section_html = (
-            sh_back("外觀") +
+            sh_title("外觀") +
             '<section class="settings-panel" id="appearance">'
             '<div class="settings-panel-kicker">個人化外觀</div>'
             '<h2>網站風格</h2>'
@@ -600,7 +600,7 @@ def web_settings(uid):
             '<h2>觸覺回饋</h2><div id="haptics-slot"></div></section>')
     elif section == "fugle":
         service = fugle_quotes._fugle_background_service
-        section_html = sh_back("富果即時股價") + fugle_setup.section_html(
+        section_html = sh_title("富果即時股價") + fugle_setup.section_html(
             bool(service and service.enabled_for(uid)), '<div data-fugle-slot></div>')
     else:
         section_html = (
@@ -672,7 +672,6 @@ def web_settings(uid):
 .sh-badge.g{{background:#E3F8EC;color:#078A3F}}.sh-badge.w{{background:#FBF1DC;color:#B27A0A}}
 .sh-val{{flex:none;font-size:12px;opacity:.7}}.sh-chev{{flex:none;opacity:.45;font-size:20px}}
 .sh-top{{display:flex;align-items:center;gap:10px;margin:4px 0 8px}}.sh-top h2{{margin:0;font-size:22px;font-weight:800}}
-#app-page-content a.sh-back{{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--paper,#fff);border:1px solid var(--rule,#e3e9ef);color:inherit;text-decoration:none;font-size:20px}}
 .sh-logout{{margin-top:16px;padding:12px}}.sh-note{{margin:8px 6px 0!important}}
 </style>
 <div class="settings-page">
