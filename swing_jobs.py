@@ -165,16 +165,49 @@ def _queue_revenue_feed(now):
         if status.get("month") == month and status["at"] and not status["n"]:
             return f"月營收 {month} 已經到齊"
         days = (store.load(swing_list.STATE_KEY) or {}).get("days") or []
-        before = store.load(swing_list.rev_key(caution._shift(month, -1)))
-        if not days or not before:
+        if not days:
             return "月營收進度 等波段資料"
         saved = revenue_feed.refresh(month, store, requests, clock, gap=wait - 600)
-        status = revenue_feed.survey(saved, before, store.load(swing_list.day_key(days[-1]))["r"])
+        status = revenue_feed.survey(saved, store.load(swing_list.day_key(days[-1]))["r"])
         store.save(revenue_feed.STATUS_KEY, status)
         return (f"月營收 {month} 已公布 {status['total'] - status['n']}/{status['total']} 家，缺 {status['n']} 家"
                 + ("" if saved["ok"] == saved["at"] else "（這次沒抓成功）"))
 
     run_in_background("月營收進度", job)
+
+
+_REFILL_JOB = {"at": 0.0, "day": ""}
+
+
+def _queue_revenue_refill(now):
+    """新上市櫃的公司，上市前存的舊月份沒有它們；慢慢回補，補完一天只看一次。"""
+    import monthly_list
+    import swing_list
+    day = _SWING_JOB["done"]
+    if now.hour >= 20:          # 晚上留給選股抓最新月份，免得互相害對方被擋
+        return
+    if not day or _REFILL_JOB["day"] == day or time.time() - _REFILL_JOB["at"] < 900:
+        return
+    if not _background_work_memory_safe(reserve_mb=60, label="營收回補"):
+        return
+    _REFILL_JOB["at"] = time.time()
+
+    def job():
+        store = _SwingStore()
+        table, rows = store.load(monthly_list.REV_KEY), store.load(swing_list.day_key(day))
+        if not table or not rows:
+            _REFILL_JOB["day"] = day
+            return "營收回補 還沒有資料"
+        before = dict(table.get("none") or {})
+        fetched = monthly_list.refill(table, monthly_list._months_back(day, monthly_list.REV_MONTHS),
+                                      revenue_feed.expected(rows["r"]), requests)
+        if fetched or table["none"] != before:
+            store.save(monthly_list.REV_KEY, table)
+        else:
+            _REFILL_JOB["day"] = day
+        return f"營收回補 重抓 {fetched} 個月"
+
+    run_in_background("營收回補", job)
 
 
 _MONTHLY_JOB = {"at": 0.0, "done": "", "reminded": ""}

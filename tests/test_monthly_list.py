@@ -274,7 +274,7 @@ def test_update_goes_from_collecting_to_preview_to_first_selection(monkeypatch):
     monkeypatch.setattr(M, "fetch_etf", lambda month, http: {"20270112": [0.0, 100.0, 101.0]})
     monkeypatch.setattr(M, "score", lambda *a: [pick(n) for n in range(1, 31)])
     monkeypatch.setattr(M.revenue_feed, "refresh", lambda month, store, http, now, **k: {
-        "month": month, "at": "20270111 20:40", "ok": "20270111 20:40", "now": {"2001": 1}, "before": {}})
+        "month": month, "at": "20270111 20:40", "ok": "20270111 20:40", "now": {c: 1 for c in day()["r"]}, "before": {}})
     run = lambda state, *at: M.update(state, D.datetime(*at), store, None, pause=0)
 
     state, done, note = run({}, 2026, 12, 25, 17, 0)

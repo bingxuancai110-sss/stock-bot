@@ -194,6 +194,33 @@ def fill_revenue(table, months, http, budget, pause=4.0):
     return len(todo) <= budget
 
 
+def refill(table, months, codes, http, budget=2, pause=4.0):
+    """存好的舊月份少了現在有成交的股票 (多半是後來才上市櫃) 就重抓那個月。
+
+    重抓過還是沒有的記在 table["none"]，不再重複抓；之後又多了新公司才會再抓。回傳抓了幾個月。
+    """
+    data, none, done = table.get("m", {}), table.setdefault("none", {}), 0
+    for month in [m for m in list(none) if m not in months]:
+        del none[month]
+    for month in months[1:REV_PAGES]:
+        gaps = [code for code in codes if code not in data.get(month, {})]
+        if done >= budget or month not in table.get("own", []) or set(gaps) <= set(none.get(month, ())):
+            continue
+        if done and pause:
+            time.sleep(pause)
+        try:
+            now, before = revenue_feed.fetch(month, http, pause)
+        except Exception as exc:
+            if not done:
+                raise               # 一個月都沒抓到：交給排程稍後再試
+            print(f"每月換 回補 {month} 營收暫時抓不到：{type(exc).__name__}", flush=True)
+            break
+        _merge_month(table, month, {c: v for c, v in now.items() if c not in data[month]}, before)
+        none[month] = [code for code in gaps if code not in data[month]]
+        done += 1
+    return done
+
+
 def fill_prices(state, days, store, http, budget, is_trading_day=swing_list._weekday):
     """「波段」留的天數不夠 120 天時往前補。回傳湊齊的日期（舊到新）；還沒齊就回傳空的。"""
     back = {d for d in state.get("back") or [] if d < days[0]}
@@ -547,7 +574,7 @@ def update(state, now: datetime, store, http, is_trading_day=swing_list._weekday
         if not feed["now"]:
             return state, False, "每月換 上個月營收還沒抓到"
         _merge_month(table, months[0], feed["now"], feed["before"])
-        status = revenue_feed.survey(feed, table["m"].get(months[1], {}), store.load(day_key(last))["r"])
+        status = revenue_feed.survey(feed, store.load(day_key(last))["r"])
         store.save(revenue_feed.STATUS_KEY, status)
     filled = fill_revenue(table, months, http, page_budget, pause=pause)
     if table.get("own") != before or select:

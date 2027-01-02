@@ -1,7 +1,7 @@
 """上市上櫃的上個月營收：每天追進度、列出還沒公布的公司。「每月換」選股前就看這裡齊了沒。
 
 - 來源是公開資訊觀測站的 CSV，一個市場一次請求，含 KY 公司；連續抓太快會被擋 (307)，擋下就等下一輪。
-- 還缺誰：上個月有公布、最近一天也有成交，這個月還沒有的。
+- 還缺誰：最近一天有成交的上市上櫃股票，這個月還沒有的；存託憑證 (91 開頭) 不用公布月營收。
 - 期限是每月 10 日，遇假日順延到下一個上班日；順延時很多公司會拖到當天才公布。
 """
 from __future__ import annotations
@@ -155,12 +155,17 @@ def refresh(month, store, http, now: datetime, gap=240, pause=3.0):
     return saved
 
 
-def survey(saved, before, rows):
-    """還缺哪些公司。before：前一個月的營收表；rows：最近一天的收盤 {代號: [報酬, 收盤, 成交百萬, 名稱, …]}。
+def expected(rows):
+    """要公布月營收的股票：有成交的上市上櫃，存託憑證除外。"""
+    return [code for code in rows if not code.startswith("91")]
 
-    已下市、停止交易的不算缺。成交大的排前面。
+
+def survey(saved, rows):
+    """還缺哪些公司。rows：最近一天的收盤 {代號: [報酬, 收盤, 成交百萬, 名稱, …]}。
+
+    直接拿有成交的股票來對，不靠上個月的名單，新上市的也不會漏。已下市、停止交易的不算缺。成交大的排前面。
     """
-    wanted = [code for code in before if code in rows]
+    wanted = expected(rows)
     missing = sorted((code for code in wanted if code not in saved["now"]), key=lambda code: -rows[code][2])
     return {"month": saved["month"], "at": saved["at"], "ok": saved["ok"], "total": len(wanted), "n": len(missing),
             "missing": [[code, rows[code][3]] for code in missing[:LISTED]]}

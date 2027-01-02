@@ -83,9 +83,9 @@ def test_refresh_keeps_what_it_has_when_one_market_is_blocked():
     assert set(saved["now"]) == {"2330", "1590", "6488"} and saved["ok"] == "20270111 20:35"
 
 
-def test_survey_lists_missing_by_turnover_and_skips_delisted():
-    rows = {"2330": [0, 1, 9, "台積電"], "6488": [0, 1, 5, "環球晶"], "1590": [0, 1, 7, "亞德客"]}
-    got = F.survey({"month": "202612", "at": "", "ok": "", "now": {"2330": 1}}, {"2330": 1, "6488": 1, "1590": 1, "9999": 1}, rows)
+def test_survey_checks_every_traded_stock_except_depositary_receipts():
+    rows = {"2330": [0, 1, 9, "台積電"], "6488": [0, 1, 5, "環球晶"], "1590": [0, 1, 7, "亞德客"], "9136": [0, 1, 8, "巨騰-DR"]}
+    got = F.survey({"month": "202612", "at": "", "ok": "", "now": {"2330": 1, "9999": 1}}, rows)
     assert got["total"] == 3 and got["n"] == 2 and got["missing"] == [["1590", "亞德客"], ["6488", "環球晶"]]
 
 
@@ -207,3 +207,27 @@ def test_card_shows_progress_before_the_pick(world):
     page = M._revenue_card(world[1], status, D.date(2027, 1, 8), WEEKDAY)
     assert "已公布 1,942／1,944 家，最晚 1/11（一）" in page and "台積電 2330" in page and "<b>" not in page
     assert M._revenue_card(world[1], status, D.date(2027, 2, 1), WEEKDAY) == "" and M._revenue_card(world[1], None, D.date(2027, 1, 8), WEEKDAY) == ""
+
+
+def test_new_listing_gets_its_older_months_back():
+    """上市前存的月份沒有這家公司，要回補一次；官方也沒有的不再重抓。"""
+    months = M._months_back("20270111", M.REV_MONTHS)
+    table = {"own": months[:M.REV_PAGES], "m": {m: {"2330": 7} for m in months}}
+
+    class Site(Mops):
+        def post(self, url, data, **_):
+            year, month = data["fileName"][8:-4].split("_")
+            self.period = f"{year}/{month}"
+            return super().post(url, data)
+    site = Site({"sii": {"2330": (9, 1)}, "otc": {"6599": (30, 20)}})
+    rounds = 0
+    while M.refill(table, months, ["2330", "6599", "3718"], site, pause=0):
+        rounds += 1
+    assert rounds == 12 and table["m"][months[1]] == {"2330": 7, "6599": 30} and table["none"][months[1]] == ["3718"]
+    assert table["m"][months[-1]] == {"2330": 7, "6599": 20}
+    asked = len(site.asked)
+    site.blocked = {"sii"}
+    assert M.refill(table, months, ["2330", "6599", "3718"], site, pause=0) == 0 and len(site.asked) == asked
+    with pytest.raises(F.Blocked):
+        M.refill(table, months, ["2330", "7777"], site, pause=0)
+    assert "7777" not in str(table["none"])    # 被擋，下次再試
